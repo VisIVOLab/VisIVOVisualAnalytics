@@ -120,6 +120,12 @@ void vtkWindowCatalogue3D::ensurePaneGrid()
     QObject::connect(toolbar, &PaneToolbar::paneCountRequested, this,
                      &vtkWindowCatalogue3D::requestPaneCount);
     QObject::connect(toolbar, &PaneToolbar::splitFlipRequested, this, [this]() {
+        // Side by side shows slots 0 and 1, stacked 0 and 2: the second pane moves with the
+        // flip, so the same two quantities are shown either way (not the pane in the other
+        // slot).
+        std::swap(this->m_paneWindows[1], this->m_paneWindows[2]);
+        if (this->m_activePane == 1 || this->m_activePane == 2)
+            this->m_activePane = 3 - this->m_activePane;
         this->m_paneStackedOverride = !this->m_paneStacked;
         this->setPaneCount(2);
     });

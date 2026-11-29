@@ -71,8 +71,12 @@ void vtkWindowCatalogue3D::openQuantityComparison()
         for (int i = 0; i < visivo::panes::kSlots; ++i)
             taken[i] = this->m_paneWindows[i] != nullptr;
         if (visivo::panes::slotForNewPane(this->m_paneCount, this->paneStacked(), taken) < 0) {
+            const bool hidden = this->m_paneCount < visivo::panes::kSlots;
             this->statusBar()->showMessage(
-                    u"The layout holds four panes. Close one (its header menu) or pop one out first."_s,
+                    hidden ? u"Four quantities are already open, some hidden by the layout: choose "
+                             u"four panes to see them, or close one (its header menu)."_s
+                           : u"The layout holds four panes. Close one (its header menu) or pop one "
+                             u"out first."_s,
                     8000);
             return;
         }
