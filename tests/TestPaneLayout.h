@@ -33,6 +33,7 @@ private slots:
     void nextQuantity_noneLeft();
     void comparePreset_findsDensityTemperatureSoundSpeed();
     void comparePreset_greyWhenAnyOfTheThreeIsMissing();
+    void comparePreset_needsRoomForTheMissingPanes();
 
     void grid_detachDockMaximiseState();
     void grid_detachRefusedWhileMaximised();

@@ -199,6 +199,20 @@ void TestPaneLayout::comparePreset_greyWhenAnyOfTheThreeIsMissing()
     QVERIFY(!comparePreset({}).available());
 }
 
+void TestPaneLayout::comparePreset_needsRoomForTheMissingPanes()
+{
+    // One pane: two more fit (1 -> 2 -> 4). Nothing to add when three are open.
+    QVERIFY(canAddPanes(1, false, Slots{ true, false, false, false }, 2));
+    QVERIFY(canAddPanes(4, false, Slots{ true, true, true, false }, 0));
+    // Two panes: one more fits.
+    QVERIFY(canAddPanes(2, false, Slots{ true, true, false, false }, 1));
+    // Four panes with a free slot: one more fits, two do not.
+    QVERIFY(canAddPanes(4, false, Slots{ true, true, true, false }, 1));
+    QVERIFY(!canAddPanes(4, false, Slots{ true, true, true, false }, 2));
+    // A full grid takes none.
+    QVERIFY(!canAddPanes(4, false, Slots{ true, true, true, true }, 1));
+}
+
 void TestPaneLayout::session_roundTrips()
 {
     PaneSession s;

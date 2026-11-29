@@ -135,6 +135,23 @@ inline ComparePreset comparePreset(const QList<QuantityChoice> &choices)
     return preset;
 }
 
+/// Whether a grid in layout @p count with the @p taken slots has room for @p wanted more
+/// panes, growing as a new pane does (1 -> 2 -> 4). Checked before the preset changes
+/// anything, so a full grid leaves the comparison as it was.
+inline bool canAddPanes(int count, bool stacked, std::array<bool, visivo::panes::kSlots> taken,
+                        int wanted)
+{
+    for (int i = 0; i < wanted; ++i) {
+        int grown = count;
+        const int slot = visivo::panes::slotForNewPane(count, stacked, taken, &grown);
+        if (slot < 0)
+            return false;
+        taken[slot] = true;
+        count = grown;
+    }
+    return true;
+}
+
 /// What a pane's filter answer needs to know about another pane of the grid.
 struct PaneFilterLink
 {

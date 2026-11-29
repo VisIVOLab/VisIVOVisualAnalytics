@@ -993,40 +993,91 @@ void vtkWindowCatalogue3D::openCompareQuantitiesPreset()
     for (int i = 0; i < 3; ++i)
         keys[i] = this->comboMapColor->itemData(preset.items[i]).toString();
 
+    // Everything that can refuse a pane is asked before anything changes: a grid with no
+    // room, or a load in progress, leaves the panes, their quantities and the saved
+    // comparison as they were.
+    int live = this->livePaneCount();
+    if (live < 3) {
+        std::array<bool, visivo::panes::kSlots> taken{};
+        for (int i = 0; i < visivo::panes::kSlots; ++i)
+            taken[i] = this->m_paneWindows[i] != nullptr;
+        if (!visivo::particlepanes::canAddPanes(this->m_paneCount, this->paneStacked(), taken,
+                                                3 - live)) {
+            this->statusBar()->showMessage(
+                    u"Compare quantities needs room for three panes: close one (its header menu) "
+                    u"or dock a popped-out pane first."_s,
+                    8000);
+            return;
+        }
+        const vtkWindowCatalogue3D *source = this->activePaneWindow();
+        if (this->filterBusy || this->m_sceneBuilding || source->filterBusy
+            || source->m_sceneBuilding || source->m_loadingMore) {
+            this->statusBar()->showMessage(
+                    u"Wait for the current particle load to finish, then run Compare quantities "
+                    u"again."_s,
+                    6000);
+            return;
+        }
+    }
+
     // Panes already open show the first quantities, in slot order; the missing ones are
     // added the way Compare Quantity adds them (same camera, selection and filters).
     // Nothing is saved until the layout is complete.
     this->m_restoringPanes = true;
-    int live = this->livePaneCount();
     while (live < 3) {
         this->openQuantityComparison();
         const int now = this->livePaneCount();
-        if (now <= live) {
-            this->statusBar()->showMessage(
-                    u"Compare quantities stopped: wait for the load to finish and run it again."_s,
-                    8000);
+        if (now <= live)
             break;
-        }
         live = now;
     }
-    int shown = 0, set = 0;
-    for (const QPointer<vtkWindowCatalogue3D> &w : this->m_paneWindows) {
-        if (!w || !w->comboMapColor || shown >= 3)
-            continue;
-        const int item = w->comboMapColor->findData(keys[shown]);
+    if (live < 3) {
+        // A pane was refused after all: no quantity is changed on the panes that exist.
+        this->m_restoringPanes = false;
+        this->refreshPaneProducts();
+        this->refreshPaneHeaders();
+        this->statusBar()->showMessage(
+                u"Compare quantities stopped: wait for the load to finish and run it again."_s,
+                8000);
+        return;
+    }
+    QList<QPointer<vtkWindowCatalogue3D>> trio;   // the first three panes, in slot order
+    for (const QPointer<vtkWindowCatalogue3D> &w : this->m_paneWindows)
+        if (w && w->comboMapColor && trio.size() < 3)
+            trio << w;
+    int set = 0;
+    for (int i = 0; i < trio.size(); ++i) {
+        const int item = trio[i]->comboMapColor->findData(keys[i]);
         if (item >= 0) {
-            w->comboMapColor->setCurrentIndex(item);
+            trio[i]->comboMapColor->setCurrentIndex(item);
             ++set;
         }
-        ++shown;
     }
-    if (shown == 3 && set == 3) {
-        // Three panes need the four-slot layout; a smaller one would hide the third.
-        if (this->m_paneCount < 4)
-            this->setPaneCount(4);
+    // A pane that was unlinked rejoins the group, and takes its camera, filters and selection
+    // from a linked pane (the active one when none of the three is), so the message below
+    // is true.
+    vtkWindowCatalogue3D *reference = nullptr;
+    for (const QPointer<vtkWindowCatalogue3D> &w : trio)
+        if (w->m_comparisonLinked && !w->m_comparisonGroup.isEmpty()) {
+            reference = w;
+            break;
+        }
+    if (!reference && !trio.isEmpty()) {
+        reference = this->activePaneWindow();
+        if (!trio.contains(reference))
+            reference = trio.first();
+        reference->m_comparisonLinked = true;
+        reference->updateComparisonUi();
+    }
+    for (const QPointer<vtkWindowCatalogue3D> &w : trio)
+        if (w != reference && !w->m_comparisonLinked)
+            w->setComparisonLinked(true);
+    // The four-slot layout shows all three, and applying it also leaves a maximised pane
+    // (a count already four is applied too).
+    this->setPaneCount(4);
+    if (trio.size() == 3 && set == 3)
         this->statusBar()->showMessage(
                 u"Compare quantities: density, temperature and sound speed, linked."_s, 10000);
-    }
     this->m_restoringPanes = false;
     this->refreshPaneProducts();
     this->refreshPaneHeaders();
