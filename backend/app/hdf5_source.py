@@ -259,7 +259,9 @@ def _table_members(group) -> list[tuple[str, object]]:
     for name in group:
         if isinstance(group.get(name, getlink=True), h5py.ExternalLink):
             continue                      # a file the link names is not this one
-        item = group[name]
+        item = group.get(name)
+        if item is None:
+            continue                      # a soft link to nothing: not a column (#613)
         if (isinstance(item, h5py.Dataset) and item.ndim == 1 and _numeric(item.dtype)
                 and not item.external and not item.is_virtual):
             by_length.setdefault(int(item.shape[0]), []).append((name, item))
@@ -357,7 +359,12 @@ def _kind_of(f, name: str) -> tuple[str, object]:
     for i in range(len(parts)):
         if isinstance(f.get("/" + "/".join(parts[:i + 1]), getlink=True), h5py.ExternalLink):
             raise ValueError(f"{name} is a link to another file; it is not followed.")
-    obj = f[name]
+    obj = f.get(name)
+    if obj is None:
+        # The link is there but leads nowhere (#613).
+        link = f.get(name, getlink=True)
+        target = f" to {link.path}" if isinstance(link, h5py.SoftLink) else ""
+        raise ValueError(f"{name} is a link{target}, which is not in the file.")
     if isinstance(obj, h5py.Dataset) and (obj.external or obj.is_virtual):
         raise ValueError(f"{name} is stored in other files (external or virtual); open "
                          "those.")

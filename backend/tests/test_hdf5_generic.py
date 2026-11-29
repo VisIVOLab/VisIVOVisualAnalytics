@@ -533,3 +533,21 @@ def test_a_copy_in_use_is_kept_over_the_limit(tmp_path, monkeypatch):
     b = cube_file(tmp_path, "b.h5", chunks=(2, 3, 2), compression="gzip")
     raw_field(f"{b}::hdf5=/grid/rho")
     assert first.is_file()   # written a moment ago: within the grace period
+
+
+def test_a_dangling_soft_link_hides_nothing_else(tmp_path):
+    """#613: a stale soft link among a table's members neither hides the valid
+    columns nor the other datasets of the file; opening it says what it is."""
+    import h5py
+    path = tmp_path / "stale.h5"
+    with h5py.File(path, "w") as f:
+        f.create_dataset("halos/mass", data=np.arange(10.0))
+        f.create_dataset("halos/radius", data=np.arange(10.0) * 2)
+        f["halos/old"] = h5py.SoftLink("/removed/thing")
+        f.create_dataset("cube", data=np.zeros((4, 5, 6), dtype="f4"))
+    table = hs.resolve(f"{path}::hdf5-table=/halos")
+    assert sorted(table.names) == ["mass", "radius"]
+    paths = {c.path for c in hs.layout(str(path)).candidates}
+    assert {"/halos", "/cube"} <= paths
+    with pytest.raises(ValueError, match="link to /removed/thing"):
+        hs.resolve(f"{path}::hdf5-table=/halos/old")
