@@ -455,6 +455,16 @@ if (TARGET Qt6::Widgets)
             ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
         )
         set_target_properties(VisIVOComboDimTest PROPERTIES AUTOMOC ON)
+        # The spin box arrows of the themed sheets (:/icons/chevron_*.svg).
+        qt_add_resources(VisIVOComboDimTest combo_dim_icons
+            PREFIX "/icons"
+            BASE "${VISIVO_ROOT}/resources/icons"
+            FILES
+                ${VISIVO_ROOT}/resources/icons/chevron_up.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_up_light.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down_light.svg
+        )
         target_include_directories(VisIVOComboDimTest PRIVATE
             ${VISIVO_ROOT}/src
             ${VISIVO_ROOT}/src/app

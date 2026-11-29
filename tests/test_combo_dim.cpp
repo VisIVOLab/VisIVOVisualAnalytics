@@ -13,10 +13,12 @@
 #include <QImage>
 #include <QListView>
 #include <QProxyStyle>
+#include <QSpinBox>
 #include <QStandardItemModel>
 #include <QStyleOptionViewItem>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -152,6 +154,43 @@ private slots:
         QAbstractItemDelegate *once = combo->view()->itemDelegate();
         VisivoTheme::dimDisabledComboItems(combo);
         QCOMPARE(combo->view()->itemDelegate(), once);
+    }
+
+    // Issue #603: the themed spin box buttons drew no arrow in the light theme
+    // (styling the buttons takes the style's own away, and the sheet gave none
+    // back). Each half of the button column must hold a glyph that stands out of
+    // its background, in both themes.
+    void aSpinBoxShowsItsArrowsInBothThemes_data()
+    {
+        QTest::addColumn<bool>("light");
+        QTest::newRow("light") << true;
+        QTest::newRow("dark") << false;
+    }
+
+    void aSpinBoxShowsItsArrowsInBothThemes()
+    {
+        QFETCH(bool, light);
+        qApp->setStyleSheet(light ? VisivoTheme::lightStyleSheet() : VisivoTheme::darkStyleSheet());
+        QSpinBox box;
+        box.setRange(1, 512);
+        box.resize(110, 40);
+        const QImage image = box.grab().toImage();
+        const auto contrast = [&](int y0, int y1) {
+            int lo = 255, hi = 0;
+            for (int y = y0; y < y1; ++y)
+                for (int x = image.width() - 17; x < image.width() - 2; ++x) {
+                    const int g = qGray(image.pixel(x, y));
+                    lo = std::min(lo, g);
+                    hi = std::max(hi, g);
+                }
+            return hi - lo;
+        };
+        const int half = image.height() / 2;
+        const int up = contrast(3, half - 1);
+        const int down = contrast(half + 1, image.height() - 3);
+        qApp->setStyleSheet(QString());
+        QVERIFY2(up > 40, qPrintable(QString::number(up)));
+        QVERIFY2(down > 40, qPrintable(QString::number(down)));
     }
 };
 

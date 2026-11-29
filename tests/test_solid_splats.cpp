@@ -117,7 +117,10 @@ void TestSolidSplats::theSplatShaderMatchesThePointSession()
     QCOMPARE(QString::fromStdString(code),
              QStringLiteral("//VTK::Color::Impl\n"
                             "  float dist2 = dot(offsetVCVSOutput.xy, offsetVCVSOutput.xy);\n"
-                            "  opacity = opacity * exp(-0.5 * dist2) * 4.285714286e-05;\n"));
+                            "  float splatLight = opacity * exp(-0.5 * dist2) * 4.285714286e-05;\n"
+                            "  opacity = 1.0e-4;\n"
+                            "  ambientColor *= splatLight / 1.0e-4;\n"
+                            "  diffuseColor *= splatLight / 1.0e-4;\n"));
     QVERIFY(splatShaderCode(0.25).find("* 2.500000000e-01;") != std::string::npos);
     QVERIFY(splatShaderCode(0.0).find("* 0.000000000e+00;") != std::string::npos);
     for (double bad : { -1.0e-3, std::numeric_limits<double>::quiet_NaN(),
@@ -399,7 +402,10 @@ void TestSolidSplats::theWeightedShaderRaisesTheAlphaAgain()
     QCOMPARE(QString::fromStdString(splatShaderCode(1.5 / 35.0 / 1000.0, kWeightPower)),
              QStringLiteral("//VTK::Color::Impl\n"
                             "  float dist2 = dot(offsetVCVSOutput.xy, offsetVCVSOutput.xy);\n"
-                            "  opacity = pow(opacity, 4.0) * exp(-0.5 * dist2) * 4.285714286e-05;\n"));
+                            "  float splatLight = pow(opacity, 4.0) * exp(-0.5 * dist2) * 4.285714286e-05;\n"
+                            "  opacity = 1.0e-4;\n"
+                            "  ambientColor *= splatLight / 1.0e-4;\n"
+                            "  diffuseColor *= splatLight / 1.0e-4;\n"));
     // The uniform rule is as it was.
     QCOMPARE(splatShaderCode(0.25), splatShaderCode(0.25, 1));
     QVERIFY(splatShaderCode(0.25).find("pow(") == std::string::npos);

@@ -199,6 +199,17 @@ ADAPTIVE_REFERENCE_SIZE = 3.0
 ADAPTIVE_RADIUS_RANGE = 255.0 ** (WEIGHT_POWER / 2.0)
 
 
+#: The alpha a VTK splat is drawn with, as the literal the shader holds: its
+#: light goes into the colour instead. VTK's tone-mapping pass puts the float
+#: target back as ``A * clamp(rgb) + (1 - A) * rgb``, A being the alpha the
+#: splats accumulated, which for additive splats (blend factors SRC_ALPHA, ONE
+#: on every channel) is the sum of the *squares* of their opacities: a pixel
+#: whose light exceeds 1 and whose squares add up past 1 came out black
+#: (issue #603, dense cores). A constant this small keeps A far below 1 for
+#: any number of splats. ParticleSplatDefaults::kSplatAlphaLiteral.
+SPLAT_ALPHA = "1.0e-4"
+
+
 def vtk_splat_shader(gain: float, weight_power: int = 1) -> str:
     """The fragment code (vtkPointGaussianMapper::SetSplatShaderCode) of a
     VTK Gaussian splat of peak opacity ``gain`` (:func:`splat_opacity` with
@@ -217,7 +228,10 @@ def vtk_splat_shader(gain: float, weight_power: int = 1) -> str:
               else f"pow(opacity, {float(weight_power):.1f})")
     return ("//VTK::Color::Impl\n"
             "  float dist2 = dot(offsetVCVSOutput.xy, offsetVCVSOutput.xy);\n"
-            f"  opacity = {decode} * exp(-0.5 * dist2) * {g:.9e};\n")
+            f"  float splatLight = {decode} * exp(-0.5 * dist2) * {g:.9e};\n"
+            f"  opacity = {SPLAT_ALPHA};\n"
+            f"  ambientColor *= splatLight / {SPLAT_ALPHA};\n"
+            f"  diffuseColor *= splatLight / {SPLAT_ALPHA};\n")
 
 
 def adaptive_splat_radii(lengths, uniform_radius: float, multiplier: float,

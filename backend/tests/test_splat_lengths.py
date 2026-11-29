@@ -153,9 +153,15 @@ def test_light_is_conserved_over_a_radius_range_wider_than_the_8_bit_weight():
 def test_the_weighted_shader_raises_the_alpha_again():
     from app.point_splat import vtk_splat_shader
     plain = vtk_splat_shader(1.5 / 35 / 1000)
-    assert "opacity = opacity * exp(-0.5 * dist2) * 4.285714286e-05;" in plain
+    assert "float splatLight = opacity * exp(-0.5 * dist2) * 4.285714286e-05;" in plain
     weighted = vtk_splat_shader(1.5 / 35 / 1000, weight_power=4)
-    assert "opacity = pow(opacity, 4.0) * exp(-0.5 * dist2) * 4.285714286e-05;" in weighted
+    assert "float splatLight = pow(opacity, 4.0) * exp(-0.5 * dist2) * 4.285714286e-05;" in weighted
+    # The light is in the colour and the alpha a small constant: the tone
+    # pass's A * clamp(rgb) + (1 - A) * rgb must not see an alpha above 1.
+    for code in (plain, weighted):
+        assert "  opacity = 1.0e-4;\n" in code
+        assert "  ambientColor *= splatLight / 1.0e-4;\n" in code
+        assert "  diffuseColor *= splatLight / 1.0e-4;\n" in code
 
 
 def test_the_point_session_draws_each_splat_at_its_own_width(tmp_path):

@@ -117,11 +117,22 @@ that limit, a little wider than it is, because the splat's weight has 8 bits
 of range. Each
 splat is given the weight of a uniform splat's light, so a pixel's brightness
 should stay the projected number of particles whatever their widths or how many
-are drawn (the weights are checked against a model of the splat shader, not
-measured in the OpenGL renderer). Adaptive widths follow the clumps: the light
+are drawn. Adaptive widths follow the clumps: the light
 of a dense clump falls on fewer pixels, so its core is brighter, and may
 saturate, where *Uniform* spread it out. A larger size slider widens the splats
-and brings it back down. A choice the table cannot give (*Smoothing length*
+and brings it back down. Wherever the light of the splats adds up past white,
+the pixel is white, in every mode and at any size.
+
+The light was measured once, in an offscreen run of the viewer's own splat
+setup (a throwaway program, not part of the test suite), reading the float
+target the splats are drawn into. A splat
+narrower than a pixel, sampled at the pixel centre, keeps its light on average:
+isolated Gaussians of 0.1 to 4 pixels radius at random positions gave 97 to 99.5
+% of the light they should, and a clumpy cloud of 200,000 particles gave
+*From neighbours* within 2 % of *Uniform* at every size of the slider. Below
+about 0.05 pixel a splat is seen in too few pixels to average (the light of the
+cloud is right, a single splat flickers), and the 8-bit image rounds away about 5
+% of a very faint picture in both modes. A choice the table cannot give (*Smoothing length*
 without an HSML column, or a table not open on the backend) is greyed in the
 list, with the reason in its tooltip. The
 choice needs the table to be open on the backend (the widths are worked out

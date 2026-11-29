@@ -1045,6 +1045,15 @@ QString darkStyleSheet()
             "QSpinBox::up-button:hover, QSpinBox::down-button:hover {"
             "  background-color: #192229;"
             "}"
+            // The arrows: styling the buttons takes the style's own away.
+            "QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {"
+            "  image: url(:/icons/chevron_up.svg);"
+            "  width: 8px; height: 6px;"
+            "}"
+            "QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {"
+            "  image: url(:/icons/chevron_down.svg);"
+            "  width: 8px; height: 6px;"
+            "}"
 
             // ── Combo box ──────────────────────────────────────────────────
             "QComboBox {"
@@ -1755,6 +1764,15 @@ QString lightStyleSheet()
             "QSpinBox::up-button:hover, QSpinBox::down-button:hover {"
             "  background-color: #F4F6FA;"
             "}"
+            // As in the dark sheet, in the muted foreground the light field shows.
+            "QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {"
+            "  image: url(:/icons/chevron_up_light.svg);"
+            "  width: 8px; height: 6px;"
+            "}"
+            "QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {"
+            "  image: url(:/icons/chevron_down_light.svg);"
+            "  width: 8px; height: 6px;"
+            "}"
 
             // ── Combo box ──────────────────────────────────────────────────────
             "QComboBox {"
@@ -1774,7 +1792,7 @@ QString lightStyleSheet()
             "  subcontrol-position: center right;"
             "}"
             "QComboBox::down-arrow {"   // themed chevron, not the system arrow (§3.0c)
-            "  image: url(:/icons/chevron_down.svg);"
+            "  image: url(:/icons/chevron_down_light.svg);"
             "  width: 10px; height: 7px;"
             "}"
             "QComboBox QAbstractItemView {"

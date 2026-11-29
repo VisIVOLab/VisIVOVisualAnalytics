@@ -147,6 +147,18 @@ inline double opacityForDepth(double depth, double intensity = kIntensity)
     return std::min(1.5 * intensity / (35.0 * depth), kMaxOpacity);
 }
 
+/// The alpha a splat is drawn with, a constant of its own (issue #603, found
+/// in the app: dense cores came out black). VTK's tone-mapping pass puts the
+/// float target back as ``A * clamp(rgb) + (1 - A) * rgb``, A the alpha the
+/// splats accumulated, and additive splats accumulate the *square* of their
+/// opacity there (blend factors SRC_ALPHA, ONE on every channel). Wherever
+/// the light exceeds 1 and the squares add up past 1, that is below 1 and
+/// then negative: black, where white belongs. So the splat's light goes into
+/// the colour (the same sum in the red, green and blue) and its alpha is this
+/// small, so that a pixel's A stays far below 1 for any number of splats
+/// (1e-4 squared, a hundred million of them). point_splat.SPLAT_ALPHA.
+inline constexpr const char *kSplatAlphaLiteral = "1.0e-4";
+
 /// The fragment code (vtkPointGaussianMapper::SetSplatShaderCode) of a splat
 /// of peak opacity ``gain``, for a mapper whose opacity function is 1 and
 /// whose renderer adds into a float target: VTK's own code reads the opacity
@@ -167,10 +179,15 @@ inline std::string splatShaderCode(double gain, int weightPower = 1)
     char decode[48] = "opacity";
     if (weightPower != 1)
         std::snprintf(decode, sizeof decode, "pow(opacity, %.1f)", double(weightPower));
+    // The opacity VTK sees is the constant kSplatAlphaLiteral, and the light goes
+    // into the colour: see there.
     return std::string("//VTK::Color::Impl\n"
                        "  float dist2 = dot(offsetVCVSOutput.xy, offsetVCVSOutput.xy);\n"
-                       "  opacity = ")
-            + decode + " * exp(-0.5 * dist2) * " + literal + ";\n";
+                       "  float splatLight = ")
+            + decode + " * exp(-0.5 * dist2) * " + literal + ";\n"
+            + "  opacity = " + kSplatAlphaLiteral + ";\n"
+              "  ambientColor *= splatLight / " + kSplatAlphaLiteral + ";\n"
+              "  diffuseColor *= splatLight / " + kSplatAlphaLiteral + ";\n";
 }
 
 /// The stride of the render budget's level of detail: every stride-th row of

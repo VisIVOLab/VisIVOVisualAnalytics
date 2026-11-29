@@ -339,6 +339,15 @@ void vtkWindowCatalogue3D::applyComparisonRepresentation(
             ParticleSplatDefaults::splatWidthFromKey(state.splatWidth.toStdString());
     this->setSplatWidth(width);
     this->updateSplatWidthControls();
+    // The group's choice is taken as it is sent. A pane that cannot give it
+    // (its table is not open on the backend, or has no smoothing length) is
+    // drawn uniform; say so, as the choice would otherwise vanish silently.
+    if (width != ParticleSplatDefaults::SplatWidth::Uniform && this->m_splatWidth != width
+        && this->geometryMode == GeometryMode::Gaussian)
+        this->statusBar()->showMessage(
+                u"Splat width: this pane draws uniform splats for now. The linked width needs "
+                u"its table open on the backend (and a smoothing length for that choice)."_s,
+                8000);
 }
 
 void vtkWindowCatalogue3D::broadcastComparisonRepresentation()
