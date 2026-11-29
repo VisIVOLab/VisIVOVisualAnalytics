@@ -494,6 +494,20 @@ def build_header(h: AmrHierarchy, plan: UniformPlan, source: str):
     return hdr
 
 
+def stream_cube(target, header, voxels: int, produce):
+    """Write a float32 FITS cube slab by slab: ``header``, then what
+    ``produce(sink)`` hands to ``sink`` (arrays of whole planes, in order along
+    z, big-endian on the way out), then the block padding. Memory is one slab
+    whatever the cube's size. Returns what ``produce`` returns. The one cube
+    writer of the uniform views (AMR, and the SPH-smoothed grids of
+    app/particle_smooth.py)."""
+    with open(target, "wb") as fh:
+        fh.write(header.tostring(sep="", endcard=True, padding=True).encode("ascii"))
+        result = produce(lambda block: fh.write(np.asarray(block).astype(">f4").tobytes()))
+        fh.write(_padding(int(voxels) * 4))
+    return result
+
+
 def worker_amr_uniform(path: str, field: str, level: int | None, lo, hi, unit: str,
                        max_voxels: int, out_dir: str) -> dict:
     """Resample ``field`` of the AMR output ``path`` onto a uniform grid at
@@ -513,11 +527,8 @@ def worker_amr_uniform(path: str, field: str, level: int | None, lo, hi, unit: s
     target = root / f"{_safe_name(field)}-L{plan.level}{VIEW_SUFFIX}"
     done = False
     try:
-        header = build_header(h, plan, str(path))
-        with open(target, "wb") as fh:
-            fh.write(header.tostring(sep="", endcard=True, padding=True).encode("ascii"))
-            finest = resample(h, plan, lambda block: fh.write(block.astype(">f4").tobytes()))
-            fh.write(_padding(plan.voxels * 4))
+        finest = stream_cube(target, build_header(h, plan, str(path)), plan.voxels,
+                             lambda sink: resample(h, plan, sink))
         done = True
     finally:
         if not done:        # no half-written cube left in the exports directory
