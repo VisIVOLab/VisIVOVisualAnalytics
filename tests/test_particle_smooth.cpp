@@ -473,4 +473,18 @@ void TestParticleSmooth::aReplyIsUsedOnlyWhileItsAskIsTheLatest()
     QVERIFY(!ticket.current(second));
     // And the next read is wanted again.
     QVERIFY(ticket.current(ticket.begin()));
+
+    // The dialog's two tickets: a full read in flight, then the plane mode
+    // changes (both invalidated): neither the direction nor the numbers are
+    // written; a read begun after the change is wanted.
+    sm::ReplyTicket plane;
+    sm::ReplyTicket inputs;
+    const unsigned fullPlane = plane.begin();
+    const unsigned fullInputs = inputs.begin();
+    plane.invalidate();
+    inputs.invalidate();
+    QVERIFY(!plane.current(fullPlane));
+    QVERIFY(!inputs.current(fullInputs));
+    QVERIFY(plane.current(plane.begin()));
+    QVERIFY(inputs.current(inputs.begin()));
 }

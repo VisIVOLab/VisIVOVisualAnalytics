@@ -289,7 +289,10 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
         schedulePlan();
     });
     connect(m_plane, &QComboBox::currentIndexChanged, this, [this]() {
+        // A read still on its way is for the plane that was chosen before: it
+        // must neither keep its direction nor write the centre and window.
         m_cameraTicket.invalidate();
+        m_inputTicket.invalidate();
         if (m_plane->currentData().toInt() == int(sm::PlaneMode::Camera)) {
             // The earlier read is for a view that may have turned: no plane
             // until the new one arrives.
