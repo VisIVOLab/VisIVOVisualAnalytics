@@ -110,6 +110,8 @@ void dimDisabledComboItems(QComboBox *combo)
 {
     if (!combo || !combo->view() || !combo->view()->itemDelegate())
         return;
+    if (dynamic_cast<DimDisabledDelegate *>(combo->view()->itemDelegate()))
+        return;   // already wrapped
     // Not QComboBox::setItemDelegate: it deletes the delegate it replaces.
     combo->view()->setItemDelegate(
             new DimDisabledDelegate(combo->view()->itemDelegate(), combo->view()));

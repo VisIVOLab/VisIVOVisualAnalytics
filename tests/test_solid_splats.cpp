@@ -356,6 +356,7 @@ void TestSolidSplats::adaptiveWidthsAddNoLightToAClumpyCloud()
         const AdaptiveSplats a = adaptiveSplats(lengths, style.radius, size, double(kRows),
                                                 double(kRows));
         SplatImage flat(256), adaptive(256);
+        double exact = 0.0;   // the sum of every splat's light over a uniform one's
         for (int i = 0; i < kRows; ++i) {
             const auto &p = pos[std::size_t(i)];
             flat.add(p[0], p[1], style.radius, style.gain);
@@ -363,7 +364,17 @@ void TestSolidSplats::adaptiveWidthsAddNoLightToAClumpyCloud()
             const double steps = std::floor(double(a.alpha[std::size_t(i)]) * 255.0);
             const double peak = style.gain * a.scale * std::pow(steps / 255.0, kWeightPower);
             adaptive.add(p[0], p[1], double(a.radius[std::size_t(i)]), peak);
+            const double r = double(a.radius[std::size_t(i)]);
+            const double own = peak * r * r / (style.gain * style.radius * style.radius);
+            exact += own;
+            // Half an 8-bit step is 2 / steps of one splat's light.
+            if (steps >= 20.0)
+                QVERIFY2(std::abs(own - 1.0) < 2.2 / steps, qPrintable(QString::number(own)));
         }
+        // The light the splats carry, before the image's edge cuts any off
+        // (the wide ones near a face lose some there): tight, as the errors
+        // of the 8-bit steps average out over the rows.
+        QVERIFY2(std::abs(exact / kRows - 1.0) < 0.01, qPrintable(QString::number(exact / kRows)));
         const double ratio = adaptive.sum() / flat.sum();
         // For the report: the widths concentrate a clump's light where the
         // uniform splat spreads it, so the peak rises, the total does not.
@@ -374,8 +385,7 @@ void TestSolidSplats::adaptiveWidthsAddNoLightToAClumpyCloud()
                                      .arg(adaptive.peak(), 0, 'g', 4).arg(flat.peak(), 0, 'g', 4)
                                      .arg(adaptive.above(1.0)).arg(flat.above(1.0))
                                      .arg(flat.light.size());
-        // Every splat keeps the light of a uniform one (issue #457), whatever
-        // the widths: the totals differ by the 8-bit weight's steps only.
+        // On the image: the same, less what the box's faces cut off.
         QVERIFY2(std::abs(ratio - 1.0) < 0.05, qPrintable(QString::number(ratio)));
     }
 }
