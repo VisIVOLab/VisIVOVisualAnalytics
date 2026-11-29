@@ -273,10 +273,10 @@ def _mach_scale(entry, vel) -> float:
 def _mach_note(scale: float) -> str:
     """What "mach_radial" is, with the velocity factor actually applied."""
     return ("mach_radial = v_r / c_s per particle: v_r the peculiar radial velocity about "
-            f"the centre (no Hubble flow) times {scale:.6g}, the factor from the table's "
-            "velocity unit to physical km/s that the reader declares (for a Gadget "
-            "snapshot the sqrt(a) convention), over c_s, the particle's own sound_speed "
-            "column in km/s; dimensionless, negative for inflow")
+            f"the centre (no Hubble flow) over c_s, the particle's own sound_speed column, "
+            f"times {scale:.6g}: the ratio of the factors to physical km/s that the reader "
+            "declares for the velocity columns and for sound_speed (for a Gadget snapshot "
+            "the sqrt(a) velocity convention over 1); dimensionless, negative for inflow")
 
 
 def _derived_notes(entry, names) -> dict[str, str]:

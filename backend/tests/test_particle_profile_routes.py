@@ -525,3 +525,14 @@ def test_mach_radial_is_nan_for_a_non_finite_sound_speed():
                {"x": 0.0, "y": 1.0, "z": 0.0, "vx": 0.0, "vy": 1.0, "vz": 0.0}.items()}
     columns["sound_speed"] = np.array([np.inf])
     assert np.isnan(geometry.derive(columns)["mach_radial"][0])
+
+
+def test_mach_scale_is_the_ratio_of_velocity_and_sound_speed_factors():
+    """A sound_speed factor other than 1 divides the velocity factor (#598)."""
+    from app.routers.particle_profiles import _mach_note, _mach_scale
+    physical = {n: {"factor": 2.0, "unit": "km/s"} for n in ("vx", "vy", "vz")}
+    physical["sound_speed"] = {"factor": 4.0, "unit": "km/s"}
+    entry = {"fields": [{"name": n} for n in physical], "component": {"physical": physical}}
+    scale = _mach_scale(entry, ["vx", "vy", "vz"])
+    assert scale == 0.5
+    assert "ratio of the factors" in _mach_note(scale)
