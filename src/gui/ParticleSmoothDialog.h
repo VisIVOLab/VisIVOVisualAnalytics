@@ -108,6 +108,9 @@ private:
     bool m_planDirty{ false };
     /// The grid shown for the form as it is fits and the backend accepted it.
     bool m_planOk{ false };
+    /// Make was clicked while the grid was a moment behind the form: run as
+    /// soon as the grid for this form comes back and fits.
+    bool m_runPending{ false };
     bool m_running{ false };
     /// What the run under way makes: the form may change while it goes on.
     visivo::smooth::Kind m_runKind{ visivo::smooth::Kind::Slice };

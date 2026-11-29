@@ -517,3 +517,26 @@ void TestParticleSmooth::aReplyIsUsedOnlyWhileItsAskIsTheLatest()
     QVERIFY(plane.current(plane.begin()));
     QVERIFY(inputs.current(inputs.begin()));
 }
+
+void TestParticleSmooth::aClickOnMakeIsNeverDropped()
+{
+    // The grid is this form's and fits: go.
+    QCOMPARE(sm::runStepOnClick(false, true, true), sm::RunStep::Run);
+    // The edit that lost focus on the press restarted the check: wait for it.
+    QCOMPARE(sm::runStepOnClick(false, true, false), sm::RunStep::WaitForPlan);
+    // A form that cannot be asked (camera not read) is explained, not ignored.
+    QCOMPARE(sm::runStepOnClick(false, false, false), sm::RunStep::Explain);
+    // Only a run already under way ignores a click.
+    QCOMPARE(sm::runStepOnClick(true, true, true), sm::RunStep::Ignore);
+    QCOMPARE(sm::runStepOnClick(true, false, false), sm::RunStep::Ignore);
+}
+
+void TestParticleSmooth::aRefusedGridSaysWhyInTheStatus()
+{
+    sm::Plan too_big;
+    too_big.valid = true;
+    too_big.fits = false;
+    QVERIFY(sm::refusedGridStatus(too_big).contains(u"too large"_s));
+    QCOMPARE(sm::refusedGridStatus(sm::failedPlan(u"No connection"_s)), u"No connection"_s);
+    QVERIFY(!sm::refusedGridStatus(sm::failedPlan(QString())).isEmpty());
+}

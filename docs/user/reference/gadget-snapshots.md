@@ -174,8 +174,9 @@ Before anything runs the dialog shows the grid the backend would make: the
 size, the passes over the particles and the peak memory for a cube, or why it
 refuses (a grid above the limit, a plane without extent). *Make slice* or
 *Make cube* runs it as a backend task with a progress sheet and *Cancel*; a
-refusal or failure is shown with the backend's own message. The slice opens in
-the image window and the cube in the cube window, so every image or cube tool
+click right after typing in a field waits for the grid check and then runs, and
+a grid that is refused says so on the status line. A failure is shown with the
+backend's own message. The slice opens in the image window and the cube in the cube window, so every image or cube tool
 applies. The backend, local or on a cluster, holds the file; only the image or
 the grid is read from it. The product opens on the backend the particle window
 works with, even if you switch the backend in Settings while the run goes on.

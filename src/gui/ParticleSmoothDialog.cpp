@@ -79,7 +79,8 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
 {
     setWindowTitle(u"Smoothed Slice / Cube"_s);
     setAttribute(Qt::WA_DeleteOnClose);
-    setMinimumWidth(600);
+    // No fixed minimum width: an explicit one overrides the layout's own, and
+    // the centre row (x, y, z with their units) then clips its last box.
 
     auto *layout = new QVBoxLayout(this);
     auto *intro = new QLabel(
@@ -263,7 +264,6 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     actions->addWidget(m_statusLabel, 1);
     m_runButton = new QPushButton(u"Make"_s, this);
     m_runButton->setDefault(true);
-    m_runButton->setEnabled(false);
     actions->addWidget(m_runButton);
     auto *close = new QPushButton(u"Close"_s, this);
     actions->addWidget(close);
@@ -352,6 +352,7 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
 
     showSelectionNote();
     updateRows();
+    resize(qMax(600, sizeHint().width()), sizeHint().height());
     refreshPlan();
 }
 
@@ -436,9 +437,12 @@ std::optional<sm::Request> ParticleSmoothDialog::request() const
 
 void ParticleSmoothDialog::schedulePlan()
 {
-    // The grid on screen is for another form now.
+    // The grid on screen is for another form now, and so is what the status
+    // line says about the last run or read. Make stays clickable: a click
+    // during the check waits for it (see run()), it is never dropped.
     m_planOk = false;
-    m_runButton->setEnabled(false);
+    m_runPending = false;
+    setStatus(QString());
     m_planTimer.start();
 }
 
@@ -474,8 +478,14 @@ void ParticleSmoothDialog::onPlanFinished()
     const sm::Plan plan = m_planWatcher.result();
     m_planLabel->setText(sm::planSummary(kind(), plan));
     m_planOk = plan.valid && plan.fits;
-    m_runButton->setEnabled(m_planOk && !m_running);
     fitToContents();
+    if (m_runPending) {
+        m_runPending = false;
+        if (m_planOk)
+            run();
+        else
+            setStatus(sm::refusedGridStatus(plan));
+    }
 }
 
 void ParticleSmoothDialog::fitToContents()
@@ -518,12 +528,12 @@ void ParticleSmoothDialog::readCamera(bool centreOnly)
             return;
         const std::optional<sm::CameraPlane> plane = sm::cameraPlane(camera);
         if (!plane) {
-            if (inputsWanted)
-                self->setStatus(error.isEmpty() ? u"The camera could not be read."_s
-                                                : u"The camera could not be read: %1"_s.arg(error));
             if (planeWanted)
                 self->m_camera.reset();
             self->schedulePlan();
+            if (inputsWanted)
+                self->setStatus(error.isEmpty() ? u"The camera could not be read."_s
+                                                : u"The camera could not be read: %1"_s.arg(error));
             return;
         }
         if (planeWanted)
@@ -536,6 +546,7 @@ void ParticleSmoothDialog::readCamera(bool centreOnly)
                 self->m_height->setValue(roundedSize(plane->size));
             }
         }
+        self->schedulePlan();
         if (planeWanted) {
             self->setStatus(u"Camera read: the plane faces (%1, %2, %3)%4."_s
                                     .arg(plane->normal[0], 0, 'f', 3)
@@ -546,7 +557,6 @@ void ParticleSmoothDialog::readCamera(bool centreOnly)
         } else {
             self->setStatus(u"Centre set to the camera's focal point."_s);
         }
-        self->schedulePlan();
     });
 }
 
@@ -616,18 +626,33 @@ void ParticleSmoothDialog::fillBox(int choice)
 void ParticleSmoothDialog::setBusy(bool busy)
 {
     m_running = busy;
-    // Again once the run ends, but only for a form whose grid was accepted.
-    m_runButton->setEnabled(!busy && m_planOk);
+    m_runButton->setEnabled(!busy);
     setCursor(busy ? Qt::BusyCursor : Qt::ArrowCursor);
 }
 
 void ParticleSmoothDialog::run()
 {
-    if (m_running)
-        return;
+    // A number still being typed counts as typed: settle it first, so the
+    // click that took the focus away from it is not lost to the re-check this
+    // starts.
+    for (QAbstractSpinBox *box : findChildren<QAbstractSpinBox *>())
+        box->interpretText();
     const std::optional<sm::Request> req = request();
-    if (!req)
+    switch (sm::runStepOnClick(m_running, req.has_value(), m_planOk)) {
+    case sm::RunStep::Ignore:
         return;
+    case sm::RunStep::Explain:
+        setStatus(u"Read the camera first: the plane needs its direction."_s);
+        return;
+    case sm::RunStep::WaitForPlan:
+        m_planTimer.stop();
+        m_runPending = true;
+        setStatus(u"Checking the grid…"_s);
+        refreshPlan();
+        return;
+    case sm::RunStep::Run:
+        break;
+    }
     setBusy(true);
     setStatus(QString());
     m_control = std::make_shared<visivo::BackendTaskControl>();

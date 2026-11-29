@@ -421,6 +421,37 @@ inline QString planSummary(Kind kind, const Plan &plan)
     return text;
 }
 
+// ── What a click on Make does ───────────────────────────────────────────────
+
+/// What the dialog does when Make is clicked. A click is never dropped: the
+/// edit that has just lost focus restarts the grid check at the very moment
+/// the button is pressed, so the grid on screen may be a moment behind the form.
+enum class RunStep
+{
+    Ignore,         ///< a run is already under way
+    Explain,        ///< the form cannot be asked yet (the camera was not read): say so
+    Run,            ///< the grid on screen is this form's and fits: go
+    WaitForPlan,    ///< ask for the grid now and run when it comes back, if it fits
+};
+
+inline RunStep runStepOnClick(bool running, bool formReady, bool gridIsThisForms)
+{
+    if (running)
+        return RunStep::Ignore;
+    if (!formReady)
+        return RunStep::Explain;
+    return gridIsThisForms ? RunStep::Run : RunStep::WaitForPlan;
+}
+
+/// The status line when the grid that came back for a click is refused.
+inline QString refusedGridStatus(const Plan &plan)
+{
+    if (!plan.valid)
+        return plan.error.isEmpty() ? QStringLiteral("The backend gave no grid for this form.")
+                                    : plan.error;
+    return QStringLiteral("Not made: the grid is too large (see above).");
+}
+
 // ── The result ──────────────────────────────────────────────────────────────
 
 struct Result

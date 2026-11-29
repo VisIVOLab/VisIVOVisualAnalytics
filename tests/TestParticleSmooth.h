@@ -41,6 +41,8 @@ private slots:
     void aResultNeedsAFileToOpen();
     void theRoutesAreTheBackends();
     void aReplyIsUsedOnlyWhileItsAskIsTheLatest();
+    void aClickOnMakeIsNeverDropped();
+    void aRefusedGridSaysWhyInTheStatus();
 };
 
 #endif
