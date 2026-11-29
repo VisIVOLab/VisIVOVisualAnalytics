@@ -147,6 +147,104 @@ inline Plan planRemoval(const QList<AnalysisProduct> &all, const QStringList &re
     return plan;
 }
 
+/// What a product was when the user was asked about it. The question runs an
+/// event loop in which job updates arrive: an entry of the same id that has
+/// since been replaced (another task, another recipe, another place on disk)
+/// is not what was shown, and is left alone.
+struct Print
+{
+    QString kind, label, taskId, sessionId, sourceDatasetId, ownerId;
+    QStringList dependsOn;
+    QVariantMap params;
+    bool operator==(const Print &o) const
+    {
+        return kind == o.kind && label == o.label && taskId == o.taskId
+                && sessionId == o.sessionId && sourceDatasetId == o.sourceDatasetId
+                && ownerId == o.ownerId && dependsOn == o.dependsOn && params == o.params;
+    }
+};
+using Prints = QHash<QString, Print>;
+
+inline Print printOf(const AnalysisProduct &p)
+{
+    return { p.kind, p.label, p.taskId, p.sessionId, p.sourceDatasetId, p.ownerId, p.dependsOn,
+             p.params };
+}
+
+/// The prints of the products @p ids among @p all, taken just before the question.
+inline Prints printsOf(const QList<AnalysisProduct> &all, const QStringList &ids)
+{
+    Prints out;
+    for (const AnalysisProduct &p : all)
+        if (ids.contains(p.productId))
+            out.insert(p.productId, printOf(p));
+    return out;
+}
+
+/// What the user's answer comes to once the question is closed.
+struct Settled
+{
+    QStringList ids;         ///< to remove now: only what the user was shown and still is so
+    bool askAgain = false;   ///< a new dependant appeared under "with what was made from them"
+};
+
+/// The removal that matches what was shown, from the registry as it is NOW.
+/// @p shown is the plan the question described, @p prints the products in it
+/// as they were, @p withDependants the answer. A product that has since become
+/// running, was replaced or is gone stays; one that was not in the question
+/// (a refused one that finished meanwhile) stays too. A dependant that was not
+/// listed cannot be removed unseen: with "with what was made from them" the
+/// question is asked again, and with "only these" it is left alone, as it
+/// always was.
+inline Settled settleAfterQuestion(const QList<AnalysisProduct> &now, const QStringList &requested,
+                                   const Plan &shown, const Prints &prints, bool withDependants,
+                                   const std::function<QString(const AnalysisProduct &)> &windowRefusal = {})
+{
+    const Plan fresh = planRemoval(now, requested, windowRefusal);
+    QHash<QString, const AnalysisProduct *> byId;
+    for (const AnalysisProduct &p : now)
+        byId.insert(p.productId, &p);
+    const auto unchanged = [&](const QString &id) {
+        const auto it = byId.constFind(id);
+        return it != byId.constEnd() && prints.contains(id) && prints.value(id) == printOf(**it);
+    };
+
+    Settled out;
+    for (const QString &id : shown.ids)
+        if (fresh.ids.contains(id) && unchanged(id))
+            out.ids << id;
+    if (!withDependants)
+        return out;
+
+    // A dependant goes with its source, so it needs one that is going.
+    QSet<QString> going(out.ids.begin(), out.ids.end());
+    bool grew = true;
+    while (grew) {
+        grew = false;
+        for (const QString &id : shown.dependants) {
+            if (going.contains(id) || !fresh.dependants.contains(id) || !unchanged(id))
+                continue;
+            for (const QString &source : (*byId.constFind(id))->dependsOn)
+                if (going.contains(source)) {
+                    going.insert(id);
+                    out.ids << id;
+                    grew = true;
+                    break;
+                }
+        }
+    }
+    for (const QString &id : fresh.dependants) {
+        if (shown.dependants.contains(id))
+            continue;
+        for (const QString &source : (*byId.constFind(id))->dependsOn)
+            if (going.contains(source)) {
+                out.askAgain = true;
+                break;
+            }
+    }
+    return out;
+}
+
 /// The question for the user, or empty when the plan needs none.
 inline QString confirmationText(const QList<AnalysisProduct> &all, const Plan &plan)
 {

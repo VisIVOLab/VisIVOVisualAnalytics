@@ -173,6 +173,82 @@ void TestSessionRemoval::plan_aDependantThatCannotGoIsLeftOut()
     QVERIFY(plan.dependants.isEmpty());   // and c, behind it, is not reached either
 }
 
+void TestSessionRemoval::settle_whatWasShownGoesWhenNothingChanged()
+{
+    const QList<AnalysisProduct> all{ product(u"a"_s), product(u"b"_s, {}, { u"a"_s }) };
+    const QStringList asked{ u"a"_s };
+    const auto shown = visivo::removal::planRemoval(all, asked);
+    const auto prints = visivo::removal::printsOf(all, shown.ids + shown.dependants);
+    auto settled = visivo::removal::settleAfterQuestion(all, asked, shown, prints, true);
+    QCOMPARE(settled.ids, (QStringList{ u"a"_s, u"b"_s }));
+    QVERIFY(!settled.askAgain);
+    settled = visivo::removal::settleAfterQuestion(all, asked, shown, prints, false);
+    QCOMPARE(settled.ids, (QStringList{ u"a"_s }));
+}
+
+void TestSessionRemoval::settle_aProductThatBecameBusyOrWasReplacedStays()
+{
+    const QList<AnalysisProduct> all{ product(u"a"_s), product(u"b"_s), product(u"c"_s),
+                                      product(u"d"_s, {}, { u"a"_s }) };
+    const QStringList asked{ u"a"_s, u"b"_s, u"c"_s };
+    const auto shown = visivo::removal::planRemoval(all, asked);
+    const auto prints = visivo::removal::printsOf(all, shown.ids + shown.dependants);
+
+    QList<AnalysisProduct> now = all;
+    now[0].status = u"running"_s;                               // a started running
+    now[1].taskId = u"another-task"_s;                           // b was replaced
+    now.removeAt(2);                                             // c is gone already
+    const auto settled = visivo::removal::settleAfterQuestion(now, asked, shown, prints, true);
+    QVERIFY(settled.ids.isEmpty());
+    // d was made from a, which stays: it does not go alone.
+    QVERIFY(!settled.askAgain);
+
+    QList<AnalysisProduct> replaced = all;
+    replaced[1].params.insert(u"Storage"_s, u"Workspace Exports"_s);   // b is another recipe now
+    const auto partly = visivo::removal::settleAfterQuestion(replaced, asked, shown, prints, true);
+    QCOMPARE(partly.ids, (QStringList{ u"a"_s, u"c"_s, u"d"_s }));
+}
+
+void TestSessionRemoval::settle_aProductNotShownStays()
+{
+    // m was running when asked about (refused); it has finished since.
+    AnalysisProduct busy = product(u"m"_s);
+    busy.status = u"running"_s;
+    const QList<AnalysisProduct> before{ product(u"a"_s), busy };
+    const QStringList asked{ u"a"_s, u"m"_s };
+    const auto shown = visivo::removal::planRemoval(before, asked);
+    QCOMPARE(shown.ids, (QStringList{ u"a"_s }));
+    const auto prints = visivo::removal::printsOf(before, shown.ids);
+    const QList<AnalysisProduct> now{ product(u"a"_s), product(u"m"_s) };
+    const auto settled = visivo::removal::settleAfterQuestion(now, asked, shown, prints, false);
+    QCOMPARE(settled.ids, (QStringList{ u"a"_s }));
+}
+
+void TestSessionRemoval::settle_aNewDependantIsAskedAboutOrLeftAlone()
+{
+    const QList<AnalysisProduct> before{ product(u"a"_s), product(u"b"_s, {}, { u"a"_s }) };
+    const QStringList asked{ u"a"_s };
+    const auto shown = visivo::removal::planRemoval(before, asked);
+    const auto prints = visivo::removal::printsOf(before, shown.ids + shown.dependants);
+    QList<AnalysisProduct> now = before;
+    now << product(u"late"_s, {}, { u"b"_s });   // made from b while the question was open
+
+    // "With what was made from them": not removed unseen, asked again.
+    auto settled = visivo::removal::settleAfterQuestion(now, asked, shown, prints, true);
+    QVERIFY(settled.askAgain);
+    QVERIFY(!settled.ids.contains(u"late"_s));
+    // "Only these": only a, as listed; nothing to ask.
+    settled = visivo::removal::settleAfterQuestion(now, asked, shown, prints, false);
+    QVERIFY(!settled.askAgain);
+    QCOMPARE(settled.ids, (QStringList{ u"a"_s }));
+    // A new product made from nothing that goes asks nothing.
+    now.last().dependsOn = { u"other"_s };
+    now << product(u"other"_s);
+    settled = visivo::removal::settleAfterQuestion(now, asked, shown, prints, true);
+    QVERIFY(!settled.askAgain);
+    QCOMPARE(settled.ids, (QStringList{ u"a"_s, u"b"_s }));
+}
+
 void TestSessionRemoval::confirmation_onlyWhenSomethingWouldBeLost()
 {
     // A permanent copy on disk, nothing made from it: nothing to ask.
