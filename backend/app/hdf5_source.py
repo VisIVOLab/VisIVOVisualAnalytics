@@ -695,8 +695,18 @@ class Hdf5Table:
         return self._by_name[name].dtype.newbyteorder("=")
 
     def _read(self, ds, col: _Column, first: int, last: int) -> np.ndarray:
-        block = ds[self.start + first:self.start + last]
-        return block[col.field] if col.field else block
+        rows = slice(self.start + first, self.start + last)
+        if col.field:
+            # Only that field: indexing the whole records and taking the field
+            # would return a view that keeps every record alive (#609).
+            return np.asarray(ds.fields(col.field)[rows])
+        return ds[rows]
+
+    def _window_rows(self, ds) -> int:
+        """Rows read at once: whole HDF5 chunks, at most WINDOW_BYTES of records."""
+        from .gadget_snapshot import WINDOW_BYTES   # noqa: PLC0415
+        chunk = ds.chunks[0] if ds.chunks else 1
+        return max(chunk, (WINDOW_BYTES // max(1, ds.dtype.itemsize)) // chunk * chunk)
 
     def _whole(self, col: _Column) -> np.ndarray | None:
         """The column read once and kept, when the table's budget allows."""
@@ -707,9 +717,15 @@ class Hdf5Table:
             size = self.num_rows * col.dtype.itemsize
             if self._kept_bytes + size > self._budget:
                 return None
+            # Read window by window into an array of its own: what is kept is
+            # exactly what the budget counts, and the reads stay bounded.
+            values = np.empty(self.num_rows, dtype=col.dtype.newbyteorder("="))
             with _open(self.base) as f:
-                values = np.asarray(self._read(f[col.dataset], col, 0, self.num_rows))
-            values = values.astype(col.dtype.newbyteorder("="), copy=False)
+                ds = f[col.dataset]
+                window = self._window_rows(ds)
+                for first in range(0, self.num_rows, window):
+                    last = min(self.num_rows, first + window)
+                    values[first:last] = self._read(ds, col, first, last)
             self._kept[col.name] = values
             self._kept_bytes += values.nbytes
             return values
@@ -717,13 +733,11 @@ class Hdf5Table:
     def _windowed(self, col: _Column, rows: np.ndarray) -> np.ndarray:
         """The rows of a column too large to keep, sorted, window by window
         (whole HDF5 chunks, at most WINDOW_BYTES), as the Gadget reader does."""
-        from .gadget_snapshot import WINDOW_BYTES   # noqa: PLC0415
         unique, inverse = np.unique(rows, return_inverse=True)
         out = np.empty(unique.size, dtype=col.dtype.newbyteorder("="))
         with _open(self.base) as f:
             ds = f[col.dataset]
-            chunk = ds.chunks[0] if ds.chunks else 1
-            window = max(chunk, (WINDOW_BYTES // max(1, ds.dtype.itemsize)) // chunk * chunk)
+            window = self._window_rows(ds)
             i = 0
             while i < unique.size:
                 first = int(unique[i])
