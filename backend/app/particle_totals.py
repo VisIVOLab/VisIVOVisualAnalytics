@@ -72,7 +72,7 @@ def _factor_of(fields, unit: str, physical: dict, stored_units: dict):
     # single factor for the three axes, so differing ones are refused, with
     # the factors named; the stored values stay available.
     if len(found) > 1 and not np.allclose(found, found[0], rtol=1e-12, atol=0.0):
-        listed = ", ".join(f"{f}={x:.6g}" for f, x in zip(fields, found))
+        listed = ", ".join(f"{f}={float(x)!r}" for f, x in zip(fields, found))
         return None, (f"The fields {', '.join(fields)} have different physical factors "
                       f"({listed}), so no single conversion applies to the totals.")
     return found[0], None

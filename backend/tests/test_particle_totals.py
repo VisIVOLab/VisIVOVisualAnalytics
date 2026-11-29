@@ -265,6 +265,16 @@ def test_small_different_velocity_factors_are_not_taken_for_equal():
     assert q["mass"]["value"] == 6e10 and q["thermal_energy"]["value"] is not None
 
 
+def test_a_near_miss_factor_is_shown_with_its_digits():
+    """The refusal must show why: two factors that differ in the 12th digit are
+    printed with enough digits to see it (shortest round-trip form)."""
+    near = dict(PHYSICAL, vx={"factor": 1e-9, "unit": "km/s"},
+                vy={"factor": 1.000000000002e-9, "unit": "km/s"},
+                vz={"factor": 1e-9, "unit": "km/s"})
+    reason = _totals(_small(), physical=near)["quantities"]["momentum"]["reason"]
+    assert "vy=1.000000000002e-09" in reason and "vx=1e-09" in reason
+
+
 def test_equal_small_velocity_factors_convert_and_rounding_noise_is_tolerated():
     for fx in (1e-9, 1e-9 * (1 + 1e-14)):
         same = dict(PHYSICAL, vx={"factor": fx, "unit": "km/s"},
