@@ -148,7 +148,10 @@ opacity-corrected column densities, N(H₂) and the mass, assuming LTE.
   They are guessed from the file names and the window's rest frequency.
   A cube is integrated over the *Velocity window*. A 2-D map is read as an
   integrated intensity in K km/s, except a ¹²CO map, which is read as a peak
-  temperature in K. Maps are on the T_A* scale unless η_mb is 1. C¹⁸O and
+  temperature in K. A map in another unit of the same kind (K m/s, mK km/s,
+  mK) is converted; one that cannot be converted (Jy/beam) is refused, and a
+  map with no BUNIT is taken as already in K km/s (K). A typed noise is in
+  K km/s. Maps are on the T_A* scale unless η_mb is 1. C¹⁸O and
   ¹²CO are reprojected onto the ¹³CO grid when their grids differ; beams are
   not matched, so smooth the data to a common resolution first.
 - *Velocity window* (km/s): taken from the spectrum's fit range when one is
