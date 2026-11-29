@@ -153,7 +153,9 @@ inline const QStringList &taskCreateKinds()
                                     QStringLiteral("catalogue_profile"),
                                     QStringLiteral("catalogue_phase_diagram"),
                                     QStringLiteral("catalogue_totals"),
-                                    QStringLiteral("particle_layers") };
+                                    QStringLiteral("particle_layers"),
+                                    QStringLiteral("particle_smooth_slice"),
+                                    QStringLiteral("particle_smooth_cube") };
     return kinds;
 }
 
