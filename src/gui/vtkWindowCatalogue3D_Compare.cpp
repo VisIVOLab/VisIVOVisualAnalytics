@@ -92,13 +92,17 @@ void vtkWindowCatalogue3D::openQuantityComparison()
         return;
     }
 
-    if (this->m_comparisonGroup.isEmpty())
+    // The first comparison makes the group and links this window to it. Later ones only
+    // add a pane: a host pane the user unlinked stays unlinked, with its own camera and
+    // filters (#615).
+    if (this->m_comparisonGroup.isEmpty()) {
         this->m_comparisonGroup = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        this->m_comparisonLinked = true;
+        this->m_comparisonCameraTracker.refit(this->comparisonCameraPose());
+        this->updateWindowTitle();
+    }
     if (source->m_comparisonGroup.isEmpty())
         source->m_comparisonGroup = this->m_comparisonGroup;
-    this->m_comparisonLinked = true;
-    this->m_comparisonCameraTracker.refit(this->comparisonCameraPose());
-    this->updateWindowTitle();
 
     auto *peer = new vtkWindowCatalogue3D(
             this->filepath, this->backendUrl, this->backendToken, this->m_cataloguePaths,
