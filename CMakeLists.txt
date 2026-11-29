@@ -690,6 +690,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCatalogue3D_Remote.cpp
         src/gui/vtkWindowCatalogue3D_Interaction.cpp
         src/gui/vtkWindowCatalogue3D_Compare.cpp
+        src/gui/vtkWindowCatalogue3D_Smooth.cpp
         src/gui/vtkWindowCatalogue3D_Panes.cpp
         src/gui/vtkWindowCatalogue3D_Samp.cpp
         src/gui/vtkWindowCatalogue3D_Data.cpp
@@ -746,6 +747,7 @@ set(PROJECT_SOURCES
         src/gui/ArepoExtractDialog.cpp
         src/gui/PlutoCartesianDialog.cpp
         src/gui/AmrUniformDialog.cpp
+        src/gui/ParticleSmoothDialog.cpp
         src/gui/FilterFitsDialog.cpp
         src/gui/LayerCardDelegate.cpp
         src/gui/LayerCardDelegate.h
@@ -764,6 +766,7 @@ set(PROJECT_SOURCES
         src/gui/ArepoExtractDialog.h
         src/gui/PlutoCartesianDialog.h
         src/gui/AmrUniformDialog.h
+        src/gui/ParticleSmoothDialog.h
         src/gui/DatasetBeamControl.cpp
         src/gui/DatasetBeamControl.h
         src/gui/PhysicalUnitsControl.cpp
@@ -771,6 +774,7 @@ set(PROJECT_SOURCES
         src/app/SimulationVolume.h
         src/app/PlutoCartesianView.h
         src/app/AmrView.h
+        src/app/ParticleSmooth.h
         src/app/ByteSize.h
         src/app/PhysicalUnits.h
         src/app/FontSize.h

@@ -1,0 +1,456 @@
+#ifndef ParticleSmooth_h
+#define ParticleSmooth_h
+
+// ParticleSmooth.h
+// SPH-smoothed slices and gridded cubes of a gas table (issue #599), as
+// POST /v1/tasks/particle_smooth_slice and /particle_smooth_cube (and their
+// plan routes, /v1/particle_smooth/{slice,cube}/plan) take and answer them:
+// the request fields, the plan and the result parsed, the plane of the
+// camera, the box a spatial selection describes, whether a window offers the
+// product at all, and the words the dialog shows. The dataset and the filters
+// come from the tabular query body BackendClient builds, as for the profiles
+// (ParticleProfiles.h); these functions add the rest. The interpolation is the
+// backend's (app/particle_smooth.py). Header-only and free of widgets so the
+// unit tests reach it.
+
+#include "ByteSize.h"
+#include "gui/SubfindTargetFraming.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QLocale>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <optional>
+#include <vector>
+
+namespace visivo::smooth {
+
+using Vec3 = std::array<double, 3>;
+/// lo.x, lo.y, lo.z, hi.x, hi.y, hi.z
+using Bounds = std::array<double, 6>;
+
+enum class Kind { Slice, Cube };
+enum class PlaneMode { AxisX, AxisY, AxisZ, Camera };
+enum class Weighting { Volume, Mass };
+/// How the box wraps: the dataset's own (a periodic snapshot states it), none,
+/// or a length the user gives.
+enum class PeriodMode { Dataset, None, Length };
+
+/// The default number of voxels the backend allows (2^26), as millions in the
+/// dialog's limit box: 64 Mi voxels.
+inline constexpr int kDefaultMillionVoxels = 64;
+/// The backend's hard ceiling (2^30), in the same unit.
+inline constexpr int kMaxMillionVoxels = 1024;
+
+struct Request
+{
+    Kind kind{ Kind::Slice };
+    QString field;
+    /// The three position columns the scene draws; empty: the backend's x, y, z.
+    QStringList positionFields;
+    QString kernel{ QStringLiteral("m4") };   ///< "m4" or "wendland_c4"
+    double kernelScale{ 1.0 };
+    Weighting weighting{ Weighting::Volume };
+    bool normalise{ true };                   ///< Shepard; a mass weighting always is
+    PeriodMode periodMode{ PeriodMode::Dataset };
+    double period{ 0.0 };
+    int millionVoxels{ kDefaultMillionVoxels };
+
+    // A slice: the middle of the image, the plane, the window and its pixels.
+    PlaneMode planeMode{ PlaneMode::AxisZ };
+    Vec3 centre{ 0.0, 0.0, 0.0 };
+    Vec3 normal{ 0.0, 0.0, 1.0 };   ///< a camera plane: towards the viewer
+    Vec3 up{ 0.0, 1.0, 0.0 };       ///< a camera plane: the image's +y
+    double width{ 1.0 };
+    double height{ 1.0 };
+    int pixels{ 1024 };
+
+    // A cube: the box, in the table's units, and the voxels along its longest side.
+    Vec3 lo{ 0.0, 0.0, 0.0 };
+    Vec3 hi{ 1.0, 1.0, 1.0 };
+    int resolution{ 128 };
+};
+
+inline QJsonArray vecJson(const Vec3 &v)
+{
+    return QJsonArray{ v[0], v[1], v[2] };
+}
+
+inline QString axisName(PlaneMode mode)
+{
+    switch (mode) {
+    case PlaneMode::AxisX:
+        return QStringLiteral("x");
+    case PlaneMode::AxisY:
+        return QStringLiteral("y");
+    case PlaneMode::AxisZ:
+        return QStringLiteral("z");
+    case PlaneMode::Camera:
+        break;
+    }
+    return {};
+}
+
+/// The plane of a slice as the request names it: an axis-aligned plane by its
+/// axis (the centre's coordinate along it places the plane), any other by its
+/// normal and up.
+inline QJsonObject planeJson(const Request &req)
+{
+    QJsonObject plane{ { QStringLiteral("centre"), vecJson(req.centre) } };
+    if (req.planeMode == PlaneMode::Camera) {
+        plane.insert(QStringLiteral("normal"), vecJson(req.normal));
+        plane.insert(QStringLiteral("up"), vecJson(req.up));
+    } else {
+        plane.insert(QStringLiteral("axis"), axisName(req.planeMode));
+    }
+    return plane;
+}
+
+/// Adds what a smoothing request holds besides the dataset and the filters
+/// (@p body is the tabular query body BackendClient builds). The same body
+/// goes to the plan route and to the task route.
+inline void addSmoothFields(QJsonObject &body, const Request &req)
+{
+    // Not part of this request: a page of rows.
+    body.remove(QStringLiteral("limit"));
+    body.remove(QStringLiteral("offset"));
+    body.remove(QStringLiteral("fields"));
+    body.insert(QStringLiteral("field"), req.field);
+    if (req.positionFields.size() == 3)
+        body.insert(QStringLiteral("position_fields"),
+                    QJsonArray::fromStringList(req.positionFields));
+    body.insert(QStringLiteral("kernel"), req.kernel);
+    body.insert(QStringLiteral("kernel_scale"), req.kernelScale);
+    const bool mass = req.weighting == Weighting::Mass;
+    body.insert(QStringLiteral("weighting"), mass ? QStringLiteral("mass") : QStringLiteral("volume"));
+    // The mass-weighted mean is always normalised: the backend refuses a
+    // request that says otherwise, so none is sent.
+    if (!mass)
+        body.insert(QStringLiteral("normalise"), req.normalise);
+    // No period: the dataset's own box, where it states one.
+    if (req.periodMode == PeriodMode::None)
+        body.insert(QStringLiteral("period"), 0.0);
+    else if (req.periodMode == PeriodMode::Length)
+        body.insert(QStringLiteral("period"), req.period);
+    body.insert(QStringLiteral("max_voxels"),
+                static_cast<double>(std::clamp(req.millionVoxels, 1, kMaxMillionVoxels))
+                        * 1024.0 * 1024.0);
+    if (req.kind == Kind::Slice) {
+        body.insert(QStringLiteral("plane"), planeJson(req));
+        body.insert(QStringLiteral("width"), req.width);
+        body.insert(QStringLiteral("height"), req.height);
+        body.insert(QStringLiteral("pixels"), req.pixels);
+    } else {
+        body.insert(QStringLiteral("lo"), vecJson(req.lo));
+        body.insert(QStringLiteral("hi"), vecJson(req.hi));
+        body.insert(QStringLiteral("resolution"), req.resolution);
+    }
+}
+
+/// The route of the task, and of its plan, for a kind.
+inline QString taskRoute(Kind kind)
+{
+    return kind == Kind::Slice ? QStringLiteral("/v1/tasks/particle_smooth_slice")
+                               : QStringLiteral("/v1/tasks/particle_smooth_cube");
+}
+
+inline QString planRoute(Kind kind)
+{
+    return kind == Kind::Slice ? QStringLiteral("/v1/particle_smooth/slice/plan")
+                               : QStringLiteral("/v1/particle_smooth/cube/plan");
+}
+
+// ── The plane of a camera ───────────────────────────────────────────────────
+
+/// What a camera looks at, as a slice's plane: through its focal point, the
+/// normal towards the viewer (the negated direction of projection), the
+/// image's up the camera's, and a window as big as the view is at the focal
+/// point (square: the view's aspect ratio is not known here).
+struct CameraPlane
+{
+    Vec3 centre{ 0.0, 0.0, 0.0 };
+    Vec3 normal{ 0.0, 0.0, 1.0 };
+    Vec3 up{ 0.0, 1.0, 0.0 };
+    double size{ 1.0 };   ///< the window's height, in table units
+};
+
+inline std::optional<CameraPlane> cameraPlane(const visivo::framing::Camera &camera)
+{
+    CameraPlane plane;
+    Vec3 toViewer{ camera.position[0] - camera.focal[0], camera.position[1] - camera.focal[1],
+                   camera.position[2] - camera.focal[2] };
+    const double distance =
+            std::sqrt(toViewer[0] * toViewer[0] + toViewer[1] * toViewer[1] + toViewer[2] * toViewer[2]);
+    if (!(distance > 0.0) || !std::isfinite(distance))
+        return std::nullopt;
+    for (std::size_t i = 0; i < 3; ++i)
+        plane.normal[i] = toViewer[i] / distance;
+    plane.centre = camera.focal;
+    plane.up = camera.viewUp;
+    plane.size = camera.parallel
+            ? 2.0 * camera.parallelScale
+            : 2.0 * distance * std::tan(camera.viewAngle * 0.5 * 3.14159265358979323846 / 180.0);
+    if (!(plane.size > 0.0) || !std::isfinite(plane.size))
+        return std::nullopt;
+    return plane;
+}
+
+inline std::optional<CameraPlane> cameraPlane(const QJsonObject &camera)
+{
+    const std::optional<visivo::framing::Camera> view = visivo::framing::cameraFromJson(camera);
+    return view ? cameraPlane(*view) : std::nullopt;
+}
+
+// ── The box of a spatial selection ──────────────────────────────────────────
+
+/// The bounding box of the spatial filters (box and sphere regions) among
+/// @p filters, where they all hold: the intersection of their boxes. Nothing
+/// when there is no spatial filter, or when they do not overlap. Written for
+/// any filter type with BackendTabularFilter's members: BackendClient.h
+/// includes this header, so it cannot name that type here.
+template<class Filter>
+std::optional<Bounds> selectionBounds(const std::vector<Filter> &filters)
+{
+    std::optional<Bounds> out;
+    for (const Filter &f : filters) {
+        if (!f.isSpatial())
+            continue;
+        Bounds b{};
+        for (std::size_t i = 0; i < 3; ++i) {
+            if (f.shape == QStringLiteral("sphere")) {
+                b[i] = f.centre[i] - f.radius;
+                b[3 + i] = f.centre[i] + f.radius;
+            } else {
+                b[i] = std::min(f.minimum[i], f.maximum[i]);
+                b[3 + i] = std::max(f.minimum[i], f.maximum[i]);
+            }
+        }
+        if (!out) {
+            out = b;
+            continue;
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            (*out)[i] = std::max((*out)[i], b[i]);
+            (*out)[3 + i] = std::min((*out)[3 + i], b[3 + i]);
+        }
+    }
+    if (out)
+        for (std::size_t i = 0; i < 3; ++i)
+            if (!((*out)[i] < (*out)[3 + i]))
+                return std::nullopt;
+    return out;
+}
+
+inline Vec3 boundsCentre(const Bounds &b)
+{
+    return { 0.5 * (b[0] + b[3]), 0.5 * (b[1] + b[4]), 0.5 * (b[2] + b[5]) };
+}
+
+/// Whether @p b has a positive extent along every axis and finite numbers.
+inline bool usableBounds(const Bounds &b)
+{
+    for (std::size_t i = 0; i < 3; ++i)
+        if (!std::isfinite(b[i]) || !std::isfinite(b[3 + i]) || !(b[i] < b[3 + i]))
+            return false;
+    return true;
+}
+
+// ── Whether a window offers the product ─────────────────────────────────────
+
+/// What the window knows of the table that decides it.
+struct Availability
+{
+    bool particleTable{ false };    ///< a simulation's particles, not a catalogue of objects
+    bool cartesian{ false };        ///< positions are x/y/z columns
+    bool onBackend{ false };        ///< the rows are a dataset the backend holds
+    bool openedOnBackend{ true };   ///< the backend can be reached to open the product
+    /// A snapshot's component description (the dataset's "component"), empty for a plain table.
+    QJsonObject component;
+    QStringList columns;            ///< every column name of the table
+};
+
+/// Whether the column names hold a smoothing length (the names the backend
+/// looks for: hsml, SmoothingLength, smoothing_length).
+inline bool hasSmoothingColumn(const QStringList &columns)
+{
+    for (const QString &c : columns) {
+        const QString k = c.trimmed().toLower();
+        if (k == QStringLiteral("hsml") || k == QStringLiteral("smoothinglength")
+            || k == QStringLiteral("smoothing_length"))
+            return true;
+    }
+    return false;
+}
+
+/// Empty when the entry is offered, otherwise why it is not (the tooltip of
+/// the greyed entry). A snapshot's component must be gas (Gadget's type 0)
+/// with a smoothing length; a plain table of particles is offered either way,
+/// the backend estimating the lengths of one that has none from the distance
+/// to the 32nd neighbour, as the projected maps do.
+inline QString unavailableReason(const Availability &a)
+{
+    if (!a.particleTable || !a.cartesian)
+        return QStringLiteral("Smoothed slices and cubes need a simulation's particles with "
+                              "x, y and z positions.");
+    if (!a.onBackend)
+        return QStringLiteral("The particles are not held by the backend: open the snapshot "
+                              "again to smooth them.");
+    if (!a.component.isEmpty()) {
+        if (a.component.value(QStringLiteral("catalogue_kind")).toString()
+            == QStringLiteral("subfind"))
+            return QStringLiteral("A SubFind catalogue lists objects, not gas particles.");
+        const QJsonValue type = a.component.value(QStringLiteral("type"));
+        if (type.isDouble() && type.toInt() != 0)
+            return QStringLiteral("Only the gas particles have a smoothing length: open the "
+                                  "gas component of the snapshot.");
+        if (!hasSmoothingColumn(a.columns))
+            return QStringLiteral("This component has no smoothing length (hsml) to smooth with.");
+    }
+    return {};
+}
+
+// ── The plan ────────────────────────────────────────────────────────────────
+
+/// What the backend would make (the answer of a plan route).
+struct Plan
+{
+    bool valid{ false };
+    QString error;
+    QVector<int> shape;
+    qint64 voxels{ 0 };
+    qint64 bytes{ 0 };
+    qint64 peakMemoryBytes{ 0 };
+    int passes{ 1 };
+    bool fits{ true };
+    QString reason;   ///< why it does not fit, "" when it does
+    qint64 maxVoxels{ 0 };
+};
+
+inline Plan parsePlan(const QJsonObject &reply)
+{
+    Plan plan;
+    plan.error = reply.value(QStringLiteral("error")).toString();
+    const QJsonObject p = reply.value(QStringLiteral("plan")).toObject();
+    for (const QJsonValue &v : p.value(QStringLiteral("shape")).toArray())
+        plan.shape.append(v.toInt());
+    const auto count = [&p](const char *key) {
+        return static_cast<qint64>(p.value(QLatin1String(key)).toDouble());
+    };
+    plan.voxels = count("voxels");
+    plan.bytes = count("bytes_estimate");
+    plan.peakMemoryBytes = count("peak_memory_bytes_estimate");
+    plan.maxVoxels = count("max_voxels");
+    plan.passes = p.value(QStringLiteral("passes")).toInt(1);
+    plan.fits = p.value(QStringLiteral("fits")).toBool(true);
+    plan.reason = p.value(QStringLiteral("reason")).toString();
+    plan.valid = reply.value(QStringLiteral("valid")).toBool(false) && plan.shape.size() == 3
+            && plan.voxels > 0;
+    return plan;
+}
+
+/// A reply the plan route could not give (no connection, an older backend
+/// without the route): an invalid plan that says why.
+inline Plan failedPlan(const QString &error)
+{
+    Plan plan;
+    plan.error = error;
+    return plan;
+}
+
+/// The plan as one short rich-text paragraph for the dialog: the grid, the
+/// memory and the passes, or why it is refused.
+inline QString planSummary(Kind kind, const Plan &plan)
+{
+    if (!plan.valid)
+        return QStringLiteral("<b>Grid:</b> %1")
+                .arg((plan.error.isEmpty() ? QStringLiteral("no plan") : plan.error).toHtmlEscaped());
+    const QString grid = kind == Kind::Slice
+            ? QStringLiteral("%1 × %2 pixels").arg(plan.shape.value(0)).arg(plan.shape.value(1))
+            : QStringLiteral("%1 × %2 × %3 voxels")
+                      .arg(plan.shape.value(0)).arg(plan.shape.value(1)).arg(plan.shape.value(2));
+    QString text = QStringLiteral("<b>Grid:</b> %1 (%2 values, %3 on disk)")
+                           .arg(grid, QLocale().toString(plan.voxels), visivo::formatBytes(plan.bytes));
+    if (kind == Kind::Cube)
+        text += QStringLiteral("<br><b>Passes over the particles:</b> %1 &nbsp; "
+                               "<b>Peak memory:</b> %2")
+                        .arg(plan.passes).arg(visivo::formatBytes(plan.peakMemoryBytes));
+    if (!plan.fits)
+        text += QStringLiteral("<br><b>Too large:</b> %1").arg(plan.reason.toHtmlEscaped());
+    return text;
+}
+
+// ── The result ──────────────────────────────────────────────────────────────
+
+struct Result
+{
+    bool valid{ false };
+    bool cancelled{ false };
+    QString error;
+    QString path;       ///< the product's file, on the node that ran the task
+    QString filename;   ///< its name in the workspace
+    QVector<int> shape;
+    QString valueUnit;
+    qint64 particles{ 0 };
+    qint64 kept{ 0 };
+    qint64 dropped{ 0 };
+    qint64 unresolved{ 0 };
+    double minimum{ std::numeric_limits<double>::quiet_NaN() };
+    double maximum{ std::numeric_limits<double>::quiet_NaN() };
+};
+
+inline Result parseResult(const QJsonObject &object)
+{
+    Result out;
+    out.error = object.value(QStringLiteral("error")).toString();
+    out.path = object.value(QStringLiteral("path")).toString();
+    out.filename = object.value(QStringLiteral("filename")).toString();
+    for (const QJsonValue &v : object.value(QStringLiteral("shape")).toArray())
+        out.shape.append(v.toInt());
+    out.valueUnit = object.value(QStringLiteral("units")).toObject()
+                            .value(QStringLiteral("value_unit")).toString();
+    const QJsonObject s = object.value(QStringLiteral("statistics")).toObject();
+    const auto count = [&s](const char *key) {
+        return static_cast<qint64>(s.value(QLatin1String(key)).toDouble());
+    };
+    out.particles = count("particles");
+    out.kept = count("kept");
+    out.dropped = count("dropped");
+    out.unresolved = count("unresolved");
+    if (s.value(QStringLiteral("min")).isDouble())
+        out.minimum = s.value(QStringLiteral("min")).toDouble();
+    if (s.value(QStringLiteral("max")).isDouble())
+        out.maximum = s.value(QStringLiteral("max")).toDouble();
+    // A product with no file to open is no product.
+    out.valid = object.value(QStringLiteral("valid")).toBool(false) && !out.path.isEmpty();
+    if (!out.valid && out.error.isEmpty())
+        out.error = QStringLiteral("The backend sent no file.");
+    return out;
+}
+
+/// One line for the dialog's status after a run.
+inline QString resultSummary(Kind kind, const Result &r)
+{
+    const QString cell = kind == Kind::Slice ? QStringLiteral("pixel") : QStringLiteral("voxel");
+    QString text = QStringLiteral("Made the smoothed %1 (%2): %L3 particles, %L4 reached the grid")
+                           .arg(kind == Kind::Slice ? QStringLiteral("slice") : QStringLiteral("cube"),
+                                r.filename)
+                           .arg(r.particles).arg(r.kept);
+    if (r.dropped > 0)
+        text += QStringLiteral(", %L1 dropped (no finite position, value or weight)").arg(r.dropped);
+    text += QStringLiteral(".");
+    if (r.unresolved > 0)
+        text += QStringLiteral(" %L1 kernels are smaller than half a %2: the field is only "
+                               "exact where kernels span a few.").arg(r.unresolved).arg(cell);
+    return text;
+}
+
+}   // namespace visivo::smooth
+
+#endif   // ParticleSmooth_h

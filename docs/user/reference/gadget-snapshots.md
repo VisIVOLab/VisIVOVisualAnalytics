@@ -150,7 +150,42 @@ with the volume or mass weights, and the header says which, with the kernel
 and the number of particles used. Particles just outside the box that reach
 into it count, and so do those across a periodic face. Technical details:
 [SPH-smoothed slices and cubes](../../technical/backend-api/particle-smooth.md).
-The actions in the image and cube windows follow in a later release.
+
+In the window of a gas component, *Tools ▸ Smoothed Slice / Cube…* makes it:
+
+- **Quantity**: any numeric column, derived ones (`temperature`, `entropy`)
+  included.
+- **Slice** takes a plane perpendicular to x, y or z through the centre you
+  give, or the camera's plane: its focal point, facing the view as it is now
+  with the view's up direction (*Read the camera again* takes it again after
+  you turn the view). The window is a width and a height in the table's
+  units, with square pixels. *Set the centre from…* offers the centre of the
+  rows drawn, of a selected region, the selected particle or the camera's
+  focal point.
+- **Cube** takes a box (*Set the box from…* offers the rows drawn or the
+  selected region) and a number of voxels along its longest side, the others
+  keeping the voxels near-cubic.
+- **Kernel**, **Kernel scale**, **Weighting** (volume, the SPH interpolant, or
+  mass, the mass-weighted mean), the Shepard normalisation (always on for the
+  mass weighting) and the **Periodic box** (the snapshot's own by default,
+  none, or a length).
+
+Before anything runs the dialog shows the grid the backend would make: the
+size, the passes over the particles and the peak memory for a cube, or why it
+refuses (a grid above the limit, a plane without extent). *Make slice* or
+*Make cube* runs it as a backend task with a progress sheet and *Cancel*; a
+refusal or failure is shown with the backend's own message. The slice opens in
+the image window and the cube in the cube window, so every image or cube tool
+applies. The backend, local or on a cluster, holds the file; only the image or
+the grid is read from it.
+
+A box or sphere selected in the window keeps only the particles inside it, also
+for the smoothing: take a margin around the area you want, since the kernels of
+the particles just outside would reach in. The component must be gas with a
+smoothing length (`hsml`); dark matter, stars and a SubFind catalogue leave the
+entry greyed, with the reason as its tooltip. A plain table of particles
+(a VBT or an IPAC file) is offered without one, the backend estimating the
+lengths from the distance to the 32nd neighbour as the projected maps do.
 
 ### Move through simulation time
 

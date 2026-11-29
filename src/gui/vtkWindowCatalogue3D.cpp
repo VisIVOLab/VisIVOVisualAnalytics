@@ -1203,6 +1203,25 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                 dialog->raise();
                 dialog->activateWindow();
             });
+            // The SPH-smoothed image or grid of a gas quantity (issue #599),
+            // made by the backend and opened like any product. Asked each time
+            // the menu opens: the rows and their dataset arrive after it is built.
+            auto *actionSmooth = toolsMenu->addAction(u"Smoothed Slice / Cube…"_s);
+            const auto refreshSmooth = [this, actionSmooth]() {
+                const QString why = this->smoothUnavailableReason();
+                actionSmooth->setEnabled(why.isEmpty());
+                actionSmooth->setToolTip(
+                        why.isEmpty()
+                                ? u"Interpolate a gas quantity with the SPH kernel on a plane "
+                                  u"(axis-aligned or the camera's) or a grid over a box: a FITS "
+                                  u"image or cube in physical kpc that opens in the image or "
+                                  u"cube window, for a figure."_s
+                                : why);
+            };
+            refreshSmooth();
+            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionSmooth, refreshSmooth);
+            QObject::connect(actionSmooth, &QAction::triggered, this,
+                             &vtkWindowCatalogue3D::openSmoothDialog);
             auto *actionParticles = toolsMenu->addAction(u"Treat Rows as Simulation Particles"_s);
             actionParticles->setCheckable(true);
             actionParticles->setChecked(this->m_pointTable);

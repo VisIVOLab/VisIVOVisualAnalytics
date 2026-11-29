@@ -25,6 +25,8 @@ private slots:
     void theGeometryGoesInTheBodyWithItsSlab();
     void cylindricalAndAxialAnswersAreParsed();
     void theTotalsRunAsATaskWithReasonsForMissingValues();
+    void aSmoothedSliceRunsAsATaskAndNamesItsFile();
+    void aSmoothedCubeIsPlannedAndAnOlderBackendIsToldToUpdate();
 };
 
 #endif

@@ -1,0 +1,111 @@
+// vtkWindowCatalogue3D_Smooth.cpp
+// Tools, Smoothed Slice / Cube (issue #599): the SPH-smoothed image or grid of
+// a gas quantity. What the window knows (its rows' dataset, columns, the
+// filters, the box drawn, the camera, the selected particle) is handed to
+// ParticleSmoothDialog; what the backend writes comes back through
+// the main window, which opens it like any product.
+
+#include "vtkWindowCatalogue3D.h"
+
+#include "ParticleSmoothDialog.h"
+#include "app/ParticleSmooth.h"
+
+#include <QApplication>
+#include <QComboBox>
+#include <QMetaObject>
+#include <QPointer>
+#include <QStatusBar>
+
+#include <vtkCubeAxesActor.h>
+
+#include <cmath>
+
+using namespace Qt::Literals::StringLiterals;
+
+QString vtkWindowCatalogue3D::smoothUnavailableReason() const
+{
+    visivo::smooth::Availability a;
+    a.particleTable = this->m_pointTable;
+    a.cartesian = this->m_cartesian;
+    a.onBackend = !this->remoteDatasetId.isEmpty();
+    a.component = this->m_componentMetadata;
+    for (const Catalogue3DFieldInfo &field : this->schema.fields)
+        a.columns << field.name;
+    return visivo::smooth::unavailableReason(a);
+}
+
+void vtkWindowCatalogue3D::openSmoothDialog()
+{
+    const QString why = this->smoothUnavailableReason();
+    if (!why.isEmpty()) {
+        this->statusBar()->showMessage(why, 6000);
+        return;
+    }
+    ParticleSmoothDialog::Source source;
+    source.backendUrl = this->backendUrl;
+    source.backendToken = this->backendToken;
+    source.sessionId = this->remoteSessionId;
+    source.datasetId = this->remoteDatasetId;
+    source.fields = this->numericColumns();
+    // The columns the scene draws: what the ray-traced view is asked to use.
+    const QJsonObject view = this->raytraceViewState();
+    for (const QString &axis : { u"x"_s, u"y"_s, u"z"_s })
+        source.positionFields << view.value(axis).toString();
+    if (source.positionFields.contains(QString()))
+        source.positionFields.clear();   // the backend's x, y, z
+    // The unit the table states for its first position column, "" for none.
+    source.lengthUnit = this->m_componentMetadata.value(u"units"_s)
+                                .toObject()
+                                .value(this->schema.xFieldName)
+                                .toString();
+    // What the particles are coloured by, when it is a column: the usual
+    // thing to want smoothed.
+    if (this->comboMapColor) {
+        const QString key = this->comboMapColor->currentData().toString();
+        if (key.startsWith(u"raw:"_s))
+            source.preferredField = this->rawHeaders.value(key.mid(4).toInt());
+    }
+    source.filters = this->m_appliedFilters.filters();
+
+    const QPointer<vtkWindowCatalogue3D> self(this);
+    source.sceneBounds = [self]() -> std::optional<visivo::smooth::Bounds> {
+        if (!self || !self->cubeAxesActor)
+            return std::nullopt;
+        const double *b = self->cubeAxesActor->GetBounds();
+        if (!b)
+            return std::nullopt;
+        const visivo::smooth::Bounds out{ b[0], b[2], b[4], b[1], b[3], b[5] };
+        return visivo::smooth::usableBounds(out) ? std::optional(out) : std::nullopt;
+    };
+    source.pickedPoint = [self]() -> std::optional<visivo::smooth::Vec3> {
+        return self ? self->selectedPosition() : std::nullopt;
+    };
+    source.camera = [self](std::function<void(const QJsonObject &, const QString &)> done) {
+        if (!self) {
+            done({}, u"The window was closed."_s);
+            return;
+        }
+        self->viewCamera(std::move(done));
+    };
+
+    auto *dialog = new ParticleSmoothDialog(std::move(source), this);
+    // The dialog follows the filters as they are applied, as Selection Diagnostics does.
+    QObject::connect(this, &vtkWindowCatalogue3D::appliedFiltersChanged, dialog,
+                     &ParticleSmoothDialog::setFilters);
+    // Opened by the main window, as any product is: an image window for a
+    // slice, a cube window for a cube, on whichever backend holds the file.
+    QObject::connect(dialog, &ParticleSmoothDialog::productReady, this,
+                     [](const QString &backendPath) {
+                         for (QWidget *w : QApplication::topLevelWidgets()) {
+                             if (w->inherits("MainWindow")) {
+                                 QMetaObject::invokeMethod(w, "openBackendProduct",
+                                                           Qt::QueuedConnection,
+                                                           Q_ARG(QString, backendPath));
+                                 return;
+                             }
+                         }
+                     });
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+}

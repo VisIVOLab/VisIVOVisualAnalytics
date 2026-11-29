@@ -1958,6 +1958,13 @@ void MainWindow::openAmrUniformView()
     dialog->show();
 }
 
+void MainWindow::openBackendProduct(const QString &backendPath)
+{
+    // A file a backend task wrote (a smoothed slice or cube, issue #599): open
+    // it in place, as the uniform AMR cube is, on the node that holds it.
+    this->doOpenDataPath(backendPath);
+}
+
 void MainWindow::openVelocityField()
 {
     const QString backendUrl   = this->settings->getBackendUrl();
