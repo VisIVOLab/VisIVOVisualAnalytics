@@ -71,8 +71,12 @@ void vtkWindowCatalogue3D::openQuantityComparison()
         for (int i = 0; i < visivo::panes::kSlots; ++i)
             taken[i] = this->m_paneWindows[i] != nullptr;
         if (visivo::panes::slotForNewPane(this->m_paneCount, this->paneStacked(), taken) < 0) {
+            const bool hidden = this->m_paneCount < visivo::panes::kSlots;
             this->statusBar()->showMessage(
-                    u"The layout holds four panes. Close one (its header menu) or pop one out first."_s,
+                    hidden ? u"Four quantities are already open, some hidden by the layout: choose "
+                             u"four panes to see them, or close one (its header menu)."_s
+                           : u"The layout holds four panes. Close one (its header menu) or pop one "
+                             u"out first."_s,
                     8000);
             return;
         }
@@ -88,13 +92,17 @@ void vtkWindowCatalogue3D::openQuantityComparison()
         return;
     }
 
-    if (this->m_comparisonGroup.isEmpty())
+    // The first comparison makes the group and links this window to it. Later ones only
+    // add a pane: a host pane the user unlinked stays unlinked, with its own camera and
+    // filters (#615).
+    if (this->m_comparisonGroup.isEmpty()) {
         this->m_comparisonGroup = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        this->m_comparisonLinked = true;
+        this->m_comparisonCameraTracker.refit(this->comparisonCameraPose());
+        this->updateWindowTitle();
+    }
     if (source->m_comparisonGroup.isEmpty())
         source->m_comparisonGroup = this->m_comparisonGroup;
-    this->m_comparisonLinked = true;
-    this->m_comparisonCameraTracker.refit(this->comparisonCameraPose());
-    this->updateWindowTitle();
 
     auto *peer = new vtkWindowCatalogue3D(
             this->filepath, this->backendUrl, this->backendToken, this->m_cataloguePaths,
@@ -238,18 +246,7 @@ void vtkWindowCatalogue3D::updateComparisonUi()
     const bool linked = this->m_comparisonLinked && inGroup;
     if (this->m_comparisonCard)
         this->m_comparisonCard->setVisible(inGroup);
-    if (this->m_comparisonLinkToggle) {
-        const QSignalBlocker block(this->m_comparisonLinkToggle);
-        this->m_comparisonLinkToggle->setChecked(linked);
-        this->m_comparisonLinkToggle->setText(linked ? u"Linked"_s : u"Unlinked"_s);
-    }
-    if (this->m_comparisonRepresentationToggle) {
-        const QSignalBlocker block(this->m_comparisonRepresentationToggle);
-        this->m_comparisonRepresentationToggle->setChecked(
-                this->m_comparisonRepresentationLinked);
-        this->m_comparisonRepresentationToggle->setEnabled(linked);
-    }
-    // Panes show the state in their headers too.
+    // Panes show the state in their headers and in the toolbar above the grid.
     if (vtkWindowCatalogue3D *host = this->paneHostOrSelf())
         host->refreshPaneHeaders();
     if (!inGroup) {
