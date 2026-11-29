@@ -492,7 +492,10 @@ centre search and the passes.
   `mass_field`: `null` uses `mass` when present, `""` gives every particle
   weight 1 (densities are then number densities).
 - `columns`: numeric columns profiled per shell, plus the derived
-  `radial_velocity`.
+  `radial_velocity` and `mach_radial` (v_r / `sound_speed`, dimensionless;
+  needs the velocity fields and a `sound_speed` column, as a Gadget gas
+  component has). The provenance gives `derived_columns` (the formula and
+  γ of `sound_speed`) and `mach_radial`.
 - `period`: `null` is the dataset's own box (a periodic Gadget snapshot), `0`
   turns wrapping off, a length sets it on the three position fields.
   Distances use the minimum image.
@@ -701,8 +704,8 @@ route as above.
 }
 ```
 
-An axis `field` is a numeric column, or `radius` or `radial_velocity`, which
-need a `centre` (as for the profile). With a `centre`, these two names take
+An axis `field` is a numeric column, or `radius`, `radial_velocity` or
+`mach_radial`, which need a `centre` (as for the profile). With a `centre`, these names take
 the place of table columns with the same name. Without one, a table column
 with that name is used.
 

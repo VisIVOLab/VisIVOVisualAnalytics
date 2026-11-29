@@ -146,7 +146,8 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
     dispersions.
   - *Phase diagram*: a 2-D histogram of two quantities (linear or log, bins
     per axis), counted or weighted, drawn as log10 with a colour bar; radius
-    and radial_velocity use the profile tab's centre. The line under it
+    and radial_velocity (and mach_radial = v_r / sound_speed for gas) use the
+    profile tab's centre. The line under it
     gives the selected, binned, outside and dropped rows (and weights), which
     add up.
   - *Totals*: mass, centre-of-mass velocity, momentum, kinetic energy (also

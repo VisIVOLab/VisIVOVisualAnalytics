@@ -170,7 +170,7 @@ is not positive), else 1. h is the header's, or 1 if it has none. The
 snapshot cache and the product cache are keyed on the parameter file and on
 `VISIVO_GADGET_UNITS` too, so a change to either takes effect.
 
-The derived `temperature` and `entropy` columns are computed in float64 when
+The derived `temperature`, `entropy` and `sound_speed` columns are computed in float64 when
 first read and kept in float32. For each column, the conversion to
 physical units is a factor and a unit (`component.physical` in the open
 response):
@@ -198,7 +198,18 @@ With γ = 5/3, X = 0.76 and the specific energy u in erg/g:
 - temperature T = (γ − 1) μ m_p u / k_B;
 - electron density n_e = NE · X ρ / m_p, or (1 + X)/2 · ρ / m_p when fully
   ionised, with ρ physical;
-- entropy K = k_B T / n_e^(2/3), in keV cm².
+- entropy K = k_B T / n_e^(2/3), in keV cm²;
+- sound speed c_s = sqrt(γ (γ − 1) u) in km/s, γ = 5/3 (`sound_speed`). u is
+  a physical specific energy (the run's velocity unit squared), so c_s is
+  physical for a comoving run too, with no a or h; it does not depend on μ
+  (c_s² = γ k_B T / (μ m_p)). The column's description and the provenance of
+  a profile or phase diagram that uses it state γ and the formula.
+
+The radial Mach number `mach_radial` = v_r / c_s is not a stored column: a
+profile or phase diagram computes it per particle from `radial_velocity`
+(multiplied by the declared velocity factor, √a for a comoving run, to get
+peculiar km/s) and `sound_speed`. A table whose reader does not declare both
+in km/s is refused.
 
 When `flag_entropy_instead_u` is set, the `U` block holds the entropic
 function A, and u = A ρ_phys^(γ−1) / (γ − 1) with ρ_phys = ρ/a³ in code units.

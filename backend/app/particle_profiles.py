@@ -46,7 +46,9 @@ CENTRE_MEMORY_ROWS = 2_000_000
 #: The centre velocity and polar axis come from the smallest sphere about the
 #: centre holding this many particles (centre_kinematics).
 CENTRE_VELOCITY_PARTICLES = 1000
-DERIVED_COLUMNS = ("radius", "radial_velocity")
+DERIVED_COLUMNS = ("radius", "radial_velocity", "mach_radial")
+#: The table column the radial Mach number divides by.
+MACH_FIELD = "sound_speed"
 GEOMETRIES = ("spherical", "cylindrical", "axial")
 #: Bin index of a row outside a cylindrical profile's slab or an axial
 #: profile's cylinder (below the first edge is -1, above the last ``bins``).
@@ -301,7 +303,7 @@ class Geometry:
     not depend on it."""
 
     def __init__(self, pos_fields, vel_fields, centre, periods, centre_velocity=None,
-                 axis=None, axial_coordinates: bool = False):
+                 axis=None, axial_coordinates: bool = False, mach_scale: float | None = None):
         self.pos_fields = list(pos_fields)
         self.vel_fields = list(vel_fields or [])
         self.centre = np.asarray(centre, dtype=np.float64)
@@ -310,10 +312,14 @@ class Geometry:
                                 if centre_velocity is not None else None)
         self.basis = _basis(axis if axis is not None else (0.0, 0.0, 1.0))
         self.axial_coordinates = axial_coordinates
+        #: Factor that turns the radial velocity (the table's velocity unit) into
+        #: the unit of the MACH_FIELD column; None: no "mach_radial".
+        self.mach_scale = mach_scale
 
     def derive(self, columns: dict) -> dict:
         """``columns`` with "radius" and, when velocities and a centre
-        velocity are known, "radial_velocity" plus the private components.
+        velocity are known, "radial_velocity" (and "mach_radial" with
+        ``mach_scale``) plus the private components.
         With ``axial_coordinates`` also the minimum-image height "_z" along
         the axis (signed) and the distance "_R" from it, and with velocities
         the cylindrical components "_v_R", "_v_phi" (the azimuthal one of
@@ -338,6 +344,11 @@ class Geometry:
                          for k in range(3)]
             d, v_r, v_t, v_p = _spherical(rotated, rotated_v)
             out.update(radius=d, radial_velocity=v_r, _v_theta=v_t, _v_phi=v_p, _vel=vel)
+            if self.mach_scale is not None:
+                # v_r / c_s of the same particle: the gas's own sound speed.
+                cs = np.asarray(columns[MACH_FIELD], dtype=np.float64)
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    out["mach_radial"] = np.where(np.isfinite(cs) & (cs > 0), v_r * self.mach_scale / cs, np.nan)
             if self.axial_coordinates:
                 cyl = out["_R"]
                 with np.errstate(invalid="ignore", divide="ignore"):
@@ -454,13 +465,15 @@ def radial_profile(chunks: Chunks, *, pos_fields, mass_field: str, vel_fields, c
                    r_min=None, r_max=None,
                    bins: int = 32, region_limit: float | None = None,
                    geometry: str = "spherical", z_min=None, z_max=None,
+                   mach_scale: float | None = None,
                    stop=None, progress=None) -> dict:
     """Log-spaced shells [r_lo, r_hi) around ``centre`` (see module text).
 
     Per shell: particle count, mass, density (mass over the shell volume),
     enclosed mass M(<r_hi) (every particle closer than r_hi, the ones inside
     r_min too), mass-weighted mean radius, and for each of ``columns``
-    (table columns or "radial_velocity") the mass-weighted mean, standard
+    (table columns, "radial_velocity" or "mach_radial", v_r / c_s of each
+    particle with ``mach_scale``) the mass-weighted mean, standard
     deviation and 16/50/84 % quantiles. With velocities: mean radial and
     azimuthal velocity, sigma_r, sigma_theta, sigma_phi, the 1-D dispersion
     sqrt((sigma_r^2 + sigma_theta^2 + sigma_phi^2) / 3) (each about its shell
@@ -553,10 +566,14 @@ def radial_profile(chunks: Chunks, *, pos_fields, mass_field: str, vel_fields, c
         axis_from = "given"
     frame = Geometry(pos_fields, vel_fields, centre, periods,
                      centre_velocity_value if with_velocity else None, axis,
-                     axial_coordinates=not spherical)
+                     axial_coordinates=not spherical, mach_scale=mach_scale)
     columns = list(columns)
-    if "radial_velocity" in columns and not with_velocity:
-        raise ValueError("radial_velocity needs the velocity fields.")
+    for name in ("radial_velocity", "mach_radial"):
+        if name in columns and not with_velocity:
+            raise ValueError(f"{name} needs the velocity fields.")
+    if "mach_radial" in columns and mach_scale is None:
+        raise ValueError("mach_radial needs mach_scale (the factor to the unit of "
+                         f"the {MACH_FIELD} column).")
     if not with_velocity:
         vel_keys = []
     elif spherical:

@@ -841,7 +841,8 @@ class ParticleProfileRequest(BaseModel):
     velocity_fields: list[str] | None = None
     #: None: "mass" when the table has it; "": every particle weighs 1.
     mass_field: str | None = None
-    #: Numeric columns profiled per shell, and "radial_velocity".
+    #: Numeric columns profiled per shell, "radial_velocity", and "mach_radial"
+    #: (v_r / sound_speed: a gas component with a sound_speed column).
     columns: list[str] = []
     centre: ProfileCentre = ProfileCentre()
     r_min: float | None = None
@@ -896,7 +897,8 @@ class ParticleTotalsResponse(BaseModel):
 
 
 class PhaseAxis(BaseModel):
-    #: A numeric column, or "radius" / "radial_velocity" (needs a centre).
+    #: A numeric column, or "radius" / "radial_velocity" / "mach_radial" (need
+    #: a centre; the last also a sound_speed column).
     field: str
     scale: Literal["linear", "log"] = "linear"
     bins: int = Field(default=64, ge=4, le=512)

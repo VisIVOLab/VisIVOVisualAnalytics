@@ -244,6 +244,48 @@ def _centre(session, entry, filters, centre: ProfileCentre, pos, mass, periods,
                       "of Bai & Breen (2008) as the default start"}
 
 
+def _mach_scale(entry, vel) -> float:
+    """Factor from the table's velocity unit to the unit of the sound-speed
+    column, for "mach_radial" = v_r / c_s. Both columns must have their
+    physical unit declared (a Gadget gas component does: peculiar km/s with
+    sqrt(a) applied, and a physical km/s sound speed); anything else is
+    refused rather than guessed."""
+    if not vel:
+        raise ValueError("mach_radial needs the velocity fields.")
+    if pp.MACH_FIELD not in _field_names(entry):
+        raise ValueError(f"mach_radial needs a {pp.MACH_FIELD!r} column (a Gadget gas "
+                         "component with the internal energy U has one).")
+    physical = (entry.get("component") or {}).get("physical") or {}
+    c = physical.get(pp.MACH_FIELD)
+    vs = [physical.get(name) for name in vel]
+    if not (c and c.get("unit") == "km/s"
+            and all(v and v.get("unit") == "km/s" for v in vs)):
+        raise ValueError(f"mach_radial needs {', '.join(map(repr, vel))} and "
+                         f"{pp.MACH_FIELD!r} declared in km/s by the reader; this table "
+                         "does not state that.")
+    factors = {float(v["factor"]) for v in vs}
+    if len(factors) != 1:
+        raise ValueError("mach_radial needs the velocity components to share one factor "
+                         "to km/s; this table declares different ones.")
+    return factors.pop() / float(c["factor"])
+
+
+def _mach_note(scale: float) -> str:
+    """What "mach_radial" is, with the velocity factor actually applied."""
+    return ("mach_radial = v_r / c_s per particle: v_r the peculiar radial velocity about "
+            f"the centre (no Hubble flow) over c_s, the particle's own sound_speed column, "
+            f"times {scale:.6g}: the ratio of the factors to physical km/s that the reader "
+            "declares for the velocity columns and for sound_speed (for a Gadget snapshot "
+            "the sqrt(a) velocity convention over 1); dimensionless, negative for inflow")
+
+
+def _derived_notes(entry, names) -> dict[str, str]:
+    """What each requested derived column of the component is (the formula,
+    gamma), as the reader describes it, for the result's provenance."""
+    derived = (entry.get("component") or {}).get("derived") or {}
+    return {n: derived[n] for n in names if derived.get(n)}
+
+
 def _units(entry, pos, vel, mass, columns) -> tuple[dict, dict]:
     """Units of the result as the table states them (a Gadget snapshot's
     code units), and the factors to physical units the reader declares."""
@@ -261,6 +303,7 @@ def _units(entry, pos, vel, mass, columns) -> tuple[dict, dict]:
              "linear_density": f"{mass_unit} / {length}",
              **({"velocity": unit(vel[0])} if vel else {}),
              "columns": {c: (unit(vel[0]) if c == "radial_velocity" else
+                             "dimensionless" if c == "mach_radial" else
                              length if c == "radius" else unit(c)) for c in columns}}
     phys = {}
     if pos[0] in physical:
@@ -275,6 +318,9 @@ def _units(entry, pos, vel, mass, columns) -> tuple[dict, dict]:
     if vel and vel[0] in physical:
         phys["velocity"] = physical[vel[0]]
     for c in columns:
+        if c == "mach_radial":
+            phys.setdefault("columns", {})[c] = {"factor": 1.0, "unit": "dimensionless"}
+            continue
         source = vel[0] if c == "radial_velocity" and vel else pos[0] if c == "radius" else c
         if source in physical:
             phys.setdefault("columns", {})[c] = physical[source]
@@ -364,6 +410,7 @@ def _run_profile(session, entry, request: ParticleProfileRequest,
         raise ValueError("radius is the profile's axis, not a profiled column.")
     if "radial_velocity" in columns and not vel:
         raise ValueError("radial_velocity needs the velocity fields.")
+    mach = _mach_scale(entry, vel) if "mach_radial" in columns else None
     _check_centre_velocity(request.centre, vel)
     if request.axis is not None and (not _three_finite(request.axis)
                                      or not any(request.axis)):
@@ -376,16 +423,24 @@ def _run_profile(session, entry, request: ParticleProfileRequest,
                      stop, _stages(progress, 0.0, 0.4 if searching else 0.0))
     read = pos + vel + ([mass] if mass else []) + [c for c in columns
                                                    if c not in pp.DERIVED_COLUMNS]
+    if mach is not None and pp.MACH_FIELD not in read:
+        read.append(pp.MACH_FIELD)
     profile = pp.radial_profile(
         _selection_chunks(entry, request.filters, read), pos_fields=pos, mass_field=mass,
         vel_fields=vel, columns=columns, centre=centre["centre"], periods=periods,
         centre_velocity_value=request.centre.velocity, axis=request.axis,
         r_min=request.r_min, r_max=request.r_max, bins=request.bins,
         geometry=request.geometry, z_min=request.z_min, z_max=request.z_max,
+        mach_scale=mach,
         region_limit=_region_limit(request.filters, pos, centre["centre"], periods),
         stop=stop, progress=_stages(progress, 0.4 if searching else 0.0, 1.0))
     units, physical = _units(entry, pos, vel, mass, columns)
     provenance = _provenance(entry, request.filters, pos, vel, mass, periods)
+    notes = _derived_notes(entry, set(columns) | ({pp.MACH_FIELD} if mach is not None else set()))
+    if notes:
+        provenance["derived_columns"] = notes
+    if mach is not None:
+        provenance["mach_radial"] = _mach_note(mach)
     if request.geometry == "axial":
         cut = ("" if request.r_max is None else
                f", particles within R < {request.r_max:.6g} of the axis")
@@ -540,13 +595,15 @@ def _run_phase(session, entry, request: PhaseDiagramRequest,
         if (axis.min is None) != (axis.max is None):
             raise ValueError(f"Give both ends of the {axis.field} range, or neither.")
     centre, derive, pos, vel, mass, periods = {}, None, [], [], "", [None] * 3
+    mach = None
     if derived:
         if request.centre is None:
-            raise ValueError("radius and radial_velocity need a centre.")
+            raise ValueError("radius, radial_velocity and mach_radial need a centre.")
         pos, vel, mass = _resolve_fields(entry, request)
         if "radial_velocity" in derived and not vel:
             raise ValueError("radial_velocity needs the velocity fields.")
-        use_vel = "radial_velocity" in derived
+        use_vel = bool({"radial_velocity", "mach_radial"} & set(derived))
+        mach = _mach_scale(entry, vel) if "mach_radial" in derived else None
         if use_vel:
             _check_centre_velocity(request.centre, vel)
         periods = _periods(entry, request, pos)
@@ -565,12 +622,14 @@ def _run_phase(session, entry, request: PhaseDiagramRequest,
         if use_vel:
             centre["centre_velocity"] = velocity
         geometry = pp.Geometry(pos, vel if use_vel else [], centre["centre"], periods,
-                               velocity if use_vel else None)
+                               velocity if use_vel else None, mach_scale=mach)
         derive = geometry.derive
     read = plain + ([request.weight_field] if request.weight_field else [])
     if derived:
-        read += pos + (vel if "radial_velocity" in derived else [])
-    start = (0.6 if derived and "radial_velocity" in derived and request.centre.velocity is None
+        read += pos + (vel if use_vel else [])
+        if mach is not None and pp.MACH_FIELD not in read:
+            read.append(pp.MACH_FIELD)
+    start = (0.6 if derived and use_vel and request.centre.velocity is None
              else 0.4 if derived and request.centre.mode == "shrinking_sphere" else 0.0)
     diagram = pp.phase_diagram(
         _selection_chunks(entry, request.filters, read), x=request.x.field, y=request.y.field,
@@ -583,6 +642,11 @@ def _run_phase(session, entry, request: PhaseDiagramRequest,
     columns = [request.x.field, request.y.field]
     units, physical = _units(entry, pos or ["x"], vel, request.weight_field, columns)
     provenance = _provenance(entry, request.filters, pos, vel, request.weight_field, periods)
+    notes = _derived_notes(entry, set(columns) | ({pp.MACH_FIELD} if mach is not None else set()))
+    if notes:
+        provenance["derived_columns"] = notes
+    if mach is not None:
+        provenance["mach_radial"] = _mach_note(mach)
     provenance["binning"] = {
         a: {"field": axis.field, "scale": axis.scale, "bins": axis.bins,
             "range": "given" if axis.min is not None else "the selection's finite extent"}
@@ -594,7 +658,7 @@ def _run_phase(session, entry, request: PhaseDiagramRequest,
         "closure": "binned + outside + dropped = selected weight; binned + outside + "
                    "dropped + invalid_weight = selected rows (invalid_weight_rows: a weight "
                    "that is not finite and >= 0)",
-        "derived": "radius and radial_velocity (peculiar, without the Hubble flow) are "
+        "derived": "radius, radial_velocity and mach_radial (peculiar, without the Hubble flow) are "
                    "measured from the centre; with a centre they take the place of table "
                    "columns of the same name",
     }
