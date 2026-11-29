@@ -271,6 +271,31 @@ def test_a_chunked_compressed_table_reads_rows_not_the_file(tmp_path, monkeypatc
                                   data["z"][::2])
 
 
+@pytest.mark.parametrize("budget", ["512", "0"])
+def test_a_wide_chunked_compound_keeps_only_the_columns_it_counts(tmp_path, monkeypatch, budget):
+    """#609: a kept field must not hold the whole record array alive (a view on
+    the records), so what the budget counts is what stays in memory; rows come
+    back in the order asked, duplicates included, in native byte order."""
+    monkeypatch.setenv("VISIVO_GADGET_CACHE_MB", budget)
+    n = 64
+    rows = np.zeros(n, dtype=[("a", "<f8"), ("b", ">i4"), ("blob", "S4096")])
+    rows["a"], rows["b"] = np.linspace(0, 1, n), np.arange(n)
+    path = _file(tmp_path / "wide.h5", lambda f: f.create_dataset(
+        "cat", data=rows, chunks=(16,), compression="gzip"))
+    table = hs.resolve(f"{path}::hdf5-table=/cat")
+    assert table.names == ["a", "b"]
+    ask = np.array([63, 0, 5, 5, 40])
+    np.testing.assert_array_equal(table.take("a", ask), rows["a"][ask])
+    got = table.take("b", ask)
+    np.testing.assert_array_equal(got, rows["b"][ask])
+    assert got.dtype.isnative and got.dtype.kind == "i"
+    if budget != "0":
+        assert table._kept_bytes == n * 8 + n * 4
+        for kept in table._kept.values():
+            assert kept.base is None and kept.dtype.names is None   # owns its memory
+            assert kept.nbytes in (n * 8, n * 4)
+
+
 def test_a_closed_table_drops_the_columns_it_kept(tmp_path):
     path, data = columns_file(tmp_path, chunks=(32,), compression="gzip")
     ref = f"{path}::hdf5-table=/halos"
