@@ -654,7 +654,9 @@ int main(int argc, char *argv[])
                                                   /*ownsClusterJob=*/true };
         Settings::setSessionBackend(*remoteBackend);
         BackendClient::setNoLocalBackend(true);
-        QObject::connect(&app, &QCoreApplication::aboutToQuit, cluster.get(), &ClusterConnection::stop);
+        // The event loop has ended: the cancel is waited for in a loop of its own.
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, cluster.get(),
+                         &ClusterConnection::stopAndWait);
         QObject::connect(cluster.get(), &ClusterConnection::tunnelLost, &app, [name = profile.name]() {
             qWarning().noquote() << "The tunnel to" << name << "dropped; reopening it.";
         });

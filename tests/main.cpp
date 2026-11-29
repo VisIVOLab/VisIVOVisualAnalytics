@@ -86,6 +86,7 @@
 #include "TestVrSpectator.h"
 #include "TestVrHeadsetApp.h"
 #include "TestBackendProcessTree.h"
+#include "TestClusterConnection.h"
 #include "TestBusyFeedback.h"
 #include "TestThresholdShare.h"
 #include "TestLayerCardGeometry.h"
@@ -210,6 +211,7 @@ int main(int argc, char *argv[])
     { TestVrSpectator      t; status |= QTest::qExec(&t, argc, argv); }
     { TestVrHeadsetApp     t; status |= QTest::qExec(&t, argc, argv); }
     { TestBackendProcessTree t; status |= QTest::qExec(&t, argc, argv); }
+    { TestClusterConnection t; status |= QTest::qExec(&t, argc, argv); }
     { TestBusyFeedback     t; status |= QTest::qExec(&t, argc, argv); }
     { TestLayerCardGeometry t; status |= QTest::qExec(&t, argc, argv); }
     { TestLayerBlend       t; status |= QTest::qExec(&t, argc, argv); }

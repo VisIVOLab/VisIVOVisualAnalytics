@@ -333,6 +333,8 @@ add_executable(VisIVOTests
     ${VISIVO_ROOT}/src/app/VrAppLauncher.cpp
     TestBackendProcessTree.h
     test_backend_process_tree.cpp
+    TestClusterConnection.h
+    test_cluster_connection.cpp
 )
 set_target_properties(VisIVOTests PROPERTIES AUTOMOC ON)
 target_include_directories(VisIVOTests PRIVATE

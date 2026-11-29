@@ -21,6 +21,11 @@ class QNetworkAccessManager;
  * the compute node, and waits for the backend to answer through it. stop()
  * closes the tunnel and cancels the job.
  *
+ * Nothing here waits on the calling thread: the clean-up of records left by
+ * earlier windows, the submission and the cancel are QProcess runs that report
+ * through their finished signals, so the window stays alive (and Cancel stays
+ * usable) however slow or unreachable the frontend is.
+ *
  * The launcher (scripts/launch_backend_slurm.sh) is the one the client carries
  * (a Qt resource), sent over the ssh connection on standard input: the
  * cluster needs no clone and the launcher always matches the client. A profile
@@ -91,9 +96,21 @@ public:
                                QObject *parent = nullptr);
     ~ClusterConnection() override;
 
+    /// Cancels the jobs recorded by earlier windows, then submits the backend
+    /// job. Returns at once; a second call is ignored.
     void start();
-    /// Closes the tunnel and cancels the job (waits up to ~20 s for scancel).
+    /// Closes the tunnel and cancels the job, asynchronously: stopped() tells
+    /// when the cancel has been answered (or timed out, the record then stays
+    /// for the next window). A second call while stopping is ignored.
     void stop();
+    /// stop(), then runs an event loop until stopped() (at most ~45 s): for the
+    /// moment the application quits, when nothing else would let it finish.
+    void stopAndWait();
+    bool isStopped() const { return m_phase == Phase::Stopped; }
+    /// The ssh program to run instead of the one found on PATH, and how long a
+    /// cancel may take before it is given up (the record then stays). For tests.
+    void setSshProgram(const QString &program) { m_ssh = program; }
+    void setCancelTimeout(int msecs) { m_cancelTimeoutMs = msecs; }
 
     QString url() const { return m_url; }
     QString token() const { return m_info.token; }
@@ -108,15 +125,27 @@ signals:
     void failed(const QString &reason);
     /// The tunnel dropped after connecting and is being reopened.
     void tunnelLost();
+    /// stop() has finished: the processes are gone and the cancel was answered.
+    void stopped();
 
 private:
+    /// Where the connection is; stop() can come at any point after start().
+    enum class Phase { Idle, CleaningRecords, Running, Stopping, Stopped };
+
+    void cleanNextRecord();
+    void submit();
+    /// Runs ssh with @p args; @p done(ok) is called once when it ends (ok: exit
+    /// 0) or after @p timeoutMs, when it is killed (not ok). Never waits.
+    QProcess *runSsh(const QStringList &args, int timeoutMs, std::function<void(bool)> done);
+    /// Continues stop() once the launcher, the tunnel and a clean-up ssh are gone.
+    void advanceStop();
+    void finishStop();
     void onLauncherOutput();
     void onLauncherFinished(int exitCode, QProcess::ExitStatus status);
     void openTunnel();
     void pollHealth();
     void fail(const QString &reason);
     void writeJobRecord();
-    void cancelRecordedJob();
     QString jobRecordPath() const;
 
     ClusterProfile m_profile;
@@ -126,6 +155,16 @@ private:
     QPointer<QProcess> m_launcher;
     QPointer<QProcess> m_tunnel;
     QByteArray m_launcherOutput;
+    QByteArray m_launcherScript;   ///< standard input of the launcher ssh, when shipped
+    Phase m_phase = Phase::Idle;
+    bool m_started = false;
+    bool m_cancelStarted = false;
+    bool m_waitedForStop = false;
+    bool m_cutOffWhileSubmitting = false;   ///< stop() ended the launcher before it reported the job id
+    QStringList m_recordQueue;       ///< records of earlier windows still to cancel
+    QPointer<QProcess> m_cleanup;    ///< the ssh cancelling one of them
+    QPointer<QProcess> m_cancel;     ///< the ssh cancelling this connection's job
+    int m_cancelTimeoutMs = 20000;
     QString m_pendingLine;
     LaunchInfo m_info;
     QString m_jobName;   ///< unique per connection: cancels a job whose id never arrived

@@ -236,7 +236,10 @@ queue: <SLURM reason>* while it is pending, *Pulling the backend image* with
 the megabytes fetched, *Starting the backend on the node* while the container
 starts. The wait for a node is the profile's *Wait in queue* (`--assign-timeout`;
 the launcher's own default is 5 minutes), and **Cancel** ends it at any time and
-cancels the job. The client's own one-minute limit for the backend to answer
+cancels the job. Nothing waits on the window: the ssh runs of the connection
+(cleaning up the job records of earlier windows, the submission, the cancel) are
+asynchronous processes, each cut off after 20 s, and a record whose cancel did
+not answer stays for the next window. The client's own one-minute limit for the backend to answer
 through the tunnel starts only after the launcher has reported the node, the
 port and a backend that already answers there, so a long queue or a slow start
 does not count against it.
