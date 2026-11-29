@@ -85,7 +85,12 @@ Built on `AmrHierarchy`, so any producer gets them (#554 adds `open_hierarchy`).
 - **Cells as points** (`app/amr_cells.py`, `AmrCells`): the leaves as a
   component beside the families, slug `cells`. Same duck-typed interface; rows
   are `leaf_blocks` order; `x y z level` and each hydro field are read in one
-  pass when first asked for and kept (8 bytes a cell; `level` 2), `dx = 2^-level`
+  pass when first asked for and kept (8 bytes a cell; `level` 2) while the
+  kept bytes fit `VISIVO_GADGET_CACHE_MB`; a column that does not fit is read at
+  the rows asked, in one streamed pass that holds one block (the rows are kept
+  for the next column at the same rows, within the same budget), so a 20,000-row
+  preview of a very large mesh holds kilobytes, not whole columns. A yt mesh
+  goes through the same class. `dx = 2^-level`
   and `mass = density dx^3` are derived. It declares `size_column = "dx"`, and
   `routers/particle_render._prepare` uses a declared size, when the request names
   no `radius_field`, instead of the 32-neighbour estimate, with
