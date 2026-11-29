@@ -12,9 +12,9 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QMessageBox>
 #include <QMetaObject>
 #include <QPointer>
-#include <QStatusBar>
 
 #include <vtkCubeAxesActor.h>
 
@@ -38,7 +38,7 @@ void vtkWindowCatalogue3D::openSmoothDialog()
 {
     const QString why = this->smoothUnavailableReason();
     if (!why.isEmpty()) {
-        this->statusBar()->showMessage(why, 6000);
+        QMessageBox::information(this, u"Smoothed Slice / Cube"_s, why);
         return;
     }
     ParticleSmoothDialog::Source source;

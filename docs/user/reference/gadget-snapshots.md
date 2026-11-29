@@ -182,11 +182,20 @@ works with, even if you switch the backend in Settings while the run goes on.
 While you edit the plane, the centre or the window, an answer from an earlier
 *Read the camera again* is ignored, so it never overwrites what you typed.
 
+Every length box (centre, window, box corners, period) is in the table's own
+unit, shown after the number from the start (for a comoving snapshot,
+`ckpc/h`); the tooltip gives the full unit. The image's axes are written in
+physical kpc. If no particle's kernel reaches the plane or the box (a centre
+outside the data with the periodic box off), the run ends with a message
+saying what to move and no blank image opens. *Cancel* stops the backend within
+about a second.
+
 A box or sphere selected in the window keeps only the particles inside it, also
 for the smoothing: take a margin around the area you want, since the kernels of
 the particles just outside would reach in. The component must be gas with a
-smoothing length (`hsml`); dark matter, stars and a SubFind catalogue leave the
-entry greyed, with the reason as its tooltip. A plain table of particles
+smoothing length (`hsml`); for dark matter, stars and a SubFind catalogue the
+entry answers with the reason in a message (it is not greyed, because macOS
+menus show no tooltip on a greyed entry). A plain table of particles
 (a VBT or an IPAC file) is offered without one, the backend estimating the
 lengths from the distance to the 32nd neighbour as the projected maps do.
 

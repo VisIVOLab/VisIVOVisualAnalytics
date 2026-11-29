@@ -30,6 +30,9 @@ private slots:
     void aSphereAndABoxGiveTheirBoundingBoxes();
     void severalRegionsGiveTheirIntersection();
     void noRegionOrDisjointRegionsGiveNoBounds();
+    void lengthBoxesShareOneShortSuffixFromTheTablesUnit();
+    void aRunNoParticleReachedIsNotOpenedAsAnImage();
+    void theShepardBoxSaysWhyItIsLockedForTheMassWeightedMean();
     void theEntryIsOfferedForGasWithASmoothingLength();
     void theEntryIsRefusedForOtherTablesAndComponents();
     void aPlainTableIsOfferedWithoutASmoothingLength();

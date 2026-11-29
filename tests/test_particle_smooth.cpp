@@ -320,6 +320,35 @@ void TestParticleSmooth::noRegionOrDisjointRegionsGiveNoBounds()
     QVERIFY(!sm::usableBounds({ 0, 0, 0, std::nan(""), 1, 1 }));
 }
 
+void TestParticleSmooth::lengthBoxesShareOneShortSuffixFromTheTablesUnit()
+{
+    QCOMPARE(sm::lengthSuffix(u"kpc/h comoving"_s), u"ckpc/h"_s);
+    QCOMPARE(sm::lengthSuffix(u"kpc comoving"_s), u"ckpc"_s);
+    QCOMPARE(sm::lengthSuffix(u"Mpc"_s), u"Mpc"_s);
+    QCOMPARE(sm::lengthSuffix(u"kpc/h"_s), u"kpc/h"_s);
+    QCOMPARE(sm::lengthSuffix(QString()), QString());
+}
+
+void TestParticleSmooth::aRunNoParticleReachedIsNotOpenedAsAnImage()
+{
+    sm::Result r;
+    r.valid = true;
+    r.particles = 130000;
+    r.kept = 0;
+    const QString slice = sm::emptyProductReason(sm::Kind::Slice, r);
+    QVERIFY(slice.contains(u"plane"_s) && slice.contains(u"130"_s));
+    QVERIFY(sm::emptyProductReason(sm::Kind::Cube, r).contains(u"corners"_s));
+    r.kept = 12;
+    QVERIFY(sm::emptyProductReason(sm::Kind::Slice, r).isEmpty());
+}
+
+void TestParticleSmooth::theShepardBoxSaysWhyItIsLockedForTheMassWeightedMean()
+{
+    QVERIFY(sm::normaliseTip(true).contains(u"Always on"_s));
+    QVERIFY(sm::normaliseTip(true).contains(u"ratio"_s));
+    QVERIFY(!sm::normaliseTip(false).contains(u"Always on"_s));
+}
+
 void TestParticleSmooth::theEntryIsOfferedForGasWithASmoothingLength()
 {
     QVERIFY(sm::unavailableReason(gas()).isEmpty());

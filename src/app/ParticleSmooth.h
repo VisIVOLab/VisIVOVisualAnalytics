@@ -309,8 +309,23 @@ inline bool hasSmoothingColumn(const QStringList &columns)
     return false;
 }
 
-/// Empty when the entry is offered, otherwise why it is not (the tooltip of
-/// the greyed entry). A snapshot's component must be gas (Gadget's type 0)
+/// The suffix of a length box, from the unit the table states for its
+/// positions ("kpc/h comoving"): every box of the form (centre, window, box
+/// corners, period) is in that unit, because the backend takes table units and
+/// writes the image's own axes in physical kpc. The usual short form for a
+/// comoving length, "ckpc/h"; a unit the table states otherwise is kept; ""
+/// for a table that states none.
+inline QString lengthSuffix(const QString &unit)
+{
+    const QString u = unit.trimmed();
+    const QString comoving = QStringLiteral(" comoving");
+    if (u.endsWith(comoving))
+        return QStringLiteral("c") + u.left(u.size() - comoving.size()).trimmed();
+    return u;
+}
+
+/// Empty when the entry is offered, otherwise why it is not (shown by the
+/// entry's tip, status tip and the message of a click on it). A snapshot's component must be gas (Gadget's type 0)
 /// with a smoothing length; a plain table of particles is offered either way,
 /// the backend estimating the lengths of one that has none from the distance
 /// to the 32nd neighbour, as the projected maps do.
@@ -452,6 +467,33 @@ inline Result parseResult(const QJsonObject &object)
     if (!out.valid && out.error.isEmpty())
         out.error = QStringLiteral("The backend sent no file.");
     return out;
+}
+
+/// Why a finished run must not be opened, "" when it can: no particle's
+/// kernel touched the plane or box, so every value is blank. The backend
+/// refuses such a run itself; this keeps an older one from opening a blank image.
+inline QString emptyProductReason(Kind kind, const Result &r)
+{
+    if (r.kept > 0)
+        return {};
+    return QStringLiteral("None of the %L1 particles reaches the %2: move its centre%3 into the "
+                          "data's extent, turn periodic wrapping on, or widen the kernel scale.")
+            .arg(r.particles)
+            .arg(kind == Kind::Slice ? QStringLiteral("plane") : QStringLiteral("box"),
+                 kind == Kind::Slice ? QString() : QStringLiteral(" or corners"));
+}
+
+/// The tip of the Shepard box: the mass-weighted mean is a ratio of two sums,
+/// so the box is ticked and greyed for it, and the tip says why.
+inline QString normaliseTip(bool massWeighted)
+{
+    if (massWeighted)
+        return QStringLiteral("Always on for the mass-weighted mean: it is a ratio of two sums "
+                              "(m·A·W over m·W), so it is divided by the kernel sum by "
+                              "definition. Choose the volume weighting to turn it off.");
+    return QStringLiteral("Removes the bias where the kernels do not add up to one, at the "
+                          "edge of the gas; voxels no kernel reaches are then blank. Leave it "
+                          "off to get plain sums, such as a density.");
 }
 
 /// One line for the dialog's status after a run.

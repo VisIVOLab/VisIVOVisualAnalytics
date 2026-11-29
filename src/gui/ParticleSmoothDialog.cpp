@@ -35,9 +35,16 @@ QDoubleSpinBox *lengthSpin(const QString &unit, QWidget *parent)
     box->setDecimals(6);
     box->setStepType(QAbstractSpinBox::AdaptiveDecimalStepType);
     box->setKeyboardTracking(false);
-    if (!unit.isEmpty())
-        box->setSuffix(u" "_s + unit);
-    box->setMinimumWidth(110);
+    const QString suffix = sm::lengthSuffix(unit);
+    if (!suffix.isEmpty())
+        box->setSuffix(u" "_s + suffix);
+    // Wide enough for the longest number and the whole suffix: a clipped box
+    // shows a different unit before and after it is edited.
+    box->setMinimumWidth(box->fontMetrics().horizontalAdvance(u"-999999.999999 "_s + suffix) + 28);
+    box->setToolTip(unit.isEmpty()
+                            ? u"In the table's own units."_s
+                            : u"In the table's units, %1. The image's axes are written in "
+                              u"physical kpc."_s.arg(unit));
     return box;
 }
 
@@ -210,9 +217,7 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
 
     m_normalise = new QCheckBox(u"Divide by the kernel sum (Shepard)"_s, this);
     m_normalise->setChecked(true);
-    m_normalise->setToolTip(u"Removes the bias where the kernels do not add up to one, at the "
-                            u"edge of the gas; voxels no kernel reaches are then blank. "
-                            u"Leave it off to get plain sums, such as a density."_s);
+    m_normalise->setToolTip(sm::normaliseTip(false));
     form->addRow(QString(), m_normalise);
 
     m_period = new QComboBox(this);
@@ -308,6 +313,7 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
         if (mass)
             m_normalise->setChecked(true);
         m_normalise->setEnabled(!mass);
+        m_normalise->setToolTip(sm::normaliseTip(mass));
         schedulePlan();
     });
     connect(m_period, &QComboBox::currentIndexChanged, this, [this]() {
@@ -654,6 +660,12 @@ void ParticleSmoothDialog::onRunFinished()
     if (!result.valid) {
         setStatus(u"Failed."_s);
         QMessageBox::warning(this, windowTitle(), result.error);
+        return;
+    }
+    const QString empty = sm::emptyProductReason(m_runKind, result);
+    if (!empty.isEmpty()) {
+        setStatus(u"Nothing to show."_s);
+        QMessageBox::warning(this, windowTitle(), empty);
         return;
     }
     setStatus(sm::resultSummary(m_runKind, result));
