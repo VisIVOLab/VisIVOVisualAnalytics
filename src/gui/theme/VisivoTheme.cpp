@@ -24,6 +24,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QStyledItemDelegate>
+#include <QTimer>
 #include <QToolButton>
 #include <QWidget>
 
@@ -99,14 +100,14 @@ public:
                        : QStyledItemDelegate::sizeHint(option, index);
     }
 
+    QAbstractItemDelegate *inner() const { return m_inner; }
+
 private:
     // The combo box owns its delegate and may replace it (a style change does).
     QPointer<QAbstractItemDelegate> m_inner;
 };
 
-} // namespace
-
-void dimDisabledComboItems(QComboBox *combo)
+void wrapComboPopup(QComboBox *combo)
 {
     if (!combo || !combo->view() || !combo->view()->itemDelegate())
         return;
@@ -115,6 +116,51 @@ void dimDisabledComboItems(QComboBox *combo)
     // Not QComboBox::setItemDelegate: it deletes the delegate it replaces.
     combo->view()->setItemDelegate(
             new DimDisabledDelegate(combo->view()->itemDelegate(), combo->view()));
+}
+
+void unwrapComboPopup(QComboBox *combo)
+{
+    if (!combo || !combo->view())
+        return;
+    if (auto *wrapper = dynamic_cast<DimDisabledDelegate *>(combo->view()->itemDelegate())) {
+        combo->view()->setItemDelegate(wrapper->inner());
+        wrapper->deleteLater();
+    }
+}
+
+class DimComboFilter : public QObject
+{
+public:
+    explicit DimComboFilter(QComboBox *combo) : QObject(combo), m_combo(combo) {}
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == m_combo && event->type() == QEvent::StyleChange) {
+            unwrapComboPopup(m_combo);
+            QPointer<QComboBox> combo = m_combo;
+            QTimer::singleShot(0, m_combo, [combo]() { wrapComboPopup(combo); });
+        }
+        return false;
+    }
+
+private:
+    QPointer<QComboBox> m_combo;
+};
+
+} // namespace
+
+void dimDisabledComboItems(QComboBox *combo)
+{
+    wrapComboPopup(combo);
+    // Qt swaps the popup's built-in delegate when the style changes between a
+    // menu-style and a list-style popup (SH_ComboBox_Popup), and only does so
+    // while the built-in one is in place. So on a style change the wrapper is
+    // taken off before the combo handles the event (a filter runs first) and
+    // put on again once Qt has chosen.
+    if (combo && !combo->findChild<QObject *>(u"dimDisabledFilter"_s, Qt::FindDirectChildrenOnly)) {
+        auto *filter = new DimComboFilter(combo);
+        filter->setObjectName(u"dimDisabledFilter"_s);
+        combo->installEventFilter(filter);
+    }
 }
 
 // ── Component factories ───────────────────────────────────────────────────────

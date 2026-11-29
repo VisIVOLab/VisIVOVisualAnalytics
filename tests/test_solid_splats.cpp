@@ -254,7 +254,9 @@ void TestSolidSplats::perParticleSplatsKeepTheLightOverARangeWiderThanTheWeight(
 
 namespace {
 
-// What the splat shader adds up in a float target, as a CPU image: each splat
+// A model, not the renderer: the test binary has no VTK or OpenGL, so the real
+// fragment shader and mapper are not run here. What the splat shader adds up in a
+// float target, as a CPU image: each splat
 // is a Gaussian of sigma = radius, integrated over the pixels (exactly, so a
 // splat narrower than a pixel keeps its light). The one-colour look-up table
 // of keepSplatWeights gives every row the same colour with alpha 1, so a

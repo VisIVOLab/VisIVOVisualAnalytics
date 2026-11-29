@@ -448,6 +448,24 @@ if (TARGET Qt6::Widgets)
         set_tests_properties(VisIVOSessionTreeRemoval PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
+        # A combo popup's disabled choices drawn dimmed, through a style's switch between
+        # menu and list popups (VisivoTheme::dimDisabledComboItems).
+        add_executable(VisIVOComboDimTest
+            test_combo_dim.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOComboDimTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVOComboDimTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        target_link_libraries(VisIVOComboDimTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVOComboDim COMMAND VisIVOComboDimTest)
+        set_tests_properties(VisIVOComboDim PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
         # The strip above the pane grid that the cube and the particle windows share
         # (PaneToolbar): its items, sizes, glyphs and enable rule. The pane glyphs are
         # Qt resources of the app; they are compiled in here too.
