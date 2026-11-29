@@ -181,3 +181,43 @@ def test_no_rows_read_nothing(monkeypatch):
     cells, mesh = _cells(1000, monkeypatch, "0")
     assert cells.take("x", np.empty(0, dtype=np.int64)).size == 0
     assert cells.take("level", []).dtype == np.int16 and mesh.passes == 0
+
+
+@pytest.mark.parametrize("mode", ["take", "column"])
+def test_an_uncached_read_does_not_depend_on_what_another_thread_cached(mode):
+    """Between the budget check and the uncached read another request may
+    release the cache and fill the geometry: the read still returns its own
+    geometry (it used to raise KeyError('x'))."""
+    import threading
+    mesh = _Mesh(1000)
+    cells = AmrCells(mesh, mesh, "", False)
+    cells._budget = 26 * mesh.n
+    cells.take("density", [0])                  # what is kept leaves no room for the geometry
+    original = cells._whole
+    refused, resume, errors = threading.Event(), threading.Event(), []
+
+    def paused_whole(name):
+        result = original(name)
+        if name == "x" and result is None and threading.current_thread().name == "reader":
+            refused.set()
+            assert resume.wait(5)
+        return result
+
+    cells._whole = paused_whole
+    expected = _expected(mesh.n)["x"]
+
+    def read():
+        try:
+            got = cells.take("x", np.arange(400)) if mode == "take" else cells.column("x")
+            np.testing.assert_array_equal(got, expected[:400] if mode == "take" else expected)
+        except Exception as exc:   # noqa: BLE001
+            errors.append(exc)
+
+    reader = threading.Thread(target=read, name="reader")
+    reader.start()
+    assert refused.wait(5)
+    cells.release()
+    cells.take("x", [0])                        # another request caches the geometry
+    resume.set()
+    reader.join(5)
+    assert errors == []

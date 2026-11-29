@@ -157,7 +157,9 @@ class AmrCells:
         columns = {n: np.empty(self.num_rows, dtype=np.float64) for n in fields}
         if with_geometry:
             for n in (*_GEOMETRY, "level"):
-                if n not in self._kept:
+                # An uncached read returns its own geometry whatever the cache
+                # holds now: another thread may fill or release it meanwhile.
+                if not keep or n not in self._kept:
                     columns[n] = np.empty(self.num_rows, dtype=np.int16 if n == "level"
                                           else np.float64)
         start = 0
