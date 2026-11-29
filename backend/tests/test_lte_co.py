@@ -645,3 +645,114 @@ async def test_region_peaks_and_columns_on_another_grid(client, auth_headers, tm
         truth = float(L.thin_column_factor(ln, TEX_TRUE)) * dj[s] * t * (10 * DV)
         assert reg[key] == pytest.approx(truth, rel=2e-2)
     assert reg["n_h2_cm2"] is not None and reg["mass_msun"] > 0
+
+
+# ── maps in other units (issue #608) ─────────────────────────────────────────
+
+def _flat_map(path: Path, values, bunit: str | None) -> Path:
+    h = fits.Header()
+    for i, (ax, cv, cd) in enumerate((("GLON-CAR", 40.15, -2.0e-3),
+                                      ("GLAT-CAR", 0.17, 2.0e-3)), start=1):
+        h[f"CTYPE{i}"], h[f"CRVAL{i}"], h[f"CDELT{i}"], h[f"CUNIT{i}"] = ax, cv, cd, "deg"
+        h[f"CRPIX{i}"] = (NX if i == 1 else NY) / 2.0 + 0.5
+    if bunit is not None:
+        h["BUNIT"] = bunit
+    fits.PrimaryHDU(np.asarray(values, dtype=np.float32), header=h).writeto(path)
+    return path
+
+
+def _map_values(scale: float = 1.0):
+    """Integrated 13CO (K km/s) with a gradient, and C18O at a fifth of it."""
+    w13 = np.linspace(6.0, 12.0, NX)[None, :] * np.ones((NY, 1))
+    return w13 * scale, w13 / 5.0 * scale
+
+
+def _run_maps(tmp_path, name, unit13, unit18, scale13, scale18, **req):
+    p13 = _flat_map(tmp_path / f"{name}_13.fits", _map_values(scale13)[0], unit13)
+    p18 = _flat_map(tmp_path / f"{name}_18.fits", _map_values(scale18)[1], unit18)
+    out_paths = {"tau_13co": str(tmp_path / f"{name}_tau.fits"),
+                 "n_13co": str(tmp_path / f"{name}_n13.fits")}
+    body = {"transition": "3-2", "eta_mb_13co": ETA, "eta_mb_c18o": ETA,
+            "x_ratio": X_TRUE, "t_ex_k": TEX_TRUE, "rms_13co": 0.5, "rms_c18o": 0.5, **req}
+    from app.lte_products import compute_lte
+    out = compute_lte(body, path13=str(p13), path18=str(p18),
+                      kinds={"13co": "map", "c18o": "map"}, output_paths=out_paths)
+    return out, out_paths
+
+
+def test_a_map_in_k_m_s_equals_the_same_map_in_k_km_s(tmp_path):
+    ref, p_ref = _run_maps(tmp_path, "ref", "K km/s", "K km/s", 1.0, 1.0)
+    mixed, p_mix = _run_maps(tmp_path, "mix", "K m/s", "mK km/s", 1000.0, 1000.0)
+    for q in ("tau_13co", "n_13co"):
+        a, b = fits.getdata(p_ref[q]), fits.getdata(p_mix[q])
+        np.testing.assert_allclose(b, a, rtol=1e-5, equal_nan=True)
+    assert np.isfinite(fits.getdata(p_ref["tau_13co"])).any()
+    notes = mixed["assumptions"]["inputs"]
+    assert any("converted from K m/s" in n for n in notes["13CO"])
+    assert any("converted from mK km/s" in n for n in notes["C18O"])
+    assert not any("converted" in n for n in ref["assumptions"]["inputs"]["13CO"])
+
+
+def test_the_snr_threshold_is_the_same_in_every_unit(tmp_path):
+    # The user rms is in K km/s whatever the map's unit: with 3 K km/s the
+    # low half of the gradient (< 3 sigma = 9 K km/s in 13CO) is cut in both.
+    ref, _ = _run_maps(tmp_path, "r", "K km/s", "K km/s", 1.0, 1.0, rms_13co=3.0, rms_c18o=0.1)
+    conv, _ = _run_maps(tmp_path, "c", "K m/s", "K m/s", 1000.0, 1000.0,
+                        rms_13co=3.0, rms_c18o=0.1)
+    assert ref["pixel_flags"] == conv["pixel_flags"]
+    assert ref["pixel_flags"]["below_snr"] > 0 and ref["pixel_flags"]["ok"] > 0
+    # ... and the measured noise (no rms given) is converted with the pixels.
+    r0, _ = _run_maps(tmp_path, "m0", "K km/s", "K km/s", 1.0, 1.0, rms_13co=None, rms_c18o=None)
+    r1, _ = _run_maps(tmp_path, "m1", "K m/s", "K m/s", 1000.0, 1000.0,
+                      rms_13co=None, rms_c18o=None)
+    assert r0["pixel_flags"] == r1["pixel_flags"]
+    n0 = r0["assumptions"]["inputs"]["13CO"][-1]
+    n1 = r1["assumptions"]["inputs"]["13CO"][-1]
+    assert n0 == n1 and "K km/s" in n0
+
+
+def test_a_peak_map_in_mk_equals_one_in_k(tmp_path):
+    from app.lte_products import read_map
+    p_k = _flat_map(tmp_path / "pk.fits", np.full((NY, NX), 12.5), "K")
+    p_mk = _flat_map(tmp_path / "pmk.fits", np.full((NY, NX), 12500.0), "mK")
+    a, b = read_map(str(p_k), None, "peak"), read_map(str(p_mk), None, "peak")
+    np.testing.assert_allclose(b.peak, a.peak)
+    assert not a.notes and "converted from mK to K" in b.notes[0]
+
+
+def test_a_map_in_an_incompatible_unit_is_refused_before_any_product(tmp_path):
+    w13, w18 = _map_values()
+    p13 = _flat_map(tmp_path / "jy13.fits", w13, "Jy/beam")
+    p18 = _flat_map(tmp_path / "ok18.fits", w18, "K km/s")
+    out = {"tau_13co": str(tmp_path / "tau.fits")}
+    from app.lte_products import compute_lte, read_map
+    with pytest.raises(ValueError, match="Jy/beam"):
+        compute_lte({"transition": "3-2", "eta_mb_13co": ETA, "eta_mb_c18o": ETA,
+                     "x_ratio": X_TRUE, "t_ex_k": TEX_TRUE},
+                    path13=str(p13), path18=str(p18), kinds={"13co": "map", "c18o": "map"},
+                    output_paths=out)
+    assert not Path(out["tau_13co"]).exists()
+    with pytest.raises(ValueError, match="peak map must be in K"):
+        read_map(str(p13), None, "peak")
+    # K km/s is not a temperature, and K is not an integrated intensity.
+    pk = _flat_map(tmp_path / "kk.fits", w13, "K km/s")
+    with pytest.raises(ValueError, match="peak map"):
+        read_map(str(pk), None, "peak")
+    pt = _flat_map(tmp_path / "k.fits", w13, "K")
+    with pytest.raises(ValueError, match="integrated map"):
+        read_map(str(pt), 1.0, "integrated")
+
+
+def test_a_map_without_bunit_is_taken_in_the_lte_unit_and_says_so(tmp_path):
+    from app.lte_products import read_map
+    w13, _ = _map_values()
+    p = _flat_map(tmp_path / "nounit.fits", w13, None)
+    m = read_map(str(p), 1.0, "integrated")
+    np.testing.assert_allclose(m.w, w13)
+    assert "no BUNIT" in m.notes[0] and "K km/s" in m.notes[0]
+    pk = read_map(str(p), None, "peak")
+    np.testing.assert_allclose(pk.peak, w13)
+    assert "no BUNIT" in pk.notes[0] and "taken as K," in pk.notes[0]
+    # a Tmb comment after the unit is ignored
+    p2 = _flat_map(tmp_path / "tmb.fits", w13, "K km/s (Tmb)")
+    assert read_map(str(p2), 1.0, "integrated").notes[0].startswith("noise")

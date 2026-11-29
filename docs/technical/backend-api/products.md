@@ -271,7 +271,7 @@ You can give the input in one of two forms.
 
 **Datasets.** Pass `dataset_id_13co` and `dataset_id_c18o`, and optionally `dataset_id_12co`.
 - A cube is integrated over `v_min_kms` to `v_max_kms`, each channel weighted by its own width in km/s. Its peak in that window is also kept.
-- A 2-D map is read as an integrated intensity in K km/s. For ¹²CO a 2-D map is read as a peak temperature in K.
+- A 2-D map is read as an integrated intensity in K km/s. For ¹²CO a 2-D map is read as a peak temperature in K. The pixels are converted from the map's `BUNIT` first (astropy units): `K m/s` and `mK km/s` for an integrated map, `mK` for a peak map; a trailing comment such as `(Tmb)` is ignored. A `BUNIT` that cannot be converted (`Jy/beam`, `K` for an integrated map, an unparseable string) is refused (`valid: false`, the error names the file and the unit) before any product is made. A map with no `BUNIT` is taken as already in K km/s (K for a peak map); the notes say so. A conversion is also recorded in the notes. Cubes are still required to be in K (or have no unit).
 - C¹⁸O and ¹²CO are reprojected onto the ¹³CO grid when their sky grids differ (bilinear, as in Pixel Math). The answer warns when this happens.
 
 **Measurements.** Pass `measurements` with the integrals of one region measured elsewhere, for example Gaussian fits of its mean spectra:
@@ -287,7 +287,7 @@ Request fields:
 |---|---|
 | `transition` | `1-0` or `3-2` (required) |
 | `v_min_kms`, `v_max_kms` | The line's window, required for a cube |
-| `rms_13co`, `rms_c18o` | Noise: K per channel for a cube, K km/s for a map. When absent, a cube uses the MAD σ of the channels outside the window at each pixel, and a map uses the MAD σ of the whole map (emission included, so an overestimate). For a cube σ_W = σ_chan √ΣΔv², which takes the channels as independent and underestimates σ_W when they are correlated |
+| `rms_13co`, `rms_c18o` | Noise: K per channel for a cube, K km/s for a map (always K km/s, whatever the map's own `BUNIT`: the map is converted first). When absent, a cube uses the MAD σ of the channels outside the window at each pixel, and a map uses the MAD σ of the whole map (emission included, so an overestimate). For a cube σ_W = σ_chan √ΣΔv², which takes the channels as independent and underestimates σ_W when they are correlated |
 | `snr_min` | Default 3. A pixel is computed only where both integrals reach `snr_min` σ |
 | `eta_mb_13co`, `eta_mb_c18o`, `eta_mb_12co` | Main-beam efficiencies, T_mb = T_A*/η_mb. The order of precedence is described below the table |
 | `x_ratio` | X(¹³CO)/X(C¹⁸O). Without it, X = (¹⁶O/¹⁸O)/(¹²C/¹³C) at R_GC |

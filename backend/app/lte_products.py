@@ -219,26 +219,71 @@ def read_cube(path: str, v_min: float, v_max: float, rms_chan: float | None,
     return _Line2D(w, sig, peak, header, wcs, "cube", notes, path=path, window=(c0, c1))
 
 
+#: Spellings of K km/s that astropy does not parse (kept from the old string match).
+_KKMS_ALIASES = ("kkm/s", "kkms-1", "kkm.s-1", "kkms**-1")
+
+
+def _map_unit_factor(header: fits.Header, role: str, path: str) -> tuple[float, str | None]:
+    """``(factor, note)``: what multiplies a map's pixels to give K km/s
+    (``role = 'integrated'``) or K (``'peak'``), from its BUNIT.
+
+    Any unit astropy converts is converted (K m/s, mK km/s, mK...); a trailing
+    "(Tmb)" style comment is ignored. A unit that cannot be converted (Jy/beam,
+    a flux, an unparseable string) is refused before anything is computed.
+    No BUNIT is *assumed* to be the unit LTE works in (factor 1) and the note
+    says so: bare maps from reduction tools are common, and the cubes are read
+    the same way (``intensity_unit_from_header``)."""
+    import re  # noqa: PLC0415
+
+    import astropy.units as u  # noqa: PLC0415
+
+    integrated = role == "integrated"
+    target = u.K * u.km / u.s if integrated else u.K
+    label = "K km/s" if integrated else "K"
+    raw = str(header.get("BUNIT", "") or "").strip()
+    text = re.sub(r"[(\[][^)\]]*[)\]]", "", raw).strip()
+    # "Tmb" / "T_A*" alone name a temperature scale, not a unit: as no BUNIT.
+    if text.lower() in ("tmb", "t_mb", "ta*", "t_a*", "ta", "t_a"):
+        text = ""
+    if not text:
+        return 1.0, f"Map has no BUNIT unit: its pixels were taken as {label}, not converted."
+    if integrated and text.replace(" ", "").lower() in _KKMS_ALIASES:
+        return 1.0, None
+    unit = None
+    for fmt in (None, "fits"):
+        try:
+            unit = (u.Unit(text, format=fmt, parse_strict="raise") if fmt
+                    else u.Unit(text, parse_strict="raise"))
+            break
+        except (ValueError, TypeError):
+            continue
+    if unit is None or not unit.is_equivalent(target):
+        hint = "K m/s or mK km/s" if integrated else "mK"
+        raise ValueError(f"{path!r} is in {raw!r}: the {role} map must be in {label} "
+                         f"(or a unit convertible to it, such as {hint}).")
+    factor = float(unit.to(target))
+    if factor == 1.0:
+        return 1.0, None
+    return factor, f"map converted from {raw} to {label} (x{factor:g})"
+
+
 def read_map(path: str, rms: float | None, role: str) -> _Line2D:
     """A 2-D map: integrated intensity (K km/s) for ``role = 'integrated'``, a
-    peak temperature (K) for ``role = 'peak'``."""
-    from .fits_dataset import intensity_unit_from_header  # noqa: PLC0415
+    peak temperature (K) for ``role = 'peak'``. The pixels are converted from
+    the map's BUNIT first (:func:`_map_unit_factor`), so a user ``rms`` is
+    always in K km/s whatever the map's own unit, and the measured noise is in
+    K km/s too."""
     from .products_advanced import _robust_std, load_image2d  # noqa: PLC0415
 
     img, header, wcs = load_image2d(path)
-    img = np.asarray(img, dtype=np.float64)
-    unit, unit_note = intensity_unit_from_header(header)
-    u = unit.replace(" ", "").lower()
-    notes = [unit_note] if unit_note else []
+    factor, conv_note = _map_unit_factor(header, role, path)
+    img = np.asarray(img, dtype=np.float64) * factor
+    notes = [conv_note] if conv_note else []
     if role == "integrated":
-        if u and u not in ("kkm/s", "kkms-1", "k.km/s", "k*km/s", "kkm.s-1", "kkms**-1"):
-            notes.append(f"map unit '{unit}' read as K km/s")
         sigma = float(rms) if rms is not None else _robust_std(img)
-        notes.append("noise: user rms" if rms is not None
-                     else f"noise: robust sigma of the map ({sigma:.4g}), emission included")
+        notes.append("noise: user rms (K km/s)" if rms is not None
+                     else f"noise: robust sigma of the map ({sigma:.4g} K km/s), emission included")
         return _Line2D(img, np.full_like(img, sigma), None, header, wcs, "map", notes)
-    if u and u != "k":
-        notes.append(f"map unit '{unit}' read as K")
     return _Line2D(None, None, img, header, wcs, "map", notes)
 
 
