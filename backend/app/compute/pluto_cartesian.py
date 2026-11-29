@@ -197,6 +197,40 @@ def _finest_length(grid: ps.PlutoGrid) -> float:
     return min(widths) if widths else 0.0
 
 
+def _fit_budget(shape, cap: int, floor: int = 2) -> list[int]:
+    """``shape`` coarsened uniformly until it holds at most ``cap`` voxels, no
+    axis below ``floor``. An axis that the uniform scale would take below the
+    floor is held there and the budget it leaves goes to the other axes, so a
+    thin domain (2 x 2 x 100000) still fits (#610). ``cap`` must be at least
+    ``floor`` to the number of axes."""
+    shape = [max(floor, int(n)) for n in shape]
+    if math.prod(shape) <= cap:
+        return shape
+    held = [False] * len(shape)
+    out = list(shape)
+    while True:
+        free = [i for i in range(len(shape)) if not held[i]]
+        budget = cap / (floor ** (len(shape) - len(free)))
+        scale = (budget / math.prod(shape[i] for i in free)) ** (1.0 / len(free)) if free else 1.0
+        newly = [i for i in free if shape[i] * scale < floor]
+        if not newly:
+            for i in free:
+                out[i] = max(floor, int(shape[i] * scale))
+            for i in range(len(shape)):
+                if held[i]:
+                    out[i] = floor
+            break
+        for i in newly:
+            held[i] = True
+    # Rounding can leave the product a few voxels over: trim the longest axis.
+    while math.prod(out) > cap:
+        i = max(range(len(out)), key=lambda k: out[k])
+        if out[i] <= floor:
+            break
+        out[i] -= 1
+    return out
+
+
 def plan_cartesian(grid: ps.PlutoGrid, shape=None, max_voxels: int = DEFAULT_MAX_VOXELS,
                    mirror: bool = False) -> CartesianPlan:
     """The grid the run is resampled onto. ``shape`` (voxels per output axis,
@@ -213,18 +247,14 @@ def plan_cartesian(grid: ps.PlutoGrid, shape=None, max_voxels: int = DEFAULT_MAX
         if len(shape) != len(axes) or any(n < 1 for n in shape):
             raise PlutoCartesianError(
                 f"give {len(axes)} voxel counts ({', '.join(axes)}), each at least 1.")
-        if int(np.prod(shape, dtype=np.int64)) > HARD_MAX_VOXELS:
+        if math.prod(shape) > HARD_MAX_VOXELS:   # exact: no fixed-width overflow
             raise PlutoCartesianError(
                 f"{' x '.join(map(str, shape))} is more than {HARD_MAX_VOXELS:,} voxels.")
     else:
         h = _finest_length(grid) or max(extent) / 128.0
         shape = [max(2, math.ceil(e / h)) for e in extent]
-        total = int(np.prod(shape, dtype=np.int64))
         cap = int(min(max(int(max_voxels), 8), HARD_MAX_VOXELS))
-        if total > cap:
-            scale = (cap / total) ** (1.0 / len(shape))
-            shape = [max(2, int(n * scale)) for n in shape]
-        shape = tuple(shape)
+        shape = tuple(_fit_budget(shape, cap))
     return CartesianPlan(grid.geometry, mode, axes, lower, upper, shape, mirror)
 
 
