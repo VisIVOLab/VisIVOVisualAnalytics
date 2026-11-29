@@ -348,7 +348,7 @@ class Geometry:
                 # v_r / c_s of the same particle: the gas's own sound speed.
                 cs = np.asarray(columns[MACH_FIELD], dtype=np.float64)
                 with np.errstate(invalid="ignore", divide="ignore"):
-                    out["mach_radial"] = np.where(cs > 0, v_r * self.mach_scale / cs, np.nan)
+                    out["mach_radial"] = np.where(np.isfinite(cs) & (cs > 0), v_r * self.mach_scale / cs, np.nan)
             if self.axial_coordinates:
                 cyl = out["_R"]
                 with np.errstate(invalid="ignore", divide="ignore"):

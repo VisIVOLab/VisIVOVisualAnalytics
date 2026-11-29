@@ -256,17 +256,27 @@ def _mach_scale(entry, vel) -> float:
         raise ValueError(f"mach_radial needs a {pp.MACH_FIELD!r} column (a Gadget gas "
                          "component with the internal energy U has one).")
     physical = (entry.get("component") or {}).get("physical") or {}
-    v, c = physical.get(vel[0]), physical.get(pp.MACH_FIELD)
-    if not (v and c and v.get("unit") == c.get("unit") == "km/s"):
-        raise ValueError(f"mach_radial needs {vel[0]!r} and {pp.MACH_FIELD!r} declared in "
-                         "km/s by the reader; this table does not state that.")
-    return float(v["factor"]) / float(c["factor"])
+    c = physical.get(pp.MACH_FIELD)
+    vs = [physical.get(name) for name in vel]
+    if not (c and c.get("unit") == "km/s"
+            and all(v and v.get("unit") == "km/s" for v in vs)):
+        raise ValueError(f"mach_radial needs {', '.join(map(repr, vel))} and "
+                         f"{pp.MACH_FIELD!r} declared in km/s by the reader; this table "
+                         "does not state that.")
+    factors = {float(v["factor"]) for v in vs}
+    if len(factors) != 1:
+        raise ValueError("mach_radial needs the velocity components to share one factor "
+                         "to km/s; this table declares different ones.")
+    return factors.pop() / float(c["factor"])
 
 
-_MACH_NOTE = ("mach_radial = v_r / c_s per particle: v_r the peculiar radial velocity about "
-              "the centre (physical km/s: the snapshot's sqrt(a) velocity factor applied, no "
-              "Hubble flow), c_s the particle's own sound_speed column in km/s; dimensionless, "
-              "negative for inflow")
+def _mach_note(scale: float) -> str:
+    """What "mach_radial" is, with the velocity factor actually applied."""
+    return ("mach_radial = v_r / c_s per particle: v_r the peculiar radial velocity about "
+            f"the centre (no Hubble flow) times {scale:.6g}, the factor from the table's "
+            "velocity unit to physical km/s that the reader declares (for a Gadget "
+            "snapshot the sqrt(a) convention), over c_s, the particle's own sound_speed "
+            "column in km/s; dimensionless, negative for inflow")
 
 
 def _derived_notes(entry, names) -> dict[str, str]:
@@ -430,7 +440,7 @@ def _run_profile(session, entry, request: ParticleProfileRequest,
     if notes:
         provenance["derived_columns"] = notes
     if mach is not None:
-        provenance["mach_radial"] = _MACH_NOTE
+        provenance["mach_radial"] = _mach_note(mach)
     if request.geometry == "axial":
         cut = ("" if request.r_max is None else
                f", particles within R < {request.r_max:.6g} of the axis")
@@ -636,7 +646,7 @@ def _run_phase(session, entry, request: PhaseDiagramRequest,
     if notes:
         provenance["derived_columns"] = notes
     if mach is not None:
-        provenance["mach_radial"] = _MACH_NOTE
+        provenance["mach_radial"] = _mach_note(mach)
     provenance["binning"] = {
         a: {"field": axis.field, "scale": axis.scale, "bins": axis.bins,
             "range": "given" if axis.min is not None else "the selection's finite extent"}

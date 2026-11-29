@@ -501,3 +501,27 @@ async def test_radial_mach_number_is_refused_without_a_sound_speed(client, auth_
         "centre": {"mode": "point", "point": [0.0, 500.0, 500.0], "velocity": [0, 0, 0]}},
         headers=auth_headers)).json()
     assert not out["valid"] and "sound_speed" in out["error"]
+
+
+def test_mach_scale_refuses_velocity_components_with_different_factors():
+    """vx, vy, vz must share one factor to km/s, else v_r mixes units (#598)."""
+    from app.routers.particle_profiles import _mach_scale
+    entry = {"fields": [{"name": n} for n in ("vx", "vy", "vz", "sound_speed")],
+             "component": {"physical": {
+                 "vx": {"factor": 1.0, "unit": "km/s"}, "vy": {"factor": 2.0, "unit": "km/s"},
+                 "vz": {"factor": 3.0, "unit": "km/s"},
+                 "sound_speed": {"factor": 1.0, "unit": "km/s"}}}}
+    with pytest.raises(ValueError, match="share one factor"):
+        _mach_scale(entry, ["vx", "vy", "vz"])
+
+
+def test_mach_radial_is_nan_for_a_non_finite_sound_speed():
+    """An infinite c_s must not give Mach 0 and enter the statistics (#598)."""
+    import numpy as np
+    from app import particle_profiles as pp
+    geometry = pp.Geometry(["x", "y", "z"], ["vx", "vy", "vz"], [0, 0, 0], [None] * 3,
+                           [0, 0, 0], mach_scale=1.0)
+    columns = {n: np.array([v]) for n, v in
+               {"x": 0.0, "y": 1.0, "z": 0.0, "vx": 0.0, "vy": 1.0, "vz": 0.0}.items()}
+    columns["sound_speed"] = np.array([np.inf])
+    assert np.isnan(geometry.derive(columns)["mach_radial"][0])
