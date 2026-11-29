@@ -99,7 +99,7 @@ reach the grid spilled to a temporary file for the other slabs. A grid above
 - `shape`, `plan` (voxels, passes, peak memory), `units` (`value_unit`,
   `value_factor`, `kpc_per_unit`).
 - `provenance`: the formula, weighting, kernel, smoothing source, periods.
-- `statistics`: `particles` read, `dropped` (non-finite position, value or
+- `statistics`: `particles` read, `covered` (voxels some kernel covers), `dropped` (non-finite position, value or
   weight, or no support), `kept` (kernels reaching the grid, periodic images
   counted), `unresolved` (support below half a voxel: such kernels can fall
   between voxel centres and deposit less than their share, so the grid's mass

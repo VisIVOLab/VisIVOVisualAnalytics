@@ -257,9 +257,10 @@ if njit is not None:
         return int(max(first, 0)), int(min(last, n - 1))
 
     @njit(cache=True, nogil=True)
-    def _bin(rec, ox, oy, oz, dx, dy, dz, nx, ny, nz, k0, k1, ntx, nty, starts, items, fill):
+    def _bin(rec, ox, oy, oz, dx, dy, dz, nx, ny, nz, k0, k1, ntx, nty, ty0, ty1, starts, items,
+             fill):
         """Counting sort of the particles that reach the slab ``[k0, k1)`` into
-        tile lists. ``fill`` False: count them into ``starts`` (one past the
+        the tile lists of the tile rows ``[ty0, ty1)``. ``fill`` False: count them into ``starts`` (one past the
         tile); True: write their indices into ``items`` at ``starts``'s
         offsets (a running copy in ``starts``' place is the caller's)."""
         for p in range(rec.shape[0]):
@@ -271,7 +272,7 @@ if njit is not None:
             m1 = min(m1, k1 - 1)
             if i1 < i0 or j1 < j0 or m1 < m0:
                 continue
-            for ty in range(j0 // _TILE, j1 // _TILE + 1):
+            for ty in range(max(j0 // _TILE, ty0), min(j1 // _TILE + 1, ty1)):
                 for tx in range(i0 // _TILE, i1 // _TILE + 1):
                     t = ty * ntx + tx
                     if fill:
@@ -280,12 +281,14 @@ if njit is not None:
 
     @njit(cache=True, nogil=True, parallel=True)
     def _stamp(rec, ox, oy, oz, dx, dy, dz, nx, ny, nz, k0, k1, table, starts, items, ntx,
-               nty, num, den):
+               ty0, ty1, num, den):
         """Add each particle's kernel to the slab accumulators ``num`` (sum of
         w A W) and ``den`` (sum of w W), shaped (k1 - k0, ny, nx). A tile of
-        voxel columns belongs to one thread: no two write the same voxel."""
+        voxel columns belongs to one thread: no two write the same voxel. Only
+        the tile rows ``[ty0, ty1)`` are stamped."""
         steps = table.size - 2
-        for t in prange(ntx * nty):
+        for u in prange((ty1 - ty0) * ntx):
+            t = ty0 * ntx + u
             xs = (t % ntx) * _TILE
             ys = (t // ntx) * _TILE
             for s in range(starts[t], starts[t + 1]):
@@ -324,19 +327,28 @@ if njit is not None:
                             den[k - k0, j, i] += w * wk
 
 
-def _batch_ends(grid: Grid, k0: int, k1: int, rec: np.ndarray) -> list[int]:
-    """Row indices that cut ``rec`` into batches each stamping about
-    ``_BATCH_VOXELS`` voxels (its particles' bounding boxes in the slab); a
-    single particle is never split, the grid bounds its box. Cutting does not
-    change the result: a voxel still gets its particles in the same order."""
-    n = len(rec)
-    work = np.ones(n)
-    for ax, hi in enumerate((grid.shape[0] - 1, grid.shape[1] - 1, k1 - 1)):
+def _work(grid: Grid, k0: int, k1: int, rec: np.ndarray, j0: int, j1: int) -> np.ndarray:
+    """Voxels each particle's bounding box covers in the slab ``[k0, k1)`` and
+    the pixel rows ``[j0, j1]`` (at least 1)."""
+    work = np.ones(len(rec))
+    for ax, (lo, hi) in enumerate(((0, grid.shape[0] - 1), (j0, j1), (k0, k1 - 1))):
         c, h = rec[:, ax], rec[:, 3]
-        first = np.maximum(np.ceil((c - h - grid.lo[ax]) / grid.step[ax] - 0.5), k0 if ax == 2 else 0)
+        first = np.maximum(np.ceil((c - h - grid.lo[ax]) / grid.step[ax] - 0.5), lo)
         last = np.minimum(np.floor((c + h - grid.lo[ax]) / grid.step[ax] - 0.5), hi)
         work *= np.maximum(last - first + 1, 1.0)
-    cum = np.cumsum(work)
+    return work
+
+
+def _batch_ends(grid: Grid, k0: int, k1: int, rec: np.ndarray, j0: int | None = None,
+                j1: int | None = None) -> list[int]:
+    """Row indices that cut ``rec`` into batches each stamping about
+    ``_BATCH_VOXELS`` voxels (its particles' bounding boxes in the slab and
+    rows ``[j0, j1]``, all by default). Cutting does not change the result: a
+    voxel still gets its particles in the same order. A particle alone above
+    the budget is the caller's to split into bands (see :func:`deposit`)."""
+    n = len(rec)
+    cum = np.cumsum(_work(grid, k0, k1, rec, 0 if j0 is None else j0,
+                          grid.shape[1] - 1 if j1 is None else j1))
     ends, start = [], 0
     while start < n:
         before = cum[start - 1] if start else 0.0
@@ -352,26 +364,37 @@ def deposit(grid: Grid, k0: int, k1: int, rec: np.ndarray, kernel: str, num: np.
     value) to the slab ``[k0, k1)``'s accumulators (float64, (k1 - k0, ny, nx)).
     The particles go in bounded batches and ``stop`` (an event) is looked at
     before each, so a cancel is heard within seconds even when one chunk holds
-    every particle and the kernels are wide."""
+    every particle and the kernels are wide. When one particle alone would
+    exceed the budget (a very wide plane under a wide kernel) the plane is cut
+    into bands of tile rows, each stamped on its own: a voxel belongs to one
+    band and still gets its particles in order, so the result is the same."""
     if njit is None:   # pragma: no cover
         raise RuntimeError("Smoothed slices and grids need numba.")
     if not len(rec):
         return
     rec = np.ascontiguousarray(rec, dtype=np.float64)
-    begin = 0
-    for end in _batch_ends(grid, k0, k1, rec):
-        if stop is not None and stop.is_set():
-            raise SmoothCancelled()
-        _deposit_batch(grid, k0, k1, rec[begin:end], kernel, num, den)
-        begin = end
+    ny = grid.shape[1]
+    nty = -(-ny // _TILE)
+    worst = float(_work(grid, k0, k1, rec, 0, ny - 1).max())
+    bands = min(nty, max(1, math.ceil(worst / _BATCH_VOXELS)))
+    rows = -(-nty // bands)                       # tile rows a band holds
+    for ty0 in range(0, nty, rows):
+        ty1 = min(ty0 + rows, nty)
+        lo, hi = ty0 * _TILE, min(ty1 * _TILE, ny) - 1
+        begin = 0
+        for end in _batch_ends(grid, k0, k1, rec, lo, hi):
+            if stop is not None and stop.is_set():
+                raise SmoothCancelled()
+            _deposit_batch(grid, k0, k1, rec[begin:end], kernel, num, den, ty0, ty1)
+            begin = end
 
 
 def _deposit_batch(grid: Grid, k0: int, k1: int, rec: np.ndarray, kernel: str, num: np.ndarray,
-                   den: np.ndarray) -> None:
+                   den: np.ndarray, ty0: int, ty1: int) -> None:
     nx, ny, nz = grid.shape
     ntx, nty = -(-nx // _TILE), -(-ny // _TILE)
     o, d = grid.lo, grid.step
-    args = (rec, o[0], o[1], o[2], d[0], d[1], d[2], nx, ny, nz, k0, k1, ntx, nty)
+    args = (rec, o[0], o[1], o[2], d[0], d[1], d[2], nx, ny, nz, k0, k1, ntx, nty, ty0, ty1)
     counts = np.zeros(ntx * nty, dtype=np.int64)
     _bin(*args, counts, np.empty(0, dtype=np.int64), False)
     starts = np.concatenate([[0], np.cumsum(counts)]).astype(np.int64)
@@ -381,7 +404,7 @@ def _deposit_batch(grid: Grid, k0: int, k1: int, rec: np.ndarray, kernel: str, n
     _bin(*args, starts[:-1].copy(), items, True)
     with PARALLEL:   # one parallel kernel at a time (app/numba_parallel.py)
         _stamp(rec, o[0], o[1], o[2], d[0], d[1], d[2], nx, ny, nz, k0, k1, kernel_table(kernel),
-               starts, items, ntx, nty, num, den)
+               starts, items, ntx, ty0, ty1, num, den)
 
 
 # ── The particles ────────────────────────────────────────────────────────────
@@ -548,7 +571,8 @@ def smooth_grid(chunks: Iterable[tuple[np.ndarray, np.ndarray, np.ndarray, np.nd
     sixth item (``(pos, support, weight, value, dropped, fraction)``); each
     slab, float32 (planes, ny, nx), goes to ``sink`` in order along the third
     axis. Returns the counts: ``particles`` read, ``dropped``, ``kept`` (records
-    that reach the grid, periodic images among them) and ``unresolved``."""
+    that reach the grid, periodic images among them), ``unresolved`` and
+    ``covered`` (voxels some kernel covers: where the sum of W is above 0)."""
     if kernel not in SPH_KERNELS:
         raise SmoothError(f"Unknown kernel {kernel!r}: one of {SPH_KERNELS}.")
     nx, ny, _ = grid.shape
@@ -558,7 +582,7 @@ def smooth_grid(chunks: Iterable[tuple[np.ndarray, np.ndarray, np.ndarray, np.nd
     num = np.zeros((k1 - k0, ny, nx))
     den = np.zeros_like(num)
     half_voxel = 0.5 * min(grid.step)
-    counts = {"particles": 0, "dropped": 0, "kept": 0, "unresolved": 0}
+    counts = {"particles": 0, "dropped": 0, "kept": 0, "unresolved": 0, "covered": 0}
     try:
         for pos, support, weight, value, dropped, fraction in chunks:
             if stop is not None and stop.is_set():
@@ -573,6 +597,7 @@ def smooth_grid(chunks: Iterable[tuple[np.ndarray, np.ndarray, np.ndarray, np.nd
             deposit(grid, k0, k1, rec, kernel, num, den, stop)
             if progress:
                 progress(fraction * (0.9 if spill else 0.99))
+        counts["covered"] += int((den > 0).sum())
         sink(finish_slab(num, den, normalise))
         for n, (k0, k1) in enumerate(slabs[1:], start=1):
             if stop is not None and stop.is_set():
@@ -581,6 +606,7 @@ def smooth_grid(chunks: Iterable[tuple[np.ndarray, np.ndarray, np.ndarray, np.nd
             den = np.zeros_like(num)
             for block in spill.blocks():
                 deposit(grid, k0, k1, block, kernel, num, den, stop)
+            counts["covered"] += int((den > 0).sum())
             sink(finish_slab(num, den, normalise))
             if progress:
                 progress(0.9 + 0.09 * n / len(slabs))

@@ -307,7 +307,7 @@ def _run(entry, request: SmoothRequest, kind: str, progress=None, stop=None) -> 
             counts.update(ps.smooth_grid(chunks(), grid, kernel=request.kernel,
                                          normalise=normalise, periods=periods, sink=out,
                                          stop=stop, progress=progress))
-            _require_reach(counts, span, kind, periods)
+            _require_reach(counts, kind, periods)
             return counts
 
         if kind == "cube":
@@ -344,13 +344,13 @@ def _run(entry, request: SmoothRequest, kind: str, progress=None, stop=None) -> 
         statistics={**counts, **span.as_dict()})
 
 
-def _require_reach(counts: dict, span: _Range, kind: str, periods) -> None:
+def _require_reach(counts: dict, kind: str, periods) -> None:
     """Refuse an empty product: when no particle's kernel touches the plane or
     box every voxel is NaN, and a blank image that opens as if it were data
     only confuses. The message says what to move."""
     if not counts.get("particles"):
         raise ps.SmoothError("No particle selected: the filters leave no row.")
-    if counts.get("kept") and span.finite:
+    if counts.get("covered"):    # a voxel centre inside some kernel (zeros measured count)
         return
     where = "plane" if kind == "slice" else "box"
     wrap = "" if any(periods) else ", or turn periodic wrapping on"
@@ -362,7 +362,7 @@ def _require_reach(counts: dict, span: _Range, kind: str, periods) -> None:
 
 
 def _no_counts() -> dict:
-    return {"particles": 0, "dropped": 0, "kept": 0, "unresolved": 0}
+    return {"particles": 0, "dropped": 0, "kept": 0, "unresolved": 0, "covered": 0}
 
 
 def _patch_counts(path, grid, kind, units, meta) -> None:

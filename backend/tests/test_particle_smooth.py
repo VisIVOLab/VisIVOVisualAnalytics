@@ -560,6 +560,53 @@ def test_a_stop_is_heard_inside_one_chunk_between_bounded_batches(monkeypatch):
     assert len(calls) == 1 and time.perf_counter() - t0 < 5
 
 
+@pytest.mark.parametrize("normalise", [True, False])
+def test_a_kernel_between_voxel_centres_covers_nothing_and_a_measured_zero_does(normalise):
+    grid = ps.cube_grid((0, 0, 0), (1, 1, 1), shape=(2, 2, 2))
+    # Support 0.01 at the box centre: kept, but no voxel centre (0.25 away) is inside.
+    _, none = _run([_chunk([[0.5, 0.5, 0.5]], 0.01, 1.0, 3.0)], grid, normalise=normalise)
+    assert none["kept"] == 1 and none["covered"] == 0
+    # A kernel over every voxel with a value of 0: a real field of zeros.
+    zero, some = _run([_chunk([[0.5, 0.5, 0.5]], 1.0, 1.0, 0.0)], grid, normalise=normalise)
+    assert some["covered"] == 8 and np.all(zero == 0.0)
+
+
+@pytest.mark.asyncio
+async def test_a_measured_zero_field_and_an_unsampled_one_are_told_apart_by_the_route(
+        client, auth_headers, tmp_path):
+    path, _ = _gas_snapshot(tmp_path)
+    gas = await _open_catalogue(client, auth_headers, path, "gadget")
+    body = {"dataset_id": gas, "field": "rho", "period": 0.0, "normalise": False,
+            "plane": {"centre": [50, 50, 5000], "axis": "z"}, "width": 40, "pixels": 16}
+    # Not normalised: unsampled voxels are 0, not NaN, and it is still refused.
+    far = await _task(client, auth_headers, "/v1/tasks/particle_smooth_slice", body)
+    assert far["result"]["valid"] is False and "on the plane" in far["result"]["error"]
+    near = await _task(client, auth_headers, "/v1/tasks/particle_smooth_slice",
+                       {**body, "plane": {"centre": [50, 50, 50], "axis": "z"}})
+    assert near["result"]["valid"], near["result"]["error"]
+
+
+def test_one_particle_above_the_budget_is_stamped_in_bands_with_stop_checks(monkeypatch):
+    import threading
+    grid = ps.slice_grid((0.5, 0.5, 0.5), *ps.axis_plane("z"), 1.0, 1.0, 256)
+    rec = np.array([[0.0, 0.0, 0.0, 0.4, 1.0, 2.0], [-0.2, 0.1, 0.0, 0.2, 0.5, 1.0]])   # frame coordinates
+    num = np.zeros((1, 256, 256)); den = np.zeros_like(num)
+    ps.deposit(grid, 0, 1, rec, "m4", num, den)
+    monkeypatch.setattr(ps, "_BATCH_VOXELS", 4000)     # far below one kernel's 256 x 205 box
+    calls = []
+    real = ps._deposit_batch
+    monkeypatch.setattr(ps, "_deposit_batch", lambda *a: (calls.append(1), real(*a))[1])
+    num2 = np.zeros_like(num); den2 = np.zeros_like(num)
+    ps.deposit(grid, 0, 1, rec, "m4", num2, den2)
+    assert len(calls) > 8                              # bands, each with its own stop check
+    np.testing.assert_array_equal(num2, num)
+    np.testing.assert_array_equal(den2, den)
+    stop = threading.Event()
+    stop.set()
+    with pytest.raises(ps.SmoothCancelled):
+        ps.deposit(grid, 0, 1, rec, "m4", np.zeros_like(num), np.zeros_like(num), stop)
+
+
 def test_batching_a_chunk_does_not_change_the_result(monkeypatch):
     pos, h = _box(5_000, seed=4)
     grid = ps.cube_grid((0, 0, 0), (1, 1, 1), shape=(12, 12, 12))
