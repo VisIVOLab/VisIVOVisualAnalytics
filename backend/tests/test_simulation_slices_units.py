@@ -383,6 +383,14 @@ def test_a_declared_unit_with_factor_one_is_written(tmp_path):
         with fits.open(code) as hdul:
             assert hdul[0].header.get("BUNIT", "") != "g/cm3"
             assert "UNITFAC" not in hdul[0].header
+        # A scale typed with a blank unit: the pixels are scaled, so the file's
+        # unit no longer applies and none is written.
+        pu.set_user(ref, columns={"value": (2.0, "")})
+        blank = tmp_path / "blank_plane.fits"
+        worker_cube_save_channel_2d(ref, str(blank), 3, "z", True)
+        with fits.open(blank) as hdul:
+            np.testing.assert_allclose(hdul[0].data, fields["rho"][3] * 2.0, rtol=1e-6)
+            assert "BUNIT" not in hdul[0].header
     finally:
         pu.set_user(ref, clear=True)
 

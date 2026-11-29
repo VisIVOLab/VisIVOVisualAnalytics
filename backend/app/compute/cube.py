@@ -219,7 +219,8 @@ def _save_simulation_plane(src_path: str, output_path: str, plane: np.ndarray, a
                           f"plane position{(' [' + units[k] + ']') if units[k] else ''}")
     # A declared scale names the physical unit even when its factor is 1 (the
     # pixels are then unchanged, their unit is not): #611.
-    bunit = value["unit"] if value and value.get("unit") else str(src_header.get("BUNIT", ""))
+    # A blank declared unit means no unit, not the file's.
+    bunit = str(value.get("unit") or "") if value else str(src_header.get("BUNIT", ""))
     if bunit:
         header["BUNIT"] = bunit
     for key in ("OBJECT", "PLUTOVAR", "PLUTOTIM", "PLUTOGEO", "VBTFIELD"):
