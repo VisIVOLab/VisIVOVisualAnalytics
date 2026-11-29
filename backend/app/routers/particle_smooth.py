@@ -355,8 +355,9 @@ def _require_reach(counts: dict, span: _Range, kind: str, periods) -> None:
     where = "plane" if kind == "slice" else "box"
     wrap = "" if any(periods) else ", or turn periodic wrapping on"
     raise ps.SmoothError(
-        f"None of the {counts['particles']:,} particles reaches the {where} (their kernels end "
-        f"before it): move its centre{'' if kind == 'slice' else ' or corners'} into the data's "
+        f"No value could be made on the {where} from the {counts['particles']:,} particles "
+        f"(none has a kernel that covers a {'pixel' if kind == 'slice' else 'voxel'} centre): "
+        f"move its centre{'' if kind == 'slice' else ' or corners'} into the data's "
         f"extent{wrap}, or widen the kernel scale.")
 
 
