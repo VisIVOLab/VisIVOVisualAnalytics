@@ -418,3 +418,23 @@ def test_a_blank_cell_does_not_smear_through_a_zero_weight(tmp_path):
     _, cube, _ = _view(first, shape=(16, 4, 4))
     row = cube[2, 2]
     assert np.isnan(row[5]) and np.isfinite(np.delete(row, 5)).all()
+
+
+@pytest.mark.parametrize("shape, cap", [
+    ((2, 2, 100_000), 1000),        # the case in #610: 2 x 2 x 13572 before
+    ((2, 100_000), 1000),
+    ((3, 5, 100_000), 1000),
+    ((1, 1, 10**9), 64),
+    ((400, 400, 400), 50_000),
+    ((7, 300_000, 9), 8),
+])
+def test_fit_budget_stays_within_the_cap(shape, cap):
+    out = pc._fit_budget(shape, cap)
+    assert math.prod(out) <= cap
+    assert all(n >= 2 for n in out)
+    # The long axes get the budget the thin ones leave: not over-coarsened.
+    assert math.prod(out) >= cap // 4 or math.prod(shape) <= cap
+
+
+def test_fit_budget_leaves_a_shape_within_the_cap_alone():
+    assert pc._fit_budget((10, 20, 30), 10_000) == [10, 20, 30]
