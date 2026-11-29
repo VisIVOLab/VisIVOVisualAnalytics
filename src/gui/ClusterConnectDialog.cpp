@@ -2,7 +2,6 @@
 
 #include "app/ClusterConnection.h"
 
-#include <QCoreApplication>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -42,35 +41,46 @@ ClusterConnectDialog::ClusterConnectDialog(ClusterConnection *connection, QWidge
         accept();
     });
     QObject::connect(connection, &ClusterConnection::failed, this, [this, name](const QString &reason) {
+        if (m_stopRequested)   // a Cancel is already closing it down
+            return;
         m_finished = true;
         m_status->setText(u"Could not connect to %1.\n\n%2"_s.arg(name, reason));
         m_log->appendPlainText(reason);
-        // Whatever was submitted is cancelled now, not when the window closes.
+        // Whatever was submitted is cancelled now, not when the window closes;
+        // the window stays alive meanwhile and the button says Close once it is done.
+        m_stopRequested = true;
         m_cancel->setEnabled(false);
         m_log->appendPlainText(u"Closing the tunnel and cancelling the job…"_s);
-        QCoreApplication::processEvents();   // shown before the wait for scancel
         m_connection->stop();
+    });
+    QObject::connect(connection, &ClusterConnection::stopped, this, [this]() {
+        if (m_closeWhenStopped) {
+            QDialog::reject();
+            return;
+        }
         m_cancel->setText(u"Close"_s);
         m_cancel->setEnabled(true);
     });
     QObject::connect(m_cancel, &QPushButton::clicked, this, &ClusterConnectDialog::reject);
 }
 
-void ClusterConnectDialog::cancelConnection()
-{
-    if (m_finished)
-        return;
-    m_finished = true;
-    m_cancel->setEnabled(false);
-    m_status->setText(u"Cancelling: closing the tunnel and the job…"_s);
-    QCoreApplication::processEvents();   // shown before the wait for scancel
-    m_connection->stop();
-}
-
 void ClusterConnectDialog::reject()
 {
-    cancelConnection();
-    QDialog::reject();
+    // Close, after a failure: the job is already cancelled.
+    if (m_connection->isStopped()) {
+        QDialog::reject();
+        return;
+    }
+    if (m_stopRequested)
+        return;   // already closing down: the window closes when that is done
+    // Cancel, the title bar's close button and Esc while connecting: the
+    // tunnel and the job are closed first, without freezing the window.
+    m_finished = true;
+    m_stopRequested = true;
+    m_closeWhenStopped = true;
+    m_cancel->setEnabled(false);
+    m_status->setText(u"Cancelling: closing the tunnel and the job…"_s);
+    m_connection->stop();
 }
 
 int ClusterConnectDialog::exec()

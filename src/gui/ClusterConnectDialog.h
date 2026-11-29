@@ -21,17 +21,18 @@ public:
     explicit ClusterConnectDialog(ClusterConnection *connection, QWidget *parent = nullptr);
 
     int exec() override;
-    /// Cancel, the title bar's close button and Esc: the job is cancelled first.
+    /// Cancel, the title bar's close button and Esc: the job is cancelled
+    /// first, in the background, and the window closes when that is done.
     void reject() override;
 
 private:
-    void cancelConnection();
-
     ClusterConnection *m_connection;
     QLabel *m_status;
     QPlainTextEdit *m_log;
     QPushButton *m_cancel;
     bool m_finished = false;
+    bool m_stopRequested = false;     ///< stop() was asked for: failure or Cancel
+    bool m_closeWhenStopped = false;  ///< it was a Cancel: the window closes after it
 };
 
 #endif

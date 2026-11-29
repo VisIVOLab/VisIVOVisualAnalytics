@@ -143,7 +143,9 @@ for (maps, spectra, diagrams).
 
 The window owns the job, and there is one window per profile. If a window did
 not close normally, the next connection with that profile cancels the job it
-left behind. Your SLURM time limit still applies: when it runs out, the
+left behind; the progress screen stays usable while it does, and a job whose
+cancel did not go through (the login node did not answer) is tried again at the
+next connection. Your SLURM time limit still applies: when it runs out, the
 backend stops.
 
 The window sends the cluster backend its own token, never the one of your
