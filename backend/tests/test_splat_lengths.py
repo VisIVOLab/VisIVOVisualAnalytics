@@ -63,6 +63,26 @@ def test_splat_widths_are_the_ray_traced_views_at_the_same_particles(tmp_path, m
         loop.close()
 
 
+def test_a_table_over_the_row_limit_is_refused_before_it_is_prepared(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from app.routers import particle_render as router
+    monkeypatch.setattr(router, "_LENGTHS", router.OrderedDict())
+    monkeypatch.setattr(router, "_LENGTHS_MAX_ROWS", 1000)
+
+    def prepared(*args, **kwargs):
+        raise AssertionError("the whole table was prepared before the row limit was checked")
+
+    monkeypatch.setattr(router, "_prepare", prepared)
+    session = _Session(_gas(tmp_path))
+    loop = asyncio.new_event_loop()
+    try:
+        with pytest.raises(HTTPException) as err:
+            _ask(router, loop, session, size_mode="neighbours")
+        assert err.value.status_code == 422 and "too large" in err.value.detail
+    finally:
+        loop.close()
+
+
 def test_a_table_without_smoothing_lengths_has_no_such_widths(tmp_path):
     from fastapi import HTTPException
     from app.routers import particle_render as router
@@ -106,6 +126,28 @@ def test_every_splat_carries_the_light_of_a_uniform_one():
     # step: the light stays.
     wide = adaptive_splat_radii(lengths, 0.05, 2.0, 1.5)
     assert np.allclose(wide[:3], radius[:3] * 3.0)
+
+
+def test_light_is_conserved_over_a_radius_range_wider_than_the_8_bit_weight():
+    from app.point_splat import (ADAPTIVE_RADIUS_RANGE, WEIGHT_POWER, adaptive_splat_radii,
+                                 adaptive_splat_weights)
+    lengths = np.array([1.0e-6, 1.0e-4, 1.0e-3, 0.05, 1.0], dtype=np.float32)
+    radius = adaptive_splat_radii(lengths, uniform_radius=0.05, multiplier=1.0, widening=1.0)
+    # The narrowest is drawn at the widest over the range the weight spans;
+    # the others are as the lengths say.
+    assert np.isclose(radius[0], 1.0 / ADAPTIVE_RADIUS_RANGE, rtol=1e-6)
+    assert np.allclose(radius[1:], lengths[1:])
+    alpha, scale = adaptive_splat_weights(radius, 0.05)
+    # VTK keeps the alpha's 8-bit step: the nudge above it is dropped.
+    decoded = np.floor(np.asarray(alpha, dtype=np.float64) * 255.0) / 255.0
+    light = scale * decoded ** WEIGHT_POWER * radius.astype(np.float64) ** 2
+    # The weight is the alpha's 8-bit step to the 4th power: half a step
+    # off is 2 / steps of the light, the quantisation the rule lives with.
+    steps = decoded * 255.0
+    assert (np.abs(light / 0.05 ** 2 - 1.0) <= 2.2 / steps).all()
+    # Without the clamp the widest would have the light of a splat 236 times
+    # heavier than the narrowest's (the alpha cannot go below one 8-bit step).
+    assert light.max() / light.min() < 2.0
 
 
 def test_the_weighted_shader_raises_the_alpha_again():

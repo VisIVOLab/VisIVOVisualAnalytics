@@ -191,6 +191,12 @@ WEIGHT_POWER = 4
 #: (the slider's own default, 3): there the widths are those of the
 #: ray-traced view (smoothing length x 1).
 ADAPTIVE_REFERENCE_SIZE = 3.0
+#: The widest ratio of two splat radii whose light the 8-bit alpha keeps
+#: apart: the alpha is (r_min / r)^(2 / WEIGHT_POWER), so its smallest step,
+#: 1/255, is a radius ratio of 255^(WEIGHT_POWER / 2) = 65025.
+#: A splat narrower than the widest over this is drawn at that width, a
+#: little wider than it is, rather than far too bright.
+ADAPTIVE_RADIUS_RANGE = 255.0 ** (WEIGHT_POWER / 2.0)
 
 
 def vtk_splat_shader(gain: float, weight_power: int = 1) -> str:
@@ -222,10 +228,17 @@ def adaptive_splat_radii(lengths, uniform_radius: float, multiplier: float,
     times ``multiplier`` (the size step over ADAPTIVE_REFERENCE_SIZE) and
     ``widening``, the cube root of the population over the particles drawn
     (a sample's splats are wider, as the uniform ones are). A particle with
-    no length (NaN, not above 0) gets ``uniform_radius``."""
+    no length (NaN, not above 0) gets ``uniform_radius``. No radius is below
+    the widest over ADAPTIVE_RADIUS_RANGE: past that the 8-bit weight cannot
+    tell the light apart (:func:`adaptive_splat_weights`), and a particle
+    drawn slightly wider than its length keeps the light within the 8-bit
+    quantisation instead of far too bright."""
     r = np.asarray(lengths, dtype=np.float64) * (float(multiplier) * float(widening))
     ok = np.isfinite(r) & (r > 0.0)
-    return np.where(ok, r, float(uniform_radius)).astype(np.float32)
+    r = np.where(ok, r, float(uniform_radius))
+    if len(r):
+        r = np.maximum(r, float(r.max()) / ADAPTIVE_RADIUS_RANGE)
+    return r.astype(np.float32)
 
 
 def adaptive_splat_weights(radius, uniform_radius: float) -> tuple[np.ndarray, float]:
@@ -235,9 +248,11 @@ def adaptive_splat_weights(radius, uniform_radius: float) -> tuple[np.ndarray, f
     a pixel is the projected number density, whatever the widths and the
     number of particles drawn. ``alpha``: float32 in (0, 1], the weights
     over the heaviest to the power 1 / WEIGHT_POWER, in 8-bit steps as VTK
-    stores them (the opacity array's values; widths within a factor of
-    255^(WEIGHT_POWER / 2) = 65025 are kept apart); ``scale``: the heaviest's
-    weight, which multiplies the uniform gain."""
+    stores them (the opacity array's values). ``radius`` is what
+    :func:`adaptive_splat_radii` gives, within ADAPTIVE_RADIUS_RANGE (65025)
+    of its widest: past that the smallest alpha step would stand for a
+    weight too large and the light would not be conserved. ``scale``: the
+    heaviest's weight, which multiplies the uniform gain."""
     r = np.asarray(radius, dtype=np.float64)
     weight = (float(uniform_radius) / r) ** 2
     top = float(weight.max()) if len(weight) else 1.0

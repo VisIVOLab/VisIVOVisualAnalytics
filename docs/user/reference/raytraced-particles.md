@@ -90,8 +90,10 @@ render are measurements, whatever their widths.
 
 The colour bar says which one a view is: its second line reads *visual
 smoothing (Gaussian, uniform width)*, *visual smoothing (Gaussian, adaptive
-width)* or *SPH reconstruction (kernel, physical units)*. A saved FITS carries
-the same words in its `SMOOTH` keyword.
+width)* or *SPH reconstruction (kernel, physical units)*; a table without
+physical units (a generic table, whose densities stay relative) reads *SPH
+reconstruction (kernel, relative units)*. A saved FITS carries the same words
+in its `SMOOTH` keyword.
 
 ### Splat width
 
@@ -109,7 +111,10 @@ With *Gaussian splats*, *Splat width* in *VISUAL ENCODING* chooses the widths:
 The size slider scales the widths: at 100 they are the ray-traced view's. The
 widths come from the whole table, however many rows are loaded, so a sample
 and *Load all* show the same particle with the same width (a sample's splats
-are wider by the cube root of the rows left out, as the uniform ones are). Each
+are wider by the cube root of the rows left out, as the uniform ones are). A
+particle more than about 65,000 times narrower than the widest is drawn at
+that limit, a little wider than it is, because the splat's weight has 8 bits
+of range. Each
 splat carries the light of a uniform splat, so a pixel's brightness stays the
 projected number of particles whatever their widths or how many are drawn. The
 choice needs the table to be open on the backend (the widths are worked out

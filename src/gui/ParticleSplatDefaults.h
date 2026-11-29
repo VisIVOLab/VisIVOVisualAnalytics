@@ -258,6 +258,13 @@ inline constexpr double kAdaptiveReferenceSize = 3.0;
 inline constexpr int kWeightPower = 4;
 /// Added to an alpha handed to VTK's opacity function (point_splat.VTK_ALPHA_NUDGE).
 inline constexpr double kAlphaNudge = 0.25 / 255.0;
+/// The widest ratio of two splat radii the 8-bit alpha keeps apart: the alpha
+/// is (rMin / r)^(2 / kWeightPower), so its smallest step, 1/255, is a ratio
+/// of 255^(kWeightPower / 2) (point_splat.ADAPTIVE_RADIUS_RANGE). A splat
+/// narrower than the widest over this is drawn at that width, a little wider
+/// than it is, rather than far too bright.
+inline constexpr double kAdaptiveRadiusRange = 255.0 * 255.0;   // 255^(kWeightPower / 2)
+static_assert(kWeightPower == 4, "kAdaptiveRadiusRange is 255^(kWeightPower / 2)");
 
 /// Whether a column holds a table's smoothing lengths, by the names the
 /// backend knows them by (routers/particle_render.py, _SPH_LENGTHS), in any case.
@@ -278,6 +285,9 @@ inline bool isSmoothingLengthColumn(const std::string &name)
 inline constexpr const char *kVisualSmoothingUniform = "visual smoothing (Gaussian, uniform width)";
 inline constexpr const char *kVisualSmoothingAdaptive = "visual smoothing (Gaussian, adaptive width)";
 inline constexpr const char *kSphReconstruction = "SPH reconstruction (kernel, physical units)";
+/// The same estimate for a table without physical units (a generic table's
+/// densities stay relative); projected_units.SMOOTHING_KINDS["kernel_relative"].
+inline constexpr const char *kSphReconstructionRelative = "SPH reconstruction (kernel, relative units)";
 
 inline const char *splatWidthCaption(SplatWidth width)
 {
@@ -292,6 +302,14 @@ inline const char *raytraceCaption(bool projected, const std::string &sizeColumn
 {
     return projected && isSmoothingLengthColumn(sizeColumn) ? kSphReconstruction
                                                             : kVisualSmoothingAdaptive;
+}
+
+/// @p caption for a map whose units are @p physical or not (the backend's
+/// X-Visivo-Projected-Unit is "relative"): an SPH reconstruction says which.
+inline std::string unitsCaption(const std::string &caption, bool physical)
+{
+    return !physical && caption == kSphReconstruction ? std::string(kSphReconstructionRelative)
+                                                      : caption;
 }
 
 /// Splats sized per particle: the widths, in the table's units, and the alpha
@@ -311,7 +329,10 @@ struct AdaptiveSplats {
 /// (issue #457): its peak is the uniform peak × (uniform / radius)², so a
 /// pixel's brightness is the projected number density whatever the widths and
 /// the number of rows drawn; the weights are stored as the alpha, the
-/// weight over the heaviest to the power 1 / kWeightPower.
+/// weight over the heaviest to the power 1 / kWeightPower. No radius is below
+/// the widest over kAdaptiveRadiusRange: past that the 8-bit weight cannot
+/// tell the light apart, and a particle drawn slightly wider than its length
+/// keeps the light within the 8-bit quantisation instead of far too bright.
 inline AdaptiveSplats adaptiveSplats(const std::vector<float> &lengths, double uniformRadius,
                                      double sizeStep, double population, double drawn)
 {
@@ -319,12 +340,19 @@ inline AdaptiveSplats adaptiveSplats(const std::vector<float> &lengths, double u
     const double grow = std::cbrt(std::max(1.0, population / std::max(1.0, drawn)));
     const double factor = sizeStep / kAdaptiveReferenceSize * grow;
     out.radius.resize(lengths.size());
-    std::vector<double> weight(lengths.size());
-    double top = 0.0;
+    std::vector<double> radius(lengths.size());
+    double widest = 0.0;
     for (std::size_t i = 0; i < lengths.size(); ++i) {
         double r = static_cast<double>(lengths[i]) * factor;
         if (!(std::isfinite(r) && r > 0.0))
             r = uniformRadius;
+        radius[i] = r;
+        widest = std::max(widest, r);
+    }
+    std::vector<double> weight(lengths.size());
+    double top = 0.0;
+    for (std::size_t i = 0; i < lengths.size(); ++i) {
+        const double r = std::max(radius[i], widest / kAdaptiveRadiusRange);
         out.radius[i] = static_cast<float>(r);
         weight[i] = (uniformRadius / r) * (uniformRadius / r);
         top = std::max(top, weight[i]);

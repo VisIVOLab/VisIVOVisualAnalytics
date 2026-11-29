@@ -224,6 +224,32 @@ void TestSolidSplats::perParticleSplatsKeepTheLightWhateverTheNumberDrawn()
     }
 }
 
+void TestSolidSplats::perParticleSplatsKeepTheLightOverARangeWiderThanTheWeight()
+{
+    using namespace ParticleSplatDefaults;
+    // Mirrors test_splat_lengths.py: widths a million apart, past the 65025
+    // the 8-bit weight keeps apart. The narrowest is drawn at the widest over
+    // that range; the others are as the lengths say.
+    const AdaptiveSplats a = adaptiveSplats({ 1.0e-6f, 1.0e-4f, 1.0e-3f, 0.05f, 1.0f }, 0.05,
+                                            kAdaptiveReferenceSize, 1.0, 1.0);
+    QVERIFY(std::abs(a.radius[0] * kAdaptiveRadiusRange - 1.0) < 1.0e-5);
+    QVERIFY(std::abs(a.radius[2] - 1.0e-3f) < 1.0e-9f);
+    QCOMPARE(a.radius[4], 1.0f);
+    double lightMin = 1.0e300, lightMax = 0.0;
+    for (std::size_t i = 0; i < a.radius.size(); ++i) {
+        // VTK keeps the alpha's 8-bit step: the nudge above it is dropped.
+        const double steps = std::floor(double(a.alpha[i]) * 255.0);
+        const double light = a.scale * std::pow(steps / 255.0, kWeightPower)
+                * double(a.radius[i]) * double(a.radius[i]);
+        // Half an 8-bit step is 2 / steps of the light.
+        QVERIFY2(std::abs(light / (0.05 * 0.05) - 1.0) <= 2.2 / steps, qPrintable(QString::number(i)));
+        lightMin = std::min(lightMin, light);
+        lightMax = std::max(lightMax, light);
+    }
+    // Unclamped, the widest had 236 times the narrowest's light.
+    QVERIFY(lightMax / lightMin < 2.0);
+}
+
 void TestSolidSplats::theWeightedShaderRaisesTheAlphaAgain()
 {
     using namespace ParticleSplatDefaults;
@@ -254,6 +280,12 @@ void TestSolidSplats::theViewsSayWhatTheyAre()
     QCOMPARE(std::string(raytraceCaption(true, "hsml")), std::string(kSphReconstruction));
     QCOMPARE(std::string(raytraceCaption(true, "")), std::string(kVisualSmoothingAdaptive));
     QCOMPARE(std::string(raytraceCaption(true, "Mass")), std::string(kVisualSmoothingAdaptive));
+    // Without physical units (a generic table) the reconstruction says relative.
+    QCOMPARE(unitsCaption(kSphReconstruction, false), std::string(kSphReconstructionRelative));
+    QCOMPARE(unitsCaption(kSphReconstruction, true), std::string(kSphReconstruction));
+    QCOMPARE(unitsCaption(kVisualSmoothingAdaptive, false), std::string(kVisualSmoothingAdaptive));
+    QCOMPARE(std::string(kSphReconstructionRelative),
+             std::string("SPH reconstruction (kernel, relative units)"));
     QVERIFY(isSmoothingLengthColumn("SmoothingLength"));
     QVERIFY(!isSmoothingLengthColumn("Mass"));
     for (const SplatWidth w : { SplatWidth::Uniform, SplatWidth::SmoothingLength,

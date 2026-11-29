@@ -19,6 +19,7 @@ private slots:
     void splatSizeDefaultDoesNotCarryOverToPoints();
     void perParticleWidthsMatchThePointSession();
     void perParticleSplatsKeepTheLightWhateverTheNumberDrawn();
+    void perParticleSplatsKeepTheLightOverARangeWiderThanTheWeight();
     void theWeightedShaderRaisesTheAlphaAgain();
     void theViewsSayWhatTheyAre();
 };

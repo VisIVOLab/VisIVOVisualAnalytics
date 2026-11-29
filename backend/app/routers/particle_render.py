@@ -824,9 +824,15 @@ def splat_lengths(spec: str, req: ParticleLengthsRequest) -> tuple[np.ndarray, i
     for a row the view does not draw (outside its filters, no position); and
     how many rows have one. The neighbours are those of the whole population
     the view draws, whatever rows a client holds."""
+    from ..point_table import open_point_table  # noqa: PLC0415
+    table = open_point_table(spec)
+    # Before _prepare, which allocates a row index and the positions of the
+    # whole table and may build a neighbour tree.
+    if table.num_rows > _LENGTHS_MAX_ROWS:
+        raise ValueError("The table is too large for per-particle splat widths; use the "
+                         "ray-traced view.")
     if req.size_mode == "smoothing_length":
-        from ..point_table import open_point_table  # noqa: PLC0415
-        column = sph_length_column(open_point_table(spec).columns)
+        column = sph_length_column(table.columns)
         if column is None:
             raise ValueError("This table has no smoothing-length column.")
         req = req.model_copy(update={"radius_field": column})
@@ -834,9 +840,6 @@ def splat_lengths(spec: str, req: ParticleLengthsRequest) -> tuple[np.ndarray, i
         req = req.model_copy(update={"radius_field": None})
     req = req.model_copy(update={"radius_scale": 1.0, "intensity_field": None, "mode": "light"})
     done = _prepare({}, req, sizes_only=True, spec=spec)
-    if done["num_rows"] > _LENGTHS_MAX_ROWS:
-        raise ValueError("The table is too large for per-particle splat widths; use the "
-                         "ray-traced view.")
     out = np.full(done["num_rows"], np.nan, dtype=np.float32)
     out[done["rows"]] = done["radius"]
     return out, int(len(done["rows"]))

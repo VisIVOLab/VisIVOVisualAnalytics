@@ -302,6 +302,26 @@ def test_a_smoothing_length_column_is_drawn_with_the_cubic_spline(tmp_path, monk
     assert spline["map_units"]["smoothing"] == "distance to neighbour 32"
 
 
+def test_a_kernel_map_of_a_table_without_units_says_relative_units():
+    from astropy.io import fits
+
+    from app.projected_units import map_units, projected_fits, smoothing_kind
+    # A generic table: no frame, so the densities stay relative whatever the
+    # kernel; a Gaussian is a visual smoothing in either case.
+    common = dict(axes=("x", "y", "z"), weight=None, power=1.0, clipped=0, light_unit=1.0,
+                  log10=False, colour_by="density", value_field=None, velocity=None)
+    generic = map_units(None, kernel="m4", **common)
+    assert generic["density_unit"] == "relative"
+    assert smoothing_kind(generic) == "kernel_relative"
+    assert smoothing_kind(map_units(None, **common)) == "gauss"
+    assert smoothing_kind({**generic, "density_unit": "Msun/kpc^2"}) == "kernel"
+    assert smoothing_kind({**generic, "density_unit": "kpc^-2"}) == "kernel"
+    maps = np.ones((8, 8, 2), dtype=np.float32)
+    camera = Camera(**_CAM)
+    with fits.open(io.BytesIO(projected_fits(maps, generic, camera, 8, 8, None))) as hdul:
+        assert hdul[0].header["SMOOTH"] == "SPH reconstruction (kernel, relative units)"
+
+
 def test_the_gpu_rows_carry_the_gaussian_of_the_kernels_width(tmp_path, monkeypatch):
     """The GPU view draws Gaussians: an SPH map's rows are as wide as the
     kernel's projected second moment (σ = 0.274 H for M4), sampled or not."""

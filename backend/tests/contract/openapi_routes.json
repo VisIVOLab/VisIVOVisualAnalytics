@@ -159,6 +159,7 @@
     "POST /v1/moment/result/binary",
     "POST /v1/particle_layers/preview",
     "POST /v1/particle_layers/{task_id}/compose",
+    "POST /v1/particle_render/lengths",
     "POST /v1/particle_render/particles",
     "POST /v1/particle_render/preview",
     "POST /v1/particle_render/{task_id}/tone",
