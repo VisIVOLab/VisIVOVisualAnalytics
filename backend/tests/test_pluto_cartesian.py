@@ -438,3 +438,5 @@ def test_fit_budget_stays_within_the_cap(shape, cap):
 
 def test_fit_budget_leaves_a_shape_within_the_cap_alone():
     assert pc._fit_budget((10, 20, 30), 10_000) == [10, 20, 30]
+    # Under the cap, an axis below the floor is still raised to it.
+    assert pc._fit_budget((1, 1, 10), 64) == [2, 2, 10]

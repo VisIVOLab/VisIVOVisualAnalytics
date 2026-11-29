@@ -203,7 +203,7 @@ def _fit_budget(shape, cap: int, floor: int = 2) -> list[int]:
     floor is held there and the budget it leaves goes to the other axes, so a
     thin domain (2 x 2 x 100000) still fits (#610). ``cap`` must be at least
     ``floor`` to the number of axes."""
-    shape = [int(n) for n in shape]
+    shape = [max(floor, int(n)) for n in shape]
     if math.prod(shape) <= cap:
         return shape
     held = [False] * len(shape)
