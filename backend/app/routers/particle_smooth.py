@@ -307,6 +307,7 @@ def _run(entry, request: SmoothRequest, kind: str, progress=None, stop=None) -> 
             counts.update(ps.smooth_grid(chunks(), grid, kernel=request.kernel,
                                          normalise=normalise, periods=periods, sink=out,
                                          stop=stop, progress=progress))
+            _require_reach(counts, span, kind, periods)
             return counts
 
         if kind == "cube":
@@ -321,8 +322,6 @@ def _run(entry, request: SmoothRequest, kind: str, progress=None, stop=None) -> 
             header = ps.fits_header(grid, kind, units, meta)
             hdu = fits.PrimaryHDU(data=np.ascontiguousarray(blocks[0][0]), header=header)
             hdu.writeto(path, overwrite=True)
-        if not counts.get("particles"):
-            raise ps.SmoothError("No particle selected: the filters leave no row.")
         done = True
     except ps.SmoothCancelled as exc:
         raise pp.ProfileCancelled() from exc
@@ -343,6 +342,22 @@ def _run(entry, request: SmoothRequest, kind: str, progress=None, stop=None) -> 
                     "periods": periods,
                     "formula": f"Price (2007), PASA 24, 159: {ps.formula(request.weighting, normalise)}"},
         statistics={**counts, **span.as_dict()})
+
+
+def _require_reach(counts: dict, span: _Range, kind: str, periods) -> None:
+    """Refuse an empty product: when no particle's kernel touches the plane or
+    box every voxel is NaN, and a blank image that opens as if it were data
+    only confuses. The message says what to move."""
+    if not counts.get("particles"):
+        raise ps.SmoothError("No particle selected: the filters leave no row.")
+    if counts.get("kept") and span.finite:
+        return
+    where = "plane" if kind == "slice" else "box"
+    wrap = "" if any(periods) else ", or turn periodic wrapping on"
+    raise ps.SmoothError(
+        f"None of the {counts['particles']:,} particles reaches the {where} (their kernels end "
+        f"before it): move its centre{'' if kind == 'slice' else ' or corners'} into the data's "
+        f"extent{wrap}, or widen the kernel scale.")
 
 
 def _no_counts() -> dict:

@@ -38,8 +38,11 @@ reach in; select with a margin).
 ## Routes
 
 Both are tasks: `POST` returns a task id, `GET /v1/tasks/{id}` the progress and,
-when done, the result; `DELETE` stops it between two chunks. The common fields
-of the request:
+when done, the result; `DELETE` stops it: the particles are stamped in batches bounded by the
+voxels they visit, and the stop is read before each, so it is heard within
+about a second whatever the chunk or kernel size. A plane or box that no
+particle's kernel reaches is refused (`valid: false`, saying what to move; no
+blank file is written). The common fields of the request:
 
 | field | meaning |
 | --- | --- |
