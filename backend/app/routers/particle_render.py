@@ -188,16 +188,22 @@ def _colours(columns, rows: np.ndarray, colour: RaytraceColour) -> np.ndarray:
     return (rgba[:, :3].astype(np.float32) / 255.0)
 
 
-def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] = ()) -> dict:
+def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] = (),
+             *, sizes_only: bool = False, spec: str | None = None) -> dict:
     """Positions, sizes, colours and light of the particles drawn; with
     ``columns``, those of them the table has, of the same rows (``"columns"``,
     float64), for a caller that weighs the particles itself
-    (app/routers/particle_layers.py)."""
+    (app/routers/particle_layers.py). ``sizes_only``: stop once the sizes are
+    made, and return the rows drawn with their sizes in the table's units
+    (``"rows"``, ``"radius"``, ``"num_rows"``), for the
+    interactive splats (issue #603), which size theirs as this view does.
+    ``spec``: the table to open, for a caller that holds none of the
+    dataset's entry (the point session)."""
     from ..particle_raytrace import normalised_light, smoothing_lengths  # noqa: PLC0415
     from ..point_sample import place_rows  # noqa: PLC0415
     from ..point_table import filter_mask, open_point_table, sky_arguments  # noqa: PLC0415
     from .render import point_table_spec  # noqa: PLC0415
-    spec = point_table_spec(entry)
+    spec = spec or point_table_spec(entry)
     if spec is None:
         raise ValueError("Ray-traced rendering needs a table of points.")
     table = open_point_table(spec)
@@ -304,6 +310,11 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     else:
         support = 2.0 if kernel != "gauss" and not radius_field else 1.0
     radius = (radius * (req.radius_scale * support)).astype(np.float32)
+    if sizes_only:
+        # Back in the table's units, in float64 so a scale beyond float32's
+        # range does not overflow; float32 again for the wire.
+        return {"rows": rows, "num_rows": int(table.num_rows),
+                "radius": (radius.astype(np.float64) * scale).astype(np.float32)}
     # Positions and sizes in the local frame; ``frame`` (origin, scale) maps
     # it to the table's coordinates, table = origin + scale * local, and
     # _local_camera moves the camera into it.
@@ -350,6 +361,16 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
 #: The names SPH codes' smoothing lengths have as columns: Gadget's HSML (and
 #: its stars'), as the snapshot reader names them, and their HDF5 name.
 _SPH_LENGTHS = ("hsml", "hsml_stars", "smoothinglength", "smoothing_length")
+
+
+def sph_length_column(names) -> str | None:
+    """The column that holds a table's smoothing lengths (_SPH_LENGTHS, in
+    any case), or None."""
+    by_lower = {str(n).lower(): n for n in names}
+    for wanted in _SPH_LENGTHS:
+        if wanted in by_lower:
+            return by_lower[wanted]
+    return None
 
 
 def _projected_kernel(req: ParticleRenderRequest) -> str:
@@ -783,6 +804,80 @@ async def particle_render_particles(request: ParticleDataRequest, token: str = _
                              **_light_headers(particles)})
 
 
+class ParticleLengthsRequest(ParticleRenderRequest):
+    cameras: list[RaytraceCamera] = Field(default_factory=list, max_length=1)
+    # ``smoothing_length``: the table's smoothing-length column (HSML);
+    # ``neighbours``: half the distance to the ``neighbours``-th nearest
+    # particle, wrapped round a periodic box (``period``).
+    size_mode: Literal["smoothing_length", "neighbours"] = "neighbours"
+
+
+#: Tables of this many rows or more are not answered densely: 4 bytes a row.
+_LENGTHS_MAX_ROWS = 100_000_000
+_LENGTHS: OrderedDict = OrderedDict()
+_LENGTHS_KEEP = 2
+
+
+def splat_lengths(spec: str, req: ParticleLengthsRequest) -> tuple[np.ndarray, int]:
+    """The width of every row of a table as the ray-traced view sizes its
+    Gaussians (issue #603), in the table's units: float32 per table row, NaN
+    for a row the view does not draw (outside its filters, no position); and
+    how many rows have one. The neighbours are those of the whole population
+    the view draws, whatever rows a client holds."""
+    if req.size_mode == "smoothing_length":
+        from ..point_table import open_point_table  # noqa: PLC0415
+        column = sph_length_column(open_point_table(spec).columns)
+        if column is None:
+            raise ValueError("This table has no smoothing-length column.")
+        req = req.model_copy(update={"radius_field": column})
+    else:
+        req = req.model_copy(update={"radius_field": None})
+    req = req.model_copy(update={"radius_scale": 1.0, "intensity_field": None, "mode": "light"})
+    done = _prepare({}, req, sizes_only=True, spec=spec)
+    if done["num_rows"] > _LENGTHS_MAX_ROWS:
+        raise ValueError("The table is too large for per-particle splat widths; use the "
+                         "ray-traced view.")
+    out = np.full(done["num_rows"], np.nan, dtype=np.float32)
+    out[done["rows"]] = done["radius"]
+    return out, int(len(done["rows"]))
+
+
+@router.post("/v1/particle_render/lengths")
+async def particle_render_lengths(request: ParticleLengthsRequest, token: str = _auth,
+                                  session: Session = Depends(get_session)) -> Response:
+    """The Gaussian width of every row of the table, as the ray-traced view
+    sizes it (issue #603): little-endian float32, one per table row, NaN where
+    the view draws none; ``X-Visivo-Particle-Count``: the rows that have one.
+    The interactive splats scale them, so both views draw the same widths at
+    the same particles."""
+    entry = _require_dataset(session, request.dataset_id)
+    from .render import point_table_spec  # noqa: PLC0415
+    spec = point_table_spec(entry)
+    if spec is None:
+        raise HTTPException(422, "Splat widths need a table of points.")
+    fields = request.model_dump(include={"x", "y", "z", "sky", "filters", "radius_field",
+                                         "neighbours", "period", "size_mode"})
+    key = token + dataset_identity(entry) + json.dumps(fields, sort_keys=True, default=str)
+
+    def work() -> tuple[bytes, int]:
+        with _PREVIEW_WORK:
+            if key not in _LENGTHS:
+                lengths, count = splat_lengths(spec, request)
+                _LENGTHS[key] = (lengths.astype("<f4").tobytes(), count)
+                while len(_LENGTHS) > _LENGTHS_KEEP:
+                    _LENGTHS.popitem(last=False)
+            _LENGTHS.move_to_end(key)
+            return _LENGTHS[key]
+
+    async with _PREVIEW_LOCK:
+        try:
+            body, count = await asyncio.to_thread(work)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return Response(body, media_type="application/octet-stream",
+                    headers={X_PARTICLE_COUNT: str(count)})
+
+
 def _table_coordinates(pos: np.ndarray, radius: np.ndarray, origin: np.ndarray,
                        scale: float) -> tuple[np.ndarray, np.ndarray]:
     """Local positions and sizes back in the table's coordinates, as float32
@@ -932,6 +1027,9 @@ async def particle_render_light_fits(task_id: str, token: str = _auth) -> Respon
     else:
         hdu.header["CTYPE3"] = ("RGB", "plane 1 red, 2 green, 3 blue")
         hdu.header["BUNIT"] = ("arbitrary", "relative light")
+    # Not an SPH estimate: Gaussians drawn for the eye (issue #603).
+    from ..projected_units import SMOOTHING_KINDS  # noqa: PLC0415
+    hdu.header["SMOOTH"] = (SMOOTHING_KINDS["gauss"], "what the smoothing is")
     hdu.header["ORIGIN"] = "VisIVO Visual Analytics"
     buf = io.BytesIO()
     hdu.writeto(buf)

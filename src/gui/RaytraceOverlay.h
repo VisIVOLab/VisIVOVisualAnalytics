@@ -34,6 +34,9 @@ struct RaytraceOverlay
     double lo = 0.0, hi = 1.0;
     bool log = false;
     QString title;
+    /// Under the title: what the picture is, visual smoothing or an SPH
+    /// reconstruction (#603).
+    QString note;
     /// The colour column's one value when it does not vary: the bar is one
     /// colour with that value, over [lo, hi] made around it (#563).
     std::optional<double> constant;

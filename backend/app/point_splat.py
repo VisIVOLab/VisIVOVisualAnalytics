@@ -181,20 +181,69 @@ def splat_style(bounds, total_rows: int, sample_rows: int, size: float,
     return radius, opacity, radius * grow
 
 
-def vtk_splat_shader(gain: float) -> str:
+#: The power a per-particle splat weight is stored under (issue #603): the
+#: weight reaches VTK as the 8-bit alpha of the splat's colour, linear steps
+#: of 1/255 that cannot span the 1:10^6 the peaks of splats of different
+#: widths cover, so the alpha holds the weight's 1/4th root and the fragment
+#: code raises it again.
+WEIGHT_POWER = 4
+#: A splat width of 1 for per-particle sizes is the size step this one is
+#: (the slider's own default, 3): there the widths are those of the
+#: ray-traced view (smoothing length x 1).
+ADAPTIVE_REFERENCE_SIZE = 3.0
+
+
+def vtk_splat_shader(gain: float, weight_power: int = 1) -> str:
     """The fragment code (vtkPointGaussianMapper::SetSplatShaderCode) of a
     VTK Gaussian splat of peak opacity ``gain`` (:func:`splat_opacity` with
     ``steps`` false), for a mapper whose opacity function is 1 and whose
     renderer adds the splats into a float target (vtkToneMappingPass,
     clamped): VTK's own code takes the opacity from the colour's 8-bit
     alpha, which cannot hold 1.5 / depth (issue #457). Written for the point
-    session and for the desktop's VTK scene to share; VTK 9.3 has both."""
+    session and for the desktop's VTK scene to share; VTK 9.3 has both.
+    ``weight_power`` above 1: the alpha holds each splat's weight to the
+    power 1 / ``weight_power`` (:func:`adaptive_splat_weights`) and the
+    code raises it back, ``gain`` being the peak of the heaviest."""
     g = float(gain)
     if not (math.isfinite(g) and g >= 0.0):
         raise ValueError("A splat's gain must be a finite number, at least 0.")
+    decode = ("opacity" if weight_power == 1
+              else f"pow(opacity, {float(weight_power):.1f})")
     return ("//VTK::Color::Impl\n"
             "  float dist2 = dot(offsetVCVSOutput.xy, offsetVCVSOutput.xy);\n"
-            f"  opacity = opacity * exp(-0.5 * dist2) * {g:.9e};\n")
+            f"  opacity = {decode} * exp(-0.5 * dist2) * {g:.9e};\n")
+
+
+def adaptive_splat_radii(lengths, uniform_radius: float, multiplier: float,
+                         widening: float) -> np.ndarray:
+    """The Gaussian widths of splats sized per particle (issue #603), float32
+    in the table's units: each particle's length (a smoothing length, or half
+    the distance to its N-th neighbour, as the ray-traced view sizes it)
+    times ``multiplier`` (the size step over ADAPTIVE_REFERENCE_SIZE) and
+    ``widening``, the cube root of the population over the particles drawn
+    (a sample's splats are wider, as the uniform ones are). A particle with
+    no length (NaN, not above 0) gets ``uniform_radius``."""
+    r = np.asarray(lengths, dtype=np.float64) * (float(multiplier) * float(widening))
+    ok = np.isfinite(r) & (r > 0.0)
+    return np.where(ok, r, float(uniform_radius)).astype(np.float32)
+
+
+def adaptive_splat_weights(radius, uniform_radius: float) -> tuple[np.ndarray, float]:
+    """``(alpha, scale)`` for splats of width ``radius`` (per particle): every
+    splat carries the light a uniform splat does (issue #457), so its peak is
+    the uniform one times (uniform_radius / radius)^2 and the brightness of
+    a pixel is the projected number density, whatever the widths and the
+    number of particles drawn. ``alpha``: float32 in (0, 1], the weights
+    over the heaviest to the power 1 / WEIGHT_POWER, in 8-bit steps as VTK
+    stores them (the opacity array's values; widths within a factor of
+    255^(WEIGHT_POWER / 2) = 65025 are kept apart); ``scale``: the heaviest's
+    weight, which multiplies the uniform gain."""
+    r = np.asarray(radius, dtype=np.float64)
+    weight = (float(uniform_radius) / r) ** 2
+    top = float(weight.max()) if len(weight) else 1.0
+    alpha = (weight / top) ** (1.0 / WEIGHT_POWER)
+    steps = np.clip(np.rint(alpha * 255.0), 1.0, 255.0)
+    return ((steps / 255.0) + VTK_ALPHA_NUDGE).astype(np.float32), top
 
 
 if njit is not None:

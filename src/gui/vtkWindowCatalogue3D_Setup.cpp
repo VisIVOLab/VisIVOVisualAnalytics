@@ -72,6 +72,7 @@
 #include <QFutureWatcher>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QSpinBox>
 #include <QHeaderView>
 #include <QIcon>
 #include <QItemSelectionModel>
@@ -386,6 +387,65 @@ void vtkWindowCatalogue3D::buildControlPages()
         encForm->setRowVisible(this->spinColorGamma, false);
         this->m_encForm = encForm;
         encForm->addRow(u"Scale"_s, ui->sliderScale);
+
+        // The splats' width (issue #603): one for all, or per particle as the
+        // ray-traced view sizes its Gaussians; the slider scales either.
+        this->m_splatWidthCombo = new QComboBox(encCard);
+        this->m_splatWidthCombo->addItem(u"Uniform"_s, u"uniform"_s);
+        this->m_splatWidthCombo->addItem(u"Smoothing length"_s, u"smoothing_length"_s);
+        this->m_splatWidthCombo->addItem(u"From neighbours"_s, u"neighbours"_s);
+        this->m_splatWidthCombo->setToolTip(
+                u"How wide each splat is. All three are a visual smoothing (a Gaussian drawn for "
+                u"the eye): the brightness is not a measurement.\n"
+                u"Uniform: visual smoothing, one width for all (the mean spacing).\n"
+                u"Smoothing length: visual smoothing with an adaptive width, the table's own "
+                u"HSML, as the ray-traced view sizes its particles.\n"
+                u"From neighbours: adaptive width, half the distance to the N-th nearest "
+                u"particle (wrapped round a periodic box), as the ray-traced view.\n"
+                u"The size slider scales the widths; at 100 they are the ray-traced view's. "
+                u"For an SPH reconstruction (kernel, physical units) use a projected map with "
+                u"Size = HSML in the ray-traced view."_s);
+        encForm->addRow(u"Splat width"_s, this->m_splatWidthCombo);
+        this->m_splatWidthDetail = new QWidget(encCard);
+        auto *detailRow = new QHBoxLayout(this->m_splatWidthDetail);
+        detailRow->setContentsMargins(0, 0, 0, 0);
+        this->m_splatNeighbours = new QSpinBox(this->m_splatWidthDetail);
+        this->m_splatNeighbours->setRange(1, 512);
+        this->m_splatNeighbours->setValue(ParticleSplatDefaults::kDefaultNeighbours);
+        this->m_splatNeighbours->setPrefix(u"N = "_s);
+        this->m_splatNeighbours->setToolTip(u"Each splat's width is half the distance to its "
+                                            u"N-th nearest particle, as in the ray-traced view."_s);
+        this->m_splatPeriodic = new QCheckBox(u"Periodic box"_s, this->m_splatWidthDetail);
+        this->m_splatPeriodic->setChecked(true);
+        this->m_splatPeriodic->setToolTip(
+                u"Particles near a face of the simulation box find their neighbours across it "
+                u"(the box's own period). Off: the faces are edges, and the particles there get "
+                u"wider splats."_s);
+        detailRow->addWidget(this->m_splatNeighbours);
+        detailRow->addWidget(this->m_splatPeriodic);
+        encForm->addRow(QString(), this->m_splatWidthDetail);
+        encForm->setRowVisible(this->m_splatWidthCombo, false);   // splats only
+        encForm->setRowVisible(this->m_splatWidthDetail, false);
+        QObject::connect(this->m_splatWidthCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+            this->setSplatWidth(ParticleSplatDefaults::splatWidthFromKey(
+                    this->m_splatWidthCombo->currentData().toString().toStdString()));
+            this->broadcastComparisonRepresentation();
+        });
+        const auto detailChanged = [this]() {
+            this->m_splatLengthsAsked.clear();
+            if (this->geometryMode == GeometryMode::Gaussian && !this->entries.empty()) {
+                this->updateGaussianSplats();
+                this->renderWindow->Render();
+            }
+            this->pushRemoteState();
+            this->broadcastComparisonRepresentation();
+        };
+        // Without keyboard tracking valueChanged comes from the arrows, Enter or leaving
+        // the box, not from every digit typed (each would ask the backend).
+        this->m_splatNeighbours->setKeyboardTracking(false);
+        QObject::connect(this->m_splatNeighbours, &QSpinBox::valueChanged, this,
+                         [detailChanged](int) { detailChanged(); });
+        QObject::connect(this->m_splatPeriodic, &QCheckBox::toggled, this, detailChanged);
 
         // Render budget (GPU point LOD): cap how many points the mappers draw so
         // glyph modes stay smooth on million-point catalogues. Picking/stats use

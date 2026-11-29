@@ -177,3 +177,87 @@ void TestSolidSplats::splatSizeDefaultDoesNotCarryOverToPoints()
     QCOMPARE(automaticSliderValue(false, 60), 60);
     QCOMPARE(automaticSliderValue(true, 60), 60);
 }
+
+void TestSolidSplats::perParticleWidthsMatchThePointSession()
+{
+    using namespace ParticleSplatDefaults;
+    // The numbers test_splat_lengths.py pins for point_splat: radii 1, 2, 4
+    // against a uniform 1 keep weights 1, 1/4, 1/16.
+    const AdaptiveSplats a = adaptiveSplats({ 1.0f, 2.0f, 4.0f }, 1.0, kAdaptiveReferenceSize,
+                                            100.0, 100.0);
+    QCOMPARE(a.radius, (std::vector<float>{ 1.0f, 2.0f, 4.0f }));
+    QCOMPARE(a.scale, 1.0);
+    QVERIFY(std::abs(a.alpha[0] - 1.0009804f) < 1.0e-6f);
+    QVERIFY(std::abs(a.alpha[1] - 0.70686275f) < 1.0e-6f);
+    QVERIFY(std::abs(a.alpha[2] - 0.5029412f) < 1.0e-6f);
+    // A row with no length (NaN, not above 0) takes the uniform width, and the
+    // size step scales the lengths, 3 drawing them as the ray-traced view does.
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const AdaptiveSplats b = adaptiveSplats({ 0.1f, nan, -1.0f, 0.2f }, 0.05, 1.5, 8.0, 1.0);
+    QVERIFY(std::abs(b.radius[0] - 0.1f * 0.5f * 2.0f) < 1.0e-6f);   // 1.5 / 3, cbrt(8) = 2
+    QCOMPARE(b.radius[1], 0.05f);
+    QCOMPARE(b.radius[2], 0.05f);
+    QCOMPARE(adaptiveSplats({ 0.3f }, 0.1, kAdaptiveReferenceSize, 1.0, 1.0).radius[0], 0.3f);
+    QVERIFY(adaptiveSplats({}, 0.1, 3.0, 1.0, 1.0).radius.empty());
+}
+
+void TestSolidSplats::perParticleSplatsKeepTheLightWhateverTheNumberDrawn()
+{
+    using namespace ParticleSplatDefaults;
+    const double box[6] = { 0.0, 10.0, 0.0, 10.0, 0.0, 10.0 };
+    // Widths spanning a factor 8, as a gas cloud's smoothing lengths do.
+    for (const double drawn : { 1.0e4, 1.0e5, 1.0e6 }) {
+        const SplatStyle style = splatStyle(box, drawn, 3.0);
+        std::vector<float> lengths;
+        for (int i = 0; i < 64; ++i)
+            lengths.push_back(static_cast<float>(0.05 * std::pow(8.0, i / 63.0)));
+        const AdaptiveSplats a = adaptiveSplats(lengths, style.radius, 3.0, 1.0e6, drawn);
+        for (std::size_t i = 0; i < lengths.size(); ++i) {
+            // What the shader draws: peak = gain x scale x alpha^power; the
+            // splat's light is peak x width^2, that of a uniform splat.
+            const double peak = style.gain * a.scale
+                    * std::pow(std::min(1.0, double(a.alpha[i])), kWeightPower);
+            const double light = peak * double(a.radius[i]) * double(a.radius[i]);
+            QVERIFY2(std::abs(light / (style.gain * style.radius * style.radius) - 1.0) < 0.1,
+                     qPrintable(QString::number(drawn) + u' ' + QString::number(i)));
+        }
+    }
+}
+
+void TestSolidSplats::theWeightedShaderRaisesTheAlphaAgain()
+{
+    using namespace ParticleSplatDefaults;
+    // Character for character point_splat.vtk_splat_shader(1.5 / 35 / 1000, 4).
+    QCOMPARE(QString::fromStdString(splatShaderCode(1.5 / 35.0 / 1000.0, kWeightPower)),
+             QStringLiteral("//VTK::Color::Impl\n"
+                            "  float dist2 = dot(offsetVCVSOutput.xy, offsetVCVSOutput.xy);\n"
+                            "  opacity = pow(opacity, 4.0) * exp(-0.5 * dist2) * 4.285714286e-05;\n"));
+    // The uniform rule is as it was.
+    QCOMPARE(splatShaderCode(0.25), splatShaderCode(0.25, 1));
+    QVERIFY(splatShaderCode(0.25).find("pow(") == std::string::npos);
+    QVERIFY(splatShaderCode(-1.0, kWeightPower).empty());
+}
+
+void TestSolidSplats::theViewsSayWhatTheyAre()
+{
+    using namespace ParticleSplatDefaults;
+    QCOMPARE(std::string(splatWidthCaption(SplatWidth::Uniform)),
+             std::string("visual smoothing (Gaussian, uniform width)"));
+    QCOMPARE(std::string(splatWidthCaption(SplatWidth::SmoothingLength)),
+             std::string("visual smoothing (Gaussian, adaptive width)"));
+    QCOMPARE(std::string(splatWidthCaption(SplatWidth::Neighbours)),
+             std::string("visual smoothing (Gaussian, adaptive width)"));
+    // A ray-traced 3-D render is visual smoothing; a projected map is an SPH
+    // reconstruction only when a smoothing-length column sizes its particles.
+    QCOMPARE(std::string(raytraceCaption(false, "HSML")), std::string(kVisualSmoothingAdaptive));
+    QCOMPARE(std::string(raytraceCaption(true, "HSML")), std::string(kSphReconstruction));
+    QCOMPARE(std::string(raytraceCaption(true, "hsml")), std::string(kSphReconstruction));
+    QCOMPARE(std::string(raytraceCaption(true, "")), std::string(kVisualSmoothingAdaptive));
+    QCOMPARE(std::string(raytraceCaption(true, "Mass")), std::string(kVisualSmoothingAdaptive));
+    QVERIFY(isSmoothingLengthColumn("SmoothingLength"));
+    QVERIFY(!isSmoothingLengthColumn("Mass"));
+    for (const SplatWidth w : { SplatWidth::Uniform, SplatWidth::SmoothingLength,
+                                SplatWidth::Neighbours })
+        QVERIFY(splatWidthFromKey(splatWidthKey(w)) == w);
+    QVERIFY(splatWidthFromKey("nonsense") == SplatWidth::Uniform);
+}

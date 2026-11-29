@@ -25,6 +25,12 @@ RELATIVE = "relative"
 #: FITS header describes them. A smoothing-length column is read as the
 #: support radius H, Gadget's convention (#393, #477): the Gaussian's width h
 #: is set to it, the SPH kernels' support H is it, each times radius_scale.
+#: The two things a particle view can be (issue #603), as the views, the
+#: colour bar and the exports word them: a Gaussian drawn for the eye, or the
+#: SPH estimate rho(x) = sum m_i W(x - x_i, h_i) of a field.
+SMOOTHING_KINDS = {"gauss": "visual smoothing (Gaussian, adaptive width)",
+                   "kernel": "SPH reconstruction (kernel, physical units)"}
+
 _KERNEL_NOTES = {"gauss": ("exp(-d^2/h^2), sigma = h/sqrt 2", "h = smoothing length x KSCALE"),
                  "m4": ("cubic spline, line-of-sight integral",
                         "H = smoothing length x KSCALE"),
@@ -197,6 +203,10 @@ def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: in
         h["CLIPPED"] = (units.get("clipped_rows", 0), "rows whose weight was capped")
         kernel = units.get("kernel", "gauss")
         shape, scaled = _KERNEL_NOTES.get(kernel, _KERNEL_NOTES["gauss"])
+        # What the map is (issue #603): a kernel estimate in physical units is
+        # an SPH reconstruction; a Gaussian is a visual smoothing.
+        h["SMOOTH"] = (SMOOTHING_KINDS["gauss" if kernel == "gauss" else "kernel"],
+                       "what the smoothing is")
         h["KERNEL"] = (kernel.upper(), shape)
         h["KSCALE"] = (units.get("kernel_scale", 1.0), scaled)
         h["HSMLDEF"] = (units.get("hsml_definition", "support"),

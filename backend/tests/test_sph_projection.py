@@ -296,6 +296,7 @@ def test_a_smoothing_length_column_is_drawn_with_the_cubic_spline(tmp_path, monk
         body = projected_fits(maps, hsml["map_units"], req().cameras[0], 64, 64, None)
     with fits.open(io.BytesIO(body)) as hdul:
         assert hdul[0].header["KERNEL"] == "M4" and hdul["MEAN"].header["KERNEL"] == "M4"
+        assert hdul[0].header["SMOOTH"].startswith("SPH reconstruction (kernel")
         assert hdul[0].header["HSMLDEF"] == "support"
         assert hdul[0].header["HSMLSRC"] == "column hsml"
     assert spline["map_units"]["smoothing"] == "distance to neighbour 32"

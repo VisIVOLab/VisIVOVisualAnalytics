@@ -5,8 +5,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cctype>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace ParticleSplatDefaults {
 
@@ -154,16 +156,21 @@ inline double opacityForDepth(double depth, double intensity = kIntensity)
 /// (the point session raises the gain by the stride, the desktop grows the
 /// radius), for the same light. A gain that is not a finite number at least 0
 /// gives an empty string.
-inline std::string splatShaderCode(double gain)
+inline std::string splatShaderCode(double gain, int weightPower = 1)
 {
     if (!(std::isfinite(gain) && gain >= 0.0))
         return {};
     char literal[32];
     std::snprintf(literal, sizeof literal, "%.9e", gain);
+    // Per-particle widths (issue #603): the alpha holds each splat's weight to
+    // the power 1 / weightPower (adaptiveSplats), raised again here.
+    char decode[48] = "opacity";
+    if (weightPower != 1)
+        std::snprintf(decode, sizeof decode, "pow(opacity, %.1f)", double(weightPower));
     return std::string("//VTK::Color::Impl\n"
                        "  float dist2 = dot(offsetVCVSOutput.xy, offsetVCVSOutput.xy);\n"
-                       "  opacity = opacity * exp(-0.5 * dist2) * ")
-            + literal + ";\n";
+                       "  opacity = ")
+            + decode + " * exp(-0.5 * dist2) * " + literal + ";\n";
 }
 
 /// The stride of the render budget's level of detail: every stride-th row of
@@ -206,6 +213,130 @@ inline SplatStyle splatStyle(const double bounds[6], double rows, double size,
     style.depth = std::max(longest / spacing, 1.0);
     style.gain = opacityForDepth(style.depth, intensity);
     return style;
+}
+
+// ── Per-particle widths (issue #603) ─────────────────────────────────────────
+
+/// How the interactive splats' width is chosen. The widths of the last two
+/// are those of the ray-traced view at the same particles (backend
+/// ``/v1/particle_render/lengths``): a smoothing-length column (Gadget HSML) or
+/// half the distance to the N-th nearest particle, wrapped round a periodic
+/// box; the size slider scales them.
+enum class SplatWidth { Uniform, SmoothingLength, Neighbours };
+
+/// The backend's ``size_mode`` of a width (set_point_style, /lengths).
+inline const char *splatWidthKey(SplatWidth width)
+{
+    switch (width) {
+    case SplatWidth::SmoothingLength:
+        return "smoothing_length";
+    case SplatWidth::Neighbours:
+        return "neighbours";
+    case SplatWidth::Uniform:
+        break;
+    }
+    return "uniform";
+}
+
+inline SplatWidth splatWidthFromKey(const std::string &key)
+{
+    if (key == "smoothing_length")
+        return SplatWidth::SmoothingLength;
+    if (key == "neighbours")
+        return SplatWidth::Neighbours;
+    return SplatWidth::Uniform;
+}
+
+/// The ray-traced panel's default N.
+inline constexpr int kDefaultNeighbours = 32;
+
+/// A size step of this draws the ray-traced widths (smoothing length × 1): the
+/// slider's own default, so slider 100 matches the ray-traced view and the
+/// slider scales the widths from there (point_splat.ADAPTIVE_REFERENCE_SIZE).
+inline constexpr double kAdaptiveReferenceSize = 3.0;
+/// The power a splat's weight is stored under (point_splat.WEIGHT_POWER).
+inline constexpr int kWeightPower = 4;
+/// Added to an alpha handed to VTK's opacity function (point_splat.VTK_ALPHA_NUDGE).
+inline constexpr double kAlphaNudge = 0.25 / 255.0;
+
+/// Whether a column holds a table's smoothing lengths, by the names the
+/// backend knows them by (routers/particle_render.py, _SPH_LENGTHS), in any case.
+inline bool isSmoothingLengthColumn(const std::string &name)
+{
+    std::string lower;
+    for (const char c : name)
+        lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return lower == "hsml" || lower == "hsml_stars" || lower == "smoothinglength"
+            || lower == "smoothing_length";
+}
+
+/// What each of the particle views is (issue #603), as the controls, the
+/// colour bar and the exports word it. Visual smoothing: a Gaussian drawn for
+/// the eye, whose brightness is not a measurement. SPH reconstruction: the
+/// estimate rho(x) = sum m_i W(x - x_i, h_i) of a field, normalised, in
+/// physical units.
+inline constexpr const char *kVisualSmoothingUniform = "visual smoothing (Gaussian, uniform width)";
+inline constexpr const char *kVisualSmoothingAdaptive = "visual smoothing (Gaussian, adaptive width)";
+inline constexpr const char *kSphReconstruction = "SPH reconstruction (kernel, physical units)";
+
+inline const char *splatWidthCaption(SplatWidth width)
+{
+    return width == SplatWidth::Uniform ? kVisualSmoothingUniform : kVisualSmoothingAdaptive;
+}
+
+/// A ray-traced view's caption: its 3-D render is always visual smoothing
+/// with a width per particle; a projected map is an SPH reconstruction when
+/// its particles are sized by a smoothing-length column (the backend then
+/// draws the kernel, ``kernel: auto``) and visual smoothing otherwise.
+inline const char *raytraceCaption(bool projected, const std::string &sizeColumn)
+{
+    return projected && isSmoothingLengthColumn(sizeColumn) ? kSphReconstruction
+                                                            : kVisualSmoothingAdaptive;
+}
+
+/// Splats sized per particle: the widths, in the table's units, and the alpha
+/// that carries each splat's weight (point_splat.adaptive_splat_radii and
+/// adaptive_splat_weights, which the tests pin to the same numbers).
+struct AdaptiveSplats {
+    std::vector<float> radius;
+    std::vector<float> alpha;   ///< float in (0, 1], 8-bit steps, for the opacity array
+    double scale = 1.0;         ///< the heaviest splat's weight: × the uniform gain
+};
+
+/// ``lengths``: the widths the backend gave each row (NaN or not above 0: none,
+/// the row takes @p uniformRadius). The Gaussian's width is the length ×
+/// @p sizeStep / kAdaptiveReferenceSize × the cube root of @p population (the
+/// rows the view draws) over @p drawn (those on screen), as a sample's
+/// uniform splats are wider. Every splat carries the light of a uniform one
+/// (issue #457): its peak is the uniform peak × (uniform / radius)², so a
+/// pixel's brightness is the projected number density whatever the widths and
+/// the number of rows drawn; the weights are stored as the alpha, the
+/// weight over the heaviest to the power 1 / kWeightPower.
+inline AdaptiveSplats adaptiveSplats(const std::vector<float> &lengths, double uniformRadius,
+                                     double sizeStep, double population, double drawn)
+{
+    AdaptiveSplats out;
+    const double grow = std::cbrt(std::max(1.0, population / std::max(1.0, drawn)));
+    const double factor = sizeStep / kAdaptiveReferenceSize * grow;
+    out.radius.resize(lengths.size());
+    std::vector<double> weight(lengths.size());
+    double top = 0.0;
+    for (std::size_t i = 0; i < lengths.size(); ++i) {
+        double r = static_cast<double>(lengths[i]) * factor;
+        if (!(std::isfinite(r) && r > 0.0))
+            r = uniformRadius;
+        out.radius[i] = static_cast<float>(r);
+        weight[i] = (uniformRadius / r) * (uniformRadius / r);
+        top = std::max(top, weight[i]);
+    }
+    out.scale = top > 0.0 ? top : 1.0;
+    out.alpha.resize(lengths.size());
+    for (std::size_t i = 0; i < lengths.size(); ++i) {
+        const double a = std::pow(weight[i] / out.scale, 1.0 / kWeightPower);
+        const double steps = std::clamp(std::rint(a * 255.0), 1.0, 255.0);
+        out.alpha[i] = static_cast<float>(steps / 255.0 + kAlphaNudge);
+    }
+    return out;
 }
 
 } // namespace ParticleSplatDefaults

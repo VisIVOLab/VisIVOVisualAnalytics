@@ -963,6 +963,8 @@ void vtkWindowCatalogue3D::updateColorMapping()
             this->glyphMapper->SetScalarVisibility(0);
             this->pointsMapper->SetScalarVisibility(0);
             this->gaussianMapper->SetScalarVisibility(0);
+            this->m_splatSolidOverride = false;
+            this->keepSplatWeights();
         }
         this->refreshColorbar();
         this->pushRemoteState();
@@ -1346,6 +1348,16 @@ void vtkWindowCatalogue3D::updateGaussianSplats()
     const ParticleSplatDefaults::SplatStyle style = ParticleSplatDefaults::splatStyle(
             this->m_splatBounds, rows,
             ParticleSplatDefaults::splatSizeForSlider(ui->sliderScale->value()));
+    // A width per particle (issue #603), once the backend has given them: each
+    // splat carries the light a uniform one does. Until then, one for all.
+    if (this->m_splatWidth != ParticleSplatDefaults::SplatWidth::Uniform) {
+        this->ensureSplatLengths();
+        if (!this->m_splatLengths.empty() && this->m_splatLengthsKey == this->splatLengthsKeyNow()) {
+            this->applyAdaptiveSplats(style);
+            return;
+        }
+    }
+    this->clearAdaptiveSplats();
     this->gaussianMapper->SetScaleFactor(style.radius);
     ParticleSplatVtk::setSplatGain(this->gaussianMapper, style.gain);
 }

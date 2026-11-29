@@ -116,6 +116,7 @@ void paintBar(QPainter &p, const QRectF &target, const RaytraceOverlay &o)
             look.ticks << qMakePair(at[i], labels[i]);
         look.title = o.title;
     }
+    look.note = o.note;
     const double s = std::max(0.1, o.scale);
     const QFont &font = o.font;
     p.save();

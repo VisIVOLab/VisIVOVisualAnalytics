@@ -62,6 +62,60 @@ The analysis view's Gaussian splats keep the same brightness whatever the
 number of particles, but they are a picture, not a measurement: use a
 *Projected map* for numbers.
 
+## Visual smoothing and SPH reconstruction
+
+The particle views draw a particle in three ways, and only the last gives
+numbers.
+
+| View | Each particle is | What it is |
+|---|---|---|
+| *Points* | a point | the discrete particles |
+| *Gaussian splats* of the 3-D catalogue window | a Gaussian: *Splat width* *Uniform* (the mean spacing), *Smoothing length* (the table's HSML) or *From neighbours* | visual smoothing (Gaussian, uniform or adaptive width) |
+| *Ray-traced light*, 3-D render | a Gaussian as wide as its smoothing length, or half the distance to its N-th neighbour | visual smoothing (Gaussian, adaptive width) |
+| *Ray-traced light*, projected map with *Size* a smoothing-length column (HSML) | a cubic spline integrated along the line of sight, support the smoothing length | SPH reconstruction (kernel, physical units) |
+
+A visual smoothing spreads each particle over a Gaussian so that a few
+million points read as a continuous medium. Its brightness is the number of
+particles, weighted so that it does not depend on how many are drawn; it is
+not a density in any unit. An SPH reconstruction estimates the field itself,
+
+ρ(x) = Σᵢ mᵢ W(x − xᵢ, hᵢ),
+
+with W a normalised kernel of support hᵢ, the particle's smoothing length. The
+projected map integrates it along the line of sight, so its two planes are a
+surface density in M☉/kpc² and a mass-weighted mean in physical units (see
+*Save Light…* under Output). Only these are quantitative. Smoothed slices and
+gridded cubes of the same estimate are planned. Neither the splats nor the 3-D
+render are measurements, whatever their widths.
+
+The colour bar says which one a view is: its second line reads *visual
+smoothing (Gaussian, uniform width)*, *visual smoothing (Gaussian, adaptive
+width)* or *SPH reconstruction (kernel, physical units)*. A saved FITS carries
+the same words in its `SMOOTH` keyword.
+
+### Splat width
+
+With *Gaussian splats*, *Splat width* in *VISUAL ENCODING* chooses the widths:
+
+- *Uniform*: one width for all, the mean particle spacing times the size
+  slider, as before.
+- *Smoothing length*: each particle's own HSML (a Gadget gas's), the same
+  widths as the ray-traced view's *Size* column. It needs a table with a
+  smoothing-length column.
+- *From neighbours*: half the distance to the N-th nearest particle (N = 32
+  by default, *Periodic box* wrapping the search across a periodic box's
+  faces), as the ray-traced view's *From neighbours*.
+
+The size slider scales the widths: at 100 they are the ray-traced view's. The
+widths come from the whole table, however many rows are loaded, so a sample
+and *Load all* show the same particle with the same width (a sample's splats
+are wider by the cube root of the rows left out, as the uniform ones are). Each
+splat carries the light of a uniform splat, so a pixel's brightness stays the
+projected number of particles whatever their widths or how many are drawn. The
+choice needs the table to be open on the backend (the widths are worked out
+there, by the code that sizes the ray-traced view); it is also what *Remote
+(GPU on backend)* draws, and it follows the panes' *Match rendering*.
+
 *Box* draws the data's bounding box and *Colour bar* the colour scale (the
 colour column in a 3-D render; the relative column density, or the hue's
 quantity, in a projected map). Both appear in the view and on saved stills and

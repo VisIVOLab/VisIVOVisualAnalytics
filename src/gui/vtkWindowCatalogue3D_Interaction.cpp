@@ -568,6 +568,8 @@ void vtkWindowCatalogue3D::toggleMorphColors(bool checked)
     glyphMapper->SetScalarVisibility(checked ? 1 : 0);
     pointsMapper->SetScalarVisibility(checked ? 1 : 0);
     gaussianMapper->SetScalarVisibility(checked ? 1 : 0);
+    this->m_splatSolidOverride = false;   // the choice is the user's now
+    this->keepSplatWeights();
     if (!checked) {
         glyphActor->GetProperty()->SetColor(0.75, 0.75, 0.85);
         pointsActor->GetProperty()->SetColor(0.75, 0.75, 0.85);
@@ -792,6 +794,12 @@ void vtkWindowCatalogue3D::updateGeometryMode()
             label->setText(points ? u"Point size"_s : splats ? u"Splat size"_s : u"Scale"_s);
     }
     this->setRaytraced(this->geometryMode == GeometryMode::Raytraced);
+    // The splats' width choice shows for splats only (and may be asked of the
+    // backend now), and the colour bar says what the shape is.
+    this->updateSplatWidthControls();
+    if (this->geometryMode == GeometryMode::Gaussian && !this->entries.empty())
+        this->updateGaussianSplats();
+    this->refreshColorbar();
     this->pushRemoteState();
     // A pane's header names the shape or "ray-traced": it follows the mode as it changes.
     this->paneHostOrSelf()->refreshPaneHeaders();
