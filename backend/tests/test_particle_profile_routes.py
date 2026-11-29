@@ -429,3 +429,75 @@ async def test_a_cylindrical_and_an_axial_profile_through_the_api(client, auth_h
         **base, "velocity_fields": [], "geometry": "cylindrical", "r_min": 5.0,
         "r_max": 80.0})).json()
     assert plain["valid"] and "velocity" not in plain["profile"]
+
+
+
+async def _radial_outflow(client, auth_headers, tmp_path, speed=100.0, u0=300.0):
+    """Gas flowing outward from (0, 500, 500) at ``speed`` (stored units) with
+    a uniform internal energy ``u0``; returns the dataset id."""
+    h5py = pytest.importorskip("h5py")
+    pos, _, mass = _halo(seed=41)
+    d = pos - np.array([0.0, 500.0, 500.0])
+    d -= BOX * np.round(d / BOX)
+    r = np.linalg.norm(d, axis=1, keepdims=True)
+    vel = speed * d / r
+    path, _ = _gas(tmp_path, pos, vel, mass)
+    with h5py.File(path, "a") as h:
+        h["PartType0/InternalEnergy"][...] = np.float32(u0)
+    return await _open(client, auth_headers, path, "gadget")
+
+
+@pytest.mark.asyncio
+async def test_radial_mach_number_of_a_known_outflow(client, auth_headers, tmp_path):
+    gas = await _radial_outflow(client, auth_headers, tmp_path)
+    centre = {"mode": "point", "point": [0.0, 500.0, 500.0], "velocity": [0, 0, 0]}
+    # Stored velocity is v/sqrt(a) (a = 0.5); c_s = sqrt(gamma (gamma-1) u), km/s.
+    v_phys = 100.0 * np.sqrt(0.5)
+    c_s = np.sqrt(10.0 / 9.0 * 300.0)
+    out = (await client.post("/v1/catalogue/profile", json={
+        "dataset_id": gas, "centre": centre, "bins": 8,
+        "columns": ["mach_radial", "radial_velocity", "sound_speed"]},
+        headers=auth_headers)).json()
+    assert out["valid"], out["error"]
+    cols = out["profile"]["columns"]
+    mach = np.asarray(cols["mach_radial"]["mean"], dtype=float)
+    assert np.all(np.isfinite(mach))
+    np.testing.assert_allclose(mach, v_phys / c_s, rtol=2e-3)
+    np.testing.assert_allclose(cols["sound_speed"]["mean"], c_s, rtol=1e-5)
+    # mach_radial is v_r / c_s: the radial velocity column (stored units)
+    # times the declared factor over the sound speed.
+    np.testing.assert_allclose(
+        mach, np.asarray(cols["radial_velocity"]["mean"]) * np.sqrt(0.5) / c_s, rtol=1e-6)
+    assert out["units"]["columns"]["mach_radial"] == "dimensionless"
+    assert out["units"]["physical"]["columns"]["mach_radial"]["unit"] == "dimensionless"
+    prov = out["provenance"]
+    assert "gamma (gamma - 1) u" in prov["derived_columns"]["sound_speed"]
+    assert "v_r / c_s" in prov["mach_radial"]
+
+    phase = (await client.post("/v1/catalogue/phase_diagram", json={
+        "dataset_id": gas, "centre": centre, "weight_field": "mass",
+        "x": {"field": "radius", "scale": "log", "bins": 8},
+        "y": {"field": "mach_radial", "bins": 8, "min": 3.0, "max": 5.0}},
+        headers=auth_headers)).json()
+    assert phase["valid"], phase["error"]
+    assert phase["units"]["y"] == "dimensionless"
+    assert "mach_radial" in phase["provenance"]
+    # Every particle sits at Mach 3.87: all the weight is binned, none outside.
+    assert phase["diagram"]["outside_weight"] == 0.0
+    # Without a centre there is no radial direction.
+    refused = (await client.post("/v1/catalogue/phase_diagram", json={
+        "dataset_id": gas, "x": {"field": "mach_radial"}, "y": {"field": "sound_speed"}},
+        headers=auth_headers)).json()
+    assert not refused["valid"] and "centre" in refused["error"]
+
+
+@pytest.mark.asyncio
+async def test_radial_mach_number_is_refused_without_a_sound_speed(client, auth_headers,
+                                                                   tmp_path):
+    pos, vel, mass = _halo(seed=43)
+    vbt = await _open(client, auth_headers, _vbt(tmp_path, pos, vel, mass), "vbt")
+    out = (await client.post("/v1/catalogue/profile", json={
+        "dataset_id": vbt, "period": BOX, "columns": ["mach_radial"],
+        "centre": {"mode": "point", "point": [0.0, 500.0, 500.0], "velocity": [0, 0, 0]}},
+        headers=auth_headers)).json()
+    assert not out["valid"] and "sound_speed" in out["error"]

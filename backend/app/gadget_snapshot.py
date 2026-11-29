@@ -53,7 +53,8 @@ file) beside the snapshot or one folder up, a ``Units`` / ``Parameters`` group
 of an HDF5 file, or the environment (:data:`UNITS_ENV`). Derived gas columns:
 the temperature from the internal energy (and the electron abundance NE when
 the snapshot has it, else a fully ionised gas, which the metadata states), and
-the entropy K = kT / n_e^(2/3) in keV cm^2.
+the entropy K = kT / n_e^(2/3) in keV cm^2, and the adiabatic sound speed
+c_s = sqrt(gamma (gamma - 1) u) in km/s (:data:`SOUND_SPEED_NOTE`).
 """
 from __future__ import annotations
 
@@ -86,6 +87,14 @@ MSUN_G = 1.989e33
 GAMMA = 5.0 / 3.0
 #: Hydrogen mass fraction assumed for the temperature and the entropy.
 HYDROGEN_MASS_FRACTION = 0.76
+#: What the ``sound_speed`` column is, as the component's description and the
+#: exported provenance state it. u is Gadget's specific internal energy, a
+#: physical quantity (km/s)^2 per unit mass whatever the run's scale factor, so
+#: c_s is physical and needs neither a nor h; it is independent of the mean
+#: molecular weight (c_s^2 = gamma k T / (mu m_p) for the temperature column).
+SOUND_SPEED_NOTE = ("adiabatic sound speed c_s = sqrt(gamma (gamma - 1) u) in km/s physical, "
+                    "gamma = 5/3, from the specific internal energy U (the run's "
+                    "velocity unit squared; physical, so no scale factor a)")
 
 
 # ── Header ───────────────────────────────────────────────────────────────────
@@ -1533,6 +1542,12 @@ def _hdf5_units(path: str) -> dict:
     return out
 
 
+def _sound_speed_kms(u_cgs: np.ndarray) -> np.ndarray:
+    """c_s = sqrt(gamma (gamma - 1) u) in km/s from u in erg/g (cm^2/s^2)."""
+    with np.errstate(invalid="ignore"):          # a negative u is NaN, dropped downstream
+        return np.sqrt(GAMMA * (GAMMA - 1.0) * u_cgs) / 1.0e5
+
+
 # ── A component: one particle type as a table ────────────────────────────────
 
 class Component:
@@ -1541,7 +1556,7 @@ class Component:
     Each column is the type's rows of its block: a view of the memory map
     for a single-file snapshot (no copy), the files' rows joined for a
     multi-file one (built when first asked for). Derived columns
-    (``temperature``, ``entropy``) are computed when asked for."""
+    (``temperature``, ``entropy``, ``sound_speed``) are computed when asked for."""
 
     def __init__(self, snapshot: Snapshot, ptype: int):
         if not 0 <= ptype < NTYPES:
@@ -1571,6 +1586,9 @@ class Component:
                 self.derived["temperature"] = (
                     "from U and NE" if "ne" in self._sources else
                     "from U, gas assumed fully ionised (no NE block)")
+                # Needs exactly what the temperature needs: U, and RHO when
+                # the block holds the entropic function.
+                self.derived["sound_speed"] = SOUND_SPEED_NOTE
             if "rho" in self._sources:
                 self.derived["entropy"] = self.derived.get("temperature", "")
         self.names = list(self._sources) + (["mass"] if self._mass_from_table else []) \
@@ -1602,6 +1620,8 @@ class Component:
             return self.temperature().astype(np.float32)
         if name == "entropy" and name in self.derived:
             return self.entropy().astype(np.float32)
+        if name == "sound_speed" and name in self.derived:
+            return self.sound_speed().astype(np.float32)
         raise KeyError(name)
 
     def column_dtype(self, name: str) -> np.dtype:
@@ -1651,6 +1671,8 @@ class Component:
                 electrons = 0.5 * (1.0 + x) * density / PROTON_MASS_G
             out = (BOLTZMANN_ERG_K * temperature / KEV_ERG
                    / electrons ** (2.0 / 3.0)).astype(np.float32)
+        elif name == "sound_speed" and name in self.derived:
+            out = _sound_speed_kms(self._u_cgs_rows(rows)).astype(np.float32)
         else:
             raise KeyError(name)
         scale = self._read_scale(name)
@@ -1674,13 +1696,17 @@ class Component:
             return values[local, column]
         return _read_rows_windowed(piece, local, column)
 
-    def _temperature_rows(self, rows: np.ndarray) -> np.ndarray:
+    def _u_cgs_rows(self, rows: np.ndarray) -> np.ndarray:
+        """:meth:`_u_cgs` for selected rows."""
         u = np.asarray(self.take("u", rows), dtype=np.float64)
         if self.snapshot.header.flag_entropy_instead_u:
             rho = np.asarray(self.take("rho", rows), dtype=np.float64)
             rho /= self.snapshot.scale_factor ** 3
             u = u * rho ** (GAMMA - 1.0) / (GAMMA - 1.0)
-        u *= self.snapshot.units.velocity_cm_s ** 2
+        return u * self.snapshot.units.velocity_cm_s ** 2
+
+    def _temperature_rows(self, rows: np.ndarray) -> np.ndarray:
+        u = self._u_cgs_rows(rows)
         if "ne" in self._sources:
             ne = np.asarray(self.take("ne", rows), dtype=np.float64)
             x = HYDROGEN_MASS_FRACTION
@@ -1740,6 +1766,11 @@ class Component:
         """Gas temperature in K: (gamma - 1) mu m_p u / k_B."""
         mu = self.mean_molecular_weight()
         return ((GAMMA - 1.0) * mu * PROTON_MASS_G / BOLTZMANN_ERG_K * self._u_cgs())
+
+    def sound_speed(self) -> np.ndarray:
+        """Adiabatic sound speed in km/s: sqrt(gamma (gamma - 1) u), gamma = 5/3.
+        Physical: u is a physical specific energy, so a and h do not enter."""
+        return _sound_speed_kms(self._u_cgs())
 
     def physical_density(self) -> np.ndarray:
         """Gas density in g/cm^3 (physical, h removed)."""
@@ -1845,6 +1876,7 @@ class Component:
                  "rho": f"{mass} / ({length})^3", "u": f"({u['velocity']})^2",
                  "potential": f"({u['velocity']})^2",
                  "temperature": "K", "entropy": "keV cm^2",
+                 "sound_speed": "km/s physical",
                  "ne": "dimensionless", "nh": "dimensionless",
                  "metallicity": "dimensionless", "cold_fraction": "dimensionless",
                  "id": "dimensionless identifier", "most_bound_id": "dimensionless identifier",
@@ -1896,6 +1928,7 @@ class Component:
                  "gas_mass": (mass, "Msun"), "stellar_mass": (mass, "Msun"),
                  "subhalo_mass": (mass, "Msun"), "contaminating_mass": (mass, "Msun"),
                  "rho": (rho, "g/cm^3"), "u": (units.velocity_cm_s ** 2, "erg/g"),
+                 "sound_speed": (1.0, "km/s"),
                  "ne": (1.0, "dimensionless"), "nh": (1.0, "dimensionless"),
                  "metallicity": (1.0, "dimensionless"),
                  "cold_fraction": (1.0, "dimensionless")}
