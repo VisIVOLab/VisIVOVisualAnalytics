@@ -217,18 +217,20 @@ def _save_simulation_plane(src_path: str, output_path: str, plane: np.ndarray, a
     header["SLICEIDX"] = (index, "0-based plane along that axis")
     header["SLICEPOS"] = (position * factors[k],
                           f"plane position{(' [' + units[k] + ']') if units[k] else ''}")
-    bunit = value["unit"] if value and value_factor != 1.0 else str(src_header.get("BUNIT", ""))
+    # A declared scale names the physical unit even when its factor is 1 (the
+    # pixels are then unchanged, their unit is not): #611.
+    bunit = value["unit"] if value and value.get("unit") else str(src_header.get("BUNIT", ""))
     if bunit:
         header["BUNIT"] = bunit
     for key in ("OBJECT", "PLUTOVAR", "PLUTOTIM", "PLUTOGEO", "VBTFIELD"):
         if key in src_header:
             header[key] = (src_header[key], src_header.comments[key])
-    if physical and (value_factor != 1.0 or any(f != 1.0 for f in factors)):
+    if physical and (value or any(lengths)):
         known = next((e for e in lengths if e), None)
         header["CODEUNIT"] = ("code units", "the file's own values and axes")
         header["UNITFAC"] = (value_factor, "values multiplied by this (code -> physical)")
         header["LENFAC"] = (factors[k], "plane-normal axis coordinates multiplied by this")
-        header["UNITSRC"] = ((value if value_factor != 1.0 else known).get("source", ""),
+        header["UNITSRC"] = ((value or known).get("source", ""),
                              "where the factors came from")
     header.add_history(
         f"VisIVO plane export from {Path(src_path).name}: {axis} plane {index} (0-indexed)"
