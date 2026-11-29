@@ -525,11 +525,11 @@ async def test_a_plane_or_box_no_particle_reaches_is_refused_not_written_blank(
     sliced = await _task(client, auth_headers, "/v1/tasks/particle_smooth_slice", {
         **far, "plane": {"centre": [50, 50, 5000], "axis": "z"}, "width": 40, "pixels": 16})
     error = sliced["result"]["error"]
-    assert sliced["result"]["valid"] is False and "reaches the plane" in error
+    assert sliced["result"]["valid"] is False and "on the plane" in error
     assert "periodic wrapping on" in error
     boxed = await _task(client, auth_headers, "/v1/tasks/particle_smooth_cube", {
         **far, "lo": [1000, 1000, 1000], "hi": [1100, 1100, 1100], "resolution": 8})
-    assert "reaches the box" in boxed["result"]["error"]
+    assert "on the box" in boxed["result"]["error"]
     # The same plane inside the data is a product.
     near = await _task(client, auth_headers, "/v1/tasks/particle_smooth_slice", {
         **far, "plane": {"centre": [50, 50, 50], "axis": "z"}, "width": 40, "pixels": 16})
