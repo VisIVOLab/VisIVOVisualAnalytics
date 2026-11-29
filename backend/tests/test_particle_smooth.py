@@ -514,3 +514,57 @@ def test_a_huge_shape_is_refused_not_wrapped_to_zero_voxels():
         ps.cube_grid((0, 0, 0), (1, 1, 1), shape=(2 ** 22,) * 3)
     big = ps.Grid((0, 0, 0), np.eye(3), (0, 0, 0), (1, 1, 1), (2 ** 22,) * 3)
     assert big.voxels == 2 ** 66 and not big.plan()["fits"]
+
+
+@pytest.mark.asyncio
+async def test_a_plane_or_box_no_particle_reaches_is_refused_not_written_blank(
+        client, auth_headers, tmp_path):
+    path, _ = _gas_snapshot(tmp_path)
+    gas = await _open_catalogue(client, auth_headers, path, "gadget")
+    far = {"dataset_id": gas, "field": "rho", "period": 0.0}      # wrapping off
+    sliced = await _task(client, auth_headers, "/v1/tasks/particle_smooth_slice", {
+        **far, "plane": {"centre": [50, 50, 5000], "axis": "z"}, "width": 40, "pixels": 16})
+    error = sliced["result"]["error"]
+    assert sliced["result"]["valid"] is False and "reaches the plane" in error
+    assert "periodic wrapping on" in error
+    boxed = await _task(client, auth_headers, "/v1/tasks/particle_smooth_cube", {
+        **far, "lo": [1000, 1000, 1000], "hi": [1100, 1100, 1100], "resolution": 8})
+    assert "reaches the box" in boxed["result"]["error"]
+    # The same plane inside the data is a product.
+    near = await _task(client, auth_headers, "/v1/tasks/particle_smooth_slice", {
+        **far, "plane": {"centre": [50, 50, 50], "axis": "z"}, "width": 40, "pixels": 16})
+    assert near["result"]["valid"], near["result"]["error"]
+
+
+def test_a_stop_is_heard_inside_one_chunk_between_bounded_batches(monkeypatch):
+    import threading
+    import time
+    pos, h = _box(20_000, seed=3)
+    grid = ps.slice_grid((0.5, 0.5, 0.5), *ps.axis_plane("z"), 1.0, 1.0, 64)
+    rec = np.column_stack([pos, np.full(len(pos), 5 * h), np.full(len(pos), 1.0 / len(pos)),
+                           np.ones(len(pos))])
+    monkeypatch.setattr(ps, "_BATCH_VOXELS", 1 << 18)         # a few hundred particles a batch
+    assert len(ps._batch_ends(grid, 0, 1, rec)) > 10
+    stop, calls = threading.Event(), []
+    real = ps._deposit_batch
+
+    def flipping(*args):
+        calls.append(1)
+        real(*args)
+        stop.set()                                            # the user cancels after batch one
+    monkeypatch.setattr(ps, "_deposit_batch", flipping)
+    num = np.zeros((1, 64, 64))
+    t0 = time.perf_counter()
+    with pytest.raises(ps.SmoothCancelled):
+        ps.deposit(grid, 0, 1, rec, "m4", num, np.zeros_like(num), stop)
+    assert len(calls) == 1 and time.perf_counter() - t0 < 5
+
+
+def test_batching_a_chunk_does_not_change_the_result(monkeypatch):
+    pos, h = _box(5_000, seed=4)
+    grid = ps.cube_grid((0, 0, 0), (1, 1, 1), shape=(12, 12, 12))
+    chunk = _chunk(pos, 2 * h, 1.0 / len(pos), 1.0 + pos[:, 0])
+    whole, _ = _run([chunk], grid, normalise=False, periods=(1.0,) * 3)
+    monkeypatch.setattr(ps, "_BATCH_VOXELS", 1 << 12)
+    cut, _ = _run([chunk], grid, normalise=False, periods=(1.0,) * 3)
+    np.testing.assert_array_equal(cut, whole)

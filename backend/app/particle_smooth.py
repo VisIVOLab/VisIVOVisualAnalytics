@@ -72,6 +72,9 @@ _TABLE_STEPS = 16384        # W tabulated at q = k / 16384; linear in between (<
 _TILE = 16                  # voxel columns per tile side
 _RECORD = 6                 # a kept particle: three frame coordinates, support, weight, value
 _MAX_IMAGES = 64            # periodic images of a particle along one axis, at most
+#: Voxels a stamping call visits at most (a cancel waits for one such batch,
+#: so about a second at worst however many particles or wide kernels there are).
+_BATCH_VOXELS = 1 << 26
 
 WEIGHTINGS = ("volume", "mass")
 
@@ -81,7 +84,8 @@ class SmoothError(ValueError):
 
 
 class SmoothCancelled(Exception):
-    """The smoothing stopped between two chunks."""
+    """The smoothing was stopped (checked between chunks and between the
+    bounded batches inside one)."""
 
 
 # ── The grid ─────────────────────────────────────────────────────────────────
@@ -320,17 +324,52 @@ if njit is not None:
                             den[k - k0, j, i] += w * wk
 
 
+def _batch_ends(grid: Grid, k0: int, k1: int, rec: np.ndarray) -> list[int]:
+    """Row indices that cut ``rec`` into batches each stamping about
+    ``_BATCH_VOXELS`` voxels (its particles' bounding boxes in the slab); a
+    single particle is never split, the grid bounds its box. Cutting does not
+    change the result: a voxel still gets its particles in the same order."""
+    n = len(rec)
+    work = np.ones(n)
+    for ax, hi in enumerate((grid.shape[0] - 1, grid.shape[1] - 1, k1 - 1)):
+        c, h = rec[:, ax], rec[:, 3]
+        first = np.maximum(np.ceil((c - h - grid.lo[ax]) / grid.step[ax] - 0.5), k0 if ax == 2 else 0)
+        last = np.minimum(np.floor((c + h - grid.lo[ax]) / grid.step[ax] - 0.5), hi)
+        work *= np.maximum(last - first + 1, 1.0)
+    cum = np.cumsum(work)
+    ends, start = [], 0
+    while start < n:
+        before = cum[start - 1] if start else 0.0
+        end = int(np.searchsorted(cum, before + _BATCH_VOXELS, side="right"))
+        start = min(max(end, start + 1), n)
+        ends.append(start)
+    return ends
+
+
 def deposit(grid: Grid, k0: int, k1: int, rec: np.ndarray, kernel: str, num: np.ndarray,
-            den: np.ndarray) -> None:
+            den: np.ndarray, stop=None) -> None:
     """Add the kept particles ``rec`` (m, 6: frame coordinates, support, weight,
-    value) to the slab ``[k0, k1)``'s accumulators (float64, (k1 - k0, ny, nx))."""
+    value) to the slab ``[k0, k1)``'s accumulators (float64, (k1 - k0, ny, nx)).
+    The particles go in bounded batches and ``stop`` (an event) is looked at
+    before each, so a cancel is heard within seconds even when one chunk holds
+    every particle and the kernels are wide."""
     if njit is None:   # pragma: no cover
         raise RuntimeError("Smoothed slices and grids need numba.")
     if not len(rec):
         return
+    rec = np.ascontiguousarray(rec, dtype=np.float64)
+    begin = 0
+    for end in _batch_ends(grid, k0, k1, rec):
+        if stop is not None and stop.is_set():
+            raise SmoothCancelled()
+        _deposit_batch(grid, k0, k1, rec[begin:end], kernel, num, den)
+        begin = end
+
+
+def _deposit_batch(grid: Grid, k0: int, k1: int, rec: np.ndarray, kernel: str, num: np.ndarray,
+                   den: np.ndarray) -> None:
     nx, ny, nz = grid.shape
     ntx, nty = -(-nx // _TILE), -(-ny // _TILE)
-    rec = np.ascontiguousarray(rec, dtype=np.float64)
     o, d = grid.lo, grid.step
     args = (rec, o[0], o[1], o[2], d[0], d[1], d[2], nx, ny, nz, k0, k1, ntx, nty)
     counts = np.zeros(ntx * nty, dtype=np.int64)
@@ -531,7 +570,7 @@ def smooth_grid(chunks: Iterable[tuple[np.ndarray, np.ndarray, np.ndarray, np.nd
             counts["unresolved"] += int((rec[:, 3] < half_voxel).sum())
             if spill is not None:
                 spill.append(rec)
-            deposit(grid, k0, k1, rec, kernel, num, den)
+            deposit(grid, k0, k1, rec, kernel, num, den, stop)
             if progress:
                 progress(fraction * (0.9 if spill else 0.99))
         sink(finish_slab(num, den, normalise))
@@ -541,7 +580,7 @@ def smooth_grid(chunks: Iterable[tuple[np.ndarray, np.ndarray, np.ndarray, np.nd
             num = np.zeros((k1 - k0, ny, nx))
             den = np.zeros_like(num)
             for block in spill.blocks():
-                deposit(grid, k0, k1, block, kernel, num, den)
+                deposit(grid, k0, k1, block, kernel, num, den, stop)
             sink(finish_slab(num, den, normalise))
             if progress:
                 progress(0.9 + 0.09 * n / len(slabs))
