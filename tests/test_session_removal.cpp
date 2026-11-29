@@ -209,6 +209,23 @@ void TestSessionRemoval::settle_aProductThatBecameBusyOrWasReplacedStays()
     QCOMPARE(partly.ids, (QStringList{ u"a"_s, u"c"_s, u"d"_s }));
 }
 
+void TestSessionRemoval::settle_aRewrittenOrReRegisteredProductStays()
+{
+    // The registry bumps a product's generation on every registration and content change
+    // (a new result view, a re-registration with the same metadata): the snapshot taken
+    // before the question no longer matches, so it is not removed against what was shown.
+    QList<AnalysisProduct> all{ product(u"a"_s), product(u"b"_s) };
+    all[0].generation = 3;
+    all[1].generation = 4;
+    const QStringList asked{ u"a"_s, u"b"_s };
+    const auto shown = visivo::removal::planRemoval(all, asked);
+    const auto prints = visivo::removal::printsOf(all, shown.ids + shown.dependants);
+    QList<AnalysisProduct> now = all;
+    now[0].generation = 7;                                       // same metadata, rewritten
+    const auto settled = visivo::removal::settleAfterQuestion(now, asked, shown, prints, true);
+    QCOMPARE(settled.ids, (QStringList{ u"b"_s }));
+}
+
 void TestSessionRemoval::settle_aProductNotShownStays()
 {
     // m was running when asked about (refused); it has finished since.

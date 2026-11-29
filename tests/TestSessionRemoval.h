@@ -23,6 +23,7 @@ private slots:
     void settle_whatWasShownGoesWhenNothingChanged();
     void settle_aProductThatBecameBusyOrWasReplacedStays();
     void settle_aProductNotShownStays();
+    void settle_aRewrittenOrReRegisteredProductStays();
     void settle_aNewDependantIsAskedAboutOrLeftAlone();
     void confirmation_onlyWhenSomethingWouldBeLost();
     void confirmationText_namesTheProductsAndWhatWasMadeFromThem();

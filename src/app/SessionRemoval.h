@@ -156,9 +156,11 @@ struct Print
     QString kind, label, taskId, sessionId, sourceDatasetId, ownerId;
     QStringList dependsOn;
     QVariantMap params;
+    quint64 generation{ 0 };   ///< the registry's: a re-registration or rewrite differs
     bool operator==(const Print &o) const
     {
-        return kind == o.kind && label == o.label && taskId == o.taskId
+        return generation == o.generation && kind == o.kind && label == o.label
+                && taskId == o.taskId
                 && sessionId == o.sessionId && sourceDatasetId == o.sourceDatasetId
                 && ownerId == o.ownerId && dependsOn == o.dependsOn && params == o.params;
     }
@@ -168,7 +170,7 @@ using Prints = QHash<QString, Print>;
 inline Print printOf(const AnalysisProduct &p)
 {
     return { p.kind, p.label, p.taskId, p.sessionId, p.sourceDatasetId, p.ownerId, p.dependsOn,
-             p.params };
+             p.params, p.generation };
 }
 
 /// The prints of the products @p ids among @p all, taken just before the question.

@@ -37,6 +37,10 @@ struct ReplayStep
 struct AnalysisProduct
 {
     QString productId;       ///< unique; assigned by the registry when empty
+    /// Bumped by the registry on every registration and content change, so two
+    /// snapshots of the same id can tell a replaced or rewritten product apart
+    /// even when its metadata reads the same (#616).
+    quint64 generation{ 0 };
     QString parentKey;       ///< stable dataset key (FITS filepath) it derives from
     QString parentLabel;     ///< display name of the parent dataset
     QString kind;            ///< "moment" | "pv" | "noise" | "linewidth" | …
@@ -146,6 +150,7 @@ private:
 
     QList<AnalysisProduct> m_products;
     int m_counter = 0;
+    quint64 m_generation = 0;   ///< AnalysisProduct::generation
     int m_ownerCounter = 0;   ///< monotonic source for newOwnerScope()
 };
 
