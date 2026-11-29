@@ -59,6 +59,32 @@ void answerWith(const QString &text, bool *seen, int attempts = 40)
     });
 }
 
+/// Answer the questions the tree opens, one after the other: whenever a modal
+/// box is up, run @p before(index) (job updates arriving while it is open),
+/// then click the button called texts[index]. @p asked counts the boxes.
+void answerEach(const QStringList &texts, const std::function<void(int)> &before, int *asked,
+                int index = 0, int attempts = 80)
+{
+    QTimer::singleShot(25, [texts, before, asked, index, attempts]() {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (!box) {
+            if (attempts > 0)
+                answerEach(texts, before, asked, index, attempts - 1);
+            return;
+        }
+        ++*asked;
+        if (before)
+            before(index);
+        for (QAbstractButton *b : box->buttons())
+            if (b->text() == texts.at(index)) {
+                b->click();
+                break;
+            }
+        if (index + 1 < texts.size())
+            answerEach(texts, before, asked, index + 1);
+    });
+}
+
 /// A product the way a tool registers it. @p permanent: a Workspace Export.
 QString addProduct(const QString &id, bool permanent, const QStringList &dependsOn = {})
 {
@@ -244,6 +270,88 @@ private slots:
         QTRY_VERIFY(asked);
         QTRY_COMPARE(m_removed, (QStringList{ u"model,resid"_s }));
         QVERIFY(!rowOf(m_view, u"resid"_s).isValid());
+    }
+
+    // Job updates arrive inside the question's event loop (#616): what goes is
+    // what was shown, checked against the registry again after the answer.
+    void aProductThatStartedRunningUnderTheQuestion_stays()
+    {
+        build();
+        addProduct(u"m"_s, false);
+        addProduct(u"n"_s, false);
+        m_tree->setRemovalHandler(recordingHandler());
+        select(m_view, { u"m"_s, u"n"_s });
+        int asked = 0;
+        answerEach({ u"Remove"_s },
+                   [](int) { ProductRegistry::instance().setStatus(u"m"_s, u"running"_s, 0.2); },
+                   &asked);
+        QTest::keyClick(m_view, Qt::Key_Delete);
+        QTRY_COMPARE(asked, 1);
+        QTRY_COMPARE(m_removed, (QStringList{ u"n"_s }));
+        QVERIFY(rowOf(m_view, u"m"_s).isValid());
+        QVERIFY(!rowOf(m_view, u"n"_s).isValid());
+    }
+
+    void aProductReplacedUnderTheQuestion_stays()
+    {
+        build();
+        addProduct(u"m"_s, false);
+        addProduct(u"n"_s, false);
+        m_tree->setRemovalHandler(recordingHandler());
+        select(m_view, { u"m"_s, u"n"_s });
+        int asked = 0;
+        answerEach({ u"Remove"_s },
+                   [](int) {
+                       // Another run lands in m's slot, with its own task.
+                       AnalysisProduct p = ProductRegistry::instance().product(u"m"_s);
+                       p.taskId = u"task-2"_s;
+                       p.label = u"m (second run)"_s;
+                       ProductRegistry::instance().registerProduct(p);
+                   },
+                   &asked);
+        QTest::keyClick(m_view, Qt::Key_Delete);
+        QTRY_COMPARE(asked, 1);
+        QTRY_COMPARE(m_removed, (QStringList{ u"n"_s }));
+        QCOMPARE(ProductRegistry::instance().product(u"m"_s).taskId, u"task-2"_s);
+    }
+
+    void aNewDependantUnderTheQuestion_isAskedAboutAgain()
+    {
+        build();
+        addProduct(u"model"_s, true);
+        addProduct(u"resid"_s, true, { u"model"_s });
+        m_tree->setRemovalHandler(recordingHandler());
+        select(m_view, { u"model"_s });
+        int asked = 0;
+        const QString all = u"Remove With What Was Made From Them"_s;
+        answerEach({ all, all },
+                   [](int index) {
+                       if (index == 0)   // made while the first question is open
+                           addProduct(u"late"_s, true, { u"resid"_s });
+                   },
+                   &asked);
+        QTest::keyClick(m_view, Qt::Key_Delete);
+        QTRY_COMPARE(asked, 2);
+        // The second question named it: now it goes with the others.
+        QTRY_COMPARE(m_removed, (QStringList{ u"model,resid,late"_s }));
+        QVERIFY(!rowOf(m_view, u"late"_s).isValid());
+    }
+
+    void aNewDependantUnderTheQuestion_isLeftWhenOnlyTheseWasChosen()
+    {
+        build();
+        addProduct(u"model"_s, true);
+        addProduct(u"resid"_s, true, { u"model"_s });
+        m_tree->setRemovalHandler(recordingHandler());
+        select(m_view, { u"model"_s });
+        int asked = 0;
+        answerEach({ u"Remove Only These"_s },
+                   [](int) { addProduct(u"late"_s, true, { u"model"_s }); }, &asked);
+        QTest::keyClick(m_view, Qt::Key_Delete);
+        QTRY_COMPARE(asked, 1);
+        QTRY_COMPARE(m_removed, (QStringList{ u"model"_s }));
+        QVERIFY(rowOf(m_view, u"late"_s).isValid());
+        QVERIFY(rowOf(m_view, u"resid"_s).isValid());
     }
 
     void theOwnerGoingAwayUnderTheQuestion_isSafe()

@@ -638,8 +638,6 @@ void SessionDataTree::requestRemoval(const QStringList &productIds)
             self->m_removing = false;
     });
     ProductRegistry &reg = ProductRegistry::instance();
-    const QList<AnalysisProduct> all = reg.all();
-    visivo::removal::Plan plan = visivo::removal::planRemoval(all, productIds, m_removal.refuse);
 
     // The boxes live on the heap behind a guarded pointer: a stack box would be
     // deleted a second time by its parent when the tree goes away mid-question.
@@ -649,50 +647,79 @@ void SessionDataTree::requestRemoval(const QStringList &productIds)
         return QPointer<QMessageBox>(box);
     };
 
-    if (plan.ids.isEmpty()) {
-        // Nothing can go: say why rather than leave the key or the entry silent.
-        if (!plan.refused.isEmpty()) {
-            QPointer<QMessageBox> box = makeBox();
-            box->setIcon(QMessageBox::Information);
-            box->setText(tr("Cannot be removed now.\n\n%1").arg(plan.refused.join(u"\n"_s)));
-            box->exec();
-            if (box)
-                box->deleteLater();
+    // The question runs an event loop, and job updates arrive in it: what the
+    // user confirmed is checked against the registry again afterwards (settle
+    // below), and asked once more if it can no longer be what was shown.
+    QStringList shownIds;   // what an earlier pass of this request has put to the user
+    for (bool firstPass = true;; firstPass = false) {
+        const QList<AnalysisProduct> all = reg.all();
+        const visivo::removal::Plan plan =
+                visivo::removal::planRemoval(all, productIds, m_removal.refuse);
+
+        if (plan.ids.isEmpty()) {
+            // Nothing can go: say why rather than leave the key or the entry
+            // silent (not on a second pass: the user has just answered).
+            if (firstPass && !plan.refused.isEmpty()) {
+                QPointer<QMessageBox> box = makeBox();
+                box->setIcon(QMessageBox::Information);
+                box->setText(tr("Cannot be removed now.\n\n%1").arg(plan.refused.join(u"\n"_s)));
+                box->exec();
+                if (box)
+                    box->deleteLater();
+            }
+            return;
         }
+
+        QStringList toRemove = plan.ids;
+        if (!plan.needsConfirmation() && !firstPass) {
+            // Nothing to ask now, but a product that was left in place in the
+            // question and has finished since was never shown as going.
+            for (const QString &id : plan.ids)
+                if (!shownIds.contains(id))
+                    toRemove.removeAll(id);
+        }
+        if (plan.needsConfirmation()) {
+            shownIds += plan.ids;
+            const visivo::removal::Prints prints =
+                    visivo::removal::printsOf(all, plan.ids + plan.dependants);
+            QPointer<QMessageBox> box = makeBox();
+            box->setIcon(QMessageBox::Question);
+            box->setText(visivo::removal::confirmationText(all, plan));
+            if (!plan.refused.isEmpty())
+                box->setInformativeText(tr("Left in place: %1.").arg(plan.refused.join(u"; "_s)));
+            QPushButton *only = box->addButton(plan.dependants.isEmpty() ? tr("Remove")
+                                                                         : tr("Remove Only These"),
+                                               QMessageBox::DestructiveRole);
+            QPushButton *withDependants = nullptr;
+            if (!plan.dependants.isEmpty())
+                withDependants = box->addButton(tr("Remove With What Was Made From Them"),
+                                                QMessageBox::DestructiveRole);
+            QPushButton *cancel = box->addButton(QMessageBox::Cancel);
+            box->setDefaultButton(cancel);
+            box->exec();
+            if (!self || !box)
+                return;   // the window closed under the question
+            const QAbstractButton *clicked = box->clickedButton();
+            box->deleteLater();
+            const bool wantsAll = withDependants && clicked == withDependants;
+            if (!wantsAll && clicked != only)
+                return;
+            const visivo::removal::Settled settled = visivo::removal::settleAfterQuestion(
+                    reg.all(), productIds, plan, prints, wantsAll, m_removal.refuse);
+            if (settled.askAgain)
+                continue;
+            toRemove = settled.ids;
+        }
+        if (toRemove.isEmpty())
+            return;
+
+        // The window frees what it holds first; whatever it left in the registry
+        // goes now, which is what takes the row out of this tree.
+        m_removal.remove(toRemove);
+        for (const QString &id : std::as_const(toRemove))
+            reg.removeProduct(id);
         return;
     }
-
-    if (plan.needsConfirmation()) {
-        QPointer<QMessageBox> box = makeBox();
-        box->setIcon(QMessageBox::Question);
-        box->setText(visivo::removal::confirmationText(all, plan));
-        if (!plan.refused.isEmpty())
-            box->setInformativeText(tr("Left in place: %1.").arg(plan.refused.join(u"; "_s)));
-        QPushButton *only = box->addButton(plan.dependants.isEmpty() ? tr("Remove")
-                                                                     : tr("Remove Only These"),
-                                           QMessageBox::DestructiveRole);
-        QPushButton *withDependants = nullptr;
-        if (!plan.dependants.isEmpty())
-            withDependants = box->addButton(tr("Remove With What Was Made From Them"),
-                                            QMessageBox::DestructiveRole);
-        QPushButton *cancel = box->addButton(QMessageBox::Cancel);
-        box->setDefaultButton(cancel);
-        box->exec();
-        if (!self || !box)
-            return;   // the window closed under the question
-        const QAbstractButton *clicked = box->clickedButton();
-        box->deleteLater();
-        if (withDependants && clicked == withDependants)
-            plan.ids += plan.dependants;
-        else if (clicked != only)
-            return;
-    }
-
-    // The window frees what it holds first; whatever it left in the registry
-    // goes now, which is what takes the row out of this tree.
-    m_removal.remove(plan.ids);
-    for (const QString &id : std::as_const(plan.ids))
-        reg.removeProduct(id);
 }
 
 void SessionDataTree::selectForView(const QString &viewTag, const QString &productId)

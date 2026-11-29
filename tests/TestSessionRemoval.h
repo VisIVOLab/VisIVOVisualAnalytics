@@ -20,6 +20,11 @@ private slots:
     void plan_listsWhatWasMadeFromTheProductsThatGo();
     void plan_aDependantAskedForIsNotListedTwice();
     void plan_aDependantThatCannotGoIsLeftOut();
+    void settle_whatWasShownGoesWhenNothingChanged();
+    void settle_aProductThatBecameBusyOrWasReplacedStays();
+    void settle_aProductNotShownStays();
+    void settle_aRewrittenOrReRegisteredProductStays();
+    void settle_aNewDependantIsAskedAboutOrLeftAlone();
     void confirmation_onlyWhenSomethingWouldBeLost();
     void confirmationText_namesTheProductsAndWhatWasMadeFromThem();
     void temporaryFile_onlyATemporaryOneUnderTheTempRoot();

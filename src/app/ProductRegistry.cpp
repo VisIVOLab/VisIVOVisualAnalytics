@@ -26,6 +26,7 @@ QString ProductRegistry::registerProduct(AnalysisProduct p)
         const QString kind = p.kind.isEmpty() ? QStringLiteral("product") : p.kind;
         p.productId = QStringLiteral("%1-%2").arg(kind).arg(++m_counter);
     }
+    p.generation = ++m_generation;
     // Replace an existing entry with the same id rather than duplicating.
     const int existing = indexOf(p.productId);
     if (existing >= 0) {
@@ -55,6 +56,7 @@ void ProductRegistry::setParams(const QString &productId, const QVariantMap &par
         if (p.productId != productId)
             continue;
         p.params = params;
+        p.generation = ++m_generation;
         emit productUpdated(p);
         return;
     }
@@ -66,6 +68,7 @@ void ProductRegistry::setResultView(const QString &productId, const QVariantMap 
     if (i < 0)
         return;
     m_products[i].resultView = record;
+    m_products[i].generation = ++m_generation;
     emit productUpdated(m_products[i]);
 }
 
@@ -75,6 +78,7 @@ void ProductRegistry::setDependsOn(const QString &productId, const QStringList &
     if (i < 0)
         return;
     m_products[i].dependsOn = sources;
+    m_products[i].generation = ++m_generation;
     emit productUpdated(m_products[i]);
 }
 

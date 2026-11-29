@@ -658,6 +658,14 @@ refuse others (`Handler::refuse`); products listing a removed one in
 only when a removed product is not saved permanently (`Storage` is not a
 Workspace Export) or something was made from it.
 
+The question runs an event loop, and job updates arrive in it, so the answer is
+checked against the registry again (`settleAfterQuestion()`, same header)
+before anything goes. Each product keeps the `Print` it had when it was shown;
+one that has become running, was replaced under the same id or is gone stays,
+and so does one that was not in the question. A dependant that was not listed
+is never removed unseen: with "Remove With What Was Made From Them" the question
+is asked again with the new list, with "Remove Only These" it is left in place.
+
 What removing means for what a window holds is the window's `Handler::remove`,
 set with `SessionDataTree::setRemovalHandler()`. After it returns, the tree
 drops whatever is still in the registry, which takes the rows out. A new viewer
