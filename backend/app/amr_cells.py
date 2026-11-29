@@ -139,8 +139,12 @@ class AmrCells:
                 return kept
             cost = sum(self.num_rows * self.column_dtype(n).itemsize
                        for n in self._group(name) if n not in self._kept)
-            if self._kept_bytes + self._sample_bytes + cost > self._budget:
+            if self._kept_bytes + cost > self._budget:
                 return None
+            # The gathered rows are a cache: they give way to a whole column.
+            while self._samples and self._kept_bytes + self._sample_bytes + cost > self._budget:
+                _, old = self._samples.popitem(last=False)
+                self._sample_bytes -= sum(v.nbytes for v in old.values())
             self._read([name])
             return self._kept[name]
 
@@ -206,6 +210,8 @@ class AmrCells:
         the rows, with the level (and, for a coordinate, the other
         coordinates) that go with it, and kept for the next column asked at
         the same rows while the budget allows."""
+        if index.size == 0:
+            return np.empty(0, dtype=self.column_dtype(name))
         unique, inverse = np.unique(index, return_inverse=True)
         key = (unique.size, hashlib.blake2b(unique.tobytes(), digest_size=16).digest())
         with self._lock:
@@ -233,7 +239,8 @@ class AmrCells:
             return whole[index]
         if index.size * 4 >= self.num_rows:
             # Most of the column is wanted: read it once, hold only what is asked.
-            return self._read([name], keep=False)[name][index]
+            with self._lock:                  # one pass over the mesh at a time
+                return self._read([name], keep=False)[name][index]
         return self._sampled(name, index)
 
     def take(self, name: str, rows) -> np.ndarray:
@@ -263,7 +270,10 @@ class AmrCells:
         if name == "mass":
             return self.column("density") * self.column("dx") ** 3
         whole = self._whole(name)
-        return whole.copy() if whole is not None else self._read([name], keep=False)[name]
+        if whole is not None:
+            return whole.copy()
+        with self._lock:
+            return self._read([name], keep=False)[name]
 
     def columns(self) -> LazyColumns:
         return LazyColumns(self)

@@ -163,3 +163,21 @@ def test_a_native_ramses_output_gives_the_same_cells_with_no_budget(tmp_path, mo
     for name in whole.names:
         np.testing.assert_array_equal(small.take(name, rows), whole.take(name, rows))
     assert small._kept_bytes == 0
+
+
+def test_gathered_rows_give_way_to_a_column_that_fits(monkeypatch):
+    n = 200_000
+    cells, mesh = _cells(n, monkeypatch, "1")
+    rows = np.arange(0, n, 20)
+    cells.take("vx", rows)                           # 1.6 MB column: gathered, rows cached
+    assert cells._sample_bytes > 0 and cells._kept == {}
+    cells._budget = 8 * n + 50_000                   # the column fits alone, not with the rows
+    np.testing.assert_array_equal(cells.take("vx", rows), _expected(n)["vx"][rows])
+    assert "vx" in cells._kept and cells._samples == {}
+    assert cells.kept_bytes() <= cells._budget
+
+
+def test_no_rows_read_nothing(monkeypatch):
+    cells, mesh = _cells(1000, monkeypatch, "0")
+    assert cells.take("x", np.empty(0, dtype=np.int64)).size == 0
+    assert cells.take("level", []).dtype == np.int16 and mesh.passes == 0
