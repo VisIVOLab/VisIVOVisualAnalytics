@@ -241,9 +241,13 @@ def _map_unit_factor(header: fits.Header, role: str, path: str) -> tuple[float, 
     target = u.K * u.km / u.s if integrated else u.K
     label = "K km/s" if integrated else "K"
     raw = str(header.get("BUNIT", "") or "").strip()
-    text = re.sub(r"[(\[][^)\]]*[)\]]", "", raw).strip()
+    # Only a temperature-scale label is a comment ("K (Tmb)", "K km/s [T_A*]");
+    # any other bracketed text is part of the unit and is parsed with it, so
+    # "K km / (s)" converts and "(Jy/beam)" is refused, not taken as empty.
+    scale = r"(?:t_?mb|t_?a\*?)"
+    text = re.sub(rf"\s*[(\[]\s*{scale}\s*[)\]]\s*$", "", raw, flags=re.IGNORECASE).strip()
     # "Tmb" / "T_A*" alone name a temperature scale, not a unit: as no BUNIT.
-    if text.lower() in ("tmb", "t_mb", "ta*", "t_a*", "ta", "t_a"):
+    if re.fullmatch(scale, text, flags=re.IGNORECASE):
         text = ""
     if not text:
         return 1.0, f"Map has no BUNIT unit: its pixels were taken as {label}, not converted."

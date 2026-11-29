@@ -756,3 +756,26 @@ def test_a_map_without_bunit_is_taken_in_the_lte_unit_and_says_so(tmp_path):
     # a Tmb comment after the unit is ignored
     p2 = _flat_map(tmp_path / "tmb.fits", w13, "K km/s (Tmb)")
     assert read_map(str(p2), 1.0, "integrated").notes[0].startswith("noise")
+
+
+@pytest.mark.parametrize("bunit, role, factor", [
+    ("K km / (s)", "integrated", 1.0),          # grouped units are units, not comments
+    ("K / (s m-1)", "integrated", 1.0e-3),
+    ("K km/s (Tmb)", "integrated", 1.0),
+    ("mK [T_A*]", "peak", 1.0e-3),
+    ("K (TMB)", "peak", 1.0),
+])
+def test_grouped_units_parse_and_scale_labels_are_dropped(bunit, role, factor):
+    from astropy.io import fits
+    from app.lte_products import _map_unit_factor
+    got, _ = _map_unit_factor(fits.Header({"BUNIT": bunit}), role, "m.fits")
+    assert got == pytest.approx(factor)
+
+
+@pytest.mark.parametrize("bunit", ["(Jy/beam)", "[Jy/beam]", "K (Jy/beam)"])
+def test_a_bracketed_incompatible_unit_is_refused(bunit):
+    from astropy.io import fits
+    from app.lte_products import _map_unit_factor
+    for role in ("integrated", "peak"):
+        with pytest.raises(ValueError):
+            _map_unit_factor(fits.Header({"BUNIT": bunit}), role, "m.fits")
