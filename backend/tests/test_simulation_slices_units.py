@@ -360,6 +360,41 @@ def test_a_plane_export_carries_the_units_and_their_provenance(tmp_path):
         worker_cube_save_channel_2d(ref, str(tmp_path / "bad.fits"), 99, "x", False)
 
 
+def test_a_declared_unit_with_factor_one_is_written(tmp_path):
+    """#611: a physical export with a declared scale of factor 1 keeps the
+    pixels and writes the physical unit; an export in the file's own units
+    keeps the file's BUNIT."""
+    from astropy.io import fits
+    from app.compute.cube import worker_cube_save_channel_2d
+    first, fields = _run(tmp_path)
+    ref = pluto_ref(first, "rho")
+    pu.set_user(ref, columns={"value": (1.0, "g/cm3"), "x": (1.0, "cm"),
+                              "y": (1.0, "cm"), "z": (1.0, "cm")})
+    try:
+        out = tmp_path / "unit_plane.fits"
+        worker_cube_save_channel_2d(ref, str(out), 3, "z", True)
+        with fits.open(out) as hdul:
+            h = hdul[0].header
+            np.testing.assert_allclose(hdul[0].data, fields["rho"][3], rtol=1e-6)
+            assert h["BUNIT"] == "g/cm3" and h["CUNIT1"] == "cm"
+            assert h["UNITFAC"] == pytest.approx(1.0) and h["UNITSRC"] == "user"
+        code = tmp_path / "code_plane.fits"
+        worker_cube_save_channel_2d(ref, str(code), 3, "z", False)
+        with fits.open(code) as hdul:
+            assert hdul[0].header.get("BUNIT", "") != "g/cm3"
+            assert "UNITFAC" not in hdul[0].header
+        # A scale typed with a blank unit: the pixels are scaled, so the file's
+        # unit no longer applies and none is written.
+        pu.set_user(ref, columns={"value": (2.0, "")})
+        blank = tmp_path / "blank_plane.fits"
+        worker_cube_save_channel_2d(ref, str(blank), 3, "z", True)
+        with fits.open(blank) as hdul:
+            np.testing.assert_allclose(hdul[0].data, fields["rho"][3] * 2.0, rtol=1e-6)
+            assert "BUNIT" not in hdul[0].header
+    finally:
+        pu.set_user(ref, clear=True)
+
+
 def test_a_spectral_cube_exports_only_z_channels(tmp_path):
     from astropy.io import fits
     from app.compute.cube import worker_cube_save_channel_2d
