@@ -31,6 +31,8 @@ private slots:
     void nextQuantity_skipsShownAndCoordinates();
     void nextQuantity_fallsBackToAnyColumn();
     void nextQuantity_noneLeft();
+    void comparePreset_findsDensityTemperatureSoundSpeed();
+    void comparePreset_greyWhenAnyOfTheThreeIsMissing();
 
     void grid_detachDockMaximiseState();
     void grid_detachRefusedWhileMaximised();

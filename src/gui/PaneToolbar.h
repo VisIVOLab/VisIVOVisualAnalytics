@@ -41,6 +41,10 @@ public:
     void addWindowWidget(QWidget *w);
     /// A facet chip after the Linked button (and after the chips added before). Returns it.
     QToolButton *addChip(const Chip &chip);
+    /// A push button (not a toggle) after the chips, for a one-shot action of the window
+    /// (the particle window's "Compare quantities" preset). Returns it.
+    QToolButton *addActionButton(const QString &text, const QString &toolTip,
+                                 std::function<void()> onClicked);
     /// The cursor readout, at the right end. Reparented into the strip.
     void setReadoutWidget(QWidget *w);
 
@@ -69,6 +73,7 @@ private:
     int m_panes{ 1 };
     int m_windowWidgets{ 0 };   ///< widgets added between the toggle and Linked
     int m_chipItems{ 0 };       ///< layout items the chips (and their gaps) take
+    int m_actionItems{ 0 };     ///< layout items the action buttons (and their gaps) take
 };
 
 #endif // PANETOOLBAR_H

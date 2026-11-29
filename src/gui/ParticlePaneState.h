@@ -70,6 +70,71 @@ inline int nextQuantity(const QList<QuantityChoice> &choices, const QSet<QString
     return -1;
 }
 
+/// The "Compare quantities" preset (#598): density, temperature and sound speed of a gas
+/// component in three panes. Each quantity is found among the "colour by" choices by any of
+/// its usual names; the preset is available only when all three are there.
+struct ComparePreset
+{
+    /// The item of each quantity in the choices, in pane order (density, temperature,
+    /// sound speed); -1 for one the table does not have.
+    std::array<int, 3> items{ -1, -1, -1 };
+
+    static QStringList quantityNames(int quantity)
+    {
+        switch (quantity) {
+        case 0:
+            return { QStringLiteral("rho"), QStringLiteral("density") };
+        case 1:
+            return { QStringLiteral("temperature"), QStringLiteral("temp") };
+        default:
+            return { QStringLiteral("sound_speed") };
+        }
+    }
+    static QString quantityLabel(int quantity)
+    {
+        return quantity == 0 ? QStringLiteral("density")
+                             : quantity == 1 ? QStringLiteral("temperature")
+                                             : QStringLiteral("sound_speed");
+    }
+    bool available() const { return items[0] >= 0 && items[1] >= 0 && items[2] >= 0; }
+    /// The quantities the table lacks, named as the user knows them.
+    QStringList missing() const
+    {
+        QStringList out;
+        for (int i = 0; i < 3; ++i)
+            if (items[i] < 0)
+                out << quantityLabel(i);
+        return out;
+    }
+    /// Why the action is grey (empty when it is available).
+    QString unavailableReason() const
+    {
+        if (available())
+            return {};
+        return QStringLiteral("This table has no %1 column: the preset needs density, "
+                              "temperature and sound_speed (a Gadget gas component with its "
+                              "internal energy has all three).")
+                .arg(missing().join(QStringLiteral(", ")));
+    }
+};
+
+/// Finds the preset's three quantities among a window's "colour by" choices.
+inline ComparePreset comparePreset(const QList<QuantityChoice> &choices)
+{
+    ComparePreset preset;
+    for (int q = 0; q < 3; ++q) {
+        for (const QString &wanted : ComparePreset::quantityNames(q)) {
+            for (int i = 0; i < choices.size() && preset.items[q] < 0; ++i)
+                if (choices.at(i).key.startsWith(QStringLiteral("raw:"))
+                    && choices.at(i).name.compare(wanted, Qt::CaseInsensitive) == 0)
+                    preset.items[q] = i;
+            if (preset.items[q] >= 0)
+                break;
+        }
+    }
+    return preset;
+}
+
 /// What a pane's filter answer needs to know about another pane of the grid.
 struct PaneFilterLink
 {

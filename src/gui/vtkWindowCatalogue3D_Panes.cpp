@@ -139,6 +139,11 @@ void vtkWindowCatalogue3D::ensurePaneGrid()
               u"Linked: panes match the rendering (shape, size, render budget, ray-traced light). "
               u"Quantity, colour map, range and scale stay each pane's own."_s,
               true, [this](bool on) { this->setPanesRenderingLinked(on); } });
+    // One action, not a toggle: density, temperature and sound speed in three linked panes.
+    this->m_paneCompareButton = toolbar->addActionButton(
+            u"Compare quantities"_s,
+            u"Density, temperature and sound speed of this gas in three linked panes."_s,
+            [this]() { this->openCompareQuantitiesPreset(); });
     toolbar->setLinkAvailable(false, false);   // one pane: nothing to link
 
     auto *splitter = new QSplitter(Qt::Horizontal, this->m_paneRoot);
@@ -619,6 +624,7 @@ void vtkWindowCatalogue3D::refreshPaneToolbar()
     // unlinked must not lock the others' rendering.
     this->m_paneToolbar->setLinkAvailable(hasTargets, linked >= 2);
     PaneToolbar::setChipChecked(this->m_paneRenderChip, panes == 0 || matched == panes);
+    this->refreshComparePresetAction();
 }
 
 void vtkWindowCatalogue3D::setPanesLinked(bool linked)
@@ -927,6 +933,104 @@ void vtkWindowCatalogue3D::scheduleRestorePanes()
         this->savePaneSession();
     });
     timer->start(500);
+}
+
+visivo::particlepanes::ComparePreset vtkWindowCatalogue3D::quantityPreset() const
+{
+    QList<visivo::particlepanes::QuantityChoice> choices;
+    if (this->comboMapColor) {
+        for (int i = 0; i < this->comboMapColor->count(); ++i) {
+            const QString key = this->comboMapColor->itemData(i).toString();
+            choices.append({ key, key.startsWith(u"raw:"_s) ? this->rawHeaders.value(key.mid(4).toInt())
+                                                           : QString() });
+        }
+    }
+    return visivo::particlepanes::comparePreset(choices);
+}
+
+void vtkWindowCatalogue3D::refreshComparePresetAction()
+{
+    const bool table = this->m_pointTable && !this->remoteDatasetId.isEmpty();
+    const visivo::particlepanes::ComparePreset preset = this->quantityPreset();
+    const bool ok = table && preset.available();
+    const QString tip = !table ? u"Needs a simulation table opened on the backend."_s
+                        : ok   ? u"Density, temperature and sound speed of this gas in three "
+                                 u"linked panes, on the camera, selection and filters now "
+                                 u"shown. Panes already open are reused."_s
+                               : preset.unavailableReason();
+    if (this->m_paneCompareButton) {
+        this->m_paneCompareButton->setEnabled(ok);
+        this->m_paneCompareButton->setToolTip(tip);
+    }
+    if (this->m_compareQuantitiesAction) {
+        this->m_compareQuantitiesAction->setEnabled(ok);
+        this->m_compareQuantitiesAction->setToolTip(tip);
+    }
+}
+
+void vtkWindowCatalogue3D::openCompareQuantitiesPreset()
+{
+    // From a pane's own menu: the window whose grid it sits in runs the preset.
+    if (this->m_paneHost) {
+        this->m_paneHost->openCompareQuantitiesPreset();
+        return;
+    }
+    if (!this->m_pointTable || this->remoteDatasetId.isEmpty())
+        return;
+    const visivo::particlepanes::ComparePreset preset = this->quantityPreset();
+    if (!preset.available()) {
+        this->statusBar()->showMessage(preset.unavailableReason(), 8000);
+        return;
+    }
+    // A restore of the last comparison is still building panes: not on top of it.
+    if (this->m_restoringPanes) {
+        this->statusBar()->showMessage(
+                u"A comparison is being built: run Compare quantities when it is done."_s, 6000);
+        return;
+    }
+    // The three columns, by the key of this window's list (a pane has the same list).
+    std::array<QString, 3> keys;
+    for (int i = 0; i < 3; ++i)
+        keys[i] = this->comboMapColor->itemData(preset.items[i]).toString();
+
+    // Panes already open show the first quantities, in slot order; the missing ones are
+    // added the way Compare Quantity adds them (same camera, selection and filters).
+    // Nothing is saved until the layout is complete.
+    this->m_restoringPanes = true;
+    int live = this->livePaneCount();
+    while (live < 3) {
+        this->openQuantityComparison();
+        const int now = this->livePaneCount();
+        if (now <= live) {
+            this->statusBar()->showMessage(
+                    u"Compare quantities stopped: wait for the load to finish and run it again."_s,
+                    8000);
+            break;
+        }
+        live = now;
+    }
+    int shown = 0, set = 0;
+    for (const QPointer<vtkWindowCatalogue3D> &w : this->m_paneWindows) {
+        if (!w || !w->comboMapColor || shown >= 3)
+            continue;
+        const int item = w->comboMapColor->findData(keys[shown]);
+        if (item >= 0) {
+            w->comboMapColor->setCurrentIndex(item);
+            ++set;
+        }
+        ++shown;
+    }
+    if (shown == 3 && set == 3) {
+        // Three panes need the four-slot layout; a smaller one would hide the third.
+        if (this->m_paneCount < 4)
+            this->setPaneCount(4);
+        this->statusBar()->showMessage(
+                u"Compare quantities: density, temperature and sound speed, linked."_s, 10000);
+    }
+    this->m_restoringPanes = false;
+    this->refreshPaneProducts();
+    this->refreshPaneHeaders();
+    this->savePaneSession();
 }
 
 void vtkWindowCatalogue3D::placeRestoredPanes(const QList<QPointer<vtkWindowCatalogue3D>> &panes,
