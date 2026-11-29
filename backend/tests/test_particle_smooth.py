@@ -145,6 +145,32 @@ def test_periodic_wrap_adds_the_image_across_the_face():
     np.testing.assert_allclose(wrapped[1, 1, :], want, rtol=2e-6, atol=2e-6 * want.max())
 
 
+def test_periodic_wrap_does_not_depend_on_how_far_a_coordinate_is_stored():
+    """Particles a hundred periods apart (a chunk of unwrapped coordinates)
+    each need one image only: no 'too many periods' refusal."""
+    grid = ps.cube_grid((0.0, 0.4, 0.4), (1.0, 0.6, 0.6), shape=(10, 2, 2))
+    pos = np.array([[0.5, 0.5, 0.5], [100.5, 0.5, 0.5], [0.97, 0.5, 0.5], [-99.97, 0.5, 0.5]])
+    one = np.ones(len(pos))
+    kept = ps.kept_particles(grid, pos, 0.1 * one, one, one, periods=(1.0, 1.0, 1.0))
+    # Two at x = 0.5; 0.97 (reach 1.07) and its image at -0.03; the particle
+    # stored at -99.97 sits at 0.03 and its image at 1.03 reaches back to 0.93.
+    assert sorted(np.round(kept[:, 0], 6)) == [-0.03, 0.03, 0.5, 0.5, 0.97, 1.03]
+    # The same particles stored in their own period give the same field.
+    far, _ = _run([_chunk(pos, 0.1, 1.0, 1.0)], grid, normalise=False, periods=(1.0, 1.0, 1.0))
+    home = [[0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.97, 0.5, 0.5], [0.03, 0.5, 0.5]]
+    near, _ = _run([_chunk(home, 0.1, 1.0, 1.0)], grid, normalise=False, periods=(1.0, 1.0, 1.0))
+    np.testing.assert_allclose(far, near, rtol=1e-6, atol=1e-12)
+    # A genuinely huge image count is still refused.
+    with pytest.raises(ps.SmoothError):
+        ps.kept_particles(grid, pos[:1], np.array([1e4]), one[:1], one[:1],
+                          periods=(1.0, 1.0, 1.0))
+    # A row without a finite position has no kernel and does not break the rest.
+    bad = np.array([[np.nan, 0.5, 0.5], [0.5, 0.5, 0.5]])
+    kept = ps.kept_particles(grid, bad, np.array([0.1, 0.1]), one[:2], one[:2],
+                             periods=(1.0, 1.0, 1.0))
+    assert len(kept) == 1
+
+
 # ── Slices ───────────────────────────────────────────────────────────────────
 
 def test_axis_slice_equals_the_plane_of_a_cube_and_tilted_planes_are_flat():
@@ -442,6 +468,45 @@ async def test_a_table_without_smoothing_lengths_gets_neighbour_estimates(client
                                                                           "axis": "z"},
         "width": 1})
     assert "Unknown" in refused["result"]["error"]
+
+
+def test_an_oversized_estimated_selection_is_refused_while_collecting(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.routers import particle_smooth as route
+    read = []
+
+    def chunks():
+        for i in range(100):
+            read.append(i)
+            yield {"x": np.zeros(10), "y": np.zeros(10), "z": np.zeros(10)}, i / 100
+
+    monkeypatch.setattr(route, "_selection_chunks", lambda *a: chunks)
+    monkeypatch.setattr(route, "_MAX_ESTIMATED_ROWS", 35)
+    request = SimpleNamespace(position_fields=("x", "y", "z"), filters=[], neighbours=8)
+    with pytest.raises(ps.SmoothError, match="name an hsml_field"):
+        route._estimated_supports({}, request, [None] * 3)
+    assert read == [0, 1, 2, 3]            # stopped at the chunk that crossed the limit
+
+
+@pytest.mark.asyncio
+async def test_the_provenance_formula_states_what_was_computed(client, auth_headers, tmp_path):
+    path, _ = _gas_snapshot(tmp_path)
+    gas = await _open_catalogue(client, auth_headers, path, "gadget")
+    box = {"lo": [0, 0, 0], "hi": [BOX] * 3, "resolution": 6}
+    for body, expected in (({"normalise": False}, "f = sum_j V_j A_j W, V = m/rho"),
+                           ({"normalise": True}, "/ sum_j V_j W"),
+                           ({"weighting": "mass"}, "sum_j m_j A_j W / sum_j m_j W")):
+        status = await _task(client, auth_headers, "/v1/tasks/particle_smooth_cube",
+                             {"dataset_id": gas, "field": "u", **box, **body})
+        result = status["result"]
+        assert result["valid"], result["error"]
+        assert expected in result["provenance"]["formula"]
+        if body.get("normalise") is False:
+            assert "/ sum_j" not in result["provenance"]["formula"]
+        with fits.open(result["path"]) as hdul:
+            history = [str(c) for c in hdul[0].header["HISTORY"]]
+        assert any(expected in line for line in history)
 
 
 def test_a_huge_shape_is_refused_not_wrapped_to_zero_voxels():

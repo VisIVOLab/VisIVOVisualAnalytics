@@ -352,8 +352,9 @@ def kept_particles(grid: Grid, pos: np.ndarray, support: np.ndarray, weight: np.
     """The records (m, 6) of the particles whose kernel reaches the grid, in
     the grid's frame: centre inside the grid or not, and each periodic image
     of a particle that does (``periods``: the table's period per axis, None or
-    0 none; a box smaller than the kernels' reach is still handled, up to
-    _MAX_IMAGES images along an axis)."""
+    0 none; coordinates are wrapped into the period first, and a box smaller
+    than the kernels' reach is still handled, up to _MAX_IMAGES images along
+    an axis)."""
     lo, hi = grid.table_bounds()
     rows = np.arange(len(pos))
     p = np.asarray(pos, dtype=np.float64)
@@ -367,6 +368,18 @@ def kept_particles(grid: Grid, pos: np.ndarray, support: np.ndarray, weight: np.
             keep = (x + hh >= lo[axis]) & (x - hh <= hi[axis])
             rows, p = rows[keep], p[keep]
             continue
+        # Wrap into one period first: the images needed depend on where a
+        # particle sits within the box, not on how far its stored coordinate
+        # lies from the grid (a chunk spanning many periods is still valid).
+        # A row without a finite position or support has no kernel.
+        ok = np.isfinite(x) & np.isfinite(hh)
+        if not ok.all():
+            rows, p = rows[ok], p[ok]
+            if not len(rows):
+                break
+            x, hh = p[:, axis], h[rows]
+        p = p.copy()
+        p[:, axis] = x = lo[axis] + np.mod(x - lo[axis], period)
         reach = float(hh.max())
         k_lo = math.ceil((lo[axis] - reach - float(x.max())) / period)
         k_hi = math.floor((hi[axis] + reach - float(x.min())) / period)
@@ -547,6 +560,11 @@ _FORMULAS = {
 }
 
 
+def formula(weighting: str, normalise: bool) -> str:
+    """The expression a pass computes, as the header and the response state it."""
+    return _FORMULAS[(weighting, bool(normalise))]
+
+
 def fits_header(grid: Grid, kind: str, units: dict, meta: dict):
     """The header of a slice (``kind`` ``"slice"``, a 2-D image) or a grid
     (``"cube"``, 3-D): linear axes in physical kpc for a snapshot's table (its
@@ -617,6 +635,6 @@ def fits_header(grid: Grid, kind: str, units: dict, meta: dict):
     periods = [p for p in meta.get("periods", ()) if p]
     hdr["SPHPERIO"] = (float(periods[0]) if periods else 0.0, "period wrapped, table units (0: none)")
     hdr["ORIGIN"] = "VisIVO Visual Analytics"
-    hdr["HISTORY"] = _FORMULAS[(meta["weighting"], bool(meta["normalise"]))]
+    hdr["HISTORY"] = formula(meta["weighting"], meta["normalise"])
     hdr["HISTORY"] = "Kernel interpolation after Price (2007), PASA 24, 159."
     return hdr

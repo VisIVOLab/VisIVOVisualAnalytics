@@ -213,12 +213,14 @@ def _estimated_supports(entry, request: SmoothRequest, periods) -> np.ndarray:
     the box's wrap. The selection's positions in memory (a loaded table)."""
     from ..particle_raytrace import smoothing_lengths  # noqa: PLC0415
     names = list(request.position_fields)
-    chunks = [np.column_stack([cols[n] for n in names])
-              for cols, _ in _selection_chunks(entry, request.filters, names)()]
+    chunks, rows = [], 0
+    for cols, _ in _selection_chunks(entry, request.filters, names)():
+        rows += len(cols[names[0]])
+        if rows > _MAX_ESTIMATED_ROWS:   # refuse before the rest is read and joined
+            raise ps.SmoothError(f"{rows:,}+ particles without a smoothing-length column is "
+                                 "more than can be estimated here: name an hsml_field.")
+        chunks.append(np.column_stack([cols[n] for n in names]))
     pos = np.concatenate(chunks) if chunks else np.empty((0, 3))
-    if len(pos) > _MAX_ESTIMATED_ROWS:
-        raise ps.SmoothError(f"{len(pos):,} particles without a smoothing-length column is "
-                             "more than can be estimated here: name an hsml_field.")
     if not len(pos):
         return np.empty(0)
     # One support per row of the selection, NaN (no kernel) for a row without a
@@ -339,7 +341,7 @@ def _run(entry, request: SmoothRequest, kind: str, progress=None, stop=None) -> 
                     "volume": meta["volume"], "kernel": request.kernel,
                     "kernel_scale": request.kernel_scale, "smoothing": smoothing,
                     "periods": periods,
-                    "formula": "Price (2007), PASA 24, 159: f = sum_j w_j A_j W / sum_j w_j W"},
+                    "formula": f"Price (2007), PASA 24, 159: {ps.formula(request.weighting, normalise)}"},
         statistics={**counts, **span.as_dict()})
 
 
