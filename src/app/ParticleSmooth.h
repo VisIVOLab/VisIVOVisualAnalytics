@@ -208,6 +208,26 @@ inline std::optional<CameraPlane> cameraPlane(const QJsonObject &camera)
     return view ? cameraPlane(*view) : std::nullopt;
 }
 
+// ── Replies that outlive the form ───────────────────────────────────────────
+
+/// A reply from the backend or the view may arrive after the form it was asked
+/// for has changed (another plane, another centre), and two asks may finish
+/// out of order. Each ask takes a ticket; any edit that makes an earlier ask
+/// obsolete invalidates the tickets given so far; a reply is used only when
+/// its ticket is still the latest.
+class ReplyTicket
+{
+public:
+    /// A new ask: the ticket its reply must come back with.
+    unsigned begin() { return ++m_latest; }
+    /// The form changed under the asks in flight: their replies are not wanted.
+    void invalidate() { ++m_latest; }
+    bool current(unsigned ticket) const { return ticket == m_latest; }
+
+private:
+    unsigned m_latest{ 0 };
+};
+
 // ── The box of a spatial selection ──────────────────────────────────────────
 
 /// The bounding box of the spatial filters (box and sphere regions) among

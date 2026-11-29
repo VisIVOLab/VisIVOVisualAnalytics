@@ -289,6 +289,7 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
         schedulePlan();
     });
     connect(m_plane, &QComboBox::currentIndexChanged, this, [this]() {
+        m_cameraTicket.invalidate();
         if (m_plane->currentData().toInt() == int(sm::PlaneMode::Camera)) {
             // The earlier read is for a view that may have turned: no plane
             // until the new one arrives.
@@ -318,9 +319,15 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     for (QDoubleSpinBox *box : { m_width.data(), m_height.data(), m_kernelScale.data(),
                                  m_periodLength.data() })
         connect(box, &QDoubleSpinBox::valueChanged, this, &ParticleSmoothDialog::schedulePlan);
-    for (int i = 0; i < 3; ++i)
+    // A camera reply still on its way would overwrite what is typed here now.
+    for (QDoubleSpinBox *box : { m_width.data(), m_height.data() })
+        connect(box, &QDoubleSpinBox::valueChanged, this, [this]() { m_inputTicket.invalidate(); });
+    for (int i = 0; i < 3; ++i) {
         for (QDoubleSpinBox *box : { m_centre[i].data(), m_lo[i].data(), m_hi[i].data() })
             connect(box, &QDoubleSpinBox::valueChanged, this, &ParticleSmoothDialog::schedulePlan);
+        connect(m_centre[i], &QDoubleSpinBox::valueChanged, this,
+                [this]() { m_inputTicket.invalidate(); });
+    }
     for (QSpinBox *box : { m_pixels.data(), m_resolution.data(), m_millions.data() })
         connect(box, &QSpinBox::valueChanged, this, &ParticleSmoothDialog::schedulePlan);
     connect(&m_planWatcher, &QFutureWatcher<sm::Plan>::finished, this,
@@ -485,31 +492,51 @@ void ParticleSmoothDialog::readCamera(bool centreOnly)
         return;
     }
     const QPointer<ParticleSmoothDialog> self(this);
-    m_source.camera([self, centreOnly](const QJsonObject &camera, const QString &error) {
+    // The view answers later (a remote one, after a round trip). Two things
+    // may have changed by then: the plane mode or a newer full read (the
+    // plane's direction is then for another form), and the centre or window
+    // typed meanwhile, or a newer read of either kind (the numbers must not
+    // be overwritten). Only the second keeps the direction of a full read.
+    const unsigned planeTicket = centreOnly ? 0u : m_cameraTicket.begin();
+    const unsigned inputTicket = m_inputTicket.begin();
+    m_source.camera([self, centreOnly, planeTicket, inputTicket](const QJsonObject &camera,
+                                                                const QString &error) {
         if (!self)
+            return;
+        const bool planeWanted = !centreOnly && self->m_cameraTicket.current(planeTicket);
+        const bool inputsWanted = self->m_inputTicket.current(inputTicket);
+        if (!planeWanted && !inputsWanted)
             return;
         const std::optional<sm::CameraPlane> plane = sm::cameraPlane(camera);
         if (!plane) {
-            self->setStatus(error.isEmpty() ? u"The camera could not be read."_s
-                                            : u"The camera could not be read: %1"_s.arg(error));
-            if (!centreOnly)
+            if (inputsWanted)
+                self->setStatus(error.isEmpty() ? u"The camera could not be read."_s
+                                                : u"The camera could not be read: %1"_s.arg(error));
+            if (planeWanted)
                 self->m_camera.reset();
             self->schedulePlan();
             return;
         }
-        for (int i = 0; i < 3; ++i)
-            self->m_centre[i]->setValue(plane->centre[std::size_t(i)]);
-        if (centreOnly) {
-            self->setStatus(u"Centre set to the camera's focal point."_s);
-            return;
+        if (planeWanted)
+            self->m_camera = plane;
+        if (inputsWanted) {
+            for (int i = 0; i < 3; ++i)
+                self->m_centre[i]->setValue(plane->centre[std::size_t(i)]);
+            if (planeWanted) {
+                self->m_width->setValue(roundedSize(plane->size));
+                self->m_height->setValue(roundedSize(plane->size));
+            }
         }
-        self->m_camera = plane;
-        self->m_width->setValue(roundedSize(plane->size));
-        self->m_height->setValue(roundedSize(plane->size));
-        self->setStatus(u"Camera read: the plane faces (%1, %2, %3)."_s
-                                .arg(plane->normal[0], 0, 'f', 3)
-                                .arg(plane->normal[1], 0, 'f', 3)
-                                .arg(plane->normal[2], 0, 'f', 3));
+        if (planeWanted) {
+            self->setStatus(u"Camera read: the plane faces (%1, %2, %3)%4."_s
+                                    .arg(plane->normal[0], 0, 'f', 3)
+                                    .arg(plane->normal[1], 0, 'f', 3)
+                                    .arg(plane->normal[2], 0, 'f', 3)
+                                    .arg(inputsWanted ? QString()
+                                                      : u"; the centre and window are as you set them"_s));
+        } else {
+            self->setStatus(u"Centre set to the camera's focal point."_s);
+        }
         self->schedulePlan();
     });
 }
@@ -627,5 +654,5 @@ void ParticleSmoothDialog::onRunFinished()
         return;
     }
     setStatus(sm::resultSummary(m_runKind, result));
-    emit productReady(result.path);
+    emit productReady(m_source.backendUrl, m_source.backendToken, result.path);
 }

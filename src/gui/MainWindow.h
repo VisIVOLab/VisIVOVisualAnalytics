@@ -496,7 +496,8 @@ private:
     // Q_INVOKABLE for the same reason: a particle window opens the smoothed
     // slice or cube the backend wrote (issue #599) through the open path every
     // product takes (an image window for an image, a cube window for a cube).
-    Q_INVOKABLE void openBackendProduct(const QString &backendPath);
+    Q_INVOKABLE void openBackendProduct(const QString &backendUrl, const QString &backendToken,
+                                        const QString &backendPath);
 
     // Brings the VLKB panel to focus. Re-adds the tab if the user previously
     // closed it. Used by both the Data Hub Quick action and the command

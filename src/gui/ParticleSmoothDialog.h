@@ -73,7 +73,10 @@ public:
 signals:
     /// The product was written on the backend: open it (an image for a slice,
     /// a cube for a cube).
-    void productReady(const QString &backendPath);
+    /// @p backendUrl and @p backendToken name the backend that ran the task (the
+    /// particle window's, whatever Settings says by now): the file is there.
+    void productReady(const QString &backendUrl, const QString &backendToken,
+                      const QString &backendPath);
 
 private:
     visivo::smooth::Kind kind() const;
@@ -98,6 +101,10 @@ private:
     Source m_source;
     /// The camera plane last read: a slice through it uses its normal and up.
     std::optional<visivo::smooth::CameraPlane> m_camera;
+    /// Full camera reads in flight: valid until the plane mode changes. And the
+    /// reads that write the centre and window: valid until those are edited.
+    visivo::smooth::ReplyTicket m_cameraTicket;
+    visivo::smooth::ReplyTicket m_inputTicket;
     bool m_planDirty{ false };
     /// The grid shown for the form as it is fits and the backend accepted it.
     bool m_planOk{ false };

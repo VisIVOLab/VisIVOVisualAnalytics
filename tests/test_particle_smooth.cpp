@@ -458,3 +458,19 @@ void TestParticleSmooth::theRoutesAreTheBackends()
         QVERIFY(visivo::taskCreateKinds().contains(
                 sm::taskRoute(kind).mid(sm::taskRoute(kind).lastIndexOf(u'/') + 1)));
 }
+
+void TestParticleSmooth::aReplyIsUsedOnlyWhileItsAskIsTheLatest()
+{
+    sm::ReplyTicket ticket;
+    const unsigned first = ticket.begin();
+    QVERIFY(ticket.current(first));
+    // A second read overtakes the first: the first's reply, arriving later, is dropped.
+    const unsigned second = ticket.begin();
+    QVERIFY(!ticket.current(first));
+    QVERIFY(ticket.current(second));
+    // An edit under the read in flight (plane, centre, window) drops it too.
+    ticket.invalidate();
+    QVERIFY(!ticket.current(second));
+    // And the next read is wanted again.
+    QVERIFY(ticket.current(ticket.begin()));
+}

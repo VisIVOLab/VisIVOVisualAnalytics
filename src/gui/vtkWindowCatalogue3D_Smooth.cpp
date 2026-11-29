@@ -93,13 +93,17 @@ void vtkWindowCatalogue3D::openSmoothDialog()
     QObject::connect(this, &vtkWindowCatalogue3D::appliedFiltersChanged, dialog,
                      &ParticleSmoothDialog::setFilters);
     // Opened by the main window, as any product is: an image window for a
-    // slice, a cube window for a cube, on whichever backend holds the file.
+    // slice, a cube window for a cube, on the backend that holds the file (the
+    // one this window works with, not the one Settings names by the time the run ends).
     QObject::connect(dialog, &ParticleSmoothDialog::productReady, this,
-                     [](const QString &backendPath) {
+                     [](const QString &backendUrl, const QString &backendToken,
+                        const QString &backendPath) {
                          for (QWidget *w : QApplication::topLevelWidgets()) {
                              if (w->inherits("MainWindow")) {
                                  QMetaObject::invokeMethod(w, "openBackendProduct",
                                                            Qt::QueuedConnection,
+                                                           Q_ARG(QString, backendUrl),
+                                                           Q_ARG(QString, backendToken),
                                                            Q_ARG(QString, backendPath));
                                  return;
                              }

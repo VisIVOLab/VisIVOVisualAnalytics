@@ -37,6 +37,7 @@ private slots:
     void aRefusedPlanSaysWhy();
     void aResultNeedsAFileToOpen();
     void theRoutesAreTheBackends();
+    void aReplyIsUsedOnlyWhileItsAskIsTheLatest();
 };
 
 #endif
