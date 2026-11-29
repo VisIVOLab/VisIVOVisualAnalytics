@@ -67,8 +67,14 @@ def _factor_of(fields, unit: str, physical: dict, stored_units: dict):
         if entry["unit"] != unit:
             return None, f"{f!r} is declared in {entry['unit']}, not the {unit} this total needs."
         found.append(float(entry["factor"]))
-    if len(found) > 1 and not np.allclose(found, found[0], rtol=1e-12):
-        return None, f"The fields {', '.join(fields)} have different physical factors."
+    # Relative test only: allclose's default atol=1e-8 would call the factors
+    # 1e-9, 2e-9 and 3e-9 (a legitimate small unit) equal. The totals use a
+    # single factor for the three axes, so differing ones are refused, with
+    # the factors named; the stored values stay available.
+    if len(found) > 1 and not np.allclose(found, found[0], rtol=1e-12, atol=0.0):
+        listed = ", ".join(f"{f}={float(x)!r}" for f, x in zip(fields, found))
+        return None, (f"The fields {', '.join(fields)} have different physical factors "
+                      f"({listed}), so no single conversion applies to the totals.")
     return found[0], None
 
 
@@ -139,11 +145,25 @@ def selection_totals(chunks: Chunks, *, mass_field: str, vel_fields, energy_fiel
                                       "total is defined.")
     no_vel = missing.get("velocity") or "No velocity fields: this total needs vx, vy, vz."
     no_energy = missing.get("energy") or "No internal-energy field in this dataset."
-    mass_data = None if mass_field else no_mass
-    vel_data = mass_data or (no_vel if not vel_fields else
-                             None if mass_v > 0 else
-                             "No selected row has finite velocities and a positive mass.")
-    energy_data = mass_data or (no_energy if not energy_field else None)
+    # Three answers are kept apart: an empty selection sums to a genuine zero
+    # (``count`` says 0); a non-empty one in which no row could be measured has
+    # no value, and the reason says why; a measured zero is a value.
+    mass_data = (no_mass if not mass_field else
+                 "No selected row has a finite, non-negative mass, so no mass-weighted "
+                 "total can be measured." if selected > 0 and with_mass == 0 else None)
+    no_vel_rows = ("No selected row has finite velocities and a valid mass." if selected > 0
+                   else "The selection is empty: no row has finite velocities and a valid mass.")
+    # Sums (momentum, energies) exist once one row was measured, even at zero
+    # mass; means (centre-of-mass velocity, dispersion) need a positive mass.
+    sum_data = mass_data or (no_vel if not vel_fields else
+                             None if with_vel > 0 else no_vel_rows)
+    vel_data = sum_data or (None if mass_v > 0 else
+                            "The rows with finite velocities have zero total mass: a "
+                            "mass-weighted mean is undefined.")
+    energy_data = mass_data or (
+        no_energy if not energy_field else
+        "No selected row has a finite internal energy >= 0 and a valid mass, so the "
+        "thermal energy cannot be measured." if selected > 0 and with_energy == 0 else None)
     f_mass, mass_unit_why = _factor_of([mass_field], "Msun", physical, stored_units) \
         if mass_field else (None, None)
     f_vel, vel_unit_why = _factor_of(vel_fields, "km/s", physical, stored_units) \
@@ -165,13 +185,13 @@ def selection_totals(chunks: Chunks, *, mass_field: str, vel_fields, energy_fiel
         "centre_of_mass_velocity": _quantity(com, v_unit, f_vel, "km/s", vel_data,
                                              vel_unit_why),
         "momentum": _quantity(momentum, f"{m_unit} {v_unit}", f_momentum, "Msun km/s",
-                              vel_data, both_why),
+                              sum_data, both_why),
         "momentum_magnitude": _quantity(float(np.linalg.norm(momentum)), f"{m_unit} {v_unit}",
-                                        f_momentum, "Msun km/s", vel_data, both_why),
+                                        f_momentum, "Msun km/s", sum_data, both_why),
         "kinetic_energy": _quantity(0.5 * twice_ke, f"{m_unit} ({v_unit})^2", f_kms2, "erg",
-                                    vel_data, both_why),
+                                    sum_data, both_why),
         "kinetic_energy_com_frame": _quantity(0.5 * second, f"{m_unit} ({v_unit})^2", f_kms2,
-                                              "erg", vel_data, both_why),
+                                              "erg", sum_data, both_why),
         "velocity_dispersion_1d": _quantity(
             math.sqrt(second / mass_v / 3.0) if have_v else 0.0, v_unit, f_vel, "km/s",
             vel_data, vel_unit_why),

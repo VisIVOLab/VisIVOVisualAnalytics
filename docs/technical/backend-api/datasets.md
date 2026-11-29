@@ -657,7 +657,21 @@ others is read. A field the request names that the table lacks is refused.
 
 A `value` is `null` when a field it needs has no declared physical factor,
 or one in another unit, or when the factors of the three velocity fields
-differ. `reason` then says what is missing and `stored` is kept. When the
+differ (compared relatively, with no absolute tolerance, so small units such
+as 1e-9, 2e-9 and 3e-9 are different; the reason lists the factors and no
+single conversion is applied). `reason` then says what is missing and
+`stored` is kept.
+
+Three cases are kept apart. An empty selection (`count` 0) has a total mass
+and thermal energy of 0 and no velocity totals. A non-empty selection in
+which no row could be measured has no value at all (`value` and `stored`
+`null`, with the reason): no finite non-negative mass for any mass-weighted
+total, no finite velocities for the velocity totals, no finite internal
+energy >= 0 for `thermal_energy`. A measured zero (valid rows whose energy or
+mass is 0) is a value of 0, with no reason; the centre-of-mass velocity and
+dispersion are `null` when the measured rows have zero total mass. The panel
+and the CSV export show `null` as an empty value with the reason in the note
+column. When the
 field itself is missing (no velocities, no mass, no `u`, as for dark matter),
 `stored` is `null` too. Velocities are the peculiar velocities the reader
 converts to km/s (a cosmological snapshot stores v/√a), so the energies are
