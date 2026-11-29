@@ -1056,12 +1056,18 @@ void vtkWindowCatalogue3D::openCompareQuantitiesPreset()
     // A pane that was unlinked rejoins the group, and takes its camera, filters and selection
     // from a linked pane (the active one when none of the three is), so the message below
     // is true.
+    // One reference for all three: a linked pane of the trio, else any linked pane of the
+    // grid (a fourth one), so the trio agrees with what the group shows.
     vtkWindowCatalogue3D *reference = nullptr;
+    const auto linkedMember = [](const QPointer<vtkWindowCatalogue3D> &w) {
+        return w && w->m_comparisonLinked && !w->m_comparisonGroup.isEmpty();
+    };
     for (const QPointer<vtkWindowCatalogue3D> &w : trio)
-        if (w->m_comparisonLinked && !w->m_comparisonGroup.isEmpty()) {
+        if (!reference && linkedMember(w))
             reference = w;
-            break;
-        }
+    for (const QPointer<vtkWindowCatalogue3D> &w : this->m_paneWindows)
+        if (!reference && linkedMember(w))
+            reference = w;
     if (!reference && !trio.isEmpty()) {
         reference = this->activePaneWindow();
         if (!trio.contains(reference))
@@ -1071,7 +1077,7 @@ void vtkWindowCatalogue3D::openCompareQuantitiesPreset()
     }
     for (const QPointer<vtkWindowCatalogue3D> &w : trio)
         if (w != reference && !w->m_comparisonLinked)
-            w->setComparisonLinked(true);
+            w->setComparisonLinked(true, reference);
     // The four-slot layout shows all three, and applying it also leaves a maximised pane
     // (a count already four is applied too).
     this->setPaneCount(4);

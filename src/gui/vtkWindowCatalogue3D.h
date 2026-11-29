@@ -635,7 +635,9 @@ private:
     ComparisonRepresentation comparisonRepresentation() const;
     void applyComparisonRepresentation(const ComparisonRepresentation &representation);
     void broadcastComparisonRepresentation();
-    void setComparisonLinked(bool linked);
+    /// @p reference: the window a relinking pane adopts when it is a linked member of the
+    /// group (the preset picks one for all its panes); none: the first linked one.
+    void setComparisonLinked(bool linked, vtkWindowCatalogue3D *reference = nullptr);
     void setComparisonRepresentationLinked(bool linked);
     void setupSnapshotTimeline(vtkWindowCatalogue3D *source);
     void updateSnapshotTimelineUi();
