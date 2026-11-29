@@ -3,6 +3,8 @@
 #include "app/ToolTipText.h"
 
 #include <QApplication>
+#include <QAbstractItemView>
+#include <QComboBox>
 #include <QEvent>
 #include <QDebug>
 #include <QFile>
@@ -20,6 +22,8 @@
 #include <QStyleFactory>
 #include <QSvgRenderer>
 #include <QPainter>
+#include <QPointer>
+#include <QStyledItemDelegate>
 #include <QToolButton>
 #include <QWidget>
 
@@ -57,6 +61,58 @@ bool loadBundledFonts()
     }
 
     return ok;
+}
+
+// ── Combo popup: items that cannot be chosen ──────────────────────────────────
+
+namespace {
+
+// Paints through the popup's own delegate (so its row height, padding and
+// selection colours stay those of the other combo boxes) at a low opacity for
+// an item that is not enabled.
+class DimDisabledDelegate : public QStyledItemDelegate
+{
+public:
+    DimDisabledDelegate(QAbstractItemDelegate *inner, QObject *parent)
+        : QStyledItemDelegate(parent), m_inner(inner)
+    {
+    }
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        if (!m_inner) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        const bool off = !(index.flags() & Qt::ItemIsEnabled);
+        if (off) {
+            painter->save();
+            painter->setOpacity(painter->opacity() * 0.4);
+        }
+        m_inner->paint(painter, option, index);
+        if (off)
+            painter->restore();
+    }
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        return m_inner ? m_inner->sizeHint(option, index)
+                       : QStyledItemDelegate::sizeHint(option, index);
+    }
+
+private:
+    // The combo box owns its delegate and may replace it (a style change does).
+    QPointer<QAbstractItemDelegate> m_inner;
+};
+
+} // namespace
+
+void dimDisabledComboItems(QComboBox *combo)
+{
+    if (!combo || !combo->view() || !combo->view()->itemDelegate())
+        return;
+    // Not QComboBox::setItemDelegate: it deletes the delegate it replaces.
+    combo->view()->setItemDelegate(
+            new DimDisabledDelegate(combo->view()->itemDelegate(), combo->view()));
 }
 
 // ── Component factories ───────────────────────────────────────────────────────

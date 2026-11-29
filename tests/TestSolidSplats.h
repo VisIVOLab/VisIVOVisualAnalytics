@@ -21,6 +21,7 @@ private slots:
     void perParticleSplatsKeepTheLightWhateverTheNumberDrawn();
     void perParticleSplatsKeepTheLightOverARangeWiderThanTheWeight();
     void theWeightedShaderRaisesTheAlphaAgain();
+    void adaptiveWidthsAddNoLightToAClumpyCloud();
     void theViewsSayWhatTheyAre();
 };
 

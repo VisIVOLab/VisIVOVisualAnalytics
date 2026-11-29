@@ -6,7 +6,9 @@
 #include <QtTest/QtTest>
 
 #include <array>
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <vector>
 
@@ -248,6 +250,134 @@ void TestSolidSplats::perParticleSplatsKeepTheLightOverARangeWiderThanTheWeight(
     }
     // Unclamped, the widest had 236 times the narrowest's light.
     QVERIFY(lightMax / lightMin < 2.0);
+}
+
+namespace {
+
+// What the splat shader adds up in a float target, as a CPU image: each splat
+// is a Gaussian of sigma = radius, integrated over the pixels (exactly, so a
+// splat narrower than a pixel keeps its light). The one-colour look-up table
+// of keepSplatWeights gives every row the same colour with alpha 1, so a
+// pixel's light is the sum of the peaks and the colour changes nothing.
+struct SplatImage {
+    int size;
+    std::vector<double> light;
+    explicit SplatImage(int n) : size(n), light(std::size_t(n) * std::size_t(n), 0.0) {}
+
+    void add(double x, double y, double radius, double peak)
+    {
+        const double px = 1.0 / size;   // the box is the unit square
+        const auto first = [&](double c) {
+            return std::max(0, int(std::floor((c - 4.0 * radius) / px)));
+        };
+        const auto last = [&](double c) {
+            return std::min(size - 1, int(std::floor((c + 4.0 * radius) / px)));
+        };
+        const double s = radius * std::sqrt(2.0);
+        const auto cell = [&](double c, int i) {
+            return 0.5 * (std::erf(((i + 1) * px - c) / s) - std::erf((i * px - c) / s));
+        };
+        // A splat's light is peak * 2 pi r^2; the cells hold their fractions of it.
+        const double total = peak * 2.0 * M_PI * radius * radius / (px * px);
+        for (int j = first(y); j <= last(y); ++j)
+            for (int i = first(x); i <= last(x); ++i)
+                light[std::size_t(j) * std::size_t(size) + std::size_t(i)] +=
+                        total * cell(x, i) * cell(y, j);
+    }
+    double sum() const
+    {
+        double s = 0.0;
+        for (const double v : light)
+            s += v;
+        return s;
+    }
+    double peak() const { return *std::max_element(light.begin(), light.end()); }
+    std::size_t above(double level) const
+    {
+        return std::size_t(std::count_if(light.begin(), light.end(),
+                                         [level](double v) { return v > level; }));
+    }
+};
+
+} // namespace
+
+void TestSolidSplats::adaptiveWidthsAddNoLightToAClumpyCloud()
+{
+    using namespace ParticleSplatDefaults;
+    // A clumpy cloud: 60 % of the particles in six tight clumps, the rest
+    // spread through the box (a deterministic generator).
+    std::uint64_t state = 12345;
+    const auto uniform01 = [&state]() {
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        return double(state >> 11) / double(1ULL << 53);
+    };
+    const auto normal = [&uniform01]() {
+        return std::sqrt(-2.0 * std::log(1.0 - uniform01())) * std::cos(2.0 * M_PI * uniform01());
+    };
+    constexpr int kRows = 3000;
+    std::vector<std::array<double, 3>> pos(kRows);
+    std::array<std::array<double, 3>, 6> centres{};
+    for (auto &c : centres)
+        c = { 0.15 + 0.7 * uniform01(), 0.15 + 0.7 * uniform01(), 0.15 + 0.7 * uniform01() };
+    for (int i = 0; i < kRows; ++i) {
+        if (i % 5 < 3) {
+            const auto &c = centres[std::size_t(i % 6)];
+            pos[std::size_t(i)] = { c[0] + 0.01 * normal(), c[1] + 0.01 * normal(),
+                                    c[2] + 0.01 * normal() };
+        } else {
+            pos[std::size_t(i)] = { uniform01(), uniform01(), uniform01() };
+        }
+    }
+    // The ray-traced width: half the distance to the 32nd nearest particle.
+    std::vector<float> lengths(kRows);
+    std::vector<double> d2;
+    for (int i = 0; i < kRows; ++i) {
+        d2.clear();
+        for (int j = 0; j < kRows; ++j) {
+            if (j == i)
+                continue;
+            double s = 0.0;
+            for (std::size_t k = 0; k < 3; ++k) {
+                const double d = pos[std::size_t(i)][k] - pos[std::size_t(j)][k];
+                s += d * d;
+            }
+            d2.push_back(s);
+        }
+        const auto nth = d2.begin() + (kDefaultNeighbours - 1);
+        std::nth_element(d2.begin(), nth, d2.end());
+        lengths[std::size_t(i)] = float(0.5 * std::sqrt(*nth));
+    }
+
+    const double box[6] = { 0.0, 1.0, 0.0, 1.0, 0.0, 1.0 };
+    // The slider's default for splats (size 0.75), and slider 100 (size 3: the
+    // ray-traced widths).
+    for (const double size : { 0.75, 3.0 }) {
+        const SplatStyle style = splatStyle(box, kRows, size);
+        const AdaptiveSplats a = adaptiveSplats(lengths, style.radius, size, double(kRows),
+                                                double(kRows));
+        SplatImage flat(256), adaptive(256);
+        for (int i = 0; i < kRows; ++i) {
+            const auto &p = pos[std::size_t(i)];
+            flat.add(p[0], p[1], style.radius, style.gain);
+            // What the weighted shader draws; VTK keeps the alpha's 8-bit step.
+            const double steps = std::floor(double(a.alpha[std::size_t(i)]) * 255.0);
+            const double peak = style.gain * a.scale * std::pow(steps / 255.0, kWeightPower);
+            adaptive.add(p[0], p[1], double(a.radius[std::size_t(i)]), peak);
+        }
+        const double ratio = adaptive.sum() / flat.sum();
+        // For the report: the widths concentrate a clump's light where the
+        // uniform splat spreads it, so the peak rises, the total does not.
+        qInfo().noquote() << QStringLiteral(
+                "size %1: total light adaptive/uniform %2, peak %3 vs %4, pixels above 1: %5 vs %6 "
+                "of %7")
+                                     .arg(size).arg(ratio, 0, 'f', 4)
+                                     .arg(adaptive.peak(), 0, 'g', 4).arg(flat.peak(), 0, 'g', 4)
+                                     .arg(adaptive.above(1.0)).arg(flat.above(1.0))
+                                     .arg(flat.light.size());
+        // Every splat keeps the light of a uniform one (issue #457), whatever
+        // the widths: the totals differ by the 8-bit weight's steps only.
+        QVERIFY2(std::abs(ratio - 1.0) < 0.05, qPrintable(QString::number(ratio)));
+    }
 }
 
 void TestSolidSplats::theWeightedShaderRaisesTheAlphaAgain()

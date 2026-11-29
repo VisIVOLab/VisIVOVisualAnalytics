@@ -859,7 +859,6 @@ private:
     // ray-traced view sizes its Gaussians, from the backend's widths of every
     // row of the table (/v1/particle_render/lengths), × the size slider.
     QPointer<QComboBox> m_splatWidthCombo;
-    QPointer<QWidget> m_splatWidthDetail;   ///< N and the periodic box, under the choice
     QPointer<QSpinBox> m_splatNeighbours;
     QPointer<QCheckBox> m_splatPeriodic;
     ParticleSplatDefaults::SplatWidth m_splatWidth{ ParticleSplatDefaults::SplatWidth::Uniform };

@@ -117,6 +117,12 @@ that limit, a little wider than it is, because the splat's weight has 8 bits
 of range. Each
 splat carries the light of a uniform splat, so a pixel's brightness stays the
 projected number of particles whatever their widths or how many are drawn. The
+total light is the same as with *Uniform*, but adaptive widths follow the
+clumps: the light of a dense clump falls on fewer pixels, so its core is
+brighter, and may saturate, where *Uniform* spread it out. A larger size slider
+widens the splats and brings it back down. A choice the table cannot give
+(*Smoothing length* without an HSML column, or a table not open on the backend)
+is greyed in the list, with the reason in its tooltip. The
 choice needs the table to be open on the backend (the widths are worked out
 there, by the code that sizes the ray-traced view); it is also what *Remote
 (GPU on backend)* draws, and it follows the panes' *Match rendering*.

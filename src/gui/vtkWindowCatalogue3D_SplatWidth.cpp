@@ -109,11 +109,13 @@ void vtkWindowCatalogue3D::updateSplatWidthControls()
     }
     if (this->m_encForm) {
         this->m_encForm->setRowVisible(this->m_splatWidthCombo, splats);
-        this->m_encForm->setRowVisible(this->m_splatWidthDetail,
-                                       splats && this->m_splatWidth == PSD::SplatWidth::Neighbours);
+        const bool neighbours = splats && this->m_splatWidth == PSD::SplatWidth::Neighbours;
+        this->m_encForm->setRowVisible(this->m_splatNeighbours, neighbours);
+        // The box's period is only known for a snapshot that carries it.
+        this->m_encForm->setRowVisible(
+                this->m_splatPeriodic,
+                neighbours && visivo::periodicBoxKnown(this->m_snapshotMetadata));
     }
-    if (this->m_splatPeriodic)
-        this->m_splatPeriodic->setVisible(visivo::periodicBoxKnown(this->m_snapshotMetadata));
 }
 
 void vtkWindowCatalogue3D::setSplatWidth(PSD::SplatWidth width)

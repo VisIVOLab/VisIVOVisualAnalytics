@@ -394,6 +394,8 @@ void vtkWindowCatalogue3D::buildControlPages()
         this->m_splatWidthCombo->addItem(u"Uniform"_s, u"uniform"_s);
         this->m_splatWidthCombo->addItem(u"Smoothing length"_s, u"smoothing_length"_s);
         this->m_splatWidthCombo->addItem(u"From neighbours"_s, u"neighbours"_s);
+        // A choice the table cannot give is disabled; the popup shows it dimmed.
+        VisivoTheme::dimDisabledComboItems(this->m_splatWidthCombo);
         this->m_splatWidthCombo->setToolTip(
                 u"How wide each splat is. All three are a visual smoothing (a Gaussian drawn for "
                 u"the eye): the brightness is not a measurement.\n"
@@ -406,26 +408,27 @@ void vtkWindowCatalogue3D::buildControlPages()
                 u"For an SPH reconstruction (kernel, physical units) use a projected map with "
                 u"Size = HSML in the ray-traced view."_s);
         encForm->addRow(u"Splat width"_s, this->m_splatWidthCombo);
-        this->m_splatWidthDetail = new QWidget(encCard);
-        auto *detailRow = new QHBoxLayout(this->m_splatWidthDetail);
-        detailRow->setContentsMargins(0, 0, 0, 0);
-        this->m_splatNeighbours = new QSpinBox(this->m_splatWidthDetail);
+        // N and the periodic box each get a row of the form, as the other
+        // controls: side by side they did not fit the sidebar, and the spin
+        // box lost its arrows. The themed spin box pads 10 px a side and keeps
+        // 18 px for the arrows, so it has a width of its own.
+        this->m_splatNeighbours = new QSpinBox(encCard);
         this->m_splatNeighbours->setRange(1, 512);
         this->m_splatNeighbours->setValue(ParticleSplatDefaults::kDefaultNeighbours);
-        this->m_splatNeighbours->setPrefix(u"N = "_s);
+        this->m_splatNeighbours->setMinimumWidth(84);
         this->m_splatNeighbours->setToolTip(u"Each splat's width is half the distance to its "
                                             u"N-th nearest particle, as in the ray-traced view."_s);
-        this->m_splatPeriodic = new QCheckBox(u"Periodic box"_s, this->m_splatWidthDetail);
+        this->m_splatPeriodic = new QCheckBox(u"Periodic box"_s, encCard);
         this->m_splatPeriodic->setChecked(true);
         this->m_splatPeriodic->setToolTip(
                 u"Particles near a face of the simulation box find their neighbours across it "
                 u"(the box's own period). Off: the faces are edges, and the particles there get "
                 u"wider splats."_s);
-        detailRow->addWidget(this->m_splatNeighbours);
-        detailRow->addWidget(this->m_splatPeriodic);
-        encForm->addRow(QString(), this->m_splatWidthDetail);
+        encForm->addRow(u"Neighbours"_s, this->m_splatNeighbours);
+        encForm->addRow(QString(), this->m_splatPeriodic);
         encForm->setRowVisible(this->m_splatWidthCombo, false);   // splats only
-        encForm->setRowVisible(this->m_splatWidthDetail, false);
+        encForm->setRowVisible(this->m_splatNeighbours, false);
+        encForm->setRowVisible(this->m_splatPeriodic, false);
         QObject::connect(this->m_splatWidthCombo, &QComboBox::currentIndexChanged, this, [this](int) {
             this->setSplatWidth(ParticleSplatDefaults::splatWidthFromKey(
                     this->m_splatWidthCombo->currentData().toString().toStdString()));
