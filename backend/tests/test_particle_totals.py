@@ -202,3 +202,74 @@ def test_a_run_stops_between_two_chunks():
     with pytest.raises(ProfileCancelled):
         selection_totals(chunks, mass_field="mass", vel_fields=VEL, energy_field="u",
                          stored_units=STORED, physical=PHYSICAL, stop=stop)
+
+
+def _all_invalid(**over):
+    table = {"mass": np.array([1.0, 2.0, 3.0]), "vx": np.array([1.0, 0.0, -1.0]),
+             "vy": np.zeros(3), "vz": np.zeros(3), "u": np.full(3, np.nan)}
+    table.update(over)
+    return table
+
+
+def test_a_selection_with_no_valid_internal_energy_has_no_thermal_energy_not_zero():
+    out = _totals(_all_invalid())
+    q = out["quantities"]["thermal_energy"]
+    assert out["rows"]["selected"] == 3 and out["rows"]["with_energy"] == 0
+    assert q["value"] is None and q["stored"] is None
+    assert "internal energy" in q["reason"]
+    # The other totals are not affected.
+    assert out["quantities"]["mass"]["value"] == 6e10
+    assert out["quantities"]["kinetic_energy"]["value"] is not None
+
+
+def test_a_selection_with_no_valid_mass_has_no_mass_weighted_total_not_zero():
+    out = _totals(_all_invalid(mass=np.array([np.nan, -1.0, np.nan]), u=np.ones(3)))
+    for name, quantity in out["quantities"].items():
+        assert quantity["value"] is None and quantity["stored"] is None, name
+        assert "finite, non-negative mass" in quantity["reason"], name
+    assert out["count"] == 3 and out["rows"]["with_mass"] == 0
+
+
+def test_a_measured_zero_is_a_value_and_an_empty_selection_is_a_zero_with_count_zero():
+    # Valid rows whose energy is exactly 0: measured zero, not unavailable.
+    out = _totals(_all_invalid(u=np.zeros(3)))
+    q = out["quantities"]["thermal_energy"]
+    assert q["value"] == 0.0 and q["stored"]["value"] == 0.0 and q["reason"] is None
+    # Valid rows whose masses are all 0: mass and sums are measured zeros, the
+    # mean velocity is undefined and says so.
+    out = _totals(_all_invalid(mass=np.zeros(3), u=np.ones(3)))
+    assert out["quantities"]["mass"]["value"] == 0.0
+    assert out["quantities"]["momentum"]["value"] == [0.0, 0.0, 0.0]
+    assert out["quantities"]["thermal_energy"]["value"] == 0.0
+    assert out["quantities"]["centre_of_mass_velocity"]["value"] is None
+    assert "zero total mass" in out["quantities"]["centre_of_mass_velocity"]["reason"]
+    # An empty selection: count 0, mass 0.
+    empty = {k: np.empty(0) for k in ("mass", "vx", "vy", "vz", "u")}
+    out = selection_totals(lambda: iter([(empty, 1.0)]), mass_field="mass", vel_fields=VEL,
+                           energy_field="u", stored_units=STORED, physical=PHYSICAL)
+    assert out["count"] == 0 and out["quantities"]["mass"]["value"] == 0.0
+    assert "empty" in out["quantities"]["momentum"]["reason"]
+
+
+def test_small_different_velocity_factors_are_not_taken_for_equal():
+    """1e-9, 2e-9, 3e-9 passed np.allclose's default atol=1e-8."""
+    tiny = dict(PHYSICAL, vx={"factor": 1e-9, "unit": "km/s"},
+                vy={"factor": 2e-9, "unit": "km/s"}, vz={"factor": 3e-9, "unit": "km/s"})
+    q = _totals(_small(), physical=tiny)["quantities"]
+    for name in ("centre_of_mass_velocity", "momentum", "momentum_magnitude",
+                 "kinetic_energy", "kinetic_energy_com_frame", "velocity_dispersion_1d"):
+        assert q[name]["value"] is None, name
+        assert "different physical factors" in q[name]["reason"], name
+        assert "vy=2e-09" in q[name]["reason"], name
+        assert q[name]["stored"]["value"] is not None, name
+    assert q["mass"]["value"] == 6e10 and q["thermal_energy"]["value"] is not None
+
+
+def test_equal_small_velocity_factors_convert_and_rounding_noise_is_tolerated():
+    for fx in (1e-9, 1e-9 * (1 + 1e-14)):
+        same = dict(PHYSICAL, vx={"factor": fx, "unit": "km/s"},
+                    vy={"factor": 1e-9, "unit": "km/s"}, vz={"factor": 1e-9, "unit": "km/s"})
+        q = _totals(_small(), physical=same)["quantities"]
+        np.testing.assert_allclose(q["centre_of_mass_velocity"]["value"],
+                                   1e-9 * np.array([-2.0, 4.0, 9.0]) / 6.0, rtol=1e-12)
+        assert q["momentum"]["reason"] is None
