@@ -401,6 +401,8 @@ async def create_snapshot_crop_task(
     if not await acquire_task_slot(session):
         raise task_slot_busy_error()
 
+    written = {"path": ""}      # the file this task's copy is written to
+
     def compute(progress, stop):
         # The name is claimed only when something is written, so a refused or
         # plan-only request leaves nothing in the workspace listing.
@@ -414,6 +416,7 @@ async def create_snapshot_crop_task(
             if not name.lower().endswith((".hdf5", ".h5")):
                 name += ".hdf5"     # make_workspace_path would say .fits
             path = str(make_workspace_path(name, reserve=True))
+            written["path"] = path
         try:
             result = _run_snapshot_crop(session, request, path, _monotonic(progress), stop)
         except BaseException:
@@ -428,8 +431,16 @@ async def create_snapshot_crop_task(
                 Path(path).unlink()
         return result
 
+    def discard(result) -> None:
+        # The task was cancelled while the copy was finishing: the client
+        # will not fetch it, so it does not stay in the workspace.
+        if written["path"] and getattr(result, "workspace_filename", ""):
+            with suppress(OSError):
+                Path(written["path"]).unlink()
+
     return _task(session, token, "snapshot_crop", compute,
-                 lambda error: SnapshotCropResponse(valid=False, error=error))
+                 lambda error: SnapshotCropResponse(valid=False, error=error),
+                 discard=discard)
 
 
 @router.delete("/v1/exports/{filename}",

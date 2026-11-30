@@ -731,3 +731,42 @@ async def test_a_reduced_crop_reads_complete(client, auth_headers, tmp_path):
     _age([out])
     s = ss.snapshot_state(out, abandoned_s=600)
     assert s.state == ss.COMPLETE, s.reason
+
+
+@pytest.mark.asyncio
+async def test_a_result_finished_after_the_cancel_is_discarded():
+    """The cancel reaches a worker only through its stop flag, set when the
+    runner next runs: a worker already past its last check finishes anyway.
+    What it produced is handed to ``discard`` (the crop's file goes), however
+    the two interleave (issue #601)."""
+    import threading
+    from types import SimpleNamespace
+    from app.routers import particle_profiles as ppr
+    from app.tasks import TASKS
+
+    release = threading.Event()
+    seen = {}
+
+    def compute(progress, stop):
+        release.wait(5)                     # past the last stop check
+        seen["stop_when_done"] = stop.is_set()
+        return SimpleNamespace(model_dump=lambda: {"valid": True}, name="product")
+
+    class _Session:
+        def release_task_slot(self):
+            pass
+
+    discarded = []
+    created = ppr._task(_Session(), "tok", "snapshot_crop", compute,
+                        lambda error: SimpleNamespace(model_dump=lambda: {}),
+                        discard=lambda result: discarded.append(result.name))
+    await asyncio.sleep(0.05)
+    assert TASKS.cancel(created.task_id)
+    await asyncio.sleep(0)                  # the runner may or may not have run yet
+    release.set()
+    for _ in range(200):
+        if discarded:
+            break
+        await asyncio.sleep(0.01)
+    assert discarded == ["product"]
+    assert TASKS.peek(created.task_id).status == "cancelled"
