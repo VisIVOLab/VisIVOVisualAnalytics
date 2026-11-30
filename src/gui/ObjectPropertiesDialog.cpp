@@ -1383,6 +1383,8 @@ void ObjectPropertiesDialog::savePng()
     if (!self)
         return;
     const QString path = savePathWithSuffix(this, picked, u"png"_s);
+    if (!self)   // the overwrite question is modal too
+        return;
     if (!path.isEmpty() && m_plot && !m_plot->savePng(path, 1600, 1000, 1.0, -1))
         QMessageBox::warning(this, u"Save the plot"_s,
                              u"The PNG could not be written to %1."_s.arg(path));
@@ -1399,6 +1401,8 @@ void ObjectPropertiesDialog::savePdf()
     if (!self)
         return;
     const QString path = savePathWithSuffix(this, picked, u"pdf"_s);
+    if (!self)   // the overwrite question is modal too
+        return;
     if (path.isEmpty() || !m_plot)
         return;
     if (!m_plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
@@ -1424,6 +1428,8 @@ void ObjectPropertiesDialog::saveTable(const QString &format)
     if (!self)
         return;
     const QString path = savePathWithSuffix(this, picked, format);
+    if (!self)   // the overwrite question is modal too
+        return;
     if (path.isEmpty() || m_running)
         return;
     if (!written || generation != m_generation) {
