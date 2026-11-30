@@ -518,6 +518,11 @@ bool BackendClient::downloadExport(const QString &filename,
                 .arg(localPath).arg(written).arg(payload.size());
         return false;
     }
+    if (abort && abort->load()) {       // cancelled while writing
+        out.cancelWriting();
+        error = QStringLiteral("cancelled");
+        return false;
+    }
     if (!out.commit()) {
         error = QStringLiteral("Could not write '%1': %2").arg(localPath, out.errorString());
         return false;
