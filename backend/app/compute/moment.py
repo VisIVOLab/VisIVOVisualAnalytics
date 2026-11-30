@@ -190,6 +190,11 @@ class _FitsCubeSource:
         if raw is not None and raw.shape[1:] == self.shape[1:]:
             z0, z1, y0, y1, x0, x1 = box
             block = raw.read(self.z0 + z0, self.z0 + z1, y0, y1)
+            if (self.dtype.kind == "f" and block.dtype.kind == "f"
+                    and block.dtype.newbyteorder("=") != self.dtype.newbyteorder("=")):
+                # A scaled integer cube is declared float32 (fits_dataset.ScaledArray)
+                # where astropy's scaling of 32-bit integers is float64.
+                block = block.astype(self.dtype)
             return block if (x0, x1) == (0, self.shape[2]) else np.array(block[:, :, x0:x1])
         cube = _mapped_cube(self.path, self.hdu_index, self.signature)
         view = cube[self.z0 : self.z0 + self.shape[0]]
@@ -213,6 +218,7 @@ def _mapped_cube(path: str, hdu_index: int, signature: tuple[int, int]) -> np.nd
     """
     from astropy.io import fits as _fits  # noqa: PLC0415
 
+    from ..fits_dataset import ScaledArray, fits_scaling  # noqa: PLC0415
     from ..volume_source import field_file, is_field_ref, raw_field  # noqa: PLC0415
 
     want = (int(signature[0]), int(signature[1]))
@@ -237,8 +243,17 @@ def _mapped_cube(path: str, hdu_index: int, signature: tuple[int, int]) -> np.nd
                 st = _os.fstat(fh.fileno())
                 if (int(st.st_size), int(st.st_mtime_ns)) != want:
                     raise RuntimeError(f"{path} changed while a moment was being computed.")
-                hdul = _fits.open(fh, memmap=True, mode="readonly")
-                data = ScientificFitsDataset.squeeze_to_3d(hdul[hdu_index].data)
+                # Headers only (nothing is mapped): a scaled-integer file is
+                # mapped as stored and read through ScaledArray (issue #574).
+                head = _fits.open(fh, memmap=False, mode="readonly", lazy_load_hdus=True)[hdu_index]
+                scaled = (not isinstance(head, _fits.CompImageHDU)
+                          and fits_scaling(head.header) is not None)
+                fh.seek(0)
+                hdul = _fits.open(fh, memmap=True, mode="readonly", do_not_scale_image_data=scaled)
+                stored = hdul[hdu_index].data
+                if scaled:
+                    stored = ScaledArray(stored, fits_scaling(hdul[hdu_index].header))
+                data = ScientificFitsDataset.squeeze_to_3d(stored)
             except BaseException:
                 fh.close()
                 raise
@@ -387,6 +402,8 @@ def _raw_cube_of(fh, field, hdu_index: int, size: int) -> "_RawCube | None":
     ``volume_source.RawField`` of a field reference, else None (a FITS file)."""
     from astropy.io import fits as _fits  # noqa: PLC0415
 
+    from ..fits_dataset import fits_scaling  # noqa: PLC0415
+
     if field is not None:
         # A raw field (a VBT volume's field, a PLUTO variable): raw samples
         # at their offset, no header.
@@ -412,7 +429,7 @@ def _raw_cube_of(fh, field, hdu_index: int, size: int) -> "_RawCube | None":
     if offset + nz * ny * nx * dtype.itemsize > size:
         return None         # a truncated file: the memory map says why
     # astropy's own test for "the samples are the values" (_scale_data).
-    plain = hdu._orig_bzero == 0 and hdu._orig_bscale == 1 and hdu._blank is None
+    plain = fits_scaling(hdu.header) is None
     return _RawCube(fh, offset, dtype, shape3, None if plain else hdu._scale_data,
                     keep=hdul)
 

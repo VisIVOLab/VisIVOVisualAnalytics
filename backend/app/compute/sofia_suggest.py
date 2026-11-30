@@ -362,7 +362,7 @@ def _open_stored(ds):
     are read and the scaling and the blanking applied to the sampled planes
     only. (A tile-compressed cube lives in an extension, which SoFiA-2 does
     not read, and is refused before this.)"""
-    from ..fits_dataset import _open_fits  # noqa: PLC0415
+    from ..fits_dataset import _open_fits, apply_scaling, fits_scaling  # noqa: PLC0415
 
     hdul = _open_fits(ds.path, memmap=True, mode="readonly", do_not_scale_image_data=True)
     # A gzip/bzip2/zip file cannot be memory-mapped: ``.data`` would inflate
@@ -382,20 +382,10 @@ def _open_stored(ds):
     if stored is None or not shape:
         hdul.close()
         raise SuggestRefused("The file holds no image data.")
-    header = hdu.header
-    bscale = float(header.get("BSCALE", 1.0) or 1.0)
-    bzero = float(header.get("BZERO", 0.0) or 0.0)
-    blank = header.get("BLANK") if int(header.get("BITPIX", -32)) > 0 else None
+    scaling = fits_scaling(hdu.header)
 
     def values(stored: np.ndarray) -> np.ndarray:
-        stored = np.asarray(stored)
-        out = stored.astype(np.float64) if (bscale != 1.0 or bzero != 0.0) else stored.astype(np.float32)
-        if bscale != 1.0 or bzero != 0.0:
-            out = out * bscale + bzero
-        out = out.astype(np.float32, copy=False)
-        if blank is not None:
-            out[stored == blank] = np.nan
-        return out
+        return apply_scaling(stored, scaling)
 
     return hdul, stored, shape, values
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -289,6 +290,163 @@ def _refuse_truncated(path: str) -> None:
         check_not_truncated(path)
 
 
+# ── Scaled integers (BSCALE / BZERO / BLANK, issue #574) ─────────────────────
+# Astropy refuses to scale the data of a file opened with an explicit
+# ``memmap=True`` ("Cannot load a memory-mapped image: BZERO/BSCALE/BLANK header
+# keywords present"), and ``memmap=False`` reads the whole cube. GILDAS and
+# other pipelines write scaled integers (BITPIX 16/32), so the one place that
+# opens a cube for reading (``open_image_data``) keeps the stored integers
+# memory-mapped and hands back a :class:`ScaledArray`, which scales and blanks
+# what is read. An unscaled file takes the path it always had.
+
+#: (BSCALE, BZERO, BLANK) of a stored image; BLANK is None for float data.
+Scaling = tuple[float, float, "int | None"]
+
+
+def fits_scaling(header) -> Scaling | None:
+    """What turns the stored samples of an image HDU into its values, read from
+    its header; None when the samples are the values (no BSCALE/BZERO, and no
+    BLANK on integers), the case that is read exactly as it is stored.
+    BZERO = 2**(bits - 1) on signed integers is the unsigned convention."""
+    bscale = float(header.get("BSCALE", 1.0) or 1.0)
+    bzero = float(header.get("BZERO", 0.0) or 0.0)
+    blank = header.get("BLANK") if int(header.get("BITPIX", -32)) > 0 else None
+    blank = None if blank is None else int(blank)
+    if bscale == 1.0 and bzero == 0.0 and blank is None:
+        return None
+    return bscale, bzero, blank
+
+
+#: The keywords that describe how samples are stored: not those of values.
+SCALING_KEYS = ("BSCALE", "BZERO", "BLANK")
+
+
+def apply_scaling(raw, scaling: Scaling | None, dtype=np.float32) -> np.ndarray:
+    """The values of stored samples ``raw`` as ``dtype`` (float32 by default):
+    BLANK samples are NaN (decided on the stored value, before the scaling),
+    the rest ``BZERO + BSCALE * raw``, computed in double precision. A scalar
+    in, a scalar out."""
+    raw = np.asarray(raw)
+    if scaling is None:
+        return raw.astype(dtype, copy=False)
+    bscale, bzero, blank = scaling
+    if (raw.dtype.kind == "i" and bscale == 1.0
+            and bzero == float(2 ** (8 * raw.dtype.itemsize - 1))):
+        # Unsigned data stored as signed (BZERO = 2**(bits-1)): restore it
+        # with integer arithmetic, exact at every width, uint64 included.
+        native = raw.dtype.newbyteorder("=")
+        unsigned = native.str.replace("i", "u")
+        values = raw.astype(native, copy=False).view(unsigned) \
+            ^ np.array(1 << (8 * raw.dtype.itemsize - 1), dtype=unsigned)
+        # Straight to the result: through float64 a uint64 would be rounded
+        # twice on its way to float32.
+        out = values.astype(dtype)
+    else:
+        out = np.array(raw, dtype=np.float64)     # a copy: scaled in place
+        if bscale != 1.0:
+            out *= bscale
+        if bzero != 0.0:
+            out += bzero
+        out = out.astype(dtype, copy=False)
+    if blank is not None and raw.dtype.kind in "iu":
+        out = np.asarray(out)
+        out[raw == blank] = np.nan
+    return out[()] if out.ndim == 0 else out
+
+
+class ScaledArray:
+    """A stored integer (or scaled float) image, read as its values.
+
+    ``raw`` is the memory-mapped array as stored; every read through
+    ``__getitem__`` or ``np.asarray`` goes to ``raw`` first and scales only
+    what it returns (NaN where the stored value is BLANK, float32; float64 for
+    float64 data), so a cube larger than memory is read slab by slab. The
+    indexing is numpy's own (``raw[index]``), basic or advanced. :meth:`view`
+    is the lazy form for a basic index: another ``ScaledArray``, nothing read.
+    """
+
+    def __init__(self, raw, scaling: Scaling, dtype=None) -> None:
+        self.raw = raw
+        self.scaling = scaling
+        self.dtype = np.dtype(dtype) if dtype is not None else (
+            np.dtype(np.float64) if np.dtype(raw.dtype).itemsize == 8
+            and np.dtype(raw.dtype).kind == "f" else np.dtype(np.float32))
+
+    shape = property(lambda self: tuple(self.raw.shape))
+    ndim = property(lambda self: self.raw.ndim)
+    size = property(lambda self: int(self.raw.size))
+
+    def __len__(self) -> int:
+        return len(self.raw)
+
+    def __getitem__(self, index):
+        return apply_scaling(self.raw[index], self.scaling, self.dtype)
+
+    def __array__(self, dtype=None, copy=None):
+        out = apply_scaling(self.raw, self.scaling, self.dtype)
+        return out if dtype is None else out.astype(dtype, copy=False)
+
+    def view(self, index) -> "ScaledArray":
+        """The part of the array ``index`` (a basic index) selects, still
+        lazy: no sample is read."""
+        return ScaledArray(self.raw[index], self.scaling, self.dtype)
+
+    def squeeze(self, axis=None) -> "ScaledArray":
+        """``np.squeeze`` of the array, still lazy (what ``np.squeeze(a)`` calls)."""
+        return ScaledArray(np.squeeze(self.raw, axis=axis), self.scaling, self.dtype)
+
+    def __repr__(self) -> str:
+        return f"ScaledArray(shape={self.shape}, stored={self.raw.dtype}, scaling={self.scaling})"
+
+
+def lazy_index(array, index):
+    """``array[index]`` for a basic ``index`` as a view: on a
+    :class:`ScaledArray` another ScaledArray (nothing is read, where its
+    ``[]`` scales at once), on a memory map numpy's own."""
+    return array.view(index) if isinstance(array, ScaledArray) else array[index]
+
+
+def open_image_data(path, hdu_index=None, opener=None):
+    """``(hdul, data)``: the image of ``path`` (HDU ``hdu_index``: an index, a
+    function of the HDU list returning one, or None for the first image HDU),
+    memory-mapped, for the caller to close ``hdul``. For
+    a file whose samples are not the values (:func:`fits_scaling`) the data is
+    a :class:`ScaledArray` over the stored samples; anything else is astropy's
+    own memory map, as before. ``data`` is None for an HDU with no image.
+    ``opener`` (default ``fits.open``) opens the file: a VBT field or a
+    PLUTO variable too (``volume_source.open_fits``)."""
+    opener = opener or fits.open
+    hdul = opener(path, memmap=True, mode="readonly")
+    try:
+        index = (image_hdu_index(hdul) if hdu_index is None
+                 else hdu_index(hdul) if callable(hdu_index) else int(hdu_index))
+        hdu = hdul[index]
+        # A tile-compressed image is scaled by its decompression (ZSCALE).
+        scaling = None if isinstance(hdu, fits.CompImageHDU) else fits_scaling(hdu.header)
+        if scaling is not None:
+            hdul.close()
+            hdul = opener(path, memmap=True, mode="readonly", do_not_scale_image_data=True)
+            hdu = hdul[index]
+        data = hdu.data
+        if data is not None and scaling is not None:
+            data = ScaledArray(data, scaling)
+    except BaseException:
+        hdul.close()
+        raise
+    return hdul, data
+
+
+@contextlib.contextmanager
+def image_data(path, hdu_index=None, opener=None):
+    """:func:`open_image_data` as a ``with`` block yielding ``(hdul, data)``,
+    closing ``hdul`` on the way out."""
+    hdul, data = open_image_data(path, hdu_index, opener=opener)
+    try:
+        yield hdul, data
+    finally:
+        hdul.close()
+
+
 class ScientificFitsDataset:
     """
     Minimal backend-side scientific FITS dataset helper.
@@ -512,8 +670,9 @@ class ScientificFitsDataset:
         )
 
     def open_memmap(self):
-        hdul = _open_fits(self.path, memmap=True, mode="readonly")
-        data = hdul[self.hdu_index].data
+        """``(hdul, data)``: the image memory-mapped (``open_image_data``: a
+        scaled-integer file gives a :class:`ScaledArray`, issue #574)."""
+        hdul, data = open_image_data(self.path, self.hdu_index, opener=_open_fits)
         if data is None:
             hdul.close()
             raise ValueError("FITS file contains no image data.")
@@ -524,6 +683,9 @@ class ScientificFitsDataset:
         """The cube of ``data``: the axes :func:`cube_axes` picks, as a view
         (nothing is read from a memory map). Fewer than three dimensions for
         an image."""
+        if isinstance(data, ScaledArray):
+            return ScaledArray(ScientificFitsDataset.squeeze_to_3d(data.raw), data.scaling,
+                               data.dtype)
         arr = np.asarray(data)
         axes = cube_axes(arr.shape)
         if not axes:

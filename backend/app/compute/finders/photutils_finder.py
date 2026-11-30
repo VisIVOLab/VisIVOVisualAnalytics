@@ -71,6 +71,7 @@ def segment(path: str, out_dir: Path, params: dict[str, Any]) -> dict[str, Any]:
     from astropy.wcs import WCS
 
     from . import FinderError
+    from ...fits_dataset import image_data, image_hdu_index
 
     nsigma = _number(params, "nsigma", 3.0, 0.5, 100.0)
     npixels = int(_number(params, "npixels", 5, 1, 1_000_000))
@@ -81,12 +82,11 @@ def segment(path: str, out_dir: Path, params: dict[str, Any]) -> dict[str, Any]:
     if unknown:
         raise FinderError(f"unknown parameters: {', '.join(sorted(unknown))}")
 
-    with fits.open(path, memmap=True) as hdul:
-        hdu = next((h for h in hdul if h.data is not None), None)
-        if hdu is None:
+    with image_data(path) as (hdul, stored):   # scaled integers read as values (#574)
+        if stored is None:
             raise FinderError("the file has no image data")
-        raw = np.asarray(hdu.data, dtype=np.float32)
-        header = hdu.header.copy()
+        raw = np.asarray(stored, dtype=np.float32)
+        header = hdul[image_hdu_index(hdul)].header.copy()
     data = np.squeeze(raw)
     if data.ndim != 2:
         raise FinderError(f"photutils segments 2-D images; this dataset has {data.ndim} axes")

@@ -26,7 +26,7 @@ from typing import Any
 import numpy as np
 from astropy.io import fits
 
-from .fits_dataset import image_hdu_index
+from .fits_dataset import image_data, image_hdu_index
 
 logger = logging.getLogger("visivo.velocityfield")
 
@@ -378,8 +378,7 @@ def velocity_subgrid_worker(path: str, x0: int, x1: int, y0: int, y1: int,
     Uses memmap slicing so only the ROI is read from disk — backend memory/I/O
     stay bounded even for a 512³ source.
     """
-    with fits.open(path, memmap=True) as hdul:
-        data = hdul[image_hdu_index(hdul)].data  # memmap, shape (3, nz, ny, nx)
+    with image_data(path) as (_hdul, data):  # memmap, shape (3, nz, ny, nx); scaled integers read as values (#574)
         if data is None or data.ndim != 4 or data.shape[0] != 3:
             raise ValueError(
                 f"expected a 4-D FITS with a length-3 component axis; got "
@@ -510,10 +509,8 @@ def _density_streaming(path: str, box_mpc: float | None) -> dict[str, Any] | Non
     Returns None when the file is not a single 4-D (3, nz, ny, nx) cube (the
     three-file loader path falls back to the in-memory worker).
     """
-    with fits.open(path, memmap=True, mode="readonly") as hdul:
-        hdu = hdul[image_hdu_index(hdul)]
-        data = hdu.data
-        hdr = hdu.header
+    with image_data(path) as (hdul, data):
+        hdr = hdul[image_hdu_index(hdul)].header
         if data is None or data.ndim != 4 or data.shape[0] != 3:
             return None
         _, nz, ny, nx = (int(d) for d in data.shape)

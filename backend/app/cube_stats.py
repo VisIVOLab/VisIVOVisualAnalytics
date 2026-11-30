@@ -185,6 +185,7 @@ def _byte_reader(path: str, hdu_index: int) -> _Reader | None:
     from astropy.io import fits  # noqa: PLC0415
 
     from .compute.moment import _FITS_RAW_DTYPES, _pread_into  # noqa: PLC0415
+    from .fits_dataset import fits_scaling  # noqa: PLC0415
     from .volume_source import field_file, is_field_ref, raw_field  # noqa: PLC0415
 
     field = raw_field(path) if is_field_ref(path) else None
@@ -236,7 +237,7 @@ def _byte_reader(path: str, hdu_index: int) -> _Reader | None:
         elif offset + int(np.prod(shape)) * dtype.itemsize > size:
             close()
             return None         # a truncated file: astropy says why
-        plain = hdu._orig_bzero == 0 and hdu._orig_bscale == 1 and hdu._blank is None
+        plain = fits_scaling(hdu.header) is None
         raw = _ByteCube(fill, offset, dtype, shape, None if plain else hdu._scale_data)
         return _Reader(raw.shape, raw.read, close, raw.raw_dtype.itemsize, raw.dtype,
                        stream=bool(compression))

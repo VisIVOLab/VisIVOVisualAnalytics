@@ -940,7 +940,7 @@ def _cube_and_spectral_axis(path: str):
 
     dataset = ScientificFitsDataset(path)
     hdul, raw = dataset.open_memmap()
-    cube = np.squeeze(np.asarray(raw))
+    cube = np.squeeze(raw)   # a view of the map; a ScaledArray stays lazy
     if cube.ndim != 3:
         hdul.close()
         raise ValueError("Spectral probe requires a 3-D cube.")

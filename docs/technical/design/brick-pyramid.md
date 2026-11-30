@@ -119,7 +119,12 @@ the block size whatever the size of the cube. The FITS data is read without
 astropy's whole-array scaling: uncompressed data is memory-mapped raw and
 scaled block by block (BLANK to NaN, then BSCALE and BZERO, unsigned integers
 restored exactly), and tile-compressed images are decompressed one tile at a
-time. Two inputs cannot be read in bounded memory and are refused: a FITS file
+time. Every other reader of a FITS image (slices, spectra, moments, PV, regions,
+the 3-D load, SODA cutouts, velocity fields) opens it through
+`fits_dataset.open_image_data`, which keeps a scaled-integer file memory-mapped
+the same way and returns a `ScaledArray`: it scales and blanks what is read
+(float32, BLANK as NaN) and shares `fits_scaling`/`apply_scaling` with the
+builder; a file that is not scaled is astropy's own memory map. Two inputs cannot be read in bounded memory and are refused: a FITS file
 compressed as a whole (`.fits.gz`, `.bz2`, `.zip`) and a tile-compressed image
 whose tiles are larger than the block size. A compressed FITS opened in the
 application is first decompressed into the backend's cache

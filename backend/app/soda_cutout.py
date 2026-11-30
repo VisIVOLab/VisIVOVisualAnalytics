@@ -46,7 +46,7 @@ from astropy.io import fits
 from astropy.nddata import Cutout2D
 from astropy.wcs import WCS
 
-from .fits_dataset import MFImageSubbands, mfimage_subbands
+from .fits_dataset import SCALING_KEYS, MFImageSubbands, ScaledArray, mfimage_subbands
 
 logger = logging.getLogger("visivo.soda")
 
@@ -682,17 +682,25 @@ def make_cutout(
     applied: dict[str, Any] = {"pos": False, "band": False, "time": False, "pol": False}
 
     try:
+        from .fits_dataset import open_image_data  # noqa: PLC0415
         from .volume_source import open_fits  # noqa: PLC0415
-        hdul = open_fits(path, memmap=True)   # a VBT field too (issue #83)
+
+        # A VBT field too (issue #83); a scaled-integer file reads as its values (#574).
+        hdul, data = open_image_data(
+            path, lambda h: _first_image_index(h) or 0, opener=open_fits)
     except Exception as exc:  # noqa: BLE001 — surface any astropy/io failure
         raise CutoutError(f"Could not open FITS at {path!r}: {exc}") from exc
 
     try:
         hdu = _first_image_hdu(hdul)
-        if hdu.data is None:
+        if data is None:
             raise CutoutError("Primary image HDU has no pixel data.")
-        data = hdu.data
         header = hdu.header.copy()
+        if isinstance(data, ScaledArray):
+            # The cutout holds the values (float32, BLANK as NaN): not the
+            # keywords that told how the file stored them.
+            for key in SCALING_KEYS:
+                header.pop(key, None)
         wcs = WCS(header)
         roles = _axis_roles(wcs)
 
@@ -824,21 +832,26 @@ def describe(path: str) -> CutoutAxes:
                       time_mjd=_time_coverage(header), pol=pol)
 
 
-def _first_image_header(hdul: fits.HDUList) -> fits.Header | None:
-    """A copy of the header of the HDU ``_first_image_hdu`` picks, decided
-    from the headers alone: touching ``.data`` would read (or decompress)
-    the whole image just to describe it. ``None`` when no HDU holds an image."""
-    for hdu in hdul:
+def _first_image_index(hdul: fits.HDUList) -> int | None:
+    """Index of the first HDU that holds an image, decided from the headers
+    alone: touching ``.data`` would read (or decompress) the whole image just
+    to describe it, and a memory map refuses a scaled one. ``None`` when no
+    HDU holds an image."""
+    for index, hdu in enumerate(hdul):
         header = hdu.header
         naxis = int(header.get("NAXIS", 0) or 0)
         if (getattr(hdu, "is_image", False) and naxis
                 and all(int(header.get(f"NAXIS{i}", 0) or 0) > 0 for i in range(1, naxis + 1))):
-            return header.copy()
+            return index
     return None
 
 
+def _first_image_header(hdul: fits.HDUList) -> fits.Header | None:
+    """A copy of the header of the HDU ``_first_image_hdu`` picks; ``None``
+    when no HDU holds an image."""
+    index = _first_image_index(hdul)
+    return None if index is None else hdul[index].header.copy()
+
+
 def _first_image_hdu(hdul: fits.HDUList):
-    for hdu in hdul:
-        if getattr(hdu, "is_image", False) and hdu.data is not None:
-            return hdu
-    return hdul[0]
+    return hdul[_first_image_index(hdul) or 0]
