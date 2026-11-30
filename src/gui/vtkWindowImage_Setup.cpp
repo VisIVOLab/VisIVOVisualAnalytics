@@ -1702,14 +1702,20 @@ void vtkWindowImage::setupSidebar()
                                  targets[idx]->trigger();
                          });
         // The frame the window opens in follows the file (setSkyFrame), and the
-        // menu can change it: the toggle shows whichever is checked.
+        // menu can change it: the toggle shows whichever is checked, and none
+        // when the file's frame is one the menu does not offer (FK4-NO-E).
         {
             QAction *shown[] = { ui->actionGalactic, ui->actionFK5, ui->actionEcliptic };
             for (int i = 0; i < 3; ++i)
                 QObject::connect(shown[i], &QAction::toggled, frameToggle,
-                                 [frameToggle, i](bool on) {
-                                     if (on)
-                                         frameToggle->setCurrentIndex(i);
+                                 [frameToggle, shown](bool) {
+                                     for (int k = 0; k < 3; ++k) {
+                                         if (shown[k]->isChecked()) {
+                                             frameToggle->setCurrentIndex(k);
+                                             return;
+                                         }
+                                     }
+                                     frameToggle->clearSelection();
                                  });
         }
 
@@ -1990,14 +1996,20 @@ void vtkWindowImage::setupSidebar()
                                  targets[idx]->trigger();
                          });
         // The frame the window opens in follows the file (setSkyFrame), and the
-        // menu can change it: the toggle shows whichever is checked.
+        // menu can change it: the toggle shows whichever is checked, and none
+        // when the file's frame is one the menu does not offer (FK4-NO-E).
         {
             QAction *shown[] = { ui->actionGalactic, ui->actionFK5, ui->actionEcliptic };
             for (int i = 0; i < 3; ++i)
                 QObject::connect(shown[i], &QAction::toggled, frameToggle,
-                                 [frameToggle, i](bool on) {
-                                     if (on)
-                                         frameToggle->setCurrentIndex(i);
+                                 [frameToggle, shown](bool) {
+                                     for (int k = 0; k < 3; ++k) {
+                                         if (shown[k]->isChecked()) {
+                                             frameToggle->setCurrentIndex(k);
+                                             return;
+                                         }
+                                     }
+                                     frameToggle->clearSelection();
                                  });
         }
 

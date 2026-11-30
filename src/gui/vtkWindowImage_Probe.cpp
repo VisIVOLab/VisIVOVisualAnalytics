@@ -400,6 +400,13 @@ bool vtkWindowImage::updateProbeFromDisplayPosition(int displayX, int displayY)
     if (this->hoverReadoutLabel) {
         this->hoverReadoutLabel->setText(message);
         this->hoverReadoutLabel->setToolTip(message);
+        // The status bar hides this label while a message shows (StatusMessageRoom)
+        // and brings it back only if it has text at the message's end: one emptied
+        // meanwhile (the pointer left the image) or empty when the message came
+        // (the window just opened) stayed hidden for good, and a readout written
+        // to it was never seen. Show it again once no message is up.
+        if (this->hoverReadoutLabel->isHidden() && this->statusBar()->currentMessage().isEmpty())
+            this->hoverReadoutLabel->show();
     }
     if (this->probeModeActive) {
         this->refreshProbeOverlay();

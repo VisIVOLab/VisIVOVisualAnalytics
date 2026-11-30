@@ -16,6 +16,7 @@ private slots:
     void aSmallFieldKeepsEveryTickLabelDistinct();
     void aSpanAcrossZeroIsTheShortWayRound();
     void theYTitleClearsLongLabels();
+    void theGutterGrowsToTheLabelsAndTheTitle();
     void aLinearAxisPrintsZeroNotRoundingNoise();
     void aLinearWcsIsNotNamedAfterASkyFrame();
     void aLinearAxisReadsAsTheImagesOwnXOrY();

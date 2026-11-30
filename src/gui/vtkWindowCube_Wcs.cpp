@@ -525,8 +525,10 @@ QString vtkWindowCube::remoteAxisTitle(int axis) const
 
 int vtkWindowCube::selectedWcsFrame() const
 {
+    // None checked (a file in FK4-NO-E, see setSkyFrame) reads as the equatorial
+    // slot, as the file is shown unconverted.
     return ui->actionGalactic->isChecked() ? WCS_GALACTIC
-            : (ui->actionFK5->isChecked() ? WCS_J2000 : WCS_ECLIPTIC);
+            : (ui->actionEcliptic->isChecked() ? WCS_ECLIPTIC : WCS_J2000);
 }
 
 visivo::SkyFrame vtkWindowCube::remoteNativeSkyFrame() const
@@ -558,10 +560,22 @@ void vtkWindowCube::setSkyFrame(const QString &radesys, double equinox)
     default:
         break;   // not on the sky: the frame menu does not apply
     }
-    if (start && !start->isChecked())
-        start->setChecked(true);
-    // FK4 without E-terms is shown as written: no other frame to choose.
+    // FK4 without E-terms is shown as written: no other frame to choose, and none
+    // of the three is the file's own, so none is checked.
     const bool convertible = visivo::skyFrameConvertible(this->remoteNativeSkyFrame());
+    if (start && convertible && !start->isChecked()) {
+        start->setChecked(true);
+    } else if (start && !convertible) {
+        // An exclusive group lets go of its checked action only when it is not
+        // exclusive for a moment.
+        QActionGroup *group = start->actionGroup();
+        if (group)
+            group->setExclusive(false);
+        for (QAction *a : { ui->actionGalactic, ui->actionFK5, ui->actionEcliptic })
+            a->setChecked(false);
+        if (group)
+            group->setExclusive(true);
+    }
     for (QAction *other : { ui->actionGalactic, ui->actionEcliptic }) {
         other->setEnabled(convertible);
         other->setToolTip(convertible ? QString()

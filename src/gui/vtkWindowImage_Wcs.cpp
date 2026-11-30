@@ -300,7 +300,7 @@ void vtkWindowImage::updateWcsOverlay()
     // (CubeGeom::axisFrameFor, but that one stops at the image's border); this
     // viewer has no colour-bar column, so its gutter is the room the labels need.
     CubeGeom::ImageGutter gutter;
-    gutter.left = 136.;
+    gutter.left = this->wcsLeftGutter;
     gutter.right = 34.;
     gutter.bottom = 58.;
     gutter.top = 28.;
@@ -475,6 +475,20 @@ void vtkWindowImage::updateWcsOverlay()
     double titleBox[4] = { 0.0, 0.0, 0.0, 0.0 };
     this->overlayYTitleActor->GetBoundingBox(renderer, titleBox);
     const double titleHalf = std::max(9.0, 0.5 * (titleBox[1] - titleBox[0]));
+    // Labels wider than the gutter leave no room for the title, which would then
+    // sit over them: widen the gutter to the labels and draw the axes again.
+    if (labelWidth > 0.0 && this->wcsGutterPasses < 2) {
+        const double needed = visivo::yAxisGutterNeeded(labelWidth, 2.0 * titleHalf);
+        const double grown = std::min(needed, std::max(this->wcsLeftGutter, 0.4 * size[0]));
+        if (grown > this->wcsLeftGutter + 0.5) {
+            this->wcsLeftGutter = grown;
+            this->invalidateWcsOverlayCache();
+            ++this->wcsGutterPasses;
+            this->updateWcsOverlay();
+            --this->wcsGutterPasses;
+            return;
+        }
+    }
     const double clearX = labelWidth > 0.0
             ? axisX - 10.0 - labelWidth - 6.0 - titleHalf
             : visivo::yAxisTitleX(axisX, axisX - 74.0, 8.0, yLabelChars, 7.5, 10.0);
@@ -700,8 +714,10 @@ QString vtkWindowImage::remoteAxisTitle(int axis) const
 
 int vtkWindowImage::selectedWcsFrame() const
 {
+    // None checked (a file in FK4-NO-E, see setSkyFrame) reads as the equatorial
+    // slot, as the file is shown unconverted.
     return ui->actionGalactic->isChecked() ? WCS_GALACTIC
-            : (ui->actionFK5->isChecked() ? WCS_J2000 : WCS_ECLIPTIC);
+            : (ui->actionEcliptic->isChecked() ? WCS_ECLIPTIC : WCS_J2000);
 }
 
 visivo::SkyFrame vtkWindowImage::remoteNativeSkyFrame() const
@@ -766,12 +782,24 @@ void vtkWindowImage::setSkyFrame(const QString &radesys, double equinox)
     default:
         break;   // not on the sky: the frame menu does not apply
     }
+    // FK4 without E-terms is shown as written: no other frame to choose, and none
+    // of the three is the file's own, so none is checked.
+    const bool convertible = visivo::skyFrameConvertible(this->remoteNativeSkyFrame());
     // The actions share an exclusive group: checking one clears the others, and
     // the sidebar's toggle follows.
-    if (start && !start->isChecked())
+    if (start && convertible && !start->isChecked()) {
         start->setChecked(true);
-    // FK4 without E-terms is shown as written: no other frame to choose.
-    const bool convertible = visivo::skyFrameConvertible(this->remoteNativeSkyFrame());
+    } else if (start && !convertible) {
+        // An exclusive group lets go of its checked action only when it is not
+        // exclusive for a moment.
+        QActionGroup *group = start->actionGroup();
+        if (group)
+            group->setExclusive(false);
+        for (QAction *a : { ui->actionGalactic, ui->actionFK5, ui->actionEcliptic })
+            a->setChecked(false);
+        if (group)
+            group->setExclusive(true);
+    }
     const QString why = convertible ? QString()
                                     : u"This file is in FK4 without E-terms (RADESYS = FK4-NO-E): "
                                       u"its coordinates are shown as they are, not converted."_s;

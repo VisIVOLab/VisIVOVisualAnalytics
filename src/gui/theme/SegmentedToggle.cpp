@@ -137,6 +137,22 @@ void SegmentedToggle::setCurrentIndex(int index)
     emit currentIndexChanged(index);
 }
 
+void SegmentedToggle::clearSelection()
+{
+    if (m_currentIndex < 0)
+        return;
+    m_currentIndex = -1;
+    // The button group is exclusive: it takes the exclusivity off for the moment
+    // to let the checked segment go.
+    m_group->setExclusive(false);
+    for (auto *btn : m_group->buttons()) {
+        const QSignalBlocker block(btn);
+        btn->setChecked(false);
+    }
+    m_group->setExclusive(true);
+    refreshSegmentLooks();
+}
+
 void SegmentedToggle::applyStyle()
 {
     // Container: 1px outline + 4px radius — matches the design tokens

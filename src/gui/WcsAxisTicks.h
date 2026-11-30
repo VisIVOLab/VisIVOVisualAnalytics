@@ -290,6 +290,17 @@ inline double yAxisTitleX(double axisX, double defaultX, double minX, int labelC
     return std::max(minX, std::min(defaultX, clear));
 }
 
+/// Room the left gutter needs for the rotated y title to sit clear of the tick
+/// labels: from the window's edge, @p edge, the title's own thickness, a @p gap
+/// to the labels, their widest width and the @p tickGap between them and the
+/// axis. Measured widths in, so a sexagesimal label with decimals, wider than
+/// the default gutter, still leaves the title room (issue #575).
+inline double yAxisGutterNeeded(double labelWidth, double titleThickness, double tickGap = 10.0,
+                                double gap = 6.0, double edge = 4.0)
+{
+    return edge + titleThickness + gap + labelWidth + tickGap;
+}
+
 }   // namespace visivo
 
 #endif   // WCS_AXIS_TICKS_H

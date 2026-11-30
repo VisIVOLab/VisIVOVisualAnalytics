@@ -85,6 +85,22 @@ void TestWcsAxisTicks::theYTitleClearsLongLabels()
     QCOMPARE(visivo::yAxisTitleX(136.0, 56.0, 8.0, 40, 7.5, 10.0), 8.0);
 }
 
+void TestWcsAxisTicks::theGutterGrowsToTheLabelsAndTheTitle()
+{
+    // Sexagesimal labels with decimals (about 112 px at font 16) and an 18 px
+    // thick title: the default 136 px gutter is short of the room they need, and
+    // the title, put at the window's edge, would sit over the labels.
+    const double needed = visivo::yAxisGutterNeeded(112.0, 18.0);
+    QVERIFY(needed > 136.0);
+    // In a gutter that size the title's left side is at the edge margin and its
+    // right side is the gap short of the labels (the axis is at x = needed).
+    const double axisX = needed;
+    const double centre = axisX - 10.0 - 112.0 - 6.0 - 9.0;
+    QCOMPARE(centre - 9.0, 4.0);
+    // Short labels fit the default gutter, which is then left as it is.
+    QVERIFY(visivo::yAxisGutterNeeded(60.0, 18.0) < 136.0);
+}
+
 void TestWcsAxisTicks::aLinearAxisPrintsZeroNotRoundingNoise()
 {
     // x = 0 of a 0..3 AU axis came out of the pixel-to-world map as 1.63e-16.

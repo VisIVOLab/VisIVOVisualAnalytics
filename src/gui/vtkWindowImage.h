@@ -671,6 +671,10 @@ private:
     const void *lastOverlayImage{ nullptr };
     unsigned long lastOverlayImageMTime{ 0 };
     double lastOverlayXAxisPx{ 0.0 };   ///< x axis length the labels were thinned for
+    /// Width of the left gutter the y labels and title fit in: the default, grown
+    /// to the labels as they are drawn (never shrunk, so the axes settle).
+    double wcsLeftGutter{ 136.0 };
+    int wcsGutterPasses{ 0 };           ///< nested redraws after the gutter grew
     int lastRenderedWcsFrame{ std::numeric_limits<int>::min() };
     int lastRenderedWcsFormat{ -1 };
     vtkNew<vtkLineSource> probeHorizontalLine;
