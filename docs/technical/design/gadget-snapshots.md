@@ -170,7 +170,7 @@ is not positive), else 1. h is the header's, or 1 if it has none. The
 snapshot cache and the product cache are keyed on the parameter file and on
 `VISIVO_GADGET_UNITS` too, so a change to either takes effect.
 
-The derived `temperature`, `entropy` and `sound_speed` columns are computed in float64 when
+The derived `temperature`, `entropy`, `sound_speed`, `n_h` and `overdensity` columns are computed in float64 when
 first read and kept in float32. For each column, the conversion to
 physical units is a factor and a unit (`component.physical` in the open
 response):
@@ -204,6 +204,16 @@ With γ = 5/3, X = 0.76 and the specific energy u in erg/g:
   physical for a comoving run too, with no a or h; it does not depend on μ
   (c_s² = γ k_B T / (μ m_p)). The column's description and the provenance of
   a profile or phase diagram that uses it state γ and the formula.
+
+- hydrogen number density n_H = X_H ρ_phys / m_p in cm⁻³ (`n_h`), with
+  ρ_phys = ρ UnitMass / UnitLength³ h² / a³ and X_H = 0.76;
+- overdensity (`overdensity`) = ρ_phys / ⟨ρ_b⟩, ⟨ρ_b⟩ = Ω_b ρ_crit(z=0) (1+z)³
+  with 1+z = 1/a (so a cancels in the ratio) and ρ_crit from the header's h,
+  also when the units are not in 1/h. Ω_b is not in the Gadget header: it is
+  `OmegaBaryon` of the parameter file or of the HDF5 `Parameters`/`Header`
+  group, or `omega_baryon=` of `VISIVO_GADGET_UNITS` (`UnitSystem.omega_baryon`).
+  Without a positive Ω_b, or for a run that is not comoving, the column is not
+  offered rather than guessed. The descriptions of both state h, a, X_H and Ω_b.
 
 The radial Mach number `mach_radial` = v_r / c_s is not a stored column: a
 profile or phase diagram computes it per particle from `radial_velocity`

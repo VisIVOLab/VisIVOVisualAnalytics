@@ -13,6 +13,7 @@ import threading
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException
 
+from .. import gadget_snapshot
 from .. import particle_profiles as pp
 from .. import particle_totals as pt
 from ..auth import verify_token
@@ -343,10 +344,40 @@ def _provenance(entry, filters, pos, vel, mass, periods) -> dict:
                             "masses (mass/h), densities in those units ((mass/h)/(length/h)^3, "
                             "so h^2 overall) and velocities as v/sqrt(a). 'physical' "
                             "gives the reader's factors to physical units."),
-        **({"snapshot": {k: snapshot[k] for k in ("redshift", "time", "hubble_param",
-                                                   "box_size") if k in snapshot}}
+        **({"snapshot": {k: snapshot[k] for k in ("redshift", "time", "scale_factor",
+                                                   "hubble_param", "box_size") if k in snapshot}}
            if snapshot else {}),
     }
+
+
+def _conversions(entry, columns) -> dict:
+    """The h, a, X_H and Omega_b behind the n_h and overdensity columns among
+    ``columns``, as the snapshot states them ({} when neither is used)."""
+    snapshot = entry.get("snapshot") or {}
+    if not snapshot or not {"n_h", "overdensity"} & set(columns):
+        return {}
+    units = snapshot.get("units") or {}
+    return {"hubble_param": snapshot.get("hubble_param"),
+            "scale_factor": snapshot.get("scale_factor"),
+            "redshift": snapshot.get("redshift"),
+            "hydrogen_mass_fraction": gadget_snapshot.HYDROGEN_MASS_FRACTION,
+            "omega_baryon": units.get("omega_baryon"),
+            "density_to_physical": "rho_phys = rho_code UnitMass / UnitLength^3 h^2 / a^3 "
+                                   "(g/cm^3)"}
+
+
+def _missing_field(entry, name: str) -> ValueError:
+    """The refusal of an unknown column; for the derived gas densities, why
+    the snapshot does not offer it."""
+    if name == "overdensity":
+        return ValueError(
+            "overdensity = rho / <rho_b> needs a gas component with a density block, a "
+            "comoving run and a stated baryon density parameter Omega_b (OmegaBaryon in the "
+            "run's parameter file or HDF5 attributes, or omega_baryon= in "
+            f"{gadget_snapshot.UNITS_ENV}); this snapshot has none of them.")
+    if name == "n_h":
+        return ValueError("n_h needs a gas component with a density block (RHO).")
+    return ValueError(f"Unknown field: {name!r}")
 
 
 def _stages(progress, lo, hi):
@@ -590,6 +621,9 @@ def _run_phase(session, entry, request: PhaseDiagramRequest,
     derived = [a.field for a in axes if a.field in pp.DERIVED_COLUMNS
                and (request.centre is not None or a.field not in table)]
     plain = [a.field for a in axes if a.field not in derived]
+    for name in plain:
+        if name in ("n_h", "overdensity") and name not in table:
+            raise _missing_field(entry, name)
     _check_numeric(entry, plain + ([request.weight_field] if request.weight_field else []))
     for axis in axes:
         if (axis.min is None) != (axis.max is None):
@@ -639,9 +673,14 @@ def _run_phase(session, entry, request: PhaseDiagramRequest,
         y_range=(request.y.min, request.y.max) if request.y.min is not None else None,
         weight_field=request.weight_field, derive=derive, stop=stop,
         progress=_stages(progress, start, 1.0))
+    diagram["contours"] = pp.mass_fraction_levels(np.asarray(diagram["weights"]),
+                                                  request.contour_fractions)
     columns = [request.x.field, request.y.field]
     units, physical = _units(entry, pos or ["x"], vel, request.weight_field, columns)
     provenance = _provenance(entry, request.filters, pos, vel, request.weight_field, periods)
+    conversions = _conversions(entry, columns)
+    if conversions:
+        provenance["conversions"] = conversions
     notes = _derived_notes(entry, set(columns) | ({pp.MACH_FIELD} if mach is not None else set()))
     if notes:
         provenance["derived_columns"] = notes
@@ -662,13 +701,78 @@ def _run_phase(session, entry, request: PhaseDiagramRequest,
                    "measured from the centre; with a centre they take the place of table "
                    "columns of the same name",
     }
+    response_units = {"x": units["columns"][request.x.field],
+                      "y": units["columns"][request.y.field],
+                      "weight": units["mass"] if request.weight_field else "count",
+                      "physical": physical.get("columns", {}),
+                      # Factor from the weight (code units) to physical, e.g. Msun.
+                      "weight_physical": ((entry.get("component") or {}).get("physical") or {}).get(
+                          request.weight_field) if request.weight_field else None}
+    exports = (_export_phase(entry, request, diagram, response_units, provenance)
+               if request.export_formats else [])
     return PhaseDiagramResponse(valid=True, error="", diagram=diagram, centre=centre,
-                                units={"x": units["columns"][request.x.field],
-                                       "y": units["columns"][request.y.field],
-                                       "weight": units["mass"] if request.weight_field
-                                       else "count",
-                                       "physical": physical.get("columns", {})},
-                                provenance=provenance)
+                                units=response_units, provenance=provenance, exports=exports)
+
+
+def _export_phase(entry, request: PhaseDiagramRequest, diagram: dict, units: dict,
+                  provenance: dict) -> list[dict]:
+    """Write the histogram into the Workspace Exports in each requested
+    format (see app/particle_profiles.py), with the snapshot's provenance.
+    A file already made is removed when a later one fails."""
+    from pathlib import Path  # noqa: PLC0415
+    from ..dependencies import make_workspace_path  # noqa: PLC0415
+    snapshot = entry.get("snapshot") or {}
+    conv = provenance.get("conversions") or {}
+    given = request.export_basename.strip()
+    stem = Path(given).stem if given else (
+        f"{Path(str(entry.get('path', 'snapshot')).split(gadget_snapshot.REF_SEP)[0]).stem}"
+        f"_phase_{request.x.field}_{request.y.field}")
+    axes = {a: {"field": ax.field, "scale": ax.scale, "unit": str(units[a])}
+            for a, ax in (("x", request.x), ("y", request.y))}
+    phys = units.get("weight_physical")
+    weight = ({"field": request.weight_field, "factor": float(phys["factor"]),
+               "unit": str(phys["unit"])} if phys else
+              {"field": request.weight_field, "factor": None, "unit": str(units["weight"])})
+    cards = [("SNAPPATH", str(entry.get("path", ""))),
+             ("CREATOR", "VisIVO Visual Analytics phase diagram")]
+    for key, name, comment in (("REDSHIFT", "redshift", "snapshot redshift"),
+                               ("SNAPTIME", "time", "header time (a, comoving run)"),
+                               ("SCALEF", "scale_factor", "a applied"),
+                               ("HUBBLE", "hubble_param", "h of the header")):
+        value = snapshot.get(name)
+        if isinstance(value, (int, float)):
+            cards.append((key, float(value), comment))
+    if isinstance(conv.get("omega_baryon"), (int, float)):
+        cards.append(("OMEGAB", float(conv["omega_baryon"]), "baryon density parameter"))
+    if conv:
+        cards.append(("XH", float(conv["hydrogen_mass_fraction"]), "hydrogen mass fraction"))
+    history = [f"weights: {provenance.get('weights', '')}",
+               f"selection: {provenance.get('selection', '')}"]
+    history += [f"{k}: {v}" for k, v in (provenance.get("derived_columns") or {}).items()]
+    history += [f"binning {a}: {b['field']} {b['scale']} {b['bins']} bins, range {b['range']}"
+                for a, b in (provenance.get("binning") or {}).items()]
+    history.append("bins are [lo, hi) except the last; binned + outside + dropped = "
+                   "selected weight")
+    comments = [f"{c[0]}: {c[1]}" for c in cards] + history
+    written: list = []
+    out = []
+    try:
+        for fmt in dict.fromkeys(request.export_formats):
+            path = make_workspace_path(f"{stem}.{fmt}", reserve=True)
+            written.append(path)
+            if fmt == "fits":
+                pp.write_phase_fits(path, diagram, axes=axes, weight=weight, cards=cards,
+                                    history=history, levels=diagram["contours"])
+            else:
+                pp.write_phase_csv(path, diagram, axes=axes, weight=weight,
+                                   comments=comments, levels=diagram["contours"])
+            out.append({"format": fmt, "workspace_filename": path.name,
+                        "size": path.stat().st_size})
+    except Exception:
+        for path in written:
+            path.unlink(missing_ok=True)
+        raise
+    return out
 
 
 def _task(session: Session, token: str, kind: str, compute, failure) -> TaskCreateResponse:

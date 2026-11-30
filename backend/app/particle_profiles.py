@@ -26,6 +26,7 @@ the order of the rows.
 from __future__ import annotations
 
 import math
+import unicodedata
 from collections.abc import Callable, Iterable
 
 import numpy as np
@@ -978,3 +979,168 @@ def _bin_index(values: np.ndarray, edges: np.ndarray) -> np.ndarray:
     index[values == edges[-1]] = len(edges) - 2
     index[(index < 0) | (index >= len(edges) - 1)] = -1
     return index
+
+
+#: Mass fractions the phase diagram returns contour levels for by default.
+CONTOUR_FRACTIONS = (0.5, 0.9, 0.99)
+
+
+def mass_fraction_levels(weights, fractions=CONTOUR_FRACTIONS) -> list[dict]:
+    """The smallest set of bins holding each of ``fractions`` of the binned
+    weight (the highest-density region), as a level of the histogram.
+
+    ``level`` is the weight of the faintest bin of that set, in the unit of
+    ``weights``: contouring the histogram at it encloses the bins whose weight
+    is >= level, and those hold ``enclosed_fraction`` >= ``fraction`` of the
+    total (more only when bins tie at the level, which are taken together).
+    Levels fall as the fraction rises. A histogram with no weight gives []."""
+    w = np.asarray(weights, dtype=np.float64).reshape(-1)
+    w = w[np.isfinite(w) & (w > 0)]
+    total = float(w.sum())
+    if not w.size or not total > 0:
+        return []
+    ordered = np.sort(w)[::-1]
+    cumulative = np.cumsum(ordered)
+    out = []
+    for fraction in fractions:
+        fraction = float(fraction)
+        if not 0.0 < fraction <= 1.0:
+            raise ValueError("A contour fraction is in (0, 1].")
+        # First bin (brightest first) at which the running sum reaches it; a
+        # small slack so that float rounding does not push a bin past a
+        # fraction the sum meets exactly.
+        target = (float(cumulative[-1]) if fraction >= 1.0
+                  else fraction * total * (1.0 - 1e-12))
+        index = min(int(np.searchsorted(cumulative, target, side="left")), w.size - 1)
+        level = float(ordered[index])
+        inside = ordered >= level
+        out.append({"fraction": fraction, "level": level, "bins": int(inside.sum()),
+                    "enclosed_weight": float(ordered[inside].sum()),
+                    "enclosed_fraction": float(ordered[inside].sum()) / total})
+    return out
+
+
+# ── Export of the histogram ──────────────────────────────────────────────────
+
+def _scaled_weights(diagram: dict, factor: float | None) -> np.ndarray:
+    w = np.asarray(diagram["weights"], dtype=np.float64)
+    return w * float(factor) if factor else w
+
+
+def _ascii(value):
+    """A FITS header string holds printable ASCII only: other characters of a
+    path or a note are transliterated (<=, >=) or replaced by "?"."""
+    if not isinstance(value, str):
+        return value
+    text = value.replace("\u2264", "<=").replace("\u2265", ">=")
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "replace").decode("ascii")
+    return "".join(c if c.isprintable() else " " for c in text)
+
+
+def _wrap(text: str, width: int = 66) -> list[str]:
+    """``text`` as lines of at most ``width`` characters, for HISTORY cards."""
+    out, line = [], ""
+    for word in str(text).split():
+        if line and len(line) + 1 + len(word) > width:
+            out.append(line)
+            line = word
+        else:
+            line = f"{line} {word}".strip()
+    return out + ([line] if line else [])
+
+
+def write_phase_fits(path, diagram: dict, *, axes: dict, weight: dict, cards=(),
+                     history=(), levels=()) -> None:
+    """The phase diagram as a FITS file: the primary HDU is the weight per bin
+    (NAXIS1 = x, NAXIS2 = y), ``weight["unit"]`` its BUNIT (the weight scaled
+    by ``weight["factor"]`` when there is one), and each axis a linear WCS
+    (CRPIX 0.5 at the first edge) in the axis variable, or in its log10 when
+    the axis is logarithmic (AXTYPn says which; AXLOn/AXHIn are the first and
+    last edge in the variable itself). Exact edges are in the XEDGES and
+    YEDGES tables (LO, HI per bin), the counts per bin in COUNTS, the contour
+    levels in LEVELS. ``axes`` is {"x": {field, scale, unit}, "y": ...};
+    ``cards`` (key, value) pairs and ``history`` lines carry the provenance."""
+    from astropy.io import fits  # noqa: PLC0415
+    header = fits.Header()
+    data = _scaled_weights(diagram, weight.get("factor")).T          # (y, x)
+    for n, axis in ((1, "x"), (2, "y")):
+        edges = np.asarray(diagram[f"{axis}_edges"], dtype=np.float64)
+        info = axes[axis]
+        log = info["scale"] == "log"
+        lo, hi = (math.log10(edges[0]), math.log10(edges[-1])) if log else (edges[0], edges[-1])
+        header[f"CTYPE{n}"] = _ascii((f"LOG10_{info['field']}".upper() if log
+                                      else str(info["field"]).upper())[:68])
+        header[f"CRPIX{n}"] = (0.5, "pixel coordinate of the first bin edge")
+        header[f"CRVAL{n}"] = (float(lo), "first bin edge (log10 if log)")
+        header[f"CDELT{n}"] = (float((hi - lo) / len(edges[:-1])), "bin width on this axis")
+        header[f"AXTYP{n}"] = (info["scale"], "log: WCS in log10 of the variable")
+        header[f"AXFLD{n}"] = (_ascii(str(info["field"])), "the column")
+        header[f"AXUNT{n}"] = (_ascii(str(info.get("unit", ""))), "unit of the column")
+        header[f"AXLO{n}"] = (float(edges[0]), "first edge, in the column's unit")
+        header[f"AXHI{n}"] = (float(edges[-1]), "last edge, in the column's unit")
+        header[f"AXBIN{n}"] = (int(len(edges) - 1), "number of bins")
+    header["BUNIT"] = (_ascii(str(weight["unit"])), "weight per bin")
+    header["WGTFLD"] = (_ascii(str(weight.get("field") or "count")),
+                        "weight column (count: 1 a row)")
+    if weight.get("factor"):
+        header["WGTFAC"] = (float(weight["factor"]), "code weight x this = BUNIT")
+    for card, key in (("NSEL", "selected_rows"), ("NBINNED", "binned_rows"),
+                      ("NOUTSIDE", "outside_rows"), ("NDROPPED", "dropped_rows")):
+        header[card] = (int(diagram[key]), key.replace("_", " "))
+    for key, value, *comment in cards:
+        value = _ascii(value)
+        header[key] = (value, *comment) if comment else value
+    for text in history:
+        for line in _wrap(_ascii(text)):
+            header["HISTORY"] = line
+    primary = fits.PrimaryHDU(data=data, header=header)
+    hdus = [primary,
+            fits.ImageHDU(np.asarray(diagram["counts"], dtype=np.int64).T, name="COUNTS")]
+    for axis in ("x", "y"):
+        edges = np.asarray(diagram[f"{axis}_edges"], dtype=np.float64)
+        hdus.append(fits.BinTableHDU.from_columns([
+            fits.Column(name="LO", format="D", array=edges[:-1]),
+            fits.Column(name="HI", format="D", array=edges[1:])], name=f"{axis.upper()}EDGES"))
+    levels = list(levels)
+    factor = float(weight.get("factor") or 1.0)
+    hdus.append(fits.BinTableHDU.from_columns([
+        fits.Column(name="FRACTION", format="D",
+                    array=np.array([c["fraction"] for c in levels], dtype=np.float64)),
+        fits.Column(name="LEVEL", format="D",
+                    array=np.array([c["level"] * factor for c in levels], dtype=np.float64)),
+        fits.Column(name="BINS", format="K",
+                    array=np.array([c["bins"] for c in levels], dtype=np.int64))],
+        name="LEVELS"))
+    hdus[-1].header["BUNIT"] = (_ascii(str(weight["unit"])), "LEVEL: weight per bin")
+    fits.HDUList(hdus).writeto(str(path), overwrite=True)
+
+
+def write_phase_csv(path, diagram: dict, *, axes: dict, weight: dict, comments=(),
+                    levels=()) -> None:
+    """The phase diagram as CSV: ``#`` lines with the provenance, the exact
+    edges of both axes and the contour levels, then one row per non-empty bin
+    (x_index, y_index, the four edges of the bin, ``count`` and ``weight`` in
+    ``weight["unit"]``). Values are written with all their digits; every bin
+    not listed is empty."""
+    xe = np.asarray(diagram["x_edges"], dtype=np.float64)
+    ye = np.asarray(diagram["y_edges"], dtype=np.float64)
+    w = _scaled_weights(diagram, weight.get("factor"))
+    counts = np.asarray(diagram["counts"], dtype=np.int64)
+    factor = float(weight.get("factor") or 1.0)
+    with open(path, "w", encoding="utf-8", newline="") as out:
+        for line in comments:
+            out.write("# " + " ".join(str(line).split()) + "\n")
+        for axis, edges in (("x", xe), ("y", ye)):
+            info = axes[axis]
+            out.write(f"# {axis}_axis: {info['field']} [{info.get('unit', '')}] "
+                      f"{info['scale']}, {len(edges) - 1} bins\n")
+            out.write(f"# {axis}_edges: " + ",".join(repr(float(v)) for v in edges) + "\n")
+        out.write(f"# weight: {weight.get('field') or 'count'} [{weight['unit']}] per bin\n")
+        for c in levels:
+            out.write(f"# contour: {c['fraction']:g} of the weight, level "
+                      f"{repr(float(c['level'] * factor))} [{weight['unit']}], "
+                      f"{c['bins']} bins\n")
+        out.write("x_index,y_index,x_lo,x_hi,y_lo,y_hi,count,weight\n")
+        for i, j in zip(*np.nonzero((w > 0) | (counts > 0))):
+            out.write(f"{i},{j},{float(xe[i])!r},{float(xe[i + 1])!r},{float(ye[j])!r},"
+                      f"{float(ye[j + 1])!r},{int(counts[i, j])},{float(w[i, j])!r}\n")

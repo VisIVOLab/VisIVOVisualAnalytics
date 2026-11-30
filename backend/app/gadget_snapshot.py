@@ -53,8 +53,11 @@ file) beside the snapshot or one folder up, a ``Units`` / ``Parameters`` group
 of an HDF5 file, or the environment (:data:`UNITS_ENV`). Derived gas columns:
 the temperature from the internal energy (and the electron abundance NE when
 the snapshot has it, else a fully ionised gas, which the metadata states), and
-the entropy K = kT / n_e^(2/3) in keV cm^2, and the adiabatic sound speed
-c_s = sqrt(gamma (gamma - 1) u) in km/s (:data:`SOUND_SPEED_NOTE`).
+the entropy K = kT / n_e^(2/3) in keV cm^2, the adiabatic sound speed
+c_s = sqrt(gamma (gamma - 1) u) in km/s (:data:`SOUND_SPEED_NOTE`), the hydrogen
+number density n_H = X_H rho / m_p in cm^-3 physical and, when the run states
+its baryon density parameter, the overdensity rho / <rho_b>
+(:meth:`Component.density_notes`).
 """
 from __future__ import annotations
 
@@ -85,6 +88,7 @@ KEV_ERG = 1.602176634e-9
 KPC_CM = 3.085678e21
 MSUN_G = 1.989e33
 GAMMA = 5.0 / 3.0
+GRAVITY_CGS = 6.6743e-8
 #: Hydrogen mass fraction assumed for the temperature and the entropy.
 HYDROGEN_MASS_FRACTION = 0.76
 #: What the ``sound_speed`` column is, as the component's description and the
@@ -95,6 +99,12 @@ HYDROGEN_MASS_FRACTION = 0.76
 SOUND_SPEED_NOTE = ("adiabatic sound speed c_s = sqrt(gamma (gamma - 1) u) in km/s physical, "
                     "gamma = 5/3, from the specific internal energy U (the run's "
                     "velocity unit squared; physical, so no scale factor a)")
+
+
+def critical_density_g_cm3(hubble_param: float) -> float:
+    """rho_crit(z = 0) = 3 H0^2 / (8 pi G) in g/cm^3 for H0 = 100 h km/s/Mpc."""
+    h0 = 100.0 * hubble_param * 1.0e5 / (1.0e3 * KPC_CM)      # s^-1
+    return 3.0 * h0 ** 2 / (8.0 * math.pi * GRAVITY_CGS)
 
 
 # ── Header ───────────────────────────────────────────────────────────────────
@@ -714,7 +724,7 @@ def _is_lightcone_catalogue(path: str, f) -> bool:
 
 # ── Units ────────────────────────────────────────────────────────────────────
 
-#: ``key=value,...`` with any of length_cm, mass_g, velocity_cm_s, comoving
+#: ``key=value,...`` with any of length_cm, mass_g, velocity_cm_s, omega_baryon, comoving
 #: (0/1), hubble_units (0/1), periodic (0/1), svel and srad (SubFind
 #: conventions, see UnitSystem): overrides the snapshot's units, for runs
 #: whose parameter file is not beside them.
@@ -759,9 +769,15 @@ class UnitSystem:
     #: None: as their writer stores them (physical for Gadget-4 HDF5,
     #: comoving for Arepo and the binary catalogues). ``srad=``.
     subfind_radii: str | None = None
+    #: The baryon density parameter Omega_b the run states (``OmegaBaryon`` of
+    #: its parameter file or HDF5 attributes, ``omega_baryon=`` of
+    #: VISIVO_GADGET_UNITS); None when nothing does: the header has only
+    #: Omega0, so no overdensity column is offered then.
+    omega_baryon: float | None = None
 
     def describe(self) -> dict:
         return {"length_cm": self.length_cm, "mass_g": self.mass_g,
+                "omega_baryon": self.omega_baryon,
                 "velocity_cm_s": self.velocity_cm_s, "comoving": self.comoving,
                 "hubble_units": self.hubble_units, "source": self.source,
                 "subfind_vel": self.subfind_vel, "subfind_radii": self.subfind_radii,
@@ -878,6 +894,10 @@ def _from_params(path: Path, units: UnitSystem) -> UnitSystem:
             pass
     if "ComovingIntegrationOn" in values:
         kw["comoving"] = values["ComovingIntegrationOn"].strip() not in ("0", "")
+    try:
+        kw["omega_baryon"] = float(values["OmegaBaryon"])
+    except (KeyError, ValueError):
+        pass
     if not kw:
         return units
     return replace(units, source=f"{path.name} beside the snapshot", **kw)
@@ -888,7 +908,7 @@ def _from_env(text: str, units: UnitSystem) -> UnitSystem:
     for item in text.split(","):
         key, _, value = item.partition("=")
         key, value = key.strip(), value.strip()
-        if key in ("length_cm", "mass_g", "velocity_cm_s"):
+        if key in ("length_cm", "mass_g", "velocity_cm_s", "omega_baryon"):
             kw[key] = float(value)
         elif key in ("comoving", "hubble_units", "periodic"):
             kw[key] = value.lower() not in ("0", "false", "no", "")
@@ -1531,6 +1551,8 @@ def _hdf5_units(path: str) -> dict:
                                   ("UnitVelocity_in_cm_per_s", "velocity_cm_s")):
                     if key in a and attr not in out:
                         out[attr] = float(a[key])
+                if "OmegaBaryon" in a and "omega_baryon" not in out:
+                    out["omega_baryon"] = float(np.asarray(a["OmegaBaryon"]).reshape(-1)[0])
                 if "ComovingIntegrationOn" in a and "comoving" not in out:
                     out["comoving"] = bool(int(a["ComovingIntegrationOn"]))
             # Gadget-4 lists its compile-time options as attributes of
@@ -1556,7 +1578,8 @@ class Component:
     Each column is the type's rows of its block: a view of the memory map
     for a single-file snapshot (no copy), the files' rows joined for a
     multi-file one (built when first asked for). Derived columns
-    (``temperature``, ``entropy``, ``sound_speed``) are computed when asked for."""
+    (``temperature``, ``entropy``, ``sound_speed``, ``n_h``, ``overdensity``)
+    are computed when asked for."""
 
     def __init__(self, snapshot: Snapshot, ptype: int):
         if not 0 <= ptype < NTYPES:
@@ -1591,6 +1614,8 @@ class Component:
                 self.derived["sound_speed"] = SOUND_SPEED_NOTE
             if "rho" in self._sources:
                 self.derived["entropy"] = self.derived.get("temperature", "")
+        if ptype == 0 and "rho" in self._sources:
+            self.derived.update(self.density_notes())
         self.names = list(self._sources) + (["mass"] if self._mass_from_table else []) \
             + list(self.derived)
 
@@ -1622,6 +1647,10 @@ class Component:
             return self.entropy().astype(np.float32)
         if name == "sound_speed" and name in self.derived:
             return self.sound_speed().astype(np.float32)
+        if name == "n_h" and name in self.derived:
+            return self.hydrogen_density().astype(np.float32)
+        if name == "overdensity" and name in self.derived:
+            return self.overdensity().astype(np.float32)
         raise KeyError(name)
 
     def column_dtype(self, name: str) -> np.dtype:
@@ -1673,6 +1702,11 @@ class Component:
                    / electrons ** (2.0 / 3.0)).astype(np.float32)
         elif name == "sound_speed" and name in self.derived:
             out = _sound_speed_kms(self._u_cgs_rows(rows)).astype(np.float32)
+        elif name == "n_h" and name in self.derived:
+            out = self._hydrogen_density_of(self._physical_density_rows(rows)).astype(
+                np.float32)
+        elif name == "overdensity" and name in self.derived:
+            out = self._overdensity_of(self._physical_density_rows(rows)).astype(np.float32)
         else:
             raise KeyError(name)
         scale = self._read_scale(name)
@@ -1787,6 +1821,54 @@ class Component:
             return np.asarray(self.column("ne"), dtype=np.float64) * x * rho / PROTON_MASS_G
         return 0.5 * (1.0 + x) * rho / PROTON_MASS_G
 
+    @staticmethod
+    def _hydrogen_density_of(rho_phys: np.ndarray) -> np.ndarray:
+        return HYDROGEN_MASS_FRACTION * rho_phys / PROTON_MASS_G
+
+    def hydrogen_density(self) -> np.ndarray:
+        """n_H = X_H rho / m_p in cm^-3 (physical)."""
+        return self._hydrogen_density_of(self.physical_density())
+
+    def mean_baryon_density(self) -> float | None:
+        """<rho_b> = Omega_b rho_crit(z = 0) (1 + z)^3 in g/cm^3, physical
+        (1 + z = 1/a), or None when it is not known: the run is not comoving,
+        it states no positive Omega_b (the header carries only Omega0), or the
+        header has no Hubble parameter. rho_crit uses the header's h, also
+        when the lengths and masses are not in units of 1/h."""
+        units, header = self.snapshot.units, self.snapshot.header
+        omega_b = units.omega_baryon
+        if (not units.comoving or omega_b is None or not omega_b > 0
+                or not header.hubble > 0 or not self.snapshot.scale_factor > 0):
+            return None
+        return (omega_b * critical_density_g_cm3(header.hubble)
+                / self.snapshot.scale_factor ** 3)
+
+    def _overdensity_of(self, rho_phys: np.ndarray) -> np.ndarray:
+        return rho_phys / self.mean_baryon_density()
+
+    def overdensity(self) -> np.ndarray:
+        """rho / <rho_b>, dimensionless (both physical)."""
+        return self._overdensity_of(self.physical_density())
+
+    def density_notes(self) -> dict[str, str]:
+        """The derived density columns this gas offers and what each is, with
+        the h, a and Omega_b actually applied: n_h always (it needs RHO only);
+        overdensity when :meth:`mean_baryon_density` is known."""
+        units, header = self.snapshot.units, self.snapshot.header
+        h, a = self.snapshot.hubble, self.snapshot.scale_factor
+        notes = {"n_h": (
+            f"n_H = X_H rho / m_p in cm^-3 physical, X_H = {HYDROGEN_MASS_FRACTION:g}; "
+            "rho_phys = rho_code UnitMass / UnitLength^3 h^2 / a^3 "
+            f"(h = {h:g}, a = {a:g}) in g/cm^3")}
+        rho_b = self.mean_baryon_density()
+        if rho_b is not None:
+            notes["overdensity"] = (
+                "overdensity = rho_phys / <rho_b>, <rho_b> = Omega_b rho_crit(z=0) (1+z)^3 "
+                f"physical, Omega_b = {units.omega_baryon:g}, "
+                f"rho_crit = 3 H0^2 / (8 pi G) with H0 = 100 h km/s/Mpc, h = {header.hubble:g}, "
+                f"1+z = 1/a = {1.0 / a:g}: <rho_b> = {rho_b:.6g} g/cm^3; dimensionless")
+        return notes
+
     def entropy(self) -> np.ndarray:
         """K = k_B T / n_e^(2/3) in keV cm^2."""
         kt_kev = BOLTZMANN_ERG_K * self.temperature() / KEV_ERG
@@ -1877,6 +1959,7 @@ class Component:
                  "potential": f"({u['velocity']})^2",
                  "temperature": "K", "entropy": "keV cm^2",
                  "sound_speed": "km/s physical",
+                 "n_h": "cm^-3 physical", "overdensity": "dimensionless",
                  "ne": "dimensionless", "nh": "dimensionless",
                  "metallicity": "dimensionless", "cold_fraction": "dimensionless",
                  "id": "dimensionless identifier", "most_bound_id": "dimensionless identifier",
@@ -1928,7 +2011,8 @@ class Component:
                  "gas_mass": (mass, "Msun"), "stellar_mass": (mass, "Msun"),
                  "subhalo_mass": (mass, "Msun"), "contaminating_mass": (mass, "Msun"),
                  "rho": (rho, "g/cm^3"), "u": (units.velocity_cm_s ** 2, "erg/g"),
-                 "sound_speed": (1.0, "km/s"),
+                 "sound_speed": (1.0, "km/s"), "n_h": (1.0, "cm^-3"),
+                 "overdensity": (1.0, "dimensionless"),
                  "ne": (1.0, "dimensionless"), "nh": (1.0, "dimensionless"),
                  "metallicity": (1.0, "dimensionless"),
                  "cold_fraction": (1.0, "dimensionless")}
