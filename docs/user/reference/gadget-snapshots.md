@@ -16,6 +16,7 @@ header.
 | Several files (`snapdir_010/snap_010.0` … `.N`) | any one of the files, or the `snapdir_010` folder; all the files are read together |
 | HDF5 (`snap_010.hdf5`, `snap_010.0.hdf5` …) | as above |
 | SubFind (`groups_010/sub_010.0` …, or the HDF5 `fof_subhalo_tab_010.hdf5` of Gadget-4 and Arepo) | any file in the group catalogue; choose **FoF groups** or **subhalos** |
+| Legacy Gadget-2/3 FoF catalogue (`group/group_tab_148.0` … `.143`) | any one of the files, or the `group` folder; all the files are read together and open as **FoF groups** |
 
 Binary format 1 (no block names) and format 2 (named blocks) are both read,
 in either byte order. If a file of a multi-file snapshot is missing, or the
@@ -55,6 +56,38 @@ over SAMP is only recentred, at the same distance, and never reframed.
 The Inspector states that the dataset is a SubFind catalogue and distinguishes
 FoF groups from subhalos. Stored code units and their kpc/M☉/km s⁻¹ conversions
 are shown alongside the other Gadget metadata.
+
+#### The legacy `group_tab` catalogue
+
+The FoF catalogue that Gadget-2 and Gadget-3 write, one `group_tab_NNN.N` file
+per task of the run, opens like the HDF5 one: its groups are the **FoF groups**
+table, with the same columns (`x y z` from the group's centre of mass,
+`vx vy vz`, `group_mass`, `group_length`, `grouplentype_0…5`,
+`groupmasstype_0…5`, and `groupsfr`, `groupbhmass`, `groupbhmdot` when the run
+wrote them) and the same units. Select a group in it as the centre of a
+profile, a crop or a smoothed slice exactly as for an HDF5 catalogue. Open any
+file, or the `group` folder; opening the snapshot's folder names the catalogue
+and you open it as its own file.
+
+- The file holds no cosmology. Time, redshift, box size and h come from the
+  snapshot of the same output beside it (`snap_148.0` in the same folder or one
+  folder up, or a `snapdir_148`), and the file browser names it. Without one
+  they are unknown and the units are the Gadget defaults.
+- The catalogue is written in the box `[0, BoxSize)`. Many zoom-in snapshots
+  are kept centred on the origin (coordinates from `-BoxSize/2`). VisIVO sees
+  this from the snapshot's particles and moves the group positions by
+  `-BoxSize/2` so that they sit on the particles; the file browser and the
+  catalogue's metadata say so. If the guess is wrong, state the frame:
+  `catalogue_frame=box` (as written) or `catalogue_frame=centred` in
+  `VISIVO_GADGET_UNITS`. A snapshot in compressed HDF5 is not sampled (that
+  would decompress it); state the frame for it.
+- A group's velocity is shown as the snapshot's own internal velocity
+  (× √a for peculiar), which is the same thing at z = 0.
+- The `group_offset` column indexes the run's separate `group_ids` list, not
+  the snapshot, so an object's own particles cannot be cropped from this
+  catalogue: crop a sphere round the group instead.
+- The subhalo file (`subhalo_tab_NNN.N`) is not read: its layout depends on the
+  SubFind options of the run.
 
 ## Columns
 

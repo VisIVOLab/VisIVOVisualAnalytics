@@ -496,6 +496,66 @@ browser's description names the catalogue of the same output number
 (`catalogue_in_dir`), which opens as its own window of FoF groups or
 subhalos (the desktop has no pairing of the two beyond that).
 
+### The legacy `group_tab` catalogue (issue #640)
+
+The FoF catalogue of Gadget-2/3 (`group_tab_NNN.N`, one file per task) is a
+third binary layout: no Fortran records and no header record. `detect` gives it
+format `LEGACY_GROUP_TAB` (3) when the name is `group_tab_<number>[.<task>]`
+and the file size is exactly the groups its 24-byte header counts
+(`Ngroups`, `TotNgroups`, `Nids` int32, `TotNids` int64, `NTask` int32), in
+either byte order; `_legacy_probe`. The body is one array per quantity over the
+file's groups, in the order of Gadget-3 `fof.c`: GroupLen, GroupOffset (int32;
+the offset runs through all files), GroupMass, GroupCM (3), GroupVel (3)
+(float), GroupLenType (6 int32), GroupMassType (6 float), then optional float
+blocks: one is GroupSFR, three are SFR, BH mass and BH accretion rate (a run
+with black holes), other counts get generic names. Float size (4 or 8) and the
+count of optional blocks are solved from the file size (`_legacy_fit`), so a
+file whose size fits none is not a catalogue. Each block is named as the HDF5
+column it matches (GPOS for the centre of mass, MTOT, GLEN, `GroupLenType`,
+`GroupSFR` ...), so both catalogues have the same columns, units and
+physical-unit table; the type tables also get `grouplentype_k` /
+`groupmasstype_k` units in both.
+
+Validated on the Trieste snap_148 run (144 files, black holes): 96 bytes per
+group = 4+4+4+12+12+24+24 plus three float blocks; TotNgroups 29492 in every
+header and summed over the files; offsets continuous across files and
+GroupLen summing to TotNids (85 857 371); GroupLenType summing to GroupLen for
+every group and its black-hole column to the snapshot's 2625; GroupMassType
+summing to GroupMass within 8e-4 (float32 sums over up to 7e7 particles);
+the mean velocity of the dark matter within 300 kpc/h of three isolated
+groups' centres agreeing with GroupVel to a few km/s (groups with neighbours
+in the sphere differ, as they should). Only this run and synthetic
+files are tested: no big-endian or double-precision file exists on disk.
+
+Nothing in it states the cosmology. `_scan_legacy` takes the header (time,
+redshift, box, Omega, h) from the particle snapshot of the same output number
+beside it (`_snapshot_beside`: the folder or the one above, or a
+`snapdir_NNN`; outside `VISIVO_DATA_ROOTS` it is ignored); the snapshot's
+stat joins the cache key of `open_snapshot`. A snapshot folder's `group/`
+folder is probed by `catalogue_in_dir`. Without a snapshot the box and a are 0
+and the fmt string says so.
+
+The catalogue's positions are in `[0, BoxSize)`. The Trieste snapshot is kept
+centred on the origin (its low-resolution particles span ±BoxSize/2, and the
+groups match the particles only after -BoxSize/2). `_catalogue_shift` samples
+the snapshot (4096 rows per type): a coordinate below 0 with everything within
+half a box means centred, and `Snapshot.position_shift` (-BoxSize/2) is added
+to x, y, z by `Component.column` and `take`; `catalogue_frame=box|centred|auto`
+in `VISIVO_GADGET_UNITS` overrides. Only memory-mapped types are sampled (a
+chunked or compressed HDF5 snapshot would be decompressed whole), so for such a
+snapshot the frame must be stated. The snapshot found beside the catalogue is
+cached by the two folders' modification times, its header by its stat; an
+unreadable snapshot means no cosmology rather than a refusal. Only this shift is recognised, not an
+arbitrary recentring on the cluster.
+
+Group velocity is `GVEL`, read with the particles' convention (internal,
+× √a); the run in hand is at z = 0, which cannot tell it from peculiar.
+GroupOffset indexes the separate `group_ids` list, so `subfind_runs` refuses
+this catalogue like any non-Gadget-4 one. `subhalo_tab_NNN.N` is recognised by
+name only (`is_legacy_subhalo_tab`), classified `unsupported` with a message:
+its layout depends on the SubFind options and no file was available to
+validate one.
+
 Gadget-4 writes its lightcone group catalogues as `lc_groups_NNN/lc_fof_…`
 in a run compiled with `LIGHTCONE_PARTICLES_GROUPS`; the header does not say
 so, so the name and `Config` decide (`_is_lightcone_catalogue`). There the

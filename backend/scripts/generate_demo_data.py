@@ -16,6 +16,7 @@ itself is the "downloadable" artifact — commit it and regenerate anywhere.
 from __future__ import annotations
 
 import csv
+import struct
 import sys
 from pathlib import Path
 
@@ -694,6 +695,44 @@ def write_subfind(path: Path, centre, rvir: float, mvir: float, endian: str = "<
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(body)
     return path
+
+
+def write_group_tab(folder: Path, number: int, groups: dict, *, num_files: int = 1,
+                    endian: str = "<", fsize: int = 4, ids_per_file: int = 0) -> list[Path]:
+    """A legacy Gadget-2/3 FoF catalogue (issue #640): ``group_tab_<number>.<k>``
+    per task, no Fortran records. Each file is ``Ngroups, TotNgroups, Nids``
+    (int32), ``TotNids`` (int64), ``NTask`` (int32), then one array per
+    quantity over its groups: GroupLen and GroupOffset (int32, the offset
+    running through all files), GroupMass (float), GroupCM and GroupVel (3
+    floats), GroupLenType (6 int32), GroupMassType (6 floats) and ``extra`` more
+    float arrays (SFR, black holes). ``groups``: ``len`` (n), ``mass`` (n),
+    ``cm`` (n, 3), ``vel`` (n, 3), ``lentype`` (n, 6), ``masstype`` (n, 6),
+    optionally ``extra`` (a list of (n,) arrays)."""
+    f = endian + ("f4" if fsize == 4 else "f8")
+    i4 = endian + "i4"
+    n = len(groups["len"])
+    length = np.asarray(groups["len"], dtype=np.int64)
+    offset = np.concatenate([[0], np.cumsum(length)[:-1]])
+    extras = [np.asarray(a) for a in groups.get("extra", [])]
+    bounds = np.linspace(0, n, num_files + 1).astype(int)
+    folder.mkdir(parents=True, exist_ok=True)
+    made = []
+    for k in range(num_files):
+        s = slice(bounds[k], bounds[k + 1])
+        head = struct.pack(endian + "iiiqi", bounds[k + 1] - bounds[k], n, ids_per_file,
+                           int(length.sum()), num_files)
+        body = (np.asarray(length[s], dtype=i4).tobytes()
+                + np.asarray(offset[s], dtype=i4).tobytes()
+                + np.asarray(groups["mass"], dtype=f)[s].tobytes()
+                + np.asarray(groups["cm"], dtype=f)[s].tobytes()
+                + np.asarray(groups["vel"], dtype=f)[s].tobytes()
+                + np.asarray(groups["lentype"], dtype=i4)[s].tobytes()
+                + np.asarray(groups["masstype"], dtype=f)[s].tobytes()
+                + b"".join(np.asarray(a, dtype=f)[s].tobytes() for a in extras))
+        path = folder / f"group_tab_{number:03d}.{k}"
+        path.write_bytes(head + body)
+        made.append(path)
+    return made
 
 
 def gadget_split(parts: dict) -> list[list[int]]:
