@@ -321,7 +321,7 @@ class _SourceCube:
             self._axes, self._ndim = [0, 1, 2], 3
             self.shape = tuple(int(n) for n in self._read.shape)
             self._tile = None
-            self._scale = (1.0, 0.0, None)
+            self._scale = None
             return
         # After the raw fields: raw values may begin with any bytes, gzip's included.
         _refuse_whole_file_compression(path)
@@ -359,16 +359,16 @@ class _SourceCube:
                 self._read = item.section
                 # Tiles along the data's axes, numpy order (astropy's tile_shape).
                 self._tile = tuple(tile) if tile else None
-                integer = int(header.get("BITPIX", -32)) > 0
             else:
                 if item.data is None:
                     raise ValueError(f"HDU {hdu} of {path} holds no image data.")
                 self._read = item.data
                 self._tile = None
-                integer = item.data.dtype.kind in "iu"
-            bscale, bzero = float(header.get("BSCALE", 1.0)), float(header.get("BZERO", 0.0))
-            blank = header.get("BLANK") if integer else None
-            self._scale = (bscale, bzero, None if blank is None else int(blank))
+            # The stored values' scaling and blank: one rule for every reader
+            # (fits_dataset.fits_scaling / apply_scaling).
+            from .fits_dataset import fits_scaling  # noqa: PLC0415
+
+            self._scale = fits_scaling(header)
         except BaseException:
             self._hdul.close()
             raise
@@ -411,31 +411,9 @@ class _SourceCube:
         """The block's physical values as ``dtype`` (float32 for a pyramid;
         float64 keeps double-precision data, for statistics)."""
         raw = self._raw(((z0, z1), (y0, y1), (x0, x1)))
-        bscale, bzero, blank = self._scale
-        if bscale == 1.0 and bzero == 0.0 and blank is None:
-            return raw.astype(dtype, copy=False)
-        values = raw
-        if (raw.dtype.kind == "i" and bscale == 1.0
-                and bzero == float(2 ** (8 * raw.dtype.itemsize - 1))):
-            # Unsigned data stored as signed (BZERO = 2**(bits-1)): restore it
-            # with integer arithmetic, exact at every width, uint64 included.
-            unsigned = raw.dtype.newbyteorder("=").str.replace("i", "u")
-            values = raw.astype(raw.dtype.newbyteorder("="), copy=False).view(unsigned) \
-                ^ np.array(1 << (8 * raw.dtype.itemsize - 1), dtype=unsigned)
-            # Straight to the result: through float64 a uint64 would be rounded
-            # twice on its way to float32.
-            out = values.astype(dtype)
-            if blank is not None:
-                out[raw == blank] = np.nan
-            return out
-        else:
-            # Double precision before the float32 result.
-            out = raw.astype(np.float64)
-            if bscale != 1.0 or bzero != 0.0:
-                out = out * bscale + bzero
-        if blank is not None and raw.dtype.kind in "iu":
-            out[raw == blank] = np.nan
-        return out.astype(dtype, copy=False)
+        from .fits_dataset import apply_scaling  # noqa: PLC0415
+
+        return apply_scaling(raw, self._scale, dtype)
 
     def close(self) -> None:
         # A VBT's map is left to numpy, which closes it with its last view: a

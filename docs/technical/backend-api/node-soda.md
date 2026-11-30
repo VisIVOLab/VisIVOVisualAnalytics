@@ -126,7 +126,7 @@ Parameter names are case-insensitive, values are not (except `POL` states, read 
 | `TIME` | `<mjd_lo> <mjd_hi>` | MJD interval. A cube has no time axis to cut: the interval is checked against the observation time recorded in the header, and a miss selects nothing. Without a recorded time it is not applied. |
 | `POL` | `I`, `Q`, `U`, `V`, `RR`, `LL`, `RL`, `LR`, `XX`, `YY`, `XY`, `YX`, `POLI`, `POLA` | Polarization states (the ObsCore vocabulary), one per parameter: `POL=Q&POL=U`. All values make one result. See [Polarization](#polarization-pol). |
 
-Only one of `POS`, `CIRCLE` and `POLYGON` may be given. A `POS` on a dataset with no celestial axes, or a `BAND` on a dataset with no spectral axis, is a `UsageError`. The cutout keeps all axes, cuts the celestial, spectral and STOKES ones, fixes their WCS (`CRPIX`, and the pixel scale for a stepped STOKES selection) and is written as a single primary HDU, except for the uneven polarization selections described below.
+Only one of `POS`, `CIRCLE` and `POLYGON` may be given. A `POS` on a dataset with no celestial axes, or a `BAND` on a dataset with no spectral axis, is a `UsageError`. The cutout keeps all axes, cuts the celestial, spectral and STOKES ones, fixes their WCS (`CRPIX`, and the pixel scale for a stepped STOKES selection) and is written as a single primary HDU, except for the uneven polarization selections described below. A dataset stored as scaled integers (`BSCALE`, `BZERO`, `BLANK`) is read in place and its cutout holds the values: float32, `BLANK` as NaN, and none of the three keywords.
 
 #### Polarization (`POL`)
 

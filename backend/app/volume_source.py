@@ -620,10 +620,16 @@ def volume_data(path: str | Path, hdu: int | None = None) -> Iterator[np.ndarray
         # map when the last view is gone.
         yield raw.memmap()
         return
-    from astropy.io import fits  # noqa: PLC0415
+    from .fits_dataset import ScaledArray, cube_index, image_data  # noqa: PLC0415
 
-    from .fits_dataset import cube_index, image_hdu_index  # noqa: PLC0415
-    with fits.open(str(path), memmap=True) as hdul:
-        data = hdul[image_hdu_index(hdul) if hdu is None else int(hdu)].data
-        data = data[cube_index(data.shape)]   # a view: nothing is read
-        yield data[np.newaxis] if data.ndim == 2 else data
+    with image_data(str(path), hdu) as (_hdul, data):
+        if data is None:
+            raise ValueError(f"{path} holds no image data.")
+        # A view: nothing is read. A scaled-integer file (BSCALE/BZERO/BLANK) is
+        # a ScaledArray: its views stay lazy, and what is read is float32,
+        # blank NaN (issue #574).
+        lazy = isinstance(data, ScaledArray)
+        cube = data.view(cube_index(data.shape)) if lazy else data[cube_index(data.shape)]
+        if cube.ndim == 2:
+            cube = cube.view(np.newaxis) if lazy else cube[np.newaxis]
+        yield cube

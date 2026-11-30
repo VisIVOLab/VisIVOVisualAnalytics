@@ -13,7 +13,7 @@ from typing import Any  # noqa: F401
 
 import numpy as np
 
-from ..fits_dataset import ScientificFitsDataset, mfimage_subbands  # noqa: F401
+from ..fits_dataset import ScientificFitsDataset, lazy_index, mfimage_subbands  # noqa: F401
 from ._common import (  # noqa: F401
     clamped_sqrt,
     logger,
@@ -119,7 +119,7 @@ def _read_stokes_cube(
                 raise RuntimeError("Stokes axis disappeared after detection, internal error.")
             slc: list[Any] = [slice(None)] * arr.ndim
             slc[stokes_numpy_ax] = stokes_idx
-            arr = arr[tuple(slc)]
+            arr = lazy_index(arr, tuple(slc))
 
         # Drop degenerate axes, but only LEADING ones. Squeezing every axis of
         # length 1 also eats a spatial axis: a (16, 1, 100) cube — sixteen
@@ -127,11 +127,11 @@ def _read_stokes_cube(
         # 16-row image and combines frequency with sky. The last two axes are y
         # and x by construction and are never dropped.
         while arr.ndim > 3 and arr.shape[0] == 1:
-            arr = arr[0]
+            arr = lazy_index(arr, 0)
         if arr.ndim == 3 and arr.shape[0] == 1 and arr.shape[1] == 1:
             arr = arr[0]          # (1, 1, nx) → (1, nx): a one-row image
         if arr.ndim == 2:
-            arr = arr[np.newaxis, :, :]
+            arr = lazy_index(arr, np.s_[np.newaxis, :, :])
         if arr.ndim != 3:
             raise ValueError(
                 f"Expected a 2-D image or a 3-D (freq, y, x) cube for Stokes {role} "
@@ -139,17 +139,17 @@ def _read_stokes_cube(
 
         if planes is not None:
             start, count = planes
-            arr = arr[start:start + count]
+            arr = lazy_index(arr, np.s_[start:start + count])
             if arr.shape[0] != count:
                 raise ValueError(
                     f"{dataset.path} has {arr.shape[0]} of the {count} planes expected at "
                     f"offset {start}.")
         if channel is not None:
             ch = max(0, min(int(channel), arr.shape[0] - 1))
-            arr = arr[ch:ch + 1]
+            arr = lazy_index(arr, np.s_[ch:ch + 1])
         if region is not None:
             x0, y0, w, h = region
-            arr = arr[:, y0:y0 + h, x0:x0 + w]
+            arr = lazy_index(arr, np.s_[:, y0:y0 + h, x0:x0 + w])
             if arr.shape[1] == 0 or arr.shape[2] == 0:
                 raise ValueError(f"Region {region} does not overlap the image.")
         # Read now, while the file is still open: everything above is a view.

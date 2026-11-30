@@ -35,7 +35,10 @@ open the file again.
 The backend could not read the cube. Diagnostics has the reason. Common causes:
 the path does not exist on the backend's machine (a share not mounted there),
 or the data type is not a standard FITS one (VisIVO Visual Analytics reads 8-,
-16- and 32-bit integers, with `BSCALE`/`BZERO`, and 32- and 64-bit floats).
+16- and 32-bit integers, with `BSCALE`/`BZERO`, and 32- and 64-bit floats). A
+scaled-integer file (GILDAS and IRAM cubes, for example, with `BSCALE`, `BZERO`
+and `BLANK`) is opened in place, however large: the integers stay on disk, and
+the values (with `BLANK` as NaN) are computed for what is shown or measured.
 `[Errno 32]` or `BrokenPipeError` means a backend worker crashed: restart the
 backend.
 
