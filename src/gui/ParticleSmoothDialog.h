@@ -61,6 +61,9 @@ public:
         /// of the view on screen (answered later, once the view has been asked).
         std::function<std::optional<visivo::smooth::Bounds>()> sceneBounds;
         std::function<std::optional<visivo::smooth::Vec3>()> pickedPoint;
+        /// Where the SubFind group or subhalo selected in a catalogue window of
+        /// the session is (the same lookup Selection Diagnostics uses).
+        std::function<std::optional<visivo::smooth::Vec3>()> subfindTarget;
         std::function<void(std::function<void(const QJsonObject &, const QString &)>)> camera;
     };
 

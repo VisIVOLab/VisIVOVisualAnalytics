@@ -66,8 +66,9 @@ table, with the same columns (`x y z` from the group's centre of mass,
 `groupmasstype_0…5`, and `groupsfr`, `groupbhmass`, `groupbhmdot` when the run
 wrote them) and the same units. Select a group in it as the centre of a
 profile, a crop or a smoothed slice exactly as for an HDF5 catalogue. Open any
-file, or the `group` folder; opening the snapshot's folder names the catalogue
-and you open it as its own file.
+file, or the `group` folder; opening the snapshot's folder, or one file of the
+snapshot, names the catalogue beside it in the description of the *Open
+simulation snapshot* question, and you open it as its own file.
 
 - The file holds no cosmology. Time, redshift, box size and h come from the
   snapshot of the same output beside it (`snap_148.0` in the same folder or one
@@ -76,8 +77,9 @@ and you open it as its own file.
 - The catalogue is written in the box `[0, BoxSize)`. Many zoom-in snapshots
   are kept centred on the origin (coordinates from `-BoxSize/2`). VisIVO sees
   this from the snapshot's particles and moves the group positions by
-  `-BoxSize/2` so that they sit on the particles; the file browser and the
-  catalogue's metadata say so. If the guess is wrong, state the frame:
+  `-BoxSize/2` so that they sit on the particles; the file browser, the
+  description of the open and a *Positions* row in the catalogue window's
+  Properties say so (hover for the reason). If the guess is wrong, state the frame:
   `catalogue_frame=box` (as written) or `catalogue_frame=centred` in
   `VISIVO_GADGET_UNITS`. A snapshot in compressed HDF5 is not sampled (that
   would decompress it); state the frame for it.
@@ -232,7 +234,8 @@ phase diagram) described in
 [Catalogues and HiPS](catalogues-hips.md#3-d-regions-and-selection-diagnostics)
 evaluate every particle of the type, not only the loaded sample. A profile
 can be centred on a SubFind group or subhalo selected in the SubFind
-catalogue's window.
+catalogue's window; the *Point (x, y, z)* fields then show that object's
+position and cannot be edited.
 
 In a cosmological snapshot the box is periodic: a box or sphere selection near
 one face also takes the particles just across the opposite face. A run that
@@ -264,10 +267,12 @@ In the window of a gas component, *Tools ▸ Smoothed Slice / Cube…* makes it:
   with the view's up direction (*Read the camera again* takes it again after
   you turn the view). The window is a width and a height in the table's
   units, with square pixels. *Set the centre from…* offers the centre of the
-  rows drawn, of a selected region, the selected particle or the camera's
-  focal point.
-- **Cube** takes a box (*Set the box from…* offers the rows drawn or the
-  selected region) and a number of voxels along its longest side, the others
+  rows drawn, of a selected region, the selected particle, the camera's
+  focal point or the SubFind group or subhalo selected in a catalogue window of
+  the session.
+- **Cube** takes a box (*Set the box from…* offers the rows drawn, the
+  selected region, or the box as it is now moved to be centred on the selected
+  SubFind target) and a number of voxels along its longest side, the others
   keeping the voxels near-cubic.
 - **Kernel**, **Kernel scale**, **Weighting** (volume, the SPH interpolant, or
   mass, the mass-weighted mean), the Shepard normalisation (always on for the

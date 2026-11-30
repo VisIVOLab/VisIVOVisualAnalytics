@@ -251,6 +251,10 @@ private:
     QPointer<QDoubleSpinBox> m_pointX, m_pointY, m_pointZ;
     QPointer<QPushButton> m_usePicked;
     QPointer<QLabel> m_targetLabel;
+    /// The point the user typed, kept while the fields show a SubFind target's
+    /// position, and put back when they are typed into again.
+    std::array<double, 3> m_typedPoint{};
+    bool m_showingTarget{ false };
     QPointer<QDoubleSpinBox> m_rMin, m_rMax;
     QPointer<QLabel> m_rangeLabel, m_binsLabel, m_heightLabel, m_axisLabel;
     QPointer<QCheckBox> m_useHeight;

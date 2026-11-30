@@ -39,6 +39,7 @@ private slots:
     void aSnapshotBeingWrittenIsAnsweredAsASentenceNotAsJson();
     void aRerunKeepsTheRequestOnAnotherDataset();
     void aSubFindCentreIsNotCarriedToAnotherOutput();
+    void thePointFieldsFollowTheCentreChoice();
     void aSnapshotCropRunsAsATaskAndBringsItsPlanAndFile();
     void aCropTooLargeKeepsItsPlanAndIsWorded();
 };

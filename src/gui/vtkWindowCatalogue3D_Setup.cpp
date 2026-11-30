@@ -17,6 +17,7 @@
 #include "Catalogue3DTableModel.h"
 #include "Catalogue3DParser.h"
 #include "CataloguePlacement.h"
+#include "ParticleLightReport.h"
 #include "SubfindTargetFraming.h"
 #include "theme/VisivoTheme.h"
 #include "WorkspaceChrome.h"
@@ -1251,6 +1252,15 @@ void vtkWindowCatalogue3D::setupWorkspaceDocks()
                 this->m_componentMetadata.value(u"physical"_s).toObject());
         if (!physical.isEmpty())
             panel->addPropertyRow(u"Physical conversion"_s, physical);
+    }
+    // A legacy FoF catalogue's positions were moved into its snapshot's frame
+    // (#640): the lead on the row, the backend's whole sentence on hover.
+    const QString frameNote = visivo::positionFrameNote(this->m_snapshotMetadata);
+    if (!frameNote.isEmpty()) {
+        QLabel *frame = valueLabel(visivo::positionFrameSummary(frameNote));
+        frame->setToolTip(VisivoTheme::wrappingToolTip(
+                u"Positions: %1"_s.arg(frameNote)));
+        panel->addPropertyRow(u"Positions"_s, frame);
     }
     if (this->m_label.temporaryCopy) {
         // The staged copy's hashed name says nothing, and the file goes away

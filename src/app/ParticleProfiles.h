@@ -43,6 +43,15 @@ struct CentreChoice
     qint64 targetRow{ -1 };
     /// How the dialog names it: "subhalo 12 of fof_subhalo_tab_099".
     QString label;
+    /// Where a Target is, as its catalogue lists it, for the dialog to show
+    /// (the backend finds the row itself and does not read this); NaN: unknown.
+    std::array<double, 3> targetPosition{ kNaN, kNaN, kNaN };
+
+    bool hasTargetPosition() const
+    {
+        return std::isfinite(targetPosition[0]) && std::isfinite(targetPosition[1])
+                && std::isfinite(targetPosition[2]);
+    }
 
     bool usable() const
     {
@@ -57,6 +66,29 @@ struct CentreChoice
         return false;
     }
 };
+
+/// What the Selection Diagnostics' Point (x, y, z) fields do for a centre
+/// mode: typed into for Point, read-only and showing the target's position for
+/// Target (when it is selected and has one), unused for the shrinking sphere.
+struct PointFieldsState
+{
+    bool enabled{ false };
+    bool readOnly{ false };
+    /// What to write into the fields now; none: leave them as they are.
+    std::optional<std::array<double, 3>> show;
+};
+
+inline PointFieldsState pointFieldsFor(CentreMode mode,
+                                       const std::optional<CentreChoice> &target)
+{
+    PointFieldsState state;
+    state.enabled = mode != CentreMode::ShrinkingSphere;
+    state.readOnly = mode == CentreMode::Target;
+    if (mode == CentreMode::Target && target && target->mode == CentreMode::Target
+        && target->hasTargetPosition())
+        state.show = target->targetPosition;
+    return state;
+}
 
 inline QJsonObject centreJson(const CentreChoice &centre)
 {

@@ -29,6 +29,7 @@ private slots:
     void theCameraPlaneIsReadFromTheViewsJson();
     void aSphereAndABoxGiveTheirBoundingBoxes();
     void severalRegionsGiveTheirIntersection();
+    void aBoxAroundATargetKeepsTheCurrentSize();
     void noRegionOrDisjointRegionsGiveNoBounds();
     void lengthBoxesShareOneShortSuffixFromTheTablesUnit();
     void aRunNoParticleReachedIsNotOpenedAsAnImage();
