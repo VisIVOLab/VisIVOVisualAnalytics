@@ -4,6 +4,7 @@
 #include "CatalogueSelectionState.h"
 #include "ParticlePaneState.h"
 #include "LinkedWindowRegistry.h"
+#include "RaytraceSettingsPanel.h"
 #include "RaytraceViewport.h"
 #include "RemotePointView.h"
 #include "SnapshotTimelineSteps.h"
@@ -301,6 +302,10 @@ vtkWindowCatalogue3D::comparisonRepresentation() const
     if (this->comboRenderBudget)
         state.renderBudget = this->comboRenderBudget->currentData().toInt();
     state.raytraced = this->m_rtLightCheck && this->m_rtLightCheck->isChecked();
+    if (state.raytraced && this->m_rtPanel) {
+        state.projectedMap = this->m_rtPanel->projected();
+        state.mapDepth = this->m_rtPanel->depth();
+    }
     state.splatWidth = QString::fromLatin1(ParticleSplatDefaults::splatWidthKey(this->m_splatWidth));
     if (this->m_splatNeighbours)
         state.splatNeighbours = this->m_splatNeighbours->value();
@@ -327,6 +332,13 @@ void vtkWindowCatalogue3D::applyComparisonRepresentation(
     }
     if (this->m_rtLightCheck)
         this->m_rtLightCheck->setChecked(state.raytraced);
+    // A projected map and its depth are the group's (#393), the map first: the hue stays the
+    // pane's own.
+    if (state.raytraced && this->m_rtPanel) {
+        this->m_rtPanel->setProjected(state.projectedMap);
+        if (state.projectedMap)
+            this->m_rtPanel->setDepth(state.mapDepth);
+    }
     // The splats' width: N and the periodic box first, so the choice asks the
     // backend once with them. A pane whose table cannot have it (no HSML, not
     // open on the backend) stays uniform: updateSplatWidthControls decides.
@@ -1463,4 +1475,117 @@ void vtkWindowCatalogue3D::applyComparisonRaytraceCamera(const QJsonObject &came
     if (this->m_remoteView && !(this->m_renderStack
                                 && this->m_renderStack->currentWidget() == this->m_rtView))
         this->followCameraInShownView(camera);
+}
+
+// -- The maps of one object (#393) ---------------------------------------------------------
+
+QString vtkWindowCatalogue3D::quantityColumn() const
+{
+    if (!this->comboMapColor)
+        return {};
+    const QString key = this->comboMapColor->currentData().toString();
+    return key.startsWith(u"raw:"_s) ? this->rawHeaders.value(key.mid(4).toInt()) : QString();
+}
+
+QStringList vtkWindowCatalogue3D::mapQuantityColumns() const
+{
+    if (!this->m_rtPanel || !this->m_rtPanel->projected())
+        return {};
+    // The panes of the grid this one is in, in slot order, each drawing a projected map; a
+    // window of its own has just its quantity.
+    QStringList out;
+    const auto add = [&out](const vtkWindowCatalogue3D *window) {
+        const QString column = window->quantityColumn();
+        if (!column.isEmpty() && !out.contains(column, Qt::CaseInsensitive)
+            && window->m_rtPanel && window->m_rtPanel->projected())
+            out << column;
+    };
+    const vtkWindowCatalogue3D *host = this->paneHostOrSelf();
+    for (const QPointer<vtkWindowCatalogue3D> &window : host->m_paneWindows)
+        if (window)
+            add(window);
+    if (out.isEmpty())
+        add(this);
+    return out;
+}
+
+QString vtkWindowCatalogue3D::objectMapsLabel() const
+{
+    QString label = this->shownName();
+    const Catalogue3DEntry *entry = nullptr;
+    if (const vtkWindowCatalogue3D *subfind = this->subfindWindowInSession(&entry))
+        label += u", "_s + subfind->centreChoiceOf(*entry).label;
+    return label;
+}
+
+void vtkWindowCatalogue3D::configureObjectMaps(
+        const QList<QPointer<vtkWindowCatalogue3D>> &trio, vtkWindowCatalogue3D *reference)
+{
+    // The object: the SubFind group or subhalo selected in the session (centre and radius,
+    // as a double-click frames it), else what the group's view already looks at.
+    std::optional<std::array<double, 3>> position;
+    double radius = 0.0;
+    QString target;
+    const Catalogue3DEntry *entry = nullptr;
+    if (const vtkWindowCatalogue3D *subfind = this->subfindWindowInSession(&entry)) {
+        const visivo::profiles::CentreChoice centre = subfind->centreChoiceOf(*entry);
+        if (centre.hasTargetPosition())
+            position = centre.targetPosition;
+        radius = subfind->framingRadius(subfind->selectedIndex);
+        target = centre.label;
+    }
+    vtkWindowCatalogue3D *source = reference ? reference : trio.first().data();
+    source->viewCamera([self = QPointer<vtkWindowCatalogue3D>(this), trio, position, radius,
+                        target](const QJsonObject &camera, const QString &error) {
+        if (!self)
+            return;
+        const std::optional<visivo::framing::Camera> view =
+                visivo::framing::cameraFromJson(camera);
+        if (!view) {
+            self->statusBar()->showMessage(
+                    u"Object maps: the view's camera is not known yet%1"_s.arg(
+                            error.isEmpty() ? QString() : u" (%1)"_s.arg(error)),
+                    8000);
+            return;
+        }
+        // One camera, depth and size for the three maps: they are of the same region.
+        const visivo::framing::Camera framed =
+                visivo::particlepanes::objectMapCamera(*view, position, radius);
+        const QJsonObject json = visivo::framing::cameraToJson(framed);
+        const double depth = visivo::particlepanes::defaultMapDepth(framed.parallelScale);
+        int made = 0;
+        for (const QPointer<vtkWindowCatalogue3D> &pane : trio) {
+            if (!pane)
+                continue;
+            // The camera first: the ray-traced view, when it opens, takes the pane's camera.
+            // A camera fetch already on its way (a pane already ray-traced) must not land
+            // on top of this framing.
+            ++pane->m_rtCameraRequest;
+            pane->applyComparisonRaytraceCamera(json);
+            pane->m_rtCameraOverride = json;
+            if (pane->m_rtLightCheck)
+                pane->m_rtLightCheck->setChecked(true);
+            pane->m_rtCameraOverride = QJsonObject();   // unused if it was on already
+            if (!pane->m_rtPanel)
+                continue;
+            pane->m_rtPanel->applyObjectMap(
+                    visivo::particlepanes::mapKindFor(pane->quantityColumn())
+                            == visivo::particlepanes::MapKind::SurfaceDensity,
+                    depth);
+            if (pane->m_rtView)
+                pane->m_rtView->refresh();
+            ++made;
+        }
+        QString text = made == trio.size()
+                ? u"Object maps: three projected maps on one framing, %1 deep."_s.arg(
+                          QLocale().toString(depth, 'g', 4))
+                : u"Object maps: %1 of 3 panes could draw a map (the table is not open on the "
+                  u"backend in the others)."_s.arg(made);
+        if (!target.isEmpty() && made > 0)
+            text += u" Centred on %1."_s.arg(target);
+        else if (made > 0)
+            text += u" Centred on what the view showed: select a SubFind group or subhalo "
+                    u"and run it again to centre on that object."_s;
+        self->statusBar()->showMessage(text, 12000);
+    });
 }

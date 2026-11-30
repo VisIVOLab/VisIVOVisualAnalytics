@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import math
+import unicodedata
 
 import numpy as np
 
@@ -166,13 +167,15 @@ def frame_cards(h, units: dict, step_kpc: float | None) -> None:
 
 
 def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: int,
-                   slab: float | None) -> bytes:
+                   slab: float | None, extra: dict[str, str] | None = None) -> bytes:
     """A projected map as FITS: the surface density in the primary HDU, the
     weighted mean in the ``MEAN`` extension, each in its unit, rows bottom
     up as FITS shows them, on a linear grid centred on the focal point:
     physical kpc for a snapshot (comoving kpc too), the table's units for
     any other table. ``camera`` in the table's coordinates; a perspective
-    camera's map is drawn without perspective, as seen at its focal plane."""
+    camera's map is drawn without perspective, as seen at its focal plane.
+    ``extra``: provenance cards (keyword to text) written into both headers,
+    the maps of an object side by side say which snapshot and quantity."""
     from astropy.io import fits  # noqa: PLC0415
     pos = np.asarray(camera.position, dtype=np.float64)
     fp = np.asarray(camera.focal_point, dtype=np.float64)
@@ -232,6 +235,10 @@ def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: in
         if units.get("smoothing"):
             h["HSMLSRC"] = (units["smoothing"], "where the smoothing lengths came from")
         h["ORIGIN"] = "VisIVO Visual Analytics"
+        for key, text in (extra or {}).items():
+            # FITS cards are printable ASCII: an accented name keeps its letters.
+            ascii_text = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode()
+            h[key[:8].upper()] = "".join(ch for ch in ascii_text if ch.isprintable())[:60]
     buf = io.BytesIO()
     fits.HDUList(hdus).writeto(buf)
     return buf.getvalue()

@@ -1176,6 +1176,12 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                     toolsMenu->addAction(u"Compare Density, Temperature, Sound Speed"_s);
             QObject::connect(this->m_compareQuantitiesAction, &QAction::triggered, this,
                              &vtkWindowCatalogue3D::openCompareQuantitiesPreset);
+            // The maps of one object: surface density and the mass-weighted temperature and
+            // entropy, on one framing and depth (#393).
+            this->m_objectMapsAction =
+                    toolsMenu->addAction(u"Object Maps: Density, Temperature, Entropy"_s);
+            QObject::connect(this->m_objectMapsAction, &QAction::triggered, this,
+                             &vtkWindowCatalogue3D::openObjectMapsPreset);
             this->refreshComparePresetAction();
             auto *actionRestore = toolsMenu->addAction(u"Restore Last Comparison"_s);
             actionRestore->setToolTip(

@@ -58,6 +58,7 @@ from .routers import (
     simulations,
     particle_render,
     particle_layers,
+    particle_maps,
     particle_profiles,
     particle_smooth,
     star_formation,
@@ -482,6 +483,7 @@ app.include_router(sed.router, dependencies=[_auth])
 app.include_router(simulations.router, dependencies=[_auth])
 app.include_router(particle_render.router, dependencies=[_auth])
 app.include_router(particle_layers.router, dependencies=[_auth])
+app.include_router(particle_maps.router, dependencies=[_auth])
 app.include_router(particle_profiles.router, dependencies=[_auth])
 app.include_router(star_formation.router, dependencies=[_auth])
 app.include_router(particle_smooth.router, dependencies=[_auth])

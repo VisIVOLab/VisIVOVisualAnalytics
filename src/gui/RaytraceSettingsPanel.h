@@ -47,6 +47,18 @@ public:
     /// the "Periodic box" choice shows, on by default; off sends ``period: 0``.
     void setPeriodicBoxKnown(bool known);
 
+    /// The setup of one pane of an object's maps (#393): a projected map sized by the table's
+    /// smoothing lengths and weighted by its mass, hue by the density (@p colourByDensity) or
+    /// by the view's colours, @p depth thick (0: everything). Asks for the particles once.
+    void applyObjectMap(bool colourByDensity, double depth);
+    /// Switch between the 3-D light and a projected map, as the Mode choice does.
+    void setProjected(bool projected);
+    /// The map's depth (its slab), 0: everything; shared by the panes of a comparison.
+    double depth() const;
+    void setDepth(double depth);
+    /// A projected map is on and sized by a smoothing-length column: an SPH reconstruction.
+    bool sphMap() const;
+
     /// All of it, to start another panel from this one.
     QJsonObject settings() const;
     void setSettings(const QJsonObject &settings);

@@ -186,6 +186,155 @@ void TestPaneLayout::comparePreset_findsDensityTemperatureSoundSpeed()
     QVERIFY(!comparePreset(builtin).available());
 }
 
+void TestPaneLayout::objectMapsPreset_isDensityTemperatureEntropy()
+{
+    QList<QuantityChoice> choices;
+    for (const QuantityChoice &c : gasColumns())
+        if (c.name != u"entropy"_s)
+            choices.append(c);
+    // Without entropy the preset is grey, and says so.
+    const ComparePreset noEntropy = comparePreset(choices, PresetKind::ObjectMaps);
+    QVERIFY(!noEntropy.available());
+    QCOMPARE(noEntropy.missing(), QStringList{ u"entropy"_s });
+    QVERIFY(noEntropy.unavailableReason().contains(u"entropy"_s));
+    QVERIFY(!noEntropy.unavailableReason().contains(u"sound_speed"_s));
+    choices.append({ u"raw:9"_s, u"Entropy"_s });
+    const ComparePreset preset = comparePreset(choices, PresetKind::ObjectMaps);
+    QVERIFY(preset.available());
+    QCOMPARE(choices.at(preset.items[0]).name, u"rho"_s);
+    QCOMPARE(choices.at(preset.items[1]).name, u"Temperature"_s);
+    QCOMPARE(choices.at(preset.items[2]).name, u"Entropy"_s);
+    // The other preset is unchanged: it wants the sound speed, not the entropy.
+    QVERIFY(!comparePreset(choices).available());
+}
+
+void TestPaneLayout::mapKind_aDensityIsSummedAnythingElseAveraged()
+{
+    QCOMPARE(mapKindFor(u"rho"_s), MapKind::SurfaceDensity);
+    QCOMPARE(mapKindFor(u"Density"_s), MapKind::SurfaceDensity);
+    QCOMPARE(mapKindFor(u"temperature"_s), MapKind::WeightedMean);
+    QCOMPARE(mapKindFor(u"entropy"_s), MapKind::WeightedMean);
+    QCOMPARE(mapKindFor(u"metallicity"_s), MapKind::WeightedMean);
+}
+
+void TestPaneLayout::mapSpecs_followThePanesInOrder()
+{
+    const QJsonArray specs = mapSpecs({ u"rho"_s, u"temperature"_s, u"entropy"_s });
+    QCOMPARE(specs.size(), 3);
+    QCOMPARE(specs.at(0).toObject().value(u"kind"_s).toString(), u"surface_density"_s);
+    QVERIFY(!specs.at(0).toObject().contains(u"field"_s));
+    QCOMPARE(specs.at(1).toObject().value(u"kind"_s).toString(), u"weighted_mean"_s);
+    QCOMPARE(specs.at(1).toObject().value(u"field"_s).toString(), u"temperature"_s);
+    QCOMPARE(specs.at(2).toObject().value(u"field"_s).toString(), u"entropy"_s);
+}
+
+void TestPaneLayout::objectMapCamera_centresOnTheTargetWithoutPerspective()
+{
+    visivo::framing::Camera view;
+    view.position = { 10.0, 0.0, 100.0 };
+    view.focal = { 10.0, 0.0, 0.0 };
+    view.viewUp = { 0.0, 1.0, 0.0 };
+    const std::array<double, 3> target{ 2752.19, -6803.44, 2868.28 };
+    const visivo::framing::Camera cam = objectMapCamera(view, target, 80.0);
+    QVERIFY(cam.parallel);
+    QCOMPARE(cam.focal, target);
+    // The direction the view looked from and its distance are kept: the target as seen.
+    QCOMPARE(cam.position[0], target[0]);
+    QCOMPARE(cam.position[1], target[1]);
+    QCOMPARE(cam.position[2], target[2] + 100.0);
+    // Half the picture: the radius and its margin, as a double-click frames a target.
+    QCOMPARE(cam.parallelScale, 80.0 * visivo::framing::kRadiusMargin);
+    QCOMPARE(cam.viewUp, view.viewUp);
+}
+
+void TestPaneLayout::objectMapCamera_keepsWhatAPerspectiveViewShowedWithoutARadius()
+{
+    visivo::framing::Camera view;
+    view.position = { 0.0, 0.0, 200.0 };
+    view.focal = { 5.0, 6.0, 7.0 };   // not on the axis: the direction is kept as it is
+    view.viewAngle = 90.0;            // tan(45 deg) = 1: the half-height is the distance
+    const std::array<double, 3> back{ view.position[0] - view.focal[0],
+                                      view.position[1] - view.focal[1],
+                                      view.position[2] - view.focal[2] };
+    const double distance = std::sqrt(back[0] * back[0] + back[1] * back[1] + back[2] * back[2]);
+    const visivo::framing::Camera cam = objectMapCamera(view, std::nullopt, 0.0);
+    QVERIFY(cam.parallel);
+    QCOMPARE(cam.focal, view.focal);   // no target: where the view already looked
+    QVERIFY(std::abs(cam.parallelScale - distance) < 1e-9 * distance);
+    for (int i = 0; i < 3; ++i)
+        QVERIFY(std::abs(cam.position[i] - view.position[i]) < 1e-9 * distance);
+    // A parallel view keeps its own scale.
+    view.parallel = true;
+    view.parallelScale = 37.0;
+    QCOMPARE(objectMapCamera(view, std::nullopt, 0.0).parallelScale, 37.0);
+    QCOMPARE(objectMapCamera(view, std::nullopt, std::nan("")).parallelScale, 37.0);
+}
+
+void TestPaneLayout::objectMapCamera_keepsThePointOfViewWhenCameraIsDegenerate()
+{
+    visivo::framing::Camera view;   // position == focal: no direction
+    view.position = { 1.0, 1.0, 1.0 };
+    view.focal = { 1.0, 1.0, 1.0 };
+    const std::array<double, 3> target{ 0.0, 0.0, 0.0 };
+    const visivo::framing::Camera cam = objectMapCamera(view, target, 10.0);
+    // From the front, a unit away: a camera that looks at the target and is not NaN.
+    QCOMPARE(cam.position[2], 1.0);
+    QVERIFY(std::isfinite(cam.position[0]) && std::isfinite(cam.parallelScale));
+}
+
+void TestPaneLayout::defaultMapDepth_isAsDeepAsTheMapIsWide()
+{
+    QCOMPARE(defaultMapDepth(125.0), 250.0);
+    QCOMPARE(defaultMapDepth(0.0), 0.0);
+    QCOMPARE(defaultMapDepth(std::nan("")), 0.0);
+}
+
+void TestPaneLayout::objectMapsRequest_setsMapsCameraAndKeepsThePanesSettings()
+{
+    const QJsonObject base{ { u"dataset_id"_s, u"abc"_s },
+                            { u"radius_field"_s, u"hsml"_s },
+                            { u"intensity_field"_s, u"mass"_s },
+                            { u"mode"_s, u"projected"_s },
+                            { u"colour_by"_s, u"colour"_s },
+                            { u"tone"_s, QJsonObject{ { u"ev"_s, 1.0 } } },
+                            { u"filters"_s, QJsonArray{ QJsonObject{} } } };
+    const QJsonObject camera{ { u"parallel"_s, true }, { u"parallel_scale"_s, 100.0 } };
+    // A pane with no depth of its own takes the preset's.
+    QJsonObject req = objectMapsRequest(base, { u"rho"_s, u"temperature"_s }, camera,
+                                        u"snap_148, group 0"_s, 250.0, QSize(1080, 1080));
+    QCOMPARE(req.value(u"slab"_s).toDouble(), 250.0);
+    QCOMPARE(req.value(u"maps"_s).toArray().size(), 2);
+    QCOMPARE(req.value(u"label"_s).toString(), u"snap_148, group 0"_s);
+    QCOMPARE(req.value(u"cameras"_s).toArray().size(), 1);
+    QCOMPARE(req.value(u"width"_s).toInt(), 1080);
+    QCOMPARE(req.value(u"height"_s).toInt(), 1080);
+    // What the pane shows is what is mapped: rows, sizes and weights stay.
+    QCOMPARE(req.value(u"dataset_id"_s).toString(), u"abc"_s);
+    QCOMPARE(req.value(u"radius_field"_s).toString(), u"hsml"_s);
+    QCOMPARE(req.value(u"intensity_field"_s).toString(), u"mass"_s);
+    QCOMPARE(req.value(u"filters"_s).toArray().size(), 1);
+    // The backend colours each map itself, and the 3-D view's tone is not the map's.
+    QVERIFY(!req.contains(u"mode"_s));
+    QVERIFY(!req.contains(u"colour_by"_s));
+    QVERIFY(!req.contains(u"tone"_s));
+    // The weight is the mass as it is, whatever the pane's light was set to.
+    QJsonObject odd = base;
+    odd.insert(u"intensity_log10"_s, true);
+    odd.insert(u"intensity_power"_s, 2.0);
+    const QJsonObject plain =
+            objectMapsRequest(odd, { u"rho"_s }, camera, QString(), 0.0, QSize(64, 64));
+    QCOMPARE(plain.value(u"intensity_log10"_s).toBool(), false);
+    QCOMPARE(plain.value(u"intensity_power"_s).toDouble(), 1.0);
+    // The pane's own depth wins.
+    QJsonObject withSlab = base;
+    withSlab.insert(u"slab"_s, 40.0);
+    QCOMPARE(objectMapsRequest(withSlab, { u"rho"_s }, camera, QString(), 250.0, QSize(64, 64))
+                     .value(u"slab"_s).toDouble(), 40.0);
+    // No depth anywhere: everything along the line of sight, no slab sent.
+    QVERIFY(!objectMapsRequest(base, { u"rho"_s }, camera, QString(), 0.0, QSize(64, 64))
+                     .contains(u"slab"_s));
+}
+
 void TestPaneLayout::comparePreset_greyWhenAnyOfTheThreeIsMissing()
 {
     // gasColumns() has density and temperature but no sound_speed (an older backend).

@@ -146,7 +146,8 @@ RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, 
     mapf->addRow(u"Map"_s, m_map);
     m_mapLog->setText(u"Log scale"_s);
     mapf->addRow(QString(), m_mapLog);
-    m_slab = spin(0.0, 1.0e9, 1.0, 0.0);
+    // Five decimals: a small object in Mpc units has a depth of a few hundredths.
+    m_slab = spin(0.0, 1.0e9, 1.0, 0.0, 5);
     m_slab->setSpecialValueText(u"Everything"_s);
     m_slab->setToolTip(u"Only what lies within this thickness of the focal plane, in the "
                        u"data's units (the Millennium images: a 15 Mpc/h slab)"_s);
@@ -464,6 +465,67 @@ void RaytraceSettingsPanel::setPeriodicBoxKnown(bool known)
     m_periodicKnown = known;
     syncRows();
     emit particlesChanged();
+}
+
+void RaytraceSettingsPanel::applyObjectMap(bool colourByDensity, double depth)
+{
+    {
+        const QList<QWidget *> all{ m_mode, m_colourBy, m_slab, m_size, m_light, m_lightLog,
+                                    m_contrast };
+        std::vector<std::unique_ptr<QSignalBlocker>> blocks;
+        for (QWidget *w : all)
+            blocks.push_back(std::make_unique<QSignalBlocker>(w));
+        m_mode->setCurrentIndex(m_mode->findData(u"projected"_s));
+        m_colourBy->setCurrentIndex(
+                m_colourBy->findData(colourByDensity ? u"density"_s : u"colour"_s));
+        m_slab->setValue(std::max(0.0, depth));
+        // The table's smoothing lengths make the map an SPH reconstruction, and its mass is
+        // what a surface density and a weighted mean are weighted by; a table without them
+        // keeps what the panel had (the backend estimates the sizes, and weighs a snapshot
+        // by mass anyway).
+        for (int i = 0; i < m_size->count(); ++i)
+            if (ParticleSplatDefaults::isSmoothingLengthColumn(
+                        m_size->itemData(i).toString().toStdString())) {
+                m_size->setCurrentIndex(i);
+                break;
+            }
+        for (int i = 0; i < m_light->count(); ++i)
+            if (m_light->itemData(i).toString().compare(u"mass"_s, Qt::CaseInsensitive) == 0) {
+                m_light->setCurrentIndex(i);
+                break;
+            }
+        // The weight is the mass itself: not its log, not a power of it, whatever the pane had.
+        m_lightLog->setChecked(false);
+        m_contrast->setValue(1.0);
+    }
+    syncRows();
+    emit particlesChanged();
+}
+
+void RaytraceSettingsPanel::setProjected(bool projected)
+{
+    if (this->projected() == projected)
+        return;
+    m_mode->setCurrentIndex(m_mode->findData(projected ? u"projected"_s : u"light"_s));
+}
+
+double RaytraceSettingsPanel::depth() const
+{
+    return m_slab->value();
+}
+
+void RaytraceSettingsPanel::setDepth(double depth)
+{
+    if (std::abs(m_slab->value() - depth) < 1e-12 * std::max(1.0, std::abs(depth)))
+        return;
+    m_slab->setValue(std::max(0.0, depth));   // asks for the particles again, as editing it does
+}
+
+bool RaytraceSettingsPanel::sphMap() const
+{
+    return projected()
+            && ParticleSplatDefaults::isSmoothingLengthColumn(
+                    m_size->currentData().toString().toStdString());
 }
 
 QJsonObject RaytraceSettingsPanel::settings() const
