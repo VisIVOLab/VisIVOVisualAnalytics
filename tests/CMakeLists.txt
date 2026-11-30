@@ -256,6 +256,11 @@ add_executable(VisIVOTests
     test_movie_plan.cpp
     TestMovieExporter.h
     test_movie_exporter.cpp
+    TestSimulationMovie.h
+    test_simulation_movie.cpp
+    TestSnapshotMovieLive.h
+    test_snapshot_movie_live.cpp
+    ${VISIVO_ROOT}/src/gui/SnapshotMovie.cpp
     ${VISIVO_ROOT}/src/gui/MovieExporter.cpp
     TestProductRecipe.h
     test_product_recipe.cpp

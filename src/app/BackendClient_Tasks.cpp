@@ -948,6 +948,15 @@ BackendTaskCreateResult BackendClient::createRenderTask(const QString &taskPath,
     return result;
 }
 
+QByteArray BackendClient::fetchRenderFrame(const QString &taskId, int index, QString &error,
+                                           const std::atomic_bool *abort) const
+{
+    const QString safeSeg = QString::fromUtf8(QUrl::toPercentEncoding(taskId, "", "/"));
+    return performGet(QUrl(m_baseUrl + QStringLiteral("/v1/particle_render/") + safeSeg
+                           + QStringLiteral("/frames/") + QString::number(index)),
+                      error, abort);
+}
+
 bool BackendClient::deleteRender(const QString &taskId, QString &error, int timeoutMs) const
 {
     const QString safeSeg = QString::fromUtf8(QUrl::toPercentEncoding(taskId, "", "/"));

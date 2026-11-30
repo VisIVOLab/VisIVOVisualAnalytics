@@ -40,6 +40,7 @@ private slots:
     void aRerunKeepsTheRequestOnAnotherDataset();
     void aSubFindCentreIsNotCarriedToAnotherOutput();
     void thePointFieldsFollowTheCentreChoice();
+    void aShrinkingSphereCanStartNearAKnownPlace();
     void aSnapshotCropRunsAsATaskAndBringsItsPlanAndFile();
     void aCropTooLargeKeepsItsPlanAndIsWorded();
     // Object profiles and star formation (issue #597)

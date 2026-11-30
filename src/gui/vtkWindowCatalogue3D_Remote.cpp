@@ -9,6 +9,7 @@
 
 #include "BackendLocality.h"
 #include "RaytraceOutput.h"
+#include "SnapshotMovie.h"
 #include "ParticleLightReport.h"
 #include "RaytraceSettingsPanel.h"
 #include "RaytraceViewport.h"
@@ -1164,6 +1165,9 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
         };
         out.overlay = [self]() {
             return self && self->m_rtView ? self->m_rtView->overlay() : visivo::RaytraceOverlay();
+        };
+        out.simulation = [self]() {
+            return self ? self->simulationContext() : visivo::SimulationContext();
         };
         out.viewSize = [self]() {
             return self && self->m_renderStack ? self->m_renderStack->size() : QSize(16, 9);

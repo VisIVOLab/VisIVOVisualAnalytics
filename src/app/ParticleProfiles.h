@@ -51,6 +51,12 @@ struct CentreChoice
     /// The columns of the target's catalogue, for the radius units that read
     /// one of them (R_200, R_500; #597). Empty: not known.
     QStringList targetColumns;
+    /// ShrinkingSphere: where the search starts and how large its first sphere
+    /// is, to find the density peak near a known place (a movie following an
+    /// object from output to output, #395). NaN: the backend's own start, the
+    /// selection's centre of mass, and its largest distance from it.
+    std::array<double, 3> start{ kNaN, kNaN, kNaN };
+    double initialRadius{ kNaN };
 
     bool hasTargetPosition() const
     {
@@ -109,7 +115,14 @@ inline QJsonObject centreJson(const CentreChoice &centre)
     case CentreMode::ShrinkingSphere:
         break;
     }
-    return QJsonObject{ { QStringLiteral("mode"), QStringLiteral("shrinking_sphere") } };
+    QJsonObject object{ { QStringLiteral("mode"), QStringLiteral("shrinking_sphere") } };
+    if (std::isfinite(centre.start[0]) && std::isfinite(centre.start[1])
+        && std::isfinite(centre.start[2]))
+        object.insert(QStringLiteral("start"),
+                      QJsonArray{ centre.start[0], centre.start[1], centre.start[2] });
+    if (std::isfinite(centre.initialRadius) && centre.initialRadius > 0.0)
+        object.insert(QStringLiteral("initial_radius"), centre.initialRadius);
+    return object;
 }
 
 // ── Profile ──────────────────────────────────────────────────────────────────
