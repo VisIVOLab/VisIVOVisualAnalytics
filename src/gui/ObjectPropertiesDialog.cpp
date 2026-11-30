@@ -450,7 +450,9 @@ std::optional<ObjectPropertiesDialog::Job> ObjectPropertiesDialog::buildJob(
     // A save asks for the run on show again, not for what the controls say now.
     job.request = exportFormat.isEmpty() ? this->requestFromControls() : m_asked;
     const bool own = job.request.membership == u"catalogue"_s;
-    const bool stars = !own, gas = !own && m_facts.gasSfr, holes = !own && m_facts.blackHoles;
+    // The gas is read whenever the snapshot has it: without an SFR block the backend still
+    // gives the gas mass and count and says there is no rate.
+    const bool stars = !own, gas = !own, holes = !own && m_facts.blackHoles;
     if (exportFormat.isEmpty()) {
         const QString why = op::refusal(job.request, m_facts, stars, gas, holes);
         if (!why.isEmpty()) {
@@ -1314,9 +1316,14 @@ void ObjectPropertiesDialog::savePng()
 {
     if (!m_hasResult)
         return;
+    // The picker runs the event loop: the catalogue window, and this dialog with it, may be
+    // closed meanwhile.
+    const QPointer<ObjectPropertiesDialog> self(this);
     const QString path = QFileDialog::getSaveFileName(this, u"Save the plot"_s,
                                                       this->defaultName(u"png"_s),
                                                       u"PNG image (*.png)"_s);
+    if (!self)
+        return;
     if (!path.isEmpty() && m_plot && !m_plot->savePng(path, 1600, 1000, 1.0, -1))
         QMessageBox::warning(this, u"Save the plot"_s,
                              u"The PNG could not be written to %1."_s.arg(path));
@@ -1326,11 +1333,12 @@ void ObjectPropertiesDialog::savePdf()
 {
     if (!m_hasResult)
         return;
+    const QPointer<ObjectPropertiesDialog> self(this);
     const QString path = QFileDialog::getSaveFileName(this, u"Save the plot"_s,
                                                       this->defaultName(u"pdf"_s),
                                                       u"PDF document (*.pdf)"_s);
-    // The picker is modal: the plot is looked up again.
-    if (path.isEmpty() || !m_plot)
+    // The picker is modal: the dialog may be gone, and the plot is looked up again.
+    if (!self || path.isEmpty() || !m_plot)
         return;
     if (!m_plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
                          this->windowTitle()))
