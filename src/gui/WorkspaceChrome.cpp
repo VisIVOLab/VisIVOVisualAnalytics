@@ -460,9 +460,12 @@ void WorkspaceChrome::addSessionLayers(QWidget *w)
     for (QComboBox *combo : w->findChildren<QComboBox *>()) {
         // The minimum is what the combo may shrink TO, not what it will show:
         // four characters plus the arrow, so a long entry no longer sets the
-        // width of the whole page.
+        // width of the whole page. A combo whose short choices must always be
+        // read in full says so with the "visivoKeepContentsLength" property and
+        // keeps the length it asked for.
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        combo->setMinimumContentsLength(4);
+        if (!combo->property("visivoKeepContentsLength").toBool())
+            combo->setMinimumContentsLength(4);
         relax(combo, 70);
     }
     for (QAbstractSpinBox *spin : w->findChildren<QAbstractSpinBox *>())

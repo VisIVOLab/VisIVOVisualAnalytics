@@ -397,11 +397,13 @@ void vtkWindowCatalogue3D::buildControlPages()
         // The form may shrink a combo box down to its minimum size hint, which
         // for the default size policy holds no text at all: "From neighbours"
         // came out clipped. Ask for room for the longest choice (the style adds
-        // its padding and the arrow). The length counts average characters, and
-        // the wide letters of "Smoothing length" need a few more than 16.
+        // its padding and the arrow).
         this->m_splatWidthCombo->setSizeAdjustPolicy(
                 QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        this->m_splatWidthCombo->setMinimumContentsLength(22);
+        this->m_splatWidthCombo->setMinimumContentsLength(17);
+        // The sidebar relaxes every combo to four characters; this one keeps
+        // its length (WorkspaceChrome::addSessionLayers).
+        this->m_splatWidthCombo->setProperty("visivoKeepContentsLength", true);
         // A choice the table cannot give is disabled; the popup shows it dimmed.
         VisivoTheme::dimDisabledComboItems(this->m_splatWidthCombo);
         this->m_splatWidthCombo->setToolTip(
