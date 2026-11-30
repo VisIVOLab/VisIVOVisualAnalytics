@@ -591,6 +591,8 @@ set(PROJECT_SOURCES
         src/gui/SimulationDiagnosticsDialog.h
         src/gui/ObjectPropertiesDialog.cpp
         src/gui/ObjectPropertiesDialog.h
+        src/gui/MassFunctionsPanel.cpp
+        src/gui/MassFunctionsPanel.h
         src/gui/DecompressBeforeOpen.cpp
         src/gui/DecompressBeforeOpen.h
         src/gui/DiagnosticsWindow.cpp

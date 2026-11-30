@@ -322,7 +322,7 @@ backend, where only the table travels.
 
 The dialog has the definitions at the top (below), **Compute** and **Cancel**
 (the run is a backend task with a progress line; a group catalogue of 29,000
-objects takes about 25 s), and three tabs:
+objects takes about 25 s), and four tabs:
 
 - **Plot**: a scatter plot of any two columns, logarithmic by default, opening
   on the preset *M★ – M_BH* (the button brings it back). Dragging and the
@@ -339,6 +339,8 @@ objects takes about 25 s), and three tabs:
   table does (a click on a point of the plot does both). An object selected in
   the window is marked in the table and the plot. Return in a limit field of
   the filter applies the filter; it does not run Compute again.
+- **Functions**: the galaxy stellar mass function and the black-hole
+  luminosity function of the box ([below](#mass-functions-of-a-box)).
 - **Definitions**: what each column is, the centre, the aperture, the cosmology
   and the provenance, as the backend wrote them, and its warnings.
 
@@ -359,11 +361,13 @@ expected to lie to the right of the relation; the plot says so beside the
 choice. The fits are drawn as published, with no conversion of the IMF or the
 Hubble constant.
 
-*Saving.* *Save PNG…* and *Save PDF…* write the plot with its definitions
-written on it. *Save CSV…* and *Save FITS…* write the table as the backend
-writes it (the definitions, cosmology and units in the header lines or cards);
-the first save asks the backend for the same run again with the files, which
-takes as long as the run, and a second save copies the files at once.
+*Saving.* The four Save buttons act on the tab on show. On the Plot and Table
+tabs, *Save PNG…* and *Save PDF…* write the plot with its definitions written
+on it, and *Save CSV…* and *Save FITS…* write the table as the backend writes it
+(the definitions, cosmology and units in the header lines or cards); the first
+save asks the backend for the same run again with the files, which takes as long
+as the run, and a second save copies the files at once. On the Functions tab
+they save the two functions, as described below.
 
 The route behind it is `POST /v1/catalogue/object_properties`, or
 `/v1/tasks/object_properties` with progress and cancellation
@@ -402,6 +406,75 @@ from the galaxy of a cluster; the tooltip of the centre choice says so).
 Masses are in M☉ and rates in M☉/yr, physical (h removed); the answer carries
 the cosmology. FITS and CSV copies go to the Workspace Exports with the
 definitions in the header.
+
+### Mass functions of a box
+
+The **Functions** tab of *Object Properties…* draws the two population checks
+of a cosmological box in one figure of two panels: the galaxy stellar mass
+function (left) and the black-hole luminosity function (right). The first look
+at the tab reads, on the backend, the comoving volume of the snapshot's box and
+the accretion rate of every black hole (the `BHMD` block; **Read volume and
+accretion rates** reads them again). Everything else on the tab changes the
+figure at once, with nothing sent to the backend.
+
+**Stellar mass function.** Φ(M★) = N / (V Δlog M★): the number of objects of
+the table per comoving volume and per dex of stellar mass, with the Poisson
+error √N / (V Δlog M★). It is made from the table of the Compute run, so it
+has that run's definitions: the aperture or the object's own particles, the
+centre, centrals only or satellites included. The bins are *bins* wide in dex
+(0.2 by default) and their edges are multiples of the width, so two runs share
+their bins. *from log M★ ≥* leaves out the objects below a limit, the resolution
+limit of the run, under which the function is not complete. Objects with no
+stellar mass are counted and said. The table must hold every object: a run
+limited to the *N* largest objects, or with a minimum stellar mass, gives a
+function that is incomplete below its limit, and the figure says so.
+*Baldry+2012* overlays the observed function of galaxies at z < 0.06 (Baldry et
+al. 2012, MNRAS 421, 621; GAMA, Chabrier IMF): a double Schechter function with
+log M★ = 10.66, φ₁ = 3.96×10⁻³, α₁ = −0.35, φ₂ = 0.79×10⁻³ and α₂ = −1.47 per
+Mpc³ per dex at h = 0.7. It is drawn as published, with no conversion of the
+IMF or of h to those of the run.
+
+**Black-hole luminosity function.** The bolometric luminosity of a black hole is
+L_bol = ε Ṁ c², with Ṁ the accretion rate of the snapshot and ε the radiative
+efficiency, 0.1 by default and editable: 1 M☉/yr then radiates 5.7×10⁴⁵ erg/s.
+Ṁ is converted from the code mass per code time to M☉/yr by the reader (10.23
+M☉/yr per code unit for the Gadget defaults, with h cancelling between mass and
+time) and is taken as the accretion rate the code states; a code that stores
+the growth rate of the black hole, Ṁ(1 − ε), would need Ṁ/(1 − ε). The function
+counts every black hole of the snapshot that accretes (Ṁ > 0), in a galaxy or
+not, per comoving volume and per dex of L_bol, with Poisson errors; a black
+hole that does not accrete has no luminosity and is not counted. Bins are 0.5
+dex by default. Correcting to a band is not offered yet.
+
+**The volume and h.** The functions are in comoving Mpc⁻³ dex⁻¹, with masses in
+M☉ and lengths in Mpc with the snapshot's h divided out of its kpc/h and
+10¹⁰ M☉/h. *per (Mpc/h)³* shows the same functions per (Mpc/h)³, which is the
+density in Mpc⁻³ divided by h³. The volume is the box of the snapshot, cubed
+(for the Trieste snapshot, 1000 Mpc/h on a side, 1.0×10⁹ (Mpc/h)³ or
+2.68×10⁹ Mpc³ for h = 0.72); *A volume of my own* takes another one in comoving
+Mpc³.
+
+**A zoom-in is not a box.** A zoom-in simulation resolves one region at high
+resolution inside a larger low-resolution box. Its galaxies are not a sample of
+the box, so dividing by the box volume gives a number that is the density of
+nothing. The backend therefore looks for particles of the low-resolution types
+(2 and 3 of Gadget); when the snapshot has them, as the Trieste snapshot does,
+the tab says that it looks like a zoom-in, starts on **None: counts per dex**
+and draws N per dex instead of a density. Give the volume of the
+high-resolution region under *A volume of my own* to get a density; the box
+volume can still be chosen, and the warning stays above the figure. The test is
+only that such particles exist: a suite that keeps tracer particles in type 3
+in a full box looks the same, and there the box volume is the right choice.
+
+*Saving.* With the Functions tab on show, *Save PNG…* and *Save PDF…* write the
+figure with every definition written under it (the object run, the volume and
+h, the bins and the limits, ε and the meaning of Ṁ, the observed function and
+what the run left out). *Save CSV…* writes one line a bin, the function in the
+first column, both functions in both conventions of h, and the definitions on
+the first lines. *Save FITS…* writes one table per function (extensions `SMF`
+and `BHLF`) with the same columns and the definitions as COMMENT cards. These
+files are written by the client; nothing is asked of the backend. Several
+snapshots or runs on one plot are not offered yet.
 
 ### Smoothed slices and grids
 

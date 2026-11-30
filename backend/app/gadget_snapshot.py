@@ -92,6 +92,8 @@ BOLTZMANN_ERG_K = 1.380649e-16
 KEV_ERG = 1.602176634e-9
 KPC_CM = 3.085678e21
 MSUN_G = 1.989e33
+#: Seconds in a Julian year, as Gadget's own SEC_PER_YEAR.
+YEAR_S = 3.15576e7
 GAMMA = 5.0 / 3.0
 GRAVITY_CGS = 6.6743e-8
 #: Hydrogen mass fraction assumed for the temperature and the entropy.
@@ -2438,6 +2440,9 @@ class Component:
                  **{f"subhalomasstype_{k}": mass for k in range(NTYPES)},
                  "groupbhmass": mass, "subhalobhmass": mass,
                  "groupsfr": "Msun/yr", "subhalosfr": "Msun/yr",
+                 # The accretion rate is a code mass per code time: the h of
+                 # the two cancel, so the physical unit has none.
+                 "bh_mdot": "Msun/yr", "groupbhmdot": "Msun/yr", "subhalobhmdot": "Msun/yr",
                  "rho": f"{mass} / ({length})^3", "u": f"({u['velocity']})^2",
                  "potential": f"({u['velocity']})^2",
                  "temperature": "K", "entropy": "keV cm^2",
@@ -2481,6 +2486,7 @@ class Component:
         mass = units.mass_g / MSUN_G / hh
         kms = units.velocity_cm_s / 1e5
         rho = units.mass_g / units.length_cm ** 3 * hh ** 2 / a ** 3
+        mdot = units.mass_g / MSUN_G * units.velocity_cm_s / units.length_cm * YEAR_S
         table = {"x": (length, "kpc"), "y": (length, "kpc"), "z": (length, "kpc"),
                  "hsml": (length, "kpc"), "hsml_stars": (length, "kpc"),
                  "bh_accretion_radius": (length, "kpc"),
@@ -2506,6 +2512,11 @@ class Component:
                  # BHMA block to 1e-6), their SFR the SFR block's Msun/yr.
                  "groupbhmass": (mass, "Msun"), "subhalobhmass": (mass, "Msun"),
                  "groupsfr": (1.0, "Msun/yr"), "subhalosfr": (1.0, "Msun/yr"),
+                 # BHMD: a code mass per code time (UnitLength / UnitVelocity),
+                 # the h of both cancelling: 10.23 Msun/yr for the Gadget
+                 # defaults.
+                 "bh_mdot": (mdot, "Msun/yr"), "groupbhmdot": (mdot, "Msun/yr"),
+                 "subhalobhmdot": (mdot, "Msun/yr"),
                  "rho": (rho, "g/cm^3"), "u": (units.velocity_cm_s ** 2, "erg/g"),
                  "sound_speed": (1.0, "km/s"), "n_h": (1.0, "cm^-3"),
                  "overdensity": (1.0, "dimensionless"),

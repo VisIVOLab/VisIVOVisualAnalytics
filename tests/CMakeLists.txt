@@ -273,6 +273,8 @@ add_executable(VisIVOTests
     test_diagnostics_task.cpp
     TestParticleProfiles.h
     test_particle_profiles.cpp
+    TestMassFunctions.h
+    test_mass_functions.cpp
     TestParticleSmooth.h
     test_particle_smooth.cpp
     TestSnapshotState.h

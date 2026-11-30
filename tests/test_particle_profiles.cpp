@@ -1789,6 +1789,36 @@ void TestParticleProfiles::objectPropertiesRunAsATaskAndTheAnswerIsParsed()
     QVERIFY(!r.exportOf(u"csv"_s).has_value());
 }
 
+void TestParticleProfiles::boxPopulationRunsAsATaskAndItsAnswerIsParsed()
+{
+    const QJsonObject answer{
+        { u"valid"_s, true }, { u"error"_s, QString() },
+        { u"volume"_s, QJsonObject{ { u"volume_mpc3"_s, 2.7e9 }, { u"volume_mpc_h3"_s, 1.0e9 },
+                                    { u"hubble_param"_s, 0.72 }, { u"zoom_suspected"_s, true } } },
+        { u"black_holes"_s, QJsonObject{ { u"n_total"_s, 4 }, { u"n_accreting"_s, 2 },
+                                         { u"rates_msun_yr"_s, QJsonArray{ 0.5, 2.0 } } } } };
+    MockBackend backend([&answer](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/tasks/box_population")
+            return { 200, kCreated };
+        if (r.method == "GET" && r.path == "/v1/tasks/t1")
+            return { 200, taskStatus(u"completed"_s, 1.0, answer) };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    visivo::BackendTaskControl control;
+    const QString url = backend.url();
+    const visivo::massfn::Population p = follow<visivo::massfn::Population>([url, &control]() {
+        return BackendClient(url).boxPopulationFollowingTask(u"snap"_s, u"bh"_s, &control);
+    });
+    QVERIFY2(p.valid, qPrintable(p.error));
+    const QJsonObject body = backend.bodyOf("/v1/tasks/box_population");
+    QCOMPARE(body.value(u"dataset_id"_s).toString(), u"snap"_s);
+    QCOMPARE(body.value(u"bh_dataset_id"_s).toString(), u"bh"_s);
+    QCOMPARE(p.ratesMsunYr, (QVector<double>{ 0.5, 2.0 }));
+    QVERIFY(p.volume.zoomSuspected);
+    QCOMPARE(p.volume.mpcH3, 1.0e9);
+}
+
 void TestParticleProfiles::theObjectTableMapsToTheCatalogueRowsAndBack()
 {
     const visivo::objprops::Result r = visivo::objprops::parse(objectPropertiesAnswer());

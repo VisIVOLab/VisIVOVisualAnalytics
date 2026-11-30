@@ -53,6 +53,7 @@ private slots:
     void theGasOfACatalogueIsToldByWhereItsFilesLie();
     // Per-object properties (issue #596)
     void objectPropertiesRunAsATaskAndTheAnswerIsParsed();
+    void boxPopulationRunsAsATaskAndItsAnswerIsParsed();
     void theObjectTableMapsToTheCatalogueRowsAndBack();
     void anObjectAnswerWithColumnsOfDifferentLengthsIsRefused();
     void theObjectRequestHasTheDefinitionsInItsBody();

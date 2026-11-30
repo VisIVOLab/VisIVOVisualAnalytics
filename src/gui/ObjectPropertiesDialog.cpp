@@ -1,6 +1,7 @@
 #include "ObjectPropertiesDialog.h"
 
 #include "CatalogueFormat.h"
+#include "MassFunctionsPanel.h"
 #include "SimulationDiagnosticsDialog.h"
 #include "app/BackendTaskFollow.h"
 #include "app/TaskQuitDrain.h"
@@ -30,6 +31,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QScrollArea>
 #include <QSortFilterProxyModel>
 #include <QSpinBox>
@@ -197,6 +199,38 @@ QDoubleSpinBox *newSpin(double min, double max, double value, int decimals, cons
 
 constexpr int kStarType = 4, kGasType = 0, kBhType = 5;
 
+/// Opens on the backend the particle tables of @p open (type -> reference), into @p opened. A
+/// type that is not there (no black holes, no SFR) is left out and said in @p notes, but the
+/// @p requiredType is the run: its absence, or a table of another backend session than
+/// @p session (two tables of two sessions cannot be asked together), is the returned error.
+QString openMissing(BackendClient &client, const QHash<int, QString> &open, const QString &session,
+                    int requiredType, QHash<int, QString> &opened, QStringList &notes)
+{
+    for (auto it = open.cbegin(); it != open.cend(); ++it) {
+        const BackendCatalogueInfo info =
+                client.openCatalogue(it.value(), visivo::catalogueFormatForPath(it.value()));
+        const QString what = it.key() == kStarType ? u"stars"_s
+                : it.key() == kGasType             ? u"gas"_s
+                                                   : u"black holes"_s;
+        if (!info.valid) {
+            if (it.key() == requiredType)
+                return u"The %1 of this snapshot could not be opened on the backend: %2"_s.arg(what,
+                                                                                          info.error);
+            notes << u"The %1 of this snapshot could not be opened (%2): left out."_s.arg(what, info.error);
+        } else if (!info.sessionId.isEmpty() && info.sessionId != session) {
+            BackendClient other(client.baseUrl(), client.token());
+            other.setSessionId(info.sessionId);
+            QString closeError;
+            other.closeDataset(info.datasetId, closeError);
+            return u"The %1 of this snapshot opened in another backend session than the catalogue: "
+                   u"open the snapshot from its own window first."_s.arg(what);
+        } else {
+            opened.insert(it.key(), info.datasetId);
+        }
+    }
+    return {};
+}
+
 }   // namespace
 
 ObjectPropertiesDialog::ObjectPropertiesDialog(const Source &source, SiblingSource openSibling,
@@ -259,21 +293,27 @@ ObjectPropertiesDialog::ObjectPropertiesDialog(const Source &source, SiblingSour
     m_tabs = new QTabWidget(this);
     m_tabs->addTab(this->buildPlotTab(), u"Plot"_s);
     m_tabs->addTab(this->buildTableTab(), u"Table"_s);
+    m_tabs->addTab(this->buildFunctionsTab(), u"Functions"_s);
     m_tabs->addTab(this->buildDefinitionsTab(), u"Definitions"_s);
     outer->addWidget(m_tabs, 1);
+    QObject::connect(m_tabs, &QTabWidget::currentChanged, this, &ObjectPropertiesDialog::onTabChanged);
 
     auto *saveRow = new QHBoxLayout;
     m_savePng = new QPushButton(u"Save PNG…"_s, this);
     m_savePdf = new QPushButton(u"Save PDF…"_s, this);
     m_saveCsv = new QPushButton(u"Save CSV…"_s, this);
     m_saveFits = new QPushButton(u"Save FITS…"_s, this);
-    m_savePng->setToolTip(u"The scatter plot as it is, with its definitions written on it."_s);
-    m_savePdf->setToolTip(u"The scatter plot as vectors: the axes and text stay sharp at any size."_s);
-    m_saveCsv->setToolTip(u"The table as the backend writes it, with the definitions and the "
-                          u"units on the first lines. The first save asks the backend again "
-                          u"for the same run with the file."_s);
-    m_saveFits->setToolTip(u"The table as a FITS table with the definitions, the cosmology and "
-                           u"the units in its header (see Save CSV)."_s);
+    m_savePng->setToolTip(u"The figure of the tab on show (the scatter plot, or the two functions) "
+                          u"as it is, with its definitions written on it."_s);
+    m_savePdf->setToolTip(u"The figure of the tab on show as vectors: the axes and text stay sharp "
+                          u"at any size."_s);
+    m_saveCsv->setToolTip(u"The object table as the backend writes it, with the definitions and "
+                          u"the units on the first lines. The first save asks the backend again "
+                          u"for the same run with the file. On the Functions tab: the two "
+                          u"functions as they are drawn, one bin a line."_s);
+    m_saveFits->setToolTip(u"The object table as a FITS table with the definitions, the cosmology "
+                           u"and the units in its header (see Save CSV). On the Functions tab: "
+                           u"one table for each function."_s);
     QObject::connect(m_savePng, &QPushButton::clicked, this, &ObjectPropertiesDialog::savePng);
     QObject::connect(m_savePdf, &QPushButton::clicked, this, &ObjectPropertiesDialog::savePdf);
     QObject::connect(m_saveCsv, &QPushButton::clicked, this, [this]() { this->saveTable(u"csv"_s); });
@@ -491,6 +531,36 @@ op::Request ObjectPropertiesDialog::requestFromControls() const
 
 // ── A run ────────────────────────────────────────────────────────────────────
 
+void ObjectPropertiesDialog::resolveType(Job &job, int type)
+{
+    // The tables of the snapshot: this dialog's own, a window's of the session (held, so that
+    // closing it does not delete the table under a run), or opened by the run from the snapshot.
+    QString id = m_opened.value(type);
+    if (id.isEmpty() && m_siblingSource) {
+        id = m_siblingSource(type);
+        if (!id.isEmpty())
+            this->closeIfLastUser(m_borrowed[type].take(m_source.backendUrl, m_source.sessionId, id));
+        else
+            id = m_borrowed.value(type).datasetId();
+    }
+    if (!id.isEmpty())
+        job.have.insert(type, id);
+    else
+        job.open.insert(type, visivo::profiles::siblingReference(m_source.snapshotReference, type));
+}
+
+ObjectPropertiesDialog::Job ObjectPropertiesDialog::buildFunctionsJob()
+{
+    Job job;
+    job.functions = true;
+    // The black holes give the accretion rates, and the box with them; a snapshot without any
+    // gives its box through its stars (or its gas).
+    job.referenceType = m_facts.blackHoles ? kBhType : kStarType;
+    this->resolveType(job, job.referenceType);
+    job.generation = m_generation;
+    return job;
+}
+
 std::optional<ObjectPropertiesDialog::Job> ObjectPropertiesDialog::buildJob(
         const QString &exportFormat, const QString &exportPath)
 {
@@ -508,29 +578,12 @@ std::optional<ObjectPropertiesDialog::Job> ObjectPropertiesDialog::buildJob(
             return std::nullopt;
         }
     }
-    // The tables of the snapshot: this dialog's own, a window's of the session (held, so that
-    // closing it does not delete the table under a run), or opened by the run from the snapshot.
-    const auto resolve = [this, &job](int type) {
-        QString id = m_opened.value(type);
-        if (id.isEmpty() && m_siblingSource) {
-            id = m_siblingSource(type);
-            if (!id.isEmpty())
-                this->closeIfLastUser(
-                        m_borrowed[type].take(m_source.backendUrl, m_source.sessionId, id));
-            else
-                id = m_borrowed.value(type).datasetId();
-        }
-        if (!id.isEmpty())
-            job.have.insert(type, id);
-        else
-            job.open.insert(type, visivo::profiles::siblingReference(m_source.snapshotReference, type));
-    };
     if (stars)
-        resolve(kStarType);
+        this->resolveType(job, kStarType);
     if (gas)
-        resolve(kGasType);
+        this->resolveType(job, kGasType);
     if (holes)
-        resolve(kBhType);
+        this->resolveType(job, kBhType);
     if (!exportFormat.isEmpty()) {
         // Both files at once: the second save copies the file the first run wrote.
         job.request.exportFormats = { u"csv"_s, u"fits"_s };
@@ -548,15 +601,19 @@ void ObjectPropertiesDialog::start(const Job &job)
         return;
     const quint64 runId = ++m_runId;
     m_running = true;
-    if (job.exportPath.isEmpty())
+    m_runningFunctions = job.functions;
+    if (job.exportPath.isEmpty() && !job.functions)
         m_pendingAsked = job.request;
     m_control = std::make_shared<visivo::BackendTaskControl>();
     this->setBusy(true);
     m_elapsed.start();
     m_tick->start();
-    m_summary->setText(job.exportPath.isEmpty()
-                               ? u"Reading the catalogue and the snapshot on the backend…"_s
-                               : u"Computing again to write the file…"_s);
+    if (job.functions)
+        m_functions->setReading(true, u"Reading the box and the black holes of the snapshot on the backend…"_s);
+    else
+        m_summary->setText(job.exportPath.isEmpty()
+                                   ? u"Reading the catalogue and the snapshot on the backend…"_s
+                                   : u"Computing again to write the file…"_s);
 
     auto *watcher = new QFutureWatcher<Outcome>(this);
     QObject::connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, runId]() {
@@ -577,35 +634,35 @@ void ObjectPropertiesDialog::start(const Job &job)
         outcome.generation = job.generation;
         op::Request request = job.request;
         // The types the dialog does not have yet are opened where the snapshot is. A type that
-        // is not there (no black holes, no SFR) is left out and said; the stars are the run.
-        for (auto it = job.open.cbegin(); it != job.open.cend(); ++it) {
-            const BackendCatalogueInfo info =
-                    client.openCatalogue(it.value(), visivo::catalogueFormatForPath(it.value()));
-            const QString what = it.key() == kStarType ? u"stars"_s
-                    : it.key() == kGasType             ? u"gas"_s
-                                                       : u"black holes"_s;
-            if (!info.valid) {
-                if (it.key() == kStarType) {
-                    outcome.result.error = u"The stars of this snapshot could not be opened on "
-                                           u"the backend: %1"_s.arg(info.error);
-                    break;
-                }
-                outcome.notes << u"The %1 of this snapshot could not be opened (%2): left out."_s
-                                         .arg(what, info.error);
-            } else if (!info.sessionId.isEmpty() && info.sessionId != session) {
-                // Two tables of two sessions cannot be asked together.
-                BackendClient other(url, token);
-                other.setSessionId(info.sessionId);
-                QString closeError;
-                other.closeDataset(info.datasetId, closeError);
-                outcome.result.error = u"The %1 of this snapshot opened in another backend session "
-                                       u"than the catalogue: open the snapshot from its own window "
-                                       u"first."_s.arg(what);
-                break;
+        // is not there (no black holes, no SFR) is left out and said; the stars are the run (the
+        // table that gives the box, for the functions).
+        const QString openError = openMissing(client, job.open, session,
+                                    job.functions ? job.referenceType : kStarType, outcome.opened,
+                                    outcome.notes);
+        if (job.functions) {
+            // The box's volume and the black holes' accretion rates: no object table.
+            QHash<int, QString> ids = job.have;
+            for (auto it = outcome.opened.cbegin(); it != outcome.opened.cend(); ++it)
+                ids.insert(it.key(), it.value());
+            if (openError.isEmpty()) {
+                outcome.population = client.boxPopulationFollowingTask(
+                        ids.value(job.referenceType), ids.value(kBhType), control.get());
             } else {
-                outcome.opened.insert(it.key(), info.datasetId);
+                outcome.population.error = openError;
             }
+            outcome.functions = true;
+            outcome.generation = job.generation;
+            if (control->aborted() || outcome.population.cancelled) {
+                for (const QString &id : std::as_const(outcome.opened)) {
+                    QString closeError;
+                    client.closeDataset(id, closeError);
+                }
+                outcome.opened.clear();
+                outcome.population.cancelled = true;
+            }
+            return outcome;
         }
+        outcome.result.error = openError;
         if (outcome.result.error.isEmpty()) {
             QHash<int, QString> ids = job.have;
             for (auto it = outcome.opened.cbegin(); it != outcome.opened.cend(); ++it)
@@ -652,6 +709,7 @@ void ObjectPropertiesDialog::start(const Job &job)
 void ObjectPropertiesDialog::finishRun()
 {
     m_running = false;
+    m_runningFunctions = false;
     m_tick->stop();
     m_progress->setVisible(false);
     m_cancel->setVisible(false);
@@ -668,7 +726,10 @@ void ObjectPropertiesDialog::cancel()
     const quint64 cancelledRun = ++m_runId;
     m_cancel->setEnabled(false);   // one cancel is enough
     m_tick->stop();                // the progress line must not overwrite "Cancelling"
-    m_summary->setText(u"Cancelling…"_s);
+    if (m_runningFunctions)
+        m_functions->setReading(true, u"Cancelling…"_s);
+    else
+        m_summary->setText(u"Cancelling…"_s);
     // Free again once the worker has returned: its watcher is not the current run's, so the
     // button is re-enabled here when the future finishes.
     auto *waiter = new QFutureWatcher<Outcome>(this);
@@ -676,9 +737,13 @@ void ObjectPropertiesDialog::cancel()
         waiter->deleteLater();
         if (!m_running || cancelledRun != m_runId)
             return;
+        const bool functions = m_runningFunctions;
         this->finishRun();
-        m_summary->setText(m_hasResult ? u"Cancelled: the table on show is the previous run's."_s
-                                       : u"Cancelled."_s);
+        if (functions)
+            m_functions->setReading(false, u"Cancelled."_s);
+        else
+            m_summary->setText(m_hasResult ? u"Cancelled: the table on show is the previous run's."_s
+                                           : u"Cancelled."_s);
     });
     waiter->setFuture(m_future);
 }
@@ -694,6 +759,12 @@ void ObjectPropertiesDialog::showProgress()
     } else {
         m_progress->setRange(0, 0);
     }
+    if (m_runningFunctions) {
+        m_functions->setReading(true, visivo::describeTaskProgress(
+                                              u"Reading the box and the black holes"_s,
+                                              m_control->currentPhase(), m_elapsed.elapsed(), percent));
+        return;
+    }
     m_summary->setText(visivo::describeTaskProgress(u"Computing the properties of every object"_s,
                                                     m_control->currentPhase(),
                                                     m_elapsed.elapsed(), percent));
@@ -708,10 +779,19 @@ void ObjectPropertiesDialog::setBusy(bool busy)
     m_progress->setVisible(busy);
     if (busy)
         m_progress->setRange(0, 0);
-    m_savePng->setEnabled(!busy && m_hasResult);
-    m_savePdf->setEnabled(!busy && m_hasResult);
-    m_saveCsv->setEnabled(!busy && m_hasResult);
-    m_saveFits->setEnabled(!busy && m_hasResult);
+    // The Save buttons are of the tab on show: its figure and its table.
+    const bool can = !busy && (this->onFunctionsTab() ? m_functions->hasFunctions() : m_hasResult);
+    if (m_functions)
+        m_functions->setReadAllowed(!busy);
+    m_savePng->setEnabled(can);
+    m_savePdf->setEnabled(can);
+    m_saveCsv->setEnabled(can);
+    m_saveFits->setEnabled(can);
+}
+
+bool ObjectPropertiesDialog::onFunctionsTab() const
+{
+    return m_tabs && m_functions && m_tabs->currentWidget() == m_functions;
 }
 
 void ObjectPropertiesDialog::adopt(const QHash<int, QString> &opened)
@@ -746,6 +826,27 @@ void ObjectPropertiesDialog::closeIfLastUser(const std::optional<visivo::Dataset
 
 void ObjectPropertiesDialog::present(const Outcome &outcome)
 {
+    if (outcome.functions) {
+        const visivo::massfn::Population &p = outcome.population;
+        if (p.cancelled) {
+            m_functions->setReading(false, u"Cancelled."_s);
+        } else if (!p.valid) {
+            m_functions->setReading(false, u"The box and the black holes could not be read: %1"_s.arg(p.error));
+        } else {
+            QString line = u"Read: %1 Mpc³ comoving"_s.arg(p.volume.mpc3, 0, 'g', 4);
+            if (p.haveBlackHoles)
+                line += u"; %1 black holes, %2 accreting"_s.arg(p.blackHoles).arg(p.accreting);
+            else
+                line += u"; no black-hole accretion rates"_s;
+            line += u"."_s;
+            for (const QString &n : outcome.notes)
+                line += u" "_s + n;
+            m_functions->setPopulation(p);
+            m_functions->setReading(false, line);
+        }
+        this->setBusy(false);
+        return;
+    }
     const op::Result &r = outcome.result;
     if (outcome.exportOnly) {
         // The table on show stays; a save only copies a file.
@@ -797,6 +898,7 @@ void ObjectPropertiesDialog::present(const Outcome &outcome)
 
     this->fillTable();   // also draws the plot
     m_definitions->setPlainText(this->definitionsText());
+    this->feedFunctions();
     this->setBusy(false);
     this->selectTableRowOfObject(m_selectedObject);
 }
@@ -1351,6 +1453,68 @@ QString ObjectPropertiesDialog::definitionsText() const
     return out.join(u"\n"_s);
 }
 
+// ── The mass functions ───────────────────────────────────────────────────────
+
+QWidget *ObjectPropertiesDialog::buildFunctionsTab()
+{
+    m_functions = new MassFunctionsPanel(this);
+    QObject::connect(m_functions, &MassFunctionsPanel::readRequested, this,
+                     &ObjectPropertiesDialog::readFunctionInputs);
+    // What there is to save follows the figure (a limit that leaves no bin).
+    QObject::connect(m_functions, &MassFunctionsPanel::drawn, this,
+                     [this]() {
+        if (!m_running)   // a run under way has the buttons off anyway
+            this->setBusy(false);
+    });
+    return m_functions;
+}
+
+void ObjectPropertiesDialog::readFunctionInputs()
+{
+    if (m_running || !m_functions)
+        return;
+    this->start(this->buildFunctionsJob());
+}
+
+void ObjectPropertiesDialog::onTabChanged()
+{
+    // The Save buttons follow the tab; the first look at the functions reads what they need.
+    this->setBusy(m_running);
+    if (this->onFunctionsTab() && !m_running && !m_functions->hasPopulation()
+        && !m_functionsRequested) {
+        m_functionsRequested = true;
+        this->readFunctionInputs();
+    }
+}
+
+void ObjectPropertiesDialog::feedFunctions()
+{
+    if (!m_functions)
+        return;
+    const QVector<double> &mass = m_result.column(u"stellar_mass_msun"_s);
+    if (mass.isEmpty()) {
+        m_functions->clearObjects();
+        return;
+    }
+    // What the run left out of the function: it is incomplete by that much, said under it.
+    QStringList caveats;
+    const op::Request &a = m_asked;
+    if (a.mostMassive > 0)
+        caveats << u"Only the %1 objects of largest catalogue mass were computed: the function is "
+                   u"incomplete below the least massive of them."_s.arg(a.mostMassive);
+    if (a.minStellarMassMsun > 0.0)
+        caveats << u"Objects below %1 Msun were left out of the run."_s.arg(a.minStellarMassMsun, 0, 'g', 4);
+    if (a.minStarParticles > 0)
+        caveats << u"Objects with fewer than %1 star particles were left out of the run."_s.arg(a.minStarParticles);
+    if (m_source.objectKind == u"group"_s)
+        caveats << u"The objects are FoF groups, not galaxies: use a subhalo catalogue for a galaxy "
+                   u"function."_s;
+    else
+        caveats << (a.centralsOnly ? u"Central subhalos only: the satellites are not in the function."_s
+                                   : u"Every subhalo is counted, satellites included."_s);
+    m_functions->setObjects(mass, this->figureCaption().split(u'\n'), caveats);
+}
+
 QWidget *ObjectPropertiesDialog::buildDefinitionsTab()
 {
     m_definitions = new QPlainTextEdit(this);
@@ -1363,6 +1527,8 @@ QWidget *ObjectPropertiesDialog::buildDefinitionsTab()
 
 QString ObjectPropertiesDialog::defaultName(const QString &suffix) const
 {
+    if (this->onFunctionsTab())
+        return safeName(u"%1_mass_functions"_s.arg(m_source.catalogueName)) + u"."_s + suffix;
     return safeName(u"%1_%2_%3"_s.arg(m_source.catalogueName,
                                      suffix == u"csv"_s || suffix == u"fits"_s ? u"objects"_s
                                                                               : m_drawnY,
@@ -1370,9 +1536,15 @@ QString ObjectPropertiesDialog::defaultName(const QString &suffix) const
             + u"."_s + suffix;
 }
 
+QCustomPlot *ObjectPropertiesDialog::figurePlot(bool functions) const
+{
+    return functions ? (m_functions ? m_functions->plot() : nullptr) : m_plot.data();
+}
+
 void ObjectPropertiesDialog::savePng()
 {
-    if (!m_hasResult)
+    const bool functions = this->onFunctionsTab();
+    if (!(functions ? m_functions->hasFunctions() : m_hasResult))
         return;
     // The picker runs the event loop: the catalogue window, and this dialog with it, may be
     // closed meanwhile.
@@ -1385,14 +1557,16 @@ void ObjectPropertiesDialog::savePng()
     const QString path = savePathWithSuffix(this, picked, u"png"_s);
     if (!self)   // the overwrite question is modal too
         return;
-    if (!path.isEmpty() && m_plot && !m_plot->savePng(path, 1600, 1000, 1.0, -1))
+    QCustomPlot *plot = this->figurePlot(functions);
+    if (!path.isEmpty() && plot && !plot->savePng(path, 1600, 1000, 1.0, -1))
         QMessageBox::warning(this, u"Save the plot"_s,
                              u"The PNG could not be written to %1."_s.arg(path));
 }
 
 void ObjectPropertiesDialog::savePdf()
 {
-    if (!m_hasResult)
+    const bool functions = this->onFunctionsTab();
+    if (!(functions ? m_functions->hasFunctions() : m_hasResult))
         return;
     const QPointer<ObjectPropertiesDialog> self(this);
     const QString picked = QFileDialog::getSaveFileName(
@@ -1403,16 +1577,47 @@ void ObjectPropertiesDialog::savePdf()
     const QString path = savePathWithSuffix(this, picked, u"pdf"_s);
     if (!self)   // the overwrite question is modal too
         return;
-    if (path.isEmpty() || !m_plot)
+    QCustomPlot *plot = this->figurePlot(functions);
+    if (path.isEmpty() || !plot)
         return;
-    if (!m_plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
-                         this->windowTitle()))
+    if (!plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
+                       this->windowTitle()))
         QMessageBox::warning(this, u"Save the plot"_s,
                              u"The PDF could not be written to %1."_s.arg(path));
 }
 
+void ObjectPropertiesDialog::saveFunctions(const QString &format)
+{
+    if (!m_functions || !m_functions->hasFunctions())
+        return;
+    const bool csv = format == u"csv"_s;
+    const QPointer<ObjectPropertiesDialog> self(this);
+    const QString picked = QFileDialog::getSaveFileName(
+            this, csv ? u"Save the functions as CSV"_s : u"Save the functions as FITS"_s,
+            this->defaultName(format), csv ? u"CSV table (*.csv)"_s : u"FITS table (*.fits)"_s);
+    if (!self)
+        return;
+    const QString path = savePathWithSuffix(this, picked, format);
+    if (!self || path.isEmpty() || !m_functions)   // the overwrite question is modal too
+        return;
+    // The functions are on this side: no backend is asked.
+    const QByteArray bytes = csv ? m_functions->csv().toUtf8() : m_functions->fits();
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+        QMessageBox::warning(this, u"Save the functions"_s,
+                             u"%1 could not be written: %2"_s.arg(QDir::toNativeSeparators(path),
+                                                                   file.errorString()));
+        return;
+    }
+    m_summary->setText(u"Saved %1."_s.arg(path));
+}
+
 void ObjectPropertiesDialog::saveTable(const QString &format)
 {
+    if (this->onFunctionsTab()) {
+        this->saveFunctions(format);
+        return;
+    }
     if (!m_hasResult || m_running)
         return;
     const QString title = format == u"csv"_s ? u"Save the table as CSV"_s

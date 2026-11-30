@@ -30,6 +30,7 @@ class QCustomPlot;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
+class MassFunctionsPanel;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
@@ -93,6 +94,11 @@ private:
         /// copied here; the table on show is not replaced.
         QString exportFormat, exportPath;
         quint64 generation{ 0 };
+        /// Not the object table: the box's volume and the black holes' accretion rates, read
+        /// from the particle table of type @p referenceType (and the black holes') for the
+        /// Functions tab.
+        bool functions{ false };
+        int referenceType{ 5 };
     };
     struct Outcome
     {
@@ -102,6 +108,8 @@ private:
         bool exportOnly{ false };
         quint64 generation{ 0 };
         QString exportPath, exportError;
+        bool functions{ false };
+        visivo::massfn::Population population;
     };
 
     QWidget *buildDefinitions();
@@ -112,6 +120,18 @@ private:
     visivo::objprops::Request requestFromControls() const;
     std::optional<Job> buildJob(const QString &exportFormat = QString(),
                                 const QString &exportPath = QString());
+    /// Where the particle table of @p type is: this dialog's own, a window's, or to be opened.
+    void resolveType(Job &job, int type);
+    Job buildFunctionsJob();
+    QWidget *buildFunctionsTab();
+    void readFunctionInputs();
+    /// The Save buttons follow the tab; the first look at the Functions tab reads what they need.
+    void onTabChanged();
+    bool onFunctionsTab() const;
+    /// The object table's stellar masses and what the run left out, to the Functions tab.
+    void feedFunctions();
+    QCustomPlot *figurePlot(bool functions) const;
+    void saveFunctions(const QString &format);
     void start(const Job &job);
     void finishRun();
     void cancel();
@@ -147,6 +167,8 @@ private:
     // Run state
     quint64 m_runId = 0;
     bool m_running = false;
+    bool m_runningFunctions = false;   ///< the run under way reads the box, not the object table
+    bool m_functionsRequested = false; ///< the Functions tab read the box once on its own
     std::shared_ptr<visivo::BackendTaskControl> m_control;
     QFuture<Outcome> m_future;
     QElapsedTimer m_elapsed;
@@ -184,6 +206,7 @@ private:
     QPointer<QPushButton> m_savePng, m_savePdf, m_saveCsv, m_saveFits;
 
     QPointer<QTabWidget> m_tabs;
+    QPointer<MassFunctionsPanel> m_functions;
     QPointer<QComboBox> m_xColumn, m_yColumn;
     QPointer<QCheckBox> m_logX, m_logY;
     QPointer<QCheckBox> m_relationBox[2];

@@ -6,6 +6,7 @@
 #include "AmrView.h"
 #include "PlutoCartesianView.h"
 #include "FilePreview.h"
+#include "MassFunctions.h"
 #include "ObjectProperties.h"
 #include "ParticleProfiles.h"
 #include "ParticleSmooth.h"
@@ -2843,6 +2844,15 @@ public:
      *  open datasets of this client's session. Blocks: call it on a worker. */
     visivo::objprops::Result objectPropertiesFollowingTask(
             const visivo::objprops::Request &req, visivo::BackendTaskControl *control) const;
+    /** The volume of a snapshot's box, the evidence that it is a zoom-in and the
+     *  accretion rate of every black hole (issue #602), through
+     *  /v1/tasks/box_population: the inputs of the stellar mass function and the
+     *  black-hole luminosity function. @p datasetId is any open particle table of the
+     *  snapshot, @p blackHoleDatasetId its type 5 table (empty: the volume alone).
+     *  Blocks: call it on a worker. */
+    visivo::massfn::Population boxPopulationFollowingTask(
+            const QString &datasetId, const QString &blackHoleDatasetId,
+            visivo::BackendTaskControl *control) const;
     /** The particles of a region or SubFind object of a Gadget snapshot, written
      *  by the backend as a Gadget HDF5 file in its Workspace Exports
      *  (issue #601), through /v1/tasks/snapshot_crop, followed to its end like

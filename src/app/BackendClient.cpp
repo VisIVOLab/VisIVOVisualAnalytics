@@ -3388,6 +3388,18 @@ visivo::objprops::Result BackendClient::objectPropertiesFollowingTask(
             [](const QJsonObject &o) { return visivo::objprops::parse(o); });
 }
 
+visivo::massfn::Population BackendClient::boxPopulationFollowingTask(
+        const QString &datasetId, const QString &blackHoleDatasetId,
+        visivo::BackendTaskControl *control) const
+{
+    const BackendTaskCreateResult created = createCatalogueTask(
+            QStringLiteral("/v1/tasks/box_population"),
+            visivo::massfn::populationBody(datasetId, blackHoleDatasetId));
+    return followCatalogueTask<visivo::massfn::Population>(
+            *this, created, QStringLiteral("box_population"), control,
+            [](const QJsonObject &o) { return visivo::massfn::parsePopulation(o); });
+}
+
 visivo::profiles::TotalsResult BackendClient::catalogueTotalsFollowingTask(
         const QString &datasetId, const std::vector<BackendTabularFilter> &filters,
         visivo::BackendTaskControl *control) const

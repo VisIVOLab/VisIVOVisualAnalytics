@@ -23,7 +23,7 @@ from .. import snapshot_crop as sc
 from ..auth import verify_token
 from ..dependencies import _require_dataset, acquire_task_slot, task_slot_busy_error
 from ..schemas import (
-    ObjectPropertiesRequest, ObjectPropertiesResponse, TaskCreateResponse,
+    BoxPopulationRequest, BoxPopulationResponse, ObjectPropertiesRequest, ObjectPropertiesResponse, TaskCreateResponse,
 )
 from ..sessions import Session, get_session
 from .particle_profiles import (
@@ -694,6 +694,110 @@ def _discard(result) -> None:
     for item in getattr(result, "exports", []) or []:
         with suppress(OSError):
             (get_exports_dir() / item["workspace_filename"]).unlink()
+
+
+def _run_box_population(session, request: BoxPopulationRequest, progress=None, stop=None
+                        ) -> BoxPopulationResponse:
+    """The box's volume and the accretion rate of every black hole of its
+    snapshot, for the stellar mass function and the black-hole luminosity
+    function (issue #602). The binning, the luminosity and the errors are the
+    client's: the rates are returned unbinned so that the efficiency and the
+    bins can change without reading the snapshot again."""
+    started = time.monotonic()
+    entry = _require_dataset(session, request.dataset_id)
+    _require_catalogue(entry)
+    snapshot = entry.get("snapshot") or {}
+    if not snapshot.get("box_size"):
+        raise ValueError("This table is not a Gadget snapshot particle type: it states no box "
+                         "size.")
+    volume = op.box_volume(snapshot)
+    warnings = list(volume["notes"])
+    holes: dict = {}
+    provenance = {"dataset": entry.get("path", ""),
+                  "volume": "box_size in the snapshot's length unit, comoving, cubed"}
+    if request.bh_dataset_id:
+        bh = _require_dataset(session, request.bh_dataset_id)
+        _require_catalogue(bh)
+        _require_whole(bh, "black-hole")
+        _same_snapshot(entry, bh, "The tables")
+        _first, ptype = gs.split_ref(bh.get("path") or "")
+        if ptype != 5:
+            raise ValueError("bh_dataset_id must be the snapshot's type 5 table "
+                             f"({gs.TYPE_NAMES[5]}).")
+        field = request.mdot_field
+        if field not in _field_names(bh):
+            raise ValueError(f"The black holes have no {field!r} column (the snapshot has no "
+                             "BHMD block): there is no accretion rate to turn into a "
+                             "luminosity.")
+        _check_numeric(bh, [field])
+        factor = _declared(bh, field, "Msun/yr", "The accretion rate")
+        n_total, n_bad = 0, 0
+        parts: list[np.ndarray] = []
+        kept = 0
+        for columns in pp._Passes(_selection_chunks(bh, [], [field]), stop, progress).run():
+            values = np.asarray(columns[field], dtype=np.float64) * factor
+            n_total += len(values)
+            finite = np.isfinite(values)
+            n_bad += int((~finite).sum())
+            active = values[finite & (values > 0.0)]
+            kept += len(active)
+            if kept > request.max_rates:
+                raise ValueError(f"More than {request.max_rates:,} black holes accrete: the "
+                                 "list of rates would be too large to send.")
+            parts.append(active)
+        rates = np.concatenate(parts) if parts else np.empty(0)
+        holes = {"n_total": int(n_total), "n_accreting": int(len(rates)),
+                 "n_not_accreting": int(n_total - len(rates) - n_bad),
+                 "n_not_finite": int(n_bad), "mdot_field": field,
+                 "rates_msun_yr": pp._finite_list(rates),
+                 "definition": (f"the black holes' {field} column (the BHMD block): the "
+                                "snapshot's accretion rate, in code mass per code time, taken to "
+                                "Msun/yr by the reader's declared factor "
+                                f"({factor:.6g} Msun/yr per code unit, h removed). Black holes "
+                                "with a rate of zero, negative or not finite are not counted.")}
+        if n_total and not len(rates):
+            warnings.append("No black hole of the snapshot accretes: the luminosity function is "
+                            "empty.")
+        provenance["black_holes"] = bh.get("path", "")
+    return BoxPopulationResponse(
+        valid=True, error="", volume=volume, black_holes=holes, provenance=provenance,
+        warnings=warnings, timing_s={"total_s": round(time.monotonic() - started, 3)})
+
+
+@router.post("/v1/catalogue/box_population", response_model=BoxPopulationResponse,
+             tags=["catalogue"])
+async def catalogue_box_population(
+    request: BoxPopulationRequest,
+    _: None = _auth,
+    session: Session = Depends(get_session),
+) -> BoxPopulationResponse:
+    """Volume of a snapshot's box, zoom-in evidence and the black holes'
+    accretion rates, answered when done; /v1/tasks/box_population runs it as
+    a task."""
+    try:
+        return await asyncio.to_thread(_run_box_population, session, request)
+    except HTTPException:
+        raise
+    except Exception as exc:   # noqa: BLE001 - reported in the response
+        return BoxPopulationResponse(valid=False, error=str(exc))
+
+
+@router.post("/v1/tasks/box_population", response_model=TaskCreateResponse, tags=["tasks"])
+async def create_box_population_task(
+    request: BoxPopulationRequest,
+    token: str = _auth,
+    session: Session = Depends(get_session),
+) -> TaskCreateResponse:
+    """/v1/catalogue/box_population as a task (progress over the black-hole
+    table, cancellation between two chunks); a refused request still creates
+    the task and its result says why (``valid: false``)."""
+    _require_catalogue(_require_dataset(session, request.dataset_id))
+    if not await acquire_task_slot(session):
+        raise task_slot_busy_error()
+    return _task(session, token, "box_population",
+                 lambda progress, stop: _run_box_population(session, request,
+                                                            _monotonic(progress), stop),
+                 lambda error: BoxPopulationResponse(valid=False, error=error))
 
 
 @router.post("/v1/catalogue/object_properties", response_model=ObjectPropertiesResponse,
