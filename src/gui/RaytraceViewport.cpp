@@ -4,6 +4,7 @@
 
 #include "BackendLocality.h"
 #include "OrbitPath.h"
+#include "ParticleSplatDefaults.h"
 #include "RaytraceSettingsPanel.h"
 #include "app/BackendClient.h"
 #include "app/BackendHeaders.h"
@@ -518,8 +519,12 @@ void RaytraceViewport::redraw(bool settle)
     }
     const double aspect = double(std::max(1, width())) / std::max(1, height());
     m_gl->setImageAspect(aspect);
-    if (m_source.tone)
-        m_gl->setTone(m_source.tone());
+    if (m_source.tone) {
+        ParticleGLView::Tone tone = m_source.tone();
+        tone.barNote = QString::fromStdString(ParticleSplatDefaults::unitsCaption(
+                tone.barNote.toStdString(), !m_relativeUnits));
+        m_gl->setTone(tone);
+    }
     m_gl->setCamera(m_camera);
     if (settle)
         m_gl->settle();
@@ -603,6 +608,7 @@ void RaytraceViewport::fetch(const QString &key, const QJsonObject &request)
                 reply->rawHeader(VisivoHeaders::PARTICLE_CLIPPED),
                 qint64(count) * std::max(1, reply->rawHeader(VisivoHeaders::PARTICLE_STEP).toInt()));
         showLightReport(light);
+        m_relativeUnits = reply->rawHeader(VisivoHeaders::PROJECTED_UNIT) == "relative";
         m_gl->setParticles(rows, count,
                            map ? ParticleGLView::Mode::Projected
                                : scalarLight ? ParticleGLView::Mode::LightScalar

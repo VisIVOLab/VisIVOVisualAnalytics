@@ -140,6 +140,23 @@ The counts, sizes, brightness range and dispersion map come from the
 backend's own functions run on the two files; the shell profile, gas
 fractions and star dispersion were computed separately with numpy.
 
+## Visual smoothing or SPH reconstruction
+
+The views in this walkthrough are two different things. The *Gaussian splats*
+of the first view and the 3-D ray-traced light are a visual smoothing: each
+particle becomes a Gaussian, wide by *Splat width* (*Uniform*, *Smoothing
+length* or *From neighbours*) or by its own size in the ray-traced view, and the
+brightness reads as density but has no unit. A projected map is an SPH
+reconstruction when its *Size* is a smoothing-length column (`HSML`, in a
+Gadget gas): it estimates ρ(x) = Σ mᵢ W(x − xᵢ, hᵢ) with a normalised kernel
+and is in M☉/kpc². The map of the steps above is sized *From neighbours*, as
+these tables carry no smoothing lengths, so it keeps the Gaussian: a visual
+smoothing, whose lengths are estimated from the table. Quote numbers from a
+projected map sized by `HSML`, not from splat brightness. The colour bar of
+each view names its kind. [Ray-traced
+particles](../reference/raytraced-particles.md#visual-smoothing-and-sph-reconstruction)
+has the details.
+
 ## Caveats
 
 - With no smoothing lengths in the tables, *From neighbours* sizes the

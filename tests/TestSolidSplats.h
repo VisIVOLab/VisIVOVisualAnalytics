@@ -17,6 +17,12 @@ private slots:
     void theRenderStrideKeepsTheBudget();
     void splatLightDoesNotDependOnTheRows();
     void splatSizeDefaultDoesNotCarryOverToPoints();
+    void perParticleWidthsMatchThePointSession();
+    void perParticleSplatsKeepTheLightWhateverTheNumberDrawn();
+    void perParticleSplatsKeepTheLightOverARangeWiderThanTheWeight();
+    void theWeightedShaderRaisesTheAlphaAgain();
+    void adaptiveWidthsAddNoLightToAClumpyCloud();
+    void theViewsSayWhatTheyAre();
 };
 
 #endif

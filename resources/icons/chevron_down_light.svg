@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- chevron_down.svg for the light theme: the shared one is drawn in near-white
+     (#D0DEFF) for the dark sheet and does not show on a white field. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8" viewBox="0 0 12 8" fill="none"
+     stroke="#5B6A7E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <polyline points="1,1 6,6 11,1"/>
+</svg>

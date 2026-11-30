@@ -298,6 +298,11 @@ vtkWindowCatalogue3D::comparisonRepresentation() const
     if (this->comboRenderBudget)
         state.renderBudget = this->comboRenderBudget->currentData().toInt();
     state.raytraced = this->m_rtLightCheck && this->m_rtLightCheck->isChecked();
+    state.splatWidth = QString::fromLatin1(ParticleSplatDefaults::splatWidthKey(this->m_splatWidth));
+    if (this->m_splatNeighbours)
+        state.splatNeighbours = this->m_splatNeighbours->value();
+    if (this->m_splatPeriodic)
+        state.splatPeriodic = this->m_splatPeriodic->isChecked();
     return state;
 }
 
@@ -319,6 +324,30 @@ void vtkWindowCatalogue3D::applyComparisonRepresentation(
     }
     if (this->m_rtLightCheck)
         this->m_rtLightCheck->setChecked(state.raytraced);
+    // The splats' width: N and the periodic box first, so the choice asks the
+    // backend once with them. A pane whose table cannot have it (no HSML, not
+    // open on the backend) stays uniform: updateSplatWidthControls decides.
+    if (this->m_splatNeighbours) {
+        const QSignalBlocker block(this->m_splatNeighbours);
+        this->m_splatNeighbours->setValue(state.splatNeighbours);
+    }
+    if (this->m_splatPeriodic) {
+        const QSignalBlocker block(this->m_splatPeriodic);
+        this->m_splatPeriodic->setChecked(state.splatPeriodic);
+    }
+    const ParticleSplatDefaults::SplatWidth width =
+            ParticleSplatDefaults::splatWidthFromKey(state.splatWidth.toStdString());
+    this->setSplatWidth(width);
+    this->updateSplatWidthControls();
+    // The group's choice is taken as it is sent. A pane that cannot give it
+    // (its table is not open on the backend, or has no smoothing length) is
+    // drawn uniform; say so, as the choice would otherwise vanish silently.
+    if (width != ParticleSplatDefaults::SplatWidth::Uniform && this->m_splatWidth != width
+        && this->geometryMode == GeometryMode::Gaussian)
+        this->statusBar()->showMessage(
+                u"Splat width: this pane draws uniform splats for now. The linked width needs "
+                u"its table open on the backend (and a smoothing length for that choice)."_s,
+                8000);
 }
 
 void vtkWindowCatalogue3D::broadcastComparisonRepresentation()

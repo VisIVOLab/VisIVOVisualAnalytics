@@ -6,6 +6,7 @@
 
 class QApplication;
 class QColor;
+class QComboBox;
 class QFrame;
 class QLabel;
 class QPushButton;
@@ -213,6 +214,13 @@ QLabel *makeBadge(const QString &text, BadgeKind kind = BadgeKind::Neutral,
 
 QPushButton *makePrimaryButton(const QString &text, QWidget *parent = nullptr);
 QPushButton *makeSecondaryButton(const QString &text, QWidget *parent = nullptr);
+
+// Draws the popup items that are not enabled (flags without Qt::ItemIsEnabled)
+// dimmed. Neither the application palette nor the style sheet does it for a
+// combo box popup (setForeground and `::item:disabled` rules were measured to
+// change nothing), so a choice the combo cannot take looked like the others.
+// The popup keeps its own delegate and look; only its painting is dimmed.
+void dimDisabledComboItems(QComboBox *combo);
 
 // ── Stylesheet helpers shared across visualization windows ───────────────────
 // These return fresh QStrings keyed off the current theme so call sites get

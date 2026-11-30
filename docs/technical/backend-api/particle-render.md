@@ -199,6 +199,24 @@ draws an even sample, each particle carrying the light of those it stands for.
 Headers: `X-Visivo-Exposure` (the exposure before `ev`, the automatic one when
 none was given), `X-Visivo-Render-Ms`.
 
+### `POST /v1/particle_render/lengths`
+
+The Gaussian width of every row of a table, as the ray-traced view sizes its
+particles (issue #603), for the 3-D catalogue window's interactive splats.
+The body is a render request (`dataset_id`, `x`, `y`, `z`, `sky`, `filters`,
+`neighbours`, `period`) with `size_mode`: `"smoothing_length"` (the table's
+HSML column, `HSML`, `hsml_stars`, `SmoothingLength` or `smoothing_length`, in
+any case; 422 without one) or `"neighbours"` (half the distance to the
+`neighbours`-th nearest particle, wrapped round a periodic box). The reply is
+little-endian float32, one per table row, in the table's units: NaN for a row
+the view does not draw (outside its filters, no position). The neighbours are
+those of the whole population the filters select, so a client holding a
+sample of the rows gets the width each would have in the ray-traced view
+(`X-Visivo-Particle-Count`: the rows that have one). It is the same code as
+the render's sizes (`particle_render._prepare` with `sizes_only`), so the
+widths agree to the float32 rounding. A table of 100 million rows or more is
+refused.
+
 ### `POST /v1/particle_render/particles`
 
 The particles as the renderer draws them, for the desktop's GPU view: rows of

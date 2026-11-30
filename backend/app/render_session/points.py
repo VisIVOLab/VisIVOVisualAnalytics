@@ -74,7 +74,9 @@ import pandas as pd
 from PIL import Image
 
 from ..periodic import box_inside, selection_period, separation
-from ..point_splat import SPLAT_RULES, splat_opacity, vtk_splat_shader
+from ..point_splat import (ADAPTIVE_REFERENCE_SIZE, SPLAT_RULES, WEIGHT_POWER,
+                           adaptive_splat_radii, adaptive_splat_weights, splat_opacity,
+                           vtk_splat_shader)
 from ..point_sample import _Q, _STAT_CHUNK, _colour_stats, place_rows, quantise64
 from ._common import (SessionStats, _build_color_tf, _parse_tf_points, camera_preset,
                       set_camera)
@@ -122,6 +124,13 @@ class PointViewState:
     stereo_renderer: str = "splat"   # a headset's splats: "splat" | "raytrace"
     splat_rule: str = "v1"           # and the page's splat rule (point_splat.SPLAT_RULES)
     intensity: int = 35
+    # The splats' width (issue #603): ``uniform``, or per particle as the
+    # ray-traced view sizes its Gaussians: ``smoothing_length`` (the table's
+    # HSML) or ``neighbours`` (half the distance to the N-th nearest, round
+    # a periodic box: ``period`` 0 none, None the table's own).
+    size_mode: str = "uniform"
+    neighbours: int = 32
+    period: float | None = None
     background: str = "Dark"
     show_outline: bool = True
     show_axes: bool = True
@@ -426,6 +435,8 @@ class PointRenderSession(PointStereoMixin):
         self._num_rows = 0
         self._rows = np.empty(0, dtype=np.int64)   # rows drawn (sample ∩ filters)
         self._splat_basis = None   # (bounds, count) of the unfiltered points
+        self._lengths = None       # (key, per-row widths, rows that have one)
+        self._weight_opacity = None
         self._splat_lut = np.array([_SOLID], dtype=np.float32)   # stereo splats' colours
         # The drawn points' bounds in the table's coordinates, and the map
         # from the points' local float32 coordinates to them (the actor's).
@@ -612,6 +623,11 @@ class PointRenderSession(PointStereoMixin):
         self._gauss_opacity = vtk.vtkPiecewiseFunction()
         self._gauss_opacity.AddPoint(-1.0e15, 1.0)
         self._gauss_opacity.AddPoint(1.0e15, 1.0)
+        # Per-particle splats: the opacity array holds each splat's weight
+        # (point_splat.adaptive_splat_weights), taken as it is.
+        self._weight_opacity = vtk.vtkPiecewiseFunction()
+        self._weight_opacity.AddPoint(0.0, 0.0)
+        self._weight_opacity.AddPoint(1.0, 1.0)
         self._float_pass = _float_target_pass()
         for lod, poly in ((False, self._polydata), (True, self._lod_polydata)):
             points = vtk.vtkPolyDataMapper()
@@ -795,18 +811,76 @@ class PointRenderSession(PointStereoMixin):
         self._colorbar.SetVisibility(1 if coloured and self.view.show_colorbar else 0)
         self._apply_style_on_thread()
 
+    def _row_widths(self) -> tuple[np.ndarray, int] | None:
+        """The ray-traced view's width of each row drawn, in the table's units
+        (NaN: none), and the rows of the population that have one; None for
+        uniform splats, or a table that cannot give them (no smoothing
+        length). Worked out once for the table, axes, filters and size chosen."""
+        v = self.view
+        if v.size_mode == "uniform" or not len(self._rows):
+            return None
+        sky = ({"frame": v.sky_frame, "distance_mode": v.distance_mode,
+                "cosmology": v.cosmology} if self._sky is not None else None)
+        key = json.dumps([v.x, v.y, v.z, sky, v.filters, v.size_mode, v.neighbours, v.period],
+                         sort_keys=True, default=str)
+        if self._lengths is None or self._lengths[0] != key:
+            from ..routers.particle_render import ParticleLengthsRequest, splat_lengths
+            req = ParticleLengthsRequest(dataset_id="", x=v.x, y=v.y, z=v.z, sky=sky,
+                                         filters=v.filters, neighbours=v.neighbours,
+                                         period=v.period, size_mode=v.size_mode)
+            try:
+                dense, count = splat_lengths(self.dataset_path, req)
+            except ValueError as exc:
+                logger.warning("[point-render %s] per-particle splats: %s",
+                               self.session_id[:8], exc)
+                self._lengths = (key, None, 0)
+            else:
+                self._lengths = (key, dense, count)
+        _, dense, count = self._lengths
+        return None if dense is None else (dense[self._rows], count)
+
     def _apply_style_on_thread(self) -> None:
         if self.view.mode == "gaussian":
             bounds, count = self._splat_basis
             radius, gain = gaussian_splat(bounds, count, self.view.size, self.view.intensity)
+            widths = self._row_widths()
+            sizes = None
+            if widths is not None:
+                # Each splat is a Gaussian of the row's width, wider by the
+                # cube root of the population over the rows drawn, and
+                # carries the light of a uniform splat (adaptive_splat_weights).
+                lengths, population = widths
+                grow = math.cbrt(max(1.0, population / max(1, len(self._rows))))
+                table_radius = adaptive_splat_radii(
+                    lengths, radius, self.view.size / ADAPTIVE_REFERENCE_SIZE, grow)
+                alpha, scale = adaptive_splat_weights(table_radius, radius)
+                sizes = (table_radius / np.float32(self._local_to_table[0, 0]), alpha, scale)
             for lod in (False, True):
                 # The radius is in the table's units; VTK scales a splat by
                 # the actor's matrix (uniform, see uniform_scale). A drag's
                 # sample of every stride-th row carries the stride's light, so
                 # the view does not dim while it moves.
                 mapper = self._mappers[("gaussian", lod)]
-                mapper.SetScaleFactor(radius / float(self._local_to_table[0, 0]))
-                shader = vtk_splat_shader(gain * (self._lod_stride if lod else 1))
+                stride = self._lod_stride if lod else 1
+                poly = self._lod_polydata if lod else self._polydata
+                if sizes is None:
+                    mapper.SetScaleArray(None)
+                    mapper.SetOpacityArray("VbtScalar")
+                    mapper.SetScalarOpacityFunction(self._gauss_opacity)
+                    mapper.SetScaleFactor(radius / float(self._local_to_table[0, 0]))
+                    shader = vtk_splat_shader(gain * stride)
+                else:
+                    from vtk.util.numpy_support import numpy_to_vtk
+                    for name, values in (("SplatSize", sizes[0]), ("SplatWeight", sizes[1])):
+                        arr = numpy_to_vtk(np.ascontiguousarray(values[::stride]), deep=True)
+                        arr.SetName(name)
+                        poly.GetPointData().AddArray(arr)
+                    poly.Modified()
+                    mapper.SetScaleArray("SplatSize")
+                    mapper.SetScaleFactor(1.0)
+                    mapper.SetOpacityArray("SplatWeight")
+                    mapper.SetScalarOpacityFunction(self._weight_opacity)
+                    shader = vtk_splat_shader(gain * sizes[2] * stride, WEIGHT_POWER)
                 if (mapper.GetSplatShaderCode() or "") != shader:
                     mapper.SetSplatShaderCode(shader)
             self._renderer.SetPass(self._float_pass)
@@ -940,6 +1014,9 @@ class PointRenderSession(PointStereoMixin):
             rule = command.get("splat_rule", self.view.splat_rule)
             if rule not in SPLAT_RULES:
                 raise ValueError(f"splat_rule must be one of {SPLAT_RULES}.")
+            size_mode = str(command.get("size_mode", self.view.size_mode))
+            if size_mode not in ("uniform", "smoothing_length", "neighbours"):
+                raise ValueError("size_mode must be uniform, smoothing_length or neighbours.")
             mode = str(command.get("mode", self.view.mode))
             self.view.mode = mode if mode in ("points", "gaussian") else "points"
             # Points: pixels, physical (a Retina client sends twice its own);
@@ -949,6 +1026,12 @@ class PointRenderSession(PointStereoMixin):
                               else int(round(min(max(size, 1.0), 64.0))))
             self.view.intensity = max(1, min(100, int(command.get("intensity",
                                                                   self.view.intensity))))
+            self.view.size_mode = size_mode
+            self.view.neighbours = max(1, min(512, int(command.get("neighbours",
+                                                                    self.view.neighbours))))
+            if "period" in command:
+                period = command["period"]
+                self.view.period = None if period is None else max(0.0, float(period))
             self.view.stereo_renderer = renderer
             self.view.splat_rule = rule
             self._apply_style_on_thread()

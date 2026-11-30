@@ -72,6 +72,7 @@
 #include <QFutureWatcher>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QSpinBox>
 #include <QHeaderView>
 #include <QIcon>
 #include <QItemSelectionModel>
@@ -386,6 +387,89 @@ void vtkWindowCatalogue3D::buildControlPages()
         encForm->setRowVisible(this->spinColorGamma, false);
         this->m_encForm = encForm;
         encForm->addRow(u"Scale"_s, ui->sliderScale);
+
+        // The splats' width (issue #603): one for all, or per particle as the
+        // ray-traced view sizes its Gaussians; the slider scales either.
+        this->m_splatWidthCombo = new QComboBox(encCard);
+        this->m_splatWidthCombo->addItem(u"Uniform"_s, u"uniform"_s);
+        this->m_splatWidthCombo->addItem(u"Smoothing length"_s, u"smoothing_length"_s);
+        this->m_splatWidthCombo->addItem(u"From neighbours"_s, u"neighbours"_s);
+        // The form may shrink a combo box down to its minimum size hint, which
+        // for the default size policy holds no text at all: "From neighbours"
+        // came out clipped. Ask for room for the longest choice (the style adds
+        // its padding and the arrow).
+        this->m_splatWidthCombo->setSizeAdjustPolicy(
+                QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        this->m_splatWidthCombo->setMinimumContentsLength(17);
+        // The sidebar relaxes every combo to four characters; this one keeps
+        // its length (WorkspaceChrome::addSessionLayers).
+        this->m_splatWidthCombo->setProperty("visivoKeepContentsLength", true);
+        // A choice the table cannot give is disabled; the popup shows it dimmed.
+        VisivoTheme::dimDisabledComboItems(this->m_splatWidthCombo);
+        this->m_splatWidthCombo->setToolTip(
+                u"How wide each splat is. All three are a visual smoothing (a Gaussian drawn for "
+                u"the eye): the brightness is not a measurement.\n"
+                u"Uniform: visual smoothing, one width for all (the mean spacing).\n"
+                u"Smoothing length: visual smoothing with an adaptive width, the table's own "
+                u"HSML, as the ray-traced view sizes its particles.\n"
+                u"From neighbours: adaptive width, half the distance to the N-th nearest "
+                u"particle (wrapped round a periodic box), as the ray-traced view.\n"
+                u"The size slider scales the widths; at 100 they are the ray-traced view's. "
+                u"For an SPH reconstruction (kernel, physical units) use a projected map with "
+                u"Size = HSML in the ray-traced view."_s);
+        // The label sits above the combo, which takes the whole width of the
+        // sidebar: beside its label "Smoothing length" and "From neighbours"
+        // did not fit and lost their last letter.
+        this->m_splatWidthRow = new QWidget(encCard);
+        {
+            auto *col = new QVBoxLayout(this->m_splatWidthRow);
+            col->setContentsMargins(0, 0, 0, 0);
+            col->setSpacing(2);
+            col->addWidget(new QLabel(u"Splat width"_s, this->m_splatWidthRow));
+            col->addWidget(this->m_splatWidthCombo);
+        }
+        encForm->addRow(this->m_splatWidthRow);
+        // N and the periodic box each get a row of the form, as the other
+        // controls: side by side they did not fit the sidebar, and the spin
+        // box lost its arrows. The themed spin box pads 10 px a side and keeps
+        // 18 px for the arrows, so it has a width of its own.
+        this->m_splatNeighbours = new QSpinBox(encCard);
+        this->m_splatNeighbours->setRange(1, 512);
+        this->m_splatNeighbours->setValue(ParticleSplatDefaults::kDefaultNeighbours);
+        this->m_splatNeighbours->setMinimumWidth(84);
+        this->m_splatNeighbours->setToolTip(u"Each splat's width is half the distance to its "
+                                            u"N-th nearest particle, as in the ray-traced view."_s);
+        this->m_splatPeriodic = new QCheckBox(u"Periodic box"_s, encCard);
+        this->m_splatPeriodic->setChecked(true);
+        this->m_splatPeriodic->setToolTip(
+                u"Particles near a face of the simulation box find their neighbours across it "
+                u"(the box's own period). Off: the faces are edges, and the particles there get "
+                u"wider splats."_s);
+        encForm->addRow(u"Neighbours"_s, this->m_splatNeighbours);
+        encForm->addRow(QString(), this->m_splatPeriodic);
+        encForm->setRowVisible(this->m_splatWidthRow, false);   // splats only
+        encForm->setRowVisible(this->m_splatNeighbours, false);
+        encForm->setRowVisible(this->m_splatPeriodic, false);
+        QObject::connect(this->m_splatWidthCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+            this->setSplatWidth(ParticleSplatDefaults::splatWidthFromKey(
+                    this->m_splatWidthCombo->currentData().toString().toStdString()));
+            this->broadcastComparisonRepresentation();
+        });
+        const auto detailChanged = [this]() {
+            this->m_splatLengthsAsked.clear();
+            if (this->geometryMode == GeometryMode::Gaussian && !this->entries.empty()) {
+                this->updateGaussianSplats();
+                this->renderWindow->Render();
+            }
+            this->pushRemoteState();
+            this->broadcastComparisonRepresentation();
+        };
+        // Without keyboard tracking valueChanged comes from the arrows, Enter or leaving
+        // the box, not from every digit typed (each would ask the backend).
+        this->m_splatNeighbours->setKeyboardTracking(false);
+        QObject::connect(this->m_splatNeighbours, &QSpinBox::valueChanged, this,
+                         [detailChanged](int) { detailChanged(); });
+        QObject::connect(this->m_splatPeriodic, &QCheckBox::toggled, this, detailChanged);
 
         // Render budget (GPU point LOD): cap how many points the mappers draw so
         // glyph modes stay smooth on million-point catalogues. Picking/stats use

@@ -35,6 +35,7 @@ public:
         QVector<QColor> colours;                 ///< from the bottom of the bar to its top
         QVector<QPair<double, QString>> ticks;   ///< labelled values: (position, text)
         QString title;
+        QString note;   ///< under the title: what the picture is (issue #603)
         std::optional<double> threshold;
         QString thresholdCaption;
     };
@@ -55,6 +56,9 @@ public:
     void setTicks(const QVector<QPair<double, QString>> &ticks);
     /// Above the bar: the quantity (a field name, a unit); empty for none.
     void setTitle(const QString &title);
+    /// Under the title: whether the picture is a visual smoothing or an SPH
+    /// reconstruction (ParticleSplatDefaults); empty for none.
+    void setNote(const QString &note);
     /// Where the threshold sits (clamped to the bar) and its caption under the
     /// bar; none hides both.
     void setThreshold(std::optional<double> position, const QString &caption = {});
