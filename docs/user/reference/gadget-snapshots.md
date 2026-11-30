@@ -102,7 +102,8 @@ population from the snapshot's files, whether or not its rows are loaded in the
 from either place:
 
 - In the Data Hub, the **ρ–T** button on a recent gas entry (*snapshot · gas*).
-  Nothing is opened in a 3-D window.
+  Nothing is opened in a 3-D window. The backend keeps the gas registered only
+  while the diagram window is open, and releases it when the window closes.
 - In the gas window, *Tools ▸ Phase Diagram (all gas)…*. It is grey, with the
   reason in its tooltip, for any other component, a SubFind catalogue, or gas
   without an internal energy (no temperature).
@@ -119,10 +120,14 @@ not state Ω_b. The figure shows:
   faintest bin named. *Contours of the mass fraction* shows or hides them
   without computing again.
 
-With *Also write the histogram as FITS and CSV in the backend's Workspace
-Exports* ticked (the default here), the run writes both files in the same pass.
-*Save FITS…* and *Save CSV…* copy them to a file of your choice, from a remote
-backend too. The FITS holds the mass per bin in M☉, a WCS per axis (log10 of
+Runs write nothing to the backend's Workspace Exports by default, so repeated
+runs leave no files behind. *Save FITS…* asks the backend for the FITS when you
+save (it computes the same diagram again, with a progress bar and Cancel, and
+the file is also kept in the Workspace Exports); a second *Save FITS…* of the
+same diagram copies that file. *Save CSV…* writes the table of the diagram on
+show. With *Also write the histogram as FITS and CSV in the backend's Workspace
+Exports* ticked, a run writes both files in the same pass and the two buttons
+copy them to a file of your choice, from a remote backend too. The FITS holds the mass per bin in M☉, a WCS per axis (log10 of
 the variable on a logarithmic axis), the exact bin edges, the counts, the
 contour levels and the snapshot provenance; the CSV has one row per non-empty
 bin, with the edges and provenance in `#` lines. *Save PNG…* and *Save PDF…*

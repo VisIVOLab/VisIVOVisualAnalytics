@@ -26,6 +26,7 @@ private slots:
     void cylindricalAndAxialAnswersAreParsed();
     void theTotalsRunAsATaskWithReasonsForMissingValues();
     void theGasPresetRequestIsTheOneThePhaseRouteDocuments();
+    void aSaveAsksAgainForOnlyTheFileItNeeds();
     void aPhaseAnswerCarriesContoursUnitsAndExports();
     void theGasPresetIsOfferedForGasOnly();
     void aContourOutlinesTheBinsAtOrAboveItsLevel();

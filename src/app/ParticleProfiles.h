@@ -517,6 +517,15 @@ struct PhaseRequest
     QString exportBasename;
 };
 
+/// The request of a diagram on show, asked again for the one file the user
+/// wants saved: same axes, weight and centre, and an export of @p format only
+/// (nothing is written until a Save asks for it; a basename already set stays).
+inline PhaseRequest phaseRequestForExport(PhaseRequest shown, const QString &format)
+{
+    shown.exportFormats = { format };
+    return shown;
+}
+
 /// "radius" and "radial_velocity" are measured from a centre.
 inline bool needsCentre(const QString &field)
 {
@@ -599,13 +608,15 @@ struct PhaseResult
     QString weightPhysicalUnit;
     QVector<PhaseExport> exports;
 
-    /// The export written in @p format, if the run asked for it.
-    const PhaseExport *exportOf(const QString &format) const
+    /// The export written in @p format, if the run asked for it. A copy: the
+    /// list is replaced by every new result, and a caller that waits on a
+    /// file picker must not hold a pointer into it.
+    std::optional<PhaseExport> exportOf(const QString &format) const
     {
         for (const PhaseExport &e : exports)
             if (e.format == format)
-                return &e;
-        return nullptr;
+                return e;
+        return std::nullopt;
     }
 };
 

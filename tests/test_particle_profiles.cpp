@@ -746,6 +746,25 @@ void TestParticleProfiles::theGasPresetRequestIsTheOneThePhaseRouteDocuments()
     QVERIFY(body.value(u"contour_fractions"_s).toArray().isEmpty());   // none, not the default
 }
 
+void TestParticleProfiles::aSaveAsksAgainForOnlyTheFileItNeeds()
+{
+    // The gas preset asks for no export by default: nothing piles up in the
+    // Workspace Exports until a Save needs a file.
+    const profiles::PhaseRequest shown = profiles::gasPhaseRequest(u"d9"_s, false);
+    QJsonObject plain;
+    profiles::addPhaseFields(plain, shown);
+    QVERIFY(!plain.contains(u"export_formats"_s));
+
+    // The Save FITS request is the diagram on show, with that one export.
+    const profiles::PhaseRequest again = profiles::phaseRequestForExport(shown, u"fits"_s);
+    QJsonObject body;
+    profiles::addPhaseFields(body, again);
+    QCOMPARE(body.value(u"export_formats"_s).toArray(), (QJsonArray{ u"fits"_s }));
+    for (const char *key : { "x", "y", "weight_field", "contour_fractions" })
+        QCOMPARE(body.value(QLatin1String(key)), plain.value(QLatin1String(key)));
+    QVERIFY(shown.exportFormats.isEmpty());   // the shown request is not touched
+}
+
 void TestParticleProfiles::aPhaseAnswerCarriesContoursUnitsAndExports()
 {
     QJsonObject answer = phaseAnswer();
@@ -777,7 +796,7 @@ void TestParticleProfiles::aPhaseAnswerCarriesContoursUnitsAndExports()
                               QJsonObject{ { u"format"_s, u"csv"_s },
                                            { u"workspace_filename"_s, u"snap_phase.csv"_s },
                                            { u"size"_s, 900 } } });
-    const profiles::PhaseResult r = profiles::parsePhase(answer);
+    profiles::PhaseResult r = profiles::parsePhase(answer);
     QVERIFY2(r.valid, qPrintable(r.error));
     QCOMPARE(r.contours.size(), 2);
     QCOMPARE(r.contours[0].fraction, 0.5);
@@ -785,10 +804,14 @@ void TestParticleProfiles::aPhaseAnswerCarriesContoursUnitsAndExports()
     QCOMPARE(r.contours[1].bins, 4);
     QCOMPARE(r.weightFactor, 1e10);
     QCOMPARE(r.weightPhysicalUnit, u"Msun"_s);
-    QVERIFY(r.exportOf(u"fits"_s));
+    QVERIFY(r.exportOf(u"fits"_s).has_value());
     QCOMPARE(r.exportOf(u"fits"_s)->filename, u"snap_phase.fits"_s);
     QCOMPARE(r.exportOf(u"csv"_s)->size, 900);
-    QVERIFY(!r.exportOf(u"pdf"_s));
+    QVERIFY(!r.exportOf(u"pdf"_s).has_value());
+    // A copy: the result's list may be replaced while a caller still holds it.
+    const std::optional<profiles::PhaseExport> held = r.exportOf(u"fits"_s);
+    r.exports.clear();
+    QCOMPARE(held->filename, u"snap_phase.fits"_s);
 
     // The totals are in the unit the colour bar shows.
     const QString closure = profiles::closureText(r, true);

@@ -224,10 +224,13 @@ namespace {
 /// Run @p work on a worker thread behind a cancellable progress dialog and
 /// hand the result to @p done on the UI thread. Cancelling dismisses the
 /// dialog and drops the result: the request cannot be recalled from the
-/// server, but the window is never frozen behind it.
+/// server, but the window is never frozen behind it. @p dropped, when given,
+/// still receives the result of a cancelled request once the worker returns
+/// (to release what the request registered).
 template <typename T>
 void runWithProgress(QWidget *parent, const QString &title, const QString &label,
-                     std::function<T()> work, std::function<void(const T &)> done)
+                     std::function<T()> work, std::function<void(const T &)> done,
+                     std::function<void(const T &)> dropped = {})
 {
     auto *progress = new QProgressDialog(label, QObject::tr("Cancel"), 0, 0, parent);
     progress->setWindowTitle(title);
@@ -235,9 +238,16 @@ void runWithProgress(QWidget *parent, const QString &title, const QString &label
     progress->setMinimumDuration(400);
     progress->setAttribute(Qt::WA_DeleteOnClose);
     auto *watcher = new QFutureWatcher<T>(parent);
-    QObject::connect(progress, &QProgressDialog::canceled, watcher, [watcher, progress]() {
+    QObject::connect(progress, &QProgressDialog::canceled, watcher, [watcher, progress, dropped]() {
         QObject::disconnect(watcher, nullptr, nullptr, nullptr);
-        watcher->deleteLater();   // the worker finishes on its own; nobody reads the result
+        if (dropped) {
+            QObject::connect(watcher, &QFutureWatcher<T>::finished, watcher, [watcher, dropped]() {
+                dropped(watcher->result());
+                watcher->deleteLater();
+            });
+        } else {
+            watcher->deleteLater();   // the worker finishes on its own; nobody reads the result
+        }
         // Cancel only hides the dialog (QProgressDialog::cancel → reset/hide), so
         // WA_DeleteOnClose never fires on this path: free it explicitly.
         progress->deleteLater();
@@ -519,6 +529,9 @@ void MainWindow::showGasPhaseDiagram(const RecentDataset &datasetRef)
                 const visivo::profiles::GasPhasePreset preset =
                         visivo::profiles::gasPhasePreset(info.format, info.component);
                 if (!preset.available) {
+                    // Registered for the diagram only: nobody holds it, so it goes now.
+                    SimulationDiagnosticsDialog::closeDatasetInBackground(
+                            url, token, info.sessionId, info.datasetId);
                     QMessageBox::information(this, title, preset.unavailableReason);
                     return;
                 }
@@ -528,10 +541,18 @@ void MainWindow::showGasPhaseDiagram(const RecentDataset &datasetRef)
                         numeric << field.name;
                 auto *dialog = new SimulationDiagnosticsDialog(url, token, info.sessionId,
                                                                info.datasetId, numeric, {}, this);
+                // The registration is the dialog's own: it closes it with itself.
+                dialog->setOwnsDataset(true);
                 dialog->setGasPhasePreset(preset, dataset.displayName);
                 dialog->show();
                 dialog->raise();
                 dialog->activateWindow();
+            },
+            // Cancelled while the backend read the gas: its registration is nobody's.
+            [url, token](const BackendCatalogueInfo &info) {
+                if (info.valid)
+                    SimulationDiagnosticsDialog::closeDatasetInBackground(
+                            url, token, info.sessionId, info.datasetId);
             });
 }
 
