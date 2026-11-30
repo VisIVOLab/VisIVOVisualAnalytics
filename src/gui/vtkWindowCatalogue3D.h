@@ -1238,11 +1238,14 @@ private:
     /// Why Tools, Smoothed Slice / Cube is unavailable for these rows; empty
     /// when it is offered (ParticleSmooth.h).
     QString smoothUnavailableReason() const;
+    /// The same for Tools, Velocity Field (issue #34).
+    QString velocityUnavailableReason() const;
     /// Copy Region to This Computer (issue #601): empty when it is offered.
     QString cropUnavailableReason() const;
     void openCropDialog();
-    /// The dialog that makes the SPH-smoothed slice or cube of these rows.
-    void openSmoothDialog();
+    /// The dialog that makes the SPH-smoothed slice or cube of these rows, or,
+    /// with @p velocity, opens on the product that grids their velocity.
+    void openSmoothDialog(bool velocity = false);
     // Ray-traced light: the view on the GPU, its settings in the sidebar. A
     // way of drawing, not a shape: its own check under the Shape, as in the
     // cube viewer; the shape is kept for when it is turned off.

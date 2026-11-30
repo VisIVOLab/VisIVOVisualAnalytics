@@ -52,6 +52,8 @@ private slots:
     void anEditCancelsTheRunAndARefusedGridEndsIt();
     void typingEndsTheWaitAndTheGridDoesNotRearmIt();
     void aLongFileNameCanBreakAfterItsSeparators();
+    void aVelocityFieldIsACubeOfTheThreeComponents();
+    void aVelocityFieldIsOfferedWhereTheParticlesHaveVelocities();
 };
 
 #endif

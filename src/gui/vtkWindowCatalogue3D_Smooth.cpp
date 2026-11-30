@@ -1,6 +1,7 @@
 // vtkWindowCatalogue3D_Smooth.cpp
 // Tools, Smoothed Slice / Cube (issue #599): the SPH-smoothed image or grid of
-// a gas quantity. What the window knows (its rows' dataset, columns, the
+// a gas quantity; Tools, Velocity Field (issue #34): the particles' velocity
+// on a grid, in the same dialog. What the window knows (its rows' dataset, columns, the
 // filters, the box drawn, the camera, the selected particle) is handed to
 // ParticleSmoothDialog; what the backend writes comes back through
 // the main window, which opens it like any product.
@@ -34,11 +35,25 @@ QString vtkWindowCatalogue3D::smoothUnavailableReason() const
     return visivo::smooth::unavailableReason(a);
 }
 
-void vtkWindowCatalogue3D::openSmoothDialog()
+QString vtkWindowCatalogue3D::velocityUnavailableReason() const
 {
-    const QString why = this->smoothUnavailableReason();
+    visivo::smooth::Availability a;
+    a.particleTable = this->m_pointTable;
+    a.cartesian = this->m_cartesian;
+    a.onBackend = !this->remoteDatasetId.isEmpty();
+    a.component = this->m_componentMetadata;
+    for (const Catalogue3DFieldInfo &field : this->schema.fields)
+        a.columns << field.name;
+    return visivo::smooth::velocityUnavailableReason(a);
+}
+
+void vtkWindowCatalogue3D::openSmoothDialog(bool velocity)
+{
+    const QString why = velocity ? this->velocityUnavailableReason()
+                                 : this->smoothUnavailableReason();
     if (!why.isEmpty()) {
-        QMessageBox::information(this, u"Smoothed Slice / Cube"_s, why);
+        QMessageBox::information(this, velocity ? u"Velocity Field"_s : u"Smoothed Slice / Cube"_s,
+                                 why);
         return;
     }
     ParticleSmoothDialog::Source source;
@@ -66,6 +81,7 @@ void vtkWindowCatalogue3D::openSmoothDialog()
             source.preferredField = this->rawHeaders.value(key.mid(4).toInt());
     }
     source.filters = this->m_appliedFilters.filters();
+    source.startWithVelocity = velocity;
 
     const QPointer<vtkWindowCatalogue3D> self(this);
     source.sceneBounds = [self]() -> std::optional<visivo::smooth::Bounds> {
@@ -111,6 +127,23 @@ void vtkWindowCatalogue3D::openSmoothDialog()
                                                            Q_ARG(QString, backendUrl),
                                                            Q_ARG(QString, backendToken),
                                                            Q_ARG(QString, backendPath));
+                                 return;
+                             }
+                         }
+                     });
+    // The velocity field opens in the vector-field viewer, in the box its grid spans,
+    // on the backend that wrote it.
+    QObject::connect(dialog, &ParticleSmoothDialog::velocityFieldReady, this,
+                     [](const QString &backendUrl, const QString &backendToken,
+                        const QString &backendPath, double boxMpc) {
+                         for (QWidget *w : QApplication::topLevelWidgets()) {
+                             if (w->inherits("MainWindow")) {
+                                 QMetaObject::invokeMethod(w, "openBackendVelocityProduct",
+                                                           Qt::QueuedConnection,
+                                                           Q_ARG(QString, backendUrl),
+                                                           Q_ARG(QString, backendToken),
+                                                           Q_ARG(QString, backendPath),
+                                                           Q_ARG(double, boxMpc));
                                  return;
                              }
                          }

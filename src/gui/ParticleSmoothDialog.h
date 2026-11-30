@@ -65,6 +65,8 @@ public:
         /// the session is (the same lookup Selection Diagnostics uses).
         std::function<std::optional<visivo::smooth::Vec3>()> subfindTarget;
         std::function<void(std::function<void(const QJsonObject &, const QString &)>)> camera;
+        /// Open on the velocity field product (Tools, Velocity Field…).
+        bool startWithVelocity{ false };
     };
 
     explicit ParticleSmoothDialog(Source source, QWidget *parent = nullptr);
@@ -80,6 +82,10 @@ signals:
     /// particle window's, whatever Settings says by now): the file is there.
     void productReady(const QString &backendUrl, const QString &backendToken,
                       const QString &backendPath);
+    /// The velocity field was written (issue #34): open it in the vector-field
+    /// viewer, in @p boxMpc (0: grid units), on the backend that ran the task.
+    void velocityFieldReady(const QString &backendUrl, const QString &backendToken,
+                            const QString &backendPath, double boxMpc);
 
 private:
     visivo::smooth::Kind kind() const;
@@ -144,6 +150,7 @@ private:
     QPointer<QDoubleSpinBox> m_lo[3];
     QPointer<QDoubleSpinBox> m_hi[3];
     QPointer<QSpinBox> m_resolution;
+    QPointer<QComboBox> m_reference;
     QPointer<QComboBox> m_kernel;
     QPointer<QDoubleSpinBox> m_kernelScale;
     QPointer<QComboBox> m_weighting;
@@ -159,6 +166,7 @@ private:
     // The rows of the form each product shows alone.
     QList<QWidget *> m_sliceRows;
     QList<QWidget *> m_cubeRows;
+    QList<QWidget *> m_velocityRows;
 };
 
 #endif   // PARTICLESMOOTHDIALOG_H

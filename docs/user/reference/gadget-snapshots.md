@@ -403,6 +403,9 @@ outside the data with the periodic box off), the run ends with a message
 saying what to move and no blank image opens. *Cancel* stops the backend within
 about a second.
 
+The same dialog grids the particles' velocity for the velocity viewer
+(*Tools ▸ Velocity Field…*): see [Velocity fields](velocity-fields.md).
+
 A box or sphere selected in the window keeps only the particles inside it, also
 for the smoothing: take a margin around the area you want, since the kernels of
 the particles just outside would reach in. The component must be gas with a

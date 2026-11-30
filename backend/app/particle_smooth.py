@@ -703,3 +703,34 @@ def fits_header(grid: Grid, kind: str, units: dict, meta: dict):
     hdr["HISTORY"] = formula(meta["weighting"], meta["normalise"])
     hdr["HISTORY"] = "Kernel interpolation after Price (2007), PASA 24, 159."
     return hdr
+
+
+# ── A velocity field ─────────────────────────────────────────────────────────
+
+#: The frame a deposited velocity field is in, as the velocity viewer reads it
+#: from VFRAME (a value without "assumed" is taken as stated).
+VELOCITY_FRAME = "simulation box (table axes)"
+VELOCITY_COMPONENTS = ("vx", "vy", "vz")
+
+
+def velocity_header(grid: Grid, units: dict, meta: dict, reference=None):
+    """The header of a velocity field made of particles: the cube's header
+    (:func:`fits_header`: linear axes in physical kpc in the table's frame,
+    BUNIT the velocity's unit, the SPH* cards) with the three components as a
+    fourth axis, which is how the velocity viewer reads a vector field
+    (app/velocity_field.py: numpy shape (3, nz, ny, nx), component 1 is vx).
+    ``reference``: the velocity subtracted from every particle (in the unit
+    the table states), or None."""
+    hdr = fits_header(grid, "cube", units, {**meta, "field": "velocity"})
+    hdr["NAXIS"] = 4
+    hdr.insert("NAXIS3", ("NAXIS4", 3), after=True)
+    hdr["CTYPE4"] = ("COMPONENT", "1: vx, 2: vy, 3: vz")
+    hdr["CRPIX4"] = 1.0
+    hdr["CRVAL4"] = 1.0
+    hdr["CDELT4"] = 1.0
+    hdr["VFRAME"] = (VELOCITY_FRAME, "axes of the particle table")
+    hdr["SPHFLD"] = (", ".join(meta.get("components", VELOCITY_COMPONENTS)),
+                     "columns interpolated")
+    hdr["VELREF"] = (", ".join(f"{float(v):.6g}" for v in reference) if reference is not None
+                     else "none", "subtracted, in BUNIT")
+    return hdr
