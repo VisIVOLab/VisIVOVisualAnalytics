@@ -2435,6 +2435,9 @@ class Component:
                  "gas_mass": mass, "stellar_mass": mass, "subhalo_mass": mass,
                  "contaminating_mass": mass,
                  **{f"groupmasstype_{k}": mass for k in range(NTYPES)},
+                 **{f"subhalomasstype_{k}": mass for k in range(NTYPES)},
+                 "groupbhmass": mass, "subhalobhmass": mass,
+                 "groupsfr": "Msun/yr", "subhalosfr": "Msun/yr",
                  "rho": f"{mass} / ({length})^3", "u": f"({u['velocity']})^2",
                  "potential": f"({u['velocity']})^2",
                  "temperature": "K", "entropy": "keV cm^2",
@@ -2497,6 +2500,12 @@ class Component:
                  "gas_mass": (mass, "Msun"), "stellar_mass": (mass, "Msun"),
                  "subhalo_mass": (mass, "Msun"), "contaminating_mass": (mass, "Msun"),
                  **{f"groupmasstype_{k}": (mass, "Msun") for k in range(NTYPES)},
+                 **{f"subhalomasstype_{k}": (mass, "Msun") for k in range(NTYPES)},
+                 # The catalogues' black-hole mass is the particles' BHMA in
+                 # code mass (the legacy group_tab's sum matches the snapshot's
+                 # BHMA block to 1e-6), their SFR the SFR block's Msun/yr.
+                 "groupbhmass": (mass, "Msun"), "subhalobhmass": (mass, "Msun"),
+                 "groupsfr": (1.0, "Msun/yr"), "subhalosfr": (1.0, "Msun/yr"),
                  "rho": (rho, "g/cm^3"), "u": (units.velocity_cm_s ** 2, "erg/g"),
                  "sound_speed": (1.0, "km/s"), "n_h": (1.0, "cm^-3"),
                  "overdensity": (1.0, "dimensionless"),

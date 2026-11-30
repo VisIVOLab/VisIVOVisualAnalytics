@@ -154,6 +154,7 @@ inline const QStringList &taskCreateKinds()
                                     QStringLiteral("catalogue_phase_diagram"),
                                     QStringLiteral("catalogue_totals"),
                                     QStringLiteral("star_formation"),
+                                    QStringLiteral("object_properties"),
                                     QStringLiteral("particle_layers"),
                                     QStringLiteral("particle_smooth_slice"),
                                     QStringLiteral("particle_smooth_cube"),

@@ -879,6 +879,109 @@ exports already written are removed on a cancel) and reads out of core, so a
 Several objects, or two snapshots, are several requests; the response of each
 carries everything needed to overlay them.
 
+### `POST /v1/catalogue/object_properties` and `POST /v1/tasks/object_properties`
+
+Stellar, gas and black-hole mass, instantaneous SFR and particle counts of
+every group or subhalo of a SubFind/FoF catalogue, from the catalogue and its
+snapshot (the stellar mass – black-hole mass relation). The task route takes
+the same body and is polled and cancelled like the others (progress shared over
+the passes by the rows they read, a stop between two chunks, exports already
+written removed on a cancel); a refused request still creates the task and its
+result says why (`valid: false`). It reads out of core.
+
+```json
+{
+  "catalogue_dataset_id": "...",
+  "star_dataset_id": "...", "gas_dataset_id": "...", "bh_dataset_id": "...",
+  "membership": "aperture",
+  "aperture": 30.0, "aperture_unit": "kpc", "half_mass_search_kpc": 100.0,
+  "centre": "catalogue", "centre_search_kpc": null,
+  "bh_rule": null, "star_mass_field": null, "bh_mass_field": null,
+  "centrals_only": false, "most_massive": null,
+  "min_stellar_mass_msun": 0.0, "min_star_particles": 0,
+  "position_fields": ["x", "y", "z"], "period": null,
+  "export_formats": ["fits", "csv"], "export_basename": ""
+}
+```
+
+- `catalogue_dataset_id`: an open FoF-groups (type 0) or subhalos (type 1)
+  table of a SubFind catalogue (`...::gadget-type=0|1`). `star_dataset_id`
+  (type 4), `gas_dataset_id` (type 0, with `sfr`) and `bh_dataset_id` (type 5)
+  are the whole open types of the snapshot the catalogue was made from: the same
+  files and header, and (for `aperture`) the same output time; a loaded sample
+  is refused. `catalogue` membership needs none of them.
+- `membership`:
+  - `catalogue`: the catalogue's own columns, `{group|subhalo}masstype_4`
+    and `_0`, `...bhmass`, `...sfr`, `...lentype_k`, declared by the reader
+    (mass in Msun with h removed, SFR in Msun/yr). The black hole is the
+    catalogue's sum, so `bh_rule` must be `sum` or absent; `centre` must be
+    `catalogue`. A missing column is left out and named in `warnings`.
+  - `members`: the particles of the object's runs of rows
+    (`...OffsetType`, `...LenType`, `snapshot_crop.subfind_run_table`). Only a
+    Gadget-4 HDF5 catalogue of the snapshot's own output qualifies; a legacy
+    `group_tab` (its offsets index a separate ID list), a lightcone or another
+    time are refused with that reason. The snapshot must be sorted by group:
+    the stars of up to 24 objects are summed over their runs and compared with
+    the catalogue's stellar mass; more than 1 % apart refuses
+    (`provenance.order_check` says what was verified).
+  - `aperture`: the particles with a minimum-image distance from the centre
+    of at most the radius. `aperture_unit` `kpc` is physical kpc (the reader's
+    factor, x a/h for a comoving run); `half_mass_radius` makes `aperture`
+    a multiple of the object's stellar half-mass radius, the radius that holds
+    half the star mass within `half_mass_search_kpc` of the centre (200 log
+    bins, interpolated, within 1 % of the exact value; at most 250 000 objects).
+    All objects are answered together: objects are put on cell grids (one per
+    factor 2 of radius, periodic when the box is), each chunk of particles is
+    sorted by cell once and a parallel kernel (under `numba_parallel.LOCK`)
+    visits 27 cells per object. An aperture over a third of the box is refused.
+- `centre`: `catalogue` (SubFind's `GroupPos`/`SubhaloPos`, the potential
+  minimum; for a legacy FoF catalogue its centre of mass, which for a cluster can
+  be hundreds of kpc from its galaxy); `potential_minimum` (the star with the
+  lowest `potential` within `centre_search_kpc`, one pass; needs the POT block);
+  `stellar_centre` (shrinking spheres on the stars, each half the last, down to
+  10 kpc, an object with fewer than 20 stars in a sphere stops; one pass per
+  sphere; a disturbed cluster can draw it onto a substructure). `centre_search_kpc`
+  `null`: each object's R_200c from its catalogue mass and the snapshot's cosmology.
+  The refined centre replaces `x`, `y`, `z` and is used by the aperture and
+  the black-hole distances; `centre_shift_kpc` is how far it moved.
+- `bh_rule` (default `most_massive`; `sum` for `catalogue`): `most_massive`
+  (ties: the closest to the centre), `closest`, `lowest_potential` (the
+  black holes' `potential` column), `sum`. `bh_mass_field` null: `bh_mass`
+  (the subgrid BHMA) when stored, else `mass`, and `definitions.black_hole` says
+  which. `star_mass_field` null: the stars' current `mass`.
+- `centrals_only` (subhalo catalogues): the central of each group, by
+  `SubhaloRankInGr` or else the first subhalo listed of each group.
+  `most_massive`: the N objects of largest catalogue mass, before the minimums.
+  `min_stellar_mass_msun` and `min_star_particles` filter the result;
+  `definitions.minimums` counts the objects before and after.
+
+The response:
+
+- `rows` and `table`: one list per column, `null` where a value is not known
+  (an object with no black hole has no `bh_mass_msun`, not 0). Columns:
+  `index` (row in the catalogue, what a client frames), `group`, `central`
+  (subhalos), `x`, `y`, `z` (the centre used, table units),
+  `catalogue_mass_msun`, `stellar_mass_msun`, `gas_mass_msun`,
+  `sfr_msun_yr`, `bh_mass_msun`, `bh_total_mass_msun` (the sum of every black
+  hole counted, with a single-hole rule), `bh_id`, `bh_distance_kpc`, `n_star`,
+  `n_gas`, `n_bh`, `aperture_kpc`, `half_mass_radius_kpc`, `centre_shift_kpc`
+  (those the request could compute). Masses are in Msun and lengths in
+  physical kpc, h removed.
+- `units` and `descriptions` per column; `catalogue` (`kind`, `objects`,
+  `selected`, `listed`); `definitions` (what each column is, the centre, the
+  aperture, which objects, the minimums); `cosmology` (redshift, scale factor,
+  h, Omega_0, Omega_Lambda, box); `provenance` (dataset paths, the centre, the
+  order check, the units); `warnings`; `timing_s`; `exports`.
+- Exports: FITS (extension `OBJECTS`, one column per table column with its
+  unit; cards `SNAPPATH`, `KIND`, `MEMBERS`, `NOBJ`, `REDSHIFT`, `SCALEF`,
+  `HUBBLE`, `OMEGA0`, `OMEGAL`, and HISTORY lines with the definitions) and CSV
+  (`#` lines with the same, then a header row; empty where unknown).
+
+Measured on the Trieste snapshot (133.8 M particles, 28.0 M stars, 2 625 black
+holes, 29 492 FoF groups, 8 cores): `catalogue` 0.2 s; an aperture of 30 kpc
+about the catalogue's centres for every group 12.5 s; about the stars'
+potential minimum 24 s; 100 groups 15 s.
+
 ---
 
 ## VBT
