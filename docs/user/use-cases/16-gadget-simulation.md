@@ -185,6 +185,80 @@ files, so none needs the particles loaded first.
     The same interpolation on a uniform grid.
     ```
 
+### While the run is still writing
+
+The checks above are meant for a run that has not finished: each new snapshot
+can be looked at the day it is written, with the backend next to the run on
+the cluster. Two things help there.
+
+11. A snapshot that is still being written is told apart from a finished one.
+    The files of `DemoData/Gadget/snapshots from Trieste/box_128/snap_091` are
+    eight; with only the first six copied into a folder, as a run writes them
+    one by one, opening `snap_091.0` gives:
+
+    > The snapshot is still being written (6 of 8 files written; missing
+    > snap_091.6, snap_091.7) — try again when the run has finished writing
+    > it.
+
+    ```{figure} img/16-gadget-simulation-10.png
+    :alt: Information box saying the snapshot is still being written, 6 of 8 files written, missing snap_091.6 and snap_091.7.
+    :width: 60%
+
+    A snapshot with missing files is not opened half-read.
+    ```
+
+    No wrong counts come out of a half-written file. Once the last two files
+    are there and have not changed for the backend's settle time (30 s by
+    default), the same file opens as usual: 2,080,726 gas, 2,097,152 dark
+    matter, 241,445 star and 1,309 black-hole particles in 8 files. In a
+    window that steps through a series of snapshots, the timeline card looks
+    for new outputs every minute (*Look for new outputs every*, *Look now*),
+    lists the ones still being written with the reason, skips them, and offers
+    *Go to newest* without moving the view by itself; the diagnostics dialogs
+    have *Run again on newest snapshot*
+    ([Gadget snapshots](../reference/gadget-snapshots.md#a-simulation-that-is-still-running)).
+
+12. To work on a region with full interactivity, copy it to your computer. In
+    the gas window of `snap_148`, choose *Select 3-D region… ▸ Sphere* in the
+    Inspector's *Analysis* tab, centre it on the halo of step 6 with a radius
+    of 1,500 ckpc/h and press *Apply*: 10,567,025 of the 44,805,605 gas
+    particles are inside. Then choose *Tools ▸ Copy Region to This Computer…*.
+    The plan comes first, per particle type. With all four types the sphere
+    holds 33,432,503 particles, 2.89 GiB, over the 2.00 GiB limit, and the copy
+    is refused with what to change.
+
+    ```{figure} img/16-gadget-simulation-11.png
+    :alt: Copy Region dialog listing gas, dark matter, stars and black holes of the sphere, 33,432,503 particles, 2.89 GiB against a 2.00 GiB limit, with the message that it is too large.
+    :width: 60%
+
+    The plan of the whole sphere: too large for the limit.
+    ```
+
+13. Untick dark matter, stars and black holes and press *Update plan*: the gas
+    alone is 10,567,025 particles, 1.42 GiB. Keep *Open the copy when it is
+    here* ticked and press *Copy to this computer*.
+
+    ```{figure} img/16-gadget-simulation-12.png
+    :alt: Copy Region dialog with only gas ticked, 10,567,025 particles, 1.42 GiB with a limit of 2.00 GiB, Open the copy when it is here ticked, Copy to this computer enabled.
+    :width: 60%
+
+    The gas of the sphere fits.
+    ```
+
+14. The backend writes the particles of the region to a Gadget HDF5 file, with
+    the header and units of the snapshot kept, the client brings it home
+    (`snap_148_crop.hdf5`, 1.42 GiB, in about 15 s on the local backend) and
+    removes it from the backend's Workspace Exports, and the copy opens in a
+    window on your own computer: *Local · sample 20,000 of 10,567,025 rows*.
+    A copy made from a cluster always opens on the local backend.
+
+    ```{figure} img/16-gadget-simulation-13.png
+    :alt: 3-D points window of the region copy, Gaussian splats of the halo coloured by rho, catalogue below, status bar Local sample 20,000 of 10,567,025 rows.
+    :width: 100%
+
+    The copy of the region, opened locally.
+    ```
+
 ## What you get
 
 - The density–temperature diagram of all the gas of the snapshot in one
@@ -195,6 +269,9 @@ files, so none needs the particles loaded first.
   supersonic and the gas is shocked.
 - An SPH-smoothed slice and cube with physical units, ready for a figure or for
   every tool of the image and cube windows.
+- While the run is still writing: snapshots that are not finished are refused
+  with the files missing, and a region of a snapshot comes home as a file of
+  its own, with its units.
 
 ## Caveats
 
@@ -214,8 +291,8 @@ files, so none needs the particles loaded first.
 ## Next
 
 - [A simulation that is still running](../reference/gadget-snapshots.md#a-simulation-that-is-still-running):
-  which snapshots are complete, which are being written, and how to copy a
-  region to your computer.
+  the timeline of a series, the states of its outputs, and every option of the
+  region copy.
 - [The particles of a cosmological simulation](14-simulation-particles.md):
   ray-traced light, projected maps and the cosmic web of a particle table.
 - [Gadget snapshots](../reference/gadget-snapshots.md): every column, unit and
