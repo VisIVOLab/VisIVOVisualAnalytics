@@ -86,7 +86,11 @@ private:
     void schedulePlan();
     void refreshPlan();
     void onPlanFinished();
+    /// The click: settles typed text, then runs, or waits for the grid.
     void run();
+    /// The grid the click waited for has come back: start, without touching the form.
+    void continueRun();
+    void startRun(const visivo::smooth::Request &req);
     void onRunFinished();
     void fitToContents();
     /// @p centreOnly: only move the centre to the focal point; otherwise take the

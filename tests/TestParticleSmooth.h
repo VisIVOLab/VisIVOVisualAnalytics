@@ -49,6 +49,7 @@ private slots:
     void aReadAskedAfterTheClickCancelsAtOnce();
     void aFailedReadOfEitherKindCancelsTheRun();
     void anEditCancelsTheRunAndARefusedGridEndsIt();
+    void typingEndsTheWaitAndTheGridDoesNotRearmIt();
 };
 
 #endif

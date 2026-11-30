@@ -9,6 +9,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QLineEdit>
 #include <QLabel>
 #include <QMessageBox>
 #include <QProgressDialog>
@@ -316,6 +317,7 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
         m_normalise->setToolTip(sm::normaliseTip(mass));
         schedulePlan();
     });
+    connect(m_normalise, &QCheckBox::toggled, this, &ParticleSmoothDialog::schedulePlan);
     connect(m_period, &QComboBox::currentIndexChanged, this, [this]() {
         m_periodLength->setVisible(m_period->currentData().toInt()
                                    == int(sm::PeriodMode::Length));
@@ -339,6 +341,18 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     }
     for (QSpinBox *box : { m_pixels.data(), m_resolution.data(), m_millions.data() })
         connect(box, &QSpinBox::valueChanged, this, &ParticleSmoothDialog::schedulePlan);
+    // With keyboard tracking off a number being typed changes nothing until it
+    // is committed, so a run waiting for the grid would go on with the old one:
+    // the first keystroke ends the wait.
+    for (QAbstractSpinBox *box : findChildren<QAbstractSpinBox *>()) {
+        if (QLineEdit *edit = box->findChild<QLineEdit *>())
+            connect(edit, &QLineEdit::textEdited, this, [this]() {
+                if (m_gate.pending()) {
+                    m_gate.edited();
+                    setStatus(u"Cancelled: the form was edited — click Make when it is ready."_s);
+                }
+            });
+    }
     connect(&m_planWatcher, &QFutureWatcher<sm::Plan>::finished, this,
             &ParticleSmoothDialog::onPlanFinished);
     connect(&m_runWatcher, &QFutureWatcher<sm::Result>::finished, this,
@@ -486,7 +500,7 @@ void ParticleSmoothDialog::onPlanFinished()
     fitToContents();
     switch (m_gate.planArrived(m_planOk)) {
     case sm::RunGate::AfterPlan::Run:
-        run();
+        continueRun();
         break;
     case sm::RunGate::AfterPlan::Refused:
         setStatus(sm::refusedGridStatus(plan));
@@ -686,15 +700,29 @@ void ParticleSmoothDialog::run()
     case sm::RunStep::Run:
         break;
     }
+    startRun(*req);
+}
+
+void ParticleSmoothDialog::continueRun()
+{
+    // The gate let it through: no edit since the click, the grid is this form's.
+    const std::optional<sm::Request> req = request();
+    if (m_running || !req)
+        return;
+    startRun(*req);
+}
+
+void ParticleSmoothDialog::startRun(const sm::Request &req)
+{
     setBusy(true);
     setStatus(QString());
     m_control = std::make_shared<visivo::BackendTaskControl>();
-    const sm::Kind what = m_runKind = req->kind;
+    const sm::Kind what = m_runKind = req.kind;
     // Not modal: the window underneath stays usable, and Quit stops the task.
     m_progressSheet = visivo::showTaskProgressSheet(
             this, what == sm::Kind::Slice ? u"Smoothing the slice"_s : u"Smoothing the cube"_s,
             m_control);
-    m_runWatcher.setFuture(QtConcurrent::run([source = m_source, req = *req, control = m_control]() {
+    m_runWatcher.setFuture(QtConcurrent::run([source = m_source, req, control = m_control]() {
         BackendClient client(source.backendUrl, source.backendToken);
         client.setSessionId(source.sessionId);
         return client.particleSmoothFollowingTask(req, source.datasetId, source.filters,

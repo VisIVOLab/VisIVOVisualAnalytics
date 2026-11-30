@@ -629,3 +629,19 @@ void TestParticleSmooth::anEditCancelsTheRunAndARefusedGridEndsIt()
     gate.arm();
     QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::Run);
 }
+
+void TestParticleSmooth::typingEndsTheWaitAndTheGridDoesNotRearmIt()
+{
+    sm::RunGate gate;
+    gate.arm();
+    gate.edited();    // the first keystroke
+    // The grid that comes back afterwards runs nothing, and nothing re-arms the
+    // gate behind the user's back: only a new click does.
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::NotWaiting);
+    QVERIFY(!gate.pending());
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::NotWaiting);
+    // The automatic start consumes the wait: a second grid does not start again.
+    gate.arm();
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::Run);
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::NotWaiting);
+}
