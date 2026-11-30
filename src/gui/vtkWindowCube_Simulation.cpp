@@ -18,6 +18,7 @@
 #include <QDoubleValidator>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QSignalBlocker>
 #include <QStatusBar>
 
@@ -79,7 +80,9 @@ QString vtkWindowCube::sliceCoordinateText(int index) const
     const double world = this->remoteVoxelToWcs(axis, double(clamped), &ok);
     if (!ok)
         return u"%1 = %2"_s.arg(visivo::simvol::axisLetter(m_sliceAxis)).arg(clamped + 1);
-    return visivo::simvol::coordinateLabel(m_sliceAxis, world, this->axisUnitLabel(axis));
+    // The plane spacing sets the digits: a grid on [100, 101] needs more than five.
+    const double step = this->remoteVoxelToWcs(axis, 1.0) - this->remoteVoxelToWcs(axis, 0.0);
+    return visivo::simvol::coordinateLabel(m_sliceAxis, world, this->axisUnitLabel(axis), step);
 }
 
 void vtkWindowCube::setPhysicalUnits(const visivo::units::PhysicalUnits &units)
@@ -146,10 +149,12 @@ bool vtkWindowCube::goToSliceCoordinate(double typed)
     if (!inside) {
         const double a = this->remoteVoxelToWcs(axis, 0.0);
         const double b = this->remoteVoxelToWcs(axis, double(this->remoteSliceCount() - 1));
+        const double step = this->remoteVoxelToWcs(axis, 1.0) - a;
         this->statusBar()->showMessage(
                 u"%1 is outside the grid (%2 to %3): showing the nearest plane."_s.arg(
-                        visivo::units::formatNumber(typed), visivo::units::formatNumber(std::min(a, b)),
-                        visivo::units::formatNumber(std::max(a, b))),
+                        visivo::units::formatNumber(typed, step),
+                        visivo::units::formatNumber(std::min(a, b), step),
+                        visivo::units::formatNumber(std::max(a, b), step)),
                 6000);
     }
     ui->spinSlice->setValue(index + 1);   // through the debounce, as the slider does
@@ -189,6 +194,17 @@ void vtkWindowCube::refreshSimulationRows()
 {
     if (m_unitsControl)
         m_unitsControl->setUnits(m_physicalUnits, m_showPhysical);
+    if (m_actPhysicalUnits) {
+        const bool known = m_physicalUnits.hasValue() || m_physicalUnits.hasLength();
+        const QSignalBlocker block(m_actPhysicalUnits);
+        m_actPhysicalUnits->setChecked(known && m_showPhysical);
+        m_actPhysicalUnits->setEnabled(known);
+        m_actPhysicalUnits->setToolTip(
+                known ? u"Show values, coordinates and time in physical units; off shows the "
+                        u"file's code units. The data are not changed."_s
+                      : u"No physical units are known for this run (no definitions.h found next "
+                        u"to the data). Type them with Units... first."_s);
+    }
     if (m_simTimeLabel) {
         const QString text = visivo::units::timeLabel(m_physicalUnits, m_showPhysical);
         m_simTimeLabel->setText(text.isEmpty() ? u"-"_s : text);
@@ -290,7 +306,28 @@ void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)
                          this->refreshSimulationRows();
                          this->reloadForDisplayUnits();
                      });
-    panel->addPropertyRow(u"Display"_s, m_unitsControl.data());
+    panel->addPropertyRow(u"Units"_s, m_unitsControl.data());
+
+    // The same controls in View > Units, where a user looks before the
+    // Inspector (regroupViewMenu() puts the submenu in place).
+    if (!m_menuUnits) {
+        m_menuUnits = new QMenu(u"Units"_s, this);
+        m_menuUnits->setToolTipsVisible(true);
+        m_actPhysicalUnits = m_menuUnits->addAction(u"Physical Units"_s);
+        m_actPhysicalUnits->setCheckable(true);
+        QObject::connect(m_actPhysicalUnits, &QAction::toggled, this, [this](bool on) {
+            if (m_unitsControl)
+                m_unitsControl->setPhysical(on);
+        });
+        m_actSetUnits = m_menuUnits->addAction(u"Set Units..."_s);
+        m_actSetUnits->setToolTip(
+                u"Type the run's UNIT_DENSITY, UNIT_LENGTH and UNIT_VELOCITY, or a factor and "
+                u"unit for this variable."_s);
+        QObject::connect(m_actSetUnits, &QAction::triggered, this, [this]() {
+            if (m_unitsControl)
+                m_unitsControl->askForUnits();
+        });
+    }
     m_simTimeLabel = new QLabel(u"-"_s);
     panel->addPropertyRow(u"Time"_s, m_simTimeLabel.data());
     this->refreshSimulationRows();

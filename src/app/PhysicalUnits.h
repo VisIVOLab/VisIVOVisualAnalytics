@@ -15,6 +15,9 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <QStringList>
+
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -29,6 +32,19 @@ inline QString formatNumber(double value)
     if (value == 0.0)
         return QStringLiteral("0");
     return QString::number(value, 'g', 5);
+}
+
+/// A coordinate with enough digits to tell neighbouring cells apart: five
+/// significant digits read "100" for every cell of a grid on [100, 101], so the
+/// count grows with how many steps fit in the value (at most twelve). @p step
+/// is the grid's spacing in the same unit; unknown (0, NaN) keeps formatNumber.
+inline QString formatNumber(double value, double step)
+{
+    step = std::fabs(step);
+    if (!std::isfinite(value) || !(step > 0.0) || !std::isfinite(step) || value == 0.0)
+        return formatNumber(value);
+    const int digits = static_cast<int>(std::ceil(std::log10(std::fabs(value) / step))) + 2;
+    return QString::number(value, 'g', std::clamp(digits, 5, 12));
 }
 
 /// One column's conversion: value * factor is in unit; source is "definitions",
@@ -149,6 +165,29 @@ inline QString timeLabel(const PhysicalUnits &u, bool physical)
         return QStringLiteral("t = %1 %2").arg(formatNumber(u.timeCode * t.factor), t.unit);
     }
     return QStringLiteral("t = %1 (code units)").arg(formatNumber(u.timeCode));
+}
+
+/// What the Inspector's units row says: what the values and lengths are shown
+/// in, and where the units came from (the run's definitions file, or typed).
+inline QString unitsSummary(const PhysicalUnits &u, bool physical)
+{
+    if (!u.hasValue() && !u.hasLength())
+        return QStringLiteral("code units (none known)");
+    const ColumnScale value = u.columns.value(valueColumn());
+    const ColumnScale length = u.columns.value(axisColumn(0));
+    const QString from = (value.source == QStringLiteral("user")
+                          || length.source == QStringLiteral("user"))
+            ? QStringLiteral("typed") : (u.origin.isEmpty() ? QStringLiteral("run") : u.origin);
+    if (!physical)
+        return QStringLiteral("code units (physical available, %1)").arg(from);
+    QStringList parts;
+    if (u.hasValue())
+        parts << QStringLiteral("values in %1").arg(
+                value.unit.isEmpty() ? QStringLiteral("(dimensionless)") : value.unit);
+    if (u.hasLength())
+        parts << QStringLiteral("lengths in %1").arg(
+                length.unit.isEmpty() ? QStringLiteral("?") : length.unit);
+    return QStringLiteral("%1 (%2)").arg(parts.join(QStringLiteral(", ")), from);
 }
 
 /// The body of POST /v1/datasets/units: the run's code units (PLUTO) and a

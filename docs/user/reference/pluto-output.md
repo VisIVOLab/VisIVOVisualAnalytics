@@ -127,7 +127,11 @@ G, coordinates in cm and the time (L/V) in s. Tracers stay as they are.
 Expressions such as `(1.0e-24*CONST_mp)` are evaluated with PLUTO's constants.
 A grid shown in cell indices (see below) has no coordinates to convert.
 
-*Units* in the Inspector shows what is in force and where it came from.
+*Units* in the Inspector shows what is in force and where it came from. The same
+two controls are in the cube window's **View ▸ Units** menu (*Physical Units*
+and *Set Units…*). They are there even when the run gives no units: *Physical*
+is then greyed out, its tooltip says that no `definitions.h` was found, and
+*Units…* is how to give them.
 
 - *Physical* switches between physical and code units. The colour bars, slice
   and probe values, statistics, histogram, isosurface and threshold levels, the
@@ -187,7 +191,12 @@ source.
 
 - Uniform Cartesian grid: the axes are X, Y and Z (x1, x2, x3) in code units
   (physical when [`definitions.h`](#physical-units) gives them), with the cell
-  width as spacing and the first cell's centre as origin.
+  width as spacing and the first cell's centre as origin. The domain does not
+  have to start at zero: a grid on [100, 101] shows 100 to 101, and a slice's
+  coordinate is printed with the digits that tell its planes apart. `grid.out`
+  prints its edges with a limited number of digits, and a uniform grid far
+  from zero printed with few of them still counts as uniform (the cell widths
+  may differ by what the printing cannot tell).
 - Stretched grid, or a polar, cylindrical or spherical run: the axes count
   cells, starting at 1 as in `grid.out`. The header says why (`PLUTOGRD =
   'INDEX'` and `PLUTOWHY`, for example *non-uniform cells along x1*). The array

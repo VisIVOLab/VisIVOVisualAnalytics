@@ -33,6 +33,13 @@ public:
 
     const visivo::units::PhysicalUnits &units() const { return m_units; }
     bool physical() const { return m_physical; }
+    /// Physical units are known (from the run's definitions file or typed).
+    bool known() const;
+    /// Turn physical display on or off, as the checkbox does (a no-op while no
+    /// units are known). View > Units reaches the control through this.
+    void setPhysical(bool on);
+    /// The "Units…" dialog: type the run's units or a factor and unit.
+    void askForUnits();
 
 signals:
     /// The user turned physical units on or off.
@@ -42,7 +49,6 @@ signals:
 
 private:
     void refresh();
-    void askForUnits();
     void send(const visivo::units::UnitsRequest &request);
 
     QString m_backendUrl;

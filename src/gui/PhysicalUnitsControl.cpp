@@ -47,24 +47,6 @@ QString shown(double v)
     return std::isfinite(v) ? QString::number(v, 'g', 8) : QString();
 }
 
-QString summary(const PhysicalUnits &u, bool physical)
-{
-    if (!u.hasValue() && !u.hasLength())
-        return u"code units"_s;
-    if (!physical)
-        return u"code units (physical available)"_s;
-    QStringList parts;
-    const ColumnScale value = u.columns.value(valueColumn());
-    const ColumnScale length = u.columns.value(axisColumn(0));
-    if (u.hasValue())
-        parts << u"values in %1"_s.arg(value.unit.isEmpty() ? u"(dimensionless)"_s : value.unit);
-    if (u.hasLength())
-        parts << u"lengths in %1"_s.arg(length.unit.isEmpty() ? u"?"_s : length.unit);
-    const QString from = (value.source == u"user"_s || length.source == u"user"_s)
-            ? u"typed"_s : (u.origin.isEmpty() ? u"run"_s : u.origin);
-    return u"%1 (%2)"_s.arg(parts.join(u", "_s), from);
-}
-
 }   // namespace
 
 PhysicalUnitsControl::PhysicalUnitsControl(QWidget *parent)
@@ -80,13 +62,7 @@ PhysicalUnitsControl::PhysicalUnitsControl(QWidget *parent)
     layout->addWidget(m_label, 1);
     setProperty("inspectorFillRow", true);
     m_physicalBox = new QCheckBox(u"Physical"_s, this);
-    m_physicalBox->setToolTip(u"Show values, coordinates and time in physical units; off shows "
-                              u"the file's code units. The data are not changed."_s);
-    connect(m_physicalBox, &QCheckBox::toggled, this, [this](bool on) {
-        m_physical = on;
-        refresh();
-        emit displayChanged(on);
-    });
+    connect(m_physicalBox, &QCheckBox::toggled, this, [this](bool on) { setPhysical(on); });
     layout->addWidget(m_physicalBox);
     m_editButton = new QToolButton(this);
     m_editButton->setText(u"Units…"_s);
@@ -115,18 +91,41 @@ void PhysicalUnitsControl::setUnits(const PhysicalUnits &units, bool physical)
     refresh();
 }
 
+bool PhysicalUnitsControl::known() const
+{
+    return m_units.hasValue() || m_units.hasLength();
+}
+
+void PhysicalUnitsControl::setPhysical(bool on)
+{
+    if (!known() || on == m_physical)
+        return;
+    m_physical = on;
+    refresh();
+    emit displayChanged(on);
+}
+
 void PhysicalUnitsControl::refresh()
 {
-    const bool known = m_units.hasValue() || m_units.hasLength();
     if (m_label) {
-        const QString text = summary(m_units, m_physical);
+        const QString text = visivo::units::unitsSummary(m_units, m_physical);
         ElideOnResize::apply(m_label, text);
-        m_label->setToolTip(text);
+        m_label->setToolTip(known() ? text
+                                    : text + u"\nThe run gives no physical units (no "
+                                             u"definitions.h was found next to the data). Type "
+                                             u"them with Units…."_s);
     }
     if (m_physicalBox) {
+        // Always there, so the control can be found; it only does something
+        // once units are known.
         const QSignalBlocker block(m_physicalBox);
-        m_physicalBox->setChecked(m_physical);
-        m_physicalBox->setVisible(known);
+        m_physicalBox->setChecked(known() && m_physical);
+        m_physicalBox->setEnabled(known());
+        m_physicalBox->setToolTip(
+                known() ? u"Show values, coordinates and time in physical units; off shows the "
+                          u"file's code units. The data are not changed."_s
+                        : u"No physical units are known for this run (no definitions.h found next "
+                          u"to the data). Type them with Units… and this switch comes alive."_s);
     }
     if (m_editButton)
         m_editButton->setEnabled(!m_backendUrl.isEmpty() && !m_datasetId.isEmpty() && !m_busy);
@@ -134,6 +133,10 @@ void PhysicalUnitsControl::refresh()
 
 void PhysicalUnitsControl::askForUnits()
 {
+    // As the button: nothing to send to (yet), or an answer still out. The
+    // View menu reaches here too and must not take typed units to nowhere.
+    if (m_busy || m_backendUrl.isEmpty() || m_datasetId.isEmpty())
+        return;
     // On the heap and watched, as the beam dialog: the window can close while
     // the dialog's own event loop runs.
     QPointer<PhysicalUnitsControl> self(this);
