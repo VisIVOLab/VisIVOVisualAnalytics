@@ -256,6 +256,27 @@ missing quantity, or an output that fails to open, is reported in the status
 bar. The selection is cleared at every step: a row in one output is not
 claimed to be the same particle in the next.
 
+### A simulation that is still running
+
+When the backend runs next to a simulation, the snapshots it writes can be
+looked at while the run goes on. A snapshot whose files are not all there yet,
+or that is still being written, is reported as **being written** and is not
+opened: open it again once the run has finished writing it. The backend never
+shows a half-written snapshot with fewer particles than it will have. A
+snapshot that stays incomplete for a quarter of an hour is reported as
+**broken**. A snapshot has to be quiet for 30 seconds before it counts as
+finished (`VISIVO_SNAPSHOT_SETTLE_S` on the backend).
+
+A region of a snapshot that is too large for the laptop can be cut out on the
+backend and brought home: the particles inside a box or sphere, or the members
+of a SubFind group or subhalo, all particle types or the ones you choose, all
+properties or the ones you choose, written as a Gadget HDF5 file with the
+same units, header and particle ids, which then opens like any snapshot. The
+size is reported before anything is written. The desktop's controls for the
+timeline polling and for the crop come with the client side of the same
+change; the backend routes are in the
+[technical notes](../../technical/backend-api/exports.md).
+
 ### Compare physical quantities
 
 *Tools ▸ Compare Quantity…* adds a pane to the window: another view of the

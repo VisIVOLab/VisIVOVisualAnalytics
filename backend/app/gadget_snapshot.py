@@ -1153,9 +1153,63 @@ class Snapshot:
         return bool(self.producer) or "GPOS" in self.blocks or "SPOS" in self.blocks
 
 
+class SnapshotBeingWritten(ValueError):
+    """The snapshot is not whole and its files changed lately: a running
+    simulation is still writing it (issue #601, app/snapshot_state.py).
+    A ``ValueError``, so a caller that treats an unreadable snapshot as one
+    does not change; a route answers it as 409 rather than as a bad file."""
+
+
+def _refuse_if_being_written(path: str | Path, exc: ValueError) -> None:
+    """Raise :class:`SnapshotBeingWritten` when ``exc``, from reading
+    ``path``, is the snapshot being incomplete while its files still change;
+    returns (so the caller re-raises ``exc``) for a snapshot that is broken
+    for good or whose structure is whole."""
+    from .snapshot_state import BEING_WRITTEN, snapshot_state  # noqa: PLC0415
+    found = snapshot_state(split_ref(path)[0])
+    if found.state == BEING_WRITTEN and found.incomplete:
+        raise SnapshotBeingWritten(
+            f"The snapshot is being written ({found.reason}); open it again when the "
+            f"run has finished writing it. [{exc}]") from exc
+
+
+def refuse_unfinished_hdf5(path: str | Path) -> None:
+    """For a file :func:`detect` does not take for a snapshot: raise
+    :class:`SnapshotBeingWritten` when it is an HDF5 file that does not open
+    (or lacks its header) because a writer has not finished it, which
+    ``detect`` cannot tell from an HDF5 file of no snapshot at all."""
+    # Only a file named as a Gadget output is taken for one: a corrupt HDF5
+    # file of any other name is no snapshot being written.
+    if not any(re.search(p, Path(path).name) for p in _DIR_PATTERNS):
+        return
+    try:
+        with open(path, "rb") as fh:
+            if not fh.read(8) == b"\x89HDF\r\n\x1a\n":
+                return
+    except OSError:
+        return
+    from .snapshot_state import BEING_WRITTEN, snapshot_state  # noqa: PLC0415
+    found = snapshot_state(path)
+    if found.state == BEING_WRITTEN and found.incomplete:
+        raise SnapshotBeingWritten(
+            f"The file is being written ({found.reason}); open it again when the writer "
+            "has finished.")
+
+
 def snapshot_files(path: str | Path) -> list[Path]:
     """The files of the snapshot ``path`` (a file of it, the base name of a
-    multi-file one, or its ``snapdir``), first file first."""
+    multi-file one, or its ``snapdir``), first file first. A snapshot a run
+    is still writing raises :class:`SnapshotBeingWritten`."""
+    try:
+        return _snapshot_files(path)
+    except SnapshotBeingWritten:
+        raise
+    except ValueError as exc:
+        _refuse_if_being_written(path, exc)
+        raise
+
+
+def _snapshot_files(path: str | Path) -> list[Path]:
     p = Path(path)
     if p.is_dir():
         first = first_in_dir(p)
@@ -1314,7 +1368,11 @@ def open_snapshot(path: str | Path) -> Snapshot:
     key = tuple((str(f.resolve()), *_stat(f)) for f in files)
     params = parameter_file(files[0])
     units_key = (str(params), *_stat(params)) if params is not None else ()
-    return _cached_snapshot(key, units_key, os.environ.get(UNITS_ENV, ""))
+    try:
+        return _cached_snapshot(key, units_key, os.environ.get(UNITS_ENV, ""))
+    except ValueError as exc:
+        _refuse_if_being_written(path, exc)
+        raise
 
 
 def _stat(f: Path) -> tuple[int, int]:
@@ -1555,6 +1613,10 @@ def _hdf5_units(path: str) -> dict:
                     out["omega_baryon"] = float(np.asarray(a["OmegaBaryon"]).reshape(-1)[0])
                 if "ComovingIntegrationOn" in a and "comoving" not in out:
                     out["comoving"] = bool(int(a["ComovingIntegrationOn"]))
+                # Written by a crop (app/snapshot_crop.py) so that lengths and
+                # masses in 1/h stay so; no simulation code writes it.
+                if "VisIVO_HubbleUnits" in a and "hubble_units" not in out:
+                    out["hubble_units"] = bool(int(a["VisIVO_HubbleUnits"]))
             # Gadget-4 lists its compile-time options as attributes of
             # Config: PERIODIC among them or not says whether the box is.
             if "Config" in f:
@@ -1652,6 +1714,26 @@ class Component:
         if name == "overdensity" and name in self.derived:
             return self.overdensity().astype(np.float32)
         raise KeyError(name)
+
+    def raw_blocks(self) -> list[tuple[str, int, np.dtype]]:
+        """``(block, values per particle, dtype)`` of each block this type has
+        as the file stores it (native byte order), in file order: what a
+        reduced copy of the snapshot has to write. The mass table's value for
+        a type with no MASS block is not a block."""
+        out = []
+        for name, spec in self.snapshot.blocks.items():
+            spec = self.snapshot.component_specs.get((name, self.ptype), spec)
+            pieces = self.snapshot.pieces.get((name, self.ptype))
+            if self.ptype in spec.types and pieces:
+                out.append((name, spec.dims, np.dtype(pieces[0].dtype).newbyteorder("=")))
+        return out
+
+    def take_block(self, block: str, rows) -> np.ndarray:
+        """The rows of ``block`` as the file stores them: ``(len(rows), dims)``."""
+        cols = sorted((k, c) for c, (b, k) in self._sources.items() if b == block)
+        if not cols:
+            raise KeyError(block)
+        return np.stack([self.take(c, rows) for _, c in cols], axis=1)
 
     def column_dtype(self, name: str) -> np.dtype:
         """The dtype of a column without reading any particle values."""

@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .auth import verify_token
+from .gadget_snapshot import SnapshotBeingWritten
 from .tasks import TASKS
 from .version import __version__
 from .routers import (
@@ -399,6 +400,18 @@ async def _permission_denied_handler(request: Request, exc: PermissionError) -> 
     return JSONResponse(
         status_code=404,
         content={"error": "Path not found.", "error_code": "path_not_found"},
+    )
+
+
+@app.exception_handler(SnapshotBeingWritten)
+async def _snapshot_being_written_handler(request: Request,
+                                          exc: SnapshotBeingWritten) -> JSONResponse:
+    """A snapshot a running simulation is still writing (issue #601): 409, so a
+    client can tell "try again shortly" from a file that cannot be read."""
+    return JSONResponse(
+        status_code=409,
+        content={"error": str(exc), "error_code": "snapshot_being_written",
+                 "state": "being_written"},
     )
 
 

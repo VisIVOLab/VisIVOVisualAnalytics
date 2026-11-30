@@ -35,6 +35,7 @@ async def open_catalogue(
     _: None = _auth,
     session: Session = Depends(get_session),
 ) -> CatalogueOpenResponse:
+    from ..gadget_snapshot import SnapshotBeingWritten  # noqa: PLC0415
     from ..point_table import (COMPONENT_FORMATS, is_particle_format,  # noqa: PLC0415
                                particle_catalogue_metadata, particle_components,
                                particle_dataset_path, split_component)
@@ -52,6 +53,8 @@ async def open_catalogue(
         try:
             snapshot = (particle_dataset_path(str(p) + suffix, _within_data_roots)
                         if fmt != "vbt" and p.exists() else None)
+        except SnapshotBeingWritten:
+            raise       # 409 (main.py): a running simulation is still writing it
         except (OSError, ValueError) as exc:
             return CatalogueOpenResponse(valid=False, error=str(exc))
         if snapshot is not None:
@@ -115,6 +118,8 @@ async def open_catalogue(
         # Off the event loop: a multi-million-row table takes seconds to parse,
         # and parsing it inline froze every other route, /v1/health included.
         dataframe, metadata = await asyncio.to_thread(load)
+    except SnapshotBeingWritten:
+        raise
     except Exception as exc:
         return CatalogueOpenResponse(valid=False, error=str(exc))
     if is_vbt and orders.get("changed"):

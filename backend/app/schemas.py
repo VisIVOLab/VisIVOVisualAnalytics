@@ -942,6 +942,54 @@ class PhaseDiagramResponse(BaseModel):
     exports: list[dict[str, Any]] = []
 
 
+class SnapshotCropObject(BaseModel):
+    """A SubFind group or subhalo whose members are cropped (issue #601)."""
+    kind: Literal["group", "subhalo"] = "subhalo"
+    index: int = Field(0, ge=0)
+    #: The Gadget-4 HDF5 group catalogue; "": the one of the same output
+    #: beside the snapshot.
+    catalogue: str = ""
+
+
+class SnapshotCropRequest(BaseModel):
+    """Crop a Gadget snapshot to the particles of a region or object and keep
+    them as a Gadget HDF5 file in the Workspace Exports (issue #601)."""
+    #: An open particle table of the snapshot (any of its types), or ...
+    dataset_id: str = ""
+    #: ... the snapshot's path (a file of it, its base name or its snapdir).
+    path: str = ""
+    #: The same box / sphere / scalar filters as the diagnostics, applied to
+    #: every kept type (a scalar column must exist in all of them).
+    filters: list[TabularFilter] = []
+    #: Only the members of this SubFind object (and the filters).
+    object: SnapshotCropObject | None = None
+    #: Particle types to keep (0..5); null: every type with particles.
+    types: list[int] | None = None
+    #: Blocks to keep ("POS", "VEL", "MASS" ...; POS, ID and MASS where the mass table leaves it out always are); null: all.
+    blocks: list[str] | None = None
+    output_basename: str = ""
+    #: Largest copy written, bytes; 0: the backend's (VISIVO_CROP_MAX_BYTES, 8 GiB).
+    max_bytes: int = Field(0, ge=0)
+    #: Only count: the result carries the plan (rows and bytes per type).
+    plan_only: bool = False
+    #: Seconds without a change after which the snapshot counts as finished;
+    #: null: the backend's (VISIVO_SNAPSHOT_SETTLE_S, 30 s).
+    settle_seconds: float | None = Field(None, ge=0, le=86400)
+
+
+class SnapshotCropResponse(BaseModel):
+    valid: bool
+    error: str
+    #: "snapshot_being_written" | "too_large" | "".
+    error_code: str = ""
+    #: Rows and bytes per type that the copy holds (or would).
+    plan: dict[str, Any] = {}
+    workspace_filename: str = ""
+    output_path: str = ""
+    bytes_written: int = 0
+    provenance: dict[str, Any] = {}
+
+
 class VbtOpenRequest(BaseModel):
     path: str
     format: str = ""

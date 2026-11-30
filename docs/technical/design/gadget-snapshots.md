@@ -391,6 +391,60 @@ is building its scene or loading rows. A replacement that fails to open is
 reported once in the status bar, stops playback, releases its backend dataset
 and is marked unavailable in the group's series.
 
+## Running simulations
+
+A simulation writes its snapshots while it runs, and a multi-file snapshot's
+files one after the other or in parallel, so a snapshot of the series may be
+a first file with the others missing, a last file cut short, or an HDF5 file
+whose end is not on disk yet. `snapshot_state.py` (issue #601) classifies a
+snapshot from stat calls and headers only, so a client can poll a parallel
+file system (there is no inotify on one):
+
+* `complete`: every file the header announces exists, each frames its records
+  (`scan_file`), the counts agree with the header (per file, and in total
+  once all files are there), positions and velocities are three floats and
+  ids one integer per particle, each type a file holds has POS, VEL and ID (and
+MASS when the mass table leaves it out, and U for gas), no file lacks a block that another file has
+  for a type it holds particles of (a file cut between two blocks frames
+  cleanly but misses one), an HDF5 file opens and each dataset has the rows
+  its header announces, and nothing changed for `settle` seconds.
+* `being_written`: the structure is not whole and a file changed in the last
+  `abandoned` seconds, or it is whole but a file was modified (or the total
+  size changed between two calls, which a coarse modification time would
+  hide) in the last `settle` seconds.
+* `broken`: the structure is not whole and nothing changed for `abandoned`
+  seconds.
+* `unknown`: not a Gadget snapshot (another kind of file in the series).
+
+`settle` is `VISIVO_SNAPSHOT_SETTLE_S` (default 30 s), `abandoned`
+`VISIVO_SNAPSHOT_ABANDONED_S` (default 900 s). The modification time is a
+hint and the structure the proof, so a snapshot whose last block is missing
+but whose framing is intact is caught by the header and cross-file checks,
+and one that is whole is never refused for being recent: `open_snapshot`
+raises `SnapshotBeingWritten` (a `ValueError`; the routes answer 409) only
+when the structure is not whole and a file changed lately, and the original
+message is kept in it. The structural part is cached by the files' sizes and
+modification times, so a poll of a quiet series is stats.
+
+A snapshot enters the series (`/v1/points/series`, `state: true`) as soon as
+its first file exists; a folder `snapdir_NNN` whose `.0` is not written yet is
+not listed.
+
+**Crop.** `snapshot_crop.py` writes the particles of a region or SubFind
+object as a Gadget HDF5 file, in two passes (count, then write) over each
+chosen type so memory is bounded: see
+[Exports](../backend-api/exports.md#post-v1taskssnapshot-crop). It reuses the
+diagnostics' matcher for the region, `Component.take_block` for the raw rows,
+and the exports workspace and download for bringing the file home. The
+original's units are written into the copy (`Units`, `Parameters`, `Config`),
+because the parameter file stays behind.
+
+**Recipe record.** The `visivo-recipe/1` record (`ProductRecipe`, in the
+client) describes the products of the analysis panel; the profile, phase
+diagram and totals routes are not products there, but each result carries a
+`provenance` (selection, fields, periods, binning) that is the request to
+repeat on another snapshot.
+
 ## SubFind (issue #392)
 
 The block parser is independent of the particle semantics. A SubFind group

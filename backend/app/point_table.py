@@ -315,6 +315,8 @@ def particle_dataset_path(path: str | Path, allowed=None) -> tuple[str, str] | N
     p = Path(base)
     if ptype is None and not (p.is_dir() and gs.first_in_dir(p, allowed) is not None) \
             and not (p.is_file() and gs.detect(p) is not None):
+        if p.is_file():
+            gs.refuse_unfinished_hdf5(p)    # a half-written HDF5 snapshot: 409
         # Not a particle snapshot: the mesh of another code, read through yt?
         mesh = _yt_dataset_path(path, allowed)
         if mesh is not None:

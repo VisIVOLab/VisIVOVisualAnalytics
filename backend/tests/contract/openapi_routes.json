@@ -245,6 +245,7 @@
     "POST /v1/tasks/particle_smooth_cube",
     "POST /v1/tasks/particle_smooth_slice",
     "POST /v1/tasks/pv",
+    "POST /v1/tasks/snapshot_crop",
     "POST /v1/tasks/sourcefind",
     "POST /v1/tasks/volume_render",
     "POST /v1/vbt/open",
