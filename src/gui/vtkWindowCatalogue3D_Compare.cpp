@@ -538,10 +538,12 @@ void vtkWindowCatalogue3D::requestSnapshotSeries()
                     if (merged.valid && !merged.states.isEmpty())
                         merged.polledAt =
                                 static_cast<double>(QDateTime::currentMSecsSinceEpoch()) / 1000.0;
-                    if (merged.valid && window->m_snapshotSeries.valid)
+                    if (merged.valid && window->m_snapshotSeries.valid) {
+                        merged.openFailures = SnapshotTimelineSteps::keptOpenFailures(
+                                window->m_snapshotSeries.openFailures, merged.paths);
                         merged.available = SnapshotTimelineSteps::mergedAvailability(
-                                window->m_snapshotSeries.paths, window->m_snapshotSeries.available,
-                                merged.paths, merged.available);
+                                merged.openFailures, merged.paths, merged.available);
+                    }
                     window->m_snapshotSeries = merged;
                     window->updateSnapshotTimelineUi();
                 }
@@ -664,8 +666,11 @@ void vtkWindowCatalogue3D::updateSnapshotTimelineUi()
     if (this->m_timelineStates) {
         // The newest outputs and their state, visible only when something is
         // not whole: each unfinished one greyed, with the reason in its text
-        // and in its tooltip (a native macOS list shows no tooltip on a greyed row).
-        this->m_timelineStates->clear();
+        // (wrapped to the card) and in its tooltip.
+        while (QLayoutItem *old = this->m_timelineStates->layout()->takeAt(0)) {
+            delete old->widget();
+            delete old;
+        }
         if (unfinished > 0) {
             for (int k = 0; k < series.states.size(); ++k) {
                 const visivo::snapshot::State &state = series.states.at(k);
@@ -675,12 +680,19 @@ void vtkWindowCatalogue3D::updateSnapshotTimelineUi()
                                        .arg(visivo::snapshot::stateLine(state));
                 if (k == index)
                     line += u" · open"_s;
-                auto *item = new QListWidgetItem(line, this->m_timelineStates);
-                item->setToolTip(visivo::snapshot::stateLine(state));
-                if (!state.openable())
-                    item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
+                auto *label = new QLabel(line, this->m_timelineStates);
+                // A long unbroken word (a file name) must not widen the card.
+                // The policy is set first and keeps height-for-width: replacing
+                // it after setWordWrap would drop the flag and clip the text.
+                QSizePolicy policy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+                policy.setHeightForWidth(true);
+                label->setSizePolicy(policy);
+                label->setWordWrap(true);
+                label->setMinimumWidth(0);
+                label->setToolTip(visivo::snapshot::stateLine(state));
+                label->setEnabled(state.openable());
+                this->m_timelineStates->layout()->addWidget(label);
             }
-            this->m_timelineStates->scrollToBottom();
         }
         this->m_timelineStates->setVisible(unfinished > 0);
     }
@@ -1156,6 +1168,10 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
                     series.available = QVector<bool>(series.paths.size(), true);
                 if (index < series.available.size())
                     series.available[index] = false;
+                // This window's own finding: later replies do not undo it.
+                if (index < series.paths.size()
+                    && !series.openFailures.contains(series.paths.at(index)))
+                    series.openFailures.append(series.paths.at(index));
             } else if (index < series.states.size()) {
                 series.states[index].condition = visivo::snapshot::Condition::BeingWritten;
                 series.states[index].reason = QString();

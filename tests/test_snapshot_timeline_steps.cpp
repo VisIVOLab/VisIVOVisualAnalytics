@@ -4,6 +4,7 @@
 
 #include "TestSnapshotTimelineSteps.h"
 #include "CopilotActionRouter.h"
+#include "SnapshotState.h"
 #include "SnapshotTimelineSteps.h"
 
 #include <QJsonObject>
@@ -138,16 +139,60 @@ void TestSnapshotTimelineSteps::seriesReply_isForTheOutputTheWindowHolds()
 
 void TestSnapshotTimelineSteps::seriesReply_keepsTheOutputsThatFailedHere()
 {
-    const QStringList held{ u"/r/snap_0"_s, u"/r/snap_1"_s, u"/r/snap_2"_s };
     // snap_1 failed to open here; the backend still lists it as openable,
     // and now lists one more output.
+    const QStringList failed{ u"/r/snap_1"_s };
     const QStringList reply{ u"/r/snap_0"_s, u"/r/snap_1"_s, u"/r/snap_2"_s, u"/r/snap_3"_s };
-    QCOMPARE(Steps::mergedAvailability(held, { true, false, true }, reply,
-                                       { true, true, false, true }),
+    QCOMPARE(Steps::mergedAvailability(failed, reply, { true, true, false, true }),
              QVector<bool>({ true, false, false, true }));
     // An older backend sends no marks; the failed one stays marked.
-    QCOMPARE(Steps::mergedAvailability(held, { true, false, true }, reply, {}),
+    QCOMPARE(Steps::mergedAvailability(failed, reply, {}),
              QVector<bool>({ true, false, true, true }));
+    // A failure is kept while the reply lists the output, and only then.
+    QCOMPARE(Steps::keptOpenFailures(failed, reply), failed);
+    QVERIFY(Steps::keptOpenFailures(failed, { u"/r/snap_0"_s }).isEmpty());
+}
+
+void TestSnapshotTimelineSteps::seriesReply_bringsBackAnOutputThatWasBeingWritten()
+{
+    // snap_2 was being written at the first look: the backend marked it
+    // unavailable and the window never failed to open it. The next reply
+    // finds it whole.
+    const QStringList paths{ u"/r/snap_0"_s, u"/r/snap_1"_s, u"/r/snap_2"_s };
+    QVector<bool> marks = Steps::mergedAvailability({}, paths, { true, true, false });
+    QCOMPARE(marks, QVector<bool>({ true, true, false }));
+    // What was held does not decide: the window's own failures (none) and the reply do.
+    const QStringList kept = Steps::keptOpenFailures({}, paths);
+    QVERIFY(kept.isEmpty());
+    marks = Steps::mergedAvailability(kept, paths, { true, true, true });
+    QCOMPARE(marks, QVector<bool>({ true, true, true }));
+    // The step rules follow.
+    QCOMPARE(Steps::stepTarget(marks, 3, 1, 1), 2);
+    QCOMPARE(Steps::stepTarget(marks, 3, 2, -1), 1);
+}
+
+void TestSnapshotTimelineSteps::seriesReply_bringsBackABrokenOutputThatIsWhole()
+{
+    using visivo::snapshot::Condition;
+    const QStringList paths{ u"/r/snap_0"_s, u"/r/snap_1"_s, u"/r/snap_2"_s };
+    // snap_2 is broken at the first look; snap_1 is the one the window failed on.
+    visivo::snapshot::State broken;
+    broken.condition = Condition::Broken;
+    visivo::snapshot::State whole;
+    whole.condition = Condition::Complete;
+    QStringList failed{ u"/r/snap_1"_s };
+    QVector<bool> marks = Steps::mergedAvailability(failed, paths, { true, true, false });
+    QCOMPARE(visivo::snapshot::effectiveAvailability(marks, { whole, whole, broken }, 3),
+             QVector<bool>({ true, false, false }));
+    // The run finishes snap_2: it is whole and comes back; snap_1 stays out.
+    failed = Steps::keptOpenFailures(failed, paths);
+    marks = Steps::mergedAvailability(failed, paths, { true, true, true });
+    const QVector<visivo::snapshot::State> states{ whole, whole, whole };
+    const QVector<bool> openable = visivo::snapshot::effectiveAvailability(marks, states, 3);
+    QCOMPARE(openable, QVector<bool>({ true, false, true }));
+    QCOMPARE(visivo::snapshot::newestOffer(2, 0, marks, states), 2);
+    QCOMPARE(Steps::stepTarget(openable, 3, 0, 1), 2);
+    QCOMPARE(Steps::stepTarget(openable, 3, 2, -1), 0);
 }
 
 void TestSnapshotTimelineSteps::quantity_isRestoredByName()

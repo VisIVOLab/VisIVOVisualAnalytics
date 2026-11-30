@@ -69,20 +69,32 @@ inline int sliderTarget(const QVector<bool> &available, int count, int from, int
 }
 
 /// The marks of a series reply @p paths / @p available, with the outputs the
-/// window found it cannot open (@p heldPaths marked false in
-/// @p heldAvailable) kept marked: a reply does not bring a failed output back.
-inline QVector<bool> mergedAvailability(const QStringList &heldPaths,
-                                        const QVector<bool> &heldAvailable,
-                                        const QStringList &paths, const QVector<bool> &available)
+/// window itself failed to open (@p failedPaths) kept marked: a reply does not
+/// bring those back, because the backend's own marks cannot know what this
+/// window found. Every other mark is the reply's, so an output that was only
+/// unavailable while its snapshot was being written or broken (the backend
+/// marked it then) comes back when a later reply says it is whole.
+inline QVector<bool> mergedAvailability(const QStringList &failedPaths, const QStringList &paths,
+                                        const QVector<bool> &available)
 {
     QVector<bool> out(paths.size(), true);
     for (qsizetype k = 0; k < paths.size(); ++k) {
         if (k < available.size())
             out[k] = available.at(k);
-        const qsizetype held = heldPaths.indexOf(paths.at(k));
-        if (held >= 0 && held < heldAvailable.size() && !heldAvailable.at(held))
+        if (failedPaths.contains(paths.at(k)))
             out[k] = false;
     }
+    return out;
+}
+
+/// The outputs the window failed to open that a reply still lists: the ones
+/// to keep marked after it.
+inline QStringList keptOpenFailures(const QStringList &failedPaths, const QStringList &paths)
+{
+    QStringList out;
+    for (const QString &path : failedPaths)
+        if (paths.contains(path))
+            out.append(path);
     return out;
 }
 

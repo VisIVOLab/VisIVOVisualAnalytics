@@ -221,14 +221,21 @@ void vtkWindowCatalogue3D::buildControlPages()
                  "when a new output appears."_s);
         this->m_timelineNewest->hide();
         timelineLayout->addWidget(this->m_timelineNewest);
-        this->m_timelineStates = new QListWidget(this->m_timelineCard);
-        this->m_timelineStates->setSelectionMode(QAbstractItemView::NoSelection);
-        this->m_timelineStates->setFocusPolicy(Qt::NoFocus);
-        this->m_timelineStates->setMaximumHeight(120);
+        // One wrapped label per output, not a list: a state line ("being written
+        // (files 2/3): 2 of 3 files written; missing ...") is longer than the
+        // sidebar, and a list scrolled sideways to read it.
+        this->m_timelineStates = new QWidget(this->m_timelineCard);
+        auto *statesLayout = new QVBoxLayout(this->m_timelineStates);
+        statesLayout->setContentsMargins(0, 0, 0, 0);
+        statesLayout->setSpacing(4);
         this->m_timelineStates->hide();
         timelineLayout->addWidget(this->m_timelineStates);
-        auto *pollRow = new QHBoxLayout;
+        // The sentence on its own line: with the spin box and the button beside
+        // it the row was wider than the sidebar.
         auto *pollLabel = new QLabel(u"Look for new outputs every"_s, this->m_timelineCard);
+        pollLabel->setWordWrap(true);
+        timelineLayout->addWidget(pollLabel);
+        auto *pollRow = new QHBoxLayout;
         this->m_timelinePollSeconds = new QSpinBox(this->m_timelineCard);
         this->m_timelinePollSeconds->setRange(0, 3600);
         this->m_timelinePollSeconds->setSuffix(u" s"_s);
@@ -238,7 +245,6 @@ void vtkWindowCatalogue3D::buildControlPages()
                 u"How often the backend is asked whether the run has written a new output and "
                  "whether the newest ones are complete. Only while this window is in front."_s);
         auto *pollNow = new QPushButton(u"Look now"_s, this->m_timelineCard);
-        pollRow->addWidget(pollLabel);
         pollRow->addWidget(this->m_timelinePollSeconds);
         pollRow->addWidget(pollNow);
         pollRow->addStretch(1);

@@ -691,6 +691,10 @@ struct BackendPointSeriesResult
     /// Per output: whether it can be opened with the particle type shown
     /// (issue #446). Empty from an older backend: every output can.
     QVector<bool> available;
+    /// The outputs the window itself failed to open (not a reply field): they
+    /// stay skipped across replies, unlike an output the backend marked
+    /// unavailable because its snapshot was being written or broken.
+    QStringList openFailures;
     int index{ -1 };
     int count{ 0 };
     /// Asked with state:true (issue #601): whether each output is whole, a

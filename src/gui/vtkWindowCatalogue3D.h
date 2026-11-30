@@ -973,7 +973,7 @@ private:
     QPointer<QPushButton> m_timelineNext;
     QPointer<QPushButton> m_timelinePlay;
     QPointer<QTimer> m_timelineTimer;
-    QPointer<QListWidget> m_timelineStates;       // the newest outputs and their state (#601)
+    QPointer<QWidget> m_timelineStates;           // one wrapped line per output: the newest outputs and their state (#601)
     QPointer<QPushButton> m_timelineNewest;       // Go to newest (snap_NNN)
     QPointer<QSpinBox> m_timelinePollSeconds;
     QPointer<QTimer> m_seriesPollTimer;

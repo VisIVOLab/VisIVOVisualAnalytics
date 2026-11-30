@@ -20,6 +20,8 @@ private slots:
     void slider_landsOnTheNearestOpenable();
     void seriesReply_invalidNeverHidesAValidSeries();
     void seriesReply_keepsTheOutputsThatFailedHere();
+    void seriesReply_bringsBackAnOutputThatWasBeingWritten();
+    void seriesReply_bringsBackABrokenOutputThatIsWhole();
     void pollIsDueAfterTheInterval();
     void seriesReply_isForTheOutputTheWindowHolds();
     void quantity_isRestoredByName();
