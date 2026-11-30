@@ -6,6 +6,8 @@ protocol (``GET /v1/tasks/{id}`` for progress and result, ``DELETE`` to stop
 between two chunks). The science is in app/particle_profiles.py."""
 from __future__ import annotations
 
+import logging
+
 import asyncio
 import math
 import threading
@@ -783,9 +785,15 @@ def _export_phase(entry, request: PhaseDiagramRequest, diagram: dict, units: dic
     return out
 
 
-def _task(session: Session, token: str, kind: str, compute, failure) -> TaskCreateResponse:
+def _task(session: Session, token: str, kind: str, compute, failure,
+          discard=None) -> TaskCreateResponse:
     """Start ``compute(progress, stop)`` as a task holding one of the
-    session's compute slots until the computation itself ends."""
+    session's compute slots until the computation itself ends.
+
+    ``discard(result)``, when given, undoes what a computation produced after
+    its task was cancelled: the cancel reaches the worker only through
+    ``stop``, which is set when the runner next runs, so a worker past its
+    last check can still finish and write its product."""
     task = TASKS.create(kind, owner_token=token)
     TASKS.update(task.task_id, status="running", progress=0.0)
     stop = threading.Event()
@@ -809,6 +817,16 @@ def _task(session: Session, token: str, kind: str, compute, failure) -> TaskCrea
         except asyncio.CancelledError:
             stop.set()
             TASKS.update(task.task_id, status="cancelled", error="Cancelled by client.")
+            if discard is not None:
+                def _discard(future) -> None:
+                    if future.cancelled() or future.exception() is not None:
+                        return
+                    try:
+                        discard(future.result())
+                    except Exception:   # noqa: BLE001 - cleanup must not raise
+                        logging.getLogger(__name__).warning(
+                            "[%s] could not discard a cancelled result", kind)
+                work.add_done_callback(_discard)
         except (pp.ProfileCancelled, DiagnosticsCancelled, CropCancelled):
             TASKS.update(task.task_id, status="cancelled", error="Cancelled by client.")
         except Exception as exc:   # noqa: BLE001 - reported in the result
