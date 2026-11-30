@@ -31,6 +31,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPainter>
+#include <QPointer>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
@@ -316,7 +317,8 @@ void RaytraceOutput::renderMovie()
         if (!target.isEmpty()) {
             const QString chosen = target;
             target = visivo::renderexport::withExtension(chosen, u"mp4"_s);
-            if (!mayWrite(this, chosen, target, u"Save Movie"_s))
+            const QPointer<RaytraceOutput> self(this);
+            if (!mayWrite(this, chosen, target, u"Save Movie"_s) || !self)
                 return;
         }
     } else {
@@ -613,7 +615,8 @@ void RaytraceOutput::saveImage()
     if (path.isEmpty())
         return;
     const QString target = visivo::renderexport::withExtension(path, u"png"_s);
-    if (!mayWrite(this, path, target, u"Save Image"_s))
+    const QPointer<RaytraceOutput> self(this);
+    if (!mayWrite(this, path, target, u"Save Image"_s) || !self)
         return;
     if (!m_still.save(target, "PNG"))
         QMessageBox::warning(this, u"Save Image"_s, u"Could not write %1."_s.arg(target));
@@ -629,7 +632,8 @@ void RaytraceOutput::saveLight()
     if (chosen.isEmpty())
         return;
     const QString path = visivo::renderexport::withExtension(chosen, u"fits"_s);
-    if (!mayWrite(this, chosen, path, u"Save Light"_s))
+    const QPointer<RaytraceOutput> self(this);
+    if (!mayWrite(this, chosen, path, u"Save Light"_s) || !self)
         return;
     QNetworkReply *reply = send(u"GET"_s, u"/v1/particle_render/%1/light.fits"_s.arg(m_taskId));
     connect(reply, &QNetworkReply::finished, this, [this, reply, path]() {
