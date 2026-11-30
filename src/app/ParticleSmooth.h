@@ -2,9 +2,11 @@
 #define ParticleSmooth_h
 
 // ParticleSmooth.h
-// SPH-smoothed slices and gridded cubes of a gas table (issue #599), as
-// POST /v1/tasks/particle_smooth_slice and /particle_smooth_cube (and their
-// plan routes, /v1/particle_smooth/{slice,cube}/plan) take and answer them:
+// SPH-smoothed slices and gridded cubes of a gas table (issue #599), and the
+// particles' velocity gridded for the velocity viewer (issue #34), as
+// POST /v1/tasks/particle_smooth_slice, /particle_smooth_cube and
+// /particle_velocity_field (and their plan routes, /v1/particle_smooth/{slice,cube}/plan
+// and /v1/particle_velocity_field/plan) take and answer them:
 // the request fields, the plan and the result parsed, the plane of the
 // camera, the box a spatial selection describes, whether a window offers the
 // product at all, and the words the dialog shows. The dataset and the filters
@@ -36,7 +38,9 @@ using Vec3 = std::array<double, 3>;
 /// lo.x, lo.y, lo.z, hi.x, hi.y, hi.z
 using Bounds = std::array<double, 6>;
 
-enum class Kind { Slice, Cube };
+/// ``Velocity``: vx, vy, vz on a grid over a box, one four-axis FITS the
+/// velocity viewer opens (streamlines, arrows); the box and resolution are a cube's.
+enum class Kind { Slice, Cube, Velocity };
 enum class PlaneMode { AxisX, AxisY, AxisZ, Camera };
 enum class Weighting { Volume, Mass };
 /// How the box wraps: the dataset's own (a periodic snapshot states it), none,
@@ -76,6 +80,9 @@ struct Request
     Vec3 lo{ 0.0, 0.0, 0.0 };
     Vec3 hi{ 1.0, 1.0, 1.0 };
     int resolution{ 128 };
+
+    // A velocity field: subtract the mean velocity of the particles in the box.
+    bool subtractBulk{ false };
 };
 
 inline QJsonArray vecJson(const Vec3 &v)
@@ -122,7 +129,10 @@ inline void addSmoothFields(QJsonObject &body, const Request &req)
     body.remove(QStringLiteral("limit"));
     body.remove(QStringLiteral("offset"));
     body.remove(QStringLiteral("fields"));
-    body.insert(QStringLiteral("field"), req.field);
+    const bool velocity = req.kind == Kind::Velocity;
+    // A velocity field takes the table's vx, vy, vz: no quantity to name.
+    if (!velocity)
+        body.insert(QStringLiteral("field"), req.field);
     if (req.positionFields.size() == 3)
         body.insert(QStringLiteral("position_fields"),
                     QJsonArray::fromStringList(req.positionFields));
@@ -132,7 +142,8 @@ inline void addSmoothFields(QJsonObject &body, const Request &req)
     body.insert(QStringLiteral("weighting"), mass ? QStringLiteral("mass") : QStringLiteral("volume"));
     // The mass-weighted mean is always normalised: the backend refuses a
     // request that says otherwise, so none is sent.
-    if (!mass)
+    // A velocity field is always normalised too, and has the same refusal.
+    if (!mass && !velocity)
         body.insert(QStringLiteral("normalise"), req.normalise);
     // No period: the dataset's own box, where it states one.
     if (req.periodMode == PeriodMode::None)
@@ -151,20 +162,36 @@ inline void addSmoothFields(QJsonObject &body, const Request &req)
         body.insert(QStringLiteral("lo"), vecJson(req.lo));
         body.insert(QStringLiteral("hi"), vecJson(req.hi));
         body.insert(QStringLiteral("resolution"), req.resolution);
+        if (velocity && req.subtractBulk)
+            body.insert(QStringLiteral("subtract_bulk"), true);
     }
 }
 
 /// The route of the task, and of its plan, for a kind.
 inline QString taskRoute(Kind kind)
 {
-    return kind == Kind::Slice ? QStringLiteral("/v1/tasks/particle_smooth_slice")
-                               : QStringLiteral("/v1/tasks/particle_smooth_cube");
+    switch (kind) {
+    case Kind::Slice:
+        return QStringLiteral("/v1/tasks/particle_smooth_slice");
+    case Kind::Cube:
+        return QStringLiteral("/v1/tasks/particle_smooth_cube");
+    case Kind::Velocity:
+        break;
+    }
+    return QStringLiteral("/v1/tasks/particle_velocity_field");
 }
 
 inline QString planRoute(Kind kind)
 {
-    return kind == Kind::Slice ? QStringLiteral("/v1/particle_smooth/slice/plan")
-                               : QStringLiteral("/v1/particle_smooth/cube/plan");
+    switch (kind) {
+    case Kind::Slice:
+        return QStringLiteral("/v1/particle_smooth/slice/plan");
+    case Kind::Cube:
+        return QStringLiteral("/v1/particle_smooth/cube/plan");
+    case Kind::Velocity:
+        break;
+    }
+    return QStringLiteral("/v1/particle_velocity_field/plan");
 }
 
 // ── The plane of a camera ───────────────────────────────────────────────────
@@ -366,6 +393,35 @@ inline QString unavailableReason(const Availability &a)
     return {};
 }
 
+/// Whether the column names hold the three velocity components (vx, vy, vz).
+inline bool hasVelocityColumns(const QStringList &columns)
+{
+    // The backend's own names, exactly: it reads these columns by name.
+    return columns.contains(QStringLiteral("vx")) && columns.contains(QStringLiteral("vy"))
+            && columns.contains(QStringLiteral("vz"));
+}
+
+/// Empty when the velocity field is offered, otherwise why not. Any particle
+/// type with velocities: the backend takes the smoothing lengths from the
+/// table's column, or estimates them from the neighbours of a loaded table,
+/// and says so when it can do neither (dark matter of a snapshot read from
+/// the files has no column).
+inline QString velocityUnavailableReason(const Availability &a)
+{
+    if (!a.particleTable || !a.cartesian)
+        return QStringLiteral("A velocity field needs a simulation's particles with x, y and z "
+                              "positions.");
+    if (!a.onBackend)
+        return QStringLiteral("The particles are not held by the backend: open the snapshot "
+                              "again to grid their velocities.");
+    if (a.component.value(QStringLiteral("catalogue_kind")).toString()
+        == QStringLiteral("subfind"))
+        return QStringLiteral("A SubFind catalogue lists objects, not particles with velocities.");
+    if (!hasVelocityColumns(a.columns))
+        return QStringLiteral("These particles have no velocity columns (vx, vy, vz).");
+    return {};
+}
+
 // ── The plan ────────────────────────────────────────────────────────────────
 
 /// What the backend would make (the answer of a plan route).
@@ -425,12 +481,17 @@ inline QString planSummary(Kind kind, const Plan &plan)
             ? QStringLiteral("%1 × %2 pixels").arg(plan.shape.value(0)).arg(plan.shape.value(1))
             : QStringLiteral("%1 × %2 × %3 voxels")
                       .arg(plan.shape.value(0)).arg(plan.shape.value(1)).arg(plan.shape.value(2));
-    QString text = QStringLiteral("<b>Grid:</b> %1 (%2 values, %3 on disk)")
-                           .arg(grid, QLocale().toString(plan.voxels), visivo::formatBytes(plan.bytes));
-    if (kind == Kind::Cube)
+    const bool velocity = kind == Kind::Velocity;
+    QString text = QStringLiteral("<b>Grid:</b> %1%2 (%3 values, %4 on disk)")
+                           .arg(grid, velocity ? QStringLiteral(" × 3 components") : QString(),
+                                QLocale().toString(plan.voxels * (velocity ? 3 : 1)),
+                                visivo::formatBytes(plan.bytes));
+    // The three components are made one after the other, each from its own read of the particles.
+    if (kind != Kind::Slice)
         text += QStringLiteral("<br><b>Passes over the particles:</b> %1 &nbsp; "
                                "<b>Peak memory:</b> %2")
-                        .arg(plan.passes).arg(visivo::formatBytes(plan.peakMemoryBytes));
+                        .arg(plan.passes * (velocity ? 3 : 1))
+                        .arg(visivo::formatBytes(plan.peakMemoryBytes));
     if (!plan.fits)
         text += QStringLiteral("<br><b>Too large:</b> %1").arg(plan.reason.toHtmlEscaped());
     return text;
@@ -562,6 +623,8 @@ struct Result
     qint64 unresolved{ 0 };
     double minimum{ std::numeric_limits<double>::quiet_NaN() };
     double maximum{ std::numeric_limits<double>::quiet_NaN() };
+    /// A velocity field: the box (Mpc) that makes the viewer place the grid as it is, 0: grid units.
+    double viewerBoxMpc{ 0.0 };
 };
 
 inline Result parseResult(const QJsonObject &object)
@@ -586,6 +649,7 @@ inline Result parseResult(const QJsonObject &object)
         out.minimum = s.value(QStringLiteral("min")).toDouble();
     if (s.value(QStringLiteral("max")).isDouble())
         out.maximum = s.value(QStringLiteral("max")).toDouble();
+    out.viewerBoxMpc = object.value(QStringLiteral("viewer_box_mpc")).toDouble();
     // A product with no file to open is no product.
     out.valid = object.value(QStringLiteral("valid")).toBool(false) && !out.path.isEmpty();
     if (!out.valid && out.error.isEmpty())
@@ -640,9 +704,11 @@ inline QString breakableAfterSeparators(const QString &text)
 inline QString resultSummary(Kind kind, const Result &r)
 {
     const QString cell = kind == Kind::Slice ? QStringLiteral("pixel") : QStringLiteral("voxel");
-    QString text = QStringLiteral("Made the smoothed %1 (%2): %L3 particles, %L4 reached the grid")
-                           .arg(kind == Kind::Slice ? QStringLiteral("slice") : QStringLiteral("cube"),
-                                r.filename)
+    const QString what = kind == Kind::Slice  ? QStringLiteral("smoothed slice")
+            : kind == Kind::Cube              ? QStringLiteral("smoothed cube")
+                                              : QStringLiteral("velocity field");
+    QString text = QStringLiteral("Made the %1 (%2): %L3 particles, %L4 reached the grid")
+                           .arg(what, r.filename)
                            .arg(r.particles).arg(r.kept);
     if (r.dropped > 0)
         text += QStringLiteral(", %L1 dropped (no finite position, value or weight)").arg(r.dropped);

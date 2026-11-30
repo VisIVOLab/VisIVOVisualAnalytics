@@ -496,7 +496,9 @@ void TestParticleSmooth::theRoutesAreTheBackends()
     QCOMPARE(sm::planRoute(sm::Kind::Slice), u"/v1/particle_smooth/slice/plan"_s);
     QCOMPARE(sm::planRoute(sm::Kind::Cube), u"/v1/particle_smooth/cube/plan"_s);
     // The task kinds get the short create timeout and the long status one.
-    for (const sm::Kind kind : { sm::Kind::Slice, sm::Kind::Cube })
+    QCOMPARE(sm::taskRoute(sm::Kind::Velocity), u"/v1/tasks/particle_velocity_field"_s);
+    QCOMPARE(sm::planRoute(sm::Kind::Velocity), u"/v1/particle_velocity_field/plan"_s);
+    for (const sm::Kind kind : { sm::Kind::Slice, sm::Kind::Cube, sm::Kind::Velocity })
         QVERIFY(visivo::taskCreateKinds().contains(
                 sm::taskRoute(kind).mid(sm::taskRoute(kind).lastIndexOf(u'/') + 1)));
 }
@@ -666,4 +668,81 @@ void TestParticleSmooth::aLongFileNameCanBreakAfterItsSeparators()
     QCOMPARE(shown, u"a/\u200Bb_\u200Bc.fits"_s);
     QCOMPARE(QString(shown).remove(QChar(0x200B)), u"a/b_c.fits"_s);
     QCOMPARE(sm::breakableAfterSeparators(QString()), QString());
+}
+
+void TestParticleSmooth::aVelocityFieldIsACubeOfTheThreeComponents()
+{
+    sm::Request req;
+    req.kind = sm::Kind::Velocity;
+    req.field = u"temperature"_s;   // what the quantity box last showed: not sent
+    req.weighting = sm::Weighting::Mass;
+    req.normalise = false;          // nor is a Shepard choice: a velocity is always normalised
+    req.lo = { 1.0, 2.0, 3.0 };
+    req.hi = { 5.0, 6.0, 7.0 };
+    req.resolution = 64;
+    req.subtractBulk = true;
+    const QJsonObject b = body(req);
+    QVERIFY(!b.contains(u"field"_s));
+    QVERIFY(!b.contains(u"normalise"_s));
+    QCOMPARE(b.value(u"weighting"_s).toString(), u"mass"_s);
+    QCOMPARE(numbers(b.value(u"lo"_s)), (QVector<double>{ 1.0, 2.0, 3.0 }));
+    QCOMPARE(numbers(b.value(u"hi"_s)), (QVector<double>{ 5.0, 6.0, 7.0 }));
+    QCOMPARE(b.value(u"resolution"_s).toInt(), 64);
+    QVERIFY(b.value(u"subtract_bulk"_s).toBool());
+    QVERIFY(!b.contains(u"plane"_s));
+    // Without the choice nothing is sent, so the backend subtracts nothing.
+    req.subtractBulk = false;
+    QVERIFY(!body(req).contains(u"subtract_bulk"_s));
+    // A slice and a cube do not carry it either way.
+    req.kind = sm::Kind::Cube;
+    req.subtractBulk = true;
+    QVERIFY(!body(req).contains(u"subtract_bulk"_s));
+    QVERIFY(body(req).contains(u"field"_s));
+
+    // The plan counts the three components; the run reads the particles once for each.
+    sm::Plan plan;
+    plan.valid = true;
+    plan.shape = { 10, 10, 10 };
+    plan.voxels = 1000;
+    plan.bytes = 12000;
+    plan.passes = 1;
+    const QString text = sm::planSummary(sm::Kind::Velocity, plan);
+    QVERIFY(text.contains(u"× 3 components"_s));
+    QVERIFY(text.contains(QLocale().toString(3000)));
+    QVERIFY(text.contains(u"<b>Passes over the particles:</b> 3"_s));
+
+    // The result carries the box the viewer places the grid in.
+    const sm::Result r = sm::parseResult(
+            QJsonObject{ { u"valid"_s, true }, { u"path"_s, u"/w/sph_velocity_field.fits"_s },
+                         { u"filename"_s, u"sph_velocity_field.fits"_s },
+                         { u"viewer_box_mpc"_s, 0.408 } });
+    QVERIFY(r.valid);
+    QCOMPARE(r.viewerBoxMpc, 0.408);
+    QVERIFY(sm::resultSummary(sm::Kind::Velocity, r).contains(u"velocity field"_s));
+}
+
+void TestParticleSmooth::aVelocityFieldIsOfferedWhereTheParticlesHaveVelocities()
+{
+    sm::Availability a;
+    a.particleTable = true;
+    a.cartesian = true;
+    a.onBackend = true;
+    a.columns = { u"x"_s, u"y"_s, u"z"_s, u"vx"_s, u"vy"_s, u"vz"_s, u"mass"_s };
+    QVERIFY(sm::velocityUnavailableReason(a).isEmpty());
+    // Dark matter has no smoothing length, and still offers it: the backend says
+    // what it needs when it has to.
+    a.component = QJsonObject{ { u"type"_s, 1 } };
+    QVERIFY(sm::velocityUnavailableReason(a).isEmpty());
+    QVERIFY(!sm::unavailableReason(a).isEmpty());   // the smoothed slice is the gas's
+    a.columns = { u"x"_s, u"y"_s, u"z"_s, u"vx"_s, u"vy"_s, u"VZ"_s, u"vx"_s };
+    QVERIFY(sm::velocityUnavailableReason(a).contains(u"velocity columns"_s));
+    a.columns << u"vz"_s;
+    a.onBackend = false;
+    QVERIFY(!sm::velocityUnavailableReason(a).isEmpty());
+    a.onBackend = true;
+    a.component = QJsonObject{ { u"catalogue_kind"_s, u"subfind"_s } };
+    QVERIFY(!sm::velocityUnavailableReason(a).isEmpty());
+    a.component = {};
+    a.cartesian = false;
+    QVERIFY(!sm::velocityUnavailableReason(a).isEmpty());
 }

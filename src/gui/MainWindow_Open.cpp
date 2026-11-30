@@ -2100,6 +2100,13 @@ void MainWindow::openLocalCopy(const QString &localPath)
             10000);
 }
 
+void MainWindow::openBackendVelocityProduct(const QString &backendUrl,
+                                            const QString &backendToken,
+                                            const QString &backendPath, double boxMpc)
+{
+    this->openVelocityFieldPath(backendPath, nullptr, backendUrl, backendToken, boxMpc);
+}
+
 void MainWindow::openBackendProduct(const QString &backendUrl, const QString &backendToken,
                                     const QString &backendPath)
 {
@@ -2139,9 +2146,12 @@ void MainWindow::openVelocityField()
     this->openVelocityFieldPath(path);
 }
 
-void MainWindow::openVelocityFieldPath(const QString &path, OpenRecord *record)
+void MainWindow::openVelocityFieldPath(const QString &path, OpenRecord *record,
+                                       const QString &backendUrl, const QString &backendToken,
+                                       double boxMpc)
 {
-    BackendClient client(this->settings->getBackendUrl(), this->settings->getBackendToken());
+    BackendClient client(backendUrl.isEmpty() ? this->settings->getBackendUrl() : backendUrl,
+                         backendUrl.isEmpty() ? this->settings->getBackendToken() : backendToken);
     if (!this->decompressBeforeOpen(client, path, record))
         return;
 
@@ -2182,11 +2192,21 @@ void MainWindow::openVelocityFieldPath(const QString &path, OpenRecord *record)
                                          client.token(), client.sessionId(), nullptr);
     win->setAttribute(Qt::WA_DeleteOnClose);
     win->resize(1100, 760);
+    if (boxMpc > 0.0)
+        win->setBoxSize(boxMpc);
     win->show();
     noteOpenEnded(record, u"done"_s);
     // Recorded as "velocity" so the Recent list reopens it here; recording it
-    // also replaces a stale "image" entry for the same path (same id).
-    if (this->recentMgr)
+    // also replaces a stale "image" entry for the same path (same id). A file on
+    // another backend than Settings names is not reopened from here.
+    const auto trimmed = [](QString u) {
+        while (u.endsWith(u'/'))
+            u.chop(1);
+        return u;
+    };
+    if (this->recentMgr
+        && (backendUrl.isEmpty()
+            || trimmed(backendUrl) == trimmed(this->settings->getBackendUrl())))
         this->recentMgr->record(path, QFileInfo(path).fileName(), u"velocity"_s);
     this->statusBar()->showMessage(
             u"Velocity field opened: %1×%2×%3"_s.arg(grid.nx).arg(grid.ny).arg(grid.nz), 5000);

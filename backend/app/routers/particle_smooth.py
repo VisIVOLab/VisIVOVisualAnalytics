@@ -17,6 +17,7 @@ image or the grid.
 from __future__ import annotations
 
 import logging
+import math
 from pathlib import Path
 from typing import Literal
 
@@ -434,3 +435,227 @@ async def create_smooth_cube_task(request: SphCubeRequest, token: str = _auth,
     return _task(session, token, "particle_smooth_cube",
                  lambda progress, stop: _run(entry, request, "cube", progress, stop),
                  lambda error: SphGridResponse(valid=False, error=error))
+
+
+# ── A velocity field of the particles (issue #34) ────────────────────────────
+
+class SphVelocityRequest(SphCubeRequest):
+    """The three velocity components interpolated on one grid: the gridded
+    version of the particles' flow, written as the four-axis FITS the velocity
+    viewer opens (streamlines, arrows, basins). Everything else is the cube's:
+    the box, the resolution, the kernel, the selection. ``field`` is not used."""
+    field: str = ""
+    #: The three velocity columns (the snapshot's own vx, vy, vz).
+    velocity_fields: list[str] = list(ps.VELOCITY_COMPONENTS)
+    #: None: the mass-weighted mean when the table has a mass column (the usual
+    #: weighting of a velocity), else the volume-weighted one.
+    weighting: Literal["volume", "mass"] | None = None
+    #: Subtract the mean velocity of the particles inside the box (mass-weighted
+    #: when the table has masses) from every particle, so a halo's own motion
+    #: shows and not its drift through the box.
+    subtract_bulk: bool = False
+    #: Or subtract this velocity, in the unit of the result (km/s for a snapshot).
+    reference_velocity: _Vector | None = None
+
+
+class SphVelocityResponse(SphGridResponse):
+    #: Box size (Mpc) that makes the velocity viewer place the grid as it is:
+    #: (n - 1) cells of the voxel's size, for a grid of equal sides in a table
+    #: that states its lengths; 0 (the viewer's "grid units") otherwise.
+    viewer_box_mpc: float = 0.0
+
+
+def _velocity_plan(grid: ps.Grid, request: SmoothRequest) -> dict:
+    """The cube's plan with the three components the file holds."""
+    plan = grid.plan(request.max_voxels or ps.DEFAULT_MAX_VOXELS)
+    plan["components"] = 3
+    plan["bytes_estimate"] = grid.voxels * 4 * 3
+    return plan
+
+
+def _component_requests(entry, request: SphVelocityRequest) -> list[SmoothRequest]:
+    """One smoothing request per velocity component, with the weighting settled."""
+    if len(request.velocity_fields) != 3:
+        raise ps.SmoothError("Three velocity fields are needed.")
+    if request.normalise is False:
+        raise ps.SmoothError("A velocity field is always normalised (a ratio of two sums): "
+                             "a plain sum of m v W is a momentum density, not a velocity.")
+    if request.subtract_bulk and request.reference_velocity is not None:
+        raise ps.SmoothError("Subtract the box's mean velocity or a given one, not both.")
+    mass = (request.mass_field if request.mass_field is not None
+            else _first(_field_names(entry), ("mass",)))
+    weighting = request.weighting or ("mass" if mass else "volume")
+    return [request.model_copy(update={"field": name, "weighting": weighting, "normalise": True})
+            for name in request.velocity_fields]
+
+
+def _bulk_velocity(entry, request: SphVelocityRequest, mass: str | None,
+                   stop=None) -> np.ndarray:
+    """The mean velocity (table units) of the selected particles whose centres
+    lie inside the box: mass-weighted when the table has a mass column, the
+    plain mean otherwise. The box, not the whole selection, because it is the
+    flow in view that a reference is wanted for. One light pass: the positions,
+    the velocities and the mass only."""
+    names, position = request.velocity_fields, list(request.position_fields)
+    lo, hi = np.asarray(request.lo, dtype=np.float64), np.asarray(request.hi, dtype=np.float64)
+    total, weight = np.zeros(3), 0.0
+    columns = [*position, *names, *([mass] if mass else [])]
+    for cols, _ in _selection_chunks(entry, request.filters, columns)():
+        if stop is not None and stop.is_set():
+            raise ps.SmoothCancelled()
+        x = np.column_stack([cols[n] for n in position])
+        v = np.column_stack([cols[n] for n in names])
+        w = cols[mass] if mass else np.ones(len(v))
+        ok = (np.isfinite(v).all(axis=1) & np.isfinite(w) & (w > 0)
+              & (x >= lo).all(axis=1) & (x <= hi).all(axis=1))
+        total += (w[ok, None] * v[ok]).sum(axis=0)
+        weight += float(w[ok].sum())
+    if not weight:
+        raise ps.SmoothError("No particle inside the box has a finite velocity"
+                             f"{' and mass' if mass else ''}: there is no mean to subtract.")
+    return total / weight
+
+
+def _viewer_box_mpc(grid: ps.Grid, units: dict) -> float:
+    """The velocity viewer's box (Mpc) for this grid: its cells are box / (n - 1)
+    on every axis, so it fits a grid of equal sides whose lengths the table
+    states; any other grid is shown in grid units (0), where the near-cubic
+    voxels stay isotropic."""
+    kpc = units.get("kpc_per_unit")
+    n = grid.shape[0]
+    cubic = (all(m == n for m in grid.shape)
+             and all(math.isclose(s, grid.step[0]) for s in grid.step))
+    return float((n - 1) * grid.step[0] * kpc / 1000.0) if kpc and cubic else 0.0
+
+
+def _run_velocity(entry, request: SphVelocityRequest, progress=None,
+                  stop=None) -> SphVelocityResponse:
+    from ..compute.amr_views import stream_cube  # noqa: PLC0415
+    if entry["kind"] != "catalogue":
+        raise ps.SmoothError("This endpoint requires a catalogue dataset.")
+    grid = _cube_grid(request)
+    plan = _velocity_plan(grid, request)
+    if not plan["fits"]:
+        raise ps.SmoothError(plan["reason"])
+    reqs = _component_requests(entry, request)
+    built = [_source(entry, r) for r in reqs]
+    srcs, smoothing = [b[0] for b in built], built[0][2]
+    periods = _periods(entry, request)
+    supports = (_estimated_supports(entry, request, periods) if srcs[0].support is None else None)
+    all_units = [_units(entry, r, smoothing) for r in reqs]
+    units = all_units[0]
+    if len({(u.get("value_unit"), u.get("value_factor")) for u in all_units}) > 1:
+        raise ps.SmoothError("The three velocity columns are not in one unit: "
+                             f"{', '.join(request.velocity_fields)}.")
+    factor = float(units.get("value_factor", 1.0))
+
+    # The reference velocity: in the table's unit while it is subtracted, in the
+    # result's (physical km/s for a snapshot) as the header and the result state it.
+    reference = None
+    if request.subtract_bulk:
+        reference = _bulk_velocity(entry, request, srcs[0].mass, stop)
+    elif request.reference_velocity is not None:
+        reference = np.asarray(request.reference_velocity, dtype=np.float64) / (factor or 1.0)
+    physical_reference = None if reference is None else reference * factor
+
+    def chunks(component: int):
+        offset = 0
+        for cols, fraction in _selection_chunks(entry, request.filters, built[component][1])():
+            n = len(cols[srcs[component].position[0]])
+            mine = supports[offset:offset + n] if supports is not None else None
+            offset += n
+            pos, support, weight, value, dropped = ps.chunk_inputs(cols, srcs[component], mine)
+            if reference is not None:
+                value = value - reference[component]
+            yield pos, support, weight, value, dropped, fraction
+
+    span = _Range()
+    counts: dict = {}
+    meta = {"weighting": reqs[0].weighting, "normalise": True,
+            "volume": ps.volume_source(srcs[0]), "kernel": request.kernel,
+            "kernel_scale": request.kernel_scale, "smoothing": smoothing,
+            "periods": periods, "counts": counts, "components": request.velocity_fields}
+    path = make_workspace_path("sph_velocity_field.fits", reserve=True)
+    done = False
+    try:
+        def produce(sink):
+            def out(block):
+                block = block * np.float32(factor) if factor != 1.0 else block
+                span.add(block)
+                sink(block)
+            # One pass per component, each filling its own run of planes: the
+            # FITS holds vx, then vy, then vz, so the file is written in order.
+            for c in range(3):
+                got = ps.smooth_grid(
+                    chunks(c), grid, kernel=request.kernel, normalise=True, periods=periods,
+                    sink=out, stop=stop,
+                    progress=(lambda f, c=c: progress((c + f) / 3.0)) if progress else None)
+                if c == 0:
+                    counts.update(got)
+                    _require_reach(counts, "cube", periods)
+                else:       # a component's own non-finite values drop rows of theirs
+                    counts["dropped"] = max(counts["dropped"], got["dropped"])
+            return counts
+
+        header = ps.velocity_header(grid, units, {**meta, "counts": _no_counts()},
+                                    physical_reference)
+        stream_cube(path, header, 3 * grid.voxels, produce)
+        # The counts are known only now: the same cards, so a header of the same size.
+        text = ps.velocity_header(grid, units, meta, physical_reference).tostring(
+            sep="", endcard=True, padding=True).encode("ascii")
+        with open(path, "r+b") as fh:
+            fh.write(text)
+        done = True
+    except ps.SmoothCancelled as exc:
+        raise pp.ProfileCancelled() from exc
+    finally:
+        if not done:        # no half-written product left in the workspace
+            Path(path).unlink(missing_ok=True)
+    logger.info("[particle-velocity] shape=%s kept=%s weighting=%s", grid.shape,
+                counts.get("kept"), meta["weighting"])
+    return SphVelocityResponse(
+        valid=True, error="", kind="velocity", path=str(path), filename=Path(path).name,
+        shape=list(grid.shape), plan=plan,
+        units={k: units[k] for k in ("value_unit", "value_factor", "kpc_per_unit") if k in units},
+        provenance={"dataset": entry.get("path", ""), "fields": request.velocity_fields,
+                    "weighting": meta["weighting"], "normalised": True,
+                    "volume": meta["volume"], "kernel": request.kernel,
+                    "kernel_scale": request.kernel_scale, "smoothing": smoothing,
+                    "periods": periods,
+                    "reference_velocity": (None if physical_reference is None
+                                           else [float(v) for v in physical_reference]),
+                    "formula": f"Price (2007), PASA 24, 159: {ps.formula(meta['weighting'], True)}"},
+        statistics={**counts, **span.as_dict()},
+        viewer_box_mpc=_viewer_box_mpc(grid, units))
+
+
+@router.post("/v1/particle_velocity_field/plan", response_model=SphPlanResponse,
+             tags=["particle-smooth"])
+async def velocity_field_plan(request: SphVelocityRequest, _: None = _auth) -> SphPlanResponse:
+    """The grid a particle velocity field would be (the cube's plan, with the
+    file's three components in ``bytes_estimate``), before anything is read."""
+    try:
+        return SphPlanResponse(valid=True, error="",
+                               plan=_velocity_plan(_cube_grid(request), request))
+    except ps.SmoothError as exc:
+        return SphPlanResponse(valid=False, error=str(exc))
+
+
+@router.post("/v1/tasks/particle_velocity_field", response_model=TaskCreateResponse,
+             tags=["particle-smooth"])
+async def create_velocity_field_task(request: SphVelocityRequest, token: str = _auth,
+                                     session: Session = Depends(get_session)
+                                     ) -> TaskCreateResponse:
+    """The particles' velocity (vx, vy, vz) interpolated on a uniform grid over
+    a box, as a task: a FITS file in the workspace with the three components on
+    a fourth axis, which the velocity viewer opens as streamlines and arrows
+    (the same tools as for a gridded flow). Weighted by mass by default, the
+    box's mean velocity subtracted on request. The result and how to open
+    it are those of the smoothed cube, with ``viewer_box_mpc`` the box size
+    that places the grid in the viewer as it is."""
+    entry = _require_dataset(session, request.dataset_id)
+    if not await acquire_task_slot(session):
+        raise task_slot_busy_error()
+    return _task(session, token, "particle_velocity_field",
+                 lambda progress, stop: _run_velocity(entry, request, progress, stop),
+                 lambda error: SphVelocityResponse(valid=False, error=error))

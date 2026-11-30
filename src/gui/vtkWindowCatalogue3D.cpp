@@ -1294,7 +1294,25 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             refreshSmooth();
             QObject::connect(toolsMenu, &QMenu::aboutToShow, actionSmooth, refreshSmooth);
             QObject::connect(actionSmooth, &QAction::triggered, this,
-                             &vtkWindowCatalogue3D::openSmoothDialog);
+                             [this]() { this->openSmoothDialog(false); });
+            // The particles' velocity on a grid, opened in the velocity viewer for
+            // streamlines and arrows (issue #34): the same dialog, on its velocity
+            // product. Clickable when unavailable, with the reason.
+            auto *actionVelocity = toolsMenu->addAction(u"Velocity Field…"_s);
+            const auto refreshVelocity = [this, actionVelocity]() {
+                const QString why = this->velocityUnavailableReason();
+                actionVelocity->setToolTip(
+                        why.isEmpty()
+                                ? u"Grid the particles' velocity (vx, vy, vz) over a box with the "
+                                  u"SPH kernel and open it as streamlines and arrows in the "
+                                  u"velocity viewer."_s
+                                : u"Not available here: "_s + why);
+                actionVelocity->setStatusTip(why);
+            };
+            refreshVelocity();
+            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionVelocity, refreshVelocity);
+            QObject::connect(actionVelocity, &QAction::triggered, this,
+                             [this]() { this->openSmoothDialog(true); });
             // The particles of a region or of the SubFind object in focus, cut out of a
             // snapshot on the backend next to the simulation and brought to this computer
             // (issue #601). Clickable when unavailable, as the entry above, with the reason.
