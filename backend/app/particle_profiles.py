@@ -1127,19 +1127,23 @@ def write_phase_csv(path, diagram: dict, *, axes: dict, weight: dict, comments=(
     w = _scaled_weights(diagram, weight.get("factor"))
     counts = np.asarray(diagram["counts"], dtype=np.int64)
     factor = float(weight.get("factor") or 1.0)
+    def note(text) -> None:
+        # One comment line whatever the text holds: a newline in a field name
+        # or a path must not start an uncommented line.
+        out.write("# " + " ".join(str(text).split()) + "\n")
+
     with open(path, "w", encoding="utf-8", newline="") as out:
         for line in comments:
-            out.write("# " + " ".join(str(line).split()) + "\n")
+            note(line)
         for axis, edges in (("x", xe), ("y", ye)):
             info = axes[axis]
-            out.write(f"# {axis}_axis: {info['field']} [{info.get('unit', '')}] "
-                      f"{info['scale']}, {len(edges) - 1} bins\n")
-            out.write(f"# {axis}_edges: " + ",".join(repr(float(v)) for v in edges) + "\n")
-        out.write(f"# weight: {weight.get('field') or 'count'} [{weight['unit']}] per bin\n")
+            note(f"{axis}_axis: {info['field']} [{info.get('unit', '')}] "
+                 f"{info['scale']}, {len(edges) - 1} bins")
+            note(f"{axis}_edges: " + ",".join(repr(float(v)) for v in edges))
+        note(f"weight: {weight.get('field') or 'count'} [{weight['unit']}] per bin")
         for c in levels:
-            out.write(f"# contour: {c['fraction']:g} of the weight, level "
-                      f"{repr(float(c['level'] * factor))} [{weight['unit']}], "
-                      f"{c['bins']} bins\n")
+            note(f"contour: {c['fraction']:g} of the weight, level "
+                 f"{repr(float(c['level'] * factor))} [{weight['unit']}], {c['bins']} bins")
         out.write("x_index,y_index,x_lo,x_hi,y_lo,y_hi,count,weight\n")
         for i, j in zip(*np.nonzero((w > 0) | (counts > 0))):
             out.write(f"{i},{j},{float(xe[i])!r},{float(xe[i + 1])!r},{float(ye[j])!r},"

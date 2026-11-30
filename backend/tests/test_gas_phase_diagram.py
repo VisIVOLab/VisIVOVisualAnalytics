@@ -227,6 +227,52 @@ def test_exports_survive_non_ascii_and_multiline_provenance(tmp_path):
     assert list(frame.columns)[:2] == ["x_index", "y_index"] and len(frame) == 2
 
 
+def test_every_csv_metadata_line_stays_a_comment(tmp_path):
+    import pandas as pd
+    diagram = {"x_edges": [1.0, 10.0, 100.0], "y_edges": [1.0, 2.0, 4.0],
+               "counts": [[1, 0], [0, 2]], "weights": [[1.0, 0.0], [0.0, 3.0]]}
+    axes = {"x": {"field": "density\nextra", "scale": "log", "unit": "u\nv"},
+            "y": {"field": "t\r\nemperature", "scale": "linear", "unit": "K"}}
+    weight = {"field": "mass\nfield", "factor": 2.0, "unit": "Ms\nun"}
+    pp.write_phase_csv(tmp_path / "m.csv", diagram, axes=axes, weight=weight, comments=[],
+                       levels=pp.mass_fraction_levels(np.asarray(diagram["weights"]), (0.5,)))
+    frame = pd.read_csv(tmp_path / "m.csv", comment="#")
+    assert list(frame.columns) == ["x_index", "y_index", "x_lo", "x_hi", "y_lo", "y_hi",
+                                   "count", "weight"] and len(frame) == 2
+
+
+def test_a_cancelled_export_leaves_no_file(tmp_path, monkeypatch, _isolated_exports):
+    import threading
+    from app.routers import particle_profiles as route
+    from app.schemas import PhaseAxis, PhaseDiagramRequest
+    diagram = {"x_edges": [1.0, 10.0, 100.0], "y_edges": [1.0, 2.0, 4.0],
+               "counts": [[1, 0], [0, 2]], "weights": [[1.0, 0.0], [0.0, 3.0]],
+               "selected_rows": 3, "binned_rows": 3, "outside_rows": 0, "dropped_rows": 0,
+               "contours": []}
+    request = PhaseDiagramRequest(dataset_id="d", x=PhaseAxis(field="a", scale="log"),
+                                  y=PhaseAxis(field="b"), export_formats=["fits", "csv"])
+    units = {"x": "", "y": "", "weight": "count", "weight_physical": None}
+    entry = {"path": "snap", "snapshot": {}}
+    stop = threading.Event()
+    real = pp.write_phase_fits
+
+    def write_then_cancel(*args, **kwargs):
+        real(*args, **kwargs)
+        stop.set()                       # the client cancels while the file is written
+    monkeypatch.setattr(pp, "write_phase_fits", write_then_cancel)
+    with pytest.raises(pp.ProfileCancelled):
+        route._export_phase(entry, request, diagram, units, {}, stop)
+    assert list(_isolated_exports.iterdir()) == []
+    # Cancelled before the first writer: nothing is even reserved.
+    monkeypatch.setattr(pp, "write_phase_fits", real)
+    with pytest.raises(pp.ProfileCancelled):
+        route._export_phase(entry, request, diagram, units, {}, stop)
+    assert list(_isolated_exports.iterdir()) == []
+    # Not cancelled: both files are written.
+    assert len(route._export_phase(entry, request, diagram, units, {},
+                                   threading.Event())) == 2
+
+
 @pytest.mark.asyncio
 async def test_a_table_with_its_own_n_h_column_gets_no_gas_provenance(
         client, auth_headers, tmp_path, _isolated_exports):

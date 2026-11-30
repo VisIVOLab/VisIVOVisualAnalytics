@@ -708,17 +708,18 @@ def _run_phase(session, entry, request: PhaseDiagramRequest,
                       # Factor from the weight (code units) to physical, e.g. Msun.
                       "weight_physical": ((entry.get("component") or {}).get("physical") or {}).get(
                           request.weight_field) if request.weight_field else None}
-    exports = (_export_phase(entry, request, diagram, response_units, provenance)
+    exports = (_export_phase(entry, request, diagram, response_units, provenance, stop)
                if request.export_formats else [])
     return PhaseDiagramResponse(valid=True, error="", diagram=diagram, centre=centre,
                                 units=response_units, provenance=provenance, exports=exports)
 
 
 def _export_phase(entry, request: PhaseDiagramRequest, diagram: dict, units: dict,
-                  provenance: dict) -> list[dict]:
+                  provenance: dict, stop=None) -> list[dict]:
     """Write the histogram into the Workspace Exports in each requested
     format (see app/particle_profiles.py), with the snapshot's provenance.
-    A file already made is removed when a later one fails."""
+    A file already made is removed when a later one fails or when the task is
+    cancelled (``stop``, checked before and after each writer)."""
     from pathlib import Path  # noqa: PLC0415
     from ..dependencies import make_workspace_path  # noqa: PLC0415
     snapshot = entry.get("snapshot") or {}
@@ -757,7 +758,12 @@ def _export_phase(entry, request: PhaseDiagramRequest, diagram: dict, units: dic
     written: list = []
     out = []
     try:
+        def check_stop() -> None:
+            if stop is not None and stop.is_set():
+                raise pp.ProfileCancelled("The export was cancelled.")
+
         for fmt in dict.fromkeys(request.export_formats):
+            check_stop()
             path = make_workspace_path(f"{stem}.{fmt}", reserve=True)
             written.append(path)
             if fmt == "fits":
@@ -766,9 +772,10 @@ def _export_phase(entry, request: PhaseDiagramRequest, diagram: dict, units: dic
             else:
                 pp.write_phase_csv(path, diagram, axes=axes, weight=weight,
                                    comments=comments, levels=diagram["contours"])
+            check_stop()
             out.append({"format": fmt, "workspace_filename": path.name,
                         "size": path.stat().st_size})
-    except Exception:
+    except BaseException:
         for path in written:
             path.unlink(missing_ok=True)
         raise
