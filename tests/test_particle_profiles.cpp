@@ -926,7 +926,7 @@ void TestParticleProfiles::aPhaseAnswerCarriesContoursUnitsAndExports()
              u"90 % of Σ temperature"_s);
 
     // Without a mass weight (null) the stored values stand, and no note is made up.
-    units.insert(u"weight_physical"_s, QJsonValue::Null);
+    units.insert(u"weight_physical"_s, QJsonValue());
     answer.insert(u"units"_s, units);
     answer.insert(u"provenance"_s, QJsonObject{ { u"dataset"_s, u"x"_s } });
     answer.remove(u"exports"_s);
@@ -1327,4 +1327,336 @@ void TestParticleProfiles::aCropTooLargeKeepsItsPlanAndIsWorded()
     const QString text = visivo::crop::refusalText(r);
     QVERIFY2(text.contains(u"9.00 GiB against 2.00 GiB"_s), qPrintable(text));
     QVERIFY(backend.bodyOf("/v1/tasks/snapshot_crop").value(u"plan_only"_s).toBool());
+}
+
+// ── Object profiles and star formation (#597) ────────────────────────────────
+
+void TestParticleProfiles::aProfileCarriesItsRadiusUnitAndParsesTheRadiusAxis()
+{
+    profiles::ProfileRequest req;
+    req.datasetId = u"d1"_s;
+    QJsonObject body;
+    profiles::addProfileFields(body, req);
+    // The table's own unit is the backend's default: nothing is sent.
+    QVERIFY(!body.contains(u"radius_unit"_s));
+    QVERIFY(!body.contains(u"radius_reference"_s));
+
+    req.radiusUnit = u"r200"_s;
+    req.radiusReference = 123.5;
+    req.rMin = 0.01;
+    req.rMax = 1.0;
+    body = {};
+    profiles::addProfileFields(body, req);
+    QCOMPARE(body.value(u"radius_unit"_s).toString(), u"r200"_s);
+    QCOMPARE(body.value(u"radius_reference"_s).toDouble(), 123.5);
+    // The range goes as typed, in that unit: the backend converts it.
+    QCOMPARE(body.value(u"r_max"_s).toDouble(), 1.0);
+
+    // The answer repeats the shells in the unit asked for.
+    QJsonObject answer = profileAnswer();
+    QJsonObject profile = answer.value(u"profile"_s).toObject();
+    profile.insert(u"radius_axis"_s,
+                   QJsonObject{ { u"unit"_s, u"kpc"_s }, { u"factor"_s, 0.5 },
+                                { u"note"_s, u"physical kpc: table length x 0.5"_s },
+                                { u"r_lo"_s, QJsonArray{ 0.5, 5.0 } },
+                                { u"r_hi"_s, QJsonArray{ 5.0, 50.0 } },
+                                { u"r_mid"_s, QJsonArray{ 1.6, 16.0 } },
+                                { u"r_mean"_s, QJsonArray{ 1.5, QJsonValue() } } });
+    answer.insert(u"profile"_s, profile);
+    const profiles::ProfileResult r = profiles::parseProfile(answer);
+    QVERIFY2(r.valid, qPrintable(r.error));
+    QVERIFY(r.radiusAxis.present);
+    QCOMPARE(r.radiusAxis.unit, u"kpc"_s);
+    QCOMPARE(r.shownMid(), (QVector<double>{ 1.6, 16.0 }));
+    QCOMPARE(profiles::binUnit(r), u"kpc"_s);
+    QVERIFY(std::isnan(r.radiusAxis.mean[1]));
+    // The CSV keeps the table's columns and adds the new ones at the end, named for the unit.
+    const QString csv = profiles::profileCsv(r);
+    QVERIFY(csv.contains(u"# radius_axis_unit,kpc"_s));
+    const QStringList lines = csv.split(u'\n');
+    QString header;
+    for (const QString &line : lines)
+        if (line.startsWith(u"r_lo,"_s))
+            header = line;
+    QVERIFY2(header.endsWith(u",r_lo_kpc,r_hi_kpc,r_mid_kpc,r_mean_kpc"_s), qPrintable(header));
+
+    // An answer whose edges do not line up with the shells is not read as a unit.
+    QJsonObject broken = profile;
+    broken.insert(u"radius_axis"_s,
+                  QJsonObject{ { u"unit"_s, u"kpc"_s }, { u"r_mid"_s, QJsonArray{ 1.0 } } });
+    answer.insert(u"profile"_s, broken);
+    const profiles::ProfileResult off = profiles::parseProfile(answer);
+    QVERIFY(off.valid);
+    QVERIFY(!off.radiusAxis.present);
+    QCOMPARE(off.shownMid(), off.rMid);
+}
+
+void TestParticleProfiles::theRadiusUnitsAreGreyedWithTheirReason()
+{
+    const QJsonObject gadget{ { u"physical"_s,
+                                QJsonObject{ { u"x"_s, QJsonObject{ { u"unit"_s, u"kpc"_s },
+                                                                    { u"factor"_s, 0.7 } } } } } };
+    const auto find = [](const QVector<profiles::RadiusUnitChoice> &choices, const QString &unit) {
+        for (const profiles::RadiusUnitChoice &c : choices)
+            if (c.unit == unit)
+                return c;
+        return profiles::RadiusUnitChoice{};
+    };
+    // A shrinking sphere or a point has no object whose radius to read.
+    auto choices = profiles::radiusUnitChoices(profiles::CentreMode::Point, std::nullopt, gadget);
+    QVERIFY(find(choices, u"table"_s).available());
+    QVERIFY(find(choices, u"kpc"_s).available());
+    QVERIFY(!find(choices, u"r200"_s).available());
+    QVERIFY(find(choices, u"r200"_s).unavailableReason.contains(u"SubFind target"_s));
+
+    // A target without a selection yet.
+    choices = profiles::radiusUnitChoices(profiles::CentreMode::Target, std::nullopt, gadget);
+    QVERIFY(!find(choices, u"r500"_s).available());
+
+    // A target whose catalogue has the column: HDF5 SubFind has both radii.
+    profiles::CentreChoice target;
+    target.mode = profiles::CentreMode::Target;
+    target.targetDatasetId = u"sub1"_s;
+    target.targetRow = 3;
+    target.targetColumns = { u"x"_s, u"group_r_crit200"_s, u"r500"_s };
+    choices = profiles::radiusUnitChoices(profiles::CentreMode::Target, target, gadget);
+    QVERIFY(find(choices, u"r200"_s).available());
+    QVERIFY(find(choices, u"r500"_s).available());
+
+    // The legacy group_tab has neither: greyed with the reason, and kpc stays.
+    target.targetColumns = { u"x"_s, u"rvir"_s };
+    choices = profiles::radiusUnitChoices(profiles::CentreMode::Target, target, gadget);
+    QVERIFY(!find(choices, u"r200"_s).available());
+    QVERIFY(find(choices, u"r200"_s).unavailableReason.contains(u"group_r_crit200"_s));
+    QVERIFY(find(choices, u"kpc"_s).available());
+
+    // A table that does not declare kpc.
+    const QJsonObject plain{ { u"physical"_s, QJsonObject{} } };
+    choices = profiles::radiusUnitChoices(profiles::CentreMode::Point, std::nullopt, plain);
+    QVERIFY(!find(choices, u"kpc"_s).available());
+    // Not known (no component yet): left to the backend to refuse.
+    choices = profiles::radiusUnitChoices(profiles::CentreMode::Point, std::nullopt, {});
+    QVERIFY(find(choices, u"kpc"_s).available());
+}
+
+namespace {
+
+QJsonObject starFormationAnswer()
+{
+    return QJsonObject{
+        { u"valid"_s, true }, { u"error"_s, QString() },
+        { u"centre"_s, QJsonObject{ { u"mode"_s, u"target"_s },
+                                    { u"centre"_s, QJsonArray{ 1.0, 2.0, 3.0 } } } },
+        { u"aperture"_s, QJsonObject{ { u"radius"_s, 30.0 }, { u"unit"_s, u"kpc"_s },
+                                      { u"radius_table"_s, 40.0 }, { u"radius_kpc"_s, 30.0 } } },
+        { u"sfr"_s, QJsonObject{ { u"sfr_msun_yr"_s, 1.25 }, { u"gas_rows"_s, 5000 },
+                                 { u"star_forming_rows"_s, 120 }, { u"invalid_sfr_rows"_s, 0 },
+                                 { u"gas_mass_msun"_s, 2.0e9 },
+                                 { u"star_forming_gas_mass_msun"_s, 3.0e8 } } },
+        { u"history"_s,
+          QJsonObject{ { u"bin_width_myr"_s, 100.0 }, { u"bins"_s, 2 },
+                       { u"lookback_edges_myr"_s, QJsonArray{ 0.0, 100.0, 150.0 } },
+                       { u"cosmic_edges_myr"_s, QJsonArray{ 13800.0, 13700.0, 13650.0 } },
+                       { u"width_myr"_s, QJsonArray{ 100.0, 50.0 } },
+                       { u"mass_msun"_s, QJsonArray{ 1.0e8, 5.0e7 } },
+                       { u"sfr_msun_yr"_s, QJsonArray{ 1.0, 1.0 } },
+                       { u"count"_s, QJsonArray{ 400, 200 } },
+                       { u"cumulative_mass_msun"_s, QJsonArray{ 1.5e8, 5.0e7 } },
+                       { u"snapshot_cosmic_time_myr"_s, 13800.0 },
+                       { u"selected_rows"_s, 650 }, { u"binned_rows"_s, 600 },
+                       { u"invalid_age_rows"_s, 30 }, { u"invalid_mass_rows"_s, 20 },
+                       { u"binned_mass_msun"_s, 1.5e8 },
+                       { u"mass_field"_s, u"initial_mass"_s },
+                       { u"mass_definition"_s, u"the initial mass (the mass formed)"_s } } },
+        { u"cosmology"_s, QJsonObject{ { u"omega0"_s, 0.3 }, { u"omega_lambda"_s, 0.7 },
+                                       { u"hubble_param"_s, 0.7 } } },
+        { u"units"_s, QJsonObject{ { u"sfr"_s, u"Msun/yr"_s } } },
+        { u"provenance"_s, QJsonObject{ { u"snapshot"_s, QJsonObject{ { u"redshift"_s, 0.0 } } } } },
+        { u"exports"_s, QJsonArray{ QJsonObject{ { u"format"_s, u"fits"_s },
+                                                 { u"workspace_filename"_s, u"sfh.fits"_s },
+                                                 { u"size"_s, 4096 } } } } };
+}
+
+}   // namespace
+
+void TestParticleProfiles::theStarFormationRunsAsATaskAndItsAnswerIsParsed()
+{
+    MockBackend backend([](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/tasks/star_formation")
+            return { 200, kCreated };
+        if (r.method == "GET" && r.path == "/v1/tasks/t1")
+            return { 200, taskStatus(u"completed"_s, 1.0, starFormationAnswer()) };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    profiles::StarFormationRequest req;
+    req.gasDatasetId = u"gas1"_s;
+    req.starDatasetId = u"stars1"_s;
+    req.centre.mode = profiles::CentreMode::Target;
+    req.centre.targetDatasetId = u"sub1"_s;
+    req.centre.targetRow = 7;
+    req.aperture = 30.0;
+    req.binWidthMyr = 100.0;
+    req.exportFormats = { u"fits"_s };
+    req.exportBasename = u"halo7"_s;
+    visivo::BackendTaskControl control;
+    const QString url = backend.url();
+    const profiles::StarFormationResult r = follow<profiles::StarFormationResult>(
+            [url, req, &control]() {
+                return BackendClient(url).starFormationFollowingTask(req, &control);
+            });
+    QVERIFY2(r.valid, qPrintable(r.error));
+    const QJsonObject body = backend.bodyOf("/v1/tasks/star_formation");
+    QCOMPARE(body.value(u"gas_dataset_id"_s).toString(), u"gas1"_s);
+    QCOMPARE(body.value(u"star_dataset_id"_s).toString(), u"stars1"_s);
+    const QJsonObject centre = body.value(u"centre"_s).toObject();
+    QCOMPARE(centre.value(u"mode"_s).toString(), u"target"_s);
+    QCOMPARE(centre.value(u"target_row"_s).toInt(), 7);
+    QCOMPARE(body.value(u"aperture"_s).toDouble(), 30.0);
+    QCOMPARE(body.value(u"radius_unit"_s).toString(), u"kpc"_s);   // the default
+    QCOMPARE(body.value(u"bin_width_myr"_s).toDouble(), 100.0);
+    QCOMPARE(body.value(u"export_formats"_s).toArray(), (QJsonArray{ u"fits"_s }));
+    QCOMPARE(body.value(u"export_basename"_s).toString(), u"halo7"_s);
+    QVERIFY(!body.contains(u"radius_reference"_s));
+
+    QVERIFY(r.rate.present);
+    QCOMPARE(r.rate.sfrMsunYr, 1.25);
+    QCOMPARE(r.rate.starFormingRows, qint64(120));
+    QVERIFY(r.history.present);
+    QCOMPARE(r.history.massMsun.size(), 2);
+    QCOMPARE(r.history.lookbackEdgesMyr.size(), 3);
+    QCOMPARE(r.history.selectedRows, qint64(650));
+    QCOMPARE(r.history.invalidAgeRows, qint64(30));
+    QCOMPARE(r.history.massField, u"initial_mass"_s);
+    // The closure the backend documents: sfr x width = mass formed.
+    double formed = 0.0;
+    for (qsizetype i = 0; i < r.history.sfrMsunYr.size(); ++i)
+        formed += r.history.sfrMsunYr[i] * r.history.widthMyr[i] * 1e6;
+    QCOMPARE(formed, r.history.binnedMassMsun);
+    QCOMPARE(r.exportOf(u"fits"_s)->filename, u"sfh.fits"_s);
+    QVERIFY(!r.exportOf(u"csv"_s).has_value());
+    // The summary states the rate, the aperture, the mass and the cosmology.
+    const QString text = profiles::starFormationSummary(r);
+    QVERIFY2(text.contains(u"instantaneous SFR 1.25"_s), qPrintable(text));
+    QVERIFY(text.contains(u"initial mass"_s));
+    QVERIFY(text.contains(u"Ω0 = 0.3"_s));
+    QVERIFY(text.contains(u"30 left out for no valid formation time and 20"_s));
+}
+
+void TestParticleProfiles::aStarFormationAnswerWithBinsOfDifferentLengthsIsRefused()
+{
+    QJsonObject answer = starFormationAnswer();
+    QJsonObject history = answer.value(u"history"_s).toObject();
+    history.insert(u"count"_s, QJsonArray{ 400 });
+    answer.insert(u"history"_s, history);
+    const profiles::StarFormationResult r = profiles::parseStarFormation(answer);
+    QVERIFY(!r.valid);
+    QVERIFY(r.error.contains(u"different lengths"_s));
+    // The backend's own refusal comes through, not an empty answer.
+    const profiles::StarFormationResult refused = profiles::parseStarFormation(
+            QJsonObject{ { u"valid"_s, false },
+                         { u"error"_s, u"The gas and star tables come from different snapshots"_s } });
+    QVERIFY(!refused.valid);
+    QVERIFY(refused.error.contains(u"different snapshots"_s));
+}
+
+void TestParticleProfiles::theStarFormationCsvIsTheBackendsLayout()
+{
+    const profiles::StarFormationResult r = profiles::parseStarFormation(starFormationAnswer());
+    const QString csv = profiles::starFormationCsv(r);
+    QVERIFY(csv.contains(u"# lookback_lo [Myr]: "_s));
+    QVERIFY(csv.contains(u"# count [count]: "_s));
+    QVERIFY(csv.contains(u"# mass,initial_mass: "_s));
+    const QStringList lines = csv.split(u'\n', Qt::SkipEmptyParts);
+    const int header = lines.indexOf(
+            u"lookback_lo,lookback_hi,cosmic_lo,cosmic_hi,mass_formed,sfr,count,cumulative_mass"_s);
+    QVERIFY2(header >= 0, qPrintable(csv));
+    QCOMPARE(lines.size(), header + 3);
+    // Cosmic time runs forward: the first bin (lookback 0-100) ends at the snapshot's cosmic time.
+    const QStringList first = lines[header + 1].split(u',');
+    QCOMPARE(first[0].toDouble(), 0.0);
+    QCOMPARE(first[1].toDouble(), 100.0);
+    QCOMPARE(first[2].toDouble(), 13700.0);
+    QCOMPARE(first[3].toDouble(), 13800.0);
+    QCOMPARE(first[6], u"400"_s);
+}
+
+void TestParticleProfiles::theStarFormationNeedsTheGasOrTheStarsOfAGadgetSnapshot()
+{
+    const QString gasPath = u"/data/snap_148.hdf5::gadget-type=0"_s;
+    const auto component = [](int type, const QStringList &columns,
+                              const QString &kind = u"particles"_s) {
+        QJsonArray names;
+        for (const QString &c : columns)
+            names.append(c);
+        return QJsonObject{ { u"type"_s, type }, { u"catalogue_kind"_s, kind },
+                            { u"columns"_s, names } };
+    };
+    QCOMPARE(profiles::siblingReference(gasPath, 4), u"/data/snap_148.hdf5::gadget-type=4"_s);
+    QVERIFY(profiles::siblingReference(u"/data/cube.fits"_s, 4).isEmpty());
+
+    auto a = profiles::starFormationAvailability(
+            u"gadget"_s, gasPath, component(0, { u"x"_s, u"mass"_s, u"sfr"_s }));
+    QVERIFY(a.available);
+    QCOMPARE(a.ownType, 0);
+    a = profiles::starFormationAvailability(
+            u"gadget"_s, u"/data/snap_148.hdf5::gadget-type=4"_s,
+            component(4, { u"x"_s, u"age"_s, u"initial_mass"_s }));
+    QVERIFY(a.available);
+    QCOMPARE(a.ownType, 4);
+
+    // Each half needs its block, said in the reason.
+    a = profiles::starFormationAvailability(u"gadget"_s, gasPath,
+                                            component(0, { u"x"_s, u"mass"_s }));
+    QVERIFY(!a.available);
+    QVERIFY(a.reason.contains(u"SFR"_s));
+    a = profiles::starFormationAvailability(u"gadget"_s, gasPath,
+                                            component(4, { u"x"_s, u"mass"_s }));
+    QVERIFY(!a.available);
+    QVERIFY(a.reason.contains(u"AGE"_s));
+    // Dark matter, a SubFind catalogue, another format, nothing known.
+    QVERIFY(!profiles::starFormationAvailability(u"gadget"_s, gasPath, component(1, { u"age"_s }))
+                     .available);
+    QVERIFY(!profiles::starFormationAvailability(
+                     u"gadget"_s, gasPath, component(0, { u"sfr"_s }, u"subfind"_s))
+                     .available);
+    QVERIFY(!profiles::starFormationAvailability(u"vbt"_s, gasPath, component(0, { u"sfr"_s }))
+                     .available);
+    QVERIFY(!profiles::starFormationAvailability(u"gadget"_s, QString(), {}).available);
+    // A snapshot opened from a plain file path cannot name its other type.
+    QVERIFY(!profiles::starFormationAvailability(u"gadget"_s, u"/data/snap_148.hdf5"_s,
+                                                 component(0, { u"sfr"_s }))
+                     .available);
+}
+
+void TestParticleProfiles::aStarFormationRequestIsRefusedBeforeItGoesOut()
+{
+    profiles::StarFormationRequest req;
+    req.gasDatasetId = u"g"_s;
+    req.centre.mode = profiles::CentreMode::Target;
+    req.centre.targetDatasetId = u"sub1"_s;
+    req.centre.targetRow = 0;
+    req.aperture = 30.0;
+    QVERIFY(profiles::starFormationRefusal(req).isEmpty());
+    // No centre is searched for an aperture.
+    auto bad = req;
+    bad.centre = profiles::CentreChoice{};
+    QVERIFY(!profiles::starFormationRefusal(bad).isEmpty());
+    bad = req;
+    bad.aperture = 0.0;
+    QVERIFY(profiles::starFormationRefusal(bad).contains(u"aperture"_s));
+    bad = req;
+    bad.binWidthMyr = -1.0;
+    QVERIFY(profiles::starFormationRefusal(bad).contains(u"bin width"_s));
+    // R_200 of a point is nobody's R_200.
+    bad = req;
+    bad.centre.mode = profiles::CentreMode::Point;
+    bad.centre.point = { 1.0, 2.0, 3.0 };
+    bad.radiusUnit = u"r200"_s;
+    QVERIFY(!profiles::starFormationRefusal(bad).isEmpty());
+    bad.radiusReference = 50.0;   // unless the length is given
+    QVERIFY(profiles::starFormationRefusal(bad).isEmpty());
+    const QJsonObject body = profiles::starFormationBody(bad);
+    QCOMPARE(body.value(u"radius_reference"_s).toDouble(), 50.0);
+    QCOMPARE(body.value(u"centre"_s).toObject().value(u"mode"_s).toString(), u"point"_s);
 }

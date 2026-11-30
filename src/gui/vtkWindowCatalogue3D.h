@@ -33,10 +33,12 @@
 #include <QPointer>
 #include <QStringList>
 #include <array>
+#include <functional>
 #include <optional>
 
 #include <vector>
 
+class SimulationDiagnosticsDialog;
 class WorkspaceChrome;
 class PaneToolbar;
 
@@ -431,6 +433,25 @@ private:
     /// The SubFind group or subhalo selected in a catalogue window of the
     /// same backend session, as a profile centre; none when there is none.
     std::optional<visivo::profiles::CentreChoice> subfindTargetInSession() const;
+    /// The row @p entry of this SubFind catalogue as a profile centre, with the
+    /// columns of the catalogue (which radii it can give).
+    visivo::profiles::CentreChoice centreChoiceOf(const Catalogue3DEntry &entry) const;
+    /// The object selected in THIS window as a centre (none when this is no
+    /// SubFind catalogue or nothing is selected): "Profiles of this object".
+    std::optional<visivo::profiles::CentreChoice> selectedSubfindObject() const;
+    /// The dataset of another open table of the same snapshot and backend
+    /// session holding the particles of Gadget @p type, empty when none is open.
+    QString openParticleDatasetInSession(int type) const;
+    /// The open gas of the snapshot this SubFind catalogue belongs to, for the
+    /// profiles and star formation of its object; null with @p why when there is none.
+    vtkWindowCatalogue3D *gasWindowOfSnapshot(QString *why) const;
+    /// The Selection Diagnostics dialog of this table (not shown); @p target
+    /// replaces the SubFind target of the session as the centre when given.
+    SimulationDiagnosticsDialog *createDiagnosticsDialog(
+            std::function<std::optional<visivo::profiles::CentreChoice>()> target = {});
+    /// "Profiles of this object" / "Star formation of this object" from this
+    /// SubFind catalogue: the dialog of its gas, with the selected object as the centre.
+    void openObjectDialog(bool starFormation);
     /// The same object as a group or subhalo of its catalogue, to copy its
     /// particles out of the snapshot (#601).
     std::optional<visivo::crop::Object> subfindObjectInSession() const;
