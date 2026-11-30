@@ -1209,15 +1209,23 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             const visivo::profiles::GasPhasePreset gasPreset =
                     visivo::profiles::gasPhasePreset(this->m_tableFormat, this->m_componentMetadata);
             const bool gasPhaseReady = gasPreset.available && !this->remoteDatasetId.isEmpty();
-            actionGasPhase->setEnabled(gasPhaseReady);
-            actionGasPhase->setToolTip(
+            // Not greyed when it cannot run: a native macOS menu shows no
+            // tooltip, so a click says why instead (as Smoothed Slice / Cube).
+            const QString gasPhaseTip =
                     gasPhaseReady
                             ? u"Density (n_H, or the overdensity) against temperature of all the "
                               u"gas of this snapshot, weighted by mass, with mass-fraction "
                               u"contours; exports PNG, PDF, FITS and CSV."_s
                             : gasPreset.available ? u"Needs the table opened on the backend."_s
-                                                  : gasPreset.unavailableReason);
-            QObject::connect(actionGasPhase, &QAction::triggered, this, [this, gasPreset]() {
+                                                  : gasPreset.unavailableReason;
+            actionGasPhase->setToolTip(gasPhaseTip);
+            actionGasPhase->setStatusTip(gasPhaseTip);
+            QObject::connect(actionGasPhase, &QAction::triggered, this,
+                             [this, gasPreset, gasPhaseReady, gasPhaseTip]() {
+                if (!gasPhaseReady) {
+                    QMessageBox::information(this, u"Phase Diagram (all gas)"_s, gasPhaseTip);
+                    return;
+                }
                 // No filters and no follower of this window's: all the gas.
                 auto *dialog = new SimulationDiagnosticsDialog(
                         this->backendUrl, this->backendToken, this->remoteSessionId,

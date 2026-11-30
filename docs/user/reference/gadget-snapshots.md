@@ -104,9 +104,9 @@ from either place:
 - In the Data Hub, the **ρ–T** button on a recent gas entry (*snapshot · gas*).
   Nothing is opened in a 3-D window. The backend keeps the gas registered only
   while the diagram window is open, and releases it when the window closes.
-- In the gas window, *Tools ▸ Phase Diagram (all gas)…*. It is grey, with the
-  reason in its tooltip, for any other component, a SubFind catalogue, or gas
-  without an internal energy (no temperature).
+- In the gas window, *Tools ▸ Phase Diagram (all gas)…*. For any other component,
+  a SubFind catalogue, or gas without an internal energy (no temperature), it
+  opens a message that says why instead of the diagram.
 
 The dialog opens on the *Phase diagram* tab and computes at once. *Density*
 chooses n_H (hydrogen number density, cm⁻³ physical) or the overdensity
