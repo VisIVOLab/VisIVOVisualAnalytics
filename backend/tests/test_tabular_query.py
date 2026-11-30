@@ -670,3 +670,26 @@ def test_particle_matcher_bounds_and_mixed_lists():
     assert list(_particle_matcher(Component(), [flt("id", "<", str(2 ** 64))])(0, 4)) == [0, 1, 2, 3]
     assert list(_particle_matcher(
         Component(), [flt("id", "in", f"{2 ** 53 + 1}, -1")])(0, 4)) == [2]
+
+
+def test_decimal_filter_values_keep_integer_precision():
+    """'…993.0' is that ID and '…992.5' none, past 2**53 (#395 review)."""
+    import numpy as np
+    from app.dependencies import _number_isin, _number_mask
+    ids = np.array([2**53, 2**53 + 1], dtype=np.uint64)
+    assert _number_mask(ids, "=", "9007199254740993.0").tolist() == [False, True]
+    assert _number_mask(ids, "=", "9007199254740992.5").tolist() == [False, False]
+    assert _number_isin(ids, ["9007199254740992.5"]).tolist() == [False, False]
+    assert _number_isin(ids, ["9007199254740993.0"]).tolist() == [False, True]
+
+
+def test_a_non_whole_bound_on_an_integer_column_uses_the_next_integer():
+    import numpy as np
+    from app.dependencies import _number_mask
+    ids = np.array([2**53, 2**53 + 1], dtype=np.uint64)
+    assert _number_mask(ids, "<", "9007199254740992.5").tolist() == [True, False]
+    assert _number_mask(ids, ">", "9007199254740992.5").tolist() == [False, True]
+    assert _number_mask(ids, "!=", "9007199254740992.5").tolist() == [True, True]
+    small = np.array([1, 2, 3], dtype=np.int64)
+    assert _number_mask(small, ">=", "2.5").tolist() == [False, False, True]
+    assert _number_mask(small, "<=", "2.5").tolist() == [True, True, False]

@@ -828,14 +828,20 @@ def _take_rows(df, rows):
 
 def _whole_number(text):
     """The integer a filter value states, or None when it is not a whole number
-    ('2.0' is one; 'nan', '1e400' and '2.5' are not)."""
+    ('2.0' and '1e3' are; 'nan', 'inf' and '2.5' are not)."""
     text = str(text).strip()
     try:
         return int(text)
     except ValueError:
         pass
-    value = float(text)   # ValueError: not a number at all
-    if _math.isfinite(value) and value == _math.floor(value):
+    # Exact, not through a float: '9007199254740993.0' is that integer, and
+    # '9007199254740992.5' is not a whole number at all.
+    from decimal import Decimal, InvalidOperation  # noqa: PLC0415
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise ValueError(f"not a number: {text!r}") from None
+    if value.is_finite() and value == value.to_integral_value():
         return int(value)
     return None
 
@@ -868,6 +874,21 @@ def _number_mask(col, op, text):
             result = {"=": False, "!=": True, ">": not above, ">=": not above,
                       "<": above, "<=": above}[op]
             return np.full(arr.shape, result, dtype=bool)
+        # A finite value between two integers: no row equals it, and the
+        # order is the integer next to it, so no float rounds it onto an ID.
+        from decimal import Decimal, InvalidOperation  # noqa: PLC0415
+        import math  # noqa: PLC0415
+        try:
+            exact = Decimal(str(text).strip())
+        except InvalidOperation:
+            raise ValueError(f"not a number: {text!r}") from None
+        if exact.is_finite():
+            arr = np.asarray(col)
+            if op in ("=", "!="):
+                return np.full(arr.shape, op == "!=", dtype=bool)
+            bound = math.floor(exact) if op in ("<", "<=") else math.ceil(exact)
+            # col < 2.5 is col <= 2, col > 2.5 is col >= 3 (and the same for <=, >=).
+            return _number_mask(col, "<=" if op in ("<", "<=") else ">=", str(bound))
     return _COMPARE[op](col, float(text))
 
 
