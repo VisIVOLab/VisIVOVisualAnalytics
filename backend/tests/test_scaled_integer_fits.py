@@ -474,3 +474,31 @@ def test_mapped_cube_fallback_reads_scaled_files(scaled):
     st = os.stat(path)
     cube = _mapped_cube(path, 0, (st.st_size, st.st_mtime_ns))
     _same(cube[2:6], _reference(path)[2:6])
+
+
+def test_the_moment_fallback_scales_only_the_block_asked_for(tmp_path, counted):
+    """_FitsCubeSource reading through the memory map (a key that is not a
+    unit-step box): the block is scaled, not the channel range."""
+    from app.compute.moment import _FitsCubeSource
+
+    raw = _stored((NZ, NY, NX), np.int16, blank=BLANK16)
+    path = _scaled_file(tmp_path / "c.fits", raw, bscale=0.5, bzero=2.0, blank=BLANK16)
+    st = Path(path).stat()
+    source = _FitsCubeSource(path, 0, 0, (NZ, NY, NX), np.float32)
+    source.signature = (st.st_size, st.st_mtime_ns)
+    counted.clear()
+    block = source[np.s_[2:8:2, 3:9, 4:10]]        # a stepped key: the fallback
+    assert block.shape == (3, 6, 6)
+    assert sum(counted) <= block.size
+    _same(block, _reference(path)[2:8:2, 3:9, 4:10])
+
+
+def test_array_at_the_requested_precision(tmp_path):
+    """int32 16777216 with BZERO=1 is 16777217 as float64 (float32 cannot say it)."""
+    raw = np.array([[[16777216, 16777215, -2147483648]]], dtype=np.int32)
+    path = _scaled_file(tmp_path / "p.fits", raw, bscale=1, bzero=1, blank=-2147483648)
+    with image_data(path) as (_hdul, data):
+        wide = np.asarray(data, dtype=np.float64)
+        assert wide[0, 0, 0] == 16777217.0 and wide[0, 0, 1] == 16777216.0
+        assert np.isnan(wide[0, 0, 2])
+        assert np.asarray(data).dtype == np.float32

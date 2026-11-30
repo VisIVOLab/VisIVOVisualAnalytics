@@ -16,7 +16,7 @@ import numpy as np
 from ..fits_dataset import (  # noqa: F401
     UNKNOWN_INTENSITY_UNIT, USER_BEAM_NOTE, ScientificFitsDataset,
     copy_intensity_provenance,
-    image_hdu_index,
+    image_hdu_index, lazy_index,
 )
 from .abort import check_abort
 from ._common import (  # noqa: F401
@@ -197,7 +197,8 @@ class _FitsCubeSource:
                 block = block.astype(self.dtype)
             return block if (x0, x1) == (0, self.shape[2]) else np.array(block[:, :, x0:x1])
         cube = _mapped_cube(self.path, self.hdu_index, self.signature)
-        view = cube[self.z0 : self.z0 + self.shape[0]]
+        # lazy_index: a ScaledArray scales only the block asked for, not the range.
+        view = lazy_index(cube, slice(self.z0, self.z0 + self.shape[0]))
         return np.array(view[key])   # a copy of this block only
 
 

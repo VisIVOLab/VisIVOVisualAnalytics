@@ -383,8 +383,9 @@ class ScaledArray:
         return apply_scaling(self.raw[index], self.scaling, self.dtype)
 
     def __array__(self, dtype=None, copy=None):
-        out = apply_scaling(self.raw, self.scaling, self.dtype)
-        return out if dtype is None else out.astype(dtype, copy=False)
+        # The dtype asked for goes straight to the scaling: through float32
+        # first, 16777217 would come back as 16777216 in float64.
+        return apply_scaling(self.raw, self.scaling, self.dtype if dtype is None else dtype)
 
     def view(self, index) -> "ScaledArray":
         """The part of the array ``index`` (a basic index) selects, still
