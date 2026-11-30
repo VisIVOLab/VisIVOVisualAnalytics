@@ -1,12 +1,15 @@
 #include "SimulationDiagnosticsDialog.h"
 
+#include "CatalogueFormat.h"
 #include "CatalogueSelectionState.h"
 #include "app/BackendTaskFollow.h"
+#include "app/SnapshotState.h"
 #include "app/TaskQuitDrain.h"
 
 #include "qcustomplot.h"
 #include "theme/VisivoTheme.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -112,6 +115,15 @@ SimulationDiagnosticsDialog::SimulationDiagnosticsDialog(
     m_run->setToolTip(u"Compute the current tab over the complete selected population."_s);
     QObject::connect(m_run, &QPushButton::clicked, this, &SimulationDiagnosticsDialog::run);
     runRow->addWidget(m_run);
+    // A running simulation writes new snapshots (#601): the same check, on the newest one.
+    m_rerun = new QPushButton(u"Run again on newest snapshot"_s, this);
+    m_rerun->setToolTip(
+            u"Run the last computation of this tab again, unchanged, on the newest complete "
+            u"snapshot of this simulation's series: same fields, weights, centre mode and "
+            u"binning. The snapshot is opened on the backend and this window then works on it."_s);
+    QObject::connect(m_rerun, &QPushButton::clicked, this,
+                     &SimulationDiagnosticsDialog::rerunOnNewest);
+    runRow->addWidget(m_rerun);
     // Passes over every particle of a large snapshot take minutes: a backend
     // task, whose progress the bar shows and which Cancel stops.
     m_progress = new QProgressBar(this);
@@ -489,9 +501,7 @@ void SimulationDiagnosticsDialog::setGasPhasePreset(const profiles::GasPhasePres
 {
     m_snapshotName = snapshotName;
     this->setWindowTitle(u"Phase diagram of all gas: %1"_s.arg(snapshotName));
-    m_population->setText(
-            u"Population: all the gas particles of %1, read from the snapshot's files"_s.arg(
-                    snapshotName));
+    this->showGasPopulation();
     m_gasDensity->addItem(u"n_H, hydrogen number density [cm⁻³, physical]"_s, u"n_h"_s);
     m_gasDensity->addItem(u"Overdensity ρ / ⟨ρ_b⟩"_s, u"overdensity"_s);
     if (!preset.overdensityAvailable) {
@@ -607,8 +617,9 @@ std::optional<profiles::CentreChoice> SimulationDiagnosticsDialog::chosenCentre(
 
 void SimulationDiagnosticsDialog::updatePopulation()
 {
+    const QString snapshot = m_snapshotNote.isEmpty() ? QString() : m_snapshotNote + u"\n"_s;
     if (m_filters.empty()) {
-        m_population->setText(u"Population: complete dataset"_s);
+        m_population->setText(snapshot + u"Population: complete dataset"_s);
         return;
     }
     QStringList regions;
@@ -619,7 +630,15 @@ void SimulationDiagnosticsDialog::updatePopulation()
                    u"dataset"_s.arg(m_filters.size());
     if (!regions.isEmpty())
         text += u" (regions: %1)"_s.arg(regions.join(u", "_s));
-    m_population->setText(text);
+    m_population->setText(snapshot + text);
+}
+
+void SimulationDiagnosticsDialog::showGasPopulation()
+{
+    m_population->setText(
+            (m_snapshotNote.isEmpty() ? QString() : m_snapshotNote + u"\n"_s)
+            + u"Population: all the gas particles of %1, read from the snapshot's files"_s.arg(
+                      m_snapshotName));
 }
 
 SimulationDiagnosticsDialog::~SimulationDiagnosticsDialog()
@@ -785,6 +804,7 @@ void SimulationDiagnosticsDialog::clearAllResults()
 
 void SimulationDiagnosticsDialog::updateSaveButtons()
 {
+    this->updateRerunButton();
     const Kind kind = currentKind();
     const bool has = kind == Kind::Histogram ? m_hasHistogram
             : kind == Kind::Profile          ? m_hasProfile
@@ -811,6 +831,167 @@ void SimulationDiagnosticsDialog::updateSaveButtons()
                           u"provenance), kept in its Workspace Exports, and copy it to a "
                           u"file. Asked once: a second Save copies the same file."_s);
     }
+}
+
+void SimulationDiagnosticsDialog::updateRerunButton()
+{
+    if (!m_rerun)
+        return;
+    const bool has = m_lastJob[static_cast<std::size_t>(currentKind())].has_value();
+    m_rerun->setEnabled(has && !m_running && !m_inFlight && !m_findingNewest);
+}
+
+void SimulationDiagnosticsDialog::rerunOnNewest()
+{
+    const Kind kind = currentKind();
+    if (!m_lastJob[static_cast<std::size_t>(kind)] || m_running || m_inFlight || m_findingNewest)
+        return;
+    // The request as it is now: a run started during the lookup does not replace it.
+    const Job last = *m_lastJob[static_cast<std::size_t>(kind)];
+    // A SubFind target is the row of one snapshot's catalogue: not carried over.
+    const std::optional<profiles::CentreChoice> centre =
+            kind == Kind::Profile ? std::optional<profiles::CentreChoice>(last.profile.centre)
+                                  : last.phase.centre;
+    if (kind == Kind::Profile || kind == Kind::Phase) {
+        const QString refusal = profiles::rerunRefusal(centre);
+        if (!refusal.isEmpty()) {
+            summaryOf(kind)->setText(refusal);
+            return;
+        }
+    }
+
+    struct Found
+    {
+        QString error;
+        bool already{ false };
+        QString datasetId, sessionId, name, previousName;
+    };
+    m_findingNewest = true;
+    this->updateRerunButton();
+    summaryOf(kind)->setText(u"Looking for the newest complete snapshot of the series…"_s);
+    // Not a child of the dialog: one closed during the lookup must still close
+    // the dataset the worker opened.
+    auto *watcher = new QFutureWatcher<Found>();
+    const QPointer<SimulationDiagnosticsDialog> self(this);
+    const QString url = m_backendUrl, token = m_backendToken, session = m_sessionId;
+    QObject::connect(watcher, &QFutureWatcherBase::finished, qApp,
+                     [self, watcher, kind, last, url, token, session]() {
+        watcher->deleteLater();
+        const Found found = watcher->result();
+        if (!self) {
+            if (!found.datasetId.isEmpty())
+                closeDatasetInBackground(url, token,
+                                         found.sessionId.isEmpty() ? session : found.sessionId,
+                                         found.datasetId);
+            return;
+        }
+        self->m_findingNewest = false;
+        self->updateRerunButton();
+        if (!found.error.isEmpty()) {
+            self->summaryOf(kind)->setText(found.error);
+            return;
+        }
+        if (found.already) {
+            self->summaryOf(kind)->setText(
+                    u"This is already the newest complete snapshot of the series (%1)."_s.arg(
+                            found.name));
+            return;
+        }
+        // The dialog moves to the snapshot it opened: its controls, filters and
+        // the last request stay, the dataset they act on is the new one.
+        if (self->m_ownsDataset)
+            closeDatasetInBackground(self->m_backendUrl, self->m_backendToken, self->m_sessionId,
+                                     self->m_datasetId, self->m_future);
+        self->m_datasetId = found.datasetId;
+        if (!found.sessionId.isEmpty())
+            self->m_sessionId = found.sessionId;
+        self->m_ownsDataset = true;
+        self->m_snapshotName = found.name;
+        QString note = u"Snapshot %1, the newest complete of the series (it was %2)."_s.arg(
+                found.name, found.previousName);
+        const QString centreNote = kind == Kind::Profile
+                ? profiles::rerunCentreNote(
+                        std::optional<profiles::CentreChoice>(last.profile.centre))
+                : kind == Kind::Phase ? profiles::rerunCentreNote(last.phase.centre)
+                                      : QString();
+        if (!centreNote.isEmpty())
+            note += u" "_s + centreNote;
+        self->m_snapshotNote = note;
+        // What was on show belongs to the snapshot left behind.
+        self->clearAllResults();
+        if (self->m_gasRow && self->m_gasRow->isVisibleTo(self)) {
+            self->setWindowTitle(u"Phase diagram of all gas: %1"_s.arg(found.name));
+            self->showGasPopulation();
+        } else {
+            self->updatePopulation();
+        }
+        Job again = last;
+        again.exportPath.clear();
+        again.histogram.datasetId = self->m_datasetId;
+        again.profile = profiles::onDataset(again.profile, self->m_datasetId);
+        again.phase = profiles::onDataset(again.phase, self->m_datasetId);
+        self->start(again);
+    });
+    watcher->setFuture(QtConcurrent::run(
+            [url = m_backendUrl, token = m_backendToken, session = m_sessionId,
+             dataset = m_datasetId]() {
+                Found found;
+                BackendClient client(url, token);
+                client.setSessionId(session);
+                const BackendPointSeriesResult series = client.requestPointSeries(dataset, true);
+                if (!series.valid) {
+                    found.error = series.error.isEmpty()
+                            ? u"The backend could not list the snapshots of this series."_s
+                            : series.error;
+                    return found;
+                }
+                if (series.states.isEmpty()) {
+                    found.error = u"This backend does not say whether the snapshots of a series "
+                                  u"are complete: update it to run on the newest one."_s;
+                    return found;
+                }
+                const int newest = series.newestComplete;
+                if (newest < 0) {
+                    found.error = u"No complete snapshot was found in the series."_s;
+                    return found;
+                }
+                const auto labelOf = [&series](int k) {
+                    return visivo::snapshot::outputLabel(series.paths.value(k),
+                                                         series.numbers.value(k));
+                };
+                found.name = labelOf(newest);
+                found.previousName = labelOf(series.index);
+                if (newest == series.index) {
+                    found.already = true;
+                    return found;
+                }
+                if (newest < series.index) {
+                    found.error = u"The snapshot open (%1) is newer than the newest complete one "
+                                  u"(%2): it was still being written when it was opened."_s.arg(
+                            found.previousName, found.name);
+                    return found;
+                }
+                // Newer than the open one, but without this particle type (an early
+                // output with no stars yet) or one that does not open.
+                if (visivo::snapshot::newestOffer(newest, series.index, series.available,
+                                                  series.states)
+                    != newest) {
+                    found.error = u"The newest complete snapshot (%1) cannot be opened with "
+                                  u"this particle type."_s.arg(found.name);
+                    return found;
+                }
+                const QString path = series.paths.at(newest);
+                const BackendCatalogueInfo opened =
+                        client.openCatalogue(path, visivo::catalogueFormatForPath(path));
+                if (!opened.valid) {
+                    found.error = u"The newest snapshot (%1) could not be opened: %2"_s.arg(
+                            found.name, opened.error);
+                    return found;
+                }
+                found.datasetId = opened.datasetId;
+                found.sessionId = opened.sessionId;
+                return found;
+            }));
 }
 
 void SimulationDiagnosticsDialog::run()
@@ -896,6 +1077,10 @@ std::optional<SimulationDiagnosticsDialog::Job> SimulationDiagnosticsDialog::bui
 
 void SimulationDiagnosticsDialog::runKind(Kind kind)
 {
+    // A rerun on the newest snapshot is on its way: a run now would act on the
+    // dataset about to be left.
+    if (m_findingNewest)
+        return;
     // Validated and built now, from the controls as they are: a run that
     // has to wait for the previous one goes out as it was asked.
     const std::optional<Job> job = this->buildJob(kind);
@@ -934,6 +1119,9 @@ void SimulationDiagnosticsDialog::start(const Job &job)
     m_running = true;
     m_runningKind = job.kind;
     m_runningExportOnly = !job.exportPath.isEmpty();
+    // A Save FITS is not a run to repeat on another snapshot.
+    if (!m_runningExportOnly)
+        m_lastJob[static_cast<std::size_t>(job.kind)] = job;
     m_inFlight = true;
     this->updateSaveButtons();
     m_control = std::make_shared<visivo::BackendTaskControl>();

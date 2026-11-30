@@ -7,6 +7,8 @@
 #include "app/BackendTaskFollow.h"
 #include "app/ParticleProfiles.h"
 #include "app/ParticleSmooth.h"
+#include "app/SnapshotCrop.h"
+#include "app/SnapshotState.h"
 
 #include <QFutureWatcher>
 #include <QJsonArray>
@@ -1086,4 +1088,213 @@ void TestParticleProfiles::aSmoothedCubeIsPlannedAndAnOlderBackendIsToldToUpdate
     });
     QVERIFY(!run.valid);
     QVERIFY2(run.error.contains(u"update"_s), qPrintable(run.error));
+}
+
+// ── A simulation that is still running (issue #601) ─────────────────────────
+
+void TestParticleProfiles::aSeriesPollAsksForTheStateOfTheNewestOutputs()
+{
+    const QJsonArray paths{ u"/run/snap_009.0.hdf5::gadget-type=0"_s,
+                            u"/run/snap_010.0.hdf5::gadget-type=0"_s,
+                            u"/run/snap_011.0.hdf5::gadget-type=0"_s };
+    const QJsonObject beingWritten{ { u"state"_s, u"being_written"_s },
+                                    { u"reason"_s, u"12 of 16 files written"_s },
+                                    { u"files"_s, 12 }, { u"files_expected"_s, 16 },
+                                    { u"age_s"_s, 3.0 } };
+    const QJsonObject whole{ { u"state"_s, u"complete"_s }, { u"files"_s, 16 },
+                             { u"files_expected"_s, 16 }, { u"age_s"_s, 600.0 } };
+    const QJsonObject answer{
+        { u"valid"_s, true }, { u"paths"_s, paths }, { u"numbers"_s, QJsonArray{ 9, 10, 11 } },
+        { u"available"_s, QJsonArray{ true, true, true } }, { u"index"_s, 0 }, { u"count"_s, 3 },
+        { u"states"_s, QJsonArray{ whole, whole, beingWritten } },
+        { u"newest_complete"_s, 1 }, { u"polled"_s, 1.7e9 } };
+    MockBackend backend([answer](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/points/series")
+            return { 200, answer };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    const QString url = backend.url();
+    const BackendPointSeriesResult polled = follow<BackendPointSeriesResult>(
+            [url]() { return BackendClient(url).requestPointSeries(u"d1"_s, true, 8); });
+    QVERIFY2(polled.valid, qPrintable(polled.error));
+    const QJsonObject body = backend.bodyOf("/v1/points/series");
+    QVERIFY(body.value(u"state"_s).toBool());
+    QCOMPARE(body.value(u"state_tail"_s).toInt(), 8);
+    QCOMPARE(polled.states.size(), 3);
+    QCOMPARE(polled.states.at(2).condition, visivo::snapshot::Condition::BeingWritten);
+    QCOMPARE(polled.states.at(2).files, 12);
+    QCOMPARE(polled.newestComplete, 1);
+    // The open one is the oldest: the offer is the newest whole one, not the one being written.
+    QCOMPARE(visivo::snapshot::newestOffer(polled.newestComplete, polled.index, polled.available,
+                                           polled.states),
+             1);
+    QCOMPARE(visivo::snapshot::effectiveAvailability(polled.available, polled.states, 3),
+             (QVector<bool>{ true, true, false }));
+
+    // Without the state, the request is the one older clients send.
+    const BackendPointSeriesResult plain = follow<BackendPointSeriesResult>(
+            [url]() { return BackendClient(url).requestPointSeries(u"d1"_s); });
+    QVERIFY(plain.valid);
+    QCOMPARE(backend.requests.last().body.value(u"state"_s).toBool(), false);
+    QVERIFY(!backend.requests.last().body.contains(u"state_tail"_s));
+}
+
+void TestParticleProfiles::aSnapshotBeingWrittenIsAnsweredAsASentenceNotAsJson()
+{
+    MockBackend backend([](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/catalogue/open")
+            return { 409,
+                     QJsonObject{ { u"error"_s,
+                                    u"The snapshot is being written (12 of 16 files written; "
+                                    u"missing snap_012.12.hdf5); open it again when the run has "
+                                    u"finished writing it."_s },
+                                  { u"error_code"_s, u"snapshot_being_written"_s },
+                                  { u"state"_s, u"being_written"_s } } };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    const QString url = backend.url();
+    const BackendCatalogueInfo opened = follow<BackendCatalogueInfo>([url]() {
+        return BackendClient(url).openCatalogue(u"/run/snap_012.0.hdf5"_s, u"gadget"_s);
+    });
+    QVERIFY(!opened.valid);
+    QVERIFY2(opened.error.startsWith(u"The snapshot is still being written (12 of 16 files "_s),
+             qPrintable(opened.error));
+    QVERIFY(opened.error.contains(u"try again when the run has finished writing it"_s));
+    QVERIFY(!opened.error.contains(u"error_code"_s));
+    QVERIFY(visivo::snapshot::isBeingWrittenMessage(opened.error));
+}
+
+void TestParticleProfiles::aRerunKeepsTheRequestOnAnotherDataset()
+{
+    profiles::ProfileRequest profile;
+    profile.datasetId = u"snap_010"_s;
+    profile.bins = 48;
+    profile.rMin = 2.0;
+    profile.rMax = 300.0;
+    profile.columns = { u"temperature"_s, u"rho"_s };
+    profile.geometry = profiles::Geometry::Cylindrical;
+    profile.zMin = -5.0;
+    profile.zMax = 5.0;
+    profile.axis = std::array<double, 3>{ 0.0, 0.0, 1.0 };
+    profile.centre.mode = profiles::CentreMode::Point;
+    profile.centre.point = { 1.0, 2.0, 3.0 };
+    const profiles::ProfileRequest again = profiles::onDataset(profile, u"snap_011"_s);
+    QCOMPARE(again.datasetId, u"snap_011"_s);
+    // Everything else is as it was: the same body.
+    QJsonObject before{ { u"dataset_id"_s, u"x"_s } };
+    QJsonObject after = before;
+    profiles::addProfileFields(before, profile);
+    profiles::addProfileFields(after, again);
+    QCOMPARE(after, before);
+    QCOMPARE(again.bins, 48);
+    QCOMPARE(again.columns, profile.columns);
+    QCOMPARE(profile.datasetId, u"snap_010"_s);   // the original is untouched
+
+    const profiles::PhaseRequest phase = profiles::gasPhaseRequest(u"snap_010"_s, false);
+    const profiles::PhaseRequest phaseAgain = profiles::onDataset(phase, u"snap_011"_s);
+    QCOMPARE(phaseAgain.datasetId, u"snap_011"_s);
+    QCOMPARE(phaseAgain.x.field, phase.x.field);
+    QCOMPARE(phaseAgain.x.bins, phase.x.bins);
+    QCOMPARE(phaseAgain.weightField, phase.weightField);
+    QCOMPARE(phaseAgain.y.log, phase.y.log);
+
+    // A point is the same point; the shrinking sphere finds its own centre.
+    QVERIFY(profiles::rerunRefusal(profile.centre).isEmpty());
+    QVERIFY(profiles::rerunCentreNote(profile.centre).contains(u"same point"_s));
+    const profiles::CentreChoice sphere;
+    QVERIFY(profiles::rerunRefusal(sphere).isEmpty());
+    QVERIFY(profiles::rerunCentreNote(sphere).isEmpty());
+    // A phase diagram with no radial axis has no centre at all.
+    QVERIFY(profiles::rerunRefusal(std::nullopt).isEmpty());
+}
+
+void TestParticleProfiles::aSubFindCentreIsNotCarriedToAnotherOutput()
+{
+    profiles::CentreChoice target;
+    target.mode = profiles::CentreMode::Target;
+    target.targetDatasetId = u"fof_subhalo_tab_010"_s;
+    target.targetRow = 12;
+    const QString why = profiles::rerunRefusal(target);
+    QVERIFY(!why.isEmpty());
+    QVERIFY(why.contains(u"SubFind"_s));
+    QVERIFY(why.contains(u"shrinking sphere"_s));
+}
+
+void TestParticleProfiles::aSnapshotCropRunsAsATaskAndBringsItsPlanAndFile()
+{
+    const QJsonObject gas{ { u"name"_s, u"gas"_s }, { u"source_rows"_s, 1000 },
+                           { u"rows"_s, 100 }, { u"bytes"_s, 2097152 } };
+    const QJsonObject answer{
+        { u"valid"_s, true }, { u"error"_s, u""_s }, { u"error_code"_s, u""_s },
+        { u"workspace_filename"_s, u"halo12_crop.hdf5"_s }, { u"bytes_written"_s, 2097152 },
+        { u"plan"_s, QJsonObject{ { u"rows"_s, 100 }, { u"bytes"_s, 2097152 },
+                                  { u"max_bytes"_s, 2147483648.0 }, { u"exceeds_limit"_s, false },
+                                  { u"types"_s, QJsonObject{ { u"0"_s, gas } } } } } };
+    MockBackend backend([answer](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/tasks/snapshot_crop")
+            return { 200, kCreated };
+        if (r.method == "GET" && r.path == "/v1/tasks/t1")
+            return { 200, taskStatus(u"completed"_s, 1.0, answer) };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    visivo::crop::Request req;
+    req.datasetId = u"d1"_s;
+    req.object = visivo::crop::Object{ u"subhalo"_s, 12, QString(), u"subhalo 12"_s };
+    req.types = { 0 };
+    req.maxBytes = visivo::crop::limitBytes(2.0);
+    visivo::BackendTaskControl control;
+    const QString url = backend.url();
+    const visivo::crop::Result r = follow<visivo::crop::Result>([url, req, &control]() {
+        return BackendClient(url).snapshotCropFollowingTask(req, oneFilter(), &control);
+    });
+    QVERIFY2(r.valid, qPrintable(r.error));
+    QVERIFY(r.written());
+    QCOMPARE(r.workspaceFilename, u"halo12_crop.hdf5"_s);
+    QCOMPARE(r.plan.rows, qint64(100));
+    QCOMPARE(r.plan.types.value(0).name, u"gas"_s);
+    const QJsonObject body = backend.bodyOf("/v1/tasks/snapshot_crop");
+    QCOMPARE(body.value(u"dataset_id"_s).toString(), u"d1"_s);
+    // The tabular query's own paging never reaches the crop.
+    QVERIFY(!body.contains(u"limit"_s));
+    QVERIFY(!body.contains(u"offset"_s));
+    QCOMPARE(body.value(u"filters"_s).toArray().size(), 1);
+    QCOMPARE(body.value(u"object"_s).toObject().value(u"index"_s).toInt(), 12);
+    QCOMPARE(body.value(u"types"_s).toArray(), (QJsonArray{ 0 }));
+    QVERIFY(!body.value(u"plan_only"_s).toBool());
+}
+
+void TestParticleProfiles::aCropTooLargeKeepsItsPlanAndIsWorded()
+{
+    const QJsonObject answer{
+        { u"valid"_s, false }, { u"error"_s, u"The copy would hold 9 GiB"_s },
+        { u"error_code"_s, u"too_large"_s },
+        { u"plan"_s, QJsonObject{ { u"rows"_s, 90000000 }, { u"bytes"_s, 9663676416.0 },
+                                  { u"max_bytes"_s, 2147483648.0 },
+                                  { u"exceeds_limit"_s, true } } } };
+    MockBackend backend([answer](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/tasks/snapshot_crop")
+            return { 200, kCreated };
+        if (r.method == "GET" && r.path == "/v1/tasks/t1")
+            return { 200, taskStatus(u"completed"_s, 1.0, answer) };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    visivo::crop::Request req;
+    req.datasetId = u"d1"_s;
+    req.planOnly = true;
+    visivo::BackendTaskControl control;
+    const QString url = backend.url();
+    const visivo::crop::Result r = follow<visivo::crop::Result>([url, req, &control]() {
+        return BackendClient(url).snapshotCropFollowingTask(req, {}, &control);
+    });
+    QVERIFY(!r.valid);
+    QVERIFY(r.tooLarge());
+    QCOMPARE(r.plan.bytes, qint64(9663676416));
+    QVERIFY(r.plan.exceedsLimit);
+    const QString text = visivo::crop::refusalText(r);
+    QVERIFY2(text.contains(u"9.00 GiB against 2.00 GiB"_s), qPrintable(text));
+    QVERIFY(backend.bodyOf("/v1/tasks/snapshot_crop").value(u"plan_only"_s).toBool());
 }

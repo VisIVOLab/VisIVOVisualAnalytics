@@ -116,6 +116,7 @@
 #include "TestDiagnosticsTask.h"
 #include "TestParticleProfiles.h"
 #include "TestParticleSmooth.h"
+#include "TestSnapshotState.h"
 #include "TestParticleTableRule.h"
 #include "TestPointTableDisplay.h"
 #include "TestSamp.h"
@@ -240,6 +241,7 @@ int main(int argc, char *argv[])
     { TestDiagnosticsTask t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleProfiles t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleSmooth t; status |= QTest::qExec(&t, argc, argv); }
+    { TestSnapshotState t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleTableRule t; status |= QTest::qExec(&t, argc, argv); }
     { TestPointTableDisplay t; status |= QTest::qExec(&t, argc, argv); }
     { TestSamp             t; status |= QTest::qExec(&t, argc, argv); }

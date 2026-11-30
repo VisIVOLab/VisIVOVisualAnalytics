@@ -133,6 +133,14 @@ private:
     void clearAllResults();
     void updatePopulation();
     void updateSaveButtons();
+    /// "Run again on newest snapshot" (issue #601): the last run of the tab
+    /// shown, asked again, unchanged, on the newest complete snapshot of the
+    /// series this dialog's snapshot belongs to; the snapshot is opened on the
+    /// backend (this dialog then works on it) and the result shown as any.
+    void rerunOnNewest();
+    void updateRerunButton();
+    /// The population line for the snapshot the dialog is on now.
+    void showGasPopulation();
     void updateCentreControls();
     std::optional<visivo::profiles::CentreChoice> chosenCentre(QString *why);
     void present(const Outcome &outcome);
@@ -207,6 +215,14 @@ private:
     std::shared_ptr<visivo::BackendTaskControl> m_control;
     QFuture<Outcome> m_future;   ///< the last worker, waited for before the dataset closes
     bool m_ownsDataset = false;
+    /// The last run of each kind (not a Save FITS), the request "run again on the
+    /// newest snapshot" repeats.
+    std::array<std::optional<Job>, 4> m_lastJob;
+    /// A look for the newest snapshot (and its open) is out.
+    bool m_findingNewest = false;
+    /// What the population line says of the snapshot after a rerun moved the
+    /// dialog to another one (empty before).
+    QString m_snapshotNote;
     void showProgress();
     QElapsedTimer m_elapsed;
     QPointer<QTimer> m_tick;
@@ -215,6 +231,7 @@ private:
     QPointer<QLabel> m_population;
     QPointer<QProgressBar> m_progress;
     QPointer<QPushButton> m_run;
+    QPointer<QPushButton> m_rerun;
     QPointer<QPushButton> m_cancel;
     QPointer<QPushButton> m_saveCsv;
     QPointer<QPushButton> m_savePng;

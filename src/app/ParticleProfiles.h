@@ -850,6 +850,47 @@ inline PhaseRequest gasPhaseRequest(const QString &datasetId, bool overdensity)
     return req;
 }
 
+// ── The same run on another snapshot of a series (#601) ──────────────────────
+
+/// A request asked again on the dataset @p datasetId: the same fields,
+/// weights, centre mode, range and binning, nothing else changed.
+inline ProfileRequest onDataset(ProfileRequest req, const QString &datasetId)
+{
+    req.datasetId = datasetId;
+    return req;
+}
+
+inline PhaseRequest onDataset(PhaseRequest req, const QString &datasetId)
+{
+    req.datasetId = datasetId;
+    return req;
+}
+
+/// Empty when a run centred as @p centre can be asked again on another output
+/// of the series, otherwise why not. A SubFind target is a row of the
+/// catalogue of the output it was picked in: its row in the next output's
+/// catalogue is another object (or none), and no identity across outputs is
+/// assumed. A point stays the point; the shrinking sphere finds its own centre.
+inline QString rerunRefusal(const std::optional<CentreChoice> &centre)
+{
+    if (centre && centre->mode == CentreMode::Target)
+        return QStringLiteral("The centre is a SubFind object of the output it was picked in: "
+                              "it is not carried to another output, which has its own "
+                              "catalogue. Choose the shrinking sphere or a point for the "
+                              "centre, then run again.");
+    return {};
+}
+
+/// What the dialog says about the centre of a rerun, so that a point kept
+/// from the first output is not taken for one found in the next; empty for a
+/// centre the backend finds itself.
+inline QString rerunCentreNote(const std::optional<CentreChoice> &centre)
+{
+    if (centre && centre->mode == CentreMode::Point)
+        return QStringLiteral("The centre is the same point as before, not the same object.");
+    return {};
+}
+
 /// A unit as the axis shows it: cm^-3 as cm⁻³, Msun as M☉, and the backend's
 /// "physical" qualifier set apart; a pure ratio has none.
 inline QString unitDisplay(const QString &unit)

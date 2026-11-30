@@ -93,6 +93,29 @@ inline bool acceptsSeriesReply(bool heldValid, bool replyValid)
     return replyValid || !heldValid;
 }
 
+/// Whether a series reply is about the output a window holds open: the
+/// window's own (@p heldPaths at @p heldIndex) against the reply's (@p paths
+/// at @p index). A reply asked for before a step lands on the windows the
+/// step opened with another output open, and its position would be wrong
+/// for them. A window with no series yet takes any reply.
+inline bool replyIsForOpenOutput(const QStringList &heldPaths, int heldIndex,
+                                 const QStringList &paths, int index)
+{
+    if (heldIndex < 0 || heldIndex >= heldPaths.size())
+        return true;
+    return index >= 0 && index < paths.size() && paths.at(index) == heldPaths.at(heldIndex);
+}
+
+/// Whether the series is to be asked about new outputs now (issue #601):
+/// @p lastMs the time of the last look (negative: never), @p everySeconds the
+/// interval (0 or less: never on its own).
+inline bool pollDue(qint64 nowMs, qint64 lastMs, int everySeconds)
+{
+    if (everySeconds <= 0)
+        return false;
+    return lastMs < 0 || nowMs - lastMs >= static_cast<qint64>(everySeconds) * 1000;
+}
+
 /// The colour key that shows, among @p headers, the quantity a view showed
 /// as @p savedKey (named @p savedName). A column key ("raw:<n>") is an index
 /// into the file's columns, and another output may list them in another

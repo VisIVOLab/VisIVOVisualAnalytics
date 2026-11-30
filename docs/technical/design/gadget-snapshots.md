@@ -445,6 +445,24 @@ diagram and totals routes are not products there, but each result carries a
 `provenance` (selection, fields, periods, binning) that is the request to
 repeat on another snapshot.
 
+**Client.** `app/SnapshotState.h` reads `states` / `newest_complete` of the
+series reply and words the 409 (`BackendClient` turns it into the sentence
+for every route, so an open, a classify and a timeline step all say it the
+same way; Qt would otherwise report "server replied: Conflict" and drop the
+body). The timeline polls with `state: true` (`state_tail` 16) from a 5 s
+timer that looks when the interval (60 s) has passed, only for a visible
+window of an active application, and one look per group of linked views; a
+reply for another output than the window holds open (asked before a step)
+is dropped. The diagnostics' "run again" keeps the last `Job` of each kind
+and repeats it with only the dataset replaced (`profiles::onDataset`); a
+SubFind target is refused. `app/SnapshotCrop.h` and `SnapshotCropDialog`
+(window glue in `vtkWindowCatalogue3D_Crop.cpp`) plan with `plan_only`, run
+the crop as a task, download with `downloadExport` into a numbered local
+name and delete the workspace file. The download is read into memory by
+`performGet`, hence the 2 GiB default limit on the client. Replaying a
+diagnostics run from a `visivo-recipe/1` record is not built: `ProductRecipe`
+has no step kind for the catalogue diagnostics routes.
+
 ## SubFind (issue #392)
 
 The block parser is independent of the particle semantics. A SubFind group

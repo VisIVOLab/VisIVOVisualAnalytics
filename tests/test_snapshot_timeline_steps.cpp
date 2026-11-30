@@ -110,6 +110,32 @@ void TestSnapshotTimelineSteps::seriesReply_invalidNeverHidesAValidSeries()
     QVERIFY(Steps::acceptsSeriesReply(false, true));
 }
 
+void TestSnapshotTimelineSteps::pollIsDueAfterTheInterval()
+{
+    // Never looked: due at once, unless polling is off.
+    QVERIFY(Steps::pollDue(1000, -1, 60));
+    QVERIFY(!Steps::pollDue(1000, -1, 0));
+    QVERIFY(!Steps::pollDue(1000, 500, 60));
+    QVERIFY(!Steps::pollDue(60499, 500, 60));
+    QVERIFY(Steps::pollDue(60500, 500, 60));
+    // Turned off while a look was due.
+    QVERIFY(!Steps::pollDue(10'000'000, 500, 0));
+}
+
+void TestSnapshotTimelineSteps::seriesReply_isForTheOutputTheWindowHolds()
+{
+    const QStringList held{ u"/r/snap_0"_s, u"/r/snap_1"_s };
+    // A newer output appended: the open one is the same.
+    QVERIFY(Steps::replyIsForOpenOutput(
+            held, 1, { u"/r/snap_0"_s, u"/r/snap_1"_s, u"/r/snap_2"_s }, 1));
+    // The reply was asked before a step, and answers for the output left behind.
+    QVERIFY(!Steps::replyIsForOpenOutput(held, 1, held, 0));
+    // A window with no series yet takes any reply.
+    QVERIFY(Steps::replyIsForOpenOutput({}, -1, held, 0));
+    // A reply that does not place the open output is not taken.
+    QVERIFY(!Steps::replyIsForOpenOutput(held, 0, held, -1));
+}
+
 void TestSnapshotTimelineSteps::seriesReply_keepsTheOutputsThatFailedHere()
 {
     const QStringList held{ u"/r/snap_0"_s, u"/r/snap_1"_s, u"/r/snap_2"_s };

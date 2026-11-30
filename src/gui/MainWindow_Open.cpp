@@ -48,6 +48,7 @@
 #include "vtkWindowVbt.h"
 #include "vtkWindowVbtVolume.h"
 #include "app/DatasetName.h"
+#include "app/SnapshotState.h"
 #include "app/RecentReopen.h"
 #include "VLKBInventoryTree.h"
 #include "SkavaSearchPanel.h"
@@ -61,6 +62,8 @@
 #include <QCloseEvent>
 #include <QDebug>
 #include <QDir>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QDateTime>
 #include <QFileInfo>
 #include <QDoubleValidator>
@@ -1695,6 +1698,17 @@ void MainWindow::dispatchOpenForPath(const QString &path)
         return;
     }
 
+    // A snapshot the run is still writing (#601): said as that, not offered
+    // viewers that would fail the same way.
+    if (!verdict.valid && visivo::snapshot::isBeingWrittenMessage(verdict.error)) {
+        noteOpenEnded(record, u"failed"_s);
+        QMessageBox box(QMessageBox::Information, u"Snapshot still being written"_s,
+                        verdict.error, QMessageBox::Ok, this);
+        box.setTextFormat(Qt::PlainText);
+        box.exec();
+        return;
+    }
+
     // A VBT picked by its `.bin` opens through the `.head` beside it: the VBT
     // route parses the header, and handing it the binary would fail on a file
     // the user chose correctly.
@@ -2042,6 +2056,37 @@ void MainWindow::openAmrUniformView()
     QObject::connect(dialog, &AmrUniformDialog::cubeReady, this,
                      [this](const QString &backendPath) { this->doOpenDataPath(backendPath); });
     dialog->show();
+}
+
+void MainWindow::openLocalCopy(const QString &localPath)
+{
+    if (!Settings::sessionBackend()) {
+        // This window already runs on the local backend.
+        this->openDatasetPath(localPath);
+        return;
+    }
+    // This window works on a remote backend, which cannot read a file here: a
+    // window of the local backend opens it (the running one, when there is one,
+    // takes it over; else a new one starts). The remote backend this window
+    // was started on must not reach it.
+    QProcess process;
+    process.setProgram(QCoreApplication::applicationFilePath());
+    process.setArguments({ localPath });
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    for (const QString &var : { u"VISIVO_BACKEND_URL"_s, u"VISIVO_BACKEND_TOKEN"_s,
+                                u"VISIVO_BACKEND_TOKEN_FILE"_s, u"VISIVO_BACKEND_NAME"_s })
+        env.remove(var);
+    process.setProcessEnvironment(env);
+    if (!process.startDetached()) {
+        QMessageBox::warning(this, u"Open the copy"_s,
+                             u"The copy is at %1, but a window of the local backend could not "
+                             u"be started to open it."_s.arg(QDir::toNativeSeparators(localPath)));
+        return;
+    }
+    this->statusBar()->showMessage(
+            u"Opening the copy in a window of this computer's backend: %1"_s.arg(
+                    QDir::toNativeSeparators(localPath)),
+            10000);
 }
 
 void MainWindow::openBackendProduct(const QString &backendUrl, const QString &backendToken,

@@ -8,6 +8,8 @@
 #include "FilePreview.h"
 #include "ParticleProfiles.h"
 #include "ParticleSmooth.h"
+#include "SnapshotCrop.h"
+#include "SnapshotState.h"
 #include "VbtByteOrder.h"
 
 #include <QByteArray>
@@ -691,6 +693,15 @@ struct BackendPointSeriesResult
     QVector<bool> available;
     int index{ -1 };
     int count{ 0 };
+    /// Asked with state:true (issue #601): whether each output is whole, a
+    /// running simulation's still being written. Empty when not asked, from an
+    /// older backend, or when it did not line up with the paths.
+    QVector<visivo::snapshot::State> states;
+    /// The newest output that is whole (or not a Gadget snapshot); -1 when
+    /// states were not asked for.
+    int newestComplete{ -1 };
+    /// When the backend looked, seconds since the epoch; 0 when not asked.
+    double polledAt{ 0.0 };
 };
 
 struct BackendCatalogueSubset
@@ -2689,7 +2700,11 @@ public:
     BackendCatalogueInfo openCatalogue(const QStringList &paths,
                                        const QString &format = QStringLiteral("csv"));
     /// POST /v1/points/series — discover adjacent numbered simulation snapshots.
-    BackendPointSeriesResult requestPointSeries(const QString &datasetId) const;
+    /// @p withState: also ask whether the newest @p stateTail outputs are whole
+    /// (a run still writing them, issue #601); a poll of a long series stays
+    /// cheap on the backend's side.
+    BackendPointSeriesResult requestPointSeries(const QString &datasetId, bool withState = false,
+                                                int stateTail = 16) const;
     /// Parse the route response; public so the client contract is unit-tested.
     static BackendPointSeriesResult parsePointSeries(const QJsonObject &object);
     /// @p returnMessage: stage the file and hand the SAMP message back
@@ -2805,6 +2820,14 @@ public:
      *  Blocks: call it on a worker. */
     visivo::profiles::TotalsResult catalogueTotalsFollowingTask(
             const QString &datasetId, const std::vector<BackendTabularFilter> &filters,
+            visivo::BackendTaskControl *control) const;
+    /** The particles of a region or SubFind object of a Gadget snapshot, written
+     *  by the backend as a Gadget HDF5 file in its Workspace Exports
+     *  (issue #601), through /v1/tasks/snapshot_crop, followed to its end like
+     *  the catalogue tasks; with @p req.planOnly only what it would hold. Its
+     *  file comes with downloadExport(). Blocks: call it on a worker. */
+    visivo::crop::Result snapshotCropFollowingTask(
+            const visivo::crop::Request &req, const std::vector<BackendTabularFilter> &filters,
             visivo::BackendTaskControl *control) const;
     /** What the grid of a smoothed slice or cube would be (issue #599), from
      *  /v1/particle_smooth/{slice,cube}/plan, before anything is read.
