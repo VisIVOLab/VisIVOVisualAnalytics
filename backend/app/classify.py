@@ -533,6 +533,11 @@ def _classify_particles(path: Path, allowed=None) -> dict | None:
         path = first
     elif gs.detect(path) is None:
         gs.refuse_unfinished_hdf5(path)     # a half-written HDF5 snapshot: 409
+        if gs.is_legacy_subhalo_tab(path):
+            return _result("particles", "unsupported", True,
+                           "SubFind subhalo file of a legacy Gadget-3 catalogue (subhalo_tab): "
+                           "its layout depends on the SubFind options of the run, so it is not "
+                           "read. The group_tab files of the same output open as its FoF groups.")
         return None
     try:
         if allowed is not None:
@@ -556,8 +561,11 @@ def _classify_particles(path: Path, allowed=None) -> dict | None:
     components = particle_components(ref)
     counts = ", ".join(f"{c['num_rows']} {c['name']}" for c in components)
     files = f"{len(snap.files)} files" if len(snap.files) > 1 else "one file"
-    detail = (f"{snap.fmt} snapshot ({files}) at z = {snap.header.redshift:.3g}: {counts}. "
+    what = "group catalogue" if snap.is_subfind else "snapshot"
+    detail = (f"{snap.fmt} {what} ({files}) at z = {snap.header.redshift:.3g}: {counts}. "
               "Each particle type opens as a table of points.")
+    if snap.position_note:
+        detail += f" {snap.position_note[0].upper()}{snap.position_note[1:]}."
     if snap.skipped:
         reasons = dict(snap.skip_reasons)
         detail += " Blocks left out: " + "; ".join(

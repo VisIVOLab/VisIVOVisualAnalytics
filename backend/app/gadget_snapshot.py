@@ -39,6 +39,11 @@ particle becomes several columns.
 Masses absent from the MASS block come from the header's mass table: a column
 of that constant.
 
+The legacy FoF catalogue of Gadget-2/3 (``group_tab_NNN.N``, one file per
+task, no Fortran records) is a third binary layout, read by
+:func:`_scan_legacy`: a 24-byte header and the groups' arrays one after the
+other. It carries no cosmology, which comes from the snapshot beside it.
+
 HDF5 snapshots (``PartType<N>`` groups, a ``Header`` group of attributes) map
 their datasets to the same blocks; a contiguous, unfiltered dataset is
 memory-mapped at its offset in the file, any other is read.
@@ -184,12 +189,16 @@ class FileLayout:
     producer: str = ""
     #: A Gadget-4 lightcone group catalogue (see _is_lightcone_catalogue).
     lightcone: bool = False
+    #: A legacy group catalogue: the snapshot file whose header (and box)
+    #: it was completed with, "" when none lies beside it.
+    beside: str = ""
 
 
 def detect(path: str | Path) -> tuple[int, str] | None:
     """``(format, byte order)`` of a binary Gadget file from its first
     record marker (and, for format 2, the ``HEAD`` name); (0, "") for an
-    HDF5 snapshot; None for anything else."""
+    HDF5 snapshot; (LEGACY_GROUP_TAB, order) for a legacy FoF catalogue
+    (:func:`_legacy_probe`); None for anything else."""
     try:
         with open(path, "rb") as fh:
             head = fh.read(16)
@@ -213,7 +222,8 @@ def detect(path: str | Path) -> tuple[int, str] | None:
                 return 1, e
         if first == 8 and head[4:8] == b"HEAD":
             return 2, e
-    return None
+    found = _legacy_probe(path)
+    return (LEGACY_GROUP_TAB, found.endian) if found is not None else None
 
 
 def _is_hdf5_snapshot(path) -> bool:
@@ -313,6 +323,8 @@ def scan_file(path: str | Path) -> FileLayout:
     fmt, e = found
     if fmt == 0:
         return _scan_hdf5(path)
+    if fmt == LEGACY_GROUP_TAB:
+        return _scan_legacy(path)
     rec = _Records(path, e)
     try:
         blocks: list[RawBlock] = []
@@ -394,6 +406,309 @@ def _format1_size_fits(name: str, length: int, n, mass, fsize: int) -> bool:
     return per == fsize * dims
 
 
+# ── The legacy FoF group catalogue (Gadget-2/3 ``group_tab_NNN.N``) ──────────
+
+#: ``fmt`` of :func:`detect` for it (1, 2: Fortran-record snapshots; 0: HDF5).
+LEGACY_GROUP_TAB = 3
+#: Names it carries: one file per task of the run that found the groups.
+_LEGACY_GROUP_NAME = re.compile(r"^group_tab_\d+(\.\d+)?$")
+#: The SubFind sibling, which this reader does not open (its layout depends
+#: on the SubFind options of the run: it is named in the answer instead).
+_LEGACY_SUBHALO_NAME = re.compile(r"^subhalo_tab_\d+(\.\d+)?$")
+_LEGACY_HEADER = "iiiqi"            # Ngroups, TotNgroups, Nids, TotNids, NTask
+_LEGACY_HEADER_BYTES = 24
+#: What a FoF group file holds, in the order the writer (Gadget-3 fof.c)
+#: writes it, one array per quantity over the file's groups: GroupLen and
+#: GroupOffset (int), GroupMass (float), GroupCM and GroupVel (3 floats),
+#: GroupLenType (6 int), GroupMassType (6 floats). Float is single or double
+#: precision; the optional blocks after them (GroupSfr, then the black holes'
+#: mass and accretion rate) are floats too. Each block is named as the
+#: HDF5 catalogue's column it matches (SUBFIND_HDF5_BLOCKS), so both kinds of
+#: catalogue have the same columns.
+_LEGACY_FIXED = (("GLEN", "i", 1), ("GOFF", "i", 1), ("MTOT", "f", 1), ("GPOS", "f", 3),
+                 ("GVEL", "f", 3), ("GroupLenType", "i", 6), ("GroupMassType", "f", 6))
+_LEGACY_EXTRA_NAMES = {1: ("GroupSFR",), 3: ("GroupSFR", "GroupBHMass", "GroupBHMdot")}
+#: At most this many extra float blocks are looked for.
+_LEGACY_MAX_EXTRA = 8
+
+
+@dataclass(frozen=True)
+class _LegacyHead:
+    endian: str
+    ngroups: int                    # in this file
+    total_groups: int
+    nids: int                       # IDs of this file's groups (group_ids)
+    total_ids: int
+    ntask: int                      # files of the catalogue
+    fsize: int                      # bytes of a float: 4 or 8
+    extra: int                      # optional float blocks after GroupMassType
+
+    def blocks(self) -> list[tuple[str, str, int]]:
+        """``(name, "i" | "f", values per group)`` in file order."""
+        extra = _LEGACY_EXTRA_NAMES.get(self.extra) or tuple(
+            f"GroupExtra{j}" for j in range(self.extra))
+        return list(_LEGACY_FIXED) + [(name, "f", 1) for name in extra]
+
+
+def _legacy_row_bytes(fsize: int, extra: int) -> int:
+    """Bytes per group: 2 ints, 1 + 3 + 3 + 6 + extra floats, 6 ints."""
+    return 4 * 2 + 4 * 6 + fsize * (1 + 3 + 3 + 6 + extra)
+
+
+def _legacy_fit(size: int, ngroups: int) -> tuple[int, int] | None:
+    """``(float bytes, extra blocks)`` for which a file of ``size`` bytes with
+    ``ngroups`` groups is whole, single precision first; None when none is."""
+    body = size - _LEGACY_HEADER_BYTES
+    if ngroups == 0:
+        return (4, 0) if body == 0 else None
+    for fsize in (4, 8):
+        for extra in range(_LEGACY_MAX_EXTRA + 1):
+            if body == ngroups * _legacy_row_bytes(fsize, extra):
+                return fsize, extra
+    return None
+
+
+def _legacy_probe(path: str | Path) -> _LegacyHead | None:
+    """The layout of a legacy FoF group file, or None when the file is none.
+    A name ``group_tab_<number>[.<task>]`` and a body whose size is exactly
+    the groups the header counts, in one of the two byte orders, say it is
+    (the content alone is raw integers with no marker to recognise)."""
+    p = Path(path)
+    if not _LEGACY_GROUP_NAME.match(p.name):
+        return None
+    try:
+        with open(p, "rb") as fh:
+            raw = fh.read(_LEGACY_HEADER_BYTES)
+        size = p.stat().st_size
+    except OSError:
+        return None
+    if len(raw) < _LEGACY_HEADER_BYTES:
+        return None
+    for e in ("<", ">"):
+        n, total, nids, total_ids, ntask = struct.unpack(e + _LEGACY_HEADER, raw)
+        if not (0 <= n <= total and nids >= 0 and total_ids >= nids and 1 <= ntask <= 1 << 20):
+            continue
+        fit = _legacy_fit(size, n)
+        if fit is not None:
+            return _LegacyHead(e, n, total, nids, total_ids, ntask, *fit)
+    return None
+
+
+def is_legacy_subhalo_tab(path: str | Path) -> bool:
+    """Whether ``path`` is named like the SubFind subhalo file of a legacy
+    catalogue (``subhalo_tab_NNN.N``), which this reader does not open."""
+    return bool(_LEGACY_SUBHALO_NAME.match(Path(path).name)) and Path(path).is_file()
+
+
+def _snapshot_beside(first: Path) -> Path | None:
+    """:func:`_find_beside`, kept while the catalogue's folder and the one
+    above are unchanged: every file of a catalogue asks, at every open."""
+    stamps = []
+    for folder in (first.parent, first.parent.parent):
+        try:
+            stamps.append(folder.stat().st_mtime_ns)
+        except OSError:
+            stamps.append(0)
+    found = _beside_cached(str(first), tuple(stamps), os.environ.get("VISIVO_DATA_ROOTS", ""))
+    return Path(found) if found else None
+
+
+@lru_cache(maxsize=512)
+def _beside_cached(first: str, _stamps: tuple, _roots: str) -> str:
+    found = _find_beside(Path(first))
+    return str(found) if found is not None else ""
+
+
+@lru_cache(maxsize=64)
+def _beside_header(path: str, _size: int, _mtime: int) -> Header | None:
+    """The header of the snapshot beside a catalogue; None when it cannot be
+    read (the catalogue then opens without a cosmology)."""
+    try:
+        return read_header(path)
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _find_beside(first: Path, allowed=None) -> Path | None:
+    """The particle snapshot of the same output as the catalogue file
+    ``first`` (``group/group_tab_148.0`` -> ``snap_148.0`` one folder up, or
+    beside it, or a ``snapdir_148``): the catalogue carries no header of its
+    own. None when there is none or it lies outside the data roots."""
+    m = _OUTPUT_NUMBER.search(first.name)
+    if m is None:
+        return None
+    for folder in (first.parent, first.parent.parent):
+        try:
+            with os.scandir(folder) as it:
+                entries = sorted((e.name, e.is_dir()) for e in it)
+        except OSError:
+            continue
+        present = {name for name, _ in entries}
+        for name, is_dir in entries:
+            if is_dir:
+                if name != f"snapdir_{m.group(1)}":
+                    continue
+                candidate = first_in_dir(folder / name, allowed)
+            else:
+                number = _OUTPUT_NUMBER.search(name)
+                if (number is None or number.group(1) != m.group(1)
+                        or re.search(_CATALOGUE_NAME, name) or is_companion_name(name)
+                        or _later_file(name, present)):
+                    continue
+                candidate = folder / name
+            if candidate is None or not _within_env_roots(candidate):
+                continue
+            if allowed is not None and not allowed(str(candidate)):
+                continue
+            found = detect(candidate) if candidate.is_file() else None
+            if found is not None and found[0] != LEGACY_GROUP_TAB \
+                    and not is_group_catalogue(candidate, found):
+                return candidate
+    return None
+
+
+def _scan_legacy(path: str) -> FileLayout:
+    """One file of a legacy FoF catalogue: groups as type 0, counted by the
+    header's ``Ngroups`` (the files' sum is ``TotNgroups``), the file count
+    ``NTask``. The cosmology (time, redshift, box, Omega, h) is the snapshot
+    beside it (:func:`_snapshot_beside`); without one they are 0 and the
+    catalogue's own units stay the defaults."""
+    head = _legacy_probe(path)
+    if head is None:
+        raise ValueError(f"{path} is not a legacy FoF group catalogue (group_tab_NNN.N): "
+                         "its size does not fit the groups its header counts")
+    beside = _snapshot_beside(Path(path))
+    cosmo = None
+    if beside is not None:
+        cosmo = _beside_header(str(beside), *_stat(beside))
+        if cosmo is None:           # unreadable: as if there were none
+            beside = None
+    n = head.ngroups
+    blocks, at = [], _LEGACY_HEADER_BYTES
+    for name, kind, dims in head.blocks():
+        nbytes = n * dims * (4 if kind == "i" else head.fsize)
+        blocks.append(RawBlock(name, at, nbytes))
+        at += nbytes
+    zero = (0,) * (NTYPES - 1)
+    header = Header(
+        (n, *zero), (0.0,) * NTYPES, cosmo.time if cosmo else 0.0,
+        cosmo.redshift if cosmo else 0.0, 0, 0, (head.total_groups, *zero), 0,
+        head.ntask, cosmo.box_size if cosmo else 0.0, cosmo.omega0 if cosmo else 0.0,
+        cosmo.omega_lambda if cosmo else 0.0, cosmo.hubble if cosmo else 1.0)
+    return FileLayout(path, "legacy", head.endian, LEGACY_GROUP_TAB, header, tuple(blocks),
+                      beside=str(beside) if beside is not None else "")
+
+
+def _assemble_legacy(layouts: tuple[FileLayout, ...], header: Header) -> Snapshot:
+    """The legacy catalogue's files as one table of groups. Every file with
+    groups must have the same float size and optional blocks."""
+    for f in layouts:
+        if (f.header.npart_total != layouts[0].header.npart_total
+                or f.header.num_files != layouts[0].header.num_files):
+            raise ValueError(f"{Path(f.path).name} belongs to another catalogue: its header "
+                             "announces other totals or another number of files")
+    specs, pieces = {}, {}
+    for f in layouts:
+        n = f.header.npart[0]
+        if n == 0:
+            continue
+        for b in f.blocks:
+            kind, dims = _legacy_kind(b.name)
+            width = b.nbytes // (n * dims)
+            dtype = f"{'i' if kind == 'i' else 'f'}{width}"
+            spec = specs.get(b.name)
+            if spec is not None and spec.dtype != dtype:
+                raise ValueError(f"{Path(f.path).name}: {b.name} has {dtype} values; "
+                                 f"earlier files have {spec.dtype}")
+            specs.setdefault(b.name, BlockSpec(b.name, (0,), dtype, dims, False))
+            pieces.setdefault((b.name, 0), []).append(
+                Piece(f.path, b.offset, f.endian + dtype, n, dims))
+    for f in layouts:
+        n = f.header.npart[0]
+        if n and {b.name for b in f.blocks} != set(specs):
+            raise ValueError(f"{Path(f.path).name}: it has other blocks than the earlier files")
+    beside = next((f.beside for f in layouts if f.beside), "")
+    # The catalogue is in the units of the run that wrote it: the snapshot
+    # beside it has them (its parameter file, an HDF5 file's own Units);
+    # without one, what can be found beside the catalogue.
+    units = None
+    if beside:
+        try:
+            units = open_snapshot(beside).units
+        except (OSError, ValueError, KeyError):
+            units = None
+    if units is None:
+        units = units_for(layouts[0].path, None, header)
+    shift, note = _catalogue_shift(beside, header.box_size, units.catalogue_frame)
+    detail = (f"cosmology from {Path(beside).name}" if beside
+              else "no snapshot beside it: time, redshift and box size unknown")
+    return Snapshot(layouts, header, specs, {k: tuple(v) for k, v in pieces.items()}, units,
+                    (), f"Gadget-3 FoF binary catalogue (group_tab, {detail})",
+                    position_shift=shift, position_note=note)
+
+
+def _legacy_kind(name: str) -> tuple[str, int]:
+    for block, kind, dims in _LEGACY_FIXED:
+        if block == name:
+            return kind, dims
+    return "f", 1
+
+
+#: A snapshot written with the box centred on the origin has coordinates
+#: from -BoxSize/2: how much of the box that the sampled extremes may reach.
+_CENTRED_TOLERANCE = 1.0e-3
+#: How far below zero the sampled coordinates must reach, as a fraction of
+#: the box, before a snapshot is taken as centred on the origin.
+_CENTRED_REACH = 0.25
+#: Rows sampled per particle type to see which frame a snapshot is in.
+_FRAME_SAMPLE_ROWS = 4096
+
+
+def _catalogue_shift(snapshot_path: str, box: float, mode: str | None) -> tuple[float, str]:
+    """``(shift, note)``: what is added to a legacy catalogue's positions so
+    that they lie where the snapshot's particles do. The catalogue's are in
+    the box ``[0, BoxSize)``; a snapshot recentred on the origin
+    (``[-BoxSize/2, BoxSize/2)``, as zoom-in runs are often kept) is judged
+    from a sample of its particles: coordinates below zero and none beyond
+    half a box. ``catalogue_frame=box`` (as written) or ``centred`` in
+    VISIVO_GADGET_UNITS states it instead. 0 when there is no snapshot, no
+    box, or nothing says otherwise."""
+    if mode == "centred" and box > 0:
+        return -box / 2, "positions shifted by -BoxSize/2 (stated: catalogue_frame=centred)"
+    if mode == "box" or not snapshot_path or not box > 0:
+        return 0.0, ""
+    try:
+        snap = open_snapshot(snapshot_path)
+        lo, hi = math.inf, -math.inf
+        for t in range(NTYPES):
+            rows = int(snap.counts()[t])
+            if not rows:
+                continue
+            comp = snap.component(t)
+            if not {"x", "y", "z"} <= set(comp.names):
+                continue
+            # A compressed HDF5 dataset would be decompressed whole to read
+            # a few rows: only what is memory-mapped is sampled.
+            block = comp._sources["x"][0]
+            if any(p.offset is None for p in snap.pieces.get((block, t), ())):
+                continue
+            pick = np.unique(np.linspace(0, rows - 1, min(rows, _FRAME_SAMPLE_ROWS)).astype(np.int64))
+            for axis in ("x", "y", "z"):
+                values = np.asarray(comp.take(axis, pick), dtype=np.float64)
+                lo, hi = min(lo, float(values.min())), max(hi, float(values.max()))
+    except (OSError, ValueError, KeyError):
+        return 0.0, ""
+    half = 0.5 * box * (1.0 + _CENTRED_TOLERANCE)
+    # Clear evidence only: the particles reach well below zero (a quarter of
+    # the box at least) and none beyond half a box. A box kept in [0, BoxSize)
+    # with a few values just below zero is left as written.
+    if lo <= -_CENTRED_REACH * box and lo >= -half and hi <= half:
+        return -box / 2, (f"positions shifted by -BoxSize/2: {Path(snapshot_path).name} is "
+                          "centred on the origin (coordinates from "
+                          f"{lo:.6g} to {hi:.6g}), the catalogue is written in [0, BoxSize)")
+    return 0.0, ""
+
+
 # ── What each block is ───────────────────────────────────────────────────────
 
 #: Known blocks of Gadget-2 and Gadget-3 (and the SubFind group files): their
@@ -442,6 +757,8 @@ BLOCKS: dict[str, tuple[object, int | None, tuple[str, ...]]] = {
     "TGAS": ((0,), 1, ("gas_temperature",)),
     "LGAS": ((0,), 1, ("gas_luminosity",)),
     "MCON": ((0,), 1, ("contaminating_mass",)),
+    # A legacy FoF group's mass-weighted velocity, as the snapshot's own.
+    "GVEL": ((0,), 3, ("vx", "vy", "vz")),
     "SPOS": ((1,), 3, ("x", "y", "z")),
     "SVEL": ((1,), 3, ("vx", "vy", "vz")),
     # A group's mass-weighted velocity: in the HDF5 catalogues only, under
@@ -726,7 +1043,8 @@ def _is_lightcone_catalogue(path: str, f) -> bool:
 
 #: ``key=value,...`` with any of length_cm, mass_g, velocity_cm_s, omega_baryon, comoving
 #: (0/1), hubble_units (0/1), periodic (0/1), svel and srad (SubFind
-#: conventions, see UnitSystem): overrides the snapshot's units, for runs
+#: conventions, see UnitSystem) and catalogue_frame (box or centred, see
+#: UnitSystem): overrides the snapshot's units, for runs
 #: whose parameter file is not beside them.
 UNITS_ENV = "VISIVO_GADGET_UNITS"
 #: The SubFind subhalo velocity conventions: the power of a that makes the
@@ -774,6 +1092,11 @@ class UnitSystem:
     #: VISIVO_GADGET_UNITS); None when nothing does: the header has only
     #: Omega0, so no overdensity column is offered then.
     omega_baryon: float | None = None
+    #: Where a legacy group catalogue's positions are: "box" (as written, in
+    #: [0, BoxSize)) or "centred" (the snapshot has the box centred on the
+    #: origin, so they are moved by -BoxSize/2); None: judged from the
+    #: snapshot's particles (:func:`_catalogue_shift`). ``catalogue_frame=``.
+    catalogue_frame: str | None = None
 
     def describe(self) -> dict:
         return {"length_cm": self.length_cm, "mass_g": self.mass_g,
@@ -781,6 +1104,7 @@ class UnitSystem:
                 "velocity_cm_s": self.velocity_cm_s, "comoving": self.comoving,
                 "hubble_units": self.hubble_units, "source": self.source,
                 "subfind_vel": self.subfind_vel, "subfind_radii": self.subfind_radii,
+                "catalogue_frame": self.catalogue_frame,
                 "length": _unit_name(self.length_cm, {"kpc": KPC_CM, "Mpc": 1e3 * KPC_CM,
                                                       "pc": 1e-3 * KPC_CM}, "cm"),
                 "mass": _unit_name(self.mass_g, {"1e10 Msun": 1e10 * MSUN_G,
@@ -921,6 +1245,10 @@ def _from_env(text: str, units: UnitSystem) -> UnitSystem:
             if value.lower() not in ("comoving", "physical"):
                 raise ValueError(f"{UNITS_ENV}: srad={value!r}: comoving or physical")
             kw["subfind_radii"] = value.lower()
+        elif key == "catalogue_frame":
+            if value.lower() not in ("box", "centred", "auto"):
+                raise ValueError(f"{UNITS_ENV}: catalogue_frame={value!r}: box, centred or auto")
+            kw["catalogue_frame"] = None if value.lower() == "auto" else value.lower()
         elif key:
             raise ValueError(f"{UNITS_ENV}: unknown key {key!r}")
     return replace(units, source=f"{UNITS_ENV}", **kw)
@@ -1102,6 +1430,10 @@ class Snapshot:
     #: A Gadget-4 lightcone group catalogue: velocities already peculiar,
     #: each object at its own scale factor.
     lightcone: bool = False
+    #: What a legacy catalogue's positions have added to lie where its
+    #: snapshot's particles do (:func:`_catalogue_shift`), and why.
+    position_shift: float = 0.0
+    position_note: str = ""
 
     @property
     def path(self) -> str:
@@ -1131,6 +1463,8 @@ class Snapshot:
         return {"format": self.fmt, "files": len(self.files),
                 "catalogue_kind": "subfind" if self.is_subfind else "particles",
                 **({"lightcone": True} if self.lightcone else {}),
+                **({"position_shift": self.position_shift} if self.position_shift else {}),
+                **({"position_note": self.position_note} if self.position_note else {}),
                 "time": h.time, "scale_factor": self.scale_factor,
                 "redshift": h.redshift, "box_size": h.box_size, "omega0": h.omega0,
                 "omega_lambda": h.omega_lambda, "hubble_param": h.hubble,
@@ -1277,6 +1611,8 @@ def is_group_catalogue(path: str | Path, found=False) -> bool:
     found = detect(path) if found is False else found
     if found is None:
         return False
+    if found[0] == LEGACY_GROUP_TAB:
+        return True
     try:
         if found[0] == 0:
             import h5py  # noqa: PLC0415
@@ -1331,10 +1667,14 @@ def first_in_dir(folder: Path, allowed=None) -> Path | None:
     return catalogue
 
 
+#: The folder a run keeps its group catalogue in, beside the snapshot.
+CATALOGUE_FOLDER = "group"
+
+
 def catalogue_in_dir(folder: Path, snapshot: str | Path, allowed=None) -> Path | None:
     """The group catalogue of the same output as ``snapshot`` (a particle
-    snapshot file) in ``folder``, or None. Only names of that output number
-    are probed."""
+    snapshot file) in ``folder`` or its ``group`` folder, or None. Only names
+    of that output number are probed."""
     if is_group_catalogue(snapshot):
         return None
     m = _OUTPUT_NUMBER.search(Path(snapshot).name)
@@ -1357,6 +1697,11 @@ def catalogue_in_dir(folder: Path, snapshot: str | Path, allowed=None) -> Path |
             continue
         if is_gadget(candidate) and is_group_catalogue(candidate):
             return candidate
+    # The catalogue a run keeps in a folder of its own beside the snapshot
+    # (``group/group_tab_148.0`` of ``snap_148.0``).
+    sub = folder / CATALOGUE_FOLDER
+    if sub.is_dir() and not sub.is_symlink() and (allowed is None or allowed(str(sub))):
+        return catalogue_in_dir(sub, snapshot, allowed)
     return None
 
 
@@ -1368,6 +1713,10 @@ def open_snapshot(path: str | Path) -> Snapshot:
     key = tuple((str(f.resolve()), *_stat(f)) for f in files)
     params = parameter_file(files[0])
     units_key = (str(params), *_stat(params)) if params is not None else ()
+    if _LEGACY_GROUP_NAME.match(files[0].name):
+        # A legacy catalogue's header is its snapshot's.
+        beside = _snapshot_beside(files[0])
+        units_key += (str(beside), *_stat(beside)) if beside is not None else ("",)
     try:
         return _cached_snapshot(key, units_key, os.environ.get(UNITS_ENV, ""))
     except ValueError as exc:
@@ -1396,6 +1745,8 @@ def _assemble(layouts: tuple[FileLayout, ...]) -> Snapshot:
     header = replace(first, npart=totals, npart_total=totals)
     if layouts[0].kind == "hdf5":
         return _assemble_hdf5(layouts, header)
+    if layouts[0].kind == "legacy":
+        return _assemble_legacy(layouts, header)
     # The float size from the positions.
     fsize = 4
     for f in layouts:
@@ -1696,7 +2047,9 @@ class Component:
             parts = [a[:, k] for a in arrays]
             out = parts[0] if len(parts) == 1 else np.concatenate(parts)
             scale = self._read_scale(name)
-            return out if scale == 1.0 else (out * scale).astype(out.dtype)
+            out = out if scale == 1.0 else (out * scale).astype(out.dtype)
+            shift = self._read_shift(name)
+            return out if shift == 0.0 else (out + shift).astype(out.dtype)
         if name == "mass" and self._mass_from_table:
             spec = self.snapshot.blocks.get("POS")
             dtype = spec.dtype if spec is not None else "f4"
@@ -1794,6 +2147,9 @@ class Component:
         scale = self._read_scale(name)
         if scale != 1.0:
             out = (out * scale).astype(out.dtype)
+        shift = self._read_shift(name)
+        if shift != 0.0:
+            out = (out + shift).astype(out.dtype)
         return out[0] if scalar else out
 
     def _piece_rows(self, block: str, index: int, local: np.ndarray, column: int) -> np.ndarray:
@@ -2003,6 +2359,14 @@ class Component:
             return 1.0 / self.snapshot.scale_factor
         return 1.0
 
+    def _read_shift(self, name: str) -> float:
+        """What is added to a position column when read: the legacy
+        catalogue's move into its snapshot's frame (Snapshot.position_shift),
+        0 for any other column and any other snapshot."""
+        if name in ("x", "y", "z") and self.snapshot.position_shift:
+            return self.snapshot.position_shift
+        return 0.0
+
     def _hdf5_catalogue_extras(self, length_phys, vel) -> dict:
         """Columns of the Gadget-4 and Arepo HDF5 catalogues whose units their
         writers state: SubhaloVelDisp in physical km/s (Hubble flow
@@ -2037,6 +2401,7 @@ class Component:
                  "group_m_mean200": mass, "group_m_crit200": mass,
                  "gas_mass": mass, "stellar_mass": mass, "subhalo_mass": mass,
                  "contaminating_mass": mass,
+                 **{f"groupmasstype_{k}": mass for k in range(NTYPES)},
                  "rho": f"{mass} / ({length})^3", "u": f"({u['velocity']})^2",
                  "potential": f"({u['velocity']})^2",
                  "temperature": "K", "entropy": "keV cm^2",
@@ -2046,6 +2411,7 @@ class Component:
                  "metallicity": "dimensionless", "cold_fraction": "dimensionless",
                  "id": "dimensionless identifier", "most_bound_id": "dimensionless identifier",
                  "group_length": "particle count", "group_offset": "particle index",
+                 **{f"grouplentype_{k}": "particle count" for k in range(NTYPES)},
                  "num_subhalos": "count", "first_subhalo": "subhalo index",
                  "num_contaminated": "particle count", "subhalo_length": "particle count",
                  "subhalo_offset": "particle index", "subhalo_parent": "subhalo index",
@@ -2092,6 +2458,7 @@ class Component:
                  "m500": (mass, "Msun"), "m2500": (mass, "Msun"),
                  "gas_mass": (mass, "Msun"), "stellar_mass": (mass, "Msun"),
                  "subhalo_mass": (mass, "Msun"), "contaminating_mass": (mass, "Msun"),
+                 **{f"groupmasstype_{k}": (mass, "Msun") for k in range(NTYPES)},
                  "rho": (rho, "g/cm^3"), "u": (units.velocity_cm_s ** 2, "erg/g"),
                  "sound_speed": (1.0, "km/s"), "n_h": (1.0, "cm^-3"),
                  "overdensity": (1.0, "dimensionless"),
@@ -2260,6 +2627,8 @@ def read_header(path: str | Path) -> Header:
     fmt, e = found
     if fmt == 0:
         return _scan_hdf5(str(path)).header
+    if fmt == LEGACY_GROUP_TAB:
+        return _scan_legacy(str(path)).header
     with open(path, "rb") as fh:
         # Format 1: the header record first; format 2: after its 8-byte
         # "HEAD" name record (16 bytes with its markers).
