@@ -73,9 +73,9 @@ render has been read back), so the GUI is not held. The pieces:
 
 | Piece | Where | What |
 |---|---|---|
-| `CameraPath.h` | pure | Keyframes (`CameraPath`: add, insert, replace, remove, move; `at(u)`, `cameras(n)`), a Catmull-Rom spline on a pose (focal point, direction, up, log distance, view angle, log parallel scale), `flyTo`, and `camerasOf(motion)` that includes the card's `orbitCameras`. All on `framing::Camera` (`SubfindTargetFraming.h`), the camera every particle view already exchanges. |
+| `CameraPath.h` | pure | Keyframes (`CameraPath`: add, insert, replace, remove, move; `at(u)`, `cameras(n)`), a Catmull-Rom spline on the focal point and log distance / view angle / log parallel scale, and a squad spline (quaternions) on the orientation, direction and up together, so opposite ups roll instead of flipping, `flyTo`, and `camerasOf(motion)` that includes the card's `orbitCameras`. All on `framing::Camera` (`SubfindTargetFraming.h`), the camera every particle view already exchanges. |
 | `SnapshotMoviePlan.h` | pure | `usableOutputs` (the timeline's `outputAvailable`, so unfinished outputs are skipped), `Schedule`: which output a frame shows and how far along the movie it is. |
-| `ObjectTrack.h` | pure | `Track` (the last place, the last step, the search reach, the box) and the rules: `matchInCatalogue` (most bound ID, then nearest of a similar mass), `fromPeak`, coasting. |
+| `ObjectTrack.h` | pure | `Track` (the last place, the last step, the search reach, the box and its origin: positions wrap into the snapshot's own range, `boxOrigin`; most bound IDs are `quint64`, `idFromVariant`; the backend's scalar filters compare integer columns with integers) and the rules: `matchInCatalogue` (most bound ID, then nearest of a similar mass), `fromPeak`, coasting. |
 | `FrameStamp.h` | pure | The date text (`z = …` / `t = …`), the view height at the focal plane, the round scale-bar length and its label. |
 | `SnapshotMovie` | worker + GUI | The backend half. |
 | `SimulationMovieDialog` | GUI | The questions; `RaytraceOutput::renderMovie` is the only caller. |

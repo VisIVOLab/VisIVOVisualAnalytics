@@ -6,11 +6,13 @@
 // value every particle view already exchanges, SubfindTargetFraming.h), with
 // no widgets and no VTK, so it can be tested.
 //
-// A path is smooth: its position, focal point and view up are interpolated
-// through the keyframes by a Catmull-Rom spline (two keyframes: a smooth step
-// between them), the camera's distance and its view angle in their logarithms
-// so a fly-in feels the same at any scale. Keyframes more than half a turn apart
-// need one between them: the direction between two opposite ones is not defined.
+// A path is smooth: its focal point is interpolated through the keyframes by a
+// Catmull-Rom spline (two keyframes: a smooth step between them), the camera's
+// distance and its view angle in their logarithms so a fly-in feels the same at
+// any scale, and its orientation (the direction it looks along and its view up,
+// together) as a rotation, by the spherical analogue of that spline (squad).
+// Blending the direction and the up separately would let two cameras that look
+// the same way with opposite ups pass through a zero up, and the roll flip.
 
 #include "OrbitPath.h"
 #include "SubfindTargetFraming.h"
@@ -32,14 +34,89 @@ using Vec = std::array<double, 3>;
 inline double dot(const Vec &a, const Vec &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 inline double norm(const Vec &a) { return std::sqrt(dot(a, a)); }
 
-/// A camera as numbers that can be blended: its focal point, the unit direction
-/// from the focal point to the camera, the unit view up, and the logarithms of
-/// its distance, view angle and parallel scale.
+/// A rotation as a unit quaternion (w, x, y, z). q and -q are the same rotation:
+/// the interpolation keeps neighbours on one side (hemisphere) of each other.
+using Quat = std::array<double, 4>;
+
+inline double dot(const Quat &a, const Quat &b)
+{
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+}
+inline Quat scaled(const Quat &a, double k) { return { a[0] * k, a[1] * k, a[2] * k, a[3] * k }; }
+inline Quat plus(const Quat &a, const Quat &b)
+{
+    return { a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3] };
+}
+inline Quat normalised(const Quat &a)
+{
+    const double n = std::sqrt(dot(a, a));
+    return n > 0.0 ? scaled(a, 1.0 / n) : Quat{ 1.0, 0.0, 0.0, 0.0 };
+}
+inline Quat conjugate(const Quat &a) { return { a[0], -a[1], -a[2], -a[3] }; }
+inline Quat multiply(const Quat &a, const Quat &b)
+{
+    return { a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+             a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+             a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+             a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0] };
+}
+
+/// The logarithm of a unit quaternion: half the rotation angle times its axis, as
+/// a quaternion with no real part.
+inline Quat logOf(const Quat &q)
+{
+    const double v = std::sqrt(q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (!(v > 1e-12))
+        return { 0.0, 0.0, 0.0, 0.0 };
+    const double k = std::atan2(v, q[0]) / v;
+    return { 0.0, q[1] * k, q[2] * k, q[3] * k };
+}
+
+/// The exponential of a quaternion with no real part (the inverse of logOf).
+inline Quat expOf(const Quat &r)
+{
+    const double a = std::sqrt(r[1] * r[1] + r[2] * r[2] + r[3] * r[3]);
+    if (!(a > 1e-12))
+        return { 1.0, 0.0, 0.0, 0.0 };
+    const double k = std::sin(a) / a;
+    return { std::cos(a), r[1] * k, r[2] * k, r[3] * k };
+}
+
+/// The turn from @p a (t = 0) to @p b (t = 1) at constant speed: the shortest
+/// one, or with @p shortest false the one along the arc as the two are given (the
+/// control rotations of the spline can lie more than a quarter turn apart).
+inline Quat slerp(const Quat &a, Quat b, double t, bool shortest = true)
+{
+    double c = dot(a, b);
+    if (shortest && c < 0.0) {
+        b = scaled(b, -1.0);
+        c = -c;
+    }
+    if (c > 0.9995)
+        return normalised(plus(scaled(a, 1.0 - t), scaled(b, t)));
+    const double angle = std::acos(std::clamp(c, -1.0, 1.0));
+    const double s = std::sin(angle);
+    return normalised(plus(scaled(a, std::sin((1.0 - t) * angle) / s),
+                           scaled(b, std::sin(t * angle) / s)));
+}
+
+/// The inner control rotation of @p q between its neighbours (squad).
+inline Quat squadControl(const Quat &before, const Quat &q, const Quat &after)
+{
+    const Quat inverse = conjugate(q);
+    const Quat toBefore = logOf(multiply(inverse, before));
+    const Quat toAfter = logOf(multiply(inverse, after));
+    return multiply(q, expOf(scaled(plus(toBefore, toAfter), -0.25)));
+}
+
+/// A camera as numbers that can be blended: its focal point, its orientation
+/// (the rotation taking the camera's own frame, x right, y up, z back from the
+/// focal point, to the world), and the logarithms of its distance, view angle and
+/// parallel scale.
 struct Pose
 {
     Vec focal{};
-    Vec direction{ 0.0, 0.0, 1.0 };
-    Vec up{ 0.0, 1.0, 0.0 };
+    Quat rotation{ 1.0, 0.0, 0.0, 0.0 };
     double logDistance = 0.0;
     double angle = 30.0;
     double logScale = 0.0;
@@ -53,6 +130,52 @@ inline Vec unitOr(const Vec &v, const Vec &fallback)
     return { v[0] / n, v[1] / n, v[2] / n };
 }
 
+/// The rotation whose frame has @p back as z and @p up (made perpendicular to it)
+/// as y.
+inline Quat rotationOf(const Vec &back, const Vec &up)
+{
+    Vec y = up;
+    const double along = dot(y, back);
+    for (std::size_t i = 0; i < 3; ++i)
+        y[i] -= along * back[i];
+    y = unitOr(y, std::abs(back[1]) < 0.9 ? Vec{ 0.0, 1.0, 0.0 } : Vec{ 1.0, 0.0, 0.0 });
+    // Right-handed: x = y cross z.
+    const Vec x{ y[1] * back[2] - y[2] * back[1], y[2] * back[0] - y[0] * back[2],
+                 y[0] * back[1] - y[1] * back[0] };
+    // The matrix with columns x, y, z, as a quaternion (the largest of the four
+    // terms first, so that no division is by a small number).
+    const double m00 = x[0], m10 = x[1], m20 = x[2];
+    const double m01 = y[0], m11 = y[1], m21 = y[2];
+    const double m02 = back[0], m12 = back[1], m22 = back[2];
+    const double trace = m00 + m11 + m22;
+    Quat q;
+    if (trace > 0.0) {
+        const double s = 2.0 * std::sqrt(trace + 1.0);
+        q = { 0.25 * s, (m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s };
+    } else if (m00 > m11 && m00 > m22) {
+        const double s = 2.0 * std::sqrt(1.0 + m00 - m11 - m22);
+        q = { (m21 - m12) / s, 0.25 * s, (m01 + m10) / s, (m02 + m20) / s };
+    } else if (m11 > m22) {
+        const double s = 2.0 * std::sqrt(1.0 + m11 - m00 - m22);
+        q = { (m02 - m20) / s, (m01 + m10) / s, 0.25 * s, (m12 + m21) / s };
+    } else {
+        const double s = 2.0 * std::sqrt(1.0 + m22 - m00 - m11);
+        q = { (m10 - m01) / s, (m02 + m20) / s, (m12 + m21) / s, 0.25 * s };
+    }
+    return normalised(q);
+}
+
+/// The image of the unit vector along axis @p axis under @p q.
+inline Vec rotated(const Quat &q, int axis)
+{
+    const double w = q[0], x = q[1], y = q[2], z = q[3];
+    switch (axis) {
+    case 0: return { 1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y) };
+    case 1: return { 2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x) };
+    default: return { 2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y) };
+    }
+}
+
 inline Pose poseOf(const Camera &c)
 {
     Pose p;
@@ -60,31 +183,26 @@ inline Pose poseOf(const Camera &c)
     const Vec back{ c.position[0] - c.focal[0], c.position[1] - c.focal[1],
                     c.position[2] - c.focal[2] };
     const double distance = std::max(norm(back), 1e-300);
-    p.direction = unitOr(back, { 0.0, 0.0, 1.0 });
-    p.up = unitOr(c.viewUp, { 0.0, 1.0, 0.0 });
+    p.rotation = rotationOf(unitOr(back, { 0.0, 0.0, 1.0 }), unitOr(c.viewUp, { 0.0, 1.0, 0.0 }));
     p.logDistance = std::log(distance);
     p.angle = c.viewAngle;
     p.logScale = std::log(std::max(c.parallelScale, 1e-300));
     return p;
 }
 
-/// The camera of @p p; @p parallel says which projection it keeps. The view up
-/// is made perpendicular to the direction the camera looks along.
+/// The camera of @p p; @p parallel says which projection it keeps.
 inline Camera cameraOf(const Pose &p, bool parallel)
 {
     Camera c;
     const double distance = std::exp(p.logDistance);
-    const Vec dir = unitOr(p.direction, { 0.0, 0.0, 1.0 });
+    const Quat q = normalised(p.rotation);
+    const Vec dir = rotated(q, 2);
+    const Vec up = rotated(q, 1);
     for (std::size_t i = 0; i < 3; ++i) {
         c.focal[i] = p.focal[i];
         c.position[i] = p.focal[i] + dir[i] * distance;
+        c.viewUp[i] = up[i];
     }
-    // Gram-Schmidt: the up the interpolation gives, minus its part along the view.
-    Vec up = p.up;
-    const double along = dot(up, dir);
-    for (std::size_t i = 0; i < 3; ++i)
-        up[i] -= along * dir[i];
-    c.viewUp = unitOr(up, std::abs(dir[1]) < 0.9 ? Vec{ 0.0, 1.0, 0.0 } : Vec{ 1.0, 0.0, 0.0 });
     c.viewAngle = std::clamp(p.angle, 1e-3, 179.0);
     c.parallel = parallel;
     c.parallelScale = std::exp(p.logScale);
@@ -112,8 +230,15 @@ inline Pose splinePose(const Pose &p0, const Pose &p1, const Pose &p2, const Pos
 {
     Pose out;
     out.focal = catmullRom(p0.focal, p1.focal, p2.focal, p3.focal, t);
-    out.direction = catmullRom(p0.direction, p1.direction, p2.direction, p3.direction, t);
-    out.up = catmullRom(p0.up, p1.up, p2.up, p3.up, t);
+    // The orientations as one chain on one side of each other (q and -q are the
+    // same rotation), then the spherical spline between the middle two.
+    const Quat q1 = p1.rotation;
+    const Quat q0 = dot(p0.rotation, q1) < 0.0 ? scaled(p0.rotation, -1.0) : p0.rotation;
+    const Quat q2 = dot(p2.rotation, q1) < 0.0 ? scaled(p2.rotation, -1.0) : p2.rotation;
+    const Quat q3 = dot(p3.rotation, q2) < 0.0 ? scaled(p3.rotation, -1.0) : p3.rotation;
+    out.rotation = slerp(slerp(q1, q2, t),
+                         slerp(squadControl(q0, q1, q2), squadControl(q1, q2, q3), t, false),
+                         2.0 * t * (1.0 - t));
     out.logDistance = catmullRom(p0.logDistance, p1.logDistance, p2.logDistance, p3.logDistance, t);
     out.angle = catmullRom(p0.angle, p1.angle, p2.angle, p3.angle, t);
     out.logScale = catmullRom(p0.logScale, p1.logScale, p2.logScale, p3.logScale, t);

@@ -1073,13 +1073,39 @@ visivo::SimulationContext vtkWindowCatalogue3D::simulationContext() const
     };
     visivo::track::Object object;
     object.position = *position;
-    const double id = column(u"most_bound_id"_s);
-    object.id = std::isfinite(id) ? static_cast<qint64>(id) : 0;
+    // The ID whole, never through a double: the IDs of a large run pass 2^53.
+    const int idColumn = catalogue->schema.indexOf(u"most_bound_id"_s);
+    object.id = idColumn >= 0 && idColumn < entry->fields.size()
+            ? visivo::track::idFromVariant(entry->fields.at(idColumn)) : 0;
     const double subhaloMass = column(u"subhalo_mass"_s);
     object.mass = std::isfinite(subhaloMass) ? subhaloMass : column(u"group_mass"_s);
     const double radius = catalogue->framingRadius(catalogue->selectedIndex);
     object.radius = radius > 0.0 ? radius : nan;
     object.row = entry->sourceRow;
+    // Where the box's coordinates start: the shift the backend states for a
+    // snapshot kept centred on the origin, else judged from the extremes of the
+    // positions this catalogue lists (a sample of a few thousand rows), so that a
+    // target near a face wraps into the snapshot's own range.
+    if (context.box > 0.0) {
+        const double stated = catalogue->m_snapshotMetadata.value(u"position_shift"_s).toDouble(0.0);
+        if (stated < 0.0 && std::abs(stated + 0.5 * context.box) < 1e-6 * context.box) {
+            context.boxOrigin = stated;
+        } else {
+            double lowest = std::numeric_limits<double>::infinity();
+            double highest = -lowest;
+            const std::size_t stride = std::max<std::size_t>(1, catalogue->entries.size() / 4096);
+            for (std::size_t i = 0; i < catalogue->entries.size(); i += stride) {
+                const auto at = entryPosition(catalogue->entries[i], catalogue->schema);
+                if (!at)
+                    continue;
+                for (const double c : *at) {
+                    lowest = std::min(lowest, c);
+                    highest = std::max(highest, c);
+                }
+            }
+            context.boxOrigin = visivo::track::boxOrigin(lowest, highest, context.box);
+        }
+    }
     context.object = object;
     context.objectIndex = objectIndex;
     context.objectLabel = catalogue->centreChoiceOf(*entry).label;

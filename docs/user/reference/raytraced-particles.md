@@ -187,7 +187,7 @@ settings, box and colour bar.
 | Camera | What it does |
 |---|---|
 | *Turn about the view* | An orbit about the view's up axis through its focal point (*Turn*, in degrees). A whole number of turns stops one step short of the start, so a loop does not repeat a frame. |
-| *Pass through the keyframes* | The views put on the path with *Add keyframe*, in order, with a smooth path (a Catmull-Rom spline through them; the camera's distance moves in its logarithm, so a fly-in feels the same at any scale; the movie starts and ends slowly). The dialog lists the keyframes and moves up, moves down or deletes them; *Add this view* adds the view as it is. Two are needed. Keyframes more than half a turn apart need one between them. |
+| *Pass through the keyframes* | The views put on the path with *Add keyframe*, in order, with a smooth path (a Catmull-Rom spline through the focal points; the view direction and roll turn together as one rotation, so two views with opposite up directions roll through a quarter turn rather than flipping; the camera's distance moves in its logarithm, so a fly-in feels the same at any scale; the movie starts and ends slowly). The dialog lists the keyframes and moves up, moves down or deletes them; *Add this view* adds the view as it is. Two are needed. Keyframes more than half a turn apart need one between them. |
 | *Fly to the picked object* | From this view to the SubFind object picked in a catalogue of the session, framed by its radius as a double-click frames it (the first radius the catalogue has: R_200, R_500, …). |
 | *Stay on the view* | The camera does not move; with the run's outputs and *The camera follows …* it follows the object. |
 
@@ -232,7 +232,7 @@ Where the object is expected is its last place plus its last step, never more th
 the search reach, so an object that moves across the view is followed. The
 catalogue of each output is the one with the same number in the series of the
 catalogue the object was picked in. A periodic box is handled (a position across
-the box face is close). An object that merges is followed by its most bound
+the box face is close), and the camera is aimed inside the snapshot's own range of coordinates, also for a box kept centred on the origin (coordinates from minus half the box). Most bound particle IDs are compared as whole numbers, so IDs beyond 2^53 are told apart. An object that merges is followed by its most bound
 particle until the catalogue loses that ID, and then as the nearest object or the
 density peak; this is a tracker, not a merger tree, and a merger tree is not read.
 

@@ -5,6 +5,8 @@
 #include "gui/ObjectTrack.h"
 #include "gui/SnapshotMoviePlan.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtTest>
 
 #include <cmath>
@@ -37,7 +39,7 @@ bool near(const std::array<double, 3> &a, const std::array<double, 3> &b, double
     return track::distance(a, b, 0.0) < eps;
 }
 
-track::Object object(double x, double y, double z, qint64 id = 0, double mass = 1.0,
+track::Object object(double x, double y, double z, quint64 id = 0, double mass = 1.0,
                      double radius = 1.0)
 {
     track::Object o;
@@ -147,6 +149,54 @@ void TestSimulationMovie::theViewUpStaysPerpendicularToTheView()
         QVERIFY(std::abs(std::sqrt(c.viewUp[0] * c.viewUp[0] + c.viewUp[1] * c.viewUp[1]
                                    + c.viewUp[2] * c.viewUp[2]) - 1.0) < 1e-9);
     }
+}
+
+void TestSimulationMovie::aRollBetweenTwoCamerasTurnsTheViewUpSmoothly()
+{
+    // Same view direction, opposite ups: the camera rolls half a turn; blending the
+    // two ups as vectors would pass through zero and flip.
+    Camera upside = camera(0, 0, 10);
+    upside.viewUp = { 0, -1, 0 };
+    CameraPath path;
+    path.add(camera(0, 0, 10));
+    path.add(upside);
+    double previousAngle = 0.0;
+    for (const Camera &c : path.cameras(21, false)) {
+        QVERIFY(near(c.position, { 0, 0, 10 }, 1e-9));              // still looking along z
+        QVERIFY(std::abs(c.viewUp[2]) < 1e-9);                        // up stays across the view
+        QVERIFY(std::abs(std::hypot(c.viewUp[0], c.viewUp[1]) - 1.0) < 1e-9);
+        // The roll angle of the up from +y, unwrapped: one steady turn (never
+        // more than a quarter of the half turn between frames, never back).
+        const double angle = std::atan2(std::abs(c.viewUp[0]), c.viewUp[1]);
+        QVERIFY(angle >= previousAngle - 1e-9);
+        QVERIFY(angle - previousAngle < M_PI / 4.0);
+        previousAngle = angle;
+    }
+    QVERIFY(std::abs(previousAngle - M_PI) < 1e-6);
+    // Half way it is a quarter turn: up across the screen.
+    const Camera middle = path.at(0.5, false);
+    QVERIFY(std::abs(middle.viewUp[1]) < 1e-9);
+    QVERIFY(std::abs(std::abs(middle.viewUp[0]) - 1.0) < 1e-9);
+}
+
+void TestSimulationMovie::aQuarterTurnRollKeepsTheViewAndMeetsHalfWay()
+{
+    Camera rolled = camera(0, 0, 10);
+    rolled.viewUp = { 1, 0, 0 };
+    CameraPath path;
+    path.add(camera(0, 0, 10));
+    path.add(rolled);
+    const Camera middle = path.at(0.5, false);
+    QVERIFY(near(middle.position, { 0, 0, 10 }, 1e-9));
+    const double h = std::sqrt(0.5);
+    QVERIFY(near(middle.viewUp, { h, h, 0 }, 1e-9));
+    // Through three keyframes the ups follow on without a jump at the middle one.
+    Camera third = camera(0, 0, 10);
+    third.viewUp = { 0, -1, 0 };
+    path.add(third);
+    const Camera before = path.at(0.499, false), after = path.at(0.501, false);
+    QVERIFY(near(before.viewUp, after.viewUp, 2e-2));
+    QVERIFY(near(path.at(0.5, false).viewUp, { 1, 0, 0 }, 1e-9));
 }
 
 void TestSimulationMovie::aFlyToEndsOnTheFramedObject()
@@ -292,6 +342,68 @@ void TestSimulationMovie::theBoxIsPeriodic()
     QCOMPARE(track::wrapped({ 101.5, -0.5, 50 }, 0.0)[0], 101.5);   // no box: as given
 }
 
+void TestSimulationMovie::aBoxCentredOnTheOriginKeepsItsOwnRange()
+{
+    // Coordinates from -50 to 50, as a zoom-in run is often kept: the box starts
+    // at -50, not at 0, so a target at -10 stays at -10.
+    const double box = 100.0;
+    QCOMPARE(track::boxOrigin(-49.9, 49.8, box), -50.0);
+    QCOMPARE(track::boxOrigin(0.1, 99.9, box), 0.0);
+    QCOMPARE(track::boxOrigin(-0.05, 99.9, box), 0.0);  // rounding below zero in a box kept in [0, box)
+    QCOMPARE(track::boxOrigin(-12.0, 8.0, box), -50.0); // a zoom-in patch: its halos near the middle of a centred box
+    QCOMPARE(track::boxOrigin(track::kNaN, 5.0, box), 0.0);
+    QCOMPARE(track::wrapped({ -10, 49, -50 }, box, -50.0)[0], -10.0);
+    QCOMPARE(track::wrapped({ -10, 49, -50 }, box, -50.0)[2], -50.0);
+    QCOMPARE(track::wrapped({ 52, -52, 0 }, box, -50.0)[0], -48.0);
+    QCOMPARE(track::wrapped({ 52, -52, 0 }, box, -50.0)[1], 48.0);
+    // A coasting object at -10 is aimed at -10 (+ its heading), not at 90.
+    track::Track tr(object(-12, 0, 0, 1, 5.0, 1.0), box, 0.5, -50.0);
+    track::Step first;
+    first.method = track::Method::MostBoundId;
+    first.object = object(-10, 0, 0, 1, 5.0);
+    tr.accept(first);
+    const auto lost = track::fromPeak(tr, std::nullopt);
+    QCOMPARE(lost.method, track::Method::Coasting);
+    QCOMPARE(lost.object.position[0], -8.0);
+    // A peak is wrapped into the same range.
+    QCOMPARE(track::fromPeak(tr, track::Vec{ -9.0, 0, 0 }).object.position[0], -9.0);
+    // Across the face the track stays continuous (the step is the short way round)
+    // and the position comes out on the other side of the range.
+    track::Track runner(object(-49, 0, 0, 1, 5.0, 1.0), box, 0.5, -50.0);
+    track::Step step;
+    step.method = track::Method::NearestObject;
+    step.object = object(48.0, 0, 0, 1, 5.0);   // 3 further on through the face (-49 - 3 = -52)
+    runner.accept(step);
+    QCOMPARE(runner.expected()[0], 45.0);        // 48 - 3
+    QCOMPARE(track::distance(runner.last().position, { -49, 0, 0 }, box), 3.0);
+}
+
+void TestSimulationMovie::mostBoundIdsPast2Pow53AreKeptWhole()
+{
+    constexpr quint64 big = (quint64(1) << 53) + 1;   // a double reads it as 2^53
+    // As the backend sends it (an integer or a string) it is exact.
+    QCOMPARE(track::idFromVariant(QVariant::fromValue<qulonglong>(big)), big);
+    QCOMPARE(track::idFromVariant(QVariant::fromValue<qlonglong>(qint64(big))), big);
+    QCOMPARE(track::idFromVariant(QString::number(big)), big);
+    // Through JSON, the way the backend's rows arrive.
+    const QJsonDocument doc = QJsonDocument::fromJson(
+            QStringLiteral("{\"most_bound_id\": %1}").arg(big).toUtf8());
+    QCOMPARE(track::idFromVariant(doc.object().toVariantMap().value(QStringLiteral("most_bound_id"))),
+             big);
+    // A double that has already lost the digits is not trusted; a small one is.
+    QCOMPARE(track::idFromVariant(double(big)), quint64(0));
+    QCOMPARE(track::idFromVariant(1234.0), quint64(1234));
+    QCOMPARE(track::idFromVariant(QVariant()), quint64(0));
+    QCOMPARE(track::idFromVariant(-5.0), quint64(0));
+    // Two IDs that a double cannot tell apart are told apart by the match.
+    track::Track tr(object(0, 0, 0, big, 1.0, 1.0), 0.0, 1.0);
+    const auto step = track::matchInCatalogue(
+            tr, { object(0.5, 0, 0, big - 1), object(1.0, 0, 0, big) }, {});
+    QVERIFY(step);
+    QCOMPARE(step->object.id, big);
+    QCOMPARE(step->object.position[0], 1.0);
+}
+
 void TestSimulationMovie::theDensityPeakIsTakenNearTheExpectedPlace()
 {
     track::Track tr(object(10, 10, 10, 1, 5.0, 1.0), 0.0, 0.5);
@@ -343,7 +455,7 @@ void TestSimulationMovie::aSyntheticRunIsFollowedToItsEnd()
     QList<track::Method> methods;
     for (int k = 1; k < 12; ++k) {
         const track::Vec p = truth(k);
-        const qint64 id = k < 8 ? 777 : 888;
+        const quint64 id = k < 8 ? 777 : 888;
         std::optional<track::Step> found;
         if (k <= 9) {
             // The catalogue: the object (with the ID of its output), and a host group ten
@@ -376,7 +488,7 @@ void TestSimulationMovie::aSyntheticRunIsFollowedToItsEnd()
     QCOMPARE(methods.at(10), track::Method::Coasting);                  // output 11: nothing found
     // The ID it was last found by is the object's name from output 8 on; a density
     // peak reads no ID and keeps it.
-    QCOMPARE(tr.last().id, qint64(888));
+    QCOMPARE(tr.last().id, quint64(888));
 }
 
 // ── What a frame says ───────────────────────────────────────────────────────

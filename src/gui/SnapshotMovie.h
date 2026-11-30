@@ -58,6 +58,9 @@ struct SimulationContext
     double kpcPerUnit = 0.0;
     /// The periodic box's side in position units; 0: none.
     double box = 0.0;
+    /// Where the snapshots' coordinates start along each axis: 0, or -box/2 for a
+    /// box kept centred on the origin (positions wrap into [origin, origin + box)).
+    double boxOrigin = 0.0;
     // The run: its outputs, as the window's snapshot timeline holds them.
     QStringList paths;
     QVector<int> numbers;

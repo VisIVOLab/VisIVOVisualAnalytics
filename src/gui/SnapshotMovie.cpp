@@ -47,6 +47,16 @@ double numberOf(const QVariantMap &row, const QStringList &names)
     return kNaN;
 }
 
+/// The ID of a catalogue row by name: whole, as the backend sent it (never read
+/// through a double, which merges the IDs of a large run).
+quint64 idOf(const QVariantMap &row, const QString &name)
+{
+    for (auto it = row.cbegin(); it != row.cend(); ++it)
+        if (it.key().compare(name, Qt::CaseInsensitive) == 0)
+            return track::idFromVariant(it.value());
+    return 0;
+}
+
 /// An object as the SubFind catalogue lists it: its place, its most bound
 /// particle, its mass, and the radius it is framed by (the same columns, in the
 /// same order, as the double-click framing of the 3-D catalogue).
@@ -55,8 +65,7 @@ track::Object objectOf(const QVariantMap &row, qint64 index)
     track::Object object;
     object.position = { numberOf(row, { u"x"_s }), numberOf(row, { u"y"_s }),
                         numberOf(row, { u"z"_s }) };
-    const double id = numberOf(row, { u"most_bound_id"_s });
-    object.id = std::isfinite(id) ? static_cast<qint64>(id) : 0;
+    object.id = idOf(row, u"most_bound_id"_s);
     object.mass = numberOf(row, { u"subhalo_mass"_s, u"group_mass"_s, u"mass"_s });
     object.radius = numberOf(row, framing::radiusFieldOrder());
     object.row = index;
@@ -127,7 +136,7 @@ std::optional<track::Step> catalogueStep(BackendClient &client, const QString &p
         BackendTabularFilter byId;
         byId.field = u"most_bound_id"_s;
         byId.op = u"="_s;
-        byId.value = QString::number(tr.last().id);
+        byId.value = QString::number(tr.last().id);   // whole: the backend compares integers exactly
         request.filters.push_back(byId);
         sameId = objectsOf(client.queryTabularCatalogue(request));
     }
@@ -198,7 +207,7 @@ struct SnapshotMovieWorker
         // Both walks start at the pick: upward is in order already, and downward,
         // built by prepending, runs from the pick down.
         for (const QVector<int> &walk : { upward, downward }) {
-            track::Track tr(*context.object, context.box, reachFloor);
+            track::Track tr(*context.object, context.box, reachFloor, context.boxOrigin);
             for (const int k : walk) {
                 if (self->m_abort->load()) {
                     out.aborted = true;

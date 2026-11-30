@@ -579,7 +579,7 @@ __all__ = [
     "_HEALPY_AVAILABLE",
     "_RA_CANDIDATES", "_DEC_CANDIDATES",
     "_default_worker_count", "_pool_initializer", "_error",
-    "_apply_tabular_query", "sample_step", "_random_sample_rows",
+    "_apply_tabular_query", "_filter_number", "sample_step", "_random_sample_rows",
     "data_roots", "hide_hidden_entries", "_normalize_path", "_parse_vbt_header", "_is_fits", "_has_fits_name",
     "_is_supported_dataset",
     "_normalize_catalogue_field", "_catalogue_field_type",
@@ -694,7 +694,7 @@ def _apply_tabular_query(
         if f.op in _NUMERIC_OPS:
             if is_numeric:
                 try:
-                    num_val = float(f.value)
+                    num_val = _filter_number(col, f.value)
                 except ValueError:
                     raise ValueError(
                         f"Cannot convert {f.value!r} to number for field {f.field!r}"
@@ -731,7 +731,7 @@ def _apply_tabular_query(
             raw_vals = [v.strip() for v in f.value.split(",")]
             if is_numeric:
                 try:
-                    num_vals = [float(v) for v in raw_vals]
+                    num_vals = [_filter_number(col, v) for v in raw_vals]
                     df = df[col.isin(num_vals)]
                 except ValueError:
                     df = df[col.astype(str).isin(raw_vals)]
@@ -837,6 +837,25 @@ def _take_rows(df, rows):
     return pd.DataFrame(columns, index=index)
 
 
+def _filter_number(col, text):
+    """The number a filter compares ``col`` with. An integer column is compared
+    with an integer when the value is one: through a float64 the IDs of a large
+    run (past 2**53) merge, and a most-bound-particle lookup returns another
+    object's row. A float column, or a value that is not a whole number, is
+    compared as a float. A whole number outside the column's range cannot equal
+    any of its values; it compares as a float so no overflow is raised."""
+    if isinstance(col.dtype, np.dtype) and np.issubdtype(col.dtype, np.integer):
+        try:
+            whole = int(str(text).strip())
+        except ValueError:
+            whole = None
+        if whole is not None:
+            info = np.iinfo(col.dtype)
+            if info.min <= whole <= info.max:
+                return col.dtype.type(whole)
+    return float(text)
+
+
 def _numeric_filter_page(df, filters, sort, limit, offset, numeric_ops, *,
                          even_sample: bool = False, phase: int = 0,
                          random_sample: bool = False, mask: np.ndarray | None = None):
@@ -852,7 +871,7 @@ def _numeric_filter_page(df, filters, sort, limit, offset, numeric_ops, *,
         if not pd.api.types.is_numeric_dtype(col):
             return None
         try:
-            value = float(f.value)
+            value = _filter_number(col, f.value)
         except ValueError:
             return None   # the general path says why
         arr = col.to_numpy(copy=False)

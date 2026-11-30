@@ -23,6 +23,7 @@
 
 #include <QList>
 #include <QString>
+#include <QVariant>
 #include <QtGlobal>
 
 #include <algorithm>
@@ -51,7 +52,9 @@ inline constexpr double kPeakReaches = 1.0;
 struct Object
 {
     Vec position{ kNaN, kNaN, kNaN };
-    qint64 id = 0;           ///< the most bound particle's ID
+    /// The most bound particle's ID. Unsigned and whole: the IDs of a large run
+    /// pass 2^53, where a double no longer tells one from the next.
+    quint64 id = 0;
     double mass = kNaN;
     double radius = kNaN;    ///< the radius it is framed by
     qint64 row = -1;         ///< its row in its catalogue
@@ -100,15 +103,60 @@ inline double distance(const Vec &a, const Vec &b, double box)
     return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 }
 
-/// Wraps @p v into [0, box) per axis when the box is periodic.
-inline Vec wrapped(const Vec &v, double box)
+/// Wraps @p v into [origin, origin + box) per axis when the box is periodic. The
+/// origin is where the snapshot's own coordinates start: 0, or -box/2 for a box
+/// kept centred on the origin, where a wrap into [0, box) would put a target at
+/// -10 on the far side of the box.
+inline Vec wrapped(const Vec &v, double box, double origin = 0.0)
 {
     if (!(box > 0.0))
         return v;
     Vec out = v;
     for (double &c : out)
-        c -= box * std::floor(c / box);
+        c -= box * std::floor((c - origin) / box);
     return out;
+}
+
+/// The lower edge of the box's coordinates from the extremes @p lowest and
+/// @p highest of the positions seen: -box/2 when they go below zero (by more than
+/// rounding) and none lies beyond half a box, which a box kept in [0, box) never
+/// does, however small the patch of it that the positions cover (a zoom-in
+/// run's catalogue); else 0. A patch that lies wholly on the positive side of a
+/// centred box cannot be told from one in [0, box/2): the backend's stated shift
+/// is preferred where it gives one.
+inline double boxOrigin(double lowest, double highest, double box)
+{
+    if (!(box > 0.0) || !std::isfinite(lowest) || !std::isfinite(highest))
+        return 0.0;
+    if (lowest < -1e-3 * box && highest <= 0.5 * box * 1.001)
+        return -0.5 * box;
+    return 0.0;
+}
+
+/// An ID from a catalogue cell as the backend sent it, 0 when there is none or
+/// it cannot be told exactly. An integer or a decimal string is exact. A number
+/// that came as a double is trusted only below 2^53, where doubles hold whole
+/// numbers one by one; above it the ID may be another particle's, and matching
+/// by it is switched off for that object (the nearest-object match still works).
+inline quint64 idFromVariant(const QVariant &value)
+{
+    if (value.isNull() || !value.isValid())
+        return 0;
+    switch (value.typeId()) {
+    case QMetaType::Double:
+    case QMetaType::Float: {
+        const double d = value.toDouble();
+        constexpr double kExact = 9007199254740992.0;   // 2^53
+        if (std::isfinite(d) && d >= 1.0 && d < kExact && d == std::floor(d))
+            return static_cast<quint64>(d);
+        return 0;
+    }
+    default:
+        break;
+    }
+    bool ok = false;
+    const quint64 id = value.toULongLong(&ok);   // exact for integers and strings
+    return ok ? id : 0;
 }
 
 /// The object followed so far.
@@ -117,13 +165,16 @@ class Track
 public:
     /// @p box: the periodic box's side in the positions' unit, 0 when there is
     /// none. @p reachFloor: the search reach for an object with no radius.
-    Track(const Object &start, double box, double reachFloor)
-        : m_last(start), m_box(box), m_reachFloor(reachFloor > 0.0 ? reachFloor : 1.0)
+    /// @p origin: the lower edge of the snapshots' coordinates (boxOrigin).
+    Track(const Object &start, double box, double reachFloor, double origin = 0.0)
+        : m_last(start), m_box(box), m_origin(origin),
+          m_reachFloor(reachFloor > 0.0 ? reachFloor : 1.0)
     {
     }
 
     const Object &last() const { return m_last; }
     double box() const { return m_box; }
+    double origin() const { return m_origin; }
     int steps() const { return m_steps; }
 
     /// How far from the expected place a match is looked for.
@@ -145,7 +196,7 @@ public:
         const double scale = length > cap ? cap / length : 1.0;
         for (std::size_t i = 0; i < 3; ++i)
             out[i] += m_step[i] * scale;
-        return wrapped(out, m_box);
+        return wrapped(out, m_box, m_origin);
     }
 
     /// The object of the next output is @p found: it becomes the last, and its
@@ -170,6 +221,7 @@ public:
 private:
     Object m_last;
     double m_box;
+    double m_origin;
     double m_reachFloor;
     Vec m_step{ 0.0, 0.0, 0.0 };
     int m_steps = 0;
@@ -234,7 +286,7 @@ inline Step fromPeak(const Track &track, const std::optional<Vec> &peak)
     if (peak && finite(*peak)
         && distance(*peak, track.expected(), track.box()) <= kPeakReaches * track.reach()) {
         step.method = Method::DensityPeak;
-        step.object.position = wrapped(*peak, track.box());
+        step.object.position = wrapped(*peak, track.box(), track.origin());
         return step;
     }
     step.method = Method::Coasting;

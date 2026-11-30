@@ -577,3 +577,47 @@ def test_random_sample_handles_big_endian_without_copying_the_whole_table():
         page, _ = _apply_tabular_query(frame, filters, None, 10, 0, random_sample=True)
         assert len(page) == 10
         np.testing.assert_array_equal(page["X"], page.index.to_numpy())
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Integer columns: the IDs of a large run are compared whole
+# ═══════════════════════════════════════════════════════════════════════════════
+
+_BIG = 2 ** 53 + 1   # a float64 cannot tell it from 2**53
+
+
+def _ids_frame():
+    import numpy as np
+    return pd.DataFrame({"most_bound_id": np.array([2 ** 53, _BIG, _BIG + 2], dtype=np.int64),
+                         "x": [1.0, 2.0, 3.0]})
+
+
+def test_integer_ids_past_2_pow_53_are_told_apart():
+    result, total = apply(_ids_frame(), [flt("most_bound_id", "=", str(_BIG))])
+    assert total == 1
+    assert list(result["x"]) == [2.0]
+
+
+def test_integer_ids_in_a_list_are_told_apart():
+    result, total = apply(_ids_frame(), [flt("most_bound_id", "in", f"{_BIG}, {_BIG + 2}")])
+    assert list(result["x"]) == [2.0, 3.0]
+
+
+def test_a_whole_number_outside_the_column_range_matches_nothing():
+    result, total = apply(_ids_frame(), [flt("most_bound_id", "=", str(2 ** 70))])
+    assert total == 0
+
+
+def test_particle_matcher_tells_large_ids_apart():
+    import numpy as np
+    from app.routers.catalogue import _particle_matcher
+
+    class Component:
+        names = ["most_bound_id"]
+        num_rows = 3
+
+        def take(self, field, rows):
+            return np.array([2 ** 53, _BIG, _BIG + 2], dtype=np.uint64)[rows]
+
+    matching = _particle_matcher(Component(), [flt("most_bound_id", "=", str(_BIG))])
+    assert list(matching(0, 3)) == [1]

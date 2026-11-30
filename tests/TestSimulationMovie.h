@@ -18,6 +18,8 @@ private slots:
     void easingSlowsTheEndsOnly();
     void keyframesAreAddedListedMovedAndRemoved();
     void theViewUpStaysPerpendicularToTheView();
+    void aRollBetweenTwoCamerasTurnsTheViewUpSmoothly();
+    void aQuarterTurnRollKeepsTheViewAndMeetsHalfWay();
     void aFlyToEndsOnTheFramedObject();
     void anOrbitIsTheCardsOrbit();
     void aMovieWithoutAMotionHoldsTheView();
@@ -30,6 +32,8 @@ private slots:
     void theNearestObjectOfASimilarMassIsTheFallback();
     void aHeavierNeighbourIsNotTheObject();
     void theBoxIsPeriodic();
+    void aBoxCentredOnTheOriginKeepsItsOwnRange();
+    void mostBoundIdsPast2Pow53AreKeptWhole();
     void theDensityPeakIsTakenNearTheExpectedPlace();
     void aLostObjectCoastsOnItsHeading();
     void aSyntheticRunIsFollowedToItsEnd();
