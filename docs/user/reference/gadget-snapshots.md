@@ -151,6 +151,21 @@ which is wrong for a zoom or isolated run in comoving coordinates; the
 administrator can set `periodic=0` in `VISIVO_GADGET_UNITS`
 ([Configuration](../../technical/configuration.md)).
 
+### Smoothed slices and grids
+
+A single particle's temperature or density says little on its own; a figure
+needs the field the particles sample. The backend interpolates any gas
+quantity with the SPH kernel (the same cubic spline or Wendland C4 and the same
+smoothing lengths as the projected maps) on a plane, axis-aligned or the
+camera's, or on a uniform grid over a box. The product is a FITS image or
+cube in kpc, in the quantity's physical unit, that opens like any other image
+or cube. The quantity is either interpolated directly (a density) or averaged
+with the volume or mass weights, and the header says which, with the kernel
+and the number of particles used. Particles just outside the box that reach
+into it count, and so do those across a periodic face. Technical details:
+[SPH-smoothed slices and cubes](../../technical/backend-api/particle-smooth.md).
+The actions in the image and cube windows follow in a later release.
+
 ### Move through simulation time
 
 When the backend finds other numbered outputs beside the open one

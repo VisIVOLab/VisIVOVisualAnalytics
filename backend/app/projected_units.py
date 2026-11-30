@@ -131,6 +131,23 @@ _FITS_UNITS = {"Msun/kpc^2": "solMass kpc-2", "kpc^-2": "kpc-2", "K": "K",
                "erg/g": "erg g-1", "kpc": "kpc", "Msun": "solMass", "dimensionless": ""}
 
 
+def frame_cards(h, units: dict, step_kpc: float | None) -> None:
+    """The expansion cards of a map, slice or grid of a snapshot's particles
+    (``units``: what :func:`map_units` returns): the comoving pixel size
+    ``CDELTCOM`` (from ``step_kpc``, the physical kpc per pixel), COMOVING,
+    REDSHIFT, HUBBLE, HUNITS and SCALEFAC."""
+    if step_kpc and units.get("comoving"):
+        h["CDELTCOM"] = (step_kpc / units["scale_factor"], "comoving kpc per pixel, h removed")
+    if "comoving" in units:
+        h["COMOVING"] = (bool(units["comoving"]), "snapshot lengths comoving")
+    if "redshift" in units:
+        h["REDSHIFT"] = units["redshift"]
+    if "hubble" in units:
+        h["HUBBLE"] = (units["hubble"], "h, H0 / (100 km/s/Mpc)")
+        h["HUNITS"] = (bool(units.get("hubble_units")), "T: stored per h, h divided out")
+        h["SCALEFAC"] = (units["scale_factor"], "a, 1 when not comoving")
+
+
 def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: int,
                    slab: float | None) -> bytes:
     """A projected map as FITS: the surface density in the primary HDU, the
@@ -171,17 +188,7 @@ def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: in
                 h[f"CUNIT{axis}"] = "kpc"
             else:
                 h[f"CDELT{axis}"] = (per_pixel, "table units per pixel")
-        if kpc and units.get("comoving"):
-            h["CDELTCOM"] = (per_pixel * kpc / units["scale_factor"],
-                             "comoving kpc per pixel, h removed")
-        if "comoving" in units:
-            h["COMOVING"] = (bool(units["comoving"]), "snapshot lengths comoving")
-        if "redshift" in units:
-            h["REDSHIFT"] = units["redshift"]
-        if "hubble" in units:
-            h["HUBBLE"] = (units["hubble"], "h, H0 / (100 km/s/Mpc)")
-            h["HUNITS"] = (bool(units.get("hubble_units")), "T: stored per h, h divided out")
-            h["SCALEFAC"] = (units["scale_factor"], "a, 1 when not comoving")
+        frame_cards(h, units, per_pixel * kpc if kpc else None)
         h["PROJAXIS"] = (vector(forward), "line of sight, table axes")
         h["XAXIS"] = (vector(right), "image +x, table axes")
         h["YAXIS"] = (vector(up), "image +y, table axes")
@@ -207,6 +214,11 @@ def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: in
     buf = io.BytesIO()
     fits.HDUList(hdus).writeto(buf)
     return buf.getvalue()
+
+
+def fits_unit(unit: str) -> str:
+    """``unit`` as FITS writes it (the FITS standard's names)."""
+    return _FITS_UNITS.get(unit, unit)
 
 
 def _value_unit(colour_by, field, velocity, physical, stored) -> tuple[str, float]:

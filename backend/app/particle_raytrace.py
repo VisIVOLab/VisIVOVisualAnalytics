@@ -777,6 +777,16 @@ def _wendland_c4(q: np.ndarray) -> np.ndarray:
         q < 1.0, (1.0 - q) ** 6 * (1.0 + 6.0 * q + 35.0 / 3.0 * q * q), 0.0)
 
 
+def sph_kernel(kernel: str, q: np.ndarray) -> np.ndarray:
+    """The 3-D kernel W (support 1, integral 1) of ``kernel`` (one of
+    SPH_KERNELS) at q = r / H: the function the projected maps integrate along
+    the line of sight and the smoothed slices and grids
+    (app/particle_smooth.py) sample in space."""
+    if kernel not in SPH_KERNELS:
+        raise ValueError(f"Unknown SPH kernel {kernel!r}: one of {SPH_KERNELS}.")
+    return (_m4 if kernel == "m4" else _wendland_c4)(np.asarray(q, dtype=np.float64))
+
+
 _TABLES: dict[str, np.ndarray] = {}
 
 
