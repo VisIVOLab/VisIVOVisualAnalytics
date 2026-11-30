@@ -628,7 +628,7 @@ void RaytraceOutput::saveMaps()
     if (path.isEmpty())
         return;
     // The figure's name, without its suffix, starts each map's: object_maps_<file>.fits.
-    m_mapsBase = QFileInfo(path).absoluteDir().filePath(QFileInfo(path).completeBaseName());
+    m_mapsBase = visivo::particlepanes::mapsFileBase(path);
     // Square maps of the region the view's height shows, as many pixels as the size chosen
     // has in its shorter side (the backend draws up to 4096).
     const QSize chosen = imageSize();
@@ -637,7 +637,7 @@ void RaytraceOutput::saveMaps()
     const QJsonObject req = visivo::particlepanes::objectMapsRequest(
             m_source.request ? m_source.request() : QJsonObject(), columns, camera,
             m_source.mapLabel ? m_source.mapLabel() : QString(),
-            0.0, px);
+            0.0, px, m_source.mapFraming ? m_source.mapFraming() : QString());
     forgetTask();
     m_taskIsMovie = false;
     m_taskIsMaps = true;

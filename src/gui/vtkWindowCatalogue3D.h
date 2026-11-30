@@ -659,6 +659,20 @@ private:
     QPointer<QToolButton> m_paneCompareButton;     ///< the toolbar's "compare" button
     QPointer<QAction> m_compareQuantitiesAction;   ///< Tools > Compare Quantities
     QPointer<QToolButton> m_paneObjectMapsButton;  ///< the toolbar's "object maps" button
+    QPointer<QDoubleSpinBox> m_objectMapsBoxSpin;  ///< its box size, physical kpc
+    /// How the last Object maps run framed the object (box and centre): a line of the saved
+    /// figure and FITS headers. Kept by the window that runs the preset.
+    QString m_objectMapsFraming;
+    QJsonObject m_objectMapsCamera;   ///< the camera that run set: the framing holds while it does
+    /// A centre search for the object's maps on its way (the backend reads the potential of
+    /// the whole component): a second run replaces it.
+    QPointer<QNetworkReply> m_objectCentreReply;
+    /// How the group's last Object maps run framed the object (this one's, or the host's).
+    QString objectMapsFraming() const;
+    /// Ask the backend where the deepest potential of this window's table is near a point
+    /// (POST /v1/particle_maps/centre); @p done gets the answer or the reason it failed.
+    void requestObjectCentre(const QJsonObject &request,
+                             std::function<void(const QJsonObject &, const QString &)> done);
     QPointer<QAction> m_objectMapsAction;          ///< Tools > Object Maps
     /// The comparison saved for this table; empty (no panes) when there is none.
     visivo::particlepanes::PaneSession savedPaneSession() const;

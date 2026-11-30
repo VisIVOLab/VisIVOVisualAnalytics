@@ -2541,6 +2541,11 @@ class Component:
                 **({"object_kind": "group" if self.ptype == 0 else "subhalo",
                     "radius_definitions": self._radius_definitions()}
                    if self.snapshot.is_subfind and self.ptype in (0, 1) else {}),
+                # A legacy FoF group lists its centre of mass, not a potential
+                # minimum (a SubFind catalogue's centre): a client that centres
+                # on the object may look for the core (#393).
+                **({"centre_is_centre_of_mass": True}
+                   if any(f.kind == "legacy" for f in self.snapshot.files) else {}),
                 "columns": list(self.names), "units": self.units(),
                 "physical": self.physical(), "derived": dict(self.derived),
                 "mass_from_table": self._mass_from_table,

@@ -13,6 +13,8 @@
 #include <cmath>
 #include <optional>
 
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
@@ -187,13 +189,97 @@ inline double defaultMapDepth(double parallelScale)
     return parallelScale > 0.0 && std::isfinite(parallelScale) ? 2.0 * parallelScale : 0.0;
 }
 
+/// The physical box the maps of an object cover when its catalogue states no radius (a legacy
+/// FoF group lists only a centre of mass): a cube of this side in physical kpc, editable.
+inline constexpr double kDefaultObjectBoxKpc = 1000.0;
+/// How far from a catalogue's centre of mass the deepest potential is looked for, physical kpc:
+/// a lopsided or merging cluster has its core further than the box.
+inline constexpr double kObjectCentreSearchKpc = 2000.0;
+
+/// Physical kpc per unit of the table's positions, from a component's metadata ("physical" of
+/// "x": a Gadget snapshot states it, comoving and h removed); 0 when the table does not say,
+/// and then no length can be given in kpc.
+inline double kpcPerUnit(const QJsonObject &component)
+{
+    const QJsonObject x = component.value(QStringLiteral("physical")).toObject()
+                                  .value(QStringLiteral("x")).toObject();
+    const double factor = x.value(QStringLiteral("factor")).toDouble(0.0);
+    return x.value(QStringLiteral("unit")).toString() == QLatin1String("kpc") && factor > 0.0
+                    && std::isfinite(factor)
+            ? factor
+            : 0.0;
+}
+
+/// How the object is framed: the half-height of the picture in the table's units (0: what the
+/// view showed), and a sentence that says it for the figure and the FITS headers.
+struct ObjectFrame
+{
+    double halfHeight{ 0.0 };
+    double boxKpc{ 0.0 };   ///< the side in physical kpc; 0 when the table states no lengths
+    QString text;           ///< how the size was chosen, without the number
+};
+
+/// The frame of an object: its catalogue @p radius (R_200, R_500, the half-mass radius...) with
+/// the margin a double-click frames it with when the catalogue has one; otherwise a box of
+/// @p boxKpc physical kpc across (the legacy FoF group has no radius, and the whole group is
+/// tens of Mpc across); else, for a table that states no lengths, what the view showed.
+/// @p kpcPerUnit as kpcPerUnit(); @p radiusField names the radius column in the sentence.
+inline ObjectFrame objectFrame(double radius, const QString &radiusField, double kpcPerUnit,
+                               double boxKpc)
+{
+    ObjectFrame frame;
+    const bool known = kpcPerUnit > 0.0 && std::isfinite(kpcPerUnit);
+    if (radius > 0.0 && std::isfinite(radius)) {
+        const QString field = radiusField.isEmpty() ? QStringLiteral("radius") : radiusField;
+        frame.halfHeight = radius * visivo::framing::kRadiusMargin;
+        frame.boxKpc = known ? 2.0 * frame.halfHeight * kpcPerUnit : 0.0;
+        frame.text = QStringLiteral("the object's %1 with a margin").arg(field);
+    } else if (known && boxKpc > 0.0 && std::isfinite(boxKpc)) {
+        frame.halfHeight = 0.5 * boxKpc / kpcPerUnit;
+        frame.boxKpc = boxKpc;
+        frame.text = QStringLiteral("a physical box, the catalogue has no radius for this object");
+    } else {
+        frame.text = QStringLiteral("the size the view had, the table states no physical lengths");
+    }
+    return frame;
+}
+
+/// The question to the backend: where is the deepest potential within the search radius of the
+/// catalogue's centre of mass @p around (a dataset's table, the same units as the positions).
+/// Empty when the table gives no length in kpc to search by.
+inline QJsonObject objectCentreRequest(const QString &datasetId,
+                                       const std::array<double, 3> &around, double kpcPerUnit)
+{
+    if (datasetId.isEmpty() || !(kpcPerUnit > 0.0) || !std::isfinite(kpcPerUnit))
+        return {};
+    return { { QStringLiteral("dataset_id"), datasetId },
+             { QStringLiteral("around"), QJsonArray{ around[0], around[1], around[2] } },
+             { QStringLiteral("radius"), kObjectCentreSearchKpc / kpcPerUnit } };
+}
+
+/// The centre the backend found, or nothing when it found none (no potential column, no
+/// particle there) or the answer is not three finite numbers.
+inline std::optional<std::array<double, 3>> objectCentreFrom(const QJsonObject &reply)
+{
+    const QJsonArray centre = reply.value(QStringLiteral("centre")).toArray();
+    if (centre.size() != 3)
+        return std::nullopt;
+    std::array<double, 3> out{};
+    for (int i = 0; i < 3; ++i) {
+        if (!centre.at(i).isDouble() || !std::isfinite(centre.at(i).toDouble()))
+            return std::nullopt;
+        out[static_cast<std::size_t>(i)] = centre.at(i).toDouble();
+    }
+    return out;
+}
+
 /// The camera the object's maps share: @p view looking at @p target (or at what it already
 /// looks at) along the direction it looks from, without perspective, the half-height of the
-/// picture the target's @p radius with its margin, or, with none, what the view showed at its
-/// focal plane. A projected map is drawn that way whatever the view's projection.
+/// picture @p halfHeight (see objectFrame), or, with none, what the view showed at its focal
+/// plane. A projected map is drawn that way whatever the view's projection.
 inline visivo::framing::Camera objectMapCamera(visivo::framing::Camera view,
                                                const std::optional<std::array<double, 3>> &target,
-                                               double radius)
+                                               double halfHeight)
 {
     std::array<double, 3> back{ view.position[0] - view.focal[0], view.position[1] - view.focal[1],
                                 view.position[2] - view.focal[2] };
@@ -207,27 +293,31 @@ inline visivo::framing::Camera objectMapCamera(visivo::framing::Camera view,
     const double shown = view.parallel
             ? view.parallelScale
             : distance * std::tan(view.viewAngle * 0.5 * 3.14159265358979323846 / 180.0);
-    const bool framed = radius > 0.0 && std::isfinite(radius);
+    const bool framed = halfHeight > 0.0 && std::isfinite(halfHeight);
     const std::array<double, 3> focal = target ? *target : view.focal;
     visivo::framing::Camera out = view;
     out.focal = focal;
     for (std::size_t i = 0; i < 3; ++i)
         out.position[i] = focal[i] + back[i] * distance;
     out.parallel = true;
-    out.parallelScale = framed ? radius * visivo::framing::kRadiusMargin : shown;
+    out.parallelScale = framed ? halfHeight : shown;
     return out;
 }
 
 /// The request of the object's maps: a pane's render request @p base (the rows, filters,
 /// sizes and weights the pane shows, its slab as the depth; @p depth fills it when the pane
 /// has none), the @p columns of the group's panes as maps, the shared @p camera and the size
-/// of every map. @p label names the object and snapshot, for the figure and the FITS headers.
+/// of every map. @p label names the object and snapshot, @p framing how it was framed, for the
+/// figure and the FITS headers. The dataset stays the pane's (@p base): the whole component
+/// the backend reads from its files, never the rows a window holds.
 inline QJsonObject objectMapsRequest(QJsonObject base, const QStringList &columns,
                                      const QJsonObject &camera, const QString &label,
-                                     double depth, const QSize &size)
+                                     double depth, const QSize &size,
+                                     const QString &framing = QString())
 {
-    // The backend sets each map's mode and colouring itself.
-    for (const char *key : { "mode", "colour_by", "tone", "cameras", "colour_values", "local_frame" })
+    // The backend sets each map's mode and colouring itself, and the maps use every row.
+    for (const char *key : { "mode", "colour_by", "tone", "cameras", "colour_values", "local_frame",
+                             "max_particles" })
         base.remove(QLatin1String(key));
     if (!base.contains(QStringLiteral("slab")) && depth > 0.0)
         base.insert(QStringLiteral("slab"), depth);
@@ -237,10 +327,25 @@ inline QJsonObject objectMapsRequest(QJsonObject base, const QStringList &column
     base.insert(QStringLiteral("intensity_power"), 1.0);
     base.insert(QStringLiteral("maps"), mapSpecs(columns));
     base.insert(QStringLiteral("label"), label);
+    base.insert(QStringLiteral("framing"), framing);
     base.insert(QStringLiteral("cameras"), QJsonArray{ camera });
     base.insert(QStringLiteral("width"), size.width());
     base.insert(QStringLiteral("height"), size.height());
     return base;
+}
+
+/// Where the maps are saved, without a suffix: the figure's path as the dialog returned it with
+/// any ".png" taken off (a dialog that adds the suffix to a name that already has it returns
+/// "object_maps.png.png"); each map's FITS follows it: <base>_map_1_<quantity>.fits.
+inline QString mapsFileBase(const QString &path)
+{
+    const QFileInfo info(path);
+    QString name = info.completeBaseName();
+    while (name.endsWith(QLatin1String(".png"), Qt::CaseInsensitive))
+        name.chop(4);
+    if (name.isEmpty())
+        name = QStringLiteral("object_maps");
+    return info.absoluteDir().filePath(name);
 }
 
 /// Whether a grid in layout @p count with the @p taken slots has room for @p wanted more

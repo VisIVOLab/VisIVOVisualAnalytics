@@ -15,11 +15,16 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QLabel>
 #include <QListWidget>
+#include <QLocale>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QPushButton>
 #include <QScopedValueRollback>
 #include <QSet>
@@ -1518,25 +1523,102 @@ QString vtkWindowCatalogue3D::objectMapsLabel() const
     return label;
 }
 
+QString vtkWindowCatalogue3D::objectMapsFraming() const
+{
+    // Said only while the view is the one Object maps framed: after a zoom or a pan the
+    // saved maps are of another region (their box and size are read from the camera itself).
+    const vtkWindowCatalogue3D *host = this->paneHostOrSelf();
+    if (host->m_objectMapsFraming.isEmpty() || !this->m_rtView)
+        return {};
+    const auto framed = visivo::framing::cameraFromJson(host->m_objectMapsCamera);
+    const auto now = visivo::framing::cameraFromJson(this->m_rtView->camera());
+    if (!framed || !now)
+        return {};
+    const double tolerance = 1e-3 * framed->parallelScale;
+    const double dx = framed->focal[0] - now->focal[0], dy = framed->focal[1] - now->focal[1],
+                 dz = framed->focal[2] - now->focal[2];
+    const bool same = std::abs(framed->parallelScale - now->parallelScale) <= tolerance
+            && std::sqrt(dx * dx + dy * dy + dz * dz) <= tolerance;
+    return same ? host->m_objectMapsFraming : QString();
+}
+
+void vtkWindowCatalogue3D::requestObjectCentre(
+        const QJsonObject &request, std::function<void(const QJsonObject &, const QString &)> done)
+{
+    // The deepest potential of the whole component, read by the backend from its files.
+    if (this->m_objectCentreReply)
+        this->m_objectCentreReply->abort();
+    QUrl url(this->backendUrl);
+    url.setPath(u"/v1/particle_maps/centre"_s);
+    QNetworkRequest req(url);
+    BackendClient::applySessionHeaders(req, this->backendUrl,
+                                       BackendClient(this->backendUrl, this->backendToken).token(),
+                                       this->remoteSessionId);
+    req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_s);
+    auto *nam = this->findChild<QNetworkAccessManager *>(u"objectCentreNam"_s);
+    if (!nam) {
+        nam = new QNetworkAccessManager(this);
+        nam->setObjectName(u"objectCentreNam"_s);
+    }
+    QNetworkReply *reply = nam->post(req, QJsonDocument(request).toJson(QJsonDocument::Compact));
+    this->m_objectCentreReply = reply;
+    QPointer<vtkWindowCatalogue3D> self(this);
+    connect(reply, &QNetworkReply::finished, this, [self, reply, done]() {
+        reply->deleteLater();
+        if (!self)
+            return;
+        if (self->m_objectCentreReply == reply)
+            self->m_objectCentreReply.clear();
+        if (reply->error() == QNetworkReply::OperationCanceledError)
+            return;   // a newer run asked
+        const QByteArray body = reply->readAll();
+        if (reply->error() != QNetworkReply::NoError) {
+            done({}, QJsonDocument::fromJson(body).object().value(u"detail"_s).toString(
+                             reply->errorString()));
+            return;
+        }
+        done(QJsonDocument::fromJson(body).object(), QString());
+    });
+}
+
 void vtkWindowCatalogue3D::configureObjectMaps(
         const QList<QPointer<vtkWindowCatalogue3D>> &trio, vtkWindowCatalogue3D *reference)
 {
+    namespace pp = visivo::particlepanes;
     // The object: the SubFind group or subhalo selected in the session (centre and radius,
     // as a double-click frames it), else what the group's view already looks at.
     std::optional<std::array<double, 3>> position;
     double radius = 0.0;
+    QString radiusField;
     QString target;
+    bool centreOfMass = false;
     const Catalogue3DEntry *entry = nullptr;
+    if (this->m_objectCentreReply)
+        this->m_objectCentreReply->abort();   // an earlier run's search must not reframe this one
     if (const vtkWindowCatalogue3D *subfind = this->subfindWindowInSession(&entry)) {
         const visivo::profiles::CentreChoice centre = subfind->centreChoiceOf(*entry);
         if (centre.hasTargetPosition())
             position = centre.targetPosition;
-        radius = subfind->framingRadius(subfind->selectedIndex);
+        radius = subfind->framingRadius(subfind->selectedIndex, &radiusField);
         target = centre.label;
+        centreOfMass = subfind->m_componentMetadata.value(u"centre_is_centre_of_mass"_s).toBool();
     }
+    // The size: the object's own radius when its catalogue has one, else a physical box (a
+    // legacy FoF group has none, and the group as a whole is tens of Mpc across).
+    const double kpc = pp::kpcPerUnit(this->m_componentMetadata);
+    const pp::ObjectFrame frame = pp::objectFrame(
+            radius, radiusField, kpc,
+            this->m_objectMapsBoxSpin ? this->m_objectMapsBoxSpin->value()
+                                      : pp::kDefaultObjectBoxKpc);
+    // A legacy FoF catalogue states a centre of mass only, which a lopsided cluster has far
+    // from its core: the deepest potential near it is the centre (a SubFind catalogue's own).
+    const QJsonObject search = position && centreOfMass
+            ? pp::objectCentreRequest(this->remoteDatasetId, *position, kpc)
+            : QJsonObject();
     vtkWindowCatalogue3D *source = reference ? reference : trio.first().data();
-    source->viewCamera([self = QPointer<vtkWindowCatalogue3D>(this), trio, position, radius,
-                        target](const QJsonObject &camera, const QString &error) {
+    QPointer<vtkWindowCatalogue3D> self(this);
+    source->viewCamera([self, trio, position, frame, target, search, kpc](
+                               const QJsonObject &camera, const QString &error) {
         if (!self)
             return;
         const std::optional<visivo::framing::Camera> view =
@@ -1549,43 +1631,82 @@ void vtkWindowCatalogue3D::configureObjectMaps(
             return;
         }
         // One camera, depth and size for the three maps: they are of the same region.
-        const visivo::framing::Camera framed =
-                visivo::particlepanes::objectMapCamera(*view, position, radius);
-        const QJsonObject json = visivo::framing::cameraToJson(framed);
-        const double depth = visivo::particlepanes::defaultMapDepth(framed.parallelScale);
-        int made = 0;
-        for (const QPointer<vtkWindowCatalogue3D> &pane : trio) {
-            if (!pane)
-                continue;
-            // The camera first: the ray-traced view, when it opens, takes the pane's camera.
-            // A camera fetch already on its way (a pane already ray-traced) must not land
-            // on top of this framing.
-            ++pane->m_rtCameraRequest;
-            pane->applyComparisonRaytraceCamera(json);
-            pane->m_rtCameraOverride = json;
-            if (pane->m_rtLightCheck)
-                pane->m_rtLightCheck->setChecked(true);
-            pane->m_rtCameraOverride = QJsonObject();   // unused if it was on already
-            if (!pane->m_rtPanel)
-                continue;
-            pane->m_rtPanel->applyObjectMap(
-                    visivo::particlepanes::mapKindFor(pane->quantityColumn())
-                            == visivo::particlepanes::MapKind::SurfaceDensity,
-                    depth);
-            if (pane->m_rtView)
-                pane->m_rtView->refresh();
-            ++made;
+        const auto frameOn = [self, trio, view = *view, frame, target](
+                                     const std::optional<std::array<double, 3>> &centre,
+                                     const QString &centreNote) {
+            if (!self)
+                return;
+            const visivo::framing::Camera framed =
+                    pp::objectMapCamera(view, centre, frame.halfHeight);
+            const QJsonObject json = visivo::framing::cameraToJson(framed);
+            const double depth = pp::defaultMapDepth(framed.parallelScale);
+            self->m_objectMapsCamera = json;
+            self->m_objectMapsFraming = u"framed on %1%2"_s.arg(
+                    frame.text, centreNote.isEmpty() ? QString() : u"; "_s + centreNote);
+            int made = 0;
+            for (const QPointer<vtkWindowCatalogue3D> &pane : trio) {
+                if (!pane)
+                    continue;
+                // The camera first: the ray-traced view, when it opens, takes the pane's
+                // camera. A camera fetch already on its way (a pane already ray-traced) must
+                // not land on top of this framing.
+                ++pane->m_rtCameraRequest;
+                pane->applyComparisonRaytraceCamera(json);
+                pane->m_rtCameraOverride = json;
+                if (pane->m_rtLightCheck)
+                    pane->m_rtLightCheck->setChecked(true);
+                pane->m_rtCameraOverride = QJsonObject();   // unused if it was on already
+                if (!pane->m_rtPanel)
+                    continue;
+                pane->m_rtPanel->applyObjectMap(
+                        pp::mapKindFor(pane->quantityColumn()) == pp::MapKind::SurfaceDensity,
+                        depth);
+                if (pane->m_rtView)
+                    pane->m_rtView->refresh();
+                ++made;
+            }
+            const QString size = frame.boxKpc > 0.0
+                    ? u"%1 kpc across and deep"_s.arg(QLocale().toString(frame.boxKpc, 'g', 4))
+                    : u"%1 deep"_s.arg(QLocale().toString(depth, 'g', 4));
+            QString text = made == trio.size()
+                    ? u"Object maps: three projected maps on one framing, %1 (%2)."_s.arg(
+                              size, frame.text)
+                    : u"Object maps: %1 of 3 panes could draw a map (the table is not open on "
+                      u"the backend in the others)."_s.arg(made);
+            if (made > 0 && !centreNote.isEmpty())
+                text += u" Centred: %1."_s.arg(centreNote);
+            else if (made > 0 && !target.isEmpty())
+                text += u" Centred on %1."_s.arg(target);
+            else if (made > 0)
+                text += u" Centred on what the view showed: select a SubFind group or subhalo "
+                        u"and run it again to centre on that object."_s;
+            self->statusBar()->showMessage(text, 14000);
+        };
+        if (search.isEmpty()) {
+            frameOn(position, QString());
+            return;
         }
-        QString text = made == trio.size()
-                ? u"Object maps: three projected maps on one framing, %1 deep."_s.arg(
-                          QLocale().toString(depth, 'g', 4))
-                : u"Object maps: %1 of 3 panes could draw a map (the table is not open on the "
-                  u"backend in the others)."_s.arg(made);
-        if (!target.isEmpty() && made > 0)
-            text += u" Centred on %1."_s.arg(target);
-        else if (made > 0)
-            text += u" Centred on what the view showed: select a SubFind group or subhalo "
-                    u"and run it again to centre on that object."_s;
-        self->statusBar()->showMessage(text, 12000);
+        self->statusBar()->showMessage(
+                u"Object maps: looking for the deepest potential near %1…"_s.arg(target), 30000);
+        self->requestObjectCentre(search, [frameOn, position, kpc](const QJsonObject &answer,
+                                                                    const QString &error) {
+            const std::optional<std::array<double, 3>> found = pp::objectCentreFrom(answer);
+            if (!found || !position) {
+                // Not found: the catalogue's centre, and the maps say so.
+                const QString why = !error.isEmpty() ? error
+                                                     : answer.value(u"reason"_s).toString();
+                frameOn(position,
+                        u"the catalogue's centre of mass (no potential minimum found%1)"_s.arg(
+                                why.isEmpty() ? QString() : u": "_s + why));
+                return;
+            }
+            double away = 0.0;
+            for (std::size_t i = 0; i < 3; ++i)
+                away += std::pow(((*found)[i] - (*position)[i]) * kpc, 2.0);
+            frameOn(found, u"the deepest gas potential within %1 kpc of the catalogue's centre "
+                           u"of mass (%2 kpc from it)"_s
+                                   .arg(QLocale().toString(pp::kObjectCentreSearchKpc, 'g', 4),
+                                        QLocale().toString(std::sqrt(away), 'g', 3)));
+        });
     });
 }

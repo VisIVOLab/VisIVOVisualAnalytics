@@ -1170,6 +1170,7 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
         // projected maps, and what they are of.
         out.mapColumns = [self]() { return self ? self->mapQuantityColumns() : QStringList(); };
         out.mapLabel = [self]() { return self ? self->objectMapsLabel() : QString(); };
+        out.mapFraming = [self]() { return self ? self->objectMapsFraming() : QString(); };
         out.viewSize = [self]() {
             return self && self->m_renderStack ? self->m_renderStack->size() : QSize(16, 9);
         };

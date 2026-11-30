@@ -20,6 +20,7 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QLabel>
@@ -156,6 +157,22 @@ void vtkWindowCatalogue3D::ensurePaneGrid()
             u"Density, temperature and entropy of this gas as projected maps of one object, "
             u"in three linked panes."_s,
             [this]() { this->openObjectMapsPreset(); });
+    // The box the maps cover when the catalogue states no radius for the object, physical kpc.
+    this->m_objectMapsBoxSpin = new QDoubleSpinBox(toolbar);
+    this->m_objectMapsBoxSpin->setRange(1.0, 1.0e6);
+    this->m_objectMapsBoxSpin->setDecimals(0);
+    this->m_objectMapsBoxSpin->setSingleStep(100.0);
+    this->m_objectMapsBoxSpin->setValue(visivo::particlepanes::kDefaultObjectBoxKpc);
+    this->m_objectMapsBoxSpin->setSuffix(u" kpc"_s);
+    this->m_objectMapsBoxSpin->setPrefix(u"box "_s);
+    this->m_objectMapsBoxSpin->setFixedWidth(104);
+    this->m_objectMapsBoxSpin->setStyleSheet(u"QDoubleSpinBox{font-size:10px;}"_s);
+    this->m_objectMapsBoxSpin->setToolTip(
+            u"Object maps: the side of the box the maps cover, in physical kpc, for an object "
+            u"whose catalogue has no radius (a legacy FoF group lists only a centre of mass). "
+            u"A SubFind object is framed by its own R200, R500 or half-mass radius instead. "
+            u"Applied the next time Object maps runs."_s);
+    toolbar->addActionWidget(this->m_objectMapsBoxSpin);
     toolbar->setLinkAvailable(false, false);   // one pane: nothing to link
 
     auto *splitter = new QSplitter(Qt::Horizontal, this->m_paneRoot);

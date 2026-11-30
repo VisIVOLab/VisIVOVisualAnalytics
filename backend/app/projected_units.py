@@ -167,14 +167,14 @@ def frame_cards(h, units: dict, step_kpc: float | None) -> None:
 
 
 def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: int,
-                   slab: float | None, extra: dict[str, str] | None = None) -> bytes:
+                   slab: float | None, extra: dict[str, str | int | float] | None = None) -> bytes:
     """A projected map as FITS: the surface density in the primary HDU, the
     weighted mean in the ``MEAN`` extension, each in its unit, rows bottom
     up as FITS shows them, on a linear grid centred on the focal point:
     physical kpc for a snapshot (comoving kpc too), the table's units for
     any other table. ``camera`` in the table's coordinates; a perspective
     camera's map is drawn without perspective, as seen at its focal plane.
-    ``extra``: provenance cards (keyword to text) written into both headers,
+    ``extra``: provenance cards (keyword to text or number) written into both headers,
     the maps of an object side by side say which snapshot and quantity."""
     from astropy.io import fits  # noqa: PLC0415
     pos = np.asarray(camera.position, dtype=np.float64)
@@ -236,9 +236,13 @@ def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: in
             h["HSMLSRC"] = (units["smoothing"], "where the smoothing lengths came from")
         h["ORIGIN"] = "VisIVO Visual Analytics"
         for key, text in (extra or {}).items():
+            if isinstance(text, (int, float)) and not isinstance(text, bool):
+                h[key[:8].upper()] = text   # a count or a length stays a number
+                continue
             # FITS cards are printable ASCII: an accented name keeps its letters.
             ascii_text = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode()
-            h[key[:8].upper()] = "".join(ch for ch in ascii_text if ch.isprintable())[:60]
+            # A long text (a framing sentence) goes over CONTINUE cards, astropy's doing.
+            h[key[:8].upper()] = "".join(ch for ch in ascii_text if ch.isprintable())[:240]
     buf = io.BytesIO()
     fits.HDUList(hdus).writeto(buf)
     return buf.getvalue()

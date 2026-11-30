@@ -59,6 +59,26 @@ class ParticleMapsRequest(ParticleRenderRequest):
     cameras: list[RaytraceCamera] = Field(..., min_length=1, max_length=1)
     width: int = Field(1024, ge=16, le=4096)
     height: int = Field(1024, ge=16, le=4096)
+    # How the client framed the view ("centred on the potential minimum, box
+    # 1000 kpc"): a line of the figure's footer and the FITS headers.
+    framing: str = Field("", max_length=400)
+
+
+class ObjectCentreRequest(BaseModel):
+    """Where to centre the maps of an object whose catalogue states only a
+    centre of mass (a legacy FoF group): the deepest point of the potential
+    within ``radius`` (the table's units) of ``around``."""
+    dataset_id: str
+    around: list[float] = Field(..., min_length=3, max_length=3)
+    radius: float = Field(..., gt=0.0)
+
+
+class ObjectCentreResponse(BaseModel):
+    # None when the table has no potential or no particle with one lies there.
+    centre: list[float] | None = None
+    method: str = "potential_minimum"
+    particles: int = 0
+    reason: str = ""
 
 
 def map_request(req: ParticleMapsRequest, spec: ParticleMapSpec) -> ParticleRenderRequest:
@@ -72,7 +92,7 @@ def map_request(req: ParticleMapsRequest, spec: ParticleMapSpec) -> ParticleRend
     if spec.kind == "weighted_mean":
         update["colour"] = req.colour.model_copy(update={"field": spec.field, "points": None})
     return ParticleRenderRequest.model_validate(
-        {**req.model_dump(exclude={"maps", "label"}), **update})
+        {**req.model_dump(exclude={"maps", "label", "framing"}), **update})
 
 
 def _file_stem(index: int, spec: ParticleMapSpec) -> str:
@@ -80,13 +100,34 @@ def _file_stem(index: int, spec: ParticleMapSpec) -> str:
     return f"map_{index + 1}_" + re.sub(r"[^A-Za-z0-9_.-]+", "_", name)
 
 
+def with_smoothing_lengths(req: ParticleMapsRequest, columns) -> ParticleMapsRequest:
+    """``req`` sized by the table's smoothing-length column (HSML) when it has
+    one and the request names no size: the maps of a snapshot's gas are an SPH
+    reconstruction whatever the view that asked had set, not a Gaussian sized
+    from the neighbours."""
+    from .particle_render import sph_length_column  # noqa: PLC0415
+    if req.radius_field:
+        return req
+    column = sph_length_column(columns)
+    return req.model_copy(update={"radius_field": column}) if column else req
+
+
 def _run_maps(task_id: str, entry: dict, req: ParticleMapsRequest, stop: threading.Event) -> dict:
     from astropy.io import fits  # noqa: PLC0415
 
     from ..object_maps import default_cmap, figure_png, panel_title  # noqa: PLC0415
+    from ..point_table import open_point_table  # noqa: PLC0415
     from ..projected_units import (fits_unit, physical_planes, pixel_size,  # noqa: PLC0415
                                    projected_fits)
+    from .render import point_table_spec  # noqa: PLC0415
     t0 = time.time()
+    # The whole component the dataset is, read from its files here: never the
+    # sample a window draws. What was used goes on the figure and in the headers.
+    table = open_point_table(point_table_spec(entry))
+    req = with_smoothing_lengths(req, table.columns)
+    component_rows = int(table.num_rows)
+    used = 0
+    side = None
     camera = req.cameras[0]
     out = _render_dir(task_id)
     out.mkdir(parents=True, exist_ok=True)
@@ -100,8 +141,16 @@ def _run_maps(task_id: str, entry: dict, req: ParticleMapsRequest, stop: threadi
             single = map_request(req, spec)
             particles = _prepare(entry, single)
             units = particles["map_units"]
+            used = len(particles["positions"])
             maps = _projected_planes(particles, single, camera, req.width, req.height)
-            cards = {"OBJECT": req.label, "MAPKIND": spec.kind}
+            kpc = units.get("kpc_per_unit")
+            cards = {"OBJECT": req.label, "MAPKIND": spec.kind, "NPART": used,
+                     "NTABLE": component_rows}
+            if kpc:
+                side = pixel_size(camera, req.height) * req.height * kpc
+                cards["BOXKPC"] = round(side, 3)
+            if req.framing:
+                cards["FRAMING"] = req.framing
             if spec.field:
                 cards["QUANTITY"] = spec.field
             data = projected_fits(maps, units, camera, req.width, req.height, req.slab, cards)
@@ -132,10 +181,15 @@ def _run_maps(task_id: str, entry: dict, req: ParticleMapsRequest, stop: threadi
         pixel_kpc = pixel_size(camera, req.height) * kpc if kpc else None
         depth = (f"depth {req.slab * kpc:.4g} kpc" if kpc else f"depth {req.slab:.4g}") \
             if req.slab else "depth: the whole selection"
+        box = f"{side:.4g} kpc across" if side else "box in the table's units"
+        particles_used = (f"all {used:,} particles of the component" if used == component_rows
+                          else f"{used:,} of {component_rows:,} particles of the component")
         note = (f"snapshot comoving, scale factor {units['scale_factor']:.4g}"
                 if units.get("comoving") else "")
-        footer = (f"{units['kernel'].upper()} kernel, {units.get('smoothing') or 'smoothing from the table'}; "
-                  f"{depth}; weighted by {units['weighting']}; {req.width} x {req.height} px"
+        # Two lines: what was mapped and where, then how.
+        footer = (f"{particles_used}; {box}{'; ' + req.framing if req.framing else ''}; {depth}\n"
+                  f"{units['kernel'].upper()} kernel, {units.get('smoothing') or 'smoothing from the table'}; "
+                  f"weighted by {units['weighting']}; {req.width} x {req.height} px"
                   f"{'; physical kpc, ' + note if note else ''}; VisIVO Visual Analytics")
         (out / "figure.png").write_bytes(figure_png(
             panels, title=req.label, redshift=units.get("redshift"), kpc_per_pixel=pixel_kpc,
@@ -145,7 +199,8 @@ def _run_maps(task_id: str, entry: dict, req: ParticleMapsRequest, stop: threadi
         shutil.rmtree(out, ignore_errors=True)
         raise
     return {"frames": 0, "width": req.width, "height": req.height, "maps": files,
-            "figure": "figure.png", "seconds": round(time.time() - t0, 2)}
+            "figure": "figure.png", "particles": used, "component_rows": component_rows,
+            "box_kpc": side, "seconds": round(time.time() - t0, 2)}
 
 
 @router.post("/v1/tasks/particle_maps", response_model=TaskCreateResponse)
@@ -157,6 +212,62 @@ async def create_particle_maps_task(request: ParticleMapsRequest, token: str = _
         raise HTTPException(422, "Projected maps need a table of points.")
     return start_render_task("particle_maps", token,
                              lambda task_id, stop: _run_maps(task_id, entry, request, stop))
+
+
+def potential_minimum_near(table, around, radius: float) -> tuple[list[float] | None, int, str]:
+    """``(centre, particles, reason)``: the position of the particle with the
+    deepest potential among the table's particles within ``radius`` of
+    ``around`` (the table's units; a periodic box wraps), from the table's
+    ``potential`` column. A legacy FoF group lists only its centre of mass,
+    which a merging or lopsided cluster has far from its core; the deepest
+    potential is the centre a SubFind catalogue states. None, with the
+    reason, for a table with no potential or none of it there."""
+    from ..point_table import positions_within  # noqa: PLC0415
+    from .particle_render import _axis_periods  # noqa: PLC0415
+    column = next((n for n in table.columns if str(n).lower() == "potential"), None)
+    if column is None:
+        return None, 0, "The table has no potential column."
+    axes = table.axes
+    around = np.asarray(around, dtype=np.float64)
+    periods = _axis_periods(table.columns, axes, None)
+    found = positions_within(table.columns, axes, np.arange(table.num_rows, dtype=np.int64),
+                             around - radius, around + radius, periods, extra=(column,))
+    if not len(found):
+        return None, 0, "No particle lies within the search radius."
+    # Distances across a box face too: the particles are as they are stored.
+    offset = found[:, :3] - around
+    for i, period in enumerate(periods):
+        if period:
+            offset[:, i] -= period * np.round(offset[:, i] / period)
+    inside = (np.einsum("ij,ij->i", offset, offset) <= radius * radius) & np.isfinite(found[:, 3])
+    if not inside.any():
+        return None, 0, "No particle with a potential lies within the search radius."
+    found, offset = found[inside], offset[inside]
+    if not found[:, 3].max() > found[:, 3].min():
+        return None, int(inside.sum()), "The potential is the same everywhere near it."
+    deepest = int(np.argmin(found[:, 3]))
+    return [float(v) for v in around + offset[deepest]], int(inside.sum()), ""
+
+
+@router.post("/v1/particle_maps/centre", response_model=ObjectCentreResponse)
+async def particle_maps_centre(request: ObjectCentreRequest, token: str = _auth,
+                               session: Session = Depends(get_session)) -> ObjectCentreResponse:
+    """Where the maps of an object are centred when its catalogue has only a
+    centre of mass: the deepest potential near it (:func:`potential_minimum_near`).
+    A read of one column of the component, a few seconds for tens of millions
+    of particles."""
+    entry = _require_dataset(session, request.dataset_id)
+    from ..point_table import open_point_table  # noqa: PLC0415
+    from .render import point_table_spec  # noqa: PLC0415
+    spec = point_table_spec(entry)
+    if spec is None:
+        raise HTTPException(422, "The centre is found in a table of points.")
+
+    def find():
+        return potential_minimum_near(open_point_table(spec), request.around, request.radius)
+
+    centre, count, reason = await asyncio.to_thread(find)
+    return ObjectCentreResponse(centre=centre, particles=count, reason=reason)
 
 
 @router.get("/v1/particle_render/{task_id}/maps/{name}")

@@ -62,6 +62,8 @@ public:
         /// are of; empty when the view is not a projected map. Both optional.
         std::function<QStringList()> mapColumns;
         std::function<QString()> mapLabel;
+        /// How the object was framed (box and centre), for the figure and the FITS headers.
+        std::function<QString()> mapFraming;
         /// The task a render is: particles, or a cube (issue #106). Its
         /// frames, tone and light are served at /v1/particle_render/{id}/….
         QString taskPath = QStringLiteral("/v1/tasks/particle_render");

@@ -490,13 +490,23 @@ Panes already open are reused. It needs `rho`, `temperature` and `entropy`
 ionised value is used, as the column states).
 
 - **The object.** Select a SubFind group or subhalo of the same snapshot (in
-  its catalogue window) before running it, and the maps are centred on it and
-  as wide as it is framed by a double-click (its radius, with a margin).
+  its catalogue window) before running it, and the maps are centred on it.
   Without one, they are centred on what the view showed and as wide as it
   showed.
+- **How wide.** A SubFind object is framed by its own radius (R200, R500 or the
+  half-mass radius, with a margin), as a double-click frames it. A legacy FoF
+  group (`group_tab`) lists no radius, and the group as a whole is tens of Mpc
+  across, so the maps cover a physical box instead: **1000 kpc** across by
+  default, the *box* field next to **Object maps** in the toolbar (physical
+  kpc, read the next time you run it). Its centre is not the group's centre of
+  mass, which a lopsided or merging cluster has far from its core: it is the
+  deepest gas potential within 2000 kpc of it (a few seconds on tens of
+  millions of particles; if the table has no `potential` column the
+  catalogue's centre is used and the status line says so). The status line, the
+  figure and the FITS headers state the box and how the centre was found.
 - **One region.** The three panes share the camera, the depth (a cube as deep
-  as the map is wide; change it in the ray-traced card's *Slab* under *More
-  settings*, and *Match rendering* keeps the three equal) and the image
+  as the map is wide; change it in the ray-traced card's *Slab*, and *Match
+  rendering* keeps the three equal) and the image
   size. The views look along the direction the view had, without
   perspective. The particles are sized by their smoothing length (`hsml`) and
   weighted by their mass, so each pane is an SPH reconstruction.
@@ -510,8 +520,13 @@ ionised value is used, as the column states).
 - **Save Maps…** (the ray-traced card's *Output* section) renders the maps of
   the group's panes on the camera and depth shown and saves one FITS per map
   and a figure of the row. Size is the shorter side of the *Size* chosen,
-  square. The FITS files have a linear kpc grid, `BUNIT`, the redshift, h, a,
-  the depth, the weight, the kernel and the smoothing source; the figure has a
+  square. The maps always use **every particle of the component**, read by the
+  backend from the snapshot's files, whatever sample the window draws; the
+  figure's footer and the FITS headers (`NPART`, `NTABLE`) give the count. The
+  particles are sized by `hsml` when the table has it, so the maps are an SPH
+  reconstruction. The FITS files have a linear kpc grid, `BUNIT`, the redshift,
+  h, a, the depth, the box (`BOXKPC`), the framing, the weight, the kernel and
+  the smoothing source; the figure has a
   colour bar in physical units for each map, `z` in the title and a scale bar
   in kpc. The files are named after the figure you choose:
   `object_maps.png`, `object_maps_map_1_surface_density.fits`,

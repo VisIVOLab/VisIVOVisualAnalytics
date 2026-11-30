@@ -23,6 +23,10 @@ CAM = {"position": (500, 500, 2500), "focal_point": (500, 500, 500), "view_up": 
        "parallel": True, "parallel_scale": 400.0}
 
 
+FRAMING = ("framed on a physical box, the catalogue has no radius for this object; the deepest "
+           "gas potential within 2000 kpc of the catalogue's centre of mass (848 kpc from it)")
+
+
 def _request(**kw):
     base = dict(dataset_id="g", label="Groupé 0", width=96, height=96, slab=800.0, cameras=[CAM],
                 radius_field="hsml", intensity_field="mass",
@@ -136,3 +140,99 @@ def test_three_maps_of_a_gas_halo_in_fits_and_a_figure(tmp_path):
         loop.run_until_complete(render.delete_particle_render(task.task_id, token="tok"))
     finally:
         loop.close()
+
+
+def test_a_table_with_smoothing_lengths_is_mapped_as_an_sph_reconstruction():
+    # The request of a view whose size was left on "from neighbours" still gets the
+    # table's HSML: the maps are the SPH estimate, not a Gaussian sized from the neighbours.
+    req = _request(radius_field=None)
+    assert router.with_smoothing_lengths(req, ["x", "y", "z", "mass", "hsml"]).radius_field == "hsml"
+    # A size the request names wins; a table without lengths keeps the estimate.
+    assert router.with_smoothing_lengths(_request(radius_field="rho"), ["hsml"]).radius_field == "rho"
+    assert router.with_smoothing_lengths(req, ["x", "y", "z"]).radius_field is None
+
+
+def test_the_maps_use_every_particle_of_the_component_and_say_so(tmp_path):
+    from astropy.io import fits
+
+    from app import gadget_snapshot as gs
+    from app.routers import particle_render as render
+    from app.tasks import TASKS
+    files, parts = _snapshot(tmp_path)
+    entry = {"kind": "catalogue", "format": "gadget", "path": f"{files[0]}{gs.REF_SEP}0"}
+
+    class _Session:
+        datasets = {"g": entry}
+
+    loop = asyncio.new_event_loop()
+    try:
+        async def run():
+            created = await router.create_particle_maps_task(
+                _request(radius_field=None, framing=FRAMING),
+                token="tok", session=_Session())
+            for _ in range(1200):
+                task = TASKS.get(created.task_id)
+                if task.status not in ("pending", "running"):
+                    return task
+                await asyncio.sleep(0.05)
+            raise AssertionError("maps task did not end")
+
+        task = loop.run_until_complete(run())
+        assert task.status == "completed", task.error
+        rows = len(parts[0]["POS"])
+        # Every row of the gas component, read from its files: no sample.
+        assert task.result["particles"] == task.result["component_rows"] == rows
+        # The box the camera shows (parallel scale 400 data units, whole height), in kpc.
+        assert task.result["box_kpc"] > 0
+        directory = render._render_dir(task.task_id)
+        with fits.open(directory / task.result["maps"][0]["file"]) as hdul:
+            head = hdul[0].header
+            assert head["NPART"] == head["NTABLE"] == rows
+            assert head["BOXKPC"] == pytest.approx(task.result["box_kpc"], rel=1e-3)
+            # The whole sentence, the centre's method too, not cut at one card's width.
+            assert head["FRAMING"] == FRAMING
+        loop.run_until_complete(render.delete_particle_render(task.task_id, token="tok"))
+    finally:
+        loop.close()
+
+
+class _Table:
+    """The part of a point table the centre search reads."""
+    axes = ("x", "y", "z")
+
+    def __init__(self, **columns):
+        self.columns = columns
+        self.num_rows = len(columns["x"])
+
+
+def test_the_centre_is_the_deepest_potential_near_the_centre_of_mass():
+    rng = np.random.default_rng(3)
+    n = 4000
+    cols = {a: rng.uniform(-50, 50, n) for a in "xyz"}
+    # The core is 10 units from the centre of mass; the deepest particle there, a deeper one
+    # lies beyond the search radius and must not be taken.
+    core = np.array([10.0, 0.0, 0.0])
+    cols["potential"] = np.full(n, -1.0)
+    cols["x"][0], cols["y"][0], cols["z"][0] = core
+    cols["potential"][0] = -5.0
+    cols["x"][1], cols["y"][1], cols["z"][1] = 200.0, 0.0, 0.0
+    cols["potential"][1] = -50.0
+    centre, count, why = router.potential_minimum_near(_Table(**cols), [0.0, 0.0, 0.0], 60.0)
+    assert why == "" and centre == pytest.approx(list(core))
+    assert 0 < count < n
+
+
+def test_a_table_without_potential_or_with_nothing_near_has_no_centre():
+    cols = {a: np.linspace(0, 1, 10) for a in "xyz"}
+    centre, _, why = router.potential_minimum_near(_Table(**cols), [0, 0, 0], 1.0)
+    assert centre is None and "potential" in why
+    cols["potential"] = np.full(10, np.nan)
+    centre, _, why = router.potential_minimum_near(_Table(**cols), [0, 0, 0], 1.0)
+    assert centre is None and why
+    cols["potential"] = np.full(10, -1.0)
+    centre, _, why = router.potential_minimum_near(_Table(**cols), [100, 0, 0], 1.0)
+    assert centre is None and "No particle" in why
+    # A potential that is the same everywhere (all zero) has no minimum: not the first row.
+    cols["potential"] = np.zeros(10)
+    centre, _, why = router.potential_minimum_near(_Table(**cols), [0, 0, 0], 10.0)
+    assert centre is None and "same" in why

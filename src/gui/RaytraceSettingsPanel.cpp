@@ -247,8 +247,8 @@ RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, 
     m_more->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_more->setArrowType(Qt::RightArrow);
     m_more->setAutoRaise(true);
-    m_more->setToolTip(u"The particles' size and what their light measures, absorption, a "
-                       u"map's slab and range, the tone curve"_s);
+    m_more->setToolTip(u"The particles' size and what their light measures, absorption, "
+                       u"a map's range, the tone curve"_s);
     connect(m_more, &QToolButton::toggled, this, [this](bool open) {
         m_more->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
         syncRows();
@@ -321,8 +321,11 @@ void RaytraceSettingsPanel::syncRows()
     for (QWidget *w : std::initializer_list<QWidget *>{ m_absorption, m_quantity, m_curve,
                                                         m_stretch, m_gamma, m_saturation })
         setRowVisible(w, !map && more);
-    for (QWidget *w : std::initializer_list<QWidget *>{ m_size, m_slab, m_decades })
+    for (QWidget *w : std::initializer_list<QWidget *>{ m_size, m_decades })
         setRowVisible(w, more);
+    // The depth of a map is what makes three maps of one object the same region, whatever the
+    // colour source: always in view in the projected-map mode.
+    setRowVisible(m_slab, true);
     if (m_particlesForm && m_sizeRow)
         m_particlesForm->setRowVisible(m_sizeRow, more);
     const QString by = m_colourBy->currentData().toString();

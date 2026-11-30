@@ -235,15 +235,15 @@ void TestPaneLayout::objectMapCamera_centresOnTheTargetWithoutPerspective()
     view.focal = { 10.0, 0.0, 0.0 };
     view.viewUp = { 0.0, 1.0, 0.0 };
     const std::array<double, 3> target{ 2752.19, -6803.44, 2868.28 };
-    const visivo::framing::Camera cam = objectMapCamera(view, target, 80.0);
+    const visivo::framing::Camera cam = objectMapCamera(view, target, 100.0);
     QVERIFY(cam.parallel);
     QCOMPARE(cam.focal, target);
     // The direction the view looked from and its distance are kept: the target as seen.
     QCOMPARE(cam.position[0], target[0]);
     QCOMPARE(cam.position[1], target[1]);
     QCOMPARE(cam.position[2], target[2] + 100.0);
-    // Half the picture: the radius and its margin, as a double-click frames a target.
-    QCOMPARE(cam.parallelScale, 80.0 * visivo::framing::kRadiusMargin);
+    // Half the picture: the half-height the frame chose (objectFrame).
+    QCOMPARE(cam.parallelScale, 100.0);
     QCOMPARE(cam.viewUp, view.viewUp);
 }
 
@@ -333,6 +333,108 @@ void TestPaneLayout::objectMapsRequest_setsMapsCameraAndKeepsThePanesSettings()
     // No depth anywhere: everything along the line of sight, no slab sent.
     QVERIFY(!objectMapsRequest(base, { u"rho"_s }, camera, QString(), 0.0, QSize(64, 64))
                      .contains(u"slab"_s));
+}
+
+void TestPaneLayout::objectMapsRequest_carriesTheWholeComponentAndTheFraming()
+{
+    // The request is the pane's own: its dataset is the component the backend opened from the
+    // snapshot (every row of the gas), not a table the window holds a sample of, and nothing
+    // in it limits the rows.
+    const QJsonObject base{ { u"dataset_id"_s, u"gas-component"_s },
+                            { u"max_particles"_s, 20000 } };
+    const QJsonObject camera{ { u"parallel"_s, true } };
+    const QJsonObject req = objectMapsRequest(base, { u"rho"_s }, camera, u"snap_148"_s, 0.0,
+                                              QSize(64, 64), u"framed on a physical box"_s);
+    QCOMPARE(req.value(u"dataset_id"_s).toString(), u"gas-component"_s);
+    QVERIFY(!req.contains(u"max_particles"_s));
+    QCOMPARE(req.value(u"framing"_s).toString(), u"framed on a physical box"_s);
+}
+
+void TestPaneLayout::kpcPerUnit_readsTheComponentsPhysicalLengths()
+{
+    const QJsonObject gadget{ { u"physical"_s,
+                                QJsonObject{ { u"x"_s, QJsonObject{ { u"unit"_s, u"kpc"_s },
+                                                                    { u"factor"_s, 1.3888889 } } } } } };
+    QCOMPARE(kpcPerUnit(gadget), 1.3888889);
+    // A table that states no lengths, or lengths in something else: none.
+    QCOMPARE(kpcPerUnit(QJsonObject()), 0.0);
+    QCOMPARE(kpcPerUnit(QJsonObject{ { u"physical"_s,
+                                       QJsonObject{ { u"x"_s, QJsonObject{ { u"unit"_s, u"Mpc"_s },
+                                                                           { u"factor"_s, 1.0 } } } } } }),
+             0.0);
+}
+
+void TestPaneLayout::objectFrame_usesTheCataloguesRadiusElseAPhysicalBox()
+{
+    const double kpc = 1.3888889;   // physical kpc per table unit
+    // A radius the catalogue states: framed by it with the double-click's margin.
+    const ObjectFrame withRadius = objectFrame(400.0, u"rvir"_s, kpc, 1000.0);
+    QCOMPARE(withRadius.halfHeight, 400.0 * visivo::framing::kRadiusMargin);
+    QVERIFY(qFuzzyCompare(withRadius.boxKpc, 2.0 * 400.0 * visivo::framing::kRadiusMargin * kpc));
+    QVERIFY(withRadius.text.contains(u"rvir"_s));
+    // No radius: the box asked for, in physical kpc, whatever the table's unit.
+    const ObjectFrame box = objectFrame(0.0, QString(), kpc, 600.0);
+    QVERIFY(qFuzzyCompare(box.halfHeight, 300.0 / kpc));
+    QCOMPARE(box.boxKpc, 600.0);
+    QVERIFY(!box.text.isEmpty());
+    // A table with no physical lengths cannot say a box in kpc: what the view showed (0).
+    const ObjectFrame unknown = objectFrame(0.0, QString(), 0.0, 1000.0);
+    QCOMPARE(unknown.halfHeight, 0.0);
+    QCOMPARE(unknown.boxKpc, 0.0);
+    QVERIFY(!unknown.text.isEmpty());
+}
+
+void TestPaneLayout::objectFrame_ofAGroupWithNoRadiusIsAMpcNotTheGroup()
+{
+    // Group 0 of the Trieste snapshot: lengths in comoving kpc/h with h = 0.72 and a = 1, so a
+    // table unit is 1.3889 kpc; the legacy FoF group has no radius column and the view it
+    // opened on showed the whole group, 62 000 units (86 Mpc) across.
+    const double kpc = 1000.0 / 720.0;
+    const double whole = 31000.0;   // what the view showed, half-height
+    const ObjectFrame frame = objectFrame(0.0, QString(), kpc, kDefaultObjectBoxKpc);
+    QVERIFY(frame.halfHeight > 0.0 && frame.halfHeight < whole / 50.0);
+    QCOMPARE(frame.boxKpc, 1000.0);
+    // The camera that results is centred on the object and 1 Mpc across.
+    visivo::framing::Camera view;
+    view.parallel = true;
+    view.parallelScale = whole;
+    const std::array<double, 3> centre{ 2165.72, -6636.95, 2832.66 };
+    const visivo::framing::Camera cam = objectMapCamera(view, centre, frame.halfHeight);
+    QCOMPARE(cam.focal, centre);
+    QVERIFY(qFuzzyCompare(2.0 * cam.parallelScale * kpc, 1000.0));
+    // The depth is as deep as the map is wide: 1 Mpc too, not the 86 Mpc of the group.
+    QVERIFY(qFuzzyCompare(defaultMapDepth(cam.parallelScale) * kpc, 1000.0));
+}
+
+void TestPaneLayout::objectCentre_askedInPhysicalKpcAndReadBack()
+{
+    const std::array<double, 3> around{ 2752.19, -6803.44, 2868.28 };
+    const double kpc = 1000.0 / 720.0;
+    const QJsonObject req = objectCentreRequest(u"gas"_s, around, kpc);
+    QCOMPARE(req.value(u"dataset_id"_s).toString(), u"gas"_s);
+    QCOMPARE(req.value(u"around"_s).toArray().size(), 3);
+    QVERIFY(qFuzzyCompare(req.value(u"radius"_s).toDouble() * kpc, kObjectCentreSearchKpc));
+    // Nothing to search by without a dataset or a length in kpc.
+    QVERIFY(objectCentreRequest(QString(), around, kpc).isEmpty());
+    QVERIFY(objectCentreRequest(u"gas"_s, around, 0.0).isEmpty());
+
+    const auto found = objectCentreFrom(QJsonObject{ { u"centre"_s, QJsonArray{ 1.0, 2.0, 3.0 } } });
+    QVERIFY(found.has_value());
+    QCOMPARE((*found)[2], 3.0);
+    QVERIFY(!objectCentreFrom(QJsonObject{ { u"centre"_s, QJsonValue::Null },
+                                           { u"reason"_s, u"no potential"_s } }).has_value());
+    QVERIFY(!objectCentreFrom(QJsonObject{ { u"centre"_s, QJsonArray{ 1.0, 2.0 } } }).has_value());
+}
+
+void TestPaneLayout::mapsFileBase_doesNotDoubleThePngSuffix()
+{
+    // The dialog's name as typed, and as some platforms return it with the suffix added again.
+    QCOMPARE(mapsFileBase(u"/data/out/object_maps.png"_s), u"/data/out/object_maps"_s);
+    QCOMPARE(mapsFileBase(u"/data/out/object_maps.png.png"_s), u"/data/out/object_maps"_s);
+    QCOMPARE(mapsFileBase(u"/data/out/object_maps.PNG"_s), u"/data/out/object_maps"_s);
+    QCOMPARE(mapsFileBase(u"/data/out/object_maps"_s), u"/data/out/object_maps"_s);
+    QCOMPARE(mapsFileBase(u"/data/out/group.0.png"_s), u"/data/out/group.0"_s);
+    QCOMPARE(mapsFileBase(u"/data/out/.png"_s), u"/data/out/object_maps"_s);
 }
 
 void TestPaneLayout::comparePreset_greyWhenAnyOfTheThreeIsMissing()

@@ -20,6 +20,7 @@ exactly one camera, and:
 | `maps` | One to six maps, each `{kind, field?, cmap?}`. |
 | `label` | The object, for the figure's title and the FITS `OBJECT` card. |
 | `width`, `height` | The size of every map (up to 4096). |
+| `framing` | How the client framed the view (box, centre), for the footer and the `FRAMING` card. |
 
 `kind` is `surface_density`, the particles' weight (their mass for a snapshot)
 per area, or `weighted_mean`, the mean of `field` along each line of sight
@@ -34,9 +35,26 @@ reconstruction) or estimated from the neighbours. With the same camera, `slab`
 (the depth, centred on the focal plane) and size for every map the three are of
 the same region.
 
+The task reads the **whole table** the dataset is (every row of a snapshot
+component, from its files), never a sample; when the request names no
+`radius_field` and the table has a smoothing-length column (`hsml`), the maps are
+sized by it, an SPH reconstruction. The footer and the FITS headers say how many
+particles were used (`NPART`, of `NTABLE` in the component) and the side of the
+box in kpc (`BOXKPC`).
+
 The task's result lists the files: `maps` (each `kind`, `field`, `file`,
-`unit` as FITS writes it, `min`, `max` over the lit pixels), `figure`, and the
-size.
+`unit` as FITS writes it, `min`, `max` over the lit pixels), `figure`, the size,
+`particles` (used), `component_rows` and `box_kpc`.
+
+## `POST /v1/particle_maps/centre`
+
+`{dataset_id, around: [x, y, z], radius}` (the table's units). The position of
+the particle with the deepest `potential` within `radius` of `around`, for an
+object whose catalogue lists only a centre of mass (a legacy FoF group; the
+potential minimum of group 0 of a Gadget cluster snapshot is about 850 kpc from
+it). Answers `{centre, method, particles, reason}`; `centre` is null, with the
+`reason`, when the table has no potential or no particle lies there. One pass
+over the component's positions and potential.
 
 ## `GET /v1/particle_render/{task_id}/maps/{name}`
 
