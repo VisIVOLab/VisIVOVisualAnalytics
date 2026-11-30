@@ -765,6 +765,52 @@ void TestParticleProfiles::aSaveAsksAgainForOnlyTheFileItNeeds()
     QVERIFY(shown.exportFormats.isEmpty());   // the shown request is not touched
 }
 
+void TestParticleProfiles::aDownloadNeverReplacesAFileUnlessItCompletes()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(u"keep.fits"_s);
+    const auto write = [&path](const QByteArray &bytes) {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(bytes);
+    };
+    const auto content = [&path]() {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    MockBackend backend([](const Request &r) -> Reply {
+        if (r.method == "GET" && r.path.startsWith("/v1/exports/download?filename=ok"))
+            return { 200, QJsonObject{ { u"new"_s, true } } };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    const QString url = backend.url();
+    struct Done
+    {
+        bool ok{ false };
+        QString error;   // what follow() fills in when the call never returns
+    };
+    const auto download = [&](const QString &name, const std::atomic_bool *abort) {
+        return follow<Done>([url, name, path, abort]() {
+            Done done;
+            done.ok = BackendClient(url).downloadExport(name, path, done.error, abort);
+            return done;
+        });
+    };
+
+    write("original");
+    QVERIFY(!download(u"missing"_s, nullptr).ok);   // the backend refuses
+    QCOMPARE(content(), QByteArray("original"));
+    const std::atomic_bool cancelled{ true };
+    QVERIFY(!download(u"ok"_s, &cancelled).ok);   // cancelled: not touched
+    QCOMPARE(content(), QByteArray("original"));
+    const Done done = download(u"ok"_s, nullptr);
+    QVERIFY2(done.ok, qPrintable(done.error));
+    QVERIFY(content().contains("\"new\""));
+    QCOMPARE(QDir(dir.path()).entryList(QDir::Files).size(), 1);   // no temporary left over
+}
+
 void TestParticleProfiles::aPhaseAnswerCarriesContoursUnitsAndExports()
 {
     QJsonObject answer = phaseAnswer();

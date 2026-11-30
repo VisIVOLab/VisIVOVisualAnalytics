@@ -27,6 +27,7 @@ private slots:
     void theTotalsRunAsATaskWithReasonsForMissingValues();
     void theGasPresetRequestIsTheOneThePhaseRouteDocuments();
     void aSaveAsksAgainForOnlyTheFileItNeeds();
+    void aDownloadNeverReplacesAFileUnlessItCompletes();
     void aPhaseAnswerCarriesContoursUnitsAndExports();
     void theGasPresetIsOfferedForGasOnly();
     void aContourOutlinesTheBinsAtOrAboveItsLevel();

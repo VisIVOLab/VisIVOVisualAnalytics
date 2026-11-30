@@ -992,15 +992,16 @@ void SimulationDiagnosticsDialog::start(const Job &job)
                 outcome.exportError = outcome.phase.error;
             } else if (const auto fits = outcome.phase.exportOf(u"fits"_s)) {
                 QString error;
-                if (!client.downloadExport(fits->filename, job.exportPath, error)) {
-                    outcome.exportError = error.isEmpty()
-                            ? u"The file could not be copied from the backend."_s
-                            : error;
-                } else if (control->aborted()) {
-                    // Cancelled during the copy, which cannot be interrupted:
-                    // the message says "not written", so it is not left behind.
-                    QFile::remove(job.exportPath);
-                    outcome.phase.cancelled = true;
+                // Written whole or not at all: a cancel, here or during the
+                // copy, leaves a file already at the path as it was.
+                if (!client.downloadExport(fits->filename, job.exportPath, error,
+                                           &control->abortRequested)) {
+                    if (control->aborted())
+                        outcome.phase.cancelled = true;
+                    else
+                        outcome.exportError = error.isEmpty()
+                                ? u"The file could not be copied from the backend."_s
+                                : error;
                 }
             } else {
                 outcome.exportError = u"The backend wrote no FITS."_s;
