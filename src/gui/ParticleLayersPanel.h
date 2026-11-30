@@ -89,11 +89,18 @@ signals:
     void message(const QString &text);
     /// "Draw every particle" was pressed.
     void refineRequested();
+    /// "Save still…" was pressed: the window's output saves the picture.
+    void saveStillRequested();
+
+protected:
+    void changeEvent(QEvent *event) override;
 
 private:
     using Layer = visivo::particlelayers::Layer;
 
     void rebuildList(int select = -1);
+    /// The arrows, drawn in the theme's colours (again when it changes).
+    void refreshIcons();
     void syncEditor();
     void fillColourMaps();
     void currentChanged();
@@ -143,8 +150,8 @@ private:
     QListWidget *m_list{ nullptr };
     QToolButton *m_addButton{ nullptr };
     QPushButton *m_removeButton{ nullptr };
-    QPushButton *m_frontButton{ nullptr };
-    QPushButton *m_backButton{ nullptr };
+    QToolButton *m_frontButton{ nullptr };
+    QToolButton *m_backButton{ nullptr };
     QWidget *m_editor{ nullptr };
     QComboBox *m_preset{ nullptr };
     QComboBox *m_colourMap{ nullptr };
@@ -156,6 +163,7 @@ private:
     QDoubleSpinBox *m_opacity{ nullptr };
     QDoubleSpinBox *m_markerMin{ nullptr };
     QDoubleSpinBox *m_markerMax{ nullptr };
+    QDoubleSpinBox *m_markerOpacity{ nullptr };
     QWidget *m_markerRow{ nullptr };
     QWidget *m_lightRows{ nullptr };
     QPushButton *m_saveLook{ nullptr };
@@ -163,6 +171,7 @@ private:
     QComboBox *m_quality{ nullptr };
     QDoubleSpinBox *m_gamma{ nullptr };
     QPushButton *m_refine{ nullptr };
+    QPushButton *m_saveStill{ nullptr };
     QLabel *m_note{ nullptr };
     QLabel *m_hint{ nullptr };
 };

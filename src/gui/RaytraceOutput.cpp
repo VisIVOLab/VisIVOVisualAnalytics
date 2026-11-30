@@ -41,6 +41,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <utility>
 #include <cmath>
 
 using namespace Qt::Literals::StringLiterals;
@@ -228,6 +229,21 @@ void RaytraceOutput::renderStill()
         return;
     }
     submit({ camera }, false);
+}
+
+void RaytraceOutput::saveStill()
+{
+    if (m_stage != Stage::Idle) {
+        emit message(u"A render is under way: save the picture when it is done."_s);
+        return;
+    }
+    if (m_showingStill && !m_still.isNull()) {
+        saveImage();
+        return;
+    }
+    renderStill();
+    // Asked after the render began: a refusal (no camera yet) leaves nothing waiting.
+    m_saveWhenReady = m_stage != Stage::Idle;
 }
 
 void RaytraceOutput::renderMovie()
@@ -449,6 +465,8 @@ void RaytraceOutput::finished(const QJsonObject &result)
                                  u"the view to go back to it."_s.arg(m_source.label, summary)
                                : u"%1 still: %2. Turn the view to go back to it."_s
                                          .arg(m_source.label, summary));
+        if (std::exchange(m_saveWhenReady, false))
+            saveImage();
     });
 }
 
@@ -608,6 +626,7 @@ void RaytraceOutput::cancel()
     }
     // Deleting the render stops it on the backend (before or after it began).
     const bool movie = m_taskIsMovie;
+    m_saveWhenReady = false;
     setStage(Stage::Idle, u"%1 render cancelled."_s.arg(m_source.label));
     if (movie || m_still.isNull())
         forgetTask();
@@ -640,6 +659,9 @@ void RaytraceOutput::setStage(Stage stage, const QString &text)
     m_resolution->setEnabled(idle);
     m_saveImageButton->setEnabled(idle && !m_still.isNull());
     m_saveLightButton->setEnabled(idle && !m_taskId.isEmpty() && !m_taskIsMovie);
+    // A render that ended without a still (cancelled, failed) saves nothing.
+    if (idle && m_still.isNull())
+        m_saveWhenReady = false;
     m_progress->setVisible(!idle);
     m_cancelButton->setVisible(!idle);
     if (stage == Stage::Rendering)

@@ -3,12 +3,14 @@
 #include "ColormapIcon.h"
 #include "vtk/ColorMaps.h"
 #include "app/BackendClient.h"
+#include "theme/VisivoTheme.h"
 
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -119,6 +121,9 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
     m_list = new QListWidget(this);
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);
     m_list->setIconSize(QSize(28, 10));
+    // A long row is cut short, never a scroll bar sideways: the card fits the dock.
+    m_list->setTextElideMode(Qt::ElideRight);
+    m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_list->setMinimumHeight(96);
     m_list->setMaximumHeight(150);
     m_list->setAccessibleName(u"Components in the picture"_s);
@@ -137,15 +142,16 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
             if (!a->data().toString().isEmpty())
                 a->setEnabled(m_set.indexOfReference(a->data().toString()) < 0);
     });
-    m_frontButton = new QPushButton(u"▲"_s, this);
+    m_frontButton = new QToolButton(this);
+    m_frontButton->setAccessibleName(u"Toward the front"_s);
     m_frontButton->setToolTip(u"Toward the front: drawn after the layers below it, so it is "
                               u"not dimmed by an absorbing one"_s);
-    m_backButton = new QPushButton(u"▼"_s, this);
+    m_backButton = new QToolButton(this);
+    m_backButton->setAccessibleName(u"Toward the back"_s);
     m_backButton->setToolTip(u"Toward the back"_s);
     m_removeButton = new QPushButton(u"Remove"_s, this);
     m_removeButton->setToolTip(u"Take this component out of the picture"_s);
-    for (QPushButton *b : { m_frontButton, m_backButton })
-        b->setMaximumWidth(34);
+    refreshIcons();
     buttons->addWidget(m_addButton);
     buttons->addStretch(1);
     buttons->addWidget(m_frontButton);
@@ -157,12 +163,19 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
     m_editor = new QWidget(this);
     auto *form = new QFormLayout(m_editor);
     form->setContentsMargins(0, 0, 0, 0);
+    // The sidebar is about 270 px wide: a label beside its field would not fit.
+    form->setRowWrapPolicy(QFormLayout::WrapAllRows);
+    form->setVerticalSpacing(4);
     m_preset = new QComboBox(m_editor);
+    m_preset->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_preset->setMinimumContentsLength(8);
     m_preset->setToolTip(u"A common look for this component. Everything below can be changed "
                          u"after it."_s);
     form->addRow(u"Look"_s, m_preset);
     m_colourMap = new QComboBox(m_editor);
     m_colourMap->setIconSize(QSize(28, 10));
+    m_colourMap->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_colourMap->setMinimumContentsLength(8);
     m_colourMap->setToolTip(u"The component's colours"_s);
     fillColourMaps();
     form->addRow(u"Colour map"_s, m_colourMap);
@@ -170,6 +183,8 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
     m_lightRows = new QWidget(m_editor);
     auto *light = new QFormLayout(m_lightRows);
     light->setContentsMargins(0, 0, 0, 0);
+    light->setRowWrapPolicy(QFormLayout::WrapAllRows);
+    light->setVerticalSpacing(4);
     m_scale = new QComboBox(m_lightRows);
     m_scale->addItem(u"Logarithmic"_s, u"log"_s);
     m_scale->addItem(u"Linear"_s, u"linear"_s);
@@ -180,6 +195,8 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
     m_quantity = new QComboBox(m_lightRows);
     m_quantity->setEditable(true);
     m_quantity->setInsertPolicy(QComboBox::NoInsert);
+    m_quantity->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_quantity->setMinimumContentsLength(6);
     m_quantity->setToolTip(u"A column whose mass-weighted mean along each ray sets the hue "
                            u"(temperature of the gas, say). Empty: the colours follow the "
                            u"density. Changing it prepares the component's particles again."_s);
@@ -204,8 +221,12 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
     m_markerRow = new QWidget(m_editor);
     auto *markers = new QFormLayout(m_markerRow);
     markers->setContentsMargins(0, 0, 0, 0);
+    markers->setRowWrapPolicy(QFormLayout::WrapAllRows);
+    markers->setVerticalSpacing(4);
     m_markerMin = spin(0.5, 64.0, 0.5, 1, 3.0, m_markerRow);
     m_markerMax = spin(0.5, 64.0, 0.5, 1, 16.0, m_markerRow);
+    m_markerOpacity = spin(0.0, 1.0, 0.05, 2, 0.8, m_markerRow);
+    m_markerOpacity->setToolTip(u"How much of the picture a marker covers (1: all of it)"_s);
     m_markerMin->setSuffix(u" px"_s);
     m_markerMax->setSuffix(u" px"_s);
     m_markerMin->setToolTip(u"Radius of the lightest marker"_s);
@@ -213,13 +234,16 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
                             u"logarithm of the mass)"_s);
     markers->addRow(u"Smallest"_s, m_markerMin);
     markers->addRow(u"Largest"_s, m_markerMax);
+    markers->addRow(u"Marker opacity"_s, m_markerOpacity);
     form->addRow(m_markerRow);
 
     m_intensity = spin(0.0, 100.0, 0.1, 2, 1.0, m_editor);
-    m_intensity->setToolTip(u"How bright the component is, as a factor of its colours"_s);
+    m_intensity->setToolTip(u"How bright the component is, as a factor of its colours "
+                            u"(markers fade below 1)"_s);
     form->addRow(u"Intensity"_s, m_intensity);
 
-    auto *lookRow = new QHBoxLayout;
+    auto *lookRow = new QVBoxLayout;
+    lookRow->setSpacing(4);
     m_saveLook = new QPushButton(u"Save look"_s, m_editor);
     m_saveLook->setToolTip(u"Keep this look for this particle type: it is the one a new "
                            u"picture of any snapshot starts from"_s);
@@ -235,9 +259,13 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
     // ── The picture ──────────────────────────────────────────────────────────
     auto *picture = new QFormLayout;
     picture->setContentsMargins(0, 0, 0, 0);
+    picture->setRowWrapPolicy(QFormLayout::WrapAllRows);
+    picture->setVerticalSpacing(4);
     m_quality = new QComboBox(this);
     m_quality->addItem(u"Sample while moving, every particle at rest"_s, true);
     m_quality->addItem(u"Sample always"_s, false);
+    m_quality->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_quality->setMinimumContentsLength(8);
     m_quality->setToolTip(u"While the view moves each component draws a sample of its "
                           u"particles, each standing for those it left out: the view stays "
                           u"interactive. At rest every particle is drawn, which takes a few "
@@ -250,7 +278,15 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
     root->addLayout(picture);
     m_refine = new QPushButton(u"Draw every particle"_s, this);
     m_refine->setToolTip(u"Draw this view from every particle of every component once"_s);
-    root->addWidget(m_refine, 0, Qt::AlignLeft);
+    // The still of this picture, by the window's output (rendered on the backend
+    // with every particle, then saved as a PNG).
+    m_saveStill = new QPushButton(u"Save still…"_s, this);
+    m_saveStill->setToolTip(u"Render this picture from every particle and save it as a PNG "
+                            u"(Output, below, also makes a movie)"_s);
+    auto *drawRow = new QHBoxLayout;
+    drawRow->addWidget(m_refine);
+    drawRow->addWidget(m_saveStill);
+    root->addLayout(drawRow);
     m_note = new QLabel(this);
     m_note->setWordWrap(true);
     m_note->setStyleSheet(u"color: #64748b;"_s);
@@ -342,6 +378,15 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
             l.extra.insert(u"marker"_s, marker);
         });
     };
+    connect(m_markerOpacity, &QDoubleSpinBox::valueChanged, this, [this](double v) {
+        if (m_syncing)
+            return;
+        editLayer([v](Layer &l) {
+            QJsonObject marker = l.extra.value(u"marker"_s).toObject();
+            marker.insert(u"opacity"_s, v);
+            l.extra.insert(u"marker"_s, marker);
+        });
+    });
     connect(m_markerMin, &QDoubleSpinBox::valueChanged, this, markerEdited);
     connect(m_markerMax, &QDoubleSpinBox::valueChanged, this, markerEdited);
     connect(m_saveLook, &QPushButton::clicked, this, [this]() { saveLook(); });
@@ -358,11 +403,33 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
         emit changed();
         scheduleSave();
     });
+    connect(m_saveStill, &QPushButton::clicked, this, &ParticleLayersPanel::saveStillRequested);
     connect(m_refine, &QPushButton::clicked, this, [this]() {
         refineOnce();
         emit refineRequested();
     });
     syncEditor();
+}
+
+void ParticleLayersPanel::refreshIcons()
+{
+    const QColor glyph{ QString::fromLatin1(VisivoTheme::kOnSurfaceVariant()) };
+    m_frontButton->setIcon(
+            QIcon(VisivoTheme::renderThemeIcon(u":/icons/arrow_up.svg"_s, 14, &glyph,
+                                               devicePixelRatioF())));
+    m_backButton->setIcon(
+            QIcon(VisivoTheme::renderThemeIcon(u":/icons/arrow_down.svg"_s, 14, &glyph,
+                                               devicePixelRatioF())));
+    m_frontButton->setIconSize(QSize(14, 14));
+    m_backButton->setIconSize(QSize(14, 14));
+}
+
+void ParticleLayersPanel::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    // The theme was switched: the arrows take its colours.
+    if (event->type() == QEvent::PaletteChange && m_frontButton && m_backButton)
+        refreshIcons();
 }
 
 void ParticleLayersPanel::fillColourMaps()
@@ -679,7 +746,7 @@ void ParticleLayersPanel::syncEditor()
     const Layer &l = m_set.layers[index];
     const QSignalBlocker b1(m_preset), b2(m_colourMap), b3(m_scale), b4(m_intensity),
             b5(m_quantity), b6(m_quantityLog), b7(m_composite), b8(m_opacity), b9(m_markerMin),
-            b10(m_markerMax);
+            b10(m_markerMax), b11(m_markerOpacity);
     const bool wasSyncing = std::exchange(m_syncing, true);
 
     // Presets meant for this component's type first, then the others.
@@ -715,6 +782,7 @@ void ParticleLayersPanel::syncEditor()
     const QJsonObject marker = l.extra.value(u"marker"_s).toObject();
     m_markerMin->setValue(marker.value(u"min_px"_s).toDouble(3.0));
     m_markerMax->setValue(marker.value(u"max_px"_s).toDouble(16.0));
+    m_markerOpacity->setValue(marker.value(u"opacity"_s).toDouble(0.8));
     // Markers are sized by mass, not lit by density.
     m_lightRows->setVisible(!l.isMarkers());
     m_markerRow->setVisible(l.isMarkers());

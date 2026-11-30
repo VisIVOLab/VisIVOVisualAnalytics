@@ -516,7 +516,9 @@ in the left column.
   mass-weighted mean along each ray gives the hue: the gas's temperature, say),
   **Composite** (*Adds light*, or *Absorbs what is behind it* with an
   **Opacity**) and, for black holes, the **Smallest** and **Largest** marker
-  radius (the size follows the logarithm of the mass).
+  radius (the size follows the logarithm of the mass, and never exceeds 3 % of
+  the picture's height) and the **Marker opacity**. Black holes take the layer's
+  colour map by mass, and **Intensity** below 1 fades them.
 - **Brightness is fixed on the first picture** and kept as you turn the view, so
   it does not flicker. *Re-measure brightness* measures it again from what is on
   screen. Changing a layer's scale or *Colour by* measures it again by itself.
@@ -530,9 +532,11 @@ in the left column.
   interactive. At rest, *every particle* is drawn, which takes a few seconds
   for tens of millions; *Sample always* skips that, and *Draw every particle*
   does it once. The note under the card says which the last frame was.
-- **Output** renders a still or an orbit movie of the picture on the backend,
-  with every particle, as bright as the view; it is saved as PNG, MP4 or the
-  light as FITS.
+- **Save still…** (under the card's picture settings, also File > Save View As)
+  renders the picture on the backend with every particle and asks where to save
+  the PNG. **Output**, at the bottom of the card, does the same step by step
+  (*Render Still*, *Save Image…*, *Save Light…* as FITS) and makes an orbit
+  movie (MP4).
 
 The first picture of a snapshot reads every component's particles on the
 backend, which took about two minutes for the 130 million particles of a

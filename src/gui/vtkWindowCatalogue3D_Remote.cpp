@@ -1257,10 +1257,15 @@ void vtkWindowCatalogue3D::enablePointOnlyControls(bool enabled)
 void vtkWindowCatalogue3D::saveViewAs3d()
 {
     const QWidget *page = this->m_renderStack ? this->m_renderStack->currentWidget() : nullptr;
-    if (page && (page == this->m_rtView || page == this->m_layersView)) {
+    if (page && page == this->m_layersView && this->m_layersOutput) {
+        // Rendered on the backend, from every particle, at the output's size.
+        this->m_layersOutput->saveStill();
+        return;
+    }
+    if (page && page == this->m_rtView) {
         QMessageBox::information(this, u"Save View As"_s,
-                                 u"This view saves its pictures from its own output "
-                                 u"controls, at up to 8K."_s);
+                                 u"The ray-traced view saves its pictures from its own "
+                                 u"output controls, at up to 8K."_s);
         return;
     }
     const bool remote = page && page == this->m_remoteWidget;

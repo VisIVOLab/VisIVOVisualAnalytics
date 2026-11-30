@@ -189,6 +189,10 @@ void vtkWindowCatalogue3D::buildComponentsView()
     };
     this->m_layersOutput = new RaytraceOutput(std::move(out), this->m_layersCard);
     cardLayout->addWidget(this->m_layersOutput);
+    // "Save still…" in the card, and File > Save View As, take the picture the
+    // output renders (the one on show, or a new one).
+    QObject::connect(this->m_layersPanel, &ParticleLayersPanel::saveStillRequested,
+                     this->m_layersOutput, &RaytraceOutput::saveStill);
     QObject::connect(this->m_layersOutput, &RaytraceOutput::showStill, this->m_layersView,
                      &RaytraceViewport::showStill);
     QObject::connect(this->m_layersOutput, &RaytraceOutput::message, this,

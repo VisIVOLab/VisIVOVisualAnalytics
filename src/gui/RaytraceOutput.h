@@ -75,6 +75,9 @@ public:
     /// The view was turned: the still on show is put away.
     void stillDismissed();
     bool showingStill() const { return m_showingStill; }
+    /// Save the picture as a PNG: the still on show, or one rendered first (the
+    /// file dialog opens when it arrives).
+    void saveStill();
 
 signals:
     /// A still (graded, with its overlay) to show in place of the view.
@@ -122,6 +125,7 @@ private:
     visivo::RaytraceOverlay m_overlay;   ///< as shown when the render was asked for
     QImage m_still;                 ///< the still as graded and annotated now
     bool m_showingStill{ false };
+    bool m_saveWhenReady{ false };  ///< saveStill() waits for the still being rendered
     int m_frames{ 0 };
     int m_fps{ 30 };
     QString m_moviePath;
