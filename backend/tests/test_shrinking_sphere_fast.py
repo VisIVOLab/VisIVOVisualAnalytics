@@ -129,19 +129,114 @@ def test_a_nearly_empty_start_sphere_is_left_to_the_exact_steps():
     assert _miss(found["centre"], true) <= 0.03
 
 
-def test_the_sample_is_uniform_and_bounded():
-    sample = pp._Sample(cap=1_000)
+def test_the_sample_is_random_bounded_and_repeatable():
     rows = np.arange(37_000, dtype=np.float64)
-    for start in range(0, len(rows), 3_001):
-        part = rows[start:start + 3_001]
-        sample.add(np.column_stack([part, part, part]), part)
-    pos, weight = sample.arrays()
-    assert len(weight) <= 1_000 and sample.seen == 37_000
-    np.testing.assert_array_equal(weight, np.arange(0, 37_000, sample.stride)[:len(weight)])
-    assert len(weight) == -(-37_000 // sample.stride)
-    whole = pp._Sample(cap=40_000)
-    whole.add(np.zeros((37_000, 3)), np.arange(37_000.0))
+
+    def sampled(cap):
+        sample = pp._Sample(cap=cap)
+        for start in range(0, len(rows), 3_001):
+            part = rows[start:start + 3_001]
+            sample.add(np.column_stack([part, part, part]), part)
+        return sample
+
+    sample = sampled(1_000)
+    _, weight = sample.arrays()
+    assert len(weight) <= 1_000 and sample.seen == 37_000 and sample.stride >= 32
+    assert sample.stride & (sample.stride - 1) == 0           # a power of 2
+    np.testing.assert_array_equal(weight, sampled(1_000).arrays()[1])   # repeatable
+    # Uniform over the rows, whatever their parity or order.
+    assert abs(weight.mean() - 18_500) < 5 * 37_000 / np.sqrt(12 * len(weight))
+    assert abs(np.mean(weight % 2) - 0.5) < 5 * 0.5 / np.sqrt(len(weight))
+    assert abs(len(weight) * sample.stride / 37_000 - 1.0) < 0.2
+    whole = sampled(40_000)
     assert whole.stride == 1 and len(whole.arrays()[1]) == 37_000
+
+
+def _two_clusters(n=8_000, seed=3):
+    """Codex's case: two clusters on alternating rows, the heavy one at x = +10
+    (mass 10 against 1), the light one at x = -10."""
+    rng = np.random.default_rng(seed)
+    pos = rng.normal(0.0, 1.0, (n, 3))
+    pos[::2, 0] -= 10.0
+    pos[1::2, 0] += 10.0
+    mass = np.where(np.arange(n) % 2 == 0, 1.0, 10.0)
+    return {"x": pos[:, 0], "y": pos[:, 1], "z": pos[:, 2], "mass": mass}
+
+
+SMALL = dict(memory_rows=2_000, sample_rows=1_000, min_particles=100)
+
+
+def test_alternating_rows_do_not_hide_the_dominant_halo():
+    table = _two_clusters()
+    exact = shrinking_sphere_centre(_chunks(table, 1_000), POS, "mass", [None] * 3,
+                                    memory_rows=2_000, sample_rows=0, min_particles=100)
+    sampled = shrinking_sphere_centre(_chunks(table, 1_000), POS, "mass", [None] * 3, **SMALL)
+    assert exact["centre"][0] == pytest.approx(10.0, abs=0.3)
+    assert sampled["centre"][0] == pytest.approx(10.0, abs=0.3)
+    assert sampled["sample_stride"] > 1 and "sample_rejected" not in sampled
+    assert _miss(sampled["centre"], exact["centre"]) <= 0.5 * exact["radius"] + 0.05
+
+
+@pytest.mark.parametrize("period", [3, 16, 64])
+def test_a_halo_on_every_period_th_row_is_found(period):
+    rng = np.random.default_rng(period)
+    n = 12_000
+    pos = rng.uniform(-10.0, 10.0, (n, 3))
+    row = np.arange(n)
+    pos[row % period == 1] = rng.normal(0.0, 0.3, ((row % period == 1).sum(), 3)) + 4.0
+    table = {"x": pos[:, 0], "y": pos[:, 1], "z": pos[:, 2], "mass": np.ones(n)}
+    found = shrinking_sphere_centre(_chunks(table, 1_500), POS, "mass", [None] * 3,
+                                    memory_rows=2_400, sample_rows=1_000, min_particles=100)
+    assert np.linalg.norm(np.asarray(found["centre"]) - 4.0) <= 0.2
+
+
+def test_a_halo_in_one_block_of_the_file_is_found():
+    rng = np.random.default_rng(12)
+    n = 12_000
+    pos = rng.uniform(-10.0, 10.0, (n, 3))
+    pos[3_000:3_600] = rng.normal(0.0, 0.3, (600, 3)) - 5.0       # written as one block
+    table = {"x": pos[:, 0], "y": pos[:, 1], "z": pos[:, 2], "mass": np.ones(n)}
+    found = shrinking_sphere_centre(_chunks(table, 1_500), POS, "mass", [None] * 3,
+                                    memory_rows=2_400, sample_rows=1_000, min_particles=100)
+    assert np.linalg.norm(np.asarray(found["centre"]) + 5.0) <= 0.2
+
+
+class _StrideSample(pp._Sample):
+    """The first sample of this change: every stride-th row, in row order."""
+
+    def add(self, pos, weight):
+        n = len(weight)
+        pick = np.arange((-self.seen) % self.stride, n, self.stride)
+        self.seen += n
+        if pick.size:
+            self._pos.append(pos[pick])
+            self._weight.append(weight[pick])
+            self.count += pick.size
+        while self.count > self.cap:
+            pos_all, weight_all = self.arrays()
+            self._pos, self._weight = [pos_all[::2].copy()], [weight_all[::2].copy()]
+            self.count, self.stride = len(self._weight[0]), self.stride * 2
+
+
+def test_a_sample_that_misses_the_heavy_rows_is_caught_and_the_steps_run_exact(monkeypatch):
+    monkeypatch.setattr(pp, "_Sample", _StrideSample)
+    table = _two_clusters()
+    notes = []
+    factory, counts = _counted(table, 1_000)
+    found = shrinking_sphere_centre(factory, POS, "mass", [None] * 3, note=notes.append, **SMALL)
+    assert found["sample_rejected"] and found["centre"][0] == pytest.approx(10.0, abs=0.3)
+    assert counts["passes"] > 2 and any("once per step" in text for text in notes)
+
+
+def test_a_first_sphere_that_contradicts_the_sample_is_caught(monkeypatch):
+    # A sample whose weights are right in total but whose rows sit in the
+    # wrong halo: the exact first sphere around its estimate holds far more
+    # (or fewer) particles than predicted.
+    table = _two_clusters()
+    monkeypatch.setattr(pp, "_sample_inside", lambda *a, **k: 1)
+    found = shrinking_sphere_centre(_chunks(table, 1_000), POS, "mass", [None] * 3, **SMALL)
+    assert "differ" in found.get("sample_rejected", "")
+    assert found["centre"][0] == pytest.approx(10.0, abs=0.3)
 
 
 def test_the_search_can_be_cancelled_and_says_what_it_does():

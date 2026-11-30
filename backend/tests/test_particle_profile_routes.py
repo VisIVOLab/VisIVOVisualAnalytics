@@ -81,6 +81,58 @@ async def _wait(client, headers, task_id):
 
 
 @pytest.mark.asyncio
+async def test_the_centre_searchs_message_ends_with_the_search(client, auth_headers, tmp_path,
+                                                               monkeypatch):
+    """The task says what the centre search is doing, and says nothing during
+    the profile passes that follow, or once the task has ended."""
+    from app import particle_profiles as pp
+    from app.tasks import TASKS
+    pos, vel, mass = _halo()
+    gadget = await _open(client, auth_headers, _gadget(tmp_path, pos, vel, mass), "gadget")
+    real_search, real_profile = pp.shrinking_sphere_centre, pp.radial_profile
+    seen = {}
+
+    def running_message():
+        return [t.message for t in list(TASKS._tasks.values())
+                if t.operation == "catalogue_profile" and t.status == "running"]
+
+    def search(*args, **kwargs):
+        out = real_search(*args, **kwargs)
+        seen["during_search"] = running_message()
+        return out
+
+    def profile(*args, **kwargs):
+        seen["during_profile"] = running_message()
+        return real_profile(*args, **kwargs)
+
+    monkeypatch.setattr(pp, "shrinking_sphere_centre", search)
+    monkeypatch.setattr(pp, "radial_profile", profile)
+    created = (await client.post("/v1/tasks/catalogue_profile", json={
+        "dataset_id": gadget, "columns": [], "bins": 8, "centre": {"mode": "shrinking_sphere"}},
+        headers=auth_headers)).json()
+    status = await _wait(client, auth_headers, created["task_id"])
+    assert status["status"] == "completed" and status["result"]["valid"]
+    assert seen["during_search"][0].startswith("Centre search by shrinking spheres")
+    assert seen["during_profile"] == [""]
+    assert status["message"] == ""
+
+    def refused(*args, **kwargs):
+        seen["during_search"] = running_message()
+        raise pp.ProfileCancelled("stop")
+
+    monkeypatch.setattr(pp, "shrinking_sphere_centre", search)
+    monkeypatch.setattr(pp, "shrinking_sphere_centre",
+                        lambda *a, **k: (k["note"]("Centre search, pass 1 of 2: 10 % read"),
+                                         refused())[1])
+    created = (await client.post("/v1/tasks/catalogue_profile", json={
+        "dataset_id": gadget, "columns": [], "centre": {"mode": "shrinking_sphere"}},
+        headers=auth_headers)).json()
+    status = await _wait(client, auth_headers, created["task_id"])
+    assert status["status"] == "cancelled" and status["message"] == ""
+    assert seen["during_search"] == ["Centre search, pass 1 of 2: 10 % read"]
+
+
+@pytest.mark.asyncio
 async def test_profile_out_of_core_equals_in_memory_and_wraps(client, auth_headers, tmp_path,
                                                                 monkeypatch):
     from app.routers import catalogue as cat
@@ -96,7 +148,7 @@ async def test_profile_out_of_core_equals_in_memory_and_wraps(client, auth_heade
                                  headers=auth_headers)).json()
     status = await _wait(client, auth_headers, created["task_id"])
     assert status["status"] == "completed" and status["operation"] == "catalogue_profile"
-    assert status["message"].startswith("Centre search by shrinking spheres")
+    assert status["message"] == ""                  # nothing is left to say once it ends
     out_of_core = status["result"]
     assert out_of_core["valid"], out_of_core["error"]
     in_memory = (await client.post("/v1/catalogue/profile",

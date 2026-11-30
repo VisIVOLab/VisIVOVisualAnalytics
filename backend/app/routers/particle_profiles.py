@@ -334,20 +334,26 @@ def _centre(session, entry, filters, centre: ProfileCentre, pos, mass, periods,
                         "to be in the particles' coordinate units."}
     if centre.start is not None and not _three_finite(centre.start):
         raise ValueError("The shrinking-sphere start needs three finite coordinates.")
-    found = pp.shrinking_sphere_centre(
-        _selection_chunks(entry, filters, pos + ([mass] if mass else [])), pos, mass, periods,
-        start=centre.start, initial_radius=centre.initial_radius,
-        shrink=centre.shrink_factor, min_particles=centre.min_particles,
-        stop=stop, progress=progress,
-        note=None if progress is None else (lambda text: progress(0.0, text)))
+    try:
+        found = pp.shrinking_sphere_centre(
+            _selection_chunks(entry, filters, pos + ([mass] if mass else [])), pos, mass,
+            periods, start=centre.start, initial_radius=centre.initial_radius,
+            shrink=centre.shrink_factor, min_particles=centre.min_particles,
+            stop=stop, progress=progress,
+            note=None if progress is None else (lambda text: progress(0.0, text)))
+    finally:
+        if progress is not None:
+            progress(1.0, "")          # the search's line (and time left) ends with it
     return {"mode": "shrinking_sphere", **found,
             "weighting": f"mass-weighted by {mass}" if mass else "unweighted (unit masses)",
             "method": "Power et al. (2003) nested shrinking spheres; periodic centre of mass "
                       "of Bai & Breen (2008) as the default start"
-                      + ("; the spheres of a large selection first shrink on a uniform "
+                      + ("; the spheres of a large selection first shrink on a random "
                          f"1-in-{found['sample_stride']} sample, then the particles within "
                          f"{found['refined_from_radius']:.6g} of its centre estimate are read "
-                         "and the steps go on exactly" if "sample_stride" in found else "")}
+                         "and the steps go on exactly" if "sample_stride" in found else "")
+                      + (f"; the sample was refused ({found['sample_rejected']}) and every "
+                         "step read the selection" if "sample_rejected" in found else "")}
 
 
 def _mach_scale(entry, vel) -> float:
@@ -913,7 +919,7 @@ def _task(session: Session, token: str, kind: str, compute, failure,
 
     def progress(fraction: float, note: str | None = None) -> None:
         changes = {"progress": min(0.99, max(0.0, float(fraction)))}
-        if note:
+        if note is not None:
             changes["message"] = note
         TASKS.update(task.task_id, **changes)
 
@@ -928,11 +934,12 @@ def _task(session: Session, token: str, kind: str, compute, failure,
         TASKS.update(task.task_id, work_handle=work)
         try:
             result = await asyncio.shield(work)
-            TASKS.update(task.task_id, status="completed", progress=1.0,
+            TASKS.update(task.task_id, status="completed", progress=1.0, message="",
                          result=result.model_dump())
         except asyncio.CancelledError:
             stop.set()
-            TASKS.update(task.task_id, status="cancelled", error="Cancelled by client.")
+            TASKS.update(task.task_id, status="cancelled", message="",
+                         error="Cancelled by client.")
             if discard is not None:
                 def _discard(future) -> None:
                     if future.cancelled() or future.exception() is not None:
@@ -944,9 +951,10 @@ def _task(session: Session, token: str, kind: str, compute, failure,
                             "[%s] could not discard a cancelled result", kind)
                 work.add_done_callback(_discard)
         except (pp.ProfileCancelled, DiagnosticsCancelled, CropCancelled):
-            TASKS.update(task.task_id, status="cancelled", error="Cancelled by client.")
+            TASKS.update(task.task_id, status="cancelled", message="",
+                         error="Cancelled by client.")
         except Exception as exc:   # noqa: BLE001 - reported in the result
-            TASKS.update(task.task_id, status="completed", progress=1.0,
+            TASKS.update(task.task_id, status="completed", progress=1.0, message="",
                          result=failure(str(exc)).model_dump())
 
     handle = asyncio.create_task(runner())
