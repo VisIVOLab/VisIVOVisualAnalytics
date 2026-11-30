@@ -296,6 +296,19 @@ void TestParticleSmooth::aSphereAndABoxGiveTheirBoundingBoxes()
     QCOMPARE(sm::boundsCentre(*fromSphere), (sm::Vec3{ 10, 20, 30 }));
 }
 
+void TestParticleSmooth::aBoxAroundATargetKeepsTheCurrentSize()
+{
+    const sm::Bounds current{ 0, 0, 0, 10, 20, 30 };
+    const auto around = sm::boxAround({ 100, -50, 7 }, current);
+    QVERIFY(around);
+    QCOMPARE(*around, (sm::Bounds{ 95, -60, -8, 105, -40, 22 }));
+    QCOMPARE(sm::boundsCentre(*around), (sm::Vec3{ 100, -50, 7 }));
+    // A box with no size has none to keep; a centre that is not a number is no centre.
+    QVERIFY(!sm::boxAround({ 1, 2, 3 }, sm::Bounds{ 0, 0, 0, 0, 0, 0 }));
+    QVERIFY(!sm::boxAround({ 1, 2, 3 }, sm::Bounds{ 5, 0, 0, 1, 1, 1 }));
+    QVERIFY(!sm::boxAround({ std::numeric_limits<double>::quiet_NaN(), 2, 3 }, current));
+}
+
 void TestParticleSmooth::severalRegionsGiveTheirIntersection()
 {
     // The filters are ANDed: the particles kept are in every region.

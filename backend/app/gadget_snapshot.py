@@ -1671,15 +1671,48 @@ def first_in_dir(folder: Path, allowed=None) -> Path | None:
 CATALOGUE_FOLDER = "group"
 
 
-def catalogue_in_dir(folder: Path, snapshot: str | Path, allowed=None) -> Path | None:
+#: The catalogue names a run writes for output NNN, tried one by one when a
+#: single snapshot file is classified (no listing of a large folder).
+_CATALOGUE_PREFIXES = ("fof_subhalo_tab", "fof_tab", "lc_fof_subhalo_tab", "subhalo_tab",
+                       "group_tab", "sub")
+_CATALOGUE_SUFFIXES = (".0.hdf5", ".hdf5", ".0.h5", ".h5", ".0", "")
+
+
+def _probe_catalogue(folder: Path, number: str, allowed=None) -> Path | None:
+    for prefix in _CATALOGUE_PREFIXES:
+        for suffix in _CATALOGUE_SUFFIXES:
+            candidate = folder / f"{prefix}_{number}{suffix}"
+            if allowed is not None and not allowed(str(candidate)):
+                continue
+            try:
+                if not candidate.is_file():
+                    continue
+            except OSError:
+                continue
+            if is_gadget(candidate) and is_group_catalogue(candidate):
+                return candidate
+    return None
+
+
+def catalogue_in_dir(folder: Path, snapshot: str | Path, allowed=None,
+                     probe_only: bool = False) -> Path | None:
     """The group catalogue of the same output as ``snapshot`` (a particle
     snapshot file) in ``folder`` or its ``group`` folder, or None. Only names
-    of that output number are probed."""
+    of that output number are probed. With ``probe_only`` the usual names
+    are tried one by one instead of listing the folder (a single file
+    classified in a folder of thousands, on a parallel filesystem)."""
     if is_group_catalogue(snapshot):
         return None
     m = _OUTPUT_NUMBER.search(Path(snapshot).name)
     if m is None:
         return None
+    if probe_only:
+        found = _probe_catalogue(folder, m.group(1), allowed)
+        sub = folder / CATALOGUE_FOLDER
+        if found is None and sub.is_dir() and not sub.is_symlink() \
+                and (allowed is None or allowed(str(sub))):
+            found = _probe_catalogue(sub, m.group(1), allowed)
+        return found
     try:
         with os.scandir(folder) as it:
             names = sorted(e.name for e in it

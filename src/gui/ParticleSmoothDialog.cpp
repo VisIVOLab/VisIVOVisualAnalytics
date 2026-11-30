@@ -146,7 +146,8 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     m_centreFrom = new QComboBox(this);
     m_centreFrom->addItems({ u"Set the centre from…"_s, u"Centre of the rows drawn"_s,
                              u"Centre of the selected region"_s, u"The selected particle"_s,
-                             u"The camera's focal point"_s });
+                             u"The camera's focal point"_s,
+                             u"The selected SubFind target"_s });
     form->addRow(QString(), m_centreFrom);
     m_sliceRows << m_centreFrom;
 
@@ -182,9 +183,12 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     form->addRow(u"Box, upper corner"_s, hiRow);
     m_boxFrom = new QComboBox(this);
     m_boxFrom->addItems({ u"Set the box from…"_s, u"The rows drawn"_s,
-                          u"The selected region"_s });
+                          u"The selected region"_s,
+                          u"Around the selected SubFind target"_s });
     m_boxFrom->setToolTip(u"The rows drawn: the box around the particles loaded in this "
-                          u"window, a sample when the table is large."_s);
+                          u"window, a sample when the table is large. Around the SubFind "
+                          u"target: the box as it is now, moved to be centred on the group or "
+                          u"subhalo selected in a catalogue window of this session."_s);
     form->addRow(QString(), m_boxFrom);
     m_resolution = new QSpinBox(this);
     m_resolution->setRange(8, 8192);
@@ -639,6 +643,13 @@ void ParticleSmoothDialog::fillCentre(int choice)
     case 4:
         readCamera(true);
         return;
+    case 5:
+        if (m_source.subfindTarget)
+            centre = m_source.subfindTarget();
+        if (!centre)
+            setStatus(u"Select a group or subhalo in a SubFind catalogue window of this "
+                      u"session first."_s);
+        break;
     default:
         return;
     }
@@ -658,6 +669,26 @@ void ParticleSmoothDialog::fillBox(int choice)
         box = m_source.sceneBounds();
     else if (choice == 2)
         box = sm::selectionBounds(m_source.filters);
+    else if (choice == 3) {
+        // The size is the one in the form: the user sets it, this only moves it.
+        const std::optional<sm::Vec3> target =
+                m_source.subfindTarget ? m_source.subfindTarget() : std::nullopt;
+        if (!target) {
+            setStatus(u"Select a group or subhalo in a SubFind catalogue window of this "
+                      u"session first."_s);
+            return;
+        }
+        sm::Bounds current{};
+        for (int i = 0; i < 3; ++i) {
+            current[std::size_t(i)] = m_lo[i]->value();
+            current[std::size_t(3 + i)] = m_hi[i]->value();
+        }
+        box = sm::boxAround(*target, current);
+        if (!box) {
+            setStatus(u"The box has no size to keep: set its corners first."_s);
+            return;
+        }
+    }
     if (!box || !sm::usableBounds(*box)) {
         setStatus(choice == 2 ? u"No region is selected in the window (a box or sphere filter)."_s
                               : u"The window has no rows drawn to take a box from."_s);

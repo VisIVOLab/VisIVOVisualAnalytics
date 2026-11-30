@@ -568,9 +568,36 @@ void SimulationDiagnosticsDialog::updateCentreControls()
         return;
     const auto mode = static_cast<profiles::CentreMode>(m_centreMode->currentData().toInt());
     const bool point = mode == profiles::CentreMode::Point;
-    for (QDoubleSpinBox *box : { m_pointX.data(), m_pointY.data(), m_pointZ.data() })
-        if (box)
-            box->setEnabled(point);
+    // Asked each time, as the label is: the selection may have moved.
+    const auto target = mode == profiles::CentreMode::Target && m_subfindTarget
+            ? m_subfindTarget()
+            : std::nullopt;
+    // For a SubFind target the fields show where it is and cannot be typed
+    // into (the backend finds the target itself).
+    const profiles::PointFieldsState fields = profiles::pointFieldsFor(mode, target);
+    for (QDoubleSpinBox *box : { m_pointX.data(), m_pointY.data(), m_pointZ.data() }) {
+        if (!box)
+            continue;
+        box->setEnabled(fields.enabled);
+        box->setReadOnly(fields.readOnly);
+    }
+    if (m_pointX && m_pointY && m_pointZ) {
+        if (fields.show) {
+            // What the user typed is kept, to give back when Point is chosen again.
+            if (!m_showingTarget)
+                m_typedPoint = { m_pointX->value(), m_pointY->value(), m_pointZ->value() };
+            m_showingTarget = true;
+            m_pointX->setValue((*fields.show)[0]);
+            m_pointY->setValue((*fields.show)[1]);
+            m_pointZ->setValue((*fields.show)[2]);
+        } else if (m_showingTarget) {
+            // Another centre, or no target to show any more: the typed point again.
+            m_showingTarget = false;
+            m_pointX->setValue(m_typedPoint[0]);
+            m_pointY->setValue(m_typedPoint[1]);
+            m_pointZ->setValue(m_typedPoint[2]);
+        }
+    }
     if (m_usePicked)
         m_usePicked->setEnabled(point && m_pickedPoint);
     if (!m_targetLabel)
@@ -579,7 +606,6 @@ void SimulationDiagnosticsDialog::updateCentreControls()
         m_targetLabel->setText(u"-"_s);
         return;
     }
-    const auto target = m_subfindTarget ? m_subfindTarget() : std::nullopt;
     m_targetLabel->setText(target ? target->label
                                   : u"none: select a group or subhalo in a SubFind catalogue "
                                     u"window of this session"_s);

@@ -13,6 +13,7 @@ private slots:
     void aTypeColumnIsFound();
     void gasOnlyIsSuggestedWhenTwoPopulationsShareTheLight();
     void periodIsSentOnlyWhenTheUserTurnsItOff();
+    void aMovedCataloguesFrameIsWordedForItsInfoRow();
 };
 
 #endif

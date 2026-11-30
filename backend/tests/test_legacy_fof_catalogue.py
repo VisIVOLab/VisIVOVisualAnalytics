@@ -193,6 +193,9 @@ def test_classification_of_a_file_its_folder_and_the_snapshot_folder(tmp_path):
     v = classify_path(tmp_path)                      # the snapshot's folder: the particles
     assert v["open_path"].endswith("snap_148.0" + gs.REF_SEP + "0")
     assert "group_tab_148.0" in v["detail"]
+    # The snapshot file picked on its own names the catalogue beside it just the same.
+    v = classify_path(tmp_path / "snap_148.0")
+    assert "group_tab_148.0" in v["detail"]
     assert gs.catalogue_in_dir(tmp_path, tmp_path / "snap_148.0") == files[0]
 
 

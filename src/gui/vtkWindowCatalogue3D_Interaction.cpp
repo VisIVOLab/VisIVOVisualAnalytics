@@ -928,22 +928,28 @@ double vtkWindowCatalogue3D::framingRadius(int idx, QString *field) const
     return 0.0;
 }
 
+/// The x, y, z of one row, as the catalogue lists them; none when a coordinate
+/// is missing or not finite.
+static std::optional<std::array<double, 3>> entryPosition(const Catalogue3DEntry &entry,
+                                                          const Catalogue3DSchema &schema)
+{
+    std::array<double, 3> position{};
+    const QString names[] = { u"x"_s, u"y"_s, u"z"_s };
+    for (int axis = 0; axis < 3; ++axis) {
+        bool ok = false;
+        position[axis] = Catalogue3DParser::detail::fieldDouble(entry, schema, names[axis], &ok);
+        if (!ok || !std::isfinite(position[axis]))
+            return std::nullopt;
+    }
+    return position;
+}
+
 std::optional<std::array<double, 3>> vtkWindowCatalogue3D::selectedPosition() const
 {
     const int idx = this->selectedIndex;
     if (idx < 0 || idx >= static_cast<int>(this->entries.size()))
         return std::nullopt;
-    const Catalogue3DEntry &entry = this->entries[static_cast<std::size_t>(idx)];
-    std::array<double, 3> position{};
-    const QString names[] = { u"x"_s, u"y"_s, u"z"_s };
-    for (int axis = 0; axis < 3; ++axis) {
-        bool ok = false;
-        position[axis] =
-                Catalogue3DParser::detail::fieldDouble(entry, this->schema, names[axis], &ok);
-        if (!ok || !std::isfinite(position[axis]))
-            return std::nullopt;
-    }
-    return position;
+    return entryPosition(this->entries[static_cast<std::size_t>(idx)], this->schema);
 }
 
 const vtkWindowCatalogue3D *vtkWindowCatalogue3D::subfindWindowInSession(
@@ -987,6 +993,9 @@ std::optional<visivo::profiles::CentreChoice> vtkWindowCatalogue3D::subfindTarge
     target.label = u"%1 (row %2 of %3)"_s.arg(name.isEmpty() ? u"target"_s : name)
                            .arg(entry->sourceRow)
                            .arg(window->shownName());
+    // Where it is, for the dialog's Point fields and the smoothed slice's centre.
+    if (const auto position = entryPosition(*entry, window->schema))
+        target.targetPosition = *position;
     return target;
 }
 

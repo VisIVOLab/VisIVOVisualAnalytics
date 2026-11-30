@@ -115,3 +115,21 @@ void TestParticleLightReport::periodIsSentOnlyWhenTheUserTurnsItOff()
     QVERIFY(request.value(u"period"_s).isDouble());
     QCOMPARE(request.value(u"period"_s).toDouble(), 0.0);
 }
+
+void TestParticleLightReport::aMovedCataloguesFrameIsWordedForItsInfoRow()
+{
+    const QString reason = u"positions shifted by -BoxSize/2: snap_148.0 is centred on the origin "
+                           u"(coordinates from -499832 to 499948), the catalogue is written in "
+                           u"[0, BoxSize)"_s;
+    const QJsonObject moved{ { u"position_note"_s, reason } };
+    QCOMPARE(positionFrameNote(moved), reason);
+    QCOMPARE(positionFrameSummary(reason), u"shifted by -BoxSize/2"_s);
+    // A reason in brackets, as the backend words a catalogue marked as centred.
+    QCOMPARE(positionFrameSummary(u"positions shifted by -BoxSize/2 (stated: catalogue_frame=centred)"_s),
+             u"shifted by -BoxSize/2"_s);
+    // A note with no reason is its own lead; a snapshot nothing moved has none.
+    QCOMPARE(positionFrameSummary(u"positions shifted by -BoxSize/2"_s), u"shifted by -BoxSize/2"_s);
+    QVERIFY(positionFrameNote(QJsonObject{ { u"box_size"_s, 100.0 } }).isEmpty());
+    QVERIFY(positionFrameNote(QJsonObject()).isEmpty());
+    QVERIFY(positionFrameSummary(QString()).isEmpty());
+}

@@ -80,6 +80,12 @@ void vtkWindowCatalogue3D::openSmoothDialog()
     source.pickedPoint = [self]() -> std::optional<visivo::smooth::Vec3> {
         return self ? self->selectedPosition() : std::nullopt;
     };
+    source.subfindTarget = [self]() -> std::optional<visivo::smooth::Vec3> {
+        const auto target = self ? self->subfindTargetInSession() : std::nullopt;
+        if (!target || !target->hasTargetPosition())
+            return std::nullopt;
+        return target->targetPosition;
+    };
     source.camera = [self](std::function<void(const QJsonObject &, const QString &)> done) {
         if (!self) {
             done({}, u"The window was closed."_s);

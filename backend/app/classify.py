@@ -557,6 +557,10 @@ def _classify_particles(path: Path, allowed=None) -> dict | None:
     ptype = gs.default_type(snap)
     if ptype is None:
         return _result("particles", "unsupported", True, "Gadget snapshot with no particles.")
+    if catalogue is None and not snap.is_subfind:
+        # A snapshot file picked on its own: its catalogue lies beside it all the same.
+        catalogue = gs.catalogue_in_dir(Path(snap.path).parent, snap.path, allowed,
+                                         probe_only=True)
     ref = gs.gadget_ref(snap.path, ptype)
     components = particle_components(ref)
     counts = ", ".join(f"{c['num_rows']} {c['name']}" for c in components)

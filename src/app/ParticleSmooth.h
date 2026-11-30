@@ -273,6 +273,21 @@ inline Vec3 boundsCentre(const Bounds &b)
     return { 0.5 * (b[0] + b[3]), 0.5 * (b[1] + b[4]), 0.5 * (b[2] + b[5]) };
 }
 
+/// The box of the same size as @p current (a box already in the form), centred
+/// on @p centre; none when @p current has no positive size to keep.
+inline std::optional<Bounds> boxAround(const Vec3 &centre, const Bounds &current)
+{
+    Bounds out{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        const double half = 0.5 * (current[3 + i] - current[i]);
+        if (!std::isfinite(half) || !(half > 0.0) || !std::isfinite(centre[i]))
+            return std::nullopt;
+        out[i] = centre[i] - half;
+        out[3 + i] = centre[i] + half;
+    }
+    return out;
+}
+
 /// Whether @p b has a positive extent along every axis and finite numbers.
 inline bool usableBounds(const Bounds &b)
 {

@@ -1222,6 +1222,36 @@ void TestParticleProfiles::aSubFindCentreIsNotCarriedToAnotherOutput()
     QVERIFY(why.contains(u"shrinking sphere"_s));
 }
 
+void TestParticleProfiles::thePointFieldsFollowTheCentreChoice()
+{
+    profiles::CentreChoice target;
+    target.mode = profiles::CentreMode::Target;
+    target.targetDatasetId = u"group_tab_148.0"_s;
+    target.targetRow = 3;
+    // The target's position is not known yet: nothing to write, still read-only.
+    auto fields = profiles::pointFieldsFor(profiles::CentreMode::Target, target);
+    QVERIFY(fields.enabled && fields.readOnly && !fields.show);
+    target.targetPosition = { 120.5, -300.25, 7.0 };
+    QVERIFY(target.hasTargetPosition());
+    fields = profiles::pointFieldsFor(profiles::CentreMode::Target, target);
+    QVERIFY(fields.enabled && fields.readOnly);
+    QVERIFY(fields.show);
+    QCOMPARE(*fields.show, (std::array<double, 3>{ 120.5, -300.25, 7.0 }));
+    // No target selected: read-only, as it was, and the fields keep their numbers.
+    fields = profiles::pointFieldsFor(profiles::CentreMode::Target, std::nullopt);
+    QVERIFY(fields.readOnly && !fields.show);
+    // A point is typed; the shrinking sphere uses no fields; neither overwrites them.
+    fields = profiles::pointFieldsFor(profiles::CentreMode::Point, target);
+    QVERIFY(fields.enabled && !fields.readOnly && !fields.show);
+    fields = profiles::pointFieldsFor(profiles::CentreMode::ShrinkingSphere, std::nullopt);
+    QVERIFY(!fields.enabled && !fields.readOnly && !fields.show);
+    // The position is for the dialog: the request still names the target by its row.
+    const QJsonObject json = profiles::centreJson(target);
+    QCOMPARE(json.value(u"mode"_s).toString(), u"target"_s);
+    QVERIFY(!json.contains(u"point"_s));
+    QCOMPARE(json.value(u"target_row"_s).toInt(), 3);
+}
+
 void TestParticleProfiles::aSnapshotCropRunsAsATaskAndBringsItsPlanAndFile()
 {
     const QJsonObject gas{ { u"name"_s, u"gas"_s }, { u"source_rows"_s, 1000 },

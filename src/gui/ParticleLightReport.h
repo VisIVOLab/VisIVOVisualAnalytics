@@ -12,6 +12,7 @@
 #include <QByteArray>
 #include <QJsonObject>
 #include <QLocale>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 
@@ -155,6 +156,30 @@ inline bool periodicBoxKnown(const QJsonObject &snapshot)
     if (periodic.isBool())
         return periodic.toBool();
     return units.value(QStringLiteral("comoving")).toBool(false);
+}
+
+/// What the backend says of a catalogue's positions, when it moved them to lie
+/// where its snapshot's particles do (a legacy FoF catalogue is written in
+/// [0, BoxSize), its snapshot is centred on the origin): the sentence in the
+/// open's ``snapshot.position_note``, "" when nothing was moved.
+inline QString positionFrameNote(const QJsonObject &snapshot)
+{
+    return snapshot.value(QStringLiteral("position_note")).toString().trimmed();
+}
+
+/// The note's lead for a row of the window's information: "shifted by
+/// -BoxSize/2" of "positions shifted by -BoxSize/2: snap_148.0 is centred ..."
+/// (the reason follows a colon or a bracket). The whole note is the tooltip.
+inline QString positionFrameSummary(const QString &note)
+{
+    QString lead = note.trimmed();
+    const QString prefix = QStringLiteral("positions ");
+    if (lead.startsWith(prefix, Qt::CaseInsensitive))
+        lead.remove(0, prefix.size());
+    const qsizetype cut = lead.indexOf(QRegularExpression(QStringLiteral(":| \\(")));
+    if (cut > 0)
+        lead.truncate(cut);
+    return lead.trimmed();
 }
 
 /// The request's ``period`` for the "Periodic box" choice: nothing (the
