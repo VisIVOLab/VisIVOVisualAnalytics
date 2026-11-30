@@ -281,8 +281,7 @@ void vtkWindowCube::showExportMovieDialog()
             output += u".mp4"_s;
     } else {
         output = QFileDialog::getExistingDirectory(
-                this, u"Save PNG frames to folder"_s,
-                QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+                this, u"Save PNG frames to folder"_s, visivo::MovieEncoder::defaultFolder());
     }
     if (output.isEmpty())
         return;
