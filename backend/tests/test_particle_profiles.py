@@ -126,9 +126,10 @@ def test_shrinking_sphere_out_of_core_equals_in_memory():
     rng = np.random.default_rng(6)
     pos = _nfw(rng, 60_000) + 2.0
     table = {"x": pos[:, 0], "y": pos[:, 1], "z": pos[:, 2], "mass": rng.uniform(1, 2, 60_000)}
-    in_memory = shrinking_sphere_centre(_chunks(table), POS, "mass", [None] * 3)
+    in_memory = shrinking_sphere_centre(_chunks(table), POS, "mass", [None] * 3,
+                                        sample_rows=0)
     out_of_core = shrinking_sphere_centre(_chunks(table, 7_777), POS, "mass", [None] * 3,
-                                          memory_rows=2_000)
+                                          memory_rows=2_000, sample_rows=0)
     assert out_of_core["out_of_core_passes"] > in_memory["out_of_core_passes"]
     assert out_of_core["steps"] == in_memory["steps"]
     assert out_of_core["particles_inside"] == in_memory["particles_inside"]

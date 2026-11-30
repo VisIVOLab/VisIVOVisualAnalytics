@@ -97,9 +97,12 @@ without a sheet.
 ```json
 { "valid": true, "error": "", "task_id": "...", "operation": "moment",
   "status": "completed", "created_at": "…", "updated_at": "…",
-  "progress": 1.0, "cache_hit": false, "result": { … } }
+  "progress": 1.0, "message": "", "cache_hit": false, "result": { … } }
 ```
-`status` is `pending`, `running`, `completed`, `failed` or `cancelled`.
+`message` is one line on what the task is doing now, and the time left when
+it can tell (the centre search of `catalogue_profile` and the phase diagram:
+"Centre search, pass 1 of 2: 40 % read, about 45 s left"); `""` when the task
+says nothing, once the search has ended and when the task has ended. `status` is `pending`, `running`, `completed`, `failed` or `cancelled`.
 `result` holds the same payload as the synchronous route once the task has
 `completed`; `error` holds the reason of a failure. A task is visible only to
 the token that created it (404 for any other, as for an unknown id).

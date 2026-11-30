@@ -26,6 +26,7 @@ the order of the rows.
 from __future__ import annotations
 
 import math
+import time
 import unicodedata
 from collections.abc import Callable, Iterable
 
@@ -44,6 +45,20 @@ MIN_SELECTION = 100
 #: Particles a shrinking sphere keeps in memory once its nested selection is
 #: this small (positions and mass in float64: 32 bytes a particle).
 CENTRE_MEMORY_ROWS = 2_000_000
+#: Rows of the uniform sample a shrinking sphere starts from: a selection of
+#: more usable rows is thinned to a 1/stride sample of this size (32 MB), the
+#: spheres shrink on it, and one more pass collects the particles around the
+#: centre it finds (the nested spheres of the first steps hold nearly the
+#: whole selection, so reading the table once a step took dozens of passes).
+CENTRE_SAMPLE_ROWS = 1_000_000
+#: The exact steps start from this multiple of the sample sphere's radius, to
+#: cover the sample's centre error (about r / sqrt(sample rows inside)).
+CENTRE_REFINE_MARGIN = 1.25
+#: Fewest sample rows a sphere of the sample may hold.
+MIN_SAMPLE_SPHERE = 200
+#: Seed of the sample's random draws (a fixed value: the same table gives the
+#: same sample).
+CENTRE_SAMPLE_SEED = 641
 #: The centre velocity and polar axis come from the smallest sphere about the
 #: centre holding this many particles (centre_kinematics).
 CENTRE_VELOCITY_PARTICLES = 1000
@@ -166,32 +181,356 @@ def _max_distance(passes: _Passes, pos_fields, mass_field, centre,
     return largest, smallest, n
 
 
+class _Sample:
+    """A random sample of the usable rows seen in order: each row is kept with
+    probability 1/``stride``, the stride doubling (every kept row dropped with
+    probability 1/2) whenever more than ``cap`` are kept, so the memory is
+    bounded without knowing the table's size first. A table of at most ``cap``
+    usable rows is kept whole (stride 1). The draws come from a generator with
+    a fixed seed, so a given table read in the same chunks gives the same
+    sample, and they do not depend on the row order (a fixed stride would
+    meet any period in it: alternating particle types, a file written in
+    blocks)."""
+
+    def __init__(self, cap: int, seed: int = CENTRE_SAMPLE_SEED):
+        self.cap, self.stride, self.seen, self.count = max(1, int(cap)), 1, 0, 0
+        self.rng = np.random.default_rng(seed)
+        self._pos: list[np.ndarray] = []
+        self._weight: list[np.ndarray] = []
+
+    def add(self, pos: np.ndarray, weight: np.ndarray) -> None:
+        self.seen += len(weight)
+        if self.stride > 1:
+            pick = np.flatnonzero(self.rng.random(len(weight)) * self.stride < 1.0)
+            pos, weight = pos[pick], weight[pick]
+        if len(weight):
+            self._pos.append(pos)
+            self._weight.append(weight)
+            self.count += len(weight)
+        while self.count > self.cap:
+            pos_all, weight_all = self.arrays()
+            keep = self.rng.random(len(weight_all)) < 0.5
+            self._pos, self._weight = [pos_all[keep]], [weight_all[keep]]
+            self.count, self.stride = int(keep.sum()), self.stride * 2
+
+    def represents(self, total_weight: float) -> bool:
+        """Whether the sample's weight, scaled by the stride, is the selection's
+        total within 5 standard errors: a sample that missed or doubled a heavy
+        population (see the class text) fails it."""
+        if self.stride == 1:
+            return True
+        _, weight = self.arrays()
+        estimate = float(weight.sum()) * self.stride
+        sigma = math.sqrt(float(np.dot(weight, weight)) * self.stride * (self.stride - 1.0))
+        return abs(estimate - total_weight) <= 5.0 * sigma + 1e-9 * abs(total_weight)
+
+    def arrays(self) -> tuple[np.ndarray, np.ndarray]:
+        if not self._pos:
+            return np.empty((0, 3)), np.empty(0)
+        if len(self._pos) > 1:
+            self._pos, self._weight = [np.concatenate(self._pos)], [np.concatenate(self._weight)]
+        return self._pos[0], self._weight[0]
+
+
+def _duration(seconds: float) -> str:
+    seconds = max(0.0, float(seconds))
+    return f"{seconds:.0f} s" if seconds < 90 else f"{seconds / 60.0:.0f} min"
+
+
+def _count_text(n: int) -> str:
+    return f"{n / 1e6:.1f} M" if n >= 1_000_000 else f"{n:,}"
+
+
+class _SampleMismatch(Exception):
+    """The exact particles around the sample's centre estimate do not look
+    like what the sample predicted: the sample was not representative."""
+
+
+class _Eta:
+    """Turns the fraction of a pass read so far into a note with the time
+    left (the second pass is expected to take as long as the first), at most
+    one note every ``every`` seconds."""
+
+    def __init__(self, note, passes: int = 2, every: float = 3.0, clock=time.monotonic):
+        self.note, self.passes, self.every, self.clock = note, passes, every, clock
+        self.started = self.last = clock()
+
+    def start_pass(self) -> None:
+        self.started = self.last = self.clock()
+
+    def update(self, index: int, fraction: float) -> None:
+        now = self.clock()
+        if self.note is None or fraction < 0.02 or now - self.last < self.every:
+            return
+        self.last = now
+        per_pass = (now - self.started) / fraction
+        left = per_pass * (1.0 - fraction) + per_pass * (self.passes - 1 - index)
+        self.note(f"Centre search, pass {index + 1} of {self.passes}: "
+                  f"{100.0 * fraction:.0f} % read, about {_duration(left)} left")
+
+
+def _shrink_members(pos: np.ndarray, weight: np.ndarray, pos_fields, periods, centre,
+                    r0: float, shrink: float, n_min: int, *, r_used: float, steps: int,
+                    n_inside: int, stop=None, enough=None) -> tuple:
+    """Nested shrinking spheres on rows held in memory, from the state a
+    previous step left (``steps`` 0: the first sphere has radius ``r0``).
+    Each step keeps only the rows inside its sphere, which the next is nested
+    in, so the work falls as the sphere shrinks. Stops before a sphere with
+    fewer than ``n_min`` rows, or, with ``enough(n)``, after the first step
+    whose sphere holds a count it calls enough. Returns (centre, r_used,
+    steps, n_inside); a first sphere under ``n_min`` raises ValueError."""
+    centre = np.asarray(centre, dtype=np.float64)
+    while True:
+        r_next = r0 if steps == 0 else r_used * shrink
+        delta = _separations(dict(zip(pos_fields, pos.T)), pos_fields, centre, periods)
+        keep = delta[0] ** 2 + delta[1] ** 2 + delta[2] ** 2 <= r_next * r_next
+        n = int(keep.sum())
+        w = weight[keep]
+        w_sum = float(w.sum())
+        if stop is not None and stop.is_set():
+            raise ProfileCancelled("Cancelled by client.")
+        if n < n_min or w_sum <= 0:
+            if steps == 0:
+                raise ValueError(
+                    f"The start sphere (radius {r0:.6g}) holds {n} particles, fewer than "
+                    f"the {n_min} a centre needs: give a larger initial radius.")
+            break
+        s = np.array([float(np.dot(w, d[keep])) for d in delta])
+        centre = centre + s / w_sum
+        for axis, period in enumerate(periods):
+            if period:
+                centre[axis] %= period
+        pos, weight = pos[keep], w
+        n_inside, r_used, steps = n, r_next, steps + 1
+        if enough is not None and enough(n):
+            break
+    return centre, r_used, steps, n_inside
+
+
+def _shrink_out_of_core(passes: _Passes, pos_fields, mass_field, periods, centre, r0: float,
+                        shrink: float, n_min: int, memory_rows: int, stop=None,
+                        first_check=None) -> tuple:
+    """The same nested spheres read from the table: the members of the
+    current sphere are kept as one bit per row and chunk, so each step reads
+    the table once and tests one sphere; once a sphere holds at most
+    ``memory_rows`` particles they are collected in that pass and the rest
+    runs in memory (_shrink_members). ``first_check(n, centre)``, given the
+    exact count and centre of the first sphere, returns False to refuse it
+    (_SampleMismatch). Returns (centre, r_used, steps, n_inside)."""
+    centre = np.asarray(centre, dtype=np.float64)
+    masks: list[np.ndarray] | None = None
+    steps, n_inside, r_used = 0, 0, r0
+    while True:
+        r_next = r0 if steps == 0 else r_used * shrink
+        n, w_sum, s = 0, 0.0, np.zeros(3)
+        new_masks, kept_pos, kept_w = [], [], []
+        for index, columns in enumerate(passes.run()):
+            keep, weight = _usable(columns, pos_fields, mass_field)
+            if masks is not None:
+                keep &= np.unpackbits(masks[index], count=keep.size).astype(bool)
+            delta = _separations(columns, pos_fields, centre, periods)
+            keep &= delta[0] ** 2 + delta[1] ** 2 + delta[2] ** 2 <= r_next * r_next
+            new_masks.append(np.packbits(keep))
+            if keep.any():
+                n += int(keep.sum())
+                w = weight[keep]
+                w_sum += float(w.sum())
+                s += [float(np.dot(w, d[keep])) for d in delta]
+                if n <= memory_rows:
+                    kept_pos.append(np.column_stack(
+                        [np.asarray(columns[f], dtype=np.float64)[keep] for f in pos_fields]))
+                    kept_w.append(w)
+        if stop is not None and stop.is_set():
+            raise ProfileCancelled("Cancelled by client.")
+        if n < n_min or w_sum <= 0:
+            if steps == 0 and first_check is not None:
+                # The refine sphere came from the sample: holding too few real
+                # particles means the sample misled, not that the selection is
+                # too small. The exact search decides.
+                raise _SampleMismatch()
+            if steps == 0:
+                raise ValueError(
+                    f"The start sphere (radius {r0:.6g}) holds {n} particles, fewer than "
+                    f"the {n_min} a centre needs: give a larger initial radius.")
+            break
+        centre = centre + s / w_sum
+        for axis, period in enumerate(periods):
+            if period:
+                centre[axis] %= period
+        if steps == 0 and first_check is not None and not first_check(n, centre):
+            raise _SampleMismatch()
+        n_inside, r_used, steps = n, r_next, steps + 1
+        masks = new_masks
+        if n <= memory_rows:
+            pos = np.concatenate(kept_pos) if kept_pos else np.empty((0, 3))
+            weight = np.concatenate(kept_w) if kept_w else np.empty(0)
+            return _shrink_members(pos, weight, pos_fields, periods, centre, r0, shrink,
+                                   n_min, r_used=r_used, steps=steps, n_inside=n_inside,
+                                   stop=stop)
+    return centre, r_used, steps, n_inside
+
+
 def shrinking_sphere_centre(chunks: Chunks, pos_fields, mass_field: str, periods, *,
                             start=None, initial_radius: float | None = None,
                             shrink: float = 0.975, min_particles: int = 1000,
                             memory_rows: int = CENTRE_MEMORY_ROWS,
-                            stop=None, progress=None) -> dict:
+                            sample_rows: int | None = None,
+                            stop=None, progress=None, note=None) -> dict:
     """The shrinking-sphere centre of the selection (see the module text).
 
     Step 0 takes the mass-weighted centre of the particles within
     ``initial_radius`` of ``start``; step k that of the particles of step k-1
     within ``shrink``**k times the initial radius of the centre of step k-1
-    (nested spheres). Out of core, the members of the current sphere are
-    kept as one bit per row and chunk, so each step reads the table once and
-    tests one sphere; once a sphere holds at most ``memory_rows`` particles
-    they are kept in memory, collected in the same pass, with the same
-    result. The answer is the centre of the last sphere with at least
-    ``n_min = min(min_particles, max(100, ceil(1 % of the selection)))``
-    particles; a start sphere holding fewer is refused."""
+    (nested spheres). The answer is the centre of the last sphere with at
+    least ``n_min = min(min_particles, max(100, ceil(1 % of the selection)))``
+    particles; a start sphere holding fewer is refused.
+
+    A table is read twice, not once per step (the spheres are nested but the
+    first holds the whole selection, so one read a step meant dozens of
+    reads on tens of millions of particles). The first pass counts the
+    usable rows and keeps a uniform sample of at most ``sample_rows`` of them
+    (CENTRE_SAMPLE_ROWS by default); a selection that fits is kept whole and
+    runs in memory, exactly. Otherwise the spheres are shrunk on the sample
+    until one holds about a quarter of ``memory_rows`` particles, and a
+    second pass collects the particles within CENTRE_REFINE_MARGIN times that
+    radius of that centre; the remaining steps run on them, exact, in the
+    same nested spheres from there on. ``sample_rows=0`` reads the table once
+    a step (exact from the first sphere, the reference of the tests).
+    ``note`` is given a one-line text on what is being read and the time
+    left."""
     if not 0.5 <= shrink < 1.0:
         raise ValueError("The shrink factor must be in [0.5, 1).")
+    cap = CENTRE_SAMPLE_ROWS if sample_rows is None else int(sample_rows)
+    eta = _Eta(note)
 
     def report(fraction):
         if progress is not None:
             progress(fraction)
 
-    passes = _Passes(chunks, stop, lambda f: report(0.1 * f), expected=2)
-    total = mass_centre(chunks, pos_fields, mass_field, periods, passes)
+    def say(text):
+        if note is not None:
+            note(text)
+
+    passes = _Passes(chunks, stop, report, expected=2)
+    if cap <= 0:
+        return _exact_centre(passes, pos_fields, mass_field, periods, start, initial_radius,
+                             shrink, min_particles, memory_rows, stop)
+    say("Centre search by shrinking spheres: reading the selection (a large one is read "
+        "twice: a sample first, then the particles around the centre)")
+    sample, rows, total_weight = _Sample(cap), 0, 0.0
+    passes.progress = lambda f: (report(f), eta.update(0, 2.0 * f))
+    for columns in passes.run():
+        keep, weight = _usable(columns, pos_fields, mass_field)
+        if keep.any():
+            rows += int(keep.sum())
+            total_weight += float(weight[keep].sum())
+            sample.add(np.column_stack([np.asarray(columns[f], dtype=np.float64)[keep]
+                                        for f in pos_fields]), weight[keep])
+    if rows == 0:
+        raise ValueError("The selection has no particle with a finite position and mass.")
+    if rows < MIN_SELECTION:
+        raise ValueError(f"A shrinking-sphere centre needs at least {MIN_SELECTION} "
+                         f"particles; the selection has {rows}.")
+    passes.progress = report
+    eta.start_pass()
+    if not sample.represents(total_weight):
+        return _fallback(say, passes, pos_fields, mass_field, periods, start, initial_radius,
+                         shrink, min_particles, memory_rows, stop,
+                         "the sample's weight is not the selection's")
+    pos, weight = sample.arrays()
+    stride = sample.stride
+    n_min = min(int(min_particles), max(MIN_SELECTION, math.ceil(0.01 * rows)))
+    if start is None:
+        # The centre of mass of the sample (Bai & Breen on a periodic axis).
+        start = mass_centre(lambda: iter([({**dict(zip(pos_fields, pos.T)), "_w": weight}, 1.0)]),
+                            pos_fields, "_w", periods)["centre"]
+    centre0 = np.asarray(start, dtype=np.float64)
+    r0 = initial_radius
+    if r0 is None:
+        delta = _separations(dict(zip(pos_fields, pos.T)), pos_fields, centre0, periods)
+        r0 = math.sqrt(float(np.max(delta[0] ** 2 + delta[1] ** 2 + delta[2] ** 2)))
+        r0 = r0 * (1.0 + 1e-12) or 1.0
+    if not (math.isfinite(r0) and r0 > 0):
+        raise ValueError("The initial radius must be positive.")
+    r0 = float(r0)
+
+    extra = {}
+    if stride == 1:
+        centre, r_used, steps, n_inside = _shrink_members(
+            pos, weight, pos_fields, periods, centre0, r0, shrink, n_min,
+            r_used=r0, steps=0, n_inside=0, stop=stop)
+    else:
+        target = max(1, memory_rows // 4)
+        n_min_sample = max(MIN_SAMPLE_SPHERE, math.ceil(n_min / stride))
+        try:
+            c_s, r_s, steps, _ = _shrink_members(
+                pos, weight, pos_fields, periods, centre0, r0, shrink, n_min_sample,
+                r_used=r0, steps=0, n_inside=0, stop=stop,
+                enough=lambda n: n * stride <= target)
+            refine, from_sample = (c_s, CENTRE_REFINE_MARGIN * r_s), True
+        except ValueError:
+            # The start sphere is nearly empty in the sample: the exact steps
+            # decide (and refuse it, if it holds too few particles).
+            steps, refine, from_sample = 0, (centre0, r0), False
+        report(0.5)
+        predicted = _sample_inside(pos, pos_fields, periods, refine) * stride
+        del pos, weight
+        say(f"Centre search, pass 2 of 2: reading the particles within "
+            f"{refine[1]:.4g} of the sample's centre estimate "
+            f"({_count_text(rows)} selected, 1 in {stride} sampled)")
+        passes.progress = lambda f: (report(f), eta.update(1, 2.0 * f - 1.0))
+        try:
+            centre, r_used, more, n_inside = _shrink_out_of_core(
+                passes, pos_fields, mass_field, periods, refine[0], refine[1], shrink, n_min,
+                memory_rows, stop,
+                first_check=((lambda n, c: _agrees(n, c, predicted, refine, periods))
+                             if from_sample else None))
+        except _SampleMismatch:
+            return _fallback(say, passes, pos_fields, mass_field, periods, start,
+                             initial_radius, shrink, min_particles, memory_rows, stop,
+                             "the particles around its centre estimate differ from its prediction")
+        steps += more
+        extra = {"sample_stride": stride, "refined_from_radius": float(refine[1])}
+    return {"centre": [float(v) for v in centre], "radius": float(r_used),
+            "particles_inside": int(n_inside), "steps": steps, "n_min": n_min,
+            "start": [float(v) for v in centre0], "initial_radius": r0,
+            "shrink_factor": float(shrink), "selected_particles": rows,
+            "out_of_core_passes": passes.done, **extra}
+
+
+def _sample_inside(pos: np.ndarray, pos_fields, periods, sphere) -> int:
+    """Rows of ``pos`` (the sample) within the sphere (centre, radius)."""
+    delta = _separations(dict(zip(pos_fields, pos.T)), pos_fields, sphere[0], periods)
+    return int(np.count_nonzero(delta[0] ** 2 + delta[1] ** 2 + delta[2] ** 2
+                                <= sphere[1] ** 2))
+
+
+def _agrees(n: int, centre, predicted: float, sphere, periods) -> bool:
+    """Whether the exact first sphere (``n`` particles, centre of mass
+    ``centre``) is what the sample predicted for ``sphere``: about as many
+    particles (within a factor 2) and a centre of mass within half the radius
+    of the sphere's own centre."""
+    drift = [separation(c, o, p) for c, o, p in zip(centre, sphere[0], periods)]
+    return (math.sqrt(sum(d * d for d in drift)) <= 0.5 * sphere[1]
+            and 0.5 <= n / max(float(predicted), 1.0) <= 2.0)
+
+
+def _fallback(say, passes, pos_fields, mass_field, periods, start, initial_radius, shrink,
+              min_particles, memory_rows, stop, why: str) -> dict:
+    """The exact steps, one pass each, when the sample cannot be trusted."""
+    say(f"Centre search: {why}; reading the selection once per step instead")
+    out = _exact_centre(passes, pos_fields, mass_field, periods, start, initial_radius,
+                        shrink, min_particles, memory_rows, stop)
+    out["sample_rejected"] = why
+    return out
+
+
+def _exact_centre(passes: _Passes, pos_fields, mass_field, periods, start, initial_radius,
+                  shrink, min_particles, memory_rows, stop) -> dict:
+    """The shrinking-sphere centre with no sample: the start is the centre of
+    mass and the initial radius the largest distance of the whole selection
+    (two passes), then every step reads the table (_shrink_out_of_core)."""
+    total = mass_centre(passes.chunks, pos_fields, mass_field, periods, passes)
     if total["rows"] < MIN_SELECTION:
         raise ValueError(f"A shrinking-sphere centre needs at least {MIN_SELECTION} "
                          f"particles; the selection has {total['rows']}.")
@@ -204,68 +543,12 @@ def shrinking_sphere_centre(chunks: Chunks, pos_fields, mass_field: str, periods
         raise ValueError("The initial radius must be positive.")
     passes.progress = None
     n_min = min(int(min_particles), max(MIN_SELECTION, math.ceil(0.01 * total["rows"])))
-    start_centre, r0 = centre.copy(), float(radius)
-    masks: list[np.ndarray] | None = None
-    members = None
-    steps, n_inside, r_used = 0, 0, r0
-    log_span = math.log(max(total["rows"], n_min + 1) / n_min)
-
-    while True:
-        r_next = r0 if steps == 0 else r_used * shrink
-        collected = None
-        if members is None:
-            n, w_sum, s = 0, 0.0, np.zeros(3)
-            new_masks, kept_pos, kept_w = [], [], []
-            for index, columns in enumerate(passes.run()):
-                keep, weight = _usable(columns, pos_fields, mass_field)
-                if masks is not None:
-                    keep &= np.unpackbits(masks[index], count=keep.size).astype(bool)
-                delta = _separations(columns, pos_fields, centre, periods)
-                keep &= delta[0] ** 2 + delta[1] ** 2 + delta[2] ** 2 <= r_next * r_next
-                new_masks.append(np.packbits(keep))
-                if keep.any():
-                    n += int(keep.sum())
-                    w = weight[keep]
-                    w_sum += float(w.sum())
-                    s += [float(np.dot(w, d[keep])) for d in delta]
-                    if n <= memory_rows:
-                        kept_pos.append(np.column_stack(
-                            [np.asarray(columns[f], dtype=np.float64)[keep]
-                             for f in pos_fields]))
-                        kept_w.append(w)
-            if n <= memory_rows:
-                collected = (np.concatenate(kept_pos) if kept_pos else np.empty((0, 3)),
-                             np.concatenate(kept_w) if kept_w else np.empty(0))
-        else:
-            pos, weight = members
-            delta = _separations(dict(zip(pos_fields, pos.T)), pos_fields, centre, periods)
-            keep = delta[0] ** 2 + delta[1] ** 2 + delta[2] ** 2 <= r_next * r_next
-            n = int(keep.sum())
-            w = weight[keep]
-            w_sum = float(w.sum())
-            s = np.array([float(np.dot(w, d[keep])) for d in delta])
-            collected = (pos[keep], w)
-        if stop is not None and stop.is_set():
-            raise ProfileCancelled("Cancelled by client.")
-        if n < n_min or w_sum <= 0:
-            if steps == 0:
-                raise ValueError(
-                    f"The start sphere (radius {r0:.6g}) holds {n} particles, fewer than "
-                    f"the {n_min} a centre needs: give a larger initial radius.")
-            break
-        new_centre = centre + s / w_sum
-        for axis, period in enumerate(periods):
-            if period:
-                new_centre[axis] %= period
-        centre, n_inside, r_used, steps = new_centre, n, r_next, steps + 1
-        if members is None:
-            masks = new_masks
-        if collected is not None:
-            members, masks = collected, None
-        report(min(0.99, 0.1 + 0.89 * (1.0 - math.log(max(n, n_min) / n_min) / log_span)))
-    return {"centre": [float(v) for v in centre], "radius": float(r_used),
+    found, r_used, steps, n_inside = _shrink_out_of_core(
+        passes, pos_fields, mass_field, periods, centre, float(radius), shrink, n_min,
+        memory_rows, stop)
+    return {"centre": [float(v) for v in found], "radius": float(r_used),
             "particles_inside": int(n_inside), "steps": steps, "n_min": n_min,
-            "start": [float(v) for v in start_centre], "initial_radius": r0,
+            "start": [float(v) for v in centre], "initial_radius": float(radius),
             "shrink_factor": float(shrink), "selected_particles": total["rows"],
             "out_of_core_passes": passes.done}
 
