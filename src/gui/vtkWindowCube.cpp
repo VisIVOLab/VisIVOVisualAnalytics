@@ -2276,17 +2276,27 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 // mark takes the length of the path sent up to its sample instead:
                 // duplicates add nothing to it, so the offsets are the same.
                 const bool backendOffsets = result.vertexOffsetsArcsec.size() == int(verts.size());
-                std::vector<double> alongPixels(verts.size(), 0.0);
-                for (std::size_t k = 1; k < verts.size(); ++k)
-                    alongPixels[k] = alongPixels[k - 1]
-                            + std::hypot(verts[k][0] - verts[k - 1][0], verts[k][1] - verts[k - 1][1]);
-                const bool clientOffsets = !backendOffsets && result.pixelScaleArcsecPerPixel > 0.0;
+                // Each step on the sky through the backend's pixel → arcsec matrix
+                // (non-square or skewed pixels), else the scalar scale.
+                const bool skyMatrix = result.skyMatrixArcsec.size() == 4;
+                std::vector<double> alongArcsec(verts.size(), 0.0);
+                for (std::size_t k = 1; k < verts.size(); ++k) {
+                    const double dx = verts[k][0] - verts[k - 1][0];
+                    const double dy = verts[k][1] - verts[k - 1][1];
+                    const double step = skyMatrix
+                            ? std::hypot(result.skyMatrixArcsec[0] * dx + result.skyMatrixArcsec[1] * dy,
+                                         result.skyMatrixArcsec[2] * dx + result.skyMatrixArcsec[3] * dy)
+                            : std::hypot(dx, dy) * result.pixelScaleArcsecPerPixel;
+                    alongArcsec[k] = alongArcsec[k - 1] + step;
+                }
+                const bool clientOffsets = !backendOffsets
+                        && (skyMatrix || result.pixelScaleArcsecPerPixel > 0.0);
                 if (!markAt.empty() && (backendOffsets || clientOffsets)) {
                     QStringList marks;
                     for (std::size_t i = 0; i < markAt.size(); ++i) {
                         const double arcsec = backendOffsets
                                 ? result.vertexOffsetsArcsec[int(markAt[i])]
-                                : alongPixels[markAt[i]] * result.pixelScaleArcsecPerPixel;
+                                : alongArcsec[markAt[i]];
                         pvInfo.vertexOffsets.push_back(
                                 offsetsArcsec || !(result.pixelScaleArcsecPerPixel > 0.0)
                                         ? arcsec : arcsec / result.pixelScaleArcsecPerPixel);
