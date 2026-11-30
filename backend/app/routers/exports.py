@@ -423,12 +423,16 @@ async def create_snapshot_crop_task(
             if path:
                 with suppress(OSError):
                     Path(path).unlink()
+                written["path"] = ""     # gone: the name may be reserved again
             raise
         # A cancel that lands after the last stop check still lets the copy
         # finish; the task already reads "cancelled", so the file must go too.
         if path and (stop.is_set() or not (result.valid and result.workspace_filename)):
             with suppress(OSError):
                 Path(path).unlink()
+            # Removed here: discard() must not remove a later crop that took
+            # the same name in the meantime.
+            written["path"] = ""
         return result
 
     def discard(result) -> None:
