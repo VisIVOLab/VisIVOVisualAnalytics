@@ -60,6 +60,7 @@ from .routers import (
     particle_layers,
     particle_profiles,
     particle_smooth,
+    object_properties,
     star_formation,
     volume_render,
     vr_layers,
@@ -484,6 +485,7 @@ app.include_router(particle_render.router, dependencies=[_auth])
 app.include_router(particle_layers.router, dependencies=[_auth])
 app.include_router(particle_profiles.router, dependencies=[_auth])
 app.include_router(star_formation.router, dependencies=[_auth])
+app.include_router(object_properties.router, dependencies=[_auth])
 app.include_router(particle_smooth.router, dependencies=[_auth])
 app.include_router(volume_render.router, dependencies=[_auth])
 app.include_router(vr_layers.router, dependencies=[_auth])

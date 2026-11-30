@@ -306,6 +306,47 @@ the file you choose; a second save copies the same file. *Run again on newest
 snapshot* is not offered here: an object of one output is not carried to
 another.
 
+### Properties of every object: stellar mass and black-hole mass
+
+The backend can compute, for every group or subhalo of a catalogue at once,
+the stellar mass, the gas mass, the instantaneous star formation rate, the
+mass of the black hole and the particle counts, from the catalogue and the
+open gas, stars and black holes of the same snapshot (the whole types, not a
+loaded sample). These are the columns of the stellar mass – black-hole mass
+relation. The route is `POST /v1/catalogue/object_properties`, or
+`/v1/tasks/object_properties` with progress and cancellation
+([backend API](../../technical/backend-api/datasets.md)); it works the same on a
+Remote backend, where only the table travels. Every choice is a request option
+and is written into the answer and into the files:
+
+- **Which particles belong to an object.** *catalogue*: the catalogue's own
+  per-type masses, black-hole mass and SFR (instant, no pass over the
+  snapshot). *members*: the particles of the object's own runs of rows
+  (`OffsetType`, `LenType` of a Gadget-4 HDF5 catalogue), which needs the
+  snapshot sorted by group as Gadget-4 writes it; the backend checks it against
+  the catalogue's stellar mass and refuses with the reason if it is not. A
+  legacy `group_tab` indexes its own list of IDs, which the snapshot does not
+  carry, so it cannot do this. *aperture*: the particles within a radius of the
+  centre, either physical kpc or a multiple of the object's stellar half-mass
+  radius (measured from the stars within a search radius, 100 kpc unless you
+  say). All objects are done together, so the 29,492 groups of the Trieste run
+  take about 25 s.
+- **The centre.** The catalogue's own (SubFind's potential minimum; the centre
+  of mass for a legacy FoF catalogue, which for a cluster can lie hundreds of
+  kpc from the galaxy), the star with the lowest potential within the object's
+  R_200c (needs the snapshot's potential block), or the density peak of the
+  stars by shrinking spheres.
+- **Which black hole.** The most massive one within the object (ties: the
+  closest to the centre), the closest to the centre, the one with the lowest
+  potential, or the sum. The subgrid black-hole mass is used when the snapshot
+  stores it, else the particle mass, and the answer says which.
+- **Which objects.** Centrals only or satellites too (subhalo catalogues), the
+  N most massive, a minimum stellar mass and a minimum number of stars.
+
+Masses are in M☉ and rates in M☉/yr, physical (h removed); the answer carries
+the cosmology. FITS and CSV copies go to the Workspace Exports with the
+definitions in the header.
+
 ### Smoothed slices and grids
 
 A single particle's temperature or density says little on its own; a figure

@@ -47,6 +47,22 @@ def _declared(entry, name: str, unit: str, what: str) -> float:
     return float(physical["factor"])
 
 
+def _same_snapshot(first, second, what: str) -> None:
+    """Refuse two particle tables that are not of one snapshot: the same
+    files (the path before the particle type), not only a header two runs of
+    one set-up share."""
+    def _files(entry) -> str:
+        path = str(entry.get("path") or "")
+        return os.path.realpath(path.split("::", 1)[0]) if path else ""
+    head = ("time", "hubble_param", "omega0", "omega_lambda", "box_size")
+    same_files = _files(first) and _files(first) == _files(second)
+    same_head = [(first.get("snapshot") or {}).get(k) for k in head] == \
+        [(second.get("snapshot") or {}).get(k) for k in head]
+    if not (same_files and same_head):
+        raise ValueError(f"{what} come from different snapshots: open both types of the "
+                         "same snapshot.")
+
+
 def _star_mass_field(entry, request) -> tuple[str, str]:
     """The star column the history sums and why: the request's, else the
     initial mass (the mass formed) when the stars have it, else the current."""
@@ -120,18 +136,7 @@ def _run_star_formation(session, request: StarFormationRequest,
                          f"({0.5 * periods[0]:.6g}): distances are minimum-image, so it would "
                          "miss particles. Use a smaller aperture.")
     if gas is not None and stars is not None:
-        # The same snapshot: its files (the path before the particle type),
-        # not only a header two runs of one set-up share.
-        def _files(entry) -> str:
-            path = str(entry.get("path") or "")
-            return os.path.realpath(path.split("::", 1)[0]) if path else ""
-        head = ("time", "hubble_param", "omega0", "omega_lambda", "box_size")
-        same_files = _files(gas) and _files(gas) == _files(stars)
-        same_head = [(gas.get("snapshot") or {}).get(k) for k in head] == \
-            [(stars.get("snapshot") or {}).get(k) for k in head]
-        if not (same_files and same_head):
-            raise ValueError("The gas and star tables come from different snapshots: open "
-                             "both types of the same snapshot.")
+        _same_snapshot(gas, stars, "The gas and star tables")
     centre =_centre(session, reference, [], request.centre, pos, "", periods, stop, None)
     both = gas is not None and stars is not None
     out_sfr = out_history = None
