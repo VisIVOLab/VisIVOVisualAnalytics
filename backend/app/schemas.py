@@ -539,6 +539,9 @@ class TaskStatusResponse(BaseModel):
     created_at: str = ""
     updated_at: str = ""
     progress: float = 0.0
+    #: What the task is doing now, and the time left when it can tell ("" when
+    #: it says nothing): the centre search of a profile on a large snapshot.
+    message: str = ""
     cache_hit: bool = False
     result: dict[str, Any] | None = None
 

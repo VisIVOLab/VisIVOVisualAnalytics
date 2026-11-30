@@ -135,7 +135,9 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
   - *Profile*: density (log-log), enclosed mass, and the
     mass-weighted median and 16–84th percentiles of the quantities ticked,
     in log-spaced shells around a centre. The centre is the shrinking-sphere
-    centre (Power et al. 2003) by default, a typed point or the particle
+    centre (Power et al. 2003) by default (on a large snapshot it reads the
+    particles twice, so about two profile passes, and says how long is left
+    while it runs), a typed point or the particle
     selected in the window, or the SubFind group or subhalo selected in a
     SubFind window of the same session. With velocities, σ_r, σ_θ, σ_φ and
     β follow, about the *Polar axis* (the central particles' angular

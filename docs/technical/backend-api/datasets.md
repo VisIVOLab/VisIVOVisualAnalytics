@@ -535,10 +535,18 @@ centre search and the passes.
     2008), and the default initial radius is the largest distance from it.
     Step 0 is the centre of the start sphere itself. A selection with fewer
     than 100 particles, or a start sphere holding fewer than the minimum,
-    is refused. Out of core, the search keeps one bit per row for the
-    current sphere's members, so each step reads the table once. Once the
-    sphere holds at most 2 million particles, it keeps those in memory,
-    with the same result.
+    is refused. A table is read twice, not once a step. The first pass
+    counts the selection and keeps a uniform 1-in-`stride` sample of at
+    most 1 million rows; a selection that fits is kept whole and the search
+    is exact. Otherwise the spheres shrink on the sample until one holds
+    about 500 000 particles, and the second pass collects the particles
+    within 1.25 times that radius of its centre, which the remaining steps
+    use exactly (more passes only when they do not fit in 2 million rows,
+    with one bit per row for the current sphere's members). On the 44.8 M gas
+    particles of a Gadget snapshot this takes about two profile passes
+    instead of about 35 minutes. The nested spheres of the last steps are
+    those of the exact algorithm; the early ones follow the sample, so the
+    centre agrees with the exact one to within the last sphere.
 - `centre.velocity`: velocities are measured relative to it. They are
   peculiar velocities, without the Hubble flow. The default is the
   mass-weighted mean velocity of the smallest sphere about the centre that
@@ -634,7 +642,9 @@ about the axis instead of the spherical ones: `mean_cylindrical_radial`,
 
 `centre`: the mode and the centre. For `shrinking_sphere` it also has
 `radius`, `particles_inside`, `steps`, `n_min`, `start`, `initial_radius`,
-`shrink_factor`, `selected_particles` and `out_of_core_passes`.
+`shrink_factor`, `selected_particles` and `out_of_core_passes` (the passes
+over the table: 2 on a large selection), and, when a sample was used,
+`sample_stride` and `refined_from_radius`.
 
 `units`: the units the table states (a Gadget snapshot's code units: comoving
 and /h where the run uses them, velocities as v/√a) for `radius`, `mass`,

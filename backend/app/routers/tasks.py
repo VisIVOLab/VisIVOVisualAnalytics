@@ -448,6 +448,7 @@ async def task_status(task_id: str, token: str = _auth) -> TaskStatusResponse:
         created_at=task.created_at,
         updated_at=task.updated_at,
         progress=task.progress,
+        message=task.message,
         cache_hit=task.cache_hit,
         result=task.result,
     )

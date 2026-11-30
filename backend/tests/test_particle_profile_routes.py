@@ -96,6 +96,7 @@ async def test_profile_out_of_core_equals_in_memory_and_wraps(client, auth_heade
                                  headers=auth_headers)).json()
     status = await _wait(client, auth_headers, created["task_id"])
     assert status["status"] == "completed" and status["operation"] == "catalogue_profile"
+    assert status["message"].startswith("Centre search by shrinking spheres")
     out_of_core = status["result"]
     assert out_of_core["valid"], out_of_core["error"]
     in_memory = (await client.post("/v1/catalogue/profile",

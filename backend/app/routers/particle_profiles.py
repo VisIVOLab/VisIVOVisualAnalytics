@@ -338,11 +338,16 @@ def _centre(session, entry, filters, centre: ProfileCentre, pos, mass, periods,
         _selection_chunks(entry, filters, pos + ([mass] if mass else [])), pos, mass, periods,
         start=centre.start, initial_radius=centre.initial_radius,
         shrink=centre.shrink_factor, min_particles=centre.min_particles,
-        stop=stop, progress=progress)
+        stop=stop, progress=progress,
+        note=None if progress is None else (lambda text: progress(0.0, text)))
     return {"mode": "shrinking_sphere", **found,
             "weighting": f"mass-weighted by {mass}" if mass else "unweighted (unit masses)",
             "method": "Power et al. (2003) nested shrinking spheres; periodic centre of mass "
-                      "of Bai & Breen (2008) as the default start"}
+                      "of Bai & Breen (2008) as the default start"
+                      + ("; the spheres of a large selection first shrink on a uniform "
+                         f"1-in-{found['sample_stride']} sample, then the particles within "
+                         f"{found['refined_from_radius']:.6g} of its centre estimate are read "
+                         "and the steps go on exactly" if "sample_stride" in found else "")}
 
 
 def _mach_scale(entry, vel) -> float:
@@ -481,9 +486,11 @@ def _missing_field(entry, name: str) -> ValueError:
 
 
 def _stages(progress, lo, hi):
+    """``progress`` for one stage of a run, mapped onto lo..hi; a one-line
+    ``note`` (what the stage is doing, the time left) goes through as is."""
     if progress is None:
         return None
-    return lambda fraction: progress(lo + (hi - lo) * float(fraction))
+    return lambda fraction, note=None: progress(lo + (hi - lo) * float(fraction), note)
 
 
 def _monotonic(progress):
@@ -493,9 +500,9 @@ def _monotonic(progress):
         return None
     best = [0.0]
 
-    def report(fraction):
+    def report(fraction, note=None):
         best[0] = max(best[0], float(fraction))
-        progress(best[0])
+        progress(best[0], note)
     return report
 
 
@@ -904,8 +911,11 @@ def _task(session: Session, token: str, kind: str, compute, failure,
     TASKS.update(task.task_id, status="running", progress=0.0)
     stop = threading.Event()
 
-    def progress(fraction: float) -> None:
-        TASKS.update(task.task_id, progress=min(0.99, max(0.0, float(fraction))))
+    def progress(fraction: float, note: str | None = None) -> None:
+        changes = {"progress": min(0.99, max(0.0, float(fraction)))}
+        if note:
+            changes["message"] = note
+        TASKS.update(task.task_id, **changes)
 
     async def runner() -> None:
         work = asyncio.ensure_future(asyncio.to_thread(compute, progress, stop))

@@ -29,6 +29,9 @@ class TaskRecord:
     created_at: str = field(default_factory=_now_iso)
     updated_at: str = field(default_factory=_now_iso)
     progress: float = 0.0
+    # One line on what the task is doing now (and the time left, when it can
+    # tell), for a client to show beside the progress; "" when it says nothing.
+    message: str = ""
     result: dict[str, Any] | None = None
     error: str = ""
     cache_hit: bool = False
