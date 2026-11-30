@@ -343,6 +343,11 @@ def _shrink_out_of_core(passes: _Passes, pos_fields, mass_field, periods, centre
         if stop is not None and stop.is_set():
             raise ProfileCancelled("Cancelled by client.")
         if n < n_min or w_sum <= 0:
+            if steps == 0 and first_check is not None:
+                # The refine sphere came from the sample: holding too few real
+                # particles means the sample misled, not that the selection is
+                # too small. The exact search decides.
+                raise _SampleMismatch()
             if steps == 0:
                 raise ValueError(
                     f"The start sphere (radius {r0:.6g}) holds {n} particles, fewer than "
