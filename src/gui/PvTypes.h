@@ -53,6 +53,10 @@ struct RemotePvFetchResult
     // vtkWindowCube can build provenance strings without relying on shared
     // mutable state (pvPolylineVertices).
     std::vector<std::array<double, 2>> capturedVertices;
+    // The vertices the user placed, when capturedVertices is the smooth curve
+    // through them (empty: the path is its own control path). Only these are
+    // numbered on the diagram.
+    std::vector<std::array<double, 2>> capturedControlVertices;
     int capturedWidthPixels{ 1 };
 };
 

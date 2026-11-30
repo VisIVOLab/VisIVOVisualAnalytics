@@ -14,6 +14,8 @@ private slots:
     void insertAndRemoveVertices();
     void smoothCurvePassesThroughControlVertices();
     void smoothCurveOfTwoVerticesIsTheLine();
+    void controlVerticesAreMarkedOnTheSmoothCurveOnly();
+    void controlIndicesOfAnUnsmoothedPathAreTheVertices();
     void descendingSpectralAxisRowsAreReversed();
     void nonLinearSpectralAxisIsPlacedByValue();
     // #520

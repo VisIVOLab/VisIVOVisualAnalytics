@@ -180,10 +180,11 @@ bool PvController::isBusy() const
 }
 
 void PvController::startExtraction(const std::vector<std::array<double, 2>> &vertices,
-                                   int widthPixels, bool interactive)
+                                   int widthPixels, bool interactive,
+                                   const std::vector<std::array<double, 2>> &controlVertices)
 {
     if (m_busy) {
-        m_pending = { vertices, widthPixels, interactive };
+        m_pending = { vertices, widthPixels, interactive, controlVertices };
         m_hasPending = true;
         // The path under way is out of date: stop it on the backend, so the
         // newest one starts as soon as it can.
@@ -236,7 +237,8 @@ void PvController::startExtraction(const std::vector<std::array<double, 2>> &ver
         if (superseded) {
             const Pending next = std::move(self->m_pending);
             self->m_hasPending = false;
-            self->startExtraction(next.vertices, next.widthPixels, next.interactive);
+            self->startExtraction(next.vertices, next.widthPixels, next.interactive,
+                                  next.controlVertices);
         }
 
         // Re-enable the PV action first (same ordering as MomentMapController).
@@ -276,13 +278,14 @@ void PvController::startExtraction(const std::vector<std::array<double, 2>> &ver
                                                         : BackendSpectralRange{};
     watcher->setFuture(QtConcurrent::run(
             [backendUrl, datasetId, sessionId, backendToken,
-             vertices, widthPixels, control, spectral, range]() -> RemotePvFetchResult {
+             vertices, controlVertices, widthPixels, control, spectral, range]() -> RemotePvFetchResult {
                 auto result = fetchRemotePv(backendUrl, datasetId, vertices, widthPixels,
                                             sessionId, backendToken, control.get(), spectral,
                                             range);
                 // Embed the original request context so the callback can build
                 // provenance strings without touching shared mutable state.
                 result.capturedVertices    = vertices;
+                result.capturedControlVertices = controlVertices;
                 result.capturedWidthPixels = widthPixels;
                 return result;
             }));

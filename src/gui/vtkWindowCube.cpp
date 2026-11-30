@@ -2243,8 +2243,12 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                         ? this->formatSpatialPointSummary(verts.front()) : QString{};
                 pvInfo.endPoint      = verts.size() >= 2
                         ? this->formatSpatialPointSummary(verts.back())  : QString{};
-                pvInfo.vertexCount   = result.vertexCount > 0
-                        ? result.vertexCount : static_cast<int>(verts.size());
+                // The vertices the user placed; a smooth curve is cut along many
+                // more samples, which are not vertices.
+                const auto &controlVerts = result.capturedControlVertices.empty()
+                        ? verts : result.capturedControlVertices;
+                pvInfo.vertexCount   = result.capturedControlVertices.empty() && result.vertexCount > 0
+                        ? result.vertexCount : static_cast<int>(controlVerts.size());
                 pvInfo.widthPixels   = usedWidth;
                 pvInfo.lengthPixels  = result.totalLength;
                 pvInfo.spectralAxisLabel = yLabel;
@@ -2259,13 +2263,40 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 pvInfo.spectralUnit = result.spectralAxisUnit;
                 const bool offsetsArcsec = !result.positionsArcsec.isEmpty()
                         && result.positionsArcsec.size() == result.positions.size();
-                // The vertices' marks on the offset axis: only for the cube's own
-                // vertices (a smooth curve is cut along a dense path, whose vertices
-                // are not the ones numbered on the image).
-                if (result.vertexOffsetsArcsec.size() == int(verts.size())) {
+                // The vertices' marks on the offset axis: the user's own vertices,
+                // numbered as on the image. The backend reports an offset for every
+                // sample it cut along, so with a smooth curve each control vertex
+                // takes the offset of the sample it sits on.
+                const std::vector<std::size_t> markAt = pvpath::controlIndices(
+                        controlVerts.size(),
+                        result.capturedControlVertices.empty() ? 1 : pvpath::kSmoothSamplesPerSegment,
+                        verts.size());
+                // The backend drops consecutive duplicate points (rounded to 0.001
+                // pixel), so its offsets can be fewer than the samples sent. Then each
+                // mark takes the length of the path sent up to its sample instead:
+                // duplicates add nothing to it, so the offsets are the same.
+                const bool backendOffsets = result.vertexOffsetsArcsec.size() == int(verts.size());
+                // Each step on the sky through the backend's pixel → arcsec matrix
+                // (non-square or skewed pixels), else the scalar scale.
+                const bool skyMatrix = result.skyMatrixArcsec.size() == 4;
+                std::vector<double> alongArcsec(verts.size(), 0.0);
+                for (std::size_t k = 1; k < verts.size(); ++k) {
+                    const double dx = verts[k][0] - verts[k - 1][0];
+                    const double dy = verts[k][1] - verts[k - 1][1];
+                    const double step = skyMatrix
+                            ? std::hypot(result.skyMatrixArcsec[0] * dx + result.skyMatrixArcsec[1] * dy,
+                                         result.skyMatrixArcsec[2] * dx + result.skyMatrixArcsec[3] * dy)
+                            : std::hypot(dx, dy) * result.pixelScaleArcsecPerPixel;
+                    alongArcsec[k] = alongArcsec[k - 1] + step;
+                }
+                const bool clientOffsets = !backendOffsets
+                        && (skyMatrix || result.pixelScaleArcsecPerPixel > 0.0);
+                if (!markAt.empty() && (backendOffsets || clientOffsets)) {
                     QStringList marks;
-                    for (int i = 0; i < result.vertexOffsetsArcsec.size(); ++i) {
-                        const double arcsec = result.vertexOffsetsArcsec[i];
+                    for (std::size_t i = 0; i < markAt.size(); ++i) {
+                        const double arcsec = backendOffsets
+                                ? result.vertexOffsetsArcsec[int(markAt[i])]
+                                : alongArcsec[markAt[i]];
                         pvInfo.vertexOffsets.push_back(
                                 offsetsArcsec || !(result.pixelScaleArcsecPerPixel > 0.0)
                                         ? arcsec : arcsec / result.pixelScaleArcsecPerPixel);
@@ -2406,10 +2437,12 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                                                     : result.capturedWidthPixels;
                 const QVariantMap pvOrigin = visivo::encodePvPathOrigin(pvVerts, pvWidth);
                 QVariantMap pvParams;
-                pvParams.insert(u"Path"_s, u"%1 points"_s.arg(pvVerts.size()));
+                pvParams.insert(u"Path"_s, u"%1 points"_s.arg(result.capturedControlVertices.empty()
+                                                                  ? pvVerts.size()
+                                                                  : result.capturedControlVertices.size()));
                 pvParams.insert(u"Width"_s,
                                 pvpath::widthText(pvWidth, result.pixelScaleArcsecPerPixel));
-                if (!this->m_pvSmooth && pvVerts.size() > 2)
+                if (result.capturedControlVertices.empty() && pvVerts.size() > 2)
                     pvParams.insert(u"Vertices"_s, pvpath::vertexListText(pvVerts));
                 if (result.channelEnd >= 0
                     && (result.channelStart > 0 || result.channelEnd < this->remoteDatasetDepth - 1))
@@ -4979,7 +5012,7 @@ void vtkWindowCube::refreshPvOverlay()
         && (control.empty() || control.back() != this->pvCurrentVoxel)) {
         control.push_back(this->pvCurrentVoxel);
     }
-    const auto path = this->m_pvSmooth ? pvpath::smoothed(control, 8) : control;
+    const auto path = this->m_pvSmooth ? pvpath::smoothed(control, pvpath::kSmoothSamplesPerSegment) : control;
     const bool editing = this->pvEditing();
 
     const auto updateLine = [&](vtkImageData *imageData, vtkPoints *points, vtkCellArray *cells,
@@ -6326,8 +6359,16 @@ QString vtkWindowCube::formatSpatialPointSummary(const std::array<double, 2> &pi
 
 std::vector<std::array<double, 2>> vtkWindowCube::pvEffectivePath() const
 {
-    return this->m_pvSmooth ? pvpath::smoothed(this->pvPolylineVertices, 8)
+    return this->m_pvSmooth ? pvpath::smoothed(this->pvPolylineVertices,
+                                               pvpath::kSmoothSamplesPerSegment)
                             : this->pvPolylineVertices;
+}
+
+std::vector<std::array<double, 2>> vtkWindowCube::pvControlForRequest() const
+{
+    // The cut runs along the dense curve, but only the vertices the user
+    // placed are numbered on the diagram: the controller keeps them with it.
+    return this->m_pvSmooth ? this->pvPolylineVertices : std::vector<std::array<double, 2>>{};
 }
 
 bool vtkWindowCube::pvPixelFromDisplay(int displayX, int displayY,
@@ -6547,7 +6588,7 @@ void vtkWindowCube::schedulePvLiveUpdate(int delayMs)
                 || !this->pvController || this->remoteDatasetId.isEmpty())
                 return;   // a closing window starts nothing
             this->pvController->startExtraction(this->pvEffectivePath(), this->pvWidthPixels,
-                                                /*interactive=*/true);
+                                                /*interactive=*/true, this->pvControlForRequest());
         });
     }
     this->m_pvLiveTimer->start(std::max(0, delayMs));
@@ -6804,7 +6845,8 @@ void vtkWindowCube::extractCurrentPvDiagram()
                        .arg(this->pvPolylineVertices.size())
                        .arg(this->pvWidthPixels);
     this->showPersistentStatusMessage(u"Computing PV diagram..."_s);
-    this->pvController->startExtraction(this->pvEffectivePath(), this->pvWidthPixels);
+    this->pvController->startExtraction(this->pvEffectivePath(), this->pvWidthPixels,
+                                        /*interactive=*/false, this->pvControlForRequest());
 }
 
 

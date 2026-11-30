@@ -158,6 +158,22 @@ Path smoothed(const Path &control, int samplesPerSegment)
     return out;
 }
 
+std::vector<std::size_t> controlIndices(std::size_t controlCount, int samplesPerSegment,
+                                        std::size_t pathSize)
+{
+    if (controlCount == 0)
+        return {};
+    const bool curved = controlCount >= 3 && samplesPerSegment >= 2;
+    const std::size_t step = curved ? static_cast<std::size_t>(samplesPerSegment) : 1;
+    // smoothed() gives `step` samples per span plus the last control vertex.
+    if (pathSize != (controlCount - 1) * step + 1)
+        return {};
+    std::vector<std::size_t> out(controlCount);
+    for (std::size_t i = 0; i < controlCount; ++i)
+        out[i] = i * step;
+    return out;
+}
+
 double length(const Path &path)
 {
     double total = 0.0;

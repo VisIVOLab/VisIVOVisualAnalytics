@@ -2588,6 +2588,9 @@ protected:
     QString formatSpatialPointSummary(const std::array<double, 2> &pixel) const;
     /// The path the cut follows: the control vertices, or the smooth curve through them.
     std::vector<std::array<double, 2>> pvEffectivePath() const;
+    // The user's own vertices when the effective path is a smooth curve through
+    // them; empty otherwise (see PvController::startExtraction).
+    std::vector<std::array<double, 2>> pvControlForRequest() const;
     /// Display → cube pixel (fractional) on the active 2-D image; false off the image.
     bool pvPixelFromDisplay(int displayX, int displayY, std::array<double, 2> &pixel) const;
     bool pvDisplayFromPixel(const std::array<double, 2> &pixel, std::array<double, 2> &display) const;
