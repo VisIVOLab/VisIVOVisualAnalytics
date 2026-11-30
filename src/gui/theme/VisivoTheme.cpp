@@ -3,6 +3,8 @@
 #include "app/ToolTipText.h"
 
 #include <QApplication>
+#include <QAbstractItemView>
+#include <QComboBox>
 #include <QEvent>
 #include <QDebug>
 #include <QFile>
@@ -20,6 +22,9 @@
 #include <QStyleFactory>
 #include <QSvgRenderer>
 #include <QPainter>
+#include <QPointer>
+#include <QStyledItemDelegate>
+#include <QTimer>
 #include <QToolButton>
 #include <QWidget>
 
@@ -57,6 +62,105 @@ bool loadBundledFonts()
     }
 
     return ok;
+}
+
+// ── Combo popup: items that cannot be chosen ──────────────────────────────────
+
+namespace {
+
+// Paints through the popup's own delegate (so its row height, padding and
+// selection colours stay those of the other combo boxes) at a low opacity for
+// an item that is not enabled.
+class DimDisabledDelegate : public QStyledItemDelegate
+{
+public:
+    DimDisabledDelegate(QAbstractItemDelegate *inner, QObject *parent)
+        : QStyledItemDelegate(parent), m_inner(inner)
+    {
+    }
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        if (!m_inner) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        const bool off = !(index.flags() & Qt::ItemIsEnabled);
+        if (off) {
+            painter->save();
+            painter->setOpacity(painter->opacity() * 0.4);
+        }
+        m_inner->paint(painter, option, index);
+        if (off)
+            painter->restore();
+    }
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        return m_inner ? m_inner->sizeHint(option, index)
+                       : QStyledItemDelegate::sizeHint(option, index);
+    }
+
+    QAbstractItemDelegate *inner() const { return m_inner; }
+
+private:
+    // The combo box owns its delegate and may replace it (a style change does).
+    QPointer<QAbstractItemDelegate> m_inner;
+};
+
+void wrapComboPopup(QComboBox *combo)
+{
+    if (!combo || !combo->view() || !combo->view()->itemDelegate())
+        return;
+    if (dynamic_cast<DimDisabledDelegate *>(combo->view()->itemDelegate()))
+        return;   // already wrapped
+    // Not QComboBox::setItemDelegate: it deletes the delegate it replaces.
+    combo->view()->setItemDelegate(
+            new DimDisabledDelegate(combo->view()->itemDelegate(), combo->view()));
+}
+
+void unwrapComboPopup(QComboBox *combo)
+{
+    if (!combo || !combo->view())
+        return;
+    if (auto *wrapper = dynamic_cast<DimDisabledDelegate *>(combo->view()->itemDelegate())) {
+        combo->view()->setItemDelegate(wrapper->inner());
+        wrapper->deleteLater();
+    }
+}
+
+class DimComboFilter : public QObject
+{
+public:
+    explicit DimComboFilter(QComboBox *combo) : QObject(combo), m_combo(combo) {}
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == m_combo && event->type() == QEvent::StyleChange) {
+            unwrapComboPopup(m_combo);
+            QPointer<QComboBox> combo = m_combo;
+            QTimer::singleShot(0, m_combo, [combo]() { wrapComboPopup(combo); });
+        }
+        return false;
+    }
+
+private:
+    QPointer<QComboBox> m_combo;
+};
+
+} // namespace
+
+void dimDisabledComboItems(QComboBox *combo)
+{
+    wrapComboPopup(combo);
+    // Qt swaps the popup's built-in delegate when the style changes between a
+    // menu-style and a list-style popup (SH_ComboBox_Popup), and only does so
+    // while the built-in one is in place. So on a style change the wrapper is
+    // taken off before the combo handles the event (a filter runs first) and
+    // put on again once Qt has chosen.
+    if (combo && !combo->findChild<QObject *>(u"dimDisabledFilter"_s, Qt::FindDirectChildrenOnly)) {
+        auto *filter = new DimComboFilter(combo);
+        filter->setObjectName(u"dimDisabledFilter"_s);
+        combo->installEventFilter(filter);
+    }
 }
 
 // ── Component factories ───────────────────────────────────────────────────────
@@ -941,6 +1045,15 @@ QString darkStyleSheet()
             "QSpinBox::up-button:hover, QSpinBox::down-button:hover {"
             "  background-color: #192229;"
             "}"
+            // The arrows: styling the buttons takes the style's own away.
+            "QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {"
+            "  image: url(:/icons/chevron_up.svg);"
+            "  width: 8px; height: 6px;"
+            "}"
+            "QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {"
+            "  image: url(:/icons/chevron_down.svg);"
+            "  width: 8px; height: 6px;"
+            "}"
 
             // ── Combo box ──────────────────────────────────────────────────
             "QComboBox {"
@@ -1651,6 +1764,15 @@ QString lightStyleSheet()
             "QSpinBox::up-button:hover, QSpinBox::down-button:hover {"
             "  background-color: #F4F6FA;"
             "}"
+            // As in the dark sheet, in the muted foreground the light field shows.
+            "QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {"
+            "  image: url(:/icons/chevron_up_light.svg);"
+            "  width: 8px; height: 6px;"
+            "}"
+            "QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {"
+            "  image: url(:/icons/chevron_down_light.svg);"
+            "  width: 8px; height: 6px;"
+            "}"
 
             // ── Combo box ──────────────────────────────────────────────────────
             "QComboBox {"
@@ -1670,7 +1792,7 @@ QString lightStyleSheet()
             "  subcontrol-position: center right;"
             "}"
             "QComboBox::down-arrow {"   // themed chevron, not the system arrow (§3.0c)
-            "  image: url(:/icons/chevron_down.svg);"
+            "  image: url(:/icons/chevron_down_light.svg);"
             "  width: 10px; height: 7px;"
             "}"
             "QComboBox QAbstractItemView {"

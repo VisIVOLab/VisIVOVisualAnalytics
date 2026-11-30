@@ -271,6 +271,8 @@ add_executable(VisIVOTests
     test_diagnostics_task.cpp
     TestParticleProfiles.h
     test_particle_profiles.cpp
+    TestParticleSmooth.h
+    test_particle_smooth.cpp
     TestParticleTableRule.h
     test_particle_table_rule.cpp
     TestPointTableDisplay.h
@@ -446,6 +448,34 @@ if (TARGET Qt6::Widgets)
             Qt::Widgets Qt::Svg Qt::Test)
         add_test(NAME VisIVOSessionTreeRemoval COMMAND VisIVOSessionTreeRemovalTest)
         set_tests_properties(VisIVOSessionTreeRemoval PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+        # A combo popup's disabled choices drawn dimmed, through a style's switch between
+        # menu and list popups (VisivoTheme::dimDisabledComboItems).
+        add_executable(VisIVOComboDimTest
+            test_combo_dim.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOComboDimTest PROPERTIES AUTOMOC ON)
+        # The spin box arrows of the themed sheets (:/icons/chevron_*.svg).
+        qt_add_resources(VisIVOComboDimTest combo_dim_icons
+            PREFIX "/icons"
+            BASE "${VISIVO_ROOT}/resources/icons"
+            FILES
+                ${VISIVO_ROOT}/resources/icons/chevron_up.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_up_light.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down_light.svg
+        )
+        target_include_directories(VisIVOComboDimTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        target_link_libraries(VisIVOComboDimTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVOComboDim COMMAND VisIVOComboDimTest)
+        set_tests_properties(VisIVOComboDim PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
         # The strip above the pane grid that the cube and the particle windows share

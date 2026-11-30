@@ -629,10 +629,9 @@ QString vtkWindowImage::remoteFormatAxisCoordinate(int axis, double voxelIndex) 
 
 QString vtkWindowImage::remoteAxisTitle(int axis) const
 {
-    const QString base = axis == 0 ? u"X"_s : (axis == 1 ? u"Y"_s : u"Z"_s);
     const QString ctype = (axis >= 0 && axis < 3) ? this->remoteDatasetCtype[axis].trimmed() : QString();
     const QString cunit = (axis >= 0 && axis < 3) ? this->remoteDatasetCunit[axis].trimmed() : QString();
-    const QString label = ctype.isEmpty() ? base : ctype;
+    const QString label = visivo::axisTitleFromCtype(ctype, axis);
     return cunit.isEmpty() ? label : u"%1 (%2)"_s.arg(label, cunit);
 }
 

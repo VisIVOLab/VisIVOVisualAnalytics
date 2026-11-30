@@ -69,7 +69,7 @@ type:
 | `AGE`, `Z`, `BHMA`, `BHMD` | `age`, `metallicity`, `bh_mass`, `bh_mdot` |
 | any other block | its name in lower case (`name_0`, `name_1` … for several values per particle) |
 
-Gas also has three computed columns:
+Gas also has computed columns:
 
 - `temperature` in K, from `U` and `NE`. Without an `NE` block the gas is
   taken as fully ionised (X = 0.76), and the snapshot's information says so.
@@ -80,10 +80,38 @@ Gas also has three computed columns:
   function), and it can be used wherever a column can: colour by, filters,
   histograms, profiles, phase diagrams, maps, ray tracing and VR layers.
 
+- `n_h` n_H = X_H ρ / m_p in cm⁻³, physical, with X_H = 0.76 and
+  ρ_phys = ρ · UnitMass / UnitLength³ · h² / a³. It needs the `Density`
+  block only.
+- `overdensity` ρ / ⟨ρ_b⟩, with ⟨ρ_b⟩ = Ω_b ρ_crit(z=0) (1+z)³ in physical
+  units and ρ_crit = 3 H₀² / (8πG), H₀ = 100 h km/s/Mpc. The header holds Ω₀
+  but not Ω_b, so the column exists only when the run states `OmegaBaryon` (its
+  `parameters-usedvalues` file, or the HDF5 `Parameters` or `Header`
+  attributes) or the administrator sets `omega_baryon=` in
+  `VISIVO_GADGET_UNITS`, and the run is comoving. Otherwise it is left out.
+
+The h, a, X_H and Ω_b that were applied are written in each column's
+description and in the provenance of a phase diagram that uses it.
+
+A **phase diagram** of all the gas (density against temperature, weighted by
+mass, both axes logarithmic) is a normal phase diagram of the gas type: choose
+`n_h` (or `overdensity`) and `temperature` as the axes and `mass` as the
+weight. It reads the whole gas population from the files, whether or not its
+rows are loaded in the 3-D view, locally and on a Remote backend. Besides the
+histogram it gives the levels enclosing 50, 90 and 99 % of the mass, which can
+be drawn as contours, and it can write the histogram as FITS (mass per bin in
+M☉, a WCS per axis in log10 for a logarithmic axis, the exact bin edges, the
+counts and the snapshot provenance) or CSV (one row per non-empty bin, with
+the edges and provenance in `#` lines) into the Workspace Exports.
+
 In a profile or a phase diagram of a gas component the extra quantity
 `mach_radial` = v_r / c_s is available next to `radial_velocity`: the radial
 velocity about the chosen centre (peculiar, in km/s, no Hubble flow) over the
-particle's own sound speed. It is dimensionless and negative for inflow.
+particle's own sound speed. It is dimensionless and negative for inflow. The
+profile's *Quantities* list and the phase diagram's axes offer it as
+*Radial Mach number v_r / c_s*, only when the table has `sound_speed`; like
+`radial_velocity` it is measured from the centre chosen in the Radial profile
+tab. `sound_speed` is shown with its unit, km/s, wherever column units are.
 
 ## Units
 
@@ -91,8 +119,8 @@ The other columns are in the run's code units. By default these are Gadget's:
 lengths in comoving kpc/h, masses in 10¹⁰ M☉/h, and velocities in km/s
 including Gadget's internal factor √a. If the run's `parameters-usedvalues`
 file is next to the snapshot or one folder up, its `UnitLength_in_cm`,
-`UnitMass_in_g`, `UnitVelocity_in_cm_per_s` and `ComovingIntegrationOn`
-values are used instead (a run in Mpc/h, for example). An administrator can
+`UnitMass_in_g`, `UnitVelocity_in_cm_per_s`, `ComovingIntegrationOn` and
+`OmegaBaryon` values are used instead (a run in Mpc/h, for example). An administrator can
 set them on the backend with `VISIVO_GADGET_UNITS`
 (see [Configuration](../../technical/configuration.md)).
 
@@ -147,6 +175,69 @@ which is wrong for a zoom or isolated run in comoving coordinates; the
 administrator can set `periodic=0` in `VISIVO_GADGET_UNITS`
 ([Configuration](../../technical/configuration.md)).
 
+### Smoothed slices and grids
+
+A single particle's temperature or density says little on its own; a figure
+needs the field the particles sample. The backend interpolates any gas
+quantity with the SPH kernel (the same cubic spline or Wendland C4 and the same
+smoothing lengths as the projected maps) on a plane, axis-aligned or the
+camera's, or on a uniform grid over a box. The product is a FITS image or
+cube in kpc, in the quantity's physical unit, that opens like any other image
+or cube. The quantity is either interpolated directly (a density) or averaged
+with the volume or mass weights, and the header says which, with the kernel
+and the number of particles used. Particles just outside the box that reach
+into it count, and so do those across a periodic face. Technical details:
+[SPH-smoothed slices and cubes](../../technical/backend-api/particle-smooth.md).
+
+In the window of a gas component, *Tools ▸ Smoothed Slice / Cube…* makes it:
+
+- **Quantity**: any numeric column, derived ones (`temperature`, `entropy`)
+  included.
+- **Slice** takes a plane perpendicular to x, y or z through the centre you
+  give, or the camera's plane: its focal point, facing the view as it is now
+  with the view's up direction (*Read the camera again* takes it again after
+  you turn the view). The window is a width and a height in the table's
+  units, with square pixels. *Set the centre from…* offers the centre of the
+  rows drawn, of a selected region, the selected particle or the camera's
+  focal point.
+- **Cube** takes a box (*Set the box from…* offers the rows drawn or the
+  selected region) and a number of voxels along its longest side, the others
+  keeping the voxels near-cubic.
+- **Kernel**, **Kernel scale**, **Weighting** (volume, the SPH interpolant, or
+  mass, the mass-weighted mean), the Shepard normalisation (always on for the
+  mass weighting) and the **Periodic box** (the snapshot's own by default,
+  none, or a length).
+
+Before anything runs the dialog shows the grid the backend would make: the
+size, the passes over the particles and the peak memory for a cube, or why it
+refuses (a grid above the limit, a plane without extent). *Make slice* or
+*Make cube* runs it as a backend task with a progress sheet and *Cancel*; a
+click right after typing in a field waits for the grid check and then runs, and
+a grid that is refused says so on the status line. A failure is shown with the
+backend's own message. The slice opens in the image window and the cube in the cube window, so every image or cube tool
+applies. The backend, local or on a cluster, holds the file; only the image or
+the grid is read from it. The product opens on the backend the particle window
+works with, even if you switch the backend in Settings while the run goes on.
+While you edit the plane, the centre or the window, an answer from an earlier
+*Read the camera again* is ignored, so it never overwrites what you typed.
+
+Every length box (centre, window, box corners, period) is in the table's own
+unit, shown after the number from the start (for a comoving snapshot,
+`ckpc/h`); the tooltip gives the full unit. The image's axes are written in
+physical kpc. If no particle's kernel reaches the plane or the box (a centre
+outside the data with the periodic box off), the run ends with a message
+saying what to move and no blank image opens. *Cancel* stops the backend within
+about a second.
+
+A box or sphere selected in the window keeps only the particles inside it, also
+for the smoothing: take a margin around the area you want, since the kernels of
+the particles just outside would reach in. The component must be gas with a
+smoothing length (`hsml`); for dark matter, stars and a SubFind catalogue the
+entry answers with the reason in a message (it is not greyed, because macOS
+menus show no tooltip on a greyed entry). A plain table of particles
+(a VBT or an IPAC file) is offered without one, the backend estimating the
+lengths from the distance to the 32nd neighbour as the projected maps do.
+
 ### Move through simulation time
 
 When the backend finds other numbered outputs beside the open one
@@ -196,6 +287,14 @@ names the view's quantity and offers *Add another quantity…*; the toolbar abov
 panes (1 / 2 / 4, **Linked**, **render**) is there from the start. In *Visual
 Encoding*, **Colour by** chooses the quantity, **Colormap** only the palette,
 and **Range and scale…** the view's range and stretch.
+
+*Tools ▸ Compare Density, Temperature, Sound Speed* (or **Compare quantities**
+in the toolbar above the panes) does it in one step for a gas component: three
+linked panes showing `rho`, `temperature` and `sound_speed`, on the camera,
+selection and filters of the pane you were looking at. Panes that are already
+open are reused (the first three, in slot order) before new ones are added. It
+is grey, with the missing column named in its tooltip, when the table has no
+`sound_speed` (it needs `U`) or no density or temperature column.
 
 - **Linked** (on by default; the toolbar button for every pane, the button in a
   pane's header for that pane): the panes share camera, selection, filters,

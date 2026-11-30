@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 class ErrorDetail(BaseModel):
@@ -918,6 +918,17 @@ class PhaseDiagramRequest(BaseModel):
     mass_field: str | None = None
     centre: ProfileCentre | None = None
     period: float | None = None
+    #: Mass fractions (of the binned weight) whose contour levels come back with
+    #: the histogram as ``diagram.contours``; [] for none.
+    contour_fractions: list[Annotated[float, Field(gt=0.0, le=1.0)]] = Field(
+        default=[0.5, 0.9, 0.99], max_length=12)
+    #: Files of the histogram to write into the Workspace Exports (download
+    #: with GET /v1/exports/download): FITS (weight image with a WCS per axis,
+    #: bin edges, counts, contour levels) and CSV (one row per non-empty bin).
+    #: They come out of the same pass as the response.
+    export_formats: list[Literal["fits", "csv"]] = Field(default=[], max_length=2)
+    #: File name stem of the exports; "" = the snapshot's and the axes'.
+    export_basename: str = ""
 
 
 class PhaseDiagramResponse(BaseModel):
@@ -927,6 +938,8 @@ class PhaseDiagramResponse(BaseModel):
     centre: dict[str, Any] = {}
     units: dict[str, Any] = {}
     provenance: dict[str, Any] = {}
+    #: One entry per requested export: format, workspace_filename, size.
+    exports: list[dict[str, Any]] = []
 
 
 class SnapshotCropObject(BaseModel):

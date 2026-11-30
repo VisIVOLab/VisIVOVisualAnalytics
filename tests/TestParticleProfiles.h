@@ -15,6 +15,7 @@ class TestParticleProfiles : public QObject
 private slots:
     void theProfileBodyCarriesTheCentreAndOnlyTheRangesGiven();
     void thePhaseBodySendsACentreOnlyForRadialAxes();
+    void theRadialMachNumberNeedsACentreAndASoundSpeedColumn();
     void aProfileAnswerIsParsedWithEmptyShellsAsNaN();
     void aProfileWithShellsOfDifferentLengthsIsRefused();
     void aPhaseAnswerIsParsedAndItsTotalsClose();
@@ -25,6 +26,8 @@ private slots:
     void theGeometryGoesInTheBodyWithItsSlab();
     void cylindricalAndAxialAnswersAreParsed();
     void theTotalsRunAsATaskWithReasonsForMissingValues();
+    void aSmoothedSliceRunsAsATaskAndNamesItsFile();
+    void aSmoothedCubeIsPlannedAndAnOlderBackendIsToldToUpdate();
 };
 
 #endif

@@ -1163,12 +1163,20 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             actionCompare->setEnabled(this->m_pointTable && !this->remoteDatasetId.isEmpty());
             QObject::connect(actionCompare, &QAction::triggered, this,
                              &vtkWindowCatalogue3D::openQuantityComparison);
+            // The three quantities of the outflow studies in one step (#598); grey, with the
+            // reason in its tooltip, when the table lacks one of them.
+            this->m_compareQuantitiesAction =
+                    toolsMenu->addAction(u"Compare Density, Temperature, Sound Speed"_s);
+            QObject::connect(this->m_compareQuantitiesAction, &QAction::triggered, this,
+                             &vtkWindowCatalogue3D::openCompareQuantitiesPreset);
+            this->refreshComparePresetAction();
             auto *actionRestore = toolsMenu->addAction(u"Restore Last Comparison"_s);
             actionRestore->setToolTip(
                     u"Bring back the panes, quantities and layout this table was last compared "
                     u"in."_s);
             // Asked each time the menu opens: a comparison is saved while the window is used.
             QObject::connect(toolsMenu, &QMenu::aboutToShow, actionRestore, [this, actionRestore]() {
+                this->refreshComparePresetAction();
                 actionRestore->setEnabled(this->m_pointTable && !this->remoteDatasetId.isEmpty()
                                           && !this->m_paneHost && this->livePaneCount() < 2
                                           && this->savedPaneSession().panes.size() >= 2);
@@ -1203,6 +1211,28 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                 dialog->raise();
                 dialog->activateWindow();
             });
+            // The SPH-smoothed image or grid of a gas quantity (issue #599),
+            // made by the backend and opened like any product. Asked each time
+            // the menu opens: the rows and their dataset arrive after it is built.
+            auto *actionSmooth = toolsMenu->addAction(u"Smoothed Slice / Cube…"_s);
+            // Never greyed: macOS's native menus show no tooltip, so a greyed entry
+            // would give no reason. It stays clickable and says why in a message
+            // (the tip and status tip carry the same sentence where they show).
+            const auto refreshSmooth = [this, actionSmooth]() {
+                const QString why = this->smoothUnavailableReason();
+                actionSmooth->setToolTip(
+                        why.isEmpty()
+                                ? u"Interpolate a gas quantity with the SPH kernel on a plane "
+                                  u"(axis-aligned or the camera's) or a grid over a box: a FITS "
+                                  u"image or cube in physical kpc that opens in the image or "
+                                  u"cube window, for a figure."_s
+                                : u"Not available here: "_s + why);
+                actionSmooth->setStatusTip(why);
+            };
+            refreshSmooth();
+            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionSmooth, refreshSmooth);
+            QObject::connect(actionSmooth, &QAction::triggered, this,
+                             &vtkWindowCatalogue3D::openSmoothDialog);
             auto *actionParticles = toolsMenu->addAction(u"Treat Rows as Simulation Particles"_s);
             actionParticles->setCheckable(true);
             actionParticles->setChecked(this->m_pointTable);

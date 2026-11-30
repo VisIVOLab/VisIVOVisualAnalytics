@@ -700,9 +700,18 @@ route as above.
   "weight_field": "mass",
   "centre": null,
   "position_fields": ["x", "y", "z"], "velocity_fields": null, "mass_field": null,
-  "period": null
+  "period": null,
+  "contour_fractions": [0.5, 0.9, 0.99],
+  "export_formats": [], "export_basename": ""
 }
 ```
+
+A Gadget gas type opened with `POST /v1/catalogue/open` is read out of core by
+this route: no 3-D load or render session is needed, and a Remote backend
+answers it the same way. Its derived `n_h` (cm⁻³, physical) and `overdensity`
+columns are valid axes (`overdensity` only when the snapshot states Ω_b; the
+refusal says so). The phase diagram of all the gas is
+`x = n_h` (log), `y = temperature` (log), `weight_field = "mass"`.
 
 An axis `field` is a numeric column, or `radius`, `radial_velocity` or
 `mach_radial`, which need a `centre` (as for the profile). With a `centre`, these names take
@@ -721,13 +730,44 @@ Bins are [lo, hi), except the last, which holds its upper edge.
   given range) and `dropped_*` (non-finite values, or values ≤ 0 on a log
   axis);
 - `invalid_weight_rows`: rows whose weight is not finite and ≥ 0. They carry
-  no weight.
+  no weight;
+- `contours`: for each of `contour_fractions` (fractions of the binned weight,
+  `[]` for none), `{fraction, level, bins, enclosed_weight, enclosed_fraction}`:
+  the smallest set of bins holding that fraction, and `level` the weight of its
+  faintest bin, in the unit of `weights`. Contouring `weights` at `level`
+  encloses it; ties are taken together, so `enclosed_fraction` ≥ `fraction`.
 
 The totals close: `binned + outside + dropped` equals the selected weight,
 and `binned + outside + dropped + invalid_weight` equals the selected rows.
 
-`units` gives `x`, `y`, `weight` and `physical`. `centre` and `provenance` are
-as for the profile.
+`units` gives `x`, `y`, `weight` (the stored unit), `physical` (per column) and
+`weight_physical` (`{factor, unit}` to physical, e.g. M☉; null without a mass
+weight). `centre` and `provenance` are as for the profile; for `n_h` and
+`overdensity`, `provenance.conversions` has `hubble_param`, `scale_factor`,
+`redshift`, `hydrogen_mass_fraction` and `omega_baryon`, and
+`provenance.derived_columns` the formulas.
+
+`export_formats` (`"fits"`, `"csv"`) writes the histogram into the Workspace
+Exports in the same pass; `exports` lists `{format, workspace_filename, size}`
+and each file downloads with `GET /v1/exports/download?filename=…`
+(`text/csv` for CSV). `export_basename` is the file name stem (default
+`<snapshot>_phase_<x>_<y>`; a numeric suffix is added on collision). A failed
+export removes the files already written and fails the request.
+
+- FITS: the primary image is the weight per bin (NAXIS1 = x, NAXIS2 = y) with
+  BUNIT (`Msun` for a mass weight, `count` without weight, else the stored unit
+  with no WGTFAC). Each axis has CRPIX 0.5 at the first edge,
+  CRVAL, CDELT; on a log axis these are in log10 of the variable
+  (`AXTYPn` = `log`, CTYPEn = `LOG10_<FIELD>`); `AXFLDn`, `AXUNTn`, `AXLOn`,
+  `AXHIn` and `AXBINn` give the column, its unit, the first and last edge in the
+  variable itself and the bin count. Provenance cards: `SNAPPATH`, `REDSHIFT`,
+  `SNAPTIME`, `SCALEF` (a), `HUBBLE` (h), `OMEGAB`, `XH`, `WGTFLD`, `WGTFAC`,
+  and HISTORY lines (weights, selection, derived-column formulas, binning).
+  Extensions: `COUNTS` (rows per bin), `XEDGES` and `YEDGES` (exact `LO`, `HI`
+  per bin) and `LEVELS` (`FRACTION`, `LEVEL` in BUNIT, `BINS`).
+- CSV: `#` lines (provenance, `x_edges:` and `y_edges:` with all digits,
+  contour levels), then `x_index,y_index,x_lo,x_hi,y_lo,y_hi,count,weight` for
+  each non-empty bin; weight is in the unit of the `# weight:` line.
 
 ---
 

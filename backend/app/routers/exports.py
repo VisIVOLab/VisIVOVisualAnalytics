@@ -125,9 +125,11 @@ async def exports_download(
         raise HTTPException(400, str(exc))
     if not target.exists() or not target.is_file():
         raise HTTPException(404, f"File not found in workspace: {filename}")
-    # A snapshot crop (issue #601) is HDF5; everything else here is FITS.
-    media = "application/x-hdf5" if target.suffix.lower() in (".hdf5", ".h5") \
-        else "application/fits"
+    # A snapshot crop (issue #601) is HDF5, a phase-diagram table (#594) CSV;
+    # everything else here is FITS.
+    suffix = target.suffix.lower()
+    media = ("application/x-hdf5" if suffix in (".hdf5", ".h5")
+             else "text/csv" if suffix == ".csv" else "application/fits")
     return FileResponse(
         path=str(target),
         media_type=media,

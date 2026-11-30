@@ -972,6 +972,39 @@ def test_splat_brightness_does_not_grow_with_the_rows(tmp_path, can_render):
     assert means[1] == pytest.approx(means[0], rel=0.05)
 
 
+def test_a_saturated_core_clips_to_white_not_black(tmp_path, can_render):
+    """Issue #603: a pixel where many splats pile up is white. The tone-mapping
+    pass puts the float target back as A * clamp(rgb) + (1 - A) * rgb, A the
+    accumulated alpha, and additive splats accumulate the squares of their
+    opacity there: with the light in the alpha, the core of a dense clump came
+    out black (and the same at a large size). The light is in the colour now."""
+    n_clump, n = 30_000, 30_008
+    rng = np.random.default_rng(603)
+    xyz = np.zeros((n, 3), dtype="<f4")
+    xyz[:8] = [[sx, sy, sz] for sx in (-10, 10) for sy in (-10, 10) for sz in (-10, 10)]
+    xyz[8:8 + n_clump - 8] = rng.normal(0.0, 0.15, (n_clump - 8, 3))   # one clump at the centre
+    xyz[n_clump:] = rng.uniform(-10, 10, (n - n_clump, 3))
+    binary = tmp_path / "clump.bin"
+    np.ascontiguousarray(xyz.T).tofile(binary)
+    (tmp_path / "clump.bin.head").write_text(f"float\n3\n{n}\nlittle\nX\nY\nZ\n")
+    s, run, loop = _session(str(tmp_path / "clump.bin.head"))
+    try:
+        for cmd in ({"type": "set_show_outline", "visible": False},
+                    {"type": "set_show_axes", "visible": False},
+                    {"type": "set_camera", "position": [0, 0, 100], "focal_point": [0, 0, 0],
+                     "view_up": [0, 1, 0], "parallel": True, "parallel_scale": 5},
+                    {"type": "set_point_style", "mode": "gaussian", "size": 12,
+                     "intensity": 35}):
+            run(s.apply_command(cmd))
+        rgba, _ = run(s.render_rgb_frame())
+        h, w = rgba.shape[:2]
+        core = rgba[h // 2 - 3:h // 2 + 4, w // 2 - 3:w // 2 + 4, 0]
+        assert core.min() >= 250, core
+    finally:
+        run(s.close())
+        loop.close()
+
+
 def test_a_drags_sample_carries_the_strides_light(tmp_path, monkeypatch):
     """The drag draws every stride-th row with the table's splats: each
     carries stride times the light, so the view keeps its brightness."""
@@ -994,7 +1027,7 @@ def test_the_splat_shader_carries_the_unquantised_gain():
     from app.point_splat import vtk_splat_shader
     code = vtk_splat_shader(1.5 / 35 / 1000)
     assert code.startswith("//VTK::Color::Impl\n")
-    assert "exp(-0.5 * dist2) * 4.285714286e-05;" in code
+    assert "float splatLight = opacity * exp(-0.5 * dist2) * 4.285714286e-05;" in code
     for bad in (-1e-3, float("nan"), float("inf")):
         with pytest.raises(ValueError):
             vtk_splat_shader(bad)
