@@ -401,6 +401,8 @@ async def create_snapshot_crop_task(
     if not await acquire_task_slot(session):
         raise task_slot_busy_error()
 
+    written = {"path": ""}      # the file this task's copy is written to
+
     def compute(progress, stop):
         # The name is claimed only when something is written, so a refused or
         # plan-only request leaves nothing in the workspace listing.
@@ -414,22 +416,35 @@ async def create_snapshot_crop_task(
             if not name.lower().endswith((".hdf5", ".h5")):
                 name += ".hdf5"     # make_workspace_path would say .fits
             path = str(make_workspace_path(name, reserve=True))
+            written["path"] = path
         try:
             result = _run_snapshot_crop(session, request, path, _monotonic(progress), stop)
         except BaseException:
             if path:
                 with suppress(OSError):
                     Path(path).unlink()
+                written["path"] = ""     # gone: the name may be reserved again
             raise
         # A cancel that lands after the last stop check still lets the copy
         # finish; the task already reads "cancelled", so the file must go too.
         if path and (stop.is_set() or not (result.valid and result.workspace_filename)):
             with suppress(OSError):
                 Path(path).unlink()
+            # Removed here: discard() must not remove a later crop that took
+            # the same name in the meantime.
+            written["path"] = ""
         return result
 
+    def discard(result) -> None:
+        # The task was cancelled while the copy was finishing: the client
+        # will not fetch it, so it does not stay in the workspace.
+        if written["path"] and getattr(result, "workspace_filename", ""):
+            with suppress(OSError):
+                Path(written["path"]).unlink()
+
     return _task(session, token, "snapshot_crop", compute,
-                 lambda error: SnapshotCropResponse(valid=False, error=error))
+                 lambda error: SnapshotCropResponse(valid=False, error=error),
+                 discard=discard)
 
 
 @router.delete("/v1/exports/{filename}",

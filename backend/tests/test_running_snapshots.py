@@ -560,14 +560,19 @@ async def test_a_cancelled_crop_leaves_no_file(client, auth_headers, tmp_path, m
     status = await _wait(client, auth_headers, created["task_id"])
     assert status["status"] in ("cancelled", "completed")
     if status["status"] == "cancelled":
-        # The task reads "cancelled" at once; the worker thread may still be
-        # finishing (or not yet started on a busy runner), and it removes its
-        # file when it does.
-        for _ in range(750):
+        # The task reads "cancelled" at once; its worker may still be running
+        # (or not yet started on a busy runner) and removes its file when it
+        # ends. Wait for the worker itself, not for a fixed time.
+        from app.tasks import TASKS
+        work = getattr(TASKS.peek(created["task_id"]), "work_handle", None)
+        if work is not None:                # its own end, cancelled or not
+            done, _ = await asyncio.wait({work}, timeout=120)
+            assert done, "the crop's worker did not end"
+        for _ in range(50):                 # the discard callback runs just after
             if not list(_isolated_exports.iterdir()):
                 break
             await asyncio.sleep(0.02)
-        assert list(_isolated_exports.iterdir()) == []
+        assert list(_isolated_exports.iterdir()) == [], "the worker ended and left its file"
 
 
 # ── Review findings ──────────────────────────────────────────────────────────
@@ -731,3 +736,42 @@ async def test_a_reduced_crop_reads_complete(client, auth_headers, tmp_path):
     _age([out])
     s = ss.snapshot_state(out, abandoned_s=600)
     assert s.state == ss.COMPLETE, s.reason
+
+
+@pytest.mark.asyncio
+async def test_a_result_finished_after_the_cancel_is_discarded():
+    """The cancel reaches a worker only through its stop flag, set when the
+    runner next runs: a worker already past its last check finishes anyway.
+    What it produced is handed to ``discard`` (the crop's file goes), however
+    the two interleave (issue #601)."""
+    import threading
+    from types import SimpleNamespace
+    from app.routers import particle_profiles as ppr
+    from app.tasks import TASKS
+
+    release = threading.Event()
+    seen = {}
+
+    def compute(progress, stop):
+        release.wait(5)                     # past the last stop check
+        seen["stop_when_done"] = stop.is_set()
+        return SimpleNamespace(model_dump=lambda: {"valid": True}, name="product")
+
+    class _Session:
+        def release_task_slot(self):
+            pass
+
+    discarded = []
+    created = ppr._task(_Session(), "tok", "snapshot_crop", compute,
+                        lambda error: SimpleNamespace(model_dump=lambda: {}),
+                        discard=lambda result: discarded.append(result.name))
+    await asyncio.sleep(0.05)
+    assert TASKS.cancel(created.task_id)
+    await asyncio.sleep(0)                  # the runner may or may not have run yet
+    release.set()
+    for _ in range(200):
+        if discarded:
+            break
+        await asyncio.sleep(0.01)
+    assert discarded == ["product"]
+    assert TASKS.peek(created.task_id).status == "cancelled"
