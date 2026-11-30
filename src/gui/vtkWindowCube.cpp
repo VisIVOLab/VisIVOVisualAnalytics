@@ -8716,6 +8716,8 @@ void vtkWindowCube::regroupViewMenu()
     addSub(ui->menu2DPanel);
     addAct(this->actionShowWcsAxes);
     addAct(this->actionShow3dWcsAxes);
+    // A simulation's physical units (absent on other data).
+    addSub(m_menuUnits);
 
     // Animation along the spectral axis.
     group();

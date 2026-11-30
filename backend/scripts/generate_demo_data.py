@@ -421,13 +421,15 @@ def write_pluto(out: Path, fields: dict[str, np.ndarray], *, mode: str = "single
                 precision: str = "dbl", endian: str = "little",
                 edges: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
                 geometry: str = "CARTESIAN", index: int = 0, time: float = 0.0,
-                step: int = 0, omit: tuple[str, ...] = (), append: bool = False) -> Path:
+                step: int = 0, omit: tuple[str, ...] = (), append: bool = False,
+                digits: int = 12) -> Path:
     """Write one PLUTO binary output into ``out`` as PLUTO 4 does: a line in
     ``dbl.out``/``flt.out``, ``grid.out`` and the data (``data.NNNN.ext`` or
     one ``<var>.NNNN.ext`` per variable). ``fields`` are (nx3, nx2, nx1)
     arrays, x1 fastest; ``edges`` the cell edges per direction (uniform on
     [-1, 1] by default); ``omit`` names variables whose file is not written
-    (a run copied one variable at a time). Returns the first data file."""
+    (a run copied one variable at a time); ``digits`` the decimals the grid
+    edges are printed with (``%.{digits}e``). Returns the first data file."""
     out.mkdir(parents=True, exist_ok=True)
     names = list(fields)
     shape = fields[names[0]].shape
@@ -441,7 +443,7 @@ def write_pluto(out: Path, fields: dict[str, np.ndarray], *, mode: str = "single
     lines.append("# " + "*" * 54)
     for e in edges:
         lines.append(f"{e.size - 1} ")
-        lines += [f" {i}   {a:.12e}    {b:.12e}" for i, (a, b) in enumerate(zip(e[:-1], e[1:]),
+        lines += [f" {i}   {a:.{digits}e}    {b:.{digits}e}" for i, (a, b) in enumerate(zip(e[:-1], e[1:]),
                                                                          start=1)]
     (out / "grid.out").write_text("\n".join(lines) + "\n")
     with open(out / f"{precision}.out", "a" if append else "w") as fh:

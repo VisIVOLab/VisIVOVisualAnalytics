@@ -100,6 +100,42 @@ def test_a_uniform_grid_gives_coordinates(tmp_path):
     assert header["PLUTOTIM"] == pytest.approx(0.25) and header["PLUTOSTP"] == 40
 
 
+@pytest.mark.parametrize("digits", [12, 8, 6])
+@pytest.mark.parametrize("lo, hi", [(100.0, 101.0), (2.0, 5.0), (-3.5, 1.5)])
+def test_a_uniform_grid_away_from_zero_is_coordinates_at_any_printed_precision(
+        tmp_path, lo, hi, digits):
+    """The edges of an offset domain printed with few digits differ in width by
+    the printing step (here up to 2% of a cell): that is not a stretch."""
+    shape = (4, 8, 256)
+    edges = (np.linspace(lo, hi, shape[2] + 1), np.linspace(lo, hi, shape[1] + 1),
+             np.linspace(lo, hi, shape[0] + 1))
+    first = write_pluto(tmp_path, _fields(shape), edges=edges, digits=digits)
+    grid = ps.parse_grid(tmp_path / "grid.out")
+    assert grid.index_reason() == ""
+    header = ps.pluto_fits_header(ps.pluto_variable(first, "rho"))
+    assert header["PLUTOGRD"] == "UNIFORM"
+    for axis, e in enumerate(edges, start=1):
+        step = (hi - lo) / (e.size - 1)
+        assert header[f"CDELT{axis}"] == pytest.approx(step, rel=10.0 ** (3 - digits) / 4)
+        assert header[f"CRVAL{axis}"] == pytest.approx(lo + step / 2, abs=10.0 ** -digits * 100)
+
+
+def test_a_stretched_grid_stays_on_indices_with_few_printed_digits(tmp_path):
+    x1 = 100.0 + np.concatenate([[0.0], np.cumsum(np.geomspace(0.002, 0.02, SHAPE[2]))])
+    edges = (x1, np.linspace(0.0, 1.0, SHAPE[1] + 1), np.linspace(0.0, 1.0, SHAPE[0] + 1))
+    write_pluto(tmp_path, _fields(), edges=edges, digits=6)
+    assert ps.parse_grid(tmp_path / "grid.out").index_reason() == "non-uniform cells along x1"
+
+
+def test_the_printed_step_of_the_edges_is_read_from_the_text():
+    assert ps._printed_quantum([" 1   1.000000000000e+02    1.001000000000e+02"], (1, 2)) \
+        == pytest.approx(1e-10)
+    assert ps._printed_quantum([" 1   100.0039   100.0078"], (1, 2)) == pytest.approx(1e-4)
+    # Integers ("0", "-1") are exact whatever the other edges say.
+    assert ps._printed_quantum([" 1   0   1.5"], (1, 2)) == pytest.approx(0.1)
+    assert ps._printed_quantum([" 1   2   3"], (1, 2)) == 0.0
+
+
 @pytest.mark.parametrize("geometry, stretched, reason", [
     ("CARTESIAN", True, "non-uniform cells along x1"),
     ("SPHERICAL", False, "spherical geometry"),

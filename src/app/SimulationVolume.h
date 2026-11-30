@@ -85,10 +85,13 @@ inline int nearestPlane(double coordinate, double crval, double crpix, double cd
     return std::clamp(static_cast<int>(std::lround(pixel)), 0, n - 1);
 }
 
-/// "x = 0.15 pc", or "x = 0.15" without a unit.
-inline QString coordinateLabel(SliceAxis axis, double world, const QString &unit)
+/// "x = 0.15 pc", or "x = 0.15" without a unit. @p step, the spacing between
+/// planes in the same unit, gives the digits an offset grid needs to tell
+/// its planes apart (0 when unknown: five significant digits).
+inline QString coordinateLabel(SliceAxis axis, double world, const QString &unit,
+                               double step = 0.0)
 {
-    const QString value = visivo::units::formatNumber(world);
+    const QString value = visivo::units::formatNumber(world, step);
     return unit.trimmed().isEmpty()
             ? QStringLiteral("%1 = %2").arg(axisLetter(axis), value)
             : QStringLiteral("%1 = %2 %3").arg(axisLetter(axis), value, unit.trimmed());

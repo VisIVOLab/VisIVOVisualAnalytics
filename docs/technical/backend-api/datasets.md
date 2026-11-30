@@ -47,7 +47,7 @@ face-centred fields (`Bx1s` …) are not offered. The header it is read with:
 
 | Grid | Axes |
 |------|------|
-| Cartesian, every direction uniform (cell widths equal to 1e-6) | `CTYPE` `X`/`Y`/`Z`, `CDELT` the cell width, `CRVAL` the first cell's centre at `CRPIX` 1, in code units; `PLUTOGRD = 'UNIFORM'` |
+| Cartesian, every direction uniform (cell widths equal to 1e-6, plus the resolution `grid.out` was printed at, so an offset domain printed with few digits stays uniform) | `CTYPE` `X`/`Y`/`Z`, `CDELT` the cell width, `CRVAL` the first cell's centre at `CRPIX` 1, in code units; `PLUTOGRD = 'UNIFORM'` |
 | Non-uniform, or a polar, cylindrical or spherical geometry | `CTYPE` `X`/`Y`/`Z` counting cells (`CDELT` 1, `CRVAL` 1 at the first: `grid.out`'s numbering), `PLUTOGRD = 'INDEX'` and `PLUTOWHY` the reason |
 
 Every header also carries `OBJECT` and `PLUTOVAR` (the variable), `PLUTOTIM`

@@ -178,3 +178,49 @@ void TestSimulationVolume::columns_serveAnyReaderThroughTheSameTable()
     QCOMPARE(columns.value("mass").toObject().value("unit").toString(), QStringLiteral("Msun"));
     QVERIFY(!columns.contains("bad"));
 }
+
+void TestSimulationVolume::offsetDomain_keepsItsCoordinatesAndPlanes()
+{
+    // A uniform grid on [100, 101] with 256 cells: the first centre is at
+    // 100.00195 (CRVAL at pixel 1), every cell 1/256 wide.
+    const double step = 1.0 / 256.0;
+    const double crval = 100.0 + step / 2.0;
+    QCOMPARE(axisWorld(crval, 1.0, step, 0), crval);
+    QCOMPARE(axisWorld(crval, 1.0, step, 255), 101.0 - step / 2.0);
+    bool inside = false;
+    QCOMPARE(nearestPlane(100.5, crval, 1.0, step, 256, &inside), 128);
+    QVERIFY(inside);
+    QCOMPARE(nearestPlane(99.0, crval, 1.0, step, 256, &inside), 0);   // off the grid: clamped
+    QVERIFY(!inside);
+    // The plane label tells neighbouring planes apart; five digits read "100" for all of them.
+    const QString a = coordinateLabel(SliceAxis::Z, axisWorld(crval, 1.0, step, 0),
+                                      QStringLiteral("cm"), step);
+    const QString b = coordinateLabel(SliceAxis::Z, axisWorld(crval, 1.0, step, 1),
+                                      QStringLiteral("cm"), step);
+    QVERIFY(a != b);
+    QCOMPARE(a, QStringLiteral("z = 100.002 cm"));
+    // Near zero, and with no step known, the usual five digits.
+    QCOMPARE(formatNumber(0.123456789, 0.1), QStringLiteral("0.12346"));
+    QCOMPARE(formatNumber(100.001953125, 0.0), QStringLiteral("100"));
+    QCOMPARE(formatNumber(1.5e18, 1.0e16), QStringLiteral("1.5e+18"));
+}
+
+void TestSimulationVolume::unitsSummary_saysWhatIsShownAndWhereItCameFrom()
+{
+    const PhysicalUnits u = parsePhysicalUnits(sample());
+    QCOMPARE(unitsSummary(u, true),
+             QStringLiteral("values in g/cm^3, lengths in cm (definitions.h)"));
+    QCOMPARE(unitsSummary(u, false),
+             QStringLiteral("code units (physical available, definitions.h)"));
+    // Nothing known: the control stays, the summary says so.
+    QCOMPARE(unitsSummary(parsePhysicalUnits(QJsonObject()), true),
+             QStringLiteral("code units (none known)"));
+    // The units choice is what the columns multiply by.
+    QCOMPARE(columnScale(u, axisColumn(0), true), 3.0857e18);
+    QCOMPARE(columnScale(u, axisColumn(0), false), 1.0);
+    // Typed units say so.
+    const PhysicalUnits typed = parsePhysicalUnits(QJsonDocument::fromJson(
+            R"({"active": true, "columns": {"x": {"factor": 2.0, "unit": "pc", "source": "user"}}})")
+                                                           .object());
+    QCOMPARE(unitsSummary(typed, true), QStringLiteral("lengths in pc (typed)"));
+}

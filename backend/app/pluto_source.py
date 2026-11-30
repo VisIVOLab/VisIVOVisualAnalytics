@@ -46,8 +46,10 @@ ENDIANS = ("little", "big")
 #: ``<data file>`` + REF_SEP + variable name.
 REF_SEP = "::pluto-var="
 
-#: Cell widths equal to this relative tolerance make a uniform axis: grid.out
-#: prints 13 significant digits, so a uniform grid agrees to ~1e-12.
+#: Cell widths equal to this relative tolerance make a uniform axis, on top of
+#: what grid.out's printed digits cannot resolve (PlutoAxis.quantum): a domain
+#: far from zero printed with few digits has widths that differ by whole
+#: percents without the cells being stretched.
 UNIFORM_RTOL = 1e-6
 
 _DATA_NAME = re.compile(r"^(?P<var>.+)\.(?P<num>\d+)\.(?P<ext>dbl|flt)$")
@@ -136,6 +138,9 @@ class PlutoAxis:
     """One direction of the grid: its cells' edges and what follows from them."""
     left: np.ndarray
     right: np.ndarray
+    #: The resolution grid.out printed the edges at, in code units (0: exact).
+    #: An edge is only known to half of it, so a width to one.
+    quantum: float = 0.0
 
     @property
     def n(self) -> int:
@@ -148,7 +153,9 @@ class PlutoAxis:
     @property
     def uniform(self) -> bool:
         widths = self.right - self.left
-        return bool(np.allclose(widths, widths[0], rtol=UNIFORM_RTOL, atol=0.0))
+        mean = (self.right[-1] - self.left[0]) / self.n
+        # Two widths differ by up to two printing steps with no stretch at all.
+        return bool(np.all(np.abs(widths - mean) <= UNIFORM_RTOL * mean + 2.0 * self.quantum))
 
     @property
     def spacing(self) -> float:
@@ -184,6 +191,25 @@ class PlutoGrid:
         stretched = [f"x{d + 1}" for d, axis in enumerate(self.axes)
                      if axis.n > 1 and not axis.uniform]
         return f"non-uniform cells along {', '.join(stretched)}" if stretched else ""
+
+
+_NUMBER = re.compile(r"^[+-]?\d*\.?(\d*)(?:[eEdD]([+-]?\d+))?$")
+
+
+def _printed_quantum(rows: list[str], columns: tuple[int, ...]) -> float:
+    """The coarsest step the edges in ``columns`` of ``rows`` were printed at:
+    ``1.000000e+02`` is known to 1e-4, ``100.0039`` to 1e-4. The largest over
+    the edges, so a printing that keeps fewer digits only widens the margin
+    the uniform test allows. A token with no decimal point or exponent ("0",
+    "-1") says nothing about the precision of the others and is skipped."""
+    quantum = 0.0
+    for row in rows:
+        tokens = row.split()
+        for col in columns:
+            match = _NUMBER.match(tokens[col]) if col < len(tokens) else None
+            if match and ("." in tokens[col] or match.group(2) is not None):
+                quantum = max(quantum, 10.0 ** (int(match.group(2) or 0) - len(match.group(1))))
+    return quantum
 
 
 def parse_grid(path: str | Path) -> PlutoGrid:
@@ -237,7 +263,9 @@ def _cached_grid(path: str, _size: int, _mtime_ns: int) -> PlutoGrid:
                              "columns; expected 'i x_left x_right'")
         if np.any(right <= left):
             raise ValueError(f"{path}: x{len(axes) + 1} has a cell with no width")
-        axes.append(PlutoAxis(left.copy(), right.copy()))
+        edge_cols = (1, 2) if table.shape[1] == 3 else (1, 3)
+        axes.append(PlutoAxis(left.copy(), right.copy(),
+                              _printed_quantum(rows, edge_cols)))
         pos += 1 + n
     if not axes:
         raise ValueError(f"{path} lists no cells.")

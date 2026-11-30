@@ -3527,6 +3527,11 @@ protected:
     QPointer<QComboBox> m_sliceAxisCombo;
     QPointer<QLineEdit> m_sliceCoordEdit;
     QPointer<PhysicalUnitsControl> m_unitsControl;
+    /// View > Units (simulation volumes): the same two controls as the
+    /// Inspector's units row, where a user looks first.
+    QPointer<QMenu> m_menuUnits;
+    QPointer<QAction> m_actPhysicalUnits;
+    QPointer<QAction> m_actSetUnits;
     QPointer<QLabel> m_simTimeLabel;
     /// Three axes named X, Y and Z: a simulation's grid, not a spectral cube.
     bool detectSimulationVolume() const;

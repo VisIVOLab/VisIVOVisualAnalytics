@@ -21,4 +21,6 @@ private slots:
     void timeLabel_isCodeOrPhysical();
     void unitsRequest_sendsOnlyWhatIsSet();
     void columns_serveAnyReaderThroughTheSameTable();
+    void offsetDomain_keepsItsCoordinatesAndPlanes();
+    void unitsSummary_saysWhatIsShownAndWhereItCameFrom();
 };
