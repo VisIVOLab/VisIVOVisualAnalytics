@@ -224,7 +224,7 @@ void RaytraceOutput::renderStill()
 {
     const QJsonObject camera = m_source.camera ? m_source.camera() : QJsonObject();
     if (camera.isEmpty()) {
-        emit message(u"No camera yet: the ray-traced view is still starting."_s);
+        emit message(u"No camera yet: the view is still starting."_s);
         return;
     }
     submit({ camera }, false);
@@ -234,7 +234,7 @@ void RaytraceOutput::renderMovie()
 {
     const QJsonObject camera = m_source.camera ? m_source.camera() : QJsonObject();
     if (camera.isEmpty()) {
-        emit message(u"No camera yet: the ray-traced view is still starting."_s);
+        emit message(u"No camera yet: the view is still starting."_s);
         return;
     }
     // The orbit: asked here, only when a movie is made.
@@ -305,6 +305,10 @@ void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
     m_cameras = cameras;
     m_overlay = m_source.overlay ? m_source.overlay() : visivo::RaytraceOverlay();
     QJsonObject req = m_source.request ? m_source.request() : QJsonObject();
+    if (req.isEmpty()) {
+        emit message(u"Nothing to render yet."_s);
+        return;
+    }
     const QSize px = imageSize();
     // The bar as large, against the picture, as it is against the view, for
     // every frame of the render whatever the window does meanwhile.
@@ -322,9 +326,10 @@ void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
         req.insert(u"tone"_s, m_source.tone(movie ? (keepExposure > 0.0 ? keepExposure : view)
                                                   : 0.0));
     setStage(Stage::Rendering,
-             movie ? u"Ray-traced: rendering %1 frames of %2 × %3…"_s.arg(cameras.size())
-                             .arg(px.width()).arg(px.height())
-                   : u"Ray-traced: rendering %1 × %2…"_s.arg(px.width()).arg(px.height()));
+             movie ? u"%1: rendering %2 frames of %3 × %4…"_s.arg(m_source.label)
+                             .arg(cameras.size()).arg(px.width()).arg(px.height())
+                   : u"%1: rendering %2 × %3…"_s.arg(m_source.label).arg(px.width())
+                             .arg(px.height()));
     // Created on a worker, not on this thread's manager: a create still
     // answering when the application quits is waited for by the quit drain,
     // and its task cancelled (RenderTaskHandle.h, #149). The handle deletes a
@@ -348,7 +353,8 @@ void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
             const QString missing = visivo::isMissingRouteReply(created.httpStatus,
                                                                 created.errorBody)
                     ? visivo::missingFeatureMessage(visivo::backendDisplayName(backendUrl),
-                                                    u"ray-traced stills and movies"_s)
+                                                    m_source.label.toLower()
+                                                            + u" stills and movies"_s)
                     : QString();
             const QString why = created.httpStatus >= 400
                     ? visivo::replyErrorText(created.errorBody)
@@ -401,10 +407,14 @@ void RaytraceOutput::finished(const QJsonObject &result)
 {
     // A volume's render counts its voxels, a table's its particles.
     const bool volume = result.contains(u"voxels"_s);
+    // Several components (#394) report each layer's particles, not one total.
+    qint64 counted = result.value(volume ? u"voxels"_s : u"particles"_s).toInteger();
+    if (!volume && !result.contains(u"particles"_s))
+        for (const QJsonValue &layer : result.value(u"layers"_s).toArray())
+            counted += layer.toObject().value(u"particles"_s).toInteger();
     QString summary = (volume ? u"%1 voxels, %2 × %3, in %4 s"_s
                               : u"%1 particles, %2 × %3, in %4 s"_s)
-                              .arg(QLocale().toString(result.value(
-                                      volume ? u"voxels"_s : u"particles"_s).toInteger()))
+                              .arg(QLocale().toString(counted))
                               .arg(result.value(u"width"_s).toInt())
                               .arg(result.value(u"height"_s).toInt())
                               .arg(result.value(u"seconds"_s).toDouble());
@@ -416,7 +426,7 @@ void RaytraceOutput::finished(const QJsonObject &result)
         m_frames = result.value(u"frames"_s).toInt();
         delete m_frameDir;
         m_frameDir = new QTemporaryDir;
-        setStage(Stage::Downloading, u"Ray-traced: %1. Fetching the frames…"_s.arg(summary));
+        setStage(Stage::Downloading, u"%1: %2. Fetching the frames…"_s.arg(m_source.label, summary));
         fetchFrame(0);
         return;
     }
@@ -434,8 +444,11 @@ void RaytraceOutput::finished(const QJsonObject &result)
         m_still = annotated(reply->readAll(), m_cameras.value(0));
         m_showingStill = true;
         emit showStill(m_still);
-        setStage(Stage::Idle, u"Ray-traced still: %1. Change the tone to grade it again; turn "
-                              u"the view to go back to it."_s.arg(summary));
+        setStage(Stage::Idle,
+                 m_source.tone ? u"%1 still: %2. Change the tone to grade it again; turn "
+                                 u"the view to go back to it."_s.arg(m_source.label, summary)
+                               : u"%1 still: %2. Turn the view to go back to it."_s
+                                         .arg(m_source.label, summary));
     });
 }
 
@@ -526,7 +539,7 @@ void RaytraceOutput::encode()
         forgetTask();
         return;
     }
-    setStage(Stage::Encoding, u"Ray-traced: encoding %1 frames…"_s.arg(m_frames));
+    setStage(Stage::Encoding, u"%1: encoding %2 frames…"_s.arg(m_source.label).arg(m_frames));
     auto *proc = new QProcess(this);
     m_ffmpeg = proc;
     const QStringList args{ u"-y"_s, u"-framerate"_s, QString::number(m_fps),
@@ -595,7 +608,7 @@ void RaytraceOutput::cancel()
     }
     // Deleting the render stops it on the backend (before or after it began).
     const bool movie = m_taskIsMovie;
-    setStage(Stage::Idle, u"Ray-traced render cancelled."_s);
+    setStage(Stage::Idle, u"%1 render cancelled."_s.arg(m_source.label));
     if (movie || m_still.isNull())
         forgetTask();
 }

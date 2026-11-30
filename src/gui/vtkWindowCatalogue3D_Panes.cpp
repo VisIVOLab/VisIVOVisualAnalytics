@@ -10,6 +10,7 @@
 #include "InspectorPanel.h"
 #include "PaneGrid.h"
 #include "PaneToolbar.h"
+#include "ParticleLayersPanel.h"
 #include "WorkspaceChrome.h"
 #include "app/ProductRegistry.h"
 #include "app/DatasetName.h"
@@ -553,6 +554,8 @@ void vtkWindowCatalogue3D::refreshPaneHeaders()
         // The mode the pane is drawn in, not the shape kept for when ray-traced light is off.
         if (w->geometryMode == GeometryMode::Raytraced)
             shape << u"ray-traced"_s;
+        else if (w->geometryMode == GeometryMode::Components)
+            shape << u"components"_s;
         else if (w->comboGeometry)
             shape << w->comboGeometry->currentText().toLower();
         if (w->drawnOnBackend())
@@ -693,6 +696,23 @@ void vtkWindowCatalogue3D::refreshPaneProducts()
     registry.registerProduct(component);
     QStringList ids{ component.productId };
 
+    // The layers of the components view (#394), front first as the panel lists them: a
+    // row each; activating one selects it in the panel, removing one takes it out.
+    if (this->m_layersPanel && this->geometryMode == GeometryMode::Components) {
+        const auto &layers = this->m_layersPanel->layers().layers;
+        for (int i = static_cast<int>(layers.size()) - 1; i >= 0; --i) {
+            const auto &layer = layers[i];
+            AnalysisProduct p = base();
+            p.productId = this->layerProductId(layer.reference);
+            p.kind = u"layer"_s;
+            p.renderer = u"particles"_s;   // activating the row selects it in the panel
+            p.label = layer.visible ? layer.name : u"%1 (hidden)"_s.arg(layer.name);
+            p.params.insert(u"component"_s, layer.reference);
+            registry.registerProduct(p);
+            ids << p.productId;
+        }
+    }
+
     // One row per pane: the quantity it shows. A pane the tree row is activated for comes
     // to the front; the number badge on the row says which pane it is.
     QHash<QString, QList<int>> assignments;
@@ -758,6 +778,8 @@ QString vtkWindowCatalogue3D::paneRemovalRefusal(const AnalysisProduct &product)
         return u"these are the particles of this window; close the window instead"_s;
     if (product.kind == u"subfind"_s)
         return u"the catalogue has its own window; close that window"_s;
+    if (product.kind == u"layer"_s)
+        return QString();   // taken out of the picture
     if (this->paneProductId(this) == product.productId)
         return u"it is this window's own pane; close the window instead"_s;
     return QString();
@@ -767,7 +789,12 @@ void vtkWindowCatalogue3D::removePaneProducts(const QStringList &productIds)
 {
     // A quantity row is a pane: closing the pane hands its view back, shrinks the layout
     // and takes the row out of the registry (forgetPane > refreshPaneProducts).
-    for (const QString &id : productIds)
+    for (const QString &id : productIds) {
+        const QString layer = this->layerReferenceOfProduct(id);
+        if (!layer.isEmpty() && this->m_layersPanel) {
+            this->m_layersPanel->removeReference(layer);
+            continue;
+        }
         for (int i = 0; i < kSlots; ++i) {
             const vtkWindowCatalogue3D *w = this->m_paneWindows[i];
             if (w && w != this && this->paneProductId(w) == id) {
@@ -775,10 +802,18 @@ void vtkWindowCatalogue3D::removePaneProducts(const QStringList &productIds)
                 break;
             }
         }
+    }
 }
 
 void vtkWindowCatalogue3D::onSessionRowActivated(const QString &, const QString &productId)
 {
+    // A layer row: the layer is shown in the Components card.
+    const QString layer = this->layerReferenceOfProduct(productId);
+    if (!layer.isEmpty()) {
+        if (this->m_layersPanel)
+            this->m_layersPanel->selectReference(layer);
+        return;
+    }
     // A quantity row: its pane becomes the active one.
     for (int i = 0; i < kSlots; ++i) {
         const vtkWindowCatalogue3D *w = this->m_paneWindows[i];

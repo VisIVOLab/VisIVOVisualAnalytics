@@ -613,9 +613,8 @@ void vtkWindowCatalogue3D::resetCamera()
 
 void vtkWindowCatalogue3D::applyCameraPreset(double azimuth, double elevation)
 {
-    const bool raytraced = this->m_rtView && this->m_renderStack
-            && this->m_renderStack->currentWidget() == this->m_rtView;
-    if (raytraced) {
+    RaytraceViewport *const rayView = this->shownRayView();
+    if (rayView) {
         // The hidden VTK camera follows, but is not sent: its pose may be
         // older than the ray-traced one and would override the peers after
         // the preset below. The preset's cameraChanged reaches them.
@@ -626,7 +625,7 @@ void vtkWindowCatalogue3D::applyCameraPreset(double azimuth, double elevation)
             if (this->renderWindow)
                 this->renderWindow->Render();
         }
-        this->m_rtView->setCameraPreset(azimuth, elevation);
+        rayView->setCameraPreset(azimuth, elevation);
         return;
     }
     visivo::applyCameraPreset(this->renderer, azimuth, elevation);
@@ -781,11 +780,28 @@ void vtkWindowCatalogue3D::updateGeometryMode()
             this->geometryMode = GeometryMode::Raytraced;
         }
     }
-    // Ray-traced: the view is drawn on the GPU, the shapes stay as they were.
-    if (this->geometryMode != GeometryMode::Raytraced)
-        this->updateGlyphPipeline();
-    else
+    // Several components (#394), composed on the backend: the same rules, the two
+    // checks being exclusive (a toggle clears the other before it gets here).
+    if (this->m_componentsCheck && this->m_componentsCheck->isChecked()
+        && this->geometryMode != GeometryMode::Raytraced) {
+        if (!this->componentsAvailable()) {
+            const QSignalBlocker block(this->m_componentsCheck);
+            this->m_componentsCheck->setChecked(false);
+            this->statusBar()->showMessage(
+                    u"Several components are drawn by the backend, from a snapshot that has "
+                    u"them and is open there."_s, 6000);
+        } else {
+            this->geometryMode = GeometryMode::Components;
+        }
+    }
+    // Ray-traced or components: the view is drawn by the GPU or the backend, the
+    // shapes stay as they were.
+    if (this->geometryMode == GeometryMode::Raytraced)
         this->dropCustomCosmologyForServerView(u"The ray-traced view"_s);
+    else if (this->geometryMode == GeometryMode::Components)
+        this->dropCustomCosmologyForServerView(u"The components view"_s);
+    else
+        this->updateGlyphPipeline();
     // Points and splats are all one size, the slider's: no size column, and
     // the slider called what it sets. By the shape chosen, ray-traced or not:
     // while it is, these rows are only disabled (enablePointOnlyControls).
@@ -797,6 +813,10 @@ void vtkWindowCatalogue3D::updateGeometryMode()
             label->setText(points ? u"Point size"_s : splats ? u"Splat size"_s : u"Scale"_s);
     }
     this->setRaytraced(this->geometryMode == GeometryMode::Raytraced);
+    this->setComponentsView(this->geometryMode == GeometryMode::Components);
+    // The rows that set the shapes do nothing in either backend-drawn view.
+    this->enablePointOnlyControls(this->geometryMode != GeometryMode::Raytraced
+                                  && this->geometryMode != GeometryMode::Components);
     // The splats' width choice shows for splats only (and may be asked of the
     // backend now), and the colour bar says what the shape is.
     this->updateSplatWidthControls();
@@ -1220,8 +1240,8 @@ void vtkWindowCatalogue3D::frameSourceWithCamera(const CatalogueSelection::Key &
         };
         visivo::framing::reportFraming(outputs, name, radiusField, definition, radius);
     };
-    const bool raytraced = this->m_rtView && this->m_renderStack
-            && this->m_renderStack->currentWidget() == this->m_rtView;
+    RaytraceViewport *const rayView = this->shownRayView();
+    const bool raytraced = rayView != nullptr;
     const bool remote = !raytraced && this->m_remoteView && this->m_remoteWidget
             && this->m_renderStack
             && this->m_renderStack->currentWidget() == this->m_remoteWidget;
@@ -1251,8 +1271,8 @@ void vtkWindowCatalogue3D::frameSourceWithCamera(const CatalogueSelection::Key &
             this->renderWindow->Render();
     }
     if (raytraced) {
-        this->m_rtView->setCamera(framedJson);
-        this->m_rtView->refresh();
+        rayView->setCamera(framedJson);
+        rayView->refresh();
         this->broadcastComparisonRaytraceCamera(framedJson);
     } else {
         if (remote) {

@@ -61,6 +61,10 @@ public:
         /// The task a render is: particles, or a cube (issue #106). Its
         /// frames, tone and light are served at /v1/particle_render/{id}/….
         QString taskPath = QStringLiteral("/v1/tasks/particle_render");
+        /// What the render is called in the messages ("Components": the
+        /// several-components picture, #394). Without ``tone`` a still is not
+        /// graded again.
+        QString label = QStringLiteral("Ray-traced");
     };
 
     explicit RaytraceOutput(Source source, QWidget *parent = nullptr);

@@ -880,12 +880,11 @@ void vtkWindowCatalogue3D::followCameraInShownView(const QJsonObject &camera)
 {
     if (camera.isEmpty())
         return;
-    // The ray-traced view draws from its own camera: a peer's move in a point
-    // view reached only this window's hidden VTK camera (issue #446).
-    if (this->m_rtView && this->m_renderStack
-        && this->m_renderStack->currentWidget() == this->m_rtView
-        && !this->m_rtView->camera().isEmpty()) {
-        this->m_rtView->setCamera(camera);
+    // The ray-traced view (and the components view) draws from its own camera: a
+    // peer's move in a point view reached only this window's hidden VTK camera
+    // (issue #446).
+    if (RaytraceViewport *ray = this->shownRayView(); ray && !ray->camera().isEmpty()) {
+        ray->setCamera(camera);
         return;
     }
     // Drawn on the backend: its view turns there, by the same command the
@@ -919,12 +918,10 @@ void vtkWindowCatalogue3D::followCameraInShownView(const QJsonObject &camera)
 void vtkWindowCatalogue3D::viewCamera(
         std::function<void(const QJsonObject &, const QString &)> done)
 {
-    // The camera of the view on screen: the ray-traced one, this window's, or
-    // the backend view's.
-    if (this->m_rtView && this->m_renderStack
-        && this->m_renderStack->currentWidget() == this->m_rtView
-        && !this->m_rtView->camera().isEmpty()) {
-        done(this->m_rtView->camera(), QString());
+    // The camera of the view on screen: the ray-traced or components one, this
+    // window's, or the backend view's.
+    if (RaytraceViewport *ray = this->shownRayView(); ray && !ray->camera().isEmpty()) {
+        done(ray->camera(), QString());
         return;
     }
     // A paused view has no session to ask: its camera is the group's, which this window's
@@ -988,6 +985,9 @@ void vtkWindowCatalogue3D::showRenderPage(int index)
     if (this->geometryMode == GeometryMode::Raytraced && this->m_rtView
         && !this->m_rtView->camera().isEmpty())
         this->m_renderStack->setCurrentWidget(this->m_rtView);
+    else if (this->geometryMode == GeometryMode::Components && this->m_layersView
+             && !this->m_layersView->camera().isEmpty())
+        this->m_renderStack->setCurrentWidget(this->m_layersView);
     else
         this->m_renderStack->setCurrentIndex(index);
 }
@@ -998,6 +998,35 @@ void vtkWindowCatalogue3D::leaveRaytraced(const QString &why)
     if (this->m_rtLightCheck && this->m_rtLightCheck->isChecked())
         this->m_rtLightCheck->setChecked(false);
     this->statusBar()->showMessage(why, 10000);
+}
+
+void vtkWindowCatalogue3D::takeRayCamera(const QJsonObject &cam)
+{
+    // The ray-traced or components view is turned off: this window's view takes
+    // the camera it was turned to, and the backend's when that is the view shown.
+    const auto v = [&](const QString &k, int i) {
+        return cam.value(k).toArray().at(i).toDouble();
+    };
+    vtkCamera *c = this->renderer->GetActiveCamera();
+    c->SetPosition(v(u"position"_s, 0), v(u"position"_s, 1), v(u"position"_s, 2));
+    c->SetFocalPoint(v(u"focal_point"_s, 0), v(u"focal_point"_s, 1), v(u"focal_point"_s, 2));
+    c->SetViewUp(v(u"view_up"_s, 0), v(u"view_up"_s, 1), v(u"view_up"_s, 2));
+    // The projection too: a parallel view's zoom is its scale.
+    if (cam.contains(u"view_angle"_s))
+        c->SetViewAngle(cam.value(u"view_angle"_s).toDouble(30.0));
+    if (cam.contains(u"parallel"_s))
+        c->SetParallelProjection(cam.value(u"parallel"_s).toBool() ? 1 : 0);
+    if (cam.value(u"parallel_scale"_s).toDouble() > 0.0)
+        c->SetParallelScale(cam.value(u"parallel_scale"_s).toDouble());
+    this->renderer->ResetCameraClippingRange();
+    if (this->renderWindow)
+        this->renderWindow->Render();
+    if (this->m_remoteView && this->m_remoteWidget && this->m_renderStack
+        && this->m_renderStack->widget(this->m_renderPage) == this->m_remoteWidget) {
+        QVariantMap command = cam.toVariantMap();
+        command.insert(u"type"_s, u"set_camera"_s);
+        this->m_remoteView->send(command);
+    }
 }
 
 void vtkWindowCatalogue3D::setRaytraced(bool on)
@@ -1013,32 +1042,8 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
             // Back to the view the camera was turned to: this window's, and
             // the backend's when that is the view shown.
             const QJsonObject cam = this->m_rtView->camera();
-            if (!cam.isEmpty()) {
-                const auto v = [&](const QString &k, int i) {
-                    return cam.value(k).toArray().at(i).toDouble();
-                };
-                vtkCamera *c = this->renderer->GetActiveCamera();
-                c->SetPosition(v(u"position"_s, 0), v(u"position"_s, 1), v(u"position"_s, 2));
-                c->SetFocalPoint(v(u"focal_point"_s, 0), v(u"focal_point"_s, 1),
-                                 v(u"focal_point"_s, 2));
-                c->SetViewUp(v(u"view_up"_s, 0), v(u"view_up"_s, 1), v(u"view_up"_s, 2));
-                // The projection too: a parallel view's zoom is its scale.
-                if (cam.contains(u"view_angle"_s))
-                    c->SetViewAngle(cam.value(u"view_angle"_s).toDouble(30.0));
-                if (cam.contains(u"parallel"_s))
-                    c->SetParallelProjection(cam.value(u"parallel"_s).toBool() ? 1 : 0);
-                if (cam.value(u"parallel_scale"_s).toDouble() > 0.0)
-                    c->SetParallelScale(cam.value(u"parallel_scale"_s).toDouble());
-                this->renderer->ResetCameraClippingRange();
-                if (this->renderWindow)
-                    this->renderWindow->Render();
-                if (this->m_remoteView && this->m_remoteWidget
-                    && this->m_renderStack->widget(this->m_renderPage) == this->m_remoteWidget) {
-                    QVariantMap command = cam.toVariantMap();
-                    command.insert(u"type"_s, u"set_camera"_s);
-                    this->m_remoteView->send(command);
-                }
-            }
+            if (!cam.isEmpty())
+                this->takeRayCamera(cam);
             this->showRenderPage(this->m_renderPage);
             this->refreshColorbar();
         }
@@ -1252,10 +1257,10 @@ void vtkWindowCatalogue3D::enablePointOnlyControls(bool enabled)
 void vtkWindowCatalogue3D::saveViewAs3d()
 {
     const QWidget *page = this->m_renderStack ? this->m_renderStack->currentWidget() : nullptr;
-    if (page && page == this->m_rtView) {
+    if (page && (page == this->m_rtView || page == this->m_layersView)) {
         QMessageBox::information(this, u"Save View As"_s,
-                                 u"The ray-traced view saves its pictures from its own "
-                                 u"output controls, at up to 8K."_s);
+                                 u"This view saves its pictures from its own output "
+                                 u"controls, at up to 8K."_s);
         return;
     }
     const bool remote = page && page == this->m_remoteWidget;

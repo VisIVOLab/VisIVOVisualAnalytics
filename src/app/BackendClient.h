@@ -60,6 +60,23 @@ inline QList<QPair<QString, QString>> parseParticleComponents(const QJsonValue &
     }
     return out;
 }
+
+/// The rows of each of those components, by path (`num_rows`); one the backend
+/// did not count is left out (the several-components view words it without a
+/// count, issue #394).
+inline QHash<QString, qint64> parseParticleComponentRows(const QJsonValue &value)
+{
+    QHash<QString, qint64> out;
+    const QJsonArray items = value.toArray();
+    for (const QJsonValue &item : items) {
+        const QJsonObject object = item.toObject();
+        const QString path = object.value(QStringLiteral("path")).toString();
+        const QJsonValue rows = object.value(QStringLiteral("num_rows"));
+        if (!path.isEmpty() && rows.isDouble())
+            out.insert(path, static_cast<qint64>(rows.toDouble()));
+    }
+    return out;
+}
 } // namespace visivo
 
 struct BackendFileEntry
@@ -679,6 +696,8 @@ struct BackendCatalogueInfo
     QString path;
     /// A snapshot's particle types, (name, path): each opens on its own.
     QList<QPair<QString, QString>> components;
+    /// Their rows, by path (parseParticleComponentRows).
+    QHash<QString, qint64> componentRows;
     /// Gadget snapshot and selected particle-type metadata. In particular,
     /// component contains the stored units and physical conversion factors.
     QJsonObject snapshot;

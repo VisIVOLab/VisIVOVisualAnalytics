@@ -545,6 +545,9 @@ set(PROJECT_SOURCES
         src/gui/VolumeRaytracePanel.h
         src/gui/RaytraceViewport.cpp
         src/gui/RaytraceViewport.h
+        src/gui/ParticleLayersPanel.cpp
+        src/gui/ParticleLayersPanel.h
+        src/app/ParticleLayers.h
         src/gui/ColourBarTicks.h
         src/gui/VolumeColorbar.cpp
         src/gui/IsoLegend.cpp
@@ -691,6 +694,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCatalogue3D_Scene.cpp
         src/gui/vtkWindowCatalogue3D_SplatWidth.cpp
         src/gui/vtkWindowCatalogue3D_Remote.cpp
+        src/gui/vtkWindowCatalogue3D_Components.cpp
         src/gui/vtkWindowCatalogue3D_Interaction.cpp
         src/gui/vtkWindowCatalogue3D_Compare.cpp
         src/gui/vtkWindowCatalogue3D_Smooth.cpp
