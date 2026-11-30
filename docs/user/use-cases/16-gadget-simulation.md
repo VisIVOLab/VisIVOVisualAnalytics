@@ -284,9 +284,12 @@ the cluster. Two things help there.
 - The overdensity needs the run's Ω_b, which a Gadget header does not carry:
   put the run's parameter file beside the snapshot (or set it in the backend's
   configuration).
-- The profile centre here is a particle picked by hand. A halo of the run's
-  SubFind catalogue can be the centre instead, when the catalogue is one the
-  backend reads ([Gadget snapshots](../reference/gadget-snapshots.md#fof-groups-and-subfind-subhalos)).
+- The profile centre here is a particle picked by hand. The run's own FoF
+  catalogue can be the centre instead: open `group/group_tab_148.0` (29,492
+  groups), select the most massive (row 0, at (2752.19, −6803.44, 2868.28)
+  kpc/h) as the SubFind target, and set *Centre* to *Selected SubFind target*;
+  the *Smoothed Slice / Cube…* dialog takes it as its centre too
+  ([Gadget snapshots](../reference/gadget-snapshots.md#the-legacy-group-tab-catalogue)).
 
 ## Next
 
