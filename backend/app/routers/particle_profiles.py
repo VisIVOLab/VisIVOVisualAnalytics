@@ -227,14 +227,15 @@ def _target_position(session: Session, centre: ProfileCentre, pos,
     if not all(math.isfinite(v) for v in values):
         raise ValueError("The target row has no finite position.")
     if table_entry is not None:
-        mine = _length_unit(table_entry, pos[0])
-        theirs = _length_unit(target_entry, pos[0])
-        if mine and theirs and (mine[1] != theirs[1]
-                                or not math.isclose(mine[0], theirs[0], rel_tol=1e-6)):
-            raise ValueError("The target catalogue's positions are in other units than the "
-                             f"particles' ({theirs[0]:.6g} {theirs[1]} against "
-                             f"{mine[0]:.6g} {mine[1]} per unit): open the catalogue that "
-                             "belongs to this snapshot.")
+        for field in pos:
+            mine = _length_unit(table_entry, field)
+            theirs = _length_unit(target_entry, field)
+            if mine and theirs and (mine[1] != theirs[1]
+                                    or not math.isclose(mine[0], theirs[0], rel_tol=1e-6)):
+                raise ValueError("The target catalogue's positions are in other units than "
+                                 f"the particles' ({field}: {theirs[0]:.6g} {theirs[1]} "
+                                 f"against {mine[0]:.6g} {mine[1]} per unit): open the "
+                                 "catalogue that belongs to this snapshot.")
     return values
 
 
