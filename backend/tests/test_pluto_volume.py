@@ -533,3 +533,17 @@ async def test_the_reduced_cube_of_a_variable(client, auth_headers, tmp_path, mo
         assert err <= (lhi - llo) / 254 / 2 + 1e-5
     else:
         assert scale == "linear"
+
+
+def test_a_slowly_stretched_grid_printed_coarsely_is_not_taken_for_uniform():
+    """Widths growing from 0.009 to 0.011 over 100 cells, edges printed to
+    0.001: every width is within two printing steps of the mean, but the
+    edges drift 2.5 cells from a uniform lattice (#587 review)."""
+    import numpy as np
+    from app.pluto_source import PlutoAxis
+    widths = np.linspace(0.009, 0.011, 100)
+    edges = np.round(100 + np.r_[0, np.cumsum(widths)], 3)
+    axis = PlutoAxis(left=edges[:-1], right=edges[1:], quantum=0.001)
+    assert not axis.uniform
+    uniform = np.round(100 + 0.01 * np.arange(101), 3)
+    assert PlutoAxis(left=uniform[:-1], right=uniform[1:], quantum=0.001).uniform

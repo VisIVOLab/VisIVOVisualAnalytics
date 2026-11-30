@@ -155,7 +155,15 @@ class PlutoAxis:
         widths = self.right - self.left
         mean = (self.right[-1] - self.left[0]) / self.n
         # Two widths differ by up to two printing steps with no stretch at all.
-        return bool(np.all(np.abs(widths - mean) <= UNIFORM_RTOL * mean + 2.0 * self.quantum))
+        if not np.all(np.abs(widths - mean) <= UNIFORM_RTOL * mean + 2.0 * self.quantum):
+            return False
+        # A slow stretch keeps every width within that and still drifts: each
+        # edge must also sit on the uniform lattice the axis will be drawn on,
+        # to within its own printing (half a step) and the same relative slack.
+        lattice = self.left[0] + mean * np.arange(self.n + 1)
+        edges = np.concatenate([self.left, self.right[-1:]])
+        span = abs(self.right[-1] - self.left[0])
+        return bool(np.all(np.abs(edges - lattice) <= UNIFORM_RTOL * span + self.quantum))
 
     @property
     def spacing(self) -> float:
