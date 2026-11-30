@@ -190,4 +190,7 @@ Captured on macOS at 2× from the full screen (1512 × 948 points), not at
 | `16-gadget-simulation-7.png` | *Tools ▸ Smoothed Slice / Cube…*: *Slice*, *Perpendicular to z*, centre at the selected particle, window 6000 × 6000 ckpc/h, 1024 pixels, `rho`, M4, *Volume*, *Divide by the kernel sum*, plan *1024 × 1024 pixels*. Capture the dialog only. |
 | `16-gadget-simulation-8.png` | The image window with `sph_slice_rho.fits`: *Inferno*, axes *X (kpc)* and *Y (kpc)* ±4162.6, colour bar in g cm⁻³ (4.05e−31 to 3.07e−27). |
 | `16-gadget-simulation-9.png` | The cube window with the 128³ SPH density cube of the halo (badge *CUBE · 128×128×128*), colour bar in g cm⁻³. |
-
+| `16-gadget-simulation-10.png` | The information box shown when opening `snap_091.0` of `DemoData/Gadget/snapshots from Trieste/box_128` with only `snap_091.0`–`.5` of its 8 files in the folder: *still being written (6 of 8 files written; missing snap_091.6, snap_091.7)*. Capture the box only. |
+| `16-gadget-simulation-11.png` | *Tools ▸ Copy Region to This Computer…* on the `snap_148` gas with a sphere of 1,500 ckpc/h around the halo applied: all four types ticked, plan 33,432,503 particles, 2.89 GiB against the 2.00 GiB limit, refused as too large. Capture the dialog only. |
+| `16-gadget-simulation-12.png` | The same dialog with gas only: 10,567,025 particles, 1.42 GiB within the 2.00 GiB limit, *Open the copy when it is here* ticked, *Copy to this computer* enabled. Capture the dialog only. |
+| `16-gadget-simulation-13.png` | The 3-D points window of the copy `snap_148_crop.hdf5`: Gaussian splats of the halo coloured by `rho`, status bar *Local · sample 20,000 of 10,567,025 rows*. Full-screen capture below the menu bar. |
