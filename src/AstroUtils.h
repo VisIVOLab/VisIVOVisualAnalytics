@@ -72,6 +72,15 @@ public:
     bool pixelToPixel(AstroUtils &to, double px, double py, double &tx, double &ty);
 
     /**
+   * The sky position of pixel (px, py) (0-based, a world of the viewers) in the
+   * file's own coordinate system (its RADESYS / GLON / ELON frame), degrees,
+   * through the file's real projection and rotation, not the linear plane about
+   * CRPIX the viewers' axes used to read. False when the header has no celestial
+   * WCS or the pixel is off the projection (outside a SIN disc, beyond a pole).
+   */
+    bool pixelToNative(double px, double py, double &lon, double &lat);
+
+    /**
    * How a small step in this image's pixels at (px, py) lands in @p to's: the
    * 2x2 matrix {a, b, c, d} (row-major) with d(tx) = a dpx + b dpy and
    * d(ty) = c dpx + d dpy, by a central difference of half a pixel. A shape's

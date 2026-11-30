@@ -16,10 +16,15 @@ private slots:
     void aSmallFieldKeepsEveryTickLabelDistinct();
     void aSpanAcrossZeroIsTheShortWayRound();
     void theYTitleClearsLongLabels();
+    void theGutterGrowsToTheLabelsAndTheTitle();
+    void theGutterFollowsTheViewport();
     void aLinearAxisPrintsZeroNotRoundingNoise();
     void aLinearWcsIsNotNamedAfterASkyFrame();
     void aLinearAxisReadsAsTheImagesOwnXOrY();
     void anAxisFollowsTheImageOnScreenAndReadsItsEnds();
     void aDecimatedImageLabelsItsAxisInFullResolutionPixels();
     void tickLabelsAreThinnedToTheRoomTheyHave();
+    void theFrameComesFromTheCtypeAndTheSystemCards();
+    void aWindowOpensInTheFilesOwnFrame();
+    void theAxesRunPastTheImageWithTheWorldUnderThem();
 };

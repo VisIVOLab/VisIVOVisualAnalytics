@@ -140,7 +140,8 @@ bool computeViewportIntersectionBounds(vtkRenderer *renderer, vtkRenderWindow *w
     return hasIntersection && validBounds(bounds);
 }
 
-VisibleImageBounds2D computeVisibleImageBounds2D(vtkRenderer *renderer, vtkImageData *imageData)
+VisibleImageBounds2D computeVisibleImageBounds2D(vtkRenderer *renderer, vtkImageData *imageData,
+                                                 bool clampToImage)
 {
     VisibleImageBounds2D result;
     if (!renderer || !imageData || !renderer->GetActiveCamera()) {
@@ -159,10 +160,16 @@ VisibleImageBounds2D computeVisibleImageBounds2D(vtkRenderer *renderer, vtkImage
     const double halfHeight = camera->GetParallelScale();
     const double halfWidth = halfHeight * static_cast<double>(size[0]) / static_cast<double>(size[1]);
 
-    result.xmin = std::max(bounds[0], focalPoint[0] - halfWidth);
-    result.xmax = std::min(bounds[1], focalPoint[0] + halfWidth);
-    result.ymin = std::max(bounds[2], focalPoint[1] - halfHeight);
-    result.ymax = std::min(bounds[3], focalPoint[1] + halfHeight);
+    result.xmin = focalPoint[0] - halfWidth;
+    result.xmax = focalPoint[0] + halfWidth;
+    result.ymin = focalPoint[1] - halfHeight;
+    result.ymax = focalPoint[1] + halfHeight;
+    if (clampToImage) {
+        result.xmin = std::max(bounds[0], result.xmin);
+        result.xmax = std::min(bounds[1], result.xmax);
+        result.ymin = std::max(bounds[2], result.ymin);
+        result.ymax = std::min(bounds[3], result.ymax);
+    }
     result.valid = result.xmin <= result.xmax && result.ymin <= result.ymax;
     return result;
 }
@@ -258,7 +265,7 @@ ImageRect dataAreaFor(const int size[2], vtkImageData *image, const ImageGutter 
 }
 
 AxisFrame axisFrameFor(const int size[2], vtkCamera *camera, vtkImageData *image,
-                       const ImageGutter &g, double minExtent)
+                       const ImageGutter &g, double minExtent, bool spanViewport)
 {
     AxisFrame f;
     if (!size || size[0] <= 0 || size[1] <= 0 || !camera || !image) {
@@ -275,9 +282,9 @@ AxisFrame axisFrameFor(const int size[2], vtkCamera *camera, vtkImageData *image
     const double pxPerUnit = static_cast<double>(size[1]) / (2. * camera->GetParallelScale());
     const double *focal = camera->GetFocalPoint();
     const visivo::AxisFit fx = visivo::fitAxisToImage(size[0], focal[0], pxPerUnit, b[0], b[1],
-                                                      g.left, g.right, minExtent);
+                                                      g.left, g.right, minExtent, spanViewport);
     const visivo::AxisFit fy = visivo::fitAxisToImage(size[1], focal[1], pxPerUnit, b[2], b[3],
-                                                      g.bottom, g.top, minExtent);
+                                                      g.bottom, g.top, minExtent, spanViewport);
     f.valid = fx.valid && fy.valid;
     f.left = fx.screenLo;
     f.right = fx.screenHi;

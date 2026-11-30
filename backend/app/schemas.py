@@ -156,6 +156,11 @@ class OpenDatasetResponse(BaseModel):
     origin: list[float] = [0.0, 0.0, 0.0]
     bunit: str = ""
     ctype: list[str] = ["", "", ""]
+    # The celestial system the header names for RA/DEC: its RADESYS ("" when
+    # absent) and EQUINOX (None when absent). With the CTYPEs they say which frame
+    # the sky axes are in (issue #575).
+    radesys: str = ""
+    equinox: float | None = None
     cunit: list[str] = ["", "", ""]
     crval: list[float] = [0.0, 0.0, 0.0]
     crpix: list[float] = [1.0, 1.0, 1.0]

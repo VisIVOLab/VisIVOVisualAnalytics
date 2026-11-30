@@ -3163,9 +3163,7 @@ void vtkWindowImage::vtkRender()
 
 void vtkWindowImage::changeLegendWCS()
 {
-    const int wcs = (ui->actionGalactic->isChecked()
-                             ? WCS_GALACTIC
-                             : (ui->actionFK5->isChecked() ? WCS_J2000 : WCS_ECLIPTIC));
+    const int wcs = this->selectedWcsFrame();
     this->applyDefaultWcsFormatForSelectedFrame();
     this->invalidateWcsOverlayCache();
     qDebug().noquote()

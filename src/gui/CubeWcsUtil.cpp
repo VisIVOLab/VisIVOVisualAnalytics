@@ -149,20 +149,29 @@ QString upperCtype(const QString &value)
     return value.trimmed().toUpper();
 }
 
-int inferCelestialFrameFromCtypePair(const std::array<QString, 3> &ctype)
+int wcsSystemOf(visivo::SkyFrame frame)
 {
-    const QString c1 = upperCtype(ctype[0]);
-    const QString c2 = upperCtype(ctype[1]);
-    if (c1.startsWith(u"GLON"_s) && c2.startsWith(u"GLAT"_s)) {
-        return WCS_GALACTIC;
-    }
-    if (c1.startsWith(u"ELON"_s) && c2.startsWith(u"ELAT"_s)) {
-        return WCS_ECLIPTIC;
-    }
-    if (c1.startsWith(u"RA"_s) && c2.startsWith(u"DEC"_s)) {
+    switch (frame) {
+    case visivo::SkyFrame::Icrs:
+    case visivo::SkyFrame::Fk5:
         return WCS_J2000;
+    case visivo::SkyFrame::Fk4:
+    case visivo::SkyFrame::Fk4NoE:   // never converted (skyFrameConvertible)
+        return WCS_B1950;
+    case visivo::SkyFrame::Galactic:
+        return WCS_GALACTIC;
+    case visivo::SkyFrame::Ecliptic:
+        return WCS_ECLIPTIC;
+    case visivo::SkyFrame::None:
+        break;
     }
     return -1;
+}
+
+int inferCelestialFrameFromCtypePair(const std::array<QString, 3> &ctype, const QString &radesys,
+                                     double equinox)
+{
+    return wcsSystemOf(visivo::skyFrameFromHeader(ctype[0], ctype[1], radesys, equinox));
 }
 
 bool axisHasAnyMetadata(const QString &ctype, const QString &cunit, double crval, double crpix, double cdelt)

@@ -49,6 +49,11 @@ public:
     /// Emits `currentIndexChanged` when the selection actually changes.
     void setCurrentIndex(int index);
 
+    /// Show no segment as selected, for a state none of them stands for (the
+    /// frame toggle on a file whose frame the menu cannot show). Silent: no
+    /// signal; the next setCurrentIndex() or click selects again.
+    void clearSelection();
+
     /// Current selection (-1 when no items are present).
     int currentIndex() const { return m_currentIndex; }
 

@@ -3,6 +3,7 @@
 
 #include "ContourLayer.h"
 #include "RemoteSessionRecovery.h"
+#include "WcsAxisTicks.h"
 #include "BackendClient.h"
 #include "app/SimulationVolume.h"
 #include "app/AmrView.h"
@@ -422,6 +423,10 @@ public:
     /// Call after construction; the beam ellipse is drawn in the 2D slice
     /// renderer's bottom-left corner. Pass NaN major to hide the indicator.
     void setBeamInfo(double majorDeg, double minorDeg, double paDeg);
+    /// The header's RADESYS and EQUINOX ("" / NaN when absent): the window opens
+    /// in the file's own celestial frame and reads a B1950 (FK4) cube as such
+    /// (issue #575). Call after construction; the user's later choice wins.
+    void setSkyFrame(const QString &radesys, double equinox);
     /// The cube has one beam per channel (a BEAMS table): a region flux says
     /// it uses the header beam (issue #401).
     void setBeamPerChannel(bool perChannel) { m_beamPerChannel = perChannel; }
@@ -1372,6 +1377,8 @@ protected:
     const std::array<double, 3> remoteDatasetCrval;
     const std::array<double, 3> remoteDatasetCrpix;
     const std::array<double, 3> remoteDatasetCdelt;
+    QString remoteDatasetRadesys;   ///< header RADESYS, "" when absent (setSkyFrame)
+    double remoteDatasetEquinox{ std::numeric_limits<double>::quiet_NaN() };   ///< header EQUINOX
     const QString remoteDegenerateAxesSummary;
     const QString remoteSpectralAxisType;
     const QString remoteSpectralAxisUnit;
@@ -3097,7 +3104,11 @@ protected:
     void updateWcsStatusIndicator();
     int selectedWcsFrame() const;
     int remoteNativeCelestialFrame() const;
+    visivo::SkyFrame remoteNativeSkyFrame() const;
     bool remoteHasCelestialAxes() const;
+    /// True, after saying so, when the file is in FK4-NO-E: its sky is never
+    /// converted, so a catalogue cannot be placed on it (issue #575).
+    bool catalogueBlockedByFrame(const QString &title);
     bool convertRemoteCelestialCoordinates(double nativeX, double nativeY, double &frameX,
                                            double &frameY) const;
     // Coordinate @p axis (0 or 1) of voxel (@p voxelX, @p voxelY) in the selected

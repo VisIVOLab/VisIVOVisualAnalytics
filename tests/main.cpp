@@ -68,6 +68,7 @@
 #include "TestImageLayerContext.h"
 #include "TestProductPaneDisplay.h"
 #include "TestProbeSpectrumFetch.h"
+#include "TestSkyHeaderGate.h"
 #include "TestWcsAxisTicks.h"
 #include "TestRadioDisplay.h"
 #include "TestOpenJobMerge.h"
@@ -199,6 +200,7 @@ int main(int argc, char *argv[])
     { TestImageLayerContext t; status |= QTest::qExec(&t, argc, argv); }
     { TestProductPaneDisplay t; status |= QTest::qExec(&t, argc, argv); }
     { TestProbeSpectrumFetch t; status |= QTest::qExec(&t, argc, argv); }
+    { TestSkyHeaderGate    t; status |= QTest::qExec(&t, argc, argv); }
     { TestWcsAxisTicks     t; status |= QTest::qExec(&t, argc, argv); }
     { TestRadioDisplay     t; status |= QTest::qExec(&t, argc, argv); }
     { TestOpenJobMerge     t; status |= QTest::qExec(&t, argc, argv); }

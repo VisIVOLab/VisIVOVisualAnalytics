@@ -228,6 +228,13 @@ void vtkWindowCube::loadCatalogueOverlay()
         QMessageBox::warning(this, u"Catalogue Overlay"_s, parsed.errorMessage);
         return;
     }
+    // Image-frame entries need no sky; any other is placed through it.
+    if (std::any_of(parsed.entries.cbegin(), parsed.entries.cend(),
+                    [](const CatalogueOverlayEntry &entry) {
+                        return entry.frame != CatalogueOverlayEntry::Frame::Image;
+                    })
+        && this->catalogueBlockedByFrame(u"Catalogue Overlay"_s))
+        return;
     if (!this->remoteHasCelestialAxes()) {
         const bool hasImageEntries = std::any_of(
                 parsed.entries.cbegin(), parsed.entries.cend(), [](const CatalogueOverlayEntry &entry) {
@@ -945,6 +952,9 @@ bool vtkWindowCube::catalogueWorldToPixel(double raDeg, double decDeg, std::arra
         return false;
     }
 
+    // FK4-NO-E is never converted (skyFrameConvertible), as on the axes.
+    if (!visivo::skyFrameConvertible(this->remoteNativeSkyFrame()))
+        return false;
     double nativeX = raDeg;
     double nativeY = decDeg;
     const int nativeFrame = this->remoteNativeCelestialFrame();

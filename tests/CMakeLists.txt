@@ -290,6 +290,8 @@ add_executable(VisIVOTests
     test_copilot_choice.cpp
     TestProbeSpectrumFetch.h
     test_probe_spectrum_fetch.cpp
+    TestSkyHeaderGate.h
+    test_sky_header_gate.cpp
     TestWcsAxisTicks.h
     test_wcs_axis_ticks.cpp
     TestRadioDisplay.h

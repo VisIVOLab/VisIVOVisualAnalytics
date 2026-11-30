@@ -10,6 +10,7 @@
 #include "RegionFullRes.h"
 #include "RegionListOverlay.h"
 #include "RegionModel.h"
+#include "WcsAxisTicks.h"
 #include "SkyCursorOverlay.h"
 #include "AstroUtils.h"
 #include "LinkedDatasetSky.h"
@@ -138,6 +139,12 @@ public:
     /// Beam indicator — same contract as vtkWindowCube::setBeamInfo().
     /// Pass NaN major to hide. Call after construction.
     void setBeamInfo(double majorDeg, double minorDeg, double paDeg);
+    /// The header's RADESYS and EQUINOX cards ("" / NaN when absent). The window
+    /// opens in the file's own celestial frame (a J2000 image in RA/Dec, a
+    /// Galactic one in l, b), reads a B1950 (FK4) image as such and titles the
+    /// axes with the system (issue #575). Call after construction; the user's
+    /// later choice of frame wins.
+    void setSkyFrame(const QString &radesys, double equinox);
     /// How the unit was inferred when BUNIT is missing, and where the beam
     /// came from ("header", "user", "none"); issue #416.
     void setUnitAndBeamSource(const QString &unitNote, const QString &beamSource);
@@ -299,6 +306,8 @@ private:
     const std::array<double, 3> remoteDatasetCrval;
     const std::array<double, 3> remoteDatasetCrpix;
     const std::array<double, 3> remoteDatasetCdelt;
+    QString remoteDatasetRadesys;   ///< header RADESYS, "" when absent (setSkyFrame)
+    double remoteDatasetEquinox{ std::numeric_limits<double>::quiet_NaN() };   ///< header EQUINOX
     const QString remoteDatasetBunit;   ///< raw BUNIT from the FITS header (physical value unit)
     const QString remoteDegenerateAxesSummary;
     const QString remoteWcsStatus;
@@ -657,7 +666,15 @@ private:
                                                     std::numeric_limits<double>::quiet_NaN() };
     std::array<int, 2> lastOverlayViewportSize{ -1, -1 };
     unsigned long lastOverlayCameraMTime{ 0 };
+    /// The reference (master) layer's image the axes were last read for: a new
+    /// one, or the same one reloaded, redraws them.
+    const void *lastOverlayImage{ nullptr };
+    unsigned long lastOverlayImageMTime{ 0 };
     double lastOverlayXAxisPx{ 0.0 };   ///< x axis length the labels were thinned for
+    /// Width of the left gutter the y labels and title fit in, as last measured;
+    /// drawn within the viewport's limits (visivo::yAxisGutterUsed).
+    double wcsLeftGutter{ 136.0 };
+    int wcsGutterPasses{ 0 };           ///< nested redraws after the gutter grew
     int lastRenderedWcsFrame{ std::numeric_limits<int>::min() };
     int lastRenderedWcsFormat{ -1 };
     vtkNew<vtkLineSource> probeHorizontalLine;
@@ -829,7 +846,7 @@ private:
     void extractPvInCubes();
     bool m_linkViews{ false };
     bool m_applyingLinkedView{ false };
-    LinkedDatasetSky m_linkSky;
+    mutable LinkedDatasetSky m_linkSky;
     SkyCursorOverlay m_linkCursor;
     QElapsedTimer m_linkCursorClock;
     LinkedCameraSync::Tracker m_linkCameraTracker;
@@ -1025,7 +1042,17 @@ protected:
     QString remoteAxisTitle(int axis) const;
     int selectedWcsFrame() const;
     int remoteNativeCelestialFrame() const;
+    visivo::SkyFrame remoteNativeSkyFrame() const;
+    /// The sky position of a pixel (the units remoteVoxelToWcs takes) in the
+    /// file's own frame, through its real projection; false off the projection.
+    bool remoteNativeSkyAt(double voxelX, double voxelY, double &lon, double &lat) const;
+    /// Starts reading the header the projection comes from, off the GUI thread
+    /// (see LinkedDatasetSky::request); the axes and readout redraw when it arrives.
+    void requestSkyHeader();
     bool remoteHasCelestialAxes() const;
+    /// True, after saying so, when the file is in FK4-NO-E: its sky is never
+    /// converted, so a catalogue cannot be placed on it (issue #575).
+    bool catalogueBlockedByFrame(const QString &title);
     bool convertRemoteCelestialCoordinates(double nativeX, double nativeY, double &frameX,
                                            double &frameY) const;
     QString formatRemoteOverlayCoordinate(int axis, double value, double axisSpan = -1.0) const;
