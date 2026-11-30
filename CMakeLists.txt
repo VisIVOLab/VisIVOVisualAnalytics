@@ -554,6 +554,13 @@ set(PROJECT_SOURCES
         src/gui/IsoLevelsDialog.h
         src/gui/VolumeColorbar.h
         src/gui/RenderExportPlan.h
+        src/gui/MoviePlan.h
+        src/gui/MovieEncoder.cpp
+        src/gui/MovieEncoder.h
+        src/gui/MovieExporter.cpp
+        src/gui/MovieExporter.h
+        src/gui/MovieSizeChooser.cpp
+        src/gui/MovieSizeChooser.h
         src/gui/SaveViewDialog.cpp
         src/gui/SaveViewDialog.h
         src/gui/PublicationFigureDialog.cpp

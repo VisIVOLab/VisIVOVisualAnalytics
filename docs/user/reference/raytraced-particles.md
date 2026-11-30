@@ -152,8 +152,8 @@ frames.
 The *Output* section renders the view as it is on screen, with its camera,
 settings, box and colour bar.
 
-- *Size*: 1920 × 1080, 3840 × 2160 (4K), 7680 × 4320 (8K), 2048 × 2048, or
-  *The view's shape*.
+- *Size*: 720p, 1080p (default), 4K, 8K, a 2048 × 2048 square, *The view's shape*,
+  or *Custom…* for a width and height.
 - *Render Still*: rendered by the backend from all particles, including
   absorption. It replaces the view until the view is turned; tone changes
   regrade it without rendering again.
@@ -168,8 +168,12 @@ settings, box and colour bar.
   h, a, the line of sight and the slab's depth. Other tables have no stated
   units, so their maps are relative.
 - *Movie…*: an orbit about the view's up axis (*Turn*, *Length*, *Rate*), with
-  the still's exposure so frames do not flicker. Encoded as MP4 (H.264) when
-  `ffmpeg` is installed, otherwise saved as numbered PNG frames.
+  the still's exposure so frames do not flicker. The frames are rendered on the
+  backend at the *Size* chosen (720p, 1080p, 4K, 8K, square, the view's shape, or
+  a *Custom* width and height), whatever the size of the window, and the window
+  stays usable. Encoded as MP4 (H.264) when `ffmpeg` is installed, otherwise saved
+  as numbered PNG frames. It is the same size list and encoder as the cube viewer's
+  [Export Movie](publication-output.md#export-movie).
 - *Cancel*: stops a render in progress. Quitting the application also stops it
   on the backend.
 

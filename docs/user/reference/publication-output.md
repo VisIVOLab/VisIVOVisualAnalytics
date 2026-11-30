@@ -63,14 +63,41 @@ and for a [Kinematic Lasso](kinematic-lasso.md) selection its *Reach* and λ_v.
 | *Mode* | *Channel scan (2D channel maps)* steps through the channels, recording the 2-D slice (kinematic-model contours included). *Camera orbit (3D view)* turns the 3-D camera a full 360°. |
 | *First channel*, *Last channel* | Channel range of a scan; the full range by default. |
 | *Orbit frames (360°)* | Number of frames in an orbit. |
+| *Frame size* | 720p, 1080p (default), 4K, 8K, a square 2048 × 2048, or *Custom* width and height. It does not depend on the window: a 1080p movie comes out of a small window, and the window is not resized. |
 | *Frames per second* | Playback rate. A 300-channel scan at 30 fps lasts 10 s. |
+| *Colour bar* | Orbit only: draws the colour bar of the 3-D view on the frames. Off when the view shows none. |
 
-Frames are taken from the view on screen at its size. In a one-pane layout the
-pane switches to the needed view for the export and back; otherwise show that
-view in a pane first. A scan is refused while the slice shows a map instead of
-the channels. The camera is restored after an orbit, also when cancelled. The
-movie is an MP4 saved in your Movies folder (Documents if there is none); without
-`ffmpeg` it is a PNG sequence in Documents.
+The dialog says what you will get (frames, size, length) and whether an MP4 can be
+made. The movie is an MP4 (H.264) when `ffmpeg` is installed, saved where you choose
+(your Movies folder is offered first); without `ffmpeg` it is a PNG sequence in a
+folder you choose. The dialog says so before you start.
+
+**The viewer stays usable.** The export runs in the background with a progress
+window you can leave open or cancel; nothing is written for a cancelled movie. Frames
+are drawn one at a time between the things you do, and the PNG files and the MP4 are
+written on other threads. A frame is as long as one redraw of the view, so a heavy
+volume still pauses the window for that long, once per frame. An orbit uses its own
+camera, a copy of the view's at the start: you can turn, zoom or change the view
+while it records without changing the movie, and the view is never left in the
+orbit's position. The channel scan shows each channel on the slice as it records
+it, so do not scrub the slice during a scan; the channel you were on is put back
+at the end.
+
+A frame of another shape than the window's shows the same scene, wider or taller,
+not a stretched one. The size is rendered by reading the window back in tiles, so
+a large size from a small window takes more time per frame than a small one (4K from
+a window a quarter of its size is sixteen redraws a frame).
+
+Limits: the view to record (the 2-D Slice for a scan, the 3-D view for an orbit) has to
+be on screen in a pane, and a scan is refused while the slice shows a map instead of
+the channels. The orbit records the 3-D view rendered on this machine: in *Remote*
+render mode it asks you to switch to *Local*, and the ray-traced view makes its movies
+with its own *Movie…* button. Overlays are what the view draws (the axes box, and
+the colour bar if asked); a larger size than the window leaves the orientation marker
+out, as in *Save View As*.
+
+The ray-traced views use the same size list and the same encoder (see
+[Ray-traced volumes](raytraced-volumes.md) and [Ray-traced particles](raytraced-particles.md)).
 
 ## Save View As
 
