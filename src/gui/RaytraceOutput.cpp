@@ -18,6 +18,7 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFutureWatcher>
 #include <QGridLayout>
@@ -104,6 +105,20 @@ BackendClient renderClient(const RaytraceOutput::Source &source)
     return client;
 }
 
+
+// The save dialog confirmed `chosen`; adding the extension may name another
+// file. Ask before replacing one the dialog never asked about.
+bool mayWrite(QWidget *parent, const QString &chosen, const QString &target,
+              const QString &title)
+{
+    if (target == chosen || !QFileInfo::exists(target))
+        return true;
+    return QMessageBox::question(parent, title,
+                                 QStringLiteral("%1 already exists. Replace it?")
+                                         .arg(QFileInfo(target).fileName()),
+                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+            == QMessageBox::Yes;
+}
 } // namespace
 
 RaytraceOutput::RaytraceOutput(Source source, QWidget *parent)
@@ -298,8 +313,12 @@ void RaytraceOutput::renderMovie()
         target = QFileDialog::getSaveFileName(this, u"Save Movie"_s,
                                               QDir::home().filePath(u"render.mp4"_s),
                                               u"MP4 video (*.mp4)"_s);
-        if (!target.isEmpty())
-            target = visivo::renderexport::withExtension(target, u"mp4"_s);
+        if (!target.isEmpty()) {
+            const QString chosen = target;
+            target = visivo::renderexport::withExtension(chosen, u"mp4"_s);
+            if (!mayWrite(this, chosen, target, u"Save Movie"_s))
+                return;
+        }
     } else {
         target = QFileDialog::getExistingDirectory(this, u"Folder for the Movie's Frames"_s);
     }
@@ -583,6 +602,7 @@ void RaytraceOutput::encode()
     proc->start(ffmpeg, args);   // arguments, no shell
 }
 
+
 void RaytraceOutput::saveImage()
 {
     if (m_still.isNull())
@@ -593,6 +613,8 @@ void RaytraceOutput::saveImage()
     if (path.isEmpty())
         return;
     const QString target = visivo::renderexport::withExtension(path, u"png"_s);
+    if (!mayWrite(this, path, target, u"Save Image"_s))
+        return;
     if (!m_still.save(target, "PNG"))
         QMessageBox::warning(this, u"Save Image"_s, u"Could not write %1."_s.arg(target));
 }
@@ -607,6 +629,8 @@ void RaytraceOutput::saveLight()
     if (chosen.isEmpty())
         return;
     const QString path = visivo::renderexport::withExtension(chosen, u"fits"_s);
+    if (!mayWrite(this, chosen, path, u"Save Light"_s))
+        return;
     QNetworkReply *reply = send(u"GET"_s, u"/v1/particle_render/%1/light.fits"_s.arg(m_taskId));
     connect(reply, &QNetworkReply::finished, this, [this, reply, path]() {
         reply->deleteLater();
