@@ -155,6 +155,10 @@ public slots:
     void openDatasetPath(const QString &path);
     /// Reopen a previously opened dataset (dataset switcher / Recent panel).
     void reopenDataset(const RecentDataset &dataset);
+    /// The phase diagram of all the gas of a recent Gadget snapshot (#594): the
+    /// backend reads the gas from the files, and the diagnostics dialog shows
+    /// it, without opening the particles in a 3-D window.
+    void showGasPhaseDiagram(const RecentDataset &dataset);
 
 protected:
     void closeEvent(QCloseEvent *event) override;

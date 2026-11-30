@@ -175,6 +175,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     this->dataHub->setRecentDatasetsManager(this->recentMgr);
     QObject::connect(this->dataHub, &DataHubWidget::reopenDatasetRequested,
                      this, &MainWindow::reopenDataset);
+    QObject::connect(this->dataHub, &DataHubWidget::gasPhaseDiagramRequested,
+                     this, &MainWindow::showGasPhaseDiagram);
     // Workspace Exports: "Open in VisIVO" routes through the standard
     // open-by-path flow so the artefact is registered as a session
     // dataset and lands in a cube / image viewer just like any other

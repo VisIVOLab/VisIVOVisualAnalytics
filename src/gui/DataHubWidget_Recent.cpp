@@ -3,6 +3,7 @@
 #include "ElideOnResize.h"
 #include "app/BackendClient.h"
 #include "app/BackendWording.h"
+#include "app/DatasetName.h"
 #include "app/RecentDatasetsManager.h"
 #include "app/ThemeManager.h"
 #include "app/ThumbnailCache.h"
@@ -362,6 +363,31 @@ void DataHubWidget::refreshRecentDatasets()
         timeLbl->setAttribute(Qt::WA_TransparentForMouseEvents);
         timeLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         hbox->addWidget(timeLbl, 0, Qt::AlignVCenter);
+
+        // The gas of a Gadget snapshot: its density-temperature phase diagram in one click,
+        // read on the backend without opening the particles in a 3-D window (#594).
+        if (ds.source != u"skava"_s && visivo::isGadgetGasReference(ds.id)) {
+            auto *phaseBtn = new QPushButton(u"ρ–T"_s, row);
+            phaseBtn->setCursor(Qt::PointingHandCursor);
+            phaseBtn->setToolTip(u"Phase diagram of all the gas of this snapshot: density "
+                                 u"against temperature, weighted by mass. The particles are "
+                                 u"not opened in a 3-D window."_s);
+            phaseBtn->setFixedHeight(22);
+            phaseBtn->setFocusPolicy(Qt::NoFocus);
+            phaseBtn->setStyleSheet(QStringLiteral(
+                    "QPushButton {"
+                    " border: 1px solid %1; border-radius: 11px;"
+                    " background: transparent; color: %2;"
+                    " font-size: 11px; padding: 0 8px; margin: 0;"
+                    "}"
+                    "QPushButton:hover { border-color: %2; }")
+                    .arg(QLatin1StringView(VisivoTheme::kOutlineVariant()),
+                         QLatin1StringView(VisivoTheme::kPrimary())));
+            const RecentDataset forPhase = ds;
+            QObject::connect(phaseBtn, &QPushButton::clicked, this,
+                             [this, forPhase]() { emit gasPhaseDiagramRequested(forPhase); });
+            hbox->addWidget(phaseBtn, 0, Qt::AlignVCenter);
+        }
 
         // "Remove from recents" button. The button is opaque to mouse events,
         // so clicking it does NOT bubble up to the row's CardClickFilter and

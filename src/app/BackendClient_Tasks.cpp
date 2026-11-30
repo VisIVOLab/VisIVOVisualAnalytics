@@ -15,6 +15,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -483,7 +484,8 @@ BackendWorkspaceDeleteResult BackendClient::deleteExport(const QString &filename
 
 bool BackendClient::downloadExport(const QString &filename,
                                    const QString &localPath,
-                                   QString &error)
+                                   QString &error,
+                                   const std::atomic_bool *abort)
 {
     QUrl url(m_baseUrl + QStringLiteral("/v1/exports/download"));
     // Manually percent-encode the filename instead of using QUrlQuery: Qt's
@@ -495,19 +497,34 @@ bool BackendClient::downloadExport(const QString &filename,
     // other reserved chars) to be percent-encoded so the filename round-trips.
     const QByteArray encodedFilename = QUrl::toPercentEncoding(filename);
     url.setQuery(QStringLiteral("filename=") + QString::fromUtf8(encodedFilename));
-    const QByteArray payload = performGet(url, error);
+    const QByteArray payload = performGet(url, error, abort);
     if (!error.isEmpty()) return false;
-    QFile out(localPath);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    if (abort && abort->load()) {
+        error = QStringLiteral("cancelled");
+        return false;   // before the destination is touched
+    }
+    // A save file: the destination is replaced only once every byte is
+    // written, so a failure or a cancel leaves an existing file as it was.
+    QSaveFile out(localPath);
+    if (!out.open(QIODevice::WriteOnly)) {
         error = QStringLiteral("Could not open '%1' for writing: %2")
                 .arg(localPath, out.errorString());
         return false;
     }
     const qint64 written = out.write(payload);
-    out.close();
     if (written != static_cast<qint64>(payload.size())) {
+        out.cancelWriting();
         error = QStringLiteral("Short write to '%1' (%2 / %3 bytes)")
                 .arg(localPath).arg(written).arg(payload.size());
+        return false;
+    }
+    if (abort && abort->load()) {       // cancelled while writing
+        out.cancelWriting();
+        error = QStringLiteral("cancelled");
+        return false;
+    }
+    if (!out.commit()) {
+        error = QStringLiteral("Could not write '%1': %2").arg(localPath, out.errorString());
         return false;
     }
     return true;

@@ -46,6 +46,12 @@ void TestDatasetName::aParticleTypeIsShownAsSnapshotAndType()
     const QString gas = file + QStringLiteral("::gadget-type=0");
     const QString stars = file + QStringLiteral("::gadget-type=4");
     QVERIFY(visivo::isFieldReference(gas));
+    // The phase diagram of all the gas (#594) is offered for type 0 only.
+    QVERIFY(visivo::isGadgetGasReference(gas));
+    QVERIFY(!visivo::isGadgetGasReference(stars));
+    QVERIFY(!visivo::isGadgetGasReference(file + QStringLiteral("::gadget-type=01")));
+    QVERIFY(!visivo::isGadgetGasReference(file));
+    QVERIFY(!visivo::isGadgetGasReference(QStringLiteral("/runs/out_001::ramses-family=0")));
     QCOMPARE(visivo::datasetFilePath(stars), file);
     QCOMPARE(visivo::datasetDisplayName(stars), QStringLiteral("snap_010.0 · type 4"));
     visivo::rememberFieldNames({ { QStringLiteral("gas"), gas },

@@ -3505,10 +3505,13 @@ public:
     /** GET /v1/exports/download?filename=… — stream an artefact back and
      *  write it to @p localPath. Returns true on success; @p error is
      *  populated on failure. Synchronous (callers typically run it
-     *  inside a QtConcurrent task). */
+     *  inside a QtConcurrent task). The file is written whole or not at
+     *  all: an existing @p localPath is replaced only on success, never
+     *  after @p abort was set (then @p error is "cancelled"). */
     bool downloadExport(const QString &filename,
                         const QString &localPath,
-                        QString &error);
+                        QString &error,
+                        const std::atomic_bool *abort = nullptr);
 
     // ── S-04: Spectral stacking ───────────────────────────────────────────────
     /** POST /v1/spectral/stack/binary — stack N cubes into a 1-D spectrum.

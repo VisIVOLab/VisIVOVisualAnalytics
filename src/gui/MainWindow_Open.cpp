@@ -51,6 +51,7 @@
 #include "app/RecentReopen.h"
 #include "VLKBInventoryTree.h"
 #include "SkavaSearchPanel.h"
+#include "SimulationDiagnosticsDialog.h"
 #include "../skava/SkavaClient.h"
 #include "../skava/BackendRouting.h"
 #include "../Settings.h"
@@ -223,10 +224,13 @@ namespace {
 /// Run @p work on a worker thread behind a cancellable progress dialog and
 /// hand the result to @p done on the UI thread. Cancelling dismisses the
 /// dialog and drops the result: the request cannot be recalled from the
-/// server, but the window is never frozen behind it.
+/// server, but the window is never frozen behind it. @p dropped, when given,
+/// still receives the result of a cancelled request once the worker returns
+/// (to release what the request registered).
 template <typename T>
 void runWithProgress(QWidget *parent, const QString &title, const QString &label,
-                     std::function<T()> work, std::function<void(const T &)> done)
+                     std::function<T()> work, std::function<void(const T &)> done,
+                     std::function<void(const T &)> dropped = {})
 {
     auto *progress = new QProgressDialog(label, QObject::tr("Cancel"), 0, 0, parent);
     progress->setWindowTitle(title);
@@ -234,9 +238,16 @@ void runWithProgress(QWidget *parent, const QString &title, const QString &label
     progress->setMinimumDuration(400);
     progress->setAttribute(Qt::WA_DeleteOnClose);
     auto *watcher = new QFutureWatcher<T>(parent);
-    QObject::connect(progress, &QProgressDialog::canceled, watcher, [watcher, progress]() {
+    QObject::connect(progress, &QProgressDialog::canceled, watcher, [watcher, progress, dropped]() {
         QObject::disconnect(watcher, nullptr, nullptr, nullptr);
-        watcher->deleteLater();   // the worker finishes on its own; nobody reads the result
+        if (dropped) {
+            QObject::connect(watcher, &QFutureWatcher<T>::finished, watcher, [watcher, dropped]() {
+                dropped(watcher->result());
+                watcher->deleteLater();
+            });
+        } else {
+            watcher->deleteLater();   // the worker finishes on its own; nobody reads the result
+        }
         // Cancel only hides the dialog (QProgressDialog::cancel → reset/hide), so
         // WA_DeleteOnClose never fires on this path: free it explicitly.
         progress->deleteLater();
@@ -259,6 +270,23 @@ QString pathFromFileUrl(const QString &url)
     if (tail.startsWith(QStringLiteral("localhost/")))
         tail = tail.mid(9);
     return QUrl::fromPercentEncoding(tail.toUtf8());
+}
+
+}  // namespace
+
+namespace {
+
+/// True for an entry recorded on another backend than this window's (the rule
+/// reopenDataset() states): its path means nothing here.
+bool recentIsOnAnotherBackend(const RecentDataset &dataset)
+{
+    if (dataset.source == u"skava"_s || !dataset.backendKnown)
+        return false;
+    const Settings::SessionBackend *session = Settings::sessionBackend();
+    return dataset.backend.isEmpty()   ? session != nullptr
+            : dataset.backendIsCluster ? !session || !session->ownsClusterJob
+                                                 || session->name != dataset.backend
+                                       : !session || session->ownsClusterJob;
 }
 
 }  // namespace
@@ -324,17 +352,9 @@ void MainWindow::reopenDataset(const RecentDataset &datasetRef)
     // by default it is host:port, and a tunnel's port changes from run to run.
     // A cluster window and a --backend one are never each other's, whatever
     // their names.
-    if (dataset.source != u"skava"_s && dataset.backendKnown) {
-        const Settings::SessionBackend *session = Settings::sessionBackend();
-        const bool elsewhere =
-                dataset.backend.isEmpty()   ? session != nullptr
-                : dataset.backendIsCluster  ? !session || !session->ownsClusterJob
-                                                      || session->name != dataset.backend
-                                            : !session || session->ownsClusterJob;
-        if (elsewhere) {
-            this->reopenOnItsBackend(dataset);
-            return;
-        }
+    if (recentIsOnAnotherBackend(dataset)) {
+        this->reopenOnItsBackend(dataset);
+        return;
     }
     // ── SKAVA-origin entries route through discovery on reopen ──
     // Re-querying SKAVA (rather than reusing the stale local path) lets
@@ -469,6 +489,72 @@ void MainWindow::reopenDataset(const RecentDataset &datasetRef)
     }
 }
 
+
+void MainWindow::showGasPhaseDiagram(const RecentDataset &datasetRef)
+{
+    // A copy: the Recent row that owns the reference can be rebuilt while the backend answers.
+    const RecentDataset dataset = datasetRef;
+    const QString title = u"Phase diagram of all gas"_s;
+    if (recentIsOnAnotherBackend(dataset)) {
+        // Its path means nothing on this backend; reopenOnItsBackend() would reopen the
+        // particles, not the diagram.
+        const Settings::SessionBackend *session = Settings::sessionBackend();
+        QMessageBox::information(
+                this, title,
+                u"%1 was opened on %2, and this window runs on %3. Use ρ–T from a VisIVO "
+                u"window on that backend."_s.arg(
+                        dataset.displayName,
+                        dataset.backend.isEmpty() ? u"the local backend"_s : dataset.backend,
+                        session ? session->name : u"the local backend"_s));
+        return;
+    }
+    const QString url = this->settings->getBackendUrl();
+    const QString token = this->settings->getBackendToken();
+    const QString path = dataset.id;
+    // The backend registers the gas where it is in the snapshot's files: no
+    // particle is read here, and no 3-D window is built.
+    runWithProgress<BackendCatalogueInfo>(
+            this, title, u"Reading %1 on the backend…"_s.arg(dataset.displayName),
+            [url, token, path]() {
+                BackendClient client(url, token);
+                return client.openCatalogue(path, visivo::catalogueFormatForPath(path));
+            },
+            [this, dataset, title, url, token](const BackendCatalogueInfo &info) {
+                if (!info.valid) {
+                    QMessageBox::warning(this, title,
+                                         u"%1 could not be opened: %2"_s.arg(
+                                                 dataset.displayName, info.error));
+                    return;
+                }
+                const visivo::profiles::GasPhasePreset preset =
+                        visivo::profiles::gasPhasePreset(info.format, info.component);
+                if (!preset.available) {
+                    // Registered for the diagram only: nobody holds it, so it goes now.
+                    SimulationDiagnosticsDialog::closeDatasetInBackground(
+                            url, token, info.sessionId, info.datasetId);
+                    QMessageBox::information(this, title, preset.unavailableReason);
+                    return;
+                }
+                QStringList numeric;
+                for (const BackendCatalogueFieldInfo &field : info.fields)
+                    if (field.type != u"string"_s)
+                        numeric << field.name;
+                auto *dialog = new SimulationDiagnosticsDialog(url, token, info.sessionId,
+                                                               info.datasetId, numeric, {}, this);
+                // The registration is the dialog's own: it closes it with itself.
+                dialog->setOwnsDataset(true);
+                dialog->setGasPhasePreset(preset, dataset.displayName);
+                dialog->show();
+                dialog->raise();
+                dialog->activateWindow();
+            },
+            // Cancelled while the backend read the gas: its registration is nobody's.
+            [url, token](const BackendCatalogueInfo &info) {
+                if (info.valid)
+                    SimulationDiagnosticsDialog::closeDatasetInBackground(
+                            url, token, info.sessionId, info.datasetId);
+            });
+}
 
 void MainWindow::offerToForgetMissingRecent(const RecentDataset &dataset, const QString &where)
 {

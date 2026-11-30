@@ -85,6 +85,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <tuple>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QUuid>
@@ -1207,6 +1208,50 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                         [self]() -> std::optional<visivo::profiles::CentreChoice> {
                             return self ? self->subfindTargetInSession() : std::nullopt;
                         });
+                dialog->show();
+                dialog->raise();
+                dialog->activateWindow();
+            });
+            // Density against temperature of every gas particle of the snapshot (#594): read
+            // from the files on the backend, whatever rows this window holds.
+            auto *actionGasPhase = toolsMenu->addAction(u"Phase Diagram (all gas)…"_s);
+            // Not greyed when it cannot run: a native macOS menu shows no
+            // tooltip, so a click says why instead (as Smoothed Slice / Cube).
+            // Asked each time the menu opens and again on the click: the rows
+            // and their dataset arrive after the menu is built.
+            const auto gasPhaseState = [this]() {
+                const visivo::profiles::GasPhasePreset preset =
+                        visivo::profiles::gasPhasePreset(this->m_tableFormat,
+                                                         this->m_componentMetadata);
+                const bool ready = preset.available && !this->remoteDatasetId.isEmpty();
+                const QString tip =
+                        ready ? u"Density (n_H, or the overdensity) against temperature of all "
+                                u"the gas of this snapshot, weighted by mass, with mass-fraction "
+                                u"contours; exports PNG, PDF, FITS and CSV."_s
+                              : preset.available ? u"Needs the table opened on the backend."_s
+                                                 : preset.unavailableReason;
+                return std::make_tuple(preset, ready, tip);
+            };
+            const auto refreshGasPhase = [actionGasPhase, gasPhaseState]() {
+                const auto [preset, ready, tip] = gasPhaseState();
+                Q_UNUSED(preset);
+                Q_UNUSED(ready);
+                actionGasPhase->setToolTip(tip);
+                actionGasPhase->setStatusTip(tip);
+            };
+            refreshGasPhase();
+            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionGasPhase, refreshGasPhase);
+            QObject::connect(actionGasPhase, &QAction::triggered, this, [this, gasPhaseState]() {
+                const auto [gasPreset, gasPhaseReady, gasPhaseTip] = gasPhaseState();
+                if (!gasPhaseReady) {
+                    QMessageBox::information(this, u"Phase Diagram (all gas)"_s, gasPhaseTip);
+                    return;
+                }
+                // No filters and no follower of this window's: all the gas.
+                auto *dialog = new SimulationDiagnosticsDialog(
+                        this->backendUrl, this->backendToken, this->remoteSessionId,
+                        this->remoteDatasetId, this->numericColumns(), {}, this);
+                dialog->setGasPhasePreset(gasPreset, this->shownName());
                 dialog->show();
                 dialog->raise();
                 dialog->activateWindow();

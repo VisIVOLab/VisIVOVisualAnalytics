@@ -86,6 +86,16 @@ inline bool isFieldReference(const QString &path)
     return detail::referenceAt(path) >= 0;
 }
 
+/// A reference to particle type 0 of a Gadget snapshot, the gas of a run: where
+/// the phase diagram of all the gas (#594) is offered before anything is open.
+/// A SubFind catalogue has its FoF groups under type 0, so the backend's
+/// description of the opened component has the last word.
+inline bool isGadgetGasReference(const QString &path)
+{
+    const int at = path.lastIndexOf(gadgetTypeSeparator());
+    return at >= 0 && path.mid(at + gadgetTypeSeparator().size()) == QLatin1String("0");
+}
+
 inline QHash<QString, QString> &fieldNames()
 {
     static QHash<QString, QString> names;   // reference → field name (GUI thread)

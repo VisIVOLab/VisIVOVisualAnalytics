@@ -91,6 +91,10 @@ signals:
     // MainWindow handles this by reopening the dataset using the stored path.
     void reopenDatasetRequested(const RecentDataset &dataset);
 
+    // Emitted by the "ρ–T" button of a recent Gadget gas entry (#594): the host
+    // computes the phase diagram of all the gas on the backend.
+    void gasPhaseDiagramRequested(const RecentDataset &dataset);
+
     // Emitted when the user clicks "Open in VisIVO" in the Workspace
     // Exports panel; the host opens @p absolutePath as a new dataset.
     void openWorkspaceExportRequested(const QString &absolutePath);

@@ -6,6 +6,7 @@
 
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QFuture>
 #include <QPointer>
 
 #include <array>
@@ -61,6 +62,25 @@ public:
     using TargetSource = std::function<std::optional<visivo::profiles::CentreChoice>()>;
     void setCentreSources(PointSource pickedPoint, TargetSource subfindTarget);
 
+    /// The dialog of the "Phase Diagram (all gas)" preset (#594): opens on the
+    /// Phase diagram tab with the density choice and the preset button, titled
+    /// with @p snapshotName, and computes density against temperature of the
+    /// complete gas population. Call it once, after construction, with an
+    /// empty filter list, for a preset that is available.
+    void setGasPhasePreset(const visivo::profiles::GasPhasePreset &preset,
+                           const QString &snapshotName);
+
+    /// The dataset this dialog was given is a temporary registration of its
+    /// own (the Data Hub's ρ–T, no window holds it): the dialog closes it on
+    /// the backend when it closes, once its last worker has returned.
+    void setOwnsDataset(bool owns) { m_ownsDataset = owns; }
+
+    /// DELETE the dataset on the backend, fire and forget, after @p after (a
+    /// worker still using it) has finished. Never once the application quits.
+    static void closeDatasetInBackground(const QString &backendUrl, const QString &backendToken,
+                                         const QString &sessionId, const QString &datasetId,
+                                         QFuture<void> after = {});
+
 private:
     enum class Kind { Histogram, Profile, Phase, Totals };
 
@@ -71,7 +91,14 @@ private:
         visivo::profiles::ProfileResult profile;
         visivo::profiles::PhaseResult phase;
         visivo::profiles::PhaseRequest phaseAsked;
+        std::vector<BackendTabularFilter> phaseFilters;
         visivo::profiles::TotalsResult totals;
+        /// A Save FITS run: the diagram is not shown again, its export was
+        /// copied to exportPath (exportError says why not).
+        bool exportOnly{ false };
+        quint64 exportFor{ 0 };
+        QString exportPath;
+        QString exportError;
     };
 
     /// A run, validated and with everything it needs, as asked when the
@@ -83,6 +110,10 @@ private:
         BackendCatalogueDiagnosticsRequest histogram;
         visivo::profiles::ProfileRequest profile;
         visivo::profiles::PhaseRequest phase;
+        /// Not empty: asks the diagram on show (generation exportFor) again
+        /// with a FITS export, and copies it here; nothing is presented.
+        QString exportPath;
+        quint64 exportFor{ 0 };
     };
     std::optional<Job> buildJob(Kind kind);
     void start(const Job &job);
@@ -112,6 +143,23 @@ private:
     void plotProfile();
     void saveCsv();
     void savePng();
+    void savePdf();
+    void saveFits();
+    /// Draws the phase diagram on show (m_phase) with the options as they are
+    /// now: the contours follow their check box without a new run.
+    void drawPhase();
+    /// The gas preset's controls say the density chosen: axes, weight and
+    /// scales of the preset, and the run.
+    void applyGasPhasePreset();
+    /// The export the backend wrote with the run, streamed to a file the user
+    /// chose, on a worker (a remote backend takes a while).
+    void downloadExport(const QString &workspaceFilename, const QString &localPath);
+    /// The answer of a Save FITS run: the file is saved, or the diagram on
+    /// show now lists the export so the next Save copies it again.
+    void finishExportRun(const Outcome &outcome);
+    /// The phase summary: the closure text, then @p extra (the last save).
+    void setPhaseSummary(const QString &extra = QString());
+    QString defaultFigureName(const QString &suffix) const;
     QLabel *summaryOf(Kind kind) const;
     QCustomPlot *plotOf(Kind kind) const;
 
@@ -134,6 +182,12 @@ private:
     /// What the phase diagram on show was asked for: its axes, scales and
     /// weight, which the controls may no longer say.
     visivo::profiles::PhaseRequest m_phaseAsked;
+    /// The filters m_phaseAsked was computed with (a Save FITS asks again
+    /// for the same population, not for the one the window has now).
+    std::vector<BackendTabularFilter> m_phaseAskedFilters;
+    /// Bumped whenever the diagram on show changes: an export answer is only
+    /// added to the diagram it was asked for.
+    quint64 m_phaseGeneration = 0;
     QPointer<QCPMarginGroup> m_phaseMargins;
 
     /// Bumped by every run and by Cancel: an answer for an older one is
@@ -142,6 +196,7 @@ private:
     /// A run is shown as under way (the bar, Cancel), and of which kind.
     bool m_running = false;
     Kind m_runningKind = Kind::Histogram;
+    bool m_runningExportOnly = false;   ///< the run is a Save FITS: the diagram on show stays
     /// A worker is still out, maybe one given up on: the next run waits for
     /// it, so the backend is never asked for two passes at once from here.
     bool m_inFlight = false;
@@ -150,6 +205,8 @@ private:
     /// The out worker's task: its progress, and the abort that cancels it on
     /// the backend (shared: it outlives this dialog).
     std::shared_ptr<visivo::BackendTaskControl> m_control;
+    QFuture<Outcome> m_future;   ///< the last worker, waited for before the dataset closes
+    bool m_ownsDataset = false;
     void showProgress();
     QElapsedTimer m_elapsed;
     QPointer<QTimer> m_tick;
@@ -161,6 +218,8 @@ private:
     QPointer<QPushButton> m_cancel;
     QPointer<QPushButton> m_saveCsv;
     QPointer<QPushButton> m_savePng;
+    QPointer<QPushButton> m_savePdf;
+    QPointer<QPushButton> m_saveFits;
 
     // Histogram
     QPointer<QComboBox> m_field;
@@ -191,6 +250,15 @@ private:
     QPointer<QComboBox> m_phaseX, m_phaseY, m_phaseWeight;
     QPointer<QCheckBox> m_phaseXLog, m_phaseYLog;
     QPointer<QSpinBox> m_phaseXBins, m_phaseYBins;
+    QPointer<QCheckBox> m_phaseContours;   ///< draw the mass-fraction contours
+    QPointer<QCheckBox> m_phaseExport;     ///< the backend also writes FITS and CSV
+    /// The gas preset (#594): present only in its dialog.
+    QPointer<QWidget> m_gasRow;
+    QPointer<QLabel> m_gasLabel;
+    QPointer<QComboBox> m_gasDensity;
+    QPointer<QPushButton> m_gasApply;
+    QString m_snapshotName;
+    QString m_phaseClosure;   ///< the summary's closure text, for setPhaseSummary()
     QPointer<QLabel> m_phaseSummary;
     QPointer<QCustomPlot> m_phasePlot;
 

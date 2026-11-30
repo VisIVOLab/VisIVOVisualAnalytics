@@ -742,6 +742,266 @@ void TestParticleProfiles::theTotalsRunAsATaskWithReasonsForMissingValues()
                          u"dark matter."_s));
 }
 
+// ── Phase diagram of all the gas (#594) ──────────────────────────────────────
+
+namespace {
+
+QJsonObject gasComponent(bool overdensity, bool temperature = true, int type = 0,
+                         const QString &kind = u"particles"_s)
+{
+    QJsonObject derived{ { u"n_h"_s, u"n_H = X_H rho / m_p"_s },
+                         { u"sound_speed"_s, u"c_s"_s } };
+    if (temperature)
+        derived.insert(u"temperature"_s, u"from U and NE"_s);
+    if (overdensity)
+        derived.insert(u"overdensity"_s, u"rho / <rho_b>"_s);
+    return QJsonObject{ { u"type"_s, type },
+                        { u"name"_s, u"gas"_s },
+                        { u"catalogue_kind"_s, kind },
+                        { u"columns"_s, QJsonArray{ u"x"_s, u"mass"_s, u"rho"_s, u"n_h"_s } },
+                        { u"derived"_s, derived } };
+}
+
+}   // namespace
+
+void TestParticleProfiles::theGasPresetRequestIsTheOneThePhaseRouteDocuments()
+{
+    QJsonObject body;
+    profiles::addPhaseFields(body, profiles::gasPhaseRequest(u"d9"_s, false));
+    const QJsonObject x = body.value(u"x"_s).toObject();
+    const QJsonObject y = body.value(u"y"_s).toObject();
+    QCOMPARE(x.value(u"field"_s).toString(), u"n_h"_s);
+    QCOMPARE(x.value(u"scale"_s).toString(), u"log"_s);
+    QCOMPARE(y.value(u"field"_s).toString(), u"temperature"_s);
+    QCOMPARE(y.value(u"scale"_s).toString(), u"log"_s);
+    QCOMPARE(body.value(u"weight_field"_s).toString(), u"mass"_s);
+    QCOMPARE(body.value(u"contour_fractions"_s).toArray(), (QJsonArray{ 0.5, 0.9, 0.99 }));
+    // No export unless asked, and then both files under the name given.
+    QVERIFY(!body.contains(u"export_formats"_s));
+    QVERIFY(!body.contains(u"centre"_s));
+
+    profiles::PhaseRequest req = profiles::gasPhaseRequest(u"d9"_s, true);
+    QCOMPARE(req.x.field, u"overdensity"_s);
+    req.exportFormats = { u"fits"_s, u"csv"_s };
+    req.exportBasename = u" snap_010_phase "_s;
+    req.contourFractions.clear();
+    body = {};
+    profiles::addPhaseFields(body, req);
+    QCOMPARE(body.value(u"x"_s).toObject().value(u"field"_s).toString(), u"overdensity"_s);
+    QCOMPARE(body.value(u"export_formats"_s).toArray(), (QJsonArray{ u"fits"_s, u"csv"_s }));
+    QCOMPARE(body.value(u"export_basename"_s).toString(), u"snap_010_phase"_s);
+    QVERIFY(body.contains(u"contour_fractions"_s));
+    QVERIFY(body.value(u"contour_fractions"_s).toArray().isEmpty());   // none, not the default
+}
+
+void TestParticleProfiles::aSaveAsksAgainForOnlyTheFileItNeeds()
+{
+    // The gas preset asks for no export by default: nothing piles up in the
+    // Workspace Exports until a Save needs a file.
+    const profiles::PhaseRequest shown = profiles::gasPhaseRequest(u"d9"_s, false);
+    QJsonObject plain;
+    profiles::addPhaseFields(plain, shown);
+    QVERIFY(!plain.contains(u"export_formats"_s));
+
+    // The Save FITS request is the diagram on show, with that one export.
+    const profiles::PhaseRequest again = profiles::phaseRequestForExport(shown, u"fits"_s);
+    QJsonObject body;
+    profiles::addPhaseFields(body, again);
+    QCOMPARE(body.value(u"export_formats"_s).toArray(), (QJsonArray{ u"fits"_s }));
+    for (const char *key : { "x", "y", "weight_field", "contour_fractions" })
+        QCOMPARE(body.value(QLatin1String(key)), plain.value(QLatin1String(key)));
+    QVERIFY(shown.exportFormats.isEmpty());   // the shown request is not touched
+}
+
+void TestParticleProfiles::aDownloadNeverReplacesAFileUnlessItCompletes()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(u"keep.fits"_s);
+    const auto write = [&path](const QByteArray &bytes) {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(bytes);
+    };
+    const auto content = [&path]() {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    MockBackend backend([](const Request &r) -> Reply {
+        if (r.method == "GET" && r.path.startsWith("/v1/exports/download?filename=ok"))
+            return { 200, QJsonObject{ { u"new"_s, true } } };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    const QString url = backend.url();
+    struct Done
+    {
+        bool ok{ false };
+        QString error;   // what follow() fills in when the call never returns
+    };
+    const auto download = [&](const QString &name, const std::atomic_bool *abort) {
+        return follow<Done>([url, name, path, abort]() {
+            Done done;
+            done.ok = BackendClient(url).downloadExport(name, path, done.error, abort);
+            return done;
+        });
+    };
+
+    write("original");
+    QVERIFY(!download(u"missing"_s, nullptr).ok);   // the backend refuses
+    QCOMPARE(content(), QByteArray("original"));
+    const std::atomic_bool cancelled{ true };
+    QVERIFY(!download(u"ok"_s, &cancelled).ok);   // cancelled: not touched
+    QCOMPARE(content(), QByteArray("original"));
+    const Done done = download(u"ok"_s, nullptr);
+    QVERIFY2(done.ok, qPrintable(done.error));
+    QVERIFY(content().contains("\"new\""));
+    QCOMPARE(QDir(dir.path()).entryList(QDir::Files).size(), 1);   // no temporary left over
+}
+
+void TestParticleProfiles::aPhaseAnswerCarriesContoursUnitsAndExports()
+{
+    QJsonObject answer = phaseAnswer();
+    QJsonObject diagram = answer.value(u"diagram"_s).toObject();
+    diagram.insert(u"contours"_s,
+                   QJsonArray{ QJsonObject{ { u"fraction"_s, 0.5 }, { u"level"_s, 3.0 },
+                                            { u"bins"_s, 1 }, { u"enclosed_weight"_s, 3.0 },
+                                            { u"enclosed_fraction"_s, 0.375 } },
+                               QJsonObject{ { u"fraction"_s, 0.9 }, { u"level"_s, 1.0 },
+                                            { u"bins"_s, 4 }, { u"enclosed_weight"_s, 7.0 },
+                                            { u"enclosed_fraction"_s, 0.875 } } });
+    answer.insert(u"diagram"_s, diagram);
+    QJsonObject units = answer.value(u"units"_s).toObject();
+    units.insert(u"x"_s, u"cm^-3 physical"_s);
+    units.insert(u"weight_physical"_s,
+                 QJsonObject{ { u"factor"_s, 1e10 }, { u"unit"_s, u"Msun"_s } });
+    answer.insert(u"units"_s, units);
+    answer.insert(u"provenance"_s,
+                  QJsonObject{ { u"conversions"_s,
+                                 QJsonObject{ { u"hubble_param"_s, 0.6774 },
+                                              { u"scale_factor"_s, 0.25 },
+                                              { u"redshift"_s, 3.0 },
+                                              { u"hydrogen_mass_fraction"_s, 0.76 },
+                                              { u"omega_baryon"_s, 0.0486 } } } });
+    answer.insert(u"exports"_s,
+                  QJsonArray{ QJsonObject{ { u"format"_s, u"fits"_s },
+                                           { u"workspace_filename"_s, u"snap_phase.fits"_s },
+                                           { u"size"_s, 20160 } },
+                              QJsonObject{ { u"format"_s, u"csv"_s },
+                                           { u"workspace_filename"_s, u"snap_phase.csv"_s },
+                                           { u"size"_s, 900 } } });
+    profiles::PhaseResult r = profiles::parsePhase(answer);
+    QVERIFY2(r.valid, qPrintable(r.error));
+    QCOMPARE(r.contours.size(), 2);
+    QCOMPARE(r.contours[0].fraction, 0.5);
+    QCOMPARE(r.contours[1].level, 1.0);
+    QCOMPARE(r.contours[1].bins, 4);
+    QCOMPARE(r.weightFactor, 1e10);
+    QCOMPARE(r.weightPhysicalUnit, u"Msun"_s);
+    QVERIFY(r.exportOf(u"fits"_s).has_value());
+    QCOMPARE(r.exportOf(u"fits"_s)->filename, u"snap_phase.fits"_s);
+    QCOMPARE(r.exportOf(u"csv"_s)->size, 900);
+    QVERIFY(!r.exportOf(u"pdf"_s).has_value());
+    // A copy: the result's list may be replaced while a caller still holds it.
+    const std::optional<profiles::PhaseExport> held = r.exportOf(u"fits"_s);
+    r.exports.clear();
+    QCOMPARE(held->filename, u"snap_phase.fits"_s);
+
+    // The totals are in the unit the colour bar shows.
+    const QString closure = profiles::closureText(r, true);
+    QVERIFY(closure.contains(u"8e+10 binned"_s));
+    QVERIFY(closure.contains(u"[Msun]"_s));
+
+    // The figure's wording: M_sun per bin, units with their qualifier, h and a.
+    QCOMPARE(profiles::colourBarTitle(r, u"mass"_s), u"log10 Σ mass per bin [M☉]"_s);
+    QCOMPARE(profiles::phaseAxisTitle(u"n_h"_s, r.xUnit), u"n_H [cm⁻³, physical]"_s);
+    QCOMPARE(profiles::phaseAxisTitle(u"temperature"_s, u"K"_s), u"temperature [K]"_s);
+    QCOMPARE(profiles::phaseAxisTitle(u"overdensity"_s, u"dimensionless"_s), u"ρ / ⟨ρ_b⟩"_s);
+    QCOMPARE(profiles::conversionNote(r.provenance),
+             u"physical units, h = 0.6774, a = 0.25 (z = 3); X_H = 0.76, Ω_b = 0.0486"_s);
+    QCOMPARE(profiles::contourLabel(r.contours[0], u"mass"_s), u"50 % of the mass"_s);
+    QCOMPARE(profiles::contourLabel(r.contours[1], u"temperature"_s),
+             u"90 % of Σ temperature"_s);
+
+    // Without a mass weight (null) the stored values stand, and no note is made up.
+    units.insert(u"weight_physical"_s, QJsonValue::Null);
+    answer.insert(u"units"_s, units);
+    answer.insert(u"provenance"_s, QJsonObject{ { u"dataset"_s, u"x"_s } });
+    answer.remove(u"exports"_s);
+    const profiles::PhaseResult plain = profiles::parsePhase(answer);
+    QCOMPARE(plain.weightFactor, 1.0);
+    QVERIFY(plain.weightPhysicalUnit.isEmpty());
+    QVERIFY(plain.exports.isEmpty());
+    QVERIFY(profiles::conversionNote(plain.provenance).isEmpty());
+    QCOMPARE(profiles::colourBarTitle(plain, u"mass"_s),
+             u"log10 Σ mass per bin [1e10 M☉/h]"_s);
+    QCOMPARE(profiles::colourBarTitle(plain, QString()), u"log10 particle count per bin"_s);
+}
+
+void TestParticleProfiles::theGasPresetIsOfferedForGasOnly()
+{
+    // Gas with every column: n_H, and the overdensity when the snapshot gives Omega_b.
+    const profiles::GasPhasePreset full =
+            profiles::gasPhasePreset(u"gadget"_s, gasComponent(true));
+    QVERIFY(full.available);
+    QVERIFY(full.overdensityAvailable);
+    QVERIFY(full.overdensityReason.isEmpty());
+
+    const profiles::GasPhasePreset noOmega =
+            profiles::gasPhasePreset(u"gadget"_s, gasComponent(false));
+    QVERIFY(noOmega.available);
+    QVERIFY(!noOmega.overdensityAvailable);
+    QVERIFY(noOmega.overdensityReason.contains(u"OmegaBaryon"_s));
+
+    // Not gas: dark matter, a SubFind catalogue (its type 0 is FoF groups), another
+    // format, a table the backend did not describe.
+    const QList<profiles::GasPhasePreset> notGas{
+        profiles::gasPhasePreset(u"gadget"_s, gasComponent(true, true, 1)),
+        profiles::gasPhasePreset(u"gadget"_s, gasComponent(true, true, 0, u"subfind"_s)),
+        profiles::gasPhasePreset(u"csv"_s, gasComponent(true)),
+        profiles::gasPhasePreset(u"gadget"_s, QJsonObject{})
+    };
+    for (const profiles::GasPhasePreset &p : notGas) {
+        QVERIFY(!p.available);
+        QVERIFY(p.unavailableReason.contains(u"gas"_s));
+    }
+    // Gas without an internal energy has no temperature: the reason names it.
+    const profiles::GasPhasePreset cold =
+            profiles::gasPhasePreset(u"gadget"_s, gasComponent(true, false));
+    QVERIFY(!cold.available);
+    QVERIFY(cold.unavailableReason.contains(u"temperature"_s));
+}
+
+void TestParticleProfiles::aContourOutlinesTheBinsAtOrAboveItsLevel()
+{
+    // One bright bin in the middle: a square of four sides, closed.
+    QVector<QVector<double>> w(3, QVector<double>(3, 0.0));
+    w[1][1] = 5.0;
+    QVector<QVector<QPointF>> paths = profiles::contourPaths(w, 5.0);
+    QCOMPARE(paths.size(), 1);
+    QCOMPARE(paths[0].size(), 5);
+    QCOMPARE(paths[0].first(), paths[0].last());
+    for (const QPointF &p : paths[0])
+        QVERIFY(p.x() == 1.0 || p.x() == 2.0);
+    // A bin on the level is inside (ties are taken together, as the backend does);
+    // two bins touching at a corner give eight sides in all.
+    w[0][0] = 5.0;
+    int segments = 0;
+    for (const QVector<QPointF> &p : profiles::contourPaths(w, 5.0))
+        segments += int(p.size()) - 1;
+    QCOMPARE(segments, 8);
+    // A block of four: one outline of eight sides.
+    QVector<QVector<double>> block(4, QVector<double>(4, 0.0));
+    block[1][1] = block[1][2] = block[2][1] = block[2][2] = 2.0;
+    paths = profiles::contourPaths(block, 1.0);
+    QCOMPARE(paths.size(), 1);
+    QCOMPARE(paths[0].size(), 9);
+    // The level above every bin, or no level at all: nothing to draw.
+    QVERIFY(profiles::contourPaths(block, 3.0).isEmpty());
+    QVERIFY(profiles::contourPaths(block, kNaNForTests()).isEmpty());
+    QVERIFY(profiles::contourPaths({}, 1.0).isEmpty());
+}
+
 // ── Smoothed slices and cubes (issue #599) ──────────────────────────────────
 
 void TestParticleProfiles::aSmoothedSliceRunsAsATaskAndNamesItsFile()

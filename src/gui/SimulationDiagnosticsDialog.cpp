@@ -2,6 +2,7 @@
 
 #include "CatalogueSelectionState.h"
 #include "app/BackendTaskFollow.h"
+#include "app/TaskQuitDrain.h"
 
 #include "qcustomplot.h"
 #include "theme/VisivoTheme.h"
@@ -19,8 +20,10 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QProgressBar>
+#include <QRegularExpression>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QHeaderView>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -128,8 +131,13 @@ SimulationDiagnosticsDialog::SimulationDiagnosticsDialog(
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     m_saveCsv = buttons->addButton(u"Save CSV…"_s, QDialogButtonBox::ActionRole);
     m_savePng = buttons->addButton(u"Save PNG…"_s, QDialogButtonBox::ActionRole);
+    m_savePdf = buttons->addButton(u"Save PDF…"_s, QDialogButtonBox::ActionRole);
+    m_saveFits = buttons->addButton(u"Save FITS…"_s, QDialogButtonBox::ActionRole);
     QObject::connect(m_saveCsv, &QPushButton::clicked, this, &SimulationDiagnosticsDialog::saveCsv);
     QObject::connect(m_savePng, &QPushButton::clicked, this, &SimulationDiagnosticsDialog::savePng);
+    QObject::connect(m_savePdf, &QPushButton::clicked, this, &SimulationDiagnosticsDialog::savePdf);
+    QObject::connect(m_saveFits, &QPushButton::clicked, this,
+                     &SimulationDiagnosticsDialog::saveFits);
     QObject::connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     outer->addWidget(buttons);
     QObject::connect(m_tabs, &QTabWidget::currentChanged, this,
@@ -419,6 +427,40 @@ QWidget *SimulationDiagnosticsDialog::buildPhaseTab(const QStringList &numericFi
     for (const QString &field : numericFields)
         m_phaseWeight->addItem(field, field);
     form->addRow(u"Weight"_s, m_phaseWeight);
+    // The gas preset's own row (#594), shown by setGasPhasePreset() only.
+    m_gasRow = new QWidget(page);
+    auto *gasLayout = new QHBoxLayout(m_gasRow);
+    gasLayout->setContentsMargins(0, 0, 0, 0);
+    m_gasDensity = new QComboBox(m_gasRow);
+    gasLayout->addWidget(m_gasDensity, 1);
+    m_gasApply = new QPushButton(u"Gas ρ–T of all gas"_s, m_gasRow);
+    m_gasApply->setToolTip(u"Density against temperature, weighted by mass, both axes "
+                           u"logarithmic: sets the axes above to the preset and computes."_s);
+    gasLayout->addWidget(m_gasApply);
+    m_gasRow->setVisible(false);
+    // Label and field are hidden together: a row's label is a widget of its own.
+    m_gasLabel = new QLabel(u"Density"_s, page);
+    m_gasLabel->setVisible(false);
+    form->addRow(m_gasLabel, m_gasRow);
+    m_phaseContours = new QCheckBox(u"Contours enclosing 50, 90 and 99 % of the weight"_s, page);
+    m_phaseContours->setChecked(true);
+    m_phaseContours->setToolTip(u"The smallest set of bins holding that fraction of the binned "
+                                u"weight, outlined on the bin edges. Shown or hidden without "
+                                u"computing again."_s);
+    QObject::connect(m_phaseContours, &QCheckBox::toggled, this, [this]() {
+        if (m_hasPhase)
+            this->drawPhase();
+    });
+    form->addRow(m_phaseContours);
+    m_phaseExport = new QCheckBox(u"Also write the histogram as FITS and CSV in the backend's "
+                                  u"Workspace Exports"_s,
+                                  page);
+    m_phaseExport->setToolTip(u"Off by default: every run would add another pair of files. "
+                              u"Ticked, the files are written in the same pass and Save FITS… "
+                              u"and Save CSV… copy them to a file here. Not ticked, Save FITS… "
+                              u"asks the backend for the FITS once, when you save, and Save "
+                              u"CSV… writes the table of the diagram on show."_s);
+    form->addRow(m_phaseExport);
     auto *note = new QLabel(u"radius, radial_velocity and the radial Mach number are measured "
                             u"from the centre chosen in the Radial profile tab. Values ≤ 0 on a log axis are dropped "
                             u"and counted."_s,
@@ -440,6 +482,65 @@ void SimulationDiagnosticsDialog::setCentreSources(PointSource pickedPoint,
     m_pickedPoint = std::move(pickedPoint);
     m_subfindTarget = std::move(subfindTarget);
     this->updateCentreControls();
+}
+
+void SimulationDiagnosticsDialog::setGasPhasePreset(const profiles::GasPhasePreset &preset,
+                                                    const QString &snapshotName)
+{
+    m_snapshotName = snapshotName;
+    this->setWindowTitle(u"Phase diagram of all gas: %1"_s.arg(snapshotName));
+    m_population->setText(
+            u"Population: all the gas particles of %1, read from the snapshot's files"_s.arg(
+                    snapshotName));
+    m_gasDensity->addItem(u"n_H, hydrogen number density [cm⁻³, physical]"_s, u"n_h"_s);
+    m_gasDensity->addItem(u"Overdensity ρ / ⟨ρ_b⟩"_s, u"overdensity"_s);
+    if (!preset.overdensityAvailable) {
+        // Greyed, with the reason in the entry itself and in its tooltip.
+        m_gasDensity->setItemText(1, u"Overdensity ρ / ⟨ρ_b⟩ (not available: Ω_b not stated)"_s);
+        if (auto *model = qobject_cast<QStandardItemModel *>(m_gasDensity->model())) {
+            if (QStandardItem *item = model->item(1)) {
+                item->setEnabled(false);
+                item->setToolTip(preset.overdensityReason);
+            }
+        }
+        m_gasDensity->setToolTip(preset.overdensityReason);
+    }
+    m_gasLabel->setVisible(true);
+    m_gasRow->setVisible(true);
+    m_tabs->setCurrentIndex(2);
+    QObject::connect(m_gasApply, &QPushButton::clicked, this,
+                     &SimulationDiagnosticsDialog::applyGasPhasePreset);
+    // A change of density, not a pick of the one already chosen: no run for nothing.
+    QObject::connect(m_gasDensity, &QComboBox::currentIndexChanged, this,
+                     [this](int) { this->applyGasPhasePreset(); });
+    this->applyGasPhasePreset();
+}
+
+void SimulationDiagnosticsDialog::applyGasPhasePreset()
+{
+    const bool overdensity = m_gasDensity->currentData().toString() == u"overdensity"_s;
+    const profiles::PhaseRequest preset = profiles::gasPhaseRequest(m_datasetId, overdensity);
+    // Each name is an entry of the pickers when the table has the column.
+    const auto select = [](QComboBox *box, const QString &field) {
+        int at = box->findData(field);
+        if (at < 0)
+            at = box->findText(field);
+        if (at < 0)
+            return false;
+        box->setCurrentIndex(at);
+        return true;
+    };
+    if (!select(m_phaseX, preset.x.field) || !select(m_phaseY, preset.y.field)
+        || !select(m_phaseWeight, preset.weightField)) {
+        m_phaseSummary->setText(u"This table lacks a column the gas preset needs (%1, %2, %3)."_s
+                                        .arg(preset.x.field, preset.y.field, preset.weightField));
+        return;
+    }
+    m_phaseXLog->setChecked(preset.x.log);
+    m_phaseYLog->setChecked(preset.y.log);
+    m_phaseXBins->setValue(preset.x.bins);
+    m_phaseYBins->setValue(preset.y.bins);
+    this->runKind(Kind::Phase);
 }
 
 void SimulationDiagnosticsDialog::changeEvent(QEvent *event)
@@ -527,6 +628,28 @@ SimulationDiagnosticsDialog::~SimulationDiagnosticsDialog()
     // and frees its thread.
     if (m_control)
         m_control->requestAbort();
+    // A temporary dataset (the Data Hub's ρ–T) goes with its dialog, but only
+    // after the worker still using it has returned.
+    if (m_ownsDataset)
+        closeDatasetInBackground(m_backendUrl, m_backendToken, m_sessionId, m_datasetId,
+                                 m_future);
+}
+
+void SimulationDiagnosticsDialog::closeDatasetInBackground(const QString &backendUrl,
+                                                           const QString &backendToken,
+                                                           const QString &sessionId,
+                                                           const QString &datasetId,
+                                                           QFuture<void> after)
+{
+    if (datasetId.isEmpty() || visivo::TaskQuitDrain::instance().quitting())
+        return;
+    (void)QtConcurrent::run([backendUrl, backendToken, sessionId, datasetId, after]() mutable {
+        after.waitForFinished();
+        BackendClient client(backendUrl, backendToken);
+        client.setSessionId(sessionId);
+        QString error;
+        client.closeDataset(datasetId, error);
+    });
 }
 
 SimulationDiagnosticsDialog::Kind SimulationDiagnosticsDialog::currentKind() const
@@ -632,6 +755,7 @@ void SimulationDiagnosticsDialog::clearResult(Kind kind)
         break;
     case Kind::Phase:
         m_hasPhase = false;
+        ++m_phaseGeneration;
         break;
     case Kind::Totals:
         m_hasTotals = false;
@@ -670,6 +794,23 @@ void SimulationDiagnosticsDialog::updateSaveButtons()
         m_saveCsv->setEnabled(has);
     if (m_savePng)
         m_savePng->setEnabled(has && kind != Kind::Totals);
+    if (m_savePdf)
+        m_savePdf->setEnabled(has && kind != Kind::Totals);
+    // The FITS is the file the run wrote, or one the backend writes now by
+    // computing the diagram on show again (not while another run is out).
+    if (m_saveFits) {
+        const bool written = m_hasPhase && m_phase.exportOf(u"fits"_s).has_value();
+        m_saveFits->setEnabled(kind == Kind::Phase && m_hasPhase && !m_running);
+        m_saveFits->setVisible(kind == Kind::Phase);
+        m_saveFits->setToolTip(
+                written ? u"Copy the histogram the backend wrote as FITS (mass per bin, a WCS "
+                          u"per axis, the exact bin edges, the snapshot's provenance) to a "
+                          u"file."_s
+                        : u"Compute this diagram again on the backend with a FITS export (mass "
+                          u"per bin, a WCS per axis, the exact bin edges, the snapshot's "
+                          u"provenance), kept in its Workspace Exports, and copy it to a "
+                          u"file. Asked once: a second Save copies the same file."_s);
+    }
 }
 
 void SimulationDiagnosticsDialog::run()
@@ -739,6 +880,8 @@ std::optional<SimulationDiagnosticsDialog::Job> SimulationDiagnosticsDialog::bui
     phase.x = { m_phaseX->currentData().toString(), m_phaseXLog->isChecked(), m_phaseXBins->value() };
     phase.y = { m_phaseY->currentData().toString(), m_phaseYLog->isChecked(), m_phaseYBins->value() };
     phase.weightField = m_phaseWeight->currentData().toString();
+    if (m_phaseExport->isChecked())
+        phase.exportFormats = { u"fits"_s, u"csv"_s };
     if (profiles::needsCentre(phase.x.field) || profiles::needsCentre(phase.y.field)) {
         QString why;
         const auto centre = this->chosenCentre(&why);
@@ -768,12 +911,16 @@ void SimulationDiagnosticsDialog::start(const Job &job)
         if (m_control)
             m_control->requestAbort();
         ++m_runId;   // the old answer is not this one
-        if (m_running && m_runningKind != job.kind)
+        if (m_running && m_runningExportOnly)
+            this->setPhaseSummary();   // the diagram stays; only the save was dropped
+        else if (m_running && m_runningKind != job.kind)
             summaryOf(m_runningKind)->setText(u"Stopped: another computation was started."_s);
         m_rerunQueued = true;
         m_queuedJob = job;
         m_running = true;
         m_runningKind = job.kind;
+        m_runningExportOnly = !job.exportPath.isEmpty();
+        this->updateSaveButtons();
         m_run->setEnabled(false);
         m_progress->setRange(0, 0);
         m_progress->setVisible(true);
@@ -786,7 +933,9 @@ void SimulationDiagnosticsDialog::start(const Job &job)
     const quint64 runId = ++m_runId;
     m_running = true;
     m_runningKind = job.kind;
+    m_runningExportOnly = !job.exportPath.isEmpty();
     m_inFlight = true;
+    this->updateSaveButtons();
     m_control = std::make_shared<visivo::BackendTaskControl>();
     m_run->setEnabled(false);
     m_progress->setRange(0, 0);
@@ -794,14 +943,20 @@ void SimulationDiagnosticsDialog::start(const Job &job)
     m_cancel->setVisible(true);
     m_elapsed.start();
     m_tick->start();
-    summaryOf(job.kind)->setText(u"Computing over the complete selected population…"_s);
+    summaryOf(job.kind)->setText(
+            m_runningExportOnly ? u"Computing the diagram again to write its FITS…"_s
+                                : u"Computing over the complete selected population…"_s);
     auto *watcher = new QFutureWatcher<Outcome>(this);
     QObject::connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, runId]() {
         watcher->deleteLater();
         m_inFlight = false;
         if (runId == m_runId) {
+            const Outcome outcome = watcher->result();
             this->finishRun();
-            this->present(watcher->result());
+            if (outcome.exportOnly)
+                this->finishExportRun(outcome);
+            else
+                this->present(outcome);
         } else if (!m_rerunQueued) {
             m_run->setEnabled(true);   // cancelled: free to compute again
         }
@@ -810,14 +965,15 @@ void SimulationDiagnosticsDialog::start(const Job &job)
             this->start(m_queuedJob);
         }
     });
-    watcher->setFuture(QtConcurrent::run([url = m_backendUrl, token = m_backendToken,
-                                          session = m_sessionId, dataset = m_datasetId, job,
-                                          control = m_control]() {
+    m_future = QtConcurrent::run([url = m_backendUrl, token = m_backendToken,
+                                  session = m_sessionId, dataset = m_datasetId, job,
+                                  control = m_control]() {
         BackendClient client(url, token);
         client.setSessionId(session);
         Outcome outcome;
         outcome.kind = job.kind;
         outcome.phaseAsked = job.phase;
+        outcome.phaseFilters = job.filters;
         if (job.kind == Kind::Histogram)
             outcome.histogram =
                     client.catalogueDiagnosticsFollowingTask(job.histogram, control.get());
@@ -830,8 +986,36 @@ void SimulationDiagnosticsDialog::start(const Job &job)
         else
             outcome.phase = client.cataloguePhaseDiagramFollowingTask(job.phase, job.filters,
                                                                       control.get());
+        if (!job.exportPath.isEmpty()) {
+            // A Save FITS: the file the backend wrote with this pass goes to
+            // the path chosen, on this same worker.
+            outcome.exportOnly = true;
+            outcome.exportFor = job.exportFor;
+            outcome.exportPath = job.exportPath;
+            if (outcome.phase.cancelled || control->aborted()) {
+                outcome.phase.cancelled = true;
+            } else if (!outcome.phase.valid) {
+                outcome.exportError = outcome.phase.error;
+            } else if (const auto fits = outcome.phase.exportOf(u"fits"_s)) {
+                QString error;
+                // Written whole or not at all: a cancel, here or during the
+                // copy, leaves a file already at the path as it was.
+                if (!client.downloadExport(fits->filename, job.exportPath, error,
+                                           &control->abortRequested)) {
+                    if (control->aborted())
+                        outcome.phase.cancelled = true;
+                    else
+                        outcome.exportError = error.isEmpty()
+                                ? u"The file could not be copied from the backend."_s
+                                : error;
+                }
+            } else {
+                outcome.exportError = u"The backend wrote no FITS."_s;
+            }
+        }
         return outcome;
-    }));
+    });
+    watcher->setFuture(m_future);
 }
 
 void SimulationDiagnosticsDialog::finishRun()
@@ -842,6 +1026,7 @@ void SimulationDiagnosticsDialog::finishRun()
     m_cancel->setVisible(false);
     // Enabled again once the worker of a cancelled run has returned.
     m_run->setEnabled(!m_inFlight);
+    this->updateSaveButtons();
 }
 
 void SimulationDiagnosticsDialog::cancel()
@@ -853,7 +1038,13 @@ void SimulationDiagnosticsDialog::cancel()
     ++m_runId;                       // and its answer, if one comes, is ignored
     m_rerunQueued = false;
     const Kind kind = m_runningKind;
+    const bool exportOnly = m_runningExportOnly;
     this->finishRun();
+    if (exportOnly) {
+        // Only the save is given up: the diagram on show is still the answer.
+        this->setPhaseSummary(u"Cancelled: the FITS was not written."_s);
+        return;
+    }
     this->clearResult(kind);
     summaryOf(kind)->setText(u"Cancelled."_s);
 }
@@ -868,8 +1059,10 @@ void SimulationDiagnosticsDialog::present(const Outcome &outcome)
         this->presentProfile(outcome.profile);
         break;
     case Kind::Phase:
-        if (outcome.phase.valid)
+        if (outcome.phase.valid) {
             m_phaseAsked = outcome.phaseAsked;
+            m_phaseAskedFilters = outcome.phaseFilters;
+        }
         this->presentPhase(outcome.phase);
         break;
     case Kind::Totals:
@@ -1160,12 +1353,23 @@ void SimulationDiagnosticsDialog::presentPhase(const profiles::PhaseResult &resu
     }
     m_phase = result;
     m_hasPhase = true;
-    QString text = profiles::closureText(result, !m_phaseAsked.weightField.isEmpty());
+    ++m_phaseGeneration;
+    m_phaseClosure = profiles::closureText(result, !m_phaseAsked.weightField.isEmpty());
     if (profiles::closureGap(result) != 0)
-        text += u" The totals do not close: %L1 rows unaccounted for."_s.arg(
+        m_phaseClosure += u" The totals do not close: %L1 rows unaccounted for."_s.arg(
                 profiles::closureGap(result));
-    m_phaseSummary->setText(text);
+    this->setPhaseSummary();
+    this->drawPhase();
+}
 
+void SimulationDiagnosticsDialog::setPhaseSummary(const QString &extra)
+{
+    m_phaseSummary->setText(extra.isEmpty() ? m_phaseClosure : m_phaseClosure + u" "_s + extra);
+}
+
+void SimulationDiagnosticsDialog::drawPhase()
+{
+    const profiles::PhaseResult &result = m_phase;
     QCustomPlot *plot = m_phasePlot;
     plot->clearPlottables();
     plot->clearItems();
@@ -1178,7 +1382,7 @@ void SimulationDiagnosticsDialog::presentPhase(const profiles::PhaseResult &resu
     const bool xLog = m_phaseAsked.x.log;
     const bool yLog = m_phaseAsked.y.log;
     // On a log axis the edges are uniform in log10: the map is drawn there
-    // and the axis says so. The range is that of the cell centres.
+    // and the axis says so. The map's range is that of the cell centres.
     const auto coord = [](double v, bool log) { return log ? std::log10(v) : v; };
     const auto centre = [&coord](const QVector<double> &edges, qsizetype i, bool log) {
         return 0.5 * (coord(edges[i], log) + coord(edges[i + 1], log));
@@ -1188,12 +1392,14 @@ void SimulationDiagnosticsDialog::presentPhase(const profiles::PhaseResult &resu
     map->data()->setRange(QCPRange(centre(result.xEdges, 0, xLog), centre(result.xEdges, nx - 1, xLog)),
                           QCPRange(centre(result.yEdges, 0, yLog), centre(result.yEdges, ny - 1, yLog)));
     // Phase diagrams span decades: shown as log10 of the weight (or count),
-    // with empty bins blank.
+    // with empty bins blank. A mass is in M_sun per bin when the backend gives
+    // the factor to it (the stored unit is a code one).
     const bool weighted = !m_phaseAsked.weightField.isEmpty();
     const auto &values = weighted ? result.weights : result.counts;
+    const double factor = weighted ? result.weightFactor : 1.0;
     for (qsizetype i = 0; i < nx; ++i)
         for (qsizetype j = 0; j < ny; ++j) {
-            const double v = values[i][j];
+            const double v = values[i][j] * factor;
             map->data()->setCell(int(i), int(j), v > 0.0 ? std::log10(v) : kNaN);
         }
     map->setInterpolate(false);
@@ -1203,25 +1409,77 @@ void SimulationDiagnosticsDialog::presentPhase(const profiles::PhaseResult &resu
     map->setColorScale(scale);
     map->setGradient(QCPColorGradient::gpThermal);
     map->rescaleDataRange(true);
-    scale->axis()->setLabel(weighted
-                                    ? u"log10 Σ %1%2"_s.arg(
-                                              m_phaseAsked.weightField,
-                                              result.weightUnit.isEmpty()
-                                                      ? QString()
-                                                      : u" [%1]"_s.arg(result.weightUnit))
-                                    : u"log10 particle count"_s);
+    scale->axis()->setLabel(profiles::colourBarTitle(result, m_phaseAsked.weightField));
     m_phaseMargins = new QCPMarginGroup(plot);
     rect->setMarginGroup(QCP::msBottom | QCP::msTop, m_phaseMargins);
     scale->setMarginGroup(QCP::msBottom | QCP::msTop, m_phaseMargins);
-    const QString xField = m_phaseAsked.x.field;
-    const QString yField = m_phaseAsked.y.field;
     rect->axis(QCPAxis::atBottom)->setLabel(
             (xLog ? u"log10 "_s : QString())
-            + profiles::axisTitle(profiles::derivedLabel(xField), result.xUnit));
+            + profiles::phaseAxisTitle(m_phaseAsked.x.field, result.xUnit));
     rect->axis(QCPAxis::atLeft)->setLabel(
             (yLog ? u"log10 "_s : QString())
-            + profiles::axisTitle(profiles::derivedLabel(yField), result.yUnit));
-    map->rescaleAxes();
+            + profiles::phaseAxisTitle(m_phaseAsked.y.field, result.yUnit));
+    // The whole of the first and last bins, not the half the centres span.
+    rect->axis(QCPAxis::atBottom)->setRange(coord(result.xEdges.first(), xLog),
+                                            coord(result.xEdges.last(), xLog));
+    rect->axis(QCPAxis::atLeft)->setRange(coord(result.yEdges.first(), yLog),
+                                          coord(result.yEdges.last(), yLog));
+
+    // Text over the map, kept by every export of the figure: the h and a the
+    // conversions used, and what each contour outlines.
+    const auto caption = [plot, rect](const QString &text, Qt::Alignment align, double x, double y,
+                                      const QColor &ink, const QColor &back) {
+        auto *item = new QCPItemText(plot);
+        item->setClipAxisRect(rect);
+        item->setClipToAxisRect(true);   // a long caption stops at the map, not the colour bar
+        item->position->setType(QCPItemPosition::ptAxisRectRatio);
+        item->position->setAxisRect(rect);
+        item->setPositionAlignment(align);
+        item->position->setCoords(x, y);
+        item->setText(text);
+        item->setColor(ink);
+        item->setBrush(QBrush(back));
+        item->setPadding(QMargins(4, 2, 4, 2));
+        QFont font = item->font();
+        font.setPointSizeF(std::max(7.0, font.pointSizeF() - 1.0));
+        item->setFont(font);
+    };
+    const QString note = profiles::conversionNote(result.provenance);
+    if (!note.isEmpty())
+        caption(note, Qt::AlignLeft | Qt::AlignTop, 0.01, 0.01, QColor(20, 20, 20),
+                QColor(255, 255, 255, 215));
+    // Contours are of the weights (the level is in their unit), so of a weighted map.
+    if (weighted && m_phaseContours->isChecked()) {
+        static const QColor inks[] = { QColor(0, 229, 255), QColor(118, 255, 3),
+                                       QColor(255, 64, 255) };
+        // The unit the colour bar names: physical when the backend gives the factor.
+        const QString unit = profiles::unitDisplay(
+                result.weightPhysicalUnit.isEmpty() ? result.weightUnit : result.weightPhysicalUnit);
+        int k = 0;
+        for (const profiles::PhaseContour &c : result.contours) {
+            const QColor ink = inks[k % 3];
+            // On the edges of the outlined bins.
+            for (const QVector<QPointF> &path : profiles::contourPaths(result.weights, c.level)) {
+                QVector<double> xs, ys;
+                for (const QPointF &p : path) {
+                    xs << coord(result.xEdges.value(int(p.x())), xLog);
+                    ys << coord(result.yEdges.value(int(p.y())), yLog);
+                }
+                auto *curve = new QCPCurve(rect->axis(QCPAxis::atBottom),
+                                           rect->axis(QCPAxis::atLeft));
+                curve->removeFromLegend();
+                curve->setData(xs, ys);
+                curve->setPen(QPen(ink, 1.6));
+            }
+            const QString label = u"%1: bins ≥ %2%3"_s.arg(
+                    profiles::contourLabel(c, m_phaseAsked.weightField),
+                    QString::number(c.level * factor, 'g', 3),
+                    unit.isEmpty() ? QString() : u" "_s + unit);
+            caption(label, Qt::AlignRight | Qt::AlignTop, 0.99, 0.01 + 0.07 * k, ink,
+                    QColor(20, 20, 20, 190));
+            ++k;
+        }
+    }
     plot->replot();
 }
 
@@ -1277,11 +1535,129 @@ void SimulationDiagnosticsDialog::savePng()
         return;   // a table: Save CSV
     const QString name = kind == Kind::Histogram ? u"selection-diagnostics.png"_s
             : kind == Kind::Profile             ? u"profile.png"_s
-                                                : u"phase-diagram.png"_s;
+                                                : this->defaultFigureName(u"png"_s);
     const QString path = QFileDialog::getSaveFileName(this, u"Save diagnostics plot"_s, name,
                                                       u"PNG image (*.png)"_s);
     if (!path.isEmpty() && plotOf(kind))
         plotOf(kind)->savePng(path, 1600, 1000, 1.0, -1);
+}
+
+QString SimulationDiagnosticsDialog::defaultFigureName(const QString &suffix) const
+{
+    // The preset's figure is named for the snapshot and the axes it shows.
+    if (!m_snapshotName.isEmpty() && m_hasPhase) {
+        QString stem = u"%1_phase_%2_%3"_s.arg(m_snapshotName, m_phaseAsked.x.field,
+                                                m_phaseAsked.y.field);
+        stem.replace(QRegularExpression(u"[^A-Za-z0-9._-]+"_s), u"_"_s);
+        return stem + u"."_s + suffix;
+    }
+    return u"phase-diagram."_s + suffix;
+}
+
+void SimulationDiagnosticsDialog::savePdf()
+{
+    const Kind kind = currentKind();
+    if (!plotOf(kind))
+        return;   // a table: Save CSV
+    const QString name = kind == Kind::Histogram ? u"selection-diagnostics.pdf"_s
+            : kind == Kind::Profile             ? u"profile.pdf"_s
+                                                : this->defaultFigureName(u"pdf"_s);
+    const QString path = QFileDialog::getSaveFileName(this, u"Save diagnostics plot"_s, name,
+                                                      u"PDF document (*.pdf)"_s);
+    // The plot is looked up again: the picker is modal, and a run can have
+    // redrawn the diagram meanwhile.
+    QCustomPlot *plot = plotOf(kind);
+    if (path.isEmpty() || !plot)
+        return;
+    // Vectors: the axes, text and contours stay sharp at any size.
+    if (!plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
+                       this->windowTitle()))
+        QMessageBox::warning(this, u"Save diagnostics"_s,
+                             u"The PDF could not be written to %1."_s.arg(path));
+}
+
+void SimulationDiagnosticsDialog::saveFits()
+{
+    if (!m_hasPhase || m_running)
+        return;
+    // Everything the save needs is copied before the picker: it is modal, and
+    // a result that arrives meanwhile replaces m_phase and its export list.
+    const std::optional<profiles::PhaseExport> written = m_phase.exportOf(u"fits"_s);
+    const profiles::PhaseRequest asked = m_phaseAsked;
+    const std::vector<BackendTabularFilter> filters = m_phaseAskedFilters;
+    const quint64 generation = m_phaseGeneration;
+    const QString path = QFileDialog::getSaveFileName(
+            this, u"Save the histogram as FITS"_s,
+            written ? written->filename : this->defaultFigureName(u"fits"_s),
+            u"FITS image (*.fits)"_s);
+    if (path.isEmpty())
+        return;
+    if (written) {
+        this->downloadExport(written->filename, path);
+        return;
+    }
+    // The run did not ask for the export: the same request goes out again,
+    // with a FITS export and nothing else, and the file is copied when it is
+    // written. Progress and Cancel are the run's own.
+    Job job;
+    job.kind = Kind::Phase;
+    job.filters = filters;
+    job.phase = profiles::phaseRequestForExport(asked, u"fits"_s);
+    job.exportPath = path;
+    job.exportFor = generation;
+    this->start(job);
+}
+
+void SimulationDiagnosticsDialog::finishExportRun(const Outcome &outcome)
+{
+    this->setPhaseSummary();
+    if (outcome.phase.cancelled) {
+        this->setPhaseSummary(u"Cancelled: the FITS was not written."_s);
+        return;
+    }
+    if (!outcome.exportError.isEmpty()) {
+        // After the finished handler has returned: the box runs a nested loop,
+        // and the dialog may be gone when it ends.
+        QTimer::singleShot(0, this, [this, error = outcome.exportError]() {
+            QMessageBox::warning(this, u"Save diagnostics"_s,
+                                 u"The FITS could not be saved: %1"_s.arg(error));
+        });
+        return;
+    }
+    // The diagram on show is the one asked for again: it now lists the file,
+    // so a second Save copies it instead of computing once more.
+    if (m_hasPhase && outcome.exportFor == m_phaseGeneration && !m_phase.exportOf(u"fits"_s))
+        m_phase.exports += outcome.phase.exports;
+    this->updateSaveButtons();
+    this->setPhaseSummary(u"Saved %1 (the FITS is also kept in the backend's Workspace "
+                          u"Exports)."_s.arg(outcome.exportPath));
+}
+
+void SimulationDiagnosticsDialog::downloadExport(const QString &workspaceFilename,
+                                                 const QString &localPath)
+{
+    // Streamed from the backend's Workspace Exports, so it works for a remote
+    // one too; on a worker, as a remote copy takes a while.
+    auto *watcher = new QFutureWatcher<QString>(this);
+    QObject::connect(watcher, &QFutureWatcherBase::finished, this,
+                     [this, watcher, localPath]() {
+                         watcher->deleteLater();
+                         const QString error = watcher->result();
+                         if (error.isEmpty())
+                             this->setPhaseSummary(u"Saved %1."_s.arg(localPath));
+                         else
+                             QMessageBox::warning(this, u"Save diagnostics"_s, error);
+                     });
+    watcher->setFuture(QtConcurrent::run([url = m_backendUrl, token = m_backendToken,
+                                          session = m_sessionId, workspaceFilename,
+                                          localPath]() {
+        BackendClient client(url, token);
+        client.setSessionId(session);
+        QString error;
+        if (!client.downloadExport(workspaceFilename, localPath, error))
+            return error.isEmpty() ? u"The file could not be copied from the backend."_s : error;
+        return QString();
+    }));
 }
 
 void SimulationDiagnosticsDialog::saveCsv()
@@ -1290,11 +1666,19 @@ void SimulationDiagnosticsDialog::saveCsv()
     const QString name = kind == Kind::Histogram ? u"selection-diagnostics.csv"_s
             : kind == Kind::Profile             ? u"profile.csv"_s
             : kind == Kind::Totals              ? u"selection-totals.csv"_s
-                                                : u"phase-diagram.csv"_s;
+                                                : this->defaultFigureName(u"csv"_s);
     const QString path = QFileDialog::getSaveFileName(this, u"Save diagnostics table"_s, name,
                                                       u"CSV table (*.csv)"_s);
     if (path.isEmpty())
         return;
+    // A run that asked for the exports has the backend's CSV (non-empty bins,
+    // exact edges, contour levels, provenance): that file, not a second form.
+    if (kind == Kind::Phase && m_hasPhase) {
+        if (const std::optional<profiles::PhaseExport> csv = m_phase.exportOf(u"csv"_s)) {
+            this->downloadExport(csv->filename, path);
+            return;
+        }
+    }
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         QMessageBox::warning(this, u"Save diagnostics"_s, file.errorString());

@@ -176,7 +176,8 @@ has the details.
 - [Ray-traced particles](../reference/raytraced-particles.md): all settings,
   stills, movies, *Save Light…*.
 - [Gadget snapshots](../reference/gadget-snapshots.md): a run's own files,
-  with smoothing lengths.
+  with smoothing lengths, and the density–temperature phase diagram of all the
+  gas in one click.
 - [VBT tables](../reference/vbt-viewer.md) and [Cosmology](11-cosmology.md).
 
 ## References

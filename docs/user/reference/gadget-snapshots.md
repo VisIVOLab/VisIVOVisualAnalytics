@@ -93,16 +93,49 @@ Gas also has computed columns:
 The h, a, X_H and Ω_b that were applied are written in each column's
 description and in the provenance of a phase diagram that uses it.
 
-A **phase diagram** of all the gas (density against temperature, weighted by
-mass, both axes logarithmic) is a normal phase diagram of the gas type: choose
-`n_h` (or `overdensity`) and `temperature` as the axes and `mass` as the
-weight. It reads the whole gas population from the files, whether or not its
-rows are loaded in the 3-D view, locally and on a Remote backend. Besides the
-histogram it gives the levels enclosing 50, 90 and 99 % of the mass, which can
-be drawn as contours, and it can write the histogram as FITS (mass per bin in
-M☉, a WCS per axis in log10 for a logarithmic axis, the exact bin edges, the
-counts and the snapshot provenance) or CSV (one row per non-empty bin, with
-the edges and provenance in `#` lines) into the Workspace Exports.
+### Phase diagram of all the gas
+
+The density–temperature diagram of every gas particle of a snapshot, weighted
+by mass, both axes logarithmic, is one action. It reads the whole gas
+population from the snapshot's files, whether or not its rows are loaded in the
+3-D view, locally and on a Remote backend (only the result travels). Start it
+from either place:
+
+- In the Data Hub, the **ρ–T** button on a recent gas entry (*snapshot · gas*).
+  Nothing is opened in a 3-D window. The backend keeps the gas registered only
+  while the diagram window is open, and releases it when the window closes.
+- In the gas window, *Tools ▸ Phase Diagram (all gas)…*. For any other component,
+  a SubFind catalogue, or gas without an internal energy (no temperature), it
+  opens a message that says why instead of the diagram.
+
+The dialog opens on the *Phase diagram* tab and computes at once. *Density*
+chooses n_H (hydrogen number density, cm⁻³ physical) or the overdensity
+ρ / ⟨ρ_b⟩; the overdensity is greyed, with the reason, when the snapshot does
+not state Ω_b. The figure shows:
+
+- a colour bar in M☉ per bin (log10), the axes with their units, and a note
+  with the h, a, X_H and Ω_b the conversions used;
+- the contours that enclose 50, 90 and 99 % of the mass, each the smallest set
+  of bins holding that fraction, drawn on the bin edges with the weight of its
+  faintest bin named. *Contours of the mass fraction* shows or hides them
+  without computing again.
+
+Runs write nothing to the backend's Workspace Exports by default, so repeated
+runs leave no files behind. *Save FITS…* asks the backend for the FITS when you
+save (it computes the same diagram again, with a progress bar and Cancel, and
+the file is also kept in the Workspace Exports); a second *Save FITS…* of the
+same diagram copies that file. *Save CSV…* writes the table of the diagram on
+show. With *Also write the histogram as FITS and CSV in the backend's Workspace
+Exports* ticked, a run writes both files in the same pass and the two buttons
+copy them to a file of your choice, from a remote backend too. The FITS holds the mass per bin in M☉, a WCS per axis (log10 of
+the variable on a logarithmic axis), the exact bin edges, the counts, the
+contour levels and the snapshot provenance; the CSV has one row per non-empty
+bin, with the edges and provenance in `#` lines. *Save PNG…* and *Save PDF…*
+(vector) save the figure with its contours and notes.
+
+The same diagram can be set up by hand in *Tools ▸ Selection Diagnostics… ▸
+Phase diagram*: choose `n_h` (or `overdensity`) and `temperature` as the axes
+and `mass` as the weight; that one follows the selection of the window.
 
 In a profile or a phase diagram of a gas component the extra quantity
 `mach_radial` = v_r / c_s is available next to `radial_velocity`: the radial
