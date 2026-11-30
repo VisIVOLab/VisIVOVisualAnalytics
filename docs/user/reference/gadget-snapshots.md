@@ -244,6 +244,32 @@ which is wrong for a zoom or isolated run in comoving coordinates; the
 administrator can set `periodic=0` in `VISIVO_GADGET_UNITS`
 ([Configuration](../../technical/configuration.md)).
 
+### Profiles and star formation of one object
+
+The backend gives the profiles of one SubFind or FoF object in the units a
+paper uses, and its star formation. The desktop dialog for it follows; the
+calls are described in the
+[backend API](../../technical/backend-api/datasets.md).
+
+- **Radii in physical kpc or in units of R_200 / R_500.** A profile's radii
+  can be given in physical kpc (the table's comoving kpc/h times a / h) and
+  come back in both units. R_200 and R_500 are read from an HDF5 SubFind
+  catalogue (`Group_R_Crit200`, `Group_R_Crit500`); the legacy `group_tab` has
+  none, so give the radius or use kpc.
+- **Projected surface density** in annuli along an axis you choose is the
+  cylindrical profile; mass-weighted temperature, entropy and radial velocity
+  are columns of the object's gas, within the aperture you set.
+- **Star formation of an object** within an aperture: the instantaneous rate
+  (the sum of the gas `sfr`, in Msun/yr as the snapshot states) and the
+  history from the stars' formation scale factors. The history is the mass
+  formed per bin of lookback time, in Msun/yr, using the snapshot's own
+  Omega_0, Omega_Lambda and h; bin width is yours. It sums the stars' initial
+  mass when the snapshot stores it (no correction for mass loss is needed)
+  and otherwise the current mass, which it says, since the formed mass is then
+  underestimated. It needs a comoving run, which is what stores formation scale
+  factors. The history exports as FITS or CSV with the centre, aperture,
+  cosmology and definitions.
+
 ### Smoothed slices and grids
 
 A single particle's temperature or density says little on its own; a figure

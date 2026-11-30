@@ -864,6 +864,18 @@ class ParticleProfileRequest(BaseModel):
     geometry: Literal["spherical", "cylindrical", "axial"] = "spherical"
     z_min: float | None = None
     z_max: float | None = None
+    #: What r_min, r_max, z_min and z_max are measured in (issue #597).
+    #: "table": the table's own length unit (a Gadget snapshot's comoving kpc/h).
+    #: "kpc": physical kpc, through the reader's factor (x a / h for a comoving
+    #: run). "r200" / "r500": units of the object's R_200 (group_r_crit200) or
+    #: R_500 (r500) read from the row of the target catalogue the centre uses
+    #: (an HDF5 SubFind catalogue; the legacy group_tab has none), or of
+    #: ``radius_reference``. The result's edges stay in the table's unit;
+    #: ``profile.radius_axis`` carries them again in the unit asked.
+    radius_unit: Literal["table", "kpc", "r200", "r500"] = "table"
+    #: The length (table units) one "r200" or "r500" stands for; None: read it
+    #: from the target row.
+    radius_reference: float | None = Field(default=None, gt=0)
 
 
 class ParticleProfileResponse(BaseModel):
@@ -939,6 +951,55 @@ class PhaseDiagramResponse(BaseModel):
     units: dict[str, Any] = {}
     provenance: dict[str, Any] = {}
     #: One entry per requested export: format, workspace_filename, size.
+    exports: list[dict[str, Any]] = []
+
+
+class StarFormationRequest(BaseModel):
+    """Star formation of one object within an aperture (issue #597): the
+    instantaneous rate from the gas ``sfr`` column and the history from the
+    stars' formation times. Two open particle tables of the same snapshot:
+    the gas (type 0) and the stars (type 4); either one alone gives its half."""
+    #: Gas particle table (the SFR block); "": no instantaneous rate.
+    gas_dataset_id: str = ""
+    #: Star particle table (the AGE block, formation scale factor); "": no history.
+    star_dataset_id: str = ""
+    #: "point" (``point``, table units) or "target" (a row of another open
+    #: catalogue: a SubFind group or subhalo). No shrinking-sphere search: the
+    #: aperture belongs to an object already found.
+    centre: ProfileCentre = ProfileCentre(mode="target")
+    #: Aperture radius in ``radius_unit`` (see ParticleProfileRequest).
+    aperture: float = Field(gt=0)
+    radius_unit: Literal["table", "kpc", "r200", "r500"] = "kpc"
+    radius_reference: float | None = Field(default=None, gt=0)
+    #: Bin width of the history in Myr; the history runs over the whole age of
+    #: the universe at the snapshot, the last bin being shorter when the width
+    #: does not divide it. At most 20000 bins.
+    bin_width_myr: float = Field(default=100.0, gt=0)
+    #: Mass the history sums: None: ``initial_mass`` when the stars have it (the
+    #: mass formed: no loss to the stellar winds and supernovae), else ``mass``.
+    mass_field: str | None = None
+    #: Position columns of both tables; the box's own period unless stated.
+    position_fields: list[str] = ["x", "y", "z"]
+    period: float | None = None
+    #: Files of the history to write into the Workspace Exports: FITS (a table
+    #: with the provenance in its header) and CSV (the same columns, the
+    #: provenance as comment lines).
+    export_formats: list[Literal["fits", "csv"]] = Field(default=[], max_length=2)
+    export_basename: str = ""
+
+
+class StarFormationResponse(BaseModel):
+    valid: bool
+    error: str
+    centre: dict[str, Any] = {}
+    aperture: dict[str, Any] = {}
+    #: Instantaneous rate (None without a gas table).
+    sfr: dict[str, Any] | None = None
+    #: Formed mass and rate per time bin (None without a star table).
+    history: dict[str, Any] | None = None
+    cosmology: dict[str, Any] = {}
+    units: dict[str, Any] = {}
+    provenance: dict[str, Any] = {}
     exports: list[dict[str, Any]] = []
 
 

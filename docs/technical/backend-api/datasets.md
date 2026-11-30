@@ -484,10 +484,33 @@ centre search and the passes.
   "r_min": null, "r_max": null, "bins": 32,
   "axis": null,
   "period": null,
-  "geometry": "spherical", "z_min": null, "z_max": null
+  "geometry": "spherical", "z_min": null, "z_max": null,
+  "radius_unit": "table", "radius_reference": null
 }
 ```
 
+- `radius_unit`: what `r_min`, `r_max`, `z_min` and `z_max` are measured in.
+  `table` (default) is the table's own length unit, a Gadget snapshot's
+  comoving kpc/h. `kpc` is physical kpc, through the reader's factor
+  (× a / h for a comoving run; refused when the position columns have no
+  declared kpc factor). `r200` and `r500` are units of the object's R_200
+  (`group_r_crit200`) or R_500 (`r500`), read from the row of the **target**
+  catalogue the centre uses (an HDF5 SubFind catalogue; the legacy `group_tab`
+  has neither column and is refused with that explanation), or `radius_reference`
+  (a length in table units) when given. The radius is converted from the
+  catalogue's unit to the particles' through the kpc factors both declare. The
+  shell edges of `profile` stay in table units; `profile.radius_axis` repeats
+  them in the unit asked, `{unit, factor, note, r_lo, r_hi, r_mid, r_mean}`
+  (`z_*` for an axial profile; `factor` multiplies a table value), and the
+  provenance states `radius_unit`. The centre search's `start` and
+  `initial_radius` remain in table units.
+- Projected surface density in annuli along a chosen axis is
+  `geometry: "cylindrical"` with `axis` (see below): `surface_density` in
+  `units.physical.surface_density` (Msun/kpc² for a Gadget snapshot). Mass-weighted
+  temperature, entropy and radial velocity are `columns` of a gas component
+  (`temperature`, `entropy`, `radial_velocity`; the mean is mass-weighted);
+  bound the gas of one object with `r_max` and a `sphere` filter of the same
+  radius about its centre so that only its particles are read.
 - `velocity_fields`: `null` uses `vx, vy, vz` when present, `[]` none.
   `mass_field`: `null` uses `mass` when present, `""` gives every particle
   weight 1 (densities are then number densities).
@@ -768,6 +791,76 @@ export removes the files already written and fails the request.
 - CSV: `#` lines (provenance, `x_edges:` and `y_edges:` with all digits,
   contour levels), then `x_index,y_index,x_lo,x_hi,y_lo,y_hi,count,weight` for
   each non-empty bin; weight is in the unit of the `# weight:` line.
+
+### `POST /v1/catalogue/star_formation` and `POST /v1/tasks/star_formation`
+
+Star formation of one object (a SubFind or FoF group, or a point) within an
+aperture: the instantaneous rate from the gas and the star formation history
+from the stars. The task route takes the same body, is polled and cancelled
+like the profile task (progress over the passes, a stop between two chunks,
+exports already written are removed on a cancel) and reads out of core, so a
+28-million-star snapshot is one pass.
+
+```json
+{
+  "gas_dataset_id": "...", "star_dataset_id": "...",
+  "centre": { "mode": "target", "target_dataset_id": "...", "target_row": 0 },
+  "aperture": 50.0, "radius_unit": "kpc", "radius_reference": null,
+  "bin_width_myr": 100.0, "mass_field": null,
+  "position_fields": ["x", "y", "z"], "period": null,
+  "export_formats": ["fits", "csv"], "export_basename": ""
+}
+```
+
+- `gas_dataset_id` (type 0, with the `sfr` block) gives `sfr`;
+  `star_dataset_id` (type 4, with `age`) gives `history`. One of them is
+  enough. Both are open particle tables of the same snapshot.
+- `centre.mode` is `point` or `target`; no centre is searched, the aperture
+  belongs to an object already found. `aperture` and `radius_unit` are as
+  `radius_unit` of the profile (`table`, `kpc`, `r200`, `r500`).
+- The aperture holds the particles whose minimum-image distance from the centre
+  is at most the radius.
+- `sfr`: `sfr_msun_yr`, the sum of the gas `sfr` column in the aperture, in
+  Msun/yr (the SFR block of Gadget-3, Gadget-4 and Arepo is in Msun/yr whatever
+  the code units, and the reader declares it so); `gas_rows`,
+  `star_forming_rows` (sfr > 0), `invalid_sfr_rows`, `gas_mass_msun`,
+  `star_forming_gas_mass_msun`. An aperture with no gas gives 0.
+- `history`: mass formed per bin of **lookback time** from the snapshot,
+  t(a_snap) − t(a_form), where a_form is the star's `age` (the formation scale
+  factor of a comoving run; a run that is not comoving is refused). Bins are
+  `bin_width_myr` wide from 0 to the age of the universe at the snapshot, the
+  last one shorter when the width does not divide it; at most 20 000 bins.
+  Per bin, in `lookback_edges_myr`, `cosmic_edges_myr` (cosmic time, Big Bang
+  = 0), `width_myr`, `mass_msun` (formed), `sfr_msun_yr` (formed mass over the
+  bin's own width), `count` and `cumulative_mass_msun` (formed from the Big
+  Bang to the end of the bin). Closure: Σ `sfr_msun_yr` × width × 10⁶ =
+  `binned_mass_msun`, and `binned_rows` + `invalid_age_rows` +
+  `invalid_mass_rows` = `selected_rows`, the stars in the aperture. A formation
+  scale factor that is not finite, not positive or later than the snapshot's is
+  an invalid age and counted apart.
+- `mass_field`: `null` sums `initial_mass` when the stars have it (the mass
+  formed: no correction for the loss to winds and supernovae is needed), else
+  `mass` (the current mass: the formed mass is underestimated, and
+  `history.mass_definition` says so). A column can be named.
+- `cosmology`: the snapshot's own Omega_0, Omega_Lambda and h with
+  Ω_k = 1 − Ω_0 − Ω_Λ, `hubble_time_myr` and the model: cosmic time
+  t(a) = (1/H0) ∫₀ᵃ da′ / (a′ E(a′)), E² = Ω₀ a⁻³ + Ω_k a⁻² + Ω_Λ, without
+  radiation (the same as astropy's `LambdaCDM` with no CMB temperature). It
+  agrees with a 10⁻¹³ quadrature of that integral to 10⁻¹⁰ and with astropy to
+  its own 10⁻⁷.
+- `centre`, `aperture` (`radius`, `unit`, `radius_table`, `radius_kpc` when the
+  reader declares kpc, `note`), `units` and `provenance` (dataset paths, the
+  snapshot's header, the definition of each part) complete the response.
+- Exports: FITS (extension `SFH`, columns `LOOKBACK_LO/HI`, `COSMIC_LO/HI`
+  in Myr, `MASS_FORMED`, `SFR`, `COUNT`, `CUMULATIVE_MASS`; header cards
+  `SNAPPATH`, `CENX/Y/Z`, `APERTURE`, `APERKPC`, `MASSFLD`, `REDSHIFT`,
+  `SCALEF`, `HUBBLE`, `OMEGA0`, `OMEGAL`, `NSEL`, `NBINNED`, `NBADAGE`,
+  `NBADMASS`, `BINWIDTH`, `TSNAP`, and HISTORY lines with the definitions) and
+  CSV (the same columns after `#` lines with the provenance and the units).
+  Download with `GET /v1/exports/download`.
+
+Several objects, or two snapshots, are several requests; the response of each
+carries everything needed to overlay them.
 
 ---
 
