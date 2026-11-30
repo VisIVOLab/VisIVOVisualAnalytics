@@ -156,10 +156,12 @@ def _catalogue_totals(session, request, cat, comp, kind, sel) -> dict:
     return {"columns": out, "definitions": why, "missing": missing}
 
 
-def _check_order(kind, star_entry, offsets, lengths, comp, warnings) -> str:
+def _check_order(kind, star_entry, cat, offsets, lengths, comp, warnings) -> str:
     """The snapshot's rows must be the catalogue's order: the stars of a
     sample of objects, summed over their runs, must give the catalogue's own
-    stellar mass. Returns what was verified."""
+    stellar mass. Both masses are taken to Msun through the factors their
+    readers declare, so tables stored in different mass units compare fairly.
+    Returns what was verified."""
     column = f"{kind}masstype_4"
     if star_entry is None or column not in comp.names or "mass" not in _field_names(star_entry):
         warnings.append("The order of the snapshot's rows could not be checked against the "
@@ -167,7 +169,8 @@ def _check_order(kind, star_entry, offsets, lengths, comp, warnings) -> str:
                         "only that every run lies inside the snapshot was verified.")
         return "runs inside the snapshot only"
     stars = _component(star_entry)
-    cat_mass = _column(comp, column)
+    star_factor = _declared(star_entry, "mass", "Msun", "The stellar mass")
+    cat_mass = _column(comp, column) * _declared(cat, column, "Msun", "The catalogue's mass")
     candidates = np.flatnonzero((lengths[:, 4] > 0) & (lengths[:, 4] <= ORDER_MAX_ROWS)
                                 & (cat_mass > 0))
     if not candidates.size:
@@ -177,7 +180,7 @@ def _check_order(kind, star_entry, offsets, lengths, comp, warnings) -> str:
     worst = 0.0
     for i in pick:
         rows = np.arange(offsets[i, 4], offsets[i, 4] + lengths[i, 4])
-        total = float(np.asarray(stars.take("mass", rows), dtype=np.float64).sum())
+        total = float(np.asarray(stars.take("mass", rows), dtype=np.float64).sum()) * star_factor
         worst = max(worst, abs(total - cat_mass[i]) / cat_mass[i])
     if worst > ORDER_TOLERANCE:
         raise ValueError(f"The snapshot is not in the catalogue's order: the stars of "
@@ -373,7 +376,7 @@ def _run(session, request: ObjectPropertiesRequest, progress=None, stop=None
             part_snap = gs.open_snapshot(gs.split_ref(reference["path"])[0])
             offsets, lengths = sc.subfind_run_table(gs.open_snapshot(cat_file), part_snap, kind)
             provenance["order_check"] = _check_order(
-                kind, particle["stars"], offsets, lengths, comp, warnings)
+                kind, particle["stars"], cat, offsets, lengths, comp, warnings)
             starts, lens = offsets[sel], lengths[sel]
             definitions["membership_detail"] = (
                 f"the particles of the object's own runs of rows ({kind}OffsetType, "

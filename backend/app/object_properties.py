@@ -155,9 +155,12 @@ class ObjectGrid:
         self.radii = np.asarray(radii, dtype=np.float64)
         self.valid = (np.isfinite(self.centres).all(axis=1) & np.isfinite(self.radii)
                       & (self.radii > 0))
-        if not self.valid.any():
-            raise ValueError("No object has a finite centre and a positive radius.")
         ids = np.flatnonzero(self.valid)
+        if not len(ids):
+            # Nothing to search (no object has a finite centre and a positive
+            # radius, e.g. no star near any centre): a pass counts nothing.
+            self.levels = []
+            return
         level = np.floor(np.log(self.radii[ids] / self.radii[ids].min())
                          / math.log(LEVEL_RATIO) + 1e-9).astype(np.int64)
         self.levels = [_Level(self.centres, self.radii, periods, ids[level == k])

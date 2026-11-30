@@ -127,8 +127,14 @@ def test_the_grid_refuses_an_aperture_over_a_third_of_the_box():
     centres = np.array([[0.0, 0.0, 0.0]])
     with pytest.raises(ValueError, match="third of the box"):
         op.ObjectGrid(centres, np.array([400.0]), [BOX] * 3)
-    with pytest.raises(ValueError, match="finite centre"):
-        op.ObjectGrid(np.array([[np.nan, 0, 0]]), np.array([5.0]), [None] * 3)
+    # No object to search is not an error: a pass over it counts nothing.
+    empty = op.ObjectGrid(np.array([[np.nan, 0, 0], [0.0, 0, 0]]), np.array([5.0, 0.0]),
+                          [None] * 3)
+    assert empty.levels == []
+    acc = op.Accumulators(2, 1, 0)
+    cols = {"x": np.array([0.0, 1.0]), "y": np.zeros(2), "z": np.zeros(2), "m": np.ones(2)}
+    op.aperture_pass(_chunks(cols), empty, acc, pos_fields=["x", "y", "z"], weights=["m"])
+    assert list(acc.counts) == [0, 0] and acc.sums.sum() == 0
 
 
 def test_the_half_mass_radius_is_read_from_the_histogram():
@@ -583,6 +589,86 @@ async def test_a_half_mass_aperture_is_a_multiple_of_the_measured_radius(
         "catalogue_dataset_id"], gas_dataset_id=_ids(opened)["gas_dataset_id"],
         membership="aperture", aperture_unit="half_mass_radius")
     assert not no_stars["valid"] and "give star_dataset_id" in no_stars["error"]
+
+
+@pytest.mark.asyncio
+async def test_objects_with_no_star_in_the_search_radius_count_nothing_and_do_not_fail_the_run(
+        client, auth_headers, tmp_path):
+    world = _world(tmp_path)
+    opened = await _open_world(client, auth_headers, world, catalogue_type=0)
+    parts = world["parts"]
+    # Every object empty: a search radius nothing falls inside.
+    none = await _ask(client, auth_headers, **_ids(opened), membership="aperture", aperture=2.0,
+                      aperture_unit="half_mass_radius", half_mass_search_kpc=0.001)
+    assert none["valid"], none["error"]
+    assert none["rows"] == 5
+    for column in ("half_mass_radius_kpc", "aperture_kpc", "bh_mass_msun", "bh_id"):
+        assert none["table"][column] == [None] * 5
+    for column in ("n_star", "n_gas", "n_bh"):
+        assert none["table"][column] == [0] * 5
+    assert none["table"]["stellar_mass_msun"] == [0.0] * 5
+    assert none["table"]["gas_mass_msun"] == [0.0] * 5 and none["table"]["sfr_msun_yr"] == [0.0] * 5
+    # Some empty: exactly those with no star within the search radius.
+    def starry(kpc):
+        return [bool(_inside(parts, 4, np.asarray(GROUP_CENTRES[g], dtype=np.float32).astype(
+            np.float64), kpc / KPC)[0].any()) for g in range(5)]
+    search_kpc = next(k for k in (0.1, 0.2, 0.3, 0.5, 0.8, 1.2, 2.0) if 0 < sum(starry(k)) < 5)
+    some = await _ask(client, auth_headers, **_ids(opened), membership="aperture", aperture=2.0,
+                      aperture_unit="half_mass_radius", half_mass_search_kpc=search_kpc)
+    assert some["valid"], some["error"]
+    rows = _by_index(some)
+    empties = 0
+    for g, row in rows.items():
+        centre = np.asarray(GROUP_CENTRES[g], dtype=np.float32).astype(np.float64)
+        has_stars = bool(_inside(parts, 4, centre, search_kpc / KPC)[0].any())
+        if has_stars:
+            assert row["half_mass_radius_kpc"] is not None and row["n_star"] > 0
+        else:
+            empties += 1
+            assert row["half_mass_radius_kpc"] is None and row["aperture_kpc"] is None
+            assert row["n_star"] == row["n_gas"] == row["n_bh"] == 0
+            assert row["stellar_mass_msun"] == 0.0
+    assert 0 < empties < 5
+    # The potential-minimum search that finds no star keeps the catalogue's centre.
+    far = await _ask(client, auth_headers, **_ids(opened), membership="aperture", aperture=20.0,
+                     centre="stellar_centre", centre_search_kpc=0.001)
+    assert far["valid"], far["error"]
+
+
+def test_the_order_check_compares_masses_in_msun_not_in_code_numbers(monkeypatch):
+    from app.routers import object_properties as route
+
+    class Stars:
+        def take(self, name, rows):
+            return masses[rows]
+
+    class Comp:
+        names = ["groupmasstype_4"]
+
+        def column(self, name):
+            return cat_code
+
+    masses = np.array([1.0, 2.0, 3.0, 4.0])             # snapshot code units, 5 Msun each
+    offsets = np.zeros((2, 6), dtype=np.int64)
+    lengths = np.zeros((2, 6), dtype=np.int64)
+    offsets[:, 4], lengths[:, 4] = [0, 2], [2, 2]
+    # The catalogue stores the same masses in units of 10 Msun.
+    cat_code = np.array([(1.0 + 2.0) * 5 / 10, (3.0 + 4.0) * 5 / 10])
+
+    def entry(factor):
+        return {"component": {"physical": {"mass": {"unit": "Msun", "factor": factor},
+                                           "groupmasstype_4": {"unit": "Msun", "factor": 10.0}}},
+                "fields": [{"name": "mass"}]}
+    monkeypatch.setattr(route, "_component", lambda e: Stars())
+    warnings = []
+    ok = route._check_order("group", entry(5.0), entry(5.0), offsets, lengths, Comp(), warnings)
+    assert "agree with" in ok
+    # The same code numbers under equal factors would be a 5x mismatch: refused.
+    wrong = {"component": {"physical": {"mass": {"unit": "Msun", "factor": 5.0},
+                                        "groupmasstype_4": {"unit": "Msun", "factor": 5.0}}},
+             "fields": [{"name": "mass"}]}
+    with pytest.raises(ValueError, match="not in the catalogue's order"):
+        route._check_order("group", entry(5.0), wrong, offsets, lengths, Comp(), warnings)
 
 
 # ── The centre ───────────────────────────────────────────────────────────────
