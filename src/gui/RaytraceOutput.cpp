@@ -1,6 +1,7 @@
 #include "RaytraceOutput.h"
 
 #include "ParticleLightReport.h"
+#include "RenderExportPlan.h"
 
 #include "BackendLocality.h"
 #include "OrbitPath.h"
@@ -297,8 +298,8 @@ void RaytraceOutput::renderMovie()
         target = QFileDialog::getSaveFileName(this, u"Save Movie"_s,
                                               QDir::home().filePath(u"render.mp4"_s),
                                               u"MP4 video (*.mp4)"_s);
-        if (!target.isEmpty() && !target.endsWith(u".mp4"_s, Qt::CaseInsensitive))
-            target += u".mp4"_s;
+        if (!target.isEmpty())
+            target = visivo::renderexport::withExtension(target, u"mp4"_s);
     } else {
         target = QFileDialog::getExistingDirectory(this, u"Folder for the Movie's Frames"_s);
     }
@@ -589,19 +590,23 @@ void RaytraceOutput::saveImage()
     const QString path = QFileDialog::getSaveFileName(this, u"Save Image"_s,
                                                       QDir::home().filePath(u"render.png"_s),
                                                       u"PNG image (*.png)"_s);
-    if (!path.isEmpty() && !m_still.save(path, "PNG"))
-        QMessageBox::warning(this, u"Save Image"_s, u"Could not write %1."_s.arg(path));
+    if (path.isEmpty())
+        return;
+    const QString target = visivo::renderexport::withExtension(path, u"png"_s);
+    if (!m_still.save(target, "PNG"))
+        QMessageBox::warning(this, u"Save Image"_s, u"Could not write %1."_s.arg(target));
 }
 
 void RaytraceOutput::saveLight()
 {
     if (m_taskId.isEmpty() || m_taskIsMovie)
         return;
-    const QString path = QFileDialog::getSaveFileName(this, u"Save Light"_s,
-                                                      QDir::home().filePath(u"render_light.fits"_s),
-                                                      u"FITS (*.fits)"_s);
-    if (path.isEmpty())
+    const QString chosen = QFileDialog::getSaveFileName(
+            this, u"Save Light"_s, QDir::home().filePath(u"render_light.fits"_s),
+            u"FITS (*.fits)"_s);
+    if (chosen.isEmpty())
         return;
+    const QString path = visivo::renderexport::withExtension(chosen, u"fits"_s);
     QNetworkReply *reply = send(u"GET"_s, u"/v1/particle_render/%1/light.fits"_s.arg(m_taskId));
     connect(reply, &QNetworkReply::finished, this, [this, reply, path]() {
         reply->deleteLater();

@@ -12,6 +12,7 @@
 #include <QDoubleSpinBox>
 #include <QEvent>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QJsonArray>
@@ -129,7 +130,7 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
     m_list->setAccessibleName(u"Components in the picture"_s);
     root->addWidget(m_list);
 
-    auto *buttons = new QHBoxLayout;
+    auto *buttons = new QGridLayout;
     m_addButton = new QToolButton(this);
     m_addButton->setText(u"Add component…"_s);
     m_addButton->setPopupMode(QToolButton::InstantPopup);
@@ -152,11 +153,15 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
     m_removeButton = new QPushButton(u"Remove"_s, this);
     m_removeButton->setToolTip(u"Take this component out of the picture"_s);
     refreshIcons();
-    buttons->addWidget(m_addButton);
-    buttons->addStretch(1);
-    buttons->addWidget(m_frontButton);
-    buttons->addWidget(m_backButton);
-    buttons->addWidget(m_removeButton);
+    // Two rows: the sidebar is a fixed ~270 px column, too narrow for the four
+    // controls side by side (Remove was squeezed to "Re").
+    buttons->addWidget(m_addButton, 0, 0, 1, 3);
+    buttons->addWidget(m_frontButton, 1, 0);
+    buttons->addWidget(m_backButton, 1, 1);
+    buttons->addWidget(m_removeButton, 1, 2);
+    buttons->setColumnStretch(2, 1);
+    buttons->setContentsMargins(0, 0, 0, 0);
+    buttons->setSpacing(4);
     root->addLayout(buttons);
 
     // ── The look of the selected component ───────────────────────────────────
@@ -283,10 +288,9 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
     m_saveStill = new QPushButton(u"Save still…"_s, this);
     m_saveStill->setToolTip(u"Render this picture from every particle and save it as a PNG "
                             u"(Output, below, also makes a movie)"_s);
-    auto *drawRow = new QHBoxLayout;
-    drawRow->addWidget(m_refine);
-    drawRow->addWidget(m_saveStill);
-    root->addLayout(drawRow);
+    // One under the other: side by side they need more than the column has.
+    root->addWidget(m_refine);
+    root->addWidget(m_saveStill);
     m_note = new QLabel(this);
     m_note->setWordWrap(true);
     m_note->setStyleSheet(u"color: #64748b;"_s);
@@ -408,11 +412,31 @@ ParticleLayersPanel::ParticleLayersPanel(QWidget *parent)
         refineOnce();
         emit refineRequested();
     });
+    // The wheel scrolls the sidebar unless a control has the focus (the
+    // application's ScrollWheelGuard). A control the mouse just used keeps the
+    // focus, and the next scroll would edit it: let it go once the choice is made.
+    for (QComboBox *combo : findChildren<QComboBox *>())
+        connect(combo, &QComboBox::activated, combo, [combo]() { combo->clearFocus(); });
+    for (QAbstractSpinBox *box : findChildren<QAbstractSpinBox *>())
+        connect(box, &QAbstractSpinBox::editingFinished, box, [box]() { box->clearFocus(); });
+    refreshIcons();
     syncEditor();
 }
 
 void ParticleLayersPanel::refreshIcons()
 {
+    // The spin boxes' arrows in the colour that shows on the theme's field: the
+    // light sheet's arrows were not seen on this card.
+    const QString arrows =
+            u"QDoubleSpinBox::up-arrow { image: url(:/icons/chevron_up%1.svg);"
+            u" width: 10px; height: 7px; }"
+            u"QDoubleSpinBox::down-arrow { image: url(:/icons/chevron_down%1.svg);"
+            u" width: 10px; height: 7px; }"_s
+                    .arg(VisivoTheme::isDark() ? QString() : u"_light"_s);
+    for (QAbstractSpinBox *box : findChildren<QAbstractSpinBox *>())
+        if (box->styleSheet() != arrows)   // setting it again would re-polish for nothing
+            box->setStyleSheet(arrows);
+
     const QColor glyph{ QString::fromLatin1(VisivoTheme::kOnSurfaceVariant()) };
     m_frontButton->setIcon(
             QIcon(VisivoTheme::renderThemeIcon(u":/icons/arrow_up.svg"_s, 14, &glyph,

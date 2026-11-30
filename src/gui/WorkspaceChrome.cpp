@@ -433,6 +433,13 @@ void WorkspaceChrome::addSessionLayers(QWidget *w)
     if (auto *p = w->parentWidget())
         if (auto *l = p->layout())
             l->removeWidget(w);
+    fitControlsToColumn(w);
+    m_sessionLayersLayout->insertWidget(m_sessionLayersLayout->count() - 1, w);
+    w->show();
+}
+
+void WorkspaceChrome::fitControlsToColumn(QWidget *w)
+{
     // Let the controls fit the column, which is a fixed 272 px.
     //
     // What overflows is not the layout, it is the MINIMUM width of individual
@@ -486,8 +493,6 @@ void WorkspaceChrome::addSessionLayers(QWidget *w)
     // minimum — a 100 px combo reading "Comput" beside 150 px of empty column.
     for (QFormLayout *form : w->findChildren<QFormLayout *>())
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    m_sessionLayersLayout->insertWidget(m_sessionLayersLayout->count() - 1, w);
-    w->show();
 }
 
 AssistantPanel *WorkspaceChrome::installCopilot(const QString &url, const QString &token,

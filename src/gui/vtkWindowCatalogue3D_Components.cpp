@@ -15,6 +15,7 @@
 #include "RaytraceOutput.h"
 #include "RaytraceViewport.h"
 #include "VolumeColorbar.h"
+#include "WorkspaceChrome.h"
 #include "app/DatasetName.h"
 #include "app/ParticleLayers.h"
 
@@ -189,6 +190,12 @@ void vtkWindowCatalogue3D::buildComponentsView()
     };
     this->m_layersOutput = new RaytraceOutput(std::move(out), this->m_layersCard);
     cardLayout->addWidget(this->m_layersOutput);
+    // The card joins a page already in the fixed sidebar column: its controls
+    // shrink to it, and its buttons take a snugger padding so two fit a row
+    // (the Save buttons were cut short at the theme's 16 px).
+    WorkspaceChrome::fitControlsToColumn(this->m_layersCard);
+    this->m_layersCard->setStyleSheet(this->m_layersCard->styleSheet()
+                                      + u"QPushButton { padding: 6px 8px; }"_s);
     // "Save still…" in the card, and File > Save View As, take the picture the
     // output renders (the one on show, or a new one).
     QObject::connect(this->m_layersPanel, &ParticleLayersPanel::saveStillRequested,
