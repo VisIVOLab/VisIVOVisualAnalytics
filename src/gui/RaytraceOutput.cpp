@@ -269,7 +269,9 @@ void RaytraceOutput::renderMovie()
     secondsBox->setValue(seconds);
     secondsBox->setSuffix(u" s"_s);
     auto *fpsBox = new QSpinBox;
-    fpsBox->setRange(12, 120);
+    // From 1, as the cube movie's: a rate typed below the minimum (10 over a minimum
+    // of 12) was refused when the dialog closed and the last rate came back.
+    fpsBox->setRange(1, 120);
     fpsBox->setValue(fps);
     fpsBox->setSuffix(u" fps"_s);
     form->addRow(u"Turn"_s, turnBox);
@@ -285,6 +287,9 @@ void RaytraceOutput::renderMovie()
     form->addRow(box);
     if (ask.exec() != QDialog::Accepted)
         return;
+    turnBox->interpretText();
+    secondsBox->interpretText();
+    fpsBox->interpretText();   // what was typed and not confirmed still counts
     turn = turnBox->value();
     seconds = secondsBox->value();
     fps = fpsBox->value();
@@ -292,12 +297,14 @@ void RaytraceOutput::renderMovie()
     QString target;
     if (!visivo::MovieEncoder::ffmpegPath().isEmpty()) {
         target = QFileDialog::getSaveFileName(this, u"Save Movie"_s,
-                                              QDir::home().filePath(u"render.mp4"_s),
+                                              QDir(visivo::MovieEncoder::defaultFolder())
+                                                      .filePath(u"render.mp4"_s),
                                               u"MP4 video (*.mp4)"_s);
         if (!target.isEmpty() && !target.endsWith(u".mp4"_s, Qt::CaseInsensitive))
             target += u".mp4"_s;
     } else {
-        target = QFileDialog::getExistingDirectory(this, u"Folder for the Movie's Frames"_s);
+        target = QFileDialog::getExistingDirectory(this, u"Folder for the Movie's Frames"_s,
+                                                    visivo::MovieEncoder::defaultFolder());
     }
     if (target.isEmpty())
         return;

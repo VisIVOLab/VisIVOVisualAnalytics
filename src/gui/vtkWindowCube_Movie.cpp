@@ -214,6 +214,7 @@ void vtkWindowCube::showExportMovieDialog()
         return;
 
     const bool scan = (mode->currentIndex() == 0);
+    fps->interpretText();   // a rate typed and not yet confirmed still counts
     const int fpsVal = fps->value();
     const QSize frameSize = visivo::movie::evenSize(size->size());
     lastSize = size->size();
@@ -271,9 +272,7 @@ void vtkWindowCube::showExportMovieDialog()
         const QString base = QFileInfo(this->filepath).completeBaseName();
         // A full path: a bare name opened the picker in the process's working
         // directory (the source tree, when launched from a build).
-        QString dir = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
-        if (dir.isEmpty() || !QFileInfo(dir).isDir())
-            dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        const QString dir = visivo::MovieEncoder::defaultFolder();
         output = QFileDialog::getSaveFileName(
                 this, u"Export movie as"_s,
                 QDir(dir).filePath(QStringLiteral("%1_%2.mp4").arg(base, scan ? u"channels"_s : u"orbit"_s)),

@@ -24,6 +24,7 @@ private slots:
     void cancellingWhileEncodingLeavesNoMovieNorFrames();
     void theMovieIsWrittenToAPartFileFirst();
     void oneMovieAtATime();
+    void theSaveDialogsOpenInTheMoviesFolderElseDocuments();
 };
 
 #endif // TestMovieExporter_h
