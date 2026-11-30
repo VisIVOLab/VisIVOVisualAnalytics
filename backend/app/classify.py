@@ -576,8 +576,11 @@ def _classify_particles(path: Path, allowed=None) -> dict | None:
             f"{name} ({reasons[name]})" if reasons.get(name) else name
             for name in snap.skipped) + "."
     if catalogue is not None:
+        # A legacy group_tab holds FoF groups only; the HDF5 tables also subhalos.
+        objects = ("FoF groups" if catalogue.name.startswith("group_tab")
+                   else "FoF groups and subhalos")
         detail += (f" The folder also holds the group catalogue {catalogue.name}: open that "
-                   "file for its FoF groups and subhalos as targets.")
+                   f"file for its {objects} as targets.")
     return _result("particles", "catalogue", True, detail, open_path=ref,
                    components=components)
 
