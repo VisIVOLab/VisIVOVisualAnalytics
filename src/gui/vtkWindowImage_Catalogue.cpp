@@ -290,6 +290,13 @@ void vtkWindowImage::applyCatalogueOverlayResult(const CatalogueOverlayParseResu
     // However this returns, the overlays block ends up showing the count that
     // is actually on screen.
     const QScopeGuard overlaysGuard([this]() { this->refreshOverlaysBlock(); });
+    // Image-frame entries need no sky; any other is placed through it.
+    if (std::any_of(parsed.entries.cbegin(), parsed.entries.cend(),
+                    [](const CatalogueOverlayEntry &entry) {
+                        return entry.frame != CatalogueOverlayEntry::Frame::Image;
+                    })
+        && this->catalogueBlockedByFrame(u"Catalogue Overlay"_s))
+        return;
     if (!this->remoteHasCelestialAxes()) {
         const bool hasImageEntries = std::any_of(
                 parsed.entries.cbegin(), parsed.entries.cend(), [](const CatalogueOverlayEntry &entry) {
@@ -1401,6 +1408,9 @@ bool vtkWindowImage::catalogueWorldToPixel(double raDeg, double decDeg, std::arr
         return false;
     }
 
+    // FK4-NO-E is never converted (skyFrameConvertible), as on the axes.
+    if (!visivo::skyFrameConvertible(this->remoteNativeSkyFrame()))
+        return false;
     double nativeX = raDeg;
     double nativeY = decDeg;
     const int nativeFrame = this->remoteNativeCelestialFrame();
@@ -1739,6 +1749,7 @@ VlkbCatalogueRaw fetchVlkbContours(const QString &base, const QString &adql,
 bool vtkWindowImage::galacticToImagePixel(double glon, double glat, std::array<double, 2> &pixel) const
 {
     if (!this->remoteHasCelestialAxes()) return false;
+    if (!visivo::skyFrameConvertible(this->remoteNativeSkyFrame())) return false;
     const int nf = this->remoteNativeCelestialFrame();
     if (nf < 0) return false;
     double nx = glon, ny = glat;
@@ -1759,6 +1770,7 @@ bool vtkWindowImage::imageGalacticFootprint(double &glonMin, double &glonMax,
                                             double &glatMin, double &glatMax) const
 {
     if (!this->remoteHasCelestialAxes()) return false;
+    if (!visivo::skyFrameConvertible(this->remoteNativeSkyFrame())) return false;
     const int nf = this->remoteNativeCelestialFrame();
     if (nf < 0) return false;
     if (!this->layers) return false;
@@ -1796,6 +1808,8 @@ bool vtkWindowImage::imageGalacticFootprint(double &glonMin, double &glonMax,
 void vtkWindowImage::overlayVlkbSources()
 {
     if (this->m_vlkbCatWatcher.isRunning() || this->m_vlkbSelectActive) return;
+    if (this->catalogueBlockedByFrame(u"VLKB sources"_s))
+        return;
     if (!this->remoteHasCelestialAxes()) {
         QMessageBox::warning(this, u"VLKB sources"_s,
                              u"This image has no celestial WCS to place sources on."_s);
@@ -1808,6 +1822,8 @@ void vtkWindowImage::overlayVlkbSources()
 void vtkWindowImage::overlayVlkbFilaments()
 {
     if (this->m_vlkbCatWatcher.isRunning() || this->m_vlkbSelectActive) return;
+    if (this->catalogueBlockedByFrame(u"VLKB filaments"_s))
+        return;
     if (!this->remoteHasCelestialAxes()) {
         QMessageBox::warning(this, u"VLKB filaments"_s,
                              u"This image has no celestial WCS to place filaments on."_s);
@@ -1823,6 +1839,8 @@ void vtkWindowImage::overlayVlkbBubbles()
     // compact-source query and drew sources. The query is in the backend now
     // (app/vlkb_tap.py) and this is the mode that uses it.
     if (this->m_vlkbCatWatcher.isRunning() || this->m_vlkbSelectActive) return;
+    if (this->catalogueBlockedByFrame(u"VLKB bubbles"_s))
+        return;
     if (!this->remoteHasCelestialAxes()) {
         QMessageBox::warning(this, u"VLKB bubbles"_s,
                              u"This image has no celestial WCS to place bubbles on."_s);
@@ -1833,6 +1851,8 @@ void vtkWindowImage::overlayVlkbBubbles()
 
 void vtkWindowImage::openVlkbQueryComposer()
 {
+    if (this->catalogueBlockedByFrame(u"VLKB catalogue"_s))
+        return;
     auto *composer = new VlkbQueryComposer(this->remoteBackendUrl, this->remoteBackendToken,
                                            this);
     composer->setAttribute(Qt::WA_DeleteOnClose);

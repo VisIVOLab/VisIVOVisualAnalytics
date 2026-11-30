@@ -301,6 +301,27 @@ inline double yAxisGutterNeeded(double labelWidth, double titleThickness, double
     return edge + titleThickness + gap + labelWidth + tickGap;
 }
 
+/// The left gutter to draw with: @p stored (what the labels last needed), never
+/// under the default @p minimum and never over 40% of the viewport @p width, so a
+/// window that narrows takes the axes back inside it.
+inline double yAxisGutterUsed(double stored, double width, double minimum = 136.0)
+{
+    const double cap = std::max(minimum, 0.4 * width);
+    return std::min(std::max(minimum, stored), cap);
+}
+
+/// The gutter to store after measuring the labels, or @p used when it is near
+/// enough (it grows at once but shrinks only by more than @p slack, so the axes
+/// do not flicker between two label widths).
+inline double yAxisGutterNext(double used, double needed, double width, double minimum = 136.0,
+                              double slack = 8.0)
+{
+    const double target = yAxisGutterUsed(needed, width, minimum);
+    if (target > used + 0.5 || target < used - slack)
+        return target;
+    return used;
+}
+
 }   // namespace visivo
 
 #endif   // WCS_AXIS_TICKS_H

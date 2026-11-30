@@ -585,6 +585,20 @@ void vtkWindowCube::setSkyFrame(const QString &radesys, double equinox)
     this->changeLegendWCS();
 }
 
+bool vtkWindowCube::catalogueBlockedByFrame(const QString &title)
+{
+    // The axes show an FK4-NO-E file as written and never convert it; a catalogue
+    // in J2000 or Galactic cannot be placed on it without a conversion libwcs has
+    // no system for, so it is refused rather than placed on the B1950 stand-in.
+    if (!this->remoteHasCelestialAxes() || visivo::skyFrameConvertible(this->remoteNativeSkyFrame()))
+        return false;
+    QMessageBox::warning(this, title,
+                         u"This image is in FK4 without E-terms (RADESYS = FK4-NO-E), whose "
+                         u"coordinates are not converted: the catalogue overlay cannot be placed "
+                         u"on it."_s);
+    return true;
+}
+
 bool vtkWindowCube::remoteHasCelestialAxes() const
 {
     return this->remoteNativeCelestialFrame() >= 0 && this->remoteHasWcsAxis(0)

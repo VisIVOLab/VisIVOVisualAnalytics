@@ -101,6 +101,23 @@ void TestWcsAxisTicks::theGutterGrowsToTheLabelsAndTheTitle()
     QVERIFY(visivo::yAxisGutterNeeded(60.0, 18.0) < 136.0);
 }
 
+void TestWcsAxisTicks::theGutterFollowsTheViewport()
+{
+    // A wide gutter measured in a wide window is cut back when the window narrows.
+    QCOMPARE(visivo::yAxisGutterUsed(300.0, 1000.0), 300.0);
+    QCOMPARE(visivo::yAxisGutterUsed(300.0, 500.0), 200.0);
+    // Never under the default, even in a tiny pane.
+    QCOMPARE(visivo::yAxisGutterUsed(300.0, 200.0), 136.0);
+    QCOMPARE(visivo::yAxisGutterUsed(50.0, 1000.0), 136.0);
+    // It grows to the labels at once, and shrinks back only past the slack.
+    QCOMPARE(visivo::yAxisGutterNext(136.0, 180.0, 1000.0), 180.0);
+    QCOMPARE(visivo::yAxisGutterNext(180.0, 175.0, 1000.0), 180.0);
+    QCOMPARE(visivo::yAxisGutterNext(180.0, 140.0, 1000.0), 140.0);
+    QCOMPARE(visivo::yAxisGutterNext(180.0, 100.0, 1000.0), 136.0);
+    // Labels wider than the cap do not ask for more than it allows.
+    QCOMPARE(visivo::yAxisGutterNext(200.0, 400.0, 500.0), 200.0);
+}
+
 void TestWcsAxisTicks::aLinearAxisPrintsZeroNotRoundingNoise()
 {
     // x = 0 of a 0..3 AU axis came out of the pixel-to-world map as 1.63e-16.

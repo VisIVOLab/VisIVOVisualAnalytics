@@ -80,7 +80,8 @@ the WCS the edited header describes.
   *Ecliptic*. `RADESYS` and `EQUINOX` say which equatorial system: an ICRS
   file is titled *RA (ICRS)*, an FK4 (B1950) one is converted to J2000 (FK4 without E-terms,
   `RADESYS = FK4-NO-E`, is shown as written: the axes are titled *RA (FK4-NO-E)*, no frame
-  of this menu is checked and Galactic and Ecliptic are greyed out), and a
+  of this menu is checked and Galactic and Ecliptic are greyed out, and a catalogue overlay
+  is refused with a message, since it cannot be placed without a conversion), and a
   header with neither is taken as ICRS. Your choice in this menu then wins for
   the window.
 - *Sexagesimal*, *Decimal*: the coordinate format.

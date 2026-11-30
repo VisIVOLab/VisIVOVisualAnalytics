@@ -671,8 +671,8 @@ private:
     const void *lastOverlayImage{ nullptr };
     unsigned long lastOverlayImageMTime{ 0 };
     double lastOverlayXAxisPx{ 0.0 };   ///< x axis length the labels were thinned for
-    /// Width of the left gutter the y labels and title fit in: the default, grown
-    /// to the labels as they are drawn (never shrunk, so the axes settle).
+    /// Width of the left gutter the y labels and title fit in, as last measured;
+    /// drawn within the viewport's limits (visivo::yAxisGutterUsed).
     double wcsLeftGutter{ 136.0 };
     int wcsGutterPasses{ 0 };           ///< nested redraws after the gutter grew
     int lastRenderedWcsFrame{ std::numeric_limits<int>::min() };
@@ -1050,6 +1050,9 @@ protected:
     /// (see LinkedDatasetSky::request); the axes and readout redraw when it arrives.
     void requestSkyHeader();
     bool remoteHasCelestialAxes() const;
+    /// True, after saying so, when the file is in FK4-NO-E: its sky is never
+    /// converted, so a catalogue cannot be placed on it (issue #575).
+    bool catalogueBlockedByFrame(const QString &title);
     bool convertRemoteCelestialCoordinates(double nativeX, double nativeY, double &frameX,
                                            double &frameY) const;
     QString formatRemoteOverlayCoordinate(int axis, double value, double axisSpan = -1.0) const;

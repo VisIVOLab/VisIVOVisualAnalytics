@@ -3103,6 +3103,9 @@ protected:
     int remoteNativeCelestialFrame() const;
     visivo::SkyFrame remoteNativeSkyFrame() const;
     bool remoteHasCelestialAxes() const;
+    /// True, after saying so, when the file is in FK4-NO-E: its sky is never
+    /// converted, so a catalogue cannot be placed on it (issue #575).
+    bool catalogueBlockedByFrame(const QString &title);
     bool convertRemoteCelestialCoordinates(double nativeX, double nativeY, double &frameX,
                                            double &frameY) const;
     // Coordinate @p axis (0 or 1) of voxel (@p voxelX, @p voxelY) in the selected

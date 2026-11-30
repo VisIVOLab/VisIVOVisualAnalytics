@@ -300,7 +300,7 @@ void vtkWindowImage::updateWcsOverlay()
     // (CubeGeom::axisFrameFor, but that one stops at the image's border); this
     // viewer has no colour-bar column, so its gutter is the room the labels need.
     CubeGeom::ImageGutter gutter;
-    gutter.left = this->wcsLeftGutter;
+    gutter.left = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
     gutter.right = 34.;
     gutter.bottom = 58.;
     gutter.top = 28.;
@@ -478,10 +478,11 @@ void vtkWindowImage::updateWcsOverlay()
     // Labels wider than the gutter leave no room for the title, which would then
     // sit over them: widen the gutter to the labels and draw the axes again.
     if (labelWidth > 0.0 && this->wcsGutterPasses < 2) {
-        const double needed = visivo::yAxisGutterNeeded(labelWidth, 2.0 * titleHalf);
-        const double grown = std::min(needed, std::max(this->wcsLeftGutter, 0.4 * size[0]));
-        if (grown > this->wcsLeftGutter + 0.5) {
-            this->wcsLeftGutter = grown;
+        const double used = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
+        const double next = visivo::yAxisGutterNext(
+                used, visivo::yAxisGutterNeeded(labelWidth, 2.0 * titleHalf), size[0]);
+        if (next != used) {
+            this->wcsLeftGutter = next;
             this->invalidateWcsOverlayCache();
             ++this->wcsGutterPasses;
             this->updateWcsOverlay();
@@ -813,6 +814,20 @@ void vtkWindowImage::setSkyFrame(const QString &radesys, double equinox)
     this->updateSanityPanel();
     this->requestSkyHeader();
     this->requestWcsOverlayRender();
+}
+
+bool vtkWindowImage::catalogueBlockedByFrame(const QString &title)
+{
+    // The axes show an FK4-NO-E file as written and never convert it; a catalogue
+    // in J2000 or Galactic cannot be placed on it without a conversion libwcs has
+    // no system for, so it is refused rather than placed on the B1950 stand-in.
+    if (!this->remoteHasCelestialAxes() || visivo::skyFrameConvertible(this->remoteNativeSkyFrame()))
+        return false;
+    QMessageBox::warning(this, title,
+                         u"This image is in FK4 without E-terms (RADESYS = FK4-NO-E), whose "
+                         u"coordinates are not converted: the catalogue overlay cannot be placed "
+                         u"on it."_s);
+    return true;
 }
 
 bool vtkWindowImage::remoteHasCelestialAxes() const
