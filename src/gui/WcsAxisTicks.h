@@ -182,7 +182,11 @@ inline AxisFit fitAxisToImage(double viewportPx, double focal, double pxPerUnit,
 
 /// The celestial frame a 2-D image's first two axes are in, as the FITS WCS
 /// standard (Calabretta & Greisen 2002, section 3.1) and astropy/WCSLIB read it.
-enum class SkyFrame { None, Icrs, Fk5, Fk4, Galactic, Ecliptic };
+///
+/// Fk4NoE is FK4 without the E-terms of aberration (RADESYS "FK4-NO-E"): the
+/// libwcs conversions only know FK4 with them, so such a file is shown as it is
+/// (skyFrameConvertible), never converted to another frame.
+enum class SkyFrame { None, Icrs, Fk5, Fk4, Fk4NoE, Galactic, Ecliptic };
 
 /// The frame of an image from its CTYPE pair and the RADESYS / EQUINOX cards
 /// (@p radesys empty and @p equinox NaN when the header has none). RA/DEC is
@@ -206,8 +210,10 @@ inline SkyFrame skyFrameFromHeader(const QString &ctype1, const QString &ctype2,
         return SkyFrame::Icrs;
     if (system == QLatin1String("FK5"))
         return SkyFrame::Fk5;
-    if (system == QLatin1String("FK4") || system == QLatin1String("FK4-NO-E"))
+    if (system == QLatin1String("FK4"))
         return SkyFrame::Fk4;
+    if (system == QLatin1String("FK4-NO-E"))
+        return SkyFrame::Fk4NoE;
     // No (or an unknown) system: the equinox says which, as the standard has it.
     if (std::isfinite(equinox))
         return equinox < 1984.0 ? SkyFrame::Fk4 : SkyFrame::Fk5;
@@ -218,9 +224,17 @@ inline SkyFrame skyFrameFromHeader(const QString &ctype1, const QString &ctype2,
 /// the standard's (B1950 for FK4, J2000 otherwise).
 inline double skyFrameEquinox(SkyFrame frame, double equinox)
 {
-    if (std::isfinite(equinox) && (frame == SkyFrame::Fk4 || frame == SkyFrame::Fk5))
+    const bool fk4 = frame == SkyFrame::Fk4 || frame == SkyFrame::Fk4NoE;
+    if (std::isfinite(equinox) && (fk4 || frame == SkyFrame::Fk5))
         return equinox;
-    return frame == SkyFrame::Fk4 ? 1950.0 : 2000.0;
+    return fk4 ? 1950.0 : 2000.0;
+}
+
+/// Whether coordinates of this frame can be shown in another one. FK4 without
+/// E-terms cannot (see SkyFrame): its coordinates are shown as written.
+inline bool skyFrameConvertible(SkyFrame frame)
+{
+    return frame != SkyFrame::Fk4NoE;
 }
 
 /// The frame a window starts in: the file's own, so a J2000 image reads in
@@ -236,6 +250,7 @@ inline SkyFrame initialDisplayFrame(SkyFrame native)
     case SkyFrame::Icrs:
     case SkyFrame::Fk5:
     case SkyFrame::Fk4:
+    case SkyFrame::Fk4NoE:   // the equatorial slot, unconverted
         return SkyFrame::Fk5;
     case SkyFrame::None:
         break;
@@ -247,8 +262,9 @@ inline SkyFrame initialDisplayFrame(SkyFrame native)
 /// when the file is in ICRS and is shown as it is.
 inline QString equatorialAxisTitle(int axis, SkyFrame native)
 {
-    const QString system = native == SkyFrame::Icrs ? QStringLiteral("ICRS")
-                                                    : QStringLiteral("J2000");
+    const QString system = native == SkyFrame::Icrs
+            ? QStringLiteral("ICRS")
+            : (native == SkyFrame::Fk4NoE ? QStringLiteral("FK4-NO-E") : QStringLiteral("J2000"));
     return QStringLiteral("%1 (%2)").arg(axis == 0 ? QStringLiteral("RA") : QStringLiteral("Dec"),
                                          system);
 }

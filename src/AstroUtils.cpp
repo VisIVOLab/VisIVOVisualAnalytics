@@ -212,6 +212,20 @@ bool AstroUtils::pixelToPixel(AstroUtils &to, double px, double py, double &tx, 
     return true;
 }
 
+bool AstroUtils::pixelToNative(double px, double py, double &lon, double &lat)
+{
+    if (!this->hasSky() || nowcs(this->wcs))
+        return false;
+    // wcsoutinit() is state of the WCS and the other conversions change it: say
+    // the system again, the file's own.
+    char coorsys[80];
+    wcscstr(coorsys, this->wcs->syswcs, this->wcs->equinox, this->wcs->epoch);
+    wcsoutinit(this->wcs, coorsys);
+    // libwcs counts pixels from 1; the viewers' worlds from 0.
+    pix2wcs(this->wcs, px + 1.0, py + 1.0, &lon, &lat);
+    return this->wcs->offscl != 1 && std::isfinite(lon) && std::isfinite(lat);
+}
+
 bool AstroUtils::pixelJacobian(AstroUtils &to, double px, double py, std::array<double, 4> &m)
 {
     constexpr double h = 0.5;

@@ -2,6 +2,7 @@
 #include "ui_vtkWindowImage.h"
 #include "CubeWcsUtil.h"
 #include "CubeViewportGeometry.h"
+#include "AstroUtils.h"
 #include "WcsAxisTicks.h"
 
 #include "app/BackendClient.h"
@@ -344,51 +345,80 @@ void vtkWindowImage::updateWcsOverlay()
     // Each axis is read along its own edge, not on the diagonal: in another
     // frame than the native one both pixel axes move both coordinates
     // (WcsAxisTicks.h).
-    const auto frameAt = [this](const visivo::AxisVoxel &at, int axis) {
-        bool okX = false;
-        bool okY = false;
-        const double nativeX = this->remoteVoxelToWcs(0, at.x, &okX);
-        const double nativeY = this->remoteVoxelToWcs(1, at.y, &okY);
-        double fx = nativeX;
-        double fy = nativeY;
-        if (okX && okY && this->remoteHasCelestialAxes())
-            this->convertRemoteCelestialCoordinates(nativeX, nativeY, fx, fy);
-        return axis == 0 ? fx : fy;
+    //
+    // A sky position goes through the file's own projection (remoteNativeSkyAt),
+    // so a tick far from the reference pixel reads the true coordinate, and one
+    // off the projection (outside a SIN disc, beyond a pole) is left blank
+    // rather than printed as a coordinate that is nowhere.
+    struct TickRead
+    {
+        bool ok{ false };
+        double x{ 0.0 };   ///< the displayed frame's first coordinate
+        double y{ 0.0 };   ///< and its second
     };
-    // Past the image the plane the WCS is read in can leave the sky (a latitude
-    // beyond a pole): such a tick stays blank rather than printing a coordinate
-    // that is nowhere.
-    const auto onSky = [this](const visivo::AxisVoxel &at) {
-        if (!this->remoteHasCelestialAxes())
-            return true;
-        bool okX = false;
-        bool okY = false;
-        const double nativeX = this->remoteVoxelToWcs(0, at.x, &okX);
-        const double nativeY = this->remoteVoxelToWcs(1, at.y, &okY);
-        return okX && okY && visivo::skyCoordinateDefined(nativeX, nativeY);
+    const bool sky = this->remoteHasCelestialAxes();
+    const auto readAt = [this, sky](const visivo::AxisVoxel &at) {
+        TickRead read;
+        if (!sky) {
+            bool okX = false;
+            bool okY = false;
+            read.x = this->remoteVoxelToWcs(0, at.x, &okX);
+            read.y = this->remoteVoxelToWcs(1, at.y, &okY);
+            read.ok = true;
+            return read;
+        }
+        double lon = 0.0;
+        double lat = 0.0;
+        if (!this->remoteNativeSkyAt(at.x, at.y, lon, lat))
+            return read;
+        read.x = lon;
+        read.y = lat;
+        this->convertRemoteCelestialCoordinates(lon, lat, read.x, read.y);
+        read.ok = std::isfinite(read.x) && std::isfinite(read.y);
+        return read;
     };
-    // How far each axis runs in the displayed frame, so the labels carry enough
-    // decimals for neighbouring ticks to differ.
-    const double xStart = frameAt(visivo::xAxisTickVoxel(0.0, axXmin, axXmax, axYmin), 0);
-    const double xEnd = frameAt(visivo::xAxisTickVoxel(1.0, axXmin, axXmax, axYmin), 0);
-    // Only a longitude wraps at 360; a length of 300 AU is not 60.
-    const double spanX = this->remoteHasCelestialAxes() ? visivo::angularAxisSpan(xStart, xEnd)
-                                                        : std::fabs(xStart - xEnd);
-    const double spanY = std::fabs(
-            frameAt(visivo::yAxisTickVoxel(0.0, axYmin, axYmax, axXmin), 1)
-            - frameAt(visivo::yAxisTickVoxel(1.0, axYmin, axYmax, axXmin), 1));
+    std::array<TickRead, overlayTickCount> xRead;
+    std::array<TickRead, overlayTickCount> yRead;
+    const auto fractionOf = [](int i) {
+        return overlayTickCount == 1 ? 0.0
+                                     : static_cast<double>(i)
+                        / static_cast<double>(overlayTickCount - 1);
+    };
+    for (int i = 0; i < overlayTickCount; ++i) {
+        xRead[static_cast<std::size_t>(i)] =
+                readAt(visivo::xAxisTickVoxel(fractionOf(i), axXmin, axXmax, axYmin));
+        yRead[static_cast<std::size_t>(i)] =
+                readAt(visivo::yAxisTickVoxel(fractionOf(i), axYmin, axYmax, axXmin));
+    }
+    // How far each axis runs in the displayed frame (between its outermost
+    // labelled ticks), so the labels carry enough decimals for neighbouring
+    // ticks to differ. Only a longitude wraps at 360; a length of 300 AU is not 60.
+    const auto spanOf = [](const std::array<TickRead, overlayTickCount> &reads, bool lon) {
+        const TickRead *first = nullptr;
+        const TickRead *last = nullptr;
+        for (const TickRead &read : reads) {
+            if (!read.ok)
+                continue;
+            if (!first)
+                first = &read;
+            last = &read;
+        }
+        if (!first)
+            return -1.0;
+        const double a = lon ? first->x : first->y;
+        const double b = lon ? last->x : last->y;
+        return lon ? visivo::angularAxisSpan(a, b) : std::fabs(a - b);
+    };
+    const double spanX = sky ? spanOf(xRead, true) : std::fabs(xRead.front().x - xRead.back().x);
+    const double spanY = spanOf(yRead, false);
     int yLabelChars = 0;
     for (int i = 0; i < overlayTickCount; ++i) {
-        const double t = overlayTickCount == 1 ? 0.0
-                                               : static_cast<double>(i)
-                        / static_cast<double>(overlayTickCount - 1);
-        const visivo::AxisVoxel xAt = visivo::xAxisTickVoxel(t, axXmin, axXmax, axYmin);
-        const visivo::AxisVoxel yAt = visivo::yAxisTickVoxel(t, axYmin, axYmax, axXmin);
-        const double frameX = frameAt(xAt, 0);
-        const double frameY = frameAt(yAt, 1);
+        const double t = fractionOf(i);
+        const TickRead &xr = xRead[static_cast<std::size_t>(i)];
+        const TickRead &yr = yRead[static_cast<std::size_t>(i)];
 
         this->overlayXTickActors[static_cast<std::size_t>(i)]->SetInput(
-                (onSky(xAt) ? this->formatRemoteOverlayCoordinate(0, frameX, spanX) : QString())
+                (xr.ok ? this->formatRemoteOverlayCoordinate(0, xr.x, spanX) : QString())
                         .toStdString().c_str());
         // The last x label ends at its tick: centred there, 34 px from the
         // window's edge, it was cut off (#516).
@@ -402,7 +432,7 @@ void vtkWindowImage::updateWcsOverlay()
                 static_cast<int>(bottomMargin - 18));
 
         const QString yLabel =
-                onSky(yAt) ? this->formatRemoteOverlayCoordinate(1, frameY, spanY) : QString();
+                yr.ok ? this->formatRemoteOverlayCoordinate(1, yr.y, spanY) : QString();
         yLabelChars = std::max(yLabelChars, int(yLabel.size()));
         this->overlayYTickActors[static_cast<std::size_t>(i)]->SetInput(
                 yLabel.toStdString().c_str());
@@ -608,8 +638,11 @@ QString vtkWindowImage::currentWcsFrameLabel() const
     if (!this->remoteHasCelestialAxes())
         return visivo::linearFrameLabel(this->remoteDatasetCtype[0], this->remoteDatasetCtype[1]);
     const int frame = this->selectedWcsFrame();
-    if (frame == WCS_J2000)
-        return this->remoteNativeSkyFrame() == visivo::SkyFrame::Icrs ? u"ICRS"_s : u"FK5"_s;
+    if (frame == WCS_J2000) {
+        const visivo::SkyFrame native = this->remoteNativeSkyFrame();
+        return native == visivo::SkyFrame::Icrs ? u"ICRS"_s
+                : (native == visivo::SkyFrame::Fk4NoE ? u"FK4-NO-E"_s : u"FK5"_s);
+    }
     return frame == WCS_GALACTIC ? u"Galactic"_s : u"Ecliptic"_s;
 }
 
@@ -675,6 +708,22 @@ int vtkWindowImage::remoteNativeCelestialFrame() const
     return CubeWcs::wcsSystemOf(this->remoteNativeSkyFrame());
 }
 
+bool vtkWindowImage::remoteNativeSkyAt(double voxelX, double voxelY, double &lon, double &lat) const
+{
+    if (!this->remoteHasCelestialAxes())
+        return false;
+    // The file's own projection and rotation, read from its header as the linked
+    // views do; the linear plane about CRPIX is only the fallback (a header that
+    // could not be read), and is wrong tens of degrees from the reference pixel.
+    if (AstroUtils *wcs = const_cast<vtkWindowImage *>(this)->linkSky(); wcs && wcs->hasSky())
+        return wcs->pixelToNative(voxelX, voxelY, lon, lat);
+    bool okX = false;
+    bool okY = false;
+    lon = this->remoteVoxelToWcs(0, voxelX, &okX);
+    lat = this->remoteVoxelToWcs(1, voxelY, &okY);
+    return okX && okY && visivo::skyCoordinateDefined(lon, lat);
+}
+
 void vtkWindowImage::setSkyFrame(const QString &radesys, double equinox)
 {
     this->remoteDatasetRadesys = radesys;
@@ -697,6 +746,15 @@ void vtkWindowImage::setSkyFrame(const QString &radesys, double equinox)
     // the sidebar's toggle follows.
     if (start && !start->isChecked())
         start->setChecked(true);
+    // FK4 without E-terms is shown as written: no other frame to choose.
+    const bool convertible = visivo::skyFrameConvertible(this->remoteNativeSkyFrame());
+    const QString why = convertible ? QString()
+                                    : u"This file is in FK4 without E-terms (RADESYS = FK4-NO-E): "
+                                      u"its coordinates are shown as they are, not converted."_s;
+    for (QAction *other : { ui->actionGalactic, ui->actionEcliptic }) {
+        other->setEnabled(convertible);
+        other->setToolTip(why);
+    }
     this->applyDefaultWcsFormatForSelectedFrame();
     this->invalidateWcsOverlayCache();
     this->updateDataStatePanel();
@@ -720,6 +778,9 @@ bool vtkWindowImage::convertRemoteCelestialCoordinates(double nativeX, double na
     if (nativeFrame < 0) {
         return false;
     }
+    // FK4 without E-terms is not converted (libwcs has no such system).
+    if (!visivo::skyFrameConvertible(this->remoteNativeSkyFrame()))
+        return true;
     // A B1950 (FK4) image is read at its own equinox; an FK5 one at another
     // equinox than J2000 is precessed to it, even when shown as FK5.
     const double nativeEquinox =
@@ -758,7 +819,7 @@ QString vtkWindowImage::remoteOverlayAxisTitle(int axis) const
         return this->remoteAxisTitle(axis);
     }
     const int frame = this->selectedWcsFrame();
-    if (frame == WCS_J2000) {
+    if (frame == WCS_J2000 || !visivo::skyFrameConvertible(this->remoteNativeSkyFrame())) {
         return visivo::equatorialAxisTitle(axis, this->remoteNativeSkyFrame());
     }
     if (frame == WCS_GALACTIC) {

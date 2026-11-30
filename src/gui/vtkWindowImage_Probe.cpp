@@ -370,13 +370,14 @@ bool vtkWindowImage::updateProbeFromDisplayPosition(int displayX, int displayY)
         QString axis0 = this->remoteFormatAxisCoordinate(0, fullResX);
         QString axis1 = this->remoteFormatAxisCoordinate(1, fullResY);
         if (this->remoteHasCelestialAxes()) {
-            bool ok0 = false;
-            bool ok1 = false;
-            const double nativeX = this->remoteVoxelToWcs(0, fullResX, &ok0);
-            const double nativeY = this->remoteVoxelToWcs(1, fullResY, &ok1);
-            double frameX = nativeX;
-            double frameY = nativeY;
-            if (ok0 && ok1 && this->convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY)) {
+            // The same projection as the axes (remoteNativeSkyAt): the readout and
+            // the ticks agree, far from the reference pixel too.
+            double nativeX = 0.0;
+            double nativeY = 0.0;
+            double frameX = 0.0;
+            double frameY = 0.0;
+            if (this->remoteNativeSkyAt(fullResX, fullResY, nativeX, nativeY)
+                && this->convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY)) {
                 axis0 = this->formatRemoteOverlayCoordinate(0, frameX);
                 axis1 = this->formatRemoteOverlayCoordinate(1, frameY);
             }

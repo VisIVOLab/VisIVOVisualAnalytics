@@ -78,7 +78,8 @@ the WCS the edited header describes.
   and astropy read it: `RA`/`DEC` axes in *FK5* (*RA (J2000)*, *Dec (J2000)*,
   in hours and degrees), `GLON`/`GLAT` in *Galactic*, `ELON`/`ELAT` in
   *Ecliptic*. `RADESYS` and `EQUINOX` say which equatorial system: an ICRS
-  file is titled *RA (ICRS)*, an FK4 (B1950) one is converted to J2000, and a
+  file is titled *RA (ICRS)*, an FK4 (B1950) one is converted to J2000 (FK4 without E-terms,
+  `RADESYS = FK4-NO-E`, is shown as written, with no other frame to choose), and a
   header with neither is taken as ICRS. Your choice in this menu then wins for
   the window.
 - *Sexagesimal*, *Decimal*: the coordinate format.
@@ -112,8 +113,10 @@ the cube viewer):
   of the view, following pan and zoom. The axes run the whole frame of the
   view, not only the image: zoomed out or panned past the border (or over a
   layer larger than the first), the ticks go on, reading the coordinate of
-  the point under them. Where that point is not on the sky (a declination
-  beyond a pole) the tick is left blank. Every layer is placed on the grid
+  the point under them, through the file's own projection and rotation (read
+  from its header), so the labels stay right tens of degrees from the image;
+  the cursor readout uses the same projection. Where that point is not on the
+  sky (outside a SIN disc, beyond a pole) the tick is left blank. Every layer is placed on the grid
   of the first one, so the axes always follow its WCS. When the image is
   small, only every second or fourth x label is written so they do not overlap.
   Each tick is labelled with the coordinate of the point where it sits, in the

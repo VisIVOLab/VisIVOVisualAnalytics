@@ -560,6 +560,14 @@ void vtkWindowCube::setSkyFrame(const QString &radesys, double equinox)
     }
     if (start && !start->isChecked())
         start->setChecked(true);
+    // FK4 without E-terms is shown as written: no other frame to choose.
+    const bool convertible = visivo::skyFrameConvertible(this->remoteNativeSkyFrame());
+    for (QAction *other : { ui->actionGalactic, ui->actionEcliptic }) {
+        other->setEnabled(convertible);
+        other->setToolTip(convertible ? QString()
+                                      : u"This file is in FK4 without E-terms (RADESYS = FK4-NO-E): "
+                                        u"its coordinates are shown as they are, not converted."_s);
+    }
     this->changeLegendWCS();
 }
 
@@ -579,6 +587,9 @@ bool vtkWindowCube::convertRemoteCelestialCoordinates(double nativeX, double nat
     if (nativeFrame < 0) {
         return false;
     }
+    // FK4 without E-terms is shown as written (see vtkWindowImage).
+    if (!visivo::skyFrameConvertible(this->remoteNativeSkyFrame()))
+        return true;
     // A B1950 (FK4) cube is read at its own equinox (see vtkWindowImage).
     const double nativeEquinox =
             visivo::skyFrameEquinox(this->remoteNativeSkyFrame(), this->remoteDatasetEquinox);
@@ -621,7 +632,7 @@ QString vtkWindowCube::remoteOverlayAxisTitle(int axis) const
         return this->remoteAxisTitle(axis);
     }
     const int frame = this->selectedWcsFrame();
-    if (frame == WCS_J2000) {
+    if (frame == WCS_J2000 || !visivo::skyFrameConvertible(this->remoteNativeSkyFrame())) {
         return visivo::equatorialAxisTitle(axis, this->remoteNativeSkyFrame());
     }
     if (frame == WCS_GALACTIC) {

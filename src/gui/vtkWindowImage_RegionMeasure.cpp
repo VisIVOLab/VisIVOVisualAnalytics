@@ -31,11 +31,9 @@ QString vtkWindowImage::worldLabelAtPixel(double x, double y) const
 {
     if (!this->remoteHasCelestialAxes())
         return {};
-    bool ok0 = false, ok1 = false;
-    const double nativeX = this->remoteVoxelToWcs(0, x, &ok0);
-    const double nativeY = this->remoteVoxelToWcs(1, y, &ok1);
-    double frameX = nativeX, frameY = nativeY;
-    if (!ok0 || !ok1 || !this->convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY))
+    double nativeX = 0.0, nativeY = 0.0, frameX = 0.0, frameY = 0.0;
+    if (!this->remoteNativeSkyAt(x, y, nativeX, nativeY)
+        || !this->convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY))
         return {};
     // The same text as the probe readout, in the frame and format chosen.
     return u"%1=%2  %3=%4"_s.arg(this->selectedFrameAxisTitle(0),

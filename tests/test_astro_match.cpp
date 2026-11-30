@@ -83,6 +83,12 @@ std::vector<std::string> named(const QString &name)
     if (name == u"cube"_s)
         return header("RA---SIN", "DEC--SIN", 150.1, 2.2, 750.5, 750.5, true, nullptr, -8.333e-7,
                       8.333e-7);
+    // 0.05 deg/px, 1000 px wide: a view zoomed out far beyond the image is
+    // tens of degrees from CRPIX, where the linear plane is wrong.
+    if (name == u"widetan"_s)
+        return header("RA---TAN", "DEC--TAN", 83.82, -5.39, 500.5, 500.5, true, nullptr, -0.05, 0.05);
+    if (name == u"widesin"_s)
+        return header("RA---SIN", "DEC--SIN", 83.82, -5.39, 500.5, 500.5, true, nullptr, -0.05, 0.05);
     if (name == u"far"_s)   // the far side of the sky from "tan"
         return header("RA---TAN", "DEC--TAN", 330.0, 0.0, 10.0, 10.0, true, nullptr, -0.1, 0.1);
     if (name == u"linear"_s)
@@ -92,6 +98,49 @@ std::vector<std::string> named(const QString &name)
 }
 
 }   // namespace
+
+void TestAstroMatch::theNativeSkyFollowsTheProjectionFarFromTheReference_data()
+{
+    QTest::addColumn<QString>("grid");
+    QTest::addColumn<double>("x");
+    QTest::addColumn<double>("y");
+    QTest::addColumn<bool>("defined");
+    QTest::addColumn<double>("lon");
+    QTest::addColumn<double>("lat");
+    // astropy: wcs_pix2world(x, y, 0). The linear plane about CRPIX would give
+    // 33.795, -5.365 for the TAN pixel (1500, 500): 8.8 degrees off in longitude.
+    const auto row = [](const char *grid, double x, double y, bool defined, double lon, double lat) {
+        QTest::newRow(qPrintable(QStringLiteral("%1 (%2, %3)").arg(QLatin1String(grid)).arg(x).arg(y)))
+                << QString::fromLatin1(grid) << x << y << defined << lon << lat;
+    };
+    row("widetan", 0.0, 0.0, true, 108.36197039127055, -26.703866771826565);
+    row("widetan", 999.0, 999.0, true, 61.01147989110143, 16.82533646629941);
+    row("widetan", 1500.0, 500.0, true, 42.57109911514666, -4.038816019052575);
+    row("widetan", -800.0, 1800.0, true, 129.63581844164403, 33.22809107123347);
+    row("widetan", 500.0, 2000.0, true, 83.7976502243482, 47.24141756139763);
+    row("widesin", 1500.0, 500.0, true, 22.893076563173402, -2.5999650829752254);
+    row("widesin", 700.0, 500.0, true, 73.69971348727164, -5.281616242558323);
+    // Outside the SIN disc there is no sky: astropy gives NaN.
+    row("widesin", -800.0, 1800.0, false, 0.0, 0.0);
+    row("widesin", 500.0, 2000.0, false, 0.0, 0.0);
+}
+
+void TestAstroMatch::theNativeSkyFollowsTheProjectionFarFromTheReference()
+{
+    QFETCH(QString, grid);
+    QFETCH(double, x);
+    QFETCH(double, y);
+    QFETCH(bool, defined);
+    QFETCH(double, lon);
+    QFETCH(double, lat);
+    AstroUtils a(named(grid));
+    double gotLon = 0.0, gotLat = 0.0;
+    QCOMPARE(a.pixelToNative(x, y, gotLon, gotLat), defined);
+    if (!defined)
+        return;
+    QVERIFY2(std::abs(gotLon - lon) < 1e-7, qPrintable(QString::number(gotLon, 'f', 9)));
+    QVERIFY2(std::abs(gotLat - lat) < 1e-7, qPrintable(QString::number(gotLat, 'f', 9)));
+}
 
 void TestAstroMatch::pixelToPixelAgreesWithAstropy_data()
 {

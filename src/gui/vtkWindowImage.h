@@ -842,7 +842,7 @@ private:
     void extractPvInCubes();
     bool m_linkViews{ false };
     bool m_applyingLinkedView{ false };
-    LinkedDatasetSky m_linkSky;
+    mutable LinkedDatasetSky m_linkSky;
     SkyCursorOverlay m_linkCursor;
     QElapsedTimer m_linkCursorClock;
     LinkedCameraSync::Tracker m_linkCameraTracker;
@@ -1039,6 +1039,9 @@ protected:
     int selectedWcsFrame() const;
     int remoteNativeCelestialFrame() const;
     visivo::SkyFrame remoteNativeSkyFrame() const;
+    /// The sky position of a pixel (the units remoteVoxelToWcs takes) in the
+    /// file's own frame, through its real projection; false off the projection.
+    bool remoteNativeSkyAt(double voxelX, double voxelY, double &lon, double &lat) const;
     bool remoteHasCelestialAxes() const;
     bool convertRemoteCelestialCoordinates(double nativeX, double nativeY, double &frameX,
                                            double &frameY) const;

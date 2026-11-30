@@ -156,6 +156,7 @@ int wcsSystemOf(visivo::SkyFrame frame)
     case visivo::SkyFrame::Fk5:
         return WCS_J2000;
     case visivo::SkyFrame::Fk4:
+    case visivo::SkyFrame::Fk4NoE:   // never converted (skyFrameConvertible)
         return WCS_B1950;
     case visivo::SkyFrame::Galactic:
         return WCS_GALACTIC;

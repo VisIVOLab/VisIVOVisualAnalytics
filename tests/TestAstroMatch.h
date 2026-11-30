@@ -14,6 +14,8 @@ class TestAstroMatch : public QObject
     Q_OBJECT
 
 private slots:
+    void theNativeSkyFollowsTheProjectionFarFromTheReference_data();
+    void theNativeSkyFollowsTheProjectionFarFromTheReference();
     void pixelToPixelAgreesWithAstropy_data();
     void pixelToPixelAgreesWithAstropy();
     void matchViewKeepsCentreAndAngularHeight_data();

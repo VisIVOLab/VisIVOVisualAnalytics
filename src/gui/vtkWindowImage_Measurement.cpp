@@ -265,12 +265,9 @@ void vtkWindowImage::clearMeasurement()
 double vtkWindowImage::angularSeparationDeg(double vx1, double vy1, double vx2, double vy2) const
 {
     if (!remoteHasCelestialAxes()) return -1.0;
-    bool ok1 = false, ok2 = false, ok3 = false, ok4 = false;
-    const double lon1 = remoteVoxelToWcs(0, vx1, &ok1);
-    const double lat1 = remoteVoxelToWcs(1, vy1, &ok2);
-    const double lon2 = remoteVoxelToWcs(0, vx2, &ok3);
-    const double lat2 = remoteVoxelToWcs(1, vy2, &ok4);
-    if (!ok1 || !ok2 || !ok3 || !ok4) return -1.0;
+    double lon1 = 0.0, lat1 = 0.0, lon2 = 0.0, lat2 = 0.0;
+    if (!remoteNativeSkyAt(vx1, vy1, lon1, lat1) || !remoteNativeSkyAt(vx2, vy2, lon2, lat2))
+        return -1.0;
 
     const double deg2rad = M_PI / 180.0;
     const double dlon = (lon2 - lon1) * deg2rad;

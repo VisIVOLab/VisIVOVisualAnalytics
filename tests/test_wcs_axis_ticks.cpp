@@ -235,7 +235,14 @@ void TestWcsAxisTicks::theFrameComesFromTheCtypeAndTheSystemCards()
     QCOMPARE(frame("RA---TAN", "DEC--TAN", "FK5", 2000.0), SkyFrame::Fk5);
     QCOMPARE(frame("RA---SIN", "DEC--SIN", "ICRS", none), SkyFrame::Icrs);
     QCOMPARE(frame("RA---TAN", "DEC--TAN", "FK4", 1950.0), SkyFrame::Fk4);
-    QCOMPARE(frame("RA---TAN", "DEC--TAN", "fk4-no-e ", 1950.0), SkyFrame::Fk4);
+    // FK4 without E-terms is its own frame: libwcs cannot convert it.
+    QCOMPARE(frame("RA---TAN", "DEC--TAN", "fk4-no-e ", 1950.0), SkyFrame::Fk4NoE);
+    QVERIFY(!visivo::skyFrameConvertible(SkyFrame::Fk4NoE));
+    QVERIFY(visivo::skyFrameConvertible(SkyFrame::Fk4));
+    QCOMPARE(visivo::equatorialAxisTitle(0, SkyFrame::Fk4NoE), QStringLiteral("RA (FK4-NO-E)"));
+    QCOMPARE(visivo::initialDisplayFrame(SkyFrame::Fk4NoE), SkyFrame::Fk5);
+    QCOMPARE(visivo::skyFrameEquinox(SkyFrame::Fk4NoE, std::numeric_limits<double>::quiet_NaN()),
+             1950.0);
     // Without it the equinox decides, as the standard has it: before 1984 FK4,
     // from then FK5; with neither the frame is ICRS.
     QCOMPARE(frame("RA---TAN", "DEC--TAN", "", 1950.0), SkyFrame::Fk4);
