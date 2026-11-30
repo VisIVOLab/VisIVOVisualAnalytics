@@ -43,7 +43,12 @@ private slots:
     void aReplyIsUsedOnlyWhileItsAskIsTheLatest();
     void aClickOnMakeIsNeverDropped();
     void aRefusedGridSaysWhyInTheStatus();
-    void aRunWaitingForTheGridSurvivesAnEarlierCameraRead();
+    void aClickWaitsForCameraReadsStillOnTheirWay();
+    void aRunKeptByAnEarlierReadStartsOnlyOnTheGridAfterIt();
+    void everyEarlierReadMustBeAppliedBeforeTheRun();
+    void aReadAskedAfterTheClickCancelsAtOnce();
+    void aFailedReadOfEitherKindCancelsTheRun();
+    void anEditCancelsTheRunAndARefusedGridEndsIt();
 };
 
 #endif

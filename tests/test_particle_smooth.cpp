@@ -541,13 +541,91 @@ void TestParticleSmooth::aRefusedGridSaysWhyInTheStatus()
     QVERIFY(!sm::refusedGridStatus(sm::failedPlan(QString())).isEmpty());
 }
 
-void TestParticleSmooth::aRunWaitingForTheGridSurvivesAnEarlierCameraRead()
+void TestParticleSmooth::aClickWaitsForCameraReadsStillOnTheirWay()
 {
-    // Reads 1..3 were asked before the click: their replies keep the run.
-    QVERIFY(sm::runSurvivesCameraReply(true, 3, 3));
-    QVERIFY(sm::runSurvivesCameraReply(true, 1, 3));
-    // A read asked after the click is a later edit: it cancels the run.
-    QVERIFY(!sm::runSurvivesCameraReply(true, 4, 3));
-    // Nothing waiting, nothing to keep.
-    QVERIFY(!sm::runSurvivesCameraReply(false, 1, 3));
+    // The grid on screen is current, yet a read is about to rewrite the form.
+    QCOMPARE(sm::runStepOnClick(false, true, true, 1), sm::RunStep::WaitForPlan);
+    QCOMPARE(sm::runStepOnClick(false, true, true, 0), sm::RunStep::Run);
+}
+
+void TestParticleSmooth::aRunKeptByAnEarlierReadStartsOnlyOnTheGridAfterIt()
+{
+    sm::RunGate gate;
+    bool cancelled = false;
+    const unsigned read = gate.readRequested(cancelled);
+    QVERIFY(!cancelled);
+    gate.arm();    // Make clicked with the read in flight
+    // The grid that comes first is for the old camera inputs: waited past.
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::Wait);
+    QVERIFY(gate.pending());
+    QCOMPARE(gate.readReplied(read, true), sm::RunGate::Reply::KeepsRun);
+    QVERIFY(gate.pending());
+    // The grid computed from the updated inputs: now it runs, once.
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::Run);
+    QVERIFY(!gate.pending());
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::NotWaiting);
+}
+
+void TestParticleSmooth::everyEarlierReadMustBeAppliedBeforeTheRun()
+{
+    sm::RunGate gate;
+    bool cancelled = false;
+    const unsigned a = gate.readRequested(cancelled);
+    const unsigned b = gate.readRequested(cancelled);
+    gate.arm();
+    QCOMPARE(gate.readReplied(a, true), sm::RunGate::Reply::KeepsRun);
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::Wait);
+    QCOMPARE(gate.readReplied(b, true), sm::RunGate::Reply::KeepsRun);
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::Run);
+}
+
+void TestParticleSmooth::aReadAskedAfterTheClickCancelsAtOnce()
+{
+    // Codex's sequence: a later read used to cancel only on its reply, so a
+    // grid finishing first ran with the old camera inputs.
+    sm::RunGate gate;
+    gate.arm();
+    bool cancelled = false;
+    const unsigned later = gate.readRequested(cancelled);
+    QVERIFY(cancelled);
+    QVERIFY(!gate.pending());
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::NotWaiting);
+    // Its reply, and the form it writes, belong to no waiting run.
+    QCOMPARE(gate.readReplied(later, true), sm::RunGate::Reply::NotWaiting);
+    QCOMPARE(gate.camerasReading(), 0u);
+}
+
+void TestParticleSmooth::aFailedReadOfEitherKindCancelsTheRun()
+{
+    // Codex's sequence: a failed centre-only read kept the run, which then ran
+    // with the old centre.
+    sm::RunGate gate;
+    bool cancelled = false;
+    const unsigned read = gate.readRequested(cancelled);
+    gate.arm();
+    QCOMPARE(gate.readReplied(read, false), sm::RunGate::Reply::CancelsRun);
+    QVERIFY(!gate.pending());
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::NotWaiting);
+    // One failure among several ends it for good.
+    sm::RunGate two;
+    const unsigned x = two.readRequested(cancelled);
+    const unsigned y = two.readRequested(cancelled);
+    two.arm();
+    QCOMPARE(two.readReplied(x, true), sm::RunGate::Reply::KeepsRun);
+    QCOMPARE(two.readReplied(y, false), sm::RunGate::Reply::CancelsRun);
+    QCOMPARE(two.planArrived(true), sm::RunGate::AfterPlan::NotWaiting);
+}
+
+void TestParticleSmooth::anEditCancelsTheRunAndARefusedGridEndsIt()
+{
+    sm::RunGate gate;
+    gate.arm();
+    gate.edited();
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::NotWaiting);
+    gate.arm();
+    QCOMPARE(gate.planArrived(false), sm::RunGate::AfterPlan::Refused);
+    QVERIFY(!gate.pending());
+    // No read in flight and a current grid: the plain case runs at once.
+    gate.arm();
+    QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::Run);
 }

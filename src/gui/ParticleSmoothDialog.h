@@ -108,14 +108,10 @@ private:
     bool m_planDirty{ false };
     /// The grid shown for the form as it is fits and the backend accepted it.
     bool m_planOk{ false };
-    /// Make was clicked while the grid was a moment behind the form: run as
-    /// soon as the grid for this form comes back and fits.
-    bool m_runPending{ false };
-    /// Camera reads asked so far, and how many had been when Make was clicked:
-    /// the reply of an earlier one keeps the pending run (see runSurvivesCameraReply).
-    unsigned m_readsAsked{ 0 };
-    unsigned m_readsAskedAtClick{ 0 };
-    /// True while a camera reply that keeps the pending run writes the form.
+    /// Make was clicked while the grid was a moment behind the form: the run
+    /// waits for the grid of this form (and for camera reads asked before).
+    visivo::smooth::RunGate m_gate;
+    /// True while a camera reply that keeps the waiting run writes the form.
     bool m_keepRunPending{ false };
     bool m_running{ false };
     /// What the run under way makes: the form may change while it goes on.

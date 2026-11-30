@@ -434,23 +434,92 @@ enum class RunStep
     WaitForPlan,    ///< ask for the grid now and run when it comes back, if it fits
 };
 
-inline RunStep runStepOnClick(bool running, bool formReady, bool gridIsThisForms)
+/// @p camerasReading camera reads asked and not yet answered: the form is about
+/// to change under them, so the grid on screen is not its own.
+inline RunStep runStepOnClick(bool running, bool formReady, bool gridIsThisForms,
+                              unsigned camerasReading = 0)
 {
     if (running)
         return RunStep::Ignore;
     if (!formReady)
         return RunStep::Explain;
-    return gridIsThisForms ? RunStep::Run : RunStep::WaitForPlan;
+    return gridIsThisForms && camerasReading == 0 ? RunStep::Run : RunStep::WaitForPlan;
 }
 
-/// A camera reply re-plans the form it writes into, which would cancel a run
-/// waiting for the grid. A reply to a read asked before the click is part of
-/// the form the click meant, so the run stays; a read asked after it (the user
-/// pressed Read again) is a later edit and cancels like any other.
-inline bool runSurvivesCameraReply(bool runPending, unsigned readAsk, unsigned readsAskedAtClick)
+/// The run a click leaves waiting for the grid, and the rules that end the wait:
+///  - a camera read asked after the click, or any edit of the form, cancels it
+///    at once;
+///  - a camera read that fails, of either kind, cancels it;
+///  - only the replies to reads asked before the click may keep it, and it goes
+///    on only once every one of them has been applied and a grid computed from
+///    the form they wrote has come back (a grid that arrives earlier is for the
+///    old camera inputs and is waited past).
+class RunGate
 {
-    return runPending && readAsk <= readsAskedAtClick;
-}
+public:
+    enum class Reply { NotWaiting, KeepsRun, CancelsRun };
+    enum class AfterPlan { NotWaiting, Wait, Run, Refused };
+
+    bool pending() const { return m_pending; }
+    unsigned camerasReading() const { return m_inFlight; }
+
+    /// Make was clicked and the grid is behind the form.
+    void arm()
+    {
+        m_pending = true;
+        m_awaiting = m_inFlight;
+        m_askedAtClick = m_asked;
+    }
+
+    /// The user edited the form (not a camera reply).
+    void edited() { m_pending = false; }
+    void cancel() { m_pending = false; }
+
+    /// A camera read is being asked. @p cancelled tells that a waiting run was
+    /// ended by it. Returns the read's number, to be given back with its reply.
+    unsigned readRequested(bool &cancelled)
+    {
+        cancelled = m_pending;
+        m_pending = false;
+        ++m_inFlight;
+        return ++m_asked;
+    }
+
+    /// A camera read was answered (@p ok: it gave a usable view), or dropped as
+    /// out of date. KeepsRun: the caller applies it without cancelling the run.
+    Reply readReplied(unsigned ask, bool ok)
+    {
+        if (m_inFlight > 0)
+            --m_inFlight;
+        if (!m_pending || ask > m_askedAtClick)
+            return Reply::NotWaiting;
+        if (!ok) {
+            m_pending = false;
+            return Reply::CancelsRun;
+        }
+        if (m_awaiting > 0)
+            --m_awaiting;
+        return Reply::KeepsRun;
+    }
+
+    /// A grid came back for the form as it then was.
+    AfterPlan planArrived(bool fits)
+    {
+        if (!m_pending)
+            return AfterPlan::NotWaiting;
+        if (m_awaiting > 0)
+            return AfterPlan::Wait;
+        m_pending = false;
+        return fits ? AfterPlan::Run : AfterPlan::Refused;
+    }
+
+private:
+    bool m_pending{ false };
+    unsigned m_asked{ 0 };
+    unsigned m_askedAtClick{ 0 };
+    unsigned m_inFlight{ 0 };
+    unsigned m_awaiting{ 0 };
+};
 
 /// The status line when the grid that came back for a click is refused.
 inline QString refusedGridStatus(const Plan &plan)

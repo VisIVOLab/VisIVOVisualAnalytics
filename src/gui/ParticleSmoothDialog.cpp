@@ -442,7 +442,7 @@ void ParticleSmoothDialog::schedulePlan()
     // during the check waits for it (see run()), it is never dropped.
     m_planOk = false;
     if (!m_keepRunPending)
-        m_runPending = false;
+        m_gate.edited();
     setStatus(QString());
     m_planTimer.start();
 }
@@ -457,9 +457,8 @@ void ParticleSmoothDialog::refreshPlan()
     const std::optional<sm::Request> req = request();
     if (!req) {
         m_planLabel->setText(u"<b>Grid:</b> read the camera first."_s);
-        if (m_runPending) {
-            // The camera read that was awaited failed: say so, do not wait for good.
-            m_runPending = false;
+        if (m_gate.pending()) {
+            m_gate.cancel();
             setStatus(u"Read the camera first: the plane needs its direction."_s);
         }
         fitToContents();
@@ -485,12 +484,16 @@ void ParticleSmoothDialog::onPlanFinished()
     m_planLabel->setText(sm::planSummary(kind(), plan));
     m_planOk = plan.valid && plan.fits;
     fitToContents();
-    if (m_runPending) {
-        m_runPending = false;
-        if (m_planOk)
-            run();
-        else
-            setStatus(sm::refusedGridStatus(plan));
+    switch (m_gate.planArrived(m_planOk)) {
+    case sm::RunGate::AfterPlan::Run:
+        run();
+        break;
+    case sm::RunGate::AfterPlan::Refused:
+        setStatus(sm::refusedGridStatus(plan));
+        break;
+    case sm::RunGate::AfterPlan::Wait:
+    case sm::RunGate::AfterPlan::NotWaiting:
+        break;
     }
 }
 
@@ -524,11 +527,18 @@ void ParticleSmoothDialog::readCamera(bool centreOnly)
     // be overwritten). Only the second keeps the direction of a full read.
     const unsigned planeTicket = centreOnly ? 0u : m_cameraTicket.begin();
     const unsigned inputTicket = m_inputTicket.begin();
-    const unsigned ask = ++m_readsAsked;
+    // A read asked while a run waits for the grid ends that wait: the form is
+    // about to change, and a grid that comes first would be for the old one.
+    bool cancelledRun = false;
+    const unsigned ask = m_gate.readRequested(cancelledRun);
+    if (cancelledRun)
+        setStatus(u"Cancelled: the camera is being read again — click Make when it is done."_s);
     m_source.camera([self, centreOnly, planeTicket, inputTicket, ask](const QJsonObject &camera,
                                                                      const QString &error) {
         if (!self)
             return;
+        const std::optional<sm::CameraPlane> plane = sm::cameraPlane(camera);
+        const sm::RunGate::Reply outcome = self->m_gate.readReplied(ask, plane.has_value());
         // Writing the form below re-plans it; a run that was waiting for this
         // very read must survive that.
         struct KeepRun
@@ -536,20 +546,27 @@ void ParticleSmoothDialog::readCamera(bool centreOnly)
             ParticleSmoothDialog *d;
             ~KeepRun() { d->m_keepRunPending = false; }
         } keepRun{ self.data() };
-        self->m_keepRunPending = sm::runSurvivesCameraReply(self->m_runPending, ask,
-                                                           self->m_readsAskedAtClick);
+        self->m_keepRunPending = outcome == sm::RunGate::Reply::KeepsRun;
         const bool planeWanted = !centreOnly && self->m_cameraTicket.current(planeTicket);
         const bool inputsWanted = self->m_inputTicket.current(inputTicket);
-        if (!planeWanted && !inputsWanted)
+        if (!planeWanted && !inputsWanted) {
+            // Out of date, yet a run was waiting for it: the form is not what
+            // the click meant any more.
+            if (outcome != sm::RunGate::Reply::NotWaiting) {
+                self->m_gate.cancel();
+                self->setStatus(u"Cancelled: the form changed while the camera was read."_s);
+            }
             return;
-        const std::optional<sm::CameraPlane> plane = sm::cameraPlane(camera);
+        }
         if (!plane) {
             if (planeWanted)
                 self->m_camera.reset();
             self->schedulePlan();
-            if (inputsWanted)
-                self->setStatus(error.isEmpty() ? u"The camera could not be read."_s
-                                                : u"The camera could not be read: %1"_s.arg(error));
+            const QString why = error.isEmpty() ? u"The camera could not be read."_s
+                                                : u"The camera could not be read: %1"_s.arg(error);
+            if (inputsWanted || outcome == sm::RunGate::Reply::CancelsRun)
+                self->setStatus(outcome == sm::RunGate::Reply::CancelsRun
+                                        ? u"Cancelled: "_s + why : why);
             return;
         }
         if (planeWanted)
@@ -654,7 +671,7 @@ void ParticleSmoothDialog::run()
     for (QAbstractSpinBox *box : findChildren<QAbstractSpinBox *>())
         box->interpretText();
     const std::optional<sm::Request> req = request();
-    switch (sm::runStepOnClick(m_running, req.has_value(), m_planOk)) {
+    switch (sm::runStepOnClick(m_running, req.has_value(), m_planOk, m_gate.camerasReading())) {
     case sm::RunStep::Ignore:
         return;
     case sm::RunStep::Explain:
@@ -662,8 +679,7 @@ void ParticleSmoothDialog::run()
         return;
     case sm::RunStep::WaitForPlan:
         m_planTimer.stop();
-        m_runPending = true;
-        m_readsAskedAtClick = m_readsAsked;
+        m_gate.arm();
         setStatus(u"Checking the grid…"_s);
         refreshPlan();
         return;
