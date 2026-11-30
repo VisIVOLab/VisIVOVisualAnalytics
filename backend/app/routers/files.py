@@ -201,6 +201,7 @@ async def classify_file(request: FileClassifyRequest, _: None = _auth) -> FileCl
     from ..point_table import (particle_components, particle_dataset_path,  # noqa: PLC0415
                                split_component)
     from ..hdf5_source import canonical_ref, is_ref, ref_base  # noqa: PLC0415
+    from ..gadget_snapshot import SnapshotBeingWritten  # noqa: PLC0415
 
     # A table or dataset of a generic HDF5 file (issue #552), by a reference:
     # checked against the file and given the separator of what it names.
@@ -235,6 +236,8 @@ async def classify_file(request: FileClassifyRequest, _: None = _auth) -> FileCl
         except PermissionError:
             # A file of the snapshot outside the roots: as a refused path.
             return FileClassifyResponse(valid=False, error="File not found.")
+        except SnapshotBeingWritten:
+            raise       # 409 (main.py): a running simulation is still writing it
         except (OSError, ValueError) as exc:
             return FileClassifyResponse(
                 valid=True, error="", path=request.path, kind="particles",

@@ -43,6 +43,21 @@ A multi-file snapshot in a numbered folder of its own
 (`snapdir_011/snap_011.0`) when its own folder holds no other member; a
 particle-type reference keeps its type on every member's path.
 
+**A running simulation** (issue #601): with `"state": true` the answer adds
+`states`, aligned with `paths`, each `{state, reason, mtime, age_s, files,
+files_expected, time, redshift}` with `state` one of `complete`,
+`being_written`, `broken` or `unknown` (not a Gadget snapshot), and
+`newest_complete`, the index of the newest member that is `complete` or
+`unknown` (null when none), the one a client offers to step to. Only the
+newest `state_tail` members (default 16, at most 256) and the open one are
+examined, the others are `null`, so a client can poll every 30 to 60 seconds
+on a parallel file system: a poll lists the folder and stats each file of
+those members, and reads headers only for a file whose size or time changed
+since the last poll (`app/snapshot_state.py`). `settle_seconds` overrides how
+long a whole snapshot must have been quiet to count as `complete`
+(`VISIVO_SNAPSHOT_SETTLE_S`, default 30 s). The rules are in
+[Gadget snapshots](../design/gadget-snapshots.md#running-simulations).
+
 A file of a raw descriptor (`rawPointsDesc`, `flyDesc`, issue #551) is the exception: its series is the descriptor's own list, in the order written, whatever the names; `paths` are references (`<descriptor>::raw-points=<k>`) and `numbers` the time tags. A listed file that is not there, or that the data roots refuse, is left out.
 
 `sky` in the request (optional, issue #260) places a sky catalogue as the

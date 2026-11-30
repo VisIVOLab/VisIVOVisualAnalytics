@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from .. import particle_profiles as pp
 from .. import particle_totals as pt
+from ..snapshot_crop import CropCancelled
 from ..auth import verify_token
 from ..dependencies import (
     _apply_tabular_query, _require_dataset, acquire_task_slot, task_slot_busy_error,
@@ -697,7 +698,7 @@ def _task(session: Session, token: str, kind: str, compute, failure) -> TaskCrea
         except asyncio.CancelledError:
             stop.set()
             TASKS.update(task.task_id, status="cancelled", error="Cancelled by client.")
-        except (pp.ProfileCancelled, DiagnosticsCancelled):
+        except (pp.ProfileCancelled, DiagnosticsCancelled, CropCancelled):
             TASKS.update(task.task_id, status="cancelled", error="Cancelled by client.")
         except Exception as exc:   # noqa: BLE001 - reported in the result
             TASKS.update(task.task_id, status="completed", progress=1.0,

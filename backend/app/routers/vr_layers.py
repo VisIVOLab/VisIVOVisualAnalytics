@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import verify_token
 from ..dependencies import _require_dataset, _run, _run_io
+from ..gadget_snapshot import SnapshotBeingWritten
 from ..sessions import Session, get_session
 from .velocity import _effective_box
 
@@ -138,6 +139,8 @@ async def points_info(request: PointInfoRequest, _: None = _auth,
     spec = _point_spec(entry)
     try:
         table = await asyncio.to_thread(_point_table, entry, spec, request.sky)
+    except SnapshotBeingWritten:
+        raise       # 409 (main.py): a running simulation is still writing it
     except _BAD_TABLE as exc:
         raise HTTPException(422, f"The table could not be read: {exc}") from exc
     # A catalogue's column units, as its file declares them (issue #259: the
@@ -162,12 +165,30 @@ async def points_info(request: PointInfoRequest, _: None = _auth,
     return out
 
 
+class PointSeriesRequest(PointInfoRequest):
+    """The series of a table's file; with ``state`` also whether its newest
+    snapshots are whole (issue #601), for a client polling a running
+    simulation's folder."""
+    #: Add ``states``: per member, ``complete`` / ``being_written`` / ``broken`` /
+    #: ``unknown`` with its reason and modification time (app/snapshot_state.py).
+    state: bool = False
+    #: Only the newest this many members are examined (stats and headers; the
+    #: older ones are ``null``): a poll of a long series stays cheap on a
+    #: parallel file system. The open one is always examined.
+    state_tail: int = Field(16, ge=1, le=256)
+    #: Seconds without a change after which a whole snapshot counts as
+    #: finished; null: the backend's (VISIVO_SNAPSHOT_SETTLE_S, 30 s).
+    settle_seconds: float | None = Field(None, ge=0, le=86400)
+
+
 @router.post("/v1/points/series", tags=["vr"])
-async def points_series(request: PointInfoRequest, _: None = _auth,
+async def points_series(request: PointSeriesRequest, _: None = _auth,
                         session: Session = Depends(get_session)) -> dict:
     """The snapshots beside the table's file (issue #259, app/snapshot_series.py):
     the files in its folder whose names differ from it only in their number,
-    in order, and where this one is. Only names are read."""
+    in order, and where this one is. Only names are read, unless ``state`` is
+    set: then ``states`` (aligned with ``paths``) and ``newest_complete``, the
+    index of the newest member that is whole (or not a Gadget snapshot)."""
     from ..snapshot_series import snapshot_series   # noqa: PLC0415
     entry = _require_dataset(session, request.dataset_id)
     _point_spec(entry)                                  # a table of points, else 422
@@ -192,6 +213,8 @@ async def points_series(request: PointInfoRequest, _: None = _auth,
         return True
     def listed() -> dict:
         series = snapshot_series(str(path), allowed)
+        # Of the series' files themselves, before a particle type is appended.
+        extra = _series_states(series, request) if request.state else {}
         if suffix:
             # Each output is checked for this particle type (issue #446): an
             # early one may have no stars yet, a broken one does not open.
@@ -203,9 +226,25 @@ async def points_series(request: PointInfoRequest, _: None = _auth,
             series["paths"] = [p + suffix for p in series["paths"]]
         else:
             series["available"] = [True] * len(series["paths"])
-        return series
+        return {**series, **extra}
     series = await asyncio.to_thread(listed)
     return {"valid": True, **series}
+
+
+def _series_states(series: dict, request: PointSeriesRequest) -> dict:
+    """``states`` and ``newest_complete`` for the newest members of ``series``
+    (paths are the series' files, before a particle-type suffix is added)."""
+    import time  # noqa: PLC0415
+    from ..snapshot_state import COMPLETE, UNKNOWN, snapshot_state  # noqa: PLC0415
+    paths = series["paths"]
+    now = time.time()
+    states: list[dict | None] = [None] * len(paths)
+    first = max(0, len(paths) - request.state_tail)
+    for k in sorted({*range(first, len(paths)), series["index"]}):
+        states[k] = snapshot_state(paths[k], request.settle_seconds, None, now).as_dict(now)
+    newest = next((k for k in range(len(paths) - 1, -1, -1)
+                   if states[k] is not None and states[k]["state"] in (COMPLETE, UNKNOWN)), None)
+    return {"states": states, "newest_complete": newest, "polled": now}
 
 
 class PointSampleRequest(BaseModel):
@@ -249,6 +288,8 @@ async def points_sample_bin(request: PointSampleRequest, _: None = _auth,
     try:
         async with _sample_slots():     # at most SAMPLE_CONCURRENCY at a time
             body, h = await asyncio.to_thread(work)
+    except SnapshotBeingWritten:
+        raise       # 409 (main.py): a running simulation is still writing it
     except _BAD_TABLE as exc:
         raise HTTPException(422, str(exc)) from exc
     h = {k: v.encode("latin-1", "replace").decode("latin-1") for k, v in h.items()}

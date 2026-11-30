@@ -51,6 +51,19 @@ def _snapshot(tmp_path, *, fmt=2, endian="<", num_files=3, name="snap_002", part
     return files, parts
 
 
+def _stale(files, seconds=7200):
+    """The files and their folder untouched for a long time: an incomplete
+    snapshot among them is broken for good, not one a run is still writing
+    (tests/test_running_snapshots.py covers that)."""
+    import os
+    import time
+    t = time.time() - seconds
+    for f in files:
+        if Path(f).exists():
+            os.utime(f, (t, t))
+    os.utime(Path(files[0]).parent, (t, t))
+
+
 def _expected(parts, ptype, block, dtype="f4"):
     return np.asarray(parts[ptype][block]).astype(dtype)
 
@@ -478,6 +491,7 @@ def test_classification_by_content_not_name(tmp_path):
     other.write_bytes(np.random.default_rng(1).bytes(4096))
     assert classify_path(other)["kind"] != "particles"
     files[1].unlink()
+    _stale(files)
     v = classify_path(files[0])
     assert v["opener"] == "unsupported" and "missing" in v["detail"]
 
@@ -796,6 +810,7 @@ def test_the_remote_point_session_draws_it_as_the_equivalent_vbt(tmp_path):
 async def test_an_unreadable_snapshot_says_why(client, auth_headers, tmp_path):
     files, _ = _snapshot(tmp_path)
     files[2].unlink()
+    _stale(files)
     for path in (str(files[0]), f"{files[0]}{gs.REF_SEP}1"):
         r = (await client.post("/v1/catalogue/open", json={"path": path, "format": "csv"},
                                headers=auth_headers)).json()

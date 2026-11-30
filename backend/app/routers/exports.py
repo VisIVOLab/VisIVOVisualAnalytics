@@ -33,11 +33,16 @@ from pydantic import BaseModel
 from ..auth import require_operator, verify_token
 from ..sessions import Session, get_session
 from ..dependencies import (
+    _normalize_path,
     _require_dataset,
+    _within_data_roots,
+    acquire_task_slot,
     get_exports_dir,
     make_workspace_path,
     resolve_workspace_path,
+    task_slot_busy_error,
 )
+from ..schemas import SnapshotCropRequest, SnapshotCropResponse, TaskCreateResponse
 
 router = APIRouter(tags=["exports"])
 logger = logging.getLogger("visivo.backend")
@@ -120,9 +125,12 @@ async def exports_download(
         raise HTTPException(400, str(exc))
     if not target.exists() or not target.is_file():
         raise HTTPException(404, f"File not found in workspace: {filename}")
+    # A snapshot crop (issue #601) is HDF5; everything else here is FITS.
+    media = "application/x-hdf5" if target.suffix.lower() in (".hdf5", ".h5") \
+        else "application/fits"
     return FileResponse(
         path=str(target),
-        media_type="application/fits",
+        media_type=media,
         filename=target.name,
     )
 
@@ -263,6 +271,163 @@ async def exports_save_map_2d(
         "workspace_filename": Path(result["output_path"]).name,
         **{k: result[k] for k in ("output_path", "width", "height", "range_min", "range_max")},
     }
+
+
+# ── Crop a (remote) Gadget snapshot to a region and bring it home (#601) ──────
+
+def _crop_source(session: Session, request: SnapshotCropRequest) -> Path:
+    """The snapshot to crop: the one an open table belongs to, or a path."""
+    from ..gadget_snapshot import split_ref  # noqa: PLC0415
+    from ..point_table import component_format  # noqa: PLC0415
+    if request.dataset_id:
+        entry = _require_dataset(session, request.dataset_id)
+        path = str(entry.get("path") or "")
+        if component_format(path) != "gadget":
+            raise ValueError("The dataset is not a Gadget snapshot's particle type.")
+        return Path(split_ref(path)[0])
+    if request.path:
+        return _normalize_path(request.path)
+    raise ValueError("Give a dataset_id or the snapshot's path.")
+
+
+def _crop_catalogue(snapshot, spec) -> "object":
+    """The group catalogue a SubFind object comes from: the given path (inside
+    the data roots), else the one of the same output beside the snapshot or
+    one folder up."""
+    from .. import gadget_snapshot as gs  # noqa: PLC0415
+    if spec.catalogue:
+        return gs.open_snapshot(_normalize_path(spec.catalogue))
+    first = Path(snapshot.path)
+    for folder in (first.parent, first.parent.parent):
+        found = gs.catalogue_in_dir(folder, first, _within_data_roots)
+        if found is not None:
+            return gs.open_snapshot(found)
+    raise ValueError("No group catalogue of this output lies beside the snapshot; give its "
+                     "path in object.catalogue.")
+
+
+def _crop_default_name(snapshot_path: str) -> str:
+    import re  # noqa: PLC0415
+    stem = re.sub(r"(\.\d+)?(\.hdf5|\.h5)?$", "", Path(snapshot_path).name)
+    return f"{stem or 'snapshot'}_crop.hdf5"
+
+
+def _run_snapshot_crop(session: Session, request: SnapshotCropRequest, output_path: str,
+                       progress=None, stop=None) -> SnapshotCropResponse:
+    """Plan, then (unless ``plan_only``) write the crop to ``output_path``;
+    a refusal is a response with ``valid=false``, never an exception, except
+    cancellation."""
+    from .. import gadget_snapshot as gs  # noqa: PLC0415
+    from .. import snapshot_crop as sc  # noqa: PLC0415
+    from ..snapshot_state import BEING_WRITTEN, COMPLETE, snapshot_state  # noqa: PLC0415
+    from .catalogue import _diagnostic_selection, _particle_matcher  # noqa: PLC0415
+    try:
+        source = _crop_source(session, request)
+        found = snapshot_state(source, request.settle_seconds)
+        if found.state == BEING_WRITTEN:
+            return SnapshotCropResponse(
+                valid=False, error_code="snapshot_being_written",
+                error=f"The snapshot is being written ({found.reason}); crop it when the "
+                      "run has finished writing it.")
+        if found.state != COMPLETE:
+            return SnapshotCropResponse(
+                valid=False, error=f"Not a snapshot that can be cropped: {found.reason}")
+        snapshot = gs.open_snapshot(source)
+        # Every file the copy reads is one this backend may read (a symbolic
+        # link out of the data roots in a multi-file snapshot).
+        for member in gs.snapshot_files(source):
+            if not _within_data_roots(str(member)):
+                raise PermissionError(str(member))
+        runs, selection = None, _diagnostic_selection(request.filters)
+        if request.object is not None:
+            spec = request.object
+            runs = sc.subfind_runs(_crop_catalogue(snapshot, spec), snapshot, spec.kind,
+                                   spec.index)
+            selection.insert(0, f"{spec.kind} {spec.index} of the group catalogue "
+                                f"(rows {', '.join(f'type {t}: {a}..{a + n}' for t, (a, n) in runs.items())})")
+
+        def matcher_for(component, ptype):
+            matching = _particle_matcher(component, request.filters)
+            if runs is None:
+                return matching, 0, component.num_rows
+            start, count = runs.get(ptype, (0, 0))
+            return matching, start, start + count
+
+        result = sc.crop_snapshot(
+            snapshot, output_path, matcher_for, types=request.types, blocks=request.blocks,
+            max_bytes=request.max_bytes, plan_only=request.plan_only, selection=selection,
+            progress=progress, stop=stop)
+    except gs.SnapshotBeingWritten as exc:
+        return SnapshotCropResponse(valid=False, error=str(exc),
+                                    error_code="snapshot_being_written")
+    except sc.CropTooLarge as exc:
+        return SnapshotCropResponse(valid=False, error=str(exc), error_code="too_large",
+                                    plan=exc.plan)
+    except PermissionError:
+        return SnapshotCropResponse(valid=False, error="File not found.")
+    except (OSError, ValueError, KeyError) as exc:
+        return SnapshotCropResponse(valid=False, error=str(exc))
+    written = result["written"]
+    provenance = {"schema": sc.SCHEMA, "source": source.name, "selection": selection,
+                  "units": snapshot.units.describe(), "time": snapshot.header.time,
+                  "redshift": snapshot.header.redshift}
+    if written is None:
+        return SnapshotCropResponse(valid=True, error="", plan=result["plan"],
+                                    provenance=provenance)
+    return SnapshotCropResponse(
+        valid=True, error="", plan=result["plan"], workspace_filename=Path(output_path).name,
+        output_path=output_path, bytes_written=written["bytes"], provenance=provenance)
+
+
+@router.post("/v1/tasks/snapshot_crop", response_model=TaskCreateResponse, tags=["tasks"])
+async def create_snapshot_crop_task(
+    request: SnapshotCropRequest,
+    token: str = _auth,
+    session: Session = Depends(get_session),
+) -> TaskCreateResponse:
+    """Crop a Gadget snapshot (on this backend: typically next to the run on
+    a cluster) to the particles of a box, a sphere, any table filter or a
+    SubFind object, as a Gadget HDF5 file in the Workspace Exports with its
+    units, header and particle ids (app/snapshot_crop.py). The task counts
+    first and reports the plan (rows and bytes per type) in its result;
+    ``plan_only`` stops there, and a copy over ``max_bytes`` is refused with
+    the plan. The result's ``workspace_filename`` is then fetched with
+    ``GET /v1/exports/download`` and opened on the desktop. Progress and
+    cancellation as the diagnostics tasks; a refused request still creates
+    the task and its result says why (``valid: false``, ``error_code``)."""
+    from .particle_profiles import _monotonic, _task  # noqa: PLC0415
+    if not await acquire_task_slot(session):
+        raise task_slot_busy_error()
+
+    def compute(progress, stop):
+        # The name is claimed only when something is written, so a refused or
+        # plan-only request leaves nothing in the workspace listing.
+        path = ""
+        if not request.plan_only:
+            try:
+                name = _crop_default_name(str(_crop_source(session, request)))
+            except (OSError, ValueError, PermissionError):
+                name = "snapshot_crop.hdf5"     # the run itself will refuse it
+            name = request.output_basename.strip() or name
+            if not name.lower().endswith((".hdf5", ".h5")):
+                name += ".hdf5"     # make_workspace_path would say .fits
+            path = str(make_workspace_path(name, reserve=True))
+        try:
+            result = _run_snapshot_crop(session, request, path, _monotonic(progress), stop)
+        except BaseException:
+            if path:
+                with suppress(OSError):
+                    Path(path).unlink()
+            raise
+        # A cancel that lands after the last stop check still lets the copy
+        # finish; the task already reads "cancelled", so the file must go too.
+        if path and (stop.is_set() or not (result.valid and result.workspace_filename)):
+            with suppress(OSError):
+                Path(path).unlink()
+        return result
+
+    return _task(session, token, "snapshot_crop", compute,
+                 lambda error: SnapshotCropResponse(valid=False, error=error))
 
 
 @router.delete("/v1/exports/{filename}",

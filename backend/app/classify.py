@@ -532,6 +532,7 @@ def _classify_particles(path: Path, allowed=None) -> dict | None:
         catalogue = gs.catalogue_in_dir(path, first, allowed)
         path = first
     elif gs.detect(path) is None:
+        gs.refuse_unfinished_hdf5(path)     # a half-written HDF5 snapshot: 409
         return None
     try:
         if allowed is not None:
@@ -540,9 +541,10 @@ def _classify_particles(path: Path, allowed=None) -> dict | None:
                 return None
             path = Path(gs.split_ref(validated[0])[0])
         snap = gs.open_snapshot(path)
-    except PermissionError:
+    except (PermissionError, gs.SnapshotBeingWritten):
         # A member of the snapshot outside the data roots: the caller answers
-        # as for a refused path, without naming where it leads.
+        # as for a refused path, without naming where it leads. A snapshot a
+        # running simulation is still writing: the route answers 409 (#601).
         raise
     except (OSError, ValueError) as exc:
         return _result("particles", "unsupported", True,
