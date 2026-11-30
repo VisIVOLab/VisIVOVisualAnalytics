@@ -122,7 +122,7 @@ async def exports_download(
         raise HTTPException(404, f"File not found in workspace: {filename}")
     return FileResponse(
         path=str(target),
-        media_type="application/fits",
+        media_type="text/csv" if target.suffix.lower() == ".csv" else "application/fits",
         filename=target.name,
     )
 

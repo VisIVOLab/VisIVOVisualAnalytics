@@ -69,7 +69,7 @@ type:
 | `AGE`, `Z`, `BHMA`, `BHMD` | `age`, `metallicity`, `bh_mass`, `bh_mdot` |
 | any other block | its name in lower case (`name_0`, `name_1` … for several values per particle) |
 
-Gas also has three computed columns:
+Gas also has computed columns:
 
 - `temperature` in K, from `U` and `NE`. Without an `NE` block the gas is
   taken as fully ionised (X = 0.76), and the snapshot's information says so.
@@ -79,6 +79,30 @@ Gas also has three computed columns:
   h enters. It needs only `U` (and `Density` when the block holds the entropic
   function), and it can be used wherever a column can: colour by, filters,
   histograms, profiles, phase diagrams, maps, ray tracing and VR layers.
+
+- `n_h` n_H = X_H ρ / m_p in cm⁻³, physical, with X_H = 0.76 and
+  ρ_phys = ρ · UnitMass / UnitLength³ · h² / a³. It needs the `Density`
+  block only.
+- `overdensity` ρ / ⟨ρ_b⟩, with ⟨ρ_b⟩ = Ω_b ρ_crit(z=0) (1+z)³ in physical
+  units and ρ_crit = 3 H₀² / (8πG), H₀ = 100 h km/s/Mpc. The header holds Ω₀
+  but not Ω_b, so the column exists only when the run states `OmegaBaryon` (its
+  `parameters-usedvalues` file, or the HDF5 `Parameters` or `Header`
+  attributes) or the administrator sets `omega_baryon=` in
+  `VISIVO_GADGET_UNITS`, and the run is comoving. Otherwise it is left out.
+
+The h, a, X_H and Ω_b that were applied are written in each column's
+description and in the provenance of a phase diagram that uses it.
+
+A **phase diagram** of all the gas (density against temperature, weighted by
+mass, both axes logarithmic) is a normal phase diagram of the gas type: choose
+`n_h` (or `overdensity`) and `temperature` as the axes and `mass` as the
+weight. It reads the whole gas population from the files, whether or not its
+rows are loaded in the 3-D view, locally and on a Remote backend. Besides the
+histogram it gives the levels enclosing 50, 90 and 99 % of the mass, which can
+be drawn as contours, and it can write the histogram as FITS (mass per bin in
+M☉, a WCS per axis in log10 for a logarithmic axis, the exact bin edges, the
+counts and the snapshot provenance) or CSV (one row per non-empty bin, with
+the edges and provenance in `#` lines) into the Workspace Exports.
 
 In a profile or a phase diagram of a gas component the extra quantity
 `mach_radial` = v_r / c_s is available next to `radial_velocity`: the radial
@@ -95,8 +119,8 @@ The other columns are in the run's code units. By default these are Gadget's:
 lengths in comoving kpc/h, masses in 10¹⁰ M☉/h, and velocities in km/s
 including Gadget's internal factor √a. If the run's `parameters-usedvalues`
 file is next to the snapshot or one folder up, its `UnitLength_in_cm`,
-`UnitMass_in_g`, `UnitVelocity_in_cm_per_s` and `ComovingIntegrationOn`
-values are used instead (a run in Mpc/h, for example). An administrator can
+`UnitMass_in_g`, `UnitVelocity_in_cm_per_s`, `ComovingIntegrationOn` and
+`OmegaBaryon` values are used instead (a run in Mpc/h, for example). An administrator can
 set them on the backend with `VISIVO_GADGET_UNITS`
 (see [Configuration](../../technical/configuration.md)).
 
