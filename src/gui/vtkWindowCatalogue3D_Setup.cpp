@@ -973,6 +973,8 @@ void vtkWindowCatalogue3D::populateMappingControls()
     int colorIndex = this->comboMapColor->findData(this->mapColorKey);
     this->comboMapColor->setCurrentIndex(colorIndex >= 0 ? colorIndex : 0);
     this->updatingMappingControls = false;
+    // The columns are known now: the Compare quantities preset can say whether it runs.
+    this->refreshComparePresetAction();
 }
 
 // ── Shared viewer chrome ─────────────────────────────────────────────────────

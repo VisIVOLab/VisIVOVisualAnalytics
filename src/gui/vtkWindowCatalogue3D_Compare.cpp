@@ -340,7 +340,7 @@ void vtkWindowCatalogue3D::broadcastComparisonRepresentation()
     }
 }
 
-void vtkWindowCatalogue3D::setComparisonLinked(bool linked)
+void vtkWindowCatalogue3D::setComparisonLinked(bool linked, vtkWindowCatalogue3D *preferred)
 {
     if (this->m_comparisonGroup.isEmpty())
         return;
@@ -356,7 +356,13 @@ void vtkWindowCatalogue3D::setComparisonLinked(bool linked)
 
     vtkWindowCatalogue3D *reference = nullptr;
     const auto windows = comparisonWindows().snapshot();
+    // A reference the caller chose (several panes rejoining at once must agree on one).
+    if (preferred && preferred != this && preferred->m_comparisonLinked
+        && preferred->m_comparisonGroup == this->m_comparisonGroup)
+        reference = preferred;
     for (const QPointer<vtkWindowCatalogue3D> &window : windows) {
+        if (reference)
+            break;
         if (window && window != this && window->m_comparisonGroup == this->m_comparisonGroup
             && window->m_comparisonLinked) {
             reference = window;

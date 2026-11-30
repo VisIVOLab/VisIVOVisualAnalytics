@@ -598,6 +598,16 @@ private:
     /// Rebuild the comparison saved for this table (asked for from the Tools menu; a table
     /// opens on one quantity).
     void scheduleRestorePanes();
+    /// "Compare quantities" (#598): three linked panes showing density, temperature and
+    /// sound speed of a gas component, on the camera, selection and filters the window has.
+    /// Panes already open are reused (in slot order) before new ones are added.
+    void openCompareQuantitiesPreset();
+    /// Which of the preset's three quantities this table offers, and whether it can run.
+    visivo::particlepanes::ComparePreset quantityPreset() const;
+    /// The toolbar button and the Tools action follow the preset's availability.
+    void refreshComparePresetAction();
+    QPointer<QToolButton> m_paneCompareButton;     ///< the toolbar's "compare" button
+    QPointer<QAction> m_compareQuantitiesAction;   ///< Tools > Compare Quantities
     /// The comparison saved for this table; empty (no panes) when there is none.
     visivo::particlepanes::PaneSession savedPaneSession() const;
     /// A timeline step replaced the windows of the group: put the new ones where the old
@@ -625,7 +635,9 @@ private:
     ComparisonRepresentation comparisonRepresentation() const;
     void applyComparisonRepresentation(const ComparisonRepresentation &representation);
     void broadcastComparisonRepresentation();
-    void setComparisonLinked(bool linked);
+    /// @p reference: the window a relinking pane adopts when it is a linked member of the
+    /// group (the preset picks one for all its panes); none: the first linked one.
+    void setComparisonLinked(bool linked, vtkWindowCatalogue3D *reference = nullptr);
     void setComparisonRepresentationLinked(bool linked);
     void setupSnapshotTimeline(vtkWindowCatalogue3D *source);
     void updateSnapshotTimelineUi();

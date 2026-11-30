@@ -69,11 +69,25 @@ type:
 | `AGE`, `Z`, `BHMA`, `BHMD` | `age`, `metallicity`, `bh_mass`, `bh_mdot` |
 | any other block | its name in lower case (`name_0`, `name_1` … for several values per particle) |
 
-Gas also has two computed columns:
+Gas also has three computed columns:
 
 - `temperature` in K, from `U` and `NE`. Without an `NE` block the gas is
   taken as fully ionised (X = 0.76), and the snapshot's information says so.
 - `entropy` K = kT / n_e^(2/3) in keV cm².
+- `sound_speed` c_s = sqrt(γ (γ − 1) u) in km/s, with γ = 5/3. It is
+  physical: u is a physical specific energy, so neither the scale factor nor
+  h enters. It needs only `U` (and `Density` when the block holds the entropic
+  function), and it can be used wherever a column can: colour by, filters,
+  histograms, profiles, phase diagrams, maps, ray tracing and VR layers.
+
+In a profile or a phase diagram of a gas component the extra quantity
+`mach_radial` = v_r / c_s is available next to `radial_velocity`: the radial
+velocity about the chosen centre (peculiar, in km/s, no Hubble flow) over the
+particle's own sound speed. It is dimensionless and negative for inflow. The
+profile's *Quantities* list and the phase diagram's axes offer it as
+*Radial Mach number v_r / c_s*, only when the table has `sound_speed`; like
+`radial_velocity` it is measured from the centre chosen in the Radial profile
+tab. `sound_speed` is shown with its unit, km/s, wherever column units are.
 
 ## Units
 
@@ -228,6 +242,14 @@ names the view's quantity and offers *Add another quantity…*; the toolbar abov
 panes (1 / 2 / 4, **Linked**, **render**) is there from the start. In *Visual
 Encoding*, **Colour by** chooses the quantity, **Colormap** only the palette,
 and **Range and scale…** the view's range and stretch.
+
+*Tools ▸ Compare Density, Temperature, Sound Speed* (or **Compare quantities**
+in the toolbar above the panes) does it in one step for a gas component: three
+linked panes showing `rho`, `temperature` and `sound_speed`, on the camera,
+selection and filters of the pane you were looking at. Panes that are already
+open are reused (the first three, in slot order) before new ones are added. It
+is grey, with the missing column named in its tooltip, when the table has no
+`sound_speed` (it needs `U`) or no density or temperature column.
 
 - **Linked** (on by default; the toolbar button for every pane, the button in a
   pane's header for that pane): the panes share camera, selection, filters,

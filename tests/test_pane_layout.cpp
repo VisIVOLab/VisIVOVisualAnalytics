@@ -165,6 +165,54 @@ void TestPaneLayout::nextQuantity_noneLeft()
     QCOMPARE(nextQuantity({}, {}, kNotQuantities), -1);
 }
 
+void TestPaneLayout::comparePreset_findsDensityTemperatureSoundSpeed()
+{
+    QList<QuantityChoice> choices = gasColumns();
+    choices.append({ u"raw:9"_s, u"sound_speed"_s });
+    const ComparePreset preset = comparePreset(choices);
+    QVERIFY(preset.available());
+    QCOMPARE(choices.at(preset.items[0]).name, u"rho"_s);
+    QCOMPARE(choices.at(preset.items[1]).name, u"Temperature"_s);   // case-insensitive
+    QCOMPARE(choices.at(preset.items[2]).name, u"sound_speed"_s);
+    QVERIFY(preset.unavailableReason().isEmpty());
+    // "density" and "temp" are the other names a table may use.
+    const QList<QuantityChoice> other{ { u"raw:0"_s, u"density"_s },
+                                       { u"raw:1"_s, u"temp"_s },
+                                       { u"raw:2"_s, u"SOUND_SPEED"_s } };
+    QVERIFY(comparePreset(other).available());
+    // A built-in colour mode of the same name is not a column.
+    const QList<QuantityChoice> builtin{ { u"raw:0"_s, u"rho"_s }, { u"raw:1"_s, u"temperature"_s },
+                                         { u"builtin:speed"_s, u"sound_speed"_s } };
+    QVERIFY(!comparePreset(builtin).available());
+}
+
+void TestPaneLayout::comparePreset_greyWhenAnyOfTheThreeIsMissing()
+{
+    // gasColumns() has density and temperature but no sound_speed (an older backend).
+    const ComparePreset noSound = comparePreset(gasColumns());
+    QVERIFY(!noSound.available());
+    QCOMPARE(noSound.missing(), QStringList{ u"sound_speed"_s });
+    QVERIFY(noSound.unavailableReason().contains(u"sound_speed"_s));
+    const ComparePreset none = comparePreset({ { u"raw:0"_s, u"x"_s } });
+    QVERIFY(!none.available());
+    QCOMPARE(none.missing(), (QStringList{ u"density"_s, u"temperature"_s, u"sound_speed"_s }));
+    QVERIFY(!comparePreset({}).available());
+}
+
+void TestPaneLayout::comparePreset_needsRoomForTheMissingPanes()
+{
+    // One pane: two more fit (1 -> 2 -> 4). Nothing to add when three are open.
+    QVERIFY(canAddPanes(1, false, Slots{ true, false, false, false }, 2));
+    QVERIFY(canAddPanes(4, false, Slots{ true, true, true, false }, 0));
+    // Two panes: one more fits.
+    QVERIFY(canAddPanes(2, false, Slots{ true, true, false, false }, 1));
+    // Four panes with a free slot: one more fits, two do not.
+    QVERIFY(canAddPanes(4, false, Slots{ true, true, true, false }, 1));
+    QVERIFY(!canAddPanes(4, false, Slots{ true, true, true, false }, 2));
+    // A full grid takes none.
+    QVERIFY(!canAddPanes(4, false, Slots{ true, true, true, true }, 1));
+}
+
 void TestPaneLayout::session_roundTrips()
 {
     PaneSession s;

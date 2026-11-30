@@ -365,7 +365,8 @@ inline QString unitOf(const QJsonObject &units, const QString &key)
 /// "radius [kpc/h]", or the name alone without a unit.
 inline QString axisTitle(const QString &name, const QString &unit)
 {
-    const QString u = unit.trimmed();
+    // A pure ratio (the radial Mach number) has no bracket to show.
+    const QString u = unit.trimmed() == QLatin1String("dimensionless") ? QString() : unit.trimmed();
     return u.isEmpty() ? name : QStringLiteral("%1 [%2]").arg(name, u);
 }
 
@@ -507,10 +508,45 @@ struct PhaseRequest
     std::optional<CentreChoice> centre;
 };
 
-/// "radius" and "radial_velocity" are measured from a centre.
+/// "radius", "radial_velocity" and "mach_radial" are measured from a centre
+/// (the last also needs the velocities, like radial_velocity, and sound_speed).
 inline bool needsCentre(const QString &field)
 {
-    return field == QLatin1String("radius") || field == QLatin1String("radial_velocity");
+    return field == QLatin1String("radius") || field == QLatin1String("radial_velocity")
+            || field == QLatin1String("mach_radial");
+}
+
+/// The derived gas column the backend divides the radial velocity by (#598).
+inline const QString &soundSpeedField()
+{
+    static const QString name = QStringLiteral("sound_speed");
+    return name;
+}
+
+/// What a derived field is called where a person picks it; the field name for any other.
+inline QString derivedLabel(const QString &field)
+{
+    if (field == QLatin1String("mach_radial"))
+        return QStringLiteral("Radial Mach number v_r / c_s");
+    return field;
+}
+
+/// The derived fields a profile can take as columns for a table with @p numericFields:
+/// radial_velocity always, mach_radial only with a sound_speed column (the backend
+/// refuses it otherwise).
+inline QStringList derivedProfileColumns(const QStringList &numericFields)
+{
+    QStringList out{ QStringLiteral("radial_velocity") };
+    if (numericFields.contains(soundSpeedField()))
+        out << QStringLiteral("mach_radial");
+    return out;
+}
+
+/// The phase diagram's axes: the table's columns, then radius and the radial derived fields.
+inline QStringList phaseAxisFields(const QStringList &numericFields)
+{
+    return numericFields + QStringList{ QStringLiteral("radius") }
+            + derivedProfileColumns(numericFields);
 }
 
 inline QJsonObject axisJson(const PhaseAxis &axis)

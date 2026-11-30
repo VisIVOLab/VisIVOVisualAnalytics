@@ -19,6 +19,10 @@ window opens, on one pane:
 - **Linked**: the panes follow each other's camera, selection, filters and
   snapshot step. It is dimmed while there is one pane. It is on when every pane
   is linked; a pane's own *Linked* button (below) leaves or joins alone.
+- **Compare quantities**: one action that opens three linked panes on density,
+  temperature and sound speed of a gas component (the same as *Tools ▸ Compare
+  Density, Temperature, Sound Speed*). It is grey when the table lacks one of the
+  three columns; the tooltip says which.
 - **render**: linked panes also match their rendering (shape, size, render
   budget, ray-traced light). Switch it off to compare rendering alternatives
   while the camera and selection stay linked. It follows **Linked**, as in the

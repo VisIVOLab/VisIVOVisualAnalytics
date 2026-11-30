@@ -258,6 +258,9 @@ def test_hdf5_snapshot_reads_the_same(tmp_path):
     assert snap.pieces[("POS", 0)][0].offset is not None
     assert snap.pieces[("VEL", 0)][0].offset is None
     assert np.allclose(gas.column("temperature"), snap.component(0).temperature())
+    assert np.allclose(gas.column("sound_speed"),
+                       np.sqrt(10.0 / 9.0 * parts[0]["U"].astype("f4").astype(float)),
+                       rtol=1e-6)
     assert np.all(snap.component(1).column("mass") == G.GADGET_DM_MASS)
     assert np.array_equal(snap.component(5).column("bh_mass"), parts[5]["BHMA"].astype("f4"))
 
@@ -347,6 +350,53 @@ def test_temperature_and_entropy_follow_the_analytic_sphere(tmp_path):
     assert np.allclose(gas.column("entropy"), k_true, rtol=5e-4)
     assert gas.units()["temperature"] == "K" and gas.units()["entropy"] == "keV cm^2"
     assert gas.derived["temperature"] == "from U and NE"
+
+
+def test_sound_speed_is_sqrt_gamma_gamma_minus_one_u_in_physical_km_s(tmp_path):
+    files, parts = _snapshot(tmp_path)
+    gas = gs.open_snapshot(files[0]).component(0)
+    u = np.asarray(parts[0]["U"], dtype=np.float32).astype(np.float64)   # (km/s)^2
+    direct = np.sqrt(5.0 / 3.0 * (5.0 / 3.0 - 1.0) * u)
+    assert np.allclose(gas.column("sound_speed"), direct, rtol=1e-6)
+    # Rows read one by one (the sampled and filtered paths) agree.
+    rows = np.array([0, 17, 1999])
+    assert np.allclose(gas.take("sound_speed", rows), direct[rows], rtol=1e-6)
+    assert np.allclose(gas.columns()["sound_speed"][rows], direct[rows], rtol=1e-6)
+    # c_s^2 = gamma k T / (mu m_p): the temperature column gives the same speed.
+    mu = 4.0 / (1.0 + 3.0 * gs.HYDROGEN_MASS_FRACTION
+                + 4.0 * gs.HYDROGEN_MASS_FRACTION * np.asarray(gas.column("ne"), dtype=float))
+    via_t = np.sqrt(gs.GAMMA * gs.BOLTZMANN_ERG_K * gas.column("temperature").astype(float)
+                    / (mu * gs.PROTON_MASS_G)) / 1e5
+    assert np.allclose(gas.column("sound_speed"), via_t, rtol=2e-4)
+    assert gas.units()["sound_speed"] == "km/s physical"
+    phys = gas.physical()["sound_speed"]
+    assert phys["factor"] == 1.0 and phys["unit"] == "km/s"
+    note = gas.describe()["derived"]["sound_speed"]
+    assert "gamma (gamma - 1) u" in note and "5/3" in note and "km/s" in note
+    assert "sound_speed" in gas.names and gas.column_dtype("sound_speed") == np.float32
+
+
+def test_sound_speed_is_physical_whatever_the_scale_factor(tmp_path):
+    # U is a physical specific energy: the same U at a = 0.5 and a = 0.25
+    # gives the same speed (the comoving lengths and sqrt(a) velocities do not
+    # enter), while the declared velocity factor does carry sqrt(a).
+    early, parts = _snapshot(tmp_path, folder="a", time=0.25, redshift=3.0)
+    late, _ = _snapshot(tmp_path, folder="b", time=0.5, redshift=1.0)
+    g1 = gs.open_snapshot(early[0]).component(0)
+    g2 = gs.open_snapshot(late[0]).component(0)
+    assert np.array_equal(g1.column("sound_speed"), g2.column("sound_speed"))
+    assert g1.physical()["vx"]["factor"] == pytest.approx(0.5)
+    assert g2.physical()["vx"]["factor"] == pytest.approx(np.sqrt(0.5))
+
+
+def test_sound_speed_from_the_velocity_unit_of_the_run(tmp_path, monkeypatch):
+    # With a velocity unit of 2 km/s the stored U is in (2 km/s)^2.
+    files, parts = _snapshot(tmp_path, num_files=1)
+    monkeypatch.setenv(gs.UNITS_ENV, "velocity_cm_s=2e5")
+    gs._cached_snapshot.cache_clear()
+    gas = gs.open_snapshot(files[0]).component(0)
+    u = np.asarray(parts[0]["U"], dtype=np.float32).astype(np.float64)
+    assert np.allclose(gas.column("sound_speed"), 2.0 * np.sqrt(10.0 / 9.0 * u), rtol=1e-6)
 
 
 def test_without_ne_the_gas_is_fully_ionised_and_says_so(tmp_path):
@@ -1336,3 +1386,32 @@ def test_the_copilot_summary_of_a_large_type_is_a_stated_sample(tmp_path, monkey
     x = gs.resolve(ref).column("x")[::4].astype(np.float64)
     col = next(c for c in out["columns"] if c["name"] == "x")
     assert col["finite_count"] == 1000 and col["mean"] == pytest.approx(x.mean(), rel=1e-9)
+
+
+def _entropy_flag_gas(tmp_path, with_rho):
+    from dataclasses import replace
+    parts = _parts()
+    if not with_rho:
+        del parts[0]["RHO"]
+    files, parts = _snapshot(tmp_path, parts=parts, num_files=1,
+                             folder="entropy_rho" if with_rho else "entropy_norho")
+    gs._cached_snapshot.cache_clear()
+    snap = gs.open_snapshot(files[0])
+    object.__setattr__(snap, "header", replace(snap.header, flag_entropy_instead_u=1))
+    return snap.component(0), parts
+
+
+def test_sound_speed_with_the_entropic_function_needs_the_density(tmp_path):
+    # Without RHO the U block (an entropic function) cannot give a speed: the
+    # column is not offered, as the temperature is not.
+    gas, _ = _entropy_flag_gas(tmp_path, with_rho=False)
+    assert "sound_speed" not in gas.names and "temperature" not in gas.names
+    gas, parts = _entropy_flag_gas(tmp_path, with_rho=True)
+    a = gas.snapshot.scale_factor
+    rho = np.asarray(parts[0]["RHO"], dtype=np.float32).astype(float) / a ** 3
+    A = np.asarray(parts[0]["U"], dtype=np.float32).astype(float)
+    u = A * rho ** (gs.GAMMA - 1.0) / (gs.GAMMA - 1.0)
+    direct = np.sqrt(gs.GAMMA * (gs.GAMMA - 1.0) * u)
+    assert np.allclose(gas.column("sound_speed"), direct, rtol=1e-5)
+    rows = np.array([3, 500, 1999])
+    assert np.allclose(gas.take("sound_speed", rows), direct[rows], rtol=1e-5)

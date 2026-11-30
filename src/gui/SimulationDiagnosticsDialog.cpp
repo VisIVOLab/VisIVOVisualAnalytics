@@ -261,9 +261,15 @@ QWidget *SimulationDiagnosticsDialog::buildProfileTab(const QStringList &numeric
             u"16/50/84th percentiles. Velocity dispersions come with the profile whenever the "
             u"table has velocities."_s);
     QStringList columnChoices = numericFields;
-    columnChoices << u"radial_velocity"_s;
+    columnChoices << profiles::derivedProfileColumns(numericFields);
     for (const QString &field : columnChoices) {
-        auto *item = new QListWidgetItem(field, m_profileColumns);
+        // The field is the item's data: the label of a derived one is not what the backend takes.
+        auto *item = new QListWidgetItem(profiles::derivedLabel(field), m_profileColumns);
+        item->setData(Qt::UserRole, field);
+        if (field == u"mach_radial"_s)
+            item->setToolTip(u"v_r / c_s per particle: the radial velocity about the centre "
+                             u"over the gas sound speed (the sound_speed column); dimensionless, "
+                             u"negative for inflow."_s);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(Qt::Unchecked);
     }
@@ -384,15 +390,15 @@ QWidget *SimulationDiagnosticsDialog::buildPhaseTab(const QStringList &numericFi
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
     auto *form = new QFormLayout;
-    QStringList axes = numericFields;
-    axes << u"radius"_s << u"radial_velocity"_s;
+    const QStringList axes = profiles::phaseAxisFields(numericFields);
     const auto axisRow = [&](QPointer<QComboBox> &field, QPointer<QCheckBox> &log,
                              QPointer<QSpinBox> &bins, int preferred) {
         auto *row = new QWidget(page);
         auto *rowLayout = new QHBoxLayout(row);
         rowLayout->setContentsMargins(0, 0, 0, 0);
         field = new QComboBox(row);
-        field->addItems(axes);
+        for (const QString &name : axes)
+            field->addItem(profiles::derivedLabel(name), name);
         if (preferred < field->count())
             field->setCurrentIndex(preferred);
         log = new QCheckBox(u"log"_s, row);
@@ -413,8 +419,8 @@ QWidget *SimulationDiagnosticsDialog::buildPhaseTab(const QStringList &numericFi
     for (const QString &field : numericFields)
         m_phaseWeight->addItem(field, field);
     form->addRow(u"Weight"_s, m_phaseWeight);
-    auto *note = new QLabel(u"radius and radial_velocity are measured from the centre chosen "
-                            u"in the Radial profile tab. Values ≤ 0 on a log axis are dropped "
+    auto *note = new QLabel(u"radius, radial_velocity and the radial Mach number are measured "
+                            u"from the centre chosen in the Radial profile tab. Values ≤ 0 on a log axis are dropped "
                             u"and counted."_s,
                             page);
     note->setWordWrap(true);
@@ -723,15 +729,15 @@ std::optional<SimulationDiagnosticsDialog::Job> SimulationDiagnosticsDialog::bui
             profile.axis = std::array<double, 3>{ 0.0, 0.0, 1.0 };
         for (int i = 0; i < m_profileColumns->count(); ++i)
             if (m_profileColumns->item(i)->checkState() == Qt::Checked)
-                profile.columns << m_profileColumns->item(i)->text();
+                profile.columns << m_profileColumns->item(i)->data(Qt::UserRole).toString();
         return job;
     }
     if (kind == Kind::Totals)
         return job;   // the dataset and the filters are all it needs
     profiles::PhaseRequest &phase = job.phase;
     phase.datasetId = m_datasetId;
-    phase.x = { m_phaseX->currentText(), m_phaseXLog->isChecked(), m_phaseXBins->value() };
-    phase.y = { m_phaseY->currentText(), m_phaseYLog->isChecked(), m_phaseYBins->value() };
+    phase.x = { m_phaseX->currentData().toString(), m_phaseXLog->isChecked(), m_phaseXBins->value() };
+    phase.y = { m_phaseY->currentData().toString(), m_phaseYLog->isChecked(), m_phaseYBins->value() };
     phase.weightField = m_phaseWeight->currentData().toString();
     if (profiles::needsCentre(phase.x.field) || profiles::needsCentre(phase.y.field)) {
         QString why;
@@ -999,7 +1005,7 @@ void SimulationDiagnosticsDialog::presentProfile(const profiles::ProfileResult &
         m_profileShow->addItem(u"Density"_s, u"density"_s);
     m_profileShow->addItem(u"Enclosed mass"_s, u"enclosed_mass"_s);
     for (const profiles::ColumnProfile &c : result.columns)
-        m_profileShow->addItem(u"%1 (median, 16–84%)"_s.arg(c.name), u"column:"_s + c.name);
+        m_profileShow->addItem(u"%1 (median, 16–84%)"_s.arg(profiles::derivedLabel(c.name)), u"column:"_s + c.name);
     if (result.velocity.present && result.velocity.cylindricalComponents) {
         m_profileShow->addItem(u"Velocity dispersion σ_R, σ_φ, σ_z"_s, u"sigma_cyl"_s);
         m_profileShow->addItem(u"Mean velocity v_R, v_φ, v_z"_s, u"mean_cyl"_s);
@@ -1114,7 +1120,8 @@ void SimulationDiagnosticsDialog::plotProfile()
             addCurve(c.p16, primary.lighter(140), u"16th percentile"_s);
             addCurve(c.p84, primary.lighter(140), u"84th percentile"_s);
             yTitle = profiles::axisTitle(
-                    name == u"radial_velocity"_s ? u"radial velocity, peculiar"_s : name,
+                    name == u"radial_velocity"_s ? u"radial velocity, peculiar"_s
+                                                 : profiles::derivedLabel(name),
                     profiles::unitOf(r.units, name));
             // Log only for a positive quantity spanning decades.
             double lo = std::numeric_limits<double>::infinity(), hi = 0.0;
@@ -1209,9 +1216,11 @@ void SimulationDiagnosticsDialog::presentPhase(const profiles::PhaseResult &resu
     const QString xField = m_phaseAsked.x.field;
     const QString yField = m_phaseAsked.y.field;
     rect->axis(QCPAxis::atBottom)->setLabel(
-            (xLog ? u"log10 "_s : QString()) + profiles::axisTitle(xField, result.xUnit));
+            (xLog ? u"log10 "_s : QString())
+            + profiles::axisTitle(profiles::derivedLabel(xField), result.xUnit));
     rect->axis(QCPAxis::atLeft)->setLabel(
-            (yLog ? u"log10 "_s : QString()) + profiles::axisTitle(yField, result.yUnit));
+            (yLog ? u"log10 "_s : QString())
+            + profiles::axisTitle(profiles::derivedLabel(yField), result.yUnit));
     map->rescaleAxes();
     plot->replot();
 }
