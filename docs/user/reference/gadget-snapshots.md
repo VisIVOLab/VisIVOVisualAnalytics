@@ -246,29 +246,64 @@ administrator can set `periodic=0` in `VISIVO_GADGET_UNITS`
 
 ### Profiles and star formation of one object
 
-The backend gives the profiles of one SubFind or FoF object in the units a
-paper uses, and its star formation. The desktop dialog for it follows; the
-calls are described in the
+Select a group or subhalo in a SubFind catalogue window and choose
+*Tools ▸ Profiles of This Object…* or *Tools ▸ Star Formation of This
+Object…*. Both open *Selection Diagnostics* on the open gas of the same
+snapshot, with the object as the centre, and compute at once. They are the
+*Profile* and *Star formation* tabs of that dialog, which you can also reach
+from the gas window with the object chosen as *Selected SubFind target*. If no
+gas of that snapshot is open, a message says so: open it with *File ▸ Open…*
+(component *gas*). The gas is the one opened from the snapshot of the same
+output as the catalogue, in its folder or the one above it (`snapdir_NNN`
+included); when the files do not tell, the headers (time, box, cosmology) do,
+for a single gas window. If several gas windows could be the one, a message
+asks you to close the others instead of picking one. The calls behind them are described in the
 [backend API](../../technical/backend-api/datasets.md).
 
-- **Radii in physical kpc or in units of R_200 / R_500.** A profile's radii
-  can be given in physical kpc (the table's comoving kpc/h times a / h) and
-  come back in both units. R_200 and R_500 are read from an HDF5 SubFind
-  catalogue (`Group_R_Crit200`, `Group_R_Crit500`); the legacy `group_tab` has
-  none, so give the radius or use kpc.
-- **Projected surface density** in annuli along an axis you choose is the
-  cylindrical profile; mass-weighted temperature, entropy and radial velocity
-  are columns of the object's gas, within the aperture you set.
-- **Star formation of an object** within an aperture: the instantaneous rate
-  (the sum of the gas `sfr`, in Msun/yr as the snapshot states) and the
-  history from the stars' formation scale factors. The history is the mass
-  formed per bin of lookback time, in Msun/yr, using the snapshot's own
-  Omega_0, Omega_Lambda and h; bin width is yours. It sums the stars' initial
-  mass when the snapshot stores it (no correction for mass loss is needed)
-  and otherwise the current mass, which it says, since the formed mass is then
-  underestimated. It needs a comoving run, which is what stores formation scale
-  factors. The history exports as FITS or CSV with the centre, aperture,
-  cosmology and definitions.
+**Radius in.** The *Profile* tab has a *Radius in* choice: the table's own
+unit (comoving kpc/h), physical kpc (through the snapshot's a and h), or units
+of the object's R_200 or R_500. The range you type, the plot axis and the
+CSV are in that unit; the CSV keeps the table's radii as well, in the first
+columns, and adds the new ones at the end (`r_mid_kpc`, `r_mid_r200`…).
+R_200 and R_500 are read from the selected row of an HDF5 SubFind catalogue
+(`Group_R_Crit200`, `Group_R_Crit500`). They are greyed, with the reason beside
+the choice, for any other centre and for the legacy `group_tab`, which has
+neither. *Profiles of This Object…* opens the spherical profile out to R_200
+(0.01 to 1) when the catalogue has it, in kpc otherwise, with the temperature,
+entropy and radial velocity of the gas next to its density. The projected
+surface density is the *Cylindrical annuli* geometry with the axis you choose.
+
+**Star formation.** The *Star formation* tab takes a centre (the selected
+SubFind target, or a point), an aperture radius in physical kpc, R_200, R_500
+or the table's unit, and a bin width in Myr. *Compute* reads the gas and the
+stars of the same snapshot within the aperture and shows:
+
+- the instantaneous rate, the sum of the gas `sfr` in M☉/yr as the snapshot
+  states it, with the number of gas particles and of star-forming ones;
+- the history: the mass formed per bin of lookback time (or of cosmic time,
+  from the *Time axis* choice, without computing again), as a rate in M☉/yr,
+  with the instantaneous rate marked at its end.
+
+The figure and the summary state what the numbers are: the aperture and the
+centre, the redshift, the mass summed (the stars' initial mass when the
+snapshot stores it, which is the mass formed and needs no correction for mass
+loss; otherwise the current mass, said to underestimate it), the bin width and
+the snapshot's own Omega_0, Omega_Lambda and h used for the times. Stars
+without a valid formation time or mass are counted and said. A run needs a
+comoving snapshot, which is what stores formation scale factors. If the other
+particle type is not open in a window, the backend opens it for the run and the
+dialog closes it with itself. It is grey, with the reason, for a table that is
+not the gas or the stars of a Gadget snapshot, or without the `sfr` or `age`
+block.
+
+*Save PNG…* and *Save PDF…* write the figure; *Save CSV…* writes the table
+(lookback and cosmic time of each bin, mass formed, rate, number of stars,
+cumulative mass), with the provenance on the first lines. *Save FITS…* asks the
+backend once for the table as a FITS file with the centre, aperture, cosmology
+and definitions in its header, kept in its Workspace Exports, and copies it to
+the file you choose; a second save copies the same file. *Run again on newest
+snapshot* is not offered here: an object of one output is not carried to
+another.
 
 ### Smoothed slices and grids
 

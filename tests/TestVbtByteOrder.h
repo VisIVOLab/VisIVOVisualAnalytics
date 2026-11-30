@@ -19,4 +19,5 @@ private slots:
     void theRecipeRecordsTheChosenOrder();
     void theBoxTextNamesTheFileItself();
     void theLastWindowOnADatasetClosesIt();
+    void aDialogBorrowingATableKeepsItAfterItsWindowCloses();
 };

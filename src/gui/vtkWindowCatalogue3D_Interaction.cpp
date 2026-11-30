@@ -5,12 +5,14 @@
 #include "RemotePointView.h"
 #include "RemoteRenderWidget.h"
 #include "RaytraceViewport.h"
+#include "SimulationDiagnosticsDialog.h"
 #include "SubfindTargetFraming.h"
 #include "vtk/CubeAxesEdgeOn.h"
 #include "RaytraceSettingsPanel.h"
 #include <vtkPointGaussianMapper.h>
 #include "ui_vtkWindowCatalogue3D.h"
 
+#include "app/DatasetName.h"
 #include "app/DiagnosticsManager.h"
 #include "DiagnosticsWindow.h"
 #include "Catalogue3DTableModel.h"
@@ -76,6 +78,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStatusBar>
@@ -977,26 +980,167 @@ const vtkWindowCatalogue3D *vtkWindowCatalogue3D::subfindWindowInSession(
     return nullptr;
 }
 
+visivo::profiles::CentreChoice vtkWindowCatalogue3D::centreChoiceOf(
+        const Catalogue3DEntry &entry) const
+{
+    visivo::profiles::CentreChoice target;
+    target.mode = visivo::profiles::CentreMode::Target;
+    target.targetDatasetId = this->remoteDatasetId;
+    target.targetRow = entry.sourceRow;
+    namespace cp = Catalogue3DParser::detail;
+    const QString name = cp::fieldString(entry, this->schema, cp::detectedNameField(this->schema));
+    target.label = u"%1 (row %2 of %3)"_s.arg(name.isEmpty() ? u"target"_s : name)
+                           .arg(entry.sourceRow)
+                           .arg(this->shownName());
+    // Where it is, for the dialog's Point fields and the smoothed slice's centre.
+    if (const auto position = entryPosition(entry, this->schema))
+        target.targetPosition = *position;
+    // The columns it has: whether a radius in R_200 or R_500 can be read from its row.
+    for (const QJsonValue &column : this->m_componentMetadata.value(u"columns"_s).toArray())
+        target.targetColumns << column.toString();
+    return target;
+}
+
 std::optional<visivo::profiles::CentreChoice> vtkWindowCatalogue3D::subfindTargetInSession() const
 {
     const Catalogue3DEntry *entry = nullptr;
     const vtkWindowCatalogue3D *window = this->subfindWindowInSession(&entry);
     if (!window)
         return std::nullopt;
-    visivo::profiles::CentreChoice target;
-    target.mode = visivo::profiles::CentreMode::Target;
-    target.targetDatasetId = window->remoteDatasetId;
-    target.targetRow = entry->sourceRow;
-    namespace cp = Catalogue3DParser::detail;
-    const QString name = cp::fieldString(*entry, window->schema,
-                                         cp::detectedNameField(window->schema));
-    target.label = u"%1 (row %2 of %3)"_s.arg(name.isEmpty() ? u"target"_s : name)
-                           .arg(entry->sourceRow)
-                           .arg(window->shownName());
-    // Where it is, for the dialog's Point fields and the smoothed slice's centre.
-    if (const auto position = entryPosition(*entry, window->schema))
-        target.targetPosition = *position;
-    return target;
+    return window->centreChoiceOf(*entry);
+}
+
+std::optional<visivo::profiles::CentreChoice> vtkWindowCatalogue3D::selectedSubfindObject() const
+{
+    if (this->remoteDatasetId.isEmpty()
+        || this->m_componentMetadata.value(u"catalogue_kind"_s).toString() != u"subfind"_s)
+        return std::nullopt;
+    const int idx = this->selectedIndex;
+    if (idx < 0 || idx >= static_cast<int>(this->entries.size()))
+        return std::nullopt;
+    const Catalogue3DEntry &entry = this->entries[static_cast<std::size_t>(idx)];
+    if (entry.sourceRow < 0)
+        return std::nullopt;
+    return this->centreChoiceOf(entry);
+}
+
+QString vtkWindowCatalogue3D::openParticleDatasetInSession(int type) const
+{
+    const QString snapshot = visivo::datasetFilePath(this->filepath);
+    for (QWidget *widget : QApplication::topLevelWidgets()) {
+        const auto *window = qobject_cast<const vtkWindowCatalogue3D *>(widget);
+        if (!window || window->backendUrl != this->backendUrl
+            || window->remoteSessionId != this->remoteSessionId
+            || window->remoteDatasetId.isEmpty()
+            || window->m_componentMetadata.value(u"catalogue_kind"_s).toString() != u"particles"_s
+            || window->m_componentMetadata.value(u"type"_s).toInt(-1) != type
+            || visivo::datasetFilePath(window->filepath) != snapshot)
+            continue;
+        return window->remoteDatasetId;
+    }
+    return QString();
+}
+
+vtkWindowCatalogue3D *vtkWindowCatalogue3D::gasWindowOfSnapshot(QString *why) const
+{
+    // The snapshot a catalogue belongs to is told by the files first: the gas opened from the
+    // snapshot that lies where the backend looks for the one beside the catalogue. Runs
+    // sharing every header value cannot be told apart otherwise. Only when the files' places
+    // say nothing do the headers decide, and then for a single window.
+    QVector<visivo::profiles::GasWindowCandidate> candidates;
+    QVector<vtkWindowCatalogue3D *> windows;
+    QSet<QString> datasets;
+    for (QWidget *widget : QApplication::topLevelWidgets()) {
+        auto *window = qobject_cast<vtkWindowCatalogue3D *>(widget);
+        if (!window || window == this || window->backendUrl != this->backendUrl
+            || window->remoteSessionId != this->remoteSessionId
+            || window->remoteDatasetId.isEmpty() || window->m_tableFormat != u"gadget"_s
+            || window->m_componentMetadata.value(u"catalogue_kind"_s).toString() != u"particles"_s
+            || window->m_componentMetadata.value(u"type"_s).toInt(-1) != 0)
+            continue;
+        // A comparison window of a table shows the same dataset: one candidate, not two.
+        if (datasets.contains(window->remoteDatasetId))
+            continue;
+        datasets.insert(window->remoteDatasetId);
+        visivo::profiles::GasWindowCandidate candidate;
+        candidate.identity =
+                visivo::profiles::snapshotOfCatalogue(this->filepath, window->filepath);
+        candidate.header = visivo::profiles::snapshotHeadersAgree(this->m_snapshotMetadata,
+                                                                  window->m_snapshotMetadata);
+        candidate.redshift = window->m_snapshotMetadata.value(u"redshift"_s).toDouble(
+                std::numeric_limits<double>::quiet_NaN());
+        candidates.append(candidate);
+        windows.append(window);
+    }
+    const visivo::profiles::GasWindowChoice choice = visivo::profiles::chooseGasWindow(candidates);
+    if (choice.index < 0) {
+        if (why)
+            *why = choice.why;
+        return nullptr;
+    }
+    return windows[choice.index];
+}
+
+SimulationDiagnosticsDialog *vtkWindowCatalogue3D::createDiagnosticsDialog(
+        std::function<std::optional<visivo::profiles::CentreChoice>()> target)
+{
+    // The population of the rows on screen: the applied filters, followed as they change,
+    // not the list being edited.
+    auto *dialog = new SimulationDiagnosticsDialog(
+            this->backendUrl, this->backendToken, this->remoteSessionId, this->remoteDatasetId,
+            this->numericColumns(), this->m_appliedFilters.filters(), this);
+    QObject::connect(this, &vtkWindowCatalogue3D::appliedFiltersChanged, dialog,
+                     &SimulationDiagnosticsDialog::setFilters);
+    const QPointer<vtkWindowCatalogue3D> self(this);
+    dialog->setCentreSources(
+            [self]() -> std::optional<std::array<double, 3>> {
+                return self ? self->selectedPosition() : std::nullopt;
+            },
+            target ? std::move(target)
+                   : std::function<std::optional<visivo::profiles::CentreChoice>()>(
+                             [self]() -> std::optional<visivo::profiles::CentreChoice> {
+                                 return self ? self->subfindTargetInSession() : std::nullopt;
+                             }));
+    // The star formation needs the gas and the stars of this snapshot: the other type is a
+    // window's open table, or opened by the backend from its reference.
+    dialog->setSnapshot(this->filepath, this->m_tableFormat, this->m_componentMetadata,
+                        [self](int type) {
+                            return self ? self->openParticleDatasetInSession(type) : QString();
+                        });
+    return dialog;
+}
+
+void vtkWindowCatalogue3D::openObjectDialog(bool starFormation)
+{
+    const QString title = starFormation ? u"Star Formation of This Object"_s
+                                        : u"Profiles of This Object"_s;
+    if (this->m_componentMetadata.value(u"catalogue_kind"_s).toString() != u"subfind"_s) {
+        QMessageBox::information(this, title,
+                                 u"This is for an object of a SubFind catalogue: open one and "
+                                 u"select a group or subhalo."_s);
+        return;
+    }
+    if (!this->selectedSubfindObject()) {
+        QMessageBox::information(this, title,
+                                 u"Select a group or subhalo of this catalogue first."_s);
+        return;
+    }
+    QString why;
+    vtkWindowCatalogue3D *gas = this->gasWindowOfSnapshot(&why);
+    if (!gas) {
+        QMessageBox::information(this, title, why);
+        return;
+    }
+    // The object of THIS window, not another SubFind window's selection.
+    const QPointer<vtkWindowCatalogue3D> self(this);
+    SimulationDiagnosticsDialog *dialog = gas->createDiagnosticsDialog(
+            [self]() -> std::optional<visivo::profiles::CentreChoice> {
+                return self ? self->selectedSubfindObject() : std::nullopt;
+            });
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+    dialog->showObject(starFormation);
 }
 
 std::optional<visivo::crop::Object> vtkWindowCatalogue3D::subfindObjectInSession() const

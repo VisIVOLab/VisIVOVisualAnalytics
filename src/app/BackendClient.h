@@ -2825,6 +2825,13 @@ public:
     visivo::profiles::TotalsResult catalogueTotalsFollowingTask(
             const QString &datasetId, const std::vector<BackendTabularFilter> &filters,
             visivo::BackendTaskControl *control) const;
+    /** The star formation of one object within an aperture (issue #597): the
+     *  instantaneous rate of the gas and the history of the stars, through
+     *  /v1/tasks/star_formation. Both datasets are open particle tables of the
+     *  same snapshot. Blocks: call it on a worker. */
+    visivo::profiles::StarFormationResult starFormationFollowingTask(
+            const visivo::profiles::StarFormationRequest &req,
+            visivo::BackendTaskControl *control) const;
     /** The particles of a region or SubFind object of a Gadget snapshot, written
      *  by the backend as a Gadget HDF5 file in its Workspace Exports
      *  (issue #601), through /v1/tasks/snapshot_crop, followed to its end like

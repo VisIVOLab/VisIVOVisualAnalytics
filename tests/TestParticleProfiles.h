@@ -42,6 +42,15 @@ private slots:
     void thePointFieldsFollowTheCentreChoice();
     void aSnapshotCropRunsAsATaskAndBringsItsPlanAndFile();
     void aCropTooLargeKeepsItsPlanAndIsWorded();
+    // Object profiles and star formation (issue #597)
+    void aProfileCarriesItsRadiusUnitAndParsesTheRadiusAxis();
+    void theRadiusUnitsAreGreyedWithTheirReason();
+    void theStarFormationRunsAsATaskAndItsAnswerIsParsed();
+    void aStarFormationAnswerWithBinsOfDifferentLengthsIsRefused();
+    void theStarFormationCsvIsTheBackendsLayout();
+    void theStarFormationNeedsTheGasOrTheStarsOfAGadgetSnapshot();
+    void aStarFormationRequestIsRefusedBeforeItGoesOut();
+    void theGasOfACatalogueIsToldByWhereItsFilesLie();
 };
 
 #endif

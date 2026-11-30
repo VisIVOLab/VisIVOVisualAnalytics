@@ -1198,26 +1198,37 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             actionSelectionDiagnostics->setEnabled(
                     this->m_cartesian && !this->remoteDatasetId.isEmpty());
             QObject::connect(actionSelectionDiagnostics, &QAction::triggered, this, [this]() {
-                // The population of the rows on screen: the applied filters,
-                // followed as they change, not the list being edited.
-                auto *dialog = new SimulationDiagnosticsDialog(
-                        this->backendUrl, this->backendToken, this->remoteSessionId,
-                        this->remoteDatasetId, this->numericColumns(),
-                        this->m_appliedFilters.filters(), this);
-                QObject::connect(this, &vtkWindowCatalogue3D::appliedFiltersChanged, dialog,
-                                 &SimulationDiagnosticsDialog::setFilters);
-                const QPointer<vtkWindowCatalogue3D> self(this);
-                dialog->setCentreSources(
-                        [self]() -> std::optional<std::array<double, 3>> {
-                            return self ? self->selectedPosition() : std::nullopt;
-                        },
-                        [self]() -> std::optional<visivo::profiles::CentreChoice> {
-                            return self ? self->subfindTargetInSession() : std::nullopt;
-                        });
+                auto *dialog = this->createDiagnosticsDialog();
                 dialog->show();
                 dialog->raise();
                 dialog->activateWindow();
             });
+            // From a SubFind object to its profiles and star formation (#597): the dialog of the
+            // snapshot's gas with the selected object as the centre. Listed in SubFind windows
+            // only; clickable when it cannot run, with the reason in a message.
+            auto *actionObjectProfiles = toolsMenu->addAction(u"Profiles of This Object…"_s);
+            actionObjectProfiles->setToolTip(
+                    u"Gas density, temperature, entropy and radial velocity profiles of the "
+                    u"selected group or subhalo, in physical kpc or units of its R_200, from "
+                    u"the gas of its snapshot."_s);
+            QObject::connect(actionObjectProfiles, &QAction::triggered, this,
+                             [this]() { this->openObjectDialog(false); });
+            auto *actionObjectSfh = toolsMenu->addAction(u"Star Formation of This Object…"_s);
+            actionObjectSfh->setToolTip(
+                    u"The instantaneous star formation rate of the gas and the star formation "
+                    u"history of the stars within an aperture of the selected group or "
+                    u"subhalo."_s);
+            QObject::connect(actionObjectSfh, &QAction::triggered, this,
+                             [this]() { this->openObjectDialog(true); });
+            const auto refreshObjectActions = [this, actionObjectProfiles, actionObjectSfh]() {
+                const bool subfind = this->m_componentMetadata.value(u"catalogue_kind"_s).toString()
+                        == u"subfind"_s;
+                actionObjectProfiles->setVisible(subfind);
+                actionObjectSfh->setVisible(subfind);
+            };
+            refreshObjectActions();
+            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionObjectProfiles,
+                             refreshObjectActions);
             // Density against temperature of every gas particle of the snapshot (#594): read
             // from the files on the backend, whatever rows this window holds.
             auto *actionGasPhase = toolsMenu->addAction(u"Phase Diagram (all gas)…"_s);

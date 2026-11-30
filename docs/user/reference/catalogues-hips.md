@@ -159,6 +159,12 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
     its units, and as stored. A total that cannot be computed (no internal
     energy for dark matter, an undeclared unit) is left empty with the
     reason.
+  - *Star formation* (the gas or stars of a Gadget snapshot): the
+    instantaneous rate and the star formation history within an aperture of
+    a SubFind object; see
+    [Gadget snapshots](gadget-snapshots.md#profiles-and-star-formation-of-one-object).
+    The *Profile* tab also takes its radii in physical kpc or in R_200 / R_500
+    of that object.
 
   Values are in the table's units as it states them (comoving and /h where
   the run uses them); the CSV gives the provenance and the factors to
