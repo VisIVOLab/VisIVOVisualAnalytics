@@ -6,6 +6,7 @@
 #include <QCursor>
 #include <QFutureWatcher>
 #include <QGuiApplication>
+#include <QTimer>
 #include <QtConcurrent>
 
 #include <string>
@@ -64,15 +65,23 @@ void LinkedDatasetSky::request(const QString &backendUrl, const QString &token,
     // window closed meanwhile takes it, and this member, away before the answer.
     auto *watcher = new QFutureWatcher<BackendFileHeaderResult>(owner);
     QObject::connect(watcher, &QFutureWatcherBase::finished, owner,
-                     [this, watcher, onReady = std::move(onReady)]() {
+                     [this, watcher, owner, onReady = std::move(onReady)]() {
                          const BackendFileHeaderResult header = watcher->result();
                          watcher->deleteLater();
                          // A synchronous get() may have been first: it keeps its answer.
                          if (m_gate.arrived())
                              return;
                          adopt(header);
-                         if (m_astro && onReady)
-                             onReady();
+                         if (m_astro) {
+                             if (onReady)
+                                 onReady();
+                         } else if (onReady) {
+                             // Failed: come back once the gate lets a new request
+                             // through, even if nothing redraws the window meanwhile
+                             // (the owner's redraw asks again). Dropped with the owner.
+                             QTimer::singleShot(SkyHeaderGate::kRetryAfterMs + 100, owner,
+                                                onReady);
+                         }
                      });
     watcher->setFuture(QtConcurrent::run([backendUrl, token, sessionId, filepath]() {
         BackendClient client(backendUrl, token);
