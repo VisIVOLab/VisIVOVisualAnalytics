@@ -1518,8 +1518,12 @@ inline GasWindowChoice chooseGasWindow(const QVector<GasWindowCandidate> &candid
                                  "all but the one to compute from.");
     } else if (sameHeader.size() == 1) {
         out.index = sameHeader.first();
-    } else if (sameHeader.isEmpty() && pool.size() == 1) {
-        out.index = pool.first();
+    } else if (!pool.isEmpty() && sameHeader.isEmpty()) {
+        // Nothing ties these tables to the catalogue: neither where their
+        // files lie nor their headers. Not even a single one is taken.
+        out.why = QStringLiteral("Which gas table belongs to this catalogue's snapshot cannot "
+                                 "be told from where the files lie or from the headers: open "
+                                 "the gas of that snapshot (File > Open, component gas).");
     } else if (!pool.isEmpty()) {
         out.why = QStringLiteral("Several gas tables are open and which of them is of this "
                                  "catalogue's snapshot cannot be told from where the files lie "

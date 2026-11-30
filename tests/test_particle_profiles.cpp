@@ -1704,7 +1704,9 @@ void TestParticleProfiles::theGasOfACatalogueIsToldByWhereItsFilesLie()
     QVERIFY(!choice.why.isEmpty());
     // Nothing to compare at all: a single window is taken, several are refused.
     const Candidate nothing{ Id::Unknown, Id::Unknown, 0.0 };
-    QCOMPARE(profiles::chooseGasWindow({ nothing }).index, 0);
+    // Nothing ties a lone table to the catalogue: it is not taken either.
+    QCOMPARE(profiles::chooseGasWindow({ nothing }).index, -1);
+    QVERIFY(!profiles::chooseGasWindow({ nothing }).why.isEmpty());
     QCOMPARE(profiles::chooseGasWindow({ nothing, nothing }).index, -1);
     // Other output numbers, other headers, or none open: refused and said.
     choice = profiles::chooseGasWindow({ Candidate{ Id::No, Id::No, 0.5 } });
