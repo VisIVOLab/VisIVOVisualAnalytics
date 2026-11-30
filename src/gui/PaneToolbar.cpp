@@ -10,6 +10,20 @@
 #include <QSignalBlocker>
 #include <QToolButton>
 
+namespace {
+// A disabled chip or button fades towards the background in either theme (the
+// dark-only greys read as more prominent than the enabled text on a light toolbar).
+QString disabledText()
+{
+    return QString::fromLatin1(VisivoTheme::isDark() ? "#3A4247" : "#B4BFCC");
+}
+QString disabledBorder()
+{
+    return QString::fromLatin1(VisivoTheme::isDark() ? "#2A3237"
+                                                     : VisivoTheme::kOutlineVariant());
+}
+} // namespace
+
 using namespace Qt::StringLiterals;
 
 PaneToolbar::PaneToolbar(QWidget *parent)
@@ -89,8 +103,9 @@ QToolButton *PaneToolbar::addChip(const Chip &chip)
             "padding:1px 6px;color:%2;}"
             "QToolButton:checked{color:%3;border-color:%3;background:rgba(120,170,187,0.14);}"
             "QToolButton:hover:enabled{border-color:%3;}"
-            "QToolButton:disabled{color:#3A4247;border-color:#2A3237;background:transparent;}")
-                             .arg(QLatin1StringView(VisivoTheme::kOutline()), fgMuted, pri));
+            "QToolButton:disabled{color:%4;border-color:%5;background:transparent;}")
+                             .arg(QLatin1StringView(VisivoTheme::kOutline()), fgMuted, pri,
+                                  disabledText(), disabledBorder()));
     if (chip.onToggled)
         connect(c, &QToolButton::toggled, this, chip.onToggled);
     // After Linked and the chips before it, before the stretch; each chip is followed by
@@ -101,6 +116,35 @@ QToolButton *PaneToolbar::addChip(const Chip &chip)
     m_chipItems += 2;
     m_chips.append(c);
     return c;
+}
+
+QToolButton *PaneToolbar::addActionButton(const QString &text, const QString &toolTip,
+                                          std::function<void()> onClicked)
+{
+    const QLatin1StringView fgMuted(VisivoTheme::kOnSurfaceVariant());
+    const QLatin1StringView pri(VisivoTheme::kPrimary());
+
+    auto *b = new QToolButton(this);
+    b->setText(text);
+    b->setToolTip(toolTip);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    // The chips' outline without their on/off tint: it reads as something to press.
+    b->setStyleSheet(QStringLiteral(
+            "QToolButton{background:transparent;border:1px solid %1;border-radius:4px;"
+            "font-size:10px;padding:1px 6px;color:%2;}"
+            "QToolButton:hover:enabled{border-color:%3;color:%3;}"
+            "QToolButton:disabled{color:%4;border-color:%5;background:transparent;}")
+                             .arg(QLatin1StringView(VisivoTheme::kOutline()), fgMuted, pri,
+                                  disabledText(), disabledBorder()));
+    if (onClicked)
+        connect(b, &QToolButton::clicked, this, [onClicked]() { onClicked(); });
+    // After the chips, before the stretch, with the same 4 px gap.
+    const int at = 2 + m_windowWidgets + m_chipItems + m_actionItems;
+    m_layout->insertWidget(at, b);
+    m_layout->insertSpacing(at + 1, 4);
+    m_actionItems += 2;
+    return b;
 }
 
 void PaneToolbar::setReadoutWidget(QWidget *w)

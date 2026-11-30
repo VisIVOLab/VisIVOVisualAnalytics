@@ -310,6 +310,53 @@ void TestParticleProfiles::thePhaseBodySendsACentreOnlyForRadialAxes()
     QVERIFY(!profiles::needsCentre(u"rho"_s));
 }
 
+void TestParticleProfiles::theRadialMachNumberNeedsACentreAndASoundSpeedColumn()
+{
+    QVERIFY(profiles::needsCentre(u"mach_radial"_s));
+    QVERIFY(!profiles::needsCentre(u"sound_speed"_s));
+
+    // A phase diagram with mach_radial on an axis carries the centre, as radial_velocity does.
+    profiles::PhaseRequest req;
+    req.datasetId = u"d1"_s;
+    req.x = { u"rho"_s, true, 64 };
+    req.y = { u"mach_radial"_s, false, 64 };
+    profiles::CentreChoice point;
+    point.mode = profiles::CentreMode::Point;
+    point.point = { 1.0, 2.0, 3.0 };
+    req.centre = point;
+    QJsonObject body;
+    profiles::addPhaseFields(body, req);
+    const QJsonObject centre = body.value(u"centre"_s).toObject();
+    QCOMPARE(centre.value(u"mode"_s).toString(), u"point"_s);
+    QCOMPARE(centre.value(u"point"_s).toArray().at(1).toDouble(), 2.0);
+    QCOMPARE(body.value(u"y"_s).toObject().value(u"field"_s).toString(), u"mach_radial"_s);
+
+    // In a profile it is a column; the centre is always sent.
+    profiles::ProfileRequest profile;
+    profile.datasetId = u"d1"_s;
+    profile.centre = point;
+    profile.columns = { u"mach_radial"_s };
+    QJsonObject profileBody;
+    profiles::addProfileFields(profileBody, profile);
+    QCOMPARE(profileBody.value(u"columns"_s).toArray().at(0).toString(), u"mach_radial"_s);
+    QCOMPARE(profileBody.value(u"centre"_s).toObject().value(u"mode"_s).toString(), u"point"_s);
+
+    // The pickers offer it only when the table has sound_speed.
+    const QStringList gas{ u"rho"_s, u"temperature"_s, u"sound_speed"_s };
+    QCOMPARE(profiles::derivedProfileColumns(gas),
+             (QStringList{ u"radial_velocity"_s, u"mach_radial"_s }));
+    QCOMPARE(profiles::derivedProfileColumns({ u"rho"_s, u"temperature"_s }),
+             QStringList{ u"radial_velocity"_s });
+    QCOMPARE(profiles::phaseAxisFields(gas),
+             (QStringList{ u"rho"_s, u"temperature"_s, u"sound_speed"_s, u"radius"_s,
+                           u"radial_velocity"_s, u"mach_radial"_s }));
+    QCOMPARE(profiles::derivedLabel(u"mach_radial"_s), u"Radial Mach number v_r / c_s"_s);
+    QCOMPARE(profiles::derivedLabel(u"rho"_s), u"rho"_s);
+    // Dimensionless: no empty bracket on the axis; a unit still shows.
+    QCOMPARE(profiles::axisTitle(u"M"_s, u"dimensionless"_s), u"M"_s);
+    QCOMPARE(profiles::axisTitle(u"c_s"_s, u"km/s"_s), u"c_s [km/s]"_s);
+}
+
 void TestParticleProfiles::aProfileAnswerIsParsedWithEmptyShellsAsNaN()
 {
     const profiles::ProfileResult r = profiles::parseProfile(profileAnswer());

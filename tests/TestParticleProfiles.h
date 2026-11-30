@@ -15,6 +15,7 @@ class TestParticleProfiles : public QObject
 private slots:
     void theProfileBodyCarriesTheCentreAndOnlyTheRangesGiven();
     void thePhaseBodySendsACentreOnlyForRadialAxes();
+    void theRadialMachNumberNeedsACentreAndASoundSpeedColumn();
     void aProfileAnswerIsParsedWithEmptyShellsAsNaN();
     void aProfileWithShellsOfDifferentLengthsIsRefused();
     void aPhaseAnswerIsParsedAndItsTotalsClose();
