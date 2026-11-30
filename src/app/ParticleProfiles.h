@@ -46,6 +46,9 @@ struct CentreChoice
     /// Where a Target is, as its catalogue lists it, for the dialog to show
     /// (the backend finds the row itself and does not read this); NaN: unknown.
     std::array<double, 3> targetPosition{ kNaN, kNaN, kNaN };
+    /// The columns of the target's catalogue, for the radius units that read
+    /// one of them (R_200, R_500; #597). Empty: not known.
+    QStringList targetColumns;
 
     bool hasTargetPosition() const
     {
@@ -153,6 +156,12 @@ struct ProfileRequest
     /// range of the slabs (NaN: the backend's default).
     double zMin{ kNaN };
     double zMax{ kNaN };
+    /// What rMin, rMax, zMin and zMax are measured in: "table" (the table's own
+    /// length unit), "kpc" (physical), "r200" or "r500" (units of the target
+    /// object's radius; #597). radiusReference: a length in table units that
+    /// one "r200" / "r500" stands for, NaN to read it from the target's row.
+    QString radiusUnit{ QStringLiteral("table") };
+    double radiusReference{ kNaN };
 };
 
 /// Adds the profile's own fields to @p body, which already carries the
@@ -180,6 +189,11 @@ inline void addProfileFields(QJsonObject &body, const ProfileRequest &req)
             body.insert(QStringLiteral("z_max"), req.zMax);
         }
     }
+    if (req.radiusUnit != QLatin1String("table")) {
+        body.insert(QStringLiteral("radius_unit"), req.radiusUnit);
+        if (std::isfinite(req.radiusReference) && req.radiusReference > 0.0)
+            body.insert(QStringLiteral("radius_reference"), req.radiusReference);
+    }
 }
 
 struct ColumnProfile
@@ -200,6 +214,17 @@ struct VelocityProfile
     /// v_φ, v_z) instead of the spherical ones.
     bool cylindricalComponents{ false };
     QVector<double> meanCylindricalRadial, meanVertical, sigmaCylindricalR, sigmaZ;
+};
+
+/// The bin edges again in the unit the request asked for (physical kpc, R_200,
+/// R_500; #597): profile.radius_axis. Absent for the table's own unit.
+struct RadiusAxis
+{
+    bool present{ false };
+    QString unit;     ///< "kpc", "R_200", "R_500"
+    double factor{ kNaN };   ///< multiplies a table value
+    QString note;
+    QVector<double> lo, hi, mid, mean;
 };
 
 struct ProfileResult
@@ -235,6 +260,11 @@ struct ProfileResult
     std::array<double, 3> centre{ kNaN, kNaN, kNaN };
     QString centreMode;
     QJsonObject centreObject, units, provenance;
+    RadiusAxis radiusAxis;
+
+    /// The bins' mid points as the plot and the CSV state them: in the unit
+    /// asked for when the backend gave one.
+    const QVector<double> &shownMid() const { return radiusAxis.present ? radiusAxis.mid : rMid; }
 };
 
 namespace detail {
@@ -326,6 +356,21 @@ inline ProfileResult parseProfile(const QJsonObject &object)
     const QJsonObject axis = p.value(QStringLiteral("axis")).toObject();
     out.axisVector = detail::triple(axis.value(QStringLiteral("vector")));
     out.axisFrom = detail::text(axis.value(QStringLiteral("from")));
+    const QJsonObject radiusAxis = p.value(QStringLiteral("radius_axis")).toObject();
+    if (!radiusAxis.isEmpty()) {
+        RadiusAxis &ra = out.radiusAxis;
+        ra.unit = radiusAxis.value(QStringLiteral("unit")).toString();
+        ra.factor = radiusAxis.value(QStringLiteral("factor")).toDouble(kNaN);
+        ra.note = radiusAxis.value(QStringLiteral("note")).toString();
+        ra.lo = detail::numbers(radiusAxis.value(key("lo")));
+        ra.hi = detail::numbers(radiusAxis.value(key("hi")));
+        ra.mid = detail::numbers(radiusAxis.value(key("mid")));
+        ra.mean = detail::numbers(radiusAxis.value(key("mean")));
+        // Edges that do not line up with the shells would be read against the
+        // wrong shell: the table's own unit then, and the answer says why not.
+        ra.present = !ra.unit.isEmpty() && ra.mid.size() == out.rMid.size()
+                && ra.lo.size() == out.rMid.size() && ra.hi.size() == out.rMid.size();
+    }
     const QJsonObject columns = p.value(QStringLiteral("columns")).toObject();
     for (auto it = columns.constBegin(); it != columns.constEnd(); ++it) {
         const QJsonObject c = it.value().toObject();
@@ -441,6 +486,9 @@ inline QString vectorText(const std::array<double, 3> &v)
 /// profile, the radius otherwise.
 inline QString binUnit(const ProfileResult &r)
 {
+    // The unit the request asked for (physical kpc, R_200...), when it was one.
+    if (r.radiusAxis.present)
+        return r.radiusAxis.unit;
     if (r.geometry == Geometry::Axial) {
         const QString height = unitOf(r.units, QStringLiteral("height"));
         if (!height.isEmpty())
@@ -449,10 +497,25 @@ inline QString binUnit(const ProfileResult &r)
     return unitOf(r.units, QStringLiteral("radius"));
 }
 
+/// "kpc", "R_200" -> "r200": a unit as a column-name suffix.
+inline QString radiusUnitTag(const QString &unit)
+{
+    QString tag = unit.toLower();
+    tag.remove(QLatin1Char('_'));
+    return tag;
+}
+
 inline QString profileCsv(const ProfileResult &r)
 {
     QString out = provenanceComments(r.provenance, r.centreObject, r.units);
     out += QStringLiteral("# geometry,%1\n").arg(geometryName(r.geometry));
+    if (r.radiusAxis.present) {
+        out += QStringLiteral("# radius_axis_unit,%1\n").arg(r.radiusAxis.unit);
+        out += QStringLiteral("# radius_axis_factor,%1 (a table value times it)\n")
+                       .arg(csvNumber(r.radiusAxis.factor));
+        out += QStringLiteral("# radius_axis_note,%1\n")
+                       .arg(QString(r.radiusAxis.note).replace(QLatin1Char(','), QLatin1Char(';')));
+    }
     if (r.geometry != Geometry::Spherical) {
         out += QStringLiteral("# axis,%1\n").arg(vectorText(r.axisVector).replace(',', ';'));
         out += QStringLiteral("# axis_from,%1\n").arg(QString(r.axisFrom).replace(',', ';'));
@@ -493,6 +556,12 @@ inline QString profileCsv(const ProfileResult &r)
                << QStringLiteral("sigma_r") << QStringLiteral("sigma_theta")
                << QStringLiteral("sigma_phi") << QStringLiteral("sigma_1d")
                << QStringLiteral("beta");
+    // The edges again in the unit asked for, after every column a reader of
+    // the table-unit file already knows: named for the unit (r_mid_kpc).
+    const QString tag = r.radiusAxis.present ? radiusUnitTag(r.radiusAxis.unit) : QString();
+    if (r.radiusAxis.present)
+        for (const char *edge : { "lo", "hi", "mid", "mean" })
+            header << QStringLiteral("%1_%2_%3").arg(b, QLatin1String(edge), tag);
     out += header.join(QLatin1Char(',')) + QLatin1Char('\n');
     const auto at = [](const QVector<double> &values, qsizetype i) {
         return i < values.size() ? csvNumber(values[i]) : QString();
@@ -518,6 +587,9 @@ inline QString profileCsv(const ProfileResult &r)
             row << at(v.meanRadial, i) << at(v.meanAzimuthal, i) << at(v.sigmaR, i)
                 << at(v.sigmaTheta, i) << at(v.sigmaPhi, i) << at(v.sigma1d, i)
                 << at(v.beta, i);
+        if (r.radiusAxis.present)
+            row << at(r.radiusAxis.lo, i) << at(r.radiusAxis.hi, i) << at(r.radiusAxis.mid, i)
+                << at(r.radiusAxis.mean, i);
         out += row.join(QLatin1Char(',')) + QLatin1Char('\n');
     }
     return out;
@@ -1235,6 +1307,414 @@ inline QString totalsCsv(const TotalsResult &r)
         }
     }
     return out;
+}
+
+// ── Radius units of a profile or an aperture (#597) ──────────────────────────
+
+/// One entry of the "Radius in" choice: the unit the request names, how the
+/// dialog calls it, and why it cannot be chosen now (empty when it can).
+struct RadiusUnitChoice
+{
+    QString unit;    ///< "table", "kpc", "r200", "r500"
+    QString label;
+    QString unavailableReason;
+    bool available() const { return unavailableReason.isEmpty(); }
+};
+
+/// The catalogue column a "r200" / "r500" unit is read from (the HDF5 SubFind
+/// blocks Group_R_Crit200 and Group_R_Crit500; the legacy group_tab has
+/// neither). The same names the backend reads.
+inline QString radiusReferenceColumn(const QString &unit)
+{
+    return unit == QLatin1String("r200") ? QStringLiteral("group_r_crit200")
+            : unit == QLatin1String("r500") ? QStringLiteral("r500")
+                                            : QString();
+}
+
+/// The units a radius can be given in for a run centred as @p mode on @p
+/// target (the SubFind target as the window gives it, when there is one), over
+/// a table described by @p component (BackendCatalogueInfo::component; empty
+/// when the caller does not know it: kpc is then left to the backend to refuse).
+/// R_200 and R_500 are the radii of the target object: they are listed greyed,
+/// with the reason, for any other centre and for a catalogue without the column.
+inline QVector<RadiusUnitChoice> radiusUnitChoices(CentreMode mode,
+                                                   const std::optional<CentreChoice> &target,
+                                                   const QJsonObject &component,
+                                                   bool allowTable = true)
+{
+    QVector<RadiusUnitChoice> out;
+    if (allowTable)
+        out.append({ QStringLiteral("table"), QStringLiteral("Table units"), QString() });
+    RadiusUnitChoice kpc{ QStringLiteral("kpc"), QStringLiteral("Physical kpc"), QString() };
+    if (!component.isEmpty()) {
+        const QJsonObject physical = component.value(QStringLiteral("physical")).toObject();
+        const QJsonObject x = physical.value(QStringLiteral("x")).toObject();
+        if (x.value(QStringLiteral("unit")).toString() != QLatin1String("kpc")
+            || !(x.value(QStringLiteral("factor")).toDouble(0.0) > 0.0))
+            kpc.unavailableReason = QStringLiteral(
+                    "This table does not declare its positions in kpc (a Gadget snapshot does).");
+    }
+    out.append(kpc);
+    for (const char *name : { "r200", "r500" }) {
+        const QString unit = QLatin1String(name);
+        RadiusUnitChoice choice{ unit,
+                                 unit == QLatin1String("r200") ? QStringLiteral("R_200 of the object")
+                                                               : QStringLiteral("R_500 of the object"),
+                                 QString() };
+        const QString column = radiusReferenceColumn(unit);
+        if (mode != CentreMode::Target) {
+            choice.unavailableReason = QStringLiteral(
+                    "The radius of an object is read from its catalogue row: choose a SubFind "
+                    "target as the centre.");
+        } else if (!target) {
+            choice.unavailableReason = QStringLiteral(
+                    "No SubFind target is selected: its catalogue row gives the radius.");
+        } else if (!target->targetColumns.isEmpty()
+                   && !target->targetColumns.contains(column, Qt::CaseInsensitive)) {
+            choice.unavailableReason = QStringLiteral(
+                    "The target's catalogue has no %1 column (an HDF5 SubFind catalogue has; "
+                    "the legacy group_tab has neither R_200 nor R_500).").arg(column);
+        }
+        out.append(choice);
+    }
+    return out;
+}
+
+// ── Star formation of one object (#597) ──────────────────────────────────────
+
+/// The Gadget particle types the star formation needs.
+inline constexpr int kGasType = 0;
+inline constexpr int kStarType = 4;
+
+/// The reference of particle type @p type of the snapshot @p path names (any of
+/// its types); empty when @p path is no Gadget type reference.
+inline QString siblingReference(const QString &path, int type)
+{
+    const QString separator = QStringLiteral("::gadget-type=");
+    const qsizetype at = path.lastIndexOf(separator);
+    return at < 0 ? QString() : path.left(at) + separator + QString::number(type);
+}
+
+/// Whether the star formation can be computed from the dataset a dialog is on.
+struct StarFormationAvailability
+{
+    bool available{ false };
+    QString reason;   ///< why not (empty when available)
+    int ownType{ -1 };   ///< 0 gas or 4 stars when available
+};
+
+/// The dialog's own dataset must be the gas or the stars of a Gadget snapshot
+/// (not a SubFind catalogue) that opened from a reference the other type can
+/// be derived from, with the block the half of the work it holds needs: the
+/// gas its SFR, the stars their AGE. The other type is found in the session
+/// or opened by the backend when the run starts.
+inline StarFormationAvailability starFormationAvailability(const QString &format,
+                                                           const QString &path,
+                                                           const QJsonObject &component)
+{
+    StarFormationAvailability out;
+    if (component.isEmpty() || path.isEmpty()) {
+        out.reason = QStringLiteral("Open the gas or the stars of a Gadget snapshot and use "
+                                    "this dialog from its window.");
+        return out;
+    }
+    const int type = component.value(QStringLiteral("type")).toInt(-1);
+    if (format != QLatin1String("gadget")
+        || component.value(QStringLiteral("catalogue_kind")).toString()
+                != QLatin1String("particles")
+        || (type != kGasType && type != kStarType)) {
+        out.reason = QStringLiteral("The star formation is computed from the gas (type 0) and "
+                                    "the stars (type 4) of a Gadget snapshot.");
+        return out;
+    }
+    if (siblingReference(path, type == kGasType ? kStarType : kGasType).isEmpty()) {
+        out.reason = QStringLiteral("The gas and the stars of this snapshot cannot be told "
+                                    "from the way it was opened: open it again with File > Open.");
+        return out;
+    }
+    const QJsonArray columns = component.value(QStringLiteral("columns")).toArray();
+    const QString needed = type == kGasType ? QStringLiteral("sfr") : QStringLiteral("age");
+    if (!columns.contains(needed)) {
+        out.reason = type == kGasType
+                ? QStringLiteral("This gas has no star formation rate (the SFR block).")
+                : QStringLiteral("These stars have no formation time (the AGE block).");
+        return out;
+    }
+    out.available = true;
+    out.ownType = type;
+    return out;
+}
+
+struct StarFormationRequest
+{
+    QString gasDatasetId, starDatasetId;
+    /// A point or a SubFind target; no centre is searched.
+    CentreChoice centre;
+    double aperture{ kNaN };
+    QString radiusUnit{ QStringLiteral("kpc") };
+    double radiusReference{ kNaN };
+    double binWidthMyr{ 100.0 };
+    QStringList exportFormats;   ///< "fits" and/or "csv", written into the Workspace Exports
+    QString exportBasename;
+};
+
+/// The body of POST /v1/catalogue/star_formation and /v1/tasks/star_formation.
+inline QJsonObject starFormationBody(const StarFormationRequest &req)
+{
+    QJsonObject body{ { QStringLiteral("gas_dataset_id"), req.gasDatasetId },
+                      { QStringLiteral("star_dataset_id"), req.starDatasetId },
+                      { QStringLiteral("centre"), centreJson(req.centre) },
+                      { QStringLiteral("aperture"), req.aperture },
+                      { QStringLiteral("radius_unit"), req.radiusUnit },
+                      { QStringLiteral("bin_width_myr"), req.binWidthMyr } };
+    if (std::isfinite(req.radiusReference) && req.radiusReference > 0.0)
+        body.insert(QStringLiteral("radius_reference"), req.radiusReference);
+    if (!req.exportFormats.isEmpty()) {
+        body.insert(QStringLiteral("export_formats"), QJsonArray::fromStringList(req.exportFormats));
+        if (!req.exportBasename.isEmpty())
+            body.insert(QStringLiteral("export_basename"), req.exportBasename);
+    }
+    return body;
+}
+
+/// Why a request cannot go out, empty when it can: the dialog says it before
+/// the backend is asked.
+inline QString starFormationRefusal(const StarFormationRequest &req)
+{
+    if (req.centre.mode == CentreMode::ShrinkingSphere || !req.centre.usable())
+        return QStringLiteral("The centre is a point or a SubFind target: the aperture belongs "
+                              "to an object already found.");
+    if (!(std::isfinite(req.aperture) && req.aperture > 0.0))
+        return QStringLiteral("The aperture radius must be positive.");
+    if (!(std::isfinite(req.binWidthMyr) && req.binWidthMyr > 0.0))
+        return QStringLiteral("The bin width must be positive.");
+    if ((req.radiusUnit == QLatin1String("r200") || req.radiusUnit == QLatin1String("r500"))
+        && req.centre.mode != CentreMode::Target && !(req.radiusReference > 0.0))
+        return QStringLiteral("The radius of an object is read from its catalogue row: choose "
+                              "a SubFind target as the centre.");
+    return {};
+}
+
+/// The instantaneous rate of the gas inside the aperture.
+struct StarFormationRate
+{
+    bool present{ false };
+    double sfrMsunYr{ kNaN };
+    qint64 gasRows{ 0 }, starFormingRows{ 0 }, invalidSfrRows{ 0 };
+    double gasMassMsun{ kNaN }, starFormingGasMassMsun{ kNaN };
+};
+
+/// The mass formed per bin of lookback time.
+struct StarFormationHistory
+{
+    bool present{ false };
+    double binWidthMyr{ kNaN };
+    QVector<double> lookbackEdgesMyr, cosmicEdgesMyr, widthMyr, massMsun, sfrMsunYr, count,
+            cumulativeMassMsun;
+    qint64 selectedRows{ 0 }, binnedRows{ 0 }, invalidAgeRows{ 0 }, invalidMassRows{ 0 };
+    double binnedMassMsun{ kNaN }, snapshotCosmicTimeMyr{ kNaN };
+    QString massField, massDefinition;
+};
+
+struct StarFormationResult
+{
+    bool valid{ false };
+    bool cancelled{ false };
+    QString error;
+    QJsonObject centreObject, aperture, cosmology, units, provenance;
+    StarFormationRate rate;
+    StarFormationHistory history;
+    QVector<PhaseExport> exports;
+
+    std::optional<PhaseExport> exportOf(const QString &format) const
+    {
+        for (const PhaseExport &e : exports)
+            if (e.format == format)
+                return e;
+        return std::nullopt;
+    }
+};
+
+inline StarFormationResult parseStarFormation(const QJsonObject &object)
+{
+    StarFormationResult out;
+    out.valid = object.value(QStringLiteral("valid")).toBool(false);
+    out.error = object.value(QStringLiteral("error")).toString();
+    out.centreObject = object.value(QStringLiteral("centre")).toObject();
+    out.aperture = object.value(QStringLiteral("aperture")).toObject();
+    out.cosmology = object.value(QStringLiteral("cosmology")).toObject();
+    out.units = object.value(QStringLiteral("units")).toObject();
+    out.provenance = object.value(QStringLiteral("provenance")).toObject();
+    const auto count = [](const QJsonObject &o, const char *key) {
+        return static_cast<qint64>(o.value(QLatin1String(key)).toDouble(0));
+    };
+    const QJsonValue sfr = object.value(QStringLiteral("sfr"));
+    if (sfr.isObject()) {
+        const QJsonObject s = sfr.toObject();
+        StarFormationRate &r = out.rate;
+        r.present = true;
+        r.sfrMsunYr = s.value(QStringLiteral("sfr_msun_yr")).toDouble(kNaN);
+        r.gasRows = count(s, "gas_rows");
+        r.starFormingRows = count(s, "star_forming_rows");
+        r.invalidSfrRows = count(s, "invalid_sfr_rows");
+        r.gasMassMsun = s.value(QStringLiteral("gas_mass_msun")).toDouble(kNaN);
+        r.starFormingGasMassMsun =
+                s.value(QStringLiteral("star_forming_gas_mass_msun")).toDouble(kNaN);
+    }
+    const QJsonValue history = object.value(QStringLiteral("history"));
+    if (history.isObject()) {
+        const QJsonObject h = history.toObject();
+        StarFormationHistory &s = out.history;
+        s.present = true;
+        s.binWidthMyr = h.value(QStringLiteral("bin_width_myr")).toDouble(kNaN);
+        s.lookbackEdgesMyr = detail::numbers(h.value(QStringLiteral("lookback_edges_myr")));
+        s.cosmicEdgesMyr = detail::numbers(h.value(QStringLiteral("cosmic_edges_myr")));
+        s.widthMyr = detail::numbers(h.value(QStringLiteral("width_myr")));
+        s.massMsun = detail::numbers(h.value(QStringLiteral("mass_msun")));
+        s.sfrMsunYr = detail::numbers(h.value(QStringLiteral("sfr_msun_yr")));
+        s.count = detail::numbers(h.value(QStringLiteral("count")));
+        s.cumulativeMassMsun = detail::numbers(h.value(QStringLiteral("cumulative_mass_msun")));
+        s.selectedRows = count(h, "selected_rows");
+        s.binnedRows = count(h, "binned_rows");
+        s.invalidAgeRows = count(h, "invalid_age_rows");
+        s.invalidMassRows = count(h, "invalid_mass_rows");
+        s.binnedMassMsun = h.value(QStringLiteral("binned_mass_msun")).toDouble(kNaN);
+        s.snapshotCosmicTimeMyr =
+                h.value(QStringLiteral("snapshot_cosmic_time_myr")).toDouble(kNaN);
+        s.massField = h.value(QStringLiteral("mass_field")).toString();
+        s.massDefinition = h.value(QStringLiteral("mass_definition")).toString();
+    }
+    for (const QJsonValue &v : object.value(QStringLiteral("exports")).toArray()) {
+        const QJsonObject e = v.toObject();
+        const QString name = e.value(QStringLiteral("workspace_filename")).toString();
+        if (!name.isEmpty())
+            out.exports.append({ e.value(QStringLiteral("format")).toString(), name,
+                                 static_cast<qint64>(e.value(QStringLiteral("size")).toDouble(0)) });
+    }
+    // Bins whose arrays disagree would be drawn against the wrong time.
+    if (out.valid && out.history.present) {
+        const StarFormationHistory &h = out.history;
+        const qsizetype n = h.massMsun.size();
+        const bool consistent = n > 0 && h.lookbackEdgesMyr.size() == n + 1
+                && h.cosmicEdgesMyr.size() == n + 1 && h.sfrMsunYr.size() == n
+                && h.widthMyr.size() == n && h.count.size() == n
+                && h.cumulativeMassMsun.size() == n;
+        if (!consistent) {
+            out.valid = false;
+            out.error = QStringLiteral("The star formation history has bins of different lengths.");
+        }
+    }
+    if (out.valid && !out.rate.present && !out.history.present) {
+        out.valid = false;
+        out.error = QStringLiteral("The answer holds neither a rate nor a history.");
+    }
+    return out;
+}
+
+/// The columns of the history table, as the backend's FITS and CSV name them.
+struct HistoryColumn
+{
+    const char *name;
+    const char *unit;
+    const char *what;
+};
+
+inline const QVector<HistoryColumn> &historyColumns()
+{
+    static const QVector<HistoryColumn> columns{
+        { "lookback_lo", "Myr", "lookback time from the snapshot, start of the bin" },
+        { "lookback_hi", "Myr", "lookback time from the snapshot, end of the bin" },
+        { "cosmic_lo", "Myr", "cosmic time at the start of the bin (Big Bang = 0)" },
+        { "cosmic_hi", "Myr", "cosmic time at the end of the bin" },
+        { "mass_formed", "Msun", "mass formed in the bin" },
+        { "sfr", "Msun/yr", "mass formed over the bin's width" },
+        { "count", "", "stars formed in the bin" },
+        { "cumulative_mass", "Msun", "mass formed from the Big Bang to the end of the bin" } };
+    return columns;
+}
+
+/// The history as a CSV of the backend's own layout (`#` lines, the units of
+/// each column, a header, one row per bin): for a result whose run wrote no
+/// CSV export, so a Save never needs another pass over the stars.
+inline QString starFormationCsv(const StarFormationResult &r)
+{
+    const auto oneLine = [](QString text) {
+        text.replace(QLatin1Char('\n'), QLatin1Char(' '));
+        return text;
+    };
+    QString out = provenanceComments(r.provenance, r.centreObject, r.units);
+    out += QStringLiteral("# aperture,%1\n").arg(oneLine(detail::text(QJsonValue(r.aperture))));
+    out += QStringLiteral("# cosmology,%1\n").arg(oneLine(detail::text(QJsonValue(r.cosmology))));
+    const StarFormationHistory &h = r.history;
+    out += QStringLiteral("# mass,%1: %2\n")
+                   .arg(h.massField, oneLine(h.massDefinition).replace(QLatin1Char(','), QLatin1Char(';')));
+    QStringList names;
+    for (const HistoryColumn &c : historyColumns()) {
+        out += QStringLiteral("# %1 [%2]: %3\n")
+                       .arg(QLatin1String(c.name),
+                            *c.unit ? QLatin1String(c.unit) : QLatin1String("count"),
+                            QLatin1String(c.what));
+        names << QLatin1String(c.name);
+    }
+    out += names.join(QLatin1Char(',')) + QLatin1Char('\n');
+    const auto at = [](const QVector<double> &v, qsizetype i) {
+        return i < v.size() ? csvNumber(v[i]) : QString();
+    };
+    const qsizetype n = h.massMsun.size();
+    for (qsizetype i = 0; i < n; ++i) {
+        // Cosmic time runs forward: the bin that starts at lookback_hi starts at cosmic_lo.
+        const QStringList row{ at(h.lookbackEdgesMyr, i), at(h.lookbackEdgesMyr, i + 1),
+                               at(h.cosmicEdgesMyr, i + 1), at(h.cosmicEdgesMyr, i),
+                               at(h.massMsun, i), at(h.sfrMsunYr, i),
+                               QString::number(static_cast<qint64>(h.count.value(i))),
+                               at(h.cumulativeMassMsun, i) };
+        out += row.join(QLatin1Char(',')) + QLatin1Char('\n');
+    }
+    return out;
+}
+
+/// What the summary line says of the answer: the rate, the aperture, the
+/// history's closure and the mass it sums, so the number is never read without
+/// its definition.
+inline QString starFormationSummary(const StarFormationResult &r)
+{
+    QStringList parts;
+    const QString unit = r.aperture.value(QStringLiteral("unit")).toString();
+    const double radius = r.aperture.value(QStringLiteral("radius")).toDouble(kNaN);
+    QString aperture = QStringLiteral("Aperture %1 %2").arg(radius, 0, 'g', 6).arg(unit);
+    const double kpc = r.aperture.value(QStringLiteral("radius_kpc")).toDouble(kNaN);
+    if (std::isfinite(kpc) && unit != QLatin1String("kpc"))
+        aperture += QStringLiteral(" (%1 kpc)").arg(kpc, 0, 'g', 6);
+    parts << aperture;
+    if (r.rate.present)
+        parts << QStringLiteral("instantaneous SFR %1 M☉/yr (%L2 gas particles, %L3 star-forming)")
+                         .arg(r.rate.sfrMsunYr, 0, 'g', 6)
+                         .arg(r.rate.gasRows)
+                         .arg(r.rate.starFormingRows);
+    if (r.history.present) {
+        const StarFormationHistory &h = r.history;
+        QString text = QStringLiteral("%L1 stars in the aperture: %L2 in %3 bins of %4 Myr")
+                               .arg(h.selectedRows)
+                               .arg(h.binnedRows)
+                               .arg(h.massMsun.size())
+                               .arg(h.binWidthMyr, 0, 'g', 6);
+        if (h.invalidAgeRows > 0 || h.invalidMassRows > 0)
+            text += QStringLiteral(", %L1 left out for no valid formation time and %L2 for no "
+                                   "valid mass")
+                            .arg(h.invalidAgeRows)
+                            .arg(h.invalidMassRows);
+        text += QStringLiteral("; total formed %1 M☉").arg(h.binnedMassMsun, 0, 'g', 6);
+        parts << text;
+        if (!h.massDefinition.isEmpty())
+            parts << QStringLiteral("mass: %1").arg(h.massDefinition);
+    }
+    const QJsonObject c = r.cosmology;
+    if (!c.isEmpty())
+        parts << QStringLiteral("cosmology of the snapshot: Ω0 = %1, ΩΛ = %2, h = %3")
+                         .arg(c.value(QStringLiteral("omega0")).toDouble(kNaN), 0, 'g', 5)
+                         .arg(c.value(QStringLiteral("omega_lambda")).toDouble(kNaN), 0, 'g', 5)
+                         .arg(c.value(QStringLiteral("hubble_param")).toDouble(kNaN), 0, 'g', 5);
+    return parts.join(QStringLiteral(". ")) + QLatin1Char('.');
 }
 
 }   // namespace visivo::profiles

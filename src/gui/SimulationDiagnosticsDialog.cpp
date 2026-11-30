@@ -35,6 +35,7 @@
 #include <QVBoxLayout>
 #include <QtConcurrent>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -78,6 +79,21 @@ QDoubleSpinBox *radiusBox(QWidget *parent)
     return box;
 }
 
+/// Why the unit selected cannot be used for a run centred on @p centre, empty when it can.
+QString radiusUnitRefusal(const QString &unit, const profiles::CentreChoice &centre,
+                          const QJsonObject &component)
+{
+    for (const profiles::RadiusUnitChoice &choice : profiles::radiusUnitChoices(
+                 centre.mode,
+                 centre.mode == profiles::CentreMode::Target
+                         ? std::optional<profiles::CentreChoice>(centre)
+                         : std::nullopt,
+                 component))
+        if (choice.unit == unit && !choice.available())
+            return choice.unavailableReason;
+    return {};
+}
+
 QPen primaryPen(double width = 1.6)
 {
     return QPen(QColor(QString::fromLatin1(VisivoTheme::kPrimary())), width);
@@ -108,6 +124,7 @@ SimulationDiagnosticsDialog::SimulationDiagnosticsDialog(
     m_tabs->addTab(this->buildProfileTab(numericFields), u"Profile"_s);
     m_tabs->addTab(this->buildPhaseTab(numericFields), u"Phase diagram"_s);
     m_tabs->addTab(this->buildTotalsTab(), u"Totals"_s);
+    m_tabs->addTab(this->buildStarTab(), u"Star formation"_s);
     outer->addWidget(m_tabs, 1);
 
     auto *runRow = new QHBoxLayout;
@@ -242,6 +259,19 @@ QWidget *SimulationDiagnosticsDialog::buildProfileTab(const QStringList &numeric
     m_rangeLabel = new QLabel(page);
     form->addRow(m_rangeLabel, rangeRow);
 
+    // What the radii above (and the plot and the CSV) are measured in (#597).
+    m_radiusUnit = new QComboBox(page);
+    m_radiusUnit->setToolTip(
+            u"Table units: the table's own length unit (a Gadget snapshot's comoving kpc/h). "
+            u"Physical kpc: through the snapshot's a and h. R_200 / R_500: units of the radius "
+            u"of the SubFind target, read from its catalogue row. The plot and the CSV state "
+            u"the radii in this unit; the CSV also keeps the table's."_s);
+    form->addRow(u"Radius in"_s, m_radiusUnit);
+    m_radiusReason = newSummary(QString(), page);
+    m_radiusReason->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    m_radiusReason->setVisible(false);
+    form->addRow(m_radiusReason);
+
     m_heightRow = new QWidget(page);
     auto *heightLayout = new QHBoxLayout(m_heightRow);
     heightLayout->setContentsMargins(0, 0, 0, 0);
@@ -313,6 +343,8 @@ QWidget *SimulationDiagnosticsDialog::buildProfileTab(const QStringList &numeric
                      [this](int) { this->updateCentreControls(); });
     QObject::connect(m_geometry, &QComboBox::currentIndexChanged, this,
                      [this](int) { this->updateGeometryControls(); });
+    QObject::connect(m_radiusUnit, &QComboBox::currentIndexChanged, this,
+                     [this](int) { this->updateGeometryControls(); });
     QObject::connect(m_useHeight, &QCheckBox::toggled, this,
                      [this](bool) { this->updateGeometryControls(); });
     QObject::connect(m_usePicked, &QPushButton::clicked, this, [this]() {
@@ -364,14 +396,23 @@ void SimulationDiagnosticsDialog::updateGeometryControls()
         m_profileBins->setToolTip(u"Logarithmically spaced annuli in R."_s);
     } else {
         m_rangeLabel->setText(u"Radius range"_s);
-        const QString tip = u"Radii in the table's length unit. Automatic: from the larger of the "
-                            u"smallest distance and r_max/1000, out to the largest distance, "
-                            u"half the box, or the edge of a box or sphere selection."_s;
+        const QString tip = u"Radii in the unit chosen under Radius in. Automatic: from the larger "
+                            u"of the smallest distance and r_max/1000, out to the largest "
+                            u"distance, half the box, or the edge of a box or sphere selection."_s;
         m_rMin->setToolTip(tip);
         m_rMax->setToolTip(tip);
         m_binsLabel->setText(u"Shells (log)"_s);
         m_profileBins->setToolTip(u"Logarithmically spaced shells."_s);
     }
+    // The unit the radii are typed in.
+    const QString unit = m_radiusUnit ? m_radiusUnit->currentData().toString() : QString();
+    const QString suffix = unit == u"kpc"_s    ? u" kpc"_s
+            : unit == u"r200"_s ? u" R₂₀₀"_s
+            : unit == u"r500"_s ? u" R₅₀₀"_s
+                                : QString();
+    for (QDoubleSpinBox *box : { m_rMin.data(), m_rMax.data(), m_zMin.data(), m_zMax.data() })
+        if (box)
+            box->setSuffix(suffix);
     m_axisLabel->setText(spherical ? u"Polar axis"_s : u"Axis"_s);
     m_profileAxis->setToolTip(
             spherical
@@ -557,8 +598,10 @@ void SimulationDiagnosticsDialog::changeEvent(QEvent *event)
 {
     // The SubFind target is another window's selection: back from there,
     // the label says which target a run would use now.
-    if (event->type() == QEvent::ActivationChange && this->isActiveWindow())
+    if (event->type() == QEvent::ActivationChange && this->isActiveWindow()) {
         this->updateCentreControls();
+        this->updateStarCentreControls();
+    }
     QDialog::changeEvent(event);
 }
 
@@ -566,6 +609,7 @@ void SimulationDiagnosticsDialog::updateCentreControls()
 {
     if (!m_centreMode)
         return;
+    this->updateRadiusUnitChoices();
     const auto mode = static_cast<profiles::CentreMode>(m_centreMode->currentData().toInt());
     const bool point = mode == profiles::CentreMode::Point;
     // Asked each time, as the label is: the selection may have moved.
@@ -613,10 +657,18 @@ void SimulationDiagnosticsDialog::updateCentreControls()
 
 std::optional<profiles::CentreChoice> SimulationDiagnosticsDialog::chosenCentre(QString *why)
 {
+    return this->centreFrom(
+            static_cast<profiles::CentreMode>(m_centreMode->currentData().toInt()),
+            { m_pointX->value(), m_pointY->value(), m_pointZ->value() }, why);
+}
+
+std::optional<profiles::CentreChoice> SimulationDiagnosticsDialog::centreFrom(
+        profiles::CentreMode mode, const std::array<double, 3> &point, QString *why)
+{
     profiles::CentreChoice centre;
-    centre.mode = static_cast<profiles::CentreMode>(m_centreMode->currentData().toInt());
+    centre.mode = mode;
     if (centre.mode == profiles::CentreMode::Point) {
-        centre.point = { m_pointX->value(), m_pointY->value(), m_pointZ->value() };
+        centre.point = point;
         centre.label = u"point (%1, %2, %3)"_s.arg(centre.point[0], 0, 'g', 8)
                                .arg(centre.point[1], 0, 'g', 8)
                                .arg(centre.point[2], 0, 'g', 8);
@@ -624,6 +676,7 @@ std::optional<profiles::CentreChoice> SimulationDiagnosticsDialog::chosenCentre(
         // Asked now, not when the tab was built: the selection may have moved.
         const auto target = m_subfindTarget ? m_subfindTarget() : std::nullopt;
         this->updateCentreControls();
+        this->updateStarCentreControls();
         if (!target) {
             if (why)
                 *why = u"No SubFind target is selected in a catalogue window of this session."_s;
@@ -678,6 +731,20 @@ SimulationDiagnosticsDialog::~SimulationDiagnosticsDialog()
     if (m_ownsDataset)
         closeDatasetInBackground(m_backendUrl, m_backendToken, m_sessionId, m_datasetId,
                                  m_future);
+    // The other particle type a star formation run opened, and one a worker still out
+    // returns after this dialog is gone (nobody would keep it).
+    if (m_inFlight && !visivo::TaskQuitDrain::instance().quitting()) {
+        m_future.then([url = m_backendUrl, token = m_backendToken, session = m_sessionId](
+                              const Outcome &outcome) {
+            if (outcome.openedSibling.isEmpty())
+                return;
+            BackendClient client(url, token);
+            client.setSessionId(session);
+            QString error;
+            client.closeDataset(outcome.openedSibling, error);
+        });
+    }
+    this->closeSibling();
 }
 
 void SimulationDiagnosticsDialog::closeDatasetInBackground(const QString &backendUrl,
@@ -706,6 +773,8 @@ SimulationDiagnosticsDialog::Kind SimulationDiagnosticsDialog::currentKind() con
         return Kind::Phase;
     case 3:
         return Kind::Totals;
+    case 4:
+        return Kind::Star;
     default:
         return Kind::Histogram;
     }
@@ -720,6 +789,8 @@ QLabel *SimulationDiagnosticsDialog::summaryOf(Kind kind) const
         return m_phaseSummary;
     case Kind::Totals:
         return m_totalsSummary;
+    case Kind::Star:
+        return m_starSummary;
     case Kind::Histogram:
         break;
     }
@@ -735,6 +806,8 @@ QCustomPlot *SimulationDiagnosticsDialog::plotOf(Kind kind) const
         return m_phasePlot;
     case Kind::Totals:
         return nullptr;   // a table, no plot
+    case Kind::Star:
+        return m_starPlot;
     case Kind::Histogram:
         break;
     }
@@ -766,12 +839,17 @@ void SimulationDiagnosticsDialog::setFilters(const std::vector<BackendTabularFil
     // A result of the old population next to the new population line would
     // be read as the new one's: every result is cleared, and the one under
     // way or on show computed again.
-    const bool rerun = m_running || (currentKind() == Kind::Histogram && m_hasHistogram)
+    // The star formation reads the gas and the stars inside an aperture whatever the window's
+    // filters are: it is neither cleared nor run again by them.
+    const bool starRunning = m_running && m_runningKind == Kind::Star;
+    const bool rerun = (m_running && !starRunning)
+            || (currentKind() == Kind::Histogram && m_hasHistogram)
             || (currentKind() == Kind::Profile && m_hasProfile)
             || (currentKind() == Kind::Phase && m_hasPhase)
             || (currentKind() == Kind::Totals && m_hasTotals);
-    const Kind kind = m_running ? m_runningKind : currentKind();
-    this->clearAllResults();
+    const Kind kind = m_running && !starRunning ? m_runningKind : currentKind();
+    for (Kind other : { Kind::Histogram, Kind::Profile, Kind::Phase, Kind::Totals })
+        this->clearResult(other);
     if (!rerun)
         return;
     if (const std::optional<Job> job = this->buildJob(kind)) {
@@ -807,6 +885,10 @@ void SimulationDiagnosticsDialog::clearResult(Kind kind)
         if (m_totalsTable)
             m_totalsTable->setRowCount(0);
         break;
+    case Kind::Star:
+        m_hasStar = false;
+        ++m_starGeneration;
+        break;
     }
     if (QCustomPlot *plot = plotOf(kind)) {
         plot->clearPlottables();
@@ -824,7 +906,7 @@ void SimulationDiagnosticsDialog::clearResult(Kind kind)
 
 void SimulationDiagnosticsDialog::clearAllResults()
 {
-    for (Kind kind : { Kind::Histogram, Kind::Profile, Kind::Phase, Kind::Totals })
+    for (Kind kind : { Kind::Histogram, Kind::Profile, Kind::Phase, Kind::Totals, Kind::Star })
         this->clearResult(kind);
 }
 
@@ -835,6 +917,7 @@ void SimulationDiagnosticsDialog::updateSaveButtons()
     const bool has = kind == Kind::Histogram ? m_hasHistogram
             : kind == Kind::Profile          ? m_hasProfile
             : kind == Kind::Phase            ? m_hasPhase
+            : kind == Kind::Star             ? m_hasStar
                                              : m_hasTotals;
     if (m_saveCsv)
         m_saveCsv->setEnabled(has);
@@ -845,10 +928,22 @@ void SimulationDiagnosticsDialog::updateSaveButtons()
     // The FITS is the file the run wrote, or one the backend writes now by
     // computing the diagram on show again (not while another run is out).
     if (m_saveFits) {
-        const bool written = m_hasPhase && m_phase.exportOf(u"fits"_s).has_value();
-        m_saveFits->setEnabled(kind == Kind::Phase && m_hasPhase && !m_running);
-        m_saveFits->setVisible(kind == Kind::Phase);
+        const bool star = kind == Kind::Star;
+        const bool written = star ? m_hasStar && m_star.exportOf(u"fits"_s).has_value()
+                                  : m_hasPhase && m_phase.exportOf(u"fits"_s).has_value();
+        m_saveFits->setEnabled(star ? m_hasStar && m_star.history.present && !m_running
+                                    : kind == Kind::Phase && m_hasPhase && !m_running);
+        m_saveFits->setVisible(kind == Kind::Phase || star);
         m_saveFits->setToolTip(
+                star ? (written ? u"Copy the history the backend wrote as FITS (mass formed and "
+                                  u"SFR per bin of lookback and cosmic time, the centre, "
+                                  u"aperture, cosmology and definitions in the header) to a "
+                                  u"file."_s
+                                : u"Compute the history again on the backend with a FITS export "
+                                  u"(the centre, aperture, cosmology and definitions in the "
+                                  u"header), kept in its Workspace Exports, and copy it to a "
+                                  u"file. Asked once: a second Save copies the same file."_s)
+                     :
                 written ? u"Copy the histogram the backend wrote as FITS (mass per bin, a WCS "
                           u"per axis, the exact bin edges, the snapshot's provenance) to a "
                           u"file."_s
@@ -863,7 +958,10 @@ void SimulationDiagnosticsDialog::updateRerunButton()
 {
     if (!m_rerun)
         return;
-    const bool has = m_lastJob[static_cast<std::size_t>(currentKind())].has_value();
+    const Kind kind = currentKind();
+    // The star formation is of one object of one snapshot: a SubFind target is not carried
+    // to another output, and the other particle type would have to be found again.
+    const bool has = m_lastJob[static_cast<std::size_t>(kind)].has_value() && kind != Kind::Star;
     m_rerun->setEnabled(has && !m_running && !m_inFlight && !m_findingNewest);
 }
 
@@ -891,6 +989,8 @@ void SimulationDiagnosticsDialog::rerunOnNewest()
         QString error;
         bool already{ false };
         QString datasetId, sessionId, name, previousName;
+        QString path, format;
+        QJsonObject component;
     };
     m_findingNewest = true;
     this->updateRerunButton();
@@ -928,6 +1028,14 @@ void SimulationDiagnosticsDialog::rerunOnNewest()
         if (self->m_ownsDataset)
             closeDatasetInBackground(self->m_backendUrl, self->m_backendToken, self->m_sessionId,
                                      self->m_datasetId, self->m_future);
+        // The other particle type belongs to the snapshot left behind, as do the windows that
+        // held it: the star formation is asked of the new one's own files.
+        self->closeSibling();
+        self->m_siblingSource = nullptr;
+        self->m_snapshotPath = found.path;
+        self->m_snapshotFormat = found.format;
+        self->m_snapshotComponent = found.component;
+        self->updateStarControls();
         self->m_datasetId = found.datasetId;
         if (!found.sessionId.isEmpty())
             self->m_sessionId = found.sessionId;
@@ -1016,6 +1124,9 @@ void SimulationDiagnosticsDialog::rerunOnNewest()
                 }
                 found.datasetId = opened.datasetId;
                 found.sessionId = opened.sessionId;
+                found.path = opened.path.isEmpty() ? path : opened.path;
+                found.format = opened.format;
+                found.component = opened.component;
                 return found;
             }));
 }
@@ -1047,6 +1158,12 @@ std::optional<SimulationDiagnosticsDialog::Job> SimulationDiagnosticsDialog::bui
             m_profileSummary->setText(why);
             return std::nullopt;
         }
+        const QString unitRefusal = radiusUnitRefusal(m_radiusUnit->currentData().toString(),
+                                                      *centre, m_snapshotComponent);
+        if (!unitRefusal.isEmpty()) {
+            m_profileSummary->setText(unitRefusal);
+            return std::nullopt;
+        }
         profiles::ProfileRequest &profile = job.profile;
         profile.datasetId = m_datasetId;
         profile.centre = *centre;
@@ -1068,6 +1185,9 @@ std::optional<SimulationDiagnosticsDialog::Job> SimulationDiagnosticsDialog::bui
             profile.zMax = m_zMax->value();
         }
         profile.bins = m_profileBins->value();
+        // The range above is in this unit; the R_200 / R_500 of it is the target row's.
+        if (m_radiusUnit->currentData().toString() != u"table"_s)
+            profile.radiusUnit = m_radiusUnit->currentData().toString();
         const QString axis = m_profileAxis->currentData().toString();
         if (axis == u"x"_s)
             profile.axis = std::array<double, 3>{ 1.0, 0.0, 0.0 };
@@ -1082,6 +1202,8 @@ std::optional<SimulationDiagnosticsDialog::Job> SimulationDiagnosticsDialog::bui
     }
     if (kind == Kind::Totals)
         return job;   // the dataset and the filters are all it needs
+    if (kind == Kind::Star)
+        return this->buildStarJob();
     profiles::PhaseRequest &phase = job.phase;
     phase.datasetId = m_datasetId;
     phase.x = { m_phaseX->currentData().toString(), m_phaseXLog->isChecked(), m_phaseXBins->value() };
@@ -1122,8 +1244,13 @@ void SimulationDiagnosticsDialog::start(const Job &job)
         if (m_control)
             m_control->requestAbort();
         ++m_runId;   // the old answer is not this one
-        if (m_running && m_runningExportOnly)
-            this->setPhaseSummary();   // the diagram stays; only the save was dropped
+        if (m_running && m_runningExportOnly) {
+            // The result stays; only the save was dropped.
+            if (m_runningKind == Kind::Star)
+                this->setStarSummary();
+            else
+                this->setPhaseSummary();
+        }
         else if (m_running && m_runningKind != job.kind)
             summaryOf(m_runningKind)->setText(u"Stopped: another computation was started."_s);
         m_rerunQueued = true;
@@ -1158,14 +1285,24 @@ void SimulationDiagnosticsDialog::start(const Job &job)
     m_elapsed.start();
     m_tick->start();
     summaryOf(job.kind)->setText(
-            m_runningExportOnly ? u"Computing the diagram again to write its FITS…"_s
-                                : u"Computing over the complete selected population…"_s);
+            m_runningExportOnly ? u"Computing again to write the FITS…"_s
+            : job.kind == Kind::Star ? u"Reading the gas and the stars of the aperture…"_s
+                                     : u"Computing over the complete selected population…"_s);
     auto *watcher = new QFutureWatcher<Outcome>(this);
     QObject::connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, runId]() {
         watcher->deleteLater();
         m_inFlight = false;
+        const Outcome outcome = watcher->result();
+        // A dataset the run opened is this dialog's whichever answer is shown.
+        if (!outcome.openedSibling.isEmpty()) {
+            // Not when the dialog moved to another snapshot meanwhile: it is that one's.
+            if (outcome.ownDataset == m_datasetId)
+                this->adoptSibling(outcome.openedSibling);
+            else
+                closeDatasetInBackground(m_backendUrl, m_backendToken, m_sessionId,
+                                         outcome.openedSibling);
+        }
         if (runId == m_runId) {
-            const Outcome outcome = watcher->result();
             this->finishRun();
             if (outcome.exportOnly)
                 this->finishExportRun(outcome);
@@ -1188,36 +1325,91 @@ void SimulationDiagnosticsDialog::start(const Job &job)
         outcome.kind = job.kind;
         outcome.phaseAsked = job.phase;
         outcome.phaseFilters = job.filters;
-        if (job.kind == Kind::Histogram)
+        outcome.starAsked = job.star;
+        if (job.kind == Kind::Histogram) {
             outcome.histogram =
                     client.catalogueDiagnosticsFollowingTask(job.histogram, control.get());
-        else if (job.kind == Kind::Profile)
+        } else if (job.kind == Kind::Profile) {
             outcome.profile =
                     client.catalogueProfileFollowingTask(job.profile, job.filters, control.get());
-        else if (job.kind == Kind::Totals)
+        } else if (job.kind == Kind::Totals) {
             outcome.totals = client.catalogueTotalsFollowingTask(dataset, job.filters,
                                                                  control.get());
-        else
+        } else if (job.kind == Kind::Star) {
+            profiles::StarFormationRequest request = job.star;
+            outcome.ownDataset = dataset;
+            // The other particle type of the snapshot, when no window of the session
+            // holds it: opened by the backend where it is, and kept by the dialog. A run
+            // asked again (Save FITS) already has both.
+            QString opened;
+            const bool ownIsGas = request.gasDatasetId == dataset;
+            QString &missing = ownIsGas ? request.starDatasetId : request.gasDatasetId;
+            if (!request.gasDatasetId.isEmpty() && !request.starDatasetId.isEmpty()) {
+                // both known
+            } else if (!job.siblingDatasetId.isEmpty()) {
+                missing = job.siblingDatasetId;
+            } else {
+                const BackendCatalogueInfo info = client.openCatalogue(
+                        job.siblingPath, visivo::catalogueFormatForPath(job.siblingPath));
+                if (!info.valid) {
+                    outcome.star.error = u"The %1 of this snapshot could not be opened on the "
+                                         u"backend: %2"_s.arg(ownIsGas ? u"stars"_s : u"gas"_s,
+                                                              info.error);
+                } else if (!info.sessionId.isEmpty() && info.sessionId != session) {
+                    // Two tables of two sessions cannot be asked together.
+                    BackendClient other(url, token);
+                    other.setSessionId(info.sessionId);
+                    QString closeError;
+                    other.closeDataset(info.datasetId, closeError);
+                    outcome.star.error = u"The %1 of this snapshot opened in another backend "
+                                         u"session than this dialog's table: open it from its "
+                                         u"own window first."_s.arg(ownIsGas ? u"stars"_s
+                                                                             : u"gas"_s);
+                } else {
+                    opened = info.datasetId;
+                    missing = opened;
+                }
+            }
+            if (outcome.star.error.isEmpty())
+                outcome.star = client.starFormationFollowingTask(request, control.get());
+            outcome.starAsked = request;
+            if (!opened.isEmpty()) {
+                if (control->aborted() || outcome.star.cancelled) {
+                    // Given up on (Cancel, or the dialog closed): nobody will keep it.
+                    QString closeError;
+                    client.closeDataset(opened, closeError);
+                } else {
+                    outcome.openedSibling = opened;
+                }
+            }
+        } else {
             outcome.phase = client.cataloguePhaseDiagramFollowingTask(job.phase, job.filters,
                                                                       control.get());
+        }
         if (!job.exportPath.isEmpty()) {
             // A Save FITS: the file the backend wrote with this pass goes to
             // the path chosen, on this same worker.
+            const bool star = job.kind == Kind::Star;
             outcome.exportOnly = true;
             outcome.exportFor = job.exportFor;
             outcome.exportPath = job.exportPath;
-            if (outcome.phase.cancelled || control->aborted()) {
-                outcome.phase.cancelled = true;
-            } else if (!outcome.phase.valid) {
-                outcome.exportError = outcome.phase.error;
-            } else if (const auto fits = outcome.phase.exportOf(u"fits"_s)) {
+            bool &cancelled = star ? outcome.star.cancelled : outcome.phase.cancelled;
+            const bool valid = star ? outcome.star.valid : outcome.phase.valid;
+            const QString runError = star ? outcome.star.error : outcome.phase.error;
+            const std::optional<profiles::PhaseExport> fits =
+                    star ? outcome.star.exportOf(u"fits"_s) : outcome.phase.exportOf(u"fits"_s);
+            if (cancelled || control->aborted()) {
+                cancelled = true;
+            } else if (!valid) {
+                outcome.exportError = runError;
+            } else if (fits) {
                 QString error;
                 // Written whole or not at all: a cancel, here or during the
                 // copy, leaves a file already at the path as it was.
                 if (!client.downloadExport(fits->filename, job.exportPath, error,
                                            &control->abortRequested)) {
                     if (control->aborted())
-                        outcome.phase.cancelled = true;
+                        cancelled = true;
                     else
                         outcome.exportError = error.isEmpty()
                                 ? u"The file could not be copied from the backend."_s
@@ -1256,7 +1448,10 @@ void SimulationDiagnosticsDialog::cancel()
     this->finishRun();
     if (exportOnly) {
         // Only the save is given up: the diagram on show is still the answer.
-        this->setPhaseSummary(u"Cancelled: the FITS was not written."_s);
+        if (kind == Kind::Star)
+            this->setStarSummary(u"Cancelled: the FITS was not written."_s);
+        else
+            this->setPhaseSummary(u"Cancelled: the FITS was not written."_s);
         return;
     }
     this->clearResult(kind);
@@ -1281,6 +1476,11 @@ void SimulationDiagnosticsDialog::present(const Outcome &outcome)
         break;
     case Kind::Totals:
         this->presentTotals(outcome.totals);
+        break;
+    case Kind::Star:
+        if (outcome.star.valid)
+            m_starAsked = outcome.starAsked;
+        this->presentStar(outcome.star);
         break;
     }
     this->updateSaveButtons();
@@ -1348,7 +1548,12 @@ void SimulationDiagnosticsDialog::presentProfile(const profiles::ProfileResult &
     }
     m_profile = result;
     m_hasProfile = true;
-    const QString lengthUnit = profiles::unitOf(result.units, u"radius"_s);
+    const QString tableUnit = profiles::unitOf(result.units, u"radius"_s);
+    // The lengths of the line below are in the unit the plot is in when one was asked for;
+    // the centre is a position of the table.
+    const bool scaled = result.radiusAxis.present && std::isfinite(result.radiusAxis.factor);
+    const double f = scaled ? result.radiusAxis.factor : 1.0;
+    const QString lengthUnit = scaled ? result.radiusAxis.unit : tableUnit;
     const bool spherical = result.geometry == profiles::Geometry::Spherical;
     const bool axial = result.geometry == profiles::Geometry::Axial;
     QString text = u"%L1 selected particles; centre %2 (%3, %4, %5)"_s
@@ -1357,24 +1562,26 @@ void SimulationDiagnosticsDialog::presentProfile(const profiles::ProfileResult &
                            .arg(result.centre[0], 0, 'g', 8)
                            .arg(result.centre[1], 0, 'g', 8)
                            .arg(result.centre[2], 0, 'g', 8);
-    if (!lengthUnit.isEmpty())
-        text += u" [%1]"_s.arg(lengthUnit);
+    if (!tableUnit.isEmpty())
+        text += u" [%1]"_s.arg(tableUnit);
     if (!spherical)
         text += u"; axis %1 (%2)"_s.arg(profiles::vectorText(result.axisVector), result.axisFrom);
     text += u"; %1 %2 from %3 to %4"_s.arg(result.rMid.size())
                     .arg(spherical ? u"shells in r"_s : axial ? u"slabs in z"_s : u"annuli in R"_s)
-                    .arg(result.rMin, 0, 'g', 5)
-                    .arg(result.rMax, 0, 'g', 5);
+                    .arg(result.rMin * f, 0, 'g', 5)
+                    .arg(result.rMax * f, 0, 'g', 5);
+    if (!lengthUnit.isEmpty())
+        text += u" [%1]"_s.arg(lengthUnit);
     if (result.geometry == profiles::Geometry::Cylindrical)
         text += std::isfinite(result.zMin)
-                ? u" within the slab %1 ≤ z < %2"_s.arg(result.zMin, 0, 'g', 5)
-                          .arg(result.zMax, 0, 'g', 5)
+                ? u" within the slab %1 ≤ z < %2"_s.arg(result.zMin * f, 0, 'g', 5)
+                          .arg(result.zMax * f, 0, 'g', 5)
                 : u" over the whole selection along the axis"_s;
     if (axial && std::isfinite(result.rLimit))
-        text += u" within R < %1"_s.arg(result.rLimit, 0, 'g', 5);
+        text += u" within R < %1"_s.arg(result.rLimit * f, 0, 'g', 5);
     if (std::isfinite(result.completeRadius))
         text += u", complete out to %1 from the centre (incomplete bins, hollow, reach past the "
-                u"selection or half the box)"_s.arg(result.completeRadius, 0, 'g', 5);
+                u"selection or half the box)"_s.arg(result.completeRadius * f, 0, 'g', 5);
     if (axial)
         text += u". %L1 below z_min, %L2 above z_max"_s.arg(result.insideRMinCount)
                         .arg(result.outsideRMaxCount);
@@ -1395,6 +1602,10 @@ void SimulationDiagnosticsDialog::presentProfile(const profiles::ProfileResult &
                              spherical ? u"polar axis"_s : u"components about the axis"_s,
                              profiles::vectorText(result.velocity.axis));
     }
+    if (result.radiusAxis.present)
+        text += u" Radii in %1 (%2): the plot and the last columns of the CSV; the CSV's other "
+                u"radius columns keep the table's unit."_s.arg(result.radiusAxis.unit,
+                                                               result.radiusAxis.note);
     text += u" Values in the table's units as it states them (comoving and /h where the run "
             u"uses them); the CSV gives the factors to physical units."_s;
     const QString note = result.provenance.value(u"code_units_note"_s).toString();
@@ -1461,7 +1672,7 @@ void SimulationDiagnosticsDialog::plotProfile()
             if (!std::isfinite(y[i]))
                 continue;
             const bool complete = i < r.complete.size() && r.complete[i];
-            (complete ? xs : xo).append(r.rMid[i]);
+            (complete ? xs : xo).append(r.shownMid()[i]);
             (complete ? ys : yo).append(y[i]);
         }
         auto *solid = plot->addGraph();
@@ -1758,6 +1969,8 @@ void SimulationDiagnosticsDialog::savePng()
 
 QString SimulationDiagnosticsDialog::defaultFigureName(const QString &suffix) const
 {
+    if (currentKind() == Kind::Star)
+        return u"star-formation-history."_s + suffix;
     // The preset's figure is named for the snapshot and the axes it shows.
     if (!m_snapshotName.isEmpty() && m_hasPhase) {
         QString stem = u"%1_phase_%2_%3"_s.arg(m_snapshotName, m_phaseAsked.x.field,
@@ -1792,6 +2005,33 @@ void SimulationDiagnosticsDialog::savePdf()
 
 void SimulationDiagnosticsDialog::saveFits()
 {
+    if (currentKind() == Kind::Star) {
+        if (!m_hasStar || !m_star.history.present || m_running)
+            return;
+        // Copied before the picker, which is modal: a result arriving meanwhile replaces them.
+        const std::optional<profiles::PhaseExport> written = m_star.exportOf(u"fits"_s);
+        const profiles::StarFormationRequest asked = m_starAsked;
+        const quint64 generation = m_starGeneration;
+        const QString path = QFileDialog::getSaveFileName(
+                this, u"Save the star formation history as FITS"_s,
+                written ? written->filename : this->defaultFigureName(u"fits"_s),
+                u"FITS table (*.fits)"_s);
+        if (path.isEmpty())
+            return;
+        if (written) {
+            this->downloadExport(written->filename, path, Kind::Star);
+            return;
+        }
+        // The run wrote no FITS: the same request goes out again with that export alone.
+        Job job;
+        job.kind = Kind::Star;
+        job.star = asked;
+        job.star.exportFormats = { u"fits"_s };
+        job.exportPath = path;
+        job.exportFor = generation;
+        this->start(job);
+        return;
+    }
     if (!m_hasPhase || m_running)
         return;
     // Everything the save needs is copied before the picker: it is modal, and
@@ -1824,6 +2064,27 @@ void SimulationDiagnosticsDialog::saveFits()
 
 void SimulationDiagnosticsDialog::finishExportRun(const Outcome &outcome)
 {
+    if (outcome.kind == Kind::Star) {
+        this->setStarSummary();
+        if (outcome.star.cancelled) {
+            this->setStarSummary(u"Cancelled: the FITS was not written."_s);
+            return;
+        }
+        if (!outcome.exportError.isEmpty()) {
+            QTimer::singleShot(0, this, [this, error = outcome.exportError]() {
+                QMessageBox::warning(this, u"Save diagnostics"_s,
+                                     u"The FITS could not be saved: %1"_s.arg(error));
+            });
+            return;
+        }
+        // The history on show is the one asked for again: it now lists the file.
+        if (m_hasStar && outcome.exportFor == m_starGeneration && !m_star.exportOf(u"fits"_s))
+            m_star.exports += outcome.star.exports;
+        this->updateSaveButtons();
+        this->setStarSummary(u"Saved %1 (the FITS is also kept in the backend's Workspace "
+                             u"Exports)."_s.arg(outcome.exportPath));
+        return;
+    }
     this->setPhaseSummary();
     if (outcome.phase.cancelled) {
         this->setPhaseSummary(u"Cancelled: the FITS was not written."_s);
@@ -1848,16 +2109,18 @@ void SimulationDiagnosticsDialog::finishExportRun(const Outcome &outcome)
 }
 
 void SimulationDiagnosticsDialog::downloadExport(const QString &workspaceFilename,
-                                                 const QString &localPath)
+                                                 const QString &localPath, Kind kind)
 {
     // Streamed from the backend's Workspace Exports, so it works for a remote
     // one too; on a worker, as a remote copy takes a while.
     auto *watcher = new QFutureWatcher<QString>(this);
     QObject::connect(watcher, &QFutureWatcherBase::finished, this,
-                     [this, watcher, localPath]() {
+                     [this, watcher, localPath, kind]() {
                          watcher->deleteLater();
                          const QString error = watcher->result();
-                         if (error.isEmpty())
+                         if (error.isEmpty() && kind == Kind::Star)
+                             this->setStarSummary(u"Saved %1."_s.arg(localPath));
+                         else if (error.isEmpty())
                              this->setPhaseSummary(u"Saved %1."_s.arg(localPath));
                          else
                              QMessageBox::warning(this, u"Save diagnostics"_s, error);
@@ -1880,6 +2143,7 @@ void SimulationDiagnosticsDialog::saveCsv()
     const QString name = kind == Kind::Histogram ? u"selection-diagnostics.csv"_s
             : kind == Kind::Profile             ? u"profile.csv"_s
             : kind == Kind::Totals              ? u"selection-totals.csv"_s
+            : kind == Kind::Star                ? u"star-formation-history.csv"_s
                                                 : this->defaultFigureName(u"csv"_s);
     const QString path = QFileDialog::getSaveFileName(this, u"Save diagnostics table"_s, name,
                                                       u"CSV table (*.csv)"_s);
@@ -1893,12 +2157,24 @@ void SimulationDiagnosticsDialog::saveCsv()
             return;
         }
     }
+    // The history's CSV: the backend's own when the run wrote one, else the same
+    // table from the answer (no second pass over the stars for a table).
+    if (kind == Kind::Star && m_hasStar) {
+        if (const std::optional<profiles::PhaseExport> csv = m_star.exportOf(u"csv"_s)) {
+            this->downloadExport(csv->filename, path, Kind::Star);
+            return;
+        }
+    }
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         QMessageBox::warning(this, u"Save diagnostics"_s, file.errorString());
         return;
     }
     QTextStream out(&file);
+    if (kind == Kind::Star) {
+        out << profiles::starFormationCsv(m_star);
+        return;
+    }
     if (kind == Kind::Profile) {
         out << profiles::profileCsv(m_profile);
         return;
@@ -1920,4 +2196,461 @@ void SimulationDiagnosticsDialog::saveCsv()
         out << QString::number(m_histogram.binEdges[i], 'g', 17) << ','
             << QString::number(m_histogram.binEdges[i + 1], 'g', 17) << ','
             << QString::number(m_histogram.counts[i], 'g', 17) << '\n';
+}
+
+// ── Radius units (#597) ──────────────────────────────────────────────────────
+
+namespace {
+
+/// Fills a "radius in" choice once, then only greys the units that cannot be
+/// chosen now (with the reason in their tool tip and, as a native menu shows
+/// none, in @p reason's text), and moves a selection that became unavailable to the
+/// first unit that is.
+void applyRadiusChoices(QComboBox *combo, QLabel *reason,
+                        const QVector<profiles::RadiusUnitChoice> &choices)
+{
+    if (!combo)
+        return;
+    if (combo->count() == 0) {
+        const QSignalBlocker blocker(combo);
+        for (const profiles::RadiusUnitChoice &choice : choices)
+            combo->addItem(choice.label, choice.unit);
+        combo->setCurrentIndex(-1);
+    }
+    auto *model = qobject_cast<QStandardItemModel *>(combo->model());
+    QStringList reasons;
+    for (int i = 0; i < combo->count(); ++i) {
+        const QString unit = combo->itemData(i).toString();
+        for (const profiles::RadiusUnitChoice &choice : choices) {
+            if (choice.unit != unit)
+                continue;
+            if (model && model->item(i))
+                model->item(i)->setEnabled(choice.available());
+            combo->setItemData(i, choice.unavailableReason, Qt::ToolTipRole);
+            if (!choice.available())
+                reasons << u"%1: %2"_s.arg(choice.label, choice.unavailableReason);
+        }
+    }
+    // The first fill picks a unit that can be used. After that a unit that became unavailable
+    // stays selected, greyed with its reason: replacing it would run the typed number in
+    // another unit, so a run is refused instead (see radiusUnitRefusal).
+    const auto enabled = [model](int i) { return !model || !model->item(i) || model->item(i)->isEnabled(); };
+    if (combo->currentIndex() < 0) {
+        for (int i = 0; i < combo->count(); ++i)
+            if (enabled(i)) {
+                combo->setCurrentIndex(i);
+                break;
+            }
+    }
+    if (reason) {
+        reason->setText(reasons.join(u"\n"_s));
+        reason->setVisible(!reasons.isEmpty());
+    }
+}
+
+}   // namespace
+
+void SimulationDiagnosticsDialog::updateRadiusUnitChoices()
+{
+    if (!m_radiusUnit || !m_centreMode)
+        return;
+    const auto mode = static_cast<profiles::CentreMode>(m_centreMode->currentData().toInt());
+    const auto target = mode == profiles::CentreMode::Target && m_subfindTarget
+            ? m_subfindTarget()
+            : std::nullopt;
+    applyRadiusChoices(m_radiusUnit, m_radiusReason,
+                       profiles::radiusUnitChoices(mode, target, m_snapshotComponent));
+}
+
+// ── Star formation of one object (#597) ──────────────────────────────────────
+
+QWidget *SimulationDiagnosticsDialog::buildStarTab()
+{
+    auto *page = new QWidget(this);
+    auto *layout = new QVBoxLayout(page);
+    m_starAvailability = newSummary(QString(), page);
+    m_starAvailability->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    layout->addWidget(m_starAvailability);
+
+    m_starControls = new QWidget(page);
+    auto *form = new QFormLayout(m_starControls);
+    form->setContentsMargins(0, 0, 0, 0);
+
+    m_starCentreMode = new QComboBox(m_starControls);
+    m_starCentreMode->addItem(u"Selected SubFind target"_s,
+                              static_cast<int>(profiles::CentreMode::Target));
+    m_starCentreMode->addItem(u"Point"_s, static_cast<int>(profiles::CentreMode::Point));
+    m_starCentreMode->setToolTip(
+            u"The aperture belongs to an object already found, so no centre is searched: the "
+            u"group or subhalo selected in a SubFind catalogue window of this session, or a "
+            u"point in the table's units."_s);
+    form->addRow(u"Centre"_s, m_starCentreMode);
+    auto *pointRow = new QWidget(m_starControls);
+    auto *pointLayout = new QHBoxLayout(pointRow);
+    pointLayout->setContentsMargins(0, 0, 0, 0);
+    m_starX = coordinateBox(pointRow);
+    m_starY = coordinateBox(pointRow);
+    m_starZ = coordinateBox(pointRow);
+    pointLayout->addWidget(m_starX);
+    pointLayout->addWidget(m_starY);
+    pointLayout->addWidget(m_starZ);
+    form->addRow(u"Point (x, y, z)"_s, pointRow);
+    m_starTargetLabel = new QLabel(m_starControls);
+    m_starTargetLabel->setWordWrap(true);
+    form->addRow(u"Target"_s, m_starTargetLabel);
+
+    auto *apertureRow = new QWidget(m_starControls);
+    auto *apertureLayout = new QHBoxLayout(apertureRow);
+    apertureLayout->setContentsMargins(0, 0, 0, 0);
+    m_aperture = new QDoubleSpinBox(apertureRow);
+    m_aperture->setRange(1e-6, 1e12);
+    m_aperture->setDecimals(4);
+    m_aperture->setValue(30.0);
+    m_apertureUnit = new QComboBox(apertureRow);
+    apertureLayout->addWidget(m_aperture, 1);
+    apertureLayout->addWidget(m_apertureUnit, 1);
+    m_aperture->setToolTip(u"The gas and the stars within this distance of the centre (the "
+                           u"minimum-image distance in a periodic box)."_s);
+    form->addRow(u"Aperture radius"_s, apertureRow);
+    m_starUnitReason = newSummary(QString(), m_starControls);
+    m_starUnitReason->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    m_starUnitReason->setVisible(false);
+    form->addRow(m_starUnitReason);
+
+    m_binWidth = new QDoubleSpinBox(m_starControls);
+    m_binWidth->setRange(1.0, 1e4);
+    m_binWidth->setDecimals(1);
+    m_binWidth->setSuffix(u" Myr"_s);
+    m_binWidth->setValue(100.0);
+    m_binWidth->setToolTip(u"Width of the bins of lookback time the stars' formation is counted "
+                           u"in. The last bin is shorter when the width does not divide the "
+                           u"age of the universe at the snapshot."_s);
+    form->addRow(u"Bin width"_s, m_binWidth);
+    m_starTime = new QComboBox(m_starControls);
+    m_starTime->addItem(u"Lookback time"_s, u"lookback"_s);
+    m_starTime->addItem(u"Cosmic time"_s, u"cosmic"_s);
+    m_starTime->setToolTip(u"The time axis of the plot: the time before the snapshot, or the "
+                           u"time since the Big Bang. Changing it does not compute again."_s);
+    form->addRow(u"Time axis"_s, m_starTime);
+    layout->addWidget(m_starControls);
+
+    m_starSummary = newSummary(u"Choose a centre and an aperture and compute: the "
+                               u"instantaneous rate of the gas and the star formation history "
+                               u"of the stars within it."_s,
+                               page);
+    layout->addWidget(m_starSummary);
+    m_starPlot = newPlot(page);
+    layout->addWidget(m_starPlot, 1);
+
+    QObject::connect(m_starCentreMode, &QComboBox::currentIndexChanged, this,
+                     [this](int) { this->updateStarCentreControls(); });
+    QObject::connect(m_starTime, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (m_hasStar)
+            this->plotStar();
+    });
+    this->updateStarControls();
+    this->updateStarCentreControls();
+    return page;
+}
+
+void SimulationDiagnosticsDialog::updateStarControls()
+{
+    if (!m_starControls)
+        return;
+    const profiles::StarFormationAvailability availability =
+            profiles::starFormationAvailability(m_snapshotFormat, m_snapshotPath,
+                                                m_snapshotComponent);
+    m_starControls->setEnabled(availability.available);
+    m_starAvailability->setVisible(!availability.available);
+    m_starAvailability->setText(availability.reason);
+}
+
+void SimulationDiagnosticsDialog::updateStarCentreControls()
+{
+    if (!m_starCentreMode)
+        return;
+    const auto mode = static_cast<profiles::CentreMode>(m_starCentreMode->currentData().toInt());
+    const auto target = mode == profiles::CentreMode::Target && m_subfindTarget
+            ? m_subfindTarget()
+            : std::nullopt;
+    const profiles::PointFieldsState fields = profiles::pointFieldsFor(mode, target);
+    for (QDoubleSpinBox *box : { m_starX.data(), m_starY.data(), m_starZ.data() }) {
+        if (!box)
+            continue;
+        box->setEnabled(fields.enabled);
+        box->setReadOnly(fields.readOnly);
+    }
+    if (m_starX && m_starY && m_starZ) {
+        if (fields.show) {
+            // What the user typed is kept, to give back when Point is chosen again.
+            if (!m_starShowingTarget)
+                m_starTypedPoint = { m_starX->value(), m_starY->value(), m_starZ->value() };
+            m_starShowingTarget = true;
+            m_starX->setValue((*fields.show)[0]);
+            m_starY->setValue((*fields.show)[1]);
+            m_starZ->setValue((*fields.show)[2]);
+        } else if (m_starShowingTarget) {
+            m_starShowingTarget = false;
+            m_starX->setValue(m_starTypedPoint[0]);
+            m_starY->setValue(m_starTypedPoint[1]);
+            m_starZ->setValue(m_starTypedPoint[2]);
+        }
+    }
+    if (m_starTargetLabel)
+        m_starTargetLabel->setText(
+                mode != profiles::CentreMode::Target ? u"-"_s
+                : target ? target->label
+                         : u"none: select a group or subhalo in a SubFind catalogue window of "
+                           u"this session"_s);
+    QVector<profiles::RadiusUnitChoice> choices =
+            profiles::radiusUnitChoices(mode, target, m_snapshotComponent);
+    // The table's own unit last: a physical aperture is the usual one.
+    std::rotate(choices.begin(), choices.begin() + 1, choices.end());
+    applyRadiusChoices(m_apertureUnit, m_starUnitReason, choices);
+}
+
+std::optional<SimulationDiagnosticsDialog::Job> SimulationDiagnosticsDialog::buildStarJob()
+{
+    const profiles::StarFormationAvailability availability =
+            profiles::starFormationAvailability(m_snapshotFormat, m_snapshotPath,
+                                                m_snapshotComponent);
+    if (!availability.available) {
+        m_starSummary->setText(availability.reason);
+        return std::nullopt;
+    }
+    QString why;
+    const auto mode = static_cast<profiles::CentreMode>(m_starCentreMode->currentData().toInt());
+    const auto centre =
+            this->centreFrom(mode, { m_starX->value(), m_starY->value(), m_starZ->value() }, &why);
+    if (!centre) {
+        m_starSummary->setText(why);
+        return std::nullopt;
+    }
+    Job job;
+    job.kind = Kind::Star;
+    profiles::StarFormationRequest &req = job.star;
+    req.centre = *centre;
+    req.aperture = m_aperture->value();
+    req.radiusUnit = m_apertureUnit->currentData().toString();
+    req.binWidthMyr = m_binWidth->value();
+    // The unit chosen may have been greyed since (the target changed).
+    const QString unitRefusal = radiusUnitRefusal(req.radiusUnit, *centre, m_snapshotComponent);
+    if (!unitRefusal.isEmpty()) {
+        m_starSummary->setText(unitRefusal);
+        return std::nullopt;
+    }
+    const QString refusal = profiles::starFormationRefusal(req);
+    if (!refusal.isEmpty()) {
+        m_starSummary->setText(refusal);
+        return std::nullopt;
+    }
+    // This dialog's table is one half; the other type of the same snapshot is a window's
+    // open table of this session, or one this dialog opened before, or is opened by the run.
+    const bool ownIsGas = availability.ownType == profiles::kGasType;
+    (ownIsGas ? req.gasDatasetId : req.starDatasetId) = m_datasetId;
+    const int siblingType = ownIsGas ? profiles::kStarType : profiles::kGasType;
+    job.siblingDatasetId = !m_openedSibling.isEmpty()
+            ? m_openedSibling
+            : m_siblingSource ? m_siblingSource(siblingType) : QString();
+    job.siblingPath = profiles::siblingReference(m_snapshotPath, siblingType);
+    return job;
+}
+
+void SimulationDiagnosticsDialog::setSnapshot(const QString &path, const QString &format,
+                                              const QJsonObject &component,
+                                              SiblingSource openSibling)
+{
+    m_snapshotPath = path;
+    m_snapshotFormat = format;
+    m_snapshotComponent = component;
+    m_siblingSource = std::move(openSibling);
+    this->updateStarControls();
+    this->updateStarCentreControls();
+    this->updateRadiusUnitChoices();
+}
+
+void SimulationDiagnosticsDialog::showObject(bool starFormation)
+{
+    if (starFormation) {
+        m_tabs->setCurrentIndex(4);
+        m_starCentreMode->setCurrentIndex(m_starCentreMode->findData(
+                static_cast<int>(profiles::CentreMode::Target)));
+        this->updateStarCentreControls();
+    } else {
+        m_tabs->setCurrentIndex(1);
+        m_geometry->setCurrentIndex(m_geometry->findData(
+                static_cast<int>(profiles::Geometry::Spherical)));
+        m_centreMode->setCurrentIndex(
+                m_centreMode->findData(static_cast<int>(profiles::CentreMode::Target)));
+        this->updateCentreControls();
+        // The quantities of a gas object: temperature, entropy and the radial velocity of the
+        // gas next to its density (the table's own columns, when it has them).
+        for (int i = 0; i < m_profileColumns->count(); ++i) {
+            const QString field = m_profileColumns->item(i)->data(Qt::UserRole).toString();
+            const bool wanted = field == u"temperature"_s || field == u"entropy"_s
+                    || field == u"radial_velocity"_s;
+            m_profileColumns->item(i)->setCheckState(wanted ? Qt::Checked : Qt::Unchecked);
+        }
+        // Out to R_200 where the catalogue states it, else in physical kpc.
+        const int r200 = m_radiusUnit->findData(u"r200"_s);
+        auto *model = qobject_cast<QStandardItemModel *>(m_radiusUnit->model());
+        if (r200 >= 0 && model && model->item(r200) && model->item(r200)->isEnabled()) {
+            m_radiusUnit->setCurrentIndex(r200);
+            m_rMin->setValue(0.01);
+            m_rMax->setValue(1.0);
+        } else {
+            const int kpc = m_radiusUnit->findData(u"kpc"_s);
+            if (kpc >= 0 && model && model->item(kpc) && model->item(kpc)->isEnabled())
+                m_radiusUnit->setCurrentIndex(kpc);
+            m_rMin->setValue(0.0);
+            m_rMax->setValue(0.0);
+        }
+    }
+    // One step from the object to its plot: the run starts here (Cancel stops it).
+    this->run();
+}
+
+void SimulationDiagnosticsDialog::adoptSibling(const QString &datasetId)
+{
+    if (datasetId.isEmpty() || datasetId == m_openedSibling)
+        return;
+    if (!m_openedSibling.isEmpty())
+        closeDatasetInBackground(m_backendUrl, m_backendToken, m_sessionId, m_openedSibling);
+    m_openedSibling = datasetId;
+}
+
+void SimulationDiagnosticsDialog::closeSibling()
+{
+    if (m_openedSibling.isEmpty())
+        return;
+    closeDatasetInBackground(m_backendUrl, m_backendToken, m_sessionId, m_openedSibling, m_future);
+    m_openedSibling.clear();
+}
+
+void SimulationDiagnosticsDialog::presentStar(const profiles::StarFormationResult &result)
+{
+    if (result.cancelled) {
+        m_starSummary->setText(u"Cancelled."_s);
+        this->clearResult(Kind::Star);
+        return;
+    }
+    if (!result.valid) {
+        m_starSummary->setText(u"Star formation failed: %1"_s.arg(result.error));
+        this->clearResult(Kind::Star);
+        return;
+    }
+    m_star = result;
+    m_hasStar = true;
+    ++m_starGeneration;
+    this->setStarSummary();
+    this->plotStar();
+}
+
+void SimulationDiagnosticsDialog::setStarSummary(const QString &extra)
+{
+    QString text = u"Centre: %1. "_s.arg(m_starAsked.centre.label.isEmpty()
+                                                ? u"as given"_s
+                                                : m_starAsked.centre.label)
+            + profiles::starFormationSummary(m_star);
+    if (!extra.isEmpty())
+        text += u" "_s + extra;
+    m_starSummary->setText(text);
+}
+
+void SimulationDiagnosticsDialog::plotStar()
+{
+    QCustomPlot *plot = m_starPlot;
+    if (!plot)
+        return;
+    plot->clearPlottables();
+    plot->clearItems();
+    if (!m_hasStar || !m_star.history.present) {
+        plot->replot();
+        return;
+    }
+    const profiles::StarFormationHistory &h = m_star.history;
+    const bool lookback = m_starTime->currentData().toString() == u"lookback"_s;
+    const QVector<double> &edges = lookback ? h.lookbackEdgesMyr : h.cosmicEdgesMyr;
+    // A step outline, closed along zero for the fill: the last bin is shorter than the
+    // others, so bars of one width would misstate it.
+    auto *curve = new QCPCurve(plot->xAxis, plot->yAxis);
+    curve->setName(u"mass formed per bin / bin width"_s);
+    QVector<double> xs, ys;
+    double top = 0.0;
+    for (qsizetype i = 0; i < h.sfrMsunYr.size(); ++i) {
+        const double sfr = h.sfrMsunYr[i];
+        if (!std::isfinite(sfr))
+            continue;
+        xs << edges[i] / 1000.0 << edges[i + 1] / 1000.0;
+        ys << sfr << sfr;
+        top = std::max(top, sfr);
+    }
+    if (xs.isEmpty()) {
+        plot->replot();
+        return;
+    }
+    const double first = xs.first(), last = xs.last();
+    xs << last << first;
+    ys << 0.0 << 0.0;
+    curve->setData(xs, ys);
+    const QColor primary(QString::fromLatin1(VisivoTheme::kPrimary()));
+    curve->setPen(QPen(primary, 1.4));
+    QColor fill = primary;
+    fill.setAlpha(60);
+    curve->setBrush(fill);
+    bool legend = false;
+    if (m_star.rate.present && std::isfinite(m_star.rate.sfrMsunYr)) {
+        // The gas's rate at the snapshot: where the history ends.
+        auto *now = plot->addGraph();
+        now->setName(u"instantaneous SFR of the gas"_s);
+        const double at = lookback ? 0.0 : h.snapshotCosmicTimeMyr / 1000.0;
+        now->setData({ std::isfinite(at) ? at : 0.0 }, { m_star.rate.sfrMsunYr });
+        now->setLineStyle(QCPGraph::lsNone);
+        now->setScatterStyle(QCPScatterStyle(QCPScatterStyle::ssDiamond, QColor(220, 90, 40), 9));
+        top = std::max(top, m_star.rate.sfrMsunYr);
+        legend = true;
+    }
+    plot->legend->setVisible(legend);
+    plot->xAxis->setLabel(lookback ? u"lookback time [Gyr]"_s : u"cosmic time [Gyr]"_s);
+    plot->yAxis->setLabel(u"SFR [M☉ / yr]"_s);
+    plot->xAxis->setScaleType(QCPAxis::stLinear);
+    plot->xAxis->setTicker(QSharedPointer<QCPAxisTicker>::create());
+    plot->yAxis->setScaleType(QCPAxis::stLinear);
+    plot->yAxis->setTicker(QSharedPointer<QCPAxisTicker>::create());
+    plot->rescaleAxes();
+    // Older to the left, as a history is read.
+    plot->xAxis->setRangeReversed(lookback);
+    // Headroom for the definitions written on the figure.
+    plot->yAxis->setRange(0.0, top > 0.0 ? top * 1.5 : 1.0);
+
+    // What the figure is of, on the figure: it is saved as a PNG or a PDF on its own.
+    const QJsonObject snapshot = m_star.provenance.value(u"snapshot"_s).toObject();
+    const QJsonObject c = m_star.cosmology;
+    QStringList lines;
+    const QString unit = m_star.aperture.value(u"unit"_s).toString();
+    QString where = u"r < %1 %2 of %3"_s.arg(m_star.aperture.value(u"radius"_s).toDouble(), 0, 'g', 5)
+                            .arg(unit, m_starAsked.centre.label.isEmpty() ? u"the centre"_s
+                                                                          : m_starAsked.centre.label);
+    if (snapshot.contains(u"redshift"_s))
+        where += u", z = %1"_s.arg(snapshot.value(u"redshift"_s).toDouble(), 0, 'g', 4);
+    lines << where;
+    lines << u"mass: %1; bins of %2 Myr"_s.arg(
+            h.massField == u"initial_mass"_s ? u"initial mass (the mass formed)"_s
+                                             : u"current mass, so the mass formed is underestimated"_s,
+            QString::number(h.binWidthMyr, 'g', 5));
+    if (!c.isEmpty())
+        lines << u"Ω0 = %1, ΩΛ = %2, h = %3 (the snapshot's)"_s
+                         .arg(c.value(u"omega0"_s).toDouble(), 0, 'g', 4)
+                         .arg(c.value(u"omega_lambda"_s).toDouble(), 0, 'g', 4)
+                         .arg(c.value(u"hubble_param"_s).toDouble(), 0, 'g', 4);
+    auto *note = new QCPItemText(plot);
+    note->position->setType(QCPItemPosition::ptAxisRectRatio);
+    note->setPositionAlignment(Qt::AlignTop | Qt::AlignLeft);
+    note->position->setCoords(0.02, 0.03);
+    note->setTextAlignment(Qt::AlignLeft);
+    QFont font = plot->font();
+    font.setPointSizeF(std::max(7.0, font.pointSizeF() - 1.0));
+    note->setFont(font);
+    note->setText(lines.join(u"\n"_s));
+    plot->replot();
 }

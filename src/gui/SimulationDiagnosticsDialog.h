@@ -34,9 +34,9 @@ class QCPMarginGroup;
 
 /// Exact diagnostics of the particles a catalogue window has selected, over
 /// the complete population on the backend: a histogram, a profile
-/// (spherical, cylindrical or along an axis), a phase diagram and the
-/// physical totals (issues #448, #426). One run at a time, as a backend task
-/// with progress and Cancel.
+/// (spherical, cylindrical or along an axis), a phase diagram, the
+/// physical totals and the star formation of one object (issues #448, #426,
+/// #597). One run at a time, as a backend task with progress and Cancel.
 class SimulationDiagnosticsDialog : public QDialog
 {
     Q_OBJECT
@@ -62,6 +62,21 @@ public:
     using TargetSource = std::function<std::optional<visivo::profiles::CentreChoice>()>;
     void setCentreSources(PointSource pickedPoint, TargetSource subfindTarget);
 
+    /// What the dialog's dataset is, for the star formation of an object (#597):
+    /// the reference it was opened as, the format the backend read and its
+    /// description of the component. The star formation needs the gas and the
+    /// stars of the same snapshot: @p openSibling answers the dataset of the
+    /// other type that a window of this session holds open (empty: none), and
+    /// otherwise the backend opens it when the run starts.
+    using SiblingSource = std::function<QString(int particleType)>;
+    void setSnapshot(const QString &path, const QString &format, const QJsonObject &component,
+                     SiblingSource openSibling);
+
+    /// Opens on the Profile tab (@p starFormation false) or on the Star
+    /// formation tab, with the SubFind target selected in the session as the
+    /// centre: the short path of "Profiles of this object" (#597).
+    void showObject(bool starFormation);
+
     /// The dialog of the "Phase Diagram (all gas)" preset (#594): opens on the
     /// Phase diagram tab with the density choice and the preset button, titled
     /// with @p snapshotName, and computes density against temperature of the
@@ -82,7 +97,7 @@ public:
                                          QFuture<void> after = {});
 
 private:
-    enum class Kind { Histogram, Profile, Phase, Totals };
+    enum class Kind { Histogram, Profile, Phase, Totals, Star };
 
     struct Outcome
     {
@@ -93,6 +108,13 @@ private:
         visivo::profiles::PhaseRequest phaseAsked;
         std::vector<BackendTabularFilter> phaseFilters;
         visivo::profiles::TotalsResult totals;
+        visivo::profiles::StarFormationResult star;
+        visivo::profiles::StarFormationRequest starAsked;
+        /// A dataset of the other particle type that the run opened on the
+        /// backend, for this dialog to keep (and close with itself).
+        QString openedSibling;
+        /// The dataset the run was for (the dialog's table when it went out).
+        QString ownDataset;
         /// A Save FITS run: the diagram is not shown again, its export was
         /// copied to exportPath (exportError says why not).
         bool exportOnly{ false };
@@ -110,6 +132,10 @@ private:
         BackendCatalogueDiagnosticsRequest histogram;
         visivo::profiles::ProfileRequest profile;
         visivo::profiles::PhaseRequest phase;
+        visivo::profiles::StarFormationRequest star;
+        /// Star formation: the other particle type of the snapshot, when a
+        /// dataset of it is known; else the reference the backend opens it from.
+        QString siblingDatasetId, siblingPath;
         /// Not empty: asks the diagram on show (generation exportFor) again
         /// with a FITS export, and copies it here; nothing is presented.
         QString exportPath;
@@ -123,6 +149,15 @@ private:
     QWidget *buildProfileTab(const QStringList &numericFields);
     QWidget *buildPhaseTab(const QStringList &numericFields);
     QWidget *buildTotalsTab();
+    QWidget *buildStarTab();
+    void updateRadiusUnitChoices();
+    void updateStarControls();
+    void updateStarCentreControls();
+    std::optional<visivo::profiles::CentreChoice> centreFrom(
+            visivo::profiles::CentreMode mode, const std::array<double, 3> &point, QString *why);
+    /// Fills the Star formation request from the controls; the dataset of the
+    /// other particle type is resolved when the run goes out.
+    std::optional<Job> buildStarJob();
     void updateGeometryControls();
     Kind currentKind() const;
     void run();
@@ -148,6 +183,13 @@ private:
     void presentProfile(const visivo::profiles::ProfileResult &result);
     void presentPhase(const visivo::profiles::PhaseResult &result);
     void presentTotals(const visivo::profiles::TotalsResult &result);
+    void presentStar(const visivo::profiles::StarFormationResult &result);
+    void plotStar();
+    void setStarSummary(const QString &extra = QString());
+    /// The dataset of the other particle type a run opened is kept for the
+    /// next ones and closed with the dialog (or when it moves to another snapshot).
+    void adoptSibling(const QString &datasetId);
+    void closeSibling();
     void plotProfile();
     void saveCsv();
     void savePng();
@@ -161,7 +203,8 @@ private:
     void applyGasPhasePreset();
     /// The export the backend wrote with the run, streamed to a file the user
     /// chose, on a worker (a remote backend takes a while).
-    void downloadExport(const QString &workspaceFilename, const QString &localPath);
+    void downloadExport(const QString &workspaceFilename, const QString &localPath,
+                        Kind kind = Kind::Phase);
     /// The answer of a Save FITS run: the file is saved, or the diagram on
     /// show now lists the export so the next Save copies it again.
     void finishExportRun(const Outcome &outcome);
@@ -217,7 +260,7 @@ private:
     bool m_ownsDataset = false;
     /// The last run of each kind (not a Save FITS), the request "run again on the
     /// newest snapshot" repeats.
-    std::array<std::optional<Job>, 4> m_lastJob;
+    std::array<std::optional<Job>, 5> m_lastJob;
     /// A look for the newest snapshot (and its open) is out.
     bool m_findingNewest = false;
     /// What the population line says of the snapshot after a rerun moved the
@@ -266,6 +309,8 @@ private:
     QPointer<QComboBox> m_profileShow;
     QPointer<QLabel> m_profileSummary;
     QPointer<QCustomPlot> m_profilePlot;
+    QPointer<QComboBox> m_radiusUnit;
+    QPointer<QLabel> m_radiusReason;   ///< why a unit of the choice is greyed
 
     // Phase diagram
     QPointer<QComboBox> m_phaseX, m_phaseY, m_phaseWeight;
@@ -286,6 +331,30 @@ private:
     // Totals
     QPointer<QLabel> m_totalsSummary;
     QPointer<QTableWidget> m_totalsTable;
+
+    // Star formation of one object (#597)
+    QString m_snapshotPath, m_snapshotFormat;
+    QJsonObject m_snapshotComponent;
+    SiblingSource m_siblingSource;
+    /// The other particle type, opened by this dialog (its to close).
+    QString m_openedSibling;
+    visivo::profiles::StarFormationResult m_star;
+    visivo::profiles::StarFormationRequest m_starAsked;
+    bool m_hasStar = false;
+    /// Bumped whenever the history on show changes (as m_phaseGeneration).
+    quint64 m_starGeneration = 0;
+    QPointer<QLabel> m_starAvailability;
+    QPointer<QWidget> m_starControls;
+    QPointer<QComboBox> m_starCentreMode;
+    QPointer<QDoubleSpinBox> m_starX, m_starY, m_starZ;
+    QPointer<QLabel> m_starTargetLabel;
+    std::array<double, 3> m_starTypedPoint{};
+    bool m_starShowingTarget{ false };
+    QPointer<QDoubleSpinBox> m_aperture, m_binWidth;
+    QPointer<QComboBox> m_apertureUnit, m_starTime;
+    QPointer<QLabel> m_starUnitReason;
+    QPointer<QLabel> m_starSummary;
+    QPointer<QCustomPlot> m_starPlot;
 };
 
 #endif

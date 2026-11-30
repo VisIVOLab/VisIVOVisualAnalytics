@@ -3360,6 +3360,17 @@ visivo::profiles::PhaseResult BackendClient::cataloguePhaseDiagramFollowingTask(
             [](const QJsonObject &o) { return visivo::profiles::parsePhase(o); });
 }
 
+visivo::profiles::StarFormationResult BackendClient::starFormationFollowingTask(
+        const visivo::profiles::StarFormationRequest &req,
+        visivo::BackendTaskControl *control) const
+{
+    const BackendTaskCreateResult created = createCatalogueTask(
+            QStringLiteral("/v1/tasks/star_formation"), visivo::profiles::starFormationBody(req));
+    return followCatalogueTask<visivo::profiles::StarFormationResult>(
+            *this, created, QStringLiteral("star_formation"), control,
+            [](const QJsonObject &o) { return visivo::profiles::parseStarFormation(o); });
+}
+
 visivo::profiles::TotalsResult BackendClient::catalogueTotalsFollowingTask(
         const QString &datasetId, const std::vector<BackendTabularFilter> &filters,
         visivo::BackendTaskControl *control) const
