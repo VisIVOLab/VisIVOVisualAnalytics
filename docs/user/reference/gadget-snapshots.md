@@ -334,9 +334,11 @@ objects takes about 25 s), and three tabs:
 - **Table**: one row per object, units in the headers, sortable by a click on a
   header (this is a result table: its order is not the catalogue's) and
   filterable by a range on any column; the filter also applies to the plot.
-  Selecting a row selects and frames the object in the catalogue window (a
-  double-click frames it again after the view was moved), and an object
-  selected in the window is marked in the table and the plot.
+  Selecting a row selects the object in the catalogue window; a double-click
+  on the row frames it there, centred as a double-click in the window's own
+  table does (a click on a point of the plot does both). An object selected in
+  the window is marked in the table and the plot. Return in a limit field of
+  the filter applies the filter; it does not run Compute again.
 - **Definitions**: what each column is, the centre, the aperture, the cosmology
   and the provenance, as the backend wrote them, and its warnings.
 

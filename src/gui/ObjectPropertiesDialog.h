@@ -13,6 +13,7 @@
 #include <QPointer>
 
 #include <QPoint>
+#include <QShowEvent>
 
 #include <functional>
 #include <memory>
@@ -71,9 +72,15 @@ public:
     /// table and the plot mark it, without asking the window to select it again.
     void setSelectedObject(qint64 catalogueRow);
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 signals:
-    /// The user picked an object in the table or on the plot: the window selects and frames it.
-    void objectActivated(qint64 catalogueRow);
+    /// The user picked an object in the table or on the plot: the catalogue window selects it
+    /// and, with @p frame (a double-click on a row, a click on a point), frames it as a
+    /// double-click in its own table does. A single click on a row only selects, so moving
+    /// through the table with the keys does not move the view with every row.
+    void objectActivated(qint64 catalogueRow, bool frame);
 
 private:
     struct Job
@@ -158,6 +165,7 @@ private:
     qint64 m_selectedObject = -1;
     int m_selectedRow = -1;   ///< the table row of m_selectedObject, -1: not in the table
     bool m_syncing = false;
+    bool m_placed = false;   ///< opened inside its screen once (showEvent)
     /// The points on the plot, for the click.
     visivo::objprops::Points m_points;
     QString m_drawnX, m_drawnY;

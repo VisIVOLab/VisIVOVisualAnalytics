@@ -1191,11 +1191,12 @@ void vtkWindowCatalogue3D::openObjectProperties()
             this);
     this->m_objectProperties = dialog;
     const QPointer<vtkWindowCatalogue3D> self(this);
-    // A row or a point picked in the dialog selects and frames the object here ...
+    // A row or a point picked in the dialog selects the object here, and frames it when the
+    // dialog says so (a double-click, a point) ...
     QObject::connect(dialog, &ObjectPropertiesDialog::objectActivated, this,
-                     [self](qint64 row) {
+                     [self](qint64 row, bool frame) {
                          if (self)
-                             self->selectCatalogueRow(row, /*frame=*/true);
+                             self->selectCatalogueRow(row, frame);
                      });
     // ... and what is selected here is marked in the dialog.
     QObject::connect(this, &vtkWindowCatalogue3D::sourceSelectionChanged, dialog,
@@ -1227,9 +1228,9 @@ bool vtkWindowCatalogue3D::selectCatalogueRow(qint64 sourceRow, bool frame)
     }
     if (idx != this->selectedIndex)
         this->setSelectedSource(idx);
-    // A SubFind target is framed by its radius, as a double-click does; the view stays put
-    // for a source with no radius.
-    if (frame && this->framingRadius(idx) > 0.0)
+    // As a double-click on a row of the window's own table: centred on the source, and by its
+    // radius when it has one (a FoF catalogue has none: the view keeps its distance).
+    if (frame)
         this->centerOnSource(idx);
     return true;
 }

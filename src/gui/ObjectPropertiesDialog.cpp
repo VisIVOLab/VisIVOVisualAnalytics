@@ -6,6 +6,7 @@
 #include "app/TaskQuitDrain.h"
 
 #include "qcustomplot.h"
+#include "WindowPlacement.h"
 #include "theme/VisivoTheme.h"
 
 #include <QAbstractTableModel>
@@ -13,7 +14,9 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QDoubleValidator>
+#include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFutureWatcher>
 #include <QGridLayout>
@@ -27,6 +30,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QSortFilterProxyModel>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -164,6 +168,21 @@ QString safeName(QString text)
     return text;
 }
 
+/// The file a save picker named, with its suffix once (visivo::objprops::withFileSuffix). The
+/// picker's own overwrite question was asked about the name as typed: when the suffix added
+/// here makes it another file that exists, that one is asked about. Empty: no file, or the
+/// user kept the existing one.
+QString savePathWithSuffix(QWidget *parent, const QString &picked, const QString &suffix)
+{
+    const QString path = op::withFileSuffix(picked, suffix);
+    if (path.isEmpty() || path == picked || !QFileInfo::exists(path))
+        return path;
+    const auto answer = QMessageBox::question(
+            parent, u"Save"_s, u"%1 already exists. Replace it?"_s.arg(QDir::toNativeSeparators(path)),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    return answer == QMessageBox::Yes ? path : QString();
+}
+
 QDoubleSpinBox *newSpin(double min, double max, double value, int decimals, const QString &suffix,
                         QWidget *parent)
 {
@@ -190,6 +209,11 @@ ObjectPropertiesDialog::ObjectPropertiesDialog(const Source &source, SiblingSour
     m_facts = op::factsOf(source.cataloguePath, source.objectKind, source.snapshot);
 
     auto *outer = new QVBoxLayout(this);
+    // The text and the definitions scroll when the screen is short, so the plot, the table and
+    // the Save buttons below stay reachable.
+    auto *top = new QWidget(this);
+    auto *topLayout = new QVBoxLayout(top);
+    topLayout->setContentsMargins(0, 0, 0, 0);
     auto *about = new QLabel(
             u"Stellar, gas and black-hole mass, star formation rate and particle counts of every "
             u"%1 of %2, from the snapshot it was made from. Every choice below is written into "
@@ -199,8 +223,14 @@ ObjectPropertiesDialog::ObjectPropertiesDialog(const Source &source, SiblingSour
             this);
     about->setWordWrap(true);
     about->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
-    outer->addWidget(about);
-    outer->addWidget(this->buildDefinitions());
+    topLayout->addWidget(about);
+    topLayout->addWidget(this->buildDefinitions());
+    auto *topScroll = new QScrollArea(this);
+    topScroll->setWidget(top);
+    topScroll->setWidgetResizable(true);
+    topScroll->setFrameShape(QFrame::NoFrame);
+    topScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    outer->addWidget(topScroll);
 
     auto *runRow = new QHBoxLayout;
     m_run = new QPushButton(u"Compute"_s, this);
@@ -261,9 +291,27 @@ ObjectPropertiesDialog::ObjectPropertiesDialog(const Source &source, SiblingSour
     m_tick->setInterval(1000);
     QObject::connect(m_tick, &QTimer::timeout, this, &ObjectPropertiesDialog::showProgress);
 
+    // Return in a field of the dialog (the table's filter limits, a number of the definitions)
+    // must do what that field does, not press Compute: no button is the default one.
+    for (QPushButton *b : this->findChildren<QPushButton *>()) {
+        b->setAutoDefault(false);
+        b->setDefault(false);
+    }
+
     this->updateControls();
     this->setBusy(false);
     m_summary->setText(u"Choose the definitions and press Compute."_s);
+}
+
+void ObjectPropertiesDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    // Opened once inside the screen it appears on, centred over the catalogue window: the
+    // layout's minimum can be taller than a laptop screen.
+    if (!m_placed) {
+        m_placed = true;
+        visivo::placeDialogInScreen(this);
+    }
 }
 
 ObjectPropertiesDialog::~ObjectPropertiesDialog()
@@ -792,16 +840,16 @@ QWidget *ObjectPropertiesDialog::buildTableTab()
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setAlternatingRowColors(true);
     m_table->horizontalHeader()->setStretchLastSection(false);
-    m_table->setToolTip(u"A result table: click a header to sort. Selecting a row selects and "
-                        u"frames the object in the catalogue window."_s);
+    m_table->setToolTip(u"A result table: click a header to sort. Selecting a row selects the "
+                        u"object in the catalogue window; double-click it to frame it there."_s);
     layout->addWidget(m_table, 1);
     QObject::connect(m_table->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
                      [this]() { this->onTableRowChanged(); });
-    // A double-click frames the object again, after the view was moved (as in the window's table).
+    // A double-click frames the object, as in the window's own table.
     QObject::connect(m_table, &QTableView::doubleClicked, this, [this](const QModelIndex &shown) {
         const qint64 object = m_hasResult ? m_result.indexAt(m_proxy->mapToSource(shown).row()) : -1;
         if (object >= 0)
-            emit this->objectActivated(object);
+            emit this->objectActivated(object, /*frame=*/true);
     });
     return page;
 }
@@ -887,7 +935,7 @@ void ObjectPropertiesDialog::onTableRowChanged()
     m_selectedObject = object;
     m_selectedRow = row;
     this->drawPlot(true);
-    emit this->objectActivated(object);
+    emit this->objectActivated(object, /*frame=*/false);
 }
 
 void ObjectPropertiesDialog::selectTableRowOfObject(qint64 catalogueRow)
@@ -972,15 +1020,27 @@ QWidget *ObjectPropertiesDialog::buildPlotTab()
     layout->addLayout(relations);
     m_relationNote = new QLabel(page);
     m_relationNote->setWordWrap(true);
+    m_relationNote->setMinimumHeight(3 * m_relationNote->fontMetrics().lineSpacing());
+    m_relationNote->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     m_relationNote->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
     layout->addWidget(m_relationNote);
 
     m_plot = new QCustomPlot(page);
     m_plot->setMinimumHeight(340);
+    // The legend in a row of its own under the axis title: inside the axes it covered points.
+    m_plot->plotLayout()->addElement(1, 0, m_plot->legend);
+    m_plot->plotLayout()->setRowStretchFactor(1, 0.001);
+    m_plot->legend->setFillOrder(QCPLayoutGrid::foColumnsFirst);
+    m_plot->legend->setBorderPen(Qt::NoPen);
+    m_plot->legend->setBrush(Qt::NoBrush);
     m_plot->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom);
     layout->addWidget(m_plot, 1);
     m_plotNote = new QLabel(page);
     m_plotNote->setWordWrap(true);
+    // A wrapped label inside a tab is given one line by the layout and then drawn over the
+    // plot above it: it keeps room for its three lines.
+    m_plotNote->setMinimumHeight(3 * m_plotNote->fontMetrics().lineSpacing());
+    m_plotNote->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     layout->addWidget(m_plotNote);
 
     QObject::connect(m_plot, &QCustomPlot::mousePress, this,
@@ -1158,8 +1218,6 @@ void ObjectPropertiesDialog::drawPlot(bool keepRange)
         }
     }
     m_plot->legend->setVisible(m_plot->graphCount() > 1 || !m_points.x.isEmpty());
-    m_plot->legend->setBrush(QColor(255, 255, 255, 200));
-    m_plot->axisRect()->insetLayout()->setInsetAlignment(0, Qt::AlignBottom | Qt::AlignRight);
 
     objects->rescaleAxes();
     for (int i = 1; i < m_plot->graphCount(); ++i)
@@ -1226,7 +1284,7 @@ void ObjectPropertiesDialog::onPlotClicked(const QPoint &pos)
     m_selectedRow = row;
     this->selectTableRowOfObject(object);
     this->drawPlot(true);
-    emit this->objectActivated(object);
+    emit this->objectActivated(object, /*frame=*/true);
 }
 
 QString ObjectPropertiesDialog::figureCaption() const
@@ -1319,11 +1377,12 @@ void ObjectPropertiesDialog::savePng()
     // The picker runs the event loop: the catalogue window, and this dialog with it, may be
     // closed meanwhile.
     const QPointer<ObjectPropertiesDialog> self(this);
-    const QString path = QFileDialog::getSaveFileName(this, u"Save the plot"_s,
-                                                      this->defaultName(u"png"_s),
-                                                      u"PNG image (*.png)"_s);
+    // The suffix once, whether the picker added it or the name typed had it already.
+    const QString picked = QFileDialog::getSaveFileName(
+            this, u"Save the plot"_s, this->defaultName(u"png"_s), u"PNG image (*.png)"_s);
     if (!self)
         return;
+    const QString path = savePathWithSuffix(this, picked, u"png"_s);
     if (!path.isEmpty() && m_plot && !m_plot->savePng(path, 1600, 1000, 1.0, -1))
         QMessageBox::warning(this, u"Save the plot"_s,
                              u"The PNG could not be written to %1."_s.arg(path));
@@ -1334,11 +1393,13 @@ void ObjectPropertiesDialog::savePdf()
     if (!m_hasResult)
         return;
     const QPointer<ObjectPropertiesDialog> self(this);
-    const QString path = QFileDialog::getSaveFileName(this, u"Save the plot"_s,
-                                                      this->defaultName(u"pdf"_s),
-                                                      u"PDF document (*.pdf)"_s);
+    const QString picked = QFileDialog::getSaveFileName(
+            this, u"Save the plot"_s, this->defaultName(u"pdf"_s), u"PDF document (*.pdf)"_s);
     // The picker is modal: the dialog may be gone, and the plot is looked up again.
-    if (!self || path.isEmpty() || !m_plot)
+    if (!self)
+        return;
+    const QString path = savePathWithSuffix(this, picked, u"pdf"_s);
+    if (path.isEmpty() || !m_plot)
         return;
     if (!m_plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
                          this->windowTitle()))
@@ -1357,10 +1418,13 @@ void ObjectPropertiesDialog::saveTable(const QString &format)
     const std::optional<visivo::profiles::PhaseExport> written = m_result.exportOf(format);
     const quint64 generation = m_generation;
     const QPointer<ObjectPropertiesDialog> self(this);
-    const QString path = QFileDialog::getSaveFileName(
+    const QString picked = QFileDialog::getSaveFileName(
             this, title, written ? written->filename : this->defaultName(format), filter);
     // The catalogue window, and this dialog with it, may have been closed meanwhile.
-    if (!self || path.isEmpty() || m_running)
+    if (!self)
+        return;
+    const QString path = savePathWithSuffix(this, picked, format);
+    if (path.isEmpty() || m_running)
         return;
     if (!written || generation != m_generation) {
         // The run wrote no file: the same request goes out again with the exports.

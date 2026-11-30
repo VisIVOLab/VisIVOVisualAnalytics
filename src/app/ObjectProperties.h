@@ -575,6 +575,21 @@ inline double fractionWithinScatter(const Relation &relation, const Points &p)
     return tested > 0 ? static_cast<double>(within) / tested : kNaN;
 }
 
+/// @p path with one @p suffix ("png") at its end: added when missing, and a suffix the
+/// file dialog repeated ("op.png.png", as a native picker does when the name typed already
+/// has it) cut back to one. Case of an existing suffix is kept.
+inline QString withFileSuffix(QString path, const QString &suffix)
+{
+    if (path.isEmpty() || suffix.isEmpty())
+        return path;
+    const QString dot = QStringLiteral(".") + suffix;
+    if (!path.endsWith(dot, Qt::CaseInsensitive))
+        return path + dot;
+    while (path.size() > 2 * dot.size() && path.endsWith(dot + dot, Qt::CaseInsensitive))
+        path.chop(dot.size());
+    return path;
+}
+
 }   // namespace visivo::objprops
 
 #endif

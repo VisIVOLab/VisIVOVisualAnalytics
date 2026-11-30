@@ -39,6 +39,26 @@ inline QSize minimumOn(const QSize &minimum, const QRect &available)
                  std::min(minimum.height(), available.height()));
 }
 
+/// The strip a window frame (title bar) takes above the content, which a screen's available
+/// area counts but the content's geometry does not.
+inline constexpr int kDialogTitleBar = 40;
+
+/// Where a dialog of @p wanted size opens: centred over @p around (the window it was asked
+/// from) and wholly inside @p available, cut to it when it is larger. @p titleBar is the
+/// strip the window frame takes above the content, which @p available does not count: a
+/// dialog as tall as the screen would have its buttons below the dock and its title above
+/// the menu bar. An empty @p available leaves the size and centres on @p around.
+inline QRect dialogRect(const QSize &wanted, const QRect &available, const QRect &around,
+                        int titleBar = kDialogTitleBar)
+{
+    QRect rect(QPoint(0, 0), wanted);
+    if (!around.isEmpty())
+        rect.moveCenter(around.center());
+    if (available.isEmpty())
+        return rect;
+    return fitInside(rect, available.adjusted(0, titleBar, 0, 0));
+}
+
 }   // namespace visivo::windowgeom
 
 #endif   // WINDOWGEOMETRY_H
