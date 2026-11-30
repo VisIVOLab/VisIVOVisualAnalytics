@@ -560,14 +560,19 @@ async def test_a_cancelled_crop_leaves_no_file(client, auth_headers, tmp_path, m
     status = await _wait(client, auth_headers, created["task_id"])
     assert status["status"] in ("cancelled", "completed")
     if status["status"] == "cancelled":
-        # The task reads "cancelled" at once; the worker thread may still be
-        # finishing (or not yet started on a busy runner), and it removes its
-        # file when it does.
-        for _ in range(750):
+        # The task reads "cancelled" at once; its worker may still be running
+        # (or not yet started on a busy runner) and removes its file when it
+        # ends. Wait for the worker itself, not for a fixed time.
+        from app.tasks import TASKS
+        work = getattr(TASKS.peek(created["task_id"]), "work_handle", None)
+        if work is not None:                # its own end, cancelled or not
+            done, _ = await asyncio.wait({work}, timeout=120)
+            assert done, "the crop's worker did not end"
+        for _ in range(50):                 # the discard callback runs just after
             if not list(_isolated_exports.iterdir()):
                 break
             await asyncio.sleep(0.02)
-        assert list(_isolated_exports.iterdir()) == []
+        assert list(_isolated_exports.iterdir()) == [], "the worker ended and left its file"
 
 
 # ── Review findings ──────────────────────────────────────────────────────────
