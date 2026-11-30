@@ -51,6 +51,16 @@ private slots:
     void theStarFormationNeedsTheGasOrTheStarsOfAGadgetSnapshot();
     void aStarFormationRequestIsRefusedBeforeItGoesOut();
     void theGasOfACatalogueIsToldByWhereItsFilesLie();
+    // Per-object properties (issue #596)
+    void objectPropertiesRunAsATaskAndTheAnswerIsParsed();
+    void theObjectTableMapsToTheCatalogueRowsAndBack();
+    void anObjectAnswerWithColumnsOfDifferentLengthsIsRefused();
+    void theObjectRequestHasTheDefinitionsInItsBody();
+    void theObjectDefaultsFollowTheCatalogueAndTheSnapshot();
+    void anObjectRequestIsRefusedBeforeItGoesOut();
+    void theObservedRelationsAreDrawnAsPublished();
+    void theObjectScatterDropsWhatCannotBeDrawn();
+    void theObjectRowFilterAndTheClickPickTheirRows();
 };
 
 #endif

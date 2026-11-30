@@ -38,6 +38,7 @@
 
 #include <vector>
 
+class ObjectPropertiesDialog;
 class SimulationDiagnosticsDialog;
 class WorkspaceChrome;
 class PaneToolbar;
@@ -452,6 +453,14 @@ private:
     /// "Profiles of this object" / "Star formation of this object" from this
     /// SubFind catalogue: the dialog of its gas, with the selected object as the centre.
     void openObjectDialog(bool starFormation);
+    /// "Object Properties…": the stellar mass, black-hole mass and SFR of every object of
+    /// this SubFind/FoF catalogue (issue #596). One dialog per window, raised again when asked
+    /// for again; it selects and frames objects here, and follows the selection made here.
+    void openObjectProperties();
+    /// Selects the object at row @p sourceRow of this catalogue (its row in the table as
+    /// opened on the backend) and, with @p frame, frames it as a double-click does. False,
+    /// with a line on the status bar, when the row is not among those loaded here.
+    bool selectCatalogueRow(qint64 sourceRow, bool frame);
     /// The same object as a group or subhalo of its catalogue, to copy its
     /// particles out of the snapshot (#601).
     std::optional<visivo::crop::Object> subfindObjectInSession() const;
@@ -637,6 +646,7 @@ private:
     void refreshComparePresetAction();
     QPointer<QToolButton> m_paneCompareButton;     ///< the toolbar's "compare" button
     QPointer<QAction> m_compareQuantitiesAction;   ///< Tools > Compare Quantities
+    QPointer<ObjectPropertiesDialog> m_objectProperties;   ///< Tools > Object Properties
     /// The comparison saved for this table; empty (no panes) when there is none.
     visivo::particlepanes::PaneSession savedPaneSession() const;
     /// A timeline step replaced the windows of the group: put the new ones where the old

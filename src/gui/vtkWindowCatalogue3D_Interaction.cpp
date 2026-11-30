@@ -5,6 +5,7 @@
 #include "RemotePointView.h"
 #include "RemoteRenderWidget.h"
 #include "RaytraceViewport.h"
+#include "ObjectPropertiesDialog.h"
 #include "SimulationDiagnosticsDialog.h"
 #include "SubfindTargetFraming.h"
 #include "vtk/CubeAxesEdgeOn.h"
@@ -1141,6 +1142,96 @@ void vtkWindowCatalogue3D::openObjectDialog(bool starFormation)
     dialog->raise();
     dialog->activateWindow();
     dialog->showObject(starFormation);
+}
+
+void vtkWindowCatalogue3D::openObjectProperties()
+{
+    const QString title = u"Object Properties"_s;
+    if (this->m_componentMetadata.value(u"catalogue_kind"_s).toString() != u"subfind"_s) {
+        QMessageBox::information(this, title,
+                                 u"This is for a SubFind or FoF catalogue: open one of a "
+                                 u"snapshot's groups or subhalos."_s);
+        return;
+    }
+    if (this->remoteDatasetId.isEmpty()) {
+        QMessageBox::information(this, title, u"The catalogue needs to be open on the backend."_s);
+        return;
+    }
+    if (this->m_objectProperties) {
+        this->m_objectProperties->show();
+        this->m_objectProperties->raise();
+        this->m_objectProperties->activateWindow();
+        return;
+    }
+    // The snapshot's particles come from the gas window of the same snapshot (as for the
+    // profiles of an object): it names the files, and its table and the other types' tables
+    // are used when they are open, else the backend opens them for the run.
+    QString why;
+    vtkWindowCatalogue3D *gas = this->gasWindowOfSnapshot(&why);
+    if (!gas) {
+        QMessageBox::information(this, title, why);
+        return;
+    }
+    ObjectPropertiesDialog::Source source;
+    source.backendUrl = this->backendUrl;
+    source.backendToken = this->backendToken;
+    source.sessionId = this->remoteSessionId;
+    source.catalogueDatasetId = this->remoteDatasetId;
+    source.catalogueName = this->shownName();
+    source.cataloguePath = visivo::datasetFilePath(this->filepath);
+    source.objectKind = this->m_componentMetadata.value(u"object_kind"_s).toString();
+    source.snapshotReference = gas->filepath;
+    source.snapshot = gas->m_snapshotMetadata;
+    const QPointer<vtkWindowCatalogue3D> gasWindow(gas);
+    auto *dialog = new ObjectPropertiesDialog(
+            source,
+            [gasWindow](int type) {
+                return gasWindow ? gasWindow->openParticleDatasetInSession(type) : QString();
+            },
+            this);
+    this->m_objectProperties = dialog;
+    const QPointer<vtkWindowCatalogue3D> self(this);
+    // A row or a point picked in the dialog selects and frames the object here ...
+    QObject::connect(dialog, &ObjectPropertiesDialog::objectActivated, this,
+                     [self](qint64 row) {
+                         if (self)
+                             self->selectCatalogueRow(row, /*frame=*/true);
+                     });
+    // ... and what is selected here is marked in the dialog.
+    QObject::connect(this, &vtkWindowCatalogue3D::sourceSelectionChanged, dialog,
+                     [self, dialog](int idx) {
+                         if (!self || idx < 0 || idx >= static_cast<int>(self->entries.size()))
+                             dialog->setSelectedObject(-1);
+                         else
+                             dialog->setSelectedObject(
+                                     self->entries[static_cast<std::size_t>(idx)].sourceRow);
+                     });
+    if (this->selectedIndex >= 0 && this->selectedIndex < static_cast<int>(this->entries.size()))
+        dialog->setSelectedObject(
+                this->entries[static_cast<std::size_t>(this->selectedIndex)].sourceRow);
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+}
+
+bool vtkWindowCatalogue3D::selectCatalogueRow(qint64 sourceRow, bool frame)
+{
+    CatalogueSelection::Key key;
+    key.sourceRow = sourceRow;
+    const int idx = CatalogueSelection::indexOf(this->entries, this->schema, key);
+    if (idx < 0) {
+        this->showSelectionStatus(
+                u"Object %1 is not among the rows loaded in this window (filtered out, or not "
+                u"loaded yet)."_s.arg(sourceRow));
+        return false;
+    }
+    if (idx != this->selectedIndex)
+        this->setSelectedSource(idx);
+    // A SubFind target is framed by its radius, as a double-click does; the view stays put
+    // for a source with no radius.
+    if (frame && this->framingRadius(idx) > 0.0)
+        this->centerOnSource(idx);
+    return true;
 }
 
 std::optional<visivo::crop::Object> vtkWindowCatalogue3D::subfindObjectInSession() const
