@@ -8,8 +8,11 @@
 
 #include "AboutDialog.h"
 #include "AuthWrapper.h"
+#include "BackendLocality.h"
 #include "app/BackendClient.h"
 #include "app/BackendClientFactory.h"
+#include "app/BackendUrl.h"
+#include "app/LaunchOptions.h"
 #include "app/SampClient.h"
 #include "app/SampMessageHandler.h"
 #include "app/RecentDatasetsManager.h"
@@ -2060,23 +2063,26 @@ void MainWindow::openAmrUniformView()
 
 void MainWindow::openLocalCopy(const QString &localPath)
 {
-    if (!Settings::sessionBackend()) {
-        // This window already runs on the local backend.
+    // A saved Backend URL may be edited to name another host, so "no remote
+    // backend of this run" is not "this computer": the address itself must be
+    // this machine's (and no tunnel to a cluster registered on it).
+    const QString backendUrl = this->settings->getBackendUrl();
+    if (LaunchOptions::backendReadsThisComputersFiles(
+                Settings::sessionBackend() != nullptr, BackendUrl::localityOf(backendUrl))
+        && visivo::backendIsLocal(backendUrl)) {
         this->openDatasetPath(localPath);
         return;
     }
-    // This window works on a remote backend, which cannot read a file here: a
-    // window of the local backend opens it (the running one, when there is one,
-    // takes it over; else a new one starts). The remote backend this window
-    // was started on must not reach it.
+    // This window's backend cannot read a file here: a window of this
+    // computer's own backend opens it (the running one, when there is one, takes
+    // it over; else a new one starts). --local-backend and a clean environment
+    // keep the new window from inheriting this window's remote backend or the
+    // remote address saved in Settings.
     QProcess process;
     process.setProgram(QCoreApplication::applicationFilePath());
-    process.setArguments({ localPath });
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    for (const QString &var : { u"VISIVO_BACKEND_URL"_s, u"VISIVO_BACKEND_TOKEN"_s,
-                                u"VISIVO_BACKEND_TOKEN_FILE"_s, u"VISIVO_BACKEND_NAME"_s })
-        env.remove(var);
-    process.setProcessEnvironment(env);
+    process.setArguments(LaunchOptions::localBackendArguments(localPath));
+    process.setProcessEnvironment(
+            LaunchOptions::localBackendEnvironment(QProcessEnvironment::systemEnvironment()));
     if (!process.startDetached()) {
         QMessageBox::warning(this, u"Open the copy"_s,
                              u"The copy is at %1, but a window of the local backend could not "

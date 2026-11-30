@@ -151,18 +151,52 @@ QStringList LaunchOptions::datasetPaths(const QStringList &args, bool remote,
     return paths;
 }
 
+bool LaunchOptions::wantsLocalBackend(const QStringList &args)
+{
+    return args.mid(1).contains(u"--local-backend"_s);
+}
+
+QString LaunchOptions::localBackendOverride(BackendUrl::Locality saved)
+{
+    if (saved == BackendUrl::Locality::ThisMachine)
+        return QString();
+    // The address a fresh install uses (Settings' Backend/url default).
+    return u"http://127.0.0.1:8000"_s;
+}
+
+bool LaunchOptions::backendReadsThisComputersFiles(bool remoteSession,
+                                                   BackendUrl::Locality backend)
+{
+    return !remoteSession && backend == BackendUrl::Locality::ThisMachine;
+}
+
+QStringList LaunchOptions::localBackendArguments(const QString &path)
+{
+    return { u"--local-backend"_s, path };
+}
+
+QProcessEnvironment LaunchOptions::localBackendEnvironment(const QProcessEnvironment &env)
+{
+    QProcessEnvironment out = env;
+    for (const QString &var : { u"VISIVO_BACKEND_URL"_s, u"VISIVO_BACKEND_TOKEN"_s,
+                                u"VISIVO_BACKEND_TOKEN_FILE"_s, u"VISIVO_BACKEND_NAME"_s,
+                                u"VISIVO_NO_BACKEND_AUTOSTART"_s })
+        out.remove(var);
+    return out;
+}
+
 QString LaunchOptions::recentToReopen(const QStringList &args)
 {
     return optionValue(args, u"--reopen-recent"_s).value_or(QString());
 }
 
 QString LaunchOptions::instanceSeat(const std::optional<Settings::SessionBackend> &remote,
-                                    const QString &cluster)
+                                    const QString &cluster, const QString &localOverride)
 {
     if (!cluster.isEmpty())
         return u"cluster:"_s + cluster;
     if (!remote)
-        return QString();
+        return localOverride.isEmpty() ? QString() : u"local:"_s + localOverride.toLower();
     // Scheme and host are case-insensitive; remoteBackend() already dropped
     // trailing slashes.
     QUrl url(remote->url);

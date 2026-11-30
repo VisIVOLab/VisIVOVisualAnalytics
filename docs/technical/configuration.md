@@ -369,6 +369,7 @@ These variables are read by the desktop client, not by the backend.
 | `VISIVO_BACKEND_TOKEN` | unset | **Secret.** The token itself, used when no token file is given. |
 | `VISIVO_BACKEND_NAME` | `host:port` | Name shown for that backend (`--backend-name`). |
 | `VISIVO_NO_BACKEND_AUTOSTART` | unset | Any non-empty value stops the client from starting its local backend (the same as `--no-backend-autostart`), to connect to one already running. |
+| `--local-backend` (option) | not given | This run is on this computer's own backend whatever the saved Backend URL says: the saved address is used when it is this machine's, else `http://127.0.0.1:8000`, for this run only and without being saved. A window on a remote backend starts a client so to open a file of this computer (the copy of a snapshot region). Not combined with `--backend` or `--connect-cluster`. |
 | `VISIVO_BACKEND_PYTHON` | unset | Python interpreter used to start the local backend, tried before an active virtual environment, the project's `.venv` and the bundled runtime. It must be Python 3.11 or newer. |
 | `VISIVO_PACKAGE_DIR` | set by the Linux launcher | The directory of the extracted Linux package; the client looks for the bundled backend runtime in its `python/` directory first. Set by `./VisIVOVisualAnalytics`, not by hand. |
 | `SAMP_HUB` | `~/.samp` | The standard SAMP variable: `std-lockurl:<url>` (a `file:` or `http(s):` URL) names the hub lockfile the client reads; otherwise it reads `~/.samp`. |

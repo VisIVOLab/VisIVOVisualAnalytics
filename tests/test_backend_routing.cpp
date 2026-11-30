@@ -1271,3 +1271,85 @@ void TestBackendRouting::launchOptions_datasetPathsFollowTheBackend()
     QCOMPARE(LaunchOptions::datasetPaths({ u"visivo"_s, u"--backend-token-file"_s, here }, false),
              QStringList());
 }
+
+void TestBackendRouting::launchOptions_localBackendIsAskedForNotInherited()
+{
+    using BackendUrl::Locality;
+    QVERIFY(LaunchOptions::wantsLocalBackend({ u"visivo"_s, u"--local-backend"_s, u"/a/b.hdf5"_s }));
+    QVERIFY(!LaunchOptions::wantsLocalBackend({ u"visivo"_s, u"/a/b.hdf5"_s }));
+    // The flag is not a dataset, so the path after it is still opened.
+    const QStringList args = LaunchOptions::localBackendArguments(u"/nonexistent/b.hdf5"_s);
+    QVERIFY(LaunchOptions::wantsLocalBackend(QStringList{ u"visivo"_s } + args));
+    QStringList missing;
+    LaunchOptions::datasetPaths(QStringList{ u"visivo"_s } + args, false, &missing);
+    QCOMPARE(missing, QStringList{ u"/nonexistent/b.hdf5"_s });
+
+    // A saved address that already is this computer's needs no override; any
+    // other (a remote host, a name we cannot judge, nonsense) falls to loopback.
+    QVERIFY(LaunchOptions::localBackendOverride(Locality::ThisMachine).isEmpty());
+    for (const Locality other :
+         { Locality::NotThisMachine, Locality::Unknown, Locality::Malformed })
+        QCOMPARE(LaunchOptions::localBackendOverride(other), u"http://127.0.0.1:8000"_s);
+
+    // Nothing of the remote run, nor a switched-off start-up, is inherited.
+    QProcessEnvironment env;
+    env.insert(u"VISIVO_BACKEND_URL"_s, u"http://remote:8000"_s);
+    env.insert(u"VISIVO_BACKEND_TOKEN"_s, u"t"_s);
+    env.insert(u"VISIVO_BACKEND_TOKEN_FILE"_s, u"/tok"_s);
+    env.insert(u"VISIVO_BACKEND_NAME"_s, u"PLEIADI"_s);
+    env.insert(u"VISIVO_NO_BACKEND_AUTOSTART"_s, u"1"_s);
+    env.insert(u"PATH"_s, u"/usr/bin"_s);
+    const QProcessEnvironment clean = LaunchOptions::localBackendEnvironment(env);
+    QCOMPARE(clean.keys(), QStringList{ u"PATH"_s });
+
+    // The launched run is on a seat of its own only when it overrides the
+    // saved address (the window that opened it holds the plain local seat).
+    QCOMPARE(LaunchOptions::instanceSeat(std::nullopt, QString(), QString()), QString());
+    const QString seat = LaunchOptions::instanceSeat(std::nullopt, QString(), u"http://127.0.0.1:8000"_s);
+    QVERIFY(!seat.isEmpty());
+    QVERIFY(LaunchOptions::instanceKey(u"/home/x"_s, seat)
+            != LaunchOptions::instanceKey(u"/home/x"_s, QString()));
+}
+
+void TestBackendRouting::launchOptions_aFileOfThisComputerNeedsACertainlyLocalBackend()
+{
+    using BackendUrl::Locality;
+    const QList<QHostAddress> held{ QHostAddress(u"192.168.1.5"_s) };
+    const QStringList names{ u"myhost"_s };
+    const auto reads = [&](bool remoteSession, const QString &url) {
+        return LaunchOptions::backendReadsThisComputersFiles(
+                remoteSession, BackendUrl::localityOf(url, held, names));
+    };
+    QVERIFY(reads(false, u"http://127.0.0.1:8000"_s));
+    QVERIFY(reads(false, u"http://localhost:8000"_s));
+    QVERIFY(reads(false, u"http://192.168.1.5:8000"_s));
+    // The saved address was edited to another host: no remote session, and
+    // still not this computer.
+    QVERIFY(!reads(false, u"http://10.1.2.3:8000"_s));
+    // A name that is not ours or cannot be judged is not trusted with a path.
+    QVERIFY(!reads(false, u"http://pleiadi.example.org:8000"_s));
+    QVERIFY(!reads(false, u"not a url"_s));
+    // A run on --backend never is, even through a tunnel on localhost.
+    QVERIFY(!reads(true, u"http://127.0.0.1:18910"_s));
+}
+
+void TestBackendRouting::aRunOnTheLocalBackendIsNotSavedOverTheRemoteAddress()
+{
+    // --local-backend while the saved address names another host: this run
+    // answers to the loopback one, with no token of the remote, and saves nothing.
+    QTemporaryDir dir;
+    Settings s(dir.path());
+    s.setBackendUrl(u"http://remote.example:8000"_s);
+    s.setBackendToken(u"remote-token"_s);
+
+    Settings::setLocalBackendForRun(u"http://127.0.0.1:8000"_s);
+    QCOMPARE(s.getBackendUrl(), u"http://127.0.0.1:8000"_s);
+    QVERIFY(s.getBackendToken().isEmpty());
+    QCOMPARE(s.getLocalBackend().url, u"http://127.0.0.1:8000"_s);
+    s.setBackendUrl(u"http://127.0.0.1:8000"_s);   // what a Settings dialog would save back
+    s.setBackendToken(QString());
+    Settings::setLocalBackendForRun(QString());
+
+    QCOMPARE(s.getBackendUrl(), u"http://remote.example:8000"_s);
+    QCOMPARE(s.getBackendToken(), u"remote-token"_s);
+}

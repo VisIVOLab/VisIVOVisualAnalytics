@@ -352,7 +352,8 @@ and particle ids of the original. A file of the same name in the folder is
 never replaced (the copy is numbered). The file the backend wrote in its
 Workspace Exports is removed once the download is complete. With *Open the copy
 when it is here* ticked, the file opens in a window of this computer's own
-backend, also when the window you copied from works on a cluster. The entry
+backend, also when the window you copied from works on a cluster or the
+backend address saved in Settings names another host. The entry
 is there on a local backend as well, where it simply writes a smaller file.
 It is greyed nowhere: where it does not apply, a click says why. A snapshot
 still being written is refused until the run has finished writing it.

@@ -13,6 +13,7 @@ private slots:
     // Settings registry
     void registryAlwaysHasLocal();
     void sessionBackendIsUsedButNeverSaved();
+    void aRunOnTheLocalBackendIsNotSavedOverTheRemoteAddress();
     void sessionBackendNotWrittenIntoTheRegistry();
     void launchOptions_localUnlessABackendIsGiven();
     void launchOptions_optionsWithoutValueAreErrors();
@@ -39,6 +40,8 @@ private slots:
     void launchOptions_connectCluster();
     void launchOptions_datasetPathsFollowTheBackend();
     void launchOptions_oneInstanceSeatPerBackend();
+    void launchOptions_localBackendIsAskedForNotInherited();
+    void launchOptions_aFileOfThisComputerNeedsACertainlyLocalBackend();
     void recents_recordTheBackendTheyWereOpenedOn();
     void recents_twoWindowsKeepEachOthersEntries();
     void recents_samePathOnTwoBackendsAndOldEntries();

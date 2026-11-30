@@ -238,6 +238,16 @@ inline QString refusalText(const Result &result)
     return result.error.isEmpty() ? QStringLiteral("The backend gave no file.") : result.error;
 }
 
+/// Whether the file a run wrote in the backend's workspace is removed now. It
+/// is, once it is here (@p downloaded) and whenever the run was cancelled or
+/// its window closed (@p cancelled), even when the file arrived just before:
+/// nothing the user abandoned stays on the backend. A download that failed
+/// without a cancel keeps it, the one place the user is told to find it.
+inline bool deleteWorkspaceFile(const Result &result, bool cancelled, bool downloaded)
+{
+    return !result.workspaceFilename.isEmpty() && (cancelled || downloaded);
+}
+
 /// The local name for @p name in a folder where @p exists says which names are
 /// taken: @p name itself, else "stem_1.ext", "stem_2.ext" ...: a copy never
 /// replaces a file the user already has.

@@ -74,9 +74,13 @@ bool backendIsLocal(const QString &backendUrl)
     // above) is local whatever the registry says: no tunnel can hold its port
     // while it runs, so a remote node registered there is a stale entry (an
     // old tunnel to a cluster on the same port), not this backend.
-    const QUrl localUrl(raw.value(QStringLiteral("Backend/url"),
-                                  QStringLiteral("http://127.0.0.1:8000"))
-                                .toString());
+    // A run opened with --local-backend answers to its own address, not the
+    // saved one (which then names another host).
+    const QString runLocal = Settings::localBackendForRun();
+    const QUrl localUrl(!runLocal.isEmpty() ? runLocal
+                                            : raw.value(QStringLiteral("Backend/url"),
+                                                        QStringLiteral("http://127.0.0.1:8000"))
+                                                      .toString());
     const QString localHost = localUrl.host().toLower();
     if (!localHost.isEmpty() && portOf(localUrl) == portOf(url)
         && (localHost == host || (isLoopback(localHost) && isLoopback(host))))

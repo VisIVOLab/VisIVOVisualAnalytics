@@ -334,3 +334,21 @@ void TestSnapshotState::aCopyNeverReplacesALocalFile()
     QCOMPARE(crop::uniqueFileName(u"noext"_s, [](const QString &n) { return n == u"noext"_s; }),
              u"noext_1"_s);
 }
+
+void TestSnapshotState::aWorkspaceFileIsRemovedWhenCancelledEvenAfterItWasWritten()
+{
+    crop::Result written;
+    written.valid = true;
+    written.workspaceFilename = u"halo_crop.hdf5"_s;
+    // A cancel that arrives after the backend wrote the file (not downloaded).
+    QVERIFY(crop::deleteWorkspaceFile(written, true, false));
+    // The file is here: the backend's copy goes.
+    QVERIFY(crop::deleteWorkspaceFile(written, false, true));
+    // The download failed with no cancel: the user is told where the file is.
+    QVERIFY(!crop::deleteWorkspaceFile(written, false, false));
+
+    // Nothing was written (a refusal, a cancelled plan): nothing to remove.
+    const crop::Result none;
+    QVERIFY(!crop::deleteWorkspaceFile(none, true, false));
+    QVERIFY(!crop::deleteWorkspaceFile(none, false, false));
+}

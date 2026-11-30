@@ -457,29 +457,32 @@ void SnapshotCropDialog::copy()
                 Outcome outcome;
                 outcome.result = client.snapshotCropFollowingTask(req, filters, control.get());
                 outcome.cancelled = outcome.result.cancelled || control->aborted();
-                if (outcome.cancelled || !outcome.result.written())
-                    return outcome;
-                // A copy never replaces a file already there.
-                const QDir dir(folder);
-                const QString name = crop::uniqueFileName(
-                        outcome.result.workspaceFilename,
-                        [&dir](const QString &candidate) { return dir.exists(candidate); });
-                const QString localPath = dir.absoluteFilePath(name);
-                QString error;
-                if (!client.downloadExport(outcome.result.workspaceFilename, localPath, error,
-                                           &control->abortRequested)) {
-                    outcome.cancelled = control->aborted();
-                    // Cancelled: nothing is kept on the backend either.
-                    if (outcome.cancelled)
-                        (void)client.deleteExport(outcome.result.workspaceFilename);
-                    outcome.downloadError = error.isEmpty()
-                            ? u"The file could not be copied from the backend."_s
-                            : error;
-                    return outcome;
+                bool downloaded = false;
+                // A cancel can arrive after the backend wrote the file: it is
+                // not downloaded then, but it is removed all the same.
+                if (!outcome.cancelled && outcome.result.written()) {
+                    // A copy never replaces a file already there.
+                    const QDir dir(folder);
+                    const QString name = crop::uniqueFileName(
+                            outcome.result.workspaceFilename,
+                            [&dir](const QString &candidate) { return dir.exists(candidate); });
+                    const QString localPath = dir.absoluteFilePath(name);
+                    QString error;
+                    if (client.downloadExport(outcome.result.workspaceFilename, localPath, error,
+                                              &control->abortRequested)) {
+                        downloaded = true;
+                        outcome.localPath = localPath;
+                    } else {
+                        outcome.cancelled = control->aborted();
+                        outcome.downloadError = error.isEmpty()
+                                ? u"The file could not be copied from the backend."_s
+                                : error;
+                    }
                 }
-                outcome.localPath = localPath;
-                // The backend's workspace is not left holding a copy of what is here now.
-                (void)client.deleteExport(outcome.result.workspaceFilename);
+                // The backend's workspace is not left holding a copy of what is
+                // here now, nor of what the user cancelled.
+                if (crop::deleteWorkspaceFile(outcome.result, outcome.cancelled, downloaded))
+                    (void)client.deleteExport(outcome.result.workspaceFilename);
                 return outcome;
             }));
 }

@@ -32,6 +32,7 @@ private slots:
     void theCopyIsOfferedForTheParticlesOfAGadgetSnapshot();
     void theRegionAndTheObjectSayWhyTheyAreNotThere();
     void aCopyNeverReplacesALocalFile();
+    void aWorkspaceFileIsRemovedWhenCancelledEvenAfterItWasWritten();
 };
 
 #endif

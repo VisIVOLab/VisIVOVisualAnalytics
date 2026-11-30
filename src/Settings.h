@@ -219,6 +219,17 @@ public:
     /// The remote backend of this run, or nullptr when the client runs on its local one.
     static const SessionBackend *sessionBackend();
 
+    /**
+     * The address of this machine's own backend, for this run only, when the
+     * saved Backend URL is not that (`--local-backend`: a window opened to read
+     * a file of this computer while the saved URL names a remote host). While
+     * set, getBackendUrl() answers with it, getBackendToken() with nothing (the
+     * saved token belongs to the other host; the local one is found as ever),
+     * and the setters store nothing. Empty: the saved settings apply.
+     */
+    static void setLocalBackendForRun(const QString &url);
+    static QString localBackendForRun();
+
     // ── SKAVA discovery service ───────────────────────────────────────────────
 
     /**
