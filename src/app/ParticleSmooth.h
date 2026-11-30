@@ -443,6 +443,15 @@ inline RunStep runStepOnClick(bool running, bool formReady, bool gridIsThisForms
     return gridIsThisForms ? RunStep::Run : RunStep::WaitForPlan;
 }
 
+/// A camera reply re-plans the form it writes into, which would cancel a run
+/// waiting for the grid. A reply to a read asked before the click is part of
+/// the form the click meant, so the run stays; a read asked after it (the user
+/// pressed Read again) is a later edit and cancels like any other.
+inline bool runSurvivesCameraReply(bool runPending, unsigned readAsk, unsigned readsAskedAtClick)
+{
+    return runPending && readAsk <= readsAskedAtClick;
+}
+
 /// The status line when the grid that came back for a click is refused.
 inline QString refusedGridStatus(const Plan &plan)
 {

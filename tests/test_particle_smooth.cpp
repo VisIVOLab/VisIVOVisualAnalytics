@@ -540,3 +540,14 @@ void TestParticleSmooth::aRefusedGridSaysWhyInTheStatus()
     QCOMPARE(sm::refusedGridStatus(sm::failedPlan(u"No connection"_s)), u"No connection"_s);
     QVERIFY(!sm::refusedGridStatus(sm::failedPlan(QString())).isEmpty());
 }
+
+void TestParticleSmooth::aRunWaitingForTheGridSurvivesAnEarlierCameraRead()
+{
+    // Reads 1..3 were asked before the click: their replies keep the run.
+    QVERIFY(sm::runSurvivesCameraReply(true, 3, 3));
+    QVERIFY(sm::runSurvivesCameraReply(true, 1, 3));
+    // A read asked after the click is a later edit: it cancels the run.
+    QVERIFY(!sm::runSurvivesCameraReply(true, 4, 3));
+    // Nothing waiting, nothing to keep.
+    QVERIFY(!sm::runSurvivesCameraReply(false, 1, 3));
+}

@@ -43,6 +43,7 @@ private slots:
     void aReplyIsUsedOnlyWhileItsAskIsTheLatest();
     void aClickOnMakeIsNeverDropped();
     void aRefusedGridSaysWhyInTheStatus();
+    void aRunWaitingForTheGridSurvivesAnEarlierCameraRead();
 };
 
 #endif

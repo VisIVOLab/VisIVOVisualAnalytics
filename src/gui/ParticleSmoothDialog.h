@@ -111,6 +111,12 @@ private:
     /// Make was clicked while the grid was a moment behind the form: run as
     /// soon as the grid for this form comes back and fits.
     bool m_runPending{ false };
+    /// Camera reads asked so far, and how many had been when Make was clicked:
+    /// the reply of an earlier one keeps the pending run (see runSurvivesCameraReply).
+    unsigned m_readsAsked{ 0 };
+    unsigned m_readsAskedAtClick{ 0 };
+    /// True while a camera reply that keeps the pending run writes the form.
+    bool m_keepRunPending{ false };
     bool m_running{ false };
     /// What the run under way makes: the form may change while it goes on.
     visivo::smooth::Kind m_runKind{ visivo::smooth::Kind::Slice };

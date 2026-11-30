@@ -441,7 +441,8 @@ void ParticleSmoothDialog::schedulePlan()
     // line says about the last run or read. Make stays clickable: a click
     // during the check waits for it (see run()), it is never dropped.
     m_planOk = false;
-    m_runPending = false;
+    if (!m_keepRunPending)
+        m_runPending = false;
     setStatus(QString());
     m_planTimer.start();
 }
@@ -456,6 +457,11 @@ void ParticleSmoothDialog::refreshPlan()
     const std::optional<sm::Request> req = request();
     if (!req) {
         m_planLabel->setText(u"<b>Grid:</b> read the camera first."_s);
+        if (m_runPending) {
+            // The camera read that was awaited failed: say so, do not wait for good.
+            m_runPending = false;
+            setStatus(u"Read the camera first: the plane needs its direction."_s);
+        }
         fitToContents();
         return;
     }
@@ -518,10 +524,20 @@ void ParticleSmoothDialog::readCamera(bool centreOnly)
     // be overwritten). Only the second keeps the direction of a full read.
     const unsigned planeTicket = centreOnly ? 0u : m_cameraTicket.begin();
     const unsigned inputTicket = m_inputTicket.begin();
-    m_source.camera([self, centreOnly, planeTicket, inputTicket](const QJsonObject &camera,
-                                                                const QString &error) {
+    const unsigned ask = ++m_readsAsked;
+    m_source.camera([self, centreOnly, planeTicket, inputTicket, ask](const QJsonObject &camera,
+                                                                     const QString &error) {
         if (!self)
             return;
+        // Writing the form below re-plans it; a run that was waiting for this
+        // very read must survive that.
+        struct KeepRun
+        {
+            ParticleSmoothDialog *d;
+            ~KeepRun() { d->m_keepRunPending = false; }
+        } keepRun{ self.data() };
+        self->m_keepRunPending = sm::runSurvivesCameraReply(self->m_runPending, ask,
+                                                           self->m_readsAskedAtClick);
         const bool planeWanted = !centreOnly && self->m_cameraTicket.current(planeTicket);
         const bool inputsWanted = self->m_inputTicket.current(inputTicket);
         if (!planeWanted && !inputsWanted)
@@ -647,6 +663,7 @@ void ParticleSmoothDialog::run()
     case sm::RunStep::WaitForPlan:
         m_planTimer.stop();
         m_runPending = true;
+        m_readsAskedAtClick = m_readsAsked;
         setStatus(u"Checking the grid…"_s);
         refreshPlan();
         return;
