@@ -179,6 +179,9 @@ has the details.
   with smoothing lengths, and the density–temperature phase diagram of all the
   gas in one click.
 - [VBT tables](../reference/vbt-viewer.md) and [Cosmology](11-cosmology.md).
+- [Checking a cosmological simulation](16-gadget-simulation.md): a Gadget
+  run's own snapshot, its phase diagram, sound speed and Mach number, and an
+  SPH-smoothed slice and cube.
 
 ## References
 

@@ -173,3 +173,21 @@ Local backend, a GPU view on this machine. `snap_p50n576_z0.tbl` and `snap_comaI
 | `15-amr-simulation-3.png` | *Data ▸ Uniform Cube of an AMR Output…* on the same output: *Field* `density`, *Level* *Level 9*, *Limit* 256 million voxels, the plan reading 512 × 512 × 512 voxels, voxel 288 kpc, finest level in the region 13. Capture the dialog only. |
 | `15-amr-simulation-4.png` | The level-9 cube at full resolution, *2D* at *Z* 326 (z = 93737 kpc), *Inferno*, *Log*; *Show AMR blocks* ticked in the Inspector's *AMR MESH* section, blocks over the slice. Crop the window below its path toolbar. |
 | `15-amr-simulation-5.png` | The refined level-12 cube (264³) from *Refine this box…* with *X* 209–241, *Y* 305–337, *Z* 309–341 of the level-9 cube, *2D* at *Z* 132 through the knot, *Inferno*, *Log*. Crop the window below its path toolbar. |
+
+## 16-gadget-simulation.md
+
+Captured on macOS at 2× from the full screen (1512 × 948 points), not at
+1600 × 1000: the 3-D, image and cube windows did not capture as single windows.
+
+| File | What must be on screen |
+|---|---|
+| `16-gadget-simulation-1.png` | The *Open simulation snapshot* dialog after *File ▸ Open…* on `DemoData/Gadget/snap_148_adamiano/snap_148.0`: the description (16 files, z = 0, the counts of the six particle types) and *Component to open* on *gas*. Capture the dialog only. |
+| `16-gadget-simulation-2.png` | 3-D points window of the gas, *Gaussian splats* coloured by `rho`, a filament and the bright halo in view, catalogue table below, status bar *Local · sample 20,000 of 44,805,605 rows*. |
+| `16-gadget-simulation-3.png` | *Tools ▸ Phase Diagram (all gas)…*: n_H against temperature, both log, 64 × 64 bins, weight `mass`, colour bar in M☉ per bin, the three contours with their captions, the note *physical units, h = 0.72, a = 1 (z = 0); X_H = 0.76*, the closure line (44805605 binned, 3.74895e+14 M☉). Capture the dialog only. |
+| `16-gadget-simulation-4.png` | Same window zoomed on the halo after *Compare quantities*: four linked panes `rho`, `temperature`, `sound_speed`, `entropy`, each with its colour bar; *Session Data* listing the four quantities; sidebar *LINKED COMPARISON*. |
+| `16-gadget-simulation-5.png` | *Tools ▸ Selection Diagnostics… ▸ Profile*: *Spherical shells*, *Centre* *Point* at the selected particle (2316.62, −6707.21, 2800.69), 32 shells, *Radial Mach number v_r / c_s* ticked and shown (median, 16–84 %), the summary of 44805605 particles. Capture the dialog only. |
+| `16-gadget-simulation-6.png` | The halo as *Gaussian splats* with *Splat width* *Smoothing length*, colour bar captioned *visual smoothing (Gaussian, adaptive width)*. |
+| `16-gadget-simulation-7.png` | *Tools ▸ Smoothed Slice / Cube…*: *Slice*, *Perpendicular to z*, centre at the selected particle, window 6000 × 6000 ckpc/h, 1024 pixels, `rho`, M4, *Volume*, *Divide by the kernel sum*, plan *1024 × 1024 pixels*. Capture the dialog only. |
+| `16-gadget-simulation-8.png` | The image window with `sph_slice_rho.fits`: *Inferno*, axes *X (kpc)* and *Y (kpc)* ±4162.6, colour bar in g cm⁻³ (4.05e−31 to 3.07e−27). |
+| `16-gadget-simulation-9.png` | The cube window with the 128³ SPH density cube of the halo (badge *CUBE · 128×128×128*), colour bar in g cm⁻³. |
+
