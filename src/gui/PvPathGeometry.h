@@ -51,6 +51,18 @@ Path withVertexRemoved(const Path &path, int index);
 /// Fewer than three vertices: returned as is (a straight cut).
 Path smoothed(const Path &control, int samplesPerSegment = 8);
 
+/// Samples per span of the smooth curve that is drawn and cut along.
+constexpr int kSmoothSamplesPerSegment = 8;
+
+/// Where each of @p controlCount control vertices sits in the dense path that
+/// smoothed(control, @p samplesPerSegment) returns, which has @p pathSize
+/// samples. With fewer than three vertices, or too few samples per span, that
+/// path is the control path itself and the indices are 0..n-1. Empty when
+/// @p pathSize is not what such a path has (a path from elsewhere), so the
+/// caller marks nothing rather than the wrong samples.
+std::vector<std::size_t> controlIndices(std::size_t controlCount, int samplesPerSegment,
+                                        std::size_t pathSize);
+
 /// Polyline length.
 double length(const Path &path);
 

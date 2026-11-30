@@ -328,7 +328,9 @@ bent path can be followed against the diagram: the same numbers are marked on
 the diagram's offset axis (a dashed line at each vertex), listed with their
 offsets in the header's *Vertices* row, and recorded in the product's
 provenance and in the exported FITS. With *Smooth curve* on the cut runs along
-a dense curve, and the diagram carries no vertex marks.
+a curve through your vertices, and the diagram marks only the vertices you
+placed, at their distance along that curve. The exported FITS lists the samples
+of the curve in its history rather than your vertices.
 
 ### Drawing on a moment map
 

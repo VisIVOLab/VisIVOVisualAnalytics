@@ -89,8 +89,11 @@ public slots:
     // up computations nor loses the final shape.
     // @p interactive: an error goes to the status bar instead of a message box
     // (a live edit must not throw a dialog at every intermediate shape).
+    // @p controlVertices: the vertices the user placed when @p vertices is a
+    // smooth curve through them; empty when the path is its own control path.
     void startExtraction(const std::vector<std::array<double, 2>> &vertices,
-                         int widthPixels, bool interactive = false);
+                         int widthPixels, bool interactive = false,
+                         const std::vector<std::array<double, 2>> &controlVertices = {});
 
     /// The part of the band the diagram covers (issue #520), asked of the window
     /// each time a run starts. Without one: the whole band.
@@ -126,6 +129,7 @@ private:
         std::vector<std::array<double, 2>> vertices;
         int widthPixels{ 1 };
         bool interactive{ false };
+        std::vector<std::array<double, 2>> controlVertices;
     };
     bool m_hasPending{ false };
     Pending m_pending;

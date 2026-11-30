@@ -125,6 +125,48 @@ void TestPvPathGeometry::smoothCurveOfTwoVerticesIsTheLine()
     QCOMPARE(pvpath::smoothed(two, 8), two);
 }
 
+void TestPvPathGeometry::controlVerticesAreMarkedOnTheSmoothCurveOnly()
+{
+    const Path control{ { 0, 0 }, { 10, 10 }, { 20, 0 }, { 40, 5 } };
+    const int s = pvpath::kSmoothSamplesPerSegment;
+    const Path curve = pvpath::smoothed(control, s);
+    const auto at = pvpath::controlIndices(control.size(), s, curve.size());
+    // One mark per control vertex, not one per sample of the curve.
+    QCOMPARE(at.size(), control.size());
+    QVERIFY(curve.size() > control.size());
+    // Offsets along the curve, as the backend reports them for the samples it cut.
+    std::vector<double> offset{ 0.0 };
+    for (std::size_t i = 1; i < curve.size(); ++i)
+        offset.push_back(offset.back() + std::hypot(curve[i][0] - curve[i - 1][0],
+                                                    curve[i][1] - curve[i - 1][1]));
+    double previous = -1.0;
+    for (std::size_t i = 0; i < control.size(); ++i) {
+        // The sample is the control vertex itself...
+        QVERIFY(std::hypot(curve[at[i]][0] - control[i][0], curve[at[i]][1] - control[i][1]) < 1e-9);
+        // ...so its offset is the curve's arc length up to that vertex.
+        QVERIFY(offset[at[i]] > previous);
+        previous = offset[at[i]];
+    }
+    QCOMPARE(offset[at.front()], 0.0);
+    QCOMPARE(offset[at.back()], offset.back());
+    // The marks are further along than the polyline's own lengths: the curve bends.
+    QVERIFY(offset[at.back()] > pvpath::length(control));
+    // A path that is not that curve gets no marks rather than wrong ones.
+    QVERIFY(pvpath::controlIndices(control.size(), s, curve.size() + 1).empty());
+}
+
+void TestPvPathGeometry::controlIndicesOfAnUnsmoothedPathAreTheVertices()
+{
+    const Path control{ { 0, 0 }, { 10, 10 }, { 20, 0 }, { 40, 5 } };
+    const auto same = pvpath::controlIndices(control.size(), 1, control.size());
+    QCOMPARE(same, (std::vector<std::size_t>{ 0, 1, 2, 3 }));
+    // Two vertices stay a straight cut with smoothing on.
+    const auto two = pvpath::controlIndices(2, pvpath::kSmoothSamplesPerSegment,
+                                            pvpath::smoothed({ { 1, 2 }, { 3, 4 } }).size());
+    QCOMPARE(two, (std::vector<std::size_t>{ 0, 1 }));
+    QVERIFY(pvpath::controlIndices(0, 8, 1).empty());
+}
+
 void TestPvPathGeometry::descendingSpectralAxisRowsAreReversed()
 {
     // 2 samples × 3 channels; emission in channel 2 (row 2 in channel order).
