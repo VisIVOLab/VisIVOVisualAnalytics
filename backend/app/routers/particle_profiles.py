@@ -185,28 +185,124 @@ def _region_limit(filters, pos, centre, periods) -> float | None:
     return min(limits) if limits else None
 
 
-def _target_position(session: Session, centre: ProfileCentre, pos) -> list[float]:
-    """The position columns of one row of another open catalogue."""
+def _target_values(session: Session, centre: ProfileCentre, names) -> tuple[list[float], dict]:
+    """The columns ``names`` of one row of another open catalogue, and that
+    catalogue's entry."""
     entry = _require_dataset(session, centre.target_dataset_id)
     _require_catalogue(entry)
     row = centre.target_row
     if row is None or row < 0:
         raise ValueError("A target centre needs target_row.")
-    _check_numeric(entry, pos)
+    _check_numeric(entry, names)
     frame = entry.get("dataframe")
     if frame is not None:
         if row >= len(frame):
             raise ValueError(f"The target catalogue has {len(frame)} rows.")
-        values = [float(frame[f].iloc[row]) for f in pos]
+        values = [float(frame[f].iloc[row]) for f in names]
     else:
         from ..point_table import resolve_component  # noqa: PLC0415
         component = resolve_component(entry["path"])
         if row >= component.num_rows:
             raise ValueError(f"The target catalogue has {component.num_rows} rows.")
-        values = [float(np.asarray(component.take(f, np.array([row])))[0]) for f in pos]
+        values = [float(np.asarray(component.take(f, np.array([row])))[0]) for f in names]
+    return values, entry
+
+
+def _length_unit(entry, field: str):
+    """``(factor, unit)`` the reader declares for a position column, or None."""
+    declared = ((entry or {}).get("component") or {}).get("physical") or {}
+    item = declared.get(field) or {}
+    if "factor" not in item or not item.get("unit"):
+        return None
+    return float(item["factor"]), str(item["unit"])
+
+
+def _target_position(session: Session, centre: ProfileCentre, pos,
+                     table_entry=None) -> list[float]:
+    """The position columns of one row of another open catalogue, which must
+    be in the coordinate units of the particle table they centre: a target
+    whose reader declares another length unit or factor is refused rather
+    than placed wrongly."""
+    values, target_entry = _target_values(session, centre, pos)
     if not all(math.isfinite(v) for v in values):
         raise ValueError("The target row has no finite position.")
+    if table_entry is not None:
+        mine = _length_unit(table_entry, pos[0])
+        theirs = _length_unit(target_entry, pos[0])
+        if mine and theirs and (mine[1] != theirs[1]
+                                or not math.isclose(mine[0], theirs[0], rel_tol=1e-6)):
+            raise ValueError("The target catalogue's positions are in other units than the "
+                             f"particles' ({theirs[0]:.6g} {theirs[1]} against "
+                             f"{mine[0]:.6g} {mine[1]} per unit): open the catalogue that "
+                             "belongs to this snapshot.")
     return values
+
+
+#: The catalogue column a "r200" / "r500" radius unit is read from (the HDF5
+#: SubFind blocks Group_R_Crit200 and Group_R_Crit500; the legacy group_tab has
+#: neither).
+RADIUS_REFERENCE_COLUMNS = {"r200": "group_r_crit200", "r500": "r500"}
+
+
+def _radius_scale(session: Session, entry, unit: str, centre: ProfileCentre | None,
+                  pos, reference: float | None) -> dict:
+    """What a request's radii are measured in (``radius_unit``): ``to_table``
+    is the table's length units one of them is, ``label`` the unit's name
+    and ``note`` how it was found. "kpc" needs the reader's declared factor to
+    physical kpc on the position columns; "r200" / "r500" a length given as
+    ``reference`` (in the table's units) or the column of the target row
+    (converted from that catalogue's unit to this table's through the
+    physical kpc factors both declare)."""
+    if unit == "table":
+        return {"label": "table units", "to_table": 1.0, "note": "the table's own length unit"}
+    physical = (entry.get("component") or {}).get("physical") or {}
+    own = physical.get(pos[0]) or {}
+    if unit == "kpc":
+        if own.get("unit") != "kpc" or not own.get("factor"):
+            raise ValueError("Radii in physical kpc need the reader to declare the position "
+                             "columns in kpc (a Gadget snapshot does); this table does not.")
+        return {"label": "kpc", "to_table": 1.0 / float(own["factor"]),
+                "note": f"physical kpc: table length x {float(own['factor']):.9g}, the reader's "
+                        "factor (x a / h for a comoving run in Hubble units)"}
+    label = {"r200": "R_200", "r500": "R_500"}[unit]
+    column = RADIUS_REFERENCE_COLUMNS[unit]
+    if reference is not None:
+        return {"label": label, "to_table": float(reference),
+                "note": f"{label} = {float(reference):.9g} table length units, given"}
+    if centre is None or centre.mode != "target":
+        raise ValueError(f"Radii in units of {label} need a target centre (a catalogue row "
+                         "with its radius) or radius_reference.")
+    if column not in _field_names(_require_dataset(session, centre.target_dataset_id)):
+        raise ValueError(f"The target catalogue has no {column!r} column (an HDF5 SubFind "
+                         "catalogue has; the legacy group_tab does not): give "
+                         "radius_reference or use kpc.")
+    (value,), target = _target_values(session, centre, [column])
+    if not (math.isfinite(value) and value > 0):
+        raise ValueError(f"The target row has no positive {label} ({column} = {value:g}).")
+    theirs = ((target.get("component") or {}).get("physical") or {}).get(column) or {}
+    note = f"{label} = the {column} of the target row"
+    if own.get("unit") == "kpc" and theirs.get("unit") == "kpc" and own.get("factor"):
+        value = value * float(theirs["factor"]) / float(own["factor"])
+        note += ", from the catalogue's length unit to this table's through their kpc factors"
+    elif theirs.get("unit") == "kpc":
+        raise ValueError(f"The target catalogue's {column} is in kpc but this table declares no "
+                         "kpc factor to convert it to its own unit: give radius_reference.")
+    definition = ((target.get("component") or {}).get("radius_definitions") or {}).get(column)
+    if definition:
+        note += f" ({definition})"
+    return {"label": label, "to_table": float(value), "note": note}
+
+
+def _scaled_radii(profile: dict, scale: dict) -> dict | None:
+    """The profile's bin edges in the unit the request asked for (``profile``
+    keeps the table's); None for the table's own."""
+    if scale["label"] == "table units":
+        return None
+    keys = (("z_lo", "z_hi", "z_mid", "z_mean") if "z_lo" in profile
+            else ("r_lo", "r_hi", "r_mid", "r_mean"))
+    f = 1.0 / scale["to_table"]
+    return {"unit": scale["label"], "factor": f, "note": scale["note"],
+            **{k: [None if v is None else v * f for v in profile[k]] for k in keys}}
 
 
 def _three_finite(values) -> bool:
@@ -230,7 +326,7 @@ def _centre(session, entry, filters, centre: ProfileCentre, pos, mass, periods,
             raise ValueError("A point centre needs three finite coordinates.")
         return {"mode": "point", "centre": [float(v) for v in centre.point]}
     if centre.mode == "target":
-        found = _target_position(session, centre, pos)
+        found = _target_position(session, centre, pos, entry)
         return {"mode": "target", "centre": found, "target_dataset_id": centre.target_dataset_id,
                 "target_row": int(centre.target_row),
                 "note": "Target position read from the catalogue's position columns, taken "
@@ -452,6 +548,10 @@ def _run_profile(session, entry, request: ParticleProfileRequest,
     if request.axis is not None and not vel and request.geometry == "spherical":
         raise ValueError("A polar axis needs the velocity fields.")
     periods = _periods(entry, request, pos)
+    scale = _radius_scale(session, entry, request.radius_unit, request.centre, pos,
+                          request.radius_reference)
+    bounds = {k: None if getattr(request, k) is None else getattr(request, k) * scale["to_table"]
+              for k in ("r_min", "r_max", "z_min", "z_max")}
     searching = request.centre.mode == "shrinking_sphere"
     centre = _centre(session, entry, request.filters, request.centre, pos, mass, periods,
                      stop, _stages(progress, 0.0, 0.4 if searching else 0.0))
@@ -463,21 +563,26 @@ def _run_profile(session, entry, request: ParticleProfileRequest,
         _selection_chunks(entry, request.filters, read), pos_fields=pos, mass_field=mass,
         vel_fields=vel, columns=columns, centre=centre["centre"], periods=periods,
         centre_velocity_value=request.centre.velocity, axis=request.axis,
-        r_min=request.r_min, r_max=request.r_max, bins=request.bins,
-        geometry=request.geometry, z_min=request.z_min, z_max=request.z_max,
+        r_min=bounds["r_min"], r_max=bounds["r_max"], bins=request.bins,
+        geometry=request.geometry, z_min=bounds["z_min"], z_max=bounds["z_max"],
         mach_scale=mach,
         region_limit=_region_limit(request.filters, pos, centre["centre"], periods),
         stop=stop, progress=_stages(progress, 0.4 if searching else 0.0, 1.0))
     units, physical = _units(entry, pos, vel, mass, columns)
     provenance = _provenance(entry, request.filters, pos, vel, mass, periods)
+    scaled = _scaled_radii(profile, scale)
+    if scaled is not None:
+        profile["radius_axis"] = scaled
+        provenance["radius_unit"] = (f"r_min, r_max, z_min and z_max given in {scale['label']}: "
+                                     f"{scale['note']}")
     notes = _derived_notes(entry, set(columns) | ({pp.MACH_FIELD} if mach is not None else set()))
     if notes:
         provenance["derived_columns"] = notes
     if mach is not None:
         provenance["mach_radial"] = _mach_note(mach)
     if request.geometry == "axial":
-        cut = ("" if request.r_max is None else
-               f", particles within R < {request.r_max:.6g} of the axis")
+        cut = ("" if bounds["r_max"] is None else
+               f", particles within R < {bounds['r_max']:.6g} of the axis")
         provenance["binning"] = (f"{request.bins} linear slabs [z_lo, z_hi) in the signed "
                                  f"height along the axis, from {profile['z_min']:.6g} to "
                                  f"{profile['z_max']:.6g}{cut}")

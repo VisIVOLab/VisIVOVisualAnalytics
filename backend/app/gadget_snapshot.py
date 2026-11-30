@@ -2442,6 +2442,11 @@ class Component:
                  "n_h": "cm^-3 physical", "overdensity": "dimensionless",
                  "ne": "dimensionless", "nh": "dimensionless",
                  "metallicity": "dimensionless", "cold_fraction": "dimensionless",
+                 # The SFR block of Gadget-3, Gadget-4 and Arepo is in Msun/yr
+                 # whatever the code units; AGE is the formation scale factor
+                 # of a comoving run (and a code time otherwise).
+                 "sfr": "Msun/yr",
+                 **({"age": "scale factor at formation"} if comoving else {}),
                  "id": "dimensionless identifier", "most_bound_id": "dimensionless identifier",
                  "group_length": "particle count", "group_offset": "particle index",
                  **{f"grouplentype_{k}": "particle count" for k in range(NTYPES)},
@@ -2497,7 +2502,8 @@ class Component:
                  "overdensity": (1.0, "dimensionless"),
                  "ne": (1.0, "dimensionless"), "nh": (1.0, "dimensionless"),
                  "metallicity": (1.0, "dimensionless"),
-                 "cold_fraction": (1.0, "dimensionless")}
+                 "cold_fraction": (1.0, "dimensionless"),
+                 "sfr": (1.0, "Msun/yr")}
         table.update(self._hdf5_catalogue_extras(
             (units.length_cm / KPC_CM / hh * kms, "kpc km/s"), (kms, "km/s")))
         for n in self.names:
