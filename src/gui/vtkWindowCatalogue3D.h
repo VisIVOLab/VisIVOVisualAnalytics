@@ -663,6 +663,7 @@ private:
     /// How the last Object maps run framed the object (box and centre): a line of the saved
     /// figure and FITS headers. Kept by the window that runs the preset.
     QString m_objectMapsFraming;
+    quint64 m_objectMapsRun{ 0 };     ///< the Object maps run in progress (late replies check it)
     QJsonObject m_objectMapsCamera;   ///< the camera that run set: the framing holds while it does
     /// A centre search for the object's maps on its way (the backend reads the potential of
     /// the whole component): a second run replaces it.

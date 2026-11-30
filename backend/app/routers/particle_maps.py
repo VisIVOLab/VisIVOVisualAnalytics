@@ -105,11 +105,16 @@ def with_smoothing_lengths(req: ParticleMapsRequest, columns) -> ParticleMapsReq
     one and the request names no size: the maps of a snapshot's gas are an SPH
     reconstruction whatever the view that asked had set, not a Gaussian sized
     from the neighbours."""
-    from .particle_render import sph_length_column  # noqa: PLC0415
-    if req.radius_field:
+    from .particle_render import _SPH_LENGTHS, sph_length_column  # noqa: PLC0415
+    column = req.radius_field or sph_length_column(columns)
+    if not column:
         return req
-    column = sph_length_column(columns)
-    return req.model_copy(update={"radius_field": column}) if column else req
+    update = {"radius_field": column}
+    # A smoothing length is the SPH kernel's support radius: read as a Gaussian's
+    # width it would blur the map, so these maps never draw it with the Gaussian.
+    if column.lower() in _SPH_LENGTHS and req.kernel == "gauss":
+        update["kernel"] = "m4"
+    return req.model_copy(update=update)
 
 
 def _run_maps(task_id: str, entry: dict, req: ParticleMapsRequest, stop: threading.Event) -> dict:
@@ -214,6 +219,10 @@ async def create_particle_maps_task(request: ParticleMapsRequest, token: str = _
                              lambda task_id, stop: _run_maps(task_id, entry, request, stop))
 
 
+#: Rows of the component the centre search reads at a time.
+_CENTRE_CHUNK = 4_000_000
+
+
 def potential_minimum_near(table, around, radius: float) -> tuple[list[float] | None, int, str]:
     """``(centre, particles, reason)``: the position of the particle with the
     deepest potential among the table's particles within ``radius`` of
@@ -230,23 +239,36 @@ def potential_minimum_near(table, around, radius: float) -> tuple[list[float] | 
     axes = table.axes
     around = np.asarray(around, dtype=np.float64)
     periods = _axis_periods(table.columns, axes, None)
-    found = positions_within(table.columns, axes, np.arange(table.num_rows, dtype=np.int64),
-                             around - radius, around + radius, periods, extra=(column,))
-    if not len(found):
-        return None, 0, "No particle lies within the search radius."
-    # Distances across a box face too: the particles are as they are stored.
-    offset = found[:, :3] - around
-    for i, period in enumerate(periods):
-        if period:
-            offset[:, i] -= period * np.round(offset[:, i] / period)
-    inside = (np.einsum("ij,ij->i", offset, offset) <= radius * radius) & np.isfinite(found[:, 3])
-    if not inside.any():
+    # A chunk of rows at a time, keeping only the count and the deepest candidate: no
+    # array of the whole component's rows or of every particle near the object.
+    total = int(table.num_rows)
+    count, best, best_at, highest = 0, np.inf, None, -np.inf
+    for start in range(0, total, _CENTRE_CHUNK):
+        rows = np.arange(start, min(start + _CENTRE_CHUNK, total), dtype=np.int64)
+        found = positions_within(table.columns, axes, rows, around - radius, around + radius,
+                                 periods, extra=(column,))
+        if not len(found):
+            continue
+        # Distances across a box face too: the particles are as they are stored.
+        offset = found[:, :3] - around
+        for i, period in enumerate(periods):
+            if period:
+                offset[:, i] -= period * np.round(offset[:, i] / period)
+        inside = (np.einsum("ij,ij->i", offset, offset) <= radius * radius) \
+            & np.isfinite(found[:, 3])
+        if not inside.any():
+            continue
+        potential, offset = found[inside, 3], offset[inside]
+        count += len(potential)
+        highest = max(highest, float(potential.max()))
+        deepest = int(np.argmin(potential))
+        if potential[deepest] < best:
+            best, best_at = float(potential[deepest]), around + offset[deepest]
+    if not count:
         return None, 0, "No particle with a potential lies within the search radius."
-    found, offset = found[inside], offset[inside]
-    if not found[:, 3].max() > found[:, 3].min():
-        return None, int(inside.sum()), "The potential is the same everywhere near it."
-    deepest = int(np.argmin(found[:, 3]))
-    return [float(v) for v in around + offset[deepest]], int(inside.sum()), ""
+    if not highest > best:
+        return None, count, "The potential is the same everywhere near it."
+    return [float(v) for v in best_at], count, ""
 
 
 @router.post("/v1/particle_maps/centre", response_model=ObjectCentreResponse)

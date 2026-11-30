@@ -152,6 +152,19 @@ def test_a_table_with_smoothing_lengths_is_mapped_as_an_sph_reconstruction():
     assert router.with_smoothing_lengths(req, ["x", "y", "z"]).radius_field is None
 
 
+def test_a_smoothing_length_is_never_drawn_with_the_gaussian_kernel():
+    # HSML is the SPH support radius; as a Gaussian's width it would blur the map.
+    for named in (None, "hsml"):
+        out = router.with_smoothing_lengths(_request(radius_field=named, kernel="gauss"),
+                                            ["hsml"])
+        assert out.radius_field == "hsml" and out.kernel == "m4"
+    # A Wendland kernel asked for stays; another size column keeps the kernel it has.
+    assert router.with_smoothing_lengths(
+        _request(radius_field=None, kernel="wendland_c4"), ["hsml"]).kernel == "wendland_c4"
+    assert router.with_smoothing_lengths(
+        _request(radius_field="rho", kernel="gauss"), ["hsml"]).kernel == "gauss"
+
+
 def test_the_maps_use_every_particle_of_the_component_and_say_so(tmp_path):
     from astropy.io import fits
 
@@ -220,6 +233,16 @@ def test_the_centre_is_the_deepest_potential_near_the_centre_of_mass():
     centre, count, why = router.potential_minimum_near(_Table(**cols), [0.0, 0.0, 0.0], 60.0)
     assert why == "" and centre == pytest.approx(list(core))
     assert 0 < count < n
+    # Read in chunks (the deepest particle is in the first, a shallower one in each later
+    # chunk) the answer and the count are the same.
+    router_chunk = router._CENTRE_CHUNK
+    router._CENTRE_CHUNK = 300
+    try:
+        again, count_again, _ = router.potential_minimum_near(
+            _Table(**cols), [0.0, 0.0, 0.0], 60.0)
+    finally:
+        router._CENTRE_CHUNK = router_chunk
+    assert again == pytest.approx(list(core)) and count_again == count
 
 
 def test_a_table_without_potential_or_with_nothing_near_has_no_centre():

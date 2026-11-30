@@ -1593,8 +1593,11 @@ void vtkWindowCatalogue3D::configureObjectMaps(
     QString target;
     bool centreOfMass = false;
     const Catalogue3DEntry *entry = nullptr;
+    // One generation for the whole run: the camera's answer and the centre's both check it, so
+    // an earlier run's late reply neither starts a search nor reframes the panes.
+    const quint64 run = ++this->m_objectMapsRun;
     if (this->m_objectCentreReply)
-        this->m_objectCentreReply->abort();   // an earlier run's search must not reframe this one
+        this->m_objectCentreReply->abort();
     if (const vtkWindowCatalogue3D *subfind = this->subfindWindowInSession(&entry)) {
         const visivo::profiles::CentreChoice centre = subfind->centreChoiceOf(*entry);
         if (centre.hasTargetPosition())
@@ -1617,9 +1620,9 @@ void vtkWindowCatalogue3D::configureObjectMaps(
             : QJsonObject();
     vtkWindowCatalogue3D *source = reference ? reference : trio.first().data();
     QPointer<vtkWindowCatalogue3D> self(this);
-    source->viewCamera([self, trio, position, frame, target, search, kpc](
+    source->viewCamera([self, run, trio, position, frame, target, search, kpc](
                                const QJsonObject &camera, const QString &error) {
-        if (!self)
+        if (!self || self->m_objectMapsRun != run)
             return;
         const std::optional<visivo::framing::Camera> view =
                 visivo::framing::cameraFromJson(camera);
@@ -1631,11 +1634,11 @@ void vtkWindowCatalogue3D::configureObjectMaps(
             return;
         }
         // One camera, depth and size for the three maps: they are of the same region.
-        const auto frameOn = [self, trio, view = *view, frame, target](
+        const auto frameOn = [self, run, trio, view = *view, frame, target](
                                      const std::optional<std::array<double, 3>> &centre,
                                      const QString &centreNote) {
-            if (!self)
-                return;
+            if (!self || self->m_objectMapsRun != run)
+                return;   // a newer run began while the centre was searched for
             const visivo::framing::Camera framed =
                     pp::objectMapCamera(view, centre, frame.halfHeight);
             const QJsonObject json = visivo::framing::cameraToJson(framed);
