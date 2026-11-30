@@ -1636,7 +1636,7 @@ void vtkWindowCatalogue3D::configureObjectMaps(
         // One camera, depth and size for the three maps: they are of the same region.
         const auto frameOn = [self, run, trio, view = *view, frame, target](
                                      const std::optional<std::array<double, 3>> &centre,
-                                     const QString &centreNote) {
+                                     const QString &centreNote, const QString &shortNote) {
             if (!self || self->m_objectMapsRun != run)
                 return;   // a newer run began while the centre was searched for
             const visivo::framing::Camera framed =
@@ -1668,25 +1668,32 @@ void vtkWindowCatalogue3D::configureObjectMaps(
                     pane->m_rtView->refresh();
                 ++made;
             }
+            // The status bar shares its row with permanent widgets, so the line is short and
+            // the whole account (what the box is, where it is centred and why) is the tooltip.
             const QString size = frame.boxKpc > 0.0
-                    ? u"%1 kpc across and deep"_s.arg(QLocale().toString(frame.boxKpc, 'g', 4))
-                    : u"%1 deep"_s.arg(QLocale().toString(depth, 'g', 4));
+                    ? u"%1 kpc"_s.arg(QLocale().toString(frame.boxKpc, 'g', 4))
+                    : u"depth %1"_s.arg(QLocale().toString(depth, 'g', 4));
+            QString around = !shortNote.isEmpty() ? shortNote
+                    : !target.isEmpty()          ? target
+                                                 : u"what the view showed"_s;
             QString text = made == trio.size()
-                    ? u"Object maps: three projected maps on one framing, %1 (%2)."_s.arg(
-                              size, frame.text)
+                    ? u"Object maps: %1 around %2"_s.arg(size, around)
                     : u"Object maps: %1 of 3 panes could draw a map (the table is not open on "
                       u"the backend in the others)."_s.arg(made);
+            QString full = u"Three projected maps on one framing, %1 (%2)."_s.arg(
+                    frame.boxKpc > 0.0 ? size + u" across and deep"_s : size, frame.text);
             if (made > 0 && !centreNote.isEmpty())
-                text += u" Centred: %1."_s.arg(centreNote);
+                full += u" Centred: %1."_s.arg(centreNote);
             else if (made > 0 && !target.isEmpty())
-                text += u" Centred on %1."_s.arg(target);
+                full += u" Centred on %1."_s.arg(target);
             else if (made > 0)
-                text += u" Centred on what the view showed: select a SubFind group or subhalo "
+                full += u" Centred on what the view showed: select a SubFind group or subhalo "
                         u"and run it again to centre on that object."_s;
+            self->statusBar()->setToolTip(full);
             self->statusBar()->showMessage(text, 14000);
         };
         if (search.isEmpty()) {
-            frameOn(position, QString());
+            frameOn(position, QString(), QString());
             return;
         }
         self->statusBar()->showMessage(
@@ -1700,16 +1707,19 @@ void vtkWindowCatalogue3D::configureObjectMaps(
                                                      : answer.value(u"reason"_s).toString();
                 frameOn(position,
                         u"the catalogue's centre of mass (no potential minimum found%1)"_s.arg(
-                                why.isEmpty() ? QString() : u": "_s + why));
+                                why.isEmpty() ? QString() : u": "_s + why),
+                        u"the catalogue's centre (no potential minimum found)"_s);
                 return;
             }
             double away = 0.0;
             for (std::size_t i = 0; i < 3; ++i)
                 away += std::pow(((*found)[i] - (*position)[i]) * kpc, 2.0);
+            const QString distance = QLocale().toString(std::sqrt(away), 'g', 3);
             frameOn(found, u"the deepest gas potential within %1 kpc of the catalogue's centre "
                            u"of mass (%2 kpc from it)"_s
                                    .arg(QLocale().toString(pp::kObjectCentreSearchKpc, 'g', 4),
-                                        QLocale().toString(std::sqrt(away), 'g', 3)));
+                                        distance),
+                    u"the deepest gas potential (%1 kpc from the FoF centre)"_s.arg(distance));
         });
     });
 }

@@ -158,8 +158,11 @@ def _run_maps(task_id: str, entry: dict, req: ParticleMapsRequest, stop: threadi
                 cards["FRAMING"] = req.framing
             if spec.field:
                 cards["QUANTITY"] = spec.field
-            data = projected_fits(maps, units, camera, req.width, req.height, req.slab, cards)
             surface = spec.kind == "surface_density"
+            # A map's file opens on the map's own quantity: the temperature
+            # or entropy first, its weight (the density) in a SIGMA extension.
+            data = projected_fits(maps, units, camera, req.width, req.height, req.slab, cards,
+                                  primary="density" if surface else "mean")
             if surface:
                 # The mean plane of a density map holds nothing: a map's file
                 # is the map.

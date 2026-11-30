@@ -167,7 +167,8 @@ def frame_cards(h, units: dict, step_kpc: float | None) -> None:
 
 
 def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: int,
-                   slab: float | None, extra: dict[str, str | int | float] | None = None) -> bytes:
+                   slab: float | None, extra: dict[str, str | int | float] | None = None,
+                   primary: str = "density") -> bytes:
     """A projected map as FITS: the surface density in the primary HDU, the
     weighted mean in the ``MEAN`` extension, each in its unit, rows bottom
     up as FITS shows them, on a linear grid centred on the focal point:
@@ -175,7 +176,10 @@ def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: in
     any other table. ``camera`` in the table's coordinates; a perspective
     camera's map is drawn without perspective, as seen at its focal plane.
     ``extra``: provenance cards (keyword to text or number) written into both headers,
-    the maps of an object side by side say which snapshot and quantity."""
+    the maps of an object side by side say which snapshot and quantity.
+    ``primary="mean"`` puts the mean first and the density, which is its
+    weight, in a ``SIGMA`` extension: the file of a temperature map opens on
+    the temperature."""
     from astropy.io import fits  # noqa: PLC0415
     pos = np.asarray(camera.position, dtype=np.float64)
     fp = np.asarray(camera.focal_point, dtype=np.float64)
@@ -187,13 +191,15 @@ def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: in
     per_pixel = pixel_size(camera, height)
     kpc = units.get("kpc_per_unit")
     planes = physical_planes(maps, units, camera, height)
-    hdus = [fits.PrimaryHDU(np.ascontiguousarray(planes[0][::-1]).astype(np.float32)),
-            fits.ImageHDU(np.ascontiguousarray(planes[1][::-1]).astype(np.float32),
-                          name="MEAN")]
+    parts = [(planes[0], "SIGMA", units["density_unit"], "projected surface density"),
+             (planes[1], "MEAN", units["value_unit"], f"mean weighted by {units['weighting']}")]
+    if primary == "mean":
+        parts.reverse()
+    hdus = [fits.PrimaryHDU(np.ascontiguousarray(parts[0][0][::-1]).astype(np.float32)),
+            fits.ImageHDU(np.ascontiguousarray(parts[1][0][::-1]).astype(np.float32),
+                          name=parts[1][1])]
     vector = lambda v: " ".join(f"{x + 0.0:.6g}" for x in v)  # noqa: E731
-    for hdu, unit, what in ((hdus[0], units["density_unit"], "projected surface density"),
-                            (hdus[1], units["value_unit"],
-                             f"mean weighted by {units['weighting']}")):
+    for hdu, (_, _, unit, what) in zip(hdus, parts):
         h = hdu.header
         if unit in (RELATIVE, "none"):
             h["BUNIT"] = ("", f"{what}, {unit}")

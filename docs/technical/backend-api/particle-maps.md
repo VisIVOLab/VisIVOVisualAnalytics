@@ -69,9 +69,9 @@ task and its files, as for a render.
   line of sight, `DEPTH`, `WEIGHT`, `KERNEL`, `HSMLSRC`; see
   [Projected maps in physical units](particle-render.md#projected-maps-in-physical-units)),
   plus `OBJECT` (the label), `MAPKIND` and `QUANTITY`. A surface-density map is
-  one HDU. A weighted mean keeps the surface density in the primary HDU, so
-  the weights of the mean are at hand, and the quantity in the `MEAN`
-  extension.
+  one HDU. A weighted mean has the quantity itself in the primary HDU
+  (temperature in K, entropy in keV cm2, with its `BUNIT` and the provenance
+  cards) and the surface density that weights it in a `SIGMA` extension.
 - **Figure, PNG.** The maps in a row, each in its own colour map on a
   logarithmic scale from the 1st to the 99.9th percentile of its lit pixels,
   with a colour bar in the quantity's unit, `z` in the title for a

@@ -128,7 +128,9 @@ def test_three_maps_of_a_gas_halo_in_fits_and_a_figure(tmp_path):
                 if m["kind"] == "surface_density":
                     assert len(hdul) == 1 and head["BUNIT"] == "solMass kpc-2"
                 else:
-                    assert hdul["MEAN"].header["BUNIT"] == m["unit"]
+                    # The file opens on the map's own quantity; the weight follows.
+                    assert head["BUNIT"] == m["unit"] and "MEAN" not in hdul
+                    assert hdul["SIGMA"].header["BUNIT"] == "solMass kpc-2"
                     assert head["QUANTITY"] == m["field"]
         # One pixel size, one centre and one image size for the three.
         assert len(sizes) == 1
