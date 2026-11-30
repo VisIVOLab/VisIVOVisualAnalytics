@@ -61,6 +61,14 @@ public:
     using TargetSource = std::function<std::optional<visivo::profiles::CentreChoice>()>;
     void setCentreSources(PointSource pickedPoint, TargetSource subfindTarget);
 
+    /// The dialog of the "Phase Diagram (all gas)" preset (#594): opens on the
+    /// Phase diagram tab with the density choice and the preset button, titled
+    /// with @p snapshotName, and computes density against temperature of the
+    /// complete gas population. Call it once, after construction, with an
+    /// empty filter list, for a preset that is available.
+    void setGasPhasePreset(const visivo::profiles::GasPhasePreset &preset,
+                           const QString &snapshotName);
+
 private:
     enum class Kind { Histogram, Profile, Phase, Totals };
 
@@ -112,6 +120,20 @@ private:
     void plotProfile();
     void saveCsv();
     void savePng();
+    void savePdf();
+    void saveFits();
+    /// Draws the phase diagram on show (m_phase) with the options as they are
+    /// now: the contours follow their check box without a new run.
+    void drawPhase();
+    /// The gas preset's controls say the density chosen: axes, weight and
+    /// scales of the preset, and the run.
+    void applyGasPhasePreset();
+    /// The export the backend wrote with the run, streamed to a file the user
+    /// chose, on a worker (a remote backend takes a while).
+    void downloadExport(const QString &workspaceFilename, const QString &localPath);
+    /// The phase summary: the closure text, then @p extra (the last save).
+    void setPhaseSummary(const QString &extra = QString());
+    QString defaultFigureName(const QString &suffix) const;
     QLabel *summaryOf(Kind kind) const;
     QCustomPlot *plotOf(Kind kind) const;
 
@@ -161,6 +183,8 @@ private:
     QPointer<QPushButton> m_cancel;
     QPointer<QPushButton> m_saveCsv;
     QPointer<QPushButton> m_savePng;
+    QPointer<QPushButton> m_savePdf;
+    QPointer<QPushButton> m_saveFits;
 
     // Histogram
     QPointer<QComboBox> m_field;
@@ -191,6 +215,15 @@ private:
     QPointer<QComboBox> m_phaseX, m_phaseY, m_phaseWeight;
     QPointer<QCheckBox> m_phaseXLog, m_phaseYLog;
     QPointer<QSpinBox> m_phaseXBins, m_phaseYBins;
+    QPointer<QCheckBox> m_phaseContours;   ///< draw the mass-fraction contours
+    QPointer<QCheckBox> m_phaseExport;     ///< the backend also writes FITS and CSV
+    /// The gas preset (#594): present only in its dialog.
+    QPointer<QWidget> m_gasRow;
+    QPointer<QLabel> m_gasLabel;
+    QPointer<QComboBox> m_gasDensity;
+    QPointer<QPushButton> m_gasApply;
+    QString m_snapshotName;
+    QString m_phaseClosure;   ///< the summary's closure text, for setPhaseSummary()
     QPointer<QLabel> m_phaseSummary;
     QPointer<QCustomPlot> m_phasePlot;
 

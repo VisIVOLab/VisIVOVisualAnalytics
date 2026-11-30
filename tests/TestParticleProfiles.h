@@ -25,6 +25,10 @@ private slots:
     void theGeometryGoesInTheBodyWithItsSlab();
     void cylindricalAndAxialAnswersAreParsed();
     void theTotalsRunAsATaskWithReasonsForMissingValues();
+    void theGasPresetRequestIsTheOneThePhaseRouteDocuments();
+    void aPhaseAnswerCarriesContoursUnitsAndExports();
+    void theGasPresetIsOfferedForGasOnly();
+    void aContourOutlinesTheBinsAtOrAboveItsLevel();
 };
 
 #endif

@@ -1203,6 +1203,30 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                 dialog->raise();
                 dialog->activateWindow();
             });
+            // Density against temperature of every gas particle of the snapshot (#594): read
+            // from the files on the backend, whatever rows this window holds.
+            auto *actionGasPhase = toolsMenu->addAction(u"Phase Diagram (all gas)…"_s);
+            const visivo::profiles::GasPhasePreset gasPreset =
+                    visivo::profiles::gasPhasePreset(this->m_tableFormat, this->m_componentMetadata);
+            const bool gasPhaseReady = gasPreset.available && !this->remoteDatasetId.isEmpty();
+            actionGasPhase->setEnabled(gasPhaseReady);
+            actionGasPhase->setToolTip(
+                    gasPhaseReady
+                            ? u"Density (n_H, or the overdensity) against temperature of all the "
+                              u"gas of this snapshot, weighted by mass, with mass-fraction "
+                              u"contours; exports PNG, PDF, FITS and CSV."_s
+                            : gasPreset.available ? u"Needs the table opened on the backend."_s
+                                                  : gasPreset.unavailableReason);
+            QObject::connect(actionGasPhase, &QAction::triggered, this, [this, gasPreset]() {
+                // No filters and no follower of this window's: all the gas.
+                auto *dialog = new SimulationDiagnosticsDialog(
+                        this->backendUrl, this->backendToken, this->remoteSessionId,
+                        this->remoteDatasetId, this->numericColumns(), {}, this);
+                dialog->setGasPhasePreset(gasPreset, this->shownName());
+                dialog->show();
+                dialog->raise();
+                dialog->activateWindow();
+            });
             auto *actionParticles = toolsMenu->addAction(u"Treat Rows as Simulation Particles"_s);
             actionParticles->setCheckable(true);
             actionParticles->setChecked(this->m_pointTable);

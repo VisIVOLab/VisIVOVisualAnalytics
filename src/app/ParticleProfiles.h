@@ -11,10 +11,12 @@
 // Header-only and free of widgets so the unit tests reach it.
 
 #include <QHash>
+#include <QMultiHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QPointF>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -505,6 +507,14 @@ struct PhaseRequest
     PhaseAxis x, y;
     QString weightField;   ///< empty: counts
     std::optional<CentreChoice> centre;
+    /// Fractions of the binned weight the backend outlines, each with the
+    /// faintest bin that holds it (diagram.contours); empty for none.
+    QVector<double> contourFractions{ 0.5, 0.9, 0.99 };
+    /// "fits" and/or "csv": the backend writes the histogram into the
+    /// Workspace Exports in the same pass (#594), named @p exportBasename
+    /// (empty: its default name).
+    QStringList exportFormats;
+    QString exportBasename;
 };
 
 /// "radius" and "radial_velocity" are measured from a centre.
@@ -535,7 +545,38 @@ inline void addPhaseFields(QJsonObject &body, const PhaseRequest &req)
     body.insert(QStringLiteral("weight_field"), req.weightField);
     if (req.centre && (needsCentre(req.x.field) || needsCentre(req.y.field)))
         body.insert(QStringLiteral("centre"), centreJson(*req.centre));
+    QJsonArray fractions;
+    for (const double f : req.contourFractions)
+        fractions.append(f);
+    body.insert(QStringLiteral("contour_fractions"), fractions);
+    if (!req.exportFormats.isEmpty()) {
+        body.insert(QStringLiteral("export_formats"),
+                    QJsonArray::fromStringList(req.exportFormats));
+        if (!req.exportBasename.trimmed().isEmpty())
+            body.insert(QStringLiteral("export_basename"), req.exportBasename.trimmed());
+    }
 }
+
+/// One contour of a phase diagram: the smallest set of bins holding
+/// @p fraction of the binned weight. @p level is the weight of its faintest
+/// bin, in the unit of the diagram's weights; ties are taken together, so
+/// enclosedFraction >= fraction.
+struct PhaseContour
+{
+    double fraction{ 0.0 };
+    double level{ 0.0 };
+    qint64 bins{ 0 };
+    double enclosedWeight{ 0.0 };
+    double enclosedFraction{ 0.0 };
+};
+
+/// A file the backend wrote into the Workspace Exports with the run.
+struct PhaseExport
+{
+    QString format;     ///< "fits" or "csv"
+    QString filename;   ///< its name in the Workspace Exports (what downloadExport takes)
+    qint64 size{ 0 };
+};
 
 struct PhaseResult
 {
@@ -551,6 +592,21 @@ struct PhaseResult
     qint64 invalidWeightRows{ 0 };
     QString xUnit, yUnit, weightUnit;
     QJsonObject centreObject, units, provenance;
+    QVector<PhaseContour> contours;
+    /// units.weight_physical: the factor from the stored weights to
+    /// @p weightPhysicalUnit (M_sun for a mass); 1 and empty without one.
+    double weightFactor{ 1.0 };
+    QString weightPhysicalUnit;
+    QVector<PhaseExport> exports;
+
+    /// The export written in @p format, if the run asked for it.
+    const PhaseExport *exportOf(const QString &format) const
+    {
+        for (const PhaseExport &e : exports)
+            if (e.format == format)
+                return &e;
+        return nullptr;
+    }
 };
 
 inline PhaseResult parsePhase(const QJsonObject &object)
@@ -584,6 +640,32 @@ inline PhaseResult parsePhase(const QJsonObject &object)
     out.yUnit = out.units.value(QStringLiteral("y")).toString();
     out.weightUnit = out.units.value(QStringLiteral("weight")).toString();
     out.provenance = object.value(QStringLiteral("provenance")).toObject();
+    for (const QJsonValue &v : d.value(QStringLiteral("contours")).toArray()) {
+        const QJsonObject c = v.toObject();
+        PhaseContour contour;
+        contour.fraction = c.value(QStringLiteral("fraction")).toDouble(kNaN);
+        contour.level = c.value(QStringLiteral("level")).toDouble(kNaN);
+        contour.bins = static_cast<qint64>(c.value(QStringLiteral("bins")).toDouble(0));
+        contour.enclosedWeight = c.value(QStringLiteral("enclosed_weight")).toDouble(kNaN);
+        contour.enclosedFraction = c.value(QStringLiteral("enclosed_fraction")).toDouble(kNaN);
+        if (std::isfinite(contour.fraction) && std::isfinite(contour.level))
+            out.contours.append(contour);
+    }
+    // weight_physical is null without a mass weight; a factor that is not
+    // positive is no factor.
+    const QJsonObject physical = out.units.value(QStringLiteral("weight_physical")).toObject();
+    const double factor = physical.value(QStringLiteral("factor")).toDouble(kNaN);
+    if (std::isfinite(factor) && factor > 0.0) {
+        out.weightFactor = factor;
+        out.weightPhysicalUnit = physical.value(QStringLiteral("unit")).toString();
+    }
+    for (const QJsonValue &v : object.value(QStringLiteral("exports")).toArray()) {
+        const QJsonObject e = v.toObject();
+        const QString name = e.value(QStringLiteral("workspace_filename")).toString();
+        if (!name.isEmpty())
+            out.exports.append({ e.value(QStringLiteral("format")).toString(), name,
+                                 static_cast<qint64>(e.value(QStringLiteral("size")).toDouble(0)) });
+    }
     if (out.valid) {
         const qsizetype nx = out.xEdges.size() - 1;
         const qsizetype ny = out.yEdges.size() - 1;
@@ -611,13 +693,17 @@ inline QString closureText(const PhaseResult &r, bool weighted)
                            .arg(r.outsideRows)
                            .arg(r.droppedRows);
     if (weighted) {
+        // In the physical unit when the backend gives the factor, as the figure shows it.
+        const bool physical = !r.weightPhysicalUnit.isEmpty();
+        const double f = physical ? r.weightFactor : 1.0;
         text += QStringLiteral(". Weight %1: %2 binned, %3 outside, %4 dropped")
-                        .arg(r.selectedWeight, 0, 'g', 6)
-                        .arg(r.binnedWeight, 0, 'g', 6)
-                        .arg(r.outsideWeight, 0, 'g', 6)
-                        .arg(r.droppedWeight, 0, 'g', 6);
-        if (!r.weightUnit.isEmpty())
-            text += QStringLiteral(" [%1]").arg(r.weightUnit);
+                        .arg(r.selectedWeight * f, 0, 'g', 6)
+                        .arg(r.binnedWeight * f, 0, 'g', 6)
+                        .arg(r.outsideWeight * f, 0, 'g', 6)
+                        .arg(r.droppedWeight * f, 0, 'g', 6);
+        const QString unit = physical ? r.weightPhysicalUnit : r.weightUnit;
+        if (!unit.isEmpty())
+            text += QStringLiteral(" [%1]").arg(unit);
     }
     if (r.invalidWeightRows > 0)
         text += QStringLiteral(". %L1 rows have an invalid weight and carry none")
@@ -648,6 +734,237 @@ inline QString phaseCsv(const PhaseResult &r, bool weighted)
                            .join(QLatin1Char(','))
                     + QLatin1Char('\n');
     return out;
+}
+
+// ── Phase diagram of all the gas in a snapshot (#594) ────────────────────────
+
+/// What a snapshot's component offers for the one-click gas phase diagram
+/// (density against temperature, mass-weighted, both axes logarithmic).
+struct GasPhasePreset
+{
+    bool available{ false };
+    /// Why the preset is not offered (empty when it is).
+    QString unavailableReason;
+    /// overdensity is a choice only when the gas component lists it (the
+    /// snapshot states Omega_b and the run is comoving).
+    bool overdensityAvailable{ false };
+    QString overdensityReason;
+};
+
+/// Decides the preset from the format the backend read and its description
+/// of the component (BackendCatalogueInfo::component): the particles of type
+/// 0 of a Gadget snapshot, with n_h, temperature and mass among its columns.
+inline GasPhasePreset gasPhasePreset(const QString &format, const QJsonObject &component)
+{
+    GasPhasePreset preset;
+    const QString gasOnly = QStringLiteral("The phase diagram of all the gas is for the gas "
+                                           "(type 0) of a Gadget snapshot.");
+    if (format != QLatin1String("gadget") || component.isEmpty()
+        || component.value(QStringLiteral("type")).toInt(-1) != 0
+        || component.value(QStringLiteral("catalogue_kind")).toString()
+                != QLatin1String("particles")) {
+        preset.unavailableReason = gasOnly;
+        return preset;
+    }
+    const QJsonObject derived = component.value(QStringLiteral("derived")).toObject();
+    const QJsonArray columns = component.value(QStringLiteral("columns")).toArray();
+    const bool hasMass = columns.contains(QStringLiteral("mass"));
+    QStringList missing;
+    if (!derived.contains(QStringLiteral("n_h")))
+        missing << QStringLiteral("density (the Density block, for n_H)");
+    if (!derived.contains(QStringLiteral("temperature")))
+        missing << QStringLiteral("temperature (the InternalEnergy block)");
+    if (!hasMass)
+        missing << QStringLiteral("mass");
+    if (!missing.isEmpty()) {
+        preset.unavailableReason = QStringLiteral("This gas component has no %1.")
+                                           .arg(missing.join(QStringLiteral(", ")));
+        return preset;
+    }
+    preset.available = true;
+    preset.overdensityAvailable = derived.contains(QStringLiteral("overdensity"));
+    if (!preset.overdensityAvailable)
+        preset.overdensityReason =
+                QStringLiteral("The snapshot does not state the baryon density parameter "
+                               "(OmegaBaryon) of a comoving run, so ρ / ⟨ρ_b⟩ is not defined; "
+                               "n_H is.");
+    return preset;
+}
+
+/// The request of the preset: x = n_h (or overdensity) and y = temperature,
+/// both logarithmic, weighted by mass, over every gas particle.
+inline PhaseRequest gasPhaseRequest(const QString &datasetId, bool overdensity)
+{
+    PhaseRequest req;
+    req.datasetId = datasetId;
+    req.x = { overdensity ? QStringLiteral("overdensity") : QStringLiteral("n_h"), true, 64 };
+    req.y = { QStringLiteral("temperature"), true, 64 };
+    req.weightField = QStringLiteral("mass");
+    return req;
+}
+
+/// A unit as the axis shows it: cm^-3 as cm⁻³, Msun as M☉, and the backend's
+/// "physical" qualifier set apart; a pure ratio has none.
+inline QString unitDisplay(const QString &unit)
+{
+    QString u = unit.trimmed();
+    if (u == QLatin1String("dimensionless"))
+        return QString();
+    if (u.endsWith(QLatin1String(" physical")))
+        u = u.left(u.size() - 9) + QStringLiteral(", physical");
+    u.replace(QStringLiteral("^-3"), QStringLiteral("⁻³"));
+    u.replace(QStringLiteral("^-2"), QStringLiteral("⁻²"));
+    u.replace(QStringLiteral("^-1"), QStringLiteral("⁻¹"));
+    u.replace(QStringLiteral("^3"), QStringLiteral("³"));
+    u.replace(QStringLiteral("^2"), QStringLiteral("²"));
+    u.replace(QStringLiteral("Msun"), QStringLiteral("M☉"));
+    return u;
+}
+
+/// The name an axis field is shown under: n_H and T for the gas preset, the
+/// field's own name for any other.
+inline QString phaseFieldLabel(const QString &field)
+{
+    if (field == QLatin1String("n_h"))
+        return QStringLiteral("n_H");
+    if (field == QLatin1String("overdensity"))
+        return QStringLiteral("ρ / ⟨ρ_b⟩");
+    if (field == QLatin1String("temperature"))
+        return QStringLiteral("temperature");
+    return field;
+}
+
+/// "n_H [cm⁻³, physical]" for a field and the unit the backend states.
+inline QString phaseAxisTitle(const QString &field, const QString &unit)
+{
+    const QString u = unitDisplay(unit);
+    const QString name = phaseFieldLabel(field);
+    return u.isEmpty() ? name : QStringLiteral("%1 [%2]").arg(name, u);
+}
+
+/// The colour bar's title: the weight (or the count) per bin, in the
+/// physical unit when the backend gives the factor to it.
+inline QString colourBarTitle(const PhaseResult &r, const QString &weightField)
+{
+    if (weightField.isEmpty())
+        return QStringLiteral("log10 particle count per bin");
+    const QString unit = unitDisplay(r.weightPhysicalUnit.isEmpty() ? r.weightUnit
+                                                                    : r.weightPhysicalUnit);
+    return QStringLiteral("log10 Σ %1 per bin%2")
+            .arg(weightField, unit.isEmpty() ? QString() : QStringLiteral(" [%1]").arg(unit));
+}
+
+/// Where h and a, which turn the stored comoving values to physical ones,
+/// are named for the figure: "physical units, h = 0.6774, a = 0.25 (z = 3);
+/// X_H = 0.76, Ω_b = 0.0486". Empty without conversions in the provenance
+/// (a diagram of columns that need none).
+inline QString conversionNote(const QJsonObject &provenance)
+{
+    const QJsonObject conv = provenance.value(QStringLiteral("conversions")).toObject();
+    const auto number = [&conv](const char *key) {
+        const QJsonValue v = conv.value(QLatin1String(key));
+        return v.isDouble() ? QStringLiteral("%1").arg(v.toDouble(), 0, 'g', 5) : QString();
+    };
+    QStringList head, tail;
+    if (const QString h = number("hubble_param"); !h.isEmpty())
+        head << QStringLiteral("h = %1").arg(h);
+    if (const QString a = number("scale_factor"); !a.isEmpty()) {
+        const QString z = number("redshift");
+        head << (z.isEmpty() ? QStringLiteral("a = %1").arg(a)
+                             : QStringLiteral("a = %1 (z = %2)").arg(a, z));
+    }
+    if (const QString xh = number("hydrogen_mass_fraction"); !xh.isEmpty())
+        tail << QStringLiteral("X_H = %1").arg(xh);
+    if (const QString ob = number("omega_baryon"); !ob.isEmpty())
+        tail << QStringLiteral("Ω_b = %1").arg(ob);
+    if (head.isEmpty() && tail.isEmpty())
+        return QString();
+    QString text = QStringLiteral("physical units");
+    if (!head.isEmpty())
+        text += QStringLiteral(", ") + head.join(QStringLiteral(", "));
+    if (!tail.isEmpty())
+        text += QStringLiteral("; ") + tail.join(QStringLiteral(", "));
+    return text;
+}
+
+/// "50 % of the mass" for a contour of a map weighted by @p weightField
+/// ("50 % of Σ temperature" for any other weight).
+inline QString contourLabel(const PhaseContour &c, const QString &weightField)
+{
+    return QStringLiteral("%1 % of %2")
+            .arg(c.fraction * 100.0, 0, 'g', 4)
+            .arg(weightField == QLatin1String("mass") ? QStringLiteral("the mass")
+                                                      : QStringLiteral("Σ ") + weightField);
+}
+
+/// The outline of the bins holding at least @p level, as closed paths of bin
+/// corners: (i, j) is the lower corner of bin [i][j], so a corner maps to an
+/// edge value by x_edges[i], y_edges[j]. Exactly the set the backend counts
+/// (a bin on the level is inside), drawn on the bin boundaries.
+inline QVector<QVector<QPointF>> contourPaths(const QVector<QVector<double>> &weights,
+                                              double level)
+{
+    QVector<QVector<QPointF>> paths;
+    const qsizetype nx = weights.size();
+    if (nx == 0 || !std::isfinite(level) || !(level > 0.0))
+        return paths;
+    const qsizetype ny = weights[0].size();
+    const auto inside = [&](qsizetype i, qsizetype j) {
+        return i >= 0 && i < nx && j >= 0 && j < ny && j < weights[i].size()
+                && weights[i][j] >= level;
+    };
+    struct Edge
+    {
+        qint64 from, to;
+        bool used;
+    };
+    const qint64 stride = ny + 1;
+    const auto vertex = [stride](qsizetype i, qsizetype j) { return qint64(i) * stride + j; };
+    // Directed so the enclosed bin is on the left: every outline is followed
+    // the same way round, and two outlines touching at a corner stay apart.
+    QVector<Edge> edges;
+    QMultiHash<qint64, int> startingAt;
+    const auto add = [&](qsizetype i0, qsizetype j0, qsizetype i1, qsizetype j1) {
+        startingAt.insert(vertex(i0, j0), int(edges.size()));
+        edges.append({ vertex(i0, j0), vertex(i1, j1), false });
+    };
+    for (qsizetype i = 0; i < nx; ++i)
+        for (qsizetype j = 0; j < ny; ++j) {
+            if (!inside(i, j))
+                continue;
+            if (!inside(i, j - 1))
+                add(i, j, i + 1, j);
+            if (!inside(i + 1, j))
+                add(i + 1, j, i + 1, j + 1);
+            if (!inside(i, j + 1))
+                add(i + 1, j + 1, i, j + 1);
+            if (!inside(i - 1, j))
+                add(i, j + 1, i, j);
+        }
+    const auto corner = [stride](qint64 v) { return QPointF(double(v / stride), double(v % stride)); };
+    for (int first = 0; first < edges.size(); ++first) {
+        if (edges[first].used)
+            continue;
+        QVector<QPointF> path{ corner(edges[first].from) };
+        int current = first;
+        while (true) {
+            edges[current].used = true;
+            path.append(corner(edges[current].to));
+            if (edges[current].to == edges[first].from)
+                break;
+            int next = -1;
+            for (const int candidate : startingAt.values(edges[current].to))
+                if (!edges[candidate].used) {
+                    next = candidate;
+                    break;
+                }
+            if (next < 0)
+                break;
+            current = next;
+        }
+        paths.append(path);
+    }
+    return paths;
 }
 
 // ── Physical totals ──────────────────────────────────────────────────────────

@@ -51,6 +51,7 @@
 #include "app/RecentReopen.h"
 #include "VLKBInventoryTree.h"
 #include "SkavaSearchPanel.h"
+#include "SimulationDiagnosticsDialog.h"
 #include "../skava/SkavaClient.h"
 #include "../skava/BackendRouting.h"
 #include "../Settings.h"
@@ -263,6 +264,23 @@ QString pathFromFileUrl(const QString &url)
 
 }  // namespace
 
+namespace {
+
+/// True for an entry recorded on another backend than this window's (the rule
+/// reopenDataset() states): its path means nothing here.
+bool recentIsOnAnotherBackend(const RecentDataset &dataset)
+{
+    if (dataset.source == u"skava"_s || !dataset.backendKnown)
+        return false;
+    const Settings::SessionBackend *session = Settings::sessionBackend();
+    return dataset.backend.isEmpty()   ? session != nullptr
+            : dataset.backendIsCluster ? !session || !session->ownsClusterJob
+                                                 || session->name != dataset.backend
+                                       : !session || session->ownsClusterJob;
+}
+
+}  // namespace
+
 void MainWindow::reopenOnItsBackend(const RecentDataset &dataset)
 {
     const Settings::SessionBackend *session = Settings::sessionBackend();
@@ -324,17 +342,9 @@ void MainWindow::reopenDataset(const RecentDataset &datasetRef)
     // by default it is host:port, and a tunnel's port changes from run to run.
     // A cluster window and a --backend one are never each other's, whatever
     // their names.
-    if (dataset.source != u"skava"_s && dataset.backendKnown) {
-        const Settings::SessionBackend *session = Settings::sessionBackend();
-        const bool elsewhere =
-                dataset.backend.isEmpty()   ? session != nullptr
-                : dataset.backendIsCluster  ? !session || !session->ownsClusterJob
-                                                      || session->name != dataset.backend
-                                            : !session || session->ownsClusterJob;
-        if (elsewhere) {
-            this->reopenOnItsBackend(dataset);
-            return;
-        }
+    if (recentIsOnAnotherBackend(dataset)) {
+        this->reopenOnItsBackend(dataset);
+        return;
     }
     // ── SKAVA-origin entries route through discovery on reopen ──
     // Re-querying SKAVA (rather than reusing the stale local path) lets
@@ -469,6 +479,61 @@ void MainWindow::reopenDataset(const RecentDataset &datasetRef)
     }
 }
 
+
+void MainWindow::showGasPhaseDiagram(const RecentDataset &datasetRef)
+{
+    // A copy: the Recent row that owns the reference can be rebuilt while the backend answers.
+    const RecentDataset dataset = datasetRef;
+    const QString title = u"Phase diagram of all gas"_s;
+    if (recentIsOnAnotherBackend(dataset)) {
+        // Its path means nothing on this backend; reopenOnItsBackend() would reopen the
+        // particles, not the diagram.
+        const Settings::SessionBackend *session = Settings::sessionBackend();
+        QMessageBox::information(
+                this, title,
+                u"%1 was opened on %2, and this window runs on %3. Use ρ–T from a VisIVO "
+                u"window on that backend."_s.arg(
+                        dataset.displayName,
+                        dataset.backend.isEmpty() ? u"the local backend"_s : dataset.backend,
+                        session ? session->name : u"the local backend"_s));
+        return;
+    }
+    const QString url = this->settings->getBackendUrl();
+    const QString token = this->settings->getBackendToken();
+    const QString path = dataset.id;
+    // The backend registers the gas where it is in the snapshot's files: no
+    // particle is read here, and no 3-D window is built.
+    runWithProgress<BackendCatalogueInfo>(
+            this, title, u"Reading %1 on the backend…"_s.arg(dataset.displayName),
+            [url, token, path]() {
+                BackendClient client(url, token);
+                return client.openCatalogue(path, visivo::catalogueFormatForPath(path));
+            },
+            [this, dataset, title, url, token](const BackendCatalogueInfo &info) {
+                if (!info.valid) {
+                    QMessageBox::warning(this, title,
+                                         u"%1 could not be opened: %2"_s.arg(
+                                                 dataset.displayName, info.error));
+                    return;
+                }
+                const visivo::profiles::GasPhasePreset preset =
+                        visivo::profiles::gasPhasePreset(info.format, info.component);
+                if (!preset.available) {
+                    QMessageBox::information(this, title, preset.unavailableReason);
+                    return;
+                }
+                QStringList numeric;
+                for (const BackendCatalogueFieldInfo &field : info.fields)
+                    if (field.type != u"string"_s)
+                        numeric << field.name;
+                auto *dialog = new SimulationDiagnosticsDialog(url, token, info.sessionId,
+                                                               info.datasetId, numeric, {}, this);
+                dialog->setGasPhasePreset(preset, dataset.displayName);
+                dialog->show();
+                dialog->raise();
+                dialog->activateWindow();
+            });
+}
 
 void MainWindow::offerToForgetMissingRecent(const RecentDataset &dataset, const QString &where)
 {
