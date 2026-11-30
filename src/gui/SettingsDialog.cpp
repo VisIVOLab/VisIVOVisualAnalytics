@@ -80,6 +80,16 @@ SettingsDialog::SettingsDialog(Settings *settings, AuthWrapper *auth, QWidget *p
             field->setToolTip(why);
         }
     }
+    if (!Settings::sessionBackend() && !Settings::localBackendForRun().isEmpty()) {
+        const QString why = u"This window was opened on this computer's own backend "
+                            u"(--local-backend) because the saved backend address is not "
+                            u"this computer. The saved address is unchanged and is used "
+                            u"again when VisIVO is started without --local-backend."_s;
+        for (QLineEdit *field : { ui->lineBackendUrl, ui->lineBackendToken }) {
+            field->setReadOnly(true);
+            field->setToolTip(why);
+        }
+    }
     QObject::connect(ui->btnBackendTokenCopy, &QToolButton::clicked, this, [this]() {
         const QString token = ui->lineBackendToken->text().trimmed();
         if (!token.isEmpty()) {

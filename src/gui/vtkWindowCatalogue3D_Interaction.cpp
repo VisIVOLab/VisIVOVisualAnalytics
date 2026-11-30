@@ -946,7 +946,8 @@ std::optional<std::array<double, 3>> vtkWindowCatalogue3D::selectedPosition() co
     return position;
 }
 
-std::optional<visivo::profiles::CentreChoice> vtkWindowCatalogue3D::subfindTargetInSession() const
+const vtkWindowCatalogue3D *vtkWindowCatalogue3D::subfindWindowInSession(
+        const Catalogue3DEntry **picked) const
 {
     // The target must be open in the same backend session: the profile
     // route looks its row up there.
@@ -963,19 +964,47 @@ std::optional<visivo::profiles::CentreChoice> vtkWindowCatalogue3D::subfindTarge
         const Catalogue3DEntry &entry = window->entries[static_cast<std::size_t>(idx)];
         if (entry.sourceRow < 0)
             continue;
-        visivo::profiles::CentreChoice target;
-        target.mode = visivo::profiles::CentreMode::Target;
-        target.targetDatasetId = window->remoteDatasetId;
-        target.targetRow = entry.sourceRow;
-        namespace cp = Catalogue3DParser::detail;
-        const QString name = cp::fieldString(entry, window->schema,
-                                             cp::detectedNameField(window->schema));
-        target.label = u"%1 (row %2 of %3)"_s.arg(name.isEmpty() ? u"target"_s : name)
-                               .arg(entry.sourceRow)
-                               .arg(window->shownName());
-        return target;
+        if (picked)
+            *picked = &entry;
+        return window;
     }
-    return std::nullopt;
+    return nullptr;
+}
+
+std::optional<visivo::profiles::CentreChoice> vtkWindowCatalogue3D::subfindTargetInSession() const
+{
+    const Catalogue3DEntry *entry = nullptr;
+    const vtkWindowCatalogue3D *window = this->subfindWindowInSession(&entry);
+    if (!window)
+        return std::nullopt;
+    visivo::profiles::CentreChoice target;
+    target.mode = visivo::profiles::CentreMode::Target;
+    target.targetDatasetId = window->remoteDatasetId;
+    target.targetRow = entry->sourceRow;
+    namespace cp = Catalogue3DParser::detail;
+    const QString name = cp::fieldString(*entry, window->schema,
+                                         cp::detectedNameField(window->schema));
+    target.label = u"%1 (row %2 of %3)"_s.arg(name.isEmpty() ? u"target"_s : name)
+                           .arg(entry->sourceRow)
+                           .arg(window->shownName());
+    return target;
+}
+
+std::optional<visivo::crop::Object> vtkWindowCatalogue3D::subfindObjectInSession() const
+{
+    const Catalogue3DEntry *entry = nullptr;
+    const vtkWindowCatalogue3D *window = this->subfindWindowInSession(&entry);
+    if (!window)
+        return std::nullopt;
+    visivo::crop::Object object;
+    // A group catalogue lists groups and subhaloes in separate components.
+    object.kind = window->m_componentMetadata.value(u"object_kind"_s).toString() == u"group"_s
+            ? u"group"_s : u"subhalo"_s;
+    object.index = static_cast<int>(entry->sourceRow);
+    // The catalogue the object is in focus in, not one the backend would guess.
+    object.catalogue = visivo::datasetFilePath(window->filepath);
+    object.label = u"%1 %2 of %3"_s.arg(object.kind).arg(entry->sourceRow).arg(window->shownName());
+    return object;
 }
 
 void vtkWindowCatalogue3D::centerOnSource(int idx, double zoomFactor)

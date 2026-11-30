@@ -5,6 +5,7 @@
 #include "BusyStatus.h"
 #include "VbtByteOrderPrompt.h"
 #include "app/DatasetName.h"
+#include "app/SnapshotState.h"
 #include "app/DatasetUsers.h"
 #include "app/ProductRegistry.h"
 #include <QDateTime>
@@ -354,6 +355,7 @@ static std::optional<BackendTabularFilter> showSpatialFilterDialog(
 // ─────────────────────────────────────────────────────────────────────────────
 
 bool vtkWindowCatalogue3D::s_openingStep = false;
+int vtkWindowCatalogue3D::s_snapshotPollSeconds = 60;
 
 vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QString &backendUrl,
                                            const QString &backendToken, const QStringList &paths,
@@ -773,7 +775,11 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         if (!this->m_openedByStep) {
             // The opener's busy indicator is not up behind the box (#159).
             const visivo::BusyPause box;
-            QMessageBox::critical(this, u"Catalogue Error"_s, opened.error);
+            // A run still writing the snapshot (#601) is no error to report.
+            if (visivo::snapshot::isBeingWrittenMessage(opened.error))
+                QMessageBox::information(this, u"Snapshot still being written"_s, opened.error);
+            else
+                QMessageBox::critical(this, u"Catalogue Error"_s, opened.error);
         }
         ui->labelStatus->setText(u"Load error: "_s + opened.error);
     } else {
@@ -1278,6 +1284,25 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             QObject::connect(toolsMenu, &QMenu::aboutToShow, actionSmooth, refreshSmooth);
             QObject::connect(actionSmooth, &QAction::triggered, this,
                              &vtkWindowCatalogue3D::openSmoothDialog);
+            // The particles of a region or of the SubFind object in focus, cut out of a
+            // snapshot on the backend next to the simulation and brought to this computer
+            // (issue #601). Clickable when unavailable, as the entry above, with the reason.
+            auto *actionCrop = toolsMenu->addAction(u"Copy Region to This Computer…"_s);
+            const auto refreshCrop = [this, actionCrop]() {
+                const QString why = this->cropUnavailableReason();
+                actionCrop->setToolTip(
+                        why.isEmpty()
+                                ? u"Copy the particles inside the box or sphere regions applied "
+                                  u"here, or of the SubFind object selected, from the backend's "
+                                  u"machine to this computer as a Gadget HDF5 file with the same "
+                                  u"units, and open it here."_s
+                                : u"Not available here: "_s + why);
+                actionCrop->setStatusTip(why);
+            };
+            refreshCrop();
+            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionCrop, refreshCrop);
+            QObject::connect(actionCrop, &QAction::triggered, this,
+                             &vtkWindowCatalogue3D::openCropDialog);
             auto *actionParticles = toolsMenu->addAction(u"Treat Rows as Simulation Particles"_s);
             actionParticles->setCheckable(true);
             actionParticles->setChecked(this->m_pointTable);

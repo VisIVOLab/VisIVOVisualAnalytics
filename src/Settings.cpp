@@ -293,10 +293,30 @@ const Settings::SessionBackend *Settings::sessionBackend()
     return slot ? &*slot : nullptr;
 }
 
+namespace {
+QString &localBackendForRunSlot()
+{
+    static QString slot;
+    return slot;
+}
+}  // namespace
+
+void Settings::setLocalBackendForRun(const QString &url)
+{
+    localBackendForRunSlot() = url.trimmed();
+}
+
+QString Settings::localBackendForRun()
+{
+    return localBackendForRunSlot();
+}
+
 QString Settings::getBackendUrl() const
 {
     if (const SessionBackend *remote = sessionBackend())
         return remote->url;
+    if (!localBackendForRun().isEmpty())
+        return localBackendForRun();
     // Trimmed here rather than at each reader. A value stored with a trailing
     // space parses as the right host and the DEFAULT port, and BackendClient
     // concatenates the string straight into a request URL — so one caller binds
@@ -311,7 +331,7 @@ QString Settings::getBackendUrl() const
 void Settings::setBackendUrl(const QString &url)
 {
     // The remote backend of this run is not saved over the local one.
-    if (sessionBackend())
+    if (sessionBackend() || !localBackendForRun().isEmpty())
         return;
     this->settings->setValue(Settings::BackendUrl.first, url);
 }
@@ -411,13 +431,15 @@ QString Settings::getBackendToken() const
     // bytes exactly.
     if (const SessionBackend *remote = sessionBackend())
         return remote->token;
+    if (!localBackendForRun().isEmpty())
+        return QString();
     return this->settings->value(Settings::BackendToken.first,
                                   Settings::BackendToken.second).toString().trimmed();
 }
 
 void Settings::setBackendToken(const QString &token)
 {
-    if (sessionBackend())
+    if (sessionBackend() || !localBackendForRun().isEmpty())
         return;
     this->settings->setValue(Settings::BackendToken.first, token);
 }
@@ -726,10 +748,11 @@ QList<BackendNode> Settings::getBackendNodes() const
 void Settings::setBackendNodes(const QList<BackendNode> &nodes)
 {
     // The built-in local entry is saved with the stored local backend: during a
-    // run on a remote backend (sessionBackend()) it reads back as that one, and
+    // run on a remote backend (sessionBackend()) or on a run-only local one
+    // (localBackendForRun()) it reads back as that one, and
     // its URL and token must not be written into the registry.
     const auto saved = [this](BackendNode n) {
-        if (n.id == "local"_L1 && sessionBackend()) {
+        if (n.id == "local"_L1 && (sessionBackend() || !localBackendForRun().isEmpty())) {
             const QString url = this->settings->value(Settings::BackendUrl.first)
                                         .toString().trimmed();
             n.url = url.isEmpty() ? Settings::BackendUrl.second.toString() : url;

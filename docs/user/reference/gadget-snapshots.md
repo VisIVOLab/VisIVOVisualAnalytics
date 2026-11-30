@@ -294,20 +294,71 @@ claimed to be the same particle in the next.
 When the backend runs next to a simulation, the snapshots it writes can be
 looked at while the run goes on. A snapshot whose files are not all there yet,
 or that is still being written, is reported as **being written** and is not
-opened: open it again once the run has finished writing it. The backend never
-shows a half-written snapshot with fewer particles than it will have. A
-snapshot that stays incomplete for a quarter of an hour is reported as
-**broken**. A snapshot has to be quiet for 30 seconds before it counts as
-finished (`VISIVO_SNAPSHOT_SETTLE_S` on the backend).
+opened. The backend never shows a half-written snapshot with fewer particles
+than it will have. A snapshot that stays incomplete for a quarter of an hour
+is reported as **broken**. A snapshot has to be quiet for 30 seconds before it
+counts as finished (`VISIVO_SNAPSHOT_SETTLE_S` on the backend).
 
-A region of a snapshot that is too large for the laptop can be cut out on the
-backend and brought home: the particles inside a box or sphere, or the members
-of a SubFind group or subhalo, all particle types or the ones you choose, all
-properties or the ones you choose, written as a Gadget HDF5 file with the
-same units, header and particle ids, which then opens like any snapshot. The
-size is reported before anything is written. The desktop's controls for the
-timeline polling and for the crop come with the client side of the same
-change; the backend routes are in the
+**New snapshots appear in the timeline.** While the Snapshot Timeline card is
+on screen, the window asks the backend every 60 seconds whether the run has
+written a new output and whether the newest ones are whole. The interval is
+set on the card (*Look for new outputs every*, 0 for never), and **Look now**
+asks at once. Nothing is asked while the window is minimised or hidden,
+or while the application is in the background. When something is not whole, the
+card lists the newest outputs with their state: an output being written reads
+"being written (files 12/16)" with what is missing, and is greyed (the same
+text is its tooltip), a broken one says so. Next, Previous, Play and the
+slider step over them. When a newer output is complete the card offers
+**Go to newest (snap_012)**; the timeline never moves on by itself.
+
+**Opening a snapshot being written.** Opening one from *File ▸ Open…*, Recent
+or a timeline step says "The snapshot is still being written (12 of 16 files
+written …) — try again when the run has finished writing it." It is a notice,
+not an error, and an output that a step found being written is not skipped
+from then on.
+
+**Run a diagnostic again on the newest snapshot.** *Selection Diagnostics…*
+and *Phase Diagram (all gas)…* have **Run again on newest snapshot**. It
+takes the last computation of the tab you are on (histogram, profile, phase
+diagram or totals) and runs it again, unchanged (same fields, weights,
+binning, range and centre mode, same filters) on the newest complete snapshot
+of the same series. The snapshot is opened on the backend, the dialog works
+on it from then on, and its first lines say which snapshot it is and which it
+was. Results of the previous snapshot are cleared so the two are not mixed. A
+SubFind object as the centre is not carried over, because its row belongs to
+the catalogue of the first snapshot: choose the shrinking sphere or a point,
+and note that a point stays the same coordinates, not the same object. If the
+dialog is already on the newest complete snapshot it says so and runs
+nothing. The rerun is not yet recorded as a replayable recipe.
+
+**Copy a region to this computer.** A region of a snapshot that is too large
+for the laptop can be cut out on the backend and brought home. In the
+particle window of a Gadget snapshot, *Tools ▸ Copy Region to This
+Computer…* offers:
+
+- *what*: the box and sphere regions applied in the window, or the SubFind
+  group or subhalo selected in a window of the same session (not both at
+  once; a scalar filter is not carried over, since it would have to exist for
+  every particle type);
+- *particle types* and *properties* to keep, listed from the plan with all of
+  them ticked (positions and ids are always kept);
+- *Largest copy*, 2 GiB by default.
+
+The dialog first shows the plan: how many particles of each type, and the
+size against the limit, before anything is written. **Copy to this
+computer…** asks for a folder, runs the crop as a cancellable task on the
+backend and downloads the Gadget HDF5 file it wrote, with the header, units
+and particle ids of the original. A file of the same name in the folder is
+never replaced (the copy is numbered). The file the backend wrote in its
+Workspace Exports is removed once the download is complete. With *Open the copy
+when it is here* ticked, the file opens in a window of this computer's own
+backend, also when the window you copied from works on a cluster or the
+backend address saved in Settings names another host. The entry
+is there on a local backend as well, where it simply writes a smaller file.
+It is greyed nowhere: where it does not apply, a click says why. A snapshot
+still being written is refused until the run has finished writing it.
+
+The backend routes are in the
 [technical notes](../../technical/backend-api/exports.md).
 
 ### Compare physical quantities

@@ -431,6 +431,11 @@ private:
     /// The SubFind group or subhalo selected in a catalogue window of the
     /// same backend session, as a profile centre; none when there is none.
     std::optional<visivo::profiles::CentreChoice> subfindTargetInSession() const;
+    /// The same object as a group or subhalo of its catalogue, to copy its
+    /// particles out of the snapshot (#601).
+    std::optional<visivo::crop::Object> subfindObjectInSession() const;
+    /// The catalogue window and the source in it that both answer from.
+    const vtkWindowCatalogue3D *subfindWindowInSession(const Catalogue3DEntry **picked) const;
     /// A double-click on the Remote or ray-traced view (they have no VTK
     /// picker): picks the nearest marker with that view's camera and frames it.
     void frameSourceAtViewPoint(QWidget *view, const QPoint &pos);
@@ -651,6 +656,16 @@ private:
     void switchSnapshotIndex(int index);
     void stepSnapshot(int delta);
     void toggleSnapshotPlayback();
+    /// Ask the backend for the series again, with the state of its newest
+    /// outputs (#601): the reply updates this window and its comparison group.
+    void requestSnapshotSeries();
+    /// Look for new outputs now (@p force) or when the interval has passed,
+    /// the window is on screen and the application is in front.
+    void pollSnapshotSeries(bool force);
+    void ensureSeriesPolling();
+    /// The outputs the timeline can step to: those the backend lists as
+    /// openable, less the ones still being written or broken.
+    QVector<bool> timelineAvailability() const;
     void broadcastComparisonSelection(int index);
     void broadcastComparisonRaytraceCamera(const QJsonObject &camera);
     void onComparisonCameraFrame();
@@ -768,6 +783,8 @@ private:
     QString m_openError;
     /// Set around the construction of a step's windows (see m_openedByStep).
     static bool s_openingStep;
+    /// Seconds between two looks for new outputs of a running simulation; 0: none.
+    static int s_snapshotPollSeconds;
     /// The group's camera for the view drawn on the backend, at most every
     /// 50 ms during a drag (followCameraInShownView).
     QPointer<QTimer> m_remoteCameraThrottle;
@@ -956,6 +973,11 @@ private:
     QPointer<QPushButton> m_timelineNext;
     QPointer<QPushButton> m_timelinePlay;
     QPointer<QTimer> m_timelineTimer;
+    QPointer<QWidget> m_timelineStates;           // one wrapped line per output: the newest outputs and their state (#601)
+    QPointer<QPushButton> m_timelineNewest;       // Go to newest (snap_NNN)
+    QPointer<QSpinBox> m_timelinePollSeconds;
+    QPointer<QTimer> m_seriesPollTimer;
+    bool m_seriesWatcherConnected{ false };
     QPointer<QComboBox> comboFrame;
     QPointer<QComboBox> comboCosmology;
     QPointer<QComboBox> comboDistanceMode;     // R-14: real-space vs redshift-space
@@ -1195,6 +1217,9 @@ private:
     /// Why Tools, Smoothed Slice / Cube is unavailable for these rows; empty
     /// when it is offered (ParticleSmooth.h).
     QString smoothUnavailableReason() const;
+    /// Copy Region to This Computer (issue #601): empty when it is offered.
+    QString cropUnavailableReason() const;
+    void openCropDialog();
     /// The dialog that makes the SPH-smoothed slice or cube of these rows.
     void openSmoothDialog();
     // Ray-traced light: the view on the GPU, its settings in the sidebar. A

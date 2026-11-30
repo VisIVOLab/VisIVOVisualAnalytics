@@ -572,6 +572,33 @@ int main(int argc, char *argv[])
         }
     }
 
+    // --local-backend: this computer's own backend, whatever the saved address
+    // says (a window on a remote backend opens a file of this computer so).
+    // Only needed when the saved address is not this machine's: then the run
+    // answers to the default loopback one, and is its own seat for later files.
+    QString localOverride;
+    if (LaunchOptions::wantsLocalBackend(QCoreApplication::arguments())) {
+        if (remoteBackend || !clusterName.isEmpty()) {
+            QMessageBox::critical(nullptr, u"VisIVO Visual Analytics"_s,
+                                  u"--local-backend and --backend (or --connect-cluster) choose "
+                                  u"the backend twice: give one of them."_s);
+            return 2;
+        }
+        const QSettings rawSaved(QDir(QDir::home().absoluteFilePath(u"VisIVO Visual Analytics"_s))
+                                         .absoluteFilePath(u"Settings.ini"_s),
+                                 QSettings::IniFormat);
+        QString saved =
+                rawSaved.value(u"Backend/url"_s, u"http://127.0.0.1:8000"_s).toString().trimmed();
+        // As Settings::getBackendUrl() reads an empty value: the default.
+        if (saved.isEmpty())
+            saved = u"http://127.0.0.1:8000"_s;
+        localOverride = LaunchOptions::localBackendOverride(BackendUrl::localityOf(saved));
+        if (!localOverride.isEmpty()) {
+            Settings::setLocalBackendForRun(localOverride);
+            qInfo().noquote() << "This computer's backend for this run:" << localOverride;
+        }
+    }
+
     // A window on a cluster (--connect-cluster) is a remote run too: it is
     // connected, and its backend set, before the window opens the paths.
     openRelay.takeCommandLine(QCoreApplication::arguments(),
@@ -580,7 +607,7 @@ int main(int argc, char *argv[])
     // launch on the same backend hands its paths over, one on another backend
     // (or on the local one, while only a --backend window runs) starts its own.
     if (!openRelay.becomePrimaryOrForward(
-                LaunchOptions::instanceSeat(remoteBackend, clusterName)))
+                LaunchOptions::instanceSeat(remoteBackend, clusterName, localOverride)))
         return 0;   // the files went to the instance already running
 
     // Set locale to C.UTF-8
@@ -623,7 +650,10 @@ int main(int argc, char *argv[])
         // The local backend's URL, before the launcher builds its first
         // clients: only that backend gets the ~/.visivo_token token.
         BackendClient::setLocalBackendUrl(
-                rawSettings.value(u"Backend/url"_s, u"http://127.0.0.1:8000"_s).toString().trimmed());
+                !localOverride.isEmpty()
+                        ? localOverride
+                        : rawSettings.value(u"Backend/url"_s, u"http://127.0.0.1:8000"_s)
+                                  .toString().trimmed());
     }
 
     // ── A window on a cluster (--connect-cluster NAME) ────────────────────────

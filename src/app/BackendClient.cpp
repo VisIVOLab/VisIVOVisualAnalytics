@@ -1319,11 +1319,22 @@ BackendPointSeriesResult BackendClient::parsePointSeries(const QJsonObject &obje
         || result.count != result.paths.size()) {
         result.valid = false;
         result.error = QStringLiteral("The backend returned an invalid snapshot position.");
+        return result;
+    }
+    // Only a reply to state:true carries these (issue #601).
+    result.states = visivo::snapshot::parseStates(object.value(QStringLiteral("states")),
+                                                  static_cast<int>(result.paths.size()));
+    if (!result.states.isEmpty()) {
+        const QJsonValue newest = object.value(QStringLiteral("newest_complete"));
+        const int newestIndex = newest.isDouble() ? newest.toInt(-1) : -1;
+        result.newestComplete = newestIndex < result.paths.size() ? newestIndex : -1;
+        result.polledAt = object.value(QStringLiteral("polled")).toDouble(0.0);
     }
     return result;
 }
 
-BackendPointSeriesResult BackendClient::requestPointSeries(const QString &datasetId) const
+BackendPointSeriesResult BackendClient::requestPointSeries(const QString &datasetId,
+                                                           bool withState, int stateTail) const
 {
     BackendPointSeriesResult result;
     if (datasetId.isEmpty()) {
@@ -1331,11 +1342,14 @@ BackendPointSeriesResult BackendClient::requestPointSeries(const QString &datase
         return result;
     }
     QString error;
-    const QJsonDocument body(QJsonObject{
-            { QStringLiteral("dataset_id"), datasetId },
-    });
+    QJsonObject bodyObject{ { QStringLiteral("dataset_id"), datasetId } };
+    if (withState) {
+        bodyObject.insert(QStringLiteral("state"), true);
+        bodyObject.insert(QStringLiteral("state_tail"), std::clamp(stateTail, 1, 256));
+    }
     const QByteArray payload = performPost(
-            QUrl(m_baseUrl + QStringLiteral("/v1/points/series")), body, error);
+            QUrl(m_baseUrl + QStringLiteral("/v1/points/series")), QJsonDocument(bodyObject),
+            error);
     if (!error.isEmpty()) {
         result.error = error;
         return result;
@@ -3360,6 +3374,19 @@ visivo::profiles::TotalsResult BackendClient::catalogueTotalsFollowingTask(
             [](const QJsonObject &o) { return visivo::profiles::parseTotals(o); });
 }
 
+visivo::crop::Result BackendClient::snapshotCropFollowingTask(
+        const visivo::crop::Request &req, const std::vector<BackendTabularFilter> &filters,
+        visivo::BackendTaskControl *control) const
+{
+    const QJsonObject body = visivo::crop::cropBody(
+            req, selectionBody(req.datasetId, filters).value(QStringLiteral("filters")).toArray());
+    const BackendTaskCreateResult created =
+            createCatalogueTask(QStringLiteral("/v1/tasks/snapshot_crop"), body);
+    return followCatalogueTask<visivo::crop::Result>(
+            *this, created, QStringLiteral("snapshot_crop"), control,
+            [](const QJsonObject &o) { return visivo::crop::parseResult(o); });
+}
+
 visivo::smooth::Plan BackendClient::particleSmoothPlan(
         const visivo::smooth::Request &req, const QString &datasetId,
         const std::vector<BackendTabularFilter> &filters) const
@@ -4413,6 +4440,10 @@ QByteArray BackendClient::performGet(const QUrl &url, QString &error,
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (statusOut)
             *statusOut = status;   // 0 = transport failure
+        // A snapshot a running simulation is still writing (issue #601): said
+        // as that, not as Qt's "server replied: Conflict".
+        if (attemptError.isEmpty())
+            attemptError = visivo::snapshot::beingWrittenFromReply(status, data);
         if (attemptError.isEmpty() && reply->error() != QNetworkReply::NoError) {
             attemptError = reply->errorString();
         } else if (attemptError.isEmpty() && status >= 400) {
@@ -4663,6 +4694,10 @@ QByteArray BackendClient::performPost(const QUrl &url, const QJsonDocument &body
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (statusOut)
             *statusOut = status;   // 0 = transport failure
+        // A snapshot a running simulation is still writing (issue #601): said
+        // as that, not as Qt's "server replied: Conflict".
+        if (attemptError.isEmpty())
+            attemptError = visivo::snapshot::beingWrittenFromReply(status, data);
         if (attemptError.isEmpty() && reply->error() != QNetworkReply::NoError) {
             attemptError = reply->errorString();
         } else if (attemptError.isEmpty() && status >= 400) {

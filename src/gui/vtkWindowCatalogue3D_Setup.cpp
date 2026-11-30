@@ -213,6 +213,53 @@ void vtkWindowCatalogue3D::buildControlPages()
         timelineButtons->addWidget(this->m_timelinePlay);
         timelineButtons->addWidget(this->m_timelineNext);
         timelineLayout->addLayout(timelineButtons);
+        // A simulation still running writes new outputs (#601): the card says
+        // which are whole and offers the newest one, never going there by itself.
+        this->m_timelineNewest = new QPushButton(this->m_timelineCard);
+        this->m_timelineNewest->setToolTip(
+                u"Open the newest output that is whole. The timeline never moves on by itself "
+                 "when a new output appears."_s);
+        this->m_timelineNewest->hide();
+        timelineLayout->addWidget(this->m_timelineNewest);
+        // One wrapped label per output, not a list: a state line ("being written
+        // (files 2/3): 2 of 3 files written; missing ...") is longer than the
+        // sidebar, and a list scrolled sideways to read it.
+        this->m_timelineStates = new QWidget(this->m_timelineCard);
+        auto *statesLayout = new QVBoxLayout(this->m_timelineStates);
+        statesLayout->setContentsMargins(0, 0, 0, 0);
+        statesLayout->setSpacing(4);
+        this->m_timelineStates->hide();
+        timelineLayout->addWidget(this->m_timelineStates);
+        // The sentence on its own line: with the spin box and the button beside
+        // it the row was wider than the sidebar.
+        auto *pollLabel = new QLabel(u"Look for new outputs every"_s, this->m_timelineCard);
+        pollLabel->setWordWrap(true);
+        timelineLayout->addWidget(pollLabel);
+        auto *pollRow = new QHBoxLayout;
+        this->m_timelinePollSeconds = new QSpinBox(this->m_timelineCard);
+        this->m_timelinePollSeconds->setRange(0, 3600);
+        this->m_timelinePollSeconds->setSuffix(u" s"_s);
+        this->m_timelinePollSeconds->setSpecialValueText(u"never"_s);
+        this->m_timelinePollSeconds->setValue(s_snapshotPollSeconds);
+        this->m_timelinePollSeconds->setToolTip(
+                u"How often the backend is asked whether the run has written a new output and "
+                 "whether the newest ones are complete. Only while this window is in front."_s);
+        auto *pollNow = new QPushButton(u"Look now"_s, this->m_timelineCard);
+        pollRow->addWidget(this->m_timelinePollSeconds);
+        pollRow->addWidget(pollNow);
+        pollRow->addStretch(1);
+        timelineLayout->addLayout(pollRow);
+        QObject::connect(this->m_timelinePollSeconds, &QSpinBox::valueChanged, this,
+                         [](int seconds) { s_snapshotPollSeconds = seconds; });
+        QObject::connect(pollNow, &QPushButton::clicked, this,
+                         [this]() { this->pollSnapshotSeries(true); });
+        QObject::connect(this->m_timelineNewest, &QPushButton::clicked, this, [this]() {
+            const BackendPointSeriesResult &series = this->m_snapshotSeries;
+            const int target = visivo::snapshot::newestOffer(
+                    series.newestComplete, series.index, series.available, series.states);
+            if (target >= 0)
+                this->switchSnapshotIndex(target);
+        });
         this->m_timelineTimer = new QTimer(this->m_timelineCard);
         this->m_timelineTimer->setInterval(1500);
         QObject::connect(this->m_timelinePrevious, &QPushButton::clicked, this,

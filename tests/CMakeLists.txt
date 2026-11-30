@@ -273,6 +273,8 @@ add_executable(VisIVOTests
     test_particle_profiles.cpp
     TestParticleSmooth.h
     test_particle_smooth.cpp
+    TestSnapshotState.h
+    test_snapshot_state.cpp
     TestParticleTableRule.h
     test_particle_table_rule.cpp
     TestPointTableDisplay.h

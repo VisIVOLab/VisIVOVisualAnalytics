@@ -69,20 +69,32 @@ inline int sliderTarget(const QVector<bool> &available, int count, int from, int
 }
 
 /// The marks of a series reply @p paths / @p available, with the outputs the
-/// window found it cannot open (@p heldPaths marked false in
-/// @p heldAvailable) kept marked: a reply does not bring a failed output back.
-inline QVector<bool> mergedAvailability(const QStringList &heldPaths,
-                                        const QVector<bool> &heldAvailable,
-                                        const QStringList &paths, const QVector<bool> &available)
+/// window itself failed to open (@p failedPaths) kept marked: a reply does not
+/// bring those back, because the backend's own marks cannot know what this
+/// window found. Every other mark is the reply's, so an output that was only
+/// unavailable while its snapshot was being written or broken (the backend
+/// marked it then) comes back when a later reply says it is whole.
+inline QVector<bool> mergedAvailability(const QStringList &failedPaths, const QStringList &paths,
+                                        const QVector<bool> &available)
 {
     QVector<bool> out(paths.size(), true);
     for (qsizetype k = 0; k < paths.size(); ++k) {
         if (k < available.size())
             out[k] = available.at(k);
-        const qsizetype held = heldPaths.indexOf(paths.at(k));
-        if (held >= 0 && held < heldAvailable.size() && !heldAvailable.at(held))
+        if (failedPaths.contains(paths.at(k)))
             out[k] = false;
     }
+    return out;
+}
+
+/// The outputs the window failed to open that a reply still lists: the ones
+/// to keep marked after it.
+inline QStringList keptOpenFailures(const QStringList &failedPaths, const QStringList &paths)
+{
+    QStringList out;
+    for (const QString &path : failedPaths)
+        if (paths.contains(path))
+            out.append(path);
     return out;
 }
 
@@ -91,6 +103,29 @@ inline QVector<bool> mergedAvailability(const QStringList &heldPaths,
 inline bool acceptsSeriesReply(bool heldValid, bool replyValid)
 {
     return replyValid || !heldValid;
+}
+
+/// Whether a series reply is about the output a window holds open: the
+/// window's own (@p heldPaths at @p heldIndex) against the reply's (@p paths
+/// at @p index). A reply asked for before a step lands on the windows the
+/// step opened with another output open, and its position would be wrong
+/// for them. A window with no series yet takes any reply.
+inline bool replyIsForOpenOutput(const QStringList &heldPaths, int heldIndex,
+                                 const QStringList &paths, int index)
+{
+    if (heldIndex < 0 || heldIndex >= heldPaths.size())
+        return true;
+    return index >= 0 && index < paths.size() && paths.at(index) == heldPaths.at(heldIndex);
+}
+
+/// Whether the series is to be asked about new outputs now (issue #601):
+/// @p lastMs the time of the last look (negative: never), @p everySeconds the
+/// interval (0 or less: never on its own).
+inline bool pollDue(qint64 nowMs, qint64 lastMs, int everySeconds)
+{
+    if (everySeconds <= 0)
+        return false;
+    return lastMs < 0 || nowMs - lastMs >= static_cast<qint64>(everySeconds) * 1000;
 }
 
 /// The colour key that shows, among @p headers, the quantity a view showed

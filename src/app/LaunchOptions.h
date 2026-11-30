@@ -2,6 +2,7 @@
 #define LaunchOptions_h
 
 #include "Settings.h"
+#include "app/BackendUrl.h"
 
 #include <QProcessEnvironment>
 #include <QString>
@@ -63,8 +64,11 @@ QStringList datasetPaths(const QStringList &args, bool remote, QStringList *miss
  * VISIVO_BACKEND_URL); "cluster:NAME" for --connect-cluster. A path means
  * something only to its own backend, so a launch on one backend never merges
  * into an instance on another: it finds that seat free and starts its own.
+ * A run on a local backend at @p localOverride (localBackendOverride()) has a
+ * seat of its own too: the instance that opened it is not on that backend.
  */
-QString instanceSeat(const std::optional<Settings::SessionBackend> &remote, const QString &cluster);
+QString instanceSeat(const std::optional<Settings::SessionBackend> &remote, const QString &cluster,
+                     const QString &localOverride = QString());
 
 /**
  * The lock and socket name of @p seat for the account whose home is
@@ -74,6 +78,32 @@ QString instanceSeat(const std::optional<Settings::SessionBackend> &remote, cons
  * one earlier releases used.
  */
 QString instanceKey(const QString &homePath, const QString &seat);
+
+/// True for `--local-backend`: this run is on this computer's own backend,
+/// whatever the saved Backend URL says. A window that works on a remote backend
+/// (or on a saved URL that names a remote host) starts one to read a file of
+/// this computer; given with --backend or --connect-cluster it is a mistake.
+bool wantsLocalBackend(const QStringList &args);
+
+/**
+ * The address this run uses for its local backend instead of the saved one:
+ * empty when the saved URL already is this computer's own (@p saved, from
+ * BackendUrl::localityOf), else the default loopback address. A name this
+ * machine may or may not answer to (Locality::Unknown) is not trusted here.
+ */
+QString localBackendOverride(BackendUrl::Locality saved);
+
+/// What a window may do with a file of this computer: only a run with no remote
+/// backend of its own (@p remoteSession) whose backend address is certainly
+/// this machine can hand the file to its backend by path.
+bool backendReadsThisComputersFiles(bool remoteSession, BackendUrl::Locality backend);
+
+/// The command line that opens @p path on this computer's own backend.
+QStringList localBackendArguments(const QString &path);
+
+/// @p env for that run: the variables that would choose another backend (or
+/// switch the local start-up off) are dropped, so nothing is inherited.
+QProcessEnvironment localBackendEnvironment(const QProcessEnvironment &env);
 
 /// The recent dataset `--reopen-recent ID` asks the window to reopen once it
 /// is up (a window opened on a cluster from another window's history); empty

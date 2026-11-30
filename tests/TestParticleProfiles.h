@@ -34,6 +34,13 @@ private slots:
     void aContourOutlinesTheBinsAtOrAboveItsLevel();
     void aSmoothedSliceRunsAsATaskAndNamesItsFile();
     void aSmoothedCubeIsPlannedAndAnOlderBackendIsToldToUpdate();
+    // A simulation still running (issue #601)
+    void aSeriesPollAsksForTheStateOfTheNewestOutputs();
+    void aSnapshotBeingWrittenIsAnsweredAsASentenceNotAsJson();
+    void aRerunKeepsTheRequestOnAnotherDataset();
+    void aSubFindCentreIsNotCarriedToAnotherOutput();
+    void aSnapshotCropRunsAsATaskAndBringsItsPlanAndFile();
+    void aCropTooLargeKeepsItsPlanAndIsWorded();
 };
 
 #endif

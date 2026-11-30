@@ -14,7 +14,10 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QJsonArray>
+#include <QDateTime>
+#include <QGuiApplication>
 #include <QLabel>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScopedValueRollback>
@@ -486,31 +489,70 @@ void vtkWindowCatalogue3D::setupSnapshotTimeline(vtkWindowCatalogue3D *source)
     if (this->m_openedByStep)
         return;
 
-    QObject::connect(&this->m_snapshotSeriesWatcher,
-                     &QFutureWatcher<BackendPointSeriesResult>::finished, this, [this]() {
-        const BackendPointSeriesResult result = this->m_snapshotSeriesWatcher.result();
-        const auto windows = comparisonWindows().snapshot();
-        for (const QPointer<vtkWindowCatalogue3D> &window : windows) {
-            if (!window)
-                continue;
-            if (window == this
-                || (!this->m_comparisonGroup.isEmpty()
-                    && window->m_comparisonGroup == this->m_comparisonGroup)) {
-                // A failed reply (the window opened by a step asks again)
-                // never hides a timeline that works, in the middle of Play.
-                if (!SnapshotTimelineSteps::acceptsSeriesReply(window->m_snapshotSeries.valid,
-                                                               result.valid))
+    this->requestSnapshotSeries();
+}
+
+namespace {
+/// When the series of a group of linked views (or of a window on its own) was
+/// last asked about, so that one look is made per interval whichever window asks.
+QHash<QString, qint64> &lastSeriesLookMs()
+{
+    static QHash<QString, qint64> last;
+    return last;
+}
+}   // namespace
+
+void vtkWindowCatalogue3D::requestSnapshotSeries()
+{
+    lastSeriesLookMs().insert(
+            this->m_comparisonGroup.isEmpty()
+                    ? QString::number(reinterpret_cast<quintptr>(this)) : this->m_comparisonGroup,
+            QDateTime::currentMSecsSinceEpoch());
+    if (!this->m_seriesWatcherConnected) {
+        this->m_seriesWatcherConnected = true;
+        QObject::connect(&this->m_snapshotSeriesWatcher,
+                         &QFutureWatcher<BackendPointSeriesResult>::finished, this, [this]() {
+            const BackendPointSeriesResult result = this->m_snapshotSeriesWatcher.result();
+            const auto windows = comparisonWindows().snapshot();
+            for (const QPointer<vtkWindowCatalogue3D> &window : windows) {
+                if (!window)
                     continue;
-                BackendPointSeriesResult merged = result;
-                if (merged.valid && window->m_snapshotSeries.valid)
-                    merged.available = SnapshotTimelineSteps::mergedAvailability(
-                            window->m_snapshotSeries.paths, window->m_snapshotSeries.available,
-                            merged.paths, merged.available);
-                window->m_snapshotSeries = merged;
-                window->updateSnapshotTimelineUi();
+                if (window == this
+                    || (!this->m_comparisonGroup.isEmpty()
+                        && window->m_comparisonGroup == this->m_comparisonGroup)) {
+                    // A failed reply (the window opened by a step asks again)
+                    // never hides a timeline that works, in the middle of Play.
+                    if (!SnapshotTimelineSteps::acceptsSeriesReply(window->m_snapshotSeries.valid,
+                                                                   result.valid))
+                        continue;
+                    // Asked before a step: the windows the step opened hold
+                    // another output, and the reply's position is not theirs.
+                    if (result.valid && window->m_snapshotSeries.valid
+                        && (window->m_snapshotSwitching
+                            || !SnapshotTimelineSteps::replyIsForOpenOutput(
+                                    window->m_snapshotSeries.paths,
+                                    window->m_snapshotSeries.index, result.paths, result.index)))
+                        continue;
+                    BackendPointSeriesResult merged = result;
+                    // The time on this computer, not the backend's clock.
+                    if (merged.valid && !merged.states.isEmpty())
+                        merged.polledAt =
+                                static_cast<double>(QDateTime::currentMSecsSinceEpoch()) / 1000.0;
+                    if (merged.valid && window->m_snapshotSeries.valid) {
+                        merged.openFailures = SnapshotTimelineSteps::keptOpenFailures(
+                                window->m_snapshotSeries.openFailures, merged.paths);
+                        merged.available = SnapshotTimelineSteps::mergedAvailability(
+                                merged.openFailures, merged.paths, merged.available);
+                    }
+                    window->m_snapshotSeries = merged;
+                    window->updateSnapshotTimelineUi();
+                }
             }
-        }
-    });
+        });
+    }
+    // One look at a time: the reply of the one out is what is waited for.
+    if (this->m_snapshotSeriesWatcher.isRunning())
+        return;
     const QString url = this->backendUrl;
     const QString token = this->backendToken;
     const QString session = this->remoteSessionId;
@@ -519,13 +561,69 @@ void vtkWindowCatalogue3D::setupSnapshotTimeline(vtkWindowCatalogue3D *source)
             [url, token, session, dataset]() {
                 BackendClient client(url, token);
                 client.setSessionId(session);
-                return client.requestPointSeries(dataset);
+                // With the state of the newest outputs: a run still going
+                // writes more of them (issue #601).
+                return client.requestPointSeries(dataset, true);
             }));
+}
+
+QVector<bool> vtkWindowCatalogue3D::timelineAvailability() const
+{
+    const BackendPointSeriesResult &series = this->m_snapshotSeries;
+    return visivo::snapshot::effectiveAvailability(
+            series.available, series.states, static_cast<int>(series.paths.size()));
+}
+
+void vtkWindowCatalogue3D::ensureSeriesPolling()
+{
+    if (this->m_seriesPollTimer)
+        return;
+    // Wakes often and looks when the interval has passed: a change of the
+    // interval, or the window coming back to the front, takes effect at once.
+    this->m_seriesPollTimer = new QTimer(this);
+    this->m_seriesPollTimer->setInterval(5000);
+    QObject::connect(this->m_seriesPollTimer, &QTimer::timeout, this,
+                     [this]() { this->pollSnapshotSeries(false); });
+    this->m_seriesPollTimer->start();
+    QObject::connect(qApp, &QGuiApplication::applicationStateChanged, this,
+                     [this](Qt::ApplicationState state) {
+                         if (state == Qt::ApplicationActive)
+                             this->pollSnapshotSeries(false);
+                     });
+}
+
+void vtkWindowCatalogue3D::pollSnapshotSeries(bool force)
+{
+    if (!this->m_snapshotSeries.valid || this->remoteDatasetId.isEmpty()
+        || this->m_snapshotSwitching)
+        return;
+    if (!force) {
+        // Only while someone can be looking: a hidden or minimised window, or
+        // an application in the background, does not keep the backend's file
+        // system busy.
+        // A pane is hidden as a window and shown by the window that holds its grid.
+        const QWidget *shown = this->m_paneHost.data() ? this->m_paneHost.data() : this;
+        if (!shown->isVisible() || shown->isMinimized()
+            || QGuiApplication::applicationState() != Qt::ApplicationActive)
+            return;
+        // One look per group of linked views, whichever of its windows asks first.
+        const QString key = this->m_comparisonGroup.isEmpty()
+                ? QString::number(reinterpret_cast<quintptr>(this)) : this->m_comparisonGroup;
+        if (!SnapshotTimelineSteps::pollDue(QDateTime::currentMSecsSinceEpoch(),
+                                            lastSeriesLookMs().value(key, -1),
+                                            s_snapshotPollSeconds))
+            return;
+    }
+    this->requestSnapshotSeries();
 }
 
 void vtkWindowCatalogue3D::updateSnapshotTimelineUi()
 {
     const BackendPointSeriesResult &series = this->m_snapshotSeries;
+    // Also for an output with no neighbour yet: the run's next one is what
+    // the poll is waiting for.
+    if (series.valid && SnapshotTimelineSteps::timelineApplies(this->m_cataloguePaths.size()))
+        this->ensureSeriesPolling();
     const bool available = SnapshotTimelineSteps::timelineApplies(this->m_cataloguePaths.size())
             && series.valid && series.paths.size() > 1 && series.index >= 0;
     if (this->m_timelineCard)
@@ -552,8 +650,65 @@ void vtkWindowCatalogue3D::updateSnapshotTimelineUi()
                    "skipped."_s.arg(skipped);
     }
     details += u"\nChanging output clears source selection; it does not track particles."_s;
+    // A run still going (#601): which of the newest outputs are whole.
+    const QVector<bool> openable = this->timelineAvailability();
+    int unfinished = 0;
+    for (const visivo::snapshot::State &state : series.states)
+        if (!state.openable())
+            ++unfinished;
+    if (!series.states.isEmpty()) {
+        details += u"\nLooked for new outputs at %1."_s.arg(
+                QDateTime::fromMSecsSinceEpoch(static_cast<qint64>(series.polledAt * 1000.0))
+                        .toString(u"HH:mm:ss"_s));
+    }
     if (this->m_timelineSummary)
         this->m_timelineSummary->setText(details);
+    if (this->m_timelineStates) {
+        // The newest outputs and their state, visible only when something is
+        // not whole: each unfinished one greyed, with the reason in its text
+        // (wrapped to the card) and in its tooltip.
+        while (QLayoutItem *old = this->m_timelineStates->layout()->takeAt(0)) {
+            delete old->widget();
+            delete old;
+        }
+        if (unfinished > 0) {
+            for (int k = 0; k < series.states.size(); ++k) {
+                const visivo::snapshot::State &state = series.states.at(k);
+                if (state.condition == visivo::snapshot::Condition::Unexamined)
+                    continue;
+                QString line = u"Output %1 · %2"_s.arg(series.numbers.value(k))
+                                       .arg(visivo::snapshot::stateLine(state));
+                if (k == index)
+                    line += u" · open"_s;
+                auto *label = new QLabel(line, this->m_timelineStates);
+                // A long unbroken word (a file name) must not widen the card.
+                // The policy is set first and keeps height-for-width: replacing
+                // it after setWordWrap would drop the flag and clip the text.
+                QSizePolicy policy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+                policy.setHeightForWidth(true);
+                label->setSizePolicy(policy);
+                label->setWordWrap(true);
+                label->setMinimumWidth(0);
+                label->setToolTip(visivo::snapshot::stateLine(state));
+                label->setEnabled(state.openable());
+                this->m_timelineStates->layout()->addWidget(label);
+            }
+        }
+        this->m_timelineStates->setVisible(unfinished > 0);
+    }
+    if (this->m_timelineNewest) {
+        // Offered, never taken: the user is looking at an output.
+        const int newest = visivo::snapshot::newestOffer(series.newestComplete, index,
+                                                         series.available, series.states);
+        this->m_timelineNewest->setVisible(newest >= 0);
+        if (newest >= 0) {
+            this->m_timelineNewest->setText(
+                    u"Go to newest (%1)"_s.arg(visivo::snapshot::outputLabel(
+                            series.paths.value(newest), series.numbers.value(newest))));
+            this->m_timelineNewest->setEnabled(!this->m_snapshotSwitching);
+        }
+    }
+
     if (this->m_timelineSlider) {
         const QSignalBlocker block(this->m_timelineSlider);
         this->m_timelineSlider->setRange(0, count - 1);
@@ -563,11 +718,11 @@ void vtkWindowCatalogue3D::updateSnapshotTimelineUi()
     if (this->m_timelinePrevious)
         this->m_timelinePrevious->setEnabled(
                 !this->m_snapshotSwitching
-                && SnapshotTimelineSteps::stepTarget(series.available, count, index, -1) >= 0);
+                && SnapshotTimelineSteps::stepTarget(openable, count, index, -1) >= 0);
     if (this->m_timelineNext)
         this->m_timelineNext->setEnabled(
                 !this->m_snapshotSwitching
-                && SnapshotTimelineSteps::stepTarget(series.available, count, index, 1) >= 0);
+                && SnapshotTimelineSteps::stepTarget(openable, count, index, 1) >= 0);
     if (this->m_timelinePlay) {
         this->m_timelinePlay->setText(this->m_snapshotPlaying ? u"Pause"_s : u"Play"_s);
         this->m_timelinePlay->setEnabled(!this->m_snapshotSwitching);
@@ -579,7 +734,7 @@ void vtkWindowCatalogue3D::stepSnapshot(int delta)
     if (!this->m_snapshotSeries.valid || this->m_snapshotSwitching)
         return;
     const int target = SnapshotTimelineSteps::stepTarget(
-            this->m_snapshotSeries.available, static_cast<int>(this->m_snapshotSeries.paths.size()),
+            this->timelineAvailability(), static_cast<int>(this->m_snapshotSeries.paths.size()),
             this->m_snapshotSeries.index, delta);
     if (target < 0) {
         if (this->m_snapshotPlaying)
@@ -882,7 +1037,7 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
     // The slider can land on an output that cannot be opened: the nearest
     // that can, in the direction it moved.
     const int index = SnapshotTimelineSteps::sliderTarget(
-            this->m_snapshotSeries.available, count, this->m_snapshotSeries.index, requested);
+            this->timelineAvailability(), count, this->m_snapshotSeries.index, requested);
     if (index < 0) {
         this->updateSnapshotTimelineUi();
         return;
@@ -1000,15 +1155,27 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
         // Opened on the backend and then failed to load: not left held there.
         primary->releaseDataset();
         primary->deleteLater();
+        // The run began writing it after the series was looked at (#601): that
+        // is no output that cannot be opened, and a later look finds it whole.
+        const bool beingWritten = visivo::snapshot::isBeingWrittenMessage(why);
         for (ViewState &state : states) {
             if (!state.old)
                 continue;
             BackendPointSeriesResult &series = state.old->m_snapshotSeries;
             // Next, Previous and Play step over it from now on.
-            if (series.available.size() != series.paths.size())
-                series.available = QVector<bool>(series.paths.size(), true);
-            if (index < series.available.size())
-                series.available[index] = false;
+            if (!beingWritten) {
+                if (series.available.size() != series.paths.size())
+                    series.available = QVector<bool>(series.paths.size(), true);
+                if (index < series.available.size())
+                    series.available[index] = false;
+                // This window's own finding: later replies do not undo it.
+                if (index < series.paths.size()
+                    && !series.openFailures.contains(series.paths.at(index)))
+                    series.openFailures.append(series.paths.at(index));
+            } else if (index < series.states.size()) {
+                series.states[index].condition = visivo::snapshot::Condition::BeingWritten;
+                series.states[index].reason = QString();
+            }
             state.old->m_snapshotSwitching = false;
             state.old->m_snapshotPlaying = false;
             if (state.old->m_timelineTimer)
@@ -1017,10 +1184,14 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
         }
         // Play stops: retrying every tick put up one error box after another.
         this->statusBar()->showMessage(
-                u"Output %1 not opened: %2.%3 It is skipped from now on."_s
-                        .arg(targetSeries.numbers.value(index))
-                        .arg(why)
-                        .arg(resumePlayback ? u" Playback stopped."_s : QString()),
+                beingWritten
+                        ? u"Output %1: %2%3"_s.arg(targetSeries.numbers.value(index))
+                                  .arg(why)
+                                  .arg(resumePlayback ? u" Playback stopped."_s : QString())
+                        : u"Output %1 not opened: %2.%3 It is skipped from now on."_s
+                                  .arg(targetSeries.numbers.value(index))
+                                  .arg(why)
+                                  .arg(resumePlayback ? u" Playback stopped."_s : QString()),
                 15000);
         return;
     }
@@ -1152,8 +1323,11 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
             state.old->close();
     }
     if (resumePlayback
-        && SnapshotTimelineSteps::stepTarget(targetSeries.available,
-                                             static_cast<int>(targetSeries.paths.size()), index, 1)
+        && SnapshotTimelineSteps::stepTarget(
+                   visivo::snapshot::effectiveAvailability(
+                           targetSeries.available, targetSeries.states,
+                           static_cast<int>(targetSeries.paths.size())),
+                   static_cast<int>(targetSeries.paths.size()), index, 1)
                 >= 0) {
         primary->m_snapshotPlaying = true;
         primary->updateSnapshotTimelineUi();
