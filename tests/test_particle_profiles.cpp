@@ -6,6 +6,7 @@
 #include "app/BackendClient.h"
 #include "app/BackendTaskFollow.h"
 #include "app/ParticleProfiles.h"
+#include "app/ParticleSmooth.h"
 
 #include <QFutureWatcher>
 #include <QJsonArray>
@@ -739,4 +740,90 @@ void TestParticleProfiles::theTotalsRunAsATaskWithReasonsForMissingValues()
     QVERIFY(csv.contains(u"centre_of_mass_velocity,1,-2,km/s,-2,km/s,"_s));
     QVERIFY(csv.contains(u"thermal_energy,,,erg,,,The table has no internal energy u; as for "
                          u"dark matter."_s));
+}
+
+// ── Smoothed slices and cubes (issue #599) ──────────────────────────────────
+
+void TestParticleProfiles::aSmoothedSliceRunsAsATaskAndNamesItsFile()
+{
+    const QJsonObject answer{
+        { u"valid"_s, true }, { u"error"_s, u""_s }, { u"kind"_s, u"slice"_s },
+        { u"path"_s, u"/work/sph_slice_temperature.fits"_s },
+        { u"filename"_s, u"sph_slice_temperature.fits"_s },
+        { u"shape"_s, QJsonArray{ 512, 512, 1 } },
+        { u"units"_s, QJsonObject{ { u"value_unit"_s, u"K"_s } } },
+        { u"statistics"_s, QJsonObject{ { u"particles"_s, 1000 }, { u"kept"_s, 900 },
+                                        { u"dropped"_s, 3 }, { u"unresolved"_s, 0 },
+                                        { u"min"_s, 1.0e4 }, { u"max"_s, 3.0e7 } } } };
+    MockBackend backend([answer](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/tasks/particle_smooth_slice")
+            return { 200, kCreated };
+        if (r.method == "GET" && r.path == "/v1/tasks/t1")
+            return { 200, taskStatus(u"completed"_s, 1.0, answer) };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    visivo::smooth::Request req;
+    req.field = u"temperature"_s;
+    req.centre = { 1.0, 2.0, 3.0 };
+    req.width = 10.0;
+    req.pixels = 512;
+    visivo::BackendTaskControl control;
+    const QString url = backend.url();
+    const visivo::smooth::Result r = follow<visivo::smooth::Result>([url, req, &control]() {
+        return BackendClient(url).particleSmoothFollowingTask(req, u"d1"_s, oneFilter(), &control);
+    });
+    QVERIFY2(r.valid, qPrintable(r.error));
+    QCOMPARE(r.path, u"/work/sph_slice_temperature.fits"_s);
+    QCOMPARE(r.valueUnit, u"K"_s);
+    QCOMPARE(r.kept, qint64(900));
+    QCOMPARE(r.dropped, qint64(3));
+    const QJsonObject body = backend.bodyOf("/v1/tasks/particle_smooth_slice");
+    QCOMPARE(body.value(u"dataset_id"_s).toString(), u"d1"_s);
+    QCOMPARE(body.value(u"field"_s).toString(), u"temperature"_s);
+    QCOMPARE(body.value(u"filters"_s).toArray().size(), 1);
+    QVERIFY(!body.contains(u"limit"_s));
+    QCOMPARE(body.value(u"plane"_s).toObject().value(u"axis"_s).toString(), u"z"_s);
+    QCOMPARE(body.value(u"pixels"_s).toInt(), 512);
+}
+
+void TestParticleProfiles::aSmoothedCubeIsPlannedAndAnOlderBackendIsToldToUpdate()
+{
+    const QJsonObject plan{
+        { u"valid"_s, true }, { u"error"_s, u""_s },
+        { u"plan"_s, QJsonObject{ { u"shape"_s, QJsonArray{ 64, 64, 64 } },
+                                  { u"voxels"_s, 262144 }, { u"bytes_estimate"_s, 1048576 },
+                                  { u"passes"_s, 2 }, { u"fits"_s, true } } } };
+    MockBackend backend([plan](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/particle_smooth/cube/plan")
+            return { 200, plan };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    visivo::smooth::Request req;
+    req.kind = visivo::smooth::Kind::Cube;
+    req.field = u"rho"_s;
+    const QString url = backend.url();
+    const visivo::smooth::Plan planned = follow<visivo::smooth::Plan>([url, req]() {
+        return BackendClient(url).particleSmoothPlan(req, u"d1"_s, {});
+    });
+    QVERIFY2(planned.valid, qPrintable(planned.error));
+    QCOMPARE(planned.shape, (QVector<int>{ 64, 64, 64 }));
+    QCOMPARE(planned.passes, 2);
+    QCOMPARE(backend.count("POST", "/v1/particle_smooth/cube/plan"), 1);
+
+    // A slice's plan route is not there: the backend is older than the feature.
+    req.kind = visivo::smooth::Kind::Slice;
+    const visivo::smooth::Plan missing = follow<visivo::smooth::Plan>([url, req]() {
+        return BackendClient(url).particleSmoothPlan(req, u"d1"_s, {});
+    });
+    QVERIFY(!missing.valid);
+    QVERIFY2(missing.error.contains(u"update"_s), qPrintable(missing.error));
+
+    visivo::BackendTaskControl control;
+    const visivo::smooth::Result run = follow<visivo::smooth::Result>([url, req, &control]() {
+        return BackendClient(url).particleSmoothFollowingTask(req, u"d1"_s, {}, &control);
+    });
+    QVERIFY(!run.valid);
+    QVERIFY2(run.error.contains(u"update"_s), qPrintable(run.error));
 }

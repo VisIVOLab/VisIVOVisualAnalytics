@@ -18,6 +18,7 @@ private slots:
     void theYTitleClearsLongLabels();
     void aLinearAxisPrintsZeroNotRoundingNoise();
     void aLinearWcsIsNotNamedAfterASkyFrame();
+    void aLinearAxisReadsAsTheImagesOwnXOrY();
     void anAxisFollowsTheImageOnScreenAndReadsItsEnds();
     void aDecimatedImageLabelsItsAxisInFullResolutionPixels();
     void tickLabelsAreThinnedToTheRoomTheyHave();

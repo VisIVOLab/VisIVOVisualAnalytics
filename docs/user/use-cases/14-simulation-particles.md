@@ -97,6 +97,15 @@ particles.
    The velocity dispersion of the cluster's gas.
    ```
 
+8. For a figure, choose *Tools ▸ Smoothed Slice / Cube…* in the cluster
+   window, keep *Slice*, *Perpendicular to z*, take *The selected region* for
+   the centre, *Quantity* `LogT`, and press *Make slice*. The plan line shows
+   the grid first; the image opens in the image window as a FITS in kpc.
+   A gas component of a Gadget snapshot has smoothing lengths of its own; this
+   table has none, so the backend estimates them from the neighbours, and
+   states no unit for the values. *Cube* does the same over a box and opens in the cube window
+   ([Gadget snapshots](../reference/gadget-snapshots.md#smoothed-slices-and-grids)).
+
 ## What you get
 
 The box shows filaments with bright, hot knots where they cross; the

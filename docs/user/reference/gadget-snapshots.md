@@ -164,7 +164,55 @@ with the volume or mass weights, and the header says which, with the kernel
 and the number of particles used. Particles just outside the box that reach
 into it count, and so do those across a periodic face. Technical details:
 [SPH-smoothed slices and cubes](../../technical/backend-api/particle-smooth.md).
-The actions in the image and cube windows follow in a later release.
+
+In the window of a gas component, *Tools ▸ Smoothed Slice / Cube…* makes it:
+
+- **Quantity**: any numeric column, derived ones (`temperature`, `entropy`)
+  included.
+- **Slice** takes a plane perpendicular to x, y or z through the centre you
+  give, or the camera's plane: its focal point, facing the view as it is now
+  with the view's up direction (*Read the camera again* takes it again after
+  you turn the view). The window is a width and a height in the table's
+  units, with square pixels. *Set the centre from…* offers the centre of the
+  rows drawn, of a selected region, the selected particle or the camera's
+  focal point.
+- **Cube** takes a box (*Set the box from…* offers the rows drawn or the
+  selected region) and a number of voxels along its longest side, the others
+  keeping the voxels near-cubic.
+- **Kernel**, **Kernel scale**, **Weighting** (volume, the SPH interpolant, or
+  mass, the mass-weighted mean), the Shepard normalisation (always on for the
+  mass weighting) and the **Periodic box** (the snapshot's own by default,
+  none, or a length).
+
+Before anything runs the dialog shows the grid the backend would make: the
+size, the passes over the particles and the peak memory for a cube, or why it
+refuses (a grid above the limit, a plane without extent). *Make slice* or
+*Make cube* runs it as a backend task with a progress sheet and *Cancel*; a
+click right after typing in a field waits for the grid check and then runs, and
+a grid that is refused says so on the status line. A failure is shown with the
+backend's own message. The slice opens in the image window and the cube in the cube window, so every image or cube tool
+applies. The backend, local or on a cluster, holds the file; only the image or
+the grid is read from it. The product opens on the backend the particle window
+works with, even if you switch the backend in Settings while the run goes on.
+While you edit the plane, the centre or the window, an answer from an earlier
+*Read the camera again* is ignored, so it never overwrites what you typed.
+
+Every length box (centre, window, box corners, period) is in the table's own
+unit, shown after the number from the start (for a comoving snapshot,
+`ckpc/h`); the tooltip gives the full unit. The image's axes are written in
+physical kpc. If no particle's kernel reaches the plane or the box (a centre
+outside the data with the periodic box off), the run ends with a message
+saying what to move and no blank image opens. *Cancel* stops the backend within
+about a second.
+
+A box or sphere selected in the window keeps only the particles inside it, also
+for the smoothing: take a margin around the area you want, since the kernels of
+the particles just outside would reach in. The component must be gas with a
+smoothing length (`hsml`); for dark matter, stars and a SubFind catalogue the
+entry answers with the reason in a message (it is not greyed, because macOS
+menus show no tooltip on a greyed entry). A plain table of particles
+(a VBT or an IPAC file) is offered without one, the backend estimating the
+lengths from the distance to the 32nd neighbour as the projected maps do.
 
 ### Move through simulation time
 

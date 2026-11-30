@@ -118,6 +118,9 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
   to *Region 1*, *Region 2* …, and a name already in use is refused. Regions
   combine with the other filters, act on the whole table on the backend, and
   last while the window is open.
+- *Tools ▸ Smoothed Slice / Cube…*: the SPH-interpolated image or grid of a
+  gas quantity, for figures; see
+  [Gadget snapshots](gadget-snapshots.md#smoothed-slices-and-grids).
 - *Tools ▸ Selection Diagnostics…*: an exact histogram and summary
   statistics of one quantity, optionally weighted, over every row the
   **applied** filters match (those last sent with *Apply*), not only the

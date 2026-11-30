@@ -1142,6 +1142,11 @@ private:
     /// Without one, the string is the line for the status bar.
     void viewCamera(std::function<void(const QJsonObject &, const QString &)> done);
     QStringList numericColumns() const;
+    /// Why Tools, Smoothed Slice / Cube is unavailable for these rows; empty
+    /// when it is offered (ParticleSmooth.h).
+    QString smoothUnavailableReason() const;
+    /// The dialog that makes the SPH-smoothed slice or cube of these rows.
+    void openSmoothDialog();
     // Ray-traced light: the view on the GPU, its settings in the sidebar. A
     // way of drawing, not a shape: its own check under the Shape, as in the
     // cube viewer; the shape is kept for when it is turned off.
