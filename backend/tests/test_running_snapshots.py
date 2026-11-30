@@ -561,8 +561,9 @@ async def test_a_cancelled_crop_leaves_no_file(client, auth_headers, tmp_path, m
     assert status["status"] in ("cancelled", "completed")
     if status["status"] == "cancelled":
         # The task reads "cancelled" at once; the worker thread may still be
-        # finishing, and it removes its file when it does.
-        for _ in range(100):
+        # finishing (or not yet started on a busy runner), and it removes its
+        # file when it does.
+        for _ in range(750):
             if not list(_isolated_exports.iterdir()):
                 break
             await asyncio.sleep(0.02)
