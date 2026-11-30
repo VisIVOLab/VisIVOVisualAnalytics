@@ -419,6 +419,14 @@ inline QString velocityUnavailableReason(const Availability &a)
         return QStringLiteral("A SubFind catalogue lists objects, not particles with velocities.");
     if (!hasVelocityColumns(a.columns))
         return QStringLiteral("These particles have no velocity columns (vx, vy, vz).");
+    // A snapshot component read from the files without a smoothing length (dark
+    // matter, stars) cannot be gridded: the backend estimates lengths only for a
+    // table it holds in memory.
+    if (!a.component.isEmpty() && !hasSmoothingColumn(a.columns))
+        return QStringLiteral("This component has no smoothing length (hsml) to grid the "
+                              "velocity with: only the gas of a snapshot has one. A plain "
+                              "table of particles (a VBT or an IPAC file) gets it estimated "
+                              "from the neighbours.");
     return {};
 }
 

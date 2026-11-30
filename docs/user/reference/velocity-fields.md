@@ -41,9 +41,11 @@ resolution finer than the smoothing length adds no detail. Streamlines from a
 grid of the particles agree with those of the same field given on a grid
 (tested on analytic flows), and of one halo's gas the streamlines at 24 and 48
 voxels stay within 3% and 0.6% of the box of those at 96. Dark matter and stars have no smoothing length
-in a snapshot read from the files, so the entry is offered but the backend asks
-for a `hsml` column; a loaded table of particles gets the lengths from the
-distance to the 32nd neighbour.
+in a snapshot read from the files, so for them the entry says why it is not
+available; a loaded table of particles (a VBT or an IPAC file) gets the lengths
+from the distance to the 32nd neighbour. The *relative to the mean velocity*
+option counts the particles inside the box across a periodic face too, as the
+smoothing does.
 
 Technical details: [SPH-smoothed slices and
 cubes](../../technical/backend-api/particle-smooth.md#particle-velocity-field).

@@ -145,7 +145,7 @@ The request is the cube's (`lo`, `hi`, `resolution` or `shape`, `kernel`,
 | `velocity_fields` | the three columns, default `vx`, `vy`, `vz` |
 | `weighting` | `mass` (f = Σ m v W / Σ m W) when the table has a mass column, else `volume`; set either explicitly |
 | `normalise` | always true: `false` is refused (a plain Σ m v W is a momentum density) |
-| `subtract_bulk` | subtract the mean velocity of the particles whose centres are inside the box (mass-weighted when there is a mass column) |
+| `subtract_bulk` | subtract the mean velocity of the particles whose centres are inside the box, across a periodic face by the nearest image (mass-weighted when there is a mass column) |
 | `reference_velocity` | or subtract this vector, in the result's unit (km/s); not together with `subtract_bulk` |
 
 Each component is one pass of the same stamping as the cube (so the snapshot is

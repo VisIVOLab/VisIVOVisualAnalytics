@@ -362,6 +362,14 @@ def _require_reach(counts: dict, kind: str, periods) -> None:
         f"extent{wrap}, or widen the kernel scale.")
 
 
+def _discard_product(result) -> None:
+    """A task cancelled after its worker's last stop check still finishes and
+    writes its file: the file goes, so a cancelled task leaves nothing in the
+    workspace (``_task``'s discard hook)."""
+    if getattr(result, "path", ""):
+        Path(result.path).unlink(missing_ok=True)
+
+
 def _no_counts() -> dict:
     return {"particles": 0, "dropped": 0, "kept": 0, "unresolved": 0, "covered": 0}
 
@@ -416,7 +424,8 @@ async def create_smooth_slice_task(request: SphSliceRequest, token: str = _auth,
         raise task_slot_busy_error()
     return _task(session, token, "particle_smooth_slice",
                  lambda progress, stop: _run(entry, request, "slice", progress, stop),
-                 lambda error: SphGridResponse(valid=False, error=error))
+                 lambda error: SphGridResponse(valid=False, error=error),
+                 discard=_discard_product)
 
 
 @router.post("/v1/tasks/particle_smooth_cube", response_model=TaskCreateResponse,
@@ -434,7 +443,8 @@ async def create_smooth_cube_task(request: SphCubeRequest, token: str = _auth,
         raise task_slot_busy_error()
     return _task(session, token, "particle_smooth_cube",
                  lambda progress, stop: _run(entry, request, "cube", progress, stop),
-                 lambda error: SphGridResponse(valid=False, error=error))
+                 lambda error: SphGridResponse(valid=False, error=error),
+                 discard=_discard_product)
 
 
 # ── A velocity field of the particles (issue #34) ────────────────────────────
@@ -489,10 +499,27 @@ def _component_requests(entry, request: SphVelocityRequest) -> list[SmoothReques
             for name in request.velocity_fields]
 
 
-def _bulk_velocity(entry, request: SphVelocityRequest, mass: str | None,
+def _inside_box(x: np.ndarray, lo: np.ndarray, hi: np.ndarray, periods) -> np.ndarray:
+    """Rows of ``x`` (n, 3) inside the box, an axis with a period by its
+    nearest image: the particles the smoothing counts into the box include the
+    images across a periodic face, so a box crossing one holds the particles on
+    both sides of it."""
+    ok = np.ones(len(x), dtype=bool)
+    for axis in range(3):
+        period = periods[axis]
+        a = x[:, axis]
+        if period and hi[axis] - lo[axis] < period:
+            a = lo[axis] + np.mod(a - lo[axis], period)
+        elif period:        # the box is wider than the period: every particle is in
+            continue
+        ok &= (a >= lo[axis]) & (a <= hi[axis])
+    return ok
+
+
+def _bulk_velocity(entry, request: SphVelocityRequest, mass: str | None, periods,
                    stop=None) -> np.ndarray:
     """The mean velocity (table units) of the selected particles whose centres
-    lie inside the box: mass-weighted when the table has a mass column, the
+    lie inside the box (across a periodic face too, see :func:`_inside_box`): mass-weighted when the table has a mass column, the
     plain mean otherwise. The box, not the whole selection, because it is the
     flow in view that a reference is wanted for. One light pass: the positions,
     the velocities and the mass only."""
@@ -507,7 +534,7 @@ def _bulk_velocity(entry, request: SphVelocityRequest, mass: str | None,
         v = np.column_stack([cols[n] for n in names])
         w = cols[mass] if mass else np.ones(len(v))
         ok = (np.isfinite(v).all(axis=1) & np.isfinite(w) & (w > 0)
-              & (x >= lo).all(axis=1) & (x <= hi).all(axis=1))
+              & np.isfinite(x).all(axis=1) & _inside_box(x, lo, hi, periods))
         total += (w[ok, None] * v[ok]).sum(axis=0)
         weight += float(w[ok].sum())
     if not weight:
@@ -553,7 +580,7 @@ def _run_velocity(entry, request: SphVelocityRequest, progress=None,
     # result's (physical km/s for a snapshot) as the header and the result state it.
     reference = None
     if request.subtract_bulk:
-        reference = _bulk_velocity(entry, request, srcs[0].mass, stop)
+        reference = _bulk_velocity(entry, request, srcs[0].mass, periods, stop)
     elif request.reference_velocity is not None:
         reference = np.asarray(request.reference_velocity, dtype=np.float64) / (factor or 1.0)
     physical_reference = None if reference is None else reference * factor
@@ -658,4 +685,5 @@ async def create_velocity_field_task(request: SphVelocityRequest, token: str = _
         raise task_slot_busy_error()
     return _task(session, token, "particle_velocity_field",
                  lambda progress, stop: _run_velocity(entry, request, progress, stop),
-                 lambda error: SphVelocityResponse(valid=False, error=error))
+                 lambda error: SphVelocityResponse(valid=False, error=error),
+                 discard=_discard_product)

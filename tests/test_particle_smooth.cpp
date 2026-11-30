@@ -729,11 +729,17 @@ void TestParticleSmooth::aVelocityFieldIsOfferedWhereTheParticlesHaveVelocities(
     a.onBackend = true;
     a.columns = { u"x"_s, u"y"_s, u"z"_s, u"vx"_s, u"vy"_s, u"vz"_s, u"mass"_s };
     QVERIFY(sm::velocityUnavailableReason(a).isEmpty());
-    // Dark matter has no smoothing length, and still offers it: the backend says
-    // what it needs when it has to.
+    // Dark matter of a snapshot has no smoothing length and the backend reads it
+    // from the files without estimating one: not offered, with the reason.
     a.component = QJsonObject{ { u"type"_s, 1 } };
+    QVERIFY(sm::velocityUnavailableReason(a).contains(u"smoothing length"_s));
+    // The same component with the column (a gas type, or a reader that has one) is.
+    a.columns << u"hsml"_s;
     QVERIFY(sm::velocityUnavailableReason(a).isEmpty());
-    QVERIFY(!sm::unavailableReason(a).isEmpty());   // the smoothed slice is the gas's
+    a.columns.removeLast();
+    a.component = {};     // a loaded table without one: the backend estimates it
+    QVERIFY(sm::velocityUnavailableReason(a).isEmpty());
+    a.component = QJsonObject{ { u"type"_s, 1 } };
     a.columns = { u"x"_s, u"y"_s, u"z"_s, u"vx"_s, u"vy"_s, u"VZ"_s, u"vx"_s };
     QVERIFY(sm::velocityUnavailableReason(a).contains(u"velocity columns"_s));
     a.columns << u"vz"_s;

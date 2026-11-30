@@ -390,3 +390,58 @@ async def test_the_plan_counts_the_three_components(client, auth_headers, tmp_pa
     big = (await client.post("/v1/particle_velocity_field/plan", headers=auth_headers,
                              json={"dataset_id": gas, **{**REGION, "resolution": 4096}})).json()
     assert big["valid"] and not big["plan"]["fits"]
+
+
+@pytest.mark.asyncio
+async def test_the_bulk_velocity_of_a_box_across_a_periodic_face_counts_both_sides(
+        client, auth_headers, tmp_path):
+    """The smoothing counts the images across a periodic face into the box, so its
+    mean must too: gas at x < 15 is in a box spanning x 85..115 of a 100-long box."""
+    flow = lambda p: np.where(p[:, :1] < 50.0, [500.0, 0.0, 0.0], 0.0) + 0.0 * p  # noqa: E731
+    path, pos = _flow_snapshot(tmp_path, flow)
+    gas = await _open(client, auth_headers, path)
+    result = (await _task(client, auth_headers, "/v1/tasks/particle_velocity_field",
+                          {"dataset_id": gas, "lo": [85.0, 25.0, 25.0], "hi": [115.0, 75.0, 75.0],
+                           "resolution": 10, "subtract_bulk": True, "period": BOX}))["result"]
+    assert result["valid"], result["error"]
+    x = np.mod(pos[:, 0] - 85.0, BOX) + 85.0
+    inside = ((x <= 115.0) & (pos[:, 1] >= 25) & (pos[:, 1] <= 75)
+              & (pos[:, 2] >= 25) & (pos[:, 2] <= 75))
+    assert 0 < (pos[inside, 0] < 50).sum() < inside.sum()          # both sides of the face are in
+    want = flow(pos[inside]).mean(axis=0)
+    np.testing.assert_allclose(result["provenance"]["reference_velocity"], want, atol=1e-3)
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_velocity_task_leaves_no_file(tmp_path):
+    """A worker past its last stop check finishes after the cancel: the task's file goes."""
+    import threading
+    from app.routers import particle_profiles as ppr
+    from app.routers import particle_smooth as sr
+    from app.tasks import TASKS
+
+    release, product = threading.Event(), tmp_path / "sph_velocity_field.fits"
+
+    def compute(progress, stop):
+        product.write_bytes(b"x" * 10)
+        release.wait(5)
+        return sr.SphVelocityResponse(valid=True, error="", path=str(product))
+
+    class _Session:
+        def release_task_slot(self):
+            pass
+
+    created = ppr._task(_Session(), "tok", "particle_velocity_field", compute,
+                        lambda error: sr.SphVelocityResponse(valid=False, error=error),
+                        discard=sr._discard_product)
+    await asyncio.sleep(0.05)
+    assert TASKS.cancel(created.task_id)
+    await asyncio.sleep(0)
+    release.set()
+    for _ in range(200):
+        if not product.exists():
+            break
+        await asyncio.sleep(0.01)
+    assert not product.exists()
+    assert TASKS.peek(created.task_id).status == "cancelled"
+    sr._discard_product(sr.SphVelocityResponse(valid=False, error="x"))     # no path: nothing to do
