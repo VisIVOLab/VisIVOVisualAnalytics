@@ -6,6 +6,7 @@
 #include "app/BackendClient.h"
 #include "app/BackendTaskFollow.h"
 #include "app/ParticleProfiles.h"
+#include "app/ParticleSmooth.h"
 
 #include <QFutureWatcher>
 #include <QJsonArray>
@@ -308,6 +309,53 @@ void TestParticleProfiles::thePhaseBodySendsACentreOnlyForRadialAxes()
              u"shrinking_sphere"_s);
     QVERIFY(profiles::needsCentre(u"radial_velocity"_s));
     QVERIFY(!profiles::needsCentre(u"rho"_s));
+}
+
+void TestParticleProfiles::theRadialMachNumberNeedsACentreAndASoundSpeedColumn()
+{
+    QVERIFY(profiles::needsCentre(u"mach_radial"_s));
+    QVERIFY(!profiles::needsCentre(u"sound_speed"_s));
+
+    // A phase diagram with mach_radial on an axis carries the centre, as radial_velocity does.
+    profiles::PhaseRequest req;
+    req.datasetId = u"d1"_s;
+    req.x = { u"rho"_s, true, 64 };
+    req.y = { u"mach_radial"_s, false, 64 };
+    profiles::CentreChoice point;
+    point.mode = profiles::CentreMode::Point;
+    point.point = { 1.0, 2.0, 3.0 };
+    req.centre = point;
+    QJsonObject body;
+    profiles::addPhaseFields(body, req);
+    const QJsonObject centre = body.value(u"centre"_s).toObject();
+    QCOMPARE(centre.value(u"mode"_s).toString(), u"point"_s);
+    QCOMPARE(centre.value(u"point"_s).toArray().at(1).toDouble(), 2.0);
+    QCOMPARE(body.value(u"y"_s).toObject().value(u"field"_s).toString(), u"mach_radial"_s);
+
+    // In a profile it is a column; the centre is always sent.
+    profiles::ProfileRequest profile;
+    profile.datasetId = u"d1"_s;
+    profile.centre = point;
+    profile.columns = { u"mach_radial"_s };
+    QJsonObject profileBody;
+    profiles::addProfileFields(profileBody, profile);
+    QCOMPARE(profileBody.value(u"columns"_s).toArray().at(0).toString(), u"mach_radial"_s);
+    QCOMPARE(profileBody.value(u"centre"_s).toObject().value(u"mode"_s).toString(), u"point"_s);
+
+    // The pickers offer it only when the table has sound_speed.
+    const QStringList gas{ u"rho"_s, u"temperature"_s, u"sound_speed"_s };
+    QCOMPARE(profiles::derivedProfileColumns(gas),
+             (QStringList{ u"radial_velocity"_s, u"mach_radial"_s }));
+    QCOMPARE(profiles::derivedProfileColumns({ u"rho"_s, u"temperature"_s }),
+             QStringList{ u"radial_velocity"_s });
+    QCOMPARE(profiles::phaseAxisFields(gas),
+             (QStringList{ u"rho"_s, u"temperature"_s, u"sound_speed"_s, u"radius"_s,
+                           u"radial_velocity"_s, u"mach_radial"_s }));
+    QCOMPARE(profiles::derivedLabel(u"mach_radial"_s), u"Radial Mach number v_r / c_s"_s);
+    QCOMPARE(profiles::derivedLabel(u"rho"_s), u"rho"_s);
+    // Dimensionless: no empty bracket on the axis; a unit still shows.
+    QCOMPARE(profiles::axisTitle(u"M"_s, u"dimensionless"_s), u"M"_s);
+    QCOMPARE(profiles::axisTitle(u"c_s"_s, u"km/s"_s), u"c_s [km/s]"_s);
 }
 
 void TestParticleProfiles::aProfileAnswerIsParsedWithEmptyShellsAsNaN()
@@ -952,4 +1000,90 @@ void TestParticleProfiles::aContourOutlinesTheBinsAtOrAboveItsLevel()
     QVERIFY(profiles::contourPaths(block, 3.0).isEmpty());
     QVERIFY(profiles::contourPaths(block, kNaNForTests()).isEmpty());
     QVERIFY(profiles::contourPaths({}, 1.0).isEmpty());
+}
+
+// ── Smoothed slices and cubes (issue #599) ──────────────────────────────────
+
+void TestParticleProfiles::aSmoothedSliceRunsAsATaskAndNamesItsFile()
+{
+    const QJsonObject answer{
+        { u"valid"_s, true }, { u"error"_s, u""_s }, { u"kind"_s, u"slice"_s },
+        { u"path"_s, u"/work/sph_slice_temperature.fits"_s },
+        { u"filename"_s, u"sph_slice_temperature.fits"_s },
+        { u"shape"_s, QJsonArray{ 512, 512, 1 } },
+        { u"units"_s, QJsonObject{ { u"value_unit"_s, u"K"_s } } },
+        { u"statistics"_s, QJsonObject{ { u"particles"_s, 1000 }, { u"kept"_s, 900 },
+                                        { u"dropped"_s, 3 }, { u"unresolved"_s, 0 },
+                                        { u"min"_s, 1.0e4 }, { u"max"_s, 3.0e7 } } } };
+    MockBackend backend([answer](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/tasks/particle_smooth_slice")
+            return { 200, kCreated };
+        if (r.method == "GET" && r.path == "/v1/tasks/t1")
+            return { 200, taskStatus(u"completed"_s, 1.0, answer) };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    visivo::smooth::Request req;
+    req.field = u"temperature"_s;
+    req.centre = { 1.0, 2.0, 3.0 };
+    req.width = 10.0;
+    req.pixels = 512;
+    visivo::BackendTaskControl control;
+    const QString url = backend.url();
+    const visivo::smooth::Result r = follow<visivo::smooth::Result>([url, req, &control]() {
+        return BackendClient(url).particleSmoothFollowingTask(req, u"d1"_s, oneFilter(), &control);
+    });
+    QVERIFY2(r.valid, qPrintable(r.error));
+    QCOMPARE(r.path, u"/work/sph_slice_temperature.fits"_s);
+    QCOMPARE(r.valueUnit, u"K"_s);
+    QCOMPARE(r.kept, qint64(900));
+    QCOMPARE(r.dropped, qint64(3));
+    const QJsonObject body = backend.bodyOf("/v1/tasks/particle_smooth_slice");
+    QCOMPARE(body.value(u"dataset_id"_s).toString(), u"d1"_s);
+    QCOMPARE(body.value(u"field"_s).toString(), u"temperature"_s);
+    QCOMPARE(body.value(u"filters"_s).toArray().size(), 1);
+    QVERIFY(!body.contains(u"limit"_s));
+    QCOMPARE(body.value(u"plane"_s).toObject().value(u"axis"_s).toString(), u"z"_s);
+    QCOMPARE(body.value(u"pixels"_s).toInt(), 512);
+}
+
+void TestParticleProfiles::aSmoothedCubeIsPlannedAndAnOlderBackendIsToldToUpdate()
+{
+    const QJsonObject plan{
+        { u"valid"_s, true }, { u"error"_s, u""_s },
+        { u"plan"_s, QJsonObject{ { u"shape"_s, QJsonArray{ 64, 64, 64 } },
+                                  { u"voxels"_s, 262144 }, { u"bytes_estimate"_s, 1048576 },
+                                  { u"passes"_s, 2 }, { u"fits"_s, true } } } };
+    MockBackend backend([plan](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/particle_smooth/cube/plan")
+            return { 200, plan };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    visivo::smooth::Request req;
+    req.kind = visivo::smooth::Kind::Cube;
+    req.field = u"rho"_s;
+    const QString url = backend.url();
+    const visivo::smooth::Plan planned = follow<visivo::smooth::Plan>([url, req]() {
+        return BackendClient(url).particleSmoothPlan(req, u"d1"_s, {});
+    });
+    QVERIFY2(planned.valid, qPrintable(planned.error));
+    QCOMPARE(planned.shape, (QVector<int>{ 64, 64, 64 }));
+    QCOMPARE(planned.passes, 2);
+    QCOMPARE(backend.count("POST", "/v1/particle_smooth/cube/plan"), 1);
+
+    // A slice's plan route is not there: the backend is older than the feature.
+    req.kind = visivo::smooth::Kind::Slice;
+    const visivo::smooth::Plan missing = follow<visivo::smooth::Plan>([url, req]() {
+        return BackendClient(url).particleSmoothPlan(req, u"d1"_s, {});
+    });
+    QVERIFY(!missing.valid);
+    QVERIFY2(missing.error.contains(u"update"_s), qPrintable(missing.error));
+
+    visivo::BackendTaskControl control;
+    const visivo::smooth::Result run = follow<visivo::smooth::Result>([url, req, &control]() {
+        return BackendClient(url).particleSmoothFollowingTask(req, u"d1"_s, {}, &control);
+    });
+    QVERIFY(!run.valid);
+    QVERIFY2(run.error.contains(u"update"_s), qPrintable(run.error));
 }

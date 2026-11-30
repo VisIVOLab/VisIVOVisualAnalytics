@@ -2044,6 +2044,16 @@ void MainWindow::openAmrUniformView()
     dialog->show();
 }
 
+void MainWindow::openBackendProduct(const QString &backendUrl, const QString &backendToken,
+                                    const QString &backendPath)
+{
+    // A file a backend task wrote (a smoothed slice or cube, issue #599): open
+    // it on the backend that wrote it, as any product of a task is, even when
+    // Settings points elsewhere by now.
+    this->openBackendProductFits(backendUrl, backendToken, backendPath,
+                                 visivo::datasetDisplayName(backendPath));
+}
+
 void MainWindow::openVelocityField()
 {
     const QString backendUrl   = this->settings->getBackendUrl();

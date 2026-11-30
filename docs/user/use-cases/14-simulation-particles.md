@@ -97,6 +97,15 @@ particles.
    The velocity dispersion of the cluster's gas.
    ```
 
+8. For a figure, choose *Tools ▸ Smoothed Slice / Cube…* in the cluster
+   window, keep *Slice*, *Perpendicular to z*, take *The selected region* for
+   the centre, *Quantity* `LogT`, and press *Make slice*. The plan line shows
+   the grid first; the image opens in the image window as a FITS in kpc.
+   A gas component of a Gadget snapshot has smoothing lengths of its own; this
+   table has none, so the backend estimates them from the neighbours, and
+   states no unit for the values. *Cube* does the same over a box and opens in the cube window
+   ([Gadget snapshots](../reference/gadget-snapshots.md#smoothed-slices-and-grids)).
+
 ## What you get
 
 The box shows filaments with bright, hot knots where they cross; the
@@ -130,6 +139,23 @@ steepening that Navarro, Frenk & White (1997) found for dark-matter haloes
 The counts, sizes, brightness range and dispersion map come from the
 backend's own functions run on the two files; the shell profile, gas
 fractions and star dispersion were computed separately with numpy.
+
+## Visual smoothing or SPH reconstruction
+
+The views in this walkthrough are two different things. The *Gaussian splats*
+of the first view and the 3-D ray-traced light are a visual smoothing: each
+particle becomes a Gaussian, wide by *Splat width* (*Uniform*, *Smoothing
+length* or *From neighbours*) or by its own size in the ray-traced view, and the
+brightness reads as density but has no unit. A projected map is an SPH
+reconstruction when its *Size* is a smoothing-length column (`HSML`, in a
+Gadget gas): it estimates ρ(x) = Σ mᵢ W(x − xᵢ, hᵢ) with a normalised kernel
+and is in M☉/kpc². The map of the steps above is sized *From neighbours*, as
+these tables carry no smoothing lengths, so it keeps the Gaussian: a visual
+smoothing, whose lengths are estimated from the table. Quote numbers from a
+projected map sized by `HSML`, not from splat brightness. The colour bar of
+each view names its kind. [Ray-traced
+particles](../reference/raytraced-particles.md#visual-smoothing-and-sph-reconstruction)
+has the details.
 
 ## Caveats
 

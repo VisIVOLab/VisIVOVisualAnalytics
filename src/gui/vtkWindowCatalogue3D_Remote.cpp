@@ -469,9 +469,22 @@ QList<QVariantMap> vtkWindowCatalogue3D::pointViewCommands(bool *textFiltersSkip
     }
     add(color);
 
-    add(visivo::remote::pointStyleCommand(this->geometryMode == GeometryMode::Gaussian,
-                                          ui->sliderScale->value(),
-                                          this->devicePixelRatioF()));
+    QVariantMap style = visivo::remote::pointStyleCommand(
+            this->geometryMode == GeometryMode::Gaussian, ui->sliderScale->value(),
+            this->devicePixelRatioF());
+    // The splats' width (issue #603): the backend's view sizes them as this
+    // one does, from the table it holds.
+    if (this->geometryMode == GeometryMode::Gaussian) {
+        style.insert(u"size_mode"_s, QString::fromLatin1(
+                             ParticleSplatDefaults::splatWidthKey(this->m_splatWidth)));
+        style.insert(u"neighbours"_s, this->m_splatNeighbours ? this->m_splatNeighbours->value()
+                                                              : ParticleSplatDefaults::kDefaultNeighbours);
+        // null: the table's own box; 0: no wrapping (the user turned it off).
+        const bool off = this->m_splatPeriodic && !this->m_splatPeriodic->isChecked()
+                && visivo::periodicBoxKnown(this->m_snapshotMetadata);
+        style.insert(u"period"_s, off ? QVariant(0) : QVariant());
+    }
+    add(style);
     add({ { u"type"_s, u"set_show_outline"_s },
           { u"visible"_s,
             !this->chkShowBoundingBox || this->chkShowBoundingBox->isChecked() } });
@@ -692,6 +705,9 @@ void vtkWindowCatalogue3D::refreshColorbar()
 {
     if (!this->m_colorbar)
         return;
+    // What the picture is under the title: a visual smoothing, whose
+    // brightness is not a measurement (issue #603).
+    this->m_colorbar->setNote(this->smoothingNote());
     // Any quantity (a column, the speed); not the morphology classes.
     const bool coloured = this->mapColorKey != u"builtin:morphology"_s
             && (!ui->chkMorphColors || this->m_noMorphology || ui->chkMorphColors->isChecked());

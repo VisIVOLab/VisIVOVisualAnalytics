@@ -3360,6 +3360,45 @@ visivo::profiles::TotalsResult BackendClient::catalogueTotalsFollowingTask(
             [](const QJsonObject &o) { return visivo::profiles::parseTotals(o); });
 }
 
+visivo::smooth::Plan BackendClient::particleSmoothPlan(
+        const visivo::smooth::Request &req, const QString &datasetId,
+        const std::vector<BackendTabularFilter> &filters) const
+{
+    QJsonObject body = selectionBody(datasetId, filters);
+    visivo::smooth::addSmoothFields(body, req);
+    QString transportError;
+    int status = 0;
+    const QByteArray payload = performPost(QUrl(m_baseUrl + visivo::smooth::planRoute(req.kind)),
+                                           QJsonDocument(body), transportError, nullptr, &status);
+    const QJsonObject object = QJsonDocument::fromJson(payload).object();
+    if (!transportError.isEmpty() || object.isEmpty()) {
+        // A backend older than the routes answers 404/405: say so, not "Not Found".
+        if (status == 404 || status == 405)
+            return visivo::smooth::failedPlan(
+                    QStringLiteral("This backend has no smoothed slice or cube route; update it."));
+        const QString detail = object.value(QStringLiteral("detail")).toString();
+        return visivo::smooth::failedPlan(!detail.isEmpty() ? detail
+                                          : !transportError.isEmpty()
+                                                  ? transportError
+                                                  : QStringLiteral("The backend sent no plan."));
+    }
+    return visivo::smooth::parsePlan(object);
+}
+
+visivo::smooth::Result BackendClient::particleSmoothFollowingTask(
+        const visivo::smooth::Request &req, const QString &datasetId,
+        const std::vector<BackendTabularFilter> &filters,
+        visivo::BackendTaskControl *control) const
+{
+    QJsonObject body = selectionBody(datasetId, filters);
+    visivo::smooth::addSmoothFields(body, req);
+    const QString route = visivo::smooth::taskRoute(req.kind);
+    const BackendTaskCreateResult created = createCatalogueTask(route, body);
+    return followCatalogueTask<visivo::smooth::Result>(
+            *this, created, route.mid(route.lastIndexOf(QLatin1Char('/')) + 1), control,
+            [](const QJsonObject &o) { return visivo::smooth::parseResult(o); });
+}
+
 BackendCatalogueDiagnosticsResponse BackendClient::parseCatalogueDiagnostics(
         const QJsonObject &object)
 {

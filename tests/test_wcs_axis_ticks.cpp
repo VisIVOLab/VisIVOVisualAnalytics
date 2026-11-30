@@ -104,6 +104,16 @@ void TestWcsAxisTicks::aLinearWcsIsNotNamedAfterASkyFrame()
     QCOMPARE(visivo::linearFrameLabel(QString(), QString()), QStringLiteral("pixel"));
 }
 
+void TestWcsAxisTicks::aLinearAxisReadsAsTheImagesOwnXOrY()
+{
+    QCOMPARE(visivo::axisTitleFromCtype(QStringLiteral("LINEAR"), 0), QStringLiteral("X"));
+    QCOMPARE(visivo::axisTitleFromCtype(QStringLiteral(" linear "), 1), QStringLiteral("Y"));
+    QCOMPARE(visivo::axisTitleFromCtype(QString(), 1), QStringLiteral("Y"));
+    // A named axis keeps its name.
+    QCOMPARE(visivo::axisTitleFromCtype(QStringLiteral("Z"), 0), QStringLiteral("Z"));
+    QCOMPARE(visivo::axisTitleFromCtype(QStringLiteral("RA---TAN"), 0), QStringLiteral("RA---TAN"));
+}
+
 void TestWcsAxisTicks::anAxisFollowsTheImageOnScreenAndReadsItsEnds()
 {
     // A 400-pixel-wide image centred in an 1100-pixel viewport at 1.4 px per

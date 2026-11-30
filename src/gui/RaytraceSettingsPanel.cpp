@@ -1,6 +1,7 @@
 #include "RaytraceSettingsPanel.h"
 
 #include "ParticleLightReport.h"
+#include "ParticleSplatDefaults.h"
 
 #include "ColormapIcon.h"
 #include "vtk/ColorMaps.h"
@@ -170,7 +171,10 @@ RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, 
         m_light->addItem(c, c);
     }
     m_size->setToolTip(u"Each particle is a Gaussian of this size: a smoothing length column, "
-                       u"or half the distance to its N-th nearest particle."_s);
+                       u"or half the distance to its N-th nearest particle: a visual smoothing "
+                       u"(Gaussian, adaptive width), whose brightness is not a measurement. "
+                       u"A projected map sized by a smoothing-length column (HSML) is an SPH "
+                       u"reconstruction (kernel, physical units) instead."_s);
     pf->addRow(u"Size"_s, m_size);
     m_neighbours = new QSpinBox;
     m_neighbours->setRange(1, 512);
@@ -394,6 +398,8 @@ ParticleGLView::Tone RaytraceSettingsPanel::gpuTone(const QJsonObject &viewColou
     t.saturation = m_saturation->value();
     t.ev = m_exposureEv->value();
     t.decades = m_decades->value();
+    t.barNote = QString::fromUtf8(ParticleSplatDefaults::raytraceCaption(
+            projected(), m_size->currentData().toString().toStdString()));
     if (projected()) {
         const QString by = m_colourBy->currentData().toString();
         if (m_slab->value() > 0.0)

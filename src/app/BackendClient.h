@@ -7,6 +7,7 @@
 #include "PlutoCartesianView.h"
 #include "FilePreview.h"
 #include "ParticleProfiles.h"
+#include "ParticleSmooth.h"
 #include "VbtByteOrder.h"
 
 #include <QByteArray>
@@ -2804,6 +2805,20 @@ public:
      *  Blocks: call it on a worker. */
     visivo::profiles::TotalsResult catalogueTotalsFollowingTask(
             const QString &datasetId, const std::vector<BackendTabularFilter> &filters,
+            visivo::BackendTaskControl *control) const;
+    /** What the grid of a smoothed slice or cube would be (issue #599), from
+     *  /v1/particle_smooth/{slice,cube}/plan, before anything is read.
+     *  Blocks: call it on a worker. */
+    visivo::smooth::Plan particleSmoothPlan(const visivo::smooth::Request &req,
+                                            const QString &datasetId,
+                                            const std::vector<BackendTabularFilter> &filters) const;
+    /** The SPH-smoothed slice or cube of the particles matching @p filters,
+     *  through /v1/tasks/particle_smooth_{slice,cube}, followed to its end like
+     *  the catalogue tasks. The result names the product's file on the node
+     *  that ran it. Blocks: call it on a worker. */
+    visivo::smooth::Result particleSmoothFollowingTask(
+            const visivo::smooth::Request &req, const QString &datasetId,
+            const std::vector<BackendTabularFilter> &filters,
             visivo::BackendTaskControl *control) const;
     BackendVbtOpenResult openVbt(const QString &path, const QString &format = QString());
     BackendVbtSubsetResult requestVbtSubset(const QString &datasetId, int maxRows = 0,

@@ -122,6 +122,19 @@ inline QString linearFrameLabel(const QString &ctype1, const QString &ctype2)
             .arg(a.isEmpty() ? QStringLiteral("?") : a, b.isEmpty() ? QStringLiteral("?") : b);
 }
 
+/// What an axis of the image viewer is called. A linear WCS names its axes
+/// LINEAR, which says nothing (a smoothed slice and a projected map both write
+/// it): such an axis reads as the image's own x, y or z.
+inline QString axisTitleFromCtype(const QString &ctype, int axis)
+{
+    const QString name = ctype.trimmed();
+    const QString plain = axis == 0 ? QStringLiteral("X")
+                                    : (axis == 1 ? QStringLiteral("Y") : QStringLiteral("Z"));
+    if (name.isEmpty() || name.startsWith(QLatin1String("LINEAR"), Qt::CaseInsensitive))
+        return plain;
+    return name;
+}
+
 /// Where one axis of the image viewer runs on screen, and what it reads there.
 /// The image sits in the middle of a viewport it rarely fills, so an axis laid
 /// from edge to edge of the viewport but labelled with the image's own range

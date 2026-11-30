@@ -153,6 +153,9 @@ private:
     /// A current particle backend sent the colour scalar. Until it does, keep
     /// palette/range in the fetch key so an older backend's baked RGB updates.
     bool m_scalarColourRows{ false };
+    /// The map's densities are relative: the table has no physical units
+    /// (X-Visivo-Projected-Unit), which the colour bar's note says (#603).
+    bool m_relativeUnits{ false };
     QPointer<QNetworkReply> m_reply;
     QPoint m_dragFrom;
     bool m_failed{ false };

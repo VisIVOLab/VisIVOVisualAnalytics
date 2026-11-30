@@ -95,6 +95,15 @@ void VolumeColorbar::setTitle(const QString &title)
     update();
 }
 
+void VolumeColorbar::setNote(const QString &note)
+{
+    if (note == m_look.note)
+        return;
+    m_look.note = note;
+    reposition();
+    update();
+}
+
 void VolumeColorbar::setThreshold(std::optional<double> position, const QString &caption)
 {
     const QString shown = position ? caption : QString();
@@ -129,6 +138,7 @@ QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const
         labels = std::max(labels, fm.horizontalAdvance(tick.second));
     const int w = std::max({ kPad + kBarWidth + kTickLength + 4 + labels + kPad,
                              kPad + fm.horizontalAdvance(look.title) + kPad,
+                             kPad + fm.horizontalAdvance(look.note) + kPad,
                              kPad + fm.horizontalAdvance(look.thresholdCaption) + kPad,
                              // Room for any threshold caption, so the bar does
                              // not shift as its value or the blend mode changes.
@@ -190,7 +200,8 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
         painter.drawLine(a, b);
     };
 
-    const int titleHeight = look.title.isEmpty() ? 0 : fm.height() + 4;
+    const int titleHeight = (look.title.isEmpty() ? 0 : fm.height() + 4)
+            + (look.note.isEmpty() ? 0 : fm.height() + 2);
     const int captionHeight = look.thresholdCaption.isEmpty() ? 0 : fm.height() + 4;
     const int top = kPad + titleHeight + fm.ascent() / 2;
     const int bottom = height - kPad - captionHeight - fm.ascent() / 2;
@@ -215,6 +226,8 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
 
     if (!look.title.isEmpty())
         label(kPad, kPad + fm.ascent(), look.title);
+    if (!look.note.isEmpty())
+        label(kPad, kPad + fm.ascent() + (look.title.isEmpty() ? 0 : fm.height() + 2), look.note);
     if (!look.thresholdCaption.isEmpty())
         label(kPad, height - kPad - fm.descent(), look.thresholdCaption);
     const int tickX = kPad + kBarWidth;

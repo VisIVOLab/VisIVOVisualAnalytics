@@ -1018,6 +1018,8 @@ visivo::TaskFollowResult visivo::followBackendTask(const BackendClient &client,
                     ? QStringLiteral("catalogue_phase_diagram")
             : logTag.contains(QStringLiteral("catalogue_totals"), Qt::CaseInsensitive)
                     ? QStringLiteral("catalogue_totals")
+            : logTag.contains(QStringLiteral("particle_smooth"), Qt::CaseInsensitive)
+                    ? QStringLiteral("particle_smooth")
                     : QString();
     const QString sessionId = client.sessionId();
     auto publish = [&](DiagnosticsLevel level, const QString &message) {

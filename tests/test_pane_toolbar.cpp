@@ -98,6 +98,28 @@ private slots:
         QCOMPARE(bar.itemCount(), 5);
     }
 
+    void anActionButton_followsTheChipsAndIsNotAToggle()
+    {
+        PaneToolbar bar;
+        auto *lay = qobject_cast<QHBoxLayout *>(bar.layout());
+        int clicks = 0;
+        auto *action = bar.addActionButton(u"Compare quantities"_s, u"tip"_s, [&clicks]() { ++clicks; });
+        auto *chip = bar.addChip({ u"render"_s, u"tip"_s, true, {} });   // added after: still first
+        QCOMPARE(lay->itemAt(1)->widget(), bar.linkedButton());
+        QCOMPARE(lay->itemAt(2)->widget(), chip);
+        QVERIFY(lay->itemAt(3)->spacerItem());
+        QCOMPARE(lay->itemAt(4)->widget(), action);
+        QVERIFY(lay->itemAt(5)->spacerItem());
+        QVERIFY(lay->itemAt(6)->spacerItem());   // the stretch
+        QVERIFY(!action->isCheckable());
+        action->click();
+        QCOMPARE(clicks, 1);
+        // The link rule greys the chips, never the action.
+        bar.setLinkAvailable(false, false);
+        QVERIFY(!chip->isEnabled());
+        QVERIFY(action->isEnabled());
+    }
+
     void paneToggle_hasThreeGlyphSegmentsAndLinkedAnIcon()
     {
         PaneToolbar bar;

@@ -42,9 +42,9 @@ inline void setUnitOpacity(vtkPiecewiseFunction *opacity)
 /// Gives the mapper the fragment code of a splat of peak opacity ``gain``.
 /// The gain is a literal in the code, so a new one compiles a new program:
 /// the code is set only when it changes. Returns whether it changed.
-inline bool setSplatGain(vtkPointGaussianMapper *mapper, double gain)
+inline bool setSplatGain(vtkPointGaussianMapper *mapper, double gain, int weightPower = 1)
 {
-    const std::string code = ParticleSplatDefaults::splatShaderCode(gain);
+    const std::string code = ParticleSplatDefaults::splatShaderCode(gain, weightPower);
     if (code.empty())
         return false;
     const char *current = mapper->GetSplatShaderCode();

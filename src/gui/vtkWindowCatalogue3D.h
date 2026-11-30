@@ -8,6 +8,7 @@
 #include "LinkedCameraSync.h"
 #include "PaneGrid.h"
 #include "ParticlePaneState.h"
+#include "ParticleSplatDefaults.h"
 #include "SharedRows.h"
 #include "SnapshotTimelineSteps.h"
 
@@ -78,6 +79,8 @@ class MainWindow;
 class QMenu;
 class QStackedWidget;
 class QSlider;
+class QSpinBox;
+class QNetworkReply;
 class QTimer;
 class QFormLayout;
 class LUTCustomizerDialog;
@@ -598,6 +601,16 @@ private:
     /// Rebuild the comparison saved for this table (asked for from the Tools menu; a table
     /// opens on one quantity).
     void scheduleRestorePanes();
+    /// "Compare quantities" (#598): three linked panes showing density, temperature and
+    /// sound speed of a gas component, on the camera, selection and filters the window has.
+    /// Panes already open are reused (in slot order) before new ones are added.
+    void openCompareQuantitiesPreset();
+    /// Which of the preset's three quantities this table offers, and whether it can run.
+    visivo::particlepanes::ComparePreset quantityPreset() const;
+    /// The toolbar button and the Tools action follow the preset's availability.
+    void refreshComparePresetAction();
+    QPointer<QToolButton> m_paneCompareButton;     ///< the toolbar's "compare" button
+    QPointer<QAction> m_compareQuantitiesAction;   ///< Tools > Compare Quantities
     /// The comparison saved for this table; empty (no panes) when there is none.
     visivo::particlepanes::PaneSession savedPaneSession() const;
     /// A timeline step replaced the windows of the group: put the new ones where the old
@@ -621,11 +634,17 @@ private:
         int sizeSlider{ 100 };
         int renderBudget{ 1000000 };
         bool raytraced{ false };
+        /// The splats' width and its N (ParticleSplatDefaults::splatWidthKey).
+        QString splatWidth{ QStringLiteral("uniform") };
+        int splatNeighbours{ ParticleSplatDefaults::kDefaultNeighbours };
+        bool splatPeriodic{ true };
     };
     ComparisonRepresentation comparisonRepresentation() const;
     void applyComparisonRepresentation(const ComparisonRepresentation &representation);
     void broadcastComparisonRepresentation();
-    void setComparisonLinked(bool linked);
+    /// @p reference: the window a relinking pane adopts when it is a linked member of the
+    /// group (the preset picks one for all its panes); none: the first linked one.
+    void setComparisonLinked(bool linked, vtkWindowCatalogue3D *reference = nullptr);
     void setComparisonRepresentationLinked(bool linked);
     void setupSnapshotTimeline(vtkWindowCatalogue3D *source);
     void updateSnapshotTimelineUi();
@@ -846,6 +865,49 @@ private:
     /// for a large table), not the user: a change of shape may change it
     /// (ParticleSplatDefaults::automaticSliderValue).
     bool m_sliderAutomatic{ false };
+
+    // ── Splat width (issue #603) ──────────────────────────────────────────────
+    // The splats' width: one for all (the mean spacing), or per particle as the
+    // ray-traced view sizes its Gaussians, from the backend's widths of every
+    // row of the table (/v1/particle_render/lengths), × the size slider.
+    QPointer<QComboBox> m_splatWidthCombo;
+    QPointer<QWidget> m_splatWidthRow;   // "Splat width" label above the combo
+    QPointer<QSpinBox> m_splatNeighbours;
+    QPointer<QCheckBox> m_splatPeriodic;
+    ParticleSplatDefaults::SplatWidth m_splatWidth{ ParticleSplatDefaults::SplatWidth::Uniform };
+    /// Per table row (NaN: none) for the request ``m_splatLengthsKey``.
+    std::vector<float> m_splatLengths;
+    QString m_splatLengthsKey;
+    qint64 m_splatPopulation{ 0 };   ///< the rows that have a width
+    QString m_splatLengthsAsked;     ///< the request in flight, or failed
+    QPointer<QNetworkReply> m_splatLengthsReply;
+    vtkSmartPointer<vtkFloatArray> m_splatSizeArray;
+    vtkSmartPointer<vtkFloatArray> m_splatWeightArray;
+    vtkNew<vtkPiecewiseFunction> m_splatWeightOpacity;
+    /// Per-particle widths on screen: their weights are the opacity array's,
+    /// which VTK reads only through mapped scalars, so a mapper with its
+    /// scalar colours off (one colour for all) is given a table of that one
+    /// colour (keepSplatWeights).
+    bool m_splatAdaptive{ false };
+    bool m_splatSolidOverride{ false };
+    vtkNew<vtkLookupTable> m_splatSolidLut;
+    void keepSplatWeights();
+    /// The backend's request for the widths, empty when this table cannot
+    /// have them (not open there, a velocity or other geometry mode).
+    QJsonObject splatLengthsRequest() const;
+    /// The request as text: what an answer is kept under (empty: none).
+    QString splatLengthsKeyNow() const;
+    bool hasSmoothingLengthColumn() const;
+    void setSplatWidth(ParticleSplatDefaults::SplatWidth width);
+    /// Enables the choices the table allows, shows N, and the lead-in of the
+    /// size row; the choice follows a table that cannot give it.
+    void updateSplatWidthControls();
+    void ensureSplatLengths();
+    void applyAdaptiveSplats(const ParticleSplatDefaults::SplatStyle &style);
+    void clearAdaptiveSplats();
+    /// "visual smoothing (Gaussian, uniform/adaptive width)" for the view, or
+    /// empty when it is not a splat view (the colour bar's note).
+    QString smoothingNote() const;
 
     // Hover highlight (wireframe, yellow)
     vtkNew<vtkSphereSource> hoverSphere;
@@ -1130,6 +1192,11 @@ private:
     /// Without one, the string is the line for the status bar.
     void viewCamera(std::function<void(const QJsonObject &, const QString &)> done);
     QStringList numericColumns() const;
+    /// Why Tools, Smoothed Slice / Cube is unavailable for these rows; empty
+    /// when it is offered (ParticleSmooth.h).
+    QString smoothUnavailableReason() const;
+    /// The dialog that makes the SPH-smoothed slice or cube of these rows.
+    void openSmoothDialog();
     // Ray-traced light: the view on the GPU, its settings in the sidebar. A
     // way of drawing, not a shape: its own check under the Shape, as in the
     // cube viewer; the shape is kept for when it is turned off.

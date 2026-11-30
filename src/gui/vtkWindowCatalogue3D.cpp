@@ -85,6 +85,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <tuple>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QUuid>
@@ -1163,12 +1164,20 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             actionCompare->setEnabled(this->m_pointTable && !this->remoteDatasetId.isEmpty());
             QObject::connect(actionCompare, &QAction::triggered, this,
                              &vtkWindowCatalogue3D::openQuantityComparison);
+            // The three quantities of the outflow studies in one step (#598); grey, with the
+            // reason in its tooltip, when the table lacks one of them.
+            this->m_compareQuantitiesAction =
+                    toolsMenu->addAction(u"Compare Density, Temperature, Sound Speed"_s);
+            QObject::connect(this->m_compareQuantitiesAction, &QAction::triggered, this,
+                             &vtkWindowCatalogue3D::openCompareQuantitiesPreset);
+            this->refreshComparePresetAction();
             auto *actionRestore = toolsMenu->addAction(u"Restore Last Comparison"_s);
             actionRestore->setToolTip(
                     u"Bring back the panes, quantities and layout this table was last compared "
                     u"in."_s);
             // Asked each time the menu opens: a comparison is saved while the window is used.
             QObject::connect(toolsMenu, &QMenu::aboutToShow, actionRestore, [this, actionRestore]() {
+                this->refreshComparePresetAction();
                 actionRestore->setEnabled(this->m_pointTable && !this->remoteDatasetId.isEmpty()
                                           && !this->m_paneHost && this->livePaneCount() < 2
                                           && this->savedPaneSession().panes.size() >= 2);
@@ -1206,22 +1215,34 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             // Density against temperature of every gas particle of the snapshot (#594): read
             // from the files on the backend, whatever rows this window holds.
             auto *actionGasPhase = toolsMenu->addAction(u"Phase Diagram (all gas)…"_s);
-            const visivo::profiles::GasPhasePreset gasPreset =
-                    visivo::profiles::gasPhasePreset(this->m_tableFormat, this->m_componentMetadata);
-            const bool gasPhaseReady = gasPreset.available && !this->remoteDatasetId.isEmpty();
             // Not greyed when it cannot run: a native macOS menu shows no
             // tooltip, so a click says why instead (as Smoothed Slice / Cube).
-            const QString gasPhaseTip =
-                    gasPhaseReady
-                            ? u"Density (n_H, or the overdensity) against temperature of all the "
-                              u"gas of this snapshot, weighted by mass, with mass-fraction "
-                              u"contours; exports PNG, PDF, FITS and CSV."_s
-                            : gasPreset.available ? u"Needs the table opened on the backend."_s
-                                                  : gasPreset.unavailableReason;
-            actionGasPhase->setToolTip(gasPhaseTip);
-            actionGasPhase->setStatusTip(gasPhaseTip);
-            QObject::connect(actionGasPhase, &QAction::triggered, this,
-                             [this, gasPreset, gasPhaseReady, gasPhaseTip]() {
+            // Asked each time the menu opens and again on the click: the rows
+            // and their dataset arrive after the menu is built.
+            const auto gasPhaseState = [this]() {
+                const visivo::profiles::GasPhasePreset preset =
+                        visivo::profiles::gasPhasePreset(this->m_tableFormat,
+                                                         this->m_componentMetadata);
+                const bool ready = preset.available && !this->remoteDatasetId.isEmpty();
+                const QString tip =
+                        ready ? u"Density (n_H, or the overdensity) against temperature of all "
+                                u"the gas of this snapshot, weighted by mass, with mass-fraction "
+                                u"contours; exports PNG, PDF, FITS and CSV."_s
+                              : preset.available ? u"Needs the table opened on the backend."_s
+                                                 : preset.unavailableReason;
+                return std::make_tuple(preset, ready, tip);
+            };
+            const auto refreshGasPhase = [actionGasPhase, gasPhaseState]() {
+                const auto [preset, ready, tip] = gasPhaseState();
+                Q_UNUSED(preset);
+                Q_UNUSED(ready);
+                actionGasPhase->setToolTip(tip);
+                actionGasPhase->setStatusTip(tip);
+            };
+            refreshGasPhase();
+            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionGasPhase, refreshGasPhase);
+            QObject::connect(actionGasPhase, &QAction::triggered, this, [this, gasPhaseState]() {
+                const auto [gasPreset, gasPhaseReady, gasPhaseTip] = gasPhaseState();
                 if (!gasPhaseReady) {
                     QMessageBox::information(this, u"Phase Diagram (all gas)"_s, gasPhaseTip);
                     return;
@@ -1235,6 +1256,28 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                 dialog->raise();
                 dialog->activateWindow();
             });
+            // The SPH-smoothed image or grid of a gas quantity (issue #599),
+            // made by the backend and opened like any product. Asked each time
+            // the menu opens: the rows and their dataset arrive after it is built.
+            auto *actionSmooth = toolsMenu->addAction(u"Smoothed Slice / Cube…"_s);
+            // Never greyed: macOS's native menus show no tooltip, so a greyed entry
+            // would give no reason. It stays clickable and says why in a message
+            // (the tip and status tip carry the same sentence where they show).
+            const auto refreshSmooth = [this, actionSmooth]() {
+                const QString why = this->smoothUnavailableReason();
+                actionSmooth->setToolTip(
+                        why.isEmpty()
+                                ? u"Interpolate a gas quantity with the SPH kernel on a plane "
+                                  u"(axis-aligned or the camera's) or a grid over a box: a FITS "
+                                  u"image or cube in physical kpc that opens in the image or "
+                                  u"cube window, for a figure."_s
+                                : u"Not available here: "_s + why);
+                actionSmooth->setStatusTip(why);
+            };
+            refreshSmooth();
+            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionSmooth, refreshSmooth);
+            QObject::connect(actionSmooth, &QAction::triggered, this,
+                             &vtkWindowCatalogue3D::openSmoothDialog);
             auto *actionParticles = toolsMenu->addAction(u"Treat Rows as Simulation Particles"_s);
             actionParticles->setCheckable(true);
             actionParticles->setChecked(this->m_pointTable);
