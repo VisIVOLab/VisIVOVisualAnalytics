@@ -4,8 +4,11 @@
 // Shared WCS-axis / celestial-coordinate formatting helpers, identical between
 // the cube and image viewers (deduplicated). Free functions, no class state.
 
+#include "WcsAxisTicks.h"
+
 #include <QString>
 #include <array>
+#include <limits>
 #include <vector>
 
 // Forward declaration only: the header is also read by the test build, which
@@ -36,7 +39,15 @@ void thinXTickLabels(vtkRenderer *renderer,
 void applyOverlayFont(vtkTextProperty *tp);
 QString formatCelestialCoordinate(int frame, int axis, double value);
 QString upperCtype(const QString &value);
-int inferCelestialFrameFromCtypePair(const std::array<QString, 3> &ctype);
+/// The libwcs system (WCS_J2000, WCS_B1950, WCS_GALACTIC, WCS_ECLIPTIC) of a
+/// celestial frame; -1 for none. ICRS reads as J2000 (the libwcs conversions do
+/// not tell them apart), FK4 as B1950.
+int wcsSystemOf(visivo::SkyFrame frame);
+/// The native celestial system of an image from its CTYPE pair and RADESYS /
+/// EQUINOX (see visivo::skyFrameFromHeader); -1 when the axes are not on the sky.
+int inferCelestialFrameFromCtypePair(const std::array<QString, 3> &ctype,
+                                     const QString &radesys = QString(),
+                                     double equinox = std::numeric_limits<double>::quiet_NaN());
 bool axisHasAnyMetadata(const QString &ctype, const QString &cunit, double crval, double crpix, double cdelt);
 bool axisHasLinearWcs(const QString &ctype, double crval, double crpix, double cdelt);
 bool isCelestialLikeAxis(const QString &ctypeRaw);

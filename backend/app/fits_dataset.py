@@ -576,6 +576,26 @@ class ScientificFitsDataset:
     def _axis_float(self, key: str, default: float = 0.0) -> float:
         return float(self.header.get(key, default))
 
+    def sky_system_cards(self) -> tuple[str, float | None]:
+        """The header's RADESYS (the pre-WCS-paper-II RADECSYS when that is all
+        there is) and EQUINOX (the old EPOCH likewise), as written: ``""`` and
+        ``None`` when absent. The client decides the frame from them and the
+        CTYPEs, as the FITS standard has it (FK4 before 1984, else FK5, ICRS
+        with neither), so an equatorial image is not read as Galactic (#575)."""
+        radesys = str(self.header.get("RADESYS", self.header.get("RADECSYS", "")) or "")
+        raw = self.header.get("EQUINOX")
+        # EPOCH was the equinox only before RADESYS existed; beside a RADESYS it
+        # is the observation date and must not precess the coordinates.
+        if raw is None and "RADESYS" not in self.header:
+            raw = self.header.get("EPOCH")
+        try:
+            equinox = float(raw) if raw is not None else None
+        except (TypeError, ValueError):
+            equinox = None
+        if equinox is not None and not np.isfinite(equinox):
+            equinox = None
+        return radesys.strip().upper(), equinox
+
     def display_fits_axes(self) -> list[int]:
         """The FITS axes (1-based) the viewer's x, y, z stand for: the active
         (non-degenerate) axes in order, then the degenerate ones, three of
@@ -847,6 +867,8 @@ class ScientificFitsDataset:
             "intensity_unit": self.intensity_unit,
             "intensity_unit_note": self.intensity_unit_note,
             "ctype": [str(self.header.get(f"CTYPE{i}", "")) for i in axes],
+            "radesys": self.sky_system_cards()[0],
+            "equinox": self.sky_system_cards()[1],
             "cunit": [str(self.header.get(f"CUNIT{i}", "")) for i in axes],
             "crval": [self._axis_float(f"CRVAL{i}") for i in axes],
             "crpix": [self._axis_float(f"CRPIX{i}", 1.0) for i in axes],

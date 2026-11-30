@@ -1668,6 +1668,18 @@ void vtkWindowImage::setupSidebar()
                              else if (idx == 1 && !this->actionWcsDecimal->isChecked())
                                  this->actionWcsDecimal->trigger();
                          });
+        // A frame change (or the file's own frame at opening) picks the format
+        // from the menu actions: the toggle shows whichever is checked.
+        QObject::connect(this->actionWcsSexagesimal, &QAction::toggled, fmtToggle,
+                         [fmtToggle](bool on) {
+                             if (on)
+                                 fmtToggle->setCurrentIndex(0);
+                         });
+        QObject::connect(this->actionWcsDecimal, &QAction::toggled, fmtToggle,
+                         [fmtToggle](bool on) {
+                             if (on)
+                                 fmtToggle->setCurrentIndex(1);
+                         });
 
         // Coordinate frame: Galactic | FK5 | Ecliptic
         auto *frameHdr = new QLabel(u"Coordinate frame"_s, card);
@@ -1689,6 +1701,17 @@ void vtkWindowImage::setupSidebar()
                              if (idx >= 0 && idx < 3 && !targets[idx]->isChecked())
                                  targets[idx]->trigger();
                          });
+        // The frame the window opens in follows the file (setSkyFrame), and the
+        // menu can change it: the toggle shows whichever is checked.
+        {
+            QAction *shown[] = { ui->actionGalactic, ui->actionFK5, ui->actionEcliptic };
+            for (int i = 0; i < 3; ++i)
+                QObject::connect(shown[i], &QAction::toggled, frameToggle,
+                                 [frameToggle, i](bool on) {
+                                     if (on)
+                                         frameToggle->setCurrentIndex(i);
+                                 });
+        }
 
         toolsLayout->addWidget(card);
         m_dynspecHiddenCards.append(QPointer<QFrame>(card));
@@ -1933,6 +1956,18 @@ void vtkWindowImage::setupSidebar()
                              else if (idx == 1 && !this->actionWcsDecimal->isChecked())
                                  this->actionWcsDecimal->trigger();
                          });
+        // A frame change (or the file's own frame at opening) picks the format
+        // from the menu actions: the toggle shows whichever is checked.
+        QObject::connect(this->actionWcsSexagesimal, &QAction::toggled, fmtToggle,
+                         [fmtToggle](bool on) {
+                             if (on)
+                                 fmtToggle->setCurrentIndex(0);
+                         });
+        QObject::connect(this->actionWcsDecimal, &QAction::toggled, fmtToggle,
+                         [fmtToggle](bool on) {
+                             if (on)
+                                 fmtToggle->setCurrentIndex(1);
+                         });
 
         // Coordinate frame: Galactic | FK5 | Ecliptic
         auto *frameHdr = new QLabel(u"Coordinate frame"_s, card);
@@ -1954,6 +1989,17 @@ void vtkWindowImage::setupSidebar()
                              if (idx >= 0 && idx < 3 && !targets[idx]->isChecked())
                                  targets[idx]->trigger();
                          });
+        // The frame the window opens in follows the file (setSkyFrame), and the
+        // menu can change it: the toggle shows whichever is checked.
+        {
+            QAction *shown[] = { ui->actionGalactic, ui->actionFK5, ui->actionEcliptic };
+            for (int i = 0; i < 3; ++i)
+                QObject::connect(shown[i], &QAction::toggled, frameToggle,
+                                 [frameToggle, i](bool on) {
+                                     if (on)
+                                         frameToggle->setCurrentIndex(i);
+                                 });
+        }
 
         toolsLayout->addWidget(card);
         m_dynspecHiddenCards.append(QPointer<QFrame>(card));

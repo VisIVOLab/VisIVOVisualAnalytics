@@ -74,7 +74,13 @@ the WCS the edited header describes.
 ## WCS menu
 
 - *Galactic*, *FK5*, *Ecliptic*: the frame of the coordinate readout and of the
-  axes.
+  axes. A window opens in the frame the file is in, read as the FITS standard
+  and astropy read it: `RA`/`DEC` axes in *FK5* (*RA (J2000)*, *Dec (J2000)*,
+  in hours and degrees), `GLON`/`GLAT` in *Galactic*, `ELON`/`ELAT` in
+  *Ecliptic*. `RADESYS` and `EQUINOX` say which equatorial system: an ICRS
+  file is titled *RA (ICRS)*, an FK4 (B1950) one is converted to J2000, and a
+  header with neither is taken as ICRS. Your choice in this menu then wins for
+  the window.
 - *Sexagesimal*, *Decimal*: the coordinate format.
 
 When the header has `BMAJ` and `BMIN` (and optionally `BPA`), the beam is drawn
@@ -103,7 +109,12 @@ the cube viewer):
 ## View menu
 
 - *Show WCS Axes*: ticks with sky coordinates along the bottom and left edges
-  of the image as it is on screen, following pan and zoom. When the image is
+  of the view, following pan and zoom. The axes run the whole frame of the
+  view, not only the image: zoomed out or panned past the border (or over a
+  layer larger than the first), the ticks go on, reading the coordinate of
+  the point under them. Where that point is not on the sky (a declination
+  beyond a pole) the tick is left blank. Every layer is placed on the grid
+  of the first one, so the axes always follow its WCS. When the image is
   small, only every second or fourth x label is written so they do not overlap.
   Each tick is labelled with the coordinate of the point where it sits, in the
   frame chosen in the *WCS* menu. When that frame is rotated against the file's

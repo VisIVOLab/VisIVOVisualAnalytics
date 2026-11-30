@@ -222,3 +222,116 @@ void TestWcsAxisTicks::tickLabelsAreThinnedToTheRoomTheyHave()
     QCOMPARE(visivo::tickLabelStride(0.0, 60.0, 10.0, 4), 4);
     QCOMPARE(visivo::tickLabelStride(400.0, 60.0, 10.0, 1), 1);
 }
+
+void TestWcsAxisTicks::theFrameComesFromTheCtypeAndTheSystemCards()
+{
+    using visivo::SkyFrame;
+    const double none = std::numeric_limits<double>::quiet_NaN();
+    const auto frame = [&](const char *c1, const char *c2, const char *radesys, double equinox) {
+        return visivo::skyFrameFromHeader(QString::fromLatin1(c1), QString::fromLatin1(c2),
+                                          QString::fromLatin1(radesys), equinox);
+    };
+    // RA/DEC: RADESYS names the system.
+    QCOMPARE(frame("RA---TAN", "DEC--TAN", "FK5", 2000.0), SkyFrame::Fk5);
+    QCOMPARE(frame("RA---SIN", "DEC--SIN", "ICRS", none), SkyFrame::Icrs);
+    QCOMPARE(frame("RA---TAN", "DEC--TAN", "FK4", 1950.0), SkyFrame::Fk4);
+    QCOMPARE(frame("RA---TAN", "DEC--TAN", "fk4-no-e ", 1950.0), SkyFrame::Fk4);
+    // Without it the equinox decides, as the standard has it: before 1984 FK4,
+    // from then FK5; with neither the frame is ICRS.
+    QCOMPARE(frame("RA---TAN", "DEC--TAN", "", 1950.0), SkyFrame::Fk4);
+    QCOMPARE(frame("RA---TAN", "DEC--TAN", "", 2000.0), SkyFrame::Fk5);
+    QCOMPARE(frame("RA---TAN", "DEC--TAN", "", none), SkyFrame::Icrs);
+    // A system the viewer does not know falls back the same way.
+    QCOMPARE(frame("RA---TAN", "DEC--TAN", "GAPPT", 2000.0), SkyFrame::Fk5);
+    // Galactic and ecliptic CTYPEs are those frames, whatever the cards say.
+    QCOMPARE(frame("GLON-CAR", "GLAT-CAR", "", none), SkyFrame::Galactic);
+    QCOMPARE(frame("GLON-CAR", "GLAT-CAR", "FK5", 2000.0), SkyFrame::Galactic);
+    QCOMPARE(frame("ELON-TAN", "ELAT-TAN", "", none), SkyFrame::Ecliptic);
+    // Not the sky: a linear WCS, a time-frequency plane, a mixed pair.
+    QCOMPARE(frame("X", "Y", "", none), SkyFrame::None);
+    QCOMPARE(frame("TIME", "FREQ", "", none), SkyFrame::None);
+    QCOMPARE(frame("RA---TAN", "GLAT-CAR", "", none), SkyFrame::None);
+    QCOMPARE(frame("", "", "", none), SkyFrame::None);
+
+    // The equinox the coordinates are at.
+    QCOMPARE(visivo::skyFrameEquinox(SkyFrame::Fk4, none), 1950.0);
+    QCOMPARE(visivo::skyFrameEquinox(SkyFrame::Fk4, 1950.0), 1950.0);
+    QCOMPARE(visivo::skyFrameEquinox(SkyFrame::Fk5, none), 2000.0);
+    QCOMPARE(visivo::skyFrameEquinox(SkyFrame::Fk5, 1975.0), 1975.0);
+    QCOMPARE(visivo::skyFrameEquinox(SkyFrame::Icrs, 1975.0), 2000.0);
+    QCOMPARE(visivo::skyFrameEquinox(SkyFrame::Galactic, 1950.0), 2000.0);
+}
+
+void TestWcsAxisTicks::aWindowOpensInTheFilesOwnFrame()
+{
+    using visivo::SkyFrame;
+    // The bug (#575): a J2000 image opened in Galactic.
+    QCOMPARE(visivo::initialDisplayFrame(SkyFrame::Fk5), SkyFrame::Fk5);
+    QCOMPARE(visivo::initialDisplayFrame(SkyFrame::Icrs), SkyFrame::Fk5);
+    QCOMPARE(visivo::initialDisplayFrame(SkyFrame::Fk4), SkyFrame::Fk5);
+    QCOMPARE(visivo::initialDisplayFrame(SkyFrame::Galactic), SkyFrame::Galactic);
+    QCOMPARE(visivo::initialDisplayFrame(SkyFrame::Ecliptic), SkyFrame::Ecliptic);
+    QCOMPARE(visivo::initialDisplayFrame(SkyFrame::None), SkyFrame::None);
+
+    // Equatorial axes are titled with the system they are read in.
+    QCOMPARE(visivo::equatorialAxisTitle(0, SkyFrame::Fk5), QStringLiteral("RA (J2000)"));
+    QCOMPARE(visivo::equatorialAxisTitle(1, SkyFrame::Fk5), QStringLiteral("Dec (J2000)"));
+    QCOMPARE(visivo::equatorialAxisTitle(0, SkyFrame::Icrs), QStringLiteral("RA (ICRS)"));
+    QCOMPARE(visivo::equatorialAxisTitle(1, SkyFrame::Icrs), QStringLiteral("Dec (ICRS)"));
+    // An FK4 file shown as FK5 is converted: its axes are J2000.
+    QCOMPARE(visivo::equatorialAxisTitle(0, SkyFrame::Fk4), QStringLiteral("RA (J2000)"));
+    // A Galactic file shown as FK5 likewise.
+    QCOMPARE(visivo::equatorialAxisTitle(1, SkyFrame::Galactic), QStringLiteral("Dec (J2000)"));
+}
+
+void TestWcsAxisTicks::theAxesRunPastTheImageWithTheWorldUnderThem()
+{
+    // An Orion-like TAN image: 1000 pixels at 2 arcsec, crpix at the centre,
+    // read the way the viewer reads it (a linear plane about CRPIX).
+    const double crval = 83.82;
+    const double crpix = 500.0;
+    const double cdelt = -2.0 / 3600.0;
+    // The view is 1100 px wide and the image, 1000 voxels at 0.4 px each, covers
+    // 400 of them: the image is the middle of the view.
+    const double viewportPx = 1100.0;
+    const double pxPerUnit = 0.4;
+    const double focal = 499.5;
+    const visivo::AxisFit stops =
+            visivo::fitAxisToImage(viewportPx, focal, pxPerUnit, 0.0, 999.0, 136.0, 34.0);
+    QVERIFY(stops.valid);
+    QVERIFY(stops.worldLo >= 0.0 - 1e-9);   // as before: the image's border ends the axis
+    QVERIFY(stops.worldHi <= 999.0 + 1e-9);
+    const visivo::AxisFit spans = visivo::fitAxisToImage(viewportPx, focal, pxPerUnit, 0.0, 999.0,
+                                                         136.0, 34.0, 60.0, /*spanViewport=*/true);
+    QVERIFY(spans.valid);
+    // The axis is the whole room the labels leave...
+    QCOMPARE(spans.screenLo, 136.0);
+    QCOMPARE(spans.screenHi, 1066.0);
+    // ...and each end reads the voxel under it, beyond the image's own ends.
+    QVERIFY(std::abs(spans.worldLo - (focal + (136.0 - 550.0) / pxPerUnit)) < 1e-9);
+    QVERIFY(std::abs(spans.worldHi - (focal + (1066.0 - 550.0) / pxPerUnit)) < 1e-9);
+    QVERIFY(spans.worldLo < 0.0);
+    QVERIFY(spans.worldHi > 999.0);
+    // The header turns those into a longitude past the image's, and increasing
+    // voxel x lowers RA (CDELT1 < 0).
+    const double raLo = headerValue(crval, crpix, cdelt, spans.worldLo);
+    const double raHi = headerValue(crval, crpix, cdelt, spans.worldHi);
+    QVERIFY(raLo > headerValue(crval, crpix, cdelt, 0.0));
+    QVERIFY(raHi < headerValue(crval, crpix, cdelt, 999.0));
+    // A pan that leaves the image off screen keeps the axis; the old rule had
+    // nothing to label.
+    QVERIFY(!visivo::fitAxisToImage(viewportPx, 5000.0, pxPerUnit, 0.0, 999.0, 136.0, 34.0).valid);
+    QVERIFY(visivo::fitAxisToImage(viewportPx, 5000.0, pxPerUnit, 0.0, 999.0, 136.0, 34.0, 60.0,
+                                   true).valid);
+    // The camera's zoom is still unusable at zero.
+    QVERIFY(!visivo::fitAxisToImage(viewportPx, focal, 0.0, 0.0, 999.0, 136.0, 34.0, 60.0,
+                                    true).valid);
+
+    // Where the plane leaves the sky, the tick is not printed.
+    QVERIFY(visivo::skyCoordinateDefined(83.8, -5.4));
+    QVERIFY(visivo::skyCoordinateDefined(0.0, 90.0));
+    QVERIFY(!visivo::skyCoordinateDefined(83.8, 90.5));
+    QVERIFY(!visivo::skyCoordinateDefined(83.8, -123.0));
+    QVERIFY(!visivo::skyCoordinateDefined(std::numeric_limits<double>::quiet_NaN(), 10.0));
+    QVERIFY(!visivo::skyCoordinateDefined(10.0, std::numeric_limits<double>::infinity()));
+}

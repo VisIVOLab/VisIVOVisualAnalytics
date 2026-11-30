@@ -206,6 +206,10 @@ struct BackendOpenDatasetResult
     std::array<double, 3> origin{ 0.0, 0.0, 0.0 };
     QString bunit;   ///< raw BUNIT from the FITS header (physical value unit)
     std::array<QString, 3> ctype{ QString(), QString(), QString() };
+    /// The header's RADESYS ("" when absent) and EQUINOX (NaN when absent): with
+    /// the CTYPEs they say which celestial frame the sky axes are in.
+    QString radesys;
+    double equinox{ std::numeric_limits<double>::quiet_NaN() };
     std::array<QString, 3> cunit{ QString(), QString(), QString() };
     std::array<double, 3> crval{ 0.0, 0.0, 0.0 };
     std::array<double, 3> crpix{ 1.0, 1.0, 1.0 };

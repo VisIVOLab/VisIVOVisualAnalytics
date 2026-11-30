@@ -233,7 +233,10 @@ void vtkWindowImage::updateWcsOverlay()
         return;
     }
 
-    const auto visible = computeVisibleImageBounds2D(renderer, imageData);
+    // The axes run along the frame of the view, not the image: the camera
+    // rectangle, so zoomed out or panned past the image (or over a larger layer
+    // the master's pixel grid reaches) the ticks go on (issue #575).
+    const auto visible = computeVisibleImageBounds2D(renderer, imageData, /*clampToImage=*/false);
     if (!visible.valid || std::abs(visible.xmax - visible.xmin) < 1.0
         || std::abs(visible.ymax - visible.ymin) < 1.0) {
         qDebug().noquote()
@@ -261,8 +264,12 @@ void vtkWindowImage::updateWcsOverlay()
     // The camera's time stamp is part of the key: the axes follow the image on
     // screen, so a pan that leaves the whole image visible still moves them.
     const unsigned long camMTime = renderer->GetActiveCamera()->GetMTime();
+    // Every layer is placed on the master's pixel grid, so its WCS is the one the
+    // axes read; a master image that is replaced or reloaded redraws them.
+    const unsigned long imageMTime = imageData->GetMTime();
     if (visibleBounds == this->lastOverlayVisibleBounds && viewportSize == this->lastOverlayViewportSize
-        && camMTime == this->lastOverlayCameraMTime
+        && camMTime == this->lastOverlayCameraMTime && imageData == this->lastOverlayImage
+        && imageMTime == this->lastOverlayImageMTime
         && currentFrame == this->lastRenderedWcsFrame && currentFormat == this->lastRenderedWcsFormat) {
         // setWcsOverlayVisible above showed every label again: thin them as
         // they were, or an unchanged view drew them all, overlapping (#544).
@@ -273,15 +280,17 @@ void vtkWindowImage::updateWcsOverlay()
     this->lastOverlayVisibleBounds = visibleBounds;
     this->lastOverlayViewportSize = viewportSize;
     this->lastOverlayCameraMTime = camMTime;
+    this->lastOverlayImage = imageData;
+    this->lastOverlayImageMTime = imageMTime;
     this->lastRenderedWcsFrame = currentFrame;
     this->lastRenderedWcsFormat = currentFormat;
 
     constexpr double leftMargin = 168.;
-    // The axes run along the image as it sits on screen, not along the whole
-    // viewport: the image rarely fills it, and the ticks must read the
-    // coordinate under them. The same frame the cube's slice overlay uses
-    // (CubeGeom::axisFrameFor); this viewer has no colour-bar column, so its
-    // gutter is the room the labels need.
+    // The axes run along the frame of the view: every tick reads the coordinate
+    // under it (the camera's world position, through the WCS), whether the image
+    // is there or not. The same frame the cube's slice overlay uses
+    // (CubeGeom::axisFrameFor, but that one stops at the image's border); this
+    // viewer has no colour-bar column, so its gutter is the room the labels need.
     CubeGeom::ImageGutter gutter;
     gutter.left = 136.;
     gutter.right = 34.;
@@ -289,10 +298,9 @@ void vtkWindowImage::updateWcsOverlay()
     gutter.top = 28.;
     const CubeGeom::AxisFrame frame =
             CubeGeom::axisFrameFor(size, renderer->GetActiveCamera(), imageData, gutter,
-                                    16.);
+                                    16., /*spanViewport=*/true);
     if (!frame.valid) {
-        // Too little of the image on screen to label. Axes laid to the
-        // viewport's edges would read the wrong coordinates, so show none.
+        // The pane is too small for the gutter and any room to label.
         this->invalidateWcsOverlayCache();
         hideCustomWcsOverlay(this->overlayXAxis, this->overlayYAxis, this->overlayXTitleActor,
                              this->overlayYTitleActor, this->overlayXTickActors,
@@ -347,6 +355,18 @@ void vtkWindowImage::updateWcsOverlay()
             this->convertRemoteCelestialCoordinates(nativeX, nativeY, fx, fy);
         return axis == 0 ? fx : fy;
     };
+    // Past the image the plane the WCS is read in can leave the sky (a latitude
+    // beyond a pole): such a tick stays blank rather than printing a coordinate
+    // that is nowhere.
+    const auto onSky = [this](const visivo::AxisVoxel &at) {
+        if (!this->remoteHasCelestialAxes())
+            return true;
+        bool okX = false;
+        bool okY = false;
+        const double nativeX = this->remoteVoxelToWcs(0, at.x, &okX);
+        const double nativeY = this->remoteVoxelToWcs(1, at.y, &okY);
+        return okX && okY && visivo::skyCoordinateDefined(nativeX, nativeY);
+    };
     // How far each axis runs in the displayed frame, so the labels carry enough
     // decimals for neighbouring ticks to differ.
     const double xStart = frameAt(visivo::xAxisTickVoxel(0.0, axXmin, axXmax, axYmin), 0);
@@ -362,13 +382,14 @@ void vtkWindowImage::updateWcsOverlay()
         const double t = overlayTickCount == 1 ? 0.0
                                                : static_cast<double>(i)
                         / static_cast<double>(overlayTickCount - 1);
-        const double frameX =
-                frameAt(visivo::xAxisTickVoxel(t, axXmin, axXmax, axYmin), 0);
-        const double frameY =
-                frameAt(visivo::yAxisTickVoxel(t, axYmin, axYmax, axXmin), 1);
+        const visivo::AxisVoxel xAt = visivo::xAxisTickVoxel(t, axXmin, axXmax, axYmin);
+        const visivo::AxisVoxel yAt = visivo::yAxisTickVoxel(t, axYmin, axYmax, axXmin);
+        const double frameX = frameAt(xAt, 0);
+        const double frameY = frameAt(yAt, 1);
 
         this->overlayXTickActors[static_cast<std::size_t>(i)]->SetInput(
-                this->formatRemoteOverlayCoordinate(0, frameX, spanX).toStdString().c_str());
+                (onSky(xAt) ? this->formatRemoteOverlayCoordinate(0, frameX, spanX) : QString())
+                        .toStdString().c_str());
         // The last x label ends at its tick: centred there, 34 px from the
         // window's edge, it was cut off (#516).
         auto *xProp = this->overlayXTickActors[static_cast<std::size_t>(i)]->GetTextProperty();
@@ -380,7 +401,8 @@ void vtkWindowImage::updateWcsOverlay()
                 static_cast<int>(axisX + t * (xRight - axisX)),
                 static_cast<int>(bottomMargin - 18));
 
-        const QString yLabel = this->formatRemoteOverlayCoordinate(1, frameY, spanY);
+        const QString yLabel =
+                onSky(yAt) ? this->formatRemoteOverlayCoordinate(1, frameY, spanY) : QString();
         yLabelChars = std::max(yLabelChars, int(yLabel.size()));
         this->overlayYTickActors[static_cast<std::size_t>(i)]->SetInput(
                 yLabel.toStdString().c_str());
@@ -586,8 +608,9 @@ QString vtkWindowImage::currentWcsFrameLabel() const
     if (!this->remoteHasCelestialAxes())
         return visivo::linearFrameLabel(this->remoteDatasetCtype[0], this->remoteDatasetCtype[1]);
     const int frame = this->selectedWcsFrame();
-    return frame == WCS_GALACTIC ? u"Galactic"_s
-            : (frame == WCS_J2000 ? u"FK5"_s : u"Ecliptic"_s);
+    if (frame == WCS_J2000)
+        return this->remoteNativeSkyFrame() == visivo::SkyFrame::Icrs ? u"ICRS"_s : u"FK5"_s;
+    return frame == WCS_GALACTIC ? u"Galactic"_s : u"Ecliptic"_s;
 }
 
 bool vtkWindowImage::remoteHasWcsAxis(int axis) const
@@ -641,9 +664,44 @@ int vtkWindowImage::selectedWcsFrame() const
             : (ui->actionFK5->isChecked() ? WCS_J2000 : WCS_ECLIPTIC);
 }
 
+visivo::SkyFrame vtkWindowImage::remoteNativeSkyFrame() const
+{
+    return visivo::skyFrameFromHeader(this->remoteDatasetCtype[0], this->remoteDatasetCtype[1],
+                                      this->remoteDatasetRadesys, this->remoteDatasetEquinox);
+}
+
 int vtkWindowImage::remoteNativeCelestialFrame() const
 {
-    return inferCelestialFrameFromCtypePair(this->remoteDatasetCtype);
+    return CubeWcs::wcsSystemOf(this->remoteNativeSkyFrame());
+}
+
+void vtkWindowImage::setSkyFrame(const QString &radesys, double equinox)
+{
+    this->remoteDatasetRadesys = radesys;
+    this->remoteDatasetEquinox = equinox;
+    QAction *start = nullptr;
+    switch (visivo::initialDisplayFrame(this->remoteNativeSkyFrame())) {
+    case visivo::SkyFrame::Galactic:
+        start = ui->actionGalactic;
+        break;
+    case visivo::SkyFrame::Ecliptic:
+        start = ui->actionEcliptic;
+        break;
+    case visivo::SkyFrame::Fk5:
+        start = ui->actionFK5;
+        break;
+    default:
+        break;   // not on the sky: the frame menu does not apply
+    }
+    // The actions share an exclusive group: checking one clears the others, and
+    // the sidebar's toggle follows.
+    if (start && !start->isChecked())
+        start->setChecked(true);
+    this->applyDefaultWcsFormatForSelectedFrame();
+    this->invalidateWcsOverlayCache();
+    this->updateDataStatePanel();
+    this->updateSanityPanel();
+    this->requestWcsOverlayRender();
 }
 
 bool vtkWindowImage::remoteHasCelestialAxes() const
@@ -662,8 +720,12 @@ bool vtkWindowImage::convertRemoteCelestialCoordinates(double nativeX, double na
     if (nativeFrame < 0) {
         return false;
     }
-    if (nativeFrame != targetFrame) {
-        wcscon(nativeFrame, targetFrame, 2000.0, 2000.0, &frameX, &frameY, 2000.0);
+    // A B1950 (FK4) image is read at its own equinox; an FK5 one at another
+    // equinox than J2000 is precessed to it, even when shown as FK5.
+    const double nativeEquinox =
+            visivo::skyFrameEquinox(this->remoteNativeSkyFrame(), this->remoteDatasetEquinox);
+    if (nativeFrame != targetFrame || nativeEquinox != 2000.0) {
+        wcscon(nativeFrame, targetFrame, nativeEquinox, 2000.0, &frameX, &frameY, 2000.0);
     }
     return true;
 }
@@ -697,7 +759,7 @@ QString vtkWindowImage::remoteOverlayAxisTitle(int axis) const
     }
     const int frame = this->selectedWcsFrame();
     if (frame == WCS_J2000) {
-        return axis == 0 ? u"Right Ascension"_s : u"Declination"_s;
+        return visivo::equatorialAxisTitle(axis, this->remoteNativeSkyFrame());
     }
     if (frame == WCS_GALACTIC) {
         return axis == 0 ? u"Galactic Longitude"_s : u"Galactic Latitude"_s;

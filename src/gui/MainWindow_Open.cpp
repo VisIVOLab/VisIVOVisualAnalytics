@@ -1251,6 +1251,8 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
                                  opened.wcsStatus, opened.wcsWarningMessage,
                                  client.sessionId(), client.token(), this);
         if (!isDynspec) {
+            // Opens in the file's own frame (issue #575).
+            imgWin->setSkyFrame(opened.radesys, opened.equinox);
             imgWin->setBeamInfo(opened.beamMajorDeg, opened.beamMinorDeg,
                                 opened.beamPaDeg);
             imgWin->setUnitAndBeamSource(opened.intensityUnitNote, opened.beamSource);
@@ -1289,6 +1291,7 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
                                           opened.fullResThresholdBytes,
                                           this);
         cubeWin->setDarkPlots(this->settings->getPlotTheme() == 0);
+        cubeWin->setSkyFrame(opened.radesys, opened.equinox);   // the file's own frame (#575)
         cubeWin->setBeamInfo(opened.beamMajorDeg, opened.beamMinorDeg,
                              opened.beamPaDeg);
         cubeWin->setBeamPerChannel(opened.beamPerChannel);
@@ -1444,6 +1447,7 @@ vtkWindowImage *MainWindow::openVlkbImageViewer(const QString &backendPath,
                                     opened.degenerateAxesSummary,
                                     opened.wcsStatus, opened.wcsWarningMessage,
                                     client.sessionId(), client.token(), this);
+    win->setSkyFrame(opened.radesys, opened.equinox);   // the file's own frame (#575)
     win->setBeamInfo(opened.beamMajorDeg, opened.beamMinorDeg, opened.beamPaDeg);
     win->setUnitAndBeamSource(opened.intensityUnitNote, opened.beamSource);
     this->wireImageViewerProducts(win, client.baseUrl(), client.token(),

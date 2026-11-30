@@ -876,6 +876,13 @@ static BackendOpenDatasetResult parseOpenDatasetObject(const QJsonObject &object
     const QJsonArray spacing = object.value(QStringLiteral("spacing")).toArray();
     const QJsonArray origin = object.value(QStringLiteral("origin")).toArray();
     const QJsonArray ctype = object.value(QStringLiteral("ctype")).toArray();
+    // RADESYS / EQUINOX: absent (null, or a backend older than #575) stay "" / NaN.
+    result.radesys = object.value(QStringLiteral("radesys")).toString();
+    {
+        const QJsonValue eq = object.value(QStringLiteral("equinox"));
+        if (eq.isDouble())
+            result.equinox = eq.toDouble();
+    }
     const QJsonArray cunit = object.value(QStringLiteral("cunit")).toArray();
     const QJsonArray crval = object.value(QStringLiteral("crval")).toArray();
     const QJsonArray crpix = object.value(QStringLiteral("crpix")).toArray();

@@ -10,6 +10,7 @@
 #include "RegionFullRes.h"
 #include "RegionListOverlay.h"
 #include "RegionModel.h"
+#include "WcsAxisTicks.h"
 #include "SkyCursorOverlay.h"
 #include "AstroUtils.h"
 #include "LinkedDatasetSky.h"
@@ -138,6 +139,12 @@ public:
     /// Beam indicator — same contract as vtkWindowCube::setBeamInfo().
     /// Pass NaN major to hide. Call after construction.
     void setBeamInfo(double majorDeg, double minorDeg, double paDeg);
+    /// The header's RADESYS and EQUINOX cards ("" / NaN when absent). The window
+    /// opens in the file's own celestial frame (a J2000 image in RA/Dec, a
+    /// Galactic one in l, b), reads a B1950 (FK4) image as such and titles the
+    /// axes with the system (issue #575). Call after construction; the user's
+    /// later choice of frame wins.
+    void setSkyFrame(const QString &radesys, double equinox);
     /// How the unit was inferred when BUNIT is missing, and where the beam
     /// came from ("header", "user", "none"); issue #416.
     void setUnitAndBeamSource(const QString &unitNote, const QString &beamSource);
@@ -299,6 +306,8 @@ private:
     const std::array<double, 3> remoteDatasetCrval;
     const std::array<double, 3> remoteDatasetCrpix;
     const std::array<double, 3> remoteDatasetCdelt;
+    QString remoteDatasetRadesys;   ///< header RADESYS, "" when absent (setSkyFrame)
+    double remoteDatasetEquinox{ std::numeric_limits<double>::quiet_NaN() };   ///< header EQUINOX
     const QString remoteDatasetBunit;   ///< raw BUNIT from the FITS header (physical value unit)
     const QString remoteDegenerateAxesSummary;
     const QString remoteWcsStatus;
@@ -657,6 +666,10 @@ private:
                                                     std::numeric_limits<double>::quiet_NaN() };
     std::array<int, 2> lastOverlayViewportSize{ -1, -1 };
     unsigned long lastOverlayCameraMTime{ 0 };
+    /// The reference (master) layer's image the axes were last read for: a new
+    /// one, or the same one reloaded, redraws them.
+    const void *lastOverlayImage{ nullptr };
+    unsigned long lastOverlayImageMTime{ 0 };
     double lastOverlayXAxisPx{ 0.0 };   ///< x axis length the labels were thinned for
     int lastRenderedWcsFrame{ std::numeric_limits<int>::min() };
     int lastRenderedWcsFormat{ -1 };
@@ -1025,6 +1038,7 @@ protected:
     QString remoteAxisTitle(int axis) const;
     int selectedWcsFrame() const;
     int remoteNativeCelestialFrame() const;
+    visivo::SkyFrame remoteNativeSkyFrame() const;
     bool remoteHasCelestialAxes() const;
     bool convertRemoteCelestialCoordinates(double nativeX, double nativeY, double &frameX,
                                            double &frameY) const;

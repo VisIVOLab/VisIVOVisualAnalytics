@@ -432,8 +432,8 @@ Spectra (probe, 3-D pick, region, stack) open in a pane; their controls are in
 ## View and WCS menus
 
 - *View ▸ Sky Grid on the 2-D Panes*: sky-coordinate ticks on the slice and
-  maps. Frame (*Galactic*, *FK5*, *Ecliptic*) and format (*Sexagesimal*,
-  *Decimal*) are in the *WCS* menu. Each axis is labelled with the coordinate
+  maps. Frame (*Galactic*, *FK5*, *Ecliptic*; a cube opens in its own) and
+  format (*Sexagesimal*, *Decimal*) are in the *WCS* menu. Each axis is labelled with the coordinate
   along that edge.
 - *View ▸ WCS Box in the 3-D View*: a labelled box with RA, Dec and velocity
   ticks around the volume.

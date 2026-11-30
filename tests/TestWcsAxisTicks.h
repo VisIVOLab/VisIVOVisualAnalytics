@@ -22,4 +22,7 @@ private slots:
     void anAxisFollowsTheImageOnScreenAndReadsItsEnds();
     void aDecimatedImageLabelsItsAxisInFullResolutionPixels();
     void tickLabelsAreThinnedToTheRoomTheyHave();
+    void theFrameComesFromTheCtypeAndTheSystemCards();
+    void aWindowOpensInTheFilesOwnFrame();
+    void theAxesRunPastTheImageWithTheWorldUnderThem();
 };

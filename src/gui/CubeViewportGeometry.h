@@ -35,7 +35,11 @@ bool intersectLineWithBounds(const double p0[3], const double p1[3], const doubl
                              double entry[3], double exit[3]);
 bool computeViewportIntersectionBounds(vtkRenderer *renderer, vtkRenderWindow *window,
                                        const double cubeBounds[6], double bounds[6]);
-VisibleImageBounds2D computeVisibleImageBounds2D(vtkRenderer *renderer, vtkImageData *imageData);
+/// The part of the image the camera shows. With @p clampToImage false it is the
+/// whole camera rectangle, the image or not (the WCS axes of the image viewer run
+/// along the frame of the view, issue #575); every other caller keeps the clamp.
+VisibleImageBounds2D computeVisibleImageBounds2D(vtkRenderer *renderer, vtkImageData *imageData,
+                                                 bool clampToImage = true);
 bool pointInVisibleBounds(const std::array<double, 2> &point, const VisibleImageBounds2D &visible);
 
 // Colorbar geometry, in LOGICAL pixels (the caller multiplies by the device pixel
@@ -112,8 +116,11 @@ struct AxisFrame
     double ymin{ 0. };     ///< ... under `bottom`
     double ymax{ 0. };     ///< ... under `top`
 };
+/// With @p spanViewport the axes run the whole room the gutter leaves instead of
+/// stopping at the image's border (visivo::fitAxisToImage); the coordinate under
+/// each edge is still the camera's, so a tick past the image reads the world there.
 AxisFrame axisFrameFor(const int size[2], vtkCamera *camera, vtkImageData *image,
-                       const ImageGutter &g, double minExtent = 60.);
+                       const ImageGutter &g, double minExtent = 60., bool spanViewport = false);
 
 /// Aspect-preserving parallel-projection fit of `image` into the gutter's inner
 /// box. Sets ParallelScale + focal point; leaves the view direction alone. When

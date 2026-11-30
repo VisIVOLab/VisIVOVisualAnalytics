@@ -529,9 +529,38 @@ int vtkWindowCube::selectedWcsFrame() const
             : (ui->actionFK5->isChecked() ? WCS_J2000 : WCS_ECLIPTIC);
 }
 
+visivo::SkyFrame vtkWindowCube::remoteNativeSkyFrame() const
+{
+    return visivo::skyFrameFromHeader(this->remoteDatasetCtype[0], this->remoteDatasetCtype[1],
+                                      this->remoteDatasetRadesys, this->remoteDatasetEquinox);
+}
+
 int vtkWindowCube::remoteNativeCelestialFrame() const
 {
-    return inferCelestialFrameFromCtypePair(this->remoteDatasetCtype);
+    return CubeWcs::wcsSystemOf(this->remoteNativeSkyFrame());
+}
+
+void vtkWindowCube::setSkyFrame(const QString &radesys, double equinox)
+{
+    this->remoteDatasetRadesys = radesys;
+    this->remoteDatasetEquinox = equinox;
+    QAction *start = nullptr;
+    switch (visivo::initialDisplayFrame(this->remoteNativeSkyFrame())) {
+    case visivo::SkyFrame::Galactic:
+        start = ui->actionGalactic;
+        break;
+    case visivo::SkyFrame::Ecliptic:
+        start = ui->actionEcliptic;
+        break;
+    case visivo::SkyFrame::Fk5:
+        start = ui->actionFK5;
+        break;
+    default:
+        break;   // not on the sky: the frame menu does not apply
+    }
+    if (start && !start->isChecked())
+        start->setChecked(true);
+    this->changeLegendWCS();
 }
 
 bool vtkWindowCube::remoteHasCelestialAxes() const
@@ -550,8 +579,11 @@ bool vtkWindowCube::convertRemoteCelestialCoordinates(double nativeX, double nat
     if (nativeFrame < 0) {
         return false;
     }
-    if (nativeFrame != targetFrame) {
-        wcscon(nativeFrame, targetFrame, 2000.0, 2000.0, &frameX, &frameY, 2000.0);
+    // A B1950 (FK4) cube is read at its own equinox (see vtkWindowImage).
+    const double nativeEquinox =
+            visivo::skyFrameEquinox(this->remoteNativeSkyFrame(), this->remoteDatasetEquinox);
+    if (nativeFrame != targetFrame || nativeEquinox != 2000.0) {
+        wcscon(nativeFrame, targetFrame, nativeEquinox, 2000.0, &frameX, &frameY, 2000.0);
     }
     return true;
 }
@@ -590,7 +622,7 @@ QString vtkWindowCube::remoteOverlayAxisTitle(int axis) const
     }
     const int frame = this->selectedWcsFrame();
     if (frame == WCS_J2000) {
-        return axis == 0 ? u"Right Ascension"_s : u"Declination"_s;
+        return visivo::equatorialAxisTitle(axis, this->remoteNativeSkyFrame());
     }
     if (frame == WCS_GALACTIC) {
         return axis == 0 ? u"Galactic Longitude"_s : u"Galactic Latitude"_s;

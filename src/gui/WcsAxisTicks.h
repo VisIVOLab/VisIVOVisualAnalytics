@@ -155,20 +155,111 @@ struct AxisFit
 /// [@p visibleLo, @p visibleHi] the part of the image on screen, in world
 /// units; @p marginLo/@p marginHi the room kept at either end for the labels;
 /// @p minExtent the shortest axis, in pixels, worth labelling.
+///
+/// With @p spanViewport the axis runs the whole room the labels leave, image or
+/// not (the frame of the view, as CARTA and DS9 draw it): panned or zoomed out
+/// beyond the image the ticks keep reading the coordinate under them, because
+/// a WCS is defined past the edge of the pixel grid. The caller blanks the
+/// ticks where the projection is not (skyCoordinateDefined).
 inline AxisFit fitAxisToImage(double viewportPx, double focal, double pxPerUnit, double visibleLo,
                               double visibleHi, double marginLo, double marginHi,
-                              double minExtent = 60.0)
+                              double minExtent = 60.0, bool spanViewport = false)
 {
     AxisFit fit;
     if (!(pxPerUnit > 0.0) || !std::isfinite(pxPerUnit) || !(viewportPx > 0.0))
         return fit;
     const double centre = 0.5 * viewportPx;
-    fit.screenLo = std::max(marginLo, centre + (visibleLo - focal) * pxPerUnit);
-    fit.screenHi = std::min(viewportPx - marginHi, centre + (visibleHi - focal) * pxPerUnit);
+    fit.screenLo = spanViewport ? marginLo
+                                : std::max(marginLo, centre + (visibleLo - focal) * pxPerUnit);
+    fit.screenHi = spanViewport
+            ? viewportPx - marginHi
+            : std::min(viewportPx - marginHi, centre + (visibleHi - focal) * pxPerUnit);
     fit.worldLo = focal + (fit.screenLo - centre) / pxPerUnit;
     fit.worldHi = focal + (fit.screenHi - centre) / pxPerUnit;
     fit.valid = fit.screenHi - fit.screenLo >= minExtent;
     return fit;
+}
+
+/// The celestial frame a 2-D image's first two axes are in, as the FITS WCS
+/// standard (Calabretta & Greisen 2002, section 3.1) and astropy/WCSLIB read it.
+enum class SkyFrame { None, Icrs, Fk5, Fk4, Galactic, Ecliptic };
+
+/// The frame of an image from its CTYPE pair and the RADESYS / EQUINOX cards
+/// (@p radesys empty and @p equinox NaN when the header has none). RA/DEC is
+/// equatorial: RADESYS names the system; without it EQUINOX decides (before 1984
+/// FK4, from then FK5), and without both it is ICRS. GLON/GLAT is Galactic and
+/// ELON/ELAT ecliptic, whatever the other cards say. None for anything else (a
+/// linear WCS, a time-frequency plane).
+inline SkyFrame skyFrameFromHeader(const QString &ctype1, const QString &ctype2,
+                                   const QString &radesys, double equinox)
+{
+    const QString c1 = ctype1.trimmed().toUpper();
+    const QString c2 = ctype2.trimmed().toUpper();
+    if (c1.startsWith(QLatin1String("GLON")) && c2.startsWith(QLatin1String("GLAT")))
+        return SkyFrame::Galactic;
+    if (c1.startsWith(QLatin1String("ELON")) && c2.startsWith(QLatin1String("ELAT")))
+        return SkyFrame::Ecliptic;
+    if (!(c1.startsWith(QLatin1String("RA")) && c2.startsWith(QLatin1String("DEC"))))
+        return SkyFrame::None;
+    const QString system = radesys.trimmed().toUpper();
+    if (system == QLatin1String("ICRS"))
+        return SkyFrame::Icrs;
+    if (system == QLatin1String("FK5"))
+        return SkyFrame::Fk5;
+    if (system == QLatin1String("FK4") || system == QLatin1String("FK4-NO-E"))
+        return SkyFrame::Fk4;
+    // No (or an unknown) system: the equinox says which, as the standard has it.
+    if (std::isfinite(equinox))
+        return equinox < 1984.0 ? SkyFrame::Fk4 : SkyFrame::Fk5;
+    return SkyFrame::Icrs;
+}
+
+/// The equinox the coordinates of @p frame are expressed at: the header's, else
+/// the standard's (B1950 for FK4, J2000 otherwise).
+inline double skyFrameEquinox(SkyFrame frame, double equinox)
+{
+    if (std::isfinite(equinox) && (frame == SkyFrame::Fk4 || frame == SkyFrame::Fk5))
+        return equinox;
+    return frame == SkyFrame::Fk4 ? 1950.0 : 2000.0;
+}
+
+/// The frame a window starts in: the file's own, so a J2000 image reads in
+/// equatorial coordinates and a Galactic one in Galactic. The viewers offer
+/// Galactic, FK5 (J2000) and Ecliptic; ICRS and FK4 open as FK5, converted.
+/// The user's later choice wins.
+inline SkyFrame initialDisplayFrame(SkyFrame native)
+{
+    switch (native) {
+    case SkyFrame::Galactic:
+    case SkyFrame::Ecliptic:
+        return native;
+    case SkyFrame::Icrs:
+    case SkyFrame::Fk5:
+    case SkyFrame::Fk4:
+        return SkyFrame::Fk5;
+    case SkyFrame::None:
+        break;
+    }
+    return SkyFrame::None;
+}
+
+/// The title of an equatorial axis: "RA (J2000)" / "Dec (J2000)", or "(ICRS)"
+/// when the file is in ICRS and is shown as it is.
+inline QString equatorialAxisTitle(int axis, SkyFrame native)
+{
+    const QString system = native == SkyFrame::Icrs ? QStringLiteral("ICRS")
+                                                    : QStringLiteral("J2000");
+    return QStringLiteral("%1 (%2)").arg(axis == 0 ? QStringLiteral("RA") : QStringLiteral("Dec"),
+                                         system);
+}
+
+/// Whether a tick read at this longitude/latitude (degrees) is on the sky. The
+/// axes run past the image, and the plane the WCS is read in does not exist
+/// there once the latitude leaves [-90, 90]: such a tick is left blank, not
+/// printed as a coordinate that is nowhere.
+inline bool skyCoordinateDefined(double longitude, double latitude)
+{
+    return std::isfinite(longitude) && std::isfinite(latitude) && std::fabs(latitude) <= 90.0;
 }
 
 /// Display x of the rotated y-axis title. It sits at @p defaultX unless the tick
