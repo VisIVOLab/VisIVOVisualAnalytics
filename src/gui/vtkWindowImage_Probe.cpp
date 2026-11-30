@@ -369,6 +369,10 @@ bool vtkWindowImage::updateProbeFromDisplayPosition(int displayX, int displayY)
     {
         QString axis0 = this->remoteFormatAxisCoordinate(0, fullResX);
         QString axis1 = this->remoteFormatAxisCoordinate(1, fullResY);
+        // Off the projection there is no sky position: the readout leaves the
+        // coordinates out, as the ticks and the region labels do, rather than
+        // print the linear plane's numbers under sky titles.
+        bool offSky = false;
         if (this->remoteHasCelestialAxes()) {
             // The same projection as the axes (remoteNativeSkyAt): the readout and
             // the ticks agree, far from the reference pixel too.
@@ -380,12 +384,15 @@ bool vtkWindowImage::updateProbeFromDisplayPosition(int displayX, int displayY)
                 && this->convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY)) {
                 axis0 = this->formatRemoteOverlayCoordinate(0, frameX);
                 axis1 = this->formatRemoteOverlayCoordinate(1, frameY);
+            } else {
+                offSky = true;
             }
         }
-        message += u"  %1=%2  %3=%4"_s.arg(this->selectedFrameAxisTitle(0),
-                                           axis0,
-                                           this->selectedFrameAxisTitle(1),
-                                           axis1);
+        if (!offSky)
+            message += u"  %1=%2  %3=%4"_s.arg(this->selectedFrameAxisTitle(0),
+                                               axis0,
+                                               this->selectedFrameAxisTitle(1),
+                                               axis1);
     }
     if (this->probeFrozen) {
         message += u"  [Frozen]"_s;

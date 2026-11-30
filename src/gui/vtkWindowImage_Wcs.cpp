@@ -237,7 +237,13 @@ void vtkWindowImage::updateWcsOverlay()
     // The axes run along the frame of the view, not the image: the camera
     // rectangle, so zoomed out or panned past the image (or over a larger layer
     // the master's pixel grid reaches) the ticks go on (issue #575).
-    const auto visible = computeVisibleImageBounds2D(renderer, imageData, /*clampToImage=*/false);
+    // The axes run past the image only once the file's projection is known: the
+    // linear plane they would read until then is right inside the image and
+    // wrong far from it. The header is asked for here (off the GUI thread) and
+    // the axes redraw when it arrives.
+    this->requestSkyHeader();
+    const bool projected = !this->remoteHasCelestialAxes() || this->m_linkSky.ready() != nullptr;
+    const auto visible = computeVisibleImageBounds2D(renderer, imageData, /*clampToImage=*/!projected);
     if (!visible.valid || std::abs(visible.xmax - visible.xmin) < 1.0
         || std::abs(visible.ymax - visible.ymin) < 1.0) {
         qDebug().noquote()
@@ -287,9 +293,10 @@ void vtkWindowImage::updateWcsOverlay()
     this->lastRenderedWcsFormat = currentFormat;
 
     constexpr double leftMargin = 168.;
-    // The axes run along the frame of the view: every tick reads the coordinate
-    // under it (the camera's world position, through the WCS), whether the image
-    // is there or not. The same frame the cube's slice overlay uses
+    // The axes run along the frame of the view once the projection is known:
+    // every tick reads the coordinate under it (the camera's world position,
+    // through the WCS), whether the image is there or not. Until then they follow
+    // the image, as they always did. The same frame the cube's slice overlay uses
     // (CubeGeom::axisFrameFor, but that one stops at the image's border); this
     // viewer has no colour-bar column, so its gutter is the room the labels need.
     CubeGeom::ImageGutter gutter;
@@ -299,7 +306,7 @@ void vtkWindowImage::updateWcsOverlay()
     gutter.top = 28.;
     const CubeGeom::AxisFrame frame =
             CubeGeom::axisFrameFor(size, renderer->GetActiveCamera(), imageData, gutter,
-                                    16., /*spanViewport=*/true);
+                                    16., /*spanViewport=*/projected);
     if (!frame.valid) {
         // The pane is too small for the gutter and any room to label.
         this->invalidateWcsOverlayCache();
@@ -713,15 +720,32 @@ bool vtkWindowImage::remoteNativeSkyAt(double voxelX, double voxelY, double &lon
     if (!this->remoteHasCelestialAxes())
         return false;
     // The file's own projection and rotation, read from its header as the linked
-    // views do; the linear plane about CRPIX is only the fallback (a header that
-    // could not be read), and is wrong tens of degrees from the reference pixel.
-    if (AstroUtils *wcs = const_cast<vtkWindowImage *>(this)->linkSky(); wcs && wcs->hasSky())
+    // views do; the linear plane about CRPIX is only the fallback (the header has
+    // not arrived, or could not be read), and is wrong tens of degrees from the
+    // reference pixel.
+    // Only what has arrived (requestSkyHeader): a paint or a readout never waits
+    // on the backend.
+    if (AstroUtils *wcs = this->m_linkSky.ready())
         return wcs->pixelToNative(voxelX, voxelY, lon, lat);
     bool okX = false;
     bool okY = false;
     lon = this->remoteVoxelToWcs(0, voxelX, &okX);
     lat = this->remoteVoxelToWcs(1, voxelY, &okY);
     return okX && okY && visivo::skyCoordinateDefined(lon, lat);
+}
+
+void vtkWindowImage::requestSkyHeader()
+{
+    if (!this->remoteHasCelestialAxes())
+        return;
+    // Off the GUI thread, once (and again ten seconds after a failure); cheap
+    // when there is nothing to start, so the overlay may call it on every pass.
+    this->m_linkSky.request(this->remoteBackendUrl, this->remoteBackendToken,
+                            this->remoteSessionId, this->filepath, this, [this]() {
+                                // The projected labels replace the linear ones.
+                                this->invalidateWcsOverlayCache();
+                                this->requestWcsOverlayRender();
+                            });
 }
 
 void vtkWindowImage::setSkyFrame(const QString &radesys, double equinox)
@@ -759,6 +783,7 @@ void vtkWindowImage::setSkyFrame(const QString &radesys, double equinox)
     this->invalidateWcsOverlayCache();
     this->updateDataStatePanel();
     this->updateSanityPanel();
+    this->requestSkyHeader();
     this->requestWcsOverlayRender();
 }
 

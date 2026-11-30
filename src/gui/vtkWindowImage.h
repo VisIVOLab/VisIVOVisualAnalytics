@@ -1042,6 +1042,9 @@ protected:
     /// The sky position of a pixel (the units remoteVoxelToWcs takes) in the
     /// file's own frame, through its real projection; false off the projection.
     bool remoteNativeSkyAt(double voxelX, double voxelY, double &lon, double &lat) const;
+    /// Starts reading the header the projection comes from, off the GUI thread
+    /// (see LinkedDatasetSky::request); the axes and readout redraw when it arrives.
+    void requestSkyHeader();
     bool remoteHasCelestialAxes() const;
     bool convertRemoteCelestialCoordinates(double nativeX, double nativeY, double &frameX,
                                            double &frameY) const;
