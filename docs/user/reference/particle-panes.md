@@ -71,9 +71,17 @@ also shares shape, size, render budget and ray-traced light
 - the particle type being drawn, with its row count;
 - one *quantity* row per pane. Click a row to make that pane active (a pane the
   layout hides comes back with a four-pane layout); the number on the row says
-  which pane it is;
+  which pane it is. Two panes on the same quantity are two rows, told apart
+  as "rho (pane 1)" and "rho (pane 4)";
 - the SubFind catalogue of the same session when its window is open: click the
   row to raise that window.
+
+## The catalogue table
+
+The table under the particle window keeps the order of the data: a row number is
+the row's place in it, and the selection, the filters and the SAMP messages name
+rows by that number, so the table cannot be sorted by a column. Clicking a
+column header says so in the status bar.
 
 ## Memory
 

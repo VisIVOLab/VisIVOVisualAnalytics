@@ -49,6 +49,26 @@ inline QString axisTitle(const QString &letter, const QString &storedUnit,
     return undeclared.isEmpty() ? letter : QStringLiteral("%1 (%2)").arg(letter, undeclared);
 }
 
+/// The title of a colour bar over a column: "temperature (K)". The unit is the one the
+/// table states, as an axis names it, left out when it says nothing about the numbers:
+/// none, "dimensionless", or the backend's "code units (physical conversion not
+/// declared)" for a column it could not convert. A trailing "physical" ("km/s
+/// physical", a velocity that is not comoving) is a note on the convention, not part
+/// of the unit. The phase diagram names its units; the bar over the same column
+/// printed none (#642).
+inline QString colourBarTitle(const QString &name, const QString &storedUnit)
+{
+    QString unit = shortUnit(storedUnit);
+    static const QString physical = QStringLiteral(" physical");
+    if (unit.endsWith(physical))
+        unit.chop(physical.size());
+    unit = unit.trimmed();
+    const bool silent = unit.isEmpty()
+            || unit.compare(QStringLiteral("dimensionless"), Qt::CaseInsensitive) == 0
+            || unit.startsWith(QStringLiteral("code units"), Qt::CaseInsensitive);
+    return silent ? name : QStringLiteral("%1 (%2)").arg(name, unit);
+}
+
 // ── The default colour column ────────────────────────────────────────────────
 
 /// What the rows loaded say of a column: no value yet (a table's other columns

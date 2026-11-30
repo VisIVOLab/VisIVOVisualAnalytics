@@ -118,6 +118,8 @@ add_executable(VisIVOTests
     test_linked_window_registry.cpp
     TestPaneLayout.h
     test_pane_layout.cpp
+    TestWindowGeometry.h
+    test_window_geometry.cpp
     TestSharedRows.h
     test_shared_rows.cpp
     TestLinkedCameraSync.h

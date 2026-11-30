@@ -717,9 +717,16 @@ void vtkWindowCatalogue3D::refreshColorbar()
         return;
     }
     const double lo = range[0], hi = range[1];
-    const QString title = this->mapColorKey.startsWith(u"raw:"_s)
-            ? this->rawHeaders.value(this->mapColorKey.mid(4).toInt())
-            : (this->comboMapColor ? this->comboMapColor->currentText() : QString());
+    // A column is named with the unit the table states for it, as the phase diagram's axes are.
+    QString title;
+    if (this->mapColorKey.startsWith(u"raw:"_s)) {
+        const QString column = this->rawHeaders.value(this->mapColorKey.mid(4).toInt());
+        title = visivo::pointtable::colourBarTitle(
+                column,
+                this->m_componentMetadata.value(u"units"_s).toObject().value(column).toString());
+    } else {
+        title = this->comboMapColor ? this->comboMapColor->currentText() : QString();
+    }
     if (this->m_colourConstant) {
         // A column that does not vary: one colour and its one value, not the
         // range made around it to have a scale (#563).
@@ -1107,6 +1114,15 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
             // For the bar of the picture only: not part of the backend's request.
             if (self->m_colourConstant)
                 colour.insert(u"constant"_s, *self->m_colourConstant);
+            // The bar names the column with its unit, as the window's own bar does (#642).
+            const QString field = colour.value(u"field"_s).toString();
+            if (!field.isEmpty())
+                colour.insert(u"bar_title"_s,
+                              visivo::pointtable::colourBarTitle(
+                                      field, self->m_componentMetadata.value(u"units"_s)
+                                                     .toObject()
+                                                     .value(field)
+                                                     .toString()));
             return self->m_rtPanel->gpuTone(colour);
         };
         source.toneJson = [self](double base) {

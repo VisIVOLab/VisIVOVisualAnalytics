@@ -658,3 +658,12 @@ void TestParticleSmooth::typingEndsTheWaitAndTheGridDoesNotRearmIt()
     QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::Run);
     QCOMPARE(gate.planArrived(true), sm::RunGate::AfterPlan::NotWaiting);
 }
+
+void TestParticleSmooth::aLongFileNameCanBreakAfterItsSeparators()
+{
+    // A word-wrapped label cannot break inside a file name (#637).
+    const QString shown = sm::breakableAfterSeparators(u"a/b_c.fits"_s);
+    QCOMPARE(shown, u"a/\u200Bb_\u200Bc.fits"_s);
+    QCOMPARE(QString(shown).remove(QChar(0x200B)), u"a/b_c.fits"_s);
+    QCOMPARE(sm::breakableAfterSeparators(QString()), QString());
+}

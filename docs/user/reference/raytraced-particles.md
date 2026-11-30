@@ -31,7 +31,10 @@ scene card are greyed out until the check is cleared.
   view. Later changes that need new particles (size, filters, light) keep the
   current picture on screen and turnable, with a small badge in the top-right
   corner until the new particles arrive. If preparing fails, the panel or the
-  badge says why.
+  badge says why. The long part of preparing a big table is the search for each
+  particle's neighbours, which sets its size: it is kept for the same rows, so
+  switching between *Ray-traced light* and *Projected map* does not search again
+  (only the first of the two takes the full time).
 - Above 8 million rows an even sample is sent to the desktop, each particle
   carrying the light of those it stands for. With a distant backend and a
   large table, *View ▸ Rendering ▸ Remote (GPU on backend)* is the better

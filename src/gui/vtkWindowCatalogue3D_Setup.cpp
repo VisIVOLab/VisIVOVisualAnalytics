@@ -875,6 +875,22 @@ void vtkWindowCatalogue3D::ensureCatalogueDock()
     this->catalogueTableView->verticalHeader()->setVisible(true);
     this->catalogueTableView->horizontalHeader()->setStretchLastSection(false);
     this->catalogueTableView->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    // The table is not sortable on purpose: a row's number is the row's place in the
+    // table the file or the backend holds, and the selection, the filters, the SAMP row
+    // messages and the status line all name rows by it. Sorting would move rows away from
+    // those numbers, and a sampled remote table holds only some of the rows to sort.
+    // A click on a header says so instead of doing nothing (#642).
+    {
+        const QString why =
+                u"The table keeps the order of the data: a row number is the row's place in "
+                u"it, and the selection, filters and SAMP messages use it, so it cannot be "
+                u"sorted by a column."_s;
+        QHeaderView *header = this->catalogueTableView->horizontalHeader();
+        header->setSectionsClickable(true);
+        header->setToolTip(why);
+        QObject::connect(header, &QHeaderView::sectionClicked, this,
+                         [this, why]() { this->statusBar()->showMessage(why, 8000); });
+    }
     dockLayout->addWidget(this->catalogueTableView, 1);
 
     this->catalogueDock->setWidget(dockWidget);

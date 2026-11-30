@@ -4,6 +4,7 @@
 // DataLink advertises for it. The dataset never leaves the node; the product
 // is opened in place.
 #include "MainWindow.h"
+#include "WindowPlacement.h"
 
 #include "../Settings.h"
 #include "../skava/BackendRouting.h"
@@ -638,7 +639,7 @@ void MainWindow::doSkavaSourceFind(const QString &obsId, const SkavaDatalinkResp
                                                                           o.backendToken, QStringList(),
                                                                           Catalogue3DLabel(), this);
                                      win->setAttribute(Qt::WA_DeleteOnClose);
-                                     win->showMaximized();
+                                     visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
                                      win->raise();
                                      win->activateWindow();
                                  });

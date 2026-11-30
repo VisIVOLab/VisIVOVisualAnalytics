@@ -266,6 +266,11 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     auto *actions = new QHBoxLayout();
     m_statusLabel = new QLabel(this);
     m_statusLabel->setWordWrap(true);
+    // The text never sets the dialog's width: a run's summary names the file made, and
+    // a long name made the dialog wider than it was opened (#637).
+    m_statusLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    // Room for the three lines a run's summary takes, so it does not grow the dialog either.
+    m_statusLabel->setMinimumHeight(3 * m_statusLabel->fontMetrics().lineSpacing());
     actions->addWidget(m_statusLabel, 1);
     m_runButton = new QPushButton(u"Make"_s, this);
     m_runButton->setDefault(true);
@@ -528,7 +533,7 @@ void ParticleSmoothDialog::fitToContents()
 
 void ParticleSmoothDialog::setStatus(const QString &text)
 {
-    m_statusLabel->setText(text);
+    m_statusLabel->setText(sm::breakableAfterSeparators(text));
 }
 
 void ParticleSmoothDialog::readCamera(bool centreOnly)

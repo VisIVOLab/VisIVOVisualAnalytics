@@ -417,6 +417,13 @@ def _looks_like_delimited_text(text: str, truncated: bool = False) -> bool:
     return sniff_separator(text, truncated) is not None
 
 
+def redshift_text(z: float) -> str:
+    """A redshift as the open dialog prints it: three significant digits, and
+    0 for a redshift of a z = 0 snapshot that the simulation stored as a
+    floating-point residue (4.44e-16 is a rounded 1/a - 1, not a redshift)."""
+    return "0" if abs(z) < 1e-6 else f"{z:.3g}"
+
+
 def _classify_ramses(path: Path, allowed=None) -> dict | None:
     """The verdict on a RAMSES output (issue #549): its directory, or any
     file in it (``info_*.txt``, ``amr_*.out*``, ``part_*.out*``, ...), judged
@@ -452,7 +459,7 @@ def _classify_ramses(path: Path, allowed=None) -> dict | None:
         return _result("particles", "unsupported", True,
                        f"RAMSES output that cannot be read: {exc}")
     counts = ", ".join(f"{c['num_rows']} {c['name']}" for c in components)
-    z = f" at z = {info.redshift:.3g}" if info.cosmological else ""
+    z = f" at z = {redshift_text(info.redshift)}" if info.cosmological else ""
     detail = (f"RAMSES output {out.number} ({info.ncpu} files){z}: {counts}. "
               "Each particle family, and the gas cells of the mesh, opens as a table of points.")
     if mesh:
@@ -566,7 +573,7 @@ def _classify_particles(path: Path, allowed=None) -> dict | None:
     counts = ", ".join(f"{c['num_rows']} {c['name']}" for c in components)
     files = f"{len(snap.files)} files" if len(snap.files) > 1 else "one file"
     what = "group catalogue" if snap.is_subfind else "snapshot"
-    detail = (f"{snap.fmt} {what} ({files}) at z = {snap.header.redshift:.3g}: {counts}. "
+    detail = (f"{snap.fmt} {what} ({files}) at z = {redshift_text(snap.header.redshift)}: {counts}. "
               "Each particle type opens as a table of points.")
     if snap.position_note:
         detail += f" {snap.position_note[0].upper()}{snap.position_note[1:]}."

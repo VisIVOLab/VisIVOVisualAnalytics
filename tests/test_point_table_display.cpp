@@ -266,3 +266,21 @@ void TestPointTableDisplay::theBadgeNamesWhereAndHowManyRows()
     QCOMPARE(renderBadgeText(true, 75000, 2097152), u"Remote · all 2,097,152 rows"_s);
     QVERIFY(sampleBadgeTip().contains(u"Load all rows here"_s));
 }
+
+void TestPointTableDisplay::aColourBarNamesTheUnitTheTableStates()
+{
+    QCOMPARE(colourBarTitle(u"temperature"_s, u"K"_s), u"temperature (K)"_s);
+    // A velocity that is not comoving: "physical" is a note on the convention.
+    QCOMPARE(colourBarTitle(u"sound_speed"_s, u"km/s physical"_s), u"sound_speed (km/s)"_s);
+    QCOMPARE(colourBarTitle(u"x"_s, u"kpc/h comoving"_s), u"x (kpc/h comoving)"_s);
+    QCOMPARE(colourBarTitle(u"rho"_s, u"1e10 Msun/h / (kpc/h)^3"_s),
+             u"rho (1e10 Msun/h / (kpc/h)^3)"_s);
+}
+
+void TestPointTableDisplay::aColourBarLeavesOutAUnitThatSaysNothing()
+{
+    QCOMPARE(colourBarTitle(u"mass"_s, QString()), u"mass"_s);
+    QCOMPARE(colourBarTitle(u"metallicity"_s, u"dimensionless"_s), u"metallicity"_s);
+    QCOMPARE(colourBarTitle(u"foo"_s, u"code units (physical conversion not declared)"_s),
+             u"foo"_s);
+}
