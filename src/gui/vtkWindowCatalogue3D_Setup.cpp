@@ -417,7 +417,18 @@ void vtkWindowCatalogue3D::buildControlPages()
                 u"The size slider scales the widths; at 100 they are the ray-traced view's. "
                 u"For an SPH reconstruction (kernel, physical units) use a projected map with "
                 u"Size = HSML in the ray-traced view."_s);
-        encForm->addRow(u"Splat width"_s, this->m_splatWidthCombo);
+        // The label sits above the combo, which takes the whole width of the
+        // sidebar: beside its label "Smoothing length" and "From neighbours"
+        // did not fit and lost their last letter.
+        this->m_splatWidthRow = new QWidget(encCard);
+        {
+            auto *col = new QVBoxLayout(this->m_splatWidthRow);
+            col->setContentsMargins(0, 0, 0, 0);
+            col->setSpacing(2);
+            col->addWidget(new QLabel(u"Splat width"_s, this->m_splatWidthRow));
+            col->addWidget(this->m_splatWidthCombo);
+        }
+        encForm->addRow(this->m_splatWidthRow);
         // N and the periodic box each get a row of the form, as the other
         // controls: side by side they did not fit the sidebar, and the spin
         // box lost its arrows. The themed spin box pads 10 px a side and keeps
@@ -436,7 +447,7 @@ void vtkWindowCatalogue3D::buildControlPages()
                 u"wider splats."_s);
         encForm->addRow(u"Neighbours"_s, this->m_splatNeighbours);
         encForm->addRow(QString(), this->m_splatPeriodic);
-        encForm->setRowVisible(this->m_splatWidthCombo, false);   // splats only
+        encForm->setRowVisible(this->m_splatWidthRow, false);   // splats only
         encForm->setRowVisible(this->m_splatNeighbours, false);
         encForm->setRowVisible(this->m_splatPeriodic, false);
         QObject::connect(this->m_splatWidthCombo, &QComboBox::currentIndexChanged, this, [this](int) {

@@ -108,7 +108,7 @@ void vtkWindowCatalogue3D::updateSplatWidthControls()
         return;
     }
     if (this->m_encForm) {
-        this->m_encForm->setRowVisible(this->m_splatWidthCombo, splats);
+        this->m_encForm->setRowVisible(this->m_splatWidthRow, splats);
         const bool neighbours = splats && this->m_splatWidth == PSD::SplatWidth::Neighbours;
         this->m_encForm->setRowVisible(this->m_splatNeighbours, neighbours);
         // The box's period is only known for a snapshot that carries it.
