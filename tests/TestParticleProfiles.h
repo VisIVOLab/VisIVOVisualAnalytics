@@ -50,6 +50,7 @@ private slots:
     void theStarFormationCsvIsTheBackendsLayout();
     void theStarFormationNeedsTheGasOrTheStarsOfAGadgetSnapshot();
     void aStarFormationRequestIsRefusedBeforeItGoesOut();
+    void theGasOfACatalogueIsToldByWhereItsFilesLie();
 };
 
 #endif

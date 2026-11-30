@@ -162,3 +162,33 @@ void TestVbtByteOrder::theLastWindowOnADatasetClosesIt()
     QVERIFY(users.release(url, u"s2"_s, u"cat_1"_s));
     QVERIFY(!users.release(url, u"s9"_s, u""_s));        // a window that never opened one
 }
+
+void TestVbtByteOrder::aDialogBorrowingATableKeepsItAfterItsWindowCloses()
+{
+    auto &users = visivo::DatasetUsers::instance();
+    const QString url = u"http://127.0.0.1:18900"_s;
+    users.acquire(url, u"s1"_s, u"stars_1"_s);   // the window that opened the table
+    visivo::DatasetLease lease;
+    QVERIFY(!lease.take(url, u"s1"_s, u"stars_1"_s));       // a user besides the window
+    QCOMPARE(users.users(url, u"s1"_s, u"stars_1"_s), 2);
+    QVERIFY(!lease.take(url, u"s1"_s, u"stars_1"_s));       // asked again: still one hold
+    QCOMPARE(users.users(url, u"s1"_s, u"stars_1"_s), 2);
+    // The window closes: it is not the last user, so the backend keeps the table.
+    QVERIFY(!users.release(url, u"s1"_s, u"stars_1"_s));
+    QVERIFY(lease.holds(u"stars_1"_s));
+    QCOMPARE(lease.datasetId(), u"stars_1"_s);
+    // The dialog lets go as the last user: it is to close it.
+    const auto last = lease.drop();
+    QVERIFY(last.has_value());
+    QCOMPARE(last->datasetId, u"stars_1"_s);
+    QCOMPARE(last->sessionId, u"s1"_s);
+    QVERIFY(!lease.drop());
+    QCOMPARE(users.users(url, u"s1"_s, u"stars_1"_s), 0);
+    // Another table replaces the one held: that one is let go, and closed when nobody else has it.
+    users.acquire(url, u"s1"_s, u"stars_2"_s);   // still open in its window
+    QVERIFY(!lease.take(url, u"s1"_s, u"stars_2"_s));
+    QVERIFY(!lease.take(url, u"s1"_s, u"stars_3"_s));   // stars_2 stays with its window
+    QCOMPARE(users.users(url, u"s1"_s, u"stars_2"_s), 1);
+    QVERIFY(users.release(url, u"s1"_s, u"stars_2"_s));
+    QVERIFY(lease.drop().has_value());                   // stars_3: nobody else had it
+}

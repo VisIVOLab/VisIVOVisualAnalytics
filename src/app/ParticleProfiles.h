@@ -10,6 +10,7 @@
 // the tabular query body BackendClient builds; these functions add the rest.
 // Header-only and free of widgets so the unit tests reach it.
 
+#include <QDir>
 #include <QHash>
 #include <QMultiHash>
 #include <QJsonArray>
@@ -17,6 +18,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QPointF>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -1393,6 +1395,150 @@ inline QString siblingReference(const QString &path, int type)
     const QString separator = QStringLiteral("::gadget-type=");
     const qsizetype at = path.lastIndexOf(separator);
     return at < 0 ? QString() : path.left(at) + separator + QString::number(type);
+}
+
+// ── Which gas belongs to a SubFind catalogue ─────────────────────────────────
+
+/// How sure a catalogue and a snapshot are of being one output (or two).
+enum class SnapshotIdentity { No, Unknown, Yes };
+
+/// The number a Gadget file name ends in ("fof_subhalo_tab_010.hdf5",
+/// "group_tab_148.0", "snap_148.0.hdf5"), the output the file is of; -1 when
+/// the name has none.
+inline int gadgetOutputNumber(const QString &fileName)
+{
+    static const QRegularExpression re(QStringLiteral(R"(_(\d{3,})(\.\d+)?(\.hdf5|\.h5)?$)"));
+    const QRegularExpressionMatch m = re.match(fileName);
+    return m.hasMatch() ? m.captured(1).toInt() : -1;
+}
+
+/// Whether the particle snapshot at @p snapshotPath (a file of it, or its
+/// type reference) is the one the SubFind catalogue at @p cataloguePath was
+/// written with, from where the files lie, as the backend looks for the
+/// snapshot beside a catalogue (the catalogue's folder or the one above it;
+/// a multi-file snapshot's folder is its "snapdir_NNN"): the same output
+/// number and that folder. Another output number is another snapshot (No);
+/// the same number somewhere else, or a name with no number, cannot be told
+/// (Unknown: the headers say).
+inline SnapshotIdentity snapshotOfCatalogue(const QString &cataloguePath,
+                                            const QString &snapshotPath)
+{
+    const auto parentOf = [](const QString &path) {
+        const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
+        return slash <= 0 ? QString() : path.left(slash);
+    };
+    const auto nameOf = [](const QString &path) {
+        return path.mid(path.lastIndexOf(QLatin1Char('/')) + 1);
+    };
+    // A reference ("<file>::gadget-type=0") names its file.
+    const auto fileOf = [](QString path) {
+        const qsizetype at = path.lastIndexOf(QStringLiteral("::gadget-type="));
+        if (at >= 0)
+            path.truncate(at);
+        return QDir::cleanPath(path);
+    };
+    const QString catalogue = fileOf(cataloguePath), snapshot = fileOf(snapshotPath);
+    const int number = gadgetOutputNumber(nameOf(catalogue));
+    const int snapshotNumber = gadgetOutputNumber(nameOf(snapshot));
+    if (number < 0 || snapshotNumber < 0)
+        return SnapshotIdentity::Unknown;
+    if (number != snapshotNumber)
+        return SnapshotIdentity::No;
+    QString folder = parentOf(snapshot);
+    const QString folderName = nameOf(folder);
+    if (folderName.startsWith(QStringLiteral("snapdir_")) && folderName.mid(8).toInt() == number)
+        folder = parentOf(folder);
+    const QString catalogueFolder = parentOf(catalogue);
+    if (folder.isEmpty() || catalogueFolder.isEmpty())
+        return SnapshotIdentity::Unknown;
+    return folder == catalogueFolder || folder == parentOf(catalogueFolder)
+            ? SnapshotIdentity::Yes : SnapshotIdentity::Unknown;
+}
+
+/// What two headers say of being one output: every key both state must agree
+/// (the time, the box and the cosmology, which the legacy group_tab takes from
+/// the snapshot beside it); Unknown when they share none.
+inline SnapshotIdentity snapshotHeadersAgree(const QJsonObject &a, const QJsonObject &b)
+{
+    bool compared = false;
+    for (const QString &key : { QStringLiteral("scale_factor"), QStringLiteral("time"),
+                                QStringLiteral("box_size"), QStringLiteral("hubble_param"),
+                                QStringLiteral("omega0") }) {
+        const double mine = a.value(key).toDouble(kNaN);
+        const double theirs = b.value(key).toDouble(kNaN);
+        if (!std::isfinite(mine) || !std::isfinite(theirs))
+            continue;
+        compared = true;
+        if (std::abs(mine - theirs) > 1e-6 * std::max(std::abs(mine), std::abs(theirs)))
+            return SnapshotIdentity::No;
+    }
+    return compared ? SnapshotIdentity::Yes : SnapshotIdentity::Unknown;
+}
+
+/// One open gas window, as seen from a SubFind catalogue.
+struct GasWindowCandidate
+{
+    SnapshotIdentity identity{ SnapshotIdentity::Unknown };   ///< by where the files lie
+    SnapshotIdentity header{ SnapshotIdentity::Unknown };     ///< by the headers
+    double redshift{ kNaN };
+};
+
+struct GasWindowChoice
+{
+    int index{ -1 };   ///< into the candidates; -1 when none is chosen
+    QString why;       ///< what to tell the user then
+};
+
+/// The gas window the catalogue's profiles and star formation are computed
+/// from. The file the gas was opened from decides first; the headers only
+/// when the files' places cannot, and then for a single window. Zero or
+/// several windows is a refusal, never a pick.
+inline GasWindowChoice chooseGasWindow(const QVector<GasWindowCandidate> &candidates)
+{
+    GasWindowChoice out;
+    QVector<int> same, pool, sameHeader;
+    double otherRedshift = kNaN;
+    for (int i = 0; i < candidates.size(); ++i) {
+        const GasWindowCandidate &c = candidates[i];
+        if (c.identity == SnapshotIdentity::Yes) {
+            same.append(i);
+        } else if (c.identity == SnapshotIdentity::No || c.header == SnapshotIdentity::No) {
+            if (!std::isfinite(otherRedshift))
+                otherRedshift = c.redshift;
+        } else {
+            pool.append(i);
+            if (c.header == SnapshotIdentity::Yes)
+                sameHeader.append(i);
+        }
+    }
+    if (same.size() == 1) {
+        out.index = same.first();
+    } else if (same.size() > 1) {
+        out.why = QStringLiteral("Several windows of the gas of this snapshot are open: close "
+                                 "all but the one to compute from.");
+    } else if (sameHeader.size() == 1) {
+        out.index = sameHeader.first();
+    } else if (sameHeader.isEmpty() && pool.size() == 1) {
+        out.index = pool.first();
+    } else if (!pool.isEmpty()) {
+        out.why = QStringLiteral("Several gas tables are open and which of them is of this "
+                                 "catalogue's snapshot cannot be told from where the files lie "
+                                 "or from their headers: close the others.");
+    } else if (!candidates.isEmpty()) {
+        out.why = std::isfinite(otherRedshift)
+                ? QStringLiteral("The gas open in this session is of another snapshot "
+                                 "(z = %1): open the gas of the snapshot this catalogue "
+                                 "belongs to (File > Open, component gas).")
+                          .arg(otherRedshift, 0, 'g', 4)
+                : QStringLiteral("The gas open in this session is of another snapshot: open the "
+                                 "gas of the snapshot this catalogue belongs to (File > Open, "
+                                 "component gas).");
+    } else {
+        out.why = QStringLiteral("Open the gas of the snapshot this catalogue belongs to "
+                                 "(File > Open, component gas): the profiles and star formation "
+                                 "are computed from its particles.");
+    }
+    return out;
 }
 
 /// Whether the star formation can be computed from the dataset a dialog is on.

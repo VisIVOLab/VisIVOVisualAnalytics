@@ -2449,9 +2449,20 @@ std::optional<SimulationDiagnosticsDialog::Job> SimulationDiagnosticsDialog::bui
     const bool ownIsGas = availability.ownType == profiles::kGasType;
     (ownIsGas ? req.gasDatasetId : req.starDatasetId) = m_datasetId;
     const int siblingType = ownIsGas ? profiles::kStarType : profiles::kGasType;
-    job.siblingDatasetId = !m_openedSibling.isEmpty()
-            ? m_openedSibling
-            : m_siblingSource ? m_siblingSource(siblingType) : QString();
+    if (!m_openedSibling.isEmpty()) {
+        job.siblingDatasetId = m_openedSibling;
+    } else if (m_siblingSource) {
+        job.siblingDatasetId = m_siblingSource(siblingType);
+        // A window's table, borrowed: the window may close while this dialog (and a
+        // Save FITS, which asks again with the same ids) still uses it.
+        if (!job.siblingDatasetId.isEmpty())
+            this->closeIfLastUser(
+                    m_borrowedSibling.take(m_backendUrl, m_sessionId, job.siblingDatasetId));
+        else
+            // Its window is gone: the table held is still this dialog's, so it is not opened
+            // a second time.
+            job.siblingDatasetId = m_borrowedSibling.datasetId();
+    }
     job.siblingPath = profiles::siblingReference(m_snapshotPath, siblingType);
     return job;
 }
@@ -2521,10 +2532,22 @@ void SimulationDiagnosticsDialog::adoptSibling(const QString &datasetId)
 
 void SimulationDiagnosticsDialog::closeSibling()
 {
+    // A table borrowed from a window is only let go of: it closes here when this dialog was
+    // the last to use it (its window was closed meanwhile).
+    this->closeIfLastUser(m_borrowedSibling.drop());
     if (m_openedSibling.isEmpty())
         return;
     closeDatasetInBackground(m_backendUrl, m_backendToken, m_sessionId, m_openedSibling, m_future);
     m_openedSibling.clear();
+}
+
+void SimulationDiagnosticsDialog::closeIfLastUser(
+        const std::optional<visivo::DatasetLease::Ref> &letGo)
+{
+    // After the worker still reading it has returned.
+    if (letGo)
+        closeDatasetInBackground(letGo->backendUrl, m_backendToken, letGo->sessionId,
+                                 letGo->datasetId, m_future);
 }
 
 void SimulationDiagnosticsDialog::presentStar(const profiles::StarFormationResult &result)

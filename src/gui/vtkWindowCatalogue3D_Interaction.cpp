@@ -78,6 +78,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStatusBar>
@@ -1042,31 +1043,13 @@ QString vtkWindowCatalogue3D::openParticleDatasetInSession(int type) const
 
 vtkWindowCatalogue3D *vtkWindowCatalogue3D::gasWindowOfSnapshot(QString *why) const
 {
-    // The snapshot a catalogue belongs to is told by what its header states (the two files of
-    // one output agree on the time, the box and the cosmology, which the legacy group_tab takes
-    // from the snapshot beside it). Two runs open in one session at the same scale factor
-    // still differ in the others. Every key both state must agree.
-    enum class Match { No, Unknown, Yes };
-    const auto matches = [this](const vtkWindowCatalogue3D *other) {
-        bool compared = false;
-        for (const QString &key : { u"scale_factor"_s, u"time"_s, u"box_size"_s,
-                                    u"hubble_param"_s, u"omega0"_s }) {
-            const double mine = this->m_snapshotMetadata.value(key).toDouble(
-                    std::numeric_limits<double>::quiet_NaN());
-            const double theirs = other->m_snapshotMetadata.value(key).toDouble(
-                    std::numeric_limits<double>::quiet_NaN());
-            if (!std::isfinite(mine) || !std::isfinite(theirs))
-                continue;
-            compared = true;
-            if (std::abs(mine - theirs) > 1e-6 * std::max(std::abs(mine), std::abs(theirs)))
-                return Match::No;
-        }
-        return compared ? Match::Yes : Match::Unknown;
-    };
-    vtkWindowCatalogue3D *found = nullptr;
-    int candidates = 0;
-    bool anyGas = false;
-    double otherRedshift = 0.0;
+    // The snapshot a catalogue belongs to is told by the files first: the gas opened from the
+    // snapshot that lies where the backend looks for the one beside the catalogue. Runs
+    // sharing every header value cannot be told apart otherwise. Only when the files' places
+    // say nothing do the headers decide, and then for a single window.
+    QVector<visivo::profiles::GasWindowCandidate> candidates;
+    QVector<vtkWindowCatalogue3D *> windows;
+    QSet<QString> datasets;
     for (QWidget *widget : QApplication::topLevelWidgets()) {
         auto *window = qobject_cast<vtkWindowCatalogue3D *>(widget);
         if (!window || window == this || window->backendUrl != this->backendUrl
@@ -1075,35 +1058,27 @@ vtkWindowCatalogue3D *vtkWindowCatalogue3D::gasWindowOfSnapshot(QString *why) co
             || window->m_componentMetadata.value(u"catalogue_kind"_s).toString() != u"particles"_s
             || window->m_componentMetadata.value(u"type"_s).toInt(-1) != 0)
             continue;
-        anyGas = true;
-        const Match match = matches(window);
-        if (match == Match::No) {
-            otherRedshift = window->m_snapshotMetadata.value(u"redshift"_s).toDouble();
+        // A comparison window of a table shows the same dataset: one candidate, not two.
+        if (datasets.contains(window->remoteDatasetId))
             continue;
-        }
-        // A window whose header was compared wins over one nothing could be compared for.
-        if (!found || match == Match::Yes)
-            found = window;
-        ++candidates;
+        datasets.insert(window->remoteDatasetId);
+        visivo::profiles::GasWindowCandidate candidate;
+        candidate.identity =
+                visivo::profiles::snapshotOfCatalogue(this->filepath, window->filepath);
+        candidate.header = visivo::profiles::snapshotHeadersAgree(this->m_snapshotMetadata,
+                                                                  window->m_snapshotMetadata);
+        candidate.redshift = window->m_snapshotMetadata.value(u"redshift"_s).toDouble(
+                std::numeric_limits<double>::quiet_NaN());
+        candidates.append(candidate);
+        windows.append(window);
     }
-    if (found && candidates > 1 && matches(found) == Match::Unknown) {
-        // This catalogue states nothing to tell the open gases by.
+    const visivo::profiles::GasWindowChoice choice = visivo::profiles::chooseGasWindow(candidates);
+    if (choice.index < 0) {
         if (why)
-            *why = u"Several gas tables are open and this catalogue states no time to tell "
-                   u"which snapshot it belongs to: close the others."_s;
+            *why = choice.why;
         return nullptr;
     }
-    if (found)
-        return found;
-    if (why)
-        *why = anyGas
-                ? u"The gas open in this session is of another snapshot (z = %1): open the gas "
-                  u"of the snapshot this catalogue belongs to (File > Open, component gas)."_s
-                          .arg(otherRedshift, 0, 'g', 4)
-                : u"Open the gas of the snapshot this catalogue belongs to (File > Open, "
-                  u"component gas): the profiles and star formation are computed from its "
-                  u"particles."_s;
-    return nullptr;
+    return windows[choice.index];
 }
 
 SimulationDiagnosticsDialog *vtkWindowCatalogue3D::createDiagnosticsDialog(

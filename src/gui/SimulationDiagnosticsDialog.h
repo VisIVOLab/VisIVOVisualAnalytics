@@ -2,6 +2,7 @@
 #define SIMULATIONDIAGNOSTICSDIALOG_H
 
 #include "app/BackendClient.h"
+#include "app/DatasetUsers.h"
 #include "app/ParticleProfiles.h"
 
 #include <QDialog>
@@ -190,6 +191,7 @@ private:
     /// next ones and closed with the dialog (or when it moves to another snapshot).
     void adoptSibling(const QString &datasetId);
     void closeSibling();
+    void closeIfLastUser(const std::optional<visivo::DatasetLease::Ref> &letGo);
     void plotProfile();
     void saveCsv();
     void savePng();
@@ -338,6 +340,9 @@ private:
     SiblingSource m_siblingSource;
     /// The other particle type, opened by this dialog (its to close).
     QString m_openedSibling;
+    /// The other particle type when it is a window's table: held (counted as a user) so the
+    /// window closing does not delete it under this dialog.
+    visivo::DatasetLease m_borrowedSibling;
     visivo::profiles::StarFormationResult m_star;
     visivo::profiles::StarFormationRequest m_starAsked;
     bool m_hasStar = false;

@@ -253,7 +253,11 @@ snapshot, with the object as the centre, and compute at once. They are the
 *Profile* and *Star formation* tabs of that dialog, which you can also reach
 from the gas window with the object chosen as *Selected SubFind target*. If no
 gas of that snapshot is open, a message says so: open it with *File ▸ Open…*
-(component *gas*). The calls behind them are described in the
+(component *gas*). The gas is the one opened from the snapshot of the same
+output as the catalogue, in its folder or the one above it (`snapdir_NNN`
+included); when the files do not tell, the headers (time, box, cosmology) do,
+for a single gas window. If several gas windows could be the one, a message
+asks you to close the others instead of picking one. The calls behind them are described in the
 [backend API](../../technical/backend-api/datasets.md).
 
 **Radius in.** The *Profile* tab has a *Radius in* choice: the table's own

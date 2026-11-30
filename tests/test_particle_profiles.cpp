@@ -1660,3 +1660,64 @@ void TestParticleProfiles::aStarFormationRequestIsRefusedBeforeItGoesOut()
     QCOMPARE(body.value(u"radius_reference"_s).toDouble(), 50.0);
     QCOMPARE(body.value(u"centre"_s).toObject().value(u"mode"_s).toString(), u"point"_s);
 }
+
+void TestParticleProfiles::theGasOfACatalogueIsToldByWhereItsFilesLie()
+{
+    using Id = profiles::SnapshotIdentity;
+    const QString catalogue = u"/runs/A/out/groups_010/fof_subhalo_tab_010.0.hdf5"_s;
+    QCOMPARE(profiles::gadgetOutputNumber(u"fof_subhalo_tab_010.0.hdf5"_s), 10);
+    QCOMPARE(profiles::gadgetOutputNumber(u"group_tab_148.0"_s), 148);
+    QCOMPARE(profiles::gadgetOutputNumber(u"cube.fits"_s), -1);
+    // The snapshot of the same output in the folder above, whole or in a snapdir.
+    QCOMPARE(profiles::snapshotOfCatalogue(
+                     catalogue, u"/runs/A/out/snapdir_010/snap_010.0.hdf5::gadget-type=0"_s),
+             Id::Yes);
+    QCOMPARE(profiles::snapshotOfCatalogue(catalogue, u"/runs/A/out/snapshot_010.hdf5"_s), Id::Yes);
+    // Another run with the same output number lies elsewhere: not told by the files.
+    QCOMPARE(profiles::snapshotOfCatalogue(
+                     catalogue, u"/runs/B/out/snapdir_010/snap_010.0.hdf5::gadget-type=0"_s),
+             Id::Unknown);
+    // Another output is another snapshot.
+    QCOMPARE(profiles::snapshotOfCatalogue(catalogue, u"/runs/A/out/snapshot_011.hdf5"_s), Id::No);
+    // A legacy group_tab beside its snapshot.
+    QCOMPARE(profiles::snapshotOfCatalogue(u"/d/group/group_tab_148.0"_s, u"/d/snap_148.0"_s),
+             Id::Yes);
+    // No number to tell by.
+    QCOMPARE(profiles::snapshotOfCatalogue(catalogue, u"/runs/A/out/snap.hdf5"_s), Id::Unknown);
+
+    // Two runs sharing every header value: the files decide, never the last window.
+    using Candidate = profiles::GasWindowCandidate;
+    const Candidate same{ Id::Yes, Id::Yes, 0.0 };
+    const Candidate sameHeaderOnly{ Id::Unknown, Id::Yes, 0.0 };
+    QCOMPARE(profiles::chooseGasWindow({ sameHeaderOnly, same, sameHeaderOnly }).index, 1);
+    QCOMPARE(profiles::chooseGasWindow({ same }).index, 0);
+    // Two windows of that very snapshot: refused.
+    auto choice = profiles::chooseGasWindow({ same, same });
+    QCOMPARE(choice.index, -1);
+    QVERIFY(choice.why.contains(u"Several"_s));
+    // Nothing said by the files: one header match is chosen, two are refused.
+    QCOMPARE(profiles::chooseGasWindow({ Candidate{ Id::Unknown, Id::No, 2.0 }, sameHeaderOnly })
+                     .index,
+             1);
+    choice = profiles::chooseGasWindow({ sameHeaderOnly, sameHeaderOnly });
+    QCOMPARE(choice.index, -1);
+    QVERIFY(!choice.why.isEmpty());
+    // Nothing to compare at all: a single window is taken, several are refused.
+    const Candidate nothing{ Id::Unknown, Id::Unknown, 0.0 };
+    QCOMPARE(profiles::chooseGasWindow({ nothing }).index, 0);
+    QCOMPARE(profiles::chooseGasWindow({ nothing, nothing }).index, -1);
+    // Other output numbers, other headers, or none open: refused and said.
+    choice = profiles::chooseGasWindow({ Candidate{ Id::No, Id::No, 0.5 } });
+    QCOMPARE(choice.index, -1);
+    QVERIFY(choice.why.contains(u"another snapshot"_s));
+    choice = profiles::chooseGasWindow({});
+    QCOMPARE(choice.index, -1);
+    QVERIFY(choice.why.contains(u"Open the gas"_s));
+
+    QJsonObject a{ { u"scale_factor"_s, 0.5 }, { u"box_size"_s, 100.0 } };
+    QJsonObject b = a;
+    QCOMPARE(profiles::snapshotHeadersAgree(a, b), Id::Yes);
+    b.insert(u"box_size"_s, 25.0);
+    QCOMPARE(profiles::snapshotHeadersAgree(a, b), Id::No);
+    QCOMPARE(profiles::snapshotHeadersAgree(a, QJsonObject()), Id::Unknown);
+}
