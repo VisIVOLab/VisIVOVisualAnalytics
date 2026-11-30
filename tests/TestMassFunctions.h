@@ -27,6 +27,7 @@ private slots:
     void theZoomInEvidenceIsKept();
     void theCsvCarriesEveryDefinitionAndABinPerLine();
     void theFitsFileHasAPrimaryHeaderAndOneTablePerFunction();
+    void aFitsHeaderIsPrintableAsciiWhateverTheText();
     void textIsWrappedAtWordsToTheWidth();
 };
 

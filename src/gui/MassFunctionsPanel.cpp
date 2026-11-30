@@ -408,8 +408,10 @@ void MassFunctionsPanel::draw()
     const bool haveSmfPoints = m_plot->graphCount() > 0;
     if (m_baldry->isChecked() && haveSmfPoints && density) {
         const double lo = smf->bins.first().logLo - 0.4, hi = smf->bins.last().logHi + 0.4;
-        // Published per Mpc^3 at h = 0.7: per (Mpc/h)^3 it is that over h^3.
-        const double scale = perH ? 1.0 / std::pow(mf::kBaldryH, 3) : 1.0;
+        // Published per Mpc^3; per (Mpc/h)^3 it is divided by the same h^3 as the run's
+        // points (the snapshot's h), so switching units moves both curves together.
+        const double hDisplay = std::isfinite(smf->h) && smf->h > 0.0 ? smf->h : mf::kBaldryH;
+        const double scale = perH ? 1.0 / std::pow(hDisplay, 3) : 1.0;
         // The Schechter cut-off falls to 1e-300 within the range: only what is within two
         // decades of the lowest point of the run is drawn, so the axis stays the run's.
         double lowest = std::numeric_limits<double>::infinity();

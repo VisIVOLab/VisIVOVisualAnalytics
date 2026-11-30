@@ -290,3 +290,12 @@ void TestMassFunctions::textIsWrappedAtWordsToTheWidth()
     QCOMPARE(mf::wrapText(u"extraordinarily"_s, 5), QStringList{ u"extraordinarily"_s });
     QVERIFY(mf::wrapText(QString(), 10).isEmpty());
 }
+
+void TestMassFunctions::aFitsHeaderIsPrintableAsciiWhateverTheText()
+{
+    const QByteArray card = mf::detail::card(QStringLiteral(u"COMMENT catalogue Mérida\tgroup \u4e2d"));
+    QCOMPARE(card.size(), 80);
+    for (const char c : card)
+        QVERIFY(c >= 0x20 && c < 0x7f);
+    QVERIFY(card.startsWith("COMMENT catalogue Merida?group ?"));
+}

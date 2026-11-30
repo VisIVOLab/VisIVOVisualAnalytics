@@ -306,7 +306,17 @@ namespace detail {
 /// One 80-character header card.
 inline QByteArray card(const QString &text)
 {
-    QByteArray bytes = text.toLatin1().left(80);
+    // FITS headers are printable ASCII only: accents lose their mark ('é' -> 'e'), anything
+    // else that is not printable becomes '?'.
+    QByteArray bytes;
+    for (const QChar c : text.normalized(QString::NormalizationForm_D)) {
+        const char16_t u = c.unicode();
+        if (u >= 0x20 && u < 0x7f)
+            bytes += static_cast<char>(u);
+        else if (c.category() != QChar::Mark_NonSpacing)
+            bytes += '?';
+    }
+    bytes = bytes.left(80);
     return bytes.leftJustified(80, ' ');
 }
 
