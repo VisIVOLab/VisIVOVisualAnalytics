@@ -281,7 +281,7 @@ def _particle_matcher(component, filters):
             raise ValueError(
                 f"Cannot convert {item.value!r} to number for field {item.field!r}") from None
         # The text is kept: an integer column (the IDs of a large run) is compared
-        # with an integer, not through a float64 (_filter_number).
+        # with an integer, not through a float64 (_number_mask).
         prepared.append(("scalar", item.field, item.op, item.value))
 
     def matching(start, stop):
@@ -291,14 +291,11 @@ def _particle_matcher(component, filters):
             if criterion[0] == "scalar":
                 _, field, op, text = criterion
                 column = component.take(field, source_rows)
-                value = _filter_number(column, text)
-                keep &= {"=": column == value, "!=": column != value,
-                         ">": column > value, ">=": column >= value,
-                         "<": column < value, "<=": column <= value}[op]
+                keep &= _number_mask(column, op, text)
             elif criterion[0] == "in":
                 _, field, values = criterion
                 column = component.take(field, source_rows)
-                keep &= np.isin(column, [_filter_number(column, v) for v in values])
+                keep &= _number_isin(column, values)
             elif criterion[0] in ("text-in", "contains"):
                 # Text matching, a chunk at a time, exactly as pandas does it
                 # on a loaded catalogue (contains: case-insensitive regex).

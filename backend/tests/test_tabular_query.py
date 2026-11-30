@@ -621,3 +621,52 @@ def test_particle_matcher_tells_large_ids_apart():
 
     matching = _particle_matcher(Component(), [flt("most_bound_id", "=", str(_BIG))])
     assert list(matching(0, 3)) == [1]
+
+
+def _u64_frame():
+    import numpy as np
+    return pd.DataFrame({"id": np.array([2 ** 64 - 1, 2 ** 53, 2 ** 53 + 1, 7], dtype=np.uint64),
+                         "x": [0.0, 1.0, 2.0, 3.0]})
+
+
+def test_a_value_beyond_an_unsigned_columns_range_never_equals_a_row():
+    # 2**64 rounds to the float of 2**64 - 1: it must still match nothing.
+    assert apply(_u64_frame(), [flt("id", "=", str(2 ** 64))])[1] == 0
+    assert apply(_u64_frame(), [flt("id", "=", "-1")])[1] == 0
+    assert apply(_u64_frame(), [flt("id", "=", str(2 ** 64 - 1))])[0]["x"].tolist() == [0.0]
+
+
+def test_out_of_range_values_order_against_every_row():
+    frame = _u64_frame()
+    assert apply(frame, [flt("id", "<", str(2 ** 64))])[1] == 4
+    assert apply(frame, [flt("id", "<=", str(2 ** 64))])[1] == 4
+    assert apply(frame, [flt("id", ">", str(2 ** 64))])[1] == 0
+    assert apply(frame, [flt("id", "!=", str(2 ** 64))])[1] == 4
+    assert apply(frame, [flt("id", ">", "-1")])[1] == 4
+    assert apply(frame, [flt("id", "<", "-1")])[1] == 0
+    assert apply(frame, [flt("id", ">=", str(2 ** 53 + 1))])[0]["x"].tolist() == [0.0, 2.0]
+
+
+def test_a_mixed_in_list_keeps_integers_exact():
+    # -1 cannot be an unsigned ID, and must not turn the list into floats.
+    result, _ = apply(_u64_frame(), [flt("id", "in", f"{2 ** 53 + 1}, -1, 2.5")])
+    assert result["x"].tolist() == [2.0]
+    result, _ = apply(_u64_frame(), [flt("id", "in", f"{2 ** 64}, 7.0")])
+    assert result["x"].tolist() == [3.0]
+
+
+def test_particle_matcher_bounds_and_mixed_lists():
+    import numpy as np
+    from app.routers.catalogue import _particle_matcher
+
+    class Component:
+        names = ["id"]
+        num_rows = 4
+
+        def take(self, field, rows):
+            return np.array([2 ** 64 - 1, 2 ** 53, 2 ** 53 + 1, 7], dtype=np.uint64)[rows]
+
+    assert list(_particle_matcher(Component(), [flt("id", "=", str(2 ** 64))])(0, 4)) == []
+    assert list(_particle_matcher(Component(), [flt("id", "<", str(2 ** 64))])(0, 4)) == [0, 1, 2, 3]
+    assert list(_particle_matcher(
+        Component(), [flt("id", "in", f"{2 ** 53 + 1}, -1")])(0, 4)) == [2]

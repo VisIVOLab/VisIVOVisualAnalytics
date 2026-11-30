@@ -118,17 +118,19 @@ inline Vec wrapped(const Vec &v, double box, double origin = 0.0)
 }
 
 /// The lower edge of the box's coordinates from the extremes @p lowest and
-/// @p highest of the positions seen: -box/2 when they go below zero (by more than
-/// rounding) and none lies beyond half a box, which a box kept in [0, box) never
-/// does, however small the patch of it that the positions cover (a zoom-in
-/// run's catalogue); else 0. A patch that lies wholly on the positive side of a
-/// centred box cannot be told from one in [0, box/2): the backend's stated shift
-/// is preferred where it gives one.
+/// @p highest of the positions seen: -box/2 only on clear evidence, the
+/// backend's rule for a legacy catalogue's shift: the positions reach a quarter
+/// of a box below zero and none lies beyond half a box. A tiny negative value (a
+/// [0, box) patch with a position just below zero) is not evidence and gives 0.
+/// A centred catalogue whose positions do not reach that far is not guessed: the
+/// frame the backend states (position_shift) is used where it gives one, else
+/// the box is taken as written, [0, box).
 inline double boxOrigin(double lowest, double highest, double box)
 {
     if (!(box > 0.0) || !std::isfinite(lowest) || !std::isfinite(highest))
         return 0.0;
-    if (lowest < -1e-3 * box && highest <= 0.5 * box * 1.001)
+    const double half = 0.5 * box * 1.001;
+    if (lowest <= -0.25 * box && lowest >= -half && highest <= half)
         return -0.5 * box;
     return 0.0;
 }

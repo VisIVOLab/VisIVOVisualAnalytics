@@ -349,8 +349,14 @@ void TestSimulationMovie::aBoxCentredOnTheOriginKeepsItsOwnRange()
     const double box = 100.0;
     QCOMPARE(track::boxOrigin(-49.9, 49.8, box), -50.0);
     QCOMPARE(track::boxOrigin(0.1, 99.9, box), 0.0);
-    QCOMPARE(track::boxOrigin(-0.05, 99.9, box), 0.0);  // rounding below zero in a box kept in [0, box)
-    QCOMPARE(track::boxOrigin(-12.0, 8.0, box), -50.0); // a zoom-in patch: its halos near the middle of a centred box
+    QCOMPARE(track::boxOrigin(-0.2, 99.9, box), 0.0);   // a few values just below zero: as written
+    // A [0, box) patch with one value just below zero is not a centred box: a
+    // target at 60 must not be wrapped to -40.
+    QCOMPARE(track::boxOrigin(-0.2, 40.0, box), 0.0);
+    QCOMPARE(track::wrapped({ 60, 0, 0 }, box, track::boxOrigin(-0.2, 40.0, box))[0], 60.0);
+    // Little evidence either way (a patch that does not reach a quarter box below
+    // zero): the box is taken as written.
+    QCOMPARE(track::boxOrigin(-12.0, 8.0, box), 0.0);
     QCOMPARE(track::boxOrigin(track::kNaN, 5.0, box), 0.0);
     QCOMPARE(track::wrapped({ -10, 49, -50 }, box, -50.0)[0], -10.0);
     QCOMPARE(track::wrapped({ -10, 49, -50 }, box, -50.0)[2], -50.0);
