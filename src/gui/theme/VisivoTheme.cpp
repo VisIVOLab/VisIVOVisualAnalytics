@@ -939,8 +939,10 @@ QString darkStyleSheet()
             "  background-color: #11181F;"
             "  color: #F1F4F6;"
             "  border: none;"
-            "  titlebar-close-icon: url(none);"
-            "  titlebar-normal-icon: url(none);"
+            // The platform draws these two in a dark grey that vanishes on the
+            // dark title bar (and url(none) removed them altogether, #634).
+            "  titlebar-close-icon: url(:/icons/dock_close.svg);"
+            "  titlebar-normal-icon: url(:/icons/dock_float.svg);"
             "}"
             "QDockWidget::title {"
             "  background-color: #11181F;"
@@ -1185,8 +1187,12 @@ QString darkStyleSheet()
             "QScrollArea > QWidget { background-color: transparent; }"
 
             // ── Slider ─────────────────────────────────────────────────────
+            // Transparent: the base QWidget rule above would paint the slider's
+            // own rectangle darker than the panel it sits in (#634). The groove
+            // is lighter than the panel so the empty part of the track reads.
+            "QSlider { background: transparent; }"
             "QSlider::groove:horizontal {"
-            "  background-color: #192229;"
+            "  background-color: #34444F;"
             "  height: 4px; border-radius: 2px;"
             "}"
             "QSlider::handle:horizontal {"

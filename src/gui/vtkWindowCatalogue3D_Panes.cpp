@@ -696,22 +696,33 @@ void vtkWindowCatalogue3D::refreshPaneProducts()
     // One row per pane: the quantity it shows. A pane the tree row is activated for comes
     // to the front; the number badge on the row says which pane it is.
     QHash<QString, QList<int>> assignments;
+    QList<const vtkWindowCatalogue3D *> shown;
+    QList<int> shownSlots;
+    QStringList quantities;
     for (int i = 0; i < kSlots; ++i) {
         const vtkWindowCatalogue3D *w = this->m_paneWindows[i];
         if (!w && i == 0)
             w = this;   // before any pane is added the window itself is the only view
         if (!w)
             continue;
+        shown << w;
+        shownSlots << i;
+        quantities << quantityText(w->comboMapColor);
+    }
+    // Two panes on the same quantity are two rows: told apart by their pane number.
+    const QStringList labels = visivo::panes::paneRowLabels(quantities, shownSlots);
+    for (int n = 0; n < shown.size(); ++n) {
+        const vtkWindowCatalogue3D *w = shown[n];
         AnalysisProduct p = base();
         p.productId = this->paneProductId(w);
         p.kind = u"quantity"_s;
         p.renderer = u"particles"_s;   // showable: activating the row focuses its pane
-        p.label = quantityText(w->comboMapColor);
+        p.label = labels[n];
         p.params.insert(u"column"_s, w->comboMapColor ? w->comboMapColor->currentData().toString()
                                                       : QString());
         registry.registerProduct(p);
         ids << p.productId;
-        assignments.insert(p.productId, { i + 1 });
+        assignments.insert(p.productId, { shownSlots[n] + 1 });
     }
     if (this->m_workspaceChrome)
         this->m_workspaceChrome->setSessionProductPaneAssignments(assignments);

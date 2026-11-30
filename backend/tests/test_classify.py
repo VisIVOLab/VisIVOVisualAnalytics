@@ -285,3 +285,19 @@ async def test_classify_route_hides_whether_a_path_exists(client, auth_headers, 
 async def test_classify_route_requires_a_token(client, tmp_path):
     response = await client.post("/v1/files/classify", json={"path": str(tmp_path)})
     assert response.status_code in (401, 403)
+
+
+# ── Redshift text of a snapshot's description ────────────────────────────────
+
+def test_a_floating_point_zero_redshift_is_printed_as_zero():
+    from app.classify import redshift_text
+    assert redshift_text(4.44e-16) == "0"
+    assert redshift_text(-2e-9) == "0"
+    assert redshift_text(0.0) == "0"
+
+
+def test_a_real_redshift_keeps_three_significant_digits():
+    from app.classify import redshift_text
+    assert redshift_text(2.00000123) == "2"
+    assert redshift_text(0.1234) == "0.123"
+    assert redshift_text(1.5e-5) == "1.5e-05"

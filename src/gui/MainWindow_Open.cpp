@@ -41,6 +41,7 @@
 #include "vtkWindowCatalogue3D.h"
 #include "vtkWindowCube.h"
 #include "vtkWindowImage.h"
+#include "WindowPlacement.h"
 #include "vtkWindowVectorField.h"
 
 #include <QLabel>
@@ -1391,7 +1392,7 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
                               opened.datasetId, opened.depth,
                               opened.spectralAxisType, opened.spectralAxisUnit);
 
-    win->showMaximized();
+    visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
     win->raise();
     win->activateWindow();
     noteOpenEnded(record, u"done"_s);   // the end of an open, for "Last 5 jobs"
@@ -1470,7 +1471,7 @@ vtkWindowImage *MainWindow::openVlkbImageViewer(const QString &backendPath,
     if (this->recentMgr)
         this->recentMgr->record(backendPath, displayName, u"image"_s);
 
-    win->showMaximized();
+    visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
     win->raise();
     win->activateWindow();
     return win;
@@ -1597,7 +1598,7 @@ vtkWindowCatalogue3D *MainWindow::doOpenCataloguePath(const QString &filepath,
     // A row the user picks is highlighted in the SAMP tools that hold the table.
     QObject::connect(win, &vtkWindowCatalogue3D::sampRowActivated,
                      this, &MainWindow::sendSampRowHighlight);
-    win->showMaximized();
+    visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
     win->raise();
     win->activateWindow();
 
@@ -2262,7 +2263,7 @@ void MainWindow::doOpenVbtPath(const QString &headerPath, bool userStarted)
                                      });
                     win = vbtWin;
                 }
-                win->showMaximized();
+                visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
                 win->raise();
                 win->activateWindow();
                 busy->finish(visivo::BusyOutcome::Done);

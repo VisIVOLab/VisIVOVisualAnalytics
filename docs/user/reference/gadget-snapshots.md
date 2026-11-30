@@ -226,7 +226,8 @@ not moved the slider.
 ## Rendering and analysis
 
 A particle type works wherever a VBT point table does: filters and colour by
-any column, the *Camera* presets, the remote 3-D view on the backend,
+any column (the colour bar names the column with the unit the table states,
+for example `temperature (K)` or `sound_speed (km/s)`), the *Camera* presets, the remote 3-D view on the backend,
 [ray-traced particles](raytraced-particles.md) and the [VR headset](vr.md),
 whose *Previous* and *Next* buttons step through the numbered outputs. The
 3-D regions and *Selection Diagnostics…* (histogram, radial profile and

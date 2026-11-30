@@ -591,3 +591,18 @@ void TestPaneLayout::pauseStream_onlyAHiddenPaneOfAVisibleGrid()
     // The grace is long enough for a layout change to move views through hidden.
     QVERIFY(kPauseGraceMs >= 1000);
 }
+
+void TestPaneLayout::paneRowLabels_aQuantityShownOnceKeepsItsName()
+{
+    QCOMPARE(paneRowLabels({ u"rho"_s, u"temperature"_s }, { 0, 1 }),
+             QStringList({ u"rho"_s, u"temperature"_s }));
+    QCOMPARE(paneRowLabels({}, {}), QStringList());
+}
+
+void TestPaneLayout::paneRowLabels_twoPanesOnTheSameQuantityAreToldApart()
+{
+    // A pane switched from entropy to the rho another pane already shows (#642).
+    const QStringList labels =
+            paneRowLabels({ u"rho"_s, u"temperature"_s, u"rho"_s }, { 0, 1, 3 });
+    QCOMPARE(labels, QStringList({ u"rho (pane 1)"_s, u"temperature"_s, u"rho (pane 4)"_s }));
+}

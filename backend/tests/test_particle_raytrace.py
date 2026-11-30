@@ -925,3 +925,31 @@ def test_the_composite_is_the_per_pixel_rule_on_the_cutoffs_edge(cutoff):
         s = np.where(d2 <= cutoff * cutoff + 1e-9, float(weight[i]) * np.exp(-d2), 0.0)
         ref += s[..., None] * emission[i].astype(np.float64)
     assert np.abs(got - ref).max() <= 1e-6 * ref.max()
+
+
+def test_switching_light_to_the_projected_map_does_not_search_neighbours_again(tmp_path,
+                                                                              monkeypatch):
+    """The neighbour search is the long part of preparing a big table, and its
+    sizes do not depend on the mode: the map asks for those of the light (#642).
+    Other neighbours, or other rows, search again."""
+    import app.particle_raytrace as raytrace
+    from app.routers import particle_render as router
+    searched = []
+    real = raytrace.smoothing_lengths
+    monkeypatch.setattr(raytrace, "smoothing_lengths",
+                        lambda *a, **k: searched.append(1) or real(*a, **k))
+    monkeypatch.setattr(router, "_NEIGHBOUR_SIZES", router.OrderedDict())
+    entry = _Session(_vbt(tmp_path, n=200)).datasets["cat_1"]
+
+    light = router._prepare(entry, router.ParticleDataRequest(dataset_id="cat_1"))
+    projected = router._prepare(
+        entry, router.ParticleDataRequest(dataset_id="cat_1", mode="projected"))
+    assert len(searched) == 1
+    assert len(projected["positions"]) == len(light["positions"])
+    router._prepare(entry, router.ParticleDataRequest(dataset_id="cat_1", neighbours=16))
+    assert len(searched) == 2
+    router._prepare(entry, router.ParticleDataRequest(
+        dataset_id="cat_1", filters=[{"field": "T", "op": ">", "value": 1.5}]))
+    assert len(searched) == 3
+    router._prepare(entry, router.ParticleDataRequest(dataset_id="cat_1", period=10.0))
+    assert len(searched) == 4

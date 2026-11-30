@@ -415,7 +415,8 @@ ParticleGLView::Tone RaytraceSettingsPanel::gpuTone(const QJsonObject &viewColou
             t.hueMax = viewColour.value(u"max"_s).toDouble(1.0);
             t.lut = pointsLut(viewColour.value(u"points"_s).toArray(), t.hueMin, t.hueMax,
                               t.hueLog);
-            t.barTitle = viewColour.value(u"field"_s).toString();
+            t.barTitle = viewColour.value(u"bar_title"_s).toString(
+                    viewColour.value(u"field"_s).toString());
             t.hueConstant = constantOf(viewColour);
         } else {
             t.hue = by == u"velocity_dispersion"_s ? ParticleGLView::Hue::NamedMap
@@ -431,7 +432,8 @@ ParticleGLView::Tone RaytraceSettingsPanel::gpuTone(const QJsonObject &viewColou
         t.hueMin = viewColour.value(u"min"_s).toDouble();
         t.hueMax = viewColour.value(u"max"_s).toDouble(1.0);
         t.lut = pointsLut(viewColour.value(u"points"_s).toArray(), t.hueMin, t.hueMax, t.hueLog);
-        t.barTitle = viewColour.value(u"field"_s).toString();
+        t.barTitle = viewColour.value(u"bar_title"_s).toString(
+                viewColour.value(u"field"_s).toString());
         t.hueConstant = constantOf(viewColour);
     }
     return t;

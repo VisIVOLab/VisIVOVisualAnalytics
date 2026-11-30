@@ -51,6 +51,7 @@ private slots:
     void aFailedReadOfEitherKindCancelsTheRun();
     void anEditCancelsTheRunAndARefusedGridEndsIt();
     void typingEndsTheWaitAndTheGridDoesNotRearmIt();
+    void aLongFileNameCanBreakAfterItsSeparators();
 };
 
 #endif

@@ -8,6 +8,10 @@
 // takes. Slots are numbered like the grid: 0 and 2 in the left column (top and
 // bottom), 1 and 3 in the right one.
 
+#include <QList>
+#include <QString>
+#include <QStringList>
+
 #include <array>
 
 namespace visivo::panes {
@@ -172,6 +176,22 @@ struct GridState
         return n;
     }
 };
+
+/// The Session Data row text of each pane's quantity. Two panes may show the same
+/// quantity (a pane switched to the one another already shows); their rows would
+/// then read as a duplicate of each other (#642), so a repeated quantity says
+/// which pane it is: "rho (pane 2)". @p paneSlots[i] is the 0-based slot of
+/// @p quantities[i]. A quantity shown once keeps its plain name.
+inline QStringList paneRowLabels(const QStringList &quantities, const QList<int> &paneSlots)
+{
+    QStringList labels;
+    for (int i = 0; i < quantities.size(); ++i) {
+        const bool repeated = quantities.count(quantities[i]) > 1;
+        labels << (repeated ? QStringLiteral("%1 (pane %2)").arg(quantities[i]).arg(paneSlots.value(i) + 1)
+                            : quantities[i]);
+    }
+    return labels;
+}
 
 } // namespace visivo::panes
 

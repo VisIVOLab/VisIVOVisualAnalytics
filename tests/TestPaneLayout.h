@@ -60,4 +60,7 @@ private slots:
     void filterTargets_unlinkedSourceKeepsItsFiltersToItself();
     void filterTargets_unlinkedPaneIsNeverATarget();
     void filterTargets_pairWithOneUnlinkedPane();
+
+    void paneRowLabels_aQuantityShownOnceKeepsItsName();
+    void paneRowLabels_twoPanesOnTheSameQuantityAreToldApart();
 };

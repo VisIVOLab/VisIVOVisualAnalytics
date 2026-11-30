@@ -13,6 +13,7 @@
 #include "TestSliceDetailPlan.h"
 #include "TestLinkedWindowRegistry.h"
 #include "TestPaneLayout.h"
+#include "TestWindowGeometry.h"
 #include "TestSharedRows.h"
 #include "TestLinkedCameraSync.h"
 #include "TestSnapshotTimelineSteps.h"
@@ -142,6 +143,7 @@ int main(int argc, char *argv[])
     { TestSliceDetailPlan  t; status |= QTest::qExec(&t, argc, argv); }
     { TestLinkedWindowRegistry t; status |= QTest::qExec(&t, argc, argv); }
     { TestPaneLayout t; status |= QTest::qExec(&t, argc, argv); }
+    { TestWindowGeometry t; status |= QTest::qExec(&t, argc, argv); }
     { TestSharedRows t; status |= QTest::qExec(&t, argc, argv); }
     { TestLinkedCameraSync     t; status |= QTest::qExec(&t, argc, argv); }
     { TestSnapshotTimelineSteps t; status |= QTest::qExec(&t, argc, argv); }

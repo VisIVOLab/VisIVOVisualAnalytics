@@ -305,7 +305,6 @@ QWidget *SimulationDiagnosticsDialog::buildProfileTab(const QStringList &numeric
     form->addRow(m_axisLabel, m_profileAxis);
 
     m_profileColumns = new QListWidget(page);
-    m_profileColumns->setMaximumHeight(110);
     m_profileColumns->setToolTip(
             u"Quantities profiled per shell besides the density: mass-weighted mean, σ and "
             u"16/50/84th percentiles. Velocity dispersions come with the profile whenever the "
@@ -322,6 +321,15 @@ QWidget *SimulationDiagnosticsDialog::buildProfileTab(const QStringList &numeric
                              u"negative for inflow."_s);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(Qt::Unchecked);
+    }
+    // A form row gives a list as little room as the layout can: it showed a row and a
+    // half, with the Mach number out of sight (#642). Room for five rows at least, and
+    // no more than eight: the list scrolls beyond that.
+    {
+        const int row = qMax(m_profileColumns->sizeHintForRow(0), m_profileColumns->fontMetrics().height() + 6);
+        const int frame = 2 * m_profileColumns->frameWidth() + 2;
+        m_profileColumns->setMinimumHeight(5 * row + frame);
+        m_profileColumns->setMaximumHeight(8 * row + frame);
     }
     form->addRow(u"Quantities"_s, m_profileColumns);
     layout->addLayout(form);

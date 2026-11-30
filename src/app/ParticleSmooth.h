@@ -620,6 +620,22 @@ inline QString normaliseTip(bool massWeighted)
                           "off to get plain sums, such as a density.");
 }
 
+/// @p text with a place to break the line after each "_" and "/": a word-wrapped
+/// label cannot break inside a file name, so one long name made the dialog as wide
+/// as the name (914 to 1223 pt after a run, #637). The break is a zero-width
+/// space, which prints nothing.
+inline QString breakableAfterSeparators(const QString &text)
+{
+    QString out;
+    out.reserve(text.size() + 8);
+    for (const QChar c : text) {
+        out += c;
+        if (c == QLatin1Char('_') || c == QLatin1Char('/'))
+            out += QChar(0x200B);
+    }
+    return out;
+}
+
 /// One line for the dialog's status after a run.
 inline QString resultSummary(Kind kind, const Result &r)
 {

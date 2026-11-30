@@ -188,6 +188,46 @@ def _colours(columns, rows: np.ndarray, colour: RaytraceColour) -> np.ndarray:
     return (rgba[:, :3].astype(np.float32) / 255.0)
 
 
+# The neighbour search is most of what preparing a big table costs (about 90 s
+# for the gas of a 45 M-particle snapshot), and the sizes it gives depend on the
+# rows, the axes, the sky frame, the period and the neighbour count alone: not on
+# the mode, the kernel, the light or the colours. A view switched from the light to
+# the projected map (or back) asks for the same sizes again, and is answered from
+# here instead of searching again (#642). Two entries, as _PREPARED keeps two views.
+_NEIGHBOUR_SIZES: OrderedDict[str, np.ndarray] = OrderedDict()
+_NEIGHBOUR_SIZES_KEEP = 2
+_NEIGHBOUR_LOCK = threading.Lock()
+
+
+def _neighbour_sizes_key(entry: dict, req: ParticleRenderRequest, axes, spec) -> str | None:
+    """What shapes the sizes of the neighbour search, or None when the table has
+    no identity to hold them against (a point session's, which passes no entry)."""
+    identity = dataset_identity(entry) if entry else ""
+    if not identity:
+        return None
+    fields = req.model_dump(include={"dataset_id", "sky", "filters", "neighbours", "period"})
+    # The table spec too: it carries the coordinate fields, format and byte order a
+    # re-registered dataset may change under the same files.
+    return identity + json.dumps([fields, list(axes), spec], sort_keys=True, default=str)
+
+
+def _neighbour_radius(entry: dict, req: ParticleRenderRequest, axes, spec, search) -> np.ndarray:
+    """``search()``'s sizes, from the last searches of the same rows when there are some."""
+    key = _neighbour_sizes_key(entry, req, axes, spec)
+    if key is None:
+        return search()
+    with _NEIGHBOUR_LOCK:
+        if key in _NEIGHBOUR_SIZES:
+            _NEIGHBOUR_SIZES.move_to_end(key)
+            return _NEIGHBOUR_SIZES[key]
+    sizes = search()
+    with _NEIGHBOUR_LOCK:
+        _NEIGHBOUR_SIZES[key] = sizes
+        while len(_NEIGHBOUR_SIZES) > _NEIGHBOUR_SIZES_KEEP:
+            _NEIGHBOUR_SIZES.popitem(last=False)
+    return sizes
+
+
 def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] = (),
              *, sizes_only: bool = False, spec: str | None = None) -> dict:
     """Positions, sizes, colours and light of the particles drawn; with
@@ -272,9 +312,11 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     else:
         # Before the light leaves rows out: a particle's neighbours are its
         # population's, whatever their intensity (a zero SFR, a blank).
-        radius = smoothing_lengths(pos, req.neighbours, boxsize=boxsize,
-                                   region=_region(table.columns, axes, population, origin,
-                                                  scale, periods) if spatial else None)
+        radius = _neighbour_radius(
+            entry, req, axes, spec,
+            lambda: smoothing_lengths(pos, req.neighbours, boxsize=boxsize,
+                                      region=_region(table.columns, axes, population, origin,
+                                                     scale, periods) if spatial else None))
     sigma = None
     if req.mode == "projected" and req.colour_by == "velocity_dispersion":
         from ..particle_raytrace import velocity_dispersion  # noqa: PLC0415
