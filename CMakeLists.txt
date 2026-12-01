@@ -615,6 +615,11 @@ set(PROJECT_SOURCES
         src/gui/ImageLayerController.h
         src/gui/LUTCustomizerDialog.cpp
         src/gui/LUTCustomizerDialog.h
+        src/gui/LUTCustomizerWidget.cpp
+        src/gui/LUTCustomizerWidget.h
+        src/gui/LutEditorPrefs.h
+        src/gui/LutPanelDock.cpp
+        src/gui/LutPanelDock.h
         src/gui/MainWindow.cpp
         src/gui/MainWindow_Menus.cpp
         src/gui/MainWindow_Open.cpp
@@ -810,6 +815,10 @@ set(PROJECT_SOURCES
         src/app/SnapshotCrop.h
         src/app/ByteSize.h
         src/app/PhysicalUnits.h
+        src/app/VolumeSeries.h
+        src/gui/SnapshotTimelineCard.cpp
+        src/gui/SnapshotTimelineCard.h
+        src/gui/vtkWindowCube_Timeline.cpp
         src/app/FontSize.h
         src/app/ResponseHeaders.h
         src/gui/SedWindow.cpp
@@ -829,6 +838,8 @@ set(PROJECT_SOURCES
         src/gui/ContourSets.h
         src/gui/ContourSettingsPanel.cpp
         src/gui/ContourSettingsPanel.h
+        src/gui/ContourToolBlock.cpp
+        src/gui/ContourToolBlock.h
         src/gui/ContourExport.cpp
         src/gui/ContourExport.h
         src/gui/vtkWindowImage_Annotations.cpp
@@ -844,6 +855,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Region.cpp
         src/gui/vtkWindowImage_RegionList.cpp
         src/gui/vtkWindowImage_LinkCube.cpp
+        src/gui/vtkWindowImage_LutPanel.cpp
         src/gui/vtkWindowImage_RegionMeasure.cpp
         src/gui/vtkWindowImage_Setup.cpp
         src/gui/vtkWindowVbt.cpp
@@ -854,7 +866,7 @@ set(PROJECT_SOURCES
 
 set(PROJECT_UI
         ui/AboutDialog.ui
-        ui/LUTCustomizerDialog.ui
+        ui/LUTCustomizerWidget.ui
         ui/MainWindow.ui
         ui/ProfileWidget.ui
         ui/SettingsDialog.ui

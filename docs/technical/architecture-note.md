@@ -676,7 +676,27 @@ free. The cube window's handler is `vtkWindowCube::removeSessionProducts()`
 widget, tool windows, the temporary file); the image window's is
 `vtkWindowImage::removeSessionProducts()`, and its layer list calls
 `removeLayerRow()`, the same code Session Data reaches for a layer-bound
-product. `temporaryFileToDelete()` only ever names a file the product itself
+product. Removing also frees the backend side (#683). Every viewer window owns a
+`visivo::DatasetHolds` (`app/DatasetUsers.h`): each dataset it opened or was
+given (its own, a field's, the cube a baseline or lasso made, a moment map
+written for the map tools) is one user in the process-wide `DatasetUsers`
+count. `removeField()` and `dropSessionProduct()` let go of the dataset they
+own, the window destructor lets go of all of them, and a dialog that outlives
+its window (Source Finding) holds the dataset with a `DatasetLease`. Whoever
+is the last user closes the dataset on the backend through
+`visivo::closeDatasetInBackground()` (`app/DatasetRelease.h`), the one call
+that sends the `DELETE`. A dataset a worker opens and nobody keeps (an image
+layer's, a refused field's) is closed by the worker.
+A worker that reads a dataset long enough to outlive its window or product (the
+moment-map tools, the field slice and volume reads) takes a
+`DatasetWorkerLease` before it is dispatched and captures it, so the dataset
+closes when the later of the worker and the owner lets go. A closing window
+keeps its datasets 15 s more through the same lease (`releaseWindowDatasets()`)
+for the short reads that hold none, and a window closed while a headset may
+still use its cube hands them to `keepDatasetsWhileHeadsetConnected()`
+(`VrDatasetKeeper.h`), which lets go only when the session's headset hub
+confirms, in a successful read, that no headset is connected.
+`temporaryFileToDelete()` only ever names a file the product itself
 calls temporary and that lies under the system's temporary directory, so a
 permanent copy is never a candidate.
 
@@ -1319,7 +1339,7 @@ state sync for free (no manual `connect` pairs needed for the boolean toggles).
 | 3D WCS axes (`vtkCubeAxesActor`) | `actionShow3dWcsAxes` | View → WCS Box in the 3-D View | *3-D View Settings* → **3D REFERENCE** → "Show 3D WCS axes" toggle button |
 | Slice animation | `actionPlaySlices` + `animationFpsGroup` + `animationModeGroup` | View → Play Slices / Animation Speed / Animation Mode | *2-D View Settings* → **SLICE ANIMATION** → "▶ Play" button + FPS combo (preset 2 / 5 / 10 / 15 / 30, **no free-form entry**) + Mode combo (Loop / Bounce / Stop at End) |
 | 3D pick on plane click | `actionPickSpectrum3d` | View → Pick Spectrum on Plane Click | *3-D View Settings* → **3D INTERACTION** → "Pick spectrum on plane click" toggle button |
-| Slice contours overlay | `ui->checkContours` (canonical state holder, hidden) | — | *2-D View Settings* → **CONTOURS** → "Show Contours" toggle button (drives the hidden checkbox; existing `checkStateChanged` handler stays untouched) + Level / Lower / Upper line edits |
+| Contours of the slice and of the maps in panes | `m_actContours` (Tools ▸ Contours ▸ Show Contours, listed in `cubeTools()`, gated by `CubeToolGate::Decision::contours`) | Tools menu / Inspector ▸ Analysis | *Inspector ▸ Parameters* → `ContourToolBlock` ("Contours of" box + `ContourSettingsPanel`), shared with the image window; no control in the left dock |
 | 2-D view mode | menu actions `actionSlice` / `actionMomentMap` | View → Slice / Moment Map | *2-D View Settings* → inline `SegmentedToggle` ("Slice | Moment Map") at the top of the page, same widget family as RENDERING MODE / VOLUME RENDERING |
 
 Implementation notes:

@@ -63,7 +63,12 @@ for regions, [Regions](../use-cases/04-regions.md).
   (a residual map from its model), the question lists them and offers to
   remove them too. A product still running, or a live preview, cannot be
   removed until it ends. Regions keep their own Delete, in the region list
-  and on the image.
+  and on the image. Removing a product also closes the cube or map the
+  backend opened for it (a baseline or lasso cube, the moment map written for
+  the map tools), and removing a field closes that field's cube, unless
+  another window or dialog still uses it; closing the window closes the rest.
+  *View ▸ Diagnostics ▸ Count datasets* shows how many datasets are open on
+  the backend, to check that the number comes back down.
 
 The *DISPLAY* section acts on the active pane, so check which pane is active
 before changing a colour map.
@@ -125,6 +130,11 @@ from a sample, so Min and Max may lie inside the true range.
 - *SLICE ANIMATION* (left dock), or *View ▸ Play Slices*, *View ▸ Animation
   Speed* and *View ▸ Animation Mode*: plays the channels as a movie at 2, 5,
   10, 15 or 30 fps, in *Loop*, *Bounce* or *Stop at End* mode.
+- *Time series* (Inspector, a simulation volume whose run has several outputs):
+  a slider, *Previous*, *Play* and *Next* over the run's outputs, with each
+  output's simulation time. The slice slider above stays for the position in
+  space. See [PLUTO output](pluto-output.md#a-runs-outputs-as-a-time-series)
+  for what a step keeps.
 
 ## 3-D view
 
@@ -245,7 +255,8 @@ screen.
   local or remote. A positive cube spanning three or more decades opens in
   *Log*.
 - *Edit* (2-D pane active): the 2-D LUT editor. Both editors stay open while
-  you change channel.
+  you change channel. (The colour map editor as a panel under the view, which the
+  image viewer has, is not in the cube viewer yet.)
 - *Scale* (*Linear*, *Log*, *Sqrt*) in *DISPLAY* of the 2-D Slice and of
   every product pane: moment, line-width and Faraday maps, and the PV
   diagram. The colour bar follows it. Each pane keeps its own; the product
@@ -389,17 +400,31 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
 
 ### Contours
 
-- *Show Contours* (the left dock's *Contours* card, or the *Layers* row) draws
-  the current 2-D slice as contours, and follows the channel. This also holds
-  for the slices of simulation cubes. The settings appear in *Inspector ▸
-  Parameters* while the tool is on: levels by count, by n × σ of the noise of
-  the channel, logarithmic or a typed list; an optional Gaussian smoothing;
-  one colour, a colour map or a colour per level; the line width; dashed
-  negative levels. They are the same as for the image viewer's contours and
-  are described with them in [Image viewer](image-viewer.md).
-- *Export Contours…* in that panel saves the contours of the channel on screen
-  as a DS9 region file or a table of vertices, in the sky frame of the window or
-  in cube pixels.
+- *Show Contours* turns the tool on. It is available while the 2-D slice or a
+  2-D map (a moment, a channel map, a cropped map) is shown in a pane, and it
+  starts the contours of the pane you are working in: the map there, else the
+  slice. The slice's contours follow the channel on screen; this also holds for
+  the slices of simulation cubes. Turning the tool off hides every set (they come
+  back when it is turned on again).
+- Everything else is in *Inspector ▸ Parameters* while the tool is on, in the
+  same block as in the image viewer. The *Contours of* box lists the *2D Slice*
+  and every map a pane shows; it is hidden while there is only one source. Pick a
+  source and tick *Show contours* to start its contours (a map starts from 3, 5,
+  10 and 20 σ of its own pixels, or logarithmic levels where σ says nothing, and
+  the panel says so). Each source has its own set, with its own levels, colours
+  and width, and the sets are drawn together: a map's on the pane that shows it
+  and, when the map is on the slice's own pixel grid, on the 2-D slice too. A
+  hidden set is listed as *(hidden)*, one whose map no pane shows as *(not on
+  screen)*; *Delete* (next to *Show contours*) removes that set alone, and a map taken out of
+  Session Data takes its contours with it.
+- The settings are levels by count, by n × σ of the noise (of the channel or map
+  picked), logarithmic or a typed list; an optional Gaussian smoothing; one
+  colour, a colour map or a colour per level; the line width; dashed negative
+  levels. They are the same as for the image viewer's contours and are described
+  with them in [Image viewer](image-viewer.md).
+- *Export Contours…* in that block saves the contours of the source picked as a
+  DS9 region file or a table of vertices, in the sky frame of the window or in
+  cube pixels.
 
 ### Views
 

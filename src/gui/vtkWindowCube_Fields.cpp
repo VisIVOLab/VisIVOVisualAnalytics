@@ -23,6 +23,7 @@
 // window's own (fillRampOn, scalePositionOn), so a field's opacity curve is
 // built as the window's is.
 
+#include "app/DatasetRelease.h"
 #include "vtkWindowCube.h"
 #include "ui_vtkWindowCube.h"
 
@@ -60,6 +61,7 @@
 #include <vtkVolume.h>
 #include <vtkVolumeProperty.h>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -144,6 +146,9 @@ FieldOpenResult openFieldDataset(const QString &url, const QString &token, const
         r.error = u"%1 is %2 x %3 x %4, not %5 x %6 x %7: fields of one grid only."_s
                           .arg(name).arg(opened.width).arg(opened.height).arg(opened.depth)
                           .arg(dims[0]).arg(dims[1]).arg(dims[2]);
+        // Refused: nothing will hold the dataset it just opened (#683).
+        QString closeError;
+        client.closeDataset(opened.datasetId, closeError);
         return r;
     }
     r.datasetId = opened.datasetId;
@@ -308,28 +313,40 @@ void vtkWindowCube::addField(const QString &name, const QString &path)
 
     // Opened on the backend as its own dataset (one cube per field), in this
     // window's session; its planes and voxels come once it is.
-    auto *watcher = new QFutureWatcher<FieldOpenResult>(this);
-    connect(watcher, &QFutureWatcher<FieldOpenResult>::finished, this, [this, watcher, askedId]() {
+    // The watcher belongs to the application, not to the window: a window
+    // closed while the field opens still gets to close what the worker opened
+    // (a child watcher would die with the window and the result be lost, #683).
+    auto *watcher = new QFutureWatcher<FieldOpenResult>(qApp);
+    const QString url = this->remoteBackendUrl, token = this->remoteBackendToken,
+                  sessionId = this->remoteSessionId;
+    const QPointer<vtkWindowCube> self(this);
+    connect(watcher, &QFutureWatcher<FieldOpenResult>::finished, watcher,
+            [self, watcher, askedId, url, token, sessionId]() {
         const FieldOpenResult r = watcher->result();
         watcher->deleteLater();
-        SimField *f = this->fieldNamed(r.name);
-        if (!f || f->readId != askedId)
-            return;   // removed meanwhile (or removed and added again)
+        SimField *f = self ? self->fieldNamed(r.name) : nullptr;
+        if (!f || f->readId != askedId) {
+            // The window or the field is gone (or the field was removed and
+            // added again): the dataset the worker opened has no owner (#683).
+            visivo::closeDatasetInBackground(url, token, sessionId, r.datasetId);
+            return;
+        }
         f->opening = false;
         if (!r.error.isEmpty()) {
-            this->statusBar()->showMessage(r.error, 9000);
-            this->removeField(r.name);
+            self->statusBar()->showMessage(r.error, 9000);
+            self->removeField(r.name);
             return;
         }
         f->datasetId = r.datasetId;
+        self->holdBackendDataset(r.datasetId);   // closed when the field is removed
         f->units = r.units;
         // The values come in the units this window shows, as its own field's do.
         BackendClient::setDisplayValueScale(
                 f->datasetId, visivo::units::columnScale(f->units, visivo::units::valueColumn(),
-                                                         m_showPhysical));
-        this->statusBar()->showMessage(u"Field %1 added."_s.arg(r.name), 4000);
-        this->requestFieldSlices();
-        this->fetchFieldVolume(*f);
+                                                         self->m_showPhysical));
+        self->statusBar()->showMessage(u"Field %1 added."_s.arg(r.name), 4000);
+        self->requestFieldSlices();
+        self->fetchFieldVolume(*f);
     });
     watcher->setFuture(QtConcurrent::run(
             &openFieldDataset, this->remoteBackendUrl, this->remoteBackendToken,
@@ -347,7 +364,11 @@ void vtkWindowCube::removeField(const QString &name)
             (*it)->bar3d->deleteLater();
         if ((*it)->bar2d)
             (*it)->bar2d->deleteLater();
+        // The field's cube on the backend goes with it (#683); its planes and
+        // volume are freed with the SimField below.
+        const QString fieldDataset = (*it)->datasetId;
         m_fields.erase(it);
+        this->releaseBackendDataset(fieldDataset);
         break;
     }
     this->rebuildFieldVolumes();
@@ -418,9 +439,16 @@ void vtkWindowCube::requestFieldSlices()
                     field->sliceInFlight.remove(key);
                     this->applyFieldSliceResult(name, result);
                 });
-        watcher->setFuture(QtConcurrent::run(&fetchRemoteFieldSlice, this->remoteBackendUrl,
-                                             f->datasetId, index, this->remoteSessionId,
-                                             this->remoteBackendToken, axis));
+        // The field's dataset stays open until the read returns, whatever
+        // happens to the field or the window meanwhile.
+        const auto lease = visivo::DatasetWorkerLease::take(
+                this->remoteBackendUrl, this->remoteBackendToken, this->remoteSessionId,
+                { f->datasetId });
+        watcher->setFuture(QtConcurrent::run(
+                [lease, url = this->remoteBackendUrl, id = f->datasetId, index,
+                 session = this->remoteSessionId, token = this->remoteBackendToken, axis]() {
+                    return fetchRemoteFieldSlice(url, id, index, session, token, axis);
+                }));
     }
 }
 
@@ -815,11 +843,16 @@ void vtkWindowCube::fetchFieldVolume(SimField &field)
                 this->applyFieldVolumeResult(r, askedId);
             });
     this->statusBar()->showMessage(u"Reading %1 for the 3-D box..."_s.arg(field.name));
-    watcher->setFuture(QtConcurrent::run(&fetchRemoteFieldVolume, this->remoteBackendUrl,
-                                         this->remoteSessionId, this->remoteBackendToken,
-                                         field.name, field.datasetId,
-                                         std::array<int, 3>{ dims[0], dims[1], dims[2] }, roi,
-                                         std::max(1, this->m_previewStride)));
+    const auto lease = visivo::DatasetWorkerLease::take(
+            this->remoteBackendUrl, this->remoteBackendToken, this->remoteSessionId,
+            { field.datasetId });
+    watcher->setFuture(QtConcurrent::run(
+            [lease, url = this->remoteBackendUrl, session = this->remoteSessionId,
+             token = this->remoteBackendToken, name = field.name, id = field.datasetId,
+             d = std::array<int, 3>{ dims[0], dims[1], dims[2] }, roi,
+             stride = std::max(1, this->m_previewStride)]() {
+                return fetchRemoteFieldVolume(url, session, token, name, id, d, roi, stride);
+            }));
 }
 
 void vtkWindowCube::applyFieldVolumeResult(const RemoteFieldVolumeResult &result,

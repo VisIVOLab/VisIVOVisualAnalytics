@@ -136,13 +136,27 @@ the cube viewer):
   turns the additive blend on. The *RGB…* button above the layer list does the
   same.
 - *Inspector Panel*: shows or hides the Inspector.
+- *Colour Map Panel*: shows or hides the colour map editor as a panel under the
+  image (also the *Colour map* button at the right of the toolbar). See
+  [Colour map and stretch](#colour-map-and-stretch).
 - *Diagnostics*: the application log, including load errors and WCS repairs.
 
 ## Colour map and stretch
 
 - *Color map*: the colour table, with a preview of each.
-- *Edit*: the 2-D LUT editor. Drag the control points; the scale (Linear, Log,
-  Sqrt, Square, Power γ) is set here.
+- *Edit*: the 2-D LUT editor, in a window of its own. Drag the Min and Max
+  lines on the histogram or type them; the colour map and the scale (Linear,
+  Log, Sqrt, Square, Power γ) are set here, and *Apply* sends them to the layer.
+- *Colour Map Panel* (*View* menu, or the *Colour map* button in the toolbar):
+  the same editor as a panel under the image, so no window covers the data. It
+  edits the selected layer as you change it, with no *Apply*: a colour map or a
+  scale choice, a Min or Max typed in (applied when you leave the field), a line
+  dragged on the histogram (applied when you let go). Select another layer and
+  the panel shows that layer's range and stretch. Its title names the layer.
+  *Close* or the toggle hides it; *Open in window* puts the editor back in its
+  own window. Once you have opened the panel, *Edit* opens the panel too; use
+  *Open in window* to make *Edit* open the window again. The choice, and whether
+  the panel was open, is remembered for the next image.
 - Layer opacity: blends the selected layer over those below.
 - Dragging with the left button on the image changes the colour range of the
   selected layer, the one the colour bar and the *Edit* editor show: the
@@ -379,7 +393,7 @@ grid or turned against the first lines up with it.
    layer and do the same: the sets are drawn together, each with its own levels,
    smoothing, colours and width.
 4. *Show contours* shows or hides the set that is picked; a hidden set is listed
-   as *(hidden)* and keeps its settings. *Delete* next to the box removes that set
+   as *(hidden)* and keeps its settings. *Delete* (next to *Show contours*) removes that set
    alone (for *This image*, it also switches them off and the next *Show
    Contours* starts again from the usual levels). A layer taken out of the layer
    list takes its contours with it.
@@ -388,10 +402,17 @@ grid or turned against the first lines up with it.
 image*; turning it on moves the box there.
 
 From a cube viewer, *Tools ▸ Overlay Slice on an Open Image* sends the current
-slice here as a contour overlay (eight green levels, editable the same way).
+slice here as a contour overlay. It starts from the usual levels, like any other
+set, is listed in the *Contours of* box under the name of the slice, and is
+edited the same way.
+
+The contours have no controls anywhere else: not in the layer list, not in a row
+menu and not in a dialog. The *Contours of* box, the *Show contours* box, *Delete*,
+the settings and *Export Contours…* are one block, the same in the cube viewer
+(see [Cube viewer](cube-viewer.md#contours)).
 
 The contour settings are the same in the image viewer, for contours from
-another file, and in the cube viewer's slice (*Show Contours* there):
+another file, and in the cube viewer's slice and maps (*Show Contours* there):
 
 | Setting | What it does |
 | --- | --- |

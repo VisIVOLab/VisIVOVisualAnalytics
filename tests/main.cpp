@@ -21,6 +21,7 @@
 #include "TestCubeRegionGeom.h"
 #include "TestCubeToolGate.h"
 #include "TestSimulationVolume.h"
+#include "TestVolumeSeries.h"
 #include "TestDisplayFixes.h"
 #include "TestPlutoCartesianView.h"
 #include "TestPlutoCompanions.h"
@@ -51,6 +52,7 @@
 #include "TestCatalogueCosmology.h"
 #include "TestFitsHeaderCard.h"
 #include "TestViewerModeState.h"
+#include "TestLutEditorPrefs.h"
 #include "TestRemoteLevels.h"
 #include "TestRemoteCameraPreset.h"
 #include "TestCatalogueSelection.h"
@@ -158,6 +160,7 @@ int main(int argc, char *argv[])
     { TestCubeRegionGeom   t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeToolGate     t; status |= QTest::qExec(&t, argc, argv); }
     { TestSimulationVolume t; status |= QTest::qExec(&t, argc, argv); }
+    { TestVolumeSeries t; status |= QTest::qExec(&t, argc, argv); }
     { TestDisplayFixes t; status |= QTest::qExec(&t, argc, argv); }
     { TestPlutoCartesianView t; status |= QTest::qExec(&t, argc, argv); }
     { TestPlutoCompanions t; status |= QTest::qExec(&t, argc, argv); }
@@ -188,6 +191,7 @@ int main(int argc, char *argv[])
     { TestCatalogueCosmology       t; status |= QTest::qExec(&t, argc, argv); }
     { TestFitsHeaderCard   t; status |= QTest::qExec(&t, argc, argv); }
     { TestViewerModeState  t; status |= QTest::qExec(&t, argc, argv); }
+    { TestLutEditorPrefs   t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteLevels     t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteCameraPreset t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueSelection t; status |= QTest::qExec(&t, argc, argv); }

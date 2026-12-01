@@ -1148,6 +1148,10 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
         this->refreshVolumeColorbar();
     // A look the headset set before the first threshold was known (#268).
     this->followHeadsetLook();
+    // A window drawn on the backend gets no preview: the volume look it took
+    // over from the output before (#586) is applied now that the backend has
+    // answered (its colours, blend and surfaces; the camera is the backend's).
+    this->advanceSeriesCarry(SeriesStage::Preview);
 }
 
 void vtkWindowCube::widenThresholdBoundsToRemoteRange()

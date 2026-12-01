@@ -21,6 +21,7 @@
 #include "LayerCardDelegate.h"
 #include "ImageLayerImportService.h"
 #include "ImageLayerLoadTask.h"
+#include "app/DatasetRelease.h"
 #include "LUTCustomizerDialog.h"
 #include "LayerListModel.h"
 #include "ProfileWidget.h"
@@ -1029,6 +1030,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                                            visivo::datasetDisplayName(this->filepath))
                                  : u"VisIVO Visual Analytics"_s);
     this->setAttribute(Qt::WA_DeleteOnClose);
+    // The dataset this window shows is its own to free (#683).
+    this->m_datasetHolds.hold(this->remoteBackendUrl, this->remoteSessionId,
+                              this->remoteDatasetId);
     this->hoverReadoutLabel = new QLabel(this);
     this->hoverReadoutLabel->setStyleSheet(u"QLabel { padding-left: 8px; }"_s);
     this->hoverReadoutLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -1885,6 +1889,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     // action (created above) is available.
     if (this->m_workspaceChrome) {
         this->setupInspector();
+        this->setupLutPanel();
         this->m_workspaceChrome->start();
     }
 
@@ -1899,6 +1904,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
 
 vtkWindowImage::~vtkWindowImage()
 {
+    // Its dataset goes from the backend with the window, unless another window
+    // or dialog still holds it (#683).
+    visivo::releaseWindowDatasets(this->m_datasetHolds, this->remoteBackendToken);
     // Leave the Link Views group: the cubes linked to this image stop showing its
     // cursor, and lose a target (issue #522).
     vtkWindowImage::s_registry.remove(this);
@@ -2246,6 +2254,21 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
                 : opened.error.toStdString();
         return result;
     }
+
+    // The preview below is all this window ever reads of the layer's dataset
+    // (the viewport and tile reads are the master's): it is closed when this
+    // load ends, however it ends, or each layer and each contour file would
+    // stay registered on the backend until the session expires (#683).
+    struct CloseWhenDone
+    {
+        const BackendClient &client;
+        QString datasetId;
+        ~CloseWhenDone()
+        {
+            QString error;
+            client.closeDataset(datasetId, error);
+        }
+    } closeWhenDone{ client, opened.datasetId };
 
     // One call for both cases: a plane within the budget comes back whole
     // (scale 1), a larger one decimated, exactly as the master's preview does.

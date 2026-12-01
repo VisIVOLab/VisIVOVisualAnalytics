@@ -6,6 +6,7 @@
 #include "WindowPlacement.h"
 #include "app/BackendTaskFollow.h"
 #include "app/SnapshotState.h"
+#include "app/DatasetRelease.h"
 #include "app/TaskQuitDrain.h"
 
 #include "qcustomplot.h"
@@ -778,15 +779,7 @@ void SimulationDiagnosticsDialog::closeDatasetInBackground(const QString &backen
                                                            const QString &datasetId,
                                                            QFuture<void> after)
 {
-    if (datasetId.isEmpty() || visivo::TaskQuitDrain::instance().quitting())
-        return;
-    (void)QtConcurrent::run([backendUrl, backendToken, sessionId, datasetId, after]() mutable {
-        after.waitForFinished();
-        BackendClient client(backendUrl, backendToken);
-        client.setSessionId(sessionId);
-        QString error;
-        client.closeDataset(datasetId, error);
-    });
+    visivo::closeDatasetInBackground(backendUrl, backendToken, sessionId, datasetId, after);
 }
 
 SimulationDiagnosticsDialog::Kind SimulationDiagnosticsDialog::currentKind() const

@@ -1397,6 +1397,24 @@ BackendPointSeriesResult BackendClient::requestPointSeries(const QString &datase
     return parsePointSeries(QJsonDocument::fromJson(payload).object());
 }
 
+visivo::volseries::Series BackendClient::requestVolumeSeries(const QString &datasetId) const
+{
+    visivo::volseries::Series result;
+    if (datasetId.isEmpty()) {
+        result.error = QStringLiteral("No volume is open.");
+        return result;
+    }
+    QString error;
+    const QByteArray payload = performPost(
+            QUrl(m_baseUrl + QStringLiteral("/v1/volumes/series")),
+            QJsonDocument(QJsonObject{ { QStringLiteral("dataset_id"), datasetId } }), error);
+    if (!error.isEmpty()) {
+        result.error = error;
+        return result;
+    }
+    return visivo::volseries::parse(QJsonDocument::fromJson(payload).object());
+}
+
 namespace {
 void readSampSendResult(const QJsonObject &object, BackendSampSendResult &result)
 {
