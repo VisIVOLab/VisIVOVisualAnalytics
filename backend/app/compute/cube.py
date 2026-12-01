@@ -435,12 +435,29 @@ def worker_cube_subvolume(
 # ── Worker: save a cube sub-region as a new FITS file ────────────────────────
 
 
+def _in_display_unit(values: np.ndarray, header, file_bunit: str,
+                     display_unit: str | None) -> np.ndarray:
+    """``values`` shown in the brightness unit ``display_unit`` (a unit the file
+    offers, issue #582) with ``header`` saying so: BUNIT, and a HISTORY line.
+    Pure scaling; ``values`` itself comes back for the file's own unit."""
+    from ..display_units import brightness_conversion  # noqa: PLC0415
+    conversion = brightness_conversion(file_bunit, display_unit)
+    if conversion is None:
+        return values
+    scale, bunit = conversion
+    header["BUNIT"] = bunit
+    header.add_history(f"Brightness shown in {bunit}: values multiplied by {scale:g} "
+                       f"(file unit {str(file_bunit).strip()})")
+    return scaled_f32(values, scale)
+
+
 def worker_cube_save_subregion(
     src_path: str,
     output_path: str,
     x0: int, x1: int,
     y0: int, y1: int,
     z0: int, z1: int,
+    display_unit: str | None = None,
 ) -> dict[str, Any]:
     """Crop the source cube to ``[z0..z1, y0..y1, x0..x1]`` (all inclusive,
     0-indexed) and write the result as a standalone FITS file at
@@ -478,6 +495,9 @@ def worker_cube_save_subregion(
         # HISTORY and every WCS keyword by default. NAXIS / CRPIX get the
         # crop-aware updates below.
         header = dataset.header.copy()
+        # Shown in another brightness unit (issue #582): the file carries that
+        # unit, the values multiplied into it.
+        sub = _in_display_unit(sub, header, dataset.intensity_unit, display_unit)
     finally:
         hdul.close()
 
@@ -637,6 +657,7 @@ def worker_cube_save_channel_2d(
     channel: int,
     axis: str = "z",
     physical: bool = False,
+    display_unit: str | None = None,
 ) -> dict[str, Any]:
     """Extract a single spectral channel from a 3-D cube and write it as a
     **standalone 2-D FITS image** at ``output_path``.
@@ -710,6 +731,7 @@ def worker_cube_save_channel_2d(
     for key in ("BUNIT", "OBJECT", "TELESCOP", "INSTRUME"):
         if key in src_header:
             out_header[key] = src_header[key]
+    plane = _in_display_unit(plane, out_header, src_header.get("BUNIT", ""), display_unit)
 
     # Record the source channel's spectral coordinate (e.g. central frequency)
     # so the user knows what frequency this 2-D map represents — vital for

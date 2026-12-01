@@ -4870,11 +4870,17 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
 {
     // A simulation volume in physical units shows the unit its factor is in
     // (issue #524); the header's own is kept for code units.
+    const bool unitChanged = unit != m_codeBunit;
     m_codeBunit = unit;
     m_brightnessUnit = visivo::units::columnUnitLabel(
             m_physicalUnits, visivo::units::valueColumn(), m_simulationVolume && m_showPhysical,
             unit);
+    // A radio cube shown in another brightness unit (issue #582) says so.
+    if (!m_simulationVolume && !m_brightnessChoice.isEmpty())
+        m_brightnessUnit = m_brightnessChoice;
     m_intensityUnitNote = note;
+    if (unitChanged)
+        this->requestBrightnessOffers();
     this->refreshUnitAndBeamRows();
 }
 
@@ -5385,6 +5391,7 @@ void vtkWindowCube::exportSubCubeAsFits()
         const QString token     = this->remoteBackendToken;
         const QString sessionId = this->remoteSessionId;
         const QString datasetId = this->remoteDatasetId;
+        const QString displayUnit = this->brightnessDisplayUnit();   // written as shown (#582)
 
         this->statusBar()->showMessage(u"Exporting sub-cube to workspace…"_s, 0);
         dlg->setBusy(true);
@@ -5427,11 +5434,11 @@ void vtkWindowCube::exportSubCubeAsFits()
                                                       u"Export Sub-Cube"_s, msg);
                          });
         watcher->setFuture(QtConcurrent::run(
-                [url, token, sessionId, datasetId, b, basename]() {
+                [url, token, sessionId, datasetId, b, basename, displayUnit]() {
                     BackendClient c(url, token);
                     c.setSessionId(sessionId);
                     return c.saveCubeSubregion(datasetId, b[0], b[1], b[2], b[3], b[4], b[5],
-                                               basename);
+                                               basename, displayUnit);
                 }));
     });
     dlg->show();
@@ -5686,6 +5693,7 @@ void vtkWindowCube::exportCurrentChannelAs2dFits()
     const QString token     = this->remoteBackendToken;
     const QString sessionId = this->remoteSessionId;
     const QString datasetId = this->remoteDatasetId;
+    const QString displayUnit = this->brightnessDisplayUnit();   // written as shown (#582)
 
     this->statusBar()->showMessage(
             QStringLiteral("Exporting channel %1 to workspace…").arg(channel + 1), 0);
@@ -5719,10 +5727,12 @@ void vtkWindowCube::exportCurrentChannelAs2dFits()
                          QMessageBox::information(self, u"Export Channel"_s, msg);
                      });
     watcher->setFuture(QtConcurrent::run(
-            [url, token, sessionId, datasetId, channel, basename, axisName, physical]() {
+            [url, token, sessionId, datasetId, channel, basename, axisName, physical,
+             displayUnit]() {
                 BackendClient c(url, token);
                 c.setSessionId(sessionId);
-                return c.saveCubeChannelAs2dFits(datasetId, channel, basename, axisName, physical);
+                return c.saveCubeChannelAs2dFits(datasetId, channel, basename, axisName, physical,
+                                                 displayUnit);
             }));
 }
 
@@ -13628,6 +13638,7 @@ void vtkWindowCube::setupInspector()
                 this->setBeamInfo(majorDeg, minorDeg, paDeg);
             });
     this->refreshUnitAndBeamRows();
+    this->addBrightnessInspectorRows(panel);
     this->addSimulationInspectorRows(panel);
     this->addAmrInspectorRows(panel);
 

@@ -432,7 +432,7 @@ void vtkWindowCube::requestLassoSelection()
     this->m_lassoLevelsWatcher.setFuture(QtConcurrent::run(
             &fetchKinematicLevels, url, token, session, dataset,
             seedZ, seedY, seedX, reachMax, lambdaV, roiRadius, addSeeds, subSeeds,
-            this->m_noiseSigma, this->m_lassoNSigma, smoothing[0], smoothing[1]));
+            this->noiseSigmaInFileUnits(), this->m_lassoNSigma, smoothing[0], smoothing[1]));
     this->refreshKinematicFitAvailability();   // no fit of a selection being regrown
 }
 
@@ -448,7 +448,7 @@ void vtkWindowCube::requestLassoGrow()
             &fetchKinematicSelect, url, token, session, dataset,
             this->m_lassoLastSeed[0], this->m_lassoLastSeed[1], this->m_lassoLastSeed[2],
             this->m_lassoReach, this->m_lassoLambdaV, this->m_lassoRoiRadius,
-            this->m_lassoAddSeeds, this->m_lassoSubSeeds, this->m_noiseSigma,
+            this->m_lassoAddSeeds, this->m_lassoSubSeeds, this->noiseSigmaInFileUnits(),
             this->m_lassoNSigma, this->lassoSmoothing()[0], this->lassoSmoothing()[1],
             this->m_noiseWhere));
     this->refreshKinematicFitAvailability();

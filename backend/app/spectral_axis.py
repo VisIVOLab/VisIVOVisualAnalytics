@@ -16,6 +16,8 @@ from typing import Any
 
 import numpy as np
 
+from .display_units import check_spectral_unit, spectral_unit_options
+
 #: FITS SPECSYS name -> what ``SpectralCoord.with_observer_stationary_relative_to``
 #: takes ("TOPOCENT" is handled apart: at rest on the rotating Earth).
 FRAMES = {
@@ -137,20 +139,25 @@ def _with_observer(sc, dataset, native_frame: str):
 
 
 def spectral_axis(path: str, quantity: str = "native", frame: str = "native",
-                  rest_freq_hz: float | None = None) -> dict[str, Any]:
+                  rest_freq_hz: float | None = None, display_unit: str | None = None) -> dict[str, Any]:
     """One value per channel of the cube's spectral axis.
 
     ``quantity``: ``native`` (the file's), ``frequency`` (Hz), ``vrad`` or
     ``vopt`` (km/s, radio or optical convention). ``frame``: ``native`` or a
     FITS SPECSYS name of ``FRAMES``. ``rest_freq_hz`` replaces the header's
-    rest frequency for the velocities (the frequencies do not depend on it)."""
+    rest frequency for the velocities (the frequencies do not depend on it).
+    ``display_unit`` shows the axis in another unit of what it measures (m/s or km/s
+    for a velocity, Hz to GHz for a frequency, issue #582; None: the quantity's
+    own, km/s or Hz or the file's); ``unit_options`` lists what it can be shown in."""
     import astropy.units as u  # noqa: PLC0415
 
+    from .display_units import canonical_spectral_unit, check_spectral_unit  # noqa: PLC0415
     from .fits_dataset import ScientificFitsDataset  # noqa: PLC0415
 
     quantity = (quantity or "native").lower()
     if quantity not in QUANTITIES:
         raise ValueError(f"Unknown spectral quantity '{quantity}'.")
+    shown_unit = check_spectral_unit(display_unit)
     frame = (frame or "native").upper() if frame and frame.lower() != "native" else "native"
     if frame != "native" and frame not in FRAMES:
         raise ValueError(f"Unknown spectral frame '{frame}'; one of {', '.join(FRAMES)}.")
@@ -203,9 +210,20 @@ def spectral_axis(path: str, quantity: str = "native", frame: str = "native",
         if rest_freq_hz and header_rest and abs(rest_freq_hz - header_rest) > 1e-6 * header_rest:
             note.append(f"rest frequency {rest_freq_hz:.9g} Hz instead of the header's "
                         f"{header_rest:.9g} Hz")
+    # What the axis can be shown in is decided by what it measures, before the
+    # unit asked for is applied.
+    options = spectral_unit_options(unit)
+    values = np.asarray(values, dtype=np.float64)
+    if shown_unit is not None:
+        if shown_unit not in options:
+            raise ValueError(f"A spectral axis in {unit} cannot be shown in {shown_unit}.")
+        values = (values * u.Unit(unit)).to_value(u.Unit(shown_unit))
+        unit = shown_unit
+    else:
+        unit = canonical_spectral_unit(u.Unit(unit)) if options else unit
     return {
         "values": [float(v) for v in np.asarray(values, dtype=np.float64)],
-        "unit": unit, "ctype": ctype, "frame": out_frame, "native_frame": native_frame,
+        "unit": unit, "unit_options": options, "ctype": ctype, "frame": out_frame, "native_frame": native_frame,
         "native_unit": native_unit, "native_ctype": native_ctype,
         "rest_freq_hz": float(rest) if rest else None,
         "header_rest_freq_hz": float(header_rest) if header_rest else None,
@@ -214,9 +232,9 @@ def spectral_axis(path: str, quantity: str = "native", frame: str = "native",
 
 
 def normalize_choice(quantity: str | None, frame: str | None,
-                     rest_freq_hz: float | None) -> dict[str, Any] | None:
+                     rest_freq_hz: float | None, unit: str | None = None) -> dict[str, Any] | None:
     """The spectral-axis choice of a request, in one canonical form, or None
-    when it asks for the file's own axis (quantity and frame both native).
+    when it asks for the file's own axis (quantity, frame and unit all native).
 
     Products computed from the axis (moments, PV) take the same three fields
     as ``spectral_axis`` and, when this is not None, use its per-channel table
@@ -231,9 +249,13 @@ def normalize_choice(quantity: str | None, frame: str | None,
         raise ValueError(f"Unknown spectral quantity '{quantity}'.")
     if f != "native" and f not in FRAMES:
         raise ValueError(f"Unknown spectral frame '{frame}'; one of {', '.join(FRAMES)}.")
-    if q == "native" and f == "native":
+    shown = check_spectral_unit(unit)
+    if q == "native" and f == "native" and shown is None:
         return None
-    return {"quantity": q, "frame": f, "rest_freq_hz": rest}
+    choice: dict[str, Any] = {"quantity": q, "frame": f, "rest_freq_hz": rest}
+    if shown is not None:
+        choice["unit"] = shown   # only when asked: the cache key of older choices stays
+    return choice
 
 
 #: What a CTYPE prefix says the file's own axis is, in ``spectral_axis`` names.

@@ -867,6 +867,9 @@ class CubeSaveSubregionRequest(BaseModel):
     # Persistent Workspace Exports filename (basename only — no slashes).
     # If empty, a default is synthesised from source name + crop range.
     output_basename: str = ""
+    # The brightness unit the file is written in (issue #582), one of the
+    # file's offers (POST /v1/units/brightness); empty: the file's own.
+    display_unit: str = ""
 
 
 class CubeSaveSubregionResponse(BaseModel):
@@ -919,6 +922,7 @@ async def cube_save_subregion(
             request.x0, request.x1,
             request.y0, request.y1,
             request.z0, request.z1,
+            request.display_unit or None,
         )
     except HTTPException:
         raise
@@ -1495,6 +1499,9 @@ class CubeSaveChannel2dRequest(BaseModel):
     #: multiplied by the variable's factor, BUNIT and the axes' unit are the
     #: physical ones, and the header records the factors.
     physical: bool = False
+    #: The brightness unit the file is written in (issue #582), one of the
+    #: file's offers (POST /v1/units/brightness); empty: the file's own.
+    display_unit: str = ""
 
 
 class CubeSaveChannel2dResponse(BaseModel):
@@ -1544,6 +1551,7 @@ async def cube_save_channel_2d(
             request.channel,
             request.axis,
             request.physical,
+            request.display_unit or None,
         )
     except HTTPException:
         raise

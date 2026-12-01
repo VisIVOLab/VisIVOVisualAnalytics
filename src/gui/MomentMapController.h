@@ -127,6 +127,15 @@ public:
         m_noiseWhere = where;
     }
 
+    /// The brightness unit shown changed by @p factor (issue #582): a manual mask
+    /// threshold, in that unit, keeps its physical value.
+    void rescaleThreshold(double factor)
+    {
+        m_noiseSigma *= factor;
+        if (m_currentConfig.maskEnabled && !m_currentConfig.thresholdAuto)
+            m_currentConfig.thresholdValue *= factor;
+    }
+
     /// The spectral axis M1/M2 are computed on (issue #496: WCS > Spectral
     /// Axis), asked of the window each time a run starts. Without one: the
     /// file's own axis.

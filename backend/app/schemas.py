@@ -219,10 +219,19 @@ class SpectralChoice(BaseModel):
     spectral_frame: str = "native"
     # Replaces the header's rest frequency for the velocities (Hz).
     rest_freq_hz: float | None = None
+    # The unit the axis is shown in (issue #582): m/s or km/s for a velocity,
+    # Hz, kHz, MHz or GHz for a frequency; "native" is the quantity's own.
+    spectral_unit: str = "native"
+    # The brightness unit the values are shown in (issue #582), one of the
+    # file's offers (POST /v1/datasets/display-units): "Jy/beam" as "mJy/beam".
+    # The mask threshold of a moment is then in this unit too, and the map and
+    # its BUNIT come out in it. Empty: the file's own.
+    display_unit: str = ""
 
     def spectral_choice(self) -> dict[str, Any] | None:
         from .spectral_axis import normalize_choice  # noqa: PLC0415
-        return normalize_choice(self.spectral_quantity, self.spectral_frame, self.rest_freq_hz)
+        return normalize_choice(self.spectral_quantity, self.spectral_frame, self.rest_freq_hz,
+                                self.spectral_unit)
 
 
 class SpectralRangeChoice(SpectralChoice):

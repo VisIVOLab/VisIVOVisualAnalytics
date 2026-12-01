@@ -1763,8 +1763,35 @@ async def _run_heavy_with_limit(session: Session, fn, *args) -> Any:
         session.release_task_slot()
 
 
+def _display_conversion(entry: dict[str, Any], request: Any) -> tuple[float, str] | None:
+    """``(scale, BUNIT)`` of the brightness unit a request asks to see (issue
+    #582), or None for the file's own."""
+    from .display_units import brightness_conversion  # noqa: PLC0415
+
+    shown = getattr(request, "display_unit", "")
+    if not shown:
+        return None
+    return brightness_conversion(ScientificFitsDataset(entry["path"]).intensity_unit, shown)
+
+
 async def _moment_product_payload(entry: dict[str, Any], request: MomentProductRequest,
                                   task_id: str | None = None) -> tuple[dict[str, Any], bool]:
+    """The moment product as the request asks to see it: computed in the file's
+    brightness, shown in the unit of ``request.display_unit`` (issue #582).
+    The mask threshold is the viewer's, in that unit; the cache holds the
+    file's."""
+    from .display_units import show_moment_payload  # noqa: PLC0415
+
+    conversion = _display_conversion(entry, request)
+    if conversion is not None:
+        request = request.model_copy(
+            update={"threshold_value": request.threshold_value / conversion[0]})
+    payload, cache_hit = await _moment_payload_in_file_units(entry, request, task_id)
+    return show_moment_payload(payload, request.moment_order, conversion), cache_hit
+
+
+async def _moment_payload_in_file_units(entry: dict[str, Any], request: MomentProductRequest,
+                                        task_id: str | None = None) -> tuple[dict[str, Any], bool]:
     """The moment product, from the cache or computed; ``task_id`` names the
     task this runs for, which makes the computation interruptible (the stop
     file of app/compute/abort.py) and counted on the task's record."""
@@ -1908,7 +1935,8 @@ async def _moment_fits_export(entry: dict[str, Any], request: Any, output_path: 
         threshold_auto=bool(request.threshold_auto),
         moment2_variance=bool(getattr(request, "moment2_variance", False)),
         spectral_quantity=request.spectral_quantity, spectral_frame=request.spectral_frame,
-        rest_freq_hz=request.rest_freq_hz,
+        rest_freq_hz=request.rest_freq_hz, spectral_unit=request.spectral_unit,
+        display_unit=request.display_unit,
     )
     payload, _cache_hit = await _moment_product_payload(entry, product_request, task_id)
     stop_file = TASKS.stop_file(task_id) if task_id else None
@@ -1945,6 +1973,12 @@ async def _pv_product_payload(entry: dict[str, Any], request: CubePvRequest,
         "range": request.spectral_range(),
         "beam": [dataset.beam_source, dataset.beam.major, dataset.beam.minor, dataset.beam.pa],
     }
+    # Issue #582: the diagram is stored in the unit it is shown in (only keyed
+    # when asked, so the file's own keeps its cached products).
+    display = request.display_unit or None
+    if display:
+        _display_conversion(entry, request)   # a unit the file does not offer is refused here
+        cache_params["display"] = display
     cache_key, param_hash = PRODUCT_CACHE.make_key(dataset.path, "pv", cache_params)
     cached = PRODUCT_CACHE.get(cache_key)
     if cached is not None:
@@ -1960,6 +1994,7 @@ async def _pv_product_payload(entry: dict[str, Any], request: CubePvRequest,
         stop_file,
         choice,
         request.spectral_range(),
+        display,
         task_id=task_id,
     )
     PRODUCT_CACHE.put(

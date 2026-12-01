@@ -444,6 +444,44 @@ Spectra (probe, 3-D pick, region, stack) open in a pane; their controls are in
   1″ (an ALMA beam reads *22.8 mas × 18.4 mas*), arcseconds, then arcminutes
   above 60″.
 
+## Display units
+
+Pipelines write a velocity in m/s or km/s and a brightness in Jy/beam or
+mJy/beam. Two controls show a cube in the unit you want to compare in. Both
+only scale what is displayed; the file on disk is never changed.
+
+- *WCS ▸ Spectral Axis ▸ Unit*: m/s or km/s for a velocity axis, Hz, kHz, MHz
+  or GHz for a frequency axis. It sits beside the quantity (*As in the File*,
+  *Frequency*, *Radio Velocity*, *Optical Velocity*), so an m/s cube set to
+  km/s shows the same axis as a km/s cube. The slice header, the spectra,
+  the channel titles, the line overlay, moments 1 and 2 (km/s), moment 0
+  (the unit's velocity in the integral, for example Jy/beam km/s) and the PV
+  diagram follow it. The menu offers only the units of what the axis
+  measures; an axis that is neither a velocity nor a frequency has no *Unit*
+  entry. Choosing another quantity goes back to that quantity's own unit.
+- *Show as* in the Inspector (also *View ▸ Units*): for a Jy-family `BUNIT`
+  (`Jy/beam`, `mJy/beam`, `Jy/pixel`) Jy, mJy or µJy with what stands next to
+  the Jy kept, so `Jy/beam` is shown as `mJy/beam`; for kelvin, K or mK. The
+  colour bar, the cursor readout, the statistics, the region sums and fluxes,
+  the contour levels, the spectra, the 3-D cube's threshold and range and the
+  moment 0 (`mJy/beam km/s`) are in the unit shown, and values you typed (a
+  locked colour range, contour levels, the threshold) keep their physical
+  value when you switch. A mask threshold of a moment is typed in the unit
+  shown. The control is absent when the unit is unknown: what a unit can be
+  shown in is decided by the backend (astropy), and a unit it cannot read is
+  offered no conversion.
+
+*Export Sub-Cube as FITS…*, *Export Current Channel as 2-D FITS…*, the moment
+and PV exports are written in the unit shown, with the matching `BUNIT`
+(`uJy/beam` for µJy: a header card is ASCII), and a `HISTORY` line saying
+the values were multiplied. The choice belongs to the window; another cube
+window has its own.
+
+Still in the file's own unit whatever is shown: the Kinematic Lasso, the
+line-width map, polarimetry (Stokes planes, RM synthesis) and the 3-D view
+when it is drawn on the backend, which labels them with the file's unit.
+The image viewer does not have the control yet.
+
 Details: [Cube viewer: methods](../../technical/methods/cube-viewer.md),
 [Cube API](../../technical/backend-api/cube.md),
 [Large cube loading](../../technical/design/large-cube-loading.md).

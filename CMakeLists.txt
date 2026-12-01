@@ -711,6 +711,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Samp.cpp
         src/gui/vtkWindowCube_RemoteSlice.cpp
         src/gui/vtkWindowCube_Simulation.cpp
+        src/gui/vtkWindowCube_DisplayUnits.cpp
         src/gui/vtkWindowCube_Amr.cpp
         src/gui/vtkWindowCube_Probe.cpp
         src/gui/vtkWindowCube_Polarisation.cpp
