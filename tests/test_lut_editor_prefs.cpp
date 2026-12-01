@@ -4,6 +4,7 @@
 #include "TestLutEditorPrefs.h"
 
 #include "LutEditorPrefs.h"
+#include "LutPanelTarget.h"
 
 #include <QSettings>
 #include <QTemporaryDir>
@@ -85,4 +86,32 @@ void TestLutEditorPrefs::onlyAPanelLeftOpenReopens()
     QVERIFY(prefs::reopenPanelOnStart(LutEditorPrefs{ true, true }));
     QVERIFY(!prefs::reopenPanelOnStart(LutEditorPrefs{ true, false }));
     QVERIFY(!prefs::reopenPanelOnStart(LutEditorPrefs{ false, false }));
+}
+
+void TestLutEditorPrefs::thePanelFollowsTheActivePane()
+{
+    using visivo::LutPaneKind;
+    using visivo::LutPanelTarget;
+    const auto target = [](LutPaneKind kind) {
+        return visivo::resolveLutPanelTarget(LutPanelTarget::None, -1, 0, kind);
+    };
+    QCOMPARE(target(LutPaneKind::Slice2D), LutPanelTarget::Slice);
+    QCOMPARE(target(LutPaneKind::View3D), LutPanelTarget::Volume);
+    QCOMPARE(target(LutPaneKind::ImageProduct), LutPanelTarget::Pane);
+    // A spectrum or an empty pane has no colour map to edit.
+    QCOMPARE(target(LutPaneKind::Other), LutPanelTarget::None);
+}
+
+void TestLutEditorPrefs::anEditButtonsRequestHoldsOnItsPaneOnly()
+{
+    using visivo::LutPaneKind;
+    using visivo::LutPanelTarget;
+    // The 3-D Advanced button pressed while pane 1 (a slice) is active.
+    QCOMPARE(visivo::resolveLutPanelTarget(LutPanelTarget::Volume, 1, 1, LutPaneKind::Slice2D),
+             LutPanelTarget::Volume);
+    // Another pane becomes active: the panel follows that one again.
+    QCOMPARE(visivo::resolveLutPanelTarget(LutPanelTarget::Volume, 1, 2, LutPaneKind::View3D),
+             LutPanelTarget::Volume);
+    QCOMPARE(visivo::resolveLutPanelTarget(LutPanelTarget::Volume, 1, 2, LutPaneKind::Slice2D),
+             LutPanelTarget::Slice);
 }

@@ -17,4 +17,6 @@ private slots:
     void poppingOutGoesBackToTheWindow();
     void shownWithoutTheChoiceIsNotRestored();
     void onlyAPanelLeftOpenReopens();
+    void thePanelFollowsTheActivePane();
+    void anEditButtonsRequestHoldsOnItsPaneOnly();
 };
