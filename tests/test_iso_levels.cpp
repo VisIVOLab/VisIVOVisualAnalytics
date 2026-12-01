@@ -99,6 +99,57 @@ void TestIsoLevels::colourComesFromTheMapAtEachValue()
     compareValues(values(levels), { 1.0, 2.0, 3.0 });
 }
 
+void TestIsoLevels::theRampRunsInwardOutwardOrFlat()
+{
+    // The default ramp is the old one.
+    for (int i = 0; i < 4; ++i)
+        QCOMPARE(rampOpacity(Ramp::Increasing, i, 4), defaultOpacity(i, 4));
+    QCOMPARE(rampOpacity(Ramp::Decreasing, 0, 4), kInnerOpacity);
+    QCOMPARE(rampOpacity(Ramp::Decreasing, 3, 4), kOuterOpacity);
+    for (int i = 1; i < 4; ++i)
+        QVERIFY(rampOpacity(Ramp::Decreasing, i, 4) < rampOpacity(Ramp::Decreasing, i - 1, 4));
+    for (int i = 0; i < 4; ++i)
+        QCOMPARE(rampOpacity(Ramp::Constant, i, 4), kInnerOpacity);
+    // One level is the strong end, whatever the ramp.
+    QCOMPARE(rampOpacity(Ramp::Decreasing, 0, 1), kInnerOpacity);
+}
+
+void TestIsoLevels::theRampEndsAreEditableAndKeptInRange()
+{
+    const OpacityRange r{ 0.2, 0.6 };
+    QCOMPARE(rampOpacity(Ramp::Increasing, 0, 3, r), 0.2);
+    QCOMPARE(rampOpacity(Ramp::Increasing, 1, 3, r), 0.4);
+    QCOMPARE(rampOpacity(Ramp::Increasing, 2, 3, r), 0.6);
+    QCOMPARE(rampOpacity(Ramp::Decreasing, 0, 3, r), 0.6);
+    QCOMPARE(rampOpacity(Ramp::Constant, 1, 3, r), 0.6);
+    // Out of range or swapped ends are made usable, never invisible or above 1.
+    QCOMPARE(rampOpacity(Ramp::Increasing, 0, 2, { 0.0, 3.0 }), kMinOpacity);
+    QCOMPARE(rampOpacity(Ramp::Increasing, 1, 2, { 0.0, 3.0 }), 1.0);
+    QCOMPARE(rampOpacity(Ramp::Increasing, 0, 2, { 0.9, 0.4 }), 0.4);
+}
+
+void TestIsoLevels::aChangeOfRampKeepsTheOpacitiesTyped()
+{
+    auto levels = makeLevels({ 1.0, 2.0, 3.0 }, nullptr);
+    levels[1].opacity = 0.9;
+    levels[1].opacityEdited = true;
+    const auto flipped = applyRamp(levels, Ramp::Decreasing, {});
+    QCOMPARE(flipped[0].opacity, kInnerOpacity);   // follows the ramp
+    QCOMPARE(flipped[1].opacity, 0.9);             // typed: kept
+    QCOMPARE(flipped[2].opacity, kOuterOpacity);
+    QVERIFY(flipped[1].opacityEdited);
+    // The colours and values are untouched.
+    compareValues(values(flipped), { 1.0, 2.0, 3.0 });
+}
+
+void TestIsoLevels::aRampGivesTheNewLevelsTheirOpacities()
+{
+    const auto levels = makeLevels({ 1.0, 2.0, 3.0 }, nullptr, Ramp::Decreasing, { 0.1, 0.8 });
+    QCOMPARE(levels[0].opacity, 0.8);
+    QCOMPARE(levels[2].opacity, 0.1);
+    QVERIFY(!levels[0].opacityEdited);
+}
+
 void TestIsoLevels::regeneratingKeepsTheColoursNotTheOpacities()
 {
     auto first = makeLevels({ 1.0, 2.0, 3.0 }, [](double) { return QColor(Qt::red); });
@@ -155,6 +206,63 @@ void TestIsoLevels::theAnswerKeepsOneMeshPerLevel()
     QCOMPARE(r.surfaces[1].pointsData.size(), 12);
     QCOMPARE(r.skippedLevels, QVector<double>{ 9.0 });
     QCOMPARE(r.stride, (QVector<int>{ 1, 2, 2 }));
+}
+
+void TestIsoLevels::theAnswerIsBroughtBackToTheUnitsTheLevelsWereAskedIn()
+{
+    // A simulation shown in physical units asks the backend for level / scale
+    // and gets the file's values back: they are multiplied by the scale again, so
+    // they are the numbers of the levels (a reported legend showed the last
+    // level's entry three times, every returned value being far from the others).
+    const double scale = 6.5e-23;   // physical units per code unit, say
+    const auto surface = [scale](double level, int polys) {
+        return QJsonObject{
+            { u"value"_s, level / scale },
+            { u"num_points"_s, 1 },
+            { u"num_polys"_s, polys },
+            { u"compression"_s, u""_s },
+            { u"points_base64"_s, QString::fromLatin1(QByteArray(12, 'a').toBase64()) },
+            { u"polys_base64"_s, QString::fromLatin1(QByteArray(16, 'b').toBase64()) },
+        };
+    };
+    const QJsonObject answer{
+        { u"valid"_s, true },
+        { u"compression"_s, u""_s },
+        { u"points_base64"_s, QString::fromLatin1(QByteArray(12, 'a').toBase64()) },
+        { u"polys_base64"_s, QString::fromLatin1(QByteArray(16, 'b').toBase64()) },
+        { u"num_points"_s, 1 },
+        { u"num_polys"_s, 1 },
+        { u"levels"_s, QJsonArray{ surface(1e-26, 1), surface(1e-25, 1), surface(1e-24, 1) } },
+        { u"skipped_levels"_s, QJsonArray{ 1e-20 / scale } },
+    };
+    const BackendIsosurfaceResult r = BackendClient::parseIsosurfaceResultObject(answer, scale);
+    QCOMPARE(r.surfaces.size(), 3);
+    QVERIFY(qFuzzyCompare(r.surfaces[0].value, 1e-26));
+    QVERIFY(qFuzzyCompare(r.surfaces[2].value, 1e-24));
+    QVERIFY(qFuzzyCompare(r.skippedLevels[0], 1e-20));
+}
+
+void TestIsoLevels::theLegendListsEachSurfaceWithItsOwnLevel()
+{
+    // Levels a decade apart far below 1: matched by absolute distance every
+    // drawn value would be nearest the smallest level.
+    auto levels = makeLevels({ 1e-26, 1e-25, 1e-24 }, nullptr, Ramp::Decreasing, { 0.2, 0.8 });
+    levels[1].opacity = 0.9;
+    levels[1].opacityEdited = true;
+    levels[1].colour = QColor(Qt::green);
+    const QVector<double> drawn{ 1e-26, 1e-25, 1e-24 };
+    const QVector<Level> listed = levelsDrawn(levels, drawn);
+    QCOMPARE(listed.size(), 3);
+    QCOMPARE(listed[0].opacity, 0.8);
+    QCOMPARE(listed[1].opacity, 0.9);
+    QCOMPARE(listed[1].colour, QColor(Qt::green));
+    QCOMPARE(listed[2].opacity, 0.2);
+    compareValues(values(listed), { 1e-26, 1e-25, 1e-24 });
+    // A value a rounding away is still its own level.
+    QCOMPARE(levelNearest(levels, 1e-25 * (1.0 + 1e-14))->opacity, 0.9);
+    // A level that cut nothing is not listed: only the drawn ones are.
+    QCOMPARE(levelsDrawn(levels, { 1e-26, 1e-24 }).size(), 2);
+    QVERIFY(levelNearest({}, 1.0) == nullptr);
 }
 
 void TestIsoLevels::anOlderAnswerHasOnlyTheFirstSurface()

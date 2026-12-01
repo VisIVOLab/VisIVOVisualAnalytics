@@ -1445,6 +1445,19 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     QObject::connect(this->actionShow3dWcsAxes, &QAction::toggled, this,
                      [this](bool checked) { this->apply3dWcsAxesVisibility(checked); });
 
+    // Colour bars on the 2-D slices, all at once (a simulation with several
+    // quantities crowds a small screen; a field's own bar has its box in the
+    // Inspector). Exports have their own colour-bar option.
+    this->m_actColourBars = new QAction(u"Colour Bars"_s, this);
+    this->m_actColourBars->setCheckable(true);
+    this->m_actColourBars->setChecked(true);
+    this->m_actColourBars->setToolTip(
+            u"Show or hide the colour bars on the 2-D slice and the moment map, the "
+            u"added fields' included. Saved images and figures keep their own colour-bar "
+            u"option."_s);
+    QObject::connect(this->m_actColourBars, &QAction::toggled, this,
+                     [this](bool on) { this->setColourBarsShown(on); });
+
     // ── Pattern B: size-aware loading policy actions ────────────────────
     // Shown for every cube, but only meaningful when the backend
     // signalled ``preview_only`` (large cubes). For small cubes both
@@ -8763,6 +8776,7 @@ void vtkWindowCube::regroupViewMenu()
     addSub(ui->menu2DPanel);
     addAct(this->actionShowWcsAxes);
     addAct(this->actionShow3dWcsAxes);
+    addAct(this->m_actColourBars);
     // A simulation's physical units (absent on other data).
     addSub(m_menuUnits);
 

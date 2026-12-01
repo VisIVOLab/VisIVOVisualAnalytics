@@ -22,6 +22,7 @@
 // absorption along the ray, as the headset's Overlay does in Sum mode.
 
 #include "LayerBlend.h"
+#include "LutScale.h"
 
 #include <algorithm>
 #include <cmath>
@@ -43,6 +44,21 @@ inline constexpr int kMaxFields = 3;
 inline bool prefersLog(double minValue, double maxValue)
 {
     return minValue > 0.0 && std::isfinite(maxValue) && maxValue / minValue >= 1e3;
+}
+
+/// A field's stretch from the index of the scale combo, which lists the
+/// LutScale modes in their enum order; an index outside them is Linear.
+inline LutScale::Mode scaleFromIndex(int index)
+{
+    return index >= 0 && index <= static_cast<int>(LutScale::Mode::Power)
+            ? static_cast<LutScale::Mode>(index)
+            : LutScale::Mode::Linear;
+}
+
+/// Whether the stretch reads the field's exponent (only the Power one).
+inline bool usesGamma(LutScale::Mode mode)
+{
+    return mode == LutScale::Mode::Power;
 }
 
 /// The value at quantile \a q (0..1) of \a sample, which is reordered; NaN and

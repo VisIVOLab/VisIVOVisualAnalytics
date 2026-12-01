@@ -81,10 +81,12 @@ To see two or three variables of the run together (a passive tracer over the
 density, ρ beside p), open one and use *Add Field…* in the Inspector, *Fields*.
 It lists the other variables of the output; pick one and it joins this window.
 At most three fields are in one view, this one included. Each field has its own
-block: *Shown*, *Opacity*, a colour map (it starts as a black-to-colour map so
-that fields add up as dyes), *Log* (a positive field over three decades starts
-on it), *Min* and *Max* of the colour map, and a *Threshold*. *Remove* takes
-the field out. Every field must be on the same grid.
+block: *Shown*, *Bar*, *Opacity*, a colour map (it starts as a black-to-colour
+map so that fields add up as dyes), a stretch (*Linear*, *Log*, *Sqrt*,
+*Square* or *Power*, as the window's own map; a positive field over three
+decades starts on *Log*, and *Power* takes its exponent from the box beside
+it), *Min* and *Max* of the colour map, and a *Threshold*. *Remove* takes the
+field out. Every field must be on the same grid.
 
 **In the slice** the fields become one picture. *Slice* picks how:
 
@@ -100,7 +102,12 @@ the field out. Every field must be on the same grid.
   coordinate typed.
 
 Split and Mirrored take the first two fields shown. Each field has its own
-colour bar, side by side at the right edge. The probe, the regions, the
+colour bar, side by side at the right edge. A crowded slice, on a small screen,
+can do without some: untick *Bar* in a field's block to hide its bar on the
+slice (this window's own field has the same box), or switch *View ▸ Colour
+Bars* off to hide all of them, the slice's and the moment map's included.
+Saved images and figures keep their own colour-bar option, and the 3-D bar goes
+with its field. The probe, the regions, the
 contours and the spectrum tools keep reading this window's own field. The
 planes of the other fields are read at the same level as this one's, a plane
 each, so the memory is a few planes.
