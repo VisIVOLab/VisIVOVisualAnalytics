@@ -968,6 +968,17 @@ private:
     /// the diagram draws with its own colour scale, not a Pane2DView.
     QPointer<QWidget> m_pvScaleRow;
     QPointer<SegmentedToggle> m_pvScaleSeg;
+    /// ... and its colour map and contours (issue #581, vtkWindowCube_PvDisplay.cpp):
+    /// the same list of maps and the same contour panel as the maps'.
+    QPointer<QWidget> m_pvDisplayBox;
+    QPointer<QComboBox> m_pvColourCombo;
+    QPointer<QCheckBox> m_pvContoursCheck;
+    QPointer<ContourSettingsPanel> m_pvContourPanel;
+    void buildPvDisplayControls(QWidget *page, QVBoxLayout *layout);
+    /// Show the diagram's colour map, contours and levels in the controls (they
+    /// are visible only while the PV diagram is the active pane).
+    void syncPvDisplayControls();
+    void onPvContourPanelChanged();
     /// The status-line summary of how the active pane's product was made
     /// ("Moment 0 · channels 1–512 · mask off"); hidden for other panes.
     void updateActiveProductSummary();

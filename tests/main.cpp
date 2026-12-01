@@ -101,6 +101,7 @@
 #include "TestBackendUrlLocality.h"
 #include "TestSkavaClient.h"
 #include "TestPvPathGeometry.h"
+#include "TestPvDisplay.h"
 #include "TestOrbitPath.h"
 #include "TestCubeAxesEdgeOn.h"
 #include "TestParticleFrame.h"
@@ -229,6 +230,7 @@ int main(int argc, char *argv[])
     { TestBackendUrlLocality t; status |= QTest::qExec(&t, argc, argv); }
     { TestSkavaClient      t; status |= QTest::qExec(&t, argc, argv); }
     { TestPvPathGeometry   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestPvDisplay        t; status |= QTest::qExec(&t, argc, argv); }
     { TestOrbitPath        t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeAxesEdgeOn   t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleFrame    t; status |= QTest::qExec(&t, argc, argv); }

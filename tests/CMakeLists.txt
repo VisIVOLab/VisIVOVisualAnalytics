@@ -242,6 +242,8 @@ add_executable(VisIVOTests
     TestSkavaClient.h
     test_skava_client.cpp
     TestPvPathGeometry.h
+    TestPvDisplay.h
+    test_pv_display.cpp
     test_pv_path_geometry.cpp
     TestOrbitPath.h
     test_orbit_path.cpp

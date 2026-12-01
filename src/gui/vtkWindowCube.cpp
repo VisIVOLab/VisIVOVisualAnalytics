@@ -2518,6 +2518,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                                  this->m_pvSmooth ? u"PV Diagram (curve)"_s
                                                                   : u"PV Diagram (polyline)"_s,
                                                  pvInfo);
+                this->syncPvDisplayControls();
                 this->clearPersistentStatusMessage();
                 refreshPaneChrome();
             },
@@ -9157,6 +9158,7 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         m_pvScaleRow->setFixedHeight(28);
         m_pvScaleRow->hide();
         v->addWidget(m_pvScaleRow);
+        buildPvDisplayControls(page, v);
         QObject::connect(m_pvScaleSeg, &SegmentedToggle::currentIndexChanged, this,
                          [this](int i) {
                              if (m_applyingPaneDisplay || !this->pvDiagramWidget)
@@ -10688,11 +10690,12 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
             m_pvScaleSeg->setCurrentIndex(visivo::scaleSegment(this->pvDiagramWidget->scale()));
         }
     }
+    syncPvDisplayControls();
     if (m_displayNoControls && !is3d && !isPane) {
         m_displayNoControls->setText(
                 activeIsPv
                 ? u"The PV diagram's width, curve and exports are in the diagram itself; "
-                  u"its colour bar follows the scale above."_s
+                  u"its colour bar follows the scale and colour map above."_s
                 : kind == ViewId::Product
                         ? u"A spectrum has no colour map: its tools (compare, fit, line list, "
                           u"export) are in Inspector › Analysis."_s
