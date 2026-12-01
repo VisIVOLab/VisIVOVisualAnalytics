@@ -26,6 +26,7 @@
 #include "LinewidthDialog.h"
 #include "ArepoExtractDialog.h"
 #include "PlutoCartesianDialog.h"
+#include "PlutoCompanionsDialog.h"
 #include "AmrUniformDialog.h"
 #include "ClusterProfileDialog.h"
 #include "app/ClusterProfile.h"
@@ -1691,7 +1692,18 @@ void MainWindow::dispatchOpenForPath(const QString &path)
                 u"Error: %1"_s.arg(health.error.isEmpty() ? u"No response"_s : health.error));
         return;
     }
-    const BackendClassifyResult verdict = client.classifyFile(path);
+    BackendClassifyResult verdict = client.classifyFile(path);
+    // A PLUTO output whose dbl.out, grid.out or definitions.h the backend did not
+    // find (#585): ask where they are. The backend keeps the choice for the run
+    // folder, so its next outputs reach the viewer without this question.
+    if (verdict.valid && verdict.plutoCompanions.present() && !verdict.plutoCompanions.complete) {
+        const auto chosen = PlutoCompanionsDialog::askAndClassify(client, path, verdict, this);
+        if (!chosen) {
+            noteOpenEnded(record, u"cancelled"_s);
+            return;
+        }
+        verdict = *chosen;
+    }
     if (visivo::classifierSaysNotFound(verdict.valid, verdict.error)) {
         // Missing, or outside the backend's data roots (it answers alike): no
         // viewer can open it, so the choice of one is not offered.
@@ -2025,6 +2037,12 @@ void MainWindow::openPlutoCartesianView()
     if (path.isEmpty())
         return;
 
+    // Its grid.out may be elsewhere (#585): the same question as the open flow.
+    const BackendClassifyResult verdict = client.classifyFile(path);
+    if (verdict.valid && verdict.plutoCompanions.present() && !verdict.plutoCompanions.complete
+        && !PlutoCompanionsDialog::askAndClassify(client, path, verdict, this))
+        return;
+
     auto *dialog = new PlutoCartesianDialog(path, backendUrl, backendToken, this);
     QObject::connect(dialog, &PlutoCartesianDialog::cubeReady, this,
                      [this](const QString &backendPath) { this->doOpenDataPath(backendPath); });
@@ -2100,6 +2118,13 @@ void MainWindow::openLocalCopy(const QString &localPath)
             10000);
 }
 
+void MainWindow::openBackendVelocityProduct(const QString &backendUrl,
+                                            const QString &backendToken,
+                                            const QString &backendPath, double boxMpc)
+{
+    this->openVelocityFieldPath(backendPath, nullptr, backendUrl, backendToken, boxMpc);
+}
+
 void MainWindow::openBackendProduct(const QString &backendUrl, const QString &backendToken,
                                     const QString &backendPath)
 {
@@ -2139,9 +2164,12 @@ void MainWindow::openVelocityField()
     this->openVelocityFieldPath(path);
 }
 
-void MainWindow::openVelocityFieldPath(const QString &path, OpenRecord *record)
+void MainWindow::openVelocityFieldPath(const QString &path, OpenRecord *record,
+                                       const QString &backendUrl, const QString &backendToken,
+                                       double boxMpc)
 {
-    BackendClient client(this->settings->getBackendUrl(), this->settings->getBackendToken());
+    BackendClient client(backendUrl.isEmpty() ? this->settings->getBackendUrl() : backendUrl,
+                         backendUrl.isEmpty() ? this->settings->getBackendToken() : backendToken);
     if (!this->decompressBeforeOpen(client, path, record))
         return;
 
@@ -2182,11 +2210,21 @@ void MainWindow::openVelocityFieldPath(const QString &path, OpenRecord *record)
                                          client.token(), client.sessionId(), nullptr);
     win->setAttribute(Qt::WA_DeleteOnClose);
     win->resize(1100, 760);
+    if (boxMpc > 0.0)
+        win->setBoxSize(boxMpc);
     win->show();
     noteOpenEnded(record, u"done"_s);
     // Recorded as "velocity" so the Recent list reopens it here; recording it
-    // also replaces a stale "image" entry for the same path (same id).
-    if (this->recentMgr)
+    // also replaces a stale "image" entry for the same path (same id). A file on
+    // another backend than Settings names is not reopened from here.
+    const auto trimmed = [](QString u) {
+        while (u.endsWith(u'/'))
+            u.chop(1);
+        return u;
+    };
+    if (this->recentMgr
+        && (backendUrl.isEmpty()
+            || trimmed(backendUrl) == trimmed(this->settings->getBackendUrl())))
         this->recentMgr->record(path, QFileInfo(path).fileName(), u"velocity"_s);
     this->statusBar()->showMessage(
             u"Velocity field opened: %1×%2×%3"_s.arg(grid.nx).arg(grid.ny).arg(grid.nz), 5000);

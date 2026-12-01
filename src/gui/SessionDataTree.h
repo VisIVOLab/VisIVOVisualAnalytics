@@ -90,6 +90,9 @@ public:
     /// change of the list; the node goes when the list is empty. Never emits
     /// the region signals below: the list is the source, the tree its view.
     void setRegions(const visivo::regions::RegionTreeView &view);
+    /// (#583) The ids of the region rows selected now (a multi-selection of
+    /// rows); empty when no region row is selected.
+    QList<int> selectedRegionIds() const;
 
 signals:
     /// (#388) The user selected a region row: select that region on the image.

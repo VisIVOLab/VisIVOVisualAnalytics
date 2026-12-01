@@ -1273,25 +1273,18 @@ QWidget *vtkWindowImage::buildContourControlsBlock()
     cardLayout->setContentsMargins(8, 8, 8, 8);
     cardLayout->setSpacing(6);
 
-    // The checkbox and Tools > Show Contours are the same state, each following
-    // the other. Blocked on the way back, or they would drive each other.
+    // The checkbox shows or hides the set that is picked below. For the image's own
+    // contours that is Tools > Show Contours, which follows it (and the other
+    // way round, through refreshContourTargets()).
     m_contourShowCheck = new QCheckBox(u"Show contours"_s, card);
     m_contourShowCheck->setChecked(m_contoursVisible);
     cardLayout->addWidget(m_contourShowCheck);
-    if (m_actToggleContours) {
-        QObject::connect(m_contourShowCheck, &QCheckBox::toggled, m_actToggleContours,
-                         &QAction::setChecked);
-        QObject::connect(m_actToggleContours, &QAction::toggled, m_contourShowCheck,
-                         [this](bool on) {
-                             if (!m_contourShowCheck)
-                                 return;
-                             const QSignalBlocker b(m_contourShowCheck);
-                             m_contourShowCheck->setChecked(on);
-                         });
-    }
+    QObject::connect(m_contourShowCheck, &QCheckBox::toggled, this,
+                     &vtkWindowImage::setEditedContoursShown);
 
-    // Which contours the settings below are for: the image's own, or one of
-    // the files loaded with Load Contour from FITS. Hidden until there is one.
+    // Which contours the settings below are for: any image layer (it follows the
+    // layer list), or one of the files loaded with Load Contour from FITS. Hidden
+    // while there is only the one image.
     m_contourTargetRow = new QWidget(card);
     auto *targetLayout = new QFormLayout(m_contourTargetRow);
     targetLayout->setContentsMargins(0, 0, 0, 0);
@@ -1301,17 +1294,22 @@ QWidget *vtkWindowImage::buildContourControlsBlock()
     m_contourTarget->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_contourTarget->setMinimumContentsLength(10);
     m_contourTarget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_contourTarget->addItem(u"This image"_s);
     targetLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    targetLayout->addRow(u"Contours of"_s, m_contourTarget.data());
+    m_contourDeleteSet = new QPushButton(u"Delete"_s, m_contourTargetRow);
+    m_contourDeleteSet->setToolTip(u"Delete the contours of the layer or file picked here; "
+                                   u"the others stay. Clear All Contours removes every set."_s);
+    m_contourDeleteSet->setEnabled(false);
+    auto *pickRow = new QHBoxLayout;
+    pickRow->setContentsMargins(0, 0, 0, 0);
+    pickRow->addWidget(m_contourTarget.data(), 1);
+    pickRow->addWidget(m_contourDeleteSet.data());
+    targetLayout->addRow(u"Contours of"_s, pickRow);
     m_contourTargetRow->setVisible(false);
     cardLayout->addWidget(m_contourTargetRow);
-    QObject::connect(m_contourTarget, &QComboBox::currentIndexChanged, this, [this](int) {
-        if (ContourLayer *layer = editedContourLayer(); layer && m_contourPanel) {
-            m_contourPanel->setSettings(layer->settings());
-            m_contourPanel->setProblem(noteOfContourLayer(layer));
-        }
-    });
+    QObject::connect(m_contourTarget, &QComboBox::currentIndexChanged, this,
+                     [this](int) { showEditedContourSet(); });
+    QObject::connect(m_contourDeleteSet, &QPushButton::clicked, this,
+                     &vtkWindowImage::deleteEditedContourSet);
 
     m_contourPanel = new ContourSettingsPanel(card);
     cardLayout->addWidget(m_contourPanel);
@@ -1327,6 +1325,8 @@ QWidget *vtkWindowImage::buildContourControlsBlock()
     cardLayout->addWidget(exportButton);
 
     layout->addWidget(card);
+    // The box lists the layers there already are.
+    refreshContourTargets();
     return page;
 }
 

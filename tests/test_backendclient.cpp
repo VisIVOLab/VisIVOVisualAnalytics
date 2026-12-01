@@ -817,6 +817,12 @@ void TestBackendClient::parseParticleComponents_readsNameAndPath()
     // An older backend sends none.
     QVERIFY(visivo::parseParticleComponents(QJsonValue()).isEmpty());
     QVERIFY(visivo::parseParticleComponents(QJsonValue(u"x"_s)).isEmpty());
+    // The rows of each (the several-components picture words them): by path, the
+    // uncounted left out.
+    const auto rows = visivo::parseParticleComponentRows(QJsonValue(items));
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows.value(u"/s/snap_010.0::gadget-type=0"_s), qint64(2000));
+    QVERIFY(visivo::parseParticleComponentRows(QJsonValue()).isEmpty());
 }
 
 void TestBackendClient::parsePointSeries_readsNumberedSnapshots()

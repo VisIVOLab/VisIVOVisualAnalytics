@@ -719,6 +719,8 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         this->m_tableFormat = comparisonSource->m_tableFormat;
         this->m_snapshotMetadata = comparisonSource->m_snapshotMetadata;
         this->m_componentMetadata = comparisonSource->m_componentMetadata;
+        this->m_snapshotComponents = comparisonSource->m_snapshotComponents;
+        this->m_componentRows = comparisonSource->m_componentRows;
         this->m_serverSideRendering = comparisonSource->m_serverSideRendering;
         this->m_tableRows = comparisonSource->m_tableRows;
         this->schema = comparisonSource->schema;
@@ -820,6 +822,8 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         visivo::rememberFieldNames(opened.components);
         this->m_snapshotMetadata = opened.snapshot;
         this->m_componentMetadata = opened.component;
+        this->m_snapshotComponents = opened.components;
+        this->m_componentRows = opened.componentRows;
         // Any catalogue the backend can draw (sky or cartesian), issue #83.
         this->m_serverSideRendering = opened.serverSideRenderingAvailable;
         this->m_tableRows = opened.numRows;
@@ -952,6 +956,9 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
     // ── VTK scene ────────────────────────────────────────────────────────────
     setupRenderer();
     this->setupRemoteRendering();
+    // A snapshot of several particle types offers them in one picture (#394).
+    if (this->m_componentsCheck)
+        this->m_componentsCheck->setVisible(this->componentsAvailable());
     if (!entries.empty()) {
         buildScene();
         buildLabels();
@@ -1307,7 +1314,25 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             refreshSmooth();
             QObject::connect(toolsMenu, &QMenu::aboutToShow, actionSmooth, refreshSmooth);
             QObject::connect(actionSmooth, &QAction::triggered, this,
-                             &vtkWindowCatalogue3D::openSmoothDialog);
+                             [this]() { this->openSmoothDialog(false); });
+            // The particles' velocity on a grid, opened in the velocity viewer for
+            // streamlines and arrows (issue #34): the same dialog, on its velocity
+            // product. Clickable when unavailable, with the reason.
+            auto *actionVelocity = toolsMenu->addAction(u"Velocity Field…"_s);
+            const auto refreshVelocity = [this, actionVelocity]() {
+                const QString why = this->velocityUnavailableReason();
+                actionVelocity->setToolTip(
+                        why.isEmpty()
+                                ? u"Grid the particles' velocity (vx, vy, vz) over a box with the "
+                                  u"SPH kernel and open it as streamlines and arrows in the "
+                                  u"velocity viewer."_s
+                                : u"Not available here: "_s + why);
+                actionVelocity->setStatusTip(why);
+            };
+            refreshVelocity();
+            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionVelocity, refreshVelocity);
+            QObject::connect(actionVelocity, &QAction::triggered, this,
+                             [this]() { this->openSmoothDialog(true); });
             // The particles of a region or of the SubFind object in focus, cut out of a
             // snapshot on the backend next to the simulation and brought to this computer
             // (issue #601). Clickable when unavailable, as the entry above, with the reason.
@@ -1441,8 +1466,21 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         }
         this->updateGeometryMode();
     });
-    QObject::connect(this->m_rtLightCheck, &QCheckBox::toggled, this,
-                     [this](bool) { this->updateGeometryMode(); });
+    // The two backend-drawn views take each other's place: one check at a time.
+    QObject::connect(this->m_rtLightCheck, &QCheckBox::toggled, this, [this](bool on) {
+        if (on && this->m_componentsCheck && this->m_componentsCheck->isChecked()) {
+            const QSignalBlocker block(this->m_componentsCheck);
+            this->m_componentsCheck->setChecked(false);
+        }
+        this->updateGeometryMode();
+    });
+    QObject::connect(this->m_componentsCheck, &QCheckBox::toggled, this, [this](bool on) {
+        if (on && this->m_rtLightCheck && this->m_rtLightCheck->isChecked()) {
+            const QSignalBlocker block(this->m_rtLightCheck);
+            this->m_rtLightCheck->setChecked(false);
+        }
+        this->updateGeometryMode();
+    });
     QObject::connect(this->comboSizeMode, &QComboBox::currentIndexChanged, this,
                      [this](int) { this->updateSizeMode(); });
     QObject::connect(this->comboFrame, &QComboBox::currentIndexChanged, this, [this](int idx) {

@@ -30,7 +30,7 @@ def file_identity(path: str | os.PathLike) -> str:
     Empty for a path that cannot be stat'ed (an in-memory or remote source),
     which keys as before.
     """
-    from .pluto_source import GRID_NAME  # noqa: PLC0415
+    from .pluto_source import find_companion  # noqa: PLC0415
     from .pluto_source import split_ref as split_pluto  # noqa: PLC0415
     from .point_table import component_format, split_component  # noqa: PLC0415
     from .volume_source import (byte_order_override, field_data_file,  # noqa: PLC0415
@@ -108,7 +108,10 @@ def file_identity(path: str | os.PathLike) -> str:
     sidecars = [vbt_head(base)]
     layout = ""
     if split_pluto(path)[1] is not None:
-        sidecars = [os.path.join(os.path.dirname(base), GRID_NAME)]
+        # The grid wherever it was found or chosen (issue #585): choosing another
+        # one is a new version of the product.
+        grid = find_companion("grid", base).path
+        sidecars = [str(grid)] if grid is not None else []
         try:
             layout = raw_field(path).layout
         except (OSError, ValueError):

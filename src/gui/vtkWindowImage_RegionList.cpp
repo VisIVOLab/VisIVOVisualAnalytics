@@ -10,6 +10,7 @@
 #include "RegionListExport.h"
 #include "RegionMeasure.h"
 #include "RegionPropertiesDialog.h"
+#include "RegionStyleDefaults.h"
 #include "RegionSessionController.h"
 #include "WorkspaceChrome.h"
 
@@ -60,7 +61,7 @@ namespace {
 
 /// How far the rotation knob stands off a box or an ellipse, and how close a
 /// press has to land on a handle or an outline, in screen pixels.
-constexpr double kKnobPx = 22.0;
+constexpr double kKnobPx = RegionListOverlay::kKnobPx;
 constexpr double kPickPx = 7.0;
 
 }   // namespace
@@ -124,7 +125,9 @@ int vtkWindowImage::commitDraftRegion()
         this->onRegionListChanged();
         return -1;
     }
-    const int id = this->m_regions.add(*draft);
+    // A new region takes the default style of Preferences (#583).
+    const int id = this->m_regions.add(
+            visivo::regions::withStyle(*draft, visivo::regions::loadDefaultRegionStyle()));
     this->onRegionListChanged();
     this->statusBar()->showMessage(
             u"%1 added. Click a region to select it, drag it to move it, drag its handles to "
@@ -234,8 +237,9 @@ void vtkWindowImage::onRegionListChanged()
     }
     this->refreshLinkCubeActions();
 
-    // The properties dialog follows the selection, and goes when its region does.
-    if (m_regionPropertiesDialog) {
+    // The properties dialog follows the selection, and goes when its region does
+    // (the multi-selection form is about its own regions, not the selection).
+    if (m_regionPropertiesDialog && !m_regionPropertiesDialog->isMultiple()) {
         if (const Region *sel = this->m_regions.selected())
             m_regionPropertiesDialog->setRegion(*sel);
         else if (const Region *shown = this->m_regions.find(m_regionPropertiesDialog->regionId()))
@@ -255,6 +259,7 @@ void vtkWindowImage::refreshRegionSession()
         hooks.editable = [this]() { return !m_regionDrag.active; };
         hooks.changed = [this]() { this->onRegionListChanged(); };
         hooks.properties = [this](int id) { this->openRegionProperties(id); };
+        hooks.style = [this](const std::vector<int> &ids) { this->openRegionStyles(ids); };
         hooks.analyse = [this](int id) { this->analyzeRegion(id); };
         // A line is read from the file: its profile.
         hooks.canAnalyse = [](const Region &r) {
@@ -507,13 +512,8 @@ void vtkWindowImage::showRegionContextMenu(int id, const Vec2 &at)
     }
 }
 
-void vtkWindowImage::openRegionProperties(int id)
+RegionPropertiesDialog *vtkWindowImage::ensureRegionPropertiesDialog()
 {
-    if (id < 0)
-        id = this->m_regions.selectedId();
-    const Region *r = this->m_regions.find(id);
-    if (!r)
-        return;
     if (!m_regionPropertiesDialog) {
         RegionPropertiesDialog::Backend backend{ this->remoteBackendUrl, this->remoteBackendToken,
                                                  this->remoteSessionId, this->remoteDatasetId };
@@ -532,13 +532,48 @@ void vtkWindowImage::openRegionProperties(int id)
                              this->m_regions.select(edited.id);
                              this->onRegionListChanged();
                          });
+        QObject::connect(m_regionPropertiesDialog, &RegionPropertiesDialog::stylesEdited, this,
+                         [this](const std::vector<int> &ids, const visivo::regions::StyleChange &change) {
+                             if (this->m_regions.setStyle(ids, change) > 0)   // one undo step
+                                 this->onRegionListChanged();
+                         });
     }
+    return m_regionPropertiesDialog;
+}
+
+void vtkWindowImage::openRegionProperties(int id)
+{
+    if (id < 0)
+        id = this->m_regions.selectedId();
+    const Region *r = this->m_regions.find(id);
+    if (!r)
+        return;
+    RegionPropertiesDialog *dialog = this->ensureRegionPropertiesDialog();
     this->m_regions.select(id);
-    m_regionPropertiesDialog->setRegion(*r);
-    m_regionPropertiesDialog->show();
-    m_regionPropertiesDialog->raise();
-    m_regionPropertiesDialog->activateWindow();
+    dialog->showRegion(*r);
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
     this->onRegionListChanged();
+}
+
+void vtkWindowImage::openRegionStyles(const std::vector<int> &ids)
+{
+    std::vector<Region> regions;
+    for (int id : ids)
+        if (const Region *r = this->m_regions.find(id))
+            regions.push_back(*r);
+    if (regions.empty())
+        return;
+    if (regions.size() == 1) {
+        this->openRegionProperties(regions.front().id);
+        return;
+    }
+    RegionPropertiesDialog *dialog = this->ensureRegionPropertiesDialog();
+    dialog->setRegions(regions);
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
 }
 
 void vtkWindowImage::deleteSelectedRegion()

@@ -60,6 +60,8 @@ LOW_PERCENTILE = 1.0
 WINDOW_DECADES = 6.0
 #: At most this many markers are drawn, the most massive.
 MAX_MARKERS = 20_000
+#: A marker's radius, at most, as a fraction of the picture's shorter side.
+MARKER_CAP_FRACTION = 0.03
 
 
 # ── Per-layer maps ───────────────────────────────────────────────────────────
@@ -285,14 +287,22 @@ def marker_radius(mass: np.ndarray, window: tuple[float, float], min_px: float,
     return float(min_px) + (float(max_px) - float(min_px)) * t
 
 
+def marker_cap(width: int, height: int) -> float:
+    """The largest marker radius, in pixels, a picture takes: a fraction of its
+    shorter side, so a few hundred black holes do not cover a small preview."""
+    return max(1.0, MARKER_CAP_FRACTION * min(width, height))
+
+
 def place_markers(positions: np.ndarray, mass: np.ndarray, camera, width: int, height: int,
                   window, min_px: float, max_px: float) -> np.ndarray:
     """``(n, 4)`` markers in view, ``[x, y, radius, mass]`` in pixels (origin
-    top left), the most massive MAX_MARKERS, largest first."""
+    top left), the most massive MAX_MARKERS, largest first. The sizes are
+    capped by :func:`marker_cap`."""
     if not len(positions):
         return np.zeros((0, 4))
     sx, sy, _, depth = project(positions, np.zeros(len(positions)), camera, width, height)
-    r = marker_radius(mass, window, min_px, max_px)
+    cap = marker_cap(width, height)
+    r = marker_radius(mass, window, min(min_px, cap), min(max_px, cap))
     m = np.asarray(mass, dtype=np.float64)
     keep = (depth > 0) & np.isfinite(sx) & np.isfinite(sy) & np.isfinite(m) \
         & (sx + r >= 0) & (sx - r < width) & (sy + r >= 0) & (sy - r < height)
@@ -301,16 +311,44 @@ def place_markers(positions: np.ndarray, mass: np.ndarray, camera, width: int, h
     return out[np.argsort(-out[:, 2], kind="stable")]
 
 
+def marker_colours(mass: np.ndarray, window, table: np.ndarray,
+                   hue_foot: float = HUE_FOOT, intensity: float = 1.0) -> np.ndarray:
+    """``(n, 3)`` RGB in [0, 1] of markers coloured by mass through a colour
+    table: the position of the mass in the log of its window, from ``hue_foot``
+    of the table up (the lightest marker is not drawn in the table's dark end).
+    ``intensity`` above 1 brightens the colours; below 1 it is the markers'
+    fade (see :func:`marker_fade`)."""
+    m = np.asarray(mass, dtype=np.float64)
+    lo, hi = float(window[0]), float(window[1])
+    if lo > 0 and hi > lo:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = np.log10(np.maximum(m, 1e-300) / lo) / math.log10(hi / lo)
+        t = np.clip(np.nan_to_num(t, nan=0.0), 0.0, 1.0)
+    else:
+        t = np.ones(m.shape)
+    rgb = _lookup(table, hue_foot + (1.0 - hue_foot) * t)
+    return np.clip(rgb * max(1.0, float(intensity)), 0.0, 1.0)
+
+
+def marker_fade(intensity: float, opacity: float) -> float:
+    """The share of a marker laid over the picture: its opacity, dimmed by an
+    intensity below 1 (a marker is drawn over the light, not added to it, so
+    scaling its colour would darken the picture instead of fading it)."""
+    return float(opacity) * min(1.0, max(0.0, float(intensity)))
+
+
 def draw_markers(rgb: np.ndarray, markers: np.ndarray, colour, style: str = "ring",
                  opacity: float = 1.0) -> np.ndarray:
     """``rgb`` (8-bit) with ``markers`` (:func:`place_markers`) drawn on it,
-    anti-aliased: a ``ring`` (a line a quarter of its radius wide, at least
-    1.5 px) or a filled ``disc``."""
+    anti-aliased: a ``ring`` (a line a fifth of its radius wide, at least
+    1.5 px) or a filled ``disc``. ``colour`` is one RGB triple, or one per
+    marker (:func:`marker_colours`)."""
     out = rgb.astype(np.float64)
     h, w = out.shape[:2]
-    c = np.asarray(colour, dtype=np.float64)[:3] * 255.0
-    for x, y, r, _ in markers:
-        half = max(1.5, r / 4.0) / 2.0 if style == "ring" else 0.0
+    colours = np.asarray(colour, dtype=np.float64) * 255.0
+    for k, (x, y, r, _) in enumerate(markers):
+        c = colours[k] if colours.ndim == 2 else colours[:3]
+        half = max(1.5, r / 5.0) / 2.0 if style == "ring" else 0.0
         reach = r + half + 1.0
         x0, x1 = max(0, int(math.floor(x - reach))), min(w, int(math.ceil(x + reach)) + 1)
         y0, y1 = max(0, int(math.floor(y - reach))), min(h, int(math.ceil(y + reach)) + 1)
@@ -357,7 +395,7 @@ PRESETS: tuple[dict, ...] = (
                             [1.0, 1.0, 0.98, 0.9]],
                "scale": "log", "composite": "emission", "intensity": 1.0}},
     {"name": "black-holes", "label": "Black holes (markers by mass)", "gadget_type": 5,
-     "layer": {"kind": "markers",
+     "layer": {"kind": "markers", "colormap": "Inferno", "intensity": 1.0,
                "marker": {"min_px": 3.0, "max_px": 16.0, "style": "ring",
-                          "colour": [0.35, 1.0, 1.0], "opacity": 1.0}}},
+                          "opacity": 0.8}}},
 )

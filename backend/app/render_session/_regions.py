@@ -34,6 +34,63 @@ LINE_OFFSET_UNITS = 4.0
 LINE_WIDTH = 2.0
 SELECTED_LINE_WIDTH = 3.5
 POINT_SIZE = 11.0
+LABEL_SIZE = 13
+MAX_REGION_LINE_WIDTH = 20.0
+MAX_REGION_LABEL_SIZE = 48
+LINE_STYLES = ("solid", "dashed", "dotted")
+
+
+MAX_DASHES = 20_000
+
+
+def dash_lengths(style: str, width: float) -> tuple[float, float]:
+    """Visible dash and gap of a region's line style (#583), in pixels, for a
+    line ``width`` wide; (0, 0) when solid. VTK's OpenGL backend has no line
+    stipple, so the outline is cut into dashes. Same numbers as the desktop's
+    dashLengths (RegionModel.h), so the plane looks like the local one."""
+    w = max(width, 1.0)
+    if style == "dashed":
+        return max(6.0, 4.0 * w), max(4.0, 2.5 * w)
+    if style == "dotted":
+        return max(2.0, w), max(3.0, 2.0 * w)
+    return 0.0, 0.0
+
+
+def dash_polyline(line: list[tuple[float, float]], closed: bool, on: float,
+                  off: float) -> list[list[tuple[float, float]]]:
+    """Cut a polyline into dashes of length ``on`` and gaps of ``off``, the
+    pattern running on across the vertices (``closed`` adds the segment back to
+    the start). Every piece is open. One that would need more than MAX_DASHES,
+    or has no length, comes back whole."""
+    pts = list(line) + ([line[0]] if closed and len(line) > 2 else [])
+    if len(pts) < 2 or on <= 0 or off < 0:
+        return [pts]
+    total = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+    if total <= 0 or total / (on + off) > MAX_DASHES:
+        return [pts]
+    out: list[list[tuple[float, float]]] = []
+    piece = [pts[0]]
+    drawing, left = True, on
+    for a, b in zip(pts, pts[1:]):
+        seg = math.dist(a, b)
+        start = a
+        while seg > left:
+            t = left / seg
+            at = (start[0] + t * (b[0] - start[0]), start[1] + t * (b[1] - start[1]))
+            piece.append(at)
+            if drawing:
+                out.append(piece)
+                piece = []
+            seg -= left
+            start = at
+            drawing = not drawing
+            left = on if drawing else off
+        left -= seg
+        if drawing:
+            piece.append(b)
+    if drawing and len(piece) > 1:
+        out.append(piece)
+    return out
 
 
 def _point(p: Any) -> tuple[float, float]:
@@ -74,7 +131,9 @@ def parse_regions(command: dict[str, Any]) -> list[dict[str, Any]]:
 
     Each region: ``rgb`` [r, g, b] (0..255), ``selected`` (drawn thicker),
     ``loops`` (closed outlines), ``paths`` (open polylines), ``points``
-    (markers) and ``labels`` ([{"text", "at": [x, y]}]), all optional but rgb.
+    (markers) and ``labels`` ([{"text", "at": [x, y]}]), all optional but rgb;
+    and its own ``width`` (pixels), ``style`` (solid, dashed, dotted) and
+    ``label_size`` (points) when it was given them.
     """
     regions = command.get("regions")
     if not isinstance(regions, list):
@@ -102,8 +161,21 @@ def parse_regions(command: dict[str, Any]) -> list[dict[str, Any]]:
         total += sum(len(p) for p in loops) + sum(len(p) for p in paths) + len(points)
         if total > MAX_POINTS:
             raise ValueError(f"more than {MAX_POINTS} points")
+        width = r.get("width")
+        if width is not None and (isinstance(width, bool) or not isinstance(width, (int, float))
+                                  or not math.isfinite(width) or not 0 < width <= MAX_REGION_LINE_WIDTH):
+            raise ValueError(f"width is a number in (0, {MAX_REGION_LINE_WIDTH:g}], got {width!r}")
+        style = r.get("style", "solid")
+        if style not in LINE_STYLES:
+            raise ValueError(f"style is one of {', '.join(LINE_STYLES)}, got {style!r}")
+        size = r.get("label_size")
+        if size is not None and (isinstance(size, bool) or not isinstance(size, int)
+                                 or not 1 <= size <= MAX_REGION_LABEL_SIZE):
+            raise ValueError(f"label_size is an integer in 1..{MAX_REGION_LABEL_SIZE}, got {size!r}")
         out.append({"rgb": _rgb(r.get("rgb")), "selected": bool(r.get("selected", False)),
-                    "loops": loops, "paths": paths, "points": points, "labels": labels})
+                    "loops": loops, "paths": paths, "points": points, "labels": labels,
+                    "width": float(width) if width is not None else None, "style": style,
+                    "label_size": size})
     return out
 
 
@@ -118,35 +190,51 @@ class RegionsMixin:
             return
         self._remove_region_actors_on_thread()
 
-        def line_actor(selected: bool):
+        def region_width(r) -> float:
+            """Its own width, or the default; the selected one wider, as the
+            desktop draws it."""
+            base = r["width"] if r["width"] is not None else LINE_WIDTH
+            return base + (SELECTED_LINE_WIDTH - LINE_WIDTH if r["selected"] else 0.0)
+
+        def line_actor(selected: bool, width: float):
             pts = vtk.vtkPoints()
             cells = vtk.vtkCellArray()
             colours = vtk.vtkUnsignedCharArray()
             colours.SetNumberOfComponents(3)
             for r in regions:
-                if r["selected"] != selected:
+                if r["selected"] != selected or region_width(r) != width:
                     continue
                 rgb = tuple(int(round(c * 255)) for c in r["rgb"])
+                on, off = dash_lengths(r["style"], width)
                 for closed, lines in ((True, r["loops"]), (False, r["paths"])):
-                    for line in lines:
-                        first = pts.GetNumberOfPoints()
-                        for x, y in line:
-                            pts.InsertNextPoint(x, y, 0.0)
-                        cells.InsertNextCell(len(line) + (1 if closed else 0))
-                        for i in range(len(line)):
-                            cells.InsertCellPoint(first + i)
-                        if closed:
-                            cells.InsertCellPoint(first)
-                        colours.InsertNextTuple3(*rgb)
+                    for whole in lines:
+                        # A dashed line is cut into its dashes; every piece is
+                        # open, a solid loop closes on its first point.
+                        pieces = (dash_polyline(whole, closed, on, off) if on > 0
+                                  else [whole])
+                        for line in pieces:
+                            close = closed and on <= 0
+                            first = pts.GetNumberOfPoints()
+                            for x, y in line:
+                                pts.InsertNextPoint(x, y, 0.0)
+                            cells.InsertNextCell(len(line) + (1 if close else 0))
+                            for i in range(len(line)):
+                                cells.InsertCellPoint(first + i)
+                            if close:
+                                cells.InsertCellPoint(first)
+                            colours.InsertNextTuple3(*rgb)
             if cells.GetNumberOfCells() == 0:
                 return None
             poly = vtk.vtkPolyData()
             poly.SetPoints(pts)
             poly.SetLines(cells)
             poly.GetCellData().SetScalars(colours)
-            return self._region_actor(poly, SELECTED_LINE_WIDTH if selected else LINE_WIDTH)
+            return self._region_actor(poly, width)
 
-        actors = [a for a in (line_actor(False), line_actor(True)) if a is not None]
+        # One actor per (selected, width): the width is a property of an actor,
+        # not of a cell. The selected ones come last, so they are on top.
+        groups = sorted({(r["selected"], region_width(r)) for r in regions})
+        actors = [a for a in (line_actor(*g) for g in groups) if a is not None]
 
         pts = vtk.vtkPoints()
         verts = vtk.vtkCellArray()
@@ -176,7 +264,7 @@ class RegionsMixin:
                 tp = t.GetTextProperty()
                 tp.SetJustificationToCentered()
                 tp.SetVerticalJustificationToBottom()
-                tp.SetFontSize(13)
+                tp.SetFontSize(r["label_size"] or LABEL_SIZE)
                 tp.ShadowOn()
                 tp.SetColor(*r["rgb"])
                 tp.SetBold(r["selected"])

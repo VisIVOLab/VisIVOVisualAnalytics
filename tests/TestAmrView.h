@@ -15,6 +15,7 @@ private slots:
     void parsePlan_refusesAReplyWithoutAGrid();
     void parsePlan_unknownFinestLevelIsMinusOne();
     void summary_saysLevelMemoryAndWhyItDoesNotFit();
+    void levelsText_namesTheLevelsThePlanHolds();
     void requestBody_sendsALevelOnlyWhenChosen();
     void requestBody_carriesTheRegionAndItsUnit();
     void parseCubes_listsTheOutput();

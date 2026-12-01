@@ -62,6 +62,8 @@ private slots:
     void theObservedRelationsAreDrawnAsPublished();
     void theObjectScatterDropsWhatCannotBeDrawn();
     void theObjectRowFilterAndTheClickPickTheirRows();
+    void theDensityIsPhysicalOnlyWithARadiusInKpc();
+    void aResultIsLabelledOnlyByTheObjectOfItsOwnRun();
 };
 
 #endif
