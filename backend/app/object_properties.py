@@ -520,6 +520,65 @@ def central_flags(rank_in_group: np.ndarray | None, group: np.ndarray | None, n:
                      "central subhalos cannot be told from the satellites.")
 
 
+# ── The box the objects live in (issue #602) ─────────────────────────────────
+
+#: The particle types a zoom-in simulation uses for its low-resolution dark
+#: matter (Gadget's boundary types 2 and 3): a full cosmological box has
+#: none (a tracer type 3 of some suites looks the same, and the note says so).
+LOW_RESOLUTION_TYPES = (2, 3)
+
+
+def box_volume(snapshot: dict) -> dict:
+    """The comoving volume of the box a snapshot describes (its
+    ``describe()``), in Mpc^3 and (Mpc/h)^3, and whether it is a zoom-in.
+
+    The box is ``box_size`` in the snapshot's length unit, comoving when the
+    run is cosmological. The h of the Mpc/h figure is the header's; the Mpc
+    figure divides by it only when the lengths are stored in kpc/h. A zoom-in
+    simulates one region at high resolution inside a larger low-resolution
+    box: the objects found are not a fair sample of that box, so its volume
+    must not normalise a number density (``zoom_suspected``)."""
+    units = snapshot.get("units") or {}
+    box = float(snapshot.get("box_size") or 0.0)
+    length_cm = float(units.get("length_cm") or 0.0)
+    if box <= 0.0 or length_cm <= 0.0:
+        raise ValueError("The snapshot states no box size: there is no volume to normalise by.")
+    comoving = bool(units.get("comoving"))
+    header_h = float(snapshot.get("hubble_param") or 0.0)
+    hubble_units = bool(units.get("hubble_units"))
+    # A header with no h is read as h = 1, as the reader does for its own conversions.
+    divide_by = header_h if hubble_units and header_h > 0.0 else 1.0
+    edge_kpc = box * length_cm / 3.085678e21
+    edge_mpc = edge_kpc / 1.0e3 / divide_by
+    out = {"cosmological": comoving, "box_size_code": box,
+           "box_length_unit": units.get("length") or "", "hubble_units": hubble_units,
+           "hubble_param": header_h, "redshift": snapshot.get("redshift"),
+           "scale_factor": snapshot.get("scale_factor"),
+           "edge_mpc": edge_mpc, "volume_mpc3": edge_mpc ** 3}
+    if header_h > 0.0:
+        out["edge_mpc_h"] = edge_mpc * header_h
+        out["volume_mpc_h3"] = (edge_mpc * header_h) ** 3
+    counts = list(snapshot.get("npart_total") or [])
+    low = {t: int(counts[t]) for t in LOW_RESOLUTION_TYPES if t < len(counts) and counts[t] > 0}
+    out["low_resolution_particles"] = {str(t): n for t, n in low.items()}
+    out["zoom_suspected"] = bool(low)
+    notes = []
+    if low:
+        notes.append("The snapshot has particles of type " + " and ".join(str(t) for t in low)
+                     + " (" + ", ".join(f"{n:,}" for n in low.values()) + "): the low-resolution "
+                     "dark matter of a zoom-in simulation (or a tracer type). In a zoom-in the "
+                     "objects of the high-resolution region are not a sample of the box: a "
+                     "number density needs the volume of that region.")
+    if hubble_units and header_h <= 0.0:
+        notes.append("The snapshot's lengths are in kpc/h but its header has no h: h = 1 is "
+                     "assumed.")
+    if not comoving:
+        notes.append("The coordinates are not comoving (not a cosmological run): the box edge is "
+                     "taken as stored.")
+    out["notes"] = notes
+    return out
+
+
 # ── The table and its files ──────────────────────────────────────────────────
 
 #: Every column a table can have: (unit, description). A table has those it

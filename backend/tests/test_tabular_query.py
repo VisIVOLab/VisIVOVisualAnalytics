@@ -577,3 +577,119 @@ def test_random_sample_handles_big_endian_without_copying_the_whole_table():
         page, _ = _apply_tabular_query(frame, filters, None, 10, 0, random_sample=True)
         assert len(page) == 10
         np.testing.assert_array_equal(page["X"], page.index.to_numpy())
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Integer columns: the IDs of a large run are compared whole
+# ═══════════════════════════════════════════════════════════════════════════════
+
+_BIG = 2 ** 53 + 1   # a float64 cannot tell it from 2**53
+
+
+def _ids_frame():
+    import numpy as np
+    return pd.DataFrame({"most_bound_id": np.array([2 ** 53, _BIG, _BIG + 2], dtype=np.int64),
+                         "x": [1.0, 2.0, 3.0]})
+
+
+def test_integer_ids_past_2_pow_53_are_told_apart():
+    result, total = apply(_ids_frame(), [flt("most_bound_id", "=", str(_BIG))])
+    assert total == 1
+    assert list(result["x"]) == [2.0]
+
+
+def test_integer_ids_in_a_list_are_told_apart():
+    result, total = apply(_ids_frame(), [flt("most_bound_id", "in", f"{_BIG}, {_BIG + 2}")])
+    assert list(result["x"]) == [2.0, 3.0]
+
+
+def test_a_whole_number_outside_the_column_range_matches_nothing():
+    result, total = apply(_ids_frame(), [flt("most_bound_id", "=", str(2 ** 70))])
+    assert total == 0
+
+
+def test_particle_matcher_tells_large_ids_apart():
+    import numpy as np
+    from app.routers.catalogue import _particle_matcher
+
+    class Component:
+        names = ["most_bound_id"]
+        num_rows = 3
+
+        def take(self, field, rows):
+            return np.array([2 ** 53, _BIG, _BIG + 2], dtype=np.uint64)[rows]
+
+    matching = _particle_matcher(Component(), [flt("most_bound_id", "=", str(_BIG))])
+    assert list(matching(0, 3)) == [1]
+
+
+def _u64_frame():
+    import numpy as np
+    return pd.DataFrame({"id": np.array([2 ** 64 - 1, 2 ** 53, 2 ** 53 + 1, 7], dtype=np.uint64),
+                         "x": [0.0, 1.0, 2.0, 3.0]})
+
+
+def test_a_value_beyond_an_unsigned_columns_range_never_equals_a_row():
+    # 2**64 rounds to the float of 2**64 - 1: it must still match nothing.
+    assert apply(_u64_frame(), [flt("id", "=", str(2 ** 64))])[1] == 0
+    assert apply(_u64_frame(), [flt("id", "=", "-1")])[1] == 0
+    assert apply(_u64_frame(), [flt("id", "=", str(2 ** 64 - 1))])[0]["x"].tolist() == [0.0]
+
+
+def test_out_of_range_values_order_against_every_row():
+    frame = _u64_frame()
+    assert apply(frame, [flt("id", "<", str(2 ** 64))])[1] == 4
+    assert apply(frame, [flt("id", "<=", str(2 ** 64))])[1] == 4
+    assert apply(frame, [flt("id", ">", str(2 ** 64))])[1] == 0
+    assert apply(frame, [flt("id", "!=", str(2 ** 64))])[1] == 4
+    assert apply(frame, [flt("id", ">", "-1")])[1] == 4
+    assert apply(frame, [flt("id", "<", "-1")])[1] == 0
+    assert apply(frame, [flt("id", ">=", str(2 ** 53 + 1))])[0]["x"].tolist() == [0.0, 2.0]
+
+
+def test_a_mixed_in_list_keeps_integers_exact():
+    # -1 cannot be an unsigned ID, and must not turn the list into floats.
+    result, _ = apply(_u64_frame(), [flt("id", "in", f"{2 ** 53 + 1}, -1, 2.5")])
+    assert result["x"].tolist() == [2.0]
+    result, _ = apply(_u64_frame(), [flt("id", "in", f"{2 ** 64}, 7.0")])
+    assert result["x"].tolist() == [3.0]
+
+
+def test_particle_matcher_bounds_and_mixed_lists():
+    import numpy as np
+    from app.routers.catalogue import _particle_matcher
+
+    class Component:
+        names = ["id"]
+        num_rows = 4
+
+        def take(self, field, rows):
+            return np.array([2 ** 64 - 1, 2 ** 53, 2 ** 53 + 1, 7], dtype=np.uint64)[rows]
+
+    assert list(_particle_matcher(Component(), [flt("id", "=", str(2 ** 64))])(0, 4)) == []
+    assert list(_particle_matcher(Component(), [flt("id", "<", str(2 ** 64))])(0, 4)) == [0, 1, 2, 3]
+    assert list(_particle_matcher(
+        Component(), [flt("id", "in", f"{2 ** 53 + 1}, -1")])(0, 4)) == [2]
+
+
+def test_decimal_filter_values_keep_integer_precision():
+    """'…993.0' is that ID and '…992.5' none, past 2**53 (#395 review)."""
+    import numpy as np
+    from app.dependencies import _number_isin, _number_mask
+    ids = np.array([2**53, 2**53 + 1], dtype=np.uint64)
+    assert _number_mask(ids, "=", "9007199254740993.0").tolist() == [False, True]
+    assert _number_mask(ids, "=", "9007199254740992.5").tolist() == [False, False]
+    assert _number_isin(ids, ["9007199254740992.5"]).tolist() == [False, False]
+    assert _number_isin(ids, ["9007199254740993.0"]).tolist() == [False, True]
+
+
+def test_a_non_whole_bound_on_an_integer_column_uses_the_next_integer():
+    import numpy as np
+    from app.dependencies import _number_mask
+    ids = np.array([2**53, 2**53 + 1], dtype=np.uint64)
+    assert _number_mask(ids, "<", "9007199254740992.5").tolist() == [True, False]
+    assert _number_mask(ids, ">", "9007199254740992.5").tolist() == [False, True]
+    assert _number_mask(ids, "!=", "9007199254740992.5").tolist() == [True, True]
+    small = np.array([1, 2, 3], dtype=np.int64)
+    assert _number_mask(small, ">=", "2.5").tolist() == [False, False, True]
+    assert _number_mask(small, "<=", "2.5").tolist() == [True, True, False]

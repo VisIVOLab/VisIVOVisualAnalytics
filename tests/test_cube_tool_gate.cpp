@@ -240,4 +240,9 @@ void TestCubeToolGate::contours_followTheSliceOrAMapOnScreen()
     Inputs pane = layout(false, false);
     pane.slicePaneAvailable = true;
     QVERIFY(evaluate(pane).contours);
+    // The PV diagram alone is a source of contours, and takes no region tool.
+    Inputs pv = layout(false, true);
+    pv.pvPaneVisible = true;
+    QVERIFY(evaluate(pv).contours);
+    QVERIFY(!evaluate(pv).regionTools);
 }

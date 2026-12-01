@@ -95,12 +95,18 @@ at the top, times the field's *Opacity*. The shape box picks the ramp (*Linear*,
 it round (opaque at the bottom, clear at the top). The ramp is a choice of its
 own, apart from the colour stretch, and it opens *Linear*: over several decades
 a *Log* ramp makes the 3-D box nearly opaque. The range is the *Min* and *Max*
-you typed; where you did not, it is the 1st to the 99.9th percentile of the
-field's voxels, the same in the slice and in the box (the colour map keeps
+you typed; where you did not, it runs from the median to the 99.9th percentile
+of the field's voxels, so the commonest half of the voxels stays transparent and
+the field's structures show over the other field. It is the same in the slice and in the box (the colour map keeps
 its own range, a plane's in the slice). Two layered fields then blend
 smoothly where the upper one fades towards the bottom of its range, with no
-edge. The same ramp is the field's opacity function in the 3-D box, so the
-slice and the box agree. A *Threshold* you typed still cuts below it in both.
+edge. The same ramp is the field's opacity in the 3-D box, so the slice and the
+box are transparent in the same places. In the box the ramp is read as the
+opacity of a ray across the whole box: a ray adds up the ramp along its path,
+so the box fades where the field is faint and is opaque only through its
+bright parts, however finely it is sampled. (A ramp read as an opacity per
+sample would saturate every ray after a few hundred samples.) A *Threshold* you
+typed still cuts below it in both.
 With it off, the opacity is a constant in the slice, and the 3-D ramp starts at
 the *Threshold* (or the 95th percentile of the field's voxels). This window's own
 field keeps a constant opacity in the slice, and in the box its own controls.

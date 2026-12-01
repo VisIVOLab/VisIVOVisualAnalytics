@@ -26,6 +26,7 @@ from ._common import (  # noqa: F401
     _b64i32_compressed,
     _finite_range,
     _integrated_spacing,
+    scaled_f32,
 )
 
 
@@ -382,7 +383,8 @@ def resolve_channel_range(values: np.ndarray, channel_start: int | None, channel
 def compute_pv(path: str, vertices: list[list[float]], width_pixels: int,
                stop_file: str | None = None,
                spectral_choice: dict[str, Any] | None = None,
-               spectral_range: dict[str, Any] | None = None) -> dict[str, Any]:
+               spectral_range: dict[str, Any] | None = None,
+               display_unit: str | None = None) -> dict[str, Any]:
     """The PV diagram as arrays: ``pv`` (depth, n_samples), sample geometry, and
     the spectral axis (coordinates + linear WCS) and cube metadata. With a
     ``stop_file`` (app/compute/abort.py) an aborted task ends within one block
@@ -392,7 +394,9 @@ def compute_pv(path: str, vertices: list[list[float]], width_pixels: int,
     per channel, is the same. ``spectral_range`` (``channel_start``,
     ``channel_end``, ``value_min``, ``value_max``, all optional; see
     ``resolve_channel_range``) keeps only those channels, so the diagram, its
-    spectral axis and the work cover the line and not the whole band."""
+    spectral axis and the work cover the line and not the whole band.
+    ``display_unit`` (issue #582) is a brightness unit of the file's offers: the
+    diagram is multiplied into it and ``bunit`` is that unit's."""
     check_abort(stop_file)
     verts = _clean_vertices(vertices)
     width_pixels = max(1, int(width_pixels))
@@ -433,7 +437,7 @@ def compute_pv(path: str, vertices: list[list[float]], width_pixels: int,
         spectral = dataset.spectral_axis_metadata(0, depth - 1)
         if spectral_choice:
             axis = spectral_axis(dataset.path, spectral_choice["quantity"], spectral_choice["frame"],
-                                 spectral_choice["rest_freq_hz"])
+                                 spectral_choice["rest_freq_hz"], spectral_choice.get("unit"))
             spectral = {**spectral, "coordinates": np.asarray(axis["values"], dtype=np.float64),
                         "axis_unit": axis["unit"], "axis_type": axis["ctype"]}
             axis_note = axis_provenance(dataset, spectral_choice, axis, axis["ctype"])
@@ -452,6 +456,12 @@ def compute_pv(path: str, vertices: list[list[float]], width_pixels: int,
     valid_samples = int(np.isfinite(pv).sum())
     if valid_samples <= 0:
         raise ValueError("No valid data found along the PV cut.")
+    from ..display_units import brightness_conversion  # noqa: PLC0415
+    bunit = dataset.intensity_unit
+    shown = brightness_conversion(bunit, display_unit)
+    if shown is not None:
+        pv = scaled_f32(pv, shown[0])
+        bunit = shown[1]
 
     coordinates = full_coordinates[c0 : c1 + 1]
     if coordinates.size >= 2:
@@ -486,6 +496,7 @@ def compute_pv(path: str, vertices: list[list[float]], width_pixels: int,
         "spectral_cunit": str(spectral["axis_unit"]),
         "spectral_choice": spectral_choice,
         "axis_note": axis_note,
+        "bunit": bunit,
         "dataset": dataset,
     }
 
@@ -493,8 +504,10 @@ def compute_pv(path: str, vertices: list[list[float]], width_pixels: int,
 def worker_pv(path: str, vertices: list[list[float]], width_pixels: int,
               stop_file: str | None = None,
               spectral_choice: dict[str, Any] | None = None,
-              spectral_range: dict[str, Any] | None = None) -> dict[str, Any]:
-    r = compute_pv(path, vertices, width_pixels, stop_file, spectral_choice, spectral_range)
+              spectral_range: dict[str, Any] | None = None,
+              display_unit: str | None = None) -> dict[str, Any]:
+    r = compute_pv(path, vertices, width_pixels, stop_file, spectral_choice, spectral_range,
+                   display_unit)
     pv = r["pv"]
     dataset = r["dataset"]
     positions = r["positions"].astype(np.float32)
@@ -535,7 +548,7 @@ def worker_pv(path: str, vertices: list[list[float]], width_pixels: int,
         "spectral_crval": r["spectral_crval"],
         "spectral_cdelt": r["spectral_cdelt"],
         **r["axis_note"],
-        "bunit": dataset.intensity_unit,
+        "bunit": r["bunit"],
         "beam_major": dataset.beam.major,
         "beam_minor": dataset.beam.minor,
         "beam_pa": dataset.beam.pa,
@@ -618,7 +631,8 @@ def _linear_spectral_rows(pv: np.ndarray, values: np.ndarray
 def worker_pv_save_fits(path: str, output_path: str, vertices: list[list[float]],
                         width_pixels: int, stop_file: str | None = None,
                         spectral_choice: dict[str, Any] | None = None,
-                        spectral_range: dict[str, Any] | None = None) -> dict[str, Any]:
+                        spectral_range: dict[str, Any] | None = None,
+                        display_unit: str | None = None) -> dict[str, Any]:
     """Compute the PV diagram and write it as a 2-D FITS image with WCS.
 
     Axis 1 is the offset along the path (CTYPE1 ``OFFSET``, arcsec, 0 at the first
@@ -627,7 +641,8 @@ def worker_pv_save_fits(path: str, output_path: str, vertices: list[list[float]]
     """
     from astropy.io import fits  # noqa: PLC0415
 
-    r = compute_pv(path, vertices, width_pixels, stop_file, spectral_choice, spectral_range)
+    r = compute_pv(path, vertices, width_pixels, stop_file, spectral_choice, spectral_range,
+                   display_unit)
     check_abort(stop_file)   # not a byte of an aborted job's product is written
     dataset = r["dataset"]
     src = dataset.header
@@ -671,8 +686,8 @@ def worker_pv_save_fits(path: str, output_path: str, vertices: list[list[float]]
                               "interpolated linearly")
         if note["spectral_note"]:
             hdr["HISTORY"] = str(note["spectral_note"])[:70]
-    if dataset.intensity_unit:
-        hdr["BUNIT"] = dataset.intensity_unit
+    if r["bunit"]:
+        hdr["BUNIT"] = r["bunit"]
     copy_intensity_provenance(src, hdr)
     if dataset.beam_source == "user":
         hdr.add_comment(USER_BEAM_NOTE)
@@ -710,7 +725,7 @@ def worker_pv_save_fits(path: str, output_path: str, vertices: list[list[float]]
         "height": int(pv_rows.shape[0]),
         "range_min": float(finite.min()) if finite.size else 0.0,
         "range_max": float(finite.max()) if finite.size else 0.0,
-        "bunit": dataset.intensity_unit or "",
+        "bunit": r["bunit"] or "",
     }
 
 

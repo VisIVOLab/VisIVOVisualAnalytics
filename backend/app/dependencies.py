@@ -6,6 +6,7 @@ import hashlib
 import functools
 import logging
 import math as _math
+import operator
 import os
 import stat as stat_module
 import struct
@@ -579,7 +580,7 @@ __all__ = [
     "_HEALPY_AVAILABLE",
     "_RA_CANDIDATES", "_DEC_CANDIDATES",
     "_default_worker_count", "_pool_initializer", "_error",
-    "_apply_tabular_query", "sample_step", "_random_sample_rows",
+    "_apply_tabular_query", "_number_mask", "_number_isin", "sample_step", "_random_sample_rows",
     "data_roots", "hide_hidden_entries", "_normalize_path", "_parse_vbt_header", "_is_fits", "_has_fits_name",
     "_is_supported_dataset",
     "_normalize_catalogue_field", "_catalogue_field_type",
@@ -694,23 +695,12 @@ def _apply_tabular_query(
         if f.op in _NUMERIC_OPS:
             if is_numeric:
                 try:
-                    num_val = float(f.value)
+                    keep = _number_mask(col, f.op, f.value)
                 except ValueError:
                     raise ValueError(
                         f"Cannot convert {f.value!r} to number for field {f.field!r}"
                     )
-                if f.op == "=":
-                    df = df[col == num_val]
-                elif f.op == "!=":
-                    df = df[col != num_val]
-                elif f.op == ">":
-                    df = df[col > num_val]
-                elif f.op == ">=":
-                    df = df[col >= num_val]
-                elif f.op == "<":
-                    df = df[col < num_val]
-                elif f.op == "<=":
-                    df = df[col <= num_val]
+                df = df[keep]
             else:
                 s = col.astype(str)
                 if f.op == "=":
@@ -731,8 +721,7 @@ def _apply_tabular_query(
             raw_vals = [v.strip() for v in f.value.split(",")]
             if is_numeric:
                 try:
-                    num_vals = [float(v) for v in raw_vals]
-                    df = df[col.isin(num_vals)]
+                    df = df[_number_isin(col, raw_vals)]
                 except ValueError:
                     df = df[col.astype(str).isin(raw_vals)]
             else:
@@ -837,6 +826,90 @@ def _take_rows(df, rows):
     return pd.DataFrame(columns, index=index)
 
 
+def _whole_number(text):
+    """The integer a filter value states, or None when it is not a whole number
+    ('2.0' and '1e3' are; 'nan', 'inf' and '2.5' are not)."""
+    text = str(text).strip()
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    # Exact, not through a float: '9007199254740993.0' is that integer, and
+    # '9007199254740992.5' is not a whole number at all.
+    from decimal import Decimal, InvalidOperation  # noqa: PLC0415
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise ValueError(f"not a number: {text!r}") from None
+    if value.is_finite() and value == value.to_integral_value():
+        return int(value)
+    return None
+
+
+def _is_integer_column(col) -> bool:
+    return isinstance(col.dtype, np.dtype) and np.issubdtype(col.dtype, np.integer)
+
+
+_COMPARE = {"=": operator.eq, "!=": operator.ne, ">": operator.gt, ">=": operator.ge,
+            "<": operator.lt, "<=": operator.le}
+
+
+def _number_mask(col, op, text):
+    """Rows of ``col`` (a Series or array) for which ``col <op> text`` holds.
+    An integer column is compared with integers, never through a float64: past
+    2**53 the IDs of a large run merge there, and a most-bound-particle lookup
+    returns another object's row. A whole number outside the column's range is
+    decided by its side of the range (it equals nothing, and is above or below
+    every value), so no rounding can make it match. Raises ValueError for a
+    value that is not a number."""
+    if _is_integer_column(col):
+        whole = _whole_number(text)
+        if whole is not None:
+            info = np.iinfo(col.dtype)
+            arr = np.asarray(col)
+            if info.min <= whole <= info.max:
+                return _COMPARE[op](arr, col.dtype.type(whole))
+            above = whole > info.max   # the value is beyond every value of the column
+            # column <op> value, where the value is above (below) all of them.
+            result = {"=": False, "!=": True, ">": not above, ">=": not above,
+                      "<": above, "<=": above}[op]
+            return np.full(arr.shape, result, dtype=bool)
+        # A finite value between two integers: no row equals it, and the
+        # order is the integer next to it, so no float rounds it onto an ID.
+        from decimal import Decimal, InvalidOperation  # noqa: PLC0415
+        import math  # noqa: PLC0415
+        try:
+            exact = Decimal(str(text).strip())
+        except InvalidOperation:
+            raise ValueError(f"not a number: {text!r}") from None
+        if exact.is_finite():
+            arr = np.asarray(col)
+            if op in ("=", "!="):
+                return np.full(arr.shape, op == "!=", dtype=bool)
+            bound = math.floor(exact) if op in ("<", "<=") else math.ceil(exact)
+            # col < 2.5 is col <= 2, col > 2.5 is col >= 3 (and the same for <=, >=).
+            return _number_mask(col, "<=" if op in ("<", "<=") else ">=", str(bound))
+    return _COMPARE[op](col, float(text))
+
+
+def _number_isin(col, texts):
+    """Rows of ``col`` equal to one of the numbers in ``texts``. An integer
+    column keeps the values it can hold, as integers of its own dtype (a mixed
+    list would otherwise make NumPy compare everything as float64); a value no
+    entry could equal (negative for an unsigned column, out of range, not whole)
+    is dropped. Raises ValueError when a value is not a number."""
+    if _is_integer_column(col):
+        info = np.iinfo(col.dtype)
+        kept = []
+        for text in texts:
+            whole = _whole_number(text)
+            if whole is not None and info.min <= whole <= info.max:
+                kept.append(whole)
+        return np.isin(np.asarray(col), np.array(kept, dtype=col.dtype))
+    return col.isin([float(t) for t in texts]) if hasattr(col, "isin") else \
+        np.isin(col, [float(t) for t in texts])
+
+
 def _numeric_filter_page(df, filters, sort, limit, offset, numeric_ops, *,
                          even_sample: bool = False, phase: int = 0,
                          random_sample: bool = False, mask: np.ndarray | None = None):
@@ -852,12 +925,9 @@ def _numeric_filter_page(df, filters, sort, limit, offset, numeric_ops, *,
         if not pd.api.types.is_numeric_dtype(col):
             return None
         try:
-            value = float(f.value)
+            cut = _number_mask(col.to_numpy(copy=False), f.op, f.value)
         except ValueError:
             return None   # the general path says why
-        arr = col.to_numpy(copy=False)
-        cut = {"=": arr == value, "!=": arr != value, ">": arr > value,
-               ">=": arr >= value, "<": arr < value, "<=": arr <= value}[f.op]
         mask = cut if mask is None else (mask & cut)
     if mask is None:
         total = len(df)
@@ -1763,8 +1833,35 @@ async def _run_heavy_with_limit(session: Session, fn, *args) -> Any:
         session.release_task_slot()
 
 
+def _display_conversion(entry: dict[str, Any], request: Any) -> tuple[float, str] | None:
+    """``(scale, BUNIT)`` of the brightness unit a request asks to see (issue
+    #582), or None for the file's own."""
+    from .display_units import brightness_conversion  # noqa: PLC0415
+
+    shown = getattr(request, "display_unit", "")
+    if not shown:
+        return None
+    return brightness_conversion(ScientificFitsDataset(entry["path"]).intensity_unit, shown)
+
+
 async def _moment_product_payload(entry: dict[str, Any], request: MomentProductRequest,
                                   task_id: str | None = None) -> tuple[dict[str, Any], bool]:
+    """The moment product as the request asks to see it: computed in the file's
+    brightness, shown in the unit of ``request.display_unit`` (issue #582).
+    The mask threshold is the viewer's, in that unit; the cache holds the
+    file's."""
+    from .display_units import show_moment_payload  # noqa: PLC0415
+
+    conversion = _display_conversion(entry, request)
+    if conversion is not None:
+        request = request.model_copy(
+            update={"threshold_value": request.threshold_value / conversion[0]})
+    payload, cache_hit = await _moment_payload_in_file_units(entry, request, task_id)
+    return show_moment_payload(payload, request.moment_order, conversion), cache_hit
+
+
+async def _moment_payload_in_file_units(entry: dict[str, Any], request: MomentProductRequest,
+                                        task_id: str | None = None) -> tuple[dict[str, Any], bool]:
     """The moment product, from the cache or computed; ``task_id`` names the
     task this runs for, which makes the computation interruptible (the stop
     file of app/compute/abort.py) and counted on the task's record."""
@@ -1908,7 +2005,8 @@ async def _moment_fits_export(entry: dict[str, Any], request: Any, output_path: 
         threshold_auto=bool(request.threshold_auto),
         moment2_variance=bool(getattr(request, "moment2_variance", False)),
         spectral_quantity=request.spectral_quantity, spectral_frame=request.spectral_frame,
-        rest_freq_hz=request.rest_freq_hz,
+        rest_freq_hz=request.rest_freq_hz, spectral_unit=request.spectral_unit,
+        display_unit=request.display_unit,
     )
     payload, _cache_hit = await _moment_product_payload(entry, product_request, task_id)
     stop_file = TASKS.stop_file(task_id) if task_id else None
@@ -1945,6 +2043,12 @@ async def _pv_product_payload(entry: dict[str, Any], request: CubePvRequest,
         "range": request.spectral_range(),
         "beam": [dataset.beam_source, dataset.beam.major, dataset.beam.minor, dataset.beam.pa],
     }
+    # Issue #582: the diagram is stored in the unit it is shown in (only keyed
+    # when asked, so the file's own keeps its cached products).
+    display = request.display_unit or None
+    if display:
+        _display_conversion(entry, request)   # a unit the file does not offer is refused here
+        cache_params["display"] = display
     cache_key, param_hash = PRODUCT_CACHE.make_key(dataset.path, "pv", cache_params)
     cached = PRODUCT_CACHE.get(cache_key)
     if cached is not None:
@@ -1960,6 +2064,7 @@ async def _pv_product_payload(entry: dict[str, Any], request: CubePvRequest,
         stop_file,
         choice,
         request.spectral_range(),
+        display,
         task_id=task_id,
     )
     PRODUCT_CACHE.put(

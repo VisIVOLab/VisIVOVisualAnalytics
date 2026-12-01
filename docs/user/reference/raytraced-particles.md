@@ -173,15 +173,74 @@ settings, box and colour bar.
   rendered by the backend on this view's camera and depth, in physical units:
   one FITS per map and one PNG of the row with colour bars in their units, the
   redshift and a scale bar. It needs the style *Projected map*.
-- *Movie…*: an orbit about the view's up axis (*Turn*, *Length*, *Rate*), with
-  the still's exposure so frames do not flicker. The frames are rendered on the
+- *Movie…*: the camera turns about the view, passes through keyframes, flies to
+  the picked object or stays (see [Movies of a simulation](#movies-of-a-simulation)),
+  with the still's exposure so frames do not flicker. The frames are rendered on the
   backend at the *Size* chosen (720p, 1080p, 4K, 8K, square, the view's shape, or
   a *Custom* width and height), whatever the size of the window, and the window
   stays usable. Encoded as MP4 (H.264) when `ffmpeg` is installed, otherwise saved
   as numbered PNG frames. It is the same size list and encoder as the cube viewer's
   [Export Movie](publication-output.md#export-movie).
+- *Add keyframe (n)*: puts the view as it is now on the camera path of the next
+  movie (Gadget snapshots).
 - *Cancel*: stops a render in progress. Quitting the application also stops it
   on the backend.
+
+### Movies of a simulation
+
+*Movie…* asks how the camera moves:
+
+| Camera | What it does |
+|---|---|
+| *Turn about the view* | An orbit about the view's up axis through its focal point (*Turn*, in degrees). A whole number of turns stops one step short of the start, so a loop does not repeat a frame. |
+| *Pass through the keyframes* | The views put on the path with *Add keyframe*, in order, with a smooth path (a Catmull-Rom spline through the focal points; the view direction and roll turn together as one rotation, so two views with opposite up directions roll through a quarter turn rather than flipping; the camera's distance moves in its logarithm, so a fly-in feels the same at any scale; the movie starts and ends slowly). The dialog lists the keyframes and moves up, moves down or deletes them; *Add this view* adds the view as it is. Two are needed. Keyframes more than half a turn apart need one between them. |
+| *Fly to the picked object* | From this view to the SubFind object picked in a catalogue of the session, framed by its radius as a double-click frames it (the first radius the catalogue has: R_200, R_500, …). |
+| *Stay on the view* | The camera does not move; with the run's outputs and *The camera follows …* it follows the object. |
+
+*Length* and *Rate* give the number of frames. Each frame can carry a *Title*,
+the **redshift** of its snapshot (or, for an isolated run with no redshift, its
+time) and a **scale bar in physical kpc**, a round length (1, 2 or 5 times a power
+of ten) that is at most a quarter of the picture's height. The bar is measured at
+the focal plane, so it is true for what is at the focus; the lengths are the
+snapshot's own (kpc per code unit, with the factors a and h of that output), so it
+changes from frame to frame as the run expands. A table that does not declare its
+lengths in kpc has no scale bar. The box and colour bar shown on the view are drawn
+on the frames too.
+
+For a run with several outputs (the Snapshot Timeline card is showing) the dialog
+also offers **The run's outputs**: one frame or more of each output, from one
+output number to another, *Seconds per output* each, in the order of the run.
+Only outputs that are whole and open with the particle type shown are used, so a
+run still being written is filmed up to its newest complete output. Each output is
+opened on the backend for its frame and closed again, one at a time, so a hundred
+outputs do not stay in memory; the window is never held up and *Cancel* stops the
+movie and removes the render.
+
+**Following an object.** Pick a SubFind subhalo or group in a catalogue window of
+the same session (one of this run's outputs) and tick *The camera follows …*. The
+camera keeps its direction and distance and moves to the object of each output.
+The object is found in each output, walking out from the output it was picked in
+(up the run, then down it), and the movie says at its end which rule found it each
+time:
+
+1. **Most bound particle**: the subhalo of that output's catalogue that carries the
+   same most-bound particle ID (the name of an object across outputs); refused if it
+   lies more than ten search reaches from where the object is expected.
+2. **Nearest object**: the catalogue object nearest to where the object is
+   expected, within three of its radii, of a mass within a factor of four.
+3. **Density peak**: the shrinking-sphere centre of the particles near where the
+   object is expected, found on the backend (the same search as the profile
+   centre), used when it lies within the search reach. It needs no catalogue.
+4. **Coasting**: nothing found it, and the camera stays where it expected the
+   object; the frames say nothing of it, the summary counts it.
+
+Where the object is expected is its last place plus its last step, never more than
+the search reach, so an object that moves across the view is followed. The
+catalogue of each output is the one with the same number in the series of the
+catalogue the object was picked in. A periodic box is handled (a position across
+the box face is close), and the camera is aimed inside the snapshot's own range of coordinates, also for a box kept centred on the origin (coordinates from minus half the box). Most bound particle IDs are compared as whole numbers, so IDs beyond 2^53 are told apart. An object that merges is followed by its most bound
+particle until the catalogue loses that ID, and then as the nearest object or the
+density peak; this is a tracker, not a merger tree, and a merger tree is not read.
 
 A 3.7-million-particle frame at 1920 × 1080 takes about a second on an Apple
 M-series laptop.

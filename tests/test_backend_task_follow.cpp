@@ -549,4 +549,30 @@ void TestBackendTaskFollow::productRequestsCarryTheSpectralChoice()
     restOnly.restFreqHz = 1e9;
     QVERIFY(restOnly.isNative());
     QVERIFY(restOnly.applyTo({}).isEmpty());
+
+    // A unit alone is a choice (m/s cube shown in km/s, issue #582): the quantity and
+    // frame stay the file's, and the unit rides along.
+    BackendSpectralChoice unitOnly;
+    unitOnly.unit = u"km/s"_s;
+    QVERIFY(!unitOnly.isNative());
+    const QJsonObject withUnit = unitOnly.applyTo({});
+    QCOMPARE(withUnit.value(u"spectral_quantity"_s).toString(), u"native"_s);
+    QCOMPARE(withUnit.value(u"spectral_unit"_s).toString(), u"km/s"_s);
+    QVERIFY(!withUnit.contains(u"display_unit"_s));
+    // "native" is no unit: the body of before.
+    BackendSpectralChoice nativeUnit;
+    nativeUnit.unit = u"native"_s;
+    QVERIFY(nativeUnit.isNative());
+    QVERIFY(nativeUnit.applyTo({}).isEmpty());
+    // The brightness shown in another unit is sent whether or not the axis is the file's.
+    BackendSpectralChoice bright;
+    bright.displayUnit = u"mJy/beam"_s;
+    QVERIFY(bright.isNative());
+    QCOMPARE(bright.applyTo({}).value(u"display_unit"_s).toString(), u"mJy/beam"_s);
+    QVERIFY(!bright.applyTo({}).contains(u"spectral_quantity"_s));
+    bright.unit = u"GHz"_s;
+    bright.quantity = u"frequency"_s;
+    const QJsonObject both = bright.applyTo({});
+    QCOMPARE(both.value(u"display_unit"_s).toString(), u"mJy/beam"_s);
+    QCOMPARE(both.value(u"spectral_unit"_s).toString(), u"GHz"_s);
 }

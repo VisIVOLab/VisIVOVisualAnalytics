@@ -33,9 +33,11 @@ test('the moment request is the desktop\'s, under the route\'s field names', () 
   const fields = schemaFields('MomentProductRequest');
   for (const k of Object.keys(req)) assert.ok(fields.has(k), k);
   // What the desktop sends (BackendClient::requestMoment): these seven keys, not moment2_variance.
-  // The spectral axis choice (#496) is the desktop's: the page computes on the file's axis.
+  // The spectral axis choice (#496) and the display units (#582) are the desktop's: the page
+  // computes on the file's axis, in the file's units.
   assert.deepEqual([...fields].filter((k) => !(k in req)).sort(),
-    ['dataset_id', 'moment2_variance', 'rest_freq_hz', 'spectral_frame', 'spectral_quantity']);
+    ['dataset_id', 'display_unit', 'moment2_variance', 'rest_freq_hz', 'spectral_frame',
+     'spectral_quantity', 'spectral_unit']);
 });
 
 test('the Provenance uses the desktop\'s labels; the replay isolates, then measures the new cube', () => {
