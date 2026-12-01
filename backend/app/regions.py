@@ -509,6 +509,32 @@ def _ds9_props(text: str) -> dict[str, Any]:
     return props
 
 
+# ds9's default dash list is "8 3"; a list that opens with a short dash (3 or
+# less) is how the desktop and CRTF's ``linestyle=:`` mean a dotted line.
+DASHED_DASHLIST = "8 3"
+DOTTED_DASHLIST = "2 4"
+
+
+def line_style(props: dict[str, Any]) -> str:
+    """``solid``, ``dashed`` or ``dotted`` from a region's ``dash`` flag and
+    ``dashlist`` (the same rule as the desktop's lineStyleOfProps)."""
+    if props.get("dash") is not True:
+        return "solid"
+    words = str(props.get("dashlist", "")).split()
+    first = _finite_num(words[0]) if words else None
+    return "dotted" if first is not None and 0 < first <= 3 else "dashed"
+
+
+def label_font_size(props: dict[str, Any]) -> int | None:
+    """The label size in points: ``fontsize`` (CRTF, the desktop) or the second
+    word of a ds9 ``font`` ("helvetica 10 normal roman")."""
+    num = _finite_num(str(props.get("fontsize", ""))) if "fontsize" in props else None
+    if num is None and isinstance(props.get("font"), str):
+        words = props["font"].split()
+        num = _finite_num(words[1]) if len(words) > 1 else None
+    return int(round(num)) if num is not None and num >= 1 else None
+
+
 def _ds9_marks(props: dict[str, Any]) -> dict[str, Any]:
     """Keep only the exceptions: ``include: false`` and ``source: false``
     (included source regions are the default)."""
@@ -877,6 +903,10 @@ def _ds9_quote(s: str) -> str:
 
 def _ds9_props_str(props: dict[str, Any], shape: str) -> str:
     out = []
+    props = dict(props)
+    size = label_font_size(props)
+    if "font" not in props and size is not None:
+        props["font"] = f"helvetica {size} normal roman"
     for k in ("color", "width", "font", "dashlist"):
         if k in props:
             v = props[k]
@@ -1028,7 +1058,12 @@ def _crtf_modifiers(tail: str) -> tuple[str | None, dict[str, Any]]:
             if num is not None:
                 props["width" if key == "linewidth" else key] = num
         elif key == "linestyle":
+            # CASA: "-" solid, "--" dashed, ":" dotted, "-." dash-dot.
             props["dash"] = val not in ("-", "solid")
+            if props["dash"]:
+                props["dashlist"] = DOTTED_DASHLIST if val in (":", "dotted") else DASHED_DASHLIST
+            else:
+                props.pop("dashlist", None)
     return frame, props
 
 
@@ -1349,8 +1384,12 @@ def export_crtf(regions: list[dict[str, Any]]) -> str:
             extra += f", color={props['color']}"
         if "width" in props:
             extra += f", linewidth={props['width']}"
-        if props.get("dash"):
-            extra += ", linestyle=--"
+        style = line_style(props)
+        if style != "solid":
+            extra += ", linestyle=:" if style == "dotted" else ", linestyle=--"
+        size = label_font_size(props)
+        if size is not None:
+            extra += f", fontsize={size}"
         if props.get("text"):
             extra += ", label='" + str(props["text"]).replace("'", "’") + "'"
         for body in bodies:

@@ -178,10 +178,10 @@ void sendRegionsToDataset(QMainWindow *window, const std::vector<Region> &region
                                one.diagnostics.empty() ? QString() : one.diagnostics.front().reason);
                 continue;
             }
-            // What the backend does not carry: the name, colour and file properties.
+            // What the backend does not carry: the name, style and file properties.
             Region r = one.regions.front();
             r.name = src.name;
-            r.color = src.color;
+            applyStyle(r, styleOf(src));
             r.props = src.props;
             r.sourceLine = src.sourceLine;
             if (src.shape == Shape::Text)

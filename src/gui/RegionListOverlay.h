@@ -6,8 +6,8 @@
 //
 // One overlay per place a list is shown: the image viewer's view, the cube
 // viewer's 2-D slice and its moment window, and the cube's 3-D cutting plane
-// (#343). Each draws the same RegionList: the unselected outlines in their own
-// colours, the selected one thicker with a light fill, point regions as
+// (#343). Each draws the same RegionList: every outline in its own colour,
+// width and line style (#583), the selected one thicker with a light fill, point regions as
 // markers, lines and vectors as open paths, text regions and the labels a
 // region file gave as text, and the selected region's handles. Positions are the list's
 // full-resolution 0-based pixels, mapped to the renderer's world by `toWorld`
@@ -31,11 +31,21 @@ class vtkTextActor;
 class RegionListOverlay
 {
 public:
+    /// Screen pixels the windows' knob offset stands for: the overlay reads the
+    /// zoom (list pixels per screen pixel) off it, to cut dashes in screen
+    /// pixels. A knob offset of 0 (the 3-D cutting plane) is one list pixel per
+    /// screen pixel.
+    static constexpr double kKnobPx = 22.0;
+
     struct Style
     {
+        /// Width of a region that has none of its own; the selected region is
+        /// drawn (selectedLineWidth - lineWidth) wider than its own width.
         double lineWidth{ 2.0 };
         double selectedLineWidth{ 3.5 };
         double pointSize{ 11.0 };
+        /// Label size of a region that has none of its own, in points.
+        int labelSize{ 13 };
         double handleSize{ 9.0 };
         /// The selected region's light fill.
         bool fill{ true };
@@ -84,10 +94,20 @@ private:
     Style m_style;
     bool m_visible{ true };
     bool m_haveFill{ false };
-    vtkSmartPointer<vtkPolyData> m_listData;        ///< outlines of the unselected regions
-    vtkSmartPointer<vtkActor> m_listActor;
-    vtkSmartPointer<vtkPolyData> m_selectedData;    ///< outline of the selected one
-    vtkSmartPointer<vtkActor> m_selectedActor;
+    /// One actor per (width, selected) the list uses: the width is a property
+    /// of an actor, not of a cell. (A dashed or dotted outline is cut into
+    /// dashes in the geometry: VTK's OpenGL backend has no line stipple.)
+    /// Reused between updates; the ones the list no longer needs are hidden.
+    struct Layer
+    {
+        double width{ 0.0 };
+        bool selected{ false };
+        bool used{ false };
+        vtkSmartPointer<vtkPolyData> data;
+        vtkSmartPointer<vtkActor> actor;
+    };
+    Layer &layerFor(double width, bool selected);
+    std::vector<Layer> m_layers;
     vtkSmartPointer<vtkPolyData> m_fillData;
     vtkSmartPointer<vtkContourTriangulator> m_fillTriangulator;
     vtkSmartPointer<vtkActor> m_fillActor;

@@ -65,6 +65,7 @@ void Settings::resetDefaults()
     this->settings->setValue(Settings::LodEnabled.first, Settings::LodEnabled.second);
     this->settings->setValue(Settings::LodBudgetMb.first, Settings::LodBudgetMb.second);
     this->settings->setValue(Settings::LodAutoRefine.first, Settings::LodAutoRefine.second);
+    this->settings->setValue(Settings::RegionDefaultStyle.first, Settings::RegionDefaultStyle.second);
 
     emit this->updated();
 }
@@ -399,6 +400,19 @@ bool Settings::getLodAutoRefine() const
 void Settings::setLodAutoRefine(bool enabled)
 {
     this->settings->setValue(Settings::LodAutoRefine.first, enabled);
+}
+
+const std::pair<QString, QVariant> Settings::RegionDefaultStyle = { u"Regions/default_style"_s, QString() };
+
+QString Settings::getRegionDefaultStyle() const
+{
+    return this->settings->value(Settings::RegionDefaultStyle.first, Settings::RegionDefaultStyle.second)
+            .toString();
+}
+
+void Settings::setRegionDefaultStyle(const QString &json)
+{
+    this->settings->setValue(Settings::RegionDefaultStyle.first, json);
 }
 
 bool Settings::getLodEnabled() const

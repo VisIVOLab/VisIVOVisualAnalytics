@@ -91,6 +91,13 @@ public:
     /// the camera settles (#321 phase 4). On by default.
     bool getLodAutoRefine() const;
     void setLodAutoRefine(bool enabled);
+
+    /// Default style of a newly drawn region (#583), as the JSON text of a
+    /// RegionStyle (RegionModel.h); empty: the built-in default.
+    QString getRegionDefaultStyle() const;
+    /// The key it is stored under, for the windows that read the file raw.
+    static QString regionDefaultStyleKey() { return RegionDefaultStyle.first; }
+    void setRegionDefaultStyle(const QString &json);
     /// MB the finer blocks of a refined box may take (float32, ghosts
     /// included); 0 means automatic: min(512 MB, the machine's memory / 16).
     int  getLodBudgetMb() const;
@@ -464,6 +471,8 @@ private:
     static const std::pair<QString, QVariant> LodEnabled;
     static const std::pair<QString, QVariant> LodBudgetMb;
     static const std::pair<QString, QVariant> LodAutoRefine;
+    // Default style of a new region (#583).
+    static const std::pair<QString, QVariant> RegionDefaultStyle;
 };
 
 #endif
