@@ -220,6 +220,9 @@ void vtkWindowImage::runDynspecDedispersion()
                     u"Dedispersion failed:\n\n%1"_s.arg(r.error));
             return;
         }
+        // The saved result is a dataset of this session: it goes from the backend
+        // with this window (#683).
+        self->m_datasetHolds.hold(self->remoteBackendUrl, self->remoteSessionId, r.newDatasetId);
         QMessageBox::information(self, u"Dedispersion"_s,
                 u"Dedispersed dynspec saved.\n\n"
                 u"Filename: %1\nDM: %2 pc cm⁻³\nRef. freq.: %3 MHz\n"
@@ -363,6 +366,9 @@ void vtkWindowImage::runDynspecRfiMask()
                     u"RFI mask computation failed:\n\n%1"_s.arg(r.error));
             return;
         }
+        // The saved result is a dataset of this session: it goes from the backend
+        // with this window (#683).
+        self->m_datasetHolds.hold(self->remoteBackendUrl, self->remoteSessionId, r.newDatasetId);
         QMessageBox::information(self, u"RFI Mask"_s,
                 u"RFI mask saved to Workspace Exports.\n\n"
                 u"Filename: %1\n"

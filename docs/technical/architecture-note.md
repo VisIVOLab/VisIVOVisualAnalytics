@@ -676,7 +676,18 @@ free. The cube window's handler is `vtkWindowCube::removeSessionProducts()`
 widget, tool windows, the temporary file); the image window's is
 `vtkWindowImage::removeSessionProducts()`, and its layer list calls
 `removeLayerRow()`, the same code Session Data reaches for a layer-bound
-product. `temporaryFileToDelete()` only ever names a file the product itself
+product. Removing also frees the backend side (#683). Every viewer window owns a
+`visivo::DatasetHolds` (`app/DatasetUsers.h`): each dataset it opened or was
+given (its own, a field's, the cube a baseline or lasso made, a moment map
+written for the map tools) is one user in the process-wide `DatasetUsers`
+count. `removeField()` and `dropSessionProduct()` let go of the dataset they
+own, the window destructor lets go of all of them, and a dialog that outlives
+its window (Source Finding) holds the dataset with a `DatasetLease`. Whoever
+is the last user closes the dataset on the backend through
+`visivo::closeDatasetInBackground()` (`app/DatasetRelease.h`), the one call
+that sends the `DELETE`. A dataset a worker opens and nobody keeps (an image
+layer's, a refused field's) is closed by the worker.
+`temporaryFileToDelete()` only ever names a file the product itself
 calls temporary and that lies under the system's temporary directory, so a
 permanent copy is never a candidate.
 

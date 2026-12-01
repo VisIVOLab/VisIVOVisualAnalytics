@@ -1815,10 +1815,15 @@ void vtkWindowCube::applyLassoMask(const QString &mode)
                          // analysis chain like a moment map or a PV diagram.
                          QVariantMap p = params;
                          p.insert(u"File"_s, r.workspaceFilename);
+                         const QString lassoProductId =
+                                 self->scopedProductId(u"lasso-"_s + r.newDatasetId);
+                         // The masked cube is a dataset of this session: it goes from the
+                         // backend when this product is removed (#683).
+                         self->holdProductDataset(lassoProductId, r.newDatasetId);
                          self->registerAnalysisProduct(
                                  u"lasso"_s, removed ? u"Lasso: removed cube"_s : u"Lasso: isolated cube"_s,
                                  p, /*window=*/nullptr,
-                                 self->scopedProductId(u"lasso-"_s + r.newDatasetId),
+                                 lassoProductId,
                                  /*renderer=*/QString(), /*revealProvenance=*/true,
                                  /*origin=*/{}, /*selectInSession=*/true,
                                  // The grow regenerates the selection from the seed and

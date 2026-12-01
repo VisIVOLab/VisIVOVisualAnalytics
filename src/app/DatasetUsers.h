@@ -12,11 +12,13 @@
 // Widget-free and thread-safe, so the counting is testable (TestVbtByteOrder).
 
 #include <QHash>
+#include <QList>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QString>
 
 #include <optional>
+#include <utility>
 
 namespace visivo {
 
@@ -59,6 +61,20 @@ public:
     {
         QMutexLocker lock(&m_mutex);
         return m_count.value(key(backendUrl, sessionId, datasetId));
+    }
+
+    /// How many datasets of this backend session some window, dialog or product
+    /// holds. Diagnostics sets it beside the backend's own count of open
+    /// datasets: a backend count above it is a dataset nobody will close.
+    int heldIn(const QString &backendUrl, const QString &sessionId) const
+    {
+        const QString prefix = backendUrl + QLatin1Char('\n') + sessionId + QLatin1Char('\n');
+        QMutexLocker lock(&m_mutex);
+        int n = 0;
+        for (auto it = m_count.cbegin(); it != m_count.cend(); ++it)
+            if (it.key().startsWith(prefix))
+                ++n;
+        return n;
     }
 
 private:
@@ -128,6 +144,68 @@ public:
 private:
     Ref m_ref;
     bool m_held = false;
+};
+
+/// Every dataset one owner (a viewer window) opened or borrowed, so that the
+/// window frees what it holds in one place: a dataset that went with a removed
+/// layer, field or product (drop), and all the rest when the window goes
+/// (dropAll). Each hold is one user in DatasetUsers, so a dataset another
+/// window or dialog still holds is left open and closed by the last of them.
+/// What drop() and dropAll() hand back is to be closed on the backend
+/// (visivo::releaseHeldDatasets, app/DatasetRelease.h).
+class DatasetHolds
+{
+public:
+    using Ref = DatasetLease::Ref;
+
+    /// This owner now holds the dataset. Holding it again changes nothing.
+    void hold(const QString &backendUrl, const QString &sessionId, const QString &datasetId)
+    {
+        if (datasetId.isEmpty())
+            return;
+        const Ref ref{ backendUrl, sessionId, datasetId };
+        if (m_held.contains(ref))
+            return;
+        DatasetUsers::instance().acquire(backendUrl, sessionId, datasetId);
+        m_held.append(ref);
+    }
+
+    /// Lets go of one dataset: it when this owner was its last user (to
+    /// close). A dataset never held here is not this owner's to close.
+    std::optional<Ref> drop(const QString &backendUrl, const QString &sessionId,
+                            const QString &datasetId)
+    {
+        const Ref ref{ backendUrl, sessionId, datasetId };
+        if (!m_held.removeOne(ref))
+            return std::nullopt;
+        if (DatasetUsers::instance().release(backendUrl, sessionId, datasetId))
+            return ref;
+        return std::nullopt;
+    }
+
+    /// Lets go of everything: the datasets that were this owner's last use.
+    QList<Ref> dropAll()
+    {
+        QList<Ref> last;
+        const QList<Ref> held = std::exchange(m_held, {});
+        for (const Ref &ref : held)
+            if (DatasetUsers::instance().release(ref.backendUrl, ref.sessionId, ref.datasetId))
+                last.append(ref);
+        return last;
+    }
+
+    bool holds(const QString &datasetId) const
+    {
+        for (const Ref &ref : m_held)
+            if (ref.datasetId == datasetId)
+                return true;
+        return false;
+    }
+
+    int count() const { return int(m_held.size()); }
+
+private:
+    QList<Ref> m_held;
 };
 
 } // namespace visivo

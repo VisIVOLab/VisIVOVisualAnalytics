@@ -14,6 +14,7 @@
 // mounts in a pane. Both carry the replay record — moment export, open,
 // analysis — so the recipe export reproduces them.
 
+#include "app/DatasetRelease.h"
 #include "vtkWindowCube.h"
 #include "ui_vtkWindowCube.h"
 
@@ -25,6 +26,7 @@
 #include "app/BackendClient.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QDockWidget>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -198,12 +200,15 @@ void vtkWindowCube::withMomentDataset(
     const QString url = this->remoteBackendUrl;
     const QString token = this->remoteBackendToken;
     const QString sessionId = this->remoteSessionId;
+    const QString reusedDataset = reuse ? dataset.datasetId : QString();
     using Run = MomentRun<Result>;
-    auto *watcher = new QFutureWatcher<Run>(this);
+    // The watcher belongs to the application: a window closed while the run goes
+    // on must still get to close the dataset the worker opened (#683).
+    auto *watcher = new QFutureWatcher<Run>(qApp);
     QPointer<vtkWindowCube> self(this);
-    QObject::connect(watcher, &QFutureWatcher<Run>::finished, this,
+    QObject::connect(watcher, &QFutureWatcher<Run>::finished, watcher,
                      [self, watcher, sheet, abortOnClose, dataset, momentProductId,
-                      done, control]() mutable {
+                      done, control, url, token, sessionId, reusedDataset]() mutable {
                          const Run run = watcher->result();
                          watcher->deleteLater();
                          QObject::disconnect(abortOnClose);
@@ -213,24 +218,45 @@ void vtkWindowCube::withMomentDataset(
                          // worker's last check and before this queued handler.
                          const bool cancelled = run.cancelled || control->aborted();
                          visivo::closeToolProgressSheet(sheet);
-                         if (!self)
+                         // A dataset this run opened (not the one reused) that nobody
+                         // will keep is closed on the backend, or it stays there until
+                         // the session ends (#683).
+                         const bool opened = !run.datasetId.isEmpty() && run.datasetId != reusedDataset;
+                         if (!self) {
+                             if (opened)
+                                 visivo::closeDatasetInBackground(url, token, sessionId,
+                                                                  run.datasetId);
                              return;
+                         }
                          self->m_momentMapToolBusy = false;
                          if (self->m_momentPowerSettings)
                              self->m_momentPowerSettings->setBusy(false);
                          if (self->m_momentSkeletonSettings)
                              self->m_momentSkeletonSettings->setBusy(false);
-                         if (cancelled) {
-                             self->statusBar()->showMessage(u"Cancelled."_s, 5000);
+                         // The product it was run for was removed meanwhile: nothing
+                         // will use the result or the dataset.
+                         const bool productGone = !self->m_products2d.contains(momentProductId);
+                         if (cancelled || productGone) {
+                             if (opened)
+                                 visivo::closeDatasetInBackground(url, token, sessionId,
+                                                                  run.datasetId);
+                             if (cancelled)
+                                 self->statusBar()->showMessage(u"Cancelled."_s, 5000);
                              return;
                          }
                          if (!run.datasetId.isEmpty()) {
+                             // Recomputed pixels get a new dataset: the old one goes.
+                             const QString before = self->m_momentDatasets.value(momentProductId)
+                                                            .datasetId;
+                             self->holdBackendDataset(run.datasetId);
                              dataset.datasetId = run.datasetId;
                              dataset.path = run.path;
                              // The recipe names the file Provenance shows.
                              if (!run.path.isEmpty())
                                  dataset.source.outputBasename = QFileInfo(run.path).fileName();
                              self->m_momentDatasets.insert(momentProductId, dataset);
+                             if (!before.isEmpty() && before != run.datasetId)
+                                 self->releaseBackendDataset(before);
                          }
                          done(run.result, dataset, run.error);
                      });

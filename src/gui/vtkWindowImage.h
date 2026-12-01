@@ -14,6 +14,7 @@
 #include "WcsAxisTicks.h"
 #include "SkyCursorOverlay.h"
 #include "AstroUtils.h"
+#include "app/DatasetUsers.h"
 #include "LinkedDatasetSky.h"
 #include "LinkedWindowRegistry.h"
 #include "RegionImport.h"
@@ -304,6 +305,9 @@ private:
     const QString remoteDatasetId;
     const QString remoteSessionId;
     const QString remoteBackendToken;
+    /// The backend dataset this window shows, held until it goes: the backend
+    /// closes it then, unless another window or dialog still holds it (#683).
+    visivo::DatasetHolds m_datasetHolds;
     const std::array<QString, 3> remoteDatasetCtype;
     const std::array<QString, 3> remoteDatasetCunit;
     const std::array<double, 3> remoteDatasetCrval;

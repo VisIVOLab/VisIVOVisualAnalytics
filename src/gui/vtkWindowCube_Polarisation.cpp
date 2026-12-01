@@ -346,10 +346,20 @@ void vtkWindowCube::applyStokesCompanionScan(const CompanionScan &scan, bool off
 
     for (auto it = scan.ids.constBegin(); it != scan.ids.constEnd(); ++it) {
         const QString &role = it.key();
-        if (role == u"Q"_s)      m_stokesCompanions.q = it.value();
-        else if (role == u"U"_s) m_stokesCompanions.u = it.value();
-        else if (role == u"V"_s) m_stokesCompanions.v = it.value();
-        else if (role == u"I"_s) m_stokesCompanions.i = it.value();
+        // A companion found again replaces the dataset it had: the first is
+        // closed on the backend, this window holds the one in use (#683).
+        QString *slot = role == u"Q"_s   ? &m_stokesCompanions.q
+                        : role == u"U"_s ? &m_stokesCompanions.u
+                        : role == u"V"_s ? &m_stokesCompanions.v
+                        : role == u"I"_s ? &m_stokesCompanions.i
+                                         : nullptr;
+        if (slot) {
+            const QString before = *slot;
+            *slot = it.value();
+            this->holdBackendDataset(it.value());
+            if (!before.isEmpty() && before != it.value())
+                this->releaseBackendDataset(before);
+        }
         m_stokesCompanionFiles.insert(role, scan.names.value(role));
     }
     updatePolarisationActions();

@@ -192,3 +192,42 @@ void TestVbtByteOrder::aDialogBorrowingATableKeepsItAfterItsWindowCloses()
     QVERIFY(users.release(url, u"s1"_s, u"stars_2"_s));
     QVERIFY(lease.drop().has_value());                   // stars_3: nobody else had it
 }
+
+void TestVbtByteOrder::aWindowFreesEveryDatasetItHoldsWhenItGoes()
+{
+    auto &users = visivo::DatasetUsers::instance();
+    const QString url = u"http://127.0.0.1:18901"_s, s = u"s1"_s;
+    visivo::DatasetHolds window;
+    window.hold(url, s, u"cube_1"_s);   // its own
+    for (int i = 0; i < 10; ++i)        // ten fields, products, maps
+        window.hold(url, s, u"field_%1"_s.arg(i));
+    window.hold(url, s, u"field_3"_s);  // holding twice is still one hold
+    QCOMPARE(window.count(), 11);
+    // A dialog opened from the window keeps the cube after the window is gone.
+    visivo::DatasetLease dialog;
+    dialog.take(url, s, u"cube_1"_s);
+    const auto last = window.dropAll();
+    QCOMPARE(last.size(), 10);          // the ten; the cube stays for the dialog
+    for (const auto &ref : last)
+        QVERIFY(ref.datasetId.startsWith(u"field_"_s));
+    QCOMPARE(window.count(), 0);
+    QVERIFY(dialog.drop().has_value()); // the dialog is the last user of the cube
+    QCOMPARE(users.users(url, s, u"cube_1"_s), 0);
+    QVERIFY(window.dropAll().isEmpty()); // nothing is closed twice
+}
+
+void TestVbtByteOrder::aRemovedLayerFreesOnlyItsOwnDataset()
+{
+    const QString url = u"http://127.0.0.1:18901"_s, s = u"s2"_s;
+    visivo::DatasetHolds a, b;
+    a.hold(url, s, u"shared"_s);
+    b.hold(url, s, u"shared"_s);        // two windows on one dataset
+    a.hold(url, s, u"own"_s);
+    QVERIFY(a.drop(url, s, u"own"_s).has_value());        // its own: close
+    QVERIFY(!a.drop(url, s, u"own"_s).has_value());       // already let go
+    QVERIFY(!a.drop(url, s, u"shared"_s).has_value());    // the other still holds it
+    QVERIFY(!a.drop(url, s, u"never"_s).has_value());     // never held here: not ours
+    const auto last = b.drop(url, s, u"shared"_s);
+    QVERIFY(last.has_value());                            // the last one closes it
+    QCOMPARE(last->datasetId, u"shared"_s);
+}

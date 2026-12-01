@@ -23,6 +23,7 @@
 #include "RegionSessionController.h"
 #include "WorkspaceChrome.h"
 #include "app/DatasetName.h"
+#include "app/DatasetRelease.h"
 #include "app/PlutoCartesianView.h"
 #include "DatasetBeamControl.h"
 #include "InspectorPanel.h"
@@ -1210,6 +1211,8 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                            visivo::datasetDisplayName(this->filepath))
                                  : u"VisIVO Visual Analytics"_s);
     this->setAttribute(Qt::WA_DeleteOnClose);
+    // The dataset this window shows is its own to free (#683).
+    this->holdBackendDataset(this->remoteDatasetId);
     qDebug().noquote()
             << QStringLiteral("[wcs] remote metadata loaded ctype=%1,%2,%3 cdelt=%4,%5,%6")
                        .arg(this->remoteDatasetCtype[0], this->remoteDatasetCtype[1],
@@ -3534,6 +3537,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
 
 vtkWindowCube::~vtkWindowCube()
 {
+    // Every dataset it holds goes from the backend with the window, unless
+    // another window or dialog still holds one (#683).
+    visivo::releaseHeldDatasets(this->remoteBackendToken, this->m_datasetHolds.dropAll());
     // Its end message would reach a window already half destroyed.
     this->m_movieTeardown = true;
     if (this->m_movieExporter)
@@ -5417,6 +5423,7 @@ void vtkWindowCube::exportSubCubeAsFits()
                                  return;
                              }
                              emit self->workspaceExportsChanged();
+                             self->holdBackendDataset(r.newDatasetId);   // freed with this window
                              const QString msg =
                                      u"Sub-cube saved to the Workspace Exports.\n\n"
                                      u"Filename: %1\n"
@@ -5633,6 +5640,7 @@ void vtkWindowCube::maskCubeRegion3d()
                                  return;
                              }
                              emit self->workspaceExportsChanged();
+                             self->holdBackendDataset(r.newDatasetId);   // freed with this window
                              QMessageBox::information(owner, u"Mask 3-D Region"_s,
                                  u"Masked cube saved to the Workspace Exports and registered "
                                  u"in this session as '%1'.\n\n"
@@ -5711,6 +5719,7 @@ void vtkWindowCube::exportCurrentChannelAs2dFits()
                              return;
                          }
                          emit self->workspaceExportsChanged();
+                         self->holdBackendDataset(r.newDatasetId);   // freed with this window
                          const QString msg =
                                  u"Channel saved to the Workspace Exports as 2-D FITS.\n\n"
                                  u"Filename: %1\n"
@@ -6152,6 +6161,7 @@ void vtkWindowCube::exportDisplayedMapAsFits(const QString &requestedProductId)
                                      r.error.isEmpty() ? u"The export failed."_s : r.error);
                              return;
                          }
+                         self->holdBackendDataset(r.newDatasetId);   // freed with this window
                          QMessageBox::information(self, u"Export Map"_s,
                                  u"%1 saved to the Workspace Exports as 2-D FITS.\n\n"
                                  u"Filename: %2\n"
@@ -14968,6 +14978,9 @@ void vtkWindowCube::completeBaselineProduct(const QString &productId,
     // actually is — the backend's temp directory, which is why it was not in
     // Workspace Exports (user report).
     QVariantMap params;
+    // The baseline cube is a dataset of this session: it goes from the backend
+    // when this product is removed (#683).
+    this->holdProductDataset(productId, newDatasetId);
     if (!newDatasetId.isEmpty())
         params.insert(u"New dataset ID"_s, newDatasetId);
     if (!outputPath.isEmpty()) {
