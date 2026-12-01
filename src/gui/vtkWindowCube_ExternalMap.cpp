@@ -21,6 +21,7 @@
 #include "ui_vtkWindowCube.h"
 
 #include "ContourSettingsPanel.h"
+#include "ExternalMapPicker.h"
 #include "Pane2DView.h"
 #include "RemoteFileBrowserDialog.h"
 #include "app/DiagnosticsManager.h"
@@ -215,20 +216,19 @@ void vtkWindowCube::addExternalMapsFromPicker()
                 u"Add 2-D Map needs a cube with a celestial WCS open on the backend."_s, 7000);
         return;
     }
-    // On the heap and watched: the window can close while the picker is open,
-    // and Qt then deletes its children.
+    // On the heap, and run through runFilePicker(): the window can close while
+    // the picker is open (Qt then deletes its children), and the dialog must
+    // stay alive until its selection is read.
     QPointer<vtkWindowCube> self(this);
-    QPointer<RemoteFileBrowserDialog> dialog(
-            new RemoteFileBrowserDialog(this->remoteBackendUrl, this->remoteBackendToken, this));
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto *dialog = new RemoteFileBrowserDialog(this->remoteBackendUrl, this->remoteBackendToken,
+                                               this);
     dialog->setPurpose(u"Add 2-D Map to Session"_s);
     dialog->setFileTypes({ visivo::FileType::Fits }, visivo::FileType::Fits, u"image-layer"_s);
     dialog->setAllowMultiple(true);
-    const bool accepted = dialog->exec() == QDialog::Accepted;
-    if (!self || !dialog || !accepted)
+    const auto picked = ext::runFilePicker(this, dialog);
+    if (!self || !picked)
         return;
-    const QStringList paths = dialog->selectedFilePaths();   // before the dialog is gone
-    for (const QString &path : paths)
+    for (const QString &path : *picked)
         if (!path.isEmpty())
             self->addExternalMap(path);
 }

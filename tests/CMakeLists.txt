@@ -422,6 +422,18 @@ if (TARGET Qt6::Widgets)
     set_tests_properties(VisIVOSizeSliderDrag PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
+    # The picker of Add 2-D Map to Session (issue #584): an accepted dialog's
+    # selection reaches the caller.
+    add_executable(VisIVOExternalMapPickerTest
+        test_external_map_picker.cpp
+    )
+    set_target_properties(VisIVOExternalMapPickerTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOExternalMapPickerTest PRIVATE ${VISIVO_ROOT}/src/gui)
+    target_link_libraries(VisIVOExternalMapPickerTest PRIVATE Qt::Widgets Qt::Test)
+    add_test(NAME VisIVOExternalMapPicker COMMAND VisIVOExternalMapPickerTest)
+    set_tests_properties(VisIVOExternalMapPicker PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
     # Temporary status-bar messages keep their room (issue #508).
     add_executable(VisIVOStatusMessageRoomTest
         test_status_message_room.cpp
