@@ -396,13 +396,15 @@ def _usable_definitions(path: Path) -> bool:
         return False
 
 
-def _search(role: str, directory: Path, ext: str) -> Path | None:
+def _search(role: str, directory: Path, ext: str, gate=None) -> Path | None:
     """The nearest file that plays ``role`` for a data file of ``ext`` in
     ``directory``; definitions are also looked for in the data folder's
     siblings. A definitions file counts only when it sets a usable ``UNIT_*``.
-    The data-roots check is not part of the search (:func:`find_companion`
-    applies it to the one file found): the file a process with the check and
-    one without it find is the same."""
+    The data-roots check does not choose among candidates (:func:`find_companion`
+    applies it to the one file found), so a process with the check and one
+    without it find the same file; but it comes before any candidate is READ:
+    a definitions file ``gate`` refuses (a symlink to outside the roots
+    included) is returned unopened, to be refused by the caller."""
     if role == "out":
         names = (EXTENSIONS[ext][0],)
     elif role == "grid":
@@ -421,8 +423,11 @@ def _search(role: str, directory: Path, ext: str) -> Path | None:
                     continue
             except OSError:
                 continue
-            if role == "definitions" and not _usable_definitions(candidate):
-                continue
+            if role == "definitions":
+                if gate is not None and not gate(str(candidate)):
+                    return candidate
+                if not _usable_definitions(candidate):
+                    continue
             return candidate
     return None
 
@@ -486,6 +491,7 @@ def find_companion(role: str, data_path: str | Path, choice: dict | None = None,
     candidate outside the roots is never replaced by a farther one, so every
     process resolves the same file."""
     ext = Path(data_path).suffix.lower()
+    gate = allowed if allowed is not None else _server_allowed()
     chosen = (choice or {}).get(role)
     if chosen:
         found = Found(Path(chosen), "chosen")
@@ -494,9 +500,9 @@ def find_companion(role: str, data_path: str | Path, choice: dict | None = None,
         if saved and Path(saved).is_file():
             found = Found(Path(saved), "saved")
         else:
-            nearest = _search(role, Path(data_path).parent, ext if ext in EXTENSIONS else ".dbl")
+            nearest = _search(role, Path(data_path).parent,
+                              ext if ext in EXTENSIONS else ".dbl", gate)
             found = Found(nearest, "found") if nearest is not None else Found(None)
-    gate = allowed if allowed is not None else _server_allowed()
     if found.path is not None and gate is not None and not gate(str(found.path)):
         return Found(None)
     return found

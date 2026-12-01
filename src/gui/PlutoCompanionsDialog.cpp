@@ -17,6 +17,43 @@
 using namespace Qt::Literals::StringLiterals;
 namespace pc = visivo::plutocompanions;
 
+namespace {
+
+/// A warning on the heap and watched: the window it hangs from can close while
+/// it is up, and a stack object its parent deletes would be destroyed twice.
+void warn(QWidget *parent, const QString &text)
+{
+    QPointer<QMessageBox> box = new QMessageBox(QMessageBox::Warning, u"PLUTO files"_s, text,
+                                                QMessageBox::Ok, parent);
+    box->setTextFormat(Qt::PlainText);
+    box->exec();
+    delete box.data();
+}
+
+/// The files the user picks in the dialog, or nullopt (cancelled, or the parent
+/// closed meanwhile). The dialog is on the heap and watched, and gone before
+/// the caller sends anything: it is the parent's child, and a request that
+/// pumps events must not find it still there to be deleted under it.
+std::optional<pc::Choice> pick(const pc::Status &status, const QString &url,
+                               const QString &token, const pc::Choice &preset, QWidget *parent)
+{
+    bool kept = false;
+    for (const pc::Row &r : status.rows)
+        kept = kept || r.how == u"saved"_s;
+    QPointer<PlutoCompanionsDialog> dialog =
+            new PlutoCompanionsDialog(status, url, token, preset, kept, parent);
+    const int answer = dialog->exec();
+    if (!dialog)
+        return std::nullopt;
+    std::optional<pc::Choice> chosen;
+    if (answer == QDialog::Accepted)
+        chosen = dialog->choice();
+    delete dialog.data();
+    return chosen;
+}
+
+}   // namespace
+
 PlutoCompanionsDialog::PlutoCompanionsDialog(const pc::Status &status, const QString &backendUrl,
                                              const QString &backendToken, const pc::Choice &preset,
                                              bool allowForget, QWidget *parent)
@@ -154,22 +191,15 @@ std::optional<BackendClassifyResult> PlutoCompanionsDialog::askAndClassify(
     pc::Status status = verdict.plutoCompanions;
     pc::Choice preset;
     while (true) {
-        bool kept = false;
-        for (const pc::Row &r : status.rows)
-            kept = kept || r.how == u"saved"_s;
-        PlutoCompanionsDialog dialog(status, client.baseUrl(), client.token(), preset, kept,
-                                     parent);
-        if (dialog.exec() != QDialog::Accepted)
+        const auto picked = pick(status, client.baseUrl(), client.token(), preset, parent);
+        if (!picked || !guard)
             return std::nullopt;
-        const pc::Choice chosen = dialog.choice();
+        const pc::Choice chosen = *picked;
         BackendClassifyResult next = client.classifyFile(path, chosen);
         if (!guard)
             return std::nullopt;
         if (!next.valid) {
-            QMessageBox box(QMessageBox::Warning, u"PLUTO files"_s, next.error,
-                            QMessageBox::Ok, parent);
-            box.setTextFormat(Qt::PlainText);
-            box.exec();
+            warn(parent, next.error);
             preset = chosen;       // corrected, not retyped
             continue;
         }
@@ -193,32 +223,22 @@ std::optional<pc::Choice> PlutoCompanionsDialog::edit(const QString &path,
     if (!guard)
         return std::nullopt;
     if (!status.valid) {
-        QMessageBox box(QMessageBox::Warning, u"PLUTO files"_s,
-                        status.error.isEmpty() ? u"The backend did not answer."_s : status.error,
-                        QMessageBox::Ok, parent);
-        box.setTextFormat(Qt::PlainText);
-        box.exec();
+        warn(parent, status.error.isEmpty() ? u"The backend did not answer."_s : status.error);
         return std::nullopt;
     }
     pc::Choice preset;
     while (true) {
-        bool kept = false;
-        for (const pc::Row &r : status.rows)
-            kept = kept || r.how == u"saved"_s;
-        PlutoCompanionsDialog dialog(status, backendUrl, backendToken, preset, kept, parent);
-        if (dialog.exec() != QDialog::Accepted)
+        const auto picked = pick(status, backendUrl, backendToken, preset, parent);
+        if (!picked || !guard)
             return std::nullopt;
-        const pc::Choice chosen = dialog.choice();
+        const pc::Choice chosen = *picked;
         if (chosen.isEmpty())
             return std::nullopt;
         const pc::Status after = client.plutoCompanions(path, chosen);
         if (!guard)
             return std::nullopt;
         if (!after.valid) {
-            QMessageBox box(QMessageBox::Warning, u"PLUTO files"_s, after.error,
-                            QMessageBox::Ok, parent);
-            box.setTextFormat(Qt::PlainText);
-            box.exec();
+            warn(parent, after.error);
             preset = chosen;
             continue;
         }

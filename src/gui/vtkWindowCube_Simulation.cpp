@@ -329,7 +329,9 @@ void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)
                 return;
             // A definitions file changes the units at once; the grid and the
             // variables were read when the dataset opened.
-            if ((!kept->definitions.isEmpty() || kept->forget) && m_unitsControl)
+            if ((!kept->definitions.isEmpty() || kept->forget
+                 || kept->cleared.contains(u"definitions"_s))
+                && m_unitsControl)
                 m_unitsControl->refreshFromBackend();
             const QString note = visivo::plutocompanions::needsReopen(*kept);
             if (!note.isEmpty())

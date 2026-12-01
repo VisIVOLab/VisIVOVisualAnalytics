@@ -232,6 +232,24 @@ def test_a_symlinked_companion_outside_the_roots_is_not_replaced_by_a_farther_on
     assert ps.find_companion("grid", first).path == first.parent / "grid.out"
 
 
+def test_a_definitions_file_outside_the_roots_is_never_opened(tmp_path, monkeypatch):
+    run, first = _layout(tmp_path)
+    outside = tmp_path / "outside.h"
+    outside.write_text(DEFINITIONS)
+    (first.parent / "definitions.h").symlink_to(outside)       # the nearest, a link out
+    (run / "src").mkdir()
+    (run / "src" / "definitions.h").write_text(DEFINITIONS)    # allowed, but farther
+    allowed = lambda p: str(Path(p).resolve()).startswith(str(run.resolve()))      # noqa: E731
+    opened = []
+    real = ps._usable_definitions
+    monkeypatch.setattr(ps, "_usable_definitions", lambda p: opened.append(p) or real(p))
+    assert ps.find_companion("definitions", first, allowed=allowed).path is None
+    assert ps.companion_status(first, allowed=allowed)["files"][2]["path"] == ""
+    assert opened == []                                        # refused before any read
+    # With no check (a worker) the same nearest file is the one found.
+    assert ps.find_companion("definitions", first).path == first.parent / "definitions.h"
+
+
 def test_bytes_that_are_numbers_in_neither_order_are_refused(tmp_path):
     run, first = _layout(tmp_path, mode="multiple_files")
     (run / "out" / "dbl.out").unlink()
