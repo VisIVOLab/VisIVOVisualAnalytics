@@ -779,7 +779,9 @@ void PvDiagramWidget::deleteContours()
     m_contourSettings = vc::Settings{};
     m_contourNote.clear();
     m_contourProblem.clear();
-    m_contourState->image = nullptr;
+    // A fresh engine: the old layer's input image and cached lines are released
+    // now, not when the next set is built or the diagram closes.
+    m_contourState = std::make_unique<ContourState>();
     rebuildContours();
 }
 
