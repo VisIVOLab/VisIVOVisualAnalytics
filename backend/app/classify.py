@@ -443,7 +443,23 @@ def _classify_ramses(path: Path, allowed=None) -> dict | None:
         found = particle_dataset_path(directory, allowed)   # the data-root check first
         mesh = ""
         if out.has("amr"):
-            mesh = (f"a mesh of levels {info.levelmin}-{info.levelmax}"
+            # The levels the mesh holds, not the run's levelmax (issue #590).
+            # Every process's amr header is read for it, which a run of thousands
+            # of files should not pay on each click: it keeps the run's range.
+            levels = None
+            if info.ncpu <= 256:
+                try:
+                    levels = out.mesh_levels()
+                except (OSError, ValueError, IndexError):
+                    levels = None   # an unreadable mesh header: say the run's range
+            if levels is None:
+                # Not read: name it as the range the run allows, not as the mesh's.
+                mesh = f"a mesh (the run allows levels {info.levelmin}-{info.levelmax})"
+            else:
+                lo, hi = levels
+                allowed_to = f" (the run allows up to {info.levelmax})" if info.levelmax > hi else ""
+                mesh = f"a mesh of levels {lo}-{hi}{allowed_to}"
+            mesh = (mesh
                     + (f" with {len(out.hydro_names())} hydro variables" if out.has("hydro") else ""))
         if found is None:
             if not mesh:
