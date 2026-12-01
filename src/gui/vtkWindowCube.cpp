@@ -15065,7 +15065,10 @@ void vtkWindowCube::applyMomentToolGate()
                 if (lasso) m_lassoDisarmIsSuspend = true;
                 // Show Contours un-armed by the gate is not a press: it turns the tool off.
                 const bool contours = (a == m_actContours.data());
-                if (contours) m_contoursGateUnarm = true;
+                if (contours) {
+                    m_contoursGateUnarm = true;
+                    m_contoursOnBeforeGate = true;   // comes back with the view
+                }
                 a->setChecked(false);   // un-arm a tool whose view left the layout
                 if (lasso) m_lassoDisarmIsSuspend = false;
                 if (contours) m_contoursGateUnarm = false;
@@ -15080,6 +15083,12 @@ void vtkWindowCube::applyMomentToolGate()
             const QString base = m_toolBaseTooltips.value(a);
             a->setToolTip(base);
             a->setStatusTip(base);
+        }
+        // The gate only suspends Show Contours: the tool was on when the view
+        // left, so it is on again, with the sets it hid, when the view is back.
+        if (enabled && a == m_actContours.data() && m_contoursOnBeforeGate) {
+            m_contoursOnBeforeGate = false;
+            a->setChecked(true);
         }
     };
 

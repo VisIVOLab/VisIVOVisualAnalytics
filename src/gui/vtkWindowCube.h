@@ -3484,6 +3484,7 @@ protected:
     /// set shown starts that source's set instead of turning the tool off.
     void onContoursActionToggled(bool on);
     bool m_contoursActionGuard{ false };   ///< the entry is being put back by the handler
+    bool m_contoursOnBeforeGate{ false };  ///< the view gate switched the tool off while it was on
     bool m_contoursGateUnarm{ false };     ///< the view gate is unchecking the entry (not a press)
     /// The source Show Contours works on: the map of the active pane, else the
     /// slice when it is on screen, else the first map a pane shows.
