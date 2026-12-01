@@ -272,10 +272,15 @@ bool MassFunctionsPanel::savePng(const QString &path, int width, int height)
     return ok;
 }
 
+// The page of the saved PDF, in points. At the window's own size the caption under the
+// panels would squeeze them into a strip; this page leaves room for both.
+constexpr int kPdfWidth = 1000;
+constexpr int kPdfHeight = 720;
+
 bool MassFunctionsPanel::savePdf(const QString &path, const QString &title)
 {
     this->setFigureCaption(true);
-    const bool ok = m_plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s, title);
+    const bool ok = m_plot->savePdf(path, kPdfWidth, kPdfHeight, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s, title);
     this->setFigureCaption(false);
     m_plot->replot();
     return ok;
