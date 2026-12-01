@@ -25,6 +25,7 @@
 #include "LutScale.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -172,6 +173,23 @@ struct OpacityRamp
     double gamma{ 2.0 };
     bool reversed{ false };
 };
+
+/// The range the ramp runs over when Min and Max are not typed: the 1st to the
+/// 99.9th percentile of the field's voxels (\a sample, which is reordered), not
+/// the extremes. The colour map's own range is a plane's in the slice and the
+/// box's in 3-D, so a ramp taken from either differs between the views (a Log
+/// ramp over the box's ten decades is opaque nearly everywhere, over one
+/// plane's few per cent it is not); this one is a property of the field, the
+/// same for the slice and the box. \a dataRange when the sample says nothing.
+inline std::array<double, 2> autoRampRange(std::vector<float> &sample,
+                                           const std::array<double, 2> &dataRange)
+{
+    const double lo = quantile(sample, 0.01);
+    const double hi = quantile(sample, 0.999);
+    if (!std::isfinite(lo) || !std::isfinite(hi) || !(hi > lo))
+        return dataRange;
+    return { lo, hi };
+}
 
 /// The ramp's opacity (0..1) at \a value for a colour range lo..hi. NaN is 0
 /// (no data); a value outside the range takes the nearest end's.

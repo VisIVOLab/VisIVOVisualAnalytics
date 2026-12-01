@@ -47,6 +47,7 @@ private slots:
     void rampNodesAgreeWithThePixelRamp();
     void rampNodesStartAtTheFirstValueTheDataHas();
     void rampNodesCutAtAThreshold();
+    void autoRampRangeIsTheFieldsRobustRange();
 
     void typedLimitsKeepTheirPhysicalValueAcrossUnits();
     void aReadIsDroppedWhenItsFieldOrUnitsChanged();
