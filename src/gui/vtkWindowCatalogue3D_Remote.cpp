@@ -9,6 +9,7 @@
 
 #include "BackendLocality.h"
 #include "RaytraceOutput.h"
+#include "SnapshotMovie.h"
 #include "ParticleLightReport.h"
 #include "RaytraceSettingsPanel.h"
 #include "RaytraceViewport.h"
@@ -1166,6 +1167,9 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
                 self->m_colorbar->hide();
             }
         });
+        out.simulation = [self]() {
+            return self ? self->simulationContext() : visivo::SimulationContext();
+        };
         // The group's maps, saved together (#393): the quantities its panes show as
         // projected maps, and what they are of.
         out.mapColumns = [self]() { return self ? self->mapQuantityColumns() : QStringList(); };

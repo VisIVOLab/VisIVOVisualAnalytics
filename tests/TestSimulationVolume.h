@@ -23,4 +23,7 @@ private slots:
     void columns_serveAnyReaderThroughTheSameTable();
     void offsetDomain_keepsItsCoordinatesAndPlanes();
     void unitsSummary_saysWhatIsShownAndWhereItCameFrom();
+    void brightnessOffers_parseWhatTheBackendSends();
+    void brightnessOffers_findByShownOrHeaderSpelling();
+    void prettyUnit_writesTheMicroSignOnlyForJyAndK();
 };

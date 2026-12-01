@@ -92,6 +92,9 @@ class ColourBarColumn;
 class vtkImageData;
 class RemotePointView;
 class RaytraceOutput;
+namespace visivo {
+struct SimulationContext;
+}
 class RaytraceSettingsPanel;
 class RaytraceViewport;
 class ParticleLayersPanel;
@@ -443,6 +446,10 @@ private:
     /// The object selected in THIS window as a centre (none when this is no
     /// SubFind catalogue or nothing is selected): "Profiles of this object".
     std::optional<visivo::profiles::CentreChoice> selectedSubfindObject() const;
+    /// What a movie of this view needs to know of the simulation (issue #395):
+    /// the date and scale of the output on screen, the run's outputs, and the
+    /// SubFind object picked in a catalogue of the session to follow.
+    visivo::SimulationContext simulationContext() const;
     /// The dataset of another open table of the same snapshot and backend
     /// session holding the particles of Gadget @p type, empty when none is open.
     QString openParticleDatasetInSession(int type) const;

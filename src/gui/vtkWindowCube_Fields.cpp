@@ -182,12 +182,21 @@ void paintFieldBar(VolumeColorbar *bar, const std::function<void(double, double 
 }
 
 /// The range of \a f's opacity ramp, the same in the slice and the box: the
-/// typed Min and Max, else the field's own range over the volume (autoRampRange),
+/// typed Min and Max, else the field's own range over the volume (autoRampRange:
+/// its median to its 99.9th percentile),
 /// else \a fallbackLo..\a fallbackHi while the volume has not been read.
 std::array<double, 2> rampBounds(const SimField &f, double fallbackLo, double fallbackHi)
 {
     double lo = f.lo ? *f.lo : (f.rampRangeKnown ? f.rampRange[0] : fallbackLo);
     double hi = f.hi ? *f.hi : (f.rampRangeKnown ? f.rampRange[1] : fallbackHi);
+    // A typed Max below the automatic Min (the median): the typed end stands and
+    // the ramp starts lower, at the field's 1st percentile, or at its minimum.
+    if (!f.lo && f.hi && f.rampRangeKnown && !(hi > lo)) {
+        if (f.rampFloor < hi)
+            lo = f.rampFloor;
+        else if (f.dataRange[0] < hi)   // below even the 1st percentile: the data's floor
+            lo = f.dataRange[0];
+    }
     if (!(hi > lo))
         hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
     return { lo, hi };
@@ -917,6 +926,7 @@ void vtkWindowCube::applyFieldVolumeResult(const RemoteFieldVolumeResult &result
         f->defaultThreshold = std::isfinite(q) ? q : f->dataRange[0];
         // The ramp's own range, for the slice and the box alike.
         f->rampRange = vf::autoRampRange(sample, f->dataRange);
+        f->rampFloor = vf::autoRampFloor(sample, f->dataRange[0]);
         f->rampRangeKnown = true;
     }
     // The scale a field opens with, once: log for a positive field over three decades.
@@ -956,8 +966,17 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
         f.property->SetInterpolationTypeToLinear();
         f.property->ShadeOff();
         f.volume->SetProperty(f.property);
-        if (vtkVolumeProperty *main = this->volume->GetProperty())
-            f.property->SetScalarOpacityUnitDistance(main->GetScalarOpacityUnitDistance());
+    }
+    // The unit distance the opacity function is defined on: by value, the box's
+    // longest edge (the ramp is then the opacity of a ray across the box, so the
+    // box fades where the field is faint); else the window's own, as before.
+    if (f.byValue.on && f.volumeImage) {
+        double b[6];
+        f.volumeImage->GetBounds(b);
+        const double edge = std::max({ b[1] - b[0], b[3] - b[2], b[5] - b[4] });
+        f.property->SetScalarOpacityUnitDistance(vf::boxOpacityUnitDistance(edge));
+    } else if (vtkVolumeProperty *main = this->volume->GetProperty()) {
+        f.property->SetScalarOpacityUnitDistance(main->GetScalarOpacityUnitDistance());
     }
     double lo = f.lo.value_or(f.dataRange[0]);
     double hi = f.hi.value_or(f.dataRange[1]);
@@ -983,7 +1002,8 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
     std::vector<std::pair<double, double>> nodes;
     nodes.emplace_back(f.sentinel, 0.0);
     if (f.byValue.on) {
-        for (const auto &n : vf::rampNodes(f.byValue, rampLo, rampHi, f.threshold, f.dataRange[0])) {
+        for (const auto &n : vf::boxOpacityNodes(
+                     vf::rampNodes(f.byValue, rampLo, rampHi, f.threshold, f.dataRange[0]))) {
             if (n.first > f.sentinel)
                 nodes.push_back(n);
         }
@@ -998,6 +1018,8 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
         }
     }
     vf::scaleOpacityNodes(nodes, f.opacity);
+    if (f.byValue.on)
+        vf::zeroUncorrectedOpacity(nodes);   // the box-wide unit distance only corrects larger ones
     f.ramp->RemoveAllPoints();
     for (const auto &n : nodes)
         f.ramp->AddPoint(n.first, n.second);

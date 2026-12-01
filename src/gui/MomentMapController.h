@@ -127,6 +127,19 @@ public:
         m_noiseWhere = where;
     }
 
+    /// The brightness unit shown changed by @p factor (issue #582): a manual mask
+    /// threshold, in that unit, keeps its physical value.
+    /// The Moment Map Settings window, when it is open, follows: its threshold box
+    /// and the noise threshold it offers.
+    void rescaleThreshold(double factor)
+    {
+        m_noiseSigma *= factor;
+        if (m_currentConfig.maskEnabled && !m_currentConfig.thresholdAuto)
+            m_currentConfig.thresholdValue *= factor;
+        if (m_rescaleDialog)
+            m_rescaleDialog(factor);
+    }
+
     /// The spectral axis M1/M2 are computed on (issue #496: WCS > Spectral
     /// Axis), asked of the window each time a run starts. Without one: the
     /// file's own axis.
@@ -156,6 +169,11 @@ public slots:
 
 private:
     std::function<BackendSpectralChoice()> m_spectralChoice;
+    /// Set while the settings window is open: converts what it shows by a factor.
+    std::function<void(double)> m_rescaleDialog;
+    /// What the brightness unit shown multiplies the file's values by: the
+    /// threshold is kept in the file's unit between sessions (issue #582).
+    double displayScale() const;
     double m_noiseSigma{ 0.0 };   ///< 0: no estimate this session
     QString m_noiseWhere;
     void dispatch(const Config &config);   ///< async compute for a resolved Config (shared)

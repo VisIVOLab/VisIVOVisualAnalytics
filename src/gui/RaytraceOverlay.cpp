@@ -101,6 +101,66 @@ void paintBar(QPainter &p, const QRectF &target, const RaytraceOverlay &o)
     p.restore();
 }
 
+/// The text of the frame's stamp with a dark edge, so it reads over bright gas
+/// as over the dark of space.
+void paintOutlined(QPainter &p, const QPointF &baseline, const QString &text, const QFont &font)
+{
+    QPainterPath path;
+    path.addText(baseline, font, text);
+    p.setPen(QPen(QColor(0, 0, 0, 190), std::max(1.0, font.pixelSize() / 12.0), Qt::SolidLine,
+                  Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(path);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(245, 247, 250));
+    p.drawPath(path);
+}
+
+/// The title and the date at the top left, the scale bar at the bottom left,
+/// sized by the picture's height so a 4K frame reads as a 1080p one.
+void paintStamp(QPainter &p, const QRectF &target, const QJsonObject &camera,
+                const RaytraceOverlay &o)
+{
+    const stamp::FrameStamp &s = o.stamp;
+    const bool hasText = !s.title.isEmpty() || !s.date.isEmpty();
+    if (!hasText && !s.scaleBar)
+        return;
+    const double unit = std::max(8.0, target.height() / 36.0);
+    QFont font = o.font;
+    font.setPixelSize(static_cast<int>(std::lround(unit)));
+    font.setBold(true);
+    const double margin = unit * 0.9;
+    double y = target.top() + margin + unit;
+    for (const QString &line : { s.title, s.date }) {
+        if (line.isEmpty())
+            continue;
+        paintOutlined(p, QPointF(target.left() + margin, y), line, font);
+        y += unit * 1.35;
+    }
+    if (!s.scaleBar || !(s.kpcPerUnit > 0.0))
+        return;
+    const auto cam = framing::cameraFromJson(camera);
+    if (!cam)
+        return;
+    const stamp::ScaleBar bar = stamp::scaleBar(stamp::viewHeight(*cam), s.kpcPerUnit,
+                                                static_cast<int>(std::lround(target.height())));
+    if (!bar.valid)
+        return;
+    const double thickness = std::max(2.0, unit / 6.0);
+    const double left = target.left() + margin;
+    const double base = target.bottom() - margin - unit * 1.4;
+    // The bar with its two ends, and its length above it.
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 190));
+    p.drawRect(QRectF(left - thickness * 0.5, base - thickness * 1.5, bar.pixels + thickness,
+                      thickness * 4.0));
+    p.setBrush(QColor(245, 247, 250));
+    p.drawRect(QRectF(left, base, bar.pixels, thickness));
+    p.drawRect(QRectF(left, base - thickness, thickness, thickness * 3.0));
+    p.drawRect(QRectF(left + bar.pixels - thickness, base - thickness, thickness, thickness * 3.0));
+    paintOutlined(p, QPointF(left, base - unit * 0.4), bar.label, font);
+}
+
 } // namespace
 
 void paintRaytraceOverlay(QPainter &painter, const QRectF &target, const QJsonObject &camera,
@@ -114,6 +174,7 @@ void paintRaytraceOverlay(QPainter &painter, const QRectF &target, const QJsonOb
         paintBox(painter, target, camera, overlay);
     if (overlay.colourbar && overlay.hasBar && !overlay.barOutside)
         paintBar(painter, target, overlay);
+    paintStamp(painter, target, camera, overlay);
     painter.restore();
 }
 

@@ -2,12 +2,15 @@
 #include "ColourScaleStyle.h"
 
 #include "ColorMaps.h"
+#include "ContourLayer.h"
+#include "PvDisplay.h"
 #include "PvPathGeometry.h"
 #include "qcustomplot.h"
 #include "theme/VisivoTheme.h"
 
 #include <QDialogButtonBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
@@ -25,11 +28,19 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include <vtkFloatArray.h>
+#include <vtkImageData.h>
+#include <vtkLookupTable.h>
+#include <vtkNew.h>
+#include <vtkPointData.h>
+#include <vtkSmartPointer.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
 using namespace Qt::StringLiterals;
+namespace vc = visivo::contours;
 
 // ── Theme accessors ───────────────────────────────────────────────────────────
 // Use VisivoTheme tokens so the PV window shares the exact same surface ramp
@@ -43,12 +54,50 @@ QString tTitle()      { return QString::fromLatin1(VisivoTheme::kOnSurface()); }
 QString tKey()        { return QString::fromLatin1(VisivoTheme::kOnSurfaceVariant()); }
 QString tValue()      { return QString::fromLatin1(VisivoTheme::kOnSurface()); }
 QString tGroupTitle() { return QString::fromLatin1(VisivoTheme::kPrimary()); }
+
+/// A colour map of the registry as a QCustomPlot gradient, with the stretch's
+/// exponent (the maps' rule: the colour at t^exponent). The one place a
+/// registry map becomes a gradient, so the diagram and its bar cannot disagree.
+QCPColorGradient gradientOf(const QString &name, double exponent)
+{
+    vtkNew<vtkLookupTable> lut;
+    ColorMaps::SetColorMap(lut, name.toStdString());
+    std::vector<visivo::pvdisplay::Rgb> table;
+    const vtkIdType n = lut->GetNumberOfTableValues();
+    table.reserve(std::size_t(n));
+    for (vtkIdType i = 0; i < n; ++i) {
+        double rgba[4];
+        lut->GetTableValue(i, rgba);
+        table.push_back({ static_cast<unsigned char>(std::lround(255.0 * rgba[0])),
+                          static_cast<unsigned char>(std::lround(255.0 * rgba[1])),
+                          static_cast<unsigned char>(std::lround(255.0 * rgba[2])) });
+    }
+    QCPColorGradient gradient;
+    gradient.clearColorStops();
+    for (const auto &stop : visivo::pvdisplay::gradientStops(table, exponent))
+        gradient.setColorStopAt(stop.position,
+                                QColor(stop.colour[0], stop.colour[1], stop.colour[2]));
+    return gradient;
 }
+
+/// More segments than this are not drawn: a contour of noise, mostly.
+constexpr std::size_t kMaxContourSegments = 1'500'000;
+}
+
+/// What the contours of the diagram need on the VTK side: the shared layer,
+/// which is not on any renderer here, and the image it contours.
+struct PvDiagramWidget::ContourState
+{
+    ContourLayer layer;
+    vtkSmartPointer<vtkImageData> image;
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 
 PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     : QWidget(parent)
+    , m_colourMap(QString::fromStdString(ColorMaps::DefaultColorMap))
+    , m_contourState(std::make_unique<ContourState>())
     , plot(new QCustomPlot(this))
 {
     this->setAttribute(Qt::WA_DeleteOnClose);
@@ -220,6 +269,8 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     applyPlotTheme(true);
 }
 
+PvDiagramWidget::~PvDiagramWidget() = default;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // applyPlotTheme
 // ─────────────────────────────────────────────────────────────────────────────
@@ -283,18 +334,31 @@ void PvDiagramWidget::savePng()
     this->raise();
     this->activateWindow();
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
-    QFileDialog dlg(nullptr, u"Save PV Diagram as PNG"_s);
+    QFileDialog dlg(nullptr, u"Save PV Diagram as an image"_s);
     dlg.setAcceptMode(QFileDialog::AcceptSave);
     dlg.setFileMode(QFileDialog::AnyFile);
     dlg.setDefaultSuffix(u"png"_s);
-    dlg.setNameFilters({ u"PNG image (*.png)"_s, u"All files (*)"_s });
+    dlg.setNameFilters({ u"PNG image (*.png)"_s, u"PDF document (*.pdf)"_s, u"All files (*)"_s });
     dlg.selectFile(u"pv_diagram.png"_s);
+    QObject::connect(&dlg, &QFileDialog::filterSelected, &dlg, [&dlg](const QString &filter) {
+        const bool pdf = filter.contains(u"*.pdf"_s);
+        dlg.setDefaultSuffix(pdf ? u"pdf"_s : u"png"_s);
+        const QString file = QFileInfo(dlg.selectedFiles().value(0)).completeBaseName();
+        if (!file.isEmpty())
+            dlg.selectFile(file + (pdf ? u".pdf"_s : u".png"_s));
+    });
     dlg.setWindowModality(Qt::ApplicationModal);
     if (dlg.exec() != QDialog::Accepted) return;
     const QString path = dlg.selectedFiles().value(0);
     if (path.isEmpty())
         return;
-    this->plot->savePng(path, 0, 0, 2.0, 95, 300);
+    // The colour map, its bar and the contours are plottables of this plot, so
+    // either file shows what the window does. A vector PDF keeps the lines sharp.
+    if (path.endsWith(u".pdf"_s, Qt::CaseInsensitive))
+        this->plot->savePdf(path, 0, 0, QCP::epAllowCosmetic, u"VisIVO Visual Analytics"_s,
+                            this->titleElement ? this->titleElement->text() : u"PV Diagram"_s);
+    else
+        this->plot->savePng(path, 0, 0, 2.0, 95, 300);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -476,6 +540,11 @@ void PvDiagramWidget::setPvData(const QVector<double> &positions,
 
     this->colorMap->data()->setSize(nx, plotRows);
     this->colorMap->data()->setRange(QCPRange(xMin, xMax), QCPRange(yMin, yMax));
+    m_xLo = xMin;
+    m_xHi = xMax;
+    m_yLo = yMin;
+    m_yHi = yMax;
+    m_spatialUnit = info.spatialUnit;
 
     double minValue = std::numeric_limits<double>::infinity();
     double maxValue = -std::numeric_limits<double>::infinity();
@@ -515,7 +584,13 @@ void PvDiagramWidget::setPvData(const QVector<double> &positions,
     applyScale();
     if (this->colorScale)
         this->colorScale->axis()->setLabel(info.bunit);
+    // The levels are chosen when the set is first shown (setContoursVisible) and
+    // are the user's after that: they are kept across cuts.
+    m_bunit = info.bunit;
+    // The old cut's lines must not widen the axes of the new one.
+    clearContours();
     this->plot->rescaleAxes();
+    rebuildContours();
     // The numbered vertices of the path on the offset axis: a dashed line and
     // its number at each, as on the image.
     for (QCPAbstractItem *item : std::as_const(m_vertexItems))
@@ -643,21 +718,11 @@ void PvDiagramWidget::applyScale()
                     x, y, (log && std::isfinite(v)) ? std::max(v, m_logFloor) : v);
         }
     }
-    QCPColorGradient jet(QCPColorGradient::gpJet);   // color() is not const
-    QCPColorGradient gradient = jet;
-    if (LutScale::isResampled(m_scale)) {
-        // The maps' stretch (LutScale::build): a value at normalised t takes the
-        // colour the map holds at t^exponent. The bar keeps its linear axis, as
-        // the maps' does, and shows the stretched colours along it.
-        const double exp = LutScale::exponent(m_scale, 2.0);
-        constexpr int kStops = 64;
-        gradient.clearColorStops();
-        for (int i = 0; i <= kStops; ++i) {
-            const double t = static_cast<double>(i) / kStops;
-            gradient.setColorStopAt(t, QColor::fromRgb(jet.color(std::pow(t, exp),
-                                                                 QCPRange(0.0, 1.0))));
-        }
-    }
+    // The maps' stretch (LutScale::build): a value at normalised t takes the
+    // colour the map holds at t^exponent. The bar keeps its linear axis, as the
+    // maps' does, and shows the stretched colours along it.
+    const QCPColorGradient gradient = gradientOf(
+            m_colourMap, LutScale::isResampled(m_scale) ? LutScale::exponent(m_scale, 2.0) : 1.0);
     if (this->colorScale) {
         // The bar owns the map's scale type once they are linked.
         this->colorScale->setDataScaleType(log ? QCPAxis::stLogarithmic : QCPAxis::stLinear);
@@ -671,4 +736,179 @@ void PvDiagramWidget::applyScale()
     this->colorMap->setGradient(gradient);
     this->colorMap->setDataRange(log ? QCPRange(m_logFloor, m_dataMax)
                                      : QCPRange(m_dataMin, m_dataMax));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Colour map and contours (issue #581)
+// ─────────────────────────────────────────────────────────────────────────────
+
+bool PvDiagramWidget::setColourMap(const QString &name)
+{
+    const auto names = ColorMaps::GetColorMapNames();
+    if (std::find(names.cbegin(), names.cend(), name.toStdString()) == names.cend())
+        return false;
+    if (name == m_colourMap)
+        return true;
+    m_colourMap = name;
+    applyScale();
+    if (this->plot)
+        this->plot->replot();
+    return true;
+}
+
+void PvDiagramWidget::setContoursVisible(bool visible)
+{
+    if (visible && !m_contoursStarted) {
+        // The first time: the usual levels for these pixels, unless the user
+        // already typed some.
+        m_contoursStarted = true;
+        if (!m_contourSettingsSet && hasData()) {
+            m_contourSettings = visivo::pvdisplay::contourSettingsFor(m_cells, m_bunit, &m_contourNote);
+            m_contourSettingsSet = true;
+        }
+    }
+    if (visible == m_contoursOn)
+        return;
+    m_contoursOn = visible;
+    rebuildContours();
+}
+
+void PvDiagramWidget::deleteContours()
+{
+    m_contoursStarted = false;
+    m_contoursOn = false;
+    m_contourSettingsSet = false;
+    m_contourSettings = vc::Settings{};
+    m_contourNote.clear();
+    m_contourProblem.clear();
+    // A fresh engine: the old layer's input image and cached lines are released
+    // now, not when the next set is built or the diagram closes.
+    m_contourState = std::make_unique<ContourState>();
+    rebuildContours();
+}
+
+QString PvDiagramWidget::setContourSettings(const vc::Settings &settings)
+{
+    m_contourSettings = settings;
+    m_contourSettingsSet = true;
+    rebuildContours();
+    return m_contourProblem;
+}
+
+double PvDiagramWidget::contourNoise() const
+{
+    return visivo::pvdisplay::noiseOf(m_cells);
+}
+
+void PvDiagramWidget::clearContours()
+{
+    for (QCPCurve *curve : std::as_const(m_contourCurves))
+        this->plot->removePlottable(curve);
+    m_contourCurves.clear();
+}
+
+void PvDiagramWidget::syncContourLayer(vc::Settings *applied)
+{
+    vc::Settings settings = m_contourSettings;
+    // Levels in sigma need the noise: start from the diagram's own.
+    if (settings.levelMode == vc::LevelMode::Sigma && !(settings.sigma > 0.0)) {
+        settings.sigma = contourNoise();
+        m_contourSettings.sigma = settings.sigma;
+    }
+
+    // The diagram's pixels as an image, one pixel per cell, for the shared layer.
+    auto image = vtkSmartPointer<vtkImageData>::New();
+    image->SetDimensions(m_cellColumns, m_cellRows, 1);
+    image->SetSpacing(1.0, 1.0, 1.0);
+    image->SetOrigin(0.0, 0.0, 0.0);
+    vtkNew<vtkFloatArray> values;
+    values->SetName("pv");
+    values->SetNumberOfComponents(1);
+    values->SetNumberOfTuples(vtkIdType(m_cells.size()));
+    for (std::size_t i = 0; i < m_cells.size(); ++i)
+        values->SetValue(vtkIdType(i), static_cast<float>(m_cells[i]));
+    image->GetPointData()->SetScalars(values);
+
+    ContourLayer &layer = m_contourState->layer;
+    m_contourState->image = image;
+    layer.setInputData(image);
+    // A smoothing typed in arcsec is along the offset axis, when that is on the sky.
+    const bool onSky = m_spatialUnit.contains(u"arcsec"_s, Qt::CaseInsensitive);
+    const double arcsecPerPixel = onSky ? std::abs(m_xHi - m_xLo) / double(m_cellColumns - 1) : 0.0;
+    layer.setPixelScale(1.0, arcsecPerPixel);
+    m_contourProblem = layer.setSettings(settings);
+    if (applied)
+        *applied = settings;
+}
+
+ContourLayer *PvDiagramWidget::contourLayer()
+{
+    if (!m_contoursStarted || m_cellColumns < 2 || m_cellRows < 2)
+        return nullptr;
+    const QString problem = m_contourProblem;   // what the drawing said stays said
+    syncContourLayer();
+    m_contourProblem = problem;
+    return &m_contourState->layer;
+}
+
+bool PvDiagramWidget::ownsContourLayer(const ContourLayer *layer) const
+{
+    return layer && layer == &m_contourState->layer;
+}
+
+vtkImageData *PvDiagramWidget::contourImage() const
+{
+    return m_contourState->image;
+}
+
+void PvDiagramWidget::rebuildContours()
+{
+    clearContours();
+    m_contourProblem.clear();
+    if (!this->plot)
+        return;
+    if (!m_contoursOn || m_cellColumns < 2 || m_cellRows < 2) {
+        // A hidden set still says why its levels draw nothing.
+        if (m_contoursStarted && m_cellColumns >= 2 && m_cellRows >= 2)
+            syncContourLayer();
+        this->plot->replot();
+        return;
+    }
+    vc::Settings settings;
+    syncContourLayer(&settings);
+    ContourLayer &layer = m_contourState->layer;
+
+    bool tooMany = false;
+    vc::LineSource source = layer.lineSource(
+            [](double x, double y) { return std::array<double, 2>{ x, y }; },
+            kMaxContourSegments, &tooMany);
+    if (tooMany) {
+        const QString why = u"These contours have too many segments to draw: raise the lowest "
+                            u"level or smooth the diagram."_s;
+        m_contourProblem = m_contourProblem.isEmpty() ? why : m_contourProblem + u"\n"_s + why;
+        this->plot->replot();
+        return;
+    }
+    const auto paths = visivo::pvdisplay::contourPaths(
+            vc::joinLines(source), m_cellColumns, m_cellRows, m_xLo, m_xHi, m_yLo, m_yHi);
+    for (const auto &path : paths) {
+        auto *curve = new QCPCurve(this->plot->xAxis, this->plot->yAxis);
+        QVector<double> t, keys, vals;
+        t.reserve(int(path.points.size()));
+        keys.reserve(int(path.points.size()));
+        vals.reserve(int(path.points.size()));
+        for (std::size_t i = 0; i < path.points.size(); ++i) {
+            t.push_back(double(i));
+            keys.push_back(path.points[i][0]);
+            vals.push_back(path.points[i][1]);
+        }
+        curve->setData(t, keys, vals, /*alreadySorted=*/true);
+        QPen pen(QColor(path.colour), std::clamp(settings.lineWidth, 0.5, 20.0));
+        pen.setStyle(path.dashed ? Qt::DashLine : Qt::SolidLine);
+        curve->setPen(pen);
+        curve->setBrush(Qt::NoBrush);
+        curve->setSelectable(QCP::stNone);
+        m_contourCurves << curve;
+    }
+    this->plot->replot();
 }

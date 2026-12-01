@@ -12,7 +12,10 @@
 // tests/test_simulation_volume.cpp.
 
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QRegularExpression>
+#include <QVector>
 #include <QString>
 
 #include <QStringList>
@@ -238,6 +241,63 @@ inline UnitsResult parseUnitsResult(const QJsonObject &o)
     r.error = o.value(QStringLiteral("error")).toString();
     r.units = parsePhysicalUnits(o.value(QStringLiteral("physical_units")).toObject());
     return r;
+}
+
+// ── The brightness a map is shown in (issue #582) ───────────────────────────
+// A radio map is in the file's BUNIT; the viewer may show it as mJy/beam or
+// uJy/beam, K as mK, by one factor over the data on disk. The backend decides
+// what a unit can be shown in (POST /v1/units/brightness, parsed with astropy:
+// a unit it cannot read gets no offer) and which factor goes with it. The factor
+// rides on the dataset's display value scale (BackendClient::setDisplayValueScale),
+// the one the simulation units use, so a colour bar, readout, statistics,
+// region sums, contours and spectra follow it from the data they read.
+
+/// One unit a brightness can be shown in.
+struct BrightnessOption
+{
+    QString unit;     ///< as shown ("mJy/beam", "µJy/beam")
+    QString fits;     ///< as an exported BUNIT spells it ("uJy/beam"): ASCII
+    double scale{ 1.0 };   ///< value in the file × scale = value in `unit`
+};
+
+struct BrightnessOffers
+{
+    QString fileUnit;
+    QVector<BrightnessOption> options;   ///< the file's own first; empty: no conversion offered
+
+    bool offered() const { return options.size() > 1; }
+    /// The option whose unit (as shown or as a header spells it) is @p unit.
+    const BrightnessOption *find(const QString &unit) const
+    {
+        for (const BrightnessOption &o : options)
+            if (o.unit == unit || o.fits == unit)
+                return &o;
+        return nullptr;
+    }
+};
+
+inline BrightnessOffers parseBrightnessOffers(const QJsonObject &o)
+{
+    BrightnessOffers offers;
+    offers.fileUnit = o.value(QStringLiteral("file_unit")).toString();
+    for (const QJsonValue &v : o.value(QStringLiteral("options")).toArray()) {
+        const QJsonObject e = v.toObject();
+        BrightnessOption option;
+        option.unit = e.value(QStringLiteral("unit")).toString();
+        option.fits = e.value(QStringLiteral("fits")).toString();
+        option.scale = e.value(QStringLiteral("scale")).toDouble(1.0);
+        if (!option.unit.isEmpty() && option.scale > 0.0 && std::isfinite(option.scale))
+            offers.options.append(option);
+    }
+    return offers;
+}
+
+/// A unit from a FITS header or a backend product, read on screen: the micro
+/// sign a header cannot hold ("uJy/beam km/s") is written as one.
+inline QString prettyUnit(QString unit)
+{
+    static const QRegularExpression micro(QStringLiteral("(?<![A-Za-z])u(?=(Jy|K)(?![A-Za-z]))"));
+    return unit.replace(micro, QStringLiteral("µ"));
 }
 
 }   // namespace visivo::units

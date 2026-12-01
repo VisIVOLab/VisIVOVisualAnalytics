@@ -255,8 +255,20 @@ screen.
   local or remote. A positive cube spanning three or more decades opens in
   *Log*.
 - *Edit* (2-D pane active): the 2-D LUT editor. Both editors stay open while
-  you change channel. (The colour map editor as a panel under the view, which the
-  image viewer has, is not in the cube viewer yet.)
+  you change channel.
+- *Colour Map Panel* (*View* menu, or the *Colour map* button at the right of the
+  toolbar): the same editor as a panel under the panes, so no window covers the
+  data. It edits what the active pane shows, as you change it and with no
+  *Apply*: the 3-D volume when the 3-D view is active, the 2-D slice or the
+  moment map, or the colour map of a product pane. Click another pane and the
+  panel follows; its title names what it edits, and it is dimmed on a pane
+  with no colour map (a spectrum, an empty pane). A colour map or scale choice
+  applies at once, a Min or Max typed in applies when you leave the field, and a
+  line dragged on the histogram applies when you let go. *Close* or the toggle
+  hides it; *Open in window* puts the editor back in its own window. Once you
+  have opened the panel, the *Edit* and *Advanced…* buttons open the panel too,
+  until you use *Open in window*. The choice, and whether the panel was open, is
+  remembered, and is the same as in the image viewer.
 - *Scale* (*Linear*, *Log*, *Sqrt*) in *DISPLAY* of the 2-D Slice and of
   every product pane: moment, line-width and Faraday maps, and the PV
   diagram. The colour bar follows it. Each pane keeps its own; the product
@@ -400,23 +412,27 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
 
 ### Contours
 
-- *Show Contours* turns the tool on. It is available while the 2-D slice or a
-  2-D map (a moment, a channel map, a cropped map) is shown in a pane, and it
-  starts the contours of the pane you are working in: the map there, else the
-  slice. The slice's contours follow the channel on screen; this also holds for
+- *Show Contours* turns the tool on. It is available while the 2-D slice, a
+  2-D map (a moment, a channel map, a cropped map) or the PV diagram is shown in
+  a pane, and it starts the contours of the pane you are working in: the map or
+  the diagram there, else the slice. The slice's contours follow the channel on screen; this also holds for
   the slices of simulation cubes. Turning the tool off hides every set (they come
   back when it is turned on again).
 - Everything else is in *Inspector ▸ Parameters* while the tool is on, in the
-  same block as in the image viewer. The *Contours of* box lists the *2D Slice*
-  and every map a pane shows; it is hidden while there is only one source. Pick a
+  same block as in the image viewer. The *Contours of* box lists the *2D Slice*,
+  every map a pane shows and the *PV diagram*; it is hidden while there is only
+  one source. Pick a
   source and tick *Show contours* to start its contours (a map starts from 3, 5,
   10 and 20 σ of its own pixels, or logarithmic levels where σ says nothing, and
   the panel says so). Each source has its own set, with its own levels, colours
   and width, and the sets are drawn together: a map's on the pane that shows it
   and, when the map is on the slice's own pixel grid, on the 2-D slice too. A
   hidden set is listed as *(hidden)*, one whose map no pane shows as *(not on
-  screen)*; *Delete* (next to *Show contours*) removes that set alone, and a map taken out of
-  Session Data takes its contours with it.
+  screen)*; *Delete* (next to *Show contours*) removes that set alone, and a map
+  or a PV diagram taken out of Session Data takes its contours with it. The PV
+  diagram's contours are drawn on the diagram, along its offset and spectral
+  axes, and are in the PNG and PDF it saves; see
+  [Region, PV and noise](region-pv-noise.md).
 - The settings are levels by count, by n × σ of the noise (of the channel or map
   picked), logarithmic or a typed list; an optional Gaussian smoothing; one
   colour, a colour map or a colour per level; the line width; dashed negative
@@ -424,7 +440,8 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   with them in [Image viewer](image-viewer.md).
 - *Export Contours…* in that block saves the contours of the source picked as a
   DS9 region file or a table of vertices, in the sky frame of the window or in
-  cube pixels.
+  cube pixels. The PV diagram's contours have no sky: they are written in the
+  diagram's own pixels (the offset axis along x, the rows along y).
 
 ### Views
 
@@ -490,6 +507,44 @@ Spectra (probe, 3-D pick, region, stack) open in a pane; their controls are in
   unit that fits them, with three significant digits: milliarcseconds below
   1″ (an ALMA beam reads *22.8 mas × 18.4 mas*), arcseconds, then arcminutes
   above 60″.
+
+## Display units
+
+Pipelines write a velocity in m/s or km/s and a brightness in Jy/beam or
+mJy/beam. Two controls show a cube in the unit you want to compare in. Both
+only scale what is displayed; the file on disk is never changed.
+
+- *WCS ▸ Spectral Axis ▸ Unit*: m/s or km/s for a velocity axis, Hz, kHz, MHz
+  or GHz for a frequency axis. It sits beside the quantity (*As in the File*,
+  *Frequency*, *Radio Velocity*, *Optical Velocity*), so an m/s cube set to
+  km/s shows the same axis as a km/s cube. The slice header, the spectra,
+  the channel titles, the line overlay, moments 1 and 2 (km/s), moment 0
+  (the unit's velocity in the integral, for example Jy/beam km/s) and the PV
+  diagram follow it. The menu offers only the units of what the axis
+  measures; an axis that is neither a velocity nor a frequency has no *Unit*
+  entry. Choosing another quantity goes back to that quantity's own unit.
+- *Show as* in the Inspector (also *View ▸ Units*): for a Jy-family `BUNIT`
+  (`Jy/beam`, `mJy/beam`, `Jy/pixel`) Jy, mJy or µJy with what stands next to
+  the Jy kept, so `Jy/beam` is shown as `mJy/beam`; for kelvin, K or mK. The
+  colour bar, the cursor readout, the statistics, the region sums and fluxes,
+  the contour levels, the spectra, the 3-D cube's threshold and range and the
+  moment 0 (`mJy/beam km/s`) are in the unit shown, and values you typed (a
+  locked colour range, contour levels, the threshold) keep their physical
+  value when you switch. A mask threshold of a moment is typed in the unit
+  shown. The control is absent when the unit is unknown: what a unit can be
+  shown in is decided by the backend (astropy), and a unit it cannot read is
+  offered no conversion.
+
+*Export Sub-Cube as FITS…*, *Export Current Channel as 2-D FITS…*, the moment
+and PV exports are written in the unit shown, with the matching `BUNIT`
+(`uJy/beam` for µJy: a header card is ASCII), and a `HISTORY` line saying
+the values were multiplied. The choice belongs to the window; another cube
+window has its own.
+
+Still in the file's own unit whatever is shown: the Kinematic Lasso, the
+line-width map, polarimetry (Stokes planes, RM synthesis) and the 3-D view
+when it is drawn on the backend, which labels them with the file's unit.
+The image viewer does not have the control yet.
 
 Details: [Cube viewer: methods](../../technical/methods/cube-viewer.md),
 [Cube API](../../technical/backend-api/cube.md),

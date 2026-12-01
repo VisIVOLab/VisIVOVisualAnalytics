@@ -199,6 +199,19 @@ is the count shown by *View ▸ Diagnostics ▸ Count datasets*. Answers
 `{"valid": true, "error": "", "closed": true}`, or `closed: false` when the
 session has no such dataset (already closed or expired), which is not an error.
 
+### `POST /v1/units/brightness`
+
+What a brightness can be shown in (issue #582). Request: `bunit`, the file's own
+unit. Response: `valid`, `file_unit` and `options`, a list of `{unit, fits, scale}`: the
+file's unit first (scale 1), then the other prefixes of its Jy (Jy, mJy, `µJy`) or K (K, mK)
+with what stands next to it kept (`Jy/beam` offers `mJy/beam`, `Jy/beam km/s` offers
+`mJy/beam km/s`). `unit` is what a viewer prints, `fits` the ASCII a `BUNIT` card carries
+(`uJy/beam`) and `scale` what a value in the file is multiplied by to be shown in it. The
+unit is parsed with astropy (case-only spellings such as `JY/BEAM` are read); a unit it
+cannot parse, or one with neither Jy nor K, has an empty `options`: no conversion is
+offered. Nothing is stored and the data is never rewritten. The routes that take a
+`display_unit` (moments, PV, `save_subregion`, `save_channel_2d`) accept only one of these.
+
 ### `POST /v1/volumes/series`
 `{"dataset_id"}` of an open volume (issue #586): the outputs of the run it
 belongs to, for the cube window's timeline. Answers `valid`, `kind`, `paths`
@@ -1037,6 +1050,48 @@ Measured on the Trieste snapshot (133.8 M particles, 28.0 M stars, 2 625 black
 holes, 29 492 FoF groups, 8 cores): `catalogue` 0.2 s; an aperture of 30 kpc
 about the catalogue's centres for every group 12.5 s; about the stars'
 potential minimum 24 s; 100 groups 15 s.
+
+### `POST /v1/catalogue/box_population` and `POST /v1/tasks/box_population`
+
+The inputs of the galaxy stellar mass function and the black-hole luminosity
+function of a box (issue #602): the comoving volume of the snapshot's box, the
+evidence that it is a zoom-in, and the accretion rate of every black hole. The
+binning, the luminosity and the errors are the client's
+(`src/app/MassFunctions.h`): the rates travel unbinned so that the efficiency,
+the bin width and the volume can change without reading the snapshot again. The
+task route takes the same body and is polled and cancelled like the others
+(progress over the black-hole table, a stop between two chunks); a refused
+request still creates the task and its result says why (`valid: false`).
+
+```json
+{ "dataset_id": "...", "bh_dataset_id": "...", "mdot_field": "bh_mdot",
+  "max_rates": 5000000 }
+```
+
+- `dataset_id`: any open particle table of the snapshot (its header gives the
+  box). `bh_dataset_id` (type 5, the whole type, of the same snapshot) is left
+  out for the volume alone; `mdot_field` is its accretion-rate column (the
+  `BHMD` block, `bh_mdot`).
+- `volume`: `volume_mpc3` and `volume_mpc_h3` (comoving), `edge_mpc`,
+  `edge_mpc_h`, `hubble_param`, `redshift`, `cosmological`. The box is
+  `box_size` in the snapshot's length unit, comoving, cubed; Mpc divides by the
+  header's h when the lengths are stored in kpc/h, and `volume_mpc_h3` is
+  `volume_mpc3` times h cubed. `zoom_suspected` is true, with
+  `low_resolution_particles` (the counts), when the snapshot has particles of
+  type 2 or 3, the low-resolution dark matter of a zoom-in (a tracer type 3 in
+  a full box looks the same, and `notes` says so). A zoom-in's box volume is not
+  the volume its galaxies are counted in.
+- `black_holes`: `n_total`, `n_accreting`, `n_not_accreting`, `n_not_finite`,
+  `rates_msun_yr` (the accreting ones, Msun/yr: positive and finite) and the
+  column's `definition`. More than `max_rates` accreting black holes are refused.
+- The reader declares `bh_mdot` (and the legacy catalogue's `groupbhmdot`) in
+  Msun/yr: the code mass per code time, `UnitMass / (UnitLength / UnitVelocity)`
+  with the year of Gadget's `SEC_PER_YEAR`, the h of mass and time cancelling
+  (10.2273 Msun/yr per code unit for the Gadget defaults). The value is taken as
+  the accretion rate the code writes; it is not checked against a growth rate.
+
+Measured on the Trieste snapshot (2 625 black holes, 2 607 accreting, rates
+6e-26 to 19 Msun/yr, 1000 Mpc/h box, types 2 and 3 present): under a second.
 
 ---
 

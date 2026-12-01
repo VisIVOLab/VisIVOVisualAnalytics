@@ -6,6 +6,8 @@
 // colours. Drawn over the GPU view and onto the stills and movie frames the
 // backend renders, so what is saved is what was shown.
 
+#include "FrameStamp.h"
+
 #include <QFont>
 #include <QImage>
 #include <QJsonObject>
@@ -52,11 +54,15 @@ struct RaytraceOverlay
     /// The picture's size over the view's on screen: the bar keeps its size
     /// relative to the picture.
     double scale = 1.0;
+    /// A simulation movie's frame (#395): the title and the date of its output
+    /// at the top left, and a scale bar in physical kpc at the bottom left. Off
+    /// when empty (a still has none unless it asks for them).
+    stamp::FrameStamp stamp;
 };
 
 /// Draws ``overlay`` over ``target`` (a picture of the view through
 /// ``camera``, in the target's coordinates): the box's edges, and the colour
-/// bar at its right as the 3-D view draws its own.
+/// bar at its right as the 3-D view draws its own; and the frame's stamp.
 void paintRaytraceOverlay(QPainter &painter, const QRectF &target, const QJsonObject &camera,
                           const RaytraceOverlay &overlay);
 
