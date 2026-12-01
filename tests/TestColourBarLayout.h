@@ -19,4 +19,9 @@ private slots:
     void ticksAreFiveLabelledQuarters();
     void ticksFollowTheScale();
     void thresholdCaptionSaysWhenOutsideTheRange();
+    void slimBarKeepsTheStripAndThreeTicks();
+    void everyBarOfAGutterSpansTheImage();
+    void wideEnoughPaneKeepsTheFullBar();
+    void narrowPaneKeepsAxisLabelsAndSlimsTheBar();
+    void tooNarrowPaneHidesTheBar();
 };

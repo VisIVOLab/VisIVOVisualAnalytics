@@ -427,7 +427,7 @@ visivo::RaytraceOverlay ParticleGLView::overlay() const
     o.parallel = m_mode == Mode::Projected;
     o.title = m_tone.barTitle;
     o.note = m_tone.barNote;
-    o.font = font();   // the window's type, as the 3-D view's own bar
+    o.font = VolumeColorbar::barFont();   // the one bar font, on screen and in a file
     if (m_mode == Mode::Projected) {
         if (!m_stats)
             return o;

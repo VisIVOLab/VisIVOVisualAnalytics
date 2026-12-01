@@ -636,7 +636,7 @@ bool Pane2DView::cameraStateNormalized(double dataCenterXY[2], double &worldHeig
         return false;
     auto *image = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
     const double d = dpr();
-    const auto gutter = computeGutter(m_window, this->barRoom(), m_showWcsAxes, d, m_bottomReserve);
+    const auto gutter = this->gutter();
     const auto data = CubeGeom::dataAreaFor(size, image, gutter);
     return CubeGeom::readNormalizedCamera(m_renderer, data, dataCenterXY, worldHeight);
 }
@@ -650,7 +650,7 @@ bool Pane2DView::viewFrame(int size[2], CubeGeom::ImageRect &area) const
         return false;
     auto *image = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
     area = CubeGeom::dataAreaFor(rs, image,
-                                 computeGutter(m_window, this->barRoom(), m_showWcsAxes, dpr(), m_bottomReserve));
+                                 this->gutter());
     size[0] = rs[0];
     size[1] = rs[1];
     return area.valid;
@@ -669,7 +669,7 @@ void Pane2DView::setCameraStateNormalized(const double dataCenterXY[2], double w
         return;
     auto *image = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
     const double d = dpr();
-    const auto gutter = computeGutter(m_window, this->barRoom(), m_showWcsAxes, d, m_bottomReserve);
+    const auto gutter = this->gutter();
     const auto data = CubeGeom::dataAreaFor(size, image, gutter);
     double focalXY[2] = { 0., 0. }, parScale = 0.;
     if (!CubeGeom::normalizedToFocalScale(size, data, dataCenterXY, worldHeight, focalXY, parScale))
@@ -733,7 +733,25 @@ int Pane2DView::barRoom() const
     if (!m_bar || !m_widget)
         return 0;
     m_bar->ensureCurrent();   // never a stale width: the labels follow the range
-    return ColourBarColumn::widthNeeded(m_widget);
+    return ColourBarColumn::roomIfFull(m_widget);
+}
+
+CubeGeom::ImageGutter Pane2DView::gutter() const
+{
+    const double d = dpr();
+    CubeGeom::ImageGutter g = computeGutter(m_window, this->barRoom(), m_showWcsAxes, d, m_bottomReserve);
+    // A pane too narrow for its bars: the Y axis labels keep their room, the bars
+    // go slim, and only when even that does not fit do they give way (#682).
+    const int *size = m_window ? m_window->GetSize() : nullptr;
+    if (m_widget && size && size[0] > 0) {
+        const double axisWanted = m_showWcsAxes ? CubeGeom::ImageGutter{}.left : 12.;
+        const auto fit = ColourBarColumn::fitToPane(m_widget, size[0] / d, axisWanted, g.right / d);
+        if (fit.override) {
+            g.left = fit.left * d;
+            g.right = fit.right * d;
+        }
+    }
+    return g;
 }
 
 void Pane2DView::fit(bool force)
@@ -747,7 +765,7 @@ void Pane2DView::fit(bool force)
     // The gutter (hence the data-area size) depends on the LUT range via the measured
     // colorbar column, so a range change must re-fit even at the same viewport (§3.0b).
     const double d = dpr();
-    const auto gutter = computeGutter(m_window, this->barRoom(), m_showWcsAxes, d, m_bottomReserve);
+    const auto gutter = this->gutter();
     const std::array<int, 2> viewport = { size[0], size[1] };
     if (!force && viewport == m_fitSize && gutter.right == m_fitRight
         && gutter.bottom == m_fitBottom)
@@ -758,7 +776,6 @@ void Pane2DView::fit(bool force)
     const bool didFit = CubeGeom::fitImageInGutter(m_renderer, image, gutter, &dataArea);
     if (didFit) {
         ColourBarColumn::setSpanOnAll(m_widget, CubeGeom::colourbarSpan(size, dataArea, d));
-        ColourBarColumn::fitToGutter(m_widget, gutter.right / d);
         m_fitSize = viewport;
         m_fitRight = gutter.right;
         m_fitBottom = gutter.bottom;
@@ -831,7 +848,7 @@ void Pane2DView::updateWcsOverlay()
     m_overlayCameraMTime = camMTime;
 
     const double d = dpr();
-    const auto gutter = computeGutter(m_window, this->barRoom(), m_showWcsAxes, d, m_bottomReserve);
+    const auto gutter = this->gutter();
     // The axes run along the image as it is on screen, the same frame as the cube
     // and image viewers (CubeGeom::axisFrameFor), at the CURRENT viewport size (§2.7).
     const auto frame = CubeGeom::axisFrameFor(size, m_renderer->GetActiveCamera(), imageData,

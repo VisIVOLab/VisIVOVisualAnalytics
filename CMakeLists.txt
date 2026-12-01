@@ -550,7 +550,8 @@ set(PROJECT_SOURCES
         src/app/ParticleLayers.h
         src/gui/ColourBarTicks.h
         src/gui/ColourBarLayout.h
-        src/gui/ColourScaleStyle.h
+        src/gui/PlotColourBar.cpp
+        src/gui/PlotColourBar.h
         src/gui/ColourBarColumn.cpp
         src/gui/ColourBarColumn.h
         src/gui/LutColourBar.cpp

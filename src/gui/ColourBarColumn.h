@@ -7,6 +7,7 @@
 
 #include <optional>
 
+#include "ColourBarLayout.h"
 #include "VolumeColorbar.h"
 
 class QPainter;
@@ -50,12 +51,33 @@ public:
     /// furthest reach from the right edge, the gap to the data and the margin; 0
     /// with none. A column is `host` itself; a 2-D view keeps this much gutter.
     static int widthNeeded(const QWidget *host);
-    /// Stops drawing the bars of `host` that do not fit in a gutter of
-    /// `gutterPx` (logical pixels): a bar is never drawn over the data.
-    static void fitToGutter(QWidget *host, double gutterPx);
+    /// The width the bars shown on a 2-D `host` take in their full form, whatever
+    /// form they are in now (a narrow pane may have made them slim); 0 with none.
+    static int roomIfFull(const QWidget *host);
+    /// What fitToPane decided for a 2-D pane.
+    struct PaneFit
+    {
+        visivo::colourbar::BarFit fit = visivo::colourbar::BarFit::Full;
+        /// The pane's gutter is to be replaced by `left` and `right` (logical
+        /// pixels): the standard gutter would have squeezed the bars.
+        bool override = false;
+        double left = 0.0;
+        double right = 0.0;
+    };
+    /// Fits the bars of `host`, a pane `paneWidth` wide whose standard gutter is
+    /// `standardRight` for the bars, to its width (logical pixels): the full bars
+    /// when they fit, else (the Y axis labels having their room first, see
+    /// colourbar::planPaneGutter) slim ones, else none, with a hint in the pane's
+    /// corner. A bar is never drawn over the data. `axisWanted` is the axis
+    /// column the pane would like.
+    static PaneFit fitToPane(QWidget *host, double paneWidth, double axisWanted,
+                             double standardRight);
     /// Levels every VolumeColorbar on `host` with `span` (top, height); none
-    /// puts them back to their default.
+    /// puts them back to their default. The host keeps the span, so a bar made
+    /// afterwards (a field added to the pane) is as tall as the others.
     static void setSpanOnAll(QWidget *host, std::optional<QPair<int, int>> span);
+    /// The span set by setSpanOnAll on `host`, none if it has none.
+    static std::optional<QPair<int, int>> spanOf(const QWidget *host);
 
     /// The bars of a strip as they are now, to draw them elsewhere: a saved
     /// picture and the frames of a movie carry the same strip (#682).
@@ -64,6 +86,9 @@ public:
         QVector<QPair<VolumeColorbar::Look, int>> bars;   ///< (look, offset from the right)
         int width = 0;                                    ///< the strip's width, 0 for none
         QColor background;
+        /// Where the bars sit vertically (top, height) when they are levelled with
+        /// the data; none for the default.
+        std::optional<QPair<int, int>> span;
     };
     Snapshot snapshot() const;
     /// Paints `snapshot` as the strip of size `strip` (logical pixels); the

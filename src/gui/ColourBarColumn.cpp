@@ -6,7 +6,9 @@
 #include <QChildEvent>
 #include <QFontInfo>
 #include <QFontMetrics>
+#include <QBoxLayout>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLayout>
 #include <QPainter>
 #include <QSplitter>
@@ -34,8 +36,15 @@ ColourBarColumn *ColourBarColumn::wrap(QWidget *content)
         splitter->insertWidget(index, host);
         splitter->setSizes(sizes);
     } else if (parent && parent->layout()) {
+        // The host keeps the content's share of the box layout it replaces it in.
+        auto *box = qobject_cast<QBoxLayout *>(parent->layout());
+        const int index = box ? box->indexOf(content) : -1;
+        const int stretch = index >= 0 ? box->stretch(index) : 0;
         parent->layout()->replaceWidget(content, host);
+        if (box && stretch > 0)
+            box->setStretchFactor(host, stretch);
     }
+    host->setSizePolicy(content->sizePolicy());
     auto *row = new QHBoxLayout(host);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(0);
@@ -94,22 +103,138 @@ int ColourBarColumn::widthNeeded(const QWidget *host)
             continue;
         reach = std::max(reach, (bar ? bar->rightOffset() : 0) + w->width());
     }
-    return reach > 0 ? visivo::colourbar::kDataGap + reach + visivo::colourbar::kColumnMargin : 0;
+    if (reach == 0)
+        return 0;
+    // A slim bar (a narrow pane) keeps tighter gaps.
+    bool slim = false;
+    for (QObject *child : host->children())
+        if (const auto *bar = qobject_cast<VolumeColorbar *>(child))
+            slim = slim || (!bar->isHidden() && bar->look().slim);
+    return slim ? visivo::colourbar::kSlimGap + reach + visivo::colourbar::kSlimMargin
+                : visivo::colourbar::kDataGap + reach + visivo::colourbar::kColumnMargin;
 }
 
-void ColourBarColumn::fitToGutter(QWidget *host, double gutterPx)
+namespace {
+
+constexpr const char *kSpanProperty = "colourBarSpan";
+constexpr const char *kHintName = "colourBarHint";
+
+/// The small note in a pane's top right corner when its bars gave way.
+void showHiddenHint(QWidget *host, bool show)
 {
-    const bool cramped = widthNeeded(host) > gutterPx + 1.0;
-    for (QObject *child : host->children())
-        if (auto *bar = qobject_cast<VolumeColorbar *>(child))
-            bar->setCramped(cramped);
+    QLabel *hint = host->findChild<QLabel *>(QLatin1String(kHintName), Qt::FindDirectChildrenOnly);
+    if (!show) {
+        if (hint)
+            hint->hide();
+        return;
+    }
+    if (!hint) {
+        hint = new QLabel(visivo::colourbar::hiddenBarHint(), host);
+        hint->setObjectName(QLatin1String(kHintName));
+        hint->setAttribute(Qt::WA_TransparentForMouseEvents);
+        QFont font = VolumeColorbar::barFont();
+        font.setPixelSize(11);
+        hint->setFont(font);
+        hint->setStyleSheet(QStringLiteral(
+                "QLabel { color: rgb(235,235,235); background: rgba(0,0,0,150);"
+                " padding: 1px 5px; border-radius: 3px; font-size: 11px; }"));
+    }
+    hint->adjustSize();
+    // Within the pane even when it is narrower than the sentence.
+    hint->move(std::max(2, host->width() - hint->width() - 4), 4);
+    hint->show();
+    hint->raise();
+}
+
+}   // namespace
+
+int ColourBarColumn::roomIfFull(const QWidget *host)
+{
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    QVector<int> widths;
+    for (QObject *child : host->children()) {
+        const auto *bar = qobject_cast<VolumeColorbar *>(child);
+        if (!bar || bar->isHidden() || bar->look().colours.isEmpty())
+            continue;
+        VolumeColorbar::Look look = bar->look();
+        look.slim = false;
+        widths << VolumeColorbar::widthFor(fm, look);
+    }
+    return visivo::colourbar::columnWidth(widths);
+}
+
+ColourBarColumn::PaneFit ColourBarColumn::fitToPane(QWidget *host, double paneWidth,
+                                                    double axisWanted, double standardRight)
+{
+    using visivo::colourbar::BarFit;
+    // The bars standing in the gutter, nearest the data last as they stack.
+    QList<VolumeColorbar *> bars;
+    for (QObject *child : host->children()) {
+        auto *bar = qobject_cast<VolumeColorbar *>(child);
+        if (bar && !bar->isHidden() && !bar->look().colours.isEmpty())
+            bars << bar;
+    }
+    std::sort(bars.begin(), bars.end(), [](const VolumeColorbar *a, const VolumeColorbar *b) {
+        return a->rightOffset() != b->rightOffset() ? a->rightOffset() < b->rightOffset()
+                                                    : a->serial() < b->serial();
+    });
+    PaneFit out;
+    if (bars.isEmpty()) {
+        showHiddenHint(host, false);
+        return out;
+    }
+    // What each form of the bars takes, measured without changing them.
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    QVector<int> fullWidths, slimWidths;
+    for (const VolumeColorbar *bar : bars) {
+        VolumeColorbar::Look look = bar->look();
+        look.slim = false;
+        fullWidths << VolumeColorbar::widthFor(fm, look);
+        look.slim = true;
+        slimWidths << VolumeColorbar::widthFor(fm, look);
+    }
+    const double fullRoom = visivo::colourbar::columnWidth(fullWidths);
+    const double slimRoom = visivo::colourbar::slimColumnWidth(slimWidths);
+    if (standardRight >= fullRoom - 1.0) {
+        out.fit = BarFit::Full;
+    } else {
+        const visivo::colourbar::PaneGutter plan =
+                visivo::colourbar::planPaneGutter(paneWidth, axisWanted, fullRoom, slimRoom);
+        out.fit = plan.fit;
+        out.override = true;
+        out.left = plan.left;
+        out.right = plan.right;
+    }
+    // Apply: the form, the stack at that form's widths, and the hint.
+    const bool slim = out.fit == BarFit::Slim;
+    const QVector<int> &widths = slim ? slimWidths : fullWidths;
+    int offset = 0;
+    for (int i = 0; i < bars.size(); ++i) {
+        bars[i]->setSlim(slim);
+        bars[i]->setCramped(out.fit == BarFit::Hidden);
+        bars[i]->setRightOffset(offset);
+        offset += widths[i] + visivo::colourbar::kBarGap;
+    }
+    showHiddenHint(host, out.fit == BarFit::Hidden);
+    return out;
 }
 
 void ColourBarColumn::setSpanOnAll(QWidget *host, std::optional<QPair<int, int>> span)
 {
+    host->setProperty(kSpanProperty,
+                      span ? QVariant(QPoint(span->first, span->second)) : QVariant());
     for (QObject *child : host->children())
         if (auto *bar = qobject_cast<VolumeColorbar *>(child))
             bar->setVerticalSpan(span);
+}
+
+std::optional<QPair<int, int>> ColourBarColumn::spanOf(const QWidget *host)
+{
+    const QVariant v = host ? host->property(kSpanProperty) : QVariant();
+    if (!v.isValid())
+        return std::nullopt;
+    const QPoint p = v.toPoint();
+    return QPair<int, int>(p.x(), p.y());
 }
 
 ColourBarColumn::Snapshot ColourBarColumn::snapshot() const
@@ -117,6 +242,7 @@ ColourBarColumn::Snapshot ColourBarColumn::snapshot() const
     Snapshot s;
     s.width = m_width;
     s.background = m_background;
+    s.span = spanOf(this);
     for (QObject *child : children()) {
         const auto *bar = qobject_cast<VolumeColorbar *>(child);
         if (bar && !bar->isHidden() && !bar->look().colours.isEmpty())
@@ -135,7 +261,7 @@ void ColourBarColumn::paint(QPainter &painter, const QSize &strip, const Snapsho
     const QFontMetrics fm(font);
     for (const auto &[look, offset] : snapshot.bars)
         VolumeColorbar::paint(painter,
-                              VolumeColorbar::placement(strip, fm, look, offset), fm, look);
+                              VolumeColorbar::placement(strip, fm, look, offset, snapshot.span), fm, look);
     painter.restore();
 }
 

@@ -323,7 +323,7 @@ visivo::RaytraceOverlay RaytraceViewport::overlay() const
     o.box = m_showBox;
     o.colourbar = m_showBar;
     o.barOutside = true;   // in the strip beside the view (#682)
-    o.font = m_gl->font();
+    o.font = VolumeColorbar::barFont();   // the one bar font, on screen and in a file
     return o;
 }
 

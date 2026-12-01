@@ -27,13 +27,17 @@ VolumeColorbar::VolumeColorbar(QWidget *parent)
     m_serial = ++made;
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_TranslucentBackground);
-    setFont(barFont());
+    setFont(barFont());   // for a style sheet that leaves it alone; drawing uses barFont() itself
 }
 
 QFont VolumeColorbar::barFont()
 {
-    QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    f.setPointSizeF(10.0);
+    // The application's own face (Lato, bundled) at the size its style sheet gives
+    // the views' text; a pixel size, so a picture saved at another scale draws the
+    // same letters the screen does.
+    QFont f(QStringLiteral("Lato"));
+    f.setStyleHint(QFont::SansSerif);
+    f.setPixelSize(13);
     return f;
 }
 
@@ -58,7 +62,9 @@ void VolumeColorbar::attachTo(QWidget *host)
 
 void VolumeColorbar::setLook(const Look &look)
 {
+    const bool slim = m_look.slim;   // the pane's decision (fitToPane), not the source's
     m_look = look;
+    m_look.slim = slim;
     reposition();   // the width follows the longest label
     update();
 }
@@ -141,6 +147,11 @@ void VolumeColorbar::setRightOffset(int pixels)
 int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
 {
     int labels = 0;
+    if (look.slim) {
+        for (const int i : visivo::colourbar::slimTickIndices(look.ticks.size()))
+            labels = std::max(labels, fm.horizontalAdvance(look.ticks[i].second));
+        return visivo::colourbar::slimBarWidth(labels);
+    }
     for (const auto &tick : look.ticks)
         labels = std::max(labels, fm.horizontalAdvance(tick.second));
     return visivo::colourbar::barWidth(
@@ -155,15 +166,18 @@ QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const
                                 int rightOffset, std::optional<QPair<int, int>> span)
 {
     const int w = widthFor(fm, look);
-    if (span)
-        return { host.width() - w - kMargin - rightOffset, span->first, w,
-                 std::max(0, span->second) };
-    // From 10 % to 90 % of the view's height, as the former VBT viewer's bar
-    // (vtkScalarBarActor at y 0.1, height 0.8), clear of the header controls.
-    const int top = std::max(kTop, host.height() / 10);
-    const int bottom = std::max(top + 120, host.height() * 9 / 10);
-    const int h = std::min(bottom, host.height() - kMargin) - top;
-    return { host.width() - w - kMargin - rightOffset, top, w, std::max(0, h) };
+    const int margin = look.slim ? visivo::colourbar::kSlimMargin : kMargin;
+    const auto [top, height] = visivo::colourbar::verticalExtent(host.height(), span, kTop);
+    return { host.width() - w - margin - rightOffset, top, w, height };
+}
+
+void VolumeColorbar::setSlim(bool slim)
+{
+    if (slim == m_look.slim)
+        return;
+    m_look.slim = slim;
+    reposition();
+    update();
 }
 
 void VolumeColorbar::setCramped(bool cramped)
@@ -187,7 +201,12 @@ void VolumeColorbar::reposition()
     QWidget *p = parentWidget();
     if (!p)
         return;
-    setGeometry(placement(p->size(), QFontMetrics(font()), m_look, m_rightOffset, m_span));
+    // A bar made after the host's gutter was levelled (a field added later) takes
+    // the span the host holds, so every bar in the gutter is as tall as the image.
+    std::optional<QPair<int, int>> span = m_span;
+    if (!span)
+        span = ColourBarColumn::spanOf(p);
+    setGeometry(placement(p->size(), QFontMetrics(barFont()), m_look, m_rightOffset, span));
     raise();   // above the render surface
     // In a column the strip is as wide as its bars.
     if (auto *column = qobject_cast<ColourBarColumn *>(p))
@@ -199,7 +218,8 @@ void VolumeColorbar::paintEvent(QPaintEvent *)
     if (m_cramped)
         return;
     QPainter painter(this);
-    paint(painter, rect(), QFontMetrics(font()), m_look);
+    painter.setFont(barFont());
+    paint(painter, rect(), QFontMetrics(barFont(), painter.device()), m_look);
 }
 
 void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetrics &fm,
@@ -236,9 +256,15 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
         painter.drawLine(a, b);
     };
 
-    const int titleHeight = (look.title.isEmpty() ? 0 : fm.height() + 4)
-            + (look.note.isEmpty() ? 0 : fm.height() + 2);
-    const int captionHeight = look.thresholdCaption.isEmpty() ? 0 : fm.height() + 4;
+    // The slim bar keeps the strip and three ticks only.
+    const bool slim = look.slim;
+    const int kPad = slim ? visivo::colourbar::kSlimPad : ::kPad;
+    const QString title = slim ? QString() : look.title;
+    const QString note = slim ? QString() : look.note;
+    const QString caption = slim ? QString() : look.thresholdCaption;
+    const int titleHeight = (title.isEmpty() ? 0 : fm.height() + 4)
+            + (note.isEmpty() ? 0 : fm.height() + 2);
+    const int captionHeight = caption.isEmpty() ? 0 : fm.height() + 4;
     const int top = kPad + titleHeight + fm.ascent() / 2;
     const int bottom = height - kPad - captionHeight - fm.ascent() / 2;
     const int span = std::max(1, bottom - top);
@@ -260,14 +286,21 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     painter.setPen(QColor(255, 255, 255, 160));
     painter.drawRect(kPad, top, kSwatchWidth, span);
 
-    if (!look.title.isEmpty())
-        label(kPad, kPad + fm.ascent(), look.title);
-    if (!look.note.isEmpty())
-        label(kPad, kPad + fm.ascent() + (look.title.isEmpty() ? 0 : fm.height() + 2), look.note);
-    if (!look.thresholdCaption.isEmpty())
-        label(kPad, height - kPad - fm.descent(), look.thresholdCaption);
+    if (!title.isEmpty())
+        label(kPad, kPad + fm.ascent(), title);
+    if (!note.isEmpty())
+        label(kPad, kPad + fm.ascent() + (title.isEmpty() ? 0 : fm.height() + 2), note);
+    if (!caption.isEmpty())
+        label(kPad, height - kPad - fm.descent(), caption);
     const int tickX = kPad + kSwatchWidth;
-    for (const auto &[position, text] : look.ticks) {
+    QVector<int> shown;
+    if (slim)
+        shown = visivo::colourbar::slimTickIndices(look.ticks.size());
+    else
+        for (int i = 0; i < look.ticks.size(); ++i)
+            shown << i;
+    for (const int i : shown) {
+        const auto &[position, text] = look.ticks[i];
         const int y = yAt(position);
         haloLine(QPointF(tickX, y), QPointF(tickX + kTickLength, y), textColour, 1.0);
         label(tickX + kTickLength + 4, y + fm.ascent() / 2 - 1, text);

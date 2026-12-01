@@ -100,3 +100,72 @@ void TestColourBarLayout::thresholdCaptionSaysWhenOutsideTheRange()
     QCOMPARE(cb::thresholdCaption(-2.0, 0.0, 1.0), u"threshold -2 < Min"_s);
     QCOMPARE(cb::thresholdCaption(3.0, 0.0, 1.0), u"threshold 3 > Max"_s);
 }
+
+void TestColourBarLayout::slimBarKeepsTheStripAndThreeTicks()
+{
+    // No title, note or caption: the strip, its ticks and a little padding.
+    QCOMPARE(cb::slimBarWidth(50),
+             cb::kSlimPad + cb::kSwatchWidth + cb::kTickLength + 4 + 50 + cb::kSlimPad);
+    QVERIFY(cb::slimBarWidth(50) < cb::barWidth(50, 20, 0, 0, 120));
+    QCOMPARE(cb::slimColumnWidth({}), 0);
+    QCOMPARE(cb::slimColumnWidth({ 80 }), cb::kSlimGap + 80 + cb::kSlimMargin);
+    QVERIFY(cb::slimColumnWidth({ 80 }) < cb::columnWidth({ 80 }));
+    // Five ticks keep the two ends and the middle; fewer are kept as they are.
+    QCOMPARE(cb::slimTickIndices(5), QVector<int>({ 0, 2, 4 }));
+    QCOMPARE(cb::slimTickIndices(2), QVector<int>({ 0, 1 }));
+    QCOMPARE(cb::slimTickIndices(0), QVector<int>());
+}
+
+void TestColourBarLayout::everyBarOfAGutterSpansTheImage()
+{
+    // A span given to a bar is its extent, exactly, whatever the host's height or
+    // the bar's own text: two bars given the image's span coincide (issue #682).
+    const std::optional<QPair<int, int>> image = QPair<int, int>(224, 573);
+    for (const int host : { 400, 810, 1200 }) {
+        const auto first = cb::verticalExtent(host, image);
+        const auto second = cb::verticalExtent(host, image);
+        QVERIFY(first.first == 224 && first.second == 573);
+        QVERIFY(second == first);
+    }
+    // A negative height is none at all.
+    const std::optional<QPair<int, int>> negative = QPair<int, int>(10, -5);
+    QCOMPARE(cb::verticalExtent(500, negative).second, 0);
+    // Without a span: 10 % to 90 % of the host, clear of the header controls.
+    const auto plain = cb::verticalExtent(1000, std::nullopt);
+    QCOMPARE(plain.first, 100);
+    QCOMPARE(plain.first + plain.second, 900);
+    QVERIFY(cb::verticalExtent(300, std::nullopt).first >= 44);
+}
+
+void TestColourBarLayout::wideEnoughPaneKeepsTheFullBar()
+{
+    const auto plan = cb::planPaneGutter(500.0, 136.0, 112.0, 93.0);
+    QCOMPARE(plan.fit, cb::BarFit::Full);
+    QCOMPARE(plan.right, 112.0);
+    QVERIFY(plan.left >= cb::kAxisMinPx && plan.left <= 136.0);
+}
+
+void TestColourBarLayout::narrowPaneKeepsAxisLabelsAndSlimsTheBar()
+{
+    // 2 panes beside the Inspector: a slice 255 px wide (the case found in #693).
+    const auto plan = cb::planPaneGutter(255.0, 136.0, 112.0, 93.0);
+    QCOMPARE(plan.fit, cb::BarFit::Slim);
+    QCOMPARE(plan.right, 93.0);
+    // The axis labels are reserved first: never under what they need.
+    QVERIFY(plan.left >= cb::kAxisMinPx);
+    // The picture keeps its room.
+    QVERIFY(255.0 - plan.left - plan.right >= cb::kMinDataPx);
+}
+
+void TestColourBarLayout::tooNarrowPaneHidesTheBar()
+{
+    const auto plan = cb::planPaneGutter(200.0, 136.0, 112.0, 93.0);
+    QCOMPARE(plan.fit, cb::BarFit::Hidden);
+    QVERIFY(plan.left >= cb::kAxisMinPx);
+    QVERIFY(200.0 - plan.left - plan.right >= cb::kMinDataPx);
+    QCOMPARE(cb::hiddenBarHint(), u"colour bar hidden: pane too narrow"_s);
+    // Axes hidden (a thin 12 px column): the bar still fits at this width.
+    const auto bare = cb::planPaneGutter(255.0, 12.0, 112.0, 93.0);
+    QCOMPARE(bare.fit, cb::BarFit::Full);
+    QCOMPARE(bare.left, 12.0);
+}

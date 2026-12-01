@@ -1,5 +1,5 @@
 #include "ChannelMapsWindow.h"
-#include "ColourScaleStyle.h"
+#include "PlotColourBar.h"
 #include "ChannelMapsLayout.h"
 #include "WindowCloseShortcut.h"
 
@@ -541,19 +541,8 @@ void ChannelMapsWindow::showEnlargedCell(int cellIdx, int absChannel,
             colorMap->data()->setCell(x, y, srcMap->data()->cell(x, y));
     colorMap->setInterpolate(false);
 
-    // Color scale (bar on the right) — link BEFORE setting the gradient,
-    // because setColorScale() synchronises the scale's own (default)
-    // gradient into the color map, overwriting any previously set one.
-    auto *colorScale = new QCPColorScale(plot);
-    plot->plotLayout()->addElement(1, 1, colorScale);
-    colorScale->setType(QCPAxis::atRight);
-    colorMap->setColorScale(colorScale);
-    visivo::styleColourScale(colorScale, QString());
-    colorScale->axis()->setTickLabelColor(lbl);
-    colorScale->axis()->setLabelColor(lbl);
-
-    // Now set data range + gradient — AFTER the color scale link so the
-    // gradient propagates to both the map and the scale bar correctly.
+    // The colour bar is the one bar of every viewer, in a strip beside the plot
+    // (made below, once the plot stands in the dialog's layout).
     colorMap->setDataRange(QCPRange(rangeMin, rangeMax));
     colorMap->setGradient(gradient);
 
@@ -563,6 +552,9 @@ void ChannelMapsWindow::showEnlargedCell(int cellIdx, int absChannel,
     plot->replot();
 
     root->addWidget(plot);
+    auto *bar = new PlotColourBar(plot);
+    bar->setBackground(bg);
+    bar->follow(colorMap);
     dlg->show();
 }
 

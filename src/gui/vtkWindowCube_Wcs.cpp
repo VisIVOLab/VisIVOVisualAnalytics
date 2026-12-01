@@ -815,13 +815,25 @@ CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
                              : static_cast<QWidget *>(this->m_vtkMoment);
     if (auto *bar = slice ? this->m_sliceBar : this->m_momentBar)
         bar->ensureCurrent();   // never a stale width: the labels follow the range
-    const double rightGutter = barHost ? ColourBarColumn::widthNeeded(barHost) * dpr : 0.;
+    const double rightGutter = barHost ? ColourBarColumn::roomIfFull(barHost) * dpr : 0.;
     // The channel bar sits over the slice's bottom edge while it shows channels:
     // the axes go above it, not under it.
     const bool bar = slice && this->sliceChannelBarShown();
-    return CubeGeom::fitGutterWithBottomReserve(CubeGeom::imageGutter(this->showWcsAxes, rightGutter, dpr),
-                                                win ? win->GetSize() : nullptr,
-                                                bar ? ChannelOverlay::reservedHeight() * dpr : 0.);
+    CubeGeom::ImageGutter g = CubeGeom::fitGutterWithBottomReserve(
+            CubeGeom::imageGutter(this->showWcsAxes, rightGutter, dpr),
+            win ? win->GetSize() : nullptr, bar ? ChannelOverlay::reservedHeight() * dpr : 0.);
+    // A pane too narrow for its bars: the Y axis labels keep their room, the bars
+    // go slim, and only when even that does not fit do they give way (#682).
+    const int *size = win ? win->GetSize() : nullptr;
+    if (barHost && size && size[0] > 0) {
+        const double axisWanted = this->showWcsAxes ? CubeGeom::ImageGutter{}.left : 12.;
+        const auto fit = ColourBarColumn::fitToPane(barHost, size[0] / dpr, axisWanted, g.right / dpr);
+        if (fit.override) {
+            g.left = fit.left * dpr;
+            g.right = fit.right * dpr;
+        }
+    }
+    return g;
 }
 
 void vtkWindowCube::layout2dPane(bool force)
@@ -876,7 +888,6 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
         {
             ColourBarColumn::setSpanOnAll(barHost,
                                           CubeGeom::colourbarSpan(size, dataArea, this->dprFor(slice)));
-            ColourBarColumn::fitToGutter(barHost, gutter.right / this->dprFor(slice));
         }
         lastFit = viewport;   // only remember a viewport we actually fit into
         lastRight = gutter.right;

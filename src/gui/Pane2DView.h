@@ -154,6 +154,7 @@ signals:
 
 private:
     int barRoom() const;                                    // logical px the colour bars need (#682)
+    CubeGeom::ImageGutter gutter() const;                   // the pane's gutter, narrow panes fitted
     void updateWcsOverlay();                             // EndEvent target; uses m_wcs
     void onCameraFrame();                                   // EndEvent target; Linked-2D send
     LinkedCameraSync::Pose cameraPose() const;

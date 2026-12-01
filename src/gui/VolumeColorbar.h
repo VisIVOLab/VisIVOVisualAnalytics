@@ -41,6 +41,9 @@ public:
         QString note;   ///< under the title: what the picture is (issue #603)
         std::optional<double> threshold;
         QString thresholdCaption;
+        /// The slim bar of a pane too narrow for the full one: no title, note or
+        /// caption, three ticks, tighter padding (ColourBarLayout.h).
+        bool slim = false;
     };
 
     explicit VolumeColorbar(QWidget *parent = nullptr);
@@ -78,6 +81,8 @@ public:
     quint64 serial() const { return m_serial; }
     /// The bar's distance from the host's right edge, margin not counted.
     int rightOffset() const { return m_rightOffset; }
+    /// The slim form (see Look::slim); the bar's width follows.
+    void setSlim(bool slim);
     /// A bar that would reach into the data (its gutter was squeezed in a narrow
     /// pane) is not drawn rather than drawn over it.
     void setCramped(bool cramped);
@@ -89,7 +94,9 @@ public:
     Look look() const { return m_look; }
     /// The width a bar showing `look` takes in a column.
     static int widthFor(const QFontMetrics &fm, const Look &look);
-    /// The bar's font.
+    /// The bar's font: the one face and size every bar uses, on screen and in a saved
+    /// picture. Set outright (not the widget's font(), which the application style
+    /// sheet overrides), so a bar looks the same wherever it is drawn (#682).
     static QFont barFont();
     /// Where a bar showing `look` sits in a view of `host` size.
     static QRect placement(const QSize &host, const QFontMetrics &fm, const Look &look,

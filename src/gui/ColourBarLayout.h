@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <optional>
 
 namespace visivo::colourbar {
 
@@ -24,6 +25,14 @@ inline constexpr int kTickLength = 4;
 inline constexpr int kBarGap = 6;       ///< between two bars side by side
 inline constexpr int kColumnMargin = 12;///< from the column's outer (right) edge
 inline constexpr int kDataGap = 10;     ///< from the data to the first bar
+
+// The slim bar a narrow pane shows in place of the full one: no title, note or
+// caption, three ticks, tighter padding and gaps.
+inline constexpr int kSlimPad = 4;
+inline constexpr int kSlimGap = 4;      ///< from the data to a slim bar
+inline constexpr int kSlimMargin = 4;   ///< from the column's outer edge, slim
+inline constexpr int kAxisMinPx = 88;   ///< a Y axis column that still reads its labels
+inline constexpr int kMinDataPx = 64;   ///< the least width the picture itself keeps
 
 /// The widest caption a threshold can need ("threshold -8.88e-88 < Min"), so a
 /// bar does not change width as its value or the blend mode changes.
@@ -40,6 +49,92 @@ inline int barWidth(int labelsPx, int titlePx, int notePx, int captionPx, int ca
     return std::max({ kPad + kSwatchWidth + kTickLength + 4 + labelsPx + kPad,
                       kPad + titlePx + kPad, kPad + notePx + kPad, kPad + captionPx + kPad,
                       kPad + captionReserve + kPad });
+}
+
+/// The width of a slim bar: the strip and its tick labels only.
+inline int slimBarWidth(int labelsPx)
+{
+    return kSlimPad + kSwatchWidth + kTickLength + 4 + labelsPx + kSlimPad;
+}
+
+/// The width of the column that holds slim `widths` side by side; 0 for none.
+inline int slimColumnWidth(const QVector<int> &widths)
+{
+    if (widths.isEmpty())
+        return 0;
+    int total = 0;
+    for (const int w : widths)
+        total += w;
+    total += kBarGap * (static_cast<int>(widths.size()) - 1);
+    return kSlimGap + total + kSlimMargin;
+}
+
+/// Which of `count` ticks a slim bar keeps: the two ends and the middle.
+inline QVector<int> slimTickIndices(int count)
+{
+    QVector<int> keep;
+    if (count <= 3) {
+        for (int i = 0; i < count; ++i)
+            keep << i;
+        return keep;
+    }
+    keep << 0 << count / 2 << count - 1;
+    return keep;
+}
+
+/// Where a bar sits vertically in a host `hostHeight` tall: the `span` (top,
+/// height) a 2-D view gives it so it is level with the image, exactly; else 10 %
+/// to 90 % of the host (the former VBT viewer's bar), clear of `minTop` (a
+/// floating view's header controls). Every bar of a gutter takes the same span,
+/// so the bars of several fields start and end together.
+inline QPair<int, int> verticalExtent(int hostHeight, std::optional<QPair<int, int>> span,
+                                      int minTop = 44)
+{
+    if (span)
+        return { span->first, std::max(0, span->second) };
+    const int top = std::max(minTop, hostHeight / 10);
+    const int bottom = std::max(top + 120, hostHeight * 9 / 10);
+    return { top, std::max(0, std::min(bottom, hostHeight - kColumnMargin) - top) };
+}
+
+/// How a pane too narrow for its bars shares its width (logical pixels).
+enum class BarFit { Full, Slim, Hidden };
+
+struct PaneGutter
+{
+    BarFit fit = BarFit::Full;
+    double left = 0.0;    ///< the Y axis column
+    double right = 0.0;   ///< what the bars take
+};
+
+/// The text shown when the bars give way entirely.
+inline QString hiddenBarHint()
+{
+    return QStringLiteral("colour bar hidden: pane too narrow");
+}
+
+/// A pane `paneWidth` wide that holds a Y axis column (`axisWanted`, never under
+/// kAxisMinPx) and bars: the axis labels are reserved first, then the full bars
+/// (`fullRoom`) if they fit, else the slim ones (`slimRoom`), else no bar. The
+/// picture keeps at least kMinDataPx, or a quarter of the pane.
+inline PaneGutter planPaneGutter(double paneWidth, double axisWanted, double fullRoom,
+                                 double slimRoom)
+{
+    const double budget = paneWidth - std::max<double>(kMinDataPx, 0.25 * paneWidth);
+    const double axisMin = std::min<double>(axisWanted, kAxisMinPx);
+    PaneGutter g;
+    if (axisMin + fullRoom <= budget) {
+        g.fit = BarFit::Full;
+        g.right = fullRoom;
+    } else if (axisMin + slimRoom <= budget) {
+        g.fit = BarFit::Slim;
+        g.right = slimRoom;
+    } else {
+        g.fit = BarFit::Hidden;
+        g.right = kSlimMargin;
+    }
+    g.left = std::clamp(budget - g.right, axisMin, axisWanted);
+    return g;
 }
 
 /// Where each bar sits, as its distance from the column's right edge (the
