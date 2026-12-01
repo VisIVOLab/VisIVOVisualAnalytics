@@ -125,6 +125,11 @@ from a sample, so Min and Max may lie inside the true range.
 - *SLICE ANIMATION* (left dock), or *View ▸ Play Slices*, *View ▸ Animation
   Speed* and *View ▸ Animation Mode*: plays the channels as a movie at 2, 5,
   10, 15 or 30 fps, in *Loop*, *Bounce* or *Stop at End* mode.
+- *Time series* (Inspector, a simulation volume whose run has several outputs):
+  a slider, *Previous*, *Play* and *Next* over the run's outputs, with each
+  output's simulation time. The slice slider above stays for the position in
+  space. See [PLUTO output](pluto-output.md#a-runs-outputs-as-a-time-series)
+  for what a step keeps.
 
 ## 3-D view
 

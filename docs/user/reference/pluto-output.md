@@ -176,6 +176,65 @@ and are greyed out with the reason on X and Y slices. Moment maps, channel maps
 and exports are unchanged. Along X or Y, a remote rendering session keeps its
 own cutting plane at the last Z channel.
 
+## A run's outputs as a time series
+
+When the run directory holds more than one output of the variable you opened,
+the Inspector shows a *Time series* section above *Dataset*. It lists the
+outputs `dbl.out` (or `flt.out`) names whose file for this variable is there, so
+an output that was never written, or a variable copied for some outputs only, is
+simply not in the series. The section has:
+
+- a line with the output, its place in the run and its simulation time
+  (`Output 63 · 3 of 7 · t = 6.13e+07 (code units)`); with *Physical Units* on
+  and the run's length and velocity known, the time is in seconds, as the *Time*
+  row below it;
+- a slider over the outputs, which acts when you let go;
+- *Previous*, *Play* and *Next*. *Play* goes forward every second and a half and
+  stops at the last output.
+
+A step opens the next output in place of the one on screen: a new window opens
+where the old one was and the old one closes. What you set up stays:
+
+- the variable, the slice axis and the plane;
+- the slice's pan and zoom, and the 3-D camera;
+- the colour maps, their scale (Linear, Log, ...) and gamma, and the slice's
+  *Invert*;
+- the colour range **when you fixed it**: a slice range kept with *Same range on every channel*
+  (or set by a percentile or typed Min/Max), and a 3-D Min/Max typed in the LUT
+  editor. Otherwise each output is coloured from its own values, as a
+  newly opened output is. Fix the range to compare outputs by colour;
+- the volume or isosurface mode, the blend mode and, for an isosurface or a
+  fixed range, the threshold; the levels of a multi-level isosurface;
+- the contours (their levels when you typed them, else this output's) and
+  whether they are shown;
+- the fields added with *Add Field…* (by name, with their colour map, scale,
+  range, threshold and opacity) and how the slice combines them;
+- the display units (physical or code) and where the 3-D view is drawn (Auto,
+  Local or Remote);
+- the window's place and size.
+
+What does not stay: regions, the PV path, the probe, products in *Session Data*
+(moment maps, spectra, masks), the pane layout beyond the slice and the 3-D box,
+the Link Views group, and a selection made with the Kinematic Lasso. They belong
+to the output they were made on. In a view drawn on the backend (*Remote*),
+the 3-D camera and the volume's colour range are not carried, because the
+backend draws that view; the slice and the colours are.
+
+The next output is opened, and the plane on screen read from it, while you look
+at the current one, so a step lands on a plane that is already there; the box
+fills in after. An output that does not open (a file still being written) is
+skipped from then on. A step waits until the window has finished loading the
+current output (the full-resolution box too), and *Play* does the same, so it
+never piles up windows that are still reading; the output it leaves is closed on
+the backend. The 3-D camera you set stays when the full-resolution box replaces
+the preview. An output on another grid than the previous one (a
+restart that changed the resolution) opens without the view, and says so.
+
+The same section appears for a VisIVO Binary Table volume, an HDF5 volume or a
+FITS simulation volume whose file name ends in a number (`snap_007.bin`,
+`cube_0042.fits`): the files in the folder that differ only in that number are
+the outputs, in the order of the number. Those carry no time.
+
 ## Physical units
 
 PLUTO writes values, coordinates and time in code units. The run's units are

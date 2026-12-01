@@ -302,6 +302,18 @@ struct RemoteCubeSubvolumeResult
     double blankFraction{ 0. };
 };
 
+/// The next output of a simulation's series, opened on the backend and read
+/// ahead (issue #586): the dataset the replacement window is made from, and the
+/// plane of the slice on screen when it was asked, so that plane is there at once.
+struct SeriesOpened
+{
+    BackendOpenDatasetResult opened;
+    QString path;
+    int index{ -1 };
+    bool hasPlane{ false };
+    RemoteCubeSliceResult plane;
+};
+
 // Kinematic-model overlay (F2). The model cube fetch, the float→vtkImageData
 // copy and the FlyingEdges contour all run on a worker thread; `actor` is the
 // ready-to-add overlay (null when `empty`), so the GUI thread only calls
@@ -509,6 +521,11 @@ signals:
     /// it asks.
     void openBackendFitsRequested(const QString &path, const QString &label);
 
+    /// The timeline stepped to another output (issue #586) and it is open on
+    /// the backend: the host makes the window that replaces this one from it
+    /// (adoptSeriesFrom) and closes this one.
+    void seriesOutputReady();
+
 public:
     enum class RemoteCubeDisplayState
     {
@@ -530,6 +547,24 @@ public:
     /// The other fields of the VBT volume this cube is a field of (issue #83),
     /// as (name, path): rows of Session Data that open each as a cube.
     void setSiblingFields(const QList<QPair<QString, QString>> &fields);
+
+    // ── A run's outputs as a timeline (issue #586; vtkWindowCube_Timeline.cpp) ──
+    /// The output the timeline stepped to, opened on the backend: what the
+    /// host makes the replacement window from. Valid while seriesOutputReady()
+    /// is being handled.
+    const SeriesOpened &seriesStep() const { return m_seriesStep; }
+    /// The backend dataset this window shows (what a step closes when the
+    /// window is replaced, if no other window shows it too).
+    QString backendDatasetId() const { return this->remoteDatasetId; }
+    /// This window replaces @p old, one output earlier or later: it takes the
+    /// series, the view (the slice and its place, the camera, the colours and
+    /// their range policy, the contours, isosurfaces and added fields) and
+    /// whether the timeline was playing. Called by the host after the
+    /// constructor and the setters that follow it, before the window is shown.
+    void adoptSeriesFrom(vtkWindowCube *old);
+    /// Where the window that replaces @p old goes, as it was.
+    QRect seriesWindowGeometry() const { return m_seriesCarry.view.geometry; }
+    bool seriesWindowMaximised() const { return m_seriesCarry.view.maximised; }
 
     // ── Simulation volumes (issue #524; vtkWindowCube_Simulation.cpp) ────────
     /// The backend's physical units for this variable (null units: none known).
@@ -1233,6 +1268,7 @@ private:
     // user's explicit override (second click on the "2" glyph), persisted (§3.1).
     enum class PaneDirection { Auto, Rows, Cols };
     PaneDirection m_paneDirection{ PaneDirection::Auto };
+    bool m_paneAppliedStacked{ false };   ///< how applyPaneLayout() last arranged two panes
     QPointer<QWidget> m_momentEmptyState;    ///< shown in a Product moment slot with no computed map
     QPointer<QWidget> m_spectrumEmptyState;  ///< shown in a Spectrum slot with no probe yet
     // A None pane shows a neutral "No product available" state. Unlike moment/spectrum
@@ -1280,6 +1316,27 @@ private:
     void restorePaneMaximize();
     void saveLayoutSettings();                 ///< §4.3 (layout_v2/cube/)
     void restoreLayoutSettings();
+    /// The arrangement of the window as plain values: the panes (how many, which
+    /// way, what each shows), the splitters, and the two docks. The settings
+    /// above store it; a step of a run's timeline hands it to the next window.
+    struct PaneLayoutState
+    {
+        bool valid{ false };
+        int paneCount{ 1 };
+        int paneDirection{ 0 };
+        QList<int> viewKinds;
+        QStringList viewProducts;
+        int activePane{ 0 };
+        QByteArray splitterState, leftColumnState, rightColumnState;
+        bool sessionCollapsed{ false };
+        bool inspectorCollapsed{ true };
+        int inspectorTab{ -1 };
+    };
+    /// @p resolveDirection: a 2-pane split left on Auto is named (side by side or
+    /// stacked) as it is now, for a window that is not the same size.
+    PaneLayoutState captureLayout(bool resolveDirection = false) const;
+    void applyLayoutState(const PaneLayoutState &state);
+    void applyDockState(const PaneLayoutState &state);
 
 public:
     /// What one Stokes companion-discovery pass found.
@@ -2866,7 +2923,7 @@ protected:
     // view-up, and zoom/pan as fractions of the data diagonal), so cubes of
     // different size/extent stay correctly framed on their own data.
     void applyLinkedCamera(const double dir[3], const double up[3], const double relOffset[3],
-                           double relDist, double relScale, double viewAngle);
+                           double relDist, double relScale, double viewAngle, bool render = true);
     void broadcastLinkedChannel(int channel0);
     // Channel sync for heterogeneous cubes: match by SPECTRAL VALUE (velocity)
     // when the units match AND the velocity falls within the peer's range (same
@@ -3476,6 +3533,7 @@ protected:
     /// - Show Contours then toggles an empty actor and looks broken.
     void refreshContourBoundsFromData();
     bool m_contourBoundsInitialised{ false };
+    bool m_contourBoundsTyped{ false };   ///< the levels' bounds were typed (not the data's)
 
     // Moment
     vtkNew<vtkTrivialProducer> momentDisplaySource;
@@ -3647,6 +3705,82 @@ protected:
     /// Plan, confirm and run the refinement of @p box (voxels, inclusive).
     void runAmrRefine(const std::array<int, 6> &box, QWidget *owner,
                       const std::function<void(bool)> &setBusy);
+
+    // ── A run's outputs as a timeline (issue #586; vtkWindowCube_Timeline.cpp) ──
+    // The particle window's snapshot timeline is the model (SnapshotTimelineSteps.h
+    // for what a step may land on, SnapshotTimelineCard for the controls). A
+    // step opens the next output on the backend, then the host makes a window of
+    // it that takes this one's view and closes this one: every pipeline of this
+    // window (planes, preview, regions, products, remote session) belongs to its
+    // dataset, so a new output is a new window, as it is in the particle window.
+    struct SeriesCarry
+    {
+        visivo::volseries::View view;
+        /// The contours, when this window has any: shown, and their settings.
+        bool contoursShown{ false };
+        std::optional<visivo::contours::Settings> contours;
+        bool contourBoundsTyped{ false };   ///< the user's levels; else the data's
+        /// The levels of the multi-level isosurface (empty: one at the threshold).
+        QVector<visivo::isolevels::Level> isoLevels;
+        /// The panes and docks the window had (applied whatever the grid).
+        PaneLayoutState layout;
+    };
+    visivo::volseries::Series m_series;
+    QVector<bool> m_seriesAvailable;       ///< false: an output that did not open
+    QFutureWatcher<visivo::volseries::Series> m_seriesWatcher;
+    bool m_seriesAsked{ false };
+    bool m_seriesSwitching{ false };       ///< a step is opening its output
+    bool m_seriesPlaying{ false };
+    int m_seriesLastDelta{ 1 };
+    SeriesOpened m_seriesStep;             ///< what the step opened (seriesStep())
+    QPointer<QFrame> m_seriesCard;
+    QPointer<QLabel> m_seriesSummary;
+    QPointer<QSlider> m_seriesSlider;
+    QPointer<QPushButton> m_seriesPrevious;
+    QPointer<QPushButton> m_seriesNext;
+    QPointer<QPushButton> m_seriesPlay;
+    QPointer<QTimer> m_seriesTimer;
+    /// The output read ahead: opened on the backend while this one is looked at.
+    /// Opened in the background by openSeriesInBackground(): a result that
+    /// lands after this window is gone is closed on the backend by it.
+    bool m_seriesAheadRunning{ false };
+    int m_seriesAheadIndex{ -1 };          ///< the output being (or done being) read
+    std::optional<SeriesOpened> m_seriesAhead;
+    /// The dataset id of m_seriesAhead, shared with the lambda that closes it
+    /// on the backend when the window is destroyed unused (empty: none).
+    std::shared_ptr<QString> m_seriesHeldAhead{ std::make_shared<QString>() };
+    int m_seriesWanted{ -1 };              ///< a step waiting for the read-ahead
+    // The view this window took over, applied as what it needs exists.
+    SeriesCarry m_seriesCarry;
+    bool m_seriesCarryPending{ false };    ///< a carry is being applied
+    bool m_seriesCameraPending{ false };   ///< the slice camera waits for the plane
+    bool m_seriesVolumePending{ false };   ///< the volume's look waits for the preview
+    qint64 m_seriesCarryDeadlineMs{ 0 };   ///< a carry still pending then is given up
+    void addSeriesInspectorRows(class InspectorPanel *panel);
+    void startSeriesTimeline();
+    void updateSeriesTimelineUi();
+    void stepSeries(int delta);
+    void switchSeriesIndex(int requested);
+    void toggleSeriesPlayback();
+    void stopSeriesPlayback();
+    QString seriesBusyReason() const;
+    void startSeriesAhead();
+    void finishSeriesStep(const SeriesOpened &step);
+    void failSeriesStep(const QString &why);
+    SeriesCarry captureSeriesView() const;
+    /// The 3-D camera of this window relative to its data (hasCamera false: none).
+    void captureCamera3d(visivo::volseries::View &v) const;
+    void applySeriesCarry();
+    void applySeriesSliceLook(const visivo::volseries::View &view);
+    void applySeriesFields(const visivo::volseries::View &view);
+    void applySeriesContours();
+    void applySeriesVolumeLook();
+    void applySeriesCamera3d(const visivo::volseries::View &view, bool render = true);
+    void applyVolumeColourRange(double lo, double hi);
+    void goToSlicePlane(int index);
+    /// Called where the window reaches the point a part of the carry waits for.
+    enum class SeriesStage { Plane, Preview };
+    void advanceSeriesCarry(SeriesStage stage, int planeIndex = -1);
 
     // ── Several fields of one run in one view (issue #525; vtkWindowCube_Fields.cpp) ──
     // The window's own field keeps its look where it always was (the slice's

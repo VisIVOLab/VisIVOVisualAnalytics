@@ -102,8 +102,10 @@ void vtkWindowCube::onContourPanelChanged()
     const vc::Settings before = m_contourLayer->settings();
     // Typing a bound claims it: the data-driven initialisation must not
     // overwrite the user's own numbers if the preview lands afterwards.
-    if (!sameBound(s.lower, before.lower) || !sameBound(s.upper, before.upper))
+    if (!sameBound(s.lower, before.lower) || !sameBound(s.upper, before.upper)) {
         m_contourBoundsInitialised = true;
+        m_contourBoundsTyped = true;   // the user's, as against the data's (the timeline keeps them)
+    }
     // Levels in sigma need a noise: start from the slice's own.
     if (s.levelMode == vc::LevelMode::Sigma && !(s.sigma > 0.0)) {
         if (vtkImageData *image = sliceImageOf(this->remoteSliceDisplaySource.GetPointer())) {
