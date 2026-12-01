@@ -11,6 +11,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStandardItemModel>
 #include <QVBoxLayout>
@@ -151,7 +152,7 @@ MassFunctionsPanel::MassFunctionsPanel(QWidget *parent) : QWidget(parent)
     // One figure of two panels, so that the files saved from it show both functions and the
     // definitions as they are on screen. The first panel is the plot's own axis rect.
     m_plot = new QCustomPlot(this);
-    m_plot->setMinimumHeight(340);
+    m_plot->setMinimumHeight(380);
     m_smfRect = m_plot->axisRect();
     m_lfRect = new QCPAxisRect(m_plot);
     auto *panels = new QCPLayoutGrid;
@@ -163,8 +164,8 @@ MassFunctionsPanel::MassFunctionsPanel(QWidget *parent) : QWidget(parent)
     captionFont.setPointSizeF(std::max(7.0, captionFont.pointSizeF() - 2.0));
     m_caption = new QCPTextElement(m_plot, QString(), captionFont);
     m_caption->setTextFlags(Qt::AlignLeft | Qt::AlignVCenter);
-    m_plot->plotLayout()->addElement(1, 0, m_caption);
-    m_plot->plotLayout()->setRowStretchFactor(1, 0.001);
+    // The caption is part of the saved figure only: on screen it would take the room of the
+    // two panels, so the dialog shows the same lines in a box under them.
     // The two panels line up whatever their tick labels are.
     auto *group = new QCPMarginGroup(m_plot);
     m_smfRect->setMarginGroup(QCP::msTop | QCP::msBottom, group);
@@ -173,6 +174,14 @@ MassFunctionsPanel::MassFunctionsPanel(QWidget *parent) : QWidget(parent)
     m_plot->legend->setBrush(Qt::NoBrush);
     m_plot->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom);
     layout->addWidget(m_plot, 1);
+
+    // What the figure says under it, scrolling when long: the plot keeps its height.
+    m_defs = new QPlainTextEdit(this);
+    m_defs->setReadOnly(true);
+    m_defs->setMaximumHeight(110);
+    m_defs->setToolTip(u"The definitions that are written under the figure when it is saved, "
+                       u"and in the files."_s);
+    layout->addWidget(m_defs);
 
     m_note = new QLabel(this);
     m_note->setWordWrap(true);
@@ -230,6 +239,43 @@ void MassFunctionsPanel::setReading(bool reading, const QString &text)
 {
     m_read->setEnabled(!reading);
     m_status->setText(text);
+}
+
+void MassFunctionsPanel::setFigureCaption(bool on)
+{
+    QCPLayout *layout = m_plot->plotLayout();
+    if (on) {
+        // The definitions under the panels, one entry a line, cut to the figure's width.
+        QStringList caption;
+        for (const QString &line : this->definitions())
+            caption << mf::wrapText(line, kCaptionWidth);
+        m_caption->setText(caption.join(u"\n"_s));
+        if (!m_caption->layout()) {
+            m_plot->plotLayout()->addElement(1, 0, m_caption);
+            m_plot->plotLayout()->setRowStretchFactor(1, 0.001);
+        }
+    } else if (m_caption->layout()) {
+        layout->take(m_caption);
+        m_plot->plotLayout()->simplify();
+    }
+}
+
+bool MassFunctionsPanel::savePng(const QString &path, int width, int height)
+{
+    this->setFigureCaption(true);
+    const bool ok = m_plot->savePng(path, width, height, 1.0, -1);
+    this->setFigureCaption(false);
+    m_plot->replot();
+    return ok;
+}
+
+bool MassFunctionsPanel::savePdf(const QString &path, const QString &title)
+{
+    this->setFigureCaption(true);
+    const bool ok = m_plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s, title);
+    this->setFigureCaption(false);
+    m_plot->replot();
+    return ok;
 }
 
 void MassFunctionsPanel::setReadAllowed(bool allowed)
@@ -389,7 +435,10 @@ void MassFunctionsPanel::draw()
     for (QCPAxisRect *rect : { m_smfRect.data(), m_lfRect.data() }) {
         QCPAxis *y = rect->axis(QCPAxis::atLeft);
         y->setScaleType(QCPAxis::stLogarithmic);
-        y->setTicker(QSharedPointer<QCPAxisTickerLog>::create());
+        // A decade or a few between labels, never the ten a short panel cannot hold.
+        auto ticker = QSharedPointer<QCPAxisTickerLog>::create();
+        ticker->setTickCount(4);
+        y->setTicker(ticker);
         y->setNumberFormat(u"eb"_s);
         y->setNumberPrecision(0);
         y->setLabel(yLabel);
@@ -407,24 +456,25 @@ void MassFunctionsPanel::draw()
         this->drawFunction(*smf, m_smfRect, u"stellar mass function"_s, primary);
     const bool haveSmfPoints = m_plot->graphCount() > 0;
     if (m_baldry->isChecked() && haveSmfPoints && density) {
-        const double lo = smf->bins.first().logLo - 0.4, hi = smf->bins.last().logHi + 0.4;
+        // Over the run's masses and, always, over the range the observed function is about
+        // (a run of a few massive objects must still be read against it).
+        const double lo = std::min(smf->bins.first().logLo - 0.4, 8.0);
+        const double hi = std::max(smf->bins.last().logHi + 0.4, 12.5);
         // Published per Mpc^3; per (Mpc/h)^3 it is divided by the same h^3 as the run's
         // points (the snapshot's h), so switching units moves both curves together.
         const double hDisplay = std::isfinite(smf->h) && smf->h > 0.0 ? smf->h : mf::kBaldryH;
         const double scale = perH ? 1.0 / std::pow(hDisplay, 3) : 1.0;
-        // The Schechter cut-off falls to 1e-300 within the range: only what is within two
-        // decades of the lowest point of the run is drawn, so the axis stays the run's.
-        double lowest = std::numeric_limits<double>::infinity();
-        for (const mf::Bin &b : smf->bins) {
-            const double phi = perH ? b.phiH : b.phi;
-            if (b.count > 0 && phi > 0.0)
-                lowest = std::min(lowest, phi);
-        }
+        // The Schechter cut-off falls to 1e-300 within the range: the curve stops where it is
+        // more than five decades under its own maximum, so the axis can hold it with the run.
+        constexpr int kSteps = 120;
         QVector<double> bx, by;
-        for (int i = 0; i <= 80; ++i) {
-            const double m = lo + (hi - lo) * i / 80.0;
+        double top = 0.0;
+        for (int i = 0; i <= kSteps; ++i)
+            top = std::max(top, mf::baldry2012(lo + (hi - lo) * i / kSteps) * scale);
+        for (int i = 0; i <= kSteps; ++i) {
+            const double m = lo + (hi - lo) * i / kSteps;
             const double phi = mf::baldry2012(m) * scale;
-            if (phi > 0.01 * lowest) {
+            if (phi > 1.0e-5 * top) {
                 bx.append(m);
                 by.append(phi);
             }
@@ -445,14 +495,40 @@ void MassFunctionsPanel::draw()
 
     // Each panel to its own data, with room round it.
     const auto rescale = [this](QCPAxisRect *rect, int from, int to) {
-        for (int i = from; i < to; ++i)
-            m_plot->graph(i)->rescaleAxes(i > from);
+        // The range of the points themselves: rescaleAxes widens a range of one point by a
+        // rule of its own.
+        // (The QCPRange constructor puts the smaller value first: set the fields.)
+        QCPRange xr;
+        xr.lower = std::numeric_limits<double>::max();
+        xr.upper = std::numeric_limits<double>::lowest();
+        QCPRange yr = xr;
+        for (int i = from; i < to; ++i) {
+            bool found = false;
+            const QCPRange kx = m_plot->graph(i)->getKeyRange(found);
+            if (found) {
+                xr.lower = std::min(xr.lower, kx.lower);
+                xr.upper = std::max(xr.upper, kx.upper);
+            }
+            const QCPRange vy = m_plot->graph(i)->getValueRange(found, QCP::sdPositive);
+            if (found) {
+                yr.lower = std::min(yr.lower, vy.lower);
+                yr.upper = std::max(yr.upper, vy.upper);
+            }
+        }
         QCPAxis *x = rect->axis(QCPAxis::atBottom), *y = rect->axis(QCPAxis::atLeft);
-        const QCPRange xr = x->range(), yr = y->range();
-        const double pad = 0.1 * xr.size() + 0.1;
+        if (xr.lower > xr.upper || yr.lower > yr.upper)
+            return;
+        const double pad = 0.1 * xr.size() + 0.3;
         x->setRange(xr.lower - pad, xr.upper + pad);
-        const double f = std::max(std::pow(yr.upper / std::max(yr.lower, 1e-300), 0.15), 1.5);
-        y->setRange(yr.lower / f, yr.upper * f);
+        // At least two decades on the axis, so that one point or one bin is a readable figure.
+        double lower = yr.lower, upper = yr.upper;
+        if (upper / std::max(lower, 1e-300) < 100.0) {
+            const double mid = std::sqrt(lower * upper);
+            lower = mid / 10.0;
+            upper = mid * 10.0;
+        }
+        const double f = std::max(std::pow(upper / std::max(lower, 1e-300), 0.15), 1.5);
+        y->setRange(lower / f, upper * f);
     };
     if (haveSmfPoints)
         rescale(m_smfRect, 0, firstPanelEnd);
@@ -478,11 +554,7 @@ void MassFunctionsPanel::draw()
                                                      : u"no black hole accretes"_s);
     m_plot->legend->setVisible(haveSmfPoints);
 
-    // The definitions on the figure, one entry a line, cut to its width.
-    QStringList caption;
-    for (const QString &line : this->definitions())
-        caption << mf::wrapText(line, kCaptionWidth);
-    m_caption->setText(caption.join(u"\n"_s));
+    m_defs->setPlainText(this->definitions().join(u"\n"_s));
     m_plot->replot();
     this->updateTexts(smf, lf);
     emit this->drawn();

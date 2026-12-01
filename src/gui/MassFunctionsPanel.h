@@ -14,6 +14,7 @@ class QCustomPlot;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
+class QPlainTextEdit;
 class QPushButton;
 
 /// The galaxy stellar mass function and the black-hole luminosity function of the box the
@@ -44,6 +45,10 @@ public:
     /// Something to save: a function with at least one bin.
     bool hasFunctions() const;
     QCustomPlot *plot() const;
+    /// The figure as a file, with the definitions written under the two panels (on screen
+    /// they are in the box below, not on the plot).
+    bool savePng(const QString &path, int width, int height);
+    bool savePdf(const QString &path, const QString &title);
     /// The functions on show as a file, with every definition.
     QString csv() const;
     QByteArray fits() const;
@@ -60,6 +65,8 @@ signals:
 private:
     void update();
     void draw();
+    /// Puts the caption under the panels (a saved figure) or takes it off again.
+    void setFigureCaption(bool on);
     /// The warning above the figure and the note under it.
     void updateTexts(const visivo::massfn::Function *smf, const visivo::massfn::Function *lf);
     /// Volume the functions are normalised by under the mode chosen: NaN for counts.
@@ -74,6 +81,7 @@ private:
     QPointer<QCPTextElement> m_caption;
     QPointer<QPushButton> m_read;
     QPointer<QLabel> m_status, m_warning, m_note;
+    QPointer<QPlainTextEdit> m_defs;
     QPointer<QComboBox> m_volumeMode, m_convention;
     QPointer<QLineEdit> m_ownVolume, m_minLog;
     QPointer<QDoubleSpinBox> m_smfWidth, m_lfWidth, m_efficiency;

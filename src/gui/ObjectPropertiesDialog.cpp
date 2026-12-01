@@ -1558,7 +1558,11 @@ void ObjectPropertiesDialog::savePng()
     if (!self)   // the overwrite question is modal too
         return;
     QCustomPlot *plot = this->figurePlot(functions);
-    if (!path.isEmpty() && plot && !plot->savePng(path, 1600, 1000, 1.0, -1))
+    // The functions' figure has its definitions put under it for the file.
+    const bool written = path.isEmpty() || !plot
+            || (functions ? m_functions->savePng(path, 1600, 1000)
+                          : plot->savePng(path, 1600, 1000, 1.0, -1));
+    if (!written)
         QMessageBox::warning(this, u"Save the plot"_s,
                              u"The PNG could not be written to %1."_s.arg(path));
 }
@@ -1580,8 +1584,11 @@ void ObjectPropertiesDialog::savePdf()
     QCustomPlot *plot = this->figurePlot(functions);
     if (path.isEmpty() || !plot)
         return;
-    if (!plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
-                       this->windowTitle()))
+    const bool written = functions
+            ? m_functions->savePdf(path, this->windowTitle())
+            : plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
+                            this->windowTitle());
+    if (!written)
         QMessageBox::warning(this, u"Save the plot"_s,
                              u"The PDF could not be written to %1."_s.arg(path));
 }
