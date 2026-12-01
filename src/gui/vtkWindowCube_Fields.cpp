@@ -870,8 +870,12 @@ void vtkWindowCube::applyFieldVolumeResult(const RemoteFieldVolumeResult &result
     }
     // A linear ramp over decades would show only the peak: the ramp opens on
     // Log with the colours, unless the user already picked its shape.
-    if (first && f->scale == LutScale::Mode::Log && !f->byValueShapeChosen)
+    if (first && f->scale == LutScale::Mode::Log && !f->byValueShapeChosen
+        && f->byValue.shape != LutScale::Mode::Log) {
         f->byValue.shape = LutScale::Mode::Log;
+        // A slice that arrived before the volume was drawn with the old shape.
+        this->updateFieldComposite();
+    }
 
     if (!f->source)
         f->source = vtkSmartPointer<vtkTrivialProducer>::New();

@@ -45,6 +45,7 @@ private slots:
     void rampAdditiveWeighsByIt();
     void rampThresholdCutsLikeTheBox();
     void rampNodesAgreeWithThePixelRamp();
+    void rampNodesStartAtTheFirstValueTheDataHas();
     void rampNodesCutAtAThreshold();
 
     void typedLimitsKeepTheirPhysicalValueAcrossUnits();

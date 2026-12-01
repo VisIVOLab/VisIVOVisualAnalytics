@@ -449,6 +449,28 @@ void TestFieldOverlay::rampNodesAgreeWithThePixelRamp()
     QCOMPARE(below.front().second, 1.0);
 }
 
+void TestFieldOverlay::rampNodesStartAtTheFirstValueTheDataHas()
+{
+    const OpacityRamp lin = rampOf(LutScale::Mode::Linear);
+    // Data [10, 20] wholly above the typed range [0, 1]: the slice gives those
+    // values opacity 1, so the function must, from the first one on (a blank
+    // sentinel at 9.9 sits just below it).
+    auto nodes = rampNodes(lin, 0.0, 1.0, std::nullopt, 10.0);
+    QCOMPARE(int(nodes.size()), 1);
+    QCOMPARE(nodes.front().first, 10.0);
+    QCOMPARE(nodes.front().second, 1.0);
+    // Reversed, the same data is transparent.
+    nodes = rampNodes(rampOf(LutScale::Mode::Linear, true), 0.0, 1.0, std::nullopt, 10.0);
+    QCOMPARE(nodes.front().second, 0.0);
+    // Data starting inside the range: the function starts there, at the ramp's value.
+    nodes = rampNodes(lin, 0.0, 10.0, std::nullopt, 4.0);
+    QCOMPARE(nodes.front().first, 4.0);
+    QVERIFY(std::abs(nodes.front().second - 0.4) < 1e-12);
+    for (std::size_t i = 1; i < nodes.size(); ++i)
+        QVERIFY(nodes[i].first > nodes[i - 1].first);
+    QCOMPARE(nodes.back().first, 10.0);
+}
+
 void TestFieldOverlay::rampNodesCutAtAThreshold()
 {
     const OpacityRamp lin = rampOf(LutScale::Mode::Linear);

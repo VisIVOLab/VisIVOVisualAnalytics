@@ -210,8 +210,8 @@ inline void applyOpacityRamp(std::uint8_t *rgba, const float *values, std::size_
 
 /// The ramp as (value, opacity) nodes of a 3-D opacity function over the field's
 /// lo..hi, ascending in value, each opacity taken from rampAt. A typed
-/// \a threshold cuts below it as the slice does. \a dataMin adds a node where
-/// the data reaches below lo, so those voxels take the end's opacity.
+/// \a threshold cuts below it as the slice does. The function starts at
+/// \a dataMin, the lowest value the data has (NaN: at lo).
 inline std::vector<std::pair<double, double>>
 rampNodes(const OpacityRamp &ramp, double lo, double hi, std::optional<double> threshold,
           double dataMin)
@@ -256,6 +256,29 @@ rampNodes(const OpacityRamp &ramp, double lo, double hi, std::optional<double> t
                 cut.push_back(n);
         }
         nodes = std::move(cut);
+    }
+    // Start at the first value the data has: the nodes below it are not needed,
+    // and the opacity there is the function's own (an interpolation, or the end
+    // node's when the data lies wholly past the range). Without it a field
+    // whose data sits above Max, next to the blank sentinel, would draw nothing.
+    if (std::isfinite(dataMin)) {
+        double at = nodes.back().second;
+        if (dataMin <= nodes.front().first) {
+            at = nodes.front().second;
+        } else {
+            for (std::size_t i = 1; i < nodes.size(); ++i) {
+                if (dataMin <= nodes[i].first) {
+                    const double t = (dataMin - nodes[i - 1].first)
+                            / (nodes[i].first - nodes[i - 1].first);
+                    at = nodes[i - 1].second + t * (nodes[i].second - nodes[i - 1].second);
+                    break;
+                }
+            }
+        }
+        nodes.erase(std::remove_if(nodes.begin(), nodes.end(),
+                                   [dataMin](const auto &n) { return n.first <= dataMin; }),
+                    nodes.end());
+        nodes.insert(nodes.begin(), { dataMin, at });
     }
     return nodes;
 }
