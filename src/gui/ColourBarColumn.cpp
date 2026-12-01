@@ -74,6 +74,10 @@ void ColourBarColumn::childEvent(QChildEvent *event)
     if (event->added() && event->child()->isWidgetType())
         event->child()->installEventFilter(this);
     QWidget::childEvent(event);
+    // A bar that left (a removed field's, deleted later): the strip shrinks once
+    // it is out of the children, on the next turn of the loop.
+    if (event->removed())
+        QMetaObject::invokeMethod(this, &ColourBarColumn::refit, Qt::QueuedConnection);
 }
 
 int ColourBarColumn::widthNeeded(const QWidget *host)
