@@ -1723,3 +1723,71 @@ void TestParticleProfiles::theGasOfACatalogueIsToldByWhereItsFilesLie()
     QCOMPARE(profiles::snapshotHeadersAgree(a, b), Id::No);
     QCOMPARE(profiles::snapshotHeadersAgree(a, QJsonObject()), Id::Unknown);
 }
+
+void TestParticleProfiles::theDensityIsPhysicalOnlyWithARadiusInKpc()
+{
+    // A comoving Gadget run in Hubble units: length x a/h to physical kpc, mass x 1e10/h to
+    // Msun; the density factor the backend states is the mass factor over the length one
+    // cubed, 1e10 h^2 / a^3.
+    const double h = 0.6774;
+    const double a = 0.25;
+    const double lengthFactor = a / h;
+    const double massFactor = 1e10 / h;
+    const double expected = 1e10 * h * h / (a * a * a);
+    QVERIFY(qFuzzyCompare(massFactor / (lengthFactor * lengthFactor * lengthFactor), expected));
+
+    QJsonObject answer = profileAnswer();
+    QJsonObject units = answer.value(u"units"_s).toObject();
+    units.insert(u"physical"_s,
+                 QJsonObject{ { u"density"_s,
+                                QJsonObject{ { u"factor"_s, expected },
+                                             { u"unit"_s, u"Msun/kpc^3"_s } } } });
+    answer.insert(u"units"_s, units);
+    QJsonObject profile = answer.value(u"profile"_s).toObject();
+    const auto withRadius = [&](const QString &unit) {
+        profile.insert(u"radius_axis"_s,
+                       QJsonObject{ { u"unit"_s, unit }, { u"factor"_s, lengthFactor },
+                                    { u"note"_s, u"note"_s },
+                                    { u"r_lo"_s, QJsonArray{ 0.5, 5.0 } },
+                                    { u"r_hi"_s, QJsonArray{ 5.0, 50.0 } },
+                                    { u"r_mid"_s, QJsonArray{ 1.6, 16.0 } },
+                                    { u"r_mean"_s, QJsonArray{ 1.5, QJsonValue() } } });
+        answer.insert(u"profile"_s, profile);
+        return profiles::parseProfile(answer);
+    };
+
+    // Radius in physical kpc: the density follows, with the unit it is in.
+    const profiles::ProfileResult kpc = withRadius(u"kpc"_s);
+    QVERIFY2(kpc.valid, qPrintable(kpc.error));
+    const profiles::PhysicalDensity phys = profiles::physicalDensity(kpc, u"density"_s);
+    QVERIFY(phys.present);
+    QCOMPARE(phys.unit, u"Msun/kpc^3"_s);
+    QCOMPARE(phys.factor, expected);
+    QCOMPARE(profiles::scaledBy(kpc.density, phys).first(), kpc.density.first() * expected);
+    const QString csv = profiles::profileCsv(kpc);
+    QVERIFY(csv.contains(u"# density_physical_unit,Msun/kpc^3"_s));
+    QString header;
+    QString firstRow;
+    const QStringList lines = csv.split(u'\n');
+    for (qsizetype i = 0; i + 1 < lines.size(); ++i)
+        if (lines[i].startsWith(u"r_lo,"_s)) {
+            header = lines[i];
+            firstRow = lines[i + 1];
+        }
+    QVERIFY2(header.endsWith(u",r_mean_kpc,density_physical"_s), qPrintable(header));
+    QVERIFY(qFuzzyCompare(firstRow.split(u',').last().toDouble(), kpc.density.first() * expected));
+
+    // Any other radius unit (or the table's own) keeps the table's density.
+    for (const QString &unit : { u"R_200"_s, u"R_500"_s }) {
+        const profiles::ProfileResult other = withRadius(unit);
+        QVERIFY(!profiles::physicalDensity(other, u"density"_s).present);
+        QVERIFY(!profiles::profileCsv(other).contains(u"density_physical"_s));
+    }
+    const profiles::ProfileResult table = profiles::parseProfile(profileAnswer());
+    QVERIFY(!profiles::physicalDensity(table, u"density"_s).present);
+
+    // A reader that declares no physical mass: nothing to convert to.
+    units.remove(u"physical"_s);
+    answer.insert(u"units"_s, units);
+    QVERIFY(!profiles::physicalDensity(withRadius(u"kpc"_s), u"density"_s).present);
+}

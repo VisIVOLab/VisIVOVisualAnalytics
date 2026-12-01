@@ -78,6 +78,15 @@ public:
     /// centre: the short path of "Profiles of this object" (#597).
     void showObject(bool starFormation);
 
+    /// The SubFind object @p target of the table @p datasetId is what this dialog
+    /// shows (or would compute) on the Profile or Star formation tab: the menu entry
+    /// of the same object reuses it instead of opening a second window.
+    bool canShowObject(const QString &datasetId, const visivo::profiles::CentreChoice &target,
+                       bool starFormation) const;
+    /// Brings the dialog back for the same object: the tab asked for is shown, and
+    /// computed only when it has nothing yet (what is on show is the object's result).
+    void showObjectAgain(bool starFormation);
+
     /// The dialog of the "Phase Diagram (all gas)" preset (#594): opens on the
     /// Phase diagram tab with the density choice and the preset button, titled
     /// with @p snapshotName, and computes density against temperature of the
@@ -145,6 +154,8 @@ private:
     std::optional<Job> buildJob(Kind kind);
     void start(const Job &job);
     void changeEvent(QEvent *event) override;
+    void setVisible(bool visible) override;
+    bool m_placed = false;   ///< the first show put the window inside its screen
 
     QWidget *buildHistogramTab(const QStringList &numericFields);
     QWidget *buildProfileTab(const QStringList &numericFields);
@@ -193,6 +204,9 @@ private:
     void closeSibling();
     void closeIfLastUser(const std::optional<visivo::DatasetLease::Ref> &letGo);
     void plotProfile();
+    /// The save panel; the dialog is brought back to the front when it closes (the
+    /// platform otherwise leaves the Data Hub on top).
+    QString pickSaveFile(const QString &title, const QString &name, const QString &filter);
     void saveCsv();
     void savePng();
     void savePdf();
@@ -335,6 +349,10 @@ private:
     QPointer<QTableWidget> m_totalsTable;
 
     // Star formation of one object (#597)
+    /// The SubFind object of the last Profile and Star formation run (its catalogue
+    /// and row; row -1: another centre), the object the result on show belongs to.
+    QString m_profileObjectCatalogue, m_starObjectCatalogue;
+    qint64 m_profileObjectRow = -1, m_starObjectRow = -1;
     QString m_snapshotPath, m_snapshotFormat;
     QJsonObject m_snapshotComponent;
     SiblingSource m_siblingSource;

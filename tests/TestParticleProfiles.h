@@ -51,6 +51,7 @@ private slots:
     void theStarFormationNeedsTheGasOrTheStarsOfAGadgetSnapshot();
     void aStarFormationRequestIsRefusedBeforeItGoesOut();
     void theGasOfACatalogueIsToldByWhereItsFilesLie();
+    void theDensityIsPhysicalOnlyWithARadiusInKpc();
 };
 
 #endif
