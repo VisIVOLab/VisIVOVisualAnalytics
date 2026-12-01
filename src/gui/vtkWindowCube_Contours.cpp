@@ -403,6 +403,7 @@ void vtkWindowCube::deleteEditedContourSet()
         fresh.count = this->level;
         m_contourLayer->setSettings(fresh);
         m_contourBoundsInitialised = false;
+        m_contourBoundsTyped = false;   // the bounds are the data's again
         m_sliceContoursStarted = false;
         this->refreshContourBoundsFromData();
     } else {
