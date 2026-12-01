@@ -41,4 +41,5 @@ private slots:
     void pvWithASetStaysListedOffScreenAndHidden();
     void pvIsNotListedWhenGoneOrNeverStarted();
     void pvBoxStaysOnTheDiagramAndFollowsTheActivePane();
+    void showContoursStartsTheSourceInUseBeforeTurningOff();
 };

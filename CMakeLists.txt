@@ -599,6 +599,8 @@ set(PROJECT_SOURCES
         src/gui/Catalogue3DTableModel.h
         src/gui/SimulationDiagnosticsDialog.cpp
         src/gui/SimulationDiagnosticsDialog.h
+        src/gui/ObjectPropertiesDialog.cpp
+        src/gui/ObjectPropertiesDialog.h
         src/gui/DecompressBeforeOpen.cpp
         src/gui/DecompressBeforeOpen.h
         src/gui/DiagnosticsWindow.cpp
@@ -802,6 +804,10 @@ set(PROJECT_SOURCES
         src/app/SnapshotCrop.h
         src/app/ByteSize.h
         src/app/PhysicalUnits.h
+        src/app/VolumeSeries.h
+        src/gui/SnapshotTimelineCard.cpp
+        src/gui/SnapshotTimelineCard.h
+        src/gui/vtkWindowCube_Timeline.cpp
         src/app/FontSize.h
         src/app/ResponseHeaders.h
         src/gui/SedWindow.cpp
