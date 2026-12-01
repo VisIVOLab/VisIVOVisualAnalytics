@@ -271,6 +271,8 @@ add_executable(VisIVOTests
     test_backend_task_follow.cpp
     TestParticleLightReport.h
     test_particle_light_report.cpp
+    TestParticleLayers.h
+    test_particle_layers.cpp
     TestDiagnosticsTask.h
     test_diagnostics_task.cpp
     TestParticleProfiles.h
