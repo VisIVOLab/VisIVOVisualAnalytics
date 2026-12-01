@@ -203,6 +203,8 @@ add_executable(VisIVOTests
     test_region_full_res.cpp
     TestContourSettings.h
     test_contour_settings.cpp
+    TestContourSets.h
+    test_contour_sets.cpp
     TestLiveRegionSpectra.h
     test_live_region_spectra.cpp
     TestRegionModel.h

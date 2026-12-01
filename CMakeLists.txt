@@ -811,6 +811,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Contours.cpp
         src/gui/ContourLayer.h
         src/gui/ContourSettings.h
+        src/gui/ContourSets.h
         src/gui/ContourSettingsPanel.cpp
         src/gui/ContourSettingsPanel.h
         src/gui/ContourExport.cpp
