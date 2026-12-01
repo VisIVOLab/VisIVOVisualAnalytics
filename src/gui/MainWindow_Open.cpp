@@ -1464,6 +1464,9 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
             win->setGeometry(stepped->seriesWindowGeometry());
             win->show();
         }
+        // Out of sight at once, so no closing animation of the old window plays
+        // next to the new one; the close itself follows.
+        replacing->hide();
         QMetaObject::invokeMethod(replacing, &QWidget::close, Qt::QueuedConnection);
         // The old output's dataset goes from the backend once its window is gone
         // (a window that is still loading puts its deletion off, so its reads

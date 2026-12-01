@@ -568,6 +568,7 @@ vtkWindowCube::SeriesCarry vtkWindowCube::captureSeriesView() const
         carry.contourBoundsTyped = m_contourBoundsTyped;
     }
     carry.isoLevels = m_isoLevels;
+    carry.layout = this->captureLayout();
 
     // The fields added to the view.
     v.fieldLayout = static_cast<int>(m_fieldLayout);
@@ -604,6 +605,10 @@ void vtkWindowCube::adoptSeriesFrom(vtkWindowCube *old)
     m_seriesCarry = old->captureSeriesView();
     this->updateSeriesTimelineUi();
 
+    // The panes and docks as the user had them: not a part of the view, so
+    // they are kept whatever the grid.
+    this->applyLayoutState(m_seriesCarry.layout);
+
     // Another grid (a restart that changed resolution): the view is a place on
     // the old one, so it is not kept; the timeline is.
     vs::Grid grid;
@@ -629,6 +634,10 @@ void vtkWindowCube::adoptSeriesFrom(vtkWindowCube *old)
         // The plane the carry asked for, now that the cache may hold it.
         this->requestRemoteSlice(m_seriesCarry.view.sliceIndex);
     }
+
+    // The tools the carry turned on reveal their settings in the Inspector: the
+    // docks are put back as they were after them, not before.
+    this->applyDockState(m_seriesCarry.layout);
 
     if (old->m_seriesPlaying) {
         m_seriesPlaying = true;

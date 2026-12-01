@@ -1315,6 +1315,25 @@ private:
     void restorePaneMaximize();
     void saveLayoutSettings();                 ///< §4.3 (layout_v2/cube/)
     void restoreLayoutSettings();
+    /// The arrangement of the window as plain values: the panes (how many, which
+    /// way, what each shows), the splitters, and the two docks. The settings
+    /// above store it; a step of a run's timeline hands it to the next window.
+    struct PaneLayoutState
+    {
+        bool valid{ false };
+        int paneCount{ 1 };
+        int paneDirection{ 0 };
+        QList<int> viewKinds;
+        QStringList viewProducts;
+        int activePane{ 0 };
+        QByteArray splitterState, leftColumnState, rightColumnState;
+        bool sessionCollapsed{ false };
+        bool inspectorCollapsed{ true };
+        int inspectorTab{ -1 };
+    };
+    PaneLayoutState captureLayout() const;
+    void applyLayoutState(const PaneLayoutState &state);
+    void applyDockState(const PaneLayoutState &state);
 
 public:
     /// What one Stokes companion-discovery pass found.
@@ -3697,6 +3716,8 @@ protected:
         bool contourBoundsTyped{ false };   ///< the user's levels; else the data's
         /// The levels of the multi-level isosurface (empty: one at the threshold).
         QVector<visivo::isolevels::Level> isoLevels;
+        /// The panes and docks the window had (applied whatever the grid).
+        PaneLayoutState layout;
     };
     visivo::volseries::Series m_series;
     QVector<bool> m_seriesAvailable;       ///< false: an output that did not open
