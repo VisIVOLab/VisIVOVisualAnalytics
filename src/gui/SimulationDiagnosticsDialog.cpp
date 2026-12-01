@@ -25,6 +25,7 @@
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -46,6 +47,20 @@ namespace profiles = visivo::profiles;
 namespace {
 
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+/// A tab's page in a scroll area: what the page asks for (a form, a summary and a plot of
+/// 300 px) is the page's, not the dialog's minimum, so the window can be as small as the
+/// screen needs and the buttons below the tabs stay in sight.
+QScrollArea *scrolling(QWidget *page)
+{
+    auto *area = new QScrollArea;
+    area->setWidgetResizable(true);
+    area->setFrameShape(QFrame::NoFrame);
+    area->setWidget(page);
+    // The page is the tab's own background, as before.
+    area->viewport()->setAutoFillBackground(false);
+    return area;
+}
 
 QCustomPlot *newPlot(QWidget *parent)
 {
@@ -121,11 +136,11 @@ SimulationDiagnosticsDialog::SimulationDiagnosticsDialog(
     this->updatePopulation();
 
     m_tabs = new QTabWidget(this);
-    m_tabs->addTab(this->buildHistogramTab(numericFields), u"Histogram"_s);
-    m_tabs->addTab(this->buildProfileTab(numericFields), u"Profile"_s);
-    m_tabs->addTab(this->buildPhaseTab(numericFields), u"Phase diagram"_s);
-    m_tabs->addTab(this->buildTotalsTab(), u"Totals"_s);
-    m_tabs->addTab(this->buildStarTab(), u"Star formation"_s);
+    m_tabs->addTab(scrolling(this->buildHistogramTab(numericFields)), u"Histogram"_s);
+    m_tabs->addTab(scrolling(this->buildProfileTab(numericFields)), u"Profile"_s);
+    m_tabs->addTab(scrolling(this->buildPhaseTab(numericFields)), u"Phase diagram"_s);
+    m_tabs->addTab(scrolling(this->buildTotalsTab()), u"Totals"_s);
+    m_tabs->addTab(scrolling(this->buildStarTab()), u"Star formation"_s);
     outer->addWidget(m_tabs, 1);
 
     auto *runRow = new QHBoxLayout;
@@ -1996,13 +2011,18 @@ void SimulationDiagnosticsDialog::presentTotals(const profiles::TotalsResult &re
 
 void SimulationDiagnosticsDialog::setVisible(bool visible)
 {
-    // The tabs ask for more height than a laptop screen has (it opened 900 x 1116 at the
-    // top of a 982-pt screen): the first show puts it inside the screen it is wanted on.
+    // The first show puts the window inside the screen it is wanted on: as tall as the
+    // screen allows (room for the title bar and the margins), up to what the longest tab
+    // asks for. The tabs scroll, so the buttons below them are always in sight.
     if (visible && !m_placed) {
         m_placed = true;
-        visivo::pullBackInside(
-                this, visivo::placeInside(this, visivo::screenForNewWindow(this->parentWidget()),
-                                          true));
+        QScreen *screen = visivo::screenForNewWindow(this->parentWidget());
+        if (screen) {
+            const QRect available = screen->availableGeometry();
+            this->resize(std::min(900, available.width() - 40),
+                         std::clamp(available.height() - 80, 300, 1100));
+        }
+        visivo::pullBackInside(this, visivo::placeInside(this, screen, true));
     }
     QDialog::setVisible(visible);
 }
