@@ -21,6 +21,7 @@
 #include "LayerCardDelegate.h"
 #include "ImageLayerImportService.h"
 #include "ImageLayerLoadTask.h"
+#include "app/DatasetRelease.h"
 #include "LUTCustomizerDialog.h"
 #include "LayerListModel.h"
 #include "ProfileWidget.h"
@@ -1029,6 +1030,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                                            visivo::datasetDisplayName(this->filepath))
                                  : u"VisIVO Visual Analytics"_s);
     this->setAttribute(Qt::WA_DeleteOnClose);
+    // The dataset this window shows is its own to free (#683).
+    this->m_datasetHolds.hold(this->remoteBackendUrl, this->remoteSessionId,
+                              this->remoteDatasetId);
     this->hoverReadoutLabel = new QLabel(this);
     this->hoverReadoutLabel->setStyleSheet(u"QLabel { padding-left: 8px; }"_s);
     this->hoverReadoutLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -1837,6 +1841,26 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     QObject::connect(this->layers, &LayerListModel::modelReset, this, &vtkWindowImage::vtkRender);
     // A layer taken out changes what is drawn without changing any row's data.
     QObject::connect(this->layers, &LayerListModel::rowsRemoved, this, &vtkWindowImage::vtkRender);
+    // The contour panel lists the layers (#578): a layer that goes takes its
+    // contours with it, and the others keep their place when rows move.
+    QObject::connect(this->layers, &LayerListModel::rowsInserted, this,
+                     [this]() { this->refreshContourTargets(); });
+    QObject::connect(this->layers, &LayerListModel::rowsRemoved, this,
+                     [this]() { this->refreshContourTargets(); });
+    QObject::connect(this->layers, &LayerListModel::rowsMoved, this,
+                     [this]() { this->refreshContourTargets(); });
+    QObject::connect(this->layers, &LayerListModel::modelReset, this,
+                     [this]() { this->refreshContourTargets(); });
+    QObject::connect(this->layers, &LayerListModel::dataChanged, this,
+                     [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
+                         // Only a rename concerns it, not opacity or visibility.
+                         if (roles.isEmpty() || roles.contains(Qt::DisplayRole))
+                             this->refreshContourTargets();
+                     });
+    QObject::connect(ui->listLayer->selectionModel(), &QItemSelectionModel::currentChanged, this,
+                     [this](const QModelIndex &, const QModelIndex &) {
+                         this->followLayerForContours();
+                     });
     this->setupSessionRemoval();   // (#580) layer list menu + Delete, and Session Data's handler
     // Keep a layer always selected: if the current row is cleared while layers
     // remain, re-select the first one (deferred to avoid reentrancy).
@@ -1879,6 +1903,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
 
 vtkWindowImage::~vtkWindowImage()
 {
+    // Its dataset goes from the backend with the window, unless another window
+    // or dialog still holds it (#683).
+    visivo::releaseWindowDatasets(this->m_datasetHolds, this->remoteBackendToken);
     // Leave the Link Views group: the cubes linked to this image stop showing its
     // cursor, and lose a target (issue #522).
     vtkWindowImage::s_registry.remove(this);
@@ -2226,6 +2253,21 @@ static ImageLayerLoadResult loadRemoteImageLayer(const QString &backendUrl,
                 : opened.error.toStdString();
         return result;
     }
+
+    // The preview below is all this window ever reads of the layer's dataset
+    // (the viewport and tile reads are the master's): it is closed when this
+    // load ends, however it ends, or each layer and each contour file would
+    // stay registered on the backend until the session expires (#683).
+    struct CloseWhenDone
+    {
+        const BackendClient &client;
+        QString datasetId;
+        ~CloseWhenDone()
+        {
+            QString error;
+            client.closeDataset(datasetId, error);
+        }
+    } closeWhenDone{ client, opened.datasetId };
 
     // One call for both cases: a plane within the budget comes back whole
     // (scale 1), a larger one decimated, exactly as the master's preview does.

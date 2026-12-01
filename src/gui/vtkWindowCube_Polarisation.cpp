@@ -28,6 +28,7 @@
 //   * Companions that exist but are not named by any rule we know, which is
 //     what the manual "Locate…" fallback is for.
 
+#include "app/DatasetRelease.h"
 #include "vtkWindowCube.h"
 #include "ui_vtkWindowCube.h"
 
@@ -38,6 +39,7 @@
 #include <vtkImageData.h>
 #include <vtkSmartPointer.h>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -145,6 +147,15 @@ CompanionScan openChosenCompanions(const QString &backendUrl,
         out.names.insert(it.key(), QFileInfo(it.value()).fileName());
     }
     return out;
+}
+
+/// The companions a scan opened for a window that has since closed: nobody will
+/// hold them, so they go from the backend now (#683).
+void closeOrphanCompanions(const CompanionScan &scan, const QString &url, const QString &token,
+                           const QString &session)
+{
+    for (const QString &id : scan.ids)
+        visivo::closeDatasetInBackground(url, token, session, id);
 }
 
 /// A float32 payload from the backend as a 2-D vtkImageData, or null when the
@@ -310,14 +321,19 @@ void vtkWindowCube::loadStokesCompanions()
 
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString session = this->remoteSessionId, path = this->filepath;
-    auto *watcher = new QFutureWatcher<CompanionScan>(this);
+    // The watcher belongs to the application: a window closed while the
+    // companions open must still get to close the datasets the worker opened
+    // (#683).
+    auto *watcher = new QFutureWatcher<CompanionScan>(qApp);
     QPointer<vtkWindowCube> self(this);
-    QObject::connect(watcher, &QFutureWatcher<CompanionScan>::finished, this,
-                     [self, watcher]() {
+    QObject::connect(watcher, &QFutureWatcher<CompanionScan>::finished, watcher,
+                     [self, watcher, url, token, session]() {
                          const CompanionScan scan = watcher->result();
                          watcher->deleteLater();
-                         if (!self)
+                         if (!self) {
+                             closeOrphanCompanions(scan, url, token, session);
                              return;
+                         }
                          // The flag stays up across applyStokesCompanionScan(),
                          // which may start the manual pass; it is cleared by
                          // whichever pass actually finishes the work.
@@ -346,10 +362,20 @@ void vtkWindowCube::applyStokesCompanionScan(const CompanionScan &scan, bool off
 
     for (auto it = scan.ids.constBegin(); it != scan.ids.constEnd(); ++it) {
         const QString &role = it.key();
-        if (role == u"Q"_s)      m_stokesCompanions.q = it.value();
-        else if (role == u"U"_s) m_stokesCompanions.u = it.value();
-        else if (role == u"V"_s) m_stokesCompanions.v = it.value();
-        else if (role == u"I"_s) m_stokesCompanions.i = it.value();
+        // A companion found again replaces the dataset it had: the first is
+        // closed on the backend, this window holds the one in use (#683).
+        QString *slot = role == u"Q"_s   ? &m_stokesCompanions.q
+                        : role == u"U"_s ? &m_stokesCompanions.u
+                        : role == u"V"_s ? &m_stokesCompanions.v
+                        : role == u"I"_s ? &m_stokesCompanions.i
+                                         : nullptr;
+        if (slot) {
+            const QString before = *slot;
+            *slot = it.value();
+            this->holdBackendDataset(it.value());
+            if (!before.isEmpty() && before != it.value())
+                this->releaseBackendDataset(before);
+        }
         m_stokesCompanionFiles.insert(role, scan.names.value(role));
     }
     updatePolarisationActions();
@@ -413,14 +439,16 @@ void vtkWindowCube::applyStokesCompanionScan(const CompanionScan &scan, bool off
     this->statusBar()->showMessage(u"Opening the Stokes companions…"_s, 0);
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString session = this->remoteSessionId;
-    auto *watcher = new QFutureWatcher<CompanionScan>(this);
+    auto *watcher = new QFutureWatcher<CompanionScan>(qApp);   // as above: application-owned
     QPointer<vtkWindowCube> self(this);
-    QObject::connect(watcher, &QFutureWatcher<CompanionScan>::finished, this,
-                     [self, watcher]() {
+    QObject::connect(watcher, &QFutureWatcher<CompanionScan>::finished, watcher,
+                     [self, watcher, url, token, session]() {
                          const CompanionScan scan = watcher->result();
                          watcher->deleteLater();
                          if (self)
                              self->applyStokesCompanionScan(scan, /*offerManual=*/false);
+                         else
+                             closeOrphanCompanions(scan, url, token, session);
                      });
     watcher->setFuture(QtConcurrent::run(
             [url, token, session, chosen]() {

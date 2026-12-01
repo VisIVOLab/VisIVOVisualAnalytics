@@ -75,11 +75,18 @@ inline Format formatOfName(const QString &name, Format fallback)
     return fallback;
 }
 
+/// `path` ending in `.suffix` (given without the dot), unless it already does,
+/// whatever its case: a typed "x.png" stays "x.png", never "x.png.png".
+inline QString withExtension(const QString &path, const QString &suffix)
+{
+    const QString dot = QStringLiteral(".") + suffix;
+    return path.endsWith(dot, Qt::CaseInsensitive) ? path : path + dot;
+}
+
 /// `path` with the suffix of `format`, unless it has it already.
 inline QString withSuffix(const QString &path, Format format)
 {
-    const QString dot = QStringLiteral(".") + suffixFor(format);
-    return path.endsWith(dot, Qt::CaseInsensitive) ? path : path + dot;
+    return withExtension(path, suffixFor(format));
 }
 
 /// The height that keeps the shape of `view` at `width`.

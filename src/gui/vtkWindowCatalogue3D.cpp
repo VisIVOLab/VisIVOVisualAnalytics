@@ -25,6 +25,7 @@
 #include "CopilotActionRouter.h"
 #include "SnapshotTimelineSteps.h"
 #include "app/ParticleTableRule.h"
+#include "ObjectPropertiesDialog.h"
 #include "SimulationDiagnosticsDialog.h"
 #include "theme/VisivoTheme.h"
 
@@ -718,6 +719,8 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         this->m_tableFormat = comparisonSource->m_tableFormat;
         this->m_snapshotMetadata = comparisonSource->m_snapshotMetadata;
         this->m_componentMetadata = comparisonSource->m_componentMetadata;
+        this->m_snapshotComponents = comparisonSource->m_snapshotComponents;
+        this->m_componentRows = comparisonSource->m_componentRows;
         this->m_serverSideRendering = comparisonSource->m_serverSideRendering;
         this->m_tableRows = comparisonSource->m_tableRows;
         this->schema = comparisonSource->schema;
@@ -819,6 +822,8 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         visivo::rememberFieldNames(opened.components);
         this->m_snapshotMetadata = opened.snapshot;
         this->m_componentMetadata = opened.component;
+        this->m_snapshotComponents = opened.components;
+        this->m_componentRows = opened.componentRows;
         // Any catalogue the backend can draw (sky or cartesian), issue #83.
         this->m_serverSideRendering = opened.serverSideRenderingAvailable;
         this->m_tableRows = opened.numRows;
@@ -951,6 +956,9 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
     // ── VTK scene ────────────────────────────────────────────────────────────
     setupRenderer();
     this->setupRemoteRendering();
+    // A snapshot of several particle types offers them in one picture (#394).
+    if (this->m_componentsCheck)
+        this->m_componentsCheck->setVisible(this->componentsAvailable());
     if (!entries.empty()) {
         buildScene();
         buildLabels();
@@ -1176,6 +1184,12 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                     toolsMenu->addAction(u"Compare Density, Temperature, Sound Speed"_s);
             QObject::connect(this->m_compareQuantitiesAction, &QAction::triggered, this,
                              &vtkWindowCatalogue3D::openCompareQuantitiesPreset);
+            // The maps of one object: surface density and the mass-weighted temperature and
+            // entropy, on one framing and depth (#393).
+            this->m_objectMapsAction =
+                    toolsMenu->addAction(u"Object Maps: Density, Temperature, Entropy"_s);
+            QObject::connect(this->m_objectMapsAction, &QAction::triggered, this,
+                             &vtkWindowCatalogue3D::openObjectMapsPreset);
             this->refreshComparePresetAction();
             auto *actionRestore = toolsMenu->addAction(u"Restore Last Comparison"_s);
             actionRestore->setToolTip(
@@ -1220,11 +1234,23 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                     u"subhalo."_s);
             QObject::connect(actionObjectSfh, &QAction::triggered, this,
                              [this]() { this->openObjectDialog(true); });
-            const auto refreshObjectActions = [this, actionObjectProfiles, actionObjectSfh]() {
+            // The stellar mass - black-hole mass relation and the properties of every object
+            // (#596): from the catalogue and the snapshot's stars, gas and black holes.
+            auto *actionObjectProperties = toolsMenu->addAction(u"Object Properties…"_s);
+            actionObjectProperties->setToolTip(
+                    u"Stellar, gas and black-hole mass, star formation rate and particle counts "
+                    u"of every group or subhalo, as a table and a scatter plot (the stellar mass "
+                    u"- black-hole mass relation, with the observed relations over it). "
+                    u"Selecting an object frames it here."_s);
+            QObject::connect(actionObjectProperties, &QAction::triggered, this,
+                             &vtkWindowCatalogue3D::openObjectProperties);
+            const auto refreshObjectActions = [this, actionObjectProfiles, actionObjectSfh,
+                                               actionObjectProperties]() {
                 const bool subfind = this->m_componentMetadata.value(u"catalogue_kind"_s).toString()
                         == u"subfind"_s;
                 actionObjectProfiles->setVisible(subfind);
                 actionObjectSfh->setVisible(subfind);
+                actionObjectProperties->setVisible(subfind);
             };
             refreshObjectActions();
             QObject::connect(toolsMenu, &QMenu::aboutToShow, actionObjectProfiles,
@@ -1446,8 +1472,21 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         }
         this->updateGeometryMode();
     });
-    QObject::connect(this->m_rtLightCheck, &QCheckBox::toggled, this,
-                     [this](bool) { this->updateGeometryMode(); });
+    // The two backend-drawn views take each other's place: one check at a time.
+    QObject::connect(this->m_rtLightCheck, &QCheckBox::toggled, this, [this](bool on) {
+        if (on && this->m_componentsCheck && this->m_componentsCheck->isChecked()) {
+            const QSignalBlocker block(this->m_componentsCheck);
+            this->m_componentsCheck->setChecked(false);
+        }
+        this->updateGeometryMode();
+    });
+    QObject::connect(this->m_componentsCheck, &QCheckBox::toggled, this, [this](bool on) {
+        if (on && this->m_rtLightCheck && this->m_rtLightCheck->isChecked()) {
+            const QSignalBlocker block(this->m_rtLightCheck);
+            this->m_rtLightCheck->setChecked(false);
+        }
+        this->updateGeometryMode();
+    });
     QObject::connect(this->comboSizeMode, &QComboBox::currentIndexChanged, this,
                      [this](int) { this->updateSizeMode(); });
     QObject::connect(this->comboFrame, &QComboBox::currentIndexChanged, this, [this](int idx) {

@@ -155,20 +155,13 @@ def parse_definitions(text: str) -> dict[str, float]:
     return out
 
 
-def definitions_file(data_path: str | os.PathLike) -> Path | None:
-    """The run's definitions.h (else pluto.ini that sets a UNIT_*) beside the
-    data file or up to two directories above it, nearest first."""
-    here = Path(data_path).resolve().parent
-    for directory in (here, *list(here.parents)[:2]):
-        for name in DEFINITIONS_NAMES:
-            candidate = directory / name
-            try:
-                if candidate.is_file() and parse_definitions(
-                        candidate.read_text("utf-8", errors="replace")):
-                    return candidate
-            except OSError:
-                continue
-    return None
+def definitions_file(data_path: str | os.PathLike, allowed=None) -> Path | None:
+    """The run's definitions.h (else pluto.ini that sets a UNIT_*): the one the
+    user chose or kept for the run folder, else the nearest in the data
+    folder, the two folders above it and the data folder's siblings
+    (:func:`pluto_source.find_companion`, issue #585)."""
+    from . import pluto_source  # noqa: PLC0415
+    return pluto_source.find_companion("definitions", data_path, None, allowed).path
 
 
 def run_units_from_files(data_path: str | os.PathLike) -> RunUnits:

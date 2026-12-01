@@ -32,24 +32,6 @@
 using namespace Qt::StringLiterals;
 using namespace visivo::isolevels;
 
-namespace {
-/// The level whose value is `value` (they are the same numbers, the backend
-/// having returned what was asked), else the nearest: the legend and the
-/// surfaces cannot disagree about which is which.
-const Level *levelAt(const QVector<Level> &levels, double value)
-{
-    const Level *best = nullptr;
-    double bestDistance = std::numeric_limits<double>::infinity();
-    for (const Level &l : levels) {
-        const double d = std::abs(l.value - value);
-        if (d < bestDistance) {
-            bestDistance = d;
-            best = &l;
-        }
-    }
-    return best;
-}
-}
 
 QVector<vtkActor *> vtkWindowCube::isoSurfaceActors() const
 {
@@ -90,7 +72,7 @@ void vtkWindowCube::applyIsoLevelStyle()
     if (this->isoLevelsActive()) {
         const QVector<vtkActor *> actors = this->isoSurfaceActors();
         for (int i = 0; i < actors.size() && i < this->m_isoDrawnValues.size(); ++i) {
-            const Level *level = levelAt(this->m_isoLevels, this->m_isoDrawnValues[i]);
+            const Level *level = levelNearest(this->m_isoLevels, this->m_isoDrawnValues[i]);
             if (!level)
                 continue;
             actors[i]->GetProperty()->SetColor(level->colour.redF(), level->colour.greenF(),
@@ -134,11 +116,7 @@ void vtkWindowCube::refreshIsoLegend()
         return;
     }
     // The levels that have a surface; one that cut no voxels is not listed.
-    QVector<Level> listed;
-    for (const double v : this->m_isoDrawnValues) {
-        if (const Level *level = levelAt(this->m_isoLevels, v))
-            listed << *level;
-    }
+    const QVector<Level> listed = levelsDrawn(this->m_isoLevels, this->m_isoDrawnValues);
     this->m_isoLegend->setLevels(listed, this->volumeBarTitle());
     this->m_isoLegend->show();
 }
@@ -204,10 +182,17 @@ void vtkWindowCube::openIsoLevelsDialog()
     setup.range = startingRange(threshold, range ? range->second : std::nan(""));
     setup.unit = this->m_brightnessUnit;
     setup.colourAt = [this](double v) { return this->isoColourAt(v); };
+    setup.ramp = this->m_isoRamp;
+    setup.opacityRange = this->m_isoOpacityRange;
     auto *dialog = new IsoLevelsDialog(setup, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     QObject::connect(dialog, &IsoLevelsDialog::applied, this,
                      [this](const QVector<Level> &levels) { this->setIsoLevels(levels); });
+    QObject::connect(dialog, &IsoLevelsDialog::rampChanged, this,
+                     [this](Ramp ramp, OpacityRange range) {
+                         this->m_isoRamp = ramp;
+                         this->m_isoOpacityRange = range;
+                     });
     QObject::connect(dialog, &IsoLevelsDialog::singleSurfaceRequested, this,
                      [this]() { this->clearIsoLevels(); });
     dialog->show();

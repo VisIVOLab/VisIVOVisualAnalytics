@@ -40,6 +40,10 @@ public:
     void setPhysical(bool on);
     /// The "Units…" dialog: type the run's units or a factor and unit.
     void askForUnits();
+    /// Read the units from the backend again, typing nothing: after the run's
+    /// definitions file was chosen or changed (issue #585). The answer comes
+    /// as unitsChanged, as typed units do.
+    void refreshFromBackend() { send(visivo::units::UnitsRequest{}); }
 
 signals:
     /// The user turned physical units on or off.

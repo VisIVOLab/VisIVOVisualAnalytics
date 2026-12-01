@@ -146,6 +146,7 @@ QNetworkReply *HeadsetHubLink::get(const QUrl &url, int transferTimeoutMs)
 void HeadsetHubLink::markUnsupported(bool forGood)
 {
     stop();
+    m_presenceConfirmed = false;
     if (forGood) {
         m_unsupportedForGood = true;
         m_reprobe.stop();
@@ -215,10 +216,12 @@ void HeadsetHubLink::onPresence(QNetworkReply *reply)
     markSupported();
     const QString key = presenceKey(p.headsets);
     m_headsets = p.headsets;
+    m_presenceConfirmed = true;
     if (key != m_presenceKey) {
         m_presenceKey = key;
         emit headsetsChanged();
     }
+    emit presenceRead();
 }
 
 // ── Activity ────────────────────────────────────────────────────────────────

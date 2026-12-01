@@ -15,6 +15,7 @@
 #include <QStatusBar>
 #include <QtConcurrentRun>
 
+#include <algorithm>
 #include <atomic>
 #include <memory>
 
@@ -44,12 +45,14 @@ QString frameLabel(const QString &frame)
 
 }   // namespace
 
-void exportContours(QMainWindow *window, LineSource source,
+void exportContours(QMainWindow *window, std::vector<LineSource> sources,
                     const visivo::regions::ExportContext &ctx, const QString &defaultFrame)
 {
     if (!window)
         return;
-    if (source.segments.empty()) {
+    const bool nothing = std::all_of(sources.begin(), sources.end(),
+                                     [](const LineSource &s) { return s.segments.empty(); });
+    if (nothing) {
         QMessageBox::information(window, u"Export Contours"_s,
                                  u"There are no contour lines to export: show the contours first, "
                                  u"with levels that cross the image."_s);
@@ -99,7 +102,7 @@ void exportContours(QMainWindow *window, LineSource source,
     // GUI thread: a contour of a large image has hundreds of thousands of them.
     // The progress dialog can stop the joining; the request itself is not
     // interrupted, its answer is dropped.
-    const auto data = std::make_shared<LineSource>(std::move(source));
+    const auto data = std::make_shared<std::vector<LineSource>>(std::move(sources));
     const auto cancel = std::make_shared<std::atomic<bool>>(false);
     const QString url = ctx.backendUrl, token = ctx.token, session = ctx.sessionId,
                   dataset = ctx.datasetId;
@@ -152,10 +155,19 @@ void exportContours(QMainWindow *window, LineSource source,
                      });
     watcher->setFuture(QtConcurrent::run([=]() -> Written {
         Written w;
-        const std::vector<Line> lines = joinLines(*data, cancel.get());
-        const QJsonArray regions = canonicalRegions(lines, data->lineWidth, data->sigma);
+        // One set after the other, each joined with its own style; the regions
+        // of all of them go into one file.
+        QJsonArray regions;
+        for (const LineSource &src : *data) {
+            const std::vector<Line> lines = joinLines(src, cancel.get());
+            for (const QJsonValue &r : canonicalRegions(lines, src.lineWidth, src.sigma))
+                regions.append(r);
+            if (!src.note.isEmpty() && !w.note.contains(src.note))
+                w.note += (w.note.isEmpty() ? QString() : u"; "_s) + src.note;
+            if (cancel->load())
+                break;
+        }
         w.lines = regions.size();
-        w.note = data->note;
         if (cancel->load())
             return w;
         if (regions.isEmpty()) {

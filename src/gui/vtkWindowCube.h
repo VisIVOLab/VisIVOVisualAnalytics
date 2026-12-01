@@ -2,11 +2,13 @@
 #define vtkWindowCube_H
 
 #include "ContourLayer.h"
+#include "ContourSets.h"
 #include "RemoteSessionRecovery.h"
 #include "WcsAxisTicks.h"
 #include "BackendClient.h"
 #include "app/SimulationVolume.h"
 #include "app/AmrView.h"
+#include "app/DatasetUsers.h"
 #include "AmrBlockOverlay.h"
 #include "CatalogueOverlayUtils.h"
 #include "CubeOpenPreviewTask.h"
@@ -45,6 +47,7 @@ class NoiseController;
 class PvController;
 class PaneToolbar;
 class RaytraceOutput;
+namespace visivo { class MovieExporter; }
 class RaytraceViewport;
 class VolumeRaytracePanel;
 class AngularPowerSettings;
@@ -125,6 +128,7 @@ class QVBoxLayout;
 class QCheckBox;
 class QComboBox;
 class ContourSettingsPanel;
+class ContourToolBlock;
 class QDoubleSpinBox;
 class QJsonObject;
 class QJsonArray;
@@ -299,6 +303,18 @@ struct RemoteCubeSubvolumeResult
     // Fraction of NaN/inf voxels found in the subvolume (0..1). Cached so the
     // sanity panel does not need to rescan the full cube on the GUI thread.
     double blankFraction{ 0. };
+};
+
+/// The next output of a simulation's series, opened on the backend and read
+/// ahead (issue #586): the dataset the replacement window is made from, and the
+/// plane of the slice on screen when it was asked, so that plane is there at once.
+struct SeriesOpened
+{
+    BackendOpenDatasetResult opened;
+    QString path;
+    int index{ -1 };
+    bool hasPlane{ false };
+    RemoteCubeSliceResult plane;
 };
 
 // Kinematic-model overlay (F2). The model cube fetch, the float→vtkImageData
@@ -508,6 +524,11 @@ signals:
     /// it asks.
     void openBackendFitsRequested(const QString &path, const QString &label);
 
+    /// The timeline stepped to another output (issue #586) and it is open on
+    /// the backend: the host makes the window that replaces this one from it
+    /// (adoptSeriesFrom) and closes this one.
+    void seriesOutputReady();
+
 public:
     enum class RemoteCubeDisplayState
     {
@@ -529,6 +550,24 @@ public:
     /// The other fields of the VBT volume this cube is a field of (issue #83),
     /// as (name, path): rows of Session Data that open each as a cube.
     void setSiblingFields(const QList<QPair<QString, QString>> &fields);
+
+    // ── A run's outputs as a timeline (issue #586; vtkWindowCube_Timeline.cpp) ──
+    /// The output the timeline stepped to, opened on the backend: what the
+    /// host makes the replacement window from. Valid while seriesOutputReady()
+    /// is being handled.
+    const SeriesOpened &seriesStep() const { return m_seriesStep; }
+    /// The backend dataset this window shows (what a step closes when the
+    /// window is replaced, if no other window shows it too).
+    QString backendDatasetId() const { return this->remoteDatasetId; }
+    /// This window replaces @p old, one output earlier or later: it takes the
+    /// series, the view (the slice and its place, the camera, the colours and
+    /// their range policy, the contours, isosurfaces and added fields) and
+    /// whether the timeline was playing. Called by the host after the
+    /// constructor and the setters that follow it, before the window is shown.
+    void adoptSeriesFrom(vtkWindowCube *old);
+    /// Where the window that replaces @p old goes, as it was.
+    QRect seriesWindowGeometry() const { return m_seriesCarry.view.geometry; }
+    bool seriesWindowMaximised() const { return m_seriesCarry.view.maximised; }
 
     // ── Simulation volumes (issue #524; vtkWindowCube_Simulation.cpp) ────────
     /// The backend's physical units for this variable (null units: none known).
@@ -955,7 +994,6 @@ private:
     bool m_show3dRendering{ true };
     QPointer<QWidget> m_layerRowCuttingPlane;
     QPointer<QWidget> m_layerRowCuttingPlaneOpacity;   ///< indented, follows the checkbox
-    QPointer<QWidget> m_layerRowContours;
     QPointer<QWidget> m_layerRow3dWcsAxes;
     QPointer<QStackedWidget> m_displayStack;
     QPointer<QLabel> m_displayNoControls;   ///< page 2: a view with no colour map of its own here
@@ -1232,6 +1270,7 @@ private:
     // user's explicit override (second click on the "2" glyph), persisted (§3.1).
     enum class PaneDirection { Auto, Rows, Cols };
     PaneDirection m_paneDirection{ PaneDirection::Auto };
+    bool m_paneAppliedStacked{ false };   ///< how applyPaneLayout() last arranged two panes
     QPointer<QWidget> m_momentEmptyState;    ///< shown in a Product moment slot with no computed map
     QPointer<QWidget> m_spectrumEmptyState;  ///< shown in a Spectrum slot with no probe yet
     // A None pane shows a neutral "No product available" state. Unlike moment/spectrum
@@ -1253,6 +1292,9 @@ private:
     QString viewTitle(const PaneView &v) const;
     QList<PaneView> availableViews() const;        ///< fixed views + every renderable product (dropdown order)
     void loadProductIntoMomentPipeline(const QString &productId, bool force = false);  ///< swap the single moment pipeline's image
+    /// Gives the single moment pipeline back its one-pixel placeholder, so the
+    /// image of a product that was removed is not kept alive by it (#683).
+    void emptyMomentPipeline();
     void buildPaneSlots();                     ///< construct the 4 slot frames + columns
     void assignViews(const std::array<bool, 4> &visible);   ///< fill empty VISIBLE slots (§3.3)
     void clearViewFromOtherSlots(int keepSlot);  ///< one slot per RENDER WIDGET (3D + shared 2D pipelines)
@@ -1279,6 +1321,27 @@ private:
     void restorePaneMaximize();
     void saveLayoutSettings();                 ///< §4.3 (layout_v2/cube/)
     void restoreLayoutSettings();
+    /// The arrangement of the window as plain values: the panes (how many, which
+    /// way, what each shows), the splitters, and the two docks. The settings
+    /// above store it; a step of a run's timeline hands it to the next window.
+    struct PaneLayoutState
+    {
+        bool valid{ false };
+        int paneCount{ 1 };
+        int paneDirection{ 0 };
+        QList<int> viewKinds;
+        QStringList viewProducts;
+        int activePane{ 0 };
+        QByteArray splitterState, leftColumnState, rightColumnState;
+        bool sessionCollapsed{ false };
+        bool inspectorCollapsed{ true };
+        int inspectorTab{ -1 };
+    };
+    /// @p resolveDirection: a 2-pane split left on Auto is named (side by side or
+    /// stacked) as it is now, for a window that is not the same size.
+    PaneLayoutState captureLayout(bool resolveDirection = false) const;
+    void applyLayoutState(const PaneLayoutState &state);
+    void applyDockState(const PaneLayoutState &state);
 
 public:
     /// What one Stokes companion-discovery pass found.
@@ -1367,6 +1430,19 @@ protected:
     const QString remoteDatasetId;
     const QString remoteSessionId;
     const QString remoteBackendToken;
+    /// Every backend dataset this window opened or was given: its own, the
+    /// ones of added fields, baseline/lasso/mask cubes and moment maps. Each
+    /// goes when its layer or product is removed, all of them when the window
+    /// goes, unless another window or dialog still holds it (#683).
+    visivo::DatasetHolds m_datasetHolds;
+    /// product id -> the backend dataset that product opened and owns
+    QHash<QString, QString> m_productDatasets;
+    /// This window now holds @p datasetId (opened on its backend and session).
+    void holdBackendDataset(const QString &datasetId);
+    /// Lets go of @p datasetId; the backend closes it when this was the last user.
+    void releaseBackendDataset(const QString &datasetId);
+    /// The dataset a product opened is its own: kept while the product lives.
+    void holdProductDataset(const QString &productId, const QString &datasetId);
     const int remoteDatasetWidth;
     const int remoteDatasetHeight;
     const int remoteDatasetDepth;
@@ -2490,6 +2566,11 @@ protected:
     bool regionEditingAllowed(vtkRenderWindow *win) const;
     void showRegionContextMenu(int id);
     void openRegionProperties(int id = -1);
+    /// The Region Properties dialog, made when first asked for.
+    RegionPropertiesDialog *ensureRegionPropertiesDialog();
+    /// The style of these regions together (#583): the Properties dialog in its
+    /// multi-selection form; one region opens its ordinary Properties.
+    void openRegionStyles(const std::vector<int> &ids);
     /// Whether a region drag is running; one whose release was lost is ended.
     bool regionDragRunning();
     void deleteSelectedRegion();
@@ -2747,11 +2828,29 @@ protected:
     /// Remove the kinematic-model overlay actor and hide the panel.
     void clearKinematicModelOverlay();
 
-    // Movie export (F3): capture an animation (channel scan or camera orbit) to
-    // an MP4 via ffmpeg, or a PNG frame sequence when ffmpeg is unavailable.
-    bool m_exportMovieInProgress{ false };
-    /// Prompt for movie options and run the capture/encode (vtkWindowCube_Movie.cpp).
+    // Movie export (F3, #54): record an animation (channel scan or camera orbit) at a
+    // size chosen apart from the window, without holding the viewer up: an MP4 via
+    // ffmpeg, or a PNG frame sequence when ffmpeg is unavailable.
+    QPointer<visivo::MovieExporter> m_movieExporter;
+    QPointer<QProgressDialog> m_movieProgress;
+    /// Set while a movie frame is drawn: the camera is the movie's, not the user's,
+    /// so the frame is no move for the refinement or for linked windows to follow.
+    bool m_movieFrameActive{ false };
+    /// Set when the destructor starts: the movie's end callbacks leave the window alone.
+    bool m_movieTeardown{ false };
+    /// The slice's camera before a channel scan (each channel refits it), put back
+    /// when the channel the user was on is shown again.
+    std::optional<LinkedCameraSync::Pose> m_movieSliceCamera;
+    bool m_movieSliceCameraArmed{ false };
+    int m_movieSliceCameraIndex{ -1 };   ///< the reload the second restore belongs to
+    /// The slice camera set to `pose` and drawn, as a refit in code (not a move to send).
+    void applySliceCameraPose(const LinkedCameraSync::Pose &pose);
+    /// True while a movie is being exported.
+    bool movieRunning() const;
+    /// Prompt for movie options and start the export (vtkWindowCube_Movie.cpp).
     void showExportMovieDialog();
+    /// Stop a movie being exported, if any (the window closes).
+    void cancelMovieExport();
     /// Save the 3-D view as an image: PNG (size, transparent background), PDF or SVG
     /// (vectors for the axes, colour bar and title over the render). vtkWindowCube_Movie.cpp.
     void saveViewAs3d();
@@ -2842,7 +2941,7 @@ protected:
     // view-up, and zoom/pan as fractions of the data diagonal), so cubes of
     // different size/extent stay correctly framed on their own data.
     void applyLinkedCamera(const double dir[3], const double up[3], const double relOffset[3],
-                           double relDist, double relScale, double viewAngle);
+                           double relDist, double relScale, double viewAngle, bool render = true);
     void broadcastLinkedChannel(int channel0);
     // Channel sync for heterogeneous cubes: match by SPECTRAL VALUE (velocity)
     // when the units match AND the velocity falls within the peer's range (same
@@ -3017,6 +3116,9 @@ protected:
     /// threshold, as before. With levels the threshold no longer moves the
     /// surfaces (it still drives the volume).
     QVector<visivo::isolevels::Level> m_isoLevels;
+    /// The opacity ramp the Levels dialog last chose, kept for its next opening.
+    visivo::isolevels::Ramp m_isoRamp{ visivo::isolevels::Ramp::Increasing };
+    visivo::isolevels::OpacityRange m_isoOpacityRange;
     /// The surfaces of the levels beyond the first, drawn with
     /// currentIsosurfaceActor (the first, the lowest level).
     QVector<vtkSmartPointer<vtkActor>> m_isoExtraActors;
@@ -3439,31 +3541,96 @@ protected:
     ExactProbe exactSliceProbeValue(vtkImageData *image);
     void fetchExactProbeValue();
 
-    // Contours of the 2-D slice (also the simulation slices): a ContourLayer on
-    // the slice pipeline, styled by the same panel as the image viewer's
-    // contours (issue #519). The panel sits in frameContours, which the
-    // Parameters tab mounts while the tool is on.
+    // Contours of the 2-D slice (also the simulation slices) and of the 2-D maps in
+    // the panes (issues #519, #681): ContourLayers, styled by the same
+    // ContourSettingsPanel as the image viewer's, in the same ContourToolBlock
+    // ("Contours of" box + panel). Show Contours is a Tools entry; the block is
+    // mounted in the Inspector's Parameters tab while it is on.
     int level;
+    /// The slice's own set: always built on the slice pipeline, drawn once started.
     std::unique_ptr<ContourLayer> m_contourLayer;
-    QPointer<ContourSettingsPanel> m_contourPanel;
-    /// Make the layer on the slice pipeline and the panel (vtkWindowCube_Contours.cpp).
+    bool m_sliceContoursStarted{ false };
+    QPointer<QAction> m_actContours;
+    QPointer<ContourToolBlock> m_contourBlock;
+    QPointer<ContourSettingsPanel> m_contourPanel;   ///< m_contourBlock's panel
+    /// The set of one 2-D map: drawn on the pane that shows it and, when the map
+    /// is on the slice's own pixel grid, on the slice as well (the same settings).
+    struct ProductContourSet {
+        QString productId;
+        std::shared_ptr<ContourLayer> layer;        ///< on the pane
+        std::shared_ptr<ContourLayer> sliceLayer;   ///< on the slice, or null
+        vtkSmartPointer<vtkImageData> data;         ///< what the layers draw
+        QString note;                               ///< why the levels are what they are
+    };
+    QVector<ProductContourSet> m_productContours;
+    /// The sets that Show Contours hid when it was turned off ("" is the slice's),
+    /// to show again when it is turned on.
+    QStringList m_contourSetsHiddenByTool;
+    /// Make the slice's layer on the slice pipeline (vtkWindowCube_Contours.cpp).
     void setupContours(vtkRenderer *renderer);
-    /// A change in the panel: apply it to the layer and say why nothing is drawn.
+    /// Make the Tools entry and the Parameters block.
+    void setupContourTool();
+    /// Show Contours turned on or off.
+    void setContoursToolOn(bool on);
+    /// The entry was toggled: a press while it is on but the source in use has no
+    /// set shown starts that source's set instead of turning the tool off.
+    void onContoursActionToggled(bool on);
+    bool m_contoursActionGuard{ false };   ///< the entry is being put back by the handler
+    bool m_contoursOnBeforeGate{ false };  ///< the view gate switched the tool off while it was on
+    bool m_contoursGateUnarm{ false };     ///< the view gate is unchecking the entry (not a press)
+    /// The source Show Contours works on: the map of the active pane, else the
+    /// slice when it is on screen, else the first map a pane shows.
+    struct ContourSource
+    {
+        QString product;
+        bool slice{ false };
+        bool any() const { return slice || !product.isEmpty(); }
+    };
+    ContourSource activeContourSource() const;
+    bool contourSourceShown(const ContourSource &source) const;
+    void startContourSource(const ContourSource &source);
+    const visivo::contours::Target *editedContourTarget() const;
+    ContourLayer *editedContourLayer();
+    ProductContourSet *productContourSet(const QString &productId);
+    vtkImageData *contourDataOf(const ContourLayer *layer) const;
+    /// A change in the panel: apply it to the edited set and say why nothing is drawn.
     void onContourPanelChanged();
-    /// Put the slice's noise (1.4826 x MAD of its pixels) in the sigma field.
+    /// Put the noise (1.4826 x MAD of the pixels) of the edited set in the sigma field.
     void estimateContourNoise();
-    /// Save the slice's contours as a ds9 file or a table of vertices.
+    /// Save the contours of the edited set as a ds9 file or a table of vertices.
     void exportContours();
-    /// Tell the layer the world size of a cube pixel and its size on the sky,
-    /// which the smoothing is converted with.
+    /// Tell the slice's layer the world size of a cube pixel and its size on the
+    /// sky, which the smoothing is converted with.
     void applyContourPixelScale();
-    void updateContoursVisibility();
+    /// Start (or show again) the contours of the slice / of a map, with the usual levels.
+    void startSliceContours();
+    void startProductContours(const QString &productId);
+    /// What the "Contours of" box lists and where it stands; @p standOnSlice or
+    /// @p standOnProduct move it.
+    void refreshContourTargets(bool standOnSlice = false,
+                               const QString &standOnProduct = QString());
+    void showEditedContourSet();
+    void setEditedContoursShown(bool on);
+    void deleteEditedContourSet();
+    /// Put every map's set on the pane that shows it (or take it off when none
+    /// does), follow a map whose pixels were replaced, and keep the copies on the
+    /// slice for the maps on its grid.
+    void syncProductContours();
+    /// Remove the set at @p index of m_productContours with every placed copy of it
+    /// (on its pane and on the slice) and draw those views again.
+    void dropProductContourSet(int index);
+    /// The visible pane that shows map @p productId, or -1.
+    int contourPaneSlot(const QString &productId) const;
+    /// The map of the active pane, when it is one a set can be started from.
+    QString activeContourProduct() const;
+    void renderContourViews(const QString &productId = QString());
     /// Point the contour levels at the data once the backend reports the cube's
     /// real range. Until this runs the levels are the 0..1 placeholder set in the
     /// constructor, which for any real radio cube lies entirely outside the data
     /// - Show Contours then toggles an empty actor and looks broken.
     void refreshContourBoundsFromData();
     bool m_contourBoundsInitialised{ false };
+    bool m_contourBoundsTyped{ false };   ///< the levels' bounds were typed (not the data's)
 
     // Moment
     vtkNew<vtkTrivialProducer> momentDisplaySource;
@@ -3614,6 +3781,11 @@ protected:
     /// Ask the backend again for everything shown in the units now in force
     /// (preview, slices): the values the data routes return change with them.
     void reloadForDisplayUnits();
+    /// What the 3-D view holds in the units shown before the switch (its threshold,
+    /// the span it is drawn over, the Min..Max of the colour bar) becomes the same
+    /// values in the new ones, so the bar and the threshold follow the switch at
+    /// once instead of waiting for the new preview.
+    void rescaleVolumeForDisplayUnits(double oldScale, double newScale);
     /// The launch of the preview fetch, as the constructor starts it.
     void startRemotePreviewLoad();
 
@@ -3654,6 +3826,82 @@ protected:
     void runAmrRefine(const std::array<int, 6> &box, QWidget *owner,
                       const std::function<void(bool)> &setBusy);
 
+    // ── A run's outputs as a timeline (issue #586; vtkWindowCube_Timeline.cpp) ──
+    // The particle window's snapshot timeline is the model (SnapshotTimelineSteps.h
+    // for what a step may land on, SnapshotTimelineCard for the controls). A
+    // step opens the next output on the backend, then the host makes a window of
+    // it that takes this one's view and closes this one: every pipeline of this
+    // window (planes, preview, regions, products, remote session) belongs to its
+    // dataset, so a new output is a new window, as it is in the particle window.
+    struct SeriesCarry
+    {
+        visivo::volseries::View view;
+        /// The contours, when this window has any: shown, and their settings.
+        bool contoursShown{ false };
+        std::optional<visivo::contours::Settings> contours;
+        bool contourBoundsTyped{ false };   ///< the user's levels; else the data's
+        /// The levels of the multi-level isosurface (empty: one at the threshold).
+        QVector<visivo::isolevels::Level> isoLevels;
+        /// The panes and docks the window had (applied whatever the grid).
+        PaneLayoutState layout;
+    };
+    visivo::volseries::Series m_series;
+    QVector<bool> m_seriesAvailable;       ///< false: an output that did not open
+    QFutureWatcher<visivo::volseries::Series> m_seriesWatcher;
+    bool m_seriesAsked{ false };
+    bool m_seriesSwitching{ false };       ///< a step is opening its output
+    bool m_seriesPlaying{ false };
+    int m_seriesLastDelta{ 1 };
+    SeriesOpened m_seriesStep;             ///< what the step opened (seriesStep())
+    QPointer<QFrame> m_seriesCard;
+    QPointer<QLabel> m_seriesSummary;
+    QPointer<QSlider> m_seriesSlider;
+    QPointer<QPushButton> m_seriesPrevious;
+    QPointer<QPushButton> m_seriesNext;
+    QPointer<QPushButton> m_seriesPlay;
+    QPointer<QTimer> m_seriesTimer;
+    /// The output read ahead: opened on the backend while this one is looked at.
+    /// Opened in the background by openSeriesInBackground(): a result that
+    /// lands after this window is gone is closed on the backend by it.
+    bool m_seriesAheadRunning{ false };
+    int m_seriesAheadIndex{ -1 };          ///< the output being (or done being) read
+    std::optional<SeriesOpened> m_seriesAhead;
+    /// The dataset id of m_seriesAhead, shared with the lambda that closes it
+    /// on the backend when the window is destroyed unused (empty: none).
+    std::shared_ptr<QString> m_seriesHeldAhead{ std::make_shared<QString>() };
+    int m_seriesWanted{ -1 };              ///< a step waiting for the read-ahead
+    // The view this window took over, applied as what it needs exists.
+    SeriesCarry m_seriesCarry;
+    bool m_seriesCarryPending{ false };    ///< a carry is being applied
+    bool m_seriesCameraPending{ false };   ///< the slice camera waits for the plane
+    bool m_seriesVolumePending{ false };   ///< the volume's look waits for the preview
+    qint64 m_seriesCarryDeadlineMs{ 0 };   ///< a carry still pending then is given up
+    void addSeriesInspectorRows(class InspectorPanel *panel);
+    void startSeriesTimeline();
+    void updateSeriesTimelineUi();
+    void stepSeries(int delta);
+    void switchSeriesIndex(int requested);
+    void toggleSeriesPlayback();
+    void stopSeriesPlayback();
+    QString seriesBusyReason() const;
+    void startSeriesAhead();
+    void finishSeriesStep(const SeriesOpened &step);
+    void failSeriesStep(const QString &why);
+    SeriesCarry captureSeriesView() const;
+    /// The 3-D camera of this window relative to its data (hasCamera false: none).
+    void captureCamera3d(visivo::volseries::View &v) const;
+    void applySeriesCarry();
+    void applySeriesSliceLook(const visivo::volseries::View &view);
+    void applySeriesFields(const visivo::volseries::View &view);
+    void applySeriesContours();
+    void applySeriesVolumeLook();
+    void applySeriesCamera3d(const visivo::volseries::View &view, bool render = true);
+    void applyVolumeColourRange(double lo, double hi);
+    void goToSlicePlane(int index);
+    /// Called where the window reaches the point a part of the carry waits for.
+    enum class SeriesStage { Plane, Preview };
+    void advanceSeriesCarry(SeriesStage stage, int planeIndex = -1);
+
     // ── Several fields of one run in one view (issue #525; vtkWindowCube_Fields.cpp) ──
     // The window's own field keeps its look where it always was (the slice's
     // lookup table, the volume's transfer functions); each field added has a
@@ -3666,6 +3914,12 @@ protected:
     std::optional<double> m_fieldSeam;   ///< typed seam / axis, in the units shown
     bool m_mainFieldShown{ true };
     double m_mainFieldOpacity{ 1.0 };
+    bool m_mainFieldBarShown{ true };   ///< this window's own field's colour bar on the slice
+                                        ///< (the native one while no composite is drawn)
+    /// View > Colour Bars: every colour bar on the 2-D slice (and the moment map)
+    /// at once; each field's own tick box in the Inspector works under it.
+    bool m_colourBarsShown{ true };
+    QPointer<QAction> m_actColourBars;
     QPointer<QWidget> m_fieldsHost;          ///< the Inspector's list, rebuilt as fields change
     QPointer<QLabel> m_fieldsCaption;        ///< its caption: shown with the list
     QPointer<QComboBox> m_fieldLayoutCombo;
@@ -3691,6 +3945,7 @@ protected:
     void requestFieldSlices();
     void applyFieldSliceResult(const QString &name, const RemoteCubeSliceResult &result);
     void refreshFieldBars2d();
+    void setColourBarsShown(bool on);
     void setFieldCompositeVisible(bool on);
     QString fieldSliceKey(int index) const;
     /// The column of the slice the seam (or the axis) falls on, for a slice

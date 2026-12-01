@@ -1,6 +1,7 @@
 #include "VolumeRaytracePanel.h"
 
 #include "ColormapIcon.h"
+#include "RaytraceMapNames.h"
 
 #include <QAbstractSpinBox>
 #include <QCheckBox>
@@ -73,10 +74,12 @@ VolumeRaytracePanel::VolumeRaytracePanel(QWidget *parent) : QWidget(parent)
     bf->addRow(u"Colour by"_s, m_colour);
     m_map = new QComboBox;
     m_map->setIconSize(QSize(28, 10));
-    for (const QString &name : { u"Inferno"_s, u"Magma"_s, u"Plasma"_s, u"Viridis"_s,
-                                 u"Cividis"_s, u"Glow"_s, u"Temperature"_s, u"Coolwarm"_s,
-                                 u"Gray"_s })
-        m_map->addItem(makeColormapIcon(name.toStdString()), name, name);
+    // The shared list of maps the backend resolves (RaytraceMapNames.h): the
+    // continuous ones and the single-hue ones with their reverses.
+    for (const std::string_view view : RaytraceMapNames::kNames) {
+        const QString name = QString::fromUtf8(view.data(), static_cast<int>(view.size()));
+        m_map->addItem(makeColormapIcon(std::string(view)), name, name);
+    }
     bf->addRow(u"Map"_s, m_map);
     m_mapLog = new QCheckBox(u"Log scale"_s);
     m_mapLog->setChecked(true);

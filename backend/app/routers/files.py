@@ -286,6 +286,18 @@ async def classify_file(request: FileClassifyRequest, _: None = _auth) -> FileCl
     if not path.exists():
         return FileClassifyResponse(valid=False, error="File not found.")
 
+    if request.pluto_companions is not None:
+        # The files of a PLUTO run chosen elsewhere (issue #585): checked and
+        # kept for the run folder before the verdict, which then finds them.
+        from ..pluto_source import looks_pluto, remember_companions  # noqa: PLC0415
+        if looks_pluto(path):
+            choice = request.pluto_companions
+            try:
+                await asyncio.to_thread(
+                    remember_companions, path, choice.model_dump(exclude={"forget"}),
+                    choice.forget, _within_data_roots, "classify")
+            except ValueError as exc:
+                return FileClassifyResponse(valid=False, error=str(exc))
     try:
         # Off the event loop: a mesh of another code imports yt and loads the output.
         verdict = await asyncio.to_thread(classify_path, path, _within_data_roots)

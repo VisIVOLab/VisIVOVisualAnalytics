@@ -26,6 +26,7 @@
 #include "LinewidthDialog.h"
 #include "ArepoExtractDialog.h"
 #include "PlutoCartesianDialog.h"
+#include "PlutoCompanionsDialog.h"
 #include "AmrUniformDialog.h"
 #include "ClusterProfileDialog.h"
 #include "app/ClusterProfile.h"
@@ -847,6 +848,8 @@ SourceFindDialog *MainWindow::openSourceFinder(const QString &backendUrl, const 
     auto client = std::make_shared<BackendClient>(backendUrl, backendToken);
     client->setSessionId(sessionId);   // resolve the dataset in the right session
     auto *dlg = new SourceFindDialog(client, datasetId, this);
+    // So a timeline step that replaces the cube keeps this dataset open (#586).
+    dlg->setProperty("backendDatasetId", datasetId);
     // Open the SoFiA-2 mask cube in the 3D viewer (mask → 3D inspection of the
     // detections) on the same node backend that ran the source finder.
     QObject::connect(dlg, &SourceFindDialog::openMaskCubeRequested, this,
@@ -1215,10 +1218,50 @@ void MainWindow::adoptSessionContext(const QString &backendUrl, const QString &b
     this->refreshCombineMenuState();
 }
 
+namespace {
+/// The dataset a replaced cube window showed, closed on the backend once nothing
+/// shows or uses it: no other cube window, and no Source Finding dialog (it is
+/// the application's, not the window's, so it outlives the window it was opened
+/// from and goes on reading the dataset). While one holds it, this looks again
+/// when that holder is gone, so the dataset is not left registered.
+/// @p except: a holder being destroyed, possibly still listed.
+void releaseDatasetWhenUnused(QObject *context, const QString &url, const QString &token,
+                              const QString &session, const QString &datasetId, QObject *except)
+{
+    QObject *holder = nullptr;
+    QStringList held;
+    for (QWidget *w : QApplication::topLevelWidgets()) {
+        auto *other = qobject_cast<vtkWindowCube *>(w);
+        if (other && other != except && other->backendDatasetId() == datasetId) {
+            held << datasetId;
+            if (!holder)
+                holder = other;
+        }
+    }
+    if (!holder) {
+        for (auto *dlg : context->findChildren<SourceFindDialog *>()) {
+            if (dlg != except && dlg->property("backendDatasetId").toString() == datasetId) {
+                holder = dlg;
+                break;
+            }
+        }
+    }
+    if (holder) {
+        QObject::connect(holder, &QObject::destroyed, context, [=](QObject *gone) {
+            releaseDatasetWhenUnused(context, url, token, session, datasetId, gone);
+        });
+        return;
+    }
+    if (visivo::volseries::datasetReleasable(datasetId, held))
+        SimulationDiagnosticsDialog::closeDatasetInBackground(url, token, session, datasetId);
+}
+}   // namespace
+
 void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
                                               const BackendOpenDatasetResult &opened,
                                               const BackendClient &client,
-                                              OpenRecord *record)
+                                              OpenRecord *record,
+                                              vtkWindowCube *replacing)
 {
     // A field of a VBT volume (issue #83): the viewer is given the field's
     // reference, the path every backend call reads that field by, and shows it
@@ -1306,6 +1349,26 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
         // The other fields of a VBT volume, each a cube of its own.
         cubeWin->setSiblingFields(opened.fields);
         cubeWin->applyAutoRenderModeOnOpen();
+        // A step of a run's timeline (#586): this window takes the view of the one
+        // it replaces, now that its units and fields are known.
+        if (replacing) {
+            // At the old window's size before the layout is taken over: the panes
+            // and the splitters are laid out for the size they will have.
+            if (!replacing->isMaximized())
+                cubeWin->setGeometry(replacing->geometry());
+            cubeWin->adoptSeriesFrom(replacing);
+        }
+        // Its timeline, when the user steps again: the same path, from this window.
+        {
+            const QString stUrl = client.baseUrl(), stToken = client.token(),
+                          stSession = client.sessionId();
+            const QPointer<vtkWindowCube> from(cubeWin);
+            QObject::connect(cubeWin, &vtkWindowCube::seriesOutputReady, this,
+                             [this, from, stUrl, stToken, stSession]() {
+                                 if (from)
+                                     this->openSeriesOutput(from, stUrl, stToken, stSession);
+                             });
+        }
         // A SoFiA-2 label mask is a dozen small integer blobs on zeros: in
         // Composite it reads as an empty black box, MIP shows every source.
         // MIP rather than an isosurface: it is the blend switch the viewer
@@ -1386,7 +1449,8 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
     // Record in recent datasets (uses the final kind returned by the backend).
     // Not a copy another application sent: the backend deletes it after a
     // while, and the sender holds the original.
-    if (this->recentMgr && !visivo::isReceivedCopy(path)) {
+    // A step of a run's timeline is the same run: no row of recents per output.
+    if (this->recentMgr && !replacing && !visivo::isReceivedCopy(path)) {
         const QString name = visivo::datasetDisplayName(path);
         this->recentMgr->record(path, name, opened.kind);
     }
@@ -1395,10 +1459,52 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
                               opened.datasetId, opened.depth,
                               opened.spectralAxisType, opened.spectralAxisUnit);
 
-    visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
+    if (auto *stepped = qobject_cast<vtkWindowCube *>(win); stepped && replacing) {
+        // In the place the old window had, as it had it: no jump of the window
+        // between outputs. The old one goes once this one is up.
+        if (stepped->seriesWindowMaximised()) {
+            win->setGeometry(stepped->seriesWindowGeometry());
+            win->showMaximized();
+        } else {
+            win->setGeometry(stepped->seriesWindowGeometry());
+            win->show();
+        }
+        // Out of sight at once (transparent first: the window system animates a
+        // window that closes), so nothing of the old window plays next to the
+        // new one; the close itself follows.
+        replacing->setWindowOpacity(0.0);
+        replacing->hide();
+        QMetaObject::invokeMethod(replacing, &QWidget::close, Qt::QueuedConnection);
+        // The old output's dataset goes from the backend once its window is gone
+        // (a window that is still loading puts its deletion off, so its reads
+        // are done by then); one another window still shows stays.
+        const QString oldDataset = replacing->backendDatasetId();
+        const QString stUrl = client.baseUrl(), stToken = client.token(),
+                      stSession = client.sessionId();
+        QObject::connect(replacing, &QObject::destroyed, this,
+                         [this, oldDataset, stUrl, stToken, stSession]() {
+                             releaseDatasetWhenUnused(this, stUrl, stToken, stSession, oldDataset,
+                                                      nullptr);
+                         });
+    } else {
+        visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
+    }
     win->raise();
     win->activateWindow();
     noteOpenEnded(record, u"done"_s);   // the end of an open, for "Last 5 jobs"
+}
+
+void MainWindow::openSeriesOutput(vtkWindowCube *from, const QString &backendUrl,
+                                  const QString &backendToken, const QString &sessionId)
+{
+    if (!from)
+        return;
+    // The output was opened on the backend by the window's timeline (and read
+    // ahead); what is left is the window, made by the path every cube takes.
+    const SeriesOpened &step = from->seriesStep();
+    BackendClient client(backendUrl, backendToken);
+    client.setSessionId(sessionId);
+    this->openViewerFromOpenedDataset(step.path, step.opened, client, nullptr, from);
 }
 
 
@@ -1691,7 +1797,18 @@ void MainWindow::dispatchOpenForPath(const QString &path)
                 u"Error: %1"_s.arg(health.error.isEmpty() ? u"No response"_s : health.error));
         return;
     }
-    const BackendClassifyResult verdict = client.classifyFile(path);
+    BackendClassifyResult verdict = client.classifyFile(path);
+    // A PLUTO output whose dbl.out, grid.out or definitions.h the backend did not
+    // find (#585): ask where they are. The backend keeps the choice for the run
+    // folder, so its next outputs reach the viewer without this question.
+    if (verdict.valid && verdict.plutoCompanions.present() && !verdict.plutoCompanions.complete) {
+        const auto chosen = PlutoCompanionsDialog::askAndClassify(client, path, verdict, this);
+        if (!chosen) {
+            noteOpenEnded(record, u"cancelled"_s);
+            return;
+        }
+        verdict = *chosen;
+    }
     if (visivo::classifierSaysNotFound(verdict.valid, verdict.error)) {
         // Missing, or outside the backend's data roots (it answers alike): no
         // viewer can open it, so the choice of one is not offered.
@@ -2023,6 +2140,12 @@ void MainWindow::openPlutoCartesianView()
         return;
     const QString path = browser.selectedFilePath();
     if (path.isEmpty())
+        return;
+
+    // Its grid.out may be elsewhere (#585): the same question as the open flow.
+    const BackendClassifyResult verdict = client.classifyFile(path);
+    if (verdict.valid && verdict.plutoCompanions.present() && !verdict.plutoCompanions.complete
+        && !PlutoCompanionsDialog::askAndClassify(client, path, verdict, this))
         return;
 
     auto *dialog = new PlutoCartesianDialog(path, backendUrl, backendToken, this);

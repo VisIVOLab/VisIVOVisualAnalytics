@@ -152,8 +152,8 @@ frames.
 The *Output* section renders the view as it is on screen, with its camera,
 settings, box and colour bar.
 
-- *Size*: 1920 × 1080, 3840 × 2160 (4K), 7680 × 4320 (8K), 2048 × 2048, or
-  *The view's shape*.
+- *Size*: 720p, 1080p (default), 4K, 8K, a 2048 × 2048 square, *The view's shape*,
+  or *Custom…* for a width and height.
 - *Render Still*: rendered by the backend from all particles, including
   absorption. It replaces the view until the view is turned; tone changes
   regrade it without rendering again.
@@ -167,9 +167,19 @@ settings, box and colour bar.
   physical kpc. The header also gives the comoving pixel size, the redshift,
   h, a, the line of sight and the slab's depth. Other tables have no stated
   units, so their maps are relative.
+- *Save Maps…*: the projected maps of the panes of a comparison (surface
+  density, mass-weighted temperature and entropy for
+  [Object maps](gadget-snapshots.md#maps-of-one-object-density-temperature-entropy)),
+  rendered by the backend on this view's camera and depth, in physical units:
+  one FITS per map and one PNG of the row with colour bars in their units, the
+  redshift and a scale bar. It needs the style *Projected map*.
 - *Movie…*: an orbit about the view's up axis (*Turn*, *Length*, *Rate*), with
-  the still's exposure so frames do not flicker. Encoded as MP4 (H.264) when
-  `ffmpeg` is installed, otherwise saved as numbered PNG frames.
+  the still's exposure so frames do not flicker. The frames are rendered on the
+  backend at the *Size* chosen (720p, 1080p, 4K, 8K, square, the view's shape, or
+  a *Custom* width and height), whatever the size of the window, and the window
+  stays usable. Encoded as MP4 (H.264) when `ffmpeg` is installed, otherwise saved
+  as numbered PNG frames. It is the same size list and encoder as the cube viewer's
+  [Export Movie](publication-output.md#export-movie).
 - *Cancel*: stops a render in progress. Quitting the application also stops it
   on the backend.
 
@@ -188,6 +198,10 @@ The same renderer draws a point table in the headset when its style is
 - Cosmic web: *Mode* *Projected map*, *Colour by* *Density* with *Magma* (or
   *Velocity dispersion*), a *Slab* of a few tens of the data's units and a
   *Range* of 3 to 4 decades.
+
+To draw several particle types of a snapshot at once, each with its own colour
+map (gas, dark matter, stars, black holes), use **Several components** instead
+of this view: [Several components in one picture](gadget-snapshots.md#several-components-in-one-picture).
 
 Details: [Ray-traced particles: methods and implementation](../../technical/methods/raytraced-particles.md)
 and the [rendering API](../../technical/backend-api/particle-render.md).
