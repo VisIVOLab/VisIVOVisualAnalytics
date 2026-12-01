@@ -535,4 +535,67 @@ is grey, with the missing column named in its tooltip, when the table has no
 - A view drawn on the backend (*View ▸ Rendering ▸ Remote*) follows the
   group's camera but does not lead it; switch it to *Local* to lead.
 
+### Several components in one picture
+
+A cluster zoom-in shows its structure when each component has colours of its
+own: the gas hot, the dark matter blue-grey, the stars white, the black holes
+as markers. Tick **Several components** under the *Shape* of a particle type
+(it is there when the snapshot has more than one type and is open on the
+backend). The window takes the camera it had, and the **COMPONENTS** card opens
+in the left column.
+
+- **The list** has one layer per component, the front one on top, drawn from
+  the back of the list to the front. The tick shows or hides a layer. ▲ and ▼
+  move it, which matters for an absorbing layer: it dims what is *behind* it
+  in the list. *Add component…* lists the snapshot's types (with their particle counts
+  when the backend gives them; those already in the picture are greyed) and
+  *All components*; *Remove* takes one out. Each
+  layer is also a row under the dataset in Session Data (select it to edit it;
+  Delete removes it).
+- **Look** applies a common look from the backend to the selected layer (*Gas density (hot)*,
+  *Gas, coloured by temperature*, *Cool gas absorbing what lies behind*, *Dark
+  matter*, *Stars*, *Black holes*). A new layer starts from the look for its
+  type. Everything else can be changed after it: **Colour map**, **Scale**
+  (logarithmic, linear, asinh), **Intensity**, **Colour by** (a column whose
+  mass-weighted mean along each ray gives the hue: the gas's temperature, say),
+  **Composite** (*Adds light*, or *Absorbs what is behind it* with an
+  **Opacity**) and, for black holes, the **Smallest** and **Largest** marker
+  radius (the size follows the logarithm of the mass, and never exceeds 3 % of
+  the picture's height) and the **Marker opacity**. Black holes take the layer's
+  colour map by mass, and **Intensity** below 1 fades them.
+- **Brightness is fixed on the first picture** and kept as you turn the view, so
+  it does not flicker. *Re-measure brightness* measures it again from what is on
+  screen. Changing a layer's scale or *Colour by* measures it again by itself.
+- **Save look** keeps the layer's look for its particle type: a new picture of
+  any snapshot starts from it. The list, the looks and the brightness are kept
+  for the snapshot and come back when you tick **Several components** on it
+  again.
+- **Quality**: while the view moves, each component draws a sample of its
+  particles (each standing for the ones left out; at most 1.2 million shared
+  between the visible components, 20 000 to 600 000 each), so the view stays
+  interactive. At rest, *every particle* is drawn, which takes a few seconds
+  for tens of millions; *Sample always* skips that, and *Draw every particle*
+  does it once. The note under the card says which the last frame was.
+- **Save still…** (under the card's picture settings, also File > Save View As)
+  renders the picture on the backend with every particle and asks where to save
+  the PNG. **Output**, at the bottom of the card, does the same step by step
+  (*Render Still*, *Save Image…*, *Save Light…* as FITS) and makes an orbit
+  movie (MP4).
+
+The first picture of a snapshot reads every component's particles on the
+backend, which took about two minutes for the 130 million particles of a
+cluster zoom-in (44.8 million gas, 58.8 million dark matter, 28 million stars);
+the next pictures draw from what it kept, in a fraction of a second as a
+sample and about two seconds as the whole. The backend keeps four components
+ready: more than four layers in the picture prepare some again at every move,
+and the card says so. Changing a layer's *Colour by* prepares its particles
+again.
+
+Components are drawn by the backend, on whatever it runs on, so this works
+with a local or a remote backend and the *Local*, *Remote* and *Auto* rendering
+modes make no difference to it. The column filters of the particle type the
+window opened do not apply to the other components; a layer's own filter comes
+with a look such as *Cool gas absorbing what lies behind*. The picture is not
+yet in the VR headset, which draws one component at a time.
+
 Details: [technical notes](../../technical/design/gadget-snapshots.md).

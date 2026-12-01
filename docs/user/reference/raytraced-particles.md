@@ -189,5 +189,9 @@ The same renderer draws a point table in the headset when its style is
   *Velocity dispersion*), a *Slab* of a few tens of the data's units and a
   *Range* of 3 to 4 decades.
 
+To draw several particle types of a snapshot at once, each with its own colour
+map (gas, dark matter, stars, black holes), use **Several components** instead
+of this view: [Several components in one picture](gadget-snapshots.md#several-components-in-one-picture).
+
 Details: [Ray-traced particles: methods and implementation](../../technical/methods/raytraced-particles.md)
 and the [rendering API](../../technical/backend-api/particle-render.md).

@@ -115,6 +115,7 @@
 #include "TestSourceTable.h"
 #include "TestBackendTaskFollow.h"
 #include "TestParticleLightReport.h"
+#include "TestParticleLayers.h"
 #include "TestDiagnosticsTask.h"
 #include "TestParticleProfiles.h"
 #include "TestParticleSmooth.h"
@@ -242,6 +243,7 @@ int main(int argc, char *argv[])
     { TestSourceTable      t; status |= QTest::qExec(&t, argc, argv); }
     { TestBackendTaskFollow t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleLightReport t; status |= QTest::qExec(&t, argc, argv); }
+    { TestParticleLayers t; status |= QTest::qExec(&t, argc, argv); }
     { TestDiagnosticsTask t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleProfiles t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleSmooth t; status |= QTest::qExec(&t, argc, argv); }
