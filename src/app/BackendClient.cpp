@@ -1397,6 +1397,24 @@ BackendPointSeriesResult BackendClient::requestPointSeries(const QString &datase
     return parsePointSeries(QJsonDocument::fromJson(payload).object());
 }
 
+visivo::volseries::Series BackendClient::requestVolumeSeries(const QString &datasetId) const
+{
+    visivo::volseries::Series result;
+    if (datasetId.isEmpty()) {
+        result.error = QStringLiteral("No volume is open.");
+        return result;
+    }
+    QString error;
+    const QByteArray payload = performPost(
+            QUrl(m_baseUrl + QStringLiteral("/v1/volumes/series")),
+            QJsonDocument(QJsonObject{ { QStringLiteral("dataset_id"), datasetId } }), error);
+    if (!error.isEmpty()) {
+        result.error = error;
+        return result;
+    }
+    return visivo::volseries::parse(QJsonDocument::fromJson(payload).object());
+}
+
 namespace {
 void readSampSendResult(const QJsonObject &object, BackendSampSendResult &result)
 {
@@ -3703,10 +3721,11 @@ BackendIsosurfaceResult BackendClient::requestIsosurfaceLevels(const QString &da
         result.error = error;
         return result;
     }
-    return parseIsosurfaceResultObject(QJsonDocument::fromJson(payload).object());
+    return parseIsosurfaceResultObject(QJsonDocument::fromJson(payload).object(), scale);
 }
 
-BackendIsosurfaceResult BackendClient::parseIsosurfaceResultObject(const QJsonObject &object)
+BackendIsosurfaceResult BackendClient::parseIsosurfaceResultObject(const QJsonObject &object,
+                                                                   double valueScale)
 {
     BackendIsosurfaceResult result;
     result.valid = object.value(QStringLiteral("valid")).toBool(false);
@@ -3725,7 +3744,7 @@ BackendIsosurfaceResult BackendClient::parseIsosurfaceResultObject(const QJsonOb
             break;
         const QJsonObject o = entry.toObject();
         BackendIsosurfaceSurface surface;
-        surface.value = o.value(QStringLiteral("value")).toDouble();
+        surface.value = o.value(QStringLiteral("value")).toDouble() * valueScale;
         surface.numPoints = o.value(QStringLiteral("num_points")).toInt();
         surface.numPolys = o.value(QStringLiteral("num_polys")).toInt();
         surface.pointsData = decodePayload(o, QStringLiteral("points_base64"),
@@ -3737,7 +3756,7 @@ BackendIsosurfaceResult BackendClient::parseIsosurfaceResultObject(const QJsonOb
         result.surfaces.append(surface);
     }
     for (const QJsonValue &v : object.value(QStringLiteral("skipped_levels")).toArray())
-        result.skippedLevels.append(v.toDouble());
+        result.skippedLevels.append(v.toDouble() * valueScale);
     for (const QJsonValue &v : object.value(QStringLiteral("stride")).toArray())
         result.stride.append(v.toInt());
     if (!result.error.isEmpty()) {

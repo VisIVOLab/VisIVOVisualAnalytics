@@ -112,6 +112,10 @@ struct Decision
     bool undoRegion{ false };
     bool redoRegion{ false };
     bool sendSliceToImageViewer{ false };
+    /// Show Contours: the 2-D slice or a 2-D map in a pane is on screen (#681).
+    /// Unlike the slice family it does not need the slice along Z: contours of a
+    /// slice cut along x or y are drawn on that slice.
+    bool contours{ false };
     bool linkViews{ false };
     /// Line width, baseline, stacking, polarimetry, source finding, kinematic
     /// model: they read the third axis as a spectrum. Hidden, not greyed, on a
@@ -142,6 +146,7 @@ inline Decision evaluate(const Inputs &in)
     d.analyseRegion = in.haveSelectedRegion && d.regionTools;
     d.undoRegion = in.regionUndo;
     d.redoRegion = in.regionRedo;
+    d.contours = in.slice2dVisible || in.regionMapVisible || in.slicePaneAvailable;
     d.sendSliceToImageViewer = in.imageViewerOpen;
     d.linkViews = in.haveLinkTargets;
     // What the data IS, not what is on screen: fixed for a dataset.

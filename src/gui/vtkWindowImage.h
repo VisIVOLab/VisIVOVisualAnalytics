@@ -14,6 +14,7 @@
 #include "WcsAxisTicks.h"
 #include "SkyCursorOverlay.h"
 #include "AstroUtils.h"
+#include "app/DatasetUsers.h"
 #include "LinkedDatasetSky.h"
 #include "LinkedWindowRegistry.h"
 #include "RegionImport.h"
@@ -81,6 +82,7 @@ class QComboBox;
 class QPushButton;
 class vtkTransform;
 class ContourSettingsPanel;
+class ContourToolBlock;
 class QLineEdit;
 class QSpinBox;
 class vtkFlyingEdges2D;
@@ -304,6 +306,9 @@ private:
     const QString remoteDatasetId;
     const QString remoteSessionId;
     const QString remoteBackendToken;
+    /// The backend dataset this window shows, held until it goes: the backend
+    /// closes it then, unless another window or dialog still holds it (#683).
+    visivo::DatasetHolds m_datasetHolds;
     const std::array<QString, 3> remoteDatasetCtype;
     const std::array<QString, 3> remoteDatasetCunit;
     const std::array<double, 3> remoteDatasetCrval;
@@ -578,12 +583,10 @@ private:
     /// Built once, parked hidden, mounted in the Inspector's Parameters tab for
     /// as long as the contour tool is on.
     QPointer<QWidget> m_contourSettingsBlock;
-    QPointer<ContourSettingsPanel> m_contourPanel;
-    QPointer<QComboBox> m_contourTarget;
-    QPointer<QWidget> m_contourTargetRow;
-    QPointer<QPushButton> m_contourDeleteSet;
-    /// What the "Contours of" box lists, line by line (ContourSets.h).
-    QVector<visivo::contours::Target> m_contourTargets;
+    /// The same widget as the cube window's (ContourToolBlock): the "Contours
+    /// of" box (what it lists is in ContourSets.h) and the settings panel.
+    QPointer<ContourToolBlock> m_contourBlock;
+    QPointer<ContourSettingsPanel> m_contourPanel;   ///< m_contourBlock's panel
     /// Same for the polarisation-vector overlay: grid step, SNR threshold and
     /// length scale, shown while the vectors are on.
     QWidget *buildPolVectorSettingsBlock();
@@ -599,7 +602,6 @@ private:
     void claimToolSettings(const QString &toolName, QWidget *settings);
     void releaseToolSettings(const QString &toolName);
     void refreshToolSettingsPanel(bool reveal);
-    QPointer<QCheckBox> m_contourShowCheck;
 
     // The contour sets other than the image's own: those of other FITS files and
     // those of the other image layers (#578).

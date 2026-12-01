@@ -18,7 +18,7 @@ for regions, [Regions](../use-cases/04-regions.md).
   above the display controls: *DISPLAY* (titled after the active pane, for
   example *DISPLAY, 3D*), *LAYERS*, *SLICE ANIMATION*. A
   simulation volume adds *SLICE* (axis and position), *UNITS* (physical units,
-  time), *FIELDS* and, for an AMR cube, *AMR MESH*, because they decide how the
+  time), *TIME SERIES* (when the run has several outputs), *FIELDS* and, for an AMR cube, *AMR MESH*, because they decide how the
   data look. Every section has a ▼/▶ header that collapses it, in the left dock
   and in the Inspector alike.
 - *Inspector* (right): information and analysis. *Properties* (the statistics,
@@ -69,7 +69,12 @@ for regions, [Regions](../use-cases/04-regions.md).
   (a residual map from its model), the question lists them and offers to
   remove them too. A product still running, or a live preview, cannot be
   removed until it ends. Regions keep their own Delete, in the region list
-  and on the image.
+  and on the image. Removing a product also closes the cube or map the
+  backend opened for it (a baseline or lasso cube, the moment map written for
+  the map tools), and removing a field closes that field's cube, unless
+  another window or dialog still uses it; closing the window closes the rest.
+  *View ▸ Diagnostics ▸ Count datasets* shows how many datasets are open on
+  the backend, to check that the number comes back down.
 
 The *DISPLAY* section acts on the active pane, so check which pane is active
 before changing a colour map.
@@ -131,6 +136,11 @@ from a sample, so Min and Max may lie inside the true range.
 - *SLICE ANIMATION* (left dock), or *View ▸ Play Slices*, *View ▸ Animation
   Speed* and *View ▸ Animation Mode*: plays the channels as a movie at 2, 5,
   10, 15 or 30 fps, in *Loop*, *Bounce* or *Stop at End* mode.
+- *TIME SERIES* (left dock, below *UNITS*; a simulation volume whose run has several outputs):
+  a slider, *Previous*, *Play* and *Next* over the run's outputs, with each
+  output's simulation time. The slice slider above stays for the position in
+  space. See [PLUTO output](pluto-output.md#a-runs-outputs-as-a-time-series)
+  for what a step keeps.
 
 ## 3-D view
 
@@ -149,10 +159,16 @@ from a sample, so Min and Max may lie inside the true range.
   levels editor. Give a count between two values, *Linear* or *Log* spaced (log
   suits a simulation's density over many decades; it needs both values above
   zero), or type the levels (`0.01, 0.1, 1`); at most 8. Each level has its
-  own colour (by default the colour map's at that value) and opacity (by
-  default 30 % for the lowest level, the outermost shell of an emission peak,
-  rising to 100 % for the highest, the innermost), so the nested shells read
-  through each other (depth peeling). *Apply* draws them without closing the
+  own colour (by default the colour map's at that value) and opacity. The
+  *Opacity* row picks how the opacities run from the lowest level to the
+  highest: *Increasing* (the default: 30 % for the lowest level, the outermost
+  shell of an emission peak, rising to 100 % for the highest, the innermost),
+  *Decreasing* (for a density or pressure shell that should fade towards the
+  inside) or *Constant*, between the two values *from* and *to* (editable;
+  a constant ramp uses *to*). An opacity you typed in the table is kept when
+  only the ramp changes; the others follow it. The nested shells read through
+  each other (depth peeling). The table's columns and rows size themselves to
+  the level values and the spin boxes. *Apply* draws them without closing the
   editor; changing only colours or opacities needs no new extraction. A legend
   at the right edge lists each level highest first with its value and
   opacity. With levels in use the threshold no longer moves the surfaces (it
@@ -373,17 +389,31 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
 
 ### Contours
 
-- *Show Contours* (the left dock's *Contours* card, or the *Layers* row) draws
-  the current 2-D slice as contours, and follows the channel. This also holds
-  for the slices of simulation cubes. The settings appear in *Inspector ▸
-  Parameters* while the tool is on: levels by count, by n × σ of the noise of
-  the channel, logarithmic or a typed list; an optional Gaussian smoothing;
-  one colour, a colour map or a colour per level; the line width; dashed
-  negative levels. They are the same as for the image viewer's contours and
-  are described with them in [Image viewer](image-viewer.md).
-- *Export Contours…* in that panel saves the contours of the channel on screen
-  as a DS9 region file or a table of vertices, in the sky frame of the window or
-  in cube pixels.
+- *Show Contours* turns the tool on. It is available while the 2-D slice or a
+  2-D map (a moment, a channel map, a cropped map) is shown in a pane, and it
+  starts the contours of the pane you are working in: the map there, else the
+  slice. The slice's contours follow the channel on screen; this also holds for
+  the slices of simulation cubes. Turning the tool off hides every set (they come
+  back when it is turned on again).
+- Everything else is in *Inspector ▸ Parameters* while the tool is on, in the
+  same block as in the image viewer. The *Contours of* box lists the *2D Slice*
+  and every map a pane shows; it is hidden while there is only one source. Pick a
+  source and tick *Show contours* to start its contours (a map starts from 3, 5,
+  10 and 20 σ of its own pixels, or logarithmic levels where σ says nothing, and
+  the panel says so). Each source has its own set, with its own levels, colours
+  and width, and the sets are drawn together: a map's on the pane that shows it
+  and, when the map is on the slice's own pixel grid, on the 2-D slice too. A
+  hidden set is listed as *(hidden)*, one whose map no pane shows as *(not on
+  screen)*; *Delete* (next to *Show contours*) removes that set alone, and a map taken out of
+  Session Data takes its contours with it.
+- The settings are levels by count, by n × σ of the noise (of the channel or map
+  picked), logarithmic or a typed list; an optional Gaussian smoothing; one
+  colour, a colour map or a colour per level; the line width; dashed negative
+  levels. They are the same as for the image viewer's contours and are described
+  with them in [Image viewer](image-viewer.md).
+- *Export Contours…* in that block saves the contours of the source picked as a
+  DS9 region file or a table of vertices, in the sky frame of the window or in
+  cube pixels.
 
 ### Views
 
@@ -397,7 +427,8 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   [Figures, movies and linked views](publication-output.md).
 - *Add Field…* (left dock, *FIELDS*; simulation volumes with other variables):
   puts a second or third variable of the same run in this window's slice and 3-D
-  box, instead of a second window. See
+  box, instead of a second window. Each added field's opacity can ramp with its
+  value (*Opacity by value*: shape, *Rev.*), in the slice and in the box alike. See
   [Several variables in one view](pluto-output.md#several-variables-in-one-view).
 - *Link Views* also reaches image windows that have it on: the slice and the
   image follow each other by sky, and the cursor of one is a crosshair in the other.

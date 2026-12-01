@@ -13,6 +13,7 @@
 #include "SnapshotCrop.h"
 #include "SnapshotState.h"
 #include "VbtByteOrder.h"
+#include "VolumeSeries.h"
 
 #include <QByteArray>
 #include <QHash>
@@ -2749,6 +2750,10 @@ public:
                                                 int stateTail = 16) const;
     /// Parse the route response; public so the client contract is unit-tested.
     static BackendPointSeriesResult parsePointSeries(const QJsonObject &object);
+    /// POST /v1/volumes/series — the outputs of a simulation's volume (a PLUTO
+    /// run by its dbl.out, with the time of each; other volumes by the number
+    /// in their names), issue #586. Reads names and the run's .out file only.
+    visivo::volseries::Series requestVolumeSeries(const QString &datasetId) const;
     /// @p returnMessage: stage the file and hand the SAMP message back
     /// (mtype, params) for the client to send, rather than queueing it.
     BackendSampSendResult sendFitsToSamp(const QString &path,
@@ -3188,7 +3193,11 @@ public:
     BackendIsosurfaceResult requestIsosurfaceLevels(const QString &datasetId,
                                                     const QVector<double> &levels) const;
     /// The answer of /v1/products/isosurface, decoded (a network-free seam).
-    static BackendIsosurfaceResult parseIsosurfaceResultObject(const QJsonObject &object);
+    /// The backend names its levels in the file's values; `valueScale` (the
+    /// request's divisor, displayValueScale) brings them back to the values the
+    /// viewer asked in, so the legend can tell which surface is which level.
+    static BackendIsosurfaceResult parseIsosurfaceResultObject(const QJsonObject &object,
+                                                               double valueScale = 1.0);
     BackendMomentResult requestMoment(const QString &datasetId, int order, int channelStart,
                                       int channelEnd, bool maskEnabled,
                                       double thresholdValue, bool thresholdAuto = false,

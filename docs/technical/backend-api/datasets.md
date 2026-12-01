@@ -192,9 +192,37 @@ dataset that is not a FITS image or cube or has no celestial axes (`beam_source:
 ### `DELETE /v1/datasets/{dataset_id}`
 Close a dataset of the session (any kind: image, cube, catalogue, VBT); what it
 holds (a catalogue's table, a VBT's memory map) is dropped. The desktop sends
-it when the last window showing a 3-D catalogue closes. Answers
+it when the last user of a dataset lets go: a window, a dialog, or the layer,
+field or product that opened it (`app/DatasetUsers.h`, `app/DatasetRelease.h`).
+`GET /v1/sessions/{session_id}/datasets` lists what is still open; its length
+is the count shown by *View ▸ Diagnostics ▸ Count datasets*. Answers
 `{"valid": true, "error": "", "closed": true}`, or `closed: false` when the
 session has no such dataset (already closed or expired), which is not an error.
+
+### `POST /v1/volumes/series`
+`{"dataset_id"}` of an open volume (issue #586): the outputs of the run it
+belongs to, for the cube window's timeline. Answers `valid`, `kind`, `paths`
+(references `/v1/datasets/open` takes, in order), `numbers`, `times`, `time_unit`,
+`index` (of the open one) and `count`.
+
+- A **PLUTO** variable (`kind: "pluto"`): the outputs `dbl.out` / `flt.out`
+  lists, read through `pluto_source.parse_out`, whose file for that variable is
+  present (`variable_file`) and that the data roots allow; where a restart wrote
+  an index again, the last line. Each member is the same variable of that
+  output (`data.0062.dbl::pluto-var=rho`). `times` are the output times of the
+  `.out` file in code units (`time_unit: "code"`); the client converts them with
+  the run's time factor, as for the open output's `physical_units.time_code`.
+  The series is the `.out` file's own list: the name-based detection of
+  `/v1/points/series` does not match PLUTO names (`data.0061.dbl` has no digits
+  before its first dot).
+- **Any other volume** (`kind: "files"`: a VBT field, an HDF5 volume, a FITS
+  cube): the files in its folder whose names differ only in the last run of
+  digits of the stem (`app/snapshot_series.py`), each member the open reference
+  with its file replaced (`snap_008.bin::vbt-field=1::vbt-order=little`);
+  `times` are null.
+
+A series of one when the run has no other output. Only names and the `.out`
+file are read (`app/volume_series.py`); a member is opened as any volume is.
 
 ### `POST /v1/datasets/units`
 

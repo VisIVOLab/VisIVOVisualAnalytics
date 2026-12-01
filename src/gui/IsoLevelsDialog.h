@@ -32,6 +32,8 @@ public:
         visivo::isolevels::Range range;              ///< where a new set starts
         QString unit;                                ///< the cube's unit, for the labels
         std::function<QColor(double)> colourAt;      ///< the colour map at a value
+        visivo::isolevels::Ramp ramp{ visivo::isolevels::Ramp::Increasing };   ///< opacity ramp
+        visivo::isolevels::OpacityRange opacityRange;                         ///< its two ends
     };
 
     explicit IsoLevelsDialog(const Setup &setup, QWidget *parent = nullptr);
@@ -44,6 +46,8 @@ signals:
     void applied(const QVector<visivo::isolevels::Level> &levels);
     /// "One surface": leave the levels and draw one at the threshold.
     void singleSurfaceRequested();
+    /// The ramp or its ends changed: the window keeps them for the next opening.
+    void rampChanged(visivo::isolevels::Ramp ramp, visivo::isolevels::OpacityRange range);
 
 private:
     void generate();
@@ -51,6 +55,8 @@ private:
     void fillTable();
     void setStatus(const QString &text, bool error);
     void adopt(const QVector<double> &values);
+    void rampEdited();
+    visivo::isolevels::OpacityRange opacityRange() const;
 
     Setup m_setup;
     QVector<visivo::isolevels::Level> m_levels;
@@ -59,6 +65,9 @@ private:
     QPointer<QLineEdit> m_max;
     QPointer<QComboBox> m_spacing;
     QPointer<QLineEdit> m_list;
+    QPointer<QComboBox> m_ramp;
+    QPointer<QDoubleSpinBox> m_opacityLow;
+    QPointer<QDoubleSpinBox> m_opacityHigh;
     QPointer<QTableWidget> m_table;
     QPointer<QLabel> m_status;
 };

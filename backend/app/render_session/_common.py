@@ -181,6 +181,23 @@ def camera_preset(renderer, command: dict[str, Any]) -> None:
     renderer.ResetCamera()
 
 
+def resolve_lut_name(name: str) -> str | None:
+    """The matplotlib colormap a desktop LUT ``name`` resolves to, or ``None``
+    when ``name`` has no colormap (a hand-built ramp, or an unknown name that
+    ``_build_color_tf`` draws as Inferno). The desktop's ray-trace Map list is
+    checked against this, so a name offered there never falls back silently."""
+    if name in _HAND_BUILT_RAMPS:
+        return None
+    mpl_key = _DESKTOP_TO_MPL.get(name)
+    if mpl_key is not None:
+        return mpl_key
+    try:
+        from matplotlib import colormaps as mpl_colormaps
+    except ImportError:
+        return None
+    return {k.lower(): k for k in mpl_colormaps}.get(name.lower())
+
+
 def _build_color_tf(name: str, vmin: float, vmax: float):
     """Build a vtkColorTransferFunction named ``name`` over ``[vmin, vmax]``.
 
@@ -232,11 +249,7 @@ def _build_color_tf(name: str, vmin: float, vmax: float):
         ctf.AddRGBPoint(vmax, 1.0, 1.0, 1.0)
         return ctf
 
-    mpl_key = _DESKTOP_TO_MPL.get(name)
-    if mpl_key is None:
-        # Try direct matplotlib lookup, case-insensitively.
-        all_mpl_keys = {k.lower(): k for k in mpl_colormaps}
-        mpl_key = all_mpl_keys.get(name.lower())
+    mpl_key = resolve_lut_name(name)
     if mpl_key is None:
         logger.warning(
             "[render-session] unknown LUT %r, falling back to Inferno", name,

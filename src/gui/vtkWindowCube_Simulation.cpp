@@ -219,6 +219,7 @@ void vtkWindowCube::refreshSimulationRows()
         // elides from the text it was last given.
         visivo::dock::styleValueLabel(m_simTimeLabel, text.isEmpty() ? u"-"_s : text);
     }
+    this->updateSeriesTimelineUi();   // the timeline's time label follows the units (#586)
 }
 
 void vtkWindowCube::setPhysicalDisplay(bool physical)
@@ -416,6 +417,7 @@ void vtkWindowCube::addSimulationDisplaySections(QVBoxLayout *rootLay)
     visivo::dock::styleValueLabel(m_simTimeLabel, u"-"_s);
     addRow(units, u"Time"_s, m_simTimeLabel.data());
     this->refreshSimulationRows();
+    this->addSeriesDisplaySection(rootLay);   // the run's outputs as a timeline (#586)
     this->addFieldDisplaySection(rootLay);
     this->addAmrDisplaySection(rootLay);
 }
