@@ -103,7 +103,19 @@ vtkWindowCube::LutPanelTarget vtkWindowCube::resolveLutPanelTarget() const
             kind = visivo::LutPaneKind::View3D;
     }
     return visivo::resolveLutPanelTarget(this->m_lutPanelWant, this->m_lutPanelWantPane,
-                                         this->m_activePane, kind);
+                                         this->activeLutPaneId(), kind);
+}
+
+visivo::LutPaneId vtkWindowCube::activeLutPaneId() const
+{
+    visivo::LutPaneId id;
+    id.slot = this->m_activePane;
+    if (this->m_activePane >= 0 && this->m_activePane < 4) {
+        const PaneView &v = this->m_slots[this->m_activePane].view;
+        id.view = static_cast<int>(v.kind);
+        id.product = v.productId.toStdString();
+    }
+    return id;
 }
 
 bool vtkWindowCube::openLutPanelFor(LutPanelTarget target)
@@ -111,7 +123,7 @@ bool vtkWindowCube::openLutPanelFor(LutPanelTarget target)
     if (!this->m_lutPanel || !LutPanelDock::preferred())
         return false;
     this->m_lutPanelWant = target;
-    this->m_lutPanelWantPane = this->m_activePane;
+    this->m_lutPanelWantPane = this->activeLutPaneId();
     this->m_lutPanel->setPanelShown(true);
     this->bindLutPanel(/*force=*/true);
     return true;
@@ -119,10 +131,11 @@ bool vtkWindowCube::openLutPanelFor(LutPanelTarget target)
 
 void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
 {
-    // An Edit button's request belongs to the pane it was pressed on: leaving
-    // that pane ends it, so coming back to the pane follows what it shows.
+    // An Edit button's request belongs to the pane it was pressed on, showing what
+    // it showed: leaving that pane, or refilling its slot with another view, ends
+    // it, so the panel follows what the pane shows now.
     if (this->m_lutPanelWant != LutPanelTarget::None
-        && this->m_lutPanelWantPane != this->m_activePane) {
+        && this->m_lutPanelWantPane != this->activeLutPaneId()) {
         this->m_lutPanelWant = LutPanelTarget::None;
     }
     if (!this->m_lutPanel || !this->m_lutPanel->panelShown() || this->m_lutPanelEditing)

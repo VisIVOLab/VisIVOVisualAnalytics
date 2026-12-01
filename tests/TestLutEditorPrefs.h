@@ -19,4 +19,5 @@ private slots:
     void onlyAPanelLeftOpenReopens();
     void thePanelFollowsTheActivePane();
     void anEditButtonsRequestHoldsOnItsPaneOnly();
+    void aRefilledSlotEndsTheRequest();
 };

@@ -1411,6 +1411,7 @@ protected:
     using LutPanelTarget = visivo::LutPanelTarget;
     void setupLutPanel();
     LutPanelTarget resolveLutPanelTarget() const;
+    visivo::LutPaneId activeLutPaneId() const;   ///< the active slot and what it shows
     /// Bind the panel to the active target. Without @p force only when the target
     /// or its data changed; @p only restricts a forced rebind to one target.
     void bindLutPanel(bool force, LutPanelTarget only = LutPanelTarget::None);
@@ -1422,7 +1423,7 @@ protected:
     const void *m_lutPanelLut{ nullptr };
     QPointer<Pane2DView> m_lutPanelPane;
     LutPanelTarget m_lutPanelWant{ LutPanelTarget::None };   ///< an Edit button's request
-    int m_lutPanelWantPane{ -1 };                            ///< ... valid for this pane only
+    visivo::LutPaneId m_lutPanelWantPane;                    ///< ... valid for this pane, showing this
     bool m_lutPanelEditing{ false };   ///< an edit is being applied: do not rebind under it
     QPointer<ProfileWidget> profileWidget;
     QPointer<ProfileWidget> probePlotWidget;
