@@ -20,4 +20,7 @@ private slots:
     void theBoxTextNamesTheFileItself();
     void theLastWindowOnADatasetClosesIt();
     void aDialogBorrowingATableKeepsItAfterItsWindowCloses();
+    void aWindowFreesEveryDatasetItHoldsWhenItGoes();
+    void aRemovedLayerFreesOnlyItsOwnDataset();
+    void aRunningWorkerKeepsTheDatasetOpenAfterItsWindowGoes();
 };

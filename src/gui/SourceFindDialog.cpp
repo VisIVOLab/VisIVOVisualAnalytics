@@ -1,4 +1,5 @@
 #include "SourceFindDialog.h"
+#include "DatasetRelease.h"
 
 #include "theme/ToolDialogStyle.h"
 #include "theme/VisivoTheme.h"
@@ -79,6 +80,8 @@ SourceFindDialog::SourceFindDialog(std::shared_ptr<BackendClient> client,
     , m_datasetId(datasetId)
     , m_cancel(std::make_shared<std::atomic_bool>(false))
 {
+    if (m_client)
+        m_lease.take(m_client->baseUrl(), m_client->sessionId(), m_datasetId);
     setWindowTitle(u"SoFiA-2 Source Finding"_s);
     setMinimumWidth(760);
     resize(960, 820);
@@ -276,6 +279,11 @@ SourceFindDialog::~SourceFindDialog()
 {
     // However the dialog went away, the run must not go on without it.
     m_cancel->store(true);
+    // The last user of the dataset closes it (the window it came from may be
+    // gone already).
+    if (const auto last = m_lease.drop(); last && m_client)
+        visivo::closeDatasetInBackground(last->backendUrl, m_client->token(), last->sessionId,
+                                         last->datasetId);
 }
 
 void SourceFindDialog::reject()
