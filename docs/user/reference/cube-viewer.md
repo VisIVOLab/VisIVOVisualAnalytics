@@ -65,6 +65,44 @@ for regions, [Regions](../use-cases/04-regions.md).
   removed until it ends. Regions keep their own Delete, in the region list
   and on the image.
 
+### Adding a 2-D map from another file
+
+*Data ▸ Add 2-D Map to Session…* adds a FITS image of the same field (a radio
+continuum image, another band or telescope) to the cube's Session Data. The
+picker lists the backend's files, as *Add Image Layer* does in the image
+viewer, and takes several files at once (Cmd/Ctrl or Shift click). Each file
+becomes a *MAP* row.
+
+The backend places the image on the sky grid of the cube, whatever the two
+files' projections or pixel sizes, so the map has the cube's width and height
+and its pixel (x, y) is the sky of the cube's pixel (x, y). An image with finer
+pixels than the cube is averaged over each cube pixel (flux-conserving);
+otherwise it is interpolated; *Resampling* in the row's Provenance says which.
+The map is shown like a moment map, in a free pane or the one you pick from
+the row's *Show in* menu, in its own unit, and pixels outside the file's sky
+are blank. A file that covers none of the cube's field is refused with that
+said; one that covers a small part says how much (*Covers* in Provenance).
+Because it is on the cube's grid:
+
+- a region drawn on it is a region of the cube: it appears on the slice and
+  the other maps, and gives the live spectrum and the statistics of the cube
+  (see [Regions](region-pv-noise.md));
+- a PV path drawn on it cuts the cube;
+- its contours can lie over the slice and over every other map on the cube's
+  grid, such as a moment 0: right-click its row ▸ *Contours over the Slice and
+  the Other Maps*, or *Data ▸ Contours of Added Maps*. *Contour Levels and
+  Colour…* opens the same panel as the slice's contours (levels by count, sigma,
+  logarithm or list, smoothing, colour, line width); it starts at 3, 5, 10 and 20
+  sigma of the image's own noise for a radio unit, and at logarithmic levels for
+  an image that is not noise around zero, one colour per map.
+
+The row stays in Session Data until you remove it (*Remove from Session*,
+above); its contours go with it. Adding the same file again replaces its row.
+A map is not kept when the window closes: add it again with the picker. The
+file has to be on the backend the cube is open on, which is also what makes it
+work with a remote backend: the placement runs where the data are, and only a
+plane of the cube's size comes back.
+
 The *DISPLAY* section acts on the active pane, so check which pane is active
 before changing a colour map.
 

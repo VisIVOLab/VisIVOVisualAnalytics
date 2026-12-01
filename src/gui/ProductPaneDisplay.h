@@ -77,6 +77,9 @@ inline QString productSummary(const QString &label, const QVariantMap &params)
             parts << (bare.isEmpty() ? method : bare);
         }
     }
+    // An added 2-D map: how it was put on the cube's grid.
+    if (const QString resampling = text(u"Resampling"_s); !resampling.isEmpty())
+        parts << resampling;
     if (QString channels = text(u"Channels"_s); !channels.isEmpty())
         parts << u"channels "_s + channels.replace(u".."_s, u"–"_s);
     if (params.contains(u"Mask"_s)) {

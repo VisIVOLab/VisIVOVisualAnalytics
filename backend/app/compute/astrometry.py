@@ -246,6 +246,37 @@ def _celestial_plane_index(header, ndim: int) -> tuple:
     return tuple(slice(None) if ax in keep else 0 for ax in range(ndim))
 
 
+def reference_celestial_grid(path: str) -> tuple[dict[str, Any], list[int]]:
+    """The sky grid of a cube or image, as a 2-D target for :func:`worker_reproject`.
+
+    Returns ``(header, shape)``: the dataset's celestial WCS as a clean 2-D
+    header (a cube's spectral and Stokes axes are dropped, so the output file
+    does not claim axes it has no data on) and the array shape ``(ny, nx)`` of
+    its sky plane. A map reprojected onto it has the cube's pixel (x, y) at its
+    own pixel (x, y), which is what lets a viewer lay it over a moment map and
+    draw regions on it as on one.
+
+    Raises ``ValueError`` when the dataset has no celestial WCS.
+    """
+    from astropy.wcs import WCS as _WCS  # noqa: PLC0415
+
+    dataset = ScientificFitsDataset(path)
+    header = dataset.header
+    ndim = int(header.get("NAXIS", 0))
+    if ndim < 2:
+        raise ValueError("The reference dataset has no sky plane.")
+    wcs = _WCS(header, relax=True, naxis=ndim)
+    if not wcs.has_celestial:
+        raise ValueError("The reference dataset has no celestial WCS to reproject onto.")
+    # FITS axes of the sky pair, in header order: the earlier one is the
+    # array's last (x) axis, and the astropy celestial WCS keeps that order.
+    first, second = sorted((int(wcs.wcs.lng), int(wcs.wcs.lat)))
+    nx = int(header[f"NAXIS{first + 1}"])
+    ny = int(header[f"NAXIS{second + 1}"])
+    target = {str(k): v for k, v in dict(wcs.celestial.to_header(relax=True)).items()}
+    return target, [ny, nx]
+
+
 def worker_reproject(
     path: str,
     output_path: str,
@@ -327,12 +358,17 @@ def worker_reproject(
     out_hdu.writeto(output_path, overwrite=True)
 
     range_min, range_max = _finite_range(result_arr)
+    finite_fraction = float(np.isfinite(result_arr).mean()) if result_arr.size else 0.0
     return {
         "width": int(target_shape_tuple[1]),
         "height": int(target_shape_tuple[0]),
         "scalar_type": "float32",
         "range_min": float(range_min),
         "range_max": float(range_max),
+        # Share of the target grid the source covers: 0 means the two images
+        # share no sky, which the caller words as such instead of showing blank.
+        "finite_fraction": finite_fraction,
+        "bunit": str(out_header.get("BUNIT", "")),
         "output_path": output_path,
         "order": order,
     }

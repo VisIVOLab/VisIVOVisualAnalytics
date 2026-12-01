@@ -255,6 +255,8 @@ add_executable(VisIVOTests
     test_product_recipe.cpp
     TestSessionRemoval.h
     test_session_removal.cpp
+    TestExternalMap.h
+    test_external_map.cpp
     TestLassoReplay.h
     test_lasso_replay.cpp
     TestSofiaSuggest.h

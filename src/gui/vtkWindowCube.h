@@ -70,6 +70,7 @@ class vtkCallbackCommand;
 #include "RegionListOverlay.h"
 #include "RegionModel.h"
 #include "RegionPanePlacement.h"
+#include "ExternalMap.h"
 #include "SliceDetailPlan.h"
 
 #include <vtkSmartPointer.h>
@@ -97,6 +98,7 @@ class vtkCallbackCommand;
 #include <atomic>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -3449,6 +3451,50 @@ protected:
     /// - Show Contours then toggles an empty actor and looks broken.
     void refreshContourBoundsFromData();
     bool m_contourBoundsInitialised{ false };
+
+    // 2-D maps from other files in Session Data (issue #584,
+    // vtkWindowCube_ExternalMap.cpp). The backend reprojects each onto the
+    // cube's sky grid, so it is a product like a moment map (regions and PV
+    // paths drawn on it are the cube's), and its contours can lie over the
+    // slice and the other maps.
+    struct ExternalMap
+    {
+        visivo::externalmap::Record record;
+        vtkSmartPointer<vtkImageData> image;     ///< the cube's width x height, NaN off the file's sky
+        visivo::contours::Settings style;
+        QString styleNote;                       ///< why the levels are not sigma ones, when so
+        bool contoursOn{ false };
+        /// One layer per view the contours are drawn in (-1 the slice, 0..3 the
+        /// panes) with the map-to-world transform it was last given.
+        struct Placed
+        {
+            std::shared_ptr<ContourLayer> layer;
+            visivo::externalmap::Affine affine;
+        };
+        std::map<int, Placed> placed;
+        QPointer<QDialog> styleDialog;
+    };
+    QHash<QString, ExternalMap> m_externalMaps;
+    QPointer<QMenu> m_externalMapMenu;           ///< Data > Contours of Added Maps
+    QAction *m_actAddExternalMap{ nullptr };
+    /// The Data menu of the window with Add 2-D Map to Session.
+    void setupExternalMapActions();
+    /// Pick FITS images on the backend and add each (Data > Add 2-D Map to Session...).
+    void addExternalMapsFromPicker();
+    /// Reproject one file onto the cube's grid on the backend and add it.
+    void addExternalMap(const QString &path);
+    void registerExternalMap(const visivo::externalmap::Record &record, vtkImageData *image,
+                             const QString &unit, const QString &note, double coverage);
+    /// Show or hide the contours of a map on the slice and on the other maps' panes.
+    void setExternalContours(const QString &productId, bool on);
+    void editExternalContourStyle(const QString &productId);
+    /// Put the layers where the panes are now: after a pane changes what it shows.
+    void refreshExternalContours(bool renderNow = false);
+    void refreshExternalMapMenu();
+    /// A map's entries for its row's context menu in Session Data.
+    void appendExternalMapActions(QMenu &menu, const QString &productId);
+    /// Forget a map that left the session (its contours go with it).
+    void dropExternalMap(const QString &productId);
 
     // Moment
     vtkNew<vtkTrivialProducer> momentDisplaySource;

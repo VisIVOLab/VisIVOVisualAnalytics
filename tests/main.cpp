@@ -106,6 +106,7 @@
 #include "TestParticleFrame.h"
 #include "TestRenderExportPlan.h"
 #include "TestProductRecipe.h"
+#include "TestExternalMap.h"
 #include "TestSessionRemoval.h"
 #include "TestLassoReplay.h"
 #include "TestSharedSelection.h"
@@ -233,6 +234,7 @@ int main(int argc, char *argv[])
     { TestCubeAxesEdgeOn   t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleFrame    t; status |= QTest::qExec(&t, argc, argv); }
     { TestProductRecipe    t; status |= QTest::qExec(&t, argc, argv); }
+    { TestExternalMap      t; status |= QTest::qExec(&t, argc, argv); }
     { TestSessionRemoval   t; status |= QTest::qExec(&t, argc, argv); }
     { TestLassoReplay      t; status |= QTest::qExec(&t, argc, argv); }
     { TestSharedSelection  t; status |= QTest::qExec(&t, argc, argv); }

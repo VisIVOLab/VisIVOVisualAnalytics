@@ -107,6 +107,7 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
         }
     }
 
+    this->dropExternalMap(id);   // its contours leave the slice and the other panes
     m_products2d.remove(id);
     m_products1d.remove(id);
     // The generation counter is NOT reset: a moment computed again under this id

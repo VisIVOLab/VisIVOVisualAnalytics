@@ -32,6 +32,12 @@ public:
 
     QString selectedFilePath() const;
 
+    /// Let the user pick several files (Ctrl/Shift-click): selectedFilePaths()
+    /// then lists every selected file in the order shown, selectedFilePath()
+    /// the one the details pane describes. Off by default.
+    void setAllowMultiple(bool allow);
+    QStringList selectedFilePaths() const;
+
     /// The kinds of file the type drop-down offers (All files is always added),
     /// the one it starts on, and the name under which the user's last choice
     /// for this kind of open is remembered (empty: not remembered). Without a
@@ -94,6 +100,8 @@ private:
     bool previewInFlight{ false };
     std::optional<std::pair<BackendFileEntry, quint64>> pendingPreview;
     QString selectedPath;
+    QStringList selectedPaths;   ///< every selectable row picked (multi-select only)
+    bool allowMultiple{ false };
     QString currentDirectory;
     std::vector<BackendFileEntry> currentEntries;
 };

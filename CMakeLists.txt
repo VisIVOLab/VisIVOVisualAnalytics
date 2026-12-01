@@ -799,6 +799,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Contours.cpp
         src/gui/ContourLayer.cpp
         src/gui/vtkWindowCube_Contours.cpp
+        src/gui/vtkWindowCube_ExternalMap.cpp
         src/gui/ContourLayer.h
         src/gui/ContourSettings.h
         src/gui/ContourSettingsPanel.cpp

@@ -3255,6 +3255,8 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                      this, &vtkWindowCube::exportRegionsToFile);
     // Properties, Analyse, Delete, Undo and Redo of the region list.
     this->setupRegionListActions();
+    // A 2-D map from another file in Session Data (issue #584).
+    this->setupExternalMapActions();
 
     // Kinematic-model overlay (F2): contour a tilted-ring rotating-disk model
     // over the cube to highlight gas departing from regular rotation.
@@ -11359,6 +11361,7 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
         QObject::connect(showIn->addAction(u"New pane"_s), &QAction::triggered, this,
                          [this, target]() { showViewInPane(target, -1); });
     }
+    this->appendExternalMapActions(menu, productId);
     this->appendSessionRemoveAction(menu, productId);
     menu.exec(globalPos);
 }
@@ -13259,6 +13262,7 @@ void vtkWindowCube::refreshPaneChrome()
     // reset above. Nothing else rewrites it while the probe is frozen — no hover
     // comes — so pinning a spectrum used to blank the live pane's status.
     updateLiveSpectrumHeader();
+    refreshExternalContours();       // (#584) added maps' contours follow what the panes show
 }
 
 void vtkWindowCube::setupPaneChrome()
