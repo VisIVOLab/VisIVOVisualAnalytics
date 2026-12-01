@@ -622,6 +622,7 @@ set(PROJECT_SOURCES
         src/gui/LUTCustomizerWidget.cpp
         src/gui/LUTCustomizerWidget.h
         src/gui/LutEditorPrefs.h
+        src/gui/LutHistogram.h
         src/gui/LutPanelTarget.h
         src/gui/LutPanelDock.cpp
         src/gui/LutPanelDock.h

@@ -201,6 +201,15 @@ void LUTCustomizerWidget::setupPlot()
     ui->plot->graph()->setLineStyle(QCPGraph::lsImpulse);
     ui->plot->graph()->setPen(QPen(QColor(50, 150, 230, 220), 1));
 
+    // Said in the plot while the backend's counts are on their way.
+    this->m_plotNote = new QCPItemText(ui->plot);
+    this->m_plotNote->position->setType(QCPItemPosition::ptAxisRectRatio);
+    this->m_plotNote->position->setCoords(0.5, 0.5);
+    this->m_plotNote->setPositionAlignment(Qt::AlignCenter);
+    this->m_plotNote->setColor(QColor(155, 180, 210));
+    this->m_plotNote->setSelectable(false);
+    this->m_plotNote->setVisible(false);
+
     // ── Min marker — cyan, width 2 (QCPItemStraightLine extends to plot edges) ─
     this->refLineMin = new QCPItemStraightLine(ui->plot);
     QPen minPen(QColor(0, 190, 240));
@@ -231,11 +240,29 @@ void LUTCustomizerWidget::setupPlot()
                      &LUTCustomizerWidget::deselectReferenceLine);
 }
 
+double LUTCustomizerWidget::positiveFloor() const
+{
+    return this->m_backendHist ? this->m_backendHist->positiveFloor()
+                               : sampledPositiveFloor(this->dataset);
+}
+
 void LUTCustomizerWidget::plotHistogram()
 {
     QElapsedTimer timer;
     timer.start();
     qDebug().noquote() << QStringLiteral("[lut] histogram update started");
+    if (this->m_backendHist) {
+        // No voxels here: the backend's counts, or a line saying they are coming.
+        if (this->m_backendHist->hasCounts()) {
+            this->drawHistogram(this->m_backendHist->counts, this->m_backendHist->lo,
+                                this->m_backendHist->hi);
+        } else {
+            this->drawHistogramNote(this->m_backendHist->pending
+                                            ? u"Loading the histogram..."_s
+                                            : u"No histogram for this view"_s);
+        }
+        return;
+    }
     if (!this->dataset) {
         return;
     }
@@ -272,9 +299,33 @@ void LUTCustomizerWidget::plotHistogram()
         bin = std::clamp(bin, 0, histogramBinCount - 1);
         bins[static_cast<std::size_t>(bin)] += 1.0;
     }
+    this->drawHistogram(bins, minValue, maxValue);
+    qDebug().noquote()
+            << QStringLiteral("[lut] histogram update completed ms=%1").arg(timer.elapsed());
+}
 
-    QVector<double> x(histogramBinCount), y(histogramBinCount);
-    for (int i = 0; i < histogramBinCount; ++i) {
+void LUTCustomizerWidget::drawHistogramNote(const QString &text)
+{
+    ui->plot->graph()->data()->clear();
+    ui->plot->yAxis->setRange(0.0, 1.0);
+    this->m_plotNote->setText(text);
+    this->m_plotNote->setVisible(true);
+    const double *lutRange = this->lut->GetTableRange();
+    this->refLineMin->point1->setCoords(lutRange[0], 0);
+    this->refLineMin->point2->setCoords(lutRange[0], 1);
+    this->refLineMax->point1->setCoords(lutRange[1], 0);
+    this->refLineMax->point2->setCoords(lutRange[1], 1);
+    this->changeAxisScaling(false);
+}
+
+void LUTCustomizerWidget::drawHistogram(const std::vector<double> &bins, double minValue,
+                                        double maxValue)
+{
+    this->m_plotNote->setVisible(false);
+    const int binCount = static_cast<int>(bins.size());
+    const double binWidth = (maxValue - minValue) / static_cast<double>(binCount);
+    QVector<double> x(binCount), y(binCount);
+    for (int i = 0; i < binCount; ++i) {
         x[i] = minValue + (i + 0.5) * binWidth;
         y[i] = bins[static_cast<std::size_t>(i)];
     }
@@ -310,8 +361,6 @@ void LUTCustomizerWidget::plotHistogram()
     this->refLineMax->point2->setCoords(lutRange[1], 1);
 
     this->changeAxisScaling(this->m_scaleMode == LutScale::Mode::Log);
-    qDebug().noquote()
-            << QStringLiteral("[lut] histogram update completed ms=%1").arg(timer.elapsed());
 }
 
 void LUTCustomizerWidget::changeScaleMode(int index)
@@ -332,7 +381,7 @@ void LUTCustomizerWidget::changeScaleMode(int index)
 
 void LUTCustomizerWidget::changeAxisScaling(bool logarithmic)
 {
-    const double positiveFloor = sampledPositiveFloor(this->dataset);
+    const double positiveFloor = this->positiveFloor();
     const bool safeLogarithmic = logarithmic && positiveFloor > 0.0;
     if (safeLogarithmic) {
         ui->plot->xAxis->setScaleType(QCPAxis::stLogarithmic);
@@ -373,9 +422,28 @@ void LUTCustomizerWidget::init(vtkImageData *dataset, vtkLookupTable *lut,
     // Filling the controls from the layer is not an edit: a live editor must
     // not write the layer back as the panel is rebound to it.
     const QScopedValueRollback<bool> initialising(this->m_initialising, true);
+    this->m_backendHist.reset();
     this->dataset = dataset;
     this->dataset->GetScalarRange(this->datasetRange);
+    this->bindLut(lut, mode, gamma);
+}
 
+void LUTCustomizerWidget::init(const visivo::LutHistogram &histogram, vtkLookupTable *lut,
+                               LutScale::Mode mode, double gamma)
+{
+    if (!lut) {
+        return;
+    }
+    const QScopedValueRollback<bool> initialising(this->m_initialising, true);
+    this->dataset = nullptr;
+    this->m_backendHist = histogram;
+    this->datasetRange[0] = histogram.hasRange() ? histogram.lo : 0.0;
+    this->datasetRange[1] = histogram.hasRange() ? histogram.hi : 0.0;
+    this->bindLut(lut, mode, gamma);
+}
+
+void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, double gamma)
+{
     this->lut = lut;
     this->m_scaleMode = mode;
     this->m_gamma = gamma;
@@ -477,7 +545,7 @@ void LUTCustomizerWidget::updateLut()
     if (this->m_scaleMode == LutScale::Mode::Log) {
         // Dataset-aware positive floor (more accurate than a generic epsilon)
         // so the log range starts at the smallest real positive sample.
-        const double positiveFloor = sampledPositiveFloor(this->dataset);
+        const double positiveFloor = this->positiveFloor();
         if (positiveFloor > 0.0) {
             maxValue = std::max(maxValue, positiveFloor);
             minValue = std::max(minValue, positiveFloor);

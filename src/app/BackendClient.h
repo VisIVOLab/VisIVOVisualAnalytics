@@ -1240,6 +1240,17 @@ struct BackendCubeStatsResult
     double sum{ 0. };
     bool medianExact{ false };
     QString bunit;
+    /// Counts of a sample of the values in equal bins over min..max (the
+    /// colour map editor of a view drawn only on the backend plots them);
+    /// empty from an older backend, or when every value is the same.
+    std::vector<double> histogramCounts;
+    /// What those counts span, and the 1st percentile of the positive values of
+    /// the sample (0: none), in the FILE's units: min, max and the rest above
+    /// are in the displayed units of a simulation volume (#524), and a view
+    /// drawn on the backend works in the file's.
+    double histogramMin{ 0. };
+    double histogramMax{ 0. };
+    double histogramPositiveP1{ 0. };
 };
 
 // ── Scientific copilot (R-22) ─────────────────────────────────────────────────

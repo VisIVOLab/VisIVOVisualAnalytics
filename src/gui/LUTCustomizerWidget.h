@@ -5,11 +5,16 @@
 
 #include <QWidget>
 
+#include <optional>
+#include <vector>
+
+#include "LutHistogram.h"
 #include "LutScale.h"
 
 class QAbstractButton;
 class QCPAbstractItem;
 class QCPItemStraightLine;
+class QCPItemText;
 class QDoubleSpinBox;
 class QLabel;
 class vtkImageData;
@@ -38,6 +43,10 @@ public:
     // Variant that seeds the colour-scale mode + gamma from the owning layer so
     // the editor reopens showing the stretch currently applied.
     void init(vtkImageData *dataset, vtkLookupTable *lut, LutScale::Mode mode, double gamma);
+    // Variant for a layer with no voxels here (a 3-D view drawn only on the
+    // backend): plots the backend's histogram, or says it is loading.
+    void init(const visivo::LutHistogram &histogram, vtkLookupTable *lut, LutScale::Mode mode,
+              double gamma);
 
     LutScale::Mode scaleMode() const { return m_scaleMode; }
     double scaleGamma() const { return m_gamma; }
@@ -78,6 +87,8 @@ private:
     QDoubleSpinBox *gammaSpin = nullptr;
     QLabel *gammaLabel = nullptr;
     QLabel *m_hint = nullptr;
+    QCPItemText *m_plotNote = nullptr;
+    std::optional<visivo::LutHistogram> m_backendHist;   ///< set: no dataset, these counts
 
     vtkSmartPointer<vtkImageData> dataset;
     vtkSmartPointer<vtkLookupTable> lut;
@@ -91,7 +102,11 @@ private:
     void setLiveApply();
     void setWideLayout();
     void setupPlot();
+    void bindLut(vtkLookupTable *lut, LutScale::Mode mode, double gamma);
     void plotHistogram();
+    void drawHistogram(const std::vector<double> &bins, double minValue, double maxValue);
+    void drawHistogramNote(const QString &text);
+    double positiveFloor() const;
 };
 
 #endif
