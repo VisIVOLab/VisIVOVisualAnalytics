@@ -15,6 +15,7 @@ private slots:
     void lightnessNeverRisesAlongAMap();
     void aReversedMapReadsTheTableFromTheTop();
     void theSixMapsAreNamedAsTheRegistryNamesThem();
+    void theRaytraceMapListOffersEverySingleHueMapOnce();
     void aRightDragWidensTheWindowAndALeftDragNarrowsIt();
     void aVerticalDragMovesTheLevelAndKeepsTheWindow();
     void aDragBackUndoesADragForward();

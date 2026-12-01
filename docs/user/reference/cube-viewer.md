@@ -165,6 +165,11 @@ from a sample, so Min and Max may lie inside the true range.
 - *SLICE ANIMATION* (left dock), or *View ▸ Play Slices*, *View ▸ Animation
   Speed* and *View ▸ Animation Mode*: plays the channels as a movie at 2, 5,
   10, 15 or 30 fps, in *Loop*, *Bounce* or *Stop at End* mode.
+- *Time series* (Inspector, a simulation volume whose run has several outputs):
+  a slider, *Previous*, *Play* and *Next* over the run's outputs, with each
+  output's simulation time. The slice slider above stays for the position in
+  space. See [PLUTO output](pluto-output.md#a-runs-outputs-as-a-time-series)
+  for what a step keeps.
 
 ## 3-D view
 
@@ -183,10 +188,16 @@ from a sample, so Min and Max may lie inside the true range.
   levels editor. Give a count between two values, *Linear* or *Log* spaced (log
   suits a simulation's density over many decades; it needs both values above
   zero), or type the levels (`0.01, 0.1, 1`); at most 8. Each level has its
-  own colour (by default the colour map's at that value) and opacity (by
-  default 30 % for the lowest level, the outermost shell of an emission peak,
-  rising to 100 % for the highest, the innermost), so the nested shells read
-  through each other (depth peeling). *Apply* draws them without closing the
+  own colour (by default the colour map's at that value) and opacity. The
+  *Opacity* row picks how the opacities run from the lowest level to the
+  highest: *Increasing* (the default: 30 % for the lowest level, the outermost
+  shell of an emission peak, rising to 100 % for the highest, the innermost),
+  *Decreasing* (for a density or pressure shell that should fade towards the
+  inside) or *Constant*, between the two values *from* and *to* (editable;
+  a constant ramp uses *to*). An opacity you typed in the table is kept when
+  only the ramp changes; the others follow it. The nested shells read through
+  each other (depth peeling). The table's columns and rows size themselves to
+  the level values and the spin boxes. *Apply* draws them without closing the
   editor; changing only colours or opacities needs no new extraction. A legend
   at the right edge lists each level highest first with its value and
   opacity. With levels in use the threshold no longer moves the surfaces (it
@@ -448,7 +459,8 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   [Figures, movies and linked views](publication-output.md).
 - *Add Field…* (Inspector, *Fields*; simulation volumes with other variables):
   puts a second or third variable of the same run in this window's slice and 3-D
-  box, instead of a second window. See
+  box, instead of a second window. Each added field's opacity can ramp with its
+  value (*Opacity by value*: shape, *Rev.*), in the slice and in the box alike. See
   [Several variables in one view](pluto-output.md#several-variables-in-one-view).
 - *Link Views* also reaches image windows that have it on: the slice and the
   image follow each other by sky, and the cursor of one is a crosshair in the other.

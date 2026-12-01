@@ -38,6 +38,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QSet>
+#include <QScopedValueRollback>
 #include <QStatusBar>
 
 #include <array>
@@ -104,7 +105,8 @@ void vtkWindowCube::setupContourTool()
             this);
     m_contourBlock->hide();
     m_contourPanel = m_contourBlock->panel();
-    QObject::connect(m_actContours, &QAction::toggled, this, &vtkWindowCube::setContoursToolOn);
+    QObject::connect(m_actContours, &QAction::toggled, this,
+                     &vtkWindowCube::onContoursActionToggled);
     QObject::connect(m_contourBlock, &ContourToolBlock::showToggled, this,
                      &vtkWindowCube::setEditedContoursShown);
     QObject::connect(m_contourBlock, &ContourToolBlock::targetPicked, this,
@@ -439,6 +441,7 @@ void vtkWindowCube::deleteEditedContourSet()
         fresh.count = this->level;
         m_contourLayer->setSettings(fresh);
         m_contourBoundsInitialised = false;
+        m_contourBoundsTyped = false;   // the bounds are the data's again
         m_sliceContoursStarted = false;
         this->refreshContourBoundsFromData();
     } else if (t.kind == vc::Target::Kind::AddedMap) {
@@ -454,6 +457,86 @@ void vtkWindowCube::deleteEditedContourSet()
     this->showEditedContourSet();
     this->statusBar()->showMessage(u"Deleted the contours of %1."_s.arg(t.name), 4000);
     this->renderContourViews(t.id);
+}
+
+vtkWindowCube::ContourSource vtkWindowCube::activeContourSource() const
+{
+    // The map of the pane the user is working in, else the slice, else the first
+    // map shown.
+    ContourSource source;
+    source.product = activeContourProduct();
+    if (!source.product.isEmpty())
+        return source;
+    source.slice = slice2dVisible();
+    for (int i = 0; i < 4 && !source.slice && source.product.isEmpty(); ++i) {
+        const QString &id = m_slots[i].view.productId;
+        if (m_slots[i].view.kind == ViewId::Product && m_products2d.contains(id)
+            && contourPaneSlot(id) == i)
+            source.product = id;
+    }
+    return source;
+}
+
+bool vtkWindowCube::contourSourceShown(const ContourSource &source) const
+{
+    if (!source.product.isEmpty()) {
+        const auto added = m_externalMaps.constFind(source.product);
+        if (added != m_externalMaps.constEnd())
+            return added->layer && added->contoursOn;
+        for (const ProductContourSet &set : m_productContours)
+            if (set.productId == source.product)
+                return set.layer && set.layer->visible();
+        return false;
+    }
+    return source.slice && m_sliceContoursStarted && m_contourLayer && m_contourLayer->visible();
+}
+
+void vtkWindowCube::startContourSource(const ContourSource &source)
+{
+    // A set that exists keeps the visibility it had: one the user hid is not
+    // brought back by turning the tool off and on.
+    if (!source.product.isEmpty()) {
+        if (ExternalMap *em = externalMap(source.product)) {
+            if (!em->layer)
+                this->startExternalMapContours(source.product);
+        } else if (!productContourSet(source.product)) {
+            this->startProductContours(source.product);
+        }
+    } else if (source.slice && !m_sliceContoursStarted) {
+        this->startSliceContours();
+    }
+}
+
+void vtkWindowCube::onContoursActionToggled(bool on)
+{
+    if (m_contoursActionGuard)
+        return;
+    if (!on && !m_contoursGateUnarm) {
+        // The press was on a tool that is on. When the source in use has no set
+        // shown, the user asks for its contours, not for the tool to go off.
+        const ContourSource source = this->activeContourSource();
+        if (vc::showContoursPress(true, source.any(), this->contourSourceShown(source))
+            == vc::ShowContoursPress::StartSource) {
+            {
+                const QScopedValueRollback<bool> guard(m_contoursActionGuard, true);
+                m_actContours->setChecked(true);
+            }
+            // Shown if it was started and hidden since; the other sets stay as they are.
+            if (externalMap(source.product))
+                this->startExternalMapContours(source.product);
+            else if (!source.product.isEmpty())
+                this->startProductContours(source.product);
+            else
+                this->startSliceContours();
+            this->syncProductContours();
+            this->refreshContourTargets(source.slice, source.product);
+            if (m_contourBlock)
+                this->claimToolSettings(u"Contours"_s, m_contourBlock);
+            this->renderContourViews(source.product);
+            return;
+        }
+    }
+    this->setContoursToolOn(on);
 }
 
 void vtkWindowCube::setContoursToolOn(bool on)
@@ -473,31 +556,11 @@ void vtkWindowCube::setContoursToolOn(bool on)
                 set->layer->setVisible(true);
             }
         }
-        // And one source is started if it has no contours yet: the map of the
-        // pane the user is working in, else the slice, else the first map shown.
-        QString product = activeContourProduct();
-        bool slice = false;
-        if (product.isEmpty()) {
-            slice = slice2dVisible();
-            for (int i = 0; i < 4 && !slice && product.isEmpty(); ++i) {
-                const QString &id = m_slots[i].view.productId;
-                if (m_slots[i].view.kind == ViewId::Product
-                    && m_products2d.contains(id) && contourPaneSlot(id) == i)
-                    product = id;
-            }
-        }
-        // A set that exists keeps the visibility it had: one the user hid is not
-        // brought back by turning the tool off and on.
-        if (!product.isEmpty()) {
-            if (ExternalMap *em = externalMap(product)) {
-                if (!em->layer)
-                    this->startExternalMapContours(product);
-            } else if (!productContourSet(product)) {
-                this->startProductContours(product);
-            }
-        } else if (slice && !m_sliceContoursStarted) {
-            this->startSliceContours();
-        }
+        // And one source is started if it has no contours yet.
+        const ContourSource source = this->activeContourSource();
+        this->startContourSource(source);
+        const QString product = source.product;
+        const bool slice = source.slice;
         this->syncProductContours();
         this->refreshContourTargets(slice, product);
         if (m_contourBlock)
@@ -619,8 +682,11 @@ void vtkWindowCube::onContourPanelChanged()
     const vc::Settings before = layer->settings();
     // Typing a bound claims it: the data-driven initialisation must not
     // overwrite the user's own numbers if the preview lands afterwards.
-    if (slice && (!sameBound(s.lower, before.lower) || !sameBound(s.upper, before.upper)))
+    // Only the slice's own bounds feed the slice's initialisation and the timeline.
+    if (slice && (!sameBound(s.lower, before.lower) || !sameBound(s.upper, before.upper))) {
         m_contourBoundsInitialised = true;
+        m_contourBoundsTyped = true;   // the user's, as against the data's (the timeline keeps them)
+    }
     // Levels in sigma need a noise: start from the pixels' own.
     if (s.levelMode == vc::LevelMode::Sigma && !(s.sigma > 0.0)) {
         if (vtkImageData *image = contourDataOf(layer)) {

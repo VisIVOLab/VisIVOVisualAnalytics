@@ -58,6 +58,12 @@ public:
         std::function<visivo::RaytraceOverlay()> overlay;
         /// The view's shape, for the "this view" size.
         std::function<QSize()> viewSize;
+        /// The quantities the object's maps are made of (#393), in order, and what they
+        /// are of; empty when the view is not a projected map. Both optional.
+        std::function<QStringList()> mapColumns;
+        std::function<QString()> mapLabel;
+        /// How the object was framed (box and centre), for the figure and the FITS headers.
+        std::function<QString()> mapFraming;
         /// The task a render is: particles, or a cube (issue #106). Its
         /// frames, tone and light are served at /v1/particle_render/{id}/….
         QString taskPath = QStringLiteral("/v1/tasks/particle_render");
@@ -92,6 +98,8 @@ private:
     void renderStill();
     void renderMovie();
     void submit(const QList<QJsonObject> &cameras, bool movie);
+    /// Create the task at @p path from @p req and follow it (poll, then finished()).
+    void startTask(const QString &path, const QJsonObject &req, const QString &stageText);
     void poll();
     void finished(const QJsonObject &result);
     void regrade();
@@ -99,6 +107,9 @@ private:
     void encode();
     void saveImage();
     void saveLight();
+    /// "Save Maps": the group's maps as FITS and one figure, from one backend task (#393).
+    void saveMaps();
+    void fetchMaps(const QJsonObject &result);
     void cancel();
     void forgetTask();
     void setStage(Stage stage, const QString &message = QString());
@@ -120,6 +131,8 @@ private:
     quint64 m_generation{ 0 };      ///< the task's: a reply of an earlier one is dropped
     quint64 m_taskGeneration{ 0 };  ///< m_task's, for the create under way
     bool m_taskIsMovie{ false };
+    bool m_taskIsMaps{ false };     ///< the task is the object's maps (saved, not shown)
+    QString m_mapsBase;             ///< where they are saved: the figure's path without its suffix
     double m_autoExposure{ 0.0 };   ///< the still's automatic exposure, 0 before one
     QList<QJsonObject> m_cameras;   ///< of the frames rendered
     visivo::RaytraceOverlay m_overlay;   ///< as shown when the render was asked for
@@ -140,6 +153,7 @@ private:
     QPushButton *m_movieButton{ nullptr };
     QPushButton *m_saveImageButton{ nullptr };
     QPushButton *m_saveLightButton{ nullptr };
+    QPushButton *m_saveMapsButton{ nullptr };
     QPushButton *m_cancelButton{ nullptr };
     QProgressBar *m_progress{ nullptr };
 };

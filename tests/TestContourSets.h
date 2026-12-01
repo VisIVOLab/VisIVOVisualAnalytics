@@ -40,4 +40,5 @@ private slots:
     void addedMapsAreListedAfterTheMapsWithTheirOwnKind();
     void addedMapSetsAreFoundByMapIdAndSayso();
     void addedMapIsNotAProductAndTheBoxFollowsIt();
+    void showContoursStartsTheSourceInUseBeforeTurningOff();
 };

@@ -127,6 +127,8 @@ add_executable(VisIVOTests
     test_linked_camera_sync.cpp
     TestSnapshotTimelineSteps.h
     test_snapshot_timeline_steps.cpp
+    TestVolumeSeries.h
+    test_volume_series.cpp
     TestSpectralUnitConvert.h
     test_spectral_unit_convert.cpp
     TestCubeRegionGeom.h

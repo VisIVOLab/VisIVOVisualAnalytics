@@ -1447,6 +1447,19 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     QObject::connect(this->actionShow3dWcsAxes, &QAction::toggled, this,
                      [this](bool checked) { this->apply3dWcsAxesVisibility(checked); });
 
+    // Colour bars on the 2-D slices, all at once (a simulation with several
+    // quantities crowds a small screen; a field's own bar has its box in the
+    // Inspector). Exports have their own colour-bar option.
+    this->m_actColourBars = new QAction(u"Colour Bars"_s, this);
+    this->m_actColourBars->setCheckable(true);
+    this->m_actColourBars->setChecked(true);
+    this->m_actColourBars->setToolTip(
+            u"Show or hide the colour bars on the 2-D slice and the moment map, the "
+            u"added fields' included. Saved images and figures keep their own colour-bar "
+            u"option."_s);
+    QObject::connect(this->m_actColourBars, &QAction::toggled, this,
+                     [this](bool on) { this->setColourBarsShown(on); });
+
     // ── Pattern B: size-aware loading policy actions ────────────────────
     // Shown for every cube, but only meaningful when the backend
     // signalled ``preview_only`` (large cubes). For small cubes both
@@ -3774,6 +3787,16 @@ void vtkWindowCube::applyColorMapByName(const QString &name)
 
     this->m_activeColorMapName = name;
 
+    // The sidebar's combo shows it too, whoever asked for it (the combo's own
+    // pick, a linked view, a step of a timeline): set without the signal that
+    // would come back here.
+    if (auto *combo = m_uiAssembler ? m_uiAssembler->lutCombo() : nullptr) {
+        if (combo->currentText() != name) {
+            const QSignalBlocker block(combo);
+            combo->setCurrentText(name);
+        }
+    }
+
     // Apply LUT to the VTK pipeline using the real data range.
     this->applyVolumeLutToPipeline(name);
 
@@ -4205,6 +4228,9 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // endpoint color (yellow). Re-apply the selected LUT now that
     // the cube data and its scalar range are known.
     this->setVolumeLut(this->m_activeColorMapName);   // no Render
+    // A window that replaces another output's takes its volume look now that this
+    // one's range is known (the timeline, #586).
+    this->advanceSeriesCarry(SeriesStage::Preview);
 
     // Hide the 3D loading placeholder and do a single final render
     // that reflects real data, correct threshold, and correct LUT.
@@ -7568,6 +7594,17 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
         }
     }
 
+    // The camera of a window that took over another output's view, taken before
+    // the data it is relative to is replaced (put back after the refit below).
+    visivo::volseries::View keptSeriesCamera;
+    if (m_seriesCarry.view.valid && m_seriesCarry.view.hasCamera && !m_seriesVolumePending
+        && this->remoteDatasetWidth > 0
+        && result.dataExtent
+                == std::array<int, 6>{ 0, this->remoteDatasetWidth - 1, 0,
+                                       this->remoteDatasetHeight - 1, 0,
+                                       this->remoteDatasetDepth - 1 })
+        this->captureCamera3d(keptSeriesCamera);
+
     this->cubeDisplaySource->SetOutput(result.cubeImageData);
     this->cubeDisplaySource->Modified();
     result.cubeImageData->Modified();
@@ -7653,7 +7690,15 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     auto cubeRenderer = ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer();
     QElapsedTimer cubeFitTimer;
     cubeFitTimer.start();
+    // A window that took over another output's view keeps the camera it was given
+    // across the full-resolution load of the whole cube: the refit would recentre
+    // it and may change the zoom. It is kept relative to the data (the preview and
+    // the full cube have another sampling, so raw coordinates would not carry), and
+    // put back against the new data. A camera-ROI or refined-box load frames its
+    // own crop, as it always did.
     refitCubeCamera(cubeRenderer, result.cubeImageData);
+    if (keptSeriesCamera.hasCamera)
+        this->applySeriesCamera3d(keptSeriesCamera, /*render=*/false);
     cubeRenderer->ResetCameraClippingRange();
     // A refit for new data is not a camera move to share (#338): a camera-ROI
     // or refined-box load frames its own crop, and sending that would pull
@@ -8728,6 +8773,7 @@ void vtkWindowCube::regroupViewMenu()
     addSub(ui->menu2DPanel);
     addAct(this->actionShowWcsAxes);
     addAct(this->actionShow3dWcsAxes);
+    addAct(this->m_actColourBars);
     // A simulation's physical units (absent on other data).
     addSub(m_menuUnits);
 
@@ -13581,6 +13627,7 @@ void vtkWindowCube::setupInspector()
                 this->setBeamInfo(majorDeg, minorDeg, paDeg);
             });
     this->refreshUnitAndBeamRows();
+    this->addSeriesInspectorRows(panel);   // the run's outputs as a timeline (#586)
     this->addSimulationInspectorRows(panel);
     this->addAmrInspectorRows(panel);
 
@@ -14213,6 +14260,7 @@ void vtkWindowCube::applyPaneLayout(int panes)
 
     // 2-pane direction: explicit override or width-derived (paneStacked()).
     const bool stacked = (panes == 2 && paneStacked());
+    m_paneAppliedStacked = stacked;
     const std::array<bool, 4> vis = visivo::panes::visibleSlots(panes, stacked);
     assignViews(vis);   // fill + mount the visible slots (handles stacked {0,2})
 
@@ -14271,33 +14319,59 @@ void vtkWindowCube::applyPaneLayout(int panes)
     saveLayoutSettings();
 }
 
+vtkWindowCube::PaneLayoutState vtkWindowCube::captureLayout(bool resolveDirection) const
+{
+    PaneLayoutState st;
+    st.valid = true;
+    st.paneCount = m_paneCount;
+    st.paneDirection = static_cast<int>(m_paneDirection);
+    // Auto reads the width of the window: another window (not yet at the size of
+    // this one) would choose the other way. A copy of the layout names it.
+    if (resolveDirection && m_paneCount == 2 && m_paneDirection == PaneDirection::Auto)
+        st.paneDirection = static_cast<int>(m_paneAppliedStacked ? PaneDirection::Rows
+                                                                 : PaneDirection::Cols);
+    // §3.2: a slot is now (kind, productId). Persist both, parallel per slot. Products
+    // are session-scoped (ProductRegistry keeps nothing across restarts), so on restore
+    // any Product whose id is gone falls back to the fill order.
+    for (const auto &sl : m_slots) {
+        st.viewKinds << static_cast<int>(sl.view.kind);
+        st.viewProducts << sl.view.productId;
+    }
+    st.activePane = m_activePane;
+    if (m_paneSplitter)
+        st.splitterState = m_paneSplitter->saveState();
+    if (m_leftColumn)
+        st.leftColumnState = m_leftColumn->saveState();
+    if (m_rightColumn)
+        st.rightColumnState = m_rightColumn->saveState();
+    if (m_workspaceChrome) {
+        st.sessionCollapsed = m_workspaceChrome->sessionCollapsed();
+        st.inspectorCollapsed = m_workspaceChrome->inspectorCollapsed();
+        if (const InspectorPanel *inspector = m_workspaceChrome->inspectorPanel())
+            st.inspectorTab = inspector->currentTab();
+    }
+    return st;
+}
+
 void vtkWindowCube::saveLayoutSettings()
 {
     if (m_restoringLayout)
         return;   // don't overwrite the saved splitter states mid-restore
+    const PaneLayoutState st = captureLayout();
     // New prefix so no pre-§3.1 install can restore a stale arrangement (§4.3).
     QSettings s;
     s.beginGroup(u"layout_v2/cube"_s);
-    s.setValue(u"paneCount"_s, m_paneCount);
-    s.setValue(u"paneDirection"_s, static_cast<int>(m_paneDirection));
-    // §3.2: a slot is now (kind, productId). Persist both, parallel per slot. Products
-    // are session-scoped (ProductRegistry keeps nothing across restarts), so on restore
-    // any Product whose id is gone falls back to the fill order.
-    QList<int> viewKinds;
-    QStringList viewProducts;
-    for (const auto &sl : m_slots) {
-        viewKinds << static_cast<int>(sl.view.kind);
-        viewProducts << sl.view.productId;
-    }
-    s.setValue(u"viewKinds"_s, QVariant::fromValue(viewKinds));
-    s.setValue(u"viewProducts"_s, viewProducts);
-    s.setValue(u"activePane"_s, m_activePane);
+    s.setValue(u"paneCount"_s, st.paneCount);
+    s.setValue(u"paneDirection"_s, st.paneDirection);
+    s.setValue(u"viewKinds"_s, QVariant::fromValue(st.viewKinds));
+    s.setValue(u"viewProducts"_s, st.viewProducts);
+    s.setValue(u"activePane"_s, st.activePane);
     if (m_paneSplitter)
-        s.setValue(u"splitterState"_s, m_paneSplitter->saveState());
+        s.setValue(u"splitterState"_s, st.splitterState);
     if (m_leftColumn)
-        s.setValue(u"leftColumnState"_s, m_leftColumn->saveState());
+        s.setValue(u"leftColumnState"_s, st.leftColumnState);
     if (m_rightColumn)
-        s.setValue(u"rightColumnState"_s, m_rightColumn->saveState());
+        s.setValue(u"rightColumnState"_s, st.rightColumnState);
     s.endGroup();
 }
 
@@ -14309,13 +14383,32 @@ void vtkWindowCube::restoreLayoutSettings()
         s.endGroup();
         return;   // first run — keep the §3.1 default (1 pane, 3D)
     }
-    const QList<int> kinds = s.value(u"viewKinds"_s).value<QList<int>>();
-    const QStringList prods = s.value(u"viewProducts"_s).toStringList();
-    for (int i = 0; i < 4 && i < kinds.size(); ++i) {
-        const int k = kinds[i];
+    PaneLayoutState st;
+    st.valid = true;
+    st.viewKinds = s.value(u"viewKinds"_s).value<QList<int>>();
+    st.viewProducts = s.value(u"viewProducts"_s).toStringList();
+    st.activePane = s.value(u"activePane"_s, 0).toInt();
+    st.paneDirection = s.value(u"paneDirection"_s, 0).toInt();
+    st.paneCount = s.value(u"paneCount"_s, 1).toInt();
+    st.splitterState = s.value(u"splitterState"_s).toByteArray();
+    st.leftColumnState = s.value(u"leftColumnState"_s).toByteArray();
+    st.rightColumnState = s.value(u"rightColumnState"_s).toByteArray();
+    s.endGroup();
+    // The docks are not stored: a window opens with its own, as it always did.
+    st.sessionCollapsed = m_workspaceChrome ? m_workspaceChrome->sessionCollapsed() : false;
+    st.inspectorCollapsed = m_workspaceChrome ? m_workspaceChrome->inspectorCollapsed() : true;
+    applyLayoutState(st);
+}
+
+void vtkWindowCube::applyLayoutState(const PaneLayoutState &st)
+{
+    if (!st.valid)
+        return;
+    for (int i = 0; i < 4 && i < st.viewKinds.size(); ++i) {
+        const int k = st.viewKinds[i];
         const ViewId kind = (k >= 0 && k <= int(ViewId::Product)) ? static_cast<ViewId>(k)
                                                                   : ViewId::None;
-        PaneView pv{ kind, (i < prods.size()) ? prods[i] : QString() };
+        PaneView pv{ kind, (i < st.viewProducts.size()) ? st.viewProducts[i] : QString() };
         // A Product whose image is gone (session-scoped; empty right after open) or a
         // fixed view whose widget doesn't exist falls back to None → the fill order
         // re-seeds the pane rather than leaving it broken (§4.3).
@@ -14327,24 +14420,31 @@ void vtkWindowCube::restoreLayoutSettings()
         }
         m_slots[i].view = pv;
     }
-    m_activePane = std::clamp(s.value(u"activePane"_s, 0).toInt(), 0, 3);
-    const int dir = std::clamp(s.value(u"paneDirection"_s, 0).toInt(), 0, 2);
-    m_paneDirection = static_cast<PaneDirection>(dir);
-    const int panes = s.value(u"paneCount"_s, 1).toInt();
-    const QByteArray splitterState = s.value(u"splitterState"_s).toByteArray();
-    const QByteArray leftState = s.value(u"leftColumnState"_s).toByteArray();
-    const QByteArray rightState = s.value(u"rightColumnState"_s).toByteArray();
+    m_activePane = std::clamp(st.activePane, 0, 3);
+    m_paneDirection = static_cast<PaneDirection>(std::clamp(st.paneDirection, 0, 2));
     m_restoringLayout = true;   // applyPaneLayout must not re-save (would clobber states)
-    applyPaneLayout(panes);     // re-mounts, re-fits, re-chromes
+    applyPaneLayout(st.paneCount);     // re-mounts, re-fits, re-chromes
     m_restoringLayout = false;
-    if (m_paneSplitter && !splitterState.isEmpty())
-        m_paneSplitter->restoreState(splitterState);
-    if (m_leftColumn && !leftState.isEmpty())
-        m_leftColumn->restoreState(leftState);
-    if (m_rightColumn && !rightState.isEmpty())
-        m_rightColumn->restoreState(rightState);
-    s.endGroup();
+    if (m_paneSplitter && !st.splitterState.isEmpty())
+        m_paneSplitter->restoreState(st.splitterState);
+    if (m_leftColumn && !st.leftColumnState.isEmpty())
+        m_leftColumn->restoreState(st.leftColumnState);
+    if (m_rightColumn && !st.rightColumnState.isEmpty())
+        m_rightColumn->restoreState(st.rightColumnState);
+    applyDockState(st);
     layout2dPane(/*force=*/true);
+}
+
+void vtkWindowCube::applyDockState(const PaneLayoutState &st)
+{
+    if (!st.valid || !m_workspaceChrome)
+        return;
+    m_workspaceChrome->setSessionCollapsed(st.sessionCollapsed);
+    m_workspaceChrome->setInspectorCollapsed(st.inspectorCollapsed);
+    // The tab only selects: the dock is expanded or not as it was.
+    if (st.inspectorTab >= 0)
+        if (InspectorPanel *inspector = m_workspaceChrome->inspectorPanel())
+            inspector->showTab(st.inspectorTab);
 }
 
 void vtkWindowCube::applyMomentMapResult(const MomentMapApplyResult &result)
@@ -15066,8 +15166,15 @@ void vtkWindowCube::applyMomentToolGate()
                 // away a selection the user refined merely for switching panes.
                 const bool lasso = (a == m_actKinematicLasso.data());
                 if (lasso) m_lassoDisarmIsSuspend = true;
+                // Show Contours un-armed by the gate is not a press: it turns the tool off.
+                const bool contours = (a == m_actContours.data());
+                if (contours) {
+                    m_contoursGateUnarm = true;
+                    m_contoursOnBeforeGate = true;   // comes back with the view
+                }
                 a->setChecked(false);   // un-arm a tool whose view left the layout
                 if (lasso) m_lassoDisarmIsSuspend = false;
+                if (contours) m_contoursGateUnarm = false;
             }
             a->setEnabled(false);
             a->setToolTip(reason);
@@ -15079,6 +15186,12 @@ void vtkWindowCube::applyMomentToolGate()
             const QString base = m_toolBaseTooltips.value(a);
             a->setToolTip(base);
             a->setStatusTip(base);
+        }
+        // The gate only suspends Show Contours: the tool was on when the view
+        // left, so it is on again, with the sets it hid, when the view is back.
+        if (enabled && a == m_actContours.data() && m_contoursOnBeforeGate) {
+            m_contoursOnBeforeGate = false;
+            a->setChecked(true);
         }
     };
 
@@ -16888,19 +17001,9 @@ double vtkWindowCube::volumeScalePosition(double value, double lo, double hi) co
 double vtkWindowCube::scalePositionOn(LutScale::Mode mode, double gamma, double value, double lo,
                                       double hi)
 {
-    if (!(hi > lo))
-        return 0.0;
-    if (mode == LutScale::Mode::Log) {
-        const auto r = LutScale::rangeFor(LutScale::Mode::Log, lo, hi);
-        if (!(r[1] > r[0]))
-            return 0.0;
-        return std::clamp(std::log(std::max(value, r[0]) / r[0]) / std::log(r[1] / r[0]), 0.0,
-                          1.0);
-    }
     // The colour at the fraction t of the range is the map's at t^exp
     // (LutScale), so that is where a value sits on the scale.
-    const double t = std::clamp((value - lo) / (hi - lo), 0.0, 1.0);
-    return std::pow(t, LutScale::exponent(mode, gamma));
+    return LutScale::position(mode, value, lo, hi, gamma);
 }
 
 double vtkWindowCube::volumeScaleValue(double position, double lo, double hi) const

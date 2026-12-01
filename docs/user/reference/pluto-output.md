@@ -81,16 +81,39 @@ To see two or three variables of the run together (a passive tracer over the
 density, ρ beside p), open one and use *Add Field…* in the Inspector, *Fields*.
 It lists the other variables of the output; pick one and it joins this window.
 At most three fields are in one view, this one included. Each field has its own
-block: *Shown*, *Opacity*, a colour map (it starts as a black-to-colour map so
-that fields add up as dyes), *Log* (a positive field over three decades starts
-on it), *Min* and *Max* of the colour map, and a *Threshold*. *Remove* takes
-the field out. Every field must be on the same grid.
+block: *Shown*, *Bar*, *Opacity*, a colour map (it starts as a black-to-colour
+map so that fields add up as dyes), a stretch (*Linear*, *Log*, *Sqrt*,
+*Square* or *Power*, as the window's own map; a positive field over three
+decades starts on *Log*, and *Power* takes its exponent from the box beside
+it), *Min* and *Max* of the colour map, a *Threshold*, and *Opacity by value* (below). *Remove* takes the field out. Every field must be on the same
+grid.
+
+**Opacity by value.** With *Opacity by value* ticked (it is, for each added
+field), a field's opacity ramps with its value: 0 at the bottom of the range, 1
+at the top, times the field's *Opacity*. The shape box picks the ramp (*Linear*,
+*Log*, *Sqrt*, *Square* or *Power*, the last with its exponent) and *Rev.* turns
+it round (opaque at the bottom, clear at the top). The ramp is a choice of its
+own, apart from the colour stretch, and it opens *Linear*: over several decades
+a *Log* ramp makes the 3-D box nearly opaque. The range is the *Min* and *Max*
+you typed; where you did not, it is the 1st to the 99.9th percentile of the
+field's voxels, the same in the slice and in the box (the colour map keeps
+its own range, a plane's in the slice). Two layered fields then blend
+smoothly where the upper one fades towards the bottom of its range, with no
+edge. The same ramp is the field's opacity function in the 3-D box, so the
+slice and the box agree. A *Threshold* you typed still cuts below it in both.
+With it off, the opacity is a constant in the slice, and the 3-D ramp starts at
+the *Threshold* (or the 95th percentile of the field's voxels). This window's own
+field keeps a constant opacity in the slice, and in the box its own controls.
 
 **In the slice** the fields become one picture. *Slice* picks how:
 
-- *Layered*: each field drawn over the one below, weighted by its opacity. Where an upper field is at its lower limit (or below its threshold, when you typed one) it lets the field below show.
+- *Layered*: each field drawn over the one below, weighted by its opacity and,
+  with *Opacity by value* on, by its value (each pixel's alpha is the ramp). With it off,
+  where an upper field is at its lower limit (or below its threshold, when you
+  typed one) it lets the field below show.
 - *Additive*: the colours added and clipped at white, as the image viewer's
-  Additive blend does.
+  Additive blend does, each weighted by its opacity and, with *Opacity by value* on, by
+  its ramp.
 - *Split*: the first field left of a seam, the second right of it. The seam is
   the middle, or the coordinate typed in the box beside it (in the units shown,
   along the slice's horizontal axis).
@@ -99,8 +122,14 @@ the field out. Every field must be on the same grid.
   The axis is x = 0 when the grid holds it, else the grid's edge, or the
   coordinate typed.
 
-Split and Mirrored take the first two fields shown. Each field has its own
-colour bar, side by side at the right edge. The probe, the regions, the
+Split and Mirrored take the first two fields shown and draw each half as it is
+(*Opacity by value* does not apply there). Each field has its own
+colour bar, side by side at the right edge. A crowded slice, on a small screen,
+can do without some: untick *Bar* in a field's block to hide its bar on the
+slice (this window's own field has the same box), or switch *View ▸ Colour
+Bars* off to hide all of them, the slice's and the moment map's included.
+Saved images and figures keep their own colour-bar option, and the 3-D bar goes
+with its field. The probe, the regions, the
 contours and the spectrum tools keep reading this window's own field. The
 planes of the other fields are read at the same level as this one's, a plane
 each, so the memory is a few planes.
@@ -146,6 +175,65 @@ Changing the axis starts at the middle plane. The tools that read cube pixels
 and are greyed out with the reason on X and Y slices. Moment maps, channel maps
 and exports are unchanged. Along X or Y, a remote rendering session keeps its
 own cutting plane at the last Z channel.
+
+## A run's outputs as a time series
+
+When the run directory holds more than one output of the variable you opened,
+the Inspector shows a *Time series* section above *Dataset*. It lists the
+outputs `dbl.out` (or `flt.out`) names whose file for this variable is there, so
+an output that was never written, or a variable copied for some outputs only, is
+simply not in the series. The section has:
+
+- a line with the output, its place in the run and its simulation time
+  (`Output 63 · 3 of 7 · t = 6.13e+07 (code units)`); with *Physical Units* on
+  and the run's length and velocity known, the time is in seconds, as the *Time*
+  row below it;
+- a slider over the outputs, which acts when you let go;
+- *Previous*, *Play* and *Next*. *Play* goes forward every second and a half and
+  stops at the last output.
+
+A step opens the next output in place of the one on screen: a new window opens
+where the old one was and the old one closes. What you set up stays:
+
+- the variable, the slice axis and the plane;
+- the slice's pan and zoom, and the 3-D camera;
+- the colour maps, their scale (Linear, Log, ...) and gamma, and the slice's
+  *Invert*;
+- the colour range **when you fixed it**: a slice range kept with *Same range on every channel*
+  (or set by a percentile or typed Min/Max), and a 3-D Min/Max typed in the LUT
+  editor. Otherwise each output is coloured from its own values, as a
+  newly opened output is. Fix the range to compare outputs by colour;
+- the volume or isosurface mode, the blend mode and, for an isosurface or a
+  fixed range, the threshold; the levels of a multi-level isosurface;
+- the contours (their levels when you typed them, else this output's) and
+  whether they are shown;
+- the fields added with *Add Field…* (by name, with their colour map, scale,
+  range, threshold and opacity) and how the slice combines them;
+- the display units (physical or code) and where the 3-D view is drawn (Auto,
+  Local or Remote);
+- the window's place and size.
+
+What does not stay: regions, the PV path, the probe, products in *Session Data*
+(moment maps, spectra, masks), the pane layout beyond the slice and the 3-D box,
+the Link Views group, and a selection made with the Kinematic Lasso. They belong
+to the output they were made on. In a view drawn on the backend (*Remote*),
+the 3-D camera and the volume's colour range are not carried, because the
+backend draws that view; the slice and the colours are.
+
+The next output is opened, and the plane on screen read from it, while you look
+at the current one, so a step lands on a plane that is already there; the box
+fills in after. An output that does not open (a file still being written) is
+skipped from then on. A step waits until the window has finished loading the
+current output (the full-resolution box too), and *Play* does the same, so it
+never piles up windows that are still reading; the output it leaves is closed on
+the backend. The 3-D camera you set stays when the full-resolution box replaces
+the preview. An output on another grid than the previous one (a
+restart that changed the resolution) opens without the view, and says so.
+
+The same section appears for a VisIVO Binary Table volume, an HDF5 volume or a
+FITS simulation volume whose file name ends in a number (`snap_007.bin`,
+`cube_0042.fits`): the files in the folder that differ only in that number are
+the outputs, in the order of the number. Those carry no time.
 
 ## Physical units
 
