@@ -499,10 +499,13 @@ void vtkWindowImage::showEditedContourSet()
         if (layer) {
             m_contourPanel->setSettings(layer->settings());
             m_contourPanel->setProblem(noteOfContourLayer(layer));
-        } else if (!editable) {
+        } else {
+            // Nothing made yet (or deleted): the settings of the set that was
+            // shown before must not be taken over by this one.
             m_contourPanel->setSettings(vc::Settings{});
-            m_contourPanel->setProblem(u"No contours from this layer yet: tick Show contours to "
-                                       u"draw them."_s);
+            m_contourPanel->setProblem(editable ? QString()
+                                                : u"No contours from this layer yet: tick Show "
+                                                  u"contours to draw them."_s);
         }
     }
     if (m_contourShowCheck) {
