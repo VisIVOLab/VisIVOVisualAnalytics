@@ -446,12 +446,20 @@ def _classify_ramses(path: Path, allowed=None) -> dict | None:
             # The levels the mesh holds, not the run's levelmax (issue #590).
             # Every process's amr header is read for it, which a run of thousands
             # of files should not pay on each click: it keeps the run's range.
-            try:
-                lo, hi = out.mesh_levels() if info.ncpu <= 256 else (info.levelmin, info.levelmax)
-            except (OSError, ValueError, IndexError):
-                lo, hi = info.levelmin, info.levelmax   # an unreadable mesh header: the run's range
-            allowed_to = f" (the run allows up to {info.levelmax})" if info.levelmax > hi else ""
-            mesh = (f"a mesh of levels {lo}-{hi}{allowed_to}"
+            levels = None
+            if info.ncpu <= 256:
+                try:
+                    levels = out.mesh_levels()
+                except (OSError, ValueError, IndexError):
+                    levels = None   # an unreadable mesh header: say the run's range
+            if levels is None:
+                # Not read: name it as the range the run allows, not as the mesh's.
+                mesh = f"a mesh (the run allows levels {info.levelmin}-{info.levelmax})"
+            else:
+                lo, hi = levels
+                allowed_to = f" (the run allows up to {info.levelmax})" if info.levelmax > hi else ""
+                mesh = f"a mesh of levels {lo}-{hi}{allowed_to}"
+            mesh = (mesh
                     + (f" with {len(out.hydro_names())} hydro variables" if out.has("hydro") else ""))
         if found is None:
             if not mesh:
