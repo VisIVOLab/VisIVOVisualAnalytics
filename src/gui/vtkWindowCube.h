@@ -3507,6 +3507,9 @@ protected:
     /// does), follow a map whose pixels were replaced, and keep the copies on the
     /// slice for the maps on its grid.
     void syncProductContours();
+    /// Remove the set at @p index of m_productContours with every placed copy of it
+    /// (on its pane and on the slice) and draw those views again.
+    void dropProductContourSet(int index);
     /// The visible pane that shows map @p productId, or -1.
     int contourPaneSlot(const QString &productId) const;
     /// The map of the active pane, when it is one a set can be started from.
