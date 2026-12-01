@@ -45,11 +45,8 @@
 #include "CatalogueOverlayUtils.h"
 #include "CatalogueTableModel.h"
 #include "LUTCustomizerDialog.h"
-#include "BaselineDialog.h"
-#include "LinewidthDialog.h"
 #include "MomentMapController.h"
 #include "NoiseController.h"
-#include "StackDialog.h"
 #include "app/ThumbnailCache.h"
 #include "theme/VisivoTheme.h"
 #include "theme/ToolDialogStyle.h"
@@ -2664,175 +2661,12 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     // the right Inspector (issue #685, vtkWindowCube_ToolParams.cpp).
     this->setupMomentTool();
 
-    // S-02 Line-width map
-    QObject::connect(ui->actionLinewidthMap, &QAction::triggered, this, [this]() {
-        if (this->isBusy() || !this->hasBackendVisibleDataset()) {
-            return;
-        }
-        auto *dlg = new LinewidthDialog(this->remoteBackendUrl,
-                                        this->remoteBackendToken,
-                                        this->remoteSessionId,
-                                        this->remoteDatasetId,
-                                        this->remoteDatasetDepth,
-                                        static_cast<double>(this->lowerBound),
-                                        this->remoteSpectralAxisType,
-                                        this->remoteSpectralAxisUnit,
-                                        this);
-        dlg->setAttribute(Qt::WA_DeleteOnClose);
-        if (this->m_noiseSigma > 0.0)
-            dlg->setNoiseEstimate(this->m_noiseSigma, this->m_noiseWhere);
-        dlg->setRestFrequencyHz(this->m_restFreqHz);
-        // A later re-estimate reaches every open line-width window (each one is
-        // the connection's context, so a closed window simply drops out).
-        if (this->noiseController)
-            QObject::connect(this->noiseController, &NoiseController::noiseEstimated, dlg,
-                             &LinewidthDialog::setNoiseEstimate);
-        // #5: the Line-width map is a first-class PANE product now — the dialog emits the raw
-        // float map on completion; build a vtkImageData (same layout as a moment) + register.
-        QObject::connect(dlg, &LinewidthDialog::mapReady, this,
-                         [this](const QByteArray &data, int w, int h, float /*rmin*/,
-                                float /*rmax*/, const QString &label, const QString &unit,
-                                const QVariantMap &recipe) {
-                             if (w <= 0 || h <= 0
-                                 || data.size()
-                                         != static_cast<qsizetype>(w) * h
-                                                 * static_cast<qsizetype>(sizeof(float)))
-                                 return;
-                             auto img = vtkSmartPointer<vtkImageData>::New();
-                             img->SetExtent(0, w - 1, 0, h - 1, 0, 0);
-                             img->AllocateScalars(VTK_FLOAT, 1);
-                             std::memcpy(img->GetScalarPointer(), data.constData(),
-                                         static_cast<std::size_t>(w) * h * sizeof(float));
-                             // FWHM and EW are distinct maps → distinct stable ids (a re-run of
-                             // the same method updates its product, like a moment recompute).
-                             const QString key = label.startsWith(u"FWHM"_s) ? u"linewidth_fwhm"_s
-                                                                             : u"linewidth_ew"_s;
-                             QVariantMap params = recipe;   // method, channels, mask
-                             params.insert(u"Type"_s, label);
-                             if (!unit.isEmpty())
-                                 params.insert(u"Unit"_s, unit);
-                             // A line-width map is ≥ 0 (a width) → sequential Viridis, like mom2.
-                             addImageProduct(u"linewidth"_s, key, label, img, unit, params,
-                                             u"Viridis"_s);
-                         });
-        dlg->show();
-    });
-
-    // S-03 Baseline subtraction
-    QObject::connect(ui->actionBaselineSubtract, &QAction::triggered, this, [this]() {
-        if (this->isBusy() || !this->hasBackendVisibleDataset()) {
-            return;
-        }
-        auto *dlg = new BaselineDialog(this->remoteBackendUrl,
-                                       this->remoteBackendToken,
-                                       this->remoteSessionId,
-                                       this->remoteDatasetId,
-                                       this->remoteDatasetDepth,
-                                       this);
-        dlg->setAttribute(Qt::WA_DeleteOnClose);
-        dlg->show();
-        // The row is registered when the tool OPENS (so it is visible while it
-        // runs), and completed when the result lands. Both matter:
-        //
-        //  * `window` is a QPointer to the dialog, so once the user closes it the
-        //    row's only action was gone — right-click offered nothing, double
-        //    click did nothing, and the result was unreachable for ever;
-        //  * the params were EMPTY, so the new dataset id and the output path —
-        //    which the dialog showed once in a popup and then forgot — were not
-        //    written down anywhere. The cube itself was on disk the whole time,
-        //    in the backend's temp directory (user report).
-        //
-        // The dialog's own baselineResultReady signal existed for this and was
-        // connected to nothing at all, its comment notwithstanding.
-        const QString baselineId =
-                this->registerAnalysisProduct(u"baseline"_s, u"Baseline-subtracted cube"_s,
-                                              { { u"Status"_s, u"running…"_s } }, dlg);
-        QObject::connect(dlg, &BaselineDialog::baselineResultReady, this,
-                         [this, baselineId](const QString &newDatasetId, const QString &outputPath,
-                                            const QString &summary) {
-                             this->completeBaselineProduct(baselineId, newDatasetId, outputPath,
-                                                           summary);
-                         });
-    });
-
-    // S-04 Stack spectral cubes
-    QObject::connect(ui->actionStackCubes, &QAction::triggered, this, [this]() {
-        if (!this->hasBackendVisibleDataset()) {
-            return;
-        }
-        // Enumerate ALL cube datasets open in this backend session, not just
-        // this window's own dataset, so the user can actually pick ≥2 cubes
-        // to stack. Done in a worker because BackendClient is synchronous.
-        const QString url       = this->remoteBackendUrl;
-        const QString token     = this->remoteBackendToken;
-        const QString sessionId = this->remoteSessionId;
-        const QString currentId = this->remoteDatasetId;
-        auto *watcher = new QFutureWatcher<BackendSessionDatasetsResult>(this);
-        QPointer<vtkWindowCube> self(this);
-        QObject::connect(watcher, &QFutureWatcher<BackendSessionDatasetsResult>::finished,
-                         this, [self, watcher, url, token, sessionId, currentId]() {
-                             const auto listing = watcher->result();
-                             watcher->deleteLater();
-                             if (!self) return;
-                             if (!listing.valid) {
-                                 QMessageBox::warning(self,
-                                                      u"Stack spectral cubes"_s,
-                                                      u"Could not list session datasets: %1"_s
-                                                              .arg(listing.error));
-                                 return;
-                             }
-                             std::vector<StackDialog::DatasetEntry> entries;
-                             entries.reserve(listing.datasets.size());
-                             for (const auto &d : listing.datasets) {
-                                 // Use the file basename as the human label so the user can
-                                 // tell the cubes apart; fall back to the dataset id when
-                                 // the backend did not report a path. The path travels too,
-                                 // so StackDialog can collapse the rows that are the same
-                                 // FILE registered twice.
-                                 const QString fileName = QFileInfo(d.path).fileName();
-                                 const QString label = fileName.isEmpty() ? d.datasetId : fileName;
-                                 entries.push_back({ d.datasetId, d.kind, label,
-                                                     d.width, d.height, d.depth, d.path });
-                             }
-                             // Shared ownership: the async stack run captures a copy
-                             // of the shared_ptr, so the client survives an early
-                             // dialog close (no use-after-free).
-                             auto client = std::make_shared<BackendClient>(url, token);
-                             client->setSessionId(sessionId);
-                             auto *dlg = new StackDialog(client, sessionId, entries,
-                                                         currentId, self);
-                             dlg->setAttribute(Qt::WA_DeleteOnClose);
-                             // #5: the stacked spectrum becomes a first-class SPEC pane product
-                             // (not a standalone plot window) — same pattern as Line-width for
-                             // images. The stacked channel axis has no shared spectral WCS (the
-                             // inputs are different cubes), so x is channel index.
-                             QObject::connect(
-                                     dlg, &StackDialog::spectrumReady, self,
-                                     [self](const QVector<double> &values, const QString &label,
-                                            const QVariantMap &meta) {
-                                         QVector<double> chan(values.size());
-                                         for (int i = 0; i < values.size(); ++i)
-                                             chan[i] = static_cast<double>(i);
-                                         // Each stack is a DISTINCT product (compare two stacks),
-                                         // so the stableKey carries an incrementing suffix.
-                                         const QString key =
-                                                 u"stack%1"_s.arg(++self->m_stackCount);
-                                         self->addSpectrumProduct(u"stack"_s, key, label, chan,
-                                                                  values, u"Channel"_s, u"Flux"_s,
-                                                                  meta);
-                                     });
-                             // Non-modal to stay consistent with the other tool
-                             // dialogs (Linewidth, Baseline, LUT customizer); the
-                             // long-running compute already shows its own modal
-                             // QProgressDialog so the wait is still indicated.
-                             dlg->show();
-                         });
-        watcher->setFuture(QtConcurrent::run([url, token, sessionId]() {
-            BackendClient c(url, token);
-            c.setSessionId(sessionId);
-            return c.listSessionDatasets(sessionId);
-        }));
-    });
+    // Line-width map, baseline subtraction and stacking: tools switched on in
+    // Tools; their parameters are blocks of the right Inspector (issue #685,
+    // vtkWindowCube_SpectralTools.cpp).
+    this->setupLinewidthTool();
+    this->setupBaselineTool();
+    this->setupStackTool();
 
     this->updateBackendDerivedActionsAvailability();
 
@@ -3126,7 +2960,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     m_actLteCo->setToolTip(
             u"Optical depth, T_ex, column densities, N(H₂) and mass from ¹³CO and C¹⁸O "
             u"(optionally ¹²CO) open in this session, per region and as maps."_s);
-    QObject::connect(m_actLteCo, &QAction::triggered, this, &vtkWindowCube::openLteCoDialog);
+    this->setupLteTool();   // switched on in Tools, parameters in the Inspector (#685)
 
     m_actKinematicLasso = ui->menuTools->addAction(u"Kinematic Lasso (click to select)"_s);
     m_actKinematicLasso->setCheckable(true);
@@ -14676,8 +14510,11 @@ void vtkWindowCube::setMomentActionsEnabled(bool enabled)
 
     // S-02/03/04 spectral tool actions follow the same availability rule
     const bool spectralEnabled = available && !this->isBusy();
-    ui->actionLinewidthMap->setEnabled(spectralEnabled);
-    ui->actionBaselineSubtract->setEnabled(spectralEnabled);
+    // A tool that is on stays reachable (to switch it off) whatever the cube is
+    // doing: its block refuses a run while the cube loads, and says so.
+    ui->actionLinewidthMap->setEnabled(spectralEnabled || ui->actionLinewidthMap->isChecked());
+    ui->actionBaselineSubtract->setEnabled(spectralEnabled
+                                           || ui->actionBaselineSubtract->isChecked());
     ui->actionStackCubes->setEnabled(available);   // stacking is never "busy"
     if (this->m_actLteCo)
         this->m_actLteCo->setEnabled(available);
