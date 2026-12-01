@@ -53,6 +53,7 @@
 #include <QTableView>
 
 #include <algorithm>
+#include <utility>
 #include <initializer_list>
 #include <cmath>
 
@@ -1170,6 +1171,11 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
         out.overlay = [self]() {
             return self && self->m_rtView ? self->m_rtView->overlay() : visivo::RaytraceOverlay();
         };
+        // The group's maps, saved together (#393): the quantities its panes show as
+        // projected maps, and what they are of.
+        out.mapColumns = [self]() { return self ? self->mapQuantityColumns() : QStringList(); };
+        out.mapLabel = [self]() { return self ? self->objectMapsLabel() : QString(); };
+        out.mapFraming = [self]() { return self ? self->objectMapsFraming() : QString(); };
         out.viewSize = [self]() {
             return self && self->m_renderStack ? self->m_renderStack->size() : QSize(16, 9);
         };
@@ -1193,6 +1199,9 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
                          [this](const QString &text) { this->leaveRaytraced(text); });
         QObject::connect(this->m_rtPanel, &RaytraceSettingsPanel::particlesChanged,
                          this->m_rtView, &RaytraceViewport::refresh);
+        // The depth of a projected map is the comparison group's, as the shape is (#393).
+        QObject::connect(this->m_rtPanel, &RaytraceSettingsPanel::particlesChanged, this,
+                         &vtkWindowCatalogue3D::broadcastComparisonRepresentation);
         QObject::connect(this->m_rtPanel, &RaytraceSettingsPanel::toneChanged, this, [this]() {
             this->m_rtView->retone();
             this->m_rtOutput->toneChanged();   // a still on show, graded again
@@ -1201,6 +1210,18 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
     this->m_rtCard->show();
     if (this->m_colorbar)
         this->m_colorbar->hide();   // the picture is graded, not a colour scale
+    // A camera the caller framed (Object maps): taken as it is. The backend's view may not
+    // have received it yet (its camera commands are throttled), so asking it would bring
+    // back the old one.
+    if (!this->m_rtCameraOverride.isEmpty()) {
+        const QJsonObject camera = std::exchange(this->m_rtCameraOverride, QJsonObject());
+        // A camera fetch already on its way must not land on top of this framing.
+        ++this->m_rtCameraRequest;
+        this->m_rtView->setCamera(camera);
+        this->m_rtView->refresh();
+        this->m_renderStack->setCurrentWidget(this->m_rtView);
+        return;
+    }
     if (this->m_renderStack->currentWidget() == this->m_rtView) {
         this->m_rtView->refresh();
         return;
