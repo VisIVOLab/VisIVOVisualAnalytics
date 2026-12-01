@@ -412,9 +412,10 @@ void vtkWindowCube::refreshExternalContours(bool renderNow)
             return changed;
         };
 
-        // The slice's world is the cube's pixels, which the map has. A slice
-        // that wears this very map as its background would show it over itself.
-        const bool onSlice = drawn && id != m_sliceBackdropProductId;
+        // The slice's world is the cube's pixels, which the map has. Even a
+        // slice that wears this very map as its background gets the lines: the
+        // map's own pane is not the only view of its set.
+        const bool onSlice = drawn;
         sliceChanged |= place(-1, sliceRen, onSlice, ext::Affine{});
 
         for (int i = 0; i < 4; ++i) {
