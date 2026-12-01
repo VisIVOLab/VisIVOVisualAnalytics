@@ -613,6 +613,11 @@ set(PROJECT_SOURCES
         src/gui/ImageLayerController.h
         src/gui/LUTCustomizerDialog.cpp
         src/gui/LUTCustomizerDialog.h
+        src/gui/LUTCustomizerWidget.cpp
+        src/gui/LUTCustomizerWidget.h
+        src/gui/LutEditorPrefs.h
+        src/gui/LutPanelDock.cpp
+        src/gui/LutPanelDock.h
         src/gui/MainWindow.cpp
         src/gui/MainWindow_Menus.cpp
         src/gui/MainWindow_Open.cpp
@@ -848,6 +853,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Region.cpp
         src/gui/vtkWindowImage_RegionList.cpp
         src/gui/vtkWindowImage_LinkCube.cpp
+        src/gui/vtkWindowImage_LutPanel.cpp
         src/gui/vtkWindowImage_RegionMeasure.cpp
         src/gui/vtkWindowImage_Setup.cpp
         src/gui/vtkWindowVbt.cpp
@@ -858,7 +864,7 @@ set(PROJECT_SOURCES
 
 set(PROJECT_UI
         ui/AboutDialog.ui
-        ui/LUTCustomizerDialog.ui
+        ui/LUTCustomizerWidget.ui
         ui/MainWindow.ui
         ui/ProfileWidget.ui
         ui/SettingsDialog.ui

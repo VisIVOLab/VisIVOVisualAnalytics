@@ -259,6 +259,9 @@ struct ViewerToolbarSpec
     QString displayName;
     QString primaryTag;     // "CUBE · 1024×1024×112" (cyan accent)
     QString secondaryTag;   // "remote · full-res" (neutral)
+    // The viewers with a colour map panel get its toggle button, beside the
+    // health chip. Off for the others, which have no such panel.
+    bool colourMapToggle = false;
 };
 
 // Handles to the interactive widgets the toolbar builds, so the caller (or the
@@ -272,6 +275,7 @@ struct ViewerToolbarWidgets
     QToolButton *primaryTag = nullptr;     // "CUBE · …" clickable (FITS header)
     QToolButton *datasetSwitch = nullptr;  // "▼" recent-dataset switcher
     QLabel      *remoteChip = nullptr;     // live "host · N running" health chip
+    QToolButton *colourMap = nullptr;      // "Colour map" panel toggle (spec.colourMapToggle)
 };
 
 // Returns a fully built QWidget for placement at the top of a viewer's central
