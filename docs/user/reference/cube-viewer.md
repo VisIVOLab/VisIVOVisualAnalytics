@@ -428,7 +428,12 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   [Figures, movies and linked views](publication-output.md).
 - *Add Field…* (left dock, *FIELDS*; simulation volumes with other variables):
   puts a second or third variable of the same run in this window's slice and 3-D
-  box, instead of a second window. Each added field's opacity can ramp with its
+  box, instead of a second window. *FIELDS* lists every field of the view on one
+  line (shown, name, colour map), the slice layout (*Layered*, *Additive*,
+  *Split*, *Mirrored*) stays at its top, and under the list are the settings of
+  one field: the one selected in the list or on its row in Session Data (the
+  *FIELD* row), else the one just added. Removing that row removes the field from
+  the view and frees what it held. Each added field's opacity can ramp with its
   value (*Opacity by value*: shape, *Rev.*), in the slice and in the box alike. See
   [Several variables in one view](pluto-output.md#several-variables-in-one-view).
 - *Link Views* also reaches image windows that have it on: the slice and the

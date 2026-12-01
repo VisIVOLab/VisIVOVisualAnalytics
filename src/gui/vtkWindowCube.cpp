@@ -1,4 +1,5 @@
 #include "vtkWindowCube.h"
+#include "FieldSelection.h"
 #include "WindowCloseShortcut.h"
 #include "MovieExporter.h"
 
@@ -11130,6 +11131,16 @@ void vtkWindowCube::focusSessionViewIfVisible(const QString &viewTag, const QStr
     //
     // What it deliberately does NOT do is mount anything or move panes around: a
     // row that is not on screen is left alone, and double-click still mounts it.
+    // The row of an added field: its settings come up in the left dock's FIELDS
+    // section (#684). Not a pane to focus, so nothing else to do.
+    if (const QString field = this->addedFieldOfRow(productId); !field.isEmpty()) {
+        if (m_detailField != field) {
+            m_wantedField = field;
+            this->rebuildFieldsPanel();
+        }
+        return;
+    }
+
     PaneView target;
     if (viewTag == u"view3d"_s)
         target = { ViewId::View3D, {} };
@@ -16865,19 +16876,44 @@ void vtkWindowCube::setSiblingFields(const QList<QPair<QString, QString>> &field
             continue;
         // The ray-traced light's colour may come from it (index: the VBT's).
         this->m_rtFields.append({ field.first, index - 1 });
-        QVariantMap params;
-        params.insert(u"Field"_s, field.first);
-        params.insert(u"Output path"_s, field.second);
-        const QString productId = this->scopedProductId(u"field-%1"_s.arg(index));
-        const QString registered = this->registerAnalysisProduct(
-                u"field"_s, u"Field: %1"_s.arg(field.first), params, nullptr, productId, QString(),
-                /*revealProvenance=*/false, {}, /*selectInSession=*/false);
-        // Opened when the headset switches to this field (followHeadsetField).
-        this->m_fieldProductIds.insert(field.second, registered.isEmpty() ? productId : registered);
+        this->ensureFieldRow(field.first, field.second, index);
     }
     // The Inspector is built in the constructor, before the siblings are
     // known: its Fields section is filled (and shown) now.
     this->rebuildFieldsPanel();
+}
+
+QString vtkWindowCube::ensureFieldRow(const QString &name, const QString &path, int index)
+{
+    // One row per field of the run, whether or not it is added to this view: the
+    // row of an added field is where its settings are selected (#684), and a
+    // field added by a route that never listed it (a timeline step's look) gets
+    // its row here too.
+    const QString known = this->m_fieldProductIds.value(path);
+    if (!known.isEmpty())
+        return known;
+    QVariantMap params;
+    params.insert(u"Field"_s, name);
+    params.insert(u"Output path"_s, path);
+    // A sibling is numbered by its place in the run's list; one that was not
+    // listed is named, which cannot collide with a number.
+    const QString productId = this->scopedProductId(
+            index > 0 ? u"field-%1"_s.arg(index) : u"field-added-%1"_s.arg(name));
+    const QString registered = this->registerAnalysisProduct(
+            u"field"_s, u"Field: %1"_s.arg(name), params, nullptr, productId, QString(),
+            /*revealProvenance=*/false, {}, /*selectInSession=*/false);
+    // Opened when the headset switches to this field (followHeadsetField).
+    const QString id = registered.isEmpty() ? productId : registered;
+    this->m_fieldProductIds.insert(path, id);
+    return id;
+}
+
+QString vtkWindowCube::addedFieldOfRow(const QString &productId) const
+{
+    QList<QPair<QString, QString>> rows;
+    for (const auto &f : m_fields)
+        rows.append({ f->name, m_fieldProductIds.value(f->path) });
+    return visivo::fields::fieldOfRow(rows, productId);
 }
 
 // ── The 3-D volume's scale (issue #83) ───────────────────────────────────────

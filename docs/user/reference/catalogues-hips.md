@@ -25,8 +25,8 @@ density, internal energy or temperature, also as logarithms such as `LogD` or
 `LogT`; a mass alone is also a halo catalogue's), with no RA/Dec and no
 redshift column and at least 500,000 rows, opens as a simulation's particles,
 as a Gadget snapshot or a VBT does. It is drawn as points or Gaussian splats with no object glyphs and
-labelled with its format and row count, and *Compare Quantity…* is
-available. *Tools ▸ Treat Rows as Simulation Particles* switches either way
+labelled with its format and row count, and *Tools ▸ Quantities ▸ Add
+Another Quantity…* is available. *Tools ▸ Treat Rows as Simulation Particles* switches either way
 for a table the rule got wrong. The choice is remembered for the file, which
 opens again. A table marked as particles has no snapshot timeline.
 
@@ -44,13 +44,13 @@ opens again. A table marked as particles has no snapshot timeline.
   cosmology. Otherwise the source has no distance.
 - *COSMOLOGY* card: *Model* is *Planck18* (computed in the client), *Planck15*,
   *Planck13*, *WMAP9* (computed on the backend) or *Custom*, the ΛCDM set in
-  *Tools ▸ Cosmology Calculator* with *Use in 3-D Catalogues*
+  *Tools ▸ Cosmology ▸ Cosmology Calculator…* with *Use in 3-D Catalogues*
   ([Cosmology tools](cosmology.md)). The card says what produced the positions
   on screen.
 
 Sources without a distance (missing, z ≤ 0, or z = 0, which catalogues use for
-"not measured") are left out and counted under the Cosmology card. *Tools ▸
-Unplaced Sources…* lists them with Name, RA, Dec, cz and the reason. Sources
+"not measured") are left out and counted under the Cosmology section. *Tools ▸
+Cosmology ▸ Unplaced Sources…* (its label carries the count) lists them with Name, RA, Dec, cz and the reason. Sources
 with 0 < cz < 1000 km/s are placed but flagged as uncertain (peculiar
 velocities of about 300 km/s make the distance uncertain by 30 % or more); a
 measured distance is not flagged. A catalogue with no redshift and no distance
@@ -85,9 +85,16 @@ from z (comoving, Planck18)*).
 - *Camera*: *Front*, *Back*, *Left*, *Right*, *Top*, *Bottom* (Ctrl+1 to
   Ctrl+6), in the Local, Remote and ray-traced views alike.
 
-### Filters and loading
+### Tools, filters and loading
 
-- *Inspector ▸ Analysis*: *Add Filter* stacks conditions (`<`, `≤`, `>`, `≥`,
+- *Tools* and *Inspector ▸ Analysis* list the same tools, in the same groups:
+  *Selection* (*Filter Rows…*, *Selection Diagnostics…*), *Quantities*,
+  *Cosmology* (*Cosmology Calculator…*, *Unplaced Sources…*), *Simulation*,
+  *SubFind objects* (in a SubFind window only) and *Views*. A tool that does not
+  apply to the data on screen is greyed or left out, with the reason in its
+  tooltip. The left dock holds only what decides how the points are drawn.
+- *Filter Rows…* takes you to the *FILTERS* section of *Inspector ▸ Analysis*,
+  where *Add field filter…* stacks conditions (`<`, `≤`, `>`, `≥`,
   `=`, `≠`, `contains`, `startswith`, `endswith`), combined with AND and
   applied on the backend.
 - Tables over 50 000 rows load in pages: *Load more (N remaining)* and *Load

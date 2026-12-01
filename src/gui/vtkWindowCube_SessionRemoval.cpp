@@ -70,6 +70,18 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
 
     releaseBorrowedPane(id);   // hands back the view a borrowing product displaced
 
+    // The row of a field added to this view: removing it takes the field out of
+    // the view, with its planes, its volume and its dataset on the backend, and
+    // the row's path is forgotten so the field can be added again.
+    if (const QString field = this->addedFieldOfRow(id); !field.isEmpty()) {
+        const QString path = m_fieldProductIds.key(id);
+        this->removeField(field);
+        m_fieldProductIds.remove(path);
+    }
+    // Whatever field the row stood for, it is gone: a later add registers a new one.
+    for (auto it = m_fieldProductIds.begin(); it != m_fieldProductIds.end();)
+        it = it.value() == id ? m_fieldProductIds.erase(it) : std::next(it);
+
     // Every pane showing it, a popped-out one included: the pane is brought
     // back into the grid first, so no window is left open on a product that is
     // gone, and its widget is emptied so the pixels are not kept alive by a

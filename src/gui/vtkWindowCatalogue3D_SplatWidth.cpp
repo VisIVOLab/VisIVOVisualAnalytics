@@ -7,6 +7,7 @@
 #include "ParticleSplatVtk.h"
 #include "app/BackendHeaders.h"
 #include "vtkWindowCatalogue3D.h"
+#include "theme/DockWidgets.h"
 
 #include "ui_vtkWindowCatalogue3D.h"
 
@@ -107,12 +108,12 @@ void vtkWindowCatalogue3D::updateSplatWidthControls()
         this->setSplatWidth(PSD::SplatWidth::Uniform);
         return;
     }
-    if (this->m_encForm) {
-        this->m_encForm->setRowVisible(this->m_splatWidthRow, splats);
+    {
+        visivo::dock::setRowVisible(this->m_splatWidthRow, splats);
         const bool neighbours = splats && this->m_splatWidth == PSD::SplatWidth::Neighbours;
-        this->m_encForm->setRowVisible(this->m_splatNeighbours, neighbours);
+        visivo::dock::setRowVisible(this->m_splatNeighbours, neighbours);
         // The box's period is only known for a snapshot that carries it.
-        this->m_encForm->setRowVisible(
+        visivo::dock::setRowVisible(
                 this->m_splatPeriodic,
                 neighbours && visivo::periodicBoxKnown(this->m_snapshotMetadata));
     }

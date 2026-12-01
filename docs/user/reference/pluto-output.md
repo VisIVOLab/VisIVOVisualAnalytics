@@ -79,9 +79,11 @@ a constrained-transport run (`Bx1s` …) are not listed.
 
 To see two or three variables of the run together (a passive tracer over the
 density, ρ beside p), open one and use *Add Field…* in the left dock, *FIELDS*.
-It lists the other variables of the output; pick one and it joins this window.
-At most three fields are in one view, this one included. Each field has its own
-block: *Shown*, *Bar*, *Opacity*, a colour map (it starts as a black-to-colour
+It lists the other variables of the output; pick one and it joins this window,
+with a *FIELD* row in Session Data. At most three fields are in one view, this
+one included. *FIELDS* has one line per field (the box shows or hides it, the
+name selects it) and, under them, the settings of the selected field; selecting
+the field's row in Session Data does the same. They are: *Bar*, *Opacity*, a colour map (it starts as a black-to-colour
 map so that fields add up as dyes), a stretch (*Linear*, *Log*, *Sqrt*,
 *Square* or *Power*, as the window's own map; a positive field over three
 decades starts on *Log*, and *Power* takes its exponent from the box beside

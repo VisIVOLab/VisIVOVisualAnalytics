@@ -331,7 +331,10 @@ void InspectorPanel::addAnalysisSection(QWidget *section)
     if (!section)
         return;
     section->setParent(m_analysisPage);
-    section->setContentsMargins(10, 0, 10, 0);   // the page has none; the groups bring their own
+    // The page has none; the groups bring their own, and so does a section that is
+    // one of the same collapsible sections (its header is then in line with theirs).
+    if (!qobject_cast<visivo::dock::CollapsibleSection *>(section))
+        section->setContentsMargins(10, 0, 10, 0);
     WorkspaceChrome::fitControlsToColumn(section);
     m_analysisLayout->insertWidget(0, section);   // top of the tab, above the tool groups
 }

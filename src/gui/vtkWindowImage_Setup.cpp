@@ -29,6 +29,7 @@
 #include "ViewerModeState.h"
 #include "theme/SegmentedToggle.h"
 #include "app/ThumbnailCache.h"
+#include "theme/DockWidgets.h"
 #include "theme/VisivoTheme.h"
 #include "WorkspaceChrome.h"
 #include "AssistantPanel.h"
@@ -880,16 +881,10 @@ void vtkWindowImage::syncModeStrip()
 
 void vtkWindowImage::setupOverlaysBlock()
 {
-    auto *block = new QWidget(this);
-    auto *layout = new QVBoxLayout(block);
-    layout->setContentsMargins(0, 8, 0, 0);
+    // A section like the others of the left dock (#684).
+    auto *block = new visivo::dock::CollapsibleSection(u"OVERLAYS"_s, true, false, this);
+    auto *layout = block->contentLayout();
     layout->setSpacing(4);
-
-    auto *header = new QLabel(u"OVERLAYS"_s, block);
-    header->setStyleSheet(
-            QStringLiteral("color:%1; font-size:10px; font-weight:700; letter-spacing:0.14em;")
-                    .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
-    layout->addWidget(header);
 
     // Each row is a checkbox plus a right-aligned count. The count is the part
     // that did not exist anywhere before.
@@ -954,6 +949,68 @@ void vtkWindowImage::setupOverlaysBlock()
 
     m_overlaysBlock = block;
     this->refreshOverlaysBlock();
+}
+
+void vtkWindowImage::styleLayerDock()
+{
+    // The left dock page of this window, from the UI file, in the one style of
+    // both docks (#684): collapsible sections (CollapsibleSection), label-column
+    // rows (makeKeyValueRow) and the shared field size (fitControlsToColumn, done
+    // by addSessionLayers). The widgets are the same ones; only their frame is.
+    using visivo::dock::CollapsibleSection;
+    using visivo::dock::makeKeyValueRow;
+    auto *page = qobject_cast<QVBoxLayout *>(ui->pageLayer ? ui->pageLayer->layout() : nullptr);
+    auto *frameLayout = qobject_cast<QVBoxLayout *>(ui->frameLayerControls->layout());
+    if (!page || !frameLayout)
+        return;
+    page->setContentsMargins(0, 0, 0, 0);
+    page->setSpacing(0);
+
+    // LAYER SETTINGS: the layer these controls edit, its colour map and opacity.
+    auto *settings = new CollapsibleSection(u"LAYER SETTINGS"_s, true, false, ui->pageLayer);
+    page->removeWidget(ui->labelLayerHdr);
+    ui->labelLayerHdr->setStyleSheet(
+            QStringLiteral("color:%1; font-family:'Lato'; font-size:11px; font-weight:600;")
+                    .arg(QLatin1StringView(VisivoTheme::kOnSurface())));
+    settings->contentLayout()->addWidget(ui->labelLayerHdr);
+
+    frameLayout->setContentsMargins(0, 0, 0, 0);
+    frameLayout->setSpacing(6);
+    // The colour map and its editor: one value of one row.
+    auto *mapValue = new QWidget(ui->frameLayerControls);
+    auto *mapLayout = new QHBoxLayout(mapValue);
+    mapLayout->setContentsMargins(0, 0, 0, 0);
+    mapLayout->setSpacing(6);
+    if (ui->hboxColorMap) {
+        ui->hboxColorMap->removeWidget(ui->comboLut);
+        ui->hboxColorMap->removeWidget(ui->btnLutEdit);
+        ui->labelColorMap->hide();
+        frameLayout->removeItem(ui->hboxColorMap);
+        delete ui->hboxColorMap;
+        ui->hboxColorMap = nullptr;
+    }
+    mapLayout->addWidget(ui->comboLut, 1);
+    mapLayout->addWidget(ui->btnLutEdit);
+    mapValue->setProperty("inspectorFillRow", true);   // fills the value column
+    frameLayout->insertWidget(0, makeKeyValueRow(u"Colour map"_s, mapValue, ui->frameLayerControls));
+    frameLayout->removeWidget(ui->sliderOpacity);
+    ui->sliderOpacity->setProperty("inspectorFillRow", true);
+    frameLayout->addWidget(makeKeyValueRow(u"Opacity"_s, ui->sliderOpacity, ui->frameLayerControls));
+    page->removeWidget(ui->frameLayerControls);
+    settings->contentLayout()->addWidget(ui->frameLayerControls);
+    page->addWidget(settings);
+
+    // LAYERS: the list, with what adds one and what blends them.
+    auto *layers = new CollapsibleSection(u"LAYERS"_s, true, false, ui->pageLayer);
+    ui->labelLayerListHdr->hide();   // the section's header says it
+    page->removeItem(ui->hboxLayerListHdr);
+    layers->contentLayout()->addLayout(ui->hboxLayerListHdr);
+    page->removeWidget(ui->listLayer);
+    ui->listLayer->setMinimumHeight(110);
+    layers->contentLayout()->addWidget(ui->listLayer);
+    page->removeWidget(ui->btnAddLayer);
+    layers->contentLayout()->addWidget(ui->btnAddLayer);
+    page->addWidget(layers);
 }
 
 void vtkWindowImage::refreshOverlaysBlock()
@@ -1046,8 +1103,12 @@ void vtkWindowImage::setupInspector()
     // The overlays go under the layer list, in the same column: what is drawn
     // over the image belongs next to what the image is made of.
     this->setupOverlaysBlock();
-    if (m_overlaysBlock && ui->pageLayer && ui->pageLayer->layout())
+    // The sections and rows of the cube window's left dock, on the same widgets.
+    this->styleLayerDock();
+    if (m_overlaysBlock && ui->pageLayer && ui->pageLayer->layout()) {
         ui->pageLayer->layout()->addWidget(m_overlaysBlock);
+        static_cast<QVBoxLayout *>(ui->pageLayer->layout())->addStretch(1);
+    }
     if (this->m_inspectorPageLayer)     this->m_workspaceChrome->addSessionLayers(this->m_inspectorPageLayer);
     // No catalogue block in the left column any more: its two buttons were tools
     // and moved to the tool table. The page stays parked with the others.
@@ -2200,161 +2261,68 @@ void vtkWindowImage::setupSidebar()
     toolsLayout->addStretch(1);
 
     // ── Page 2: Info / Stats ─────────────────────────────────────────────────
+    // The same label-column rows as the cube window's statistics and the other
+    // Inspector pages (#684): makeKeyValueRow, no private card style. A long
+    // path elides to its row and carries the whole text as its tooltip.
     auto *pageInfo = new QWidget;
     auto *infoLayout = new QVBoxLayout(pageInfo);
-    infoLayout->setContentsMargins(8, 6, 8, 6);
-    infoLayout->setSpacing(4);
+    infoLayout->setContentsMargins(0, 0, 0, 0);
+    infoLayout->setSpacing(2);
 
     {
-        auto *hdr = new QLabel(u"INFO / STATS"_s, pageInfo);
-        hdr->setStyleSheet(hdrStyle);
-        infoLayout->addWidget(hdr);
-    }
-
-    // Field-name style: small, muted, uppercase feel
-    const QString fnHdrStyle =
-            QStringLiteral("QLabel { color: %1; font-size: 9px; font-weight: 600; }")
-                    .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant()));
-    // Field-value style: readable, proportional (not monospace — avoids extra width)
-    const QString fnValStyle =
-            QStringLiteral("QLabel { color: %1; font-size: 10px; }")
-                    .arg(QLatin1StringView(VisivoTheme::kOnSurface()));
-
-    // ── Card 1: Dataset (stacked label-over-value — no two-column layout) ─────
-    // Each field is a small header label stacked above its value label.
-    // Every value is full-card-width, word-wrapped where needed.
-    // This eliminates all horizontal overflow regardless of filename length.
-    {
-        auto *card = new QFrame(pageInfo);
-        card->setStyleSheet(cardStyle);
-        auto *cl = new QVBoxLayout(card);
-        cl->setContentsMargins(10, 8, 10, 8);
-        cl->setSpacing(0);
-
-        // Helper: add one stacked field (header + value) with optional word-wrap/tooltip
-        const auto addField = [&](const QString &header, const QString &value,
-                                  const QString &tip = {}, bool wrap = false) {
-            auto *hdrLbl = new QLabel(header);
-            hdrLbl->setStyleSheet(fnHdrStyle);
-            cl->addWidget(hdrLbl);
-
-            auto *valLbl = new QLabel(value);
-            valLbl->setStyleSheet(fnValStyle);
-            valLbl->setWordWrap(wrap);
-            valLbl->setTextInteractionFlags(Qt::TextSelectableByMouse);
-            if (!tip.isEmpty())
-                valLbl->setToolTip(tip);
-            cl->addWidget(valLbl);
-        };
-
         const QFileInfo fi(this->filepath);
         const int nLayers = this->layers ? this->layers->rowCount() : 1;
 
-        addField(u"Active Layer"_s, visivo::datasetDisplayName(this->filepath),
-                 fi.absoluteFilePath(), /*wrap=*/true);
-        // Kept: they follow the selected layer (refreshUnitAndBeamRows).
-        m_activeLayerValueLabel = qobject_cast<QLabel *>(cl->itemAt(cl->count() - 1)->widget());
-        cl->addSpacing(5);
-        addField(u"Layers"_s, QString::number(nLayers));
-        m_layerCountValueLabel = qobject_cast<QLabel *>(cl->itemAt(cl->count() - 1)->widget());
-        cl->addSpacing(5);
-        addField(u"Directory"_s, compactDirPath(fi.absolutePath()), fi.absolutePath(), /*wrap=*/true);
-        cl->addSpacing(5);
-        addField(u"WCS"_s, this->remoteWcsStatus);
-
-        infoLayout->addWidget(card);
+        // A row whose value is a label made here, so a later change of layer can
+        // write to it (refreshUnitAndBeamRows).
+        const auto addValue = [&](const QString &key, const QString &value,
+                                  const QString &tip = {}) {
+            auto *label = new QLabel;
+            visivo::dock::styleValueLabel(label, value);
+            if (!tip.isEmpty())
+                label->setToolTip(VisivoTheme::wrappingToolTip(tip));
+            infoLayout->addWidget(visivo::dock::makeKeyValueRow(key, label, pageInfo));
+            return label;
+        };
+        m_activeLayerValueLabel = addValue(u"Active layer"_s,
+                                           visivo::datasetDisplayName(this->filepath),
+                                           fi.absoluteFilePath());
+        m_layerCountValueLabel = addValue(u"Layers"_s, QString::number(nLayers));
+        addValue(u"Directory"_s, compactDirPath(fi.absolutePath()), fi.absolutePath());
+        addValue(u"WCS"_s, this->remoteWcsStatus);
     }
 
-    // ── Card 2: Axes (compact grid: Ax# | Type [unit] | Δ) ───────────────────
-    // Axis type names are always short — a 3-column grid stays within sidebar width.
+    // Axes: one row each, the type (and unit) and the step.
     {
-        bool hasAnyAxis = false;
-        for (int ax = 0; ax < 3 && !hasAnyAxis; ++ax)
-            hasAnyAxis = !this->remoteDatasetCtype[ax].isEmpty();
-
-        if (hasAnyAxis) {
-            auto *card = new QFrame(pageInfo);
-            card->setStyleSheet(cardStyle);
-            auto *gl = new QGridLayout(card);
-            gl->setContentsMargins(10, 6, 10, 6);
-            gl->setSpacing(2);
-            gl->setColumnStretch(1, 1); // type column absorbs available width
-
-            // Tiny column headers
-            const auto gridHdr = [&fnHdrStyle](const QString &t,
-                                               Qt::Alignment align = Qt::AlignLeft) -> QLabel * {
-                auto *l = new QLabel(t);
-                l->setStyleSheet(fnHdrStyle);
-                l->setAlignment(align);
-                return l;
-            };
-            gl->addWidget(gridHdr(u"Axis"_s),                   0, 0);
-            gl->addWidget(gridHdr(u"CTYPE (CUNIT)"_s),          0, 1);
-            gl->addWidget(gridHdr(u"\u0394"_s, Qt::AlignRight), 0, 2);
-
-            auto *sep = new QFrame;
-            sep->setFrameShape(QFrame::HLine);
-            sep->setStyleSheet(
-                    u"QFrame { border: none; border-top: 1px solid rgba(4,138,191,0.14);"
-                    u"         margin-bottom: 1px; }"_s);
-            gl->addWidget(sep, 1, 0, 1, 3);
-
-            int gridRow = 2;
-            for (int ax = 0; ax < 3; ++ax) {
-                const QString &ctype = this->remoteDatasetCtype[ax];
-                if (ctype.isEmpty())
-                    continue;
-                const QString &cunit = this->remoteDatasetCunit[ax];
-                // This window shows a plane: whatever lies beyond the two sky
-                // axes is collapsed. Said so, because "VRAD [m s-1]" beside the
-                // image reads like the unit of its values.
-                const bool collapsed = ax >= 2;
-                const QString typeStr = visivo::layerctx::axisTypeLabel(ctype, cunit, collapsed);
-                const QString deltaStr =
-                        QStringLiteral("%1").arg(this->remoteDatasetCdelt[ax], 0, 'g', 5);
-
-                auto *axLbl = new QLabel(QString::number(ax + 1));
-                axLbl->setStyleSheet(fnHdrStyle);
-
-                auto *typeLbl = new QLabel(typeStr);
-                typeLbl->setStyleSheet(fnValStyle);
-                typeLbl->setToolTip(visivo::layerctx::axisRowText(ax + 1, ctype, cunit, collapsed)
-                                    + (collapsed ? u". An axis of the plane, not the unit of the "
-                                                   u"values (see Unit)."_s
-                                                 : QString()));
-                typeLbl->setTextInteractionFlags(Qt::TextSelectableByMouse);
-
-                auto *deltaLbl = new QLabel(deltaStr);
-                deltaLbl->setStyleSheet(fnValStyle);
-                deltaLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-                deltaLbl->setTextInteractionFlags(Qt::TextSelectableByMouse);
-
-                gl->addWidget(axLbl,    gridRow, 0);
-                gl->addWidget(typeLbl,  gridRow, 1);
-                gl->addWidget(deltaLbl, gridRow, 2);
-                ++gridRow;
-            }
-
-            infoLayout->addWidget(card);
+        for (int ax = 0; ax < 3; ++ax) {
+            const QString &ctype = this->remoteDatasetCtype[ax];
+            if (ctype.isEmpty())
+                continue;
+            const QString &cunit = this->remoteDatasetCunit[ax];
+            // This window shows a plane: whatever lies beyond the two sky
+            // axes is collapsed. Said so, because "VRAD [m s-1]" beside the
+            // image reads like the unit of its values.
+            const bool collapsed = ax >= 2;
+            const QString typeStr = visivo::layerctx::axisTypeLabel(ctype, cunit, collapsed);
+            const QString deltaStr =
+                    QStringLiteral("%1").arg(this->remoteDatasetCdelt[ax], 0, 'g', 5);
+            auto *label = new QLabel;
+            visivo::dock::styleValueLabel(label, u"%1  \u0394 %2"_s.arg(typeStr, deltaStr));
+            label->setToolTip(VisivoTheme::wrappingToolTip(
+                    visivo::layerctx::axisRowText(ax + 1, ctype, cunit, collapsed)
+                    + (collapsed ? u". An axis of the plane, not the unit of the values (see Unit)."_s
+                                 : QString())));
+            infoLayout->addWidget(
+                    visivo::dock::makeKeyValueRow(u"Axis %1"_s.arg(ax + 1), label, pageInfo));
         }
     }
 
-    // ── WCS Warning card (amber, only when present) ───────────────────────────
+    // ── WCS Warning (amber, only when present) ───────────────────────────────
     if (!this->remoteWcsWarningMessage.isEmpty()) {
-        auto *warnCard = new QFrame(pageInfo);
-        warnCard->setStyleSheet(cardStyle);
-        auto *wl = new QHBoxLayout(warnCard);
-        wl->setContentsMargins(10, 6, 10, 6);
-        wl->setSpacing(6);
-        auto *warnIcon = new QLabel(u"\u26A0"_s); // ⚠
-        warnIcon->setStyleSheet(u"QLabel { color: #CC8800; font-size: 12px; }"_s);
-        warnIcon->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-        auto *warnMsg = new QLabel(this->remoteWcsWarningMessage);
-        warnMsg->setStyleSheet(u"QLabel { color: #BB9900; font-size: 9px; }"_s);
+        auto *warnMsg = new QLabel(u"\u26A0  "_s + this->remoteWcsWarningMessage);
+        warnMsg->setStyleSheet(u"QLabel { color: #BB9900; font-size: 10px; }"_s);
         warnMsg->setWordWrap(true);
-        wl->addWidget(warnIcon);
-        wl->addWidget(warnMsg, 1);
-        infoLayout->addWidget(warnCard);
+        infoLayout->addWidget(warnMsg);
     }
 
     infoLayout->addStretch(1);

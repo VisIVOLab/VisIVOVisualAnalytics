@@ -474,6 +474,9 @@ private:
     bool m_regionStatsPending{ false };
 
     void setupOverlaysBlock();
+    /// The left dock page in the one style of both docks (#684): sections and
+    /// label-column rows around the UI file's own widgets.
+    void styleLayerDock();
     /// Re-read the toggles and the counts from the window's own state. Called
     /// whenever an overlay is loaded, cleared or toggled from anywhere.
     void refreshOverlaysBlock();

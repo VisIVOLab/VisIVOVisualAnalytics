@@ -189,11 +189,13 @@ QString flatValueCss()
 QWidget *makeKeyValueRow(const QString &key, QWidget *value, QWidget *parent)
 {
     auto *row = new QWidget(parent);
+    row->setProperty("dockKeyValueRow", true);
     auto *h = new QHBoxLayout(row);
     h->setContentsMargins(0, 0, 0, 0);
     h->setSpacing(kColumnGap);
 
     auto *k = new QLabel(row);
+    k->setObjectName(u"dockRowKey"_s);
     k->setStyleSheet(QStringLiteral("color:%1; font-family:'Lato'; font-size:11px;")
                              .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
     // The same width in every row: that is what lines the values up. A key too
@@ -255,6 +257,42 @@ QWidget *makeKeyValueRow(const QString &key, const QString &value, QWidget *pare
     auto *label = new QLabel;
     styleValueLabel(label, value);
     return makeKeyValueRow(key, label, parent);
+}
+
+QWidget *keyValueRowOf(QWidget *value)
+{
+    // The value is a direct child of its row, put there by makeKeyValueRow().
+    QWidget *row = value ? value->parentWidget() : nullptr;
+    return row && row->property("dockKeyValueRow").toBool() ? row : nullptr;
+}
+
+void setRowVisible(QWidget *value, bool visible)
+{
+    if (!value)
+        return;
+    QWidget *row = keyValueRowOf(value);
+    (row ? row : value)->setVisible(visible);
+}
+
+void setRowEnabled(QWidget *value, bool enabled)
+{
+    if (!value)
+        return;
+    // The row, so the label greys with the control; the value alone when it is
+    // not in one.
+    QWidget *row = keyValueRowOf(value);
+    (row ? row : value)->setEnabled(enabled);
+}
+
+void setRowKey(QWidget *value, const QString &key)
+{
+    QWidget *row = keyValueRowOf(value);
+    if (!row)
+        return;
+    if (auto *k = row->findChild<QLabel *>(u"dockRowKey"_s, Qt::FindDirectChildrenOnly)) {
+        k->setToolTip(key);
+        ElideOnResize::apply(k, key, Qt::ElideRight);
+    }
 }
 
 }   // namespace visivo::dock

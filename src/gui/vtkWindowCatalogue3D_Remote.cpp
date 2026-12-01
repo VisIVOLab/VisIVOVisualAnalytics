@@ -4,6 +4,8 @@
 // view's state sent to the backend's point session (app/render_session/points.py).
 
 #include "vtkWindowCatalogue3D.h"
+#include "theme/DockWidgets.h"
+#include "WorkspaceChrome.h"
 #include "ParticleSplatDefaults.h"
 #include "ui_vtkWindowCatalogue3D.h"
 
@@ -527,8 +529,8 @@ void vtkWindowCatalogue3D::applyPointTableLayout()
     // Positions are columns (a VBT, a simulation's CSV, a .speck): no frame to
     // rotate them into, no redshift to place them by, no shells around an
     // observer.
-    if (this->m_sceneForm && this->comboFrame)
-        this->m_sceneForm->setRowVisible(this->comboFrame, false);
+    if (this->comboFrame)
+        visivo::dock::setRowVisible(this->comboFrame, false);
     if (this->m_cosmoCard)
         this->m_cosmoCard->hide();
     if (this->chkShowShells)
@@ -1066,18 +1068,11 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
         // A periodic snapshot's box: its neighbours may wrap round it.
         this->m_rtPanel->setPeriodicBoxKnown(visivo::periodicBoxKnown(this->m_snapshotMetadata));
         // Where the view's own encoding is: below the shape, in the sidebar.
-        this->m_rtCard = new QFrame;
-        this->m_rtCard->setObjectName(u"raytraceCard"_s);
-        auto *cardLayout = new QVBoxLayout(this->m_rtCard);
-        cardLayout->setContentsMargins(8, 8, 8, 8);
-        auto *hdr = new QLabel(u"RAY-TRACED"_s, this->m_rtCard);
-        // Dressed as the sidebar's other cards.
-        if (this->m_reprCard) {
-            this->m_rtCard->setStyleSheet(this->m_reprCard->styleSheet());
-            if (auto *reprHdr = this->m_reprCard->findChild<QLabel *>())
-                hdr->setStyleSheet(reprHdr->styleSheet());
-        }
-        cardLayout->addWidget(hdr);
+        // A section like the others of the dock (#684).
+        auto *rtSection = new visivo::dock::CollapsibleSection(u"RAY-TRACED"_s, true, false);
+        rtSection->setObjectName(u"raytraceCard"_s);
+        this->m_rtCard = rtSection;
+        auto *cardLayout = rtSection->contentLayout();
         cardLayout->addWidget(this->m_rtPanel);
         // What the picture is read by, over the view and on what is saved.
         auto *boxCheck = new QCheckBox(u"Box"_s);
@@ -1207,6 +1202,9 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
             this->m_rtOutput->toneChanged();   // a still on show, graded again
         });
     }
+    // Built after the page was fitted to the column: its controls take the
+    // dock's field size too.
+    WorkspaceChrome::fitControlsToColumn(this->m_rtCard);
     this->m_rtCard->show();
     if (this->m_colorbar)
         this->m_colorbar->hide();   // the picture is graded, not a colour scale
@@ -1252,13 +1250,11 @@ void vtkWindowCatalogue3D::enablePointOnlyControls(bool enabled)
     // shapes, labels, axes nor the box: the rows that set them would do nothing
     // there. Disabled rather than hidden, so the sidebar does not jump and they
     // are where they were when the view is drawn again.
-    const auto enableRow = [this, enabled](QWidget *field) {
+    const auto enableRow = [enabled](QWidget *field) {
         if (!field)
             return;
         field->setEnabled(enabled);
-        if (this->m_encForm)
-            if (QWidget *label = this->m_encForm->labelForField(field))
-                label->setEnabled(enabled);
+        visivo::dock::setRowEnabled(field, enabled);   // the label with it
     };
     enableRow(ui->sliderScale);
     enableRow(this->comboRenderBudget);
