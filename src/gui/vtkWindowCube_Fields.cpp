@@ -182,6 +182,10 @@ std::array<double, 2> rampBounds(const SimField &f, double fallbackLo, double fa
 {
     double lo = f.lo ? *f.lo : (f.rampRangeKnown ? f.rampRange[0] : fallbackLo);
     double hi = f.hi ? *f.hi : (f.rampRangeKnown ? f.rampRange[1] : fallbackHi);
+    // A typed Max below the automatic Min (the median): the typed end stands and
+    // the ramp starts lower, at the field's 1st percentile.
+    if (!f.lo && f.hi && f.rampRangeKnown && !(hi > lo) && f.rampFloor < hi)
+        lo = f.rampFloor;
     if (!(hi > lo))
         hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
     return { lo, hi };
@@ -879,6 +883,7 @@ void vtkWindowCube::applyFieldVolumeResult(const RemoteFieldVolumeResult &result
         f->defaultThreshold = std::isfinite(q) ? q : f->dataRange[0];
         // The ramp's own range, for the slice and the box alike.
         f->rampRange = vf::autoRampRange(sample, f->dataRange);
+        f->rampFloor = vf::autoRampFloor(sample, f->dataRange[0]);
         f->rampRangeKnown = true;
     }
     // The scale a field opens with, once: log for a positive field over three decades.

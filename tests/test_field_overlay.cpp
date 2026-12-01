@@ -515,6 +515,16 @@ void TestFieldOverlay::autoRampRangeIsTheFieldsRobustRange()
     QCOMPARE(autoRampRange(flat, { 3.0, 3.0 })[1], 3.0);
     std::vector<float> none{ std::nanf("") };
     QCOMPARE(autoRampRange(none, { 1.0, 2.0 })[0], 1.0);
+    // A plateau: 40 % zeros, the rest ones, one outlier. The median is the top,
+    // so the ramp starts at the 1st percentile, not at the outlier's range.
+    std::vector<float> plateau(400, 0.0f);
+    plateau.insert(plateau.end(), 600, 1.0f);
+    plateau.push_back(1e9f);
+    const auto pr = autoRampRange(plateau, { 0.0, 1e9 });
+    QCOMPARE(pr[0], 0.0);
+    QCOMPARE(pr[1], 1.0);
+    std::vector<float> floorSample = { 1.f, 2.f, 3.f, 4.f, 5.f };
+    QVERIFY(autoRampFloor(floorSample, -1.0) <= 1.1);
     // One range for both views: the slice's pixel ramp and the box's nodes read
     // the same bounds, so the same value gets the same opacity in each.
     const OpacityRamp lin = rampOf(LutScale::Mode::Linear);

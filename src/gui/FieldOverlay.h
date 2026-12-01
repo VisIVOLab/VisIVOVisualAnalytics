@@ -187,11 +187,24 @@ struct OpacityRamp
 inline std::array<double, 2> autoRampRange(std::vector<float> &sample,
                                            const std::array<double, 2> &dataRange)
 {
-    const double lo = quantile(sample, 0.5);
     const double hi = quantile(sample, 0.999);
-    if (!std::isfinite(lo) || !std::isfinite(hi) || !(hi > lo))
-        return dataRange;
-    return { lo, hi };
+    // A plateau (most voxels at one value, so the median is the top too): the
+    // 1st percentile, before the extremes, whose outliers would stretch the ramp.
+    for (const double q : { 0.5, 0.01 }) {
+        const double lo = quantile(sample, q);
+        if (std::isfinite(lo) && std::isfinite(hi) && hi > lo)
+            return { lo, hi };
+    }
+    return dataRange;
+}
+
+/// The lower end the ramp falls back to when a typed Max lies below the
+/// automatic one: the 1st percentile of the voxels (\a sample is reordered),
+/// \a fallback when the sample says nothing.
+inline double autoRampFloor(std::vector<float> &sample, double fallback)
+{
+    const double lo = quantile(sample, 0.01);
+    return std::isfinite(lo) ? lo : fallback;
 }
 
 /// The ramp's opacity (0..1) at \a value for a colour range lo..hi. NaN is 0
