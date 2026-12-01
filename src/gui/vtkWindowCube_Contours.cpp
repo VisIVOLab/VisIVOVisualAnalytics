@@ -200,6 +200,26 @@ void vtkWindowCube::renderContourViews(const QString &productId)
         m_paneViews[slot]->render();
 }
 
+void vtkWindowCube::dropProductContourSet(int index)
+{
+    if (index < 0 || index >= m_productContours.size())
+        return;
+    // Every placed copy of the set goes: the one on the pane and the one on the
+    // slice. Each is taken off its renderer first and the views are drawn again,
+    // so no frame keeps the lines of a map that is gone.
+    const int slot = contourPaneSlot(m_productContours.at(index).productId);
+    ProductContourSet &set = m_productContours[index];
+    set.layer->attach(nullptr);
+    if (set.sliceLayer)
+        set.sliceLayer->attach(nullptr);
+    const bool onSlice = static_cast<bool>(set.sliceLayer);
+    m_productContours.remove(index);   // frees the layers and the map's pixels
+    if (onSlice && this->sliceWin)
+        this->sliceWin->Render();
+    if (slot >= 0 && m_paneViews[slot])
+        m_paneViews[slot]->render();
+}
+
 // ── The "Contours of" box ────────────────────────────────────────────────────
 
 void vtkWindowCube::refreshContourTargets(bool standOnSlice, const QString &standOnProduct)
@@ -207,7 +227,7 @@ void vtkWindowCube::refreshContourTargets(bool standOnSlice, const QString &stan
     // A map that was removed takes its set with it.
     for (int i = m_productContours.size() - 1; i >= 0; --i)
         if (!m_products2d.contains(m_productContours.at(i).productId))
-            m_productContours.remove(i);   // the layers take their actors off with them
+            this->dropProductContourSet(i);
     if (!m_contourBlock)
         return;
 
@@ -426,7 +446,7 @@ void vtkWindowCube::deleteEditedContourSet()
     } else {
         for (int i = 0; i < m_productContours.size(); ++i)
             if (m_productContours.at(i).productId == t.id) {
-                m_productContours.remove(i);   // the layers take their actors off with them
+                this->dropProductContourSet(i);
                 break;
             }
     }
@@ -536,7 +556,14 @@ void vtkWindowCube::syncProductContours()
         const bool wantSlice = image && sliceRen && onGrid.contains(set.productId)
                 && set.layer->visible();
         if (!wantSlice) {
-            set.sliceLayer.reset();
+            if (set.sliceLayer) {
+                // The copy on the slice goes as soon as it is not wanted (the map
+                // left its pane, was hidden or is no longer on the slice's grid).
+                set.sliceLayer->attach(nullptr);
+                set.sliceLayer.reset();
+                if (this->sliceWin)
+                    this->sliceWin->Render();
+            }
             continue;
         }
         if (!set.sliceLayer) {
