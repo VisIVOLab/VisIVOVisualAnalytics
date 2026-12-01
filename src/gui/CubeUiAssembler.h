@@ -73,7 +73,7 @@ public:
     /// (text-only, Expanding size policy, disabled placeholder). Callers
     /// typically follow up with setDefaultAction() to bind a checkable
     /// QAction — that re-enables the button and gives it the action's
-    /// checked-state visuals identical to Show WCS Axes / Show Contours.
+    /// checked-state visuals identical to Show WCS Axes.
     static QToolButton *makeSidebarButton(const QString &label);
 
     // ── Late wiring (call after QActions are created in the constructor) ──────
@@ -181,13 +181,11 @@ public:
     QComboBox  *momentLutCombo()       const { return m_comboMomentLut; }
     QWidget    *sliceControlsCard()    const { return m_sliceControlsCard; }
     QWidget    *sliceLutCard()         const { return m_sliceLutCard; }
-    QWidget    *sliceContoursCard()    const { return m_sliceContoursCard; }
     QWidget    *momentInfoCard()       const { return m_momentInfoCard; }
     QWidget    *momentLutCard()        const { return m_momentLutCard; }
     QLabel     *momentInfoLabel()      const { return m_momentInfoLabel; }
     QToolButton *lutEditSliceButton()  const { return m_btnLutEditSlice; }
     QToolButton *lutEditMomentButton() const { return m_btnLutEditMoment; }
-    QToolButton *contoursButton()      const { return m_btnContours; }
     // Info / Stats
     QLabel    *infoDsLoadState()   const { return m_infoDsLoadState; }
     QLabel    *infoWcsBadge()      const { return m_infoWcsBadge; }
@@ -211,7 +209,6 @@ private:
     SegmentedToggle      *m_combo2dMode{ nullptr };
     QWidget              *m_sliceControlsCard{ nullptr };
     QWidget              *m_sliceLutCard{ nullptr };
-    QWidget              *m_sliceContoursCard{ nullptr };
     QComboBox            *m_comboSliceLut{ nullptr };
     QWidget              *m_momentInfoCard{ nullptr };
     QLabel               *m_momentInfoLabel{ nullptr };
@@ -238,7 +235,6 @@ private:
     QToolButton          *m_btnLutEdit3D{ nullptr };
     // ── 2D View Settings page buttons ─────────────────────────────────────────
     QToolButton          *m_btnWcsAxes{ nullptr };
-    QToolButton          *m_btnContours{ nullptr };
     QToolButton          *m_btnLutEditSlice{ nullptr };
     QToolButton          *m_btnLutEditMoment{ nullptr };
     // ── Info / Stats labels ───────────────────────────────────────────────────

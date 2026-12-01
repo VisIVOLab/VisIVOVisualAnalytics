@@ -110,6 +110,8 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     this->dropExternalMap(id);   // its contours leave the slice and the other panes
     m_products2d.remove(id);
     m_products1d.remove(id);
+    // Its contours go with it (and the "Contours of" box forgets it).
+    this->refreshContourTargets();
     // The generation counter is NOT reset: a moment computed again under this id
     // must not look like the pixels the cached dataset below was written for.
     m_momentDatasets.remove(id);
