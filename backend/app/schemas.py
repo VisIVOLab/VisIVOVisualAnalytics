@@ -1107,6 +1107,35 @@ class ObjectPropertiesResponse(BaseModel):
     exports: list[dict[str, Any]] = []
 
 
+class BoxPopulationRequest(BaseModel):
+    """What the galaxy stellar mass function and the black-hole luminosity
+    function of a box need besides the object table (issue #602): the volume
+    of the box, whether it is a zoom-in, and the accretion rate of every black
+    hole of the snapshot. ``dataset_id`` is any open particle table of the
+    snapshot (its header gives the volume); ``bh_dataset_id`` its black-hole
+    table (type 5), left out for the volume alone."""
+    dataset_id: str
+    bh_dataset_id: str = ""
+    #: The accretion-rate column of the black holes (the snapshot's BHMD block).
+    mdot_field: str = "bh_mdot"
+    #: Refuse more accreting black holes than this (they travel as a list).
+    max_rates: int = Field(5_000_000, ge=1)
+
+
+class BoxPopulationResponse(BaseModel):
+    valid: bool
+    error: str
+    #: Comoving volume (Mpc^3 and (Mpc/h)^3), h, redshift, the zoom-in
+    #: evidence and notes (app/object_properties.box_volume).
+    volume: dict[str, Any] = {}
+    #: Black holes of the snapshot, the accretion rates of those that accrete
+    #: (``rates_msun_yr``), how many there are and the column's definition.
+    black_holes: dict[str, Any] = {}
+    provenance: dict[str, Any] = {}
+    warnings: list[str] = []
+    timing_s: dict[str, float] = {}
+
+
 class SnapshotCropObject(BaseModel):
     """A SubFind group or subhalo whose members are cropped (issue #601)."""
     kind: Literal["group", "subhalo"] = "subhalo"
