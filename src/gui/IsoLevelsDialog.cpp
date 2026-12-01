@@ -16,6 +16,8 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 using namespace visivo::isolevels;
 
 namespace {
@@ -84,7 +86,41 @@ IsoLevelsDialog::IsoLevelsDialog(const Setup &setup, QWidget *parent)
     listRow->addWidget(m_list, 1);
     listRow->addWidget(useList);
     form->addRow(listRow);
+
+    auto *rampRow = new QHBoxLayout();
+    m_ramp = new QComboBox(this);
+    m_ramp->addItem(tr("Increasing"), static_cast<int>(Ramp::Increasing));
+    m_ramp->addItem(tr("Decreasing"), static_cast<int>(Ramp::Decreasing));
+    m_ramp->addItem(tr("Constant"), static_cast<int>(Ramp::Constant));
+    m_ramp->setCurrentIndex(m_ramp->findData(static_cast<int>(setup.ramp)));
+    m_ramp->setToolTip(tr("How the opacity runs from the lowest level to the highest. "
+                          "Increasing: the inner surface is the most opaque (an emission peak); "
+                          "Decreasing: the outer one is (a density or pressure shell); "
+                          "Constant: all the same. Opacities you typed are kept."));
+    const OpacityRange range = sanitised(setup.opacityRange);
+    const auto opacitySpin = [this](double value) {
+        auto *spin = new QDoubleSpinBox(this);
+        spin->setRange(kMinOpacity, 1.0);
+        spin->setSingleStep(0.05);
+        spin->setDecimals(2);
+        spin->setValue(value);
+        return spin;
+    };
+    m_opacityLow = opacitySpin(range.low);
+    m_opacityHigh = opacitySpin(range.high);
+    m_opacityLow->setToolTip(tr("The opacity at the faint end of the ramp."));
+    m_opacityHigh->setToolTip(tr("The opacity at the strong end of the ramp (the only one "
+                                 "for a constant ramp)."));
+    rampRow->addWidget(new QLabel(tr("Opacity"), this));
+    rampRow->addWidget(m_ramp);
+    rampRow->addWidget(new QLabel(tr("from"), this));
+    rampRow->addWidget(m_opacityLow);
+    rampRow->addWidget(new QLabel(tr("to"), this));
+    rampRow->addWidget(m_opacityHigh);
+    rampRow->addStretch(1);
+    form->addRow(rampRow);
     root->addLayout(form);
+    m_opacityLow->setEnabled(setup.ramp != Ramp::Constant);
 
     m_table = new QTableWidget(0, 3, this);
     m_table->setHorizontalHeaderLabels(
@@ -95,7 +131,10 @@ IsoLevelsDialog::IsoLevelsDialog(const Setup &setup, QWidget *parent)
     m_table->setSelectionMode(QAbstractItemView::NoSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setMinimumHeight(220);
-    m_table->verticalHeader()->setDefaultSectionSize(34);   // room for the spin box's digits
+    // Columns follow their contents (the level's digits, the colour swatch, the
+    // opacity spin box); the rows are sized from the spin box in fillTable().
+    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_table->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     root->addWidget(m_table, 1);
 
     m_status = new QLabel(this);
@@ -132,6 +171,9 @@ IsoLevelsDialog::IsoLevelsDialog(const Setup &setup, QWidget *parent)
         accept();
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(m_ramp, &QComboBox::currentIndexChanged, this, &IsoLevelsDialog::rampEdited);
+    connect(m_opacityLow, &QDoubleSpinBox::valueChanged, this, &IsoLevelsDialog::rampEdited);
+    connect(m_opacityHigh, &QDoubleSpinBox::valueChanged, this, &IsoLevelsDialog::rampEdited);
 
     if (m_levels.isEmpty())
         generate();
@@ -145,9 +187,27 @@ void IsoLevelsDialog::setStatus(const QString &text, bool error)
     m_status->setText(text);
 }
 
+OpacityRange IsoLevelsDialog::opacityRange() const
+{
+    return sanitised({ m_opacityLow->value(), m_opacityHigh->value() });
+}
+
 void IsoLevelsDialog::adopt(const QVector<double> &values)
 {
-    m_levels = keepEdits(makeLevels(values, m_setup.colourAt), m_levels);
+    const auto ramp = static_cast<Ramp>(m_ramp->currentData().toInt());
+    m_levels = keepEdits(makeLevels(values, m_setup.colourAt, ramp, opacityRange()), m_levels);
+    fillTable();
+}
+
+void IsoLevelsDialog::rampEdited()
+{
+    const auto ramp = static_cast<Ramp>(m_ramp->currentData().toInt());
+    m_opacityLow->setEnabled(ramp != Ramp::Constant);
+    emit rampChanged(ramp, opacityRange());
+    if (m_levels.isEmpty())
+        return;
+    // Only the opacities not typed by hand follow the ramp.
+    m_levels = applyRamp(m_levels, ramp, opacityRange());
     fillTable();
 }
 
@@ -184,8 +244,9 @@ void IsoLevelsDialog::fillTable()
     for (int i = static_cast<int>(m_levels.size()) - 1; i >= 0; --i) {
         const int row = m_table->rowCount();
         m_table->insertRow(row);
+        // Six digits: the levels of a simulation differ in the fourth.
         m_table->setItem(row, kValueColumn,
-                         new QTableWidgetItem(label(m_levels[i].value)));
+                         new QTableWidgetItem(QString::number(m_levels[i].value, 'g', 6)));
         auto *colour = new QPushButton(this);
         colour->setStyleSheet(swatchStyle(m_levels[i].colour));
         colour->setToolTip(tr("Pick this surface's colour."));
@@ -200,15 +261,28 @@ void IsoLevelsDialog::fillTable()
         });
         m_table->setCellWidget(row, kColourColumn, colour);
         auto *opacity = new QDoubleSpinBox(this);
-        opacity->setRange(0.05, 1.0);
+        opacity->setRange(kMinOpacity, 1.0);
         opacity->setSingleStep(0.05);
         opacity->setDecimals(2);
         opacity->setValue(m_levels[i].opacity);
-        connect(opacity, &QDoubleSpinBox::valueChanged, this,
-                [this, i](double v) { m_levels[i].opacity = v; });
+        connect(opacity, &QDoubleSpinBox::valueChanged, this, [this, i](double v) {
+            m_levels[i].opacity = v;
+            m_levels[i].opacityEdited = true;
+        });
         m_table->setCellWidget(row, kOpacityColumn, opacity);
+        // The row is the spin box's own height plus the cell's frame: asked after
+        // the style (and the application's style sheet, with its padding) has been
+        // applied to it, as a row sized before that clips the digits' bottoms.
+        opacity->ensurePolished();
+        colour->ensurePolished();
+        const int content = std::max({ opacity->sizeHint().height(),
+                                       opacity->minimumSizeHint().height(),
+                                       colour->sizeHint().height() });
+        opacity->setMinimumHeight(opacity->sizeHint().height());
+        m_table->setRowHeight(row, content + 2 * m_table->frameWidth() + 6);
     }
-    setStatus(tr("%1 surface(s). Colours follow the colour map; opacity falls outward. "
-                 "Edit either, then Apply.").arg(m_levels.size()),
+    m_table->resizeColumnsToContents();
+    setStatus(tr("%1 surface(s). Colours follow the colour map; opacity follows the "
+                 "ramp above. Edit either, then Apply.").arg(m_levels.size()),
               false);
 }

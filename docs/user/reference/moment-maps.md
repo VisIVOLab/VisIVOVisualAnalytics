@@ -104,6 +104,10 @@ work on the map (see [Regions, PV diagrams, noise](region-pv-noise.md)).
   2-D FITS in Workspace Exports, recomputed at full precision, with the
   celestial WCS and `BUNIT`. Open it with *File ▸ Open…* in the
   [Image viewer](image-viewer.md).
+- *Tools ▸ Contours ▸ Show Contours*: with the moment's pane focused, draws the
+  moment as contours on its own pane (and on the 2-D slice when the slice is on
+  the same pixel grid). The levels, colours and the *Contours of* box are in
+  *Inspector ▸ Parameters*; see [Cube viewer](cube-viewer.md#contours).
 - *Tools ▸ Views ▸ Overlay Slice on an Open Image*: draws the map as contours
   on an open image viewer.
 - *Tools ▸ Maps ▸ Angular Power Spectrum of Moment Map* and *Skeleton / Voids

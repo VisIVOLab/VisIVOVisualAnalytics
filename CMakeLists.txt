@@ -806,6 +806,10 @@ set(PROJECT_SOURCES
         src/app/SnapshotCrop.h
         src/app/ByteSize.h
         src/app/PhysicalUnits.h
+        src/app/VolumeSeries.h
+        src/gui/SnapshotTimelineCard.cpp
+        src/gui/SnapshotTimelineCard.h
+        src/gui/vtkWindowCube_Timeline.cpp
         src/app/FontSize.h
         src/app/ResponseHeaders.h
         src/gui/SedWindow.cpp
@@ -825,6 +829,8 @@ set(PROJECT_SOURCES
         src/gui/ContourSets.h
         src/gui/ContourSettingsPanel.cpp
         src/gui/ContourSettingsPanel.h
+        src/gui/ContourToolBlock.cpp
+        src/gui/ContourToolBlock.h
         src/gui/ContourExport.cpp
         src/gui/ContourExport.h
         src/gui/vtkWindowImage_Annotations.cpp

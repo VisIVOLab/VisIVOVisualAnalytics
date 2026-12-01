@@ -218,3 +218,26 @@ void TestCubeToolGate::sliceAcrossXorY_disablesTheSliceFamily()
     QVERIFY(evaluate(in).regionTools);
     QVERIFY(!evaluate(in).slice2dTools);
 }
+
+void TestCubeToolGate::contours_followTheSliceOrAMapOnScreen()
+{
+    // The slice alone, or a 3-D view with a map beside it, or a map alone.
+    QVERIFY(evaluate(layout(/*slice=*/true, /*view3d=*/false)).contours);
+    QVERIFY(!evaluate(layout(false, true)).contours);
+    Inputs map = layout(false, true);
+    map.regionMapVisible = true;
+    QVERIFY(evaluate(map).contours);
+    QVERIFY(evaluate(map).regionTools);
+    // No view at all.
+    QVERIFY(!evaluate(layout(false, false)).contours);
+    // A slice cut along x or y still has contours (a simulation slice), though
+    // the slice family waits for a z plane.
+    Inputs across = layout(true, false);
+    across.sliceAlongZ = false;
+    QVERIFY(!evaluate(across).slice2dTools);
+    QVERIFY(evaluate(across).contours);
+    // A map pane the slice tools could take over is a map on screen too.
+    Inputs pane = layout(false, false);
+    pane.slicePaneAvailable = true;
+    QVERIFY(evaluate(pane).contours);
+}

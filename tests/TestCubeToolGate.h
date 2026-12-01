@@ -27,4 +27,6 @@ private slots:
     void dataKind_spatialAxisTypes();
     void dataKind_hidesSpectralAndCelestialTools();
     void sliceAcrossXorY_disablesTheSliceFamily();
+
+    void contours_followTheSliceOrAMapOnScreen();
 };

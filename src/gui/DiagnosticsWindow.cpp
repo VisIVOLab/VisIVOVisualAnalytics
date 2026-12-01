@@ -1,6 +1,8 @@
 #include "DiagnosticsWindow.h"
 #include "WindowCloseShortcut.h"
 
+#include "app/BackendClient.h"
+#include "app/DatasetUsers.h"
 #include "app/DiagnosticsManager.h"
 
 #include <QApplication>
@@ -9,11 +11,14 @@
 #include <QComboBox>
 #include <QHeaderView>
 #include <QHBoxLayout>
+#include <QFutureWatcher>
 #include <QItemSelectionModel>
+#include <QLabel>
 #include <QPointer>
 #include <QPushButton>
 #include <QTableView>
 #include <QVBoxLayout>
+#include <QtConcurrent>
 
 DiagnosticsFilterModel::DiagnosticsFilterModel(QObject *parent) : QSortFilterProxyModel(parent)
 {
@@ -47,6 +52,19 @@ bool DiagnosticsFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex &
         return false;
     }
     return QSortFilterProxyModel::filterAcceptsRow(sourceRow, sourceParent);
+}
+
+namespace {
+std::function<DiagnosticsWindow::BackendContext()> &contextProvider()
+{
+    static std::function<DiagnosticsWindow::BackendContext()> provider;
+    return provider;
+}
+}   // namespace
+
+void DiagnosticsWindow::setBackendContextProvider(std::function<BackendContext()> provider)
+{
+    contextProvider() = std::move(provider);
 }
 
 DiagnosticsWindow *DiagnosticsWindow::showSingleton()
@@ -120,6 +138,17 @@ DiagnosticsWindow::DiagnosticsWindow(QWidget *parent, Qt::WindowFlags flags)
     controlsLayout->addWidget(this->m_copyButton);
     controlsLayout->addWidget(this->m_clearButton);
 
+    // Datasets open on the backend, for checking that a removal frees them.
+    this->m_datasetCountLabel = new QLabel(QStringLiteral("Open datasets: not counted yet"), this);
+    this->m_datasetCountLabel->setToolTip(
+            QStringLiteral("Datasets open on the backend session of the last dataset opened, "
+                           "and how many of them a window, dialog or product here holds. "
+                           "Removing a layer, product or field, and closing a window, brings "
+                           "the backend's count back down."));
+    this->m_datasetCountButton = new QPushButton(QStringLiteral("Count datasets"), this);
+    controlsLayout->insertWidget(0, this->m_datasetCountButton);
+    controlsLayout->insertWidget(1, this->m_datasetCountLabel);
+
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(controlsLayout);
     layout->addWidget(this->m_tableView);
@@ -129,6 +158,8 @@ DiagnosticsWindow::DiagnosticsWindow(QWidget *parent, Qt::WindowFlags flags)
                      &DiagnosticsFilterModel::setLevelFilter);
     QObject::connect(this->m_categoryCombo, &QComboBox::currentTextChanged, this->m_filterModel,
                      &DiagnosticsFilterModel::setCategoryFilter);
+    QObject::connect(this->m_datasetCountButton, &QPushButton::clicked, this,
+                     &DiagnosticsWindow::refreshDatasetCount);
     QObject::connect(this->m_copyButton, &QPushButton::clicked, this,
                      &DiagnosticsWindow::copySelectedMessages);
     QObject::connect(this->m_clearButton, &QPushButton::clicked, DiagnosticsManager::instance(),
@@ -138,6 +169,40 @@ DiagnosticsWindow::DiagnosticsWindow(QWidget *parent, Qt::WindowFlags flags)
             this->m_tableView->scrollToBottom();
         }
     });
+}
+
+void DiagnosticsWindow::refreshDatasetCount()
+{
+    const auto &provider = contextProvider();
+    const BackendContext ctx = provider ? provider() : BackendContext{};
+    if (ctx.url.isEmpty() || ctx.sessionId.isEmpty()) {
+        this->m_datasetCountLabel->setText(QStringLiteral("Open datasets: no backend session yet"));
+        return;
+    }
+    this->m_datasetCountButton->setEnabled(false);
+    this->m_datasetCountLabel->setText(QStringLiteral("Open datasets: counting..."));
+    auto *watcher = new QFutureWatcher<BackendSessionDatasetsResult>(this);
+    QObject::connect(watcher, &QFutureWatcher<BackendSessionDatasetsResult>::finished, this,
+                     [this, watcher, ctx]() {
+        const BackendSessionDatasetsResult listing = watcher->result();
+        watcher->deleteLater();
+        this->m_datasetCountButton->setEnabled(true);
+        if (!listing.valid) {
+            this->m_datasetCountLabel->setText(
+                    QStringLiteral("Open datasets: could not count (%1)").arg(listing.error));
+            return;
+        }
+        const int held = visivo::DatasetUsers::instance().heldIn(ctx.url, ctx.sessionId);
+        this->m_datasetCountLabel->setText(
+                QStringLiteral("Open datasets on the backend: %1, held by windows here: %2")
+                        .arg(listing.datasets.size())
+                        .arg(held));
+    });
+    watcher->setFuture(QtConcurrent::run([ctx]() {
+        BackendClient client(ctx.url, ctx.token);
+        client.setSessionId(ctx.sessionId);
+        return client.listSessionDatasets(ctx.sessionId);
+    }));
 }
 
 void DiagnosticsWindow::copySelectedMessages()
