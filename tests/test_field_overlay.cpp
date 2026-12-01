@@ -537,6 +537,78 @@ void TestFieldOverlay::autoRampRangeIsTheFieldsRobustRange()
     QVERIFY(std::abs(px[3] / 255.0 - inBox) < 0.005);
 }
 
+void TestFieldOverlay::boxOpacityIsTheOpacityOfARayAcrossTheBox()
+{
+    QCOMPARE(boxOpacity(0.0), 0.0);
+    QVERIFY(boxOpacity(1.0) > 0.99 && boxOpacity(1.0) < 1.0);
+    QVERIFY(boxOpacity(0.2) < boxOpacity(0.5) && boxOpacity(0.5) < boxOpacity(1.0));
+    // A ray crossing the box through material of ramp r, composited sample by
+    // sample the way the cast does (each sample's opacity corrected from the
+    // function's unit distance, the box's edge, to the step): its opacity is
+    // the function's value, however many samples there are.
+    for (int samples : { 50, 400 }) {
+        for (double r : { 0.05, 0.3, 1.0 }) {
+            const double a = boxOpacity(r);
+            const double perSample = 1.0 - std::pow(1.0 - a, 1.0 / samples);
+            double transmitted = 1.0;
+            for (int i = 0; i < samples; ++i)
+                transmitted *= 1.0 - perSample;
+            QVERIFY(std::abs((1.0 - transmitted) - a) < 1e-9);
+        }
+    }
+    // Faint material fades the ray; read as an opacity per sample (the ramp
+    // itself, a hundred samples) the same material was opaque.
+    QVERIFY(boxOpacity(0.05) < 0.3);
+    double transmitted = 1.0;
+    for (int i = 0; i < 100; ++i)
+        transmitted *= 1.0 - 0.05;
+    QVERIFY(1.0 - transmitted > 0.99);
+}
+
+void TestFieldOverlay::boxOpacityNodesKeepTheRampsTransparency()
+{
+    const OpacityRamp lin = rampOf(LutScale::Mode::Linear);
+    const auto ramp = rampNodes(lin, 0.0, 10.0, 4.0, 0.0);
+    const auto box = boxOpacityNodes(ramp);
+    QVERIFY(box.size() > ramp.size());
+    for (std::size_t i = 1; i < box.size(); ++i) {
+        QVERIFY(box[i].first > box[i - 1].first);
+        QVERIFY(box[i].second >= 0.0 && box[i].second <= 1.0);
+    }
+    // Transparent exactly where the ramp is (the slice's pixels there are blank
+    // too): below the threshold; opaque-ish at Max.
+    for (const auto &n : box) {
+        if (n.first < 3.99)
+            QCOMPARE(n.second, 0.0);
+    }
+    QCOMPARE(box.back().first, 10.0);
+    QVERIFY(std::abs(box.back().second - boxOpacity(1.0)) < 1e-12);
+    // Every node is the extinction of the ramp at its value.
+    for (const auto &n : box) {
+        if (n.first >= 4.0)
+            QVERIFY(std::abs(n.second - boxOpacity(rampAt(lin, n.first, 0.0, 10.0))) < 1e-9);
+    }
+}
+
+void TestFieldOverlay::boxOpacityUnitDistanceIsTheLongestEdge()
+{
+    QCOMPARE(boxOpacityUnitDistance(8500.0), 8500.0);
+    QCOMPARE(boxOpacityUnitDistance(0.0), 1.0);
+    QCOMPARE(boxOpacityUnitDistance(std::nan("")), 1.0);
+    QCOMPARE(boxOpacityUnitDistance(-3.0), 1.0);
+}
+
+void TestFieldOverlay::opacityBelowVtksCorrectionFloorIsZeroed()
+{
+    std::vector<std::pair<double, double>> nodes{ { 0.0, 0.0 }, { 1.0, 5e-5 }, { 2.0, 1e-4 }, { 2.5, 2e-4 },
+                                                   { 3.0, 0.4 } };
+    zeroUncorrectedOpacity(nodes);
+    QCOMPARE(nodes[1].second, 0.0);      // below the floor: gone
+    QCOMPARE(nodes[2].second, 0.0);      // at it: VTK corrects only above
+    QCOMPARE(nodes[3].second, 2e-4);
+    QCOMPARE(nodes[4].second, 0.4);
+}
+
 void TestFieldOverlay::typedLimitsKeepTheirPhysicalValueAcrossUnits()
 {
     // Shown values = file values x scale: 2.0 shown at scale 1 is 8.0 shown at scale 4.

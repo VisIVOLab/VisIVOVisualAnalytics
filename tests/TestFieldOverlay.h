@@ -47,6 +47,10 @@ private slots:
     void rampNodesAgreeWithThePixelRamp();
     void rampNodesStartAtTheFirstValueTheDataHas();
     void rampNodesCutAtAThreshold();
+    void boxOpacityIsTheOpacityOfARayAcrossTheBox();
+    void boxOpacityNodesKeepTheRampsTransparency();
+    void boxOpacityUnitDistanceIsTheLongestEdge();
+    void opacityBelowVtksCorrectionFloorIsZeroed();
     void autoRampRangeIsTheFieldsRobustRange();
 
     void typedLimitsKeepTheirPhysicalValueAcrossUnits();

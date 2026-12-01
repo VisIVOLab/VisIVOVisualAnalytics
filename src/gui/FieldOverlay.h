@@ -451,6 +451,68 @@ inline void scaleOpacityNodes(std::vector<std::pair<double, double>> &nodes, dou
         n.second = std::clamp(n.second * k, 0.0, 1.0);
 }
 
+/// How opaque a field's most opaque voxels are, as extinction across the box:
+/// at ramp 1 a ray crossing the whole box in such material is absorbed to
+/// 1 - exp(-6) = 99.75 %. A ray adds up the ramp along its path, so the box
+/// fades where the field is faint and is opaque only through its bright parts.
+/// Without it (the ramp read as an opacity per sample, a hundred of them along
+/// a ray) every voxel above the ramp's start saturated the ray.
+inline constexpr double kBoxExtinction = 6.0;
+
+/// The opacity function's value for a ramp value \a r (0..1), per
+/// boxOpacityUnitDistance: 1 - exp(-kBoxExtinction r).
+inline double boxOpacity(double r)
+{
+    return 1.0 - std::exp(-kBoxExtinction * std::clamp(r, 0.0, 1.0));
+}
+
+/// The unit distance the opacity function of an added field is defined on: the
+/// box's longest edge (in the units the volume is drawn in), so a field's
+/// opacity is the opacity of a ray across the whole box. 1 (VTK's default)
+/// when the edge is unknown.
+inline double boxOpacityUnitDistance(double longestEdge)
+{
+    return longestEdge > 0.0 && std::isfinite(longestEdge) ? longestEdge : 1.0;
+}
+
+/// The (value, ramp) nodes of rampNodes as the box's (value, opacity) nodes:
+/// each opacity through boxOpacity, a segment cut into pieces so the curve
+/// stays smooth under the cast's linear interpolation in value.
+inline std::vector<std::pair<double, double>>
+boxOpacityNodes(const std::vector<std::pair<double, double>> &rampNodes)
+{
+    constexpr int kPieces = 8;
+    std::vector<std::pair<double, double>> out;
+    for (std::size_t i = 0; i < rampNodes.size(); ++i) {
+        if (i > 0) {
+            const auto &a = rampNodes[i - 1];
+            const auto &b = rampNodes[i];
+            for (int k = 1; k < kPieces; ++k) {
+                const double w = static_cast<double>(k) / kPieces;
+                out.emplace_back(a.first + w * (b.first - a.first),
+                                 boxOpacity(a.second + w * (b.second - a.second)));
+            }
+        }
+        out.emplace_back(rampNodes[i].first, boxOpacity(rampNodes[i].second));
+    }
+    return out;
+}
+
+/// VTK corrects an opacity-table entry for the sample step only above this
+/// (vtkOpenGLVolumeOpacityTable); a smaller one acts as an opacity per sample,
+/// so over hundreds of samples a haze that depends on their number. Set to 0
+/// the nodes at or below it: a ray across the box loses under 1e-4 of opacity.
+inline constexpr double kVtkCorrectedOpacityFloor = 1e-4;
+
+/// Zeroes the nodes whose opacity is at or below kVtkCorrectedOpacityFloor.
+inline void zeroUncorrectedOpacity(std::vector<std::pair<double, double>> &nodes)
+{
+    for (auto &n : nodes) {
+        if (n.second <= kVtkCorrectedOpacityFloor)
+            n.second = 0.0;
+    }
+}
+
 // ── Units, reads in flight, and what the 3-D cast can draw ─────────────────
 
 /// A typed limit (Min, Max, Threshold) in the units shown, carried across a

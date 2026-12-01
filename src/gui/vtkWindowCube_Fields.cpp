@@ -927,8 +927,17 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
         f.property->SetInterpolationTypeToLinear();
         f.property->ShadeOff();
         f.volume->SetProperty(f.property);
-        if (vtkVolumeProperty *main = this->volume->GetProperty())
-            f.property->SetScalarOpacityUnitDistance(main->GetScalarOpacityUnitDistance());
+    }
+    // The unit distance the opacity function is defined on: by value, the box's
+    // longest edge (the ramp is then the opacity of a ray across the box, so the
+    // box fades where the field is faint); else the window's own, as before.
+    if (f.byValue.on && f.volumeImage) {
+        double b[6];
+        f.volumeImage->GetBounds(b);
+        const double edge = std::max({ b[1] - b[0], b[3] - b[2], b[5] - b[4] });
+        f.property->SetScalarOpacityUnitDistance(vf::boxOpacityUnitDistance(edge));
+    } else if (vtkVolumeProperty *main = this->volume->GetProperty()) {
+        f.property->SetScalarOpacityUnitDistance(main->GetScalarOpacityUnitDistance());
     }
     double lo = f.lo.value_or(f.dataRange[0]);
     double hi = f.hi.value_or(f.dataRange[1]);
@@ -954,7 +963,8 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
     std::vector<std::pair<double, double>> nodes;
     nodes.emplace_back(f.sentinel, 0.0);
     if (f.byValue.on) {
-        for (const auto &n : vf::rampNodes(f.byValue, rampLo, rampHi, f.threshold, f.dataRange[0])) {
+        for (const auto &n : vf::boxOpacityNodes(
+                     vf::rampNodes(f.byValue, rampLo, rampHi, f.threshold, f.dataRange[0]))) {
             if (n.first > f.sentinel)
                 nodes.push_back(n);
         }
@@ -969,6 +979,8 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
         }
     }
     vf::scaleOpacityNodes(nodes, f.opacity);
+    if (f.byValue.on)
+        vf::zeroUncorrectedOpacity(nodes);   // the box-wide unit distance only corrects larger ones
     f.ramp->RemoveAllPoints();
     for (const auto &n : nodes)
         f.ramp->AddPoint(n.first, n.second);
