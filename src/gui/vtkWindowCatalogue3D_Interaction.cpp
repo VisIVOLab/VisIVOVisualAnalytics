@@ -1151,6 +1151,18 @@ void vtkWindowCatalogue3D::openObjectDialog(bool starFormation)
         QMessageBox::information(this, title, why);
         return;
     }
+    // The same object of the same table already has its window: raised, not opened twice.
+    const std::optional<visivo::profiles::CentreChoice> object = this->selectedSubfindObject();
+    for (SimulationDiagnosticsDialog *open :
+         gas->findChildren<SimulationDiagnosticsDialog *>(Qt::FindDirectChildrenOnly)) {
+        if (object && open->canShowObject(gas->remoteDatasetId, *object, starFormation)) {
+            open->show();
+            open->raise();
+            open->activateWindow();
+            open->showObjectAgain(starFormation);
+            return;
+        }
+    }
     // The object of THIS window, not another SubFind window's selection.
     const QPointer<vtkWindowCatalogue3D> self(this);
     SimulationDiagnosticsDialog *dialog = gas->createDiagnosticsDialog(

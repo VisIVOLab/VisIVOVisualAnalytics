@@ -250,7 +250,10 @@ administrator can set `periodic=0` in `VISIVO_GADGET_UNITS`
 Select a group or subhalo in a SubFind catalogue window and choose
 *Tools ▸ Profiles of This Object…* or *Tools ▸ Star Formation of This
 Object…*. Both open *Selection Diagnostics* on the open gas of the same
-snapshot, with the object as the centre, and compute at once. They are the
+snapshot, with the object as the centre, and compute at once. Choosing either
+entry again for the same object brings back its window (on the tab asked for,
+computed only if it has no result yet) instead of opening a second one. The two
+entries are the
 *Profile* and *Star formation* tabs of that dialog, which you can also reach
 from the gas window with the object chosen as *Selected SubFind target*. If no
 gas of that snapshot is open, a message says so: open it with *File ▸ Open…*
@@ -266,7 +269,14 @@ unit (comoving kpc/h), physical kpc (through the snapshot's a and h), or units
 of the object's R_200 or R_500. The range you type, the plot axis and the
 CSV are in that unit; the CSV keeps the table's radii as well, in the first
 columns, and adds the new ones at the end (`r_mid_kpc`, `r_mid_r200`…).
-R_200 and R_500 are read from the selected row of an HDF5 SubFind catalogue
+With the radius in physical kpc the densities are physical too: the plot shows
+ρ in M☉/kpc³ (Σ in M☉/kpc², λ in M☉/kpc), the factor being 1e10 h² / a³ for
+the volume density of a comoving run in Hubble units, from the snapshot's own
+a and h. The axis names the unit, and the CSV keeps the table's density columns
+and adds `density_physical` (`surface_density_physical`,
+`linear_density_physical`) at the end, with a `# density_physical_unit` line.
+With any other radius unit the densities stay in the table's unit, named on the
+axis. R_200 and R_500 are read from the selected row of an HDF5 SubFind catalogue
 (`Group_R_Crit200`, `Group_R_Crit500`). They are greyed, with the reason beside
 the choice, for any other centre and for the legacy `group_tab`, which has
 neither. *Profiles of This Object…* opens the spherical profile out to R_200
