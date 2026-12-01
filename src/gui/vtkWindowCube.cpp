@@ -1,5 +1,6 @@
 #include "vtkWindowCube.h"
 #include "WindowCloseShortcut.h"
+#include "MovieExporter.h"
 
 #include "FilterFitsDialog.h"
 #include "FitsHeaderEditorDialog.h"
@@ -11,6 +12,8 @@
 #include "PaneToolbar.h"
 #include "CubeStatsUtil.h"
 #include "CubeStatRows.h"
+#include "ContourSettingsPanel.h"
+#include "ContourToolBlock.h"
 #include "CubeToolGate.h"
 
 #include "qcustomplot.h"
@@ -3024,6 +3027,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     // ANALYSIS: angular power spectrum and skeleton of the moment map (#29).
     this->setupMomentMapTextureTools();
 
+    // ANALYSIS: contours of the slice and of the maps in the panes (#681).
+    this->setupContourTool();
+
     // ANALYSIS: Channel Maps mosaic (N × M grid of consecutive slice panels).
     this->m_actChannelMaps = ui->menuTools->addAction(u"Channel Maps…"_s);
     QAction *actChannelMaps = this->m_actChannelMaps;
@@ -3479,28 +3485,6 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                          });
     }
 
-    // Contours: the checkbox is the canonical state; the settings are the shared
-    // panel (setupContours(), called with the slice pipeline).
-    QObject::connect(ui->checkContours, &QCheckBox::checkStateChanged, this,
-                     &vtkWindowCube::updateContoursVisibility);
-    // The sidebar's "Show Contours" toggle button drives the canonical
-    // checkbox; the existing checkStateChanged handler above continues to
-    // own the visibility update logic.
-    if (m_uiAssembler && m_uiAssembler->contoursButton()) {
-        auto *btn = m_uiAssembler->contoursButton();
-        QObject::connect(btn, &QToolButton::toggled, ui->checkContours, &QCheckBox::setChecked);
-        // And back. The link used to be one-way, which was invisible while the
-        // button was the only way in — but the LAYERS row now writes the same
-        // checkbox, and without this the button kept showing the old state:
-        // turn contours on from LAYERS and "Show Contours" stayed unchecked, so
-        // the first click on it did nothing visible and the second turned them
-        // off. Blocked, or the two would drive each other.
-        QObject::connect(ui->checkContours, &QCheckBox::toggled, btn, [btn](bool on) {
-            QSignalBlocker b(btn);
-            btn->setChecked(on);
-        });
-    }
-
     // A simulation's grid (axes X, Y, Z) is sliced along any axis and shown in
     // coordinates, not channels (issue #524).
     this->m_simulationVolume = this->detectSimulationVolume();
@@ -3534,6 +3518,11 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
 
 vtkWindowCube::~vtkWindowCube()
 {
+    // Its end message would reach a window already half destroyed.
+    this->m_movieTeardown = true;
+    if (this->m_movieExporter)
+        this->m_movieExporter->disconnect(this);
+    this->cancelMovieExport();
     // Its hooks reach into the region list, a member that goes before the
     // children are deleted.
     delete this->m_regionSession;
@@ -4076,7 +4065,6 @@ void vtkWindowCube::update2dModeVisibility(bool sliceActive)
         return;
     if (auto *c = m_uiAssembler->sliceControlsCard())  c->setVisible(sliceActive);
     if (auto *c = m_uiAssembler->sliceLutCard())       c->setVisible(sliceActive);
-    if (auto *c = m_uiAssembler->sliceContoursCard())  c->setVisible(sliceActive);
     if (auto *c = m_uiAssembler->momentInfoCard())     c->setVisible(!sliceActive);
     if (auto *c = m_uiAssembler->momentLutCard())      c->setVisible(!sliceActive);
 }
@@ -4631,6 +4619,7 @@ void vtkWindowCube::closeEvent(QCloseEvent *event)
     // VTK widgets, so we don't try to update destroyed objects on the way out.
     this->sliceAnimationTimer.stop();
     this->remove3dPickObserver();
+    this->cancelMovieExport();   // its frames are drawn by the widgets about to go
 
     // Capture a thumbnail of the last view BEFORE the cube renderer is torn
     // down — the Data Hub's recents list shows it next to this dataset.
@@ -8140,29 +8129,6 @@ void vtkWindowCube::set2dWcsOverlayVisible(bool visible)
 
 
 
-void vtkWindowCube::updateContoursVisibility()
-{
-    const bool on = ui->checkContours->isChecked();
-    if (m_contourLayer)
-        m_contourLayer->setVisible(on);
-    // Turning them on is also when the sigma of the slice on screen and the
-    // pixel scale are looked at: the panel may hold levels in sigma.
-    if (on && m_contourPanel)
-        this->onContourPanelChanged();
-    // The tool's settings live in the Inspector's Parameters tab while the tool
-    // is on. They used to live in a .ui page (pageContours) inside the hidden
-    // sidebar container - built, wired, and unreachable: Level / Lower / Upper
-    // could not be typed at all, which is also why the bounds bug below stayed
-    // invisible for so long.
-    if (on && ui->frameContours) {
-        this->claimToolSettings(u"Contours"_s, ui->frameContours);
-    } else {
-        this->releaseToolSettings(u"Contours"_s);
-        this->refreshToolSettingsPanel(/*reveal=*/false);
-    }
-    this->sliceWin->Render();
-}
-
 void vtkWindowCube::setMomentOrder(int order)
 {
     // Cross-system busy guard: block moment computation while the cube itself
@@ -8523,6 +8489,10 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
 
     add(u"Statistics"_s, self->actionEstimateNoise);
     add(u"Statistics"_s, self->m_actSliceHistogram);
+
+    // Contours of the 2-D slice and of the maps in the panes: switched on here,
+    // set up in Inspector > Parameters (vtkWindowCube_Contours.cpp).
+    add(u"Contours"_s, self->m_actContours);
 
     // Polarimetry (vtkWindowCube_Polarisation.cpp). This table is the ONLY way
     // into the Tools menu: regroupToolsMenu() rebuilds the menu from it and
@@ -9291,32 +9261,6 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         updateCuttingPlaneOpacityRowVisibility();
     }
 
-    // Contours mirror ui->checkContours, the canonical state the CONTOURS card's
-    // "Show Contours" button already drives. This row used to be built with a
-    // null action, which left it disabled for the life of the window under a
-    // tooltip claiming the contours had not been computed — they are not
-    // computed, they are switched on, and the switch was three sections away.
-    {
-        auto *row = new QWidget();
-        auto *h = new QHBoxLayout(row);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *cb = new QCheckBox(u"Contours"_s, row);
-        cb->setStyleSheet(QStringLiteral("color:%1; font-family:'Lato'; font-size:11px;").arg(fg));
-        if (ui->checkContours) {
-            cb->setChecked(ui->checkContours->isChecked());
-            QObject::connect(cb, &QCheckBox::clicked, ui->checkContours,
-                             [this](bool on) { ui->checkContours->setChecked(on); });
-            QObject::connect(ui->checkContours, &QCheckBox::toggled, cb,
-                             [cb](bool on) { QSignalBlocker b(cb); cb->setChecked(on); });
-        } else {
-            cb->setEnabled(false);
-        }
-        h->addWidget(cb, 1);
-        lay->addWidget(row);
-        m_layerRowContours = row;
-    }
-
     if (QWidget *catalogueRow = layerCheck(
                 u"Catalogue sources"_s, actionShowCatalogueOverlay,
                 u"Load a catalogue first: Tools \u25b8 Load Catalogue Overlay."_s, nullptr);
@@ -9725,6 +9669,8 @@ void vtkWindowCube::updateChannelMirror(vtkImageData *img, double lo, double hi)
             const double useLo = m_channelMirrorUserRange ? pv->rangeMin() : lo;
             const double useHi = m_channelMirrorUserRange ? pv->rangeMax() : hi;
             pv->setImageData(img, useLo, useHi);
+            // Contours of the Channels pane follow the channel on screen.
+            this->syncProductContours();
             pv->render();
             it->imageRange = { useLo, useHi };
             // What the pane ACTUALLY holds (a log stretch floors a non-positive
@@ -10736,7 +10682,6 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
     if (m_layerRowCuttingPlane)  m_layerRowCuttingPlane->setVisible(layers3d);
     updateCuttingPlaneOpacityRowVisibility();
     if (m_layerRow3dWcsAxes)     m_layerRow3dWcsAxes->setVisible(layers3d);
-    if (m_layerRowContours)      m_layerRowContours->setVisible(isSlice);
 
     if (!isPane)
         return;
@@ -11081,6 +11026,8 @@ void vtkWindowCube::refitSliceCamera()
 
 void vtkWindowCube::onSliceCameraFrame()
 {
+    if (this->m_movieFrameActive)
+        return;   // a movie frame draws the slice at the movie's shape: not the user's move
     // Issue #358: the slice used to send its camera from the interactor's InteractionEvent /
     // EndInteractionEvent, which only mouse gestures raise; Shift+R reset the slice and left the
     // linked views behind. The pose is tracked even while unlinked, so it is never stale when
@@ -12955,6 +12902,9 @@ void vtkWindowCube::mountView(int slot)
         // map and no slice and un-arm a tool for good.
         QTimer::singleShot(0, this, [this]() { this->applyMomentToolGate(); });
     }
+    // The contours of a map follow it: a pane given to another view or map must
+    // not keep drawing the lines of the one it had.
+    this->syncProductContours();
     // …and refit once the move has settled: the pane's own resize refit runs a tick
     // later, when VTK may still report the OLD size, and the view then keeps a camera
     // for the old pane (an image shrunk into a corner after a swap or a relayout).
@@ -13697,10 +13647,10 @@ void vtkWindowCube::setupInspector()
         this->m_orphanToolsPage->hide();
     }
     // Same for the contour settings, which the Parameters tab mounts while the
-    // contour tool is on (updateContoursVisibility).
-    if (ui->frameContours) {
-        ui->frameContours->setParent(panel);
-        ui->frameContours->hide();
+    // contour tool is on (setContoursToolOn).
+    if (this->m_contourBlock) {
+        this->m_contourBlock->setParent(panel);
+        this->m_contourBlock->hide();
     }
 
     // View → "Inspector Panel" expands/collapses the dock (never setVisible, which
@@ -15083,12 +15033,15 @@ void vtkWindowCube::applyMomentToolGate()
             u"compute a moment map first (Tools \u25b8 Maps \u25b8 Compute Moment)"_s;
     static const QString reasonNoSelectedRegion =
             u"select a region first (click it on the 2D Slice)"_s;
+    static const QString reasonNoContourView =
+            u"contours of the 2D Slice or of a map: show one in a pane (the pane's ▾ menu)"_s;
     // Every reason this function writes, so a tooltip of ours is never mistaken
     // for the tool's own sentence and cached over it.
     static const QSet<QString> ourReasons{ reasonNoSlice,      reasonNo3d, reasonSliceAcrossXY,
                                            reasonNoProbe,      reasonNoRegion,
                                            reasonNoImageView,  reasonNoLinkTargets,
-                                           reasonNoMoment,     reasonNoSelectedRegion };
+                                           reasonNoMoment,     reasonNoSelectedRegion,
+                                           reasonNoContourView };
 
     // enabled=false with a reason disables + explains; otherwise the action goes
     // back to its own baseline and its own tooltip.
@@ -15225,6 +15178,8 @@ void vtkWindowCube::applyMomentToolGate()
         }
     }
     m_momentToolGated = !d.slice2dTools;
+    // Contours need the slice or a map on screen, whichever way the slice is cut.
+    applyGate(m_actContours.data(), m_cubeActionsEnabled && d.contours, reasonNoContourView);
 
     // The mirror image: the tools that act on the 3-D VIEW. The lasso installs
     // its double-click observer on the 3-D interactor and the spectral picker
@@ -15304,6 +15259,10 @@ void vtkWindowCube::applyMomentToolGate()
     applyGate(m_actMomentSkeleton.data(), m_cubeActionsEnabled && haveMoment, reasonNoMoment);
     this->refreshMomentMapToolSources();
     this->refreshToolMenuGateNotes();
+    // The maps on screen decide where the sets of contours are drawn and what the
+    // "Contours of" box lists.
+    this->syncProductContours();
+    this->refreshContourTargets();
 }
 
 void vtkWindowCube::setCubeOpenActionsEnabled(bool enabled)

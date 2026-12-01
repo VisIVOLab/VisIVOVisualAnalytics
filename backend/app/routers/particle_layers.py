@@ -54,8 +54,10 @@ class MarkerStyle(BaseModel):
     min_px: float = Field(3.0, ge=0.5, le=64.0)
     max_px: float = Field(16.0, ge=0.5, le=64.0)
     style: Literal["ring", "disc"] = "ring"
-    colour: tuple[float, float, float] = (0.35, 1.0, 1.0)
-    opacity: float = Field(1.0, ge=0.0, le=1.0)
+    # None: the markers take the layer's colour map by mass; a triple paints
+    # them all one colour.
+    colour: tuple[float, float, float] | None = None
+    opacity: float = Field(0.8, ge=0.0, le=1.0)
 
 
 class ParticleLayer(BaseModel):
@@ -309,7 +311,8 @@ def picture(maps: list, layers: list[ParticleLayer], windows: list[dict], shape,
             gamma: float) -> tuple[np.ndarray, np.ndarray]:
     """``(8-bit picture, linear composite)`` of a frame's maps."""
     from ..particle_layers import (colour_table, compose, draw_markers,  # noqa: PLC0415
-                                   finish, layer_light, optical_depth)
+                                   finish, layer_light, marker_colours, marker_fade,
+                                   optical_depth)
     parts = []
     for m, layer, window in zip(maps, layers, windows):
         if m is None or layer.kind == "markers":
@@ -323,10 +326,15 @@ def picture(maps: list, layers: list[ParticleLayer], windows: list[dict], shape,
         parts.append(part)
     linear = compose(parts, shape)
     rgb = finish(linear, gamma)
-    for m, layer in zip(maps, layers):
+    for m, layer, window in zip(maps, layers, windows):
         if m is not None and layer.kind == "markers" and len(m):
-            rgb = draw_markers(rgb, m, layer.marker.colour, layer.marker.style,
-                               layer.marker.opacity)
+            # By mass through the layer's colour map, unless one colour is set;
+            # the intensity fades them (or brightens the colours above 1).
+            colour = layer.marker.colour or marker_colours(
+                m[:, 3], window["range"] or (1.0, 1.0), colour_table(layer.colormap),
+                layer.hue_foot, layer.intensity)
+            rgb = draw_markers(rgb, m, colour, layer.marker.style,
+                               marker_fade(layer.intensity, layer.marker.opacity))
     return rgb, linear.astype(np.float32)
 
 

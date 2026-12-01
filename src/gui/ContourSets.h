@@ -1,0 +1,284 @@
+#ifndef ContourSets_h
+#define ContourSets_h
+
+// ContourSets.h
+// Which contour sets a window can edit, with no widget and no VTK so that it can
+// be unit-tested (issues #578, #681). The "Contours of" box of the shared
+// contour block (ContourToolBlock) lists them for every viewer:
+//  - image window: every loaded image layer can have a set of its own, besides
+//    the sets of other FITS files; a layer without a set yet is still listed, so
+//    that a set can be started from it. The layers are known by their identity
+//    (the address of their actor), never by their row: rows move when a layer
+//    above is removed or the list is reordered;
+//  - cube window: the 2-D slice, and every 2-D product (a moment map...) a pane
+//    shows or has a set for. Products are known by their product id.
+// A viewer with another kind of source (the PV diagram, a map added to the cube)
+// adds one more Target::Kind and one list builder here; the block and the
+// settings panel do not change.
+
+#include <QString>
+#include <QVector>
+
+#include <algorithm>
+
+namespace visivo::contours {
+
+/// A loaded image layer, as the layer list has it.
+struct LayerInfo
+{
+    const void *key{ nullptr };   ///< the layer's identity (its actor)
+    QString name;
+    bool master{ false };         ///< "This image": its set is the window's own
+};
+
+/// A set of contours that exists, other than the master layer's own.
+struct SetInfo
+{
+    bool fromLayer{ false };           ///< drawn from an image layer, not from a FITS file
+    const void *layerKey{ nullptr };   ///< that layer's identity; null once the layer is gone
+    const void *setKey{ nullptr };     ///< the set's own identity (its ContourLayer)
+    QString label;
+    bool visible{ true };
+};
+
+/// One line of the "Contours of" box.
+struct Target
+{
+    /// Layer / File: image window. Slice / Product: cube window.
+    enum class Kind { Layer, File, Slice, Product };
+    Kind kind{ Kind::Layer };
+    int layerRow{ -1 };        ///< Layer: the layer's row in the layer list
+    int setIndex{ -1 };        ///< into the sets; -1 when the layer has no set yet
+    bool master{ false };      ///< the window's own set (not in the sets): the image, the slice
+    const void *key{ nullptr };   ///< what it stands for: the layer, or the file's set
+    QString id;                ///< Product: the product id (a source known by name, not address)
+    bool hasSet{ false };
+    bool visible{ false };
+    QString label;             ///< what the box shows
+    QString name;              ///< the layer's or file's name alone
+};
+
+/// The index of the set drawn from @p key, or -1.
+inline int setOfLayer(const QVector<SetInfo> &sets, const void *key)
+{
+    if (!key)
+        return -1;
+    for (int i = 0; i < sets.size(); ++i)
+        if (sets.at(i).fromLayer && sets.at(i).layerKey == key)
+            return i;
+    return -1;
+}
+
+/// The lines of the box: every layer in list order (the master as "This image"),
+/// then the sets of files. A set that exists but is hidden says so. The master's
+/// own set exists once it was started (@p masterHasSet); @p masterVisible says
+/// whether it is shown.
+inline QVector<Target> contourTargets(const QVector<LayerInfo> &layers,
+                                      const QVector<SetInfo> &sets, bool masterHasSet,
+                                      bool masterVisible)
+{
+    QVector<Target> out;
+    const auto labelled = [](const QString &name, bool hasSet, bool visible) {
+        return hasSet && !visible ? name + QStringLiteral(" (hidden)") : name;
+    };
+    for (int row = 0; row < layers.size(); ++row) {
+        const LayerInfo &layer = layers.at(row);
+        Target t;
+        t.layerRow = row;
+        t.key = layer.key;
+        t.master = layer.master;
+        t.name = layer.master ? QStringLiteral("This image") : layer.name;
+        if (layer.master) {
+            t.hasSet = masterHasSet;
+            t.visible = masterVisible;
+        } else {
+            t.setIndex = setOfLayer(sets, layer.key);
+            t.hasSet = t.setIndex >= 0;
+            t.visible = t.hasSet && sets.at(t.setIndex).visible;
+        }
+        t.label = labelled(t.name, t.hasSet, t.visible);
+        out.append(t);
+    }
+    for (int i = 0; i < sets.size(); ++i) {
+        if (sets.at(i).fromLayer)
+            continue;
+        Target t;
+        t.kind = Target::Kind::File;
+        t.setIndex = i;
+        t.key = sets.at(i).setKey;
+        t.hasSet = true;
+        t.visible = sets.at(i).visible;
+        t.name = sets.at(i).label;
+        t.label = labelled(t.name, true, t.visible);
+        out.append(t);
+    }
+    return out;
+}
+
+/// The line of the box for layer @p row, or -1.
+inline int targetOfLayerRow(const QVector<Target> &targets, int row)
+{
+    for (int i = 0; i < targets.size(); ++i)
+        if (targets.at(i).kind == Target::Kind::Layer && targets.at(i).layerRow == row)
+            return i;
+    return -1;
+}
+
+/// The sets drawn from a layer that is no longer loaded (@p live holds the
+/// identities of the layers that are), highest index first so that they can be
+/// removed one after the other. The sets of files are never stale.
+inline QVector<int> staleSets(const QVector<SetInfo> &sets, const QVector<const void *> &live)
+{
+    QVector<int> out;
+    for (int i = sets.size() - 1; i >= 0; --i) {
+        const SetInfo &set = sets.at(i);
+        if (set.fromLayer && (!set.layerKey || !live.contains(set.layerKey)))
+            out.append(i);
+    }
+    return out;
+}
+
+/// The line of the box that stands for @p key (a layer or a file's set), or -1.
+inline int targetOfKey(const QVector<Target> &targets, const void *key)
+{
+    if (!key)
+        return -1;
+    for (int i = 0; i < targets.size(); ++i)
+        if (targets.at(i).key == key)
+            return i;
+    return -1;
+}
+
+/// Where the box stands after it was rebuilt: on what it stood on (@p stayAt, -1
+/// when that is gone), else on the layer the layer list has selected, else on
+/// the first line.
+inline int targetToShow(const QVector<Target> &targets, int stayAt, int selectedRow)
+{
+    if (stayAt >= 0 && stayAt < targets.size())
+        return stayAt;
+    if (const int selected = targetOfLayerRow(targets, selectedRow); selected >= 0)
+        return selected;
+    return targets.isEmpty() ? -1 : 0;
+}
+
+// ── Cube window ─────────────────────────────────────────────────────────────
+
+/// A 2-D product the cube window can contour.
+struct ProductInfo
+{
+    QString id;
+    QString name;
+    bool shown{ true };   ///< a pane shows it now (its set is drawn there only then)
+};
+
+/// The set of contours of a product.
+struct ProductSetInfo
+{
+    QString productId;
+    const void *setKey{ nullptr };   ///< the set's own identity (its ContourLayer)
+    bool visible{ true };
+};
+
+/// The index of the set of product @p id, or -1.
+inline int setOfProduct(const QVector<ProductSetInfo> &sets, const QString &id)
+{
+    if (id.isEmpty())
+        return -1;
+    for (int i = 0; i < sets.size(); ++i)
+        if (sets.at(i).productId == id)
+            return i;
+    return -1;
+}
+
+/// The lines of the box of the cube window: the 2-D slice first (when it is on
+/// screen, or has a set), then every product in @p products, a product without
+/// a set yet included. A set whose product no pane shows says so, as does a
+/// hidden one.
+inline QVector<Target> cubeContourTargets(bool sliceListed, bool sliceHasSet, bool sliceVisible,
+                                          const QVector<ProductInfo> &products,
+                                          const QVector<ProductSetInfo> &sets)
+{
+    QVector<Target> out;
+    const auto labelled = [](const QString &name, bool hasSet, bool visible, bool shown) {
+        QString text = name;
+        if (hasSet && !visible)
+            text += QStringLiteral(" (hidden)");
+        else if (hasSet && !shown)
+            text += QStringLiteral(" (not on screen)");
+        return text;
+    };
+    if (sliceListed || sliceHasSet) {
+        Target t;
+        t.kind = Target::Kind::Slice;
+        t.master = true;
+        t.name = QStringLiteral("2D Slice");
+        t.hasSet = sliceHasSet;
+        t.visible = sliceHasSet && sliceVisible;
+        t.label = labelled(t.name, t.hasSet, t.visible, true);
+        out.append(t);
+    }
+    for (const ProductInfo &p : products) {
+        Target t;
+        t.kind = Target::Kind::Product;
+        t.id = p.id;
+        t.name = p.name.isEmpty() ? p.id : p.name;
+        t.setIndex = setOfProduct(sets, p.id);
+        t.hasSet = t.setIndex >= 0;
+        t.key = t.hasSet ? sets.at(t.setIndex).setKey : nullptr;
+        t.visible = t.hasSet && sets.at(t.setIndex).visible;
+        t.label = labelled(t.name, t.hasSet, t.visible, p.shown);
+        out.append(t);
+    }
+    return out;
+}
+
+/// The ids of the sets whose product is gone (@p live holds the ids of the
+/// products that exist).
+inline QVector<QString> staleProductSets(const QVector<ProductSetInfo> &sets,
+                                         const QVector<QString> &live)
+{
+    QVector<QString> out;
+    for (const ProductSetInfo &set : sets)
+        if (!live.contains(set.productId))
+            out.append(set.productId);
+    return out;
+}
+
+/// The line of the box of product @p id, or -1.
+inline int targetOfProduct(const QVector<Target> &targets, const QString &id)
+{
+    if (id.isEmpty())
+        return -1;
+    for (int i = 0; i < targets.size(); ++i)
+        if (targets.at(i).kind == Target::Kind::Product && targets.at(i).id == id)
+            return i;
+    return -1;
+}
+
+/// The line of the box of the cube window that stands for the same source as
+/// @p before (the slice, or the same product), or -1.
+inline int cubeTargetOfSource(const QVector<Target> &targets, const Target &before)
+{
+    if (before.kind == Target::Kind::Product)
+        return targetOfProduct(targets, before.id);
+    for (int i = 0; i < targets.size(); ++i)
+        if (targets.at(i).kind == Target::Kind::Slice && before.kind == Target::Kind::Slice)
+            return i;
+    return -1;
+}
+
+/// Where the cube's box stands after it was rebuilt: on what it stood on
+/// (@p stayAt, -1 when that is gone), else on the product @p preferId (the
+/// active pane's), else on the first line.
+inline int cubeTargetToShow(const QVector<Target> &targets, int stayAt, const QString &preferId)
+{
+    if (stayAt >= 0 && stayAt < targets.size())
+        return stayAt;
+    if (const int at = targetOfProduct(targets, preferId); at >= 0)
+        return at;
+    return targets.isEmpty() ? -1 : 0;
+}
+
+}   // namespace visivo::contours
+
+#endif   // ContourSets_h

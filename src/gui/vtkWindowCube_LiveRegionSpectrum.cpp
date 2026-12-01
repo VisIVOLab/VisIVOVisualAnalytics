@@ -18,6 +18,7 @@
 // LiveRegionSpectra.h and unit-tested.
 
 #include "vtkWindowCube.h"
+#include <QCheckBox>
 #include <QFutureWatcher>
 #include <QProgressDialog>
 #include <QtConcurrent>

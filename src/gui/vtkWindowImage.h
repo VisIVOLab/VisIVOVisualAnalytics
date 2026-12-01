@@ -3,6 +3,7 @@
 
 #include "CatalogueOverlayUtils.h"
 #include "ContourLayer.h"
+#include "ContourSets.h"
 #include "ImageLayerLoadTask.h"
 #include "LinkedCameraSync.h"
 #include "ProductRegistry.h"   // ReplayStep
@@ -77,7 +78,10 @@ class vtkCoordinate;
 class vtkActor2D;
 class vtkInteractorObserver;
 class QComboBox;
+class QPushButton;
+class vtkTransform;
 class ContourSettingsPanel;
+class ContourToolBlock;
 class QLineEdit;
 class QSpinBox;
 class vtkFlyingEdges2D;
@@ -548,9 +552,12 @@ private:
     bool                     m_contourBoundsUserSet{ false };
     void setupContourPipeline();
     void setContoursVisible(bool vis);
-    /// The layer the contour panel edits: the image's own, or the external one
-    /// picked in the panel's "Contours of" box.
+    /// The layer the contour panel edits: the image's own, or the set of another
+    /// layer or file picked in the panel's "Contours of" box. Null when that is a
+    /// layer that has no set yet.
     ContourLayer *editedContourLayer();
+    /// The line of the "Contours of" box that is picked, or null.
+    const visivo::contours::Target *editedContourTarget() const;
     /// The image's own contour layer, made on first use.
     ContourLayer *ownContourLayer();
     /// The pixels a contour layer draws: the master image's or an external file's.
@@ -572,9 +579,10 @@ private:
     /// Built once, parked hidden, mounted in the Inspector's Parameters tab for
     /// as long as the contour tool is on.
     QPointer<QWidget> m_contourSettingsBlock;
-    QPointer<ContourSettingsPanel> m_contourPanel;
-    QPointer<QComboBox> m_contourTarget;
-    QPointer<QWidget> m_contourTargetRow;
+    /// The same widget as the cube window's (ContourToolBlock): the "Contours
+    /// of" box (what it lists is in ContourSets.h) and the settings panel.
+    QPointer<ContourToolBlock> m_contourBlock;
+    QPointer<ContourSettingsPanel> m_contourPanel;   ///< m_contourBlock's panel
     /// Same for the polarisation-vector overlay: grid step, SNR threshold and
     /// length scale, shown while the vectors are on.
     QWidget *buildPolVectorSettingsBlock();
@@ -590,11 +598,15 @@ private:
     void claimToolSettings(const QString &toolName, QWidget *settings);
     void releaseToolSettings(const QString &toolName);
     void refreshToolSettingsPanel(bool reveal);
-    QPointer<QCheckBox> m_contourShowCheck;
 
-    // External FITS contour layers
+    // The contour sets other than the image's own: those of other FITS files and
+    // those of the other image layers (#578).
     struct ExternalContourLayer {
         QString label;
+        /// The layer the set is drawn from; null for a FITS file. A weak pointer
+        /// because the layer's actor is what tells that it was removed.
+        vtkWeakPointer<vtkImageSlice> source;
+        bool fromLayer{ false };   ///< a layer's set (source says which layer)
         std::shared_ptr<ContourLayer> layer;
         vtkSmartPointer<vtkImageData> data;   ///< kept: the layer's input, and its noise
         QString note;                         ///< why its levels are not the usual ones
@@ -607,8 +619,33 @@ private:
     /// Draws the contours of a layer already aligned to the master (issue #500),
     /// with the levels and style of the contour panel (3, 5, 10, 20 sigma to start).
     void applyExternalContours(const QString &label, const ImageLayerLoadResult &result);
-    /// Rebuild the panel's "Contours of" box from the layers there are.
-    void refreshContourTargets();
+    /// Rebuild the panel's "Contours of" box from the layers and sets there are,
+    /// dropping the sets of layers that were removed. It stays on what it stood
+    /// on, so that it does not jump while the panel is being used.
+    void refreshContourTargets(bool standOnImage = false);
+    /// The sets as ContourSets.h sees them, and taking away those of layers that
+    /// are gone.
+    QVector<visivo::contours::SetInfo> contourSetInfos() const;
+    void dropStaleContourSets();
+    /// Show the picked set's settings in the panel, enable what applies to it.
+    void showEditedContourSet();
+    /// The box follows the layer list: stand on the selected layer's line.
+    void followLayerForContours();
+    /// "Show contours": the picked set on or off. A layer that has no set yet
+    /// gets one, with the usual starting levels.
+    void setEditedContoursShown(bool on);
+    /// Delete the picked set alone (the image's own is reset).
+    void deleteEditedContourSet();
+    /// Start the contours of layer @p row, shown over the others.
+    void addLayerContours(int row);
+    /// The contour layer of what @p data is, placed as the layer is on screen.
+    std::shared_ptr<ContourLayer> makePlacedContourLayer(vtkImageData *data,
+                                                         vtkTransform *transform,
+                                                         visivo::contours::Settings *settings,
+                                                         QString *note, QString *problem);
+    /// Take off the Parameters tab what is left of the contour tool once no set
+    /// is on.
+    void releaseContourToolIfIdle();
     void clearAllContours();
     RegionMode regionMode{ RegionMode::None };
     bool useSexagesimalWcsFormat{ false };
@@ -867,6 +904,11 @@ private:
     /// @p at is where the click was, in world pixels: a line gets and loses vertices there.
     void showRegionContextMenu(int id, const visivo::regions::Vec2 &at = { 0.0, 0.0 });
     void openRegionProperties(int id = -1);
+    /// The Region Properties dialog, made when first asked for.
+    RegionPropertiesDialog *ensureRegionPropertiesDialog();
+    /// The style of these regions together (#583): the Properties dialog in its
+    /// multi-selection form; one region opens its ordinary Properties.
+    void openRegionStyles(const std::vector<int> &ids);
     void deleteSelectedRegion();
     /// A ruler or angle measurement is on the image: Delete takes it when no region is selected.
     bool measurementDeletable() const;

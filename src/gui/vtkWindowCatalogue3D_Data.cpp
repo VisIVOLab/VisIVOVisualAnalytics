@@ -296,7 +296,8 @@ visivo::cosmology::Model vtkWindowCatalogue3D::selectedCosmology() const
 
 bool vtkWindowCatalogue3D::serverDrawsPositions() const
 {
-    return this->m_remoteView || this->geometryMode == GeometryMode::Raytraced;
+    return this->m_remoteView || this->geometryMode == GeometryMode::Raytraced
+            || this->geometryMode == GeometryMode::Components;
 }
 
 void vtkWindowCatalogue3D::dropCustomCosmologyForServerView(const QString &view)
