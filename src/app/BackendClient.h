@@ -3282,6 +3282,12 @@ public:
      *  (RenderTaskHandle). */
     BackendTaskCreateResult createRenderTask(const QString &taskPath,
                                              const QJsonObject &request) const;
+    /** GET /v1/particle_render/{id}/frames/{index} — one frame of a finished
+     *  ray-traced render, as the PNG the backend graded (a cube's too).
+     *  Blocking: from a worker. @p abort, when set, drops the request at once.
+     *  Empty with @p error set when it could not be read. */
+    QByteArray fetchRenderFrame(const QString &taskId, int index, QString &error,
+                                const std::atomic_bool *abort = nullptr) const;
     /** DELETE /v1/particle_render/{id} — stop a ray-traced render if it still
      *  runs and remove its frames; any render task, a cube's too. Bounded as
      *  cancelTask (@p timeoutMs, 0: 15 s). */

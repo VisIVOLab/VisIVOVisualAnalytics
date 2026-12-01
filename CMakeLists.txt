@@ -564,6 +564,14 @@ set(PROJECT_SOURCES
         src/gui/MovieExporter.h
         src/gui/MovieSizeChooser.cpp
         src/gui/MovieSizeChooser.h
+        src/gui/CameraPath.h
+        src/gui/FrameStamp.h
+        src/gui/ObjectTrack.h
+        src/gui/SimulationMovieDialog.cpp
+        src/gui/SimulationMovieDialog.h
+        src/gui/SnapshotMovie.cpp
+        src/gui/SnapshotMovie.h
+        src/gui/SnapshotMoviePlan.h
         src/gui/SaveViewDialog.cpp
         src/gui/SaveViewDialog.h
         src/gui/PublicationFigureDialog.cpp

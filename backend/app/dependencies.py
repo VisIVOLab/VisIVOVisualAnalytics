@@ -6,6 +6,7 @@ import hashlib
 import functools
 import logging
 import math as _math
+import operator
 import os
 import stat as stat_module
 import struct
@@ -579,7 +580,7 @@ __all__ = [
     "_HEALPY_AVAILABLE",
     "_RA_CANDIDATES", "_DEC_CANDIDATES",
     "_default_worker_count", "_pool_initializer", "_error",
-    "_apply_tabular_query", "sample_step", "_random_sample_rows",
+    "_apply_tabular_query", "_number_mask", "_number_isin", "sample_step", "_random_sample_rows",
     "data_roots", "hide_hidden_entries", "_normalize_path", "_parse_vbt_header", "_is_fits", "_has_fits_name",
     "_is_supported_dataset",
     "_normalize_catalogue_field", "_catalogue_field_type",
@@ -694,23 +695,12 @@ def _apply_tabular_query(
         if f.op in _NUMERIC_OPS:
             if is_numeric:
                 try:
-                    num_val = float(f.value)
+                    keep = _number_mask(col, f.op, f.value)
                 except ValueError:
                     raise ValueError(
                         f"Cannot convert {f.value!r} to number for field {f.field!r}"
                     )
-                if f.op == "=":
-                    df = df[col == num_val]
-                elif f.op == "!=":
-                    df = df[col != num_val]
-                elif f.op == ">":
-                    df = df[col > num_val]
-                elif f.op == ">=":
-                    df = df[col >= num_val]
-                elif f.op == "<":
-                    df = df[col < num_val]
-                elif f.op == "<=":
-                    df = df[col <= num_val]
+                df = df[keep]
             else:
                 s = col.astype(str)
                 if f.op == "=":
@@ -731,8 +721,7 @@ def _apply_tabular_query(
             raw_vals = [v.strip() for v in f.value.split(",")]
             if is_numeric:
                 try:
-                    num_vals = [float(v) for v in raw_vals]
-                    df = df[col.isin(num_vals)]
+                    df = df[_number_isin(col, raw_vals)]
                 except ValueError:
                     df = df[col.astype(str).isin(raw_vals)]
             else:
@@ -837,6 +826,90 @@ def _take_rows(df, rows):
     return pd.DataFrame(columns, index=index)
 
 
+def _whole_number(text):
+    """The integer a filter value states, or None when it is not a whole number
+    ('2.0' and '1e3' are; 'nan', 'inf' and '2.5' are not)."""
+    text = str(text).strip()
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    # Exact, not through a float: '9007199254740993.0' is that integer, and
+    # '9007199254740992.5' is not a whole number at all.
+    from decimal import Decimal, InvalidOperation  # noqa: PLC0415
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise ValueError(f"not a number: {text!r}") from None
+    if value.is_finite() and value == value.to_integral_value():
+        return int(value)
+    return None
+
+
+def _is_integer_column(col) -> bool:
+    return isinstance(col.dtype, np.dtype) and np.issubdtype(col.dtype, np.integer)
+
+
+_COMPARE = {"=": operator.eq, "!=": operator.ne, ">": operator.gt, ">=": operator.ge,
+            "<": operator.lt, "<=": operator.le}
+
+
+def _number_mask(col, op, text):
+    """Rows of ``col`` (a Series or array) for which ``col <op> text`` holds.
+    An integer column is compared with integers, never through a float64: past
+    2**53 the IDs of a large run merge there, and a most-bound-particle lookup
+    returns another object's row. A whole number outside the column's range is
+    decided by its side of the range (it equals nothing, and is above or below
+    every value), so no rounding can make it match. Raises ValueError for a
+    value that is not a number."""
+    if _is_integer_column(col):
+        whole = _whole_number(text)
+        if whole is not None:
+            info = np.iinfo(col.dtype)
+            arr = np.asarray(col)
+            if info.min <= whole <= info.max:
+                return _COMPARE[op](arr, col.dtype.type(whole))
+            above = whole > info.max   # the value is beyond every value of the column
+            # column <op> value, where the value is above (below) all of them.
+            result = {"=": False, "!=": True, ">": not above, ">=": not above,
+                      "<": above, "<=": above}[op]
+            return np.full(arr.shape, result, dtype=bool)
+        # A finite value between two integers: no row equals it, and the
+        # order is the integer next to it, so no float rounds it onto an ID.
+        from decimal import Decimal, InvalidOperation  # noqa: PLC0415
+        import math  # noqa: PLC0415
+        try:
+            exact = Decimal(str(text).strip())
+        except InvalidOperation:
+            raise ValueError(f"not a number: {text!r}") from None
+        if exact.is_finite():
+            arr = np.asarray(col)
+            if op in ("=", "!="):
+                return np.full(arr.shape, op == "!=", dtype=bool)
+            bound = math.floor(exact) if op in ("<", "<=") else math.ceil(exact)
+            # col < 2.5 is col <= 2, col > 2.5 is col >= 3 (and the same for <=, >=).
+            return _number_mask(col, "<=" if op in ("<", "<=") else ">=", str(bound))
+    return _COMPARE[op](col, float(text))
+
+
+def _number_isin(col, texts):
+    """Rows of ``col`` equal to one of the numbers in ``texts``. An integer
+    column keeps the values it can hold, as integers of its own dtype (a mixed
+    list would otherwise make NumPy compare everything as float64); a value no
+    entry could equal (negative for an unsigned column, out of range, not whole)
+    is dropped. Raises ValueError when a value is not a number."""
+    if _is_integer_column(col):
+        info = np.iinfo(col.dtype)
+        kept = []
+        for text in texts:
+            whole = _whole_number(text)
+            if whole is not None and info.min <= whole <= info.max:
+                kept.append(whole)
+        return np.isin(np.asarray(col), np.array(kept, dtype=col.dtype))
+    return col.isin([float(t) for t in texts]) if hasattr(col, "isin") else \
+        np.isin(col, [float(t) for t in texts])
+
+
 def _numeric_filter_page(df, filters, sort, limit, offset, numeric_ops, *,
                          even_sample: bool = False, phase: int = 0,
                          random_sample: bool = False, mask: np.ndarray | None = None):
@@ -852,12 +925,9 @@ def _numeric_filter_page(df, filters, sort, limit, offset, numeric_ops, *,
         if not pd.api.types.is_numeric_dtype(col):
             return None
         try:
-            value = float(f.value)
+            cut = _number_mask(col.to_numpy(copy=False), f.op, f.value)
         except ValueError:
             return None   # the general path says why
-        arr = col.to_numpy(copy=False)
-        cut = {"=": arr == value, "!=": arr != value, ">": arr > value,
-               ">=": arr >= value, "<": arr < value, "<=": arr <= value}[f.op]
         mask = cut if mask is None else (mask & cut)
     if mask is None:
         total = len(df)
