@@ -49,6 +49,8 @@ class ImageLayerImportService;
 class QMessageBox;
 class LayerListModel;
 class LUTCustomizerDialog;
+class LUTCustomizerWidget;
+class LutPanelDock;
 class ProfileWidget;
 class CatalogueTableModel;
 class QAction;
@@ -182,6 +184,11 @@ public:
 private slots:
     void showLUTCustomizer();
     void updateLUTCustomizer();
+    /// The colour map editor as a panel under the view (vtkWindowImage_LutPanel.cpp).
+    void setupLutPanel();
+    void bindLutPanel();
+    /// The stretch the editor (dialog or panel) just applied: keep it on the layer.
+    void applyLutEditorEdit(LUTCustomizerWidget *editor);
 
     /// File -> Add New Layer: pick a FITS from the BACKEND's filesystem (the name
     /// said "local" back when that was the same thing) and add it as a layer.
@@ -331,6 +338,7 @@ private:
     bool userAdjustedDisplayState{ false };
     int remoteLoadGeneration{ 0 };
     QPointer<LUTCustomizerDialog> lutCustomizer;
+    QPointer<LutPanelDock> m_lutPanel;
     QPointer<ProfileWidget> profileWidget;
     QPointer<ToolResultDialog> m_regionResultDialog;
     int m_regionDialogGeneration{ 0 };

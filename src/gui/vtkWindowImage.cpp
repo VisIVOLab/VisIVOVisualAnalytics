@@ -1865,6 +1865,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     // action (created above) is available.
     if (this->m_workspaceChrome) {
         this->setupInspector();
+        this->setupLutPanel();
         this->m_workspaceChrome->start();
     }
 

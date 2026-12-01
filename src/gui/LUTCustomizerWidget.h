@@ -1,0 +1,97 @@
+#ifndef LUTCustomizerWidget_h
+#define LUTCustomizerWidget_h
+
+#include <vtkSmartPointer.h>
+
+#include <QWidget>
+
+#include "LutScale.h"
+
+class QAbstractButton;
+class QCPAbstractItem;
+class QCPItemStraightLine;
+class QDoubleSpinBox;
+class QLabel;
+class vtkImageData;
+class vtkLookupTable;
+
+QT_BEGIN_NAMESPACE
+namespace Ui {
+class LUTCustomizerWidget;
+}
+QT_END_NAMESPACE
+
+// The colour map editor: histogram with the Min / Max lines, the colour map, the
+// scale (Linear / Log / Sqrt / Square / Power) and its exponent. ONE editor,
+// hosted two ways: LUTCustomizerDialog (the floating window) and the colour map
+// panel under a viewer. A host binds it to a layer with init() and rebinds it
+// when the selected layer changes.
+class LUTCustomizerWidget : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit LUTCustomizerWidget(QWidget *parent = nullptr);
+    ~LUTCustomizerWidget() override;
+
+    void init(vtkImageData *dataset, vtkLookupTable *lut);
+    // Variant that seeds the colour-scale mode + gamma from the owning layer so
+    // the editor reopens showing the stretch currently applied.
+    void init(vtkImageData *dataset, vtkLookupTable *lut, LutScale::Mode mode, double gamma);
+
+    LutScale::Mode scaleMode() const { return m_scaleMode; }
+    double scaleGamma() const { return m_gamma; }
+
+    // The shape the colour map panel gives it, set once right after
+    // construction: the layer is edited as the controls change (no Apply), the
+    // plot sits beside the controls (a panel under a view is wide and short,
+    // the floating window narrow and tall), and an "Open in window" button.
+    void setPanelMode();
+    bool liveApply() const { return m_live; }
+
+signals:
+    void lutUpdated();
+    // The Close button was pressed; the host decides what closing means.
+    void closeRequested();
+    // "Open in window" in the panel: the host swaps the panel for the dialog.
+    void popOutRequested();
+
+private slots:
+    void resetMin();
+    void resetMax();
+
+    void selectReferenceLine(QCPAbstractItem *item);
+    void moveReferenceLine(QMouseEvent *event);
+    void deselectReferenceLine();
+    void updateReferenceLines();
+
+    void updateLut();
+    void buttonClicked(QAbstractButton *btn);
+    void changeAxisScaling(bool logarithmic);
+    void changeScaleMode(int index);
+
+private:
+    Ui::LUTCustomizerWidget *ui;
+    QCPItemStraightLine *refLineMin;
+    QCPItemStraightLine *refLineMax;
+    QCPItemStraightLine *selectedLine;
+    QDoubleSpinBox *gammaSpin = nullptr;
+    QLabel *gammaLabel = nullptr;
+    QLabel *m_hint = nullptr;
+
+    vtkSmartPointer<vtkImageData> dataset;
+    vtkSmartPointer<vtkLookupTable> lut;
+    double datasetRange[2];
+    LutScale::Mode m_scaleMode = LutScale::Mode::Linear;
+    double m_gamma = 2.0;
+    bool m_live = false;
+    bool m_initialising = false;   ///< init() is filling the controls: not an edit
+    bool m_lineDragged = false;    ///< a Min/Max line moved since the last release
+
+    void setLiveApply();
+    void setWideLayout();
+    void setupPlot();
+    void plotHistogram();
+};
+
+#endif
