@@ -12,6 +12,7 @@
 #include "ChannelOverlay.h"
 #include "InspectorPanel.h"
 #include "PhysicalUnitsControl.h"
+#include "RemoteLevels.h"
 #include "app/BackendClient.h"
 
 #include <QComboBox>
@@ -21,6 +22,8 @@
 #include <QMenu>
 #include <QSignalBlocker>
 #include <QStatusBar>
+
+#include <vtkLookupTable.h>
 
 #include <algorithm>
 #include <cmath>
@@ -234,10 +237,11 @@ void vtkWindowCube::reloadForDisplayUnits()
     if (this->remoteDatasetId.isEmpty())
         return;
     // Every data route now answers in the units asked for.
-    BackendClient::setDisplayValueScale(
-            this->remoteDatasetId,
-            visivo::units::columnScale(m_physicalUnits, visivo::units::valueColumn(),
-                                       m_showPhysical));
+    const double oldScale = BackendClient::displayValueScale(this->remoteDatasetId);
+    const double newScale = visivo::units::columnScale(
+            m_physicalUnits, visivo::units::valueColumn(), m_showPhysical);
+    BackendClient::setDisplayValueScale(this->remoteDatasetId, newScale);
+    this->rescaleVolumeForDisplayUnits(oldScale, newScale);
     this->remoteSliceCache.clear();
     this->hideSliceDetail();
     this->syncSliceAxisUi();
@@ -254,6 +258,42 @@ void vtkWindowCube::reloadForDisplayUnits()
     this->m_fullCubeStats = BackendCubeStatsResult{};
     this->fetchCubeStatsAsync();
     this->fieldsFollowUnits();
+}
+
+void vtkWindowCube::rescaleVolumeForDisplayUnits(double oldScale, double newScale)
+{
+    namespace vf = visivo::fields;
+    // The same conversion the fields added to the view use (fieldsFollowUnits):
+    // a limit keeps its physical value. A factor that cannot be applied leaves
+    // everything as it was.
+    const auto range = vf::rescaleRange(this->currentCubeVisibleRange[0],
+                                        this->currentCubeVisibleRange[1], oldScale, newScale);
+    const auto bounds = vf::rescaleRange(double(this->lowerBound), double(this->upperBound),
+                                         oldScale, newScale);
+    // A view drawn on the backend works in the file's own units (its threshold
+    // and range come from the session), which the switch does not change.
+    const bool onBackend = this->m_effectiveRenderMode == RenderMode::Remote
+            || this->m_remoteSwitchInProgress;
+    if (oldScale == newScale || !range || !bounds || onBackend) {
+        this->refreshVolumeColorbar();   // the unit in its title may still have changed
+        return;
+    }
+    // The preview that comes next sets all of these from its own data; until it
+    // arrives the colour bar and the threshold must not keep the old unit's numbers.
+    this->currentCubeVisibleRange = { range->first, range->second };
+    this->lowerBound = static_cast<float>(bounds->first);
+    this->upperBound = static_cast<float>(bounds->second);
+    const double *table = this->lutVolume->GetTableRange();
+    if (table[1] > table[0]) {
+        if (const auto t = vf::rescaleRange(table[0], table[1], oldScale, newScale))
+            LutScale::setRange(this->lutVolume, this->m_volumeScaleMode, t->first, t->second);
+    }
+    if (const auto threshold =
+                vf::rescaleLimit(ui->lineThreshold->text().toDouble(), oldScale, newScale)) {
+        const QSignalBlocker blockLine(ui->lineThreshold);
+        ui->lineThreshold->setText(visivo::thresholdText(static_cast<float>(*threshold)));
+    }
+    this->refreshVolumeColorbar();
 }
 
 void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)

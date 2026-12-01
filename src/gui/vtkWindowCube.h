@@ -3576,6 +3576,11 @@ protected:
     /// Ask the backend again for everything shown in the units now in force
     /// (preview, slices): the values the data routes return change with them.
     void reloadForDisplayUnits();
+    /// What the 3-D view holds in the units shown before the switch (its threshold,
+    /// the span it is drawn over, the Min..Max of the colour bar) becomes the same
+    /// values in the new ones, so the bar and the threshold follow the switch at
+    /// once instead of waiting for the new preview.
+    void rescaleVolumeForDisplayUnits(double oldScale, double newScale);
     /// The launch of the preview fetch, as the constructor starts it.
     void startRemotePreviewLoad();
 

@@ -133,7 +133,8 @@ and *Set Units…*). They are there even when the run gives no units: *Physical*
 is then greyed out, its tooltip says that no `definitions.h` was found, and
 *Units…* is how to give them.
 
-- *Physical* switches between physical and code units. The colour bars, slice
+- *Physical* switches between physical and code units. The colour bars (the 3-D
+  bar's range and its threshold caption too), slice
   and probe values, statistics, histogram, isosurface and threshold levels, the
   axes of the 2-D view and the time all follow; the data in the file do not
   change.
