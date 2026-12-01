@@ -1395,6 +1395,10 @@ void vtkWindowCube::updateRenderModeBadges()
 {
     const bool remote = (this->m_effectiveRenderMode == RenderMode::Remote);
     this->updateDataStatePanel();   // its badge names where the view is drawn
+    // The colour bar names the unit of the view on screen: the file's on the
+    // backend, the one shown here (issue #582).
+    if (!m_brightnessChoice.isEmpty())
+        this->refreshVolumeColorbar();
     // A refined box is drawn here only (issue #321): a switch to the
     // backend's view ends it, and the action says why it is unavailable.
     this->updateRefineBoxAction();

@@ -44,4 +44,5 @@ private slots:
     void aMaskedMomentMapFallsBackToLogLevels();
     void aSimulationFieldFallsBackToLogLevels();
     void theLevelsInUseAreDescribed();
+    void rescalingKeepsEveryLevelsPhysicalValue();
 };

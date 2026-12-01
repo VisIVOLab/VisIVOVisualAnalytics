@@ -36,6 +36,7 @@
 #include <vtkImageData.h>
 
 #include <algorithm>
+#include <memory>
 #include <cmath>
 #include <array>
 #include <utility>
@@ -92,6 +93,11 @@ bool MomentMapController::isBusy() const
     return m_busy;
 }
 
+double MomentMapController::displayScale() const
+{
+    return BackendClient::displayValueScale(m_datasetId);
+}
+
 void MomentMapController::startComputation(int defaultOrder)
 {
     if (m_busy) {
@@ -110,7 +116,9 @@ void MomentMapController::startComputation(int defaultOrder)
         if (saved.contains(u"channelEnd"_s))    config.channelEnd    = saved.value(u"channelEnd"_s).toInt();
         if (saved.contains(u"maskEnabled"_s))   config.maskEnabled   = saved.value(u"maskEnabled"_s).toBool();
         if (saved.contains(u"thresholdAuto"_s)) config.thresholdAuto = saved.value(u"thresholdAuto"_s).toBool();
-        if (saved.contains(u"thresholdValue"_s)) config.thresholdValue = saved.value(u"thresholdValue"_s).toDouble();
+        // Stored in the file's unit, shown in the unit the window shows (#582).
+        if (saved.contains(u"thresholdValue"_s))
+            config.thresholdValue = saved.value(u"thresholdValue"_s).toDouble() * this->displayScale();
     }
     // Clamp restored channels to the current cube depth (defensive against a
     // corrupted/hand-edited settings file).
@@ -150,7 +158,7 @@ void MomentMapController::startComputationHeadless(Config config)
     AnalysisParamStore().save(m_filepath, u"moment"_s, {
             { u"channelStart"_s, config.channelStart }, { u"channelEnd"_s, config.channelEnd },
             { u"maskEnabled"_s, config.maskEnabled }, { u"thresholdAuto"_s, config.thresholdAuto },
-            { u"thresholdValue"_s, config.thresholdValue } });
+            { u"thresholdValue"_s, config.thresholdValue / this->displayScale() } });
     this->dispatch(config);
 }
 
@@ -479,7 +487,10 @@ void MomentMapController::openMomentDialog(int defaultOrder, Config config,
     QCheckBox *noiseCheck = nullptr;
     // Snapshot: a re-estimate while this window is open must not pair this
     // threshold with another region's description.
-    const double noiseThreshold = 3.0 * m_noiseSigma;
+    // Shared with the window's handlers: a change of the brightness unit shown
+    // while it is open converts it (issue #582).
+    const auto noiseThr = std::make_shared<double>(3.0 * m_noiseSigma);
+    const double noiseThreshold = *noiseThr;
     const QString noiseWhere = m_noiseWhere;
     if (m_noiseSigma > 0.0) {
         noiseCheck = new QCheckBox(
@@ -514,10 +525,10 @@ void MomentMapController::openMomentDialog(int defaultOrder, Config config,
                      [updateThresholdEnabled](bool) { updateThresholdEnabled(); });
     if (noiseCheck)
         QObject::connect(noiseCheck, &QCheckBox::toggled, dlg,
-                         [updateThresholdEnabled, autoCheck, thresholdSpin, noiseThreshold](bool on) {
+                         [updateThresholdEnabled, autoCheck, thresholdSpin, noiseThr](bool on) {
                              if (on) {
                                  autoCheck->setChecked(false);
-                                 thresholdSpin->setValue(noiseThreshold);
+                                 thresholdSpin->setValue(*noiseThr);
                              }
                              updateThresholdEnabled();
                          });
@@ -542,6 +553,30 @@ void MomentMapController::openMomentDialog(int defaultOrder, Config config,
     maskForm->addRow(QString(),           autoCheck);
     maskForm->addRow(u"Mask threshold"_s, thresholdSpin);
     maskForm->addRow(QString(),           maskHintLabel);
+
+    // A change of the brightness unit shown, while this window is open: what it
+    // holds keeps its physical value, so Compute does not send 1 mJy for 1 Jy.
+    {
+        const QPointer<QDoubleSpinBox> spin(thresholdSpin);
+        const QPointer<QCheckBox> noiseBox(noiseCheck);
+        m_rescaleDialog = [spin, noiseBox, noiseThr](double factor) {
+            *noiseThr *= factor;
+            if (spin) {
+                // Decimals first, for the number it becomes: 0.1 uJy shown in Jy
+                // is 1e-7, which six decimals would round to zero.
+                const double converted = spin->value() * factor;
+                for (const double v : { converted, *noiseThr }) {
+                    if (v != 0.0 && std::isfinite(v))
+                        spin->setDecimals(std::max(spin->decimals(), std::clamp(
+                                static_cast<int>(std::ceil(-std::log10(std::abs(v)))) + 4, 6, 15)));
+                }
+                spin->setValue(converted);
+            }
+            if (noiseBox)
+                noiseBox->setText(u"3σ of the noise estimate (%1)"_s.arg(*noiseThr, 0, 'g', 4));
+        };
+        QObject::connect(dlg, &QObject::destroyed, this, [this]() { m_rescaleDialog = nullptr; });
+    }
 
     // ── FOOTER: combined NaN/blanking + source-scope info ──────────────────
     // The old two-row form was visually noisy for two static facts. One
@@ -572,7 +607,7 @@ void MomentMapController::openMomentDialog(int defaultOrder, Config config,
     QObject::connect(closeBtn, &QPushButton::clicked, dlg, &QDialog::close);
     QObject::connect(okBtn, &QPushButton::clicked, this,
                      [this, dlg, config, momentCombo, channelStartSpin, channelEndSpin,
-                      maskCheck, autoCheck, thresholdSpin, noiseCheck, noiseThreshold,
+                      maskCheck, autoCheck, thresholdSpin, noiseCheck, noiseThr,
                       noiseWhere]() mutable {
         if (m_busy)
             return;   // the sheet is not modal: one run at a time
@@ -591,7 +626,7 @@ void MomentMapController::openMomentDialog(int defaultOrder, Config config,
         config.thresholdValue = thresholdSpin->value();
         const bool fromNoise = noiseCheck && noiseCheck->isChecked() && config.maskEnabled;
         if (fromNoise)
-            config.thresholdValue = noiseThreshold;   // exact, not the box's rounding
+            config.thresholdValue = *noiseThr;   // exact, not the box's rounding
         config.thresholdSource = fromNoise
                 ? u"3σ of the noise estimate, %1"_s.arg(noiseWhere)
                 : QString();
@@ -602,7 +637,7 @@ void MomentMapController::openMomentDialog(int defaultOrder, Config config,
                 { u"channelEnd"_s, config.channelEnd },
                 { u"maskEnabled"_s, config.maskEnabled },
                 { u"thresholdAuto"_s, config.thresholdAuto },
-                { u"thresholdValue"_s, config.thresholdValue } });
+                { u"thresholdValue"_s, config.thresholdValue / this->displayScale() } });
 
         emit this->computationStarted(config);
         this->dispatch(config);

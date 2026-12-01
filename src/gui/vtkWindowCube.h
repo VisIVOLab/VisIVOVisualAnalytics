@@ -3218,12 +3218,19 @@ protected:
         bool tableActive{ false };
         QVector<double> values;                         ///< one per channel
         QString unit, ctype, frameName, note;
+        /// The unit the axis is shown in (issue #582): native, or m/s, km/s, Hz,
+        /// kHz, MHz, GHz. `shownUnit` is the unit the last answer was in (also
+        /// for the file's own axis), `unitOptions` what the axis can be shown in.
+        QString displayUnit{ QStringLiteral("native") };
+        QString shownUnit;
+        QStringList unitOptions;
         QString nativeFrame;                            ///< the file's SPECSYS
         /// The choice last ASKED for: a second pick before the first answer
         /// builds on it, and only the latest request's answer is applied.
         QString askedQuantity{ QStringLiteral("native") };
         QString askedFrame{ QStringLiteral("native") };
         double askedRestFreqHz{ 0.0 };
+        QString askedUnit{ QStringLiteral("native") };
         quint64 requestSeq{ 0 };
     };
     SpectralAxisChoice m_spectralAxis;
@@ -3233,7 +3240,15 @@ protected:
     QPointer<QMenu> m_menuSpectralAxis;
     void setupSpectralAxisMenu();
     void requestSpectralAxis(const QString &quantity, const QString &frame, double restFreqHz,
-                             bool quiet = false);
+                             const QString &unit, bool quiet = false);
+    /// The Unit submenu of Spectral Axis: what the axis answered it can be shown in.
+    QPointer<QMenu> m_menuSpectralUnit;
+    void rebuildSpectralUnitMenu();
+    /// The spectral axis is shown in @p newUnit instead of @p oldUnit (issue #582):
+    /// the PV's typed limits (m_pvRangeFrom/To, values of the axis) are converted
+    /// when the units measure the same thing, cleared when they do not (velocity
+    /// to frequency), and the diagram recomputed over the same part of the band.
+    void convertPvRangeForUnit(const QString &oldUnit, const QString &newUnit);
     void applySpectralAxisChange();
     bool remoteHasWcsAxis(int axis) const;
     double remoteVoxelToWcs(int axis, double voxelIndex, bool *ok = nullptr) const;
@@ -3759,6 +3774,29 @@ protected:
     /// View > Units (simulation volumes): the same two controls as the
     /// Inspector's units row, where a user looks first.
     QPointer<QMenu> m_menuUnits;
+
+    // ── The brightness unit shown (issue #582; vtkWindowCube_DisplayUnits.cpp) ──
+    /// What the file's BUNIT can be shown in, from the backend (astropy).
+    visivo::units::BrightnessOffers m_brightnessOffers;
+    QString m_brightnessChoice;       ///< the unit shown, as offered; empty: the file's own
+    double m_brightnessScale{ 1.0 };  ///< file value × this = value shown
+    QPointer<QComboBox> m_brightnessCombo;
+    void addBrightnessInspectorRows(InspectorPanel *panel);
+    void requestBrightnessOffers();
+    void rebuildBrightnessControls();
+    void setBrightnessDisplayUnit(const QString &unit);
+    /// Rescale what the user fixed (colour range, contours, threshold) by
+    /// @p factor and read the data again in the unit now shown.
+    void reloadForBrightnessUnit(double factor);
+    /// The BUNIT spelling of the unit shown, empty for the file's own: what a
+    /// product or an export is asked to come out in.
+    QString brightnessDisplayUnit() const;
+    /// The noise estimate (shown in the display unit) in the file's own unit: the
+    /// Kinematic Lasso and the fit work on the file's values.
+    double noiseSigmaInFileUnits() const
+    {
+        return m_noiseSigma / BackendClient::displayValueScale(this->remoteDatasetId);
+    }
     QPointer<QAction> m_actPhysicalUnits;
     QPointer<QAction> m_actSetUnits;
     QPointer<QLabel> m_simTimeLabel;

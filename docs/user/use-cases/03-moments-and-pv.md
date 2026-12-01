@@ -136,6 +136,12 @@ quantity and frame. A moment or PV saved as FITS states the quantity
 PV of an optical velocity is resampled to a linear axis, and its `HISTORY`
 says so. The channel range stays in channel numbers.
 
+The unit follows too (*WCS ▸ Spectral Axis ▸ Unit*, m/s or km/s): a cube
+written in m/s and one written in km/s give the same moment 1 in km/s once
+both are shown in km/s. With *Show as* set to mJy/beam, moment 0 is in
+mJy/beam km/s, and a saved moment or PV carries that `BUNIT`. See
+[Display units](../reference/cube-viewer.md#display-units).
+
 The threshold mask keeps noise pixels out of M1 and M2, where they would
 give velocities far outside the band. VisIVO Visual Analytics also blanks any
 M1 value outside the cube's velocity range, even without a mask.
