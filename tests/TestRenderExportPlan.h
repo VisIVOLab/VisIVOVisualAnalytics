@@ -15,6 +15,7 @@ private slots:
     void tooLargeASizeIsRefusedWithAReason();
     void theTileScaleCoversTheSize();
     void aNameWithoutOrWithAnotherSuffixGetsTheFormats();
+    void anExtensionIsAddedOnceWhateverItsCase();
     void theSuggestedNameIsSafeForAFileSystem();
 };
 

@@ -32,7 +32,7 @@ backend answers, keeping what you had chosen.
 | *Image* | *Colour map*: the viewer's colour maps that the backend can set (`Inferno`, `Viridis`, `Magma`, `Plasma`, `Cividis`, `CoolWarm`, `Gray`, the white-to-hue maps `Purples`, `Blues`, `Greens`, `Reds`, `Greys`, `Oranges` with their `_r`, and a few with a close stand-in, such as `Glow` as `hot`; the dialog says under the list when the chosen one is only close to the window's, and the figure repeats it among its notes; matplotlib's own `hot`, `cubehelix`, `turbo` and a few more follow after a separator). *Stretch*: `linear`, `sqrt`, `squared`, `log` (the window's logarithm), `asinh`, `sinh`, `power` with its exponent. *Minimum* and *Maximum* as the window shows them, or *Clip at* a percentile of the pixels. |
 | *Text* | *Title*, *X axis title* and *Y axis title* (the sky axes' names by default), the font (`sans-serif`, `serif`, `monospace`, or a family installed on the backend) and the sizes in points of the title, the axis titles, the tick labels and the colour bar label. |
 | *Axes* | *WCS sky grid*; blank (NaN) pixels are left white, not painted with the top colour; *Coordinate frame* of ticks and grid (`native`, `fk5`, `icrs`, `galactic`, `ecliptic`; the window's Galactic or Ecliptic choice is the starting value); *Tick format* (`auto`, `sexagesimal`, `degrees`); the colour bar on or off, on the right, left, top or bottom, with its label (the data's `BUNIT` by default); a horizontal bar has as many ticks as its length allows, with a common power of ten written once at its end. |
-| *Overlays* | *Beam*, the header's (or the one typed for the dataset) as an ellipse of its true size and orientation; *Scale bar*, angular, with a length in arcsec, arcmin or degrees (the length is typed once a unit is picked; with *auto* it is a round length, written in the unit that suits the image: arcsec below 60″, arcmin below 60′, else degrees, unless you pick one); *Compass*, north and east of the frame the ticks and grid are in, as the pixel grid has them (b and l for Galactic), so an image drawn with another frame than its own gets that frame's compass. Each goes in the corner you pick. *Contours of the window* (the image's own and every external set the window shows, all together, with the levels, colours, widths and dashes you see), *Regions* and *Text and arrow annotations* are drawn when the window has them. |
+| *Overlays* | *Beam*, the header's (or the one typed for the dataset) as an ellipse of its true size and orientation; *Scale bar*, angular, with a length in arcsec, arcmin or degrees (the length is typed once a unit is picked; with *auto* it is a round length, written in the unit that suits the image: arcsec below 60″, arcmin below 60′, else degrees, unless you pick one); *Compass*, north and east of the frame the ticks and grid are in, as the pixel grid has them (b and l for Galactic), so an image drawn with another frame than its own gets that frame's compass. Each goes in the corner you pick. *Contours of the window* (the image's own and every other set the window shows, whether from a layer or a file, all together, with the levels, colours, widths and dashes you see), *Regions* and *Text and arrow annotations* are drawn when the window has them. |
 | *Output* | *Format* `png`, `pdf`, `svg` or `eps` (vector for the last three: in an SVG the labels stay <text> elements and in a PDF or EPS they are embedded TrueType, so an editor or a journal can change them); width and height in inches; resolution in dpi (200 by default); *Trim the white margin* (on by default, so the file is a little smaller than the size asked for). |
 
 Anything that is asked for and cannot be drawn is said, not skipped: a beam
@@ -63,14 +63,41 @@ and for a [Kinematic Lasso](kinematic-lasso.md) selection its *Reach* and λ_v.
 | *Mode* | *Channel scan (2D channel maps)* steps through the channels, recording the 2-D slice (kinematic-model contours included). *Camera orbit (3D view)* turns the 3-D camera a full 360°. |
 | *First channel*, *Last channel* | Channel range of a scan; the full range by default. |
 | *Orbit frames (360°)* | Number of frames in an orbit. |
+| *Frame size* | 720p, 1080p (default), 4K, 8K, a square 2048 × 2048, or *Custom* width and height. It does not depend on the window: a 1080p movie comes out of a small window, and the window is not resized. |
 | *Frames per second* | Playback rate. A 300-channel scan at 30 fps lasts 10 s. |
+| *Colour bar* | Orbit only: draws the colour bar of the 3-D view on the frames. Off when the view shows none. |
 
-Frames are taken from the view on screen at its size. In a one-pane layout the
-pane switches to the needed view for the export and back; otherwise show that
-view in a pane first. A scan is refused while the slice shows a map instead of
-the channels. The camera is restored after an orbit, also when cancelled. The
-movie is an MP4 saved in your Movies folder (Documents if there is none); without
-`ffmpeg` it is a PNG sequence in Documents.
+The dialog says what you will get (frames, size, length) and whether an MP4 can be
+made. The movie is an MP4 (H.264) when `ffmpeg` is installed, saved where you choose
+(your Movies folder is offered first); without `ffmpeg` it is a PNG sequence in a
+folder you choose. The dialog says so before you start.
+
+**The viewer stays usable.** The export runs in the background with a progress
+window you can leave open or cancel; nothing is written for a cancelled movie. Frames
+are drawn one at a time between the things you do, and the PNG files and the MP4 are
+written on other threads. A frame is as long as one redraw of the view, so a heavy
+volume still pauses the window for that long, once per frame. An orbit uses its own
+camera, a copy of the view's at the start: you can turn, zoom or change the view
+while it records without changing the movie, and the view is never left in the
+orbit's position. The channel scan shows each channel on the slice as it records
+it, so do not scrub the slice during a scan; the channel you were on is put back
+at the end.
+
+A frame of another shape than the window's shows the same scene, wider or taller,
+not a stretched one. The size is rendered by reading the window back in tiles, so
+a large size from a small window takes more time per frame than a small one (4K from
+a window a quarter of its size is sixteen redraws a frame).
+
+Limits: the view to record (the 2-D Slice for a scan, the 3-D view for an orbit) has to
+be on screen in a pane, and a scan is refused while the slice shows a map instead of
+the channels. The orbit records the 3-D view rendered on this machine: in *Remote*
+render mode it asks you to switch to *Local*, and the ray-traced view makes its movies
+with its own *Movie…* button. Overlays are what the view draws (the axes box, and
+the colour bar if asked); a larger size than the window leaves the orientation marker
+out, as in *Save View As*.
+
+The ray-traced views use the same size list and the same encoder (see
+[Ray-traced volumes](raytraced-volumes.md) and [Ray-traced particles](raytraced-particles.md)).
 
 ## Save View As
 

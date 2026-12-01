@@ -786,6 +786,17 @@ class RamsesOutput:
             names.append("metallicity" if k == 1 else f"scalar_{k}")
         return tuple(names)
 
+    def mesh_levels(self) -> tuple[int, int]:
+        """``(coarsest, finest)`` level the mesh holds. ``levelmax`` of the info
+        file is what the run may refine to, often deeper than the mesh got, so the
+        finest comes from the grids the amr files list per level (their headers
+        only: no cell is read)."""
+        finest = 0
+        for k in range(self.info.ncpu):
+            finest = max(finest, max((lv for lv, v in self._amr_domain(k).levels.items()
+                                      if v.ncache), default=0))
+        return self.info.levelmin, max(finest, self.info.levelmin)
+
     def _amr_domain(self, k: int) -> "_AmrDomain":
         with self._lock:
             if k not in self._amr_domains:

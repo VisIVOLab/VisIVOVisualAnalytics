@@ -1837,6 +1837,26 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     QObject::connect(this->layers, &LayerListModel::modelReset, this, &vtkWindowImage::vtkRender);
     // A layer taken out changes what is drawn without changing any row's data.
     QObject::connect(this->layers, &LayerListModel::rowsRemoved, this, &vtkWindowImage::vtkRender);
+    // The contour panel lists the layers (#578): a layer that goes takes its
+    // contours with it, and the others keep their place when rows move.
+    QObject::connect(this->layers, &LayerListModel::rowsInserted, this,
+                     [this]() { this->refreshContourTargets(); });
+    QObject::connect(this->layers, &LayerListModel::rowsRemoved, this,
+                     [this]() { this->refreshContourTargets(); });
+    QObject::connect(this->layers, &LayerListModel::rowsMoved, this,
+                     [this]() { this->refreshContourTargets(); });
+    QObject::connect(this->layers, &LayerListModel::modelReset, this,
+                     [this]() { this->refreshContourTargets(); });
+    QObject::connect(this->layers, &LayerListModel::dataChanged, this,
+                     [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
+                         // Only a rename concerns it, not opacity or visibility.
+                         if (roles.isEmpty() || roles.contains(Qt::DisplayRole))
+                             this->refreshContourTargets();
+                     });
+    QObject::connect(ui->listLayer->selectionModel(), &QItemSelectionModel::currentChanged, this,
+                     [this](const QModelIndex &, const QModelIndex &) {
+                         this->followLayerForContours();
+                     });
     this->setupSessionRemoval();   // (#580) layer list menu + Delete, and Session Data's handler
     // Keep a layer always selected: if the current row is cleared while layers
     // remain, re-select the first one (deferred to avoid reentrancy).
