@@ -549,6 +549,12 @@ set(PROJECT_SOURCES
         src/gui/ParticleLayersPanel.h
         src/app/ParticleLayers.h
         src/gui/ColourBarTicks.h
+        src/gui/ColourBarLayout.h
+        src/gui/ColourScaleStyle.h
+        src/gui/ColourBarColumn.cpp
+        src/gui/ColourBarColumn.h
+        src/gui/LutColourBar.cpp
+        src/gui/LutColourBar.h
         src/gui/VolumeColorbar.cpp
         src/gui/IsoLegend.cpp
         src/gui/IsoLegend.h

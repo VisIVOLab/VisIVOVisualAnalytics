@@ -60,7 +60,11 @@
 #include "ThresholdShare.h"
 #include "ColourBarTicks.h"
 #include "ProductPaneDisplay.h"
+#include "RaytraceOverlay.h"
+#include "RaytraceViewport.h"
 #include "VolumeColorbar.h"
+#include "ColourBarColumn.h"
+#include "LutColourBar.h"
 #include "IsoLegend.h"
 #include "RemoteRenderWidget.h"
 #include "SidebarPanel.h"
@@ -3447,9 +3451,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         ui->vtkCube->installEventFilter(this->channelOverlay);
         this->m_volumeColorbar = new VolumeColorbar(this);
         this->m_volumeColorbar->hide();   // until there is a range to show
-        this->m_volumeColorbar->attachTo(ui->vtkCube);
+        this->m_volumeColorbar->attachTo(this->m_barColumn3d);   // beside the view, not over it
         this->m_isoLegend = new IsoLegend(this);   // the isosurface levels' legend (#526)
-        this->m_isoLegend->attachTo(ui->vtkCube);
+        this->m_isoLegend->attachTo(this->m_barColumn3d);
         // The same scrubber on the 2-D Slice (see channelOverlay2d).
         this->channelOverlay2d = new ChannelOverlay(ui->vtkImage);
         ui->vtkImage->installEventFilter(this->channelOverlay2d);
@@ -4612,12 +4616,8 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
     // Local-mode QVTKOpenGLNativeWidget), which is hidden inside the
     // stack while we're in Remote mode — and the user loses access to
     // the cutting-plane channel slider.
-    if (this->m_volumeColorbar) {
-        this->m_volumeColorbar->attachTo(this->m_effectiveRenderMode == RenderMode::Remote
-                                                 ? static_cast<QWidget *>(this->m_remoteRenderWidget)
-                                                 : static_cast<QWidget *>(ui->vtkCube));
+    if (this->m_volumeColorbar)
         this->refreshVolumeColorbar();   // Linear: whose range the view is drawn over
-    }
     if (this->channelOverlay) {
         QWidget *target = (this->m_effectiveRenderMode == RenderMode::Remote)
                 ? static_cast<QWidget *>(this->m_remoteRenderWidget)
@@ -4895,6 +4895,8 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
             m_physicalUnits, visivo::units::valueColumn(), m_simulationVolume && m_showPhysical,
             unit);
     m_intensityUnitNote = note;
+    if (this->m_sliceBar)
+        this->m_sliceBar->setTitle(this->volumeBarTitle());   // the bar's title carries the unit
     this->refreshUnitAndBeamRows();
 }
 
@@ -6978,6 +6980,18 @@ void vtkWindowCube::refreshVolumeColorbar()
 {
     if (!this->m_volumeColorbar)
         return;
+    // The ray-traced picture has its own colours and range: its bar, in the same strip.
+    if (this->m_rtView && this->m_renderStack->currentWidget() == this->m_rtView) {
+        const auto look = visivo::raytraceBarLook(this->m_rtView->overlay());
+        if (look && this->m_rtView->overlay().colourbar) {
+            this->m_volumeColorbar->setLook(*look);
+            this->m_volumeColorbar->show();
+        } else {
+            this->m_volumeColorbar->hide();
+        }
+        this->refreshFieldBars3d();
+        return;
+    }
     // A surface is drawn in one colour, and a hidden rendering has none.
     const auto range = this->volumeDataRange();
     if (!range || this->m_isosurfaceDrawn || !this->m_show3dRendering) {
@@ -11724,7 +11738,7 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
 QWidget *vtkWindowCube::viewWidget(const PaneView &v) const
 {
     switch (v.kind) {
-    case ViewId::View3D:   return m_renderStack;
+    case ViewId::View3D:   return m_renderHost;
     case ViewId::Slice2D:  return ui->vtkImage;
     case ViewId::Spectrum: return probePlotWidget;   // ProfileWidget (null until first probe)
     // §3.2 B3: a Product has NO shared singleton widget — each pane owns a Pane2DView
@@ -12814,7 +12828,7 @@ void vtkWindowCube::buildPaneSlots()
             l->addWidget(w);
         w->hide();
     };
-    park(m_renderStack);
+    park(m_renderHost);
     park(ui->vtkImage);
     park(m_vtkMoment);
 

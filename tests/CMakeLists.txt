@@ -225,6 +225,8 @@ add_executable(VisIVOTests
     TestThresholdShare.h
     test_threshold_share.cpp
     TestColourBarTicks.h
+    TestColourBarLayout.h
+    test_colour_bar_layout.cpp
     TestIsoLevels.h
     test_iso_levels.cpp
     test_colour_bar_ticks.cpp

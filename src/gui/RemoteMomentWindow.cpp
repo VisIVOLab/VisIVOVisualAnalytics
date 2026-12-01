@@ -1,4 +1,7 @@
 #include "RemoteMomentWindow.h"
+
+#include "ColourBarColumn.h"
+#include "LutColourBar.h"
 #include "WindowCloseShortcut.h"
 
 #include "ColorMaps.h"
@@ -88,10 +91,11 @@ RemoteMomentWindow::RemoteMomentWindow(const QString &backendUrl, const QString 
     actor->GetProperty()->SetInterpolationTypeToNearest();
     this->renderer->AddViewProp(actor);
 
-    this->colorbar->SetLookupTable(this->lookupTable);
-    this->colorbar->SetMaximumWidthInPixels(100);
-    this->colorbar->SetPosition(0.9, 0.1);
-    this->renderer->AddViewProp(this->colorbar);
+    // In a strip beside the map, never over it (#682).
+    auto *column = ColourBarColumn::wrap(this->vtkWidget);
+    column->setBackground(QColor::fromRgbF(0.21, 0.23, 0.25));   // the renderer's
+    this->colourBar = new LutColourBar(column, this);
+    this->colourBar->setLookupTable(this->lookupTable);
 
     // ── View menu: Diagnostics + Command Palette (replicated across windows) ─
     auto *viewMenu = this->menuBar()->addMenu(u"View"_s);
@@ -167,11 +171,9 @@ RemoteMomentWindow::RemoteMomentWindow(const QString &backendUrl, const QString 
                 ? QString()
                 : u" [%1]"_s.arg(result.momentUnit);
         this->setWindowTitle(u"%1  M%2%3"_s.arg(this->datasetPath).arg(momentOrder).arg(unitSuffix));
-        const QByteArray colorbarTitle =
-                (result.momentUnit.isEmpty() ? u"M%1"_s.arg(momentOrder)
-                                             : u"M%1 (%2)"_s.arg(momentOrder).arg(result.momentUnit))
-                        .toUtf8();
-        this->colorbar->SetTitle(colorbarTitle.constData());
+        this->colourBar->setTitle(result.momentUnit.isEmpty()
+                                          ? u"M%1"_s.arg(momentOrder)
+                                          : u"M%1 (%2)"_s.arg(momentOrder).arg(result.momentUnit));
 
         this->renderer->ResetCamera();
         this->renderWindow->Render();

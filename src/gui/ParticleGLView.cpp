@@ -421,6 +421,7 @@ visivo::RaytraceOverlay ParticleGLView::overlay() const
     visivo::RaytraceOverlay o;
     o.box = m_showBox;
     o.colourbar = m_showBar;
+    o.barOutside = true;   // in the strip beside the view (#682)
     o.hasBounds = m_hasBounds;
     o.bounds = m_bounds;
     o.parallel = m_mode == Mode::Projected;

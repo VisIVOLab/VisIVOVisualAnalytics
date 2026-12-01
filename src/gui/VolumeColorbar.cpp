@@ -6,22 +6,25 @@
 #include <QPainter>
 #include <QPainterPath>
 
-#include "ColourBarTicks.h"
+#include "ColourBarColumn.h"
+#include "ColourBarLayout.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace {
-constexpr int kMargin = 12;     // from the view's right edge
-constexpr int kTop = 44;        // clear of the view's header controls
-constexpr int kBarWidth = 12;
-constexpr int kPad = 8;
-constexpr int kTickLength = 4;
+using visivo::colourbar::kPad;
+using visivo::colourbar::kSwatchWidth;
+using visivo::colourbar::kTickLength;
+constexpr int kMargin = visivo::colourbar::kColumnMargin;   // from the host's right edge
+constexpr int kTop = 44;        // clear of a view's header controls, when it floats
 }
 
 VolumeColorbar::VolumeColorbar(QWidget *parent)
     : QWidget(parent)
 {
+    static quint64 made = 0;
+    m_serial = ++made;
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_TranslucentBackground);
     setFont(barFont());
@@ -36,8 +39,14 @@ QFont VolumeColorbar::barFont()
 
 void VolumeColorbar::attachTo(QWidget *host)
 {
-    if (!host || host == parentWidget())
+    if (!host)
         return;
+    if (host == parentWidget()) {
+        // Made as the host's child: it follows the host's size from now on.
+        host->installEventFilter(this);
+        reposition();
+        return;
+    }
     if (QWidget *current = parentWidget())
         current->removeEventFilter(this);
     const bool shown = !isHidden();
@@ -45,6 +54,13 @@ void VolumeColorbar::attachTo(QWidget *host)
     host->installEventFilter(this);
     setVisible(shown);   // setParent() hides a widget
     reposition();
+}
+
+void VolumeColorbar::setLook(const Look &look)
+{
+    m_look = look;
+    reposition();   // the width follows the longest label
+    update();
 }
 
 void VolumeColorbar::setColours(const QVector<QColor> &colours)
@@ -65,16 +81,8 @@ void VolumeColorbar::setFromScale(const std::function<double(double)> &valueAt,
         colours << QColor::fromRgbF(std::clamp(rgb[0], 0.0, 1.0), std::clamp(rgb[1], 0.0, 1.0),
                                     std::clamp(rgb[2], 0.0, 1.0));
     }
-    const QVector<double> at{ 0.0, 0.25, 0.5, 0.75, 1.0 };
-    QVector<double> values;
-    for (const double u : at)
-        values << valueAt(u);
-    const QStringList labels = visivo::tickLabels(values);
-    QVector<QPair<double, QString>> ticks;
-    for (int i = 0; i < at.size(); ++i)
-        ticks << qMakePair(at[i], labels[i]);
     setColours(colours);
-    setTicks(ticks);
+    setTicks(visivo::colourbar::scaleTicks(valueAt));
 }
 
 void VolumeColorbar::setTicks(const QVector<QPair<double, QString>> &ticks)
@@ -130,19 +138,26 @@ void VolumeColorbar::setRightOffset(int pixels)
     reposition();
 }
 
-QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const Look &look,
-                                int rightOffset)
+int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
 {
     int labels = 0;
     for (const auto &tick : look.ticks)
         labels = std::max(labels, fm.horizontalAdvance(tick.second));
-    const int w = std::max({ kPad + kBarWidth + kTickLength + 4 + labels + kPad,
-                             kPad + fm.horizontalAdvance(look.title) + kPad,
-                             kPad + fm.horizontalAdvance(look.note) + kPad,
-                             kPad + fm.horizontalAdvance(look.thresholdCaption) + kPad,
-                             // Room for any threshold caption, so the bar does
-                             // not shift as its value or the blend mode changes.
-                             kPad + fm.horizontalAdvance(QStringLiteral("threshold -8.88e-88 < Min")) + kPad });
+    return visivo::colourbar::barWidth(
+            labels, fm.horizontalAdvance(look.title), fm.horizontalAdvance(look.note),
+            fm.horizontalAdvance(look.thresholdCaption),
+            // Room for any caption only where a threshold is marked, so that bar
+            // keeps its width as the value moves; the others are as wide as their text.
+            look.threshold ? fm.horizontalAdvance(visivo::colourbar::widestThresholdCaption()) : 0);
+}
+
+QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const Look &look,
+                                int rightOffset, std::optional<QPair<int, int>> span)
+{
+    const int w = widthFor(fm, look);
+    if (span)
+        return { host.width() - w - kMargin - rightOffset, span->first, w,
+                 std::max(0, span->second) };
     // From 10 % to 90 % of the view's height, as the former VBT viewer's bar
     // (vtkScalarBarActor at y 0.1, height 0.8), clear of the header controls.
     const int top = std::max(kTop, host.height() / 10);
@@ -151,17 +166,38 @@ QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const
     return { host.width() - w - kMargin - rightOffset, top, w, std::max(0, h) };
 }
 
+void VolumeColorbar::setCramped(bool cramped)
+{
+    if (cramped == m_cramped)
+        return;
+    m_cramped = cramped;
+    update();
+}
+
+void VolumeColorbar::setVerticalSpan(std::optional<QPair<int, int>> topAndHeight)
+{
+    if (topAndHeight == m_span)
+        return;
+    m_span = topAndHeight;
+    reposition();
+}
+
 void VolumeColorbar::reposition()
 {
     QWidget *p = parentWidget();
     if (!p)
         return;
-    setGeometry(placement(p->size(), QFontMetrics(font()), m_look, m_rightOffset));
+    setGeometry(placement(p->size(), QFontMetrics(font()), m_look, m_rightOffset, m_span));
     raise();   // above the render surface
+    // In a column the strip is as wide as its bars.
+    if (auto *column = qobject_cast<ColourBarColumn *>(p))
+        column->refit();
 }
 
 void VolumeColorbar::paintEvent(QPaintEvent *)
 {
+    if (m_cramped)
+        return;
     QPainter painter(this);
     paint(painter, rect(), QFontMetrics(font()), m_look);
 }
@@ -217,12 +253,12 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
         QColor c = look.colours[std::clamp(static_cast<int>(std::lround(u * (n - 1))), 0, n - 1)];
         if (look.threshold && u < *look.threshold)
             c = QColor(c.red() / 4, c.green() / 4, c.blue() / 4);
-        painter.fillRect(kPad, y, kBarWidth, 1, c);
+        painter.fillRect(kPad, y, kSwatchWidth, 1, c);
     }
     painter.setPen(QPen(halo, 3.0));
-    painter.drawRect(kPad, top, kBarWidth, span);
+    painter.drawRect(kPad, top, kSwatchWidth, span);
     painter.setPen(QColor(255, 255, 255, 160));
-    painter.drawRect(kPad, top, kBarWidth, span);
+    painter.drawRect(kPad, top, kSwatchWidth, span);
 
     if (!look.title.isEmpty())
         label(kPad, kPad + fm.ascent(), look.title);
@@ -230,7 +266,7 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
         label(kPad, kPad + fm.ascent() + (look.title.isEmpty() ? 0 : fm.height() + 2), look.note);
     if (!look.thresholdCaption.isEmpty())
         label(kPad, height - kPad - fm.descent(), look.thresholdCaption);
-    const int tickX = kPad + kBarWidth;
+    const int tickX = kPad + kSwatchWidth;
     for (const auto &[position, text] : look.ticks) {
         const int y = yAt(position);
         haloLine(QPointF(tickX, y), QPointF(tickX + kTickLength, y), textColour, 1.0);
@@ -240,7 +276,7 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     if (look.threshold) {
         // The threshold across the bar, with a notch on its left.
         const int y = yAt(*look.threshold);
-        haloLine(QPointF(kPad - 3, y), QPointF(kPad + kBarWidth + 1, y), QColor(255, 255, 255),
+        haloLine(QPointF(kPad - 3, y), QPointF(kPad + kSwatchWidth + 1, y), QColor(255, 255, 255),
                  1.5);
         QPainterPath notch;
         notch.moveTo(kPad - 3, y - 3);

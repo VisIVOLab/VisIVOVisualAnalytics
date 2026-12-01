@@ -53,6 +53,8 @@ class vtkOrientationMarkerWidget;
 class vtkPolyData;
 class vtkPolyDataMapper;
 class vtkScalarBarActor;
+class ColourBarColumn;
+class LutColourBar;
 
 /// 3-D viewer for a cosmic-flow velocity field (F1): glyph arrows + streamlines
 /// over a 3-component vector grid, coloured by speed. The display grid is a
@@ -155,7 +157,8 @@ private:
     vtkNew<vtkGenericOpenGLRenderWindow> renderWindow;
     vtkNew<vtkRenderer> renderer;
     vtkSmartPointer<vtkOrientationMarkerWidget> axesWidget;
-    vtkSmartPointer<vtkScalarBarActor> scalarBar;
+    ColourBarColumn *barColumn{ nullptr };   ///< the strip beside the field (#682)
+    LutColourBar *speedBar{ nullptr };       ///< |v|, in that strip
     vtkSmartPointer<vtkLookupTable> lut;
     vtkSmartPointer<vtkBoxWidget2> roiWidget;
 
@@ -195,7 +198,7 @@ private:
     vtkSmartPointer<vtkGlyph3DMapper> catalogueGlyphMapper;    // Velocity arrows shape
     vtkSmartPointer<vtkArrowSource> catalogueArrow;
     vtkSmartPointer<vtkLookupTable> catalogueLut; // attribute colour ramp (lazy)
-    vtkSmartPointer<vtkScalarBarActor> catalogueScalarBar;  // galaxy-attribute legend (left)
+    LutColourBar *catalogueBar{ nullptr };   // galaxy-attribute legend, beside the |v| bar
     bool m_catalogueHasVelocity = false;         // vx/vy/vz present → arrows available
     vtkSmartPointer<vtkImageData> catalogueDensityGrid;   // smoothed galaxy-density field (lazy)
     vtkSmartPointer<vtkActor> catalogueDensityActor;      // overdensity isosurface

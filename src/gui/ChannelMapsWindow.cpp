@@ -1,4 +1,5 @@
 #include "ChannelMapsWindow.h"
+#include "ColourScaleStyle.h"
 #include "ChannelMapsLayout.h"
 #include "WindowCloseShortcut.h"
 
@@ -547,6 +548,7 @@ void ChannelMapsWindow::showEnlargedCell(int cellIdx, int absChannel,
     plot->plotLayout()->addElement(1, 1, colorScale);
     colorScale->setType(QCPAxis::atRight);
     colorMap->setColorScale(colorScale);
+    visivo::styleColourScale(colorScale, QString());
     colorScale->axis()->setTickLabelColor(lbl);
     colorScale->axis()->setLabelColor(lbl);
 

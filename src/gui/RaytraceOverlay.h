@@ -7,6 +7,7 @@
 // backend renders, so what is saved is what was shown.
 
 #include <QFont>
+#include <QImage>
 #include <QJsonObject>
 #include <QString>
 #include <QVector3D>
@@ -14,6 +15,8 @@
 #include <array>
 #include <optional>
 #include <vector>
+
+#include "VolumeColorbar.h"
 
 class QPainter;
 class QRectF;
@@ -24,6 +27,10 @@ struct RaytraceOverlay
 {
     bool box = true;
     bool colourbar = true;
+    /// The bar is not drawn on the picture: it stands in the strip beside the view
+    /// (ColourBarColumn), fed from raytraceBarLook(), and a saved still gets the
+    /// strip added (withBarStrip). Never over the data (#682).
+    bool barOutside = false;
     bool hasBounds = false;
     std::array<double, 6> bounds{};   ///< xmin xmax ymin ymax zmin zmax
     /// The renderer projects without perspective (a projected map).
@@ -52,6 +59,15 @@ struct RaytraceOverlay
 /// bar at its right as the 3-D view draws its own.
 void paintRaytraceOverlay(QPainter &painter, const QRectF &target, const QJsonObject &camera,
                           const RaytraceOverlay &overlay);
+
+/// The colour bar of `overlay` as the one bar's look (VolumeColorbar); none when
+/// the overlay shows no bar. The same for the view's strip, a still and a frame.
+std::optional<VolumeColorbar::Look> raytraceBarLook(const RaytraceOverlay &overlay);
+
+/// `image` with the strip of the bar added on its right, for an overlay whose bar
+/// is outside; `image` as it is when there is no bar. The strip is as the view's
+/// (the bar's width, scaled by `overlay.scale`), over `background`.
+QImage withBarStrip(const QImage &image, const RaytraceOverlay &overlay, const QColor &background);
 
 } // namespace visivo
 

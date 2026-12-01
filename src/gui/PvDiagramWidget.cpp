@@ -1,4 +1,5 @@
 #include "PvDiagramWidget.h"
+#include "ColourScaleStyle.h"
 
 #include "ColorMaps.h"
 #include "PvPathGeometry.h"
@@ -210,6 +211,7 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     this->colorScale->setType(QCPAxis::atRight);
     this->plot->plotLayout()->addElement(1, 1, this->colorScale);
     this->colorMap->setColorScale(this->colorScale);
+    visivo::styleColourScale(this->colorScale, QString());   // the title is the unit, set per diagram
     auto *marginGroup = new QCPMarginGroup(this->plot);
     this->plot->axisRect()->setMarginGroup(QCP::msBottom | QCP::msTop, marginGroup);
     this->colorScale->setMarginGroup(QCP::msBottom | QCP::msTop, marginGroup);

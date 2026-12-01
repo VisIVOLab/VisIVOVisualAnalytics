@@ -30,6 +30,7 @@
 #include "RemoteRenderWidget.h"
 #include "SaveViewDialog.h"
 #include "SliceDetailPlan.h"
+#include "ColourBarColumn.h"
 #include "VolumeColorbar.h"
 
 #include <vtkCamera.h>
@@ -76,17 +77,6 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-// The colour bar as the view shows it, painted on a picture of `logical` size
-// (the view's units): a Qt overlay in both views, so it is never in the pixels.
-void paintColourbar(QPainter &painter, const QSize &logical, const VolumeColorbar::Look &look)
-{
-    QFont font = VolumeColorbar::barFont();
-    font.setPixelSize(QFontInfo(font).pixelSize());   // as large as on screen
-    painter.setFont(font);
-    const QFontMetrics fm(font);
-    VolumeColorbar::paint(painter, VolumeColorbar::placement(logical, fm, look), fm, look);
-}
-
 // What an orbit's frames need: the camera the view had when the export began,
 // the movie's own camera, and the slot the user's is saved in while a frame is
 // drawn.
@@ -96,7 +86,7 @@ struct OrbitRun
     vtkSmartPointer<vtkCamera> pose = vtkSmartPointer<vtkCamera>::New();
     vtkSmartPointer<vtkCamera> saved = vtkSmartPointer<vtkCamera>::New();
     double step = 0.0;                      ///< degrees between frames
-    std::optional<VolumeColorbar::Look> bar;   ///< drawn over the frames, when asked
+    std::optional<ColourBarColumn::Snapshot> bar;   ///< the strip added to the frames, when asked
 };
 
 // What a scan needs: the channel the view showed, to put back, and the last failure.
@@ -168,9 +158,8 @@ void vtkWindowCube::showExportMovieDialog()
     form->addRow(u"Frames per second"_s, fps);
 
     // The colour bar of the 3-D view, drawn onto the orbit's frames.
-    const bool haveBar = this->m_volumeColorbar && !this->m_volumeColorbar->isHidden()
-            && !this->m_volumeColorbar->look().colours.isEmpty();
-    auto *bar = new QCheckBox(u"Colour bar"_s, &dlg);
+    const bool haveBar = this->m_barColumn3d && !this->m_barColumn3d->snapshot().bars.isEmpty();
+    auto *bar = new QCheckBox(u"Colour bar"_s, &dlg);   // in a strip beside the picture
     bar->setChecked(haveBar);
     bar->setEnabled(haveBar);
     bar->setToolTip(haveBar ? u"Draw the colour bar of the 3-D view on the frames."_s
@@ -383,7 +372,7 @@ void vtkWindowCube::showExportMovieDialog()
         auto run = std::make_shared<OrbitRun>();
         run->step = 360.0 / nFrames;
         if (bar->isChecked() && haveBar)
-            run->bar = this->m_volumeColorbar->look();
+            run->bar = this->m_barColumn3d->snapshot();
         job.begin = [self, run](QString *why) {
             auto *rw = self ? self->ui->vtkCube->renderWindow() : nullptr;
             auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
@@ -412,8 +401,17 @@ void vtkWindowCube::showExportMovieDialog()
             run->pose->Azimuth(run->step * i);
             const QScopedValueRollback<bool> frame(self->m_movieFrameActive, true);
             QString error;
+            // The colour bars stand in a strip beside the picture, as in the view:
+            // the scene takes the frame less the strip, so the frame keeps its size.
+            const QSize view = self->ui->vtkCube->size();
+            const double scale = view.height() > 0 ? double(frameSize.height()) / view.height()
+                                                   : 1.0;
+            int strip = run->bar ? int(std::lround(run->bar->width * scale)) : 0;
+            if (strip > frameSize.width() / 3)
+                strip = 0;   // a frame too narrow for its bars has none rather than a sliver of scene
+            const QSize sceneSize(std::max(16, frameSize.width() - strip), frameSize.height());
             QImage image = visivo::renderexport::renderFrame(
-                    rw, ren, frameSize,
+                    rw, ren, sceneSize,
                     [&](bool on) {
                         vtkCamera *camera = ren->GetActiveCamera();
                         if (on) {
@@ -427,16 +425,17 @@ void vtkWindowCube::showExportMovieDialog()
                     &error);
             if (image.isNull()) {
                 *lastError = error;
-            } else if (run->bar) {
-                // The bar as large against the frame as it is against the view.
-                const QSize view = self->ui->vtkCube->size();
-                const double scale = view.height() > 0 ? double(frameSize.height()) / view.height()
-                                                       : 1.0;
-                QPainter painter(&image);
-                painter.setRenderHint(QPainter::Antialiasing);
+            } else if (run->bar && strip > 0) {
+                QImage framed(frameSize, QImage::Format_RGB32);
+                framed.fill(run->bar->background);
+                QPainter painter(&framed);
+                painter.drawImage(0, 0, image);
+                painter.translate(sceneSize.width(), 0);
                 painter.scale(scale, scale);
-                paintColourbar(painter, QSize(qRound(frameSize.width() / scale), view.height()),
-                               *run->bar);
+                ColourBarColumn::paint(painter,
+                                       QSize(run->bar->width, view.height()), *run->bar);
+                painter.end();
+                image = framed;
             }
             done(image);
         };
@@ -535,13 +534,16 @@ void vtkWindowCube::saveViewAs3d()
         source.hideInScene = visivo::renderexport::sceneHider(std::move(props),
                                                               this->axesWidget.Get());
     }
-    // The colour bar is a Qt overlay in both views, so it is never in the pixels.
-    if (this->m_volumeColorbar && !this->m_volumeColorbar->isHidden()) {
-        const VolumeColorbar::Look look = this->m_volumeColorbar->look();
-        if (!look.colours.isEmpty()) {
-            source.colourbar = [look](QPainter &painter, const QSize &view) {
-                paintColourbar(painter, view, look);
+    // The colour bars stand in a strip beside the view; a saved picture adds the same
+    // strip (#682).
+    if (this->m_barColumn3d) {
+        const ColourBarColumn::Snapshot strip = this->m_barColumn3d->snapshot();
+        if (!strip.bars.isEmpty()) {
+            source.colourbar = [strip](QPainter &painter, const QSize &size) {
+                ColourBarColumn::paint(painter, size, strip);
             };
+            source.colourbarColumn = strip.width;
+            source.colourbarBackground = strip.background;
         }
     }
     const QString saved = visivo::saveViewAs(source);

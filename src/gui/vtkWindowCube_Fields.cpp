@@ -31,6 +31,8 @@
 #include "InspectorPanel.h"
 #include "LayerBlendLut.h"
 #include "VolumeColorbar.h"
+#include "ColourBarColumn.h"
+#include "LutColourBar.h"
 #include "CubeLodVolumes.h"
 #include "app/BackendClient.h"
 #include "app/DatasetName.h"
@@ -480,8 +482,7 @@ void vtkWindowCube::setFieldCompositeVisible(bool on)
         v.composite->SetVisibility(on ? 1 : 0);
     if (v.base)
         v.base->SetVisibility(on ? 0 : 1);
-    this->m_sliceColorbar->SetVisibility(
-            !on && m_colourBarsShown && m_mainFieldBarShown ? 1 : 0);
+    this->m_sliceBar->setShown(!on && m_colourBarsShown && m_mainFieldBarShown);
     if (on)
         this->hideSliceDetail();
     if (changed) {
@@ -705,8 +706,11 @@ void vtkWindowCube::setColourBarsShown(bool on)
     m_colourBarsShown = on;
     // The window's own bar yields to the fields' composite while that is drawn.
     const bool composite = m_fieldViews && m_fieldViews->compositeShown;
-    this->m_sliceColorbar->SetVisibility(on && !composite && m_mainFieldBarShown ? 1 : 0);
-    this->m_momentColorbar->SetVisibility(on ? 1 : 0);
+    this->m_sliceBar->setShown(on && !composite && m_mainFieldBarShown);
+    if (this->m_momentBar) {
+        this->m_momentBar->setShown(on);
+        this->layout2dPaneFor(/*slice=*/false, /*force=*/false);   // its strip follows the bar
+    }
     this->refreshFieldBars2d();
     if (this->sliceWin)
         this->sliceWin->Render();
@@ -757,6 +761,8 @@ void vtkWindowCube::refreshFieldBars2d()
         }
     }
     stackBars(order, 0);
+    // The strip right of the image is as wide as the bars in it.
+    this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
 }
 
 // ── 3-D: fields in one box ──────────────────────────────────────────────────
@@ -1070,7 +1076,7 @@ void vtkWindowCube::refreshFieldBars3d()
         if (!f->bar3d) {
             f->bar3d = new VolumeColorbar(this);
             f->bar3d->hide();
-            f->bar3d->attachTo(ui->vtkCube);
+            f->bar3d->attachTo(this->m_barColumn3d);
         }
         double lo = f->lo.value_or(f->dataRange[0]);
         double hi = f->hi.value_or(f->dataRange[1]);

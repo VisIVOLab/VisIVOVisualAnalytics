@@ -5,7 +5,7 @@
 
 class LayerListModel;
 class vtkImageStack;
-class vtkScalarBarActor;
+class LutColourBar;
 
 class ImageLayerController
 {
@@ -18,7 +18,7 @@ public:
         bool valid;
     };
 
-    ImageLayerController(LayerListModel &layers, vtkImageStack *stack, vtkScalarBarActor *colorbar);
+    ImageLayerController(LayerListModel &layers, vtkImageStack *stack, LutColourBar *colourBar);
 
     void setCurrentColorMap(int index, const std::string &name);
     void setCurrentLogScale(int index, bool enabled);
@@ -26,11 +26,14 @@ public:
 
     LayerViewState layerViewState(int index) const;
     void activateLayer(int index);
+    /// The layer the colour bar shows (the one activateLayer last took).
+    int activeLayer() const { return this->active; }
 
 private:
     LayerListModel &layers;
     vtkImageStack *stack;
-    vtkScalarBarActor *colorbar;
+    LutColourBar *colourBar;
+    int active{ 0 };
 
     bool isValidIndex(int index) const;
 };

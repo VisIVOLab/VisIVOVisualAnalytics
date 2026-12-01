@@ -262,8 +262,10 @@ QImage RaytraceOutput::annotated(const QByteArray &png, const QJsonObject &camer
     if (image.isNull())
         return image;
     image = image.convertToFormat(QImage::Format_RGB32);
-    QPainter painter(&image);
-    visivo::paintRaytraceOverlay(painter, QRectF(image.rect()), camera, m_overlay);
+    {
+        QPainter painter(&image);
+        visivo::paintRaytraceOverlay(painter, QRectF(image.rect()), camera, m_overlay);
+    }
     return image;
 }
 
@@ -601,7 +603,9 @@ void RaytraceOutput::fetchFrame(int index)
             return;
         }
         // The frame's own box and colour bar, as its camera sees them.
-        const QImage frame = annotated(reply->readAll(), m_cameras.value(index));
+        // The bar stands in a strip beside the frame, not over it (#682).
+        const QImage frame = visivo::withBarStrip(
+                annotated(reply->readAll(), m_cameras.value(index)), m_overlay, QColor(0, 0, 4));
         const QString path = m_frameDir->filePath(u"frame_%1.png"_s.arg(index, 5, 10, QLatin1Char('0')));
         if (!frame.save(path, "PNG")) {
             setStage(Stage::Idle, u"Could not write frame %1 to %2."_s.arg(index)
@@ -647,7 +651,8 @@ void RaytraceOutput::saveImage()
     const QPointer<RaytraceOutput> self(this);
     if (!mayWrite(this, path, target, u"Save Image"_s) || !self)
         return;
-    if (!m_still.save(target, "PNG"))
+    // The bar stands in a strip beside the picture, not over it (#682).
+    if (!visivo::withBarStrip(m_still, m_overlay, QColor(0, 0, 4)).save(target, "PNG"))
         QMessageBox::warning(this, u"Save Image"_s, u"Could not write %1."_s.arg(target));
 }
 

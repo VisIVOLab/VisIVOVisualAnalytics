@@ -1,4 +1,5 @@
 #include "SimulationDiagnosticsDialog.h"
+#include "ColourScaleStyle.h"
 
 #include "CatalogueFormat.h"
 #include "CatalogueSelectionState.h"
@@ -1890,7 +1891,7 @@ void SimulationDiagnosticsDialog::drawPhase()
     map->setColorScale(scale);
     map->setGradient(QCPColorGradient::gpThermal);
     map->rescaleDataRange(true);
-    scale->axis()->setLabel(profiles::colourBarTitle(result, m_phaseAsked.weightField));
+    visivo::styleColourScale(scale, profiles::colourBarTitle(result, m_phaseAsked.weightField));
     m_phaseMargins = new QCPMarginGroup(plot);
     rect->setMarginGroup(QCP::msBottom | QCP::msTop, m_phaseMargins);
     scale->setMarginGroup(QCP::msBottom | QCP::msTop, m_phaseMargins);

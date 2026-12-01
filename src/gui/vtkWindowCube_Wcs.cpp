@@ -1,4 +1,7 @@
 #include "vtkWindowCube.h"
+
+#include "ColourBarColumn.h"
+#include "LutColourBar.h"
 #include "ui_vtkWindowCube.h"
 #include <QtConcurrent>
 #include <QFutureWatcher>
@@ -798,45 +801,18 @@ bool vtkWindowCube::sliceChannelBarShown() const
 
 CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
 {
-    auto *lut = slice ? this->lutSlice.GetPointer() : this->lutMoment.GetPointer();
-    double range[2] = { 0., 0. };
-    if (lut)
-        lut->GetTableRange(range);
-
     // The gutter lives in RENDER-WINDOW (device) pixels — that is what
-    // renderer->GetSize() reports. VTK draws the labels at the window's DPI, which
-    // QVTKOpenGLNativeWidget sets to logicalDpi × devicePixelRatio, so a column sized
-    // from logical-pixel metrics is half the width it needs on a retina panel. That,
-    // not any Qt↔VTK font divergence, was clipping the Moment-0 labels (§3.0b).
+    // renderer->GetSize() reports; the bars are Qt widgets in logical pixels, so
+    // their strip is scaled by the dpr (§3.0b).
     const double dpr = this->dprFor(slice);
-
-    // Measure with VTK's OWN text engine, at the property the colorbar will use, so
-    // there is nothing left to over-provision: the number below IS the drawn width.
     auto *win = slice ? this->sliceWin.GetPointer() : this->momentWin.GetPointer();
-    // Harden against an unset (plain 72) DPI on a retina panel — never measure below
-    // the DPR-scaled DPI, or the label column comes out half-width (§3.0b).
-    const int dpi = std::max(win ? win->GetDPI() : 72, static_cast<int>(72. * dpr));
-    vtkNew<vtkTextProperty> tp;
-    tp->SetFontSize(CubeGeom::kColorbarLabelFontSize);
-    tp->BoldOff();
-    tp->ShadowOff();
-    double labelW = 0.;
-    if (auto *tr = vtkTextRenderer::GetInstance()) {
-        for (double v : { range[0], range[1] }) {
-            int bbox[4] = { 0, 0, 0, 0 };
-            const std::string s = QString::asprintf("%.3g", v).toStdString();
-            if (tr->GetBoundingBox(tp, s, bbox, dpi))
-                labelW = std::max<double>(labelW, bbox[1] - bbox[0] + 1);
-        }
-    }
-    if (labelW <= 0.)               // headless / no text engine
-        labelW = 7. * 7. * dpr;     // 7 chars of a %.3g exponent, device px
-
-    const double rightGutter = CubeGeom::kColorbarGap * dpr       // data area → bar
-            + CubeGeom::kColorbarBarWidth * dpr                   // the swatch
-            + CubeGeom::kColorbarTextPad * dpr                    // bar → label
-            + labelW                                              // already device px
-            + CubeGeom::kColorbarMargin * dpr;                    // label → pane edge
+    // The room is what the colour bars shown on the host need (one, or several
+    // fields side by side), measured from the bars themselves (#682).
+    QWidget *barHost = slice ? static_cast<QWidget *>(ui->vtkImage)
+                             : static_cast<QWidget *>(this->m_vtkMoment);
+    if (auto *bar = slice ? this->m_sliceBar : this->m_momentBar)
+        bar->ensureCurrent();   // never a stale width: the labels follow the range
+    const double rightGutter = barHost ? ColourBarColumn::widthNeeded(barHost) * dpr : 0.;
     // The channel bar sits over the slice's bottom edge while it shows channels:
     // the axes go above it, not under it.
     const bool bar = slice && this->sliceChannelBarShown();
@@ -891,8 +867,14 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
     // the moment swatch start below the data top when switching views (§3.0c). The
     // next valid layout (resize / mode-switch) lays it against the real data area.
     if (fitted) {
-        CubeGeom::layoutColorbarInGutter(slice ? this->m_sliceColorbar : this->m_momentColorbar,
-                                         renderer, gutter, dataArea, this->dprFor(slice));
+        // The bars stand level with the image (not the letterbox bands) (#682).
+        if (QWidget *barHost = slice ? static_cast<QWidget *>(ui->vtkImage)
+                                     : static_cast<QWidget *>(this->m_vtkMoment))
+        {
+            ColourBarColumn::setSpanOnAll(barHost,
+                                          CubeGeom::colourbarSpan(size, dataArea, this->dprFor(slice)));
+            ColourBarColumn::fitToGutter(barHost, gutter.right / this->dprFor(slice));
+        }
         lastFit = viewport;   // only remember a viewport we actually fit into
         lastRight = gutter.right;
         lastBottom = gutter.bottom;
