@@ -16,7 +16,9 @@
 #include "ContourSettingsPanel.h"
 #include "InspectorPanel.h"
 #include "MomentMapController.h"
+#include "PvDiagramWidget.h"
 #include "RemoteLevels.h"
+#include "SpectralUnitConvert.h"
 #include "app/BackendClient.h"
 
 #include <QActionGroup>
@@ -212,4 +214,31 @@ void vtkWindowCube::reloadForBrightnessUnit(double factor)
     // The live region spectrum is not a record: drawn again in the new unit.
     if (!m_regionLiveId.isEmpty())
         this->runLiveRegionSpectrum(/*allowFullRes=*/true, /*force=*/true);
+}
+
+void vtkWindowCube::convertPvRangeForUnit(const QString &oldUnit, const QString &newUnit)
+{
+    if (oldUnit == newUnit)
+        return;
+    // Typed limits are values of the axis (channel numbers are not): 5-20 km/s is
+    // 5000-20000 m/s, and a velocity limit is no frequency limit, so across
+    // quantities the limits are dropped rather than read in the wrong unit.
+    const bool hadFrom = m_pvRangeByValue && std::isfinite(m_pvRangeFrom);
+    const bool hadTo = m_pvRangeByValue && std::isfinite(m_pvRangeTo);
+    if (hadFrom || hadTo) {
+        double from = m_pvRangeFrom;
+        double to = m_pvRangeTo;
+        const bool ok = !oldUnit.isEmpty()
+                && (!hadFrom || spectral::convertSpectralValue(m_pvRangeFrom, oldUnit, newUnit, from))
+                && (!hadTo || spectral::convertSpectralValue(m_pvRangeTo, oldUnit, newUnit, to));
+        const double none = std::numeric_limits<double>::quiet_NaN();
+        m_pvRangeFrom = ok ? from : none;
+        m_pvRangeTo = ok ? to : none;
+    }
+    if (this->pvDiagramWidget)
+        this->pvDiagramWidget->setRangeControls({ m_pvRangeByValue, m_pvRangeFrom, m_pvRangeTo },
+                                                newUnit);
+    // Whatever the limits were, the diagram's axis is in the unit now shown: it is
+    // cut again over the same part of the band.
+    this->schedulePvLiveUpdate(0);
 }

@@ -3103,6 +3103,11 @@ protected:
     /// The Unit submenu of Spectral Axis: what the axis answered it can be shown in.
     QPointer<QMenu> m_menuSpectralUnit;
     void rebuildSpectralUnitMenu();
+    /// The spectral axis is shown in @p newUnit instead of @p oldUnit (issue #582):
+    /// the PV's typed limits (m_pvRangeFrom/To, values of the axis) are converted
+    /// when the units measure the same thing, cleared when they do not (velocity
+    /// to frequency), and the diagram recomputed over the same part of the band.
+    void convertPvRangeForUnit(const QString &oldUnit, const QString &newUnit);
     void applySpectralAxisChange();
     bool remoteHasWcsAxis(int axis) const;
     double remoteVoxelToWcs(int axis, double voxelIndex, bool *ok = nullptr) const;

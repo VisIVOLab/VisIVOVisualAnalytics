@@ -1450,6 +1450,8 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
             this->refreshSpectralAxisUi();   // the frame in the labels
             return;
         }
+        // Limits typed in the old unit (the PV's part of the band) follow the new one.
+        this->convertPvRangeForUnit(this->m_spectralAxis.shownUnit, r.unit);
         this->m_spectralAxis.unitOptions = r.unitOptions;
         this->m_spectralAxis.shownUnit = r.unit;
         this->rebuildSpectralUnitMenu();
