@@ -772,6 +772,9 @@ private:
     bool m_cubeStatsRequested{ false };   ///< guard: fetch only once per window
     bool m_cubeStatsFailed{ false };      ///< the backend answered without statistics
     std::optional<BackendCubeStatsResult> m_fullCubeStats;   ///< the backend's whole-cube scan
+    /// Set while the backend's news is shown: an editor already on the backend's
+    /// histogram only has its plot replaced, so what the user is typing survives.
+    bool m_backendNewsShown{ false };
     /// What the loaded grid measured itself; empty until a grid is shown.
     std::optional<visivo::CubeGridStats> m_cubeGridStats;
     void fetchCubeStatsAsync();

@@ -47,6 +47,12 @@ public:
     // backend): plots the backend's histogram, or says it is loading.
     void init(const visivo::LutHistogram &histogram, vtkLookupTable *lut, LutScale::Mode mode,
               double gamma);
+    // The backend's counts changed while the editor is open on them: replaces
+    // the plotted counts and the axis. A Min, Max, map or scale the user has
+    // not touched since init() follows the layer (its range may be what just
+    // became known); one they changed or are typing stays theirs.
+    void setHistogram(const visivo::LutHistogram &histogram, LutScale::Mode mode, double gamma);
+    bool showsBackendHistogram() const { return m_backendHist.has_value(); }
 
     LutScale::Mode scaleMode() const { return m_scaleMode; }
     double scaleGamma() const { return m_gamma; }
@@ -93,6 +99,11 @@ private:
     vtkSmartPointer<vtkImageData> dataset;
     vtkSmartPointer<vtkLookupTable> lut;
     double datasetRange[2];
+    // What init() put in the controls, to tell later whether the user changed them.
+    double m_shownRange[2] = { 0.0, 0.0 };
+    QString m_shownMap;
+    int m_shownMode = 0;
+    double m_shownGamma = 2.0;
     LutScale::Mode m_scaleMode = LutScale::Mode::Linear;
     double m_gamma = 2.0;
     bool m_live = false;

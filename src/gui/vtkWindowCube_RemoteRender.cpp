@@ -1117,6 +1117,9 @@ void vtkWindowCube::resendThresholdToRemote()
 
 void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
 {
+    // Everything this adopts that reaches the volume editors (the default scale,
+    // the colour bar's refresh) leaves what the user is typing in them alone.
+    const QScopedValueRollback<bool> news(this->m_backendNewsShown, true);
     const visivo::RemoteLevels levels = visivo::parseRemoteLevels(answer);
     bool rangeChanged = false;
     if (levels.dataMin) {

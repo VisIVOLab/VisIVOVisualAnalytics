@@ -8549,6 +8549,12 @@ void vtkWindowCube::initVolumeEditorFromBackend(LUTCustomizerWidget *editor)
             answered ? this->m_fullCubeStats->histogramMin : 0.0,
             answered ? this->m_fullCubeStats->histogramMax : 0.0, counts,
             answered ? this->m_fullCubeStats->histogramPositiveP1 : 0.0, levels);
+    if (this->m_backendNewsShown && editor->showsBackendHistogram()) {
+        // The counts or the range arrived under an open editor: its Min, Max,
+        // scale and map may be half-typed and are not rewritten.
+        editor->setHistogram(histogram, this->m_volumeScaleMode, this->m_volumeScaleGamma);
+        return;
+    }
     editor->init(histogram, this->lutVolume, this->m_volumeScaleMode, this->m_volumeScaleGamma);
 }
 
@@ -8558,6 +8564,7 @@ void vtkWindowCube::refreshVolumeEditorsForBackend(bool rebuildColours)
     // rebinds them): nothing to add.
     if (this->volumeHasLocalData())
         return;
+    const QScopedValueRollback<bool> news(this->m_backendNewsShown, true);
     if (rebuildColours && !this->m_volumeLutUserRange && !this->m_activeColorMapName.isEmpty()) {
         // The colours over the range the backend reported; the colour bar's
         // refresh rebinds the panel.
@@ -17226,13 +17233,10 @@ void vtkWindowCube::onVolumeScaleChanged(bool rebuildColours)
         this->applyVolumeLutToPipeline(this->m_activeColorMapName);
     // An open editor shows the scale chosen here (the automatic Log), or its
     // next Apply would send its own back.
-    if (rebuildColours && this->lutCustomizer3D && this->lutCustomizer3D->isVisible()) {
-        auto *cubeImage =
-                vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
-        if (cubeImage && cubeImage->GetNumberOfPoints() > 0)
-            this->lutCustomizer3D->init(cubeImage, this->lutVolume, this->m_volumeScaleMode,
-                                        this->m_volumeScaleGamma);
-    }
+    // Through the one binding, so a view drawn on the backend gets its histogram
+    // (and keeps what is being typed when the news comes from the backend).
+    if (rebuildColours && this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
+        this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
     // Opacity and the slider: the threshold kept, its position on the new scale.
     const float threshold = ui->lineThreshold->text().toFloat();
     {

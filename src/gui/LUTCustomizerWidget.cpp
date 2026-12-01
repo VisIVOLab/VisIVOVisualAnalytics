@@ -442,12 +442,57 @@ void LUTCustomizerWidget::init(const visivo::LutHistogram &histogram, vtkLookupT
     this->bindLut(lut, mode, gamma);
 }
 
+void LUTCustomizerWidget::setHistogram(const visivo::LutHistogram &histogram,
+                                       LutScale::Mode mode, double gamma)
+{
+    if (!this->lut) {
+        return;
+    }
+    // Not an edit: only the plot is redrawn.
+    const QScopedValueRollback<bool> initialising(this->m_initialising, true);
+    this->dataset = nullptr;
+    this->m_backendHist = histogram;
+    this->datasetRange[0] = histogram.hasRange() ? histogram.lo : 0.0;
+    this->datasetRange[1] = histogram.hasRange() ? histogram.hi : 0.0;
+    // Min and Max the user has not touched follow the layer (its range may be
+    // what just became known); ones they typed in stay theirs.
+    const double *lutRange = this->lut->GetTableRange();
+    if (ui->lineMin->text() == QString::number(this->m_shownRange[0])
+        && ui->lineMax->text() == QString::number(this->m_shownRange[1])) {
+        this->m_shownRange[0] = lutRange[0];
+        this->m_shownRange[1] = lutRange[1];
+        ui->lineMin->setText(QString::number(lutRange[0]));
+        ui->lineMax->setText(QString::number(lutRange[1]));
+    }
+    const QString map = QString::fromStdString(this->lut->GetObjectName());
+    if (ui->comboLut->currentText() == this->m_shownMap) {
+        ui->comboLut->setCurrentText(map);
+        this->m_shownMap = map;
+    }
+    if (this->gammaSpin && qFuzzyCompare(this->gammaSpin->value() + 1.0, this->m_shownGamma + 1.0)) {
+        const QSignalBlocker blocker(this->gammaSpin);
+        this->gammaSpin->setValue(gamma);
+        this->m_gamma = gamma;
+        this->m_shownGamma = gamma;
+    }
+    if (ui->comboScale->currentIndex() == this->m_shownMode) {
+        this->m_shownMode = static_cast<int>(mode);
+        ui->comboScale->setCurrentIndex(this->m_shownMode);
+        this->changeScaleMode(this->m_shownMode);   // also when the index did not change
+    }
+    this->plotHistogram();
+    // The plot put the lines on the layer's range: back to the fields' values.
+    this->updateReferenceLines();
+}
+
 void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, double gamma)
 {
     this->lut = lut;
     this->m_scaleMode = mode;
     this->m_gamma = gamma;
     const double *lutRange = this->lut->GetTableRange();
+    this->m_shownRange[0] = lutRange[0];
+    this->m_shownRange[1] = lutRange[1];
     ui->lineMin->setText(QString::number(lutRange[0]));
     ui->lineMax->setText(QString::number(lutRange[1]));
     ui->comboLut->setCurrentText(QString::fromStdString(this->lut->GetObjectName()));
@@ -456,6 +501,9 @@ void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, doub
         this->gammaSpin->setValue(gamma);
     }
     ui->comboScale->setCurrentIndex(static_cast<int>(mode));
+    this->m_shownMap = ui->comboLut->currentText();
+    this->m_shownMode = static_cast<int>(mode);
+    this->m_shownGamma = gamma;
     // Ensure gamma-row visibility + plot axis match even if the combo did not
     // emit (e.g. when the index was already at `mode`).
     this->changeScaleMode(static_cast<int>(mode));
