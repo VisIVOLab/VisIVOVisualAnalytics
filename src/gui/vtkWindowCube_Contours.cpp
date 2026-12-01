@@ -175,8 +175,7 @@ QString vtkWindowCube::activeContourProduct() const
     if (m_activePane < 0 || m_activePane > 3)
         return {};
     const PaneView &v = m_slots[m_activePane].view;
-    if (v.kind != ViewId::Product || v.productId == channelMirrorId()
-        || !m_products2d.contains(v.productId))
+    if (v.kind != ViewId::Product || !m_products2d.contains(v.productId))
         return {};
     return contourPaneSlot(v.productId) == m_activePane ? v.productId : QString();
 }
@@ -222,7 +221,9 @@ void vtkWindowCube::refreshContourTargets(bool standOnSlice, const QString &stan
     };
     for (int i = 0; i < 4; ++i) {
         const PaneView &v = m_slots[i].view;
-        if (v.kind != ViewId::Product || v.productId == channelMirrorId()
+        // The Channels pane (the slice's channels while a map is the slice's
+        // backdrop) is a map like the others: its own set, following the channel.
+        if (v.kind != ViewId::Product
             || !m_products2d.contains(v.productId) || contourPaneSlot(v.productId) != i
             || listed(v.productId))
             continue;
@@ -417,7 +418,7 @@ void vtkWindowCube::setContoursToolOn(bool on)
             slice = slice2dVisible();
             for (int i = 0; i < 4 && !slice && product.isEmpty(); ++i) {
                 const QString &id = m_slots[i].view.productId;
-                if (m_slots[i].view.kind == ViewId::Product && id != channelMirrorId()
+                if (m_slots[i].view.kind == ViewId::Product
                     && m_products2d.contains(id) && contourPaneSlot(id) == i)
                     product = id;
             }

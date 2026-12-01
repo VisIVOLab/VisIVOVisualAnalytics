@@ -30,6 +30,7 @@ private slots:
     void cubeListsTheSliceThenEveryMap();
     void cubeSliceIsListedOnlyWhenShownOrStarted();
     void cubeMapWithoutASetIsStillListed();
+    void cubeChannelsPaneIsAMapLikeTheOthers();
     void cubeSetsAreFoundByProductId();
     void cubeHiddenAndOffScreenSetsSayso();
     void cubeRemovedMapTakesItsSetOnly();

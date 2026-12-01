@@ -247,6 +247,21 @@ void TestContourSets::cubeMapWithoutASetIsStillListed()
     QCOMPARE(targets.at(2).key, static_cast<const void *>(&velocitySet));
 }
 
+void TestContourSets::cubeChannelsPaneIsAMapLikeTheOthers()
+{
+    // While a map is the slice's backdrop the slice's channels sit in a pane of
+    // their own; it is listed and keeps its own set, so Show Contours has a
+    // source there.
+    const QVector<vc::ProductInfo> maps{ { u"channels"_s, u"Channels"_s, true } };
+    auto targets = vc::cubeContourTargets(false, false, false, maps, {});
+    QCOMPARE(targets.size(), 1);
+    QCOMPARE(targets.at(0).label, u"Channels"_s);
+    targets = vc::cubeContourTargets(false, false, false, maps,
+                                     { productSet(u"channels"_s, &momentSet) });
+    QVERIFY(targets.at(0).hasSet);
+    QCOMPARE(vc::targetOfProduct(targets, u"channels"_s), 0);
+}
+
 void TestContourSets::cubeSetsAreFoundByProductId()
 {
     const QVector<vc::ProductSetInfo> sets{ productSet(u"m1"_s, &velocitySet),

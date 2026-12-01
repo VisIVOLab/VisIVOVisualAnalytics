@@ -9667,6 +9667,8 @@ void vtkWindowCube::updateChannelMirror(vtkImageData *img, double lo, double hi)
             const double useLo = m_channelMirrorUserRange ? pv->rangeMin() : lo;
             const double useHi = m_channelMirrorUserRange ? pv->rangeMax() : hi;
             pv->setImageData(img, useLo, useHi);
+            // Contours of the Channels pane follow the channel on screen.
+            this->syncProductContours();
             pv->render();
             it->imageRange = { useLo, useHi };
             // What the pane ACTUALLY holds (a log stretch floors a non-positive
