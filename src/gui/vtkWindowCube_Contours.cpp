@@ -412,6 +412,15 @@ void vtkWindowCube::startPvContours()
         this->pvDiagramWidget->setContoursVisible(true);
 }
 
+void vtkWindowCube::dropPvContourSet()
+{
+    // The diagram draws the lines itself (QCPCurve) and the engine is not on any
+    // renderer, so there is no copy to detach: deleting the set takes the curves
+    // off the plot, replots it and frees the engine.
+    if (this->pvDiagramWidget && this->pvDiagramWidget->hasContours())
+        this->pvDiagramWidget->deleteContours();
+}
+
 void vtkWindowCube::setEditedContoursShown(bool on)
 {
     const vc::Target *picked = editedContourTarget();
@@ -458,8 +467,7 @@ void vtkWindowCube::deleteEditedContourSet()
         m_sliceContoursStarted = false;
         this->refreshContourBoundsFromData();
     } else if (t.kind == vc::Target::Kind::Pv) {
-        if (this->pvDiagramWidget)
-            this->pvDiagramWidget->deleteContours();
+        this->dropPvContourSet();
     } else {
         for (int i = 0; i < m_productContours.size(); ++i)
             if (m_productContours.at(i).productId == t.id) {

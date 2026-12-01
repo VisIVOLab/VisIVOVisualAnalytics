@@ -3506,6 +3506,9 @@ protected:
     void startSliceContours();
     void startProductContours(const QString &productId);
     void startPvContours();
+    /// Remove the PV diagram's set: the lines come off the diagram, which is drawn
+    /// again, and the set's engine, image and cached lines are freed.
+    void dropPvContourSet();
     /// The visible pane that holds the PV diagram, or -1; whether it is the one
     /// being worked in. The diagram's set lives in PvDiagramWidget.
     int pvPaneSlot() const;
