@@ -347,16 +347,37 @@ void vtkWindowCube::setExternalMapContoursShown(const QString &productId, bool o
 
 void vtkWindowCube::deleteExternalMapContours(const QString &productId)
 {
+    this->dropAddedMapContourSet(productId);
+}
+
+void vtkWindowCube::dropAddedMapContourSet(const QString &productId)
+{
     ExternalMap *em = externalMap(productId);
     if (!em)
         return;
-    // The layers take their actors off the views with them; the next start
-    // begins from the usual levels again.
-    em->contoursOn = false;
-    this->refreshExternalContours(/*renderNow=*/true);
+    // Every placed copy goes: the one on the map's own pane, those on the other
+    // maps' panes and the one on the slice. Each is taken off its renderer first
+    // and those views are drawn again, so no frame keeps the lines of a set that
+    // is gone. The next start begins from the usual levels again.
+    bool sliceHadCopy = false;
+    std::array<bool, 4> paneHadCopy{ false, false, false, false };
+    for (auto &placed : em->placed) {
+        placed.second.layer->attach(nullptr);
+        if (placed.first < 0)
+            sliceHadCopy = true;
+        else if (placed.first < 4)
+            paneHadCopy[std::size_t(placed.first)] = true;
+    }
     em->placed.clear();
     em->layer.reset();
+    em->contoursOn = false;
     em->styleNote.clear();
+    if (sliceHadCopy && this->sliceWin && this->slice2dVisible())
+        this->sliceWin->Render();
+    for (int i = 0; i < 4; ++i)
+        if (paneHadCopy[std::size_t(i)] && m_paneViews[i] && m_slots[i].frame
+            && m_slots[i].frame->isVisible())
+            m_paneViews[i]->render();
 }
 
 void vtkWindowCube::refreshExternalContours(bool renderNow)
@@ -451,9 +472,8 @@ void vtkWindowCube::dropExternalMap(const QString &productId)
     auto it = m_externalMaps.find(productId);
     if (it == m_externalMaps.end())
         return;
-    // The layers take their actors off the views with them; the views redraw
-    // without the lines.
-    it->contoursOn = false;
-    this->refreshExternalContours(/*renderNow=*/true);
-    m_externalMaps.erase(it);
+    // Its set goes first (every copy off its view, the views drawn again), then
+    // the map's record with its pixels.
+    this->dropAddedMapContourSet(productId);
+    m_externalMaps.erase(m_externalMaps.find(productId));
 }

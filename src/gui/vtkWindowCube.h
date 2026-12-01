@@ -3570,6 +3570,9 @@ protected:
     void startExternalMapContours(const QString &productId);
     void setExternalMapContoursShown(const QString &productId, bool on);
     void deleteExternalMapContours(const QString &productId);
+    /// Remove the map's set with every placed copy of it (own pane, other panes,
+    /// slice) and draw those views again; the map stays.
+    void dropAddedMapContourSet(const QString &productId);
     /// Put the layers where the panes are now: after a pane changes what it shows.
     void refreshExternalContours(bool renderNow = false);
     /// Forget a map that left the session (its contours go with it).
