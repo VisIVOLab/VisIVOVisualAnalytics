@@ -43,17 +43,6 @@ namespace {
 constexpr auto kLineFitTool = "Spectral Line Fit";
 }
 
-/// Where the spectrum in a pane came from, as far as it can be replayed.
-struct vtkWindowCube::LineFitSource
-{
-    QString productId;                ///< the spectrum product shown in the pane
-    QString label;
-    QString region;                   ///< "Circle 1 (circle)" or "pixel (10, 8)"; empty for a derived one
-    QList<ReplayStep> extraction;     ///< the calls that give the spectrum again; empty when none can
-    QVariantMap origin;               ///< ProductOrigin: the geometry, for the Session Data row
-    QString caveat;                   ///< why the record alone does not replay it
-};
-
 void vtkWindowCube::setupLineFitTool()
 {
     m_actLineFit = ui->menuTools->addAction(u"Spectral Line Fit"_s);
@@ -155,6 +144,10 @@ void vtkWindowCube::refreshLineFitTarget()
     // A new spectrum drops the fit with it (ProfileWidget): the table goes too.
     if (!target->hasMultiFit() && m_lineFitSettings->hasResult())
         m_lineFitSettings->clearResult();
+    // Coming back to a pane that was fitted: its table (and so Save) with it. After
+    // the axis labels above, which the table's headers take their units from.
+    else if (target->hasMultiFit() && !m_lineFitSettings->hasResult())
+        m_lineFitSettings->setResult(target->multiFit());
 }
 
 void vtkWindowCube::runLineFit()
@@ -169,9 +162,22 @@ void vtkWindowCube::runLineFit()
     }
     // A drag still waiting must not swallow the next click on the profile.
     target->cancelRangePick();
+    // Where the spectrum came from, as it is NOW: the record is made when the
+    // answer lands, and the pane may show something else by then.
+    // It replaces the fit's source only when the fit lands: a refused or stale
+    // run leaves the fit on screen with the source it had.
+    const LineFitSource source = this->lineFitSource(target);
     // Connected for this run only, to the pane that runs it.
     QObject::connect(target, &ProfileWidget::multiFitFinished, this,
-                     [this, target](bool ok, const QString &) { this->onLineFitFinished(target, ok); },
+                     [this, target, source](bool ok, const QString &) {
+                         if (ok) {
+                             if (!m_lineFitSources.contains(target))
+                                 QObject::connect(target, &QObject::destroyed, this,
+                                                  [this, target]() { m_lineFitSources.remove(target); });
+                             m_lineFitSources.insert(target, source);
+                         }
+                         this->onLineFitFinished(target, ok);
+                     },
                      Qt::SingleShotConnection);
     m_lineFitSettings->setBusy(true);
     target->requestMultiLineFit(m_lineFitSettings->spec());
@@ -187,6 +193,12 @@ void vtkWindowCube::onLineFitFinished(ProfileWidget *target, bool ok)
         this->recordLineFit(target);
     }
     this->refreshLineFitTarget();
+}
+
+vtkWindowCube::LineFitSource vtkWindowCube::lineFitSourceOfFit(ProfileWidget *target) const
+{
+    const auto it = m_lineFitSources.constFind(target);
+    return it != m_lineFitSources.cend() ? it.value() : this->lineFitSource(target);
 }
 
 vtkWindowCube::LineFitSource vtkWindowCube::lineFitSource(ProfileWidget *target) const
@@ -270,7 +282,7 @@ lf::FitProvenance vtkWindowCube::lineFitProvenance(ProfileWidget *target,
 void vtkWindowCube::recordLineFit(ProfileWidget *target)
 {
     const lf::MultiFitResult &r = target->multiFit();
-    const LineFitSource source = this->lineFitSource(target);
+    const LineFitSource source = this->lineFitSourceOfFit(target);
     const lf::FitProvenance prov = this->lineFitProvenance(target, source);
 
     QStringList shapes;
@@ -323,7 +335,7 @@ void vtkWindowCube::saveLineFitTable()
     ProfileWidget *target = m_lineFitTarget.data();
     if (!target || !target->hasMultiFit())
         return;
-    const LineFitSource source = this->lineFitSource(target);
+    const LineFitSource source = this->lineFitSourceOfFit(target);
     const QString csv = lf::resultCsv(target->multiFit(), this->lineFitProvenance(target, source));
     QPointer<vtkWindowCube> alive(this);
     const QString stem = QFileInfo(this->filepath).completeBaseName();

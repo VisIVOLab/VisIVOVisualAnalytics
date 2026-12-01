@@ -1178,7 +1178,22 @@ private:
     QPointer<LineFitSettings> m_lineFitSettings;
     QPointer<ProfileWidget> m_lineFitTarget;     ///< the pane the settings drive now
     QVector<QMetaObject::Connection> m_lineFitConnections;
-    struct LineFitSource;
+    /// Where the spectrum in a pane came from, as far as it can be replayed.
+    struct LineFitSource
+    {
+        QString productId;                ///< the spectrum product shown in the pane
+        QString label;
+        QString region;                   ///< "Circle 1 (circle)" or "pixel (10, 8)"; empty for a derived one
+        QList<ReplayStep> extraction;     ///< the calls that give the spectrum again; empty when none can
+        QVariantMap origin;               ///< ProductOrigin: the geometry, for the Session Data row
+        QString caveat;                   ///< why the record alone does not replay it
+    };
+    /// The source of each pane's fit as it was when the fit was DISPATCHED. The
+    /// pane can be given another view while the call runs (its profile is parked
+    /// with the spectrum it held), so the record and the table must not ask the
+    /// slot again.
+    QHash<QObject *, LineFitSource> m_lineFitSources;
+    LineFitSource lineFitSourceOfFit(ProfileWidget *target) const;
     void setupLineFitTool();
     void refreshLineFitTarget();                 ///< follow the active spectrum pane
     void runLineFit();
