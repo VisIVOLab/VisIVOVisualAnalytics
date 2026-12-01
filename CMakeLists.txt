@@ -750,6 +750,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Catalogue.cpp
         src/gui/ArepoExtractDialog.cpp
         src/gui/PlutoCartesianDialog.cpp
+        src/gui/PlutoCompanionsDialog.cpp
         src/gui/AmrUniformDialog.cpp
         src/gui/ParticleSmoothDialog.cpp
         src/gui/SnapshotCropDialog.cpp
@@ -770,6 +771,7 @@ set(PROJECT_SOURCES
         src/gui/McutoutJobDialog.h
         src/gui/ArepoExtractDialog.h
         src/gui/PlutoCartesianDialog.h
+        src/gui/PlutoCompanionsDialog.h
         src/gui/AmrUniformDialog.h
         src/gui/ParticleSmoothDialog.h
         src/gui/SnapshotCropDialog.h
@@ -779,6 +781,7 @@ set(PROJECT_SOURCES
         src/gui/PhysicalUnitsControl.h
         src/app/SimulationVolume.h
         src/app/PlutoCartesianView.h
+        src/app/PlutoCompanions.h
         src/app/AmrView.h
         src/app/ParticleSmooth.h
         src/app/SnapshotState.h

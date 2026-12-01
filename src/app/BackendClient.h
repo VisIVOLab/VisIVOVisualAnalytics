@@ -5,6 +5,7 @@
 #include "PhysicalUnits.h"
 #include "AmrView.h"
 #include "PlutoCartesianView.h"
+#include "PlutoCompanions.h"
 #include "FilePreview.h"
 #include "ParticleProfiles.h"
 #include "ParticleSmooth.h"
@@ -126,6 +127,9 @@ struct BackendClassifyResult
     /// A particle snapshot's particle types, (name, path to open), when it
     /// has several (issue #31); `openPath` is the first.
     QList<QPair<QString, QString>> components;
+    /// A PLUTO output that does not open as it stands (issue #585): the files
+    /// it needs and where they were found. Empty rows for every other file.
+    visivo::plutocompanions::Status plutoCompanions;
 };
 
 struct BackendListFilesResult
@@ -2615,6 +2619,16 @@ public:
 
     /// POST /v1/files/classify — what is this file? Feeds the single "Open…".
     BackendClassifyResult classifyFile(const QString &path) const;
+    /// classifyFile() with the dbl.out / grid.out / definitions.h the user chose
+    /// for a PLUTO output (issue #585): the backend checks and keeps them for the
+    /// run folder before it classifies.
+    BackendClassifyResult classifyFile(const QString &path,
+                                       const visivo::plutocompanions::Choice &choice) const;
+    /// POST /v1/simulations/pluto/companions — the files of a PLUTO data file and
+    /// where each is; with @p choice, keep those files for the run folder. A
+    /// refused choice comes back with `valid` false and the file that is wrong.
+    visivo::plutocompanions::Status plutoCompanions(
+            const QString &path, const visivo::plutocompanions::Choice &choice = {}) const;
     BackendFileHeaderResult fileHeader(const QString &path) const;
     /// POST /v1/files/preview — the start of any file, byte- and line-capped
     /// on the backend (issue #159). On a backend without the route the result

@@ -148,6 +148,8 @@ add_executable(VisIVOTests
     TestPlutoCartesianView.h
     test_simulation_volume.cpp
     test_pluto_cartesian_view.cpp
+    TestPlutoCompanions.h
+    test_pluto_companions.cpp
     TestAmrView.h
     test_amr_view.cpp
     TestCubeLodGeometry.h

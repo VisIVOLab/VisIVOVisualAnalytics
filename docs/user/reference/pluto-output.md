@@ -26,9 +26,47 @@ Open either:
 - a data file (`data.0042.dbl`, `rho.0042.flt`): that output, on that variable
   (the first one for a `data.*` file).
 
-Both text files must be next to the data; without `grid.out` the file browser
-says so. A data file whose size does not match the grid and the `.out` line is
+A data file whose size does not match the grid and the `.out` line is
 refused, with both sizes.
+
+## Where the files are
+
+VisIVO looks for `dbl.out` / `flt.out` and `grid.out` in the data folder, in
+its parent and in the folder above that (the run folder, when the data are in
+`out/`). `definitions.h` (or a `pluto.ini` that sets a `UNIT_*`) is looked for
+in those folders and in the folders beside the data folder (a `src/` next to
+`out/`). The nearest file wins.
+
+When a file is not found, a dialog lists the three files: each row shows what
+was found and has a **Browse…** button into the backend's own file system, so
+the files can be anywhere the backend can read, also on a remote backend. The
+required ones are marked: `grid.out`, and `dbl.out` / `flt.out` unless the file
+holds a single variable (see below). `definitions.h` is optional; it only gives
+the physical units.
+
+- The files are checked before they are kept: a grid or `.out` that does not
+  describe the data file (a size that does not match, an output the `.out` does
+  not list) is refused, with the reason, and nothing is kept.
+- The choice is kept **for the run folder** (the folder of the data file), on
+  the backend. The next output of the run, and the other variables of the same
+  one, open without asking.
+- To change it later, open the run's Inspector and use **Run files ▸ Files…**
+  below *Units*. A new `definitions.h` changes the units at once; a new grid or
+  `dbl.out` is used when the dataset is opened again. *Forget kept files* goes
+  back to the automatic search.
+- *Data ▸ Cartesian View of a PLUTO Output…* asks the same question when the
+  grid is not found.
+
+### A single variable without `dbl.out`
+
+A file named `<variable>.NNNN.dbl` or `.flt` (`rho.0000.dbl`) opens with only
+its `grid.out`: the variable is the one in the name, the sample type the
+extension, and the file size must be exactly the grid's cells times 8 (`.dbl`)
+or 4 (`.flt`) bytes. The byte order is read from the values (PLUTO writes the
+machine's own). The output's time and step are not in the name, so they are not
+shown. A file of the wrong size is refused with both sizes; a `data.NNNN.dbl`
+that holds several variables needs its `dbl.out`, since the names are only
+there. Without `grid.out` the grid cannot be known: choose it.
 
 ## Variables
 
@@ -120,8 +158,7 @@ three numbers in `definitions.h`:
 | `UNIT_LENGTH` | cm |
 | `UNIT_VELOCITY` | cm/s |
 
-When `definitions.h` is next to the data (or one or two directories above it),
-VisIVO reads them and shows the variable in physical units: density in g/cm³,
+When `definitions.h` is found (see *Where the files are*), VisIVO reads them and shows the variable in physical units: density in g/cm³,
 velocities in cm/s, pressure (ρV²) in dyn/cm², the magnetic field (V√(4πρ)) in
 G, coordinates in cm and the time (L/V) in s. Tracers stay as they are.
 Expressions such as `(1.0e-24*CONST_mp)` are evaluated with PLUTO's constants.
