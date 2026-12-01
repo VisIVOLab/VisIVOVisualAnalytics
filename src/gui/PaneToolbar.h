@@ -45,6 +45,9 @@ public:
     /// (the particle window's "Compare quantities" preset). Returns it.
     QToolButton *addActionButton(const QString &text, const QString &toolTip,
                                  std::function<void()> onClicked);
+    /// A small field after the action buttons (the particle window's box size for "Object
+    /// maps"). Reparented into the strip.
+    void addActionWidget(QWidget *w);
     /// The cursor readout, at the right end. Reparented into the strip.
     void setReadoutWidget(QWidget *w);
 
