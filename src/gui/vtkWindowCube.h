@@ -3488,6 +3488,8 @@ protected:
     vtkImageData *contourDataOf(const ContourLayer *layer) const;
     /// A change in the panel: apply it to the edited set and say why nothing is drawn.
     void onContourPanelChanged();
+    /// Hand @p s to the copies of an added map's set when @p layer is that set.
+    void applyAddedMapSettings(const ContourLayer *layer, const visivo::contours::Settings &s);
     /// Put the noise (1.4826 x MAD of the pixels) of the edited set in the sigma field.
     void estimateContourNoise();
     /// Save the contours of the edited set as a ds9 file or a table of vertices.
@@ -3524,13 +3526,19 @@ protected:
     // 2-D maps from other files in Session Data (issue #584,
     // vtkWindowCube_ExternalMap.cpp). The backend reprojects each onto the
     // cube's sky grid, so it is a product like a moment map (regions and PV
-    // paths drawn on it are the cube's), and its contours can lie over the
-    // slice and the other maps.
+    // paths drawn on it are the cube's), and its contours are a source of the
+    // Contours tool (Target::Kind::AddedMap): drawn on the pane that shows the
+    // map, on the other maps' panes and on the slice.
     struct ExternalMap
     {
         visivo::externalmap::Record record;
         vtkSmartPointer<vtkImageData> image;     ///< the cube's width x height, NaN off the file's sky
-        visivo::contours::Settings style;
+        QString unit;                            ///< BUNIT, for the first levels
+        int colourIndex{ 0 };                    ///< which of a few colours its lines start in
+        /// The set: its levels and colours (the views draw copies of it) and the
+        /// lines to export, built on image. Null until the contours are first
+        /// started, and again after Delete.
+        std::shared_ptr<ContourLayer> layer;
         QString styleNote;                       ///< why the levels are not sigma ones, when so
         bool contoursOn{ false };
         /// One layer per view the contours are drawn in (-1 the slice, 0..3 the
@@ -3541,10 +3549,8 @@ protected:
             visivo::externalmap::Affine affine;
         };
         std::map<int, Placed> placed;
-        QPointer<QDialog> styleDialog;
     };
     QHash<QString, ExternalMap> m_externalMaps;
-    QPointer<QMenu> m_externalMapMenu;           ///< Data > Contours of Added Maps
     QAction *m_actAddExternalMap{ nullptr };
     /// The Data menu of the window with Add 2-D Map to Session.
     void setupExternalMapActions();
@@ -3554,14 +3560,15 @@ protected:
     void addExternalMap(const QString &path);
     void registerExternalMap(const visivo::externalmap::Record &record, vtkImageData *image,
                              const QString &unit, const QString &note, double coverage);
-    /// Show or hide the contours of a map on the slice and on the other maps' panes.
-    void setExternalContours(const QString &productId, bool on);
-    void editExternalContourStyle(const QString &productId);
+    /// The added map of product @p productId, or null.
+    ExternalMap *externalMap(const QString &productId);
+    /// The map's set of contours (Contours tool): start it with the usual
+    /// levels, show or hide it, or delete it. Each draws what it changed.
+    void startExternalMapContours(const QString &productId);
+    void setExternalMapContoursShown(const QString &productId, bool on);
+    void deleteExternalMapContours(const QString &productId);
     /// Put the layers where the panes are now: after a pane changes what it shows.
     void refreshExternalContours(bool renderNow = false);
-    void refreshExternalMapMenu();
-    /// A map's entries for its row's context menu in Session Data.
-    void appendExternalMapActions(QMenu &menu, const QString &productId);
     /// Forget a map that left the session (its contours go with it).
     void dropExternalMap(const QString &productId);
 

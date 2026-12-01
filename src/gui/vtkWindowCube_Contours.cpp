@@ -1,5 +1,5 @@
-// Contours of the cube's 2-D slice and of the 2-D maps in its panes — partial
-// class of vtkWindowCube.
+// Contours of the cube's 2-D slice, of the 2-D maps in its panes and of the maps
+// added from other files — partial class of vtkWindowCube.
 //
 // Every set is a ContourLayer (ContourLayer.h) styled by the same
 // ContourSettingsPanel as the image viewer's, inside the same ContourToolBlock:
@@ -9,7 +9,11 @@
 // while it is on, and its "Contours of" box picks the slice or a map (#681). The
 // slice's set follows the channel on screen; the set of a map is drawn on the
 // pane that shows it, and on the slice too when the map is on the slice's own
-// pixel grid. A set can be saved as a ds9 region file or a table of vertices
+// pixel grid. A map added from a file (Data > Add 2-D Map, issue #584) is such a
+// map too, but its set is drawn on every view that shares the cube's sky grid
+// (its own pane, the other maps' panes, the slice); it lives in ExternalMap
+// (vtkWindowCube_ExternalMap.cpp) and is one more line of the box (AddedMap).
+// A set can be saved as a ds9 region file or a table of vertices
 // (issue #49).
 
 #include "vtkWindowCube.h"
@@ -137,6 +141,10 @@ ContourLayer *vtkWindowCube::editedContourLayer()
         return nullptr;
     if (t->kind == vc::Target::Kind::Slice)
         return m_contourLayer.get();
+    if (t->kind == vc::Target::Kind::AddedMap) {
+        const ExternalMap *em = externalMap(t->id);
+        return em ? em->layer.get() : nullptr;
+    }
     const ProductContourSet *set = productContourSet(t->id);
     return set ? set->layer.get() : nullptr;
 }
@@ -145,6 +153,9 @@ vtkImageData *vtkWindowCube::contourDataOf(const ContourLayer *layer) const
 {
     if (layer == m_contourLayer.get())
         return sliceImageOf(this->remoteSliceDisplaySource.GetPointer());
+    for (const ExternalMap &em : std::as_const(m_externalMaps))
+        if (em.layer.get() == layer)
+            return em.image;
     for (const ProductContourSet &set : m_productContours)
         if (set.layer.get() == layer)
             return set.data;
@@ -223,9 +234,10 @@ void vtkWindowCube::refreshContourTargets(bool standOnSlice, const QString &stan
         const PaneView &v = m_slots[i].view;
         // The Channels pane (the slice's channels while a map is the slice's
         // backdrop) is a map like the others: its own set, following the channel.
+        // An added map is a product too, but has its own kind of line (below).
         if (v.kind != ViewId::Product
             || !m_products2d.contains(v.productId) || contourPaneSlot(v.productId) != i
-            || listed(v.productId))
+            || listed(v.productId) || m_externalMaps.contains(v.productId))
             continue;
         products.append({ v.productId, m_products2d.value(v.productId).label, true });
     }
@@ -233,9 +245,26 @@ void vtkWindowCube::refreshContourTargets(bool standOnSlice, const QString &stan
         if (!listed(set.productId))
             products.append({ set.productId, m_products2d.value(set.productId).label, false });
 
-    const auto targets = vc::cubeContourTargets(
+    // The maps added from files, in a stable order.
+    QVector<vc::ProductInfo> added;
+    QVector<vc::ProductSetInfo> addedSets;
+    QList<QString> addedIds = m_externalMaps.keys();
+    std::sort(addedIds.begin(), addedIds.end(), [this](const QString &a, const QString &b) {
+        return m_externalMaps[a].record.label < m_externalMaps[b].record.label;
+    });
+    for (const QString &id : std::as_const(addedIds)) {
+        const ExternalMap &em = m_externalMaps[id];
+        // Every added map is a source, shown or not: its lines go over the slice
+        // and the other maps whether or not a pane has the map itself.
+        added.append({ id, em.record.label, contourPaneSlot(id) >= 0 });
+        if (em.layer)
+            addedSets.append({ id, em.layer.get(), em.contoursOn });
+    }
+
+    auto targets = vc::cubeContourTargets(
             slice2dVisible(), m_sliceContoursStarted,
             m_contourLayer && m_contourLayer->visible(), products, sets);
+    targets += vc::addedMapContourTargets(added, addedSets);
     int show = vc::cubeTargetToShow(
             targets, hadTarget ? vc::cubeTargetOfSource(targets, before) : -1,
             activeContourProduct());
@@ -271,9 +300,13 @@ void vtkWindowCube::showEditedContourSet()
         m_contourBlock->showSettings(m_contourLayer->settings(), m_contourLayer->problem(), true);
     } else if (layer) {
         QString text = layer->problem();
-        if (const ProductContourSet *set = productContourSet(t->id);
-            set && !set->note.isEmpty()) {
-            const QString why = set->note.left(1).toUpper() + set->note.mid(1);
+        QString note;
+        if (const ProductContourSet *set = productContourSet(t->id))
+            note = set->note;
+        else if (const ExternalMap *em = externalMap(t->id))
+            note = em->styleNote;
+        if (!note.isEmpty()) {
+            const QString why = note.left(1).toUpper() + note.mid(1);
             text = text.isEmpty() ? why : why + u"\n"_s + text;
         }
         m_contourBlock->showSettings(layer->settings(), text, true);
@@ -282,7 +315,7 @@ void vtkWindowCube::showEditedContourSet()
         // before must not be taken over by this one.
         m_contourBlock->showSettings(
                 vc::Settings{},
-                t ? u"No contours of this map yet: tick Show contours to draw them."_s
+                t ? u"No contours of this source yet: tick Show contours to draw them."_s
                   : QString(),
                 false);
     }
@@ -359,6 +392,11 @@ void vtkWindowCube::setEditedContoursShown(bool on)
             startProductContours(t.id);
         else if (ProductContourSet *set = productContourSet(t.id))
             set->layer->setVisible(false);
+    } else if (t.kind == vc::Target::Kind::AddedMap) {
+        if (on)
+            this->startExternalMapContours(t.id);
+        else
+            this->setExternalMapContoursShown(t.id, false);
     }
     this->syncProductContours();
     // A set just made has settings to show; a hidden one is listed as such.
@@ -383,6 +421,8 @@ void vtkWindowCube::deleteEditedContourSet()
         m_contourBoundsInitialised = false;
         m_sliceContoursStarted = false;
         this->refreshContourBoundsFromData();
+    } else if (t.kind == vc::Target::Kind::AddedMap) {
+        this->deleteExternalMapContours(t.id);
     } else {
         for (int i = 0; i < m_productContours.size(); ++i)
             if (m_productContours.at(i).productId == t.id) {
@@ -406,6 +446,9 @@ void vtkWindowCube::setContoursToolOn(bool on)
             if (mark == kSliceMark) {
                 if (m_sliceContoursStarted && m_contourLayer)
                     m_contourLayer->setVisible(true);
+            } else if (ExternalMap *em = externalMap(mark)) {
+                if (em->layer)
+                    this->setExternalMapContoursShown(mark, true);
             } else if (ProductContourSet *set = productContourSet(mark)) {
                 set->layer->setVisible(true);
             }
@@ -426,8 +469,12 @@ void vtkWindowCube::setContoursToolOn(bool on)
         // A set that exists keeps the visibility it had: one the user hid is not
         // brought back by turning the tool off and on.
         if (!product.isEmpty()) {
-            if (!productContourSet(product))
+            if (ExternalMap *em = externalMap(product)) {
+                if (!em->layer)
+                    this->startExternalMapContours(product);
+            } else if (!productContourSet(product)) {
                 this->startProductContours(product);
+            }
         } else if (slice && !m_sliceContoursStarted) {
             this->startSliceContours();
         }
@@ -446,6 +493,12 @@ void vtkWindowCube::setContoursToolOn(bool on)
                 m_contourSetsHiddenByTool << set.productId;
                 set.layer->setVisible(false);
             }
+        for (auto it = m_externalMaps.begin(); it != m_externalMaps.end(); ++it)
+            if (it->layer && it->contoursOn) {
+                m_contourSetsHiddenByTool << it.key();
+                it->contoursOn = false;
+            }
+        this->refreshExternalContours();
         this->syncProductContours();
         this->refreshContourTargets();
         this->releaseToolSettings(u"Contours"_s);
@@ -517,6 +570,18 @@ void vtkWindowCube::applyContourPixelScale()
     m_contourLayer->setPixelScale(worldPerPixel, arcsecPerCubePixel(this->remoteDatasetCdelt));
 }
 
+void vtkWindowCube::applyAddedMapSettings(const ContourLayer *layer, const vc::Settings &s)
+{
+    // The set of an added map is drawn in several views, each with a copy.
+    for (ExternalMap &em : m_externalMaps) {
+        if (em.layer.get() != layer)
+            continue;
+        for (auto &placed : em.placed)
+            placed.second.layer->setSettings(s);
+        this->refreshExternalContours(/*renderNow=*/true);
+    }
+}
+
 void vtkWindowCube::onContourPanelChanged()
 {
     ContourLayer *layer = editedContourLayer();
@@ -546,6 +611,7 @@ void vtkWindowCube::onContourPanelChanged()
             if (set.sliceLayer)
                 set.sliceLayer->setSettings(s);
         }
+    this->applyAddedMapSettings(layer, s);
     this->renderContourViews(product);
 }
 
@@ -574,6 +640,7 @@ void vtkWindowCube::estimateContourNoise()
             if (set.sliceLayer)
                 set.sliceLayer->setSettings(s);
         }
+    this->applyAddedMapSettings(layer, s);
     this->statusBar()->showMessage(
             u"Noise σ = %1 (1.4826 × MAD of the pixels of %2)"_s.arg(sigma, 0, 'g', 6)
                     .arg(slice ? u"this channel"_s : u"this map"_s),
@@ -614,6 +681,30 @@ void vtkWindowCube::exportContours()
     const vc::Target *t = editedContourTarget();
     ContourLayer *layer = editedContourLayer();
     vtkRenderWindow *win = this->sliceWin.GetPointer();
+    if (t && t->kind == vc::Target::Kind::AddedMap) {
+        // The map is on the cube's grid: its pixels are the cube's pixels.
+        bool tooMany = false;
+        vc::LineSource source = layer
+                ? layer->lineSource(
+                        [](double x, double y) { return std::array<double, 2>{ x, y }; },
+                        vc::kMaxExportSegments, &tooMany)
+                : vc::LineSource{};
+        if (tooMany) {
+            QMessageBox::information(this, u"Export Contours"_s,
+                                     u"These contours have more than %1 million segments, too "
+                                     u"many to write: raise the lowest level, smooth the image or "
+                                     u"draw fewer levels."_s.arg(vc::kMaxExportSegments / 1'000'000));
+            return;
+        }
+        const QString addedFrame = ui->actionGalactic->isChecked()
+                ? u"galactic"_s
+                : (ui->actionEcliptic->isChecked() ? u"ecliptic"_s : u"fk5"_s);
+        vc::exportContours(this, std::move(source),
+                           { this->remoteBackendUrl, this->remoteBackendToken,
+                             this->remoteSessionId, this->remoteDatasetId, this->filepath },
+                           addedFrame);
+        return;
+    }
     if (t && t->kind == vc::Target::Kind::Product) {
         const int slot = contourPaneSlot(t->id);
         win = slot >= 0 && m_paneViews[slot] && m_paneViews[slot]->renderer()

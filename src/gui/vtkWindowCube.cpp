@@ -11308,7 +11308,6 @@ void vtkWindowCube::showSessionRowContextMenu(const QString &viewTag, const QStr
         QObject::connect(showIn->addAction(u"New pane"_s), &QAction::triggered, this,
                          [this, target]() { showViewInPane(target, -1); });
     }
-    this->appendExternalMapActions(menu, productId);
     this->appendSessionRemoveAction(menu, productId);
     menu.exec(globalPos);
 }

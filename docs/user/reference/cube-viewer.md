@@ -88,13 +88,15 @@ Because it is on the cube's grid:
   the other maps, and gives the live spectrum and the statistics of the cube
   (see [Regions](region-pv-noise.md));
 - a PV path drawn on it cuts the cube;
-- its contours can lie over the slice and over every other map on the cube's
-  grid, such as a moment 0: right-click its row ▸ *Contours over the Slice and
-  the Other Maps*, or *Data ▸ Contours of Added Maps*. *Contour Levels and
-  Colour…* opens the same panel as the slice's contours (levels by count, sigma,
-  logarithm or list, smoothing, colour, line width); it starts at 3, 5, 10 and 20
-  sigma of the image's own noise for a radio unit, and at logarithmic levels for
-  an image that is not noise around zero, one colour per map.
+- its contours are a source of the Contours tool (see [Contours](#contours)):
+  with *Tools ▸ Contours ▸ Show Contours* on, pick the map in the *Contours of*
+  box of *Inspector ▸ Parameters*. They are drawn on the pane that shows the
+  map, on the slice and on every other map on the cube's grid, such as a moment
+  0, so a radio map can be laid over a far-infrared one. The panel is the same as
+  for the slice's contours (levels by count, sigma, logarithm or list, smoothing,
+  colour, line width); it starts at 3, 5, 10 and 20 sigma of the image's own
+  noise for a radio unit, and at logarithmic levels for an image that is not
+  noise around zero, one colour per map.
 
 The row stays in Session Data until you remove it (*Remove from Session*,
 above); its contours go with it. Adding the same file again replaces its row.
@@ -413,16 +415,18 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   the slices of simulation cubes. Turning the tool off hides every set (they come
   back when it is turned on again).
 - Everything else is in *Inspector ▸ Parameters* while the tool is on, in the
-  same block as in the image viewer. The *Contours of* box lists the *2D Slice*
-  and every map a pane shows; it is hidden while there is only one source. Pick a
+  same block as in the image viewer. The *Contours of* box lists the *2D Slice*,
+  every map a pane shows and every map added from a file; it is hidden while
+  there is only one source. Pick a
   source and tick *Show contours* to start its contours (a map starts from 3, 5,
   10 and 20 σ of its own pixels, or logarithmic levels where σ says nothing, and
   the panel says so). Each source has its own set, with its own levels, colours
   and width, and the sets are drawn together: a map's on the pane that shows it
-  and, when the map is on the slice's own pixel grid, on the 2-D slice too. A
+  and, when the map is on the slice's own pixel grid, on the 2-D slice too (an
+  added map's also on the other maps' panes). A
   hidden set is listed as *(hidden)*, one whose map no pane shows as *(not on
   screen)*; *Delete* (next to *Show contours*) removes that set alone, and a map taken out of
-  Session Data takes its contours with it.
+  Session Data takes its contours with it, and frees them.
 - The settings are levels by count, by n × σ of the noise (of the channel or map
   picked), logarithmic or a typed list; an optional Gaussian smoothing; one
   colour, a colour map or a colour per level; the line width; dashed negative

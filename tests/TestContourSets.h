@@ -35,4 +35,9 @@ private slots:
     void cubeHiddenAndOffScreenSetsSayso();
     void cubeRemovedMapTakesItsSetOnly();
     void cubeBoxStaysOnItsSourceThenOnThePreferredMap();
+
+    // Maps added from other files as one more source of the cube's box (#584).
+    void addedMapsAreListedAfterTheMapsWithTheirOwnKind();
+    void addedMapSetsAreFoundByMapIdAndSayso();
+    void addedMapIsNotAProductAndTheBoxFollowsIt();
 };

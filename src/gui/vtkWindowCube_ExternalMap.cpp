@@ -13,14 +13,17 @@
 // works the same on a remote backend, and nothing but the cube-sized plane
 // comes back.
 //
-// Its contours can lie over the slice and over the other maps' panes: one
-// ContourLayer per view, the same layer the image viewer's Load Contour from
-// FITS and the slice's own contours use.
+// Its contours are a source of the cube's Contours tool (vtkWindowCube_Contours.cpp,
+// Target::Kind::AddedMap): the tool's box starts, hides, edits, exports and
+// deletes them like any map's. The set is one ContourLayer that holds the levels
+// and colours (detached, built on the map's pixels, which are the cube's) and
+// one more per view it is drawn in: the pane that shows the map, the other maps'
+// panes and the slice, which all share the cube's sky grid.
 
 #include "vtkWindowCube.h"
 #include "ui_vtkWindowCube.h"
 
-#include "ContourSettingsPanel.h"
+#include "ContourSettings.h"
 #include "ExternalMapPicker.h"
 #include "Pane2DView.h"
 #include "RemoteFileBrowserDialog.h"
@@ -36,13 +39,11 @@
 #include <vtkTransform.h>
 
 #include <QAction>
-#include <QDialog>
 #include <QFutureWatcher>
 #include <QMenu>
 #include <QMenuBar>
 #include <QSignalBlocker>
 #include <QStatusBar>
-#include <QVBoxLayout>
 #include <QtConcurrent>
 
 #include <cmath>
@@ -195,18 +196,11 @@ void vtkWindowCube::setupExternalMapActions()
             u"Add a FITS image of the same field (a radio continuum image, another band or "
             u"telescope) from the backend's files. It is placed on the cube's sky grid and "
             u"shown in a pane like a moment map: a region drawn on it gives the cube's "
-            u"spectrum, a PV path drawn on it cuts the cube, and its contours can lie over "
-            u"the slice and the other maps."_s);
+            u"spectrum, a PV path drawn on it cuts the cube, and its contours are drawn from "
+            u"Tools \u25b8 Contours."_s);
     m_actAddExternalMap->setStatusTip(m_actAddExternalMap->toolTip());
     QObject::connect(m_actAddExternalMap, &QAction::triggered, this,
                      [this]() { this->addExternalMapsFromPicker(); });
-
-    m_externalMapMenu = menu->addMenu(u"Contours of Added Maps"_s);
-    // Rebuilt each time it opens: the maps come and go, and a row's own menu
-    // can switch the contours too. Never while one of its entries is running.
-    QObject::connect(m_externalMapMenu, &QMenu::aboutToShow, this,
-                     [this]() { this->refreshExternalMapMenu(); });
-    this->refreshExternalMapMenu();
 }
 
 void vtkWindowCube::addExternalMapsFromPicker()
@@ -271,16 +265,12 @@ void vtkWindowCube::registerExternalMap(const ext::Record &record, vtkImageData 
     ExternalMap &em = m_externalMaps[id];
     em.record = record;
     em.image = image;
+    em.unit = unit;
     em.placed.clear();   // layers made again on the new pixels, by refreshExternalContours()
-    if (!again) {
-        // Radio contours are multiples of the noise, other images' are
-        // logarithmic between percentiles: the image viewer's rule for a file
-        // loaded as contours (ContourSettings.h). One colour per map.
-        em.style = vc::defaultSettings(ContourLayer::statsOf(image), vc::isRadioUnit(unit),
-                                       &em.styleNote);
-        em.style.colourMode = vc::ColourMode::Single;
-        em.style.colour = contourColour(int(m_externalMaps.size()) - 1);
-    }
+    if (!again)
+        em.colourIndex = int(m_externalMaps.size()) - 1;   // one colour per map
+    else if (em.layer)
+        em.layer->setInputData(image);   // the user's levels stay, on the new pixels
 
     QVariantMap params = ext::toParams(record);
     if (!unit.isEmpty())
@@ -315,16 +305,58 @@ void vtkWindowCube::registerExternalMap(const ext::Record &record, vtkImageData 
         this->statusBar()->showMessage(note, 8000);
 }
 
-void vtkWindowCube::setExternalContours(const QString &productId, bool on)
+vtkWindowCube::ExternalMap *vtkWindowCube::externalMap(const QString &productId)
 {
     auto it = m_externalMaps.find(productId);
-    if (it == m_externalMaps.end() || it->contoursOn == on)
+    return it == m_externalMaps.end() ? nullptr : &it.value();
+}
+
+void vtkWindowCube::startExternalMapContours(const QString &productId)
+{
+    ExternalMap *em = externalMap(productId);
+    if (!em || !em->image)
         return;
-    it->contoursOn = on;
+    if (!em->layer) {
+        // The set's own layer: it holds the levels and colours and is the source
+        // of the contour lines to export; the views draw copies of it. Radio
+        // contours are multiples of the noise, other images' are logarithmic
+        // between percentiles: the image viewer's rule for a file loaded as
+        // contours (ContourSettings.h). One colour per map.
+        const double deg = std::abs(this->remoteDatasetCdelt[1]);
+        vc::Settings style = vc::defaultSettings(ContourLayer::statsOf(em->image),
+                                                 vc::isRadioUnit(em->unit), &em->styleNote);
+        style.colourMode = vc::ColourMode::Single;
+        style.colour = contourColour(em->colourIndex);
+        em->layer = std::make_shared<ContourLayer>();
+        em->layer->setInputData(em->image);
+        em->layer->setPixelScale(1.0, std::isfinite(deg) ? deg * 3600.0 : 0.0);
+        em->layer->setSettings(style);
+    }
+    em->contoursOn = true;
     this->refreshExternalContours(/*renderNow=*/true);
-    if (on && !it->styleNote.isEmpty())
-        this->statusBar()->showMessage(
-                it->styleNote.left(1).toUpper() + it->styleNote.mid(1), 8000);
+}
+
+void vtkWindowCube::setExternalMapContoursShown(const QString &productId, bool on)
+{
+    ExternalMap *em = externalMap(productId);
+    if (!em || !em->layer || em->contoursOn == on)
+        return;
+    em->contoursOn = on;
+    this->refreshExternalContours(/*renderNow=*/true);
+}
+
+void vtkWindowCube::deleteExternalMapContours(const QString &productId)
+{
+    ExternalMap *em = externalMap(productId);
+    if (!em)
+        return;
+    // The layers take their actors off the views with them; the next start
+    // begins from the usual levels again.
+    em->contoursOn = false;
+    this->refreshExternalContours(/*renderNow=*/true);
+    em->placed.clear();
+    em->layer.reset();
+    em->styleNote.clear();
 }
 
 void vtkWindowCube::refreshExternalContours(bool renderNow)
@@ -344,6 +376,7 @@ void vtkWindowCube::refreshExternalContours(bool renderNow)
     for (auto it = m_externalMaps.begin(); it != m_externalMaps.end(); ++it) {
         ExternalMap &em = it.value();
         const QString &id = it.key();
+        const bool drawn = em.contoursOn && em.layer;
 
         // Draw (or hide) the map's contours in one view; true when it changed.
         const auto place = [&](int target, vtkRenderer *ren, bool show, const ext::Affine &at) {
@@ -362,7 +395,7 @@ void vtkWindowCube::refreshExternalContours(bool renderNow)
                 made.layer->attach(ren);
                 made.layer->setInputData(em.image);
                 made.layer->setPixelScale(1.0, arcsecPerPixel);
-                made.layer->setSettings(em.style);
+                made.layer->setSettings(em.layer->settings());
                 found = em.placed.emplace(target, std::move(made)).first;
             }
             ExternalMap::Placed &placed = found->second;
@@ -381,7 +414,7 @@ void vtkWindowCube::refreshExternalContours(bool renderNow)
 
         // The slice's world is the cube's pixels, which the map has. A slice
         // that wears this very map as its background would show it over itself.
-        const bool onSlice = em.contoursOn && id != m_sliceBackdropProductId;
+        const bool onSlice = drawn && id != m_sliceBackdropProductId;
         sliceChanged |= place(-1, sliceRen, onSlice, ext::Affine{});
 
         for (int i = 0; i < 4; ++i) {
@@ -389,10 +422,9 @@ void vtkWindowCube::refreshExternalContours(bool renderNow)
             if (!pv || !pv->renderer())
                 continue;
             // Only the maps the regions can be drawn on (a moment, a line width,
-            // another added map): they are on the cube's sky grid, so the
-            // contours land on the same pixels. Not on the map's own pane.
-            const bool show = em.contoursOn && this->isRegionMapPane(i)
-                    && m_slots[i].view.productId != id;
+            // another added map, this very map): they are on the cube's sky
+            // grid, so the contours land on the same pixels.
+            const bool show = drawn && this->isRegionMapPane(i);
             ext::Affine at;
             if (show) {
                 const auto placement = this->regionPlacement(pv->renderer()->GetRenderWindow());
@@ -413,108 +445,11 @@ void vtkWindowCube::refreshExternalContours(bool renderNow)
             m_paneViews[i]->render();
 }
 
-void vtkWindowCube::editExternalContourStyle(const QString &productId)
-{
-    auto it = m_externalMaps.find(productId);
-    if (it == m_externalMaps.end())
-        return;
-    if (it->styleDialog) {
-        it->styleDialog->show();
-        it->styleDialog->raise();
-        return;
-    }
-    auto *dialog = new QDialog(this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(u"Contours of %1"_s.arg(it->record.label));
-    auto *layout = new QVBoxLayout(dialog);
-    auto *panel = new ContourSettingsPanel(dialog);
-    layout->addWidget(panel);
-    panel->setSettings(it->style);
-    it->styleDialog = dialog;
-
-    // The levels are applied to every view the map is drawn in. The panel is the
-    // source of truth, as in the slice's own contours.
-    const auto apply = [this, productId, panel](bool estimate) {
-        auto map = m_externalMaps.find(productId);
-        if (map == m_externalMaps.end())
-            return;
-        vc::Settings s = panel->settings();
-        if ((estimate || (s.levelMode == vc::LevelMode::Sigma && !(s.sigma > 0.0)))
-            && map->image) {
-            const double sigma = ContourLayer::noiseOf(map->image);
-            if (sigma > 0.0)
-                s.sigma = sigma;
-            panel->setSettings(s);
-        }
-        map->style = s;
-        QString problem;
-        for (auto &placed : map->placed) {
-            const QString said = placed.second.layer->setSettings(s);
-            if (problem.isEmpty())
-                problem = said;
-        }
-        panel->setProblem(problem);
-        this->refreshExternalContours(/*renderNow=*/true);
-    };
-    QObject::connect(panel, &ContourSettingsPanel::changed, dialog,
-                     [apply]() { apply(false); });
-    QObject::connect(panel, &ContourSettingsPanel::estimateRequested, dialog,
-                     [apply]() { apply(true); });
-    // Showing the panel is asking for the contours: they appear as it opens.
-    this->setExternalContours(productId, true);
-    dialog->show();
-}
-
-void vtkWindowCube::refreshExternalMapMenu()
-{
-    if (!m_externalMapMenu)
-        return;
-    m_externalMapMenu->clear();
-    QList<QString> ids = m_externalMaps.keys();
-    std::sort(ids.begin(), ids.end(), [this](const QString &a, const QString &b) {
-        return m_externalMaps[a].record.label < m_externalMaps[b].record.label;
-    });
-    for (const QString &id : std::as_const(ids)) {
-        const ExternalMap &em = m_externalMaps[id];
-        QMenu *map = m_externalMapMenu->addMenu(em.record.label);
-        QAction *show = map->addAction(u"Show Contours"_s);
-        show->setCheckable(true);
-        show->setChecked(em.contoursOn);
-        show->setToolTip(u"Draw this map's contours over the slice and over the maps that "
-                         u"share the cube's sky grid."_s);
-        QObject::connect(show, &QAction::triggered, this,
-                         [this, id](bool on) { this->setExternalContours(id, on); });
-        QObject::connect(map->addAction(u"Levels and Colour…"_s), &QAction::triggered, this,
-                         [this, id]() { this->editExternalContourStyle(id); });
-    }
-    if (ids.isEmpty()) {
-        QAction *none = m_externalMapMenu->addAction(u"No map added yet"_s);
-        none->setEnabled(false);
-    }
-}
-
-void vtkWindowCube::appendExternalMapActions(QMenu &menu, const QString &productId)
-{
-    const auto it = m_externalMaps.constFind(productId);
-    if (it == m_externalMaps.constEnd())
-        return;
-    menu.addSeparator();
-    QAction *show = menu.addAction(u"Contours over the Slice and the Other Maps"_s);
-    show->setCheckable(true);
-    show->setChecked(it->contoursOn);
-    QObject::connect(show, &QAction::triggered, this,
-                     [this, productId](bool on) { this->setExternalContours(productId, on); });
-    QObject::connect(menu.addAction(u"Contour Levels and Colour…"_s), &QAction::triggered, this,
-                     [this, productId]() { this->editExternalContourStyle(productId); });
-}
-
 void vtkWindowCube::dropExternalMap(const QString &productId)
 {
     auto it = m_externalMaps.find(productId);
     if (it == m_externalMaps.end())
         return;
-    if (it->styleDialog)
-        it->styleDialog->close();
     // The layers take their actors off the views with them; the views redraw
     // without the lines.
     it->contoursOn = false;
