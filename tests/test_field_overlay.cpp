@@ -537,6 +537,28 @@ void TestFieldOverlay::typedLimitsKeepTheirPhysicalValueAcrossUnits()
     QVERIFY(!rescaleLimit(2.0, 1.0, std::nan("")));
 }
 
+void TestFieldOverlay::theBarRangeFollowsTheUnitSwitchBothWays()
+{
+    // A uniform AMR or PLUTO cube: the bar spans Min..Max of the values shown.
+    // Physical on shows value x 6.77e-23 (g/cm^3), off shows the code values (scale 1).
+    const double factor = 6.77e-23;
+    const double codeLo = 1e-3, codeHi = 2e2;
+    const auto physical = rescaleRange(codeLo, codeHi, 1.0, factor);
+    QVERIFY(physical);
+    QCOMPARE(physical->first, codeLo * factor);
+    QCOMPARE(physical->second, codeHi * factor);
+    // Unticking Physical (factor -> 1) brings the bar back to the code range.
+    const auto code = rescaleRange(physical->first, physical->second, factor, 1.0);
+    QVERIFY(code);
+    QVERIFY(std::fabs(code->first / codeLo - 1.0) < 1e-12);
+    QVERIFY(std::fabs(code->second / codeHi - 1.0) < 1e-12);
+    // The threshold printed under the bar converts the same way.
+    QVERIFY(std::fabs(*rescaleLimit(codeLo, 1.0, factor) / (codeLo * factor) - 1.0) < 1e-12);
+    // A factor that cannot convert leaves the range alone (unset).
+    QVERIFY(!rescaleRange(codeLo, codeHi, 0.0, factor));
+    QVERIFY(!rescaleRange(codeLo, codeHi, 1.0, std::nan("")));
+}
+
 void TestFieldOverlay::aReadIsDroppedWhenItsFieldOrUnitsChanged()
 {
     QVERIFY(readIsCurrent(7, 7, 1.0, 1.0));

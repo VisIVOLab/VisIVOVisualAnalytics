@@ -50,6 +50,7 @@ private slots:
     void autoRampRangeIsTheFieldsRobustRange();
 
     void typedLimitsKeepTheirPhysicalValueAcrossUnits();
+    void theBarRangeFollowsTheUnitSwitchBothWays();
     void aReadIsDroppedWhenItsFieldOrUnitsChanged();
     void theCastDrawsOnlyCompositeWithoutAClip();
 };

@@ -283,9 +283,31 @@ vtkSmartPointer<vtkImageData> decodeRemoteSlice(const BackendCubeSliceResult &re
     return image;
 }
 
+void vtkWindowCube::applySliceCameraPose(const LinkedCameraSync::Pose &pose)
+{
+    auto *renderer = this->sliceWin ? this->sliceWin->GetRenderers()->GetFirstRenderer() : nullptr;
+    auto *camera = renderer ? renderer->GetActiveCamera() : nullptr;
+    if (!camera || !pose.finite())
+        return;
+    camera->SetPosition(pose.position.data());
+    camera->SetFocalPoint(pose.focalPoint.data());
+    camera->SetViewUp(pose.viewUp.data());
+    camera->SetViewAngle(pose.viewAngle);
+    camera->SetParallelScale(pose.parallelScale);
+    renderer->ResetCameraClippingRange();
+    this->refitSliceCamera();
+    this->sliceWin->Render();
+}
+
 void vtkWindowCube::requestRemoteSlice(int sliceIndex)
 {
     sliceIndex = this->clampRemoteSliceIndex(sliceIndex);
+    // A pending restore belongs to the scan's own reload of its channel; another
+    // request (the user moved on) is not that one.
+    if (this->m_movieSliceCameraArmed && sliceIndex != this->m_movieSliceCameraIndex) {
+        this->m_movieSliceCamera.reset();
+        this->m_movieSliceCameraArmed = false;
+    }
     this->currentRequestedRemoteSliceIndex = sliceIndex;
     // Mark this as a USER-initiated request so its resulting
     // applyRemoteSliceResult is allowed to spawn ±1 prefetches.
@@ -524,6 +546,15 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
     this->updateKinematic2dContour(/*render=*/false);
     this->updateLassoMaskOverlay(/*render=*/false);
     this->sliceWin->Render();
+    if (this->m_movieSliceCamera && this->m_movieSliceCameraArmed
+        && result.index == this->m_movieSliceCameraIndex) {
+        // The reload of the channel the user was on, after a scan: their pan and
+        // zoom, not the refit. Only that reload's own answer takes it.
+        const LinkedCameraSync::Pose pose = *this->m_movieSliceCamera;
+        this->m_movieSliceCamera.reset();
+        this->m_movieSliceCameraArmed = false;
+        this->applySliceCameraPose(pose);
+    }
     this->scheduleSliceDetail();
     // Smart prefetch: schedule ±1 neighbour fetch ``idlePrefetchDelayMs``
     // from now, only when this slice was the user's explicit request

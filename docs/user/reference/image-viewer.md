@@ -341,8 +341,9 @@ fitting in [SED fitting](sed-fitting.md).
 
 ### Tools ▸ Contours
 
-- *Show Contours*: contours of the image itself. Their settings are in
-  *Inspector ▸ Parameters* while the tool is on (see below).
+- *Show Contours*: contours of the image itself (the image the window was opened
+  on). Their settings are in *Inspector ▸ Parameters* while the tool is on (see
+  below). Contours of the other layers are started from the *Contours of* box.
 - *Load Contour from FITS…*: contours from another FITS file (for example a
   radio moment 0 over an optical image), drawn where its WCS puts it on this
   image. They start at 3, 5, 10 and 20 σ of that file, in one colour, and at
@@ -354,8 +355,37 @@ fitting in [SED fitting](sed-fitting.md).
   can be stacked; the *Contours of* box at the top of the Parameters tab
   chooses which set the settings below are for, so another file's contours take
   the same controls as the image's own.
-- *Export Contours…*: saves the contours of the selected set (see below).
-- *Clear All Contours*: removes every contour layer.
+- *Export Contours…*: saves every contour set that is shown, each with its own
+  levels, colours and width (see below).
+- *Clear All Contours*: removes every contour set, those of the layers and of the
+  files, and switches the image's own off.
+
+#### Contours from any layer
+
+Every image layer in the layer list can have contours of its own, shown together
+with those of the other layers over whatever is on screen. A layer's contours are
+placed by the layer's WCS, as the layer itself is, so a layer on another pixel
+grid or turned against the first lines up with it.
+
+1. Turn on *Show Contours* (or load a file with *Load Contour from FITS…*): the
+   contour settings appear in *Inspector ▸ Parameters*. With more than one layer
+   or set, the *Contours of* box shows at the top.
+2. The box lists *This image* (the first layer), every other layer by the name
+   the layer list shows, and then the contour files. It follows the layer list:
+   click a layer there and the box moves to it.
+3. A layer that has no contours yet is listed as it is. Pick it and tick *Show
+   contours*: they start with the usual levels (3, 5, 10, 20 σ of that layer
+   for a radio image), and the settings below are for them alone. Pick another
+   layer and do the same: the sets are drawn together, each with its own levels,
+   smoothing, colours and width.
+4. *Show contours* shows or hides the set that is picked; a hidden set is listed
+   as *(hidden)* and keeps its settings. *Delete* next to the box removes that set
+   alone (for *This image*, it also switches them off and the next *Show
+   Contours* starts again from the usual levels). A layer taken out of the layer
+   list takes its contours with it.
+
+*Show Contours* in the Tools menu and the toolbar is always the contours of *This
+image*; turning it on moves the box there.
 
 From a cube viewer, *Tools ▸ Overlay Slice on an Open Image* sends the current
 slice here as a contour overlay (eight green levels, editable the same way).
@@ -384,7 +414,8 @@ are built in the background and the previous ones stay on screen until the new
 ones are ready. The dashes of the negative levels are a length on the screen,
 and follow the zoom.
 
-*Export Contours…* writes the lines as a DS9 region file, a polygon for each
+*Export Contours…* writes the lines of every set that is shown (the image's, the
+layers' and the files', each with its own style) as a DS9 region file, a polygon for each
 closed contour and a segment for one that leaves the image, each with its
 colour, width, dash and its level as a tag (for levels in σ also the noise,
 `sigma=`, and the multiple, `n_sigma=`); or as a table of vertices (CSV: level,

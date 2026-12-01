@@ -455,6 +455,20 @@ inline std::optional<double> rescaleLimit(std::optional<double> limit, double ol
     return v;
 }
 
+/// The Min..Max of the 3-D view (and the span it is drawn over) carried across
+/// a switch of the display units, as rescaleLimit does one limit: the bar then
+/// reads the same values in the new unit. Unset when either end cannot be
+/// converted, so the caller leaves the range alone.
+inline std::optional<std::pair<double, double>> rescaleRange(double lo, double hi, double oldScale,
+                                                             double newScale)
+{
+    const auto a = rescaleLimit(lo, oldScale, newScale);
+    const auto b = rescaleLimit(hi, oldScale, newScale);
+    if (!a || !b)
+        return std::nullopt;
+    return std::make_pair(*a, *b);
+}
+
 /// Whether a read that comes back is still the one wanted: asked for the same
 /// read (\a asked: the field's read id when it was sent, \a current: its id
 /// now, changed by a removal, a re-add or a switch of units) and in the units

@@ -70,6 +70,14 @@ inline QJsonObject planeDrawingCommand(const RegionList &list, const RegionColou
         const auto rgb = colour(r);
         o[QStringLiteral("rgb")] = QJsonArray{ int(rgb[0]), int(rgb[1]), int(rgb[2]) };
         o[QStringLiteral("selected")] = r.id == list.selectedId();
+        // The style the region was given (#583); absent when it has none, so
+        // the session draws it as it always has.
+        if (r.lineWidth > 0.0)
+            o[QStringLiteral("width")] = r.lineWidth;
+        if (r.lineStyle != LineStyle::Solid)
+            o[QStringLiteral("style")] = lineStyleName(r.lineStyle);
+        if (r.labelSize > 0)
+            o[QStringLiteral("label_size")] = r.labelSize;
         const QJsonArray loops = detail::polylinesJson(outlines(r));
         if (!loops.isEmpty())
             o[QStringLiteral("loops")] = loops;
@@ -79,20 +87,17 @@ inline QJsonObject planeDrawingCommand(const RegionList &list, const RegionColou
         if (r.shape == Shape::Point)
             o[QStringLiteral("points")] = QJsonArray{ detail::pointJson(r.center) };
         // Where the overlay writes them: a text region's string at its
-        // position, a file's label for any other region above its middle.
+        // position, the name of a region that shows it above its middle.
         QJsonArray labels;
         if (r.shape == Shape::Text) {
             if (!r.text.isEmpty())
                 labels.append(QJsonObject{ { QStringLiteral("text"), r.text },
                                            { QStringLiteral("at"), detail::pointJson(r.center) } });
-        } else {
-            const QString fileLabel = r.props.value(QStringLiteral("text")).toString();
-            if (!fileLabel.isEmpty()) {
-                const auto b = bounds(r);
-                labels.append(QJsonObject{
-                        { QStringLiteral("text"), fileLabel },
-                        { QStringLiteral("at"), detail::pointJson({ (b[0] + b[1]) / 2.0, b[3] }) } });
-            }
+        } else if (r.showLabel && !r.name.isEmpty()) {
+            const auto b = bounds(r);
+            labels.append(QJsonObject{
+                    { QStringLiteral("text"), r.name },
+                    { QStringLiteral("at"), detail::pointJson({ (b[0] + b[1]) / 2.0, b[3] }) } });
         }
         if (!labels.isEmpty())
             o[QStringLiteral("labels")] = labels;

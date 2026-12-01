@@ -1,5 +1,7 @@
 #include "RegionPropertiesDialog.h"
 
+#include "RegionStyleEditor.h"
+
 #include "app/BackendClient.h"
 
 #include <QAbstractItemView>
@@ -37,6 +39,7 @@ RegionPropertiesDialog::RegionPropertiesDialog(const Backend &backend, QWidget *
 
     auto *layout = new QVBoxLayout(this);
     auto *head = new QFormLayout;
+    m_head = head;
     m_name = new QLineEdit(this);
     m_shapeLabel = new QLabel(this);
     m_frame = new QComboBox(this);
@@ -51,6 +54,14 @@ RegionPropertiesDialog::RegionPropertiesDialog(const Backend &backend, QWidget *
     m_fieldsForm = new QFormLayout(m_fieldsHost);
     m_fieldsForm->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(m_fieldsHost);
+
+    // The style (#583): one region's, or a selection's with a tick per field.
+    m_style = new RegionStyleEditor(false, this);
+    m_multiStyle = new RegionStyleEditor(true, this);
+    layout->addWidget(m_style);
+    layout->addWidget(m_multiStyle);
+    m_multiStyle->hide();
+    connect(m_style, &RegionStyleEditor::edited, this, [this]() { m_styleEdited = true; });
 
     m_status = new QLabel(this);
     m_status->setWordWrap(true);
@@ -155,11 +166,52 @@ FrameChoice RegionPropertiesDialog::currentFrame() const
                                             : FrameChoice::Pixels;
 }
 
+void RegionPropertiesDialog::showRegion(const Region &region)
+{
+    if (isMultiple()) {
+        m_multiIds.clear();
+        m_region = Region();   // a different "region": nothing is kept
+        updateMode();
+    }
+    setRegion(region);
+}
+
+void RegionPropertiesDialog::setRegions(const std::vector<Region> &regions)
+{
+    m_multiIds.clear();
+    for (const Region &r : regions)
+        m_multiIds.push_back(r.id);
+    m_region = Region();
+    m_dirty = false;
+    m_styleEdited = false;
+    m_multiStyle->setStyle(regions.empty() ? RegionStyle() : styleOf(regions.front()));
+    setWindowTitle(u"Region Properties: %1 regions"_s.arg(regions.size()));
+    setStatus(u"Tick what to change; the other fields stay as each region has them."_s, false);
+    updateMode();
+}
+
+void RegionPropertiesDialog::updateMode()
+{
+    const bool multi = isMultiple();
+    for (QWidget *w : { static_cast<QWidget *>(m_name), static_cast<QWidget *>(m_shapeLabel),
+                        static_cast<QWidget *>(m_frame) })
+        m_head->setRowVisible(w, !multi);
+    m_fieldsHost->setVisible(!multi);
+    m_style->setVisible(!multi);
+    m_multiStyle->setVisible(multi);
+}
+
 void RegionPropertiesDialog::setRegion(const Region &region)
 {
+    if (isMultiple())
+        return;
     const bool other = region.id != m_region.id;
     m_region = region;
     setWindowTitle(u"Region Properties: %1"_s.arg(region.name));
+    if (other || !m_styleEdited) {
+        m_styleEdited = false;
+        m_style->setStyle(styleOf(region));
+    }
     if (other) {
         m_dirty = false;
         if (!region.sourceFrame.isEmpty() && region.sourceFrame != u"image"_s)
@@ -382,8 +434,24 @@ void RegionPropertiesDialog::setStatus(const QString &text, bool error)
 
 void RegionPropertiesDialog::apply()
 {
+    if (isMultiple()) {
+        const StyleChange change = m_multiStyle->changes();
+        if (change.empty()) {
+            setStatus(u"Nothing ticked: nothing to change."_s, true);
+            return;
+        }
+        emit stylesEdited(m_multiIds, change);
+        setStatus(u"Applied."_s, false);
+        return;
+    }
     if (m_region.id <= 0)
         return;
+    // Only the style changed: the numbers are not read back (a sky frame would
+    // send them through the backend and round them for nothing).
+    if (!m_dirty) {
+        finishApply(m_region);
+        return;
+    }
     // Spin boxes commit a typed value on focus loss; Apply must not race that.
     for (QDoubleSpinBox *s : m_sizes)
         s->interpretText();
@@ -439,7 +507,8 @@ void RegionPropertiesDialog::apply()
 void RegionPropertiesDialog::finishApply(Region edited)
 {
     edited.id = m_region.id;
-    edited.color = m_region.color;
+    applyStyle(edited, m_style->style());
+    m_styleEdited = false;
     // What the numbers do not set: the file's properties, a text's string,
     // the line of the file it came from.
     edited.props = m_region.props;

@@ -155,6 +155,19 @@ backend.
 | `VISIVO_AREPO_MAX_CELLS` | 600,000,000 | Largest grid an extraction may materialise |
 | `VISIVO_AREPO_MAX_LEVEL` | 14 | Highest refinement level accepted |
 
+### `POST /v1/simulations/pluto/companions`
+`{path, choice?}` → `{valid, error, data, status}`; `path` is a PLUTO data file,
+a variable reference or a Cartesian view made from one; `choice` is
+`{out?, grid?, definitions?, forget?}` (issue #585). `status` is `{data,
+complete, reason, deduced, files: [{role, label, required, path, how, note}]}`:
+where the `dbl.out` / `flt.out`, `grid.out` and `definitions.h` / `pluto.ini` of
+the data file are and how each was found (`chosen`, `saved` for the run folder,
+`found` by the search), whether the output opens as it is, and why not. With
+`choice` the files are checked (inside the data roots, parsing, agreeing with
+the data file's size) and kept for the data file's folder; `valid: false` names
+the file that is wrong and keeps nothing. See *Companion files* in
+[datasets](datasets.md).
+
 ### `POST /v1/simulations/pluto/cartesian/plan`
 `{path, shape?, max_voxels?, mirror?}` → `{valid, error, path, plan,
 index_reason}`; `path` is a PLUTO variable reference, a data file or the run's

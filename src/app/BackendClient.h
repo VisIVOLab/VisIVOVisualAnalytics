@@ -5,7 +5,9 @@
 #include "PhysicalUnits.h"
 #include "AmrView.h"
 #include "PlutoCartesianView.h"
+#include "PlutoCompanions.h"
 #include "FilePreview.h"
+#include "ObjectProperties.h"
 #include "ParticleProfiles.h"
 #include "ParticleSmooth.h"
 #include "SnapshotCrop.h"
@@ -57,6 +59,23 @@ inline QList<QPair<QString, QString>> parseParticleComponents(const QJsonValue &
         const QString path = object.value(QStringLiteral("path")).toString();
         if (!path.isEmpty())
             out.append({ object.value(QStringLiteral("name")).toString(), path });
+    }
+    return out;
+}
+
+/// The rows of each of those components, by path (`num_rows`); one the backend
+/// did not count is left out (the several-components view words it without a
+/// count, issue #394).
+inline QHash<QString, qint64> parseParticleComponentRows(const QJsonValue &value)
+{
+    QHash<QString, qint64> out;
+    const QJsonArray items = value.toArray();
+    for (const QJsonValue &item : items) {
+        const QJsonObject object = item.toObject();
+        const QString path = object.value(QStringLiteral("path")).toString();
+        const QJsonValue rows = object.value(QStringLiteral("num_rows"));
+        if (!path.isEmpty() && rows.isDouble())
+            out.insert(path, static_cast<qint64>(rows.toDouble()));
     }
     return out;
 }
@@ -126,6 +145,9 @@ struct BackendClassifyResult
     /// A particle snapshot's particle types, (name, path to open), when it
     /// has several (issue #31); `openPath` is the first.
     QList<QPair<QString, QString>> components;
+    /// A PLUTO output that does not open as it stands (issue #585): the files
+    /// it needs and where they were found. Empty rows for every other file.
+    visivo::plutocompanions::Status plutoCompanions;
 };
 
 struct BackendListFilesResult
@@ -679,6 +701,8 @@ struct BackendCatalogueInfo
     QString path;
     /// A snapshot's particle types, (name, path): each opens on its own.
     QList<QPair<QString, QString>> components;
+    /// Their rows, by path (parseParticleComponentRows).
+    QHash<QString, qint64> componentRows;
     /// Gadget snapshot and selected particle-type metadata. In particular,
     /// component contains the stored units and physical conversion factors.
     QJsonObject snapshot;
@@ -2615,6 +2639,16 @@ public:
 
     /// POST /v1/files/classify — what is this file? Feeds the single "Open…".
     BackendClassifyResult classifyFile(const QString &path) const;
+    /// classifyFile() with the dbl.out / grid.out / definitions.h the user chose
+    /// for a PLUTO output (issue #585): the backend checks and keeps them for the
+    /// run folder before it classifies.
+    BackendClassifyResult classifyFile(const QString &path,
+                                       const visivo::plutocompanions::Choice &choice) const;
+    /// POST /v1/simulations/pluto/companions — the files of a PLUTO data file and
+    /// where each is; with @p choice, keep those files for the run folder. A
+    /// refused choice comes back with `valid` false and the file that is wrong.
+    visivo::plutocompanions::Status plutoCompanions(
+            const QString &path, const visivo::plutocompanions::Choice &choice = {}) const;
     BackendFileHeaderResult fileHeader(const QString &path) const;
     /// POST /v1/files/preview — the start of any file, byte- and line-capped
     /// on the backend (issue #159). On a backend without the route the result
@@ -2836,6 +2870,12 @@ public:
     visivo::profiles::StarFormationResult starFormationFollowingTask(
             const visivo::profiles::StarFormationRequest &req,
             visivo::BackendTaskControl *control) const;
+    /** Stellar, gas and black-hole mass, instantaneous SFR and counts of every
+     *  object of a SubFind/FoF catalogue (issue #596), through
+     *  /v1/tasks/object_properties. The catalogue and the particle tables are
+     *  open datasets of this client's session. Blocks: call it on a worker. */
+    visivo::objprops::Result objectPropertiesFollowingTask(
+            const visivo::objprops::Request &req, visivo::BackendTaskControl *control) const;
     /** The particles of a region or SubFind object of a Gadget snapshot, written
      *  by the backend as a Gadget HDF5 file in its Workspace Exports
      *  (issue #601), through /v1/tasks/snapshot_crop, followed to its end like

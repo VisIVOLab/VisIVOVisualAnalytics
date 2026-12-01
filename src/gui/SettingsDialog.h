@@ -11,6 +11,7 @@ class QCheckBox;
 class QComboBox;
 class QLineEdit;
 class QSpinBox;
+class RegionStyleEditor;
 
 enum class AuthService;
 
@@ -61,7 +62,11 @@ private:
     QSpinBox *m_lodBudget{ nullptr };
     QCheckBox *m_lodAuto{ nullptr };
     QWidget *buildLargeCubesSection();   ///< build the group, pre-filled from Settings
-    void buildTabs(QWidget *copilotSection, QWidget *vrPairingSection, QWidget *largeCubesSection);
+    // Default style of a new region (issue #583).
+    RegionStyleEditor *m_regionStyle{ nullptr };
+    QWidget *buildRegionsSection();   ///< build the group, pre-filled from Settings
+    void buildTabs(QWidget *copilotSection, QWidget *vrPairingSection, QWidget *largeCubesSection,
+                   QWidget *regionsSection);
 
     void setVLKBAuthStatus();
 };

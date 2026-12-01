@@ -156,6 +156,7 @@ inline const QStringList &taskCreateKinds()
                                     QStringLiteral("star_formation"),
                                     QStringLiteral("object_properties"),
                                     QStringLiteral("particle_layers"),
+                                    QStringLiteral("particle_maps"),
                                     QStringLiteral("particle_smooth_slice"),
                                     QStringLiteral("particle_smooth_cube"),
                                     QStringLiteral("particle_velocity_field"),
