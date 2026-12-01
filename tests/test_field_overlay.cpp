@@ -293,6 +293,239 @@ void TestFieldOverlay::opacityNodesScale()
     QVERIFY(std::abs(nodes[2].second - 0.5) < 1e-12);
 }
 
+namespace {
+
+OpacityRamp rampOf(LutScale::Mode shape, bool reversed = false, double gamma = 2.0)
+{
+    OpacityRamp r;
+    r.shape = shape;
+    r.reversed = reversed;
+    r.gamma = gamma;
+    return r;
+}
+
+/// A one-pixel layer of \a colour whose value is \a value, after the ramp.
+Px rampedPixel(Px colour, float value, const OpacityRamp &ramp, double lo, double hi,
+               bool hasThreshold = false, double threshold = 0.0)
+{
+    applyOpacityRamp(colour.data(), &value, 1, ramp, lo, hi, hasThreshold, threshold);
+    return colour;
+}
+
+const Px kWhite{ 255, 255, 255, 255 };
+const Px kRed{ 255, 0, 0, 255 };
+
+/// White at \a value on \a ramp (range 0..1), drawn over red.
+Rgba8 whiteOverRed(float value, const OpacityRamp &ramp, double opacity = 1.0)
+{
+    const Px top = rampedPixel(kWhite, value, ramp, 0.0, 1.0);
+    return over({ { kRed, 1.0 }, { top, opacity } });
+}
+
+}   // namespace
+
+void TestFieldOverlay::rampRunsFromZeroAtMinToOneAtMax()
+{
+    const OpacityRamp r = rampOf(LutScale::Mode::Linear);
+    QCOMPARE(rampAt(r, 2.0, 2.0, 4.0), 0.0);
+    QCOMPARE(rampAt(r, 4.0, 2.0, 4.0), 1.0);
+    QVERIFY(std::abs(rampAt(r, 2.5, 2.0, 4.0) - 0.25) < 1e-12);
+    QCOMPARE(rampAt(r, 0.0, 2.0, 4.0), 0.0);    // below Min: Min's
+    QCOMPARE(rampAt(r, 9.0, 2.0, 4.0), 1.0);    // above Max: Max's
+}
+
+void TestFieldOverlay::rampShapesBendTheBlend()
+{
+    // Halfway up 0..10: linear 0.5, sqrt 0.707, square 0.25, power 3 0.125; the
+    // log shape puts 100 midway between 10 and 1000.
+    QVERIFY(std::abs(rampAt(rampOf(LutScale::Mode::Linear), 5.0, 0.0, 10.0) - 0.5) < 1e-12);
+    QVERIFY(std::abs(rampAt(rampOf(LutScale::Mode::Sqrt), 5.0, 0.0, 10.0) - std::sqrt(0.5)) < 1e-12);
+    QVERIFY(std::abs(rampAt(rampOf(LutScale::Mode::Square), 5.0, 0.0, 10.0) - 0.25) < 1e-12);
+    QVERIFY(std::abs(rampAt(rampOf(LutScale::Mode::Power, false, 3.0), 5.0, 0.0, 10.0) - 0.125)
+            < 1e-12);
+    QVERIFY(std::abs(rampAt(rampOf(LutScale::Mode::Log), 100.0, 10.0, 1000.0) - 0.5) < 1e-12);
+}
+
+void TestFieldOverlay::rampReversedMirrorsIt()
+{
+    const OpacityRamp up = rampOf(LutScale::Mode::Sqrt);
+    const OpacityRamp down = rampOf(LutScale::Mode::Sqrt, true);
+    for (double v : { 0.0, 1.0, 3.5, 10.0 })
+        QVERIFY(std::abs(rampAt(up, v, 0.0, 10.0) + rampAt(down, v, 0.0, 10.0) - 1.0) < 1e-12);
+    QCOMPARE(rampAt(down, 0.0, 0.0, 10.0), 1.0);
+    QCOMPARE(rampAt(down, 10.0, 0.0, 10.0), 0.0);
+}
+
+void TestFieldOverlay::rampIsNothingWithoutData()
+{
+    const OpacityRamp rev = rampOf(LutScale::Mode::Linear, true);
+    QCOMPARE(rampAt(rev, std::nan(""), 0.0, 1.0), 0.0);   // even reversed
+    // A blank pixel (alpha 0) stays blank; the table's own alpha is kept in the product.
+    QCOMPARE(int(rampedPixel({ 9, 9, 9, 0 }, 0.0f, rev, 0.0, 1.0)[3]), 0);
+    QCOMPARE(int(rampedPixel({ 9, 9, 9, 200 }, 0.5f, rampOf(LutScale::Mode::Linear), 0.0, 1.0)[3]),
+             100);
+}
+
+void TestFieldOverlay::rampFadesAnUpperLayerWithoutAnEdge()
+{
+    // A white field over a red base: at its Min it lets the base through, at
+    // its Max it covers it, and in between the blend moves a little at a time.
+    const OpacityRamp lin = rampOf(LutScale::Mode::Linear);
+    QVERIFY(same(whiteOverRed(0.0f, lin), 255, 0, 0, 255));
+    QVERIFY(same(whiteOverRed(1.0f, lin), 255, 255, 255, 255));
+    int previous = -1;
+    for (float v = 0.0f; v <= 1.0f; v += 0.05f) {
+        const int g = whiteOverRed(v, lin).g;
+        QVERIFY(g >= previous);
+        QVERIFY(g - previous <= 14);   // no jump: 1/20 of the range is 13 grey levels
+        previous = g;
+    }
+    const Rgba8 mid = whiteOverRed(0.5f, lin);
+    QVERIFY(mid.g > 120 && mid.g < 135);
+    // The overall opacity multiplies the ramp.
+    QVERIFY(whiteOverRed(0.5f, lin, 0.5).g < mid.g);
+    // Sqrt shows a faint pixel more than linear.
+    QVERIFY(whiteOverRed(0.1f, rampOf(LutScale::Mode::Sqrt)).g > whiteOverRed(0.1f, lin).g);
+    // Reversed: the field covers the base at Min and fades towards Max.
+    const OpacityRamp rev = rampOf(LutScale::Mode::Linear, true);
+    QVERIFY(same(whiteOverRed(0.0f, rev), 255, 255, 255, 255));
+    QVERIFY(same(whiteOverRed(1.0f, rev), 255, 0, 0, 255));
+}
+
+void TestFieldOverlay::rampAdditiveWeighsByIt()
+{
+    // Added to a dim green, a grey pixel at half ramp adds half its colour.
+    const Px green{ 0, 100, 0, 255 };
+    const Px half = rampedPixel({ 200, 200, 200, 255 }, 0.5f, rampOf(LutScale::Mode::Linear), 0.0, 1.0);
+    const Rgba8 sum = over({ { green, 1.0 }, { half, 1.0 } }, Layout::Additive);
+    QVERIFY(std::abs(int(sum.r) - 100) <= 1);
+    QVERIFY(std::abs(int(sum.g) - 200) <= 1);
+    // At Min it adds nothing.
+    const Px none = rampedPixel({ 200, 200, 200, 255 }, 0.0f, rampOf(LutScale::Mode::Linear), 0.0, 1.0);
+    QVERIFY(same(over({ { green, 1.0 }, { none, 1.0 } }, Layout::Additive), 0, 100, 0, 255));
+}
+
+void TestFieldOverlay::rampThresholdCutsLikeTheBox()
+{
+    const OpacityRamp lin = rampOf(LutScale::Mode::Linear);
+    QCOMPARE(int(rampedPixel({ 9, 9, 9, 255 }, 0.4f, lin, 0.0, 1.0, true, 0.5)[3]), 0);
+    QCOMPARE(int(rampedPixel({ 9, 9, 9, 255 }, 0.5f, lin, 0.0, 1.0, true, 0.5)[3]), 128);
+    // A reversed ramp is opaque at Min: nothing clears it without a threshold.
+    const OpacityRamp rev = rampOf(LutScale::Mode::Linear, true);
+    QCOMPARE(int(rampedPixel({ 9, 9, 9, 255 }, 0.0f, rev, 0.0, 1.0)[3]), 255);
+}
+
+void TestFieldOverlay::rampNodesAgreeWithThePixelRamp()
+{
+    // The 3-D function, read back by linear interpolation, is the slice's ramp.
+    const auto interp = [](const std::vector<std::pair<double, double>> &n, double x) {
+        if (x <= n.front().first)
+            return n.front().second;
+        for (std::size_t i = 1; i < n.size(); ++i) {
+            if (x <= n[i].first) {
+                const double t = (x - n[i - 1].first) / (n[i].first - n[i - 1].first);
+                return n[i - 1].second + t * (n[i].second - n[i - 1].second);
+            }
+        }
+        return n.back().second;
+    };
+    const std::array<OpacityRamp, 6> ramps{ rampOf(LutScale::Mode::Linear),
+                                            rampOf(LutScale::Mode::Sqrt),
+                                            rampOf(LutScale::Mode::Square, true),
+                                            rampOf(LutScale::Mode::Power, false, 3.0),
+                                            rampOf(LutScale::Mode::Log),
+                                            rampOf(LutScale::Mode::Log, true) };
+    for (const OpacityRamp &r : ramps) {
+        const double lo = 1.0, hi = 1000.0;
+        const auto nodes = rampNodes(r, lo, hi, std::nullopt, lo);
+        for (std::size_t i = 1; i < nodes.size(); ++i)
+            QVERIFY(nodes[i].first > nodes[i - 1].first);   // ascending, no duplicate
+        for (double x = lo; x <= hi; x += 7.3)
+            QVERIFY(std::abs(interp(nodes, x) - rampAt(r, x, lo, hi)) < 0.05);
+    }
+    // Data below Min takes the end's opacity (reversed: opaque).
+    const auto below = rampNodes(rampOf(LutScale::Mode::Linear, true), 1.0, 10.0, std::nullopt, -5.0);
+    QCOMPARE(below.front().first, -5.0);
+    QCOMPARE(below.front().second, 1.0);
+}
+
+void TestFieldOverlay::rampNodesStartAtTheFirstValueTheDataHas()
+{
+    const OpacityRamp lin = rampOf(LutScale::Mode::Linear);
+    // Data [10, 20] wholly above the typed range [0, 1]: the slice gives those
+    // values opacity 1, so the function must, from the first one on (a blank
+    // sentinel at 9.9 sits just below it).
+    auto nodes = rampNodes(lin, 0.0, 1.0, std::nullopt, 10.0);
+    QCOMPARE(int(nodes.size()), 1);
+    QCOMPARE(nodes.front().first, 10.0);
+    QCOMPARE(nodes.front().second, 1.0);
+    // Reversed, the same data is transparent.
+    nodes = rampNodes(rampOf(LutScale::Mode::Linear, true), 0.0, 1.0, std::nullopt, 10.0);
+    QCOMPARE(nodes.front().second, 0.0);
+    // Data starting inside the range: the function starts there, at the ramp's value.
+    nodes = rampNodes(lin, 0.0, 10.0, std::nullopt, 4.0);
+    QCOMPARE(nodes.front().first, 4.0);
+    QVERIFY(std::abs(nodes.front().second - 0.4) < 1e-12);
+    for (std::size_t i = 1; i < nodes.size(); ++i)
+        QVERIFY(nodes[i].first > nodes[i - 1].first);
+    QCOMPARE(nodes.back().first, 10.0);
+}
+
+void TestFieldOverlay::rampNodesCutAtAThreshold()
+{
+    const OpacityRamp lin = rampOf(LutScale::Mode::Linear);
+    auto nodes = rampNodes(lin, 0.0, 10.0, 4.0, 0.0);
+    for (std::size_t i = 1; i < nodes.size(); ++i)
+        QVERIFY(nodes[i].first > nodes[i - 1].first);
+    bool atThreshold = false;
+    for (const auto &n : nodes) {
+        if (n.first < 3.99)
+            QCOMPARE(n.second, 0.0);
+        atThreshold = atThreshold || (n.first == 4.0 && std::abs(n.second - 0.4) < 1e-12);
+    }
+    QVERIFY(atThreshold);
+    // A threshold above Max: nothing below it, the end's opacity from it on
+    // (the slice keeps a value of 25 at 1 as well).
+    nodes = rampNodes(lin, 0.0, 10.0, 20.0, 0.0);
+    for (std::size_t i = 1; i < nodes.size(); ++i)
+        QVERIFY(nodes[i].first > nodes[i - 1].first);
+    for (const auto &n : nodes) {
+        if (n.first < 19.99)
+            QCOMPARE(n.second, 0.0);
+    }
+    QCOMPARE(nodes.back().first, 20.0);
+    QCOMPARE(nodes.back().second, 1.0);
+}
+
+void TestFieldOverlay::autoRampRangeIsTheFieldsRobustRange()
+{
+    // 1..1001 and a hot voxel: the range is the 1st to the 99.9th percentile,
+    // not the extremes, so one outlier does not stretch the ramp.
+    std::vector<float> sample;
+    for (int i = 0; i <= 1000; ++i)
+        sample.push_back(1.0f + static_cast<float>(i));
+    sample.push_back(1e9f);
+    sample.push_back(std::nanf(""));
+    const auto r = autoRampRange(sample, { 1.0, 1e9 });
+    QVERIFY(r[0] >= 10.0 && r[0] <= 14.0);
+    QVERIFY(r[1] >= 990.0 && r[1] <= 1002.0);
+    // A field with one value, or no valid voxel, keeps the data's range.
+    std::vector<float> flat(50, 3.0f);
+    QCOMPARE(autoRampRange(flat, { 3.0, 3.0 })[1], 3.0);
+    std::vector<float> none{ std::nanf("") };
+    QCOMPARE(autoRampRange(none, { 1.0, 2.0 })[0], 1.0);
+    // One range for both views: the slice's pixel ramp and the box's nodes read
+    // the same bounds, so the same value gets the same opacity in each.
+    const OpacityRamp lin = rampOf(LutScale::Mode::Linear);
+    const float value = 500.0f;
+    const Px px = rampedPixel(kWhite, value, lin, r[0], r[1]);
+    const auto nodes = rampNodes(lin, r[0], r[1], std::nullopt, r[0]);
+    const double inBox = nodes.front().second
+            + (value - nodes.front().first) / (nodes.back().first - nodes.front().first)
+                    * (nodes.back().second - nodes.front().second);
+    QVERIFY(std::abs(px[3] / 255.0 - inBox) < 0.005);
+}
+
 void TestFieldOverlay::typedLimitsKeepTheirPhysicalValueAcrossUnits()
 {
     // Shown values = file values x scale: 2.0 shown at scale 1 is 8.0 shown at scale 4.

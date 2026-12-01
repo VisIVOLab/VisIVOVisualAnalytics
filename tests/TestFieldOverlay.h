@@ -37,6 +37,18 @@ private slots:
 
     void opacityNodesScale();
 
+    void rampRunsFromZeroAtMinToOneAtMax();
+    void rampShapesBendTheBlend();
+    void rampReversedMirrorsIt();
+    void rampIsNothingWithoutData();
+    void rampFadesAnUpperLayerWithoutAnEdge();
+    void rampAdditiveWeighsByIt();
+    void rampThresholdCutsLikeTheBox();
+    void rampNodesAgreeWithThePixelRamp();
+    void rampNodesStartAtTheFirstValueTheDataHas();
+    void rampNodesCutAtAThreshold();
+    void autoRampRangeIsTheFieldsRobustRange();
+
     void typedLimitsKeepTheirPhysicalValueAcrossUnits();
     void theBarRangeFollowsTheUnitSwitchBothWays();
     void aReadIsDroppedWhenItsFieldOrUnitsChanged();

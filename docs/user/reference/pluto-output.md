@@ -85,14 +85,35 @@ block: *Shown*, *Bar*, *Opacity*, a colour map (it starts as a black-to-colour
 map so that fields add up as dyes), a stretch (*Linear*, *Log*, *Sqrt*,
 *Square* or *Power*, as the window's own map; a positive field over three
 decades starts on *Log*, and *Power* takes its exponent from the box beside
-it), *Min* and *Max* of the colour map, and a *Threshold*. *Remove* takes the
-field out. Every field must be on the same grid.
+it), *Min* and *Max* of the colour map, a *Threshold*, and *Opacity by value* (below). *Remove* takes the field out. Every field must be on the same
+grid.
+
+**Opacity by value.** With *Opacity by value* ticked (it is, for each added
+field), a field's opacity ramps with its value: 0 at the bottom of the range, 1
+at the top, times the field's *Opacity*. The shape box picks the ramp (*Linear*,
+*Log*, *Sqrt*, *Square* or *Power*, the last with its exponent) and *Rev.* turns
+it round (opaque at the bottom, clear at the top). The ramp is a choice of its
+own, apart from the colour stretch, and it opens *Linear*: over several decades
+a *Log* ramp makes the 3-D box nearly opaque. The range is the *Min* and *Max*
+you typed; where you did not, it is the 1st to the 99.9th percentile of the
+field's voxels, the same in the slice and in the box (the colour map keeps
+its own range, a plane's in the slice). Two layered fields then blend
+smoothly where the upper one fades towards the bottom of its range, with no
+edge. The same ramp is the field's opacity function in the 3-D box, so the
+slice and the box agree. A *Threshold* you typed still cuts below it in both.
+With it off, the opacity is a constant in the slice, and the 3-D ramp starts at
+the *Threshold* (or the 95th percentile of the field's voxels). This window's own
+field keeps a constant opacity in the slice, and in the box its own controls.
 
 **In the slice** the fields become one picture. *Slice* picks how:
 
-- *Layered*: each field drawn over the one below, weighted by its opacity. Where an upper field is at its lower limit (or below its threshold, when you typed one) it lets the field below show.
+- *Layered*: each field drawn over the one below, weighted by its opacity and,
+  with *Opacity by value* on, by its value (each pixel's alpha is the ramp). With it off,
+  where an upper field is at its lower limit (or below its threshold, when you
+  typed one) it lets the field below show.
 - *Additive*: the colours added and clipped at white, as the image viewer's
-  Additive blend does.
+  Additive blend does, each weighted by its opacity and, with *Opacity by value* on, by
+  its ramp.
 - *Split*: the first field left of a seam, the second right of it. The seam is
   the middle, or the coordinate typed in the box beside it (in the units shown,
   along the slice's horizontal axis).
@@ -101,7 +122,8 @@ field out. Every field must be on the same grid.
   The axis is x = 0 when the grid holds it, else the grid's edge, or the
   coordinate typed.
 
-Split and Mirrored take the first two fields shown. Each field has its own
+Split and Mirrored take the first two fields shown and draw each half as it is
+(*Opacity by value* does not apply there). Each field has its own
 colour bar, side by side at the right edge. A crowded slice, on a small screen,
 can do without some: untick *Bar* in a field's block to hide its bar on the
 slice (this window's own field has the same box), or switch *View ▸ Colour

@@ -191,6 +191,25 @@ inline double valueAt(Mode mode, double position, double min, double max, double
     return min + (max - min) * std::pow(u, 1.0 / exponent(mode, gamma));
 }
 
+// Where a data value sits on the stretch, 0..1 (the inverse of valueAt): log
+// position under Log (over the range rangeFor() installs), t^exponent under
+// the others. One definition for the colour bars, the 3-D opacity knots and
+// the opacity-by-value ramp of the simulation fields.
+inline double position(Mode mode, double value, double min, double max, double gamma = 2.0)
+{
+    if (!(max > min))
+        return 0.0;
+    if (mode == Mode::Log) {
+        const auto r = rangeFor(Mode::Log, min, max);
+        if (!(r[1] > r[0]))
+            return 0.0;
+        return std::clamp(std::log(std::max(value, r[0]) / r[0]) / std::log(r[1] / r[0]), 0.0,
+                          1.0);
+    }
+    const double t = std::clamp((value - min) / (max - min), 0.0, 1.0);
+    return std::pow(t, exponent(mode, gamma));
+}
+
 // A log-stretch floor taken FROM THE DATA: the 1st percentile of the positive
 // finite samples, or 0.0 when the image has no positive values at all.
 //

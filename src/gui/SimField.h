@@ -9,6 +9,7 @@
 // The arithmetic of combining the fields is in FieldOverlay.h; the window's
 // side is vtkWindowCube_Fields.cpp.
 
+#include "FieldOverlay.h"
 #include "LutScale.h"
 #include "app/PhysicalUnits.h"
 
@@ -64,7 +65,17 @@ struct SimField
     LutScale::Mode scale{ LutScale::Mode::Linear };   ///< the stretch: any LutScale::Mode
     double scaleGamma{ 2.0 };                         ///< the exponent of the Power stretch
     std::optional<double> lo, hi;      ///< typed Min and Max; none: the data's
-    std::optional<double> threshold;   ///< 3-D: where the ramp starts; none: 95th percentile
+    /// Opacity by value (#589): 0 at Min to 1 at Max on its own shape, times `opacity`;
+    /// the slice's per-pixel alpha and the 3-D opacity function both come from it.
+    visivo::fields::OpacityRamp byValue;
+    /// The range the ramp runs over where Min/Max are not typed (autoRampRange of the
+    /// volume's voxels); known once the volume is read.
+    std::array<double, 2> rampRange{ 0.0, 0.0 };
+    bool rampRangeKnown{ false };
+    /// Where the field starts to show. With opacity by value off, the 3-D ramp starts
+    /// here (none: the 95th percentile); with it on, a typed value cuts below it in
+    /// both views.
+    std::optional<double> threshold;
 
     // 2-D: the slices fetched at the displayed level, and the table.
     vtkSmartPointer<vtkLookupTable> lut;
