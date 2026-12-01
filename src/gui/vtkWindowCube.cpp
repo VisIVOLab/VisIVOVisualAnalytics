@@ -14302,6 +14302,7 @@ void vtkWindowCube::applyPaneLayout(int panes)
 
     // 2-pane direction: explicit override or width-derived (paneStacked()).
     const bool stacked = (panes == 2 && paneStacked());
+    m_paneAppliedStacked = stacked;
     const std::array<bool, 4> vis = visivo::panes::visibleSlots(panes, stacked);
     assignViews(vis);   // fill + mount the visible slots (handles stacked {0,2})
 
@@ -14360,12 +14361,17 @@ void vtkWindowCube::applyPaneLayout(int panes)
     saveLayoutSettings();
 }
 
-vtkWindowCube::PaneLayoutState vtkWindowCube::captureLayout() const
+vtkWindowCube::PaneLayoutState vtkWindowCube::captureLayout(bool resolveDirection) const
 {
     PaneLayoutState st;
     st.valid = true;
     st.paneCount = m_paneCount;
     st.paneDirection = static_cast<int>(m_paneDirection);
+    // Auto reads the width of the window: another window (not yet at the size of
+    // this one) would choose the other way. A copy of the layout names it.
+    if (resolveDirection && m_paneCount == 2 && m_paneDirection == PaneDirection::Auto)
+        st.paneDirection = static_cast<int>(m_paneAppliedStacked ? PaneDirection::Rows
+                                                                 : PaneDirection::Cols);
     // §3.2: a slot is now (kind, productId). Persist both, parallel per slot. Products
     // are session-scoped (ProductRegistry keeps nothing across restarts), so on restore
     // any Product whose id is gone falls back to the fill order.

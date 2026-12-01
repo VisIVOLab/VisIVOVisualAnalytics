@@ -568,7 +568,7 @@ vtkWindowCube::SeriesCarry vtkWindowCube::captureSeriesView() const
         carry.contourBoundsTyped = m_contourBoundsTyped;
     }
     carry.isoLevels = m_isoLevels;
-    carry.layout = this->captureLayout();
+    carry.layout = this->captureLayout(/*resolveDirection=*/true);
 
     // The fields added to the view.
     v.fieldLayout = static_cast<int>(m_fieldLayout);

@@ -1351,8 +1351,13 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
         cubeWin->applyAutoRenderModeOnOpen();
         // A step of a run's timeline (#586): this window takes the view of the one
         // it replaces, now that its units and fields are known.
-        if (replacing)
+        if (replacing) {
+            // At the old window's size before the layout is taken over: the panes
+            // and the splitters are laid out for the size they will have.
+            if (!replacing->isMaximized())
+                cubeWin->setGeometry(replacing->geometry());
             cubeWin->adoptSeriesFrom(replacing);
+        }
         // Its timeline, when the user steps again: the same path, from this window.
         {
             const QString stUrl = client.baseUrl(), stToken = client.token(),
@@ -1464,8 +1469,10 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
             win->setGeometry(stepped->seriesWindowGeometry());
             win->show();
         }
-        // Out of sight at once, so no closing animation of the old window plays
-        // next to the new one; the close itself follows.
+        // Out of sight at once (transparent first: the window system animates a
+        // window that closes), so nothing of the old window plays next to the
+        // new one; the close itself follows.
+        replacing->setWindowOpacity(0.0);
         replacing->hide();
         QMetaObject::invokeMethod(replacing, &QWidget::close, Qt::QueuedConnection);
         // The old output's dataset goes from the backend once its window is gone

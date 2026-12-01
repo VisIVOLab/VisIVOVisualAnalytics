@@ -1268,6 +1268,7 @@ private:
     // user's explicit override (second click on the "2" glyph), persisted (§3.1).
     enum class PaneDirection { Auto, Rows, Cols };
     PaneDirection m_paneDirection{ PaneDirection::Auto };
+    bool m_paneAppliedStacked{ false };   ///< how applyPaneLayout() last arranged two panes
     QPointer<QWidget> m_momentEmptyState;    ///< shown in a Product moment slot with no computed map
     QPointer<QWidget> m_spectrumEmptyState;  ///< shown in a Spectrum slot with no probe yet
     // A None pane shows a neutral "No product available" state. Unlike moment/spectrum
@@ -1331,7 +1332,9 @@ private:
         bool inspectorCollapsed{ true };
         int inspectorTab{ -1 };
     };
-    PaneLayoutState captureLayout() const;
+    /// @p resolveDirection: a 2-pane split left on Auto is named (side by side or
+    /// stacked) as it is now, for a window that is not the same size.
+    PaneLayoutState captureLayout(bool resolveDirection = false) const;
     void applyLayoutState(const PaneLayoutState &state);
     void applyDockState(const PaneLayoutState &state);
 
