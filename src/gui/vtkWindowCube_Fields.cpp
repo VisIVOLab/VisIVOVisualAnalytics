@@ -581,10 +581,21 @@ void vtkWindowCube::updateFieldComposite()
         Layer l;
         l.opacity = f->opacity;
         mapThroughTable(f->lut, img, l.rgba);
-        // Over another field, the quiet part of this one lets the field below
-        // show (its lowest colour would cover it).
-        if (m_fieldLayout == vf::Layout::Layered && !layers.empty()
-            && img->GetScalarType() == VTK_FLOAT) {
+        // Opacity by value (Layered, Additive): the pixel's alpha follows its
+        // value, so a field fades into the ones below instead of ending in an
+        // edge. Split and Mirrored draw each half as it is.
+        const bool rampDrawn = f->byValue.on && img->GetScalarType() == VTK_FLOAT
+                && (m_fieldLayout == vf::Layout::Layered
+                    || m_fieldLayout == vf::Layout::Additive);
+        if (rampDrawn) {
+            vf::applyOpacityRamp(l.rgba.data(),
+                                 static_cast<const float *>(img->GetScalarPointer()),
+                                 std::size_t(img->GetNumberOfPoints()), f->byValue, lo, hi,
+                                 f->threshold.has_value(), f->threshold.value_or(0.0));
+        } else if (m_fieldLayout == vf::Layout::Layered && !layers.empty()
+                   && img->GetScalarType() == VTK_FLOAT) {
+            // Without the ramp, over another field the quiet part of this one
+            // lets the field below show (its lowest colour would cover it).
             vf::clearBelowLimit(l.rgba.data(),
                                 static_cast<const float *>(img->GetScalarPointer()),
                                 std::size_t(img->GetNumberOfPoints()), lo,
@@ -854,8 +865,13 @@ void vtkWindowCube::applyFieldVolumeResult(const RemoteFieldVolumeResult &result
         f->defaultThreshold = std::isfinite(q) ? q : f->dataRange[0];
     }
     // The scale a field opens with, once: log for a positive field over three decades.
-    if (first && vf::prefersLog(f->dataRange[0], f->dataRange[1]))
+    if (first && vf::prefersLog(f->dataRange[0], f->dataRange[1])) {
         f->scale = LutScale::Mode::Log;
+    }
+    // A linear ramp over decades would show only the peak: the ramp opens on
+    // Log with the colours, unless the user already picked its shape.
+    if (first && f->scale == LutScale::Mode::Log && !f->byValueShapeChosen)
+        f->byValue.shape = LutScale::Mode::Log;
 
     if (!f->source)
         f->source = vtkSmartPointer<vtkTrivialProducer>::New();
@@ -892,6 +908,9 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
     double hi = f.hi.value_or(f.dataRange[1]);
     if (!(hi > lo))
         hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
+    // The opacity ramp runs over Min..Max as typed, as the slice's does (a Log
+    // colour stretch floors only the colours).
+    const double rampLo = lo, rampHi = hi;
     if (f.scale == LutScale::Mode::Log) {
         const auto r = LutScale::rangeFor(LutScale::Mode::Log, lo, hi);
         lo = r[0];
@@ -902,17 +921,25 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
     LutScale::build(lut, f.colourMap.toStdString(), f.scale, lo, hi, f.scaleGamma);
     ColorMaps::SetColorTransferFunction(lut, f.colours);
 
-    // Opacity: the window's ramp from the threshold, the sentinel transparent,
-    // all of it scaled by the field's opacity.
-    const double threshold = std::clamp(f.threshold.value_or(f.defaultThreshold), lo, hi);
-    vtkNew<vtkPiecewiseFunction> shape;
-    fillRampOn(shape, f.scale, f.scaleGamma, threshold, lo, hi);
+    // Opacity, all of it scaled by the field's opacity, the sentinel transparent.
+    // By value: the same ramp as the slice's per-pixel alpha (rampNodes); else
+    // the window's ramp from the threshold.
     std::vector<std::pair<double, double>> nodes;
     nodes.emplace_back(f.sentinel, 0.0);
-    for (int i = 0; i < shape->GetSize(); ++i) {
-        double node[4];
-        shape->GetNodeValue(i, node);
-        nodes.emplace_back(node[0], node[1]);
+    if (f.byValue.on) {
+        for (const auto &n : vf::rampNodes(f.byValue, rampLo, rampHi, f.threshold, f.dataRange[0])) {
+            if (n.first > f.sentinel)
+                nodes.push_back(n);
+        }
+    } else {
+        const double threshold = std::clamp(f.threshold.value_or(f.defaultThreshold), lo, hi);
+        vtkNew<vtkPiecewiseFunction> shape;
+        fillRampOn(shape, f.scale, f.scaleGamma, threshold, lo, hi);
+        for (int i = 0; i < shape->GetSize(); ++i) {
+            double node[4];
+            shape->GetNodeValue(i, node);
+            nodes.emplace_back(node[0], node[1]);
+        }
     }
     vf::scaleOpacityNodes(nodes, f.opacity);
     f.ramp->RemoveAllPoints();
@@ -1037,12 +1064,17 @@ void vtkWindowCube::refreshFieldBars3d()
             lo = r[0];
             hi = r[1];
         }
+        // By value there is no default threshold: only a typed one is marked.
+        const bool marked = !f->byValue.on || f->threshold.has_value();
         const double threshold = std::clamp(f->threshold.value_or(f->defaultThreshold), lo, hi);
         vtkColorTransferFunction *ctf = f->colours;
         paintFieldBar(f->bar3d, [ctf](double value, double *rgb) { ctf->GetColor(value, rgb); },
                       f->scale, f->scaleGamma, lo, hi, this->fieldBarTitle(*f),
-                      scalePositionOn(f->scale, f->scaleGamma, threshold, lo, hi),
-                      u"threshold %1"_s.arg(QString::number(threshold, 'g', 3)));
+                      marked ? std::optional<double>(
+                                       scalePositionOn(f->scale, f->scaleGamma, threshold, lo, hi))
+                             : std::nullopt,
+                      marked ? u"threshold %1"_s.arg(QString::number(threshold, 'g', 3))
+                             : QString());
         f->bar3d->show();
         order << f->bar3d;
     }
@@ -1153,8 +1185,9 @@ void vtkWindowCube::rebuildFieldsPanel()
         m_fieldLayoutCombo->addItem(QString::fromLatin1(vf::layoutLabel(l)), int(l));
     m_fieldLayoutCombo->setCurrentIndex(int(m_fieldLayout));
     m_fieldLayoutCombo->setToolTip(
-            u"Layered: each field over the one below, by its opacity. Additive: the colours added "
-            u"(the image viewer's Additive blend). Split: the first field left of the seam, the "
+            u"Layered: each field over the one below, by its opacity (and its value, with By value "
+            u"on). Additive: the colours added (the image viewer's Additive blend), by the same "
+            u"weights. Split: the first field left of the seam, the "
             u"second right of it. Mirrored: the first field reflected about the axis, the second "
             u"as it is."_s);
     connect(m_fieldLayoutCombo, &QComboBox::currentIndexChanged, this, [this](int i) {
@@ -1278,6 +1311,61 @@ void vtkWindowCube::rebuildFieldsPanel()
             mapRow->addWidget(gamma);
             v->addLayout(mapRow);
 
+            // Opacity by value: one row, shape and exponent beside the switch.
+            auto *byRow = new QHBoxLayout();
+            auto *byOn = new QCheckBox(u"By value"_s);
+            byOn->setChecked(field->byValue.on);
+            byOn->setToolTip(u"Opacity ramps with the value: 0 at Min up to 1 at Max, times the "
+                             u"Opacity above, in the slice (Layered and Additive) and in the 3-D "
+                             u"box. Off: a constant opacity in the slice, and in the box a ramp "
+                             u"from the Threshold."_s);
+            auto *shape = new QComboBox();
+            for (std::size_t i = 0; i < labels.size(); ++i)
+                shape->addItem(QString::fromLatin1(labels[i]), int(i));
+            shape->setCurrentIndex(shape->findData(int(field->byValue.shape)));
+            shape->setToolTip(u"The shape of the opacity ramp (its own choice, apart from the "
+                              u"colour stretch)."_s);
+            auto *shapeGamma = new QDoubleSpinBox();
+            shapeGamma->setRange(0.1, 10.0);
+            shapeGamma->setSingleStep(0.1);
+            shapeGamma->setDecimals(2);
+            shapeGamma->setValue(field->byValue.gamma);
+            shapeGamma->setPrefix(u"\u03b3 "_s);
+            shapeGamma->setToolTip(u"The exponent of the Power ramp (t^\u03b3)."_s);
+            auto *reversed = new QCheckBox(u"Rev."_s);
+            reversed->setChecked(field->byValue.reversed);
+            reversed->setToolTip(u"Reversed: opaque at Min, transparent at Max."_s);
+            const auto syncEnabled = [byOn, shape, shapeGamma, reversed](bool power) {
+                shape->setEnabled(byOn->isChecked());
+                shapeGamma->setEnabled(byOn->isChecked() && power);
+                reversed->setEnabled(byOn->isChecked());
+            };
+            syncEnabled(vf::usesGamma(field->byValue.shape));
+            // One handler for the four controls: read them all, then redraw.
+            const auto apply = [this, name, byOn, shape, shapeGamma, reversed, syncEnabled]() {
+                SimField *f = this->fieldNamed(name);
+                if (!f)
+                    return;
+                f->byValue.on = byOn->isChecked();
+                const LutScale::Mode picked = vf::scaleFromIndex(shape->currentData().toInt());
+                if (picked != f->byValue.shape)
+                    f->byValueShapeChosen = true;
+                f->byValue.shape = picked;
+                f->byValue.gamma = shapeGamma->value();
+                f->byValue.reversed = reversed->isChecked();
+                syncEnabled(vf::usesGamma(f->byValue.shape));
+                this->fieldLookChanged(f, false);
+            };
+            connect(byOn, &QCheckBox::toggled, this, apply);
+            connect(shape, &QComboBox::currentIndexChanged, this, apply);
+            connect(shapeGamma, &QDoubleSpinBox::valueChanged, this, apply);
+            connect(reversed, &QCheckBox::toggled, this, apply);
+            byRow->addWidget(byOn);
+            byRow->addWidget(shape, 1);
+            byRow->addWidget(shapeGamma);
+            byRow->addWidget(reversed);
+            v->addLayout(byRow);
+
             const auto number = [this, name](const char *placeholder, const QString &tip,
                                              std::optional<double> current,
                                              std::optional<double> SimField::*member) {
@@ -1305,8 +1393,9 @@ void vtkWindowCube::rebuildFieldsPanel()
                                     field->hi, &SimField::hi));
             v->addLayout(range);
             v->addWidget(number("Threshold (auto)",
-                                u"3-D: the value where the field starts to show; below it the "
-                                u"field is transparent. Empty: the 95th percentile of its voxels."_s,
+                                u"The value where the field starts to show; below it the field is "
+                                u"transparent. Empty: none with Opacity by value on; else, in "
+                                u"the 3-D box, the 95th percentile of its voxels."_s,
                                 field->threshold, &SimField::threshold));
             if (field->opening)
                 v->addWidget(new QLabel(u"Reading..."_s));

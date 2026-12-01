@@ -16940,19 +16940,9 @@ double vtkWindowCube::volumeScalePosition(double value, double lo, double hi) co
 double vtkWindowCube::scalePositionOn(LutScale::Mode mode, double gamma, double value, double lo,
                                       double hi)
 {
-    if (!(hi > lo))
-        return 0.0;
-    if (mode == LutScale::Mode::Log) {
-        const auto r = LutScale::rangeFor(LutScale::Mode::Log, lo, hi);
-        if (!(r[1] > r[0]))
-            return 0.0;
-        return std::clamp(std::log(std::max(value, r[0]) / r[0]) / std::log(r[1] / r[0]), 0.0,
-                          1.0);
-    }
     // The colour at the fraction t of the range is the map's at t^exp
     // (LutScale), so that is where a value sits on the scale.
-    const double t = std::clamp((value - lo) / (hi - lo), 0.0, 1.0);
-    return std::pow(t, LutScale::exponent(mode, gamma));
+    return LutScale::position(mode, value, lo, hi, gamma);
 }
 
 double vtkWindowCube::volumeScaleValue(double position, double lo, double hi) const

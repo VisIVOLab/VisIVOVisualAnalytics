@@ -157,6 +157,109 @@ inline void clearBelowLimit(std::uint8_t *rgba, const float *values, std::size_t
     }
 }
 
+// ── Opacity by value (issue #589) ───────────────────────────────────────────
+
+/// A field's opacity as a function of its value: 0 at the colour map's Min, 1
+/// at its Max, shaped by a stretch (any LutScale mode; Power takes \a gamma),
+/// or the other way round when \a reversed. It is a choice apart from the
+/// colour stretch. The 2-D slice (per-pixel alpha) and the 3-D opacity function
+/// are both made from rampAt, so the two views agree; the field's overall
+/// opacity multiplies it.
+struct OpacityRamp
+{
+    bool on{ true };
+    LutScale::Mode shape{ LutScale::Mode::Linear };
+    double gamma{ 2.0 };
+    bool reversed{ false };
+};
+
+/// The ramp's opacity (0..1) at \a value for a colour range lo..hi. NaN is 0
+/// (no data); a value outside the range takes the nearest end's.
+inline double rampAt(const OpacityRamp &ramp, double value, double lo, double hi)
+{
+    if (std::isnan(value))
+        return 0.0;
+    if (!(hi > lo))
+        return value >= hi ? 1.0 : 0.0;
+    const double p = LutScale::position(ramp.shape, value, lo, hi, ramp.gamma);
+    return ramp.reversed ? 1.0 - p : p;
+}
+
+/// Multiplies the alpha of each pixel of a layer by the ramp at its value, and
+/// makes it transparent below a typed threshold (the same cut the 3-D box
+/// makes). \a rgba is the layer's colours (4 bytes a pixel), \a values its
+/// \a pixels values. The Layered "over" and the Additive sum both weigh a
+/// pixel by its alpha, so one call serves both.
+inline void applyOpacityRamp(std::uint8_t *rgba, const float *values, std::size_t pixels,
+                             const OpacityRamp &ramp, double lo, double hi, bool hasThreshold,
+                             double threshold)
+{
+    const float th = static_cast<float>(threshold);   // in float, as clearBelowLimit
+    for (std::size_t p = 0; p < pixels; ++p) {
+        std::uint8_t &alpha = rgba[p * 4 + 3];
+        if (alpha == 0)
+            continue;
+        const float v = values[p];
+        if (hasThreshold && v < th) {
+            alpha = 0;
+            continue;
+        }
+        alpha = static_cast<std::uint8_t>(std::lround(alpha * rampAt(ramp, v, lo, hi)));
+    }
+}
+
+/// The ramp as (value, opacity) nodes of a 3-D opacity function over the field's
+/// lo..hi, ascending in value, each opacity taken from rampAt. A typed
+/// \a threshold cuts below it as the slice does. \a dataMin adds a node where
+/// the data reaches below lo, so those voxels take the end's opacity.
+inline std::vector<std::pair<double, double>>
+rampNodes(const OpacityRamp &ramp, double lo, double hi, std::optional<double> threshold,
+          double dataMin)
+{
+    std::vector<std::pair<double, double>> nodes;
+    if (!(hi > lo)) {
+        nodes.emplace_back(lo, rampAt(ramp, lo, lo, hi));
+        return nodes;
+    }
+    const auto add = [&](double x) {
+        if (nodes.empty() || x > nodes.back().first)
+            nodes.emplace_back(x, rampAt(ramp, x, lo, hi));
+    };
+    if (std::isfinite(dataMin) && dataMin < lo)
+        add(dataMin);
+    // A linear ramp is exact in two nodes (the cast interpolates linearly in
+    // value); a curved one is sampled along its own axis.
+    constexpr int kSteps = 32;
+    const int steps = ramp.shape == LutScale::Mode::Linear ? 1 : kSteps;
+    for (int k = 0; k <= steps; ++k) {
+        const double x = k == 0 ? lo
+                : k == steps ? hi
+                             : LutScale::valueAt(ramp.shape, static_cast<double>(k) / steps, lo,
+                                                 hi, ramp.gamma);
+        add(x);
+    }
+    if (threshold && *threshold > nodes.front().first) {
+        // A threshold above Max still lets the values past it through, at the
+        // ramp's end opacity, as the slice does.
+        const double th = *threshold;
+        std::vector<std::pair<double, double>> cut;
+        const double gap = (hi - lo) / 8192.0;   // as steep as a linear texture resolves
+        for (const auto &n : nodes) {
+            if (n.first < th - gap)
+                cut.emplace_back(n.first, 0.0);
+        }
+        if (cut.empty() || th - gap > cut.back().first)
+            cut.emplace_back(std::max(nodes.front().first, th - gap), 0.0);
+        cut.emplace_back(th, rampAt(ramp, th, lo, hi));
+        for (const auto &n : nodes) {
+            if (n.first > th)
+                cut.push_back(n);
+        }
+        nodes = std::move(cut);
+    }
+    return nodes;
+}
+
 /// Layered or Additive composite of \a layers (first = bottom) over \a pixels
 /// pixels into \a out. A layer of null colours is skipped.
 inline void compose(Layout layout, const std::vector<ColourLayer> &layers, std::size_t pixels,

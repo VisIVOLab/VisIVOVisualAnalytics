@@ -37,6 +37,16 @@ private slots:
 
     void opacityNodesScale();
 
+    void rampRunsFromZeroAtMinToOneAtMax();
+    void rampShapesBendTheBlend();
+    void rampReversedMirrorsIt();
+    void rampIsNothingWithoutData();
+    void rampFadesAnUpperLayerWithoutAnEdge();
+    void rampAdditiveWeighsByIt();
+    void rampThresholdCutsLikeTheBox();
+    void rampNodesAgreeWithThePixelRamp();
+    void rampNodesCutAtAThreshold();
+
     void typedLimitsKeepTheirPhysicalValueAcrossUnits();
     void aReadIsDroppedWhenItsFieldOrUnitsChanged();
     void theCastDrawsOnlyCompositeWithoutAClip();
