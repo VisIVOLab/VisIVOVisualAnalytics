@@ -250,7 +250,10 @@ administrator can set `periodic=0` in `VISIVO_GADGET_UNITS`
 Select a group or subhalo in a SubFind catalogue window and choose
 *Tools ▸ Profiles of This Object…* or *Tools ▸ Star Formation of This
 Object…*. Both open *Selection Diagnostics* on the open gas of the same
-snapshot, with the object as the centre, and compute at once. They are the
+snapshot, with the object as the centre, and compute at once. Choosing either
+entry again for the same object brings back its window (on the tab asked for,
+computed only if it has no result yet) instead of opening a second one. The two
+entries are the
 *Profile* and *Star formation* tabs of that dialog, which you can also reach
 from the gas window with the object chosen as *Selected SubFind target*. If no
 gas of that snapshot is open, a message says so: open it with *File ▸ Open…*
@@ -266,7 +269,14 @@ unit (comoving kpc/h), physical kpc (through the snapshot's a and h), or units
 of the object's R_200 or R_500. The range you type, the plot axis and the
 CSV are in that unit; the CSV keeps the table's radii as well, in the first
 columns, and adds the new ones at the end (`r_mid_kpc`, `r_mid_r200`…).
-R_200 and R_500 are read from the selected row of an HDF5 SubFind catalogue
+With the radius in physical kpc the densities are physical too: the plot shows
+ρ in M☉/kpc³ (Σ in M☉/kpc², λ in M☉/kpc), the factor being 1e10 h² / a³ for
+the volume density of a comoving run in Hubble units, from the snapshot's own
+a and h. The axis names the unit, and the CSV keeps the table's density columns
+and adds `density_physical` (`surface_density_physical`,
+`linear_density_physical`) at the end, with a `# density_physical_unit` line.
+With any other radius unit the densities stay in the table's unit, named on the
+axis. R_200 and R_500 are read from the selected row of an HDF5 SubFind catalogue
 (`Group_R_Crit200`, `Group_R_Crit500`). They are greyed, with the reason beside
 the choice, for any other centre and for the legacy `group_tab`, which has
 neither. *Profiles of This Object…* opens the spherical profile out to R_200
@@ -308,16 +318,72 @@ another.
 
 ### Properties of every object: stellar mass and black-hole mass
 
-The backend can compute, for every group or subhalo of a catalogue at once,
-the stellar mass, the gas mass, the instantaneous star formation rate, the
-mass of the black hole and the particle counts, from the catalogue and the
-open gas, stars and black holes of the same snapshot (the whole types, not a
-loaded sample). These are the columns of the stellar mass – black-hole mass
-relation. The route is `POST /v1/catalogue/object_properties`, or
+*Tools ▸ Object Properties…* in the window of a SubFind or FoF catalogue
+computes, for every group or subhalo at once, the stellar mass, the gas mass,
+the instantaneous star formation rate, the mass of the black hole and the
+particle counts, from the catalogue and the gas, stars and black holes of the
+same snapshot (the whole types, not a loaded sample). These are the columns of
+the stellar mass – black-hole mass relation, the first check of a calibration
+of the black-hole feedback. Like *Profiles of This Object…*, it needs the gas
+of the snapshot open in a window; the stars and the black holes are taken from
+a window of the session when one is open, else the backend opens them for the
+run and the dialog closes them with itself. It works the same on a Remote
+backend, where only the table travels.
+
+The dialog has the definitions at the top (below), **Compute** and **Cancel**
+(the run is a backend task with a progress line; a group catalogue of 29,000
+objects takes about 25 s), and three tabs:
+
+- **Plot**: a scatter plot of any two columns, logarithmic by default, opening
+  on the preset *M★ – M_BH* (the button brings it back). Dragging and the
+  wheel move and zoom; *Reset view* fits the axes again. Clicking a point
+  selects the object in the table and in the catalogue window, which frames it
+  as a double-click does (the object has to be among the rows that window has
+  loaded). Objects with no value on an axis, or not positive on a logarithmic
+  one, are counted in the line under the plot, not drawn as zero.
+- **Table**: one row per object, units in the headers, sortable by a click on a
+  header (this is a result table: its order is not the catalogue's) and
+  filterable by a range on any column; the filter also applies to the plot.
+  Selecting a row selects the object in the catalogue window; a double-click
+  on the row frames it there, centred as a double-click in the window's own
+  table does (a click on a point of the plot does both). An object selected in
+  the window is marked in the table and the plot. Return in a limit field of
+  the filter applies the filter; it does not run Compute again.
+- **Definitions**: what each column is, the centre, the aperture, the cosmology
+  and the provenance, as the backend wrote them, and its warnings.
+
+*Observed relations.* With M★ on x and a black-hole mass on y, the plot can
+carry two published relations of black-hole mass with the mass of the bulge,
+each as a line with its intrinsic scatter as a band, and says what share of the
+plotted objects lies within the scatter:
+
+| Relation | Fit | Scatter |
+|---|---|---|
+| Kormendy & Ho 2013 (ARA&A 51, 511, Eq. 10), classical bulges and ellipticals | M_BH / 10⁹ M☉ = 0.49 (M_bulge / 10¹¹ M☉)^1.16 | 0.29 dex |
+| McConnell & Ma 2013 (ApJ 764, 184, Table 2), dynamical bulge masses | log M_BH = 8.46 + 1.05 log (M_bulge / 10¹¹ M☉) | 0.34 dex |
+
+These are relations with the *bulge* mass of observed galaxies, not with the
+total stellar mass. The stellar mass of an object here is everything inside its
+aperture, which for a disc galaxy is more than its bulge, so such an object is
+expected to lie to the right of the relation; the plot says so beside the
+choice. The fits are drawn as published, with no conversion of the IMF or the
+Hubble constant.
+
+*Saving.* *Save PNG…* and *Save PDF…* write the plot with its definitions
+written on it. *Save CSV…* and *Save FITS…* write the table as the backend
+writes it (the definitions, cosmology and units in the header lines or cards);
+the first save asks the backend for the same run again with the files, which
+takes as long as the run, and a second save copies the files at once.
+
+The route behind it is `POST /v1/catalogue/object_properties`, or
 `/v1/tasks/object_properties` with progress and cancellation
-([backend API](../../technical/backend-api/datasets.md)); it works the same on a
-Remote backend, where only the table travels. Every choice is a request option
-and is written into the answer and into the files:
+([backend API](../../technical/backend-api/datasets.md)). Every choice is a
+request option and is written into the answer and into the files. The dialog
+starts from these defaults: the particles within 30 kpc of the centre, the most
+massive black hole, centrals only for a subhalo catalogue, and for a legacy FoF
+catalogue whose stars carry a potential the potential minimum of the stars as
+the centre (the centre of mass the legacy catalogue states is hundreds of kpc
+from the galaxy of a cluster; the tooltip of the centre choice says so).
 
 - **Which particles belong to an object.** *catalogue*: the catalogue's own
   per-type masses, black-hole mass and SFR (instant, no pass over the
@@ -524,6 +590,64 @@ open are reused (the first three, in slot order) before new ones are added. It
 is grey, with the missing column named in its tooltip, when the table has no
 `sound_speed` (it needs `U`) or no density or temperature column.
 
+### Maps of one object: density, temperature, entropy
+
+*Tools ▸ Object Maps: Density, Temperature, Entropy* (or **Object maps** in the
+toolbar above the panes) opens the same three linked panes as projected maps of
+the gas: the surface density, and the mass-weighted temperature and entropy.
+Panes already open are reused. It needs `rho`, `temperature` and `entropy`
+(the entropy needs `U`, and `NE` when the file has it; otherwise the fully
+ionised value is used, as the column states).
+
+- **The object.** Select a SubFind group or subhalo of the same snapshot (in
+  its catalogue window) before running it, and the maps are centred on it.
+  Without one, they are centred on what the view showed and as wide as it
+  showed.
+- **How wide.** A SubFind object is framed by its own radius (R200, R500 or the
+  half-mass radius, with a margin), as a double-click frames it. A legacy FoF
+  group (`group_tab`) lists no radius, and the group as a whole is tens of Mpc
+  across, so the maps cover a physical box instead: **1000 kpc** across by
+  default, the *box* field next to **Object maps** in the toolbar (physical
+  kpc, read the next time you run it). Its centre is not the group's centre of
+  mass, which a lopsided or merging cluster has far from its core: it is the
+  deepest gas potential within 2000 kpc of it (a few seconds on tens of
+  millions of particles; if the table has no `potential` column the
+  catalogue's centre is used and the status line says so). The status line, the
+  figure and the FITS headers state the box and how the centre was found.
+- **One region.** The three panes share the camera, the depth (a cube as deep
+  as the map is wide; change it in the ray-traced card's *Slab*, and *Match
+  rendering* keeps the three equal) and the image
+  size. The views look along the direction the view had, without
+  perspective. The particles are sized by their smoothing length (`hsml`) and
+  weighted by their mass, so each pane is an SPH reconstruction.
+- **What each map is.** A density is a sum (mass per area); a temperature or
+  an entropy is the mean along each line of sight, weighted by the mass.
+  Averaging, not summing, is what a quantity of this kind needs. Colour map
+  and range stay each pane's own.
+- **Colour bars.** The temperature and entropy panes show their physical range
+  in K and keV cm²; the density pane shows its column in relative units. The
+  saved maps are in physical units.
+- **Save Maps…** (the ray-traced card's *Output* section) renders the maps of
+  the group's panes on the camera and depth shown and saves one FITS per map
+  and a figure of the row. Size is the shorter side of the *Size* chosen,
+  square. The maps always use **every particle of the component**, read by the
+  backend from the snapshot's files, whatever sample the window draws; the
+  figure's footer and the FITS headers (`NPART`, `NTABLE`) give the count. The
+  particles are sized by `hsml` when the table has it, so the maps are an SPH
+  reconstruction. The FITS files have a linear kpc grid, `BUNIT`, the redshift,
+  h, a, the depth, the box (`BOXKPC`), the framing, the weight, the kernel and
+  the smoothing source; the figure has a
+  colour bar in physical units for each map, `z` in the title and a scale bar
+  in kpc. The files are named after the figure you choose:
+  `object_maps.png`, `object_maps_map_1_surface_density.fits`,
+  `object_maps_map_2_temperature.fits`, and so on.
+
+An SPH map depends on the kernel, the smoothing-length definition and the
+weight. A map from another code that uses a different kernel, an
+emission-weighted temperature or an entropy computed from the projected
+temperature and density will differ for that reason; the FITS header states
+what was used.
+
 - **Linked** (on by default; the toolbar button for every pane, the button in a
   pane's header for that pane): the panes share camera, selection, filters,
   shape, size, render budget and ray-traced light. Quantity, colour map, range
@@ -534,5 +658,68 @@ is grey, with the missing column named in its tooltip, when the table has no
   Camera* frames the new rows in every view.
 - A view drawn on the backend (*View ▸ Rendering ▸ Remote*) follows the
   group's camera but does not lead it; switch it to *Local* to lead.
+
+### Several components in one picture
+
+A cluster zoom-in shows its structure when each component has colours of its
+own: the gas hot, the dark matter blue-grey, the stars white, the black holes
+as markers. Tick **Several components** under the *Shape* of a particle type
+(it is there when the snapshot has more than one type and is open on the
+backend). The window takes the camera it had, and the **COMPONENTS** card opens
+in the left column.
+
+- **The list** has one layer per component, the front one on top, drawn from
+  the back of the list to the front. The tick shows or hides a layer. ▲ and ▼
+  move it, which matters for an absorbing layer: it dims what is *behind* it
+  in the list. *Add component…* lists the snapshot's types (with their particle counts
+  when the backend gives them; those already in the picture are greyed) and
+  *All components*; *Remove* takes one out. Each
+  layer is also a row under the dataset in Session Data (select it to edit it;
+  Delete removes it).
+- **Look** applies a common look from the backend to the selected layer (*Gas density (hot)*,
+  *Gas, coloured by temperature*, *Cool gas absorbing what lies behind*, *Dark
+  matter*, *Stars*, *Black holes*). A new layer starts from the look for its
+  type. Everything else can be changed after it: **Colour map**, **Scale**
+  (logarithmic, linear, asinh), **Intensity**, **Colour by** (a column whose
+  mass-weighted mean along each ray gives the hue: the gas's temperature, say),
+  **Composite** (*Adds light*, or *Absorbs what is behind it* with an
+  **Opacity**) and, for black holes, the **Smallest** and **Largest** marker
+  radius (the size follows the logarithm of the mass, and never exceeds 3 % of
+  the picture's height) and the **Marker opacity**. Black holes take the layer's
+  colour map by mass, and **Intensity** below 1 fades them.
+- **Brightness is fixed on the first picture** and kept as you turn the view, so
+  it does not flicker. *Re-measure brightness* measures it again from what is on
+  screen. Changing a layer's scale or *Colour by* measures it again by itself.
+- **Save look** keeps the layer's look for its particle type: a new picture of
+  any snapshot starts from it. The list, the looks and the brightness are kept
+  for the snapshot and come back when you tick **Several components** on it
+  again.
+- **Quality**: while the view moves, each component draws a sample of its
+  particles (each standing for the ones left out; at most 1.2 million shared
+  between the visible components, 20 000 to 600 000 each), so the view stays
+  interactive. At rest, *every particle* is drawn, which takes a few seconds
+  for tens of millions; *Sample always* skips that, and *Draw every particle*
+  does it once. The note under the card says which the last frame was.
+- **Save still…** (under the card's picture settings, also File > Save View As)
+  renders the picture on the backend with every particle and asks where to save
+  the PNG. **Output**, at the bottom of the card, does the same step by step
+  (*Render Still*, *Save Image…*, *Save Light…* as FITS) and makes an orbit
+  movie (MP4).
+
+The first picture of a snapshot reads every component's particles on the
+backend, which took about two minutes for the 130 million particles of a
+cluster zoom-in (44.8 million gas, 58.8 million dark matter, 28 million stars);
+the next pictures draw from what it kept, in a fraction of a second as a
+sample and about two seconds as the whole. The backend keeps four components
+ready: more than four layers in the picture prepare some again at every move,
+and the card says so. Changing a layer's *Colour by* prepares its particles
+again.
+
+Components are drawn by the backend, on whatever it runs on, so this works
+with a local or a remote backend and the *Local*, *Remote* and *Auto* rendering
+modes make no difference to it. The column filters of the particle type the
+window opened do not apply to the other components; a layer's own filter comes
+with a look such as *Cool gas absorbing what lies behind*. The picture is not
+yet in the VR headset, which draws one component at a time.
 
 Details: [technical notes](../../technical/design/gadget-snapshots.md).

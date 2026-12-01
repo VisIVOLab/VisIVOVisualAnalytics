@@ -52,6 +52,9 @@ QString vtkWindowCatalogue3D::sampLocalViewNote() const
     if (this->geometryMode == GeometryMode::Raytraced)
         return u" Marks and recentring show once the view is not ray-traced "
                u"(Source Representation ▸ Ray-traced light off)."_s;
+    if (this->geometryMode == GeometryMode::Components)
+        return u" Marks and recentring show once the view is not showing several components "
+               u"(Source Representation ▸ Several components off)."_s;
     return u" Marks and recentring show in the local view (View ▸ Rendering ▸ Local)."_s;
 }
 

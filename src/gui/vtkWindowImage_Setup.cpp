@@ -1,5 +1,6 @@
 #include "vtkWindowImage.h"
 #include "ContourSettingsPanel.h"
+#include "ContourToolBlock.h"
 #include "BackendLocality.h"
 #include "app/BackendWording.h"
 #include "app/DatasetName.h"
@@ -1262,74 +1263,31 @@ QWidget *vtkWindowImage::buildPolVectorSettingsBlock()
 
 QWidget *vtkWindowImage::buildContourControlsBlock()
 {
-    auto *page = new QWidget;
-    auto *layout = new QVBoxLayout(page);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(6);
-    // No header of its own: the Parameters tab captions the section with the
-    // tool's name, so a second "CONTOURS" title would just be noise.
-
-    auto *card = new QFrame(page);
-    card->setStyleSheet(VisivoTheme::sidebarCardStyleSheet());
-    auto *cardLayout = new QVBoxLayout(card);
-    cardLayout->setContentsMargins(8, 8, 8, 8);
-    cardLayout->setSpacing(6);
-
-    // The checkbox and Tools > Show Contours are the same state, each following
-    // the other. Blocked on the way back, or they would drive each other.
-    m_contourShowCheck = new QCheckBox(u"Show contours"_s, card);
-    m_contourShowCheck->setChecked(m_contoursVisible);
-    cardLayout->addWidget(m_contourShowCheck);
-    if (m_actToggleContours) {
-        QObject::connect(m_contourShowCheck, &QCheckBox::toggled, m_actToggleContours,
-                         &QAction::setChecked);
-        QObject::connect(m_actToggleContours, &QAction::toggled, m_contourShowCheck,
-                         [this](bool on) {
-                             if (!m_contourShowCheck)
-                                 return;
-                             const QSignalBlocker b(m_contourShowCheck);
-                             m_contourShowCheck->setChecked(on);
-                         });
-    }
-
-    // Which contours the settings below are for: the image's own, or one of
-    // the files loaded with Load Contour from FITS. Hidden until there is one.
-    m_contourTargetRow = new QWidget(card);
-    auto *targetLayout = new QFormLayout(m_contourTargetRow);
-    targetLayout->setContentsMargins(0, 0, 0, 0);
-    targetLayout->setHorizontalSpacing(8);
-    m_contourTarget = new QComboBox(m_contourTargetRow);
-    // A file name must not set the width of the Inspector.
-    m_contourTarget->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_contourTarget->setMinimumContentsLength(10);
-    m_contourTarget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_contourTarget->addItem(u"This image"_s);
-    targetLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    targetLayout->addRow(u"Contours of"_s, m_contourTarget.data());
-    m_contourTargetRow->setVisible(false);
-    cardLayout->addWidget(m_contourTargetRow);
-    QObject::connect(m_contourTarget, &QComboBox::currentIndexChanged, this, [this](int) {
-        if (ContourLayer *layer = editedContourLayer(); layer && m_contourPanel) {
-            m_contourPanel->setSettings(layer->settings());
-            m_contourPanel->setProblem(noteOfContourLayer(layer));
-        }
-    });
-
-    m_contourPanel = new ContourSettingsPanel(card);
-    cardLayout->addWidget(m_contourPanel);
+    // The shared block (ContourToolBlock): the check box shows or hides the set
+    // that is picked, which for the image's own contours is Tools > Show
+    // Contours (it follows, and the other way round, through
+    // refreshContourTargets()). The box lists any image layer (it follows the
+    // layer list) and the files loaded with Load Contour from FITS.
+    m_contourBlock = new ContourToolBlock(
+            u"Save the contours as a ds9 region file (a polygon per line, with its colour and "
+            u"width) or as a table of vertices."_s);
+    QObject::connect(m_contourBlock, &ContourToolBlock::showToggled, this,
+                     &vtkWindowImage::setEditedContoursShown);
+    QObject::connect(m_contourBlock, &ContourToolBlock::targetPicked, this,
+                     [this]() { showEditedContourSet(); });
+    QObject::connect(m_contourBlock, &ContourToolBlock::deleteRequested, this,
+                     &vtkWindowImage::deleteEditedContourSet);
+    QObject::connect(m_contourBlock, &ContourToolBlock::exportRequested, this,
+                     &vtkWindowImage::exportContours);
+    m_contourPanel = m_contourBlock->panel();
     QObject::connect(m_contourPanel, &ContourSettingsPanel::changed, this,
                      &vtkWindowImage::onContourPanelChanged);
     QObject::connect(m_contourPanel, &ContourSettingsPanel::estimateRequested, this,
                      &vtkWindowImage::estimateContourNoise);
-
-    auto *exportButton = new QPushButton(u"Export Contours…"_s, card);
-    exportButton->setToolTip(u"Save the contours as a ds9 region file (a polygon per line, with "
-                             u"its colour and width) or as a table of vertices."_s);
-    QObject::connect(exportButton, &QPushButton::clicked, this, &vtkWindowImage::exportContours);
-    cardLayout->addWidget(exportButton);
-
-    layout->addWidget(card);
-    return page;
+    m_contourBlock->setShown(m_contoursVisible);
+    // The box lists the layers there already are.
+    refreshContourTargets();
+    return m_contourBlock;
 }
 
 QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
@@ -1591,29 +1549,6 @@ void vtkWindowImage::setupSidebar()
         cl->addWidget(makeToolBtn(m_actRuler,     card));
         cl->addWidget(makeToolBtn(m_actAngle,     card));
         cl->addWidget(makeToolBtn(m_actClearMeas, card));
-        toolsLayout->addWidget(card);
-    }
-
-    // Card: Contours
-    {
-        auto *card = new QFrame(pageTools);
-        card->setStyleSheet(cardStyle);
-        auto *cl = new QVBoxLayout(card);
-        cl->setContentsMargins(8, 8, 8, 8);
-        cl->setSpacing(6);
-
-        auto *cardHdr = new QLabel(u"Contours"_s, card);
-        cardHdr->setStyleSheet(subHdrStyle);
-        cl->addWidget(cardHdr);
-
-        cl->addWidget(makeToolBtn(m_actToggleContours, card));
-
-        // The levels, the colours and the rest of the contour style are in
-        // Inspector > Parameters, while the tool is on.
-        // External contour overlay actions (mirror the Tools menu)
-        cl->addWidget(makeToolBtn(m_actLoadExternalContour, card));
-        cl->addWidget(makeToolBtn(m_actClearAllContours,    card));
-        cl->addWidget(makeToolBtn(m_actExportContours,      card));
         toolsLayout->addWidget(card);
     }
 
@@ -1885,29 +1820,6 @@ void vtkWindowImage::setupSidebar()
         cl->addWidget(makeToolBtn(m_actRuler,     card));
         cl->addWidget(makeToolBtn(m_actAngle,     card));
         cl->addWidget(makeToolBtn(m_actClearMeas, card));
-        toolsLayout->addWidget(card);
-    }
-
-    // Card: Contours
-    {
-        auto *card = new QFrame(pageTools);
-        card->setStyleSheet(cardStyle);
-        auto *cl = new QVBoxLayout(card);
-        cl->setContentsMargins(8, 8, 8, 8);
-        cl->setSpacing(6);
-
-        auto *cardHdr = new QLabel(u"Contours"_s, card);
-        cardHdr->setStyleSheet(subHdrStyle);
-        cl->addWidget(cardHdr);
-
-        cl->addWidget(makeToolBtn(m_actToggleContours, card));
-
-        // The levels, the colours and the rest of the contour style are in
-        // Inspector > Parameters, while the tool is on.
-        // External contour overlay actions (mirror the Tools menu)
-        cl->addWidget(makeToolBtn(m_actLoadExternalContour, card));
-        cl->addWidget(makeToolBtn(m_actClearAllContours,    card));
-        cl->addWidget(makeToolBtn(m_actExportContours,      card));
         toolsLayout->addWidget(card);
     }
 

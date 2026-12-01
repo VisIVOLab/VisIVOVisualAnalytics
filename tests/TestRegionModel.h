@@ -46,4 +46,11 @@ private slots:
     void importsGroupByFile();
     void treeFollowsTheList();
     void aLineGetsAndLosesVertices();
+    // Region style (#583)
+    void styleWritesTheNamesDs9AndCrtfUse();
+    void styleIsReadFromAFilesProperties();
+    void theLabelIsShownOnlyWhenAsked();
+    void aStyleChangeIsOneUndoStepAndKeepsTheOtherFields();
+    void theDefaultStyleOfNewRegionsRoundTripsAndIsClamped();
+    void dashesCutAnOutlineIntoPieces();
 };

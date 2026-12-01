@@ -226,7 +226,7 @@ void vtkWindowCube::installLodCameraObservers()
 
 void vtkWindowCube::onLodFrameDrawn()
 {
-    if (this->m_lodSuspended)
+    if (this->m_lodSuspended || this->m_movieFrameActive)
         return;
     vtkRenderer *renderer = this->m_lodFrameRenderer.GetPointer();
     vtkCamera *camera = renderer ? renderer->GetActiveCamera() : nullptr;
@@ -265,7 +265,9 @@ void vtkWindowCube::onLodFrameDrawn()
 
 void vtkWindowCube::onLodSettleTimeout()
 {
-    if (this->m_lodSuspended)
+    // A refine landing mid-movie would change the detail between frames; the
+    // movie's end starts the settling again.
+    if (this->m_lodSuspended || this->movieRunning())
         return;
     const bool held = QGuiApplication::mouseButtons() != Qt::NoButton;
     const qint64 sinceMove = this->m_lodLastMove.isValid() ? this->m_lodLastMove.elapsed() : 0;

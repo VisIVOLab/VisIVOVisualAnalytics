@@ -283,52 +283,6 @@
            </layout>
           </widget>
 
-          <!-- ══ Page 2 — Contours ══════════════════════════════════════ -->
-          <widget class="QWidget" name="pageContours">
-           <layout class="QVBoxLayout" name="layoutPageContours">
-            <property name="leftMargin"><number>12</number></property>
-            <property name="topMargin"><number>14</number></property>
-            <property name="rightMargin"><number>12</number></property>
-            <property name="bottomMargin"><number>12</number></property>
-            <property name="spacing"><number>10</number></property>
-
-            <item>
-             <widget class="QLabel" name="labelContoursHdr">
-              <property name="text"><string>CONTOURS</string></property>
-             </widget>
-            </item>
-
-            <item>
-             <widget class="QFrame" name="frameContours">
-              <property name="frameShape"><enum>QFrame::NoFrame</enum></property>
-              <layout class="QGridLayout" name="gridContours">
-               <property name="leftMargin"><number>8</number></property>
-               <property name="topMargin"><number>8</number></property>
-               <property name="rightMargin"><number>8</number></property>
-               <property name="bottomMargin"><number>8</number></property>
-               <property name="horizontalSpacing"><number>6</number></property>
-               <property name="verticalSpacing"><number>6</number></property>
-
-               <item row="0" column="0" rowspan="2">
-                <widget class="QCheckBox" name="checkContours"/>
-               </item>
-
-              </layout>
-             </widget>
-            </item>
-
-            <item>
-             <spacer name="spacerContours">
-              <property name="orientation"><enum>Qt::Vertical</enum></property>
-              <property name="sizeHint" stdset="0">
-               <size><width>20</width><height>40</height></size>
-              </property>
-             </spacer>
-            </item>
-
-           </layout>
-          </widget>
-
           <!-- ══ Page 3 — Statistics ════════════════════════════════════ -->
           <widget class="QWidget" name="pageStats">
            <layout class="QVBoxLayout" name="layoutPageStats">
@@ -697,7 +651,6 @@
   <tabstop>sliderSlice</tabstop>
   <tabstop>spinSlice</tabstop>
   <tabstop>lineSpectral</tabstop>
-  <tabstop>checkContours</tabstop>
   <tabstop>lineImgMin</tabstop>
   <tabstop>lineImgMax</tabstop>
   <tabstop>lineImgMean</tabstop>

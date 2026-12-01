@@ -65,8 +65,14 @@ IPAC, VOTable, FITS). Every route takes the session token.
    composite. Each particle is a ring or a disc whose radius in pixels is
    `min_px + (max_px - min_px) t`, with
    `t = log(m / m_bottom) / log(m_top / m_bottom)` clipped to [0, 1]. Every
-   marker gets `max_px` when the window holds one mass. Markers have the same
-   size at any zoom and in every frame. The window is the layer's `range`;
+   marker gets `max_px` when the window holds one mass. A radius never exceeds
+   3 % of the picture's shorter side, so a few hundred black holes do not cover
+   a small preview. Markers have the same size at any zoom and in every frame.
+   Their colour is the layer's `colormap` at the mass's place in the log of the
+   window, from `hue_foot` of the map up (as a quantity's hue is), unless
+   `marker.colour` is set. The share of a marker laid over the picture is
+   `marker.opacity` times `min(intensity, 1)`; an `intensity` above 1 brightens
+   the colours. The window is the layer's `range`;
    when that is unset, it runs from the smallest to the largest mass of all
    the layer's particles. At most the 20 000 most massive in view are drawn.
 
@@ -109,7 +115,7 @@ A **layer**:
 | `visible` | False: the layer is not drawn and does not absorb. |
 | `composite` | `emission` (default) or `absorption`. |
 | `opacity` | An absorption layer's optical depth at the top of its window (0 to 50, default 1). |
-| `marker` | `{min_px, max_px, style: ring/disc, colour: [r, g, b], opacity}`; sizes 0.5 to 64 px. |
+| `marker` | `{min_px, max_px, style: ring/disc, colour: [r, g, b] or null, opacity}`; sizes 0.5 to 64 px, opacity 0 to 1 (default 0.8). With `colour` null (default) the markers take the layer's `colormap` by mass; a triple paints all of them one colour. |
 
 ## Routes
 
@@ -152,8 +158,8 @@ radius, `weight_field`, `quantity_field`). A different source is answered
 with 409. Colour maps, windows, intensities, composites, opacities and
 visibility may change. A layer whose window was measured is measured again
 when its `scale` (or its `quantity_log`) changes and no window is given. A
-layer hidden in the render has no maps and stays hidden. A marker layer may change its colour, style and opacity, but not its
-sizes (409).
+layer hidden in the render has no maps and stays hidden. A marker layer may change its colour map, intensity, colour, style and
+opacity, but not its sizes (409).
 
 ### `GET /v1/particle_layers/{task_id}/maps.fits`
 
@@ -184,3 +190,35 @@ presets leave out.
   movie, send the same layers to the task.
 - Restyle a still with `compose`, and save a look per component as the
   layer's style fields.
+
+## The desktop client
+
+The particle window's **Several components** view (`vtkWindowCatalogue3D_Components.cpp`)
+is this route's client. The layer list, its request, the windows rule and the
+session are `src/app/ParticleLayers.h` (widget-free, unit-tested in
+`tests/test_particle_layers.cpp`); the editor is `ParticleLayersPanel`; the frames
+are a `RaytraceViewport` made with `Source::gpu = false` and a
+`Source::previewRequest`, so it shares the ray-traced view's mouse, camera
+hand-over and still/movie output (`RaytraceOutput` with
+`taskPath = /v1/tasks/particle_layers`).
+
+- A layer is a component's reference (`<file>::gadget-type=N`,
+  `<output>::ramses-family=name`) plus the style fields above; the black holes
+  (type 5, family `sinks`) start as `markers`. Presets come from the route, with
+  a built-in look for each type when the backend has none.
+- Every move asks for a preview with `max_particles` (the visible particle
+  layers share 1.2 million, 20 000 to 600 000 each); the view at rest asks for
+  the whole picture, unless the user chose *Sample always*. A style edit is asked
+  with the fullness of the last frame, so the backend composes the maps it kept.
+- Windows: sent as returned (`X-Visivo-Layer-Windows`). A window measured on a
+  sample is replaced by the one the whole picture measures (the request leaves
+  it out) and a sample never replaces another sample's, so brightness holds as
+  the view turns. A scale or quantity change forgets the window; an answer to
+  an older request is dropped. A still is asked with the windows on screen.
+- The first preview reads every component (about 110 s for 44.8 + 58.8 + 28
+  million particles, then 0.1 s a draft and 2 s the whole picture); the request
+  has no transfer timeout. `_PREPARED_KEEP` is 4 prepared layers: a picture of
+  more than four layers prepares some again at every move, which the panel says.
+- The layers are kept per snapshot in `QSettings`
+  (`layout_v2/particleLayers/<sha1 of the snapshot's file path>`), a saved look per particle
+  type in `layout_v2/particleLooks/<type>`.

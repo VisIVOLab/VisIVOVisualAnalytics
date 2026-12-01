@@ -2,9 +2,13 @@
 #define DiagnosticsWindow_h
 
 #include <QSortFilterProxyModel>
+#include <QString>
 #include <QWidget>
 
+#include <functional>
+
 class QCheckBox;
+class QLabel;
 class QComboBox;
 class QPushButton;
 class QTableView;
@@ -43,8 +47,20 @@ public:
     /// singleton pointer for callers that want to position it.
     static DiagnosticsWindow *showSingleton();
 
+    /// The backend and session the dataset count is read from.
+    struct BackendContext
+    {
+        QString url, token, sessionId;
+    };
+    /// Where the window finds the backend whose open datasets it counts (the
+    /// one the last dataset was opened on); none until the application sets it.
+    static void setBackendContextProvider(std::function<BackendContext()> provider);
+
 private slots:
     void copySelectedMessages();
+    /// Counts the datasets open on the backend and the ones the client holds,
+    /// to see that removing and closing frees them (#683).
+    void refreshDatasetCount();
 
 private:
     DiagnosticsModel *m_model;
@@ -55,6 +71,8 @@ private:
     QCheckBox *m_autoScrollCheck;
     QPushButton *m_copyButton;
     QPushButton *m_clearButton;
+    QLabel *m_datasetCountLabel;
+    QPushButton *m_datasetCountButton;
 };
 
 #endif

@@ -75,6 +75,7 @@ add_library(visivo_test_support STATIC
     ${VISIVO_ROOT}/src/vtk/CubeLodPlan.cpp
     ${VISIVO_ROOT}/src/gui/PvPathGeometry.cpp
     ${VISIVO_ROOT}/src/gui/OrbitPath.cpp
+    ${VISIVO_ROOT}/src/gui/MovieEncoder.cpp
     ${VISIVO_ROOT}/src/gui/ParticleFrame.cpp
     ${VISIVO_ROOT}/src/gui/CopilotStatus.cpp
     ${VISIVO_ROOT}/src/gui/CopilotActionRouter.cpp
@@ -126,6 +127,8 @@ add_executable(VisIVOTests
     test_linked_camera_sync.cpp
     TestSnapshotTimelineSteps.h
     test_snapshot_timeline_steps.cpp
+    TestVolumeSeries.h
+    test_volume_series.cpp
     TestSpectralUnitConvert.h
     test_spectral_unit_convert.cpp
     TestCubeRegionGeom.h
@@ -148,6 +151,8 @@ add_executable(VisIVOTests
     TestPlutoCartesianView.h
     test_simulation_volume.cpp
     test_pluto_cartesian_view.cpp
+    TestPlutoCompanions.h
+    test_pluto_companions.cpp
     TestAmrView.h
     test_amr_view.cpp
     TestCubeLodGeometry.h
@@ -203,6 +208,8 @@ add_executable(VisIVOTests
     test_region_full_res.cpp
     TestContourSettings.h
     test_contour_settings.cpp
+    TestContourSets.h
+    test_contour_sets.cpp
     TestLiveRegionSpectra.h
     test_live_region_spectra.cpp
     TestRegionModel.h
@@ -253,6 +260,11 @@ add_executable(VisIVOTests
     test_particle_frame.cpp
     TestRenderExportPlan.h
     test_render_export_plan.cpp
+    TestMoviePlan.h
+    test_movie_plan.cpp
+    TestMovieExporter.h
+    test_movie_exporter.cpp
+    ${VISIVO_ROOT}/src/gui/MovieExporter.cpp
     TestProductRecipe.h
     test_product_recipe.cpp
     TestSessionRemoval.h
@@ -271,6 +283,8 @@ add_executable(VisIVOTests
     test_backend_task_follow.cpp
     TestParticleLightReport.h
     test_particle_light_report.cpp
+    TestParticleLayers.h
+    test_particle_layers.cpp
     TestDiagnosticsTask.h
     test_diagnostics_task.cpp
     TestParticleProfiles.h

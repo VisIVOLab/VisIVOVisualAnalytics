@@ -43,7 +43,35 @@ grid. Nothing is read beyond the text files when it opens: a 32 GB variable
 opens in milliseconds, with `recommended_load_mode: "preview_only"`. A 3-D run
 is a `cube`, a 2-D run an `image`. `fields` lists the output's variables whose
 files are present (a run copied one variable at a time offers only those);
-face-centred fields (`Bx1s` …) are not offered. The header it is read with:
+face-centred fields (`Bx1s` …) are not offered.
+
+*Companion files (issue #585).* `dbl.out` / `flt.out` and `grid.out` are looked
+for, nearest first, in the data folder, its parent and the folder above that;
+`definitions.h` (or a `pluto.ini` that sets a `UNIT_*`) there and in the data
+folder's sibling folders (`app/pluto_source.py`, `find_companion`). Every
+candidate passes the data-roots check. `/v1/datasets/open` and
+`/v1/files/classify` take an optional `pluto_companions: {out?, grid?,
+definitions?, forget?}` (paths on the backend; `""` forgets one; `forget` drops
+everything kept first). The files are checked (readable inside the data roots,
+parsing, and together describing the data file's size), then kept for the data
+folder in `.pluto-companions.json` next to the physical-units store
+(`VISIVO_PLUTO_COMPANIONS` overrides it), so every later open of that run, and
+every worker that resolves a variable reference, finds them. A refusal is
+`valid: false` with the file named, and nothing is kept. A data file that does
+not open for want of files is `kind: "pluto"`, `opener: "unsupported"` in
+`/v1/files/classify`, with `pluto_companions: {data, complete, reason, deduced,
+files: [{role, label, required, path, how, note}]}` (`how`: `found`, `saved`,
+`chosen`); `/v1/datasets/open` answers `valid: false` with the same reason.
+`POST /v1/simulations/pluto/companions` (`{path, choice?}`, `path` a data file,
+reference or Cartesian view) reports that status and, with `choice`, keeps it.
+
+*A single variable without `dbl.out`.* `<var>.NNNN.dbl|flt` opens with only its
+`grid.out`: `multiple_files` mode, the variable the name, the type the
+extension, the byte order the one the samples read plausibly in, the file size
+required to equal the grid's cells times the sample size (else 422-style
+refusal naming both sizes). The record is marked `deduced`: its time and step
+are not known, so `PLUTOTIM`/`PLUTOSTP` and `physical_units.time_code` are
+absent. `data.NNNN.*` needs its `.out`. The header it is read with:
 
 | Grid | Axes |
 |------|------|
@@ -164,9 +192,37 @@ dataset that is not a FITS image or cube or has no celestial axes (`beam_source:
 ### `DELETE /v1/datasets/{dataset_id}`
 Close a dataset of the session (any kind: image, cube, catalogue, VBT); what it
 holds (a catalogue's table, a VBT's memory map) is dropped. The desktop sends
-it when the last window showing a 3-D catalogue closes. Answers
+it when the last user of a dataset lets go: a window, a dialog, or the layer,
+field or product that opened it (`app/DatasetUsers.h`, `app/DatasetRelease.h`).
+`GET /v1/sessions/{session_id}/datasets` lists what is still open; its length
+is the count shown by *View ▸ Diagnostics ▸ Count datasets*. Answers
 `{"valid": true, "error": "", "closed": true}`, or `closed: false` when the
 session has no such dataset (already closed or expired), which is not an error.
+
+### `POST /v1/volumes/series`
+`{"dataset_id"}` of an open volume (issue #586): the outputs of the run it
+belongs to, for the cube window's timeline. Answers `valid`, `kind`, `paths`
+(references `/v1/datasets/open` takes, in order), `numbers`, `times`, `time_unit`,
+`index` (of the open one) and `count`.
+
+- A **PLUTO** variable (`kind: "pluto"`): the outputs `dbl.out` / `flt.out`
+  lists, read through `pluto_source.parse_out`, whose file for that variable is
+  present (`variable_file`) and that the data roots allow; where a restart wrote
+  an index again, the last line. Each member is the same variable of that
+  output (`data.0062.dbl::pluto-var=rho`). `times` are the output times of the
+  `.out` file in code units (`time_unit: "code"`); the client converts them with
+  the run's time factor, as for the open output's `physical_units.time_code`.
+  The series is the `.out` file's own list: the name-based detection of
+  `/v1/points/series` does not match PLUTO names (`data.0061.dbl` has no digits
+  before its first dot).
+- **Any other volume** (`kind: "files"`: a VBT field, an HDF5 volume, a FITS
+  cube): the files in its folder whose names differ only in the last run of
+  digits of the stem (`app/snapshot_series.py`), each member the open reference
+  with its file replaced (`snap_008.bin::vbt-field=1::vbt-order=little`);
+  `times` are null.
+
+A series of one when the run has no other output. Only names and the `.out`
+file are read (`app/volume_series.py`); a member is opened as any volume is.
 
 ### `POST /v1/datasets/units`
 

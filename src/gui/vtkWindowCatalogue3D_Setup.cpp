@@ -1,4 +1,5 @@
 #include "SessionDataTree.h"
+#include "SnapshotTimelineCard.h"
 #include "app/ProductRegistry.h"
 #include "app/SessionRemoval.h"
 #include <QMenu>
@@ -189,31 +190,20 @@ void vtkWindowCatalogue3D::buildControlPages()
         this->m_comparisonCard->hide();
         pageLayout->addWidget(this->m_comparisonCard);
 
-        this->m_timelineCard = new QFrame(pageViz);
-        this->m_timelineCard->setStyleSheet(cardStyle);
-        auto *timelineLayout = new QVBoxLayout(this->m_timelineCard);
-        timelineLayout->setContentsMargins(8, 8, 8, 8);
-        timelineLayout->setSpacing(6);
-        auto *timelineHeader = new QLabel(u"SNAPSHOT TIMELINE"_s, this->m_timelineCard);
-        timelineHeader->setStyleSheet(subHdrStyle);
-        timelineLayout->addWidget(timelineHeader);
-        this->m_timelineSummary = new QLabel(this->m_timelineCard);
-        this->m_timelineSummary->setWordWrap(true);
-        timelineLayout->addWidget(this->m_timelineSummary);
-        this->m_timelineSlider = new QSlider(Qt::Horizontal, this->m_timelineCard);
-        this->m_timelineSlider->setTracking(false);
-        this->m_timelineSlider->setToolTip(
+        // The controls every snapshot timeline has are one widget, hosted by the cube
+        // window too (#586); what follows is this window's own.
+        auto *timeline = new SnapshotTimelineCard(
+                u"SNAPSHOT TIMELINE"_s,
                 u"Open another output of this simulation. Linked quantity views move together; "
-                 "source selections are cleared because identity across outputs is not assumed."_s);
-        timelineLayout->addWidget(this->m_timelineSlider);
-        auto *timelineButtons = new QHBoxLayout;
-        this->m_timelinePrevious = new QPushButton(u"Previous"_s, this->m_timelineCard);
-        this->m_timelinePlay = new QPushButton(u"Play"_s, this->m_timelineCard);
-        this->m_timelineNext = new QPushButton(u"Next"_s, this->m_timelineCard);
-        timelineButtons->addWidget(this->m_timelinePrevious);
-        timelineButtons->addWidget(this->m_timelinePlay);
-        timelineButtons->addWidget(this->m_timelineNext);
-        timelineLayout->addLayout(timelineButtons);
+                 "source selections are cleared because identity across outputs is not assumed."_s,
+                cardStyle, subHdrStyle, pageViz);
+        this->m_timelineCard = timeline;
+        auto *timelineLayout = timeline->body();
+        this->m_timelineSummary = timeline->summary();
+        this->m_timelineSlider = timeline->slider();
+        this->m_timelinePrevious = timeline->previous();
+        this->m_timelinePlay = timeline->play();
+        this->m_timelineNext = timeline->next();
         // A simulation still running writes new outputs (#601): the card says
         // which are whole and offers the newest one, never going there by itself.
         this->m_timelineNewest = new QPushButton(this->m_timelineCard);
@@ -340,6 +330,15 @@ void vtkWindowCatalogue3D::buildControlPages()
                 u"drawn on this machine's GPU: a 3-D render or a projected density map, its "
                 u"settings below. The shape is kept for when it is turned off."_s);
         reprLayout->addWidget(this->m_rtLightCheck);
+        // Several components of a snapshot in one picture (#394): shown when the
+        // snapshot has them, once it is open.
+        this->m_componentsCheck = new QCheckBox(u"Several components"_s, reprCard);
+        this->m_componentsCheck->setToolTip(
+                u"The snapshot's particle types (gas, dark matter, stars, black holes) in one "
+                u"picture, each with its own colour map, brightness and visibility. Composed "
+                u"on the backend; the shape is kept for when it is turned off."_s);
+        this->m_componentsCheck->hide();
+        reprLayout->addWidget(this->m_componentsCheck);
         reprLayout->addWidget(ui->chkLabels);
         reprLayout->addWidget(ui->chkMorphColors);
         pageLayout->addWidget(reprCard);

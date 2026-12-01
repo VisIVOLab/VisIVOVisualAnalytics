@@ -12,15 +12,23 @@
 #include "ChannelOverlay.h"
 #include "InspectorPanel.h"
 #include "PhysicalUnitsControl.h"
+#include "PlutoCompanionsDialog.h"
+#include "RemoteLevels.h"
 #include "app/BackendClient.h"
+#include "app/PlutoCompanions.h"
 
 #include <QComboBox>
+#include <QMessageBox>
+#include <QPointer>
+#include <QToolButton>
 #include <QDoubleValidator>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QSignalBlocker>
 #include <QStatusBar>
+
+#include <vtkLookupTable.h>
 
 #include <algorithm>
 #include <cmath>
@@ -209,6 +217,7 @@ void vtkWindowCube::refreshSimulationRows()
         const QString text = visivo::units::timeLabel(m_physicalUnits, m_showPhysical);
         m_simTimeLabel->setText(text.isEmpty() ? u"-"_s : text);
     }
+    this->updateSeriesTimelineUi();   // the timeline's time label follows the units (#586)
 }
 
 void vtkWindowCube::setPhysicalDisplay(bool physical)
@@ -234,10 +243,11 @@ void vtkWindowCube::reloadForDisplayUnits()
     if (this->remoteDatasetId.isEmpty())
         return;
     // Every data route now answers in the units asked for.
-    BackendClient::setDisplayValueScale(
-            this->remoteDatasetId,
-            visivo::units::columnScale(m_physicalUnits, visivo::units::valueColumn(),
-                                       m_showPhysical));
+    const double oldScale = BackendClient::displayValueScale(this->remoteDatasetId);
+    const double newScale = visivo::units::columnScale(
+            m_physicalUnits, visivo::units::valueColumn(), m_showPhysical);
+    BackendClient::setDisplayValueScale(this->remoteDatasetId, newScale);
+    this->rescaleVolumeForDisplayUnits(oldScale, newScale);
     this->remoteSliceCache.clear();
     this->hideSliceDetail();
     this->syncSliceAxisUi();
@@ -254,6 +264,42 @@ void vtkWindowCube::reloadForDisplayUnits()
     this->m_fullCubeStats = BackendCubeStatsResult{};
     this->fetchCubeStatsAsync();
     this->fieldsFollowUnits();
+}
+
+void vtkWindowCube::rescaleVolumeForDisplayUnits(double oldScale, double newScale)
+{
+    namespace vf = visivo::fields;
+    // The same conversion the fields added to the view use (fieldsFollowUnits):
+    // a limit keeps its physical value. A factor that cannot be applied leaves
+    // everything as it was.
+    const auto range = vf::rescaleRange(this->currentCubeVisibleRange[0],
+                                        this->currentCubeVisibleRange[1], oldScale, newScale);
+    const auto bounds = vf::rescaleRange(double(this->lowerBound), double(this->upperBound),
+                                         oldScale, newScale);
+    // A view drawn on the backend works in the file's own units (its threshold
+    // and range come from the session), which the switch does not change.
+    const bool onBackend = this->m_effectiveRenderMode == RenderMode::Remote
+            || this->m_remoteSwitchInProgress;
+    if (oldScale == newScale || !range || !bounds || onBackend) {
+        this->refreshVolumeColorbar();   // the unit in its title may still have changed
+        return;
+    }
+    // The preview that comes next sets all of these from its own data; until it
+    // arrives the colour bar and the threshold must not keep the old unit's numbers.
+    this->currentCubeVisibleRange = { range->first, range->second };
+    this->lowerBound = static_cast<float>(bounds->first);
+    this->upperBound = static_cast<float>(bounds->second);
+    const double *table = this->lutVolume->GetTableRange();
+    if (table[1] > table[0]) {
+        if (const auto t = vf::rescaleRange(table[0], table[1], oldScale, newScale))
+            LutScale::setRange(this->lutVolume, this->m_volumeScaleMode, t->first, t->second);
+    }
+    if (const auto threshold =
+                vf::rescaleLimit(ui->lineThreshold->text().toDouble(), oldScale, newScale)) {
+        const QSignalBlocker blockLine(ui->lineThreshold);
+        ui->lineThreshold->setText(visivo::thresholdText(static_cast<float>(*threshold)));
+    }
+    this->refreshVolumeColorbar();
 }
 
 void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)
@@ -307,6 +353,33 @@ void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)
                          this->reloadForDisplayUnits();
                      });
     panel->addPropertyRow(u"Units"_s, m_unitsControl.data());
+
+    // Where the run's dbl.out, grid.out and definitions.h are (issue #585): the
+    // choice made when the output opened, changed here. PLUTO runs only.
+    if (visivo::plutocompanions::isPlutoPath(this->filepath)) {
+        auto *files = new QToolButton();
+        files->setText(u"Files…"_s);
+        files->setToolTip(u"Choose or change the dbl.out, grid.out and definitions.h this PLUTO "
+                          u"run is read with. The choice is kept for the run folder."_s);
+        QObject::connect(files, &QToolButton::clicked, this, [this]() {
+            // The window can close while the dialog and its requests run.
+            const QPointer<vtkWindowCube> self(this);
+            const auto kept = PlutoCompanionsDialog::edit(
+                    this->filepath, this->remoteBackendUrl, this->remoteBackendToken, this);
+            if (!kept || !self)
+                return;
+            // A definitions file changes the units at once; the grid and the
+            // variables were read when the dataset opened.
+            if ((!kept->definitions.isEmpty() || kept->forget
+                 || kept->cleared.contains(u"definitions"_s))
+                && m_unitsControl)
+                m_unitsControl->refreshFromBackend();
+            const QString note = visivo::plutocompanions::needsReopen(*kept);
+            if (!note.isEmpty())
+                QMessageBox::information(this, u"PLUTO files"_s, note);
+        });
+        panel->addPropertyRow(u"Run files"_s, files);
+    }
 
     // The same controls in View > Units, where a user looks before the
     // Inspector (regroupViewMenu() puts the submenu in place).

@@ -11,6 +11,7 @@
 #include "CatalogueTableModel.h"
 #include "ContourExport.h"
 #include "ContourSettingsPanel.h"
+#include "ContourToolBlock.h"
 #include "ColorMaps.h"
 #include "CatalogueOverlayUtils.h"
 #include "DiagnosticsWindow.h"
@@ -150,12 +151,20 @@ ContourLayer *vtkWindowImage::ownContourLayer()
     return m_contourLayer.get();
 }
 
+const vc::Target *vtkWindowImage::editedContourTarget() const
+{
+    return m_contourBlock ? m_contourBlock->current() : nullptr;
+}
+
 ContourLayer *vtkWindowImage::editedContourLayer()
 {
-    const int at = m_contourTarget ? m_contourTarget->currentIndex() : 0;
-    if (at <= 0 || at > m_externalContourLayers.size())
+    const vc::Target *t = editedContourTarget();
+    if (!t || t->master)
         return ownContourLayer();
-    return m_externalContourLayers.at(at - 1).layer.get();
+    // A layer that has no set yet has nothing to edit.
+    if (t->setIndex < 0 || t->setIndex >= m_externalContourLayers.size())
+        return nullptr;
+    return m_externalContourLayers.at(t->setIndex).layer.get();
 }
 
 vtkImageData *vtkWindowImage::contourDataOf(const ContourLayer *layer) const
@@ -220,8 +229,9 @@ void vtkWindowImage::onContourPanelChanged()
     if (!m_contourPanel)
         return;
     // Typing before the pipeline exists is not an error: build it, then apply.
-    if (m_contourPipelineDirty && m_contoursVisible && m_contourTarget
-        && m_contourTarget->currentIndex() <= 0)
+    const vc::Target *picked = editedContourTarget();
+    if (m_contourPipelineDirty && m_contoursVisible && m_contourBlock
+        && (!picked || picked->master))
         setupContourPipeline();
     ContourLayer *layer = editedContourLayer();
     if (!layer)
@@ -316,18 +326,32 @@ void vtkWindowImage::estimateContourNoise()
 void vtkWindowImage::exportContours()
 {
     // A hidden layer may still hold the preview the full image replaced.
-    if (m_contourPipelineDirty && (!m_contourTarget || m_contourTarget->currentIndex() <= 0))
+    if (m_contourPipelineDirty && m_contoursVisible)
         setupContourPipeline();
-    ContourLayer *layer = editedContourLayer();
-    if (!layer || !layer->hasInput()) {
-        statusBar()->showMessage(u"Show the contours first: there is nothing to export."_s, 5000);
-        return;
-    }
-    // The world of this window is the image's pixels (0-based), as the regions'.
+    // Every set that is shown goes into the file, each with its own levels,
+    // colours and width. The world of this window is the image's pixels
+    // (0-based), as the regions'.
+    std::vector<vc::LineSource> sources;
     bool tooMany = false;
-    vc::LineSource source = layer->lineSource(
-            [](double x, double y) { return std::array<double, 2>{ x, y }; },
-            vc::kMaxExportSegments, &tooMany);
+    std::size_t room = vc::kMaxExportSegments;
+    const auto take = [&](ContourLayer *layer) {
+        if (!layer || !layer->hasInput() || !layer->visible())
+            return;
+        bool big = false;
+        vc::LineSource source = layer->lineSource(
+                [](double x, double y) { return std::array<double, 2>{ x, y }; }, room, &big);
+        if (big) {
+            tooMany = true;
+            return;
+        }
+        room -= std::min(room, source.segments.size() / 2);
+        if (!source.segments.empty())
+            sources.push_back(std::move(source));
+    };
+    if (m_contoursVisible)
+        take(m_contourLayer.get());
+    for (const auto &ext : std::as_const(m_externalContourLayers))
+        take(ext.layer.get());
     if (tooMany) {
         QMessageBox::information(this, u"Export Contours"_s,
                                  u"These contours have more than %1 million segments, too many to "
@@ -335,10 +359,14 @@ void vtkWindowImage::exportContours()
                                  u"levels."_s.arg(vc::kMaxExportSegments / 1'000'000));
         return;
     }
+    if (sources.empty()) {
+        statusBar()->showMessage(u"Show the contours first: there is nothing to export."_s, 5000);
+        return;
+    }
     const QString frame = ui->actionGalactic->isChecked()
             ? u"galactic"_s
             : (ui->actionEcliptic->isChecked() ? u"ecliptic"_s : u"fk5"_s);
-    vc::exportContours(this, std::move(source),
+    vc::exportContours(this, std::move(sources),
                        { this->remoteBackendUrl, this->remoteBackendToken, this->remoteSessionId,
                          this->remoteDatasetId, this->filepath },
                        frame);
@@ -363,37 +391,184 @@ void vtkWindowImage::setContoursVisible(bool vis)
     // is looking), and hands it back to whichever tool is still on when it goes.
     // Contours of other files keep it: their style is edited there too.
     if (vis && m_contourSettingsBlock) {
-        refreshContourTargets();
+        // What was just turned on is the image's own: the box stands on it.
+        refreshContourTargets(/*standOnImage=*/true);
         claimToolSettings(u"Contours"_s, m_contourSettingsBlock);
-    } else if (m_externalContourLayers.isEmpty()) {
-        releaseToolSettings(u"Contours"_s);
-        refreshToolSettingsPanel(/*reveal=*/false);
+    } else {
+        refreshContourTargets();
+        releaseContourToolIfIdle();
     }
     if (ui->vtk->renderWindow())
         ui->vtk->renderWindow()->Render();
 }
 
-void vtkWindowImage::refreshContourTargets()
+void vtkWindowImage::dropStaleContourSets()
 {
-    if (!m_contourTarget)
+    // A layer that was removed takes its set with it. The layers are told apart
+    // by their actors, as rows move.
+    QVector<const void *> live;
+    if (this->layers)
+        for (int row = 0; row < this->layers->rowCount(); ++row)
+            live.append(this->layers->getLayerActor(row));
+    for (const int at : vc::staleSets(contourSetInfos(), live))
+        m_externalContourLayers.remove(at);
+}
+
+QVector<vc::SetInfo> vtkWindowImage::contourSetInfos() const
+{
+    QVector<vc::SetInfo> sets;
+    for (const auto &ext : m_externalContourLayers) {
+        vc::SetInfo info;
+        info.fromLayer = ext.fromLayer;
+        info.layerKey = ext.source.GetPointer();
+        info.setKey = ext.layer.get();
+        info.label = ext.label;
+        info.visible = ext.layer && ext.layer->visible();
+        sets.append(info);
+    }
+    return sets;
+}
+
+void vtkWindowImage::refreshContourTargets(bool standOnImage)
+{
+    dropStaleContourSets();
+    if (!m_contourBlock)
         return;
-    const int keep = m_contourTarget->currentIndex();
-    {
-        const QSignalBlocker b(m_contourTarget);
-        m_contourTarget->clear();
-        m_contourTarget->addItem(u"This image"_s);
-        for (const auto &ext : std::as_const(m_externalContourLayers))
-            m_contourTarget->addItem(ext.label);
-        m_contourTarget->setCurrentIndex(
-                std::clamp(keep, 0, int(m_externalContourLayers.size())));
+    const bool hadTarget = editedContourTarget() != nullptr;
+    const vc::Target before = hadTarget ? *editedContourTarget() : vc::Target{};
+
+    QVector<vc::LayerInfo> infos;
+    int selectedRow = -1;
+    if (this->layers) {
+        for (int row = 0; row < this->layers->rowCount(); ++row) {
+            vc::LayerInfo info;
+            info.key = this->layers->getLayerActor(row);
+            info.name = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
+            info.master = row == this->layers->getMasterIndex();
+            infos.append(info);
+        }
+        selectedRow = ui->listLayer ? ui->listLayer->currentIndex().row() : -1;
     }
-    if (m_contourTargetRow)
-        m_contourTargetRow->setVisible(!m_externalContourLayers.isEmpty());
-    // The panel shows the layer that is picked.
-    if (ContourLayer *layer = editedContourLayer(); layer && m_contourPanel) {
-        m_contourPanel->setSettings(layer->settings());
-        m_contourPanel->setProblem(noteOfContourLayer(layer));
+    const auto targets = vc::contourTargets(
+            infos, contourSetInfos(), m_contourLayer && m_contourLayer->hasInput(),
+            m_contoursVisible);
+    int show = vc::targetToShow(targets, hadTarget ? vc::targetOfKey(targets, before.key) : -1,
+                                selectedRow);
+    if (standOnImage) {
+        for (int i = 0; i < targets.size(); ++i)
+            if (targets.at(i).master)
+                show = i;
     }
+    m_contourBlock->setTargets(targets, show);
+    // The panel is redone only when what it shows may have changed: a layer
+    // renamed or toggled must not wipe what is being typed.
+    const vc::Target *now = editedContourTarget();
+    const bool same = hadTarget && now && now->key == before.key && now->hasSet == before.hasSet
+            && now->setIndex == before.setIndex;
+    if (!same)
+        showEditedContourSet();
+    else
+        m_contourBlock->setShown(now->visible);
+}
+
+void vtkWindowImage::showEditedContourSet()
+{
+    const vc::Target *t = editedContourTarget();
+    ContourLayer *layer = nullptr;
+    if (t && !t->master) {
+        if (t->setIndex >= 0 && t->setIndex < m_externalContourLayers.size())
+            layer = m_externalContourLayers.at(t->setIndex).layer.get();
+    } else {
+        layer = m_contourLayer.get();   // not made here: the image may have no contours yet
+    }
+    const bool editable = !t || t->master || layer;
+    if (m_contourBlock) {
+        if (layer) {
+            m_contourBlock->showSettings(layer->settings(), noteOfContourLayer(layer), editable);
+        } else {
+            // Nothing made yet (or deleted): the settings of the set that was
+            // shown before must not be taken over by this one.
+            m_contourBlock->showSettings(
+                    vc::Settings{},
+                    editable ? QString()
+                             : u"No contours from this layer yet: tick Show contours to draw "
+                               u"them."_s,
+                    editable);
+        }
+        m_contourBlock->setShown(t ? t->visible : m_contoursVisible);
+        m_contourBlock->setDeletable(t && t->hasSet);
+    }
+}
+
+void vtkWindowImage::followLayerForContours()
+{
+    if (!m_contourBlock || !ui->listLayer)
+        return;
+    const int at = vc::targetOfLayerRow(m_contourBlock->targets(),
+                                        ui->listLayer->currentIndex().row());
+    if (at >= 0 && at != m_contourBlock->currentIndex())
+        m_contourBlock->setCurrentIndex(at);   // the box's own signal shows its settings
+}
+
+void vtkWindowImage::setEditedContoursShown(bool on)
+{
+    const vc::Target *t = editedContourTarget();
+    if (!t)
+        return;
+    if (t->master) {
+        // The image's own contours are the Tools entry's state.
+        if (m_actToggleContours)
+            m_actToggleContours->setChecked(on);
+        else
+            setContoursVisible(on);
+        return;
+    }
+    if (!t->hasSet) {
+        if (on)
+            addLayerContours(t->layerRow);
+        else
+            showEditedContourSet();
+        return;
+    }
+    if (ContourLayer *layer = editedContourLayer())
+        layer->setVisible(on);
+    refreshContourTargets();
+    if (ui->vtk->renderWindow())
+        ui->vtk->renderWindow()->Render();
+}
+
+void vtkWindowImage::deleteEditedContourSet()
+{
+    const vc::Target *picked = editedContourTarget();
+    if (!picked || !picked->hasSet)
+        return;
+    const vc::Target t = *picked;
+    if (t.master) {
+        // The image's own set goes back to what it was before it was first
+        // shown: the next time it is turned on it is made again.
+        m_contourLayer.reset();
+        m_contourBoundsUserSet = false;
+        m_contourPipelineDirty = true;
+        if (m_actToggleContours)
+            m_actToggleContours->setChecked(false);
+        else
+            setContoursVisible(false);
+    } else if (t.setIndex >= 0 && t.setIndex < m_externalContourLayers.size()) {
+        m_externalContourLayers.remove(t.setIndex);   // the layer takes its actors off with it
+    }
+    refreshContourTargets();
+    releaseContourToolIfIdle();
+    statusBar()->showMessage(u"Deleted the contours of %1."_s.arg(t.name), 4000);
+    if (ui->vtk->renderWindow())
+        ui->vtk->renderWindow()->Render();
+}
+
+void vtkWindowImage::releaseContourToolIfIdle()
+{
+    if (m_contoursVisible || !m_externalContourLayers.isEmpty())
+        return;
+    releaseToolSettings(u"Contours"_s);
+    refreshToolSettingsPanel(/*reveal=*/false);
 }
 
 QString vtkWindowImage::noteOfContourLayer(const ContourLayer *layer) const
@@ -452,27 +627,21 @@ void vtkWindowImage::addExternalContours()
             this->filepath, false));
 }
 
-void vtkWindowImage::applyExternalContours(const QString &label,
-                                           const ImageLayerLoadResult &result)
+std::shared_ptr<ContourLayer> vtkWindowImage::makePlacedContourLayer(
+        vtkImageData *data, vtkTransform *transform, vc::Settings *settings, QString *note,
+        QString *problem)
 {
     auto *ren = rendererOf(ui->vtk->renderWindow());
-    if (!ren || !result.imageData)
-        return;
-    // Placed as a layer is: the image in master pixels (its own decimation
-    // and the WCS alignment in spacing and origin), turned about its origin.
-    vtkImageData *data = result.imageData;
-    data->SetSpacing(result.spacing[0], result.spacing[1], result.spacing[2]);
-    data->SetOrigin(result.origin[0], result.origin[1], result.origin[2]);
-
+    if (!ren || !data)
+        return nullptr;
     auto layer = std::make_shared<ContourLayer>();
     layer->attach(ren);
-    vtkNew<vtkTransform> transform;
-    transform->Translate(result.origin[0], result.origin[1], 0.);
-    transform->RotateWXYZ(result.rotationDegrees, 0., 0., 1.);
-    transform->Translate(-result.origin[0], -result.origin[1], 0.);
-    layer->setUserTransform(transform);
+    if (transform)
+        layer->setUserTransform(transform);
     layer->setInputData(data);
-    layer->setPixelScale(1.0, contourArcsecPerPixel());
+    // The image is in master pixels, one of its own pixels being its spacing.
+    const double spacing = data->GetSpacing()[0] > 0.0 ? data->GetSpacing()[0] : 1.0;
+    layer->setPixelScale(spacing, contourArcsecPerPixel() * spacing);
 
     // Radio contours are multiples of the noise: start from 3, 5, 10 and 20
     // sigma of this file's pixels (and -3 sigma, dashed, for a radio image), in
@@ -481,24 +650,102 @@ void vtkWindowImage::applyExternalContours(const QString &label,
     // are logarithmic between percentiles of the positive values instead.
     const bool radio = vc::isRadioUnit(this->remoteDatasetBunit)
             || std::isfinite(m_beamMajorDeg);
-    QString note;
-    vc::Settings s = vc::defaultSettings(ContourLayer::statsOf(data), radio, &note);
-    QString problem = layer->setSettings(s);
-    if (!note.isEmpty())
-        problem = note.left(1).toUpper() + note.mid(1) + (problem.isEmpty() ? QString() : u"\n"_s + problem);
+    vc::Settings s = vc::defaultSettings(ContourLayer::statsOf(data), radio, note);
+    *problem = layer->setSettings(s);
+    if (!note->isEmpty())
+        *problem = note->left(1).toUpper() + note->mid(1)
+                + (problem->isEmpty() ? QString() : u"\n"_s + *problem);
     layer->setVisible(true);
+    *settings = s;
+    return layer;
+}
 
-    m_externalContourLayers.append({ label, layer, data, note });
-    if (m_contourTarget) {
-        // Show the new layer's settings, and the panel itself: the file was
-        // loaded to be styled.
-        refreshContourTargets();
-        const QSignalBlocker b(m_contourTarget);
-        m_contourTarget->setCurrentIndex(int(m_externalContourLayers.size()));
-        if (m_contourPanel) {
-            m_contourPanel->setSettings(s);
+void vtkWindowImage::applyExternalContours(const QString &label,
+                                           const ImageLayerLoadResult &result)
+{
+    if (!result.imageData)
+        return;
+    // Placed as a layer is: the image in master pixels (its own decimation
+    // and the WCS alignment in spacing and origin), turned about its origin.
+    vtkImageData *data = result.imageData;
+    data->SetSpacing(result.spacing[0], result.spacing[1], result.spacing[2]);
+    data->SetOrigin(result.origin[0], result.origin[1], result.origin[2]);
+
+    vtkNew<vtkTransform> transform;
+    transform->Translate(result.origin[0], result.origin[1], 0.);
+    transform->RotateWXYZ(result.rotationDegrees, 0., 0., 1.);
+    transform->Translate(-result.origin[0], -result.origin[1], 0.);
+    vc::Settings s;
+    QString note, problem;
+    auto layer = makePlacedContourLayer(data, transform, &s, &note, &problem);
+    if (!layer)
+        return;
+
+    ExternalContourLayer set;
+    set.label = label;
+    set.layer = layer;
+    set.data = data;
+    set.note = note;
+    m_externalContourLayers.append(set);
+    // Show the new set's settings, and the panel itself: the file was loaded to
+    // be styled.
+    refreshContourTargets();
+    if (m_contourBlock) {
+        const int at = vc::targetOfKey(m_contourBlock->targets(), layer.get());
+        if (at >= 0)
+            m_contourBlock->setCurrentIndex(at);   // shows its settings
+        if (m_contourPanel)
             m_contourPanel->setProblem(problem);
-        }
+    }
+    if (m_contourSettingsBlock)
+        claimToolSettings(u"Contours"_s, m_contourSettingsBlock);
+    if (!problem.isEmpty())
+        statusBar()->showMessage(problem, 6000);
+    ui->vtk->renderWindow()->Render();
+}
+
+void vtkWindowImage::addLayerContours(int row)
+{
+    if (!this->layers || row < 0 || row >= this->layers->rowCount())
+        return;
+    if (row == this->layers->getMasterIndex()) {
+        if (m_actToggleContours)
+            m_actToggleContours->setChecked(true);
+        return;
+    }
+    vtkImageSlice *actor = this->layers->getLayerActor(row);
+    vtkImageData *data = this->layers->getImageData(row);
+    if (!actor || !data || vc::setOfLayer(contourSetInfos(), actor) >= 0)
+        return;
+
+    // Where the layer is on screen: its image is already in master pixels (spacing
+    // and origin, as for a file), and the actor turns it about its corner.
+    vtkNew<vtkTransform> transform;
+    if (auto *turn = actor->GetUserTransform())
+        transform->SetMatrix(turn->GetMatrix());
+    vc::Settings s;
+    QString note, problem;
+    auto layer = makePlacedContourLayer(data, transform, &s, &note, &problem);
+    if (!layer)
+        return;
+
+    ExternalContourLayer set;
+    set.label = this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
+    set.source = actor;
+    set.fromLayer = true;
+    set.layer = layer;
+    set.data = data;
+    set.note = note;
+    m_externalContourLayers.append(set);
+    refreshContourTargets();
+    // It was started from the box: stay on it, with the starting levels shown.
+    if (m_contourBlock) {
+        const int at = vc::targetOfKey(m_contourBlock->targets(), actor);
+        if (at >= 0)
+            m_contourBlock->setCurrentIndex(at);
+        showEditedContourSet();
+        if (m_contourPanel)
+            m_contourPanel->setProblem(problem);
     }
     if (m_contourSettingsBlock)
         claimToolSettings(u"Contours"_s, m_contourSettingsBlock);
@@ -510,31 +757,37 @@ void vtkWindowImage::applyExternalContours(const QString &label,
 void vtkWindowImage::overlayExternalContourData(const QString &label, vtkImageData *data)
 {
     if (!data || data->GetNumberOfPoints() == 0) return;
-    auto *ren = rendererOf(ui->vtk->renderWindow());
-    if (!ren) return;
 
     double range[2];
     data->GetScalarRange(range);
     if (range[1] <= range[0]) return;
 
-    // Eight levels between a tenth and nine tenths of the range, in green: the
-    // cube's current slice, which is on its own grid and so is not aligned.
+    // The cube's current slice, which is on its own grid and so is not aligned
+    // with this image. It starts from the usual levels (sigma of its own pixels
+    // or logarithmic), like any other set, and is edited in the same panel.
     vc::Settings s;
-    s.levelMode = vc::LevelMode::Count;
-    s.count = 8;
-    s.lower = range[0] + (range[1] - range[0]) * 0.1;
-    s.upper = range[0] + (range[1] - range[0]) * 0.9;
-    s.colourMode = vc::ColourMode::Single;
-    s.colour = u"#33ff66"_s;
-    auto layer = std::make_shared<ContourLayer>();
-    layer->attach(ren);
-    layer->setInputData(data);
-    layer->setPixelScale(1.0, contourArcsecPerPixel());
-    layer->setSettings(s);
-    layer->setVisible(true);
+    QString note, problem;
+    auto layer = makePlacedContourLayer(data, nullptr, &s, &note, &problem);
+    if (!layer)
+        return;
 
-    m_externalContourLayers.append({ label, layer, data, QString() });
+    ExternalContourLayer set;
+    set.label = label;
+    set.layer = layer;
+    set.data = data;
+    set.note = note;
+    m_externalContourLayers.append(set);
     refreshContourTargets();
+    // Its levels are here to be edited: stand on it, in the Parameters tab.
+    if (m_contourBlock) {
+        const int at = vc::targetOfKey(m_contourBlock->targets(), layer.get());
+        if (at >= 0)
+            m_contourBlock->setCurrentIndex(at);
+        if (m_contourPanel)
+            m_contourPanel->setProblem(problem);
+    }
+    if (m_contourSettingsBlock)
+        claimToolSettings(u"Contours"_s, m_contourSettingsBlock);
     statusBar()->showMessage(
             QStringLiteral("Contour overlay from cube: %1").arg(label), 3000);
     ui->vtk->renderWindow()->Render();

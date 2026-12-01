@@ -47,6 +47,7 @@
 #include <vtkMatrix4x4.h>
 #include <vtkVolumePicker.h>
 
+#include "app/DatasetRelease.h"
 #include <QApplication>
 #include <QScopeGuard>
 #include <QComboBox>
@@ -1795,13 +1796,19 @@ void vtkWindowCube::applyLassoMask(const QString &mode)
     const QList<ReplayStep> replay = record.replay;
     const QString replayCaveat = record.caveat;
 
-    auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(this);
+    auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(qApp);
     QPointer<vtkWindowCube> self(this);
-    QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, this,
-                     [self, watcher, mode, params, replay, replayCaveat]() {
+    QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, watcher,
+                     [self, watcher, mode, params, replay, replayCaveat, url, token, session]() {
                          const auto r = watcher->result();
                          watcher->deleteLater();
-                         if (!self) return;
+                         if (!self) {
+                             // The window closed while the export ran: the dataset the
+                             // backend registered for it has no owner (#683).
+                             visivo::closeDatasetInBackground(url, token, session,
+                                                              r.newDatasetId);
+                             return;
+                         }
                          self->statusBar()->clearMessage();
                          if (!r.valid) {
                              QMessageBox::warning(self, u"Kinematic Lasso"_s,
@@ -1815,10 +1822,15 @@ void vtkWindowCube::applyLassoMask(const QString &mode)
                          // analysis chain like a moment map or a PV diagram.
                          QVariantMap p = params;
                          p.insert(u"File"_s, r.workspaceFilename);
+                         const QString lassoProductId =
+                                 self->scopedProductId(u"lasso-"_s + r.newDatasetId);
+                         // The masked cube is a dataset of this session: it goes from the
+                         // backend when this product is removed (#683).
+                         self->holdProductDataset(lassoProductId, r.newDatasetId);
                          self->registerAnalysisProduct(
                                  u"lasso"_s, removed ? u"Lasso: removed cube"_s : u"Lasso: isolated cube"_s,
                                  p, /*window=*/nullptr,
-                                 self->scopedProductId(u"lasso-"_s + r.newDatasetId),
+                                 lassoProductId,
                                  /*renderer=*/QString(), /*revealProvenance=*/true,
                                  /*origin=*/{}, /*selectInSession=*/true,
                                  // The grow regenerates the selection from the seed and
