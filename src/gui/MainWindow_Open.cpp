@@ -26,6 +26,7 @@
 #include "LinewidthDialog.h"
 #include "ArepoExtractDialog.h"
 #include "PlutoCartesianDialog.h"
+#include "PlutoCompanionsDialog.h"
 #include "AmrUniformDialog.h"
 #include "ClusterProfileDialog.h"
 #include "app/ClusterProfile.h"
@@ -1786,7 +1787,18 @@ void MainWindow::dispatchOpenForPath(const QString &path)
                 u"Error: %1"_s.arg(health.error.isEmpty() ? u"No response"_s : health.error));
         return;
     }
-    const BackendClassifyResult verdict = client.classifyFile(path);
+    BackendClassifyResult verdict = client.classifyFile(path);
+    // A PLUTO output whose dbl.out, grid.out or definitions.h the backend did not
+    // find (#585): ask where they are. The backend keeps the choice for the run
+    // folder, so its next outputs reach the viewer without this question.
+    if (verdict.valid && verdict.plutoCompanions.present() && !verdict.plutoCompanions.complete) {
+        const auto chosen = PlutoCompanionsDialog::askAndClassify(client, path, verdict, this);
+        if (!chosen) {
+            noteOpenEnded(record, u"cancelled"_s);
+            return;
+        }
+        verdict = *chosen;
+    }
     if (visivo::classifierSaysNotFound(verdict.valid, verdict.error)) {
         // Missing, or outside the backend's data roots (it answers alike): no
         // viewer can open it, so the choice of one is not offered.
@@ -2118,6 +2130,12 @@ void MainWindow::openPlutoCartesianView()
         return;
     const QString path = browser.selectedFilePath();
     if (path.isEmpty())
+        return;
+
+    // Its grid.out may be elsewhere (#585): the same question as the open flow.
+    const BackendClassifyResult verdict = client.classifyFile(path);
+    if (verdict.valid && verdict.plutoCompanions.present() && !verdict.plutoCompanions.complete
+        && !PlutoCompanionsDialog::askAndClassify(client, path, verdict, this))
         return;
 
     auto *dialog = new PlutoCartesianDialog(path, backendUrl, backendToken, this);

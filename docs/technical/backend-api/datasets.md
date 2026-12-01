@@ -43,7 +43,35 @@ grid. Nothing is read beyond the text files when it opens: a 32 GB variable
 opens in milliseconds, with `recommended_load_mode: "preview_only"`. A 3-D run
 is a `cube`, a 2-D run an `image`. `fields` lists the output's variables whose
 files are present (a run copied one variable at a time offers only those);
-face-centred fields (`Bx1s` …) are not offered. The header it is read with:
+face-centred fields (`Bx1s` …) are not offered.
+
+*Companion files (issue #585).* `dbl.out` / `flt.out` and `grid.out` are looked
+for, nearest first, in the data folder, its parent and the folder above that;
+`definitions.h` (or a `pluto.ini` that sets a `UNIT_*`) there and in the data
+folder's sibling folders (`app/pluto_source.py`, `find_companion`). Every
+candidate passes the data-roots check. `/v1/datasets/open` and
+`/v1/files/classify` take an optional `pluto_companions: {out?, grid?,
+definitions?, forget?}` (paths on the backend; `""` forgets one; `forget` drops
+everything kept first). The files are checked (readable inside the data roots,
+parsing, and together describing the data file's size), then kept for the data
+folder in `.pluto-companions.json` next to the physical-units store
+(`VISIVO_PLUTO_COMPANIONS` overrides it), so every later open of that run, and
+every worker that resolves a variable reference, finds them. A refusal is
+`valid: false` with the file named, and nothing is kept. A data file that does
+not open for want of files is `kind: "pluto"`, `opener: "unsupported"` in
+`/v1/files/classify`, with `pluto_companions: {data, complete, reason, deduced,
+files: [{role, label, required, path, how, note}]}` (`how`: `found`, `saved`,
+`chosen`); `/v1/datasets/open` answers `valid: false` with the same reason.
+`POST /v1/simulations/pluto/companions` (`{path, choice?}`, `path` a data file,
+reference or Cartesian view) reports that status and, with `choice`, keeps it.
+
+*A single variable without `dbl.out`.* `<var>.NNNN.dbl|flt` opens with only its
+`grid.out`: `multiple_files` mode, the variable the name, the type the
+extension, the byte order the one the samples read plausibly in, the file size
+required to equal the grid's cells times the sample size (else 422-style
+refusal naming both sizes). The record is marked `deduced`: its time and step
+are not known, so `PLUTOTIM`/`PLUTOSTP` and `physical_units.time_code` are
+absent. `data.NNNN.*` needs its `.out`. The header it is read with:
 
 | Grid | Axes |
 |------|------|

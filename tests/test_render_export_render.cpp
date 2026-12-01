@@ -28,6 +28,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <algorithm>
+#include <vector>
+
 using namespace Qt::Literals::StringLiterals;
 using namespace visivo::renderexport;
 
@@ -94,6 +97,8 @@ private slots:
     void theWindowIsLeftAsItWas();
     void thePngKeepsItsAlphaOnDisk();
     void aPdfAndAnSvgHoldTheRenderAndVectorText();
+    void aFrameOfAnotherShapeShowsTheSameSceneNotAStretchedOne();
+    void aFrameLeavesTheCameraAndTheWindowAsTheyWere();
 };
 
 void TestRenderExportRender::aTransparentRenderIsTransparentAroundTheScene()
@@ -281,6 +286,92 @@ void TestRenderExportRender::aPdfAndAnSvgHoldTheRenderAndVectorText()
     QVERIFY(pdf.open(QIODevice::ReadOnly));
     QVERIFY(pdf.readAll().startsWith("%PDF"));
     QVERIFY(pdf.size() > 1000);
+}
+
+namespace {
+/// The sphere's extent in the image: rows and columns holding a red pixel.
+QSize redExtent(const QImage &image)
+{
+    int minX = image.width(), maxX = -1, minY = image.height(), maxY = -1;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x) {
+            const QRgb p = image.pixel(x, y);
+            if (qRed(p) > 200 && qGreen(p) < 60 && qBlue(p) < 60) {
+                minX = std::min(minX, x);
+                maxX = std::max(maxX, x);
+                minY = std::min(minY, y);
+                maxY = std::max(maxY, y);
+            }
+        }
+    return maxX < 0 ? QSize() : QSize(maxX - minX + 1, maxY - minY + 1);
+}
+} // namespace
+
+void TestRenderExportRender::aFrameOfAnotherShapeShowsTheSameSceneNotAStretchedOne()
+{
+    Scene s(1.0);
+    if (!s.ok)
+        QSKIP("No GL context for an offscreen render window here.");
+    QString error;
+    const QImage view = renderScene(s.window, s.renderer, QSize(200, 150), false, {}, &error);
+    QVERIFY2(!view.isNull(), qPrintable(error));
+    const QSize inView = redExtent(view);
+    QVERIFY(inView.isValid());
+
+    // 16:9 from the 4:3 window, larger than it: the window is not resized.
+    const QImage wide = renderFrame(s.window, s.renderer, QSize(640, 360), {}, &error);
+    QVERIFY2(!wide.isNull(), qPrintable(error));
+    QCOMPARE(wide.size(), QSize(640, 360));
+    QCOMPARE(QSize(s.window->GetSize()[0], s.window->GetSize()[1]), QSize(200, 150));
+    const QSize inWide = redExtent(wide);
+    QVERIFY(inWide.isValid());
+    // The scene's height keeps its share of the frame's height ...
+    const double viewShare = double(inView.height()) / 150.0;
+    const double wideShare = double(inWide.height()) / 360.0;
+    QVERIFY2(qAbs(viewShare - wideShare) < 0.04, qPrintable(QString::number(wideShare)));
+    // ... and the sphere stays round: width equals height, not the frame's stretch.
+    QVERIFY2(qAbs(inWide.width() - inWide.height()) <= 3,
+             qPrintable(u"%1 x %2"_s.arg(inWide.width()).arg(inWide.height())));
+
+    // Taller than the view as well.
+    const QImage tall = renderFrame(s.window, s.renderer, QSize(270, 480), {}, &error);
+    QVERIFY2(!tall.isNull(), qPrintable(error));
+    const QSize inTall = redExtent(tall);
+    QVERIFY(qAbs(inTall.width() - inTall.height()) <= 3);
+    // Its width keeps the share of the frame's width it had of the view's.
+    QVERIFY(qAbs(double(inTall.width()) / 270.0 - double(inView.width()) / 200.0) < 0.04);
+}
+
+void TestRenderExportRender::aFrameLeavesTheCameraAndTheWindowAsTheyWere()
+{
+    Scene s(1.0);
+    if (!s.ok)
+        QSKIP("No GL context for an offscreen render window here.");
+    vtkCamera *camera = s.renderer->GetActiveCamera();
+    const double angle = camera->GetViewAngle();
+    double position[3];
+    camera->GetPosition(position);
+    std::vector<bool> calls;
+    QString error;
+    const QImage frame = renderFrame(
+            s.window, s.renderer, QSize(320, 180),
+            [&](bool on) {
+                calls.push_back(on);
+                if (on)
+                    camera->Azimuth(90.0);   // the movie's own pose, put back by the caller
+                else
+                    camera->Azimuth(-90.0);
+            },
+            &error);
+    QVERIFY2(!frame.isNull(), qPrintable(error));
+    QCOMPARE(int(calls.size()), 2);
+    QVERIFY(calls[0] && !calls[1]);
+    QCOMPARE(camera->GetViewAngle(), angle);
+    double after[3];
+    camera->GetPosition(after);
+    for (int i = 0; i < 3; ++i)
+        QVERIFY(qAbs(after[i] - position[i]) < 1e-9);
+    QVERIFY(renderFrame(nullptr, s.renderer, QSize(10, 10), {}, &error).isNull());
 }
 
 QTEST_MAIN(TestRenderExportRender)

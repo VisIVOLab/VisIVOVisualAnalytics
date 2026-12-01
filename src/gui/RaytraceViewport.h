@@ -60,6 +60,17 @@ public:
         /// A column that tells particle types apart (empty: none): where the
         /// view offers to show the gas only when stars swamp the light.
         QString typeColumn;
+        /// False: the backend draws every frame and no GPU view is made (the
+        /// components view, issue #394, whose layers are composed there).
+        bool gpu = true;
+        /// For such a view: the request of a frame, without camera and size.
+        /// @p settled: the view has stopped; false while it still moves, when a
+        /// draft is wanted and every move asks for a frame. Overrides
+        /// ``request`` for the frames drawn on screen.
+        std::function<QJsonObject(bool settled)> previewRequest;
+        /// Whether the picture has nothing to draw (no layer left): the view
+        /// then shows that and drops any frame still on its way.
+        std::function<bool()> previewEmpty;
     };
 
     explicit RaytraceViewport(Source source, QWidget *parent = nullptr);
@@ -104,6 +115,10 @@ signals:
     void cameraChanged(const QJsonObject &camera);
     /// "Show gas only": the window adds the filter ``field = value``.
     void typeFilterRequested(const QString &field, const QString &value);
+    /// A frame of a view that has a previewRequest arrived: the brightness
+    /// windows the backend used (X-Visivo-Layer-Windows, JSON) and the time it
+    /// took (X-Visivo-Render-Ms, -1 when not told).
+    void previewFrame(const QByteArray &windows, qint64 renderMs);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -126,10 +141,10 @@ private:
     void showLightReport(const visivo::ParticleLightReport &report);
     void placeLightNote();
     void redraw(bool settle);
-    void showImage(const QImage &image);
+    void showImage(const QImage &image, bool newFrame = true);
     void showGl();
     /// No GPU view: a frame of the backend's (/v1/particle_render/preview).
-    void fallbackFrame();
+    void fallbackFrame(bool settled = true);
     /// The backend's last frame, with the overlay drawn over it.
     void showFallback();
     bool takeGrid(QNetworkReply *reply);
@@ -179,6 +194,9 @@ private:
     QImage m_shown;
     QPointer<QNetworkReply> m_fallbackReply;
     bool m_fallbackPending{ false };
+    bool m_fallbackPendingSettled{ true };   ///< the frame waiting is of a view at rest
+    quint64 m_fallbackGeneration{ 0 };   ///< bumped when the picture is emptied: older frames are dropped
+    bool m_fallbackWhole{ false };           ///< the frame in flight draws every particle
     std::vector<QVector3D> m_gridLut;
     std::pair<double, double> m_gridRange{ 0.0, 1.0 };
     bool m_gridLog{ false };

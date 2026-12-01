@@ -165,7 +165,8 @@ LinkedCameraSync::Pose vtkWindowCube::cubeCameraPose() const
 
 void vtkWindowCube::onCubeCameraFrame()
 {
-    if (!this->m_linkViews)
+    // A movie frame is drawn with the movie's camera: not the user's move.
+    if (!this->m_linkViews || this->m_movieFrameActive)
         return;
     if (!this->m_linkCameraTracker.frame(this->cubeCameraPose(), this->m_applyingLinkedUpdate))
         return;

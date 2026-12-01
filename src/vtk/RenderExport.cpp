@@ -1,5 +1,7 @@
 #include "RenderExport.h"
+#include "gui/MoviePlan.h"
 #include <vector>
+#include <vtkCamera.h>
 #include <vtkRendererCollection.h>
 
 #include <vtkCubeAxesActor.h>
@@ -187,6 +189,56 @@ QImage renderScene(vtkRenderWindow *window, vtkRenderer *renderer, const QSize &
     if (transparent)
         return scaled.convertToFormat(QImage::Format_ARGB32);
     return scaled.convertToFormat(QImage::Format_RGB32);
+}
+
+QImage renderFrame(vtkRenderWindow *window, vtkRenderer *renderer, const QSize &out,
+                   const std::function<void(bool)> &prepare, QString *error)
+{
+    if (!window || !renderer) {
+        if (error)
+            *error = u"There is no view to record."_s;
+        return QImage();
+    }
+    const int *winSize = window->GetSize();
+    const movie::Fit fit = movie::coverFit(QSize(winSize[0], winSize[1]), out);
+    if (fit.tiles == 0) {
+        if (error)
+            *error = u"The view has no size yet."_s;
+        return QImage();
+    }
+    // The field widened for the frame's shape, put back with the pose.
+    vtkCamera *camera = nullptr;
+    double angle = 0.0, scale = 0.0;
+    const auto wrapped = [&](bool on) {
+        if (on) {
+            if (prepare)
+                prepare(true);
+            camera = renderer->GetActiveCamera();
+            angle = camera->GetViewAngle();
+            scale = camera->GetParallelScale();
+            if (camera->GetParallelProjection())
+                camera->SetParallelScale(scale * fit.fieldScale);
+            else
+                camera->SetViewAngle(movie::widenedViewAngle(angle, fit.fieldScale));
+        } else {
+            if (camera) {
+                camera->SetViewAngle(angle);
+                camera->SetParallelScale(scale);
+            }
+            if (prepare)
+                prepare(false);
+        }
+    };
+    // `rendered` is a whole number of window-sized tiles: read back as it is.
+    const QImage tiled = renderScene(window, renderer, fit.rendered, false, wrapped, error);
+    if (tiled.isNull())
+        return QImage();
+    const QImage cropped =
+            (fit.crop == QRect(QPoint(0, 0), tiled.size())) ? tiled : tiled.copy(fit.crop);
+    const QImage frame = (cropped.size() == out)
+            ? cropped
+            : cropped.scaled(out, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    return frame.convertToFormat(QImage::Format_RGB32);
 }
 
 namespace {

@@ -545,6 +545,9 @@ set(PROJECT_SOURCES
         src/gui/VolumeRaytracePanel.h
         src/gui/RaytraceViewport.cpp
         src/gui/RaytraceViewport.h
+        src/gui/ParticleLayersPanel.cpp
+        src/gui/ParticleLayersPanel.h
+        src/app/ParticleLayers.h
         src/gui/ColourBarTicks.h
         src/gui/VolumeColorbar.cpp
         src/gui/IsoLegend.cpp
@@ -554,6 +557,13 @@ set(PROJECT_SOURCES
         src/gui/IsoLevelsDialog.h
         src/gui/VolumeColorbar.h
         src/gui/RenderExportPlan.h
+        src/gui/MoviePlan.h
+        src/gui/MovieEncoder.cpp
+        src/gui/MovieEncoder.h
+        src/gui/MovieExporter.cpp
+        src/gui/MovieExporter.h
+        src/gui/MovieSizeChooser.cpp
+        src/gui/MovieSizeChooser.h
         src/gui/SaveViewDialog.cpp
         src/gui/SaveViewDialog.h
         src/gui/PublicationFigureDialog.cpp
@@ -589,6 +599,8 @@ set(PROJECT_SOURCES
         src/gui/Catalogue3DTableModel.h
         src/gui/SimulationDiagnosticsDialog.cpp
         src/gui/SimulationDiagnosticsDialog.h
+        src/gui/ObjectPropertiesDialog.cpp
+        src/gui/ObjectPropertiesDialog.h
         src/gui/DecompressBeforeOpen.cpp
         src/gui/DecompressBeforeOpen.h
         src/gui/DiagnosticsWindow.cpp
@@ -656,6 +668,9 @@ set(PROJECT_SOURCES
         src/gui/NoiseRegionDialog.h
         src/gui/RegionPropertiesDialog.cpp
         src/gui/RegionPropertiesDialog.h
+        src/gui/RegionStyleEditor.cpp
+        src/gui/RegionStyleEditor.h
+        src/gui/RegionStyleDefaults.h
         src/gui/RegionFlux.h
         src/gui/RegionFluxUi.h
         src/gui/RegionModel.h
@@ -691,6 +706,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCatalogue3D_Scene.cpp
         src/gui/vtkWindowCatalogue3D_SplatWidth.cpp
         src/gui/vtkWindowCatalogue3D_Remote.cpp
+        src/gui/vtkWindowCatalogue3D_Components.cpp
         src/gui/vtkWindowCatalogue3D_Interaction.cpp
         src/gui/vtkWindowCatalogue3D_Compare.cpp
         src/gui/vtkWindowCatalogue3D_Smooth.cpp
@@ -750,6 +766,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Catalogue.cpp
         src/gui/ArepoExtractDialog.cpp
         src/gui/PlutoCartesianDialog.cpp
+        src/gui/PlutoCompanionsDialog.cpp
         src/gui/AmrUniformDialog.cpp
         src/gui/ParticleSmoothDialog.cpp
         src/gui/SnapshotCropDialog.cpp
@@ -770,6 +787,7 @@ set(PROJECT_SOURCES
         src/gui/McutoutJobDialog.h
         src/gui/ArepoExtractDialog.h
         src/gui/PlutoCartesianDialog.h
+        src/gui/PlutoCompanionsDialog.h
         src/gui/AmrUniformDialog.h
         src/gui/ParticleSmoothDialog.h
         src/gui/SnapshotCropDialog.h
@@ -779,6 +797,7 @@ set(PROJECT_SOURCES
         src/gui/PhysicalUnitsControl.h
         src/app/SimulationVolume.h
         src/app/PlutoCartesianView.h
+        src/app/PlutoCompanions.h
         src/app/AmrView.h
         src/app/ParticleSmooth.h
         src/app/SnapshotState.h
@@ -805,6 +824,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Contours.cpp
         src/gui/ContourLayer.h
         src/gui/ContourSettings.h
+        src/gui/ContourSets.h
         src/gui/ContourSettingsPanel.cpp
         src/gui/ContourSettingsPanel.h
         src/gui/ContourExport.cpp
@@ -955,6 +975,8 @@ qt_add_resources(${PROJECT_NAME} rail_icons
         resources/icons/pane_2.svg
         resources/icons/pane_2_rows.svg
         resources/icons/pane_4.svg
+        resources/icons/arrow_up.svg
+        resources/icons/arrow_down.svg
         resources/icons/check.svg
         resources/icons/check_partial.svg
         resources/icons/rail_provenance.svg

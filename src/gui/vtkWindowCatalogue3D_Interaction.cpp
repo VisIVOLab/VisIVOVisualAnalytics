@@ -5,6 +5,7 @@
 #include "RemotePointView.h"
 #include "RemoteRenderWidget.h"
 #include "RaytraceViewport.h"
+#include "ObjectPropertiesDialog.h"
 #include "SimulationDiagnosticsDialog.h"
 #include "SubfindTargetFraming.h"
 #include "vtk/CubeAxesEdgeOn.h"
@@ -613,9 +614,8 @@ void vtkWindowCatalogue3D::resetCamera()
 
 void vtkWindowCatalogue3D::applyCameraPreset(double azimuth, double elevation)
 {
-    const bool raytraced = this->m_rtView && this->m_renderStack
-            && this->m_renderStack->currentWidget() == this->m_rtView;
-    if (raytraced) {
+    RaytraceViewport *const rayView = this->shownRayView();
+    if (rayView) {
         // The hidden VTK camera follows, but is not sent: its pose may be
         // older than the ray-traced one and would override the peers after
         // the preset below. The preset's cameraChanged reaches them.
@@ -626,7 +626,7 @@ void vtkWindowCatalogue3D::applyCameraPreset(double azimuth, double elevation)
             if (this->renderWindow)
                 this->renderWindow->Render();
         }
-        this->m_rtView->setCameraPreset(azimuth, elevation);
+        rayView->setCameraPreset(azimuth, elevation);
         return;
     }
     visivo::applyCameraPreset(this->renderer, azimuth, elevation);
@@ -781,11 +781,28 @@ void vtkWindowCatalogue3D::updateGeometryMode()
             this->geometryMode = GeometryMode::Raytraced;
         }
     }
-    // Ray-traced: the view is drawn on the GPU, the shapes stay as they were.
-    if (this->geometryMode != GeometryMode::Raytraced)
-        this->updateGlyphPipeline();
-    else
+    // Several components (#394), composed on the backend: the same rules, the two
+    // checks being exclusive (a toggle clears the other before it gets here).
+    if (this->m_componentsCheck && this->m_componentsCheck->isChecked()
+        && this->geometryMode != GeometryMode::Raytraced) {
+        if (!this->componentsAvailable()) {
+            const QSignalBlocker block(this->m_componentsCheck);
+            this->m_componentsCheck->setChecked(false);
+            this->statusBar()->showMessage(
+                    u"Several components are drawn by the backend, from a snapshot that has "
+                    u"them and is open there."_s, 6000);
+        } else {
+            this->geometryMode = GeometryMode::Components;
+        }
+    }
+    // Ray-traced or components: the view is drawn by the GPU or the backend, the
+    // shapes stay as they were.
+    if (this->geometryMode == GeometryMode::Raytraced)
         this->dropCustomCosmologyForServerView(u"The ray-traced view"_s);
+    else if (this->geometryMode == GeometryMode::Components)
+        this->dropCustomCosmologyForServerView(u"The components view"_s);
+    else
+        this->updateGlyphPipeline();
     // Points and splats are all one size, the slider's: no size column, and
     // the slider called what it sets. By the shape chosen, ray-traced or not:
     // while it is, these rows are only disabled (enablePointOnlyControls).
@@ -797,6 +814,10 @@ void vtkWindowCatalogue3D::updateGeometryMode()
             label->setText(points ? u"Point size"_s : splats ? u"Splat size"_s : u"Scale"_s);
     }
     this->setRaytraced(this->geometryMode == GeometryMode::Raytraced);
+    this->setComponentsView(this->geometryMode == GeometryMode::Components);
+    // The rows that set the shapes do nothing in either backend-drawn view.
+    this->enablePointOnlyControls(this->geometryMode != GeometryMode::Raytraced
+                                  && this->geometryMode != GeometryMode::Components);
     // The splats' width choice shows for splats only (and may be asked of the
     // backend now), and the colour bar says what the shape is.
     this->updateSplatWidthControls();
@@ -1131,6 +1152,18 @@ void vtkWindowCatalogue3D::openObjectDialog(bool starFormation)
         QMessageBox::information(this, title, why);
         return;
     }
+    // The same object of the same table already has its window: raised, not opened twice.
+    const std::optional<visivo::profiles::CentreChoice> object = this->selectedSubfindObject();
+    for (SimulationDiagnosticsDialog *open :
+         gas->findChildren<SimulationDiagnosticsDialog *>(Qt::FindDirectChildrenOnly)) {
+        if (object && open->canShowObject(gas->remoteDatasetId, *object, starFormation)) {
+            open->show();
+            open->raise();
+            open->activateWindow();
+            open->showObjectAgain(starFormation);
+            return;
+        }
+    }
     // The object of THIS window, not another SubFind window's selection.
     const QPointer<vtkWindowCatalogue3D> self(this);
     SimulationDiagnosticsDialog *dialog = gas->createDiagnosticsDialog(
@@ -1141,6 +1174,97 @@ void vtkWindowCatalogue3D::openObjectDialog(bool starFormation)
     dialog->raise();
     dialog->activateWindow();
     dialog->showObject(starFormation);
+}
+
+void vtkWindowCatalogue3D::openObjectProperties()
+{
+    const QString title = u"Object Properties"_s;
+    if (this->m_componentMetadata.value(u"catalogue_kind"_s).toString() != u"subfind"_s) {
+        QMessageBox::information(this, title,
+                                 u"This is for a SubFind or FoF catalogue: open one of a "
+                                 u"snapshot's groups or subhalos."_s);
+        return;
+    }
+    if (this->remoteDatasetId.isEmpty()) {
+        QMessageBox::information(this, title, u"The catalogue needs to be open on the backend."_s);
+        return;
+    }
+    if (this->m_objectProperties) {
+        this->m_objectProperties->show();
+        this->m_objectProperties->raise();
+        this->m_objectProperties->activateWindow();
+        return;
+    }
+    // The snapshot's particles come from the gas window of the same snapshot (as for the
+    // profiles of an object): it names the files, and its table and the other types' tables
+    // are used when they are open, else the backend opens them for the run.
+    QString why;
+    vtkWindowCatalogue3D *gas = this->gasWindowOfSnapshot(&why);
+    if (!gas) {
+        QMessageBox::information(this, title, why);
+        return;
+    }
+    ObjectPropertiesDialog::Source source;
+    source.backendUrl = this->backendUrl;
+    source.backendToken = this->backendToken;
+    source.sessionId = this->remoteSessionId;
+    source.catalogueDatasetId = this->remoteDatasetId;
+    source.catalogueName = this->shownName();
+    source.cataloguePath = visivo::datasetFilePath(this->filepath);
+    source.objectKind = this->m_componentMetadata.value(u"object_kind"_s).toString();
+    source.snapshotReference = gas->filepath;
+    source.snapshot = gas->m_snapshotMetadata;
+    const QPointer<vtkWindowCatalogue3D> gasWindow(gas);
+    auto *dialog = new ObjectPropertiesDialog(
+            source,
+            [gasWindow](int type) {
+                return gasWindow ? gasWindow->openParticleDatasetInSession(type) : QString();
+            },
+            this);
+    this->m_objectProperties = dialog;
+    const QPointer<vtkWindowCatalogue3D> self(this);
+    // A row or a point picked in the dialog selects the object here, and frames it when the
+    // dialog says so (a double-click, a point) ...
+    QObject::connect(dialog, &ObjectPropertiesDialog::objectActivated, this,
+                     [self](qint64 row, bool frame) {
+                         if (self)
+                             self->selectCatalogueRow(row, frame);
+                     });
+    // ... and what is selected here is marked in the dialog.
+    QObject::connect(this, &vtkWindowCatalogue3D::sourceSelectionChanged, dialog,
+                     [self, dialog](int idx) {
+                         if (!self || idx < 0 || idx >= static_cast<int>(self->entries.size()))
+                             dialog->setSelectedObject(-1);
+                         else
+                             dialog->setSelectedObject(
+                                     self->entries[static_cast<std::size_t>(idx)].sourceRow);
+                     });
+    if (this->selectedIndex >= 0 && this->selectedIndex < static_cast<int>(this->entries.size()))
+        dialog->setSelectedObject(
+                this->entries[static_cast<std::size_t>(this->selectedIndex)].sourceRow);
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+}
+
+bool vtkWindowCatalogue3D::selectCatalogueRow(qint64 sourceRow, bool frame)
+{
+    CatalogueSelection::Key key;
+    key.sourceRow = sourceRow;
+    const int idx = CatalogueSelection::indexOf(this->entries, this->schema, key);
+    if (idx < 0) {
+        this->showSelectionStatus(
+                u"Object %1 is not among the rows loaded in this window (filtered out, or not "
+                u"loaded yet)."_s.arg(sourceRow));
+        return false;
+    }
+    if (idx != this->selectedIndex)
+        this->setSelectedSource(idx);
+    // As a double-click on a row of the window's own table: centred on the source, and by its
+    // radius when it has one (a FoF catalogue has none: the view keeps its distance).
+    if (frame)
+        this->centerOnSource(idx);
+    return true;
 }
 
 std::optional<visivo::crop::Object> vtkWindowCatalogue3D::subfindObjectInSession() const
@@ -1220,8 +1344,8 @@ void vtkWindowCatalogue3D::frameSourceWithCamera(const CatalogueSelection::Key &
         };
         visivo::framing::reportFraming(outputs, name, radiusField, definition, radius);
     };
-    const bool raytraced = this->m_rtView && this->m_renderStack
-            && this->m_renderStack->currentWidget() == this->m_rtView;
+    RaytraceViewport *const rayView = this->shownRayView();
+    const bool raytraced = rayView != nullptr;
     const bool remote = !raytraced && this->m_remoteView && this->m_remoteWidget
             && this->m_renderStack
             && this->m_renderStack->currentWidget() == this->m_remoteWidget;
@@ -1251,8 +1375,8 @@ void vtkWindowCatalogue3D::frameSourceWithCamera(const CatalogueSelection::Key &
             this->renderWindow->Render();
     }
     if (raytraced) {
-        this->m_rtView->setCamera(framedJson);
-        this->m_rtView->refresh();
+        rayView->setCamera(framedJson);
+        rayView->refresh();
         this->broadcastComparisonRaytraceCamera(framedJson);
     } else {
         if (remote) {

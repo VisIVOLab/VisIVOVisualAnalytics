@@ -10,6 +10,7 @@
 #include "InspectorPanel.h"
 #include "PaneGrid.h"
 #include "PaneToolbar.h"
+#include "ParticleLayersPanel.h"
 #include "WorkspaceChrome.h"
 #include "app/ProductRegistry.h"
 #include "app/DatasetName.h"
@@ -20,6 +21,7 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QLabel>
@@ -61,6 +63,11 @@ QString quantityText(const QComboBox *combo)
 } // namespace
 
 vtkWindowCatalogue3D *vtkWindowCatalogue3D::paneHostOrSelf()
+{
+    return this->m_paneHost ? this->m_paneHost.data() : this;
+}
+
+const vtkWindowCatalogue3D *vtkWindowCatalogue3D::paneHostOrSelf() const
 {
     return this->m_paneHost ? this->m_paneHost.data() : this;
 }
@@ -144,6 +151,29 @@ void vtkWindowCatalogue3D::ensurePaneGrid()
             u"Compare quantities"_s,
             u"Density, temperature and sound speed of this gas in three linked panes."_s,
             [this]() { this->openCompareQuantitiesPreset(); });
+    // The same panes as the maps of one object: surface density, mass-weighted temperature
+    // and entropy on one framing (#393).
+    this->m_paneObjectMapsButton = toolbar->addActionButton(
+            u"Object maps"_s,
+            u"Density, temperature and entropy of this gas as projected maps of one object, "
+            u"in three linked panes."_s,
+            [this]() { this->openObjectMapsPreset(); });
+    // The box the maps cover when the catalogue states no radius for the object, physical kpc.
+    this->m_objectMapsBoxSpin = new QDoubleSpinBox(toolbar);
+    this->m_objectMapsBoxSpin->setRange(1.0, 1.0e6);
+    this->m_objectMapsBoxSpin->setDecimals(0);
+    this->m_objectMapsBoxSpin->setSingleStep(100.0);
+    this->m_objectMapsBoxSpin->setValue(visivo::particlepanes::kDefaultObjectBoxKpc);
+    this->m_objectMapsBoxSpin->setSuffix(u" kpc"_s);
+    this->m_objectMapsBoxSpin->setPrefix(u"box "_s);
+    this->m_objectMapsBoxSpin->setFixedWidth(104);
+    this->m_objectMapsBoxSpin->setStyleSheet(u"QDoubleSpinBox{font-size:10px;}"_s);
+    this->m_objectMapsBoxSpin->setToolTip(
+            u"Object maps: the side of the box the maps cover, in physical kpc, for an object "
+            u"whose catalogue has no radius (a legacy FoF group lists only a centre of mass). "
+            u"A SubFind object is framed by its own R200, R500 or half-mass radius instead. "
+            u"Applied the next time Object maps runs."_s);
+    toolbar->addActionWidget(this->m_objectMapsBoxSpin);
     toolbar->setLinkAvailable(false, false);   // one pane: nothing to link
 
     auto *splitter = new QSplitter(Qt::Horizontal, this->m_paneRoot);
@@ -553,6 +583,8 @@ void vtkWindowCatalogue3D::refreshPaneHeaders()
         // The mode the pane is drawn in, not the shape kept for when ray-traced light is off.
         if (w->geometryMode == GeometryMode::Raytraced)
             shape << u"ray-traced"_s;
+        else if (w->geometryMode == GeometryMode::Components)
+            shape << u"components"_s;
         else if (w->comboGeometry)
             shape << w->comboGeometry->currentText().toLower();
         if (w->drawnOnBackend())
@@ -693,6 +725,23 @@ void vtkWindowCatalogue3D::refreshPaneProducts()
     registry.registerProduct(component);
     QStringList ids{ component.productId };
 
+    // The layers of the components view (#394), front first as the panel lists them: a
+    // row each; activating one selects it in the panel, removing one takes it out.
+    if (this->m_layersPanel && this->geometryMode == GeometryMode::Components) {
+        const auto &layers = this->m_layersPanel->layers().layers;
+        for (int i = static_cast<int>(layers.size()) - 1; i >= 0; --i) {
+            const auto &layer = layers[i];
+            AnalysisProduct p = base();
+            p.productId = this->layerProductId(layer.reference);
+            p.kind = u"layer"_s;
+            p.renderer = u"particles"_s;   // activating the row selects it in the panel
+            p.label = layer.visible ? layer.name : u"%1 (hidden)"_s.arg(layer.name);
+            p.params.insert(u"component"_s, layer.reference);
+            registry.registerProduct(p);
+            ids << p.productId;
+        }
+    }
+
     // One row per pane: the quantity it shows. A pane the tree row is activated for comes
     // to the front; the number badge on the row says which pane it is.
     QHash<QString, QList<int>> assignments;
@@ -758,6 +807,8 @@ QString vtkWindowCatalogue3D::paneRemovalRefusal(const AnalysisProduct &product)
         return u"these are the particles of this window; close the window instead"_s;
     if (product.kind == u"subfind"_s)
         return u"the catalogue has its own window; close that window"_s;
+    if (product.kind == u"layer"_s)
+        return QString();   // taken out of the picture
     if (this->paneProductId(this) == product.productId)
         return u"it is this window's own pane; close the window instead"_s;
     return QString();
@@ -767,7 +818,12 @@ void vtkWindowCatalogue3D::removePaneProducts(const QStringList &productIds)
 {
     // A quantity row is a pane: closing the pane hands its view back, shrinks the layout
     // and takes the row out of the registry (forgetPane > refreshPaneProducts).
-    for (const QString &id : productIds)
+    for (const QString &id : productIds) {
+        const QString layer = this->layerReferenceOfProduct(id);
+        if (!layer.isEmpty() && this->m_layersPanel) {
+            this->m_layersPanel->removeReference(layer);
+            continue;
+        }
         for (int i = 0; i < kSlots; ++i) {
             const vtkWindowCatalogue3D *w = this->m_paneWindows[i];
             if (w && w != this && this->paneProductId(w) == id) {
@@ -775,10 +831,18 @@ void vtkWindowCatalogue3D::removePaneProducts(const QStringList &productIds)
                 break;
             }
         }
+    }
 }
 
 void vtkWindowCatalogue3D::onSessionRowActivated(const QString &, const QString &productId)
 {
+    // A layer row: the layer is shown in the Components card.
+    const QString layer = this->layerReferenceOfProduct(productId);
+    if (!layer.isEmpty()) {
+        if (this->m_layersPanel)
+            this->m_layersPanel->selectReference(layer);
+        return;
+    }
     // A quantity row: its pane becomes the active one.
     for (int i = 0; i < kSlots; ++i) {
         const vtkWindowCatalogue3D *w = this->m_paneWindows[i];
@@ -946,7 +1010,8 @@ void vtkWindowCatalogue3D::scheduleRestorePanes()
     timer->start(500);
 }
 
-visivo::particlepanes::ComparePreset vtkWindowCatalogue3D::quantityPreset() const
+visivo::particlepanes::ComparePreset vtkWindowCatalogue3D::quantityPreset(
+        visivo::particlepanes::PresetKind kind) const
 {
     QList<visivo::particlepanes::QuantityChoice> choices;
     if (this->comboMapColor) {
@@ -956,11 +1021,12 @@ visivo::particlepanes::ComparePreset vtkWindowCatalogue3D::quantityPreset() cons
                                                            : QString() });
         }
     }
-    return visivo::particlepanes::comparePreset(choices);
+    return visivo::particlepanes::comparePreset(choices, kind);
 }
 
 void vtkWindowCatalogue3D::refreshComparePresetAction()
 {
+    using visivo::particlepanes::PresetKind;
     const bool table = this->m_pointTable && !this->remoteDatasetId.isEmpty();
     const visivo::particlepanes::ComparePreset preset = this->quantityPreset();
     const bool ok = table && preset.available();
@@ -977,18 +1043,47 @@ void vtkWindowCatalogue3D::refreshComparePresetAction()
         this->m_compareQuantitiesAction->setEnabled(ok);
         this->m_compareQuantitiesAction->setToolTip(tip);
     }
+    const visivo::particlepanes::ComparePreset maps = this->quantityPreset(PresetKind::ObjectMaps);
+    const bool mapsOk = table && maps.available();
+    const QString mapsTip = !table ? u"Needs a simulation table opened on the backend."_s
+                            : mapsOk ? u"Surface density, mass-weighted temperature and "
+                                       u"mass-weighted entropy of this gas as projected maps, in "
+                                       u"three linked panes on one framing and depth: centred on "
+                                       u"the SubFind object selected, else on the view. Save Maps "
+                                       u"in the ray-traced card writes them as FITS and a figure."_s
+                                     : maps.unavailableReason();
+    if (this->m_paneObjectMapsButton) {
+        this->m_paneObjectMapsButton->setEnabled(mapsOk);
+        this->m_paneObjectMapsButton->setToolTip(mapsTip);
+    }
+    if (this->m_objectMapsAction) {
+        this->m_objectMapsAction->setEnabled(mapsOk);
+        this->m_objectMapsAction->setToolTip(mapsTip);
+    }
 }
 
 void vtkWindowCatalogue3D::openCompareQuantitiesPreset()
 {
+    this->runQuantityPreset(visivo::particlepanes::PresetKind::Quantities);
+}
+
+void vtkWindowCatalogue3D::openObjectMapsPreset()
+{
+    this->runQuantityPreset(visivo::particlepanes::PresetKind::ObjectMaps);
+}
+
+void vtkWindowCatalogue3D::runQuantityPreset(visivo::particlepanes::PresetKind kind)
+{
     // From a pane's own menu: the window whose grid it sits in runs the preset.
     if (this->m_paneHost) {
-        this->m_paneHost->openCompareQuantitiesPreset();
+        this->m_paneHost->runQuantityPreset(kind);
         return;
     }
     if (!this->m_pointTable || this->remoteDatasetId.isEmpty())
         return;
-    const visivo::particlepanes::ComparePreset preset = this->quantityPreset();
+    const QString name = kind == visivo::particlepanes::PresetKind::ObjectMaps
+            ? u"Object maps"_s : u"Compare quantities"_s;
+    const visivo::particlepanes::ComparePreset preset = this->quantityPreset(kind);
     if (!preset.available()) {
         this->statusBar()->showMessage(preset.unavailableReason(), 8000);
         return;
@@ -996,7 +1091,7 @@ void vtkWindowCatalogue3D::openCompareQuantitiesPreset()
     // A restore of the last comparison is still building panes: not on top of it.
     if (this->m_restoringPanes) {
         this->statusBar()->showMessage(
-                u"A comparison is being built: run Compare quantities when it is done."_s, 6000);
+                u"A comparison is being built: run %1 when it is done."_s.arg(name), 6000);
         return;
     }
     // The three columns, by the key of this window's list (a pane has the same list).
@@ -1015,8 +1110,8 @@ void vtkWindowCatalogue3D::openCompareQuantitiesPreset()
         if (!visivo::particlepanes::canAddPanes(this->m_paneCount, this->paneStacked(), taken,
                                                 3 - live)) {
             this->statusBar()->showMessage(
-                    u"Compare quantities needs room for three panes: close one (its header menu) "
-                    u"or dock a popped-out pane first."_s,
+                    u"%1 needs room for three panes: close one (its header menu) "
+                    u"or dock a popped-out pane first."_s.arg(name),
                     8000);
             return;
         }
@@ -1024,8 +1119,8 @@ void vtkWindowCatalogue3D::openCompareQuantitiesPreset()
         if (this->filterBusy || this->m_sceneBuilding || source->filterBusy
             || source->m_sceneBuilding || source->m_loadingMore) {
             this->statusBar()->showMessage(
-                    u"Wait for the current particle load to finish, then run Compare quantities "
-                    u"again."_s,
+                    u"Wait for the current particle load to finish, then run %1 again."_s
+                            .arg(name),
                     6000);
             return;
         }
@@ -1048,7 +1143,7 @@ void vtkWindowCatalogue3D::openCompareQuantitiesPreset()
         this->refreshPaneProducts();
         this->refreshPaneHeaders();
         this->statusBar()->showMessage(
-                u"Compare quantities stopped: wait for the load to finish and run it again."_s,
+                u"%1 stopped: wait for the load to finish and run it again."_s.arg(name),
                 8000);
         return;
     }
@@ -1094,11 +1189,15 @@ void vtkWindowCatalogue3D::openCompareQuantitiesPreset()
     this->setPaneCount(4);
     if (trio.size() == 3 && set == 3)
         this->statusBar()->showMessage(
-                u"Compare quantities: density, temperature and sound speed, linked."_s, 10000);
+                u"%1: density, temperature and %2, linked."_s.arg(
+                        name, visivo::particlepanes::ComparePreset::quantityLabel(2, kind)),
+                10000);
     this->m_restoringPanes = false;
     this->refreshPaneProducts();
     this->refreshPaneHeaders();
     this->savePaneSession();
+    if (kind == visivo::particlepanes::PresetKind::ObjectMaps && trio.size() == 3 && set == 3)
+        this->configureObjectMaps(trio, reference);
 }
 
 void vtkWindowCatalogue3D::placeRestoredPanes(const QList<QPointer<vtkWindowCatalogue3D>> &panes,

@@ -330,6 +330,15 @@ void vtkWindowCatalogue3D::buildControlPages()
                 u"drawn on this machine's GPU: a 3-D render or a projected density map, its "
                 u"settings below. The shape is kept for when it is turned off."_s);
         reprLayout->addWidget(this->m_rtLightCheck);
+        // Several components of a snapshot in one picture (#394): shown when the
+        // snapshot has them, once it is open.
+        this->m_componentsCheck = new QCheckBox(u"Several components"_s, reprCard);
+        this->m_componentsCheck->setToolTip(
+                u"The snapshot's particle types (gas, dark matter, stars, black holes) in one "
+                u"picture, each with its own colour map, brightness and visibility. Composed "
+                u"on the backend; the shape is kept for when it is turned off."_s);
+        this->m_componentsCheck->hide();
+        reprLayout->addWidget(this->m_componentsCheck);
         reprLayout->addWidget(ui->chkLabels);
         reprLayout->addWidget(ui->chkMorphColors);
         pageLayout->addWidget(reprCard);

@@ -1,5 +1,6 @@
 #include "vtkWindowCube.h"
 #include "WindowCloseShortcut.h"
+#include "MovieExporter.h"
 
 #include "FilterFitsDialog.h"
 #include "FitsHeaderEditorDialog.h"
@@ -3533,6 +3534,11 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
 
 vtkWindowCube::~vtkWindowCube()
 {
+    // Its end message would reach a window already half destroyed.
+    this->m_movieTeardown = true;
+    if (this->m_movieExporter)
+        this->m_movieExporter->disconnect(this);
+    this->cancelMovieExport();
     // Its hooks reach into the region list, a member that goes before the
     // children are deleted.
     delete this->m_regionSession;
@@ -4633,6 +4639,7 @@ void vtkWindowCube::closeEvent(QCloseEvent *event)
     // VTK widgets, so we don't try to update destroyed objects on the way out.
     this->sliceAnimationTimer.stop();
     this->remove3dPickObserver();
+    this->cancelMovieExport();   // its frames are drawn by the widgets about to go
 
     // Capture a thumbnail of the last view BEFORE the cube renderer is torn
     // down — the Data Hub's recents list shows it next to this dataset.
@@ -11100,6 +11107,8 @@ void vtkWindowCube::refitSliceCamera()
 
 void vtkWindowCube::onSliceCameraFrame()
 {
+    if (this->m_movieFrameActive)
+        return;   // a movie frame draws the slice at the movie's shape: not the user's move
     // Issue #358: the slice used to send its camera from the interactor's InteractionEvent /
     // EndInteractionEvent, which only mouse gestures raise; Shift+R reset the slice and left the
     // linked views behind. The pose is tracked even while unlinked, so it is never stale when

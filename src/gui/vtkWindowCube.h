@@ -45,6 +45,7 @@ class NoiseController;
 class PvController;
 class PaneToolbar;
 class RaytraceOutput;
+namespace visivo { class MovieExporter; }
 class RaytraceViewport;
 class VolumeRaytracePanel;
 class AngularPowerSettings;
@@ -2525,6 +2526,11 @@ protected:
     bool regionEditingAllowed(vtkRenderWindow *win) const;
     void showRegionContextMenu(int id);
     void openRegionProperties(int id = -1);
+    /// The Region Properties dialog, made when first asked for.
+    RegionPropertiesDialog *ensureRegionPropertiesDialog();
+    /// The style of these regions together (#583): the Properties dialog in its
+    /// multi-selection form; one region opens its ordinary Properties.
+    void openRegionStyles(const std::vector<int> &ids);
     /// Whether a region drag is running; one whose release was lost is ended.
     bool regionDragRunning();
     void deleteSelectedRegion();
@@ -2782,11 +2788,29 @@ protected:
     /// Remove the kinematic-model overlay actor and hide the panel.
     void clearKinematicModelOverlay();
 
-    // Movie export (F3): capture an animation (channel scan or camera orbit) to
-    // an MP4 via ffmpeg, or a PNG frame sequence when ffmpeg is unavailable.
-    bool m_exportMovieInProgress{ false };
-    /// Prompt for movie options and run the capture/encode (vtkWindowCube_Movie.cpp).
+    // Movie export (F3, #54): record an animation (channel scan or camera orbit) at a
+    // size chosen apart from the window, without holding the viewer up: an MP4 via
+    // ffmpeg, or a PNG frame sequence when ffmpeg is unavailable.
+    QPointer<visivo::MovieExporter> m_movieExporter;
+    QPointer<QProgressDialog> m_movieProgress;
+    /// Set while a movie frame is drawn: the camera is the movie's, not the user's,
+    /// so the frame is no move for the refinement or for linked windows to follow.
+    bool m_movieFrameActive{ false };
+    /// Set when the destructor starts: the movie's end callbacks leave the window alone.
+    bool m_movieTeardown{ false };
+    /// The slice's camera before a channel scan (each channel refits it), put back
+    /// when the channel the user was on is shown again.
+    std::optional<LinkedCameraSync::Pose> m_movieSliceCamera;
+    bool m_movieSliceCameraArmed{ false };
+    int m_movieSliceCameraIndex{ -1 };   ///< the reload the second restore belongs to
+    /// The slice camera set to `pose` and drawn, as a refit in code (not a move to send).
+    void applySliceCameraPose(const LinkedCameraSync::Pose &pose);
+    /// True while a movie is being exported.
+    bool movieRunning() const;
+    /// Prompt for movie options and start the export (vtkWindowCube_Movie.cpp).
     void showExportMovieDialog();
+    /// Stop a movie being exported, if any (the window closes).
+    void cancelMovieExport();
     /// Save the 3-D view as an image: PNG (size, transparent background), PDF or SVG
     /// (vectors for the axes, colour bar and title over the render). vtkWindowCube_Movie.cpp.
     void saveViewAs3d();
@@ -3612,6 +3636,11 @@ protected:
     /// Ask the backend again for everything shown in the units now in force
     /// (preview, slices): the values the data routes return change with them.
     void reloadForDisplayUnits();
+    /// What the 3-D view holds in the units shown before the switch (its threshold,
+    /// the span it is drawn over, the Min..Max of the colour bar) becomes the same
+    /// values in the new ones, so the bar and the threshold follow the switch at
+    /// once instead of waiting for the new preview.
+    void rescaleVolumeForDisplayUnits(double oldScale, double newScale);
     /// The launch of the preview fetch, as the constructor starts it.
     void startRemotePreviewLoad();
 

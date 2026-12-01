@@ -171,6 +171,27 @@ inline qint64 voxelBudget(int millions)
     return static_cast<qint64>(std::max(1, millions)) * 1000000;
 }
 
+/// The levels a mesh holds, as the dialog names them: "7–13" for a run of
+/// consecutive levels, else the list ("7, 9, 13"); empty for none. These are the
+/// levels of the leaf cells (the plan's), not what the run was allowed to refine
+/// to (levelmax), which is often deeper.
+inline QString levelsText(const QVector<int> &levels)
+{
+    if (levels.isEmpty())
+        return {};
+    QVector<int> sorted = levels;
+    std::sort(sorted.begin(), sorted.end());
+    sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+    if (sorted.size() == 1)
+        return QString::number(sorted.first());
+    if (sorted.last() - sorted.first() + 1 == sorted.size())
+        return QStringLiteral("%1–%2").arg(sorted.first()).arg(sorted.last());
+    QStringList parts;
+    for (int level : sorted)
+        parts.append(QString::number(level));
+    return parts.join(QStringLiteral(", "));
+}
+
 /// The plan as a short rich-text summary for the dialog.
 inline QString summary(const Plan &plan)
 {
@@ -193,6 +214,8 @@ inline QString summary(const Plan &plan)
                                 visivo::formatBytes(plan.bytes),
                                 visivo::formatBytes(plan.peakMemoryBytes),
                                 boxes.join(QStringLiteral(", ")), plan.lengthUnit);
+    if (!plan.levels.isEmpty())
+        text += QStringLiteral("<br><b>Levels in the mesh:</b> %1").arg(levelsText(plan.levels));
     text += QStringLiteral("<br><b>Finest level that fits the limit:</b> %1")
                     .arg(plan.maxLevelWithinLimit);
     if (plan.finestLevelInRegion >= 0)

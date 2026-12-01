@@ -24,6 +24,7 @@
 #include "TestVolumeSeries.h"
 #include "TestDisplayFixes.h"
 #include "TestPlutoCartesianView.h"
+#include "TestPlutoCompanions.h"
 #include "TestAmrView.h"
 #include "TestCubeLodGeometry.h"
 #include "TestCubeLodPlan.h"
@@ -58,6 +59,7 @@
 #include "TestRenderSessionCalls.h"
 #include "TestRegionFullRes.h"
 #include "TestContourSettings.h"
+#include "TestContourSets.h"
 #include "TestLiveRegionSpectra.h"
 #include "TestDatasetName.h"
 #include "TestVbtByteOrder.h"
@@ -106,6 +108,8 @@
 #include "TestCubeAxesEdgeOn.h"
 #include "TestParticleFrame.h"
 #include "TestRenderExportPlan.h"
+#include "TestMoviePlan.h"
+#include "TestMovieExporter.h"
 #include "TestProductRecipe.h"
 #include "TestSessionRemoval.h"
 #include "TestLassoReplay.h"
@@ -116,6 +120,7 @@
 #include "TestSourceTable.h"
 #include "TestBackendTaskFollow.h"
 #include "TestParticleLightReport.h"
+#include "TestParticleLayers.h"
 #include "TestDiagnosticsTask.h"
 #include "TestParticleProfiles.h"
 #include "TestParticleSmooth.h"
@@ -156,6 +161,7 @@ int main(int argc, char *argv[])
     { TestVolumeSeries t; status |= QTest::qExec(&t, argc, argv); }
     { TestDisplayFixes t; status |= QTest::qExec(&t, argc, argv); }
     { TestPlutoCartesianView t; status |= QTest::qExec(&t, argc, argv); }
+    { TestPlutoCompanions t; status |= QTest::qExec(&t, argc, argv); }
     { TestAmrView t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeLodGeometry  t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeLodPlan      t; status |= QTest::qExec(&t, argc, argv); }
@@ -190,6 +196,7 @@ int main(int argc, char *argv[])
     { TestRenderSessionCalls t; status |= QTest::qExec(&t, argc, argv); }
     { TestRegionFullRes    t; status |= QTest::qExec(&t, argc, argv); }
     { TestContourSettings  t; status |= QTest::qExec(&t, argc, argv); }
+    { TestContourSets      t; status |= QTest::qExec(&t, argc, argv); }
     { TestLiveRegionSpectra t; status |= QTest::qExec(&t, argc, argv); }
     { TestDatasetName      t; status |= QTest::qExec(&t, argc, argv); }
     { TestVbtByteOrder     t; status |= QTest::qExec(&t, argc, argv); }
@@ -244,6 +251,7 @@ int main(int argc, char *argv[])
     { TestSourceTable      t; status |= QTest::qExec(&t, argc, argv); }
     { TestBackendTaskFollow t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleLightReport t; status |= QTest::qExec(&t, argc, argv); }
+    { TestParticleLayers t; status |= QTest::qExec(&t, argc, argv); }
     { TestDiagnosticsTask t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleProfiles t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleSmooth t; status |= QTest::qExec(&t, argc, argv); }
@@ -257,6 +265,8 @@ int main(int argc, char *argv[])
     { TestVelocityLodGeometry t; status |= QTest::qExec(&t, argc, argv); }
     { TestSolidSplats      t; status |= QTest::qExec(&t, argc, argv); }
     { TestRenderExportPlan t; status |= QTest::qExec(&t, argc, argv); }
+    { TestMoviePlan t; status |= QTest::qExec(&t, argc, argv); }
+    { TestMovieExporter t; status |= QTest::qExec(&t, argc, argv); }
     { TestRaytraceViewRules t; status |= QTest::qExec(&t, argc, argv); }
     return status;
 }

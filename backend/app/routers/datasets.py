@@ -187,9 +187,24 @@ async def open_dataset(
     pluto = None
     if vbt is None:
         pluto_base = field_data_file(request.path)
+        if request.pluto_companions is not None:
+            # The run's dbl.out / grid.out / definitions.h chosen elsewhere
+            # (issue #585): checked, kept for the run folder, then found by
+            # every reader from the reference alone.
+            from ..pluto_source import looks_pluto, remember_companions  # noqa: PLC0415
+            choice = request.pluto_companions
+            if looks_pluto(pluto_base):
+                try:
+                    await asyncio.to_thread(
+                        remember_companions, str(_normalize_path(pluto_base)),
+                        choice.model_dump(exclude={"forget"}), choice.forget,
+                        _within_data_roots, f"session {session.session_id[:8]}")
+                except (ValueError, PermissionError, OSError) as exc:
+                    return OpenDatasetResponse(valid=False, error=str(exc))
         # Off the event loop: grid.out of a 2048^3 run is 6144 lines.
         pluto = await asyncio.to_thread(pluto_dataset_path, str(_normalize_path(pluto_base))
-                                        + request.path[len(pluto_base):])
+                                        + request.path[len(pluto_base):], None, None,
+                                        _within_data_roots)
         if pluto is not None:
             if request.byte_order is not None:
                 return OpenDatasetResponse(
@@ -259,6 +274,14 @@ async def open_dataset(
             valid=False, error=("byte_order applies to a VisIVO Binary Table volume here; "
                                 "a VBT table of points opens with /v1/catalogue/open "
                                 "(format vbt)."))
+    if vbt is None and pluto is None:
+        # A file named as PLUTO names its data that does not open as it is
+        # (issue #585): say what is missing, rather than "unsupported type".
+        from ..pluto_source import looks_pluto, why_not_pluto  # noqa: PLC0415
+        if looks_pluto(path):
+            why = await asyncio.to_thread(why_not_pluto, str(path), None, _within_data_roots)
+            if why:
+                return OpenDatasetResponse(valid=False, error=f"PLUTO output: {why}")
     if vbt is None and pluto is None and (field is not None
                                           or not _is_supported_dataset(path)):
         return OpenDatasetResponse(
@@ -383,7 +406,8 @@ def _physical_units_info(path: str) -> PhysicalUnitsInfo:
     code_time = None
     if name is not None:
         try:
-            code_time = float(pluto_source.resolve(ref).record.time)
+            record = pluto_source.resolve(ref).record
+            code_time = None if record.deduced else float(record.time)
         except (OSError, ValueError, AttributeError):
             code_time = None
     sources = [e.get("source", "") for e in table.values()]
