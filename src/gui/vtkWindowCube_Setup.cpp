@@ -199,6 +199,7 @@ void vtkWindowCube::setupViewerToolbar()
                               .arg(this->remoteDatasetHeight)
                               .arg(this->remoteDatasetDepth);
     spec.secondaryTag = visivo::fullResolutionTag(visivo::backendIsLocal(this->remoteBackendUrl));
+    spec.colourMapToggle = true;
 
     VisivoTheme::ViewerToolbarWidgets w;
     QWidget *bar = VisivoTheme::makeViewerToolbar(spec, &w, this);

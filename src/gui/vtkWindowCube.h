@@ -1,6 +1,7 @@
 #ifndef vtkWindowCube_H
 #define vtkWindowCube_H
 
+#include "LutPanelTarget.h"
 #include "ContourLayer.h"
 #include "ContourSets.h"
 #include "RemoteSessionRecovery.h"
@@ -140,6 +141,8 @@ class Pane2DView;
 class QToolButton;
 class RemoteRenderWidget;
 class LUTCustomizerDialog;
+class LUTCustomizerWidget;
+class LutPanelDock;
 class ProfileWidget;
 class PvDiagramWidget;
 class ToolResultDialog;
@@ -481,6 +484,12 @@ private slots:
     void showLUTCustomizer();
     void updateLUTCustomizer();
     void showLUTCustomizer3D();
+    // What each colour map editor does with an edit, shared by its floating dialog
+    // and by the colour map panel (vtkWindowCube_LutPanel.cpp).
+    void onSliceLutEdited(LUTCustomizerWidget *editor);
+    void onVolumeLutEdited(LUTCustomizerWidget *editor);
+    void onPaneLutEdited(LUTCustomizerWidget *editor, Pane2DView *pane);
+    void bindVolumeLutEditor(LUTCustomizerWidget *editor);
 
     void setInteractorStyleImage();
     void setInteractorStyleProfile();
@@ -1471,6 +1480,27 @@ protected:
     QPointer<LUTCustomizerDialog> lutCustomizer3D; ///< 3D volume LUT editor
     QPointer<LUTCustomizerDialog> m_paneLutCustomizer;  ///< §5.2: per-pane (Pane2DView) LUT editor
     QPointer<Pane2DView> m_paneLutTarget;               ///< the pane the dialog is editing
+
+    // The colour map editor as a panel under the panes. One editor, bound to what
+    // the active pane shows: the 2-D slice or moment, a product pane, or the 3-D
+    // volume.
+    using LutPanelTarget = visivo::LutPanelTarget;
+    void setupLutPanel();
+    LutPanelTarget resolveLutPanelTarget() const;
+    visivo::LutPaneId activeLutPaneId() const;   ///< the active slot and what it shows
+    /// Bind the panel to the active target. Without @p force only when the target
+    /// or its data changed; @p only restricts a forced rebind to one target.
+    void bindLutPanel(bool force, LutPanelTarget only = LutPanelTarget::None);
+    /// The Edit buttons, when the user chose the panel: show it on @p target.
+    bool openLutPanelFor(LutPanelTarget target);
+    QPointer<LutPanelDock> m_lutPanel;
+    LutPanelTarget m_lutPanelBound{ LutPanelTarget::None };
+    const void *m_lutPanelImage{ nullptr };      ///< identity of what it is bound to
+    const void *m_lutPanelLut{ nullptr };
+    QPointer<Pane2DView> m_lutPanelPane;
+    LutPanelTarget m_lutPanelWant{ LutPanelTarget::None };   ///< an Edit button's request
+    visivo::LutPaneId m_lutPanelWantPane;                    ///< ... valid for this pane, showing this
+    bool m_lutPanelEditing{ false };   ///< an edit is being applied: do not rebind under it
     QPointer<ProfileWidget> profileWidget;
     QPointer<ProfileWidget> probePlotWidget;
     /// The region spectrum product probePlotWidget shows last, so a

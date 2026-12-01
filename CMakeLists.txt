@@ -614,6 +614,7 @@ set(PROJECT_SOURCES
         src/gui/LUTCustomizerWidget.cpp
         src/gui/LUTCustomizerWidget.h
         src/gui/LutEditorPrefs.h
+        src/gui/LutPanelTarget.h
         src/gui/LutPanelDock.cpp
         src/gui/LutPanelDock.h
         src/gui/MainWindow.cpp
@@ -740,6 +741,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Lte.cpp
         src/gui/vtkWindowCube_Cosmology.cpp
         src/gui/vtkWindowCube_Region.cpp
+        src/gui/vtkWindowCube_LutPanel.cpp
         src/gui/vtkWindowCube_Setup.cpp
         src/gui/vtkWindowCube_Kinematic.cpp
         src/gui/vtkWindowCube_Lasso.cpp

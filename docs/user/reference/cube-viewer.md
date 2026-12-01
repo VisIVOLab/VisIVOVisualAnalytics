@@ -240,8 +240,20 @@ and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
   local or remote. A positive cube spanning three or more decades opens in
   *Log*.
 - *Edit* (2-D pane active): the 2-D LUT editor. Both editors stay open while
-  you change channel. (The colour map editor as a panel under the view, which the
-  image viewer has, is not in the cube viewer yet.)
+  you change channel.
+- *Colour Map Panel* (*View* menu, or the *Colour map* button at the right of the
+  toolbar): the same editor as a panel under the panes, so no window covers the
+  data. It edits what the active pane shows, as you change it and with no
+  *Apply*: the 3-D volume when the 3-D view is active, the 2-D slice or the
+  moment map, or the colour map of a product pane. Click another pane and the
+  panel follows; its title names what it edits, and it is dimmed on a pane
+  with no colour map (a spectrum, an empty pane). A colour map or scale choice
+  applies at once, a Min or Max typed in applies when you leave the field, and a
+  line dragged on the histogram applies when you let go. *Close* or the toggle
+  hides it; *Open in window* puts the editor back in its own window. Once you
+  have opened the panel, the *Edit* and *Advanced…* buttons open the panel too,
+  until you use *Open in window*. The choice, and whether the panel was open, is
+  remembered, and is the same as in the image viewer.
 - *Scale* (*Linear*, *Log*, *Sqrt*) in *DISPLAY* of the 2-D Slice and of
   every product pane: moment, line-width and Faraday maps, and the PV
   diagram. The colour bar follows it. Each pane keeps its own; the product
