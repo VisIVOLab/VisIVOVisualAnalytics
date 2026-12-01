@@ -1221,24 +1221,35 @@ namespace {
 /// The dataset a replaced cube window showed, closed on the backend once nothing
 /// shows or uses it: no other cube window, and no Source Finding dialog (it is
 /// the application's, not the window's, so it outlives the window it was opened
-/// from and goes on reading the dataset). Looks again when such a dialog is gone.
-/// @p except: a dialog being destroyed, still listed among the children.
+/// from and goes on reading the dataset). While one holds it, this looks again
+/// when that holder is gone, so the dataset is not left registered.
+/// @p except: a holder being destroyed, possibly still listed.
 void releaseDatasetWhenUnused(QObject *context, const QString &url, const QString &token,
                               const QString &session, const QString &datasetId, QObject *except)
 {
+    QObject *holder = nullptr;
     QStringList held;
-    for (QWidget *w : QApplication::topLevelWidgets())
-        if (auto *other = qobject_cast<vtkWindowCube *>(w))
-            held << other->backendDatasetId();
-    for (auto *dlg : context->findChildren<SourceFindDialog *>()) {
-        if (dlg != except && dlg->property("backendDatasetId").toString() == datasetId) {
-            QObject::connect(dlg, &QObject::destroyed, context,
-                             [=](QObject *gone) {
-                                 releaseDatasetWhenUnused(context, url, token, session, datasetId,
-                                                          gone);
-                             });
-            return;
+    for (QWidget *w : QApplication::topLevelWidgets()) {
+        auto *other = qobject_cast<vtkWindowCube *>(w);
+        if (other && other != except && other->backendDatasetId() == datasetId) {
+            held << datasetId;
+            if (!holder)
+                holder = other;
         }
+    }
+    if (!holder) {
+        for (auto *dlg : context->findChildren<SourceFindDialog *>()) {
+            if (dlg != except && dlg->property("backendDatasetId").toString() == datasetId) {
+                holder = dlg;
+                break;
+            }
+        }
+    }
+    if (holder) {
+        QObject::connect(holder, &QObject::destroyed, context, [=](QObject *gone) {
+            releaseDatasetWhenUnused(context, url, token, session, datasetId, gone);
+        });
+        return;
     }
     if (visivo::volseries::datasetReleasable(datasetId, held))
         SimulationDiagnosticsDialog::closeDatasetInBackground(url, token, session, datasetId);

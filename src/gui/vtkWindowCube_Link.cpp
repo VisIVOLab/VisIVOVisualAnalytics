@@ -230,7 +230,7 @@ void vtkWindowCube::broadcastLinkedCamera()
 
 void vtkWindowCube::applyLinkedCamera(const double dir[3], const double up[3],
                                       const double relOffset[3], double relDist,
-                                      double relScale, double viewAngle)
+                                      double relScale, double viewAngle, bool render)
 {
     auto *rw = ui->vtkCube->renderWindow();
     auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
@@ -259,7 +259,10 @@ void vtkWindowCube::applyLinkedCamera(const double dir[3], const double up[3],
     // A peer's camera is not this window's move: record it before any frame
     // shows it, so neither this render nor a later one sends it back.
     this->m_linkCameraTracker.adopt(this->cubeCameraPose());
-    rw->Render();
+    // @p render false: the caller renders once itself (a swap of the data is about
+    // to be drawn; a render here would upload the new volume at once).
+    if (render)
+        rw->Render();
 }
 
 void vtkWindowCube::broadcastLinkedChannel(int channel0)

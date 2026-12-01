@@ -7684,7 +7684,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     // own crop, as it always did.
     refitCubeCamera(cubeRenderer, result.cubeImageData);
     if (keptSeriesCamera.hasCamera)
-        this->applySeriesCamera3d(keptSeriesCamera);
+        this->applySeriesCamera3d(keptSeriesCamera, /*render=*/false);
     cubeRenderer->ResetCameraClippingRange();
     // A refit for new data is not a camera move to share (#338): a camera-ROI
     // or refined-box load frames its own crop, and sending that would pull

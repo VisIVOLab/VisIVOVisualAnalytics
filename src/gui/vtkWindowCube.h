@@ -2877,7 +2877,7 @@ protected:
     // view-up, and zoom/pan as fractions of the data diagonal), so cubes of
     // different size/extent stay correctly framed on their own data.
     void applyLinkedCamera(const double dir[3], const double up[3], const double relOffset[3],
-                           double relDist, double relScale, double viewAngle);
+                           double relDist, double relScale, double viewAngle, bool render = true);
     void broadcastLinkedChannel(int channel0);
     // Channel sync for heterogeneous cubes: match by SPECTRAL VALUE (velocity)
     // when the units match AND the velocity falls within the peer's range (same
@@ -3719,7 +3719,7 @@ protected:
     void applySeriesFields(const visivo::volseries::View &view);
     void applySeriesContours();
     void applySeriesVolumeLook();
-    void applySeriesCamera3d(const visivo::volseries::View &view);
+    void applySeriesCamera3d(const visivo::volseries::View &view, bool render = true);
     void applyVolumeColourRange(double lo, double hi);
     void goToSlicePlane(int index);
     /// Called where the window reaches the point a part of the carry waits for.

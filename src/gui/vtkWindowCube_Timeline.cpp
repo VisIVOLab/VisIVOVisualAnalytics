@@ -777,12 +777,12 @@ void vtkWindowCube::applyVolumeColourRange(double lo, double hi)
     this->onVolumeScaleChanged(/*rebuildColours=*/false);
 }
 
-void vtkWindowCube::applySeriesCamera3d(const vs::View &v)
+void vtkWindowCube::applySeriesCamera3d(const vs::View &v, bool render)
 {
     if (!v.hasCamera || m_effectiveRenderMode != RenderMode::Local)
         return;
     this->applyLinkedCamera(v.cameraDirection.data(), v.cameraUp.data(), v.cameraOffset.data(),
-                            v.cameraDistance, v.cameraScale, v.cameraViewAngle);
+                            v.cameraDistance, v.cameraScale, v.cameraViewAngle, render);
 }
 
 void vtkWindowCube::applySeriesVolumeLook()
