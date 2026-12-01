@@ -1791,3 +1791,33 @@ void TestParticleProfiles::theDensityIsPhysicalOnlyWithARadiusInKpc()
     answer.insert(u"units"_s, units);
     QVERIFY(!profiles::physicalDensity(withRadius(u"kpc"_s), u"density"_s).present);
 }
+
+void TestParticleProfiles::aResultIsLabelledOnlyByTheObjectOfItsOwnRun()
+{
+    profiles::CentreChoice a;
+    a.mode = profiles::CentreMode::Target;
+    a.targetDatasetId = u"sub1"_s;
+    a.targetRow = 3;
+    profiles::CentreChoice b = a;
+    b.targetRow = 4;
+
+    // What the dialog keeps: the object of the result on show, set when a result is
+    // accepted from the object of the run that made it; a run starting only sets the
+    // pending one.
+    profiles::ObjectIdentity shown, pending;
+    pending = profiles::ObjectIdentity::of(a);
+    shown = pending;   // run A accepted
+    QVERIFY(shown.is(a));
+    pending = profiles::ObjectIdentity::of(b);   // run B started, then dropped for another tab
+    QVERIFY(shown.is(a));
+    QVERIFY(!shown.is(b));
+    QVERIFY(pending.is(b));
+
+    // Another centre has no object; nothing matches it.
+    profiles::CentreChoice point;
+    point.mode = profiles::CentreMode::Point;
+    point.targetDatasetId = u"sub1"_s;
+    point.targetRow = 3;
+    QVERIFY(!profiles::ObjectIdentity::of(point).is(a));
+    QVERIFY(!profiles::ObjectIdentity().is(a));
+}

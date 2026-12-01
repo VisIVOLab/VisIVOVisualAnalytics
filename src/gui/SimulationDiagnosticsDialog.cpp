@@ -1247,17 +1247,13 @@ void SimulationDiagnosticsDialog::runKind(Kind kind)
 
 void SimulationDiagnosticsDialog::start(const Job &job)
 {
-    // Which SubFind object the result of this run will be of (none for another centre), so
-    // that "Profiles of This Object" finds this window again for that object only.
-    if ((job.kind == Kind::Profile || job.kind == Kind::Star) && job.exportPath.isEmpty()) {
-        const profiles::CentreChoice &centre =
-                job.kind == Kind::Star ? job.star.centre : job.profile.centre;
-        const bool target = centre.mode == profiles::CentreMode::Target;
-        (job.kind == Kind::Star ? m_starObjectCatalogue : m_profileObjectCatalogue) =
-                target ? centre.targetDatasetId : QString();
-        (job.kind == Kind::Star ? m_starObjectRow : m_profileObjectRow) =
-                target ? centre.targetRow : -1;
-    }
+    // Which SubFind object this run is for (none for another centre). It becomes the
+    // object of the result on show only when the run's result is accepted, so a run
+    // dropped for another one never labels the result of an earlier run.
+    if ((job.kind == Kind::Profile || job.kind == Kind::Star) && job.exportPath.isEmpty())
+        (job.kind == Kind::Star ? m_pendingStarObject : m_pendingProfileObject) =
+                profiles::ObjectIdentity::of(job.kind == Kind::Star ? job.star.centre
+                                                                    : job.profile.centre);
     // One request out at a time: a run given up on is dropped first, and
     // this one goes out when its worker has returned.
     if (m_inFlight) {
@@ -1489,6 +1485,9 @@ void SimulationDiagnosticsDialog::present(const Outcome &outcome)
         this->presentHistogram(outcome.histogram);
         break;
     case Kind::Profile:
+        // Only an accepted result takes the object of the run that made it.
+        if (outcome.profile.valid)
+            m_profileObject = m_pendingProfileObject;
         this->presentProfile(outcome.profile);
         break;
     case Kind::Phase:
@@ -1502,8 +1501,10 @@ void SimulationDiagnosticsDialog::present(const Outcome &outcome)
         this->presentTotals(outcome.totals);
         break;
     case Kind::Star:
-        if (outcome.star.valid)
+        if (outcome.star.valid) {
             m_starAsked = outcome.starAsked;
+            m_starObject = m_pendingStarObject;
+        }
         this->presentStar(outcome.star);
         break;
     }
@@ -2011,15 +2012,18 @@ QString SimulationDiagnosticsDialog::pickSaveFile(const QString &title, const QS
 {
     const QPointer<SimulationDiagnosticsDialog> guard(this);
     const QString path = QFileDialog::getSaveFileName(this, title, name, filter);
+    // The dialog may have been closed during the modal loop (its window, its parent, the
+    // application): then nothing is saved, and the caller must not touch its members.
+    if (!guard)
+        return QString();
     // After the panel is gone, not while it closes: the window that takes the focus
-    // back is chosen then. The dialog may have been closed during the modal loop.
-    if (guard)
-        QTimer::singleShot(0, guard, [guard]() {
-            if (!guard)
-                return;
-            guard->raise();
-            guard->activateWindow();
-        });
+    // back is chosen then.
+    QTimer::singleShot(0, guard, [guard]() {
+        if (!guard)
+            return;
+        guard->raise();
+        guard->activateWindow();
+    });
     return path;
 }
 
@@ -2033,7 +2037,9 @@ void SimulationDiagnosticsDialog::savePng()
                                                 : this->defaultFigureName(u"png"_s);
     const QString path = this->pickSaveFile(u"Save diagnostics plot"_s, name,
                                     u"PNG image (*.png)"_s);
-    if (!path.isEmpty() && plotOf(kind))
+    if (path.isEmpty())
+        return;   // cancelled, or the dialog is gone: no member is touched
+    if (plotOf(kind))
         plotOf(kind)->savePng(path, 1600, 1000, 1.0, -1);
 }
 
@@ -2061,10 +2067,13 @@ void SimulationDiagnosticsDialog::savePdf()
                                                 : this->defaultFigureName(u"pdf"_s);
     const QString path = this->pickSaveFile(u"Save diagnostics plot"_s, name,
                                     u"PDF document (*.pdf)"_s);
+    // An empty path first: the dialog may be gone (no member is touched then).
+    if (path.isEmpty())
+        return;
     // The plot is looked up again: the picker is modal, and a run can have
     // redrawn the diagram meanwhile.
     QCustomPlot *plot = plotOf(kind);
-    if (path.isEmpty() || !plot)
+    if (!plot)
         return;
     // Vectors: the axes, text and contours stay sharp at any size.
     if (!plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
@@ -2598,20 +2607,17 @@ bool SimulationDiagnosticsDialog::canShowObject(const QString &datasetId,
     if (datasetId != m_datasetId)
         return false;
     const Kind kind = starFormation ? Kind::Star : Kind::Profile;
-    const bool has = (starFormation ? m_hasStar : m_hasProfile)
-            || (m_running && m_runningKind == kind);
-    const auto same = [&target](const QString &catalogue, qint64 row) {
-        return row >= 0 && catalogue == target.targetDatasetId && row == target.targetRow;
-    };
-    // A result (or run) on show is the object's when the run that made it was for it,
-    // not whatever the target source answers now: the selection moves on.
-    if (has)
-        return starFormation ? same(m_starObjectCatalogue, m_starObjectRow)
-                             : same(m_profileObjectCatalogue, m_profileObjectRow);
+    // A run under way is the object's when it was started for it; a result on show when
+    // the run that made it was: not whatever the target source answers now, the
+    // selection moves on.
+    if (m_running && m_runningKind == kind && !m_runningExportOnly)
+        return (starFormation ? m_pendingStarObject : m_pendingProfileObject).is(target);
+    if (starFormation ? m_hasStar : m_hasProfile)
+        return (starFormation ? m_starObject : m_profileObject).is(target);
     // Nothing on that tab yet: it is computed for the live target, so that must be the object.
     const std::optional<profiles::CentreChoice> live = m_subfindTarget ? m_subfindTarget()
                                                                        : std::nullopt;
-    return live && same(live->targetDatasetId, live->targetRow);
+    return live && profiles::ObjectIdentity::of(*live).is(target);
 }
 
 void SimulationDiagnosticsDialog::showObjectAgain(bool starFormation)

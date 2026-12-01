@@ -52,6 +52,7 @@ private slots:
     void aStarFormationRequestIsRefusedBeforeItGoesOut();
     void theGasOfACatalogueIsToldByWhereItsFilesLie();
     void theDensityIsPhysicalOnlyWithARadiusInKpc();
+    void aResultIsLabelledOnlyByTheObjectOfItsOwnRun();
 };
 
 #endif

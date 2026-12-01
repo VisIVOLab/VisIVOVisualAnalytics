@@ -72,6 +72,26 @@ struct CentreChoice
     }
 };
 
+/// The SubFind object a run was centred on (its catalogue and row); none for
+/// any other centre. Kept apart for a run under way and for the result on show:
+/// a result is only ever labelled by the run that made it.
+struct ObjectIdentity
+{
+    QString catalogue;
+    qint64 row{ -1 };
+
+    static ObjectIdentity of(const CentreChoice &centre)
+    {
+        if (centre.mode != CentreMode::Target || centre.targetRow < 0)
+            return {};
+        return { centre.targetDatasetId, centre.targetRow };
+    }
+    bool is(const CentreChoice &target) const
+    {
+        return row >= 0 && catalogue == target.targetDatasetId && row == target.targetRow;
+    }
+};
+
 /// What the Selection Diagnostics' Point (x, y, z) fields do for a centre
 /// mode: typed into for Point, read-only and showing the target's position for
 /// Target (when it is selected and has one), unused for the shrinking sphere.

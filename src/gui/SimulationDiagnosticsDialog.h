@@ -349,10 +349,10 @@ private:
     QPointer<QTableWidget> m_totalsTable;
 
     // Star formation of one object (#597)
-    /// The SubFind object of the last Profile and Star formation run (its catalogue
-    /// and row; row -1: another centre), the object the result on show belongs to.
-    QString m_profileObjectCatalogue, m_starObjectCatalogue;
-    qint64 m_profileObjectRow = -1, m_starObjectRow = -1;
+    /// The SubFind object of the Profile and Star formation result on show (set only
+    /// when a result is accepted) and of the run under way (set when it starts).
+    visivo::profiles::ObjectIdentity m_profileObject, m_starObject;
+    visivo::profiles::ObjectIdentity m_pendingProfileObject, m_pendingStarObject;
     QString m_snapshotPath, m_snapshotFormat;
     QJsonObject m_snapshotComponent;
     SiblingSource m_siblingSource;
