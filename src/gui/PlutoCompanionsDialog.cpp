@@ -200,6 +200,8 @@ std::optional<BackendClassifyResult> PlutoCompanionsDialog::askAndClassify(
             return std::nullopt;
         if (!next.valid) {
             warn(parent, next.error);
+            if (!guard)
+                return std::nullopt;
             preset = chosen;       // corrected, not retyped
             continue;
         }
@@ -239,6 +241,8 @@ std::optional<pc::Choice> PlutoCompanionsDialog::edit(const QString &path,
             return std::nullopt;
         if (!after.valid) {
             warn(parent, after.error);
+            if (!guard)
+                return std::nullopt;
             preset = chosen;
             continue;
         }
