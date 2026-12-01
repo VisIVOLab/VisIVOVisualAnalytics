@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import verify_token
 from ..dependencies import _normalize_path, _run_heavy, get_exports_dir
+from ..schemas import PlutoCompanionChoice
 
 router = APIRouter(tags=["simulations"])
 logger = logging.getLogger("visivo.backend")
@@ -191,6 +192,66 @@ class PlutoCartesianRequest(PlutoCartesianPlanRequest):
     fields: list[str] | None = None
 
 
+class PlutoCompanionsRequest(BaseModel):
+    #: A PLUTO data file or variable reference, or a Cartesian view made from one.
+    path: str
+    #: The files to keep for the run folder; None only reports what is found.
+    choice: PlutoCompanionChoice | None = None
+
+
+class PlutoCompanionsResponse(BaseModel):
+    valid: bool
+    error: str = ""
+    #: The data file whose run folder the files are kept for.
+    data: str = ""
+    #: ``complete``, ``reason``, ``deduced`` and one row per file: see
+    #: ``pluto_source.companion_status``.
+    status: dict | None = None
+
+
+@router.post("/v1/simulations/pluto/companions", response_model=PlutoCompanionsResponse,
+             tags=["simulations"])
+async def pluto_companions(request: PlutoCompanionsRequest, _: None = _auth):
+    """The files a PLUTO data file needs beside it (``dbl.out`` / ``flt.out``,
+    ``grid.out``, ``definitions.h`` / ``pluto.ini``): where each is, how it was
+    found (``chosen``, ``saved`` for the run folder, ``found`` by the search of
+    the data folder, its parents and, for the definitions, its siblings) and
+    whether the output opens. With ``choice`` the given files are checked
+    (readable inside the data roots, parsing, agreeing with the data file's
+    size) and kept for the data file's folder: the next output of the run
+    opens at once. ``valid: false`` says which file is wrong; nothing is kept
+    then."""
+    from .. import physical_units as pu  # noqa: PLC0415
+    from .. import pluto_source as ps  # noqa: PLC0415
+    from ..dependencies import _within_data_roots  # noqa: PLC0415
+    from ..volume_source import field_data_file  # noqa: PLC0415
+
+    def work() -> PlutoCompanionsResponse:
+        ref = pu.pluto_ref_of(request.path)
+        base = field_data_file(ref)
+        if ps.split_ref(base)[1] is not None:
+            base = ps.split_ref(base)[0]
+        try:
+            data = _normalize_path(base)
+        except (PermissionError, OSError):
+            return PlutoCompanionsResponse(valid=False, error="File not found.")
+        if not data.is_file() or not ps.looks_pluto(data):
+            return PlutoCompanionsResponse(valid=False,
+                                           error=f"{data.name} is not a PLUTO data file.")
+        try:
+            if request.choice is not None:
+                ps.remember_companions(
+                    data, request.choice.model_dump(exclude={"forget"}), request.choice.forget,
+                    _within_data_roots, "request")
+            return PlutoCompanionsResponse(
+                valid=True, data=str(data),
+                status=ps.companion_status(data, allowed=_within_data_roots))
+        except ValueError as exc:
+            return PlutoCompanionsResponse(valid=False, data=str(data), error=str(exc))
+
+    return await asyncio.to_thread(work)
+
+
 def _pluto_cartesian_error(exc: Exception, path: str) -> HTTPException:
     if isinstance(exc, FileNotFoundError):
         return HTTPException(404, f"No such file: {path}")
@@ -204,9 +265,14 @@ def _pluto_reference(path: str) -> str:
     from ..pluto_source import pluto_dataset_path  # noqa: PLC0415
     from ..volume_source import field_data_file  # noqa: PLC0415
     base = field_data_file(path)
-    ref = pluto_dataset_path(str(_normalize_path(base)) + path[len(base):])
+    from ..dependencies import _within_data_roots  # noqa: PLC0415
+    ref = pluto_dataset_path(str(_normalize_path(base)) + path[len(base):], None, None,
+                             _within_data_roots)
     if ref is None:
-        raise HTTPException(422, f"{path} is not a PLUTO output with its grid.out beside it.")
+        from ..pluto_source import why_not_pluto  # noqa: PLC0415
+        why = why_not_pluto(str(_normalize_path(base)), None, _within_data_roots)
+        raise HTTPException(422, f"{path} is not a PLUTO output that opens: "
+                                 f"{why or 'its files do not match'}")
     return ref
 
 

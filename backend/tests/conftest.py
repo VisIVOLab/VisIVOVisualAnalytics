@@ -38,6 +38,16 @@ os.environ["VISIVO_BEAM_OVERRIDES"] = os.path.join(
 # Physical units typed for a simulation volume (issue #524): same reason.
 os.environ["VISIVO_PHYSICAL_UNITS"] = os.path.join(
     __import__("tempfile").mkdtemp(prefix="visivo-units-"), "units.json")
+# The PLUTO companion files a user chose (issue #585): same reason.
+os.environ["VISIVO_PLUTO_COMPANIONS"] = os.path.join(
+    __import__("tempfile").mkdtemp(prefix="visivo-pluto-companions-"), "companions.json")
+
+
+@pytest.fixture(autouse=True)
+def _no_kept_pluto_companions():
+    from app import pluto_source
+    pluto_source.forget_store()
+    yield
 
 
 @pytest.fixture(autouse=True)

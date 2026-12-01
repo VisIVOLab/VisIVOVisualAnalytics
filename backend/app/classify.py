@@ -50,21 +50,31 @@ def _classify_vbt(head: Path, reason: str, open_path: str = "") -> dict:
     return _result("vbt", "catalogue", True, reason, open_path=open_path)
 
 
-def _classify_pluto(path: Path) -> dict | None:
+def _classify_pluto(path: Path, allowed=None) -> dict | None:
     """The verdict on a PLUTO output, or None for a file that is not one: a
-    ``dbl.out`` / ``flt.out``, or a ``<var>.NNNN.dbl|flt`` with one beside it.
+    ``dbl.out`` / ``flt.out``, or a file named ``<var>.NNNN.dbl|flt``.
     ``open_path`` is the reference of the variable to open: the file's own,
-    or, for the ``.out``, the newest output's first variable present."""
+    or, for the ``.out``, the newest output's first variable present. A data
+    file whose companion files are not found (issue #585: ``dbl.out``,
+    ``grid.out`` in the data folder, its parents; a single variable needs no
+    ``dbl.out``) is ``unsupported`` with ``pluto_companions`` listing them, so
+    the client can ask the user to choose them."""
     from . import pluto_source as ps  # noqa: PLC0415
 
     is_out = path.name in ps.OUT_NAMES
-    if not is_out and not (path.suffix.lower() in ps.EXTENSIONS and ps.is_pluto(path)):
+    if not is_out and not (path.suffix.lower() in ps.EXTENSIONS and ps.looks_pluto(path)):
         return None
-    if not (path.parent / ps.GRID_NAME).is_file():
+    if not is_out and ps.why_not_pluto(path, allowed=allowed):
+        status = ps.companion_status(path, allowed=allowed)
+        return {**_result("pluto", "unsupported", True,
+                          f"PLUTO output that does not open as it is: {status['reason']}"),
+                "pluto_companions": status}
+    if is_out and not ps.find_companion("grid", path, None, allowed).path:
         return _result("pluto", "unsupported", True,
-                       f"PLUTO output, but the {ps.GRID_NAME} that gives its grid is not "
-                       "beside it: copy it next to the data to open it.")
-    ref = ps.pluto_dataset_path(path)
+                       f"PLUTO output, but the {ps.GRID_NAME} that gives its grid was not "
+                       "found beside it or in the folders above: choose a data file of the "
+                       "run to say where it is.")
+    ref = ps.pluto_dataset_path(path, allowed=allowed)
     if ref is None:
         what = ("none of the newest output's variables is beside it, or its files do "
                 "not match the grid") if is_out else \
@@ -220,7 +230,7 @@ def classify_path(path: str | Path, allowed=None) -> dict:
     # ── PLUTO: a data file, or the dbl.out / flt.out listing the outputs ─────
     # Read in place as a cube (an image for a 2-D run), one variable at a time
     # (issue #315).
-    pluto = _classify_pluto(path)
+    pluto = _classify_pluto(path, allowed)
     if pluto is not None:
         return pluto
 

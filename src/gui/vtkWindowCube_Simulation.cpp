@@ -12,10 +12,15 @@
 #include "ChannelOverlay.h"
 #include "InspectorPanel.h"
 #include "PhysicalUnitsControl.h"
+#include "PlutoCompanionsDialog.h"
 #include "RemoteLevels.h"
 #include "app/BackendClient.h"
+#include "app/PlutoCompanions.h"
 
 #include <QComboBox>
+#include <QMessageBox>
+#include <QPointer>
+#include <QToolButton>
 #include <QDoubleValidator>
 #include <QLabel>
 #include <QLineEdit>
@@ -347,6 +352,33 @@ void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)
                          this->reloadForDisplayUnits();
                      });
     panel->addPropertyRow(u"Units"_s, m_unitsControl.data());
+
+    // Where the run's dbl.out, grid.out and definitions.h are (issue #585): the
+    // choice made when the output opened, changed here. PLUTO runs only.
+    if (visivo::plutocompanions::isPlutoPath(this->filepath)) {
+        auto *files = new QToolButton();
+        files->setText(u"Files…"_s);
+        files->setToolTip(u"Choose or change the dbl.out, grid.out and definitions.h this PLUTO "
+                          u"run is read with. The choice is kept for the run folder."_s);
+        QObject::connect(files, &QToolButton::clicked, this, [this]() {
+            // The window can close while the dialog and its requests run.
+            const QPointer<vtkWindowCube> self(this);
+            const auto kept = PlutoCompanionsDialog::edit(
+                    this->filepath, this->remoteBackendUrl, this->remoteBackendToken, this);
+            if (!kept || !self)
+                return;
+            // A definitions file changes the units at once; the grid and the
+            // variables were read when the dataset opened.
+            if ((!kept->definitions.isEmpty() || kept->forget
+                 || kept->cleared.contains(u"definitions"_s))
+                && m_unitsControl)
+                m_unitsControl->refreshFromBackend();
+            const QString note = visivo::plutocompanions::needsReopen(*kept);
+            if (!note.isEmpty())
+                QMessageBox::information(this, u"PLUTO files"_s, note);
+        });
+        panel->addPropertyRow(u"Run files"_s, files);
+    }
 
     // The same controls in View > Units, where a user looks before the
     // Inspector (regroupViewMenu() puts the submenu in place).
