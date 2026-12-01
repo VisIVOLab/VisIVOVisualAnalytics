@@ -2390,6 +2390,8 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                             [this]() {
                                 this->pvDiagramWidget = nullptr;
                                 this->m_pvProductId.clear();
+                                // Its contours went with it.
+                                this->refreshContourTargets();
                                 // Window closed → remove the path overlay from
                                 // both the slice and moment 2D views.
                                 this->clearPv();
@@ -12902,6 +12904,10 @@ void vtkWindowCube::mountView(int slot)
         // map and no slice and un-arm a tool for good.
         QTimer::singleShot(0, this, [this]() { this->applyMomentToolGate(); });
     }
+    // The PV diagram on screen is a source of contours (its mount is not a map's,
+    // so it asks for the tools to be gated again on its own).
+    if (!pv && w == this->pvDiagramWidget.data())
+        QTimer::singleShot(0, this, [this]() { this->applyMomentToolGate(); });
     // The contours of a map follow it: a pane given to another view or map must
     // not keep drawing the lines of the one it had.
     this->syncProductContours();
@@ -15034,7 +15040,7 @@ void vtkWindowCube::applyMomentToolGate()
     static const QString reasonNoSelectedRegion =
             u"select a region first (click it on the 2D Slice)"_s;
     static const QString reasonNoContourView =
-            u"contours of the 2D Slice or of a map: show one in a pane (the pane's ▾ menu)"_s;
+            u"contours of the 2D Slice, of a map or of the PV diagram: show one in a pane (the pane's ▾ menu)"_s;
     // Every reason this function writes, so a tooltip of ours is never mistaken
     // for the tool's own sentence and cached over it.
     static const QSet<QString> ourReasons{ reasonNoSlice,      reasonNo3d, reasonSliceAcrossXY,
@@ -15087,6 +15093,7 @@ void vtkWindowCube::applyMomentToolGate()
     in.view3dVisible = view3dVisible();
     in.slicePaneAvailable = momentPaneForSliceTools() >= 0;
     in.regionMapVisible = anyRegionMapPaneVisible();
+    in.pvPaneVisible = pvPaneSlot() >= 0;
     // What the data is (issue #83): a VBT field's third axis is Z, not a
     // spectrum, and its axes carry no sky coordinates. Before the header
     // arrives (empty CTYPE3, no WCS yet) every tool stays.

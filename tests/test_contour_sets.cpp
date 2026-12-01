@@ -317,3 +317,69 @@ void TestContourSets::cubeBoxStaysOnItsSourceThenOnThePreferredMap()
     QCOMPARE(vc::cubeTargetToShow(targets, -1, QString()), 0);
     QCOMPARE(vc::cubeTargetToShow({}, -1, u"m1"_s), -1);
 }
+
+void TestContourSets::pvIsListedWhileShownAfterTheMaps()
+{
+    const QVector<vc::ProductInfo> maps{ { u"m0"_s, u"Moment 0"_s, true } };
+    auto targets = vc::cubeContourTargets(true, false, false, maps, {});
+    targets += vc::pvContourTargets(u"pv"_s, true, true, false, false);
+    QCOMPARE(targets.size(), 3);
+    const vc::Target &pv = targets.at(2);
+    QCOMPARE(pv.kind, vc::Target::Kind::Pv);
+    QCOMPARE(pv.id, u"pv"_s);
+    QCOMPARE(pv.label, u"PV diagram"_s);
+    QVERIFY(!pv.hasSet);
+    QVERIFY(!pv.visible);
+    QVERIFY(!pv.master);
+}
+
+void TestContourSets::pvWithASetStaysListedOffScreenAndHidden()
+{
+    // Its pane was given to another view: the set exists but is not on screen.
+    auto off = vc::pvContourTargets(u"pv"_s, true, false, true, true);
+    QCOMPARE(off.size(), 1);
+    QCOMPARE(off.at(0).label, u"PV diagram (not on screen)"_s);
+    QVERIFY(off.at(0).hasSet);
+    QVERIFY(off.at(0).visible);
+    // Hidden says so, whether it is on screen or not.
+    const auto hidden = vc::pvContourTargets(u"pv"_s, true, true, true, false);
+    QCOMPARE(hidden.at(0).label, u"PV diagram (hidden)"_s);
+    QVERIFY(!hidden.at(0).visible);
+    QVERIFY(hidden.at(0).hasSet);
+    const auto hiddenOff = vc::pvContourTargets(u"pv"_s, true, false, true, false);
+    QCOMPARE(hiddenOff.at(0).label, u"PV diagram (hidden)"_s);
+}
+
+void TestContourSets::pvIsNotListedWhenGoneOrNeverStarted()
+{
+    // The diagram was removed: its set went with it, so nothing is listed.
+    QVERIFY(vc::pvContourTargets(u"pv"_s, false, false, true, true).isEmpty());
+    QVERIFY(vc::pvContourTargets(u"pv"_s, false, true, false, false).isEmpty());
+    // Not on screen and no set to edit: nothing to choose.
+    QVERIFY(vc::pvContourTargets(u"pv"_s, true, false, false, false).isEmpty());
+    // No id, no source.
+    QVERIFY(vc::pvContourTargets(QString(), true, true, false, false).isEmpty());
+}
+
+void TestContourSets::pvBoxStaysOnTheDiagramAndFollowsTheActivePane()
+{
+    const QVector<vc::ProductInfo> maps{ { u"m0"_s, u"Moment 0"_s, true } };
+    auto targets = vc::cubeContourTargets(true, false, false, maps, {});
+    targets += vc::pvContourTargets(u"pv"_s, true, true, true, true);
+    // It stood on the diagram: it stays there after the list was rebuilt.
+    vc::Target before;
+    before.kind = vc::Target::Kind::Pv;
+    before.id = u"pv"_s;
+    const int stay = vc::cubeTargetOfSource(targets, before);
+    QCOMPARE(stay, 2);
+    QCOMPARE(vc::cubeTargetToShow(targets, stay, u"m0"_s), 2);
+    // The diagram is the pane being worked in.
+    QCOMPARE(vc::targetOfProduct(targets, u"pv"_s), 2);
+    QCOMPARE(vc::cubeTargetToShow(targets, -1, u"pv"_s), 2);
+    // A map and the diagram never answer to each other's id.
+    QCOMPARE(vc::targetOfProduct(targets, u"m0"_s), 1);
+    // A recomputed diagram (same id) is still found; a removed one is not.
+    QCOMPARE(vc::cubeTargetOfSource(targets, before), 2);
+    targets.removeLast();
+    QCOMPARE(vc::cubeTargetOfSource(targets, before), -1);
+}

@@ -10,11 +10,12 @@
 //    that a set can be started from it. The layers are known by their identity
 //    (the address of their actor), never by their row: rows move when a layer
 //    above is removed or the list is reordered;
-//  - cube window: the 2-D slice, and every 2-D product (a moment map...) a pane
-//    shows or has a set for. Products are known by their product id.
-// A viewer with another kind of source (the PV diagram, a map added to the cube)
-// adds one more Target::Kind and one list builder here; the block and the
-// settings panel do not change.
+//  - cube window: the 2-D slice, every 2-D product (a moment map...) a pane
+//    shows or has a set for, and the PV diagram while it is there. Products are
+//    known by their product id.
+// A viewer with another kind of source (a map added to the cube) adds one more
+// Target::Kind and one list builder here; the block and the settings panel do
+// not change.
 
 #include <QString>
 #include <QVector>
@@ -44,14 +45,14 @@ struct SetInfo
 /// One line of the "Contours of" box.
 struct Target
 {
-    /// Layer / File: image window. Slice / Product: cube window.
-    enum class Kind { Layer, File, Slice, Product };
+    /// Layer / File: image window. Slice / Product / Pv: cube window.
+    enum class Kind { Layer, File, Slice, Product, Pv };
     Kind kind{ Kind::Layer };
     int layerRow{ -1 };        ///< Layer: the layer's row in the layer list
     int setIndex{ -1 };        ///< into the sets; -1 when the layer has no set yet
     bool master{ false };      ///< the window's own set (not in the sets): the image, the slice
     const void *key{ nullptr };   ///< what it stands for: the layer, or the file's set
-    QString id;                ///< Product: the product id (a source known by name, not address)
+    QString id;                ///< Product / Pv: the product id (a source known by name, not address)
     bool hasSet{ false };
     bool visible{ false };
     QString label;             ///< what the box shows
@@ -244,22 +245,48 @@ inline QVector<QString> staleProductSets(const QVector<ProductSetInfo> &sets,
     return out;
 }
 
-/// The line of the box of product @p id, or -1.
+/// The lines of the box for the PV diagram: none, or one. The diagram is listed
+/// while it is @p exists and on screen (@p shown), or has a set (@p hasSet, which
+/// then says it is not on screen, as for a map). It is known by the id of its
+/// product. Append the result to the cube's lines (cubeContourTargets()).
+inline QVector<Target> pvContourTargets(const QString &productId, bool exists, bool shown,
+                                        bool hasSet, bool visible)
+{
+    QVector<Target> out;
+    if (productId.isEmpty() || !exists || !(shown || hasSet))
+        return out;
+    Target t;
+    t.kind = Target::Kind::Pv;
+    t.id = productId;
+    t.name = QStringLiteral("PV diagram");
+    t.hasSet = hasSet;
+    t.visible = hasSet && visible;
+    t.label = t.name;
+    if (hasSet && !visible)
+        t.label += QStringLiteral(" (hidden)");
+    else if (hasSet && !shown)
+        t.label += QStringLiteral(" (not on screen)");
+    out.append(t);
+    return out;
+}
+
+/// The line of the box of product @p id (a map or the PV diagram), or -1.
 inline int targetOfProduct(const QVector<Target> &targets, const QString &id)
 {
     if (id.isEmpty())
         return -1;
     for (int i = 0; i < targets.size(); ++i)
-        if (targets.at(i).kind == Target::Kind::Product && targets.at(i).id == id)
+        if ((targets.at(i).kind == Target::Kind::Product || targets.at(i).kind == Target::Kind::Pv)
+            && targets.at(i).id == id)
             return i;
     return -1;
 }
 
 /// The line of the box of the cube window that stands for the same source as
-/// @p before (the slice, or the same product), or -1.
+/// @p before (the slice, or the same product or PV diagram), or -1.
 inline int cubeTargetOfSource(const QVector<Target> &targets, const Target &before)
 {
-    if (before.kind == Target::Kind::Product)
+    if (before.kind == Target::Kind::Product || before.kind == Target::Kind::Pv)
         return targetOfProduct(targets, before.id);
     for (int i = 0; i < targets.size(); ++i)
         if (targets.at(i).kind == Target::Kind::Slice && before.kind == Target::Kind::Slice)

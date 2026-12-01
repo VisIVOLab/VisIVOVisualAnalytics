@@ -1,5 +1,5 @@
-// Contours of the cube's 2-D slice and of the 2-D maps in its panes — partial
-// class of vtkWindowCube.
+// Contours of the cube's 2-D slice, of the 2-D maps in its panes and of the PV
+// diagram — partial class of vtkWindowCube.
 //
 // Every set is a ContourLayer (ContourLayer.h) styled by the same
 // ContourSettingsPanel as the image viewer's, inside the same ContourToolBlock:
@@ -9,7 +9,10 @@
 // while it is on, and its "Contours of" box picks the slice or a map (#681). The
 // slice's set follows the channel on screen; the set of a map is drawn on the
 // pane that shows it, and on the slice too when the map is on the slice's own
-// pixel grid. A set can be saved as a ds9 region file or a table of vertices
+// pixel grid. The PV diagram is a QCustomPlot, not a pane of VTK: its set lives
+// in PvDiagramWidget, which draws it on the offset and spectral axes from the
+// same ContourLayer engine; here it is one more line of the box (#581). A set
+// can be saved as a ds9 region file or a table of vertices
 // (issue #49).
 
 #include "vtkWindowCube.h"
@@ -20,6 +23,7 @@
 #include "ContourSettingsPanel.h"
 #include "ContourToolBlock.h"
 #include "Pane2DView.h"
+#include "PvDiagramWidget.h"
 #include "RegionPanePlacement.h"
 
 #include <vtkGenericOpenGLRenderWindow.h>
@@ -59,6 +63,7 @@ bool sameBound(double a, double b)
 /// How Show Contours remembers the slice's set among the sets it hid (a product
 /// id never looks like this).
 const QString kSliceMark = u"\x1f" u"slice"_s;
+const QString kPvMark = u"\x1f" u"pv"_s;
 
 /// The sky size of a cube pixel in arcsec along the latitude axis, which the
 /// projection never stretches; 0 when it is not known.
@@ -96,7 +101,8 @@ void vtkWindowCube::setupContourTool()
 
     m_contourBlock = new ContourToolBlock(
             u"Save the contours of the source picked as a ds9 region file (a polygon per "
-            u"line, with its colour and width) or as a table of vertices."_s,
+            u"line, with its colour and width) or as a table of vertices. The PV diagram's "
+            u"are written in its own pixels."_s,
             this);
     m_contourBlock->hide();
     m_contourPanel = m_contourBlock->panel();
@@ -137,6 +143,8 @@ ContourLayer *vtkWindowCube::editedContourLayer()
         return nullptr;
     if (t->kind == vc::Target::Kind::Slice)
         return m_contourLayer.get();
+    if (t->kind == vc::Target::Kind::Pv)
+        return this->pvDiagramWidget ? this->pvDiagramWidget->contourLayer() : nullptr;
     const ProductContourSet *set = productContourSet(t->id);
     return set ? set->layer.get() : nullptr;
 }
@@ -145,6 +153,8 @@ vtkImageData *vtkWindowCube::contourDataOf(const ContourLayer *layer) const
 {
     if (layer == m_contourLayer.get())
         return sliceImageOf(this->remoteSliceDisplaySource.GetPointer());
+    if (this->pvDiagramWidget && this->pvDiagramWidget->ownsContourLayer(layer))
+        return this->pvDiagramWidget->contourImage();
     for (const ProductContourSet &set : m_productContours)
         if (set.layer.get() == layer)
             return set.data;
@@ -178,6 +188,22 @@ QString vtkWindowCube::activeContourProduct() const
     if (v.kind != ViewId::Product || !m_products2d.contains(v.productId))
         return {};
     return contourPaneSlot(v.productId) == m_activePane ? v.productId : QString();
+}
+
+int vtkWindowCube::pvPaneSlot() const
+{
+    if (m_pvProductId.isEmpty() || !this->pvDiagramWidget)
+        return -1;
+    for (int i = 0; i < 4; ++i)
+        if (m_slots[i].view == PaneView{ ViewId::Product, m_pvProductId } && m_slots[i].frame
+            && m_slots[i].frame->isVisible())
+            return i;
+    return -1;
+}
+
+bool vtkWindowCube::pvPaneActive() const
+{
+    return m_activePane >= 0 && m_activePane < 4 && pvPaneSlot() == m_activePane;
 }
 
 void vtkWindowCube::renderContourViews(const QString &productId)
@@ -233,12 +259,18 @@ void vtkWindowCube::refreshContourTargets(bool standOnSlice, const QString &stan
         if (!listed(set.productId))
             products.append({ set.productId, m_products2d.value(set.productId).label, false });
 
-    const auto targets = vc::cubeContourTargets(
+    auto targets = vc::cubeContourTargets(
             slice2dVisible(), m_sliceContoursStarted,
             m_contourLayer && m_contourLayer->visible(), products, sets);
+    // The PV diagram, after the maps, while it is there.
+    const PvDiagramWidget *pv = this->pvDiagramWidget.data();
+    targets += vc::pvContourTargets(m_pvProductId, pv != nullptr, pvPaneSlot() >= 0,
+                                    pv && pv->hasContours(), pv && pv->contoursVisible());
+    QString prefer = activeContourProduct();
+    if (prefer.isEmpty() && pvPaneActive())
+        prefer = m_pvProductId;
     int show = vc::cubeTargetToShow(
-            targets, hadTarget ? vc::cubeTargetOfSource(targets, before) : -1,
-            activeContourProduct());
+            targets, hadTarget ? vc::cubeTargetOfSource(targets, before) : -1, prefer);
     if (standOnSlice) {
         for (int i = 0; i < targets.size(); ++i)
             if (targets.at(i).kind == vc::Target::Kind::Slice)
@@ -266,7 +298,16 @@ void vtkWindowCube::showEditedContourSet()
     const vc::Target *t = editedContourTarget();
     ContourLayer *layer = editedContourLayer();
     const bool slice = t && t->kind == vc::Target::Kind::Slice;
-    if (slice && m_contourLayer) {
+    const PvDiagramWidget *pv = (t && t->kind == vc::Target::Kind::Pv && t->hasSet)
+            ? this->pvDiagramWidget.data() : nullptr;
+    if (pv) {
+        QString text = pv->contourProblem();
+        if (!pv->contourNote().isEmpty()) {
+            const QString why = pv->contourNote().left(1).toUpper() + pv->contourNote().mid(1);
+            text = text.isEmpty() ? why : why + u"\n"_s + text;
+        }
+        m_contourBlock->showSettings(pv->contourSettings(), text, true);
+    } else if (slice && m_contourLayer) {
         // Before it is started this is the levels it will start from: editable.
         m_contourBlock->showSettings(m_contourLayer->settings(), m_contourLayer->problem(), true);
     } else if (layer) {
@@ -282,7 +323,7 @@ void vtkWindowCube::showEditedContourSet()
         // before must not be taken over by this one.
         m_contourBlock->showSettings(
                 vc::Settings{},
-                t ? u"No contours of this map yet: tick Show contours to draw them."_s
+                t ? u"No contours of this source yet: tick Show contours to draw them."_s
                   : QString(),
                 false);
     }
@@ -343,6 +384,14 @@ void vtkWindowCube::startProductContours(const QString &productId)
     this->syncProductContours();
 }
 
+void vtkWindowCube::startPvContours()
+{
+    // The set is the diagram's own (PvDiagramWidget); it starts with the usual
+    // levels for the diagram's pixels the first time it is shown.
+    if (this->pvDiagramWidget && this->pvDiagramWidget->hasData())
+        this->pvDiagramWidget->setContoursVisible(true);
+}
+
 void vtkWindowCube::setEditedContoursShown(bool on)
 {
     const vc::Target *picked = editedContourTarget();
@@ -359,6 +408,11 @@ void vtkWindowCube::setEditedContoursShown(bool on)
             startProductContours(t.id);
         else if (ProductContourSet *set = productContourSet(t.id))
             set->layer->setVisible(false);
+    } else if (t.kind == vc::Target::Kind::Pv) {
+        if (on)
+            startPvContours();
+        else if (this->pvDiagramWidget)
+            this->pvDiagramWidget->setContoursVisible(false);
     }
     this->syncProductContours();
     // A set just made has settings to show; a hidden one is listed as such.
@@ -383,6 +437,9 @@ void vtkWindowCube::deleteEditedContourSet()
         m_contourBoundsInitialised = false;
         m_sliceContoursStarted = false;
         this->refreshContourBoundsFromData();
+    } else if (t.kind == vc::Target::Kind::Pv) {
+        if (this->pvDiagramWidget)
+            this->pvDiagramWidget->deleteContours();
     } else {
         for (int i = 0; i < m_productContours.size(); ++i)
             if (m_productContours.at(i).productId == t.id) {
@@ -406,6 +463,9 @@ void vtkWindowCube::setContoursToolOn(bool on)
             if (mark == kSliceMark) {
                 if (m_sliceContoursStarted && m_contourLayer)
                     m_contourLayer->setVisible(true);
+            } else if (mark == kPvMark) {
+                if (this->pvDiagramWidget && this->pvDiagramWidget->hasContours())
+                    this->pvDiagramWidget->setContoursVisible(true);
             } else if (ProductContourSet *set = productContourSet(mark)) {
                 set->layer->setVisible(true);
             }
@@ -414,25 +474,32 @@ void vtkWindowCube::setContoursToolOn(bool on)
         // pane the user is working in, else the slice, else the first map shown.
         QString product = activeContourProduct();
         bool slice = false;
+        bool pv = false;
         if (product.isEmpty()) {
-            slice = slice2dVisible();
-            for (int i = 0; i < 4 && !slice && product.isEmpty(); ++i) {
+            pv = pvPaneActive();
+            slice = !pv && slice2dVisible();
+            for (int i = 0; i < 4 && !pv && !slice && product.isEmpty(); ++i) {
                 const QString &id = m_slots[i].view.productId;
                 if (m_slots[i].view.kind == ViewId::Product
                     && m_products2d.contains(id) && contourPaneSlot(id) == i)
                     product = id;
             }
+            // The diagram alone on screen is a source like any other.
+            pv = pv || (product.isEmpty() && !slice && pvPaneSlot() >= 0);
         }
         // A set that exists keeps the visibility it had: one the user hid is not
         // brought back by turning the tool off and on.
         if (!product.isEmpty()) {
             if (!productContourSet(product))
                 this->startProductContours(product);
+        } else if (pv) {
+            if (this->pvDiagramWidget && !this->pvDiagramWidget->hasContours())
+                this->startPvContours();
         } else if (slice && !m_sliceContoursStarted) {
             this->startSliceContours();
         }
         this->syncProductContours();
-        this->refreshContourTargets(slice, product);
+        this->refreshContourTargets(slice, product.isEmpty() && pv ? m_pvProductId : product);
         if (m_contourBlock)
             this->claimToolSettings(u"Contours"_s, m_contourBlock);
     } else {
@@ -446,6 +513,10 @@ void vtkWindowCube::setContoursToolOn(bool on)
                 m_contourSetsHiddenByTool << set.productId;
                 set.layer->setVisible(false);
             }
+        if (this->pvDiagramWidget && this->pvDiagramWidget->contoursVisible()) {
+            m_contourSetsHiddenByTool << kPvMark;
+            this->pvDiagramWidget->setContoursVisible(false);
+        }
         this->syncProductContours();
         this->refreshContourTargets();
         this->releaseToolSettings(u"Contours"_s);
@@ -523,6 +594,7 @@ void vtkWindowCube::onContourPanelChanged()
     if (!layer || !m_contourPanel)
         return;
     const bool slice = layer == m_contourLayer.get();
+    const bool pv = this->pvDiagramWidget && this->pvDiagramWidget->ownsContourLayer(layer);
     vc::Settings s = m_contourPanel->settings();
     const vc::Settings before = layer->settings();
     // Typing a bound claims it: the data-driven initialisation must not
@@ -538,7 +610,9 @@ void vtkWindowCube::onContourPanelChanged()
     }
     if (slice)
         this->applyContourPixelScale();
-    m_contourPanel->setProblem(layer->setSettings(s));
+    // The diagram draws its own lines: it takes the settings, not the layer.
+    m_contourPanel->setProblem(pv ? this->pvDiagramWidget->setContourSettings(s)
+                                  : layer->setSettings(s));
     QString product;
     for (ProductContourSet &set : m_productContours)
         if (set.layer.get() == layer) {
@@ -555,6 +629,7 @@ void vtkWindowCube::estimateContourNoise()
     if (!layer || !m_contourPanel)
         return;
     const bool slice = layer == m_contourLayer.get();
+    const bool pv = this->pvDiagramWidget && this->pvDiagramWidget->ownsContourLayer(layer);
     vtkImageData *image = contourDataOf(layer);
     const double sigma = image ? ContourLayer::noiseOf(image) : 0.0;
     if (!(sigma > 0.0)) {
@@ -566,7 +641,8 @@ void vtkWindowCube::estimateContourNoise()
     m_contourPanel->setSettings(s);
     if (slice)
         this->applyContourPixelScale();
-    m_contourPanel->setProblem(layer->setSettings(s));
+    m_contourPanel->setProblem(pv ? this->pvDiagramWidget->setContourSettings(s)
+                                  : layer->setSettings(s));
     QString product;
     for (ProductContourSet &set : m_productContours)
         if (set.layer.get() == layer) {
@@ -576,7 +652,7 @@ void vtkWindowCube::estimateContourNoise()
         }
     this->statusBar()->showMessage(
             u"Noise σ = %1 (1.4826 × MAD of the pixels of %2)"_s.arg(sigma, 0, 'g', 6)
-                    .arg(slice ? u"this channel"_s : u"this map"_s),
+                    .arg(slice ? u"this channel"_s : pv ? u"this diagram"_s : u"this map"_s),
             8000);
     this->renderContourViews(product);
 }
@@ -614,6 +690,29 @@ void vtkWindowCube::exportContours()
     const vc::Target *t = editedContourTarget();
     ContourLayer *layer = editedContourLayer();
     vtkRenderWindow *win = this->sliceWin.GetPointer();
+    if (t && t->kind == vc::Target::Kind::Pv) {
+        // The diagram's lines are in its own pixels (the offset axis along x,
+        // the rows along y), which belong to no sky and no cube: they are
+        // written as such, with no WCS on offer.
+        bool tooMany = false;
+        vc::LineSource source = layer
+                ? layer->lineSource(
+                        [](double x, double y) { return std::array<double, 2>{ x, y }; },
+                        vc::kMaxExportSegments, &tooMany)
+                : vc::LineSource{};
+        if (tooMany) {
+            QMessageBox::information(this, u"Export Contours"_s,
+                                     u"These contours have more than %1 million segments, too "
+                                     u"many to write: raise the lowest level, smooth the diagram "
+                                     u"or draw fewer levels."_s.arg(vc::kMaxExportSegments / 1'000'000));
+            return;
+        }
+        vc::exportContours(this, std::move(source),
+                           { this->remoteBackendUrl, this->remoteBackendToken,
+                             this->remoteSessionId, QString(), this->filepath },
+                           QString());
+        return;
+    }
     if (t && t->kind == vc::Target::Kind::Product) {
         const int slot = contourPaneSlot(t->id);
         win = slot >= 0 && m_paneViews[slot] && m_paneViews[slot]->renderer()

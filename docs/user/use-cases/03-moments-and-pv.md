@@ -92,9 +92,11 @@ then cut a position-velocity diagram along the galaxy's major axis.
     warp or a spiral arm. *New path* starts over.
 
 13. Choose the diagram's colour map and, if you want, contours. With its pane
-    active, *Inspector ▸ Display* has a *Color map* list and a *Contours*
-    switch; for 3, 5 and 10 σ type `3, 5, 10` in the multiples of the σ levels.
-    The PNG and the PDF the diagram saves have the same map and lines.
+    active, *Inspector ▸ Display* has a *Color map* list. For contours choose
+    *Tools ▸ Contours ▸ Show Contours*; in *Inspector ▸ Parameters* the
+    *Contours of* box stands on *PV diagram*. For 3, 5 and 10 σ type `3, 5, 10`
+    in the multiples of the σ levels. The PNG and the PDF the diagram saves have
+    the same map and lines.
 
 14. Save. *Save as FITS…* writes the diagram to the Workspace Exports, with
     the offset and the cube's own spectral axis in the header and every

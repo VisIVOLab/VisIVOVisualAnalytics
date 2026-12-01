@@ -582,12 +582,9 @@ void PvDiagramWidget::setPvData(const QVector<double> &positions,
     applyScale();
     if (this->colorScale)
         this->colorScale->axis()->setLabel(info.bunit);
-    // The first cut chooses the contour levels the way every viewer does for a
-    // new set; after that the settings are the user's, and kept across cuts.
-    if (!m_contourSettingsSet) {
-        m_contourSettings = visivo::pvdisplay::contourSettingsFor(rows, info.bunit);
-        m_contourSettingsSet = true;
-    }
+    // The levels are chosen when the set is first shown (setContoursVisible) and
+    // are the user's after that: they are kept across cuts.
+    m_bunit = info.bunit;
     // The old cut's lines must not widen the axes of the new one.
     clearContours();
     this->plot->rescaleAxes();
@@ -759,9 +756,30 @@ bool PvDiagramWidget::setColourMap(const QString &name)
 
 void PvDiagramWidget::setContoursVisible(bool visible)
 {
+    if (visible && !m_contoursStarted) {
+        // The first time: the usual levels for these pixels, unless the user
+        // already typed some.
+        m_contoursStarted = true;
+        if (!m_contourSettingsSet && hasData()) {
+            m_contourSettings = visivo::pvdisplay::contourSettingsFor(m_cells, m_bunit, &m_contourNote);
+            m_contourSettingsSet = true;
+        }
+    }
     if (visible == m_contoursOn)
         return;
     m_contoursOn = visible;
+    rebuildContours();
+}
+
+void PvDiagramWidget::deleteContours()
+{
+    m_contoursStarted = false;
+    m_contoursOn = false;
+    m_contourSettingsSet = false;
+    m_contourSettings = vc::Settings{};
+    m_contourNote.clear();
+    m_contourProblem.clear();
+    m_contourState->image = nullptr;
     rebuildContours();
 }
 
@@ -785,16 +803,8 @@ void PvDiagramWidget::clearContours()
     m_contourCurves.clear();
 }
 
-void PvDiagramWidget::rebuildContours()
+void PvDiagramWidget::syncContourLayer(vc::Settings *applied)
 {
-    clearContours();
-    m_contourProblem.clear();
-    if (!this->plot)
-        return;
-    if (!m_contoursOn || m_cellColumns < 2 || m_cellRows < 2) {
-        this->plot->replot();
-        return;
-    }
     vc::Settings settings = m_contourSettings;
     // Levels in sigma need the noise: start from the diagram's own.
     if (settings.levelMode == vc::LevelMode::Sigma && !(settings.sigma > 0.0)) {
@@ -823,6 +833,46 @@ void PvDiagramWidget::rebuildContours()
     const double arcsecPerPixel = onSky ? std::abs(m_xHi - m_xLo) / double(m_cellColumns - 1) : 0.0;
     layer.setPixelScale(1.0, arcsecPerPixel);
     m_contourProblem = layer.setSettings(settings);
+    if (applied)
+        *applied = settings;
+}
+
+ContourLayer *PvDiagramWidget::contourLayer()
+{
+    if (!m_contoursStarted || m_cellColumns < 2 || m_cellRows < 2)
+        return nullptr;
+    const QString problem = m_contourProblem;   // what the drawing said stays said
+    syncContourLayer();
+    m_contourProblem = problem;
+    return &m_contourState->layer;
+}
+
+bool PvDiagramWidget::ownsContourLayer(const ContourLayer *layer) const
+{
+    return layer && layer == &m_contourState->layer;
+}
+
+vtkImageData *PvDiagramWidget::contourImage() const
+{
+    return m_contourState->image;
+}
+
+void PvDiagramWidget::rebuildContours()
+{
+    clearContours();
+    m_contourProblem.clear();
+    if (!this->plot)
+        return;
+    if (!m_contoursOn || m_cellColumns < 2 || m_cellRows < 2) {
+        // A hidden set still says why its levels draw nothing.
+        if (m_contoursStarted && m_cellColumns >= 2 && m_cellRows >= 2)
+            syncContourLayer();
+        this->plot->replot();
+        return;
+    }
+    vc::Settings settings;
+    syncContourLayer(&settings);
+    ContourLayer &layer = m_contourState->layer;
 
     bool tooMany = false;
     vc::LineSource source = layer.lineSource(
