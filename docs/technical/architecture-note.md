@@ -1319,7 +1319,7 @@ state sync for free (no manual `connect` pairs needed for the boolean toggles).
 | 3D WCS axes (`vtkCubeAxesActor`) | `actionShow3dWcsAxes` | View → WCS Box in the 3-D View | *3-D View Settings* → **3D REFERENCE** → "Show 3D WCS axes" toggle button |
 | Slice animation | `actionPlaySlices` + `animationFpsGroup` + `animationModeGroup` | View → Play Slices / Animation Speed / Animation Mode | *2-D View Settings* → **SLICE ANIMATION** → "▶ Play" button + FPS combo (preset 2 / 5 / 10 / 15 / 30, **no free-form entry**) + Mode combo (Loop / Bounce / Stop at End) |
 | 3D pick on plane click | `actionPickSpectrum3d` | View → Pick Spectrum on Plane Click | *3-D View Settings* → **3D INTERACTION** → "Pick spectrum on plane click" toggle button |
-| Slice contours overlay | `ui->checkContours` (canonical state holder, hidden) | — | *2-D View Settings* → **CONTOURS** → "Show Contours" toggle button (drives the hidden checkbox; existing `checkStateChanged` handler stays untouched) + Level / Lower / Upper line edits |
+| Contours of the slice and of the maps in panes | `m_actContours` (Tools ▸ Contours ▸ Show Contours, listed in `cubeTools()`, gated by `CubeToolGate::Decision::contours`) | Tools menu / Inspector ▸ Analysis | *Inspector ▸ Parameters* → `ContourToolBlock` ("Contours of" box + `ContourSettingsPanel`), shared with the image window; no control in the left dock |
 | 2-D view mode | menu actions `actionSlice` / `actionMomentMap` | View → Slice / Moment Map | *2-D View Settings* → inline `SegmentedToggle` ("Slice | Moment Map") at the top of the page, same widget family as RENDERING MODE / VOLUME RENDERING |
 
 Implementation notes:

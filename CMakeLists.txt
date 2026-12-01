@@ -827,6 +827,8 @@ set(PROJECT_SOURCES
         src/gui/ContourSets.h
         src/gui/ContourSettingsPanel.cpp
         src/gui/ContourSettingsPanel.h
+        src/gui/ContourToolBlock.cpp
+        src/gui/ContourToolBlock.h
         src/gui/ContourExport.cpp
         src/gui/ContourExport.h
         src/gui/vtkWindowImage_Annotations.cpp

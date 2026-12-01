@@ -562,9 +562,12 @@ vtkWindowCube::SeriesCarry vtkWindowCube::captureSeriesView() const
     this->captureCamera3d(v);
 
     // Contours, and the isosurface levels.
-    carry.contoursShown = ui->checkContours && ui->checkContours->isChecked();
-    if (m_contourPanel) {
-        carry.contours = m_contourPanel->settings();
+    // The slice's own set, shown with the tool on (#681: contours are a Tools entry).
+    carry.contoursShown = m_actContours && m_actContours->isChecked() && m_sliceContoursStarted
+            && m_contourLayer && m_contourLayer->visible();
+    // The slice's own settings: the panel may be editing a map's set.
+    if (m_contourLayer) {
+        carry.contours = m_contourLayer->settings();
         carry.contourBoundsTyped = m_contourBoundsTyped;
     }
     carry.isoLevels = m_isoLevels;
@@ -768,8 +771,15 @@ void vtkWindowCube::applySeriesContours()
     m_contourPanel->setSettings(s);
     this->applyContourPixelScale();
     m_contourPanel->setProblem(m_contourLayer->setSettings(s));
-    if (m_seriesCarry.contoursShown && ui->checkContours && !ui->checkContours->isChecked())
-        ui->checkContours->setChecked(true);   // its toggled() shows the layer and the panel
+    if (m_seriesCarry.contoursShown && m_actContours) {
+        // The slice's set with the settings just applied, then the tool on: its
+        // toggled() syncs the targets and the Parameters block.
+        this->startSliceContours();
+        if (!m_actContours->isChecked())
+            m_actContours->setChecked(true);
+        else
+            this->refreshContourTargets(true, QString());
+    }
 }
 
 void vtkWindowCube::applyVolumeColourRange(double lo, double hi)

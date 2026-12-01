@@ -379,17 +379,31 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
 
 ### Contours
 
-- *Show Contours* (the left dock's *Contours* card, or the *Layers* row) draws
-  the current 2-D slice as contours, and follows the channel. This also holds
-  for the slices of simulation cubes. The settings appear in *Inspector ▸
-  Parameters* while the tool is on: levels by count, by n × σ of the noise of
-  the channel, logarithmic or a typed list; an optional Gaussian smoothing;
-  one colour, a colour map or a colour per level; the line width; dashed
-  negative levels. They are the same as for the image viewer's contours and
-  are described with them in [Image viewer](image-viewer.md).
-- *Export Contours…* in that panel saves the contours of the channel on screen
-  as a DS9 region file or a table of vertices, in the sky frame of the window or
-  in cube pixels.
+- *Show Contours* turns the tool on. It is available while the 2-D slice or a
+  2-D map (a moment, a channel map, a cropped map) is shown in a pane, and it
+  starts the contours of the pane you are working in: the map there, else the
+  slice. The slice's contours follow the channel on screen; this also holds for
+  the slices of simulation cubes. Turning the tool off hides every set (they come
+  back when it is turned on again).
+- Everything else is in *Inspector ▸ Parameters* while the tool is on, in the
+  same block as in the image viewer. The *Contours of* box lists the *2D Slice*
+  and every map a pane shows; it is hidden while there is only one source. Pick a
+  source and tick *Show contours* to start its contours (a map starts from 3, 5,
+  10 and 20 σ of its own pixels, or logarithmic levels where σ says nothing, and
+  the panel says so). Each source has its own set, with its own levels, colours
+  and width, and the sets are drawn together: a map's on the pane that shows it
+  and, when the map is on the slice's own pixel grid, on the 2-D slice too. A
+  hidden set is listed as *(hidden)*, one whose map no pane shows as *(not on
+  screen)*; *Delete* (next to *Show contours*) removes that set alone, and a map taken out of
+  Session Data takes its contours with it.
+- The settings are levels by count, by n × σ of the noise (of the channel or map
+  picked), logarithmic or a typed list; an optional Gaussian smoothing; one
+  colour, a colour map or a colour per level; the line width; dashed negative
+  levels. They are the same as for the image viewer's contours and are described
+  with them in [Image viewer](image-viewer.md).
+- *Export Contours…* in that block saves the contours of the source picked as a
+  DS9 region file or a table of vertices, in the sky frame of the window or in
+  cube pixels.
 
 ### Views
 

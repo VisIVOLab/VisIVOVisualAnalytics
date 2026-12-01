@@ -187,3 +187,148 @@ void TestContourSets::rowsMovingKeepTheSetsWithTheirLayers()
     // The box that stood on b follows it to row 2.
     QCOMPARE(vc::targetOfKey(targets, &actorB), 2);
 }
+
+// ── Cube window ──────────────────────────────────────────────────────────────
+
+namespace {
+
+int momentSet, velocitySet;
+
+vc::ProductSetInfo productSet(const QString &id, const void *key, bool visible = true)
+{
+    return { id, key, visible };
+}
+
+}   // namespace
+
+void TestContourSets::cubeListsTheSliceThenEveryMap()
+{
+    const QVector<vc::ProductInfo> maps{ { u"m0"_s, u"Moment 0"_s, true },
+                                         { u"m1"_s, u"Moment 1"_s, true } };
+    const auto targets = vc::cubeContourTargets(true, false, false, maps, {});
+    QCOMPARE(targets.size(), 3);
+    QCOMPARE(int(targets.at(0).kind), int(vc::Target::Kind::Slice));
+    QVERIFY(targets.at(0).master);
+    QCOMPARE(targets.at(0).label, u"2D Slice"_s);
+    QCOMPARE(int(targets.at(1).kind), int(vc::Target::Kind::Product));
+    QCOMPARE(targets.at(1).label, u"Moment 0"_s);
+    QCOMPARE(targets.at(2).id, u"m1"_s);
+}
+
+void TestContourSets::cubeSliceIsListedOnlyWhenShownOrStarted()
+{
+    const QVector<vc::ProductInfo> maps{ { u"m0"_s, u"Moment 0"_s, true } };
+    // Not on screen and never started: only the map.
+    auto targets = vc::cubeContourTargets(false, false, false, maps, {});
+    QCOMPARE(targets.size(), 1);
+    QCOMPARE(int(targets.at(0).kind), int(vc::Target::Kind::Product));
+    // Started, then its pane left the screen: still listed, so it can be deleted.
+    targets = vc::cubeContourTargets(false, true, true, maps, {});
+    QCOMPARE(targets.size(), 2);
+    QVERIFY(targets.at(0).hasSet);
+    QVERIFY(targets.at(0).visible);
+    // Shown but not started: nothing to delete.
+    targets = vc::cubeContourTargets(true, false, true, maps, {});
+    QVERIFY(!targets.at(0).hasSet);
+    QVERIFY(!targets.at(0).visible);
+}
+
+void TestContourSets::cubeMapWithoutASetIsStillListed()
+{
+    const QVector<vc::ProductInfo> maps{ { u"m0"_s, u"Moment 0"_s, true },
+                                         { u"m1"_s, u"Moment 1"_s, true } };
+    const auto targets = vc::cubeContourTargets(
+            true, false, false, maps, { productSet(u"m1"_s, &velocitySet) });
+    QVERIFY(!targets.at(1).hasSet);
+    QCOMPARE(targets.at(1).setIndex, -1);
+    QCOMPARE(targets.at(1).label, u"Moment 0"_s);
+    QVERIFY(targets.at(2).hasSet);
+    QCOMPARE(targets.at(2).setIndex, 0);
+    QCOMPARE(targets.at(2).key, static_cast<const void *>(&velocitySet));
+}
+
+void TestContourSets::cubeChannelsPaneIsAMapLikeTheOthers()
+{
+    // While a map is the slice's backdrop the slice's channels sit in a pane of
+    // their own; it is listed and keeps its own set, so Show Contours has a
+    // source there.
+    const QVector<vc::ProductInfo> maps{ { u"channels"_s, u"Channels"_s, true } };
+    auto targets = vc::cubeContourTargets(false, false, false, maps, {});
+    QCOMPARE(targets.size(), 1);
+    QCOMPARE(targets.at(0).label, u"Channels"_s);
+    targets = vc::cubeContourTargets(false, false, false, maps,
+                                     { productSet(u"channels"_s, &momentSet) });
+    QVERIFY(targets.at(0).hasSet);
+    QCOMPARE(vc::targetOfProduct(targets, u"channels"_s), 0);
+}
+
+void TestContourSets::cubeSetsAreFoundByProductId()
+{
+    const QVector<vc::ProductSetInfo> sets{ productSet(u"m1"_s, &velocitySet),
+                                            productSet(u"m0"_s, &momentSet) };
+    QCOMPARE(vc::setOfProduct(sets, u"m0"_s), 1);
+    QCOMPARE(vc::setOfProduct(sets, u"m1"_s), 0);
+    QCOMPARE(vc::setOfProduct(sets, u"m2"_s), -1);
+    QCOMPARE(vc::setOfProduct(sets, QString()), -1);
+}
+
+void TestContourSets::cubeHiddenAndOffScreenSetsSayso()
+{
+    const QVector<vc::ProductInfo> maps{ { u"m0"_s, u"Moment 0"_s, true },
+                                         { u"m1"_s, u"Moment 1"_s, false } };
+    const QVector<vc::ProductSetInfo> sets{ productSet(u"m0"_s, &momentSet, false),
+                                            productSet(u"m1"_s, &velocitySet, true) };
+    const auto targets = vc::cubeContourTargets(false, false, false, maps, sets);
+    QCOMPARE(targets.at(0).label, u"Moment 0 (hidden)"_s);
+    QCOMPARE(targets.at(1).label, u"Moment 1 (not on screen)"_s);
+    // The name alone stays available for messages.
+    QCOMPARE(targets.at(1).name, u"Moment 1"_s);
+}
+
+void TestContourSets::cubeRemovedMapTakesItsSetOnly()
+{
+    const QVector<vc::ProductSetInfo> sets{ productSet(u"m0"_s, &momentSet),
+                                            productSet(u"m1"_s, &velocitySet) };
+    QCOMPARE(vc::staleProductSets(sets, { u"m0"_s, u"m1"_s }), QVector<QString>());
+    QCOMPARE(vc::staleProductSets(sets, { u"m1"_s }), QVector<QString>({ u"m0"_s }));
+    QCOMPARE(vc::staleProductSets(sets, {}).size(), 2);
+}
+
+void TestContourSets::cubeBoxStaysOnItsSourceThenOnThePreferredMap()
+{
+    const QVector<vc::ProductInfo> maps{ { u"m0"_s, u"Moment 0"_s, true },
+                                         { u"m1"_s, u"Moment 1"_s, true } };
+    const auto targets = vc::cubeContourTargets(true, true, true, maps, {});
+    // It stood on the second map: it stays there after the list was rebuilt.
+    vc::Target before;
+    before.kind = vc::Target::Kind::Product;
+    before.id = u"m1"_s;
+    const int stay = vc::cubeTargetOfSource(targets, before);
+    QCOMPARE(stay, 2);
+    QCOMPARE(vc::cubeTargetToShow(targets, stay, u"m0"_s), 2);
+    // The slice is found by its kind, the map by its id.
+    vc::Target slice;
+    slice.kind = vc::Target::Kind::Slice;
+    QCOMPARE(vc::cubeTargetOfSource(targets, slice), 0);
+    // That map is gone: the active pane's map, else the first line.
+    before.id = u"gone"_s;
+    QCOMPARE(vc::cubeTargetOfSource(targets, before), -1);
+    QCOMPARE(vc::cubeTargetToShow(targets, -1, u"m1"_s), 2);
+    QCOMPARE(vc::cubeTargetToShow(targets, -1, QString()), 0);
+    QCOMPARE(vc::cubeTargetToShow({}, -1, u"m1"_s), -1);
+}
+
+void TestContourSets::showContoursStartsTheSourceInUseBeforeTurningOff()
+{
+    using P = vc::ShowContoursPress;
+    // The tool is off: the press turns it on, whatever the source.
+    QCOMPARE(vc::showContoursPress(false, true, false), P::TurnOn);
+    QCOMPARE(vc::showContoursPress(false, false, false), P::TurnOn);
+    // On, the slice's set shown, a map pane in use without a set: its set starts,
+    // the tool stays on (the first press used to hide the slice's set).
+    QCOMPARE(vc::showContoursPress(true, true, false), P::StartSource);
+    // On and the source in use is shown: the press turns the tool off.
+    QCOMPARE(vc::showContoursPress(true, true, true), P::TurnOff);
+    // On with nothing to start (a 3-D pane only): the press turns it off.
+    QCOMPARE(vc::showContoursPress(true, false, false), P::TurnOff);
+}
