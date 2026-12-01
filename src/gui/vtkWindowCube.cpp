@@ -26,6 +26,7 @@
 #include "app/PlutoCartesianView.h"
 #include "DatasetBeamControl.h"
 #include "InspectorPanel.h"
+#include "theme/DockWidgets.h"
 #include "theme/SegmentedToggle.h"
 #include "app/ProductRegistry.h"
 #include "app/HostMemory.h"
@@ -8511,7 +8512,7 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     // The 3-D counterpart of Extract Spectrum: click the cutting plane in the
     // 3-D view instead of a pixel on the slice. The gate already knew about it
     // (view3dTools) but it was listed nowhere a user browses tools — only in
-    // the View menu and the INTERACTION dock.
+    // the View menu and (until #684) the INTERACTION dock.
     add(u"Spectral"_s, self->actionPickSpectrum3d);
     add(u"Spectral"_s, self->m_actPinSpectrum);
     add(u"Spectral"_s, self->actionExtractPvDiagram);
@@ -8801,51 +8802,19 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     rootLay->setContentsMargins(0, 0, 0, 0);
     rootLay->setSpacing(0);
 
-    const QString hdrCss = QStringLiteral(
-            "QPushButton{background:transparent;border:none;color:%1;%2"
-            "padding:8px 14px;text-align:left;}")
-            .arg(fgMuted, VisivoTheme::sectionHeaderCss());
-
-    // Collapsible flat section: header (▼/▶) + content. A full-width rule is drawn
-    // only when @p divider — a section reads from the weight of its header, so the
-    // collapsible ▶ sections (INTERACTION / SLICE ANIMATION) carry no line (§3.0c).
-    // QPushButton, not QToolButton: Qt's stylesheet `text-align` is honoured by
-    // QPushButton and silently ignored by QToolButton, which always centres its
-    // label. The headers had carried `text-align:left` all along and still came
-    // out centred, out of line with every control underneath them.
+    // Collapsible flat section: the shared header (▼/▶) + content, the same one
+    // the Inspector's sections use (issue #684). A full-width rule is drawn only
+    // when @p divider: a section reads from the weight of its header, so the
+    // collapsible ▶ sections (INTERACTION / SLICE ANIMATION) carry no line
+    // (§3.0c).
     auto addSection = [&](const QString &title, bool expanded, bool divider = true,
-                          QPushButton **outHdr = nullptr) -> QVBoxLayout * {
-        auto *hdr = new QPushButton(root);
-        if (outHdr)
-            *outHdr = hdr;
-        hdr->setCheckable(true);
-        hdr->setChecked(expanded);
-        hdr->setCursor(Qt::PointingHandCursor);
-        hdr->setFlat(true);
-        // TabFocus is what QToolButton set for itself, so the headers stay
-        // reachable by keyboard exactly as before; QPushButton's own default
-        // (StrongFocus) would additionally take focus on a click.
-        hdr->setFocusPolicy(Qt::TabFocus);
-        hdr->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        hdr->setStyleSheet(hdrCss);
-        auto setTxt = [hdr, title](bool on) { hdr->setText((on ? u"▼  "_s : u"▶  "_s) + title); };
-        setTxt(expanded);
-        rootLay->addWidget(hdr);
-        auto *content = new QWidget(root);
-        auto *cl = new QVBoxLayout(content);
-        cl->setContentsMargins(10, 0, 10, 8);
-        cl->setSpacing(6);   // rows are fixed 28 → step ≈ 34 (§3.0c density)
-        content->setVisible(expanded);
-        rootLay->addWidget(content);
-        QObject::connect(hdr, &QPushButton::toggled, content,
-                         [content, setTxt](bool on) { setTxt(on); content->setVisible(on); });
-        if (divider) {
-            auto *rule = new QFrame(root);
-            rule->setFixedHeight(1);
-            rule->setStyleSheet(u"background: rgba(4,138,191,0.20); border:none;"_s);
-            rootLay->addWidget(rule);
-        }
-        return cl;
+                          visivo::dock::CollapsibleSection **outSection = nullptr)
+            -> QVBoxLayout * {
+        auto *section = new visivo::dock::CollapsibleSection(title, expanded, divider, root);
+        if (outSection)
+            *outSection = section;
+        rootLay->addWidget(section);
+        return section->contentLayout();
     };
 
     // Detach a widget from its current layout before re-hosting it, so no stale
@@ -8860,9 +8829,9 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     // ── DISPLAY — <active pane> (§5.2): a stacked section. Page 0 = the 3D controls
     // (unchanged). Page 1 = the 2D/Moment pane page driving the active Pane2DView. The
     // header text + current page follow the active pane via activePaneChanged.
-    QPushButton *dispHdr = nullptr;
-    QVBoxLayout *disp = addSection(u"DISPLAY, 3D"_s, true, true, &dispHdr);
-    m_displayHeaderBtn = dispHdr;
+    visivo::dock::CollapsibleSection *dispSection = nullptr;
+    QVBoxLayout *disp = addSection(u"DISPLAY, 3D"_s, true, true, &dispSection);
+    m_displaySection = dispSection;
     auto *dispStack = new QStackedWidget(root);
     m_displayStack = dispStack;
     disp->addWidget(dispStack);
@@ -9182,13 +9151,10 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     }
     // Pages added after the first never emitted currentChanged: size them now.
     emit dispStack->currentChanged(dispStack->currentIndex());
-    // The DISPLAY section header + which page follow the active pane; keep the header
-    // text correct through collapse/expand too (its built-in setTxt would revert it).
+    // The DISPLAY section header + which page follow the active pane (the section
+    // keeps its glyph in step with collapse and expand by itself).
     QObject::connect(this, &vtkWindowCube::activePaneChanged, root,
                      [this](int) { updateDisplaySectionForActivePane(); });
-    if (m_displayHeaderBtn)
-        QObject::connect(m_displayHeaderBtn, &QPushButton::toggled, root,
-                         [this](bool) { updateDisplaySectionForActivePane(); });
     updateDisplaySectionForActivePane();
 
     // ── LAYERS — visibility rows, filtered to the active pane ─────────────────
@@ -9352,34 +9318,14 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     // produced both live in the Inspector. Reach is covered by the Tools menu
     // and ⌘K, and the Inspector's rail expands in one click (user request).
 
-    // ── INTERACTION ▶ (collapsed) ─────────────────────────────────────────────
-    QVBoxLayout *inter = addSection(u"INTERACTION"_s, false, /*divider=*/false);
-    {
-        auto *cb = new QCheckBox(u"Pick spectrum on cutting plane"_s);
-        cb->setStyleSheet(QStringLiteral("color:%1; font-family:'Lato'; font-size:11px;").arg(fg));
-        if (actionPickSpectrum3d) {
-            cb->setChecked(actionPickSpectrum3d->isChecked());
-            QObject::connect(cb, &QCheckBox::clicked, actionPickSpectrum3d,
-                             [this]() { actionPickSpectrum3d->trigger(); });
-            QObject::connect(actionPickSpectrum3d, &QAction::toggled, cb,
-                             [cb](bool on) { QSignalBlocker b(cb); cb->setChecked(on); });
+    // ── A simulation volume's display controls: slice axis and position, units
+    // and time, the fields, the AMR mesh (issue #684). They decide how the data
+    // looks, so they are here with DISPLAY and LAYERS, not in the Inspector.
+    this->addSimulationDisplaySections(rootLay);
 
-            // No longer gated on the cutting plane. It once picked only that
-            // plane, so the plane was a prerequisite; now it reads the volume and
-            // the isosurface too, and requiring the plane would block the case
-            // the tool exists for — a feature you can see in the rendering and
-            // in no single channel.
-            cb->setToolTip(
-                    u"Click the 3D view to plot the spectrum at what you clicked. "
-                    u"Which voxel that is follows the blend mode: MIP gives the "
-                    u"brightest sample along the ray, Composite the front surface, "
-                    u"the isosurface and the cutting plane the point you hit. The "
-                    u"status bar names the channel and its velocity."_s);
-        } else {
-            cb->setEnabled(false);
-        }
-        inter->addWidget(cb);
-    }
+    // No INTERACTION section any more: its one control, "Pick spectrum on cutting
+    // plane", is a tool, and tools are switched on from Tools ▸ Spectral (and the
+    // Inspector's Analysis list), which already list the same action (issue #684).
 
     // ── SLICE ANIMATION ▶ (collapsed) ─────────────────────────────────────────
     QVBoxLayout *anim = addSection(u"SLICE ANIMATION"_s, false, /*divider=*/false);
@@ -10669,7 +10615,7 @@ void vtkWindowCube::showPaneLUTCustomizer()
 
 void vtkWindowCube::updateDisplaySectionForActivePane()
 {
-    if (!m_displayStack || !m_displayHeaderBtn)
+    if (!m_displayStack || !m_displaySection)
         return;
     const ViewId kind =
             (m_activePane >= 0 && m_activePane < 4) ? m_slots[m_activePane].view.kind : ViewId::None;
@@ -10718,8 +10664,7 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
                   : (kind == ViewId::Spectrum) ? u"SPECTRUM"_s
                   : hasActive                  ? u"NO PRODUCT"_s   // a None "empty" pane is active
                                                : u"NO PANE SELECTED"_s;
-    const bool open = m_displayHeaderBtn->isChecked();
-    m_displayHeaderBtn->setText((open ? u"▼  "_s : u"▶  "_s) + u"DISPLAY - "_s + title);
+    m_displaySection->setTitle(u"DISPLAY - "_s + title);
 
     // LAYERS follows the active pane. Volume, the cutting plane and the WCS axes
     // are 3-D actors; contours are drawn into the slice renderer. Showing all of
@@ -13536,23 +13481,9 @@ void vtkWindowCube::updateActiveMapStats()
                                .arg(QLatin1StringView(VisivoTheme::kSecondary())));
     lay->addWidget(cap);
 
+    // The Inspector's own row, so these line up with every other row of the tab.
     auto addRow = [&](const QString &key, const QString &value) {
-        auto *row = new QWidget(m_activeMapStatsSection);
-        auto *h = new QHBoxLayout(row);
-        h->setContentsMargins(0, 1, 0, 1);
-        h->setSpacing(8);
-        auto *k = new QLabel(key, row);
-        k->setStyleSheet(QStringLiteral("color:%1; font-family:'Lato'; font-size:11px;")
-                                 .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
-        h->addWidget(k, 1);
-        auto *val = new QLabel(value, row);
-        val->setStyleSheet(QStringLiteral("color:%1; font-family:'JetBrains Mono','SF Mono',"
-                                          "monospace; font-size:11px;")
-                                   .arg(QLatin1StringView(VisivoTheme::kOnSurface())));
-        val->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        val->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        h->addWidget(val, 0, Qt::AlignRight);
-        lay->addWidget(row);
+        lay->addWidget(visivo::dock::makeKeyValueRow(key, value, m_activeMapStatsSection));
     };
     addRow(u"Pixels"_s, QString::number(stats.count));
     addRow(u"Min"_s, num(stats.min));
@@ -13637,14 +13568,9 @@ void vtkWindowCube::setupInspector()
                 this->setBeamInfo(majorDeg, minorDeg, paDeg);
             });
     this->refreshUnitAndBeamRows();
-    this->addSimulationInspectorRows(panel);
-    this->addAmrInspectorRows(panel);
 
     // Flatten a re-hosted stat widget so it reads as a value, not an input box.
-    const QString statCss =
-            QStringLiteral("border:none; background:transparent; color:%1;"
-                           " font-family:'JetBrains Mono','SF Mono',monospace; font-size:11px;")
-                    .arg(QLatin1StringView(VisivoTheme::kOnSurface()));
+    const QString statCss = visivo::dock::flatValueCss();
     auto statVal = [&](QWidget *w) { if (w) w->setStyleSheet(statCss); return w; };
 
     panel->addPropertyCaption(u"STATISTICS"_s);
@@ -13687,7 +13613,7 @@ void vtkWindowCube::setupInspector()
     // column's LAYERS block, NOT in the Inspector — that keeps Properties compact
     // and fills the otherwise-empty Session Data column. Only info/stats stays in
     // Properties.
-    // Left dock: the FLAT rebuilt controls (DISPLAY—3D / LAYERS / INTERACTION /
+    // Left dock: the FLAT rebuilt controls (DISPLAY—3D / LAYERS / simulation sections /
     // SLICE ANIMATION), re-hosting the wired widgets out of the assembler's cards.
     // The old card pages (m_inspectorPage3d/2d/Info) stay parked in the hidden
     // holder — their remaining widgets are used later (2D pane header, stats KV).

@@ -28,7 +28,8 @@
 
 #include "ColorMaps.h"
 #include "ColourBarTicks.h"
-#include "InspectorPanel.h"
+#include <QDockWidget>
+#include "WorkspaceChrome.h"
 #include "LayerBlendLut.h"
 #include "VolumeColorbar.h"
 #include "CubeLodVolumes.h"
@@ -1077,19 +1078,22 @@ void vtkWindowCube::fieldsFollowMainCube()
     }
 }
 
-// ── The Inspector's rows ────────────────────────────────────────────────────
+// ── The left dock's FIELDS section ──────────────────────────────────────────
 
-void vtkWindowCube::addFieldInspectorRows(InspectorPanel *panel)
+void vtkWindowCube::addFieldDisplaySection(QVBoxLayout *rootLay)
 {
-    if (!panel || !m_simulationVolume)
+    if (!rootLay || !m_simulationVolume)
         return;
-    m_fieldsCaption = panel->addPropertyCaption(u"FIELDS"_s);
+    auto *section = new visivo::dock::CollapsibleSection(u"FIELDS"_s, true, false,
+                                                         rootLay->parentWidget());
+    rootLay->addWidget(section);
+    m_fieldsSection = section;
     auto *host = new QWidget();
     auto *layout = new QVBoxLayout(host);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(6);
     m_fieldsHost = host;
-    panel->addPropertiesSection(host);
+    section->contentLayout()->addWidget(host);
     this->rebuildFieldsPanel();
 }
 
@@ -1100,9 +1104,8 @@ void vtkWindowCube::rebuildFieldsPanel()
     // Hidden while the dataset has no other field (and until the siblings are
     // known), so a single-field run shows no empty section.
     const bool shown = m_siblingFieldList.size() >= 2;
-    m_fieldsHost->setVisible(shown);
-    if (m_fieldsCaption)
-        m_fieldsCaption->setVisible(shown);
+    if (m_fieldsSection)
+        m_fieldsSection->setVisible(shown);
     auto *layout = qobject_cast<QVBoxLayout *>(m_fieldsHost->layout());
     if (!layout)
         return;
@@ -1300,6 +1303,8 @@ void vtkWindowCube::rebuildFieldsPanel()
               f.get());
     }
     layout->addStretch(1);
+    // What was built after the dock was fitted takes the dock's field size.
+    WorkspaceChrome::fitControlsToColumn(m_fieldsHost);
 }
 
 void vtkWindowCube::fieldsFollowUnits()

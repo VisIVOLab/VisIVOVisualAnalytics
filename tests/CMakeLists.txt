@@ -220,6 +220,8 @@ add_executable(VisIVOTests
     test_vbt_byte_order.cpp
     TestCubeStatRows.h
     test_cube_stat_rows.cpp
+    TestDockRowLayout.h
+    test_dock_row_layout.cpp
     TestRecentReopen.h
     test_recent_reopen.cpp
     TestThresholdShare.h

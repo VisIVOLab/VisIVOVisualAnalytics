@@ -16,8 +16,14 @@ for regions, [Regions](../use-cases/04-regions.md).
   spectrum, a moment map or another product.
 - *Left dock*: *Session Data* (the cube's views and the products made from it)
   above the display controls: *DISPLAY* (titled after the active pane, for
-  example *DISPLAY, 3D*), *LAYERS*, *INTERACTION*, *SLICE ANIMATION*.
-- *Inspector* (right): *Properties*, *Analysis* (the tools), *Parameters* (the
+  example *DISPLAY, 3D*), *LAYERS*, *SLICE ANIMATION*. A
+  simulation volume adds *SLICE* (axis and position), *UNITS* (physical units,
+  time), *FIELDS* and, for an AMR cube, *AMR MESH*, because they decide how the
+  data look. Every section has a ▼/▶ header that collapses it, in the left dock
+  and in the Inspector alike.
+- *Inspector* (right): information and analysis. *Properties* (the statistics,
+  units and WCS, as rows with the label on the left and the values in one
+  column), *Analysis* (the tools), *Parameters* (the
   armed tool's settings and the selected product's provenance) and, when
   available, *Copilot*. *View ▸ Inspector Panel* shows or hides it. Drag its
   left edge to widen it when a value (the beam, the unit, a path) is cut; the
@@ -269,8 +275,7 @@ Rules that decide availability:
   again to resume. Turning the tool off (or *Esc*) keeps a frozen spectrum as a
   *SPEC* product in Session Data; a curve still following the cursor is
   discarded. On a preview the spectrum is read from the full-resolution cube.
-- *Pick Spectrum on Plane Click* (also *Pick spectrum on cutting plane* in
-  *INTERACTION*): click the 3-D rendering to get the spectrum at the voxel
+- *Pick Spectrum on Plane Click* (also in *Inspector ▸ Analysis*): click the 3-D rendering to get the spectrum at the voxel
   hit. Which voxel follows the blend: MIP the brightest on the ray, MinIP the
   faintest, Composite the first voxel above the threshold, the isosurface its
   surface, the cutting plane the voxel under the click. A sphere marks the hit
@@ -390,7 +395,7 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   followed, including *Shift+R* and the *Camera* presets. The chips next to the
   button choose which facets are linked. See
   [Figures, movies and linked views](publication-output.md).
-- *Add Field…* (Inspector, *Fields*; simulation volumes with other variables):
+- *Add Field…* (left dock, *FIELDS*; simulation volumes with other variables):
   puts a second or third variable of the same run in this window's slice and 3-D
   box, instead of a second window. See
   [Several variables in one view](pluto-output.md#several-variables-in-one-view).

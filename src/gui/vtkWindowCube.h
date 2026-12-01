@@ -2,6 +2,7 @@
 #define vtkWindowCube_H
 
 #include "ContourLayer.h"
+#include "theme/DockWidgets.h"
 #include "RemoteSessionRecovery.h"
 #include "WcsAxisTicks.h"
 #include "BackendClient.h"
@@ -945,7 +946,7 @@ private:
     // §5.2: the DISPLAY dock section follows the active pane. Page 0 = the 3D controls
     // (unchanged, holds m_uiAssembler/ui singletons); page 1 = the 2D/Moment pane page
     // (colormap + CARTA range presets + scale/symmetric) driving the active Pane2DView.
-    QPointer<QPushButton> m_displayHeaderBtn;
+    QPointer<visivo::dock::CollapsibleSection> m_displaySection;   ///< DISPLAY: its title follows the pane
 
     // LAYERS rows kept so updateDisplaySectionForActivePane() can show only the
     // ones that act on the pane in front of the user.
@@ -3596,7 +3597,11 @@ protected:
     /// slice axis and the units now say.
     void syncSliceAxisUi();
     void refreshSimulationRows();
-    void addSimulationInspectorRows(class InspectorPanel *panel);
+    /// The display controls of a simulation volume, as sections of the LEFT dock
+    /// (issue #684): SLICE (axis, position), UNITS (physical, time), then FIELDS
+    /// and AMR MESH below. They change how the data looks, so they sit with the
+    /// other display adjustments, not in the Inspector.
+    void addSimulationDisplaySections(QVBoxLayout *rootLay);
     /// Ask the backend again for everything shown in the units now in force
     /// (preview, slices): the values the data routes return change with them.
     void reloadForDisplayUnits();
@@ -3617,8 +3622,8 @@ protected:
     bool m_amrBlocksOn{ false };
     QTimer m_amrBlocksTimer;
     int m_amrBlocksSeq{ 0 };
-    QPointer<QWidget> m_amrHost;       ///< the Inspector's AMR rows, shown for an AMR cube
-    QPointer<QLabel> m_amrCaption;
+    QPointer<QWidget> m_amrHost;       ///< the AMR MESH rows, shown for an AMR cube
+    QPointer<QWidget> m_amrSection;    ///< the whole AMR MESH section of the left dock
     QPointer<QLabel> m_amrStatus;
     QPointer<QCheckBox> m_amrBlocksCheck;
     QPointer<QAction> m_actRefineAmr;
@@ -3627,7 +3632,7 @@ protected:
     /// Read the header once the window is up and, for an AMR cube, switch the
     /// AMR tools on.
     void detectAmrCube();
-    void addAmrInspectorRows(class InspectorPanel *panel);
+    void addAmrDisplaySection(QVBoxLayout *rootLay);
     /// Show the AMR rows of the Inspector with what the header said.
     void showAmrTools();
     void setAmrBlocksShown(bool shown);
@@ -3657,14 +3662,14 @@ protected:
     std::optional<double> m_fieldSeam;   ///< typed seam / axis, in the units shown
     bool m_mainFieldShown{ true };
     double m_mainFieldOpacity{ 1.0 };
-    QPointer<QWidget> m_fieldsHost;          ///< the Inspector's list, rebuilt as fields change
-    QPointer<QLabel> m_fieldsCaption;        ///< its caption: shown with the list
+    QPointer<QWidget> m_fieldsHost;          ///< the list in the left dock, rebuilt as fields change
+    QPointer<QWidget> m_fieldsSection;       ///< its section: shown with the list
     QPointer<QComboBox> m_fieldLayoutCombo;
     QPointer<QLineEdit> m_fieldSeamEdit;
-    /// The Fields rows of the Inspector (a simulation volume). The section is
+    /// The FIELDS section of the left dock (a simulation volume). The section is
     /// there from the start and shown once the siblings are known: they arrive
-    /// (setSiblingFields) after the constructor has built the Inspector.
-    void addFieldInspectorRows(class InspectorPanel *panel);
+    /// (setSiblingFields) after the constructor has built the dock.
+    void addFieldDisplaySection(QVBoxLayout *rootLay);
     void rebuildFieldsPanel();
     /// The siblings of this window's field not yet added, as (name, path).
     QList<QPair<QString, QString>> fieldsToAdd() const;
@@ -3778,7 +3783,7 @@ protected:
     /// Populate the right Inspector shell (Properties/Analysis tabs) and wire the
     /// pane-layout + Linked controls. Tools trigger the existing dialog QActions.
     void setupInspector();
-    /// Build the FLAT left-dock controls (DISPLAY—3D / LAYERS / INTERACTION▶ /
+    /// Build the FLAT left-dock controls (DISPLAY—3D / LAYERS / simulation sections /
     /// SLICE ANIMATION▶) by re-hosting the already-wired controls into flat rows
     /// — no bordered cards. sidebarCardStyle() is left intact for other viewers.
     QWidget *buildFlatLeftDockControls();

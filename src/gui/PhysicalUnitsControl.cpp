@@ -2,7 +2,6 @@
 
 #include "PhysicalUnitsControl.h"
 
-#include "ElideOnResize.h"
 #include "app/BackendClient.h"
 
 #include <QCheckBox>
@@ -11,10 +10,12 @@
 #include <QFormLayout>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
+#include <QVBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QToolButton>
 #include <QtConcurrent/QtConcurrent>
 
@@ -52,26 +53,50 @@ QString shown(double v)
 PhysicalUnitsControl::PhysicalUnitsControl(QWidget *parent)
     : QWidget(parent)
 {
-    auto *layout = new QHBoxLayout(this);
+    // Two lines: the switch and the button, then what the values are shown in.
+    // The summary ("values in g cm^-3, lengths in cm (definitions.h)") is longer
+    // than the dock's value column, and beside the switch it was cut to
+    // "values i...tions.h)"; on a line of its own it wraps and is read in full.
+    auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(4);
-    m_label = new QLabel(u"-"_s, this);
-    m_label->setMinimumWidth(1);
-    m_label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    m_label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    layout->addWidget(m_label, 1);
+    layout->setSpacing(2);
+    auto *top = new QHBoxLayout();
+    top->setContentsMargins(0, 0, 0, 0);
+    top->setSpacing(4);
+    layout->addLayout(top);
     setProperty("inspectorFillRow", true);
     m_physicalBox = new QCheckBox(u"Physical"_s, this);
     connect(m_physicalBox, &QCheckBox::toggled, this, [this](bool on) { setPhysical(on); });
-    layout->addWidget(m_physicalBox);
+    top->addWidget(m_physicalBox);
+    top->addStretch(1);
     m_editButton = new QToolButton(this);
     m_editButton->setText(u"Units…"_s);
     m_editButton->setToolTip(u"Type the run's UNIT_DENSITY, UNIT_LENGTH and UNIT_VELOCITY, or a "
                              u"factor and unit for this variable. They are kept with the run, "
                              u"and read from definitions.h when it is next to the data."_s);
+    top->addWidget(m_editButton);
+    m_label = new QLabel(u"-"_s, this);
+    m_label->setWordWrap(true);
+    m_label->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->addWidget(m_label);
     connect(m_editButton, &QToolButton::clicked, this, &PhysicalUnitsControl::askForUnits);
-    layout->addWidget(m_editButton);
     refresh();
+}
+
+void PhysicalUnitsControl::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    fitSummaryHeight();
+}
+
+void PhysicalUnitsControl::fitSummaryHeight()
+{
+    if (!m_label || m_label->width() <= 0)
+        return;
+    const int wanted = m_label->heightForWidth(m_label->width());
+    if (wanted > 0 && m_label->minimumHeight() != wanted)
+        m_label->setMinimumHeight(wanted);
 }
 
 void PhysicalUnitsControl::setDataset(const QString &backendUrl, const QString &token,
@@ -109,7 +134,8 @@ void PhysicalUnitsControl::refresh()
 {
     if (m_label) {
         const QString text = visivo::units::unitsSummary(m_units, m_physical);
-        ElideOnResize::apply(m_label, text);
+        m_label->setText(text);
+        fitSummaryHeight();
         m_label->setToolTip(known() ? text
                                     : text + u"\nThe run gives no physical units (no "
                                              u"definitions.h was found next to the data). Type "

@@ -1417,7 +1417,6 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Polarisation"_s, self->m_actTogglePolVecs);
 
     add(u"Layers"_s, self->m_actMakeRgb);
-    add(u"Layers"_s, self->m_actBlendAdditive);
     add(u"Layers"_s, self->m_actSaveBlend);
 
     add(u"Products"_s, self->m_actPublicationFigure);

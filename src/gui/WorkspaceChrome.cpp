@@ -12,6 +12,7 @@
 #include "app/BackendClient.h"
 #include "app/RecentDatasetsManager.h"
 #include "app/ThemeManager.h"
+#include "theme/DockRowLayout.h"
 #include "theme/VisivoTheme.h"
 
 #include <QAction>
@@ -32,6 +33,7 @@
 #include <QHBoxLayout>
 #include <QShortcut>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QToolBar>
@@ -464,7 +466,24 @@ void WorkspaceChrome::fitControlsToColumn(QWidget *w)
         widget->setMinimumWidth(minimumWidth);
         widget->setSizePolicy(QSizePolicy::Expanding, widget->sizePolicy().verticalPolicy());
     };
+    // The compact field both docks share (issue #684): the same height and the
+    // same padding in the left dock and in the Inspector. A height the caller
+    // FIXED already is left alone, like the width above; the padding and font
+    // come from the theme's dockField rule.
+    const auto compact = [](QWidget *widget) {
+        if (widget->minimumHeight() != widget->maximumHeight())
+            widget->setFixedHeight(visivo::dock::kFieldHeight);
+        if (!widget->property("dockField").toBool()) {
+            widget->setProperty("dockField", true);
+            // Already polished (a re-hosted widget): the rule has to be applied.
+            if (widget->testAttribute(Qt::WA_WState_Polished)) {
+                widget->style()->unpolish(widget);
+                widget->style()->polish(widget);
+            }
+        }
+    };
     for (QComboBox *combo : w->findChildren<QComboBox *>()) {
+        compact(combo);
         // The minimum is what the combo may shrink TO, not what it will show:
         // four characters plus the arrow, so a long entry no longer sets the
         // width of the whole page. A combo whose short choices must always be
@@ -475,8 +494,10 @@ void WorkspaceChrome::fitControlsToColumn(QWidget *w)
             combo->setMinimumContentsLength(4);
         relax(combo, 70);
     }
-    for (QAbstractSpinBox *spin : w->findChildren<QAbstractSpinBox *>())
+    for (QAbstractSpinBox *spin : w->findChildren<QAbstractSpinBox *>()) {
+        compact(spin);
         relax(spin, 70);
+    }
     for (QLineEdit *edit : w->findChildren<QLineEdit *>()) {
         // Not the editor INSIDE a spin box or an editable combo: that one is
         // sized by its owner, which has already been given a minimum here, and
@@ -485,6 +506,9 @@ void WorkspaceChrome::fitControlsToColumn(QWidget *w)
         if (qobject_cast<QAbstractSpinBox *>(edit->parentWidget())
             || qobject_cast<QComboBox *>(edit->parentWidget()))
             continue;
+        // A read-only line edit made to read as a value keeps its own size.
+        if (!edit->isReadOnly())
+            compact(edit);
         relax(edit, 70);
     }
     // And let the forms GIVE them that width. QFormLayout's default on macOS is

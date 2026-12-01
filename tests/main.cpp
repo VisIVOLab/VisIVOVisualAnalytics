@@ -63,6 +63,7 @@
 #include "TestDatasetName.h"
 #include "TestVbtByteOrder.h"
 #include "TestCubeStatRows.h"
+#include "TestDockRowLayout.h"
 #include "TestRecentReopen.h"
 #include "TestColourBarTicks.h"
 #include "TestIsoLevels.h"
@@ -199,6 +200,7 @@ int main(int argc, char *argv[])
     { TestDatasetName      t; status |= QTest::qExec(&t, argc, argv); }
     { TestVbtByteOrder     t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeStatRows     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestDockRowLayout    t; status |= QTest::qExec(&t, argc, argv); }
     { TestRecentReopen     t; status |= QTest::qExec(&t, argc, argv); }
     { TestThresholdShare   t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarTicks   t; status |= QTest::qExec(&t, argc, argv); }
