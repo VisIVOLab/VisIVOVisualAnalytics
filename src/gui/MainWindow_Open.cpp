@@ -1218,7 +1218,8 @@ void MainWindow::adoptSessionContext(const QString &backendUrl, const QString &b
 void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
                                               const BackendOpenDatasetResult &opened,
                                               const BackendClient &client,
-                                              OpenRecord *record)
+                                              OpenRecord *record,
+                                              vtkWindowCube *replacing)
 {
     // A field of a VBT volume (issue #83): the viewer is given the field's
     // reference, the path every backend call reads that field by, and shows it
@@ -1306,6 +1307,21 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
         // The other fields of a VBT volume, each a cube of its own.
         cubeWin->setSiblingFields(opened.fields);
         cubeWin->applyAutoRenderModeOnOpen();
+        // A step of a run's timeline (#586): this window takes the view of the one
+        // it replaces, now that its units and fields are known.
+        if (replacing)
+            cubeWin->adoptSeriesFrom(replacing);
+        // Its timeline, when the user steps again: the same path, from this window.
+        {
+            const QString stUrl = client.baseUrl(), stToken = client.token(),
+                          stSession = client.sessionId();
+            const QPointer<vtkWindowCube> from(cubeWin);
+            QObject::connect(cubeWin, &vtkWindowCube::seriesOutputReady, this,
+                             [this, from, stUrl, stToken, stSession]() {
+                                 if (from)
+                                     this->openSeriesOutput(from, stUrl, stToken, stSession);
+                             });
+        }
         // A SoFiA-2 label mask is a dozen small integer blobs on zeros: in
         // Composite it reads as an empty black box, MIP shows every source.
         // MIP rather than an isosurface: it is the blend switch the viewer
@@ -1386,7 +1402,8 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
     // Record in recent datasets (uses the final kind returned by the backend).
     // Not a copy another application sent: the backend deletes it after a
     // while, and the sender holds the original.
-    if (this->recentMgr && !visivo::isReceivedCopy(path)) {
+    // A step of a run's timeline is the same run: no row of recents per output.
+    if (this->recentMgr && !replacing && !visivo::isReceivedCopy(path)) {
         const QString name = visivo::datasetDisplayName(path);
         this->recentMgr->record(path, name, opened.kind);
     }
@@ -1395,10 +1412,36 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
                               opened.datasetId, opened.depth,
                               opened.spectralAxisType, opened.spectralAxisUnit);
 
-    visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
+    if (auto *stepped = qobject_cast<vtkWindowCube *>(win); stepped && replacing) {
+        // In the place the old window had, as it had it: no jump of the window
+        // between outputs. The old one goes once this one is up.
+        if (stepped->seriesWindowMaximised()) {
+            win->setGeometry(stepped->seriesWindowGeometry());
+            win->showMaximized();
+        } else {
+            win->setGeometry(stepped->seriesWindowGeometry());
+            win->show();
+        }
+        QMetaObject::invokeMethod(replacing, &QWidget::close, Qt::QueuedConnection);
+    } else {
+        visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
+    }
     win->raise();
     win->activateWindow();
     noteOpenEnded(record, u"done"_s);   // the end of an open, for "Last 5 jobs"
+}
+
+void MainWindow::openSeriesOutput(vtkWindowCube *from, const QString &backendUrl,
+                                  const QString &backendToken, const QString &sessionId)
+{
+    if (!from)
+        return;
+    // The output was opened on the backend by the window's timeline (and read
+    // ahead); what is left is the window, made by the path every cube takes.
+    const SeriesOpened &step = from->seriesStep();
+    BackendClient client(backendUrl, backendToken);
+    client.setSessionId(sessionId);
+    this->openViewerFromOpenedDataset(step.path, step.opened, client, nullptr, from);
 }
 
 

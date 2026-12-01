@@ -21,6 +21,7 @@
 #include "TestCubeRegionGeom.h"
 #include "TestCubeToolGate.h"
 #include "TestSimulationVolume.h"
+#include "TestVolumeSeries.h"
 #include "TestDisplayFixes.h"
 #include "TestPlutoCartesianView.h"
 #include "TestAmrView.h"
@@ -152,6 +153,7 @@ int main(int argc, char *argv[])
     { TestCubeRegionGeom   t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeToolGate     t; status |= QTest::qExec(&t, argc, argv); }
     { TestSimulationVolume t; status |= QTest::qExec(&t, argc, argv); }
+    { TestVolumeSeries t; status |= QTest::qExec(&t, argc, argv); }
     { TestDisplayFixes t; status |= QTest::qExec(&t, argc, argv); }
     { TestPlutoCartesianView t; status |= QTest::qExec(&t, argc, argv); }
     { TestAmrView t; status |= QTest::qExec(&t, argc, argv); }

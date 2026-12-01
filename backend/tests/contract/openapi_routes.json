@@ -273,6 +273,7 @@
     "POST /v1/vlkb/tap",
     "POST /v1/volume_render/grid",
     "POST /v1/volume_render/preview",
+    "POST /v1/volumes/series",
     "POST /v1/vr/activity",
     "POST /v1/vr/headset/command",
     "POST /v1/vr/headset/hello",

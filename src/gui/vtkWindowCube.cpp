@@ -4215,6 +4215,9 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // endpoint color (yellow). Re-apply the selected LUT now that
     // the cube data and its scalar range are known.
     this->setVolumeLut(this->m_activeColorMapName);   // no Render
+    // A window that replaces another output's takes its volume look now that this
+    // one's range is known (the timeline, #586).
+    this->advanceSeriesCarry(SeriesStage::Preview);
 
     // Hide the 3D loading placeholder and do a single final render
     // that reflects real data, correct threshold, and correct LUT.
@@ -13628,6 +13631,7 @@ void vtkWindowCube::setupInspector()
                 this->setBeamInfo(majorDeg, minorDeg, paDeg);
             });
     this->refreshUnitAndBeamRows();
+    this->addSeriesInspectorRows(panel);   // the run's outputs as a timeline (#586)
     this->addSimulationInspectorRows(panel);
     this->addAmrInspectorRows(panel);
 

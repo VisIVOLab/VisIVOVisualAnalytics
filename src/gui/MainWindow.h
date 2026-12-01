@@ -42,6 +42,7 @@ class Settings;
 class SourceFindDialog;
 class VLKBInventoryTree;
 class vtkWindowCatalogue3D;
+class vtkWindowCube;
 class vtkWindowImage;
 struct BackendNode;
 struct SkavaRoute;
@@ -426,7 +427,13 @@ private:
     void openViewerFromOpenedDataset(const QString &path,
                                        const struct BackendOpenDatasetResult &opened,
                                        const class BackendClient &client,
-                                       OpenRecord *record = nullptr);
+                                       OpenRecord *record = nullptr,
+                                       vtkWindowCube *replacing = nullptr);
+    /// The timeline of a cube window stepped to another output (issue #586) and
+    /// it is open on the backend: the window that replaces @p from is made by
+    /// the open path every cube takes, and @p from is closed.
+    void openSeriesOutput(vtkWindowCube *from, const QString &backendUrl,
+                          const QString &backendToken, const QString &sessionId);
     /// @p userStarted: an open the user asked for (the byte order chosen for
     /// the file earlier is not sent, so the backend can warn again, issue
     /// #165); false for the automatic ones (a reopen after a session expiry,

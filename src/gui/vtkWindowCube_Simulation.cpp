@@ -209,6 +209,7 @@ void vtkWindowCube::refreshSimulationRows()
         const QString text = visivo::units::timeLabel(m_physicalUnits, m_showPhysical);
         m_simTimeLabel->setText(text.isEmpty() ? u"-"_s : text);
     }
+    this->updateSeriesTimelineUi();   // the timeline's time label follows the units (#586)
 }
 
 void vtkWindowCube::setPhysicalDisplay(bool physical)
