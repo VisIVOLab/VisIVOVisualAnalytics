@@ -75,6 +75,7 @@ add_library(visivo_test_support STATIC
     ${VISIVO_ROOT}/src/vtk/CubeLodPlan.cpp
     ${VISIVO_ROOT}/src/gui/PvPathGeometry.cpp
     ${VISIVO_ROOT}/src/gui/OrbitPath.cpp
+    ${VISIVO_ROOT}/src/gui/MovieEncoder.cpp
     ${VISIVO_ROOT}/src/gui/ParticleFrame.cpp
     ${VISIVO_ROOT}/src/gui/CopilotStatus.cpp
     ${VISIVO_ROOT}/src/gui/CopilotActionRouter.cpp
@@ -255,6 +256,11 @@ add_executable(VisIVOTests
     test_particle_frame.cpp
     TestRenderExportPlan.h
     test_render_export_plan.cpp
+    TestMoviePlan.h
+    test_movie_plan.cpp
+    TestMovieExporter.h
+    test_movie_exporter.cpp
+    ${VISIVO_ROOT}/src/gui/MovieExporter.cpp
     TestProductRecipe.h
     test_product_recipe.cpp
     TestSessionRemoval.h

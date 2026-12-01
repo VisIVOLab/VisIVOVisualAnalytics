@@ -25,13 +25,13 @@
 class QComboBox;
 class QNetworkAccessManager;
 class QNetworkReply;
-class QProcess;
 class QProgressBar;
 class QPushButton;
 class QTemporaryDir;
 class QTimer;
 
 namespace visivo {
+class MovieEncoder;
 class RenderTaskHandle;
 }
 
@@ -131,7 +131,9 @@ private:
     QString m_moviePath;
     QTemporaryDir *m_frameDir{ nullptr };
     QPointer<QNetworkReply> m_regradeReply;
-    QPointer<QProcess> m_ffmpeg;
+    visivo::MovieEncoder *m_encoder{ nullptr };
+    QSize m_customSize{ 1920, 1080 };   ///< the "Custom…" entry's
+    int m_lastResolution{ 0 };          ///< the entry chosen before the one being asked
 
     QComboBox *m_resolution{ nullptr };
     QPushButton *m_stillButton{ nullptr };

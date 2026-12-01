@@ -4,6 +4,9 @@
 #include "RenderExportPlan.h"
 
 #include "BackendLocality.h"
+#include "MovieEncoder.h"
+#include "MoviePlan.h"
+#include "MovieSizeChooser.h"
 #include "OrbitPath.h"
 #include "app/BackendClient.h"
 #include "app/FilePreview.h"   // replyErrorText
@@ -51,6 +54,9 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
 
+/// Marks the "Custom…" entry of the size list.
+constexpr int kCustomRole = Qt::UserRole + 1;
+
 /// A manager owned by the application, for the requests that delete renders:
 /// the widget may be going, and a render made for nobody would run on.
 QNetworkAccessManager *appManager()
@@ -84,17 +90,6 @@ QString errorOf(QNetworkReply *reply, const QByteArray &body)
 QString errorOf(QNetworkReply *reply)
 {
     return errorOf(reply, reply->readAll());
-}
-
-QString ffmpegPath()
-{
-    // An application started from the Finder has a short PATH: look where
-    // Homebrew and MacPorts put it too.
-    QString path = QStandardPaths::findExecutable(u"ffmpeg"_s);
-    if (path.isEmpty())
-        path = QStandardPaths::findExecutable(
-                u"ffmpeg"_s, { u"/opt/homebrew/bin"_s, u"/usr/local/bin"_s, u"/opt/local/bin"_s });
-    return path;
 }
 
 /// The client of @p source's backend, its session included.
@@ -138,11 +133,30 @@ RaytraceOutput::RaytraceOutput(Source source, QWidget *parent)
     connect(m_regradeTimer, &QTimer::timeout, this, &RaytraceOutput::regrade);
 
     m_resolution = new QComboBox;
-    m_resolution->addItem(u"1920 × 1080"_s, QSize(1920, 1080));
-    m_resolution->addItem(u"3840 × 2160 (4K)"_s, QSize(3840, 2160));
-    m_resolution->addItem(u"7680 × 4320 (8K)"_s, QSize(7680, 4320));
-    m_resolution->addItem(u"2048 × 2048"_s, QSize(2048, 2048));
+    // The sizes every movie of the application offers (MoviePlan.h), the view's
+    // own shape, and a custom one.
+    for (const visivo::movie::SizePreset &preset : visivo::movie::presets())
+        m_resolution->addItem(preset.label, preset.size);
+    m_resolution->setCurrentIndex(1);   // 1080p
     m_resolution->addItem(u"The view's shape"_s, QSize());
+    m_resolution->addItem(u"Custom…"_s, QSize());
+    m_resolution->setItemData(m_resolution->count() - 1, true, kCustomRole);
+    m_lastResolution = m_resolution->currentIndex();
+    connect(m_resolution, &QComboBox::activated, this, [this](int index) {
+        if (!m_resolution->itemData(index, kCustomRole).toBool()) {
+            m_lastResolution = index;
+            return;
+        }
+        const auto chosen = visivo::MovieSizeChooser::askCustomSize(this, m_customSize);
+        if (!chosen) {
+            m_resolution->setCurrentIndex(m_lastResolution);   // cancelled: as it was
+            return;
+        }
+        m_customSize = *chosen;
+        m_resolution->setItemText(index, u"Custom (%1 × %2)"_s.arg(chosen->width())
+                                                 .arg(chosen->height()));
+        m_lastResolution = index;
+    });
     m_resolution->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_resolution->setMinimumContentsLength(4);
     m_resolution->setToolTip(u"The size of a still or a movie's frames; the view's shape is "
@@ -192,13 +206,15 @@ RaytraceOutput::RaytraceOutput(Source source, QWidget *parent)
 
 RaytraceOutput::~RaytraceOutput()
 {
-    if (m_ffmpeg)
-        m_ffmpeg->kill();
+    if (m_encoder)
+        m_encoder->cancel();   // ffmpeg reads the frames forgetTask() removes
     forgetTask();
 }
 
 QSize RaytraceOutput::imageSize() const
 {
+    if (m_resolution->currentData(kCustomRole).toBool())
+        return m_customSize;
     const QSize size = m_resolution->currentData().toSize();
     if (size.isValid())
         return size;
@@ -286,15 +302,15 @@ void RaytraceOutput::renderMovie()
     secondsBox->setValue(seconds);
     secondsBox->setSuffix(u" s"_s);
     auto *fpsBox = new QSpinBox;
-    fpsBox->setRange(12, 120);
+    // From 1, as the cube movie's: a rate typed below the minimum (10 over a minimum
+    // of 12) was refused when the dialog closed and the last rate came back.
+    fpsBox->setRange(1, 120);
     fpsBox->setValue(fps);
     fpsBox->setSuffix(u" fps"_s);
     form->addRow(u"Turn"_s, turnBox);
     form->addRow(u"Length"_s, secondsBox);
     form->addRow(u"Rate"_s, fpsBox);
-    auto *note = new QLabel(ffmpegPath().isEmpty()
-                                    ? u"ffmpeg not found: the frames are saved as PNGs."_s
-                                    : u"Encoded as MP4 (H.264) with ffmpeg."_s);
+    auto *note = new QLabel(visivo::MovieEncoder::outputNote());
     note->setWordWrap(true);
     form->addRow(note);
     auto *box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -304,15 +320,18 @@ void RaytraceOutput::renderMovie()
     form->addRow(box);
     if (ask.exec() != QDialog::Accepted)
         return;
+    turnBox->interpretText();
+    secondsBox->interpretText();
+    fpsBox->interpretText();   // what was typed and not confirmed still counts
     turn = turnBox->value();
     seconds = secondsBox->value();
     fps = fpsBox->value();
 
-    const QString ffmpeg = ffmpegPath();
     QString target;
-    if (!ffmpeg.isEmpty()) {
+    if (!visivo::MovieEncoder::ffmpegPath().isEmpty()) {
         target = QFileDialog::getSaveFileName(this, u"Save Movie"_s,
-                                              QDir::home().filePath(u"render.mp4"_s),
+                                              QDir(visivo::MovieEncoder::defaultFolder())
+                                                      .filePath(u"render.mp4"_s),
                                               u"MP4 video (*.mp4)"_s);
         if (!target.isEmpty()) {
             const QString chosen = target;
@@ -322,7 +341,8 @@ void RaytraceOutput::renderMovie()
                 return;
         }
     } else {
-        target = QFileDialog::getExistingDirectory(this, u"Folder for the Movie's Frames"_s);
+        target = QFileDialog::getExistingDirectory(this, u"Folder for the Movie's Frames"_s,
+                                                    visivo::MovieEncoder::defaultFolder());
     }
     if (target.isEmpty())
         return;
@@ -336,6 +356,10 @@ void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
 {
     // A movie keeps the still's automatic exposure (its grade), else the
     // view's; a new still finds its own.
+    if (const QString problem = visivo::movie::sizeProblem(imageSize()); !problem.isEmpty()) {
+        emit message(u"Ray-traced: %1"_s.arg(problem));
+        return;
+    }
     const double keepExposure = movie ? m_autoExposure : 0.0;
     forgetTask();
     m_autoExposure = keepExposure;
@@ -566,42 +590,23 @@ void RaytraceOutput::fetchFrame(int index)
 
 void RaytraceOutput::encode()
 {
-    const QString ffmpeg = ffmpegPath();
-    if (!m_moviePath.endsWith(u".mp4"_s, Qt::CaseInsensitive) || ffmpeg.isEmpty()) {
-        // No encoder: the frames, in the folder chosen.
-        int copied = 0;
-        for (int i = 0; i < m_frames; ++i) {
-            const QString name = u"frame_%1.png"_s.arg(i, 5, 10, QLatin1Char('0'));
-            QFile::remove(QDir(m_moviePath).filePath(name));
-            copied += QFile::copy(m_frameDir->filePath(name), QDir(m_moviePath).filePath(name));
-        }
-        setStage(Stage::Idle, u"%1 frames saved in %2."_s.arg(copied).arg(m_moviePath));
-        forgetTask();
-        return;
+    // The encoder every movie ends in (MovieEncoder.h): an MP4 with ffmpeg, or
+    // the frames copied into the folder chosen.
+    const bool mp4 = visivo::MovieEncoder::isMovieFile(m_moviePath)
+            && !visivo::MovieEncoder::ffmpegPath().isEmpty();
+    setStage(Stage::Encoding, mp4 ? u"%1: encoding %2 frames…"_s.arg(m_source.label).arg(m_frames)
+                                  : u"%1: saving %2 frames…"_s.arg(m_source.label).arg(m_frames));
+    if (!m_encoder) {
+        m_encoder = new visivo::MovieEncoder(this);
+        connect(m_encoder, &visivo::MovieEncoder::finished, this,
+                [this](bool ok, const QString &message) {
+            setStage(Stage::Idle, message);
+            if (ok)
+                forgetTask();   // its frames are in the movie; a failed encode keeps them
+        });
     }
-    setStage(Stage::Encoding, u"%1: encoding %2 frames…"_s.arg(m_source.label).arg(m_frames));
-    auto *proc = new QProcess(this);
-    m_ffmpeg = proc;
-    const QStringList args{ u"-y"_s, u"-framerate"_s, QString::number(m_fps),
-                            u"-i"_s, m_frameDir->filePath(u"frame_%05d.png"_s),
-                            u"-c:v"_s, u"libx264"_s, u"-preset"_s, u"slow"_s,
-                            u"-crf"_s, u"16"_s, u"-pix_fmt"_s, u"yuv420p"_s,
-                            // yuv420p needs even sides.
-                            u"-vf"_s, u"pad=ceil(iw/2)*2:ceil(ih/2)*2"_s,
-                            u"-movflags"_s, u"+faststart"_s, m_moviePath };
-    connect(proc, &QProcess::finished, this, [this, proc](int code, QProcess::ExitStatus status) {
-        proc->deleteLater();
-        if (status != QProcess::NormalExit || code != 0) {
-            setStage(Stage::Idle, u"ffmpeg failed: "_s
-                                          + QString::fromLocal8Bit(proc->readAllStandardError())
-                                                    .right(600));
-            return;
-        }
-        setStage(Stage::Idle, u"Movie saved: %1 (%2 frames at %3 fps)."_s.arg(m_moviePath)
-                                      .arg(m_frames).arg(m_fps));
-        forgetTask();
-    });
-    proc->start(ffmpeg, args);   // arguments, no shell
+    if (!m_encoder->start(m_frameDir->path(), m_frames, m_fps, m_moviePath))
+        setStage(Stage::Idle, u"The movie could not be encoded."_s);
 }
 
 
@@ -652,11 +657,8 @@ void RaytraceOutput::saveLight()
 void RaytraceOutput::cancel()
 {
     m_pollTimer->stop();
-    if (m_ffmpeg) {   // encoding: its frames are about to go
-        m_ffmpeg->disconnect(this);
-        m_ffmpeg->kill();
-        m_ffmpeg->deleteLater();
-    }
+    if (m_encoder)   // encoding: its frames are about to go
+        m_encoder->cancel();
     // Deleting the render stops it on the backend (before or after it began).
     const bool movie = m_taskIsMovie;
     m_saveWhenReady = false;
