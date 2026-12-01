@@ -280,13 +280,10 @@ def _write_attributes(f, snapshot: gs.Snapshot, counts: dict[int, int],
 
 # ── A SubFind object's particles ─────────────────────────────────────────────
 
-def subfind_runs(catalogue: gs.Snapshot, snapshot: gs.Snapshot, kind: str,
-                 index: int) -> dict[int, tuple[int, int]]:
-    """``{type: (first row, count)}`` of the members of group or subhalo
-    ``index`` (``kind`` "group" or "subhalo") in ``snapshot``, from a
-    Gadget-4 HDF5 catalogue's ``...OffsetType`` and ``...LenType``. The
-    snapshot must be the one the catalogue was written with (same time) and
-    sorted by group, which Gadget-4 does."""
+def check_subfind_pair(catalogue: gs.Snapshot, snapshot: gs.Snapshot, kind: str) -> None:
+    """Refuse a catalogue whose offsets cannot index ``snapshot``: ``kind``
+    is "group" or "subhalo"; the catalogue must be a Gadget-4 HDF5 one and
+    the snapshot the output it was written with."""
     if kind not in ("group", "subhalo"):
         raise ValueError("The object is a 'group' or a 'subhalo'.")
     if catalogue.producer != "gadget4" or catalogue.lightcone:
@@ -296,6 +293,44 @@ def subfind_runs(catalogue: gs.Snapshot, snapshot: gs.Snapshot, kind: str,
     if not np.isclose(catalogue.header.time, snapshot.header.time, rtol=1e-5):
         raise ValueError(f"The snapshot is at time {snapshot.header.time:.6g}, the catalogue "
                          f"at {catalogue.header.time:.6g}: not the same output.")
+
+
+def subfind_run_table(catalogue: gs.Snapshot, snapshot: gs.Snapshot, kind: str
+                      ) -> tuple[np.ndarray, np.ndarray]:
+    """``(offsets, lengths)``, each ``(objects, 6)``: every group's or
+    subhalo's run of rows per particle type in ``snapshot``, as
+    :func:`subfind_runs` reads one object's. Refused when a run lies outside
+    the snapshot's rows (not its snapshot, or not sorted by group)."""
+    check_subfind_pair(catalogue, snapshot, kind)
+    table = catalogue.component(1 if kind == "subhalo" else 0)
+    names = [f"{kind}{w}type_{t}" for w in ("offset", "len") for t in range(gs.NTYPES)]
+    missing = [c for c in names if c not in table.names]
+    if missing:
+        raise ValueError(f"The catalogue lacks {', '.join(missing[:3])}.")
+    rows = np.arange(table.num_rows)
+    offsets = np.stack([np.asarray(table.take(f"{kind}offsettype_{t}", rows), dtype=np.int64)
+                        for t in range(gs.NTYPES)], axis=1)
+    lengths = np.stack([np.asarray(table.take(f"{kind}lentype_{t}", rows), dtype=np.int64)
+                        for t in range(gs.NTYPES)], axis=1)
+    have = np.asarray(snapshot.counts(), dtype=np.int64)
+    bad = (lengths > 0) & ((offsets < 0) | (offsets + lengths > have[None, :]))
+    if bad.any():
+        obj, t = np.argwhere(bad)[0]
+        raise ValueError(f"The {kind} {int(obj)}'s members of type {int(t)} (rows "
+                         f"{int(offsets[obj, t])}..{int(offsets[obj, t] + lengths[obj, t])}) "
+                         f"lie outside the snapshot's {int(have[t])}: not the snapshot this "
+                         "catalogue was written with, or not sorted by group.")
+    return offsets, lengths
+
+
+def subfind_runs(catalogue: gs.Snapshot, snapshot: gs.Snapshot, kind: str,
+                 index: int) -> dict[int, tuple[int, int]]:
+    """``{type: (first row, count)}`` of the members of group or subhalo
+    ``index`` (``kind`` "group" or "subhalo") in ``snapshot``, from a
+    Gadget-4 HDF5 catalogue's ``...OffsetType`` and ``...LenType``. The
+    snapshot must be the one the catalogue was written with (same time) and
+    sorted by group, which Gadget-4 does."""
+    check_subfind_pair(catalogue, snapshot, kind)
     table = catalogue.component(1 if kind == "subhalo" else 0)
     prefix = kind
     needed = [f"{prefix}{w}type_{t}" for w in ("offset", "len") for t in range(gs.NTYPES)]

@@ -22,8 +22,10 @@
 // handles, moves, handle drags, and the undo stack.
 
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 #include <algorithm>
 #include <array>
@@ -99,12 +101,44 @@ inline QString shapeLabel(Shape s)
     return n;
 }
 
+/// How a region's outline is drawn (#583). ds9 and CRTF write it as a dash
+/// flag and a dash list (`dash=1 dashlist=2 4`) or a `linestyle`; see
+/// lineStyleOfProps.
+enum class LineStyle { Solid, Dashed, Dotted };
+
+inline QString lineStyleName(LineStyle s)
+{
+    switch (s) {
+    case LineStyle::Solid:  return QStringLiteral("solid");
+    case LineStyle::Dashed: return QStringLiteral("dashed");
+    case LineStyle::Dotted: return QStringLiteral("dotted");
+    }
+    return QStringLiteral("solid");
+}
+
+inline std::optional<LineStyle> lineStyleFromName(const QString &name)
+{
+    for (LineStyle s : { LineStyle::Solid, LineStyle::Dashed, LineStyle::Dotted })
+        if (lineStyleName(s) == name)
+            return s;
+    return std::nullopt;
+}
+
 struct Region
 {
     int id{ 0 };
     Shape shape{ Shape::Box };
     QString name;              ///< "Box 1"; written as the region's text on export
-    QString color;             ///< "#rrggbb"; empty = the viewer's default colour
+    QString color;             ///< "#rrggbb" or a ds9 name ("red"); empty = the viewer's default colour
+    /// The outline's width in screen pixels (ds9 `width=`, CRTF `linewidth=`);
+    /// 0 = the viewer's own width. A selected region is drawn a little wider.
+    double lineWidth{ 0.0 };
+    LineStyle lineStyle{ LineStyle::Solid };   ///< ds9 `dash=`/`dashlist=`, CRTF `linestyle=`
+    /// Size of the label in points; 0 = the viewer's own size.
+    int labelSize{ 0 };
+    /// Draw the name above the region (what ds9 calls `text={...}`). A region
+    /// read from a file shows its label when the file gave one.
+    bool showLabel{ false };
     Vec2 center{ 0.0, 0.0 };   ///< every shape but the polygon
     double radius{ 0.0 };      ///< circle
     Vec2 semiAxes{ 0.0, 0.0 }; ///< ellipse: along the angle, then across it
@@ -117,7 +151,9 @@ struct Region
     Vec2 inner{ 0.0, 0.0 };    ///< elliptical annulus: inner semi-axes; box annulus: inner size
     Vec2 outer{ 0.0, 0.0 };    ///< ... and outer
     /// The file's properties (props), kept so an export writes them back:
-    /// width, dash, font, tags, include, … The name and colour above win.
+    /// tags, include, point style, … What the fields above model (colour,
+    /// width, dash, font size, label) is read into them on import and written
+    /// from them on export; the rest passes through untouched.
     QJsonObject props;
     /// Line of the file it was read from (1-based); 0 when drawn. Rings read
     /// from one multi-radius annulus share it and move together.
@@ -146,6 +182,269 @@ inline bool isBackground(const Region &r)
 {
     const QJsonValue v = r.props.value(QStringLiteral("source"));
     return v.isBool() && !v.toBool();
+}
+
+// ── Style (#583) ─────────────────────────────────────────────────────────────
+
+constexpr double kMaxLineWidth = 20.0;
+constexpr int kMaxLabelSize = 48;
+
+/// ds9's dash list for a dotted line. ds9's own default, "8 3", is the dashed
+/// one; a list that starts with a short dash (3 or less) reads as dotted.
+inline QString dottedDashlist() { return QStringLiteral("2 4"); }
+
+/// The style of a dash flag and list: no dash is solid, a dash list that opens
+/// with a short dash is dotted, any other is dashed.
+inline LineStyle lineStyleOfProps(const QJsonObject &props)
+{
+    const QJsonValue dash = props.value(QStringLiteral("dash"));
+    if (!dash.isBool() || !dash.toBool())
+        return LineStyle::Solid;
+    const QStringList list = props.value(QStringLiteral("dashlist"))
+                                     .toString()
+                                     .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const double first = list.value(0).toDouble();
+    return first > 0.0 && first <= 3.0 ? LineStyle::Dotted : LineStyle::Dashed;
+}
+
+/// The size a ds9 font string carries ("helvetica 10 normal roman"); 0 when
+/// there is none.
+inline int fontSizeOfDs9Font(const QString &font)
+{
+    const QStringList t = font.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    bool ok = false;
+    const int size = t.value(1).toInt(&ok);
+    return ok && size > 0 ? std::min(size, kMaxLabelSize) : 0;
+}
+
+/// Read what the Region models out of its props (an import, or a region that
+/// went through the backend): colour, width, line style, label size and
+/// whether the label is shown.
+inline void readStyleFromProps(Region &r)
+{
+    const QJsonObject &p = r.props;
+    r.color = p.value(QStringLiteral("color")).toString();
+    const double w = p.value(QStringLiteral("width")).toDouble(0.0);
+    r.lineWidth = std::isfinite(w) && w > 0.0 ? std::min(w, kMaxLineWidth) : 0.0;
+    r.lineStyle = lineStyleOfProps(p);
+    const double fs = p.value(QStringLiteral("fontsize")).toDouble(0.0);
+    r.labelSize = std::isfinite(fs) && fs >= 1.0 ? std::min(int(std::lround(fs)), kMaxLabelSize)
+                                                  : fontSizeOfDs9Font(p.value(QStringLiteral("font")).toString());
+    // Our own key is exact; a file only has a text, which ds9 always draws.
+    const QJsonValue show = p.value(QStringLiteral("show_label"));
+    r.showLabel = show.isBool() ? show.toBool()
+                                : !p.value(QStringLiteral("text")).toString().isEmpty();
+}
+
+/// Write the Region's style into @p props under the names the backend maps to
+/// ds9 and CRTF: `color`, `width`, `dash` + `dashlist`, `fontsize` (and the
+/// size inside a ds9 `font` string kept from the file), and `show_label`.
+/// A default (empty colour, zero width, solid) removes the key, so the file
+/// says nothing and the reader uses its own default.
+inline void writeStyleToProps(const Region &r, QJsonObject &props)
+{
+    const auto set = [&props](const char *key, bool present, const QJsonValue &value) {
+        if (present)
+            props[QLatin1String(key)] = value;
+        else
+            props.remove(QLatin1String(key));
+    };
+    set("color", !r.color.isEmpty(), r.color);
+    set("width", r.lineWidth > 0.0, r.lineWidth);
+    set("dash", r.lineStyle != LineStyle::Solid, true);
+    // A dash list the file gave stays while the style is the one it describes.
+    const QJsonValue list = props.value(QStringLiteral("dashlist"));
+    const LineStyle listStyle =
+            lineStyleOfProps(QJsonObject{ { QStringLiteral("dash"), true },
+                                          { QStringLiteral("dashlist"), list } });
+    const bool keepList = r.lineStyle != LineStyle::Solid && listStyle == r.lineStyle;
+    if (r.lineStyle == LineStyle::Dotted && !keepList)
+        props[QStringLiteral("dashlist")] = dottedDashlist();
+    else
+        set("dashlist", keepList, list);
+    set("fontsize", r.labelSize > 0, r.labelSize);
+    const QString font = props.value(QStringLiteral("font")).toString();
+    if (r.labelSize <= 0) {
+        props.remove(QStringLiteral("font"));
+    } else if (!font.isEmpty()) {
+        QStringList t = font.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (t.size() >= 2) {
+            t[1] = QString::number(r.labelSize);
+            props[QStringLiteral("font")] = t.join(QLatin1Char(' '));
+        }
+    }
+    props[QStringLiteral("show_label")] = r.showLabel;
+}
+
+/// The style a region is created with (Preferences) or edited to. A plain
+/// value, so the dialogs, the list and the settings share it.
+struct RegionStyle
+{
+    QString color;             ///< empty: the viewer's default colour
+    double lineWidth{ 0.0 };   ///< 0: the viewer's default width
+    LineStyle lineStyle{ LineStyle::Solid };
+    int labelSize{ 0 };        ///< 0: the viewer's default size
+    bool showLabel{ false };
+    bool operator==(const RegionStyle &o) const
+    {
+        return color == o.color && lineWidth == o.lineWidth && lineStyle == o.lineStyle
+                && labelSize == o.labelSize && showLabel == o.showLabel;
+    }
+};
+
+inline RegionStyle styleOf(const Region &r)
+{
+    return { r.color, r.lineWidth, r.lineStyle, r.labelSize, r.showLabel };
+}
+
+inline void applyStyle(Region &r, const RegionStyle &s)
+{
+    r.color = s.color;
+    r.lineWidth = std::clamp(s.lineWidth, 0.0, kMaxLineWidth);
+    r.lineStyle = s.lineStyle;
+    r.labelSize = std::clamp(s.labelSize, 0, kMaxLabelSize);
+    r.showLabel = s.showLabel;
+}
+
+inline QJsonObject styleToJson(const RegionStyle &s)
+{
+    return { { QStringLiteral("color"), s.color },
+             { QStringLiteral("width"), s.lineWidth },
+             { QStringLiteral("style"), lineStyleName(s.lineStyle) },
+             { QStringLiteral("label_size"), s.labelSize },
+             { QStringLiteral("show_label"), s.showLabel } };
+}
+
+/// A style from its JSON form; every missing or malformed field keeps the
+/// built-in default.
+inline RegionStyle styleFromJson(const QJsonObject &o)
+{
+    RegionStyle s;
+    s.color = o.value(QStringLiteral("color")).toString();
+    const double w = o.value(QStringLiteral("width")).toDouble(0.0);
+    s.lineWidth = std::isfinite(w) ? std::clamp(w, 0.0, kMaxLineWidth) : 0.0;
+    s.lineStyle = lineStyleFromName(o.value(QStringLiteral("style")).toString())
+                          .value_or(LineStyle::Solid);
+    s.labelSize = std::clamp(o.value(QStringLiteral("label_size")).toInt(0), 0, kMaxLabelSize);
+    s.showLabel = o.value(QStringLiteral("show_label")).toBool(false);
+    return s;
+}
+
+/// Lengths of the visible dash and of the gap of a line style, in screen
+/// pixels, for a line @p widthPx wide. {0, 0} for a solid line. VTK's OpenGL
+/// backend has no line stipple, so the overlays cut the outline into dashes
+/// themselves (dashPolyline); the Remote 3-D view does the same with the same
+/// numbers (render_session/_regions.py).
+inline std::array<double, 2> dashLengths(LineStyle style, double widthPx)
+{
+    const double w = std::max(widthPx, 1.0);
+    switch (style) {
+    case LineStyle::Solid:  return { 0.0, 0.0 };
+    case LineStyle::Dashed: return { std::max(6.0, 4.0 * w), std::max(4.0, 2.5 * w) };
+    case LineStyle::Dotted: return { std::max(2.0, w), std::max(3.0, 2.0 * w) };
+    }
+    return { 0.0, 0.0 };
+}
+
+/// Cut a polyline into its dashes: pieces of length @p on separated by gaps of
+/// length @p off, the pattern running on across the vertices from the first
+/// one. @p closed also dashes the segment back to the start. Every piece is an
+/// open polyline. An outline that would need more than a few tens of thousands
+/// of dashes, or that has no length, comes back whole, as one piece (closed
+/// again when it was).
+inline std::vector<std::vector<Vec2>> dashPolyline(const std::vector<Vec2> &line, bool closed,
+                                                   double on, double off)
+{
+    std::vector<Vec2> pts = line;
+    if (closed && pts.size() > 2)
+        pts.push_back(pts.front());
+    if (pts.size() < 2 || !(on > 0.0) || !(off >= 0.0))
+        return { pts };
+    double total = 0.0;
+    for (std::size_t i = 1; i < pts.size(); ++i)
+        total += std::hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (!(total > 0.0) || total / (on + off) > 20000.0)
+        return { pts };
+    std::vector<std::vector<Vec2>> out;
+    std::vector<Vec2> piece;
+    bool drawing = true;       // the pattern starts with a dash
+    double left = on;          // what is left of the dash or the gap being walked
+    piece.push_back(pts.front());
+    for (std::size_t i = 1; i < pts.size(); ++i) {
+        Vec2 from = pts[i - 1];
+        const Vec2 to = pts[i];
+        double seg = std::hypot(to[0] - from[0], to[1] - from[1]);
+        while (seg > left) {
+            const double t = left / seg;
+            const Vec2 at{ from[0] + t * (to[0] - from[0]), from[1] + t * (to[1] - from[1]) };
+            if (drawing) {
+                piece.push_back(at);
+                out.push_back(std::move(piece));
+                piece.clear();
+            } else {
+                piece.push_back(at);
+            }
+            seg -= left;
+            from = at;
+            drawing = !drawing;
+            left = drawing ? on : off;
+        }
+        left -= seg;
+        if (drawing)
+            piece.push_back(to);
+    }
+    if (drawing && piece.size() > 1)
+        out.push_back(std::move(piece));
+    return out;
+}
+
+/// The default style as the text Preferences keeps; empty text, or text that
+/// is not a JSON object, is the built-in default.
+inline QString styleToText(const RegionStyle &s)
+{
+    return QString::fromUtf8(QJsonDocument(styleToJson(s)).toJson(QJsonDocument::Compact));
+}
+
+inline RegionStyle styleFromText(const QString &text)
+{
+    return styleFromJson(QJsonDocument::fromJson(text.toUtf8()).object());
+}
+
+/// A style edit that touches only some fields (a multi-selection whose
+/// regions differ in the others).
+struct StyleChange
+{
+    std::optional<QString> color;
+    std::optional<double> lineWidth;
+    std::optional<LineStyle> lineStyle;
+    std::optional<int> labelSize;
+    std::optional<bool> showLabel;
+    bool empty() const
+    {
+        return !color && !lineWidth && !lineStyle && !labelSize && !showLabel;
+    }
+};
+
+inline RegionStyle applied(RegionStyle s, const StyleChange &c)
+{
+    if (c.color)
+        s.color = *c.color;
+    if (c.lineWidth)
+        s.lineWidth = *c.lineWidth;
+    if (c.lineStyle)
+        s.lineStyle = *c.lineStyle;
+    if (c.labelSize)
+        s.labelSize = *c.labelSize;
+    if (c.showLabel)
+        s.showLabel = *c.showLabel;
+    return s;
+}
+
+/// A region drawn now, with the default style of Preferences.
+inline Region withStyle(Region r, const RegionStyle &s)
+{
+    applyStyle(r, s);
+    return r;
 }
 
 inline bool sameGeometry(const Region &a, const Region &b)
@@ -762,8 +1061,7 @@ inline QJsonObject toCanonical(const Region &r, double originOffset)
     QJsonObject props = r.props;
     if (!r.name.isEmpty())
         props[QStringLiteral("text")] = r.name;
-    if (!r.color.isEmpty())
-        props[QStringLiteral("color")] = r.color;
+    writeStyleToProps(r, props);
     if (!props.isEmpty())
         o[QStringLiteral("props")] = props;
     return o;
@@ -862,7 +1160,7 @@ inline bool fromCanonical(const QJsonObject &o, double originOffset, Region *out
     const QJsonObject props = o.value(QStringLiteral("props")).toObject();
     r.props = props;
     r.name = props.value(QStringLiteral("text")).toString();
-    r.color = props.value(QStringLiteral("color")).toString();
+    readStyleFromProps(r);
     r.sourceLine = o.value(QStringLiteral("source_line")).toInt(0);
     *out = r;
     return true;
@@ -1056,6 +1354,25 @@ public:
             return true;
         }
         return false;
+    }
+
+    /// Change the style of the regions in @p ids as ONE undo step (#583): only
+    /// the fields @p change sets, so a multi-selection keeps what differs
+    /// between its regions. Returns how many changed; no undo step when none.
+    int setStyle(const std::vector<int> &ids, const StyleChange &change)
+    {
+        const auto wanted = [&](const Region &r) {
+            return std::find(ids.begin(), ids.end(), r.id) != ids.end()
+                    && !(styleOf(r) == applied(styleOf(r), change));
+        };
+        const auto n = std::count_if(m_regions.begin(), m_regions.end(), wanted);
+        if (n == 0)
+            return 0;
+        pushUndo();
+        for (Region &r : m_regions)
+            if (wanted(r))
+                applyStyle(r, applied(styleOf(r), change));
+        return static_cast<int>(n);
     }
 
     /// How many regions are hidden.

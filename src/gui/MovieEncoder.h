@@ -28,6 +28,9 @@ public:
     static QString ffmpegPath();
     /// True when `output` is a file the encoder makes (it ends in .mp4).
     static bool isMovieFile(const QString &output);
+    /// The folder a save dialog opens in for a movie or its frames: the
+    /// Movies folder, else Documents. The cube and the ray-traced movies share it.
+    static QString defaultFolder();
     /// One line for a dialog: what a movie becomes on this machine.
     static QString outputNote();
 

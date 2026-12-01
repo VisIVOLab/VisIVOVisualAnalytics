@@ -78,6 +78,26 @@ struct CentreChoice
     }
 };
 
+/// The SubFind object a run was centred on (its catalogue and row); none for
+/// any other centre. Kept apart for a run under way and for the result on show:
+/// a result is only ever labelled by the run that made it.
+struct ObjectIdentity
+{
+    QString catalogue;
+    qint64 row{ -1 };
+
+    static ObjectIdentity of(const CentreChoice &centre)
+    {
+        if (centre.mode != CentreMode::Target || centre.targetRow < 0)
+            return {};
+        return { centre.targetDatasetId, centre.targetRow };
+    }
+    bool is(const CentreChoice &target) const
+    {
+        return row >= 0 && catalogue == target.targetDatasetId && row == target.targetRow;
+    }
+};
+
 /// What the Selection Diagnostics' Point (x, y, z) fields do for a centre
 /// mode: typed into for Point, read-only and showing the target's position for
 /// Target (when it is selected and has one), unused for the shrinking sphere.
@@ -512,6 +532,47 @@ inline QString binUnit(const ProfileResult &r)
     return unitOf(r.units, QStringLiteral("radius"));
 }
 
+/// A density (volume, surface or linear) in physical units: the factor from the
+/// table's value and the unit the backend names for it.
+struct PhysicalDensity
+{
+    bool present{ false };
+    double factor{ 1.0 };
+    QString unit;   ///< "Msun/kpc^3" as the backend writes it
+};
+
+/// The density @p key ("density", "surface_density", "linear_density") in physical
+/// units, offered only when the radius of the profile is physical kpc, so the two
+/// axes agree. The factor is the backend's units.physical entry: the mass factor
+/// over the length factor to the power of the dimension, which for a comoving
+/// Gadget run in Hubble units is 1e10 h^2 / a^3 (Msun/kpc^3) from the snapshot's
+/// own a and h. Absent when the reader declares no physical mass.
+inline PhysicalDensity physicalDensity(const ProfileResult &r, const QString &key)
+{
+    PhysicalDensity out;
+    if (!r.radiusAxis.present || r.radiusAxis.unit != QLatin1String("kpc"))
+        return out;
+    const QJsonObject entry = r.units.value(QStringLiteral("physical")).toObject()
+                                      .value(key).toObject();
+    const double factor = entry.value(QStringLiteral("factor")).toDouble(kNaN);
+    const QString unit = entry.value(QStringLiteral("unit")).toString();
+    if (!std::isfinite(factor) || !(factor > 0.0) || unit.isEmpty())
+        return out;
+    out.present = true;
+    out.factor = factor;
+    out.unit = unit;
+    return out;
+}
+
+/// @p values times the factor of @p scale (NaN stays NaN).
+inline QVector<double> scaledBy(QVector<double> values, const PhysicalDensity &scale)
+{
+    if (scale.present)
+        for (double &v : values)
+            v *= scale.factor;
+    return values;
+}
+
 /// "kpc", "R_200" -> "r200": a unit as a column-name suffix.
 inline QString radiusUnitTag(const QString &unit)
 {
@@ -547,6 +608,21 @@ inline QString profileCsv(const ProfileResult &r)
         out += QStringLiteral("# velocities,peculiar (without the Hubble flow) relative to "
                               "the centre velocity\n");
     }
+    // The densities again in physical units when the radius is physical: the
+    // table-unit columns stay, the new ones come last, and a comment says the unit.
+    const PhysicalDensity physVolume = physicalDensity(r, QStringLiteral("density"));
+    const PhysicalDensity physSurface = physicalDensity(r, QStringLiteral("surface_density"));
+    const PhysicalDensity physLinear = physicalDensity(r, QStringLiteral("linear_density"));
+    const auto physComment = [&out](const char *column, const PhysicalDensity &p) {
+        if (p.present)
+            out += QStringLiteral("# %1_physical_unit,%2 (a table value times %3)\n")
+                           .arg(QLatin1String(column), p.unit, csvNumber(p.factor));
+    };
+    physComment("density", physVolume);
+    if (r.geometry == Geometry::Cylindrical)
+        physComment("surface_density", physSurface);
+    if (r.geometry == Geometry::Axial)
+        physComment("linear_density", physLinear);
     const bool axial = r.geometry == Geometry::Axial;
     const QString b = axial ? QStringLiteral("z") : QStringLiteral("r");
     QStringList header{ b + QStringLiteral("_lo"), b + QStringLiteral("_hi"),
@@ -577,10 +653,19 @@ inline QString profileCsv(const ProfileResult &r)
     if (r.radiusAxis.present)
         for (const char *edge : { "lo", "hi", "mid", "mean" })
             header << QStringLiteral("%1_%2_%3").arg(b, QLatin1String(edge), tag);
+    if (physVolume.present)
+        header << QStringLiteral("density_physical");
+    if (r.geometry == Geometry::Cylindrical && physSurface.present)
+        header << QStringLiteral("surface_density_physical");
+    if (axial && physLinear.present)
+        header << QStringLiteral("linear_density_physical");
     out += header.join(QLatin1Char(',')) + QLatin1Char('\n');
     const auto at = [](const QVector<double> &values, qsizetype i) {
         return i < values.size() ? csvNumber(values[i]) : QString();
     };
+    const QVector<double> volumeShown = scaledBy(r.density, physVolume);
+    const QVector<double> surfaceShown = scaledBy(r.surfaceDensity, physSurface);
+    const QVector<double> linearShown = scaledBy(r.linearDensity, physLinear);
     for (qsizetype i = 0; i < r.rMid.size(); ++i) {
         QStringList row{ at(r.rLo, i), at(r.rHi, i), at(r.rMid, i), at(r.rMean, i),
                          i < r.complete.size() && r.complete[i] ? QStringLiteral("1")
@@ -605,6 +690,12 @@ inline QString profileCsv(const ProfileResult &r)
         if (r.radiusAxis.present)
             row << at(r.radiusAxis.lo, i) << at(r.radiusAxis.hi, i) << at(r.radiusAxis.mid, i)
                 << at(r.radiusAxis.mean, i);
+        if (physVolume.present)
+            row << at(volumeShown, i);
+        if (r.geometry == Geometry::Cylindrical && physSurface.present)
+            row << at(surfaceShown, i);
+        if (axial && physLinear.present)
+            row << at(linearShown, i);
         out += row.join(QLatin1Char(',')) + QLatin1Char('\n');
     }
     return out;

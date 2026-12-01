@@ -77,6 +77,17 @@ void TestRenderExportPlan::aNameWithoutOrWithAnotherSuffixGetsTheFormats()
     QVERIFY(filterFor(Format::Pdf).contains(u"*.pdf"));
 }
 
+void TestRenderExportPlan::anExtensionIsAddedOnceWhateverItsCase()
+{
+    QCOMPARE(withExtension(u"x"_s, u"png"_s), u"x.png"_s);
+    QCOMPARE(withExtension(u"x.png"_s, u"png"_s), u"x.png"_s);
+    QCOMPARE(withExtension(u"/a/x.PNG"_s, u"png"_s), u"/a/x.PNG"_s);
+    QCOMPARE(withExtension(u"x.png.png"_s, u"png"_s), u"x.png.png"_s);   // never cut: it may exist
+    QCOMPARE(withExtension(u"x.fits"_s, u"png"_s), u"x.fits.png"_s);
+    QCOMPARE(withExtension(u"x.mp4"_s, u"mp4"_s), u"x.mp4"_s);
+    QCOMPARE(withExtension(u"x.fit"_s, u"fits"_s), u"x.fit.fits"_s);
+}
+
 void TestRenderExportPlan::theSuggestedNameIsSafeForAFileSystem()
 {
     QCOMPARE(suggestedName(u"NGC 3137: cube/1"_s, Format::Pdf), u"NGC_3137__cube_1_view.pdf"_s);

@@ -2491,6 +2491,11 @@ protected:
     bool regionEditingAllowed(vtkRenderWindow *win) const;
     void showRegionContextMenu(int id);
     void openRegionProperties(int id = -1);
+    /// The Region Properties dialog, made when first asked for.
+    RegionPropertiesDialog *ensureRegionPropertiesDialog();
+    /// The style of these regions together (#583): the Properties dialog in its
+    /// multi-selection form; one region opens its ordinary Properties.
+    void openRegionStyles(const std::vector<int> &ids);
     /// Whether a region drag is running; one whose release was lost is ended.
     bool regionDragRunning();
     void deleteSelectedRegion();
@@ -3595,6 +3600,11 @@ protected:
     /// Ask the backend again for everything shown in the units now in force
     /// (preview, slices): the values the data routes return change with them.
     void reloadForDisplayUnits();
+    /// What the 3-D view holds in the units shown before the switch (its threshold,
+    /// the span it is drawn over, the Min..Max of the colour bar) becomes the same
+    /// values in the new ones, so the bar and the threshold follow the switch at
+    /// once instead of waiting for the new preview.
+    void rescaleVolumeForDisplayUnits(double oldScale, double newScale);
     /// The launch of the preview fetch, as the constructor starts it.
     void startRemotePreviewLoad();
 

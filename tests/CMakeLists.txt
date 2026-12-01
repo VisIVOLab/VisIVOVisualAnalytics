@@ -149,6 +149,8 @@ add_executable(VisIVOTests
     TestPlutoCartesianView.h
     test_simulation_volume.cpp
     test_pluto_cartesian_view.cpp
+    TestPlutoCompanions.h
+    test_pluto_companions.cpp
     TestAmrView.h
     test_amr_view.cpp
     TestCubeLodGeometry.h
@@ -202,6 +204,8 @@ add_executable(VisIVOTests
     test_region_full_res.cpp
     TestContourSettings.h
     test_contour_settings.cpp
+    TestContourSets.h
+    test_contour_sets.cpp
     TestLiveRegionSpectra.h
     test_live_region_spectra.cpp
     TestRegionModel.h
@@ -280,6 +284,8 @@ add_executable(VisIVOTests
     test_backend_task_follow.cpp
     TestParticleLightReport.h
     test_particle_light_report.cpp
+    TestParticleLayers.h
+    test_particle_layers.cpp
     TestDiagnosticsTask.h
     test_diagnostics_task.cpp
     TestParticleProfiles.h

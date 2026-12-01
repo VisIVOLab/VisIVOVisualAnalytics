@@ -119,6 +119,9 @@ void TestMoviePlan::theEncoderArgumentsPadOddSidesAndEndWithTheOutput()
     const int rate = args.indexOf(u"-framerate"_s);
     QVERIFY(rate >= 0);
     QCOMPARE(args.at(rate + 1), u"24"_s);
+    // A slow rate reaches ffmpeg as typed (a ray-traced movie at 10 fps came out at 30).
+    const QStringList slow = ffmpegArguments(u"/tmp/frames"_s, 10, u"/tmp/out.mp4"_s);
+    QCOMPARE(slow.at(slow.indexOf(u"-framerate"_s) + 1), u"10"_s);
     const int input = args.indexOf(u"-i"_s);
     QCOMPARE(args.at(input + 1), u"/tmp/frames/frame_%05d.png"_s);
     QVERIFY(args.contains(u"yuv420p"_s));

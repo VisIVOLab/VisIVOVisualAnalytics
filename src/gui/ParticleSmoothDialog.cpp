@@ -89,7 +89,9 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
             u"quantity with the SPH kernel and each particle's smoothing length, on a plane "
             u"or on a uniform grid, and writes a FITS image or cube in physical kpc that "
             u"opens in the image or the cube window, ready for a figure. The work is done "
-            u"where the particles are; only the product comes back."_s,
+            u"where the particles are; only the product comes back. A velocity field grids "
+            u"vx, vy and vz the same way and opens in the velocity viewer, for streamlines "
+            u"and arrows."_s,
             this);
     intro->setWordWrap(true);
     layout->addWidget(intro);
@@ -118,6 +120,11 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     m_product = new QComboBox(this);
     m_product->addItem(u"Slice: an image on a plane"_s, int(sm::Kind::Slice));
     m_product->addItem(u"Cube: a volume over a box"_s, int(sm::Kind::Cube));
+    // The particles' velocity on a grid, for the velocity viewer's streamlines
+    // and arrows (issue #34): offered when the table has vx, vy, vz.
+    if (sm::hasVelocityColumns(m_source.fields))
+        m_product->addItem(u"Velocity field: vectors for streamlines and arrows"_s,
+                           int(sm::Kind::Velocity));
     form->addRow(u"Make"_s, m_product);
 
     // ── A slice ──────────────────────────────────────────────────────────
@@ -198,6 +205,17 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     m_resolution->setToolTip(u"The other sides keep the voxels near-cubic."_s);
     form->addRow(u"Resolution"_s, m_resolution);
     m_cubeRows << loRow << hiRow << m_boxFrom << m_resolution;
+
+    // ── A velocity field ─────────────────────────────────────────────────
+    m_reference = new QComboBox(this);
+    m_reference->addItem(u"As stored in the snapshot"_s, false);
+    m_reference->addItem(u"Relative to the mean velocity inside the box"_s, true);
+    m_reference->setToolTip(u"The mean velocity of the particles inside the box (mass-weighted) "
+                            u"is subtracted from every particle: a halo's own motion shows, "
+                            u"not its drift through the box. The value is written in the "
+                            u"file's VELREF card."_s);
+    form->addRow(u"Velocity"_s, m_reference);
+    m_velocityRows << m_reference;
 
     // ── Both ─────────────────────────────────────────────────────────────
     m_kernel = new QComboBox(this);
@@ -300,6 +318,10 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     connect(m_runButton, &QPushButton::clicked, this, &ParticleSmoothDialog::run);
     connect(m_readCamera, &QPushButton::clicked, this, [this]() { readCamera(false); });
     connect(m_product, &QComboBox::currentIndexChanged, this, [this]() {
+        // A velocity is the mass-weighted mean (the usual weighting of one) when
+        // the table has masses; the user may still choose the volume's.
+        if (kind() == sm::Kind::Velocity && m_source.fields.contains(u"mass"_s))
+            m_weighting->setCurrentIndex(m_weighting->findData(int(sm::Weighting::Mass)));
         updateRows();
         schedulePlan();
     });
@@ -320,9 +342,9 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     connect(m_weighting, &QComboBox::currentIndexChanged, this, [this]() {
         // The mass-weighted mean is a ratio: always normalised.
         const bool mass = m_weighting->currentData().toInt() == int(sm::Weighting::Mass);
-        if (mass)
+        if (mass || kind() == sm::Kind::Velocity)
             m_normalise->setChecked(true);
-        m_normalise->setEnabled(!mass);
+        m_normalise->setEnabled(!mass && kind() != sm::Kind::Velocity);
         m_normalise->setToolTip(sm::normaliseTip(mass));
         schedulePlan();
     });
@@ -373,6 +395,12 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     m_planTimer.setInterval(300);
     connect(&m_planTimer, &QTimer::timeout, this, &ParticleSmoothDialog::refreshPlan);
 
+    // Tools, Velocity Field… opens the dialog on the velocity product.
+    if (m_source.startWithVelocity) {
+        const int at = m_product->findData(int(sm::Kind::Velocity));
+        if (at >= 0)
+            m_product->setCurrentIndex(at);   // the slot above does the rest
+    }
     showSelectionNote();
     updateRows();
     resize(qMax(600, sizeHint().width()), sizeHint().height());
@@ -394,13 +422,27 @@ sm::Kind ParticleSmoothDialog::kind() const
 
 void ParticleSmoothDialog::updateRows()
 {
-    const bool slice = kind() == sm::Kind::Slice;
+    const sm::Kind what = kind();
+    const bool slice = what == sm::Kind::Slice;
+    const bool velocity = what == sm::Kind::Velocity;
     for (QWidget *w : std::as_const(m_sliceRows))
         m_form->setRowVisible(w, slice);
     for (QWidget *w : std::as_const(m_cubeRows))
         m_form->setRowVisible(w, !slice);
+    for (QWidget *w : std::as_const(m_velocityRows))
+        m_form->setRowVisible(w, velocity);
+    // A velocity field is of vx, vy, vz: there is no quantity to choose, and it
+    // is always the ratio of two sums.
+    m_form->setRowVisible(m_field, !velocity);
+    if (velocity)
+        m_normalise->setChecked(true);
+    m_normalise->setEnabled(velocity ? false
+                                     : m_weighting->currentData().toInt()
+                                             != int(sm::Weighting::Mass));
     m_readCamera->setVisible(m_plane->currentData().toInt() == int(sm::PlaneMode::Camera));
-    m_runButton->setText(slice ? u"Make slice"_s : u"Make cube"_s);
+    m_runButton->setText(slice ? u"Make slice"_s : velocity ? u"Make velocity field"_s
+                                                              : u"Make cube"_s);
+    setWindowTitle(velocity ? u"Velocity Field"_s : u"Smoothed Slice / Cube"_s);
     fitToContents();
 }
 
@@ -455,6 +497,7 @@ std::optional<sm::Request> ParticleSmoothDialog::request() const
     req.height = m_height->value();
     req.pixels = m_pixels->value();
     req.resolution = m_resolution->value();
+    req.subtractBulk = m_reference->currentData().toBool();
     return req;
 }
 
@@ -756,7 +799,10 @@ void ParticleSmoothDialog::startRun(const sm::Request &req)
     const sm::Kind what = m_runKind = req.kind;
     // Not modal: the window underneath stays usable, and Quit stops the task.
     m_progressSheet = visivo::showTaskProgressSheet(
-            this, what == sm::Kind::Slice ? u"Smoothing the slice"_s : u"Smoothing the cube"_s,
+            this,
+            what == sm::Kind::Slice      ? u"Smoothing the slice"_s
+                    : what == sm::Kind::Velocity ? u"Gridding the velocity field"_s
+                                                 : u"Smoothing the cube"_s,
             m_control);
     m_runWatcher.setFuture(QtConcurrent::run([source = m_source, req, control = m_control]() {
         BackendClient client(source.backendUrl, source.backendToken);
@@ -791,5 +837,9 @@ void ParticleSmoothDialog::onRunFinished()
         return;
     }
     setStatus(sm::resultSummary(m_runKind, result));
-    emit productReady(m_source.backendUrl, m_source.backendToken, result.path);
+    if (m_runKind == sm::Kind::Velocity)
+        emit velocityFieldReady(m_source.backendUrl, m_source.backendToken, result.path,
+                                result.viewerBoxMpc);
+    else
+        emit productReady(m_source.backendUrl, m_source.backendToken, result.path);
 }

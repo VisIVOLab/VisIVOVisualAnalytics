@@ -1,6 +1,7 @@
 #include "RaytraceOutput.h"
 
 #include "ParticleLightReport.h"
+#include "RenderExportPlan.h"
 
 #include "BackendLocality.h"
 #include "MovieEncoder.h"
@@ -22,6 +23,7 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFutureWatcher>
 #include <QGridLayout>
@@ -34,6 +36,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPainter>
+#include <QPointer>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
@@ -46,6 +49,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <utility>
 #include <cmath>
 
 using namespace Qt::Literals::StringLiterals;
@@ -99,6 +103,20 @@ BackendClient renderClient(const RaytraceOutput::Source &source)
     return client;
 }
 
+
+// The save dialog confirmed `chosen`; adding the extension may name another
+// file. Ask before replacing one the dialog never asked about.
+bool mayWrite(QWidget *parent, const QString &chosen, const QString &target,
+              const QString &title)
+{
+    if (target == chosen || !QFileInfo::exists(target))
+        return true;
+    return QMessageBox::question(parent, title,
+                                 QStringLiteral("%1 already exists. Replace it?")
+                                         .arg(QFileInfo(target).fileName()),
+                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+            == QMessageBox::Yes;
+}
 } // namespace
 
 RaytraceOutput::RaytraceOutput(Source source, QWidget *parent)
@@ -255,7 +273,7 @@ void RaytraceOutput::renderStill()
 {
     const QJsonObject camera = m_source.camera ? m_source.camera() : QJsonObject();
     if (camera.isEmpty()) {
-        emit message(u"No camera yet: the ray-traced view is still starting."_s);
+        emit message(u"No camera yet: the view is still starting."_s);
         return;
     }
     m_stamp = visivo::stamp::FrameStamp();
@@ -284,12 +302,27 @@ void RaytraceOutput::addKeyframe()
                          .arg(m_path.size()));
 }
 
+void RaytraceOutput::saveStill()
+{
+    if (m_stage != Stage::Idle) {
+        emit message(u"A render is under way: save the picture when it is done."_s);
+        return;
+    }
+    if (m_showingStill && !m_still.isNull()) {
+        saveImage();
+        return;
+    }
+    renderStill();
+    // Asked after the render began: a refusal (no camera yet) leaves nothing waiting.
+    m_saveWhenReady = m_stage != Stage::Idle;
+}
+
 void RaytraceOutput::renderMovie()
 {
     const QJsonObject cameraJson = m_source.camera ? m_source.camera() : QJsonObject();
     const auto camera = visivo::framing::cameraFromJson(cameraJson);
     if (!camera) {
-        emit message(u"No camera yet: the ray-traced view is still starting."_s);
+        emit message(u"No camera yet: the view is still starting."_s);
         return;
     }
     const visivo::SimulationContext context = m_source.simulation ? m_source.simulation()
@@ -305,12 +338,19 @@ void RaytraceOutput::renderMovie()
     QString target;
     if (!visivo::MovieEncoder::ffmpegPath().isEmpty()) {
         target = QFileDialog::getSaveFileName(this, u"Save Movie"_s,
-                                              QDir::home().filePath(u"render.mp4"_s),
+                                              QDir(visivo::MovieEncoder::defaultFolder())
+                                                      .filePath(u"render.mp4"_s),
                                               u"MP4 video (*.mp4)"_s);
-        if (!target.isEmpty() && !target.endsWith(u".mp4"_s, Qt::CaseInsensitive))
-            target += u".mp4"_s;
+        if (!target.isEmpty()) {
+            const QString chosen = target;
+            target = visivo::renderexport::withExtension(chosen, u"mp4"_s);
+            const QPointer<RaytraceOutput> self(this);
+            if (!mayWrite(this, chosen, target, u"Save Movie"_s) || !self)
+                return;
+        }
     } else {
-        target = QFileDialog::getExistingDirectory(this, u"Folder for the Movie's Frames"_s);
+        target = QFileDialog::getExistingDirectory(this, u"Folder for the Movie's Frames"_s,
+                                                    visivo::MovieEncoder::defaultFolder());
     }
     if (target.isEmpty())
         return;
@@ -445,6 +485,10 @@ void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
     m_overlay = m_source.overlay ? m_source.overlay() : visivo::RaytraceOverlay();
     m_overlay.stamp = m_stamp;
     QJsonObject req = m_source.request ? m_source.request() : QJsonObject();
+    if (req.isEmpty()) {
+        emit message(u"Nothing to render yet."_s);
+        return;
+    }
     const QSize px = imageSize();
     // The bar as large, against the picture, as it is against the view, for
     // every frame of the render whatever the window does meanwhile.
@@ -462,9 +506,10 @@ void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
         req.insert(u"tone"_s, m_source.tone(movie ? (keepExposure > 0.0 ? keepExposure : view)
                                                   : 0.0));
     setStage(Stage::Rendering,
-             movie ? u"Ray-traced: rendering %1 frames of %2 × %3…"_s.arg(cameras.size())
-                             .arg(px.width()).arg(px.height())
-                   : u"Ray-traced: rendering %1 × %2…"_s.arg(px.width()).arg(px.height()));
+             movie ? u"%1: rendering %2 frames of %3 × %4…"_s.arg(m_source.label)
+                             .arg(cameras.size()).arg(px.width()).arg(px.height())
+                   : u"%1: rendering %2 × %3…"_s.arg(m_source.label).arg(px.width())
+                             .arg(px.height()));
     // Created on a worker, not on this thread's manager: a create still
     // answering when the application quits is waited for by the quit drain,
     // and its task cancelled (RenderTaskHandle.h, #149). The handle deletes a
@@ -488,7 +533,8 @@ void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
             const QString missing = visivo::isMissingRouteReply(created.httpStatus,
                                                                 created.errorBody)
                     ? visivo::missingFeatureMessage(visivo::backendDisplayName(backendUrl),
-                                                    u"ray-traced stills and movies"_s)
+                                                    m_source.label.toLower()
+                                                            + u" stills and movies"_s)
                     : QString();
             const QString why = created.httpStatus >= 400
                     ? visivo::replyErrorText(created.errorBody)
@@ -541,10 +587,14 @@ void RaytraceOutput::finished(const QJsonObject &result)
 {
     // A volume's render counts its voxels, a table's its particles.
     const bool volume = result.contains(u"voxels"_s);
+    // Several components (#394) report each layer's particles, not one total.
+    qint64 counted = result.value(volume ? u"voxels"_s : u"particles"_s).toInteger();
+    if (!volume && !result.contains(u"particles"_s))
+        for (const QJsonValue &layer : result.value(u"layers"_s).toArray())
+            counted += layer.toObject().value(u"particles"_s).toInteger();
     QString summary = (volume ? u"%1 voxels, %2 × %3, in %4 s"_s
                               : u"%1 particles, %2 × %3, in %4 s"_s)
-                              .arg(QLocale().toString(result.value(
-                                      volume ? u"voxels"_s : u"particles"_s).toInteger()))
+                              .arg(QLocale().toString(counted))
                               .arg(result.value(u"width"_s).toInt())
                               .arg(result.value(u"height"_s).toInt())
                               .arg(result.value(u"seconds"_s).toDouble());
@@ -556,7 +606,7 @@ void RaytraceOutput::finished(const QJsonObject &result)
         m_frames = result.value(u"frames"_s).toInt();
         delete m_frameDir;
         m_frameDir = new QTemporaryDir;
-        setStage(Stage::Downloading, u"Ray-traced: %1. Fetching the frames…"_s.arg(summary));
+        setStage(Stage::Downloading, u"%1: %2. Fetching the frames…"_s.arg(m_source.label, summary));
         fetchFrame(0);
         return;
     }
@@ -574,8 +624,13 @@ void RaytraceOutput::finished(const QJsonObject &result)
         m_still = annotated(reply->readAll(), m_cameras.value(0));
         m_showingStill = true;
         emit showStill(m_still);
-        setStage(Stage::Idle, u"Ray-traced still: %1. Change the tone to grade it again; turn "
-                              u"the view to go back to it."_s.arg(summary));
+        setStage(Stage::Idle,
+                 m_source.tone ? u"%1 still: %2. Change the tone to grade it again; turn "
+                                 u"the view to go back to it."_s.arg(m_source.label, summary)
+                               : u"%1 still: %2. Turn the view to go back to it."_s
+                                         .arg(m_source.label, summary));
+        if (std::exchange(m_saveWhenReady, false))
+            saveImage();
     });
 }
 
@@ -657,8 +712,8 @@ void RaytraceOutput::encode()
     // the frames copied into the folder chosen.
     const bool mp4 = visivo::MovieEncoder::isMovieFile(m_moviePath)
             && !visivo::MovieEncoder::ffmpegPath().isEmpty();
-    setStage(Stage::Encoding, mp4 ? u"Ray-traced: encoding %1 frames…"_s.arg(m_frames)
-                                  : u"Ray-traced: saving %1 frames…"_s.arg(m_frames));
+    setStage(Stage::Encoding, mp4 ? u"%1: encoding %2 frames…"_s.arg(m_source.label).arg(m_frames)
+                                  : u"%1: saving %2 frames…"_s.arg(m_source.label).arg(m_frames));
     if (!m_encoder) {
         m_encoder = new visivo::MovieEncoder(this);
         connect(m_encoder, &visivo::MovieEncoder::finished, this,
@@ -672,6 +727,7 @@ void RaytraceOutput::encode()
         setStage(Stage::Idle, u"The movie could not be encoded."_s);
 }
 
+
 void RaytraceOutput::saveImage()
 {
     if (m_still.isNull())
@@ -679,18 +735,28 @@ void RaytraceOutput::saveImage()
     const QString path = QFileDialog::getSaveFileName(this, u"Save Image"_s,
                                                       QDir::home().filePath(u"render.png"_s),
                                                       u"PNG image (*.png)"_s);
-    if (!path.isEmpty() && !m_still.save(path, "PNG"))
-        QMessageBox::warning(this, u"Save Image"_s, u"Could not write %1."_s.arg(path));
+    if (path.isEmpty())
+        return;
+    const QString target = visivo::renderexport::withExtension(path, u"png"_s);
+    const QPointer<RaytraceOutput> self(this);
+    if (!mayWrite(this, path, target, u"Save Image"_s) || !self)
+        return;
+    if (!m_still.save(target, "PNG"))
+        QMessageBox::warning(this, u"Save Image"_s, u"Could not write %1."_s.arg(target));
 }
 
 void RaytraceOutput::saveLight()
 {
     if (m_taskId.isEmpty() || m_taskIsMovie)
         return;
-    const QString path = QFileDialog::getSaveFileName(this, u"Save Light"_s,
-                                                      QDir::home().filePath(u"render_light.fits"_s),
-                                                      u"FITS (*.fits)"_s);
-    if (path.isEmpty())
+    const QString chosen = QFileDialog::getSaveFileName(
+            this, u"Save Light"_s, QDir::home().filePath(u"render_light.fits"_s),
+            u"FITS (*.fits)"_s);
+    if (chosen.isEmpty())
+        return;
+    const QString path = visivo::renderexport::withExtension(chosen, u"fits"_s);
+    const QPointer<RaytraceOutput> self(this);
+    if (!mayWrite(this, chosen, path, u"Save Light"_s) || !self)
         return;
     QNetworkReply *reply = send(u"GET"_s, u"/v1/particle_render/%1/light.fits"_s.arg(m_taskId));
     connect(reply, &QNetworkReply::finished, this, [this, reply, path]() {
@@ -715,7 +781,8 @@ void RaytraceOutput::cancel()
         m_encoder->cancel();
     // Deleting the render stops it on the backend (before or after it began).
     const bool movie = m_taskIsMovie;
-    setStage(Stage::Idle, u"Ray-traced render cancelled."_s);
+    m_saveWhenReady = false;
+    setStage(Stage::Idle, u"%1 render cancelled."_s.arg(m_source.label));
     if (movie || m_still.isNull())
         forgetTask();
 }
@@ -747,6 +814,9 @@ void RaytraceOutput::setStage(Stage stage, const QString &text)
     m_resolution->setEnabled(idle);
     m_saveImageButton->setEnabled(idle && !m_still.isNull());
     m_saveLightButton->setEnabled(idle && !m_taskId.isEmpty() && !m_taskIsMovie);
+    // A render that ended without a still (cancelled, failed) saves nothing.
+    if (idle && m_still.isNull())
+        m_saveWhenReady = false;
     m_progress->setVisible(!idle);
     m_cancelButton->setVisible(!idle);
     if (stage == Stage::Rendering)

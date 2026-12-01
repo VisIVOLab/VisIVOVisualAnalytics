@@ -851,7 +851,11 @@ void TestRegionModel::remotePlaneDrawingIsTheLocalOne()
     box.center = { 12.0, 8.0 };
     box.size = { 8.0, 8.0 };
     box.color = QStringLiteral("#00ff00");
-    box.props.insert(QStringLiteral("text"), QStringLiteral("src A"));
+    box.name = QStringLiteral("src A");
+    box.showLabel = true;
+    box.lineWidth = 3.0;
+    box.lineStyle = LineStyle::Dashed;
+    box.labelSize = 16;
     const int boxId = list.add(box);
     Region point;
     point.shape = Shape::Point;
@@ -882,6 +886,11 @@ void TestRegionModel::remotePlaneDrawingIsTheLocalOne()
         QVERIFY(near(loop[i].toArray()[0].toDouble(), corners[std::size_t(i)][0], 1e-3));
         QVERIFY(near(loop[i].toArray()[1].toDouble(), corners[std::size_t(i)][1], 1e-3));
     }
+    // Its own width, line style and label size travel with it (#583); a region
+    // without them says nothing, so the session draws it as before.
+    QCOMPARE(b.value(QStringLiteral("width")).toDouble(), 3.0);
+    QCOMPARE(b.value(QStringLiteral("style")).toString(), QStringLiteral("dashed"));
+    QCOMPARE(b.value(QStringLiteral("label_size")).toInt(), 16);
     const QJsonObject label = b.value(QStringLiteral("labels")).toArray().at(0).toObject();
     QCOMPARE(label.value(QStringLiteral("text")).toString(), QStringLiteral("src A"));
     QCOMPARE(label.value(QStringLiteral("at")).toArray(), (QJsonArray{ 12.0, 12.0 }));
@@ -890,6 +899,8 @@ void TestRegionModel::remotePlaneDrawingIsTheLocalOne()
     QVERIFY(!p.value(QStringLiteral("selected")).toBool());
     QCOMPARE(p.value(QStringLiteral("points")).toArray().at(0).toArray(), (QJsonArray{ 3.25, 4.5 }));
     QCOMPARE(p.value(QStringLiteral("rgb")).toArray(), (QJsonArray{ 51, 230, 255 }));
+    QVERIFY(!p.contains(QStringLiteral("width")) && !p.contains(QStringLiteral("style"))
+            && !p.contains(QStringLiteral("labels")));
     QCOMPARE(regions[2].toObject().value(QStringLiteral("paths")).toArray().at(0).toArray().size(), 2);
     QVERIFY(!regions[2].toObject().contains(QStringLiteral("loops")));
     // The session's world is the cube's voxels at full resolution: the local
@@ -1099,4 +1110,203 @@ void TestRegionModel::aLineGetsAndLosesVertices()
     QCOMPARE(withVertexRemoved(line, 0).points.size(), std::size_t(2));
     QCOMPARE(withVertexRemoved(tri, 0).points.size(), std::size_t(3));
     QCOMPARE(withVertexRemoved(more, 9).points.size(), std::size_t(4));
+}
+
+
+// ── Region style (#583) ──────────────────────────────────────────────────────
+
+namespace {
+QJsonObject propsOf(const Region &r)
+{
+    return toCanonical(r, 1.0).value(u"props"_s).toObject();
+}
+bool readRegion(const QJsonObject &canonical, Region *out)
+{
+    QString why;
+    const bool ok = fromCanonical(canonical, 1.0, out, &why);
+    if (!ok)
+        qWarning() << why;
+    return ok;
+}
+}   // namespace
+
+void TestRegionModel::styleWritesTheNamesDs9AndCrtfUse()
+{
+    Region r = circle(20, 20, 5);
+    r.color = u"red"_s;
+    r.lineWidth = 3.0;
+    r.lineStyle = LineStyle::Dashed;
+    const QJsonObject p = propsOf(r);
+    QCOMPARE(p.value(u"color"_s).toString(), u"red"_s);
+    QCOMPARE(p.value(u"width"_s).toDouble(), 3.0);
+    QVERIFY(p.value(u"dash"_s).toBool());
+    // ds9's own default dash list is the dashed one: nothing to add.
+    QVERIFY(!p.contains(u"dashlist"_s));
+    // Back from the canonical form: identical.
+    Region back;
+    QVERIFY(readRegion(toCanonical(r, 1.0), &back));
+    QCOMPARE(back.color, r.color);
+    QCOMPARE(back.lineWidth, 3.0);
+    QVERIFY(back.lineStyle == LineStyle::Dashed);
+
+    // Dotted is a dash with a short dash list, which ds9 and the backend carry.
+    r.lineStyle = LineStyle::Dotted;
+    const QJsonObject dotted = propsOf(r);
+    QVERIFY(dotted.value(u"dash"_s).toBool());
+    QCOMPARE(dotted.value(u"dashlist"_s).toString(), dottedDashlist());
+    QVERIFY(readRegion(toCanonical(r, 1.0), &back));
+    QVERIFY(back.lineStyle == LineStyle::Dotted);
+
+    // A default writes nothing: the file says nothing and ds9 uses its own.
+    const QJsonObject plain = propsOf(circle(1, 1, 1));
+    for (const char *key : { "color", "width", "dash", "dashlist", "fontsize" })
+        QVERIFY2(!plain.contains(QLatin1String(key)), key);
+}
+
+void TestRegionModel::styleIsReadFromAFilesProperties()
+{
+    // As the backend parses `circle(10,10,3) # color=cyan width=2 dash=1
+    // dashlist=1 3 font="helvetica 12 bold roman" text={src} tag={a} background`.
+    const QJsonObject canonical = QJsonDocument::fromJson(R"j({"shape":"circle","frame":"image",
+        "unit":"pix","center":[10,10],"radius":3,"props":{"color":"cyan","width":2,"dash":true,
+        "dashlist":"1 3","font":"helvetica 12 bold roman","text":"src","tag":["a"],"source":false}})j")
+                                                  .object();
+    Region r;
+    QVERIFY(readRegion(canonical, &r));
+    QCOMPARE(r.color, u"cyan"_s);
+    QCOMPARE(r.lineWidth, 2.0);
+    QVERIFY(r.lineStyle == LineStyle::Dotted);
+    QCOMPARE(r.labelSize, 12);
+    QVERIFY(r.showLabel);   // the file gave a label, and ds9 draws it
+    QCOMPARE(r.name, u"src"_s);
+
+    // What the Region does not model passes through untouched.
+    QJsonObject p = propsOf(r);
+    QCOMPARE(p.value(u"tag"_s).toArray(), (QJsonArray{ u"a"_s }));
+    QVERIFY(p.value(u"source"_s).isBool() && !p.value(u"source"_s).toBool());
+    QCOMPARE(p.value(u"dashlist"_s).toString(), u"1 3"_s);   // the file's own list is kept
+    QCOMPARE(p.value(u"font"_s).toString(), u"helvetica 12 bold roman"_s);
+
+    // Changing the size keeps the family and the weight; changing the style
+    // to dashed drops a dotted list that would still read as dotted.
+    r.labelSize = 18;
+    r.lineStyle = LineStyle::Dashed;
+    p = propsOf(r);
+    QCOMPARE(p.value(u"font"_s).toString(), u"helvetica 18 bold roman"_s);
+    QCOMPARE(p.value(u"fontsize"_s).toInt(), 18);
+    QVERIFY(!p.contains(u"dashlist"_s));
+    // Solid takes the dash away altogether.
+    r.lineStyle = LineStyle::Solid;
+    QVERIFY(!propsOf(r).contains(u"dash"_s));
+
+    // A CRTF file's `linewidth=`, `fontsize=` and no label.
+    Region c;
+    QVERIFY(readRegion(QJsonDocument::fromJson(R"j({"shape":"circle","frame":"image","unit":"pix",
+        "center":[1,1],"radius":1,"props":{"color":"#ff8800","width":4.5,"fontsize":9}})j")
+                               .object(),
+                       &c));
+    QCOMPARE(c.color, u"#ff8800"_s);
+    QCOMPARE(c.lineWidth, 4.5);
+    QCOMPARE(c.labelSize, 9);
+    QVERIFY(!c.showLabel);
+    QVERIFY(c.lineStyle == LineStyle::Solid);
+}
+
+void TestRegionModel::theLabelIsShownOnlyWhenAsked()
+{
+    Region r = box(5, 5, 4, 4);
+    r.name = u"core"_s;
+    // Our own key is exact in both directions, whatever text the name writes.
+    QVERIFY(!propsOf(r).value(u"show_label"_s).toBool());
+    QCOMPARE(propsOf(r).value(u"text"_s).toString(), u"core"_s);
+    Region back;
+    QVERIFY(readRegion(toCanonical(r, 1.0), &back));
+    QVERIFY(!back.showLabel);
+    r.showLabel = true;
+    QVERIFY(readRegion(toCanonical(r, 1.0), &back));
+    QVERIFY(back.showLabel);
+}
+
+void TestRegionModel::aStyleChangeIsOneUndoStepAndKeepsTheOtherFields()
+{
+    RegionList list;
+    Region a = circle(10, 10, 3);
+    a.color = u"red"_s;
+    a.lineWidth = 1.0;
+    const int ida = list.add(a);
+    const int idb = list.add(box(30, 30, 6, 6));
+
+    StyleChange widen;
+    widen.lineWidth = 4.0;
+    widen.lineStyle = LineStyle::Dotted;
+    QCOMPARE(list.setStyle({ ida, idb }, widen), 2);
+    QCOMPARE(list.find(ida)->lineWidth, 4.0);
+    QCOMPARE(list.find(idb)->lineWidth, 4.0);
+    // The colour was not in the change: each keeps its own.
+    QCOMPARE(list.find(ida)->color, u"red"_s);
+    QVERIFY(list.find(idb)->color.isEmpty());
+    // The same change again changes nothing and adds no undo step.
+    QCOMPARE(list.setStyle({ ida, idb }, widen), 0);
+    QVERIFY(list.undo());
+    QCOMPARE(list.find(ida)->lineWidth, 1.0);
+    QVERIFY(list.find(idb)->lineStyle == LineStyle::Solid);
+    // An empty change, or ids that are not listed, is nothing.
+    QCOMPARE(list.setStyle({ ida }, StyleChange()), 0);
+    QCOMPARE(list.setStyle({ 999 }, widen), 0);
+}
+
+void TestRegionModel::theDefaultStyleOfNewRegionsRoundTripsAndIsClamped()
+{
+    RegionStyle d;
+    d.color = u"#00ff00"_s;
+    d.lineWidth = 2.5;
+    d.lineStyle = LineStyle::Dashed;
+    d.labelSize = 14;
+    d.showLabel = true;
+    QVERIFY(styleFromText(styleToText(d)) == d);
+    // Nothing set, or text that is not a style: the built-in default.
+    QVERIFY(styleFromText(QString()) == RegionStyle());
+    QVERIFY(styleFromText(u"not json"_s) == RegionStyle());
+    // Out-of-range numbers are brought in range rather than drawn.
+    const RegionStyle wild =
+            styleFromText(u"{\"width\":500,\"label_size\":-4,\"style\":\"wavy\"}"_s);
+    QCOMPARE(wild.lineWidth, kMaxLineWidth);
+    QCOMPARE(wild.labelSize, 0);
+    QVERIFY(wild.lineStyle == LineStyle::Solid);
+    // A drawn region takes it; its geometry and name are its own.
+    const Region made = withStyle(box(1, 2, 3, 4), d);
+    QVERIFY(styleOf(made) == d);
+    QCOMPARE(made.size, (Vec2{ 3, 4 }));
+}
+
+void TestRegionModel::dashesCutAnOutlineIntoPieces()
+{
+    // A straight line of 100 with a dash of 10 and a gap of 5: seven dashes,
+    // the last one ending on the end of the line.
+    const auto dashes = dashPolyline({ { 0.0, 0.0 }, { 100.0, 0.0 } }, false, 10.0, 5.0);
+    QCOMPARE(int(dashes.size()), 7);
+    QCOMPARE(dashes.front().front()[0], 0.0);
+    QCOMPARE(dashes.front().back()[0], 10.0);
+    QCOMPARE(dashes[1].front()[0], 15.0);
+    QCOMPARE(dashes.back().back()[0], 100.0);
+    // A closed square of side 10 (perimeter 40): the pattern runs on over the
+    // corners and through the segment back to the start, so the dash that
+    // starts at 6 holds the corner at 10.
+    const std::vector<Vec2> square{ { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } };
+    const auto around = dashPolyline(square, true, 4.0, 2.0);
+    QCOMPARE(int(around.size()), 7);
+    QCOMPARE(around[1].size(), std::size_t(3));
+    QCOMPARE(around[1][1], (Vec2{ 10.0, 0.0 }));
+    QCOMPARE(around.back().back(), (Vec2{ 0.0, 0.0 }));
+    // Every piece is an open polyline; a dash pattern far finer than the line
+    // is long gives the outline whole, closed again.
+    const auto whole = dashPolyline(square, true, 0.0001, 0.0001);
+    QCOMPARE(int(whole.size()), 1);
+    QCOMPARE(whole.front().size(), std::size_t(5));
+    QCOMPARE(whole.front().back(), whole.front().front());
+    // Solid has no dash; a wider line has longer dashes; dots are shorter
+    // than dashes.
+    QCOMPARE(dashLengths(LineStyle::Solid, 2.0), (std::array<double, 2>{ 0.0, 0.0 }));
+    QVERIFY(dashLengths(LineStyle::Dashed, 4.0)[0] > dashLengths(LineStyle::Dashed, 2.0)[0]);
+    QVERIFY(dashLengths(LineStyle::Dotted, 2.0)[0] < dashLengths(LineStyle::Dashed, 2.0)[0]);
 }

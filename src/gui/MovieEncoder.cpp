@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -30,6 +31,14 @@ QString MovieEncoder::ffmpegPath()
 bool MovieEncoder::isMovieFile(const QString &output)
 {
     return output.endsWith(u".mp4"_s, Qt::CaseInsensitive);
+}
+
+QString MovieEncoder::defaultFolder()
+{
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    if (dir.isEmpty() || !QFileInfo(dir).isDir())
+        dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    return dir;
 }
 
 QString MovieEncoder::outputNote()

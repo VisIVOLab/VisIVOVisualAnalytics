@@ -35,8 +35,24 @@ class FileHeaderResponse(BaseModel):
     cards: list[str]
 
 
+class PlutoCompanionChoice(BaseModel):
+    """The files of a PLUTO run the user chose (issue #585), each a path on
+    the backend's file system: ``out`` the ``dbl.out`` / ``flt.out``, ``grid``
+    the ``grid.out``, ``definitions`` the ``definitions.h`` / ``pluto.ini``.
+    Omitted (None) keeps what is found or kept; an empty string forgets that
+    one; ``forget`` drops everything kept for the run folder first. What is
+    given is checked and kept for the data file's folder, so the run's next
+    outputs open without asking."""
+    out: str | None = None
+    grid: str | None = None
+    definitions: str | None = None
+    forget: bool = False
+
+
 class FileClassifyRequest(BaseModel):
     path: str
+    #: A PLUTO data file whose companion files are elsewhere (issue #585).
+    pluto_companions: PlutoCompanionChoice | None = None
 
 
 class ParticleComponentInfo(BaseModel):
@@ -68,6 +84,11 @@ class FileClassifyResponse(BaseModel):
     #: each opened by its own path; ``open_path`` is the first. Empty for a
     #: file of one component.
     components: list[ParticleComponentInfo] = []
+    #: A PLUTO output that does not open as it stands (issue #585): one row per
+    #: companion file (``role``, ``label``, ``required``, ``path`` found or
+    #: kept, ``how``, ``note``), ``reason`` what is missing or disagrees, so the
+    #: client can ask for the files. None for every other file.
+    pluto_companions: dict | None = None
 
 
 #: A VBT's byte order chosen against its header (issue #165): "little" or
@@ -91,6 +112,9 @@ class OpenDatasetRequest(BaseModel):
     path: str
     # A VBT volume field only: read the file in this byte order (issue #165).
     byte_order: VbtByteOrder = None
+    # A PLUTO output whose dbl.out / grid.out / definitions.h are elsewhere
+    # (issue #585): checked, kept for the data file's folder, then used.
+    pluto_companions: PlutoCompanionChoice | None = None
 
 
 class DecompressRequest(BaseModel):
@@ -1008,6 +1032,78 @@ class StarFormationResponse(BaseModel):
     cosmology: dict[str, Any] = {}
     units: dict[str, Any] = {}
     provenance: dict[str, Any] = {}
+    exports: list[dict[str, Any]] = []
+
+
+class ObjectPropertiesRequest(BaseModel):
+    """Stellar, gas and black-hole mass and star formation rate of every
+    object of a SubFind/FoF catalogue, from the catalogue and its snapshot
+    (issue #596): the table of the stellar mass - black-hole mass relation.
+    ``catalogue_dataset_id`` is an open FoF-groups (type 0) or subhalos
+    (type 1) table; the particle tables are the open types of the snapshot
+    it was made from (whole tables, not a loaded sample)."""
+    catalogue_dataset_id: str
+    #: Stars (type 4), gas (type 0, ``sfr`` block) and black holes (type 5).
+    star_dataset_id: str = ""
+    gas_dataset_id: str = ""
+    bh_dataset_id: str = ""
+    #: "catalogue": the catalogue's own columns (no pass over the snapshot);
+    #: "members": the particles of the catalogue's own runs of rows (a Gadget-4
+    #: HDF5 catalogue, the snapshot sorted by group); "aperture": the
+    #: particles within ``aperture`` of the object's centre.
+    membership: Literal["catalogue", "members", "aperture"] = "aperture"
+    #: Aperture radius: physical kpc, or a multiple of the object's stellar
+    #: half-mass radius (measured from the stars within
+    #: ``half_mass_search_kpc`` of the centre).
+    aperture: float = Field(default=30.0, gt=0)
+    aperture_unit: Literal["kpc", "half_mass_radius"] = "kpc"
+    half_mass_search_kpc: float = Field(default=100.0, gt=0)
+    #: Which black hole is the object's: most_massive (ties: the closest),
+    #: closest to the centre, lowest_potential (the ``potential`` column), or
+    #: the sum of every black hole counted. Default: most_massive, and for
+    #: ``catalogue`` the catalogue's own sum.
+    bh_rule: Literal["most_massive", "closest", "lowest_potential", "sum"] | None = None
+    #: Columns summed: None = ``mass`` of the stars, ``bh_mass`` of the black
+    #: holes (the subgrid BHMA when stored, else ``mass``).
+    star_mass_field: str | None = None
+    bh_mass_field: str | None = None
+    #: The centre the apertures and the black-hole distances are about:
+    #: "catalogue" (its x, y, z: SubFind's potential minimum, a legacy FoF
+    #: catalogue's centre of mass), "potential_minimum" (the star with the
+    #: lowest ``potential`` within ``centre_search_kpc`` of the catalogue's
+    #: centre) or "stellar_centre" (shrinking spheres on the stars from the
+    #: catalogue's centre, halving down to 10 kpc).
+    centre: Literal["catalogue", "potential_minimum", "stellar_centre"] = "catalogue"
+    #: Search radius of those two, physical kpc; None: each object's R_200c
+    #: estimated from its catalogue mass.
+    centre_search_kpc: float | None = Field(default=None, gt=0)
+    #: Subhalo catalogues: only the central subhalo of each group.
+    centrals_only: bool = False
+    #: Keep the objects with at least this stellar mass (Msun) / star particles.
+    min_stellar_mass_msun: float = Field(default=0.0, ge=0)
+    min_star_particles: int = Field(default=0, ge=0)
+    #: Only the N objects of largest catalogue mass (before the minimums).
+    most_massive: int | None = Field(default=None, ge=1)
+    position_fields: list[str] = ["x", "y", "z"]
+    period: float | None = None
+    export_formats: list[Literal["fits", "csv"]] = Field(default=[], max_length=2)
+    export_basename: str = ""
+
+
+class ObjectPropertiesResponse(BaseModel):
+    valid: bool
+    error: str
+    rows: int = 0
+    #: One list per column (None where a value is not known).
+    table: dict[str, list] = {}
+    units: dict[str, str] = {}
+    descriptions: dict[str, str] = {}
+    catalogue: dict[str, Any] = {}
+    definitions: dict[str, Any] = {}
+    cosmology: dict[str, Any] = {}
+    provenance: dict[str, Any] = {}
+    warnings: list[str] = []
+    timing_s: dict[str, float] = {}
     exports: list[dict[str, Any]] = []
 
 

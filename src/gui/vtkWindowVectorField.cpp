@@ -681,6 +681,18 @@ void vtkWindowVectorField::rebuildLodActors()
     this->renderer->AddActor(this->streamActor);
 }
 
+void vtkWindowVectorField::setBoxSize(double boxMpc)
+{
+    if (!this->spinBoxSize)
+        return;
+    // A halo's box is a fraction of a Mpc: one decimal would round it to a
+    // different box than the grid spans. A cosmic-flow box keeps its one.
+    const bool small = boxMpc > 0.0 && boxMpc < 10.0;
+    this->spinBoxSize->setDecimals(small ? 4 : 1);
+    this->spinBoxSize->setSingleStep(small ? 0.01 : 10.0);
+    this->spinBoxSize->setValue(std::max(0.0, boxMpc));   // valueChanged applies it
+}
+
 void vtkWindowVectorField::applyBoxSize(double boxMpc)
 {
     this->m_boxMpc = boxMpc;

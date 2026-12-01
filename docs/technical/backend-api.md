@@ -124,7 +124,7 @@ rendering, remote-service allowlists, limits) is documented in the
 | Server-side rendering | `/v1/render/*` | [Server-side rendering](backend-api/render.md) |
 | Ray-traced particles | `/v1/particle_render/*`, `/v1/tasks/particle_render` | [Ray-traced particle rendering](backend-api/particle-render.md) |
 | Several particle components | `/v1/particle_layers/*`, `/v1/tasks/particle_layers` | [Several particle components in one picture](backend-api/particle-layers.md) |
-| SPH-smoothed slices and cubes | `/v1/particle_smooth/*`, `/v1/tasks/particle_smooth_*` | [SPH-smoothed slices and cubes](backend-api/particle-smooth.md) |
+| SPH-smoothed slices and cubes, particle velocity field | `/v1/particle_smooth/*`, `/v1/tasks/particle_smooth_*`, `/v1/particle_velocity_field/plan`, `/v1/tasks/particle_velocity_field` | [SPH-smoothed slices and cubes](backend-api/particle-smooth.md) |
 | Ray-traced volumes | `/v1/volume_render/*`, `/v1/tasks/volume_render` | [Ray-traced volume rendering](backend-api/volume-render.md) |
 | Isosurfaces | `/v1/isosurface/*` | [Isosurfaces for the headset and for export](backend-api/isosurface.md) |
 | VR headset layers | `/v1/points/*`, `/v1/cube/catalogue_pixels`, `/v1/catalogue/classified_votable`, `/v1/cube/mask_layer_bin`, `/v1/cube/mask_layer_save`, `/v1/velocity/lines_bin` | [Points, catalogues and flows for the headset](backend-api/vr-layers.md) |

@@ -149,7 +149,7 @@ QString productBadge(const QString &kind)
         { u"stack"_s, u"STACK"_s },   { u"spectrum"_s, u"SPEC"_s },
         { u"lasso"_s, u"LASSO"_s },
         { u"quantity"_s, u"QTY"_s },   { u"component"_s, u"TYPE"_s },
-        { u"subfind"_s, u"SUBF"_s },
+        { u"subfind"_s, u"SUBF"_s },   { u"layer"_s, u"LAYER"_s },
     };
     const QString b = map.value(kind);
     return b.isEmpty() ? kind.left(4).toUpper() : b;
@@ -902,6 +902,17 @@ void SessionDataTree::onRegionCheckChanged(QStandardItem *item)
     // through setRegions(), which must not run inside the model's own
     // itemChanged emission for the very item it rewrites.
     QTimer::singleShot(0, this, [this, ids, visible]() { emit regionVisibilityRequested(ids, visible); });
+}
+
+QList<int> SessionDataTree::selectedRegionIds() const
+{
+    QList<int> ids;
+    if (!m_tree || !m_tree->selectionModel())
+        return ids;
+    for (const QModelIndex &idx : m_tree->selectionModel()->selectedIndexes())
+        if (idx.column() == 0 && regionNodeOf(idx) == RegionRow)
+            ids << idx.data(kRegionKeyRole).toInt();
+    return ids;
 }
 
 void SessionDataTree::setRegions(const visivo::regions::RegionTreeView &view)

@@ -6,6 +6,7 @@
 #include <QColor>
 #include <QDir>
 #include <QFileInfo>
+#include <QStandardPaths>
 #include <QImage>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -309,6 +310,15 @@ void TestMovieExporter::theMovieIsWrittenToAPartFileFirst()
     QCOMPARE(MovieExporter::partPathFor(u"/a/b/orbit.mp4"_s), u"/a/b/orbit.part.mp4"_s);
     QVERIFY(MovieEncoder::isMovieFile(MovieExporter::partPathFor(u"/a/b/orbit.MP4"_s)));
     QVERIFY(MovieExporter::partPathFor(u"/a/b/orbit.mp4"_s) != u"/a/b/orbit.mp4"_s);
+}
+
+void TestMovieExporter::theSaveDialogsOpenInTheMoviesFolderElseDocuments()
+{
+    const QString movies = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString folder = MovieEncoder::defaultFolder();
+    QVERIFY(!folder.isEmpty());
+    QCOMPARE(folder, (!movies.isEmpty() && QFileInfo(movies).isDir()) ? movies : documents);
 }
 
 void TestMovieExporter::oneMovieAtATime()

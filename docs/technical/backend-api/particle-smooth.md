@@ -1,5 +1,8 @@
 # SPH-smoothed slices and cubes
 
+(The particles' velocity on a grid, for the velocity viewer, is
+[at the end of this page](#particle-velocity-field).)
+
 Issue #599. A per-particle value has no physical meaning on its own. These
 routes interpolate any quantity of a gas table with the SPH kernel, on a plane
 or on a uniform grid, and write a FITS image or cube that opens in the image or
@@ -122,6 +125,60 @@ and a `reason` when it does not), before anything is read.
 `KSCALE`, `HSMLDEF`, `HSMLSRC`, `SPHPART`, `SPHDROP`, `SPHKEPT`, `SPHUNRS`,
 `SPHPERIO` (the period wrapped, 0 for none), and for a snapshot `COMOVING`,
 `REDSHIFT`, `HUBBLE`, `HUNITS`, `SCALEFAC`.
+
+## Particle velocity field
+
+Issue #34. `POST /v1/tasks/particle_velocity_field` interpolates the three
+velocity columns on the grid of a cube and writes them as the four-axis FITS the
+velocity viewer reads (`app/velocity_field.py`: numpy shape (3, nz, ny, nx),
+component 1 is vx), so its streamlines, arrows and basins are those of any
+gridded flow: no second implementation. `POST /v1/particle_velocity_field/plan`
+answers the grid at once (the cube's plan with `components: 3` and the file's
+size).
+
+The request is the cube's (`lo`, `hi`, `resolution` or `shape`, `kernel`,
+`kernel_scale`, `period`, `max_voxels`, the filters, `position_fields`,
+`hsml_field`, `mass_field`, `density_field`, `neighbours`) with:
+
+| field | meaning |
+| --- | --- |
+| `velocity_fields` | the three columns, default `vx`, `vy`, `vz` |
+| `weighting` | `mass` (f = Σ m v W / Σ m W) when the table has a mass column, else `volume`; set either explicitly |
+| `normalise` | always true: `false` is refused (a plain Σ m v W is a momentum density) |
+| `subtract_bulk` | subtract the mean velocity of the particles whose centres are inside the box, across a periodic face by the nearest image (mass-weighted when there is a mass column) |
+| `reference_velocity` | or subtract this vector, in the result's unit (km/s); not together with `subtract_bulk` |
+
+Each component is one pass of the same stamping as the cube (so the snapshot is
+read three times, once more for `subtract_bulk`), written in order: the FITS is
+vx for all planes, then vy, then vz, so memory stays one slab and the data is
+written without seeking (the header is rewritten in place once the counts are known). The values are multiplied by the unit factor of the
+snapshot's reader (peculiar km/s, with the `sqrt(a)` convention applied) and the
+three columns must share one unit and factor. The subtraction is done in the
+table's unit, before the factor.
+
+The header is the cube's (linear axes in physical kpc, the SPH* cards) with
+`NAXIS4 = 3`, `CTYPE4 = COMPONENT`, `VFRAME` the table's axes, `SPHFLD` the
+three columns, and `VELREF` the subtracted vector (`none`). Voxels no kernel
+reaches are NaN in all three components.
+
+The result is the cube's plus `viewer_box_mpc`: the velocity viewer places a
+grid in a centred box with a cell of box/(n - 1) on every axis, so this is
+(n - 1) voxels in Mpc for a grid of equal sides in a table that states its
+lengths and 0 (the viewer's "grid units", where near-cubic voxels stay
+isotropic) otherwise. The desktop opens the file with that box.
+
+Tests (`backend/tests/test_particle_velocity.py`): a uniform flow is recovered
+exactly, solid-body rotation and radial infall within 3% of their peak speed,
+the reference velocity shifts every voxel, mass and volume weighting give the
+two values worked out by hand for two overlapping populations; and on a Gadget
+snapshot read out of core, in pieces, the deposited field matches the analytic
+spiral inflow within 4% of its peak and the streamlines traced through the
+file with the viewer's loader and `vtkStreamTracer` stay within 3% of the box
+of those traced through the same flow given on the grid (measured 1.3%); the
+comoving factor, the box-bounded bulk velocity, the refusals and the plan are
+checked too. On the real cluster snapshot `snap_148`, group 0, the 24 and
+48-voxel fields give streamlines within 3% and 0.6% of the box of those of the
+96-voxel field.
 
 ## Validation
 

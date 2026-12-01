@@ -118,7 +118,9 @@ SimulationMovieDialog::SimulationMovieDialog(const framing::Camera &current,
     m_seconds->setValue(last.seconds);
     m_seconds->setSuffix(u" s"_s);
     m_fps = new QSpinBox;
-    m_fps->setRange(12, 120);
+    // From 1, as the cube movie's: a rate typed below a minimum was refused when the dialog
+    // closed and the last rate came back.
+    m_fps->setRange(1, 120);
     m_fps->setValue(last.fps);
     m_fps->setSuffix(u" fps"_s);
 

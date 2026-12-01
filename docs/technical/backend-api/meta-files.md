@@ -252,6 +252,7 @@ most one FITS header; nothing is opened, converted or registered.
 | `open_path` | The path to hand the opener when it differs from `path`: a VBT chosen by its `.bin` opens through the `.head` beside it. Empty means "use `path`". |
 | `confident` | `false` when the answer is a guess — a FITS whose header would not parse, for instance |
 | `detail` | One sentence naming what was found, shown to the user when we have to ask |
+| `pluto_companions` | A PLUTO output that does not open for want of its `dbl.out` / `grid.out` (issue #585): `{data, complete, reason, deduced, files: [{role, label, required, path, how, note}]}`, so the client can ask for the files; null for any other file. The request takes `pluto_companions: {out?, grid?, definitions?, forget?}` to keep a choice first (see [datasets](datasets.md)). |
 | `components` | A particle snapshot's particle types with particles, `[{name, path, num_rows}]`, each opened by its own `path`; `open_path` is the first. Empty for anything else. |
 
 A VBT is classified by its header: a volume as `cube` / `dataset` (each field
