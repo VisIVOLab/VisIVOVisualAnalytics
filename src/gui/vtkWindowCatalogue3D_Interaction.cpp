@@ -6,8 +6,10 @@
 #include "RemotePointView.h"
 #include "RemoteRenderWidget.h"
 #include "RaytraceViewport.h"
+#include "ParticleLightReport.h"
 #include "ObjectPropertiesDialog.h"
 #include "SimulationDiagnosticsDialog.h"
+#include "SnapshotMovie.h"
 #include "SubfindTargetFraming.h"
 #include "vtk/CubeAxesEdgeOn.h"
 #include "RaytraceSettingsPanel.h"
@@ -1045,6 +1047,93 @@ std::optional<visivo::profiles::CentreChoice> vtkWindowCatalogue3D::selectedSubf
     if (entry.sourceRow < 0)
         return std::nullopt;
     return this->centreChoiceOf(entry);
+}
+
+visivo::SimulationContext vtkWindowCatalogue3D::simulationContext() const
+{
+    visivo::SimulationContext context;
+    if (this->m_snapshotMetadata.isEmpty())
+        return context;   // not a snapshot of a run: nothing to date
+    context.valid = true;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    // An isolated run is dated by its time, not by the redshift its header holds.
+    context.redshift = visivo::stamp::snapshotRedshift(this->m_snapshotMetadata);
+    context.time = this->m_snapshotMetadata.value(u"time"_s).toDouble(nan);
+    if (visivo::periodicBoxKnown(this->m_snapshotMetadata))
+        context.box = this->m_snapshotMetadata.value(u"box_size"_s).toDouble(0.0);
+    // Positions in physical kpc as the snapshot declares them (a/h included).
+    const QJsonObject x = this->m_componentMetadata.value(u"physical"_s).toObject()
+                                  .value(u"x"_s).toObject();
+    if (x.value(u"unit"_s).toString() == u"kpc"_s)
+        context.kpcPerUnit = x.value(u"factor"_s).toDouble(0.0);
+
+    const BackendPointSeriesResult &series = this->m_snapshotSeries;
+    if (!series.valid || series.paths.size() < 2 || series.index < 0
+        || !SnapshotTimelineSteps::timelineApplies(this->m_cataloguePaths.size()))
+        return context;
+    context.paths = series.paths;
+    context.numbers = series.numbers;
+    context.openable = this->timelineAvailability();
+    context.index = series.index;
+
+    // The object to follow: the SubFind object picked in a catalogue of this
+    // session, if that catalogue is one of this run's outputs.
+    const Catalogue3DEntry *entry = nullptr;
+    const vtkWindowCatalogue3D *catalogue = this->subfindWindowInSession(&entry);
+    if (!catalogue || !entry)
+        return context;
+    const auto position = entryPosition(*entry, catalogue->schema);
+    const int number = visivo::profiles::gadgetOutputNumber(
+            QFileInfo(visivo::datasetFilePath(catalogue->filepath)).fileName());
+    const int objectIndex = context.numbers.indexOf(number);
+    if (!position || objectIndex < 0)
+        return context;
+    namespace cp = Catalogue3DParser::detail;
+    const auto column = [&](const QString &name) {
+        bool ok = false;
+        const double value = cp::fieldDouble(*entry, catalogue->schema, name, &ok);
+        return ok && std::isfinite(value) ? value : nan;
+    };
+    visivo::track::Object object;
+    object.position = *position;
+    // The ID whole, never through a double: the IDs of a large run pass 2^53.
+    const int idColumn = catalogue->schema.indexOf(u"most_bound_id"_s);
+    object.id = idColumn >= 0 && idColumn < entry->fields.size()
+            ? visivo::track::idFromVariant(entry->fields.at(idColumn)) : 0;
+    const double subhaloMass = column(u"subhalo_mass"_s);
+    object.mass = std::isfinite(subhaloMass) ? subhaloMass : column(u"group_mass"_s);
+    const double radius = catalogue->framingRadius(catalogue->selectedIndex);
+    object.radius = radius > 0.0 ? radius : nan;
+    object.row = entry->sourceRow;
+    // Where the box's coordinates start: the shift the backend states for a
+    // snapshot kept centred on the origin, else judged from the extremes of the
+    // positions this catalogue lists (a sample of a few thousand rows), so that a
+    // target near a face wraps into the snapshot's own range.
+    if (context.box > 0.0) {
+        const double stated = catalogue->m_snapshotMetadata.value(u"position_shift"_s).toDouble(0.0);
+        if (stated < 0.0 && std::abs(stated + 0.5 * context.box) < 1e-6 * context.box) {
+            context.boxOrigin = stated;
+        } else {
+            double lowest = std::numeric_limits<double>::infinity();
+            double highest = -lowest;
+            const std::size_t stride = std::max<std::size_t>(1, catalogue->entries.size() / 4096);
+            for (std::size_t i = 0; i < catalogue->entries.size(); i += stride) {
+                const auto at = entryPosition(catalogue->entries[i], catalogue->schema);
+                if (!at)
+                    continue;
+                for (const double c : *at) {
+                    lowest = std::min(lowest, c);
+                    highest = std::max(highest, c);
+                }
+            }
+            context.boxOrigin = visivo::track::boxOrigin(lowest, highest, context.box);
+        }
+    }
+    context.object = object;
+    context.objectIndex = objectIndex;
+    context.objectLabel = catalogue->centreChoiceOf(*entry).label;
+    context.catalogueDatasetId = catalogue->remoteDatasetId;
+    return context;
 }
 
 QString vtkWindowCatalogue3D::openParticleDatasetInSession(int type) const

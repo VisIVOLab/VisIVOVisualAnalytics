@@ -257,6 +257,8 @@ add_executable(VisIVOTests
     TestSkavaClient.h
     test_skava_client.cpp
     TestPvPathGeometry.h
+    TestPvDisplay.h
+    test_pv_display.cpp
     test_pv_path_geometry.cpp
     TestOrbitPath.h
     test_orbit_path.cpp
@@ -270,6 +272,11 @@ add_executable(VisIVOTests
     test_movie_plan.cpp
     TestMovieExporter.h
     test_movie_exporter.cpp
+    TestSimulationMovie.h
+    test_simulation_movie.cpp
+    TestSnapshotMovieLive.h
+    test_snapshot_movie_live.cpp
+    ${VISIVO_ROOT}/src/gui/SnapshotMovie.cpp
     ${VISIVO_ROOT}/src/gui/MovieExporter.cpp
     TestProductRecipe.h
     test_product_recipe.cpp
@@ -295,6 +302,8 @@ add_executable(VisIVOTests
     test_diagnostics_task.cpp
     TestParticleProfiles.h
     test_particle_profiles.cpp
+    TestMassFunctions.h
+    test_mass_functions.cpp
     TestParticleSmooth.h
     test_particle_smooth.cpp
     TestSnapshotState.h

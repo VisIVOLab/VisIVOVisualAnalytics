@@ -91,20 +91,28 @@ then cut a position-velocity diagram along the galaxy's major axis.
     pixels). *Smooth curve* follows a curved path through the vertices, for a
     warp or a spiral arm. *New path* starts over.
 
-13. Save. *Save as FITS…* writes the diagram to the Workspace Exports, with
+13. Choose the diagram's colour map and, if you want, contours. With its pane
+    active, *Inspector ▸ Display* has a *Color map* list. For contours choose
+    *Tools ▸ Contours ▸ Show Contours*; in *Inspector ▸ Parameters* the
+    *Contours of* box stands on *PV diagram*. For 3, 5 and 10 σ type `3, 5, 10`
+    in the multiples of the σ levels. The PNG and the PDF the diagram saves have
+    the same map and lines.
+
+14. Save. *Save as FITS…* writes the diagram to the Workspace Exports, with
     the offset and the cube's own spectral axis in the header and every
-    vertex in `HISTORY`. *Save as PNG…* saves the picture. To keep a moment
+    vertex in `HISTORY`. *Save as PNG…* saves the picture, or a PDF if you
+    pick that format. To keep a moment
     map, click its pane and choose *Tools ▸ Export*; the entry carries the
     map's name (*Export … as FITS…*).
 
-14. To measure the map itself, choose *Tools ▸ Regions ▸ Box Region Analysis*
+15. To measure the map itself, choose *Tools ▸ Regions ▸ Box Region Analysis*
     and drag a box on the *Moment 0* pane. The panes you can draw in get an
     amber border. *Analyse* (right-click the region) gives the statistics of
     the moment map, and the Inspector names the map it measured. The region
     joins the window's region list, so it shows on the slice and on the other
     map panes too, and moving it in one pane moves it everywhere.
 
-15. With *Tools ▸ Views ▸ Link Views* on, the 2-D slice and the map panes
+16. With *Tools ▸ Views ▸ Link Views* on, the 2-D slice and the map panes
     share pan and zoom: zoom into the galaxy on one pane and the others
     follow. *Shift+R* on any of them resets them all.
 
@@ -127,6 +135,12 @@ quantity and frame. A moment or PV saved as FITS states the quantity
 (`SPECQNT`), the frame (`SPECSYS`) and the rest frequency (`RESTFRQ`). A saved
 PV of an optical velocity is resampled to a linear axis, and its `HISTORY`
 says so. The channel range stays in channel numbers.
+
+The unit follows too (*WCS ▸ Spectral Axis ▸ Unit*, m/s or km/s): a cube
+written in m/s and one written in km/s give the same moment 1 in km/s once
+both are shown in km/s. With *Show as* set to mJy/beam, moment 0 is in
+mJy/beam km/s, and a saved moment or PV carries that `BUNIT`. See
+[Display units](../reference/cube-viewer.md#display-units).
 
 The threshold mask keeps noise pixels out of M1 and M2, where they would
 give velocities far outside the band. VisIVO Visual Analytics also blanks any

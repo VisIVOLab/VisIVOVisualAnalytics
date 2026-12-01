@@ -35,5 +35,11 @@ private slots:
     void cubeHiddenAndOffScreenSetsSayso();
     void cubeRemovedMapTakesItsSetOnly();
     void cubeBoxStaysOnItsSourceThenOnThePreferredMap();
+
+    // The PV diagram as one more source of the cube's box (#581).
+    void pvIsListedWhileShownAfterTheMaps();
+    void pvWithASetStaysListedOffScreenAndHidden();
+    void pvIsNotListedWhenGoneOrNeverStarted();
+    void pvBoxStaysOnTheDiagramAndFollowsTheActivePane();
     void showContoursStartsTheSourceInUseBeforeTurningOff();
 };
