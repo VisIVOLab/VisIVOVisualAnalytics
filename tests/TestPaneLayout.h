@@ -34,6 +34,20 @@ private slots:
     void comparePreset_findsDensityTemperatureSoundSpeed();
     void comparePreset_greyWhenAnyOfTheThreeIsMissing();
     void comparePreset_needsRoomForTheMissingPanes();
+    void objectMapsPreset_isDensityTemperatureEntropy();
+    void mapKind_aDensityIsSummedAnythingElseAveraged();
+    void mapSpecs_followThePanesInOrder();
+    void objectMapCamera_centresOnTheTargetWithoutPerspective();
+    void objectMapCamera_keepsWhatAPerspectiveViewShowedWithoutARadius();
+    void objectMapCamera_keepsThePointOfViewWhenCameraIsDegenerate();
+    void defaultMapDepth_isAsDeepAsTheMapIsWide();
+    void objectMapsRequest_setsMapsCameraAndKeepsThePanesSettings();
+    void objectMapsRequest_carriesTheWholeComponentAndTheFraming();
+    void kpcPerUnit_readsTheComponentsPhysicalLengths();
+    void objectFrame_usesTheCataloguesRadiusElseAPhysicalBox();
+    void objectFrame_ofAGroupWithNoRadiusIsAMpcNotTheGroup();
+    void objectCentre_askedInPhysicalKpcAndReadBack();
+    void mapsFileBase_doesNotDoubleThePngSuffix();
 
     void grid_detachDockMaximiseState();
     void grid_detachRefusedWhileMaximised();
