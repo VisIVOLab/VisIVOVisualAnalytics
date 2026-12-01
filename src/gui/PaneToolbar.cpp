@@ -147,6 +147,17 @@ QToolButton *PaneToolbar::addActionButton(const QString &text, const QString &to
     return b;
 }
 
+void PaneToolbar::addActionWidget(QWidget *w)
+{
+    if (!w)
+        return;
+    w->setParent(this);
+    const int at = 2 + m_windowWidgets + m_chipItems + m_actionItems;
+    m_layout->insertWidget(at, w);
+    m_layout->insertSpacing(at + 1, 4);
+    m_actionItems += 2;
+}
+
 void PaneToolbar::setReadoutWidget(QWidget *w)
 {
     if (!w)

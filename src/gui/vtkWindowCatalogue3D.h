@@ -38,6 +38,7 @@
 
 #include <vector>
 
+class ObjectPropertiesDialog;
 class SimulationDiagnosticsDialog;
 class WorkspaceChrome;
 class PaneToolbar;
@@ -454,6 +455,14 @@ private:
     /// "Profiles of this object" / "Star formation of this object" from this
     /// SubFind catalogue: the dialog of its gas, with the selected object as the centre.
     void openObjectDialog(bool starFormation);
+    /// "Object Properties…": the stellar mass, black-hole mass and SFR of every object of
+    /// this SubFind/FoF catalogue (issue #596). One dialog per window, raised again when asked
+    /// for again; it selects and frames objects here, and follows the selection made here.
+    void openObjectProperties();
+    /// Selects the object at row @p sourceRow of this catalogue (its row in the table as
+    /// opened on the backend) and, with @p frame, frames it as a double-click does. False,
+    /// with a line on the status bar, when the row is not among those loaded here.
+    bool selectCatalogueRow(qint64 sourceRow, bool frame);
     /// The same object as a group or subhalo of its catalogue, to copy its
     /// particles out of the snapshot (#601).
     std::optional<visivo::crop::Object> subfindObjectInSession() const;
@@ -557,6 +566,7 @@ private:
     QPointer<QTimer> m_paneRestoreTimer;
     /// The window that adds panes: this one, or the host of the grid this view sits in.
     vtkWindowCatalogue3D *paneHostOrSelf();
+    const vtkWindowCatalogue3D *paneHostOrSelf() const;
     vtkWindowCatalogue3D *activePaneWindow();
     int paneSlotOf(const vtkWindowCatalogue3D *window) const;
     void ensurePaneGrid();
@@ -636,12 +646,50 @@ private:
     /// sound speed of a gas component, on the camera, selection and filters the window has.
     /// Panes already open are reused (in slot order) before new ones are added.
     void openCompareQuantitiesPreset();
+    /// "Object maps" (#393): the same three linked panes with density, temperature and
+    /// entropy as projected maps (surface density, mass-weighted means) on one framing, depth
+    /// and size, centred on the SubFind object selected in the session when there is one.
+    void openObjectMapsPreset();
+    /// The two presets: three linked panes showing @p kind's quantities.
+    void runQuantityPreset(visivo::particlepanes::PresetKind kind);
+    /// Turn the trio into the maps of one object: each pane a projected map, the camera
+    /// framed on the target (or on what the view shows), one depth for all.
+    void configureObjectMaps(const QList<QPointer<vtkWindowCatalogue3D>> &trio,
+                             vtkWindowCatalogue3D *reference);
+    /// The columns the group's panes show, in pane order: the maps "Save Maps" writes. Empty
+    /// unless this pane draws a projected map.
+    QStringList mapQuantityColumns() const;
+    /// What the saved maps name as their object: the snapshot, and the SubFind target when
+    /// one is selected in the session.
+    QString objectMapsLabel() const;
+    /// The column this pane colours by (empty for a built-in mode).
+    QString quantityColumn() const;
     /// Which of the preset's three quantities this table offers, and whether it can run.
-    visivo::particlepanes::ComparePreset quantityPreset() const;
-    /// The toolbar button and the Tools action follow the preset's availability.
+    visivo::particlepanes::ComparePreset quantityPreset(
+            visivo::particlepanes::PresetKind kind = visivo::particlepanes::PresetKind::Quantities)
+            const;
+    /// The toolbar buttons and the Tools actions follow the presets' availability.
     void refreshComparePresetAction();
     QPointer<QToolButton> m_paneCompareButton;     ///< the toolbar's "compare" button
     QPointer<QAction> m_compareQuantitiesAction;   ///< Tools > Compare Quantities
+    QPointer<ObjectPropertiesDialog> m_objectProperties;   ///< Tools > Object Properties
+    QPointer<QToolButton> m_paneObjectMapsButton;  ///< the toolbar's "object maps" button
+    QPointer<QDoubleSpinBox> m_objectMapsBoxSpin;  ///< its box size, physical kpc
+    /// How the last Object maps run framed the object (box and centre): a line of the saved
+    /// figure and FITS headers. Kept by the window that runs the preset.
+    QString m_objectMapsFraming;
+    quint64 m_objectMapsRun{ 0 };     ///< the Object maps run in progress (late replies check it)
+    QJsonObject m_objectMapsCamera;   ///< the camera that run set: the framing holds while it does
+    /// A centre search for the object's maps on its way (the backend reads the potential of
+    /// the whole component): a second run replaces it.
+    QPointer<QNetworkReply> m_objectCentreReply;
+    /// How the group's last Object maps run framed the object (this one's, or the host's).
+    QString objectMapsFraming() const;
+    /// Ask the backend where the deepest potential of this window's table is near a point
+    /// (POST /v1/particle_maps/centre); @p done gets the answer or the reason it failed.
+    void requestObjectCentre(const QJsonObject &request,
+                             std::function<void(const QJsonObject &, const QString &)> done);
+    QPointer<QAction> m_objectMapsAction;          ///< Tools > Object Maps
     /// The comparison saved for this table; empty (no panes) when there is none.
     visivo::particlepanes::PaneSession savedPaneSession() const;
     /// A timeline step replaced the windows of the group: put the new ones where the old
@@ -669,6 +717,10 @@ private:
         QString splatWidth{ QStringLiteral("uniform") };
         int splatNeighbours{ ParticleSplatDefaults::kDefaultNeighbours };
         bool splatPeriodic{ true };
+        /// A ray-traced pane draws a projected map, this deep (0: everything): the panes of
+        /// an object's maps keep one depth (#393). The hue stays each pane's own.
+        bool projectedMap{ false };
+        double mapDepth{ 0.0 };
     };
     ComparisonRepresentation comparisonRepresentation() const;
     void applyComparisonRepresentation(const ComparisonRepresentation &representation);
@@ -1264,6 +1316,9 @@ private:
     /// The camera request the ray-traced view waits for: an answer to an
     /// earlier one (the check cleared and ticked again meanwhile) is dropped.
     quint64 m_rtCameraRequest{ 0 };
+    /// A camera the ray-traced view opens on instead of asking the view on screen for one
+    /// (set for one activation by Object maps, #393).
+    QJsonObject m_rtCameraOverride;
     /// The stack's page for a render mode; the ray-traced view while it is on.
     void showRenderPage(int index);
     int m_renderPage{ 0 };

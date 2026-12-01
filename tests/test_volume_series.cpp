@@ -1,0 +1,263 @@
+// test_volume_series.cpp
+// Unit tests for VolumeSeries (issue #586): the client side of a PLUTO run's
+// timeline in the cube window. The stepping rules it shares with the particle
+// window's timeline are SnapshotTimelineSteps.h.
+
+#include "TestVolumeSeries.h"
+#include "SnapshotTimelineSteps.h"
+#include "VolumeSeries.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QTest>
+
+#include <cmath>
+
+using namespace Qt::StringLiterals;
+namespace vs = visivo::volseries;
+namespace Steps = SnapshotTimelineSteps;
+
+namespace {
+
+/// What the route answers for a run of @p n outputs numbered from @p first,
+/// time 100 * number, the open one at @p index.
+QJsonObject reply(int n, int first, int index, bool withTimes = true)
+{
+    QJsonArray paths, numbers, times;
+    for (int k = 0; k < n; ++k) {
+        paths.append(u"/run/data.%1.dbl::pluto-var=rho"_s.arg(first + k, 4, 10, QChar(u'0')));
+        numbers.append(first + k);
+        times.append(100.0 * (first + k));
+    }
+    QJsonObject o{ { u"valid"_s, true }, { u"kind"_s, u"pluto"_s }, { u"paths"_s, paths },
+                   { u"numbers"_s, numbers }, { u"time_unit"_s, u"code"_s },
+                   { u"index"_s, index }, { u"count"_s, n } };
+    if (withTimes)
+        o.insert(u"times"_s, times);
+    return o;
+}
+
+visivo::units::PhysicalUnits physical()
+{
+    visivo::units::PhysicalUnits u;
+    u.columns.insert(visivo::units::timeColumn(), { 2.0, u"s"_s, u"definitions"_s });
+    return u;
+}
+
+}   // namespace
+
+void TestVolumeSeries::reply_ofAPlutoRun_carriesTheTimesAndTheOpenOutput()
+{
+    const vs::Series s = vs::parse(reply(7, 61, 2));
+    QVERIFY(s.valid);
+    QCOMPARE(s.kind, u"pluto"_s);
+    QCOMPARE(s.paths.size(), 7);
+    QCOMPARE(s.numbers.first(), 61);
+    QCOMPARE(s.index, 2);
+    QCOMPARE(s.count, 7);
+    QCOMPARE(s.times.at(2), 6300.0);
+    QVERIFY(vs::hasTimeline(s));
+}
+
+void TestVolumeSeries::reply_withoutTimes_hasUnknownTimes()
+{
+    const vs::Series s = vs::parse(reply(3, 0, 0, /*withTimes=*/false));
+    QVERIFY(s.valid);
+    QCOMPARE(s.times.size(), 3);
+    for (double t : s.times)
+        QVERIFY(std::isnan(t));
+    // A null among the times (an output of a series by file name) is unknown too.
+    QJsonObject o = reply(2, 0, 0);
+    o.insert(u"times"_s, QJsonArray{ QJsonValue(QJsonValue::Null), 5.0 });
+    const vs::Series withNull = vs::parse(o);
+    QVERIFY(std::isnan(withNull.times.at(0)));
+    QCOMPARE(withNull.times.at(1), 5.0);
+}
+
+void TestVolumeSeries::reply_thatDoesNotLineUp_isNoSeries()
+{
+    QJsonObject o = reply(3, 0, 1);
+    o.insert(u"numbers"_s, QJsonArray{ 0, 1 });   // two numbers for three paths
+    QVERIFY(!vs::parse(o).valid);
+    o = reply(3, 0, 5);                           // the open output is not in the list
+    QVERIFY(!vs::parse(o).valid);
+    o = reply(3, 0, 1);
+    o.insert(u"valid"_s, false);
+    QVERIFY(!vs::parse(o).valid);
+    QVERIFY(!vs::parse(QJsonObject()).valid);
+}
+
+void TestVolumeSeries::reply_ofOneOutput_hasNoTimeline()
+{
+    const vs::Series s = vs::parse(reply(1, 7, 0));
+    QVERIFY(s.valid);
+    QVERIFY(!vs::hasTimeline(s));
+}
+
+void TestVolumeSeries::line_saysTheOutputAndItsTimeInCodeUnits()
+{
+    const vs::Series s = vs::parse(reply(7, 61, 2));
+    const QString text = vs::outputText(s, 2, visivo::units::PhysicalUnits(), /*physical=*/false);
+    QCOMPARE(text, u"Output 63 · 3 of 7 · t = 6300 (code units)"_s);
+    // The label follows the output asked for, not the open one.
+    QVERIFY(vs::outputText(s, 0, visivo::units::PhysicalUnits(), false).contains(u"Output 61 · 1 of 7"_s));
+}
+
+void TestVolumeSeries::line_saysTheTimeInPhysicalUnitsWhenOn()
+{
+    const vs::Series s = vs::parse(reply(7, 61, 2));
+    visivo::units::PhysicalUnits u = physical();
+    QCOMPARE(vs::outputText(s, 2, u, true), u"Output 63 · 3 of 7 · t = 12600 s"_s);
+    // Off: the code time again, whatever units the run has.
+    QVERIFY(vs::outputText(s, 2, u, false).endsWith(u"t = 6300 (code units)"_s));
+    // On with no time unit known (no definitions found): code units, as the window's own label.
+    QVERIFY(vs::outputText(s, 2, visivo::units::PhysicalUnits(), true).endsWith(u"(code units)"_s));
+}
+
+void TestVolumeSeries::line_withoutATime_saysTheOutputOnly()
+{
+    const vs::Series s = vs::parse(reply(3, 0, 1, false));
+    QCOMPARE(vs::outputText(s, 1, visivo::units::PhysicalUnits(), false), u"Output 1 · 2 of 3"_s);
+}
+
+void TestVolumeSeries::grid_sameWithinRounding_isTheSame()
+{
+    vs::Grid a;
+    a.size = { 64, 32, 16 };
+    a.spacing = { 0.1, 0.1, 0.05 };
+    a.origin = { 0.05, 0.05, 0.025 };
+    vs::Grid b = a;
+    QVERIFY(vs::sameGrid(a, b));
+    // The printed grid.out edges differ by their last digit between outputs.
+    b.spacing = { 0.1 * (1 + 1e-9), 0.1, 0.05 };
+    b.origin = { 0.05 + 1e-12, 0.05, 0.025 };
+    QVERIFY(vs::sameGrid(a, b));
+    // An origin of zero is not different from rounding noise.
+    a.origin = { 0.0, 0.0, 0.0 };
+    b = a;
+    b.origin = { 1e-15, 0.0, 0.0 };
+    QVERIFY(vs::sameGrid(a, b));
+}
+
+void TestVolumeSeries::grid_otherSizeSpacingOrOrigin_isNot()
+{
+    vs::Grid a;
+    a.size = { 64, 32, 16 };
+    a.spacing = { 0.1, 0.1, 0.05 };
+    a.origin = { 0.0, 0.0, 0.0 };
+    vs::Grid b = a;
+    b.size = { 128, 32, 16 };
+    QVERIFY(!vs::sameGrid(a, b));
+    b = a;
+    b.spacing = { 0.1, 0.1, 0.06 };
+    QVERIFY(!vs::sameGrid(a, b));
+    b = a;
+    b.origin = { 0.0, 1.0, 0.0 };   // a restart on another domain
+    QVERIFY(!vs::sameGrid(a, b));
+}
+
+void TestVolumeSeries::prefetch_goesTheWayTheUserIsStepping()
+{
+    const QVector<bool> all;   // no marks: every output opens
+    QCOMPARE(vs::prefetchTarget(all, 10, 4, 1), 5);
+    QCOMPARE(vs::prefetchTarget(all, 10, 4, -1), 3);
+    QCOMPARE(vs::prefetchTarget(all, 10, 4, 0), 5);   // no step yet: forwards, as Play goes
+}
+
+void TestVolumeSeries::prefetch_skipsOutputsThatDoNotOpen()
+{
+    QVector<bool> available(6, true);
+    available[3] = false;
+    available[4] = false;
+    QCOMPARE(vs::prefetchTarget(available, 6, 2, 1), 5);
+    QCOMPARE(vs::prefetchTarget(available, 6, 5, -1), 2);
+    // The step lands where the read-ahead went.
+    QCOMPARE(Steps::stepTarget(available, 6, 2, 1), vs::prefetchTarget(available, 6, 2, 1));
+}
+
+void TestVolumeSeries::prefetch_endsAtTheEndOfTheSeries()
+{
+    const QVector<bool> all;
+    QCOMPARE(vs::prefetchTarget(all, 5, 4, 1), -1);
+    QCOMPARE(vs::prefetchTarget(all, 5, 0, -1), -1);
+    QVector<bool> available(5, true);
+    available[4] = false;
+    QCOMPARE(vs::prefetchTarget(available, 5, 3, 1), -1);
+}
+
+void TestVolumeSeries::field_isFoundByNameInTheNextOutput()
+{
+    const QList<QPair<QString, QString>> fields{
+        { u"rho"_s, u"/run/data.0003.dbl::pluto-var=rho"_s },
+        { u"prs"_s, u"/run/data.0003.dbl::pluto-var=prs"_s } };
+    QCOMPARE(vs::fieldReference(fields, u"prs"_s), u"/run/data.0003.dbl::pluto-var=prs"_s);
+    QVERIFY(vs::fieldReference(fields, u"tr1"_s).isEmpty());   // a variable this output lacks
+}
+
+void TestVolumeSeries::carry_rangesOnlyWhenTheUserFixedThem()
+{
+    vs::View v;
+    v.sliceRange = { 1.0, 5.0 };
+    v.volumeRange = { 1.0, 5.0 };
+    // Not locked, not typed: each output finds its own.
+    QVERIFY(!vs::carriesSliceRange(v));
+    QVERIFY(!vs::carriesVolumeRange(v));
+    v.sliceRangeLocked = true;
+    v.volumeRangeFixed = true;
+    QVERIFY(vs::carriesSliceRange(v));
+    QVERIFY(vs::carriesVolumeRange(v));
+    // A fixed range with no extent is no range.
+    v.sliceRange = { 2.0, 2.0 };
+    v.volumeRange = { 0.0, 0.0 };
+    QVERIFY(!vs::carriesSliceRange(v));
+    QVERIFY(!vs::carriesVolumeRange(v));
+}
+
+void TestVolumeSeries::carry_thresholdOnlyForASurfaceOrAFixedRange()
+{
+    vs::View v;
+    v.hasThreshold = true;
+    v.threshold = 3.5;
+    QVERIFY(!vs::carriesThreshold(v));   // the volume's ramp starts where the data says
+    v.isosurface = true;
+    QVERIFY(vs::carriesThreshold(v));    // a surface at a level is that level in every output
+    v.isosurface = false;
+    v.volumeRangeFixed = true;
+    QVERIFY(vs::carriesThreshold(v));
+    v.hasThreshold = false;
+    QVERIFY(!vs::carriesThreshold(v));
+}
+
+void TestVolumeSeries::run_of20Outputs_stepsThroughAllOfThem()
+{
+    // A run of 20 outputs opens as a sequence: Next from the first visits every
+    // output once, and the slider lands where it is dropped.
+    vs::Series s = vs::parse(reply(20, 0, 0));
+    QVERIFY(vs::hasTimeline(s));
+    QCOMPARE(s.count, 20);
+    const QVector<bool> all;
+    int at = s.index;
+    int visited = 1;
+    for (int target = Steps::stepTarget(all, 20, at, 1); target >= 0;
+         target = Steps::stepTarget(all, 20, at, 1)) {
+        QCOMPARE(target, at + 1);
+        at = target;
+        ++visited;
+    }
+    QCOMPARE(visited, 20);
+    QCOMPARE(at, 19);
+    QCOMPARE(Steps::sliderTarget(all, 20, 19, 7), 7);
+    // The line at each step carries that output's time.
+    QCOMPARE(vs::outputText(s, 7, visivo::units::PhysicalUnits(), false),
+             u"Output 7 · 8 of 20 · t = 700 (code units)"_s);
+}
+
+void TestVolumeSeries::release_closesWhatNoOtherWindowShows()
+{
+    // A step closes the dataset of the window it replaced...
+    QVERIFY(vs::datasetReleasable(u"ds_old"_s, {}));
+    QVERIFY(vs::datasetReleasable(u"ds_old"_s, { u"ds_new"_s, u"ds_other"_s }));
+    // ...never one another window still reads, and never an empty id.
+    QVERIFY(!vs::datasetReleasable(u"ds_old"_s, { u"ds_new"_s, u"ds_old"_s }));
+    QVERIFY(!vs::datasetReleasable(QString(), {}));
+}

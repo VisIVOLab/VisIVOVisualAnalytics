@@ -555,18 +555,29 @@ def _local_camera(camera, particles: dict):
     return Camera(**c), float(scale)
 
 
+def _projected_planes(particles: dict, req: ParticleRenderRequest, camera, width: int,
+                      height: int) -> np.ndarray:
+    """A projected map's two planes, ``(height, width, 2)``: the projected
+    density and the weighted mean (particle_raytrace.projected_maps), for
+    ``camera`` in the table's coordinates. Shared by a frame and by the maps of
+    an object side by side (app/routers/particle_maps.py)."""
+    from ..particle_raytrace import projected_maps  # noqa: PLC0415
+    cam, scale = _local_camera(camera, particles)
+    return projected_maps(particles["positions"], particles["radius"], particles["intensity"],
+                          particles.get("value"), cam, width, height,
+                          slab=req.slab / scale if req.slab else req.slab,
+                          kernel=particles.get("kernel", "gauss"))
+
+
 def _frame(particles: dict, req: ParticleRenderRequest, camera, width: int, height: int,
            tone: RaytraceTone, exposure: float | None):
     """One frame: (8-bit picture, the data it was made from, the exposure
     before ``ev``). The data: the light (a 3-D render) or the density and the
     mean quantity (a projected map)."""
-    from ..particle_raytrace import projected_maps, render, tone_map  # noqa: PLC0415
+    from ..particle_raytrace import render, tone_map  # noqa: PLC0415
     cam, scale = _local_camera(camera, particles)
     if req.mode == "projected":
-        maps = projected_maps(particles["positions"], particles["radius"],
-                              particles["intensity"], particles.get("value"), cam, width, height,
-                              slab=req.slab / scale if req.slab else req.slab,
-                              kernel=particles.get("kernel", "gauss"))
+        maps = _projected_planes(particles, req, camera, width, height)
         return _projected_image(maps, req, tone), maps, 1.0
     light = render(particles["positions"], particles["radius"], particles["colour"],
                    particles["intensity"], cam, width, height,
@@ -948,7 +959,7 @@ async def create_particle_render_task(request: ParticleRenderRequest, token: str
 
 
 # The operations whose results the routes below serve, by task id.
-RENDER_OPERATIONS = ("particle_render", "volume_render", "particle_layers")
+RENDER_OPERATIONS = ("particle_render", "volume_render", "particle_layers", "particle_maps")
 
 
 def start_render_task(operation: str, token: str, work) -> TaskCreateResponse:

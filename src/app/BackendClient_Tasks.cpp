@@ -1020,6 +1020,8 @@ visivo::TaskFollowResult visivo::followBackendTask(const BackendClient &client,
                     ? QStringLiteral("catalogue_totals")
             : logTag.contains(QStringLiteral("star_formation"), Qt::CaseInsensitive)
                     ? QStringLiteral("star_formation")
+            : logTag.contains(QStringLiteral("object_properties"), Qt::CaseInsensitive)
+                    ? QStringLiteral("object_properties")
             : logTag.contains(QStringLiteral("particle_smooth"), Qt::CaseInsensitive)
                     ? QStringLiteral("particle_smooth")
                     : QString();
