@@ -240,7 +240,8 @@ and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
   local or remote. A positive cube spanning three or more decades opens in
   *Log*.
 - *Edit* (2-D pane active): the 2-D LUT editor. Both editors stay open while
-  you change channel.
+  you change channel. (The colour map editor as a panel under the view, which the
+  image viewer has, is not in the cube viewer yet.)
 - *Scale* (*Linear*, *Log*, *Sqrt*) in *DISPLAY* of the 2-D Slice and of
   every product pane: moment, line-width and Faraday maps, and the PV
   diagram. The colour bar follows it. Each pane keeps its own; the product
