@@ -424,9 +424,16 @@ void vtkWindowCube::requestFieldSlices()
                     field->sliceInFlight.remove(key);
                     this->applyFieldSliceResult(name, result);
                 });
-        watcher->setFuture(QtConcurrent::run(&fetchRemoteFieldSlice, this->remoteBackendUrl,
-                                             f->datasetId, index, this->remoteSessionId,
-                                             this->remoteBackendToken, axis));
+        // The field's dataset stays open until the read returns, whatever
+        // happens to the field or the window meanwhile.
+        const auto lease = visivo::DatasetWorkerLease::take(
+                this->remoteBackendUrl, this->remoteBackendToken, this->remoteSessionId,
+                { f->datasetId });
+        watcher->setFuture(QtConcurrent::run(
+                [lease, url = this->remoteBackendUrl, id = f->datasetId, index,
+                 session = this->remoteSessionId, token = this->remoteBackendToken, axis]() {
+                    return fetchRemoteFieldSlice(url, id, index, session, token, axis);
+                }));
     }
 }
 
@@ -791,11 +798,16 @@ void vtkWindowCube::fetchFieldVolume(SimField &field)
                 this->applyFieldVolumeResult(r, askedId);
             });
     this->statusBar()->showMessage(u"Reading %1 for the 3-D box..."_s.arg(field.name));
-    watcher->setFuture(QtConcurrent::run(&fetchRemoteFieldVolume, this->remoteBackendUrl,
-                                         this->remoteSessionId, this->remoteBackendToken,
-                                         field.name, field.datasetId,
-                                         std::array<int, 3>{ dims[0], dims[1], dims[2] }, roi,
-                                         std::max(1, this->m_previewStride)));
+    const auto lease = visivo::DatasetWorkerLease::take(
+            this->remoteBackendUrl, this->remoteBackendToken, this->remoteSessionId,
+            { field.datasetId });
+    watcher->setFuture(QtConcurrent::run(
+            [lease, url = this->remoteBackendUrl, session = this->remoteSessionId,
+             token = this->remoteBackendToken, name = field.name, id = field.datasetId,
+             d = std::array<int, 3>{ dims[0], dims[1], dims[2] }, roi,
+             stride = std::max(1, this->m_previewStride)]() {
+                return fetchRemoteFieldVolume(url, session, token, name, id, d, roi, stride);
+            }));
 }
 
 void vtkWindowCube::applyFieldVolumeResult(const RemoteFieldVolumeResult &result,

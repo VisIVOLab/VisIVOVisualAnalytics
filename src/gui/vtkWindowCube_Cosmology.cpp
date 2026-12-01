@@ -263,9 +263,13 @@ void vtkWindowCube::withMomentDataset(
     const cosmo::MomentSource src = dataset.source;
     const QString knownDataset = reuse ? dataset.datasetId : QString();
     const QString knownPath = reuse ? dataset.path : QString();
+    // The cube and the moment dataset it reuses stay open while the worker
+    // runs, even if this window closes or the product is removed meanwhile.
+    const auto lease = visivo::DatasetWorkerLease::take(url, token, sessionId,
+                                                        { src.datasetId, knownDataset });
     watcher->setFuture(QtConcurrent::run([url, token, sessionId, src = src, knownDataset,
                                           knownPath, analysis, control, cubePath,
-                                          exportStem]() mutable {
+                                          exportStem, lease]() mutable {
         Run run;
         BackendClient client(url, token);
         client.setSessionId(sessionId);

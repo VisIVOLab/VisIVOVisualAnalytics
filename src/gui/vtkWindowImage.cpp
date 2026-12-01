@@ -1905,7 +1905,7 @@ vtkWindowImage::~vtkWindowImage()
 {
     // Its dataset goes from the backend with the window, unless another window
     // or dialog still holds it (#683).
-    visivo::releaseHeldDatasets(this->remoteBackendToken, this->m_datasetHolds.dropAll());
+    visivo::releaseWindowDatasets(this->m_datasetHolds, this->remoteBackendToken);
     // Leave the Link Views group: the cubes linked to this image stop showing its
     // cursor, and lose a target (issue #522).
     vtkWindowImage::s_registry.remove(this);

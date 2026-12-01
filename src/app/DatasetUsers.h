@@ -204,6 +204,10 @@ public:
 
     int count() const { return int(m_held.size()); }
 
+    /// Everything held, to hand over to another holder (a headset still using
+    /// the datasets of a window that closes).
+    QList<Ref> refs() const { return m_held; }
+
 private:
     QList<Ref> m_held;
 };

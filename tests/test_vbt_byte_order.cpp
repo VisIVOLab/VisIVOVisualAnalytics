@@ -9,6 +9,7 @@
 #include "ProductRegistry.h"
 #include "VbtByteOrder.h"
 #include "DatasetUsers.h"
+#include "DatasetRelease.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -230,4 +231,23 @@ void TestVbtByteOrder::aRemovedLayerFreesOnlyItsOwnDataset()
     const auto last = b.drop(url, s, u"shared"_s);
     QVERIFY(last.has_value());                            // the last one closes it
     QCOMPARE(last->datasetId, u"shared"_s);
+}
+
+void TestVbtByteOrder::aRunningWorkerKeepsTheDatasetOpenAfterItsWindowGoes()
+{
+    auto &users = visivo::DatasetUsers::instance();
+    const QString url = u"http://127.0.0.1:18902"_s, s = u"s3"_s;
+    // Another user besides the window and the worker, so that nothing here is
+    // the last release (the last one sends a close to the backend).
+    users.acquire(url, s, u"cube_w"_s);
+    visivo::DatasetHolds window;
+    window.hold(url, s, u"cube_w"_s);
+    auto lease = visivo::DatasetWorkerLease::take(url, u"tok"_s, s, { u"cube_w"_s, u"unheld"_s });
+    QCOMPARE(users.users(url, s, u"cube_w"_s), 3);
+    QCOMPARE(users.users(url, s, u"unheld"_s), 0);   // nobody holds it: not leased
+    QVERIFY(window.dropAll().isEmpty());              // the window goes, not the last user
+    QCOMPARE(users.users(url, s, u"cube_w"_s), 2);
+    lease.reset();                                    // the worker returned
+    QCOMPARE(users.users(url, s, u"cube_w"_s), 1);
+    QVERIFY(users.release(url, s, u"cube_w"_s));
 }

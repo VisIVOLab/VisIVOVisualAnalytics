@@ -47,6 +47,7 @@
 #include <vtkMatrix4x4.h>
 #include <vtkVolumePicker.h>
 
+#include "app/DatasetRelease.h"
 #include <QApplication>
 #include <QScopeGuard>
 #include <QComboBox>
@@ -1795,13 +1796,19 @@ void vtkWindowCube::applyLassoMask(const QString &mode)
     const QList<ReplayStep> replay = record.replay;
     const QString replayCaveat = record.caveat;
 
-    auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(this);
+    auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(qApp);
     QPointer<vtkWindowCube> self(this);
-    QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, this,
-                     [self, watcher, mode, params, replay, replayCaveat]() {
+    QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, watcher,
+                     [self, watcher, mode, params, replay, replayCaveat, url, token, session]() {
                          const auto r = watcher->result();
                          watcher->deleteLater();
-                         if (!self) return;
+                         if (!self) {
+                             // The window closed while the export ran: the dataset the
+                             // backend registered for it has no owner (#683).
+                             visivo::closeDatasetInBackground(url, token, session,
+                                                              r.newDatasetId);
+                             return;
+                         }
                          self->statusBar()->clearMessage();
                          if (!r.valid) {
                              QMessageBox::warning(self, u"Kinematic Lasso"_s,

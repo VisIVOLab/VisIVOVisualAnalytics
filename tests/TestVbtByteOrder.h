@@ -22,4 +22,5 @@ private slots:
     void aDialogBorrowingATableKeepsItAfterItsWindowCloses();
     void aWindowFreesEveryDatasetItHoldsWhenItGoes();
     void aRemovedLayerFreesOnlyItsOwnDataset();
+    void aRunningWorkerKeepsTheDatasetOpenAfterItsWindowGoes();
 };

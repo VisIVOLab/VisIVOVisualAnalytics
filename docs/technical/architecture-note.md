@@ -687,6 +687,15 @@ is the last user closes the dataset on the backend through
 `visivo::closeDatasetInBackground()` (`app/DatasetRelease.h`), the one call
 that sends the `DELETE`. A dataset a worker opens and nobody keeps (an image
 layer's, a refused field's) is closed by the worker.
+A worker that reads a dataset long enough to outlive its window or product (the
+moment-map tools, the field slice and volume reads) takes a
+`DatasetWorkerLease` before it is dispatched and captures it, so the dataset
+closes when the later of the worker and the owner lets go. A closing window
+keeps its datasets 15 s more through the same lease (`releaseWindowDatasets()`)
+for the short reads that hold none, and a window closed while a headset may
+still use its cube hands them to `keepDatasetsWhileHeadsetConnected()`
+(`VrDatasetKeeper.h`), which lets go only when the session's headset hub
+confirms, in a successful read, that no headset is connected.
 `temporaryFileToDelete()` only ever names a file the product itself
 calls temporary and that lies under the system's temporary directory, so a
 permanent copy is never a candidate.

@@ -24,6 +24,7 @@
 #include "WorkspaceChrome.h"
 #include "app/DatasetName.h"
 #include "app/DatasetRelease.h"
+#include "VrDatasetKeeper.h"
 #include "app/PlutoCartesianView.h"
 #include "DatasetBeamControl.h"
 #include "InspectorPanel.h"
@@ -3538,8 +3539,20 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
 vtkWindowCube::~vtkWindowCube()
 {
     // Every dataset it holds goes from the backend with the window, unless
-    // another window or dialog still holds one (#683).
-    visivo::releaseHeldDatasets(this->remoteBackendToken, this->m_datasetHolds.dropAll());
+    // another window or dialog still holds one (#683). A headset still using
+    // the cube keeps them until it leaves; the rest wait a few seconds for
+    // workers that are still reading (DatasetRelease.h).
+    if (visivo::headsetMayUseDatasets(this->m_headsetHub, this->m_headsetShowing,
+                                      !this->m_vrHeadsetDialog.isNull())) {
+        QStringList ids;
+        for (const auto &ref : this->m_datasetHolds.refs())
+            ids << ref.datasetId;
+        const VrLink::Inputs in = this->vrHeadsetInputs();
+        visivo::keepDatasetsWhileHeadsetConnected(in.baseUrl, in.token, in.sessionId,
+                                                  this->remoteBackendUrl, this->remoteBackendToken,
+                                                  this->remoteSessionId, ids);
+    }
+    visivo::releaseWindowDatasets(this->m_datasetHolds, this->remoteBackendToken);
     // Its end message would reach a window already half destroyed.
     this->m_movieTeardown = true;
     if (this->m_movieExporter)
@@ -5405,15 +5418,21 @@ void vtkWindowCube::exportSubCubeAsFits()
         QPointer<QProgressDialog> sheetPtr(sheet);
         QPointer<CubeBoxToolDialog> dlgPtr(dlg);
 
-        auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(this);
-        QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, this,
-                         [self, watcher, sheetPtr, dlgPtr]() mutable {
+        auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(qApp);
+        QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, watcher,
+                         [self, watcher, sheetPtr, dlgPtr, url, token, sessionId]() mutable {
                              const auto r = watcher->result();
                              watcher->deleteLater();
                              visivo::closeToolProgressSheet(sheetPtr);
                              if (dlgPtr) dlgPtr->setBusy(false);
                              if (self) self->m_subCubeBusy = false;
-                             if (!self) return;
+                             if (!self) {
+                             // The window closed while the export ran: the dataset the
+                             // backend registered for it has no owner (#683).
+                             visivo::closeDatasetInBackground(url, token, sessionId,
+                                                              r.newDatasetId);
+                             return;
+                         }
                              self->statusBar()->clearMessage();
                              if (!r.valid) {
                                  QMessageBox::warning(dlgPtr ? static_cast<QWidget *>(dlgPtr)
@@ -5617,9 +5636,9 @@ void vtkWindowCube::maskCubeRegion3d()
         QPointer<QProgressDialog> sheetPtr(sheet);
         QPointer<CubeBoxToolDialog> dlgPtr(dlg);
 
-        auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(this);
-        QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, this,
-                         [self, watcher, sheetPtr, dlgPtr]() mutable {
+        auto *watcher = new QFutureWatcher<BackendSaveSubregionResult>(qApp);
+        QObject::connect(watcher, &QFutureWatcher<BackendSaveSubregionResult>::finished, watcher,
+                         [self, watcher, sheetPtr, dlgPtr, url, token, sessionId]() mutable {
                              const auto r = watcher->result();
                              watcher->deleteLater();
                              visivo::closeToolProgressSheet(sheetPtr);
@@ -5629,7 +5648,13 @@ void vtkWindowCube::maskCubeRegion3d()
                                  if (self->m_actMaskRegion)
                                      self->m_actMaskRegion->setEnabled(true);
                              }
-                             if (!self) return;
+                             if (!self) {
+                             // The window closed while the export ran: the dataset the
+                             // backend registered for it has no owner (#683).
+                             visivo::closeDatasetInBackground(url, token, sessionId,
+                                                              r.newDatasetId);
+                             return;
+                         }
                              self->statusBar()->clearMessage();
                              self->clearNoiseRegionPreview();
                              QWidget *owner = dlgPtr ? static_cast<QWidget *>(dlgPtr)
@@ -5705,13 +5730,19 @@ void vtkWindowCube::exportCurrentChannelAs2dFits()
     this->statusBar()->showMessage(
             QStringLiteral("Exporting channel %1 to workspace…").arg(channel + 1), 0);
 
-    auto *watcher = new QFutureWatcher<BackendSaveChannel2dResult>(this);
+    auto *watcher = new QFutureWatcher<BackendSaveChannel2dResult>(qApp);
     QPointer<vtkWindowCube> self(this);
-    QObject::connect(watcher, &QFutureWatcher<BackendSaveChannel2dResult>::finished, this,
-                     [self, watcher]() {
+    QObject::connect(watcher, &QFutureWatcher<BackendSaveChannel2dResult>::finished, watcher,
+                     [self, watcher, url, token, sessionId]() {
                          const auto r = watcher->result();
                          watcher->deleteLater();
-                         if (!self) return;
+                         if (!self) {
+                             // The window closed while the export ran: the dataset the
+                             // backend registered for it has no owner (#683).
+                             visivo::closeDatasetInBackground(url, token, sessionId,
+                                                              r.newDatasetId);
+                             return;
+                         }
                          self->statusBar()->clearMessage();
                          if (!r.valid) {
                              QMessageBox::warning(self, u"Export Channel"_s,
@@ -6147,14 +6178,19 @@ void vtkWindowCube::exportDisplayedMapAsFits(const QString &requestedProductId)
     const QString sessionId = this->remoteSessionId, datasetId = this->remoteDatasetId;
 
     this->statusBar()->showMessage(u"Exporting %1 to Workspace Exports…"_s.arg(label), 0);
-    auto *watcher = new QFutureWatcher<BackendSaveChannel2dResult>(this);
+    auto *watcher = new QFutureWatcher<BackendSaveChannel2dResult>(qApp);
     QPointer<vtkWindowCube> self(this);
-    QObject::connect(watcher, &QFutureWatcher<BackendSaveChannel2dResult>::finished, this,
-                     [self, watcher, label]() {
+    QObject::connect(watcher, &QFutureWatcher<BackendSaveChannel2dResult>::finished, watcher,
+                     [self, watcher, label, url, token, sessionId]() {
                          const auto r = watcher->result();
                          watcher->deleteLater();
-                         if (!self)
+                         if (!self) {
+                             // The window closed while the export ran: the dataset the
+                             // backend registered for it has no owner (#683).
+                             visivo::closeDatasetInBackground(url, token, sessionId,
+                                                              r.newDatasetId);
                              return;
+                         }
                          self->statusBar()->clearMessage();
                          if (!r.valid) {
                              QMessageBox::warning(self, u"Export Map"_s,
