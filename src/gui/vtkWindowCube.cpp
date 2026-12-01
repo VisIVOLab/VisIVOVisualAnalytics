@@ -9,6 +9,8 @@
 #include "vtk/RayVoxelPick.h"
 #include "CubeViewportGeometry.h"
 #include "Pane2DView.h"
+#include "LUTCustomizerWidget.h"
+#include "LutPanelDock.h"
 #include "PaneToolbar.h"
 #include "CubeStatsUtil.h"
 #include "CubeStatRows.h"
@@ -6985,6 +6987,8 @@ void vtkWindowCube::applyThresholdToPipeline(double threshold)
 
 void vtkWindowCube::refreshVolumeColorbar()
 {
+    // The colour state of the volume changed: an open panel on it shows the new one.
+    this->bindLutPanel(/*force=*/true, LutPanelTarget::Volume);
     if (!this->m_volumeColorbar)
         return;
     // A surface is drawn in one colour, and a hidden rendering has none.
@@ -8303,36 +8307,14 @@ void vtkWindowCube::changeLegendWCS()
 
 void vtkWindowCube::showLUTCustomizer()
 {
+    if (this->openLutPanelFor(LutPanelTarget::Slice))
+        return;
     if (!this->lutCustomizer) {
         this->lutCustomizer = new LUTCustomizerDialog(this);
         QObject::connect(this->lutCustomizer, &LUTCustomizerDialog::lutUpdated, this,
                          [this]() {
-                             // Remember the chosen stretch so reopening the dialog
-                             // and colormap swaps keep it.
-                             this->m_sliceScaleMode = this->lutCustomizer->scaleMode();
-                             this->m_sliceScaleGamma = this->lutCustomizer->scaleGamma();
-                             // Adopt the colormap the dialog just applied (it renamed the
-                             // slice LUT) so the DISPLAY combo + a later scale change don't
-                             // rebuild lutSlice with a stale name. Key on the dialog's
-                             // captured target, not the (non-modal, Product-inclusive)
-                             // viewingSlice() — else a slice-bound Apply after switching panes
-                             // would leave m_activeSliceLutName stale and broadcast the old
-                             // colormap.
-                             if (this->m_lutCustomizerTargetsSlice && this->lutSlice) {
-                                 const std::string nm = this->lutSlice->GetObjectName();
-                                 if (!nm.empty())
-                                     this->m_activeSliceLutName = QString::fromStdString(nm);
-                                 // STEP6-P4: the customizer rebuilt lutSlice via LutScale::build,
-                                 // WITHOUT re-applying m_sliceInvert — re-run applySliceLutByName so
-                                 // the sender's slice LUT matches (scale+gamma+invert) what it
-                                 // broadcasts, and broadcast the slice colour once through it. Only
-                                 // when the dialog actually targets the SLICE (it also edits the
-                                 // moment LUT); the captured target is reliable, viewingSlice() is
-                                 // not (non-modal; true for a Product pane).
-                                 this->applySliceLutByName(this->m_activeSliceLutName);
-                             }
-                             this->renderImage();
-                             updateDisplaySectionForActivePane();   // resync the DISPLAY combo
+                             if (this->lutCustomizer)
+                                 this->onSliceLutEdited(this->lutCustomizer->editor());
                          });
     }
 
@@ -8344,6 +8326,7 @@ void vtkWindowCube::showLUTCustomizer()
 
 void vtkWindowCube::updateLUTCustomizer()
 {
+    this->bindLutPanel(/*force=*/true, LutPanelTarget::Slice);
     if (!this->lutCustomizer) {
         return;
     }
@@ -8364,49 +8347,108 @@ void vtkWindowCube::updateLUTCustomizer()
 
 void vtkWindowCube::showLUTCustomizer3D()
 {
+    if (this->openLutPanelFor(LutPanelTarget::Volume))
+        return;
     if (!this->lutCustomizer3D) {
         this->lutCustomizer3D = new LUTCustomizerDialog(this);
         QObject::connect(this->lutCustomizer3D, &LUTCustomizerDialog::lutUpdated, this,
                          [this]() {
-                             // lutVolume was already updated and rebuilt by the dialog.
-                             // Remember the stretch, then re-derive the CTF from the
-                             // (already-stretched) member LUT and re-render.
-                             const bool scaleChanged =
-                                     this->m_volumeScaleMode != this->lutCustomizer3D->scaleMode()
-                                     || this->m_volumeScaleGamma
-                                                != this->lutCustomizer3D->scaleGamma();
-                             this->m_volumeScaleMode = this->lutCustomizer3D->scaleMode();
-                             this->m_volumeScaleGamma = this->lutCustomizer3D->scaleGamma();
-                             this->m_volumeLutUserRange = true;
-                             if (scaleChanged)
-                                 QTimer::singleShot(0, this, [this]() {
-                                     // The editor built the colours over its own range.
-                                     this->onVolumeScaleChanged(/*rebuildColours=*/false);
-                                 });
-                             const std::string name = this->lutVolume->GetObjectName();
-                             ColorMaps::SetColorTransferFunction(this->lutVolume,
-                                                                 this->volumeColorTransferFunction);
-                             this->volumeColorTransferFunction->SetObjectName(name);
-                             this->m_activeColorMapName = QString::fromStdString(name);
-                             this->refreshVolumeColorbar();
-                             // A remote view draws with the editor's Min/Max too
-                             // (a scale change pushes them from updateCube).
-                             if (!scaleChanged)
-                                 this->pushVolumeTransferFunctionsToRemote();
-                             // Keep the sidebar combo in sync (without re-triggering applyColorMapByName)
-                             if (auto *combo = m_uiAssembler ? m_uiAssembler->lutCombo() : nullptr) {
-                                 const QSignalBlocker blocker(combo);
-                                 combo->setCurrentText(this->m_activeColorMapName);
-                             }
-                             if (ui->vtkCube->renderWindow())
-                                 ui->vtkCube->renderWindow()->Render();
-                             // Linked views: a volume stretch change is part of
-                             // the shared colour state.
-                             if (this->m_linkViews && !this->m_applyingLinkedUpdate)
-                                 this->broadcastLinkedColour();
+                             if (this->lutCustomizer3D)
+                                 this->onVolumeLutEdited(this->lutCustomizer3D->editor());
                          });
     }
 
+    this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
+    this->lutCustomizer3D->show();
+    this->lutCustomizer3D->raise();
+    this->lutCustomizer3D->activateWindow();
+}
+
+void vtkWindowCube::onSliceLutEdited(LUTCustomizerWidget *editor)
+{
+    // Remember the chosen stretch so reopening the dialog
+    // and colormap swaps keep it.
+    this->m_sliceScaleMode = editor->scaleMode();
+    this->m_sliceScaleGamma = editor->scaleGamma();
+    // Adopt the colormap the dialog just applied (it renamed the
+    // slice LUT) so the DISPLAY combo + a later scale change don't
+    // rebuild lutSlice with a stale name. Key on the dialog's
+    // captured target, not the (non-modal, Product-inclusive)
+    // viewingSlice() — else a slice-bound Apply after switching panes
+    // would leave m_activeSliceLutName stale and broadcast the old
+    // colormap.
+    if (this->m_lutCustomizerTargetsSlice && this->lutSlice) {
+        const std::string nm = this->lutSlice->GetObjectName();
+        if (!nm.empty())
+            this->m_activeSliceLutName = QString::fromStdString(nm);
+        // STEP6-P4: the customizer rebuilt lutSlice via LutScale::build,
+        // WITHOUT re-applying m_sliceInvert — re-run applySliceLutByName so
+        // the sender's slice LUT matches (scale+gamma+invert) what it
+        // broadcasts, and broadcast the slice colour once through it. Only
+        // when the dialog actually targets the SLICE (it also edits the
+        // moment LUT); the captured target is reliable, viewingSlice() is
+        // not (non-modal; true for a Product pane).
+        this->applySliceLutByName(this->m_activeSliceLutName);
+    }
+    this->renderImage();
+    updateDisplaySectionForActivePane();   // resync the DISPLAY combo
+}
+
+void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
+{
+    // lutVolume was already updated and rebuilt by the dialog.
+    // Remember the stretch, then re-derive the CTF from the
+    // (already-stretched) member LUT and re-render.
+    const bool scaleChanged =
+            this->m_volumeScaleMode != editor->scaleMode()
+            || this->m_volumeScaleGamma
+                       != editor->scaleGamma();
+    this->m_volumeScaleMode = editor->scaleMode();
+    this->m_volumeScaleGamma = editor->scaleGamma();
+    this->m_volumeLutUserRange = true;
+    if (scaleChanged)
+        QTimer::singleShot(0, this, [this]() {
+            // The editor built the colours over its own range.
+            this->onVolumeScaleChanged(/*rebuildColours=*/false);
+        });
+    const std::string name = this->lutVolume->GetObjectName();
+    ColorMaps::SetColorTransferFunction(this->lutVolume,
+                                        this->volumeColorTransferFunction);
+    this->volumeColorTransferFunction->SetObjectName(name);
+    this->m_activeColorMapName = QString::fromStdString(name);
+    this->refreshVolumeColorbar();
+    // A remote view draws with the editor's Min/Max too
+    // (a scale change pushes them from updateCube).
+    if (!scaleChanged)
+        this->pushVolumeTransferFunctionsToRemote();
+    // Keep the sidebar combo in sync (without re-triggering applyColorMapByName)
+    if (auto *combo = m_uiAssembler ? m_uiAssembler->lutCombo() : nullptr) {
+        const QSignalBlocker blocker(combo);
+        combo->setCurrentText(this->m_activeColorMapName);
+    }
+    if (ui->vtkCube->renderWindow())
+        ui->vtkCube->renderWindow()->Render();
+    // Linked views: a volume stretch change is part of
+    // the shared colour state.
+    if (this->m_linkViews && !this->m_applyingLinkedUpdate)
+        this->broadcastLinkedColour();
+}
+
+void vtkWindowCube::onPaneLutEdited(LUTCustomizerWidget *editor, Pane2DView *p)
+{
+    if (!p || !p->lookupTable())
+        return;
+    // The dialog mutated the pane's OWN lut in place (name via ObjectName, range,
+    // stretch). Adopt name+scale+gamma so getters/Linked aren't stale, then re-fit.
+    // adoptLutState emits lutChanged → the pane's own slot refreshes its strip and
+    // runs the Linked propagation (no explicit propagate here — would double-flash).
+    p->adoptLutState(QString::fromStdString(p->lookupTable()->GetObjectName()),
+                     editor->scaleMode(), editor->scaleGamma());
+    updateDisplaySectionForActivePane();
+}
+
+void vtkWindowCube::bindVolumeLutEditor(LUTCustomizerWidget *editor)
+{
     // Drawn only on the backend and never coloured over its range yet: the
     // editor opens on the data's Min/Max (applyVolumeLutToPipeline).
     if (!(this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0])
@@ -8426,12 +8468,9 @@ void vtkWindowCube::showLUTCustomizer3D()
     auto *cubeImage =
             vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
     if (cubeImage && cubeImage->GetNumberOfPoints() > 0) {
-        this->lutCustomizer3D->init(cubeImage, this->lutVolume, this->m_volumeScaleMode,
-                                    this->m_volumeScaleGamma);
+        editor->init(cubeImage, this->lutVolume, this->m_volumeScaleMode,
+                     this->m_volumeScaleGamma);
     }
-    this->lutCustomizer3D->show();
-    this->lutCustomizer3D->raise();
-    this->lutCustomizer3D->activateWindow();
 }
 
 QString vtkWindowCube::scopedProductId(const QString &stem) const
@@ -8757,6 +8796,8 @@ void vtkWindowCube::regroupViewMenu()
     group();
     addAct(this->actionShowSessionPanel);
     addAct(this->actionShowControlsSidebar);
+    if (m_lutPanel)
+        addAct(m_lutPanel->toggleAction());
     addAct(m_actFocusMode);
     addAct(this->actionResetLayout);
 
@@ -10616,22 +10657,16 @@ void vtkWindowCube::showPaneLUTCustomizer()
     Pane2DView *pv = activePane2DView();
     if (!pv)
         return;
+    if (this->openLutPanelFor(LutPanelTarget::Pane))
+        return;
     // Dedicated dialog instance (NOT the shared 3D/slice one) with a single lutUpdated
     // slot; the target pane is captured so Apply edits the pane that OPENED the dialog,
     // not whatever is active later (§5.2).
     if (!m_paneLutCustomizer) {
         m_paneLutCustomizer = new LUTCustomizerDialog(this);
         QObject::connect(m_paneLutCustomizer, &LUTCustomizerDialog::lutUpdated, this, [this]() {
-            Pane2DView *p = m_paneLutTarget;
-            if (!p || !p->lookupTable())
-                return;
-            // The dialog mutated the pane's OWN lut in place (name via ObjectName, range,
-            // stretch). Adopt name+scale+gamma so getters/Linked aren't stale, then re-fit.
-            // adoptLutState emits lutChanged → the pane's own slot refreshes its strip and
-            // runs the Linked propagation (no explicit propagate here — would double-flash).
-            p->adoptLutState(QString::fromStdString(p->lookupTable()->GetObjectName()),
-                             m_paneLutCustomizer->scaleMode(), m_paneLutCustomizer->scaleGamma());
-            updateDisplaySectionForActivePane();
+            if (m_paneLutCustomizer)
+                this->onPaneLutEdited(m_paneLutCustomizer->editor(), m_paneLutTarget);
         });
     }
     m_paneLutTarget = pv;
@@ -10643,6 +10678,8 @@ void vtkWindowCube::showPaneLUTCustomizer()
 
 void vtkWindowCube::updateDisplaySectionForActivePane()
 {
+    // The active pane may have changed: the colour map panel follows it.
+    this->bindLutPanel(/*force=*/false);
     if (!m_displayStack || !m_displayHeaderBtn)
         return;
     const ViewId kind =
@@ -13739,6 +13776,7 @@ void vtkWindowCube::setupInspector()
     regroupToolsMenu();
     // The new submenus start visible: hide those left empty for this data.
     applyMomentToolGate();
+    this->setupLutPanel();   // before the View menu is grouped: it holds its toggle
     regroupViewMenu();
     // Once, now that the panes exist and the action does too. Without this the
     // unified export keeps its placeholder label — and its default ENABLED
