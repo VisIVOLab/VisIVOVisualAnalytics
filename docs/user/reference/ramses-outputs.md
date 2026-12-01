@@ -85,8 +85,11 @@ then for a field (`density`, a velocity, `pressure`, `mass`, the refinement
 of a cell of the level you choose, so each level halves it; *Finest that fits*
 takes the finest level whose cube stays within the voxel limit (64 million by
 default). The dialog shows the plan before anything runs: the level, the grid,
-the size of the voxel in kpc, the memory the job holds, the finest level of the
-mesh inside the region, and, if the cube is too large, the level that does fit.
+the size of the voxel in kpc, the memory the job holds, the levels the mesh
+holds, the finest level of the mesh inside the region, and, if the cube is too
+large, the level that does fit. The levels are those of the cells the output
+holds, not the `levelmax` of the run, which is often deeper: the file browser
+says both (*a mesh of levels 7-13 (the run allows up to 15)*).
 *Resample* runs on the backend and the cube opens like any volume, with X, Y
 and Z in kpc from the corner of the box, and the field's unit. Cells larger than
 a voxel fill it; cells finer than a voxel give their volume-weighted mean, so

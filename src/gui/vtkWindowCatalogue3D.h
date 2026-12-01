@@ -92,6 +92,7 @@ class RemotePointView;
 class RaytraceOutput;
 class RaytraceSettingsPanel;
 class RaytraceViewport;
+class ParticleLayersPanel;
 class QFrame;
 struct AnalysisProduct;
 class QFormLayout;
@@ -257,6 +258,7 @@ private:
         Velocity,   // arrows oriented by vx/vy/vz, scaled by speed
         Gaussian,   // emissive Gaussian splats (a simulation's particles)
         Raytraced,  // ray-traced on the GPU (RaytraceViewport, issue #101)
+        Components, // several particle types composed on the backend (issue #394)
     };
 
     enum class SizeMode
@@ -614,6 +616,9 @@ private:
     void refreshPaneProducts();
     QStringList m_paneProductIds;
     QString m_componentProductId;
+    /// A row per layer of the components view (#394): its id, and the layer it names.
+    QString layerProductId(const QString &reference) const;
+    QString layerReferenceOfProduct(const QString &productId) const;
     QString paneProductId(const vtkWindowCatalogue3D *window) const;
     /// Removal from Session Data (#580), the two halves a visivo::removal::Handler takes:
     /// why a row of this window cannot be removed (empty: it can), and removing rows (a
@@ -1238,15 +1243,20 @@ private:
     /// Why Tools, Smoothed Slice / Cube is unavailable for these rows; empty
     /// when it is offered (ParticleSmooth.h).
     QString smoothUnavailableReason() const;
+    /// The same for Tools, Velocity Field (issue #34).
+    QString velocityUnavailableReason() const;
     /// Copy Region to This Computer (issue #601): empty when it is offered.
     QString cropUnavailableReason() const;
     void openCropDialog();
-    /// The dialog that makes the SPH-smoothed slice or cube of these rows.
-    void openSmoothDialog();
+    /// The dialog that makes the SPH-smoothed slice or cube of these rows, or,
+    /// with @p velocity, opens on the product that grids their velocity.
+    void openSmoothDialog(bool velocity = false);
     // Ray-traced light: the view on the GPU, its settings in the sidebar. A
     // way of drawing, not a shape: its own check under the Shape, as in the
     // cube viewer; the shape is kept for when it is turned off.
     void setRaytraced(bool on);
+    /// This window's own view takes the camera a ray-style view was turned to.
+    void takeRayCamera(const QJsonObject &camera);
     /// The view cannot be drawn (no camera, or a backend without the routes):
     /// turned off, with `why` in the status bar.
     void leaveRaytraced(const QString &why);
@@ -1266,6 +1276,31 @@ private:
     // What only the drawn points use, disabled while the view is ray-traced.
     QPointer<QFrame> m_sceneCard;
     void enablePointOnlyControls(bool enabled);
+
+    // ── Several components in one picture (issue #394, vtkWindowCatalogue3D_Components.cpp) ──
+    // A snapshot's particle types (gas, dark matter, stars, black holes), each a layer with
+    // its own colour map, composed on the backend (/v1/particle_layers/preview) and shown
+    // in a RaytraceViewport that has no GPU view. Like ray-traced light it is a way of
+    // drawing the table, not a shape: a check of its own, the two exclusive.
+    /// The snapshot offers several components and this table is open on the backend.
+    bool componentsAvailable() const;
+    void setComponentsView(bool on);
+    void leaveComponents(const QString &why);
+    /// The ray-style view on screen (ray-traced or components), or null.
+    RaytraceViewport *shownRayView() const;
+    /// The camera the ray-style views were last turned to; empty when none is.
+    QJsonObject rayCamera() const;
+    /// The stack's page and camera hand-over, as for the ray-traced view.
+    void buildComponentsView();
+    QPointer<QCheckBox> m_componentsCheck;
+    QPointer<QFrame> m_layersCard;
+    QPointer<RaytraceViewport> m_layersView;
+    QPointer<ParticleLayersPanel> m_layersPanel;
+    QPointer<RaytraceOutput> m_layersOutput;
+    quint64 m_layersCameraRequest{ 0 };
+    /// A snapshot's particle types as the backend listed them at open, and their rows.
+    QList<QPair<QString, QString>> m_snapshotComponents;
+    QHash<QString, qint64> m_componentRows;
 };
 
 #endif // vtkWindowCatalogue3D_h

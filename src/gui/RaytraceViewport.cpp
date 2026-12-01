@@ -49,6 +49,12 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
     m_pages->setContentsMargins(0, 0, 0, 0);
     m_pages->addWidget(m_gl);
     m_pages->addWidget(m_image);
+    // A view the backend draws from the start (the components view, #394): the
+    // GPU page is never shown, so it never makes a context.
+    if (!m_source.gpu) {
+        m_failed = true;
+        m_pages->setCurrentWidget(m_image);
+    }
 
     // The data request can take seconds for a large particle set or volume.
     // The GL page is black until its first real frame, which otherwise looks
@@ -257,7 +263,8 @@ void RaytraceViewport::frameShown()
 
 void RaytraceViewport::loadingError(const QString &detail)
 {
-    m_loadingLabel->setText(u"Ray-traced view could not be prepared."_s);
+    m_loadingLabel->setText(m_source.gpu ? u"Ray-traced view could not be prepared."_s
+                                         : u"The components could not be drawn."_s);
     m_loadingDetail->setText(detail);
     // Over a frame: it stays, but no longer matches the settings.
     m_badgeLabel->setText(u"Not updated: %1"_s.arg(detail));
@@ -330,7 +337,7 @@ void RaytraceViewport::showFallback()
     showImage(image);
 }
 
-void RaytraceViewport::showImage(const QImage &image)
+void RaytraceViewport::showImage(const QImage &image, bool newFrame)
 {
     m_shown = image;
     // Fitted to the screen's pixels, shown at its points.
@@ -340,7 +347,8 @@ void RaytraceViewport::showImage(const QImage &image)
     pix.setDevicePixelRatio(dpr);
     m_image->setPixmap(pix);
     m_pages->setCurrentWidget(m_image);
-    frameShown();
+    if (newFrame)
+        frameShown();
 }
 
 void RaytraceViewport::showStill(const QImage &image)
@@ -359,24 +367,62 @@ void RaytraceViewport::showGl()
         m_pages->setCurrentWidget(m_gl);
 }
 
-void RaytraceViewport::fallbackFrame()
+void RaytraceViewport::fallbackFrame(bool settled)
 {
-    if (!m_failed || m_camera.isEmpty() || !m_source.request || m_showingStill
-        || m_source.previewPath.isEmpty())
+    if (!m_failed || m_camera.isEmpty() || !(m_source.request || m_source.previewRequest)
+        || m_showingStill || m_source.previewPath.isEmpty())
         return;
-    if (m_fallbackReply) {   // one at a time, the latest next
-        m_fallbackPending = true;
+    // The components view that is not on screen (a hidden pane) asks nothing: it
+    // draws once when it is shown.
+    if (m_source.previewRequest && !isVisible()) {
+        m_redrawPending = true;
         return;
     }
-    QJsonObject req = m_source.request();
+    // Nothing left in the picture: the frame on screen, and any on its way,
+    // would show what was taken out.
+    if (m_source.previewRequest && m_source.previewEmpty && m_source.previewEmpty()) {
+        ++m_fallbackGeneration;
+        m_fallbackPending = false;
+        if (m_fallbackReply)
+            m_fallbackReply->abort();
+        m_fallbackImage = QImage();
+        m_shown = QImage();
+        m_image->setPixmap(QPixmap());
+        m_image->setStyleSheet(u"background: black; color: #cbd5e1;"_s);
+        m_image->setText(u"No component in the picture. Add one from the list."_s);
+        m_pages->setCurrentWidget(m_image);
+        m_loading.frameLost();
+        finishLoading();
+        return;
+    }
+    if (m_fallbackReply) {   // one at a time, the latest next
+        m_fallbackPending = true;
+        m_fallbackPendingSettled = settled;
+        // A picture of every particle can take long: the view moving again
+        // does not wait for one it no longer matches.
+        if (m_fallbackWhole && !settled)
+            m_fallbackReply->abort();
+        return;
+    }
+    const bool layered = bool(m_source.previewRequest);
+    QJsonObject req = layered ? m_source.previewRequest(settled) : m_source.request();
+    if (layered && req.isEmpty())
+        return;   // nothing in the picture: the view keeps what it shows
     const int width = std::clamp(int(m_image->width() * devicePixelRatioF()), 160, 1280);
     const int height = std::clamp(width * std::max(1, m_image->height())
                                           / std::max(1, m_image->width()), 90, 2048);
     req.insert(u"width"_s, width);
     req.insert(u"height"_s, height);
     req.insert(u"cameras"_s, QJsonArray{ m_camera });
-    if (m_source.toneJson)
+    if (m_source.toneJson && !layered)
         req.insert(u"tone"_s, m_source.toneJson(0.0));
+    // Nothing on screen yet: the cover says what is coming (the first frame
+    // prepares each layer's particles, which later frames reuse).
+    const bool whole = layered && !req.contains(u"max_particles"_s);
+    if (layered && !m_loading.busy() && (m_fallbackImage.isNull() || whole))
+        beginLoading(whole ? u"Drawing every particle…"_s : u"Drawing the components…"_s,
+                     u"The backend prepares each component's particles once; moving the "
+                     u"view afterwards draws from them."_s);
     QUrl url(m_source.backendUrl);
     url.setPath(m_source.previewPath);
     QNetworkRequest nreq(url);
@@ -384,17 +430,31 @@ void RaytraceViewport::fallbackFrame()
                                        BackendClient(m_source.backendUrl, m_source.token).token(),
                                        m_source.sessionId);
     nreq.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_s);
+    // The first frame reads every component's particles (two minutes for a
+    // 130-million-particle snapshot) before it answers: no transfer timeout.
+    if (layered)
+        nreq.setTransferTimeout(0);
     QNetworkReply *reply = m_nam->post(nreq, QJsonDocument(req).toJson(QJsonDocument::Compact));
     m_fallbackReply = reply;
+    m_fallbackWhole = whole;
+    const quint64 generation = m_fallbackGeneration;
     // The frame is read as it was asked for, whatever changes before it is back.
     const QJsonObject camera = m_camera;
     const bool projected = req.value(u"mode"_s).toString() == u"projected"_s;
     const ParticleGLView::Tone tone = m_source.tone ? m_source.tone() : ParticleGLView::Tone();
-    connect(reply, &QNetworkReply::finished, this, [this, reply, camera, projected, tone]() {
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, camera, projected, tone, layered, generation]() {
         reply->deleteLater();
         m_fallbackReply.clear();
         // A later frame asked for meanwhile: it reports for itself.
         const bool next = std::exchange(m_fallbackPending, false);
+        const bool nextSettled = std::exchange(m_fallbackPendingSettled, true);
+        m_fallbackWhole = false;
+        if (generation != m_fallbackGeneration) {   // of a picture since emptied
+            if (next)
+                fallbackFrame(nextSettled);
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError
             && reply->error() != QNetworkReply::OperationCanceledError) {
             const QByteArray body = reply->readAll();
@@ -406,7 +466,13 @@ void RaytraceViewport::fallbackFrame()
             QImage image;
             image.loadFromData(reply->readAll());
             if (!image.isNull()) {
-                if (!m_source.grid)
+                if (layered)
+                    emit previewFrame(reply->rawHeader(VisivoHeaders::LAYER_WINDOWS),
+                                      reply->rawHeader(VisivoHeaders::RENDER_MS).isEmpty()
+                                              ? -1
+                                              : reply->rawHeader(VisivoHeaders::RENDER_MS)
+                                                        .toLongLong());
+                if (!m_source.grid && !layered)
                     showLightReport(visivo::lightReportFromHeaders(
                             reply->rawHeader(VisivoHeaders::PARTICLE_DROPPED),
                             reply->rawHeader(VisivoHeaders::PARTICLE_CLIPPED),
@@ -420,13 +486,20 @@ void RaytraceViewport::fallbackFrame()
             }
         }
         if (next)
-            fallbackFrame();
+            fallbackFrame(nextSettled);
     });
 }
 
 void RaytraceViewport::setCamera(const QJsonObject &camera)
 {
     m_camera = camera;
+    // The components view takes a pushed camera (a linked peer's drag) as a
+    // move: a sample now, the picture when it stops.
+    if (m_failed && m_source.previewRequest) {
+        redraw(false);
+        m_settle->start();
+        return;
+    }
     redraw(true);
 }
 
@@ -505,8 +578,10 @@ void RaytraceViewport::retone()
 void RaytraceViewport::redraw(bool settle)
 {
     if (m_failed) {
-        if (settle)
-            fallbackFrame();
+        // The components view draws a sample for every move; the others a frame
+        // once the view stops.
+        if (settle || m_source.previewRequest)
+            fallbackFrame(settle);
         return;
     }
     if (!m_gl->hasParticles() || m_camera.isEmpty())
@@ -639,7 +714,9 @@ void RaytraceViewport::fetch(const QString &key, const QJsonObject &request)
 bool RaytraceViewport::routeMissing(QNetworkReply *reply, const QByteArray &body)
 {
     const QString text =
-            visivo::missingRouteMessage(m_source.backendUrl, reply, body, u"ray-traced views"_s);
+            visivo::missingRouteMessage(m_source.backendUrl, reply, body,
+                                    m_source.gpu ? u"ray-traced views"_s
+                                                 : u"the several-components view"_s);
     if (text.isEmpty())
         return false;
     // Said over the view too: nothing more is coming, so no spinner stays.
@@ -737,13 +814,19 @@ bool RaytraceViewport::eventFilter(QObject *watched, QEvent *event)
     if ((watched != m_gl && watched != m_image) || m_camera.isEmpty())
         return QWidget::eventFilter(watched, event);
     if (event->type() == QEvent::Resize && watched == m_image && !m_shown.isNull())
-        showImage(m_shown);   // fitted again
+    {
+        showImage(m_shown, false);   // fitted again, not a new frame
+        // The components view draws at the new size once the resize stops.
+        if (m_failed && m_source.previewRequest && !m_showingStill)
+            m_settle->start();
+    }
     switch (event->type()) {
     case QEvent::MouseButtonPress:
         // A still on show: put away, the view comes back to be turned.
         showGl();
         m_dragFrom = static_cast<QMouseEvent *>(event)->position().toPoint();
         m_gl->setCursor(Qt::ClosedHandCursor);
+        m_image->setCursor(Qt::ClosedHandCursor);
         return true;
     case QEvent::MouseMove: {
         auto *e = static_cast<QMouseEvent *>(event);
@@ -751,7 +834,7 @@ bool RaytraceViewport::eventFilter(QObject *watched, QEvent *event)
             return true;
         const QPoint d = e->position().toPoint() - m_dragFrom;
         m_dragFrom = e->position().toPoint();
-        const double h = std::max(1, m_gl->height());
+        const double h = std::max(1, m_failed ? m_image->height() : m_gl->height());
         if ((e->buttons() & Qt::LeftButton) && !(e->modifiers() & Qt::ShiftModifier))
             m_camera = visivo::turnCamera(m_camera, -d.x() * 0.4, d.y() * 0.4);
         else
@@ -763,6 +846,7 @@ bool RaytraceViewport::eventFilter(QObject *watched, QEvent *event)
     }
     case QEvent::MouseButtonRelease:
         m_gl->setCursor(Qt::OpenHandCursor);
+        m_image->setCursor(Qt::OpenHandCursor);
         m_settle->start();
         return true;
     case QEvent::Wheel: {

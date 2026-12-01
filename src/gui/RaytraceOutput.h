@@ -61,6 +61,10 @@ public:
         /// The task a render is: particles, or a cube (issue #106). Its
         /// frames, tone and light are served at /v1/particle_render/{id}/….
         QString taskPath = QStringLiteral("/v1/tasks/particle_render");
+        /// What the render is called in the messages ("Components": the
+        /// several-components picture, #394). Without ``tone`` a still is not
+        /// graded again.
+        QString label = QStringLiteral("Ray-traced");
     };
 
     explicit RaytraceOutput(Source source, QWidget *parent = nullptr);
@@ -71,6 +75,9 @@ public:
     /// The view was turned: the still on show is put away.
     void stillDismissed();
     bool showingStill() const { return m_showingStill; }
+    /// Save the picture as a PNG: the still on show, or one rendered first (the
+    /// file dialog opens when it arrives).
+    void saveStill();
 
 signals:
     /// A still (graded, with its overlay) to show in place of the view.
@@ -118,6 +125,7 @@ private:
     visivo::RaytraceOverlay m_overlay;   ///< as shown when the render was asked for
     QImage m_still;                 ///< the still as graded and annotated now
     bool m_showingStill{ false };
+    bool m_saveWhenReady{ false };  ///< saveStill() waits for the still being rendered
     int m_frames{ 0 };
     int m_fps{ 30 };
     QString m_moviePath;

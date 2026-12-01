@@ -236,6 +236,19 @@ def test_classify_takes_the_directory_or_any_file_of_it(tmp_path):
     assert classify_path(plain)["kind"] == "directory"
 
 
+def test_the_classifier_names_the_levels_the_mesh_holds_not_the_runs_levelmax(tmp_path):
+    from app.classify import classify_path
+    directory, _ = W.write_output(tmp_path, particles="descriptor")
+    assert ro.open_output(directory).mesh_levels() == (1, 2)
+    info = directory / "info_00001.txt"
+    # The run could refine to level 5; its mesh stops at 2 (issue #590).
+    info.write_text(info.read_text().replace("levelmax    =          2",
+                                             "levelmax    =          5"))
+    detail = classify_path(directory)["detail"]
+    assert "mesh of levels 1-2 (the run allows up to 5)" in detail
+    assert "levels 1-5" not in detail
+
+
 def test_a_mesh_with_gas_opens_as_cells_and_one_without_has_no_viewer(tmp_path):
     from app.classify import classify_path
     directory, _ = W.write_output(tmp_path, particles=None)
