@@ -183,9 +183,13 @@ std::array<double, 2> rampBounds(const SimField &f, double fallbackLo, double fa
     double lo = f.lo ? *f.lo : (f.rampRangeKnown ? f.rampRange[0] : fallbackLo);
     double hi = f.hi ? *f.hi : (f.rampRangeKnown ? f.rampRange[1] : fallbackHi);
     // A typed Max below the automatic Min (the median): the typed end stands and
-    // the ramp starts lower, at the field's 1st percentile.
-    if (!f.lo && f.hi && f.rampRangeKnown && !(hi > lo) && f.rampFloor < hi)
-        lo = f.rampFloor;
+    // the ramp starts lower, at the field's 1st percentile, or at its minimum.
+    if (!f.lo && f.hi && f.rampRangeKnown && !(hi > lo)) {
+        if (f.rampFloor < hi)
+            lo = f.rampFloor;
+        else if (f.dataRange[0] < hi)   // below even the 1st percentile: the data's floor
+            lo = f.dataRange[0];
+    }
     if (!(hi > lo))
         hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
     return { lo, hi };
