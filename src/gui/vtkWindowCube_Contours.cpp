@@ -1,29 +1,39 @@
-// Contours of the cube's 2-D slice (and of the simulation slices) — partial
+// Contours of the cube's 2-D slice and of the 2-D maps in its panes — partial
 // class of vtkWindowCube.
 //
-// The slice pipeline feeds a ContourLayer (ContourLayer.h), so the contours
-// follow the channel on screen, and the same ContourSettingsPanel as the image
-// viewer's styles them: levels by count, sigma, logarithm or list, an optional
-// smoothing, colours, line width and dashed negative levels (issue #519). They
-// can be saved as a ds9 region file or a table of vertices (issue #49).
+// Every set is a ContourLayer (ContourLayer.h) styled by the same
+// ContourSettingsPanel as the image viewer's, inside the same ContourToolBlock:
+// levels by count, sigma, logarithm or list, an optional smoothing, colours,
+// line width and dashed negative levels (issue #519). Show Contours is a Tools
+// entry (cubeTools()); the block is mounted in the Inspector's Parameters tab
+// while it is on, and its "Contours of" box picks the slice or a map (#681). The
+// slice's set follows the channel on screen; the set of a map is drawn on the
+// pane that shows it, and on the slice too when the map is on the slice's own
+// pixel grid. A set can be saved as a ds9 region file or a table of vertices
+// (issue #49).
 
 #include "vtkWindowCube.h"
 #include "ui_vtkWindowCube.h"
 
 #include "ContourExport.h"
+#include "ContourSets.h"
 #include "ContourSettingsPanel.h"
+#include "ContourToolBlock.h"
+#include "Pane2DView.h"
 #include "RegionPanePlacement.h"
 
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkImageData.h>
+#include <vtkLookupTable.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
+#include <vtkRendererCollection.h>
 #include <vtkTrivialProducer.h>
 
-#include <QGridLayout>
+#include <QAction>
+#include <QMenu>
 #include <QMessageBox>
-#include <QPushButton>
-#include <QSignalBlocker>
+#include <QSet>
 #include <QStatusBar>
 
 #include <array>
@@ -46,6 +56,18 @@ bool sameBound(double a, double b)
     return std::abs(a - b) <= 1e-6 * std::max({ std::abs(a), std::abs(b), 1e-30 });
 }
 
+/// How Show Contours remembers the slice's set among the sets it hid (a product
+/// id never looks like this).
+const QString kSliceMark = u"\x1f" u"slice"_s;
+
+/// The sky size of a cube pixel in arcsec along the latitude axis, which the
+/// projection never stretches; 0 when it is not known.
+double arcsecPerCubePixel(const std::array<double, 3> &cdelt)
+{
+    const double deg = std::abs(cdelt[1]);
+    return std::isfinite(deg) ? deg * 3600.0 : 0.0;
+}
+
 }   // namespace
 
 void vtkWindowCube::setupContours(vtkRenderer *renderer)
@@ -61,22 +83,423 @@ void vtkWindowCube::setupContours(vtkRenderer *renderer)
     m_contourLayer->attach(renderer);
     m_contourLayer->setInputConnection(this->remoteSliceDisplaySource->GetOutputPort());
     m_contourLayer->setSettings(s);
+}
 
-    // The panel goes where the old Level / Lower / Upper fields were, in the
-    // frame the Parameters tab mounts while the tool is on.
-    m_contourPanel = new ContourSettingsPanel(ui->frameContours);
-    m_contourPanel->setSettings(s);
-    ui->gridContours->addWidget(m_contourPanel, 2, 0, 1, 2);
-    auto *exportButton = new QPushButton(u"Export Contours…"_s, ui->frameContours);
-    exportButton->setToolTip(u"Save the contours of this slice as a ds9 region file (a polygon "
-                             u"per line, with its colour and width) or as a table of vertices."_s);
-    ui->gridContours->addWidget(exportButton, 3, 0, 1, 2);
-    QObject::connect(exportButton, &QPushButton::clicked, this, &vtkWindowCube::exportContours);
+void vtkWindowCube::setupContourTool()
+{
+    m_actContours = ui->menuTools->addAction(u"Show Contours"_s);
+    m_actContours->setCheckable(true);
+    m_actContours->setToolTip(
+            u"Contours of the 2D Slice or of a map shown in a pane. The source, the levels, "
+            u"the colours and the rest are in Inspector ▸ Parameters. Turning it off hides "
+            u"them."_s);
+
+    m_contourBlock = new ContourToolBlock(
+            u"Save the contours of the source picked as a ds9 region file (a polygon per "
+            u"line, with its colour and width) or as a table of vertices."_s,
+            this);
+    m_contourBlock->hide();
+    m_contourPanel = m_contourBlock->panel();
+    QObject::connect(m_actContours, &QAction::toggled, this, &vtkWindowCube::setContoursToolOn);
+    QObject::connect(m_contourBlock, &ContourToolBlock::showToggled, this,
+                     &vtkWindowCube::setEditedContoursShown);
+    QObject::connect(m_contourBlock, &ContourToolBlock::targetPicked, this,
+                     [this]() { showEditedContourSet(); });
+    QObject::connect(m_contourBlock, &ContourToolBlock::deleteRequested, this,
+                     &vtkWindowCube::deleteEditedContourSet);
+    QObject::connect(m_contourBlock, &ContourToolBlock::exportRequested, this,
+                     &vtkWindowCube::exportContours);
     QObject::connect(m_contourPanel, &ContourSettingsPanel::changed, this,
                      &vtkWindowCube::onContourPanelChanged);
     QObject::connect(m_contourPanel, &ContourSettingsPanel::estimateRequested, this,
                      &vtkWindowCube::estimateContourNoise);
 }
+
+// ── What is edited ───────────────────────────────────────────────────────────
+
+const vc::Target *vtkWindowCube::editedContourTarget() const
+{
+    return m_contourBlock ? m_contourBlock->current() : nullptr;
+}
+
+vtkWindowCube::ProductContourSet *vtkWindowCube::productContourSet(const QString &productId)
+{
+    for (ProductContourSet &set : m_productContours)
+        if (set.productId == productId)
+            return &set;
+    return nullptr;
+}
+
+ContourLayer *vtkWindowCube::editedContourLayer()
+{
+    const vc::Target *t = editedContourTarget();
+    if (!t)
+        return nullptr;
+    if (t->kind == vc::Target::Kind::Slice)
+        return m_contourLayer.get();
+    const ProductContourSet *set = productContourSet(t->id);
+    return set ? set->layer.get() : nullptr;
+}
+
+vtkImageData *vtkWindowCube::contourDataOf(const ContourLayer *layer) const
+{
+    if (layer == m_contourLayer.get())
+        return sliceImageOf(this->remoteSliceDisplaySource.GetPointer());
+    for (const ProductContourSet &set : m_productContours)
+        if (set.layer.get() == layer)
+            return set.data;
+    return nullptr;
+}
+
+int vtkWindowCube::contourPaneSlot(const QString &productId) const
+{
+    if (productId.isEmpty())
+        return -1;
+    const auto shows = [&](int i) {
+        return m_slots[i].view.kind == ViewId::Product && m_slots[i].view.productId == productId
+                && m_paneViews[i] && m_paneProductId[i] == productId && m_slots[i].frame
+                && m_slots[i].frame->isVisible();
+    };
+    // A map shown in two panes has its contours on the one being worked in,
+    // else on the first.
+    if (m_activePane >= 0 && m_activePane < 4 && shows(m_activePane))
+        return m_activePane;
+    for (int i = 0; i < 4; ++i)
+        if (shows(i))
+            return i;
+    return -1;
+}
+
+QString vtkWindowCube::activeContourProduct() const
+{
+    if (m_activePane < 0 || m_activePane > 3)
+        return {};
+    const PaneView &v = m_slots[m_activePane].view;
+    if (v.kind != ViewId::Product || v.productId == channelMirrorId()
+        || !m_products2d.contains(v.productId))
+        return {};
+    return contourPaneSlot(v.productId) == m_activePane ? v.productId : QString();
+}
+
+void vtkWindowCube::renderContourViews(const QString &productId)
+{
+    if (this->sliceWin)
+        this->sliceWin->Render();
+    const int slot = contourPaneSlot(productId);
+    if (slot >= 0 && m_paneViews[slot])
+        m_paneViews[slot]->render();
+}
+
+// ── The "Contours of" box ────────────────────────────────────────────────────
+
+void vtkWindowCube::refreshContourTargets(bool standOnSlice, const QString &standOnProduct)
+{
+    // A map that was removed takes its set with it.
+    for (int i = m_productContours.size() - 1; i >= 0; --i)
+        if (!m_products2d.contains(m_productContours.at(i).productId))
+            m_productContours.remove(i);   // the layers take their actors off with them
+    if (!m_contourBlock)
+        return;
+
+    QVector<vc::ProductSetInfo> sets;
+    for (const ProductContourSet &set : std::as_const(m_productContours)) {
+        vc::ProductSetInfo info;
+        info.productId = set.productId;
+        info.setKey = set.layer.get();
+        info.visible = set.layer && set.layer->visible();
+        sets.append(info);
+    }
+    const bool hadTarget = editedContourTarget() != nullptr;
+    const vc::Target before = hadTarget ? *editedContourTarget() : vc::Target{};
+
+    // The maps a pane shows, then the maps that have a set but are not on screen.
+    QVector<vc::ProductInfo> products;
+    const auto listed = [&products](const QString &id) {
+        for (const auto &p : std::as_const(products))
+            if (p.id == id)
+                return true;
+        return false;
+    };
+    for (int i = 0; i < 4; ++i) {
+        const PaneView &v = m_slots[i].view;
+        if (v.kind != ViewId::Product || v.productId == channelMirrorId()
+            || !m_products2d.contains(v.productId) || contourPaneSlot(v.productId) != i
+            || listed(v.productId))
+            continue;
+        products.append({ v.productId, m_products2d.value(v.productId).label, true });
+    }
+    for (const vc::ProductSetInfo &set : std::as_const(sets))
+        if (!listed(set.productId))
+            products.append({ set.productId, m_products2d.value(set.productId).label, false });
+
+    const auto targets = vc::cubeContourTargets(
+            slice2dVisible(), m_sliceContoursStarted,
+            m_contourLayer && m_contourLayer->visible(), products, sets);
+    int show = vc::cubeTargetToShow(
+            targets, hadTarget ? vc::cubeTargetOfSource(targets, before) : -1,
+            activeContourProduct());
+    if (standOnSlice) {
+        for (int i = 0; i < targets.size(); ++i)
+            if (targets.at(i).kind == vc::Target::Kind::Slice)
+                show = i;
+    }
+    if (const int at = vc::targetOfProduct(targets, standOnProduct); at >= 0)
+        show = at;
+    m_contourBlock->setTargets(targets, show);
+
+    // The panel is redone only when what it shows may have changed: a pane
+    // moved or a set hidden must not wipe what is being typed.
+    const vc::Target *now = editedContourTarget();
+    const bool same = hadTarget && now && now->kind == before.kind && now->id == before.id
+            && now->hasSet == before.hasSet && now->key == before.key;
+    if (!same)
+        showEditedContourSet();
+    else if (now)
+        m_contourBlock->setShown(now->visible);
+}
+
+void vtkWindowCube::showEditedContourSet()
+{
+    if (!m_contourBlock)
+        return;
+    const vc::Target *t = editedContourTarget();
+    ContourLayer *layer = editedContourLayer();
+    const bool slice = t && t->kind == vc::Target::Kind::Slice;
+    if (slice && m_contourLayer) {
+        // Before it is started this is the levels it will start from: editable.
+        m_contourBlock->showSettings(m_contourLayer->settings(), m_contourLayer->problem(), true);
+    } else if (layer) {
+        QString text = layer->problem();
+        if (const ProductContourSet *set = productContourSet(t->id);
+            set && !set->note.isEmpty()) {
+            const QString why = set->note.left(1).toUpper() + set->note.mid(1);
+            text = text.isEmpty() ? why : why + u"\n"_s + text;
+        }
+        m_contourBlock->showSettings(layer->settings(), text, true);
+    } else {
+        // Nothing made yet (or deleted): the settings of the set that was shown
+        // before must not be taken over by this one.
+        m_contourBlock->showSettings(
+                vc::Settings{},
+                t ? u"No contours of this map yet: tick Show contours to draw them."_s
+                  : QString(),
+                false);
+    }
+    m_contourBlock->setShown(t ? t->visible : false);
+    m_contourBlock->setDeletable(t && t->hasSet);
+}
+
+// ── Starting, showing, deleting ──────────────────────────────────────────────
+
+void vtkWindowCube::startSliceContours()
+{
+    if (!m_contourLayer)
+        return;
+    m_sliceContoursStarted = true;
+    // The sigma of the slice on screen and the pixel scale are looked at now:
+    // the levels may be in sigma.
+    vc::Settings s = m_contourLayer->settings();
+    if (s.levelMode == vc::LevelMode::Sigma && !(s.sigma > 0.0))
+        if (vtkImageData *image = sliceImageOf(this->remoteSliceDisplaySource.GetPointer()))
+            s.sigma = ContourLayer::noiseOf(image);
+    this->applyContourPixelScale();
+    m_contourLayer->setSettings(s);
+    m_contourLayer->setVisible(true);
+}
+
+void vtkWindowCube::startProductContours(const QString &productId)
+{
+    if (ProductContourSet *set = productContourSet(productId)) {
+        set->layer->setVisible(true);   // started before, hidden since
+        return;
+    }
+    const int slot = contourPaneSlot(productId);
+    const auto product = m_products2d.constFind(productId);
+    if (slot < 0 || product == m_products2d.constEnd())
+        return;
+    vtkImageData *data = m_paneViews[slot]->imageData();
+    vtkRenderer *ren = m_paneViews[slot]->renderer();
+    if (!data || !ren)
+        return;
+
+    ProductContourSet set;
+    set.productId = productId;
+    set.data = data;
+    set.layer = std::make_shared<ContourLayer>();
+    set.layer->attach(ren);
+    set.layer->setInputData(data);
+    // The pane draws the map in its own pixels, one of them being its spacing.
+    const double spacing = data->GetSpacing()[0] > 0.0 ? data->GetSpacing()[0] : 1.0;
+    set.layer->setPixelScale(spacing, arcsecPerCubePixel(this->remoteDatasetCdelt) * spacing);
+    // Radio contours are multiples of the noise of this map (3, 5, 10 and 20
+    // sigma, and -3 sigma dashed); where sigma says nothing about it (a moment
+    // that is zero outside its mask, a simulated field) the levels are
+    // logarithmic between percentiles of the positive values, and the note says so.
+    const bool radio = vc::isRadioUnit(product->unit) || std::isfinite(m_beamMajorDeg);
+    set.layer->setSettings(vc::defaultSettings(ContourLayer::statsOf(data), radio, &set.note));
+    set.layer->setVisible(true);
+    m_productContours.append(set);
+    this->syncProductContours();
+}
+
+void vtkWindowCube::setEditedContoursShown(bool on)
+{
+    const vc::Target *picked = editedContourTarget();
+    if (!picked)
+        return;
+    const vc::Target t = *picked;
+    if (t.kind == vc::Target::Kind::Slice) {
+        if (on)
+            startSliceContours();
+        else if (m_contourLayer)
+            m_contourLayer->setVisible(false);
+    } else if (t.kind == vc::Target::Kind::Product) {
+        if (on)
+            startProductContours(t.id);
+        else if (ProductContourSet *set = productContourSet(t.id))
+            set->layer->setVisible(false);
+    }
+    this->syncProductContours();
+    // A set just made has settings to show; a hidden one is listed as such.
+    this->refreshContourTargets(false, t.id);
+    this->showEditedContourSet();
+    this->renderContourViews(t.id);
+}
+
+void vtkWindowCube::deleteEditedContourSet()
+{
+    const vc::Target *picked = editedContourTarget();
+    if (!picked || !picked->hasSet)
+        return;
+    const vc::Target t = *picked;
+    if (t.kind == vc::Target::Kind::Slice) {
+        // The slice's set goes back to what it was before it was first shown:
+        // the next time it is turned on it starts from the data's own range.
+        m_contourLayer->setVisible(false);
+        vc::Settings fresh;
+        fresh.count = this->level;
+        m_contourLayer->setSettings(fresh);
+        m_contourBoundsInitialised = false;
+        m_sliceContoursStarted = false;
+        this->refreshContourBoundsFromData();
+    } else {
+        for (int i = 0; i < m_productContours.size(); ++i)
+            if (m_productContours.at(i).productId == t.id) {
+                m_productContours.remove(i);   // the layers take their actors off with them
+                break;
+            }
+    }
+    this->refreshContourTargets();
+    this->showEditedContourSet();
+    this->statusBar()->showMessage(u"Deleted the contours of %1."_s.arg(t.name), 4000);
+    this->renderContourViews(t.id);
+}
+
+void vtkWindowCube::setContoursToolOn(bool on)
+{
+    if (on) {
+        // What the tool hid when it was turned off comes back.
+        const QStringList hidden = m_contourSetsHiddenByTool;
+        m_contourSetsHiddenByTool.clear();
+        for (const QString &mark : hidden) {
+            if (mark == kSliceMark) {
+                if (m_sliceContoursStarted && m_contourLayer)
+                    m_contourLayer->setVisible(true);
+            } else if (ProductContourSet *set = productContourSet(mark)) {
+                set->layer->setVisible(true);
+            }
+        }
+        // And one source is started if it has no contours yet: the map of the
+        // pane the user is working in, else the slice, else the first map shown.
+        QString product = activeContourProduct();
+        bool slice = false;
+        if (product.isEmpty()) {
+            slice = slice2dVisible();
+            for (int i = 0; i < 4 && !slice && product.isEmpty(); ++i) {
+                const QString &id = m_slots[i].view.productId;
+                if (m_slots[i].view.kind == ViewId::Product && id != channelMirrorId()
+                    && m_products2d.contains(id) && contourPaneSlot(id) == i)
+                    product = id;
+            }
+        }
+        // A set that exists keeps the visibility it had: one the user hid is not
+        // brought back by turning the tool off and on.
+        if (!product.isEmpty()) {
+            if (!productContourSet(product))
+                this->startProductContours(product);
+        } else if (slice && !m_sliceContoursStarted) {
+            this->startSliceContours();
+        }
+        this->syncProductContours();
+        this->refreshContourTargets(slice, product);
+        if (m_contourBlock)
+            this->claimToolSettings(u"Contours"_s, m_contourBlock);
+    } else {
+        m_contourSetsHiddenByTool.clear();
+        if (m_sliceContoursStarted && m_contourLayer && m_contourLayer->visible()) {
+            m_contourSetsHiddenByTool << kSliceMark;
+            m_contourLayer->setVisible(false);
+        }
+        for (ProductContourSet &set : m_productContours)
+            if (set.layer->visible()) {
+                m_contourSetsHiddenByTool << set.productId;
+                set.layer->setVisible(false);
+            }
+        this->syncProductContours();
+        this->refreshContourTargets();
+        this->releaseToolSettings(u"Contours"_s);
+        this->refreshToolSettingsPanel(/*reveal=*/false);
+    }
+    this->renderContourViews();
+    for (const ProductContourSet &set : std::as_const(m_productContours))
+        this->renderContourViews(set.productId);
+}
+
+// ── The sets on the panes ────────────────────────────────────────────────────
+
+void vtkWindowCube::syncProductContours()
+{
+    if (m_productContours.isEmpty())
+        return;
+    // The maps on the slice's own pixel grid get a copy of their set on the slice.
+    QSet<QString> onGrid;
+    for (const auto &c : sliceBackdropCandidates())
+        onGrid.insert(c.first);
+    vtkRenderer *sliceRen = this->sliceWin ? this->sliceWin->GetRenderers()->GetFirstRenderer()
+                                           : nullptr;
+    for (ProductContourSet &set : m_productContours) {
+        const int slot = contourPaneSlot(set.productId);
+        vtkRenderer *ren = slot >= 0 ? m_paneViews[slot]->renderer() : nullptr;
+        vtkImageData *image = slot >= 0 ? m_paneViews[slot]->imageData() : nullptr;
+        set.layer->attach(ren);   // nullptr takes it off a pane that no longer shows the map
+        if (image && image != set.data.GetPointer()) {
+            // The map was computed again under the same name: follow its pixels.
+            set.data = image;
+            set.layer->setInputData(image);
+            if (set.sliceLayer)
+                set.sliceLayer->setInputData(image);
+        }
+        const bool wantSlice = image && sliceRen && onGrid.contains(set.productId)
+                && set.layer->visible();
+        if (!wantSlice) {
+            set.sliceLayer.reset();
+            continue;
+        }
+        if (!set.sliceLayer) {
+            set.sliceLayer = std::make_shared<ContourLayer>();
+            set.sliceLayer->attach(sliceRen);
+            set.sliceLayer->setInputData(set.data);
+            const double spacing =
+                    set.data->GetSpacing()[0] > 0.0 ? set.data->GetSpacing()[0] : 1.0;
+            set.sliceLayer->setPixelScale(
+                    spacing, arcsecPerCubePixel(this->remoteDatasetCdelt) * spacing);
+            set.sliceLayer->setSettings(set.layer->settings());
+            set.sliceLayer->setVisible(true);
+        }
+    }
+}
+
+// ── Editing ──────────────────────────────────────────────────────────────────
 
 void vtkWindowCube::applyContourPixelScale()
 {
@@ -90,64 +513,82 @@ void vtkWindowCube::applyContourPixelScale()
         if (std::isfinite(perWorld) && perWorld > 0.0)
             worldPerPixel = 1.0 / perWorld;
     }
-    const double deg = std::abs(this->remoteDatasetCdelt[1]);
-    m_contourLayer->setPixelScale(worldPerPixel, std::isfinite(deg) ? deg * 3600.0 : 0.0);
+    m_contourLayer->setPixelScale(worldPerPixel, arcsecPerCubePixel(this->remoteDatasetCdelt));
 }
 
 void vtkWindowCube::onContourPanelChanged()
 {
-    if (!m_contourLayer || !m_contourPanel)
+    ContourLayer *layer = editedContourLayer();
+    if (!layer || !m_contourPanel)
         return;
+    const bool slice = layer == m_contourLayer.get();
     vc::Settings s = m_contourPanel->settings();
-    const vc::Settings before = m_contourLayer->settings();
+    const vc::Settings before = layer->settings();
     // Typing a bound claims it: the data-driven initialisation must not
     // overwrite the user's own numbers if the preview lands afterwards.
-    if (!sameBound(s.lower, before.lower) || !sameBound(s.upper, before.upper))
+    if (slice && (!sameBound(s.lower, before.lower) || !sameBound(s.upper, before.upper)))
         m_contourBoundsInitialised = true;
-    // Levels in sigma need a noise: start from the slice's own.
+    // Levels in sigma need a noise: start from the pixels' own.
     if (s.levelMode == vc::LevelMode::Sigma && !(s.sigma > 0.0)) {
-        if (vtkImageData *image = sliceImageOf(this->remoteSliceDisplaySource.GetPointer())) {
+        if (vtkImageData *image = contourDataOf(layer)) {
             s.sigma = ContourLayer::noiseOf(image);
             m_contourPanel->setSettings(s);
         }
     }
-    this->applyContourPixelScale();
-    m_contourPanel->setProblem(m_contourLayer->setSettings(s));
-    this->sliceWin->Render();
+    if (slice)
+        this->applyContourPixelScale();
+    m_contourPanel->setProblem(layer->setSettings(s));
+    QString product;
+    for (ProductContourSet &set : m_productContours)
+        if (set.layer.get() == layer) {
+            product = set.productId;
+            if (set.sliceLayer)
+                set.sliceLayer->setSettings(s);
+        }
+    this->renderContourViews(product);
 }
 
 void vtkWindowCube::estimateContourNoise()
 {
-    if (!m_contourLayer || !m_contourPanel)
+    ContourLayer *layer = editedContourLayer();
+    if (!layer || !m_contourPanel)
         return;
-    vtkImageData *image = sliceImageOf(this->remoteSliceDisplaySource.GetPointer());
+    const bool slice = layer == m_contourLayer.get();
+    vtkImageData *image = contourDataOf(layer);
     const double sigma = image ? ContourLayer::noiseOf(image) : 0.0;
     if (!(sigma > 0.0)) {
-        this->statusBar()->showMessage(
-                u"The noise of this slice could not be measured: type it."_s, 6000);
+        this->statusBar()->showMessage(u"The noise could not be measured: type it."_s, 6000);
         return;
     }
     vc::Settings s = m_contourPanel->settings();   // edits not applied yet are kept
     s.sigma = sigma;
     m_contourPanel->setSettings(s);
-    this->applyContourPixelScale();
-    m_contourPanel->setProblem(m_contourLayer->setSettings(s));
+    if (slice)
+        this->applyContourPixelScale();
+    m_contourPanel->setProblem(layer->setSettings(s));
+    QString product;
+    for (ProductContourSet &set : m_productContours)
+        if (set.layer.get() == layer) {
+            product = set.productId;
+            if (set.sliceLayer)
+                set.sliceLayer->setSettings(s);
+        }
     this->statusBar()->showMessage(
-            u"Noise σ = %1 (1.4826 × MAD of the pixels of this channel)"_s.arg(sigma, 0, 'g', 6),
+            u"Noise σ = %1 (1.4826 × MAD of the pixels of %2)"_s.arg(sigma, 0, 'g', 6)
+                    .arg(slice ? u"this channel"_s : u"this map"_s),
             8000);
-    this->sliceWin->Render();
+    this->renderContourViews(product);
 }
 
 void vtkWindowCube::refreshContourBoundsFromData()
 {
-    // Only the first time: after that the panel holds the user's own numbers and
+    // Only the first time: after that the layer holds the user's own numbers and
     // a later data update must not overwrite them.
-    if (m_contourBoundsInitialised || !m_contourLayer || !m_contourPanel)
+    if (m_contourBoundsInitialised || !m_contourLayer)
         return;
     if (!(this->lowerBound < this->upperBound))
         return;
-    // The panel is the source of truth for the rest of the settings.
-    vc::Settings s = m_contourPanel->settings();
+    vc::Settings s = m_contourLayer->settings();
     s.lower = this->lowerBound;
     s.upper = this->upperBound;
     // The panel shows the numbers with nine digits: they must still be two
@@ -155,23 +596,38 @@ void vtkWindowCube::refreshContourBoundsFromData()
     if (!(QString::number(s.lower, 'g', 9).toDouble() < QString::number(s.upper, 'g', 9).toDouble()))
         return;
     m_contourBoundsInitialised = true;
-    m_contourPanel->setSettings(s);
     this->applyContourPixelScale();
-    m_contourPanel->setProblem(m_contourLayer->setSettings(s));
+    const QString problem = m_contourLayer->setSettings(s);
+    // The panel shows the slice's numbers only while the box stands on the slice.
+    const vc::Target *t = editedContourTarget();
+    if (m_contourPanel && t && t->kind == vc::Target::Kind::Slice) {
+        m_contourPanel->setSettings(s);
+        m_contourPanel->setProblem(problem);
+    }
     this->sliceWin->Render();
 }
 
 void vtkWindowCube::exportContours()
 {
-    const auto placement = this->regionPlacement(this->sliceWin.GetPointer());
-    if (!m_contourLayer || !placement) {
+    // The set the box stands on: the slice's, or a map's on its pane.
+    const vc::Target *t = editedContourTarget();
+    ContourLayer *layer = editedContourLayer();
+    vtkRenderWindow *win = this->sliceWin.GetPointer();
+    if (t && t->kind == vc::Target::Kind::Product) {
+        const int slot = contourPaneSlot(t->id);
+        win = slot >= 0 && m_paneViews[slot] && m_paneViews[slot]->renderer()
+                ? m_paneViews[slot]->renderer()->GetRenderWindow()
+                : nullptr;
+    }
+    const auto placement = this->regionPlacement(win);
+    if (!layer || !placement) {
         this->statusBar()->showMessage(
-                u"There is no slice on screen to take contours from."_s, 5000);
+                u"There is nothing on screen to take these contours from."_s, 5000);
         return;
     }
-    // The slice's world to the cube's pixels (0-based), as the regions are.
+    // The set's world to the cube's pixels (0-based), as the regions are.
     bool tooMany = false;
-    vc::LineSource source = m_contourLayer->lineSource(
+    vc::LineSource source = layer->lineSource(
             [placement](double x, double y) {
                 const visivo::regions::Vec2 p = placement->toCube(x, y);
                 return std::array<double, 2>{ p[0], p[1] };

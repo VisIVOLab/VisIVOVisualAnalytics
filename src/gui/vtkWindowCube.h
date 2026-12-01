@@ -2,6 +2,7 @@
 #define vtkWindowCube_H
 
 #include "ContourLayer.h"
+#include "ContourSets.h"
 #include "RemoteSessionRecovery.h"
 #include "WcsAxisTicks.h"
 #include "BackendClient.h"
@@ -126,6 +127,7 @@ class QVBoxLayout;
 class QCheckBox;
 class QComboBox;
 class ContourSettingsPanel;
+class ContourToolBlock;
 class QDoubleSpinBox;
 class QJsonObject;
 class QJsonArray;
@@ -956,7 +958,6 @@ private:
     bool m_show3dRendering{ true };
     QPointer<QWidget> m_layerRowCuttingPlane;
     QPointer<QWidget> m_layerRowCuttingPlaneOpacity;   ///< indented, follows the checkbox
-    QPointer<QWidget> m_layerRowContours;
     QPointer<QWidget> m_layerRow3dWcsAxes;
     QPointer<QStackedWidget> m_displayStack;
     QPointer<QLabel> m_displayNoControls;   ///< page 2: a view with no colour map of its own here
@@ -3448,25 +3449,69 @@ protected:
     ExactProbe exactSliceProbeValue(vtkImageData *image);
     void fetchExactProbeValue();
 
-    // Contours of the 2-D slice (also the simulation slices): a ContourLayer on
-    // the slice pipeline, styled by the same panel as the image viewer's
-    // contours (issue #519). The panel sits in frameContours, which the
-    // Parameters tab mounts while the tool is on.
+    // Contours of the 2-D slice (also the simulation slices) and of the 2-D maps in
+    // the panes (issues #519, #681): ContourLayers, styled by the same
+    // ContourSettingsPanel as the image viewer's, in the same ContourToolBlock
+    // ("Contours of" box + panel). Show Contours is a Tools entry; the block is
+    // mounted in the Inspector's Parameters tab while it is on.
     int level;
+    /// The slice's own set: always built on the slice pipeline, drawn once started.
     std::unique_ptr<ContourLayer> m_contourLayer;
-    QPointer<ContourSettingsPanel> m_contourPanel;
-    /// Make the layer on the slice pipeline and the panel (vtkWindowCube_Contours.cpp).
+    bool m_sliceContoursStarted{ false };
+    QPointer<QAction> m_actContours;
+    QPointer<ContourToolBlock> m_contourBlock;
+    QPointer<ContourSettingsPanel> m_contourPanel;   ///< m_contourBlock's panel
+    /// The set of one 2-D map: drawn on the pane that shows it and, when the map
+    /// is on the slice's own pixel grid, on the slice as well (the same settings).
+    struct ProductContourSet {
+        QString productId;
+        std::shared_ptr<ContourLayer> layer;        ///< on the pane
+        std::shared_ptr<ContourLayer> sliceLayer;   ///< on the slice, or null
+        vtkSmartPointer<vtkImageData> data;         ///< what the layers draw
+        QString note;                               ///< why the levels are what they are
+    };
+    QVector<ProductContourSet> m_productContours;
+    /// The sets that Show Contours hid when it was turned off ("" is the slice's),
+    /// to show again when it is turned on.
+    QStringList m_contourSetsHiddenByTool;
+    /// Make the slice's layer on the slice pipeline (vtkWindowCube_Contours.cpp).
     void setupContours(vtkRenderer *renderer);
-    /// A change in the panel: apply it to the layer and say why nothing is drawn.
+    /// Make the Tools entry and the Parameters block.
+    void setupContourTool();
+    /// Show Contours turned on or off.
+    void setContoursToolOn(bool on);
+    const visivo::contours::Target *editedContourTarget() const;
+    ContourLayer *editedContourLayer();
+    ProductContourSet *productContourSet(const QString &productId);
+    vtkImageData *contourDataOf(const ContourLayer *layer) const;
+    /// A change in the panel: apply it to the edited set and say why nothing is drawn.
     void onContourPanelChanged();
-    /// Put the slice's noise (1.4826 x MAD of its pixels) in the sigma field.
+    /// Put the noise (1.4826 x MAD of the pixels) of the edited set in the sigma field.
     void estimateContourNoise();
-    /// Save the slice's contours as a ds9 file or a table of vertices.
+    /// Save the contours of the edited set as a ds9 file or a table of vertices.
     void exportContours();
-    /// Tell the layer the world size of a cube pixel and its size on the sky,
-    /// which the smoothing is converted with.
+    /// Tell the slice's layer the world size of a cube pixel and its size on the
+    /// sky, which the smoothing is converted with.
     void applyContourPixelScale();
-    void updateContoursVisibility();
+    /// Start (or show again) the contours of the slice / of a map, with the usual levels.
+    void startSliceContours();
+    void startProductContours(const QString &productId);
+    /// What the "Contours of" box lists and where it stands; @p standOnSlice or
+    /// @p standOnProduct move it.
+    void refreshContourTargets(bool standOnSlice = false,
+                               const QString &standOnProduct = QString());
+    void showEditedContourSet();
+    void setEditedContoursShown(bool on);
+    void deleteEditedContourSet();
+    /// Put every map's set on the pane that shows it (or take it off when none
+    /// does), follow a map whose pixels were replaced, and keep the copies on the
+    /// slice for the maps on its grid.
+    void syncProductContours();
+    /// The visible pane that shows map @p productId, or -1.
+    int contourPaneSlot(const QString &productId) const;
+    /// The map of the active pane, when it is one a set can be started from.
+    QString activeContourProduct() const;
+    void renderContourViews(const QString &productId = QString());
     /// Point the contour levels at the data once the backend reports the cube's
     /// real range. Until this runs the levels are the 0..1 placeholder set in the
     /// constructor, which for any real radio cube lies entirely outside the data

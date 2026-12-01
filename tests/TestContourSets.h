@@ -1,6 +1,7 @@
 #pragma once
 // TestContourSets.h
-// QTest class for the "Contours of" box of the image window (issue #578): which
+// QTest class for the "Contours of" box of the image and cube windows (issues #578,
+// #681): which
 // layers and files it lists, which set a layer has, which sets go when a layer is
 // removed, and where the box stands after it was rebuilt. Header-only logic; no
 // window, no VTK.
@@ -24,4 +25,13 @@ private slots:
     void theBoxStaysOnWhatItStoodOn();
     void theBoxFallsBackToTheSelectedLayer();
     void rowsMovingKeepTheSetsWithTheirLayers();
+
+    // The cube window (#681): the slice and the maps its panes show.
+    void cubeListsTheSliceThenEveryMap();
+    void cubeSliceIsListedOnlyWhenShownOrStarted();
+    void cubeMapWithoutASetIsStillListed();
+    void cubeSetsAreFoundByProductId();
+    void cubeHiddenAndOffScreenSetsSayso();
+    void cubeRemovedMapTakesItsSetOnly();
+    void cubeBoxStaysOnItsSourceThenOnThePreferredMap();
 };

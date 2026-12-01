@@ -11,6 +11,7 @@
 #include "CatalogueTableModel.h"
 #include "ContourExport.h"
 #include "ContourSettingsPanel.h"
+#include "ContourToolBlock.h"
 #include "ColorMaps.h"
 #include "CatalogueOverlayUtils.h"
 #include "DiagnosticsWindow.h"
@@ -152,8 +153,7 @@ ContourLayer *vtkWindowImage::ownContourLayer()
 
 const vc::Target *vtkWindowImage::editedContourTarget() const
 {
-    const int at = m_contourTarget ? m_contourTarget->currentIndex() : -1;
-    return at >= 0 && at < m_contourTargets.size() ? &m_contourTargets.at(at) : nullptr;
+    return m_contourBlock ? m_contourBlock->current() : nullptr;
 }
 
 ContourLayer *vtkWindowImage::editedContourLayer()
@@ -230,7 +230,7 @@ void vtkWindowImage::onContourPanelChanged()
         return;
     // Typing before the pipeline exists is not an error: build it, then apply.
     const vc::Target *picked = editedContourTarget();
-    if (m_contourPipelineDirty && m_contoursVisible && m_contourTarget
+    if (m_contourPipelineDirty && m_contoursVisible && m_contourBlock
         && (!picked || picked->master))
         setupContourPipeline();
     ContourLayer *layer = editedContourLayer();
@@ -432,7 +432,7 @@ QVector<vc::SetInfo> vtkWindowImage::contourSetInfos() const
 void vtkWindowImage::refreshContourTargets(bool standOnImage)
 {
     dropStaleContourSets();
-    if (!m_contourTarget)
+    if (!m_contourBlock)
         return;
     const bool hadTarget = editedContourTarget() != nullptr;
     const vc::Target before = hadTarget ? *editedContourTarget() : vc::Target{};
@@ -449,27 +449,17 @@ void vtkWindowImage::refreshContourTargets(bool standOnImage)
         }
         selectedRow = ui->listLayer ? ui->listLayer->currentIndex().row() : -1;
     }
-    m_contourTargets = vc::contourTargets(
+    const auto targets = vc::contourTargets(
             infos, contourSetInfos(), m_contourLayer && m_contourLayer->hasInput(),
             m_contoursVisible);
-    int show = vc::targetToShow(m_contourTargets,
-                                hadTarget ? vc::targetOfKey(m_contourTargets, before.key) : -1,
+    int show = vc::targetToShow(targets, hadTarget ? vc::targetOfKey(targets, before.key) : -1,
                                 selectedRow);
     if (standOnImage) {
-        for (int i = 0; i < m_contourTargets.size(); ++i)
-            if (m_contourTargets.at(i).master)
+        for (int i = 0; i < targets.size(); ++i)
+            if (targets.at(i).master)
                 show = i;
     }
-    {
-        const QSignalBlocker b(m_contourTarget);
-        m_contourTarget->clear();
-        for (const auto &t : std::as_const(m_contourTargets))
-            m_contourTarget->addItem(t.label);
-        m_contourTarget->setCurrentIndex(show);
-    }
-    // Nothing to choose from with one image and no other set.
-    if (m_contourTargetRow)
-        m_contourTargetRow->setVisible(m_contourTargets.size() > 1);
+    m_contourBlock->setTargets(targets, show);
     // The panel is redone only when what it shows may have changed: a layer
     // renamed or toggled must not wipe what is being typed.
     const vc::Target *now = editedContourTarget();
@@ -477,10 +467,8 @@ void vtkWindowImage::refreshContourTargets(bool standOnImage)
             && now->setIndex == before.setIndex;
     if (!same)
         showEditedContourSet();
-    else if (m_contourShowCheck) {
-        const QSignalBlocker b(m_contourShowCheck);
-        m_contourShowCheck->setChecked(now->visible);
-    }
+    else
+        m_contourBlock->setShown(now->visible);
 }
 
 void vtkWindowImage::showEditedContourSet()
@@ -494,35 +482,32 @@ void vtkWindowImage::showEditedContourSet()
         layer = m_contourLayer.get();   // not made here: the image may have no contours yet
     }
     const bool editable = !t || t->master || layer;
-    if (m_contourPanel) {
-        m_contourPanel->setEnabled(editable);
+    if (m_contourBlock) {
         if (layer) {
-            m_contourPanel->setSettings(layer->settings());
-            m_contourPanel->setProblem(noteOfContourLayer(layer));
+            m_contourBlock->showSettings(layer->settings(), noteOfContourLayer(layer), editable);
         } else {
             // Nothing made yet (or deleted): the settings of the set that was
             // shown before must not be taken over by this one.
-            m_contourPanel->setSettings(vc::Settings{});
-            m_contourPanel->setProblem(editable ? QString()
-                                                : u"No contours from this layer yet: tick Show "
-                                                  u"contours to draw them."_s);
+            m_contourBlock->showSettings(
+                    vc::Settings{},
+                    editable ? QString()
+                             : u"No contours from this layer yet: tick Show contours to draw "
+                               u"them."_s,
+                    editable);
         }
+        m_contourBlock->setShown(t ? t->visible : m_contoursVisible);
+        m_contourBlock->setDeletable(t && t->hasSet);
     }
-    if (m_contourShowCheck) {
-        const QSignalBlocker b(m_contourShowCheck);
-        m_contourShowCheck->setChecked(t ? t->visible : m_contoursVisible);
-    }
-    if (m_contourDeleteSet)
-        m_contourDeleteSet->setEnabled(t && t->hasSet);
 }
 
 void vtkWindowImage::followLayerForContours()
 {
-    if (!m_contourTarget || !ui->listLayer)
+    if (!m_contourBlock || !ui->listLayer)
         return;
-    const int at = vc::targetOfLayerRow(m_contourTargets, ui->listLayer->currentIndex().row());
-    if (at >= 0 && at != m_contourTarget->currentIndex())
-        m_contourTarget->setCurrentIndex(at);   // the box's own signal shows its settings
+    const int at = vc::targetOfLayerRow(m_contourBlock->targets(),
+                                        ui->listLayer->currentIndex().row());
+    if (at >= 0 && at != m_contourBlock->currentIndex())
+        m_contourBlock->setCurrentIndex(at);   // the box's own signal shows its settings
 }
 
 void vtkWindowImage::setEditedContoursShown(bool on)
@@ -705,10 +690,10 @@ void vtkWindowImage::applyExternalContours(const QString &label,
     // Show the new set's settings, and the panel itself: the file was loaded to
     // be styled.
     refreshContourTargets();
-    if (m_contourTarget) {
-        const int at = vc::targetOfKey(m_contourTargets, layer.get());
+    if (m_contourBlock) {
+        const int at = vc::targetOfKey(m_contourBlock->targets(), layer.get());
         if (at >= 0)
-            m_contourTarget->setCurrentIndex(at);   // shows its settings
+            m_contourBlock->setCurrentIndex(at);   // shows its settings
         if (m_contourPanel)
             m_contourPanel->setProblem(problem);
     }
@@ -754,10 +739,10 @@ void vtkWindowImage::addLayerContours(int row)
     m_externalContourLayers.append(set);
     refreshContourTargets();
     // It was started from the box: stay on it, with the starting levels shown.
-    if (m_contourTarget) {
-        const int at = vc::targetOfKey(m_contourTargets, actor);
+    if (m_contourBlock) {
+        const int at = vc::targetOfKey(m_contourBlock->targets(), actor);
         if (at >= 0)
-            m_contourTarget->setCurrentIndex(at);
+            m_contourBlock->setCurrentIndex(at);
         showEditedContourSet();
         if (m_contourPanel)
             m_contourPanel->setProblem(problem);
@@ -772,35 +757,37 @@ void vtkWindowImage::addLayerContours(int row)
 void vtkWindowImage::overlayExternalContourData(const QString &label, vtkImageData *data)
 {
     if (!data || data->GetNumberOfPoints() == 0) return;
-    auto *ren = rendererOf(ui->vtk->renderWindow());
-    if (!ren) return;
 
     double range[2];
     data->GetScalarRange(range);
     if (range[1] <= range[0]) return;
 
-    // Eight levels between a tenth and nine tenths of the range, in green: the
-    // cube's current slice, which is on its own grid and so is not aligned.
+    // The cube's current slice, which is on its own grid and so is not aligned
+    // with this image. It starts from the usual levels (sigma of its own pixels
+    // or logarithmic), like any other set, and is edited in the same panel.
     vc::Settings s;
-    s.levelMode = vc::LevelMode::Count;
-    s.count = 8;
-    s.lower = range[0] + (range[1] - range[0]) * 0.1;
-    s.upper = range[0] + (range[1] - range[0]) * 0.9;
-    s.colourMode = vc::ColourMode::Single;
-    s.colour = u"#33ff66"_s;
-    auto layer = std::make_shared<ContourLayer>();
-    layer->attach(ren);
-    layer->setInputData(data);
-    layer->setPixelScale(1.0, contourArcsecPerPixel());
-    layer->setSettings(s);
-    layer->setVisible(true);
+    QString note, problem;
+    auto layer = makePlacedContourLayer(data, nullptr, &s, &note, &problem);
+    if (!layer)
+        return;
 
     ExternalContourLayer set;
     set.label = label;
     set.layer = layer;
     set.data = data;
+    set.note = note;
     m_externalContourLayers.append(set);
     refreshContourTargets();
+    // Its levels are here to be edited: stand on it, in the Parameters tab.
+    if (m_contourBlock) {
+        const int at = vc::targetOfKey(m_contourBlock->targets(), layer.get());
+        if (at >= 0)
+            m_contourBlock->setCurrentIndex(at);
+        if (m_contourPanel)
+            m_contourPanel->setProblem(problem);
+    }
+    if (m_contourSettingsBlock)
+        claimToolSettings(u"Contours"_s, m_contourSettingsBlock);
     statusBar()->showMessage(
             QStringLiteral("Contour overlay from cube: %1").arg(label), 3000);
     ui->vtk->renderWindow()->Render();
