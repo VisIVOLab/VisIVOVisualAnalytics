@@ -116,6 +116,9 @@ void NoiseController::startEstimation()
     blockPtr->hide();   // the window mounts it
     m_regionBlock = blockPtr;
     NoiseRegionBlock &dlg = *blockPtr;
+    // A run started before the tool was switched off may still be going: the
+    // new block must not offer an Estimate that runEstimate() would refuse.
+    blockPtr->setBusy(m_busy);
 
     // Live preview overlays (amber rectangle on the 2D slice + amber semi-
     // transparent box inside the 3D volume): connect the block's
@@ -244,10 +247,9 @@ void NoiseController::runEstimate(NoiseRegionBlock *block)
     const QString backendToken = m_backendToken;
 
     QPointer<NoiseController> self(this);
-    QPointer<NoiseRegionBlock> runBlock(block);
     auto *watcher = new QFutureWatcher<CubeNoiseEstimateResult>();
     QObject::connect(watcher, &QFutureWatcher<CubeNoiseEstimateResult>::finished,
-                     watcher, [self, watcher, datasetId, sessionId, runBlock]() {
+                     watcher, [self, watcher, datasetId, sessionId]() {
         const auto result = watcher->result();
         watcher->deleteLater();
 
@@ -257,11 +259,10 @@ void NoiseController::runEstimate(NoiseRegionBlock *block)
 
         self->m_busy = false;
         visivo::closeToolProgressSheet(self->m_progressSheet);
-        // Only the block this run belongs to. The user can switch the tool off
-        // mid-run and on again: m_regionBlock would then be a DIFFERENT block,
-        // possibly running its own estimate, and un-busying it here would re-arm
-        // its Estimate button under it.
-        if (self->m_regionBlock && self->m_regionBlock == runBlock)
+        // The block on screen NOW, not the one the run started from: the user can
+        // switch the tool off mid-run and on again, and the original is gone.
+        // Only one run exists at a time (m_busy), so the current block is free.
+        if (self->m_regionBlock)
             self->m_regionBlock->setBusy(false);
 
         if (!result.valid) {
