@@ -174,9 +174,12 @@ struct OpacityRamp
     bool reversed{ false };
 };
 
-/// The range the ramp runs over when Min and Max are not typed: the 1st to the
+/// The range the ramp runs over when Min and Max are not typed: the median to the
 /// 99.9th percentile of the field's voxels (\a sample, which is reordered), not
-/// the extremes. The colour map's own range is a plane's in the slice and the
+/// the extremes. Starting at the median leaves the commonest half of the voxels
+/// transparent, so an added field shows its structures over the other field
+/// instead of a near-solid block (a field whose bulk sits high in its range, such
+/// as a pressure, was nearly opaque everywhere from the 1st percentile). The colour map's own range is a plane's in the slice and the
 /// box's in 3-D, so a ramp taken from either differs between the views (a Log
 /// ramp over the box's ten decades is opaque nearly everywhere, over one
 /// plane's few per cent it is not); this one is a property of the field, the
@@ -184,7 +187,7 @@ struct OpacityRamp
 inline std::array<double, 2> autoRampRange(std::vector<float> &sample,
                                            const std::array<double, 2> &dataRange)
 {
-    const double lo = quantile(sample, 0.01);
+    const double lo = quantile(sample, 0.5);
     const double hi = quantile(sample, 0.999);
     if (!std::isfinite(lo) || !std::isfinite(hi) || !(hi > lo))
         return dataRange;

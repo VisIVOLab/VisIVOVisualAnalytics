@@ -499,15 +499,16 @@ void TestFieldOverlay::rampNodesCutAtAThreshold()
 
 void TestFieldOverlay::autoRampRangeIsTheFieldsRobustRange()
 {
-    // 1..1001 and a hot voxel: the range is the 1st to the 99.9th percentile,
-    // not the extremes, so one outlier does not stretch the ramp.
+    // 1..1001 and a hot voxel: the range is the median to the 99.9th percentile,
+    // not the extremes, so one outlier does not stretch the ramp and the
+    // commonest half of the voxels stays transparent.
     std::vector<float> sample;
     for (int i = 0; i <= 1000; ++i)
         sample.push_back(1.0f + static_cast<float>(i));
     sample.push_back(1e9f);
     sample.push_back(std::nanf(""));
     const auto r = autoRampRange(sample, { 1.0, 1e9 });
-    QVERIFY(r[0] >= 10.0 && r[0] <= 14.0);
+    QVERIFY(r[0] >= 495.0 && r[0] <= 505.0);
     QVERIFY(r[1] >= 990.0 && r[1] <= 1002.0);
     // A field with one value, or no valid voxel, keeps the data's range.
     std::vector<float> flat(50, 3.0f);
@@ -517,7 +518,7 @@ void TestFieldOverlay::autoRampRangeIsTheFieldsRobustRange()
     // One range for both views: the slice's pixel ramp and the box's nodes read
     // the same bounds, so the same value gets the same opacity in each.
     const OpacityRamp lin = rampOf(LutScale::Mode::Linear);
-    const float value = 500.0f;
+    const float value = 750.0f;   // inside the ramp, so the comparison is not 0 against 0
     const Px px = rampedPixel(kWhite, value, lin, r[0], r[1]);
     const auto nodes = rampNodes(lin, r[0], r[1], std::nullopt, r[0]);
     const double inBox = nodes.front().second

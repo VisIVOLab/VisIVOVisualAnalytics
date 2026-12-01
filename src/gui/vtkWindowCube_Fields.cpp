@@ -175,7 +175,8 @@ void paintFieldBar(VolumeColorbar *bar, const std::function<void(double, double 
 }
 
 /// The range of \a f's opacity ramp, the same in the slice and the box: the
-/// typed Min and Max, else the field's own range over the volume (autoRampRange),
+/// typed Min and Max, else the field's own range over the volume (autoRampRange:
+/// its median to its 99.9th percentile),
 /// else \a fallbackLo..\a fallbackHi while the volume has not been read.
 std::array<double, 2> rampBounds(const SimField &f, double fallbackLo, double fallbackHi)
 {

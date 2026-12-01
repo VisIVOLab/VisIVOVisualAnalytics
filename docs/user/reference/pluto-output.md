@@ -95,8 +95,9 @@ at the top, times the field's *Opacity*. The shape box picks the ramp (*Linear*,
 it round (opaque at the bottom, clear at the top). The ramp is a choice of its
 own, apart from the colour stretch, and it opens *Linear*: over several decades
 a *Log* ramp makes the 3-D box nearly opaque. The range is the *Min* and *Max*
-you typed; where you did not, it is the 1st to the 99.9th percentile of the
-field's voxels, the same in the slice and in the box (the colour map keeps
+you typed; where you did not, it runs from the median to the 99.9th percentile
+of the field's voxels, so the commonest half of the voxels stays transparent and
+the field's structures show over the other field. It is the same in the slice and in the box (the colour map keeps
 its own range, a plane's in the slice). Two layered fields then blend
 smoothly where the upper one fades towards the bottom of its range, with no
 edge. The same ramp is the field's opacity function in the 3-D box, so the
