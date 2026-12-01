@@ -167,6 +167,12 @@ settings, box and colour bar.
   physical kpc. The header also gives the comoving pixel size, the redshift,
   h, a, the line of sight and the slab's depth. Other tables have no stated
   units, so their maps are relative.
+- *Save Maps…*: the projected maps of the panes of a comparison (surface
+  density, mass-weighted temperature and entropy for
+  [Object maps](gadget-snapshots.md#maps-of-one-object-density-temperature-entropy)),
+  rendered by the backend on this view's camera and depth, in physical units:
+  one FITS per map and one PNG of the row with colour bars in their units, the
+  redshift and a scale bar. It needs the style *Projected map*.
 - *Movie…*: the camera turns about the view, passes through keyframes, flies to
   the picked object or stays (see [Movies of a simulation](#movies-of-a-simulation)),
   with the still's exposure so frames do not flicker. The frames are rendered on the

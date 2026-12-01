@@ -7,13 +7,19 @@
 // window (the pane layout rules themselves are in PaneLayoutModel.h).
 
 #include "PaneLayoutModel.h"
+#include "SubfindTargetFraming.h"
 
 #include <array>
+#include <cmath>
+#include <optional>
 
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QSet>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 
@@ -70,16 +76,23 @@ inline int nextQuantity(const QList<QuantityChoice> &choices, const QSet<QString
     return -1;
 }
 
+/// Which trio of quantities a preset opens in its three panes: the "Compare quantities" one
+/// (#598), or the maps of one object (#393), the same view in projected maps of the gas's
+/// surface density and its mass-weighted temperature and entropy.
+enum class PresetKind { Quantities, ObjectMaps };
+
 /// The "Compare quantities" preset (#598): density, temperature and sound speed of a gas
-/// component in three panes. Each quantity is found among the "colour by" choices by any of
-/// its usual names; the preset is available only when all three are there.
+/// component in three panes; with PresetKind::ObjectMaps (#393), density, temperature and
+/// entropy. Each quantity is found among the "colour by" choices by any of its usual names;
+/// the preset is available only when all three are there.
 struct ComparePreset
 {
+    PresetKind kind{ PresetKind::Quantities };
     /// The item of each quantity in the choices, in pane order (density, temperature,
-    /// sound speed); -1 for one the table does not have.
+    /// sound speed or entropy); -1 for one the table does not have.
     std::array<int, 3> items{ -1, -1, -1 };
 
-    static QStringList quantityNames(int quantity)
+    static QStringList quantityNames(int quantity, PresetKind kind = PresetKind::Quantities)
     {
         switch (quantity) {
         case 0:
@@ -87,14 +100,17 @@ struct ComparePreset
         case 1:
             return { QStringLiteral("temperature"), QStringLiteral("temp") };
         default:
-            return { QStringLiteral("sound_speed") };
+            return kind == PresetKind::ObjectMaps ? QStringList{ QStringLiteral("entropy") }
+                                                  : QStringList{ QStringLiteral("sound_speed") };
         }
     }
-    static QString quantityLabel(int quantity)
+    static QString quantityLabel(int quantity, PresetKind kind = PresetKind::Quantities)
     {
         return quantity == 0 ? QStringLiteral("density")
                              : quantity == 1 ? QStringLiteral("temperature")
-                                             : QStringLiteral("sound_speed");
+                                             : kind == PresetKind::ObjectMaps
+                                                     ? QStringLiteral("entropy")
+                                                     : QStringLiteral("sound_speed");
     }
     bool available() const { return items[0] >= 0 && items[1] >= 0 && items[2] >= 0; }
     /// The quantities the table lacks, named as the user knows them.
@@ -103,7 +119,7 @@ struct ComparePreset
         QStringList out;
         for (int i = 0; i < 3; ++i)
             if (items[i] < 0)
-                out << quantityLabel(i);
+                out << quantityLabel(i, kind);
         return out;
     }
     /// Why the action is grey (empty when it is available).
@@ -112,18 +128,20 @@ struct ComparePreset
         if (available())
             return {};
         return QStringLiteral("This table has no %1 column: the preset needs density, "
-                              "temperature and sound_speed (a Gadget gas component with its "
+                              "temperature and %2 (a Gadget gas component with its "
                               "internal energy has all three).")
-                .arg(missing().join(QStringLiteral(", ")));
+                .arg(missing().join(QStringLiteral(", ")), quantityLabel(2, kind));
     }
 };
 
 /// Finds the preset's three quantities among a window's "colour by" choices.
-inline ComparePreset comparePreset(const QList<QuantityChoice> &choices)
+inline ComparePreset comparePreset(const QList<QuantityChoice> &choices,
+                                   PresetKind kind = PresetKind::Quantities)
 {
     ComparePreset preset;
+    preset.kind = kind;
     for (int q = 0; q < 3; ++q) {
-        for (const QString &wanted : ComparePreset::quantityNames(q)) {
+        for (const QString &wanted : ComparePreset::quantityNames(q, kind)) {
             for (int i = 0; i < choices.size() && preset.items[q] < 0; ++i)
                 if (choices.at(i).key.startsWith(QStringLiteral("raw:"))
                     && choices.at(i).name.compare(wanted, Qt::CaseInsensitive) == 0)
@@ -133,6 +151,201 @@ inline ComparePreset comparePreset(const QList<QuantityChoice> &choices)
         }
     }
     return preset;
+}
+
+// -- The maps of one object (#393) ---------------------------------------------------------
+
+/// What a map shows of its quantity: a density is a surface density, the mass per area; any
+/// other quantity is the mean along each line of sight weighted by the particles' mass (the
+/// mass-weighted temperature or entropy). Summing a temperature would mean nothing.
+enum class MapKind { SurfaceDensity, WeightedMean };
+
+inline MapKind mapKindFor(const QString &column)
+{
+    for (const QString &name : ComparePreset::quantityNames(0))
+        if (column.compare(name, Qt::CaseInsensitive) == 0)
+            return MapKind::SurfaceDensity;
+    return MapKind::WeightedMean;
+}
+
+/// The maps of @p columns in the backend's terms (routers/particle_maps.py, ParticleMapSpec).
+inline QJsonArray mapSpecs(const QStringList &columns)
+{
+    QJsonArray out;
+    for (const QString &column : columns) {
+        if (mapKindFor(column) == MapKind::SurfaceDensity)
+            out.append(QJsonObject{ { QStringLiteral("kind"), QStringLiteral("surface_density") } });
+        else
+            out.append(QJsonObject{ { QStringLiteral("kind"), QStringLiteral("weighted_mean") },
+                                    { QStringLiteral("field"), column } });
+    }
+    return out;
+}
+
+/// The depth a map integrates along the line of sight, centred on the focal plane: a cube
+/// about the object, as deep as the map is wide. 0 (everything) for a view with no size.
+inline double defaultMapDepth(double parallelScale)
+{
+    return parallelScale > 0.0 && std::isfinite(parallelScale) ? 2.0 * parallelScale : 0.0;
+}
+
+/// The physical box the maps of an object cover when its catalogue states no radius (a legacy
+/// FoF group lists only a centre of mass): a cube of this side in physical kpc, editable.
+inline constexpr double kDefaultObjectBoxKpc = 1000.0;
+/// How far from a catalogue's centre of mass the deepest potential is looked for, physical kpc:
+/// a lopsided or merging cluster has its core further than the box.
+inline constexpr double kObjectCentreSearchKpc = 2000.0;
+
+/// Physical kpc per unit of the table's positions, from a component's metadata ("physical" of
+/// "x": a Gadget snapshot states it, comoving and h removed); 0 when the table does not say,
+/// and then no length can be given in kpc.
+inline double kpcPerUnit(const QJsonObject &component)
+{
+    const QJsonObject x = component.value(QStringLiteral("physical")).toObject()
+                                  .value(QStringLiteral("x")).toObject();
+    const double factor = x.value(QStringLiteral("factor")).toDouble(0.0);
+    return x.value(QStringLiteral("unit")).toString() == QLatin1String("kpc") && factor > 0.0
+                    && std::isfinite(factor)
+            ? factor
+            : 0.0;
+}
+
+/// How the object is framed: the half-height of the picture in the table's units (0: what the
+/// view showed), and a sentence that says it for the figure and the FITS headers.
+struct ObjectFrame
+{
+    double halfHeight{ 0.0 };
+    double boxKpc{ 0.0 };   ///< the side in physical kpc; 0 when the table states no lengths
+    QString text;           ///< how the size was chosen, without the number
+};
+
+/// The frame of an object: its catalogue @p radius (R_200, R_500, the half-mass radius...) with
+/// the margin a double-click frames it with when the catalogue has one; otherwise a box of
+/// @p boxKpc physical kpc across (the legacy FoF group has no radius, and the whole group is
+/// tens of Mpc across); else, for a table that states no lengths, what the view showed.
+/// @p kpcPerUnit as kpcPerUnit(); @p radiusField names the radius column in the sentence.
+inline ObjectFrame objectFrame(double radius, const QString &radiusField, double kpcPerUnit,
+                               double boxKpc)
+{
+    ObjectFrame frame;
+    const bool known = kpcPerUnit > 0.0 && std::isfinite(kpcPerUnit);
+    if (radius > 0.0 && std::isfinite(radius)) {
+        const QString field = radiusField.isEmpty() ? QStringLiteral("radius") : radiusField;
+        frame.halfHeight = radius * visivo::framing::kRadiusMargin;
+        frame.boxKpc = known ? 2.0 * frame.halfHeight * kpcPerUnit : 0.0;
+        frame.text = QStringLiteral("the object's %1 with a margin").arg(field);
+    } else if (known && boxKpc > 0.0 && std::isfinite(boxKpc)) {
+        frame.halfHeight = 0.5 * boxKpc / kpcPerUnit;
+        frame.boxKpc = boxKpc;
+        frame.text = QStringLiteral("a physical box, the catalogue has no radius for this object");
+    } else {
+        frame.text = QStringLiteral("the size the view had, the table states no physical lengths");
+    }
+    return frame;
+}
+
+/// The question to the backend: where is the deepest potential within the search radius of the
+/// catalogue's centre of mass @p around (a dataset's table, the same units as the positions).
+/// Empty when the table gives no length in kpc to search by.
+inline QJsonObject objectCentreRequest(const QString &datasetId,
+                                       const std::array<double, 3> &around, double kpcPerUnit)
+{
+    if (datasetId.isEmpty() || !(kpcPerUnit > 0.0) || !std::isfinite(kpcPerUnit))
+        return {};
+    return { { QStringLiteral("dataset_id"), datasetId },
+             { QStringLiteral("around"), QJsonArray{ around[0], around[1], around[2] } },
+             { QStringLiteral("radius"), kObjectCentreSearchKpc / kpcPerUnit } };
+}
+
+/// The centre the backend found, or nothing when it found none (no potential column, no
+/// particle there) or the answer is not three finite numbers.
+inline std::optional<std::array<double, 3>> objectCentreFrom(const QJsonObject &reply)
+{
+    const QJsonArray centre = reply.value(QStringLiteral("centre")).toArray();
+    if (centre.size() != 3)
+        return std::nullopt;
+    std::array<double, 3> out{};
+    for (int i = 0; i < 3; ++i) {
+        if (!centre.at(i).isDouble() || !std::isfinite(centre.at(i).toDouble()))
+            return std::nullopt;
+        out[static_cast<std::size_t>(i)] = centre.at(i).toDouble();
+    }
+    return out;
+}
+
+/// The camera the object's maps share: @p view looking at @p target (or at what it already
+/// looks at) along the direction it looks from, without perspective, the half-height of the
+/// picture @p halfHeight (see objectFrame), or, with none, what the view showed at its focal
+/// plane. A projected map is drawn that way whatever the view's projection.
+inline visivo::framing::Camera objectMapCamera(visivo::framing::Camera view,
+                                               const std::optional<std::array<double, 3>> &target,
+                                               double halfHeight)
+{
+    std::array<double, 3> back{ view.position[0] - view.focal[0], view.position[1] - view.focal[1],
+                                view.position[2] - view.focal[2] };
+    double distance = std::sqrt(back[0] * back[0] + back[1] * back[1] + back[2] * back[2]);
+    if (!(distance > 0.0) || !std::isfinite(distance)) {
+        back = { 0.0, 0.0, 1.0 };   // no direction to keep: from the front
+        distance = 1.0;
+    }
+    for (double &c : back)
+        c /= distance;
+    const double shown = view.parallel
+            ? view.parallelScale
+            : distance * std::tan(view.viewAngle * 0.5 * 3.14159265358979323846 / 180.0);
+    const bool framed = halfHeight > 0.0 && std::isfinite(halfHeight);
+    const std::array<double, 3> focal = target ? *target : view.focal;
+    visivo::framing::Camera out = view;
+    out.focal = focal;
+    for (std::size_t i = 0; i < 3; ++i)
+        out.position[i] = focal[i] + back[i] * distance;
+    out.parallel = true;
+    out.parallelScale = framed ? halfHeight : shown;
+    return out;
+}
+
+/// The request of the object's maps: a pane's render request @p base (the rows, filters,
+/// sizes and weights the pane shows, its slab as the depth; @p depth fills it when the pane
+/// has none), the @p columns of the group's panes as maps, the shared @p camera and the size
+/// of every map. @p label names the object and snapshot, @p framing how it was framed, for the
+/// figure and the FITS headers. The dataset stays the pane's (@p base): the whole component
+/// the backend reads from its files, never the rows a window holds.
+inline QJsonObject objectMapsRequest(QJsonObject base, const QStringList &columns,
+                                     const QJsonObject &camera, const QString &label,
+                                     double depth, const QSize &size,
+                                     const QString &framing = QString())
+{
+    // The backend sets each map's mode and colouring itself, and the maps use every row.
+    for (const char *key : { "mode", "colour_by", "tone", "cameras", "colour_values", "local_frame",
+                             "max_particles" })
+        base.remove(QLatin1String(key));
+    if (!base.contains(QStringLiteral("slab")) && depth > 0.0)
+        base.insert(QStringLiteral("slab"), depth);
+    // The weight of every map is the particles' mass as it is: a log or a power chosen for
+    // the 3-D light would make a "mass-weighted" mean weighted by something else.
+    base.insert(QStringLiteral("intensity_log10"), false);
+    base.insert(QStringLiteral("intensity_power"), 1.0);
+    base.insert(QStringLiteral("maps"), mapSpecs(columns));
+    base.insert(QStringLiteral("label"), label);
+    base.insert(QStringLiteral("framing"), framing);
+    base.insert(QStringLiteral("cameras"), QJsonArray{ camera });
+    base.insert(QStringLiteral("width"), size.width());
+    base.insert(QStringLiteral("height"), size.height());
+    return base;
+}
+
+/// Where the maps are saved, without a suffix: the figure's path as the dialog returned it with
+/// any ".png" taken off (a dialog that adds the suffix to a name that already has it returns
+/// "object_maps.png.png"); each map's FITS follows it: <base>_map_1_<quantity>.fits.
+inline QString mapsFileBase(const QString &path)
+{
+    const QFileInfo info(path);
+    QString name = info.completeBaseName();
+    while (name.endsWith(QLatin1String(".png"), Qt::CaseInsensitive))
+        name.chop(4);
+    if (name.isEmpty())
+        name = QStringLiteral("object_maps");
+    return info.absoluteDir().filePath(name);
 }
 
 /// Whether a grid in layout @p count with the @p taken slots has room for @p wanted more

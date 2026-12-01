@@ -534,6 +534,64 @@ open are reused (the first three, in slot order) before new ones are added. It
 is grey, with the missing column named in its tooltip, when the table has no
 `sound_speed` (it needs `U`) or no density or temperature column.
 
+### Maps of one object: density, temperature, entropy
+
+*Tools ▸ Object Maps: Density, Temperature, Entropy* (or **Object maps** in the
+toolbar above the panes) opens the same three linked panes as projected maps of
+the gas: the surface density, and the mass-weighted temperature and entropy.
+Panes already open are reused. It needs `rho`, `temperature` and `entropy`
+(the entropy needs `U`, and `NE` when the file has it; otherwise the fully
+ionised value is used, as the column states).
+
+- **The object.** Select a SubFind group or subhalo of the same snapshot (in
+  its catalogue window) before running it, and the maps are centred on it.
+  Without one, they are centred on what the view showed and as wide as it
+  showed.
+- **How wide.** A SubFind object is framed by its own radius (R200, R500 or the
+  half-mass radius, with a margin), as a double-click frames it. A legacy FoF
+  group (`group_tab`) lists no radius, and the group as a whole is tens of Mpc
+  across, so the maps cover a physical box instead: **1000 kpc** across by
+  default, the *box* field next to **Object maps** in the toolbar (physical
+  kpc, read the next time you run it). Its centre is not the group's centre of
+  mass, which a lopsided or merging cluster has far from its core: it is the
+  deepest gas potential within 2000 kpc of it (a few seconds on tens of
+  millions of particles; if the table has no `potential` column the
+  catalogue's centre is used and the status line says so). The status line, the
+  figure and the FITS headers state the box and how the centre was found.
+- **One region.** The three panes share the camera, the depth (a cube as deep
+  as the map is wide; change it in the ray-traced card's *Slab*, and *Match
+  rendering* keeps the three equal) and the image
+  size. The views look along the direction the view had, without
+  perspective. The particles are sized by their smoothing length (`hsml`) and
+  weighted by their mass, so each pane is an SPH reconstruction.
+- **What each map is.** A density is a sum (mass per area); a temperature or
+  an entropy is the mean along each line of sight, weighted by the mass.
+  Averaging, not summing, is what a quantity of this kind needs. Colour map
+  and range stay each pane's own.
+- **Colour bars.** The temperature and entropy panes show their physical range
+  in K and keV cm²; the density pane shows its column in relative units. The
+  saved maps are in physical units.
+- **Save Maps…** (the ray-traced card's *Output* section) renders the maps of
+  the group's panes on the camera and depth shown and saves one FITS per map
+  and a figure of the row. Size is the shorter side of the *Size* chosen,
+  square. The maps always use **every particle of the component**, read by the
+  backend from the snapshot's files, whatever sample the window draws; the
+  figure's footer and the FITS headers (`NPART`, `NTABLE`) give the count. The
+  particles are sized by `hsml` when the table has it, so the maps are an SPH
+  reconstruction. The FITS files have a linear kpc grid, `BUNIT`, the redshift,
+  h, a, the depth, the box (`BOXKPC`), the framing, the weight, the kernel and
+  the smoothing source; the figure has a
+  colour bar in physical units for each map, `z` in the title and a scale bar
+  in kpc. The files are named after the figure you choose:
+  `object_maps.png`, `object_maps_map_1_surface_density.fits`,
+  `object_maps_map_2_temperature.fits`, and so on.
+
+An SPH map depends on the kernel, the smoothing-length definition and the
+weight. A map from another code that uses a different kernel, an
+emission-weighted temperature or an entropy computed from the projected
+temperature and density will differ for that reason; the FITS header states
+what was used.
+
 - **Linked** (on by default; the toolbar button for every pane, the button in a
   pane's header for that pane): the panes share camera, selection, filters,
   shape, size, render budget and ray-traced light. Quantity, colour map, range

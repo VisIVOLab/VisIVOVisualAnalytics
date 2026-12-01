@@ -1,6 +1,7 @@
 #include "RaytraceOutput.h"
 
 #include "ParticleLightReport.h"
+#include "ParticlePaneState.h"
 #include "RenderExportPlan.h"
 
 #include "BackendLocality.h"
@@ -22,6 +23,7 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QFileInfo>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -51,6 +53,8 @@
 #include <algorithm>
 #include <utility>
 #include <cmath>
+#include <functional>
+#include <memory>
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -179,6 +183,13 @@ RaytraceOutput::RaytraceOutput(Source source, QWidget *parent)
     m_saveLightButton = new QPushButton(u"Save Light…"_s);
     m_saveLightButton->setToolTip(u"The still's light before the tone curve, a floating-point "
                                   u"FITS, to grade it elsewhere"_s);
+    m_saveMapsButton = new QPushButton(u"Save Maps…"_s);
+    m_saveMapsButton->setToolTip(
+            u"The projected maps of the panes (surface density, mass-weighted temperature and "
+            u"entropy for Object maps) rendered by the backend on this view's camera and depth, "
+            u"in physical units: one FITS per map and one figure of the row with colour bars, "
+            u"redshift and scale bar. It replaces the still on show (Render Still again for "
+            u"Save Image or Save Light)"_s);
     m_cancelButton = new QPushButton(u"Cancel"_s);
     m_progress = new QProgressBar;
     m_progress->setRange(0, 1000);
@@ -188,6 +199,7 @@ RaytraceOutput::RaytraceOutput(Source source, QWidget *parent)
     connect(m_movieButton, &QPushButton::clicked, this, &RaytraceOutput::renderMovie);
     connect(m_saveImageButton, &QPushButton::clicked, this, &RaytraceOutput::saveImage);
     connect(m_saveLightButton, &QPushButton::clicked, this, &RaytraceOutput::saveLight);
+    connect(m_saveMapsButton, &QPushButton::clicked, this, &RaytraceOutput::saveMaps);
     connect(m_cancelButton, &QPushButton::clicked, this, &RaytraceOutput::cancel);
 
     auto *form = new QFormLayout;
@@ -200,10 +212,11 @@ RaytraceOutput::RaytraceOutput(Source source, QWidget *parent)
     buttons->addWidget(m_movieButton, 0, 1);
     buttons->addWidget(m_saveImageButton, 1, 0);
     buttons->addWidget(m_saveLightButton, 1, 1);
+    buttons->addWidget(m_saveMapsButton, 2, 0, 1, 2);
     // A camera path needs a source for the cameras it passes through: the view as
     // it is when the button is pressed.
     if (m_source.simulation)
-        buttons->addWidget(m_keyframeButton, 2, 0, 1, 2);
+        buttons->addWidget(m_keyframeButton, 3, 0, 1, 2);
     else
         m_keyframeButton->hide();
     auto *busy = new QHBoxLayout;
@@ -481,6 +494,7 @@ void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
     forgetTask();
     m_autoExposure = keepExposure;
     m_taskIsMovie = movie;
+    m_taskIsMaps = false;
     m_cameras = cameras;
     m_overlay = m_source.overlay ? m_source.overlay() : visivo::RaytraceOverlay();
     m_overlay.stamp = m_stamp;
@@ -505,11 +519,17 @@ void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
     if (m_source.tone)
         req.insert(u"tone"_s, m_source.tone(movie ? (keepExposure > 0.0 ? keepExposure : view)
                                                   : 0.0));
-    setStage(Stage::Rendering,
-             movie ? u"%1: rendering %2 frames of %3 × %4…"_s.arg(m_source.label)
-                             .arg(cameras.size()).arg(px.width()).arg(px.height())
-                   : u"%1: rendering %2 × %3…"_s.arg(m_source.label).arg(px.width())
-                             .arg(px.height()));
+    startTask(m_source.taskPath, req,
+              movie ? u"%1: rendering %2 frames of %3 × %4…"_s.arg(m_source.label)
+                              .arg(cameras.size()).arg(px.width()).arg(px.height())
+                    : u"%1: rendering %2 × %3…"_s.arg(m_source.label).arg(px.width())
+                              .arg(px.height()));
+}
+
+void RaytraceOutput::startTask(const QString &taskPath, const QJsonObject &req,
+                               const QString &stageText)
+{
+    setStage(Stage::Rendering, stageText);
     // Created on a worker, not on this thread's manager: a create still
     // answering when the application quits is waited for by the quit drain,
     // and its task cancelled (RenderTaskHandle.h, #149). The handle deletes a
@@ -549,7 +569,7 @@ void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
         m_pollTimer->start();
     });
     watcher->setFuture(QtConcurrent::run(
-            [task = m_task, taskGeneration = m_taskGeneration, path = m_source.taskPath, req]() {
+            [task = m_task, taskGeneration = m_taskGeneration, path = taskPath, req]() {
                 return task->create(taskGeneration, path, req);
             }));
 }
@@ -585,6 +605,10 @@ void RaytraceOutput::poll()
 
 void RaytraceOutput::finished(const QJsonObject &result)
 {
+    if (m_taskIsMaps) {
+        fetchMaps(result);
+        return;
+    }
     // A volume's render counts its voxels, a table's its particles.
     const bool volume = result.contains(u"voxels"_s);
     // Several components (#394) report each layer's particles, not one total.
@@ -772,6 +796,99 @@ void RaytraceOutput::saveLight()
     });
 }
 
+void RaytraceOutput::saveMaps()
+{
+    const QStringList columns = m_source.mapColumns ? m_source.mapColumns() : QStringList();
+    if (columns.isEmpty()) {
+        emit message(u"Save Maps: this view draws no projected map. Use Object maps (Tools), "
+                     u"or set the ray-traced style to Projected map."_s);
+        return;
+    }
+    const QJsonObject camera = m_source.camera ? m_source.camera() : QJsonObject();
+    if (camera.isEmpty()) {
+        emit message(u"Save Maps: the view has no camera yet."_s);
+        return;
+    }
+    const QString path = QFileDialog::getSaveFileName(
+            this, u"Save Maps"_s, QDir::home().filePath(u"object_maps.png"_s),
+            u"Figure (*.png)"_s);
+    if (path.isEmpty())
+        return;
+    // The figure's name, without its suffix, starts each map's: object_maps_<file>.fits.
+    m_mapsBase = visivo::particlepanes::mapsFileBase(path);
+    // Square maps of the region the view's height shows, as many pixels as the size chosen
+    // has in its shorter side (the backend draws up to 4096).
+    const QSize chosen = imageSize();
+    const int side = std::clamp(std::min(chosen.width(), chosen.height()), 16, 4096);
+    const QSize px(side, side);
+    const QJsonObject req = visivo::particlepanes::objectMapsRequest(
+            m_source.request ? m_source.request() : QJsonObject(), columns, camera,
+            m_source.mapLabel ? m_source.mapLabel() : QString(),
+            0.0, px, m_source.mapFraming ? m_source.mapFraming() : QString());
+    forgetTask();
+    m_taskIsMovie = false;
+    m_taskIsMaps = true;
+    startTask(u"/v1/tasks/particle_maps"_s, req,
+              u"Maps: rendering %1 maps of %2 × %3…"_s.arg(columns.size()).arg(px.width())
+                      .arg(px.height()));
+}
+
+void RaytraceOutput::fetchMaps(const QJsonObject &result)
+{
+    // The figure and each map's FITS, one after the other, beside the path chosen.
+    QStringList names{ result.value(u"figure"_s).toString() };
+    for (const QJsonValue &map : result.value(u"maps"_s).toArray())
+        names << map.toObject().value(u"file"_s).toString();
+    names.removeAll(QString());
+    setStage(Stage::Downloading, u"Maps: fetching %1 files…"_s.arg(names.size()));
+    auto saved = std::make_shared<QStringList>();
+    auto next = std::make_shared<std::function<void(int)>>();
+    // The step holds itself weakly (a reply keeps it alive meanwhile): a strong hold would
+    // be a cycle that outlives the save.
+    *next = [this, names, saved, weak = std::weak_ptr<std::function<void(int)>>(next),
+             generation = m_generation](int index) {
+        const auto self = weak.lock();
+        if (!self)
+            return;
+        if (generation != m_generation)
+            return;   // cancelled, or another task asked for
+        if (index >= names.size()) {
+            const QString where = QFileInfo(m_mapsBase).absolutePath();
+            forgetTask();   // the backend's copy is no longer needed
+            setStage(Stage::Idle, u"Saved %1 files in %2"_s.arg(saved->size()).arg(
+                                          QDir::toNativeSeparators(where)));
+            return;
+        }
+        const QString name = names.at(index);
+        // The figure keeps the name chosen; a map's file follows it.
+        const QString target = name.endsWith(u".png"_s)
+                ? m_mapsBase + u".png"_s
+                : m_mapsBase + u"_"_s + name;
+        QNetworkReply *reply = send(
+                u"GET"_s, u"/v1/particle_render/%1/maps/%2"_s.arg(m_taskId, name));
+        connect(reply, &QNetworkReply::finished, this,
+                [this, reply, target, saved, self, index, generation]() {
+            reply->deleteLater();
+            if (generation != m_generation)
+                return;
+            if (reply->error() != QNetworkReply::NoError) {
+                setStage(Stage::Idle, u"Maps: %1 could not be fetched: %2"_s.arg(target,
+                                                                                  errorOf(reply)));
+                return;
+            }
+            QFile file(target);
+            const QByteArray data = reply->readAll();
+            if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size()) {
+                setStage(Stage::Idle, u"Maps: could not write %1."_s.arg(target));
+                return;
+            }
+            saved->append(target);
+            (*self)(index + 1);
+        });
+    };
+    (*next)(0);
+}
+
 void RaytraceOutput::cancel()
 {
     m_pollTimer->stop();
@@ -780,7 +897,7 @@ void RaytraceOutput::cancel()
     if (m_encoder)   // encoding: its frames are about to go
         m_encoder->cancel();
     // Deleting the render stops it on the backend (before or after it began).
-    const bool movie = m_taskIsMovie;
+    const bool movie = m_taskIsMovie || m_taskIsMaps;
     m_saveWhenReady = false;
     setStage(Stage::Idle, u"%1 render cancelled."_s.arg(m_source.label));
     if (movie || m_still.isNull())
@@ -813,7 +930,9 @@ void RaytraceOutput::setStage(Stage stage, const QString &text)
     m_movieButton->setEnabled(idle);
     m_resolution->setEnabled(idle);
     m_saveImageButton->setEnabled(idle && !m_still.isNull());
-    m_saveLightButton->setEnabled(idle && !m_taskId.isEmpty() && !m_taskIsMovie);
+    m_saveLightButton->setEnabled(idle && !m_taskId.isEmpty() && !m_taskIsMovie
+                                  && !m_taskIsMaps);
+    m_saveMapsButton->setEnabled(idle);
     // A render that ended without a still (cancelled, failed) saves nothing.
     if (idle && m_still.isNull())
         m_saveWhenReady = false;
