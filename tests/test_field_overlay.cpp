@@ -54,6 +54,35 @@ void TestFieldOverlay::aSignedOrNarrowFieldStaysLinear()
     QVERIFY(!prefersLog(1.0, std::nan("")));
 }
 
+void TestFieldOverlay::everyStretchOfTheWindowIsOfferedToAnAddedField()
+{
+    // The combo lists LutScale's modes in order: its index is the mode.
+    QCOMPARE(scaleFromIndex(0), LutScale::Mode::Linear);
+    QCOMPARE(scaleFromIndex(1), LutScale::Mode::Log);
+    QCOMPARE(scaleFromIndex(2), LutScale::Mode::Sqrt);
+    QCOMPARE(scaleFromIndex(3), LutScale::Mode::Square);
+    QCOMPARE(scaleFromIndex(4), LutScale::Mode::Power);
+    for (int i = 0; i <= static_cast<int>(LutScale::Mode::Power); ++i)
+        QCOMPARE(static_cast<int>(scaleFromIndex(i)), i);
+    // A stray index (no selection is -1) leaves the field linear.
+    QCOMPARE(scaleFromIndex(-1), LutScale::Mode::Linear);
+    QCOMPARE(scaleFromIndex(99), LutScale::Mode::Linear);
+}
+
+void TestFieldOverlay::onlyThePowerStretchTakesAnExponent()
+{
+    QVERIFY(usesGamma(LutScale::Mode::Power));
+    for (auto m : { LutScale::Mode::Linear, LutScale::Mode::Log, LutScale::Mode::Sqrt,
+                    LutScale::Mode::Square })
+        QVERIFY(!usesGamma(m));
+    // The exponents the stretches resample the colours with.
+    QCOMPARE(LutScale::exponent(LutScale::Mode::Sqrt, 3.0), 0.5);
+    QCOMPARE(LutScale::exponent(LutScale::Mode::Square, 3.0), 2.0);
+    QCOMPARE(LutScale::exponent(LutScale::Mode::Power, 3.0), 3.0);
+    QVERIFY(LutScale::isResampled(LutScale::Mode::Sqrt));
+    QVERIFY(!LutScale::isResampled(LutScale::Mode::Log));
+}
+
 void TestFieldOverlay::quantileIgnoresBlanksAndClamps()
 {
     std::vector<float> v{ 5, NAN, 1, 3, INFINITY, 2, 4 };

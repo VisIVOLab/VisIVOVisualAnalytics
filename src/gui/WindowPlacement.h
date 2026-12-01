@@ -72,6 +72,27 @@ inline void pullBackInside(QWidget *win, const QRect &available)
     });
 }
 
+/// Put a dialog that is about to be shown at its own size inside the screen it opens on,
+/// centred over the window it was asked from. The size is cut to the screen's room and its
+/// minimum size lowered to it, so the buttons at the foot are never under the dock.
+inline void placeDialogInScreen(QWidget *dialog)
+{
+    if (!dialog)
+        return;
+    QScreen *screen = dialog->parentWidget() ? dialog->parentWidget()->screen() : nullptr;
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    const QRect available = screen ? screen->availableGeometry() : QRect();
+    const QRect around = dialog->parentWidget() ? dialog->parentWidget()->frameGeometry() : QRect();
+    if (!available.isEmpty()) {
+        const QSize need = dialog->minimumSize().expandedTo(dialog->minimumSizeHint());
+        const QSize room = windowgeom::minimumOn(need, available.adjusted(0, windowgeom::kDialogTitleBar, 0, 0));
+        if (room != need)
+            dialog->setMinimumSize(room);
+    }
+    dialog->setGeometry(windowgeom::dialogRect(dialog->size(), available, around));
+}
+
 /// Show @p win maximised on @p screen, its normal geometry on that screen, and
 /// pulled back inside it if the system leaves it partly outside.
 inline void showMaximisedOn(QWidget *win, QScreen *screen)

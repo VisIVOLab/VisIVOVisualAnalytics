@@ -143,10 +143,16 @@ from a sample, so Min and Max may lie inside the true range.
   levels editor. Give a count between two values, *Linear* or *Log* spaced (log
   suits a simulation's density over many decades; it needs both values above
   zero), or type the levels (`0.01, 0.1, 1`); at most 8. Each level has its
-  own colour (by default the colour map's at that value) and opacity (by
-  default 30 % for the lowest level, the outermost shell of an emission peak,
-  rising to 100 % for the highest, the innermost), so the nested shells read
-  through each other (depth peeling). *Apply* draws them without closing the
+  own colour (by default the colour map's at that value) and opacity. The
+  *Opacity* row picks how the opacities run from the lowest level to the
+  highest: *Increasing* (the default: 30 % for the lowest level, the outermost
+  shell of an emission peak, rising to 100 % for the highest, the innermost),
+  *Decreasing* (for a density or pressure shell that should fade towards the
+  inside) or *Constant*, between the two values *from* and *to* (editable;
+  a constant ramp uses *to*). An opacity you typed in the table is kept when
+  only the ramp changes; the others follow it. The nested shells read through
+  each other (depth peeling). The table's columns and rows size themselves to
+  the level values and the spin boxes. *Apply* draws them without closing the
   editor; changing only colours or opacities needs no new extraction. A legend
   at the right edge lists each level highest first with its value and
   opacity. With levels in use the threshold no longer moves the surfaces (it

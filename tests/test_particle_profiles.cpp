@@ -5,6 +5,7 @@
 
 #include "app/BackendClient.h"
 #include "app/BackendTaskFollow.h"
+#include "app/ObjectProperties.h"
 #include "app/ParticleProfiles.h"
 #include "app/ParticleSmooth.h"
 #include "app/SnapshotCrop.h"
@@ -1740,6 +1741,295 @@ void TestParticleProfiles::theGasOfACatalogueIsToldByWhereItsFilesLie()
     b.insert(u"box_size"_s, 25.0);
     QCOMPARE(profiles::snapshotHeadersAgree(a, b), Id::No);
     QCOMPARE(profiles::snapshotHeadersAgree(a, QJsonObject()), Id::Unknown);
+}
+
+// ── Per-object properties (issue #596) ──────────────────────────────────────
+
+namespace {
+
+QJsonObject objectPropertiesAnswer()
+{
+    const QJsonValue none;   // null: an object with no black hole has no mass, not 0
+    return QJsonObject{
+        { u"valid"_s, true }, { u"error"_s, QString() }, { u"rows"_s, 3 },
+        { u"table"_s,
+          QJsonObject{ { u"index"_s, QJsonArray{ 5, 2, 9 } },
+                       { u"group"_s, QJsonArray{ 1, 0, 3 } },
+                       { u"stellar_mass_msun"_s, QJsonArray{ 1.0e10, 4.0e11, 2.0e9 } },
+                       { u"bh_mass_msun"_s, QJsonArray{ 1.0e7, 5.0e8, none } },
+                       { u"sfr_msun_yr"_s, QJsonArray{ 1.5, 0.0, none } } } },
+        { u"units"_s, QJsonObject{ { u"stellar_mass_msun"_s, u"Msun"_s },
+                                   { u"sfr_msun_yr"_s, u"Msun/yr"_s } } },
+        { u"descriptions"_s, QJsonObject{ { u"bh_mass_msun"_s, u"the black hole's mass"_s } } },
+        { u"warnings"_s, QJsonArray{ u"no gas"_s } },
+        { u"exports"_s, QJsonArray{ QJsonObject{ { u"format"_s, u"fits"_s },
+                                                 { u"workspace_filename"_s, u"op.fits"_s },
+                                                 { u"size"_s, 120 } } } } };
+}
+
+}   // namespace
+
+void TestParticleProfiles::objectPropertiesRunAsATaskAndTheAnswerIsParsed()
+{
+    MockBackend backend([](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/tasks/object_properties")
+            return { 200, kCreated };
+        if (r.method == "GET" && r.path == "/v1/tasks/t1")
+            return { 200, taskStatus(u"completed"_s, 1.0, objectPropertiesAnswer()) };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    visivo::objprops::Request req;
+    req.catalogueDatasetId = u"cat1"_s;
+    req.starDatasetId = u"stars1"_s;
+    req.bhDatasetId = u"bh1"_s;
+    req.exportFormats = { u"csv"_s, u"fits"_s };
+    req.exportBasename = u"snap148"_s;
+    visivo::BackendTaskControl control;
+    const QString url = backend.url();
+    const visivo::objprops::Result r = follow<visivo::objprops::Result>([url, req, &control]() {
+        return BackendClient(url).objectPropertiesFollowingTask(req, &control);
+    });
+    QVERIFY2(r.valid, qPrintable(r.error));
+    const QJsonObject body = backend.bodyOf("/v1/tasks/object_properties");
+    QCOMPARE(body.value(u"catalogue_dataset_id"_s).toString(), u"cat1"_s);
+    QCOMPARE(body.value(u"star_dataset_id"_s).toString(), u"stars1"_s);
+    QVERIFY(!body.contains(u"gas_dataset_id"_s));   // a table not given is not read
+    QCOMPARE(body.value(u"export_formats"_s).toArray(), (QJsonArray{ u"csv"_s, u"fits"_s }));
+
+    QCOMPARE(r.rows, qint64(3));
+    // The null of an object with no black hole stays unknown, not zero.
+    QVERIFY(std::isnan(r.column(u"bh_mass_msun"_s)[2]));
+    QCOMPARE(r.column(u"bh_mass_msun"_s)[1], 5.0e8);
+    QCOMPARE(r.units.value(u"stellar_mass_msun"_s), u"Msun"_s);
+    QCOMPARE(r.warnings, QStringList{ u"no gas"_s });
+    QVERIFY(r.exportOf(u"fits"_s).has_value());
+    QVERIFY(!r.exportOf(u"csv"_s).has_value());
+}
+
+void TestParticleProfiles::theObjectTableMapsToTheCatalogueRowsAndBack()
+{
+    const visivo::objprops::Result r = visivo::objprops::parse(objectPropertiesAnswer());
+    QVERIFY(r.valid);
+    // The table is in the backend's order; the row of the catalogue is what the window frames.
+    QCOMPARE(r.indexAt(0), qint64(5));
+    QCOMPARE(r.indexAt(2), qint64(9));
+    QCOMPARE(r.indexAt(3), qint64(-1));
+    QCOMPARE(r.indexAt(-1), qint64(-1));
+    QCOMPARE(r.rowOf(2), 1);
+    QCOMPARE(r.rowOf(9), 2);
+    // An object the run does not list (a satellite with "centrals only"): not in the table.
+    QCOMPARE(r.rowOf(4), -1);
+    // Columns come in the table's order, the preferred ones first.
+    QCOMPARE(r.columns.first(), u"index"_s);
+    QVERIFY(r.columns.indexOf(u"stellar_mass_msun"_s) < r.columns.indexOf(u"sfr_msun_yr"_s));
+}
+
+void TestParticleProfiles::anObjectAnswerWithColumnsOfDifferentLengthsIsRefused()
+{
+    QJsonObject answer = objectPropertiesAnswer();
+    QJsonObject table = answer.value(u"table"_s).toObject();
+    table.insert(u"bh_mass_msun"_s, QJsonArray{ 1.0e7 });
+    answer.insert(u"table"_s, table);
+    const visivo::objprops::Result r = visivo::objprops::parse(answer);
+    QVERIFY(!r.valid);
+    QVERIFY(r.error.contains(u"bh_mass_msun"_s));
+}
+
+void TestParticleProfiles::theObjectRequestHasTheDefinitionsInItsBody()
+{
+    namespace op = visivo::objprops;
+    op::Request req;
+    req.catalogueDatasetId = u"c"_s;
+    req.starDatasetId = u"s"_s;
+    req.apertureUnit = u"half_mass_radius"_s;
+    req.aperture = 2.0;
+    req.centre = u"potential_minimum"_s;
+    req.centreSearchKpc = 150.0;
+    req.mostMassive = 100;
+    req.minStellarMassMsun = 1.0e9;
+    req.minStarParticles = 100;
+    req.centralsOnly = true;
+    QJsonObject b = op::body(req);
+    QCOMPARE(b.value(u"membership"_s).toString(), u"aperture"_s);
+    QCOMPARE(b.value(u"aperture"_s).toDouble(), 2.0);
+    QCOMPARE(b.value(u"aperture_unit"_s).toString(), u"half_mass_radius"_s);
+    QCOMPARE(b.value(u"centre"_s).toString(), u"potential_minimum"_s);
+    QCOMPARE(b.value(u"centre_search_kpc"_s).toDouble(), 150.0);
+    QCOMPARE(b.value(u"most_massive"_s).toInt(), 100);
+    QCOMPARE(b.value(u"bh_rule"_s).toString(), u"most_massive"_s);
+    QVERIFY(b.value(u"centrals_only"_s).toBool());
+    QVERIFY(!b.contains(u"export_formats"_s));
+    // The catalogue's own masses have no aperture; the default search radius is the backend's.
+    req.membership = u"catalogue"_s;
+    req.centre = u"catalogue"_s;
+    req.centreSearchKpc = std::numeric_limits<double>::quiet_NaN();
+    b = op::body(req);
+    QVERIFY(!b.contains(u"aperture"_s));
+    QVERIFY(!b.contains(u"centre_search_kpc"_s));
+}
+
+void TestParticleProfiles::theObjectDefaultsFollowTheCatalogueAndTheSnapshot()
+{
+    namespace op = visivo::objprops;
+    // The legacy FoF centre is a centre of mass: with a potential, the potential minimum.
+    op::Facts legacy;
+    legacy.legacyFof = true;
+    legacy.subhalo = false;
+    legacy.starPotential = true;
+    const op::CentreDefault c = op::defaultCentre(legacy);
+    QCOMPARE(c.centre, u"potential_minimum"_s);
+    QVERIFY(c.why.contains(u"centre of mass"_s));
+    legacy.starPotential = false;
+    QCOMPARE(op::defaultCentre(legacy).centre, u"catalogue"_s);
+    // A SubFind catalogue's own centre is already the potential minimum.
+    op::Facts subfind;
+    subfind.starPotential = true;
+    QCOMPARE(op::defaultCentre(subfind).centre, u"catalogue"_s);
+    QVERIFY(op::defaultRequest(subfind).centralsOnly);
+    QVERIFY(!op::defaultRequest(legacy).centralsOnly);   // a group is its own central
+
+    // The facts are read from the catalogue's name and the snapshot's description.
+    QVERIFY(op::isLegacyFofPath(u"/data/snap_148/group/group_tab_148.0"_s));
+    QVERIFY(op::isLegacyFofPath(u"/data/group/group_tab_148.0::gadget-type=0"_s));
+    QVERIFY(!op::isLegacyFofPath(u"/data/fof_subhalo_tab_010.0.hdf5"_s));
+    const QJsonObject snapshot{
+        { u"blocks"_s, QJsonObject{ { u"POT"_s, QJsonObject{ { u"types"_s, QJsonArray{ 0, 4 } } } },
+                                    { u"SFR"_s, QJsonObject{ { u"types"_s, QJsonArray{ 0 } } } } } },
+        { u"npart_total"_s, QJsonArray{ 10, 0, 0, 0, 5, 0 } } };
+    const op::Facts f = op::factsOf(u"/x/group_tab_148.0"_s, u"group"_s, snapshot);
+    QVERIFY(f.legacyFof);
+    QVERIFY(!f.subhalo);
+    QVERIFY(f.starPotential);
+    QVERIFY(f.gasSfr);
+    QVERIFY(!f.blackHoles);   // no type-5 particles in this snapshot
+}
+
+void TestParticleProfiles::anObjectRequestIsRefusedBeforeItGoesOut()
+{
+    namespace op = visivo::objprops;
+    op::Facts facts;
+    facts.starPotential = true;
+    op::Request req = op::defaultRequest(facts);
+    QVERIFY(op::refusal(req, facts, true, true, true).isEmpty());
+    // No particle table to read for a definition that needs them.
+    QVERIFY(!op::refusal(req, facts, false, false, false).isEmpty());
+    // The catalogue's own masses are the one definition that reads none.
+    op::Request own = req;
+    own.membership = u"catalogue"_s;
+    own.bhRule = u"sum"_s;
+    own.centralsOnly = false;
+    QVERIFY(op::refusal(own, facts, false, false, false).isEmpty());
+    own.bhRule = u"most_massive"_s;
+    QVERIFY(op::refusal(own, facts, false, false, false).contains(u"sum"_s));
+    // A half-mass aperture and a centre search are measured from the stars.
+    op::Request halfMass = req;
+    halfMass.apertureUnit = u"half_mass_radius"_s;
+    QVERIFY(!op::refusal(halfMass, facts, false, true, true).isEmpty());
+    op::Request centre = req;
+    centre.centre = u"stellar_centre"_s;
+    QVERIFY(!op::refusal(centre, facts, false, true, true).isEmpty());
+    // No potential on the stars: no potential minimum.
+    facts.starPotential = false;
+    centre.centre = u"potential_minimum"_s;
+    QVERIFY(op::refusal(centre, facts, true, true, true).contains(u"potential"_s));
+    // The legacy catalogue has no offsets to read members from.
+    op::Facts legacy;
+    legacy.legacyFof = true;
+    legacy.subhalo = false;
+    op::Request members = op::defaultRequest(legacy);
+    members.membership = u"members"_s;
+    QVERIFY(op::refusal(members, legacy, true, true, true).contains(u"legacy"_s));
+    // A group is its own central.
+    op::Request centrals = op::defaultRequest(legacy);
+    centrals.centralsOnly = true;
+    QVERIFY(op::refusal(centrals, legacy, true, true, true).contains(u"Centrals"_s));
+}
+
+void TestParticleProfiles::theObservedRelationsAreDrawnAsPublished()
+{
+    namespace op = visivo::objprops;
+    const op::Relation *kh = op::relationById(u"kh13"_s);
+    const op::Relation *mm = op::relationById(u"mm13"_s);
+    QVERIFY(kh && mm);
+    // Kormendy & Ho 2013 Eq. 10: 0.49e9 Msun at 1e11 Msun, slope 1.16, scatter 0.29 dex.
+    QVERIFY(std::abs(kh->mbh(1.0e11) / 0.49e9 - 1.0) < 1.0e-12);
+    QCOMPARE(kh->scatterDex, 0.29);
+    QVERIFY(std::abs(kh->mbh(1.0e12) / kh->mbh(1.0e11) - std::pow(10.0, 1.16)) < 1.0e-6);
+    // McConnell & Ma 2013: log M_BH = 8.46 + 1.05 log (M / 1e11), scatter 0.34 dex.
+    QVERIFY(std::abs(mm->log10Mbh(1.0e11) - 8.46) < 1.0e-12);
+    QVERIFY(std::abs(mm->log10Mbh(1.0e12) - 9.51) < 1.0e-12);
+    QCOMPARE(mm->scatterDex, 0.34);
+    QVERIFY(!kh->reference.isEmpty() && !mm->reference.isEmpty());
+
+    // The curve is spaced in the logarithm and its band is the scatter, up and down.
+    const op::Curve c = op::relationCurve(*mm, 1.0e9, 1.0e12, 4);
+    QCOMPARE(c.x.size(), 4);
+    QVERIFY(std::abs(c.x[1] / 1.0e10 - 1.0) < 1.0e-9);
+    QVERIFY(std::abs(std::log10(c.high[2] / c.y[2]) - 0.34) < 1.0e-12);
+    QVERIFY(std::abs(std::log10(c.y[2] / c.low[2]) - 0.34) < 1.0e-12);
+    QVERIFY(op::relationCurve(*mm, 0.0, 1.0e12).x.isEmpty());   // no logarithm of zero
+    QVERIFY(op::relationCurve(*mm, 1.0e12, 1.0e9).x.isEmpty());
+
+    // They are relations of the stellar mass and a black-hole mass, in Msun.
+    QVERIFY(op::relationApplies(u"stellar_mass_msun"_s, u"bh_mass_msun"_s));
+    QVERIFY(!op::relationApplies(u"gas_mass_msun"_s, u"bh_mass_msun"_s));
+    QVERIFY(!op::relationApplies(u"bh_mass_msun"_s, u"stellar_mass_msun"_s));
+}
+
+void TestParticleProfiles::theObjectScatterDropsWhatCannotBeDrawn()
+{
+    namespace op = visivo::objprops;
+    const op::Result r = op::parse(objectPropertiesAnswer());
+    const QVector<int> all = op::rowsPassing(r, op::RowFilter{});
+    QCOMPARE(all.size(), 3);
+    // The third object has no black hole: it is counted, not plotted as zero.
+    const op::Points p = op::plotPoints(r, u"stellar_mass_msun"_s, u"bh_mass_msun"_s, true, true,
+                                        all);
+    QCOMPARE(p.row, (QVector<int>{ 0, 1 }));
+    QCOMPARE(p.dropped, qint64(1));
+    // A zero on a log axis cannot be drawn either (the second object's SFR).
+    const op::Points sfr = op::plotPoints(r, u"stellar_mass_msun"_s, u"sfr_msun_yr"_s, true, true,
+                                          all);
+    QCOMPARE(sfr.row, (QVector<int>{ 0 }));
+    const op::Points linear = op::plotPoints(r, u"stellar_mass_msun"_s, u"sfr_msun_yr"_s, true,
+                                             false, all);
+    QCOMPARE(linear.row, (QVector<int>{ 0, 1 }));
+    // The preset is M★ against M_BH; without them, the first two plottable columns.
+    const auto axes = op::presetAxes(r);
+    QVERIFY(axes.has_value());
+    QCOMPARE(axes->first, u"stellar_mass_msun"_s);
+    QCOMPARE(axes->second, u"bh_mass_msun"_s);
+    op::Result bare;
+    bare.columns = { u"index"_s, u"x"_s, u"y"_s };
+    bare.table.insert(u"index"_s, { 0.0 });
+    bare.table.insert(u"x"_s, { 0.0 });
+    bare.table.insert(u"y"_s, { 0.0 });
+    QCOMPARE(op::presetAxes(bare)->first, u"x"_s);
+    bare.columns = { u"index"_s, u"x"_s };
+    QVERIFY(!op::presetAxes(bare).has_value());
+}
+
+void TestParticleProfiles::theObjectRowFilterAndTheClickPickTheirRows()
+{
+    namespace op = visivo::objprops;
+    const op::Result r = op::parse(objectPropertiesAnswer());
+    op::RowFilter f;
+    f.column = u"stellar_mass_msun"_s;
+    f.min = 1.0e10;
+    QCOMPARE(op::rowsPassing(r, f), (QVector<int>{ 0, 1 }));
+    f.column = u"bh_mass_msun"_s;
+    f.min = 0.0;
+    // An object with no black hole cannot meet a limit on the black-hole mass.
+    QCOMPARE(op::rowsPassing(r, f), (QVector<int>{ 0, 1 }));
+    f.column = u"nonexistent"_s;
+    QVERIFY(op::rowsPassing(r, f).isEmpty());
+
+    // The nearest point within the tolerance, none when the click is in empty space.
+    const QVector<double> xs{ 10.0, 50.0, 52.0 }, ys{ 10.0, 50.0, 50.0 };
+    QCOMPARE(op::nearestPoint(xs, ys, 51.5, 50.0, 6.0), 2);
+    QCOMPARE(op::nearestPoint(xs, ys, 12.0, 11.0, 6.0), 0);
+    QCOMPARE(op::nearestPoint(xs, ys, 100.0, 100.0, 6.0), -1);
 }
 
 void TestParticleProfiles::theDensityIsPhysicalOnlyWithARadiusInKpc()

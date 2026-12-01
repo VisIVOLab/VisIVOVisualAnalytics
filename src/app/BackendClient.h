@@ -7,6 +7,7 @@
 #include "PlutoCartesianView.h"
 #include "PlutoCompanions.h"
 #include "FilePreview.h"
+#include "ObjectProperties.h"
 #include "ParticleProfiles.h"
 #include "ParticleSmooth.h"
 #include "SnapshotCrop.h"
@@ -2869,6 +2870,12 @@ public:
     visivo::profiles::StarFormationResult starFormationFollowingTask(
             const visivo::profiles::StarFormationRequest &req,
             visivo::BackendTaskControl *control) const;
+    /** Stellar, gas and black-hole mass, instantaneous SFR and counts of every
+     *  object of a SubFind/FoF catalogue (issue #596), through
+     *  /v1/tasks/object_properties. The catalogue and the particle tables are
+     *  open datasets of this client's session. Blocks: call it on a worker. */
+    visivo::objprops::Result objectPropertiesFollowingTask(
+            const visivo::objprops::Request &req, visivo::BackendTaskControl *control) const;
     /** The particles of a region or SubFind object of a Gadget snapshot, written
      *  by the backend as a Gadget HDF5 file in its Workspace Exports
      *  (issue #601), through /v1/tasks/snapshot_crop, followed to its end like
@@ -3181,7 +3188,11 @@ public:
     BackendIsosurfaceResult requestIsosurfaceLevels(const QString &datasetId,
                                                     const QVector<double> &levels) const;
     /// The answer of /v1/products/isosurface, decoded (a network-free seam).
-    static BackendIsosurfaceResult parseIsosurfaceResultObject(const QJsonObject &object);
+    /// The backend names its levels in the file's values; `valueScale` (the
+    /// request's divisor, displayValueScale) brings them back to the values the
+    /// viewer asked in, so the legend can tell which surface is which level.
+    static BackendIsosurfaceResult parseIsosurfaceResultObject(const QJsonObject &object,
+                                                               double valueScale = 1.0);
     BackendMomentResult requestMoment(const QString &datasetId, int order, int channelStart,
                                       int channelEnd, bool maskEnabled,
                                       double thresholdValue, bool thresholdAuto = false,

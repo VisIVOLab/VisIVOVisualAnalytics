@@ -1,5 +1,6 @@
 #include "TestSequentialColors.h"
 
+#include "RaytraceMapNames.h"
 #include "SequentialColorTables.h"
 #include "WindowLevelDrag.h"
 
@@ -78,6 +79,28 @@ void TestSequentialColors::theSixMapsAreNamedAsTheRegistryNamesThem()
     for (std::size_t i = 0; i < std::size(expected); ++i)
         QCOMPARE(QString::fromUtf8(kTables[i].name.data(), static_cast<int>(kTables[i].name.size())),
                  QString::fromLatin1(expected[i]));
+}
+
+void TestSequentialColors::theRaytraceMapListOffersEverySingleHueMapOnce()
+{
+    // The ray-traced volume's Map combo is filled from RaytraceMapNames: each
+    // single-hue map and its reverse is there (the backend test checks that the
+    // backend resolves every name), none twice, and the maps it always had.
+    QStringList names;
+    for (const std::string_view v : RaytraceMapNames::kNames)
+        names << QString::fromUtf8(v.data(), static_cast<int>(v.size()));
+    QCOMPARE(names.removeDuplicates(), 0);
+    for (const auto &table : kTables) {
+        const QString name =
+                QString::fromUtf8(table.name.data(), static_cast<int>(table.name.size()));
+        QVERIFY2(names.contains(name), qPrintable(name));
+        QVERIFY2(names.contains(name + QStringLiteral("_r")), qPrintable(name));
+    }
+    for (const char *old : { "Inferno", "Magma", "Plasma", "Viridis", "Cividis", "Glow",
+                             "Temperature", "Coolwarm", "Gray" })
+        QVERIFY2(names.contains(QString::fromLatin1(old)), old);
+    // The combo's first item, the default, stays Inferno.
+    QCOMPARE(names.first(), QStringLiteral("Inferno"));
 }
 
 void TestSequentialColors::aRightDragWidensTheWindowAndALeftDragNarrowsIt()

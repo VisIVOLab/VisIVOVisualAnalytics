@@ -3041,6 +3041,9 @@ protected:
     /// threshold, as before. With levels the threshold no longer moves the
     /// surfaces (it still drives the volume).
     QVector<visivo::isolevels::Level> m_isoLevels;
+    /// The opacity ramp the Levels dialog last chose, kept for its next opening.
+    visivo::isolevels::Ramp m_isoRamp{ visivo::isolevels::Ramp::Increasing };
+    visivo::isolevels::OpacityRange m_isoOpacityRange;
     /// The surfaces of the levels beyond the first, drawn with
     /// currentIsosurfaceActor (the first, the lowest level).
     QVector<vtkSmartPointer<vtkActor>> m_isoExtraActors;
@@ -3657,6 +3660,12 @@ protected:
     std::optional<double> m_fieldSeam;   ///< typed seam / axis, in the units shown
     bool m_mainFieldShown{ true };
     double m_mainFieldOpacity{ 1.0 };
+    bool m_mainFieldBarShown{ true };   ///< this window's own field's colour bar on the slice
+                                        ///< (the native one while no composite is drawn)
+    /// View > Colour Bars: every colour bar on the 2-D slice (and the moment map)
+    /// at once; each field's own tick box in the Inspector works under it.
+    bool m_colourBarsShown{ true };
+    QPointer<QAction> m_actColourBars;
     QPointer<QWidget> m_fieldsHost;          ///< the Inspector's list, rebuilt as fields change
     QPointer<QLabel> m_fieldsCaption;        ///< its caption: shown with the list
     QPointer<QComboBox> m_fieldLayoutCombo;
@@ -3682,6 +3691,7 @@ protected:
     void requestFieldSlices();
     void applyFieldSliceResult(const QString &name, const RemoteCubeSliceResult &result);
     void refreshFieldBars2d();
+    void setColourBarsShown(bool on);
     void setFieldCompositeVisible(bool on);
     QString fieldSliceKey(int index) const;
     /// The column of the slice the seam (or the axis) falls on, for a slice
