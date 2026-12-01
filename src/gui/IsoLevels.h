@@ -201,6 +201,37 @@ inline QVector<Level> keepEdits(QVector<Level> fresh, const QVector<Level> &prev
     return fresh;
 }
 
+/// The level whose value is `value` (they are the same numbers, the backend
+/// having returned what was asked), else the nearest in relative terms (a
+/// simulation's levels span decades, so an absolute distance would give every
+/// surface the lowest level's entry). Null for no levels.
+inline const Level *levelNearest(const QVector<Level> &levels, double value)
+{
+    const Level *best = nullptr;
+    double bestDistance = std::numeric_limits<double>::infinity();
+    for (const Level &l : levels) {
+        const double scale = std::max({ std::abs(l.value), std::abs(value), 1e-300 });
+        const double d = std::abs(l.value - value) / scale;
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = &l;
+        }
+    }
+    return best;
+}
+
+/// The levels listed in a legend for the surfaces drawn at `drawn`: one entry
+/// per surface, each the level it was drawn for.
+inline QVector<Level> levelsDrawn(const QVector<Level> &levels, const QVector<double> &drawn)
+{
+    QVector<Level> out;
+    for (const double v : drawn) {
+        if (const Level *level = levelNearest(levels, v))
+            out << *level;
+    }
+    return out;
+}
+
 /// The values of `levels`.
 inline QVector<double> values(const QVector<Level> &levels)
 {

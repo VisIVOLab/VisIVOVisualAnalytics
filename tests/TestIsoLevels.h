@@ -28,4 +28,6 @@ private slots:
     void aSimulationRangeStartsLog();
     void theAnswerKeepsOneMeshPerLevel();
     void anOlderAnswerHasOnlyTheFirstSurface();
+    void theAnswerIsBroughtBackToTheUnitsTheLevelsWereAskedIn();
+    void theLegendListsEachSurfaceWithItsOwnLevel();
 };

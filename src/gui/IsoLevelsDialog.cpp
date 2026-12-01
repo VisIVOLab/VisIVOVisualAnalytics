@@ -16,6 +16,8 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 using namespace visivo::isolevels;
 
 namespace {
@@ -129,11 +131,10 @@ IsoLevelsDialog::IsoLevelsDialog(const Setup &setup, QWidget *parent)
     m_table->setSelectionMode(QAbstractItemView::NoSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setMinimumHeight(220);
-    // Columns and rows follow their contents (the level's digits, the colour
-    // swatch, the opacity spin box) rather than a fixed size: a style that draws
-    // the spin box's arrows wider, as on Linux, no longer clips it.
+    // Columns follow their contents (the level's digits, the colour swatch, the
+    // opacity spin box); the rows are sized from the spin box in fillTable().
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_table->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_table->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     root->addWidget(m_table, 1);
 
     m_status = new QLabel(this);
@@ -269,7 +270,18 @@ void IsoLevelsDialog::fillTable()
             m_levels[i].opacityEdited = true;
         });
         m_table->setCellWidget(row, kOpacityColumn, opacity);
+        // The row is the spin box's own height plus the cell's frame: asked after
+        // the style (and the application's style sheet, with its padding) has been
+        // applied to it, as a row sized before that clips the digits' bottoms.
+        opacity->ensurePolished();
+        colour->ensurePolished();
+        const int content = std::max({ opacity->sizeHint().height(),
+                                       opacity->minimumSizeHint().height(),
+                                       colour->sizeHint().height() });
+        opacity->setMinimumHeight(opacity->sizeHint().height());
+        m_table->setRowHeight(row, content + 2 * m_table->frameWidth() + 6);
     }
+    m_table->resizeColumnsToContents();
     setStatus(tr("%1 surface(s). Colours follow the colour map; opacity follows the "
                  "ramp above. Edit either, then Apply.").arg(m_levels.size()),
               false);
