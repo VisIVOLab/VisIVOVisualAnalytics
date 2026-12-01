@@ -15063,8 +15063,12 @@ void vtkWindowCube::applyMomentToolGate()
                 // away a selection the user refined merely for switching panes.
                 const bool lasso = (a == m_actKinematicLasso.data());
                 if (lasso) m_lassoDisarmIsSuspend = true;
+                // Show Contours un-armed by the gate is not a press: it turns the tool off.
+                const bool contours = (a == m_actContours.data());
+                if (contours) m_contoursGateUnarm = true;
                 a->setChecked(false);   // un-arm a tool whose view left the layout
                 if (lasso) m_lassoDisarmIsSuspend = false;
+                if (contours) m_contoursGateUnarm = false;
             }
             a->setEnabled(false);
             a->setToolTip(reason);

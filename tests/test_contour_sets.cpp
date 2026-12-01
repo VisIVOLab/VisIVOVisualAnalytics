@@ -317,3 +317,18 @@ void TestContourSets::cubeBoxStaysOnItsSourceThenOnThePreferredMap()
     QCOMPARE(vc::cubeTargetToShow(targets, -1, QString()), 0);
     QCOMPARE(vc::cubeTargetToShow({}, -1, u"m1"_s), -1);
 }
+
+void TestContourSets::showContoursStartsTheSourceInUseBeforeTurningOff()
+{
+    using P = vc::ShowContoursPress;
+    // The tool is off: the press turns it on, whatever the source.
+    QCOMPARE(vc::showContoursPress(false, true, false), P::TurnOn);
+    QCOMPARE(vc::showContoursPress(false, false, false), P::TurnOn);
+    // On, the slice's set shown, a map pane in use without a set: its set starts,
+    // the tool stays on (the first press used to hide the slice's set).
+    QCOMPARE(vc::showContoursPress(true, true, false), P::StartSource);
+    // On and the source in use is shown: the press turns the tool off.
+    QCOMPARE(vc::showContoursPress(true, true, true), P::TurnOff);
+    // On with nothing to start (a 3-D pane only): the press turns it off.
+    QCOMPARE(vc::showContoursPress(true, false, false), P::TurnOff);
+}

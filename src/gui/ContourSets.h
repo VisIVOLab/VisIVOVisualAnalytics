@@ -279,6 +279,28 @@ inline int cubeTargetToShow(const QVector<Target> &targets, int stayAt, const QS
     return targets.isEmpty() ? -1 : 0;
 }
 
+// ── Show Contours (cube window) ─────────────────────────────────────────────
+
+/// What a press of Show Contours does. The entry is a toggle, so a press while
+/// the tool is on would always turn it off; but with the slice's set on and the
+/// user working in a map pane, the press means "contours for this map too".
+enum class ShowContoursPress {
+    TurnOn,        ///< the tool was off: on, with what it hid and one source started
+    StartSource,   ///< the tool is on; the source in use has no set shown: show its set only
+    TurnOff,       ///< the tool is on and the source in use is shown (or there is none)
+};
+
+/// @p toolOn: the tool before the press. @p hasSource: a pane (or the slice)
+/// whose contours can be drawn. @p sourceShown: that source's set exists and is
+/// visible.
+inline ShowContoursPress showContoursPress(bool toolOn, bool hasSource, bool sourceShown)
+{
+    if (!toolOn)
+        return ShowContoursPress::TurnOn;
+    return hasSource && !sourceShown ? ShowContoursPress::StartSource
+                                     : ShowContoursPress::TurnOff;
+}
+
 }   // namespace visivo::contours
 
 #endif   // ContourSets_h

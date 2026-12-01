@@ -3480,6 +3480,22 @@ protected:
     void setupContourTool();
     /// Show Contours turned on or off.
     void setContoursToolOn(bool on);
+    /// The entry was toggled: a press while it is on but the source in use has no
+    /// set shown starts that source's set instead of turning the tool off.
+    void onContoursActionToggled(bool on);
+    bool m_contoursActionGuard{ false };   ///< the entry is being put back by the handler
+    bool m_contoursGateUnarm{ false };     ///< the view gate is unchecking the entry (not a press)
+    /// The source Show Contours works on: the map of the active pane, else the
+    /// slice when it is on screen, else the first map a pane shows.
+    struct ContourSource
+    {
+        QString product;
+        bool slice{ false };
+        bool any() const { return slice || !product.isEmpty(); }
+    };
+    ContourSource activeContourSource() const;
+    bool contourSourceShown(const ContourSource &source) const;
+    void startContourSource(const ContourSource &source);
     const visivo::contours::Target *editedContourTarget() const;
     ContourLayer *editedContourLayer();
     ProductContourSet *productContourSet(const QString &productId);

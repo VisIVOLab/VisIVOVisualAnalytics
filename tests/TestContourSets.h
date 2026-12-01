@@ -35,4 +35,5 @@ private slots:
     void cubeHiddenAndOffScreenSetsSayso();
     void cubeRemovedMapTakesItsSetOnly();
     void cubeBoxStaysOnItsSourceThenOnThePreferredMap();
+    void showContoursStartsTheSourceInUseBeforeTurningOff();
 };
