@@ -58,9 +58,11 @@ struct SimField
 
     // What the user sets, shared by the 2-D and the 3-D view.
     bool shown{ true };
+    bool barShown{ true };   ///< its colour bar on the 2-D slice (the 3-D bar follows `shown`)
     double opacity{ 1.0 };
     QString colourMap;
-    LutScale::Mode scale{ LutScale::Mode::Linear };   ///< Linear or Log
+    LutScale::Mode scale{ LutScale::Mode::Linear };   ///< the stretch: any LutScale::Mode
+    double scaleGamma{ 2.0 };                         ///< the exponent of the Power stretch
     std::optional<double> lo, hi;      ///< typed Min and Max; none: the data's
     std::optional<double> threshold;   ///< 3-D: where the ramp starts; none: 95th percentile
 

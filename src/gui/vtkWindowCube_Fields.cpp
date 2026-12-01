@@ -60,6 +60,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QFrame>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
@@ -467,7 +468,8 @@ void vtkWindowCube::setFieldCompositeVisible(bool on)
         v.composite->SetVisibility(on ? 1 : 0);
     if (v.base)
         v.base->SetVisibility(on ? 0 : 1);
-    this->m_sliceColorbar->SetVisibility(on ? 0 : 1);
+    this->m_sliceColorbar->SetVisibility(
+            !on && m_colourBarsShown && m_mainFieldBarShown ? 1 : 0);
     if (on)
         this->hideSliceDetail();
     if (changed) {
@@ -574,8 +576,7 @@ void vtkWindowCube::updateFieldComposite()
             hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
         f->sliceRange = { lo, hi };
         f->sliceRangeKnown = true;
-        LutScale::build(f->lut, f->colourMap.toStdString(), f->scale, lo, hi,
-                        this->m_sliceScaleGamma);
+        LutScale::build(f->lut, f->colourMap.toStdString(), f->scale, lo, hi, f->scaleGamma);
         f->lut->SetNanColor(0., 0., 0., 0.);
         Layer l;
         l.opacity = f->opacity;
@@ -675,12 +676,26 @@ void vtkWindowCube::updateFieldComposite()
         this->sliceWin->Render();
 }
 
+void vtkWindowCube::setColourBarsShown(bool on)
+{
+    m_colourBarsShown = on;
+    // The window's own bar yields to the fields' composite while that is drawn.
+    const bool composite = m_fieldViews && m_fieldViews->compositeShown;
+    this->m_sliceColorbar->SetVisibility(on && !composite && m_mainFieldBarShown ? 1 : 0);
+    this->m_momentColorbar->SetVisibility(on ? 1 : 0);
+    this->refreshFieldBars2d();
+    if (this->sliceWin)
+        this->sliceWin->Render();
+    if (this->momentWin)
+        this->momentWin->Render();
+}
+
 void vtkWindowCube::refreshFieldBars2d()
 {
     if (!m_fieldViews)
         return;
     SimFieldViews &v = *m_fieldViews;
-    const bool on = v.compositeShown;
+    const bool on = v.compositeShown && m_colourBarsShown;
     const auto ensure = [this](QPointer<VolumeColorbar> &bar) {
         if (!bar) {
             bar = new VolumeColorbar(this);
@@ -689,7 +704,7 @@ void vtkWindowCube::refreshFieldBars2d()
         }
     };
     QList<QPointer<VolumeColorbar>> order;
-    if (on && m_mainFieldShown) {
+    if (on && m_mainFieldShown && m_mainFieldBarShown) {
         ensure(v.mainBar2d);
         const double *r = this->lutSlice->GetRange();
         paintFieldBar(
@@ -704,12 +719,12 @@ void vtkWindowCube::refreshFieldBars2d()
         v.mainBar2d->hide();
     }
     for (const auto &f : m_fields) {
-        if (on && f->shown && f->sliceRangeKnown) {
+        if (on && f->shown && f->barShown && f->sliceRangeKnown) {
             ensure(f->bar2d);
             vtkLookupTable *lut = f->lut;
             paintFieldBar(
                     f->bar2d, [lut](double value, double *rgb) { lut->GetColor(value, rgb); },
-                    f->scale, this->m_sliceScaleGamma, f->sliceRange[0], f->sliceRange[1],
+                    f->scale, f->scaleGamma, f->sliceRange[0], f->sliceRange[1],
                     this->fieldBarTitle(*f), std::nullopt, QString());
             f->bar2d->show();
             order << f->bar2d;
@@ -884,14 +899,14 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
     }
     // Colours: the map over Min..Max on the field's scale, as the window's own.
     vtkNew<vtkLookupTable> lut;
-    LutScale::build(lut, f.colourMap.toStdString(), f.scale, lo, hi, 2.0);
+    LutScale::build(lut, f.colourMap.toStdString(), f.scale, lo, hi, f.scaleGamma);
     ColorMaps::SetColorTransferFunction(lut, f.colours);
 
     // Opacity: the window's ramp from the threshold, the sentinel transparent,
     // all of it scaled by the field's opacity.
     const double threshold = std::clamp(f.threshold.value_or(f.defaultThreshold), lo, hi);
     vtkNew<vtkPiecewiseFunction> shape;
-    fillRampOn(shape, f.scale, 2.0, threshold, lo, hi);
+    fillRampOn(shape, f.scale, f.scaleGamma, threshold, lo, hi);
     std::vector<std::pair<double, double>> nodes;
     nodes.emplace_back(f.sentinel, 0.0);
     for (int i = 0; i < shape->GetSize(); ++i) {
@@ -1025,8 +1040,8 @@ void vtkWindowCube::refreshFieldBars3d()
         const double threshold = std::clamp(f->threshold.value_or(f->defaultThreshold), lo, hi);
         vtkColorTransferFunction *ctf = f->colours;
         paintFieldBar(f->bar3d, [ctf](double value, double *rgb) { ctf->GetColor(value, rgb); },
-                      f->scale, 2.0, lo, hi, this->fieldBarTitle(*f),
-                      scalePositionOn(f->scale, 2.0, threshold, lo, hi),
+                      f->scale, f->scaleGamma, lo, hi, this->fieldBarTitle(*f),
+                      scalePositionOn(f->scale, f->scaleGamma, threshold, lo, hi),
                       u"threshold %1"_s.arg(QString::number(threshold, 'g', 3)));
         f->bar3d->show();
         order << f->bar3d;
@@ -1170,7 +1185,8 @@ void vtkWindowCube::rebuildFieldsPanel()
     // One block per field: this window's, then the ones added.
     const auto block = [&](const QString &title, bool shown, double opacity,
                            const std::function<void(bool)> &onShown,
-                           const std::function<void(double)> &onOpacity, SimField *field) {
+                           const std::function<void(double)> &onOpacity, bool barShown,
+                           const std::function<void(bool)> &onBarShown, SimField *field) {
         auto *frame = new QFrame();
         frame->setFrameShape(QFrame::StyledPanel);
         auto *v = new QVBoxLayout(frame);
@@ -1182,6 +1198,12 @@ void vtkWindowCube::rebuildFieldsPanel()
         check->setToolTip(u"Show or hide this field in the slice and in the 3-D box."_s);
         connect(check, &QCheckBox::toggled, this, [onShown](bool on) { onShown(on); });
         head->addWidget(check, 1);
+        auto *bar = new QCheckBox(u"Bar"_s);
+        bar->setChecked(barShown);
+        bar->setToolTip(u"Show this field's colour bar on the 2-D slice (View > Colour Bars "
+                        u"hides all of them). The 3-D bar goes with the field."_s);
+        connect(bar, &QCheckBox::toggled, this, [onBarShown](bool on) { onBarShown(on); });
+        head->addWidget(bar);
         if (field) {
             auto *remove = new QToolButton();
             remove->setText(u"Remove"_s);
@@ -1216,17 +1238,44 @@ void vtkWindowCube::rebuildFieldsPanel()
                 }
             });
             mapRow->addWidget(combo, 1);
-            auto *log = new QCheckBox(u"Log"_s);
-            log->setChecked(field->scale == LutScale::Mode::Log);
-            connect(log, &QCheckBox::toggled, this, [this, name](bool on) {
+            // The same stretches as the window's own map (Linear, Log, Sqrt, Square,
+            // Power); Power takes its exponent from the box beside it.
+            auto *scale = new QComboBox();
+            const auto labels = LutScale::modeLabels();
+            const auto tips = LutScale::modeToolTips();
+            for (std::size_t i = 0; i < labels.size(); ++i) {
+                scale->addItem(QString::fromLatin1(labels[i]), int(i));
+                scale->setItemData(int(i), QString::fromLatin1(tips[i]), Qt::ToolTipRole);
+            }
+            scale->setCurrentIndex(scale->findData(int(field->scale)));
+            scale->setToolTip(u"How the colours are stretched between Min and Max."_s);
+            auto *gamma = new QDoubleSpinBox();
+            gamma->setRange(0.1, 10.0);
+            gamma->setSingleStep(0.1);
+            gamma->setDecimals(2);
+            gamma->setValue(field->scaleGamma);
+            gamma->setPrefix(u"\u03b3 "_s);
+            gamma->setToolTip(u"The exponent of the Power stretch (t^\u03b3)."_s);
+            gamma->setEnabled(field->scale == LutScale::Mode::Power);
+            connect(scale, &QComboBox::currentIndexChanged, this,
+                    [this, name, scale, gamma](int) {
+                        if (SimField *f = this->fieldNamed(name)) {
+                            f->scale = vf::scaleFromIndex(scale->currentData().toInt());
+                            f->scaleChosen = true;
+                            f->sliceRangeKnown = false;
+                            gamma->setEnabled(vf::usesGamma(f->scale));
+                            this->fieldLookChanged(f, false);
+                        }
+                    });
+            connect(gamma, &QDoubleSpinBox::valueChanged, this, [this, name](double g) {
                 if (SimField *f = this->fieldNamed(name)) {
-                    f->scale = on ? LutScale::Mode::Log : LutScale::Mode::Linear;
-                    f->scaleChosen = true;
+                    f->scaleGamma = g;
                     f->sliceRangeKnown = false;
                     this->fieldLookChanged(f, false);
                 }
             });
-            mapRow->addWidget(log);
+            mapRow->addWidget(scale);
+            mapRow->addWidget(gamma);
             v->addLayout(mapRow);
 
             const auto number = [this, name](const char *placeholder, const QString &tip,
@@ -1279,6 +1328,12 @@ void vtkWindowCube::rebuildFieldsPanel()
               m_mainFieldOpacity = o;
               this->updateFieldComposite();
           },
+          m_mainFieldBarShown,
+          [this](bool on) {
+              m_mainFieldBarShown = on;
+              // Alone the window's own bar is the slice's; with fields it is a composite bar.
+              this->setColourBarsShown(m_colourBarsShown);
+          },
           nullptr);
     for (const auto &f : m_fields) {
         const QString name = f->name;
@@ -1295,6 +1350,13 @@ void vtkWindowCube::rebuildFieldsPanel()
                   if (SimField *x = this->fieldNamed(name)) {
                       x->opacity = o;
                       this->fieldLookChanged(x, false);
+                  }
+              },
+              f->barShown,
+              [this, name](bool on) {
+                  if (SimField *x = this->fieldNamed(name)) {
+                      x->barShown = on;
+                      this->refreshFieldBars2d();
                   }
               },
               f.get());

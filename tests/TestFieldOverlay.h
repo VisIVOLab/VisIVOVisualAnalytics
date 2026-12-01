@@ -13,6 +13,8 @@ class TestFieldOverlay : public QObject
 private slots:
     void aPositiveFieldOverThreeDecadesPrefersLog();
     void aSignedOrNarrowFieldStaysLinear();
+    void everyStretchOfTheWindowIsOfferedToAnAddedField();
+    void onlyThePowerStretchTakesAnExponent();
     void quantileIgnoresBlanksAndClamps();
 
     void layeredOpaqueTopHidesTheBottom();

@@ -20,6 +20,10 @@ private slots:
     void aTypedListRefusesWhatItCannotRead();
     void opacityFallsOutwardFromAnOpaqueInnerSurface();
     void colourComesFromTheMapAtEachValue();
+    void theRampRunsInwardOutwardOrFlat();
+    void theRampEndsAreEditableAndKeptInRange();
+    void aChangeOfRampKeepsTheOpacitiesTyped();
+    void aRampGivesTheNewLevelsTheirOpacities();
     void regeneratingKeepsTheColoursNotTheOpacities();
     void aSimulationRangeStartsLog();
     void theAnswerKeepsOneMeshPerLevel();

@@ -204,10 +204,17 @@ void vtkWindowCube::openIsoLevelsDialog()
     setup.range = startingRange(threshold, range ? range->second : std::nan(""));
     setup.unit = this->m_brightnessUnit;
     setup.colourAt = [this](double v) { return this->isoColourAt(v); };
+    setup.ramp = this->m_isoRamp;
+    setup.opacityRange = this->m_isoOpacityRange;
     auto *dialog = new IsoLevelsDialog(setup, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     QObject::connect(dialog, &IsoLevelsDialog::applied, this,
                      [this](const QVector<Level> &levels) { this->setIsoLevels(levels); });
+    QObject::connect(dialog, &IsoLevelsDialog::rampChanged, this,
+                     [this](Ramp ramp, OpacityRange range) {
+                         this->m_isoRamp = ramp;
+                         this->m_isoOpacityRange = range;
+                     });
     QObject::connect(dialog, &IsoLevelsDialog::singleSurfaceRequested, this,
                      [this]() { this->clearIsoLevels(); });
     dialog->show();
