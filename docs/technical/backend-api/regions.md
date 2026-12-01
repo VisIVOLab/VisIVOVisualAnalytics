@@ -47,6 +47,19 @@ every region after them unless the region sets its own (a `+` prefix or
 number that is not finite is dropped from `props`; display-only flags
 such as `select` or `highlite` are not kept.
 
+The desktop models the style of a region as fields and writes them into
+`props` under these names: `color`, `width`, `dash` with `dashlist`,
+`fontsize` and `show_label`. The line style is `solid` without `dash`, `dotted`
+when `dash` is true and the first number of `dashlist` is 3 or less (the
+desktop writes `2 4`), and `dashed` otherwise (ds9's default list is `8 3`).
+ds9 writes `dash=1` and `dashlist=`; CRTF writes `linestyle=--` for dashed and
+`linestyle=:` for dotted, and reads `-` and `solid`, `--`, `:` and `dotted`.
+The label size is `fontsize` (CRTF) or the second word of the ds9 `font`
+string, which the writer builds from `fontsize` when the file gave no font.
+`show_label` is the desktop's own flag and is not written to ds9 or CRTF files.
+The publication figure draws `color`, `width` and the line style of every
+region, and the label of a region whose `show_label` is true.
+
 ## Reading the files
 
 Every ds9 shape is read. `circle`, `ellipse`, `box`, `polygon`, `point` and

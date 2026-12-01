@@ -904,6 +904,17 @@ void SessionDataTree::onRegionCheckChanged(QStandardItem *item)
     QTimer::singleShot(0, this, [this, ids, visible]() { emit regionVisibilityRequested(ids, visible); });
 }
 
+QList<int> SessionDataTree::selectedRegionIds() const
+{
+    QList<int> ids;
+    if (!m_tree || !m_tree->selectionModel())
+        return ids;
+    for (const QModelIndex &idx : m_tree->selectionModel()->selectedIndexes())
+        if (idx.column() == 0 && regionNodeOf(idx) == RegionRow)
+            ids << idx.data(kRegionKeyRole).toInt();
+    return ids;
+}
+
 void SessionDataTree::setRegions(const visivo::regions::RegionTreeView &view)
 {
     using visivo::regions::RegionTreeEntry;

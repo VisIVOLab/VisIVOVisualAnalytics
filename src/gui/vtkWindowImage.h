@@ -867,6 +867,11 @@ private:
     /// @p at is where the click was, in world pixels: a line gets and loses vertices there.
     void showRegionContextMenu(int id, const visivo::regions::Vec2 &at = { 0.0, 0.0 });
     void openRegionProperties(int id = -1);
+    /// The Region Properties dialog, made when first asked for.
+    RegionPropertiesDialog *ensureRegionPropertiesDialog();
+    /// The style of these regions together (#583): the Properties dialog in its
+    /// multi-selection form; one region opens its ordinary Properties.
+    void openRegionStyles(const std::vector<int> &ids);
     void deleteSelectedRegion();
     /// A ruler or angle measurement is on the image: Delete takes it when no region is selected.
     bool measurementDeletable() const;

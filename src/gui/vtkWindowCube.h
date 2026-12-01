@@ -2490,6 +2490,11 @@ protected:
     bool regionEditingAllowed(vtkRenderWindow *win) const;
     void showRegionContextMenu(int id);
     void openRegionProperties(int id = -1);
+    /// The Region Properties dialog, made when first asked for.
+    RegionPropertiesDialog *ensureRegionPropertiesDialog();
+    /// The style of these regions together (#583): the Properties dialog in its
+    /// multi-selection form; one region opens its ordinary Properties.
+    void openRegionStyles(const std::vector<int> &ids);
     /// Whether a region drag is running; one whose release was lost is ended.
     bool regionDragRunning();
     void deleteSelectedRegion();

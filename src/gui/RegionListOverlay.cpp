@@ -17,6 +17,9 @@
 #include <QColor>
 
 #include <algorithm>
+#include <cmath>
+#include <map>
+#include <utility>
 
 using visivo::regions::Region;
 using visivo::regions::Vec2;
@@ -48,6 +51,16 @@ void appendLoops(const std::vector<std::vector<Vec2>> &loops, const RegionListOv
     }
 }
 
+/// Pull an actor's lines and points towards the camera (the cutting plane).
+void applyOffset(vtkPolyDataMapper *mapper, double units)
+{
+    if (units == 0.0)
+        return;
+    mapper->SetRelativeCoincidentTopologyLineOffsetParameters(0.0, -units);
+    mapper->SetRelativeCoincidentTopologyPointOffsetParameter(-units);
+    mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(0.0, -units);
+}
+
 }   // namespace
 
 std::array<unsigned char, 3> RegionListOverlay::colour(const Region &r)
@@ -60,11 +73,7 @@ std::array<unsigned char, 3> RegionListOverlay::colour(const Region &r)
 }
 
 RegionListOverlay::RegionListOverlay()
-    : m_listData(vtkSmartPointer<vtkPolyData>::New())
-    , m_listActor(vtkSmartPointer<vtkActor>::New())
-    , m_selectedData(vtkSmartPointer<vtkPolyData>::New())
-    , m_selectedActor(vtkSmartPointer<vtkActor>::New())
-    , m_fillData(vtkSmartPointer<vtkPolyData>::New())
+    : m_fillData(vtkSmartPointer<vtkPolyData>::New())
     , m_fillTriangulator(vtkSmartPointer<vtkContourTriangulator>::New())
     , m_fillActor(vtkSmartPointer<vtkActor>::New())
     , m_pointData(vtkSmartPointer<vtkPolyData>::New())
@@ -86,11 +95,7 @@ void RegionListOverlay::attach(vtkRenderer *renderer, const Style &style)
     m_renderer = renderer;
     m_style = style;
     const auto offset = [&style](vtkPolyDataMapper *mapper) {
-        if (style.lineOffsetUnits != 0.0) {
-            mapper->SetRelativeCoincidentTopologyLineOffsetParameters(0.0, -style.lineOffsetUnits);
-            mapper->SetRelativeCoincidentTopologyPointOffsetParameter(-style.lineOffsetUnits);
-            mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(0.0, -style.lineOffsetUnits);
-        }
+        applyOffset(mapper, style.lineOffsetUnits);
     };
     const auto lineActor = [&](vtkPolyData *data, vtkActor *actor, double width) {
         vtkNew<vtkPolyDataMapper> mapper;
@@ -104,8 +109,7 @@ void RegionListOverlay::attach(vtkRenderer *renderer, const Style &style)
         actor->PickableOff();
         renderer->AddActor(actor);
     };
-    lineActor(m_listData, m_listActor, style.lineWidth);
-    lineActor(m_selectedData, m_selectedActor, style.selectedLineWidth);
+    // The outlines come one actor per width (layerFor).
 
     m_fillTriangulator->SetInputData(m_fillData);
     vtkNew<vtkPolyDataMapper> fillMapper;
@@ -144,9 +148,11 @@ void RegionListOverlay::detach()
         m_labelsShown = 0;
         return;
     }
-    for (vtkActor *a : { m_listActor.Get(), m_selectedActor.Get(), m_fillActor.Get(),
-                         m_pointActor.Get(), m_handleActor.Get() })
+    for (vtkActor *a : { m_fillActor.Get(), m_pointActor.Get(), m_handleActor.Get() })
         m_renderer->RemoveActor(a);
+    for (const Layer &l : m_layers)
+        m_renderer->RemoveActor(l.actor);
+    m_layers.clear();
     for (const auto &t : m_labels)
         m_renderer->RemoveViewProp(t);
     m_labels.clear();
@@ -157,12 +163,37 @@ void RegionListOverlay::detach()
 void RegionListOverlay::setVisible(bool visible)
 {
     m_visible = visible;
-    for (vtkActor *a : { m_listActor.Get(), m_selectedActor.Get(), m_pointActor.Get(),
-                         m_handleActor.Get() })
+    for (vtkActor *a : { m_pointActor.Get(), m_handleActor.Get() })
         a->SetVisibility(visible);
+    for (const Layer &l : m_layers)
+        l.actor->SetVisibility(visible && l.used);
     m_fillActor->SetVisibility(visible && m_haveFill);
     for (int i = 0; i < int(m_labels.size()); ++i)
         m_labels[std::size_t(i)]->SetVisibility(visible && i < m_labelsShown);
+}
+
+RegionListOverlay::Layer &RegionListOverlay::layerFor(double width, bool selected)
+{
+    for (Layer &l : m_layers)
+        if (l.width == width && l.selected == selected)
+            return l;
+    Layer l;
+    l.width = width;
+    l.selected = selected;
+    l.data = vtkSmartPointer<vtkPolyData>::New();
+    l.actor = vtkSmartPointer<vtkActor>::New();
+    vtkNew<vtkPolyDataMapper> mapper;
+    mapper->SetInputData(l.data);
+    mapper->SetScalarModeToUseCellData();
+    mapper->SetColorModeToDirectScalars();
+    applyOffset(mapper, m_style.lineOffsetUnits);
+    l.actor->SetMapper(mapper);
+    l.actor->GetProperty()->SetLineWidth(width);
+    l.actor->GetProperty()->LightingOff();
+    l.actor->PickableOff();
+    m_renderer->AddActor(l.actor);
+    m_layers.push_back(l);
+    return m_layers.back();
 }
 
 void RegionListOverlay::update(const visivo::regions::RegionList &list, double knobOffset,
@@ -171,14 +202,42 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
     const ToWorld toWorld = toWorldIn ? toWorldIn : ToWorld([](const Vec2 &p) {
         return std::array<double, 3>{ p[0], p[1], 0.0 };
     });
-    vtkNew<vtkPoints> listPoints;
-    vtkNew<vtkCellArray> listLines;
-    vtkNew<vtkUnsignedCharArray> listColours;
-    listColours->SetNumberOfComponents(3);
-    vtkNew<vtkPoints> selPoints;
-    vtkNew<vtkCellArray> selLines;
-    vtkNew<vtkUnsignedCharArray> selColours;
-    selColours->SetNumberOfComponents(3);
+    // The outlines, collected per (selected, width): each group is one actor,
+    // whose width is the same for all its cells.
+    struct Builder
+    {
+        vtkSmartPointer<vtkPoints> points = vtkSmartPointer<vtkPoints>::New();
+        vtkSmartPointer<vtkCellArray> lines = vtkSmartPointer<vtkCellArray>::New();
+        vtkSmartPointer<vtkUnsignedCharArray> colours = vtkSmartPointer<vtkUnsignedCharArray>::New();
+        Builder() { colours->SetNumberOfComponents(3); }
+    };
+    std::map<std::pair<bool, double>, Builder> builders;
+    const double selectedExtra = std::max(0.0, m_style.selectedLineWidth - m_style.lineWidth);
+    const auto widthOf = [&](const Region &r, bool selected) {
+        return (r.lineWidth > 0.0 ? r.lineWidth : m_style.lineWidth) + (selected ? selectedExtra : 0.0);
+    };
+    const auto builderFor = [&](const Region &r, bool selected) -> Builder & {
+        return builders[{ selected, widthOf(r, selected) }];
+    };
+    // List pixels per screen pixel, for the length of the dashes.
+    const double listPerScreen = knobOffset > 0.0 ? knobOffset / kKnobPx : 1.0;
+    // The loops or open paths of a region as cells of its builder: whole when
+    // the line is solid, cut into dashes otherwise.
+    const auto addLines = [&](const Region &r, bool isSel, const std::vector<std::vector<Vec2>> &lines,
+                              bool closed, const std::array<unsigned char, 3> &rgb) {
+        Builder &out = builderFor(r, isSel);
+        const auto [on, off] = visivo::regions::dashLengths(r.lineStyle, widthOf(r, isSel));
+        for (const auto &line : lines) {
+            if (on <= 0.0) {
+                appendLoops({ line }, toWorld, out.points, out.lines, out.colours, rgb, closed);
+                continue;
+            }
+            for (const auto &piece : visivo::regions::dashPolyline(line, closed, on * listPerScreen,
+                                                                   off * listPerScreen))
+                appendLoops({ piece }, toWorld, out.points, out.lines, out.colours, rgb,
+                            /*closed=*/false);
+        }
+    };
     vtkNew<vtkPoints> markerPoints;
     vtkNew<vtkCellArray> markerCells;
     vtkNew<vtkUnsignedCharArray> markerColours;
@@ -192,11 +251,11 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
     if (sel && !sel->visible)
         sel = nullptr;
     const int selectedId = sel ? sel->id : -1;
-    // A label: a text region's string at its position, or the text a region
-    // file gave another region, just above it (as ds9 places it).
+    // A label: a text region's string at its position, or the name of a
+    // region that shows it, just above it (as ds9 places it).
     int labels = 0;
     const auto label = [&](const QString &text, const Vec2 &at, const std::array<unsigned char, 3> &rgb,
-                           bool selected) {
+                           bool selected, int size) {
         if (text.isEmpty() || !m_renderer)
             return;
         if (labels >= int(m_labels.size())) {
@@ -204,7 +263,6 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
             t->GetPositionCoordinate()->SetCoordinateSystemToWorld();
             t->GetTextProperty()->SetJustificationToCentered();
             t->GetTextProperty()->SetVerticalJustificationToBottom();
-            t->GetTextProperty()->SetFontSize(13);
             t->GetTextProperty()->ShadowOn();
             t->PickableOff();
             m_renderer->AddViewProp(t);
@@ -214,6 +272,7 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
         t->SetInput(text.toUtf8().constData());
         const auto w = toWorld(at);
         t->GetPositionCoordinate()->SetValue(w[0], w[1], w[2]);
+        t->GetTextProperty()->SetFontSize(size > 0 ? size : m_style.labelSize);
         t->GetTextProperty()->SetColor(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0);
         t->GetTextProperty()->SetBold(selected);
     };
@@ -223,49 +282,37 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
         const auto rgb = colour(r);
         const bool isSel = r.id == selectedId;
         if (r.shape == visivo::regions::Shape::Text) {
-            label(r.text, r.center, rgb, isSel);
-        } else {
-            const QString fileLabel = r.props.value(QStringLiteral("text")).toString();
-            if (!fileLabel.isEmpty()) {
-                const auto b = visivo::regions::bounds(r);
-                label(fileLabel, { (b[0] + b[1]) / 2.0, b[3] }, rgb, isSel);
-            }
+            label(r.text, r.center, rgb, isSel, r.labelSize);
+        } else if (r.showLabel) {
+            const auto b = visivo::regions::bounds(r);
+            label(r.name, { (b[0] + b[1]) / 2.0, b[3] }, rgb, isSel, r.labelSize);
         }
-        const auto paths = visivo::regions::openPaths(r);
-        for (const auto &path : paths)
-            appendLoops({ path }, toWorld, isSel ? selPoints.Get() : listPoints.Get(),
-                        isSel ? selLines.Get() : listLines.Get(),
-                        isSel ? selColours.Get() : listColours.Get(), rgb, /*closed=*/false);
+        addLines(r, isSel, visivo::regions::openPaths(r), /*closed=*/false, rgb);
         if (r.shape == visivo::regions::Shape::Point) {
             const auto w = toWorld(r.center);
             const vtkIdType id = markerPoints->InsertNextPoint(w[0], w[1], w[2]);
             markerCells->InsertNextCell(1, &id);
             markerColours->InsertNextTypedTuple(rgb.data());
         }
-        if (r.id == selectedId)
-            appendLoops(visivo::regions::outlines(r), toWorld, selPoints, selLines, selColours, rgb);
-        else
-            appendLoops(visivo::regions::outlines(r), toWorld, listPoints, listLines, listColours, rgb);
+        addLines(r, isSel, visivo::regions::outlines(r), /*closed=*/true, rgb);
     }
 
-    m_listData->Initialize();
-    m_listData->SetPoints(listPoints);
-    m_listData->SetLines(listLines);
-    m_listData->GetCellData()->SetScalars(listColours);
     m_pointData->Initialize();
     m_pointData->SetPoints(markerPoints);
     m_pointData->SetVerts(markerCells);
     m_pointData->GetCellData()->SetScalars(markerColours);
 
     if (sel && withHandles) {
-        // The knob hangs on a short stem from the edge it turns.
+        // The knob hangs on a short stem from the edge it turns; the stem is
+        // solid whatever the outline's style.
         for (const auto &h : visivo::regions::handles(*sel, knobOffset)) {
             const auto w = toWorld(h.pos);
             const vtkIdType id = handlePoints->InsertNextPoint(w[0], w[1], w[2]);
             handleCells->InsertNextCell(1, &id);
             if (h.kind == visivo::regions::HandleKind::Rotate) {
                 const Vec2 base = visivo::regions::toWorld(*sel, { 0.0, visivo::regions::knobEdge(*sel) });
-                appendLoops({ { base, h.pos } }, toWorld, selPoints, selLines, selColours,
+                Builder &stem = builderFor(*sel, true);
+                appendLoops({ { base, h.pos } }, toWorld, stem.points, stem.lines, stem.colours,
                             colour(*sel), /*closed=*/false);
             }
         }
@@ -275,13 +322,43 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
             handleCells->InsertNextCell(1, &id);
         }
     }
-    m_selectedData->Initialize();
-    m_selectedData->SetPoints(selPoints);
-    m_selectedData->SetLines(selLines);
-    m_selectedData->GetCellData()->SetScalars(selColours);
     m_handleData->Initialize();
     m_handleData->SetPoints(handlePoints);
     m_handleData->SetVerts(handleCells);
+
+    // Hand each group to the actor of its width.
+    const std::size_t layersBefore = m_layers.size();
+    for (Layer &l : m_layers)
+        l.used = false;
+    if (m_renderer) {
+        for (auto &[key, b] : builders) {
+            if (b.lines->GetNumberOfCells() == 0)
+                continue;
+            Layer &l = layerFor(key.second, key.first);
+            l.used = true;
+            l.data->Initialize();
+            l.data->SetPoints(b.points);
+            l.data->SetLines(b.lines);
+            l.data->GetCellData()->SetScalars(b.colours);
+            l.data->Modified();
+        }
+        if (m_layers.size() != layersBefore) {
+            // Actors drawn last are on top: the selected region's outline over
+            // the others, whatever order the actors were made in.
+            for (const Layer &l : m_layers)
+                if (l.selected) {
+                    m_renderer->RemoveActor(l.actor);
+                    m_renderer->AddActor(l.actor);
+                }
+        }
+    }
+    for (Layer &l : m_layers) {
+        l.actor->SetVisibility(m_visible && l.used);
+        if (!l.used) {
+            l.data->Initialize();
+            l.data->Modified();
+        }
+    }
 
     // A light fill says which region is selected; an annulus is filled between
     // its rings (the inner loop runs the other way round, a hole).
@@ -306,8 +383,6 @@ void RegionListOverlay::update(const visivo::regions::RegionList &list, double k
     m_labelsShown = labels;
     for (int i = 0; i < int(m_labels.size()); ++i)
         m_labels[std::size_t(i)]->SetVisibility(m_visible && i < m_labelsShown);
-    m_listData->Modified();
-    m_selectedData->Modified();
     m_pointData->Modified();
     m_handleData->Modified();
 }

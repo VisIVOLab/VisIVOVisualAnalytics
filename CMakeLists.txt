@@ -659,6 +659,9 @@ set(PROJECT_SOURCES
         src/gui/NoiseRegionDialog.h
         src/gui/RegionPropertiesDialog.cpp
         src/gui/RegionPropertiesDialog.h
+        src/gui/RegionStyleEditor.cpp
+        src/gui/RegionStyleEditor.h
+        src/gui/RegionStyleDefaults.h
         src/gui/RegionFlux.h
         src/gui/RegionFluxUi.h
         src/gui/RegionModel.h
