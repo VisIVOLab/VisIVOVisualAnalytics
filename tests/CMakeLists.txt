@@ -191,6 +191,8 @@ add_executable(VisIVOTests
     test_fits_header_card.cpp
     TestViewerModeState.h
     test_viewer_mode_state.cpp
+    TestLutEditorPrefs.h
+    test_lut_editor_prefs.cpp
     TestRemoteLevels.h
     test_remote_levels.cpp
     TestRemoteCameraPreset.h
@@ -571,4 +573,46 @@ if (TARGET VTK::RenderingOpenGL2 AND TARGET Qt6::Gui AND TARGET Qt6::Svg)
     add_test(NAME VisIVORenderExport COMMAND VisIVORenderExportTest)
     set_tests_properties(VisIVORenderExport PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120 SKIP_REGULAR_EXPRESSION "SKIP")
+endif()
+
+# ── Colour map editor and its panel ──────────────────────────────────────────
+# The one editor widget the floating dialog and the panel under a viewer both
+# host, built offscreen. Needs QtWidgets, QtPrintSupport (QCustomPlot) and the VTK
+# data classes, so it is a process of its own and only built where they are found
+# (the main build has them; the standalone CI build skips it).
+find_package(Qt6 QUIET COMPONENTS Widgets PrintSupport Svg)
+if (NOT TARGET VTK::FiltersStatistics)
+    find_package(VTK QUIET COMPONENTS CommonCore CommonDataModel FiltersStatistics RenderingCore)
+endif()
+if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg AND TARGET VTK::FiltersStatistics)
+    qt_wrap_ui(VISIVO_LUT_PANEL_FORMS ${VISIVO_ROOT}/ui/LUTCustomizerWidget.ui)
+    add_executable(VisIVOLutPanelTest
+        test_lut_panel.cpp
+        ${VISIVO_LUT_PANEL_FORMS}
+        ${VISIVO_ROOT}/src/gui/LUTCustomizerWidget.cpp
+        ${VISIVO_ROOT}/src/gui/LUTCustomizerDialog.cpp
+        ${VISIVO_ROOT}/src/gui/LutPanelDock.cpp
+        ${VISIVO_ROOT}/src/gui/ColormapIcon.cpp
+        ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
+        ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        ${VISIVO_ROOT}/src/vtk/ColorMaps.cpp
+        ${VISIVO_ROOT}/src/vtk/LutScale.cpp
+        ${VISIVO_ROOT}/src/qcustomplot/qcustomplot.cpp
+    )
+    set_target_properties(VisIVOLutPanelTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOLutPanelTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/app
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/gui/theme
+        ${VISIVO_ROOT}/src/vtk
+        ${VISIVO_ROOT}/src/qcustomplot
+        ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    target_link_libraries(VisIVOLutPanelTest PRIVATE
+        Qt::Widgets Qt::PrintSupport Qt::Svg Qt::Test
+        VTK::CommonCore VTK::CommonDataModel VTK::FiltersStatistics VTK::RenderingCore)
+    add_test(NAME VisIVOLutPanel COMMAND VisIVOLutPanelTest)
+    set_tests_properties(VisIVOLutPanel PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
