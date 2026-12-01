@@ -154,15 +154,74 @@ def test_black_hole_markers_grow_with_the_log_of_their_mass():
     assert r.tolist() == pytest.approx([3.0, 3.0, 9.0, 15.0, 15.0])
     assert pl.marker_radius(np.array([5.0, 5.0]), (5.0, 5.0), 3.0, 15.0).tolist() == [15.0, 15.0]
     pos = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 20.0]], np.float32)
-    marks = pl.place_markers(pos, np.array([1e6, 1e9, 1e9]), TOP, W, H, window, 3.0, 15.0)
+    big = 640    # the cap is 3 % of the shorter side: 19 px here, 2.9 px at 96
+    marks = pl.place_markers(pos, np.array([1e6, 1e9, 1e9]), TOP, big, big, window, 3.0, 15.0)
     # The one behind the camera is left out; the largest first.
     assert len(marks) == 2 and marks[0, 2] == pytest.approx(15.0)
-    assert marks[0, :2] == pytest.approx([W / 2 + 24.0, H / 2], abs=1e-3)
-    img = pl.draw_markers(np.zeros((H, W, 3), np.uint8), marks, (0.0, 1.0, 1.0))
-    assert img[H // 2, int(W / 2 + 24 + 15), 1] > 200      # on the ring
-    assert img[H // 2, int(W / 2 + 24), 1] == 0            # not inside it
-    disc = pl.draw_markers(np.zeros((H, W, 3), np.uint8), marks, (1.0, 1.0, 1.0), "disc")
-    assert disc[H // 2, int(W / 2 + 24)].min() == 255
+    assert marks[0, :2] == pytest.approx([big / 2 + big / 4, big / 2], abs=1e-3)
+    cx = int(big / 2 + big / 4)
+    img = pl.draw_markers(np.zeros((big, big, 3), np.uint8), marks, (0.0, 1.0, 1.0))
+    assert img[big // 2, cx + 15, 1] > 200      # on the ring
+    assert img[big // 2, cx, 1] == 0            # not inside it
+    disc = pl.draw_markers(np.zeros((big, big, 3), np.uint8), marks, (1.0, 1.0, 1.0), "disc")
+    assert disc[big // 2, cx].min() == 255
+
+
+def test_markers_are_capped_by_the_size_of_the_picture():
+    pos = np.array([[0.0, 0.0, 0.0]], np.float32)
+    small = pl.place_markers(pos, np.array([1e9]), TOP, 96, 96, (1e6, 1e9), 3.0, 40.0)
+    assert small[0, 2] == pytest.approx(pl.marker_cap(96, 96)) and small[0, 2] < 4.0
+    large = pl.place_markers(pos, np.array([1e9]), TOP, 1920, 1080, (1e6, 1e9), 3.0, 40.0)
+    assert large[0, 2] == pytest.approx(pl.marker_cap(1920, 1080))
+
+
+def test_markers_follow_the_colour_map_by_mass():
+    table = pl.colour_table("Inferno")
+    mass = np.array([1e6, 1e7, 1e9])
+    c = pl.marker_colours(mass, (1e6, 1e9), table)
+    # Not one colour; the heaviest is the table's top, the lightest is lifted off
+    # its dark end (hue_foot), so it still shows on a dark picture.
+    assert not np.allclose(c[0], c[2])
+    assert c[2] == pytest.approx(table[-1], abs=1e-6)
+    assert c[0].sum() > table[0].sum() + 0.1
+    assert pl.marker_colours(mass, (5.0, 5.0), table).tolist() == [table[-1].tolist()] * 3
+    # Above 1 the intensity brightens, clipped to the colour range.
+    assert pl.marker_colours(mass, (1e6, 1e9), table, 0.3, 3.0).max() <= 1.0
+    assert pl.marker_fade(0.2, 0.8) == pytest.approx(0.16)
+    assert pl.marker_fade(5.0, 0.8) == pytest.approx(0.8)
+
+
+def _marker_frame(**changes):
+    from app.routers.particle_layers import ParticleLayer, picture
+    big = 320
+    pos = np.array([[0.0, 0.0, 0.0], [-0.6, 0.0, 0.0]], np.float32)
+    mass = np.array([1e9, 1e6])
+    marks = pl.place_markers(pos, mass, TOP, big, big, (1e6, 1e9), 3.0, 8.0)
+    layer = ParticleLayer(kind="markers", **changes)
+    rgb, _ = picture([marks], [layer], [{"range": [1e6, 1e9], "quantity_range": None}],
+                     (big, big), 1.0)
+    return rgb, marks
+
+
+def test_a_marker_layer_draws_in_its_colour_map_and_fades_with_its_intensity():
+    full, marks = _marker_frame(colormap="Inferno", intensity=1.0)
+    faint, _ = _marker_frame(colormap="Inferno", intensity=0.2)
+    gray, _ = _marker_frame(colormap="Gray", intensity=1.0)
+    one, _ = _marker_frame(colormap="Inferno", marker={"colour": [0.0, 1.0, 1.0]})
+    half, _ = _marker_frame(colormap="Inferno", marker={"opacity": 0.4})
+    # The ring of the heaviest marker, on a black picture.
+    heavy = marks[np.argmax(marks[:, 3])]
+    light = marks[np.argmin(marks[:, 3])]
+    ring = (int(round(heavy[1])), int(round(heavy[0] + heavy[2])))
+    assert full[ring][0] > full[ring][2]             # Inferno's top is warm, not cyan
+    assert abs(int(gray[ring][0]) - int(gray[ring][2])) <= 2
+    assert one[ring][0] == 0 and one[ring][1] > 150   # one colour, when it is set
+    # Intensity 0.2 and an opacity of 0.4 fade the markers.
+    assert 0 < faint[ring].max() < 0.35 * full[ring].max()
+    assert half[ring].max() < 0.7 * full[ring].max()
+    # Two masses, two colours.
+    other = (int(round(light[1])), int(round(light[0] + light[2])))
+    assert not np.array_equal(full[other], full[ring])
 
 
 def test_presets_are_valid_layers():

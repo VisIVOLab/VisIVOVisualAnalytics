@@ -183,7 +183,12 @@ private slots:
     /// Open the velocity field at @p path (a backend path) in the vector-field viewer:
     /// what the menu entry does once a file is chosen, and what Open… does when the
     /// classifier recognises one.
-    void openVelocityFieldPath(const QString &path, OpenRecord *record = nullptr);
+    /// @p backendUrl / @p backendToken: the backend that holds the file, when it is not
+    /// the one Settings names (a product a task wrote); @p boxMpc the box to show it in
+    /// (0: grid units), for a field gridded from particles (issue #34).
+    void openVelocityFieldPath(const QString &path, OpenRecord *record = nullptr,
+                               const QString &backendUrl = QString(),
+                               const QString &backendToken = QString(), double boxMpc = 0.0);
     void openHiPS();
     /// Data ▸ HiPS Cutout — a FITS out of any HiPS survey (CDS hips2fits).
     void openHips2Fits();
@@ -502,6 +507,11 @@ private:
     // product takes (an image window for an image, a cube window for a cube).
     Q_INVOKABLE void openBackendProduct(const QString &backendUrl, const QString &backendToken,
                                         const QString &backendPath);
+    // The velocity field a particle window gridded (issue #34): the vector-field
+    // viewer, in the box the grid spans.
+    Q_INVOKABLE void openBackendVelocityProduct(const QString &backendUrl,
+                                                const QString &backendToken,
+                                                const QString &backendPath, double boxMpc);
     // The file a particle window copied from a snapshot on its backend (issue
     // #601): a local file, opened with THIS computer's backend even when this
     // window works on a cluster's.

@@ -250,7 +250,10 @@ administrator can set `periodic=0` in `VISIVO_GADGET_UNITS`
 Select a group or subhalo in a SubFind catalogue window and choose
 *Tools ▸ Profiles of This Object…* or *Tools ▸ Star Formation of This
 Object…*. Both open *Selection Diagnostics* on the open gas of the same
-snapshot, with the object as the centre, and compute at once. They are the
+snapshot, with the object as the centre, and compute at once. Choosing either
+entry again for the same object brings back its window (on the tab asked for,
+computed only if it has no result yet) instead of opening a second one. The two
+entries are the
 *Profile* and *Star formation* tabs of that dialog, which you can also reach
 from the gas window with the object chosen as *Selected SubFind target*. If no
 gas of that snapshot is open, a message says so: open it with *File ▸ Open…*
@@ -266,7 +269,14 @@ unit (comoving kpc/h), physical kpc (through the snapshot's a and h), or units
 of the object's R_200 or R_500. The range you type, the plot axis and the
 CSV are in that unit; the CSV keeps the table's radii as well, in the first
 columns, and adds the new ones at the end (`r_mid_kpc`, `r_mid_r200`…).
-R_200 and R_500 are read from the selected row of an HDF5 SubFind catalogue
+With the radius in physical kpc the densities are physical too: the plot shows
+ρ in M☉/kpc³ (Σ in M☉/kpc², λ in M☉/kpc), the factor being 1e10 h² / a³ for
+the volume density of a comoving run in Hubble units, from the snapshot's own
+a and h. The axis names the unit, and the CSV keeps the table's density columns
+and adds `density_physical` (`surface_density_physical`,
+`linear_density_physical`) at the end, with a `# density_physical_unit` line.
+With any other radius unit the densities stay in the table's unit, named on the
+axis. R_200 and R_500 are read from the selected row of an HDF5 SubFind catalogue
 (`Group_R_Crit200`, `Group_R_Crit500`). They are greyed, with the reason beside
 the choice, for any other centre and for the legacy `group_tab`, which has
 neither. *Profiles of This Object…* opens the spherical profile out to R_200
@@ -390,8 +400,8 @@ from the galaxy of a cluster; the tooltip of the centre choice says so).
 - **The centre.** The catalogue's own (SubFind's potential minimum; the centre
   of mass for a legacy FoF catalogue, which for a cluster can lie hundreds of
   kpc from the galaxy), the star with the lowest potential within the object's
-  R_200c (needs the snapshot's potential block), or the shrinking-sphere centre
-  of the stars.
+  R_200c (needs the snapshot's potential block), or the density peak of the
+  stars by shrinking spheres.
 - **Which black hole.** The most massive one within the object (ties: the
   closest to the centre), the closest to the centre, the one with the lowest
   potential, or the sum. The subgrid black-hole mass is used when the snapshot
@@ -458,6 +468,9 @@ physical kpc. If no particle's kernel reaches the plane or the box (a centre
 outside the data with the periodic box off), the run ends with a message
 saying what to move and no blank image opens. *Cancel* stops the backend within
 about a second.
+
+The same dialog grids the particles' velocity for the velocity viewer
+(*Tools ▸ Velocity Field…*): see [Velocity fields](velocity-fields.md).
 
 A box or sphere selected in the window keeps only the particles inside it, also
 for the smoothing: take a margin around the area you want, since the kernels of
@@ -587,5 +600,68 @@ is grey, with the missing column named in its tooltip, when the table has no
   Camera* frames the new rows in every view.
 - A view drawn on the backend (*View ▸ Rendering ▸ Remote*) follows the
   group's camera but does not lead it; switch it to *Local* to lead.
+
+### Several components in one picture
+
+A cluster zoom-in shows its structure when each component has colours of its
+own: the gas hot, the dark matter blue-grey, the stars white, the black holes
+as markers. Tick **Several components** under the *Shape* of a particle type
+(it is there when the snapshot has more than one type and is open on the
+backend). The window takes the camera it had, and the **COMPONENTS** card opens
+in the left column.
+
+- **The list** has one layer per component, the front one on top, drawn from
+  the back of the list to the front. The tick shows or hides a layer. ▲ and ▼
+  move it, which matters for an absorbing layer: it dims what is *behind* it
+  in the list. *Add component…* lists the snapshot's types (with their particle counts
+  when the backend gives them; those already in the picture are greyed) and
+  *All components*; *Remove* takes one out. Each
+  layer is also a row under the dataset in Session Data (select it to edit it;
+  Delete removes it).
+- **Look** applies a common look from the backend to the selected layer (*Gas density (hot)*,
+  *Gas, coloured by temperature*, *Cool gas absorbing what lies behind*, *Dark
+  matter*, *Stars*, *Black holes*). A new layer starts from the look for its
+  type. Everything else can be changed after it: **Colour map**, **Scale**
+  (logarithmic, linear, asinh), **Intensity**, **Colour by** (a column whose
+  mass-weighted mean along each ray gives the hue: the gas's temperature, say),
+  **Composite** (*Adds light*, or *Absorbs what is behind it* with an
+  **Opacity**) and, for black holes, the **Smallest** and **Largest** marker
+  radius (the size follows the logarithm of the mass, and never exceeds 3 % of
+  the picture's height) and the **Marker opacity**. Black holes take the layer's
+  colour map by mass, and **Intensity** below 1 fades them.
+- **Brightness is fixed on the first picture** and kept as you turn the view, so
+  it does not flicker. *Re-measure brightness* measures it again from what is on
+  screen. Changing a layer's scale or *Colour by* measures it again by itself.
+- **Save look** keeps the layer's look for its particle type: a new picture of
+  any snapshot starts from it. The list, the looks and the brightness are kept
+  for the snapshot and come back when you tick **Several components** on it
+  again.
+- **Quality**: while the view moves, each component draws a sample of its
+  particles (each standing for the ones left out; at most 1.2 million shared
+  between the visible components, 20 000 to 600 000 each), so the view stays
+  interactive. At rest, *every particle* is drawn, which takes a few seconds
+  for tens of millions; *Sample always* skips that, and *Draw every particle*
+  does it once. The note under the card says which the last frame was.
+- **Save still…** (under the card's picture settings, also File > Save View As)
+  renders the picture on the backend with every particle and asks where to save
+  the PNG. **Output**, at the bottom of the card, does the same step by step
+  (*Render Still*, *Save Image…*, *Save Light…* as FITS) and makes an orbit
+  movie (MP4).
+
+The first picture of a snapshot reads every component's particles on the
+backend, which took about two minutes for the 130 million particles of a
+cluster zoom-in (44.8 million gas, 58.8 million dark matter, 28 million stars);
+the next pictures draw from what it kept, in a fraction of a second as a
+sample and about two seconds as the whole. The backend keeps four components
+ready: more than four layers in the picture prepare some again at every move,
+and the card says so. Changing a layer's *Colour by* prepares its particles
+again.
+
+Components are drawn by the backend, on whatever it runs on, so this works
+with a local or a remote backend and the *Local*, *Remote* and *Auto* rendering
+modes make no difference to it. The column filters of the particle type the
+window opened do not apply to the other components; a layer's own filter comes
+with a look such as *Cool gas absorbing what lies behind*. The picture is not
+yet in the VR headset, which draws one component at a time.
 
 Details: [technical notes](../../technical/design/gadget-snapshots.md).

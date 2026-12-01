@@ -47,7 +47,12 @@ def _xy(p) -> tuple[float, float]:
     return float(p[0]) - 1.0, float(p[1]) - 1.0
 
 
+# matplotlib dash patterns (on, off, in units of the line width) of each style.
+_LINE_STYLES = {"solid": "-", "dashed": (0, (4, 3)), "dotted": (0, (1, 2))}
+
+
 def _style(region: dict[str, Any], color: str) -> dict[str, Any]:
+    from .regions import line_style  # noqa: PLC0415
     props = region.get("props") or {}
     try:
         width = float(props.get("width", 1.0))
@@ -55,7 +60,7 @@ def _style(region: dict[str, Any], color: str) -> dict[str, Any]:
         width = 1.0
     return {"color": _color(props.get("color"), color),
             "lw": width if math.isfinite(width) and width > 0 else 1.0,
-            "ls": (0, (4, 3)) if props.get("dash") else "-"}
+            "ls": _LINE_STYLES[line_style(props)]}
 
 
 def count_points(regions: list[dict[str, Any]]) -> int:
@@ -67,6 +72,48 @@ def _rotated_rect(cx, cy, w, h, angle_deg):
     c, s = math.cos(t), math.sin(t)
     corners = np.array([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]])
     return corners @ np.array([[c, s], [-s, c]]) + [cx, cy]
+
+
+def _label_anchor(r: dict[str, Any]) -> tuple[float, float] | None:
+    """Where a region's label goes, in the axes' 0-based pixels: above the
+    middle of its extent, as the desktop and ds9 place it."""
+    shape = r.get("shape")
+    if shape in ("polygon", "line"):
+        pts = np.array([_xy(p) for p in r["points"]], dtype=float)
+        return float((pts[:, 0].min() + pts[:, 0].max()) / 2), float(pts[:, 1].max())
+    cx, cy = _xy(r["center"])
+    ang = float(r.get("angle_deg", 0.0))
+    t = math.radians(ang)
+    if shape == "circle":
+        return cx, cy + float(r["radius"])
+    if shape == "annulus":
+        return cx, cy + max(float(v) for v in r["radii"])
+    if shape in ("ellipse", "ellipse_annulus"):
+        a, b = r["semi_axes"] if shape == "ellipse" else r["outer"]
+        return cx, cy + math.hypot(float(a) * math.sin(t), float(b) * math.cos(t))
+    if shape in ("box", "box_annulus"):
+        w, h = r["size"] if shape == "box" else r["outer"]
+        return cx, float(_rotated_rect(cx, cy, float(w), float(h), ang)[:, 1].max())
+    if shape == "vector":
+        return cx, cy + max(0.0, float(r["length"]) * math.sin(t))
+    if shape == "point":
+        return cx, cy
+    return None
+
+
+def _draw_label(ax, r: dict[str, Any], st: dict[str, Any], font_size: float) -> None:
+    """The region's name above it, when the desktop says to show it
+    (``props.show_label``); the label size is the region's own when it has one."""
+    from .regions import label_font_size  # noqa: PLC0415
+    props = r.get("props") or {}
+    text = str(props.get("text") or "")
+    if props.get("show_label") is not True or not text or r.get("shape") == "text":
+        return
+    anchor = _label_anchor(r)
+    if anchor is None:
+        return
+    ax.text(anchor[0], anchor[1], text, color=st["color"], ha="center", va="bottom",
+            fontsize=label_font_size(props) or font_size)
 
 
 def draw_regions(ax, regions: list[dict[str, Any]], *, default_color: str = DEFAULT_REGION_COLOR,
@@ -90,6 +137,7 @@ def draw_regions(ax, regions: list[dict[str, Any]], *, default_color: str = DEFA
                     pts = np.vstack([pts, pts[:1]])
                 if len(pts) >= 2 and np.isfinite(pts).all():
                     lines.setdefault(key + (st["ls"],), []).append(pts)
+                    _draw_label(ax, r, st, font_size)
                     drawn += 1
                 continue
             cx, cy = _xy(r["center"]) if "center" in r else (0.0, 0.0)
@@ -125,7 +173,9 @@ def draw_regions(ax, regions: list[dict[str, Any]], *, default_color: str = DEFA
                             arrowprops={"arrowstyle": "-|>", "color": st["color"],
                                         "lw": st["lw"], "shrinkA": 0, "shrinkB": 0})
             elif shape == "text":
-                ax.text(cx, cy, str(r.get("text", "")), color=st["color"], fontsize=font_size,
+                from .regions import label_font_size  # noqa: PLC0415
+                ax.text(cx, cy, str(r.get("text", "")), color=st["color"],
+                        fontsize=label_font_size(r.get("props") or {}) or font_size,
                         ha="left", va="bottom",
                         # Opaque: EPS has no transparency and would print a black box.
                         # The opposite tone of the text, so it reads on any colour map.
@@ -133,6 +183,7 @@ def draw_regions(ax, regions: list[dict[str, Any]], *, default_color: str = DEFA
                               "ec": "none"})
             else:
                 continue
+            _draw_label(ax, r, st, font_size)
             drawn += 1
         except (KeyError, TypeError, ValueError):
             # A malformed region is left out rather than failing the figure; the

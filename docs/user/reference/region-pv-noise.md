@@ -73,8 +73,8 @@ one file sit under a node named after the file, for example
 | Check box of a row | shows or hides that region |
 | Check box of a file or of *Regions* | shows or hides all of them |
 | Double-click a row | opens *Region Properties…* |
-| Right-click a row | *Properties…*, *Analyse*, *Rename…*, *Hide* or *Show*, *Background Region*, *Delete*, *Export…* |
-| Right-click a file or *Regions* | *Show All*, *Hide All*, *Delete All*, *Export All…* |
+| Right-click a row | *Properties…*, *Style of N Regions…* (when several rows are selected), *Analyse*, *Rename…*, *Hide* or *Show*, *Background Region*, *Delete*, *Export…* |
+| Right-click a file or *Regions* | *Style…*, *Show All*, *Hide All*, *Delete All*, *Export All…* |
 
 A hidden region stays in the list but is not drawn anywhere: not on the
 slice, the map panes, the 3-D cutting plane or the *Remote* 3-D view, and a
@@ -109,6 +109,38 @@ a box or ellipse. *Frame* chooses what the numbers mean:
 Sky sizes are in arcseconds; the angle is counter-clockwise from the longitude
 axis, as in ds9. Sky frames need a celestial WCS. *Apply* moves the region to
 the typed values.
+
+#### Region style
+
+Below the numbers, each region has a style:
+
+| Field | Meaning | ds9 | CRTF |
+|---|---|---|---|
+| *Colour* | outline and label colour; *Default* uses the viewer's cyan | `color=` | `color=` |
+| *Line width* | width in screen pixels, 0 to 20; *Default* is 2, and a selected region is drawn 1.5 wider | `width=` | `linewidth=` |
+| *Line style* | *Solid*, *Dashed* or *Dotted* | `dash=1`, and `dashlist=2 4` for dotted | `linestyle=--`, or `linestyle=:` for dotted |
+| *Label* | draws the region's name above it | the name is the `text={…}` | the name is `label='…'` |
+| *Label size* | size of the label in points; *Default* is 13 | `font="helvetica 14 normal roman"` | `fontsize=` |
+
+*Apply* sets them with the numbers. Changing only the style leaves the
+position alone. The style is drawn on the slice, on the map panes, on the 3-D
+cutting plane (also in *Remote* rendering), and in the publication figure
+when *Regions* is ticked. Export writes it to ds9 and CRTF files, and an
+import reads it back, so a region set to red, width 3, dashed is the same
+region after a round trip. A style left on *Default* is not written, so the
+file says nothing and the program that reads it uses its own. A region read
+from a file shows its label when the file gives one. Whether a label is shown
+is not part of ds9 or CRTF: a file written with *Label* off still carries the
+name, and reads back with the label shown.
+
+To style several regions together, select their rows in *Session Data* (Cmd or
+Shift click) and right-click one of them for *Style of N Regions…*, or
+right-click a file or *Regions* for *Style…*. The dialog shows only the style
+fields, each with a check box: only the ticked fields change, so regions that
+differ in the others keep what they have. One Undo takes the change back.
+
+*Settings ▸ General ▸ Regions* sets the style of the regions you draw from
+now on. Regions already in the list, or read from a file, keep their own.
 
 ### Live region spectrum
 
@@ -293,7 +325,8 @@ into the region list, in both viewers. One Undo takes the whole import back.
 - Frames: FK5, ICRS, FK4 (B1950), galactic and ecliptic, in degrees or
   sexagesimal, placed through the dataset's full WCS; ds9 `physical` through
   `LTM`/`LTV`. CRTF pixel positions count from 0, as CASA writes them.
-- Colours, labels (`text={…}`) and other properties are kept.
+- Colours, line widths, line styles, labels (`text={…}`) and other properties
+  are kept; see [Region style](#region-style).
 
 A report next to the viewer lists every line that did not become a region,
 with the reason (unsupported shape such as `panda` or `compass`, a frame the

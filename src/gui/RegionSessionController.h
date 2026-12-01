@@ -38,6 +38,9 @@ public:
         /// The list changed: redraw every view, refresh the actions, and call refresh().
         std::function<void()> changed;
         std::function<void(int id)> properties;
+        /// Edit the style of these regions together (#583): a group, or the
+        /// region rows selected in the tree.
+        std::function<void(const std::vector<int> &ids)> style;
         std::function<void(int id)> analyse;
         /// Whether Analyse applies to this region; absent: when it has pixels.
         std::function<bool(const visivo::regions::Region &)> canAnalyse;

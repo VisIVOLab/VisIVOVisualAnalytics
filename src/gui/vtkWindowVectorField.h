@@ -73,6 +73,11 @@ public:
                                   QWidget *parent = nullptr);
     ~vtkWindowVectorField() override = default;
 
+    /// Show the field in a box of @p boxMpc (0: grid units), as the Box size
+    /// control does. A field a particle snapshot was gridded into (issue #34) is
+    /// opened in the box it spans.
+    void setBoxSize(double boxMpc);
+
 private:
     void setupUi();
     void setupRenderer();

@@ -4,6 +4,8 @@
 #include "AuthWrapper.h"
 #include "BackendsSettingsWidget.h"
 #include "CopilotStatus.h"
+#include "RegionModel.h"
+#include "RegionStyleEditor.h"
 #include "Settings.h"
 #include "app/VrPairService.h"
 
@@ -116,6 +118,7 @@ SettingsDialog::SettingsDialog(Settings *settings, AuthWrapper *auth, QWidget *p
     QWidget *copilotSection = this->buildCopilotSection();
     QWidget *vrPairingSection = this->buildVrPairingSection();
     QWidget *largeCubesSection = this->buildLargeCubesSection();
+    QWidget *regionsSection = this->buildRegionsSection();
 
     // Restore defaults
     QObject::connect(ui->buttonBox, &QDialogButtonBox::clicked, this,
@@ -140,14 +143,14 @@ SettingsDialog::SettingsDialog(Settings *settings, AuthWrapper *auth, QWidget *p
     // keeps its own scroll area, so a tab that still overflows (a long list of
     // remote backends) stays reachable, and the button box is pinned outside
     // them all.
-    this->buildTabs(copilotSection, vrPairingSection, largeCubesSection);
+    this->buildTabs(copilotSection, vrPairingSection, largeCubesSection, regionsSection);
 }
 
 // Move the sections built by the .ui file (plus the two built in code) into a
 // QTabWidget. The widgets are reparented, never recreated, so every pointer the
 // rest of this class holds — ui->lineVLKBUrl, m_copilotKey, … — stays valid.
 void SettingsDialog::buildTabs(QWidget *copilotSection, QWidget *vrPairingSection,
-                               QWidget *largeCubesSection)
+                               QWidget *largeCubesSection, QWidget *regionsSection)
 {
     auto *outer = qobject_cast<QVBoxLayout *>(this->layout());
     if (!outer)
@@ -189,7 +192,8 @@ void SettingsDialog::buildTabs(QWidget *copilotSection, QWidget *vrPairingSectio
     };
 
     QWidget *first = addTab(tr("General"), { ui->groupUI, ui->groupPython,
-                                             ui->groupVisualization, largeCubesSection });
+                                             ui->groupVisualization, largeCubesSection,
+                                             regionsSection });
     addTab(tr("Data Access"), { ui->groupVLKB, ui->groupPanoramicView });
     addTab(tr("Backends"), { ui->groupBackend, this->backendsWidget, vrPairingSection });
     addTab(tr("Copilot"), { copilotSection });
@@ -268,6 +272,9 @@ void SettingsDialog::accept()
         this->settings->setLodBudgetMb(this->m_lodBudget->value());
         this->settings->setLodAutoRefine(this->m_lodAuto->isChecked());
     }
+    if (this->m_regionStyle)
+        this->settings->setRegionDefaultStyle(
+                visivo::regions::styleToText(this->m_regionStyle->style()));
     QDialog::accept();   // emits accepted → Settings::updated (the Copilot panel re-applies)
 }
 
@@ -460,6 +467,21 @@ QWidget *SettingsDialog::buildLargeCubesSection()
     QObject::connect(m_lodEnabled, &QCheckBox::toggled, m_lodAuto, &QWidget::setEnabled);
     m_lodBudget->setEnabled(m_lodEnabled->isChecked());
     m_lodAuto->setEnabled(m_lodEnabled->isChecked());
+    return group;
+}
+
+QWidget *SettingsDialog::buildRegionsSection()
+{
+    auto *group = new QGroupBox(tr("Regions"), this);
+    auto *col = new QVBoxLayout(group);
+    auto *note = new QLabel(tr("Style of a region you draw from now on. A region already drawn, "
+                               "or read from a file, keeps its own."),
+                            group);
+    note->setWordWrap(true);
+    m_regionStyle = new RegionStyleEditor(false, group);
+    m_regionStyle->setStyle(visivo::regions::styleFromText(this->settings->getRegionDefaultStyle()));
+    col->addWidget(note);
+    col->addWidget(m_regionStyle);
     return group;
 }
 

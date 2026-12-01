@@ -35,8 +35,24 @@ class FileHeaderResponse(BaseModel):
     cards: list[str]
 
 
+class PlutoCompanionChoice(BaseModel):
+    """The files of a PLUTO run the user chose (issue #585), each a path on
+    the backend's file system: ``out`` the ``dbl.out`` / ``flt.out``, ``grid``
+    the ``grid.out``, ``definitions`` the ``definitions.h`` / ``pluto.ini``.
+    Omitted (None) keeps what is found or kept; an empty string forgets that
+    one; ``forget`` drops everything kept for the run folder first. What is
+    given is checked and kept for the data file's folder, so the run's next
+    outputs open without asking."""
+    out: str | None = None
+    grid: str | None = None
+    definitions: str | None = None
+    forget: bool = False
+
+
 class FileClassifyRequest(BaseModel):
     path: str
+    #: A PLUTO data file whose companion files are elsewhere (issue #585).
+    pluto_companions: PlutoCompanionChoice | None = None
 
 
 class ParticleComponentInfo(BaseModel):
@@ -68,6 +84,11 @@ class FileClassifyResponse(BaseModel):
     #: each opened by its own path; ``open_path`` is the first. Empty for a
     #: file of one component.
     components: list[ParticleComponentInfo] = []
+    #: A PLUTO output that does not open as it stands (issue #585): one row per
+    #: companion file (``role``, ``label``, ``required``, ``path`` found or
+    #: kept, ``how``, ``note``), ``reason`` what is missing or disagrees, so the
+    #: client can ask for the files. None for every other file.
+    pluto_companions: dict | None = None
 
 
 #: A VBT's byte order chosen against its header (issue #165): "little" or
@@ -91,6 +112,9 @@ class OpenDatasetRequest(BaseModel):
     path: str
     # A VBT volume field only: read the file in this byte order (issue #165).
     byte_order: VbtByteOrder = None
+    # A PLUTO output whose dbl.out / grid.out / definitions.h are elsewhere
+    # (issue #585): checked, kept for the data file's folder, then used.
+    pluto_companions: PlutoCompanionChoice | None = None
 
 
 class DecompressRequest(BaseModel):

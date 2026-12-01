@@ -2,6 +2,7 @@
 
 #include "CatalogueFormat.h"
 #include "CatalogueSelectionState.h"
+#include "WindowPlacement.h"
 #include "app/BackendTaskFollow.h"
 #include "app/SnapshotState.h"
 #include "app/TaskQuitDrain.h"
@@ -24,6 +25,7 @@
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -45,6 +47,20 @@ namespace profiles = visivo::profiles;
 namespace {
 
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+/// A tab's page in a scroll area: what the page asks for (a form, a summary and a plot of
+/// 300 px) is the page's, not the dialog's minimum, so the window can be as small as the
+/// screen needs and the buttons below the tabs stay in sight.
+QScrollArea *scrolling(QWidget *page)
+{
+    auto *area = new QScrollArea;
+    area->setWidgetResizable(true);
+    area->setFrameShape(QFrame::NoFrame);
+    area->setWidget(page);
+    // The page is the tab's own background, as before.
+    area->viewport()->setAutoFillBackground(false);
+    return area;
+}
 
 QCustomPlot *newPlot(QWidget *parent)
 {
@@ -120,11 +136,11 @@ SimulationDiagnosticsDialog::SimulationDiagnosticsDialog(
     this->updatePopulation();
 
     m_tabs = new QTabWidget(this);
-    m_tabs->addTab(this->buildHistogramTab(numericFields), u"Histogram"_s);
-    m_tabs->addTab(this->buildProfileTab(numericFields), u"Profile"_s);
-    m_tabs->addTab(this->buildPhaseTab(numericFields), u"Phase diagram"_s);
-    m_tabs->addTab(this->buildTotalsTab(), u"Totals"_s);
-    m_tabs->addTab(this->buildStarTab(), u"Star formation"_s);
+    m_tabs->addTab(scrolling(this->buildHistogramTab(numericFields)), u"Histogram"_s);
+    m_tabs->addTab(scrolling(this->buildProfileTab(numericFields)), u"Profile"_s);
+    m_tabs->addTab(scrolling(this->buildPhaseTab(numericFields)), u"Phase diagram"_s);
+    m_tabs->addTab(scrolling(this->buildTotalsTab()), u"Totals"_s);
+    m_tabs->addTab(scrolling(this->buildStarTab()), u"Star formation"_s);
     outer->addWidget(m_tabs, 1);
 
     auto *runRow = new QHBoxLayout;
@@ -1246,6 +1262,13 @@ void SimulationDiagnosticsDialog::runKind(Kind kind)
 
 void SimulationDiagnosticsDialog::start(const Job &job)
 {
+    // Which SubFind object this run is for (none for another centre). It becomes the
+    // object of the result on show only when the run's result is accepted, so a run
+    // dropped for another one never labels the result of an earlier run.
+    if ((job.kind == Kind::Profile || job.kind == Kind::Star) && job.exportPath.isEmpty())
+        (job.kind == Kind::Star ? m_pendingStarObject : m_pendingProfileObject) =
+                profiles::ObjectIdentity::of(job.kind == Kind::Star ? job.star.centre
+                                                                    : job.profile.centre);
     // One request out at a time: a run given up on is dropped first, and
     // this one goes out when its worker has returned.
     if (m_inFlight) {
@@ -1318,6 +1341,10 @@ void SimulationDiagnosticsDialog::start(const Job &job)
                 this->present(outcome);
         } else if (!m_rerunQueued) {
             m_run->setEnabled(true);   // cancelled: free to compute again
+            // The run was given up on and nothing took its place: its line says so, also
+            // when the label was emptied meanwhile (a tab cleared by a new population).
+            if (!m_running && summaryOf(outcome.kind)->text().isEmpty())
+                summaryOf(outcome.kind)->setText(u"Cancelled."_s);
         }
         if (m_rerunQueued) {
             m_rerunQueued = false;
@@ -1473,6 +1500,9 @@ void SimulationDiagnosticsDialog::present(const Outcome &outcome)
         this->presentHistogram(outcome.histogram);
         break;
     case Kind::Profile:
+        // Only an accepted result takes the object of the run that made it.
+        if (outcome.profile.valid)
+            m_profileObject = m_pendingProfileObject;
         this->presentProfile(outcome.profile);
         break;
     case Kind::Phase:
@@ -1486,8 +1516,10 @@ void SimulationDiagnosticsDialog::present(const Outcome &outcome)
         this->presentTotals(outcome.totals);
         break;
     case Kind::Star:
-        if (outcome.star.valid)
+        if (outcome.star.valid) {
             m_starAsked = outcome.starAsked;
+            m_starObject = m_pendingStarObject;
+        }
         this->presentStar(outcome.star);
         break;
     }
@@ -1614,8 +1646,16 @@ void SimulationDiagnosticsDialog::presentProfile(const profiles::ProfileResult &
         text += u" Radii in %1 (%2): the plot and the last columns of the CSV; the CSV's other "
                 u"radius columns keep the table's unit."_s.arg(result.radiusAxis.unit,
                                                                result.radiusAxis.note);
-    text += u" Values in the table's units as it states them (comoving and /h where the run "
-            u"uses them); the CSV gives the factors to physical units."_s;
+    if (profiles::physicalDensity(result, u"density"_s).present
+        || profiles::physicalDensity(result, u"surface_density"_s).present
+        || profiles::physicalDensity(result, u"linear_density"_s).present)
+        text += u" Densities in physical units with the radius in kpc (the CSV also keeps them "
+                u"in the table's); other values in the table's units as it states them "
+                u"(comoving and /h where the run uses them); the CSV gives the factors to "
+                u"physical units."_s;
+    else
+        text += u" Values in the table's units as it states them (comoving and /h where the run "
+                u"uses them); the CSV gives the factors to physical units."_s;
     const QString note = result.provenance.value(u"code_units_note"_s).toString();
     m_profileSummary->setToolTip(note);
     m_profileSummary->setText(text);
@@ -1701,15 +1741,23 @@ void SimulationDiagnosticsDialog::plotProfile()
     bool logY = true;
     QString yTitle;
     if (show == u"density"_s) {
-        addCurve(r.density, primary, u"density"_s);
-        yTitle = profiles::axisTitle(u"ρ"_s, profiles::unitOf(r.units, u"density"_s));
+        // With the radius in physical kpc the densities are physical too, so the two
+        // axes agree; any other radius unit keeps the table's, named on the axis.
+        const profiles::PhysicalDensity phys = profiles::physicalDensity(r, u"density"_s);
+        addCurve(profiles::scaledBy(r.density, phys), primary, u"density"_s);
+        yTitle = profiles::axisTitle(u"ρ"_s, phys.present ? profiles::unitDisplay(phys.unit)
+                                                          : profiles::unitOf(r.units, u"density"_s));
     } else if (show == u"surface_density"_s) {
-        addCurve(r.surfaceDensity, primary, u"Σ"_s);
-        yTitle = profiles::axisTitle(u"Σ"_s, profiles::unitOf(r.units, u"surface_density"_s));
+        const profiles::PhysicalDensity phys = profiles::physicalDensity(r, u"surface_density"_s);
+        addCurve(profiles::scaledBy(r.surfaceDensity, phys), primary, u"Σ"_s);
+        yTitle = profiles::axisTitle(u"Σ"_s, phys.present ? profiles::unitDisplay(phys.unit)
+                                                          : profiles::unitOf(r.units, u"surface_density"_s));
     } else if (show == u"linear_density"_s) {
-        addCurve(r.linearDensity, primary, u"λ"_s);
+        const profiles::PhysicalDensity phys = profiles::physicalDensity(r, u"linear_density"_s);
+        addCurve(profiles::scaledBy(r.linearDensity, phys), primary, u"λ"_s);
         yTitle = profiles::axisTitle(u"λ = dM/dz"_s,
-                                     profiles::unitOf(r.units, u"linear_density"_s));
+                                     phys.present ? profiles::unitDisplay(phys.unit)
+                                                  : profiles::unitOf(r.units, u"linear_density"_s));
     } else if (show == u"enclosed_mass"_s) {
         const QString name = u"M(<%1)"_s.arg(binName);
         addCurve(r.enclosedMass, primary, name);
@@ -1961,6 +2009,44 @@ void SimulationDiagnosticsDialog::presentTotals(const profiles::TotalsResult &re
     m_totalsTable->resizeRowsToContents();
 }
 
+void SimulationDiagnosticsDialog::setVisible(bool visible)
+{
+    // The first show puts the window inside the screen it is wanted on: as tall as the
+    // screen allows (room for the title bar and the margins), up to what the longest tab
+    // asks for. The tabs scroll, so the buttons below them are always in sight.
+    if (visible && !m_placed) {
+        m_placed = true;
+        QScreen *screen = visivo::screenForNewWindow(this->parentWidget());
+        if (screen) {
+            const QRect available = screen->availableGeometry();
+            this->resize(std::min(900, available.width() - 40),
+                         std::clamp(available.height() - 80, 300, 1100));
+        }
+        visivo::pullBackInside(this, visivo::placeInside(this, screen, true));
+    }
+    QDialog::setVisible(visible);
+}
+
+QString SimulationDiagnosticsDialog::pickSaveFile(const QString &title, const QString &name,
+                                                  const QString &filter)
+{
+    const QPointer<SimulationDiagnosticsDialog> guard(this);
+    const QString path = QFileDialog::getSaveFileName(this, title, name, filter);
+    // The dialog may have been closed during the modal loop (its window, its parent, the
+    // application): then nothing is saved, and the caller must not touch its members.
+    if (!guard)
+        return QString();
+    // After the panel is gone, not while it closes: the window that takes the focus
+    // back is chosen then.
+    QTimer::singleShot(0, guard, [guard]() {
+        if (!guard)
+            return;
+        guard->raise();
+        guard->activateWindow();
+    });
+    return path;
+}
+
 void SimulationDiagnosticsDialog::savePng()
 {
     const Kind kind = currentKind();
@@ -1969,9 +2055,11 @@ void SimulationDiagnosticsDialog::savePng()
     const QString name = kind == Kind::Histogram ? u"selection-diagnostics.png"_s
             : kind == Kind::Profile             ? u"profile.png"_s
                                                 : this->defaultFigureName(u"png"_s);
-    const QString path = QFileDialog::getSaveFileName(this, u"Save diagnostics plot"_s, name,
-                                                      u"PNG image (*.png)"_s);
-    if (!path.isEmpty() && plotOf(kind))
+    const QString path = this->pickSaveFile(u"Save diagnostics plot"_s, name,
+                                    u"PNG image (*.png)"_s);
+    if (path.isEmpty())
+        return;   // cancelled, or the dialog is gone: no member is touched
+    if (plotOf(kind))
         plotOf(kind)->savePng(path, 1600, 1000, 1.0, -1);
 }
 
@@ -1997,12 +2085,15 @@ void SimulationDiagnosticsDialog::savePdf()
     const QString name = kind == Kind::Histogram ? u"selection-diagnostics.pdf"_s
             : kind == Kind::Profile             ? u"profile.pdf"_s
                                                 : this->defaultFigureName(u"pdf"_s);
-    const QString path = QFileDialog::getSaveFileName(this, u"Save diagnostics plot"_s, name,
-                                                      u"PDF document (*.pdf)"_s);
+    const QString path = this->pickSaveFile(u"Save diagnostics plot"_s, name,
+                                    u"PDF document (*.pdf)"_s);
+    // An empty path first: the dialog may be gone (no member is touched then).
+    if (path.isEmpty())
+        return;
     // The plot is looked up again: the picker is modal, and a run can have
     // redrawn the diagram meanwhile.
     QCustomPlot *plot = plotOf(kind);
-    if (path.isEmpty() || !plot)
+    if (!plot)
         return;
     // Vectors: the axes, text and contours stay sharp at any size.
     if (!plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
@@ -2020,8 +2111,8 @@ void SimulationDiagnosticsDialog::saveFits()
         const std::optional<profiles::PhaseExport> written = m_star.exportOf(u"fits"_s);
         const profiles::StarFormationRequest asked = m_starAsked;
         const quint64 generation = m_starGeneration;
-        const QString path = QFileDialog::getSaveFileName(
-                this, u"Save the star formation history as FITS"_s,
+        const QString path = this->pickSaveFile(
+                u"Save the star formation history as FITS"_s,
                 written ? written->filename : this->defaultFigureName(u"fits"_s),
                 u"FITS table (*.fits)"_s);
         if (path.isEmpty())
@@ -2048,8 +2139,8 @@ void SimulationDiagnosticsDialog::saveFits()
     const profiles::PhaseRequest asked = m_phaseAsked;
     const std::vector<BackendTabularFilter> filters = m_phaseAskedFilters;
     const quint64 generation = m_phaseGeneration;
-    const QString path = QFileDialog::getSaveFileName(
-            this, u"Save the histogram as FITS"_s,
+    const QString path = this->pickSaveFile(
+            u"Save the histogram as FITS"_s,
             written ? written->filename : this->defaultFigureName(u"fits"_s),
             u"FITS image (*.fits)"_s);
     if (path.isEmpty())
@@ -2153,8 +2244,8 @@ void SimulationDiagnosticsDialog::saveCsv()
             : kind == Kind::Totals              ? u"selection-totals.csv"_s
             : kind == Kind::Star                ? u"star-formation-history.csv"_s
                                                 : this->defaultFigureName(u"csv"_s);
-    const QString path = QFileDialog::getSaveFileName(this, u"Save diagnostics table"_s, name,
-                                                      u"CSV table (*.csv)"_s);
+    const QString path = this->pickSaveFile(u"Save diagnostics table"_s, name,
+                                    u"CSV table (*.csv)"_s);
     if (path.isEmpty())
         return;
     // A run that asked for the exports has the backend's CSV (non-empty bins,
@@ -2527,6 +2618,37 @@ void SimulationDiagnosticsDialog::showObject(bool starFormation)
     }
     // One step from the object to its plot: the run starts here (Cancel stops it).
     this->run();
+}
+
+bool SimulationDiagnosticsDialog::canShowObject(const QString &datasetId,
+                                                const profiles::CentreChoice &target,
+                                                bool starFormation) const
+{
+    if (datasetId != m_datasetId)
+        return false;
+    const Kind kind = starFormation ? Kind::Star : Kind::Profile;
+    // A run under way is the object's when it was started for it; a result on show when
+    // the run that made it was: not whatever the target source answers now, the
+    // selection moves on.
+    if (m_running && m_runningKind == kind && !m_runningExportOnly)
+        return (starFormation ? m_pendingStarObject : m_pendingProfileObject).is(target);
+    if (starFormation ? m_hasStar : m_hasProfile)
+        return (starFormation ? m_starObject : m_profileObject).is(target);
+    // Nothing on that tab yet: it is computed for the live target, so that must be the object.
+    const std::optional<profiles::CentreChoice> live = m_subfindTarget ? m_subfindTarget()
+                                                                       : std::nullopt;
+    return live && profiles::ObjectIdentity::of(*live).is(target);
+}
+
+void SimulationDiagnosticsDialog::showObjectAgain(bool starFormation)
+{
+    const Kind kind = starFormation ? Kind::Star : Kind::Profile;
+    const bool has = starFormation ? m_hasStar : m_hasProfile;
+    if (!has && !(m_running && m_runningKind == kind)) {
+        this->showObject(starFormation);
+        return;
+    }
+    m_tabs->setCurrentIndex(starFormation ? 4 : 1);
 }
 
 void SimulationDiagnosticsDialog::adoptSibling(const QString &datasetId)
