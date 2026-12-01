@@ -6,6 +6,50 @@ FITS file with a length-3 component axis. Open it with *Data ▸ Open Velocity
 Field…*, or with *File ▸ Open…* on such a file. A galaxy catalogue can be
 overlaid to compare the reconstruction with observed motions.
 
+## A velocity field from particles
+
+A particle simulation has no grid, but its velocities can be put on one. In the
+window of a Gadget gas component (or any particle table with `vx`, `vy`, `vz`
+columns), *Tools ▸ Velocity Field…* opens the *Smoothed Slice / Cube* dialog on
+its *Velocity field* product. The backend interpolates the three components
+with the SPH kernel and the smoothing lengths of the projected maps on a
+uniform grid over the box you set (*Set the box from…* offers the rows drawn,
+the selected region or the SubFind target; give a cube, since this viewer's box
+is a cube), and the result opens here, in the box it spans, with the same
+streamlines, arrows, vorticity colouring and basins as a reconstructed field.
+
+- **Weighting**: the default is the mass-weighted mean, f = Σ m v W / Σ m W,
+  the usual one for a velocity. *Volume* weights by V = m/ρ instead; the two
+  differ where dense and dilute gas overlap along a line of sight in the
+  kernel. A velocity is always divided by the kernel sum.
+- **Velocity**: *As stored in the snapshot*, or *Relative to the mean velocity
+  inside the box*, which subtracts the mass-weighted mean velocity of the
+  particles in the box so that a halo's own motion shows and not its drift
+  through the box. The subtracted vector is written in the file (`VELREF`) and
+  shown in the result.
+- **Kernel**, **Kernel scale**, **Periodic box**, **Limit**: as for a smoothed
+  cube. The grid shown before the run counts the three components.
+- Units: the file is in the snapshot's physical km/s (a Gadget snapshot's
+  `sqrt(a)` convention is applied with the factor the reader declares), the
+  axes in physical kpc; the viewer's *Box size* is set to the box the grid
+  spans, in Mpc. Voxels no kernel reaches are blank, and streamlines stop
+  there.
+
+The grid is only as good as the particles that sample it: where the kernels are
+narrower than a voxel the result states how many (*unresolved*), and a
+resolution finer than the smoothing length adds no detail. Streamlines from a
+grid of the particles agree with those of the same field given on a grid
+(tested on analytic flows), and of one halo's gas the streamlines at 24 and 48
+voxels stay within 3% and 0.6% of the box of those at 96. Dark matter and stars have no smoothing length
+in a snapshot read from the files, so for them the entry says why it is not
+available; a loaded table of particles (a VBT or an IPAC file) gets the lengths
+from the distance to the 32nd neighbour. The *relative to the mean velocity*
+option counts the particles inside the box across a periodic face too, as the
+smoothing does.
+
+Technical details: [SPH-smoothed slices and
+cubes](../../technical/backend-api/particle-smooth.md#particle-velocity-field).
+
 ## Flow
 
 - *Streamlines*: traces that follow the flow from *Seeds* starting points.

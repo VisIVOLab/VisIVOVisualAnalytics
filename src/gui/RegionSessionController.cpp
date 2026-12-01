@@ -10,6 +10,8 @@
 #include <QPoint>
 #include <QStatusBar>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
 using visivo::regions::Region;
 
@@ -106,6 +108,15 @@ void RegionSessionController::showRowMenu(int id, const QPoint &globalPos)
     QMenu menu;
     menu.setTitle(r->name);
     QAction *props = menu.addAction(u"Properties…"_s);
+    // Several region rows selected, this one among them: set their style together.
+    std::vector<int> picked;
+    if (m_tree)
+        for (int p : m_tree->selectedRegionIds())
+            picked.push_back(p);
+    const bool several = picked.size() > 1 && std::find(picked.begin(), picked.end(), id) != picked.end();
+    QAction *styleMany = nullptr;
+    if (several && m_hooks.style)
+        styleMany = menu.addAction(u"Style of %1 Regions…"_s.arg(picked.size()));
     QAction *analyse = menu.addAction(u"Analyse"_s);
     analyse->setEnabled(m_hooks.canAnalyse ? m_hooks.canAnalyse(*r)
                                            : visivo::regions::hasArea(r->shape));
@@ -128,6 +139,14 @@ void RegionSessionController::showRowMenu(int id, const QPoint &globalPos)
     if (chosen == props) {
         if (m_hooks.properties)
             m_hooks.properties(id);
+    } else if (styleMany && chosen == styleMany) {
+        // The rows may have changed while the menu ran: the ones still listed.
+        std::vector<int> still;
+        for (int p : picked)
+            if (m_list->find(p))
+                still.push_back(p);
+        if (!still.empty())
+            m_hooks.style(still);
     } else if (chosen == analyse) {
         // The window measures the selected region, through its own gate.
         if (editable() && m_list->selectedId() != id) {
@@ -171,6 +190,9 @@ void RegionSessionController::showGroupMenu(int batch, const QPoint &globalPos)
             ++hidden;
     const int n = int(ids.size());
     QMenu menu;
+    QAction *styleAll = menu.addAction(n == 1 ? u"Style…"_s : u"Style of %1 Regions…"_s.arg(n));
+    styleAll->setEnabled(bool(m_hooks.style));
+    menu.addSeparator();
     QAction *showAll = menu.addAction(u"Show All"_s);
     QAction *hideAll = menu.addAction(u"Hide All"_s);
     showAll->setEnabled(hidden > 0 && editable());
@@ -189,7 +211,10 @@ void RegionSessionController::showGroupMenu(int batch, const QPoint &globalPos)
     const std::vector<int> now = idsOf(batch);
     if (now.empty())
         return;
-    if (chosen == showAll || chosen == hideAll) {
+    if (chosen == styleAll) {
+        if (m_hooks.style)
+            m_hooks.style(now);
+    } else if (chosen == showAll || chosen == hideAll) {
         if (editable() && m_list->setVisible(now, chosen == showAll) > 0)
             m_hooks.changed();
     } else if (chosen == deleteAll) {

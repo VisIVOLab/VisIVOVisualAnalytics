@@ -36,6 +36,7 @@ private slots:
     void opacityNodesScale();
 
     void typedLimitsKeepTheirPhysicalValueAcrossUnits();
+    void theBarRangeFollowsTheUnitSwitchBothWays();
     void aReadIsDroppedWhenItsFieldOrUnitsChanged();
     void theCastDrawsOnlyCompositeWithoutAClip();
 };

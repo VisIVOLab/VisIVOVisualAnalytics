@@ -80,6 +80,17 @@ QImage renderScene(vtkRenderWindow *window, vtkRenderer *renderer, const QSize &
                    bool transparent, const std::function<void(bool)> &hideAnnotations,
                    QString *error);
 
+/// One frame of a movie (issue #54): the scene of `window` as a picture of `out`
+/// pixels whatever the window's size and shape, read back like renderScene (in
+/// tiles, so the window is never resized) with the camera's field widened so
+/// that a picture of another shape than the window's shows the same scene
+/// instead of a stretched one. `prepare(true)` is called before the read-back
+/// and `prepare(false)` after it (the movie's own camera pose goes on the
+/// window's camera there and comes off again), and the window then draws its
+/// own state once more. Returns a null image and an error text on failure.
+QImage renderFrame(vtkRenderWindow *window, vtkRenderer *renderer, const QSize &out,
+                   const std::function<void(bool)> &prepare, QString *error);
+
 /// Draw `annotations` on `painter`, which is scaled so that one unit is one
 /// logical pixel of the view.
 void paintAnnotations(QPainter &painter, const Annotations &annotations);

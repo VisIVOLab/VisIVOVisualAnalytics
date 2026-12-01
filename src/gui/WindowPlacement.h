@@ -32,27 +32,37 @@ inline QScreen *screenForNewWindow(const QWidget *requester)
     return QGuiApplication::primaryScreen();
 }
 
-/// Show @p win maximised on @p screen. Its normal geometry is set on that screen
-/// first, so the window is created there and un-maximising it lands on the screen
-/// too; a minimum size larger than the screen is lowered to it, and a window the
-/// system has left partly outside the available area once shown is pulled back.
-inline void showMaximisedOn(QWidget *win, QScreen *screen)
+/// Put @p win on @p screen, inside its available area: its normal geometry is set
+/// there first, so the window is created on that screen (and un-maximising it lands
+/// on the screen too); a minimum size larger than the screen is lowered to it. The
+/// window is at the area's corner, or in its middle when @p centred.
+/// @return the available area (empty when no screen is known).
+inline QRect placeInside(QWidget *win, QScreen *screen, bool centred = false)
 {
-    if (!win)
-        return;
-    const QRect available = screen ? screen->availableGeometry() : QRect();
-    if (!available.isEmpty()) {
-        // What the window needs is its explicit minimum or what its layout asks for
-        // (the layout's is not in minimumSize() until the window is first shown).
-        const QSize need = win->minimumSize().expandedTo(win->minimumSizeHint());
-        const QSize room = windowgeom::minimumOn(need, available);
-        if (room != need)
-            win->setMinimumSize(room);
-        win->setScreen(screen);
-        win->setGeometry(windowgeom::fitInside(QRect(available.topLeft(), win->size()), available));
-    }
-    win->showMaximized();
+    const QRect available = win && screen ? screen->availableGeometry() : QRect();
     if (available.isEmpty())
+        return available;
+    // What the window needs is its explicit minimum or what its layout asks for
+    // (the layout's is not in minimumSize() until the window is first shown).
+    const QSize need = win->minimumSize().expandedTo(win->minimumSizeHint());
+    const QSize room = windowgeom::minimumOn(need, available);
+    if (room != need)
+        win->setMinimumSize(room);
+    win->setScreen(screen);
+    // A size the layout will ask for is the size it opens at: it is clamped now.
+    const QSize size = centred ? win->size().expandedTo(room) : win->size();
+    QRect wanted(available.topLeft(), size);
+    if (centred)
+        wanted.moveCenter(available.center());
+    win->setGeometry(windowgeom::fitInside(wanted, available));
+    return available;
+}
+
+/// A window the system has left partly outside @p available once shown is pulled
+/// back (a maximised one is left alone).
+inline void pullBackInside(QWidget *win, const QRect &available)
+{
+    if (!win || available.isEmpty())
         return;
     const QPointer<QWidget> guard(win);
     QTimer::singleShot(0, win, [guard, available]() {
@@ -60,6 +70,17 @@ inline void showMaximisedOn(QWidget *win, QScreen *screen)
             return;
         guard->setGeometry(windowgeom::fitInside(guard->geometry(), available));
     });
+}
+
+/// Show @p win maximised on @p screen, its normal geometry on that screen, and
+/// pulled back inside it if the system leaves it partly outside.
+inline void showMaximisedOn(QWidget *win, QScreen *screen)
+{
+    if (!win)
+        return;
+    const QRect available = placeInside(win, screen);
+    win->showMaximized();
+    pullBackInside(win, available);
 }
 
 }   // namespace visivo

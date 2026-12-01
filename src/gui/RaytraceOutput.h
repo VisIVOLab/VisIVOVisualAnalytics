@@ -25,13 +25,13 @@
 class QComboBox;
 class QNetworkAccessManager;
 class QNetworkReply;
-class QProcess;
 class QProgressBar;
 class QPushButton;
 class QTemporaryDir;
 class QTimer;
 
 namespace visivo {
+class MovieEncoder;
 class RenderTaskHandle;
 }
 
@@ -67,6 +67,10 @@ public:
         /// The task a render is: particles, or a cube (issue #106). Its
         /// frames, tone and light are served at /v1/particle_render/{id}/….
         QString taskPath = QStringLiteral("/v1/tasks/particle_render");
+        /// What the render is called in the messages ("Components": the
+        /// several-components picture, #394). Without ``tone`` a still is not
+        /// graded again.
+        QString label = QStringLiteral("Ray-traced");
     };
 
     explicit RaytraceOutput(Source source, QWidget *parent = nullptr);
@@ -77,6 +81,9 @@ public:
     /// The view was turned: the still on show is put away.
     void stillDismissed();
     bool showingStill() const { return m_showingStill; }
+    /// Save the picture as a PNG: the still on show, or one rendered first (the
+    /// file dialog opens when it arrives).
+    void saveStill();
 
 signals:
     /// A still (graded, with its overlay) to show in place of the view.
@@ -131,12 +138,15 @@ private:
     visivo::RaytraceOverlay m_overlay;   ///< as shown when the render was asked for
     QImage m_still;                 ///< the still as graded and annotated now
     bool m_showingStill{ false };
+    bool m_saveWhenReady{ false };  ///< saveStill() waits for the still being rendered
     int m_frames{ 0 };
     int m_fps{ 30 };
     QString m_moviePath;
     QTemporaryDir *m_frameDir{ nullptr };
     QPointer<QNetworkReply> m_regradeReply;
-    QPointer<QProcess> m_ffmpeg;
+    visivo::MovieEncoder *m_encoder{ nullptr };
+    QSize m_customSize{ 1920, 1080 };   ///< the "Custom…" entry's
+    int m_lastResolution{ 0 };          ///< the entry chosen before the one being asked
 
     QComboBox *m_resolution{ nullptr };
     QPushButton *m_stillButton{ nullptr };

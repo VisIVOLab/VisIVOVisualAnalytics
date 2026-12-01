@@ -12,6 +12,8 @@
 #include <functional>
 #include <vector>
 
+class RegionStyleEditor;
+
 struct BackendRegionConvertResult;
 class QComboBox;
 class QDoubleSpinBox;
@@ -58,11 +60,22 @@ public:
 
     /// Show `region`. A different region discards unapplied edits; the same
     /// one (moved on screen) refreshes the numbers unless the user is editing.
+    /// Ignored while the dialog edits a multi-selection: the selection on
+    /// screen no longer says what it is about.
     void setRegion(const visivo::regions::Region &region);
+    /// The same, asked for by the user (Properties…): leaves the multi-selection
+    /// form when it is on.
+    void showRegion(const visivo::regions::Region &region);
+    /// Edit the style of these regions together (#583): only the style fields
+    /// are shown, and Apply changes the ones the user ticked.
+    void setRegions(const std::vector<visivo::regions::Region> &regions);
+    bool isMultiple() const { return !m_multiIds.empty(); }
     int regionId() const { return m_region.id; }
 
 signals:
     void regionEdited(const visivo::regions::Region &region);
+    /// Apply in the multi-selection form: change these fields of these regions.
+    void stylesEdited(const std::vector<int> &ids, const visivo::regions::StyleChange &change);
 
 private:
     using Done = std::function<void(const BackendRegionConvertResult &)>;
@@ -77,6 +90,7 @@ private:
     void apply();
     void finishApply(visivo::regions::Region edited);
     void markEdited();
+    void updateMode();
     void setStatus(const QString &text, bool error);
 
     Backend m_backend;
@@ -84,11 +98,16 @@ private:
     int m_fieldsShape{ -1 };   ///< the shape the field widgets are built for
     bool m_dirty{ false };     ///< the user typed something not yet applied
     bool m_filling{ false };   ///< the dialog itself is writing the fields
+    bool m_styleEdited{ false };   ///< the user changed a style field, not yet applied
+    std::vector<int> m_multiIds;   ///< the regions of the multi-selection form
     bool m_framesKnown{ false };
     int m_showGeneration{ 0 };
     int m_applyGeneration{ 0 };
     QString m_preferredFrame;  ///< the frame to open in once the WCS is known
 
+    QFormLayout *m_head{ nullptr };
+    RegionStyleEditor *m_style{ nullptr };        ///< one region's style
+    RegionStyleEditor *m_multiStyle{ nullptr };   ///< a multi-selection's, each field ticked to change
     QLineEdit *m_name{ nullptr };
     QLabel *m_shapeLabel{ nullptr };
     QComboBox *m_frame{ nullptr };

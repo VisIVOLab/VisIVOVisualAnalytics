@@ -69,6 +69,7 @@ void TestAmrView::summary_saysLevelMemoryAndWhyItDoesNotFit()
     QVERIFY(text.contains(QStringLiteral("Peak memory")));
     QVERIFY(text.contains(QStringLiteral("Finest level that fits the limit:</b> 10")));
     QVERIFY(text.contains(QStringLiteral("Finest level in the region:</b> 9")));
+    QVERIFY(text.contains(QStringLiteral("Levels in the mesh:</b> 6–10")));
     QVERIFY(!text.contains(QStringLiteral("Too large")));
 
     plan.fits = false;
@@ -76,6 +77,18 @@ void TestAmrView::summary_saysLevelMemoryAndWhyItDoesNotFit()
     text = summary(plan);
     QVERIFY(text.contains(QStringLiteral("Too large")));
     QVERIFY(text.contains(QStringLiteral("&lt;b&gt;")));   // the reason is escaped
+}
+
+void TestAmrView::levelsText_namesTheLevelsThePlanHolds()
+{
+    // The mesh of output_00185 holds 7-13 although the run allowed up to 15 (#590).
+    QCOMPARE(levelsText({ 7, 8, 9, 10, 11, 12, 13 }), QStringLiteral("7–13"));
+    QCOMPARE(levelsText({ 13, 7, 8, 9, 10, 11, 12, 13 }), QStringLiteral("7–13"));
+    QCOMPARE(levelsText({ 7, 9, 13 }), QStringLiteral("7, 9, 13"));   // gaps are not hidden
+    QCOMPARE(levelsText({ 4 }), QStringLiteral("4"));
+    QVERIFY(levelsText({}).isEmpty());
+    Plan none;
+    QVERIFY(!summary(none).contains(QStringLiteral("Levels in the mesh")));
 }
 
 void TestAmrView::requestBody_sendsALevelOnlyWhenChosen()

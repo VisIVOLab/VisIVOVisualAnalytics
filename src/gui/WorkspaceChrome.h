@@ -80,6 +80,10 @@ public:
     /// Add a widget to the left column's LAYERS block, below the product tree
     /// (design #1d: the view/rendering controls live here, not in the Inspector).
     void addSessionLayers(QWidget *w);
+    /// Lets the combo boxes, spin boxes, line edits and forms inside `w` shrink to
+    /// the sidebar column (what addSessionLayers() does to a page it takes). A card
+    /// added to a page that is already mounted calls it for itself.
+    static void fitControlsToColumn(QWidget *w);
 
     /// Take a page added with addSessionLayers() out of the LAYERS block again, hidden,
     /// under @p newParent (which then owns it). The particle window swaps the page of the

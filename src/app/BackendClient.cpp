@@ -556,10 +556,19 @@ BackendListFilesResult BackendClient::listFiles(const QString &path) const
 
 BackendClassifyResult BackendClient::classifyFile(const QString &path) const
 {
+    return classifyFile(path, visivo::plutocompanions::Choice{});
+}
+
+BackendClassifyResult BackendClient::classifyFile(
+        const QString &path, const visivo::plutocompanions::Choice &choice) const
+{
     BackendClassifyResult result;
     QString error;
     QJsonObject body;
     body.insert(QStringLiteral("path"), path);
+    if (!choice.isEmpty())
+        body.insert(QStringLiteral("pluto_companions"),
+                    visivo::plutocompanions::choiceBody(choice));
     const QByteArray payload = performPost(
             QUrl(m_baseUrl + QStringLiteral("/v1/files/classify")), QJsonDocument(body), error);
     if (!error.isEmpty()) {
@@ -576,7 +585,29 @@ BackendClassifyResult BackendClient::classifyFile(const QString &path) const
     result.confident = object.value(QStringLiteral("confident")).toBool(false);
     result.detail = object.value(QStringLiteral("detail")).toString();
     result.components = visivo::parseParticleComponents(object.value(QStringLiteral("components")));
+    result.plutoCompanions = visivo::plutocompanions::parseStatus(
+            object.value(QStringLiteral("pluto_companions")));
     return result;
+}
+
+visivo::plutocompanions::Status BackendClient::plutoCompanions(
+        const QString &path, const visivo::plutocompanions::Choice &choice) const
+{
+    namespace pc = visivo::plutocompanions;
+    QString error;
+    int status = 0;
+    const QByteArray payload = performPost(
+            QUrl(m_baseUrl + QStringLiteral("/v1/simulations/pluto/companions")),
+            QJsonDocument(pc::requestBody(path, choice)), error, nullptr, &status);
+    if (!error.isEmpty()) {
+        pc::Status failed;
+        const QString why = status >= 400 ? visivo::replyErrorText(payload) : QString();
+        failed.error = visivo::isMissingRouteReply(status, payload)
+                ? QStringLiteral("This backend cannot choose the files of a PLUTO run; update it.")
+                : (why.isEmpty() ? error : why);
+        return failed;
+    }
+    return pc::parseReply(QJsonDocument::fromJson(payload).object());
 }
 
 BackendSessionDatasetsResult BackendClient::listSessionDatasets(const QString &sessionId) const
@@ -1263,6 +1294,8 @@ BackendCatalogueInfo BackendClient::openCatalogue(const QStringList &paths, cons
             : format == QLatin1String("vbt");
     result.path = object.value(QStringLiteral("path")).toString();
     result.components = visivo::parseParticleComponents(object.value(QStringLiteral("components")));
+    result.componentRows =
+            visivo::parseParticleComponentRows(object.value(QStringLiteral("components")));
     result.snapshot = object.value(QStringLiteral("snapshot")).toObject();
     result.component = object.value(QStringLiteral("component")).toObject();
     if (result.valid)

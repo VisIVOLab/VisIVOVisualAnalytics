@@ -147,8 +147,8 @@ void vtkWindowCatalogue3D::openQuantityComparison()
     // The new view's camera and selection are the group's: it opens on precisely the
     // same region rather than asking the user to align it by hand. (The constructor
     // builds the scene before it can join the group.)
-    if (source->m_rtView && !source->m_rtView->camera().isEmpty())
-        peer->applyComparisonRaytraceCamera(source->m_rtView->camera());
+    if (!source->rayCamera().isEmpty())
+        peer->applyComparisonRaytraceCamera(source->rayCamera());
     else
         peer->applyComparisonCamera(source->comparisonCameraPose());
 
@@ -435,8 +435,8 @@ void vtkWindowCatalogue3D::setComparisonLinked(bool linked, vtkWindowCatalogue3D
     if (reference) {
         if (this->m_comparisonRepresentationLinked)
             this->applyComparisonRepresentation(reference->comparisonRepresentation());
-        if (reference->m_rtView && !reference->m_rtView->camera().isEmpty())
-            this->applyComparisonRaytraceCamera(reference->m_rtView->camera());
+        if (!reference->rayCamera().isEmpty())
+            this->applyComparisonRaytraceCamera(reference->rayCamera());
         else
             this->applyComparisonCamera(reference->comparisonCameraPose());
         // The group's filters too: a pane that was out of step takes the rows the others show.
@@ -1121,7 +1121,7 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
         state.linked = window->m_comparisonLinked;
         state.representationLinked = window->m_comparisonRepresentationLinked;
         state.camera = window->comparisonCameraPose();
-        state.rayCamera = window->m_rtView ? window->m_rtView->camera() : QJsonObject{};
+        state.rayCamera = window->rayCamera();
         state.windowGeometry = window->geometry();
         if (window->m_paneGrid) {
             state.paneHost = true;
@@ -1474,11 +1474,12 @@ void vtkWindowCatalogue3D::applyComparisonRaytraceCamera(const QJsonObject &came
     this->m_comparisonCameraTracker.adopt(this->comparisonCameraPose());
     if (this->m_rtView)
         this->m_rtView->setCamera(camera);
+    if (this->m_layersView && this->geometryMode == GeometryMode::Components)
+        this->m_layersView->setCamera(camera);
     this->renderWindow->Render();
-    // A peer drawn on the backend turns there (the ray-traced view, when it
-    // is the one shown, already has the camera).
-    if (this->m_remoteView && !(this->m_renderStack
-                                && this->m_renderStack->currentWidget() == this->m_rtView))
+    // A peer drawn on the backend turns there (the ray-traced or components
+    // view, when it is the one shown, already has the camera).
+    if (this->m_remoteView && !this->shownRayView())
         this->followCameraInShownView(camera);
 }
 

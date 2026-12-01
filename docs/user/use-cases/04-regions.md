@@ -73,13 +73,33 @@ out for ds9, CARTA or CASA.
    mean spectrum and its statistics (valid pixels, minimum, maximum, mean,
    median, standard deviation) are a new product in *Session Data*.
 
+### Set a region's colour, width and line style
+
+8. Open *Region Properties* on the region again. Under the numbers, set
+   *Colour* to red, *Line width* to 3 and *Line style* to *Dashed*, and press
+   *Apply*. The outline is red, 3 pixels wide and dashed on the slice and on
+   the cutting plane of the 3-D view. Tick *Show the name above the region*
+   to write its name over it, and set *Label size* to change the lettering.
+
+9. To style several regions at once, select their rows in *Session Data*
+   (Cmd or Shift click) and right-click one: *Style of N Regions…*. Tick the
+   fields to change and press *Apply*; the others stay as each region has
+   them. *Settings ▸ General ▸ Regions* sets the style of regions you draw
+   from now on.
+
+   The style goes into the files: *Export Region (CRTF/DS9)…* writes
+   `color=red width=3 dash=1` for ds9 and `color=red, linewidth=3,
+   linestyle=--` for CRTF, and importing the file gives the same region back.
+   The publication figure draws it the same way.
+
 ### Import a region file
 
-8. Choose *Tools ▸ Regions ▸ Import Region (CRTF/DS9)…* and pick `hcg44.reg`.
+10. Choose *Tools ▸ Regions ▸ Import Region (CRTF/DS9)…* and pick `hcg44.reg`.
    Every region of the file joins the list as one change, so a single undo
-   takes the whole import back. Colours and `text={…}` labels are kept.
+   takes the whole import back. Colours, line widths, line styles and
+   `text={…}` labels are kept.
 
-9. The lines that did not become regions are listed in a *Region Import*
+11. The lines that did not become regions are listed in a *Region Import*
    window next to the viewer, with the line number, the text and the reason.
    Here the `panda` line is listed because that shape is not supported. The
    status bar says how many regions were read and how many lines were not.
@@ -91,7 +111,7 @@ out for ds9, CARTA or CASA.
    Imported regions, and the report of the line that was not read.
    ```
 
-10. Look at *Session Data*: under *Regions*, the four regions of the file
+12. Look at *Session Data*: under *Regions*, the four regions of the file
     are grouped under `hcg44.reg (4)`, next to any region you drew. Click
     the row *NGC 3187 background · Annulus*: the annulus is selected on the
     slice, and clicking a region on the slice highlights its row. Untick its
@@ -102,7 +122,7 @@ out for ds9, CARTA or CASA.
 
 ### Regions on the 3-D cutting plane
 
-11. Look at the *3D View*: every visible region of the list is drawn on the cutting
+13. Look at the *3D View*: every visible region of the list is drawn on the cutting
     plane, in its colour, at the channel shown. Rotate the view or move the
     channel bar and the regions move with the plane. You edit regions on the
     slice; the plane shows them. Unticking *Cutting plane* in the *LAYERS*
@@ -121,7 +141,7 @@ out for ds9, CARTA or CASA.
 
 ### Export
 
-12. Choose *Tools ▸ Regions ▸ Export Region (CRTF/DS9)…*. Under *Regions to
+14. Choose *Tools ▸ Regions ▸ Export Region (CRTF/DS9)…*. Under *Regions to
     write:* choose all the regions or the selected one; when some are hidden,
     the first choice writes only the visible ones. Under *Format and
     coordinate frame:* choose, for example, *DS9, sky (FK5)* for ds9 or
