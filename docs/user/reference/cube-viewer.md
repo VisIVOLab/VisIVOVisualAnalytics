@@ -464,7 +464,7 @@ Spectra (probe, 3-D pick, region, stack) open in a pane; their controls are in
   median absolute deviation) and `∫` (integral over the visible spectrum).
 - *Smooth*: display-only kernel (*None*, *Hanning*, *Boxcar 3 / 5 / 7*,
   *Gaussian σ=1 / σ=2*). *Save CSV…* writes the raw data.
-- *Fit Gaussian* / *Clear Fit*, *Load Lines…* / *Clear Lines*: see
+- *Fit Gaussian* / *Clear Fit*, *Fit Lines…*, *Load Lines…* / *Clear Lines*: see
   [Spectral analysis tools](spectral-tools.md).
 - *Compare* / *Clear Overlays*: keeps the current curve on the plot as a
   coloured comparison curve with a legend, so spectra of several regions or

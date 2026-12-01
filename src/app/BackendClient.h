@@ -3158,6 +3158,12 @@ public:
                                          double xMin = std::numeric_limits<double>::quiet_NaN(),
                                          double xMax = std::numeric_limits<double>::quiet_NaN()) const;
 
+    /// POST /v1/spectral/linefit with components (issue #492): @p body is
+    /// visivo::linefit::multiRequestBody. The answer, parsed by
+    /// visivo::linefit::parseMultiResponse; {valid:false, error} when the call
+    /// itself failed.
+    QJsonObject fitSpectralComponents(const QJsonObject &body) const;
+
     /** POST /v1/products/map_math — pixel-wise math on one/two 2-D maps
      *  (UC 3.2). ``op`` ∈ {add,subtract,multiply,divide,ratio,log10,abs,
      *  square,spectral_index}. Binary ops need ``datasetIdB``;

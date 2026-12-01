@@ -30,11 +30,11 @@ import struct
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth import verify_token
 from ..dependencies import (_run_heavy, _require_dataset, _run_heavy_with_limit,
@@ -814,12 +814,29 @@ async def spectral_region(
         raise HTTPException(500, str(exc)) from exc
 
 
+class LineFitComponent(BaseModel):
+    """One line of a many-component fit. What is left out is found by the fit."""
+    type: Literal["gaussian", "lorentzian"] = "gaussian"
+    center: float | None = None
+    fwhm: float | None = None
+    amplitude: float | None = None       # the peak height above the baseline
+    fix_center: bool = False
+    fix_fwhm: bool = False
+    fix_amplitude: bool = False
+    range: list[float] | None = None     # [lo, hi] on the axis: where the line is
+
+
 class LineFitRequest(BaseModel):
     values: list[float]
     axis: list[float]
     with_baseline: bool = True
     x_min: float | None = None
     x_max: float | None = None
+    # 1 to 8 lines. When given, the many-component fit runs and with_baseline
+    # is ignored in favour of `baseline`.
+    components: list[LineFitComponent] | None = Field(default=None, min_length=1, max_length=8)
+    baseline: Literal["none", "constant", "linear"] = "linear"
+    noise: float | None = None           # per-channel sigma for chi2
 
 
 @router.post("/v1/spectral/linefit", tags=["spectral"])
@@ -832,6 +849,11 @@ async def spectral_linefit(request: LineFitRequest, _: None = _auth):
     the axis units, integrated flux, baseline, continuum, equivalent width and
     residual RMS. Optional ``x_min``/``x_max`` (axis units) restrict the fit to
     a window, e.g. the range visible in the profiler.
+
+    With ``components`` (1 to 8 Gaussian or Lorentzian lines) and a ``baseline``
+    it fits them together and returns, per component, the centre, FWHM, peak and
+    integrated flux with 1-sigma errors, the baseline, chi2 and its degrees of
+    freedom, the residual and the component curves (``line_components``).
     """
     if len(request.values) != len(request.axis):
         raise HTTPException(422, "values and axis must have the same length.")
@@ -839,7 +861,10 @@ async def spectral_linefit(request: LineFitRequest, _: None = _auth):
     try:
         result = await asyncio.to_thread(
             worker_line_fit, request.values, request.axis, request.with_baseline,
-            request.x_min, request.x_max)
+            request.x_min, request.x_max,
+            ([c.model_dump() for c in request.components]
+             if request.components is not None else None),
+            request.baseline, request.noise)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

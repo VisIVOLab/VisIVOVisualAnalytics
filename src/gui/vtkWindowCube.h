@@ -7,6 +7,7 @@
 #include "RemoteSessionRecovery.h"
 #include "WcsAxisTicks.h"
 #include "BackendClient.h"
+#include "app/LineFitRequest.h"
 #include "app/SimulationVolume.h"
 #include "app/AmrView.h"
 #include "app/DatasetUsers.h"
@@ -52,6 +53,7 @@ namespace visivo { class MovieExporter; }
 class RaytraceViewport;
 class VolumeRaytracePanel;
 class AngularPowerSettings;
+class LineFitSettings;
 class SharedSelectionLink;
 class HeadsetHubLink;
 class HeadsetActivityList;
@@ -743,6 +745,7 @@ private:
     QComboBox     *m_specInspFitRange  { nullptr };
     QPushButton   *m_specInspFit       { nullptr };
     QPushButton   *m_specInspClearFit  { nullptr };   ///< remove the fitted-curve overlay
+    QPushButton   *m_specInspFitLines  { nullptr };   ///< switches Tools ▸ Spectral Line Fit on/off
     QPushButton   *m_specInspLoadLines { nullptr };
     QPushButton   *m_specInspClearLines{ nullptr };
     QPushButton   *m_specInspPin       { nullptr };
@@ -1164,6 +1167,27 @@ private:
     void noteLocalShareSelection();
     void addLassoShareControls(QWidget *body, QVBoxLayout *outer);
     void refreshShowInHeadset();
+
+    // ── Spectral line fit (issue #492) ───────────────────────────────────────
+    // Several Gaussian or Lorentzian lines and a baseline fitted to the
+    // spectrum in the active pane. Switched on from Tools (or the SPECTRUM
+    // panel's Fit Lines button); the parameters live in Inspector ▸ Parameters
+    // (LineFitSettings), the drawing and the call in the pane's ProfileWidget.
+    // A fit is a product with its replay record (vtkWindowCube_LineFit.cpp).
+    QPointer<QAction> m_actLineFit;
+    QPointer<LineFitSettings> m_lineFitSettings;
+    QPointer<ProfileWidget> m_lineFitTarget;     ///< the pane the settings drive now
+    QVector<QMetaObject::Connection> m_lineFitConnections;
+    struct LineFitSource;
+    void setupLineFitTool();
+    void refreshLineFitTarget();                 ///< follow the active spectrum pane
+    void runLineFit();
+    void onLineFitFinished(ProfileWidget *target, bool ok);
+    void recordLineFit(ProfileWidget *target);
+    void saveLineFitTable();
+    LineFitSource lineFitSource(ProfileWidget *target) const;
+    visivo::linefit::FitProvenance lineFitProvenance(ProfileWidget *target,
+                                                     const LineFitSource &source) const;
 
     // ── Moment-map texture tools (issue #29) ─────────────────────────────────
     // The image viewer's angular power spectrum and skeleton / void detector,

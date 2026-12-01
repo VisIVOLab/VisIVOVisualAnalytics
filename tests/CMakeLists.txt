@@ -272,6 +272,8 @@ add_executable(VisIVOTests
     ${VISIVO_ROOT}/src/gui/MovieExporter.cpp
     TestProductRecipe.h
     test_product_recipe.cpp
+    TestLineFitComponents.h
+    test_line_fit_components.cpp
     TestSessionRemoval.h
     test_session_removal.cpp
     TestLassoReplay.h
