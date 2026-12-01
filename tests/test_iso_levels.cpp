@@ -208,6 +208,63 @@ void TestIsoLevels::theAnswerKeepsOneMeshPerLevel()
     QCOMPARE(r.stride, (QVector<int>{ 1, 2, 2 }));
 }
 
+void TestIsoLevels::theAnswerIsBroughtBackToTheUnitsTheLevelsWereAskedIn()
+{
+    // A simulation shown in physical units asks the backend for level / scale
+    // and gets the file's values back: they are multiplied by the scale again, so
+    // they are the numbers of the levels (a reported legend showed the last
+    // level's entry three times, every returned value being far from the others).
+    const double scale = 6.5e-23;   // physical units per code unit, say
+    const auto surface = [scale](double level, int polys) {
+        return QJsonObject{
+            { u"value"_s, level / scale },
+            { u"num_points"_s, 1 },
+            { u"num_polys"_s, polys },
+            { u"compression"_s, u""_s },
+            { u"points_base64"_s, QString::fromLatin1(QByteArray(12, 'a').toBase64()) },
+            { u"polys_base64"_s, QString::fromLatin1(QByteArray(16, 'b').toBase64()) },
+        };
+    };
+    const QJsonObject answer{
+        { u"valid"_s, true },
+        { u"compression"_s, u""_s },
+        { u"points_base64"_s, QString::fromLatin1(QByteArray(12, 'a').toBase64()) },
+        { u"polys_base64"_s, QString::fromLatin1(QByteArray(16, 'b').toBase64()) },
+        { u"num_points"_s, 1 },
+        { u"num_polys"_s, 1 },
+        { u"levels"_s, QJsonArray{ surface(1e-26, 1), surface(1e-25, 1), surface(1e-24, 1) } },
+        { u"skipped_levels"_s, QJsonArray{ 1e-20 / scale } },
+    };
+    const BackendIsosurfaceResult r = BackendClient::parseIsosurfaceResultObject(answer, scale);
+    QCOMPARE(r.surfaces.size(), 3);
+    QVERIFY(qFuzzyCompare(r.surfaces[0].value, 1e-26));
+    QVERIFY(qFuzzyCompare(r.surfaces[2].value, 1e-24));
+    QVERIFY(qFuzzyCompare(r.skippedLevels[0], 1e-20));
+}
+
+void TestIsoLevels::theLegendListsEachSurfaceWithItsOwnLevel()
+{
+    // Levels a decade apart far below 1: matched by absolute distance every
+    // drawn value would be nearest the smallest level.
+    auto levels = makeLevels({ 1e-26, 1e-25, 1e-24 }, nullptr, Ramp::Decreasing, { 0.2, 0.8 });
+    levels[1].opacity = 0.9;
+    levels[1].opacityEdited = true;
+    levels[1].colour = QColor(Qt::green);
+    const QVector<double> drawn{ 1e-26, 1e-25, 1e-24 };
+    const QVector<Level> listed = levelsDrawn(levels, drawn);
+    QCOMPARE(listed.size(), 3);
+    QCOMPARE(listed[0].opacity, 0.8);
+    QCOMPARE(listed[1].opacity, 0.9);
+    QCOMPARE(listed[1].colour, QColor(Qt::green));
+    QCOMPARE(listed[2].opacity, 0.2);
+    compareValues(values(listed), { 1e-26, 1e-25, 1e-24 });
+    // A value a rounding away is still its own level.
+    QCOMPARE(levelNearest(levels, 1e-25 * (1.0 + 1e-14))->opacity, 0.9);
+    // A level that cut nothing is not listed: only the drawn ones are.
+    QCOMPARE(levelsDrawn(levels, { 1e-26, 1e-24 }).size(), 2);
+    QVERIFY(levelNearest({}, 1.0) == nullptr);
+}
+
 void TestIsoLevels::anOlderAnswerHasOnlyTheFirstSurface()
 {
     const QJsonObject answer{

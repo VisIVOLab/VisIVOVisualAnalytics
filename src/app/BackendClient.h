@@ -3148,7 +3148,11 @@ public:
     BackendIsosurfaceResult requestIsosurfaceLevels(const QString &datasetId,
                                                     const QVector<double> &levels) const;
     /// The answer of /v1/products/isosurface, decoded (a network-free seam).
-    static BackendIsosurfaceResult parseIsosurfaceResultObject(const QJsonObject &object);
+    /// The backend names its levels in the file's values; `valueScale` (the
+    /// request's divisor, displayValueScale) brings them back to the values the
+    /// viewer asked in, so the legend can tell which surface is which level.
+    static BackendIsosurfaceResult parseIsosurfaceResultObject(const QJsonObject &object,
+                                                               double valueScale = 1.0);
     BackendMomentResult requestMoment(const QString &datasetId, int order, int channelStart,
                                       int channelEnd, bool maskEnabled,
                                       double thresholdValue, bool thresholdAuto = false,
