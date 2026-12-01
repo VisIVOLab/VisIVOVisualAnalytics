@@ -6,38 +6,22 @@
 
 #include "MomentMapController.h"
 
+#include "MomentToolBlock.h"
 #include "ToolProgressSheet.h"
 
 #include "AnalysisParamStore.h"
 #include "app/DiagnosticsManager.h"
-#include "theme/ToolDialogStyle.h"
-#include "theme/VisivoTheme.h"
 
-#include <QCheckBox>
-#include <QComboBox>
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QDoubleSpinBox>
-#include <QFormLayout>
-#include <QFrame>
 #include <QFutureWatcher>
-#include <QHBoxLayout>
-#include <QLabel>
 #include <QMainWindow>
-#include <QMessageBox>
 #include <QPointer>
-#include <QPushButton>
-#include <QSizePolicy>
-#include <QSpinBox>
 #include <QStatusBar>
-#include <QVBoxLayout>
 #include <QtConcurrent>
 
 #include <vtkImageData.h>
 
 #include <algorithm>
 #include <cmath>
-#include <array>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -92,47 +76,66 @@ bool MomentMapController::isBusy() const
     return m_busy;
 }
 
-void MomentMapController::startComputation(int defaultOrder)
+void MomentMapController::setNoiseEstimate(double sigma, const QString &where)
 {
-    if (m_busy) {
-        return; // guard against re-entrancy
-    }
-
-    Config config = m_currentConfig;
-    config.order = defaultOrder;
-    // Restore the channel range + mask settings last used for THIS dataset so the
-    // dialog re-opens with them across sessions (order comes from the menu action,
-    // so it is NOT persisted).
-    const QVariantMap saved = AnalysisParamStore().load(m_filepath, u"moment"_s);
-    const bool restoredFromLastSession = !saved.isEmpty();
-    {
-        if (saved.contains(u"channelStart"_s))  config.channelStart  = saved.value(u"channelStart"_s).toInt();
-        if (saved.contains(u"channelEnd"_s))    config.channelEnd    = saved.value(u"channelEnd"_s).toInt();
-        if (saved.contains(u"maskEnabled"_s))   config.maskEnabled   = saved.value(u"maskEnabled"_s).toBool();
-        if (saved.contains(u"thresholdAuto"_s)) config.thresholdAuto = saved.value(u"thresholdAuto"_s).toBool();
-        if (saved.contains(u"thresholdValue"_s)) config.thresholdValue = saved.value(u"thresholdValue"_s).toDouble();
-    }
-    // Clamp restored channels to the current cube depth (defensive against a
-    // corrupted/hand-edited settings file).
-    {
-        const int maxCh = std::max(0, m_depth - 1);
-        config.channelStart = std::clamp(config.channelStart, 0, maxCh);
-        config.channelEnd   = std::clamp(config.channelEnd, 0, maxCh);
-    }
-    // If the stored channel range is empty/uninitialised, default to the full cube.
-    if (config.channelEnd <= config.channelStart) {
-        const int totalChannels = std::max(1, m_depth);
-        config.channelStart = 0;
-        config.channelEnd = totalChannels - 1;
-    }
-    // The window owns the run from here: it validates, persists, raises its own
-    // progress sheet and dispatches, and stays open afterwards. dispatch() is
-    // also the copilot's entry point, so it creates no sheet of its own — an
-    // agent-driven compute must not put a modal sheet in anyone's way.
-    this->openMomentDialog(defaultOrder, config, restoredFromLastSession);
+    m_noiseSigma = sigma;
+    m_noiseWhere = where;
+    if (m_block)
+        m_block->setNoiseEstimate(sigma, where);
 }
 
-// Headless compute (no dialog): the scientific copilot builds a Config from its
+void MomentMapController::closeSettings()
+{
+    if (!m_block)
+        return;
+    // Out of the Inspector first (the window releases its slot), then gone: the
+    // next switch-on builds the block again from what was saved.
+    QPointer<MomentToolBlock> block = m_block;
+    emit settingsClosed();
+    if (block)
+        block->deleteLater();
+    m_block.clear();
+}
+
+void MomentMapController::startComputation(int defaultOrder)
+{
+    // A tool that is already on keeps what the user typed: only the order is
+    // chosen again, and the block is brought to the front. While a run is going
+    // on the block is shown all the same, with Compute greyed.
+    if (m_block) {
+        m_block->setOrder(defaultOrder);
+        emit settingsRequested(m_block);
+        return;
+    }
+    this->showBlock(defaultOrder);
+}
+
+void MomentMapController::showBlock(int order)
+{
+    // Restore the channel range + mask last used for THIS dataset so the block
+    // comes back with them across sessions (the order comes from the menu entry,
+    // so it is NOT persisted).
+    Config config = m_currentConfig;
+    config.order = order;
+    bool restored = false;
+    config = visivo::moment::fromSaved(
+            config, AnalysisParamStore().load(m_filepath, u"moment"_s), m_depth, &restored);
+    config.order = order;
+
+    auto *block = new MomentToolBlock(m_depth, describeMomentScope(m_backendUrl), m_parentWindow);
+    block->hide();   // the window mounts it
+    m_block = block;
+    if (m_noiseSigma > 0.0)
+        block->setNoiseEstimate(m_noiseSigma, m_noiseWhere);
+    block->setConfig(config);
+    block->setRestored(restored);
+    block->setBusy(m_busy);
+    QObject::connect(block, &MomentToolBlock::computeRequested, this,
+                     &MomentMapController::computeFromBlock);
+    emit settingsRequested(block);
+}
+
+// Headless compute (no block): the scientific copilot builds a Config from its
 // action parameters and computes+displays the moment via the same worker + the
 // same onCompleted product-registration path as the interactive dialog.
 void MomentMapController::startComputationHeadless(Config config)
@@ -147,10 +150,7 @@ void MomentMapController::startComputationHeadless(Config config)
         config.channelEnd = std::max(1, m_depth) - 1;
     }
     m_currentConfig = config;
-    AnalysisParamStore().save(m_filepath, u"moment"_s, {
-            { u"channelStart"_s, config.channelStart }, { u"channelEnd"_s, config.channelEnd },
-            { u"maskEnabled"_s, config.maskEnabled }, { u"thresholdAuto"_s, config.thresholdAuto },
-            { u"thresholdValue"_s, config.thresholdValue } });
+    AnalysisParamStore().save(m_filepath, u"moment"_s, visivo::moment::toSaved(config));
     this->dispatch(config);
 }
 
@@ -165,6 +165,8 @@ void MomentMapController::dispatch(const Config &config)
     }
 
     m_busy = true;
+    if (m_block)
+        m_block->setBusy(true);
     m_taskControl = std::make_shared<visivo::BackendTaskControl>();
 
     // Notify immediately so vtkWindowCube can disable moment actions.
@@ -202,6 +204,8 @@ void MomentMapController::dispatch(const Config &config)
         visivo::closeToolProgressSheet(self->m_progressSheet);
 
         self->m_busy = false;
+        if (self->m_block)
+            self->m_block->setBusy(false);
 
         // Re-enable moment actions first (same ordering as the original code).
         if (self->m_onRunFinished) {
@@ -316,311 +320,41 @@ void MomentMapController::dispatch(const Config &config)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Dialog – moved verbatim from vtkWindowCube::configureMomentRequest()
+// Compute pressed in the Inspector block
 // ─────────────────────────────────────────────────────────────────────────────
 
-void MomentMapController::openMomentDialog(int defaultOrder, Config config,
-                                           bool restoredFromLastSession)
+void MomentMapController::computeFromBlock()
 {
-    // The settings window STAYS OPEN across the compute, like every other tool
-    // dialog: Compute does not close it, the progress sheet is window-modal on
-    // IT (not on the cube window), and when the result lands the same window is
-    // there to run again with different parameters. It used to be a modal
-    // QDialog::exec() that closed on Accept, so the compute it started had no
-    // window of its own and the sheet had to go on the viewer, which is not
-    // where the user was looking (user report).
-    if (m_configDialog) {
-        m_configDialog->show();
-        m_configDialog->raise();
-        m_configDialog->activateWindow();
-        return;
-    }
-
-    // Shared visual chrome (input theming + section headers + helper text)
-    // is in ToolDialogStyle so every parameter dialog looks the same.
-    const QString tBorder = QString::fromLatin1(VisivoTheme::kOutline());
-    const QString tMuted  = QString::fromLatin1(VisivoTheme::kOnSurfaceVariant());
-
-    auto *dlg = new QDialog(m_parentWindow);
-    m_configDialog = dlg;
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->setWindowTitle(u"Moment Map Settings"_s);
-    dlg->setMinimumWidth(580);
-    dlg->setStyleSheet(ToolDialogStyle::inputCss());
-    auto *layout = new QVBoxLayout(dlg);
-    layout->setContentsMargins(16, 14, 16, 14);
-    layout->setSpacing(10);
-    layout->addWidget(ToolDialogStyle::makeBreadcrumb(dlg, u"Compute Moment"_s));
-
-    if (restoredFromLastSession) {
-        auto *restoredHint = new QLabel(
-                u"↺ Channel range and mask restored from your last session for this cube."_s,
-                dlg);
-        restoredHint->setStyleSheet(QStringLiteral("color: %1; font-style: italic;").arg(tMuted));
-        restoredHint->setWordWrap(true);
-        layout->addWidget(restoredHint);
-    }
-
-    // ── COMPUTE: moment order + per-order helper text ──────────────────────
-    auto *computeForm = ToolDialogStyle::addSection(layout, u"Compute"_s, dlg);
-
-    auto *momentCombo = new QComboBox(dlg);
-    const std::array<std::pair<int, QString>, 9> orders = {
-            std::pair{ 0,  u"Moment 0: Integrated intensity (M0)"_s },
-            std::pair{ 1,  u"Moment 1: Intensity-weighted coordinate (M1)"_s },
-            std::pair{ 2,  u"Moment 2: Spectral dispersion σ (M2)"_s },
-            std::pair{ 3,  u"Moment 3: Skewness (M3)"_s },
-            std::pair{ 4,  u"Moment 4: Excess kurtosis (M4)"_s },
-            std::pair{ 5,  u"Moment 5: 5th-order diagnostic (M5)"_s },
-            std::pair{ 6,  u"Moment 6: RMS (M6)"_s },
-            std::pair{ 8,  u"Moment 8: Maximum (M8)"_s },
-            std::pair{ 10, u"Moment 10: Minimum (M10)"_s },
-    };
-    // One-liner per moment order — gives the user the *why* without having
-    // to open the docs. Phrased for working astronomers, not specs.
-    auto orderHint = [](int order) -> QString {
-        switch (order) {
-        case 0:  return u"Sum I·Δv over the channel range, total line flux per pixel."_s;
-        case 1:  return u"Intensity-weighted spectral centroid - reveals velocity gradients (rotation, outflows)."_s;
-        case 2:  return u"Dispersion σ (the square root of the variance) in the cube's own "
-                        u"spectral unit - km/s for a velocity axis, Hz for a frequency one. "
-                        u"NOT FWHM: use the Line-width Map tool for FWHM/EW."_s;
-        case 3:  return u"Asymmetry of the line profile, positive = high-velocity tail."_s;
-        case 4:  return u"Peakedness vs Gaussian, positive = leptokurtic; negative = flat / double-peaked."_s;
-        case 5:  return u"Standardised 5th moment, sensitive to asymmetric tails on top of skewness."_s;
-        case 6:  return u"Root-mean-square brightness, quick signal-strength map."_s;
-        case 8:  return u"Maximum intensity per spectrum - robust for narrow lines, equivalent to a peak map."_s;
-        case 10: return u"Minimum intensity per spectrum, useful for absorption studies."_s;
-        }
-        return {};
-    };
-    int defaultIndex = 0;
-    for (int i = 0; i < static_cast<int>(orders.size()); ++i) {
-        momentCombo->addItem(orders[static_cast<std::size_t>(i)].second,
-                             orders[static_cast<std::size_t>(i)].first);
-        if (orders[static_cast<std::size_t>(i)].first == defaultOrder) {
-            defaultIndex = i;
-        }
-    }
-    momentCombo->setCurrentIndex(defaultIndex);
-
-    auto *orderHintLabel = new QLabel(orderHint(defaultOrder), dlg);
-    orderHintLabel->setStyleSheet(ToolDialogStyle::helperCss());
-    orderHintLabel->setWordWrap(true);
-    QObject::connect(momentCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                     orderHintLabel, [orderHintLabel, momentCombo, orderHint](int /*idx*/) {
-                         orderHintLabel->setText(orderHint(momentCombo->currentData().toInt()));
-                     });
-
-    computeForm->addRow(u"Moment order"_s, momentCombo);
-    computeForm->addRow(QString(), orderHintLabel);
-
-    // ── CHANNEL RANGE: start/end on one row + range size hint ──────────────
-    auto *rangeForm = ToolDialogStyle::addSection(layout, u"Channel range"_s, dlg);
-
-    const int totalChannels = std::max(1, m_depth);
-    auto *channelStartSpin = new QSpinBox(dlg);
-    auto *channelEndSpin   = new QSpinBox(dlg);
-    channelStartSpin->setRange(1, totalChannels);
-    channelEndSpin->setRange(1, totalChannels);
-    channelStartSpin->setValue(std::clamp(config.channelStart + 1, 1, totalChannels));
-    channelEndSpin->setValue(std::clamp(
-            config.channelEnd > 0 ? config.channelEnd + 1 : totalChannels, 1, totalChannels));
-
-    // Put both spinboxes on the same row with a tiny "to" separator so the
-    // form is more compact and the relationship between the two is clear.
-    auto *rangeRow = new QWidget(dlg);
-    auto *rangeLay = new QHBoxLayout(rangeRow);
-    rangeLay->setContentsMargins(0, 0, 0, 0);
-    rangeLay->setSpacing(8);
-    rangeLay->addWidget(channelStartSpin, 1);
-    auto *toLbl = new QLabel(u"→"_s, rangeRow);
-    toLbl->setStyleSheet(QStringLiteral("color: %1; font-weight: 600;").arg(tMuted));
-    rangeLay->addWidget(toLbl);
-    rangeLay->addWidget(channelEndSpin, 1);
-
-    auto *rangeHintLabel = new QLabel(dlg);
-    rangeHintLabel->setStyleSheet(ToolDialogStyle::helperCss());
-    rangeHintLabel->setWordWrap(true);
-    auto refreshRangeHint = [rangeHintLabel, channelStartSpin, channelEndSpin, totalChannels]() {
-        const int s = channelStartSpin->value();
-        const int e = channelEndSpin->value();
-        const int n = (e >= s) ? (e - s + 1) : 0;
-        const QString warn = (e < s)
-                ? u"  ⚠ start must be ≤ end"_s
-                : QString();
-        rangeHintLabel->setText(u"%1 of %2 channels selected%3"_s
-                                        .arg(n).arg(totalChannels).arg(warn));
-    };
-    QObject::connect(channelStartSpin, &QSpinBox::valueChanged, dlg, refreshRangeHint);
-    QObject::connect(channelEndSpin,   &QSpinBox::valueChanged, dlg, refreshRangeHint);
-    refreshRangeHint();
-
-    rangeForm->addRow(u"Start → End"_s, rangeRow);
-    rangeForm->addRow(QString(), rangeHintLabel);
-
-    // ── MASKING: checkbox + threshold value ────────────────────────────────
-    auto *maskForm = ToolDialogStyle::addSection(layout, u"Masking"_s, dlg);
-
-    auto *maskCheck = new QCheckBox(u"Enable threshold mask"_s, dlg);
-    maskCheck->setChecked(config.maskEnabled);
-
-    auto *autoCheck = new QCheckBox(u"Auto threshold (≈ 3σ from MAD)"_s, dlg);
-    autoCheck->setChecked(config.thresholdAuto);
-    autoCheck->setEnabled(config.maskEnabled);
-
-    auto *thresholdSpin = new QDoubleSpinBox(dlg);
-    thresholdSpin->setRange(-1.0e30, 1.0e30);
-    thresholdSpin->setDecimals(6);
-    thresholdSpin->setValue(config.thresholdValue);
-    // The session's noise estimate, when there is one, is the threshold the
-    // user already measured: 3σ of it, offered first (and chosen by default).
-    // The backend's Auto derives its own σ from the whole cube instead.
-    QCheckBox *noiseCheck = nullptr;
-    // Snapshot: a re-estimate while this window is open must not pair this
-    // threshold with another region's description.
-    const double noiseThreshold = 3.0 * m_noiseSigma;
-    const QString noiseWhere = m_noiseWhere;
-    if (m_noiseSigma > 0.0) {
-        noiseCheck = new QCheckBox(
-                u"3σ of the noise estimate (%1)"_s.arg(noiseThreshold, 0, 'g', 4), dlg);
-        noiseCheck->setToolTip(u"σ = %1, measured with Tools › Estimate Noise on %2."_s
-                                       .arg(m_noiseSigma, 0, 'g', 4).arg(noiseWhere));
-        // Enough decimals to show a small σ as itself, not as 0.000000.
-        if (noiseThreshold > 0.0)
-            thresholdSpin->setDecimals(std::clamp(
-                    static_cast<int>(std::ceil(-std::log10(noiseThreshold))) + 4, 6, 15));
-        noiseCheck->setChecked(config.maskEnabled);
-        if (noiseCheck->isChecked()) {
-            autoCheck->setChecked(false);
-            thresholdSpin->setValue(noiseThreshold);
-        }
-    }
-
-    // The manual threshold is only editable when masking is on, and neither the
-    // estimate nor Auto supplies it.
-    auto updateThresholdEnabled = [maskCheck, autoCheck, thresholdSpin, noiseCheck]() {
-        const bool on = maskCheck->isChecked();
-        const bool fromNoise = noiseCheck && noiseCheck->isChecked();
-        if (noiseCheck)
-            noiseCheck->setEnabled(on);
-        autoCheck->setEnabled(on && !fromNoise);
-        thresholdSpin->setEnabled(on && !fromNoise && !autoCheck->isChecked());
-    };
-    updateThresholdEnabled();
-    QObject::connect(maskCheck, &QCheckBox::toggled, dlg,
-                     [updateThresholdEnabled](bool) { updateThresholdEnabled(); });
-    QObject::connect(autoCheck, &QCheckBox::toggled, dlg,
-                     [updateThresholdEnabled](bool) { updateThresholdEnabled(); });
-    if (noiseCheck)
-        QObject::connect(noiseCheck, &QCheckBox::toggled, dlg,
-                         [updateThresholdEnabled, autoCheck, thresholdSpin, noiseThreshold](bool on) {
-                             if (on) {
-                                 autoCheck->setChecked(false);
-                                 thresholdSpin->setValue(noiseThreshold);
-                             }
-                             updateThresholdEnabled();
-                         });
-
-    auto *maskHintLabel = new QLabel(
-            (noiseCheck ? u"Only voxels above the threshold contribute to the moment - this "
-                          u"cleans up M1/M2. The noise estimate gives 3σ of the σ you measured "
-                          u"on a line-free region; Auto derives one from the whole cube "
-                          u"(median + 3·σ via MAD); untick both to set a value by hand."_s
-                        : u"Only voxels above the threshold contribute to the moment - this "
-                          u"cleans up M1/M2. With Auto, the backend derives the threshold "
-                          u"from the noise (median + 3·σ via MAD); untick it to set a value "
-                          u"by hand. Tools › Estimate Noise measures σ on a region you choose, "
-                          u"and it is then offered here."_s),
-            dlg);
-    maskHintLabel->setStyleSheet(ToolDialogStyle::helperCss());
-    maskHintLabel->setWordWrap(true);
-
-    maskForm->addRow(u"Mask"_s,           maskCheck);
-    if (noiseCheck)
-        maskForm->addRow(QString(),       noiseCheck);
-    maskForm->addRow(QString(),           autoCheck);
-    maskForm->addRow(u"Mask threshold"_s, thresholdSpin);
-    maskForm->addRow(QString(),           maskHintLabel);
-
-    // ── FOOTER: combined NaN/blanking + source-scope info ──────────────────
-    // The old two-row form was visually noisy for two static facts. One
-    // compact muted line keeps the same information density without
-    // dominating the dlg->
-    auto *divider = new QFrame(dlg);
-    divider->setFrameShape(QFrame::HLine);
-    divider->setStyleSheet(QStringLiteral("color: %1;").arg(tBorder));
-    layout->addWidget(divider);
-
-    auto *contextLabel = new QLabel(
-            u"NaN / blanked voxels are excluded automatically · %1"_s
-                    .arg(describeMomentScope(m_backendUrl)), dlg);
-    contextLabel->setStyleSheet(ToolDialogStyle::helperCss());
-    contextLabel->setWordWrap(true);
-    layout->addWidget(contextLabel);
-
-    // ── BUTTONS: Close (secondary) + Compute (primary brand-blue),
-    // styled via VisivoTheme so they match every other tool dlg-> ─────
-    auto *btnRow = new QHBoxLayout();
-    btnRow->addStretch();
-    auto *closeBtn = VisivoTheme::makeSecondaryButton(u"Close"_s, dlg);
-    auto *okBtn    = VisivoTheme::makePrimaryButton(u"Compute"_s, dlg);
-    okBtn->setDefault(true);
-    btnRow->addWidget(closeBtn);
-    btnRow->addWidget(okBtn);
-    layout->addLayout(btnRow);
-    QObject::connect(closeBtn, &QPushButton::clicked, dlg, &QDialog::close);
-    QObject::connect(okBtn, &QPushButton::clicked, this,
-                     [this, dlg, config, momentCombo, channelStartSpin, channelEndSpin,
-                      maskCheck, autoCheck, thresholdSpin, noiseCheck, noiseThreshold,
-                      noiseWhere]() mutable {
-        if (m_busy)
-            return;   // the sheet is not modal: one run at a time
-        const int channelStart = channelStartSpin->value() - 1;
-        const int channelEnd   = channelEndSpin->value() - 1;
-        if (channelStart > channelEnd) {
-            QMessageBox::warning(dlg, u"Moment Map"_s,
-                                 u"Start channel must be less than or equal to end channel."_s);
+    if (!m_block || m_busy)
+        return;   // the sheet is not modal: one run at a time
+    if (m_startBlocker) {
+        const QString reason = m_startBlocker();
+        if (!reason.isEmpty()) {
+            m_block->setStatus(reason, /*error=*/true);
             return;
         }
-        config.order          = momentCombo->currentData().toInt();
-        config.channelStart   = channelStart;
-        config.channelEnd     = channelEnd;
-        config.maskEnabled    = maskCheck->isChecked();
-        config.thresholdAuto  = autoCheck->isChecked();
-        config.thresholdValue = thresholdSpin->value();
-        const bool fromNoise = noiseCheck && noiseCheck->isChecked() && config.maskEnabled;
-        if (fromNoise)
-            config.thresholdValue = noiseThreshold;   // exact, not the box's rounding
-        config.thresholdSource = fromNoise
-                ? u"3σ of the noise estimate, %1"_s.arg(noiseWhere)
-                : QString();
+    }
+    Config config;
+    QString problem;
+    if (!m_block->config(&config, &problem)) {
+        m_block->setStatus(problem, /*error=*/true);
+        return;
+    }
+    m_block->setStatus({});
 
-        m_currentConfig = config;
-        AnalysisParamStore().save(m_filepath, u"moment"_s, {
-                { u"channelStart"_s, config.channelStart },
-                { u"channelEnd"_s, config.channelEnd },
-                { u"maskEnabled"_s, config.maskEnabled },
-                { u"thresholdAuto"_s, config.thresholdAuto },
-                { u"thresholdValue"_s, config.thresholdValue } });
+    m_currentConfig = config;
+    AnalysisParamStore().save(m_filepath, u"moment"_s, visivo::moment::toSaved(config));
 
-        emit this->computationStarted(config);
-        this->dispatch(config);
-        // After dispatch(), which made this run's task control; the sheet's
-        // Cancel aborts it, and the run's end closes the sheet (no result
-        // handler can run before control returns to the event loop).
-        // The sheet is not modal (Quit stays reachable on macOS, #133), so the
-        // dialog can be closed while the moment runs: the sheet belongs to the
-        // cube window, which receives the map, and outlives the dialog with
-        // its Cancel. A second Compute meanwhile is refused above.
-        QWidget *sheetParent = m_parentWindow ? m_parentWindow : static_cast<QWidget *>(dlg);
-        m_progressSheet = visivo::showTaskProgressSheet(sheetParent, u"Computing the moment map"_s,
-                                                        m_taskControl);
-    });
-
-    dlg->show();
-    dlg->raise();
-    dlg->activateWindow();
+    emit this->computationStarted(config);
+    this->dispatch(config);
+    // After dispatch(), which made this run's task control; the sheet's Cancel
+    // aborts it, and the run's end closes the sheet (no result handler can run
+    // before control returns to the event loop). The sheet is not modal (Quit
+    // stays reachable on macOS, #133), so the tool can be switched off while the
+    // moment runs: the sheet belongs to the cube window, which receives the map.
+    // A second Compute meanwhile is refused above.
+    m_progressSheet = visivo::showTaskProgressSheet(m_parentWindow, u"Computing the moment map"_s,
+                                                    m_taskControl);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

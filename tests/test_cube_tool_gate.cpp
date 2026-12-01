@@ -241,3 +241,21 @@ void TestCubeToolGate::contours_followTheSliceOrAMapOnScreen()
     pane.slicePaneAvailable = true;
     QVERIFY(evaluate(pane).contours);
 }
+
+void TestCubeToolGate::isoLevels_needThe3dViewDrawnLocally()
+{
+    // Surfaces at several levels are built from the window's own 3-D mesh.
+    QVERIFY(evaluate(layout(/*slice=*/false, /*view3d=*/true)).isoLevels);
+    QVERIFY(evaluate(layout(true, true)).isoLevels);
+    QVERIFY(!evaluate(layout(true, false)).isoLevels);
+    QVERIFY(!evaluate(layout(false, false)).isoLevels);
+    // The server draws the view with one surface: not available, whatever is on screen.
+    Inputs remote = layout(true, true);
+    remote.render3dLocal = false;
+    QVERIFY(!evaluate(remote).isoLevels);
+    // And it is not tied to the slice axis or the spectral axis.
+    Inputs across = layout(false, true);
+    across.sliceAlongZ = false;
+    across.spectralAxis = false;
+    QVERIFY(evaluate(across).isoLevels);
+}

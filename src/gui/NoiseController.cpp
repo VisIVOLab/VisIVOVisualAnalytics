@@ -9,7 +9,7 @@
 
 #include "AnalysisParamStore.h"
 #include "CubeNoiseTypes.h"
-#include "NoiseRegionDialog.h"
+#include "NoiseRegionBlock.h"
 #include "ToolResultDialog.h"
 // vtkWindowCube is included in the .cpp (not the .h) so the controller's
 // header stays decoupled. We need the full type here to qobject_cast the
@@ -18,7 +18,6 @@
 #include "app/BackendClient.h"
 #include "app/DiagnosticsManager.h"
 
-#include <QDialog>
 #include <QFutureWatcher>
 #include <QMainWindow>
 #include <QPointer>
@@ -27,7 +26,6 @@
 
 #include <algorithm>
 
-#include <QMessageBox>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -107,26 +105,20 @@ bool NoiseController::isBusy() const
 
 void NoiseController::startEstimation()
 {
-    if (m_busy) {
-        return; // guard against re-entrancy
-    }
-
-    // The window STAYS OPEN across the estimate, like every other tool dialog:
-    // Estimate does not close it, the progress sheet is window-modal on IT, and
-    // when the numbers land the same window is there to sample another region.
-    if (m_regionDialog) {
-        m_regionDialog->show();
-        m_regionDialog->raise();
-        m_regionDialog->activateWindow();
+    // The block STAYS ON SCREEN across the estimate: Estimate does not close it,
+    // and when the numbers land it is there to sample another region. Switching
+    // the tool on again only brings it to the front.
+    if (m_regionBlock) {
+        emit settingsRequested(m_regionBlock);
         return;
     }
-    auto *dlgPtr = new NoiseRegionDialog(m_width, m_height, m_depth, m_parentWindow);
-    m_regionDialog = dlgPtr;
-    dlgPtr->setAttribute(Qt::WA_DeleteOnClose);
-    NoiseRegionDialog &dlg = *dlgPtr;
+    auto *blockPtr = new NoiseRegionBlock(m_width, m_height, m_depth, m_parentWindow);
+    blockPtr->hide();   // the window mounts it
+    m_regionBlock = blockPtr;
+    NoiseRegionBlock &dlg = *blockPtr;
 
     // Live preview overlays (amber rectangle on the 2D slice + amber semi-
-    // transparent box inside the 3D volume): connect the dialog's
+    // transparent box inside the 3D volume): connect the block's
     // regionPreviewChanged signal to the cube viewer's preview slot so the
     // user sees their selection in both views while tuning the spinboxes.
     // qobject_cast is safe here — m_parentWindow is the cube viewer that
@@ -134,11 +126,11 @@ void NoiseController::startEstimation()
     // current case), the cast yields null and the connect is a no-op.
     auto *cube = qobject_cast<vtkWindowCube *>(m_parentWindow);
     if (cube) {
-        QObject::connect(&dlg, &NoiseRegionDialog::regionPreviewChanged, cube,
-                         [cube, dlgPtr](int x0, int x1, int y0, int y1, int c0, int c1) {
+        QObject::connect(&dlg, &NoiseRegionBlock::regionPreviewChanged, cube,
+                         [cube, blockPtr](int x0, int x1, int y0, int y1, int c0, int c1) {
                              // Claim the shared overlay: the crop and mask windows
                              // draw the same box, and whoever is editing owns it.
-                             cube->claimRegionPreview(dlgPtr);
+                             cube->claimRegionPreview(blockPtr);
                              cube->setNoiseRegionPreview(x0, x1, y0, y1, c0, c1);
                          });
         // Restore the noise region last used for this dataset (if any).
@@ -164,31 +156,37 @@ void NoiseController::startEstimation()
         }
     }
 
-    // Closing the window clears the preview overlays; running an estimate keeps
-    // them, because the user is still looking at the region they sampled.
-    QObject::connect(dlgPtr, &QObject::destroyed, this, [this]() {
-        // Only if nothing newer owns the overlay. With a non-modal settings
-        // window the user can run an estimate, close the window, and still have
-        // a result window showing the region it sampled.
-        this->clearPreviewIfCurrent(m_previewGeneration);
-    });
-    QObject::connect(dlgPtr, &NoiseRegionDialog::estimateRequested, this,
-                     [this, dlgPtr]() { this->runEstimate(dlgPtr); });
-    dlgPtr->show();
-    dlgPtr->raise();
-    dlgPtr->activateWindow();
+    QObject::connect(blockPtr, &NoiseRegionBlock::estimateRequested, this,
+                     [this, blockPtr]() { this->runEstimate(blockPtr); });
+    emit settingsRequested(blockPtr);
 }
 
-void NoiseController::runEstimate(NoiseRegionDialog *dialog)
+void NoiseController::closeSettings()
+{
+    if (!m_regionBlock)
+        return;
+    // Switching the tool off clears the preview overlays; running an estimate
+    // keeps them, because the user is still looking at the region they sampled.
+    QPointer<NoiseRegionBlock> block = m_regionBlock;
+    emit settingsClosed();
+    if (block)
+        block->deleteLater();
+    m_regionBlock.clear();
+    // Only if nothing newer owns the overlay: the user can run an estimate, switch
+    // the tool off, and still have a result window showing the region it sampled.
+    this->clearPreviewIfCurrent(m_previewGeneration);
+}
+
+void NoiseController::runEstimate(NoiseRegionBlock *block)
 {
     using namespace Qt::StringLiterals;
-    if (!dialog || m_busy)
+    if (!block || m_busy)
         return;
     auto *cube = qobject_cast<vtkWindowCube *>(m_parentWindow);
-    NoiseRegionDialog &dlg = *dialog;
+    NoiseRegionBlock &dlg = *block;
 
     // Normalise here rather than trusting the widgets' order, and refuse an
-    // inverted range outright: the dialog's own Estimate button is gated on
+    // inverted range outright: the block's own Estimate button is gated on
     // validity, but this is the function that PERSISTS the region and sends it
     // to the backend, so it does its own checking.
     const int x0 = std::min(dlg.x0(), dlg.x1());
@@ -198,13 +196,13 @@ void NoiseController::runEstimate(NoiseRegionDialog *dialog)
     const int channelStart = std::min(dlg.channelStart(), dlg.channelEnd());
     const int channelEnd   = std::max(dlg.channelStart(), dlg.channelEnd());
     if (x0 > x1 || y0 > y1 || channelStart > channelEnd) {
-        QMessageBox::warning(dialog, u"Estimate Noise"_s,
-                             u"The selected region is empty. Check the X, Y and channel "
-                             u"ranges."_s);
+        block->setStatus(u"The selected region is empty. Check the X, Y and channel ranges."_s,
+                          /*error=*/true);
         return;
     }
 
-    // Remember this region for the dataset so the dialog re-opens pre-filled.
+    block->setStatus({});
+    // Remember this region for the dataset so the block comes back pre-filled.
     if (cube) {
         AnalysisParamStore().save(cube->datasetPersistKey(), u"noise"_s, {
                 { u"x0"_s, x0 }, { u"x1"_s, x1 }, { u"y0"_s, y0 }, { u"y1"_s, y1 },
@@ -223,9 +221,14 @@ void NoiseController::runEstimate(NoiseRegionDialog *dialog)
         win->statusBar()->showMessage(u"Estimating backend noise..."_s, 2000);
     }
     ++m_previewGeneration;   // this run now owns the overlay
-    // On the dialog the user pressed Estimate in, not on the viewer behind it.
-    m_progressSheet = visivo::showToolProgressSheet(dialog, u"Estimating the noise"_s);
-    dialog->setBusy(true);
+    m_progressSheet = visivo::showToolProgressSheet(m_parentWindow, u"Estimating the noise"_s);
+    // The sheet used to be modal on the settings window; the block lives in the
+    // cube window now, and a modal sheet there would freeze the views and the
+    // tool's own switch for the length of the estimate. Estimate is greyed and
+    // the controller refuses a second run, so nothing needs blocking.
+    if (m_progressSheet)
+        m_progressSheet->setWindowModality(Qt::NonModal);
+    block->setBusy(true);
 
     m_busy = true;
 
@@ -241,10 +244,10 @@ void NoiseController::runEstimate(NoiseRegionDialog *dialog)
     const QString backendToken = m_backendToken;
 
     QPointer<NoiseController> self(this);
-    QPointer<NoiseRegionDialog> runDialog(dialog);
+    QPointer<NoiseRegionBlock> runBlock(block);
     auto *watcher = new QFutureWatcher<CubeNoiseEstimateResult>();
     QObject::connect(watcher, &QFutureWatcher<CubeNoiseEstimateResult>::finished,
-                     watcher, [self, watcher, datasetId, sessionId, runDialog]() {
+                     watcher, [self, watcher, datasetId, sessionId, runBlock]() {
         const auto result = watcher->result();
         watcher->deleteLater();
 
@@ -254,12 +257,12 @@ void NoiseController::runEstimate(NoiseRegionDialog *dialog)
 
         self->m_busy = false;
         visivo::closeToolProgressSheet(self->m_progressSheet);
-        // Only the window this run belongs to. The user can close the settings
-        // window mid-run and open a new one: m_regionDialog would then be a
-        // DIFFERENT window, possibly running its own estimate, and un-busying it
-        // here would re-arm its Estimate button under it.
-        if (self->m_regionDialog && self->m_regionDialog == runDialog)
-            self->m_regionDialog->setBusy(false);
+        // Only the block this run belongs to. The user can switch the tool off
+        // mid-run and on again: m_regionBlock would then be a DIFFERENT block,
+        // possibly running its own estimate, and un-busying it here would re-arm
+        // its Estimate button under it.
+        if (self->m_regionBlock && self->m_regionBlock == runBlock)
+            self->m_regionBlock->setBusy(false);
 
         if (!result.valid) {
             DiagnosticsManager::instance()->publish(

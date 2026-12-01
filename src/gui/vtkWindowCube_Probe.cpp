@@ -116,7 +116,7 @@
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QtConcurrentRun>
-#include "ChannelMapsDialog.h"
+#include "ChannelMapsSettings.h"
 #include "ChannelMapsWindow.h"
 
 #include <QFileDialog>

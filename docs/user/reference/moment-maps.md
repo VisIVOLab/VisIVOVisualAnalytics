@@ -4,15 +4,18 @@ A moment map collapses the spectral axis of a cube into a 2-D image: each
 pixel holds one property of the spectrum on that line of sight (integrated
 intensity, mean velocity, dispersion and so on). Moments are computed on the
 backend from the [cube viewer](cube-viewer.md) with *Tools ▸ Maps ▸ Compute
-Moment…* (or *Compute Moment* in *Inspector ▸ Analysis*).
+Moment* (or *Compute Moment* in *Inspector ▸ Analysis*). The tool is switched
+on there, and its parameters appear in *Inspector ▸ Parameters*, under the
+caption *MOMENT MAPS*; switching it off again removes them.
 
 For a walk-through, see [Moment maps and PV diagrams](../use-cases/03-moments-and-pv.md).
 
-## Moment Map Settings dialog
+## Moment parameters
 
-The dialog does not block the window.
+The block does not block the window: it stays in the Inspector while the tool
+is on, ready for the next run with other parameters.
 
-- *Moment order*: one of the orders in the table below.
+- *Order*: one of the orders in the table below.
 - *Channel range ▸ Start → End*: the channels to integrate over (default: the
   whole cube). Restrict it to the channels with the line; line-free channels
   add noise to M0 and bias M1 and M2.
@@ -26,7 +29,8 @@ The dialog does not block the window.
   unticked.
 - *Compute*: starts the computation. A progress window shows whether the
   task is queued or running; *Cancel* stops it on the backend, as does
-  closing the cube window. A second *Compute* waits for the first.
+  closing the cube window. *Compute* is greyed while a moment is running, and
+  says so when the cube is still loading.
 
 The channel range and mask are remembered per cube.
 
@@ -43,7 +47,7 @@ outside 0 to span² are blanked: those values come only from noise.
 Sums run over the channel range; Δv is the channel width. Blank (NaN) voxels
 are left out. Where M₀ or σ is zero the pixel is NaN.
 
-| Order | Name in the dialog | Definition | Unit |
+| Order | Name in the Order box | Definition | Unit |
 |---|---|---|---|
 | 0 | *Moment 0: Integrated intensity (M0)* | M₀ = Σ Iᵢ Δvᵢ | `BUNIT` × spectral unit (see below) |
 | 1 | *Moment 1: Intensity-weighted coordinate (M1)* | Σ Iᵢ vᵢ Δvᵢ / M₀, the line centroid | spectral unit |

@@ -122,7 +122,7 @@
 #include <QDoubleValidator>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
-#include "ChannelMapsDialog.h"
+#include "ChannelMapsSettings.h"
 #include "ChannelMapsWindow.h"
 
 #include <QFileDialog>
@@ -386,6 +386,7 @@ void vtkWindowCube::finishRemoteSessionCreated(const QString &sid, const QJsonOb
         this->m_renderStack->setCurrentIndex(1);
     }
     this->m_effectiveRenderMode = RenderMode::Remote;
+    this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     this->updateRenderModeBadges();
 }
 
@@ -449,6 +450,7 @@ void vtkWindowCube::abortRemoteSwitch(const QString &reason)
         this->m_localRecommendRemoteBanner->setVisible(true);
     }
     this->m_effectiveRenderMode = RenderMode::Local;
+    this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     // The toggle says what is shown: an explicit Remote that could not start
     // is Local now (Auto stays Auto, which chose Local).
     if (this->m_renderMode == RenderMode::Remote)
@@ -492,6 +494,7 @@ void vtkWindowCube::failRemoteReplacement(const QString &why)
     if (this->m_renderStack)
         this->m_renderStack->setCurrentIndex(1);
     this->m_effectiveRenderMode = RenderMode::Remote;
+    this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     if (this->m_renderMode == RenderMode::Local)
         this->showRenderModeChoice(RenderMode::Remote);
     this->updateRenderModeBadges();
@@ -637,6 +640,7 @@ void vtkWindowCube::checkKeptRenderSession(const QString &sid)
             // Nothing draws remotely until the new session is live: the
             // badges say Local (or "queued for remote") meanwhile.
             this->m_effectiveRenderMode = RenderMode::Local;
+            this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
             this->updateRenderModeBadges();
             // The remote page stays; its banner follows the new request (a
             // place in the queue, if every slot is busy now).
@@ -859,6 +863,7 @@ void vtkWindowCube::replaceRemoteRenderSession()
     // Nothing draws remotely until the new session is live: the badges say
     // Local meanwhile, the remote page stays with its banner.
     this->m_effectiveRenderMode = RenderMode::Local;
+    this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     this->updateRenderModeBadges();
     if (this->m_remoteRenderBannerLabel)
         this->m_remoteRenderBannerLabel->setText(

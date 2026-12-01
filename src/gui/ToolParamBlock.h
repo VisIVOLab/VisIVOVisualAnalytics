@@ -1,0 +1,60 @@
+#ifndef ToolParamBlock_h
+#define ToolParamBlock_h
+
+// ToolParamBlock.h
+// The one layout of an analysis tool's parameters in the right Inspector (issue
+// #685): a card with titled sections of "label | field" rows, notes in muted
+// small text, and the tool's own buttons at the bottom, Compute / Apply first.
+// Moments, isosurface levels, channel maps and the noise estimate are built on
+// it, so each of them looks like the other three and like the Contours block
+// (ContourToolBlock, which shares the card style). It holds no tool logic: a
+// subclass adds its rows and widgets, and the window mounts the block with
+// claimToolSettings() while the tool is on.
+
+#include <QPointer>
+#include <QVector>
+#include <QWidget>
+
+class QFormLayout;
+class QLabel;
+class QPushButton;
+class QVBoxLayout;
+
+class ToolParamBlock : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit ToolParamBlock(QWidget *parent = nullptr);
+
+    /// Start a titled section: the rows added next go under @p title.
+    void addSection(const QString &title);
+    /// One "label | field" row of the current section.
+    void addRow(const QString &label, QWidget *field);
+    /// A line of muted, wrapped text across the block (a hint or a warning).
+    QLabel *addNote(const QString &text);
+    /// A widget across the block (a table, a progress line).
+    void addWidget(QWidget *widget);
+    /// "from → to": two fields on one line, for a range.
+    QWidget *rangeRow(QWidget *from, QWidget *to);
+    /// A button at the bottom. The primary one (Compute / Apply) is the filled
+    /// one; the others sit beside it. Buttons never become a dialog's default.
+    QPushButton *addButton(const QString &text, bool primary = false);
+    /// The status line under the buttons: what the last run did, or why it
+    /// cannot run. @p error colours it as a problem.
+    void setStatus(const QString &text, bool error = false);
+
+    /// Grey the tool's buttons while a run is in flight, or when the cube cannot
+    /// take one. @p reason is the buttons' tooltip while @p enabled is false.
+    void setRunnable(bool enabled, const QString &reason = {});
+
+private:
+    void ensureButtonRow();
+
+    QPointer<QVBoxLayout> m_card;
+    QPointer<QFormLayout> m_form;   ///< the open section's rows, or null
+    QPointer<QWidget> m_buttonHost;
+    QPointer<QLabel> m_status;
+    QVector<QPointer<QPushButton>> m_buttons;
+};
+
+#endif   // ToolParamBlock_h

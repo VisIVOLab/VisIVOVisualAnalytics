@@ -19,14 +19,14 @@ then cut a position-velocity diagram along the galaxy's major axis.
    channel's velocity.
 
 2. Optional: measure the noise first with *Tools ▸ Statistics ▸ Estimate
-   Noise...* on a line-free part of the cube. The moment dialog then offers a
+   Noise...* on a line-free part of the cube. The moment parameters then offer a
    threshold of 3σ of that measurement.
 
-3. Choose *Tools ▸ Maps ▸ Compute Moment…*. The *Moment Map Settings* dialog
-   opens. It does not block the window, so you can keep looking at the cube
-   while it computes.
+3. Choose *Tools ▸ Maps ▸ Compute Moment*. Its parameters open in *Inspector ▸
+   Parameters*, under *MOMENT MAPS*. They do not block the window, so you can
+   keep looking at the cube while it computes.
 
-4. Set the dialog:
+4. Set the parameters:
    - *Moment order*: *Moment 0: Integrated intensity (M0)*.
    - *Channel range*: the first and last channel with emission. Leaving out
      line-free channels keeps their noise out of the map.
@@ -34,12 +34,7 @@ then cut a position-velocity diagram along the galaxy's major axis.
      threshold (≈ 3σ from MAD)* is chosen; with one, *3σ of the noise
      estimate*.
 
-   ```{figure} img/03-moments-and-pv-1.png
-   :alt: The Moment Map Settings dialog with Moment 0 chosen, a channel range set and the threshold mask on.
-   :width: 70%
-
-   The dialog remembers the channel range and mask for this cube.
-   ```
+   The channel range and mask are remembered for this cube.
 
 5. Press *Compute*. The map replaces the channel in the *2D Slice* pane and
    appears in *Session Data*. The status bar sums it up: order, unit, channel

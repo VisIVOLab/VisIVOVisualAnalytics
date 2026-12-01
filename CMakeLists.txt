@@ -553,8 +553,8 @@ set(PROJECT_SOURCES
         src/gui/IsoLegend.cpp
         src/gui/IsoLegend.h
         src/gui/IsoLevels.h
-        src/gui/IsoLevelsDialog.cpp
-        src/gui/IsoLevelsDialog.h
+        src/gui/IsoLevelsPanel.cpp
+        src/gui/IsoLevelsPanel.h
         src/gui/VolumeColorbar.h
         src/gui/RenderExportPlan.h
         src/gui/MoviePlan.h
@@ -626,8 +626,8 @@ set(PROJECT_SOURCES
         src/gui/MainWindow.h
         src/gui/ProfileWidget.cpp
         src/gui/ProfileWidget.h
-        src/gui/ChannelMapsDialog.cpp
-        src/gui/ChannelMapsDialog.h
+        src/gui/ChannelMapsSettings.cpp
+        src/gui/ChannelMapsSettings.h
         src/gui/ChannelMapsWindow.cpp
         src/gui/ChannelMapsWindow.h
         src/gui/PvDiagramWidget.cpp
@@ -669,8 +669,8 @@ set(PROJECT_SOURCES
         src/gui/PvTypes.h
         src/gui/NoiseController.cpp
         src/gui/NoiseController.h
-        src/gui/NoiseRegionDialog.cpp
-        src/gui/NoiseRegionDialog.h
+        src/gui/NoiseRegionBlock.cpp
+        src/gui/NoiseRegionBlock.h
         src/gui/RegionPropertiesDialog.cpp
         src/gui/RegionPropertiesDialog.h
         src/gui/RegionStyleEditor.cpp
@@ -834,6 +834,12 @@ set(PROJECT_SOURCES
         src/gui/ContourSettingsPanel.h
         src/gui/ContourToolBlock.cpp
         src/gui/ContourToolBlock.h
+        src/gui/ToolParamBlock.cpp
+        src/gui/ToolParamBlock.h
+        src/gui/MomentToolBlock.cpp
+        src/gui/MomentToolBlock.h
+        src/gui/MomentParams.h
+        src/gui/vtkWindowCube_ToolParams.cpp
         src/gui/ContourExport.cpp
         src/gui/ContourExport.h
         src/gui/vtkWindowImage_Annotations.cpp

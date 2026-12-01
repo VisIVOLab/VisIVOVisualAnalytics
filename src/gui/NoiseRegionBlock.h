@@ -1,29 +1,30 @@
-#ifndef NoiseRegionDialog_h
-#define NoiseRegionDialog_h
+#ifndef NoiseRegionBlock_h
+#define NoiseRegionBlock_h
 
-#include <QDialog>
+#include "ToolParamBlock.h"
+
+#include <QPointer>
 
 class QLabel;
 class QPushButton;
 class QSpinBox;
 
 // ---------------------------------------------------------------------------
-// NoiseRegionDialog
+// NoiseRegionBlock
 //
-// Modal dialog that lets the user choose the spatial (x0,x1, y0,y1) and
-// spectral (channelStart, channelEnd) region used for noise estimation.
-// All fields are pre-filled with the full cube extent so the default
-// behaviour is unchanged.  OK is disabled until the selection is valid.
+// The parameters of Estimate Noise, in the right Inspector (issue #685): the
+// spatial (x0,x1, y0,y1) and spectral (channelStart, channelEnd) region the
+// estimate is taken over. All fields start at the full cube extent so the
+// default behaviour is unchanged; Estimate is greyed until the selection is
+// valid. The result stays a window of its own (ToolResultDialog).
 // ---------------------------------------------------------------------------
-class NoiseRegionDialog : public QDialog
+class NoiseRegionBlock : public ToolParamBlock
 {
     Q_OBJECT
 
 public:
-    explicit NoiseRegionDialog(int width, int height, int depth,
-                               QWidget *parent = nullptr);
+    explicit NoiseRegionBlock(int width, int height, int depth, QWidget *parent = nullptr);
 
-    // Call these only after exec() == QDialog::Accepted.
     int x0()          const;
     int x1()          const;
     int y0()          const;
@@ -32,7 +33,7 @@ public:
     int channelEnd()   const;
 
     // Pre-fill the spinboxes (e.g. from the region last used for this dataset).
-    // Values are clamped to the cube extent by the spinboxes; call before exec().
+    // Values are clamped to the cube extent by the spinboxes.
     // @p origin says where the values came from (empty: the last session).
     void setRegion(int x0, int x1, int y0, int y1, int chStart, int chEnd,
                    const QString &origin = QString());
@@ -41,8 +42,8 @@ public:
     void setBusy(bool busy);
 
 signals:
-    /// The user pressed Estimate. The dialog stays open; the controller runs the
-    /// estimate and puts its progress sheet on this window.
+    /// The user pressed Estimate. The block stays on screen; the controller runs
+    /// the estimate and puts its progress sheet on the cube window.
     void estimateRequested();
 
     // Emitted whenever any spinbox value changes (spatial or spectral) so
@@ -63,23 +64,23 @@ private:
     const int m_height;
     const int m_depth;
 
-    QSpinBox *m_x0Spin{ nullptr };
-    QSpinBox *m_x1Spin{ nullptr };
-    QSpinBox *m_y0Spin{ nullptr };
-    QSpinBox *m_y1Spin{ nullptr };
-    QSpinBox *m_chStartSpin{ nullptr };
-    QSpinBox *m_chEndSpin{ nullptr };
-    QPushButton *m_okBtn{ nullptr };
+    QPointer<QSpinBox> m_x0Spin;
+    QPointer<QSpinBox> m_x1Spin;
+    QPointer<QSpinBox> m_y0Spin;
+    QPointer<QSpinBox> m_y1Spin;
+    QPointer<QSpinBox> m_chStartSpin;
+    QPointer<QSpinBox> m_chEndSpin;
+    QPointer<QPushButton> m_okBtn;
     /// An estimate is in flight: Estimate stays unavailable regardless of bounds.
     bool m_busy{ false };
     // Helper labels under each section: refreshed live in validate() with
     // pixel / channel counts plus scientific picking guidance, so the user
     // doesn't have to read the docs to know what makes a good region.
-    QLabel *m_spatialHint  { nullptr };
-    QLabel *m_spectralHint { nullptr };
+    QPointer<QLabel> m_spatialHint;
+    QPointer<QLabel> m_spectralHint;
     // Shown (via setRegion) only when the spinboxes were pre-filled from a
     // previously-saved region for this dataset, so the restore is visible.
-    QLabel *m_restoredHint { nullptr };
+    QPointer<QLabel> m_restoredHint;
 };
 
-#endif // NoiseRegionDialog_h
+#endif // NoiseRegionBlock_h
