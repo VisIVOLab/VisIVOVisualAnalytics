@@ -63,7 +63,12 @@ for regions, [Regions](../use-cases/04-regions.md).
   (a residual map from its model), the question lists them and offers to
   remove them too. A product still running, or a live preview, cannot be
   removed until it ends. Regions keep their own Delete, in the region list
-  and on the image.
+  and on the image. Removing a product also closes the cube or map the
+  backend opened for it (a baseline or lasso cube, the moment map written for
+  the map tools), and removing a field closes that field's cube, unless
+  another window or dialog still uses it; closing the window closes the rest.
+  *View ▸ Diagnostics ▸ Count datasets* shows how many datasets are open on
+  the backend, to check that the number comes back down.
 
 The *DISPLAY* section acts on the active pane, so check which pane is active
 before changing a colour map.

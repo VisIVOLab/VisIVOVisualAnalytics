@@ -254,6 +254,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     QObject::connect(diagnosticsAction, &QAction::triggered, this,
                      [this]() { this->openDiagnosticsWindow(); });
     viewMenu->setToolTipsVisible(true);
+    // Diagnostics counts the datasets open on the backend of the last dataset
+    // opened (#683).
+    DiagnosticsWindow::setBackendContextProvider([this]() {
+        return DiagnosticsWindow::BackendContext{ m_sciBackendUrl, m_sciToken, m_sciSessionId };
+    });
 
     // ── SAMP menu ─────────────────────────────────────────────────────────────
     this->buildSampMenu();
@@ -670,6 +675,7 @@ void MainWindow::pollBackendDiagnosticsOnce()
 
 MainWindow::~MainWindow()
 {
+    DiagnosticsWindow::setBackendContextProvider({});   // it reads this window's members
     delete ui;
 }
 

@@ -23,6 +23,7 @@
 #include "SessionDataTree.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
+#include "app/DatasetRelease.h"
 #include "app/ProductRegistry.h"
 #include "app/SessionRemoval.h"
 
@@ -32,6 +33,30 @@
 #include <QMenu>
 
 using namespace Qt::StringLiterals;
+
+void vtkWindowCube::holdBackendDataset(const QString &datasetId)
+{
+    m_datasetHolds.hold(this->remoteBackendUrl, this->remoteSessionId, datasetId);
+}
+
+void vtkWindowCube::releaseBackendDataset(const QString &datasetId)
+{
+    visivo::releaseHeldDataset(m_datasetHolds, this->remoteBackendUrl, this->remoteBackendToken,
+                               this->remoteSessionId, datasetId);
+}
+
+void vtkWindowCube::holdProductDataset(const QString &productId, const QString &datasetId)
+{
+    if (productId.isEmpty() || datasetId.isEmpty())
+        return;
+    // A product made again (a tool run twice into one row) leaves its first
+    // dataset behind otherwise.
+    const QString before = m_productDatasets.value(productId);
+    this->holdBackendDataset(datasetId);
+    m_productDatasets.insert(productId, datasetId);
+    if (!before.isEmpty() && before != datasetId)
+        this->releaseBackendDataset(before);
+}
 
 void vtkWindowCube::dropSessionProduct(const QString &id)
 {
@@ -113,14 +138,23 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     this->refreshContourTargets();
     // The generation counter is NOT reset: a moment computed again under this id
     // must not look like the pixels the cached dataset below was written for.
+    // The cube a baseline/lasso/mask made and the file a moment map was written
+    // to for the map tools were opened on the backend for this product: they
+    // are closed there now (a window still showing one keeps it).
+    if (const QString owned = m_productDatasets.take(id); !owned.isEmpty())
+        this->releaseBackendDataset(owned);
+    if (const auto moment = m_momentDatasets.constFind(id); moment != m_momentDatasets.cend())
+        this->releaseBackendDataset(moment->datasetId);
     m_momentDatasets.remove(id);
     m_momentPowerSpectra.remove(id);
     m_momentPowerFits.remove(id);
     m_momentPowerLabels.remove(id);
     if (m_lastComputedMomentProductId == id)
         m_lastComputedMomentProductId.clear();
-    if (m_momentPipelineProductId == id)
+    if (m_momentPipelineProductId == id) {
         m_momentPipelineProductId.clear();
+        this->emptyMomentPipeline();
+    }
     if (m_lastStatisticsProductId == id)
         m_lastStatisticsProductId.clear();
 

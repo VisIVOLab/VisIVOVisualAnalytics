@@ -8,6 +8,7 @@
 #include "BackendClient.h"
 #include "app/SimulationVolume.h"
 #include "app/AmrView.h"
+#include "app/DatasetUsers.h"
 #include "AmrBlockOverlay.h"
 #include "CatalogueOverlayUtils.h"
 #include "CubeOpenPreviewTask.h"
@@ -1291,6 +1292,9 @@ private:
     QString viewTitle(const PaneView &v) const;
     QList<PaneView> availableViews() const;        ///< fixed views + every renderable product (dropdown order)
     void loadProductIntoMomentPipeline(const QString &productId, bool force = false);  ///< swap the single moment pipeline's image
+    /// Gives the single moment pipeline back its one-pixel placeholder, so the
+    /// image of a product that was removed is not kept alive by it (#683).
+    void emptyMomentPipeline();
     void buildPaneSlots();                     ///< construct the 4 slot frames + columns
     void assignViews(const std::array<bool, 4> &visible);   ///< fill empty VISIBLE slots (§3.3)
     void clearViewFromOtherSlots(int keepSlot);  ///< one slot per RENDER WIDGET (3D + shared 2D pipelines)
@@ -1426,6 +1430,19 @@ protected:
     const QString remoteDatasetId;
     const QString remoteSessionId;
     const QString remoteBackendToken;
+    /// Every backend dataset this window opened or was given: its own, the
+    /// ones of added fields, baseline/lasso/mask cubes and moment maps. Each
+    /// goes when its layer or product is removed, all of them when the window
+    /// goes, unless another window or dialog still holds it (#683).
+    visivo::DatasetHolds m_datasetHolds;
+    /// product id -> the backend dataset that product opened and owns
+    QHash<QString, QString> m_productDatasets;
+    /// This window now holds @p datasetId (opened on its backend and session).
+    void holdBackendDataset(const QString &datasetId);
+    /// Lets go of @p datasetId; the backend closes it when this was the last user.
+    void releaseBackendDataset(const QString &datasetId);
+    /// The dataset a product opened is its own: kept while the product lives.
+    void holdProductDataset(const QString &productId, const QString &datasetId);
     const int remoteDatasetWidth;
     const int remoteDatasetHeight;
     const int remoteDatasetDepth;

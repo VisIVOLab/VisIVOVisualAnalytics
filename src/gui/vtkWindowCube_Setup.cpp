@@ -175,6 +175,17 @@ vtkSmartPointer<vtkImageData> createPlaceholderImageData()
 }
 }  // namespace
 
+void vtkWindowCube::emptyMomentPipeline()
+{
+    // The pipeline holds the last product's image by reference
+    // (momentDisplaySource output, momentColors input): without this a removed
+    // map's pixels stay in memory until another moment replaces them.
+    auto placeholder = createPlaceholderImageData();
+    this->momentDisplaySource->SetOutput(placeholder);
+    this->momentDisplaySource->Modified();
+    this->momentColors->SetInputData(placeholder);
+}
+
 void vtkWindowCube::setupViewerToolbar()
 {
     // Workspace command bar (design #1d): VisIVO mark, dataset pill, centred ⌘K

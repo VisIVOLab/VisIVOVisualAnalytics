@@ -192,7 +192,10 @@ dataset that is not a FITS image or cube or has no celestial axes (`beam_source:
 ### `DELETE /v1/datasets/{dataset_id}`
 Close a dataset of the session (any kind: image, cube, catalogue, VBT); what it
 holds (a catalogue's table, a VBT's memory map) is dropped. The desktop sends
-it when the last window showing a 3-D catalogue closes. Answers
+it when the last user of a dataset lets go: a window, a dialog, or the layer,
+field or product that opened it (`app/DatasetUsers.h`, `app/DatasetRelease.h`).
+`GET /v1/sessions/{session_id}/datasets` lists what is still open; its length
+is the count shown by *View ▸ Diagnostics ▸ Count datasets*. Answers
 `{"valid": true, "error": "", "closed": true}`, or `closed: false` when the
 session has no such dataset (already closed or expired), which is not an error.
 

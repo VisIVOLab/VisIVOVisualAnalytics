@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BackendClient.h"
+#include "DatasetUsers.h"
 #include "FinderTaskRun.h"
 #include "ProductRegistry.h"
 #include "SofiaSuggest.h"
@@ -87,6 +88,9 @@ private:
 
     std::shared_ptr<BackendClient> m_client;
     QString                  m_datasetId;
+    /// The dialog outlives the cube window it was opened from, so it is a user
+    /// of the dataset of its own: the window closing does not close it (#683).
+    visivo::DatasetLease     m_lease;
 
     // ── Suggestion ──────────────────────────────────────────────────────────
     QComboBox               *m_dataTypeCombo{ nullptr };
