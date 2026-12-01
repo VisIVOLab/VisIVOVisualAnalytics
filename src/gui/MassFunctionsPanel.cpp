@@ -164,6 +164,7 @@ MassFunctionsPanel::MassFunctionsPanel(QWidget *parent) : QWidget(parent)
     captionFont.setPointSizeF(std::max(7.0, captionFont.pointSizeF() - 2.0));
     m_caption = new QCPTextElement(m_plot, QString(), captionFont);
     m_caption->setTextFlags(Qt::AlignLeft | Qt::AlignVCenter);
+    m_caption->setVisible(false);   // drawn only while a figure is saved
     // The caption is part of the saved figure only: on screen it would take the room of the
     // two panels, so the dialog shows the same lines in a box under them.
     // The two panels line up whatever their tick labels are.
@@ -244,6 +245,8 @@ void MassFunctionsPanel::setReading(bool reading, const QString &text)
 void MassFunctionsPanel::setFigureCaption(bool on)
 {
     QCPLayout *layout = m_plot->plotLayout();
+    // Taken out of the layout an element still paints at its last place: hide it too.
+    m_caption->setVisible(on);
     if (on) {
         // The definitions under the panels, one entry a line, cut to the figure's width.
         QStringList caption;
