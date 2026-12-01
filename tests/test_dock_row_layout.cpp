@@ -52,6 +52,20 @@ void TestDockRowLayout::anEditableRowIsTallerThanAnInfoRow()
     QVERIFY(dock::kFieldHeight <= dock::kRowHeight);
 }
 
+void TestDockRowLayout::aValueFieldShrinksAndGrowsBackWithItsColumn()
+{
+    const int wanted = 250;   // a long value: wider than any column
+    // Not sized yet: only the overall limit applies.
+    QCOMPARE(dock::fittedValueWidth(wanted, 0), dock::kMaxValueWidth);
+    // A narrow dock caps it at the column ...
+    QCOMPARE(dock::fittedValueWidth(wanted, 164), 164);
+    // ... and widening the dock gives the width back, up to the limit.
+    QCOMPARE(dock::fittedValueWidth(wanted, 300), dock::kMaxValueWidth);
+    // A short value keeps the width of its text whatever the column.
+    QCOMPARE(dock::fittedValueWidth(80, 164), 80);
+    QCOMPARE(dock::fittedValueWidth(80, 300), 80);
+}
+
 void TestDockRowLayout::theHeaderGlyphFollowsTheState()
 {
     QCOMPARE(dock::sectionHeaderText(QStringLiteral("FIELDS"), true),

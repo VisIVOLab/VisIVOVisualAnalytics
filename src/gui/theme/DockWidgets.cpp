@@ -25,12 +25,34 @@ namespace visivo::dock {
 
 namespace {
 
-/// The widest a value shown as a line edit may be: the dock is a fixed width,
-/// and the key beside it needs the rest.
-constexpr int kMaxValueWidth = 190;
-
 /// The right-hand inset a QLineEdit keeps inside its own frame.
 constexpr int kLineEditInset = 5;
+
+/// Size a read-only line edit (a statistic) to its text. A QLineEdit keeps the
+/// width of about 17 characters whatever it holds, and a longer value is scrolled
+/// to its END, where the cursor is: "-0.00124432 JY/BEAM" read "00124432 JY/BEAM",
+/// sign and leading digits gone. Sized to the text, up to the value column its row
+/// gives it, it shows the whole value. Called again when the text or the column
+/// changes, so the field both shrinks and grows back.
+void refitLineEditToText(QLineEdit *edit)
+{
+    edit->ensurePolished();
+    const QFontMetrics fm = edit->fontMetrics();
+    const QString text = edit->text();
+    // sizeHint() is 17 'x' wide plus the frame, the margins and the text
+    // margins; that overhead is kept, and the text replaces the 17 x.
+    const int overhead = edit->sizeHint().width() - 17 * fm.horizontalAdvance(u'x');
+    const int wanted = overhead + fm.horizontalAdvance(text) + 1;   // +1: the cursor
+    edit->setFixedWidth(fittedValueWidth(wanted, edit->property("dockValueCap").toInt()));
+    edit->setCursorPosition(0);
+    edit->setToolTip(VisivoTheme::wrappingToolTip(text));
+}
+
+void fitLineEditToText(QLineEdit *edit)
+{
+    refitLineEditToText(edit);
+    QObject::connect(edit, &QLineEdit::textChanged, edit, [edit]() { refitLineEditToText(edit); });
+}
 
 /// Gives the label column its width when the row is resized: kLabelColumn, less
 /// only where the row is too narrow to leave the value its minimum.
@@ -51,11 +73,10 @@ protected:
             if (m_key->width() != c.label)
                 m_key->setFixedWidth(c.label);
             if (m_fitted && m_fitted->property("dockValueCap").toInt() != c.value) {
-                // The cap is read by the next refit (a text change); a value already
-                // wider than the column is narrowed now.
+                // The field is sized from its text again, so it narrows in a narrow
+                // dock and takes its width back when the dock is widened.
                 m_fitted->setProperty("dockValueCap", c.value);
-                if (m_fitted->width() > c.value)
-                    m_fitted->setFixedWidth(std::max(1, c.value));
+                refitLineEditToText(m_fitted);
             }
         }
         return QObject::eventFilter(watched, event);
@@ -66,32 +87,6 @@ private:
     QLabel *m_key;
     QPointer<QLineEdit> m_fitted;
 };
-
-/// Size a read-only line edit (a statistic) to its text. A QLineEdit keeps the
-/// width of about 17 characters whatever it holds, and a longer value is scrolled
-/// to its END, where the cursor is: "-0.00124432 JY/BEAM" read "00124432 JY/BEAM",
-/// sign and leading digits gone. Sized to the text, up to kMaxValueWidth, it
-/// shows the whole value.
-void fitLineEditToText(QLineEdit *edit)
-{
-    const auto refit = [edit]() {
-        edit->ensurePolished();
-        const QFontMetrics fm = edit->fontMetrics();
-        const QString text = edit->text();
-        // sizeHint() is 17 'x' wide plus the frame, the margins and the text
-        // margins; that overhead is kept, and the text replaces the 17 x.
-        const int overhead = edit->sizeHint().width() - 17 * fm.horizontalAdvance(u'x');
-        const int wanted = overhead + fm.horizontalAdvance(text) + 1;   // +1: the cursor
-        // Never wider than the value column its row leaves it (set on resize), or
-        // a long value would push the row past the dock's edge.
-        const int cap = edit->property("dockValueCap").toInt();
-        edit->setFixedWidth(std::min({ wanted, kMaxValueWidth, cap > 0 ? cap : kMaxValueWidth }));
-        edit->setCursorPosition(0);
-        edit->setToolTip(VisivoTheme::wrappingToolTip(text));
-    };
-    refit();
-    QObject::connect(edit, &QLineEdit::textChanged, edit, refit);
-}
 
 }   // namespace
 

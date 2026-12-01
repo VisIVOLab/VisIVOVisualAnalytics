@@ -15,6 +15,7 @@ private slots:
     void aNarrowRowTakesTheRoomFromTheLabelNotTheValue();
     void columnsNeverExceedTheRow();
     void anEditableRowIsTallerThanAnInfoRow();
+    void aValueFieldShrinksAndGrowsBackWithItsColumn();
     void theHeaderGlyphFollowsTheState();
     void aFieldRowReadsFieldNotFiel();
     void otherKindsKeepTheirChip();

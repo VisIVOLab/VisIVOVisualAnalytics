@@ -42,6 +42,20 @@ inline RowColumns rowColumns(int rowWidth)
     return c;
 }
 
+inline constexpr int kMaxValueWidth = 190;  ///< the widest a value shown as a line edit gets
+
+/// The width of a read-only value field: what its text needs, never more than
+/// kMaxValueWidth and never more than the value column its row gives it
+/// (@p cap, 0 while the row has not been sized). Recomputed whenever the text or
+/// the cap changes, so the field grows back when the dock is widened.
+inline int fittedValueWidth(int wanted, int cap)
+{
+    int w = std::min(wanted, kMaxValueWidth);
+    if (cap > 0)
+        w = std::min(w, cap);
+    return std::max(1, w);
+}
+
 /// Row height: a row that holds an editable control keeps the control's step
 /// (a 26 px field plus its margins); one that only shows a value is compact.
 inline int rowHeight(bool editable)
