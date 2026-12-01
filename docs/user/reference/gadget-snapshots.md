@@ -318,16 +318,72 @@ another.
 
 ### Properties of every object: stellar mass and black-hole mass
 
-The backend can compute, for every group or subhalo of a catalogue at once,
-the stellar mass, the gas mass, the instantaneous star formation rate, the
-mass of the black hole and the particle counts, from the catalogue and the
-open gas, stars and black holes of the same snapshot (the whole types, not a
-loaded sample). These are the columns of the stellar mass – black-hole mass
-relation. The route is `POST /v1/catalogue/object_properties`, or
+*Tools ▸ Object Properties…* in the window of a SubFind or FoF catalogue
+computes, for every group or subhalo at once, the stellar mass, the gas mass,
+the instantaneous star formation rate, the mass of the black hole and the
+particle counts, from the catalogue and the gas, stars and black holes of the
+same snapshot (the whole types, not a loaded sample). These are the columns of
+the stellar mass – black-hole mass relation, the first check of a calibration
+of the black-hole feedback. Like *Profiles of This Object…*, it needs the gas
+of the snapshot open in a window; the stars and the black holes are taken from
+a window of the session when one is open, else the backend opens them for the
+run and the dialog closes them with itself. It works the same on a Remote
+backend, where only the table travels.
+
+The dialog has the definitions at the top (below), **Compute** and **Cancel**
+(the run is a backend task with a progress line; a group catalogue of 29,000
+objects takes about 25 s), and three tabs:
+
+- **Plot**: a scatter plot of any two columns, logarithmic by default, opening
+  on the preset *M★ – M_BH* (the button brings it back). Dragging and the
+  wheel move and zoom; *Reset view* fits the axes again. Clicking a point
+  selects the object in the table and in the catalogue window, which frames it
+  as a double-click does (the object has to be among the rows that window has
+  loaded). Objects with no value on an axis, or not positive on a logarithmic
+  one, are counted in the line under the plot, not drawn as zero.
+- **Table**: one row per object, units in the headers, sortable by a click on a
+  header (this is a result table: its order is not the catalogue's) and
+  filterable by a range on any column; the filter also applies to the plot.
+  Selecting a row selects the object in the catalogue window; a double-click
+  on the row frames it there, centred as a double-click in the window's own
+  table does (a click on a point of the plot does both). An object selected in
+  the window is marked in the table and the plot. Return in a limit field of
+  the filter applies the filter; it does not run Compute again.
+- **Definitions**: what each column is, the centre, the aperture, the cosmology
+  and the provenance, as the backend wrote them, and its warnings.
+
+*Observed relations.* With M★ on x and a black-hole mass on y, the plot can
+carry two published relations of black-hole mass with the mass of the bulge,
+each as a line with its intrinsic scatter as a band, and says what share of the
+plotted objects lies within the scatter:
+
+| Relation | Fit | Scatter |
+|---|---|---|
+| Kormendy & Ho 2013 (ARA&A 51, 511, Eq. 10), classical bulges and ellipticals | M_BH / 10⁹ M☉ = 0.49 (M_bulge / 10¹¹ M☉)^1.16 | 0.29 dex |
+| McConnell & Ma 2013 (ApJ 764, 184, Table 2), dynamical bulge masses | log M_BH = 8.46 + 1.05 log (M_bulge / 10¹¹ M☉) | 0.34 dex |
+
+These are relations with the *bulge* mass of observed galaxies, not with the
+total stellar mass. The stellar mass of an object here is everything inside its
+aperture, which for a disc galaxy is more than its bulge, so such an object is
+expected to lie to the right of the relation; the plot says so beside the
+choice. The fits are drawn as published, with no conversion of the IMF or the
+Hubble constant.
+
+*Saving.* *Save PNG…* and *Save PDF…* write the plot with its definitions
+written on it. *Save CSV…* and *Save FITS…* write the table as the backend
+writes it (the definitions, cosmology and units in the header lines or cards);
+the first save asks the backend for the same run again with the files, which
+takes as long as the run, and a second save copies the files at once.
+
+The route behind it is `POST /v1/catalogue/object_properties`, or
 `/v1/tasks/object_properties` with progress and cancellation
-([backend API](../../technical/backend-api/datasets.md)); it works the same on a
-Remote backend, where only the table travels. Every choice is a request option
-and is written into the answer and into the files:
+([backend API](../../technical/backend-api/datasets.md)). Every choice is a
+request option and is written into the answer and into the files. The dialog
+starts from these defaults: the particles within 30 kpc of the centre, the most
+massive black hole, centrals only for a subhalo catalogue, and for a legacy FoF
+catalogue whose stars carry a potential the potential minimum of the stars as
+the centre (the centre of mass the legacy catalogue states is hundreds of kpc
+from the galaxy of a cluster; the tooltip of the centre choice says so).
 
 - **Which particles belong to an object.** *catalogue*: the catalogue's own
   per-type masses, black-hole mass and SFR (instant, no pass over the

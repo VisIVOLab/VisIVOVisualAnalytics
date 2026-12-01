@@ -599,6 +599,8 @@ set(PROJECT_SOURCES
         src/gui/Catalogue3DTableModel.h
         src/gui/SimulationDiagnosticsDialog.cpp
         src/gui/SimulationDiagnosticsDialog.h
+        src/gui/ObjectPropertiesDialog.cpp
+        src/gui/ObjectPropertiesDialog.h
         src/gui/DecompressBeforeOpen.cpp
         src/gui/DecompressBeforeOpen.h
         src/gui/DiagnosticsWindow.cpp

@@ -25,6 +25,7 @@
 #include "CopilotActionRouter.h"
 #include "SnapshotTimelineSteps.h"
 #include "app/ParticleTableRule.h"
+#include "ObjectPropertiesDialog.h"
 #include "SimulationDiagnosticsDialog.h"
 #include "theme/VisivoTheme.h"
 
@@ -1233,11 +1234,23 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                     u"subhalo."_s);
             QObject::connect(actionObjectSfh, &QAction::triggered, this,
                              [this]() { this->openObjectDialog(true); });
-            const auto refreshObjectActions = [this, actionObjectProfiles, actionObjectSfh]() {
+            // The stellar mass - black-hole mass relation and the properties of every object
+            // (#596): from the catalogue and the snapshot's stars, gas and black holes.
+            auto *actionObjectProperties = toolsMenu->addAction(u"Object Properties…"_s);
+            actionObjectProperties->setToolTip(
+                    u"Stellar, gas and black-hole mass, star formation rate and particle counts "
+                    u"of every group or subhalo, as a table and a scatter plot (the stellar mass "
+                    u"- black-hole mass relation, with the observed relations over it). "
+                    u"Selecting an object frames it here."_s);
+            QObject::connect(actionObjectProperties, &QAction::triggered, this,
+                             &vtkWindowCatalogue3D::openObjectProperties);
+            const auto refreshObjectActions = [this, actionObjectProfiles, actionObjectSfh,
+                                               actionObjectProperties]() {
                 const bool subfind = this->m_componentMetadata.value(u"catalogue_kind"_s).toString()
                         == u"subfind"_s;
                 actionObjectProfiles->setVisible(subfind);
                 actionObjectSfh->setVisible(subfind);
+                actionObjectProperties->setVisible(subfind);
             };
             refreshObjectActions();
             QObject::connect(toolsMenu, &QMenu::aboutToShow, actionObjectProfiles,
