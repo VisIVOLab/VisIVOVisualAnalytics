@@ -1015,6 +1015,15 @@ private:
     /// the diagram draws with its own colour scale, not a Pane2DView.
     QPointer<QWidget> m_pvScaleRow;
     QPointer<SegmentedToggle> m_pvScaleSeg;
+    /// ... and its colour map (issue #581, vtkWindowCube_PvDisplay.cpp): the same
+    /// list of maps as the other panes'. Its contours are a source of the
+    /// Contours tool (vtkWindowCube_Contours.cpp).
+    QPointer<QWidget> m_pvDisplayBox;
+    QPointer<QComboBox> m_pvColourCombo;
+    void buildPvDisplayControls(QWidget *page, QVBoxLayout *layout);
+    /// Show the diagram's colour map in the control (visible only while the PV
+    /// diagram is the active pane).
+    void syncPvDisplayControls();
     /// The status-line summary of how the active pane's product was made
     /// ("Moment 0 · channels 1–512 · mask off"); hidden for other panes.
     void updateActiveProductSummary();
@@ -3593,13 +3602,14 @@ protected:
     bool m_contoursActionGuard{ false };   ///< the entry is being put back by the handler
     bool m_contoursOnBeforeGate{ false };  ///< the view gate switched the tool off while it was on
     bool m_contoursGateUnarm{ false };     ///< the view gate is unchecking the entry (not a press)
-    /// The source Show Contours works on: the map of the active pane, else the
-    /// slice when it is on screen, else the first map a pane shows.
+    /// The source Show Contours works on: the map of the active pane (or the PV
+    /// diagram), else the slice when it is on screen, else the first map a pane shows.
     struct ContourSource
     {
         QString product;
         bool slice{ false };
-        bool any() const { return slice || !product.isEmpty(); }
+        bool pv{ false };   ///< the PV diagram's own set
+        bool any() const { return slice || pv || !product.isEmpty(); }
     };
     ContourSource activeContourSource() const;
     bool contourSourceShown(const ContourSource &source) const;
@@ -3620,6 +3630,14 @@ protected:
     /// Start (or show again) the contours of the slice / of a map, with the usual levels.
     void startSliceContours();
     void startProductContours(const QString &productId);
+    void startPvContours();
+    /// Remove the PV diagram's set: the lines come off the diagram, which is drawn
+    /// again, and the set's engine, image and cached lines are freed.
+    void dropPvContourSet();
+    /// The visible pane that holds the PV diagram, or -1; whether it is the one
+    /// being worked in. The diagram's set lives in PvDiagramWidget.
+    int pvPaneSlot() const;
+    bool pvPaneActive() const;
     /// What the "Contours of" box lists and where it stands; @p standOnSlice or
     /// @p standOnProduct move it.
     void refreshContourTargets(bool standOnSlice = false,
