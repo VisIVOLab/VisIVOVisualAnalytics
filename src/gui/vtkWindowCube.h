@@ -556,9 +556,6 @@ public:
     /// host makes the replacement window from. Valid while seriesOutputReady()
     /// is being handled.
     const SeriesOpened &seriesStep() const { return m_seriesStep; }
-    /// The backend dataset this window shows (what a step closes when the
-    /// window is replaced, if no other window shows it too).
-    QString backendDatasetId() const { return this->remoteDatasetId; }
     /// This window replaces @p old, one output earlier or later: it takes the
     /// series, the view (the slice and its place, the camera, the colours and
     /// their range policy, the contours, isosurfaces and added fields) and
