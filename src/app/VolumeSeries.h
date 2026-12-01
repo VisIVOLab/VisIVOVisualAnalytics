@@ -159,6 +159,15 @@ inline QString fieldReference(const QList<QPair<QString, QString>> &fields, cons
     return QString();
 }
 
+/// Whether the dataset of a window that was replaced by another output can be
+/// closed on the backend: it has an id, and no window still open shows it
+/// (@p heldElsewhere: the dataset ids of the other windows). A step must never
+/// close what another window reads.
+inline bool datasetReleasable(const QString &datasetId, const QStringList &heldElsewhere)
+{
+    return !datasetId.isEmpty() && !heldElsewhere.contains(datasetId);
+}
+
 /// How a field added to the view (a second variable of the run) looks, kept
 /// by name: the next output has the same variables.
 struct FieldLook

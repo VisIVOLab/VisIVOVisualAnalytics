@@ -552,6 +552,9 @@ public:
     /// host makes the replacement window from. Valid while seriesOutputReady()
     /// is being handled.
     const SeriesOpened &seriesStep() const { return m_seriesStep; }
+    /// The backend dataset this window shows (what a step closes when the
+    /// window is replaced, if no other window shows it too).
+    QString backendDatasetId() const { return this->remoteDatasetId; }
     /// This window replaces @p old, one output earlier or later: it takes the
     /// series, the view (the slice and its place, the camera, the colours and
     /// their range policy, the contours, isosurfaces and added fields) and
@@ -3682,8 +3685,9 @@ protected:
     QPointer<QPushButton> m_seriesPlay;
     QPointer<QTimer> m_seriesTimer;
     /// The output read ahead: opened on the backend while this one is looked at.
-    QFutureWatcher<SeriesOpened> m_seriesAheadWatcher;
-    bool m_seriesAheadConnected{ false };
+    /// Opened in the background by openSeriesInBackground(): a result that
+    /// lands after this window is gone is closed on the backend by it.
+    bool m_seriesAheadRunning{ false };
     int m_seriesAheadIndex{ -1 };          ///< the output being (or done being) read
     std::optional<SeriesOpened> m_seriesAhead;
     /// The dataset id of m_seriesAhead, shared with the lambda that closes it
@@ -3708,6 +3712,8 @@ protected:
     void finishSeriesStep(const SeriesOpened &step);
     void failSeriesStep(const QString &why);
     SeriesCarry captureSeriesView() const;
+    /// The 3-D camera of this window relative to its data (hasCamera false: none).
+    void captureCamera3d(visivo::volseries::View &v) const;
     void applySeriesCarry();
     void applySeriesSliceLook(const visivo::volseries::View &view);
     void applySeriesFields(const visivo::volseries::View &view);

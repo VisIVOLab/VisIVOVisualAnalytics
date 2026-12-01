@@ -48,7 +48,9 @@
 #include <QCheckBox>
 #include <QDateTime>
 #include <QFrame>
+#include <QFutureWatcher>
 #include <QLabel>
+#include <QPointer>
 #include <QPushButton>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
@@ -59,6 +61,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 
 using namespace Qt::StringLiterals;
@@ -108,6 +111,32 @@ void closeUnused(const QString &url, const QString &token, const QString &sessio
         QString error;
         client.closeDataset(datasetId, error);
     });
+}
+
+/// One output opened on a worker thread, its result handed to @p deliver on the
+/// GUI thread while @p owner is alive. The watcher belongs to the application,
+/// not to the window: a result that lands after the window is gone has nobody
+/// to take it, so the dataset the worker opened is closed here and an open still
+/// in flight when the window goes does not stay on the backend.
+void openSeriesInBackground(const QPointer<vtkWindowCube> &owner, const QString &url,
+                            const QString &token, const QString &session, const QString &path,
+                            int index, bool physical, const QString &planeAxis, int planeIndex,
+                            std::function<void(const SeriesOpened &)> deliver)
+{
+    auto *watcher = new QFutureWatcher<SeriesOpened>(qApp);
+    QObject::connect(watcher, &QFutureWatcher<SeriesOpened>::finished, qApp,
+                     [watcher, owner, url, token, session, deliver = std::move(deliver)]() {
+                         const SeriesOpened step = watcher->result();
+                         watcher->deleteLater();
+                         if (owner) {
+                             deliver(step);
+                             return;
+                         }
+                         if (step.opened.valid)
+                             closeUnused(url, token, session, step.opened.datasetId);
+                     });
+    watcher->setFuture(QtConcurrent::run(&openSeriesOutput, url, token, session, path, index,
+                                         physical, planeAxis, planeIndex));
 }
 
 /// The data's centre and diagonal, which the 3-D camera is kept relative to
@@ -251,6 +280,11 @@ QString vtkWindowCube::seriesBusyReason() const
         return u"the output being opened is ready"_s;
     if (m_seriesCarryPending && QDateTime::currentMSecsSinceEpoch() < m_seriesCarryDeadlineMs)
         return u"this output is drawn"_s;
+    // The full-resolution load that follows the preview, and any other read of
+    // this window: a step during it would leave this window loading, hidden,
+    // while the next one starts its own reads, and Play would pile them up.
+    if (this->isBusy())
+        return u"this output has finished loading"_s;
     return {};
 }
 
@@ -308,7 +342,7 @@ void vtkWindowCube::switchSeriesIndex(int requested)
         this->finishSeriesStep(ready);
         return;
     }
-    if (m_seriesAheadWatcher.isRunning() && m_seriesAheadIndex == target) {
+    if (m_seriesAheadRunning && m_seriesAheadIndex == target) {
         // Being read ahead: its end completes the step.
         this->statusBar()->showMessage(u"Opening output %1..."_s.arg(m_series.numbers.value(target)));
         return;
@@ -316,28 +350,29 @@ void vtkWindowCube::switchSeriesIndex(int requested)
     // Not read ahead (a jump of the slider, a first step): opened now, in the
     // background, and the window waits for it.
     this->statusBar()->showMessage(u"Opening output %1..."_s.arg(m_series.numbers.value(target)));
-    auto *watcher = new QFutureWatcher<SeriesOpened>(this);
-    QObject::connect(watcher, &QFutureWatcher<SeriesOpened>::finished, this, [this, watcher, target]() {
-        const SeriesOpened step = watcher->result();
-        watcher->deleteLater();
-        if (m_seriesWanted != target || !m_seriesSwitching)
-            return;
-        if (!step.opened.valid) {
-            this->failSeriesStep(step.opened.error);
-            return;
-        }
-        this->finishSeriesStep(step);
-    });
-    watcher->setFuture(QtConcurrent::run(
-            &openSeriesOutput, this->remoteBackendUrl, this->remoteBackendToken,
-            this->remoteSessionId, m_series.paths.at(target), target, m_showPhysical,
-            QString(), -1));
+    openSeriesInBackground(
+            QPointer<vtkWindowCube>(this), this->remoteBackendUrl, this->remoteBackendToken,
+            this->remoteSessionId, m_series.paths.at(target), target, m_showPhysical, QString(), -1,
+            [this, target](const SeriesOpened &step) {
+                if (m_seriesWanted != target || !m_seriesSwitching) {
+                    // Not wanted any more: what it opened goes back.
+                    if (step.opened.valid)
+                        closeUnused(this->remoteBackendUrl, this->remoteBackendToken,
+                                    this->remoteSessionId, step.opened.datasetId);
+                    return;
+                }
+                if (!step.opened.valid) {
+                    this->failSeriesStep(step.opened.error);
+                    return;
+                }
+                this->finishSeriesStep(step);
+            });
 }
 
 void vtkWindowCube::startSeriesAhead()
 {
     // The output a step would go to next, in the direction the user is going.
-    if (!vs::hasTimeline(m_series) || m_seriesSwitching || m_seriesAheadWatcher.isRunning())
+    if (!vs::hasTimeline(m_series) || m_seriesSwitching || m_seriesAheadRunning)
         return;
     const int count = static_cast<int>(m_series.paths.size());
     const int next = vs::prefetchTarget(m_seriesAvailable, count, m_series.index, m_seriesLastDelta);
@@ -350,35 +385,33 @@ void vtkWindowCube::startSeriesAhead()
         m_seriesAhead.reset();
         m_seriesHeldAhead->clear();
     }
-    if (!m_seriesAheadConnected) {
-        m_seriesAheadConnected = true;
-        QObject::connect(&m_seriesAheadWatcher, &QFutureWatcher<SeriesOpened>::finished, this, [this]() {
-            const SeriesOpened step = m_seriesAheadWatcher.result();
-            if (!step.opened.valid) {
-                m_seriesAheadIndex = -1;
-                // A step waiting for it learns it did not open; reading ahead
-                // never reports an error by itself.
-                if (m_seriesSwitching && m_seriesWanted == step.index)
-                    this->failSeriesStep(step.opened.error);
-                return;
-            }
-            if (m_seriesSwitching && m_seriesWanted == step.index) {
-                m_seriesAheadIndex = -1;
-                this->finishSeriesStep(step);
-                return;
-            }
-            m_seriesAhead = step;
-            *m_seriesHeldAhead = step.opened.datasetId;
-        });
-    }
     m_seriesAheadIndex = next;
+    m_seriesAheadRunning = true;
     // The plane on screen, so the next output's first plane is there at once.
     const QString axis = visivo::simvol::axisLetter(m_sliceAxis);
     const int plane = m_displayedSliceIndex >= 0 ? m_displayedSliceIndex
                                                   : this->currentRequestedRemoteSliceIndex;
-    m_seriesAheadWatcher.setFuture(QtConcurrent::run(
-            &openSeriesOutput, this->remoteBackendUrl, this->remoteBackendToken,
-            this->remoteSessionId, m_series.paths.at(next), next, m_showPhysical, axis, plane));
+    openSeriesInBackground(
+            QPointer<vtkWindowCube>(this), this->remoteBackendUrl, this->remoteBackendToken,
+            this->remoteSessionId, m_series.paths.at(next), next, m_showPhysical, axis, plane,
+            [this](const SeriesOpened &step) {
+                m_seriesAheadRunning = false;
+                if (!step.opened.valid) {
+                    m_seriesAheadIndex = -1;
+                    // A step waiting for it learns it did not open; reading ahead
+                    // never reports an error by itself.
+                    if (m_seriesSwitching && m_seriesWanted == step.index)
+                        this->failSeriesStep(step.opened.error);
+                    return;
+                }
+                if (m_seriesSwitching && m_seriesWanted == step.index) {
+                    m_seriesAheadIndex = -1;
+                    this->finishSeriesStep(step);
+                    return;
+                }
+                m_seriesAhead = step;
+                *m_seriesHeldAhead = step.opened.datasetId;
+            });
 }
 
 void vtkWindowCube::finishSeriesStep(const SeriesOpened &step)
@@ -444,6 +477,41 @@ void vtkWindowCube::stopSeriesPlayback()
 
 // ── What a step takes over ───────────────────────────────────────────────────
 
+void vtkWindowCube::captureCamera3d(vs::View &v) const
+{
+    // The 3-D camera relative to the data, as the linked views share it.
+    if (auto *rw = ui->vtkCube->renderWindow()) {
+        auto *ren = rw->GetRenderers()->GetFirstRenderer();
+        auto *cam = ren ? ren->GetActiveCamera() : nullptr;
+        double dataCentre[3], diagonal = 0.0;
+        if (cam
+            && dataCentreAndDiagonal(
+                    vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0)),
+                    dataCentre, diagonal)) {
+            double pos[3], foc[3], up[3];
+            cam->GetPosition(pos);
+            cam->GetFocalPoint(foc);
+            cam->GetViewUp(up);
+            double dir[3] = { pos[0] - foc[0], pos[1] - foc[1], pos[2] - foc[2] };
+            const double dist = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+            bool finite = dist > 1e-9 && std::isfinite(cam->GetParallelScale());
+            for (int i = 0; i < 3; ++i)
+                finite = finite && std::isfinite(pos[i]) && std::isfinite(foc[i]) && std::isfinite(up[i]);
+            if (finite) {
+                v.hasCamera = true;
+                for (int i = 0; i < 3; ++i) {
+                    v.cameraDirection[i] = dir[i] / dist;
+                    v.cameraUp[i] = up[i];
+                    v.cameraOffset[i] = (foc[i] - dataCentre[i]) / diagonal;
+                }
+                v.cameraDistance = dist / diagonal;
+                v.cameraScale = cam->GetParallelScale() / diagonal;
+                v.cameraViewAngle = cam->GetViewAngle();
+            }
+        }
+    }
+}
+
 vtkWindowCube::SeriesCarry vtkWindowCube::captureSeriesView() const
 {
     SeriesCarry carry;
@@ -491,37 +559,7 @@ vtkWindowCube::SeriesCarry vtkWindowCube::captureSeriesView() const
     v.hasThreshold = thresholdOk && std::isfinite(threshold);
     v.threshold = threshold;
 
-    // The 3-D camera relative to the data, as the linked views share it.
-    if (auto *rw = ui->vtkCube->renderWindow()) {
-        auto *ren = rw->GetRenderers()->GetFirstRenderer();
-        auto *cam = ren ? ren->GetActiveCamera() : nullptr;
-        double dataCentre[3], diagonal = 0.0;
-        if (cam
-            && dataCentreAndDiagonal(
-                    vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0)),
-                    dataCentre, diagonal)) {
-            double pos[3], foc[3], up[3];
-            cam->GetPosition(pos);
-            cam->GetFocalPoint(foc);
-            cam->GetViewUp(up);
-            double dir[3] = { pos[0] - foc[0], pos[1] - foc[1], pos[2] - foc[2] };
-            const double dist = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-            bool finite = dist > 1e-9 && std::isfinite(cam->GetParallelScale());
-            for (int i = 0; i < 3; ++i)
-                finite = finite && std::isfinite(pos[i]) && std::isfinite(foc[i]) && std::isfinite(up[i]);
-            if (finite) {
-                v.hasCamera = true;
-                for (int i = 0; i < 3; ++i) {
-                    v.cameraDirection[i] = dir[i] / dist;
-                    v.cameraUp[i] = up[i];
-                    v.cameraOffset[i] = (foc[i] - dataCentre[i]) / diagonal;
-                }
-                v.cameraDistance = dist / diagonal;
-                v.cameraScale = cam->GetParallelScale() / diagonal;
-                v.cameraViewAngle = cam->GetViewAngle();
-            }
-        }
-    }
+    this->captureCamera3d(v);
 
     // Contours, and the isosurface levels.
     carry.contoursShown = ui->checkContours && ui->checkContours->isChecked();

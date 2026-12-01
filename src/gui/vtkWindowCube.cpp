@@ -7580,6 +7580,17 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
         }
     }
 
+    // The camera of a window that took over another output's view, taken before
+    // the data it is relative to is replaced (put back after the refit below).
+    visivo::volseries::View keptSeriesCamera;
+    if (m_seriesCarry.view.valid && m_seriesCarry.view.hasCamera && !m_seriesVolumePending
+        && this->remoteDatasetWidth > 0
+        && result.dataExtent
+                == std::array<int, 6>{ 0, this->remoteDatasetWidth - 1, 0,
+                                       this->remoteDatasetHeight - 1, 0,
+                                       this->remoteDatasetDepth - 1 })
+        this->captureCamera3d(keptSeriesCamera);
+
     this->cubeDisplaySource->SetOutput(result.cubeImageData);
     this->cubeDisplaySource->Modified();
     result.cubeImageData->Modified();
@@ -7665,7 +7676,15 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     auto cubeRenderer = ui->vtkCube->renderWindow()->GetRenderers()->GetFirstRenderer();
     QElapsedTimer cubeFitTimer;
     cubeFitTimer.start();
+    // A window that took over another output's view keeps the camera it was given
+    // across the full-resolution load of the whole cube: the refit would recentre
+    // it and may change the zoom. It is kept relative to the data (the preview and
+    // the full cube have another sampling, so raw coordinates would not carry), and
+    // put back against the new data. A camera-ROI or refined-box load frames its
+    // own crop, as it always did.
     refitCubeCamera(cubeRenderer, result.cubeImageData);
+    if (keptSeriesCamera.hasCamera)
+        this->applySeriesCamera3d(keptSeriesCamera);
     cubeRenderer->ResetCameraClippingRange();
     // A refit for new data is not a camera move to share (#338): a camera-ROI
     // or refined-box load frames its own crop, and sending that would pull

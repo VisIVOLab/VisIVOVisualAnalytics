@@ -251,3 +251,13 @@ void TestVolumeSeries::run_of20Outputs_stepsThroughAllOfThem()
     QCOMPARE(vs::outputText(s, 7, visivo::units::PhysicalUnits(), false),
              u"Output 7 · 8 of 20 · t = 700 (code units)"_s);
 }
+
+void TestVolumeSeries::release_closesWhatNoOtherWindowShows()
+{
+    // A step closes the dataset of the window it replaced...
+    QVERIFY(vs::datasetReleasable(u"ds_old"_s, {}));
+    QVERIFY(vs::datasetReleasable(u"ds_old"_s, { u"ds_new"_s, u"ds_other"_s }));
+    // ...never one another window still reads, and never an empty id.
+    QVERIFY(!vs::datasetReleasable(u"ds_old"_s, { u"ds_new"_s, u"ds_old"_s }));
+    QVERIFY(!vs::datasetReleasable(QString(), {}));
+}

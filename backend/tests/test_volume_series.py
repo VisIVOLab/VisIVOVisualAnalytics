@@ -134,3 +134,30 @@ async def test_the_route_answers_for_an_open_output(client, auth_headers, tmp_pa
     # An unknown dataset is a 404.
     resp = await client.post("/v1/volumes/series", json={"dataset_id": "ds_nope"}, headers=headers)
     assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_stepped_output_is_closed_and_leaves_one_dataset_open(client, auth_headers, tmp_path):
+    # What the client does at each step: open the next output, then close the one
+    # it replaced. The run must not keep one registered dataset per output.
+    _run(tmp_path, [0, 1, 2, 3])
+    first = (await client.post("/v1/datasets/open", json={"path": str(tmp_path / "data.0000.dbl")},
+                               headers=auth_headers)).json()
+    headers = {**auth_headers, "X-Visivo-Session": first["session_id"]}
+    current = first["dataset_id"]
+    for n in (1, 2, 3):
+        nxt = (await client.post("/v1/datasets/open",
+                                 json={"path": str(tmp_path / f"data.{n:04d}.dbl")},
+                                 headers=headers)).json()
+        assert nxt["valid"], nxt.get("error")
+        closed = (await client.delete(f"/v1/datasets/{current}", headers=headers)).json()
+        assert closed["closed"] is True
+        # The closed output is gone from the session; the new one answers.
+        gone = await client.post("/v1/volumes/series", json={"dataset_id": current}, headers=headers)
+        assert gone.status_code == 404
+        current = nxt["dataset_id"]
+    live = await client.post("/v1/volumes/series", json={"dataset_id": current}, headers=headers)
+    assert live.status_code == 200 and live.json()["index"] == 3
+    # Closing it twice is not an error.
+    again = (await client.delete(f"/v1/datasets/{first['dataset_id']}", headers=headers)).json()
+    assert again["closed"] is False

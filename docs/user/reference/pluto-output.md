@@ -156,7 +156,11 @@ backend draws that view; the slice and the colours are.
 The next output is opened, and the plane on screen read from it, while you look
 at the current one, so a step lands on a plane that is already there; the box
 fills in after. An output that does not open (a file still being written) is
-skipped from then on. An output on another grid than the previous one (a
+skipped from then on. A step waits until the window has finished loading the
+current output (the full-resolution box too), and *Play* does the same, so it
+never piles up windows that are still reading; the output it leaves is closed on
+the backend. The 3-D camera you set stays when the full-resolution box replaces
+the preview. An output on another grid than the previous one (a
 restart that changed the resolution) opens without the view, and says so.
 
 The same section appears for a VisIVO Binary Table volume, an HDF5 volume or a
