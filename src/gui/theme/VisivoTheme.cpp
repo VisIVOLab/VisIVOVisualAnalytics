@@ -576,6 +576,7 @@ QToolButton *makeGlyphButton(const QString &glyph, QWidget *parent)
                     "  padding: 3px 7px; font-size: 11px; font-weight: 600;"
                     "}"
                     "QToolButton:hover { border-color: %4; color: %4; }"
+                    "QToolButton:checked { border-color: %4; color: %4; }"
                     "QToolButton::menu-indicator { image: none; width: 0; }")
                     .arg(QLatin1StringView(kSurfaceContainerHigh()),
                          QLatin1StringView(kOnSurfaceVariant()),
@@ -765,6 +766,18 @@ QWidget *makeViewerToolbar(const ViewerToolbarSpec &spec,
     remoteChip->setToolTip(QStringLiteral("Backend host and running-task count"));
     hbox->addWidget(remoteChip);
     if (out) out->remoteChip = remoteChip;
+
+    // ── Colour map panel toggle ──────────────────────────────────────────────
+    // Next to the panel toggles of the window (View menu); the window gives it
+    // its action once the panel exists. Checkable: lit while the panel is up.
+    if (spec.colourMapToggle) {
+        auto *cmap = makeGlyphButton(QStringLiteral("Colour map"), bar);
+        cmap->setObjectName(QStringLiteral("colourMapToggle"));
+        cmap->setCheckable(true);
+        cmap->setToolTip(QStringLiteral("Show the colour map editor as a panel under the view"));
+        hbox->addWidget(cmap);
+        if (out) out->colourMap = cmap;
+    }
 
     // ── Theme toggle (◐) ─────────────────────────────────────────────────────
     // No dark/light toggle here. Flipping the theme at run time only restyles

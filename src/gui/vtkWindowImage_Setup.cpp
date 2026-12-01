@@ -20,6 +20,7 @@
 #include "ImageLayerImportService.h"
 #include "ImageLayerLoadTask.h"
 #include "LUTCustomizerDialog.h"
+#include "LutPanelDock.h"
 #include "LayerListModel.h"
 #include "ProfileWidget.h"
 #include "RemoteFileBrowserDialog.h"
@@ -144,6 +145,12 @@ void vtkWindowImage::showLUTCustomizer()
     if (!this->layers || index < 0 || index >= this->layers->rowCount()) {
         return;
     }
+    // The user chose the panel: the Edit button shows it rather than the window.
+    if (this->m_lutPanel && LutPanelDock::preferred()) {
+        this->m_lutPanel->setPanelShown(true);
+        this->bindLutPanel();
+        return;
+    }
     qDebug().noquote() << QStringLiteral("[lut] open request index=%1 existing=%2")
                                   .arg(index)
                                   .arg(this->lutCustomizer != nullptr);
@@ -151,15 +158,8 @@ void vtkWindowImage::showLUTCustomizer()
         this->lutCustomizer = new LUTCustomizerDialog(this);
         QObject::connect(this->lutCustomizer, &LUTCustomizerDialog::lutUpdated, this,
                          [this]() {
-                             // Persist the chosen stretch on the active layer so it
-                             // survives reloads / colormap swaps.
-                             const int idx = this->currentLayerIndex();
-                             if (this->layers && idx >= 0 && this->lutCustomizer) {
-                                 this->layers->setScaleMode(idx, this->lutCustomizer->scaleMode(),
-                                                            this->lutCustomizer->scaleGamma());
-                             }
-                             this->markDisplayStateAdjusted("lut editor");
-                             this->showCurrentLayerSettings();
+                             if (this->lutCustomizer)
+                                 this->applyLutEditorEdit(this->lutCustomizer->editor());
                          });
     }
     this->lutCustomizer->show();
@@ -185,6 +185,7 @@ void vtkWindowImage::showLUTCustomizer()
 
 void vtkWindowImage::updateLUTCustomizer()
 {
+    this->bindLutPanel();
     if (this->lutCustomizer && !this->suspendLutEditorUpdates) {
         const int index = this->currentLayerIndex();
         this->lutCustomizer->init(this->layers->getImageData(index),
@@ -601,6 +602,7 @@ void vtkWindowImage::setupViewerToolbar()
     spec.filePath = this->filepath;
     spec.primaryTag = QStringLiteral("IMAGE");
     spec.secondaryTag = visivo::fullResolutionTag(visivo::backendIsLocal(this->remoteBackendUrl));
+    spec.colourMapToggle = true;
 
     VisivoTheme::ViewerToolbarWidgets w;
     QWidget *bar = VisivoTheme::makeViewerToolbar(spec, &w, this);
