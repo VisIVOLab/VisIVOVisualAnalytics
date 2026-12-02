@@ -54,25 +54,124 @@ private slots:
         for (const AnalysisProduct &p : ProductRegistry::instance().all())
             ProductRegistry::instance().removeProduct(p.productId);
     }
-    void deletedPathClosesItsPlotAndKeepsItsRow();
+    void deletedPathClosesItsPlotAndHandsBackItsRows();
+    void deletedPathHandsBackEveryRowOfItsMeasurements();
+    void aRowRemovedFirstStillLetsTheDeletedPathHandBackTheOthers();
+    void editedPathIsReadAgainOnlyWhileItsPlotIsOpen();
+    void takenRowsLeaveThePlotOpen();
     void removedRowClosesItsPlot();
     void anOlderRowLeavesTheNewerPlotAlone();
     void aNewPlotReplacesTheOldOne();
 };
 
-void TestPathPlotBook::deletedPathClosesItsPlotAndKeepsItsRow()
+void TestPathPlotBook::deletedPathClosesItsPlotAndHandsBackItsRows()
 {
     PathPlotBook<QWidget> book;
     QPointer<QWidget> plot = makePlot();
     book.adopt(3, plot);
     book.keptAs(3, keepRow(u"region-3"_s));
+    QPointer<QWidget> other = makePlot();
+    book.adopt(4, other);
+    book.keptAs(4, keepRow(u"region-4"_s));
 
-    book.closeExcept({ 1, 2 });   // path 3 was deleted from the list
+    // Path 3 was deleted from the list: its plot closes and its row is handed
+    // back for the window to remove; path 4 keeps both.
+    const QStringList rows = book.closeExcept({ 1, 2, 4 });
     settle();
     QVERIFY(plot.isNull());
     QVERIFY(!book.hasPlot(3));
-    // The row is the record of a measurement, like a region's statistics row.
-    QVERIFY(rowExists(u"region-3"_s));
+    QCOMPARE(rows, QStringList{ u"region-3"_s });
+    QVERIFY(!other.isNull());
+    QVERIFY(book.hasPlot(4));
+    // Nothing is handed back twice.
+    QVERIFY(book.closeExcept({ 1, 2, 4 }).isEmpty());
+}
+
+void TestPathPlotBook::deletedPathHandsBackEveryRowOfItsMeasurements()
+{
+    // A cube keeps one row per measurement of a path.
+    PathPlotBook<QWidget> book;
+    book.adopt(3, makePlot());
+    book.keptAs(3, keepRow(u"pathprofile1"_s));
+    book.adopt(3, makePlot());
+    book.keptAs(3, keepRow(u"pathprofile2"_s));
+    book.keptAs(3, u"pathprofile2"_s);   // the same row twice is one row
+
+    QStringList rows = book.closeExcept({});
+    settle();
+    rows.sort();
+    QCOMPARE(rows, (QStringList{ u"pathprofile1"_s, u"pathprofile2"_s }));
+}
+
+void TestPathPlotBook::aRowRemovedFirstStillLetsTheDeletedPathHandBackTheOthers()
+{
+    PathPlotBook<QWidget> book;
+    book.adopt(3, makePlot());
+    book.keptAs(3, keepRow(u"pathprofile1"_s));
+    book.adopt(3, makePlot());
+    book.keptAs(3, keepRow(u"pathprofile2"_s));
+    // The newest row goes from Session Data: its plot goes, the older row stays tracked.
+    book.forgetProduct(u"pathprofile2"_s);
+    settle();
+    QVERIFY(!book.hasPlot(3));
+    QCOMPARE(book.closeExcept({}), QStringList{ u"pathprofile1"_s });
+}
+
+void TestPathPlotBook::editedPathIsReadAgainOnlyWhileItsPlotIsOpen()
+{
+    using visivo::regions::Region;
+    Region path;
+    path.id = 3;
+    path.shape = visivo::regions::Shape::Line;
+    path.points = { { 0.0, 0.0 }, { 10.0, 0.0 }, { 10.0, 10.0 } };
+    std::vector<Region> list{ path };
+    const auto find = [&list](int id) -> const Region * {
+        for (const Region &r : list)
+            if (r.id == id)
+                return &r;
+        return nullptr;
+    };
+
+    PathPlotBook<QWidget> book;
+    QPointer<QWidget> plot = makePlot();
+    book.asked(path);
+    QVERIFY(book.movedPaths(find).isEmpty());   // no plot yet
+    book.adopt(3, plot);
+    QVERIFY(book.movedPaths(find).isEmpty());   // nothing edited
+
+    list[0].points[1] = { 12.0, 3.0 };           // a vertex was dragged
+    QList<Region> moved = book.movedPaths(find);
+    QCOMPARE(moved.size(), 1);
+    QVERIFY(moved.first().points[1] == list[0].points[1]);
+
+    book.asked(moved.first());                   // the profile was asked for again
+    QVERIFY(book.movedPaths(find).isEmpty());    // so a second change event does not repeat it
+
+    list[0].points.push_back({ 20.0, 20.0 });    // a vertex was added
+    QCOMPARE(book.movedPaths(find).size(), 1);
+    plot->close();                                // the user closed the plot window
+    settle();
+    QVERIFY(book.movedPaths(find).isEmpty());
+    list.clear();                                 // a path that is gone is not read
+    QVERIFY(book.movedPaths(find).isEmpty());
+}
+
+void TestPathPlotBook::takenRowsLeaveThePlotOpen()
+{
+    // An edited path replaces its rows: the older ones go, the new plot stays.
+    PathPlotBook<QWidget> book;
+    QPointer<QWidget> plot = makePlot();
+    book.adopt(3, plot);
+    book.keptAs(3, keepRow(u"pathprofile1"_s));
+    QPointer<QWidget> newer = makePlot();
+    book.adopt(3, newer);
+    QCOMPARE(book.takeRows(3), QStringList{ u"pathprofile1"_s });
+    book.forgetProduct(u"pathprofile1"_s);   // the window removing that row
+    settle();
+    QVERIFY(!newer.isNull());
+    QVERIFY(book.hasPlot(3));
+    book.keptAs(3, keepRow(u"pathprofile2"_s));
+    QCOMPARE(book.closeExcept({}), QStringList{ u"pathprofile2"_s });
 }
 
 void TestPathPlotBook::removedRowClosesItsPlot()

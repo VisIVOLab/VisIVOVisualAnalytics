@@ -164,6 +164,8 @@ void PathProfileTool::measure(const Request &request)
     }
     if (!visivo::measure::isProfilePath(request.path))
         return;
+    m_plots.asked(request.path);
+    m_requests.insert(request.path.id, request);
     QJsonObject canonical = visivo::regions::toCanonical(request.path, 0.0);
     canonical.remove(u"props"_s);
     const int width = m_settings ? m_settings->widthPixels() : 1;
@@ -184,6 +186,8 @@ void PathProfileTool::measure(const Request &request)
         if (request.stillCurrent && !request.stillCurrent(request.path))
             return;   // deleted or moved meanwhile: these numbers are not its
         if (!p.valid) {
+            if (request.refresh)
+                return;   // an edit the file cannot answer: the older plot stays, no box per drag
             QMessageBox::warning(m_plotParent, u"Profile along the path"_s,
                                  p.error.isEmpty() ? u"The backend could not read the profile."_s
                                                    : p.error);
@@ -230,6 +234,10 @@ void PathProfileTool::show(const Request &request, const BackendRegionProfileRes
             u"from %1 to %2"_s.arg(world(p.x.first(), p.y.first()), world(p.x.last(), p.y.last())));
     m_plots.adopt(path.id, plot);
     plot->show();
+    // The path was edited: the rows of the older reading describe a path that
+    // is not there, so they go (the plot was just adopted: they do not close it).
+    if (request.refresh && m_removeRows)
+        m_removeRows(m_plots.takeRows(path.id));
 
     if (!request.keep)
         return;
@@ -256,7 +264,28 @@ void PathProfileTool::show(const Request &request, const BackendRegionProfileRes
 
 void PathProfileTool::closePlotsExcept(const std::set<int> &liveRegionIds)
 {
-    m_plots.closeExcept(liveRegionIds);
+    const QStringList rows = m_plots.closeExcept(liveRegionIds);
+    for (auto it = m_requests.begin(); it != m_requests.end();) {
+        if (liveRegionIds.count(it.key()) != 0)
+            ++it;
+        else
+            it = m_requests.erase(it);
+    }
+    if (!rows.isEmpty() && m_removeRows)
+        m_removeRows(rows);
+}
+
+void PathProfileTool::remeasureMoved(
+        const std::function<const visivo::regions::Region *(int)> &find)
+{
+    // Collected first: measure() writes the request table.
+    const QList<visivo::regions::Region> moved = m_plots.movedPaths(find);
+    for (const visivo::regions::Region &path : moved) {
+        Request request = m_requests.value(path.id);
+        request.path = path;
+        request.refresh = true;
+        measure(request);
+    }
 }
 
 void PathProfileTool::forgetProduct(const QString &productId)

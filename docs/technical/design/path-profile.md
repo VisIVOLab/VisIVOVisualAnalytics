@@ -78,10 +78,17 @@ A profile opens no dataset and caches nothing on the backend: the request reads 
 few windows of the file and the answer is a few arrays. On the client the arrays
 live in the plot window (`WA_DeleteOnClose`) and the product's rows. The tool
 keeps one plot per path (asking again replaces it) and closes the plot of a path
-that leaves the list (`closePlotsExcept`, called from every region list change).
-The product row stays in Session Data when its path is deleted: it is the record
-of a measurement and carries the path, as a region's statistics row does, and
-Undo of the deletion brings the path back. Removing the row closes the plot that
-shows its numbers (`forgetProduct`, called from the viewers' session removal) and
-drops the registry entry. The bookkeeping is `PathPlotBook` (header-only, tested by
-`VisIVOPathPlotBook`).
+that leaves the list (`closePlotsExcept`, called from every region list change)
+and has the window remove every Session Data row kept from that path (a cube keeps
+one per measurement) through its own `removeSessionProducts`, which frees the
+registry entries. Undo of the deletion brings the path back, not its plot or rows:
+measure it again. Removing a row closes the plot that shows its numbers
+(`forgetProduct`, called from the viewers' session removal).
+
+Editing a path while its plot is open (a vertex dragged, added or removed, the
+Properties dialog) reads the profile again (`remeasureMoved`, from the same region
+list change, skipped while a drag is running so a drag costs one read). The tool
+remembers the last request of each path for that; the re-read replaces the rows kept
+before, so a drag does not pile rows up, and stays silent when the file cannot
+answer (the older plot stays). The bookkeeping is `PathPlotBook` (header-only,
+tested by `VisIVOPathPlotBook`).

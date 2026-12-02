@@ -46,6 +46,8 @@ QString vtkWindowImage::worldLabelAtPixel(double x, double y) const
 void vtkWindowImage::setupPathProfile()
 {
     m_pathProfile = new PathProfileTool(/*cube=*/false, this);
+    // A deleted path takes the rows kept from it: the same removal the Session Data menu runs.
+    m_pathProfile->setRowRemover([this](const QStringList &ids) { this->removeSessionProducts(ids); });
     m_actPathProfile = ui->menuTools->addAction(u"Profile Along Path"_s);
     m_actPathProfile->setCheckable(true);
     m_actPathProfile->setToolTip(
@@ -89,6 +91,10 @@ void vtkWindowImage::refreshPathProfile()
     for (const visivo::regions::Region &region : this->m_regions.regions())
         live.insert(region.id);
     m_pathProfile->closePlotsExcept(live);
+    // A path edited while its plot is open is read again, once the drag ends.
+    if (!m_regionDrag.active)
+        m_pathProfile->remeasureMoved(
+                [this](int id) { return this->m_regions.find(id); });
 }
 
 void vtkWindowImage::analyzeLineRegion(const visivo::regions::Region &line)

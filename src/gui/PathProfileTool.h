@@ -16,8 +16,9 @@
 //     saves PNG and CSV) and hands the numbers to the window to keep in
 //     Session Data. The backend holds nothing after the answer: a profile
 //     opens no dataset and caches nothing, so what a removed region leaves
-//     behind is only the plot window, which the tool closes (the Session Data
-//     row stays, as a region's statistics row does; removing it closes its plot).
+//     behind is the plot window and the Session Data rows kept from it, which
+//     the tool closes and has the window remove; removing a row closes its
+//     plot. Editing the path while its plot is open reads the profile again.
 //
 // What differs between the viewers (how a pixel is labelled on the sky, how a
 // product is registered) comes in through the Request's callbacks.
@@ -26,9 +27,11 @@
 #include "RegionModel.h"
 #include "app/BackendClient.h"
 
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 #include <QWidget>
 
@@ -111,6 +114,9 @@ public:
         std::function<QString(const QString &label, const QVariantMap &params,
                               const QVariantMap &record, const QVariantMap &origin)>
                 keep;
+        /// Set by the tool: this run re-reads a plot whose path was edited, so it
+        /// replaces the rows kept before and stays quiet when it cannot read.
+        bool refresh{ false };
     };
 
     /// @p cube chooses the settings page (image or cube); @p parent owns it all.
@@ -121,11 +127,21 @@ public:
     /// Run the profile. A request still running is superseded: its answer is dropped.
     void measure(const Request &request);
 
-    /// Close the plot windows of paths that are no longer in the list. The kept
-    /// profile row stays in Session Data, like a region's statistics row: it is
-    /// the record of a measurement, and its origin puts the path back (Undo of
-    /// a deleted region likewise brings the region, not the plot, back).
+    /// What removes Session Data rows (the window's own removal, which also
+    /// frees what they hold). The tool calls it for the rows of a path that is gone.
+    void setRowRemover(std::function<void(const QStringList &)> remover)
+    {
+        m_removeRows = std::move(remover);
+    }
+
+    /// Close the plot windows of paths that are no longer in the list, and
+    /// remove the Session Data rows kept from them. Undo of the deletion brings
+    /// the path back, not its plot or rows.
     void closePlotsExcept(const std::set<int> &liveRegionIds);
+    /// Read again the profile of each open plot whose path was edited in the
+    /// list (@p find returns a path by id, or null). Call it when the list
+    /// changed and no drag is in progress, so a drag costs one read, not many.
+    void remeasureMoved(const std::function<const visivo::regions::Region *(int)> &find);
     /// The profile row @p productId was removed from Session Data: the plot that
     /// shows its numbers goes with it, and its arrays are freed.
     void forgetProduct(const QString &productId);
@@ -137,6 +153,8 @@ private:
 
     QPointer<PathProfileSettings> m_settings;
     PathPlotBook<ProfileWidget> m_plots;
+    QHash<int, Request> m_requests;   ///< the last request of each path, to read it again
+    std::function<void(const QStringList &)> m_removeRows;
     QWidget *m_plotParent{ nullptr };
     int m_generation{ 0 };
 };

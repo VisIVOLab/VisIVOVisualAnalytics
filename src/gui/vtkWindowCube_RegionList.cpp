@@ -1013,6 +1013,8 @@ void vtkWindowCube::showRegionContextMenu(int id, const visivo::regions::Vec2 &a
 void vtkWindowCube::setupPathProfile()
 {
     m_pathProfile = new PathProfileTool(/*cube=*/true, this);
+    // A deleted path takes the rows kept from it: the same removal the Session Data menu runs.
+    m_pathProfile->setRowRemover([this](const QStringList &ids) { this->removeSessionProducts(ids); });
     m_actPathProfile = ui->menuTools->addAction(u"Profile Along Path"_s);
     m_actPathProfile->setCheckable(true);
     m_actPathProfile->setToolTip(
@@ -1068,6 +1070,10 @@ void vtkWindowCube::refreshPathProfile()
     for (const Region &region : this->m_regions.regions())
         live.insert(region.id);
     m_pathProfile->closePlotsExcept(live);
+    // A path edited while its plot is open is read again, once the drag ends.
+    if (!m_regionDrag.active)
+        m_pathProfile->remeasureMoved(
+                [this](int id) { return this->m_regions.find(id); });
 }
 
 void vtkWindowCube::measurePathProfile(const Region &path)
