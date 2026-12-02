@@ -286,6 +286,39 @@ void TestImageFitRequest::csvCarriesProvenanceAndLeavesMissingCellsEmpty()
     QCOMPARE(imf::csvCell(u"a,b"_s), u"\"a,b\""_s);
 }
 
+void TestImageFitRequest::parametersOnAFitLimitReachTheCsvAndTheText()
+{
+    QJsonObject answer = answerJson(2, 6, 4);
+    QJsonArray comps = answer.value(u"components"_s).toArray();
+    QJsonObject stuck = comps.at(1).toObject();
+    for (const char *key : { "x_err", "peak_err", "major_fwhm_err_arcsec" })
+        stuck.insert(QLatin1String(key), QJsonValue::Null);
+    stuck.insert(u"at_limit"_s, QJsonArray{ u"major"_s, u"minor"_s, u"y"_s });
+    comps.replace(1, stuck);
+    answer.insert(u"components"_s, comps);
+    answer.insert(u"notes"_s, QJsonArray{ u"component 2: major and minor width at the fit limit"_s });
+    const imf::Result r = imf::parseResult(answer);
+    QVERIFY(r.valid);
+    QVERIFY(r.components.at(0).atLimit.isEmpty());
+    QVERIFY(imf::atLimitText(r.components.at(0)).isEmpty());
+    // A null error is an absent one, not zero or a tiny number.
+    QVERIFY(!r.components.at(1).x.hasError());
+    QCOMPARE(imf::atLimitText(r.components.at(1)),
+             u"major width, minor width, y position"_s);
+    const QString csv = imf::toCsv(r, {});
+    QVERIFY(csv.contains(u"# warning: component 2: major and minor width at the fit limit"_s));
+    const QStringList lines = csv.split(u'\n', Qt::SkipEmptyParts);
+    qsizetype header = -1;
+    for (qsizetype i = 0; i < lines.size(); ++i)
+        if (lines.at(i).startsWith(u"component,"_s))
+            header = i;
+    QVERIFY(header > 0);
+    QVERIFY(lines.at(header).endsWith(u",at_fit_limit"_s));
+    QVERIFY(lines.at(header + 1).endsWith(u",no,"_s));
+    QVERIFY(lines.at(header + 2).endsWith(u",major;minor;y"_s));
+    QCOMPARE(lines.at(header + 2).count(u',') + 1, lines.at(header).count(u',') + 1);
+}
+
 void TestImageFitRequest::fitRegionIsTheSelectedRegionWithAnArea()
 {
     rg::RegionList list;

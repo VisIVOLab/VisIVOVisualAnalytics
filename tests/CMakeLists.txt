@@ -543,6 +543,25 @@ if (TARGET Qt6::Widgets)
         add_test(NAME VisIVOPaneToolbar COMMAND VisIVOPaneToolbarTest)
         set_tests_properties(VisIVOPaneToolbar PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+        # The 2-D Gaussian fit's Inspector block and results table laid out at the
+        # Inspector's width: no header text and no button elided (issue #493).
+        add_executable(VisIVOImageFitLayoutTest
+            test_image_fit_layout.cpp
+            ${VISIVO_ROOT}/src/gui/ImageFitWidgets.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOImageFitLayoutTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVOImageFitLayoutTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        target_link_libraries(VisIVOImageFitLayoutTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVOImageFitLayout COMMAND VisIVOImageFitLayoutTest)
+        set_tests_properties(VisIVOImageFitLayout PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
     endif()
 endif()
 

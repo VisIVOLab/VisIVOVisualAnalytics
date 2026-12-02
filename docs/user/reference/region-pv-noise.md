@@ -543,6 +543,14 @@ Notes:
 
 - The fit refuses more components than it can constrain (8 at most), more free
   parameters than pixels, and a flat region.
+- A component that ends on a fit limit (a width at the largest or smallest the fit
+  allows, a position at the edge of the fitted window) did not converge on a source.
+  A value on a limit has no error, and when a width is on its limit the component
+  has none at all, because refits that all stop on the same limit spread by nothing.
+  The table writes *at limit* where the error would be (the tooltip says which
+  parameters), the CSV has an `at_fit_limit` column and a `# warning:` line, and the
+  notes under the table name the component. Start it closer to the source, fix a
+  width, or narrow the region.
 - Two components closer than about a beam are not separable by the data: expect
   large, correlated errors, and a residual that says so.
 - Sizes are in arcsec along the image's pixel scale; an image with strongly

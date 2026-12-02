@@ -52,6 +52,8 @@ _MAX_NOISE_MARGIN = 1500
 _FWHM_PER_SIGMA = 2.0 * np.sqrt(2.0 * np.log(2.0))
 _MIN_SIGMA_PX = 0.3
 _MC_DRAWS = 300
+#: A width within this fraction of its bound counts as stuck on it.
+_LIMIT_TOLERANCE = 1e-4
 _SHAPE = 6                       # parameters per component
 _COMPONENT_KEYS = ("x", "y", "peak", "major_fwhm_arcsec", "minor_fwhm_arcsec", "pa_deg")
 _FIX_KEYS = {"x": "fix_x", "y": "fix_y", "peak": "fix_peak", "major_fwhm_arcsec": "fix_major",
@@ -238,6 +240,51 @@ def find_peaks(data: np.ndarray, valid: np.ndarray, count: int, smooth_sigma: fl
         if len(picked) >= count:
             break
     return picked
+
+
+def _params_at_limit(problem: _Problem, p: np.ndarray, free: np.ndarray, k: int,
+                     window: tuple[int, int]) -> list[str]:
+    """Which of component ``k``'s fitted parameters ended on a fit limit: a
+    width on the smallest or largest the fit allows, a position on the edge
+    of the window (or past it). Such a fit did not find a source, and a
+    spread measured from refits that all stop on the same limit is zero, so
+    the caller reports no error for these."""
+    base = k * _SHAPE
+    found: list[str] = []
+    for name, j, size in (("x", 1, window[0]), ("y", 2, window[1])):
+        if not free[base + j]:
+            continue
+        edge = min(1.0, 0.25 * size)
+        if p[base + j] <= edge or p[base + j] >= size - 1 - edge:
+            found.append(name)
+    # The two widths are named by their slot: which is the major axis is
+    # only known once the fit is sorted (see the results loop).
+    for name, j in (("width_a", 3), ("width_b", 4)):
+        i = base + j
+        if not free[i]:
+            continue
+        width = abs(p[i])
+        if width - problem.lo[i] <= _LIMIT_TOLERANCE * problem.lo[i] \
+                or problem.hi[i] - width <= _LIMIT_TOLERANCE * problem.hi[i]:
+            found.append(name)
+    return found
+
+
+def _at_limit_sentence(index: int, names: list[str]) -> str:
+    """One warning for a component that sits on fit limits."""
+    parts = []
+    widths = [n for n in names if n in ("major", "minor")]
+    if len(widths) == 2:
+        parts.append("major and minor width at the fit limit")
+    elif widths:
+        parts.append(f"{widths[0]} width at the fit limit")
+    where = [n for n in names if n in ("x", "y")]
+    if where:
+        parts.append(f"{' and '.join(where)} position at the image edge")
+    text = f"component {index + 1}: {'; '.join(parts)}"
+    if widths:
+        return f"{text} — the fit did not converge on a source, so it has no errors."
+    return f"{text} — that position has no error."
 
 
 def _sky_to_pixel_angle(pa_sky_deg: float, north: float, hand: float) -> float:
@@ -504,7 +551,22 @@ def worker_image_fit(
         except (ValueError, np.linalg.LinAlgError):
             draws = None
 
+    # Parameters on a fit limit have no error; a width on its limit takes the
+    # whole component's errors with it (the refits all stop on the same limit).
+    limit_slots: list[list[str]] = []
+    no_error: set[int] = set()
+    for k in range(n_comp):
+        names = _params_at_limit(problem, popt, free, k, (w, h))
+        limit_slots.append(names)
+        b = k * _SHAPE
+        if any(n.startswith("width") for n in names):
+            no_error.update(range(b, b + _SHAPE))
+        else:
+            no_error.update(b + 1 if n == "x" else b + 2 for n in names)
+
     def err(i: int) -> float | None:
+        if i in no_error:
+            return None
         if cov_real is None or not free[i]:
             return None if cov_real is None else 0.0
         v = cov_real[i, i]
@@ -525,11 +587,19 @@ def worker_image_fit(
             fixed_out["major_fwhm_arcsec"], fixed_out["minor_fwhm_arcsec"] = \
                 fixed_out["minor_fwhm_arcsec"], fixed_out["major_fwhm_arcsec"]
         major_px, minor_px = maj_sig * _FWHM_PER_SIGMA, min_sig * _FWHM_PER_SIGMA
+        # The limit flags use the reported names, so a width flagged "minor" is the minor one.
+        name_of = {"width_a": "major" if sa >= sb else "minor",
+                   "width_b": "minor" if sa >= sb else "major"}
+        at_limit = sorted((name_of.get(n, n) for n in limit_slots[k]),
+                          key=("x", "y", "major", "minor").index)
+        if at_limit:
+            notes.append(_at_limit_sentence(k, at_limit))
         raw_integral = float(amp * 2.0 * np.pi * sa * sb)
         raw_err = covariance_propagate(
             cov_real, (a_idx, sa_idx, sb_idx),
             (raw_integral / amp if amp else 0.0, raw_integral / sa, raw_integral / sb)) \
-            if cov_real is not None and raw_integral else None
+            if cov_real is not None and raw_integral \
+            and not {a_idx, sa_idx, sb_idx} & no_error else None
         flux = raw_integral / beam_area_px if per_beam and beam_area_px else raw_integral
         flux_err = None if raw_err is None else (
             raw_err / beam_area_px if per_beam and beam_area_px else raw_err)
@@ -561,10 +631,13 @@ def worker_image_fit(
                         "semi_axes": [float(major_px / 2.0), float(minor_px / 2.0)],
                         "angle_deg": float(np.degrees(pa_theta) % 180.0)},
             "fixed": fixed_out,
+            # Parameters that ended on a fit limit: they have no error.
+            "at_limit": at_limit,
         }
+        stuck_width = "major" in at_limit or "minor" in at_limit
         comp.update(_deconvolved(
             major_px, minor_px, pa_theta, beam_maj_px, beam_min_px, beam_theta, sky,
-            draws, b, have_beam))
+            None if stuck_width else draws, b, have_beam))
         results.append(comp)
 
     bg_out: dict[str, Any] = {"kind": kind}

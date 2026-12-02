@@ -27,6 +27,7 @@ private slots:
     void parseResultReadsARefusal();
     void refitStartsFromTheFittedValuesAndKeepsFixedFlags();
     void csvCarriesProvenanceAndLeavesMissingCellsEmpty();
+    void parametersOnAFitLimitReachTheCsvAndTheText();
     void fitRegionIsTheSelectedRegionWithAnArea();
     void pointRegionsBecomeComponents();
     void aRunDrawsOneEllipsePerComponent();

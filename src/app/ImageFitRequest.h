@@ -162,6 +162,10 @@ struct Component
     /// from +x.
     double semiMajorPx{ nan() }, semiMinorPx{ nan() }, angleDeg{ nan() };
     std::array<bool, 6> fixed{ false, false, false, false, false, false };
+    /// The parameters that ended on a fit limit ("x", "y", "major", "minor"):
+    /// they, and with a width on its limit every error of the component, have
+    /// no error value.
+    QStringList atLimit;
 };
 
 struct Result
@@ -239,7 +243,23 @@ inline Component parseComponent(const QJsonObject &o)
                                                      "minor_fwhm_arcsec", "pa_deg" };
     for (std::size_t i = 0; i < names.size(); ++i)
         c.fixed[i] = fixed.value(QLatin1String(names[i])).toBool();
+    for (const QJsonValue &v : o.value(QStringLiteral("at_limit")).toArray())
+        c.atLimit << v.toString();
     return c;
+}
+
+/// The limits a component sits on, in words ("major width, y position"); empty
+/// when it sits on none.
+inline QString atLimitText(const Component &c)
+{
+    QStringList parts;
+    for (const QString &name : c.atLimit) {
+        if (name == QLatin1String("major") || name == QLatin1String("minor"))
+            parts << QStringLiteral("%1 width").arg(name);
+        else
+            parts << QStringLiteral("%1 position").arg(name);
+    }
+    return parts.join(QStringLiteral(", "));
 }
 
 /// The answer. An answer whose maps are not the size the window says is
@@ -373,6 +393,8 @@ inline QString toCsv(const Result &r, const QList<QPair<QString, QString>> &prov
         out += QStringLiteral("# beam: %1 x %2 arcsec, PA %3 deg\n")
                        .arg(csvNumber(r.beamMajorArcsec), csvNumber(r.beamMinorArcsec),
                             csvNumber(r.beamPaDeg));
+    for (const QString &note : r.notes)
+        out += QStringLiteral("# warning: %1\n").arg(note.simplified());
     out += QStringLiteral("# background: %1").arg(r.background.kind);
     if (r.background.kind != QLatin1String("none"))
         out += QStringLiteral(" c0=%1+-%2").arg(csvNumber(r.background.c0), csvNumber(r.c0Err));
@@ -394,7 +416,8 @@ inline QString toCsv(const Result &r, const QList<QPair<QString, QString>> &prov
         QStringLiteral("deconv_major_arcsec"), QStringLiteral("deconv_major_err"),
         QStringLiteral("deconv_major_upper95"), QStringLiteral("deconv_minor_arcsec"),
         QStringLiteral("deconv_minor_err"), QStringLiteral("deconv_pa_deg"),
-        QStringLiteral("deconv_pa_err"), QStringLiteral("resolved") };
+        QStringLiteral("deconv_pa_err"), QStringLiteral("resolved"),
+        QStringLiteral("at_fit_limit") };
     QStringList head;
     for (const QString &h : header)
         head << csvCell(h);
@@ -414,7 +437,9 @@ inline QString toCsv(const Result &r, const QList<QPair<QString, QString>> &prov
             d.known ? csvNumber(d.majorUpper) : QString(), d.known ? csvNumber(d.minor.value) : QString(),
             d.known ? csvNumber(d.minor.err) : QString(), d.known ? csvNumber(d.pa.value) : QString(),
             d.known ? csvNumber(d.pa.err) : QString(),
-            d.known ? (d.resolved ? QStringLiteral("yes") : QStringLiteral("no")) : QString() };
+            d.known ? (d.resolved ? QStringLiteral("yes") : QStringLiteral("no")) : QString(),
+            // An error left empty above is not a missing one: it is this.
+            c.atLimit.join(QLatin1Char(';')) };
         QStringList cells;
         for (const QString &cell : row)
             cells << csvCell(cell);

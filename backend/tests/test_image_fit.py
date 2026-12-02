@@ -293,3 +293,54 @@ async def test_route_returns_components_and_products(client, auth_headers, tmp_p
         f"/v1/photometry/image_fit/{data['dataset_id']}",
         json={"region": _box(OX + 30, OX + 130, OY + 40, OY + 115)}, headers=headers)
     assert bad.status_code == 422
+
+
+def _pegged_fit(tmp_path):
+    """A ramp with noise and no source: one Gaussian has nothing to find, so
+    its widths run to the largest the fit allows."""
+    rng = np.random.default_rng(7)
+    yy, xx = np.mgrid[0:120, 0:120]
+    img = 50.0 + 0.8 * xx + 0.3 * yy + rng.normal(0.0, 2.0, (120, 120))
+    path = _write(tmp_path, img, name="ramp.fits", beam=False)
+    return worker_image_fit(path, None, None, [{"x": 60.0, "y": 60.0, "major_fwhm_arcsec": 20.0}],
+                            background="none")
+
+
+def test_a_parameter_on_a_fit_limit_has_no_error(tmp_path):
+    """Refits that all stop on the same limit spread by nothing: the error must
+    be absent, not 1e-13, and the component and the fit say why."""
+    res = _pegged_fit(tmp_path)
+    comp = res["components"][0]
+    assert {"major", "minor"} <= set(comp["at_limit"])
+    for key in ("x_err", "y_err", "peak_err", "integrated_flux_err", "major_fwhm_err_arcsec",
+                "minor_fwhm_err_arcsec", "pa_err_deg", "position_err_arcsec"):
+        assert comp[key] is None, key
+    assert any("component 1" in n and "width at the fit limit" in n and "did not converge" in n
+               for n in res["notes"]), res["notes"]
+
+
+@pytest.mark.parametrize("sig_x,sig_y", [(2.0, 0.2), (0.2, 2.0)])
+def test_the_limit_flag_names_the_axis_it_is_reported_as(tmp_path, sig_x, sig_y):
+    """A line thinner than the narrowest width allowed is stuck on that limit
+    whichever of the fit's two width slots holds it: the flag says "minor"."""
+    yy, xx = np.mgrid[0:40, 0:40]
+    img = 10.0 * np.exp(-0.5 * ((xx - 20) / sig_x) ** 2 - 0.5 * ((yy - 20) / sig_y) ** 2)
+    path = _write(tmp_path, img, name="thin.fits", beam=False)
+    res = worker_image_fit(path, None, None, [{"x": 20.0, "y": 20.0, "major_fwhm_arcsec": 3.0,
+                                               "minor_fwhm_arcsec": 2.0, "pa_deg": 0.0}],
+                           background="none", error_method="covariance")
+    comp = res["components"][0]
+    assert comp["at_limit"] == ["minor"]
+    assert comp["major_fwhm_arcsec"] > comp["minor_fwhm_arcsec"]
+    assert any("minor width at the fit limit" in n for n in res["notes"]), res["notes"]
+
+
+def test_a_source_that_is_found_has_no_limit_flag(tmp_path):
+    rng = np.random.default_rng(3)
+    shape, img, _ = _two_sources(rng)
+    res = worker_image_fit(_write(tmp_path, img), None,
+                           _box(OX + 30, OX + 130, OY + 40, OY + 115), None, auto_components=2)
+    for comp in res["components"]:
+        assert comp["at_limit"] == []
+        assert comp["x_err"] is not None and comp["peak_err"] is not None
+    assert not any("fit limit" in n for n in res["notes"])

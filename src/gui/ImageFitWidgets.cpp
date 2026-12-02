@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -46,11 +47,14 @@ double cellValue(const QTableWidgetItem *item)
 }
 
 /// value ± error, with the error to two significant figures and the value to
-/// the same decimal place.
-QString withError(const imf::Measured &m, int minDecimals = 0)
+/// the same decimal place. ``onLimit``: the fit sat on a limit, so the error is
+/// absent by design (not missing), and the cell says so.
+QString withError(const imf::Measured &m, int minDecimals = 0, bool onLimit = false)
 {
     if (!std::isfinite(m.value))
         return u"-"_s;
+    if (!m.hasError() && onLimit)
+        return QLocale::c().toString(m.value, 'g', 6) + u" (at limit)"_s;
     if (!m.hasError() || m.err <= 0.0)
         return m.hasError() ? QLocale::c().toString(m.value, 'g', 6) + u" (fixed)"_s
                             : QLocale::c().toString(m.value, 'g', 6);
@@ -106,9 +110,13 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
     layout->addLayout(form);
 
     m_table = new QTableWidget(0, kColumns, this);
-    m_table->setHorizontalHeaderLabels(
-            { u"x (px)"_s, u"y (px)"_s, u"Peak"_s, u"Major (\")"_s, u"Minor (\")"_s, u"PA (°)"_s });
+    // Two-line headers: the Inspector is about 264 px wide, which leaves each of the six
+    // columns too little for "Major (\")" on one line.
+    m_table->setHorizontalHeaderLabels({ u"x\n(px)"_s, u"y\n(px)"_s, u"Peak"_s, u"Major\n(\")"_s,
+                                         u"Minor\n(\")"_s, u"PA\n(°)"_s });
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_table->horizontalHeader()->setTextElideMode(Qt::ElideNone);
+    m_table->setTextElideMode(Qt::ElideNone);
     m_table->verticalHeader()->setDefaultSectionSize(22);
     m_table->setMinimumHeight(110);
     m_table->setToolTip(u"The components to start from. Leave a cell empty to let the fit choose "
@@ -117,26 +125,42 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
                         u"Fit again refits from it."_s);
     layout->addWidget(m_table);
 
-    auto *rowButtons = new QHBoxLayout;
-    auto *fromPoints = new QPushButton(u"From points"_s, this);
+    // Buttons never narrower than their text, and in rows that fit the Inspector.
+    const auto roomy = [](QPushButton *b) {
+        b->setMinimumWidth(b->sizeHint().width());
+        return b;
+    };
+    auto *rowButtons = new QGridLayout;
+    rowButtons->setSpacing(4);
+    auto *fromPoints = roomy(new QPushButton(u"From points"_s, this));
     fromPoints->setToolTip(u"Add a component at every point region drawn on the image."_s);
-    auto *add = new QPushButton(u"Add"_s, this);
-    auto *remove = new QPushButton(u"Remove"_s, this);
-    auto *clear = new QPushButton(u"Clear"_s, this);
-    for (QPushButton *b : { fromPoints, add, remove, clear })
-        rowButtons->addWidget(b);
+    auto *add = roomy(new QPushButton(u"Add"_s, this));
+    auto *remove = roomy(new QPushButton(u"Remove"_s, this));
+    auto *clear = roomy(new QPushButton(u"Clear"_s, this));
+    rowButtons->addWidget(fromPoints, 0, 0, 1, 3);
+    rowButtons->addWidget(add, 1, 0);
+    rowButtons->addWidget(remove, 1, 1);
+    rowButtons->addWidget(clear, 1, 2);
+    rowButtons->setColumnStretch(0, 1);
+    rowButtons->setColumnStretch(1, 1);
+    rowButtons->setColumnStretch(2, 1);
     layout->addLayout(rowButtons);
 
-    auto *buttons = new QHBoxLayout;
+    auto *buttons = new QGridLayout;
+    buttons->setSpacing(4);
     m_run = new QPushButton(u"Fit"_s, this);
     m_keep = new QPushButton(u"Keep as regions"_s, this);
     m_keep->setToolTip(u"Keep the fitted ellipses as ordinary regions: the next fit leaves "
                        u"them alone."_s);
     m_show = new QPushButton(u"Table"_s, this);
     m_show->setToolTip(u"Show the table of the last fit."_s);
-    buttons->addWidget(m_run, 1);
-    buttons->addWidget(m_keep);
-    buttons->addWidget(m_show);
+    roomy(m_keep);
+    roomy(m_show);
+    buttons->addWidget(m_run, 0, 0, 1, 2);
+    buttons->addWidget(m_keep, 1, 0);
+    buttons->addWidget(m_show, 1, 1);
+    buttons->setColumnStretch(0, 1);
+    buttons->setColumnStretch(1, 1);
     layout->addLayout(buttons);
 
     m_hint = new QLabel(this);
@@ -343,6 +367,7 @@ ImageFitResultsWindow::ImageFitResultsWindow(const imf::Result &result, const QS
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setTextElideMode(Qt::ElideNone);
     table->verticalHeader()->hide();
     for (int i = 0; i < m_result.components.size(); ++i) {
         const imf::Component &c = m_result.components.at(i);
@@ -350,16 +375,26 @@ ImageFitResultsWindow::ImageFitResultsWindow(const imf::Result &result, const QS
             table->setItem(i, col, new QTableWidgetItem(text));
         };
         set(0, QString::number(i + 1));
-        set(1, u"%1, %2"_s.arg(withError(c.x, 2), withError(c.y, 2)));
+        // An error left out because the fit sat on a limit says so in its cell.
+        const bool lim = !c.atLimit.isEmpty();
+        set(1, u"%1, %2"_s.arg(withError(c.x, 2, lim), withError(c.y, 2, lim)));
         set(2, std::isfinite(c.lonDeg)
                        ? u"%1, %2"_s.arg(QLocale::c().toString(c.lonDeg, 'f', 6),
                                           QLocale::c().toString(c.latDeg, 'f', 6))
                        : u"-"_s);
-        set(3, withError(c.peak));
-        set(4, withError(c.flux));
-        set(5, withError(c.major, 2));
-        set(6, withError(c.minor, 2));
-        set(7, withError(c.pa, 1));
+        set(3, withError(c.peak, 0, lim));
+        set(4, withError(c.flux, 0, lim));
+        set(5, withError(c.major, 2, lim));
+        set(6, withError(c.minor, 2, lim));
+        set(7, withError(c.pa, 1, lim));
+        if (lim) {
+            const QString why = u"The fit ended on a limit (%1), so it did not converge on a "
+                                u"source there: a value on a limit has no error, and the "
+                                u"errors of a component whose width is on its limit are not "
+                                u"given."_s.arg(imf::atLimitText(c));
+            for (int col : { 1, 3, 4, 5, 6, 7 })
+                table->item(i, col)->setToolTip(why);
+        }
         if (beam) {
             const imf::Deconvolved &d = c.deconvolved;
             if (!d.known) {
@@ -373,9 +408,9 @@ ImageFitResultsWindow::ImageFitResultsWindow(const imf::Result &result, const QS
                 set(9, u"-"_s);
                 set(10, u"-"_s);
             } else {
-                set(8, withError(d.major, 2));
-                set(9, withError(d.minor, 2));
-                set(10, withError(d.pa, 1));
+                set(8, withError(d.major, 2, lim));
+                set(9, withError(d.minor, 2, lim));
+                set(10, withError(d.pa, 1, lim));
             }
         }
     }
