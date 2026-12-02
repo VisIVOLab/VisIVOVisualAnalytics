@@ -1,5 +1,7 @@
 #include "vtkWindowImage.h"
+#include "ColourBarColumn.h"
 #include "ContourSettingsPanel.h"
+#include "LutColourBar.h"
 #include "ContourToolBlock.h"
 #include "BackendLocality.h"
 #include "app/BackendWording.h"
@@ -271,14 +273,18 @@ void vtkWindowImage::setupRenderer()
     this->stack->SetActiveLayer(0);
     ren->AddViewProp(this->stack);
 
-    // Color bar
-    this->colorbar->SetMaximumWidthInPixels(120);
-    this->colorbar->SetPosition(0.9, 0.1);
-    this->colorbar->SetLookupTable(this->layers->getLookupTable(this->layers->getMasterIndex()));
-    ren->AddViewProp(this->colorbar);
-
+    // Colour bar: in a strip beside the image, never over it (#682).
+    this->barColumn = ColourBarColumn::wrap(ui->vtk);
+    this->barColumn->setBackground(QColor::fromRgbF(0.21, 0.23, 0.25));   // the renderer's
+    this->colourBar = new LutColourBar(this->barColumn, this);
+    this->colourBar->setLookupTable(this->layers->getLookupTable(this->layers->getMasterIndex()));
+    this->colourBar->setTitle(this->remoteDatasetBunit);
     this->layerController =
-            std::make_unique<ImageLayerController>(*(this->layers), this->stack, this->colorbar);
+            std::make_unique<ImageLayerController>(*(this->layers), this->stack, this->colourBar);
+    this->colourBar->setScale([this] {
+        const int i = this->layerController->activeLayer();
+        return std::make_pair(this->layers->scaleMode(i), this->layers->scaleGamma(i));
+    });
 
     // Legend: local AstroUtils-based legend not used in backend mode; remote WCS overlay actors are used instead.
     ren->AddViewProp(this->overlayXAxis);

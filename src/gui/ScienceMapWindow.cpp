@@ -1,4 +1,7 @@
 #include "ScienceMapWindow.h"
+
+#include "ColourBarColumn.h"
+#include "LutColourBar.h"
 #include "WindowCloseShortcut.h"
 #include "ColorMaps.h"
 
@@ -83,12 +86,12 @@ ScienceMapWindow::ScienceMapWindow(const QString &title,
     m_renderer->AddViewProp(actor);
 
     // ── Colourbar ─────────────────────────────────────────────────────────────
-    m_colorbar->SetLookupTable(m_lut);
-    m_colorbar->SetMaximumWidthInPixels(100);
-    m_colorbar->SetPosition(0.88, 0.1);
-    const QByteArray barTitle = title.toUtf8();
-    m_colorbar->SetTitle(barTitle.constData());
-    m_renderer->AddViewProp(m_colorbar);
+    // In a strip beside the map, never over it (#682).
+    auto *column = ColourBarColumn::wrap(m_vtkWidget);
+    column->setBackground(QColor::fromRgbF(0.21, 0.23, 0.25));   // the renderer's
+    m_bar = new LutColourBar(column, this);
+    m_bar->setLookupTable(m_lut);
+    m_bar->setTitle(title);
 
     m_renderer->ResetCamera();
     m_renderWindow->Render();

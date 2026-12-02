@@ -5,8 +5,8 @@
 // NoiseController
 //
 // Owns the full noise-estimation flow for a single cube viewer:
-//   1. Open NoiseRegionDialog (modal, parent = cube window)
-//   2. Validate dialog result
+//   1. Offer the region in the Inspector (NoiseRegionBlock, issue #685)
+//   2. Validate the region when Estimate is pressed
 //   3. Dispatch async BackendClient::requestNoise() via QFutureWatcher
 //   4. On completion: log via DiagnosticsManager, show result dialog,
 //      update cube status bar, call back into vtkWindowCube for
@@ -36,7 +36,7 @@
 
 // Forward declarations
 class QWidget;
-class NoiseRegionDialog;
+class NoiseRegionBlock;
 class QProgressDialog;
 
 // ---------------------------------------------------------------------------
@@ -54,11 +54,11 @@ public:
             const QString &datasetId,
             const QString &sessionId,
             const QString &backendToken,
-            // Cube dimensions (for dialog pre-fill)
+            // Cube dimensions (for the block's limits)
             int width,
             int height,
             int depth,
-            // UI parent (dialog parent + status bar)
+            // UI parent (block parent + status bar)
             QWidget *parentWindow,
             // Called after every run (success or failure) so the cube window
             // can refresh action-availability.
@@ -88,22 +88,31 @@ signals:
     /// per-channel σ = 1.4826·MAD) and where it was measured, for their labels.
     void noiseEstimated(double sigma, const QString &where);
 
+    /// The region block is ready and wants to be on screen: the cube window
+    /// mounts it in the Inspector's Parameters tab.
+    void settingsRequested(QWidget *block);
+    /// The block is gone (closeSettings()): the window releases its slot.
+    void settingsClosed();
+
     /// The recipe of the result window just shown, so the product can put the
     /// same window back on screen later (ToolResultDialog::makeRecord). Emitted
     /// immediately before noiseProvenanceReady's product is registered.
     void noiseResultViewReady(const QVariantMap &record);
 
 public slots:
-    // Triggered by QAction::triggered from vtkWindowCube.
-    // Opens the region dialog; if accepted, launches the async estimation.
+    // Called when Estimate Noise is switched on in Tools: puts the region block
+    // in the Inspector (the block's Estimate button launches the estimation).
     void startEstimation();
+    /// Take the block out of the Inspector (the tool was switched off) and clear
+    /// the region overlays it drew.
+    void closeSettings();
 
 private:
-    /// Run one estimate for the region currently set in @p dialog. The dialog
-    /// stays open throughout and owns the progress sheet.
-    void runEstimate(NoiseRegionDialog *dialog);
+    /// Run one estimate for the region currently set in @p block. The block
+    /// stays on screen throughout.
+    void runEstimate(NoiseRegionBlock *block);
     /// Clear the cube's region overlay only if @p generation is still the one on
-    /// screen. Both the settings window and each result window can outlive the
+    /// screen. Both the settings block and each result window can outlive the
     /// estimate that drew the overlay, so neither may clear it unconditionally.
     void clearPreviewIfCurrent(quint64 generation);
     void showResult(const CubeNoiseEstimateResult &result);
@@ -122,9 +131,8 @@ private:
     /// Bumped by every estimate; whoever wants to clear the overlay must still
     /// hold the current value.
     quint64 m_previewGeneration{ 0 };
-    /// The region window, kept alive between estimates (WA_DeleteOnClose clears
-    /// this QPointer when the user closes it), and its progress sheet.
-    QPointer<NoiseRegionDialog> m_regionDialog;
+    /// The region block, alive while the tool is on in Tools, and the progress sheet.
+    QPointer<NoiseRegionBlock> m_regionBlock;
     QPointer<QProgressDialog> m_progressSheet;
 };
 

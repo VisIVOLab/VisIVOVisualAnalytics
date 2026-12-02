@@ -1,5 +1,6 @@
 #include "TestSupportedFormats.h"
 
+#include "app/BackendClient.h"
 #include "app/SupportedFormats.h"
 
 #include <QSet>
@@ -217,6 +218,33 @@ void TestSupportedFormats::ramsesOutputsMatchByTheirNames()
     QVERIFY(visivo::openableFileTypes().contains(FileType::Ramses));
     QCOMPARE(visivo::fileTypeDisplayLabel(FileType::Ramses),
              u"RAMSES outputs (info_* amr_* hydro_* part_*)"_s);
+}
+
+void TestSupportedFormats::aCasaOrMiriadDirectoryIsListedAsOneImage()
+{
+    // A CASA image or MIRIAD dataset (#495) is a directory the backend calls
+    // "casa" or "miriad": no name tells it, so the entry does, and it is listed
+    // under its own group, All supported and All files, under any name.
+    for (const QString kind : { u"casa"_s, u"miriad"_s }) {
+        QVERIFY(visivo::fileTypeMatchesEntry(u"cube.image", false, FileType::RadioImage, kind));
+        QVERIFY(visivo::fileTypeMatchesEntry(u"obs42", false, FileType::AllSupported, kind));
+        QVERIFY(visivo::fileTypeMatchesEntry(u"obs42", false, FileType::AllFiles, kind));
+        QVERIFY(!visivo::fileTypeMatchesEntry(u"obs42", false, FileType::Fits, kind));
+        QVERIFY(!visivo::fileTypeMatchesEntry(u"obs42", false, FileType::Hdf5, kind));
+    }
+    // A name alone lists nothing under that group, and a FITS is not one.
+    QVERIFY(!visivo::fileTypeMatchesEntry(u"cube.image", false, FileType::RadioImage));
+    QVERIFY(!visivo::fileTypeMatchesEntry(u"cube.fits", true, FileType::RadioImage));
+    QVERIFY(visivo::openableFileTypes().contains(FileType::RadioImage));
+    QCOMPARE(visivo::fileTypeDisplayLabel(FileType::RadioImage), u"CASA and MIRIAD images"_s);
+    // A directory the browser listed as a dataset is converted like a compressed
+    // FITS; so is one named as CASA and MIRIAD name theirs. A plain folder is not.
+    BackendClient::rememberDatasetDirectory(u"/data/obs42"_s);
+    QVERIFY(BackendClient::isCompressedFitsName(u"/data/obs42"_s));
+    QVERIFY(BackendClient::isDatasetDirectory(u"/data/other.image"_s));
+    QVERIFY(BackendClient::isDatasetDirectory(u"/data/other.MIR"_s));
+    QVERIFY(!BackendClient::isCompressedFitsName(u"/data/folder"_s));
+    QVERIFY(!BackendClient::isCompressedFitsName(u"/data/cube.fits"_s));
 }
 
 void TestSupportedFormats::aFitsTheBackendRecognisedByContentIsListedWithTheFitsGroups()

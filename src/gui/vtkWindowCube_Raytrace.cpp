@@ -336,6 +336,11 @@ void vtkWindowCube::setRaytraced(bool on)
             if (self && self->m_rtView)
                 self->m_rtView->setOverlayShown(boxCheck->isChecked(), barCheck->isChecked());
         };
+        // The bar of the ray-traced picture stands in the strip beside the view (#682).
+        QObject::connect(this->m_rtView, &RaytraceViewport::overlayChanged, this,
+                         [self]() { if (self) self->refreshVolumeColorbar(); });
+        QObject::connect(this->m_renderStack, &QStackedWidget::currentChanged, this,
+                         [self]() { if (self) self->refreshVolumeColorbar(); });
         QObject::connect(boxCheck, &QCheckBox::toggled, this, overlayShown);
         QObject::connect(barCheck, &QCheckBox::toggled, this, overlayShown);
 

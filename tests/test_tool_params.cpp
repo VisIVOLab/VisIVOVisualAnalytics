@@ -1,0 +1,386 @@
+// test_tool_params.cpp
+// Unit tests for the parameters of the analysis tools whose blocks sit in the
+// right Inspector (issue #685). The blocks themselves are widgets; what they
+// read and remember is pure, and is checked here.
+
+#include "TestToolParams.h"
+
+#include "ChannelMapsLayout.h"
+#include "CubeToolGate.h"
+#include "MomentParams.h"
+#include "ProvenanceWrap.h"
+#include "SpectralToolParams.h"
+
+#include <QRegularExpression>
+#include <QTest>
+
+#include <algorithm>
+
+using namespace Qt::StringLiterals;
+using namespace visivo::moment;
+
+void TestToolParams::momentSaved_roundTrips()
+{
+    Config c;
+    c.order = 2;
+    c.channelStart = 10;
+    c.channelEnd = 80;
+    c.maskEnabled = false;
+    c.thresholdAuto = false;
+    c.thresholdValue = 0.0125;
+    bool restored = false;
+    const Config back = fromSaved(Config{}, toSaved(c), /*depth=*/128, &restored);
+    QVERIFY(restored);
+    QCOMPARE(back.channelStart, 10);
+    QCOMPARE(back.channelEnd, 80);
+    QCOMPARE(back.maskEnabled, false);
+    QCOMPARE(back.thresholdAuto, false);
+    QCOMPARE(back.thresholdValue, 0.0125);
+}
+
+void TestToolParams::momentSaved_keepsTheThresholdInTheFilesUnit()
+{
+    // The window shows mJy (x1000 on the file's Jy): 2.5 mJy is saved as 0.0025 Jy,
+    // and comes back as 2.5 whatever unit the next session shows it in (issue #582).
+    Config c;
+    c.thresholdValue = 2.5;
+    const QVariantMap saved = toSaved(c, 1000.0);
+    QCOMPARE(saved.value(u"thresholdValue"_s).toDouble(), 0.0025);
+    QCOMPARE(fromSaved(Config{}, saved, 64, nullptr, 1000.0).thresholdValue, 2.5);
+    QCOMPARE(fromSaved(Config{}, saved, 64, nullptr, 1.0).thresholdValue, 0.0025);
+    // No scale given: the value as it is.
+    QCOMPARE(toSaved(c).value(u"thresholdValue"_s).toDouble(), 2.5);
+}
+
+void TestToolParams::momentSaved_neverKeepsTheOrder()
+{
+    // The order comes from the menu entry that opened the tool, not from the
+    // last session: the stored map has no key for it.
+    Config c;
+    c.order = 3;
+    QVERIFY(!toSaved(c).contains(u"order"_s));
+    Config base;
+    base.order = 1;
+    QCOMPARE(fromSaved(base, toSaved(c), 64).order, 1);
+}
+
+void TestToolParams::momentSaved_emptyMeansDefaultsAndFullCube()
+{
+    bool restored = true;
+    const Config c = fromSaved(Config{}, {}, /*depth=*/50, &restored);
+    QVERIFY(!restored);
+    QCOMPARE(c.channelStart, 0);
+    QCOMPARE(c.channelEnd, 49);
+    QVERIFY(c.maskEnabled);     // masked by default
+    QVERIFY(c.thresholdAuto);   // with the automatic threshold
+}
+
+void TestToolParams::momentSaved_clampsToTheCubeDepth()
+{
+    // A settings file from a longer cube, or edited by hand.
+    const QVariantMap saved{ { u"channelStart"_s, 5 }, { u"channelEnd"_s, 900 } };
+    const Config c = fromSaved(Config{}, saved, /*depth=*/100);
+    QCOMPARE(c.channelStart, 5);
+    QCOMPARE(c.channelEnd, 99);
+    const QVariantMap negative{ { u"channelStart"_s, -7 }, { u"channelEnd"_s, 20 } };
+    QCOMPARE(fromSaved(Config{}, negative, 100).channelStart, 0);
+}
+
+void TestToolParams::momentSaved_invertedRangeMeansFullCube()
+{
+    const QVariantMap saved{ { u"channelStart"_s, 60 }, { u"channelEnd"_s, 10 } };
+    const Config c = fromSaved(Config{}, saved, /*depth=*/80);
+    QCOMPARE(c.channelStart, 0);
+    QCOMPARE(c.channelEnd, 79);
+    // One channel: nothing to widen.
+    const Config one = fromSaved(Config{}, {}, 1);
+    QCOMPARE(one.channelStart, 0);
+    QCOMPARE(one.channelEnd, 0);
+}
+
+void TestToolParams::momentRange_validity()
+{
+    QVERIFY(validChannelRange(0, 0));
+    QVERIFY(validChannelRange(3, 9));
+    QVERIFY(!validChannelRange(9, 3));
+}
+
+void TestToolParams::momentThreshold_decimalsShowASmallSigma()
+{
+    QCOMPARE(thresholdDecimals(0.0), 6);
+    QCOMPARE(thresholdDecimals(-1.0), 6);
+    QCOMPARE(thresholdDecimals(0.5), 6);
+    // 3 sigma = 4.5e-7: seven places to the first digit, four more.
+    QVERIFY(thresholdDecimals(4.5e-7) >= 10);
+    QCOMPARE(thresholdDecimals(1e-30), 15);   // capped
+}
+
+void TestToolParams::channelMaps_panelCountAndRows()
+{
+    namespace cm = visivo::cmlayout;
+    QCOMPARE(cm::panelCount(1, 64, 1), 64);
+    QCOMPARE(cm::panelCount(1, 64, 5), 13);   // 1, 6, ..., 61
+    QCOMPARE(cm::panelCount(7, 7, 3), 1);
+    QCOMPARE(cm::panelCount(9, 3, 1), 0);     // inverted
+    QCOMPARE(cm::panelCount(1, 10, 0), 10);   // a zero stride counts as one
+    QCOMPARE(cm::rowCount(64, 8), 8);
+    QCOMPARE(cm::rowCount(13, 8), 2);
+    QCOMPARE(cm::rowCount(0, 8), 0);
+    QCOMPARE(cm::rowCount(5, 0), 5);
+}
+
+// ── Line-width map ───────────────────────────────────────────────────────────
+
+void TestToolParams::linewidthAxis_isClassifiedFromTheHeader()
+{
+    namespace sp = visivo::spectral;
+    QCOMPARE(sp::classifyAxis(u"VRAD"_s, {}), sp::AxisKind::Velocity);
+    QCOMPARE(sp::classifyAxis(u"VELO-LSR"_s, {}), sp::AxisKind::Velocity);
+    QCOMPARE(sp::classifyAxis({}, u"km/s"_s), sp::AxisKind::Velocity);
+    QCOMPARE(sp::classifyAxis(u"FREQ"_s, u"Hz"_s), sp::AxisKind::Frequency);
+    QCOMPARE(sp::classifyAxis({}, u"GHz"_s), sp::AxisKind::Frequency);
+    QCOMPARE(sp::classifyAxis(u"WAVE"_s, {}), sp::AxisKind::Wavelength);
+    QCOMPARE(sp::classifyAxis({}, u"nm"_s), sp::AxisKind::Wavelength);
+    QCOMPARE(sp::classifyAxis({}, {}), sp::AxisKind::Unknown);
+    QCOMPARE(sp::axisLabel(sp::AxisKind::Frequency), u"Frequency"_s);
+}
+
+void TestToolParams::linewidthProblem_checksRangeAndRestFrequency()
+{
+    namespace sp = visivo::spectral;
+    sp::LinewidthInputs in;
+    in.depth = 100;
+    in.channelStart = 1;
+    in.channelEnd = 100;
+    in.axis = sp::AxisKind::Velocity;
+    QVERIFY(sp::linewidthProblem(in).isEmpty());
+
+    in.channelStart = 60;
+    in.channelEnd = 20;
+    QVERIFY(sp::linewidthProblem(in).contains(u"Start channel"_s));
+    in.channelStart = 1;
+    in.channelEnd = 101;
+    QVERIFY(sp::linewidthProblem(in).contains(u"outside"_s));
+
+    // A frequency or wavelength axis needs a rest frequency; an unknown one
+    // does not insist, a velocity one never asks.
+    in.channelEnd = 100;
+    in.axis = sp::AxisKind::Frequency;
+    QVERIFY(sp::linewidthProblem(in).contains(u"frequency"_s));
+    in.restFreqGHz = 115.271;
+    QVERIFY(sp::linewidthProblem(in).isEmpty());
+    in.restFreqGHz = 0.0;
+    in.axis = sp::AxisKind::Unknown;
+    QVERIFY(sp::linewidthProblem(in).isEmpty());
+    in.axis = sp::AxisKind::Wavelength;
+    QVERIFY(!sp::linewidthProblem(in).isEmpty());
+
+    QCOMPARE(sp::linewidthRestFreqHz(sp::AxisKind::Velocity, 115.0), 0.0);
+    QCOMPARE(sp::linewidthRestFreqHz(sp::AxisKind::Frequency, 115.0), 115.0e9);
+}
+
+void TestToolParams::linewidthMethod_picksPathAndFrame()
+{
+    namespace sp = visivo::spectral;
+    // The Gaussian fit is the only one that pays a fit per pixel; both FWHM
+    // methods show the FWHM frame, the equivalent width its own.
+    QVERIFY(!sp::linewidthMethod(u"fwhm"_s).fastPath);
+    QCOMPARE(sp::linewidthMethod(u"fwhm"_s).frame, u"fwhm"_s);
+    QVERIFY(sp::linewidthMethod(u"fwhm_fast"_s).fastPath);
+    QCOMPARE(sp::linewidthMethod(u"fwhm_fast"_s).frame, u"fwhm"_s);
+    QVERIFY(sp::linewidthMethod(u"ew"_s).fastPath);
+    QCOMPARE(sp::linewidthMethod(u"ew"_s).frame, u"ew"_s);
+}
+
+void TestToolParams::linewidthRecipe_saysHowTheMapWasMade()
+{
+    namespace sp = visivo::spectral;
+    const QVariantMap plain = sp::linewidthRecipe(u"EW"_s, 3, 40, false, 0.5, {}, 0.0);
+    QCOMPARE(plain.value(u"Method"_s).toString(), u"EW"_s);
+    QCOMPARE(plain.value(u"Channels"_s).toString(), u"3–40"_s);
+    QCOMPARE(plain.value(u"Mask"_s).toString(), u"none"_s);
+    QVERIFY(!plain.contains(u"Rest frequency"_s));
+
+    const QVariantMap typed = sp::linewidthRecipe(u"EW"_s, 1, 9, true, 0.25, {}, 1.15e11);
+    QCOMPARE(typed.value(u"Mask"_s).toString(), u">= 0.25"_s);
+    QCOMPARE(typed.value(u"Rest frequency"_s).toString(), u"115.000000 GHz"_s);
+
+    // The estimate's 3 sigma says where it came from.
+    const QVariantMap fromNoise =
+            sp::linewidthRecipe(u"EW"_s, 1, 9, true, 0.003, u"3σ of the noise estimate, x"_s, 0.0);
+    QVERIFY(fromNoise.value(u"Mask"_s).toString().contains(u"3σ of the noise estimate"_s));
+}
+
+// ── Baseline subtraction ─────────────────────────────────────────────────────
+
+void TestToolParams::baselineRanges_parseOneBasedInclusive()
+{
+    namespace sp = visivo::spectral;
+    QString error;
+    const auto r = sp::parseLineFreeRanges(u"1-50, 200-300"_s, 400, error);
+    QVERIFY(error.isEmpty());
+    QCOMPARE(r.size(), 2);
+    QCOMPARE(r.at(0), qMakePair(0, 49));   // 0-based for the backend
+    QCOMPARE(r.at(1), qMakePair(199, 299));
+    // Every spelling of a range, and a lone channel as a range of one.
+    const auto s = sp::parseLineFreeRanges(u"5..9; 12:14, 20"_s, 30, error);
+    QVERIFY(error.isEmpty());
+    QCOMPARE(s.size(), 3);
+    QCOMPARE(s.at(0), qMakePair(4, 8));
+    QCOMPARE(s.at(1), qMakePair(11, 13));
+    QCOMPARE(s.at(2), qMakePair(19, 19));
+}
+
+void TestToolParams::baselineRanges_rejectWhatCannotRun()
+{
+    namespace sp = visivo::spectral;
+    QString error;
+    QVERIFY(sp::parseLineFreeRanges(u"1-500"_s, 400, error).isEmpty());
+    QVERIFY(error.contains(u"out of bounds"_s));
+    error.clear();
+    QVERIFY(sp::parseLineFreeRanges(u"90-10"_s, 400, error).isEmpty());
+    QVERIFY(error.contains(u"≤"_s));
+    error.clear();
+    QVERIFY(sp::parseLineFreeRanges(u"abc"_s, 400, error).isEmpty());
+    QVERIFY(error.contains(u"Cannot parse"_s));
+    error.clear();
+    QVERIFY(sp::parseLineFreeRanges(u"0"_s, 400, error).isEmpty());
+    QVERIFY(!error.isEmpty());
+    // Nothing but separators gives no range, which the block refuses (with or
+    // without an error text: a bare ",,," has none, a blank piece has one).
+    error.clear();
+    QVERIFY(sp::parseLineFreeRanges(u",,;"_s, 400, error).isEmpty());
+    QVERIFY(error.isEmpty());
+}
+
+// ── Stack ────────────────────────────────────────────────────────────────────
+
+void TestToolParams::stackEntries_oneRowPerFileCurrentWins()
+{
+    namespace sp = visivo::spectral;
+    // The same file registered twice (a baseline's output and its reopening) is
+    // one row, and the window's own registration is the one that stays.
+    const QVector<sp::StackEntry> in{
+        { u"a1"_s, u"cube"_s, u"a.fits"_s, 10, 10, 20, u"/d/a.fits"_s },
+        { u"b1"_s, u"cube"_s, u"b.fits"_s, 10, 10, 20, u"/d/b.fits"_s },
+        { u"a2"_s, u"cube"_s, u"a.fits"_s, 10, 10, 20, u"/d/a.fits"_s },
+        { u"x"_s, u"cube"_s, u"x"_s, 10, 10, 20, QString() },
+        { u"y"_s, u"cube"_s, u"y"_s, 10, 10, 20, QString() },
+    };
+    const auto identity = [](const QString &path) { return path; };
+    const auto out = sp::uniqueByFile(in, u"a2"_s, identity);
+    QCOMPARE(out.size(), 4);   // a, b, and the two with no path (never duplicates)
+    QCOMPARE(out.at(0).datasetId, u"a2"_s);
+    QCOMPARE(sp::uniqueByFile(in, u"none"_s, identity).at(0).datasetId, u"a1"_s);
+    // Paths that canonicalise to one file are one row.
+    const auto lower = [](const QString &path) { return path.toLower(); };
+    const QVector<sp::StackEntry> cased{
+        { u"p"_s, u"cube"_s, u"p"_s, 1, 1, 1, u"/D/P.fits"_s },
+        { u"q"_s, u"cube"_s, u"q"_s, 1, 1, 1, u"/d/p.fits"_s },
+    };
+    QCOMPARE(sp::uniqueByFile(cased, {}, lower).size(), 1);
+}
+
+void TestToolParams::stackEntries_shapeDecidesWhoCanJoin()
+{
+    namespace sp = visivo::spectral;
+    const QVector<sp::StackEntry> entries{
+        { u"img"_s, u"image"_s, u"img"_s, 10, 10, 1, {} },
+        { u"c1"_s, u"cube"_s, u"c1"_s, 10, 10, 20, {} },
+        { u"c2"_s, u"cube"_s, u"c2"_s, 10, 10, 30, {} },
+        { u"c3"_s, u"cube"_s, u"c3"_s, 0, 0, 0, {} },   // shape not known yet
+        { u"u"_s, QString(), u"u"_s, 10, 10, 20, {} },  // unknown kind
+    };
+    QVERIFY(!sp::stackable(entries.at(0)));   // an image does not stack
+    QVERIFY(sp::stackable(entries.at(1)));
+    QVERIFY(sp::stackable(entries.at(4)));    // the benefit of the doubt
+
+    // The window's own cube sets the reference, else the first known shape.
+    QCOMPARE(sp::stackReference(entries, u"c2"_s).depth, 30);
+    QCOMPARE(sp::stackReference(entries, u"c3"_s).depth, 1);   // c3 unknown: first known
+    QVERIFY(!sp::stackReference({}, u"c1"_s).known());
+
+    const sp::StackShape r20{ 10, 10, 20 };
+    QVERIFY(sp::shapeCompatible(entries.at(1), r20));
+    QVERIFY(!sp::shapeCompatible(entries.at(2), r20));   // another depth
+    QVERIFY(sp::shapeCompatible(entries.at(3), r20));    // unknown shape is let through
+    QVERIFY(sp::shapeCompatible(entries.at(2), sp::StackShape{}));   // no reference
+}
+
+void TestToolParams::stackReady_needsTwo()
+{
+    QVERIFY(!visivo::spectral::stackReady(0));
+    QVERIFY(!visivo::spectral::stackReady(1));
+    QVERIFY(visivo::spectral::stackReady(2));
+    QVERIFY(visivo::spectral::stackReady(7));
+}
+
+// ── Gate ─────────────────────────────────────────────────────────────────────
+
+void TestToolParams::spectralTools_goWithTheSpectralAxis()
+{
+    // Line width, baseline, stack and LTE read the third axis as a spectrum:
+    // shown for a spectral cube whatever is on screen, hidden for a simulation
+    // box whose third axis is Z.
+    CubeToolGate::Inputs in;
+    in.spectralAxis = true;
+    QVERIFY(CubeToolGate::evaluate(in).spectralTools);
+    in.slice2dVisible = false;
+    in.view3dVisible = false;
+    QVERIFY(CubeToolGate::evaluate(in).spectralTools);
+    in.spectralAxis = false;
+    QVERIFY(!CubeToolGate::evaluate(in).spectralTools);
+    QVERIFY(CubeToolGate::isSpatialAxisType(u"Z"_s));
+    QVERIFY(!CubeToolGate::isSpatialAxisType(u"VRAD"_s));
+}
+
+// ── Provenance values wrap ───────────────────────────────────────────────────
+
+namespace {
+// The longest stretch of the value between two places it may break.
+int longestUnbroken(const QString &html)
+{
+    int longest = 0;
+    for (const QString &word : html.split(QRegularExpression(u"[\\s\\x{200B}]"_s)))
+        longest = std::max(longest, static_cast<int>(word.size()));
+    return longest;
+}
+}   // namespace
+
+void TestToolParams::provenanceWrap_breaksAfterSeparators()
+{
+    const QString path = u"/var/folders/zz/T/visivo_baseline-cube.fits"_s;
+    const QString out = visivo::provenance::breakable(path);
+    // A break after every separator, and nothing else changed.
+    QCOMPARE(QString(out).remove(QChar(0x200B)), path);
+    QVERIFY(out.contains(u"/\u200B"_s));
+    QVERIFY(out.contains(u"_\u200B"_s));
+    QVERIFY(longestUnbroken(out) <= visivo::provenance::kMaxRun);
+}
+
+void TestToolParams::provenanceWrap_breaksAWordWithNone()
+{
+    // The id of a baseline cube: 32 hex characters, no separator. It used to be
+    // one word as wide as the Inspector and was clipped at its right edge.
+    const QString id = u"3f9a1b2c4d5e6f708192a3b4c5d6e7f8"_s;
+    const QString out = visivo::provenance::breakable(id);
+    QCOMPARE(QString(out).remove(QChar(0x200B)), id);
+    QVERIFY(longestUnbroken(out) <= visivo::provenance::kMaxRun);
+    QVERIFY(out.contains(QChar(0x200B)));
+    // A short value gets no break it does not need.
+    QCOMPARE(visivo::provenance::breakable(u"polynomial"_s), u"polynomial"_s);
+    // A long value of words keeps its own breaks: spaces end a run.
+    QCOMPARE(QString(visivo::provenance::breakable(u"temporary file on the backend"_s))
+                     .remove(QChar(0x200B)),
+             u"temporary file on the backend"_s);
+}
+
+void TestToolParams::provenanceWrap_escapesWithoutSplittingEntities()
+{
+    const QString out = visivo::provenance::breakable(u"A&B <x> AAAAAAAAAAAAAAAAAAAA"_s);
+    // Every break is outside an entity: removing them leaves the plain escape.
+    QCOMPARE(QString(out).remove(QChar(0x200B)),
+             QStringLiteral("A&amp;B &lt;x&gt; AAAAAAAAAAAAAAAAAAAA"));
+    QVERIFY(!out.contains(u"&\u200B"_s));
+    QVERIFY(!out.contains(u"&amp\u200B"_s));
+}

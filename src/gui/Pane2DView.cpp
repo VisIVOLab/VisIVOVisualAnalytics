@@ -1,8 +1,10 @@
 #include "Pane2DView.h"
 
 #include "ColorMaps.h"
+#include "ColourBarColumn.h"
 #include "CubeViewportGeometry.h"
 #include "CubeWcsUtil.h"
+#include "LutColourBar.h"
 #include "LutWindowLevelStyle.h"
 #include "WcsAxisTicks.h"
 
@@ -34,7 +36,6 @@
 #include <vtkProperty2D.h>
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
-#include <vtkScalarBarActor.h>
 #include <vtkTextActor.h>
 #include <vtkTextProperty.h>
 #include <vtkTextRenderer.h>
@@ -63,42 +64,15 @@ vtkSmartPointer<vtkImageData> makePlaceholderImage()
     return img;
 }
 
-// Colorbar-column measurement, replicated from vtkWindowCube::gutter2dFor(): measure
-// the LUT range labels with VTK's own text engine at the exact property the colorbar
-// uses, then hand CubeGeom::imageGutter() the measured right-gutter width (device px).
-CubeGeom::ImageGutter computeGutter(vtkGenericOpenGLRenderWindow *win, vtkLookupTable *lut,
+// The gutter of the pane: the room the colour bars shown on it need (barRoom, logical
+// pixels, measured from the bars themselves, #682) scaled to device pixels, then
+// CubeGeom::imageGutter() with the axes' share. Same rule as vtkWindowCube::gutter2dFor().
+CubeGeom::ImageGutter computeGutter(vtkGenericOpenGLRenderWindow *win, int barRoom,
                                     bool showWcsAxes, double dpr, int bottomReserve = 0)
 {
-    double range[2] = { 0., 0. };
-    if (lut)
-        lut->GetTableRange(range);
-
-    // Never measure below the DPR-scaled DPI, or the label column comes out
-    // half-width on a retina panel (§3.0b).
-    const int dpi = std::max(win ? win->GetDPI() : 72, static_cast<int>(72. * dpr));
-    vtkNew<vtkTextProperty> tp;
-    tp->SetFontSize(CubeGeom::kColorbarLabelFontSize);
-    tp->BoldOff();
-    tp->ShadowOff();
-    double labelW = 0.;
-    if (auto *tr = vtkTextRenderer::GetInstance()) {
-        for (double v : { range[0], range[1] }) {
-            int bbox[4] = { 0, 0, 0, 0 };
-            const std::string s = QString::asprintf("%.3g", v).toStdString();
-            if (tr->GetBoundingBox(tp, s, bbox, dpi))
-                labelW = std::max<double>(labelW, bbox[1] - bbox[0] + 1);
-        }
-    }
-    if (labelW <= 0.)               // headless / no text engine
-        labelW = 7. * 7. * dpr;     // 7 chars of a %.3g exponent, device px
-
-    const double rightGutter = CubeGeom::kColorbarGap * dpr        // data area → bar
-            + CubeGeom::kColorbarBarWidth * dpr                    // the swatch
-            + CubeGeom::kColorbarTextPad * dpr                     // bar → label
-            + labelW                                               // already device px
-            + CubeGeom::kColorbarMargin * dpr;                     // label → pane edge
-    return CubeGeom::fitGutterWithBottomReserve(CubeGeom::imageGutter(showWcsAxes, rightGutter, dpr),
-                                                win ? win->GetSize() : nullptr, bottomReserve * dpr);
+    return CubeGeom::fitGutterWithBottomReserve(
+            CubeGeom::imageGutter(showWcsAxes, barRoom * dpr, dpr),
+            win ? win->GetSize() : nullptr, bottomReserve * dpr);
 }
 
 }  // namespace
@@ -205,13 +179,10 @@ Pane2DView::Pane2DView(QObject *parent)
     }
 
     // --- colorbar (parked in the right gutter, laid out by fit()) ---------------
-    m_colorbar = vtkSmartPointer<vtkScalarBarActor>::New();
-    m_colorbar->SetLookupTable(m_lut);
-    CubeWcs::applyOverlayFont(m_colorbar->GetLabelTextProperty());
-    m_renderer->AddViewProp(m_colorbar);
-    CubeGeom::layoutColorbarInGutter(m_colorbar, m_renderer,
-                                     computeGutter(m_window, m_lut, m_showWcsAxes, dpr(), m_bottomReserve),
-                                     CubeGeom::ImageRect{}, dpr());
+    // The one colour bar of every view (#682), in the gutter right of the image.
+    m_bar = new LutColourBar(m_widget, this);
+    m_bar->setLookupTable(m_lut);
+    m_bar->setScale([this] { return std::make_pair(m_scale, m_gamma); });
 
     // --- WCS overlay actors (4 props + tick vectors) ----------------------------
     m_overlayXAxis = vtkSmartPointer<vtkAxisActor2D>::New();
@@ -665,7 +636,7 @@ bool Pane2DView::cameraStateNormalized(double dataCenterXY[2], double &worldHeig
         return false;
     auto *image = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
     const double d = dpr();
-    const auto gutter = computeGutter(m_window, m_lut, m_showWcsAxes, d, m_bottomReserve);
+    const auto gutter = this->gutter();
     const auto data = CubeGeom::dataAreaFor(size, image, gutter);
     return CubeGeom::readNormalizedCamera(m_renderer, data, dataCenterXY, worldHeight);
 }
@@ -679,7 +650,7 @@ bool Pane2DView::viewFrame(int size[2], CubeGeom::ImageRect &area) const
         return false;
     auto *image = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
     area = CubeGeom::dataAreaFor(rs, image,
-                                 computeGutter(m_window, m_lut, m_showWcsAxes, dpr(), m_bottomReserve));
+                                 this->gutter());
     size[0] = rs[0];
     size[1] = rs[1];
     return area.valid;
@@ -698,7 +669,7 @@ void Pane2DView::setCameraStateNormalized(const double dataCenterXY[2], double w
         return;
     auto *image = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
     const double d = dpr();
-    const auto gutter = computeGutter(m_window, m_lut, m_showWcsAxes, d, m_bottomReserve);
+    const auto gutter = this->gutter();
     const auto data = CubeGeom::dataAreaFor(size, image, gutter);
     double focalXY[2] = { 0., 0. }, parScale = 0.;
     if (!CubeGeom::normalizedToFocalScale(size, data, dataCenterXY, worldHeight, focalXY, parScale))
@@ -757,6 +728,32 @@ void Pane2DView::setInteractive(bool on)
     Q_UNUSED(on);
 }
 
+int Pane2DView::barRoom() const
+{
+    if (!m_bar || !m_widget)
+        return 0;
+    m_bar->ensureCurrent();   // never a stale width: the labels follow the range
+    return ColourBarColumn::roomIfFull(m_widget);
+}
+
+CubeGeom::ImageGutter Pane2DView::gutter() const
+{
+    const double d = dpr();
+    CubeGeom::ImageGutter g = computeGutter(m_window, this->barRoom(), m_showWcsAxes, d, m_bottomReserve);
+    // A pane too narrow for its bars: the Y axis labels keep their room, the bars
+    // go slim, and only when even that does not fit do they give way (#682).
+    const int *size = m_window ? m_window->GetSize() : nullptr;
+    if (m_widget && size && size[0] > 0) {
+        const double axisWanted = m_showWcsAxes ? CubeGeom::ImageGutter{}.left : 12.;
+        const auto fit = ColourBarColumn::fitToPane(m_widget, size[0] / d, axisWanted, g.right / d);
+        if (fit.override) {
+            g.left = fit.left * d;
+            g.right = fit.right * d;
+        }
+    }
+    return g;
+}
+
 void Pane2DView::fit(bool force)
 {
     if (!m_window || !m_renderer)
@@ -768,7 +765,7 @@ void Pane2DView::fit(bool force)
     // The gutter (hence the data-area size) depends on the LUT range via the measured
     // colorbar column, so a range change must re-fit even at the same viewport (§3.0b).
     const double d = dpr();
-    const auto gutter = computeGutter(m_window, m_lut, m_showWcsAxes, d, m_bottomReserve);
+    const auto gutter = this->gutter();
     const std::array<int, 2> viewport = { size[0], size[1] };
     if (!force && viewport == m_fitSize && gutter.right == m_fitRight
         && gutter.bottom == m_fitBottom)
@@ -778,7 +775,7 @@ void Pane2DView::fit(bool force)
     CubeGeom::ImageRect dataArea;
     const bool didFit = CubeGeom::fitImageInGutter(m_renderer, image, gutter, &dataArea);
     if (didFit) {
-        CubeGeom::layoutColorbarInGutter(m_colorbar, m_renderer, gutter, dataArea, d);
+        ColourBarColumn::setSpanOnAll(m_widget, CubeGeom::colourbarSpan(size, dataArea, d));
         m_fitSize = viewport;
         m_fitRight = gutter.right;
         m_fitBottom = gutter.bottom;
@@ -851,7 +848,7 @@ void Pane2DView::updateWcsOverlay()
     m_overlayCameraMTime = camMTime;
 
     const double d = dpr();
-    const auto gutter = computeGutter(m_window, m_lut, m_showWcsAxes, d, m_bottomReserve);
+    const auto gutter = this->gutter();
     // The axes run along the image as it is on screen, the same frame as the cube
     // and image viewers (CubeGeom::axisFrameFor), at the CURRENT viewport size (§2.7).
     const auto frame = CubeGeom::axisFrameFor(size, m_renderer->GetActiveCamera(), imageData,

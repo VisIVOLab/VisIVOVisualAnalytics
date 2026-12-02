@@ -27,6 +27,10 @@
 //     opens files, not folders) of `info_NNNNN.txt`, `amr_NNNNN.out00001`,
 //     `hydro_...`, `part_...`: no suffix of their own, so by the beginning of
 //     the name.
+//   - CASA images and MIRIAD datasets (#495): directories, not files. The backend
+//     lists them as entries of type "directory" with a `dataset` kind, which the
+//     browser lets you pick as a file; they match "CASA and MIRIAD images" and
+//     "All supported files" (fileTypeMatchesEntry, by the entry, not by a name).
 //   - Legacy VisIVO Importer raw formats (#551): the `rawPointsDesc` and
 //     `rawGridsDesc` descriptors (`.desc`) and FLY particle files (`.fly`, or
 //     their descriptor); the classifier reads the descriptor's first word.
@@ -57,6 +61,7 @@ enum class FileType {
     Gadget,           ///< Gadget particle snapshots (binary or HDF5, one file or several)
     Ramses,           ///< RAMSES outputs (a file of an `output_NNNNN` folder: info, amr, hydro, part)
     RawDescriptor,    ///< legacy importer raw points/grids and FLY (descriptor or .fly)
+    RadioImage,       ///< CASA image / MIRIAD dataset directories (no suffix: the backend says which)
     AllFiles,         ///< every file, dotfiles included; stays LAST (the tests walk up to it)
 };
 
@@ -110,6 +115,9 @@ inline const QList<FileTypeInfo> &fileTypes()
         // Raw points, raw grids and FLY of the legacy VisIVO Importer (#551).
         { FileType::RawDescriptor, "raw-descriptor"_L1, u"Raw points, grids and FLY"_s,
           { u".desc"_s, u".fly"_s } },
+        // CASA images and MIRIAD datasets (#495): directories the backend recognises by
+        // their content, so the group has no names of its own.
+        { FileType::RadioImage, "radio-image"_L1, u"CASA and MIRIAD images"_s, {} },
         { FileType::AllFiles, "all-files"_L1, u"All files"_s, {} },
     };
     return table;
@@ -183,9 +191,18 @@ inline bool fileTypeMatches(QStringView name, FileType type)
 /// `SIMPLE  = T`, issue #501). A FITS under a name that does not say so (the
 /// ATCA images `AGN_SHORES_I`) belongs to every group that lists FITS names:
 /// the FITS group, the catalogues (FITS tables) and "All supported files".
-inline bool fileTypeMatchesEntry(QStringView name, bool isFits, FileType type)
+///
+/// `dataset` is the entry's `dataset` kind ("casa", "miriad", or empty): a
+/// directory that is one image (#495) is listed under its own group, "All
+/// supported files" and "All files", whatever it is called.
+inline bool fileTypeMatchesEntry(QStringView name, bool isFits, FileType type,
+                                 QStringView dataset = {})
 {
     using namespace Qt::StringLiterals;
+    if (!dataset.isEmpty()) {
+        return type == FileType::RadioImage || type == FileType::AllSupported
+                || type == FileType::AllFiles;
+    }
     if (fileTypeMatches(name, type))
         return true;
     return isFits && !name.isEmpty() && !isHiddenFileName(name)
@@ -226,7 +243,7 @@ inline QList<FileType> openableFileTypes()
 {
     return { FileType::AllSupported, FileType::Fits, FileType::Catalogue, FileType::Vbt,
              FileType::Hdf5, FileType::Pluto, FileType::Gadget, FileType::Ramses,
-             FileType::RawDescriptor };
+             FileType::RawDescriptor, FileType::RadioImage };
 }
 
 /// What a caller offers, in table order, with AllFiles always there: whatever

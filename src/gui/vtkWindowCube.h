@@ -131,6 +131,14 @@ class QCheckBox;
 class QComboBox;
 class ContourSettingsPanel;
 class ContourToolBlock;
+class IsoLevelsPanel;
+class ChannelMapsSettings;
+class LinewidthBlock;
+class BaselineBlock;
+class StackBlock;
+class LteParamBlock;
+class LteResultView;
+struct LteRun;
 class QDoubleSpinBox;
 class QJsonObject;
 class QJsonArray;
@@ -150,6 +158,8 @@ class ToolResultDialog;
 class ChannelOverlay;
 class VolumeColorbar;
 class IsoLegend;
+class ColourBarColumn;
+class LutColourBar;
 class QTableView;
 class QTreeView;
 class vtkAxisActor2D;
@@ -627,7 +637,7 @@ public:
     };
 
 public slots:
-    // Live noise-region preview overlays, used while the NoiseRegionDialog
+    // Live noise-region preview overlays, used while the NoiseRegionBlock
     // is open (and kept on through the result dialog) so the user can see
     // exactly where the noise was sampled — relative to the data footprint
     // on the slice AND relative to the spectral range inside the volume.
@@ -639,7 +649,7 @@ public slots:
     //     as its Z extent (the volume's Z axis IS the channel index in
     //     this viewer's coordinate system).
     //
-    // Driven by NoiseRegionDialog::regionPreviewChanged.
+    // Driven by NoiseRegionBlock::regionPreviewChanged.
     void setNoiseRegionPreview(int x0, int x1, int y0, int y1,
                                int chStart, int chEnd);
     /// Record who is currently describing the amber region overlay, and clear it
@@ -2127,7 +2137,6 @@ protected:
     QPointer<QAction> m_actSourceFind;
     /// LTE analysis of CO isotopologues (issue #416, vtkWindowCube_Lte.cpp).
     QPointer<QAction> m_actLteCo;
-    void openLteCoDialog();
     int m_lteRuns{ 0 };
     QPointer<QAction> m_actKinematicLasso;
     int m_lassoLastSeed[3]{ -1, -1, -1 };         ///< primary picked full-res seed (z,y,x)
@@ -2250,6 +2259,60 @@ protected:
     void releaseToolSettings(const QString &toolName);
     bool toolSettingsClaimed(const QString &toolName) const;
     void refreshToolSettingsPanel(bool reveal);
+    // ── Analysis tools whose parameters live in the Inspector (issue #685;
+    //    vtkWindowCube_ToolParams.cpp): Moments, Channel Maps, Estimate Noise and
+    //    Isosurface Levels. Each is switched on in Tools; its block is mounted in
+    //    the Parameters tab until the tool is switched off.
+    /// Mount a tool's block in the Parameters tab (a small tool window when this
+    /// window has no Inspector) and take it out again.
+    void mountToolBlock(const QString &toolName, QWidget *block);
+    void unmountToolBlock(const QString &toolName, QWidget *block);
+    void setupMomentTool();
+    void setupNoiseTool();
+    void setupChannelMapsTool();
+    void setupIsoLevelsTool();
+    // The spectral tools whose parameters are Inspector blocks (#685, batch 2),
+    // vtkWindowCube_SpectralTools.cpp: each is a checkable Tools entry, its block
+    // is made when it is first switched on and kept (so the settings stay) until
+    // the window closes; the run lives here, not in the block, so it survives
+    // the tool being switched off.
+    void setupLinewidthTool();
+    void setupBaselineTool();
+    void setupStackTool();
+    void setupLteTool();
+    void setLinewidthToolOn(bool on);
+    void setBaselineToolOn(bool on);
+    void setStackToolOn(bool on);
+    void setLteToolOn(bool on);
+    void runLinewidth();
+    void runBaseline();
+    void runStack();
+    void refreshStackList();
+    void showLteResult(const LteRun &run);
+    /// The line-width map as a product pane (a float map, as a moment is).
+    void addLinewidthProduct(const QByteArray &data, int width, int height,
+                             const QString &label, const QString &unit,
+                             const QVariantMap &recipe);
+    /// The cube is loading: a spectral tool cannot start; the block says so.
+    QString spectralToolBlocker() const;
+    void setChannelMapsToolOn(bool on);
+    void generateChannelMaps();
+    void setIsoLevelsToolOn(bool on);
+    /// Bring the Isosurface Levels block to the front, switching the tool on.
+    void showIsoLevelsTool();
+    /// The moment order the next switch-on of Moments starts from.
+    int m_momentOrderRequest{ 0 };
+    QPointer<ChannelMapsSettings> m_channelMapsBlock;
+    QPointer<LinewidthBlock> m_linewidthBlock;
+    QPointer<BaselineBlock> m_baselineBlock;
+    QPointer<StackBlock> m_stackBlock;
+    QPointer<LteParamBlock> m_lteBlock;
+    QPointer<LteResultView> m_lteResultView;
+    bool m_linewidthRunning{ false };
+    bool m_baselineRunning{ false };
+    bool m_stackRunning{ false };
+    QPointer<IsoLevelsPanel> m_isoLevelsPanel;
+    QPointer<QAction> m_actIsoLevels;
     /// Mount the controls wherever they are hosted; \a reveal also switches to the
     /// Parameters tab, and is false for results arriving in the background.
     void showLassoPanel(bool reveal = true);
@@ -3165,7 +3228,7 @@ protected:
     /// threshold, as before. With levels the threshold no longer moves the
     /// surfaces (it still drives the volume).
     QVector<visivo::isolevels::Level> m_isoLevels;
-    /// The opacity ramp the Levels dialog last chose, kept for its next opening.
+    /// The opacity ramp the Isosurface Levels block last chose, kept for the next switch-on.
     visivo::isolevels::Ramp m_isoRamp{ visivo::isolevels::Ramp::Increasing };
     visivo::isolevels::OpacityRange m_isoOpacityRange;
     /// The surfaces of the levels beyond the first, drawn with
@@ -3181,7 +3244,8 @@ protected:
     bool isoLevelsActive() const { return !m_isoLevels.isEmpty(); }
     /// Every surface the 3-D view draws: the first, then the extras.
     QVector<vtkActor *> isoSurfaceActors() const;
-    void openIsoLevelsDialog();
+    /// The editor of the levels, filled from what the window has now.
+    IsoLevelsPanel *buildIsoLevelsPanel();
     void setIsoLevels(const QVector<visivo::isolevels::Level> &levels);
     void clearIsoLevels();
     /// The colour map's colour at a data value (the default of a level).
@@ -3757,8 +3821,8 @@ protected:
     unsigned long lastMomentOverlayCameraMTime{ 0 };   ///< re-run overlay on 2D zoom/pan
     bool showWcsAxes{ true };
 
-    vtkNew<vtkScalarBarActor> m_sliceColorbar;    ///< 2D slice colorbar (right gutter)
-    vtkNew<vtkScalarBarActor> m_momentColorbar;   ///< moment-map colorbar (right gutter)
+    LutColourBar *m_sliceBar{ nullptr };    ///< 2D slice colour bar (right gutter, #682)
+    LutColourBar *m_momentBar{ nullptr };   ///< moment-map colour bar (right gutter)
     std::array<int, 2> m_slice2dFitSize{ -1, -1 };
     std::array<int, 2> m_moment2dFitSize{ -1, -1 };
     double m_slice2dFitRight{ -1. };    ///< gutter.right the slice was last fit for (§3.0b)
@@ -4139,6 +4203,10 @@ protected:
     // pixels switch transport.
     QStackedWidget       *m_renderStack{ nullptr };
     QPointer<QVTKOpenGLNativeWidget> m_vtkMoment;   ///< dedicated host for momentWin (§3.0)
+    /// The 3-D view and the strip of its colour bars side by side (#682): what
+    /// the pane grid mounts for the 3-D view; the bars never cover the data.
+    QWidget              *m_renderHost{ nullptr };
+    ColourBarColumn      *m_barColumn3d{ nullptr };
     QWidget              *m_remoteRenderContainer{ nullptr };
     RemoteRenderWidget   *m_remoteRenderWidget{ nullptr };
     QLabel               *m_remoteRenderBannerLabel{ nullptr };

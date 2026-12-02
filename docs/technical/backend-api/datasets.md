@@ -138,6 +138,37 @@ the original path: the session entry has it as `source_path`, and provenance
 cache. Lossy fpack quantisation of floats (`fpack` default, `-q 4`) is
 already in the file; the copy holds exactly what cfitsio/astropy decompress.
 
+**CASA images and MIRIAD datasets (issue #495).** `path` may name a directory
+that is one image: a CASA image (a casacore table: `table.dat`, `table.info`
+with `Type = Image`, the pixels in `table.f0_TSM0`, an optional `mask0` table)
+or a MIRIAD dataset (`header` and `image`). Neither is a file to memory-map, so
+the first open converts the directory once into an ordinary FITS file in the
+same cache as the compressed FITS above, by the same mechanism (locks,
+eviction, `source_path`, [`/v1/tasks/decompress`](tasks-finders.md) with
+progress and cancel), and every reader then reads that file. The copy is named
+as the directory without `.image`/`.mir` (`cube.image` → `cube.fits`);
+`compression` in the session entry and the task result reads `casa` or
+`miriad`. The readers are in the backend (`app/casa_image.py`,
+`app/miriad_image.py`), pure Python on top of numpy and astropy: python-casacore
+has Linux wheels only and casatools is a 70 MB binary per platform, so neither
+could ship in the release bundles, and the part of the format an image needs is
+small. What is written: the pixels (a pixel the CASA default mask blanks is
+NaN, as CASA's FITS export writes it); `CTYPE`/`CRVAL`/`CDELT`/`CRPIX`/`CUNIT`
+of every axis, a rotation as `PCi_j`, `RADESYS`, `EQUINOX`, `LONPOLE`,
+`LATPOLE`, `PVi_m` of the projection; Stokes; `BUNIT`, `BTYPE`, `OBJECT`,
+`TELESCOP`, `DATE-OBS`, `RESTFRQ`, `SPECSYS`; the beam as `BMAJ`/`BMIN`/`BPA`,
+or, for a per-channel beam, the `BEAMS` table CASA writes. The spectral axis
+keeps its stored unit (CASA: `FREQ` in Hz; MIRIAD `VELO-*`: `VRAD` in m/s with
+the frame as `SPECSYS`; MIRIAD `FELO-*`: the `FREQ` grid it is linear in, which
+needs `restfreq`). MIRIAD stores angles in radians, frequencies in GHz and
+velocities in km/s; they are converted. Refused with a message that names the
+reason: complex pixels, a tabulated spectral axis, a Stokes axis that is not a
+regular sequence, a removed axis, a truncated pixel file, a file inside the
+directory that is a link out of it, MIRIAD `visdata`. A MIRIAD `mask` item is
+not applied (a `HISTORY` card says so). The directory goes through the data
+roots like any path; no read leaves it. The classifier, the header route and
+the file preview answer for the directory from its converted header.
+
 A large `.fits.gz` takes a while to decompress (about 5 s for 2 GB on an
 M-series laptop, warm disk): `/v1/datasets/open` does it in one request, off
 the event loop; [`POST /v1/tasks/decompress`](tasks-finders.md) does it as a
