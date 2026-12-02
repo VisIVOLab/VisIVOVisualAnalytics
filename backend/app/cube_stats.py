@@ -47,6 +47,9 @@ SAMPLE_TARGET = 4_000_000
 #: A sampled band of rows is at least this many bytes of the file, so that a
 #: narrow cube is not read a few bytes at a time.
 BAND_BYTES = 8 * 1024
+#: Bins of the value histogram the answer carries (``histogram_counts``): the
+#: colour map editor of a view drawn only on the backend plots it.
+HISTOGRAM_BINS = 256
 #: The pyramid level the mean of a large cube is read from: the finest with at
 #: most this many voxels (64 MB of float32).
 PYRAMID_MEAN_VOXELS = 1 << 24
@@ -349,6 +352,20 @@ def _finite(values: np.ndarray) -> np.ndarray:
     return flat if ok.all() else flat[ok]
 
 
+def _add_histogram(out: dict[str, Any], sample: np.ndarray) -> None:
+    """``histogram_counts`` of the sample over the answer's min..max, when
+    there is a range to bin."""
+    counts = value_histogram(sample, out["min"], out["max"])
+    if counts is None:
+        return
+    out["histogram_counts"] = counts
+    # The faint end of the positive values, for a log axis: bins this wide
+    # would put it too high on data spanning many decades.
+    positive = sample[sample > 0.0]
+    if positive.size:
+        out["histogram_positive_p1"] = float(np.percentile(positive, 1.0))
+
+
 def exact_statistics(reader: _Reader) -> dict[str, Any]:
     """One pass over every voxel, a slab at a time, plus a strided sample of
     the finite voxels for the median (all of them for a small cube)."""
@@ -373,6 +390,7 @@ def exact_statistics(reader: _Reader) -> dict[str, Any]:
     out.update(source="exact", median_exact=bool(stride == 1), sample_count=int(sample.size))
     out["exact_fields"] = ["total_count", "valid_count", "blanked_count", "min", "max",
                            "mean", "std", "rms", "sum"] + (["median"] if stride == 1 else [])
+    _add_histogram(out, sample)
     return out
 
 
@@ -398,6 +416,16 @@ def _summary(acc: _Moments, sample: np.ndarray, total: int, valid: int, mean: fl
         "mad_sigma": float(1.4826 * mad) if math.isfinite(mad) else float("nan"),
         "sum": float(vsum),
     }
+
+
+def value_histogram(sample: np.ndarray, lo: float, hi: float) -> list[int] | None:
+    """Counts of ``sample`` in :data:`HISTOGRAM_BINS` equal bins over
+    ``[lo, hi]`` (the answer's own minimum and maximum); None when the range
+    is empty, where a histogram says nothing."""
+    if sample.size == 0 or not (math.isfinite(lo) and math.isfinite(hi) and hi > lo):
+        return None
+    counts, _ = np.histogram(sample, bins=HISTOGRAM_BINS, range=(lo, hi))
+    return [int(c) for c in counts]
 
 
 def _axis_counts(n0: int, level: int) -> np.ndarray:
@@ -484,6 +512,7 @@ def sampled_statistics(reader: _Reader, pyramid: dict[str, Any] | None = None,
                    exact_fields=["total_count"] + (["min", "max"] if lossless else []))
     else:
         out.update(source="sampled", exact_fields=["total_count"])
+    _add_histogram(out, sample)
     return out
 
 

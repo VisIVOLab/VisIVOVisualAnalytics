@@ -458,3 +458,45 @@ async def test_the_route_does_not_keep_a_sampled_answer(client, auth_headers, tm
     assert third["cached"] is True
     exact = (await client.get(url + "?exact=true", headers=hdr)).json()
     assert exact["source"] == "exact" and exact["valid_count"] == data.size
+
+
+# ── The value histogram (the colour map editor of a remote 3-D view) ────────
+
+def test_the_exact_pass_carries_the_histogram_of_every_finite_voxel(tmp_path):
+    data = _field(blanks=True)
+    path = tmp_path / "c.fits"
+    fits.PrimaryHDU(data).writeto(path)
+    got = cs.cube_statistics(str(path))
+    counts = got["histogram_counts"]
+    assert len(counts) == cs.HISTOGRAM_BINS
+    # Small cube: the sample is every finite voxel, so the counts are numpy's.
+    f = data[np.isfinite(data)].astype(np.float64)
+    ref, _ = np.histogram(f, bins=cs.HISTOGRAM_BINS, range=(got["min"], got["max"]))
+    assert counts == [int(c) for c in ref]
+    assert sum(counts) == got["valid_count"]
+    # The faint end of the positive values, for a log axis, from the values.
+    assert got["histogram_positive_p1"] == pytest.approx(
+        float(np.percentile(f[f > 0], 1.0)))
+
+
+def test_a_sampled_cube_has_a_histogram_of_its_sample(tmp_path, large, monkeypatch):
+    data = _field((60, 200, 256), blanks=True)
+    path = tmp_path / "c.fits"
+    fits.PrimaryHDU(data).writeto(path)
+    monkeypatch.setattr(cs, "SAMPLE_TARGET", 400_000)
+    got = cs.cube_statistics(str(path))
+    assert got["source"] == "sampled"
+    counts = got["histogram_counts"]
+    assert len(counts) == cs.HISTOGRAM_BINS
+    assert 0 < sum(counts) <= got["sample_count"]
+
+
+def test_a_constant_cube_has_no_histogram():
+    assert cs.value_histogram(np.full(100, 3.0), 3.0, 3.0) is None
+    assert cs.value_histogram(np.empty(0), 0.0, 1.0) is None
+    assert cs.value_histogram(np.arange(10.0), 0.0, float("nan")) is None
+
+
+def test_the_histogram_puts_the_extremes_in_the_end_bins():
+    counts = cs.value_histogram(np.array([0.0, 0.5, 1.0]), 0.0, 1.0)
+    assert counts[0] == 1 and counts[-1] == 1 and sum(counts) == 3

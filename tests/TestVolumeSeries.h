@@ -29,5 +29,5 @@ private slots:
     void carry_rangesOnlyWhenTheUserFixedThem();
     void carry_thresholdOnlyForASurfaceOrAFixedRange();
     void run_of20Outputs_stepsThroughAllOfThem();
-    void release_closesWhatNoOtherWindowShows();
+    void stepFreesTheOldOutputsDatasetUnlessAnotherUserHoldsIt();
 };
