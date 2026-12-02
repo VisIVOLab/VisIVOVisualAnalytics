@@ -208,7 +208,7 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     // Here we just add the plot below.
     this->plot->setObjectName(u"pvDiagramPlot"_s);
     // The plot is what gives way: the header and footer ask for exactly their text.
-    this->plot->setMinimumHeight(0);
+    this->plot->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
     root->addWidget(this->plot, 1);
 
     // ── Footer: path controls + exports ───────────────────────────────────────
@@ -237,12 +237,25 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     auto *footerFlow = new FlowLayout(nullptr, 10, 6);
     m_footerMainFlow = footerFlow;
     footerColumn->addLayout(footerFlow);
-    m_footerMore = new QWidget(footer);
+    // The second strip sits in a scroll area: opened in a short pane it takes the room
+    // the pane can spare and scrolls, so none of its controls is pushed out of reach.
+    m_footerMoreScroll = new QScrollArea(footer);
+    m_footerMoreScroll->setObjectName(u"pvDiagramFooterScroll"_s);
+    m_footerMoreScroll->setFrameShape(QFrame::NoFrame);
+    m_footerMoreScroll->setWidgetResizable(true);
+    m_footerMoreScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_footerMoreScroll->setStyleSheet(
+            u"QScrollArea#pvDiagramFooterScroll { background: transparent; border: none; }"_s);
+    m_footerMoreScroll->viewport()->setAutoFillBackground(false);
+    m_footerMore = new QWidget;
+    m_footerMore->setObjectName(u"pvDiagramFooterMore"_s);
+    m_footerMore->setStyleSheet(u"QWidget#pvDiagramFooterMore { background: transparent; }"_s);
+    m_footerMoreScroll->setWidget(m_footerMore);
     auto *moreColumn = new QVBoxLayout(m_footerMore);
     moreColumn->setContentsMargins(0, 0, 0, 0);
     m_footerMoreFlow = new FlowLayout(nullptr, 10, 6);
     moreColumn->addLayout(m_footerMoreFlow);
-    footerColumn->addWidget(m_footerMore);
+    footerColumn->addWidget(m_footerMoreScroll);
     const auto makeGroup = [footer](FlowLayout *flow, std::initializer_list<QWidget *> parts) {
         auto *group = new QWidget(footer);
         auto *row = new QHBoxLayout(group);
@@ -671,7 +684,7 @@ void PvDiagramWidget::resizeEvent(QResizeEvent *event)
 
 void PvDiagramWidget::updateChrome()
 {
-    if (m_inChrome || !m_headerFrame || !m_headerScroll || !m_footer || !m_footerMore)
+    if (m_inChrome || !m_headerFrame || !m_headerScroll || !m_footer || !m_footerMoreScroll)
         return;
     m_inChrome = true;
     const auto done = qScopeGuard([this]() { m_inChrome = false; });
@@ -705,15 +718,34 @@ void PvDiagramWidget::updateChrome()
     if (!trim)
         m_footerOpen = false;
 
-    // Footer.
+    // What a pane can spare to what the user opens, with the diagram keeping a quarter:
+    // all of it to one, half each to two.
+    const int bar = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+    const int spare = h - h / 4 - summaryH - footerReduced - spacing;
+    const int openCount = (m_headerOpen ? 1 : 0) + (m_footerOpen ? 1 : 0);
+    const int share = std::max(40, openCount > 1 ? spare / 2 : spare);
+
+    // Footer: the second strip whole, or (in a short pane) behind "More", or opened and
+    // scrolling in its share.
     const bool moreShown = !trim || m_footerOpen;
-    m_footerMore->setVisible(moreShown);
+    m_footerMoreScroll->setVisible(moreShown);
     m_moreToggle->setVisible(trim);
     m_moreToggle->setText(m_footerOpen ? u"Fewer"_s : u"More\u2026"_s);
-    if (!moreShown)
-        m_footer->setFixedHeight(footerReduced);
-    else
-        m_footer->setFixedHeight(trim ? frame + mainReduced + spacing + moreH : footerFull);
+    int moreShownH = moreH;
+    if (moreShown && trim && moreH > share) {
+        // Scrolling takes a bar's width from the strip, which then needs more.
+        const int needed = m_footerMoreFlow->heightForWidth(std::max(1, inner - bar));
+        m_footerMore->setMinimumHeight(needed);
+        m_footerMoreScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+        moreShownH = share;
+    } else {
+        m_footerMore->setMinimumHeight(moreH);
+        m_footerMoreScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    }
+    m_footerMoreScroll->setFixedHeight(moreShownH);
+    m_footer->setFixedHeight(!moreShown ? footerReduced
+                                        : (trim ? frame + mainReduced + spacing + moreShownH
+                                                : footerFull));
     const int footerH = m_footer->height();
 
     // Header: the groups whole, or the summary; opened in a short pane, the groups take
@@ -730,10 +762,9 @@ void PvDiagramWidget::updateChrome()
         int shown = groupsH;
         int needed = groupsH;
         if (summarise) {
-            const int room = std::max(80, h - summaryH - footerH - h / 4);
+            const int room = trim ? share : std::max(40, h - summaryH - footerH - h / 4);
             if (groupsH > room) {
                 // Scrolling takes a bar's width from the groups, which then need more.
-                const int bar = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
                 needed = groups->heightFor(std::max(1, w - bar));
                 shown = room;
             }

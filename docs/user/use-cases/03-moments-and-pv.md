@@ -87,7 +87,7 @@ then cut a position-velocity diagram along the galaxy's major axis.
     warp or a spiral arm. *New path* starts over. In a small pane (one of four)
     the diagram keeps at least half of it: the path and sampling boxes above it
     shrink to one line (*Details* opens them) and the export, range and region
-    buttons wait behind *More…*.
+    buttons wait behind *More…*, which opens them in a strip that scrolls.
 
 13. Choose the diagram's colour map and, if you want, contours. With its pane
     active, *Inspector ▸ Display* has a *Color map* list. For contours choose

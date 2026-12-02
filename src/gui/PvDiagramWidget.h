@@ -235,6 +235,7 @@ private:
     QToolButton *m_headerToggle  { nullptr };
     QFrame      *m_footer        { nullptr };
     FlowLayout  *m_footerMainFlow { nullptr };  ///< width, smooth, new path, "More"
+    QScrollArea *m_footerMoreScroll { nullptr };   ///< holds the strip below, bounded
     QWidget     *m_footerMore    { nullptr };   ///< save buttons, range, regions
     FlowLayout  *m_footerMoreFlow { nullptr };
     QToolButton *m_moreToggle    { nullptr };
