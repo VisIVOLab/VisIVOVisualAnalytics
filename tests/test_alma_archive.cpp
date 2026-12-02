@@ -314,6 +314,11 @@ void TestAlmaArchive::aFetchedPathBelongsToTheBackendThatFetchedIt()
     QVERIFY(!alma::sameBackend(u"http://127.0.0.1:8765"_s, u"t"_s, u"http://127.0.0.1:8766"_s, u"t"_s));
     QVERIFY(!alma::sameBackend(u"http://127.0.0.1:8765"_s, u"t"_s, u"https://cluster.example"_s, u"t"_s));
     QVERIFY(!alma::sameBackend(u"http://cluster.example"_s, u"a"_s, u"http://cluster.example"_s, u"b"_s));
+    // The path keeps its case: a proxy may route the two to different backends.
+    QVERIFY(alma::sameBackend(u"HTTP://Proxy.example/visivo/"_s, u"t"_s,
+                              u"http://proxy.example/visivo"_s, u"t"_s));
+    QVERIFY(!alma::sameBackend(u"http://proxy.example/BackendA"_s, u"t"_s,
+                               u"http://proxy.example/backenda"_s, u"t"_s));
     // The refusal names the file and the backend that has it.
     const QString text = alma::backendChangedText(u"x.fits"_s, u"http://cluster.example"_s);
     QVERIFY(text.contains(u"x.fits"_s) && text.contains(u"http://cluster.example"_s));

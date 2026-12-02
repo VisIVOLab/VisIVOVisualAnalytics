@@ -391,16 +391,23 @@ inline QString productKindText(const Product &p)
 
 /// Whether two backend settings name the same backend. A fetched product is a
 /// path on the backend that fetched it: opened through another one, the same
-/// path may hold a different file, or none. The address is compared as typed
-/// minus case and trailing slashes; the token tells two users of one address apart.
+/// path may hold a different file, or none. The scheme and host are compared without
+/// case and trailing slashes are ignored, but the path keeps its case: a proxy may route
+/// /BackendA and /backenda to different backends. The token tells two users of one
+/// address apart.
 inline bool sameBackend(const QString &urlA, const QString &tokenA, const QString &urlB,
                         const QString &tokenB)
 {
     const auto normal = [](QString url) {
-        url = url.trimmed().toLower();
+        url = url.trimmed();
         while (url.endsWith(QLatin1Char('/')))
             url.chop(1);
-        return url;
+        const qsizetype scheme = url.indexOf(QLatin1String("://"));
+        const qsizetype hostStart = scheme < 0 ? 0 : scheme + 3;
+        qsizetype pathStart = url.indexOf(QLatin1Char('/'), hostStart);
+        if (pathStart < 0)
+            pathStart = url.size();
+        return url.left(pathStart).toLower() + url.mid(pathStart);
     };
     return normal(urlA) == normal(urlB) && tokenA == tokenB;
 }
