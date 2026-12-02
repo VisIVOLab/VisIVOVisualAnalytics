@@ -44,6 +44,15 @@ public:
         /// The slim bar of a pane too narrow for the full one: no title, note or
         /// caption, three ticks, tighter padding (ColourBarLayout.h).
         bool slim = false;
+        /// The background the bar is drawn on (its strip's); the ink is light on
+        /// a dark one and dark on a light one. Invalid reads as dark.
+        QColor background;
+        /// Rows kept for the title, the note and the threshold caption even when
+        /// this bar has none, so the bars of one strip have the same strip of
+        /// colour, top and bottom, whatever each writes around it (shareRows).
+        bool reserveTitle = false;
+        bool reserveNote = false;
+        bool reserveCaption = false;
     };
 
     explicit VolumeColorbar(QWidget *parent = nullptr);
@@ -94,6 +103,12 @@ public:
     Look look() const { return m_look; }
     /// The width a bar showing `look` takes in a column.
     static int widthFor(const QFontMetrics &fm, const Look &look);
+    /// Makes the bars of one strip share their geometry: each keeps a row where any
+    /// of them has a title, a note or a caption. The colour strips then start and
+    /// end together.
+    static void shareRows(const QVector<Look *> &looks);
+    /// The one ink of the labels, ticks and outline on `background`.
+    static QColor inkFor(const QColor &background);
     /// The bar's font: the one face and size every bar uses, on screen and in a saved
     /// picture. Set outright (not the widget's font(), which the application style
     /// sheet overrides), so a bar looks the same wherever it is drawn (#682).
@@ -112,6 +127,8 @@ protected:
 
 private:
     void reposition();
+    /// Repaints this bar and the others of its strip: their rows follow each other's text.
+    void refresh();
 
     Look m_look;
     int m_rightOffset{ 0 };

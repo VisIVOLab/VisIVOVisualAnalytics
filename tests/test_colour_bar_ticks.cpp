@@ -67,3 +67,25 @@ void TestColourBarTicks::noiseAroundZeroReadsZero()
     QCOMPARE(labels[2], u"0"_s);
     QVERIFY(!labels.join(u' ').contains(u'e'));
 }
+
+void TestColourBarTicks::narrowRangesKeepTheirTicksApart()
+{
+    // A field that hardly varies (a PLUTO pressure over 0.0100003..0.0100053)
+    // read "0.01" on every tick; each tick now reads differently.
+    const auto five = [](double lo, double hi) {
+        QVector<double> v;
+        for (int i = 0; i < 5; ++i)
+            v << lo + (hi - lo) * i / 4.0;
+        return visivo::tickLabels(v);
+    };
+    for (const auto &range : { QPair<double, double>(0.0101, 0.0109),
+                               QPair<double, double>(0.0100003, 0.0100053),
+                               QPair<double, double>(12345.6, 12345.9),
+                               QPair<double, double>(1.0e-8 + 3e-12, 1.0e-8 + 5e-12) }) {
+        const QStringList labels = five(range.first, range.second);
+        QVERIFY2(QSet<QString>(labels.begin(), labels.end()).size() == 5,
+                 qPrintable(labels.join(u' ')));
+    }
+    QCOMPARE(five(0.0101, 0.0109),
+             QStringList({ u"0.0101"_s, u"0.0103"_s, u"0.0105"_s, u"0.0107"_s, u"0.0109"_s }));
+}

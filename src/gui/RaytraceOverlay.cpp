@@ -241,7 +241,9 @@ QImage withBarStrip(const QImage &image, const RaytraceOverlay &overlay, const Q
     painter.setRenderHint(QPainter::TextAntialiasing, true);
     const QFontMetrics scaled(font, painter.device());
     const QSize host(logicalStrip, int(std::lround(image.height() / s)));
-    VolumeColorbar::paint(painter, VolumeColorbar::placement(host, scaled, *look), scaled, *look);
+    VolumeColorbar::Look drawn = *look;
+    drawn.background = background;
+    VolumeColorbar::paint(painter, VolumeColorbar::placement(host, scaled, drawn), scaled, drawn);
     return out;
 }
 

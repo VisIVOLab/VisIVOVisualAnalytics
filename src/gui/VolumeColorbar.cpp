@@ -30,6 +30,32 @@ VolumeColorbar::VolumeColorbar(QWidget *parent)
     setFont(barFont());   // for a style sheet that leaves it alone; drawing uses barFont() itself
 }
 
+void VolumeColorbar::shareRows(const QVector<Look *> &looks)
+{
+    bool title = false, note = false, caption = false;
+    for (const Look *l : looks) {
+        if (l->slim)
+            continue;
+        title = title || !l->title.isEmpty();
+        note = note || !l->note.isEmpty();
+        caption = caption || !l->thresholdCaption.isEmpty();
+    }
+    for (Look *l : looks) {
+        l->reserveTitle = title;
+        l->reserveNote = note;
+        l->reserveCaption = caption;
+    }
+}
+
+QColor VolumeColorbar::inkFor(const QColor &background)
+{
+    if (!background.isValid())
+        return QColor(235, 235, 235);
+    const double luma = 0.299 * background.redF() + 0.587 * background.greenF()
+            + 0.114 * background.blueF();
+    return luma > 0.55 ? QColor(32, 32, 32) : QColor(235, 235, 235);
+}
+
 QFont VolumeColorbar::barFont()
 {
     // The application's own face (Lato, bundled) at the size its style sheet gives
@@ -66,13 +92,13 @@ void VolumeColorbar::setLook(const Look &look)
     m_look = look;
     m_look.slim = slim;
     reposition();   // the width follows the longest label
-    update();
+    refresh();
 }
 
 void VolumeColorbar::setColours(const QVector<QColor> &colours)
 {
     m_look.colours = colours;
-    update();
+    refresh();
 }
 
 void VolumeColorbar::setFromScale(const std::function<double(double)> &valueAt,
@@ -97,7 +123,7 @@ void VolumeColorbar::setTicks(const QVector<QPair<double, QString>> &ticks)
         return;
     m_look.ticks = ticks;
     reposition();   // the width follows the longest label
-    update();
+    refresh();
 }
 
 void VolumeColorbar::setTitle(const QString &title)
@@ -106,7 +132,7 @@ void VolumeColorbar::setTitle(const QString &title)
         return;
     m_look.title = title;
     reposition();
-    update();
+    refresh();
 }
 
 void VolumeColorbar::setNote(const QString &note)
@@ -115,7 +141,7 @@ void VolumeColorbar::setNote(const QString &note)
         return;
     m_look.note = note;
     reposition();
-    update();
+    refresh();
 }
 
 void VolumeColorbar::setThreshold(std::optional<double> position, const QString &caption)
@@ -126,7 +152,7 @@ void VolumeColorbar::setThreshold(std::optional<double> position, const QString 
     m_look.thresholdCaption = shown;
     if (resize)
         reposition();
-    update();
+    refresh();
 }
 
 bool VolumeColorbar::eventFilter(QObject *obj, QEvent *event)
@@ -177,7 +203,7 @@ void VolumeColorbar::setSlim(bool slim)
         return;
     m_look.slim = slim;
     reposition();
-    update();
+    refresh();
 }
 
 void VolumeColorbar::setCramped(bool cramped)
@@ -185,7 +211,7 @@ void VolumeColorbar::setCramped(bool cramped)
     if (cramped == m_cramped)
         return;
     m_cramped = cramped;
-    update();
+    refresh();
 }
 
 void VolumeColorbar::setVerticalSpan(std::optional<QPair<int, int>> topAndHeight)
@@ -194,6 +220,15 @@ void VolumeColorbar::setVerticalSpan(std::optional<QPair<int, int>> topAndHeight
         return;
     m_span = topAndHeight;
     reposition();
+}
+
+void VolumeColorbar::refresh()
+{
+    update();
+    if (const QWidget *host = parentWidget())
+        for (QObject *child : host->children())
+            if (auto *bar = qobject_cast<VolumeColorbar *>(child); bar && bar != this)
+                bar->update();
 }
 
 void VolumeColorbar::reposition()
@@ -219,7 +254,22 @@ void VolumeColorbar::paintEvent(QPaintEvent *)
         return;
     QPainter painter(this);
     painter.setFont(barFont());
-    paint(painter, rect(), QFontMetrics(barFont(), painter.device()), m_look);
+    // Written on the strip it stands in: its ink follows that background, and
+    // its rows match those of the other bars standing beside it.
+    Look look = m_look;
+    if (const auto *column = qobject_cast<ColourBarColumn *>(parentWidget()))
+        look.background = column->background();
+    QVector<Look> siblings;
+    if (const QWidget *host = parentWidget())
+        for (QObject *child : host->children())
+            if (const auto *bar = qobject_cast<VolumeColorbar *>(child); bar && bar != this
+                && !bar->isHidden() && !bar->m_cramped && !bar->m_look.colours.isEmpty())
+                siblings << bar->m_look;
+    QVector<Look *> all{ &look };
+    for (Look &l : siblings)
+        all << &l;
+    shareRows(all);
+    paint(painter, rect(), QFontMetrics(barFont(), painter.device()), look);
 }
 
 void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetrics &fm,
@@ -231,28 +281,20 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     painter.translate(rect.topLeft());
     const int height = rect.height();
     painter.setRenderHint(QPainter::Antialiasing);
-    // No box behind the bar: the image and cube viewers' colour bars (VTK's
-    // scalar bar) are drawn straight on the view, and this one matches them
-    // (issue #159). Instead every light stroke (labels, ticks, outline) has a
-    // dark halo under it, so the bar reads on a white background as well as
-    // on the usual dark one: a still saved on white keeps its scale.
-    const QColor textColour(235, 235, 235);
-    const QColor halo(0, 0, 0, 190);
-    const auto label = [&painter, textColour, halo](int x, int y, const QString &text) {
-        painter.setPen(halo);
-        for (int dx = -1; dx <= 1; ++dx)
-            for (int dy = -1; dy <= 1; ++dy)
-                if (dx != 0 || dy != 0)
-                    painter.drawText(x + dx, y + dy, text);
+    // The bar stands on the plain background of its strip, never over the data,
+    // so it needs no box, no halo and no bevel: the labels, ticks and outline
+    // are one plain ink, light on a dark view and dark on a light one. Every
+    // viewer's bar, on screen and in a saved picture, is drawn by this code
+    // and so reads the same (#682).
+    const QColor textColour = inkFor(look.background);
+    QColor outline = textColour;
+    outline.setAlpha(160);
+    const auto label = [&painter, textColour](int x, int y, const QString &text) {
         painter.setPen(textColour);
         painter.drawText(x, y, text);
     };
-    // A light line on a wider dark one.
-    const auto haloLine = [&painter, halo](const QPointF &a, const QPointF &b, const QColor &c,
-                                           double width) {
-        painter.setPen(QPen(halo, width + 2.0, Qt::SolidLine, Qt::RoundCap));
-        painter.drawLine(a, b);
-        painter.setPen(QPen(c, width, Qt::SolidLine, Qt::RoundCap));
+    const auto line = [&painter](const QPointF &a, const QPointF &b, const QColor &c, double width) {
+        painter.setPen(QPen(c, width, Qt::SolidLine, Qt::FlatCap));
         painter.drawLine(a, b);
     };
 
@@ -262,9 +304,11 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     const QString title = slim ? QString() : look.title;
     const QString note = slim ? QString() : look.note;
     const QString caption = slim ? QString() : look.thresholdCaption;
-    const int titleHeight = (title.isEmpty() ? 0 : fm.height() + 4)
-            + (note.isEmpty() ? 0 : fm.height() + 2);
-    const int captionHeight = caption.isEmpty() ? 0 : fm.height() + 4;
+    const bool titleRow = !slim && (!title.isEmpty() || look.reserveTitle);
+    const bool noteRow = !slim && (!note.isEmpty() || look.reserveNote);
+    const bool captionRow = !slim && (!caption.isEmpty() || look.reserveCaption);
+    const int titleHeight = (titleRow ? fm.height() + 4 : 0) + (noteRow ? fm.height() + 2 : 0);
+    const int captionHeight = captionRow ? fm.height() + 4 : 0;
     const int top = kPad + titleHeight + fm.ascent() / 2;
     const int bottom = height - kPad - captionHeight - fm.ascent() / 2;
     const int span = std::max(1, bottom - top);
@@ -281,15 +325,14 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
             c = QColor(c.red() / 4, c.green() / 4, c.blue() / 4);
         painter.fillRect(kPad, y, kSwatchWidth, 1, c);
     }
-    painter.setPen(QPen(halo, 3.0));
-    painter.drawRect(kPad, top, kSwatchWidth, span);
-    painter.setPen(QColor(255, 255, 255, 160));
+    painter.setPen(QPen(outline, 1.0));
+    painter.setBrush(Qt::NoBrush);
     painter.drawRect(kPad, top, kSwatchWidth, span);
 
     if (!title.isEmpty())
         label(kPad, kPad + fm.ascent(), title);
     if (!note.isEmpty())
-        label(kPad, kPad + fm.ascent() + (title.isEmpty() ? 0 : fm.height() + 2), note);
+        label(kPad, kPad + fm.ascent() + (titleRow ? fm.height() + 2 : 0), note);
     if (!caption.isEmpty())
         label(kPad, height - kPad - fm.descent(), caption);
     const int tickX = kPad + kSwatchWidth;
@@ -302,21 +345,20 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     for (const int i : shown) {
         const auto &[position, text] = look.ticks[i];
         const int y = yAt(position);
-        haloLine(QPointF(tickX, y), QPointF(tickX + kTickLength, y), textColour, 1.0);
+        line(QPointF(tickX, y), QPointF(tickX + kTickLength, y), textColour, 1.0);
         label(tickX + kTickLength + 4, y + fm.ascent() / 2 - 1, text);
     }
 
     if (look.threshold) {
         // The threshold across the bar, with a notch on its left.
         const int y = yAt(*look.threshold);
-        haloLine(QPointF(kPad - 3, y), QPointF(kPad + kSwatchWidth + 1, y), QColor(255, 255, 255),
-                 1.5);
+        line(QPointF(kPad - 3, y), QPointF(kPad + kSwatchWidth + 1, y), textColour, 1.5);
         QPainterPath notch;
         notch.moveTo(kPad - 3, y - 3);
         notch.lineTo(kPad, y);
         notch.lineTo(kPad - 3, y + 3);
         notch.closeSubpath();
-        painter.fillPath(notch, QColor(255, 255, 255));
+        painter.fillPath(notch, textColour);
     }
     painter.restore();
 }

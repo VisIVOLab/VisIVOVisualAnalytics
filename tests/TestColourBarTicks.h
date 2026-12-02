@@ -15,4 +15,5 @@ private slots:
     void farApartValuesTakeExponents();
     void comparableRangesShareANotation();
     void noiseAroundZeroReadsZero();
+    void narrowRangesKeepTheirTicksApart();
 };

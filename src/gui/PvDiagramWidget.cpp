@@ -8,7 +8,6 @@
 #include "qcustomplot.h"
 #include "theme/VisivoTheme.h"
 
-#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -142,6 +141,12 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     auto *rangeLayout = new QHBoxLayout;
     rangeLayout->setSpacing(8);
     footerColumn->addLayout(rangeLayout);
+    // The buttons that act on the path and the picture have a row of their own: in
+    // a pane of ordinary width they did not fit beside the controls above and
+    // were squeezed until their labels were cut ("as Fl", "as Pl").
+    auto *actionLayout = new QHBoxLayout;
+    actionLayout->setSpacing(8);
+    footerColumn->addLayout(actionLayout);
 
     auto *widthLabel = new QLabel(u"Width"_s, footer);
     widthLabel->setStyleSheet(u"color: %1; font-size: 11px; background: transparent;"_s.arg(tKey()));
@@ -171,15 +176,11 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     footerLayout->addWidget(btnNew);
     footerLayout->addStretch(1);
 
-    auto *buttonBox = new QDialogButtonBox(footer);
     auto *btnFits = new QPushButton(u"Save as FITS\u2026"_s);
     btnFits->setToolTip(u"Save the PV diagram as a 2-D FITS image with WCS (offset × spectral axis) "
                         u"in the Workspace Exports"_s);
     auto *btnSave = new QPushButton(u"Save as PNG\u2026"_s);
     btnSave->setToolTip(u"Save the PV diagram as a PNG image"_s);
-    buttonBox->addButton(btnFits, QDialogButtonBox::ActionRole);
-    buttonBox->addButton(btnSave, QDialogButtonBox::ActionRole);
-    footerLayout->addWidget(buttonBox);
 
     // ── Second row: the part of the band the cut covers, and the path as a region.
     auto *rangeLabel = new QLabel(u"Range"_s, footer);
@@ -215,8 +216,14 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     rangeLayout->addWidget(m_rangeTo);
     rangeLayout->addWidget(btnWhole);
     rangeLayout->addStretch(1);
-    rangeLayout->addWidget(btnFromRegion);
-    rangeLayout->addWidget(btnRegion);
+    actionLayout->addStretch(1);
+    actionLayout->addWidget(btnFromRegion);
+    actionLayout->addWidget(btnRegion);
+    actionLayout->addWidget(btnFits);
+    actionLayout->addWidget(btnSave);
+    // Never narrower than the label they carry.
+    for (QPushButton *button : { btnNew, btnWhole, btnFromRegion, btnRegion, btnFits, btnSave })
+        button->setMinimumWidth(button->sizeHint().width());
 
     root->addWidget(footer);
     QObject::connect(btnWhole, &QPushButton::clicked, this, [this]() {

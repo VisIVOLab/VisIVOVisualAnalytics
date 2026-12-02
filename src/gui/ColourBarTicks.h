@@ -30,6 +30,9 @@ namespace visivo {
 /// crosses it reads 0.
 inline QStringList tickLabels(const QVector<double> &raw)
 {
+    // Ticks closer than this many digits tell apart stay as they were: they are
+    // a hair apart, and a bar over such a range is not worth reading.
+    constexpr int kMostDigits = 7;
     QVector<double> values = raw;
     double largest = 0.0, step = std::numeric_limits<double>::infinity();
     bool negative = false, positive = false;
@@ -42,6 +45,14 @@ inline QStringList tickLabels(const QVector<double> &raw)
         for (double &v : values)
             if (std::abs(v) < largest * 1e-6)
                 v = 0.0;
+    // Whether two neighbouring ticks that differ read alike in `format` with `d` digits.
+    const auto alike = [&values](char format, int d) {
+        for (int i = 1; i < values.size(); ++i)
+            if (values[i] != values[i - 1]
+                && QString::number(values[i], format, d) == QString::number(values[i - 1], format, d))
+                return true;
+        return false;
+    };
     QStringList labels;
     bool exponent = false;
     double smallest = std::numeric_limits<double>::infinity();
@@ -53,8 +64,28 @@ inline QStringList tickLabels(const QVector<double> &raw)
         if (i > 0 && values[i] != values[i - 1])
             step = std::min(step, std::abs(values[i] - values[i - 1]));
     }
-    if (!exponent)
-        return labels;
+    if (!exponent) {
+        // A range so narrow that three digits write every tick alike (0.0100003 to
+        // 0.0100053 reads 0.01 five times): the digits the spacing needs for each
+        // tick to read differently, in the one notation of the lot.
+        int digits = 3;
+        while (digits < kMostDigits && alike('g', digits))
+            ++digits;
+        if (digits == 3 || alike('g', digits))
+            return labels;
+        QStringList narrow;
+        bool anyExponent = false;
+        for (const double v : values) {
+            narrow << QString::number(v, 'g', digits);
+            anyExponent = anyExponent || narrow.back().contains(u'e');
+        }
+        if (anyExponent) {
+            narrow.clear();
+            for (const double v : values)
+                narrow << QString::number(v, 'e', digits - 1);
+        }
+        return narrow;
+    }
     if (largest >= 1e-3 && largest < 1e3 && smallest >= largest * 1e-3) {
         // Written out, each value with the decimals its own three digits need.
         QStringList fixed;
@@ -93,9 +124,15 @@ inline QStringList tickLabels(const QVector<double> &raw)
         if (readable)
             return fixed;
     }
+    // Exponents, with the digits the spacing needs when two ticks would read alike.
+    int places = 2;
+    while (places < kMostDigits - 1 && alike('e', places))
+        ++places;
+    if (alike('e', places))
+        places = 2;   // a hair apart: not worth reading
     labels.clear();
     for (const double v : values)
-        labels << QString::number(v, 'e', 2);
+        labels << QString::number(v, 'e', places);
     return labels;
 }
 

@@ -1,0 +1,397 @@
+// The one colour bar of every viewer, drawn on screen and in a saved picture
+// (issue #682): its look does not depend on which view it stands in. Built
+// offscreen; needs QtWidgets, QtPrintSupport (QCustomPlot) and VTK (the 3-D
+// views' export, RenderExport.cpp), so it is a process of its own.
+
+#include "ColourBarColumn.h"
+#include "PlotColourBar.h"
+#include "VolumeColorbar.h"
+#include "qcustomplot/qcustomplot.h"
+#include "vtk/RenderExport.h"
+
+#include <QApplication>
+#include <QFontInfo>
+#include <QImage>
+#include <QTemporaryDir>
+#include <QVBoxLayout>
+#include <QtTest>
+
+#include <algorithm>
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+
+VolumeColorbar::Look makeLook(const QString &title, const QString &note, const QString &caption,
+                              std::optional<double> threshold)
+{
+    VolumeColorbar::Look look;
+    for (int i = 0; i < 256; ++i)
+        look.colours << QColor(i, 40, 255 - i);
+    for (int i = 0; i <= 4; ++i)
+        look.ticks << qMakePair(i / 4.0, QString::number(i * 0.25));
+    look.title = title;
+    look.note = note;
+    look.thresholdCaption = caption;
+    look.threshold = threshold;
+    return look;
+}
+
+int luma(QRgb c)
+{
+    return (299 * qRed(c) + 587 * qGreen(c) + 114 * qBlue(c)) / 1000;
+}
+
+/// The first and last row of `image` in column `x` that carry the colour map (not the
+/// grey ink of text and outline): the bar's strip of colour.
+QPair<int, int> swatchRows(const QImage &image, int x)
+{
+    int first = -1, last = -1;
+    for (int y = 0; y < image.height(); ++y) {
+        const QColor c = image.pixelColor(x, y);
+        // Not grey (the ink) and not the strip's near-black: the colour map, dimmed or not.
+        const int spread = std::max({ c.red(), c.green(), c.blue() })
+                - std::min({ c.red(), c.green(), c.blue() });
+        if (spread > 8) {
+            if (first < 0)
+                first = y;
+            last = y;
+        }
+    }
+    return { first, last };
+}
+
+/// The left-most inked column of `image`, from `from` on.
+int firstInkedColumn(const QImage &image, int from, const QColor &background)
+{
+    for (int x = from; x < image.width(); ++x)
+        for (int y = 0; y < image.height(); ++y)
+            if (image.pixelColor(x, y) != background)
+                return x;
+    return -1;
+}
+
+QCPColorMap *demoMap(QCustomPlot *plot, const QCPRange &range)
+{
+    auto *map = new QCPColorMap(plot->xAxis, plot->yAxis);
+    map->data()->setSize(4, 4);
+    map->data()->setRange(QCPRange(0, 3), QCPRange(0, 3));
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            map->data()->setCell(i, j, i + j);
+    map->setDataRange(range);
+    map->setGradient(QCPColorGradient::gpJet);
+    plot->rescaleAxes();
+    return map;
+}
+
+} // namespace
+
+class TestColourBarLook : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void barsOfAStripShareTheirGeometry();
+    void aNoteAddedLaterRealignsTheStrip();
+    void everyViewDrawsTheSameBar();
+    void noHaloOnAnyBackground();
+    void aSavedPlotCarriesTheBarBesideTheData();
+    void a3dExportKeepsTheBarOutsideTheData();
+    void theBarFontIsTheScreensAndNotMonospace();
+};
+
+void TestColourBarLook::barsOfAStripShareTheirGeometry()
+{
+    // One bar names a note and a threshold, the other only a title: their strips of
+    // colour still start and end together (two fields of a slice, #682).
+    ColourBarColumn::Snapshot snapshot;
+    snapshot.background = QColor(0, 0, 4);
+    snapshot.span = QPair<int, int>(20, 300);
+    const VolumeColorbar::Look rich = makeLook(u"rho"_s, u"smoothed"_s, u"threshold 0.1"_s, 0.4);
+    const VolumeColorbar::Look plain = makeLook(u"prs"_s, QString(), QString(), std::nullopt);
+    snapshot.bars << qMakePair(rich, 0);
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    const int offset = VolumeColorbar::widthFor(fm, rich) + visivo::colourbar::kBarGap;
+    snapshot.bars << qMakePair(plain, offset);
+    const int stripWidth = visivo::colourbar::columnWidth(
+            { VolumeColorbar::widthFor(fm, rich), VolumeColorbar::widthFor(fm, plain) });
+
+    QImage image(QSize(stripWidth, 360), QImage::Format_ARGB32_Premultiplied);
+    image.fill(snapshot.background);
+    {
+        QPainter painter(&image);
+        ColourBarColumn::paint(painter, image.size(), snapshot);
+    }
+    // The swatch's middle column, per bar.
+    const int mid = visivo::colourbar::kPad + visivo::colourbar::kSwatchWidth / 2;
+    const auto rowsOf = [&](const VolumeColorbar::Look &look, int rightOffset) {
+        const QRect r = VolumeColorbar::placement(image.size(), fm, look, rightOffset, snapshot.span);
+        return swatchRows(image, r.left() + mid);
+    };
+    const QPair<int, int> a = rowsOf(rich, 0);
+    const QPair<int, int> b = rowsOf(plain, offset);
+    QVERIFY(a.first >= 0 && b.first >= 0);
+    QCOMPARE(a.first, b.first);
+    QCOMPARE(a.second, b.second);
+
+    // The same on screen: bars standing in a column.
+    ColourBarColumn column;
+    column.setBackground(snapshot.background);
+    auto *barA = new VolumeColorbar(&column);
+    auto *barB = new VolumeColorbar(&column);
+    barA->attachTo(&column);
+    barB->attachTo(&column);
+    barA->setLook(rich);
+    barB->setLook(plain);
+    ColourBarColumn::setSpanOnAll(&column, snapshot.span);
+    barA->setRightOffset(0);
+    barB->setRightOffset(offset);
+    barA->show();
+    barB->show();
+    column.resize(stripWidth, 360);
+    QCOMPARE(barA->height(), barB->height());
+    QCOMPARE(barA->y(), barB->y());
+    const QImage screen =
+            column.grab().toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const auto onScreen = [&](const VolumeColorbar *bar) {
+        return swatchRows(screen, bar->x() + mid);
+    };
+    QVERIFY(onScreen(barA).first >= 0);
+    QCOMPARE(onScreen(barA).first, onScreen(barB).first);
+    QCOMPARE(onScreen(barA).second, onScreen(barB).second);
+}
+
+void TestColourBarLook::aNoteAddedLaterRealignsTheStrip()
+{
+    // A bar given a note after the strip was drawn: its neighbour is repainted, so
+    // the strips of colour still end together.
+    ColourBarColumn column;
+    column.setBackground(QColor(0, 0, 4));
+    auto *barA = new VolumeColorbar(&column);
+    auto *barB = new VolumeColorbar(&column);
+    barA->attachTo(&column);
+    barB->attachTo(&column);
+    barA->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    barB->setLook(makeLook(u"prs"_s, QString(), QString(), std::nullopt));
+    ColourBarColumn::setSpanOnAll(&column, QPair<int, int>(20, 300));
+    barA->setRightOffset(0);
+    barB->setRightOffset(barA->width() + visivo::colourbar::kBarGap);
+    barA->show();
+    barB->show();
+    column.resize(column.reservedWidth(), 360);
+    const int mid = visivo::colourbar::kPad + visivo::colourbar::kSwatchWidth / 2;
+    const auto rowsOf = [&](const VolumeColorbar *bar) {
+        const QImage screen =
+                column.grab().toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        return swatchRows(screen, bar->x() + mid);
+    };
+    const QPair<int, int> before = rowsOf(barB);
+    VolumeColorbar::Look noted = barA->look();
+    noted.note = u"smoothed"_s;
+    barA->setLook(noted);
+    QCOMPARE(rowsOf(barA), rowsOf(barB));
+    QVERIFY2(rowsOf(barB).first > before.first,
+             qPrintable(u"%1 -> %2"_s.arg(before.first).arg(rowsOf(barB).first)));   // the neighbour moved with it
+}
+
+void TestColourBarLook::everyViewDrawsTheSameBar()
+{
+    // The PV diagram's bar (PlotColourBar) and any other view's (a VolumeColorbar in
+    // a ColourBarColumn) take the one path: same look, same pixels.
+    QWidget host;
+    auto *layout = new QVBoxLayout(&host);
+    auto *plot = new QCustomPlot(&host);
+    layout->addWidget(plot);
+    QCPColorMap *map = demoMap(plot, QCPRange(0.0101, 0.0109));
+    auto *pv = new PlotColourBar(plot);
+    pv->follow(map);
+    pv->setTitle(u"Jy/beam"_s);
+    pv->setBackground(Qt::white);
+    host.resize(500, 400);
+    host.show();
+    QApplication::processEvents();
+
+    const VolumeColorbar::Look pvLook = pv->bar()->look();
+    QVERIFY(!pvLook.colours.isEmpty());
+    QVERIFY(!pvLook.slim);
+    // Distinct ticks on a narrow range.
+    QStringList texts;
+    for (const auto &t : pvLook.ticks)
+        texts << t.second;
+    QCOMPARE(QSet<QString>(texts.begin(), texts.end()).size(), texts.size());
+
+    // The same look in a plain column, on the same ground.
+    ColourBarColumn plain;
+    plain.setBackground(Qt::white);
+    auto *other = new VolumeColorbar(&plain);
+    other->attachTo(&plain);
+    other->setLook(pvLook);
+    other->show();
+    plain.resize(plain.reservedWidth(), 300);
+    const QImage a =
+            plain.grab().toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+
+    QImage b(a.size(), QImage::Format_ARGB32_Premultiplied);
+    b.fill(Qt::white);
+    {
+        QPainter painter(&b);
+        ColourBarColumn::paint(painter, a.size(), plain.snapshot());
+    }
+    QCOMPARE(a, b);
+    // Dark ink on the white strip, light on a dark one.
+    QCOMPARE(VolumeColorbar::inkFor(Qt::white), QColor(32, 32, 32));
+    QCOMPARE(VolumeColorbar::inkFor(QColor(0, 0, 4)), QColor(235, 235, 235));
+}
+
+void TestColourBarLook::noHaloOnAnyBackground()
+{
+    // The bar is on a plain strip, never over the data: no dark halo round light
+    // text and no bevelled frame, on a dark view or a white one.
+    for (const QColor &background : { QColor(16, 16, 16), QColor(Qt::white) }) {
+        ColourBarColumn::Snapshot snapshot;
+        snapshot.background = background;
+        VolumeColorbar::Look look = makeLook(u"Jy/beam"_s, QString(), QString(), std::nullopt);
+        look.colours = QVector<QColor>(256, background);   // no colour of its own to confuse
+        snapshot.bars << qMakePair(look, 0);
+        const QFontMetrics fm(VolumeColorbar::barFont());
+        QImage image(QSize(VolumeColorbar::widthFor(fm, look) + 30, 200),
+                     QImage::Format_ARGB32_Premultiplied);
+        image.fill(background);
+        {
+            QPainter painter(&image);
+            ColourBarColumn::paint(painter, image.size(), snapshot);
+        }
+        const int base = luma(background.rgb());
+        const bool dark = base < 128;
+        int extreme = base;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) {
+                const int l = luma(image.pixel(x, y));
+                // The ink goes one way from the background (lighter on dark, darker
+                // on white); a halo would go the other way too.
+                if (dark)
+                    QVERIFY2(l >= base, "a pixel darker than the dark background (halo)");
+                else
+                    QVERIFY2(l <= base, "a pixel lighter than the white background (halo)");
+                extreme = dark ? std::max(extreme, l) : std::min(extreme, l);
+            }
+        QVERIFY2(std::abs(extreme - base) > 100, "the ink does not stand out of its background");
+    }
+}
+
+void TestColourBarLook::aSavedPlotCarriesTheBarBesideTheData()
+{
+    QWidget host;
+    auto *layout = new QVBoxLayout(&host);
+    auto *plot = new QCustomPlot(&host);
+    layout->addWidget(plot);
+    QCPColorMap *map = demoMap(plot, QCPRange(0, 6));
+    auto *pv = new PlotColourBar(plot);
+    pv->follow(map);
+    pv->setTitle(u"Jy/beam"_s);
+    pv->setBackground(Qt::white);
+    plot->setBackground(Qt::white);
+    host.resize(600, 400);
+    host.show();
+    QApplication::processEvents();
+    plot->replot();
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(u"pv.png"_s);
+    const int w = 400, h = 300;
+    QVERIFY(pv->savePng(path, w, h, 1.0, -1, 0));
+    const QImage saved(path);
+    const int strip = pv->column()->reservedWidth();
+    QVERIFY(strip > 0);
+    QCOMPARE(saved.width(), w + strip);
+    QCOMPARE(saved.height(), h);
+    // The strip holds the bar, none of it over the data.
+    const int firstInk = firstInkedColumn(saved, w, QColor(Qt::white));
+    QVERIFY2(firstInk >= w, "no bar in the strip");
+    QVERIFY(firstInk < w + strip);
+    // The swatch is there: a saturated colour in the strip.
+    bool coloured = false;
+    for (int x = w; x < saved.width() && !coloured; ++x)
+        for (int y = 0; y < h; ++y)
+            if (saved.pixelColor(x, y).saturation() > 200) {
+                coloured = true;
+                break;
+            }
+    QVERIFY(coloured);
+}
+
+void TestColourBarLook::a3dExportKeepsTheBarOutsideTheData()
+{
+    // The 3-D views' Save View As: the picture is untouched, the bar is in a strip
+    // added to its right.
+    QImage scene(QSize(200, 150), QImage::Format_RGB32);
+    scene.fill(QColor(20, 60, 120));
+    ColourBarColumn::Snapshot snapshot;
+    snapshot.background = QColor(0, 0, 4);
+    snapshot.bars << qMakePair(makeLook(u"rho"_s, QString(), QString(), std::nullopt), 0);
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    const int stripWidth =
+            visivo::colourbar::columnWidth({ VolumeColorbar::widthFor(fm, snapshot.bars[0].first) });
+    snapshot.width = stripWidth;
+
+    visivo::renderexport::Annotations notes;
+    notes.logicalSize = scene.size();
+    notes.deviceSize = scene.size();
+    notes.columnWidth = stripWidth;
+    notes.columnBackground = snapshot.background;
+    notes.colourbar = [snapshot](QPainter &painter, const QSize &size) {
+        ColourBarColumn::paint(painter, size, snapshot);
+    };
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(u"view.png"_s);
+    QString error;
+    QVERIFY2(visivo::renderexport::writePicture(path, visivo::renderexport::Format::Png, scene,
+                                                notes, &error),
+             qPrintable(error));
+    const QImage out = QImage(path).convertToFormat(QImage::Format_RGB32);
+    QCOMPARE(out.width(), scene.width() + stripWidth);
+    // Every pixel of the picture is as rendered: nothing drawn over the data.
+    QCOMPARE(out.copy(0, 0, scene.width(), scene.height()), scene);
+    // The bar is in the strip, light ink on the dark ground.
+    QVERIFY(firstInkedColumn(out, scene.width(), snapshot.background) >= scene.width());
+    bool light = false;
+    for (int x = scene.width(); x < out.width() && !light; ++x)
+        for (int y = 0; y < out.height(); ++y)
+            if (luma(out.pixel(x, y)) > 200) {
+                light = true;
+                break;
+            }
+    QVERIFY(light);
+}
+
+void TestColourBarLook::theBarFontIsTheScreensAndNotMonospace()
+{
+    const QFont font = VolumeColorbar::barFont();
+    QCOMPARE(font.family(), u"Lato"_s);
+    QCOMPARE(font.styleHint(), QFont::SansSerif);
+    QVERIFY(!QFontInfo(font).fixedPitch());
+    // The saved picture draws in the screen's own font: the strip painted for a
+    // file is, pixel for pixel, the strip a column draws on screen.
+    ColourBarColumn column;
+    column.setBackground(QColor(0, 0, 4));
+    auto *bar = new VolumeColorbar(&column);
+    bar->attachTo(&column);
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    bar->show();
+    column.resize(column.reservedWidth(), 300);
+    const QImage screen =
+            column.grab().toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    QImage file(screen.size(), QImage::Format_ARGB32_Premultiplied);
+    file.fill(QColor(0, 0, 4));
+    {
+        QPainter painter(&file);
+        ColourBarColumn::paint(painter, file.size(), column.snapshot());
+    }
+    QCOMPARE(file, screen);
+}
+
+QTEST_MAIN(TestColourBarLook)
+#include "test_colour_bar_look.moc"

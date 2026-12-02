@@ -238,10 +238,13 @@ values and a title with the unit, in a column beside the data and never over
 it: the cube's 3-D view (local, remote and ray-traced), its 2-D slice and
 moment map, the panes, the image viewer, the particle and point viewers, the
 volume and velocity-field viewers and the map windows. Several bars stand side
-by side. The PV diagram and the channel maps keep theirs in the plot's own cell,
-in the same type and width. *Save View As*, the PDF and SVG forms and the movie
-frames add the same strip beside the picture, so a saved image reads like the
-screen.
+by side. The PV diagram and the channel maps keep theirs in a strip beside the
+plot, in the same type and width. The labels are plain text, light on a dark
+view and dark on a white one, with no outline or frame; the bars of one strip
+start and end together; a range so narrow that three digits would write every
+label alike gets the digits it needs. *Save View As*, the PDF and SVG forms and
+the movie frames add the same strip beside the picture, in the same font, so a
+saved image reads like the screen.
 
 ### Colour maps
 

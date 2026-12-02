@@ -613,3 +613,36 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg AND TAR
     set_tests_properties(VisIVOLutPanel PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
+
+# ── One colour bar for every viewer (issue #682) ─────────────────────────────
+# The bar drawn on screen and in a saved picture: same look in the PV plot and
+# in a column, equal geometry across a strip, no halo, in a strip beside the data
+# in a 2-D plot's PNG and in the 3-D views' export, in the screen's font. Needs
+# QtWidgets, QtPrintSupport (QCustomPlot) and VTK (RenderExport.cpp links it), so
+# it is a process of its own and only built where they are found.
+if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
+    AND TARGET VTK::RenderingOpenGL2)
+    add_executable(VisIVOColourBarLookTest
+        test_colour_bar_look.cpp
+        ${VISIVO_ROOT}/src/gui/VolumeColorbar.cpp
+        ${VISIVO_ROOT}/src/gui/ColourBarColumn.cpp
+        ${VISIVO_ROOT}/src/gui/PlotColourBar.cpp
+        ${VISIVO_ROOT}/src/vtk/RenderExport.cpp
+        ${VISIVO_ROOT}/src/qcustomplot/qcustomplot.cpp
+    )
+    set_target_properties(VisIVOColourBarLookTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOColourBarLookTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/qcustomplot
+    )
+    target_link_libraries(VisIVOColourBarLookTest PRIVATE
+        Qt::Widgets Qt::PrintSupport Qt::Svg Qt::Test
+        VTK::CommonCore VTK::FiltersSources VTK::InteractionWidgets
+        VTK::RenderingAnnotation VTK::RenderingCore VTK::RenderingOpenGL2)
+    vtk_module_autoinit(TARGETS VisIVOColourBarLookTest
+        MODULES VTK::RenderingOpenGL2 VTK::InteractionWidgets VTK::RenderingAnnotation)
+    add_test(NAME VisIVOColourBarLook COMMAND VisIVOColourBarLookTest)
+    set_tests_properties(VisIVOColourBarLook PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
