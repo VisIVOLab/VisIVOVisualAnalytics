@@ -30,6 +30,8 @@
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QHeaderView>
+#include <QImage>
+#include <QPainter>
 #include <QLabel>
 #include <QLineEdit>
 #include <QScrollArea>
@@ -53,6 +55,11 @@ namespace {
 // tab, the page's 4 px margins and the scroll bar.
 constexpr int kBlockWidth = 264;
 constexpr int kPageMargin = 4;
+// What a results cell spends round its text: the table's item padding (4 px a side,
+// 3 px above and below) and a text margin on each side of the text.
+constexpr int kCellPadX = 8;
+constexpr int kCellPadY = 6;
+constexpr int kCellTextMargins = 2;
 
 class InspectorHost : public QScrollArea
 {
@@ -192,11 +199,60 @@ QStringList clipped(QWidget *block)
                         // undersized row passes).
                         QStyleOptionViewItem opt;
                         opt.initFrom(items);
+                        opt.font = items->font();   // initFrom leaves the application's
                         opt.widget = items;
                         opt.features |= QStyleOptionViewItem::WrapText;
                         opt.textElideMode = Qt::ElideNone;
                         opt.rect = QRect(0, 0, room, items->rowHeight(row));
                         const QSize need = items->itemDelegateForIndex(index)->sizeHint(opt, index);
+                        // Independent of the delegate (its hint was found to differ between
+                        // styles and screens): the text wrapped at the cell's width less the
+                        // padding and the text margins, with a few px of slack, must fit in
+                        // the row, or the view elides the last visible line.
+                        QFont cellFont = items->font();   // what the view paints with
+                        cellFont.setBold(item->font().bold());
+                        const QFontMetrics cellMetrics(cellFont);
+                        const int textRoom = std::max(1, room - kCellPadX - kCellTextMargins);
+                        const int wrapped = cellMetrics
+                                                    .boundingRect(QRect(0, 0, textRoom, 100000),
+                                                                  Qt::TextWordWrap | Qt::AlignLeft,
+                                                                  item->text())
+                                                    .height();
+                        if (wrapped + kCellPadY > items->rowHeight(row))
+                            add(w, QStringLiteral("cell \"%1\" needs %2 px wrapped at %3 px, "
+                                                  "its row is %4 px")
+                                           .arg(item->text()).arg(wrapped + kCellPadY)
+                                           .arg(textRoom).arg(items->rowHeight(row)));
+                        // What is painted, not what is measured: the cell's pixels hold as
+                        // much text ink as the whole text drawn in the same box. A cell cut
+                        // to "1.5052e+06 ± ..." or short of its last line holds less.
+                        const QRect cell = items->visualItemRect(item);
+                        if (!cell.isEmpty() && items->viewport()->rect().contains(cell)) {
+                            const QRect inner = cell.adjusted(2, 2, -2, -2);
+                            QImage shown = items->viewport()->grab(inner).toImage();
+                            QImage whole(shown.size(), QImage::Format_ARGB32);
+                            const QColor ground = QColor::fromRgba(shown.pixel(0, 0));
+                            whole.fill(ground);
+                            QPainter painter(&whole);
+                            painter.setFont(cellFont);
+                            painter.setPen(items->palette().color(QPalette::Text));
+                            painter.drawText(QRect(QPoint(0, 0), shown.size())
+                                                     .adjusted(2, 1, -2, -1),
+                                             Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignVCenter,
+                                             item->text());
+                            painter.end();
+                            const auto ink = [&](const QImage &img) {
+                                int n = 0;
+                                for (int y = 0; y < img.height(); ++y)
+                                    for (int x = 0; x < img.width(); ++x)
+                                        n += qAbs(qGray(img.pixel(x, y)) - qGray(ground.rgba())) > 40;
+                                return n;
+                            };
+                            if (ink(shown) < 0.8 * ink(whole))
+                                add(w, QStringLiteral("cell \"%1\" paints %2 ink pixels, the whole "
+                                                      "text has %3")
+                                               .arg(item->text()).arg(ink(shown)).arg(ink(whole)));
+                        }
                         if (need.height() > items->rowHeight(row))
                             add(w, QStringLiteral("cell \"%1\" is shown in %2 px, the delegate "
                                                   "needs %3 px at %4 px wide")
@@ -229,9 +285,9 @@ lf::MultiFitResult longResult(int count)
         c.type = i % 2 ? QStringLiteral("lorentzian") : QStringLiteral("gaussian");
         c.center = 1.5066e6 + 5.0e4 * i;
         c.centerErr = 1.2e3;
-        if (i == 0) {   // the long one seen in the app: "1.5553e+06 ± 1e+04"
-            c.center = 1.5553e6;
-            c.centerErr = 1.0e4;
+        if (i == 0) {   // the one the app cut to "1.5052e+06 ± ..." (units as its cube has)
+            c.center = 1.5052e6;
+            c.centerErr = 1.3e3;
         }
         if (i == 1) {   // longer still, both with their full digits
             c.center = 1.55534567e6;
@@ -252,7 +308,7 @@ lf::MultiFitResult longResult(int count)
 QString problemsAt(int width, int count, bool withResult, const QString &baseline)
 {
     auto *block = new LineFitSettings;
-    block->setAxisLabels(QStringLiteral("Velocity (m/s)"), QStringLiteral("Flux density (Jy/beam)"));
+    block->setAxisLabels(QString::fromUtf8("Velocity [BARYCENT] (m.s**-1)"), QString::fromUtf8("Intensity (JY/BEAM)"));
     block->setSourceText(QStringLiteral("Spectrum of the pixel at (459, 300), channels 1-109, "
                                         "rest frequency 1.420405752 GHz"));
     InspectorHost host(block, width);
@@ -282,7 +338,24 @@ class TestLineFitLayout : public QObject
     Q_OBJECT
 
 private slots:
-    void initTestCase() { VisivoTheme::applyTo(qApp); }
+    // The app starts in the light theme (ThemeManager); the dark one is checked below.
+    void initTestCase() { VisivoTheme::applyLightTo(qApp); }
+    void cleanupTestCase() { VisivoTheme::applyLightTo(qApp); }
+
+    void blockFitsInTheDarkTheme_data()
+    {
+        QTest::addColumn<int>("width");
+        for (int width : { 264, 296, 328, 392, 520 })
+            QTest::addRow("%d", width) << width;
+    }
+    void blockFitsInTheDarkTheme()
+    {
+        QFETCH(int, width);
+        VisivoTheme::applyDarkTo(qApp);
+        const QString problems = problemsAt(width, 2, true, QStringLiteral("Linear"));
+        VisivoTheme::applyLightTo(qApp);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems));
+    }
 
     void blockFits_data()
     {
@@ -337,6 +410,85 @@ private slots:
         const QString problems = problemsAt(width, lf::kMaxComponents, true,
                                             QStringLiteral("Constant"));
         QApplication::setFont(original);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems));
+    }
+
+    // The Inspector is not as wide when the result arrives as it ends up: the result is
+    // set into a wide column, then the dock is dragged narrow (and wide again). The rows
+    // follow each width; a value that no longer fits on a line grows its row instead of
+    // being cut to "1.5052e+06 ± ...".
+    void resultFollowsTheInspectorWidth_data()
+    {
+        QTest::addColumn<int>("first");
+        QTest::addColumn<int>("second");
+        QTest::newRow("wide-then-narrow") << 560 << 296;
+        QTest::newRow("narrow-then-wide-then-narrow") << 296 << 520;
+        QTest::newRow("same") << 296 << 296;
+        QTest::newRow("tiny-step") << 304 << 296;
+    }
+    void resultFollowsTheInspectorWidth()
+    {
+        QFETCH(int, first);
+        QFETCH(int, second);
+        auto *block = new LineFitSettings;
+        block->setAxisLabels(QString::fromUtf8("Velocity [BARYCENT] (m.s**-1)"),
+                             QString::fromUtf8("Intensity (JY/BEAM)"));
+        InspectorHost host(block, first);
+        host.show();
+        (void)QTest::qWaitForWindowExposed(&host);
+        if (auto *spin = block->findChild<QSpinBox *>())
+            spin->setValue(2);
+        block->setResult(longResult(2));
+        for (int width : { first, second, first, second }) {
+            host.resize(width + 2 * kPageMargin, 3000);
+            QTest::qWait(30);
+            const QString problems = clipped(block).join(QStringLiteral("\n"));
+            QVERIFY2(problems.isEmpty(), qPrintable(QStringLiteral("at %1 px:\n%2")
+                                                            .arg(width).arg(problems)));
+        }
+    }
+
+    // The window keeps the block alive and hands it to the Inspector when the tool is
+    // switched on, takes it back when another tool is (the Inspector parks it, hidden):
+    // a result set while the block is parked, or before the Inspector is on screen, is
+    // measured at a width the table does not end up with.
+    void resultSetWhileParkedAndShownLater_data()
+    {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<bool>("showFirst");
+        for (int width : { 264, 296, 328, 392 }) {
+            QTest::addRow("parked-%d", width) << width << false;
+            QTest::addRow("shown-then-parked-%d", width) << width << true;
+        }
+    }
+    void resultSetWhileParkedAndShownLater()
+    {
+        QFETCH(int, width);
+        QFETCH(bool, showFirst);
+        QWidget window;
+        auto *block = new LineFitSettings(&window);   // the window owns it, hidden
+        block->hide();
+        block->setAxisLabels(QString::fromUtf8("Velocity [BARYCENT] (m.s**-1)"),
+                             QString::fromUtf8("Intensity (JY/BEAM)"));
+        if (auto *spin = block->findChild<QSpinBox *>())
+            spin->setValue(2);
+        InspectorHost host(new QWidget, width);   // an empty page: the block is added below
+        auto *page = host.widget();
+        auto *layout = qobject_cast<QVBoxLayout *>(page->layout());
+        host.show();
+        (void)QTest::qWaitForWindowExposed(&host);
+        if (showFirst) {
+            layout->insertWidget(0, block);
+            block->show();
+            QTest::qWait(30);
+            block->setParent(&window);   // parked
+            block->hide();
+        }
+        block->setResult(longResult(2));   // arrives while it is parked
+        layout->insertWidget(0, block);
+        block->show();
+        QTest::qWait(60);
+        const QString problems = clipped(block).join(QStringLiteral("\n"));
         QVERIFY2(problems.isEmpty(), qPrintable(problems));
     }
 

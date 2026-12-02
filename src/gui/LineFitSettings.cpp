@@ -5,6 +5,7 @@
 
 #include "theme/VisivoTheme.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
@@ -15,10 +16,12 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
+#include <QPainter>
 #include <QPushButton>
 #include <QEvent>
 #include <QResizeEvent>
 #include <QSpinBox>
+#include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
@@ -44,6 +47,65 @@ QString withUnit(const QString &name, const QString &unit)
 {
     return unit.isEmpty() ? name : u"%1 (%2)"_s.arg(name, unit);
 }
+
+/// Draws and measures the results table's cells with ONE text layout, so a row is as
+/// tall as the text really painted in it. The style's own item drawing measured with
+/// one font (the application's, 13 pt) and painted with another (the style sheet's,
+/// 13 px), and it replaces the last visible line of a cell that is a line short by
+/// "1.5052e+06 ± ..."; this delegate has no elision at all and wraps at the spaces.
+class ResultCellDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    static constexpr int kPadX = 4;   // each side
+    static constexpr int kPadY = 3;   // above and below
+    static constexpr int kSlack = 2;  // a pixel or two the layout and the painter may differ by
+
+    /// Height of the cell @p index laid out in a column @p columnWidth wide. @p base
+    /// is the font and palette of the view; the item's own font (a bold name) wins.
+    int heightFor(const QStyleOptionViewItem &base, const QModelIndex &index, int columnWidth) const
+    {
+        QStyleOptionViewItem opt = base;
+        initStyleOption(&opt, index);
+        const QFontMetrics fm(opt.font);
+        const int room = std::max(1, columnWidth - 2 * kPadX - kSlack);
+        const int text = fm.boundingRect(QRect(0, 0, room, 100000),
+                                         Qt::TextWordWrap | Qt::AlignLeft, opt.text).height();
+        return std::max(text, fm.lineSpacing()) + 2 * kPadY + kSlack;
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        const QFontMetrics fm(opt.font);
+        // The header asks for a column's width with no room given: the text on a line.
+        const int width = fm.horizontalAdvance(opt.text) + 2 * kPadX + 2 * kSlack;
+        const int rows = opt.rect.width() > 0 ? heightFor(option, index, opt.rect.width())
+                                              : fm.lineSpacing() + 2 * kPadY + kSlack;
+        return QSize(width, rows);
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        const QString text = opt.text;
+        opt.text.clear();   // the style paints the cell's background and grid, not the text
+        const QWidget *owner = opt.widget;
+        (owner ? owner->style() : QApplication::style())
+                ->drawControl(QStyle::CE_ItemViewItem, &opt, painter, owner);
+        painter->save();
+        painter->setClipRect(option.rect);
+        painter->setFont(opt.font);
+        painter->setPen(opt.palette.color(QPalette::Text));
+        painter->drawText(option.rect.adjusted(kPadX, kPadY, -kPadX, -kPadY),
+                          Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignVCenter, text);
+        painter->restore();
+    }
+};
 
 /// A combo that shows what it holds: it asks for the width of its longest choice,
 /// so a row in the Inspector wraps rather than leave it a few characters ("Line"
@@ -198,8 +260,9 @@ LineFitSettings::LineFitSettings(QWidget *parent) : QWidget(parent)
     // of a cell by "..." (it did, "1.5052e+06 ± ...", whenever a row was a line short).
     m_table->setWordWrap(true);
     m_table->setTextElideMode(Qt::ElideNone);
-    // The theme pads a cell 8 px each side: 32 of the 256 px this table has.
-    m_table->setStyleSheet(u"QTableView::item { padding: 3px 4px; }"_s);
+    // The theme pads a cell 8 px each side (32 of the 256 px this table has): the
+    // cells are drawn and measured by this delegate, with a padding of its own.
+    m_table->setItemDelegate(new ResultCellDelegate(m_table));
     m_table->setVisible(false);
     m_table->viewport()->installEventFilter(this);
     layout->addWidget(m_table);
@@ -454,10 +517,15 @@ void LineFitSettings::fitTableHeight()
     const int viewportWidth = m_table->viewport()->width();
     const int firstWidth = m_table->columnWidth(0);
     m_fittedFor = QSize(viewportWidth, firstWidth);
-    constexpr int kPadY = 6;   // the item padding set above: 3 px above and below
+    // The view's font and palette, as the delegate is given them when it paints.
+    QStyleOptionViewItem base;
+    base.initFrom(m_table);
+    base.font = m_table->font();
+    base.widget = m_table;
+    const auto *delegate = static_cast<const ResultCellDelegate *>(m_table->itemDelegate());
     int height = 2 * m_table->frameWidth();
     for (int row = 0; row < m_table->rowCount(); ++row) {
-        int rowHeight = m_table->fontMetrics().height() + kPadY;
+        int rowHeight = m_table->fontMetrics().lineSpacing() + 2 * ResultCellDelegate::kPadY;
         for (int col = 0; col < m_table->columnCount(); ++col) {
             const QTableWidgetItem *item = m_table->item(row, col);
             if (!item || item->text().isEmpty())
@@ -465,21 +533,8 @@ void LineFitSettings::fitTableHeight()
             const int room = m_table->columnSpan(row, col) > 1
                     ? viewportWidth
                     : (col == 0 ? firstWidth : viewportWidth - firstWidth);
-            // The delegate's own size hint at that width: it knows the style's
-            // padding and text margins, which a hand-made measure of the text
-            // missed by a few pixels, one line short on the unlucky widths.
-            const QModelIndex index = m_table->model()->index(row, col);
-            // The option the view itself builds (QAbstractItemView::initViewItemOption is
-            // protected): the widget, so the style sheet's padding counts, and WrapText,
-            // or the hint is that of the text on one line.
-            QStyleOptionViewItem opt;
-            opt.initFrom(m_table);
-            opt.widget = m_table;
-            opt.features |= QStyleOptionViewItem::WrapText;
-            opt.textElideMode = Qt::ElideNone;
-            opt.rect = QRect(0, 0, std::max(1, room), 100000);
             rowHeight = std::max(
-                    rowHeight, m_table->itemDelegateForIndex(index)->sizeHint(opt, index).height());
+                    rowHeight, delegate->heightFor(base, m_table->model()->index(row, col), room));
         }
         m_table->setRowHeight(row, rowHeight);
         height += rowHeight;
