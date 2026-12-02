@@ -42,6 +42,7 @@
 
 #include <QLatin1StringView>
 #include <QList>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
@@ -166,6 +167,23 @@ inline bool isHiddenFileName(QStringView name)
     return name.startsWith(u'.');
 }
 
+/// A file of a multi-file snapshot by the exact names its code writes: Gadget's
+/// `snap_010`, `snap_010.3`, `snapshot_004.12.hdf5`, RAMSES's `amr_00185.out00001`.
+/// Their groups match by the name's beginning (too little to list `snap_notes.txt`
+/// under "All supported files"), but these full patterns say what the file is, and
+/// "All supported files" hid the snapshots of a cluster until a group was chosen
+/// (issue #723).
+inline bool isSnapshotFileName(QStringView name)
+{
+    static const QRegularExpression gadget(
+            QStringLiteral("^snap(shot)?_\\d+(\\.\\d+)?(\\.hdf5)?$"),
+            QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression ramses(
+            QStringLiteral("^(amr|hydro|part|grav|sink)_\\d{5}\\.out\\d+$"),
+            QRegularExpression::CaseInsensitiveOption);
+    return gadget.match(name).hasMatch() || ramses.match(name).hasMatch();
+}
+
 /// Whether a FILE called `name` (no directory part) is listed under `type`.
 /// Dotfiles are listed only under AllFiles. Case-insensitive, so
 /// `M31.FITS.GZ` is a FITS like `m31.fits.gz`.
@@ -183,7 +201,7 @@ inline bool fileTypeMatches(QStringView name, FileType type)
         if (name.startsWith(prefix, Qt::CaseInsensitive))
             return true;
     }
-    return false;
+    return type == FileType::AllSupported && isSnapshotFileName(name);
 }
 
 /// Like fileTypeMatches, for a file the backend has already read: `isFits` is

@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -34,10 +34,12 @@ from ..product_cache import dataset_identity
 from ..response_headers import (X_EXPOSURE, X_PARTICLE_CLIPPED, X_PARTICLE_COUNT,
                                 X_PARTICLE_DROPPED, X_PARTICLE_FIELDS, X_PARTICLE_ORIGIN,
                                 X_PARTICLE_SCALE, X_PARTICLE_STEP, X_PROJECTED_KERNEL,
-                                X_PROJECTED_UNIT, X_PROJECTED_VALUE_UNIT, X_RENDER_MS)
+                                X_PROJECTED_UNIT, X_PROJECTED_VALUE_UNIT, X_RENDER_MS, X_TASK_ID)
 from ..schemas import TaskCreateResponse
 from ..sessions import Session, get_session
 from ..tasks import TASKS
+from .. import work_scope
+from ..compute.abort import ComputationAborted
 
 router = APIRouter(tags=["particle-render"])
 logger = logging.getLogger("visivo.backend")
@@ -271,7 +273,8 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     # kernels stay round: 1 unless an axis's offsets could not keep their
     # precision (a span beyond float32's range or below 1e-30).
     from ..render_session.points import uniform_scale  # noqa: PLC0415
-    placed = uniform_scale(place_rows(table.columns, axes, rows))
+    with work_scope.stage("Reading positions", 0.0, 0.3):
+        placed = uniform_scale(place_rows(table.columns, axes, rows))
     rows, pos = placed.rows, placed.xyz
     origin, scale = placed.origin.copy(), float(placed.scale[0])
     del placed
@@ -312,11 +315,13 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     else:
         # Before the light leaves rows out: a particle's neighbours are its
         # population's, whatever their intensity (a zero SFR, a blank).
-        radius = _neighbour_radius(
-            entry, req, axes, spec,
-            lambda: smoothing_lengths(pos, req.neighbours, boxsize=boxsize,
-                                      region=_region(table.columns, axes, population, origin,
-                                                     scale, periods) if spatial else None))
+        with work_scope.stage("Sizing the particles", 0.3, 0.9):
+            radius = _neighbour_radius(
+                entry, req, axes, spec,
+                lambda: smoothing_lengths(pos, req.neighbours, boxsize=boxsize,
+                                          region=_region(table.columns, axes, population,
+                                                         origin, scale, periods)
+                                          if spatial else None))
     sigma = None
     if req.mode == "projected" and req.colour_by == "velocity_dispersion":
         from ..particle_raytrace import velocity_dispersion  # noqa: PLC0415
@@ -329,6 +334,7 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
             pos, np.nan_to_num(vel), req.neighbours, boxsize=boxsize,
             region=_region(table.columns, axes, population, origin, scale, periods,
                            names) if spatial else None)
+    work_scope.note("Weighing the light and colouring the particles")
     if weight:
         light, keep, stats = normalised_light(table.columns[weight][rows],
                                               bool(req.intensity_field and req.intensity_log10),
@@ -786,7 +792,9 @@ class ParticleDataRequest(ParticleRenderRequest):
 
 @router.post("/v1/particle_render/particles")
 async def particle_render_particles(request: ParticleDataRequest, token: str = _auth,
-                                    session: Session = Depends(get_session)) -> Response:
+                                    session: Session = Depends(get_session),
+                                    task_id: str | None = Header(None, alias=X_TASK_ID)
+                                    ) -> Response:
     """The particles a render draws, prepared as for it, for the desktop's GPU
     preview to sum the same kernels: little-endian float32 rows, their fields
     in ``X-Visivo-Particle-Fields``. A 3-D render's rows: position, size,
@@ -844,11 +852,21 @@ async def particle_render_particles(request: ParticleDataRequest, token: str = _
         return (np.ascontiguousarray(rows).tobytes(), len(rows), names, step, origin, scale,
                 particles)
 
-    async with _PREVIEW_LOCK:
-        try:
-            body, count, names, step, origin, scale, particles = await asyncio.to_thread(pack)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+    # With X-Visivo-Task-Id the client follows the preparation (GET
+    # /v1/tasks/{id}: the stage, rows read, particles sized) and may stop it
+    # (DELETE): preparing 100 M particles takes minutes (issue #723).
+    # The record exists before the wait for another preparation, so a Cancel that
+    # comes while this one is queued finds it (and the work never starts).
+    try:
+        with work_scope.tracked("particle_light", token, task_id):
+            work_scope.note("Waiting for another view to be prepared")
+            async with _PREVIEW_LOCK:
+                work_scope.check()
+                body, count, names, step, origin, scale, particles = await asyncio.to_thread(pack)
+    except ComputationAborted as exc:
+        raise HTTPException(409, "Cancelled by the client.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     return Response(body, media_type="application/octet-stream",
                     headers={X_PARTICLE_COUNT: str(count), X_PARTICLE_FIELDS: names,
                              X_PARTICLE_STEP: str(step),

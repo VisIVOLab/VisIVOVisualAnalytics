@@ -809,6 +809,28 @@ void vtkWindowCatalogue3D::ensureCatalogueDock()
     }
     dockLayout->addWidget(this->catalogueTableView, 1);
 
+    // Why the table is empty, when a first query failed (issue #723).
+    this->m_tableNotice = new QWidget(dockWidget);
+    auto *noticeLayout = new QHBoxLayout(this->m_tableNotice);
+    noticeLayout->setContentsMargins(0, 0, 0, 4);
+    this->m_tableNoticeText = new QLabel(this->m_tableNotice);
+    this->m_tableNoticeText->setWordWrap(true);
+    this->m_tableNoticeText->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    this->m_tableRetry = new QPushButton(u"Retry"_s, this->m_tableNotice);
+    this->m_tableRetry->setToolTip(u"Ask the backend for the first rows again."_s);
+    noticeLayout->addWidget(this->m_tableNoticeText, 1);
+    noticeLayout->addWidget(this->m_tableRetry, 0, Qt::AlignTop);
+    dockLayout->insertWidget(0, this->m_tableNotice);
+    this->m_tableNotice->hide();
+    QObject::connect(this->m_tableRetry, &QPushButton::clicked, this, [this]() {
+        if (this->filterBusy)
+            return;
+        this->m_tableNoticeText->setText(u"Asking the backend for the first rows again…"_s);
+        this->queryAppliedFilters();
+    });
+    if (this->m_firstQueryFailed)
+        this->showTableNotice(this->m_openError);
+
     this->catalogueDock->setWidget(dockWidget);
     this->addDockWidget(Qt::BottomDockWidgetArea, this->catalogueDock);
     QObject::connect(this, &vtkWindowCatalogue3D::sourceSelectionChanged, this,
@@ -902,6 +924,24 @@ void vtkWindowCatalogue3D::ensureCatalogueDock()
                 this->showLutEditor();
         }
     });
+}
+
+void vtkWindowCatalogue3D::showTableNotice(const QString &text)
+{
+    if (!this->m_tableNotice)
+        return;   // the dock is made after the first query: it shows this then
+    this->m_tableNoticeText->setText(
+            u"No rows are loaded: %1\nThe table has %L2 rows on the backend. Retry asks for "
+            u"the first rows again."_s
+                    .arg(text.trimmed())
+                    .arg(std::max<qint64>(this->m_tableRows, 0)));
+    this->m_tableNotice->show();
+}
+
+void vtkWindowCatalogue3D::hideTableNotice()
+{
+    if (this->m_tableNotice)
+        this->m_tableNotice->hide();
 }
 
 void vtkWindowCatalogue3D::refreshCatalogueTable()

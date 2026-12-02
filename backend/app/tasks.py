@@ -199,6 +199,35 @@ class TaskRegistry:
             self._tasks[record.task_id] = record
         return record
 
+    def adopt(self, task_id: str, operation: str,
+              owner_token: str | None = None) -> TaskRecord | None:
+        """A record under an id the CLIENT chose, for a synchronous route whose
+        progress the client follows through ``GET /v1/tasks/{id}`` while its
+        request is still open (app/work_scope.py). None when the id is taken:
+        the route then runs untracked rather than writing into another task."""
+        record = TaskRecord(task_id=task_id, operation=operation, owner_token=owner_token,
+                            status="running")
+        with self._lock:
+            self._evict_expired_locked()
+            if task_id in self._tasks:
+                return None
+            self._tasks[task_id] = record
+        return record
+
+    def update_if_running(self, task_id: str, **changes: Any) -> bool:
+        """:meth:`update`, only while the task is still pending or running: a task
+        the client cancelled stays cancelled, whatever the work reports after it
+        (app/work_scope.py). False when the task is gone or has ended."""
+        with self._lock:
+            record = self._tasks.get(task_id)
+            if record is None or record.status not in ("pending", "running"):
+                return False
+            for key, value in changes.items():
+                setattr(record, key, value)
+            record.updated_at = _now_iso()
+            record.last_touched_monotonic = time.monotonic()
+            return True
+
     def peek(self, task_id: str) -> TaskRecord | None:
         """Look a task up WITHOUT refreshing its retention timer — used by the
         ownership check so probing a stranger's task_id can't keep it alive."""

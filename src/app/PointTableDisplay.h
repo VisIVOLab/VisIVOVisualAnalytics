@@ -292,15 +292,51 @@ inline QString tooManyRowsTip(qint64 columns)
             .arg(text);
 }
 
-/// The status-bar badge: where the points are drawn and how many of the rows.
-inline QString renderBadgeText(bool remote, qint64 loaded, qint64 total)
+/// What the badge needs to say where the points are drawn and how many of the rows
+/// (issue #723): the badge states what IS drawn, never what is on the backend.
+struct RenderBadge
 {
-    if (remote)
-        return QStringLiteral("Remote · all %1 rows").arg(groupedCount(total));
-    return loaded >= total
-            ? QStringLiteral("Local · all %1 rows").arg(groupedCount(total))
+    bool remote{ false };        ///< a view of the backend is live (or paused on its page)
+    bool starting{ false };      ///< the backend is making the view: nothing drawn there yet
+    qint64 loaded{ 0 };          ///< rows held in this window
+    qint64 total{ 0 };           ///< rows of the table (filtered)
+    /// Rows the backend's session says it draws, -1 until it has said (and for
+    /// a backend that predates the report). It samples the table above its
+    /// budget (100 M points by default), so a table of 224 M rows is drawn as 100 M.
+    qint64 remoteDrawn{ -1 };
+};
+
+/// The status-bar badge: where the points are drawn and how many of the rows.
+inline QString renderBadgeText(const RenderBadge &b)
+{
+    if (b.remote) {
+        if (b.remoteDrawn < 0)
+            return QStringLiteral("Remote · %1 rows in the table").arg(groupedCount(b.total));
+        return b.remoteDrawn >= b.total
+                ? QStringLiteral("Remote · all %1 rows").arg(groupedCount(b.total))
+                : QStringLiteral("Remote · sample %1 of %2 rows")
+                          .arg(groupedCount(b.remoteDrawn), groupedCount(b.total));
+    }
+    if (b.starting)
+        return QStringLiteral("Remote · preparing the view of %1 rows…")
+                .arg(groupedCount(b.total));
+    // Nothing loaded here (the first rows could not be read, or have not come yet):
+    // "sample 0 of N" claimed a sample that is not there.
+    if (b.loaded <= 0 && b.total > 0)
+        return QStringLiteral("Local · no rows loaded here (%1 in the table)")
+                .arg(groupedCount(b.total));
+    return b.loaded >= b.total
+            ? QStringLiteral("Local · all %1 rows").arg(groupedCount(b.total))
             : QStringLiteral("Local · sample %1 of %2 rows")
-                      .arg(groupedCount(loaded), groupedCount(total));
+                      .arg(groupedCount(b.loaded), groupedCount(b.total));
+}
+
+/// The badge's tip for a remote view that draws a sample.
+inline QString remoteSampleBadgeTip(qint64 drawn, qint64 total)
+{
+    return QStringLiteral("The backend draws an even sample of %1 of the table's %2 rows (its "
+                          "point budget). Picking and statistics still use every row.")
+            .arg(groupedCount(drawn), groupedCount(total));
 }
 
 inline QString sampleBadgeTip()

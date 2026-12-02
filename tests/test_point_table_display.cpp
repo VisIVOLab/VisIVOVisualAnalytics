@@ -260,11 +260,46 @@ void TestPointTableDisplay::theConfirmationSaysRowsAndAboutHowMuchMemory()
 void TestPointTableDisplay::theBadgeNamesWhereAndHowManyRows()
 {
     QLocale::setDefault(QLocale::English);
-    QCOMPARE(renderBadgeText(false, 75000, 2097152),
+    QCOMPARE(renderBadgeText({ false, false, 75000, 2097152 }),
              u"Local · sample 75,000 of 2,097,152 rows"_s);
-    QCOMPARE(renderBadgeText(false, 2097152, 2097152), u"Local · all 2,097,152 rows"_s);
-    QCOMPARE(renderBadgeText(true, 75000, 2097152), u"Remote · all 2,097,152 rows"_s);
+    QCOMPARE(renderBadgeText({ false, false, 2097152, 2097152 }),
+             u"Local · all 2,097,152 rows"_s);
     QVERIFY(sampleBadgeTip().contains(u"Load all rows here"_s));
+}
+
+void TestPointTableDisplay::theBadgeSaysWhatTheBackendDrawsNotWhatItHolds()
+{
+    QLocale::setDefault(QLocale::English);
+    // A remote view of a 224 M row snapshot: the session draws an even sample within
+    // its budget, and the badge said "Remote · all 223,892,412 rows" (issue #723).
+    QCOMPARE(renderBadgeText({ true, false, 100000, 223892412, 100000000 }),
+             u"Remote · sample 100,000,000 of 223,892,412 rows"_s);
+    // A table within the budget is drawn whole.
+    QCOMPARE(renderBadgeText({ true, false, 75000, 2097152, 2097152 }),
+             u"Remote · all 2,097,152 rows"_s);
+    // Filters: drawn after them, so compared to the rows they leave.
+    QCOMPARE(renderBadgeText({ true, false, 75000, 3000000, 3000000 }),
+             u"Remote · all 3,000,000 rows"_s);
+    // Before the backend has said, or from one that does not say: no count claimed.
+    QCOMPARE(renderBadgeText({ true, false, 75000, 223892412, -1 }),
+             u"Remote · 223,892,412 rows in the table"_s);
+    QVERIFY(!renderBadgeText({ true, false, 75000, 223892412, -1 }).contains(u"all"_s));
+    QVERIFY(remoteSampleBadgeTip(100000000, 223892412).contains(u"100,000,000"_s));
+}
+
+void TestPointTableDisplay::theBadgeDoesNotClaimASampleOfNothing()
+{
+    QLocale::setDefault(QLocale::English);
+    // The first rows could not be read, and the backend view is not up yet: the badge
+    // read "Local · sample 0 of 223,892,412 rows" on a remote backend (issue #723).
+    const QString none = renderBadgeText({ false, false, 0, 223892412 });
+    QVERIFY(!none.contains(u"sample"_s));
+    QCOMPARE(none, u"Local · no rows loaded here (223,892,412 in the table)"_s);
+    // While the backend makes its view the badge says where the points are going to be.
+    QCOMPARE(renderBadgeText({ false, true, 0, 223892412 }),
+             u"Remote · preparing the view of 223,892,412 rows…"_s);
+    // An empty table is not a failure to load.
+    QCOMPARE(renderBadgeText({ false, false, 0, 0 }), u"Local · all 0 rows"_s);
 }
 
 void TestPointTableDisplay::aColourBarNamesTheUnitTheTableStates()

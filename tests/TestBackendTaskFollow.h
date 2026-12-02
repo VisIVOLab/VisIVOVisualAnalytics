@@ -8,6 +8,10 @@ class TestBackendTaskFollow : public QObject
     Q_OBJECT
 
 private slots:
+    void aRequestTaskIdHasTheRegistrysShape();
+    void aRequestsProgressIsReadFromItsTaskRecord();
+    void theWaitTextNamesTheStageAndTheTime();
+    void aColdRemoteFileSystemGetsALongerTimeoutAndOneRetry();
     void aLongTaskIsFollowedToItsEnd();
     void theBackOffStopsAtItsCeiling();
     void aFailedTaskDoesNotFallBackToSync();

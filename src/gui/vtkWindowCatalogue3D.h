@@ -399,6 +399,10 @@ private:
     void updatePointPositions(bool newSplatBasis = true);
     void updateColorMapping();
     void ensureCatalogueDock();
+    /// The line above the table that says why it is empty (a first query that
+    /// failed, issue #723) with a Retry, or hides it again.
+    void showTableNotice(const QString &text);
+    void hideTableNotice();
     void refreshCatalogueTable();
     void populateMappingControls();
     void updateDockSelectionDetails();
@@ -874,6 +878,12 @@ private:
     QString backendToken;
     QString remoteDatasetId;
     qint64 m_openFailedAtMs{ -1 };
+    /// The dataset opened but its first rows could not be read: the window is
+    /// there with an empty table, a notice and a Retry (issue #723).
+    bool m_firstQueryFailed{ false };
+    QPointer<QWidget> m_tableNotice;
+    QPointer<QLabel> m_tableNoticeText;
+    QPointer<QPushButton> m_tableRetry;
     qint64 m_byteOrderPromptMs{ 0 };
     QString remoteSessionId;
     /// Windows made with Compare Quantity share this non-empty group.
@@ -1251,6 +1261,8 @@ private:
     RenderMode m_renderMode{ RenderMode::Auto };
     bool m_serverSideRendering{ false };   ///< from the open: a VBT, a backend that renders
     int m_tableRows{ 0 };                  ///< rows of the whole table
+    /// Rows the backend's view says it draws (-1: not said): the render badge.
+    qint64 m_remoteDrawnRows{ -1 };
     QPointer<QStackedWidget> m_renderStack;
     /// The views and the strip of their colour bars side by side (#682): what a pane
     /// grid takes and gives back, so the bars never cover the data.

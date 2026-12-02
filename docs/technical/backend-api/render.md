@@ -40,6 +40,7 @@ Response:
 | `width`, `height` | int | Size of the render window, in pixels (1920 x 1080 until the client sends `resize`). |
 | `threshold` | float or null | The threshold the session renders with, until a `set_threshold` changes it: the cube's default threshold from its noise ([issue #93](../../user/reference/cube-viewer.md#the-default-threshold): about 100 noise voxels of the whole cube above it), from a regular sample of its voxels (out of core, from a sample of full-resolution bricks). A client shows it rather than sending a default of its own. |
 | `data_min`, `data_max` | float or null | The cube's data range, at full resolution. |
+| `drawn_rows`, `total_rows` | int or null | A point session: the rows it draws (an even sample of at most `VISIVO_POINT_RENDER_MAX_POINTS`, 100 M by default, then the filters) and the rows of the table; null for a session that draws no rows. The desktop's status badge says *sample D of N* or *all N* from them, so a table above the budget is not reported as drawn whole. |
 | `levels_pending` | bool | `true` while a cube read in the background (above 256 MB, in core) is still arriving: `threshold` and the range are null until the volume is shown (after a quarter of the cube, with the threshold from the part loaded), and change once more when the cube is complete (the threshold from all of it), unless a `set_threshold` came first; a `set_threshold` is kept, even 0. Ask [`GET /v1/render/{session_id}/levels`](#get-v1rendersession_idlevels) until it is `false`. |
 
 A cube larger than `VISIVO_RENDER_OUT_OF_CORE_BYTES` is drawn from its brick pyramid ([Brick pyramid](../design/brick-pyramid.md#rendering-from-the-pyramid)). When the pyramid is missing or out of date, the backend starts building it in a separate process and answers **202** without creating a session:
@@ -125,8 +126,11 @@ Errors: 401 (token), 404 (`"Unknown queue_id."`, also for another token's place)
 The session's current threshold and data range, as in the answer of `create_session`: `threshold`, `data_min`, `data_max` and `pending` (the `levels_pending` of that answer). The desktop asks every 2 s while `pending` is `true`, and shows the values in the Threshold field and slider unless the user has set a threshold.
 
 ```json
-{"threshold": 2.31, "data_min": -5.02, "data_max": 48.7, "pending": false}
+{"threshold": 2.31, "data_min": -5.02, "data_max": 48.7, "pending": false,
+ "drawn_rows": null, "total_rows": null}
 ```
+
+A point session also answers `drawn_rows` and `total_rows` (see `create_session`), after the commands already sent: they change with the positions, the sky settings and the filters.
 
 Errors: 401 (token), 404 (`"Unknown render session_id."`, also for a session owned by another token).
 

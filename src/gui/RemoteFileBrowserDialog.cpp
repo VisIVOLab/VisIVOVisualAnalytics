@@ -1,10 +1,12 @@
 #include "RemoteFileBrowserDialog.h"
 
 #include "BackendLocality.h"
+#include "app/TypedPath.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QEvent>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -19,6 +21,7 @@
 #include <QSplitter>
 #include <QStyle>
 #include <QTextEdit>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
@@ -196,8 +199,10 @@ RemoteFileBrowserDialog::RemoteFileBrowserDialog(const QString &backendUrl,
     });
     QObject::connect(goButton, &QPushButton::clicked, this,
                      [this]() { this->loadPath(this->pathEdit->text()); });
+    // Enter on a path to a file opens it; Go only lists or selects (issue #723).
     QObject::connect(this->pathEdit, &QLineEdit::returnPressed, this,
-                     [this]() { this->loadPath(this->pathEdit->text()); });
+                     [this]() { this->loadPath(this->pathEdit->text(), true); });
+    this->pathEdit->installEventFilter(this);
     QObject::connect(refreshButton, &QPushButton::clicked, this,
                      [this]() { this->loadPath(this->currentDirectory); });
     QObject::connect(homeButton, &QPushButton::clicked, this, [this]() { this->loadPath({}); });
@@ -308,9 +313,37 @@ QStringList RemoteFileBrowserDialog::selectedFilePaths() const
     return this->selectedPath.isEmpty() ? QStringList{} : QStringList{ this->selectedPath };
 }
 
-void RemoteFileBrowserDialog::loadPath(const QString &path)
+bool RemoteFileBrowserDialog::eventFilter(QObject *watched, QEvent *event)
 {
-    const auto result = this->client->listFiles(path);
+    if (watched == this->pathEdit && event->type() == QEvent::FocusIn) {
+        // After the click that gave the focus has placed its cursor.
+        QTimer::singleShot(0, this->pathEdit, &QLineEdit::selectAll);
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
+void RemoteFileBrowserDialog::loadPath(const QString &typed, bool openFile)
+{
+    const QString path = visivo::cleanedTypedPath(typed);
+    auto result = this->client->listFiles(path);
+    QString pickName;
+    if (!result.valid && !path.isEmpty()) {
+        // The backend answers "Directory not found" for a file as for a missing folder:
+        // a path to a file lists the folder it is in and picks it there (issue #723).
+        const visivo::TypedPath parts = visivo::splitTypedPath(path);
+        if (!parts.directory.isEmpty() && !parts.name.isEmpty()) {
+            const auto parent = this->client->listFiles(parts.directory);
+            const bool there = parent.valid
+                    && std::any_of(parent.entries.cbegin(), parent.entries.cend(),
+                                   [&parts](const BackendFileEntry &e) {
+                                       return e.name == parts.name;
+                                   });
+            if (there) {
+                result = parent;
+                pickName = parts.name;
+            }
+        }
+    }
     if (!result.valid) {
         QMessageBox::warning(this, u"Cannot list folder"_s,
                              result.error.isEmpty() ? u"Could not list the folder."_s
@@ -324,6 +357,41 @@ void RemoteFileBrowserDialog::loadPath(const QString &path)
     this->currentEntries = result.entries;
     this->pathEdit->setText(result.currentPath);
     this->refreshEntriesView();
+    if (!pickName.isEmpty())
+        this->pickEntry(pickName, openFile);
+}
+
+void RemoteFileBrowserDialog::pickEntry(const QString &name, bool open)
+{
+    const auto find = [this, &name]() -> QTreeWidgetItem * {
+        for (int i = 0; i < this->entriesTree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *item = this->entriesTree->topLevelItem(i);
+            if (item->text(0) == name)
+                return item;
+        }
+        return nullptr;
+    };
+    QTreeWidgetItem *item = find();
+    if (!item) {
+        // Not in the group on show (a snapshot file under "FITS images"): the typed
+        // name is what the user wants, so show every file.
+        const int all = this->typeCombo->findData(static_cast<int>(visivo::FileType::AllFiles));
+        if (all >= 0)
+            this->typeCombo->setCurrentIndex(all);
+        item = find();
+    }
+    if (!item)
+        return;
+    this->entriesTree->setCurrentItem(item);
+    this->entriesTree->scrollToItem(item);
+    if (this->allowMultiple)
+        item->setSelected(true);
+    this->updateSelectionState();
+    if (open && this->isSelectable(item)) {
+        this->selectedPath = item->data(0, PathRole).toString();
+        this->selectedPaths = QStringList{ this->selectedPath };
+        this->accept();
+    }
 }
 
 void RemoteFileBrowserDialog::populateEntries()

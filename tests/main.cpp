@@ -88,6 +88,7 @@
 #include "TestRaytraceViewRules.h"
 #include "TestSystemQuitRedirect.h"
 #include "TestSupportedFormats.h"
+#include "TestTypedPath.h"
 #include "TestFilePreview.h"
 #include "TestMissingRoute.h"
 #include "TestWorkspaceExportsView.h"
@@ -239,6 +240,7 @@ int main(int argc, char *argv[])
     { TestTaskQuitDrain    t; status |= QTest::qExec(&t, argc, argv); }
     { TestSystemQuitRedirect t; status |= QTest::qExec(&t, argc, argv); }
     { TestSupportedFormats t; status |= QTest::qExec(&t, argc, argv); }
+    { TestTypedPath t; status |= QTest::qExec(&t, argc, argv); }
     { TestFilePreview      t; status |= QTest::qExec(&t, argc, argv); }
     { TestMissingRoute     t; status |= QTest::qExec(&t, argc, argv); }
     { TestWorkspaceExportsView t; status |= QTest::qExec(&t, argc, argv); }

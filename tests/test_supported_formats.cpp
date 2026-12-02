@@ -192,9 +192,18 @@ void TestSupportedFormats::gadgetSnapshotsMatchByTheirNames()
                              u"snapshot_004"_s, u"SNAP_010.0"_s }) {
         QVERIFY2(visivo::fileTypeMatches(name, FileType::Gadget), qPrintable(name));
     }
-    // "All supported files" go by suffix: a name beginning says too little.
-    QVERIFY(!visivo::fileTypeMatches(u"snap_010.3", FileType::AllSupported));
-    QVERIFY(visivo::fileTypeMatches(u"snap_010.0.hdf5", FileType::AllSupported));
+    // "All supported files" go by suffix, and by the exact names a snapshot's files
+    // have (`snap_NNN.K`): a name beginning alone says too little (`snap_notes.txt`),
+    // but the multi-file snapshot of a cluster was hidden until "Gadget snapshots" or
+    // "All files" was chosen (issue #723).
+    for (const auto name : { u"snap_010"_s, u"snap_010.3"_s, u"snap_010.0.hdf5"_s,
+                             u"snapshot_004.12"_s, u"SNAP_010.0"_s }) {
+        QVERIFY2(visivo::fileTypeMatches(name, FileType::AllSupported), qPrintable(name));
+    }
+    QVERIFY(!visivo::fileTypeMatches(u"snap_notes"_s, FileType::AllSupported));
+    QVERIFY(!visivo::fileTypeMatches(u"snap_010.3.bak"_s, FileType::AllSupported));
+    QVERIFY(!visivo::fileTypeMatches(u"mysnap_010.0"_s, FileType::AllSupported));
+    QVERIFY(!visivo::fileTypeMatches(u".snap_010.0"_s, FileType::AllSupported));
     QVERIFY(!visivo::fileTypeMatches(u"m31.fits", FileType::Gadget));
     QVERIFY(!visivo::fileTypeMatches(u"mysnap_010", FileType::Gadget));
     QVERIFY(!visivo::fileTypeMatches(u"snapdir_010", FileType::Gadget));
@@ -213,6 +222,9 @@ void TestSupportedFormats::ramsesOutputsMatchByTheirNames()
                              u"hydro_00185.out00016"_s, u"part_00185.out00003"_s }) {
         QVERIFY2(visivo::fileTypeMatches(name, FileType::Ramses), qPrintable(name));
     }
+    // The files of an output folder are listed under "All supported files" too.
+    QVERIFY(visivo::fileTypeMatches(u"amr_00185.out00001"_s, FileType::AllSupported));
+    QVERIFY(visivo::fileTypeMatches(u"hydro_00185.out00016"_s, FileType::AllSupported));
     QVERIFY(!visivo::fileTypeMatches(u"m31.fits", FileType::Ramses));
     QVERIFY(!visivo::fileTypeMatches(u".part_00185.out00003", FileType::Ramses));
     QVERIFY(visivo::openableFileTypes().contains(FileType::Ramses));

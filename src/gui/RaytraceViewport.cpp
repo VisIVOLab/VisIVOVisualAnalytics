@@ -6,6 +6,7 @@
 #include "OrbitPath.h"
 #include "ParticleSplatDefaults.h"
 #include "RaytraceSettingsPanel.h"
+#include "RequestProgressWatch.h"
 #include "app/BackendClient.h"
 #include "app/BackendHeaders.h"
 
@@ -101,6 +102,11 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
     m_loadingProgress->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_loadingProgress->setAccessibleName(u"Preparing ray-traced view"_s);
     loadingLayout->addWidget(m_loadingProgress, 0, Qt::AlignHCenter);
+    loadingLayout->addSpacing(12);
+    // Preparing 100 M particles takes minutes: it can be given up (issue #723).
+    m_loadingCancel = new QPushButton(u"Cancel"_s, m_loadingOverlay);
+    m_loadingCancel->setToolTip(u"Stop preparing this view, on the backend too."_s);
+    loadingLayout->addWidget(m_loadingCancel, 0, Qt::AlignHCenter);
     loadingLayout->addStretch(1);
     m_loadingOverlay->hide();
 
@@ -109,7 +115,6 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
     m_loadingBadge = new QWidget(this);
     m_loadingBadge->setObjectName(u"raytraceLoadingBadge"_s);
     m_loadingBadge->setAttribute(Qt::WA_StyledBackground, true);
-    m_loadingBadge->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     m_loadingBadge->setStyleSheet(
             u"#raytraceLoadingBadge { background: rgba(2, 6, 23, 200); border-radius: 6px; }"
             u"#raytraceLoadingBadge QLabel { color: #e2e8f0; font-size: 12px; }"
@@ -128,7 +133,19 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
     m_badgeProgress->setRange(0, 0);
     m_badgeProgress->setTextVisible(false);
     badgeLayout->addWidget(m_badgeProgress);
+    m_badgeCancel = new QPushButton(u"Cancel"_s, m_loadingBadge);
+    m_badgeCancel->setFlat(true);
+    m_badgeCancel->setCursor(Qt::PointingHandCursor);
+    m_badgeCancel->setStyleSheet(u"color: #7dd3fc; text-align: left; padding: 0;"_s);
+    badgeLayout->addWidget(m_badgeCancel, 0, Qt::AlignLeft);
     m_loadingBadge->hide();
+    // The backend's stage and the time, once a second, from the task record the
+    // fetch's id names (issue #723).
+    m_watch = new RequestProgressWatch(m_source.backendUrl, m_source.token, m_source.sessionId,
+                                       this);
+    connect(m_watch, &RequestProgressWatch::progress, this, &RaytraceViewport::showFetchProgress);
+    connect(m_loadingCancel, &QPushButton::clicked, this, &RaytraceViewport::cancelFetch);
+    connect(m_badgeCancel, &QPushButton::clicked, this, &RaytraceViewport::cancelFetch);
 
     // What the light left out, so rows do not go missing without a word.
     m_lightNote = new QWidget(this);
@@ -262,6 +279,46 @@ void RaytraceViewport::frameShown()
     emit overlayChanged();
 }
 
+void RaytraceViewport::showFetchProgress(const visivo::RequestProgress &state, qint64 elapsedMs)
+{
+    if (!m_loading.busy())
+        return;
+    const QString text = visivo::describeRequestProgress(m_loadingWhat, elapsedMs, state);
+    const QStringList lines = text.split(u'\n');
+    // The cover: the title, then the stage and the time; the corner badge: all in one.
+    m_loadingLabel->setText(lines.value(0));
+    m_loadingDetail->setText(lines.mid(1).join(u'\n'));
+    m_badgeLabel->setText(lines.join(u" · "_s));
+    // A bar that measures when the backend says how far it is, else the spinner.
+    for (QProgressBar *bar : { m_loadingProgress, m_badgeProgress }) {
+        if (state.known && state.fraction >= 0.0) {
+            bar->setRange(0, 100);
+            bar->setValue(static_cast<int>(state.fraction * 100.0));
+        } else if (bar->maximum() != 0) {
+            bar->setRange(0, 0);
+        }
+    }
+}
+
+void RaytraceViewport::cancelFetch()
+{
+    if (!m_reply)
+        return;
+    // The reply ends as cancelled (nothing is said for that); the backend is told
+    // to stop reading and sizing the particles.
+    m_loadingKey.clear();
+    QPointer<QNetworkReply> reply = m_reply;
+    m_reply.clear();
+    m_watch->cancelOnBackend();
+    reply->abort();
+    m_loadingLabel->setText(u"Preparation cancelled."_s);
+    m_loadingDetail->setText(u"Change a setting to prepare the view again."_s);
+    m_badgeLabel->setText(u"Preparation cancelled."_s);
+    m_loading.fail();
+    showLoadingState();
+    emit message(u"Ray-traced view: preparation cancelled."_s);
+}
+
 void RaytraceViewport::loadingError(const QString &detail)
 {
     m_loadingLabel->setText(m_source.gpu ? u"Ray-traced view could not be prepared."_s
@@ -280,6 +337,8 @@ void RaytraceViewport::showLoadingState()
     const auto show = m_loading.show();
     m_loadingProgress->setVisible(m_loading.busy());
     m_badgeProgress->setVisible(m_loading.busy());
+    m_loadingCancel->setVisible(m_loading.busy() && !m_reply.isNull());
+    m_badgeCancel->setVisible(m_loading.busy() && !m_reply.isNull());
     m_loadingOverlay->setVisible(show == visivo::RaytraceLoadingState::Show::Cover);
     m_loadingBadge->setVisible(show == visivo::RaytraceLoadingState::Show::Badge);
     if (show == visivo::RaytraceLoadingState::Show::Cover) {
@@ -559,6 +618,7 @@ void RaytraceViewport::refresh()
     if (key == m_key && m_gl->hasParticles()) {
         // Back to the settings on the GPU: a fetch for others is not wanted.
         if (m_reply) {
+            m_watch->cancelOnBackend();   // its preparation is not wanted either
             m_reply->abort();
             m_loadingKey.clear();
         }
@@ -612,11 +672,14 @@ void RaytraceViewport::fetch(const QString &key, const QJsonObject &request)
 {
     // A still of what was drawn before is not of these settings: put away.
     showGl();
-    if (m_reply)
+    if (m_reply) {
+        m_watch->cancelOnBackend();   // the backend stops preparing what is replaced
         m_reply->abort();
+    }
     m_loadingKey = key;
-    beginLoading(m_source.grid ? u"Preparing the ray-traced cube…"_s
-                               : u"Preparing ray-traced particle light…"_s);
+    m_loadingWhat = m_source.grid ? u"Preparing the ray-traced cube"_s
+                                  : u"Preparing ray-traced particle light"_s;
+    beginLoading(m_loadingWhat + u"…"_s);
     QUrl url(m_source.backendUrl);
     url.setPath(m_source.dataPath);
     QNetworkRequest req(url);
@@ -626,6 +689,9 @@ void RaytraceViewport::fetch(const QString &key, const QJsonObject &request)
                                        BackendClient(m_source.backendUrl, m_source.token).token(),
                                        m_source.sessionId);
     req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_s);
+    // The backend keeps a task record under this id while it prepares the answer:
+    // its stage and rows read come back through m_watch, and Cancel stops it.
+    req.setRawHeader(VisivoHeaders::TASK_ID, m_watch->start().toUtf8());
     // A grid comes gzipped (volume_render_grid), and what lies below the
     // floor packs a hundredfold: more than Qt lets through by default, which
     // guards against unknown servers, not this one.
@@ -640,12 +706,15 @@ void RaytraceViewport::fetch(const QString &key, const QJsonObject &request)
         body.insert(u"colour_values"_s, true);
     QNetworkReply *reply = m_nam->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
     m_reply = reply;
+    showLoadingState();   // the Cancel buttons need the reply to be there
     emit message(m_source.grid ? u"Ray-traced view: preparing the cube…"_s
                                : u"Ray-traced view: preparing the particles…"_s);
     connect(reply, &QNetworkReply::finished, this, [this, reply, key, request]() {
         reply->deleteLater();
-        if (m_reply == reply)
+        if (m_reply == reply) {
             m_reply.clear();
+            m_watch->stop();   // a newer fetch has its own id and keeps the watch
+        }
         if (m_loadingKey == key)
             m_loadingKey.clear();
         if (reply->error() != QNetworkReply::NoError) {

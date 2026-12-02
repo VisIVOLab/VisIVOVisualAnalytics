@@ -98,6 +98,7 @@
     "X-Visivo-Speed-Max",
     "X-Visivo-Speed-Min",
     "X-Visivo-Step",
+    "X-Visivo-Task-Id",
     "X-Visivo-Threshold",
     "X-Visivo-Token",
     "X-Visivo-Total-Rows",

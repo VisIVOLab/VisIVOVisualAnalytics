@@ -31,6 +31,20 @@ RemotePointView::RemotePointView(const QString &backendUrl, const QString &token
       m_reconnectTimer(new QTimer(this))
 {
     m_reconnectTimer->setSingleShot(true);
+    // A table of hundreds of millions of rows takes about a minute to be read
+    // into the session: said with the time, so a wait is not mistaken for a
+    // hang (issue #723).
+    m_prepareTimer = new QTimer(this);
+    m_prepareTimer->setInterval(1000);
+    QObject::connect(m_prepareTimer, &QTimer::timeout, this, [this]() {
+        if (!m_requesting || m_live || m_renderSessionId.size() > 0) {
+            m_prepareTimer->stop();
+            return;
+        }
+        // Waiting its turn: the queue's own sentence says so.
+        if (!m_place.waiting())
+            emit preparing(m_requestClock.elapsed());
+    });
     QObject::connect(m_reconnectTimer, &QTimer::timeout, this, &RemotePointView::onReconnectTimer);
     if (m_widget) {
         QObject::connect(m_widget, &RemoteRenderWidget::viewTurnedByUser, this,
@@ -136,6 +150,8 @@ void RemotePointView::start()
         return;
     ++m_generation;
     m_requesting = true;
+    m_requestClock.start();
+    m_prepareTimer->start();
     request();
 }
 
@@ -236,6 +252,17 @@ void RemotePointView::created(const visivo::RenderSessionAnswer &answer, const Q
     const QJsonValue lo = doc.value(u"data_min"_s), hi = doc.value(u"data_max"_s);
     if (lo.isDouble() && hi.isDouble())
         emit colourRange(lo.toDouble(), hi.toDouble());
+    reportDrawnRows(doc);
+}
+
+void RemotePointView::reportDrawnRows(const QJsonObject &doc)
+{
+    // What the session draws: an even sample of at most its budget, then the
+    // filters. A backend that predates the field says nothing, and the badge
+    // then claims no count.
+    const QJsonValue drawn = doc.value(u"drawn_rows"_s), total = doc.value(u"total_rows"_s);
+    if (drawn.isDouble() && total.isDouble())
+        emit drawnRows(static_cast<qint64>(drawn.toDouble()), static_cast<qint64>(total.toDouble()));
 }
 
 void RemotePointView::stop()
@@ -439,7 +466,10 @@ void RemotePointView::flush()
         // The new range: the backend answers the levels after the commands
         // already sent (routers/render.py), so one question, once the command
         // is on its way, is enough.
-        if (type == u"set_color"_s || type == u"set_filters"_s)
+        // The rows drawn change with the positions and the filters too
+        // (the badge says how many, issue #723).
+        if (type == u"set_color"_s || type == u"set_filters"_s || type == u"set_point_fields"_s
+            || type == u"set_sky_positions"_s)
             QTimer::singleShot(200, this, &RemotePointView::fetchLevels);
     }
 }
@@ -462,5 +492,6 @@ void RemotePointView::fetchLevels()
         const QJsonValue lo = doc.value(u"data_min"_s), hi = doc.value(u"data_max"_s);
         if (lo.isDouble() && hi.isDouble())
             emit colourRange(lo.toDouble(), hi.toDouble());
+        reportDrawnRows(doc);
     });
 }

@@ -33,6 +33,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import work_scope
 from .numba_parallel import LOCK as PARALLEL
 
 try:   # numba is a backend dependency; the fallback only keeps imports working
@@ -366,6 +367,10 @@ def composite(sx, sy, radius, weight, emission, absorption, order, width: int, h
     return light, (zsum if depth is not None else None)
 
 
+#: Particles whose neighbours are searched per call of the tree's query.
+_QUERY_BLOCK = 2_000_000
+
+
 def smoothing_lengths(positions: np.ndarray, neighbours: int = 32, *,
                       boxsize=None, region=None) -> np.ndarray:
     """Smoothing lengths where a snapshot has none: half the distance to the
@@ -394,8 +399,17 @@ def smoothing_lengths(positions: np.ndarray, neighbours: int = 32, *,
         wrapped = _wrapped(pts, box)
         # Only the k-th neighbour: the whole (N, k) answer is gigabytes for a
         # snapshot of tens of millions.
-        dist, _ = cKDTree(wrapped, boxsize=box).query(wrapped, k=[k], workers=-1)
-        return _half_distance(dist[:, 0])
+        work_scope.note("Building the neighbour tree")
+        tree = cKDTree(wrapped, boxsize=box)
+        # In blocks of queries (the same answer), so a client following the
+        # work sees the search advance and can stop it between two blocks.
+        kth = np.empty(n, dtype=np.float64)
+        with work_scope.stage("Finding neighbours"):
+            for start in range(0, n, _QUERY_BLOCK):
+                stop = min(n, start + _QUERY_BLOCK)
+                kth[start:stop] = tree.query(wrapped[start:stop], k=[k], workers=-1)[0][:, 0]
+                work_scope.part(stop, n, "particles")
+        return _half_distance(kth)
     if not n:
         return np.ones(0, dtype=np.float32)
     return _half_distance(_cut_distances(_contiguous(pts, box), neighbours, region, box))
