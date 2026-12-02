@@ -790,6 +790,9 @@ BLOCKS: dict[str, tuple[object, int | None, tuple[str, ...]]] = {
 #: Columns that are positions in the box: periodic in a cosmological run.
 PERIODIC_COLUMNS = frozenset({"x", "y", "z", "centre_of_mass_x", "centre_of_mass_y",
                               "centre_of_mass_z"})
+#: Whether a guessed box fits a component's positions (Component.periods),
+#: by (file, type, rows, box).
+_BOX_FIT: dict[tuple, bool] = {}
 #: Blocks of integers (read as unsigned of 4 or 8 bytes).
 INT_BLOCKS = {"ID", "BHPC", "GLEN", "GOFF", "SLEN", "SOFF", "SSUB", "NSUB", "FSUB",
               "NCON", "MBID", "GRNR"}
@@ -2243,11 +2246,54 @@ class Component:
         these columns (app/periodic.py). A lightcone catalogue's positions
         are around the observer: they never wrap."""
         units = self.snapshot.units
-        periodic = units.periodic if units.periodic is not None else bool(units.comoving)
+        stated = units.periodic is not None
+        periodic = units.periodic if stated else bool(units.comoving)
         box = float(self.snapshot.header.box_size)
         if not (periodic and math.isfinite(box) and box > 0) or self.snapshot.lightcone:
             return {}
+        # A guessed box has to fit the positions: a header BoxSize left over
+        # from the parent run, or in another unit than the positions, would
+        # wrap a zoom spread over dozens of "boxes" (every box or sphere
+        # selection and every smoothed grid would then fail or be wrong).
+        if not stated and not self._positions_fit_box(box):
+            return {}
         return {name: box for name in self.names if name in PERIODIC_COLUMNS}
+
+    #: The check of a guessed box reads this many blocks of this many rows,
+    #: evenly spaced: contiguous rows cost a chunk or two each even in an
+    #: HDF5 dataset too large for the cache (a strided sample would read it
+    #: all), and a file sorted along a space-filling curve is spread over the
+    #: box by them.
+    _FIT_BLOCKS = 16
+    _FIT_BLOCK_ROWS = 1024
+
+    def _positions_fit_box(self, box: float) -> bool:
+        """The positions span no more than about one and a half boxes on each
+        axis (a periodic run keeps them in [0, box) or centred on 0). Judged
+        on a sample of the rows, once per component of a snapshot (components
+        are made again at every open of a dataset)."""
+        key = (str(self.snapshot.path), self.ptype, self.num_rows, box)
+        fit = _BOX_FIT.get(key)
+        if fit is not None:
+            return fit
+        fit = True
+        n = self.num_rows
+        if n:
+            size = min(n, self._FIT_BLOCK_ROWS)
+            starts = np.unique(np.linspace(0, n - size, self._FIT_BLOCKS).astype(np.int64))
+            rows = (starts[:, None] + np.arange(size, dtype=np.int64)).reshape(-1)
+            for name in ("x", "y", "z"):
+                if name not in self._sources:
+                    continue
+                v = np.asarray(self.take(name, rows), dtype=np.float64)
+                v = v[np.isfinite(v)]
+                if len(v) and float(v.max() - v.min()) > 1.5 * box:
+                    fit = False
+                    break
+        if len(_BOX_FIT) > 256:
+            _BOX_FIT.clear()
+        _BOX_FIT[key] = fit
+        return fit
 
     # ── physics ──
     def _u_cgs(self) -> np.ndarray:

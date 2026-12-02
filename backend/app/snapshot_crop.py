@@ -266,7 +266,10 @@ def _write_attributes(f, snapshot: gs.Snapshot, counts: dict[int, int],
     f.create_group("Parameters").attrs["ComovingIntegrationOn"] = int(bool(units.comoving))
     # Config's presence states whether the box wraps (as the reader takes it).
     config = f.create_group("Config")
-    if units.describe()["periodic"]:
+    # By the reader's own rule (Component.periods), which also drops a guessed
+    # box the positions outgrow: the copy must not state what the source did not.
+    if units.periodic if units.periodic is not None else any(
+            snapshot.component(t).periods() for t in range(gs.NTYPES) if counts.get(t)):
         config.attrs["PERIODIC"] = 1
     c = f.create_group("VisIVO_Crop").attrs
     c["schema"] = SCHEMA

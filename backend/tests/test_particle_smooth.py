@@ -5,6 +5,7 @@ the routes on a Gadget snapshot read out of core and on a loaded table."""
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -293,13 +294,15 @@ N_GAS = 20_000
 BOX = 100.0
 
 
-def _gas_snapshot(tmp_path, comoving=True):
+def _gas_snapshot(tmp_path, comoving=True, span=1.0):
+    """``span`` > 1: the particles spread over that many boxes (a zoom whose
+    header BoxSize is left over from the parent run), kernels scaled with it."""
     h5py = pytest.importorskip("h5py")
     rng = np.random.default_rng(11)
-    pos = rng.uniform(0, BOX, (N_GAS, 3))
+    pos = rng.uniform(0, BOX * span, (N_GAS, 3))
     mass = np.full(N_GAS, 2.0)
     rho = np.full(N_GAS, 2.0 * N_GAS / BOX ** 3)            # m / V: uniform
-    hsml = np.full(N_GAS, (64 / (4 / 3 * np.pi * N_GAS)) ** (1 / 3) * BOX)
+    hsml = np.full(N_GAS, (64 / (4 / 3 * np.pi * N_GAS)) ** (1 / 3) * BOX * span)
     path = tmp_path / "gas.hdf5"
     with h5py.File(path, "w") as h:
         hd = h.create_group("Header")
@@ -507,6 +510,64 @@ async def test_the_provenance_formula_states_what_was_computed(client, auth_head
         with fits.open(result["path"]) as hdul:
             history = [str(c) for c in hdul[0].header["HISTORY"]]
         assert any(expected in line for line in history)
+
+
+@pytest.mark.asyncio
+async def test_a_box_the_positions_do_not_fit_is_not_the_default_period(client, auth_headers,
+                                                                        tmp_path):
+    """Make slice over a window as wide as the whole table, the dialog's
+    default, with the dataset's box: a header BoxSize that the positions
+    outgrow 75 times is no period, so the slice is made (it failed with 'far
+    more periods than can be wrapped'). A length typed by the user is kept
+    and a wrong one refused with what to change."""
+    from app.gadget_snapshot import gadget_ref
+    from app.point_table import resolve_component
+    path, pos = _gas_snapshot(tmp_path, span=75.0)
+    assert resolve_component(gadget_ref(path, 0)).periods() == {}
+    gas = await _open_catalogue(client, auth_headers, path, "gadget")
+    wide = float(pos.max() - pos.min())
+    centre = [float(pos[:, i].min() + pos[:, i].max()) / 2 for i in range(3)]
+    body = {"dataset_id": gas, "field": "rho", "plane": {"centre": centre, "axis": "z"},
+            "width": wide, "pixels": 16}                 # period: the dataset's own
+    made = await _task(client, auth_headers, "/v1/tasks/particle_smooth_slice", body)
+    assert made["result"]["valid"] is True, made["result"]["error"]
+    assert made["result"]["provenance"]["periods"] == [None, None, None]
+    wrong = await _task(client, auth_headers, "/v1/tasks/particle_smooth_slice",
+                        {**body, "period": BOX})
+    error = wrong["result"]["error"]
+    assert wrong["result"]["valid"] is False
+    assert "periods of the box" in error and "periodic box to None" in error
+
+
+def test_a_box_that_fits_the_positions_is_still_the_default_period(tmp_path):
+    from app.gadget_snapshot import gadget_ref
+    from app.point_table import resolve_component
+    path, _ = _gas_snapshot(tmp_path)
+    assert resolve_component(gadget_ref(path, 0)).periods()["x"] == BOX
+
+
+def test_a_cropped_copy_does_not_state_the_box_the_source_dropped(tmp_path):
+    from app import gadget_snapshot as gs
+    from app import snapshot_crop as sc
+    path, _ = _gas_snapshot(tmp_path, span=75.0)
+    source = gs.open_snapshot(path)
+    target = tmp_path / "copy.hdf5"
+    sc.crop_snapshot(source, target,
+                     lambda c, t: (lambda start, stop: np.arange(start, stop), 0, c.num_rows),
+                     types=[0])
+    copy = gs.open_snapshot(str(target))
+    assert copy.units.periodic is not True
+    assert copy.component(0).periods() == {}
+
+
+def test_the_real_cluster_snapshot_has_no_period_its_positions_do_not_fit():
+    snap = Path("~/Downloads/DemoData/Gadget/snap_092").expanduser()
+    if not snap.is_file():
+        pytest.skip("local demo snapshot absent")
+    from app.gadget_snapshot import gadget_ref
+    from app.point_table import resolve_component
+    gas = resolve_component(gadget_ref(snap, 0))
+    assert gas.snapshot.header.box_size == 479.0 and gas.periods() == {}
 
 
 def test_a_huge_shape_is_refused_not_wrapped_to_zero_voxels():

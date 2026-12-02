@@ -480,6 +480,22 @@ if (TARGET Qt6::Widgets)
     set_tests_properties(VisIVOExternalMapPicker PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
+    # A failed backend task closes its progress sheet and shows its error in front.
+    add_executable(VisIVOTaskFailureSheetTest
+        test_task_failure_sheet.cpp
+    )
+    set_target_properties(VisIVOTaskFailureSheetTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOTaskFailureSheetTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/app
+        ${VISIVO_ROOT}/src/gui
+    )
+    target_link_libraries(VisIVOTaskFailureSheetTest PRIVATE
+        visivo_test_support Qt::Widgets Qt::Test)
+    add_test(NAME VisIVOTaskFailureSheet COMMAND VisIVOTaskFailureSheetTest)
+    set_tests_properties(VisIVOTaskFailureSheet PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
     # Temporary status-bar messages keep their room (issue #508).
     add_executable(VisIVOStatusMessageRoomTest
         test_status_message_room.cpp

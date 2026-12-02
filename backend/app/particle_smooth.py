@@ -446,7 +446,11 @@ def kept_particles(grid: Grid, pos: np.ndarray, support: np.ndarray, weight: np.
         k_lo = math.ceil((lo[axis] - reach - float(x.max())) / period)
         k_hi = math.floor((hi[axis] + reach - float(x.min())) / period)
         if k_hi - k_lo + 1 > _MAX_IMAGES:
-            raise SmoothError("The grid spans far more periods of the box than can be wrapped.")
+            raise SmoothError(
+                f"The grid spans about {k_hi - k_lo + 1} periods of the box ({period:g} in the "
+                f"table's units), more than the {_MAX_IMAGES} that can be wrapped: the box length "
+                "does not match the window. Set the periodic box to None, or to the real box "
+                "length in the table's units.")
         parts_rows, parts_p = [], []
         for k in range(k_lo, k_hi + 1):
             shifted = x + k * period

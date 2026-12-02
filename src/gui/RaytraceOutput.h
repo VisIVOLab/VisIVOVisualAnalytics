@@ -127,6 +127,9 @@ private:
     void cancel();
     void forgetTask();
     void setStage(Stage stage, const QString &message = QString());
+    /// A render or save that failed: back to idle, the status line, and the
+    /// reason in a box in front (@p headline what failed, @p detail the backend's words).
+    void fail(const QString &headline, const QString &detail);
     /// ``png`` with the box and colour bar of ``camera``'s view drawn on it.
     QImage annotated(const QByteArray &png, const QJsonObject &camera) const;
     QNetworkReply *send(const QString &verb, const QString &path, const QByteArray &body = {});
