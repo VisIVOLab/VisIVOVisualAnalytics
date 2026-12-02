@@ -574,7 +574,36 @@ void SimulationDiagnosticsDialog::setGasPhasePreset(const profiles::GasPhasePres
     this->showGasPopulation();
     m_gasDensity->addItem(u"n_H, hydrogen number density [cm⁻³, physical]"_s, u"n_h"_s);
     m_gasDensity->addItem(u"Overdensity ρ / ⟨ρ_b⟩"_s, u"overdensity"_s);
-    if (!preset.overdensityAvailable) {
+    m_gasDensity->addItem(u"ρ in code units against the stored temperature, particle count"_s,
+                          u"group_reference"_s);
+    if (auto *model = qobject_cast<QStandardItemModel *>(m_gasDensity->model())) {
+        if (QStandardItem *item = model->item(2)) {
+            item->setToolTip(u"The simulation group's diagram: the Density block as stored, the "
+                             u"run's own temperature block (not derived from the internal "
+                             u"energy), one count per particle, 500 bins over the data range."_s);
+            if (!preset.storedTemperatureAvailable) {
+                item->setEnabled(false);
+                item->setText(u"ρ in code units against the stored temperature (no TEMP block)"_s);
+            }
+        }
+    }
+    if (!preset.derivedAvailable) {
+        // Only the stored-temperature diagram can be drawn (the run has no internal energy or no
+        // mass): the derived choices are greyed with the reason, and the dialog opens on the stored
+        // one.
+        if (auto *model = qobject_cast<QStandardItemModel *>(m_gasDensity->model())) {
+            for (int row : { 0, 1 })
+                if (QStandardItem *item = model->item(row)) {
+                    item->setEnabled(false);
+                    item->setToolTip(preset.derivedUnavailableReason);
+                }
+        }
+        m_gasDensity->setItemText(
+                0, u"n_H (not available: %1)"_s.arg(preset.derivedUnavailableReason));
+        m_gasDensity->setItemText(1, u"Overdensity ρ / ⟨ρ_b⟩ (not available)"_s);
+        m_gasDensity->setToolTip(preset.derivedUnavailableReason);
+        m_gasDensity->setCurrentIndex(2);
+    } else if (!preset.overdensityAvailable) {
         // Greyed, with the reason in the entry itself and in its tooltip.
         m_gasDensity->setItemText(1, u"Overdensity ρ / ⟨ρ_b⟩ (not available: Ω_b not stated)"_s);
         if (auto *model = qobject_cast<QStandardItemModel *>(m_gasDensity->model())) {
@@ -598,8 +627,11 @@ void SimulationDiagnosticsDialog::setGasPhasePreset(const profiles::GasPhasePres
 
 void SimulationDiagnosticsDialog::applyGasPhasePreset()
 {
-    const bool overdensity = m_gasDensity->currentData().toString() == u"overdensity"_s;
-    const profiles::PhaseRequest preset = profiles::gasPhaseRequest(m_datasetId, overdensity);
+    const QString density = m_gasDensity->currentData().toString();
+    const bool overdensity = density == u"overdensity"_s;
+    const profiles::PhaseRequest preset = density == u"group_reference"_s
+            ? profiles::gasPhaseReferenceRequest(m_datasetId)
+            : profiles::gasPhaseRequest(m_datasetId, overdensity);
     // Each name is an entry of the pickers when the table has the column.
     const auto select = [](QComboBox *box, const QString &field) {
         int at = box->findData(field);

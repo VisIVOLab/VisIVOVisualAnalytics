@@ -941,6 +941,84 @@ void TestParticleProfiles::aPhaseAnswerCarriesContoursUnitsAndExports()
     QCOMPARE(profiles::colourBarTitle(plain, QString()), u"log10 particle count per bin"_s);
 }
 
+void TestParticleProfiles::theGroupsPhaseDiagramNeedsTheStoredTemperatureBlock()
+{
+    // The reference request: rho as stored against the stored temperature, a count, 500 bins.
+    QJsonObject body;
+    profiles::addPhaseFields(body, profiles::gasPhaseReferenceRequest(u"d9"_s));
+    const QJsonObject x = body.value(u"x"_s).toObject();
+    const QJsonObject y = body.value(u"y"_s).toObject();
+    QCOMPARE(x.value(u"field"_s).toString(), u"rho"_s);
+    QCOMPARE(y.value(u"field"_s).toString(), u"temperature_block"_s);
+    QCOMPARE(x.value(u"scale"_s).toString(), u"log"_s);
+    QCOMPARE(y.value(u"scale"_s).toString(), u"log"_s);
+    QCOMPARE(x.value(u"bins"_s).toInt(), 500);
+    QCOMPARE(y.value(u"bins"_s).toInt(), 500);
+    QVERIFY(body.value(u"weight_field"_s).toString().isEmpty());
+    QVERIFY(!body.contains(u"centre"_s));
+    // Offered only when the component lists the block.
+    QJsonObject component = gasComponent(true);
+    QVERIFY(!profiles::gasPhasePreset(u"gadget"_s, component).storedTemperatureAvailable);
+    component.insert(u"columns"_s, QJsonArray{ u"x"_s, u"mass"_s, u"rho"_s, u"n_h"_s,
+                                                u"temperature_block"_s });
+    QVERIFY(profiles::gasPhasePreset(u"gadget"_s, component).storedTemperatureAvailable);
+    QVERIFY(profiles::gasPhasePreset(u"gadget"_s, component).derivedAvailable);
+
+    // Gas with RHO and TEMP but no internal energy and no mass: the derived diagram has no
+    // temperature, the stored-temperature one is still offered (and so is the tool).
+    QJsonObject stored = gasComponent(false, false);
+    stored.insert(u"columns"_s, QJsonArray{ u"x"_s, u"rho"_s, u"temperature_block"_s });
+    const profiles::GasPhasePreset storedOnly = profiles::gasPhasePreset(u"gadget"_s, stored);
+    QVERIFY(storedOnly.available);
+    QVERIFY(storedOnly.storedTemperatureAvailable);
+    QVERIFY(!storedOnly.derivedAvailable);
+    QVERIFY(!storedOnly.overdensityAvailable);
+    QVERIFY(storedOnly.derivedUnavailableReason.contains(u"temperature"_s));
+    QVERIFY(storedOnly.unavailableReason.isEmpty());
+    // The block without the density, or the density without the block: nothing is offered.
+    stored.insert(u"columns"_s, QJsonArray{ u"x"_s, u"temperature_block"_s });
+    QVERIFY(!profiles::gasPhasePreset(u"gadget"_s, stored).available);
+    stored.insert(u"columns"_s, QJsonArray{ u"x"_s, u"rho"_s });
+    QVERIFY(!profiles::gasPhasePreset(u"gadget"_s, stored).storedTemperatureAvailable);
+    // Not gas: the stored block does not make a dark-matter component offer it.
+    QJsonObject dark = gasComponent(true, true, 1);
+    dark.insert(u"columns"_s, QJsonArray{ u"x"_s, u"rho"_s, u"temperature_block"_s });
+    QVERIFY(!profiles::gasPhasePreset(u"gadget"_s, dark).available);
+}
+
+void TestParticleProfiles::aNamedObjectDefinitionLeavesTheChoicesToTheBackend()
+{
+    namespace op = visivo::objprops;
+    op::Facts facts;
+    op::Request r = op::defaultRequest(facts);
+    r.catalogueDatasetId = u"sub"_s;
+    r.definition = u"central_aperture"_s;
+    r.minGroupMassMsun = 1.0e13;
+    const QJsonObject b = op::body(r);
+    QCOMPARE(b.value(u"definition"_s).toString(), u"central_aperture"_s);
+    QCOMPARE(b.value(u"min_group_mass_msun"_s).toDouble(), 1.0e13);
+    // A field the request states wins over the definition's: none is stated.
+    for (const QString &name : { u"membership"_s, u"bh_rule"_s, u"centre"_s, u"centrals_only"_s,
+                                 u"aperture"_s, u"aperture_unit"_s })
+        QVERIFY2(!b.contains(name), qPrintable(name));
+    // The tool's quick look needs the black holes only; the analysis script the stars too.
+    QVERIFY(op::refusal(r, facts, true, false, true).isEmpty());
+    QVERIFY(op::refusal(r, facts, false, false, true).contains(u"stars"_s));
+    QVERIFY(op::refusal(r, facts, true, false, false).contains(u"black holes"_s));
+    r.definition = u"nearest_bh"_s;
+    QVERIFY(op::refusal(r, facts, false, false, true).isEmpty());
+    // The group's files are SubFind subhalos, not a legacy FoF table or a group catalogue.
+    op::Facts legacy;
+    legacy.legacyFof = true;
+    QVERIFY(op::refusal(r, legacy, true, true, true).contains(u"legacy"_s));
+    op::Facts groups;
+    groups.subhalo = false;
+    QVERIFY(op::refusal(r, groups, true, true, true).contains(u"subhalo"_s));
+    // No definition: the settings go out as before.
+    r.definition.clear();
+    QVERIFY(op::body(r).contains(u"membership"_s));
+}
+
 void TestParticleProfiles::theGasPresetIsOfferedForGasOnly()
 {
     // Gas with every column: n_H, and the overdensity when the snapshot gives Omega_b.

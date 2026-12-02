@@ -31,6 +31,8 @@ private slots:
     void aDownloadNeverReplacesAFileUnlessItCompletes();
     void aPhaseAnswerCarriesContoursUnitsAndExports();
     void theGasPresetIsOfferedForGasOnly();
+    void theGroupsPhaseDiagramNeedsTheStoredTemperatureBlock();
+    void aNamedObjectDefinitionLeavesTheChoicesToTheBackend();
     void aContourOutlinesTheBinsAtOrAboveItsLevel();
     void aSmoothedSliceRunsAsATaskAndNamesItsFile();
     void aSmoothedCubeIsPlannedAndAnOlderBackendIsToldToUpdate();

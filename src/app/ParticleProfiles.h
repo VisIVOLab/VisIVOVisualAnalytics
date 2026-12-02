@@ -999,13 +999,22 @@ inline QString phaseCsv(const PhaseResult &r, bool weighted)
 /// (density against temperature, mass-weighted, both axes logarithmic).
 struct GasPhasePreset
 {
+    /// Some phase diagram of the gas is offered: the derived one (n_H or overdensity against
+    /// temperature, `derivedAvailable`) or the stored-temperature one (`storedTemperatureAvailable`).
     bool available{ false };
+    /// The derived diagram has its columns (density block, internal energy, mass).
+    bool derivedAvailable{ false };
     /// Why the preset is not offered (empty when it is).
     QString unavailableReason;
+    /// Why the derived diagram is not offered while the stored-temperature one is.
+    QString derivedUnavailableReason;
     /// overdensity is a choice only when the gas component lists it (the
     /// snapshot states Omega_b and the run is comoving).
     bool overdensityAvailable{ false };
     QString overdensityReason;
+    /// The snapshot stores its own temperature (the TEMP block, `temperature_block`): the
+    /// simulation group's diagram uses it, in code units of density, counting particles (#707).
+    bool storedTemperatureAvailable{ false };
 };
 
 /// Decides the preset from the format the backend read and its description
@@ -1033,12 +1042,23 @@ inline GasPhasePreset gasPhasePreset(const QString &format, const QJsonObject &c
         missing << QStringLiteral("temperature (the InternalEnergy block)");
     if (!hasMass)
         missing << QStringLiteral("mass");
+    // The group's diagram needs the stored blocks only (no internal energy, no mass): it is offered
+    // whether or not the derived ones are.
+    preset.storedTemperatureAvailable = columns.contains(QStringLiteral("temperature_block"))
+            && columns.contains(QStringLiteral("rho"));
     if (!missing.isEmpty()) {
-        preset.unavailableReason = QStringLiteral("This gas component has no %1.")
-                                           .arg(missing.join(QStringLiteral(", ")));
+        const QString reason = QStringLiteral("This gas component has no %1.")
+                                       .arg(missing.join(QStringLiteral(", ")));
+        if (preset.storedTemperatureAvailable) {
+            preset.available = true;
+            preset.derivedUnavailableReason = reason;
+        } else {
+            preset.unavailableReason = reason;
+        }
         return preset;
     }
     preset.available = true;
+    preset.derivedAvailable = true;
     preset.overdensityAvailable = derived.contains(QStringLiteral("overdensity"));
     if (!preset.overdensityAvailable)
         preset.overdensityReason =
@@ -1057,6 +1077,19 @@ inline PhaseRequest gasPhaseRequest(const QString &datasetId, bool overdensity)
     req.x = { overdensity ? QStringLiteral("overdensity") : QStringLiteral("n_h"), true, 64 };
     req.y = { QStringLiteral("temperature"), true, 64 };
     req.weightField = QStringLiteral("mass");
+    return req;
+}
+
+/// The simulation group's own phase diagram (#707): x the density block in code units, y the
+/// temperature block the run stores (not derived from the internal energy), both logarithmic, one
+/// count per particle, 500 bins over the data range.
+inline PhaseRequest gasPhaseReferenceRequest(const QString &datasetId)
+{
+    PhaseRequest req;
+    req.datasetId = datasetId;
+    req.x = { QStringLiteral("rho"), true, 500 };
+    req.y = { QStringLiteral("temperature_block"), true, 500 };
+    req.weightField = QString();
     return req;
 }
 

@@ -172,10 +172,10 @@ private:
     QStringList m_runNotes;
 
     // Controls
-    QPointer<QComboBox> m_membership, m_apertureUnit, m_centre, m_bhRule;
+    QPointer<QComboBox> m_membership, m_apertureUnit, m_centre, m_bhRule, m_definition;
     QPointer<QDoubleSpinBox> m_aperture, m_halfMassSearch, m_centreSearch;
     QPointer<QCheckBox> m_centralsOnly;
-    QPointer<QLineEdit> m_minMass;
+    QPointer<QLineEdit> m_minMass, m_minGroupMass;
     QPointer<QSpinBox> m_minStars, m_mostMassive;
     QPointer<QLabel> m_centreWhy, m_membershipWhy;
     QPointer<QPushButton> m_run, m_cancel;
