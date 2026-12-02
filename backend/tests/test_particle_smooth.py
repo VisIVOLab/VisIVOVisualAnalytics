@@ -560,6 +560,80 @@ def test_a_cropped_copy_does_not_state_the_box_the_source_dropped(tmp_path):
     assert copy.component(0).periods() == {}
 
 
+def _hdf5_positions(path, spreads, box=BOX, chunked=False, ptypes=(0,)):
+    """A comoving HDF5 snapshot whose PartType<k> positions are uniform over
+    ``spreads[k]`` boxes; the header's BoxSize is ``box``."""
+    h5py = pytest.importorskip("h5py")
+    n = N_GAS
+    rng = np.random.default_rng(3)
+    with h5py.File(path, "w") as h:
+        hd = h.create_group("Header")
+        counts = np.zeros(6, dtype=np.uint32)
+        for t in ptypes:
+            counts[t] = n
+        hd.attrs["NumPart_ThisFile"] = counts.astype(np.int32)
+        hd.attrs["NumPart_Total"] = counts
+        hd.attrs["MassTable"] = np.zeros(6)
+        hd.attrs["NumFilesPerSnapshot"] = 1
+        hd.attrs["BoxSize"] = box
+        hd.attrs["Time"], hd.attrs["Redshift"] = 0.5, 1.0
+        hd.attrs["HubbleParam"], hd.attrs["Omega0"], hd.attrs["OmegaLambda"] = 0.7, 0.3, 0.7
+        h.create_group("Parameters").attrs["ComovingIntegrationOn"] = 1
+        for t in ptypes:
+            g = h.create_group(f"PartType{t}")
+            pos = rng.uniform(0, box * spreads[t], (n, 3)).astype(np.float32)
+            if chunked:
+                g.create_dataset("Coordinates", data=pos, chunks=(1024, 3), compression="lzf")
+            else:
+                g.create_dataset("Coordinates", data=pos)
+            g.create_dataset("Masses", data=np.ones(n, dtype=np.float32))
+            g.create_dataset("ParticleIDs", data=np.arange(n, dtype=np.uint32))
+
+
+def test_a_crop_keeps_the_box_only_when_every_copied_type_fits_it(tmp_path):
+    from app import gadget_snapshot as gs
+    from app import snapshot_crop as sc
+    path = str(tmp_path / "mixed.hdf5")
+    _hdf5_positions(path, {0: 75.0, 4: 1.0}, ptypes=(0, 4))          # wide gas, compact stars
+    source = gs.open_snapshot(path)
+    assert source.component(0).periods() == {} and source.component(4).periods() != {}
+    target = tmp_path / "mixed_copy.hdf5"
+    sc.crop_snapshot(source, target,
+                     lambda c, t: (lambda start, stop: np.arange(start, stop), 0, c.num_rows),
+                     types=[0, 4])
+    copy = gs.open_snapshot(str(target))
+    assert copy.component(0).periods() == {}
+
+
+def test_the_box_check_reads_only_its_blocks(tmp_path, monkeypatch):
+    from app import gadget_snapshot as gs
+    monkeypatch.setenv(gs.PIECE_CACHE_ENV, "0")      # every read goes to the file
+    path = str(tmp_path / "big.hdf5")
+    _hdf5_positions(path, {0: 1.0}, chunked=True)
+    read = []
+    original = gs._read_window
+    monkeypatch.setattr(gs, "_read_window", lambda d, a, b, c: (read.append(b - a),
+                                                                original(d, a, b, c))[1])
+    assert gs.open_snapshot(path).component(0).periods() != {}
+    block = gs.Component._FIT_BLOCK_ROWS
+    # 16 blocks on each of three axes, a chunk of slack each: nowhere near the
+    # 20,000 rows (60,000 values) the table holds.
+    assert 0 < sum(read) <= 3 * gs.Component._FIT_BLOCKS * 2 * block
+    assert sum(read) < 3 * N_GAS
+
+
+def test_a_replaced_file_gets_its_box_checked_again(tmp_path):
+    import os
+    from app import gadget_snapshot as gs
+    path = str(tmp_path / "same.hdf5")
+    _hdf5_positions(path, {0: 1.0})
+    assert gs.open_snapshot(path).component(0).periods() != {}
+    _hdf5_positions(path, {0: 75.0})                 # same path, rows and BoxSize
+    stat = os.stat(path)
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000_000))
+    assert gs.open_snapshot(path).component(0).periods() == {}
+
+
 def test_the_real_cluster_snapshot_has_no_period_its_positions_do_not_fit():
     snap = Path("~/Downloads/DemoData/Gadget/snap_092").expanduser()
     if not snap.is_file():

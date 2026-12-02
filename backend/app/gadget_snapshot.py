@@ -2270,9 +2270,12 @@ class Component:
     def _positions_fit_box(self, box: float) -> bool:
         """The positions span no more than about one and a half boxes on each
         axis (a periodic run keeps them in [0, box) or centred on 0). Judged
-        on a sample of the rows, once per component of a snapshot (components
+        on a sample of the rows, once per version of the files (components
         are made again at every open of a dataset)."""
-        key = (str(self.snapshot.path), self.ptype, self.num_rows, box)
+        pieces = (self.snapshot.pieces.get((self._sources["x"][0], self.ptype), ())
+                  if "x" in self._sources else ())
+        versions = tuple((p.path, *_stat(Path(p.path))) for p in dict.fromkeys(pieces))
+        key = (self.ptype, self.num_rows, box, versions)
         fit = _BOX_FIT.get(key)
         if fit is not None:
             return fit
@@ -2281,19 +2284,45 @@ class Component:
         if n:
             size = min(n, self._FIT_BLOCK_ROWS)
             starts = np.unique(np.linspace(0, n - size, self._FIT_BLOCKS).astype(np.int64))
-            rows = (starts[:, None] + np.arange(size, dtype=np.int64)).reshape(-1)
             for name in ("x", "y", "z"):
                 if name not in self._sources:
                     continue
-                v = np.asarray(self.take(name, rows), dtype=np.float64)
-                v = v[np.isfinite(v)]
-                if len(v) and float(v.max() - v.min()) > 1.5 * box:
+                values = np.concatenate([
+                    np.asarray(self._block_rows(name, int(s0), size), dtype=np.float64)
+                    for s0 in starts])
+                values = values[np.isfinite(values)]
+                if len(values) and float(values.max() - values.min()) > 1.5 * box:
                     fit = False
                     break
         if len(_BOX_FIT) > 256:
             _BOX_FIT.clear()
         _BOX_FIT[key] = fit
         return fit
+
+    def _block_rows(self, name: str, start: int, size: int) -> np.ndarray:
+        """``size`` rows of a position column from ``start``, each read on its
+        own and bounded: take() merges the rows it is given into windows that
+        run across the gaps, and the shared piece cache would decompress a
+        whole piece for a few rows. In-memory and memory-mapped pieces are
+        sliced as they are."""
+        block, column = self._sources[name]
+        pieces = self.snapshot.pieces[(block, self.ptype)]
+        out, first = [], 0
+        arrays = self._arrays.get(block)
+        for index, piece in enumerate(pieces):
+            lo, hi = max(start, first), min(start + size, first + piece.rows)
+            if lo < hi:
+                local = np.arange(lo - first, hi - first, dtype=np.int64)
+                if arrays is not None:
+                    out.append(arrays[index][local, column])
+                elif piece.offset is not None:
+                    out.append(piece.array()[local, column])
+                else:
+                    out.append(_read_rows_windowed(piece, local, column))
+            first += piece.rows
+        values = np.concatenate(out) if out else np.empty(0)
+        shift = self._read_shift(name)
+        return values if shift == 0.0 else values + shift
 
     # ── physics ──
     def _u_cgs(self) -> np.ndarray:
