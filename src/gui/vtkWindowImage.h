@@ -306,7 +306,8 @@ private:
     QPointer<QWidget> m_hiddenPageHolder;  ///< hidden container so no page is a free child of the window
     QPointer<QWidget> m_inspectorPageLayer;
     QPointer<QWidget> m_inspectorPageCatalogue;
-    QPointer<QWidget> m_inspectorPageInfo;
+    QPointer<QWidget> m_inspectorPageInfo;   ///< the LAYER rows of the Properties tab
+    QPointer<QWidget> m_inspectorPageWcs;    ///< its WCS rows (status, axes)
     QPointer<QWidget> m_orphanToolsPage;   ///< kept alive, not shown (Analysis tab supersedes it)
     const QString filepath;
     const QString remoteBackendUrl;

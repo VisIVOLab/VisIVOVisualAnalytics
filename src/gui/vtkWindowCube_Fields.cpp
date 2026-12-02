@@ -1208,6 +1208,9 @@ void vtkWindowCube::fieldsFollowMainCube()
 
 // ── The left dock's FIELDS section ──────────────────────────────────────────
 
+/// The seam / axis box of the slice layout: room for "seam" and a coordinate.
+static constexpr int kSeamFieldWidth = 62;
+
 void vtkWindowCube::addFieldDisplaySection(QVBoxLayout *rootLay)
 {
     if (!rootLay || !m_simulationVolume)
@@ -1244,17 +1247,7 @@ void vtkWindowCube::rebuildFieldsPanel()
     }
 
     using visivo::dock::makeKeyValueRow;
-    // A row value made of several controls fills the value column.
-    const auto composite = [](std::initializer_list<std::pair<QWidget *, int>> parts) {
-        auto *w = new QWidget();
-        auto *h = new QHBoxLayout(w);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(6);
-        for (const auto &part : parts)
-            h->addWidget(part.first, part.second);
-        w->setProperty("inspectorFillRow", true);
-        return w;
-    };
+    using visivo::dock::makeValueWithAction;
 
     // Add Field, and how the 2-D slice combines the fields.
     auto *top = new QWidget();
@@ -1290,7 +1283,8 @@ void vtkWindowCube::rebuildFieldsPanel()
         this->updateFieldComposite();
     });
     m_fieldSeamEdit = new QLineEdit();
-    m_fieldSeamEdit->setPlaceholderText(u"seam / axis"_s);
+    m_fieldSeamEdit->setPlaceholderText(u"seam"_s);
+    m_fieldSeamEdit->setFixedWidth(kSeamFieldWidth);
     m_fieldSeamEdit->setToolTip(
             u"Split: where the first field gives way to the second. Mirrored: where the axis of "
             u"symmetry is. In the units shown, along the slice's horizontal axis; empty: the "
@@ -1304,9 +1298,8 @@ void vtkWindowCube::rebuildFieldsPanel()
         m_fieldSeam = ok ? std::optional<double>(v) : std::nullopt;
         this->updateFieldComposite();
     });
-    layout->addWidget(makeKeyValueRow(u"Slice layout"_s,
-                                      composite({ { m_fieldLayoutCombo.data(), 1 },
-                                                  { m_fieldSeamEdit.data(), 1 } })));
+    layout->addWidget(makeKeyValueRow(
+            u"Slice layout"_s, makeValueWithAction(m_fieldLayoutCombo.data(), m_fieldSeamEdit.data())));
 
     // The overview: one line per field, this window's then the ones added. The
     // field whose settings follow is the one selected here or in Session Data.
@@ -1368,8 +1361,7 @@ void vtkWindowCube::rebuildFieldsPanel()
                     if (ui->vtkCube->renderWindow())
                         ui->vtkCube->renderWindow()->Render();
                 },
-                u"this window"_s, detail == names.first(),
-                names.first() + u" (this window)"_s);
+                u"this window"_s, detail == names.first(), names.first());
     for (const auto &f : m_fields) {
         const QString name = f->name;
         overviewRow(name, f->shown,
@@ -1518,8 +1510,7 @@ void vtkWindowCube::rebuildFieldsPanel()
                     this->fieldLookChanged(f, false);
                 }
             });
-            layout->addWidget(makeKeyValueRow(u"Stretch"_s,
-                                              composite({ { scale, 1 }, { gamma, 0 } })));
+            layout->addWidget(makeKeyValueRow(u"Stretch"_s, makeValueWithAction(scale, gamma)));
             layout->addWidget(makeKeyValueRow(u"Opacity"_s, slider));
 
             // Opacity by value: the switch and Rev., then the shape and its exponent.
@@ -1573,10 +1564,8 @@ void vtkWindowCube::rebuildFieldsPanel()
             connect(shape, &QComboBox::currentIndexChanged, this, apply);
             connect(shapeGamma, &QDoubleSpinBox::valueChanged, this, apply);
             connect(reversed, &QCheckBox::toggled, this, apply);
-            layout->addWidget(makeKeyValueRow(u"By value"_s,
-                                              composite({ { byOn, 1 }, { reversed, 0 } })));
-            layout->addWidget(makeKeyValueRow(u"Ramp"_s,
-                                              composite({ { shape, 1 }, { shapeGamma, 0 } })));
+            layout->addWidget(makeKeyValueRow(u"By value"_s, makeValueWithAction(byOn, reversed)));
+            layout->addWidget(makeKeyValueRow(u"Ramp"_s, makeValueWithAction(shape, shapeGamma)));
 
             const auto number = [this, fieldName](const char *placeholder, const QString &tip,
                                                   std::optional<double> current,

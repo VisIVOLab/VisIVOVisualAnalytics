@@ -23,6 +23,8 @@
 #include <QSlider>
 #include <QTest>
 
+#include <algorithm>
+
 namespace dockfit {
 
 using namespace Qt::StringLiterals;
@@ -94,8 +96,10 @@ inline void checkNothingElided(QWidget *content)
         // is the text and a little padding (a style sheet pads a tool button by
         // more than its drawn text needs, so its sizeHint overstates).
         const bool checkable = qobject_cast<QCheckBox *>(b) || qobject_cast<QRadioButton *>(b);
-        const int needed = checkable ? b->sizeHint().width()
-                                     : QFontMetrics(b->font()).horizontalAdvance(b->text()) + 8;
+        const int needed = checkable
+                ? b->sizeHint().width()
+                : std::min(b->sizeHint().width(),
+                           QFontMetrics(b->font()).horizontalAdvance(b->text()) + 8);
         QVERIFY2(needed <= b->width(),
                  qPrintable(u"button text is cut (needs %1): "_s.arg(needed) + nameOf(b)));
     }

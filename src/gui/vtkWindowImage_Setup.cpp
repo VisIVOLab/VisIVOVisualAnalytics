@@ -36,6 +36,7 @@
 #include "CopilotActionRouter.h"
 #include "DatasetBeamControl.h"
 #include "InspectorPanel.h"
+#include "theme/DockRowLayout.h"
 #include "ToolResultDialog.h"
 #include "vtkInteractorStyleProfile.h"
 #include "vtkLegendScaleActorWCS.h"
@@ -972,15 +973,14 @@ void vtkWindowImage::styleLayerDock()
     ui->labelLayerHdr->setStyleSheet(
             QStringLiteral("color:%1; font-family:'Lato'; font-size:11px; font-weight:600;")
                     .arg(QLatin1StringView(VisivoTheme::kOnSurface())));
+    // The layer's name elides to the column (its own text logic keeps it short);
+    // the label may be narrower than that text, so it never widens the dock.
+    ui->labelLayerHdr->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     settings->contentLayout()->addWidget(ui->labelLayerHdr);
 
     frameLayout->setContentsMargins(0, 0, 0, 0);
     frameLayout->setSpacing(6);
     // The colour map and its editor: one value of one row.
-    auto *mapValue = new QWidget(ui->frameLayerControls);
-    auto *mapLayout = new QHBoxLayout(mapValue);
-    mapLayout->setContentsMargins(0, 0, 0, 0);
-    mapLayout->setSpacing(6);
     if (ui->hboxColorMap) {
         ui->hboxColorMap->removeWidget(ui->comboLut);
         ui->hboxColorMap->removeWidget(ui->btnLutEdit);
@@ -989,9 +989,13 @@ void vtkWindowImage::styleLayerDock()
         delete ui->hboxColorMap;
         ui->hboxColorMap = nullptr;
     }
-    mapLayout->addWidget(ui->comboLut, 1);
-    mapLayout->addWidget(ui->btnLutEdit);
-    mapValue->setProperty("inspectorFillRow", true);   // fills the value column
+    // The names shown whole: the dock's field shrink would leave "Ini" of
+    // "Inferno", and the combo's own style is the one of the cube window's.
+    visivo::dock::styleColourMapCombo(ui->comboLut);
+    visivo::dock::styleLinkButton(ui->btnLutEdit);
+    ui->btnLutEdit->setFixedHeight(visivo::dock::kFieldHeight);
+    QWidget *mapValue = visivo::dock::makeValueWithAction(ui->comboLut, ui->btnLutEdit,
+                                                          ui->frameLayerControls);
     frameLayout->insertWidget(0, makeKeyValueRow(u"Colour map"_s, mapValue, ui->frameLayerControls));
     frameLayout->removeWidget(ui->sliderOpacity);
     ui->sliderOpacity->setProperty("inspectorFillRow", true);
@@ -1076,13 +1080,16 @@ void vtkWindowImage::setupInspector()
     if (!panel)
         return;
 
+    // The same sections as the cube window's Properties tab (#684): the identity
+    // rows, then DATASET, LAYER and WCS, each collapsible.
     panel->setProperties({
             { u"Dataset"_s, visivo::datasetDisplayName(this->filepath) },
             { u"Type"_s, u"IMAGE"_s },
-            { u"Path"_s, visivo::datasetPathLabel(this->filepath) },
-            { u"Session"_s, this->remoteSessionId },
-            { u"Backend"_s, this->remoteBackendUrl },
     });
+    panel->addPropertyCaption(u"DATASET"_s);
+    panel->addPropertyRow(u"Path"_s, visivo::datasetPathLabel(this->filepath));
+    panel->addPropertyRow(u"Session"_s, this->remoteSessionId);
+    panel->addPropertyRow(u"Backend"_s, this->remoteBackendUrl);
     m_unitValueLabel = new QLabel();
     panel->addPropertyRow(u"Unit"_s, m_unitValueLabel.data());
     m_beamControl = new DatasetBeamControl();
@@ -1131,7 +1138,14 @@ void vtkWindowImage::setupInspector()
         m_polVecSettingsBlock->setParent(panel);
         m_polVecSettingsBlock->hide();
     }
-    if (this->m_inspectorPageInfo)      panel->addPropertiesSection(this->m_inspectorPageInfo);
+    if (this->m_inspectorPageInfo) {
+        panel->addPropertyCaption(u"LAYER"_s);
+        panel->addPropertiesSection(this->m_inspectorPageInfo);
+    }
+    if (this->m_inspectorPageWcs) {
+        panel->addPropertyCaption(u"WCS"_s);
+        panel->addPropertiesSection(this->m_inspectorPageWcs);
+    }
     // Re-home the kept-alive Tools page as a HIDDEN child of the inspector (not a
     // free child of the QMainWindow, where it could paint over the left dock).
     if (this->m_orphanToolsPage) {
@@ -2267,7 +2281,13 @@ void vtkWindowImage::setupSidebar()
     auto *pageInfo = new QWidget;
     auto *infoLayout = new QVBoxLayout(pageInfo);
     infoLayout->setContentsMargins(0, 0, 0, 0);
-    infoLayout->setSpacing(2);
+    infoLayout->setSpacing(6);
+    // The sky coordinates are a section of their own in the Inspector, like the
+    // cube's WCS section.
+    auto *pageWcs = new QWidget;
+    auto *wcsLayout = new QVBoxLayout(pageWcs);
+    wcsLayout->setContentsMargins(0, 0, 0, 0);
+    wcsLayout->setSpacing(6);
 
     {
         const QFileInfo fi(this->filepath);
@@ -2275,21 +2295,23 @@ void vtkWindowImage::setupSidebar()
 
         // A row whose value is a label made here, so a later change of layer can
         // write to it (refreshUnitAndBeamRows).
-        const auto addValue = [&](const QString &key, const QString &value,
-                                  const QString &tip = {}) {
+        const auto addValue = [&](QVBoxLayout *into, QWidget *host, const QString &key,
+                                  const QString &value, const QString &tip = {}) {
             auto *label = new QLabel;
             visivo::dock::styleValueLabel(label, value);
             if (!tip.isEmpty())
                 label->setToolTip(VisivoTheme::wrappingToolTip(tip));
-            infoLayout->addWidget(visivo::dock::makeKeyValueRow(key, label, pageInfo));
+            into->addWidget(visivo::dock::makeKeyValueRow(key, label, host));
             return label;
         };
-        m_activeLayerValueLabel = addValue(u"Active layer"_s,
+        m_activeLayerValueLabel = addValue(infoLayout, pageInfo, u"Active layer"_s,
                                            visivo::datasetDisplayName(this->filepath),
                                            fi.absoluteFilePath());
-        m_layerCountValueLabel = addValue(u"Layers"_s, QString::number(nLayers));
-        addValue(u"Directory"_s, compactDirPath(fi.absolutePath()), fi.absolutePath());
-        addValue(u"WCS"_s, this->remoteWcsStatus);
+        m_layerCountValueLabel = addValue(infoLayout, pageInfo, u"Layers"_s,
+                                          QString::number(nLayers));
+        addValue(infoLayout, pageInfo, u"Directory"_s, compactDirPath(fi.absolutePath()),
+                 fi.absolutePath());
+        addValue(wcsLayout, pageWcs, u"Status"_s, this->remoteWcsStatus);
     }
 
     // Axes: one row each, the type (and unit) and the step.
@@ -2312,8 +2334,8 @@ void vtkWindowImage::setupSidebar()
                     visivo::layerctx::axisRowText(ax + 1, ctype, cunit, collapsed)
                     + (collapsed ? u". An axis of the plane, not the unit of the values (see Unit)."_s
                                  : QString())));
-            infoLayout->addWidget(
-                    visivo::dock::makeKeyValueRow(u"Axis %1"_s.arg(ax + 1), label, pageInfo));
+            wcsLayout->addWidget(
+                    visivo::dock::makeKeyValueRow(u"Axis %1"_s.arg(ax + 1), label, pageWcs));
         }
     }
 
@@ -2322,10 +2344,9 @@ void vtkWindowImage::setupSidebar()
         auto *warnMsg = new QLabel(u"\u26A0  "_s + this->remoteWcsWarningMessage);
         warnMsg->setStyleSheet(u"QLabel { color: #BB9900; font-size: 10px; }"_s);
         warnMsg->setWordWrap(true);
-        infoLayout->addWidget(warnMsg);
+        wcsLayout->addWidget(warnMsg);
     }
 
-    infoLayout->addStretch(1);
 
     // VLKB catalogue overlays: compact sources / filaments over the image
     // footprint. They are TOOLS - they query the Hi-GAL / VLKB catalogues and
@@ -2393,12 +2414,13 @@ void vtkWindowImage::setupSidebar()
     holder->hide();
     auto *holderLayout = new QVBoxLayout(holder);
     holderLayout->setContentsMargins(0, 0, 0, 0);
-    for (QWidget *p : { ui->pageLayer, ui->pageCatalogue, pageTools, pageInfo })
+    for (QWidget *p : { ui->pageLayer, ui->pageCatalogue, pageTools, pageInfo, pageWcs })
         holderLayout->addWidget(p);
     this->m_hiddenPageHolder       = holder;
     this->m_inspectorPageLayer     = ui->pageLayer;
     this->m_inspectorPageCatalogue = ui->pageCatalogue;
     this->m_inspectorPageInfo      = pageInfo;
+    this->m_inspectorPageWcs       = pageWcs;
     this->m_orphanToolsPage        = pageTools;
 
     this->actionShowControlsSidebar = new QAction(u"Inspector Panel"_s, this);

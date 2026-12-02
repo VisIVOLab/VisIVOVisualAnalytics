@@ -1174,7 +1174,7 @@ void vtkWindowCatalogue3D::setupWorkspaceDocks()
         panel->addPropertyRow(subfind ? u"Objects"_s : u"Particle type"_s,
                               this->m_componentMetadata.value(u"name"_s).toString());
         if (subfind)
-            panel->addPropertyRow(u"Target interaction"_s,
+            panel->addPropertyRow(u"Interaction"_s,
                                   u"Select to inspect; double-click to frame its radius"_s);
         const QString stored = particleUnitsSummary(
                 this->m_componentMetadata.value(u"units"_s).toObject());
@@ -1183,7 +1183,7 @@ void vtkWindowCatalogue3D::setupWorkspaceDocks()
         const QString physical = particlePhysicalSummary(
                 this->m_componentMetadata.value(u"physical"_s).toObject());
         if (!physical.isEmpty())
-            panel->addPropertyRow(u"Physical conversion"_s, physical);
+            panel->addPropertyRow(u"Conversion"_s, physical);
     }
     // A legacy FoF catalogue's positions were moved into its snapshot's frame
     // (#640): the lead on the row, the backend's whole sentence on hover.

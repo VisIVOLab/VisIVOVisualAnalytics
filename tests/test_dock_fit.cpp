@@ -17,6 +17,7 @@
 
 #include "DockFitCheck.h"
 
+#include "ElideOnResize.h"
 #include "PhysicalUnitsControl.h"
 #include "theme/DockRowLayout.h"
 #include "theme/DockWidgets.h"
@@ -28,6 +29,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPixmap>
@@ -236,6 +238,148 @@ void addPlutoSections(LeftDock &dock)
     series->addWidget(new QSlider(Qt::Horizontal, page));
 }
 
+/// The PLUTO FIELDS section: the layout row, the overview, one field's settings.
+void addFieldsSection(LeftDock &dock)
+{
+    QVBoxLayout *lay = dock.section(u"FIELDS"_s);
+    QWidget *page = dock.scroll->widget();
+    lay->addWidget(new QPushButton(u"Add Field…"_s, page));
+    auto *layout = new QComboBox(page);
+    layout->addItems({ u"Layered"_s, u"Additive"_s, u"Split"_s, u"Mirrored"_s });
+    auto *seam = new QLineEdit(page);
+    seam->setPlaceholderText(u"seam"_s);
+    seam->setFixedWidth(62);
+    lay->addWidget(makeKeyValueRow(u"Slice layout"_s, makeValueWithAction(layout, seam, page), page));
+    // The overview: a check box, the name, a note.
+    for (const QString &name : { u"rho"_s, u"prs"_s }) {
+        auto *row = new QWidget(page);
+        auto *h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->addWidget(new QCheckBox(row));
+        auto *pick = new QPushButton(name, row);
+        pick->setFlat(true);
+        h->addWidget(pick, 1);
+        h->addWidget(new QLabel(name == u"rho"_s ? u"this window"_s : u"Viridis, Log"_s, row));
+        row->setMinimumHeight(kRowHeight);
+        lay->addWidget(row);
+    }
+    lay->addWidget(makeKeyValueRow(u"Opacity"_s, new QSlider(Qt::Horizontal, page), page));
+    auto *scale = new QComboBox(page);
+    scale->addItems({ u"Linear"_s, u"Log"_s, u"Sqrt"_s, u"Square"_s, u"Power"_s });
+    auto *gamma = new QDoubleSpinBox(page);
+    gamma->setPrefix(u"γ "_s);
+    gamma->setMinimumWidth(gamma->fontMetrics().horizontalAdvance(u"γ 10.00"_s) + 36);
+    lay->addWidget(makeKeyValueRow(u"Stretch"_s, makeValueWithAction(scale, gamma, page), page));
+    lay->addWidget(makeKeyValueRow(
+            u"By value"_s, makeValueWithAction(new QCheckBox(u"On"_s, page), new QCheckBox(u"Rev."_s, page), page),
+            page));
+    for (const QString &key : { u"Min"_s, u"Max"_s, u"Threshold"_s }) {
+        auto *edit = new QLineEdit(page);
+        edit->setPlaceholderText(u"auto"_s);
+        lay->addWidget(makeKeyValueRow(key, edit, page));
+    }
+    lay->addWidget(makeKeyValueRow(u"Colour bar"_s, new QCheckBox(u"Show"_s, page), page));
+}
+
+/// The image window's left dock: layer settings and overlays.
+void addImageLeftDock(LeftDock &dock)
+{
+    QWidget *page = dock.scroll->widget();
+    QVBoxLayout *settings = dock.section(u"LAYER SETTINGS"_s);
+    auto *layerName = new QLabel(u"vlkb-cutout_2023-07-1...wgls_m030039_PSW.fits"_s, page);
+    layerName->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    ElideOnResize::apply(layerName, layerName->text());
+    settings->addWidget(layerName);
+    auto *edit = new QPushButton(u"Edit"_s, page);
+    styleLinkButton(edit);
+    settings->addWidget(makeKeyValueRow(
+            u"Colour map"_s, makeValueWithAction(colourMapCombo(page), edit, page), page));
+    settings->addWidget(makeKeyValueRow(u"Opacity"_s, new QSlider(Qt::Horizontal, page), page));
+    QVBoxLayout *overlays = dock.section(u"OVERLAYS"_s);
+    for (const QString &name : { u"Catalogue sources"_s, u"Source labels"_s,
+                                 u"Polarisation vectors"_s, u"WCS axes"_s, u"Annotations"_s }) {
+        auto *row = new QWidget(page);
+        auto *h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->addWidget(new QCheckBox(name, row), 1);
+        h->addWidget(new QLabel(u"0"_s, row));
+        overlays->addWidget(row);
+    }
+}
+
+/// The image window's Inspector (Properties tab) at its width: the identity rows,
+/// then the DATASET, LAYER and WCS sections, hosted as the Inspector hosts a page.
+struct InspectorModel
+{
+    explicit InspectorModel(int width)
+    {
+        scroll.setFixedSize(width, 700);
+        scroll.setWidgetResizable(true);
+        scroll.setFrameShape(QFrame::NoFrame);
+        page = new QWidget(&scroll);
+        layout = new QVBoxLayout(page);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(0);
+        layout->addStretch(1);
+        fitPageToViewportWidth(&scroll, page);
+        scroll.setWidget(page);
+    }
+
+    QVBoxLayout *identity()
+    {
+        auto *block = new QWidget(page);
+        auto *l = new QVBoxLayout(block);
+        l->setContentsMargins(10, 0, 10, 4);
+        l->setSpacing(6);
+        layout->insertWidget(layout->count() - 1, block);
+        return l;
+    }
+
+    QVBoxLayout *section(const QString &title)
+    {
+        auto *s = new CollapsibleSection(title, true, false, page);
+        layout->insertWidget(layout->count() - 1, s);
+        return s->contentLayout();
+    }
+
+    void row(QVBoxLayout *into, const QString &key, const QString &value)
+    {
+        into->addWidget(makeKeyValueRow(key, value, page));
+    }
+
+    QScrollArea scroll;
+    QWidget *page{ nullptr };
+    QVBoxLayout *layout{ nullptr };
+};
+
+void fillImageInspector(InspectorModel &m)
+{
+    QVBoxLayout *id = m.identity();
+    m.row(id, u"Dataset"_s, u"vlkb-cutout_2023-07-12_05-08-36_667625_continuum-higal.fits"_s);
+    m.row(id, u"Type"_s, u"IMAGE"_s);
+    QVBoxLayout *dataset = m.section(u"DATASET"_s);
+    m.row(dataset, u"Path"_s, u"/Users/someone/Downloads/DemoData/vlkb-cutout_2023.fits"_s);
+    m.row(dataset, u"Session"_s, u"13d48ea5-729...f6a7041d1b54"_s);
+    m.row(dataset, u"Backend"_s, u"http://localhost:18900"_s);
+    m.row(dataset, u"Unit"_s, u"MJy/sr"_s);
+    auto *beam = new QWidget(m.page);
+    auto *bh = new QHBoxLayout(beam);
+    bh->setContentsMargins(0, 0, 0, 0);
+    bh->addStretch(1);
+    bh->addWidget(new QLabel(u"none in the header"_s, beam));
+    bh->addWidget(new QToolButton(beam));
+    beam->setProperty("inspectorFillRow", true);
+    dataset->addWidget(makeKeyValueRow(u"Beam"_s, beam, m.page));
+    QVBoxLayout *layer = m.section(u"LAYER"_s);
+    m.row(layer, u"Active layer"_s, u"vlkb-cutout_2...0039_PSW.fits"_s);
+    m.row(layer, u"Layers"_s, u"1"_s);
+    m.row(layer, u"Directory"_s, u".../Downloads/DemoData"_s);
+    QVBoxLayout *wcs = m.section(u"WCS"_s);
+    m.row(wcs, u"Status"_s, u"ok"_s);
+    m.row(wcs, u"Axis 1"_s, u"GLON-CAR  Δ -0.0016667"_s);
+    m.row(wcs, u"Axis 2"_s, u"GLAT-CAR  Δ 0.0016667"_s);
+}
+
 }   // namespace
 
 class TestDockFit : public QObject
@@ -273,6 +417,25 @@ private:
         addVolumeDisplay(d);
         addLayers(d);
         addPlutoSections(d);
+        addFieldsSection(d);
+    }
+
+    static void imageState(LeftDock &d) { addImageLeftDock(d); }
+
+    /// The image window's Inspector, measured at one width.
+    static void checkInspector(int width)
+    {
+        InspectorModel m(width);
+        fillImageInspector(m);
+        m.scroll.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&m.scroll));
+        QCoreApplication::processEvents();
+        dockfit::checkFits(&m.scroll, m.page);
+        dockfit::checkNothingElided(m.page);
+        dockfit::checkOneValueColumn(m.page);
+        // Sections, collapsible, like the cube window's docks.
+        QVERIFY2(m.page->findChildren<CollapsibleSection *>().size() >= 3,
+                 "the Inspector has no collapsible sections");
     }
 
 private slots:
@@ -286,6 +449,23 @@ private slots:
     void leftDock_volume_default() { checkLeft(volumeState, VisivoTheme::kLeftDockWidth); }
     void leftDock_pluto_default() { checkLeft(plutoState, VisivoTheme::kLeftDockWidth); }
     void leftDock_pluto_narrow() { checkLeft(plutoState, kWithScrollBar); }
+    void leftDock_image_default() { checkLeft(imageState, VisivoTheme::kLeftDockWidth); }
+    void leftDock_image_narrow() { checkLeft(imageState, kWithScrollBar); }
+    void inspector_image_default() { checkInspector(VisivoTheme::kRightDockWidth); }
+    void inspector_image_wide() { checkInspector(VisivoTheme::kRightDockWidth + 80); }
+
+    void collapsingASectionHidesItsRows()
+    {
+        LeftDock dock(VisivoTheme::kLeftDockWidth);
+        sliceState(dock);
+        dock.show();
+        auto sections = dock.scroll->widget()->findChildren<CollapsibleSection *>();
+        QVERIFY(sections.size() >= 3);
+        CollapsibleSection *first = sections.first();
+        QVERIFY(first->content()->isVisible());
+        first->setExpanded(false);
+        QVERIFY(!first->content()->isVisible());
+    }
 };
 
 QTEST_MAIN(TestDockFit)
