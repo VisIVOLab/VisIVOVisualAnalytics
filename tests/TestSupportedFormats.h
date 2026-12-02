@@ -24,4 +24,5 @@ private slots:
     void gadgetSnapshotsMatchByTheirNames();
     void ramsesOutputsMatchByTheirNames();
     void aFitsTheBackendRecognisedByContentIsListedWithTheFitsGroups();
+    void aCasaOrMiriadDirectoryIsListedAsOneImage();
 };

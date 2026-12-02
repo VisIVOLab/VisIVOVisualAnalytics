@@ -16,6 +16,9 @@ class FileEntry(BaseModel):
     size: int = 0
     modified_time: str = ""
     is_fits: bool = False
+    # A directory that is one image: "casa" (a CASA image) or "miriad" (a
+    # MIRIAD dataset), opened as a file would be (issue #495). "" for any other.
+    dataset: str = ""
 
 
 class FilesListResponse(BaseModel):
