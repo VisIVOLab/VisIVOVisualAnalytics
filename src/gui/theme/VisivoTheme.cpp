@@ -1449,6 +1449,18 @@ void installToolTipGuard(QApplication *app, const QString &css)
 
 }   // namespace
 
+QString dockFieldStyleSheet()
+{
+    // An attribute selector outranks the plain type selectors of the theme, so
+    // this wins over their 6px 10px / 13px (a 32 px field) without !important.
+    return QStringLiteral(
+            "QLineEdit[dockField=\"true\"], QAbstractSpinBox[dockField=\"true\"],"
+            "QComboBox[dockField=\"true\"] {"
+            "  padding: 2px 8px;"
+            "  font-size: 12px;"
+            "}");
+}
+
 void applyDarkTo(QApplication *app)
 {
     // Mark the active theme so factory functions / inline accessors return the
@@ -1501,7 +1513,7 @@ void applyDarkTo(QApplication *app)
     app->setPalette(pal);
 
     // ── 4. QSS ────────────────────────────────────────────────────────────────
-    app->setStyleSheet(darkStyleSheet());
+    app->setStyleSheet(darkStyleSheet() + dockFieldStyleSheet());
 }
 
 // ── Light theme ───────────────────────────────────────────────────────────────
@@ -2052,7 +2064,7 @@ void applyLightTo(QApplication *app)
     app->setPalette(pal);
 
     // ── 4. QSS ────────────────────────────────────────────────────────────────
-    app->setStyleSheet(lightStyleSheet());
+    app->setStyleSheet(lightStyleSheet() + dockFieldStyleSheet());
 }
 
 } // namespace VisivoTheme

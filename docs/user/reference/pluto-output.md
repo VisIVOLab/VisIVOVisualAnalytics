@@ -50,8 +50,8 @@ the physical units.
 - The choice is kept **for the run folder** (the folder of the data file), on
   the backend. The next output of the run, and the other variables of the same
   one, open without asking.
-- To change it later, open the run's Inspector and use **Run files ▸ Files…**
-  below *Units*. A new `definitions.h` changes the units at once; a new grid or
+- To change it later, use **Run files ▸ Files…** in the *UNITS* section of the
+  left dock, below *Units*. A new `definitions.h` changes the units at once; a new grid or
   `dbl.out` is used when the dataset is opened again. *Forget kept files* goes
   back to the automatic search.
 - *Data ▸ Cartesian View of a PLUTO Output…* asks the same question when the
@@ -78,10 +78,12 @@ a constrained-transport run (`Bx1s` …) are not listed.
 ## Several variables in one view
 
 To see two or three variables of the run together (a passive tracer over the
-density, ρ beside p), open one and use *Add Field…* in the Inspector, *Fields*.
-It lists the other variables of the output; pick one and it joins this window.
-At most three fields are in one view, this one included. Each field has its own
-block: *Shown*, *Bar*, *Opacity*, a colour map (it starts as a black-to-colour
+density, ρ beside p), open one and use *Add Field…* in the left dock, *FIELDS*.
+It lists the other variables of the output; pick one and it joins this window,
+with a *FIELD* row in Session Data. At most three fields are in one view, this
+one included. *FIELDS* has one line per field (the box shows or hides it, the
+name selects it) and, under them, the settings of the selected field; selecting
+the field's row in Session Data does the same. They are: *Bar*, *Opacity*, a colour map (it starts as a black-to-colour
 map so that fields add up as dyes), a stretch (*Linear*, *Log*, *Sqrt*,
 *Square* or *Power*, as the window's own map; a positive field over three
 decades starts on *Log*, and *Power* takes its exponent from the box beside
@@ -166,7 +168,7 @@ converted to the new units.
 ## Slices along x, y or z
 
 A simulation volume is not a spectral cube, so its slice is not a channel. In
-the Inspector, *Slice*:
+the left dock, *SLICE*:
 
 - *Along* picks the axis the plane is normal to: X, Y or Z. The 2-D view then
   shows the other two axes (a Y slice is x by z), the cutting plane in the 3-D
@@ -185,7 +187,8 @@ own cutting plane at the last Z channel.
 ## A run's outputs as a time series
 
 When the run directory holds more than one output of the variable you opened,
-the Inspector shows a *Time series* section above *Dataset*. It lists the
+the left dock shows a *TIME SERIES* section below *UNITS*: which output is drawn is
+display, like the units. It lists the
 outputs `dbl.out` (or `flt.out`) names whose file for this variable is there, so
 an output that was never written, or a variable copied for some outputs only, is
 simply not in the series. The section has:
@@ -205,7 +208,7 @@ where the old one was and the old one closes. What you set up stays:
 - the slice's pan and zoom, and the 3-D camera;
 - the colour maps, their scale (Linear, Log, ...) and gamma, and the slice's
   *Invert*;
-- the colour range **when you fixed it**: a slice range kept with *Same range on every channel*
+- the colour range **when you fixed it**: a slice range kept with *Same range, all channels*
   (or set by a percentile or typed Min/Max), and a 3-D Min/Max typed in the LUT
   editor. Otherwise each output is coloured from its own values, as a
   newly opened output is. Fix the range to compare outputs by colour;
@@ -258,7 +261,7 @@ G, coordinates in cm and the time (L/V) in s. Tracers stay as they are.
 Expressions such as `(1.0e-24*CONST_mp)` are evaluated with PLUTO's constants.
 A grid shown in cell indices (see below) has no coordinates to convert.
 
-*Units* in the Inspector shows what is in force and where it came from. The same
+*Units* in the left dock shows what is in force and where it came from. The same
 two controls are in the cube window's **View ▸ Units** menu (*Physical Units*
 and *Set Units…*). They are there even when the run gives no units: *Physical*
 is then greyed out, its tooltip says that no `definitions.h` was found, and

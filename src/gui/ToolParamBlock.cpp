@@ -2,6 +2,7 @@
 
 #include "theme/VisivoTheme.h"
 
+#include <QAbstractItemModel>
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QComboBox>
@@ -16,6 +17,8 @@
 #include <QSpinBox>
 #include <QValidator>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -56,7 +59,13 @@ void ToolParamBlock::addRow(const QString &label, QWidget *field)
     // The page is given the viewport's width whatever a long item asks for, so a
     // field may ask for what it shows; fitControls() sizes it to that.
     field->setSizePolicy(QSizePolicy::Expanding, field->sizePolicy().verticalPolicy());
-    m_form->addRow(label, field);
+    // No label: the field takes the whole row. Left in the field column it had the
+    // label column's width less (a check box's text was cut at some Inspector
+    // widths) and the column was empty beside it.
+    if (label.isEmpty())
+        m_form->addRow(field);
+    else
+        m_form->addRow(label, field);
 }
 
 QLabel *ToolParamBlock::addNote(const QString &text)
@@ -143,6 +152,19 @@ void ToolParamBlock::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
 }
 
+void ToolParamBlock::fitComboMinimum(QComboBox *combo)
+{
+    // The form decides whether "label | combo" fits from the combo's MINIMUM
+    // width, which for a combo left like this is a few characters: the row stayed
+    // on one line, the combo got what the (wider) label column left it and its
+    // text was elided ("FWHM, Gaussian fit (slow") over a stretch of Inspector
+    // widths. With the minimum at what it shows, the row wraps instead. Capped, so
+    // a very long entry elides rather than push past the card.
+    combo->ensurePolished();
+    combo->setMinimumWidth(0);
+    combo->setMinimumWidth(std::min(combo->sizeHint().width(), kComboMinimumCap));
+}
+
 void ToolParamBlock::fitControls()
 {
     // The Inspector is a fixed 320 px column whose page is given the viewport's
@@ -155,22 +177,43 @@ void ToolParamBlock::fitControls()
     for (QComboBox *combo : findChildren<QComboBox *>()) {
         combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         combo->setMinimumContentsLength(0);
+        fitComboMinimum(combo);
+        // A combo filled once the block is on screen (a list the backend answers)
+        // is measured again when its items change.
+        if (!combo->property("visivoComboWatched").toBool()) {
+            combo->setProperty("visivoComboWatched", true);
+            const auto refit = [this, combo]() { fitComboMinimum(combo); };
+            connect(combo->model(), &QAbstractItemModel::rowsInserted, combo, refit);
+            connect(combo->model(), &QAbstractItemModel::rowsRemoved, combo, refit);
+            connect(combo->model(), &QAbstractItemModel::modelReset, combo, refit);
+            connect(combo->model(), &QAbstractItemModel::dataChanged, combo, refit);
+        }
     }
     for (QLineEdit *edit : findChildren<QLineEdit *>()) {
         // A spin box's or a combo's editor is sized by its owner.
         if (qobject_cast<QAbstractSpinBox *>(edit->parentWidget())
             || qobject_cast<QComboBox *>(edit->parentWidget()))
             continue;
-        // Only a number field: "-1.23457e-10" is as long as a six-figure value gets.
-        if (!qobject_cast<const QDoubleValidator *>(edit->validator())
-            && !qobject_cast<const QIntValidator *>(edit->validator()))
-            continue;
         edit->ensurePolished();
         const QFontMetrics fm(edit->font());
+        // What the field has to show: its placeholder, and for a number field the
+        // longest number it takes ("-1.23457e-10" is as long as a six-figure value
+        // gets; a block may name another with the kNumberSample property).
+        int shown = fm.horizontalAdvance(edit->placeholderText());
+        const QString sample = edit->property(kNumberSample).toString();
+        if (!sample.isEmpty())
+            shown = std::max(shown, fm.horizontalAdvance(sample));
+        else if (qobject_cast<const QDoubleValidator *>(edit->validator())
+                 || qobject_cast<const QIntValidator *>(edit->validator()))
+            shown = std::max(shown, fm.horizontalAdvance(u"-1.23457e-10"_s));
+        if (shown == 0)
+            continue;
         // QLineEdit::sizeHint() is 17 "x" plus the style's frame and padding,
-        // so what is left after the 17 is the chrome around any text.
-        const int chrome = edit->sizeHint().width() - 17 * fm.horizontalAdvance(u'x');
-        edit->setMinimumWidth(chrome + fm.horizontalAdvance(u"-1.23457e-10"_s));
+        // so what is left after the 17 is the chrome around any text; the clear
+        // button takes its own room inside the box.
+        const int chrome = edit->sizeHint().width() - 17 * fm.horizontalAdvance(u'x')
+                + (edit->isClearButtonEnabled() ? kClearButtonRoom : 0);
+        edit->setMinimumWidth(chrome + shown);
     }
     for (QAbstractSpinBox *spin : findChildren<QAbstractSpinBox *>()) {
         // A spin box in a table cell is sized by its column; a minimum width here

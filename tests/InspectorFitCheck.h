@@ -15,6 +15,8 @@
 //   - any control that reaches past the block's right edge.
 // A process of its own links it: it needs QtWidgets, which VisIVOTests does not.
 
+#include "ToolParamBlock.h"
+
 #include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
@@ -26,6 +28,8 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStringList>
+#include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QTableView>
 #include <QVBoxLayout>
 
@@ -138,6 +142,24 @@ inline QStringList clippedControls(QWidget *block)
             if (combo->sizeHint().width() > combo->width())
                 add(w, QStringLiteral("hint %1 px, box %2 px")
                                .arg(combo->sizeHint().width()).arg(combo->width()));
+            // The size hint is what the combo asks for, not what it draws: the
+            // style (and the application's style sheet) may leave the text less
+            // room than the hint assumed, and the text is then elided ("FWHM,
+            // Gaussian fit (slow") whatever the hint says. So each choice is
+            // measured against the room the style gives the text of this very box.
+            QStyleOptionComboBox opt;
+            opt.initFrom(combo);
+            opt.editable = combo->isEditable();
+            opt.frame = combo->hasFrame();
+            const QRect field = combo->style()->subControlRect(
+                    QStyle::CC_ComboBox, &opt, QStyle::SC_ComboBoxEditField, combo);
+            const QFontMetrics fm(combo->font());
+            for (int i = 0; i < combo->count(); ++i)
+                if (fm.horizontalAdvance(combo->itemText(i)) > field.width())
+                    add(w, QStringLiteral("choice \"%1\" %2 px, room for the text %3 px")
+                                   .arg(combo->itemText(i))
+                                   .arg(fm.horizontalAdvance(combo->itemText(i)))
+                                   .arg(field.width()));
         } else if (const auto *spin = qobject_cast<const QAbstractSpinBox *>(w)) {
             const QLineEdit *edit = spin->findChild<QLineEdit *>();
             const QFontMetrics fm(spin->font());
@@ -152,7 +174,10 @@ inline QStringList clippedControls(QWidget *block)
             // What is left of the box once the style's frame and padding are taken:
             // QLineEdit's size hint is 17 "x" plus exactly that.
             const int chrome = edit->sizeHint().width() - 17 * fm.horizontalAdvance(QLatin1Char('x'));
-            const int room = edit->width() - chrome;
+            // The clear button is drawn over the text once there is some.
+            const int clear = edit->isClearButtonEnabled() && !edit->text().isEmpty()
+                    ? ToolParamBlock::kClearButtonRoom : 0;
+            const int room = edit->width() - chrome - clear;
             const QString shown = edit->text().isEmpty() ? edit->placeholderText() : edit->text();
             if (widthOf(fm, shown) > room)
                 add(w, QStringLiteral("text %1 px, room %2 px").arg(widthOf(fm, shown)).arg(room));

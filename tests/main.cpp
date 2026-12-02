@@ -20,6 +20,8 @@
 #include "TestSpectralUnitConvert.h"
 #include "TestCubeRegionGeom.h"
 #include "TestCubeToolGate.h"
+#include "TestCatalogueToolGate.h"
+#include "TestFieldSelection.h"
 #include "TestSimulationVolume.h"
 #include "TestVolumeSeries.h"
 #include "TestDisplayFixes.h"
@@ -67,6 +69,7 @@
 #include "TestDatasetName.h"
 #include "TestVbtByteOrder.h"
 #include "TestCubeStatRows.h"
+#include "TestDockRowLayout.h"
 #include "TestRecentReopen.h"
 #include "TestColourBarTicks.h"
 #include "TestColourBarLayout.h"
@@ -107,6 +110,7 @@
 #include "TestRegionMeasure.h"
 #include "TestBackendUrlLocality.h"
 #include "TestSkavaClient.h"
+#include "TestOidcPkce.h"
 #include "TestPvPathGeometry.h"
 #include "TestPvDisplay.h"
 #include "TestOrbitPath.h"
@@ -130,6 +134,7 @@
 #include "TestParticleLightReport.h"
 #include "TestParticleLayers.h"
 #include "TestDiagnosticsTask.h"
+#include "TestAlmaArchive.h"
 #include "TestParticleProfiles.h"
 #include "TestMassFunctions.h"
 #include "TestParticleSmooth.h"
@@ -138,6 +143,7 @@
 #include "TestPointTableDisplay.h"
 #include "TestSamp.h"
 #include "TestCosmologyTools.h"
+#include "TestImageFitRequest.h"
 #include "TestCopilotStatus.h"
 #include "TestCopilotChoice.h"
 
@@ -166,6 +172,8 @@ int main(int argc, char *argv[])
     { TestSpectralUnitConvert t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeRegionGeom   t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeToolGate     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCatalogueToolGate t; status |= QTest::qExec(&t, argc, argv); }
+    { TestFieldSelection   t; status |= QTest::qExec(&t, argc, argv); }
     { TestSimulationVolume t; status |= QTest::qExec(&t, argc, argv); }
     { TestVolumeSeries t; status |= QTest::qExec(&t, argc, argv); }
     { TestDisplayFixes t; status |= QTest::qExec(&t, argc, argv); }
@@ -213,6 +221,7 @@ int main(int argc, char *argv[])
     { TestDatasetName      t; status |= QTest::qExec(&t, argc, argv); }
     { TestVbtByteOrder     t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeStatRows     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestDockRowLayout    t; status |= QTest::qExec(&t, argc, argv); }
     { TestRecentReopen     t; status |= QTest::qExec(&t, argc, argv); }
     { TestThresholdShare   t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarTicks   t; status |= QTest::qExec(&t, argc, argv); }
@@ -250,6 +259,7 @@ int main(int argc, char *argv[])
     { TestRegionMeasure    t; status |= QTest::qExec(&t, argc, argv); }
     { TestBackendUrlLocality t; status |= QTest::qExec(&t, argc, argv); }
     { TestSkavaClient      t; status |= QTest::qExec(&t, argc, argv); }
+    { TestOidcPkce         t; status |= QTest::qExec(&t, argc, argv); }
     { TestPvPathGeometry   t; status |= QTest::qExec(&t, argc, argv); }
     { TestPvDisplay        t; status |= QTest::qExec(&t, argc, argv); }
     { TestOrbitPath        t; status |= QTest::qExec(&t, argc, argv); }
@@ -269,6 +279,7 @@ int main(int argc, char *argv[])
     { TestParticleLayers t; status |= QTest::qExec(&t, argc, argv); }
     { TestDiagnosticsTask t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleProfiles t; status |= QTest::qExec(&t, argc, argv); }
+    { TestAlmaArchive t; status |= QTest::qExec(&t, argc, argv); }
     { TestMassFunctions t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleSmooth t; status |= QTest::qExec(&t, argc, argv); }
     { TestSnapshotState t; status |= QTest::qExec(&t, argc, argv); }
@@ -276,6 +287,7 @@ int main(int argc, char *argv[])
     { TestPointTableDisplay t; status |= QTest::qExec(&t, argc, argv); }
     { TestSamp             t; status |= QTest::qExec(&t, argc, argv); }
     { TestCosmologyTools   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestImageFitRequest  t; status |= QTest::qExec(&t, argc, argv); }
     { TestCopilotStatus    t; status |= QTest::qExec(&t, argc, argv); }
     { TestCopilotChoice    t; status |= QTest::qExec(&t, argc, argv); }
     { TestVelocityLodGeometry t; status |= QTest::qExec(&t, argc, argv); }

@@ -1,6 +1,7 @@
 #ifndef OIDCAuthorizationCodeFlow_H
 #define OIDCAuthorizationCodeFlow_H
 
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 
@@ -74,6 +75,12 @@ private:
 
     QString accessToken;
     QString refreshToken;
+    /// The PKCE code verifiers (RFC 7636) of the sign-ins in progress, by the
+    /// authorization request's state. Made when that request is built, sent
+    /// with the code of the callback carrying the same state: our token
+    /// exchange is our own, so the verifier must be too (Qt's own PKCE keeps
+    /// its verifier private). Keyed so two overlapping sign-ins never swap.
+    QHash<QString, QByteArray> pkceVerifiers;
     QString displayName{ QStringLiteral("the VLKB") };
     bool restoring{ false };   ///< the next refresh is the silent startup one
     /// Bumped by every logout and every new sign-in. A token reply carries the

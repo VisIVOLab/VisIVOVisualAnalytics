@@ -59,6 +59,11 @@ public:
 
     int count() const;
 
+    /// Less padding in each segment (3 px a side instead of 8), for a toggle that
+    /// sits in the value column of a dock row, where "Composite | MIP | MinIP"
+    /// has 164 px and would otherwise need 170. makeKeyValueRow() sets it.
+    void setCompact(bool compact);
+
 signals:
     void currentIndexChanged(int index);
     /// Fires on ANY segment click, including re-clicking the already-selected one
@@ -72,4 +77,5 @@ private:
     QHBoxLayout   *m_layout      { nullptr };
     QButtonGroup  *m_group       { nullptr };
     int            m_currentIndex{ -1 };
+    int            m_padX{ 8 };   ///< horizontal padding of a segment, px
 };

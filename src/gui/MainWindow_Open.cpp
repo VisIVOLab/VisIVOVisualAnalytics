@@ -1,6 +1,7 @@
 #include "CatalogueFormat.h"
 #include "MainWindow.h"
 
+#include "AlmaArchiveWindow.h"
 #include "ConeSearchWindow.h"
 
 #include "Hips2FitsDialog.h"
@@ -17,13 +18,11 @@
 #include "app/SampMessageHandler.h"
 #include "app/RecentDatasetsManager.h"
 #include "app/ThemeManager.h"
-#include "BaselineDialog.h"
 #include "CommandPalette.h"
 #include "DataHubWidget.h"
 #include "DecompressBeforeOpen.h"
 #include "VbtByteOrderPrompt.h"
 #include "DiagnosticsWindow.h"
-#include "LinewidthDialog.h"
 #include "ArepoExtractDialog.h"
 #include "PlutoCartesianDialog.h"
 #include "PlutoCompanionsDialog.h"
@@ -37,7 +36,6 @@
 #include "SettingsDialog.h"
 #include "theme/VisivoTheme.h"
 #include "SourceFindDialog.h"
-#include "StackDialog.h"
 #include "WebViewProcess.h"
 #include "vtkWindowCatalogue3D.h"
 #include "vtkWindowCube.h"
@@ -2025,6 +2023,55 @@ void MainWindow::openConeSearch()
                          // The search saved every row as CSV, so what the legacy
                          // could only show in a table is a catalogue here.
                          this->doOpenCataloguePath(path);
+                     });
+    window->show();
+    window->raise();
+    window->activateWindow();
+}
+
+
+void MainWindow::openAlmaArchive()
+{
+    // One window: a second request brings the first back instead of starting a
+    // second search beside it.
+    static QPointer<AlmaArchiveWindow> open;
+    const QString url = this->settings->getBackendUrl();
+    const QString token = this->settings->getBackendToken();
+    if (open && !visivo::alma::sameBackend(open->backendUrl(), open->backendToken(), url, token)) {
+        // The backend was switched while the window was open: it still fetches
+        // on the old one. A new window, on the active backend, replaces it.
+        open->close();
+        open.clear();
+    }
+    if (open) {
+        open->show();
+        open->raise();
+        open->activateWindow();
+        return;
+    }
+    auto *window = new AlmaArchiveWindow(url, token, this);
+    open = window;
+    QObject::connect(window, &AlmaArchiveWindow::productReady, this,
+                     [this, window](const QString &path, const QString &name) {
+                         // The product is on the BACKEND the window was opened
+                         // on, and a path means something only there. The open
+                         // below goes to the ACTIVE backend, so if that is no
+                         // longer the same one it is refused, not opened on a
+                         // backend that may hold another file at that path.
+                         if (!visivo::alma::sameBackend(window->backendUrl(), window->backendToken(),
+                                                        this->settings->getBackendUrl(),
+                                                        this->settings->getBackendToken())) {
+                             QMessageBox box(QMessageBox::Warning, u"ALMA Science Archive"_s,
+                                             visivo::alma::backendChangedText(
+                                                     name, window->backendUrl()),
+                                             QMessageBox::Ok, window);
+                             box.setTextFormat(Qt::PlainText);
+                             box.exec();
+                             return;
+                         }
+                         // The unified open decides whether it is an image or a
+                         // cube and opens it like any dataset.
+                         this->dispatchOpenForPath(path);
                      });
     window->show();
     window->raise();

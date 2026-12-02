@@ -3,6 +3,7 @@
 
 #include "LutPanelTarget.h"
 #include "ContourLayer.h"
+#include "theme/DockWidgets.h"
 #include "ContourSets.h"
 #include "RemoteSessionRecovery.h"
 #include "WcsAxisTicks.h"
@@ -54,6 +55,8 @@ class RaytraceViewport;
 class VolumeRaytracePanel;
 class AngularPowerSettings;
 class LineFitSettings;
+class ImageFitController;
+class PathProfileTool;
 class SharedSelectionLink;
 class HeadsetHubLink;
 class HeadsetActivityList;
@@ -134,6 +137,12 @@ class ContourSettingsPanel;
 class ContourToolBlock;
 class IsoLevelsPanel;
 class ChannelMapsSettings;
+class LinewidthBlock;
+class BaselineBlock;
+class StackBlock;
+class LteParamBlock;
+class LteResultView;
+struct LteRun;
 class QDoubleSpinBox;
 class QJsonObject;
 class QJsonArray;
@@ -629,6 +638,7 @@ public:
         Circle,
         Polygon,
         Annulus,
+        Polyline,   ///< clicks, a double-click to finish: a path of any number of vertices (issue #494)
     };
 
 public slots:
@@ -1008,7 +1018,7 @@ private:
     // §5.2: the DISPLAY dock section follows the active pane. Page 0 = the 3D controls
     // (unchanged, holds m_uiAssembler/ui singletons); page 1 = the 2D/Moment pane page
     // (colormap + CARTA range presets + scale/symmetric) driving the active Pane2DView.
-    QPointer<QPushButton> m_displayHeaderBtn;
+    QPointer<visivo::dock::CollapsibleSection> m_displaySection;   ///< DISPLAY: its title follows the pane
 
     // LAYERS rows kept so updateDisplaySectionForActivePane() can show only the
     // ones that act on the pane in front of the user.
@@ -1262,12 +1272,25 @@ private:
     /// Write the moment out (or reuse the dataset already written), then run
     /// @p analysis with its dataset id on a pool thread. @p done gets its result
     /// on the GUI thread.
+    /// @p stopped, when given, is called instead of @p done when the run was
+    /// cancelled or its moment removed meanwhile, so a tool that holds its own
+    /// "busy" until the answer can let go of it.
     template <typename Result>
     void withMomentDataset(const QString &title, const QString &momentProductId,
                            std::function<Result(BackendClient &, const QString &)> analysis,
                            std::function<void(const Result &, const MomentDataset &,
-                                              const QString &error)> done);
+                                              const QString &error)> done,
+                           std::function<void()> stopped = {});
     void showMomentPowerSpectrum(const QString &productId);
+
+    // ── Gaussian components of a region (issue #493) ─────────────────────────
+    // The image viewer's component fit (ImageFitController, one logic path and
+    // one Inspector block for both), on the 2-D slice or the moment map of the
+    // pane the user is working in. A slice is fitted on the cube's own dataset,
+    // a moment on the file it was written to (withMomentDataset).
+    QPointer<QAction> m_actImageFit;
+    QPointer<ImageFitController> m_imageFit;
+    void setupImageFit();
 
     /// Rebuild the Tools menu from cubeTools(), one submenu per group.
     void regroupToolsMenu();
@@ -1958,6 +1981,8 @@ protected:
     QPointer<QAction> actionBoxRegion;
     QPointer<QAction> actionCircleRegion;
     QPointer<QAction> actionPolygonRegion;
+    QPointer<QAction> actionPolylineRegion;   ///< Tools > Polyline Region (issue #494)
+    QPointer<QAction> m_actPathProfile;       ///< Tools > Profile Along Path (issue #494)
     QPointer<QAction> actionAnnulusRegion;
     QPointer<QAction> actionExtractPvDiagram;
     QPointer<QAction> actionEstimateNoise;
@@ -2169,7 +2194,6 @@ protected:
     QPointer<QAction> m_actSourceFind;
     /// LTE analysis of CO isotopologues (issue #416, vtkWindowCube_Lte.cpp).
     QPointer<QAction> m_actLteCo;
-    void openLteCoDialog();
     int m_lteRuns{ 0 };
     QPointer<QAction> m_actKinematicLasso;
     int m_lassoLastSeed[3]{ -1, -1, -1 };         ///< primary picked full-res seed (z,y,x)
@@ -2304,6 +2328,30 @@ protected:
     void setupNoiseTool();
     void setupChannelMapsTool();
     void setupIsoLevelsTool();
+    // The spectral tools whose parameters are Inspector blocks (#685, batch 2),
+    // vtkWindowCube_SpectralTools.cpp: each is a checkable Tools entry, its block
+    // is made when it is first switched on and kept (so the settings stay) until
+    // the window closes; the run lives here, not in the block, so it survives
+    // the tool being switched off.
+    void setupLinewidthTool();
+    void setupBaselineTool();
+    void setupStackTool();
+    void setupLteTool();
+    void setLinewidthToolOn(bool on);
+    void setBaselineToolOn(bool on);
+    void setStackToolOn(bool on);
+    void setLteToolOn(bool on);
+    void runLinewidth();
+    void runBaseline();
+    void runStack();
+    void refreshStackList();
+    void showLteResult(const LteRun &run);
+    /// The line-width map as a product pane (a float map, as a moment is).
+    void addLinewidthProduct(const QByteArray &data, int width, int height,
+                             const QString &label, const QString &unit,
+                             const QVariantMap &recipe);
+    /// The cube is loading: a spectral tool cannot start; the block says so.
+    QString spectralToolBlocker() const;
     void setChannelMapsToolOn(bool on);
     void generateChannelMaps();
     void setIsoLevelsToolOn(bool on);
@@ -2312,6 +2360,14 @@ protected:
     /// The moment order the next switch-on of Moments starts from.
     int m_momentOrderRequest{ 0 };
     QPointer<ChannelMapsSettings> m_channelMapsBlock;
+    QPointer<LinewidthBlock> m_linewidthBlock;
+    QPointer<BaselineBlock> m_baselineBlock;
+    QPointer<StackBlock> m_stackBlock;
+    QPointer<LteParamBlock> m_lteBlock;
+    QPointer<LteResultView> m_lteResultView;
+    bool m_linewidthRunning{ false };
+    bool m_baselineRunning{ false };
+    bool m_stackRunning{ false };
     QPointer<IsoLevelsPanel> m_isoLevelsPanel;
     QPointer<QAction> m_actIsoLevels;
     /// Mount the controls wherever they are hosted; \a reveal also switches to the
@@ -2677,7 +2733,14 @@ protected:
     /// list. True when it was consumed (the camera and the tools never see it).
     bool handleRegionEditEvent(vtkRenderWindow *win, unsigned long eventId);
     bool regionEditingAllowed(vtkRenderWindow *win) const;
-    void showRegionContextMenu(int id);
+    void showRegionContextMenu(int id, const visivo::regions::Vec2 &at = { 0.0, 0.0 },
+                               double reach = 0.0);
+    /// Tools > Profile Along Path (issue #494): the tool shared with the image
+    /// viewer, taken in the channel on screen.
+    void setupPathProfile();
+    void refreshPathProfile();
+    void measurePathProfile(const visivo::regions::Region &path);
+    QPointer<PathProfileTool> m_pathProfile;
     void openRegionProperties(int id = -1);
     /// The Region Properties dialog, made when first asked for.
     RegionPropertiesDialog *ensureRegionPropertiesDialog();
@@ -3856,7 +3919,8 @@ protected:
     QString m_brightnessChoice;       ///< the unit shown, as offered; empty: the file's own
     double m_brightnessScale{ 1.0 };  ///< file value × this = value shown
     QPointer<QComboBox> m_brightnessCombo;
-    void addBrightnessInspectorRows(InspectorPanel *panel);
+    QPointer<visivo::dock::CollapsibleSection> m_brightnessSection;   ///< left dock UNITS
+    void addBrightnessDisplaySection(QVBoxLayout *rootLay);
     void requestBrightnessOffers();
     void rebuildBrightnessControls();
     void setBrightnessDisplayUnit(const QString &unit);
@@ -3900,7 +3964,11 @@ protected:
     /// slice axis and the units now say.
     void syncSliceAxisUi();
     void refreshSimulationRows();
-    void addSimulationInspectorRows(class InspectorPanel *panel);
+    /// The display controls of a simulation volume, as sections of the LEFT dock
+    /// (issue #684): SLICE (axis, position), UNITS (physical, time), then FIELDS
+    /// and AMR MESH below. They change how the data looks, so they sit with the
+    /// other display adjustments, not in the Inspector.
+    void addSimulationDisplaySections(QVBoxLayout *rootLay);
     /// Ask the backend again for everything shown in the units now in force
     /// (preview, slices): the values the data routes return change with them.
     void reloadForDisplayUnits();
@@ -3921,8 +3989,8 @@ protected:
     bool m_amrBlocksOn{ false };
     QTimer m_amrBlocksTimer;
     int m_amrBlocksSeq{ 0 };
-    QPointer<QWidget> m_amrHost;       ///< the Inspector's AMR rows, shown for an AMR cube
-    QPointer<QLabel> m_amrCaption;
+    QPointer<QWidget> m_amrHost;       ///< the AMR MESH rows, shown for an AMR cube
+    QPointer<QWidget> m_amrSection;    ///< the whole AMR MESH section of the left dock
     QPointer<QLabel> m_amrStatus;
     QPointer<QCheckBox> m_amrBlocksCheck;
     QPointer<QAction> m_actRefineAmr;
@@ -3931,7 +3999,7 @@ protected:
     /// Read the header once the window is up and, for an AMR cube, switch the
     /// AMR tools on.
     void detectAmrCube();
-    void addAmrInspectorRows(class InspectorPanel *panel);
+    void addAmrDisplaySection(QVBoxLayout *rootLay);
     /// Show the AMR rows of the Inspector with what the header said.
     void showAmrTools();
     void setAmrBlocksShown(bool shown);
@@ -3977,6 +4045,7 @@ protected:
     int m_seriesLastDelta{ 1 };
     SeriesOpened m_seriesStep;             ///< what the step opened (seriesStep())
     QPointer<QFrame> m_seriesCard;
+    QPointer<visivo::dock::CollapsibleSection> m_seriesSection;   ///< the left dock's TIME SERIES
     QPointer<QLabel> m_seriesSummary;
     QPointer<QSlider> m_seriesSlider;
     QPointer<QPushButton> m_seriesPrevious;
@@ -3999,7 +4068,8 @@ protected:
     bool m_seriesCameraPending{ false };   ///< the slice camera waits for the plane
     bool m_seriesVolumePending{ false };   ///< the volume's look waits for the preview
     qint64 m_seriesCarryDeadlineMs{ 0 };   ///< a carry still pending then is given up
-    void addSeriesInspectorRows(class InspectorPanel *panel);
+    /// The TIME SERIES section of the left dock (a simulation volume): next to UNITS.
+    void addSeriesDisplaySection(QVBoxLayout *rootLay);
     void startSeriesTimeline();
     void updateSeriesTimelineUi();
     void stepSeries(int delta);
@@ -4043,15 +4113,27 @@ protected:
     /// at once; each field's own tick box in the Inspector works under it.
     bool m_colourBarsShown{ true };
     QPointer<QAction> m_actColourBars;
-    QPointer<QWidget> m_fieldsHost;          ///< the Inspector's list, rebuilt as fields change
-    QPointer<QLabel> m_fieldsCaption;        ///< its caption: shown with the list
+    QPointer<QWidget> m_fieldsHost;          ///< the list in the left dock, rebuilt as fields change
+    QPointer<QWidget> m_fieldsSection;       ///< its section: shown with the list
     QPointer<QComboBox> m_fieldLayoutCombo;
     QPointer<QLineEdit> m_fieldSeamEdit;
-    /// The Fields rows of the Inspector (a simulation volume). The section is
+    /// The FIELDS section of the left dock (a simulation volume). The section is
     /// there from the start and shown once the siblings are known: they arrive
-    /// (setSiblingFields) after the constructor has built the Inspector.
-    void addFieldInspectorRows(class InspectorPanel *panel);
+    /// (setSiblingFields) after the constructor has built the dock.
+    void addFieldDisplaySection(QVBoxLayout *rootLay);
     void rebuildFieldsPanel();
+    /// The field whose settings the FIELDS section shows under its overview
+    /// (FieldSelection.h): the one asked for (@c m_wantedField, from a click in
+    /// the overview or on its Session Data row), else the one detailed before.
+    QString m_detailField;
+    QString m_wantedField;
+    /// Show @p name's settings, and select its Session Data row.
+    void selectField(const QString &name);
+    /// The Session Data row of the field at @p path, made once: a sibling of the
+    /// run and an added field are the same row (the FIELD chip).
+    QString ensureFieldRow(const QString &name, const QString &path, int index);
+    /// The added field whose Session Data row is @p productId, or empty.
+    QString addedFieldOfRow(const QString &productId) const;
     /// The siblings of this window's field not yet added, as (name, path).
     QList<QPair<QString, QString>> fieldsToAdd() const;
     /// A field names a limit: why none can be added now, or empty.
@@ -4165,7 +4247,7 @@ protected:
     /// Populate the right Inspector shell (Properties/Analysis tabs) and wire the
     /// pane-layout + Linked controls. Tools trigger the existing dialog QActions.
     void setupInspector();
-    /// Build the FLAT left-dock controls (DISPLAY—3D / LAYERS / INTERACTION▶ /
+    /// Build the FLAT left-dock controls (DISPLAY—3D / LAYERS / simulation sections /
     /// SLICE ANIMATION▶) by re-hosting the already-wired controls into flat rows
     /// — no bordered cards. sidebarCardStyle() is left intact for other viewers.
     QWidget *buildFlatLeftDockControls();

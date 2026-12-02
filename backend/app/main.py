@@ -51,6 +51,7 @@ from .routers import (
     analysis,
     reproducibility,
     vlkb,
+    alma,
     regions,
     velocity,
     assistant,
@@ -477,6 +478,7 @@ app.include_router(photometry.router, dependencies=[_auth])
 app.include_router(analysis.router, dependencies=[_auth])
 app.include_router(reproducibility.router, dependencies=[_auth])
 app.include_router(vlkb.router, dependencies=[_auth])
+app.include_router(alma.router, dependencies=[_auth])
 app.include_router(regions.router, dependencies=[_auth])
 app.include_router(velocity.router, dependencies=[_auth])
 app.include_router(assistant.router, dependencies=[_auth])

@@ -91,7 +91,7 @@ files, so none needs the particles loaded first.
    and camera coloured by `rho`, `temperature` and `sound_speed`; moving one
    moves the others. Here the sound speed runs from 3.9 to 2,470 km/s and the
    temperature from 680 K to 2.8 × 10⁸ K in the sample. The fourth pane of the
-   grid stays free for another quantity (*Add another quantity…*; the figure
+   grid stays free for another quantity (*Tools ▸ Quantities ▸ Add Another Quantity…*; the figure
    shows `entropy` there).
 
    ```{figure} img/16-gadget-simulation-4.png

@@ -134,7 +134,7 @@ void vtkWindowImage::setMeasurementMode(MeasurementMode mode)
     if (this->regionMode != RegionMode::None) {
         QAction *actions[] = { actionBoxRegion, actionCircleRegion,
                                actionPolygonRegion, actionAnnulusRegion,
-                               actionPointRegion, actionLineRegion };
+                               actionPointRegion, actionLineRegion, actionPolylineRegion };
         for (auto *a : actions) {
             if (a && a->isChecked()) a->setChecked(false);
         }

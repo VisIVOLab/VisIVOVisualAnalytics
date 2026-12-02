@@ -16,6 +16,7 @@
 #include <QWidget>
 
 class QFormLayout;
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QVBoxLayout;
@@ -24,6 +25,14 @@ class ToolParamBlock : public QWidget
 {
     Q_OBJECT
 public:
+    /// Dynamic property of a line edit: the longest number it takes, as text, which
+    /// fitControls() makes room for. Without it a validator (or none) means 12 characters.
+    static constexpr const char *kNumberSample = "visivoNumberSample";
+    /// What a line edit's clear button takes of its text room, in px.
+    static constexpr int kClearButtonRoom = 24;
+    /// The most a combo box asks for as its minimum width (see fitControls()).
+    static constexpr int kComboMinimumCap = 240;
+
     explicit ToolParamBlock(QWidget *parent = nullptr);
 
     /// Start a titled section: the rows added next go under @p title.
@@ -59,6 +68,8 @@ protected:
 
 private:
     void ensureButtonRow();
+    /// The combo's minimum width: what it shows, up to kComboMinimumCap.
+    static void fitComboMinimum(QComboBox *combo);
 
     QPointer<QVBoxLayout> m_card;
     QPointer<QFormLayout> m_form;   ///< the open section's rows, or null

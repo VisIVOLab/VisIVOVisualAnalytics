@@ -79,7 +79,8 @@ cosmologies disagree.
 ### Convert redshifts to distances
 
 6. In the main window (the Data Hub, not the cube window) choose *Tools ▸
-   Cosmology Calculator…*. With *Model* on
+   Cosmology Calculator…* (in the 3-D catalogue window: *Tools ▸ Cosmology ▸
+   Cosmology Calculator…*). With *Model* on
    Planck18, type `0.1, 0.5, 1, 2, 3` in the redshift box and press
    *Compute*. *Copy* puts the table on the clipboard.
 

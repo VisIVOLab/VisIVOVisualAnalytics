@@ -25,8 +25,8 @@ density, internal energy or temperature, also as logarithms such as `LogD` or
 `LogT`; a mass alone is also a halo catalogue's), with no RA/Dec and no
 redshift column and at least 500,000 rows, opens as a simulation's particles,
 as a Gadget snapshot or a VBT does. It is drawn as points or Gaussian splats with no object glyphs and
-labelled with its format and row count, and *Compare Quantity…* is
-available. *Tools ▸ Treat Rows as Simulation Particles* switches either way
+labelled with its format and row count, and *Tools ▸ Quantities ▸ Add
+Another Quantity…* is available. *Tools ▸ Treat Rows as Simulation Particles* switches either way
 for a table the rule got wrong. The choice is remembered for the file, which
 opens again. A table marked as particles has no snapshot timeline.
 
@@ -44,13 +44,13 @@ opens again. A table marked as particles has no snapshot timeline.
   cosmology. Otherwise the source has no distance.
 - *COSMOLOGY* card: *Model* is *Planck18* (computed in the client), *Planck15*,
   *Planck13*, *WMAP9* (computed on the backend) or *Custom*, the ΛCDM set in
-  *Tools ▸ Cosmology Calculator* with *Use in 3-D Catalogues*
+  *Tools ▸ Cosmology ▸ Cosmology Calculator…* with *Use in 3-D Catalogues*
   ([Cosmology tools](cosmology.md)). The card says what produced the positions
   on screen.
 
 Sources without a distance (missing, z ≤ 0, or z = 0, which catalogues use for
-"not measured") are left out and counted under the Cosmology card. *Tools ▸
-Unplaced Sources…* lists them with Name, RA, Dec, cz and the reason. Sources
+"not measured") are left out and counted under the Cosmology section. *Tools ▸
+Cosmology ▸ Unplaced Sources…* (its label carries the count) lists them with Name, RA, Dec, cz and the reason. Sources
 with 0 < cz < 1000 km/s are placed but flagged as uncertain (peculiar
 velocities of about 300 km/s make the distance uncertain by 30 % or more); a
 measured distance is not flagged. A catalogue with no redshift and no distance
@@ -85,9 +85,16 @@ from z (comoving, Planck18)*).
 - *Camera*: *Front*, *Back*, *Left*, *Right*, *Top*, *Bottom* (Ctrl+1 to
   Ctrl+6), in the Local, Remote and ray-traced views alike.
 
-### Filters and loading
+### Tools, filters and loading
 
-- *Inspector ▸ Analysis*: *Add Filter* stacks conditions (`<`, `≤`, `>`, `≥`,
+- *Tools* and *Inspector ▸ Analysis* list the same tools, in the same groups:
+  *Selection* (*Filter Rows…*, *Selection Diagnostics…*), *Quantities*,
+  *Cosmology* (*Cosmology Calculator…*, *Unplaced Sources…*), *Simulation*,
+  *SubFind objects* (in a SubFind window only) and *Views*. A tool that does not
+  apply to the data on screen is greyed or left out, with the reason in its
+  tooltip. The left dock holds only what decides how the points are drawn.
+- *Filter Rows…* takes you to the *FILTERS* section of *Inspector ▸ Analysis*,
+  where *Add field filter…* stacks conditions (`<`, `≤`, `>`, `≥`,
   `=`, `≠`, `contains`, `startswith`, `endswith`), combined with AND and
   applied on the backend.
 - Tables over 50 000 rows load in pages: *Load more (N remaining)* and *Load
@@ -290,6 +297,38 @@ Percentile cuts and stretch apply only to `png` and `jpg` output.
 *Data ▸ Cone Search…* queries a VO Simple Cone Search service (listed, or a
 pasted URL) around a position. The rows are shown and saved as a CSV; *Open as
 Catalogue* opens them in the 3-D catalogue viewer.
+
+### ALMA Science Archive
+
+*Data ▸ ALMA Science Archive…* (also a row of the Data Hub, and in the command
+palette) finds ALMA images and cubes, the reprocessed ARI-L ones included, and
+opens one **without saving it on your computer**: the backend fetches it, next
+to where it will be read, and the viewers open it from there. With a remote
+backend the file goes from ALMA to that machine and nothing passes through yours.
+
+1. **Search.** Type a source name (`NGC 3351`) or a position (`160.99 11.70`, or
+   `10:43:57.7 +11:42:13`), a radius, and optionally a receiver band and a
+   frequency range; tick *ARI-L only* for the reprocessed image library. Each
+   row is an observation, its spectral windows folded into one frequency range.
+2. **Pick a product.** Selecting an observation lists its image and cube files:
+   the source field (the science target first, calibrators last), the kind
+   (primary-beam corrected cube, mask, ...), frequency, **size**, and whether the
+   archive offers a cutout. The archive has no thumbnails, so for a small image
+   the preview beside the list is drawn from the file itself; a cube shows its
+   size instead.
+3. **Fetch and open.** A whole product of 1 GiB or more is asked about first, with
+   its size and the free space on the backend's disk, and one larger than that
+   disk is refused. Where the archive offers a cutout, tick *Ask the archive for
+   a cutout*: give a position, a radius and, for a cube, a frequency range, and
+   only that piece is fetched. ARI-L products are whole files (a `.fits.tgz` is
+   unpacked as it arrives). Cancel in the progress window stops the download and
+   removes what was written.
+
+The product opens through the ordinary open, so every image or cube tool works
+on it. Fetched files stay in a cache on the backend (so reopening is instant)
+and are removed, oldest first, when it passes its limit; one that is open is never
+removed. Not every ARI-L observation has every product; the size column shows what
+the archive reports, and "size not given" is not an empty file.
 
 ### VLKB Catalogue Query
 

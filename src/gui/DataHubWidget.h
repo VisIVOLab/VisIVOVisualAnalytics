@@ -77,6 +77,8 @@ signals:
     void openHiPSRequested();
     /// Switch to the existing VLKB tab in MainWindow.
     void openVLKBRequested();
+    /// Open the ALMA Science Archive window (search, then fetch and open).
+    void openAlmaRequested();
     /// Show the SKAVA discovery tab (created on first use, reopenable).
     void openSkavaRequested();
 

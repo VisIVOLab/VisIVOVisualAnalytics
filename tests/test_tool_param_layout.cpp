@@ -10,8 +10,12 @@
 
 #include "InspectorFitCheck.h"
 
+#include "BaselineBlock.h"
 #include "IsoLevelsPanel.h"
+#include "LinewidthBlock.h"
+#include "LteParamBlock.h"
 #include "MomentToolBlock.h"
+#include "StackBlock.h"
 #include "ToolParamBlock.h"
 #include "theme/VisivoTheme.h"
 
@@ -30,7 +34,8 @@ namespace {
 
 // One block, shown in the Inspector's scroll area at @p width, laid out; what is
 // clipped, as a readable string (empty when nothing is).
-QString clippedAt(const std::function<QWidget *()> &make, int width)
+QString clippedAt(const std::function<QWidget *()> &make, int width,
+                  const std::function<void(QWidget *)> &afterShown = {})
 {
     QWidget *block = make();
     InspectorHost host(block, width);
@@ -38,6 +43,12 @@ QString clippedAt(const std::function<QWidget *()> &make, int width)
     (void)QTest::qWaitForWindowExposed(&host);
     QApplication::processEvents();
     QApplication::processEvents();   // fitControls() ran in showEvent; the layout follows
+    if (afterShown) {
+        // What a block is given once it is on screen (a list the backend answers).
+        afterShown(block);
+        QApplication::processEvents();
+        QApplication::processEvents();
+    }
     return InspectorFit::clippedControls(block).join(QStringLiteral("\n"));
 }
 
@@ -69,9 +80,12 @@ private slots:
 
     void momentBlockFits_data()
     {
+        // Every width the Inspector can be dragged to, not two: where a form row
+        // wraps depends on the width, and a combo was elided over a stretch of
+        // widths (288 to 294 px) that the default and the widest both missed.
         QTest::addColumn<int>("width");
-        QTest::newRow("default") << InspectorFit::kBlockWidth;
-        QTest::newRow("widest") << 640 - 56;
+        for (int width = InspectorFit::kBlockWidth; width <= 640 - 56; width += 3)
+            QTest::newRow(qPrintable(QString::number(width))) << width;
     }
     void momentBlockFits()
     {
@@ -97,6 +111,87 @@ private slots:
             const QString clipped = clippedAt(make, width);
             QVERIFY2(clipped.isEmpty(), qPrintable(unit + QStringLiteral(":\n") + clipped));
         }
+    }
+
+    void linewidthFits_data() { momentBlockFits_data(); }
+    void linewidthFits()
+    {
+        QFETCH(int, width);
+        // A velocity axis (no rest frequency row) and a frequency one (with it,
+        // and a noise estimate offered as the threshold).
+        const struct { const char *type; const char *unit; } axes[] = { { "VRAD", "m/s" },
+                                                                         { "FREQ", "Hz" } };
+        for (const auto &axis : axes) {
+            const QString type = QString::fromLatin1(axis.type);
+            const QString unit = QString::fromLatin1(axis.unit);
+            const auto make = [type, unit]() -> QWidget * {
+                auto *block = new LinewidthBlock(512, 0.00212, type, unit);
+                block->setNoiseEstimate(0.000362145, QStringLiteral("the whole cube"));
+                return block;
+            };
+            const QString clipped = clippedAt(make, width);
+            QVERIFY2(clipped.isEmpty(), qPrintable(type + QStringLiteral(":\n") + clipped));
+        }
+    }
+
+    void baselineFits_data() { momentBlockFits_data(); }
+    void baselineFits()
+    {
+        QFETCH(int, width);
+        const auto make = []() -> QWidget * {
+            auto *block = new BaselineBlock(512);
+            block->setStatus(QStringLiteral("Line-free channels are required: enter at least "
+                                            "one range with no signal, such as 1-50, 200-300."),
+                             /*error=*/true);
+            return block;
+        };
+        const QString clipped = clippedAt(make, width);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void stackFits_data() { momentBlockFits_data(); }
+    void stackFits()
+    {
+        QFETCH(int, width);
+        const auto make = []() -> QWidget * { return new StackBlock(QStringLiteral("d1")); };
+        const QString clipped = clippedAt(make, width);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void lteFits_data() { momentBlockFits_data(); }
+    void lteFits()
+    {
+        QFETCH(int, width);
+        // The session's datasets as the backend lists them, one with a file name
+        // far longer than the column; the host's own window range and regions.
+        QVector<LteParamBlock::DatasetChoice> datasets;
+        datasets.append({ QStringLiteral("d1"), QStringLiteral("cube"),
+                          QStringLiteral("/data/WALLABY.fits"),
+                          QStringLiteral("WALLABY.fits  (cube, 196\u00d7280\u00d7109)") });
+        datasets.append({ QStringLiteral("d2"), QStringLiteral("image"),
+                          QStringLiteral("/data/G034.4+0.2_C18O_integrated_intensity_map.fits"),
+                          QStringLiteral("G034.4+0.2_C18O_integrated_intensity_map.fits  (2-D map, "
+                                         "512\u00d7512)") });
+        const auto make = []() -> QWidget * {
+            LteParamBlock::Context ctx;
+            ctx.backendUrl = QStringLiteral("http://127.0.0.1:9");   // refuses at once
+            ctx.sessionId = QStringLiteral("s1");
+            ctx.hostDatasetId = QStringLiteral("d1");
+            ctx.hostRestFreqHz = 330.587965e9;
+            ctx.vMinKms = -1234.5678;
+            ctx.vMaxKms = 1234.5678;
+            ctx.windowSource = QStringLiteral("the spectral range shown in this window");
+            return new LteParamBlock(ctx);
+        };
+        // The datasets arrive after the block is shown: its combos are measured
+        // again when they are filled.
+        const auto fill = [sets = datasets](QWidget *block) {
+            auto *lte = static_cast<LteParamBlock *>(block);
+            lte->fillDatasetCombos(sets);
+            lte->setEnabled(true);
+        };
+        const QString clipped = clippedAt(make, width, fill);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
     }
 
     void aSmallThresholdSurvivesSaveAndReopen()

@@ -889,6 +889,26 @@ inline Region withVertexRemoved(Region r, int index)
     return r;
 }
 
+/// Index of the vertex of a line or polygon nearest to `p` within `reach` (the
+/// same unit as the vertices), or -1. What a right-click on a path means: on a
+/// vertex it is for that vertex (remove it), elsewhere for the segment under it
+/// (add one there).
+inline int nearestVertex(const Region &r, const Vec2 &p, double reach)
+{
+    if (!isPointList(r.shape))
+        return -1;
+    int found = -1;
+    double best = reach;
+    for (std::size_t i = 0; i < r.points.size(); ++i) {
+        const double d = std::hypot(r.points[i][0] - p[0], r.points[i][1] - p[1]);
+        if (d <= best) {
+            best = d;
+            found = static_cast<int>(i);
+        }
+    }
+    return found;
+}
+
 /// The region with handle `h` dragged to `p`. A box corner moves while the
 /// opposite corner stays put (in the box's own axes, so a rotated box stays
 /// rotated); radii and semi-axes follow the distance from the centre along
@@ -1214,7 +1234,7 @@ public:
         pushUndo();
         r.id = m_nextId++;
         if (r.name.isEmpty())
-            r.name = QStringLiteral("%1 %2").arg(shapeLabel(r.shape)).arg(++m_named[static_cast<std::size_t>(r.shape)]);
+            r.name = nextName(r);
         m_regions.push_back(r);
         m_selected = r.id;
         return r.id;
@@ -1238,7 +1258,7 @@ public:
             if (!sourceFile.isEmpty())
                 r.sourceFile = sourceFile;
             if (r.name.isEmpty())
-                r.name = QStringLiteral("%1 %2").arg(shapeLabel(r.shape)).arg(++m_named[static_cast<std::size_t>(r.shape)]);
+                r.name = nextName(r);
             m_regions.push_back(r);
             ids.push_back(r.id);
         }
@@ -1534,6 +1554,16 @@ private:
     int m_nextId{ 1 };
     int m_batches{ 0 };
     std::array<int, kShapeCount> m_named{};   ///< per shape, so names read "Box 1", "Circle 1", "Box 2"
+    int m_polylines{ 0 };                     ///< a line of three vertices or more counts apart from "Line n"
+
+    /// "Box 3". A line with a bend in it is a path, and reads "Polyline 1".
+    QString nextName(const Region &r)
+    {
+        const bool path = r.shape == Shape::Line && r.points.size() > 2;
+        return QStringLiteral("%1 %2")
+                .arg(path ? QStringLiteral("Polyline") : shapeLabel(r.shape))
+                .arg(path ? ++m_polylines : ++m_named[static_cast<std::size_t>(r.shape)]);
+    }
     std::vector<Snapshot> m_undo, m_redo;
     Snapshot m_gestureSnapshot;
     bool m_inGesture{ false };

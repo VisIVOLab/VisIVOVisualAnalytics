@@ -161,7 +161,8 @@ inline const QStringList &taskCreateKinds()
                                     QStringLiteral("particle_smooth_slice"),
                                     QStringLiteral("particle_smooth_cube"),
                                     QStringLiteral("particle_velocity_field"),
-                                    QStringLiteral("snapshot_crop") };
+                                    QStringLiteral("snapshot_crop"),
+                                    QStringLiteral("alma_fetch") };
     return kinds;
 }
 

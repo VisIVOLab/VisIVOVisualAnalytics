@@ -48,7 +48,8 @@ struct DisplayGrid
 
 /// The region in source pixels, as a canonical image-frame region (0-based,
 /// `frame: image`) for `POST /v1/regions/stats/{dataset_id}`. `shape` is "box",
-/// "circle", "annulus" or "polygon"; anything else gives an empty object.
+/// "circle", "annulus", "polygon" or "polyline" (the vertices as an open path,
+/// the canonical `line`); anything else gives an empty object.
 inline QJsonObject regionInSourcePixels(const QString &shape, const DisplayGrid &g,
                                         const std::array<int, 2> &anchor,
                                         const std::array<int, 2> &current,
@@ -92,7 +93,9 @@ inline QJsonObject regionInSourcePixels(const QString &shape, const DisplayGrid 
                     QJsonArray{ std::max(0.0, innerRadius) * g.spacingX, radius };
         return o;
     }
-    if (shape == QLatin1String("polygon")) {
+    if (shape == QLatin1String("polygon") || shape == QLatin1String("polyline")) {
+        if (shape == QLatin1String("polyline"))
+            o[QStringLiteral("shape")] = QStringLiteral("line");
         QJsonArray points;
         for (const auto &v : polygon)
             points.append(QJsonArray{ g.sourceX(v[0]), g.sourceY(v[1]) });
