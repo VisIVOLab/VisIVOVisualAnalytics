@@ -1296,7 +1296,7 @@ void ProfileWidget::requestMultiLineFit(const visivo::linefit::MultiFitSpec &spe
         self->overlayMultiFit(result, window, spec);
         emit self->multiFitFinished(true, QString());
     });
-    const QJsonObject body = visivo::linefit::multiRequestBody(key, values, spec, window);
+    const QJsonObject body = visivo::linefit::multiRequestBody(values, key, spec, window);
     watcher->setFuture(QtConcurrent::run([url, token, body]() -> QJsonObject {
         BackendClient c(url, token);
         return c.fitSpectralComponents(body);
