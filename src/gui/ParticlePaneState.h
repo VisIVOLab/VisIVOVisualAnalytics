@@ -7,6 +7,7 @@
 // window (the pane layout rules themselves are in PaneLayoutModel.h).
 
 #include "PaneLayoutModel.h"
+#include "app/ParticleSmooth.h"
 #include "SubfindTargetFraming.h"
 
 #include <array>
@@ -302,6 +303,24 @@ inline visivo::framing::Camera objectMapCamera(visivo::framing::Camera view,
     out.parallel = true;
     out.parallelScale = framed ? halfHeight : shown;
     return out;
+}
+
+/// The kernel of a projected map's request (#709): the SPH kernel chosen in the panel when the
+/// map is one (sized by a smoothing-length column), nothing otherwise, so a table the backend
+/// draws with the Gaussian keeps doing so (``auto``). Merged into the request by the panel's
+/// fields(), which every render, map, movie and Object-maps request is built from.
+inline QJsonObject kernelFields(bool sphMap, const QString &kernel)
+{
+    if (!sphMap)
+        return {};
+    return { { QStringLiteral("kernel"), visivo::smooth::sphKernelOrDefault(kernel) } };
+}
+
+/// The kernel a panel's saved settings (RaytraceSettingsPanel::settings()) hold: one of
+/// kSphKernels, the default for settings saved before the choice existed.
+inline QString kernelOfSettings(const QJsonObject &settings)
+{
+    return visivo::smooth::sphKernelOrDefault(settings.value(QStringLiteral("kernel")).toString());
 }
 
 /// The request of the object's maps: a pane's render request @p base (the rows, filters,

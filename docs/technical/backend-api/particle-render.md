@@ -24,7 +24,7 @@ A **render request** is shared by all the routes:
 | `absorption` | Grey absorption, as the optical depth where the emitted light is brightest (0: emission only). |
 | `mode` | `light` (a 3-D render) or `projected` (a map: no perspective, log density). |
 | `slab`, `colour_by`, `velocity` | A map's thickness around the focal plane; its hue (`density`, `colour` for the view's column, `velocity_dispersion` from `velocity` or the columns named VX/VY/VZ). |
-| `kernel` | A map's kernel: `auto` (default), `m4`, `wendland_c4` or `gauss`. See [Projected kernels](#projected-kernels). |
+| `kernel` | A map's kernel: `auto` (default), `m4`, `wendland_c4`, `wendland_c6` or `gauss`. See [Projected kernels](#projected-kernels). |
 | `width`, `height` | Pixels, 16 to 8192. |
 | `cameras` | `[{position, focal_point, view_up, view_angle, parallel, parallel_scale}]`, VTK's camera; 1 to 7200 (one: a still). |
 | `tone` | `{exposure, ev, curve, stretch, gamma, saturation, decades}`: `exposure` null is automatic (the 99.5th percentile of the lit pixels' luminance); `ev` stops over it; `curve` `asinh`, `log`, `exponential` or `linear`; `decades` a map's brightness range. |
@@ -138,7 +138,7 @@ The FITS header has a linear grid centred on the focal point:
 - `DEPTH`: the slab in physical kpc, or `all`.
 - `WEIGHT`, `POWER` and `CLIPPED`: what each particle carries, the power it
   is raised to, and the rows whose weight was capped.
-- `KERNEL` (`M4`, `WENDLAND_C4` or `GAUSS`, see
+- `KERNEL` (`M4`, `WENDLAND_C4`, `WENDLAND_C6` or `GAUSS`, see
   [Projected kernels](#projected-kernels)), `KSCALE` (the `radius_scale` used), `HSMLDEF`
   (`support`: a smoothing-length column is read as the support radius H, as
   Gadget defines it) and `HSMLSRC` (the column, or the neighbour count). The
@@ -159,6 +159,9 @@ Issue #477. `kernel` picks how a projected map draws each particle:
   q < 1}, q = r/H. This is Gadget-2's kernel, with support radius H.
 - `wendland_c4`: W = 495/(32πH³)(1−q)⁶(1+6q+35q²/3). Gadget headers do not
   say which kernel a run used, so choose this one when the run used it.
+- `wendland_c6` (issue #709): W = 1365/(64πH³)(1−q)⁸(1+8q+25q²+32q³), the
+  Wendland C6 of Dehnen & Aly (2012) with support H, as SPH-to-grid codes that
+  draw Gadget maps use it. Choose it to compare maps of the same region one to one.
 - `gauss`: the 3-D render's Gaussian of width h (σ = h/√2), as before.
 - `auto` (the default): `m4` when `radius_field` is an SPH smoothing length
   (`hsml`, `hsml_stars`, `SmoothingLength`, `smoothing_length`, in any case),
@@ -166,7 +169,7 @@ Issue #477. `kernel` picks how a projected map draws each particle:
 
 The SPH kernels are integrated along the line of sight, as SPLASH and Smac
 do: F(R) = ∫W dz is tabulated once (F(0) = 1.910/H² and σ = 0.274 H for M4;
-2.918/H² and 0.226 H for C4). A smoothing-length column is H itself, times
+2.918/H² and 0.226 H for C4; 3.621/H² and 0.204 H for C6). A smoothing-length column is H itself, times
 `radius_scale`. With no column, H is twice the estimated h, the distance to
 the `neighbours`-th particle. Each particle's weights on the pixel grid
 are divided by their sum over the unbounded grid, so the map holds its mass
@@ -176,7 +179,7 @@ sub-pixels per pixel. A particle smaller than every sub-pixel spacing goes
 whole to the pixel it lies in. The kernel only applies to `mode`
 `projected`; a 3-D render always uses the Gaussian.
 
-`map_units.kernel` and `KERNEL` (`M4`, `WENDLAND_C4`, `GAUSS`) state the
+`map_units.kernel` and `KERNEL` (`M4`, `WENDLAND_C4`, `WENDLAND_C6`, `GAUSS`) state the
 kernel used. The preview and particle routes send it in
 `X-Visivo-Projected-Kernel`, which also says what the GPU rows' `r` is:
 H for an SPH kernel, h for the Gaussian. The desktop's GPU view still

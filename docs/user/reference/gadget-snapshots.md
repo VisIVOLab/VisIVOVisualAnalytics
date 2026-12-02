@@ -417,7 +417,7 @@ definitions in the header.
 
 A single particle's temperature or density says little on its own; a figure
 needs the field the particles sample. The backend interpolates any gas
-quantity with the SPH kernel (the same cubic spline or Wendland C4 and the same
+quantity with the SPH kernel (the same cubic spline, Wendland C4 or Wendland C6 and the same
 smoothing lengths as the projected maps) on a plane, axis-aligned or the
 camera's, or on a uniform grid over a box. The product is a FITS image or
 cube in kpc, in the quantity's physical unit, that opens like any other image
@@ -644,7 +644,10 @@ ionised value is used, as the column states).
   `object_maps_map_2_temperature.fits`, and so on.
 
 An SPH map depends on the kernel, the smoothing-length definition and the
-weight. A map from another code that uses a different kernel, an
+weight. The **Kernel** choice in a ray-traced pane's *Projected map* group
+(cubic spline M4, Wendland C4 or Wendland C6) applies when the particles are
+sized by `hsml`, and is shown only then. The saved view, the Object maps and
+Save Maps use the kernel chosen, and the panes of a comparison share it. A map from another code that uses a different kernel, an
 emission-weighted temperature or an entropy computed from the projected
 temperature and density will differ for that reason; the FITS header states
 what was used.

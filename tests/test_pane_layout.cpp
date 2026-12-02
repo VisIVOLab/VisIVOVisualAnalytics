@@ -335,6 +335,34 @@ void TestPaneLayout::objectMapsRequest_setsMapsCameraAndKeepsThePanesSettings()
                      .contains(u"slab"_s));
 }
 
+void TestPaneLayout::kernelFields_areSentOnlyForAnSphMapAndSurviveTheSettings()
+{
+    // The kernel chosen is the request's, for a map sized by smoothing lengths.
+    for (const auto &k : visivo::smooth::kSphKernels) {
+        const QString id = QString::fromLatin1(k.id);
+        QCOMPARE(kernelFields(true, id).value(u"kernel"_s).toString(), id);
+        // Saved with the panel's settings, it comes back as it was.
+        QJsonObject settings{ { u"kernel"_s, id } };
+        QCOMPARE(kernelOfSettings(settings), id);
+    }
+    QCOMPARE(kernelFields(true, u"wendland_c6"_s).value(u"kernel"_s).toString(),
+             u"wendland_c6"_s);
+    // Any other size keeps the backend's own choice (the Gaussian): no kernel at all.
+    QVERIFY(kernelFields(false, u"wendland_c6"_s).isEmpty());
+    // A name the backend does not take (a Gaussian, "auto", a typo) falls back to the default.
+    QCOMPARE(kernelFields(true, u"gauss"_s).value(u"kernel"_s).toString(), u"m4"_s);
+    QCOMPARE(kernelOfSettings(QJsonObject{}), u"m4"_s);
+    QCOMPARE(kernelOfSettings(QJsonObject{ { u"kernel"_s, u"auto"_s } }), u"m4"_s);
+    // The Object-maps request is the pane's own: its kernel stays.
+    const QJsonObject base = QJsonObject{ { u"dataset_id"_s, u"abc"_s } };
+    QJsonObject withKernel = base;
+    for (const QString &key : kernelFields(true, u"wendland_c6"_s).keys())
+        withKernel.insert(key, kernelFields(true, u"wendland_c6"_s).value(key));
+    const QJsonObject req = objectMapsRequest(withKernel, { u"rho"_s }, QJsonObject{ { u"parallel"_s, true } },
+                                              QString(), 0.0, QSize(64, 64));
+    QCOMPARE(req.value(u"kernel"_s).toString(), u"wendland_c6"_s);
+}
+
 void TestPaneLayout::objectMapsRequest_carriesTheWholeComponentAndTheFraming()
 {
     // The request is the pane's own: its dataset is the component the backend opened from the

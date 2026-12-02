@@ -22,7 +22,7 @@ from app.particle_raytrace import Camera, projected_kernel, projected_maps  # no
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_projected_units import _plummer, _surface_density, _top  # noqa: E402
 
-SPH = ("m4", "wendland_c4")
+SPH = ("m4", "wendland_c4", "wendland_c6")
 KERNELS = ("gauss", *SPH)
 
 
@@ -32,6 +32,9 @@ def _w(kernel: str, q: float) -> float:
         return 0.0
     if kernel == "m4":
         return 8.0 / math.pi * (1 - 6 * q * q + 6 * q ** 3 if q < 0.5 else 2 * (1 - q) ** 3)
+    if kernel == "wendland_c6":
+        # Dehnen & Aly (2012), d = 3, written out as in the paper (issue #709).
+        return 1365.0 / (64.0 * math.pi) * (1 - q) ** 8 * (1 + 8 * q + 25 * q * q + 32 * q ** 3)
     return 495.0 / (32.0 * math.pi) * (1 - q) ** 6 * (1 + 6 * q + 35.0 * q * q / 3.0)
 
 
@@ -45,8 +48,30 @@ def _column(kernel: str, u: float) -> float:
                       epsabs=1e-12, epsrel=1e-10)[0]
 
 
+@pytest.mark.parametrize("kernel", SPH)
+def test_the_three_d_kernel_integrates_to_one_and_has_its_support_at_one(kernel):
+    """W of support 1: 4 pi int q² W dq = 1 (independent quadrature), zero from q = 1,
+    and sph_kernel (what the maps, slices and cubes sample) is the same function."""
+    from app.particle_raytrace import sph_kernel
+    assert 4.0 * math.pi * quad(lambda q: q * q * _w(kernel, q), 0.0, 1.0,
+                                epsabs=1e-13, epsrel=1e-12)[0] == pytest.approx(1.0, abs=1e-10)
+    q = np.array([0.0, 0.2, 0.5, 0.77, 0.999, 1.0, 1.5])
+    assert sph_kernel(kernel, q) == pytest.approx([_w(kernel, v) for v in q], rel=1e-12)
+    assert sph_kernel(kernel, np.array([1.0, 2.0])).tolist() == [0.0, 0.0]
+
+
+def test_wendland_c6_is_the_published_kernel():
+    """The coefficients of Dehnen & Aly (2012): W(0) = 1365 / (64 pi) and the
+    value at q = 1/2, by hand: (1/2)^8 (1 + 4 + 6.25 + 4) = 15.25 / 256."""
+    from app.particle_raytrace import sph_kernel
+    assert sph_kernel("wendland_c6", np.array([0.0]))[0] == pytest.approx(1365.0 / (64.0 * math.pi))
+    assert sph_kernel("wendland_c6", np.array([0.5]))[0] == pytest.approx(
+        1365.0 / (64.0 * math.pi) * 15.25 / 256.0)
+
+
 @pytest.mark.parametrize("kernel,peak,sigma", [("m4", 6.0 / math.pi, 0.274),
-                                               ("wendland_c4", 2.918, 0.226)])
+                                               ("wendland_c4", 2.918, 0.226),
+                                               ("wendland_c6", 3.621, 0.204)])
 def test_the_tabulated_column_is_the_kernel_along_the_line_of_sight(kernel, peak, sigma):
     table = projected_kernel(kernel)
     s = np.linspace(0.0, 1.0, table.size)
@@ -278,6 +303,9 @@ def test_a_smoothing_length_column_is_drawn_with_the_cubic_spline(tmp_path, monk
     assert plain["kernel"] == "gauss" and np.array_equal(plain["radius"], hsml["radius"])
     c4 = router._prepare(entry, req(radius_field="hsml", kernel="wendland_c4"))
     assert c4["map_units"]["kernel"] == "wendland_c4"
+    c6 = router._prepare(entry, req(radius_field="hsml", kernel="wendland_c6"))
+    assert c6["kernel"] == "wendland_c6" and c6["map_units"]["kernel"] == "wendland_c6"
+    assert router._light_headers(c6)[router.X_PROJECTED_KERNEL] == "wendland_c6"
     # No smoothing length: the Gaussian, as before, unless a kernel is asked
     # for; its support then reaches the neighbours-th particle, twice the h.
     estimated = router._prepare(entry, req())
@@ -293,12 +321,17 @@ def test_a_smoothing_length_column_is_drawn_with_the_cubic_spline(tmp_path, monk
     with warnings.catch_warnings():
         warnings.simplefilter("error", fits.verify.VerifyWarning)
         body = projected_fits(maps, c4["map_units"], req().cameras[0], 64, 64, None)
+        c6_body = projected_fits(maps, c6["map_units"], req().cameras[0], 64, 64, None)
         body = projected_fits(maps, hsml["map_units"], req().cameras[0], 64, 64, None)
     with fits.open(io.BytesIO(body)) as hdul:
         assert hdul[0].header["KERNEL"] == "M4" and hdul["MEAN"].header["KERNEL"] == "M4"
         assert hdul[0].header["SMOOTH"].startswith("SPH reconstruction (kernel")
         assert hdul[0].header["HSMLDEF"] == "support"
         assert hdul[0].header["HSMLSRC"] == "column hsml"
+    with fits.open(io.BytesIO(c6_body)) as hdul:
+        # The kernel is named in both headers, with its shape in the comment.
+        assert hdul[0].header["KERNEL"] == "WENDLAND_C6" and hdul["MEAN"].header["KERNEL"] == "WENDLAND_C6"
+        assert hdul[0].header.comments["KERNEL"].startswith("Wendland C6")
     assert spline["map_units"]["smoothing"] == "distance to neighbour 32"
 
 

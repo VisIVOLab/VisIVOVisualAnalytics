@@ -164,6 +164,8 @@ def test_a_smoothing_length_is_never_drawn_with_the_gaussian_kernel():
     assert router.with_smoothing_lengths(
         _request(radius_field=None, kernel="wendland_c4"), ["hsml"]).kernel == "wendland_c4"
     assert router.with_smoothing_lengths(
+        _request(radius_field=None, kernel="wendland_c6"), ["hsml"]).kernel == "wendland_c6"
+    assert router.with_smoothing_lengths(
         _request(radius_field="rho", kernel="gauss"), ["hsml"]).kernel == "gauss"
 
 

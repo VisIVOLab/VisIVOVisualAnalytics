@@ -741,11 +741,13 @@ def in_slab(positions: np.ndarray, camera: Camera, thickness: float | None) -> n
 # A projected map can draw each particle as SPH codes do: its kernel W(r, H),
 # of support radius H (Gadget's HSML; SPLASH's h is H / 2), integrated along
 # the line of sight, F(R) = ∫ W(√(R² + z²)) dz, as SPLASH (Price 2007, PASA
-# 24, 159) and Smac (Dolag et al. 2005) draw it. Two kernels: the cubic
-# spline M4 (Gadget-2's; F(0) = 6 / (π H²), σ = 0.274 H) and Wendland C4
+# 24, 159) and Smac (Dolag et al. 2005) draw it. Three kernels: the cubic
+# spline M4 (Gadget-2's; F(0) = 6 / (π H²), σ = 0.274 H), Wendland C4
 # (Dehnen & Aly 2012, recommended by Beck et al. 2016 with 200 neighbours;
-# F(0) = 2.918 / H², σ = 0.226 H). A snapshot does not say which one its
-# code used: M4 unless told. Each particle's mass is spread over the pixels
+# F(0) = 2.918 / H², σ = 0.226 H) and Wendland C6 (Dehnen & Aly 2012, the
+# kernel of SPH-to-grid codes that draw Gadget maps; F(0) = 3.621 / H²,
+# σ = 0.204 H; issue #709). A snapshot does not say which one its code
+# used: M4 unless told. Each particle's mass is spread over the pixels
 # in proportion to F at them and divided by their sum over the whole pixel
 # grid, so the map holds the mass in view however small the particle is,
 # up to float rounding. One smaller than eight pixels has F averaged over
@@ -753,8 +755,8 @@ def in_slab(positions: np.ndarray, camera: Camera, thickness: float | None) -> n
 # Laibe & Bonnell 2018 compute exactly); one that misses every sub-pixel, or
 # has no support, goes to the pixel it lies in.
 
-KERNELS = ("gauss", "m4", "wendland_c4")
-SPH_KERNELS = ("m4", "wendland_c4")
+KERNELS = ("gauss", "m4", "wendland_c4", "wendland_c6")
+SPH_KERNELS = ("m4", "wendland_c4", "wendland_c6")
 _TABLE_STEPS = 4096          # F tabulated at q² = k / 4096, k = 0 … 4096
 _SUBSAMPLED_PX = 8.0         # below this support (pixels), F is averaged over sub-pixels
 _MAX_SUBSAMPLES = 6          # per pixel side
@@ -777,6 +779,23 @@ def _wendland_c4(q: np.ndarray) -> np.ndarray:
         q < 1.0, (1.0 - q) ** 6 * (1.0 + 6.0 * q + 35.0 / 3.0 * q * q), 0.0)
 
 
+def _wendland_c6(q: np.ndarray) -> np.ndarray:
+    """Wendland C6 of support 1, normalised in 3-D (Dehnen & Aly 2012, table 1,
+    d = 3: 1365 / (64 π) (1 - q)^8 (1 + 8 q + 25 q² + 32 q³))."""
+    return (1365.0 / (64.0 * math.pi)) * np.where(
+        q < 1.0, (1.0 - q) ** 8 * (1.0 + q * (8.0 + q * (25.0 + 32.0 * q))), 0.0)
+
+
+#: kernel name -> (its 3-D function of support 1, the q of a break in its
+#: derivatives, where the line-of-sight quadrature splits; 0: none).
+_SPH = {"m4": (_m4, 0.5), "wendland_c4": (_wendland_c4, 0.0),
+        "wendland_c6": (_wendland_c6, 0.0)}
+
+#: How a kernel is named in a FITS header's comments.
+KERNEL_LABELS = {"m4": "cubic spline M4", "wendland_c4": "Wendland C4",
+                 "wendland_c6": "Wendland C6"}
+
+
 def sph_kernel(kernel: str, q: np.ndarray) -> np.ndarray:
     """The 3-D kernel W (support 1, integral 1) of ``kernel`` (one of
     SPH_KERNELS) at q = r / H: the function the projected maps integrate along
@@ -784,7 +803,7 @@ def sph_kernel(kernel: str, q: np.ndarray) -> np.ndarray:
     (app/particle_smooth.py) sample in space."""
     if kernel not in SPH_KERNELS:
         raise ValueError(f"Unknown SPH kernel {kernel!r}: one of {SPH_KERNELS}.")
-    return (_m4 if kernel == "m4" else _wendland_c4)(np.asarray(q, dtype=np.float64))
+    return _SPH[kernel][0](np.asarray(q, dtype=np.float64))
 
 
 _TABLES: dict[str, np.ndarray] = {}
@@ -798,7 +817,7 @@ def projected_kernel(kernel: str) -> np.ndarray:
     if kernel not in SPH_KERNELS:
         raise ValueError(f"Unknown SPH kernel {kernel!r}: one of {SPH_KERNELS}.")
     if kernel not in _TABLES:
-        w, brk = (_m4, 0.5) if kernel == "m4" else (_wendland_c4, 0.0)
+        w, brk = _SPH[kernel]
         r2 = np.linspace(0.0, 1.0, _TABLE_STEPS + 1)
         nodes, weights = np.polynomial.legendre.leggauss(64)
         top = np.sqrt(1.0 - r2)
@@ -816,7 +835,7 @@ def projected_kernel(kernel: str) -> np.ndarray:
 def gaussian_width(kernel: str) -> float:
     """The width h, in units of the support H, of the Gaussian exp(-d²/h²)
     with ``kernel``'s projected second moment (σ = h/√2): 0.387 for M4, 0.320
-    for Wendland C4, 1 for the Gaussian itself. The GPU view, which draws
+    for Wendland C4, 0.289 for Wendland C6, 1 for the Gaussian itself. The GPU view, which draws
     Gaussians, draws an SPH map's particles that wide."""
     if kernel == "gauss":
         return 1.0

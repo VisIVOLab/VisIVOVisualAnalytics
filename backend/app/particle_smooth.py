@@ -10,7 +10,7 @@ with a kernel of support H_j, is
 
 and its mass-weighted form (the usual one for a temperature or a velocity) is
 f = sum_j m_j A_j W / sum_j m_j W. The kernels are those of the projected maps
-(app/particle_raytrace.py, M4 and Wendland C4, support H = the snapshot's
+(app/particle_raytrace.py, M4, Wendland C4 and C6, support H = the snapshot's
 smoothing length times a scale): the maps integrate W along the line of sight,
 a slice or a grid samples it in space, so a column of the grid and a projected
 map of the same density agree.
@@ -55,7 +55,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from .numba_parallel import LOCK as PARALLEL
-from .particle_raytrace import SPH_KERNELS, sph_kernel
+from .particle_raytrace import KERNEL_LABELS, SPH_KERNELS, sph_kernel
 
 try:   # numba is a backend dependency; the fallback only keeps imports working
     from numba import njit, prange
@@ -687,8 +687,8 @@ def fits_header(grid: Grid, kind: str, units: dict, meta: dict):
     hdr["SPHWGT"] = (meta["weighting"], "volume: V = m/rho weights; mass: m weights")
     hdr["SPHNORM"] = (bool(meta["normalise"]), "T: divided by the kernel sum (Shepard 1968)")
     hdr["SPHVOL"] = (meta["volume"], "weight source")
-    shape, scaled = ("cubic spline M4, 3-D" if meta["kernel"] == "m4"
-                     else "Wendland C4, 3-D"), "H = smoothing length x KSCALE"
+    shape, scaled = (f"{KERNEL_LABELS[meta['kernel']]}, 3-D",
+                     "H = smoothing length x KSCALE")
     hdr["KERNEL"] = (meta["kernel"].upper(), shape)
     hdr["KSCALE"] = (meta["kernel_scale"], scaled)
     hdr["HSMLDEF"] = ("support", "HSML read as the support radius H (Gadget)")

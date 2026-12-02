@@ -58,6 +58,10 @@ public:
     void setDepth(double depth);
     /// A projected map is on and sized by a smoothing-length column: an SPH reconstruction.
     bool sphMap() const;
+    /// The SPH kernel the projected map is drawn with (a name of visivo::smooth::kSphKernels).
+    /// It is sent, and the control on, only when sphMap(); the panes of a comparison share it.
+    QString kernel() const;
+    void setKernel(const QString &kernel);
 
     /// All of it, to start another panel from this one.
     QJsonObject settings() const;
@@ -76,6 +80,7 @@ private:
     QComboBox *m_mode{ nullptr };
     QGroupBox *m_projectedBox{ nullptr };
     QComboBox *m_colourBy{ nullptr };
+    QComboBox *m_kernel{ nullptr };
     QComboBox *m_map{ nullptr };
     QCheckBox *m_mapLog{ nullptr };
     QDoubleSpinBox *m_slab{ nullptr };

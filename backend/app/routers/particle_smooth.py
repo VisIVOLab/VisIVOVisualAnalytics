@@ -79,7 +79,7 @@ class SmoothRequest(BaseModel):
     #: mass / density; without both it is (4 pi / 3) H^3 / ``neighbours``.
     mass_field: str | None = None
     density_field: str | None = None
-    kernel: Literal["m4", "wendland_c4"] = "m4"
+    kernel: Literal["m4", "wendland_c4", "wendland_c6"] = "m4"
     kernel_scale: float = Field(1.0, gt=0.0, le=1.0e3)
     neighbours: int = Field(32, ge=1, le=512)
     #: ``volume``: the SPH interpolant, V_j A_j W; ``mass``: the mass-weighted
