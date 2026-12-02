@@ -2,7 +2,8 @@
 
 Tools that work along the spectral axis of a cube in the
 [cube viewer](cube-viewer.md). Two act on a spectrum already in a pane (line
-identification, Gaussian fit), from *Inspector ▸ Analysis ▸ SPECTRUM*. Four
+identification, Gaussian fit and the fit of several lines), from *Inspector ▸
+Analysis ▸ SPECTRUM*. Four
 compute over the cube, from *Tools ▸ Spectral*: line-width map, baseline
 subtraction, stacking and the LTE analysis of CO isotopologues. Each is
 switched on with its check mark in the Tools menu (or from *Inspector ▸
@@ -69,8 +70,51 @@ integral and the residual rms. *Clear Fit* removes it.
   summary says by how much the errors were scaled (*errors ×1.4 for
   correlated channels*) or that they are uncorrected.
 - The residual is not shown. A double-horned, self-absorbed or blended
-  profile is not a Gaussian; use the line-width map's equivalent width for
-  those.
+  profile is not a single Gaussian: fit several lines with *Fit Lines*
+  (below), or use the line-width map's equivalent width.
+
+## Fitting several lines
+
+*Fit Lines…* in the SPECTRUM panel, or *Tools ▸ Spectral ▸ Spectral Line Fit*,
+fits 1 to 8 lines together, each a Gaussian or a Lorentzian, with no baseline,
+a constant or a linear one. The settings are in *Inspector ▸ Parameters*; the
+tool fits the spectrum in the active pane, and the fit range is the one chosen
+in the *Fit* menu of the SPECTRUM panel.
+
+- *Components* sets how many lines. Each *Line* has a shape and three boxes,
+  *Centre*, *FWHM* and *Peak* (the height above the baseline), in the units of
+  the profile's axis. An empty box is found by the fit; a typed value is the
+  starting value, and *fix* holds it instead.
+- *Drag range* then a drag across a line on the profile gives that line its
+  starting centre, width and height from the data inside the span. Without
+  ranges or typed values the lines are found automatically, strongest first;
+  all automatic lines take the sign of the strongest feature, so give an
+  absorption line next to an emission line a negative *Peak*. Ranges and
+  typed centres and widths are values on the axis they were given on, so
+  they are cleared when the profile's axis changes.
+- On the profile the lines (dotted, each in its own colour) and their sum
+  (orange, dashed) are drawn over the data, and the residual is a strip
+  under it on the same x axis. *Clear fit* removes them.
+- The table in the Parameters panel has a block per line (its name, then
+  the centre, FWHM, peak and integrated flux, each as value ± 1σ error), in the units of the profile (the
+  flux in intensity unit times axis unit). A held value is marked *(fixed)*;
+  an error that could not be determined is left out. Under the table are
+  χ²/dof and the residual rms. χ² uses the noise estimated from the spectrum
+  itself, so a value near 1 says the model describes it and one above 3 says
+  it does not (a missing line, a curved baseline or the wrong profile).
+- A warning appears for a line narrower than half a channel, a centre at the
+  edge of the fit range, and two lines closer than a quarter of the narrowest
+  FWHM; those cannot be told apart and their separate parameters should not
+  be quoted.
+- *Save table…* writes a CSV: a `#` preamble (dataset, spectrum, region or
+  pixel, channel range, rest frequency, axis and unit, baseline, χ²/dof)
+  and one row per component with the errors and the fixed flags.
+- Every fit is also a product (*Line fit: …*) in Session Data, with its
+  recipe: the extraction of the spectrum (region or pixel) and the fit with
+  the request typed under the API's field names. A fit on a 3-D preview or
+  on a converted spectral axis says in the recipe that a replay can differ.
+- The copilot's `fit_line` tool takes the same components and baseline
+  ([Copilot](copilot.md)).
 
 ## Line-width maps
 

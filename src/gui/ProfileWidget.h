@@ -14,8 +14,11 @@
 #include <limits>
 #include <memory>
 
+class QCPAxisRect;
 class QCPGraph;
 class QCPItemLine;
+class QCPItemRect;
+class QCPMarginGroup;
 class QCPItemText;
 class QComboBox;
 class QFrame;
@@ -162,7 +165,30 @@ public:
     /// list's unit and systemic velocity are remembered per cube — every other
     /// parameter dialog in the app does this, this one made you retype them.
     void setDatasetPersistKey(const QString &key) { m_datasetPersistKey = key; }
-    bool hasFit() const { return m_fitGraph != nullptr; }   ///< a fit is currently overlaid
+    bool hasFit() const { return m_fitGraph != nullptr || m_multiFit.valid; }   ///< a fit is currently overlaid
+
+    // ── Many-component line fit (issue #492) ────────────────────────────────
+    // The parameters are Inspector ▸ Parameters' (LineFitSettings); this widget
+    // runs the call, draws the components, their sum and the residual, and
+    // lets the user drag a range out for one component.
+    void requestMultiLineFit(const visivo::linefit::MultiFitSpec &spec);
+    bool hasMultiFit() const { return m_multiFit.valid; }
+    bool fitInProgress() const { return m_fitInProgress; }
+    const visivo::linefit::MultiFitResult &multiFit() const { return m_multiFit; }
+    const visivo::linefit::MultiFitSpec &multiFitSpec() const { return m_multiFitSpec; }
+    visivo::linefit::FitWindow multiFitWindow() const { return m_multiFitWindow; }
+    /// Wait for the user to drag a span across component @p component's line;
+    /// rangePicked() answers. cancelRangePick() lets go (rangePickEnded()).
+    void beginRangePick(int component);
+    void cancelRangePick();
+    /// The spectrum the fit saw: channel axis values, and what they are in.
+    QVector<double> spectrumKey() const { return m_lastSpectrumKey; }
+    QString axisCtype() const { return m_axisCtype; }
+    QString axisUnit() const { return m_axisUnit; }
+    double axisRestFreqHz() const { return m_axisRestFreqHz; }
+    QString spectrumYAxisLabel() const { return m_lastSpectrumYLabel; }
+    /// Ask where to save and write @p csv there (the fit's parameter table).
+    bool saveFitTable(const QString &csv, const QString &suggestedName);
     void loadLinesFromFile();                     ///< open the Line-ID CSV picker + overlay
     void clearLines();                            ///< remove the Line-ID overlay
     void saveSpectrumCsvNow();                     ///< export the raw spectrum as CSV
@@ -200,6 +226,14 @@ signals:
     /// viewer connects this to its probeFrozen state so the spectrum freezes
     /// in place even when the mouse keeps moving over the slice.
     void freezeToggled(bool frozen);
+
+    /// A many-component fit ended. @p message is why it failed (empty when it
+    /// was cancelled, stale or refused with a dialog already shown).
+    void multiFitFinished(bool ok, const QString &message);
+    /// The user dragged [lo, hi] (axis units) for component @p component.
+    void rangePicked(int component, double lo, double hi);
+    /// The drag mode ended, picked or not.
+    void rangePickEnded();
 
 private slots:
     void savePlot1Png();
@@ -288,6 +322,30 @@ private:
     int          m_spectrumGeneration { 0 };
     void overlayLineFit(const BackendLineFitResult &fit, const QString &warning,
                         const visivo::linefit::FitWindow &window);
+    /// The finite channels a fit would send and the window it would see, or
+    /// false after saying why not (no backend, a typed range on another axis,
+    /// fewer than @p minChannels channels for @p what).
+    /// The application-modal Save dialog the CSV exports share; the chosen path, or empty.
+    QString chooseCsvPath(const QString &title, const QString &suggestedName);
+    bool prepareFitInput(int minChannels, const QString &what, QVector<double> *key,
+                         QVector<double> *values, visivo::linefit::FitWindow *window);
+    void overlayMultiFit(const visivo::linefit::MultiFitResult &fit,
+                         const visivo::linefit::FitWindow &window,
+                         const visivo::linefit::MultiFitSpec &spec);
+    visivo::linefit::MultiFitResult m_multiFit;
+    visivo::linefit::MultiFitSpec m_multiFitSpec;
+    visivo::linefit::FitWindow m_multiFitWindow;
+    QVector<QCPGraph *> m_multiGraphs;           ///< components, then their sum
+    QCPGraph *m_residualGraph{ nullptr };
+    QCPAxisRect *m_residualRect{ nullptr };      ///< the residual strip (owned by the plot's layout)
+    QCPMarginGroup *m_residualGroup{ nullptr };
+    // Dragging a range for a component.
+    int m_pickComponent{ -1 };
+    bool m_pickActive{ false };
+    double m_pickStart{ 0.0 };
+    QCPItemRect *m_pickRect{ nullptr };
+    int m_savedInteractions{ 0 };   ///< the plot's QCP::Interactions while the drag holds them
+    QVector<QMetaObject::Connection> m_pickConnections;
     visivo::linefit::RangeMode m_fitRangeMode{ visivo::linefit::RangeMode::Visible };
     double m_fitTypedMin{ std::numeric_limits<double>::quiet_NaN() };
     double m_fitTypedMax{ std::numeric_limits<double>::quiet_NaN() };

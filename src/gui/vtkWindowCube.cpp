@@ -2891,6 +2891,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     // ANALYSIS: Gaussian components of a region of the slice or moment map (#493).
     this->setupImageFit();
 
+    // ANALYSIS: several-component line fit of the spectrum in the active pane (#492).
+    this->setupLineFitTool();
+
     // ANALYSIS: contours of the slice and of the maps in the panes (#681).
     this->setupContourTool();
 
@@ -8499,6 +8502,9 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     add(u"Spectral"_s, ui->actionBaselineSubtract);
     add(u"Spectral"_s, ui->actionStackCubes);
     add(u"Spectral"_s, self->m_actLteCo);
+    // Several Gaussian or Lorentzian lines on the spectrum in the active pane
+    // (issue #492): switched on here, set up in Inspector > Parameters.
+    add(u"Spectral"_s, self->m_actLineFit);
 
     add(u"Maps"_s, ui->actionComputeMoment);
     add(u"Maps"_s, self->m_actChannelMaps);
@@ -13729,6 +13735,19 @@ void vtkWindowCube::buildSpectrumInspectorControls(InspectorPanel *panel)
     grid->addWidget(m_specInspClearPins,  2, 1);
     grid->addWidget(m_specInspSaveCsv,    3, 0);
     grid->addWidget(m_specInspSavePng,    3, 1);
+    // The many-line fit is a tool with parameters: this switches it on, and the
+    // parameters open in Inspector ▸ Parameters (the Fit Gaussian above is the
+    // one-click single line).
+    m_specInspFitLines = mkBtn(u"Fit Lines…"_s,
+                               u"Fit 1 to 8 Gaussian or Lorentzian lines with a baseline "
+                               u"(Tools ▸ Spectral Line Fit). Parameters in Inspector ▸ "
+                               u"Parameters."_s);
+    m_specInspFitLines->setCheckable(true);
+    grid->addWidget(m_specInspFitLines, 4, 0, 1, 2);
+    QObject::connect(m_specInspFitLines, &QPushButton::clicked, this, [this](bool on) {
+        if (m_actLineFit)
+            m_actLineFit->setChecked(on);
+    });
     col->addLayout(grid);
 
     // The live region spectrum's own controls (#521): keep it, lay all the
@@ -13836,6 +13855,8 @@ void vtkWindowCube::updateSpectrumInspectorControls()
     m_specInspTarget = sp;
     if (!sp) {
         m_spectrumInspector->setVisible(false);
+        if (m_actLineFit && m_actLineFit->isChecked())
+            this->refreshLineFitTarget();   // the line fit has nothing to fit now
         return;
     }
     m_spectrumInspector->setVisible(true);
@@ -13874,6 +13895,13 @@ void vtkWindowCube::updateSpectrumInspectorControls()
     const QString stats = sp->statsText();
     m_specInspStats->setText(stats.isEmpty() ? u"-"_s : stats);
     m_specInspStats->setToolTip(sp->statsToolTip());
+    if (m_specInspFitLines) {
+        // The button mirrors the tool: it is on while Tools ▸ Spectral Line Fit is.
+        const QSignalBlocker b(m_specInspFitLines);
+        m_specInspFitLines->setChecked(m_actLineFit && m_actLineFit->isChecked());
+    }
+    if (m_actLineFit && m_actLineFit->isChecked())
+        this->refreshLineFitTarget();
 }
 
 void vtkWindowCube::refreshCubeStatRows()

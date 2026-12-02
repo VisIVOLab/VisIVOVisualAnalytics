@@ -1177,8 +1177,17 @@ def worker_line_fit(
     with_baseline: bool = True,
     x_min: float | None = None,
     x_max: float | None = None,
+    components: list[dict[str, Any]] | None = None,
+    baseline: str | None = None,
+    noise: float | None = None,
 ) -> dict[str, Any]:
     """Fit a single Gaussian (+ optional linear baseline) to a 1-D spectrum.
+
+    With ``components`` (1 to 8 Gaussian or Lorentzian lines, see
+    :func:`line_components.fit_components`) and a ``baseline`` (``none``,
+    ``constant`` or ``linear``) this is the many-component fit of issue #492
+    instead, and ``with_baseline`` is ignored; the answer then has the shape
+    that function documents. ``noise`` is its per-channel sigma for chi2.
 
     Returns the fitted peak, line centre, σ and FWHM (in the supplied axis
     units), the integrated line flux (amp·σ·√(2π)), the baseline coefficients,
@@ -1200,24 +1209,12 @@ def worker_line_fit(
         from scipy.optimize import curve_fit  # noqa: PLC0415
     except ImportError as exc:  # pragma: no cover
         raise ImportError("scipy is required for spectral line fitting.") from exc
+    from .line_components import fit_components, select_window  # noqa: PLC0415
 
-    x = np.asarray(axis, dtype=np.float64)
-    y = np.asarray(values, dtype=np.float64)
-    if x.shape != y.shape:
-        raise ValueError("values and axis must have the same length.")
-    good = np.isfinite(x) & np.isfinite(y)
-    if x_min is not None or x_max is not None:
-        bounds = [b for b in (x_min, x_max) if b is not None]
-        if not all(np.isfinite(b) for b in bounds):
-            raise ValueError("The fit window bounds must be finite numbers.")
-        lo = min(bounds) if x_min is not None and x_max is not None else x_min
-        hi = max(bounds) if x_min is not None and x_max is not None else x_max
-        if lo is not None:
-            good &= x >= lo
-        if hi is not None:
-            good &= x <= hi
-    order = np.argsort(x[good], kind="stable")
-    x, y = x[good][order], y[good][order]
+    if components is not None:
+        return fit_components(values, axis, components, baseline or "linear",
+                              x_min, x_max, noise)
+    x, y = select_window(axis, values, x_min, x_max)
     # Without a baseline only the 3 Gaussian parameters are free. Keeping the
     # two baseline terms in the model while ignoring them (as this used to) left
     # two zero Jacobian columns: 4 samples could not be fitted at all and any
