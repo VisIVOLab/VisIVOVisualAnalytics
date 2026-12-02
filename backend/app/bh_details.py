@@ -978,6 +978,8 @@ class Index:
         key = (float(max_separation), float(mass_tolerance))
         found = self._mergers.get(key)
         if found is None:
+            if len(self._mergers) >= 8:   # a few parameter sets, not one per request
+                self._mergers.pop(next(iter(self._mergers)))
             found = self._mergers[key] = self._infer_mergers(max_separation, mass_tolerance)
         return [dict(m) for m in found]
 

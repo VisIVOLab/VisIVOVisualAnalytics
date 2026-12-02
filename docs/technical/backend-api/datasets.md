@@ -1126,7 +1126,9 @@ The response:
   `bh_distance_table`, `star_mass_from_ids`, `n_star`,
   `n_gas`, `n_bh`, `aperture_kpc`, `half_mass_radius_kpc`, `centre_shift_kpc`
   (those the request could compute). Masses are in Msun and lengths in
-  physical kpc, h removed.
+  physical kpc, h removed. `bh_id` travels in the table as a float64, exact up to 2^53
+  (ids above that, as some runs encode in their high bits, are rounded: open
+  such a black hole's history by id from the black-hole table instead).
 - `units` and `descriptions` per column; `catalogue` (`kind`, `objects`,
   `selected`, `listed`); `definitions` (what each column is, the centre, the
   aperture, which objects, the minimums); `cosmology` (redshift, scale factor,
