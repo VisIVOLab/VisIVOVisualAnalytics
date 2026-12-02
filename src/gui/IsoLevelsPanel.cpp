@@ -23,7 +23,7 @@ constexpr int kOpacityColumn = 2;
 QString swatchStyle(const QColor &c)
 {
     return QStringLiteral("QPushButton { background-color: %1; border: 1px solid #888; "
-                          "min-width: 44px; }")
+                          "min-width: 28px; }")
             .arg(c.name());
 }
 }
@@ -61,7 +61,7 @@ IsoLevelsPanel::IsoLevelsPanel(const Setup &setup, QWidget *parent)
     addRow({}, generateButton);
 
     m_list = new QLineEdit;
-    m_list->setPlaceholderText(tr("or type the levels: 0.01, 0.1, 1"));
+    m_list->setPlaceholderText(tr("0.01, 0.1, 1"));
     addRow(tr("List"), m_list);
     auto *useList = new QPushButton(tr("Use list"));
     useList->setAutoDefault(false);
@@ -98,16 +98,24 @@ IsoLevelsPanel::IsoLevelsPanel(const Setup &setup, QWidget *parent)
     addSection(tr("Surfaces"));
     m_table = new QTableWidget(0, 3);
     m_table->setHorizontalHeaderLabels(
-            { setup.unit.isEmpty() ? tr("Level") : tr("Level (%1)").arg(setup.unit), tr("Colour"),
+            // The unit under the word: one line would be wider than the whole
+            // column of values and push the Opacity column out of the table.
+            { setup.unit.isEmpty() ? tr("Level") : tr("Level\n(%1)").arg(setup.unit), tr("Colour"),
               tr("Opacity") });
     m_table->verticalHeader()->hide();
-    m_table->horizontalHeader()->setStretchLastSection(true);
     m_table->setSelectionMode(QAbstractItemView::NoSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setMinimumHeight(180);
-    // Columns follow their contents (the level's digits, the colour swatch, the
-    // opacity spin box); the rows are sized from the spin box in fillTable().
+    // Columns follow their contents (the level's figures, the colour swatch); the
+    // rows are sized from the spin box in fillTable(). The last column takes what
+    // the first two leave and no more: all three at their contents were 40 px wider
+    // than the Inspector, which ran the Opacity column out of the table.
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_table->horizontalHeader()->setSectionResizeMode(kOpacityColumn, QHeaderView::Stretch);
+    // A section is never narrower than the header's minimum, nor (stretched) than
+    // its default: 100 px each, more than is left of the table for this one.
+    m_table->horizontalHeader()->setMinimumSectionSize(40);
+    m_table->horizontalHeader()->setDefaultSectionSize(40);
     m_table->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     addWidget(m_table);
 
@@ -211,6 +219,7 @@ void IsoLevelsPanel::fillTable()
         colour->setStyleSheet(swatchStyle(m_levels[i].colour));
         colour->setToolTip(tr("Pick this surface's colour."));
         colour->setAutoDefault(false);
+        colour->setFixedWidth(36);   // a swatch, not a button with a label
         connect(colour, &QPushButton::clicked, this, [this, i, colour]() {
             const QColor picked = QColorDialog::getColor(m_levels[i].colour, this,
                                                          tr("Surface colour"));
@@ -241,7 +250,8 @@ void IsoLevelsPanel::fillTable()
         opacity->setMinimumHeight(opacity->sizeHint().height());
         m_table->setRowHeight(row, content + 2 * m_table->frameWidth() + 6);
     }
-    m_table->resizeColumnsToContents();
+    m_table->resizeColumnToContents(kValueColumn);
+    m_table->resizeColumnToContents(kColourColumn);
     setStatus(tr("%1 surface(s). Colours follow the colour map; opacity follows the "
                  "ramp above. Edit either, then Apply.").arg(m_levels.size()),
               false);

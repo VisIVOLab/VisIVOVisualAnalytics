@@ -61,9 +61,9 @@ turn their ratio into an optical depth.
    81.5 km/s), untick *Enable threshold mask* and press *Compute*. The clump
    peaks at 11.09 K km/s at l = 40.157°, b = 0.169°.
 
-5. Compute *Moment 1: Intensity-weighted coordinate (M1)* and *Moment 2:
-   Spectral dispersion σ (M2)* on the same channels with the mask and *Auto
-   threshold (≈ 3σ from MAD)* on (1.62 K).
+5. Compute *M1: Intensity-weighted mean* and *M2:
+   Spectral dispersion σ* on the same channels with the mask and *Auto
+   threshold (≈ 3σ)* on (1.62 K).
 
 6. In the C¹⁸O window compute Moment 0 over 129 → 138 (85.75 to 81.25 km/s).
 

@@ -27,11 +27,11 @@ then cut a position-velocity diagram along the galaxy's major axis.
    keep looking at the cube while it computes.
 
 4. Set the parameters:
-   - *Moment order*: *Moment 0: Integrated intensity (M0)*.
+   - *Moment order*: *M0: Integrated intensity*.
    - *Channel range*: the first and last channel with emission. Leaving out
      line-free channels keeps their noise out of the map.
    - Leave *Enable threshold mask* on. With no noise estimate, *Auto
-     threshold (≈ 3σ from MAD)* is chosen; with one, *3σ of the noise
+     threshold (≈ 3σ)* is chosen; with one, *3σ of the noise
      estimate*.
 
    The channel range and mask are remembered for this cube.
@@ -40,8 +40,8 @@ then cut a position-velocity diagram along the galaxy's major axis.
    appears in *Session Data*. The status bar sums it up: order, unit, channel
    range and mask.
 
-6. Compute *Moment 1: Intensity-weighted coordinate (M1)* and *Moment 2:
-   Spectral dispersion σ (M2)* the same way. Each is a new row in *Session
+6. Compute *M1: Intensity-weighted mean* and *M2:
+   Spectral dispersion σ* the same way. Each is a new row in *Session
    Data*.
 
 7. Choose *Four panes* in the pane toggle and double-click the three moment
