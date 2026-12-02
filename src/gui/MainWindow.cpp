@@ -350,6 +350,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
                      this, &MainWindow::openHiPS);
     QObject::connect(this->dataHub, &DataHubWidget::openVLKBRequested,
                      this, [this]() { this->revealVLKBTab(); });
+    QObject::connect(this->dataHub, &DataHubWidget::openAlmaRequested,
+                     this, &MainWindow::openAlmaArchive);
     QObject::connect(this->dataHub, &DataHubWidget::openSkavaRequested,
                      this, [this]() { this->revealSkavaTab(); });
     QObject::connect(this->dataHub, &DataHubWidget::commandPaletteRequested,

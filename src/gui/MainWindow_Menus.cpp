@@ -128,6 +128,10 @@ void MainWindow::rebuildCommandPalette()
                  u"File · what a VO service has around a position"_s, QString(), u"File"_s,
                  [this]() { this->openConeSearch(); }});
         this->m_commandPalette->addAction(
+                {u"◍"_s, u"ALMA Science Archive…"_s,
+                 u"File · search ALMA and open a product without downloading it"_s, QString(),
+                 u"File"_s, [this]() { this->openAlmaArchive(); }});
+        this->m_commandPalette->addAction(
                 {u"◑"_s, u"VLKB Inventory"_s,
                  u"File · browse remote VLKB sources"_s, QString(), u"File"_s,
                  [this]() { this->revealVLKBTab(); }});
@@ -407,6 +411,11 @@ void MainWindow::buildDataMenu()
             u"Ask a VO cone-search service what is around a position; the result is "
             u"saved as a catalogue."_s);
     QObject::connect(actConeSearch, &QAction::triggered, this, &MainWindow::openConeSearch);
+
+    auto *actAlma = dataMenu->addAction(u"ALMA Science Archive…"_s);
+    actAlma->setToolTip(u"Search the ALMA archive (images, cubes, ARI-L) and open a product "
+                        u"fetched by the backend, whole or as a cutout."_s);
+    QObject::connect(actAlma, &QAction::triggered, this, &MainWindow::openAlmaArchive);
 
     auto *actHiPS = dataMenu->addAction(u"HiPS Viewer…"_s);
     actHiPS->setToolTip(u"Open the HiPS panoramic sky viewer."_s);

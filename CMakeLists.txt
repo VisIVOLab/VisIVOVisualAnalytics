@@ -812,6 +812,8 @@ set(PROJECT_SOURCES
         src/gui/Hips2FitsDialog.h
         src/gui/ConeSearchWindow.cpp
         src/gui/ConeSearchWindow.h
+        src/gui/AlmaArchiveWindow.cpp
+        src/gui/AlmaArchiveWindow.h
         src/gui/FitsHeaderEditorDialog.cpp
         src/gui/FitsHeaderEditorDialog.h
         src/gui/FitsHeaderCard.h
@@ -835,6 +837,7 @@ set(PROJECT_SOURCES
         src/app/ParticleSmooth.h
         src/app/SnapshotState.h
         src/app/SnapshotCrop.h
+        src/app/AlmaArchive.h
         src/app/ByteSize.h
         src/app/PhysicalUnits.h
         src/app/VolumeSeries.h
