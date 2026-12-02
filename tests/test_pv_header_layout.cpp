@@ -9,6 +9,7 @@
 // VisIVOTests does not link.
 
 #include "PvDiagramWidget.h"
+#include "qcustomplot.h"
 #include "theme/VisivoTheme.h"
 
 #include <QAbstractSpinBox>
@@ -22,9 +23,9 @@
 #include <QLayout>
 #include <QStyle>
 #include <QStyleOptionGroupBox>
+#include <QImage>
 #include <QScopeGuard>
-#include <QScrollArea>
-#include <QScrollBar>
+#include <QTemporaryDir>
 #include <QToolButton>
 #include <QLineEdit>
 #include <QtTest/QtTest>
@@ -64,6 +65,29 @@ void feed(PvDiagramWidget &w)
                 QStringLiteral("VOPT (m/s)"), QStringLiteral("PV"), longPathInfo());
 }
 
+/// "" when the diagram's own area (inside its axes) can be read: at least 80 x 80 px.
+QString axisRectProblem(PvDiagramWidget &w)
+{
+    auto *plot = w.findChild<QCustomPlot *>(QStringLiteral("pvDiagramPlot"));
+    if (!plot)
+        return QStringLiteral("no plot");
+    const QRect r = plot->axisRect()->rect();
+    if (r.width() < 80 || r.height() < 80)
+        return QStringLiteral("axis rect %1 x %2 px in a plot of %3 x %4 px")
+                .arg(r.width()).arg(r.height()).arg(plot->width()).arg(plot->height());
+    return {};
+}
+
+/// What @p c is measured against: the pane, or the popup it stands in (a short pane
+/// keeps the path details and the second strip of the footer in popups).
+const QWidget *frameOf(const QWidget *c, const QWidget *pane)
+{
+    for (const QWidget *p = c; p && p != pane; p = p->parentWidget())
+        if (p->isWindow())
+            return p;
+    return pane;
+}
+
 /// What of the path panel is cut at the widget's current width.
 QStringList clippedLabels(PvDiagramWidget &w)
 {
@@ -81,23 +105,25 @@ QStringList clippedLabels(PvDiagramWidget &w)
             continue;
         const int need = label->wordWrap() ? label->heightForWidth(label->width())
                                            : label->sizeHint().height();
-        const int bottom = label->mapTo(&w, QPoint(0, label->height())).y();
-        // Text of the groups opened in a short pane scrolls: below the pane is allowed.
+        const QWidget *ref = frameOf(label, &w);
+        const int bottom = label->mapTo(ref, QPoint(0, label->height())).y();
+        // Text of the groups on a screen too short for them scrolls: below is allowed.
         const bool scrolled = header->isAncestorOf(label) && header->parentWidget()
                 && header->parentWidget()->parentWidget()
                 && header->height() > header->parentWidget()->parentWidget()->height();
-        if (label->height() + 1 < need || (bottom > w.height() && !scrolled))
+        if (label->height() + 1 < need || (bottom > ref->height() && !scrolled))
             out << QStringLiteral("\"%1\": %2 px high for text of %3 px (bottom %4 of %5)")
                            .arg(label->text().left(30)).arg(label->height()).arg(need)
-                           .arg(bottom).arg(w.height());
+                           .arg(bottom).arg(ref->height());
     }
     for (const QLabel *label : header->findChildren<QLabel *>()) {
         if (label->text().isEmpty() || !label->isVisibleTo(&w))
             continue;
-        const int right = label->mapTo(&w, QPoint(label->width(), 0)).x();
-        if (right > w.width())
+        const QWidget *ref = frameOf(label, &w);
+        const int right = label->mapTo(ref, QPoint(label->width(), 0)).x();
+        if (right > ref->width())
             out << QStringLiteral("\"%1\" reaches %2 px past the window")
-                           .arg(label->text().left(30)).arg(right - w.width());
+                           .arg(label->text().left(30)).arg(right - ref->width());
         if (label->wordWrap()) {
             if (label->height() + 1 < label->heightForWidth(label->width()))
                 out << QStringLiteral("\"%1\": wrapped text needs %2 px, its box is %3 px high "
@@ -127,31 +153,27 @@ QStringList clippedLabels(PvDiagramWidget &w)
             out << QStringLiteral("group \"%1\": title %2 px wide in a %3 px box (needs %4)")
                            .arg(box->title()).arg(title.width()).arg(box->width()).arg(needs);
     }
-    // The footer's controls: none reaches past the window, no button is cut short.
-    if (const QFrame *footer = w.findChild<QFrame *>(QStringLiteral("pvDiagramFooter"))) {
-        for (const QWidget *c : footer->findChildren<QWidget *>()) {
-            if (!c->isVisibleTo(&w) || !(qobject_cast<const QPushButton *>(c)
-                                         || qobject_cast<const QComboBox *>(c)
-                                         || qobject_cast<const QAbstractSpinBox *>(c)
-                                         || qobject_cast<const QCheckBox *>(c)))
-                continue;
-            const int right = c->mapTo(&w, QPoint(c->width(), 0)).x();
-            const int bottom = c->mapTo(&w, QPoint(0, c->height())).y();
-            // The strip behind "More" scrolls in a short pane: below the pane is allowed
-            // there (that every control can be scrolled to is a test of its own).
-            const QWidget *more = footer->findChild<QWidget *>(QStringLiteral("pvDiagramFooterMore"));
-            const bool scrolls = more && more->isAncestorOf(c);
-            if ((bottom > w.height() && !scrolls) || c->height() < c->minimumSizeHint().height())
-                out << QStringLiteral("footer control %1: %2 px high, needs %3 (bottom %4 of %5)")
-                               .arg(QString::fromLatin1(c->metaObject()->className()))
-                               .arg(c->height()).arg(c->minimumSizeHint().height())
-                               .arg(bottom).arg(w.height());
-            if (right > w.width() || c->width() < c->minimumSizeHint().width())
-                out << QStringLiteral("footer control %1: right edge %2 of %3 px, %4 px wide, "
-                                      "needs %5")
-                               .arg(QString::fromLatin1(c->metaObject()->className())).arg(right)
-                               .arg(w.width()).arg(c->width()).arg(c->minimumSizeHint().width());
-        }
+    // The footer's controls (in the footer, or in the popup of a short pane): none
+    // reaches past the pane or its popup, no button is cut short.
+    for (const QWidget *c : w.findChildren<QWidget *>()) {
+        if (!c->isVisibleTo(&w) || !(qobject_cast<const QPushButton *>(c)
+                                     || qobject_cast<const QComboBox *>(c)
+                                     || qobject_cast<const QAbstractSpinBox *>(c)
+                                     || qobject_cast<const QCheckBox *>(c)))
+            continue;
+        const QWidget *ref = frameOf(c, &w);
+        const int right = c->mapTo(ref, QPoint(c->width(), 0)).x();
+        const int bottom = c->mapTo(ref, QPoint(0, c->height())).y();
+        if (bottom > ref->height() || c->height() < c->minimumSizeHint().height())
+            out << QStringLiteral("footer control %1: %2 px high, needs %3 (bottom %4 of %5)")
+                           .arg(QString::fromLatin1(c->metaObject()->className()))
+                           .arg(c->height()).arg(c->minimumSizeHint().height())
+                           .arg(bottom).arg(ref->height());
+        if (right > ref->width() || c->width() < c->minimumSizeHint().width())
+            out << QStringLiteral("footer control %1: right edge %2 of %3 px, %4 px wide, "
+                                  "needs %5")
+                           .arg(QString::fromLatin1(c->metaObject()->className())).arg(right)
+                           .arg(ref->width()).arg(c->width()).arg(c->minimumSizeHint().width());
     }
     return out;
 }
@@ -211,29 +233,25 @@ private slots:
         QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
     }
 
-    // "More" (alone, and with "Details" open too) in a short pane: the strip it opens
-    // stays inside the pane and scrolls, every control can be brought into view, and
-    // the diagram keeps a quarter of the pane.
-    void openedFooterStaysReachable_data()
+    // "Details" and "More" in a short pane open popups: neither takes room from the
+    // diagram (its axes keep their size), each stands on the screen with every control
+    // whole, and a file made meanwhile has readable axes.
+    void popupsKeepThePlotAndStayWhole_data()
     {
         QTest::addColumn<int>("width");
         QTest::addColumn<int>("height");
         QTest::addColumn<bool>("wideFont");
-        QTest::addColumn<bool>("withDetails");
-        for (const bool details : { false, true })
-            for (const bool wide : { false, true })
-                for (const QSize s : { QSize(340, 300), QSize(400, 350) })
-                    QTest::newRow(qPrintable(QStringLiteral("%1x%2%3%4").arg(s.width()).arg(s.height())
-                                                     .arg(wide ? QStringLiteral(" wide") : QString())
-                                                     .arg(details ? QStringLiteral(" +details") : QString())))
-                            << s.width() << s.height() << wide << details;
+        for (const bool wide : { false, true })
+            for (const QSize s : { QSize(340, 300), QSize(400, 350) })
+                QTest::newRow(qPrintable(QStringLiteral("%1x%2%3").arg(s.width()).arg(s.height())
+                                                 .arg(wide ? QStringLiteral(" wide") : QString())))
+                        << s.width() << s.height() << wide;
     }
-    void openedFooterStaysReachable()
+    void popupsKeepThePlotAndStayWhole()
     {
         QFETCH(int, width);
         QFETCH(int, height);
         QFETCH(bool, wideFont);
-        QFETCH(bool, withDetails);
         const QString saved = qApp->styleSheet();
         const auto restore = qScopeGuard([&saved]() { qApp->setStyleSheet(saved); });
         if (wideFont)
@@ -252,63 +270,77 @@ private slots:
             w->setGeometry(0, 0, width, height);
         }
         QTest::qWait(30);
-        const QWidget *footer = w->findChild<QWidget *>(QStringLiteral("pvDiagramFooter"));
-        auto *scroll = w->findChild<QScrollArea *>(QStringLiteral("pvDiagramFooterScroll"));
-        const QWidget *plot = w->findChild<QWidget *>(QStringLiteral("pvDiagramPlot"));
-        QVERIFY(footer && scroll && plot);
-        QVERIFY(!scroll->isVisibleTo(w));
+        auto *plot = w->findChild<QCustomPlot *>(QStringLiteral("pvDiagramPlot"));
+        QVERIFY(plot);
+        QVERIFY2(axisRectProblem(*w).isEmpty(), qPrintable(axisRectProblem(*w)));
+        const QRect axesBefore = plot->axisRect()->rect();
 
-        const auto click = [&](const QString &prefix, QWidget *within) {
-            for (auto *b : within->findChildren<QToolButton *>())
-                if (b->isVisibleTo(w) && b->text().startsWith(prefix)) {
+        const auto popupOf = [&](const char *name) {
+            for (auto *f : w->findChildren<QFrame *>(QStringLiteral("pvDiagramPopup")))
+                if (f->findChild<QWidget *>(QString::fromLatin1(name)))
+                    return f;
+            return static_cast<QFrame *>(nullptr);
+        };
+        const auto open = [&](const QString &text) {
+            for (auto *b : w->findChildren<QToolButton *>())
+                if (b->isVisibleTo(w) && b->text().startsWith(text)) {
                     b->click();
-                    QTest::qWait(30);
+                    QTest::qWait(50);
                     return true;
                 }
             return false;
         };
-        if (withDetails)
-            QVERIFY(click(QStringLiteral("Details"), w));
-        QVERIFY(click(QStringLiteral("More"), w));
-        QVERIFY(scroll->isVisibleTo(w));
+        // Each state: popup visible, on the screen, text and controls whole, plot as before.
+        const auto checkOpen = [&](QFrame *popup) {
+            QVERIFY(popup);
+            QVERIFY(popup->isVisible());
+            const QRect avail = popup->screen()->availableGeometry();
+            QVERIFY2(avail.contains(popup->geometry()),
+                     qPrintable(QStringLiteral("popup %1x%2 at (%3, %4) off a screen of %5x%6")
+                                        .arg(popup->width()).arg(popup->height())
+                                        .arg(popup->x()).arg(popup->y())
+                                        .arg(avail.width()).arg(avail.height())));
+            const QString problems = clippedLabels(*w).join(QStringLiteral("\n"));
+            QVERIFY2(problems.isEmpty(), qPrintable(problems));
+            QVERIFY2(axisRectProblem(*w).isEmpty(), qPrintable(axisRectProblem(*w)));
+            QCOMPARE(plot->axisRect()->rect(), axesBefore);
+        };
 
-        // Inside the pane, below nothing else, and not past the bottom edge.
-        QVERIFY2(footer->mapTo(w, QPoint(0, footer->height())).y() <= height,
-                 qPrintable(QStringLiteral("footer reaches %1 of %2 px (footer %3 high, its strip %4, "
-                                           "summary %5, groups %6, plot %7)")
-                                    .arg(footer->mapTo(w, QPoint(0, footer->height())).y()).arg(height)
-                                    .arg(footer->height()).arg(scroll->height())
-                                    .arg(w->findChild<QWidget *>(QStringLiteral("pvDiagramSummary"))->height())
-                                    .arg(w->findChild<QWidget *>(QStringLiteral("pvDiagramHeaderScroll"))->height())
-                                    .arg(plot->height())));
-        const QString clipped = clippedLabels(*w).join(QStringLiteral("\n"));
-        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
-        QVERIFY2(plot->height() >= height / 4,
-                 qPrintable(QStringLiteral("plot %1 px of a %2 px pane").arg(plot->height()).arg(height)));
-        // Every control of the strip can be scrolled into the visible part of it.
-        int checked = 0;
-        for (QWidget *c : scroll->widget()->findChildren<QWidget *>()) {
-            if (!(qobject_cast<QPushButton *>(c) || qobject_cast<QComboBox *>(c)
-                  || qobject_cast<QLineEdit *>(c)))
-                continue;
-            // (ensureWidgetVisible only brings the centre into view.)
-            const QPoint at = c->mapTo(scroll->widget(), QPoint(0, 0));
-            scroll->ensureVisible(at.x() + c->width(), at.y() + c->height(), 0, 0);
-            scroll->ensureVisible(at.x(), at.y(), 0, 0);
-            const QPoint top = c->mapTo(scroll->viewport(), QPoint(0, 0));
-            QVERIFY2(top.y() >= 0 && top.y() + c->height() <= scroll->viewport()->height()
-                             && top.x() >= 0 && top.x() + c->width() <= scroll->viewport()->width(),
-                     qPrintable(QStringLiteral("%1 at (%2, %3) %4x%5 in a %6x%7 view, content %8 high, "
-                                               "scroll %9 of %10")
-                                        .arg(QString::fromLatin1(c->metaObject()->className()))
-                                        .arg(top.x()).arg(top.y()).arg(c->width()).arg(c->height())
-                                        .arg(scroll->viewport()->width()).arg(scroll->viewport()->height())
-                                        .arg(scroll->widget()->height())
-                                        .arg(scroll->verticalScrollBar()->value())
-                                        .arg(scroll->verticalScrollBar()->maximum())));
-            ++checked;
-        }
-        QVERIFY(checked >= 8);   // Save FITS/PNG, mode, from/to, three more buttons
+        QVERIFY(open(QStringLiteral("Details")));
+        QFrame *details = popupOf("pvDiagramHeader");
+        checkOpen(details);
+        QVERIFY(details->findChild<QWidget *>(QStringLiteral("pvDiagramHeaderScroll")));
+
+        QVERIFY(open(QStringLiteral("More")));
+        QFrame *more = popupOf("pvDiagramFooterMore");
+        checkOpen(more);
+        int controls = 0;
+        for (const QWidget *c : more->findChildren<QWidget *>())
+            if (qobject_cast<const QPushButton *>(c) || qobject_cast<const QComboBox *>(c)
+                || qobject_cast<const QLineEdit *>(c))
+                ++controls;
+        QVERIFY(controls >= 8);   // Save FITS/PNG, mode, from/to, three more buttons
+
+        // A file made now, in this pane, is laid out at a size whose axes can be read.
+        const QSize size = w->exportSize();
+        QVERIFY(size.width() >= 720 && size.height() >= 480);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("pv.png"));
+        QVERIFY(w->exportImage(file));
+        const QImage image(file);
+        QVERIFY(image.width() >= size.width() * 2 && image.height() >= size.height() * 2);
+        // The layout at that size is what toPainter draws the file with.
+        const QRect old = plot->viewport();
+        plot->setViewport(QRect(QPoint(0, 0), size));
+        plot->plotLayout()->update(QCPLayoutElement::upLayout);
+        const QRect inFile = plot->axisRect()->rect();
+        plot->setViewport(old);
+        plot->plotLayout()->update(QCPLayoutElement::upLayout);
+        QVERIFY2(inFile.width() >= 80 && inFile.height() >= 80,
+                 qPrintable(QStringLiteral("axis rect %1 x %2 in a file of %3 x %4")
+                                    .arg(inFile.width()).arg(inFile.height())
+                                    .arg(size.width()).arg(size.height())));
     }
 
     // The embedding the cube window really has: the pane hands the widget a size
@@ -353,6 +385,7 @@ private slots:
         QCOMPARE(w->size(), QSize(width, height));
         const QString clipped = clippedLabels(*w).join(QStringLiteral("\n"));
         QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+        QVERIFY2(axisRectProblem(*w).isEmpty(), qPrintable(axisRectProblem(*w)));
         const QWidget *plot = w->findChild<QWidget *>(QStringLiteral("pvDiagramPlot"));
         QVERIFY(plot);
         QVERIFY2(plot->height() * 2 >= height,
@@ -361,27 +394,13 @@ private slots:
         QVERIFY(footer);
         QVERIFY(footer->mapTo(w, QPoint(0, footer->height())).y() <= height);
 
-        // A roomy pane shows the groups whole; a small one the summary, and the button
-        // that opens the groups gives them their text's height in a scroll area that
-        // leaves the footer and a quarter of the pane to the diagram.
+        // A roomy pane shows the groups whole; a small one the summary (their popup is
+        // the test above).
         const QWidget *summary = w->findChild<QWidget *>(QStringLiteral("pvDiagramSummary"));
         const QWidget *scroll = w->findChild<QWidget *>(QStringLiteral("pvDiagramHeaderScroll"));
         QVERIFY(summary && scroll);
         QCOMPARE(summary->isVisibleTo(w), height < 600);
         QCOMPARE(scroll->isVisibleTo(w), height >= 600);
-        if (height < 600) {
-            auto *toggle = summary->findChild<QAbstractButton *>();
-            QVERIFY(toggle);
-            toggle->click();
-            QTest::qWait(30);
-            QVERIFY(scroll->isVisibleTo(w));
-            const QString opened = clippedLabels(*w).join(QStringLiteral("\n"));
-            QVERIFY2(opened.isEmpty(), qPrintable(opened));
-            QVERIFY(scroll->mapTo(w, QPoint(0, scroll->height())).y() <= footer->y());
-            QVERIFY2(plot->height() >= height / 4,
-                     qPrintable(QStringLiteral("plot %1 px of a %2 px pane with the details open")
-                                        .arg(plot->height()).arg(height)));
-        }
     }
 };
 

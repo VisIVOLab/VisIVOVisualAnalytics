@@ -136,6 +136,13 @@ public:
     bool ownsContourLayer(const ContourLayer *layer) const;
     vtkImageData *contourImage() const;
 
+    /// Write the diagram (with its colour bar) as PNG, or PDF when @p path ends in
+    /// .pdf, laid out at exportSize().
+    bool exportImage(const QString &path);
+    /// The size a file is laid out at: the plot's, but never below a size whose axes
+    /// can be read (a pane of a four-pane view is smaller than that).
+    QSize exportSize() const;
+
 signals:
     void widthChanged(int widthPixels);
     /// A From/To bound or the unit was edited.
@@ -163,12 +170,14 @@ private:
     void buildHeaderUi();
     void updateHeaderUi(const PvPathInfo &info);
     /// Fit header and footer to the pane: while the whole header (path and sampling
-    /// groups) and every footer control leave half the pane to the diagram they are
-    /// shown in full; in a shorter pane the header becomes a one-line summary and the
-    /// footer keeps its main controls, each with a button that opens the rest (it then
-    /// scrolls or takes the room). Each part gets exactly the height its text needs,
-    /// so a short pane never squeezes a line, only the diagram gives way.
+    /// groups) and every footer control leave half the pane to the diagram (and never
+    /// less than its axes need) they are shown in full; in a shorter pane the header
+    /// becomes a one-line summary and the footer keeps its main controls, each with a
+    /// button that opens the rest in a popup. Each part gets exactly the height its
+    /// text needs, so a short pane never squeezes a line and the diagram keeps its size.
     void updateChrome();
+    void showHeaderPopup();
+    void showFooterPopup();
     /// Put m_scale on the colour map and its bar: data range, gradient, ticker.
     void applyScale();
     /// Draw the contours again (new data, new settings, switched on or off).
@@ -235,12 +244,13 @@ private:
     QToolButton *m_headerToggle  { nullptr };
     QFrame      *m_footer        { nullptr };
     FlowLayout  *m_footerMainFlow { nullptr };  ///< width, smooth, new path, "More"
-    QScrollArea *m_footerMoreScroll { nullptr };   ///< holds the strip below, bounded
     QWidget     *m_footerMore    { nullptr };   ///< save buttons, range, regions
     FlowLayout  *m_footerMoreFlow { nullptr };
     QToolButton *m_moreToggle    { nullptr };
-    bool m_headerOpen { false };   ///< the user opened the details in a short pane
-    bool m_footerOpen { false };
+    QFrame      *m_headerPopup   { nullptr };   ///< holds the groups in a short pane
+    QFrame      *m_footerPopup   { nullptr };   ///< holds the second strip in a short pane
+    bool m_headerInPopup { false };
+    bool m_footerInPopup { false };
     bool m_inChrome   { false };
 };
 
