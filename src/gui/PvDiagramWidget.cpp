@@ -843,7 +843,13 @@ void PvDiagramWidget::fitXTickCount()
     if (ticker->tickCount() == count)
         return;
     ticker->setTickCount(count);
-    plot->replot(QCustomPlot::rpQueuedReplot);   // this layout's ticks are the old count's
+    // This layout's ticks are the old count's, and what is drawn next (the window's replot,
+    // a file made at another size) draws right after it: lay out again here, at once. These
+    // phases do not emit afterLayout, so this does not recurse.
+    QCPLayout *layout = plot->plotLayout();
+    layout->update(QCPLayoutElement::upPreparation);
+    layout->update(QCPLayoutElement::upMargins);
+    layout->update(QCPLayoutElement::upLayout);
 }
 
 void PvDiagramWidget::showHeaderPopup()

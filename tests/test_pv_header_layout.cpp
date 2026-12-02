@@ -498,6 +498,56 @@ private slots:
         const QString problem = tickLabelProblem(*w, 4);
         QVERIFY2(problem.isEmpty(), qPrintable(problem));
     }
+
+    // A file made in a small pane is laid out at its own, larger size (its ticks follow
+    // that width), and the window is back at its own ticks at once, with no event
+    // loop in between: ten export-sized ticks on a 100 px axis ran together.
+    void tickLabelsStayApartAroundAnExport_data()
+    {
+        QTest::addColumn<QString>("suffix");
+        QTest::newRow("png") << QStringLiteral("png");
+        QTest::newRow("pdf") << QStringLiteral("pdf");
+    }
+    void tickLabelsStayApartAroundAnExport()
+    {
+        QFETCH(QString, suffix);
+        QWidget host;
+        host.setFixedSize(340, 300);
+        auto *w = new PvDiagramWidget(&host);
+        w->setWindowFlags(Qt::Widget);
+        w->setGeometry(0, 0, 340, 300);
+        host.show();
+        (void)QTest::qWaitForWindowExposed(&host);
+        feedLongOffsets(*w);
+        QTest::qWait(60);
+        auto *plot = w->findChild<QCustomPlot *>(QStringLiteral("pvDiagramPlot"));
+        QVERIFY(plot);
+        QVERIFY2(tickLabelProblem(*w, 4).isEmpty(), qPrintable(tickLabelProblem(*w, 4)));
+        const int screenTicks = plot->xAxis->tickVector().size();
+
+        // What the file's own layout has: read at each layout made at the export's size.
+        QStringList inFile;
+        int fileTicks = 0;
+        QObject::connect(plot, &QCustomPlot::afterLayout, plot, [&]() {
+            if (plot->viewport().width() < 720)
+                return;
+            fileTicks = plot->xAxis->tickVector().size();
+            const QString problem = tickLabelProblem(*w, 4);
+            if (!problem.isEmpty())
+                inFile << problem;
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(w->exportImage(dir.filePath(QStringLiteral("pv.") + suffix)));
+        // No event loop since the export: the window's ticks are its own.
+        const QString problem = tickLabelProblem(*w, 4);
+        QVERIFY2(problem.isEmpty(), qPrintable(problem));
+        QCOMPARE(plot->xAxis->tickVector().size(), screenTicks);
+        QVERIFY2(inFile.isEmpty(), qPrintable(inFile.join(QStringLiteral("\n"))));
+        QVERIFY2(fileTicks > screenTicks,
+                 qPrintable(QStringLiteral("%1 ticks in the file, %2 in the pane")
+                                    .arg(fileTicks).arg(screenTicks)));
+    }
 };
 
 QTEST_MAIN(TestPvHeaderLayout)
