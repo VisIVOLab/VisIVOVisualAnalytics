@@ -16,10 +16,13 @@ namespace visivo::dock {
 inline constexpr int kRowHeight = 28;       ///< a row with an editable control
 inline constexpr int kInfoRowHeight = 20;   ///< a row that only shows a value
 inline constexpr int kFieldHeight = 26;     ///< combo box, line edit, spin box
-inline constexpr int kLabelColumn = 104;    ///< the label column of every row
+inline constexpr int kLabelColumn = 72;     ///< the label column of every row
 inline constexpr int kColumnGap = 8;        ///< between the label and the value
 inline constexpr int kMinLabelColumn = 56;  ///< what a very narrow row may shrink it to
 inline constexpr int kMinValueColumn = 72;  ///< and the value column never gives up
+inline constexpr int kActionGap = 6;        ///< between a field and the action beside it
+inline constexpr int kColourMapIconWidth = 36;   ///< the colour strip in a colour-map combo
+inline constexpr int kColourMapNameChars = 8;    ///< "CoolWarm": names shown whole
 
 struct RowColumns
 {

@@ -42,22 +42,7 @@
 
 using namespace Qt::StringLiterals;
 
-namespace {
-
-/// The Inspector never scrolls sideways: a control that does not fit would sit
-/// beyond the right edge where nobody can reach it (the Estimate button of the
-/// contour panel, the last tab). The scroll area gives its page the viewport's
-/// width, whatever the page's own minimum, and the controls inside are made to
-/// shrink to it (wrapped form rows, combo boxes with a short minimum length).
-/// Call it once the page is made, before it is set on the scroll area.
-void fitPageToViewportWidth(QScrollArea *scroll, QWidget *page)
-{
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    // Ignored: QScrollArea then takes no minimum width from the page.
-    page->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-}
-
-} // namespace
+using visivo::dock::fitPageToViewportWidth;
 
 InspectorPanel::InspectorPanel(QWidget *parent)
     : QWidget(parent)

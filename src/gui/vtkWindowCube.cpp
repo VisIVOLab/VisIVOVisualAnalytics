@@ -64,6 +64,7 @@
 #include "PvPathGeometry.h"
 #include "RegionListExport.h"
 #include "PvDiagramWidget.h"
+#include "LutHistogram.h"
 #include "RemoteLevels.h"
 #include "ThresholdShare.h"
 #include "ColourBarTicks.h"
@@ -8526,12 +8527,68 @@ void vtkWindowCube::bindVolumeLutEditor(LUTCustomizerWidget *editor)
         this->volumeColorTransferFunction->SetObjectName(name);
     }
     // Always reinitialise with the current cube data and member LUT.
+    if (!this->volumeHasLocalData()) {
+        this->initVolumeEditorFromBackend(editor);
+        return;
+    }
     auto *cubeImage =
             vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
     if (cubeImage && cubeImage->GetNumberOfPoints() > 0) {
         editor->init(cubeImage, this->lutVolume, this->m_volumeScaleMode,
                      this->m_volumeScaleGamma);
     }
+}
+
+bool vtkWindowCube::volumeHasLocalData() const
+{
+    // The placeholder of a view drawn only on the backend holds one voxel.
+    auto *image = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
+    return image && image->GetNumberOfPoints() > 1;
+}
+
+void vtkWindowCube::initVolumeEditorFromBackend(LUTCustomizerWidget *editor)
+{
+    // No voxels to count: the distribution the backend sampled from the whole
+    // cube (the statistics the Inspector shows), or a line saying it is coming.
+    // Asking is once per window, so this is the first request when the panel is
+    // opened before the Inspector's page was built.
+    this->fetchCubeStatsAsync();
+    const bool answered = this->m_fullCubeStats && this->m_fullCubeStats->valid;
+    const std::vector<double> none;
+    const std::vector<double> &counts = answered ? this->m_fullCubeStats->histogramCounts : none;
+    std::optional<std::pair<double, double>> levels;
+    if (this->m_remoteRangeKnown && this->m_remoteDataMax > this->m_remoteDataMin)
+        levels = std::make_pair(this->m_remoteDataMin, this->m_remoteDataMax);
+    const visivo::LutHistogram histogram = visivo::backendVolumeHistogram(
+            answered, this->m_cubeStatsFailed,
+            answered ? this->m_fullCubeStats->histogramMin : 0.0,
+            answered ? this->m_fullCubeStats->histogramMax : 0.0, counts,
+            answered ? this->m_fullCubeStats->histogramPositiveP1 : 0.0, levels);
+    if (this->m_backendNewsShown && editor->showsBackendHistogram()) {
+        // The counts or the range arrived under an open editor: its Min, Max,
+        // scale and map may be half-typed and are not rewritten.
+        editor->setHistogram(histogram, this->m_volumeScaleMode, this->m_volumeScaleGamma);
+        return;
+    }
+    editor->init(histogram, this->lutVolume, this->m_volumeScaleMode, this->m_volumeScaleGamma);
+}
+
+void vtkWindowCube::refreshVolumeEditorsForBackend(bool rebuildColours)
+{
+    // Once the cube is here, the editors count its voxels (applyCubeOpenResult
+    // rebinds them): nothing to add.
+    if (this->volumeHasLocalData())
+        return;
+    const QScopedValueRollback<bool> news(this->m_backendNewsShown, true);
+    if (rebuildColours && !this->m_volumeLutUserRange && !this->m_activeColorMapName.isEmpty()) {
+        // The colours over the range the backend reported; the colour bar's
+        // refresh rebinds the panel.
+        this->applyVolumeLutToPipeline(this->m_activeColorMapName);
+    } else {
+        this->bindLutPanel(/*force=*/true, LutPanelTarget::Volume);
+    }
+    if (this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
+        this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
 }
 
 QString vtkWindowCube::scopedProductId(const QString &stem) const
@@ -8990,27 +9047,15 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     }
     QWidget *volRow = nullptr;
     if (auto *v = m_uiAssembler->volumeModeCombo()) {
-        volRow = new QWidget();
-        auto *h = new QHBoxLayout(volRow);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
         // Labelled, like the "Surface color" row it swaps with. Bare, it was a
         // second full-width segmented bar sitting directly under the
-        // Isosurface/Volume one and looking exactly like it — so switching mode,
+        // Isosurface/Volume one and looking exactly like it, so switching mode,
         // which replaces this row with the sparser surface-colour row, read as
-        // the mode selector itself changing size. (It does not: measured at
-        // 252 px in both modes.) A word in front makes them two controls
-        // instead of twins.
-        auto *l = new QLabel(u"Blend"_s, volRow);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
+        // the mode selector itself changing size. A word in front makes them two
+        // controls instead of twins.
         rehost(v);
         v->setMinimumWidth(0);
-        v->setParent(volRow);
-        h->addWidget(v, 1);
-        // Same fixed step as surfRow, so the block below the selector keeps its
-        // height across the swap.
-        volRow->setFixedHeight(28);
+        volRow = visivo::dock::makeKeyValueRow(u"Blend"_s, v, root);
         classicTop->addWidget(volRow);
     }
     // Cinematic lighting (issue #101), with the blend mode it modifies.
@@ -9059,47 +9104,35 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         card->hide();
         this->m_rtCard = card;
     }
-    {   // Threshold: label + mono value, then the slider full-width.
-        auto *r = new QWidget();
-        auto *h = new QHBoxLayout(r);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Threshold"_s, r);
-        l->setStyleSheet(labelCss);
+    {   // Threshold: label + mono value in the dock's label/value grid, then the slider.
         const QString thresholdTip =
                 u"Voxels below this value are transparent in the volume (in MIP, a ray whose "
                 u"maximum is below it) and emit no light in the ray-traced view; "
                 u"the isosurface is drawn at it. The slider follows the colour map's scale "
                 u"(Edit)."_s;
-        l->setToolTip(thresholdTip);
         if (ui->lineThreshold)
             ui->lineThreshold->setToolTip(thresholdTip);
         if (ui->sliderThreshold)
             ui->sliderThreshold->setToolTip(thresholdTip);
-        h->addWidget(l, 1);
         if (ui->lineThreshold) {
             rehost(ui->lineThreshold);
-            ui->lineThreshold->setParent(r);
-            // Room for the full value ("0.188071" = 8 chars, allow ~11).
-            ui->lineThreshold->setMinimumWidth(96);
-            ui->lineThreshold->setMaximumWidth(140);
             ui->lineThreshold->setAlignment(Qt::AlignRight);
-            // Compact field (§3.0c): 26 px tall, mono 12, right-aligned value.
-            ui->lineThreshold->setFixedHeight(26);
+            // Mono 12, right-aligned value; the row gives it the value column
+            // and the shared field height.
             ui->lineThreshold->setStyleSheet(
                     u"QLineEdit { font-family:'JetBrains Mono','SF Mono',monospace;"
                     u" font-size:12px; padding:2px 8px; }"_s);
-            h->addWidget(ui->lineThreshold, 0);
+            auto *row = visivo::dock::makeKeyValueRow(u"Threshold"_s, ui->lineThreshold, root);
+            row->setToolTip(thresholdTip);
+            thresholdRows->addWidget(row);
         }
-        r->setFixedHeight(28);   // deterministic row step (§3.0c density)
-        thresholdRows->addWidget(r);
     }
     if (ui->sliderThreshold) {
         rehost(ui->sliderThreshold);
         ui->sliderThreshold->setParent(root);
         // Compact row step (§3.0c): setMaximumHeight alone loses to the QSlider's
         // style-imposed minimumHeight (groove + 14px handle + margin:-5px), so the
-        // slider kept rendering ~39 px and dominated the Threshold→slider step.
+        // slider kept rendering ~39 px and dominated the Threshold->slider step.
         // setFixedHeight forces min==max==22.
         ui->sliderThreshold->setFixedHeight(22);
         thresholdRows->addWidget(ui->sliderThreshold);
@@ -9108,6 +9141,10 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         m_thresholdShareLabel = new QLabel(root);
         m_thresholdShareLabel->setStyleSheet(labelCss);
         m_thresholdShareLabel->setAlignment(Qt::AlignRight);
+        // It wraps rather than being cut at the column's edge ("22 % of voxels
+        // above" read "22 % of voxels abo").
+        m_thresholdShareLabel->setWordWrap(true);
+        m_thresholdShareLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         m_thresholdShareLabel->setToolTip(
                 u"The share of the cube's voxels above the threshold, in the copy this "
                 u"viewer holds. Voxels below it are transparent in the volume; "
@@ -9121,68 +9158,35 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     disp3d->addWidget(m_rtCard);
     disp3d->addWidget(classicBottomBox);
     {   // Color map: LUT combo + "Edit" link (no full-width "Advanced…").
-        auto *r = new QWidget();
-        auto *h = new QHBoxLayout(r);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Color map"_s, r);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
+        QWidget *lutField = m_uiAssembler->lutCombo();
+        QToolButton *edit = m_uiAssembler->lutEdit3dButton();
         if (auto *lut = m_uiAssembler->lutCombo()) {
             rehost(lut);
-            // Let the combo shrink in the narrow dock instead of forcing the row
-            // wider than the viewport (which clipped the whole content on the right).
-            lut->setMinimumWidth(0);
-            lut->setMinimumContentsLength(3);
-            lut->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-            lut->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-            // Field height is a theme constant, not a per-widget property: match the
-            // threshold line edit (26 px) so the two inputs in this column align (§3.0c).
-            lut->setFixedHeight(26);
-            lut->setParent(r);
-            h->addWidget(lut, 1);
+            visivo::dock::styleColourMapCombo(lut);
         }
-        if (auto *edit = m_uiAssembler->lutEdit3dButton()) {
+        if (edit) {
             rehost(edit);
-            edit->setParent(r);
             edit->setText(u"Edit"_s);
-            edit->setToolButtonStyle(Qt::ToolButtonTextOnly);
-            edit->setStyleSheet(
-                    QStringLiteral("QToolButton{background:transparent;border:none;color:%1;"
-                                   "font-size:11px;font-weight:600;}")
-                            .arg(pri));
-            h->addWidget(edit, 0);
+            visivo::dock::styleLinkButton(edit);
         }
-        r->setFixedHeight(28);   // deterministic row step (§3.0c density)
-        classicBottom->addWidget(r);
+        classicBottom->addWidget(visivo::dock::makeKeyValueRow(
+                u"Color map"_s, visivo::dock::makeValueWithAction(lutField, edit, root), root));
     }
     QWidget *surfRow = nullptr;
     if (ui->btnCubeColor) {
-        surfRow = new QWidget();
-        auto *h = new QHBoxLayout(surfRow);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Surface color"_s, surfRow);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 1);
-        auto *levelsButton = new QToolButton(surfRow);
+        auto *levelsButton = new QToolButton(root);
         levelsButton->setText(u"Levels\u2026"_s);
-        levelsButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        levelsButton->setStyleSheet(
-                QStringLiteral("QToolButton{background:transparent;border:none;color:%1;"
-                               "font-size:11px;font-weight:600;}")
-                        .arg(pri));
+        visivo::dock::styleLinkButton(levelsButton);
         levelsButton->setToolTip(
                 u"Draw several surfaces at once: a number of levels spaced linearly or "
                 u"logarithmically between two values, or a list, each with its own colour and "
                 u"opacity."_s);
         QObject::connect(levelsButton, &QToolButton::clicked, this,
                          &vtkWindowCube::openIsoLevelsDialog);
-        h->addWidget(levelsButton, 0);
         rehost(ui->btnCubeColor);
-        ui->btnCubeColor->setParent(surfRow);
-        h->addWidget(ui->btnCubeColor, 0);
-        surfRow->setFixedHeight(28);   // deterministic row step (§3.0c density)
+        surfRow = visivo::dock::makeKeyValueRow(
+                u"Surface color"_s,
+                visivo::dock::makeValueGroup({ levelsButton, ui->btnCubeColor }, root), root);
         classicBottom->addWidget(surfRow);
     }
     {
@@ -9227,20 +9231,12 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         v->setContentsMargins(12, 8, 12, 8);
         // The PV diagram's stretch: the same three segments as a map's, driving
         // the diagram's own colour scale (it is not a Pane2DView).
-        m_pvScaleRow = new QWidget(page);
-        auto *h = new QHBoxLayout(m_pvScaleRow);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Scale"_s, m_pvScaleRow);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
-        m_pvScaleSeg = new SegmentedToggle(m_pvScaleRow);
+        m_pvScaleSeg = new SegmentedToggle(page);
         m_pvScaleSeg->addItem(u"Linear"_s);
         m_pvScaleSeg->addItem(u"Log"_s);
         m_pvScaleSeg->addItem(u"Sqrt"_s);
         m_pvScaleSeg->setMinimumWidth(0);
-        h->addWidget(m_pvScaleSeg, 1);
-        m_pvScaleRow->setFixedHeight(28);
+        m_pvScaleRow = visivo::dock::makeKeyValueRow(u"Scale"_s, m_pvScaleSeg, page);
         m_pvScaleRow->hide();
         v->addWidget(m_pvScaleRow);
         buildPvDisplayControls(page, v);
@@ -9348,17 +9344,11 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     // answer. It also follows the checkbox: a control for a layer that is off is
     // not worth the row.
     if (m_cuttingPlaneOpacitySlider) {
-        auto *row = new QWidget();
-        auto *h = new QHBoxLayout(row);
-        h->setContentsMargins(20, 0, 0, 0);   // indent: it belongs to the row above
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Opacity"_s, row);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
         rehost(m_cuttingPlaneOpacitySlider);
-        m_cuttingPlaneOpacitySlider->setParent(row);
         m_cuttingPlaneOpacitySlider->setToolTip(u"Opacity of the cutting plane."_s);
-        h->addWidget(m_cuttingPlaneOpacitySlider, 1);
+        // A row of the dock's label/value grid, like every other: its slider
+        // starts where the fields above and below it do.
+        auto *row = visivo::dock::makeKeyValueRow(u"Opacity"_s, m_cuttingPlaneOpacitySlider, root);
         lay->addWidget(row);
         m_layerRowCuttingPlaneOpacity = row;
 
@@ -10392,36 +10382,19 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
 
     // Color map + Edit (Edit → the active pane's OWN lookup table, §5.2).
     {
-        auto *r = new QWidget();
-        auto *h = new QHBoxLayout(r);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Color map"_s, r);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
-        m_paneLutCombo = new QComboBox(r);
+        m_paneLutCombo = new QComboBox(page);
         // §5.4b: the six curated maps, then "More maps…" as the last entry (opens the full
         // registry picker). NOT the whole VTK registry, and never MinMax (a range mode).
         for (const QString &qn : curatedColorMaps())
             m_paneLutCombo->addItem(QIcon(CubeUiAssembler::buildLutPreview(qn, 48, 12)), qn);
         m_paneLutCombo->insertSeparator(m_paneLutCombo->count());
         m_paneLutCombo->addItem(u"More maps…"_s);
-        m_paneLutCombo->setMinimumWidth(0);
-        m_paneLutCombo->setMinimumContentsLength(3);
-        m_paneLutCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        m_paneLutCombo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        m_paneLutCombo->setFixedHeight(26);
-        h->addWidget(m_paneLutCombo, 1);
-        auto *edit = new QToolButton(r);
+        visivo::dock::styleColourMapCombo(m_paneLutCombo);
+        auto *edit = new QToolButton(page);
         edit->setText(u"Edit"_s);
-        edit->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        edit->setCursor(Qt::PointingHandCursor);
-        edit->setStyleSheet(QStringLiteral("QToolButton{background:transparent;border:none;"
-                                           "color:%1;font-size:11px;font-weight:600;}")
-                                    .arg(pri));
-        h->addWidget(edit, 0);
-        r->setFixedHeight(28);
-        lay->addWidget(r);
+        visivo::dock::styleLinkButton(edit);
+        lay->addWidget(visivo::dock::makeKeyValueRow(
+                u"Color map"_s, visivo::dock::makeValueWithAction(m_paneLutCombo, edit, page), page));
         QObject::connect(m_paneLutCombo, &QComboBox::currentTextChanged, this,
                          [this](const QString &name) {
                              if (m_applyingPaneDisplay)
@@ -10443,45 +10416,31 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
     // decades and needs Log as much as the slice does). Each Product pane keeps
     // its own; the product remembers the last choice for its next mount.
     {
-        m_paneScaleRow = new QWidget();
-        auto *h = new QHBoxLayout(m_paneScaleRow);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Scale"_s, m_paneScaleRow);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
-        m_paneScaleSeg = new SegmentedToggle(m_paneScaleRow);
+        m_paneScaleSeg = new SegmentedToggle(page);
         m_paneScaleSeg->addItem(u"Linear"_s);
         m_paneScaleSeg->addItem(u"Log"_s);
         m_paneScaleSeg->addItem(u"Sqrt"_s);   // LutScale has no Asinh; Sqrt is the DS9/CARTA stretch
         m_paneScaleSeg->setMinimumWidth(0);
-        h->addWidget(m_paneScaleSeg, 1);
-        m_paneScaleRow->setFixedHeight(28);
+        m_paneScaleRow = visivo::dock::makeKeyValueRow(u"Scale"_s, m_paneScaleSeg, page);
         lay->addWidget(m_paneScaleRow);
     }
 
-    // Same range on every channel (2D Slice only).
+    // Same range, all channels (2D Slice only).
     {
-        m_sliceRangeLockRow = new QWidget();
-        auto *h = new QHBoxLayout(m_sliceRangeLockRow);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(6);
-        m_sliceRangeLock = new QCheckBox(u"Same range on every channel"_s, m_sliceRangeLockRow);
+        m_sliceRangeLock = new QCheckBox(u"Same range, all channels"_s, page);
         m_sliceRangeLock->setStyleSheet(labelCss);
         m_sliceRangeLock->setToolTip(
                 u"Keep this colour range while you move through the channels, so emission "
                 u"compares by colour from one channel to the next. Off: each channel is "
                 u"stretched to its own minimum and maximum.\n\n"
                 u"Choosing a range yourself (percentile, clip values, histogram) turns this on."_s);
-        h->addWidget(m_sliceRangeLock, 1);
-        auto *cubeBtn = new QToolButton(m_sliceRangeLockRow);
+        auto *cubeBtn = new QToolButton(page);
         cubeBtn->setText(u"Cube range"_s);
-        cubeBtn->setCursor(Qt::PointingHandCursor);
+        visivo::dock::styleLinkButton(cubeBtn);
         cubeBtn->setToolTip(u"Use the minimum and maximum of the whole cube for every channel "
                             u"(of the loaded cube: the preview's until the full resolution is "
                             u"loaded)."_s);
-        h->addWidget(cubeBtn, 0);
-        m_sliceRangeLockRow->setFixedHeight(28);
+        m_sliceRangeLockRow = visivo::dock::makeCheckRow(m_sliceRangeLock, cubeBtn, page);
         lay->addWidget(m_sliceRangeLockRow);
         QObject::connect(m_sliceRangeLock, &QCheckBox::toggled, this, [this](bool on) {
             if (m_applyingPaneDisplay)
@@ -10582,7 +10541,11 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
                                      .arg(QLatin1StringView(VisivoTheme::kSurface()),
                                           QLatin1StringView(VisivoTheme::kOutline()),
                                           QLatin1StringView(VisivoTheme::kOnSurfaceVariant()), pri));
+            // Four equal columns of the dock's width, whatever the label.
+            b->setMinimumWidth(0);
+            b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             pg->addWidget(b, rowN, col);
+            pg->setColumnStretch(col, 1);
             if (++col == 4) {
                 col = 0;
                 ++rowN;
@@ -10607,38 +10570,27 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
         lay->addWidget(presets);
     }
     {
-        auto *r = new QWidget();
-        auto *h = new QHBoxLayout(r);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(6);
-        auto *l = new QLabel(u"Clip"_s, r);
-        l->setStyleSheet(labelCss);
-        l->setToolTip(u"The display range in data units: pixels at or below the first "
-                      u"value take the bottom colour, at or above the second the top. "
-                      u"The percentile buttons above fill these in; type to override."_s);
-        h->addWidget(l, 0);
         auto mkSpin = [&]() {
-            auto *s = new SigFigSpinBox(r);   // (c) compact 6-sig-fig display, full value in tooltip
+            auto *s = new SigFigSpinBox(page);   // (c) compact 6-sig-fig display, full value in tooltip
             s->setRange(-1e30, 1e30);
             s->setDecimals(6);   // keep precision; the width fix below is the size policy
             s->setButtonSymbols(QAbstractSpinBox::NoButtons);
-            s->setFixedHeight(26);
             // A ±1e30 range at N decimals gives a HUGE minimumSizeHint (space for a
             // 38-char value), so two side-by-side overflow the 272 px dock and clip the
-            // whole page. Ignore the width hint (like the colormap combo) so the stretch
-            // factor compresses both to fit; the value scrolls inside the field.
-            s->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-            s->setMinimumWidth(0);
+            // whole page. The pair below gives both the same share of the value column
+            // whatever the hint; the value scrolls inside the field.
             s->setStyleSheet(u"QDoubleSpinBox{font-family:'JetBrains Mono','SF Mono',monospace;"
                              u"font-size:11px;padding:2px 6px;}"_s);
             return s;
         };
         m_paneRangeMin = mkSpin();
         m_paneRangeMax = mkSpin();
-        h->addWidget(m_paneRangeMin, 1);
-        h->addWidget(m_paneRangeMax, 1);
-        r->setFixedHeight(28);
-        lay->addWidget(r);
+        auto *clipRow = visivo::dock::makeKeyValueRow(
+                u"Clip"_s, visivo::dock::makeValuePair(m_paneRangeMin, m_paneRangeMax, page), page);
+        clipRow->setToolTip(u"The display range in data units: pixels at or below the first "
+                            u"value take the bottom colour, at or above the second the top. "
+                            u"The percentile buttons above fill these in; type to override."_s);
+        lay->addWidget(clipRow);
         QObject::connect(m_paneRangeMin, &QDoubleSpinBox::editingFinished, this,
                          [this]() { applyPaneDisplayRange(true); });
         QObject::connect(m_paneRangeMax, &QDoubleSpinBox::editingFinished, this,
@@ -10784,7 +10736,7 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
     QScopedValueRollback<bool> paneDisplayGuard(m_applyingPaneDisplay, true);
     if (m_paneScaleRow)
         m_paneScaleRow->setVisible(true);   // the slice and every image product
-    // "Same range on every channel" means nothing while the slice shows a map.
+    // "Same range, all channels" means nothing while the slice shows a map.
     if (m_sliceRangeLockRow)
         m_sliceRangeLockRow->setVisible(kind == ViewId::Slice2D
                                         && m_sliceBackdropProductId.isEmpty());
@@ -14164,10 +14116,14 @@ void vtkWindowCube::fetchCubeStatsAsync()
                              // cannot fill read "-" with the reason.
                              m_cubeStatsFailed = true;
                              this->refreshCubeStatRows();
+                             this->refreshVolumeEditorsForBackend(/*rebuildColours=*/false);
                              return;
                          }
                          m_fullCubeStats = s;
                          this->refreshCubeStatRows();
+                         // The volume editor of a view drawn only on the backend plots
+                         // these counts: it was waiting for them.
+                         this->refreshVolumeEditorsForBackend(/*rebuildColours=*/false);
                      });
     watcher->setFuture(QtConcurrent::run([url, token, session, datasetId]() {
         BackendClient c(url, token);
@@ -17162,13 +17118,10 @@ void vtkWindowCube::onVolumeScaleChanged(bool rebuildColours)
         this->applyVolumeLutToPipeline(this->m_activeColorMapName);
     // An open editor shows the scale chosen here (the automatic Log), or its
     // next Apply would send its own back.
-    if (rebuildColours && this->lutCustomizer3D && this->lutCustomizer3D->isVisible()) {
-        auto *cubeImage =
-                vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
-        if (cubeImage && cubeImage->GetNumberOfPoints() > 0)
-            this->lutCustomizer3D->init(cubeImage, this->lutVolume, this->m_volumeScaleMode,
-                                        this->m_volumeScaleGamma);
-    }
+    // Through the one binding, so a view drawn on the backend gets its histogram
+    // (and keeps what is being typed when the news comes from the backend).
+    if (rebuildColours && this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
+        this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
     // Opacity and the slider: the threshold kept, its position on the new scale.
     const float threshold = ui->lineThreshold->text().toFloat();
     {

@@ -259,7 +259,10 @@ and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
   hides it; *Open in window* puts the editor back in its own window. Once you
   have opened the panel, the *Edit* and *Advanced…* buttons open the panel too,
   until you use *Open in window*. The choice, and whether the panel was open, is
-  remembered, and is the same as in the image viewer.
+  remembered, and is the same as in the image viewer. A 3-D view drawn on the
+  backend holds no voxels on your machine: its histogram is the distribution
+  the backend sampled from the whole cube, and the plot reads "Loading the
+  histogram..." until it arrives. It does not wait for the Local view.
 - *Scale* (*Linear*, *Log*, *Sqrt*) in *DISPLAY* of the 2-D Slice and of
   every product pane: moment, line-width and Faraday maps, and the PV
   diagram. The colour bar follows it. Each pane keeps its own; the product
@@ -269,7 +272,7 @@ and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
   more than twelve decades under the peak, so rounding residuals in an
   otherwise empty map do not flatten the display. The rule is relative to the
   data, so it also holds for physical units (a density of 1e-24 g/cm3).
-- *Same range on every channel* (*DISPLAY* of the 2-D Slice): keeps one colour
+- *Same range, all channels* (*DISPLAY* of the 2-D Slice): keeps one colour
   range across channels instead of stretching each channel to its own range.
   *Cube range* sets the range to the whole loaded cube. Choosing any range
   yourself turns the option on; *Reset* returns to per-channel ranges.

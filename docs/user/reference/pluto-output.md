@@ -208,7 +208,7 @@ where the old one was and the old one closes. What you set up stays:
 - the slice's pan and zoom, and the 3-D camera;
 - the colour maps, their scale (Linear, Log, ...) and gamma, and the slice's
   *Invert*;
-- the colour range **when you fixed it**: a slice range kept with *Same range on every channel*
+- the colour range **when you fixed it**: a slice range kept with *Same range, all channels*
   (or set by a percentile or typed Min/Max), and a 3-D Min/Max typed in the LUT
   editor. Otherwise each output is coloured from its own values, as a
   newly opened output is. Fix the range to compare outputs by colour;
