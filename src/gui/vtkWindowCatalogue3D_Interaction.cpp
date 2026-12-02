@@ -1,4 +1,5 @@
 #include "vtkWindowCatalogue3D.h"
+#include "theme/DockWidgets.h"
 #include "CameraPresetActions.h"
 #include "RemoteCameraPreset.h"
 #include "RemotePointStyle.h"
@@ -810,10 +811,11 @@ void vtkWindowCatalogue3D::updateGeometryMode()
     // while it is, these rows are only disabled (enablePointOnlyControls).
     const bool points = shape == u"Point"_s;
     const bool splats = shape == u"Gaussian splats"_s;
-    if (this->m_encForm && this->comboSizeMode) {
-        this->m_encForm->setRowVisible(this->comboSizeMode, !points && !splats);
-        if (auto *label = qobject_cast<QLabel *>(this->m_encForm->labelForField(ui->sliderScale)))
-            label->setText(points ? u"Point size"_s : splats ? u"Splat size"_s : u"Scale"_s);
+    if (this->comboSizeMode) {
+        visivo::dock::setRowVisible(this->comboSizeMode, !points && !splats);
+        visivo::dock::setRowKey(ui->sliderScale, points   ? u"Point size"_s
+                                                 : splats ? u"Splat size"_s
+                                                          : u"Scale"_s);
     }
     this->setRaytraced(this->geometryMode == GeometryMode::Raytraced);
     this->setComponentsView(this->geometryMode == GeometryMode::Components);

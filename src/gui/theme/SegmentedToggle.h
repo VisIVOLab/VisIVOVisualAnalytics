@@ -59,7 +59,7 @@ public:
 
     int count() const;
 
-    /// Less padding in each segment (4 px a side instead of 8), for a toggle that
+    /// Less padding in each segment (3 px a side instead of 8), for a toggle that
     /// sits in the value column of a dock row, where "Composite | MIP | MinIP"
     /// has 164 px and would otherwise need 170. makeKeyValueRow() sets it.
     void setCompact(bool compact);

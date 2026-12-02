@@ -30,6 +30,7 @@
 #include "SidebarPanel.h"
 #include "theme/SegmentedToggle.h"
 #include "app/ThumbnailCache.h"
+#include "theme/DockWidgets.h"
 #include "theme/VisivoTheme.h"
 #include "DatasetBeamControl.h"
 #include "InspectorPanel.h"
@@ -1766,19 +1767,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     ui->radioLinear->hide();
     ui->radioLog->hide();
 
-    // Layer Opacity — label + tooltip
+    // Layer opacity: its tooltip; the row's label is made by styleLayerDock().
     ui->sliderOpacity->setToolTip(u"Layer opacity (0 = transparent, 100 = opaque)"_s);
-    if (auto *fl = qobject_cast<QVBoxLayout *>(ui->frameLayerControls->layout())) {
-        const int sliderIdx = fl->indexOf(ui->sliderOpacity);
-        if (sliderIdx >= 0) {
-            auto *opacityLbl = new QLabel(u"Layer opacity"_s, ui->frameLayerControls);
-            opacityLbl->setStyleSheet(
-                    QStringLiteral("QLabel { color: %1; font-size: 9px; "
-                                   "font-weight: 600; margin-top: 4px; }")
-                            .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
-            fl->insertWidget(sliderIdx, opacityLbl);
-        }
-    }
     QObject::connect(ui->sliderOpacity, &QSlider::actionTriggered, this,
                      &vtkWindowImage::changeCurrentLayerOpacity);
 
@@ -1800,8 +1790,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
         // column past the dock, taking the layer list with it. The middle is
         // dropped so the extension stays readable, and the full name is in the
         // tooltip below.
-        const QString full = name.isEmpty() ? u"LAYER SETTINGS"_s
-                                            : u"LAYER SETTINGS, %1"_s.arg(name);
+        // The section's header says LAYER SETTINGS (#684); this line is the layer.
+        const QString full = name.isEmpty() ? u"No layer"_s : name;
         // The full text is kept on the widget so the elision can be redone when
         // the font or the width changes (see the event filter below): computing
         // it once left a near-limit caption clipped rather than elided after a
@@ -3683,12 +3673,17 @@ void vtkWindowImage::refreshUnitAndBeamRows()
                                           : u"The selected layer's beam, from its header. Select "
                                             u"the base image to set a beam."_s);
     }
+    // styleValueLabel, not setText: the row's value elides to its room from the
+    // text it was given, so a plain setText would be elided from the old one.
     if (m_activeLayerValueLabel) {
-        m_activeLayerValueLabel->setText(visivo::datasetDisplayName(selected));
-        m_activeLayerValueLabel->setToolTip(QFileInfo(selected).absoluteFilePath());
+        visivo::dock::styleValueLabel(m_activeLayerValueLabel,
+                                      visivo::datasetDisplayName(selected));
+        m_activeLayerValueLabel->setToolTip(
+                VisivoTheme::wrappingToolTip(QFileInfo(selected).absoluteFilePath()));
     }
     if (m_layerCountValueLabel)
-        m_layerCountValueLabel->setText(
+        visivo::dock::styleValueLabel(
+                m_layerCountValueLabel,
                 QString::number(this->layers ? this->layers->rowCount() : 1));
 }
 

@@ -145,6 +145,10 @@ add_executable(VisIVOTests
     test_tool_result_record.cpp
     TestCubeToolGate.h
     test_cube_tool_gate.cpp
+    TestCatalogueToolGate.h
+    test_catalogue_tool_gate.cpp
+    TestFieldSelection.h
+    test_field_selection.cpp
     TestSimulationVolume.h
     TestDisplayFixes.h
     test_display_fixes.cpp

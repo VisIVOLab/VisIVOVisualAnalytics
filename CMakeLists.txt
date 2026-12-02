@@ -744,6 +744,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCatalogue3D_Interaction.cpp
         src/gui/vtkWindowCatalogue3D_Compare.cpp
         src/gui/vtkWindowCatalogue3D_Smooth.cpp
+        src/gui/vtkWindowCatalogue3D_Tools.cpp
         src/gui/vtkWindowCatalogue3D_Crop.cpp
         src/gui/vtkWindowCatalogue3D_Panes.cpp
         src/gui/vtkWindowCatalogue3D_Samp.cpp

@@ -122,4 +122,20 @@ QWidget *makeKeyValueRow(const QString &key, QWidget *value, QWidget *parent = n
 /// The same, for a value that is just text.
 QWidget *makeKeyValueRow(const QString &key, const QString &value, QWidget *parent = nullptr);
 
+/// The row makeKeyValueRow() put @p value in; null when @p value is not in one.
+/// A window that shows, greys or renames a control by its mode asks the row, not
+/// the control: hiding only the control left its label behind (what QFormLayout's
+/// setRowVisible / labelForField did for the forms these rows replace).
+QWidget *keyValueRowOf(QWidget *value);
+
+/// Show or hide the whole row of @p value; a widget that is not in such a row
+/// (a block laid out by hand) is shown or hidden itself.
+void setRowVisible(QWidget *value, bool visible);
+
+/// Enable or disable the row of @p value, its label with it.
+void setRowEnabled(QWidget *value, bool enabled);
+
+/// Rename the row of @p value (the label column's text, whole in the tooltip).
+void setRowKey(QWidget *value, const QString &key);
+
 }   // namespace visivo::dock

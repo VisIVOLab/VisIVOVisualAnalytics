@@ -643,8 +643,8 @@ void vtkWindowCatalogue3D::updateSnapshotTimelineUi()
         this->ensureSeriesPolling();
     const bool available = SnapshotTimelineSteps::timelineApplies(this->m_cataloguePaths.size())
             && series.valid && series.paths.size() > 1 && series.index >= 0;
-    if (this->m_timelineCard)
-        this->m_timelineCard->setVisible(available);
+    if (this->m_timelineSection)
+        this->m_timelineSection->setVisible(available);
     if (!available)
         return;
 

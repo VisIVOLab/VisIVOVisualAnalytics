@@ -154,6 +154,8 @@ void SegmentedToggle::clearSelection()
 }
 
 namespace {
+constexpr int kCompactPadX = 3;   ///< horizontal padding of a compact segment, px
+
 /// What a compact segment needs for its label as the style sheet draws it: 11 px,
 /// semi-bold. fontMetrics() of the button is the application font (13 px) until
 /// the style sheet is polished, which asked for 15 px more than the label takes.
@@ -161,13 +163,13 @@ int compactMinimumWidth(const QString &label, QFont font)
 {
     font.setPixelSize(11);
     font.setWeight(QFont::DemiBold);
-    return QFontMetrics(font).horizontalAdvance(label) + 2 * 4 + 2;
+    return QFontMetrics(font).horizontalAdvance(label) + 2 * kCompactPadX + 2;
 }
 }   // namespace
 
 void SegmentedToggle::setCompact(bool compact)
 {
-    const int pad = compact ? 4 : 8;
+    const int pad = compact ? kCompactPadX : 8;
     if (pad == m_padX)
         return;
     m_padX = pad;

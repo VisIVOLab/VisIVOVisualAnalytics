@@ -4058,6 +4058,18 @@ protected:
     /// (setSiblingFields) after the constructor has built the dock.
     void addFieldDisplaySection(QVBoxLayout *rootLay);
     void rebuildFieldsPanel();
+    /// The field whose settings the FIELDS section shows under its overview
+    /// (FieldSelection.h): the one asked for (@c m_wantedField, from a click in
+    /// the overview or on its Session Data row), else the one detailed before.
+    QString m_detailField;
+    QString m_wantedField;
+    /// Show @p name's settings, and select its Session Data row.
+    void selectField(const QString &name);
+    /// The Session Data row of the field at @p path, made once: a sibling of the
+    /// run and an added field are the same row (the FIELD chip).
+    QString ensureFieldRow(const QString &name, const QString &path, int index);
+    /// The added field whose Session Data row is @p productId, or empty.
+    QString addedFieldOfRow(const QString &productId) const;
     /// The siblings of this window's field not yet added, as (name, path).
     QList<QPair<QString, QString>> fieldsToAdd() const;
     /// A field names a limit: why none can be added now, or empty.
