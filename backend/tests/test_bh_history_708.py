@@ -12,6 +12,7 @@ them. It is skipped when the variable is not set."""
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 from pathlib import Path
@@ -536,7 +537,7 @@ async def test_a_source_outside_the_data_roots_is_refused(client, auth_headers, 
 # ── The real sample against the reference code's columns ─────────────────────
 
 def reference_columns(path: str) -> dict[int, np.ndarray]:
-    """The 20 columns the reference code (bh_story.c) writes per black hole,
+    """The 20 columns the simulation group's analysis code writes per black hole,
     from each BHGROWTH line, by splitting the line on its own punctuation (no
     pattern of the reader): x y z time mbh rho mdot_cold rho_cold csnd_cold
     bhvel_cold mdot_hot rho_hot csnd_hot bhvel_hot MdotEdd EpsTotFeed EpsTot dt mdot Mnow."""
@@ -581,3 +582,109 @@ def test_the_reader_agrees_with_the_reference_columns_on_a_real_task_file():
         assert np.allclose(s["columns"]["mass"], ref[:, 4] * 1e10, rtol=1e-12)
     # The reference code's own rule for the order of columns 0-2 and 3 holds.
     assert bd.COLUMNS[:5] == ("x", "y", "z", "time", "mbh") and len(bd.COLUMNS) == 20
+
+
+# ── Review fixes: memo, locks, race with a build, id range, workers ─────────
+
+def test_the_mergers_are_worked_out_once_per_setting_and_handed_out_as_copies(tmp_path, monkeypatch):
+    index = bd.build_index(write_run(tmp_path / "bh"), workers=1)
+    calls = []
+    real = bd.Index._infer_mergers
+    monkeypatch.setattr(bd.Index, "_infer_mergers",
+                        lambda self, *a: calls.append(a) or real(self, *a))
+    first = index.mergers()
+    first[0]["absorbed"] = -1                       # a caller's change stays its own
+    first.clear()
+    assert {m["absorbed"] for m in index.mergers()} == {102, 107}
+    index.mergers()
+    assert len(calls) == 1
+    index.mergers(mass_tolerance=0.6)
+    assert len(calls) == 2
+
+
+def test_a_failed_open_of_the_lock_file_does_not_keep_the_thread_lock(tmp_path, monkeypatch):
+    if bd.fcntl is None:
+        pytest.skip("no flock on this platform")
+    root = tmp_path / "root"
+    root.mkdir()
+    real_open = open
+
+    def refuse(path, *a, **k):
+        if str(path).endswith(".lock"):
+            raise PermissionError("no")
+        return real_open(path, *a, **k)
+    with monkeypatch.context() as m:
+        m.setattr("builtins.open", refuse)
+        with pytest.raises(PermissionError):
+            bd._locked(root).__enter__()
+    with bd._locked(root):                          # would block for ever if it had leaked
+        pass
+
+
+def test_discarding_waits_for_a_build_that_holds_the_lock(tmp_path):
+    import threading
+    folder = write_run(tmp_path / "bh")
+    bd.build_index(folder, workers=1)
+    root = bd.cache_root() / bd._key(Path(folder))
+    done = threading.Event()
+    with bd._locked(root):
+        thread = threading.Thread(target=lambda: (bd.discard_index(folder), done.set()))
+        thread.start()
+        assert not done.wait(0.3) and root.is_dir()  # the build still has the folder
+    thread.join(5)
+    assert done.is_set() and not root.is_dir()
+    assert bd.load_index(folder) is None
+
+
+def test_a_reader_that_lost_the_tables_to_a_publication_reads_the_new_generation(
+        tmp_path, monkeypatch):
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    path = folder / "blackhole_details_0.txt"
+    path.write_text(growth(1, 0, 500000.0, 1e-3, 1e-5, 1e-3))
+    bd.build_index(folder, workers=1)
+    root = bd.cache_root() / bd._key(Path(folder))
+    stale = (root / "manifest.json").read_text()
+    path.write_text(path.read_text() + growth(1, 1, 500000.0, 1e-3, 1e-5, 1e-3))
+    bd.build_index(folder, workers=1)               # the old tables are gone now
+    fresh = (root / "manifest.json").read_text()
+    assert stale != fresh
+    reads = iter([stale, fresh])
+    real = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (
+        next(reads) if self.name == "manifest.json" else real(self, *a, **k)))
+    state = bd._read_state(root)
+    assert state is not None and state[0]["generation"] == json.loads(fresh)["generation"]
+
+
+def test_the_loaded_index_follows_the_generation_not_the_file_time(tmp_path):
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    path = folder / "blackhole_details_0.txt"
+    path.write_text(growth(1, 0, 500000.0, 1e-3, 1e-5, 1e-3))
+    first = bd.build_index(folder, workers=1)
+    assert bd.load_index(folder) is first
+    path.write_text(path.read_text() + growth(1, 1, 500000.0, 1e-3, 1e-5, 1e-3))
+    second = bd.build_index(folder, workers=1)
+    assert second is not first and bd.load_index(folder) is second
+
+
+def test_the_default_workers_are_capped_by_the_memory_left(monkeypatch):
+    from app import node_status
+    monkeypatch.delenv("VISIVO_BH_WORKERS", raising=False)
+    monkeypatch.setattr(node_status, "available_memory_bytes", lambda: 3 * bd.WORKER_BYTES + 5)
+    assert bd.default_workers() <= 3
+    monkeypatch.setattr(node_status, "available_memory_bytes", lambda: 1)
+    assert bd.default_workers() == 1
+    monkeypatch.setattr(node_status, "available_memory_bytes", lambda: None)
+    assert bd.default_workers() >= 1
+    monkeypatch.setenv("VISIVO_BH_WORKERS", "7")    # an explicit choice is not second-guessed
+    assert bd.default_workers() == 7
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [-1, 2 ** 64])
+async def test_an_id_outside_unsigned_64_bit_is_a_422_not_a_500(client, auth_headers, tmp_path, bad):
+    body = {"source": str(write_run(tmp_path / "blackhole_details")), "ids": [bad]}
+    r = await client.post("/v1/simulations/bh_history/series", json=body, headers=auth_headers)
+    assert r.status_code == 422

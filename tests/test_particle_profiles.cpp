@@ -1915,6 +1915,20 @@ void TestParticleProfiles::anObjectAnswerWithColumnsOfDifferentLengthsIsRefused(
     QVERIFY(r.error.contains(u"bh_mass_msun"_s));
 }
 
+void TestParticleProfiles::aBlackHoleIdIsReadAsAnIntegerNotThroughADouble()
+{
+    // 2^53 + 1 is the first integer a double cannot hold.
+    const QByteArray json = R"({"valid":true,"rows":3,"table":{"index":[0,1,2],
+        "bh_id":[9007199254740993,null,4611686018427387905]}})";
+    const visivo::objprops::Result r =
+            visivo::objprops::parse(QJsonDocument::fromJson(json).object());
+    QVERIFY(r.valid);
+    QCOMPARE(r.bhIds.size(), 3);
+    QCOMPARE(r.bhIds[0], qint64(9007199254740993LL));
+    QCOMPARE(r.bhIds[1], qint64(0));
+    QCOMPARE(r.bhIds[2], qint64(4611686018427387905LL));
+}
+
 void TestParticleProfiles::theObjectRequestHasTheDefinitionsInItsBody()
 {
     namespace op = visivo::objprops;

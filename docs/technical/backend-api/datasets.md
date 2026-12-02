@@ -1231,7 +1231,7 @@ the distance), `absorbed_by`, `absorbed_count`), `mergers`, `time_range`,
 `swallow_completed`, `seeds`, bytes, seconds the index took), `stale` (the
 files changed since) and `units`.
 
-**`POST /v1/simulations/bh_history/series`** takes `ids` (1-64), `columns` and
+**`POST /v1/simulations/bh_history/series`** takes `ids` (1-64, each an unsigned 64-bit integer, else 422), `columns` and
 `max_points` (default 20000; a longer history is cut into that many bins of equal
 step count, the last mass of each and the mean rate weighted by the step) and
 answers, per black hole, `columns` (lists, `null` where a value is not finite),
@@ -1268,7 +1268,8 @@ Exports), one folder per source, and costs about a fifth of the size of the
 of another group's area (the cluster case), and the index is keyed by the logs' path with
 each file's size, head and modification time recorded in its manifest. Files are read in 8 MiB blocks, in parallel
 over byte ranges of 256 MiB at line boundaries, by `VISIVO_BH_WORKERS`
-processes (default: the CPUs the job may use, at most 32). A file whose first
+processes (default: the CPUs the job may use, at most 32, and at most what the
+available memory holds at 0.5 GB per process). A file whose first
 bytes changed or that got shorter is read again from its start; one that only
 grew, from its last complete line. `python -m app.bh_details <folder>`
 (from `backend/`) builds the index and prints the throughput.

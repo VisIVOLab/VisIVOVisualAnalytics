@@ -310,6 +310,9 @@ struct Result
     qint64 rows{ 0 };
     QStringList columns;                      ///< in display order
     QHash<QString, QVector<double>> table;    ///< NaN where the backend sent null
+    /// The "bh_id" column as integers, 0 where there is none: a 64-bit ID must not pass
+    /// through a double (the table above holds it as one, for showing).
+    QVector<qint64> bhIds;
     QHash<QString, QString> units, descriptions;
     QJsonObject catalogue, definitions, cosmology, provenance, timing;
     QStringList warnings;
@@ -361,6 +364,8 @@ inline Result parse(const QJsonObject &object)
     out.columns << names;
     for (const QString &name : std::as_const(out.columns))
         out.table.insert(name, visivo::profiles::detail::numbers(table.value(name)));
+    for (const QJsonValue &v : table.value(QStringLiteral("bh_id")).toArray())
+        out.bhIds.append(v.isDouble() ? v.toInteger(0) : 0);
     const QJsonObject units = object.value(QStringLiteral("units")).toObject();
     const QJsonObject descriptions = object.value(QStringLiteral("descriptions")).toObject();
     for (const QString &name : std::as_const(out.columns)) {

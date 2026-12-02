@@ -785,20 +785,19 @@ void ObjectPropertiesDialog::setBusy(bool busy)
 void ObjectPropertiesDialog::openBlackHoleHistory()
 {
     const QString title = u"Black-hole history"_s;
-    const QVector<double> &ids = m_result.column(u"bh_id"_s);
-    const double id = m_hasResult && m_selectedRow >= 0 && m_selectedRow < ids.size()
-            ? ids[m_selectedRow] : std::numeric_limits<double>::quiet_NaN();
     if (!m_hasResult || m_selectedRow < 0) {
         QMessageBox::information(this, title, u"Select an object of the table first."_s);
         return;
     }
-    if (!std::isfinite(id) || id <= 0) {
+    // Read as an integer (see Result::bhIds), not through the table's double.
+    const qint64 id = m_selectedRow < m_result.bhIds.size() ? m_result.bhIds[m_selectedRow] : 0;
+    if (id <= 0) {
         QMessageBox::information(this, title,
                                  u"The black-hole rule found no black hole for this object."_s);
         return;
     }
     if (m_bhWindow) {
-        m_bhWindow->showBlackHole(static_cast<qint64>(id));
+        m_bhWindow->showBlackHole(id);
         return;
     }
     BlackHoleHistoryDialog::Source source;
@@ -806,7 +805,7 @@ void ObjectPropertiesDialog::openBlackHoleHistory()
     source.backendToken = m_source.backendToken;
     source.sessionId = m_source.sessionId;
     source.snapshot = visivo::datasetFilePath(m_source.snapshotReference);
-    auto *window = new BlackHoleHistoryDialog(source, { static_cast<qint64>(id) }, this);
+    auto *window = new BlackHoleHistoryDialog(source, { id }, this);
     m_bhWindow = window;
     window->show();
 }

@@ -58,6 +58,7 @@ private slots:
     void objectPropertiesRunAsATaskAndTheAnswerIsParsed();
     void theObjectTableMapsToTheCatalogueRowsAndBack();
     void anObjectAnswerWithColumnsOfDifferentLengthsIsRefused();
+    void aBlackHoleIdIsReadAsAnIntegerNotThroughADouble();
     void theObjectRequestHasTheDefinitionsInItsBody();
     void theObjectDefaultsFollowTheCatalogueAndTheSnapshot();
     void anObjectRequestIsRefusedBeforeItGoesOut();

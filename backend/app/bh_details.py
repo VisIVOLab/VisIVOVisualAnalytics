@@ -46,7 +46,7 @@ What this module does, in the order of a request:
   is an inference from the logs (the BHGROWTH lines do not say who swallowed
   whom); a completed ``SWALLOW`` line, when the run writes one, is a record.
 
-The reference code of the simulation group (``bh_story.c``) reads BHGROWTH
+The analysis code of the simulation group reads BHGROWTH
 lines only and writes one file per id with 20 columns; ``COLUMNS`` keeps its
 column order so a history can be compared with theirs.
 """
@@ -90,7 +90,7 @@ STOPPED_STEPS = 3.0
 #: A step longer than this fraction of the time is a gap in the log, not a step.
 EVENT_MAX_GAP = 0.01
 
-#: The reference code's 20 columns (``bh_story.c``), in its order. The cold
+#: The simulation group's analysis code writes 20 columns, in this order. The cold
 #: gas ``mdot`` comes before its ``rho`` in the line and in their output; the
 #: README of that code swaps the two labels.
 COLUMNS = ("x", "y", "z", "time", "mbh", "rho", "cold_mdot", "cold_rho", "cold_csnd",
@@ -441,22 +441,40 @@ class _locked:
 
     def __enter__(self):
         self.thread_lock.acquire()
-        if fcntl is not None:
-            self.handle = open(self.root / ".lock", "w")
-            fcntl.flock(self.handle, fcntl.LOCK_EX)
+        try:
+            if fcntl is not None:
+                # The folder may have just been discarded: a build makes it again.
+                self.root.mkdir(parents=True, exist_ok=True)
+                self.handle = open(self.root / ".lock", "w")
+                fcntl.flock(self.handle, fcntl.LOCK_EX)
+        except BaseException:
+            # A thread lock kept after a failed open would block every later build.
+            if self.handle is not None:
+                self.handle.close()
+                self.handle = None
+            self.thread_lock.release()
+            raise
         return self
 
     def __exit__(self, *exc):
-        if self.handle is not None:
-            fcntl.flock(self.handle, fcntl.LOCK_UN)
-            self.handle.close()
-        self.thread_lock.release()
+        try:
+            if self.handle is not None:
+                fcntl.flock(self.handle, fcntl.LOCK_UN)
+                self.handle.close()
+                self.handle = None
+        finally:
+            self.thread_lock.release()
+
+
+#: What one reading process may hold: a block, its parsed rows and a shard being filled.
+WORKER_BYTES = 512 * 1024 * 1024
 
 
 def default_workers() -> int:
     """``VISIVO_BH_WORKERS``, else the CPUs this process may use (the job's
-    under SLURM), at most 32: the cost is reading text, so past the point
-    where the file system is the limit more processes only add parsing."""
+    under SLURM), at most 32 and at most what the memory still available
+    holds at :data:`WORKER_BYTES` each: the cost is reading text, so past the
+    point where the file system is the limit more processes only add parsing."""
     explicit = os.environ.get("VISIVO_BH_WORKERS", "").strip()
     if explicit.isdigit() and int(explicit) > 0:
         return int(explicit)
@@ -464,7 +482,10 @@ def default_workers() -> int:
         cpus = len(os.sched_getaffinity(0))
     except AttributeError:   # macOS, Windows
         cpus = os.cpu_count() or 1
-    return max(1, min(32, cpus))
+    from .node_status import available_memory_bytes  # noqa: PLC0415
+    room = available_memory_bytes()
+    fits = int(room // WORKER_BYTES) if room else cpus
+    return max(1, min(32, cpus, fits))
 
 
 def _worker_init() -> None:   # pragma: no cover - runs in a spawned worker
@@ -479,18 +500,29 @@ def _empty_tables() -> dict[str, np.ndarray]:
 
 def _read_state(root: Path):
     """The manifest and tables of a finished index, None for none (or for a
-    cache of another format)."""
-    try:
-        manifest = json.loads((root / "manifest.json").read_text())
-        if manifest.get("version") != VERSION:
+    cache of another format).
+
+    Read without the build lock: a build that publishes between the manifest
+    and the tables removes the tables this manifest names, so a missing file
+    is read once more from the manifest that replaced it."""
+    for attempt in (0, 1):
+        try:
+            manifest = json.loads((root / "manifest.json").read_text())
+            if manifest.get("version") != VERSION:
+                return None
+            # The tables of the generation the manifest names: a pass that died after
+            # writing its own tables and before its manifest leaves these as they were.
+            generation = manifest["tables"]
+            tables = {name: np.load(root / f"{name}.{generation}.npy")
+                      for name in _empty_tables()}
+        except FileNotFoundError:
+            if attempt:
+                return None
+            continue
+        except (OSError, ValueError):
             return None
-        # The tables of the generation the manifest names: a pass that died after writing
-        # its own tables and before its manifest leaves these as they were.
-        generation = manifest["tables"]
-        tables = {name: np.load(root / f"{name}.{generation}.npy") for name in _empty_tables()}
-    except (OSError, ValueError):
-        return None
-    return manifest, tables
+        return manifest, tables
+    return None
 
 
 def _ranges(start: int, size: int) -> list[tuple[int, int | None]]:
@@ -696,26 +728,38 @@ def discard_index(source: str | Path) -> bool:
     """Delete the cache of ``source``'s index; whether there was one."""
     import shutil  # noqa: PLC0415
     root = cache_root() / _key(Path(source))
-    with _PROCESS_LOCKS_GUARD:
-        _LOADED.pop(str(root), None)
     if not root.is_dir():
+        with _PROCESS_LOCKS_GUARD:
+            _LOADED.pop(str(root), None)
         return False
-    shutil.rmtree(root, ignore_errors=True)
+    with _locked(root):   # not under a build that is writing there
+        shutil.rmtree(root, ignore_errors=True)
+        with _PROCESS_LOCKS_GUARD:
+            _LOADED.pop(str(root), None)
     return True
 
 
 # ── Reading it ───────────────────────────────────────────────────────────────
 
-_LOADED: dict[str, tuple[int, "Index"]] = {}
+_LOADED: dict[str, tuple[tuple, "Index"]] = {}
+
+
+def _generation_of(root: Path) -> tuple | None:
+    """What names the published index: its generation (and when it was made, so
+    a folder discarded and built again by another process is another one)."""
+    try:
+        manifest = json.loads((root / "manifest.json").read_text())
+        return manifest["generation"], manifest.get("indexed_seconds")
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def load_index(source: str | Path) -> "Index | None":
     """The finished index of ``source``, None when there is none."""
     src = Path(source)
     root = cache_root() / _key(src)
-    try:
-        stamp = (root / "manifest.json").stat().st_mtime_ns
-    except OSError:
+    stamp = _generation_of(root)
+    if stamp is None:
         return None
     with _PROCESS_LOCKS_GUARD:
         hit = _LOADED.get(str(root))
@@ -724,6 +768,8 @@ def load_index(source: str | Path) -> "Index | None":
     state = _read_state(root)
     if state is None:
         return None
+    # Keyed on the manifest the tables were read with, which may be a later one.
+    stamp = (state[0]["generation"], state[0].get("indexed_seconds"))
     index = Index(src, root, *state)
     with _PROCESS_LOCKS_GUARD:
         _LOADED[str(root)] = (stamp, index)
@@ -738,6 +784,7 @@ class Index:
     tables: dict
     _table: np.ndarray | None = field(default=None, repr=False)
     _events: np.ndarray | None = field(default=None, repr=False)
+    _mergers: dict = field(default_factory=dict, repr=False)
 
     # What the logs hold.
     def totals(self) -> dict:
@@ -885,6 +932,10 @@ class Index:
     def mergers(self, *, max_separation: float = 50.0, mass_tolerance: float = 0.2) -> list[dict]:
         """The black holes that were absorbed by another, in time order.
 
+        Worked out once per (``max_separation``, ``mass_tolerance``) for this
+        index, which is replaced when the logs are read again; the caller gets
+        its own copy.
+
         Inferred: an id whose last row is before the logs end (by more than three
         of its own steps) is a candidate, absorbed at the step of a black hole
         that jumped in mass (not by accretion: see ``EVENT_REL``) by what the
@@ -893,6 +944,13 @@ class Index:
         last logged. The best match (mass first, then distance) of each pair
         counts, each jump is used once. Completed ``SWALLOW`` lines, where the
         run has them, are records and come first."""
+        key = (float(max_separation), float(mass_tolerance))
+        found = self._mergers.get(key)
+        if found is None:
+            found = self._mergers[key] = self._infer_mergers(max_separation, mass_tolerance)
+        return [dict(m) for m in found]
+
+    def _infer_mergers(self, max_separation: float, mass_tolerance: float) -> list[dict]:
         table = self.bh_table()
         out: list[dict] = []
         known = set()

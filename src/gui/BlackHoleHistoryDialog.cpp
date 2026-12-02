@@ -282,14 +282,23 @@ void BlackHoleHistoryDialog::chooseLogs()
 {
     BackendClient client(m_source.backendUrl, m_source.backendToken);
     client.setSessionId(m_source.sessionId);
-    RemoteFileBrowserDialog browser(client.baseUrl(), client.token(), this);
-    browser.setFileTypes({ visivo::FileType::AllFiles }, visivo::FileType::AllFiles,
-                         u"blackhole-logs"_s);
-    browser.setPurpose(u"Choose a file of the blackhole_details folder"_s);
-    if (browser.exec() != QDialog::Accepted || browser.selectedFilePath().isEmpty())
+    // exec() runs the event loop, and this is also called from a finished-watcher: the window
+    // can be closed and deleted meanwhile. The browser is a child of it, so it goes too.
+    const QPointer<BlackHoleHistoryDialog> self(this);
+    auto *browser = new RemoteFileBrowserDialog(client.baseUrl(), client.token(), this);
+    const QPointer<RemoteFileBrowserDialog> guard(browser);
+    browser->setFileTypes({ visivo::FileType::AllFiles }, visivo::FileType::AllFiles,
+                          u"blackhole-logs"_s);
+    browser->setPurpose(u"Choose a file of the blackhole_details folder"_s);
+    const bool accepted = browser->exec() == QDialog::Accepted;
+    if (!self || !guard)
+        return;
+    const QString picked = accepted ? browser->selectedFilePath() : QString();
+    browser->deleteLater();
+    if (picked.isEmpty())
         return;
     // The task files together are one run's logs: the folder of the one picked.
-    const QString folder = bh::folderOf(browser.selectedFilePath());
+    const QString folder = bh::folderOf(picked);
     m_logs->setText(folder);
     m_source.logs = folder;
     this->readLogs();

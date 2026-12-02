@@ -1560,7 +1560,8 @@ class BhListRequest(BhRunRequest):
 
 
 class BhSeriesRequest(BhRunRequest):
-    ids: list[int] = Field(min_length=1, max_length=64)
+    #: Ids are unsigned 64-bit in the logs; others cannot name a black hole (422).
+    ids: list[Annotated[int, Field(ge=0, lt=2**64)]] = Field(min_length=1, max_length=64)
     #: Columns of the series: time, redshift, time_gyr, mass, eddington and
     #: the raw columns of the reference code (x ... mnow); see the API page.
     columns: list[str] = ["time", "redshift", "time_gyr", "mass", "mdot", "mdot_edd",
