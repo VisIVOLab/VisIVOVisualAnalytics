@@ -518,8 +518,10 @@ def id_usable(values) -> np.ndarray:
     values = np.asarray(values)
     if values.dtype.kind in "iu":
         return np.ones(values.shape, dtype=bool)
-    floats = np.rint(values.astype(np.float64))
-    return np.isfinite(floats) & (floats >= 0.0) & (floats < 2.0 ** 64)
+    raw = values.astype(np.float64)
+    # The sign is tested before rounding: -0.25 would round to -0.0, i.e. id 0.
+    with np.errstate(invalid="ignore"):
+        return np.isfinite(raw) & (raw >= 0.0) & (np.rint(raw) < 2.0 ** 64)
 
 
 def id_keys(values) -> np.ndarray:

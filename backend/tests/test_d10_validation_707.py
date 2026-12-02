@@ -742,13 +742,15 @@ def test_id_keys_round_float_ids_of_a_loaded_table():
 
 
 def test_an_unusable_float_id_meets_no_listed_id():
-    # A NaN id must not match a list holding 2^64 - 1 (the unusable key's value).
+    # A NaN id must not match a list holding 2^64 - 1 (the unusable key's value),
+    # nor a negative fractional one id 0, on either side.
     def chunks():
-        yield {"x": np.zeros(2), "y": np.zeros(2), "z": np.zeros(2),
-               "id": np.array([np.nan, 5.0]), "mass": np.array([10.0, 20.0])}, 1.0
+        yield {"x": np.zeros(3), "y": np.zeros(3), "z": np.zeros(3),
+               "id": np.array([np.nan, -0.25, 5.0]), "mass": np.array([10.0, 30.0, 20.0])}, 1.0
     acc = op.Accumulators(1, 1, 0)
     op.id_aperture_pass(chunks, op.ObjectGrid(np.zeros((1, 3)), np.ones(1), [None] * 3),
-                        lambda i: iter([np.array([2 ** 64 - 1, 5], dtype=np.uint64)]), acc,
+                        lambda i: iter([np.array([2 ** 64 - 1, 0, 5], dtype=np.uint64),
+                                        np.array([-0.4, 5.0])]), acc,
                         pos_fields=["x", "y", "z"], id_field="id", weight_field="mass",
                         periods=[None] * 3)
     assert acc.counts.tolist() == [1]
