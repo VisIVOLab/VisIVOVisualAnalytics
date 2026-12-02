@@ -96,6 +96,28 @@ private slots:
         }
     }
 
+    void aSmallThresholdSurvivesSaveAndReopen()
+    {
+        // 0.1 in a unit a million times smaller, shown in the file's: 1e-7. Saved
+        // and reopened in a fresh block it is still 1e-7, not rounded to zero.
+        visivo::moment::Config c;
+        c.channelEnd = 20;
+        c.maskEnabled = true;
+        c.thresholdAuto = false;
+        c.thresholdValue = 0.1;
+        MomentToolBlock first(32, QString());
+        first.setConfig(c);
+        first.rescaleThreshold(1e-6);
+        first.config(&c, nullptr);
+        QVERIFY(qAbs(c.thresholdValue - 1e-7) < 1e-12);
+        MomentToolBlock second(32, QString());
+        second.setConfig(c);
+        visivo::moment::Config back;
+        second.config(&back, nullptr);
+        QVERIFY2(qAbs(back.thresholdValue - 1e-7) < 1e-12,
+                 qPrintable(QString::number(back.thresholdValue, 'g', 10)));
+    }
+
     void theCheckSeesAClippedBlock()
     {
         // The measure itself: a block with a field that cannot fit is reported, so

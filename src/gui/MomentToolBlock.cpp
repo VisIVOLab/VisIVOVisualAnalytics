@@ -158,6 +158,12 @@ void MomentToolBlock::setConfig(const visivo::moment::Config &config)
     m_end->setValue(std::clamp(config.channelEnd > 0 ? config.channelEnd + 1 : m_depth, 1, m_depth));
     m_mask->setChecked(config.maskEnabled);
     m_auto->setChecked(config.thresholdAuto);
+    // Decimals first, for the value restored: a threshold converted to a larger
+    // unit (0.1 uJy saved as 1e-7 Jy) would round to zero in six decimals.
+    if (config.thresholdValue != 0.0 && std::isfinite(config.thresholdValue))
+        m_threshold->setDecimals(std::max(
+                m_threshold->decimals(),
+                visivo::moment::thresholdDecimals(std::abs(config.thresholdValue))));
     m_threshold->setValue(config.thresholdValue);
     // With an estimate at hand, a masked moment starts from it.
     if (m_sigma > 0.0) {
