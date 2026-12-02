@@ -16,10 +16,12 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLocale>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QTextStream>
 #include <QVBoxLayout>
@@ -94,6 +96,46 @@ QString withError(const imf::Measured &m, int minDecimals = 0, bool onLimit = fa
                             QLocale::c().toString(m.err, 'f', std::min(decimals, 12)));
 }
 
+/// Edits a value cell. The editor opens on the full value, so what the user sees
+/// while typing is what is stored; and ANY commit replaces the stored value with
+/// what was typed, even text identical to the short form on display (which Qt
+/// reports as no change at all).
+class ValueDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void setEditorData(QWidget *editor, const QModelIndex &index) const override
+    {
+        QStyledItemDelegate::setEditorData(editor, index);
+        const QVariant full = index.data(kFullValueRole);
+        if (auto *edit = qobject_cast<QLineEdit *>(editor); edit && full.isValid())
+            edit->setText(QLocale::c().toString(full.toDouble(), 'g', 12));
+    }
+
+    void setModelData(QWidget *editor, QAbstractItemModel *model,
+                      const QModelIndex &index) const override
+    {
+        auto *edit = qobject_cast<QLineEdit *>(editor);
+        if (!edit) {
+            QStyledItemDelegate::setModelData(editor, model, index);
+            return;
+        }
+        const QString typed = edit->text().trimmed();
+        bool ok = false;
+        const double v = QLocale::c().toDouble(typed, &ok);
+        if (!ok || !std::isfinite(v)) {
+            model->setData(index, typed, Qt::EditRole);
+            model->setData(index, QVariant(), kFullValueRole);
+            return;
+        }
+        // The text first: the model's change handler drops a hidden value that
+        // no longer matches it, and the typed one is stored right after.
+        model->setData(index, cellText(v), Qt::EditRole);
+        model->setData(index, v, kFullValueRole);
+    }
+};
+
 }   // namespace
 
 // ── Settings ─────────────────────────────────────────────────────────────────
@@ -154,6 +196,7 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_table->horizontalHeader()->setTextElideMode(Qt::ElideNone);
     m_table->setTextElideMode(Qt::ElideMiddle);
+    m_table->setItemDelegate(new ValueDelegate(m_table));
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
     QObject::connect(m_table, &QTableWidget::customContextMenuRequested, this,
                      [this](const QPoint &pos) {

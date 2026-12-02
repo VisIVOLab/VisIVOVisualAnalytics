@@ -12,6 +12,7 @@
 #include <QApplication>
 #include <QFontMetrics>
 #include <QHeaderView>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStyle>
@@ -152,6 +153,30 @@ void checkInspectorBlock()
     cell->setText(u"127.7"_s);
     QCOMPARE(block.guesses()[0].x, 127.7);
     QVERIFY(block.guesses()[0].fixed[0]);   // the edit leaves the fixed state alone
+
+    // Typing into the editor: text equal to the short form on display is no
+    // change for Qt, yet it is what the user meant.
+    block.setGuesses({ g });   // 127.6875, shown as 127.7, x held fixed
+    table = block.findChild<QTableWidget *>();
+    table->setCurrentCell(0, 0);
+    table->editItem(table->item(0, 0));
+    auto *editor = table->findChild<QLineEdit *>();
+    QVERIFY(editor);
+    QCOMPARE(editor->text(), u"127.6875"_s);   // the editor opens on the full value
+    editor->selectAll();
+    QTest::keyClicks(editor, u"127.7"_s);
+    QTest::keyClick(editor, Qt::Key_Return);
+    QApplication::processEvents();   // the delegate commits through a queued call
+    QCOMPARE(block.guesses()[0].x, 127.7);
+    QVERIFY(block.guesses()[0].fixed[0]);
+    // Committing the editor untouched keeps the value too.
+    table->editItem(table->item(0, 0));
+    editor = table->findChild<QLineEdit *>();
+    QVERIFY(editor);
+    QTest::keyClick(editor, Qt::Key_Return);
+    QApplication::processEvents();   // the delegate commits through a queued call
+    QCOMPARE(block.guesses()[0].x, 127.7);
+    QCOMPARE(table->item(0, 0)->text(), u"127.7"_s);
 }
 
 }   // namespace
