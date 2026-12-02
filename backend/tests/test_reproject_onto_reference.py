@@ -219,14 +219,15 @@ class TestUnitSpellings:
         assert result["finite_fraction"] > 0.9          # same sky: fully covered
         assert result["bunit"] == "Jy/beam"
 
-    def test_arcsec_header_is_read_as_arcsec_not_as_degrees(self, tmp_path):
-        # The repair used to force 'deg' on any unit astropy would not parse, so
-        # CDELT = 1e-3 with CUNIT 'ARCSEC' became a 1e-3 degree pixel.
+    def test_other_unparsable_units_keep_the_repair_of_main(self, tmp_path):
+        # Only degree spellings are re-read. An unparsable 'ARCSEC' is still
+        # forced to 'deg' (CDELT kept as written), consistently with
+        # geometry_metadata(), which publishes the raw CDELT to the clients.
         from app.compute import reference_celestial_grid
         cube = str(tmp_path / "cube.fits")
         _sin_cube(cube, "ARCSEC")
         header, _ = reference_celestial_grid(cube)
-        assert abs(header["CDELT1"]) == pytest.approx(1.0e-3 / 3600.0)
+        assert abs(header["CDELT1"]) == pytest.approx(1.0e-3)
 
     def test_the_cube_viewer_and_the_reference_grid_agree_on_the_wcs(self, tmp_path):
         from app.compute import reference_celestial_grid
