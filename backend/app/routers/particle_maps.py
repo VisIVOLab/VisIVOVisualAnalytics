@@ -29,8 +29,9 @@ from ..auth import verify_token
 from ..dependencies import _require_dataset
 from ..schemas import TaskCreateResponse
 from ..sessions import Session, get_session
-from .particle_render import (ParticleRenderRequest, RaytraceCamera, _owned_render,
-                              _prepare, _projected_planes, _render_dir, start_render_task)
+from .particle_render import (ParticleRenderRequest, RaytraceCamera, _owned_render, _prepare,
+                              _projected_planes, _render_dir, _snapshot_component,
+                              start_render_task)
 
 router = APIRouter(tags=["particle-render"])
 _auth = Depends(verify_token)
@@ -128,8 +129,15 @@ def _run_maps(task_id: str, entry: dict, req: ParticleMapsRequest, stop: threadi
     t0 = time.time()
     # The whole component the dataset is, read from its files here: never the
     # sample a window draws. What was used goes on the figure and in the headers.
-    table = open_point_table(point_table_spec(entry))
+    spec_text = point_table_spec(entry)
+    table = open_point_table(spec_text)
     req = with_smoothing_lengths(req, table.columns)
+    # What a derived temperature or entropy is made of (its electron abundance),
+    # and a warning when the NE block it reads carries none: stated on the map.
+    component = _snapshot_component(spec_text)
+    derived_notes = getattr(component, "derived", None) or {}
+    hint_of = getattr(component, "electron_abundance_hint", None)
+    ne_hint = ""
     component_rows = int(table.num_rows)
     used = 0
     side = None
@@ -158,6 +166,12 @@ def _run_maps(task_id: str, entry: dict, req: ParticleMapsRequest, stop: threadi
                 cards["FRAMING"] = req.framing
             if spec.field:
                 cards["QUANTITY"] = spec.field
+            if spec.field in derived_notes and spec.field in ("temperature", "entropy"):
+                cards["DERIVED"] = derived_notes[spec.field]
+                hint = hint_of() if hint_of else ""
+                if hint:
+                    cards["NEHINT"] = hint
+                    ne_hint = hint
             surface = spec.kind == "surface_density"
             # A map's file opens on the map's own quantity: the temperature
             # or entropy first, its weight (the density) in a SIGMA extension.
@@ -208,7 +222,8 @@ def _run_maps(task_id: str, entry: dict, req: ParticleMapsRequest, stop: threadi
         raise
     return {"frames": 0, "width": req.width, "height": req.height, "maps": files,
             "figure": "figure.png", "particles": used, "component_rows": component_rows,
-            "box_kpc": side, "seconds": round(time.time() - t0, 2)}
+            "box_kpc": side, "notes": [ne_hint] if ne_hint else [],
+            "seconds": round(time.time() - t0, 2)}
 
 
 @router.post("/v1/tasks/particle_maps", response_model=TaskCreateResponse)

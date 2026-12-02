@@ -424,6 +424,83 @@ def test_without_ne_the_gas_is_fully_ionised_and_says_so(tmp_path):
     assert np.allclose(gas.column("temperature"), G.gadget_temperature(r), rtol=2e-4)
 
 
+def test_ionisation_full_takes_a_fully_ionised_gas_whatever_ne_holds(tmp_path, monkeypatch):
+    # A run that does not evolve NE leaves 1.0 in every particle: only the
+    # electron of hydrogen is counted. The temperature and entropy then come out
+    # above the fully ionised gas's by the ratio of the formulas, and the
+    # component says so; ionisation=full ignores the block.
+    parts = _parts()
+    parts[0]["NE"] = np.ones_like(parts[0]["NE"])
+    files, _ = _snapshot(tmp_path, parts=parts)
+    x = gs.HYDROGEN_MASS_FRACTION
+    monkeypatch.delenv(gs.UNITS_ENV, raising=False)
+    gs._cached_snapshot.cache_clear()
+    table = gs.open_snapshot(files[0]).component(0)
+    assert table.derived["temperature"] == "from U and NE"
+    assert "NE block is 1.0 in every sampled particle" in table.electron_abundance_hint()
+    t_table, k_table = table.column("temperature"), table.column("entropy")
+    monkeypatch.setenv(gs.UNITS_ENV, "ionisation=full")
+    gs._cached_snapshot.cache_clear()
+    snap = gs.open_snapshot(files[0])
+    full = snap.component(0)
+    assert snap.units.describe()["ionisation"] == "full"
+    assert "fully ionised" in full.derived["temperature"] and "ionisation=full" in full.derived["entropy"]
+    assert full.electron_abundance_hint() == ""
+    mu_ratio = (4.0 / (1.0 + 7.0 * x)) / (4.0 / (3.0 + 5.0 * x))
+    assert np.allclose(t_table / full.column("temperature"), mu_ratio, rtol=1e-5)
+    # K = k T / n_e^(2/3): n_e = X rho / m_p with NE = 1, (1 + X) / 2 rho / m_p fully ionised.
+    k_ratio = mu_ratio * ((0.5 * (1.0 + x)) / x) ** (2.0 / 3.0)
+    assert np.allclose(k_table / full.column("entropy"), k_ratio, rtol=1e-5)
+    rows = np.array([0, 17, 1999])
+    assert np.allclose(full.take("temperature", rows), full.column("temperature")[rows], rtol=1e-6)
+    assert np.allclose(full.take("entropy", rows), full.column("entropy")[rows], rtol=1e-6)
+    assert np.allclose(full.mean_molecular_weight(), 4.0 / (3.0 + 5.0 * x))
+    assert np.allclose(full.electron_density() * gs.PROTON_MASS_G / (0.5 * (1.0 + x)),
+                       full.physical_density(), rtol=1e-12)
+    monkeypatch.setenv(gs.UNITS_ENV, "ionisation=half")
+    gs._cached_snapshot.cache_clear()
+    with pytest.raises(ValueError, match="table or full"):
+        gs.open_snapshot(files[0])
+    gs._cached_snapshot.cache_clear()
+
+
+def test_a_nan_in_ne_is_no_evidence_of_a_constant_block_and_a_crop_keeps_the_ionisation(
+        tmp_path, monkeypatch):
+    from app import snapshot_crop as sc
+    parts = _parts()
+    parts[0]["NE"] = np.ones_like(parts[0]["NE"])
+    parts[0]["NE"][::2] = np.nan
+    files, _ = _snapshot(tmp_path, parts=parts)
+    monkeypatch.delenv(gs.UNITS_ENV, raising=False)
+    gs._cached_snapshot.cache_clear()
+    assert gs.open_snapshot(files[0]).component(0).electron_abundance_hint() == ""
+    # A copy written under ionisation=full keeps it when reopened without the override.
+    parts[0]["NE"] = np.ones_like(parts[0]["NE"])
+    files, _ = _snapshot(tmp_path, parts=parts, folder="b")
+    monkeypatch.setenv(gs.UNITS_ENV, "ionisation=full")
+    gs._cached_snapshot.cache_clear()
+    source = gs.open_snapshot(files[0])
+    target = tmp_path / "copy.hdf5"
+    sc.crop_snapshot(source, target,
+                     lambda c, t: (lambda start, stop: np.arange(start, stop), 0, c.num_rows),
+                     types=[0])
+    before = source.component(0).column("temperature")
+    monkeypatch.delenv(gs.UNITS_ENV)
+    gs._cached_snapshot.cache_clear()
+    copy = gs.open_snapshot(str(target))
+    assert copy.units.ionisation == "full"
+    assert np.allclose(copy.component(0).column("temperature"), before, rtol=1e-6)
+
+
+def test_no_hint_when_ne_varies(tmp_path, monkeypatch):
+    # The synthetic gas carries a real electron abundance (not 1.0 everywhere).
+    files, _ = _snapshot(tmp_path)
+    monkeypatch.delenv(gs.UNITS_ENV, raising=False)
+    gs._cached_snapshot.cache_clear()
+    gas = gs.open_snapshot(files[0]).component(0)
+    assert gas.electron_abundance_hint() == ""
+
+
 def test_units_from_the_run_and_the_environment(tmp_path, monkeypatch):
     files, _ = _snapshot(tmp_path)
     snap = gs.open_snapshot(files[0])
