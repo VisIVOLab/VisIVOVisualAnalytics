@@ -49,7 +49,7 @@ void SegmentedToggle::addItem(const QString &label, const QString &toolTip)
     // Segments share surplus width equally (flex), but never shrink below their
     // own label — an over-tight setMaximumWidth() on the container must overflow
     // visibly, not elide ("Moment Map" → "Mom…Map").
-    btn->setMinimumWidth(btn->fontMetrics().horizontalAdvance(label) + 18);  // 8 px padding × 2 + 2
+    btn->setMinimumWidth(btn->fontMetrics().horizontalAdvance(label) + 2 * m_padX + 2);
     if (!toolTip.isEmpty()) {
         btn->setToolTip(toolTip);
     }
@@ -153,6 +153,37 @@ void SegmentedToggle::clearSelection()
     refreshSegmentLooks();
 }
 
+namespace {
+constexpr int kCompactPadX = 3;   ///< horizontal padding of a compact segment, px
+
+/// What a compact segment needs for its label as the style sheet draws it: 11 px,
+/// semi-bold. fontMetrics() of the button is the application font (13 px) until
+/// the style sheet is polished, which asked for 15 px more than the label takes.
+int compactMinimumWidth(const QString &label, QFont font)
+{
+    font.setPixelSize(11);
+    font.setWeight(QFont::DemiBold);
+    return QFontMetrics(font).horizontalAdvance(label) + 2 * kCompactPadX + 2;
+}
+}   // namespace
+
+void SegmentedToggle::setCompact(bool compact)
+{
+    const int pad = compact ? kCompactPadX : 8;
+    if (pad == m_padX)
+        return;
+    m_padX = pad;
+    const auto buttons = m_group->buttons();
+    for (auto *btn : buttons) {
+        // Text segments only: an icon-only one keeps its own minimum.
+        if (!btn->text().isEmpty())
+            btn->setMinimumWidth(compact ? compactMinimumWidth(btn->text(), btn->font())
+                                         : btn->fontMetrics().horizontalAdvance(btn->text())
+                                                 + 2 * m_padX + 2);
+    }
+    refreshSegmentLooks();
+}
+
 void SegmentedToggle::applyStyle()
 {
     // Container: 1px outline + 4px radius — matches the design tokens
@@ -190,12 +221,12 @@ void SegmentedToggle::refreshSegmentLooks()
         "  color: %2;"
         "  border: none;"
         "  border-radius: 4px;"
-        "  padding: 3px 8px;"
+        "  padding: 3px %4px;"
         "  font-size: 11px;"
         "  font-weight: 600;"
         "}"
         "QToolButton:hover { background: %3; }"
-    ).arg(primary, onPrimary, primaryDim);
+    ).arg(primary, onPrimary, primaryDim).arg(m_padX);
 
     const QString unsel = QStringLiteral(
         "QToolButton {"
@@ -203,12 +234,12 @@ void SegmentedToggle::refreshSegmentLooks()
         "  color: %1;"
         "  border: none;"
         "  border-radius: 4px;"
-        "  padding: 3px 8px;"
+        "  padding: 3px %4px;"
         "  font-size: 11px;"
         "  font-weight: 400;"
         "}"
         "QToolButton:hover { background: %2; color: %3; }"
-    ).arg(onVariant, surfaceHi, QString::fromLatin1(VisivoTheme::kOnSurface()));
+    ).arg(onVariant, surfaceHi, QString::fromLatin1(VisivoTheme::kOnSurface())).arg(m_padX);
 
     const auto buttons = m_group->buttons();
     for (int i = 0; i < buttons.size(); ++i) {

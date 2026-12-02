@@ -16,8 +16,14 @@ for regions, [Regions](../use-cases/04-regions.md).
   spectrum, a moment map or another product.
 - *Left dock*: *Session Data* (the cube's views and the products made from it)
   above the display controls: *DISPLAY* (titled after the active pane, for
-  example *DISPLAY, 3D*), *LAYERS*, *INTERACTION*, *SLICE ANIMATION*.
-- *Inspector* (right): *Properties*, *Analysis* (the tools), *Parameters* (the
+  example *DISPLAY, 3D*), *LAYERS*, *SLICE ANIMATION*. A
+  simulation volume adds *SLICE* (axis and position), *UNITS* (physical units,
+  time), *TIME SERIES* (when the run has several outputs), *FIELDS* and, for an AMR cube, *AMR MESH*, because they decide how the
+  data look. Every section has a ▼/▶ header that collapses it, in the left dock
+  and in the Inspector alike.
+- *Inspector* (right): information and analysis. *Properties* (the statistics,
+  units and WCS, as rows with the label on the left and the values in one
+  column), *Analysis* (the tools), *Parameters* (the
   armed tool's settings and the selected product's provenance) and, when
   available, *Copilot*. *View ▸ Inspector Panel* shows or hides it. Drag its
   left edge to widen it when a value (the beam, the unit, a path) is cut; the
@@ -130,7 +136,7 @@ from a sample, so Min and Max may lie inside the true range.
 - *SLICE ANIMATION* (left dock), or *View ▸ Play Slices*, *View ▸ Animation
   Speed* and *View ▸ Animation Mode*: plays the channels as a movie at 2, 5,
   10, 15 or 30 fps, in *Loop*, *Bounce* or *Stop at End* mode.
-- *Time series* (Inspector, a simulation volume whose run has several outputs):
+- *TIME SERIES* (left dock, below *UNITS*; a simulation volume whose run has several outputs):
   a slider, *Previous*, *Play* and *Next* over the run's outputs, with each
   output's simulation time. The slice slider above stays for the position in
   space. See [PLUTO output](pluto-output.md#a-runs-outputs-as-a-time-series)
@@ -286,7 +292,7 @@ saved image reads like the screen.
   more than twelve decades under the peak, so rounding residuals in an
   otherwise empty map do not flatten the display. The rule is relative to the
   data, so it also holds for physical units (a density of 1e-24 g/cm3).
-- *Same range on every channel* (*DISPLAY* of the 2-D Slice): keeps one colour
+- *Same range, all channels* (*DISPLAY* of the 2-D Slice): keeps one colour
   range across channels instead of stretching each channel to its own range.
   *Cube range* sets the range to the whole loaded cube. Choosing any range
   yourself turns the option on; *Reset* returns to per-channel ranges.
@@ -321,8 +327,7 @@ Rules that decide availability:
   again to resume. Turning the tool off (or *Esc*) keeps a frozen spectrum as a
   *SPEC* product in Session Data; a curve still following the cursor is
   discarded. On a preview the spectrum is read from the full-resolution cube.
-- *Pick Spectrum on Plane Click* (also *Pick spectrum on cutting plane* in
-  *INTERACTION*): click the 3-D rendering to get the spectrum at the voxel
+- *Pick Spectrum on Plane Click* (also in *Inspector ▸ Analysis*): click the 3-D rendering to get the spectrum at the voxel
   hit. Which voxel follows the blend: MIP the brightest on the ray, MinIP the
   faintest, Composite the first voxel above the threshold, the isosurface its
   surface, the cutting plane the voxel under the click. A sphere marks the hit
@@ -463,9 +468,14 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   followed, including *Shift+R* and the *Camera* presets. The chips next to the
   button choose which facets are linked. See
   [Figures, movies and linked views](publication-output.md).
-- *Add Field…* (Inspector, *Fields*; simulation volumes with other variables):
+- *Add Field…* (left dock, *FIELDS*; simulation volumes with other variables):
   puts a second or third variable of the same run in this window's slice and 3-D
-  box, instead of a second window. Each added field's opacity can ramp with its
+  box, instead of a second window. *FIELDS* lists every field of the view on one
+  line (shown, name, colour map), the slice layout (*Layered*, *Additive*,
+  *Split*, *Mirrored*) stays at its top, and under the list are the settings of
+  one field: the one selected in the list or on its row in Session Data (the
+  *FIELD* row), else the one just added. Removing that row removes the field from
+  the view and frees what it held. Each added field's opacity can ramp with its
   value (*Opacity by value*: shape, *Rev.*), in the slice and in the box alike. See
   [Several variables in one view](pluto-output.md#several-variables-in-one-view).
 - *Link Views* also reaches image windows that have it on: the slice and the
@@ -533,7 +543,7 @@ only scale what is displayed; the file on disk is never changed.
   diagram follow it. The menu offers only the units of what the axis
   measures; an axis that is neither a velocity nor a frequency has no *Unit*
   entry. Choosing another quantity goes back to that quantity's own unit.
-- *Show as* in the Inspector (also *View ▸ Units*): for a Jy-family `BUNIT`
+- *Show as* in the left dock's UNITS section (also *View ▸ Units*): for a Jy-family `BUNIT`
   (`Jy/beam`, `mJy/beam`, `Jy/pixel`) Jy, mJy or µJy with what stands next to
   the Jy kept, so `Jy/beam` is shown as `mJy/beam`; for kelvin, K or mK. The
   colour bar, the cursor readout, the statistics, the region sums and fluxes,

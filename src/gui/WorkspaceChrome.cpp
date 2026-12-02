@@ -12,6 +12,8 @@
 #include "app/BackendClient.h"
 #include "app/RecentDatasetsManager.h"
 #include "app/ThemeManager.h"
+#include "theme/DockRowLayout.h"
+#include "theme/DockWidgets.h"
 #include "theme/VisivoTheme.h"
 
 #include <QAction>
@@ -32,6 +34,7 @@
 #include <QHBoxLayout>
 #include <QShortcut>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QToolBar>
@@ -378,21 +381,12 @@ void WorkspaceChrome::installSessionDock(const QString &datasetKey,
     // addSessionLayers()). NOTE: no "LAYERS" header here — the flat controls the
     // window installs bring their own section headers (DISPLAY — 3D, LAYERS, …),
     // so a header here would read as the parent of the rendering controls.
-    auto *layersScroll = new QScrollArea(container);
-    layersScroll->setWidgetResizable(true);
-    layersScroll->setFrameShape(QFrame::NoFrame);
-    // A horizontal bar WHEN NEEDED, not never. The column is a fixed 272 px and
-    // the content cannot always shrink to it — a combo box is as wide as its
-    // longest entry — so "always off" did not mean "it fits", it meant the right
-    // edge of the controls was cut off with nothing to say so. Everything the
-    // window puts here is reachable now, whatever its natural width.
-    layersScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    auto *layersInner = new QWidget(layersScroll);
-    m_sessionLayersLayout = new QVBoxLayout(layersInner);
-    m_sessionLayersLayout->setContentsMargins(0, 0, 0, 0);
-    m_sessionLayersLayout->setSpacing(0);
-    m_sessionLayersLayout->addStretch(1);
-    layersScroll->setWidget(layersInner);
+    // No horizontal bar, and the content is made to fit the column: the dock
+    // is a fixed 272 px, and a bar here meant a row had been left wider than
+    // its column (the Clip field, "Show as" and the Time value were cut off
+    // behind it). The rows shrink to the column (makeKeyValueRow), long text
+    // wraps or elides, and the same host fits the Inspector's pages.
+    QScrollArea *layersScroll = visivo::dock::makeDockColumn(container, &m_sessionLayersLayout);
     vbox->addWidget(layersScroll, 2);
 
     // Two-state: page 0 the content, page 1 a 36 px rail (§4.1.2). Collapsing
@@ -440,59 +434,9 @@ void WorkspaceChrome::addSessionLayers(QWidget *w)
 
 void WorkspaceChrome::fitControlsToColumn(QWidget *w)
 {
-    // Let the controls fit the column, which is a fixed 272 px.
-    //
-    // What overflows is not the layout, it is the MINIMUM width of individual
-    // fields: a QComboBox asks for its longest entry ("MIP (Max Intensity)",
-    // "Supergalactic (SGL, SGB)"), and a QDoubleSpinBox with 12 decimals asks
-    // for "0.383494066596" plus its buttons. Add a label and the card's margins
-    // and the page cannot be drawn in the column however the layout is written,
-    // so its right-hand edge was clipped. Each of these is allowed to shrink and
-    // elide instead; the full value stays readable by clicking into the field,
-    // and a combo's entries are all in its popup.
-    // EXPANDING with a small minimum, not Ignored: a field has to be able to
-    // shrink to fit the column, and then take every pixel the column leaves it.
-    // Ignored does the first and not the second — the fields collapsed to their
-    // minimum and the entries read "Ellipsoic", "Comput", "Planck1" with most
-    // of the column empty beside them.
-    const auto relax = [](QWidget *widget, int minimumWidth) {
-        // A width the caller FIXED is a decision, not an accident: minimum ==
-        // maximum is what setFixedWidth() leaves behind, and overwriting it
-        // would silently undo it.
-        if (widget->minimumWidth() == widget->maximumWidth())
-            return;
-        widget->setMinimumWidth(minimumWidth);
-        widget->setSizePolicy(QSizePolicy::Expanding, widget->sizePolicy().verticalPolicy());
-    };
-    for (QComboBox *combo : w->findChildren<QComboBox *>()) {
-        // The minimum is what the combo may shrink TO, not what it will show:
-        // four characters plus the arrow, so a long entry no longer sets the
-        // width of the whole page. A combo whose short choices must always be
-        // read in full says so with the "visivoKeepContentsLength" property and
-        // keeps the length it asked for.
-        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        if (!combo->property("visivoKeepContentsLength").toBool())
-            combo->setMinimumContentsLength(4);
-        relax(combo, 70);
-    }
-    for (QAbstractSpinBox *spin : w->findChildren<QAbstractSpinBox *>())
-        relax(spin, 70);
-    for (QLineEdit *edit : w->findChildren<QLineEdit *>()) {
-        // Not the editor INSIDE a spin box or an editable combo: that one is
-        // sized by its owner, which has already been given a minimum here, and
-        // forcing the same 70 px on the inner editor leaves no room for the
-        // frame and the buttons around it.
-        if (qobject_cast<QAbstractSpinBox *>(edit->parentWidget())
-            || qobject_cast<QComboBox *>(edit->parentWidget()))
-            continue;
-        relax(edit, 70);
-    }
-    // And let the forms GIVE them that width. QFormLayout's default on macOS is
-    // FieldsStayAtSizeHint: the field column stays at the size hint whatever
-    // room there is, so relaxing the minimum alone left the controls at their
-    // minimum — a 100 px combo reading "Comput" beside 150 px of empty column.
-    for (QFormLayout *form : w->findChildren<QFormLayout *>())
-        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    // The one implementation is in theme/DockWidgets.cpp, so the rows that
+    // makeKeyValueRow() builds are fitted by the same code as a whole page is.
+    visivo::dock::fitControlsToColumn(w);
 }
 
 AssistantPanel *WorkspaceChrome::installCopilot(const QString &url, const QString &token,

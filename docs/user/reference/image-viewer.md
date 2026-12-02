@@ -13,10 +13,13 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
 
 ## Window layout
 
-- Left column: *LAYER SETTINGS* (*Color map* with its *Edit*, layer opacity),
-  the *Layers* list with *＋ Add layer…*, and the overlays list.
-- Inspector (*View ▸ Inspector Panel*): *Properties* (dataset, path, pixel
-  values, `BUNIT`, extent), *Analysis* (every tool, grouped as in the Tools
+- Left column: collapsible sections, as in the cube window. *LAYER SETTINGS*
+  (the layer these controls edit, *Colour map* with its *Edit*, *Opacity*),
+  *LAYERS* (the list, *＋ Add layer…*, *Additive Blend*) and *OVERLAYS*.
+  Every row has its label on the left and its control in one column.
+- Inspector (*View ▸ Inspector Panel*): *Properties* (the dataset and its type,
+  then the collapsible sections *DATASET* with the path, session, backend, unit
+  and beam, *LAYER* and *WCS* with the axes), *Analysis* (every tool, grouped as in the Tools
   menu), *Parameters* (the settings of the tool in use, shown when you start
   it) and, on a backend dataset, *Copilot*.
 - Mode strip under the toolbar: *Pan*, *Probe*, *Region*, *Ruler*,
@@ -89,8 +92,9 @@ the WCS the edited header describes.
 When the header has `BMAJ` and `BMIN` (and optionally `BPA`), the beam is drawn
 as an ellipse in the bottom-left corner.
 
-The axes table of *Inspector ▸ Properties* (*INFO / STATS*) lists each axis as its `CTYPE` and
-`CUNIT`. A window shows one plane, so every axis beyond the two sky axes is
+The axes rows of *Inspector ▸ Properties* (*Axis 1* to *Axis 3*, in the *WCS*
+section after *Status*, in the same label-and-value rows as the cube window)
+list each axis as its `CTYPE`, its `CUNIT` and its step. A window shows one plane, so every axis beyond the two sky axes is
 marked *collapsed*, for example *VRAD (m s-1, collapsed)*: it is a coordinate of
 the plane, not the unit of the values (that is *Unit*, below).
 

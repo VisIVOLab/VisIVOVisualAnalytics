@@ -102,13 +102,16 @@ void vtkWindowCube::detectAmrCube()
     }));
 }
 
-void vtkWindowCube::addAmrInspectorRows(InspectorPanel *panel)
+void vtkWindowCube::addAmrDisplaySection(QVBoxLayout *rootLay)
 {
-    if (!panel || !m_simulationVolume)
+    if (!rootLay || !m_simulationVolume)
         return;
     // Built hidden and shown once the header says this is an AMR cube: it is
-    // read after the Inspector is up.
-    m_amrCaption = panel->addPropertyCaption(u"AMR MESH"_s);
+    // read after the dock is up.
+    auto *section = new visivo::dock::CollapsibleSection(u"AMR MESH"_s, true, false,
+                                                         rootLay->parentWidget());
+    rootLay->addWidget(section);
+    m_amrSection = section;
     auto *host = new QWidget();
     auto *layout = new QVBoxLayout(host);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -120,7 +123,7 @@ void vtkWindowCube::addAmrInspectorRows(InspectorPanel *panel)
     m_amrBlocksCheck->setToolTip(
             u"Outline the cells of the mesh that this slice cuts, coloured by refinement level "
             u"(blue the coarsest, red the finest). It follows the slice."_s);
-    // An Inspector rebuilt while the blocks are shown keeps the box ticked.
+    // A dock rebuilt while the blocks are shown keeps the box ticked.
     m_amrBlocksCheck->setChecked(m_amrBlocksOn);
     QObject::connect(m_amrBlocksCheck, &QCheckBox::toggled, this,
                      &vtkWindowCube::setAmrBlocksShown);
@@ -132,10 +135,9 @@ void vtkWindowCube::addAmrInspectorRows(InspectorPanel *panel)
     QObject::connect(refine, &QPushButton::clicked, this, &vtkWindowCube::refineAmrBox);
     layout->addWidget(refine);
     m_amrHost = host;
-    panel->addPropertiesSection(host);
-    host->hide();
-    m_amrCaption->hide();
-    if (m_amr)   // the Inspector was rebuilt after the header was read
+    section->contentLayout()->addWidget(host);
+    section->hide();
+    if (m_amr)   // the dock was rebuilt after the header was read
         this->showAmrTools();
 }
 
@@ -145,8 +147,8 @@ void vtkWindowCube::showAmrTools()
         return;
     if (m_amrHost)
         m_amrHost->show();
-    if (m_amrCaption)
-        m_amrCaption->show();
+    if (m_amrSection)
+        m_amrSection->show();
     if (m_amrStatus)
         m_amrStatus->setText(u"%1 at level %2 of %3, from %4."_s
                                      .arg(m_amr->field)

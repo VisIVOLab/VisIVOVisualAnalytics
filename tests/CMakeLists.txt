@@ -146,6 +146,10 @@ add_executable(VisIVOTests
     test_tool_result_record.cpp
     TestCubeToolGate.h
     test_cube_tool_gate.cpp
+    TestCatalogueToolGate.h
+    test_catalogue_tool_gate.cpp
+    TestFieldSelection.h
+    test_field_selection.cpp
     TestSimulationVolume.h
     TestDisplayFixes.h
     test_display_fixes.cpp
@@ -229,6 +233,8 @@ add_executable(VisIVOTests
     test_vbt_byte_order.cpp
     TestCubeStatRows.h
     test_cube_stat_rows.cpp
+    TestDockRowLayout.h
+    test_dock_row_layout.cpp
     TestRecentReopen.h
     test_recent_reopen.cpp
     TestThresholdShare.h
@@ -549,6 +555,32 @@ if (TARGET Qt6::Widgets)
         target_link_libraries(VisIVOPaneToolbarTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
         add_test(NAME VisIVOPaneToolbar COMMAND VisIVOPaneToolbarTest)
         set_tests_properties(VisIVOPaneToolbar PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+        # The docks' fit (issue #684): the left dock's states and the image
+        # Inspector, built from the shared dock builders, must fit their column,
+        # elide nothing and share one value column.
+        add_executable(VisIVODockFitTest
+            test_dock_fit.cpp
+            # The bundled Lato: row labels are measured with the app's font.
+            ${VISIVO_ROOT}/resources/fonts.qrc
+            ${VISIVO_ROOT}/src/gui/PhysicalUnitsControl.cpp
+            ${VISIVO_ROOT}/src/gui/theme/DockWidgets.cpp
+            ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVODockFitTest PROPERTIES AUTOMOC ON AUTORCC ON)
+        target_include_directories(VisIVODockFitTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+            ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        target_link_libraries(VisIVODockFitTest PRIVATE
+            visivo_test_support Qt::Widgets Qt::Svg Qt::Concurrent Qt::Test)
+        add_test(NAME VisIVODockFit COMMAND VisIVODockFitTest)
+        set_tests_properties(VisIVODockFit PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
         # The analysis tools' parameter blocks of the right Inspector (#685), laid out

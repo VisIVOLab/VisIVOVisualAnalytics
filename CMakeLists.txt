@@ -434,6 +434,7 @@ set(PROJECT_SOURCES
         src/gui/CommandPalette.h
         src/gui/WorkspaceChrome.cpp
         src/gui/WorkspaceChrome.h
+        src/gui/ProductBadge.h
         src/gui/SessionDataTree.cpp
         src/gui/SessionDataTree.h
         src/gui/PaneGrid.cpp
@@ -516,6 +517,9 @@ set(PROJECT_SOURCES
         src/gui/SkavaSearchPanel.h
         src/gui/RemoteRenderWidget.cpp
         src/gui/RemoteRenderWidget.h
+        src/gui/theme/DockRowLayout.h
+        src/gui/theme/DockWidgets.cpp
+        src/gui/theme/DockWidgets.h
         src/gui/theme/VisivoTheme.cpp
         src/gui/theme/VisivoTheme.h
         src/gui/theme/SegmentedToggle.cpp
@@ -742,6 +746,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCatalogue3D_Interaction.cpp
         src/gui/vtkWindowCatalogue3D_Compare.cpp
         src/gui/vtkWindowCatalogue3D_Smooth.cpp
+        src/gui/vtkWindowCatalogue3D_Tools.cpp
         src/gui/vtkWindowCatalogue3D_Crop.cpp
         src/gui/vtkWindowCatalogue3D_Panes.cpp
         src/gui/vtkWindowCatalogue3D_Samp.cpp

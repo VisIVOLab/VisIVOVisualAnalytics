@@ -304,6 +304,12 @@ QPixmap renderThemeIcon(const QString &resourcePath, int size,
 
 // ── Global theme application ──────────────────────────────────────────────────
 
+// The compact field of the docks (issue #684): a combo box, line edit or spin box
+// in either dock is tagged `dockField` by WorkspaceChrome::fitControlsToColumn()
+// and this rule gives it the same padding and font whichever dock it is in. It
+// is appended to the dark and the light sheets, so it follows the theme.
+QString dockFieldStyleSheet();
+
 // Dark theme (VisIVO navy — canonical baseline).
 QString darkStyleSheet();
 void applyDarkTo(QApplication *app);
