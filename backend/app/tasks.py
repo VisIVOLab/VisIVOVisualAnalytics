@@ -90,7 +90,7 @@ _EARLY_CANCELS_KEEP = 256
 class TaskRegistry:
     def __init__(self, ttl_seconds: int = _TASK_TTL_SECONDS) -> None:
         self._tasks: dict[str, TaskRecord] = {}
-        self._early_cancels: dict[str, tuple[str | None, float]] = {}
+        self._early_cancels: dict[tuple[str, str | None], float] = {}
         self._history: deque[OperationRecord] = deque(maxlen=_HISTORY_LENGTH)
         self._lock = threading.Lock()
         self._ttl_seconds = max(1, int(ttl_seconds))
@@ -218,10 +218,10 @@ class TaskRegistry:
             # A Cancel that reached the backend before the request that makes this
             # task (the two travel apart): the task starts cancelled.
             now = time.monotonic()
-            for early in [k for k, (_, until) in self._early_cancels.items() if until < now]:
+            for early in [k for k, until in self._early_cancels.items() if until < now]:
                 del self._early_cancels[early]
-            early = self._early_cancels.pop(task_id, None)
-            if early is not None and early[0] == owner_token:
+            # Keyed by owner too: another token's DELETE neither replaces nor uses it.
+            if self._early_cancels.pop((task_id, owner_token), None) is not None:
                 record.status = "cancelled"
                 record.error = "Cancelled by client."
             self._tasks[task_id] = record
@@ -233,7 +233,7 @@ class TaskRegistry:
         with self._lock:
             if len(self._early_cancels) >= _EARLY_CANCELS_KEEP:
                 self._early_cancels.pop(next(iter(self._early_cancels)))
-            self._early_cancels[task_id] = (owner_token, time.monotonic() + _EARLY_CANCEL_S)
+            self._early_cancels[(task_id, owner_token)] = time.monotonic() + _EARLY_CANCEL_S
 
     def update_if_running(self, task_id: str, **changes: Any) -> bool:
         """:meth:`update`, only while the task is still pending or running: a task

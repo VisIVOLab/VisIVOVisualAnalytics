@@ -647,11 +647,12 @@ void TestBackendTaskFollow::aColdRemoteFileSystemGetsALongerTimeoutAndOneRetry()
                               { u"sort"_s, QJsonObject{ { u"field"_s, u"mass"_s } } } };
     const QJsonObject filtered{ { u"filters"_s, QJsonArray{ QJsonObject{ { u"op"_s, u"gt"_s } } } } };
     const QJsonObject later{ { u"offset"_s, 5000 } };
+    const QJsonObject evenSampled{ { u"even_sample"_s, true }, { u"phase"_s, 3 } };
     QCOMPARE(BackendClient::timeoutRetriesFor(u"/v1/catalogue/query"_s, true,
                                               QJsonObject{ { u"offset"_s, 0 },
                                                            { u"filters"_s, QJsonArray() } }),
              1);
-    for (const QJsonObject &body : { sorted, filtered, later })
+    for (const QJsonObject &body : { sorted, filtered, later, evenSampled })
         QCOMPARE(BackendClient::timeoutRetriesFor(u"/v1/catalogue/query"_s, true, body), 0);
     // Never a computation: asking again would start it again.
     QCOMPARE(BackendClient::timeoutRetriesFor(u"/v1/cube/moment"_s, true), 0);

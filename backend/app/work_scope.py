@@ -120,9 +120,13 @@ async def in_thread(work: Callable[[], T]) -> T:
         if scope is not None:
             TASKS.update(scope.task_id, status="cancelled", error="Cancelled by client.")
         # The thread ends at its next checkpoint (or when its work does); what it
-        # raises or returns has no reader.
-        with contextlib.suppress(Exception, asyncio.CancelledError):
-            await job
+        # raises or returns has no reader. A second cancellation of the request
+        # must not end the wait: the lock stays until the thread is done.
+        while not job.done():
+            with contextlib.suppress(Exception, asyncio.CancelledError):
+                await asyncio.shield(job)
+        if not job.cancelled():
+            job.exception()   # retrieved: nobody is left to read it
         raise
 
 

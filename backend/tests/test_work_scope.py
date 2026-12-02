@@ -193,6 +193,8 @@ def test_a_cancelled_request_keeps_its_lock_until_the_thread_has_stopped():
             await asyncio.sleep(0.001)
         task.cancel()
         await asyncio.sleep(0.05)          # the cancellation has had its time to arrive
+        task.cancel()                      # a second one does not end the wait either
+        await asyncio.sleep(0.05)
         lock_free_while_running.append(not lock.locked())
         release.set()                      # the thread stops
         with pytest.raises(asyncio.CancelledError):
@@ -217,7 +219,13 @@ def test_a_cancel_that_arrived_before_the_request_leaves_the_task_cancelled():
             work_scope.check()
     assert TASKS.peek(ID).status == "cancelled"
     _forget()
-    # Another client's early cancel does not touch this one's task.
+    # Another client's early cancel does not touch this one's task, nor replace its own.
+    TASKS.remember_cancel(ID, "tok")
+    TASKS.remember_cancel(ID, "other")
+    with pytest.raises(ComputationAborted):
+        with work_scope.tracked("particle_light", "tok", ID):
+            work_scope.check()
+    _forget()
     TASKS.remember_cancel(ID, "other")
     with work_scope.tracked("particle_light", "tok", ID):
         work_scope.check()

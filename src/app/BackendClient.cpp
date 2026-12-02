@@ -4072,7 +4072,8 @@ int BackendClient::timeoutRetriesFor(const QString &path, bool remote, const QJs
         const bool plainFirstPage = body.value(QStringLiteral("offset")).toInt(0) == 0
                 && body.value(QStringLiteral("filters")).toArray().isEmpty()
                 && !body.contains(QStringLiteral("sort"))
-                && !body.value(QStringLiteral("random_sample")).toBool(false);
+                && !body.value(QStringLiteral("random_sample")).toBool(false)
+                && !body.value(QStringLiteral("even_sample")).toBool(false);
         return plainFirstPage ? 1 : 0;
     }
     return path.endsWith(QStringLiteral("/files/list"))
