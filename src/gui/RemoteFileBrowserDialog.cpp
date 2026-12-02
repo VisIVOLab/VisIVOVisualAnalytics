@@ -34,6 +34,7 @@ constexpr int TypeRole = Qt::UserRole + 2;
 constexpr int SizeRole = Qt::UserRole + 3;
 constexpr int ModifiedRole = Qt::UserRole + 4;
 constexpr int IsFitsRole = Qt::UserRole + 5;
+constexpr int DatasetRole = Qt::UserRole + 6;   // "casa" / "miriad": a directory that is one image
 QString g_lastVisitedRemoteDirectory;
 
 class RemoteFileTreeItem : public QTreeWidgetItem
@@ -231,6 +232,7 @@ RemoteFileBrowserDialog::RemoteFileBrowserDialog(const QString &backendUrl,
                          entry.size = current->data(0, SizeRole).toLongLong();
                          entry.modifiedTime = current->data(0, ModifiedRole).toString();
                          entry.isFits = current->data(0, IsFitsRole).toBool();
+                         entry.dataset = current->data(0, DatasetRole).toString();
                          this->updateDetails(&entry);
                      });
     // A Ctrl/Shift pick changes the selection without moving the current row.
@@ -246,7 +248,9 @@ RemoteFileBrowserDialog::RemoteFileBrowserDialog(const QString &backendUrl,
 
                          const QString itemType = item->data(0, TypeRole).toString();
                          const QString itemPath = item->data(0, PathRole).toString();
-                         if (itemType == u"directory"_s) {
+                         // A CASA image or MIRIAD dataset is a directory that is one
+                         // image: opened, not walked into (#495).
+                         if (itemType == u"directory"_s && !this->isSelectable(item)) {
                              this->loadPath(itemPath);
                              return;
                          }
@@ -375,7 +379,12 @@ void RemoteFileBrowserDialog::populateEntries()
         item->setData(0, SizeRole, entry.size);
         item->setData(0, ModifiedRole, entry.modifiedTime);
         item->setData(0, IsFitsRole, entry.isFits);
-        item->setIcon(0, entry.type == u"directory"_s ? folderIcon : (entry.isFits ? fitsIcon : fileIcon));
+        item->setData(0, DatasetRole, entry.dataset);
+        if (!entry.dataset.isEmpty())
+            BackendClient::rememberDatasetDirectory(entry.path);
+        item->setIcon(0, !entry.dataset.isEmpty() ? fitsIcon
+                         : entry.type == u"directory"_s ? folderIcon
+                                                         : (entry.isFits ? fitsIcon : fileIcon));
     }
 
     this->entriesTree->sortItems(this->sortCombo->currentIndex(), Qt::AscendingOrder);
@@ -469,9 +478,11 @@ void RemoteFileBrowserDialog::updateDetails(const BackendFileEntry *entry)
 
     this->nameValue->setText(entry->name);
     this->pathValue->setText(entry->path);
-    this->typeValue->setText(entry->type == u"directory"_s ? u"Directory"_s
-                                                            : (entry->isFits ? u"FITS file"_s
-                                                                             : u"File"_s));
+    this->typeValue->setText(!entry->dataset.isEmpty()
+                                     ? (entry->dataset == u"casa"_s ? u"CASA image (directory)"_s
+                                                                    : u"MIRIAD image (directory)"_s)
+                                     : entry->type == u"directory"_s ? u"Directory"_s
+                                     : (entry->isFits ? u"FITS file"_s : u"File"_s));
     this->sizeValue->setText(entry->type == u"directory"_s ? u"_"_s : this->humanReadableSize(entry->size));
     this->modifiedValue->setText(entry->modifiedTime);
 
@@ -481,7 +492,16 @@ void RemoteFileBrowserDialog::updateDetails(const BackendFileEntry *entry)
 
 bool RemoteFileBrowserDialog::isSelectable(const QTreeWidgetItem *item) const
 {
-    if (!item || item->data(0, TypeRole).toString() != u"file"_s)
+    if (!item)
+        return false;
+    // A CASA image or MIRIAD dataset: a directory the backend opens as one image,
+    // pickable under the groups that list it (the others walk into it as a folder).
+    if (const QString dataset = item->data(0, DatasetRole).toString(); !dataset.isEmpty()) {
+        return item->data(0, TypeRole).toString() == u"directory"_s
+                && visivo::fileTypeMatchesEntry(item->text(0), false, this->currentFileType(),
+                                                dataset);
+    }
+    if (item->data(0, TypeRole).toString() != u"file"_s)
         return false;
     // Whatever file is listed can be picked. Enabling Open for only some of
     // the files on show meant a catalogue, a .speck or a VisIVO Binary Table
