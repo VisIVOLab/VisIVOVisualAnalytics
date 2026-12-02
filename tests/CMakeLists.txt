@@ -52,6 +52,7 @@ add_library(visivo_test_support STATIC
     ${VISIVO_ROOT}/src/app/BackendClient_Products.cpp
     ${VISIVO_ROOT}/src/thirdparty/qrcodegen/qrcodegen.cpp
     ${VISIVO_ROOT}/src/app/BackendUrl.cpp
+    ${VISIVO_ROOT}/src/auth/OidcPkce.cpp
     ${VISIVO_ROOT}/src/app/LaunchOptions.cpp
     ${VISIVO_ROOT}/src/app/RecentDatasetsManager.cpp
     ${VISIVO_ROOT}/src/app/ClusterProfile.cpp
@@ -256,6 +257,8 @@ add_executable(VisIVOTests
     test_backend_url_locality.cpp
     TestSkavaClient.h
     test_skava_client.cpp
+    TestOidcPkce.h
+    test_oidc_pkce.cpp
     TestPvPathGeometry.h
     TestPvDisplay.h
     test_pv_display.cpp
