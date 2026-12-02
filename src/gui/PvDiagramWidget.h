@@ -176,6 +176,11 @@ private:
     /// button that opens the rest in a popup. Each part gets exactly the height its
     /// text needs, so a short pane never squeezes a line and the diagram keeps its size.
     void updateChrome();
+    /// Give the x axis as many ticks as its labels fit in at the plot's current width
+    /// (the ticker's own count is fixed, and four-digit offsets ran together in a small
+    /// pane). Called after every layout of the plot; when the count changes it lays the
+    /// plot out again at once, so whatever is drawn next (window or file) has the right ticks.
+    void fitXTickCount();
     void showHeaderPopup();
     void showFooterPopup();
     /// Put m_scale on the colour map and its bar: data range, gradient, ticker.
