@@ -62,6 +62,7 @@
 #include "PvPathGeometry.h"
 #include "RegionListExport.h"
 #include "PvDiagramWidget.h"
+#include "LutHistogram.h"
 #include "RemoteLevels.h"
 #include "ThresholdShare.h"
 #include "ColourBarTicks.h"
@@ -2409,6 +2410,8 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                             [this]() {
                                 this->pvDiagramWidget = nullptr;
                                 this->m_pvProductId.clear();
+                                // Its contours went with it.
+                                this->refreshContourTargets();
                                 // Window closed → remove the path overlay from
                                 // both the slice and moment 2D views.
                                 this->clearPv();
@@ -2540,6 +2543,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                                                  this->m_pvSmooth ? u"PV Diagram (curve)"_s
                                                                   : u"PV Diagram (polyline)"_s,
                                                  pvInfo);
+                this->syncPvDisplayControls();
                 this->clearPersistentStatusMessage();
                 refreshPaneChrome();
             },
@@ -4874,11 +4878,17 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
 {
     // A simulation volume in physical units shows the unit its factor is in
     // (issue #524); the header's own is kept for code units.
+    const bool unitChanged = unit != m_codeBunit;
     m_codeBunit = unit;
     m_brightnessUnit = visivo::units::columnUnitLabel(
             m_physicalUnits, visivo::units::valueColumn(), m_simulationVolume && m_showPhysical,
             unit);
+    // A radio cube shown in another brightness unit (issue #582) says so.
+    if (!m_simulationVolume && !m_brightnessChoice.isEmpty())
+        m_brightnessUnit = m_brightnessChoice;
     m_intensityUnitNote = note;
+    if (unitChanged)
+        this->requestBrightnessOffers();
     this->refreshUnitAndBeamRows();
 }
 
@@ -5389,6 +5399,7 @@ void vtkWindowCube::exportSubCubeAsFits()
         const QString token     = this->remoteBackendToken;
         const QString sessionId = this->remoteSessionId;
         const QString datasetId = this->remoteDatasetId;
+        const QString displayUnit = this->brightnessDisplayUnit();   // written as shown (#582)
 
         this->statusBar()->showMessage(u"Exporting sub-cube to workspace…"_s, 0);
         dlg->setBusy(true);
@@ -5438,11 +5449,11 @@ void vtkWindowCube::exportSubCubeAsFits()
                                                       u"Export Sub-Cube"_s, msg);
                          });
         watcher->setFuture(QtConcurrent::run(
-                [url, token, sessionId, datasetId, b, basename]() {
+                [url, token, sessionId, datasetId, b, basename, displayUnit]() {
                     BackendClient c(url, token);
                     c.setSessionId(sessionId);
                     return c.saveCubeSubregion(datasetId, b[0], b[1], b[2], b[3], b[4], b[5],
-                                               basename);
+                                               basename, displayUnit);
                 }));
     });
     dlg->show();
@@ -5704,6 +5715,7 @@ void vtkWindowCube::exportCurrentChannelAs2dFits()
     const QString token     = this->remoteBackendToken;
     const QString sessionId = this->remoteSessionId;
     const QString datasetId = this->remoteDatasetId;
+    const QString displayUnit = this->brightnessDisplayUnit();   // written as shown (#582)
 
     this->statusBar()->showMessage(
             QStringLiteral("Exporting channel %1 to workspace…").arg(channel + 1), 0);
@@ -5744,10 +5756,12 @@ void vtkWindowCube::exportCurrentChannelAs2dFits()
                          QMessageBox::information(self, u"Export Channel"_s, msg);
                      });
     watcher->setFuture(QtConcurrent::run(
-            [url, token, sessionId, datasetId, channel, basename, axisName, physical]() {
+            [url, token, sessionId, datasetId, channel, basename, axisName, physical,
+             displayUnit]() {
                 BackendClient c(url, token);
                 c.setSessionId(sessionId);
-                return c.saveCubeChannelAs2dFits(datasetId, channel, basename, axisName, physical);
+                return c.saveCubeChannelAs2dFits(datasetId, channel, basename, axisName, physical,
+                                                 displayUnit);
             }));
 }
 
@@ -8465,12 +8479,68 @@ void vtkWindowCube::bindVolumeLutEditor(LUTCustomizerWidget *editor)
         this->volumeColorTransferFunction->SetObjectName(name);
     }
     // Always reinitialise with the current cube data and member LUT.
+    if (!this->volumeHasLocalData()) {
+        this->initVolumeEditorFromBackend(editor);
+        return;
+    }
     auto *cubeImage =
             vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
     if (cubeImage && cubeImage->GetNumberOfPoints() > 0) {
         editor->init(cubeImage, this->lutVolume, this->m_volumeScaleMode,
                      this->m_volumeScaleGamma);
     }
+}
+
+bool vtkWindowCube::volumeHasLocalData() const
+{
+    // The placeholder of a view drawn only on the backend holds one voxel.
+    auto *image = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
+    return image && image->GetNumberOfPoints() > 1;
+}
+
+void vtkWindowCube::initVolumeEditorFromBackend(LUTCustomizerWidget *editor)
+{
+    // No voxels to count: the distribution the backend sampled from the whole
+    // cube (the statistics the Inspector shows), or a line saying it is coming.
+    // Asking is once per window, so this is the first request when the panel is
+    // opened before the Inspector's page was built.
+    this->fetchCubeStatsAsync();
+    const bool answered = this->m_fullCubeStats && this->m_fullCubeStats->valid;
+    const std::vector<double> none;
+    const std::vector<double> &counts = answered ? this->m_fullCubeStats->histogramCounts : none;
+    std::optional<std::pair<double, double>> levels;
+    if (this->m_remoteRangeKnown && this->m_remoteDataMax > this->m_remoteDataMin)
+        levels = std::make_pair(this->m_remoteDataMin, this->m_remoteDataMax);
+    const visivo::LutHistogram histogram = visivo::backendVolumeHistogram(
+            answered, this->m_cubeStatsFailed,
+            answered ? this->m_fullCubeStats->histogramMin : 0.0,
+            answered ? this->m_fullCubeStats->histogramMax : 0.0, counts,
+            answered ? this->m_fullCubeStats->histogramPositiveP1 : 0.0, levels);
+    if (this->m_backendNewsShown && editor->showsBackendHistogram()) {
+        // The counts or the range arrived under an open editor: its Min, Max,
+        // scale and map may be half-typed and are not rewritten.
+        editor->setHistogram(histogram, this->m_volumeScaleMode, this->m_volumeScaleGamma);
+        return;
+    }
+    editor->init(histogram, this->lutVolume, this->m_volumeScaleMode, this->m_volumeScaleGamma);
+}
+
+void vtkWindowCube::refreshVolumeEditorsForBackend(bool rebuildColours)
+{
+    // Once the cube is here, the editors count its voxels (applyCubeOpenResult
+    // rebinds them): nothing to add.
+    if (this->volumeHasLocalData())
+        return;
+    const QScopedValueRollback<bool> news(this->m_backendNewsShown, true);
+    if (rebuildColours && !this->m_volumeLutUserRange && !this->m_activeColorMapName.isEmpty()) {
+        // The colours over the range the backend reported; the colour bar's
+        // refresh rebinds the panel.
+        this->applyVolumeLutToPipeline(this->m_activeColorMapName);
+    } else {
+        this->bindLutPanel(/*force=*/true, LutPanelTarget::Volume);
+    }
+    if (this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
+        this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
 }
 
 QString vtkWindowCube::scopedProductId(const QString &stem) const
@@ -9203,6 +9273,7 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         m_pvScaleRow->setFixedHeight(28);
         m_pvScaleRow->hide();
         v->addWidget(m_pvScaleRow);
+        buildPvDisplayControls(page, v);
         QObject::connect(m_pvScaleSeg, &SegmentedToggle::currentIndexChanged, this,
                          [this](int i) {
                              if (m_applyingPaneDisplay || !this->pvDiagramWidget)
@@ -10706,11 +10777,12 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
             m_pvScaleSeg->setCurrentIndex(visivo::scaleSegment(this->pvDiagramWidget->scale()));
         }
     }
+    syncPvDisplayControls();
     if (m_displayNoControls && !is3d && !isPane) {
         m_displayNoControls->setText(
                 activeIsPv
                 ? u"The PV diagram's width, curve and exports are in the diagram itself; "
-                  u"its colour bar follows the scale above."_s
+                  u"its colour bar follows the scale and colour map above."_s
                 : kind == ViewId::Product
                         ? u"A spectrum has no colour map: its tools (compare, fit, line list, "
                           u"export) are in Inspector › Analysis."_s
@@ -12971,6 +13043,10 @@ void vtkWindowCube::mountView(int slot)
         // map and no slice and un-arm a tool for good.
         QTimer::singleShot(0, this, [this]() { this->applyMomentToolGate(); });
     }
+    // The PV diagram on screen is a source of contours (its mount is not a map's,
+    // so it asks for the tools to be gated again on its own).
+    if (!pv && w == this->pvDiagramWidget.data())
+        QTimer::singleShot(0, this, [this]() { this->applyMomentToolGate(); });
     // The contours of a map follow it: a pane given to another view or map must
     // not keep drawing the lines of the one it had.
     this->syncProductContours();
@@ -13650,6 +13726,7 @@ void vtkWindowCube::setupInspector()
                 this->setBeamInfo(majorDeg, minorDeg, paDeg);
             });
     this->refreshUnitAndBeamRows();
+    this->addBrightnessInspectorRows(panel);
     this->addSeriesInspectorRows(panel);   // the run's outputs as a timeline (#586)
     this->addSimulationInspectorRows(panel);
     this->addAmrInspectorRows(panel);
@@ -14150,10 +14227,14 @@ void vtkWindowCube::fetchCubeStatsAsync()
                              // cannot fill read "-" with the reason.
                              m_cubeStatsFailed = true;
                              this->refreshCubeStatRows();
+                             this->refreshVolumeEditorsForBackend(/*rebuildColours=*/false);
                              return;
                          }
                          m_fullCubeStats = s;
                          this->refreshCubeStatRows();
+                         // The volume editor of a view drawn only on the backend plots
+                         // these counts: it was waiting for them.
+                         this->refreshVolumeEditorsForBackend(/*rebuildColours=*/false);
                      });
     watcher->setFuture(QtConcurrent::run([url, token, session, datasetId]() {
         BackendClient c(url, token);
@@ -15163,7 +15244,7 @@ void vtkWindowCube::applyMomentToolGate()
     static const QString reasonNoSelectedRegion =
             u"select a region first (click it on the 2D Slice)"_s;
     static const QString reasonNoContourView =
-            u"contours of the 2D Slice or of a map: show one in a pane (the pane's ▾ menu)"_s;
+            u"contours of the 2D Slice, of a map or of the PV diagram: show one in a pane (the pane's \u25be menu)"_s;
     static const QString reasonIsoRemote =
             u"the server draws this 3D view with one surface: switch the 3D view to local "
             u"rendering for surfaces at several levels"_s;
@@ -15232,6 +15313,7 @@ void vtkWindowCube::applyMomentToolGate()
     in.view3dVisible = view3dVisible();
     in.slicePaneAvailable = momentPaneForSliceTools() >= 0;
     in.regionMapVisible = anyRegionMapPaneVisible();
+    in.pvPaneVisible = pvPaneSlot() >= 0;
     // What the data is (issue #83): a VBT field's third axis is Z, not a
     // spectrum, and its axes carry no sky coordinates. Before the header
     // arrives (empty CTYPE3, no WCS yet) every tool stays.
@@ -16907,11 +16989,18 @@ void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
 
 QString vtkWindowCube::volumeBarTitle() const
 {
+    // A view drawn on the backend works in the file's own unit (its range and
+    // threshold come from the session): while it is on screen the bar says so,
+    // not the brightness unit the local views are shown in (issue #582).
+    const bool onBackend = this->m_effectiveRenderMode == RenderMode::Remote
+            || this->m_remoteSwitchInProgress;
+    const QString unit = (onBackend && !m_brightnessChoice.isEmpty()) ? this->m_codeBunit
+                                                                       : this->m_brightnessUnit;
     // With fields added the main one is titled as they are: name and unit.
     if (!m_fields.empty())
-        return visivo::units::quantityLabel(this->mainFieldName(), this->m_brightnessUnit);
+        return visivo::units::quantityLabel(this->mainFieldName(), unit);
     // The quantity: the cube's unit, or a VBT field's name.
-    return !this->m_brightnessUnit.isEmpty() ? this->m_brightnessUnit
+    return !unit.isEmpty() ? unit
            : visivo::isFieldReference(this->filepath)
                    ? visivo::fieldNames().value(this->filepath)
                    : QString();
@@ -17125,13 +17214,10 @@ void vtkWindowCube::onVolumeScaleChanged(bool rebuildColours)
         this->applyVolumeLutToPipeline(this->m_activeColorMapName);
     // An open editor shows the scale chosen here (the automatic Log), or its
     // next Apply would send its own back.
-    if (rebuildColours && this->lutCustomizer3D && this->lutCustomizer3D->isVisible()) {
-        auto *cubeImage =
-                vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
-        if (cubeImage && cubeImage->GetNumberOfPoints() > 0)
-            this->lutCustomizer3D->init(cubeImage, this->lutVolume, this->m_volumeScaleMode,
-                                        this->m_volumeScaleGamma);
-    }
+    // Through the one binding, so a view drawn on the backend gets its histogram
+    // (and keeps what is being typed when the news comes from the backend).
+    if (rebuildColours && this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
+        this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
     // Opacity and the slider: the threshold kept, its position on the new scale.
     const float threshold = ui->lineThreshold->text().toFloat();
     {

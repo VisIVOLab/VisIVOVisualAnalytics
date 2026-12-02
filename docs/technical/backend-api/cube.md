@@ -95,6 +95,7 @@ Position-velocity diagram along a polyline.
   (rounded to 1/1000 pixel, the same values key the product cache and feed the
   computation). At least two distinct vertices.
 - `width_pixels` — samples across the path, one pixel apart, averaged.
+- `spectral_unit` (`native` by default, or `m/s`, `km/s` for a velocity, `Hz`, `kHz`, `MHz`, `GHz` for a frequency; issue #582) — the unit the chosen axis is shown in: moments 1 and 2 and the PV spectral coordinates are in it, and the integral of moment 0 is over it. A unit the axis cannot be shown in is `valid: false`. `display_unit` (empty by default: the file's own, or one of the file's offers from [`/v1/units/brightness`](datasets.md#post-v1unitsbrightness), such as `mJy/beam`) — the brightness the products come out in: moment 0 and the peak, RMS and minimum maps and the PV diagram are multiplied into it and `bunit`/`moment_unit` say so (`mJy/beam km/s`), and the mask threshold of a moment is read in this unit (`threshold_used` is given back in it). A unit the file does not offer is refused. The cache keeps the file's own values.
 - `spectral_quantity` (`native` by default, `frequency`, `vrad`, `vopt`), `spectral_frame` (`native` by default, or `BARYCENT`, `LSRK`, `LSRD`, `GEOCENTR`, `TOPOCENT`, `GALACTOC`) and `rest_freq_hz` (replaces the header's) — the spectral axis the product is computed on, with the meaning they have in `POST /v1/spectral/axis`. Left at `native` the file's own axis is used, as before. A choice the axis cannot give (no rest frequency, no `SPECSYS`, no date or observatory for a topocentric frame) is `valid: false` with the reason.
 
 - `channel_start`, `channel_end` (0-based, inclusive), `spectral_min`, `spectral_max` (values of the chosen axis: km/s, Hz or the file's own unit, in either order) — the part of the band the diagram covers (issue #520), all optional, a bound left out being the band's end. Given together they intersect. Only those channels are read; `depth` is their number and the spectral coordinates, `spectral_crval` and `spectral_cdelt` describe only them. A range outside the cube, or with no channel in it, is `valid: false` (`spectral range`). They are part of the product cache key. `/v1/tasks/pv` and `/v1/products/pv_fits` take the same fields.
@@ -631,7 +632,10 @@ the source with `NAXISn` updated, `CRPIX1/2/3` shifted by the crop origin and a
 `HISTORY` card recording the crop.
 
 Request (`CubeSaveSubregionRequest`): `dataset_id`, `x0`, `x1`, `y0`, `y1`,
-`z0`, `z1` (int), `output_basename` (default `""`). An empty basename becomes
+`z0`, `z1` (int), `output_basename` (default `""`), `display_unit` (default `""`: the
+file's own; one of the file's offers from [`/v1/units/brightness`](datasets.md#post-v1unitsbrightness)
+such as `mJy/beam`, issue #582: the file is written in it, `BUNIT` says so and a `HISTORY`
+card records the factor; the source is not touched; another unit is refused). An empty basename becomes
 `<source stem>_subcube_x<x0>-<x1>_y<y0>-<y1>_z<z0>-<z1>.fits`. The basename is
 reduced to its final path component, leading dots are stripped, `.fits` is
 appended when it has no extension, and an existing name gets a `_1`, `_2`, ...
@@ -992,7 +996,8 @@ when present, the channel's spectral coordinate as `SPECVAL` (with `SPECTYPE`
 and `SPECUNIT` from `CTYPE3` and `CUNIT3`) when `CRVAL3`, `CRPIX3` and `CDELT3`
 exist, and a `HISTORY` card.
 
-Request (`CubeSaveChannel2dRequest`): `dataset_id`, `channel` (0-indexed),
+Request (`CubeSaveChannel2dRequest`): `display_unit` (default `""`, as in `save_subregion`: the
+plane is written in that brightness unit with the matching `BUNIT`, issue #582), `dataset_id`, `channel` (0-indexed),
 `output_basename` (default `""`, giving `<stem>_ch<NNNN>.fits` with a
 four-digit channel number), `axis` (`z`, or `x`/`y` on a simulation volume;
 `channel` is then the plane along it) and `physical` (default `false`).

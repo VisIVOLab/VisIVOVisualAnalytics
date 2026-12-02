@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -230,6 +231,28 @@ void MomentToolBlock::setNoiseEstimate(double sigma, const QString &where)
     }
     updateThresholdEnabled();
     fitControls();   // the box now shows more decimals
+}
+
+void MomentToolBlock::rescaleThreshold(double factor)
+{
+    if (!(factor > 0.0) || !std::isfinite(factor))
+        return;
+    m_sigma *= factor;
+    const double converted = m_threshold->value() * factor;
+    // Decimals first, for the number it becomes: 0.1 uJy shown in Jy is 1e-7,
+    // which six decimals would round to zero.
+    for (const double v : { converted, 3.0 * m_sigma }) {
+        if (v != 0.0 && std::isfinite(v))
+            m_threshold->setDecimals(std::max(m_threshold->decimals(),
+                                              visivo::moment::thresholdDecimals(std::abs(v))));
+    }
+    m_threshold->setValue(converted);
+    if (m_sigma > 0.0) {
+        m_noise->setText(u"3σ of the noise estimate (%1)"_s.arg(3.0 * m_sigma, 0, 'g', 4));
+        if (m_noise->isChecked())
+            m_threshold->setValue(3.0 * m_sigma);
+    }
+    fitControls();   // the box may show more decimals
 }
 
 void MomentToolBlock::setBusy(bool busy)

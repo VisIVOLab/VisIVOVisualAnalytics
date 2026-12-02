@@ -21,6 +21,7 @@
 #include <vtkImageData.h>
 
 #include <algorithm>
+#include <memory>
 #include <cmath>
 #include <utility>
 
@@ -84,6 +85,20 @@ void MomentMapController::setNoiseEstimate(double sigma, const QString &where)
         m_block->setNoiseEstimate(sigma, where);
 }
 
+double MomentMapController::displayScale() const
+{
+    return BackendClient::displayValueScale(m_datasetId);
+}
+
+void MomentMapController::rescaleThreshold(double factor)
+{
+    m_noiseSigma *= factor;
+    if (m_currentConfig.maskEnabled && !m_currentConfig.thresholdAuto)
+        m_currentConfig.thresholdValue *= factor;
+    if (m_block)
+        m_block->rescaleThreshold(factor);
+}
+
 void MomentMapController::closeSettings()
 {
     if (!m_block)
@@ -119,7 +134,8 @@ void MomentMapController::showBlock(int order)
     config.order = order;
     bool restored = false;
     config = visivo::moment::fromSaved(
-            config, AnalysisParamStore().load(m_filepath, u"moment"_s), m_depth, &restored);
+            config, AnalysisParamStore().load(m_filepath, u"moment"_s), m_depth, &restored,
+            this->displayScale());   // stored in the file's unit, shown in the unit of the window (#582)
     config.order = order;
 
     auto *block = new MomentToolBlock(m_depth, describeMomentScope(m_backendUrl), m_parentWindow);
@@ -150,7 +166,8 @@ void MomentMapController::startComputationHeadless(Config config)
         config.channelEnd = std::max(1, m_depth) - 1;
     }
     m_currentConfig = config;
-    AnalysisParamStore().save(m_filepath, u"moment"_s, visivo::moment::toSaved(config));
+    AnalysisParamStore().save(m_filepath, u"moment"_s,
+                              visivo::moment::toSaved(config, this->displayScale()));
     this->dispatch(config);
 }
 
@@ -343,7 +360,8 @@ void MomentMapController::computeFromBlock()
     m_block->setStatus({});
 
     m_currentConfig = config;
-    AnalysisParamStore().save(m_filepath, u"moment"_s, visivo::moment::toSaved(config));
+    AnalysisParamStore().save(m_filepath, u"moment"_s,
+                              visivo::moment::toSaved(config, this->displayScale()));
 
     emit this->computationStarted(config);
     this->dispatch(config);

@@ -932,3 +932,38 @@ async def cutout_dataset(
         media_type="application/fits",
         headers=headers,
     )
+
+
+# ── Display units of the brightness (issue #582) ─────────────────────────────
+
+class BrightnessUnitOption(BaseModel):
+    unit: str
+    fits: str
+    scale: float
+
+
+class BrightnessUnitsRequest(BaseModel):
+    #: The file's own brightness unit (its BUNIT).
+    bunit: str = ""
+
+
+class BrightnessUnitsResponse(BaseModel):
+    valid: bool = True
+    error: str = ""
+    file_unit: str = ""
+    #: The file's unit first, then the others it can be shown in; empty when
+    #: astropy cannot read the unit or it holds neither Jy nor K. ``scale`` is
+    #: what a value in the file is multiplied by to be shown in ``unit``;
+    #: ``fits`` is the BUNIT an export of the shown values carries.
+    options: list[BrightnessUnitOption] = Field(default_factory=list)
+
+
+@router.post("/v1/units/brightness", response_model=BrightnessUnitsResponse, tags=["datasets"])
+async def brightness_display_units(request: BrightnessUnitsRequest,
+                                   _: None = _auth) -> BrightnessUnitsResponse:
+    """The units a brightness in ``bunit`` can be shown in: Jy, mJy or uJy for a
+    unit with Jy in it (per beam kept), K or mK for one with K. Only a scaling;
+    the data is never rewritten. A unit astropy does not know gets no offer."""
+    from ..display_units import brightness_offers  # noqa: PLC0415
+    offers = await asyncio.to_thread(brightness_offers, request.bunit)
+    return BrightnessUnitsResponse(**offers)

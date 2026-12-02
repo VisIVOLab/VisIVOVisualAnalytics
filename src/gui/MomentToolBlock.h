@@ -42,6 +42,9 @@ public:
     /// mask threshold, 3σ, so σ is measured once and used here. Called again
     /// when the user estimates another region.
     void setNoiseEstimate(double sigma, const QString &where);
+    /// The brightness unit shown changed by @p factor (issue #582): the threshold box
+    /// and the noise estimate keep their physical value.
+    void rescaleThreshold(double factor);
     /// Compute is greyed while a moment is under way (or the cube is loading).
     void setBusy(bool busy);
 

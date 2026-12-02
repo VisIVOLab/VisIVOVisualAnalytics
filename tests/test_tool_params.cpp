@@ -32,6 +32,20 @@ void TestToolParams::momentSaved_roundTrips()
     QCOMPARE(back.thresholdValue, 0.0125);
 }
 
+void TestToolParams::momentSaved_keepsTheThresholdInTheFilesUnit()
+{
+    // The window shows mJy (x1000 on the file's Jy): 2.5 mJy is saved as 0.0025 Jy,
+    // and comes back as 2.5 whatever unit the next session shows it in (issue #582).
+    Config c;
+    c.thresholdValue = 2.5;
+    const QVariantMap saved = toSaved(c, 1000.0);
+    QCOMPARE(saved.value(u"thresholdValue"_s).toDouble(), 0.0025);
+    QCOMPARE(fromSaved(Config{}, saved, 64, nullptr, 1000.0).thresholdValue, 2.5);
+    QCOMPARE(fromSaved(Config{}, saved, 64, nullptr, 1.0).thresholdValue, 0.0025);
+    // No scale given: the value as it is.
+    QCOMPARE(toSaved(c).value(u"thresholdValue"_s).toDouble(), 2.5);
+}
+
 void TestToolParams::momentSaved_neverKeepsTheOrder()
 {
     // The order comes from the menu entry that opened the tool, not from the

@@ -195,6 +195,7 @@ async def pv_save_fits(
             None,
             request.spectral_choice(),
             request.spectral_range(),
+            request.display_unit or None,
         )
     except HTTPException:
         raise

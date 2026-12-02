@@ -6,9 +6,11 @@
 
 #include "BackendLocality.h"
 #include "MovieEncoder.h"
+#include "MovieExporter.h"
 #include "MoviePlan.h"
 #include "MovieSizeChooser.h"
 #include "OrbitPath.h"
+#include "SnapshotMovie.h"
 #include "app/BackendClient.h"
 #include "app/FilePreview.h"   // replyErrorText
 #include "app/MissingRoute.h"
@@ -170,8 +172,13 @@ RaytraceOutput::RaytraceOutput(Source source, QWidget *parent)
     m_stillButton->setToolTip(u"The view, rendered by the backend at the size chosen, with "
                               u"absorption; shown in place of the view until it is turned"_s);
     m_movieButton = new QPushButton(u"Movie…"_s);
-    m_movieButton->setToolTip(u"An orbit about the view's up axis, encoded as MP4 with ffmpeg "
-                              u"(or saved as PNG frames)"_s);
+    m_movieButton->setToolTip(u"A movie of the view: an orbit, a path through keyframes, a fly "
+                              u"to the picked object, and for a simulation its outputs with the "
+                              u"object followed. Encoded as MP4 with ffmpeg (or saved as PNG "
+                              u"frames)"_s);
+    m_keyframeButton = new QPushButton;
+    updateKeyframeButton();
+    connect(m_keyframeButton, &QPushButton::clicked, this, &RaytraceOutput::addKeyframe);
     m_saveImageButton = new QPushButton(u"Save Image…"_s);
     m_saveLightButton = new QPushButton(u"Save Light…"_s);
     m_saveLightButton->setToolTip(u"The still's light before the tone curve, a floating-point "
@@ -206,6 +213,12 @@ RaytraceOutput::RaytraceOutput(Source source, QWidget *parent)
     buttons->addWidget(m_saveImageButton, 1, 0);
     buttons->addWidget(m_saveLightButton, 1, 1);
     buttons->addWidget(m_saveMapsButton, 2, 0, 1, 2);
+    // A camera path needs a source for the cameras it passes through: the view as
+    // it is when the button is pressed.
+    if (m_source.simulation)
+        buttons->addWidget(m_keyframeButton, 3, 0, 1, 2);
+    else
+        m_keyframeButton->hide();
     auto *busy = new QHBoxLayout;
     busy->addWidget(m_progress, 1);
     busy->addWidget(m_cancelButton);
@@ -219,6 +232,8 @@ RaytraceOutput::RaytraceOutput(Source source, QWidget *parent)
 
 RaytraceOutput::~RaytraceOutput()
 {
+    if (m_exporter)
+        m_exporter->cancel();   // before the run it renders from goes
     if (m_encoder)
         m_encoder->cancel();   // ffmpeg reads the frames forgetTask() removes
     forgetTask();
@@ -274,7 +289,30 @@ void RaytraceOutput::renderStill()
         emit message(u"No camera yet: the view is still starting."_s);
         return;
     }
+    m_stamp = visivo::stamp::FrameStamp();
     submit({ camera }, false);
+}
+
+void RaytraceOutput::updateKeyframeButton()
+{
+    m_keyframeButton->setText(u"Add keyframe (%1)"_s.arg(m_path.size()));
+    m_keyframeButton->setToolTip(u"Adds the view as it is now to the camera path of the next "
+                                 u"movie. Keyframes are listed, reordered and deleted in the "
+                                 u"Movie… dialog."_s);
+}
+
+void RaytraceOutput::addKeyframe()
+{
+    const auto camera = visivo::framing::cameraFromJson(
+            m_source.camera ? m_source.camera() : QJsonObject());
+    if (!camera) {
+        emit message(u"No camera yet: the ray-traced view is still starting."_s);
+        return;
+    }
+    m_path.add(*camera);
+    updateKeyframeButton();
+    emit message(u"Keyframe %1 added: the next movie can pass through the keyframes."_s
+                         .arg(m_path.size()));
 }
 
 void RaytraceOutput::saveStill()
@@ -294,51 +332,21 @@ void RaytraceOutput::saveStill()
 
 void RaytraceOutput::renderMovie()
 {
-    const QJsonObject camera = m_source.camera ? m_source.camera() : QJsonObject();
-    if (camera.isEmpty()) {
+    const QJsonObject cameraJson = m_source.camera ? m_source.camera() : QJsonObject();
+    const auto camera = visivo::framing::cameraFromJson(cameraJson);
+    if (!camera) {
         emit message(u"No camera yet: the view is still starting."_s);
         return;
     }
-    // The orbit: asked here, only when a movie is made.
-    static double turn = 360.0, seconds = 12.0;
-    static int fps = 30;
-    QDialog ask(this);
-    ask.setWindowTitle(u"Movie"_s);
-    auto *form = new QFormLayout(&ask);
-    auto *turnBox = new QDoubleSpinBox;
-    turnBox->setRange(-1080.0, 1080.0);
-    turnBox->setValue(turn);
-    turnBox->setSuffix(u"°"_s);
-    turnBox->setToolTip(u"About the view's up axis"_s);
-    auto *secondsBox = new QDoubleSpinBox;
-    secondsBox->setRange(0.5, 600.0);
-    secondsBox->setValue(seconds);
-    secondsBox->setSuffix(u" s"_s);
-    auto *fpsBox = new QSpinBox;
-    // From 1, as the cube movie's: a rate typed below the minimum (10 over a minimum
-    // of 12) was refused when the dialog closed and the last rate came back.
-    fpsBox->setRange(1, 120);
-    fpsBox->setValue(fps);
-    fpsBox->setSuffix(u" fps"_s);
-    form->addRow(u"Turn"_s, turnBox);
-    form->addRow(u"Length"_s, secondsBox);
-    form->addRow(u"Rate"_s, fpsBox);
-    auto *note = new QLabel(visivo::MovieEncoder::outputNote());
-    note->setWordWrap(true);
-    form->addRow(note);
-    auto *box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    box->button(QDialogButtonBox::Ok)->setText(u"Render…"_s);
-    connect(box, &QDialogButtonBox::accepted, &ask, &QDialog::accept);
-    connect(box, &QDialogButtonBox::rejected, &ask, &QDialog::reject);
-    form->addRow(box);
+    const visivo::SimulationContext context = m_source.simulation ? m_source.simulation()
+                                                                  : visivo::SimulationContext();
+    visivo::SimulationMovieDialog ask(*camera, m_path, context, m_lastChoice, this);
     if (ask.exec() != QDialog::Accepted)
         return;
-    turnBox->interpretText();
-    secondsBox->interpretText();
-    fpsBox->interpretText();   // what was typed and not confirmed still counts
-    turn = turnBox->value();
-    seconds = secondsBox->value();
-    fps = fpsBox->value();
+    m_path = ask.path();
+    updateKeyframeButton();
+    const visivo::MovieChoice choice = ask.choice();
+    m_lastChoice = choice;
 
     QString target;
     if (!visivo::MovieEncoder::ffmpegPath().isEmpty()) {
@@ -359,10 +367,119 @@ void RaytraceOutput::renderMovie()
     }
     if (target.isEmpty())
         return;
+    if (choice.run) {
+        startRun(choice, *camera, context, target);
+        return;
+    }
     m_moviePath = target;
-    m_fps = fps;
-    const int frames = std::max(1, static_cast<int>(std::lround(seconds * fps)));
-    submit(visivo::orbitCameras(camera, frames, turn), true);
+    m_fps = choice.fps;
+    const int frames = visivo::movie::frameCount(choice.seconds, choice.fps);
+    // The cameras of the movie: the view's own camera object with each pose put in,
+    // so whatever else it carries goes to the backend as it was.
+    QList<QJsonObject> cameras;
+    for (const visivo::framing::Camera &pose : visivo::campath::camerasOf(*camera, choice.motion,
+                                                                           frames)) {
+        QJsonObject json = cameraJson;
+        const QJsonObject posed = visivo::framing::cameraToJson(pose);
+        for (auto it = posed.begin(); it != posed.end(); ++it)
+            json.insert(it.key(), it.value());
+        cameras.append(json);
+    }
+    // Every frame of one output carries its date and its scale bar.
+    m_stamp = choice.stamp;
+    m_stamp.date = choice.stamp.showDate
+            ? visivo::stamp::dateText(context.redshift, context.time) : QString();
+    m_stamp.kpcPerUnit = context.kpcPerUnit;
+    submit(cameras, true);
+}
+
+void RaytraceOutput::startRun(const visivo::MovieChoice &choice,
+                              const visivo::framing::Camera &camera,
+                              const visivo::SimulationContext &context, const QString &target)
+{
+    const QSize size = visivo::movie::evenSize(imageSize());
+    if (const QString problem = visivo::movie::sizeProblem(size); !problem.isEmpty()) {
+        emit message(u"Movie: %1"_s.arg(problem));
+        return;
+    }
+    if (m_exporter && m_exporter->running())
+        return;
+    visivo::SnapshotMovie::Spec spec;
+    spec.backendUrl = m_source.backendUrl;
+    spec.token = m_source.token;
+    spec.sessionId = m_source.sessionId;
+    spec.taskPath = m_source.taskPath;
+    spec.request = m_source.request ? m_source.request() : QJsonObject();
+    spec.tone = m_source.tone;
+    spec.context = context;
+    spec.schedule = visivo::simmovie::schedule(
+            visivo::simmovie::usableOutputs(context.openable, static_cast<int>(context.paths.size()),
+                                            choice.firstOutput, choice.lastOutput),
+            visivo::simmovie::framesPerOutput(choice.seconds, choice.fps));
+    spec.size = size;
+    spec.startCamera = camera;
+    spec.motion = choice.motion;
+    spec.follow = choice.follow;
+    // The box and colour bar as shown now, the bar as large against the frame as it
+    // is against the view; the date and the scale of each frame are its output's.
+    visivo::RaytraceOverlay overlay = m_source.overlay ? m_source.overlay()
+                                                       : visivo::RaytraceOverlay();
+    overlay.stamp = choice.stamp;
+    const QSize shown = m_source.viewSize ? m_source.viewSize() : QSize();
+    if (shown.height() > 0)
+        overlay.scale = double(size.height()) / shown.height();
+    spec.annotate = [overlay](QImage &frame, const QJsonObject &camera, const QString &date,
+                              double kpcPerUnit) {
+        visivo::RaytraceOverlay drawn = overlay;
+        drawn.stamp.date = overlay.stamp.showDate ? date : QString();
+        drawn.stamp.kpcPerUnit = kpcPerUnit;
+        QPainter painter(&frame);
+        visivo::paintRaytraceOverlay(painter, QRectF(frame.rect()), camera, drawn);
+    };
+    const int outputs = static_cast<int>(spec.schedule.outputs.size());
+    if (outputs < 1) {
+        emit message(u"Movie: no output of the range can be opened."_s);
+        return;
+    }
+    if (choice.follow && !spec.schedule.outputs.contains(context.objectIndex)) {
+        emit message(u"Movie: the output the object was picked in is outside the range."_s);
+        return;
+    }
+    const int frames = spec.schedule.frames();
+    forgetTask();   // a still or a movie on show is put away
+    // Not parented: the unique_ptr owns it, and it is deleted when the movie ends.
+    m_run = std::make_unique<visivo::SnapshotMovie>(std::move(spec));
+    connect(m_run.get(), &visivo::SnapshotMovie::note, this,
+            [this](const QString &text) { emit message(text); });
+    if (!m_exporter) {
+        m_exporter = new visivo::MovieExporter(this);
+        connect(m_exporter, &visivo::MovieExporter::progressed, this,
+                [this](double fraction, const QString &text) {
+            m_progress->setValue(static_cast<int>(1000 * fraction));
+            // Until the first frame the movie says its own lines (the object being found).
+            if (m_exporter->progress().next() > 0)
+                emit message(text);
+        });
+        connect(m_exporter, &visivo::MovieExporter::finished, this,
+                [this](bool, bool cancelled, const QString &text) {
+            QString line = text;
+            if (!cancelled && m_run && !m_run->summary().isEmpty())
+                line += u" "_s + m_run->summary();
+            setStage(Stage::Idle, line);
+            // It deletes itself once its workers have returned (none is waited for here).
+            if (m_run)
+                m_run.release()->retire();
+        });
+    }
+    QString why;
+    if (!m_exporter->start(m_run->job(target, choice.fps), &why)) {
+        m_run.reset();
+        emit message(u"Movie: %1"_s.arg(why));
+        return;
+    }
+    setStage(Stage::Rendering, u"Movie: %1 frames of %2 × %3 over %4 outputs…"_s
+                                       .arg(frames).arg(size.width()).arg(size.height())
+                                       .arg(outputs));
 }
 
 void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
@@ -380,6 +497,7 @@ void RaytraceOutput::submit(const QList<QJsonObject> &cameras, bool movie)
     m_taskIsMaps = false;
     m_cameras = cameras;
     m_overlay = m_source.overlay ? m_source.overlay() : visivo::RaytraceOverlay();
+    m_overlay.stamp = m_stamp;
     QJsonObject req = m_source.request ? m_source.request() : QJsonObject();
     if (req.isEmpty()) {
         emit message(u"Nothing to render yet."_s);
@@ -774,6 +892,8 @@ void RaytraceOutput::fetchMaps(const QJsonObject &result)
 void RaytraceOutput::cancel()
 {
     m_pollTimer->stop();
+    if (m_exporter && m_exporter->running())
+        m_exporter->cancel();   // its finished() puts the card back
     if (m_encoder)   // encoding: its frames are about to go
         m_encoder->cancel();
     // Deleting the render stops it on the backend (before or after it began).

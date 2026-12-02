@@ -564,6 +564,14 @@ set(PROJECT_SOURCES
         src/gui/MovieExporter.h
         src/gui/MovieSizeChooser.cpp
         src/gui/MovieSizeChooser.h
+        src/gui/CameraPath.h
+        src/gui/FrameStamp.h
+        src/gui/ObjectTrack.h
+        src/gui/SimulationMovieDialog.cpp
+        src/gui/SimulationMovieDialog.h
+        src/gui/SnapshotMovie.cpp
+        src/gui/SnapshotMovie.h
+        src/gui/SnapshotMoviePlan.h
         src/gui/SaveViewDialog.cpp
         src/gui/SaveViewDialog.h
         src/gui/PublicationFigureDialog.cpp
@@ -614,6 +622,7 @@ set(PROJECT_SOURCES
         src/gui/LUTCustomizerWidget.cpp
         src/gui/LUTCustomizerWidget.h
         src/gui/LutEditorPrefs.h
+        src/gui/LutHistogram.h
         src/gui/LutPanelTarget.h
         src/gui/LutPanelDock.cpp
         src/gui/LutPanelDock.h
@@ -735,6 +744,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Samp.cpp
         src/gui/vtkWindowCube_RemoteSlice.cpp
         src/gui/vtkWindowCube_Simulation.cpp
+        src/gui/vtkWindowCube_DisplayUnits.cpp
         src/gui/vtkWindowCube_Amr.cpp
         src/gui/vtkWindowCube_Probe.cpp
         src/gui/vtkWindowCube_Polarisation.cpp
@@ -831,6 +841,8 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Contours.cpp
         src/gui/ContourLayer.cpp
         src/gui/vtkWindowCube_Contours.cpp
+        src/gui/vtkWindowCube_PvDisplay.cpp
+        src/gui/PvDisplay.h
         src/gui/ContourLayer.h
         src/gui/ContourSettings.h
         src/gui/ContourSets.h

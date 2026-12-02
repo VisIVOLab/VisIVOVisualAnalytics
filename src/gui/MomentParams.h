@@ -31,14 +31,16 @@ struct Config
 };
 
 /// What is kept for a cube between sessions. The order is not: it comes from
-/// the menu entry or the empty-state button that opened the tool.
-inline QVariantMap toSaved(const Config &c)
+/// the menu entry or the empty-state button that opened the tool. The threshold
+/// is kept in the file's unit: @p displayScale is what the unit the window shows
+/// multiplies the file's values by (issue #582).
+inline QVariantMap toSaved(const Config &c, double displayScale = 1.0)
 {
     return { { QStringLiteral("channelStart"), c.channelStart },
              { QStringLiteral("channelEnd"), c.channelEnd },
              { QStringLiteral("maskEnabled"), c.maskEnabled },
              { QStringLiteral("thresholdAuto"), c.thresholdAuto },
-             { QStringLiteral("thresholdValue"), c.thresholdValue } };
+             { QStringLiteral("thresholdValue"), c.thresholdValue / displayScale } };
 }
 
 /// The channel range clamped to a cube of @p depth channels; an empty or
@@ -57,7 +59,8 @@ inline void clampChannels(Config &c, int depth)
 
 /// @p base with what was saved for the cube laid over it, and the channels
 /// clamped to @p depth. @p restored says whether anything was saved.
-inline Config fromSaved(Config base, const QVariantMap &saved, int depth, bool *restored = nullptr)
+inline Config fromSaved(Config base, const QVariantMap &saved, int depth,
+                        bool *restored = nullptr, double displayScale = 1.0)
 {
     if (restored)
         *restored = !saved.isEmpty();
@@ -70,7 +73,7 @@ inline Config fromSaved(Config base, const QVariantMap &saved, int depth, bool *
     if (saved.contains(QStringLiteral("thresholdAuto")))
         base.thresholdAuto = saved.value(QStringLiteral("thresholdAuto")).toBool();
     if (saved.contains(QStringLiteral("thresholdValue")))
-        base.thresholdValue = saved.value(QStringLiteral("thresholdValue")).toDouble();
+        base.thresholdValue = saved.value(QStringLiteral("thresholdValue")).toDouble() * displayScale;
     clampChannels(base, depth);
     return base;
 }
