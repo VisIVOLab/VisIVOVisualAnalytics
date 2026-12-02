@@ -761,6 +761,8 @@ private:
         /// an object's maps keep one depth (#393). The hue stays each pane's own.
         bool projectedMap{ false };
         double mapDepth{ 0.0 };
+        /// The SPH kernel of those maps (#709): the panes compare one reconstruction.
+        QString mapKernel{ QString::fromLatin1(visivo::smooth::kDefaultSphKernel) };
     };
     ComparisonRepresentation comparisonRepresentation() const;
     void applyComparisonRepresentation(const ComparisonRepresentation &representation);
