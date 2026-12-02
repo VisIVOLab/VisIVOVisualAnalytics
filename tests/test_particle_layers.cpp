@@ -50,6 +50,7 @@ void TestParticleLayers::aReferenceNamesItsParticles()
     QCOMPARE(pl::sourceOfReference(kGas).gadgetType, 0);
     QCOMPARE(pl::sourceOfReference(kStars).gadgetType, 4);
     QCOMPARE(pl::sourceOfReference(u"/o::ramses-family=dm"_s).family, u"dm"_s);
+    QCOMPARE(pl::sourceOfReference(u"/o.000128::tipsy-family=gas"_s).family, u"gas"_s);
     // No such particle type, no reference, a plain file: not a component.
     QVERIFY(!pl::sourceOfReference(u"/d/x.hdf5::gadget-type=9"_s).valid());
     QVERIFY(!pl::sourceOfReference(u"/d/x.hdf5::gadget-type=a"_s).valid());

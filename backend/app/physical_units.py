@@ -260,8 +260,14 @@ def pluto_ref_of(path: str | os.PathLike) -> str:
 
 
 def _pluto_split(path: str | os.PathLike) -> tuple[str, str | None]:
-    from . import pluto_source  # noqa: PLC0415
-    return pluto_source.split_ref(pluto_ref_of(path))
+    """``(file, variable)`` of a PLUTO variable: a ``.dbl`` / ``.flt`` reference
+    or an array of a PLUTO ``.vtk`` (issue #553, which shares the run's
+    ``definitions.h`` and units); ``(path, None)`` for any other."""
+    from . import pluto_source, vtk_source  # noqa: PLC0415
+    base, name = pluto_source.split_ref(pluto_ref_of(path))
+    if name is None and vtk_source.is_pluto_ref(path):
+        return vtk_source.split_volume_ref(path)
+    return base, name
 
 
 def _gadget_split(path: str | os.PathLike) -> tuple[str, int | None]:
@@ -451,6 +457,9 @@ def _volume_scales(path: str | os.PathLike) -> dict[str, ColumnScale]:
                           and bool(pluto_source.resolve(path).grid.index_reason()))
         except (OSError, ValueError, AttributeError):
             index_grid = False
+        from . import vtk_source  # noqa: PLC0415
+        if vtk_source.is_volume_ref(path):
+            index_grid = vtk_source.is_index_grid(path)    # a structured grid counts cells
     if name is not None and run.length and not index_grid:
         for column in COORDINATES:
             out[column] = {"factor": run.length, "unit": "cm", "source": run.source}
@@ -507,6 +516,13 @@ def scales(path: str | os.PathLike) -> dict[str, ColumnScale]:
         # A table of a generic HDF5 file (issue #552): the unit attributes of
         # its columns, shown as stored.
         table = hdf5_source.resolve(path).physical()
+        return with_typed(path, table, columns=tuple(table))
+    from .point_table import component_format  # noqa: PLC0415
+    if component_format(path) in ("tipsy", "vtk", "xmltable"):
+        # A family of a Tipsy file, the points of a VTK file, a species of an
+        # importer XML table (issue #553): the files state no unit, shown as stored.
+        from .point_table import resolve_component  # noqa: PLC0415
+        table = resolve_component(path).physical()
         return with_typed(path, table, columns=tuple(table))
     if hdf5_source.is_volume_ref(path):
         unit = hdf5_source.volume_units(path)

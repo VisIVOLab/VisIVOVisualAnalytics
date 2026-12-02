@@ -146,6 +146,108 @@ def _classify_raw(path: Path, allowed=None) -> dict | None:
                    "opens as a table of points.", open_path=ref)
 
 
+def _classify_tipsy(path: Path, allowed=None) -> dict | None:
+    """The verdict on a Tipsy/ChaNGa snapshot (issue #553), by its header counts
+    and size, from the first bytes and the file's size; None for any other
+    file. It opens as a table of points, one family at a time; the arrays
+    beside it (``<file>.iord``...) are columns."""
+    from . import tipsy_snapshot as ts  # noqa: PLC0415
+    from .point_table import particle_components  # noqa: PLC0415
+
+    if ts.detect(path) is None:
+        return None
+    try:
+        found = ts.tipsy_dataset_path(path, allowed)
+        snap = ts.open_snapshot(path)
+        components = particle_components(found[0])
+    except PermissionError:
+        raise
+    except (OSError, ValueError) as exc:
+        return _result("particles", "unsupported", True, f"Tipsy file that cannot be read: {exc}")
+    h = snap.header
+    counts = ", ".join(f"{c['num_rows']} {c['name']}" for c in components)
+    arrays = f" Arrays beside it open as columns: {', '.join(sorted(snap.aux))}." if snap.aux else ""
+    return _result("particles", "catalogue", True,
+                   f"Tipsy snapshot ({'big' if h.order == '>' else 'little'} endian, {h.layout}, "
+                   f"time {h.time:g}): {counts}. Each family opens as a table of points.{arrays}",
+                   open_path=found[0], components=components)
+
+
+def _classify_xml_table(path: Path, head: bytes, allowed=None) -> dict | None:
+    """The verdict on an importer XML table (issue #553, app/xml_table.py): a
+    VOTable whose rows index the fields of binary files. None for any other file."""
+    from . import xml_table as xt  # noqa: PLC0415
+    from .point_table import particle_components  # noqa: PLC0415
+
+    if not xt.sniff(head):
+        return None
+    try:
+        found = xt.table_dataset_path(path, allowed)
+        components = particle_components(found)
+        index = xt.open_index(path)
+        xt.resolve(found)               # the layout against the data files' sizes
+    except PermissionError:
+        raise
+    except (OSError, ValueError) as exc:
+        return _result("particles", "unsupported", True,
+                       f"Importer XML table that cannot be read: {exc}")
+    counts = ", ".join(f"{c['num_rows']} {c['name']}" for c in components)
+    skipped = f" {len(index.skipped)} row(s) skipped." if index.skipped else ""
+    return _result("particles", "catalogue", True,
+                   f"Importer XML table indexing binary fields ({counts}). Each species opens "
+                   f"as a table read where its file lies.{skipped}",
+                   open_path=found, components=components)
+
+
+def _classify_vtk(path: Path, allowed=None) -> dict | None:
+    """The verdict on a VTK file, legacy or XML (issue #553): a grid is a cube
+    (an image when 2-D) whose arrays are its fields, polydata or an unstructured
+    grid a table of points. None for any other file."""
+    from . import vtk_source as vs  # noqa: PLC0415
+
+    if not vs.looks_vtk(path):
+        return None
+    try:
+        vf = vs.open_file(path)
+        ref = vs.canonical_ref(str(path))
+    except PermissionError:
+        raise
+    except (OSError, ValueError) as exc:
+        return _result("vtk", "unsupported", True, f"VTK file that cannot be read: {exc}")
+    kind = f"{vf.fmt} {vf.dataset.replace('_', ' ')}"
+    if not vf.is_volume:
+        return _result("particles", "catalogue", True,
+                       f"VTK {kind}: {vf.npoints} points as a table, with {len(vf.arrays)} "
+                       "data array(s) as columns.", open_path=ref)
+    found = vs.volumes(vf)
+    first = found[0]
+    shape = vf.shape_of(first.assoc)
+    axes_n = [n for n in shape[::-1] if n > 1]
+    if len(axes_n) < 2:
+        return _result("vtk", "unsupported", True,
+                       f"VTK {kind} of one dimension ({max(shape)} samples): no image or cube "
+                       "to show.")
+    notes = []
+    try:
+        resampled = vs.resampled_axes(vf, first.assoc)
+    except ValueError as exc:       # coordinates that neither rise nor fall
+        return _result("vtk", "unsupported", True, f"VTK file that cannot be read: {exc}")
+    if resampled:
+        notes.append(f"axis {resampled} resampled to a uniform spacing (linear interpolation)")
+    if vf.dataset == "structured":
+        notes.append("axes count cells: the points are placed anywhere, the cube is on the "
+                     "grid's indices")
+    if vs.is_pluto(vf):
+        number = vs.output_number(vf.path)
+        notes.append("a PLUTO output" + (f", number {number}" if number is not None else ""))
+    extra = f" and {len(found) - 1} more field(s)" if len(found) > 1 else ""
+    centre = "cell" if first.assoc == "cell" else "point"
+    detail = (f"VTK {kind} ({' x '.join(str(n) for n in axes_n)}, {centre} data): "
+              f"{first.name}{extra}" + (f"; {'; '.join(notes)}" if notes else "") + ".")
+    return _result("cube" if len(axes_n) == 3 else "image", "dataset", True, detail,
+                   open_path=ref)
+
+
 def _classify_hdf5(path: Path) -> dict | None:
     """The verdict on a generic HDF5 file (issue #552), from its layout alone:
     one thing that opens is opened; several are offered as ``components`` (the
@@ -259,6 +361,16 @@ def classify_path(path: str | Path, allowed=None) -> dict:
     if mesh is not None:
         return mesh
 
+    # ── A Tipsy/ChaNGa snapshot, by its header counts and size (issue #553) ──
+    tipsy = _classify_tipsy(path, allowed)
+    if tipsy is not None:
+        return tipsy
+
+    # ── VTK, legacy or XML: a grid is a cube, polydata a table of points ────
+    vtk = _classify_vtk(path, allowed)
+    if vtk is not None:
+        return vtk
+
     if suffix == ".speck":
         return _result("catalogue", "catalogue", True, "speck point catalogue.")
 
@@ -299,6 +411,10 @@ def classify_path(path: str | Path, allowed=None) -> dict:
     # ── Text tables ──────────────────────────────────────────────────────────
     text = head.decode("utf-8", errors="replace").lstrip()
     if text.startswith("<?xml") or "<VOTABLE" in text.upper():
+        # The importer's XML table is a VOTable that indexes binary files (#553).
+        indexed = _classify_xml_table(path, head, allowed)
+        if indexed is not None:
+            return indexed
         return _result("catalogue", "catalogue", True, "VOTable.")
     if text.startswith(("|", "\\")):
         return _result("catalogue", "catalogue", True, "IPAC table.")

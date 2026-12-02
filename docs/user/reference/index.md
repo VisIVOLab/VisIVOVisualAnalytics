@@ -47,6 +47,12 @@ in a line or two. For a task explained step by step, start from the
   snapshot, one file or several, with units and derived gas columns.
 - [RAMSES outputs](ramses-outputs.md): the particles of an `output_NNNNN`
   folder, one family at a time, with units from its info file.
+- [Tipsy and ChaNGa snapshots](tipsy-snapshots.md): gas, dark matter and stars
+  of a Tipsy binary file, with ChaNGa's auxiliary arrays as columns.
+- [VTK files](vtk-files.md): legacy and XML grids as cubes, polydata as points,
+  PLUTO's `.vtk` output as a simulation volume.
+- [The importer's XML tables](importer-xml-tables.md): the XML index of binary
+  fields, and VOTable BINARY and BINARY2.
 - [Other simulation codes (yt)](yt-simulation-meshes.md): Enzo, FLASH, Athena,
   Chombo, AMReX, GAMER and ART meshes as gas cells, when yt is installed.
 - [Compare quantities in panes](particle-panes.md): 1, 2 or 4 panes of one
@@ -88,6 +94,9 @@ hdf5-files
 gadget-snapshots
 particle-panes
 ramses-outputs
+tipsy-snapshots
+vtk-files
+importer-xml-tables
 yt-simulation-meshes
 raytraced-particles
 raytraced-volumes

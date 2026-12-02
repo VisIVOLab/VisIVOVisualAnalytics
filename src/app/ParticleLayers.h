@@ -98,8 +98,15 @@ inline Source sourceOfReference(const QString &reference)
         return s;
     }
     const int fam = reference.lastIndexOf(visivo::ramsesFamilySeparator());
-    if (fam >= 0)
+    if (fam >= 0) {
         s.family = reference.mid(fam + visivo::ramsesFamilySeparator().size());
+        return s;
+    }
+    // A family of a Tipsy file (#553): gas, dark, star; the backend's layers
+    // take the same "family" name.
+    const int tipsy = reference.lastIndexOf(visivo::tipsyFamilySeparator());
+    if (tipsy >= 0)
+        s.family = reference.mid(tipsy + visivo::tipsyFamilySeparator().size());
     return s;
 }
 
@@ -124,9 +131,10 @@ inline QJsonObject fallbackStyle(const Source &s)
         return QJsonObject{ { QStringLiteral("kind"), QStringLiteral("markers") } };
     // The backend's own presets (app/particle_layers.py PRESETS): a map must
     // start dark, since a faint pixel is drawn in its first colours.
-    if (s.gadgetType == 0)
+    if (s.gadgetType == 0 || s.family == QLatin1String("gas"))
         return emission(QStringLiteral("afmhot"), 1.0);
-    if (s.gadgetType == 1 || s.gadgetType == 2 || s.gadgetType == 3 || s.family == QLatin1String("dm"))
+    if (s.gadgetType == 1 || s.gadgetType == 2 || s.gadgetType == 3 || s.family == QLatin1String("dm")
+        || s.family == QLatin1String("dark"))
         return emission(QJsonArray{ QJsonArray{ 0.0, 0.0, 0.0, 0.0 },
                                     QJsonArray{ 0.5, 0.18, 0.26, 0.5 },
                                     QJsonArray{ 1.0, 0.82, 0.88, 1.0 } },

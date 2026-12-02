@@ -196,6 +196,7 @@ async def classify_file(request: FileClassifyRequest, _: None = _auth) -> FileCl
     from ..pluto_source import is_pluto_ref  # noqa: PLC0415
     from ..raw_descriptor import is_grid_ref  # noqa: PLC0415
     from ..hdf5_source import is_volume_ref  # noqa: PLC0415
+    from ..vtk_source import is_volume_ref as is_vtk_ref  # noqa: PLC0415
     from ..volume_source import (field_data_file, field_dataset_path,  # noqa: PLC0415
                                  is_field_ref, volume_shape)
     from ..point_table import (particle_components, particle_dataset_path,  # noqa: PLC0415
@@ -250,6 +251,9 @@ async def classify_file(request: FileClassifyRequest, _: None = _auth) -> FileCl
             confident=True, open_path=found[0], components=components,
             detail=("A file of a raw-points descriptor." if found[1] == "rawpoints"
                     else "A table of an HDF5 file." if found[1] == "hdf5"
+                    else "The points of a VTK file." if found[1] == "vtk"
+                    else "A species of an importer XML table." if found[1] == "xmltable"
+                    else "A family of a Tipsy file." if found[1] == "tipsy"
                     else "A particle type of a simulation snapshot."))
 
     # A field of a VBT volume (issue #83) or a PLUTO variable (#315) (a Recent
@@ -267,15 +271,17 @@ async def classify_file(request: FileClassifyRequest, _: None = _auth) -> FileCl
         pluto = is_pluto_ref(ref)
         raw = is_grid_ref(ref)
         h5 = is_volume_ref(ref)
-        # A PLUTO run, a raw grid or an HDF5 dataset may be 2-D: an image. A
-        # VBT volume is a cube, as it was.
-        kind = ("image" if (pluto or raw or h5) and sum(1 for n in shape if n > 1) < 3
+        vtk = is_vtk_ref(ref)
+        # A PLUTO run, a raw grid, an HDF5 dataset or a VTK array may be 2-D: an
+        # image. A VBT volume is a cube, as it was.
+        kind = ("image" if (pluto or raw or h5 or vtk) and sum(1 for n in shape if n > 1) < 3
                 else "cube")
         return FileClassifyResponse(
             valid=True, error="", path=request.path, kind=kind, opener="dataset",
             confident=True, detail=("A variable of a PLUTO output." if pluto
                                     else "A raw grid of a descriptor." if raw
                                     else "A dataset of an HDF5 file." if h5
+                                    else "An array of a VTK file." if vtk
                                     else "A field of a VisIVO Binary Table volume."))
     try:
         path = _normalize_path(request.path)

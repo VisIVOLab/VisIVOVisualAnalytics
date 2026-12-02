@@ -27,6 +27,10 @@
 //     opens files, not folders) of `info_NNNNN.txt`, `amr_NNNNN.out00001`,
 //     `hydro_...`, `part_...`: no suffix of their own, so by the beginning of
 //     the name.
+//   - Tipsy/ChaNGa snapshots and VTK files (#553): `.tipsy`, `.std` (Tipsy files
+//     have no suffix of their own; the classifier tells one by its header counts
+//     and size) and the VTK suffixes `.vtk .vti .vtr .vts .vtp .vtu`. The
+//     importer's XML table is a `.xml` VOTable, listed with the catalogues.
 //   - Legacy VisIVO Importer raw formats (#551): the `rawPointsDesc` and
 //     `rawGridsDesc` descriptors (`.desc`) and FLY particle files (`.fly`, or
 //     their descriptor); the classifier reads the descriptor's first word.
@@ -57,6 +61,8 @@ enum class FileType {
     Gadget,           ///< Gadget particle snapshots (binary or HDF5, one file or several)
     Ramses,           ///< RAMSES outputs (a file of an `output_NNNNN` folder: info, amr, hydro, part)
     RawDescriptor,    ///< legacy importer raw points/grids and FLY (descriptor or .fly)
+    Tipsy,            ///< Tipsy/ChaNGa binary snapshots
+    Vtk,              ///< VTK legacy and XML files (grids as cubes, polydata as points)
     AllFiles,         ///< every file, dotfiles included; stays LAST (the tests walk up to it)
 };
 
@@ -110,6 +116,13 @@ inline const QList<FileTypeInfo> &fileTypes()
         // Raw points, raw grids and FLY of the legacy VisIVO Importer (#551).
         { FileType::RawDescriptor, "raw-descriptor"_L1, u"Raw points, grids and FLY"_s,
           { u".desc"_s, u".fly"_s } },
+        // Tipsy/ChaNGa snapshots (#553): no suffix of their own, the classifier
+        // reads the header; these are the names people give them.
+        { FileType::Tipsy, "tipsy"_L1, u"Tipsy/ChaNGa snapshots"_s, { u".tipsy"_s, u".std"_s } },
+        // VTK legacy and XML files (#553): grids open as cubes, polydata and
+        // unstructured grids as points; PLUTO's .vtk output is one.
+        { FileType::Vtk, "vtk"_L1, u"VTK files"_s,
+          { u".vtk"_s, u".vti"_s, u".vtr"_s, u".vts"_s, u".vtp"_s, u".vtu"_s } },
         { FileType::AllFiles, "all-files"_L1, u"All files"_s, {} },
     };
     return table;
@@ -226,7 +239,7 @@ inline QList<FileType> openableFileTypes()
 {
     return { FileType::AllSupported, FileType::Fits, FileType::Catalogue, FileType::Vbt,
              FileType::Hdf5, FileType::Pluto, FileType::Gadget, FileType::Ramses,
-             FileType::RawDescriptor };
+             FileType::RawDescriptor, FileType::Tipsy, FileType::Vtk };
 }
 
 /// What a caller offers, in table order, with AllFiles always there: whatever

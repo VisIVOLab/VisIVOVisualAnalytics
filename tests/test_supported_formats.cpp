@@ -48,7 +48,7 @@ void TestSupportedFormats::allSupportedIsTheUnionWithoutRepeats()
     for (const FileType type : { FileType::Fits, FileType::Catalogue, FileType::Vbt,
                                  FileType::Hdf5, FileType::DelimitedText, FileType::Pluto,
                                  FileType::Gadget, FileType::Ramses,
-                                 FileType::RawDescriptor }) {
+                                 FileType::RawDescriptor, FileType::Tipsy, FileType::Vtk }) {
         for (const QString &suffix : visivo::fileTypeSuffixes(type))
             QVERIFY2(all.contains(suffix), qPrintable(suffix));
     }
@@ -104,7 +104,7 @@ void TestSupportedFormats::dotfilesAreListedOnlyUnderAllFiles()
     for (const FileType type : { FileType::AllSupported, FileType::Fits, FileType::Catalogue,
                                  FileType::Vbt, FileType::Hdf5, FileType::DelimitedText, FileType::Pluto,
                                  FileType::Gadget, FileType::Ramses,
-                                 FileType::RawDescriptor }) {
+                                 FileType::RawDescriptor, FileType::Tipsy, FileType::Vtk }) {
         QVERIFY(!visivo::fileTypeMatches(u"._m31.fits", type));
         QVERIFY(!visivo::fileTypeMatches(u".snap_010", type));
         QVERIFY(!visivo::fileTypeMatches(u".DS_Store", type));
@@ -217,6 +217,24 @@ void TestSupportedFormats::ramsesOutputsMatchByTheirNames()
     QVERIFY(visivo::openableFileTypes().contains(FileType::Ramses));
     QCOMPARE(visivo::fileTypeDisplayLabel(FileType::Ramses),
              u"RAMSES outputs (info_* amr_* hydro_* part_*)"_s);
+}
+
+void TestSupportedFormats::tipsyAndVtkFilesAreOffered()
+{
+    // Tipsy files have no suffix of their own (the backend reads the header);
+    // VTK writes six (#553), PLUTO's output among them.
+    for (const auto name : { u"cosmo.tipsy"_s, u"run.std"_s })
+        QVERIFY2(visivo::fileTypeMatches(name, FileType::Tipsy), qPrintable(name));
+    for (const auto name : { u"data.0061.vtk"_s, u"g.VTI"_s, u"g.vtr"_s, u"g.vts"_s, u"p.vtp"_s,
+                             u"m.vtu"_s })
+        QVERIFY2(visivo::fileTypeMatches(name, FileType::Vtk), qPrintable(name));
+    QVERIFY(!visivo::fileTypeMatches(u"m31.fits", FileType::Vtk));
+    QVERIFY(visivo::fileTypeMatches(u"data.0061.vtk", FileType::AllSupported));
+    QVERIFY(visivo::openableFileTypes().contains(FileType::Tipsy));
+    QVERIFY(visivo::openableFileTypes().contains(FileType::Vtk));
+    QCOMPARE(visivo::fileTypeFromKey(u"vtk"), std::optional<FileType>(FileType::Vtk));
+    // The importer's XML table is a VOTable: listed with the catalogues.
+    QVERIFY(visivo::fileTypeMatches(u"run.xml", FileType::Catalogue));
 }
 
 void TestSupportedFormats::aFitsTheBackendRecognisedByContentIsListedWithTheFitsGroups()

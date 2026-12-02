@@ -92,6 +92,8 @@ In the *Data Hub*:
   | Catalogues | `.csv .tsv .txt .vot .votable .xml .tbl .speck`, FITS tables |
   | VisIVO Binary Tables | `.bin.head`, `.head`, `.bin` |
   | HDF5 | `.h5 .hdf5 .hdf .bfdata` |
+  | Tipsy/ChaNGa snapshots | `.tipsy .std` (the backend tells one by its header) |
+  | VTK files | `.vtk .vti .vtr .vts .vtp .vtu` |
   | All files | everything, hidden files included |
 
   The filter goes by name, with one exception: a FITS file with no extension

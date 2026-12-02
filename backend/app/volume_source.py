@@ -2,7 +2,8 @@
 Binary Table volume (issue #83), or a variable of a PLUTO binary output
 (issue #315, app/pluto_source.py), or a raw grid of the legacy VisIVO
 Importer's descriptor (issue #551, app/raw_descriptor.py), or a dataset of a
-generic HDF5 file (issue #552, app/hdf5_source.py). The last four are raw
+generic HDF5 file (issue #552, app/hdf5_source.py) or an array of a VTK file
+(issue #553, app/vtk_source.py). The last five are raw
 fields (:class:`RawField`): samples at an offset of a file, read in place.
 
 A VBT volume is a cube already: each field is ``nx * ny * nz`` scalars, x
@@ -23,7 +24,7 @@ from typing import Iterator
 
 import numpy as np
 
-from . import hdf5_source, raw_descriptor
+from . import hdf5_source, raw_descriptor, vtk_source
 
 
 # ── The byte order a VBT is read in (issue #165) ─────────────────────────────
@@ -288,12 +289,27 @@ def raw_field(path: str | Path, hdu: int | None = None) -> RawField | None:
         # data is another source.
         return RawField(rf.path, rf.index, 0, rf.desc.dtype, rf.shape, (rf.desc.path,),
                         "rawgrid")
-    if hdf5_source.is_volume_ref(path):
-        # A dataset of a generic HDF5 file (issue #552): mapped in place, or a
-        # raw copy of it when it is chunked, compressed or a hyperslab.
-        placed = hdf5_source.volume_placement(path)
+    source = _file_source(path)
+    if source is not None:
+        # A dataset of a generic HDF5 file (issue #552) or an array of a VTK
+        # file (issue #553): mapped in place, or a raw copy of it when it is
+        # chunked, compressed, a hyperslab, a component of a vector or
+        # resampled.
+        placed = source.volume_placement(path)
         return RawField(placed.path, 0, placed.offset, placed.dtype, placed.shape,
-                        placed.sidecars, "hdf5")
+                        placed.sidecars, "hdf5" if source is hdf5_source else "vtk")
+    return None
+
+
+def _file_source(path: str | Path):
+    """The module that reads the volume reference ``path`` names where it lies
+    (HDF5: app/hdf5_source.py, VTK: app/vtk_source.py); None for any other
+    string. Both answer ``ref_base``, ``volume_placement``, ``volume_shape``,
+    ``volume_siblings`` and ``canonical_ref``."""
+    if hdf5_source.is_volume_ref(path):
+        return hdf5_source
+    if vtk_source.is_volume_ref(path):
+        return vtk_source
     return None
 
 
@@ -302,7 +318,7 @@ def is_field_ref(path: str | Path) -> bool:
     string alone."""
     from .pluto_source import split_ref as split_pluto  # noqa: PLC0415
     return (split_ref(path)[1] is not None or split_pluto(path)[1] is not None
-            or raw_descriptor.is_grid_ref(path) or hdf5_source.is_volume_ref(path))
+            or raw_descriptor.is_grid_ref(path) or _file_source(path) is not None)
 
 
 def field_data_file(path: str | Path) -> str:
@@ -315,8 +331,9 @@ def field_data_file(path: str | Path) -> str:
     base, name = split_pluto(path)
     if name is not None:
         return base
-    if hdf5_source.is_volume_ref(path):
-        return hdf5_source.ref_base(path)
+    source = _file_source(path)
+    if source is not None:
+        return source.ref_base(path)
     # A raw grid's reference begins with its descriptor: the file the data
     # roots check; the data file it lists is checked when it is opened.
     return raw_descriptor.split_grid_ref(path)[0]
@@ -327,7 +344,7 @@ def field_file(path: str | Path) -> str:
     file. :func:`field_data_file` is the reference's leading path, which the
     routes check against the data roots; the two differ for a raw grid, whose
     reference begins with its descriptor."""
-    if raw_descriptor.is_grid_ref(path) or hdf5_source.is_volume_ref(path):
+    if raw_descriptor.is_grid_ref(path) or _file_source(path) is not None:
         return raw_field(path).path
     return field_data_file(path)
 
@@ -344,9 +361,10 @@ def field_dataset_path(path: str | Path, allowed=None) -> str | None:
             return raw_descriptor.grid_dataset_path(path, allowed)
         except (OSError, ValueError):
             return None
-    if hdf5_source.is_volume_ref(path):
+    source = _file_source(path)
+    if source is not None:
         try:
-            return hdf5_source.canonical_ref(path, "volume")
+            return source.canonical_ref(path, "volume")
         except (OSError, ValueError, RuntimeError):
             return None
     base, field = split_ref(path)
@@ -369,7 +387,7 @@ def field_listing(path: str | Path) -> tuple[list[dict], str]:
         return [], ""
     fields = field_siblings(path)
     _base, index = split_ref(path)
-    if raw_descriptor.is_grid_ref(path) or hdf5_source.is_volume_ref(path):
+    if raw_descriptor.is_grid_ref(path) or _file_source(path) is not None:
         name = next((f["name"] for f in fields if f["path"] == path), "")
     elif index is not None:
         name = fields[index]["name"] if 0 <= index < len(fields) else ""
@@ -385,8 +403,9 @@ def field_siblings(path: str | Path) -> list[dict]:
     base, field = split_ref(path)
     if field is not None:
         return vbt_fields(base)
-    if hdf5_source.is_volume_ref(path):
-        return hdf5_source.volume_siblings(path)
+    source = _file_source(path)
+    if source is not None:
+        return source.volume_siblings(path)
     if pluto_source.split_ref(path)[1] is not None:
         return pluto_source.pluto_fields(path)
     if raw_descriptor.is_grid_ref(path):
@@ -561,10 +580,12 @@ def open_fits(path: str | Path, **kwargs):
         hdu = fits.PrimaryHDU(data=raw_field(path).memmap(), header=raw_grid_fits_header(rf),
                               do_not_scale_image_data=True)
         return fits.HDUList([hdu])
-    if hdf5_source.is_volume_ref(path):
+    source = _file_source(path)
+    if source is not None:
         raw = raw_field(path)
-        hdu = fits.PrimaryHDU(data=raw.memmap(), header=hdf5_fits_header(path, raw.shape),
-                              do_not_scale_image_data=True)
+        header = (hdf5_fits_header if source is hdf5_source else vtk_source.fits_header)(
+            path, raw.shape)
+        hdu = fits.PrimaryHDU(data=raw.memmap(), header=header, do_not_scale_image_data=True)
         return fits.HDUList([hdu])
     return fits.open(str(path), **kwargs)
 
@@ -579,9 +600,10 @@ def volume_shape(path: str | Path, hdu: int | None = None) -> tuple[tuple[int, .
         header = vbt_volume_header(vbt[0])
         nx, ny, nz = header["dimensions"]
         return (nz, ny, nx), vbt[1]
-    if hdf5_source.is_volume_ref(path):
+    source = _file_source(path)
+    if source is not None:
         # From the file's metadata: a chunked dataset is not unpacked to say its shape.
-        return hdf5_source.volume_shape(path), 0
+        return source.volume_shape(path), 0
     raw = raw_field(path, hdu)
     if raw is not None:
         return raw.shape, raw.index

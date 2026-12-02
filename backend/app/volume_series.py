@@ -65,6 +65,33 @@ def _pluto_series(path: str, allowed=None) -> dict | None:
             "index": index, "count": len(rows)}
 
 
+def _vtk_series(path: str, allowed=None) -> dict | None:
+    """The outputs of the PLUTO run a ``.vtk`` array is one of (issue #553): the
+    files of its folder named like it with another number, each with the time
+    its ``TIME`` field or the run's ``vtk.out`` gives. None for a VTK file that
+    is not PLUTO's (it steps by the number in its name, like any volume)."""
+    from . import vtk_source  # noqa: PLC0415
+    base, name = vtk_source.split_volume_ref(path)
+    try:
+        if not vtk_source.is_pluto(vtk_source.open_file(base)):
+            return None
+        members = vtk_source.run_files(base, allowed)
+    except (OSError, ValueError):
+        return None
+    here = vtk_source.output_number(base)
+    rows = [(number, vtk_source.volume_ref(f, name), f) for number, f in members]
+    index = next((k for k, row in enumerate(rows) if row[0] == here), 0)
+    rows, index = _window(rows, index)
+    times = []
+    for _, _, f in rows:
+        try:
+            times.append(vtk_source.output_time(vtk_source.open_file(f)))
+        except (OSError, ValueError):
+            times.append(None)
+    return {"kind": "pluto", "paths": [r[1] for r in rows], "numbers": [r[0] for r in rows],
+            "times": times, "time_unit": "code", "index": index, "count": len(rows)}
+
+
 def volume_series(path: str, allowed=None) -> dict:
     """The series the volume at ``path`` (as ``/v1/datasets/open`` registered it)
     belongs to: ``paths`` (references), ``numbers``, ``times`` (simulation time
@@ -76,6 +103,11 @@ def volume_series(path: str, allowed=None) -> dict:
             return found
         return {"kind": "pluto", "paths": [path], "numbers": [0], "times": [None],
                 "time_unit": "code", "index": 0, "count": 1}
+    from . import vtk_source  # noqa: PLC0415
+    if vtk_source.is_volume_ref(path):
+        found = _vtk_series(path, allowed)
+        if found is not None:
+            return found
     base = field_data_file(path)
     suffix = str(path)[len(base):]
     series = snapshot_series(base, allowed)
