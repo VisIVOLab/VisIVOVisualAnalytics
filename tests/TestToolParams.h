@@ -21,4 +21,19 @@ private slots:
     void momentThreshold_decimalsShowASmallSigma();
 
     void channelMaps_panelCountAndRows();
+
+    void linewidthAxis_isClassifiedFromTheHeader();
+    void linewidthProblem_checksRangeAndRestFrequency();
+    void linewidthMethod_picksPathAndFrame();
+    void linewidthRecipe_saysHowTheMapWasMade();
+    void baselineRanges_parseOneBasedInclusive();
+    void baselineRanges_rejectWhatCannotRun();
+    void stackEntries_oneRowPerFileCurrentWins();
+    void stackEntries_shapeDecidesWhoCanJoin();
+    void stackReady_needsTwo();
+    void spectralTools_goWithTheSpectralAxis();
+
+    void provenanceWrap_breaksAfterSeparators();
+    void provenanceWrap_breaksAWordWithNone();
+    void provenanceWrap_escapesWithoutSplittingEntities();
 };

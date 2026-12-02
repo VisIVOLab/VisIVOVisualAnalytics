@@ -8,6 +8,7 @@
 #include <functional>
 
 #include "AssistantPanel.h"
+#include "ProvenanceWrap.h"
 #include "app/ProductRecipe.h"
 #include "theme/VisivoTheme.h"
 
@@ -618,15 +619,11 @@ void InspectorPanel::showProvenance(const QString &title, const QVariantMap &par
 
     const QString muted = QString::fromLatin1(VisivoTheme::kOnSurfaceVariant());
     const QString ink = QString::fromLatin1(VisivoTheme::kOnSurface());
-    // Values such as file names and seed lists are long unbroken tokens: a
-    // zero-width space after each separator lets them wrap inside the panel
-    // instead of widening the table past its right edge.
-    const auto breakable = [](const QString &value) {
-        QString out = value.toHtmlEscaped();
-        for (const QString &sep : { u"_"_s, u"/"_s, u","_s, u";"_s, u"="_s, u"-"_s, u"."_s })
-            out.replace(sep, sep + QChar(0x200B));
-        return out;
-    };
+    // Values such as file names, ids and seed lists are long unbroken tokens: a
+    // zero-width space at each separator, and inside a long word with none, lets
+    // them wrap inside the panel instead of widening the table past its right
+    // edge (ProvenanceWrap.h).
+    const auto breakable = [](const QString &value) { return visivo::provenance::breakable(value); };
     QString html = u"<table width='100%' cellspacing='0' cellpadding='2'>"_s;
     for (const QString &k : std::as_const(keys)) {
         html += QStringLiteral(

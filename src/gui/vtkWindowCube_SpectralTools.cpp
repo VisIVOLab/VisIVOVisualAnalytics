@@ -1,0 +1,525 @@
+// The cube window's spectral tools whose parameters are blocks of the right
+// Inspector (issue #685, second batch): the line-width map, baseline
+// subtraction and stacking. They used to open a window each; now each is a
+// checkable Tools entry, its block (built on ToolParamBlock) is mounted in the
+// Parameters tab while the tool is on, and its button runs it.
+//
+// The block is made when the tool is first switched on and kept until the
+// window closes, so the settings are still there when the tool is switched on
+// again. The run is the window's, not the block's: it goes to the thread pool
+// with copies of the values (ToolBackgroundRun.h), and its answer is used even
+// if the tool was switched off, or the window closed, while it ran.
+//
+// Results go where they went before: a product pane (line-width map), a row of
+// Session Data with its new cube (baseline), a spectrum product (stack).
+
+#include "vtkWindowCube.h"
+
+#include "BackendClient.h"
+#include "BaselineBlock.h"
+#include "DiagnosticsManager.h"
+#include "LinewidthBlock.h"
+#include "NoiseController.h"
+#include "StackBlock.h"
+#include "ToolBackgroundRun.h"
+#include "ToolProgressSheet.h"
+#include "app/DatasetRelease.h"
+#include "app/ProductRegistry.h"
+#include "ui_vtkWindowCube.h"
+
+#include <QAction>
+#include <QStatusBar>
+
+#include <vtkImageData.h>
+#include <vtkSmartPointer.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+// The captions of the Parameters tab: the tool's own name.
+const QString kLinewidthTool = u"Line-Width Map"_s;
+const QString kBaselineTool = u"Baseline Subtraction"_s;
+const QString kStackTool = u"Stack Cubes to a Spectrum"_s;
+
+/// The sheet for a run, not modal: the block lives in the viewer's Inspector,
+/// and a modal sheet there would freeze the views and the tool's own switch.
+/// The block greys its button for the length of the run.
+QPointer<QProgressDialog> runningSheet(QWidget *window, const QString &what)
+{
+    QPointer<QProgressDialog> sheet = visivo::showToolProgressSheet(window, what);
+    if (sheet)
+        sheet->setWindowModality(Qt::NonModal);
+    return sheet;
+}
+}   // namespace
+
+QString vtkWindowCube::spectralToolBlocker() const
+{
+    return this->isBusy() ? tr("Wait for the cube to finish loading, then press the button again.")
+                          : QString();
+}
+
+// ── Line-Width Map ───────────────────────────────────────────────────────────
+
+void vtkWindowCube::setupLinewidthTool()
+{
+    QAction *action = ui->actionLinewidthMap;
+    action->setCheckable(true);
+    QObject::connect(action, &QAction::toggled, this,
+                     [this](bool on) { this->setLinewidthToolOn(on); });
+}
+
+void vtkWindowCube::setLinewidthToolOn(bool on)
+{
+    if (!on) {
+        if (m_linewidthBlock)
+            this->unmountToolBlock(kLinewidthTool, m_linewidthBlock);
+        return;
+    }
+    if (!this->hasBackendVisibleDataset()) {
+        ui->actionLinewidthMap->setChecked(false);   // runs this again, for "off"
+        return;
+    }
+    if (!m_linewidthBlock) {
+        auto *block = new LinewidthBlock(this->remoteDatasetDepth,
+                                         static_cast<double>(this->lowerBound),
+                                         this->remoteSpectralAxisType,
+                                         this->remoteSpectralAxisUnit, this);
+        block->hide();   // mounted below
+        if (this->m_noiseSigma > 0.0)
+            block->setNoiseEstimate(this->m_noiseSigma, this->m_noiseWhere);
+        block->setRestFrequencyHz(this->m_restFreqHz);
+        // A later re-estimate reaches the block, kept or on screen.
+        if (this->noiseController)
+            QObject::connect(this->noiseController, &NoiseController::noiseEstimated, block,
+                             &LinewidthBlock::setNoiseEstimate);
+        QObject::connect(block, &LinewidthBlock::computeRequested, this,
+                         &vtkWindowCube::runLinewidth);
+        m_linewidthBlock = block;
+    }
+    this->mountToolBlock(kLinewidthTool, m_linewidthBlock);
+}
+
+void vtkWindowCube::runLinewidth()
+{
+    QPointer<LinewidthBlock> block = m_linewidthBlock;
+    if (!block || m_linewidthRunning)
+        return;
+    if (const QString blocker = this->spectralToolBlocker(); !blocker.isEmpty()) {
+        block->setStatus(blocker, /*error=*/true);
+        return;
+    }
+    const auto request = block->request();
+    if (!request)
+        return;   // the block says why
+
+    // Copies only: nothing in the worker reads widget state.
+    const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
+    const QString sessionId = this->remoteSessionId, datasetId = this->remoteDatasetId;
+    const LinewidthBlock::Request req = *request;
+
+    m_linewidthRunning = true;
+    block->setBusy(true);
+    block->setStatus(req.method.fastPath
+                             ? tr("Computing the line-width map (vectorised)…")
+                             : tr("Computing the line-width map, one Gaussian fit per pixel: "
+                                  "minutes on a large cube…"));
+    QPointer<QProgressDialog> sheet = runningSheet(
+            this, req.method.fastPath ? u"Computing the line-width map"_s
+                                      : u"Computing the line-width map, one Gaussian fit per pixel"_s);
+
+    QPointer<vtkWindowCube> self(this);
+    visivo::runToolInBackground<BackendLinewidthResult>(
+            [url, token, sessionId, datasetId, req]() {
+                BackendClient client(url, token);
+                client.setSessionId(sessionId);
+                return client.fetchLinewidthBinary(datasetId, req.channelStart, req.channelEnd,
+                                                   req.maskEnabled, req.threshold,
+                                                   req.restFreqHz, req.method.fastPath);
+            },
+            [self, block, sheet, req, sessionId, datasetId](BackendLinewidthResult result) mutable {
+                visivo::closeToolProgressSheet(sheet);
+                if (block)
+                    block->setBusy(false);
+                if (!self)
+                    return;
+                self->m_linewidthRunning = false;
+                const auto fail = [&](const QString &message, DiagnosticsLevel level) {
+                    if (block)
+                        block->setStatus(message, /*error=*/true);
+                    self->statusBar()->showMessage(message, 8000);
+                    DiagnosticsManager::instance()->publish(
+                            level, DiagnosticsCategory::Scientific, u"LinewidthBlock"_s, message,
+                            datasetId, sessionId, u"linewidth"_s);
+                };
+                if (!result.valid) {
+                    fail(result.error.isEmpty() ? u"Backend returned an error with no detail."_s
+                                                : result.error,
+                         DiagnosticsLevel::Error);
+                    return;
+                }
+
+                // Two concatenated binary frames: FWHM, then EW.
+                int offset = 0;
+                BinaryArrayResult fwhmFrame, ewFrame;
+                const bool ok1 = BackendClient::parseBinaryFrame(result.binaryPayload, offset,
+                                                                 fwhmFrame);
+                const bool ok2 = BackendClient::parseBinaryFrame(result.binaryPayload, offset,
+                                                                 ewFrame);
+                const bool wantFwhm = req.method.frame == u"fwhm"_s;
+                const BinaryArrayResult &frame = wantFwhm ? fwhmFrame : ewFrame;
+                if (!(wantFwhm ? ok1 : ok2) || frame.data.isEmpty()) {
+                    fail(u"Failed to parse the %1 result frame from the server."_s.arg(
+                                 wantFwhm ? u"FWHM"_s : u"EW"_s),
+                         DiagnosticsLevel::Error);
+                    return;
+                }
+                if (result.width == 0 || result.height == 0) {
+                    fail(u"Result is empty: all pixels failed to fit. Try widening the channel "
+                         u"range or lowering the threshold."_s,
+                         DiagnosticsLevel::Warning);
+                    return;
+                }
+                const QString unit = wantFwhm ? result.fwhmUnit : result.ewUnit;
+                const QString label = (wantFwhm ? u"FWHM"_s : u"EW"_s)
+                        + (unit.isEmpty() ? QString() : u" ["_s + unit + u"]"_s);
+                self->addLinewidthProduct(frame.data, result.width, result.height, label, unit,
+                                          req.recipe);
+                const QString done = u"Done, %1 map: %2 × %3 px"_s.arg(label).arg(result.width)
+                                             .arg(result.height);
+                if (block)
+                    block->setStatus(done);
+                self->statusBar()->showMessage(done, 8000);
+            });
+}
+
+void vtkWindowCube::addLinewidthProduct(const QByteArray &data, int w, int h,
+                                        const QString &label, const QString &unit,
+                                        const QVariantMap &recipe)
+{
+    if (w <= 0 || h <= 0
+        || data.size() != static_cast<qsizetype>(w) * h * static_cast<qsizetype>(sizeof(float)))
+        return;
+    auto img = vtkSmartPointer<vtkImageData>::New();
+    img->SetExtent(0, w - 1, 0, h - 1, 0, 0);
+    img->AllocateScalars(VTK_FLOAT, 1);
+    std::memcpy(img->GetScalarPointer(), data.constData(),
+                static_cast<std::size_t>(w) * h * sizeof(float));
+    // FWHM and EW are distinct maps, so distinct stable ids: a re-run of the
+    // same method updates its product, like a moment recompute.
+    const QString key = label.startsWith(u"FWHM"_s) ? u"linewidth_fwhm"_s : u"linewidth_ew"_s;
+    QVariantMap params = recipe;   // method, channels, mask
+    params.insert(u"Type"_s, label);
+    if (!unit.isEmpty())
+        params.insert(u"Unit"_s, unit);
+    // A width is >= 0: sequential Viridis, like the second moment.
+    this->addImageProduct(u"linewidth"_s, key, label, img, unit, params, u"Viridis"_s);
+}
+
+// ── Baseline subtraction ─────────────────────────────────────────────────────
+
+void vtkWindowCube::setupBaselineTool()
+{
+    QAction *action = ui->actionBaselineSubtract;
+    action->setCheckable(true);
+    QObject::connect(action, &QAction::toggled, this,
+                     [this](bool on) { this->setBaselineToolOn(on); });
+}
+
+void vtkWindowCube::setBaselineToolOn(bool on)
+{
+    if (!on) {
+        if (m_baselineBlock)
+            this->unmountToolBlock(kBaselineTool, m_baselineBlock);
+        return;
+    }
+    if (!this->hasBackendVisibleDataset()) {
+        ui->actionBaselineSubtract->setChecked(false);
+        return;
+    }
+    if (!m_baselineBlock) {
+        auto *block = new BaselineBlock(this->remoteDatasetDepth, this);
+        block->hide();   // mounted below
+        QObject::connect(block, &BaselineBlock::subtractRequested, this,
+                         &vtkWindowCube::runBaseline);
+        m_baselineBlock = block;
+    }
+    this->mountToolBlock(kBaselineTool, m_baselineBlock);
+}
+
+void vtkWindowCube::runBaseline()
+{
+    QPointer<BaselineBlock> block = m_baselineBlock;
+    if (!block || m_baselineRunning)
+        return;
+    if (const QString blocker = this->spectralToolBlocker(); !blocker.isEmpty()) {
+        block->setStatus(blocker, /*error=*/true);
+        return;
+    }
+    const auto request = block->request();
+    if (!request)
+        return;
+
+    const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
+    const QString sessionId = this->remoteSessionId, datasetId = this->remoteDatasetId;
+    const BaselineBlock::Request req = *request;
+
+    // The row is registered when the run STARTS, so it is visible while it runs,
+    // and completed when the result lands: its new dataset id and output path are
+    // what make the cube reachable after the tool is switched off (the cube is a
+    // temporary file in the backend's temp directory, listed in Session Data).
+    const QString baselineId = this->registerAnalysisProduct(
+            u"baseline"_s, u"Baseline-subtracted cube"_s, { { u"Status"_s, u"running…"_s } },
+            nullptr);
+
+    m_baselineRunning = true;
+    block->setBusy(true);
+    block->setStatus(tr("Subtracting the baseline…"));
+    QPointer<QProgressDialog> sheet = runningSheet(this, u"Subtracting the baseline"_s);
+
+    QPointer<vtkWindowCube> self(this);
+    visivo::runToolInBackground<BackendBaselineResult>(
+            [url, token, sessionId, datasetId, req]() {
+                BackendClient client(url, token);
+                client.setSessionId(sessionId);
+                return client.requestBaseline(datasetId, 0, 0,   // channel range unused
+                                              req.polyOrder, req.method, req.lineFree);
+            },
+            [self, block, sheet, baselineId, url, token, sessionId,
+             datasetId](BackendBaselineResult result) mutable {
+                visivo::closeToolProgressSheet(sheet);
+                if (block)
+                    block->setBusy(false);
+                if (!self) {
+                    // The window closed while the run went on: the cube the backend
+                    // registered for it has no owner (#683).
+                    visivo::closeDatasetInBackground(url, token, sessionId, result.newDatasetId);
+                    return;
+                }
+                self->m_baselineRunning = false;
+                // The "running" row was removed from Session Data while the run
+                // went on: the cube has no owner left (#683), and the registry
+                // would take no update for it.
+                if (result.valid && ProductRegistry::instance().product(baselineId).productId.isEmpty()) {
+                    visivo::closeDatasetInBackground(url, token, sessionId, result.newDatasetId);
+                    if (block)
+                        block->setStatus(tr("The baseline row was removed; its cube was released."));
+                    return;
+                }
+                if (!result.valid) {
+                    const QString message = result.error.isEmpty()
+                            ? u"Backend returned an error with no detail."_s
+                            : result.error;
+                    if (block)
+                        block->setStatus(message, /*error=*/true);
+                    self->statusBar()->showMessage(message, 8000);
+                    ProductRegistry::instance().setStatus(baselineId, u"failed"_s);
+                    DiagnosticsManager::instance()->publish(
+                            DiagnosticsLevel::Error, DiagnosticsCategory::Scientific,
+                            u"BaselineBlock"_s, message, datasetId, sessionId, u"baseline"_s);
+                    return;
+                }
+                // A fit can succeed and still be the wrong fit. The backend says so in
+                // `warning` (a baseline extrapolated far past the line-free channels, a
+                // residual RMS larger than the input's), and it goes at the TOP of the
+                // summary, which also reaches the product's Provenance, so the caveat
+                // outlives the status line.
+                const QString caveat = result.warning.isEmpty()
+                        ? QString()
+                        : u"⚠ %1\n\n"_s.arg(result.warning);
+                const QString summary = caveat +
+                        u"Baseline subtraction complete.\n\n"
+                        u"Method: %1\n"
+                        u"New dataset ID: %2\n"
+                        u"Output path: %3\n"
+                        u"RMS before: %4\n"
+                        u"RMS after:  %5\n"
+                        u"Fit channels: %6\n"
+                        u"Dimensions: %7 × %8 × %9 (W×H×D)\n\n"
+                        u"The cube is a TEMPORARY file in the backend's temp directory: it is "
+                        u"not a Workspace Export and the system may delete it. It is listed in "
+                        u"Session Data, where you can reopen it; use Export Sub-Cube as FITS to "
+                        u"keep a copy."_s
+                                .arg(result.method.isEmpty() ? u"n/a"_s : result.method)
+                                .arg(result.newDatasetId)
+                                .arg(result.outputPath.isEmpty() ? u"n/a"_s : result.outputPath)
+                                .arg(result.rmsBefore, 0, 'g', 6)
+                                .arg(result.rmsAfter, 0, 'g', 6)
+                                .arg(result.fitChannels)
+                                .arg(result.width).arg(result.height).arg(result.depth);
+                DiagnosticsManager::instance()->publish(
+                        DiagnosticsLevel::Info, DiagnosticsCategory::Scientific,
+                        u"BaselineBlock"_s,
+                        u"Baseline subtraction completed. New dataset: %1"_s.arg(
+                                result.newDatasetId),
+                        datasetId, sessionId, u"baseline"_s);
+                self->completeBaselineProduct(baselineId, result.newDatasetId, result.outputPath,
+                                              summary);
+
+                // The warning marker rides on the short form too: a caveat that only
+                // exists in a closed popup is a caveat nobody read.
+                const QString shortMsg =
+                        u"%1Done, new dataset: %2  (RMS %3 → %4)%5"_s
+                                .arg(result.warning.isEmpty() ? QString() : u"⚠ "_s)
+                                .arg(result.newDatasetId)
+                                .arg(result.rmsBefore, 0, 'g', 4)
+                                .arg(result.rmsAfter, 0, 'g', 4)
+                                .arg(result.warning.isEmpty()
+                                             ? QString()
+                                             : u" - see the product's Provenance for a caveat"_s);
+                if (block)
+                    block->setStatus(shortMsg);
+                self->statusBar()->showMessage(shortMsg, 12000);
+            });
+}
+
+// ── Stack ────────────────────────────────────────────────────────────────────
+
+void vtkWindowCube::setupStackTool()
+{
+    QAction *action = ui->actionStackCubes;
+    action->setCheckable(true);
+    QObject::connect(action, &QAction::toggled, this,
+                     [this](bool on) { this->setStackToolOn(on); });
+}
+
+void vtkWindowCube::setStackToolOn(bool on)
+{
+    if (!on) {
+        if (m_stackBlock)
+            this->unmountToolBlock(kStackTool, m_stackBlock);
+        return;
+    }
+    if (!this->hasBackendVisibleDataset()) {
+        ui->actionStackCubes->setChecked(false);
+        return;
+    }
+    if (!m_stackBlock) {
+        auto *block = new StackBlock(this->remoteDatasetId, this);
+        block->hide();   // mounted below
+        QObject::connect(block, &StackBlock::stackRequested, this, &vtkWindowCube::runStack);
+        QObject::connect(block, &StackBlock::refreshRequested, this,
+                         &vtkWindowCube::refreshStackList);
+        m_stackBlock = block;
+    }
+    this->mountToolBlock(kStackTool, m_stackBlock);
+    this->refreshStackList();   // a cube may have been opened since
+}
+
+void vtkWindowCube::refreshStackList()
+{
+    if (!m_stackBlock)
+        return;
+    // ALL cubes open in this backend session, not just this window's own, so
+    // there are two or more to stack. BackendClient is synchronous: a worker.
+    const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
+    const QString sessionId = this->remoteSessionId;
+    QPointer<StackBlock> block = m_stackBlock;
+    visivo::runToolInBackground<BackendSessionDatasetsResult>(
+            [url, token, sessionId]() {
+                BackendClient c(url, token);
+                c.setSessionId(sessionId);
+                return c.listSessionDatasets(sessionId);
+            },
+            [block](BackendSessionDatasetsResult listing) {
+                if (!block)
+                    return;
+                if (!listing.valid) {
+                    block->setListError(listing.error);
+                    return;
+                }
+                QVector<visivo::spectral::StackEntry> entries;
+                entries.reserve(static_cast<qsizetype>(listing.datasets.size()));
+                for (const auto &d : listing.datasets) {
+                    // The file's name tells the cubes apart; the id when the backend
+                    // reported no path. The path travels too, so a file registered
+                    // twice is listed once.
+                    const QString fileName = QFileInfo(d.path).fileName();
+                    entries.append({ d.datasetId, d.kind, fileName.isEmpty() ? d.datasetId : fileName,
+                                     d.width, d.height, d.depth, d.path });
+                }
+                block->setDatasets(entries);
+            });
+}
+
+void vtkWindowCube::runStack()
+{
+    QPointer<StackBlock> block = m_stackBlock;
+    if (!block || m_stackRunning)
+        return;
+    const auto request = block->request();
+    if (!request)
+        return;   // stacking is never "busy": no cube-loading check
+
+    const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
+    const QString sessionId = this->remoteSessionId;
+    const StackBlock::Request req = *request;
+
+    m_stackRunning = true;
+    block->setBusy(true);
+    block->setStatus(tr("Stacking the spectra…"));
+    QPointer<QProgressDialog> sheet = runningSheet(this, u"Stacking the spectra"_s);
+
+    QPointer<vtkWindowCube> self(this);
+    visivo::runToolInBackground<BackendStackResult>(
+            [url, token, sessionId, req]() {
+                BackendClient client(url, token);
+                client.setSessionId(sessionId);
+                return client.fetchStackBinary(req.datasetIds, req.method, {}, req.weightBy);
+            },
+            [self, block, sheet, req](BackendStackResult result) mutable {
+                visivo::closeToolProgressSheet(sheet);
+                if (block)
+                    block->setBusy(false);
+                if (!self)
+                    return;
+                self->m_stackRunning = false;
+                const auto fail = [&](const QString &message) {
+                    if (block)
+                        block->setStatus(message, /*error=*/true);
+                    self->statusBar()->showMessage(message, 8000);
+                };
+                if (!result.valid) {
+                    fail(result.error.isEmpty() ? u"Backend returned an error."_s : result.error);
+                    return;
+                }
+                const QByteArray &data = result.spectrum.data;
+                const int nPts = data.size() / static_cast<int>(sizeof(float));
+                if (nPts <= 0) {
+                    fail(u"The server returned an empty spectrum."_s);
+                    return;
+                }
+                const float *ptr = reinterpret_cast<const float *>(data.constData());
+                // #5: the stacked spectrum is a first-class SPEC pane product. The
+                // inputs are different cubes with no shared spectral WCS, so x is the
+                // channel index.
+                QVector<double> values(nPts), channels(nPts);
+                for (int i = 0; i < nPts; ++i) {
+                    values[i] = static_cast<double>(ptr[i]);
+                    channels[i] = static_cast<double>(i);
+                }
+                const QString label = u"Stacked (%1, N=%2)"_s.arg(req.method).arg(result.nCubes);
+                // The recipe: method, weighting, source cubes, channel count.
+                // Weighting only applies to the weighted mean.
+                QVariantMap meta;
+                meta.insert(u"Method"_s, req.method);
+                if (req.method == u"weighted_mean"_s && !req.weightBy.isEmpty())
+                    meta.insert(u"Weighting"_s, req.weightBy);
+                meta.insert(u"Cubes"_s, QString::number(result.nCubes));
+                meta.insert(u"Datasets"_s, req.datasetIds.join(u", "_s));
+                meta.insert(u"Channels"_s, QString::number(nPts));
+                // Each stack is a DISTINCT product (to compare two stacks), so the
+                // stable key carries an incrementing suffix.
+                self->addSpectrumProduct(u"stack"_s, u"stack%1"_s.arg(++self->m_stackCount),
+                                         label, channels, values, u"Channel"_s, u"Flux"_s, meta);
+                const QString done = tr("Done: %1").arg(label);
+                if (block)
+                    block->setStatus(done);
+                self->statusBar()->showMessage(done, 8000);
+            });
+}

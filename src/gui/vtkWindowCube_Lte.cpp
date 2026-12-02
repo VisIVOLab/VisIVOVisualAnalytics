@@ -1,26 +1,55 @@
 // vtkWindowCube_Lte.cpp
 // The cube window's side of the LTE analysis of CO isotopologues (issue #416):
-// what it hands the dialog, and where the results go.
+// a checkable Tools entry whose parameters are an Inspector block (#685), what
+// the window hands that block, and where the results go: a window of its own
+// (the table, the maps, the assumptions) and a Session Data row per run.
 
 #include "vtkWindowCube.h"
 
-#include "LteCoDialog.h"
+#include "LteParamBlock.h"
+#include "LteResultView.h"
 #include "MomentMapController.h"
 #include "ProfileWidget.h"
 #include "RegionModel.h"
 #include "app/LteCoRequest.h"
+#include "theme/ToolDialogStyle.h"
+#include "ui_vtkWindowCube.h"
+#include "WindowCloseShortcut.h"
+
+#include <QAction>
+#include <QDialog>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
 
 using namespace Qt::StringLiterals;
 
-void vtkWindowCube::openLteCoDialog()
-{
-    if (!this->hasBackendVisibleDataset())
-        return;
+namespace {
+const QString kLteTool = u"CO Isotopologues (LTE)"_s;
+}
 
-    LteCoDialog::Context ctx;
+void vtkWindowCube::setupLteTool()
+{
+    if (!m_actLteCo)
+        return;
+    m_actLteCo->setCheckable(true);
+    QObject::connect(m_actLteCo, &QAction::toggled, this,
+                     [this](bool on) { this->setLteToolOn(on); });
+}
+
+void vtkWindowCube::setLteToolOn(bool on)
+{
+    if (!on) {
+        if (m_lteBlock)
+            this->unmountToolBlock(kLteTool, m_lteBlock);
+        return;
+    }
+    if (!this->hasBackendVisibleDataset()) {
+        m_actLteCo->setChecked(false);   // runs this again, for "off"
+        return;
+    }
+    LteParamBlock::Context ctx;
     ctx.backendUrl = this->remoteBackendUrl;
     ctx.backendToken = this->remoteBackendToken;
     ctx.sessionId = this->remoteSessionId;
@@ -73,31 +102,45 @@ void vtkWindowCube::openLteCoDialog()
         ctx.regions.append({ r.name.isEmpty() ? u"Region %1"_s.arg(r.id) : r.name, canonical });
     }
 
-    if (auto *open = this->findChild<LteCoDialog *>(u"lteCoDialog"_s)) {
-        open->refreshHostContext(ctx);
-        open->show();
-        open->raise();
-        open->activateWindow();
-        return;
+    // Kept while the tool is off: its settings stay, and a run still in flight
+    // has somewhere to report to. Shown again, it offers the regions drawn since.
+    if (m_lteBlock) {
+        m_lteBlock->refreshHostContext(ctx);
+    } else {
+        auto *block = new LteParamBlock(ctx, this);
+        block->hide();   // mounted below
+        QObject::connect(block, &LteParamBlock::runFinished, this,
+                         [this](const LteRun &run) { this->showLteResult(run); });
+        m_lteBlock = block;
     }
+    this->mountToolBlock(kLteTool, m_lteBlock);
+}
 
-    auto *dlg = new LteCoDialog(ctx, this);
-    dlg->setObjectName(u"lteCoDialog"_s);
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    QPointer<vtkWindowCube> self(this);
-    QObject::connect(dlg, &LteCoDialog::openMapRequested, this,
-                     [self](const QString &path, const QString &label) {
-                         if (self)
-                             emit self->openBackendFitsRequested(path, label);
-                     });
-    // Each run is its own row with no window: the dialog shows only its latest
-    // run, so an older row must reopen its own record instead.
-    QObject::connect(dlg, &LteCoDialog::runRecorded, this,
-                     [self](const QString &label, const QVariantMap &params) {
-                         if (self)
-                             self->registerAnalysisProduct(
-                                     u"lte"_s, label, params, nullptr,
-                                     self->scopedProductId(u"lte%1"_s.arg(++self->m_lteRuns)));
-                     });
-    dlg->show();
+void vtkWindowCube::showLteResult(const LteRun &run)
+{
+    // One result window, showing the latest run: each run is its own Session Data
+    // row, with no window, so an older row reopens its own record instead.
+    if (!m_lteResultView) {
+        auto *dlg = new QDialog(this);
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+        dlg->setWindowTitle(tr("CO Isotopologues (LTE): results"));
+        dlg->setStyleSheet(ToolDialogStyle::inputCss());
+        dlg->resize(760, 620);
+        visivo::installCloseWindowShortcut(dlg);
+        auto *col = new QVBoxLayout(dlg);
+        col->setContentsMargins(16, 14, 16, 14);
+        m_lteResultView = new LteResultView(dlg);
+        col->addWidget(m_lteResultView);
+        QObject::connect(m_lteResultView, &LteResultView::openMapRequested, this,
+                         [this](const QString &path, const QString &label) {
+                             emit this->openBackendFitsRequested(path, label);
+                         });
+    }
+    m_lteResultView->showRun(run);
+    QWidget *window = m_lteResultView->window();
+    window->show();
+    window->raise();
+    this->registerAnalysisProduct(u"lte"_s, LteResultView::recordedLabel(run),
+                                  LteResultView::recordedParams(run), nullptr,
+                                  this->scopedProductId(u"lte%1"_s.arg(++m_lteRuns)));
 }

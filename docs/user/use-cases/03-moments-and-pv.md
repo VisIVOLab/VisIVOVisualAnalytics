@@ -119,7 +119,7 @@ intensity-weighted mean velocity, drawn with a diverging colour map: a
 rotating disc shows a gradient from one side to the other, and the direction
 of the gradient gives the kinematic major axis. Moment 2 is the velocity
 dispersion. It is not the line's FWHM; for that, use *Tools ▸ Spectral ▸
-Line-width Map…*.
+Line-width Map*.
 
 Moments and PV diagrams follow *WCS ▸ Spectral Axis*. With a radio or optical
 velocity in a chosen reference frame (and, if you set one, your own rest

@@ -184,7 +184,7 @@ void TestProductPaneDisplay::linewidthSummaryIsShort()
 {
     // The labels and methods LinewidthDialog really registers: the unit and the
     // repeated "FWHM, " go, the method keeps a word and its first note.
-    const QVariantMap fast{ { u"Method"_s, u"FWHM, moment-2 dispersion (fast)"_s },
+    const QVariantMap fast{ { u"Method"_s, u"FWHM, moment-2 (fast)"_s },
                             { u"Channels"_s, u"1–158"_s }, { u"Mask"_s, u"none"_s },
                             { u"Unit"_s, u"m.s**-1"_s } };
     QCOMPARE(visivo::productSummary(u"FWHM [m.s**-1]"_s, fast),

@@ -133,6 +133,12 @@ class ContourSettingsPanel;
 class ContourToolBlock;
 class IsoLevelsPanel;
 class ChannelMapsSettings;
+class LinewidthBlock;
+class BaselineBlock;
+class StackBlock;
+class LteParamBlock;
+class LteResultView;
+struct LteRun;
 class QDoubleSpinBox;
 class QJsonObject;
 class QJsonArray;
@@ -2144,7 +2150,6 @@ protected:
     QPointer<QAction> m_actSourceFind;
     /// LTE analysis of CO isotopologues (issue #416, vtkWindowCube_Lte.cpp).
     QPointer<QAction> m_actLteCo;
-    void openLteCoDialog();
     int m_lteRuns{ 0 };
     QPointer<QAction> m_actKinematicLasso;
     int m_lassoLastSeed[3]{ -1, -1, -1 };         ///< primary picked full-res seed (z,y,x)
@@ -2279,6 +2284,30 @@ protected:
     void setupNoiseTool();
     void setupChannelMapsTool();
     void setupIsoLevelsTool();
+    // The spectral tools whose parameters are Inspector blocks (#685, batch 2),
+    // vtkWindowCube_SpectralTools.cpp: each is a checkable Tools entry, its block
+    // is made when it is first switched on and kept (so the settings stay) until
+    // the window closes; the run lives here, not in the block, so it survives
+    // the tool being switched off.
+    void setupLinewidthTool();
+    void setupBaselineTool();
+    void setupStackTool();
+    void setupLteTool();
+    void setLinewidthToolOn(bool on);
+    void setBaselineToolOn(bool on);
+    void setStackToolOn(bool on);
+    void setLteToolOn(bool on);
+    void runLinewidth();
+    void runBaseline();
+    void runStack();
+    void refreshStackList();
+    void showLteResult(const LteRun &run);
+    /// The line-width map as a product pane (a float map, as a moment is).
+    void addLinewidthProduct(const QByteArray &data, int width, int height,
+                             const QString &label, const QString &unit,
+                             const QVariantMap &recipe);
+    /// The cube is loading: a spectral tool cannot start; the block says so.
+    QString spectralToolBlocker() const;
     void setChannelMapsToolOn(bool on);
     void generateChannelMaps();
     void setIsoLevelsToolOn(bool on);
@@ -2287,6 +2316,14 @@ protected:
     /// The moment order the next switch-on of Moments starts from.
     int m_momentOrderRequest{ 0 };
     QPointer<ChannelMapsSettings> m_channelMapsBlock;
+    QPointer<LinewidthBlock> m_linewidthBlock;
+    QPointer<BaselineBlock> m_baselineBlock;
+    QPointer<StackBlock> m_stackBlock;
+    QPointer<LteParamBlock> m_lteBlock;
+    QPointer<LteResultView> m_lteResultView;
+    bool m_linewidthRunning{ false };
+    bool m_baselineRunning{ false };
+    bool m_stackRunning{ false };
     QPointer<IsoLevelsPanel> m_isoLevelsPanel;
     QPointer<QAction> m_actIsoLevels;
     /// Mount the controls wherever they are hosted; \a reveal also switches to the
