@@ -72,6 +72,9 @@ struct SimField
     /// volume's voxels); known once the volume is read.
     std::array<double, 2> rampRange{ 0.0, 0.0 };
     bool rampRangeKnown{ false };
+    /// The 1st percentile of the voxels: the ramp's lower end when a typed Max lies
+    /// below the automatic one (the median).
+    double rampFloor{ 0.0 };
     /// Where the field starts to show. With opacity by value off, the 3-D ramp starts
     /// here (none: the 95th percentile); with it on, a typed value cuts below it in
     /// both views.

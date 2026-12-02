@@ -1,6 +1,7 @@
 #ifndef vtkWindowCube_H
 #define vtkWindowCube_H
 
+#include "LutPanelTarget.h"
 #include "ContourLayer.h"
 #include "ContourSets.h"
 #include "RemoteSessionRecovery.h"
@@ -142,6 +143,8 @@ class Pane2DView;
 class QToolButton;
 class RemoteRenderWidget;
 class LUTCustomizerDialog;
+class LUTCustomizerWidget;
+class LutPanelDock;
 class ProfileWidget;
 class PvDiagramWidget;
 class ToolResultDialog;
@@ -483,6 +486,12 @@ private slots:
     void showLUTCustomizer();
     void updateLUTCustomizer();
     void showLUTCustomizer3D();
+    // What each colour map editor does with an edit, shared by its floating dialog
+    // and by the colour map panel (vtkWindowCube_LutPanel.cpp).
+    void onSliceLutEdited(LUTCustomizerWidget *editor);
+    void onVolumeLutEdited(LUTCustomizerWidget *editor);
+    void onPaneLutEdited(LUTCustomizerWidget *editor, Pane2DView *pane);
+    void bindVolumeLutEditor(LUTCustomizerWidget *editor);
 
     void setInteractorStyleImage();
     void setInteractorStyleProfile();
@@ -1008,6 +1017,15 @@ private:
     /// the diagram draws with its own colour scale, not a Pane2DView.
     QPointer<QWidget> m_pvScaleRow;
     QPointer<SegmentedToggle> m_pvScaleSeg;
+    /// ... and its colour map (issue #581, vtkWindowCube_PvDisplay.cpp): the same
+    /// list of maps as the other panes'. Its contours are a source of the
+    /// Contours tool (vtkWindowCube_Contours.cpp).
+    QPointer<QWidget> m_pvDisplayBox;
+    QPointer<QComboBox> m_pvColourCombo;
+    void buildPvDisplayControls(QWidget *page, QVBoxLayout *layout);
+    /// Show the diagram's colour map in the control (visible only while the PV
+    /// diagram is the active pane).
+    void syncPvDisplayControls();
     /// The status-line summary of how the active pane's product was made
     /// ("Moment 0 · channels 1–512 · mask off"); hidden for other panes.
     void updateActiveProductSummary();
@@ -1473,6 +1491,27 @@ protected:
     QPointer<LUTCustomizerDialog> lutCustomizer3D; ///< 3D volume LUT editor
     QPointer<LUTCustomizerDialog> m_paneLutCustomizer;  ///< §5.2: per-pane (Pane2DView) LUT editor
     QPointer<Pane2DView> m_paneLutTarget;               ///< the pane the dialog is editing
+
+    // The colour map editor as a panel under the panes. One editor, bound to what
+    // the active pane shows: the 2-D slice or moment, a product pane, or the 3-D
+    // volume.
+    using LutPanelTarget = visivo::LutPanelTarget;
+    void setupLutPanel();
+    LutPanelTarget resolveLutPanelTarget() const;
+    visivo::LutPaneId activeLutPaneId() const;   ///< the active slot and what it shows
+    /// Bind the panel to the active target. Without @p force only when the target
+    /// or its data changed; @p only restricts a forced rebind to one target.
+    void bindLutPanel(bool force, LutPanelTarget only = LutPanelTarget::None);
+    /// The Edit buttons, when the user chose the panel: show it on @p target.
+    bool openLutPanelFor(LutPanelTarget target);
+    QPointer<LutPanelDock> m_lutPanel;
+    LutPanelTarget m_lutPanelBound{ LutPanelTarget::None };
+    const void *m_lutPanelImage{ nullptr };      ///< identity of what it is bound to
+    const void *m_lutPanelLut{ nullptr };
+    QPointer<Pane2DView> m_lutPanelPane;
+    LutPanelTarget m_lutPanelWant{ LutPanelTarget::None };   ///< an Edit button's request
+    visivo::LutPaneId m_lutPanelWantPane;                    ///< ... valid for this pane, showing this
+    bool m_lutPanelEditing{ false };   ///< an edit is being applied: do not rebind under it
     QPointer<ProfileWidget> profileWidget;
     QPointer<ProfileWidget> probePlotWidget;
     /// The region spectrum product probePlotWidget shows last, so a
@@ -3181,12 +3220,19 @@ protected:
         bool tableActive{ false };
         QVector<double> values;                         ///< one per channel
         QString unit, ctype, frameName, note;
+        /// The unit the axis is shown in (issue #582): native, or m/s, km/s, Hz,
+        /// kHz, MHz, GHz. `shownUnit` is the unit the last answer was in (also
+        /// for the file's own axis), `unitOptions` what the axis can be shown in.
+        QString displayUnit{ QStringLiteral("native") };
+        QString shownUnit;
+        QStringList unitOptions;
         QString nativeFrame;                            ///< the file's SPECSYS
         /// The choice last ASKED for: a second pick before the first answer
         /// builds on it, and only the latest request's answer is applied.
         QString askedQuantity{ QStringLiteral("native") };
         QString askedFrame{ QStringLiteral("native") };
         double askedRestFreqHz{ 0.0 };
+        QString askedUnit{ QStringLiteral("native") };
         quint64 requestSeq{ 0 };
     };
     SpectralAxisChoice m_spectralAxis;
@@ -3196,7 +3242,15 @@ protected:
     QPointer<QMenu> m_menuSpectralAxis;
     void setupSpectralAxisMenu();
     void requestSpectralAxis(const QString &quantity, const QString &frame, double restFreqHz,
-                             bool quiet = false);
+                             const QString &unit, bool quiet = false);
+    /// The Unit submenu of Spectral Axis: what the axis answered it can be shown in.
+    QPointer<QMenu> m_menuSpectralUnit;
+    void rebuildSpectralUnitMenu();
+    /// The spectral axis is shown in @p newUnit instead of @p oldUnit (issue #582):
+    /// the PV's typed limits (m_pvRangeFrom/To, values of the axis) are converted
+    /// when the units measure the same thing, cleared when they do not (velocity
+    /// to frequency), and the diagram recomputed over the same part of the band.
+    void convertPvRangeForUnit(const QString &oldUnit, const QString &newUnit);
     void applySpectralAxisChange();
     bool remoteHasWcsAxis(int axis) const;
     double remoteVoxelToWcs(int axis, double voxelIndex, bool *ok = nullptr) const;
@@ -3565,13 +3619,14 @@ protected:
     bool m_contoursActionGuard{ false };   ///< the entry is being put back by the handler
     bool m_contoursOnBeforeGate{ false };  ///< the view gate switched the tool off while it was on
     bool m_contoursGateUnarm{ false };     ///< the view gate is unchecking the entry (not a press)
-    /// The source Show Contours works on: the map of the active pane, else the
-    /// slice when it is on screen, else the first map a pane shows.
+    /// The source Show Contours works on: the map of the active pane (or the PV
+    /// diagram), else the slice when it is on screen, else the first map a pane shows.
     struct ContourSource
     {
         QString product;
         bool slice{ false };
-        bool any() const { return slice || !product.isEmpty(); }
+        bool pv{ false };   ///< the PV diagram's own set
+        bool any() const { return slice || pv || !product.isEmpty(); }
     };
     ContourSource activeContourSource() const;
     bool contourSourceShown(const ContourSource &source) const;
@@ -3594,6 +3649,14 @@ protected:
     /// Start (or show again) the contours of the slice / of a map, with the usual levels.
     void startSliceContours();
     void startProductContours(const QString &productId);
+    void startPvContours();
+    /// Remove the PV diagram's set: the lines come off the diagram, which is drawn
+    /// again, and the set's engine, image and cached lines are freed.
+    void dropPvContourSet();
+    /// The visible pane that holds the PV diagram, or -1; whether it is the one
+    /// being worked in. The diagram's set lives in PvDiagramWidget.
+    int pvPaneSlot() const;
+    bool pvPaneActive() const;
     /// What the "Contours of" box lists and where it stands; @p standOnSlice or
     /// @p standOnProduct move it.
     void refreshContourTargets(bool standOnSlice = false,
@@ -3767,6 +3830,29 @@ protected:
     /// View > Units (simulation volumes): the same two controls as the
     /// Inspector's units row, where a user looks first.
     QPointer<QMenu> m_menuUnits;
+
+    // ── The brightness unit shown (issue #582; vtkWindowCube_DisplayUnits.cpp) ──
+    /// What the file's BUNIT can be shown in, from the backend (astropy).
+    visivo::units::BrightnessOffers m_brightnessOffers;
+    QString m_brightnessChoice;       ///< the unit shown, as offered; empty: the file's own
+    double m_brightnessScale{ 1.0 };  ///< file value × this = value shown
+    QPointer<QComboBox> m_brightnessCombo;
+    void addBrightnessInspectorRows(InspectorPanel *panel);
+    void requestBrightnessOffers();
+    void rebuildBrightnessControls();
+    void setBrightnessDisplayUnit(const QString &unit);
+    /// Rescale what the user fixed (colour range, contours, threshold) by
+    /// @p factor and read the data again in the unit now shown.
+    void reloadForBrightnessUnit(double factor);
+    /// The BUNIT spelling of the unit shown, empty for the file's own: what a
+    /// product or an export is asked to come out in.
+    QString brightnessDisplayUnit() const;
+    /// The noise estimate (shown in the display unit) in the file's own unit: the
+    /// Kinematic Lasso and the fit work on the file's values.
+    double noiseSigmaInFileUnits() const
+    {
+        return m_noiseSigma / BackendClient::displayValueScale(this->remoteDatasetId);
+    }
     QPointer<QAction> m_actPhysicalUnits;
     QPointer<QAction> m_actSetUnits;
     QPointer<QLabel> m_simTimeLabel;

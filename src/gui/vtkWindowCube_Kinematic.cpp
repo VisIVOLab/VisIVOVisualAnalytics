@@ -512,7 +512,7 @@ void vtkWindowCube::showKinematicModelDialog()
         const QString selection = u"Kinematic Lasso, %1 voxels"_s.arg(
                 this->m_lassoCountLabel ? this->m_lassoCountLabel->text().section(u' ', 0, 0)
                                         : u"?"_s);
-        const double sigma = this->m_noiseSigma;
+        const double sigma = this->noiseSigmaInFileUnits();
         const int minRingPix = 150;
         // The call for the replay record of the fit's products: the mask is the
         // body, with the ROI its own grow answers (LassoReplay), so the record
@@ -670,7 +670,7 @@ void vtkWindowCube::showKinematicModelDialog()
         const double x0 = spinX0->value(), y0 = spinY0->value(), vsys = spinVsys->value();
         const double lineSigma = spinSig->value(), pa = spinPa->value(), incl = spinIncl->value();
         const double vrot = spinVrot->value(), rmax = spinRmax->value();
-        const double sigma = this->m_noiseSigma;
+        const double sigma = this->noiseSigmaInFileUnits();
         QVariantMap params;
         params.insert(u"Selection"_s, selection);
         params.insert(u"Model"_s, rings.isEmpty()

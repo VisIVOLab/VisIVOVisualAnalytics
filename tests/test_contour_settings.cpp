@@ -628,3 +628,36 @@ void TestContourSettings::theLevelsInUseAreDescribed()
     QVERIFY(many.contains(QStringLiteral("…")));
     QVERIFY(vc::describeLevels(s, {}).isEmpty());
 }
+
+void TestContourSettings::rescalingKeepsEveryLevelsPhysicalValue()
+{
+    // The map is shown in mJy/beam instead of Jy/beam (issue #582): the same
+    // contours, in the unit now shown.
+    vc::Settings s;
+    s.levelMode = vc::LevelMode::List;
+    s.list = QStringLiteral("0.001, 0.0025");
+    s.lower = 0.001;
+    s.upper = 0.5;
+    s.sigma = 0.0004;
+    s.multiples = QStringLiteral("3, 5");
+    const vc::Settings shown = vc::rescaled(s, 1000.0);
+    QCOMPARE(shown.lower, 1.0);
+    QCOMPARE(shown.upper, 500.0);
+    QCOMPARE(shown.sigma, 0.4);
+    QCOMPARE(shown.multiples, QStringLiteral("3, 5"));   // times the noise, not a level
+    const std::vector<double> levels = vc::levels(shown);
+    QCOMPARE(levels.size(), size_t(2));
+    QCOMPARE(levels[0], 1.0);
+    QCOMPARE(levels[1], 2.5);
+    // Sigma levels follow the noise.
+    s.levelMode = vc::LevelMode::Sigma;
+    const std::vector<double> sigma = vc::levels(vc::rescaled(s, 1000.0));
+    QCOMPARE(sigma.size(), size_t(2));
+    QVERIFY(std::abs(sigma[0] - 1.2) < 1e-9);
+    // A list that does not read is left alone, and a bad factor changes nothing.
+    vc::Settings bad = s;
+    bad.list = QStringLiteral("1, x");
+    QCOMPARE(vc::rescaled(bad, 1000.0).list, QStringLiteral("1, x"));
+    QCOMPARE(vc::rescaled(s, 0.0).lower, s.lower);
+    QCOMPARE(vc::rescaled(s, std::nan("")).sigma, s.sigma);
+}

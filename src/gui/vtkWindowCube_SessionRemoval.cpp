@@ -121,6 +121,7 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     if (!m_pvProductId.isEmpty() && id == m_pvProductId) {
         if (PvDiagramWidget *pv = this->pvDiagramWidget.data()) {
             pvWidget = pv;
+            this->dropPvContourSet();   // free the set now, not when the widget is deleted
             pv->disconnect(this);
             this->pvDiagramWidget = nullptr;
             this->m_pvProductId.clear();

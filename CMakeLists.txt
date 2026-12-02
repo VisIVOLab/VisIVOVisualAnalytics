@@ -564,6 +564,14 @@ set(PROJECT_SOURCES
         src/gui/MovieExporter.h
         src/gui/MovieSizeChooser.cpp
         src/gui/MovieSizeChooser.h
+        src/gui/CameraPath.h
+        src/gui/FrameStamp.h
+        src/gui/ObjectTrack.h
+        src/gui/SimulationMovieDialog.cpp
+        src/gui/SimulationMovieDialog.h
+        src/gui/SnapshotMovie.cpp
+        src/gui/SnapshotMovie.h
+        src/gui/SnapshotMoviePlan.h
         src/gui/SaveViewDialog.cpp
         src/gui/SaveViewDialog.h
         src/gui/PublicationFigureDialog.cpp
@@ -601,6 +609,8 @@ set(PROJECT_SOURCES
         src/gui/SimulationDiagnosticsDialog.h
         src/gui/ObjectPropertiesDialog.cpp
         src/gui/ObjectPropertiesDialog.h
+        src/gui/MassFunctionsPanel.cpp
+        src/gui/MassFunctionsPanel.h
         src/gui/DecompressBeforeOpen.cpp
         src/gui/DecompressBeforeOpen.h
         src/gui/DiagnosticsWindow.cpp
@@ -612,6 +622,7 @@ set(PROJECT_SOURCES
         src/gui/LUTCustomizerWidget.cpp
         src/gui/LUTCustomizerWidget.h
         src/gui/LutEditorPrefs.h
+        src/gui/LutPanelTarget.h
         src/gui/LutPanelDock.cpp
         src/gui/LutPanelDock.h
         src/gui/MainWindow.cpp
@@ -732,12 +743,14 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Samp.cpp
         src/gui/vtkWindowCube_RemoteSlice.cpp
         src/gui/vtkWindowCube_Simulation.cpp
+        src/gui/vtkWindowCube_DisplayUnits.cpp
         src/gui/vtkWindowCube_Amr.cpp
         src/gui/vtkWindowCube_Probe.cpp
         src/gui/vtkWindowCube_Polarisation.cpp
         src/gui/vtkWindowCube_Lte.cpp
         src/gui/vtkWindowCube_Cosmology.cpp
         src/gui/vtkWindowCube_Region.cpp
+        src/gui/vtkWindowCube_LutPanel.cpp
         src/gui/vtkWindowCube_Setup.cpp
         src/gui/vtkWindowCube_Kinematic.cpp
         src/gui/vtkWindowCube_Lasso.cpp
@@ -828,6 +841,8 @@ set(PROJECT_SOURCES
         src/gui/ContourLayer.cpp
         src/gui/vtkWindowCube_Contours.cpp
         src/gui/vtkWindowCube_ExternalMap.cpp
+        src/gui/vtkWindowCube_PvDisplay.cpp
+        src/gui/PvDisplay.h
         src/gui/ContourLayer.h
         src/gui/ContourSettings.h
         src/gui/ContourSets.h

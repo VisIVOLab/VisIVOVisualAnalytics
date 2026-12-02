@@ -7,6 +7,7 @@
 #include "PlutoCartesianView.h"
 #include "PlutoCompanions.h"
 #include "FilePreview.h"
+#include "MassFunctions.h"
 #include "ObjectProperties.h"
 #include "ParticleProfiles.h"
 #include "ParticleSmooth.h"
@@ -307,23 +308,36 @@ struct BackendSpectralChoice
     QString quantity{ QStringLiteral("native") };   ///< native, frequency, vrad, vopt
     QString frame{ QStringLiteral("native") };      ///< native or a SPECSYS name
     double restFreqHz{ 0.0 };                       ///< 0: the header's
+    /// The unit the axis is shown in (issue #582): m/s, km/s, Hz, kHz, MHz, GHz;
+    /// native is the quantity's own.
+    QString unit{ QStringLiteral("native") };
+    /// The brightness unit the values are shown in (issue #582), one of the
+    /// file's offers; empty is the file's own. The moments and the PV diagram
+    /// come out in it, and a mask threshold sent with them is in it.
+    QString displayUnit;
 
     bool isNative() const
     {
         return (quantity.isEmpty() || quantity == QLatin1String("native"))
-                && (frame.isEmpty() || frame == QLatin1String("native"));
+                && (frame.isEmpty() || frame == QLatin1String("native"))
+                && (unit.isEmpty() || unit == QLatin1String("native"));
     }
 
-    /// @p body with spectral_quantity / spectral_frame / rest_freq_hz added,
-    /// for a choice that is not the file's own axis.
+    /// @p body with spectral_quantity / spectral_frame / rest_freq_hz /
+    /// spectral_unit added for a choice that is not the file's own axis, and
+    /// display_unit for a brightness shown in another unit.
     QJsonObject applyTo(QJsonObject body) const
     {
+        if (!displayUnit.isEmpty())
+            body.insert(QStringLiteral("display_unit"), displayUnit);
         if (isNative())
             return body;
         body.insert(QStringLiteral("spectral_quantity"), quantity);
         body.insert(QStringLiteral("spectral_frame"), frame);
         if (restFreqHz > 0.0)
             body.insert(QStringLiteral("rest_freq_hz"), restFreqHz);
+        if (!unit.isEmpty() && unit != QLatin1String("native"))
+            body.insert(QStringLiteral("spectral_unit"), unit);
         return body;
     }
 };
@@ -1699,6 +1713,9 @@ struct BackendSpectralAxisResult
     double restFreqHz{ 0.0 };
     double headerRestFreqHz{ 0.0 };
     QString note;
+    /// What this axis can be shown in (m/s and km/s, or Hz to GHz), empty when
+    /// it is neither a velocity nor a frequency (issue #582).
+    QStringList unitOptions;
 };
 
 // ── A-01: Aperture photometry ─────────────────────────────────────────────────
@@ -2782,6 +2799,10 @@ public:
     /// volume, or forget them (issue #524).
     visivo::units::UnitsResult setDatasetUnits(const QString &datasetId,
                                                 const visivo::units::UnitsRequest &request) const;
+    /// POST /v1/units/brightness: what a brightness in @p bunit can be shown in
+    /// (issue #582). An unreadable unit, or one with neither Jy nor K, comes back
+    /// with no options. Blocks: call it on a worker.
+    visivo::units::BrightnessOffers brightnessUnits(const QString &bunit) const;
     /// The factor the values of @p datasetId are asked in from every cube data
     /// route (slice, preview, subvolume, level of detail): physical units
     /// (issue #524). Process-wide and thread-safe, since the requests are made
@@ -2885,6 +2906,15 @@ public:
      *  open datasets of this client's session. Blocks: call it on a worker. */
     visivo::objprops::Result objectPropertiesFollowingTask(
             const visivo::objprops::Request &req, visivo::BackendTaskControl *control) const;
+    /** The volume of a snapshot's box, the evidence that it is a zoom-in and the
+     *  accretion rate of every black hole (issue #602), through
+     *  /v1/tasks/box_population: the inputs of the stellar mass function and the
+     *  black-hole luminosity function. @p datasetId is any open particle table of the
+     *  snapshot, @p blackHoleDatasetId its type 5 table (empty: the volume alone).
+     *  Blocks: call it on a worker. */
+    visivo::massfn::Population boxPopulationFollowingTask(
+            const QString &datasetId, const QString &blackHoleDatasetId,
+            visivo::BackendTaskControl *control) const;
     /** The particles of a region or SubFind object of a Gadget snapshot, written
      *  by the backend as a Gadget HDF5 file in its Workspace Exports
      *  (issue #601), through /v1/tasks/snapshot_crop, followed to its end like
@@ -3276,6 +3306,12 @@ public:
      *  (RenderTaskHandle). */
     BackendTaskCreateResult createRenderTask(const QString &taskPath,
                                              const QJsonObject &request) const;
+    /** GET /v1/particle_render/{id}/frames/{index} — one frame of a finished
+     *  ray-traced render, as the PNG the backend graded (a cube's too).
+     *  Blocking: from a worker. @p abort, when set, drops the request at once.
+     *  Empty with @p error set when it could not be read. */
+    QByteArray fetchRenderFrame(const QString &taskId, int index, QString &error,
+                                const std::atomic_bool *abort = nullptr) const;
     /** DELETE /v1/particle_render/{id} — stop a ray-traced render if it still
      *  runs and remove its frames; any render task, a cube's too. Bounded as
      *  cancelTask (@p timeoutMs, 0: 15 s). */
@@ -3415,12 +3451,15 @@ public:
      *  the persistent Workspace Exports dir and register it as a new
      *  dataset in the current session. WCS is preserved (CRPIX shifted).
      *  Inclusive 0-indexed bounds. @p outputBasename is optional; an
-     *  empty value lets the backend synthesise a name from source+range. */
+     *  empty value lets the backend synthesise a name from source+range.
+     *  @p displayUnit (issue #582): the brightness unit the file is written in,
+     *  one the cube offers; empty is the file's own. */
     BackendSaveSubregionResult saveCubeSubregion(const QString &datasetId,
                                                   int x0, int x1,
                                                   int y0, int y1,
                                                   int z0, int z1,
-                                                  const QString &outputBasename = {});
+                                                  const QString &outputBasename = {},
+                                                  const QString &displayUnit = {});
 
     /** POST /v1/cube/mask — blank (NaN) the voxels inside or outside a 3-D box,
      *  keeping FULL cube dimensions + WCS, and register the masked cube as a new
@@ -3472,7 +3511,8 @@ public:
                                                         int channel,
                                                         const QString &outputBasename = {},
                                                         const QString &axis = QStringLiteral("z"),
-                                                        bool physical = false);
+                                                        bool physical = false,
+                                                        const QString &displayUnit = {});
 
     // ── Dynamic-spectrum analysis ────────────────────────────────────────────
     /** POST /v1/dynspec/dedisperse — incoherent dedispersion at the given
@@ -3634,7 +3674,8 @@ public:
      *  ("native" or a SPECSYS name); @p restFreqHz > 0 replaces the header's.
      *  Blocks: call it on a worker. */
     BackendSpectralAxisResult spectralAxisTable(const QString &datasetId, const QString &quantity,
-                                                const QString &frame, double restFreqHz) const;
+                                                const QString &frame, double restFreqHz,
+                                                const QString &unit = QStringLiteral("native")) const;
     /** POST /v1/spectral/region: the mean spectrum over every pixel of a
      *  canonical image-frame region (full-resolution pixels), read from the
      *  file in blocks (issue #499). Blocks: call it on a worker. */

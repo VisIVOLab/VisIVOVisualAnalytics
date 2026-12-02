@@ -542,6 +542,9 @@ void LUTCustomizerWidget::setLiveApply()
     };
     QObject::connect(ui->comboLut, &QComboBox::activated, this, apply);
     QObject::connect(ui->comboScale, &SegmentedToggle::currentIndexChanged, this, apply);
+    // A half-typed exponent ("2." on the way to "2.5") is not a value to apply:
+    // the spin box reports on Enter, on leaving the field and on its arrows.
+    this->gammaSpin->setKeyboardTracking(false);
     QObject::connect(this->gammaSpin, &QDoubleSpinBox::valueChanged, this, apply);
     QObject::connect(ui->lineMin, &QLineEdit::editingFinished, this, apply);
     QObject::connect(ui->lineMax, &QLineEdit::editingFinished, this, apply);

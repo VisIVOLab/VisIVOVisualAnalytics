@@ -243,10 +243,19 @@ class SpectralChoice(BaseModel):
     spectral_frame: str = "native"
     # Replaces the header's rest frequency for the velocities (Hz).
     rest_freq_hz: float | None = None
+    # The unit the axis is shown in (issue #582): m/s or km/s for a velocity,
+    # Hz, kHz, MHz or GHz for a frequency; "native" is the quantity's own.
+    spectral_unit: str = "native"
+    # The brightness unit the values are shown in (issue #582), one of the
+    # file's offers (POST /v1/datasets/display-units): "Jy/beam" as "mJy/beam".
+    # The mask threshold of a moment is then in this unit too, and the map and
+    # its BUNIT come out in it. Empty: the file's own.
+    display_unit: str = ""
 
     def spectral_choice(self) -> dict[str, Any] | None:
         from .spectral_axis import normalize_choice  # noqa: PLC0415
-        return normalize_choice(self.spectral_quantity, self.spectral_frame, self.rest_freq_hz)
+        return normalize_choice(self.spectral_quantity, self.spectral_frame, self.rest_freq_hz,
+                                self.spectral_unit)
 
 
 class SpectralRangeChoice(SpectralChoice):
@@ -1105,6 +1114,35 @@ class ObjectPropertiesResponse(BaseModel):
     warnings: list[str] = []
     timing_s: dict[str, float] = {}
     exports: list[dict[str, Any]] = []
+
+
+class BoxPopulationRequest(BaseModel):
+    """What the galaxy stellar mass function and the black-hole luminosity
+    function of a box need besides the object table (issue #602): the volume
+    of the box, whether it is a zoom-in, and the accretion rate of every black
+    hole of the snapshot. ``dataset_id`` is any open particle table of the
+    snapshot (its header gives the volume); ``bh_dataset_id`` its black-hole
+    table (type 5), left out for the volume alone."""
+    dataset_id: str
+    bh_dataset_id: str = ""
+    #: The accretion-rate column of the black holes (the snapshot's BHMD block).
+    mdot_field: str = "bh_mdot"
+    #: Refuse more accreting black holes than this (they travel as a list).
+    max_rates: int = Field(5_000_000, ge=1)
+
+
+class BoxPopulationResponse(BaseModel):
+    valid: bool
+    error: str
+    #: Comoving volume (Mpc^3 and (Mpc/h)^3), h, redshift, the zoom-in
+    #: evidence and notes (app/object_properties.box_volume).
+    volume: dict[str, Any] = {}
+    #: Black holes of the snapshot, the accretion rates of those that accrete
+    #: (``rates_msun_yr``), how many there are and the column's definition.
+    black_holes: dict[str, Any] = {}
+    provenance: dict[str, Any] = {}
+    warnings: list[str] = []
+    timing_s: dict[str, float] = {}
 
 
 class SnapshotCropObject(BaseModel):

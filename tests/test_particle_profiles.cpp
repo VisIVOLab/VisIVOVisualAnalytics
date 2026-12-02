@@ -1253,6 +1253,24 @@ void TestParticleProfiles::thePointFieldsFollowTheCentreChoice()
     QCOMPARE(json.value(u"target_row"_s).toInt(), 3);
 }
 
+void TestParticleProfiles::aShrinkingSphereCanStartNearAKnownPlace()
+{
+    // The backend's own start (the selection's centre of mass) when nothing is given.
+    profiles::CentreChoice centre;
+    QCOMPARE(profiles::centreJson(centre).value(u"mode"_s).toString(), u"shrinking_sphere"_s);
+    QVERIFY(!profiles::centreJson(centre).contains(u"start"_s));
+    QVERIFY(!profiles::centreJson(centre).contains(u"initial_radius"_s));
+    // A movie following an object starts the search where the object is expected (#395).
+    centre.start = { 10.0, 20.0, 30.0 };
+    centre.initialRadius = 2.5;
+    const QJsonObject json = profiles::centreJson(centre);
+    QCOMPARE(json.value(u"start"_s).toArray().at(1).toDouble(), 20.0);
+    QCOMPARE(json.value(u"initial_radius"_s).toDouble(), 2.5);
+    // A start with a missing coordinate is not sent half.
+    centre.start = { 10.0, std::nan(""), 30.0 };
+    QVERIFY(!profiles::centreJson(centre).contains(u"start"_s));
+}
+
 void TestParticleProfiles::aSnapshotCropRunsAsATaskAndBringsItsPlanAndFile()
 {
     const QJsonObject gas{ { u"name"_s, u"gas"_s }, { u"source_rows"_s, 1000 },

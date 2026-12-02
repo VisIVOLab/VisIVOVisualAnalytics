@@ -542,7 +542,8 @@ void vtkWindowCube::publishPolarisationMaps(const BackendPolarisationPiResult &r
     // The stable keys carry the channel, so PI at two channels are two products
     // rather than one that silently overwrites the other — and recomputing the
     // same channel refreshes every pane already showing it.
-    const QString unit = this->m_brightnessUnit;
+    // The backend's polarisation maps are in the file's unit, whatever the display unit.
+    const QString unit = this->m_codeBunit.isEmpty() ? this->m_brightnessUnit : this->m_codeBunit;
     addImageProduct(u"polarisation"_s, u"stokes_pi_ch%1"_s.arg(channel),
                     u"Polarised intensity (ch %1)"_s.arg(channel + 1), pi, unit, params,
                     u"Inferno"_s);
@@ -725,7 +726,9 @@ void vtkWindowCube::publishRmSynthesisMaps(const BackendRmSynthesisResult &r, co
                                              : u"full"_s);
     const QString peakId = addImageProduct(
             u"polarisation"_s, u"fdf_peak_%1"_s.arg(key),
-            u"Peak |F(φ)|"_s, peak, this->m_brightnessUnit, params, u"Inferno"_s);
+            u"Peak |F(φ)|"_s, peak,
+            this->m_codeBunit.isEmpty() ? this->m_brightnessUnit : this->m_codeBunit, params,
+            u"Inferno"_s);
     // Faraday depth is signed and centred on zero — a diverging map, like a
     // velocity field, so the sign is readable at a glance.
     const QString depthId = addImageProduct(

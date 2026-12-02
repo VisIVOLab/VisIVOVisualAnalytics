@@ -1,0 +1,236 @@
+"""Display units of the spectral axis and of brightness (issue #582).
+
+An m/s cube and a km/s cube must show the same spectral axis and moment 1 in
+km/s; a Jy/beam map and an mJy/beam one must agree once both are shown in
+mJy/beam; what is exported carries the unit it is shown in.
+"""
+
+from __future__ import annotations
+
+import base64
+import zlib
+
+import numpy as np
+import pytest
+from astropy.io import fits
+
+from app.compute import worker_moment, worker_pv, worker_pv_save_fits
+from app.display_units import (brightness_conversion, brightness_offers, parse_unit,
+                               show_moment_payload, spectral_unit_options)
+from app.spectral_axis import normalize_choice, spectral_axis
+
+NZ, NY, NX = 61, 3, 4
+CENTRE_KMS, SIGMA_KMS = 12.0, 9.0
+
+
+def _velocity_cube(tmp_path, *, unit, bunit="Jy/beam", name=None, peak=1.0):
+    """A VRAD cube with one Gaussian line of known centre and width, the axis
+    written in ``unit`` (m/s or km/s) and the brightness in ``bunit``."""
+    per_kms = 1000.0 if unit == "m/s" else 1.0
+    h = fits.Header()
+    h["CTYPE1"], h["CTYPE2"] = "RA---SIN", "DEC--SIN"
+    h["CRVAL1"], h["CRVAL2"], h["CRPIX1"], h["CRPIX2"] = 136.9, -0.7, 2.0, 2.0
+    h["CDELT1"], h["CDELT2"], h["CUNIT1"], h["CUNIT2"] = -1e-4, 1e-4, "deg", "deg"
+    h["CTYPE3"], h["CRPIX3"], h["CUNIT3"] = "VRAD", 1.0, unit
+    h["CRVAL3"], h["CDELT3"] = -30.0 * per_kms, 2.0 * per_kms
+    h["RESTFRQ"], h["RADESYS"], h["BUNIT"] = 1.420405751e9, "ICRS", bunit
+    h["BMAJ"], h["BMIN"], h["BPA"] = 1e-3, 1e-3, 0.0
+    v = -30.0 + 2.0 * np.arange(NZ)
+    line = peak * np.exp(-0.5 * ((v - CENTRE_KMS) / SIGMA_KMS) ** 2)
+    data = np.zeros((NZ, NY, NX), np.float32)
+    data[:, 1, 2] = line
+    path = tmp_path / (name or f"cube_{unit.replace('/', '')}.fits")
+    fits.PrimaryHDU(data, h).writeto(path)
+    return path
+
+
+def _map(result):
+    return np.frombuffer(base64.b64decode(result["data_base64"]), np.float32).reshape(
+        result["height"], result["width"])
+
+
+def _moment(path, order, choice=None):
+    return worker_moment(str(path), order, 0, NZ - 1, False, 0.0, False, False, None, choice)
+
+
+# ── The offers ───────────────────────────────────────────────────────────────
+
+def test_jy_per_beam_is_offered_in_jy_mjy_ujy_keeping_the_beam():
+    offers = brightness_offers("Jy/beam")
+    assert [o["unit"] for o in offers["options"]] == ["Jy/beam", "mJy/beam", "µJy/beam"]
+    assert [o["scale"] for o in offers["options"]] == pytest.approx([1.0, 1e3, 1e6])
+    # The FITS spelling has no micro sign (a header card is ASCII).
+    assert offers["options"][2]["fits"] == "uJy/beam"
+
+
+def test_an_mjy_file_is_offered_the_other_prefixes_with_the_right_factors():
+    options = {o["unit"]: o["scale"] for o in brightness_offers("mJy/beam")["options"]}
+    assert options == pytest.approx({"mJy/beam": 1.0, "Jy/beam": 1e-3, "µJy/beam": 1e3})
+
+
+def test_kelvin_is_offered_in_k_and_mk():
+    options = {o["unit"]: o["scale"] for o in brightness_offers("K")["options"]}
+    assert options == pytest.approx({"K": 1.0, "mK": 1e3})
+
+
+def test_the_unit_is_kept_as_the_file_spells_it():
+    # "JY/BEAM" is read; the other prefixes are written the way astropy and a
+    # header write them, the rest of the unit as the file has it.
+    assert [o["unit"] for o in brightness_offers("JY/BEAM")["options"]][:2] == ["JY/BEAM",
+                                                                               "mJy/BEAM"]
+    assert brightness_offers("Jy beam-1")["options"][1]["unit"] == "mJy beam-1"
+    assert brightness_offers("Jy/beam km/s")["options"][1]["unit"] == "mJy/beam km/s"
+
+
+@pytest.mark.parametrize("bunit", ["", "(unknown)", "adu", "counts/s", "W/m2", "nonsense unit"])
+def test_an_unknown_or_other_unit_gets_no_conversion(bunit):
+    assert brightness_offers(bunit)["options"] == []
+    assert parse_unit(bunit) is None or bunit in ("W/m2", "adu", "counts/s")
+
+
+def test_conversion_refuses_a_unit_the_file_does_not_offer():
+    assert brightness_conversion("Jy/beam", "") is None
+    assert brightness_conversion("Jy/beam", "Jy/beam") is None
+    assert brightness_conversion("Jy/beam", "mJy/beam") == (pytest.approx(1e3), "mJy/beam")
+    assert brightness_conversion("Jy/beam", "µJy/beam") == (pytest.approx(1e6), "uJy/beam")
+    with pytest.raises(ValueError):
+        brightness_conversion("Jy/beam", "K")
+    with pytest.raises(ValueError):
+        brightness_conversion("adu", "mJy/beam")
+
+
+def test_spectral_units_by_what_the_axis_measures():
+    assert spectral_unit_options("m/s") == ["m/s", "km/s"]
+    assert spectral_unit_options("km / s") == ["m/s", "km/s"]
+    assert spectral_unit_options("Hz") == ["Hz", "kHz", "MHz", "GHz"]
+    assert spectral_unit_options("m") == []          # a wavelength is not converted
+    assert spectral_unit_options("") == []
+    assert spectral_unit_options("flurb") == []
+
+
+# ── The spectral axis ────────────────────────────────────────────────────────
+
+def test_m_s_and_km_s_cubes_give_the_same_axis_in_km_s(tmp_path):
+    ms = _velocity_cube(tmp_path, unit="m/s")
+    kms = _velocity_cube(tmp_path, unit="km/s")
+    a = spectral_axis(str(ms), "native", display_unit="km/s")
+    b = spectral_axis(str(kms), "native", display_unit="km/s")
+    assert a["unit"] == b["unit"] == "km/s"
+    np.testing.assert_allclose(a["values"], b["values"], atol=1e-9)
+    assert a["unit_options"] == ["m/s", "km/s"]
+    # As in the file the axis keeps its own unit; the options are the same.
+    own = spectral_axis(str(ms), "native")
+    assert own["unit"] == "m/s" and own["values"][1] == pytest.approx(-28000.0)
+    assert spectral_axis(str(ms), "native", display_unit="m/s")["values"][1] == pytest.approx(
+        -28000.0)
+
+
+def test_a_frequency_axis_in_each_frequency_unit(tmp_path):
+    path = _velocity_cube(tmp_path, unit="km/s")
+    hz = spectral_axis(str(path), "frequency")
+    assert hz["unit"] == "Hz" and hz["unit_options"] == ["Hz", "kHz", "MHz", "GHz"]
+    for unit, per_hz in (("kHz", 1e-3), ("MHz", 1e-6), ("GHz", 1e-9)):
+        shown = spectral_axis(str(path), "frequency", display_unit=unit)
+        assert shown["unit"] == unit
+        np.testing.assert_allclose(shown["values"], np.asarray(hz["values"]) * per_hz, rtol=1e-12)
+
+
+def test_a_unit_of_the_wrong_kind_is_refused(tmp_path):
+    path = _velocity_cube(tmp_path, unit="km/s")
+    with pytest.raises(ValueError, match="cannot be shown"):
+        spectral_axis(str(path), "native", display_unit="GHz")
+    with pytest.raises(ValueError, match="not a spectral display unit"):
+        spectral_axis(str(path), "native", display_unit="parsec")
+
+
+def test_the_unit_makes_a_choice_only_when_it_is_one():
+    assert normalize_choice("native", "native", None, None) is None
+    assert normalize_choice("native", "native", None, "native") is None
+    # Older choices keep their cache key: no "unit" entry unless asked.
+    assert normalize_choice("vrad", "native", None) == {"quantity": "vrad", "frame": "native",
+                                                        "rest_freq_hz": None}
+    assert normalize_choice("native", "native", None, "km/s") == {
+        "quantity": "native", "frame": "native", "rest_freq_hz": None, "unit": "km/s"}
+    with pytest.raises(ValueError):
+        normalize_choice("native", "native", None, "furlongs")
+
+
+# ── Moments ──────────────────────────────────────────────────────────────────
+
+def test_moment1_of_an_m_s_cube_and_a_km_s_cube_agree_in_km_s(tmp_path):
+    choice = normalize_choice("native", "native", None, "km/s")
+    out = {}
+    for unit in ("m/s", "km/s"):
+        path = _velocity_cube(tmp_path, unit=unit)
+        out[unit] = {o: _moment(path, o, choice) for o in (0, 1, 2)}
+    for order in (1, 2):
+        assert out["m/s"][order]["moment_unit"] == "km/s"
+        np.testing.assert_allclose(_map(out["m/s"][order])[1, 2], _map(out["km/s"][order])[1, 2],
+                                   rtol=1e-6)
+    assert _map(out["m/s"][1])[1, 2] == pytest.approx(CENTRE_KMS, abs=0.05)
+    assert _map(out["m/s"][2])[1, 2] == pytest.approx(SIGMA_KMS, rel=0.01)
+    # M0 is the integral over km/s whatever the file wrote.
+    assert out["m/s"][0]["moment_unit"] == "Jy/beam km/s"
+    np.testing.assert_allclose(_map(out["m/s"][0])[1, 2], _map(out["km/s"][0])[1, 2], rtol=1e-6)
+
+
+def test_moment0_in_mjy_per_beam_km_s_is_a_thousand_times_the_jy_one(tmp_path):
+    jy = _velocity_cube(tmp_path, unit="km/s", name="jy.fits")
+    mjy = _velocity_cube(tmp_path, unit="km/s", bunit="mJy/beam", name="mjy.fits", peak=1000.0)
+    choice = normalize_choice("native", "native", None, "km/s")
+    shown_jy = show_moment_payload(_moment(jy, 0, choice), 0, brightness_conversion(
+        "Jy/beam", "mJy/beam"))
+    shown_mjy = show_moment_payload(_moment(mjy, 0, choice), 0, brightness_conversion(
+        "mJy/beam", "mJy/beam"))
+    assert shown_jy["moment_unit"] == shown_mjy["moment_unit"] == "mJy/beam km/s"
+    assert shown_jy["bunit"] == "mJy/beam"
+    np.testing.assert_allclose(_map(shown_jy), _map(shown_mjy), rtol=1e-5)
+    assert shown_jy["range_max"] == pytest.approx(shown_mjy["range_max"], rel=1e-5)
+
+
+def test_the_moments_without_a_brightness_are_not_scaled(tmp_path):
+    path = _velocity_cube(tmp_path, unit="km/s")
+    payload = _moment(path, 1)
+    shown = show_moment_payload(payload, 1, brightness_conversion("Jy/beam", "mJy/beam"))
+    assert shown["data_base64"] == payload["data_base64"]
+    assert shown["moment_unit"] == "km/s" and shown["bunit"] == "mJy/beam"
+    # The cached payload itself stays the file's.
+    assert payload["bunit"] == "Jy/beam"
+
+
+def test_the_mask_threshold_comes_back_in_the_unit_shown(tmp_path):
+    path = _velocity_cube(tmp_path, unit="km/s")
+    payload = worker_moment(str(path), 0, 0, NZ - 1, True, 0.1, False, False, None, None)
+    shown = show_moment_payload(payload, 0, brightness_conversion("Jy/beam", "mJy/beam"))
+    assert shown["threshold_used"] == pytest.approx(100.0)
+
+
+# ── PV and exports ───────────────────────────────────────────────────────────
+
+_PATH = [[0.0, 1.0], [3.0, 1.0]]
+
+
+def test_the_pv_diagram_is_shown_in_mjy_and_says_so(tmp_path):
+    path = _velocity_cube(tmp_path, unit="m/s")
+    choice = normalize_choice("native", "native", None, "km/s")
+    own = worker_pv(str(path), _PATH, 1, None, choice, None)
+    shown = worker_pv(str(path), _PATH, 1, None, choice, None, "mJy/beam")
+    assert own["bunit"] == "Jy/beam" and shown["bunit"] == "mJy/beam"
+    assert shown["spectral_axis_unit"] == "km/s"
+    def decode(payload):   # qCompress: a 4-byte length, then the zlib stream
+        return np.frombuffer(zlib.decompress(base64.b64decode(payload["data_base64"])[4:]),
+                             np.float32)
+    a, b = decode(own), decode(shown)
+    np.testing.assert_allclose(b, a * 1000.0, rtol=1e-5, atol=1e-6)
+
+
+def test_the_exported_pv_fits_carries_the_displayed_units(tmp_path):
+    path = _velocity_cube(tmp_path, unit="m/s")
+    choice = normalize_choice("native", "native", None, "km/s")
+    out = tmp_path / "pv.fits"
+    result = worker_pv_save_fits(str(path), str(out), _PATH, 1, None, choice, None, "mJy/beam")
+    assert result["bunit"] == "mJy/beam"
+    with fits.open(out) as hdul:
+        assert hdul[0].header["BUNIT"] == "mJy/beam"
+        assert hdul[0].header["CUNIT2"] == "km/s"
+        assert np.nanmax(hdul[0].data) == pytest.approx(1000.0, rel=0.05)

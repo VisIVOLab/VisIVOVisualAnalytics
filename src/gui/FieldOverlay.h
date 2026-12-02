@@ -174,9 +174,12 @@ struct OpacityRamp
     bool reversed{ false };
 };
 
-/// The range the ramp runs over when Min and Max are not typed: the 1st to the
+/// The range the ramp runs over when Min and Max are not typed: the median to the
 /// 99.9th percentile of the field's voxels (\a sample, which is reordered), not
-/// the extremes. The colour map's own range is a plane's in the slice and the
+/// the extremes. Starting at the median leaves the commonest half of the voxels
+/// transparent, so an added field shows its structures over the other field
+/// instead of a near-solid block (a field whose bulk sits high in its range, such
+/// as a pressure, was nearly opaque everywhere from the 1st percentile). The colour map's own range is a plane's in the slice and the
 /// box's in 3-D, so a ramp taken from either differs between the views (a Log
 /// ramp over the box's ten decades is opaque nearly everywhere, over one
 /// plane's few per cent it is not); this one is a property of the field, the
@@ -184,11 +187,24 @@ struct OpacityRamp
 inline std::array<double, 2> autoRampRange(std::vector<float> &sample,
                                            const std::array<double, 2> &dataRange)
 {
-    const double lo = quantile(sample, 0.01);
     const double hi = quantile(sample, 0.999);
-    if (!std::isfinite(lo) || !std::isfinite(hi) || !(hi > lo))
-        return dataRange;
-    return { lo, hi };
+    // A plateau (most voxels at one value, so the median is the top too): the
+    // 1st percentile, before the extremes, whose outliers would stretch the ramp.
+    for (const double q : { 0.5, 0.01 }) {
+        const double lo = quantile(sample, q);
+        if (std::isfinite(lo) && std::isfinite(hi) && hi > lo)
+            return { lo, hi };
+    }
+    return dataRange;
+}
+
+/// The lower end the ramp falls back to when a typed Max lies below the
+/// automatic one: the 1st percentile of the voxels (\a sample is reordered),
+/// \a fallback when the sample says nothing.
+inline double autoRampFloor(std::vector<float> &sample, double fallback)
+{
+    const double lo = quantile(sample, 0.01);
+    return std::isfinite(lo) ? lo : fallback;
 }
 
 /// The ramp's opacity (0..1) at \a value for a colour range lo..hi. NaN is 0
@@ -433,6 +449,68 @@ inline void scaleOpacityNodes(std::vector<std::pair<double, double>> &nodes, dou
     const double k = std::clamp(opacity, 0.0, 1.0);
     for (auto &n : nodes)
         n.second = std::clamp(n.second * k, 0.0, 1.0);
+}
+
+/// How opaque a field's most opaque voxels are, as extinction across the box:
+/// at ramp 1 a ray crossing the whole box in such material is absorbed to
+/// 1 - exp(-6) = 99.75 %. A ray adds up the ramp along its path, so the box
+/// fades where the field is faint and is opaque only through its bright parts.
+/// Without it (the ramp read as an opacity per sample, a hundred of them along
+/// a ray) every voxel above the ramp's start saturated the ray.
+inline constexpr double kBoxExtinction = 6.0;
+
+/// The opacity function's value for a ramp value \a r (0..1), per
+/// boxOpacityUnitDistance: 1 - exp(-kBoxExtinction r).
+inline double boxOpacity(double r)
+{
+    return 1.0 - std::exp(-kBoxExtinction * std::clamp(r, 0.0, 1.0));
+}
+
+/// The unit distance the opacity function of an added field is defined on: the
+/// box's longest edge (in the units the volume is drawn in), so a field's
+/// opacity is the opacity of a ray across the whole box. 1 (VTK's default)
+/// when the edge is unknown.
+inline double boxOpacityUnitDistance(double longestEdge)
+{
+    return longestEdge > 0.0 && std::isfinite(longestEdge) ? longestEdge : 1.0;
+}
+
+/// The (value, ramp) nodes of rampNodes as the box's (value, opacity) nodes:
+/// each opacity through boxOpacity, a segment cut into pieces so the curve
+/// stays smooth under the cast's linear interpolation in value.
+inline std::vector<std::pair<double, double>>
+boxOpacityNodes(const std::vector<std::pair<double, double>> &rampNodes)
+{
+    constexpr int kPieces = 8;
+    std::vector<std::pair<double, double>> out;
+    for (std::size_t i = 0; i < rampNodes.size(); ++i) {
+        if (i > 0) {
+            const auto &a = rampNodes[i - 1];
+            const auto &b = rampNodes[i];
+            for (int k = 1; k < kPieces; ++k) {
+                const double w = static_cast<double>(k) / kPieces;
+                out.emplace_back(a.first + w * (b.first - a.first),
+                                 boxOpacity(a.second + w * (b.second - a.second)));
+            }
+        }
+        out.emplace_back(rampNodes[i].first, boxOpacity(rampNodes[i].second));
+    }
+    return out;
+}
+
+/// VTK corrects an opacity-table entry for the sample step only above this
+/// (vtkOpenGLVolumeOpacityTable); a smaller one acts as an opacity per sample,
+/// so over hundreds of samples a haze that depends on their number. Set to 0
+/// the nodes at or below it: a ray across the box loses under 1e-4 of opacity.
+inline constexpr double kVtkCorrectedOpacityFloor = 1e-4;
+
+/// Zeroes the nodes whose opacity is at or below kVtkCorrectedOpacityFloor.
+inline void zeroUncorrectedOpacity(std::vector<std::pair<double, double>> &nodes)
+{
+    for (auto &n : nodes) {
+        if (n.second <= kVtkCorrectedOpacityFloor)
+            n.second = 0.0;
+    }
 }
 
 // ── Units, reads in flight, and what the 3-D cast can draw ─────────────────
