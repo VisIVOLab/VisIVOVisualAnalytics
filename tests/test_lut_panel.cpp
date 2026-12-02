@@ -204,7 +204,13 @@ void TestLutPanel::draggingALineAppliesOnRelease()
     QVERIFY(plot);
     plot->replot();
     QVERIFY(plot->itemCount() >= 2);
-    // Item 0 is the Min line. Press on it, move it to 10, let go.
+    // The Min line is the plot's first straight line (a text note may come before
+    // it). Press on it, move it to 10, let go.
+    QCPAbstractItem *minLine = nullptr;
+    for (int i = 0; i < plot->itemCount() && !minLine; ++i)
+        if (qobject_cast<QCPItemStraightLine *>(plot->item(i)))
+            minLine = plot->item(i);
+    QVERIFY(minLine);
     const QPoint at(static_cast<int>(plot->xAxis->coordToPixel(10.0)), 20);
     QMouseEvent press(QEvent::MouseButtonPress, at, plot->mapToGlobal(at), Qt::LeftButton,
                       Qt::LeftButton, Qt::NoModifier);
@@ -212,7 +218,7 @@ void TestLutPanel::draggingALineAppliesOnRelease()
                      Qt::NoModifier);
     QMouseEvent release(QEvent::MouseButtonRelease, at, plot->mapToGlobal(at), Qt::LeftButton,
                         Qt::NoButton, Qt::NoModifier);
-    emit plot->itemClick(plot->item(0), &press);
+    emit plot->itemClick(minLine, &press);
     emit plot->mouseMove(&move);
     // Moving alone changes nothing on the layer.
     QCOMPARE(updated.count(), 0);

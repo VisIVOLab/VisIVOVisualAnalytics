@@ -549,7 +549,8 @@ BackendListFilesResult BackendClient::listFiles(const QString &path) const
                                    e.value(QStringLiteral("type")).toString(),
                                    e.value(QStringLiteral("size")).toInteger(),
                                    e.value(QStringLiteral("modified_time")).toString(),
-                                   e.value(QStringLiteral("is_fits")).toBool(false) });
+                                   e.value(QStringLiteral("is_fits")).toBool(false),
+                                   e.value(QStringLiteral("dataset")).toString() });
     }
     return result;
 }

@@ -1,5 +1,7 @@
 #include "IsoLegend.h"
 
+#include "ColourBarColumn.h"
+
 #include <QEvent>
 #include <QFontDatabase>
 #include <QFontMetrics>
@@ -19,6 +21,7 @@ constexpr int kGap = 6;
 IsoLegend::IsoLegend(QWidget *parent)
     : QWidget(parent)
 {
+    setProperty(ColourBarColumn::kColourBarItem, true);   // it stands in the bars' strip
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_TranslucentBackground);
     QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -76,6 +79,8 @@ void IsoLegend::reposition()
             + kPad;
     setGeometry(p->width() - w - kMargin, kTop, w, h);
     raise();   // above the render surface
+    if (auto *column = qobject_cast<ColourBarColumn *>(p))
+        column->refit();   // the strip is as wide as what stands in it
 }
 
 void IsoLegend::paintEvent(QPaintEvent *)

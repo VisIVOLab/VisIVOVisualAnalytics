@@ -69,6 +69,7 @@
 #include "TestCubeStatRows.h"
 #include "TestRecentReopen.h"
 #include "TestColourBarTicks.h"
+#include "TestColourBarLayout.h"
 #include "TestIsoLevels.h"
 #include "TestSequentialColors.h"
 #include "TestImageLayerContext.h"
@@ -214,6 +215,7 @@ int main(int argc, char *argv[])
     { TestRecentReopen     t; status |= QTest::qExec(&t, argc, argv); }
     { TestThresholdShare   t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarTicks   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestColourBarLayout  t; status |= QTest::qExec(&t, argc, argv); }
     { TestIsoLevels        t; status |= QTest::qExec(&t, argc, argv); }
     { TestSequentialColors t; status |= QTest::qExec(&t, argc, argv); }
     { TestImageLayerContext t; status |= QTest::qExec(&t, argc, argv); }

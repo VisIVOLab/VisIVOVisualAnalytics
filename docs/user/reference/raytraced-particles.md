@@ -144,8 +144,9 @@ there, by the code that sizes the ray-traced view); it is also what *Remote
 
 *Box* draws the data's bounding box and *Colour bar* the colour scale (the
 colour column in a 3-D render; the relative column density, or the hue's
-quantity, in a projected map). Both appear in the view and on saved stills and
-frames.
+quantity, in a projected map). The box is drawn over the picture; the bar stands
+in a strip beside it, never over the data, and a saved still or frame has the
+same strip added on its right.
 
 ## Output
 

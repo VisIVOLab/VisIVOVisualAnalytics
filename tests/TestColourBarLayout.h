@@ -1,0 +1,27 @@
+#pragma once
+// TestColourBarLayout.h
+// QTest class for the numbers behind the one colour bar (ColourBarLayout.h):
+// a bar's width, the column that holds several, the labelled ticks and the
+// threshold caption. Header-only logic; no window.
+
+#include <QObject>
+
+class TestColourBarLayout : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void barIsAsWideAsItsWidestText();
+    void barKeepsRoomForTheLongestCaption();
+    void columnIsEmptyWithoutBars();
+    void columnHoldsBarsSideBySide();
+    void offsetsStartAtTheEdge();
+    void ticksAreFiveLabelledQuarters();
+    void ticksFollowTheScale();
+    void thresholdCaptionSaysWhenOutsideTheRange();
+    void slimBarKeepsTheStripAndThreeTicks();
+    void everyBarOfAGutterSpansTheImage();
+    void wideEnoughPaneKeepsTheFullBar();
+    void narrowPaneKeepsAxisLabelsAndSlimsTheBar();
+    void tooNarrowPaneHidesTheBar();
+};
