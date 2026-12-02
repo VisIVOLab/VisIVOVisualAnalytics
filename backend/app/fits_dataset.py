@@ -448,6 +448,16 @@ def image_data(path, hdu_index=None, opener=None):
         hdul.close()
 
 
+# Spellings of an angular CUNIT that WCSLIB refuses as written but that name one
+# unit unambiguously (matched case-insensitively), mapped to its FITS spelling.
+_ANGULAR_UNIT_SPELLINGS: dict[str, str] = {
+    "deg": "deg", "degree": "deg", "degrees": "deg",
+    "arcmin": "arcmin", "arcminute": "arcmin", "arcminutes": "arcmin",
+    "arcsec": "arcsec", "arcsecond": "arcsec", "arcseconds": "arcsec",
+    "rad": "rad", "radian": "rad", "radians": "rad",
+}
+
+
 class ScientificFitsDataset:
     """
     Minimal backend-side scientific FITS dataset helper.
@@ -613,7 +623,15 @@ class ScientificFitsDataset:
             ctype = str(header.get(f"CTYPE{axis}", "")).strip()
             cunit_key = f"CUNIT{axis}"
             cunit = str(header.get(cunit_key, "")).strip()
-            if self._is_celestial_ctype(ctype) and not self._is_angular_unit(cunit):
+            # A non-standard but unambiguous spelling ('DEGREE', 'ARCSEC') is
+            # the unit it names, not degrees: forcing 'deg' on an arcsecond
+            # header would scale the whole sky grid by 3600.
+            spelled = _ANGULAR_UNIT_SPELLINGS.get(cunit.lower())
+            if self._is_celestial_ctype(ctype) and spelled is not None and cunit != spelled:
+                logger.info("FITS WCS: CUNIT%s='%s' read as '%s'.", axis, cunit, spelled)
+                sanitized[cunit_key] = spelled
+                sanitized_axes.append(axis)
+            elif self._is_celestial_ctype(ctype) and not self._is_angular_unit(cunit):
                 logger.warning(
                     "Malformed FITS WCS: CTYPE%s='%s' with CUNIT%s='%s'. Overriding to 'deg' for compatibility.",
                     axis,

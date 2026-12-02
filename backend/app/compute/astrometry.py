@@ -256,6 +256,11 @@ def reference_celestial_grid(path: str) -> tuple[dict[str, Any], list[int]]:
     own pixel (x, y), which is what lets a viewer lay it over a moment map and
     draw regions on it as on one.
 
+    The WCS is built from the dataset's ``sanitized_header``, the one every
+    other reader of this cube uses: a header such as WALLABY's, with
+    ``CUNIT1 = 'DEGREE'``, opens as a cube because of that repair, and WCSLIB
+    refuses it as written when ``naxis`` is given.
+
     Raises ``ValueError`` when the dataset has no celestial WCS.
     """
     from astropy.wcs import WCS as _WCS  # noqa: PLC0415
@@ -265,7 +270,7 @@ def reference_celestial_grid(path: str) -> tuple[dict[str, Any], list[int]]:
     ndim = int(header.get("NAXIS", 0))
     if ndim < 2:
         raise ValueError("The reference dataset has no sky plane.")
-    wcs = _WCS(header, relax=True, naxis=ndim)
+    wcs = _WCS(dataset.sanitized_header, relax=True, naxis=ndim)
     if not wcs.has_celestial:
         raise ValueError("The reference dataset has no celestial WCS to reproject onto.")
     # FITS axes of the sky pair, in header order: the earlier one is the
@@ -315,11 +320,15 @@ def worker_reproject(
         # slowest one (FREQ as FITS axis 1) still yields its sky plane. The
         # celestial axes keep their header order, which is the order of the
         # `.celestial` WCS handed to reproject below.
-        image = raw[_celestial_plane_index(dataset.header, raw.ndim)]
+        image = raw[_celestial_plane_index(dataset.sanitized_header, raw.ndim)]
         if image.ndim != 2:
             raise ValueError(f"Reprojection needs a 2-D plane, got shape {image.shape}.")
         image = np.array(image, dtype=np.float32)
         src_header = dataset.header.copy()
+        # What the source's WCS is built from: the repaired header (a unit
+        # spelled 'DEGREE' would fail as written), while ``src_header`` stays the
+        # file's own for the unit/beam keys carried to the output.
+        src_wcs_header = dataset.sanitized_header.copy()
     finally:
         hdul.close()
 
@@ -334,13 +343,13 @@ def worker_reproject(
 
     if order == 3:
         result_arr, footprint = reproject_exact(
-            (image, _WCS(src_header, relax=True).celestial),
+            (image, _WCS(src_wcs_header, relax=True).celestial),
             target_wcs.celestial,
             shape_out=target_shape_tuple,
         )
     else:
         result_arr, footprint = reproject_interp(
-            (image, _WCS(src_header, relax=True).celestial),
+            (image, _WCS(src_wcs_header, relax=True).celestial),
             target_wcs.celestial,
             shape_out=target_shape_tuple,
             order=order,

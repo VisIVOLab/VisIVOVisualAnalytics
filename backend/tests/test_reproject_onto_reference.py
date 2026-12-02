@@ -161,3 +161,99 @@ class TestRoute(unittest.TestCase):
         r = self.client.post(f"/v1/astrometry/reproject/{map_id}", json={},
                              headers={**self.auth, "X-Visivo-Session": session})
         self.assertEqual(r.status_code, 422, r.text)
+
+
+# ── Non-standard unit spellings (WALLABY: CUNIT1/2 = 'DEGREE') ────────────────
+#
+# WCSLIB refuses 'DEGREE' as written once the WCS is built with an explicit
+# ``naxis`` (what the reference grid needs), so the route answered 422 although
+# the file opens as a cube: the cube viewer builds its WCS from the dataset's
+# repaired header. The grid and the reprojection must use that same header.
+
+_SPELLINGS = ["DEGREE", "DEGREES", "deg ", "Deg", "DEG", "degrees"]
+
+
+def _sin_cube(path: str, cunit: str) -> None:
+    """A WALLABY-like RA/Dec SIN cube with a VOPT axis and the given CUNIT1/2."""
+    h = fits.Header()
+    h["CTYPE1"] = "RA---SIN"; h["CRPIX1"] = 20.5; h["CRVAL1"] = 150.0
+    h["CDELT1"] = -1.0e-3;    h["CUNIT1"] = cunit
+    h["CTYPE2"] = "DEC--SIN"; h["CRPIX2"] = 15.5; h["CRVAL2"] = 2.0
+    h["CDELT2"] = 1.0e-3;     h["CUNIT2"] = cunit
+    h["CTYPE3"] = "VOPT";     h["CRPIX3"] = 1.0;  h["CRVAL3"] = 1.0e6
+    h["CDELT3"] = -5000.0;    h["CUNIT3"] = "m/s"
+    h["BUNIT"] = "Jy/beam"
+    fits.PrimaryHDU(np.zeros((4, 30, 40), np.float32), header=h).writeto(path, overwrite=True)
+
+
+def _sin_map(path: str, cunit: str) -> None:
+    h = fits.Header()
+    h["CTYPE1"] = "RA---SIN"; h["CRPIX1"] = 50.5; h["CRVAL1"] = 150.0
+    h["CDELT1"] = -5.0e-4;    h["CUNIT1"] = cunit
+    h["CTYPE2"] = "DEC--SIN"; h["CRPIX2"] = 50.5; h["CRVAL2"] = 2.0
+    h["CDELT2"] = 5.0e-4;     h["CUNIT2"] = cunit
+    h["BUNIT"] = "Jy/beam"
+    fits.PrimaryHDU(np.ones((100, 100), np.float32), header=h).writeto(path, overwrite=True)
+
+
+class TestUnitSpellings:
+    @pytest.mark.parametrize("cunit", _SPELLINGS)
+    def test_reference_grid_of_a_cube_with_a_nonstandard_angular_unit(self, tmp_path, cunit):
+        from app.compute import reference_celestial_grid
+        cube = str(tmp_path / "cube.fits")
+        _sin_cube(cube, cunit)
+        header, shape = reference_celestial_grid(cube)
+        assert shape == [30, 40]
+        assert header["CTYPE1"] == "RA---SIN" and header["WCSAXES"] == 2
+        assert abs(header["CDELT1"]) == pytest.approx(1.0e-3)
+
+    @pytest.mark.parametrize("cunit", _SPELLINGS)
+    def test_map_and_cube_both_spelled_oddly_reproject(self, tmp_path, cunit):
+        from app.compute import reference_celestial_grid, worker_reproject
+        cube, mapfile = str(tmp_path / "cube.fits"), str(tmp_path / "map.fits")
+        _sin_cube(cube, cunit)
+        _sin_map(mapfile, cunit)
+        header, shape = reference_celestial_grid(cube)
+        result = worker_reproject(mapfile, str(tmp_path / "out.fits"), header, shape, 1)
+        assert (result["height"], result["width"]) == (30, 40)
+        assert result["finite_fraction"] > 0.9          # same sky: fully covered
+        assert result["bunit"] == "Jy/beam"
+
+    def test_arcsec_header_is_read_as_arcsec_not_as_degrees(self, tmp_path):
+        # The repair used to force 'deg' on any unit astropy would not parse, so
+        # CDELT = 1e-3 with CUNIT 'ARCSEC' became a 1e-3 degree pixel.
+        from app.compute import reference_celestial_grid
+        cube = str(tmp_path / "cube.fits")
+        _sin_cube(cube, "ARCSEC")
+        header, _ = reference_celestial_grid(cube)
+        assert abs(header["CDELT1"]) == pytest.approx(1.0e-3 / 3600.0)
+
+    def test_the_cube_viewer_and_the_reference_grid_agree_on_the_wcs(self, tmp_path):
+        from app.compute import reference_celestial_grid
+        from app.fits_dataset import ScientificFitsDataset
+        cube = str(tmp_path / "cube.fits")
+        _sin_cube(cube, "DEGREE")
+        ds = ScientificFitsDataset(cube)
+        assert ds.wcs is not None and ds.wcs_status == "sanitized"
+        header, _ = reference_celestial_grid(cube)
+        assert header["CRVAL1"] == pytest.approx(float(ds.wcs.wcs.crval[0]))
+
+
+class TestRouteWithNonstandardUnits(TestRoute):
+    """The 422 of the real app: a 'DEGREE' cube as the reference of an added map."""
+
+    def setUp(self):
+        super().setUp()
+        _sin_cube(self.cube, "DEGREE")
+        _sin_map(self.map, "DEGREES")
+
+    def test_reference_dataset_id_reprojects_onto_the_cube(self):
+        cube_id, session = self._open(self.cube)
+        map_id, _ = self._open(self.map, session)
+        r = self.client.post(f"/v1/astrometry/reproject/{map_id}",
+                             json={"reference_dataset_id": cube_id, "order": 3},
+                             headers={**self.auth, "X-Visivo-Session": session})
+        self.assertEqual(r.status_code, 200, r.text)
+        d = r.json()
+        self.assertEqual((d["width"], d["height"]), (40, 30))
+        self.assertGreater(d["finite_fraction"], 0.9)
