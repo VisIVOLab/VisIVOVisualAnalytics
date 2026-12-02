@@ -60,6 +60,10 @@ private slots:
     void editedPathIsReadAgainOnlyWhileItsPlotIsOpen();
     void takenRowsLeaveThePlotOpen();
     void aLivePathKeepsItsRowsWhenItsPlotWindowWasClosed();
+    void anAnswerAfterItsRowWasRemovedIsDropped();
+    void anAnswerAfterDeleteAndUndoIsDropped();
+    void anAnswerForAPathNeverPlottedIsDroppedWhenItIsDeleted();
+    void anOlderRowRemovedLeavesTheAnswerHeard();
     void removedRowClosesItsPlot();
     void anOlderRowLeavesTheNewerPlotAlone();
     void aNewPlotReplacesTheOldOne();
@@ -186,6 +190,61 @@ void TestPathPlotBook::aLivePathKeepsItsRowsWhenItsPlotWindowWasClosed()
     QVERIFY(book.closeExcept({ 3 }).isEmpty());
     // Only when the path itself goes do its rows go.
     QCOMPARE(book.closeExcept({}), QStringList{ u"pathprofile1"_s });
+}
+
+// The runs are asynchronous: a profile is read after an edit (or a Measure) and the answer
+// comes later. These stand for the answer arriving late: it is heard only while its ticket
+// is current.
+void TestPathPlotBook::anAnswerAfterItsRowWasRemovedIsDropped()
+{
+    PathPlotBook<QWidget> book;
+    book.adopt(3, makePlot());
+    book.keptAs(3, keepRow(u"pathprofile1"_s));
+    const int run = book.ticket(3);   // a vertex was dragged: the profile is read again
+    QVERIFY(book.current(3, run));
+    // Before the answer, the user removes the row (and with it the plot).
+    book.forgetProduct(u"pathprofile1"_s);
+    settle();
+    QVERIFY(!book.hasPlot(3));
+    QVERIFY(!book.current(3, run));   // so the answer would not bring plot and row back
+    QVERIFY(book.movedPaths([](int) -> const visivo::regions::Region * { return nullptr; }).isEmpty());
+    QVERIFY(book.current(3, book.ticket(3)));   // a later run is heard again
+}
+
+void TestPathPlotBook::anAnswerAfterDeleteAndUndoIsDropped()
+{
+    PathPlotBook<QWidget> book;
+    book.adopt(3, makePlot());
+    book.keptAs(3, keepRow(u"pathprofile1"_s));
+    const int run = book.ticket(3);
+    // The path is deleted ...
+    QCOMPARE(book.closeExcept({}), QStringList{ u"pathprofile1"_s });
+    // ... and Undo puts it back (it is in the list again) before the answer comes.
+    QVERIFY(book.closeExcept({ 3 }).isEmpty());
+    QVERIFY(!book.current(3, run));
+    QVERIFY(book.current(3, book.ticket(3)));
+}
+
+void TestPathPlotBook::anAnswerForAPathNeverPlottedIsDroppedWhenItIsDeleted()
+{
+    // The first Measure is still running when the path goes: nothing was adopted yet.
+    PathPlotBook<QWidget> book;
+    const int run = book.ticket(5);
+    QVERIFY(book.closeExcept({ 1 }).isEmpty());
+    QVERIFY(!book.current(5, run));
+}
+
+void TestPathPlotBook::anOlderRowRemovedLeavesTheAnswerHeard()
+{
+    PathPlotBook<QWidget> book;
+    book.adopt(3, makePlot());
+    book.keptAs(3, keepRow(u"pathprofile1"_s));
+    book.adopt(3, makePlot());
+    book.keptAs(3, keepRow(u"pathprofile2"_s));
+    const int run = book.ticket(3);
+    book.forgetProduct(u"pathprofile1"_s);   // not the row of the plot on screen
+    QVERIFY(book.hasPlot(3));
+    QVERIFY(book.current(3, run));
 }
 
 void TestPathPlotBook::removedRowClosesItsPlot()

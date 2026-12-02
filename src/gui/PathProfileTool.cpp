@@ -170,7 +170,7 @@ void PathProfileTool::measure(const Request &request)
     canonical.remove(u"props"_s);
     const int width = m_settings ? m_settings->widthPixels() : 1;
     const int pathId = request.path.id;
-    const int generation = ++m_generation[pathId];
+    const int generation = m_plots.ticket(pathId);
     ++m_running;
     if (m_settings)
         m_settings->setBusy(true);
@@ -184,8 +184,8 @@ void PathProfileTool::measure(const Request &request)
         // Busy until every run is answered (several paths can be read at once).
         if (--m_running <= 0 && m_settings)
             m_settings->setBusy(false);
-        if (generation != m_generation.value(pathId))
-            return;   // this path was asked for again meanwhile
+        if (!m_plots.current(pathId, generation))
+            return;   // asked again, deleted or its row removed meanwhile
         if (request.stillCurrent && !request.stillCurrent(request.path))
             return;   // deleted or moved meanwhile: these numbers are not its
         if (!p.valid) {

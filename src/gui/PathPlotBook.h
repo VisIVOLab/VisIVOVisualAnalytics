@@ -15,6 +15,9 @@
 //     per measurement), so nothing of a path that is gone stays in Session
 //     Data or in memory; Undo of the deletion brings the path back, not its
 //     plot or rows: measuring it again gives them anew;
+//   * an answer that comes after its path was deleted (even if Undo brought the path
+//     back) or after the row of its plot was removed is dropped: runs carry a
+//     ticket (ticket / current) that deletion and row removal spend;
 //   * a path whose geometry is edited while its plot is open is read again
 //     (movedPaths), so the plot never shows a path that is not on the image.
 
@@ -78,6 +81,13 @@ public:
             m_asked.remove(it.key());
             it = m_plots.erase(it);
         }
+        // A run still reading a deleted path must not bring its plot or row back,
+        // not even when the path returns by Undo before the answer comes.
+        for (auto it = m_generation.begin(); it != m_generation.end(); ++it)
+            if (liveRegionIds.count(it.key()) == 0) {
+                ++it.value();
+                m_asked.remove(it.key());
+            }
         // Rows of a path whose plot entry is already gone (its newest row was
         // removed first): a deleted path must never leave a row behind.
         for (auto it = m_rows.begin(); it != m_rows.end();) {
@@ -105,8 +115,24 @@ public:
             if (QPointer<Plot> plot = m_plots.take(it.key()))
                 plot->close();
             m_asked.remove(it.key());
+            // The plot and row that a run in flight would replace are gone: the
+            // user removed them, so its answer is not wanted.
+            invalidate(it.key());
             it = m_product.erase(it);
         }
+    }
+
+    /// A run for path @p regionId starts: the ticket it must show to be heard.
+    int ticket(int regionId) { return ++m_generation[regionId]; }
+    /// Is run @p run of path @p regionId still the newest, and the path not deleted or
+    /// its row removed since? An answer without a current ticket is dropped.
+    bool current(int regionId, int run) const { return m_generation.value(regionId) == run; }
+    /// Drop every answer still on its way for path @p regionId.
+    void invalidate(int regionId)
+    {
+        auto it = m_generation.find(regionId);
+        if (it != m_generation.end())
+            ++it.value();
     }
 
     /// The profile of @p path was asked for (its plot, if any, shows or will show it).
@@ -135,6 +161,7 @@ public:
 private:
     QHash<int, QPointer<Plot>> m_plots;   ///< by region id
     QHash<int, QString> m_product;        ///< region id -> the row its plot belongs to
+    QHash<int, int> m_generation;         ///< region id -> newest run (never reset: tickets stay unique)
     QHash<int, QStringList> m_rows;       ///< region id -> every row kept from it
     QHash<int, visivo::regions::Region> m_asked;   ///< region id -> the path last asked for
 };

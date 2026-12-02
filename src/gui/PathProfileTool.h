@@ -156,7 +156,6 @@ private:
     QHash<int, Request> m_requests;   ///< the last request of each path, to read it again
     std::function<void(const QStringList &)> m_removeRows;
     QWidget *m_plotParent{ nullptr };
-    QHash<int, int> m_generation;   ///< per path: the newest run, older answers are dropped
     int m_running{ 0 };             ///< runs not answered yet (the Measure button is busy)
 };
 
