@@ -49,9 +49,6 @@ namespace {
 /// the content is ever laid out in.
 constexpr int kWithScrollBar = VisivoTheme::kLeftDockWidth - 16;
 
-/// Narrower than the Blend toggle (Composite | MIP | MinIP) needs beside a label.
-constexpr int kNarrowDock = 216;
-
 /// The left dock as WorkspaceChrome hosts it: a column of the theme's width.
 struct LeftDock
 {
@@ -280,6 +277,104 @@ private:
         addPlutoSections(d);
     }
 
+    /// A dock too narrow for the widest value beside its label: the rows that need
+    /// it (and only those) put their value under the label, and the page still fits.
+    /// The widths come from what this platform's fonts measure, not from pixels.
+    static void checkAValueTooWideGoesUnderItsLabel()
+    {
+        LeftDock dock(1000);
+        volumeState(dock);
+        dock.show();
+        const int widest = dockfit::widestValueMin(dock.scroll->widget());
+        QVERIFY2(widest > 0, "no value to measure");
+        // 1000 px: everything is beside its label.
+        for (QWidget *w : dock.scroll->widget()->findChildren<QWidget *>())
+            QVERIFY2(!w->property("dockStacked").toBool(), "a row is stacked in a wide dock");
+
+        // A few px short of what the widest value needs: it stacks, the page fits.
+        dock.container.setFixedWidth(dockfit::dockWidthForValue(widest, -6));
+        QTest::qWait(20);
+        dockfit::checkFits(dock.scroll, dock.scroll->widget());
+        dockfit::checkNothingElided(dock.scroll->widget());
+        dockfit::checkOneValueColumn(dock.scroll->widget());   // stacked exactly when it does not fit
+        int stacked = 0;
+        for (QWidget *w : dock.scroll->widget()->findChildren<QWidget *>())
+            stacked += w->property("dockStacked").toBool() ? 1 : 0;
+        QVERIFY2(stacked >= 1, "the widest value did not go under its label");
+
+        // Room for it plus a margin: every row is beside its label again.
+        dock.container.setFixedWidth(dockfit::dockWidthForValue(widest, 20));
+        QTest::qWait(20);
+        dockfit::checkOneValueColumn(dock.scroll->widget());
+        for (QWidget *w : dock.scroll->widget()->findChildren<QWidget *>())
+            QVERIFY2(!w->property("dockStacked").toBool(),
+                     "a row stayed stacked after widening past its value's minimum");
+    }
+
+    /// The pane's "More maps..." path: a map added to the colour-map combo after the
+    /// row is shown. Its minimum grows with the name, and a row that can no longer
+    /// give it that goes under the label instead of clipping the name. Sized from
+    /// the colour-map row's own minimum, so it holds on any platform's fonts.
+    static void checkANameAddedAfterShowingStillFits()
+    {
+        LeftDock dock(1000);
+        QVBoxLayout *lay = dock.section(u"DISPLAY"_s);
+        QWidget *page = dock.scroll->widget();
+        QComboBox *combo = colourMapCombo(page);
+        auto *row = makeKeyValueRow(
+                u"Color map"_s, makeValueWithAction(combo, linkButton(u"Edit"_s, page), page), page);
+        lay->addWidget(row);
+        dock.show();
+        auto *h = qobject_cast<QHBoxLayout *>(row->layout());
+        QWidget *value = h->itemAt(1)->widget();
+        const int before = valueMinWidth(value);
+        // Room for the row as it is, with a margin: beside its label.
+        dock.container.setFixedWidth(dockfit::dockWidthForValue(before, 20));
+        QTest::qWait(20);
+        QVERIFY2(!row->property("dockStacked").toBool(), "the row starts beside its label");
+
+        const int comboBefore = combo->minimumWidth();
+        // A name 40 px wider than any the combo has: past the margin, yet short
+        // enough to fit the row once it is stacked.
+        const QFontMetrics fm(combo->font());
+        int widest = 0;
+        for (int i = 0; i < combo->count(); ++i)
+            widest = std::max(widest, fm.horizontalAdvance(combo->itemText(i)));
+        QString name = u"Physics"_s;
+        while (fm.horizontalAdvance(name) < widest + 40)
+            name += u'm';
+        combo->addItem(QIcon(), name);
+        QTest::qWait(20);   // the refresh is made when control returns to the event loop
+        QVERIFY2(combo->minimumWidth() > comboBefore, "the combo's minimum did not follow its items");
+        const int after = valueMinWidth(value);
+        QVERIFY2(after > before + 20, "the long name did not widen the value past the margin");
+        QVERIFY2(row->property("dockStacked").toBool(),
+                 "the row stayed beside its label with a name that no longer fits");
+        combo->setCurrentIndex(combo->count() - 1);
+        QCoreApplication::processEvents();
+        dockfit::checkFits(dock.scroll, dock.scroll->widget());
+        dockfit::checkNothingElided(dock.scroll->widget());
+        dockfit::checkOneValueColumn(dock.scroll->widget());
+        // Taking it out again brings the row back beside its label.
+        combo->removeItem(combo->count() - 1);
+        QTest::qWait(20);
+        QVERIFY2(!row->property("dockStacked").toBool(), "the row stayed stacked after the removal");
+    }
+
+    /// Run a check under this platform's default font and under a wider one (a
+    /// monospace stand-in for the Linux CI's DejaVu against macOS's system font).
+    static void underBothFonts(void (*check)())
+    {
+        check();
+        const QFont before = qApp->font();
+        QFont wide(u"Menlo"_s);
+        wide.setStyleHint(QFont::Monospace);
+        wide.setPixelSize(before.pixelSize() > 0 ? before.pixelSize() : 13);
+        qApp->setFont(wide);
+        check();
+        qApp->setFont(before);
+    }
+
 private slots:
     void initTestCase()
     {
@@ -287,31 +382,12 @@ private slots:
         qApp->setStyleSheet(VisivoTheme::darkStyleSheet() + VisivoTheme::dockFieldStyleSheet());
     }
 
-    /// A dock too narrow for the Blend toggle beside its label: that row (and only
-    /// the rows that need it) puts its value under the label, and the page still
-    /// fits. This is what keeps a platform with a wider font from overflowing.
-    void aValueTooWideForItsRowGoesUnderItsLabel()
+    /// A dock too narrow for the widest value beside its label, and the pane's
+    /// "More maps..." path, each under this platform's font and a wider one.
+    void aValueTooWideForItsRowGoesUnderItsLabel() { underBothFonts(checkAValueTooWideGoesUnderItsLabel); }
+    void aNameAddedToTheColourMapAfterShowingStillFits()
     {
-        LeftDock dock(kNarrowDock);
-        volumeState(dock);
-        dock.show();
-        dockfit::checkFits(dock.scroll, dock.scroll->widget());
-        dockfit::checkNothingElided(dock.scroll->widget());
-        dockfit::checkOneValueColumn(dock.scroll->widget());
-        int stacked = 0;
-        for (QWidget *w : dock.scroll->widget()->findChildren<QWidget *>())
-            stacked += w->property("dockStacked").toBool() ? 1 : 0;
-        QVERIFY2(stacked >= 1, "no row stacked in a dock too narrow for the Blend toggle");
-        // Widened again, the rows come back beside their labels.
-        dock.container.setFixedWidth(VisivoTheme::kLeftDockWidth);
-        QTest::qWait(20);
-        for (QWidget *w : dock.scroll->widget()->findChildren<QWidget *>())
-            QVERIFY2(!w->property("dockStacked").toBool(),
-                     qPrintable(u"a row stayed stacked after widening: w=%1 valueMin=%2"_s
-                                        .arg(w->layout() && w->layout()->count() > 0 && qobject_cast<QLabel*>(w->layout()->itemAt(0)->widget()) ? qobject_cast<QLabel*>(w->layout()->itemAt(0)->widget())->property("visivoFullText").toString() : QString())
-                                        .arg(valueMinWidth(w->layout() && w->layout()->count() > 1
-                                                                   ? w->layout()->itemAt(1)->widget()
-                                                                   : nullptr))));
+        underBothFonts(checkANameAddedAfterShowingStillFits);
     }
 
     /// A platform whose default font is wider than this machine's (the Linux CI's
@@ -327,37 +403,6 @@ private slots:
         for (auto fill : { sliceState, volumeState, plutoState })
             checkLeft(fill, kWithScrollBar);
         qApp->setFont(before);
-    }
-
-    /// The pane's "More maps..." path: a map added to the colour-map combo after the
-    /// row is shown. Its minimum grows with the name, and a row that can no longer
-    /// give it that goes under the label instead of clipping the name.
-    void aNameAddedToTheColourMapAfterShowingStillFits()
-    {
-        LeftDock dock(VisivoTheme::kLeftDockWidth);
-        QVBoxLayout *lay = dock.section(u"DISPLAY"_s);
-        QWidget *page = dock.scroll->widget();
-        QComboBox *combo = colourMapCombo(page);
-        auto *row = makeKeyValueRow(
-                u"Color map"_s, makeValueWithAction(combo, linkButton(u"Edit"_s, page), page), page);
-        lay->addWidget(row);
-        dock.show();
-        QVERIFY2(!row->property("dockStacked").toBool(), "the row starts beside its label");
-        const int before = combo->minimumWidth();
-        combo->addItem(QIcon(), u"PhysicsContourSpectrumMap"_s);
-        QTest::qWait(20);   // the refresh is made when control returns to the event loop
-        QVERIFY2(combo->minimumWidth() > before, "the combo's minimum did not follow its items");
-        QVERIFY2(row->property("dockStacked").toBool(),
-                 "the row stayed beside its label with a name that no longer fits");
-        combo->setCurrentIndex(combo->count() - 1);
-        QCoreApplication::processEvents();
-        dockfit::checkFits(dock.scroll, dock.scroll->widget());
-        dockfit::checkNothingElided(dock.scroll->widget());
-        dockfit::checkOneValueColumn(dock.scroll->widget());
-        // Taking it out again brings the row back beside its label.
-        combo->removeItem(combo->count() - 1);
-        QTest::qWait(20);
-        QVERIFY2(!row->property("dockStacked").toBool(), "the row stayed stacked after the removal");
     }
 
     void leftDock_slice_default() { checkLeft(sliceState, VisivoTheme::kLeftDockWidth); }

@@ -121,6 +121,36 @@ inline void checkNothingElided(QWidget *content)
     }
 }
 
+/// The widest minimum any label/value row's value (one that does not elide) asks
+/// for, measured as the rows are laid out on this machine's fonts. A test sizes its
+/// dock from this instead of assuming one platform's pixels.
+inline int widestValueMin(QWidget *content)
+{
+    int widest = 0;
+    const auto labels = content->findChildren<QLabel *>();
+    for (QLabel *key : labels) {
+        if (key->property("visivoElideMode").toInt() != static_cast<int>(Qt::ElideRight))
+            continue;
+        auto *h = qobject_cast<QHBoxLayout *>(key->parentWidget()->layout());
+        if (!h || h->count() < 2)
+            continue;
+        QWidget *value = h->itemAt(1)->widget();
+        const bool text = qobject_cast<QLabel *>(value) || qobject_cast<QAbstractButton *>(value)
+                || (qobject_cast<QLineEdit *>(value) && qobject_cast<QLineEdit *>(value)->isReadOnly());
+        if (value && !text)
+            widest = std::max(widest, visivo::dock::valueMinWidth(value));
+    }
+    return widest;
+}
+
+/// The width of a dock page whose rows have exactly @p valueMin for their value
+/// beside the label column, plus @p slack more.
+inline int dockWidthForValue(int valueMin, int slack = 0)
+{
+    // the section's side margins (10 + 10), the label column and the gap
+    return valueMin + visivo::dock::kLabelColumn + visivo::dock::kColumnGap + 20 + slack;
+}
+
 /// Every label/value row is one the shared builder made, and they all have the
 /// same label column and the same value column. A row of a hand-made layout (a
 /// label, then a field) is what put Color map, Threshold and Show as at three
