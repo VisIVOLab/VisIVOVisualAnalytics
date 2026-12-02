@@ -365,7 +365,8 @@ image or touching a blank pixel is left out. A path through collinear vertices
 gives exactly the profile of the straight line between its ends, and a bent path
 walks its legs in turn, so the distance is the length walked. The plot's *Save
 PNG* and *Save CSV* write it; the result is also kept in *Session Data* with the
-path it was taken on, and its plot closes when the path is deleted.
+path it was taken on. Deleting the path closes the plot but keeps the row, as for a
+region's statistics; removing the row from *Session Data* closes its plot too.
 
 ## Position-velocity diagrams
 

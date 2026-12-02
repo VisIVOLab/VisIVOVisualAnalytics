@@ -1099,7 +1099,7 @@ void vtkWindowCube::measurePathProfile(const Region &path)
         // the path is put back in the list from the row. No result window (the
         // row would raise the cube window instead of replaying the numbers).
         const int n = ++this->m_regionStatsCount;
-        this->registerAnalysisProduct(u"region"_s, label, params, /*window=*/nullptr,
+        return this->registerAnalysisProduct(u"region"_s, label, params, /*window=*/nullptr,
                                       this->scopedProductId(u"pathprofile%1"_s.arg(n)), QString(),
                                       /*revealProvenance=*/false, origin);
     };

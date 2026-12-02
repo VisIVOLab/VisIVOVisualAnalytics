@@ -107,7 +107,7 @@ void vtkWindowImage::analyzeLineRegion(const visivo::regions::Region &line)
     request.keep = [this, id = line.id](const QString &label, const QVariantMap &params,
                                         const QVariantMap &record, const QVariantMap &origin) {
         // Kept in Session Data with the path it was measured on.
-        this->registerAnalysisProduct(u"region"_s, label, params,
+        return this->registerAnalysisProduct(u"region"_s, label, params,
                                       this->scopedProductId(u"region-%1"_s.arg(id)), record,
                                       /*layerIndex=*/-1, origin);
     };

@@ -213,8 +213,6 @@ void PathProfileTool::show(const Request &request, const BackendRegionProfileRes
     title += u"  ·  %1 px wide"_s.arg(p.widthPix);
 
     // One plot per path: asking again replaces it instead of piling windows up.
-    if (QPointer<ProfileWidget> old = m_plots.take(path.id))
-        old->close();
     auto *plot = new ProfileWidget(m_plotParent);
     plot->setAttribute(Qt::WA_DeleteOnClose);
     plot->setWindowTitle(u"Profile Along Path"_s);
@@ -230,7 +228,7 @@ void PathProfileTool::show(const Request &request, const BackendRegionProfileRes
     plot->setSpectrumMeta(
             u"Profile along the path  ·  %1 valid samples of %2"_s.arg(p.validSamples).arg(p.values.size()),
             u"from %1 to %2"_s.arg(world(p.x.first(), p.y.first()), world(p.x.last(), p.y.last())));
-    m_plots.insert(path.id, plot);
+    m_plots.adopt(path.id, plot);
     plot->show();
 
     if (!request.keep)
@@ -252,21 +250,18 @@ void PathProfileTool::show(const Request &request, const BackendRegionProfileRes
     const QVariantMap origin = visivo::encodeListRegionOrigin(
             visivo::regions::toCanonical(path, 0.0).toVariantMap());
     params.insert(u"Measured on"_s, visivo::describeOrigin(origin));
-    request.keep(u"%1 profile"_s.arg(path.name), params, record, origin);
+    const QString productId = request.keep(u"%1 profile"_s.arg(path.name), params, record, origin);
+    m_plots.keptAs(path.id, productId);
 }
 
 void PathProfileTool::closePlotsExcept(const std::set<int> &liveRegionIds)
 {
-    for (auto it = m_plots.begin(); it != m_plots.end();) {
-        if (!it.value()) {
-            it = m_plots.erase(it);
-        } else if (liveRegionIds.count(it.key()) == 0) {
-            it.value()->close();   // WA_DeleteOnClose: the arrays go with the window
-            it = m_plots.erase(it);
-        } else {
-            ++it;
-        }
-    }
+    m_plots.closeExcept(liveRegionIds);
+}
+
+void PathProfileTool::forgetProduct(const QString &productId)
+{
+    m_plots.forgetProduct(productId);
 }
 
 void PathProfileTool::closeAllPlots()

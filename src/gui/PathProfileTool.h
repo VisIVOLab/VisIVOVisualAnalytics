@@ -16,15 +16,16 @@
 //     saves PNG and CSV) and hands the numbers to the window to keep in
 //     Session Data. The backend holds nothing after the answer: a profile
 //     opens no dataset and caches nothing, so what a removed region leaves
-//     behind is only the plot window, which the tool closes.
+//     behind is only the plot window, which the tool closes (the Session Data
+//     row stays, as a region's statistics row does; removing it closes its plot).
 //
 // What differs between the viewers (how a pixel is labelled on the sky, how a
 // product is registered) comes in through the Request's callbacks.
 
+#include "PathPlotBook.h"
 #include "RegionModel.h"
 #include "app/BackendClient.h"
 
-#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -106,8 +107,9 @@ public:
         std::function<bool(const visivo::regions::Region &)> stillCurrent;
         /// Keep the result: a Session Data product. @p record is the rows as a
         /// ToolResultDialog record; @p params the provenance; @p origin the path.
-        std::function<void(const QString &label, const QVariantMap &params,
-                           const QVariantMap &record, const QVariantMap &origin)>
+        /// Returns the product's id, so removing that row can close its plot.
+        std::function<QString(const QString &label, const QVariantMap &params,
+                              const QVariantMap &record, const QVariantMap &origin)>
                 keep;
     };
 
@@ -119,8 +121,14 @@ public:
     /// Run the profile. A request still running is superseded: its answer is dropped.
     void measure(const Request &request);
 
-    /// Close the plot windows of paths that are no longer in the list.
+    /// Close the plot windows of paths that are no longer in the list. The kept
+    /// profile row stays in Session Data, like a region's statistics row: it is
+    /// the record of a measurement, and its origin puts the path back (Undo of
+    /// a deleted region likewise brings the region, not the plot, back).
     void closePlotsExcept(const std::set<int> &liveRegionIds);
+    /// The profile row @p productId was removed from Session Data: the plot that
+    /// shows its numbers goes with it, and its arrays are freed.
+    void forgetProduct(const QString &productId);
     /// Close every plot window (the window is closing, or the dataset changed).
     void closeAllPlots();
 
@@ -128,7 +136,7 @@ private:
     void show(const Request &request, const BackendRegionProfileResult &p);
 
     QPointer<PathProfileSettings> m_settings;
-    QHash<int, QPointer<ProfileWidget>> m_plots;   ///< by region id
+    PathPlotBook<ProfileWidget> m_plots;
     QWidget *m_plotParent{ nullptr };
     int m_generation{ 0 };
 };
