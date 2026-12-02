@@ -3,6 +3,8 @@
 
 #include "TestCosmologyTools.h"
 
+#include "BackendSource.h"
+
 #include "BackendClient.h"
 #include "Catalogue3DParser.h"
 #include "CosmologyDistanceTable.h"
@@ -35,48 +37,10 @@ QJsonObject fromLiteral(const char *json)
     return QJsonDocument::fromJson(QByteArray(json)).object();
 }
 
-QString backendSource(const QString &relative)
-{
-    QFile f(QString::fromUtf8(VISIVO_REPO_ROOT) + u"/backend/app/"_s + relative);
-    if (!f.open(QIODevice::ReadOnly))
-        return {};
-    return QString::fromUtf8(f.readAll());
-}
-
-/// The fields of `class <name>(BaseModel):` in a router: one `name: type` per
-/// line at four spaces of indent, up to the next blank-line-separated block.
-QSet<QString> requestModelFields(const QString &relative, const QString &className)
-{
-    const QString src = backendSource(relative);
-    // The fields the class itself declares: a model may extend another one
-    // (the spectral-axis fields of issue #496 come from SpectralChoice).
-    const QRegularExpressionMatch declared =
-            QRegularExpression(u"^class %1\\(\\w+\\):"_s.arg(className),
-                               QRegularExpression::MultilineOption).match(src);
-    const qsizetype start = declared.hasMatch() ? declared.capturedStart() : -1;
-    if (start < 0)
-        return {};
-    const qsizetype end = src.indexOf(u"\n\n\n"_s, start);
-    const QString body = src.mid(start, end > start ? end - start : -1);
-    QSet<QString> fields;
-    static const QRegularExpression field(u"^    (\\w+): "_s, QRegularExpression::MultilineOption);
-    for (auto it = field.globalMatch(body); it.hasNext();)
-        fields.insert(it.next().captured(1));
-    return fields;
-}
-
-QSet<QString> keysOf(const QVariantMap &map)
-{
-    QSet<QString> keys;
-    for (const QString &k : map.keys())
-        keys.insert(k);
-    return keys;
-}
-
-QString joined(const QSet<QString> &set)
-{
-    return QStringList(set.begin(), set.end()).join(u", "_s);
-}
+using backendsource::joined;
+using backendsource::keysOf;
+using backendsource::requestModelFields;
+inline QString backendSource(const QString &relative) { return backendsource::read(relative); }
 
 /// c/H0 in Mpc for H0 = 70 km/s/Mpc.
 constexpr double kHubbleDistance70 = 299792.458 / 70.0;

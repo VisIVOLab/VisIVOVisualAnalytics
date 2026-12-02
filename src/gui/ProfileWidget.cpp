@@ -949,6 +949,20 @@ void ProfileWidget::clearFitOverlay()
     if (!ui->plot1) return;
     if (m_fitGraph) { ui->plot1->removeGraph(m_fitGraph); m_fitGraph = nullptr; }
     if (m_fitLabel) { ui->plot1->removeItem(m_fitLabel);  m_fitLabel = nullptr; }
+    // The many-component fit (issue #492): its curves, then the residual strip.
+    for (QCPGraph *g : std::as_const(m_multiGraphs))
+        ui->plot1->removeGraph(g);
+    m_multiGraphs.clear();
+    if (m_residualGraph) { ui->plot1->removeGraph(m_residualGraph); m_residualGraph = nullptr; }
+    if (m_residualRect) {
+        // remove() deletes the element; simplify() gives its row back.
+        ui->plot1->plotLayout()->remove(m_residualRect);
+        ui->plot1->plotLayout()->simplify();
+        m_residualRect = nullptr;
+    }
+    delete m_residualGroup;
+    m_residualGroup = nullptr;
+    m_multiFit = visivo::linefit::MultiFitResult();
 }
 
 void ProfileWidget::populateFitRangeCombo(QComboBox *combo)
@@ -1045,27 +1059,23 @@ visivo::linefit::FitWindow ProfileWidget::currentFitWindow() const
     return {};
 }
 
-void ProfileWidget::requestLineFit()
+bool ProfileWidget::prepareFitInput(int minChannels, const QString &what, QVector<double> *key,
+                                    QVector<double> *values, visivo::linefit::FitWindow *window)
 {
     if (m_backendUrl.isEmpty()) {
         QMessageBox::information(this, u"Line Fit"_s, u"Not connected to a backend."_s);
-        return;
+        return false;
     }
     // Keep only finite (key,value) pairs: region spectra contain NaN channels,
     // and Qt serialises non-finite doubles to JSON null, which the backend
     // cannot fit. Filtering here guarantees a clean, equal-length payload.
-    QVector<double> key, values;
     const int n = std::min(m_lastSpectrumKey.size(), m_lastSpectrumValues.size());
-    key.reserve(n);
-    values.reserve(n);
+    key->reserve(n);
+    values->reserve(n);
     for (int i = 0; i < n; ++i) {
         const double k = m_lastSpectrumKey.at(i), v = m_lastSpectrumValues.at(i);
-        if (std::isfinite(k) && std::isfinite(v)) { key.append(k); values.append(v); }
+        if (std::isfinite(k) && std::isfinite(v)) { key->append(k); values->append(v); }
     }
-    // The fit below always has a linear baseline: 5 parameters (amplitude,
-    // centre, width, offset, slope), and the backend wants one channel more
-    // than parameters so the residual has a degree of freedom.
-    constexpr int kMinFitChannels = 6;
     // A typed range is in the units of the axis it was typed on. After a
     // switch between velocity, frequency and channel it means nothing, and
     // fitting through it would quietly fit the wrong channels or all of them.
@@ -1076,16 +1086,29 @@ void ProfileWidget::requestLineFit()
         QMessageBox::information(this, u"Line Fit"_s,
                 u"The spectral axis changed since the fit range was typed, so the fit is "
                 u"back to the visible range. Fit again, or type a new range."_s);
-        return;
+        return false;
     }
-    const visivo::linefit::FitWindow window = this->currentFitWindow();
-    if (visivo::linefit::channelsInWindow(key, values, window) < kMinFitChannels) {
+    *window = this->currentFitWindow();
+    if (visivo::linefit::channelsInWindow(*key, *values, *window) < minChannels) {
         QMessageBox::information(this, u"Line Fit"_s,
-                u"Need at least %1 finite spectral channels in the fit range to fit a Gaussian "
-                u"with a baseline. Widen the range."_s
-                        .arg(kMinFitChannels));
-        return;
+                u"Need at least %1 finite spectral channels in the fit range to fit %2. "
+                u"Widen the range."_s
+                        .arg(minChannels)
+                        .arg(what));
+        return false;
     }
+    return true;
+}
+
+void ProfileWidget::requestLineFit()
+{
+    QVector<double> key, values;
+    visivo::linefit::FitWindow window;
+    // The fit below always has a linear baseline: 5 parameters (amplitude,
+    // centre, width, offset, slope), and the backend wants one channel more
+    // than parameters so the residual has a degree of freedom.
+    if (!this->prepareFitInput(6, u"a Gaussian with a baseline"_s, &key, &values, &window))
+        return;
     const bool emission = visivo::linefit::looksLikeEmission(key, values, window);
     const QString url = m_backendUrl, token = m_backendToken;
     const int gen = m_spectrumGeneration;
@@ -1215,6 +1238,237 @@ void ProfileWidget::overlayLineFit(const BackendLineFitResult &fit, const QStrin
 
     ui->plot1->replot();
     emit spectrumChanged();   // push the fit summary into the Inspector's stats readout
+}
+
+// ── Many-component line fit (issue #492) ─────────────────────────────────────
+// The same route as the quick fit above, asked for components. The parameters
+// live in the Inspector (LineFitSettings); this widget runs the call, draws the
+// components, their sum and the residual on the profile, and lets the user drag
+// a range out for a component.
+
+void ProfileWidget::requestMultiLineFit(const visivo::linefit::MultiFitSpec &spec)
+{
+    if (m_fitInProgress)
+        return;
+    const QString problem = visivo::linefit::specProblem(spec);
+    if (!problem.isEmpty()) {
+        QMessageBox::information(this, u"Line Fit"_s, problem);
+        emit multiFitFinished(false, problem);
+        return;
+    }
+    QVector<double> key, values;
+    visivo::linefit::FitWindow window;
+    // One channel more than the free parameters, so the residual has a degree
+    // of freedom and the errors exist.
+    const int minChannels = visivo::linefit::freeParameters(spec) + 1;
+    if (!this->prepareFitInput(minChannels, u"%1 line(s) with a %2 baseline"_s
+                                                    .arg(spec.components.size())
+                                                    .arg(spec.baseline),
+                               &key, &values, &window)) {
+        emit multiFitFinished(false, QString());
+        return;
+    }
+    const QString url = m_backendUrl, token = m_backendToken;
+    const int gen = m_spectrumGeneration;
+    m_fitInProgress = true;
+    if (m_btnFit) m_btnFit->setEnabled(false);
+    emit spectrumChanged();
+    QPointer<ProfileWidget> self(this);
+    auto *watcher = new QFutureWatcher<QJsonObject>(this);
+    QObject::connect(watcher, &QFutureWatcher<QJsonObject>::finished, this,
+                     [self, watcher, gen, window, spec]() {
+        const visivo::linefit::MultiFitResult result =
+                visivo::linefit::parseMultiResponse(watcher->result());
+        watcher->deleteLater();
+        if (!self) return;
+        self->m_fitInProgress = false;
+        if (self->m_btnFit) self->m_btnFit->setEnabled(!self->m_backendUrl.isEmpty());
+        emit self->spectrumChanged();
+        if (self->m_spectrumGeneration != gen) {   // the spectrum moved on: stale fit
+            emit self->multiFitFinished(false, QString());
+            return;
+        }
+        if (!result.valid) {
+            QMessageBox::warning(self, u"Line Fit"_s, u"Fit failed:\n%1"_s.arg(result.error));
+            emit self->multiFitFinished(false, result.error);
+            return;
+        }
+        self->overlayMultiFit(result, window, spec);
+        emit self->multiFitFinished(true, QString());
+    });
+    const QJsonObject body = visivo::linefit::multiRequestBody(values, key, spec, window);
+    watcher->setFuture(QtConcurrent::run([url, token, body]() -> QJsonObject {
+        BackendClient c(url, token);
+        return c.fitSpectralComponents(body);
+    }));
+}
+
+void ProfileWidget::overlayMultiFit(const visivo::linefit::MultiFitResult &fit,
+                                    const visivo::linefit::FitWindow &window,
+                                    const visivo::linefit::MultiFitSpec &spec)
+{
+    if (!ui->plot1 || m_lastSpectrumKey.isEmpty())
+        return;
+    this->clearFitOverlay();
+    m_multiFit = fit;
+    m_multiFitWindow = window;
+    m_multiFitSpec = spec;
+
+    // Each component sits on the baseline, so it reads against the data.
+    for (int i = 0; i < fit.components.size(); ++i) {
+        QVector<double> y = fit.components.at(i).curve;
+        for (int k = 0; k < y.size() && k < fit.curveBaseline.size(); ++k)
+            y[k] += fit.curveBaseline.at(k);
+        QCPGraph *g = ui->plot1->addGraph();
+        g->setPen(QPen(pinColour(i + 1), 1.3, Qt::DotLine));
+        g->setData(fit.curveX, y);
+        g->removeFromLegend();
+        m_multiGraphs.append(g);
+    }
+    QCPGraph *sum = ui->plot1->addGraph();
+    sum->setPen(QPen(QColor(255, 140, 0), 1.8, Qt::DashLine));
+    sum->setData(fit.curveX, fit.curveTotal);
+    sum->removeFromLegend();
+    m_multiGraphs.append(sum);
+
+    // The residual in a strip of its own under the profile, on the same x axis:
+    // on the profile's y axis it would be a line of noise near zero.
+    auto *rect = new QCPAxisRect(ui->plot1);
+    // Below whatever rows the layout has (a title may sit above the axis rect).
+    const int stripRow = ui->plot1->plotLayout()->rowCount();
+    ui->plot1->plotLayout()->addElement(stripRow, 0, rect);
+    ui->plot1->plotLayout()->setRowStretchFactor(stripRow, 0.3);
+    auto *group = new QCPMarginGroup(ui->plot1);
+    ui->plot1->axisRect()->setMarginGroup(QCP::msLeft | QCP::msRight, group);
+    rect->setMarginGroup(QCP::msLeft | QCP::msRight, group);
+    QCPAxis *rx = rect->axis(QCPAxis::atBottom);
+    QCPAxis *ry = rect->axis(QCPAxis::atLeft);
+    for (QCPAxis *a : { rx, ry }) {
+        QCPAxis *model = (a == rx) ? ui->plot1->xAxis : ui->plot1->yAxis;
+        a->setBasePen(model->basePen());
+        a->setTickPen(model->tickPen());
+        a->setSubTickPen(model->subTickPen());
+        a->setTickLabelColor(model->tickLabelColor());
+        a->setLabelColor(model->labelColor());
+        a->grid()->setPen(model->grid()->pen());
+    }
+    ry->setLabel(u"Residual"_s);
+    rx->setRange(ui->plot1->xAxis->range());
+    // The two x axes are one: zooming or dragging either moves both.
+    using RangeSignal = void (QCPAxis::*)(const QCPRange &);
+    QObject::connect(ui->plot1->xAxis, static_cast<RangeSignal>(&QCPAxis::rangeChanged), rx,
+                     [rx](const QCPRange &r) { rx->setRange(r); });
+    QPointer<QCustomPlot> plot(ui->plot1);
+    QObject::connect(rx, static_cast<RangeSignal>(&QCPAxis::rangeChanged), rx,
+                     [plot](const QCPRange &r) {
+                         if (plot && plot->xAxis->range() != r) {
+                             plot->xAxis->setRange(r);
+                             plot->replot();
+                         }
+                     });
+    rect->setRangeDrag(Qt::Horizontal);
+    rect->setRangeZoom(Qt::Horizontal);
+    rect->setRangeDragAxes(rx, ry);
+    rect->setRangeZoomAxes(rx, ry);
+    QCPGraph *res = ui->plot1->addGraph(rx, ry);
+    res->setPen(QPen(QColor(150, 150, 150), 1.0));
+    res->setData(fit.residualX, fit.residual);
+    res->removeFromLegend();
+    ry->grid()->setZeroLinePen(QPen(QColor(255, 140, 0, 150), 1.0, Qt::DashLine));
+    res->rescaleValueAxis();
+    m_residualRect = rect;
+    m_residualGraph = res;
+    m_residualGroup = group;
+
+    // The summary line, like the quick fit's: where the numbers are, and what to doubt.
+    QString summary = visivo::linefit::fitSummary(fit);
+    if (window.active)
+        summary += u" · fitted %1 to %2"_s.arg(window.xMin, 0, 'g', 6).arg(window.xMax, 0, 'g', 6);
+    if (!fit.warning.trimmed().isEmpty())
+        summary = u"⚠ CHECK THE FIT: %1 · %2"_s.arg(fit.warning.section(u'\n', 0, 0), summary);
+    if (m_specStatsLabel) {
+        m_specStatsLabel->setText(summary);
+        m_specStatsLabel->setToolTip(fit.warning);
+    }
+    ui->plot1->replot();
+    emit spectrumChanged();
+}
+
+// ── Dragging a range for a component ─────────────────────────────────────────
+
+void ProfileWidget::beginRangePick(int component)
+{
+    this->cancelRangePick();
+    if (!ui->plot1 || m_lastSpectrumKey.isEmpty())
+        return;
+    m_pickComponent = component;
+    m_savedInteractions = ui->plot1->interactions().toInt();
+    // The drag is the pick: panning would move the plot under the span.
+    ui->plot1->setInteractions(QCP::Interactions());
+    ui->plot1->setCursor(Qt::CrossCursor);
+    QPointer<ProfileWidget> self(this);
+    m_pickConnections << QObject::connect(ui->plot1, &QCustomPlot::mousePress, this,
+                                          [self](QMouseEvent *e) {
+        if (!self || self->m_pickComponent < 0 || e->button() != Qt::LeftButton)
+            return;
+        self->m_pickStart = self->ui->plot1->xAxis->pixelToCoord(e->pos().x());
+        self->m_pickActive = true;
+        if (!self->m_pickRect) {
+            self->m_pickRect = new QCPItemRect(self->ui->plot1);
+            self->m_pickRect->topLeft->setTypeY(QCPItemPosition::ptAxisRectRatio);
+            self->m_pickRect->bottomRight->setTypeY(QCPItemPosition::ptAxisRectRatio);
+            self->m_pickRect->topLeft->setCoords(self->m_pickStart, 0.0);
+            self->m_pickRect->bottomRight->setCoords(self->m_pickStart, 1.0);
+            QColor c = pinColour(self->m_pickComponent + 1);
+            self->m_pickRect->setPen(QPen(c, 1.0));
+            c.setAlpha(50);
+            self->m_pickRect->setBrush(c);
+        }
+    });
+    m_pickConnections << QObject::connect(ui->plot1, &QCustomPlot::mouseMove, this,
+                                          [self](QMouseEvent *e) {
+        if (!self || !self->m_pickActive || !self->m_pickRect)
+            return;
+        self->m_pickRect->bottomRight->setCoords(
+                self->ui->plot1->xAxis->pixelToCoord(e->pos().x()), 1.0);
+        self->ui->plot1->replot(QCustomPlot::rpQueuedReplot);
+    });
+    m_pickConnections << QObject::connect(ui->plot1, &QCustomPlot::mouseRelease, this,
+                                          [self](QMouseEvent *e) {
+        if (!self || !self->m_pickActive)
+            return;
+        const double end = self->ui->plot1->xAxis->pixelToCoord(e->pos().x());
+        const int component = self->m_pickComponent;
+        const double lo = std::min(self->m_pickStart, end);
+        const double hi = std::max(self->m_pickStart, end);
+        self->cancelRangePick();
+        // A click without a drag is not a range.
+        if (hi > lo)
+            emit self->rangePicked(component, lo, hi);
+    });
+}
+
+void ProfileWidget::cancelRangePick()
+{
+    for (const QMetaObject::Connection &c : std::as_const(m_pickConnections))
+        QObject::disconnect(c);
+    m_pickConnections.clear();
+    const bool was = m_pickComponent >= 0;
+    m_pickComponent = -1;
+    m_pickActive = false;
+    if (ui->plot1) {
+        if (m_pickRect) {
+            ui->plot1->removeItem(m_pickRect);
+            m_pickRect = nullptr;
+        }
+        if (was) {
+            ui->plot1->setInteractions(QCP::Interactions::fromInt(m_savedInteractions));
+            ui->plot1->unsetCursor();
+            ui->plot1->replot();
+        }
+    }
+    if (was)
+        emit rangePickEnded();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1774,6 +2028,76 @@ void ProfileWidget::saveSpectrumCsv()
     this->runGated([this]() { this->saveSpectrumCsvBody(); });
 }
 
+QString ProfileWidget::chooseCsvPath(const QString &title, const QString &suggestedName)
+{
+    QPointer<ProfileWidget> alive(this);
+    m_dialogInProgress = true;
+    auto _guard = qScopeGuard([&alive]() { if (alive) alive->m_dialogInProgress = false; });
+
+    // Build a proper default path: <Documents>/<name>.
+    // On macOS passing only a bare filename makes the native file picker
+    // open at $HOME and behave oddly (the user reported "fa cose strane").
+    // A full default path makes the picker land where the user actually
+    // expects to save data files, and remembers the directory afterwards.
+    QString defaultDir =
+            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (defaultDir.isEmpty() || !QFileInfo(defaultDir).isDir()) {
+        defaultDir = QDir::homePath();
+    }
+
+    // Construct the file dialog explicitly so we can make it *application
+    // modal* — the static convenience getSaveFileName() returns a window-
+    // modal dialog (a sheet on macOS), which blocks input to ProfileWidget
+    // only. The underlying cube viewer keeps firing live probe updates as
+    // the mouse passes over the slice, each of which mutates this widget's
+    // labels / plot — and that mutation is enough to dismiss the macOS
+    // sheet by itself. Application-modal stops cube hover from reaching
+    // here while the picker is up.
+    // Native standalone (parent=nullptr) Save dialog. Make ourselves the
+    // key window first so macOS restores focus to us on close — see
+    // runAppModalSaveDialog() for the full rationale.
+    this->raise();
+    this->activateWindow();
+    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
+    QFileDialog dlg(nullptr, title);
+    dlg.setAcceptMode(QFileDialog::AcceptSave);
+    dlg.setFileMode(QFileDialog::AnyFile);
+    dlg.setDefaultSuffix(u"csv"_s);
+    dlg.setNameFilters({ u"CSV files (*.csv)"_s,
+                         u"Text files (*.txt)"_s,
+                         u"All files (*)"_s });
+    dlg.setDirectory(defaultDir);
+    dlg.selectFile(suggestedName);
+    dlg.setWindowModality(Qt::ApplicationModal);
+    const int rc = dlg.exec();
+    if (!alive || rc != QDialog::Accepted)
+        return QString();
+    QString chosen = dlg.selectedFiles().value(0);
+    // The native macOS picker doesn't always append the filter extension if
+    // the user typed a name without one. Add .csv defensively when there is
+    // no extension at all (don't override the user's explicit .txt etc.).
+    if (!chosen.isEmpty() && QFileInfo(chosen).suffix().isEmpty())
+        chosen += u".csv"_s;
+    return chosen;
+}
+
+bool ProfileWidget::saveFitTable(const QString &csv, const QString &suggestedName)
+{
+    QPointer<ProfileWidget> alive(this);
+    const QString chosen = this->chooseCsvPath(u"Save line fit table"_s, suggestedName);
+    if (!alive || chosen.isEmpty())
+        return false;
+    QFile out(chosen);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+        QMessageBox::warning(this, u"Save line fit table"_s,
+                             u"Could not open file for writing:\n%1\n\n%2"_s
+                                     .arg(chosen, out.errorString()));
+        return false;
+    }
+    out.write(csv.toUtf8());
+    return true;
+}
+
 void ProfileWidget::saveSpectrumCsvBody()
 {
     // QPointer-aware: macOS native sheets run a nested event loop; if
@@ -1805,58 +2129,11 @@ void ProfileWidget::saveSpectrumCsvBody()
         return;
     }
 
-    // Build a proper default path: <Documents>/spectrum_x{px}_y{py}.csv.
-    // On macOS passing only a bare filename makes the native file picker
-    // open at $HOME and behave oddly (the user reported "fa cose strane").
-    // A full default path makes the picker land where the user actually
-    // expects to save data files, and remembers the directory afterwards.
-    QString defaultDir =
-            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    if (defaultDir.isEmpty() || !QFileInfo(defaultDir).isDir()) {
-        defaultDir = QDir::homePath();
-    }
-    const QString suggested = QDir(defaultDir).filePath(
+    const QString chosen = this->chooseCsvPath(
+            u"Save spectrum as CSV"_s,
             px >= 0 && py >= 0 ? u"spectrum_x%1_y%2.csv"_s.arg(px).arg(py) : u"spectrum.csv"_s);
-
-    // Construct the file dialog explicitly so we can make it *application
-    // modal* — the static convenience getSaveFileName() returns a window-
-    // modal dialog (a sheet on macOS), which blocks input to ProfileWidget
-    // only. The underlying cube viewer keeps firing live probe updates as
-    // the mouse passes over the slice, each of which mutates this widget's
-    // labels / plot — and that mutation is enough to dismiss the macOS
-    // sheet by itself. Application-modal stops cube hover from reaching
-    // here while the picker is up.
-    // Native standalone (parent=nullptr) Save dialog. Make ourselves the
-    // key window first so macOS restores focus to us on close — see
-    // runAppModalSaveDialog() for the full rationale.
-    this->raise();
-    this->activateWindow();
-    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
-    QFileDialog dlg(nullptr, u"Save spectrum as CSV"_s);
-    dlg.setAcceptMode(QFileDialog::AcceptSave);
-    dlg.setFileMode(QFileDialog::AnyFile);
-    dlg.setDefaultSuffix(u"csv"_s);
-    dlg.setNameFilters({ u"CSV files (*.csv)"_s,
-                         u"Text files (*.txt)"_s,
-                         u"All files (*)"_s });
-    dlg.setDirectory(defaultDir);
-    dlg.selectFile(QFileInfo(suggested).fileName());
-    dlg.setWindowModality(Qt::ApplicationModal);
-    const int rc = dlg.exec();
-    if (!alive) return;   // widget destroyed during the dialog
-    if (rc != QDialog::Accepted) {
-        return;  // user cancelled — entirely normal, not an error
-    }
-    QString chosen = dlg.selectedFiles().value(0);
-    if (chosen.isEmpty()) {
-        return;
-    }
-    // The native macOS picker doesn't always append the filter extension if
-    // the user typed a name without one. Add .csv defensively when there is
-    // no extension at all (don't override the user's explicit .txt etc.).
-    if (QFileInfo(chosen).suffix().isEmpty()) {
-        chosen += u".csv"_s;
-    }
+    if (!alive || chosen.isEmpty())
+        return;   // widget destroyed during the dialog, or the user cancelled (not an error)
 
     QFile out(chosen);
     if (!out.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {

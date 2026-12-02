@@ -434,6 +434,16 @@ BackendSpectrumResult BackendClient::spectralRegion(const QString &datasetId,
     return parseSpectrum(raw, error, displayValueScale(datasetId));
 }
 
+QJsonObject BackendClient::fitSpectralComponents(const QJsonObject &body) const
+{
+    QString error;
+    const QByteArray payload = performPost(
+            QUrl(m_baseUrl + QStringLiteral("/v1/spectral/linefit")), QJsonDocument(body), error);
+    if (!error.isEmpty())
+        return { { QStringLiteral("valid"), false }, { QStringLiteral("error"), error } };
+    return QJsonDocument::fromJson(payload).object();
+}
+
 BackendLineFitResult BackendClient::fitSpectralLine(const QVector<double> &values,
                                                     const QVector<double> &axis,
                                                     bool withBaseline, double xMin,

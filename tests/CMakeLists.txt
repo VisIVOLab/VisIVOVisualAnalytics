@@ -289,6 +289,8 @@ add_executable(VisIVOTests
     ${VISIVO_ROOT}/src/gui/MovieExporter.cpp
     TestProductRecipe.h
     test_product_recipe.cpp
+    TestLineFitComponents.h
+    test_line_fit_components.cpp
     TestSessionRemoval.h
     test_session_removal.cpp
     TestExternalMap.h
@@ -747,6 +749,49 @@ if (TARGET Qt6::Widgets)
         target_link_libraries(VisIVOImageFitLayoutTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
         add_test(NAME VisIVOImageFitLayout COMMAND VisIVOImageFitLayoutTest)
         set_tests_properties(VisIVOImageFitLayout PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+        # The spectral line fit's settings block at the Inspector's width (issue
+        # #492): no label, combo, field or table column is cut, with eight components
+        # shown and a result in the table. The theme's font and the icons that give a
+        # control its size are compiled in: the widths measured are the app's.
+        add_executable(VisIVOLineFitLayoutTest
+            test_line_fit_layout.cpp
+            ${VISIVO_ROOT}/src/gui/LineFitSettings.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOLineFitLayoutTest PROPERTIES AUTOMOC ON)
+        qt_add_resources(VisIVOLineFitLayoutTest line_fit_layout_icons
+            PREFIX "/icons"
+            BASE "${VISIVO_ROOT}/resources/icons"
+            FILES
+                ${VISIVO_ROOT}/resources/icons/chevron_up.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_up_light.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down_light.svg
+                ${VISIVO_ROOT}/resources/icons/check.svg
+                ${VISIVO_ROOT}/resources/icons/check_partial.svg
+                ${VISIVO_ROOT}/resources/icons/radio_dot.svg
+        )
+        qt_add_resources(VisIVOLineFitLayoutTest line_fit_layout_fonts
+            PREFIX "/fonts"
+            BASE "${VISIVO_ROOT}/resources/fonts"
+            FILES
+                ${VISIVO_ROOT}/resources/fonts/Lato-Light.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Regular.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Bold.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Black.ttf
+        )
+        target_include_directories(VisIVOLineFitLayoutTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        # Qt::Network: LineFitRequest.h reaches BackendClient.h, whose types it names.
+        target_link_libraries(VisIVOLineFitLayoutTest PRIVATE Qt::Widgets Qt::Network Qt::Svg Qt::Test)
+        add_test(NAME VisIVOLineFitLayout COMMAND VisIVOLineFitLayoutTest)
+        set_tests_properties(VisIVOLineFitLayout PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
     endif()
 endif()
