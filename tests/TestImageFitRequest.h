@@ -31,6 +31,7 @@ private slots:
     void pointRegionsBecomeComponents();
     void aRunDrawsOneEllipsePerComponent();
     void aNewRunReplacesTheEllipsesNotKept();
+    void drawingARunKeepsTheFitRegionSelected();
     void keptEllipsesAreOrdinaryRegions();
     void erasingARunTakesOnlyItsEllipses();
 };

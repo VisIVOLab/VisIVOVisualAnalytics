@@ -24,6 +24,7 @@ only drawn in the model and residual products.
 """
 from __future__ import annotations
 
+import re
 import warnings
 from typing import Any
 
@@ -104,6 +105,16 @@ def _parse_background(raw: Any) -> tuple[str, dict[str, float | None], bool]:
 
 
 # ── Model ────────────────────────────────────────────────────────────────────
+
+_PER_BEAM_SUFFIX = re.compile(r"\s*/\s*beam(?:-1)?|\s+beam-1", re.IGNORECASE)
+
+
+def _flux_unit_of_per_beam(bunit: str) -> str:
+    """The unit of an integral of a per-beam brightness once divided by the beam
+    area: "Jy/beam" (in any case or spelling) gives "Jy", "Jy/beam m/s" gives "Jy m/s"."""
+    stripped = _PER_BEAM_SUFFIX.sub("", bunit).strip()
+    return "Jy" if not stripped or stripped.lower() == "jy" else stripped
+
 
 def _gaussian(x, y, amp, x0, y0, sig_a, sig_b, theta):
     c, s = np.cos(theta), np.sin(theta)
@@ -394,12 +405,18 @@ def worker_image_fit(
             major = v["major_fwhm_arcsec"] / sky.scale if v["major_fwhm_arcsec"] else fallback_fwhm_px
             minor = v["minor_fwhm_arcsec"] / sky.scale if v["minor_fwhm_arcsec"] else \
                 (min(major, beam_min_px) if (have_beam and not v["major_fwhm_arcsec"]) else major)
-            if minor > major:
-                major, minor = minor, major
             theta = _sky_to_pixel_angle(v["pa_deg"], sky.north, sky.hand) \
                 if v["pa_deg"] is not None else (beam_theta if have_beam else 0.0)
+            fixed = dict(s.fixed)
+            if minor > major:
+                # The axes were given the other way round: the ellipse is the
+                # same turned a quarter, and a fixed width stays with its axis.
+                major, minor = minor, major
+                theta += np.pi / 2
+                fixed["major_fwhm_arcsec"], fixed["minor_fwhm_arcsec"] = \
+                    fixed["minor_fwhm_arcsec"], fixed["major_fwhm_arcsec"]
             starts.append({"x": x, "y": y, "peak": peak, "major": major, "minor": minor,
-                           "theta": theta, "fixed": s.fixed})
+                           "theta": theta, "fixed": fixed})
     else:
         sep = max(fallback_fwhm_px, 3.0)
         peaks = find_peaks(data, valid, n_auto, smooth_sigma=max(fallback_fwhm_px / 2.355, 1.0),
@@ -475,8 +492,7 @@ def worker_image_fit(
                                     dataset.spatial_pixel_area_arcsec2()) if have_beam else None
     unit = dataset.intensity_unit or ""
     if per_beam and beam_area_px:
-        flux_unit = (unit.replace("/beam", "").replace("beam-1", "").replace("/Beam", "")
-                     .strip() or "Jy")
+        flux_unit = _flux_unit_of_per_beam(unit)
     else:
         flux_unit = f"{unit}*pixel^2" if unit else "amplitude*pixel^2"
     rng = np.random.default_rng(abs(int(valid.sum()) * 2654435761 + n_comp) % (2 ** 32))
@@ -500,10 +516,14 @@ def worker_image_fit(
         amp, x, y, sa, sb, theta = p_real[b:b + _SHAPE]
         sa, sb = abs(sa), abs(sb)
         a_idx, sa_idx, sb_idx = b, b + 3, b + 4
+        fixed_out = {key: bool(starts[k]["fixed"].get(key, False)) for key in _FIX_KEYS}
         if sa >= sb:
             maj_sig, min_sig, maj_idx, min_idx, pa_theta = sa, sb, sa_idx, sb_idx, theta
         else:
             maj_sig, min_sig, maj_idx, min_idx, pa_theta = sb, sa, sb_idx, sa_idx, theta + np.pi / 2
+            # The widths are reported major first: a fixed width goes with its value.
+            fixed_out["major_fwhm_arcsec"], fixed_out["minor_fwhm_arcsec"] = \
+                fixed_out["minor_fwhm_arcsec"], fixed_out["major_fwhm_arcsec"]
         major_px, minor_px = maj_sig * _FWHM_PER_SIGMA, min_sig * _FWHM_PER_SIGMA
         raw_integral = float(amp * 2.0 * np.pi * sa * sb)
         raw_err = covariance_propagate(
@@ -540,7 +560,7 @@ def worker_image_fit(
             "ellipse": {"center": [float(wx + ox), float(wy + oy)],
                         "semi_axes": [float(major_px / 2.0), float(minor_px / 2.0)],
                         "angle_deg": float(np.degrees(pa_theta) % 180.0)},
-            "fixed": {key: bool(starts[k]["fixed"].get(key, False)) for key in _FIX_KEYS},
+            "fixed": fixed_out,
         }
         comp.update(_deconvolved(
             major_px, minor_px, pa_theta, beam_maj_px, beam_min_px, beam_theta, sky,

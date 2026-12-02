@@ -158,6 +158,52 @@ def test_fixed_parameter_and_refit_from_previous(tmp_path):
     assert second["background"]["kind"] == "plane" and "cx" in second["background"]
 
 
+def test_a_fixed_width_stays_with_its_axis_when_the_axes_swap(tmp_path):
+    """The widths are reported major first. A width held at 4 arcsec that the
+    free one outgrows is the minor axis of the answer, and flagged as such, so a
+    refit from the answer holds the same axis."""
+    rng = np.random.default_rng(21)
+    shape, img, _ = _two_sources(rng)
+    path = _write(tmp_path, img)
+    region = _box(OX + 30, OX + 130, OY + 40, OY + 115)
+    guess = {"x": OX + 60.0, "y": OY + 70.0, "major_fwhm_arcsec": 4.0,
+             "minor_fwhm_arcsec": 3.0, "pa_deg": 100.0, "fix_major": True}
+    first = worker_image_fit(path, None, region, [guess], error_method="covariance")
+    c = first["components"][0]
+    assert c["major_fwhm_arcsec"] > 6.0 and c["minor_fwhm_arcsec"] == pytest.approx(4.0, abs=1e-6)
+    assert c["fixed"]["minor_fwhm_arcsec"] is True
+    assert c["fixed"]["major_fwhm_arcsec"] is False
+    assert c["minor_fwhm_err_arcsec"] == 0.0
+    # Refit from the answer: the same axis stays at 4 arcsec.
+    again = {k: c[k] for k in ("x", "y", "peak", "major_fwhm_arcsec", "minor_fwhm_arcsec",
+                               "pa_deg")}
+    again["fix_minor"] = True
+    second = worker_image_fit(path, None, region, [again], error_method="covariance")
+    s = second["components"][0]
+    assert s["minor_fwhm_arcsec"] == pytest.approx(4.0, abs=1e-6)
+    assert s["major_fwhm_arcsec"] == pytest.approx(c["major_fwhm_arcsec"], rel=0.02)
+    # Given the other way round, the axes are put in order with their flags.
+    swapped = {"x": OX + 60.0, "y": OY + 70.0, "major_fwhm_arcsec": 3.0,
+               "minor_fwhm_arcsec": 9.0, "pa_deg": 10.0, "fix_major": True}
+    third = worker_image_fit(path, None, region, [swapped], error_method="covariance")
+    t = third["components"][0]
+    assert t["fixed"]["minor_fwhm_arcsec"] is True and t["fixed"]["major_fwhm_arcsec"] is False
+    assert t["minor_fwhm_arcsec"] == pytest.approx(3.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("bunit,flux_unit", [
+    ("Jy/beam", "Jy"), ("JY/BEAM", "Jy"), ("Jy beam-1", "Jy"), ("JY BEAM-1", "Jy"),
+    ("Jy/beam m/s", "Jy m/s"), ("JY/BEAM*KM/S", "JY*KM/S")])
+def test_the_flux_unit_has_the_beam_taken_out_whatever_the_case(tmp_path, bunit, flux_unit):
+    rng = np.random.default_rng(8)
+    shape, img, _ = _two_sources(rng)
+    path = _write(tmp_path, img, name="u.fits", bunit=bunit)
+    out = worker_image_fit(path, None, _box(OX + 30, OX + 130, OY + 40, OY + 115), None,
+                           auto_components=1, error_method="covariance")
+    assert out["flux_unit"] == flux_unit
+    assert out["components"][0]["integrated_flux_unit"] == flux_unit
+
+
 def test_without_beam_there_is_no_deconvolution_and_flux_is_raw(tmp_path):
     rng = np.random.default_rng(5)
     shape, img, _ = _two_sources(rng)

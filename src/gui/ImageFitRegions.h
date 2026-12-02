@@ -86,6 +86,10 @@ inline regions::Region ellipseRegion(const Component &c, int run, int index)
 /// user has not kept. Returns the ids added.
 inline std::vector<int> drawRun(regions::RegionList &list, const Result &result, int run)
 {
+    // The region the fit was run inside stays the selected one: adding the
+    // ellipses selects the first of them, and the next Fit would then find no
+    // region to fit in (a fit's own ellipse is refused as one).
+    const int selected = list.selectedId();
     std::vector<int> stale;
     for (const regions::Region &r : list.regions())
         if (runOf(r) != 0)
@@ -100,7 +104,12 @@ inline std::vector<int> drawRun(regions::RegionList &list, const Result &result,
             && c.semiMinorPx > 0 && std::isfinite(c.angleDeg))
             ellipses.push_back(ellipseRegion(c, run, index));
     }
-    return list.addAll(ellipses);
+    const std::vector<int> ids = list.addAll(ellipses);
+    // Back to the selection from before, unless it was one of the ellipses
+    // just replaced (then the list selects the first new one, as for any add).
+    if (selected != -1 && list.find(selected))
+        list.select(selected);
+    return ids;
 }
 
 /// Take the run's ellipses out of the list (the product that owned them was

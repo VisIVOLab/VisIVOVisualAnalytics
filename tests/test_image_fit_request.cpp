@@ -375,6 +375,28 @@ void TestImageFitRequest::aNewRunReplacesTheEllipsesNotKept()
             QCOMPARE(imf::runOf(r), 2);
 }
 
+void TestImageFitRequest::drawingARunKeepsTheFitRegionSelected()
+{
+    rg::RegionList list;
+    const int box = list.add(areaRegion(rg::Shape::Box, u"B"_s));
+    QVERIFY(imf::fitRegionOf(list) != nullptr);
+    // After the run the box is still the region the next Fit reads, so the
+    // request carries it instead of fitting the whole image.
+    imf::drawRun(list, twoComponents(), 1);
+    QCOMPARE(list.selectedId(), box);
+    QVERIFY(imf::fitRegionOf(list) != nullptr);
+    QCOMPARE(imf::fitRegionOf(list)->name, u"B"_s);
+    // Again, from the replaced ellipses of the first run.
+    imf::drawRun(list, twoComponents(), 2);
+    QCOMPARE(list.selectedId(), box);
+    QVERIFY(imf::fitRegionOf(list) != nullptr);
+    // With nothing selected before, the list selects the first ellipse as for
+    // any add; that one is not a fit region, and the user selects another.
+    rg::RegionList other;
+    imf::drawRun(other, twoComponents(), 1);
+    QVERIFY(imf::fitRegionOf(other) == nullptr);
+}
+
 void TestImageFitRequest::keptEllipsesAreOrdinaryRegions()
 {
     rg::RegionList list;
