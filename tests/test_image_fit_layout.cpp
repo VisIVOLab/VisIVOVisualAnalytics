@@ -106,6 +106,8 @@ private slots:
     void inspectorBlockFitsTheInspectorWidth();
     void inspectorBlockFitsInTheLightTheme();
     void resultsTableShowsItsHeadersAndFlagsAFitLimit();
+    void smallAndLargeValuesShowFourDigitsWhole();
+    void cellEditorShowsTheStartOfTheNumber();
 };
 
 namespace {
@@ -231,6 +233,94 @@ void TestImageFitLayout::resultsTableShowsItsHeadersAndFlagsAFitLimit()
         QVERIFY2(table->item(0, col)->text().contains(u"at limit"_s),
                  qPrintable(table->item(0, col)->text()));
         QVERIFY(table->item(0, col)->toolTip().contains(u"major width, minor width"_s));
+    }
+}
+
+void TestImageFitLayout::smallAndLargeValuesShowFourDigitsWhole()
+{
+    // A residual-sized peak (0.000123476 in the cube window) used to read
+    // "0...76": four digits in the cell's own width, in scientific form.
+    ImageFitSettings block;
+    imf::Guess g;
+    g.x = 129.4;
+    g.y = 163.8;
+    g.peak = 0.000123476;
+    g.majorArcsec = 423.9;
+    g.minorArcsec = 342.8;
+    g.paDeg = 1.064;
+    imf::Guess big = g;
+    big.peak = 98765.4;
+    big.x = 12345.6;
+    imf::Guess negative = g;
+    negative.peak = -2.5e-5;
+    block.setGuesses({ g, big, negative });
+    block.resize(kInspectorWidth, 640);
+    block.show();
+    QApplication::processEvents();
+    auto *table = block.findChild<QTableWidget *>();
+    QVERIFY(table);
+    QCOMPARE(table->item(0, 2)->text(), u"1.235e-4"_s);
+    QCOMPARE(table->item(1, 2)->text(), u"9.877e4"_s);
+    QCOMPARE(table->item(1, 0)->text(), u"1.235e4"_s);
+    QCOMPARE(table->item(2, 2)->text(), u"-2.5e-5"_s);
+    QCOMPARE(table->item(0, 0)->text(), u"129.4"_s);   // ordinary values stay plain
+    // The full value is in the tooltip, and the digits survive the short text.
+    QVERIFY2(table->item(0, 2)->toolTip().contains(u"0.000123476"_s),
+             qPrintable(table->item(0, 2)->toolTip()));
+    QCOMPARE(block.guesses()[0].peak, 0.000123476);
+    // Every cell shows its text whole: no cell is elided at the Inspector width.
+    verifyHeaders(table);
+    verifyCells(table);
+    // An edit moves the tooltip with it.
+    table->item(0, 2)->setText(u"3"_s);
+    QVERIFY2(!table->item(0, 2)->toolTip().contains(u"0.000123476"_s),
+             qPrintable(table->item(0, 2)->toolTip()));
+}
+
+void TestImageFitLayout::cellEditorShowsTheStartOfTheNumber()
+{
+    // The editor opens on the full value (920.382979263), longer than the cell:
+    // it is as wide as its text needs, so the first digits are not scrolled out
+    // at the left, and it stays inside the table.
+    ImageFitSettings block;
+    imf::Guess g;
+    g.x = 129.4;
+    g.y = 163.8;
+    g.peak = 920.382979263;
+    g.majorArcsec = 423.9;
+    g.minorArcsec = 342.8;
+    g.paDeg = 1.0640000001;
+    block.setGuesses({ g });
+    block.resize(kInspectorWidth, 640);
+    block.show();
+    QApplication::processEvents();
+    auto *table = block.findChild<QTableWidget *>();
+    QVERIFY(table);
+    // The first, the peak and the last column: the editor must leave the table
+    // neither at the right edge nor at the left.
+    for (int column : { 0, 2, 5 }) {
+        table->setCurrentCell(0, column);
+        table->editItem(table->item(0, column));
+        QApplication::processEvents();
+        // The editor now open (the one of the column before is only hidden).
+        QLineEdit *editor = nullptr;
+        for (auto *candidate : table->findChildren<QLineEdit *>())
+            if (candidate->isVisible())
+                editor = candidate;
+        QVERIFY(editor);
+        QCOMPARE(editor->text(), column == 2 ? u"920.382979263"_s
+                                             : column == 0 ? u"129.4"_s : u"1.0640000001"_s);
+        const int needs = editor->fontMetrics().horizontalAdvance(editor->text());
+        const QString what = u"column %1: editor \"%2\" is %3 px (text area %4), its text needs %5 px"_s
+                                     .arg(QString::number(column), editor->text(),
+                                          QString::number(editor->width()),
+                                          QString::number(editor->contentsRect().width()),
+                                          QString::number(needs));
+        QVERIFY2(editor->contentsRect().width() >= needs, qPrintable(what));
+        QVERIFY2(editor->geometry().left() >= 0, qPrintable(what));
+        QVERIFY2(editor->geometry().right() <= table->viewport()->width(), qPrintable(what));
+        QTest::keyClick(editor, Qt::Key_Escape);
+        QApplication::processEvents();
     }
 }
 

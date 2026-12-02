@@ -602,6 +602,28 @@ if (TARGET Qt6::Widgets)
             ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
         )
         set_target_properties(VisIVOImageFitLayoutTest PROPERTIES AUTOMOC ON)
+        # The theme's font and icons: the widths measured are the app's.
+        qt_add_resources(VisIVOImageFitLayoutTest image_fit_layout_icons
+            PREFIX "/icons"
+            BASE "${VISIVO_ROOT}/resources/icons"
+            FILES
+                ${VISIVO_ROOT}/resources/icons/chevron_up.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_up_light.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down_light.svg
+                ${VISIVO_ROOT}/resources/icons/check.svg
+                ${VISIVO_ROOT}/resources/icons/check_partial.svg
+                ${VISIVO_ROOT}/resources/icons/radio_dot.svg
+        )
+        qt_add_resources(VisIVOImageFitLayoutTest image_fit_layout_fonts
+            PREFIX "/fonts"
+            BASE "${VISIVO_ROOT}/resources/fonts"
+            FILES
+                ${VISIVO_ROOT}/resources/fonts/Lato-Light.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Regular.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Bold.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Black.ttf
+        )
         target_include_directories(VisIVOImageFitLayoutTest PRIVATE
             ${VISIVO_ROOT}/src
             ${VISIVO_ROOT}/src/app
@@ -613,6 +635,25 @@ if (TARGET Qt6::Widgets)
         set_tests_properties(VisIVOImageFitLayout PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
     endif()
+endif()
+
+# ── Where a component fit's maps sit (issue #493) ───────────────────────────
+# The model and residual of a box fit are drawn over the box, not at the image's
+# corner: the layer result carries the map's origin and spacing. Needs the VTK
+# data classes only, so it is a process of its own and only built where VTK is.
+if (NOT TARGET VTK::CommonDataModel)
+    find_package(VTK QUIET COMPONENTS CommonCore CommonDataModel)
+endif()
+if (TARGET VTK::CommonDataModel)
+    add_executable(VisIVOImageFitMapsTest test_image_fit_maps.cpp)
+    set_target_properties(VisIVOImageFitMapsTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOImageFitMapsTest PRIVATE
+        ${VISIVO_ROOT}/src ${VISIVO_ROOT}/src/gui)
+    target_link_libraries(VisIVOImageFitMapsTest PRIVATE
+        Qt::Core Qt::Test VTK::CommonCore VTK::CommonDataModel)
+    add_test(NAME VisIVOImageFitMaps COMMAND VisIVOImageFitMapsTest)
+    set_tests_properties(VisIVOImageFitMaps PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
 
 # ── Save View As render test (issue #528) ────────────────────────────────────

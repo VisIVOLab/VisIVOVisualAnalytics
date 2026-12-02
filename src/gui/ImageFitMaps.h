@@ -8,6 +8,7 @@
 // (x0, y0) of the image the fit was run on.
 
 #include "app/ImageFitRequest.h"
+#include "vtk/ImageLayerLoadTask.h"
 
 #include <vtkImageData.h>
 #include <vtkSmartPointer.h>
@@ -33,6 +34,22 @@ inline vtkSmartPointer<vtkImageData> mapImage(const QByteArray &bytes, int x0, i
     img->AllocateScalars(VTK_FLOAT, 1);
     std::memcpy(img->GetScalarPointer(), bytes.constData(), static_cast<std::size_t>(bytes.size()));
     return img;
+}
+
+/// The layer result for a derived map: ImageLayer::applyLoadResult re-applies
+/// result.origin and result.spacing over whatever the image carries, so a map
+/// whose result kept the {0,0,0}/{1,1,1} defaults was drawn at the image's
+/// lower-left corner whatever its own origin (a box fit's model and residual sat
+/// at pixel 0 instead of over the box). The placement goes onto the result here.
+inline void adoptImagePlacement(ImageLayerLoadResult &result, vtkImageData *img)
+{
+    if (!img)
+        return;
+    double origin[3], spacing[3];
+    img->GetOrigin(origin);
+    img->GetSpacing(spacing);
+    result.origin = { origin[0], origin[1], origin[2] };
+    result.spacing = { spacing[0], spacing[1], spacing[2] };
 }
 
 /// Finite range of the map's values; false when it has none.

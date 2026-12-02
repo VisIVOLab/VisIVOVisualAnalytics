@@ -499,8 +499,9 @@ only the region, so it works with *Remote* and on very large images.
      East of North). An empty cell is chosen by the fit: the peak from the pixel
      under x, y, the sizes and angle from the beam. Right-click a cell and
      choose *Hold fixed in the fit* to hold that value fixed (the cell turns
-     italic). The cells show four significant digits; the full value is kept
-     until you edit the cell, and the results table has every digit. *From points* adds a component at every Point region on the
+     italic). The cells show four significant digits (a small or large value in the
+     short form `1.235e-4`); the full value is in the cell's tooltip and in the
+     editor, and is kept until you edit the cell. The results table has every digit. *From points* adds a component at every Point region on the
      image: draw them with *Tools ▸ Regions ▸ Point*, one on each source.
    - *Background*: none, a constant, or a plane (a constant and a slope in x and y).
    - *Errors from*: *Image noise* refits the fitted model injected into

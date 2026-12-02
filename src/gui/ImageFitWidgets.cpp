@@ -21,6 +21,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStringList>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QTextStream>
@@ -34,6 +35,8 @@ namespace imf = visivo::imagefit;
 namespace {
 
 constexpr int kColumns = 6;
+/// Room a cell editor needs around its text (frame, padding, cursor), in pixels.
+constexpr int kEditorPadding = 24;
 /// The value a cell was filled with, at full precision: the cell shows fewer digits
 /// so that six columns fit the Inspector.
 constexpr int kFullValueRole = Qt::UserRole;
@@ -43,12 +46,27 @@ constexpr int kFixedRole = Qt::UserRole + 1;
 
 /// A number in a cell, in the C locale on both sides: a system-locale "0,5"
 /// would read back as 0. Four significant digits: what six columns of the
-/// Inspector can show whole (the hidden digits stay in kFullValueRole; a value
-/// still too long, such as 1.235e-05, is elided in the middle and the results
-/// table has it whole).
+/// Inspector can show whole (the hidden digits stay in kFullValueRole and in the
+/// tooltip). A small or large magnitude goes to a short scientific form with no
+/// padded exponent ("1.235e-4"): Qt's "0.0001235" and "1.235e-04" are wider than
+/// the cell and were elided in the middle ("0...76").
 QString cellText(double v)
 {
-    return std::isfinite(v) ? QLocale::c().toString(v, 'g', 4) : QString();
+    if (!std::isfinite(v))
+        return {};
+    const double a = std::abs(v);
+    if (a == 0.0 || (a >= 0.01 && a < 1e4))
+        return QLocale::c().toString(v, 'g', 4);
+    const QString padded = QLocale::c().toString(v, 'e', 3);   // 1.235e-04
+    const qsizetype at = padded.indexOf(u'e');
+    QString mantissa = padded.left(at);
+    if (mantissa.contains(u'.')) {
+        while (mantissa.endsWith(u'0'))
+            mantissa.chop(1);
+        if (mantissa.endsWith(u'.'))
+            mantissa.chop(1);
+    }
+    return mantissa + u"e"_s + QString::number(padded.mid(at + 1).toInt());
 }
 
 /// What the user typed, or the full-precision value the cell was filled with
@@ -65,6 +83,19 @@ double cellValue(const QTableWidgetItem *item)
     return ok && std::isfinite(v) ? v : imf::nan();
 }
 
+/// What the cell's tooltip says: the value with all its digits (the text shows
+/// four) and, for a value held fixed, that it is.
+QString cellTip(const QTableWidgetItem *item)
+{
+    QStringList lines;
+    const QVariant full = item->data(kFullValueRole);
+    if (full.isValid())
+        lines << u"Value: %1"_s.arg(QLocale::c().toString(full.toDouble(), 'g', 12));
+    if (item->data(kFixedRole).toBool())
+        lines << u"Held fixed in the fit (right-click to release)"_s;
+    return lines.join(u'\n');
+}
+
 /// A cell that is held fixed reads differently from the others: italic, on a tint.
 void showFixed(QTableWidgetItem *item, bool fixed)
 {
@@ -75,7 +106,7 @@ void showFixed(QTableWidgetItem *item, bool fixed)
     QColor tint = QApplication::palette().color(QPalette::Highlight);
     tint.setAlpha(70);
     item->setBackground(fixed ? QBrush(tint) : QBrush());
-    item->setToolTip(fixed ? u"Held fixed in the fit (right-click to release)"_s : QString());
+    item->setToolTip(cellTip(item));
 }
 
 /// value ± error, with the error to two significant figures and the value to
@@ -111,6 +142,28 @@ public:
         const QVariant full = index.data(kFullValueRole);
         if (auto *edit = qobject_cast<QLineEdit *>(editor); edit && full.isValid())
             edit->setText(QLocale::c().toString(full.toDouble(), 'g', 12));
+    }
+
+    /// The editor shows the full value, which is longer than the cell: it opens
+    /// as wide as that text needs (inside the table), or its first digits scroll
+    /// out of sight at the left.
+    void updateEditorGeometry(QWidget *editor, const QStyleOptionViewItem &option,
+                              const QModelIndex &index) const override
+    {
+        QRect r = option.rect;
+        const QVariant full = index.data(kFullValueRole);
+        if (qobject_cast<QLineEdit *>(editor) && full.isValid()) {
+            const QString text = QLocale::c().toString(full.toDouble(), 'g', 12);
+            const int room = editor->parentWidget() ? editor->parentWidget()->width() : r.width();
+            // The text, the editor's frame and padding, and the cursor.
+            const int want = option.fontMetrics.horizontalAdvance(text) + kEditorPadding;
+            r.setWidth(std::min(std::max(want, r.width()), std::max(room, r.width())));
+            if (r.right() >= room)
+                r.moveRight(room - 1);
+            if (r.left() < 0)
+                r.moveLeft(0);
+        }
+        editor->setGeometry(r);
     }
 
     void setModelData(QWidget *editor, QAbstractItemModel *model,
@@ -193,7 +246,10 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
             u"QHeaderView::section { padding: 2px 1px; font-size: 10px; letter-spacing: 0; }"_s);
     m_table->verticalHeader()->hide();
     m_table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    // Each column is as wide as its header and cells need (a scientific form such as
+    // "1.235e-4" is wider than an equal share of 40 px), the last one takes what is left.
+    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_table->horizontalHeader()->setSectionResizeMode(kColumns - 1, QHeaderView::Stretch);
     m_table->horizontalHeader()->setTextElideMode(Qt::ElideNone);
     m_table->setTextElideMode(Qt::ElideMiddle);
     m_table->setItemDelegate(new ValueDelegate(m_table));
@@ -237,6 +293,10 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
         const QVariant full = item->data(kFullValueRole);
         if (full.isValid() && item->text() != cellText(full.toDouble()))
             item->setData(kFullValueRole, QVariant());
+        // The tooltip holds the full value: it follows an edit (only when it
+        // changed, as setting it raises this signal again).
+        if (const QString tip = cellTip(item); tip != item->toolTip())
+            item->setToolTip(tip);
     });
     m_table->verticalHeader()->setDefaultSectionSize(22);
     m_table->setMinimumHeight(110);
