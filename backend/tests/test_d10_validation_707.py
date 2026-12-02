@@ -20,9 +20,8 @@ Two inputs run the same tests:
 * ``real``: a reduced extract of a Dianoga zoom-in snapshot and the answers of
   the same numpy definitions on the whole snapshot, kept outside the
   repository (``backend/scripts/extract_d10_fixture.py`` makes them). The
-  directory is ``VISIVO_D10_REFERENCE`` (default
-  ``~/Downloads/DemoData/Gadget/D10_FF01/visivo_707_reference``); the tests
-  are skipped when it is absent."""
+  directory is given by ``VISIVO_D10_REFERENCE``; the tests are skipped
+  when it is not set or holds no extract."""
 from __future__ import annotations
 
 import importlib.util
@@ -37,8 +36,7 @@ from app import gadget_snapshot as gs
 from app import object_properties as op
 
 REFERENCE_ENV = "VISIVO_D10_REFERENCE"
-_REAL = Path(os.environ.get(REFERENCE_ENV) or
-             Path.home() / "Downloads" / "DemoData" / "Gadget" / "D10_FF01" / "visivo_707_reference")
+_REAL = Path(os.environ.get(REFERENCE_ENV, "")).expanduser() if os.environ.get(REFERENCE_ENV) else None
 _GEN_PATH = Path(__file__).resolve().parents[1] / "scripts" / "generate_demo_data.py"
 spec = importlib.util.spec_from_file_location("generate_demo_data_d10", _GEN_PATH)
 G = importlib.util.module_from_spec(spec)
@@ -168,8 +166,9 @@ def fx(request):
     answers of the group's script on the whole snapshot (real input only)."""
     if request.param == "synthetic":
         return synthetic_fixture()
-    if not ((_REAL / "fixture.npz").is_file() and (_REAL / "reference.json").is_file()):
-        pytest.skip(f"the reduced snapshot extract is not at {_REAL.name} "
+    if _REAL is None or not ((_REAL / "fixture.npz").is_file()
+                             and (_REAL / "reference.json").is_file()):
+        pytest.skip(f"the reduced snapshot extract is not available "
                     f"(set {REFERENCE_ENV} to its folder)")
     out = dict(np.load(_REAL / "fixture.npz"))
     # Just below the heaviest group with no contaminants: that one group qualifies.
