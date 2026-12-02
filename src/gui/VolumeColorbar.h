@@ -56,6 +56,7 @@ public:
     };
 
     explicit VolumeColorbar(QWidget *parent = nullptr);
+    ~VolumeColorbar() override;
 
     /// Moves the bar onto `host` (the 3-D view now shown) and re-places it.
     void attachTo(QWidget *host);
@@ -122,6 +123,7 @@ public:
                       const Look &look);
 
 protected:
+    bool event(QEvent *event) override;
     bool eventFilter(QObject *obj, QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 
@@ -129,6 +131,7 @@ private:
     void reposition();
     /// Repaints this bar and the others of its strip: their rows follow each other's text.
     void refresh();
+    void refreshSiblings();
 
     Look m_look;
     int m_rightOffset{ 0 };

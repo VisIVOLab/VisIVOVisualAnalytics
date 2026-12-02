@@ -11,6 +11,8 @@
 
 #include <QApplication>
 #include <QFontInfo>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QImage>
 #include <QTemporaryDir>
 #include <QVBoxLayout>
@@ -94,6 +96,8 @@ class TestColourBarLook : public QObject
 private slots:
     void barsOfAStripShareTheirGeometry();
     void aNoteAddedLaterRealignsTheStrip();
+    void aBarHiddenOrRemovedRepaintsItsNeighbour();
+    void aMidGreyStripGetsTheMoreReadableInk();
     void everyViewDrawsTheSameBar();
     void noHaloOnAnyBackground();
     void aSavedPlotCarriesTheBarBesideTheData();
@@ -193,6 +197,63 @@ void TestColourBarLook::aNoteAddedLaterRealignsTheStrip()
     QCOMPARE(rowsOf(barA), rowsOf(barB));
     QVERIFY2(rowsOf(barB).first > before.first,
              qPrintable(u"%1 -> %2"_s.arg(before.first).arg(rowsOf(barB).first)));   // the neighbour moved with it
+}
+
+namespace {
+struct PaintCounter : QObject
+{
+    int paints = 0;
+    bool eventFilter(QObject *, QEvent *e) override
+    {
+        if (e->type() == QEvent::Paint)
+            ++paints;
+        return false;
+    }
+};
+} // namespace
+
+void TestColourBarLook::aBarHiddenOrRemovedRepaintsItsNeighbour()
+{
+    // The only bar with a note leaves the strip (hidden, then deleted): the bar
+    // left beside it lays out again, without the row the note took.
+    ColourBarColumn column;
+    column.setBackground(QColor(0, 0, 4));
+    auto *barA = new VolumeColorbar(&column);
+    auto *barB = new VolumeColorbar(&column);
+    barA->attachTo(&column);
+    barB->attachTo(&column);
+    barA->setLook(makeLook(u"rho"_s, u"smoothed"_s, QString(), std::nullopt));
+    barB->setLook(makeLook(u"prs"_s, QString(), QString(), std::nullopt));
+    barA->show();
+    barB->show();
+    column.resize(column.reservedWidth(), 360);
+    column.show();
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+
+    PaintCounter counter;
+    barB->installEventFilter(&counter);
+    barA->hide();
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+    QVERIFY2(counter.paints > 0, "the neighbour is repainted when a bar is hidden");
+
+    barA->show();
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+    counter.paints = 0;
+    delete barA;
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+    QVERIFY2(counter.paints > 0, "the neighbour is repainted when a bar is removed");
+    barB->removeEventFilter(&counter);
+}
+
+void TestColourBarLook::aMidGreyStripGetsTheMoreReadableInk()
+{
+    // On #8c8c8c dark ink reads at about 4.9:1, light ink at about 2.8:1.
+    QCOMPARE(VolumeColorbar::inkFor(QColor(0x8c, 0x8c, 0x8c)), QColor(32, 32, 32));
+    QCOMPARE(VolumeColorbar::inkFor(QColor(0x40, 0x40, 0x40)), QColor(235, 235, 235));
 }
 
 void TestColourBarLook::everyViewDrawsTheSameBar()

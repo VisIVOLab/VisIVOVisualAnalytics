@@ -49,11 +49,22 @@ void VolumeColorbar::shareRows(const QVector<Look *> &looks)
 
 QColor VolumeColorbar::inkFor(const QColor &background)
 {
+    const QColor light(235, 235, 235), dark(32, 32, 32);
     if (!background.isValid())
-        return QColor(235, 235, 235);
-    const double luma = 0.299 * background.redF() + 0.587 * background.greenF()
-            + 0.114 * background.blueF();
-    return luma > 0.55 ? QColor(32, 32, 32) : QColor(235, 235, 235);
+        return light;
+    // The ink with the higher WCAG contrast against the strip: relative luminance
+    // from linearised sRGB, so a mid grey gets the ink that reads best on it.
+    const auto luminance = [](const QColor &c) {
+        const auto lin = [](double v) {
+            return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+    };
+    const auto contrast = [](double a, double b) {
+        return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
+    };
+    const double bg = luminance(background);
+    return contrast(bg, luminance(dark)) >= contrast(bg, luminance(light)) ? dark : light;
 }
 
 QFont VolumeColorbar::barFont()
@@ -225,10 +236,37 @@ void VolumeColorbar::setVerticalSpan(std::optional<QPair<int, int>> topAndHeight
 void VolumeColorbar::refresh()
 {
     update();
+    refreshSiblings();
+}
+
+void VolumeColorbar::refreshSiblings()
+{
     if (const QWidget *host = parentWidget())
         for (QObject *child : host->children())
             if (auto *bar = qobject_cast<VolumeColorbar *>(child); bar && bar != this)
                 bar->update();
+}
+
+VolumeColorbar::~VolumeColorbar()
+{
+    // The bars left in the strip share rows with this one: they lay out again
+    // without it (a title, note or caption only this bar had frees its row).
+    refreshSiblings();
+}
+
+bool VolumeColorbar::event(QEvent *event)
+{
+    switch (event->type()) {
+    case QEvent::Hide:
+    case QEvent::Show:
+    case QEvent::ParentAboutToChange:   // the strip it leaves
+    case QEvent::ParentChange:          // the strip it joins
+        refreshSiblings();
+        break;
+    default:
+        break;
+    }
+    return QWidget::event(event);
 }
 
 void VolumeColorbar::reposition()
