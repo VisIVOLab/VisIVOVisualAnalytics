@@ -2,6 +2,7 @@
 
 #include "theme/VisivoTheme.h"
 
+#include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QFormLayout>
@@ -184,6 +185,12 @@ void ToolParamBlock::fitControls()
         edit->setMinimumWidth(chrome + shown);
     }
     for (QAbstractSpinBox *spin : findChildren<QAbstractSpinBox *>()) {
+        // A spin box in a table cell is sized by its column; a minimum width here
+        // made it wider than the cell, and the table clipped its arrows.
+        if (qobject_cast<QAbstractItemView *>(spin->parentWidget()
+                                                      ? spin->parentWidget()->parentWidget()
+                                                      : nullptr))
+            continue;
         spin->ensurePolished();
         // The chrome (frame, padding, the two arrows) is what a box showing one
         // number asks for over that number.

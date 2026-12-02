@@ -104,16 +104,22 @@ inline QStringList clippedControls(QWidget *block)
         // Past the block's right edge: nobody can reach it. The widgets of a
         // table's own viewport and headers are the table's business.
         QWidget *p = w->parentWidget();
-        bool insideTable = false;
+        const QAbstractItemView *table = nullptr;
         for (; p && p != block; p = p->parentWidget())
-            if (qobject_cast<QAbstractItemView *>(p)) {
-                insideTable = true;
+            if ((table = qobject_cast<QAbstractItemView *>(p)))
                 break;
-            }
-        if (!insideTable) {
+        if (!table) {
             const QRect r(w->mapTo(block, QPoint(0, 0)), w->size());
             if (r.right() > blockRect.right())
                 add(w, QStringLiteral("reaches %1 px past the block").arg(r.right() - blockRect.right()));
+        } else if (w->parentWidget() == table->viewport()) {
+            // A cell's widget (a spin box in the Opacity column): the table clips
+            // it to its viewport, so one that asks for more than its cell is cut
+            // there, arrows and all, even though it is inside the block.
+            const QRect r(w->mapTo(table->viewport(), QPoint(0, 0)), w->size());
+            if (r.right() > table->viewport()->rect().right())
+                add(w, QStringLiteral("cell widget reaches %1 px past the table")
+                               .arg(r.right() - table->viewport()->rect().right()));
         }
 
         if (const auto *label = qobject_cast<const QLabel *>(w)) {
