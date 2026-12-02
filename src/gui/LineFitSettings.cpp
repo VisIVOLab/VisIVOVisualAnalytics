@@ -469,8 +469,14 @@ void LineFitSettings::fitTableHeight()
             // padding and text margins, which a hand-made measure of the text
             // missed by a few pixels, one line short on the unlucky widths.
             const QModelIndex index = m_table->model()->index(row, col);
+            // The option the view itself builds (QAbstractItemView::initViewItemOption is
+            // protected): the widget, so the style sheet's padding counts, and WrapText,
+            // or the hint is that of the text on one line.
             QStyleOptionViewItem opt;
             opt.initFrom(m_table);
+            opt.widget = m_table;
+            opt.features |= QStyleOptionViewItem::WrapText;
+            opt.textElideMode = Qt::ElideNone;
             opt.rect = QRect(0, 0, std::max(1, room), 100000);
             rowHeight = std::max(
                     rowHeight, m_table->itemDelegateForIndex(index)->sizeHint(opt, index).height());

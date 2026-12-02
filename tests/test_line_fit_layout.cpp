@@ -187,8 +187,14 @@ QStringList clipped(QWidget *block)
                         for (int c = col; c < col + items->columnSpan(row, col); ++c)
                             room += items->columnWidth(c);
                         const QModelIndex index = items->model()->index(row, col);
+                        // As the view builds it: with the widget (the style sheet's padding)
+                        // and WrapText (without it the hint is the text on one line, and an
+                        // undersized row passes).
                         QStyleOptionViewItem opt;
                         opt.initFrom(items);
+                        opt.widget = items;
+                        opt.features |= QStyleOptionViewItem::WrapText;
+                        opt.textElideMode = Qt::ElideNone;
                         opt.rect = QRect(0, 0, room, items->rowHeight(row));
                         const QSize need = items->itemDelegateForIndex(index)->sizeHint(opt, index);
                         if (need.height() > items->rowHeight(row))
