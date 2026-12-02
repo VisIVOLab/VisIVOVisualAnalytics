@@ -2,6 +2,7 @@
 #define vtkWindowCatalogue3D_h
 
 #include "Catalogue3DParser.h"
+#include "CatalogueToolGate.h"
 #include "CataloguePlacement.h"
 #include "CatalogueSelectionKey.h"
 #include "CatalogueSelectionState.h"
@@ -80,6 +81,7 @@ class QTableView;
 class Catalogue3DTableModel;
 class MainWindow;
 class QMenu;
+class InspectorPanel;
 class QStackedWidget;
 class QSlider;
 class QSpinBox;
@@ -333,11 +335,11 @@ private:
     /// computed with, and how many sources it moved.
     QPointer<QLabel> m_cosmologyStatus;
     /// Under it (issue #265): how many sources are placed, unplaced for want of
-    /// a distance, and placed from cz < 1000 km/s; and the button that lists
-    /// the unplaced ones (hidden when there are none).
+    /// a distance, and placed from cz < 1000 km/s. The list of the unplaced ones
+    /// is a tool (Tools > Cosmology), no longer a button of the left dock.
     QPointer<QLabel> m_placementStatus;
-    QPointer<QPushButton> m_unplacedButton;
     QPointer<QAction> m_actionUnplaced;
+    int m_unplacedCount{ 0 };   ///< sources left out for want of a distance
     /// A plain table of points may be marked as particles or as objects
     /// (ParticleTableRule.h); a snapshot or a VBT is not asked.
     bool m_particleChoiceOffered{ false };
@@ -678,6 +680,36 @@ private:
             const;
     /// The toolbar buttons and the Tools actions follow the presets' availability.
     void refreshComparePresetAction();
+
+    // ── Tools (issue #684) ───────────────────────────────────────────────────
+    /// One tool, as it appears everywhere the tools are offered.
+    struct CatalogueTool
+    {
+        QString group;
+        QPointer<QAction> action;   ///< carries its own text, tooltip and state
+    };
+    /// THE list of this window's tools, grouped: CatalogueToolGate::kTable with
+    /// each tool's QAction. It feeds the Tools menu and Inspector > Analysis, as
+    /// cubeTools() and imageTools() do; a tool is added to the table, once.
+    QVector<CatalogueTool> catalogueTools() const;
+    /// Make the actions and the Tools menu. Before the docks: the Inspector
+    /// lists these actions.
+    void setupToolsMenu();
+    /// List every tool in @p panel's Analysis tab.
+    void mountToolsInInspector(InspectorPanel *panel);
+    /// What the gate needs to know, from the window's state.
+    CatalogueToolGate::Inputs toolGateInputs() const;
+    /// Offer and enable each tool as CatalogueToolGate::decide() says, and keep
+    /// the tooltips that carry a reason up to date. Cheap; called when the menu
+    /// opens and when the rows, the dataset or the unplaced count change.
+    void refreshToolStates();
+    /// The phase diagram's tooltip (what it draws, or why it cannot).
+    QString gasPhaseTip(bool *ready = nullptr) const;
+    /// Tools > Filter Rows: the filter list is in the Inspector; show it.
+    void revealFilters();
+    std::array<QPointer<QAction>, CatalogueToolGate::kToolCount> m_toolActions;
+    QPointer<QMenu> m_toolsMenu;
+    QHash<QString, QPointer<QMenu>> m_toolSubmenus;   ///< by group
     QPointer<QToolButton> m_paneCompareButton;     ///< the toolbar's "compare" button
     QPointer<QAction> m_compareQuantitiesAction;   ///< Tools > Compare Quantities
     QPointer<ObjectPropertiesDialog> m_objectProperties;   ///< Tools > Object Properties
@@ -1050,9 +1082,10 @@ private:
     QPointer<QComboBox> comboGeometry;
     QPointer<QComboBox> comboRenderBudget;     // GPU point budget (render LOD)
     QPointer<QComboBox> comboSizeMode;
-    QPointer<QFrame> m_comparisonCard;
+    QPointer<QWidget> m_comparisonCard;   ///< its section (CollapsibleSection)
     QPointer<QLabel> m_comparisonSummary;
     QPointer<QFrame> m_timelineCard;
+    QPointer<QWidget> m_timelineSection;   ///< the section that holds it
     QPointer<QLabel> m_timelineSummary;
     QPointer<QSlider> m_timelineSlider;
     QPointer<QPushButton> m_timelinePrevious;
@@ -1251,8 +1284,6 @@ private:
     /// colour for all (no morphology checkbox).
     bool m_noMorphology{ false };
     QPointer<QWidget> m_cosmoCard;
-    QFormLayout *m_sceneForm{ nullptr };
-    QFormLayout *m_encForm{ nullptr };
     void applyPointTableLayout();
     void choosePointTableDefaults();
     /// The colour a table of points opens with: its preferred quantity, unless
@@ -1337,11 +1368,11 @@ private:
     QPointer<RaytraceViewport> m_rtView;
     QPointer<RaytraceSettingsPanel> m_rtPanel;
     QPointer<RaytraceOutput> m_rtOutput;
-    QPointer<QFrame> m_rtCard;
+    QPointer<QWidget> m_rtCard;           ///< its section (CollapsibleSection)
     QPointer<QVBoxLayout> m_vizPageLayout;
-    QPointer<QFrame> m_reprCard;
+    QPointer<QWidget> m_reprCard;         ///< its section (CollapsibleSection)
     // What only the drawn points use, disabled while the view is ray-traced.
-    QPointer<QFrame> m_sceneCard;
+    QPointer<QWidget> m_sceneCard;        ///< its section (CollapsibleSection)
     void enablePointOnlyControls(bool enabled);
 
     // ── Several components in one picture (issue #394, vtkWindowCatalogue3D_Components.cpp) ──
@@ -1360,7 +1391,7 @@ private:
     /// The stack's page and camera hand-over, as for the ray-traced view.
     void buildComponentsView();
     QPointer<QCheckBox> m_componentsCheck;
-    QPointer<QFrame> m_layersCard;
+    QPointer<QWidget> m_layersCard;       ///< its section (CollapsibleSection)
     QPointer<RaytraceViewport> m_layersView;
     QPointer<ParticleLayersPanel> m_layersPanel;
     QPointer<RaytraceOutput> m_layersOutput;

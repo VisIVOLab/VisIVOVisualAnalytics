@@ -30,6 +30,7 @@
 #include "SidebarPanel.h"
 #include "theme/SegmentedToggle.h"
 #include "app/ThumbnailCache.h"
+#include "theme/DockWidgets.h"
 #include "theme/VisivoTheme.h"
 #include "DatasetBeamControl.h"
 #include "InspectorPanel.h"
@@ -1354,6 +1355,11 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     this->actionAnnulusRegion = ui->menuTools->addAction(u"Annulus Region Analysis"_s);
     this->actionPointRegion = ui->menuTools->addAction(u"Point Region (value at a pixel)"_s);
     this->actionLineRegion = ui->menuTools->addAction(u"Line Region (profile along it)"_s);
+    this->actionPolylineRegion = ui->menuTools->addAction(u"Polyline Region (path of vertices)"_s);
+    this->actionPolylineRegion->setToolTip(
+            u"Click each vertex of a path (a jet, a filament, a ridge), double-click to finish: "
+            u"kept as a line region of the list, with vertices to drag. Its values along the "
+            u"path: Tools ▸ Profile Along Path."_s);
     this->actionPointRegion->setToolTip(
             u"Click a pixel: its value and its position, kept as a point region of the list."_s);
     this->actionLineRegion->setToolTip(
@@ -1361,6 +1367,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
             u"region of the list."_s);
     this->actionPointRegion->setCheckable(true);
     this->actionLineRegion->setCheckable(true);
+    this->actionPolylineRegion->setCheckable(true);
     this->actionBoxRegion->setCheckable(true);
     this->actionCircleRegion->setCheckable(true);
     this->actionPolygonRegion->setCheckable(true);
@@ -1373,6 +1380,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     regionGroup->addAction(this->actionAnnulusRegion);
     regionGroup->addAction(this->actionPointRegion);
     regionGroup->addAction(this->actionLineRegion);
+    regionGroup->addAction(this->actionPolylineRegion);
     QObject::connect(this->actionBoxRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Box, checked); });
     QObject::connect(this->actionCircleRegion, &QAction::toggled, this,
@@ -1385,6 +1393,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      [this](bool checked) { this->setRegionMode(RegionMode::Point, checked); });
     QObject::connect(this->actionLineRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Line, checked); });
+    QObject::connect(this->actionPolylineRegion, &QAction::toggled, this,
+                     [this](bool checked) { this->setRegionMode(RegionMode::Polyline, checked); });
+    this->setupPathProfile();
     this->m_actEstimateNoise = ui->menuTools->addAction(u"Estimate Noise\u2026"_s);
     this->m_actEstimateNoise->setToolTip(
             u"The RMS and \u03c3 (MAD) of the image over its source-free pixels: the background "
@@ -1768,19 +1779,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     ui->radioLinear->hide();
     ui->radioLog->hide();
 
-    // Layer Opacity — label + tooltip
+    // Layer opacity: its tooltip; the row's label is made by styleLayerDock().
     ui->sliderOpacity->setToolTip(u"Layer opacity (0 = transparent, 100 = opaque)"_s);
-    if (auto *fl = qobject_cast<QVBoxLayout *>(ui->frameLayerControls->layout())) {
-        const int sliderIdx = fl->indexOf(ui->sliderOpacity);
-        if (sliderIdx >= 0) {
-            auto *opacityLbl = new QLabel(u"Layer opacity"_s, ui->frameLayerControls);
-            opacityLbl->setStyleSheet(
-                    QStringLiteral("QLabel { color: %1; font-size: 9px; "
-                                   "font-weight: 600; margin-top: 4px; }")
-                            .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
-            fl->insertWidget(sliderIdx, opacityLbl);
-        }
-    }
     QObject::connect(ui->sliderOpacity, &QSlider::actionTriggered, this,
                      &vtkWindowImage::changeCurrentLayerOpacity);
 
@@ -1802,8 +1802,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
         // column past the dock, taking the layer list with it. The middle is
         // dropped so the extension stays readable, and the full name is in the
         // tooltip below.
-        const QString full = name.isEmpty() ? u"LAYER SETTINGS"_s
-                                            : u"LAYER SETTINGS, %1"_s.arg(name);
+        // The section's header says LAYER SETTINGS (#684); this line is the layer.
+        const QString full = name.isEmpty() ? u"No layer"_s : name;
         // The full text is kept on the widget so the elision can be redone when
         // the font or the width changes (see the event filter below): computing
         // it once left a near-limit caption clipped rather than elided after a
@@ -3685,12 +3685,17 @@ void vtkWindowImage::refreshUnitAndBeamRows()
                                           : u"The selected layer's beam, from its header. Select "
                                             u"the base image to set a beam."_s);
     }
+    // styleValueLabel, not setText: the row's value elides to its room from the
+    // text it was given, so a plain setText would be elided from the old one.
     if (m_activeLayerValueLabel) {
-        m_activeLayerValueLabel->setText(visivo::datasetDisplayName(selected));
-        m_activeLayerValueLabel->setToolTip(QFileInfo(selected).absoluteFilePath());
+        visivo::dock::styleValueLabel(m_activeLayerValueLabel,
+                                      visivo::datasetDisplayName(selected));
+        m_activeLayerValueLabel->setToolTip(
+                VisivoTheme::wrappingToolTip(QFileInfo(selected).absoluteFilePath()));
     }
     if (m_layerCountValueLabel)
-        m_layerCountValueLabel->setText(
+        visivo::dock::styleValueLabel(
+                m_layerCountValueLabel,
                 QString::number(this->layers ? this->layers->rowCount() : 1));
 }
 

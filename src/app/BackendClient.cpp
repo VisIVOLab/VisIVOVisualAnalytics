@@ -3499,6 +3499,17 @@ visivo::crop::Result BackendClient::snapshotCropFollowingTask(
             [](const QJsonObject &o) { return visivo::crop::parseResult(o); });
 }
 
+visivo::alma::FetchResult BackendClient::almaFetchFollowingTask(
+        const visivo::alma::Product &product, const std::optional<visivo::alma::Cutout> &cutout,
+        visivo::BackendTaskControl *control) const
+{
+    const BackendTaskCreateResult created = createCatalogueTask(
+            QStringLiteral("/v1/tasks/alma_fetch"), visivo::alma::fetchBody(product, cutout));
+    return followCatalogueTask<visivo::alma::FetchResult>(
+            *this, created, QStringLiteral("alma_fetch"), control,
+            [](const QJsonObject &o) { return visivo::alma::parseFetch(o); });
+}
+
 visivo::smooth::Plan BackendClient::particleSmoothPlan(
         const visivo::smooth::Request &req, const QString &datasetId,
         const std::vector<BackendTabularFilter> &filters) const
@@ -4066,6 +4077,10 @@ std::chrono::milliseconds BackendClient::requestTimeoutForPath(const QString &pa
         return std::chrono::milliseconds(15000);
     if (path.contains(QStringLiteral("/tasks/")))
         return std::chrono::milliseconds(visivo::taskRequestTimeoutMs(path));
+    // The ALMA archive: the backend queries it (TAP 180 s, a DataLink and the
+    // one it points at, a preview's download), so the client waits longer.
+    if (path.contains(QStringLiteral("/v1/alma/")))
+        return std::chrono::milliseconds(240000); // 4 min > server 180 s query
     if (path.endsWith(QStringLiteral("/cube/slice")) || path.endsWith(QStringLiteral("/image/preview"))) {
         return std::chrono::milliseconds(30000);
     }

@@ -30,7 +30,7 @@ window opens, on one pane:
 
 ## Add a pane
 
-*Tools ▸ Compare Quantity…*, or choosing two or four panes in the toolbar, adds
+*Tools ▸ Quantities ▸ Add Another Quantity…*, or choosing two or four panes in the toolbar, adds
 a pane. The layout grows from one pane to two and then to four, and the new
 pane takes the next quantity that is not shown yet (density, temperature,
 entropy, then other physical columns; coordinates and velocity components are

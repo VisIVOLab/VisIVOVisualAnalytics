@@ -238,13 +238,14 @@ void vtkWindowImage::toggleProbeFreeze()
 
     if (this->regionMode != RegionMode::None) {
         if (this->updateRegionFromDisplayPosition(position[0], position[1])) {
-            if (this->regionMode == RegionMode::Polygon) {
+            if (this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline) {
                 if (!this->regionDragging) {
                     this->regionPolygonVertices.clear();
                     this->regionPolygonVertices.push_back(this->regionCurrentVoxel);
                     this->regionDragging = true;
                     this->ignoreNextPolygonRelease = true;
-                } else if (this->regionPolygonVertices.size() >= 3
+                } else if (this->regionMode == RegionMode::Polygon
+                           && this->regionPolygonVertices.size() >= 3
                            && distance2d(this->regionCurrentVoxel, this->regionPolygonVertices.front())
                                    <= polygonClosureTolerance) {
                     this->regionCurrentVoxel = this->regionPolygonVertices.front();
@@ -474,6 +475,9 @@ void vtkWindowImage::setProbeModeActive(bool active)
         }
         if (this->actionLineRegion && this->actionLineRegion->isChecked()) {
             this->actionLineRegion->setChecked(false);
+        }
+        if (this->actionPolylineRegion && this->actionPolylineRegion->isChecked()) {
+            this->actionPolylineRegion->setChecked(false);
         }
     }
     ui->vtk->setCursor(active ? Qt::CrossCursor : Qt::ArrowCursor);

@@ -66,6 +66,7 @@ class QLabel;
 class DatasetBeamControl;
 class ToolResultDialog;
 class RegionPropertiesDialog;
+class PathProfileTool;
 class vtkCallbackCommand;
 class vtkObject;
 class AngularPowerSettings;
@@ -266,6 +267,7 @@ public:
         Annulus,
         Point,   ///< a click: the value at the pixel (issue #503)
         Line,    ///< a drag: the profile along it (issue #503)
+        Polyline, ///< clicks, a double-click to finish: a path of any number of vertices (issue #494)
     };
 
     enum class MeasurementMode
@@ -309,7 +311,8 @@ private:
     QPointer<QWidget> m_hiddenPageHolder;  ///< hidden container so no page is a free child of the window
     QPointer<QWidget> m_inspectorPageLayer;
     QPointer<QWidget> m_inspectorPageCatalogue;
-    QPointer<QWidget> m_inspectorPageInfo;
+    QPointer<QWidget> m_inspectorPageInfo;   ///< the LAYER rows of the Properties tab
+    QPointer<QWidget> m_inspectorPageWcs;    ///< its WCS rows (status, axes)
     QPointer<QWidget> m_orphanToolsPage;   ///< kept alive, not shown (Analysis tab supersedes it)
     const QString filepath;
     const QString remoteBackendUrl;
@@ -372,6 +375,8 @@ private:
     QPointer<QAction> actionAnnulusRegion;
     QPointer<QAction> actionPointRegion;
     QPointer<QAction> actionLineRegion;
+    QPointer<QAction> actionPolylineRegion;   ///< Tools > Polyline Region (issue #494)
+    QPointer<QAction> m_actPathProfile;       ///< Tools > Profile Along Path (issue #494)
     QPointer<QAction> m_actEstimateNoise;   ///< Tools > Estimate Noise: the image's RMS (issue #503)
     QPointer<QAction> actionLoadCatalogueOverlay;
     QPointer<QAction> actionCrossmatch;
@@ -477,6 +482,9 @@ private:
     bool m_regionStatsPending{ false };
 
     void setupOverlaysBlock();
+    /// The left dock page in the one style of both docks (#684): sections and
+    /// label-column rows around the UI file's own widgets.
+    void styleLayerDock();
     /// Re-read the toggles and the counts from the window's own state. Called
     /// whenever an overlay is loaded, cleared or toggled from anywhere.
     void refreshOverlaysBlock();
@@ -796,8 +804,14 @@ private:
     void clearRegion();
     /// Statistics of region `id` of the list (the selected one by default).
     void analyzeRegion(int id = -1);
-    /// The values along a line region, from the file (issue #503).
+    /// The values along a line or polyline region, from the file (issues #503,
+    /// #494): the shared Profile Along Path tool, at the width set in its panel.
     void analyzeLineRegion(const visivo::regions::Region &line);
+    /// Tools > Profile Along Path: the tool, its action, its Inspector page.
+    void setupPathProfile();
+    /// What the page says about the selected path, and whether Measure may run.
+    void refreshPathProfile();
+    QPointer<PathProfileTool> m_pathProfile;
     int m_noiseGeneration{ 0 };   ///< supersedes an estimate still running
     /// Tools > Estimate Noise: the RMS of the image over its source-free
     /// pixels, from the background regions or automatically (issue #503).

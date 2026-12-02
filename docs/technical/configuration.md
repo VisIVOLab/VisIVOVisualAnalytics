@@ -307,6 +307,11 @@ refused. Redirects are checked with the same policy.
 | `VISIVO_VLKB_MCUTOUT_MAX_MEMBERS` | `2000` | Entries in that archive. |
 | `VISIVO_VLKB_MCUTOUT_MAX_REPORT` | `8 MiB` | Largest job report. |
 | `VISIVO_VLKB_SEDFIT_URL` | unset | Base URL of the VLKB SED-fit model service. |
+| `VISIVO_ALMA_URL` | `https://almascience.eso.org` | ALMA Science Archive root (`/tap/sync` is appended); a request's own `service_url` wins. |
+| `VISIVO_ALMA_ALLOWED_HOSTS` | unset | Allowlist for the ALMA search, DataLink and product downloads. List every host a deployment trusts: ALMA serves DataLink from `almascience.org` and files from `almascience.eso.org`. |
+| `VISIVO_ALMA_MAX_BYTES` | `200 GiB` | Largest single product download from the archive. |
+| `VISIVO_ARCHIVE_CACHE_DIR` | `<exports>/.archive` | Where fetched archive products are kept. |
+| `VISIVO_ARCHIVE_CACHE_MAX_BYTES` | `40 GiB` | Size of that cache (0: no limit); the oldest products not in use are removed to make room. |
 | `VISIVO_SED_MODELS_TIMEOUT` | `300` | Deadline of a whole SED model-fit request. |
 | `VISIVO_SED_MODELS_MAX_BYTES` | `64 MiB` | Largest response accepted from the SED-fit service. |
 | `VISIVO_SED_MAX_MODELS` | `2000` | Upper bound on the `max_models` a client may request. |

@@ -485,7 +485,7 @@ lengths from the distance to the 32nd neighbour as the projected maps do.
 
 When the backend finds other numbered outputs beside the open one
 (`snap_000`, `snap_001` … or `snapdir_000/snap_000.0` …), a **Snapshot
-Timeline** card appears in the Visualization panel with the output number,
+Timeline** section appears in the left dock with the output number,
 its position in the series, the time and the redshift. **Previous**, **Next**,
 the slider and **Play** move through the series with the same particle type.
 Outputs without that type (an early output with no stars yet), or that cannot
@@ -573,11 +573,12 @@ The backend routes are in the
 
 ### Compare physical quantities
 
-*Tools ▸ Compare Quantity…* adds a pane to the window: another view of the
+*Tools ▸ Quantities ▸ Add Another Quantity…* adds a pane to the window: another view of the
 **same loaded particles**, coloured by a different quantity (for example `rho`
 beside `temperature`), in a 1, 2 or 4 pane layout with pop-out
-([Compare quantities in panes](particle-panes.md)). The comparison card at the top of the Visualization panel
-names the view's quantity and offers *Add another quantity…*; the toolbar above the
+([Compare quantities in panes](particle-panes.md)). The *COMPARISON* section at the top of the left dock
+names the view's quantity (the tool that adds another is in *Tools* and in
+*Inspector ▸ Analysis*, with the rest of the window's tools); the toolbar above the
 panes (1 / 2 / 4, **Linked**, **render**) is there from the start. In *Visual
 Encoding*, **Colour by** chooses the quantity, **Colormap** only the palette,
 and **Range and scale…** the view's range and stretch.

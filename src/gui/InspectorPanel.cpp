@@ -10,7 +10,10 @@
 #include "AssistantPanel.h"
 #include "ProvenanceWrap.h"
 #include "app/ProductRecipe.h"
+#include "theme/DockWidgets.h"
 #include "theme/VisivoTheme.h"
+#include <QDockWidget>
+#include "WorkspaceChrome.h"
 
 #include <QAction>
 #include <QButtonGroup>
@@ -40,61 +43,7 @@
 
 using namespace Qt::StringLiterals;
 
-namespace {
-
-QLabel *sectionCaption(const QString &text, QWidget *parent)
-{
-    auto *lbl = new QLabel(text.toUpper(), parent);
-    lbl->setStyleSheet(
-            QStringLiteral("QLabel { color: %1; font-size: 10px; font-weight: 700;"
-                           " letter-spacing: 0.12em; padding: 6px 0 2px 0; }")
-                    .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
-    return lbl;
-}
-
-/// The widest a Properties value may be: the panel is a fixed 320 px, and the
-/// key beside it needs the rest.
-constexpr int kMaxValueWidth = 190;
-
-/// Size a re-hosted read-only QLineEdit (the 3-D cube statistics) to its text.
-///
-/// A QLineEdit keeps the width of about 17 characters whatever it holds, and a
-/// longer value is scrolled to its END, where the cursor is: "-0.00124432
-/// JY/BEAM" read "00124432 JY/BEAM", sign and leading digits gone. Sized to the
-/// text, up to the width a value label may take, it shows the whole value; a
-/// value wider still shows from its start, with the full text in the tooltip.
-void fitLineEditToText(QLineEdit *edit)
-{
-    const auto refit = [edit]() {
-        edit->ensurePolished();
-        const QFontMetrics fm = edit->fontMetrics();
-        const QString text = edit->text();
-        // sizeHint() is 17 'x' wide plus the frame, the margins and the text
-        // margins; that overhead is kept, and the text replaces the 17 x.
-        const int overhead = edit->sizeHint().width() - 17 * fm.horizontalAdvance(u'x');
-        const int wanted = overhead + fm.horizontalAdvance(text) + 1;   // +1: the cursor
-        edit->setFixedWidth(std::min(wanted, kMaxValueWidth));
-        edit->setCursorPosition(0);
-        edit->setToolTip(VisivoTheme::wrappingToolTip(text));
-    };
-    refit();
-    QObject::connect(edit, &QLineEdit::textChanged, edit, refit);
-}
-
-/// The Inspector never scrolls sideways: a control that does not fit would sit
-/// beyond the right edge where nobody can reach it (the Estimate button of the
-/// contour panel, the last tab). The scroll area gives its page the viewport's
-/// width, whatever the page's own minimum, and the controls inside are made to
-/// shrink to it (wrapped form rows, combo boxes with a short minimum length).
-/// Call it once the page is made, before it is set on the scroll area.
-void fitPageToViewportWidth(QScrollArea *scroll, QWidget *page)
-{
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    // Ignored: QScrollArea then takes no minimum width from the page.
-    page->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-}
-
-} // namespace
+using visivo::dock::fitPageToViewportWidth;
 
 InspectorPanel::InspectorPanel(QWidget *parent)
     : QWidget(parent)
@@ -128,9 +77,11 @@ InspectorPanel::InspectorPanel(QWidget *parent)
     m_propsPage = new QWidget(propsScroll);
     m_propsPage->setObjectName(u"inspectorPropertiesPage"_s);
     m_propsLayout = new QVBoxLayout(m_propsPage);
-    m_propsLayout->setContentsMargins(4, 8, 4, 4);
-    m_propsLayout->setSpacing(4);
+    // No side margins: each section brings its own, the same as the left dock's.
+    m_propsLayout->setContentsMargins(0, 8, 0, 4);
+    m_propsLayout->setSpacing(0);
     m_propsLayout->addStretch(1);
+    beginIdentityBlock();
     fitPageToViewportWidth(propsScroll, m_propsPage);
     propsScroll->setWidget(m_propsPage);
     m_tabs->addTab(propsScroll, u"Properties"_s);
@@ -141,8 +92,8 @@ InspectorPanel::InspectorPanel(QWidget *parent)
     analysisScroll->setFrameShape(QFrame::NoFrame);
     m_analysisPage = new QWidget(analysisScroll);
     m_analysisLayout = new QVBoxLayout(m_analysisPage);
-    m_analysisLayout->setContentsMargins(4, 8, 4, 4);
-    m_analysisLayout->setSpacing(2);
+    m_analysisLayout->setContentsMargins(0, 8, 0, 4);
+    m_analysisLayout->setSpacing(0);
     m_analysisLayout->addStretch(1);
     fitPageToViewportWidth(analysisScroll, m_analysisPage);
     analysisScroll->setWidget(m_analysisPage);
@@ -247,51 +198,50 @@ void InspectorPanel::clearProperties()
             w->deleteLater();
         delete item;
     }
+    beginIdentityBlock();
 }
 
-QLabel *InspectorPanel::addPropertyCaption(const QString &caption, bool sub)
+void InspectorPanel::beginIdentityBlock()
 {
-    auto *lbl = new QLabel(caption, m_propsPage);
+    // The rows before the first caption (dataset, type) belong to no section;
+    // they sit in a block with the same side margins a section's content has.
+    auto *block = new QWidget(m_propsPage);
+    auto *l = new QVBoxLayout(block);
+    l->setContentsMargins(10, 0, 10, 4);
+    l->setSpacing(6);
+    m_propsLayout->insertWidget(m_propsLayout->count() - 1, block);
+    m_propsTarget = l;
+}
+
+QWidget *InspectorPanel::addPropertyCaption(const QString &caption, bool sub)
+{
     if (sub) {
+        // A sub-caption stays inside the section it sits in.
+        auto *lbl = new QLabel(caption, m_propsPage);
         lbl->setStyleSheet(
                 QStringLiteral("QLabel { color:%1; font-family:'Lato'; font-size:10px;"
                                " font-weight:600; padding:6px 0 1px 0; }")
                         .arg(QLatin1StringView(VisivoTheme::kSecondary())));
-    } else {
-        lbl->setStyleSheet(
-                QStringLiteral("QLabel { color:%1; %2 padding:10px 0 3px 0; }")
-                        .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant()),
-                             VisivoTheme::sectionHeaderCss()));
+        insertIntoProperties(lbl);
+        return lbl;
     }
-    m_propsLayout->insertWidget(m_propsLayout->count() - 1, lbl);
-    return lbl;
+    // A section: the same collapsible header as the left dock's, and every row
+    // added after it goes inside it until the next caption.
+    auto *section = new visivo::dock::CollapsibleSection(caption, /*expanded=*/true,
+                                                         /*divider=*/false, m_propsPage);
+    m_propsLayout->insertWidget(m_propsLayout->count() - 1, section);
+    m_propsTarget = section->contentLayout();
+    return section;
+}
+
+void InspectorPanel::insertIntoProperties(QWidget *w)
+{
+    m_propsTarget->addWidget(w);
 }
 
 void InspectorPanel::applyValueStyle(QLabel *label, const QString &value)
 {
-    if (!label)
-        return;
-    label->setStyleSheet(
-            QStringLiteral("color:%1; font-family:'JetBrains Mono','SF Mono',monospace;"
-                           " font-size:11px;")
-                    .arg(QLatin1StringView(VisivoTheme::kOnSurface())));
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    // A long path has no spaces, and a one-line tooltip cut its end off: it is
-    // broken into lines; a short value is left exactly as it is.
-    label->setToolTip(VisivoTheme::wrappingToolTip(value));
-    // A long value — a path or a session UUID — used to widen the whole
-    // Properties page: the panel is a fixed 320 px, so the page then scrolled
-    // sideways and every SHORT value was pushed out of sight beyond the right
-    // edge. The rows looked empty. Elided with the label's own metrics, full
-    // text in the tooltip. The label takes the width its row gives it (the
-    // panel can be dragged wider) and elides to that, instead of a fixed 190 px
-    // that cut "CUBE · 196×280×1920" and a unit at the same place whatever the
-    // panel's width (issue #502).
-    label->setMinimumWidth(1);
-    label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    label->setProperty("inspectorFillRow", true);
-    ElideOnResize::apply(label, value);
+    visivo::dock::styleValueLabel(label, value);
 }
 
 void InspectorPanel::addPropertyRow(const QString &key, const QString &value)
@@ -303,40 +253,7 @@ void InspectorPanel::addPropertyRow(const QString &key, const QString &value)
 
 void InspectorPanel::addPropertyRow(const QString &key, QWidget *valueWidget)
 {
-    auto *row = new QWidget(m_propsPage);
-    auto *h = new QHBoxLayout(row);
-    h->setContentsMargins(0, 1, 0, 1);
-    h->setSpacing(8);
-    auto *k = new QLabel(key, row);
-    k->setStyleSheet(QStringLiteral("color:%1; font-family:'Lato'; font-size:11px;")
-                             .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
-    // A value that elides to its room (a label, the beam) takes the row's spare
-    // width, right-aligned; any other widget keeps its own size at the right.
-    // A label added before it is styled (the Unit row is styled on every refresh)
-    // is made one that fills its row here, so an Ignored policy set later cannot
-    // leave it with no width.
-    if (auto *label = qobject_cast<QLabel *>(valueWidget)) {
-        label->setMinimumWidth(1);
-        label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        label->setProperty("inspectorFillRow", true);
-    }
-    const bool fillRow = valueWidget && valueWidget->property("inspectorFillRow").toBool();
-    h->addWidget(k, fillRow ? 0 : 1);
-    if (valueWidget) {
-        // Detach from any previous layout first (re-hosted live widgets), so no
-        // stale layout item is left behind in the parked info page.
-        if (auto *p = valueWidget->parentWidget())
-            if (auto *l = p->layout())
-                l->removeWidget(valueWidget);
-        valueWidget->setParent(row);
-        if (fillRow)
-            h->addWidget(valueWidget, 1);
-        else
-            h->addWidget(valueWidget, 0, Qt::AlignRight);
-        if (auto *edit = qobject_cast<QLineEdit *>(valueWidget))
-            fitLineEditToText(edit);
-    }
-    m_propsLayout->insertWidget(m_propsLayout->count() - 1, row);
+    insertIntoProperties(visivo::dock::makeKeyValueRow(key, valueWidget, m_propsPage));
 }
 
 void InspectorPanel::setProperties(const QList<QPair<QString, QString>> &rows)
@@ -351,8 +268,11 @@ void InspectorPanel::addPropertiesSection(QWidget *section)
     if (!section)
         return;
     section->setParent(m_propsPage);
-    // Insert before the trailing stretch so sections stack under the KV rows.
-    m_propsLayout->insertWidget(m_propsLayout->count() - 1, section);
+    // Controls in the section take the size of the left dock's.
+    WorkspaceChrome::fitControlsToColumn(section);
+    // Inside the section the last caption opened, or before the trailing
+    // stretch when there is none.
+    insertIntoProperties(section);
     section->show();
 }
 
@@ -360,16 +280,15 @@ QVBoxLayout *InspectorPanel::groupLayout(const QString &caption)
 {
     if (auto *l = m_groupLayouts.value(caption, nullptr))
         return l;
-    // Insert a new group before the trailing stretch.
-    auto *cap = sectionCaption(caption, m_analysisPage);
-    m_analysisLayout->insertWidget(m_analysisLayout->count() - 1, cap);
-    auto *box = new QWidget(m_analysisPage);
-    auto *boxLayout = new QVBoxLayout(box);
-    boxLayout->setContentsMargins(0, 0, 0, 4);
-    boxLayout->setSpacing(2);
-    m_analysisLayout->insertWidget(m_analysisLayout->count() - 1, box);
+    // Insert a new group before the trailing stretch. A group is the same
+    // collapsible section the left dock and the Properties tab use.
+    auto *section = new visivo::dock::CollapsibleSection(caption.toUpper(), /*expanded=*/true,
+                                                         /*divider=*/false, m_analysisPage);
+    auto *boxLayout = section->contentLayout();
+    boxLayout->setSpacing(2);   // a list of tool buttons, not a form
+    m_analysisLayout->insertWidget(m_analysisLayout->count() - 1, section);
     m_groupLayouts.insert(caption, boxLayout);
-    m_groupCaptions.insert(caption, cap);
+    m_groupCaptions.insert(caption, section);
     return boxLayout;
 }
 
@@ -377,7 +296,7 @@ void InspectorPanel::refreshGroupVisibility(const QString &caption)
 {
     QVBoxLayout *l = m_groupLayouts.value(caption, nullptr);
     QWidget *cap = m_groupCaptions.value(caption, nullptr);
-    if (!l || !cap || !l->parentWidget())
+    if (!l || !cap)
         return;
     // Hidden ON PURPOSE: a widget never shown yet is isHidden() too.
     const auto hiddenOnPurpose = [](const QWidget *w) {
@@ -388,8 +307,9 @@ void InspectorPanel::refreshGroupVisibility(const QString &caption)
         QWidget *w = l->itemAt(i)->widget();
         any = w && !hiddenOnPurpose(w);
     }
+    // The section as a whole: its content is shown or hidden by the user's
+    // collapse, which a re-count of the tools must not undo.
     cap->setVisible(any);
-    l->parentWidget()->setVisible(any);
 }
 
 void InspectorPanel::addAnalysisSection(QWidget *section)
@@ -397,6 +317,11 @@ void InspectorPanel::addAnalysisSection(QWidget *section)
     if (!section)
         return;
     section->setParent(m_analysisPage);
+    // The page has none; the groups bring their own, and so does a section that is
+    // one of the same collapsible sections (its header is then in line with theirs).
+    if (!qobject_cast<visivo::dock::CollapsibleSection *>(section))
+        section->setContentsMargins(10, 0, 10, 0);
+    WorkspaceChrome::fitControlsToColumn(section);
     m_analysisLayout->insertWidget(0, section);   // top of the tab, above the tool groups
 }
 
@@ -663,6 +588,8 @@ void InspectorPanel::setToolSettings(const QString &toolName, QWidget *settings)
         clearToolSettings();
         return;
     }
+    // The same field size as the left dock's, wherever the tool's block comes from.
+    WorkspaceChrome::fitControlsToColumn(settings);
     layout->addWidget(settings);
     settings->show();
     m_activeToolName = toolName;

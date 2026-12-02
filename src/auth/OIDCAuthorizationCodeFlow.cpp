@@ -1,6 +1,7 @@
 #include "OIDCAuthorizationCodeFlow.h"
 
 #include "HttpServerReplyHandler.h"
+#include "OidcPkce.h"
 #include "SecureStore.h"
 #include "VisIVOUrlSchemeHandler.h"
 
@@ -40,6 +41,27 @@ OIDCAuthorizationCodeFlow::OIDCAuthorizationCodeFlow(const QString &authUrl,
     this->auth->setRequestedScopeTokens(scopes);
     this->auth->setClientIdentifier(clientId);
     this->auth->setClientIdentifierSharedKey(clientSecret);
+    // PKCE (RFC 7636), made here rather than by Qt. Since 6.8 Qt adds a
+    // code_challenge to the authorization request by default, but the code is
+    // exchanged for tokens below, by our own request, which cannot send Qt's
+    // private verifier: the IdP then refuses the exchange ("PKCE code verifier
+    // not specified"). So Qt's PKCE is off and the challenge is ours, with a
+    // verifier we keep for the exchange.
+    this->auth->setPkceMethod(QOAuth2AuthorizationCodeFlow::PkceMethod::None);
+    this->auth->setModifyParametersFunction(
+            [this](QAbstractOAuth::Stage stage, QMultiMap<QString, QVariant> *parameters) {
+                if (stage != QAbstractOAuth::Stage::RequestingAuthorization)
+                    return;
+                const QByteArray verifier = OidcPkce::newVerifier();
+                // Keyed by the raw state (the parameter holds it form-encoded),
+                // the form the callback's query decodes back to.
+                this->pkceVerifiers.insert(this->auth->state(), verifier);
+                parameters->remove(u"code_challenge"_s);
+                parameters->remove(u"code_challenge_method"_s);
+                parameters->insert(u"code_challenge"_s,
+                                   QString::fromLatin1(OidcPkce::challenge(verifier)));
+                parameters->insert(u"code_challenge_method"_s, u"S256"_s);
+            });
     QObject::connect(this->auth, &QOAuth2AuthorizationCodeFlow::authorizeWithBrowser, this,
                      &OIDCAuthorizationCodeFlow::authorizeWithWebView);
 
@@ -198,6 +220,7 @@ void OIDCAuthorizationCodeFlow::logout()
 {
     ++this->session;
     this->restoring = false;
+    this->pkceVerifiers.clear();
     this->forgetStoredSession();
     this->refreshTimer->stop();
     this->accessToken.clear();
@@ -245,6 +268,10 @@ void OIDCAuthorizationCodeFlow::authorizationCallbackReceived(const QVariantMap 
     this->putClientAuthentication(req, postData);
     postData.addQueryItem(u"redirect_uri"_s, this->auth->replyHandler()->callback());
     postData.addQueryItem(u"code"_s, data.value(u"code"_s).toString());
+    // The verifier of the request this callback answers, used once.
+    const QByteArray verifier = this->pkceVerifiers.take(data.value(u"state"_s).toString());
+    if (!verifier.isEmpty())
+        postData.addQueryItem(u"code_verifier"_s, QString::fromLatin1(verifier));
     const QByteArray postDataEncoded = postData.toString(QUrl::FullyEncoded).toUtf8();
 
     // A new sign-in supersedes anything still in flight (a startup restore,

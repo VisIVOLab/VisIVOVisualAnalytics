@@ -382,6 +382,8 @@ set(PROJECT_SOURCES
         src/auth/HttpServerReplyHandler.h
         src/auth/OIDCAuthorizationCodeFlow.cpp
         src/auth/OIDCAuthorizationCodeFlow.h
+        src/auth/OidcPkce.cpp
+        src/auth/OidcPkce.h
         src/auth/SecureStore.cpp
         src/auth/SecureStore.h
         src/auth/VisIVOUrlSchemeHandler.cpp
@@ -432,6 +434,7 @@ set(PROJECT_SOURCES
         src/gui/CommandPalette.h
         src/gui/WorkspaceChrome.cpp
         src/gui/WorkspaceChrome.h
+        src/gui/ProductBadge.h
         src/gui/SessionDataTree.cpp
         src/gui/SessionDataTree.h
         src/gui/PaneGrid.cpp
@@ -514,6 +517,9 @@ set(PROJECT_SOURCES
         src/gui/SkavaSearchPanel.h
         src/gui/RemoteRenderWidget.cpp
         src/gui/RemoteRenderWidget.h
+        src/gui/theme/DockRowLayout.h
+        src/gui/theme/DockWidgets.cpp
+        src/gui/theme/DockWidgets.h
         src/gui/theme/VisivoTheme.cpp
         src/gui/theme/VisivoTheme.h
         src/gui/theme/SegmentedToggle.cpp
@@ -733,6 +739,8 @@ set(PROJECT_SOURCES
         src/gui/ImageFitMaps.h
         src/app/ImageFitRequest.h
         src/app/ImageFitReplay.h
+        src/gui/PathProfileTool.cpp
+        src/gui/PathProfileTool.h
         src/app/CosmologyModel.h
         src/app/CosmologyDistanceTable.h
         src/app/CosmologyReplay.h
@@ -748,6 +756,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCatalogue3D_Interaction.cpp
         src/gui/vtkWindowCatalogue3D_Compare.cpp
         src/gui/vtkWindowCatalogue3D_Smooth.cpp
+        src/gui/vtkWindowCatalogue3D_Tools.cpp
         src/gui/vtkWindowCatalogue3D_Crop.cpp
         src/gui/vtkWindowCatalogue3D_Panes.cpp
         src/gui/vtkWindowCatalogue3D_Samp.cpp
@@ -821,6 +830,8 @@ set(PROJECT_SOURCES
         src/gui/Hips2FitsDialog.h
         src/gui/ConeSearchWindow.cpp
         src/gui/ConeSearchWindow.h
+        src/gui/AlmaArchiveWindow.cpp
+        src/gui/AlmaArchiveWindow.h
         src/gui/FitsHeaderEditorDialog.cpp
         src/gui/FitsHeaderEditorDialog.h
         src/gui/FitsHeaderCard.h
@@ -844,6 +855,7 @@ set(PROJECT_SOURCES
         src/app/ParticleSmooth.h
         src/app/SnapshotState.h
         src/app/SnapshotCrop.h
+        src/app/AlmaArchive.h
         src/app/ByteSize.h
         src/app/PhysicalUnits.h
         src/app/VolumeSeries.h

@@ -167,6 +167,40 @@ inline Rows profileRows(const BackendRegionProfileResult &p)
     return rows;
 }
 
+/// Is @p r a path a profile can be taken along: a line of two or more vertices.
+inline bool isProfilePath(const regions::Region &r)
+{
+    return r.shape == regions::Shape::Line && r.points.size() >= 2;
+}
+
+/// The path's length in source pixels (the sum of its segments).
+inline double pathLengthPix(const regions::Region &r)
+{
+    double total = 0.0;
+    for (std::size_t i = 1; i < r.points.size(); ++i)
+        total += std::hypot(r.points[i][0] - r.points[i - 1][0], r.points[i][1] - r.points[i - 1][1]);
+    return total;
+}
+
+/// "Polyline 1: 4 vertices, 120.4 px": what the profile tool says it will cut along.
+inline QString pathSummary(const regions::Region &r)
+{
+    return QStringLiteral("%1: %2 vertices, %3 px")
+            .arg(r.name.isEmpty() ? QStringLiteral("Path") : r.name)
+            .arg(r.points.size())
+            .arg(pathLengthPix(r), 0, 'f', 1);
+}
+
+/// What one pixel is on the sky, in arcsec, from a profile's offsets (they run
+/// over the path's length in pixels); 0 when the offsets are in pixels.
+inline double pixelScaleArcsec(const BackendRegionProfileResult &p)
+{
+    if (p.offsetUnit != QLatin1String("arcsec") || p.offsets.isEmpty() || !(p.lengthPix > 0.0))
+        return 0.0;
+    const double scale = p.offsets.last() / p.lengthPix;
+    return std::isfinite(scale) && scale > 0.0 ? scale : 0.0;
+}
+
 // ── Image noise ──────────────────────────────────────────────────────────────
 
 /// The rows of the noise result: RMS and sigma(MAD) in the image's unit, the

@@ -9,9 +9,8 @@ integrates itself.
 ## Cosmology calculator
 
 Open it with *Tools ▸ Cosmology Calculator…* in the main window, or from the
-3-D catalogue viewer (*Tools ▸ Cosmology Calculator…* or the *Cosmology
-Calculator…* button in its *Cosmology* card, which starts on the model the
-sources use).
+3-D catalogue viewer (*Tools ▸ Cosmology ▸ Cosmology Calculator…*, also in
+*Inspector ▸ Analysis*, which starts on the model the sources use).
 
 - *Model*: Planck18, Planck15, Planck13, WMAP9 or *Custom ΛCDM*.
 - *H₀*: km/s/Mpc, 40 to 120 (custom model).

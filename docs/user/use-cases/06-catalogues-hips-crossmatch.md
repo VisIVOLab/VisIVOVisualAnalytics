@@ -108,7 +108,7 @@ For a sky catalogue with right ascension, declination and a redshift or a
 distance, the viewer places each source in 3-D instead. It converts redshift
 to distance with the cosmology you choose (Planck18 by default) and says, for
 each selected source, where its distance came from. Sources with no usable
-distance are left out and counted, and *Unplaced Sources…* lists them.
+distance are left out and counted, and *Tools ▸ Cosmology ▸ Unplaced Sources…* lists them.
 
 The HiPS viewer reads only the tiles the view needs, so a deep zoom on a
 survey of many terabytes is quick. Galactic surveys line up with equatorial

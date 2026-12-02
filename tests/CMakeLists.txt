@@ -52,6 +52,7 @@ add_library(visivo_test_support STATIC
     ${VISIVO_ROOT}/src/app/BackendClient_Products.cpp
     ${VISIVO_ROOT}/src/thirdparty/qrcodegen/qrcodegen.cpp
     ${VISIVO_ROOT}/src/app/BackendUrl.cpp
+    ${VISIVO_ROOT}/src/auth/OidcPkce.cpp
     ${VISIVO_ROOT}/src/app/LaunchOptions.cpp
     ${VISIVO_ROOT}/src/app/RecentDatasetsManager.cpp
     ${VISIVO_ROOT}/src/app/ClusterProfile.cpp
@@ -145,6 +146,10 @@ add_executable(VisIVOTests
     test_tool_result_record.cpp
     TestCubeToolGate.h
     test_cube_tool_gate.cpp
+    TestCatalogueToolGate.h
+    test_catalogue_tool_gate.cpp
+    TestFieldSelection.h
+    test_field_selection.cpp
     TestSimulationVolume.h
     TestDisplayFixes.h
     test_display_fixes.cpp
@@ -228,6 +233,8 @@ add_executable(VisIVOTests
     test_vbt_byte_order.cpp
     TestCubeStatRows.h
     test_cube_stat_rows.cpp
+    TestDockRowLayout.h
+    test_dock_row_layout.cpp
     TestRecentReopen.h
     test_recent_reopen.cpp
     TestThresholdShare.h
@@ -256,6 +263,8 @@ add_executable(VisIVOTests
     test_backend_url_locality.cpp
     TestSkavaClient.h
     test_skava_client.cpp
+    TestOidcPkce.h
+    test_oidc_pkce.cpp
     TestPvPathGeometry.h
     TestPvDisplay.h
     test_pv_display.cpp
@@ -304,6 +313,8 @@ add_executable(VisIVOTests
     test_diagnostics_task.cpp
     TestParticleProfiles.h
     test_particle_profiles.cpp
+    TestAlmaArchive.h
+    test_alma_archive.cpp
     TestMassFunctions.h
     test_mass_functions.cpp
     TestParticleSmooth.h
@@ -489,6 +500,23 @@ if (TARGET Qt6::Widgets)
         set_tests_properties(VisIVOSessionTreeRemoval PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
+        # Profile Along Path (issue #494): what a deleted path and a removed
+        # Session Data row each take with them (plot window, row, arrays).
+        add_executable(VisIVOPathPlotBookTest
+            test_path_plot_book.cpp
+            ${VISIVO_ROOT}/src/app/ProductRegistry.cpp
+        )
+        set_target_properties(VisIVOPathPlotBookTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVOPathPlotBookTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+        )
+        target_link_libraries(VisIVOPathPlotBookTest PRIVATE Qt::Widgets Qt::Test)
+        add_test(NAME VisIVOPathPlotBook COMMAND VisIVOPathPlotBookTest)
+        set_tests_properties(VisIVOPathPlotBook PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
         # A combo popup's disabled choices drawn dimmed, through a style's switch between
         # menu and list popups (VisivoTheme::dimDisabledComboItems).
         add_executable(VisIVOComboDimTest
@@ -546,6 +574,32 @@ if (TARGET Qt6::Widgets)
         target_link_libraries(VisIVOPaneToolbarTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
         add_test(NAME VisIVOPaneToolbar COMMAND VisIVOPaneToolbarTest)
         set_tests_properties(VisIVOPaneToolbar PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+        # The docks' fit (issue #684): the left dock's states and the image
+        # Inspector, built from the shared dock builders, must fit their column,
+        # elide nothing and share one value column.
+        add_executable(VisIVODockFitTest
+            test_dock_fit.cpp
+            # The bundled Lato: row labels are measured with the app's font.
+            ${VISIVO_ROOT}/resources/fonts.qrc
+            ${VISIVO_ROOT}/src/gui/PhysicalUnitsControl.cpp
+            ${VISIVO_ROOT}/src/gui/theme/DockWidgets.cpp
+            ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVODockFitTest PROPERTIES AUTOMOC ON AUTORCC ON)
+        target_include_directories(VisIVODockFitTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+            ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        target_link_libraries(VisIVODockFitTest PRIVATE
+            visivo_test_support Qt::Widgets Qt::Svg Qt::Concurrent Qt::Test)
+        add_test(NAME VisIVODockFit COMMAND VisIVODockFitTest)
+        set_tests_properties(VisIVODockFit PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
         # The analysis tools' parameter blocks of the right Inspector (#685), laid out

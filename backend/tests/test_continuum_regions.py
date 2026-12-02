@@ -121,6 +121,62 @@ def test_profile_of_a_ramp_is_the_ramp_in_arcsec(tmp_path):
     assert p["x"][0] == 10.0 and p["y"][-1] == pytest.approx(70.0)
 
 
+def test_a_straight_polyline_gives_the_profile_of_the_line(tmp_path):
+    """A path through collinear vertices is the same cut as the line between its
+    ends: same samples, same offsets, same values (issue #494)."""
+    ny, nx = 90, 120
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    img = (np.sin(xx / 7.0) + 0.05 * yy).astype(np.float32)      # not linear: the sampling matters
+    path = _write(tmp_path, img)
+    wcs = WCS(_wcs_header(nx, ny)).celestial
+    ends = [(10.0, 20.0), (100.0, 65.0)]
+    through = [ends[0], (40.0, 35.0), (70.0, 50.0), ends[1]]       # on the same line
+    for width in (1, 3):
+        line = line_profile(path, 0, 0, ends, width, wcs)
+        poly = line_profile(path, 0, 0, through, width, wcs)
+        assert poly["n_samples"] == line["n_samples"]
+        assert np.allclose(poly["offsets"], line["offsets"], atol=1e-9)
+        assert np.allclose(poly["x"], line["x"]) and np.allclose(poly["y"], line["y"])
+        assert np.allclose(poly["values"], line["values"], atol=1e-6)
+        assert poly["length_pix"] == pytest.approx(line["length_pix"])
+
+
+def test_a_bent_path_follows_its_vertices(tmp_path):
+    """Right along +x then up +y on a plane whose value is x + 100 y: the profile
+    is the ramp in x on the first leg, then 100 per pixel up the second, and the
+    offset is the length walked (the corner is at 20 arcsec of 1-arcsec pixels)."""
+    ny, nx = 60, 60
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    img = (xx + 100.0 * yy).astype(np.float32)
+    path = _write(tmp_path, img)
+    wcs = WCS(_wcs_header(nx, ny)).celestial
+    p = line_profile(path, 0, 0, [(5.0, 10.0), (25.0, 10.0), (25.0, 30.0)], 1, wcs)
+    assert p["length_pix"] == pytest.approx(40.0)
+    assert p["n_samples"] == 41
+    assert p["offsets"][20] == pytest.approx(20.0, abs=0.01) and p["offsets"][-1] == pytest.approx(40.0, abs=0.01)
+    values, x, y = np.array(p["values"]), np.array(p["x"]), np.array(p["y"])
+    assert np.allclose(values[:21], np.arange(5, 26) + 1000.0, atol=1e-3)           # x + 100 * 10
+    assert np.allclose(values[20:], 25.0 + 100.0 * np.arange(10, 31), atol=1e-3)    # 25 + 100 y
+    assert x[20] == 25.0 and y[20] == 10.0                                          # the corner is a sample
+    # A route cut across the corner would read other pixels: it is not the straight line.
+    short = line_profile(path, 0, 0, [(5.0, 10.0), (25.0, 30.0)], 1, wcs)
+    assert short["length_pix"] < p["length_pix"]
+
+
+def test_a_wide_bent_path_averages_across_each_leg(tmp_path):
+    ny, nx = 60, 60
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    img = (xx + 100.0 * yy).astype(np.float32)                    # linear: the mean across is the centre value
+    path = _write(tmp_path, img)
+    wcs = WCS(_wcs_header(nx, ny)).celestial
+    p = line_profile(path, 0, 0, [(5.0, 20.0), (35.0, 20.0), (35.0, 45.0)], 5, wcs)
+    assert p["width_pix"] == 5
+    values = np.array(p["values"])
+    # Mid-leg samples sit on the leg, the perpendicular band is symmetric about it.
+    assert np.allclose(values[3:28], np.arange(8, 33) + 2000.0, atol=1e-3)
+    assert np.allclose(values[33:53], 35.0 + 100.0 * np.arange(23, 43), atol=1e-3)
+
+
 def test_profile_width_averages_parallel_lines(tmp_path):
     ny, nx = 100, 100
     yy, _ = np.mgrid[0:ny, 0:nx]
@@ -345,6 +401,21 @@ def test_profile_route(tmp_path, api):
     wide = client.post(f"/v1/regions/profile/{ds}", headers=headers, json={"width": 999, "region": {
         "shape": "line", "frame": "image", "unit": "pix", "points": [[5, 5], [45, 35]]}})
     assert wide.status_code == 422
+
+
+def test_profile_route_takes_a_polyline_and_a_width(tmp_path, api):
+    """What the desktop's Profile Along Path sends, on a local or a remote backend alike."""
+    client, open_file = api
+    yy, xx = np.mgrid[0:64, 0:64]
+    ds, headers = open_file(_write(tmp_path, (xx + 100 * yy).astype(np.float32)))
+    r = client.post(f"/v1/regions/profile/{ds}", headers=headers, json={"width": 3, "region": {
+        "shape": "line", "frame": "image", "unit": "pix", "points": [[5, 10], [25, 10], [25, 30]]}})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["width_pix"] == 3 and d["length_pix"] == pytest.approx(40.0)
+    assert d["offsets"][-1] == pytest.approx(40.0, abs=0.05)
+    assert d["values"][0] == pytest.approx(1005.0) and d["values"][20] == pytest.approx(1025.0, abs=1.0)
+    assert d["values"][-1] == pytest.approx(3025.0, abs=1.0)
 
 
 def test_profile_route_takes_a_line_in_world_coordinates(tmp_path, api):
