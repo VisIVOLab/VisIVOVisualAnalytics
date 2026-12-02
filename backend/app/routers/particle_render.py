@@ -862,7 +862,7 @@ async def particle_render_particles(request: ParticleDataRequest, token: str = _
             work_scope.note("Waiting for another view to be prepared")
             async with _PREVIEW_LOCK:
                 work_scope.check()
-                body, count, names, step, origin, scale, particles = await asyncio.to_thread(pack)
+                body, count, names, step, origin, scale, particles = await work_scope.in_thread(pack)
     except ComputationAborted as exc:
         raise HTTPException(409, "Cancelled by the client.") from exc
     except ValueError as exc:

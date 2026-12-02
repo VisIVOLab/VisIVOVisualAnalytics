@@ -30,10 +30,12 @@ import contextlib
 import re
 import time
 from contextvars import ContextVar
-from typing import Iterator
+from typing import Callable, Iterator, TypeVar
 
 from .compute.abort import ComputationAborted
 from .tasks import TASKS
+
+T = TypeVar("T")
 
 #: The shape of an id the client may choose: the registry's own (task_ + 16 hex).
 _ID = re.compile(r"^task_[0-9a-f]{16}$")
@@ -104,6 +106,26 @@ def tracked(operation: str, token: str | None, task_id: str | None) -> Iterator[
         _CURRENT.reset(handle)
 
 
+async def in_thread(work: Callable[[], T]) -> T:
+    """``await asyncio.to_thread(work)`` for a tracked route. When the request is
+    cancelled (the client went away) the worker thread keeps running to its next
+    checkpoint; this waits for it before letting the cancellation through, so the
+    lock the route holds is not handed to the next request while the thread still
+    uses the machine."""
+    job = asyncio.ensure_future(asyncio.to_thread(work))
+    try:
+        return await asyncio.shield(job)
+    except asyncio.CancelledError:
+        scope = _CURRENT.get()
+        if scope is not None:
+            TASKS.update(scope.task_id, status="cancelled", error="Cancelled by client.")
+        # The thread ends at its next checkpoint (or when its work does); what it
+        # raises or returns has no reader.
+        with contextlib.suppress(Exception, asyncio.CancelledError):
+            await job
+        raise
+
+
 def check() -> None:
     """Raise :class:`ComputationAborted` when the client cancelled the task (a
     request that waited its turn checks once it has it)."""
@@ -126,10 +148,12 @@ def stage(label: str | None, lo: float = 0.0, hi: float = 1.0) -> Iterator[None]
     scope.lo, scope.hi = outer[0] + lo * width, outer[0] + hi * width
     if label is not None:
         scope.label = label
-    scope.push(scope.lo, scope.label, force=True)
-    if scope.cancelled():
-        raise ComputationAborted("Aborted by the client.")
     try:
+        # Inside the try: a cancel found on entry still gives the enclosing
+        # stage's span and label back.
+        scope.push(scope.lo, scope.label, force=True)
+        if scope.cancelled():
+            raise ComputationAborted("Aborted by the client.")
         yield
     finally:
         scope.lo, scope.hi, scope.label = outer

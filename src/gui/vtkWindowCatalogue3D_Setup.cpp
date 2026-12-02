@@ -931,10 +931,10 @@ void vtkWindowCatalogue3D::showTableNotice(const QString &text)
     if (!this->m_tableNotice)
         return;   // the dock is made after the first query: it shows this then
     this->m_tableNoticeText->setText(
-            u"No rows are loaded: %1\nThe table has %L2 rows on the backend. Retry asks for "
+            u"No rows are loaded: %1\nThe table has %2 rows on the backend. Retry asks for "
             u"the first rows again."_s
-                    .arg(text.trimmed())
-                    .arg(std::max<qint64>(this->m_tableRows, 0)));
+                    .arg(text.trimmed(),
+                         QLocale().toString(std::max<qint64>(this->m_tableRows, 0))));
     this->m_tableNotice->show();
 }
 

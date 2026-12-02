@@ -65,14 +65,21 @@ def test_a_slow_preparation_can_be_followed_through_the_task_route(tmp_path, mon
     monkeypatch.setattr(pr, "_QUERY_BLOCK", 2000)
     monkeypatch.setattr(point_sample, "_POS_CHUNK", 5000)
     stages: list[str] = []
+    # The stages are recorded where the work reports them, not sampled from the
+    # record: a poll can miss a stage that is over in a millisecond.
+    pushed = work_scope._Scope.push
+
+    def recording(self, progress, message, force=False):
+        stage = (message or "").split(":")[0]
+        if stage and (not stages or stages[-1] != stage):
+            stages.append(stage)
+        return pushed(self, progress, message, force)
+    monkeypatch.setattr(work_scope._Scope, "push", recording)
 
     async def go():
-        poll = asyncio.ensure_future(_poll(stages))
-        reply = await router.particle_render_particles(
+        return await router.particle_render_particles(
             router.ParticleDataRequest(dataset_id="d"), token="tok",
             session=_session(tmp_path), task_id=ID)
-        await poll
-        return reply
 
     loop = asyncio.new_event_loop()
     try:

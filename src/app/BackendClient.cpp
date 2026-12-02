@@ -4060,13 +4060,23 @@ std::chrono::milliseconds BackendClient::requestTimeoutFor(const QUrl &url) cons
     return requestTimeoutForPath(url.path(), !isLocalBackendUrl(m_baseUrl));
 }
 
-int BackendClient::timeoutRetriesFor(const QString &path, bool remote)
+int BackendClient::timeoutRetriesFor(const QString &path, bool remote, const QJsonObject &body)
 {
     if (!remote)
         return 0;
+    if (path.endsWith(QStringLiteral("/catalogue/query"))) {
+        // Only the first page, which reads the head of the table and warms the file
+        // cache for the second try. The backend does not stop a query whose client
+        // left: a sorted or filtered page is a scan of every row, and asking again
+        // would run a second scan beside the first.
+        const bool plainFirstPage = body.value(QStringLiteral("offset")).toInt(0) == 0
+                && body.value(QStringLiteral("filters")).toArray().isEmpty()
+                && !body.contains(QStringLiteral("sort"))
+                && !body.value(QStringLiteral("random_sample")).toBool(false);
+        return plainFirstPage ? 1 : 0;
+    }
     return path.endsWith(QStringLiteral("/files/list"))
                     || path.endsWith(QStringLiteral("/files/header"))
-                    || path.endsWith(QStringLiteral("/catalogue/query"))
             ? 1
             : 0;
 }
@@ -4779,7 +4789,8 @@ QByteArray BackendClient::performPost(const QUrl &url, const QJsonDocument &body
     QByteArray finalData;
     QString lastError;
     int lastStatus = 0;
-    int timeoutRetries = timeoutRetriesFor(url.path(), !isLocalBackendUrl(m_baseUrl));
+    int timeoutRetries =
+            timeoutRetriesFor(url.path(), !isLocalBackendUrl(m_baseUrl), body.object());
 
     for (int attempt = 0; attempt < tokenCandidates.size(); ++attempt) {
         QString attemptError;

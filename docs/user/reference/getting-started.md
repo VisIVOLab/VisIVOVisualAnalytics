@@ -104,7 +104,7 @@ In the *Data Hub*:
   folder lists it; a path to a *file* lists its folder and selects the file
   (*Enter* opens it, *Go* only selects it). On a remote backend the first
   listing of a folder that nobody read for a while can take a while: the
-  browser waits 30 s and asks once more before it reports an error.
+  browser waits 30 s and asks once more; if the list still fails, the error is shown.
 - *Preview* (in the browser): the start of the selected file, read by the
   backend: FITS HDUs and header cards, the first lines of a text table, a VBT
   `.head`, the groups of an HDF5 file.

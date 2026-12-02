@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -639,6 +641,18 @@ void TestBackendTaskFollow::aColdRemoteFileSystemGetsALongerTimeoutAndOneRetry()
         QCOMPARE(BackendClient::timeoutRetriesFor(path, true), 1);
         QCOMPARE(BackendClient::timeoutRetriesFor(path, false), 0);
     }
+    // A table query only when it is the plain first page: a sorted, filtered or
+    // later page is a scan of every row, and the first one is still running.
+    const QJsonObject sorted{ { u"offset"_s, 0 },
+                              { u"sort"_s, QJsonObject{ { u"field"_s, u"mass"_s } } } };
+    const QJsonObject filtered{ { u"filters"_s, QJsonArray{ QJsonObject{ { u"op"_s, u"gt"_s } } } } };
+    const QJsonObject later{ { u"offset"_s, 5000 } };
+    QCOMPARE(BackendClient::timeoutRetriesFor(u"/v1/catalogue/query"_s, true,
+                                              QJsonObject{ { u"offset"_s, 0 },
+                                                           { u"filters"_s, QJsonArray() } }),
+             1);
+    for (const QJsonObject &body : { sorted, filtered, later })
+        QCOMPARE(BackendClient::timeoutRetriesFor(u"/v1/catalogue/query"_s, true, body), 0);
     // Never a computation: asking again would start it again.
     QCOMPARE(BackendClient::timeoutRetriesFor(u"/v1/cube/moment"_s, true), 0);
     QCOMPARE(BackendClient::timeoutRetriesFor(u"/v1/datasets/open"_s, true), 0);

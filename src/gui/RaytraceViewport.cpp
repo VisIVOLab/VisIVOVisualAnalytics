@@ -105,7 +105,12 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
     loadingLayout->addSpacing(12);
     // Preparing 100 M particles takes minutes: it can be given up (issue #723).
     m_loadingCancel = new QPushButton(u"Cancel"_s, m_loadingOverlay);
-    m_loadingCancel->setToolTip(u"Stop preparing this view, on the backend too."_s);
+    // The particles' preparation stops on the backend at its next step; a cube's
+    // has no step to stop at: the backend drops what it finishes.
+    m_loadingCancel->setToolTip(m_source.grid
+                                        ? u"Stop waiting for this view. The backend drops the cube "
+                                          u"once it has prepared it."_s
+                                        : u"Stop preparing this view, on the backend too."_s);
     loadingLayout->addWidget(m_loadingCancel, 0, Qt::AlignHCenter);
     loadingLayout->addStretch(1);
     m_loadingOverlay->hide();

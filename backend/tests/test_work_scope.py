@@ -167,3 +167,94 @@ def test_reading_positions_reports_the_rows_read(monkeypatch):
             assert TASKS.peek(ID).message.startswith("Reading positions")
     assert len(placed.rows) == n
     _forget()
+
+
+def test_a_cancelled_request_keeps_its_lock_until_the_thread_has_stopped():
+    import asyncio
+    import threading
+    _forget()
+    started, release = threading.Event(), threading.Event()
+    lock_free_while_running = []
+
+    def work():
+        started.set()
+        release.wait(5)
+        return 1
+
+    async def go():
+        lock = asyncio.Lock()
+
+        async def route():
+            with work_scope.tracked("particle_light", "tok", ID):
+                async with lock:
+                    await work_scope.in_thread(work)
+        task = asyncio.ensure_future(route())
+        while not started.is_set():
+            await asyncio.sleep(0.001)
+        task.cancel()
+        await asyncio.sleep(0.05)          # the cancellation has had its time to arrive
+        lock_free_while_running.append(not lock.locked())
+        release.set()                      # the thread stops
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not lock.locked()
+        assert TASKS.peek(ID).status == "cancelled"
+
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(go())
+    finally:
+        loop.close()
+    assert lock_free_while_running == [False]
+    _forget()
+
+
+def test_a_cancel_that_arrived_before_the_request_leaves_the_task_cancelled():
+    _forget()
+    TASKS.remember_cancel(ID, "tok")
+    with pytest.raises(ComputationAborted):
+        with work_scope.tracked("particle_light", "tok", ID):
+            work_scope.check()
+    assert TASKS.peek(ID).status == "cancelled"
+    _forget()
+    # Another client's early cancel does not touch this one's task.
+    TASKS.remember_cancel(ID, "other")
+    with work_scope.tracked("particle_light", "tok", ID):
+        work_scope.check()
+    assert TASKS.peek(ID).status == "completed"
+    _forget()
+
+
+def test_a_stage_that_finds_a_cancel_on_entry_gives_back_the_enclosing_span():
+    _forget()
+    kept = []
+    with pytest.raises(ComputationAborted):     # the cancel still ends the task
+        with work_scope.tracked("particle_light", "tok", ID):
+            scope = work_scope._CURRENT.get()
+            with work_scope.stage("Outer", 0.2, 0.8):
+                before = (scope.lo, scope.hi, scope.label)
+                TASKS.cancel(ID)
+                with pytest.raises(ComputationAborted):
+                    with work_scope.stage("Inner", 0.0, 0.5):
+                        pass
+                kept.append((scope.lo, scope.hi, scope.label) == before)
+    assert kept == [True]
+    _forget()
+
+
+def test_a_delete_for_a_task_that_does_not_exist_yet_is_kept_for_its_request():
+    import asyncio
+    from fastapi import HTTPException
+    from app.routers import tasks as tasks_router
+    _forget()
+    loop = asyncio.new_event_loop()
+    try:
+        with pytest.raises(HTTPException) as caught:
+            loop.run_until_complete(tasks_router.cancel_task(ID, token="tok"))
+    finally:
+        loop.close()
+    assert caught.value.status_code == 404
+    with pytest.raises(ComputationAborted):
+        with work_scope.tracked("particle_light", "tok", ID):
+            work_scope.check()
+    _forget()

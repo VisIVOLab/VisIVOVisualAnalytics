@@ -82,11 +82,15 @@ class OperationRecord:
 #: How many finished operations to remember. The snapshot shows five; the
 #: surplus is slack so a burst of requests does not erase the interesting ones.
 _HISTORY_LENGTH = 50
+#: A cancel that arrives before its task exists is kept this long, at most this many.
+_EARLY_CANCEL_S = 60.0
+_EARLY_CANCELS_KEEP = 256
 
 
 class TaskRegistry:
     def __init__(self, ttl_seconds: int = _TASK_TTL_SECONDS) -> None:
         self._tasks: dict[str, TaskRecord] = {}
+        self._early_cancels: dict[str, tuple[str | None, float]] = {}
         self._history: deque[OperationRecord] = deque(maxlen=_HISTORY_LENGTH)
         self._lock = threading.Lock()
         self._ttl_seconds = max(1, int(ttl_seconds))
@@ -211,8 +215,25 @@ class TaskRegistry:
             self._evict_expired_locked()
             if task_id in self._tasks:
                 return None
+            # A Cancel that reached the backend before the request that makes this
+            # task (the two travel apart): the task starts cancelled.
+            now = time.monotonic()
+            for early in [k for k, (_, until) in self._early_cancels.items() if until < now]:
+                del self._early_cancels[early]
+            early = self._early_cancels.pop(task_id, None)
+            if early is not None and early[0] == owner_token:
+                record.status = "cancelled"
+                record.error = "Cancelled by client."
             self._tasks[task_id] = record
         return record
+
+    def remember_cancel(self, task_id: str, owner_token: str | None) -> None:
+        """A DELETE for a task that does not exist (yet): kept for a minute, so the
+        request that creates it through :meth:`adopt` finds it already cancelled."""
+        with self._lock:
+            if len(self._early_cancels) >= _EARLY_CANCELS_KEEP:
+                self._early_cancels.pop(next(iter(self._early_cancels)))
+            self._early_cancels[task_id] = (owner_token, time.monotonic() + _EARLY_CANCEL_S)
 
     def update_if_running(self, task_id: str, **changes: Any) -> bool:
         """:meth:`update`, only while the task is still pending or running: a task
