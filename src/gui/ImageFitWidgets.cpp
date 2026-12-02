@@ -1,0 +1,418 @@
+// ImageFitWidgets.cpp
+// See ImageFitWidgets.h.
+
+#include "ImageFitWidgets.h"
+
+#include "theme/VisivoTheme.h"
+
+#include <QComboBox>
+#include <QFile>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLocale>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QTextStream>
+#include <QVBoxLayout>
+
+#include <cmath>
+
+using namespace Qt::StringLiterals;
+namespace imf = visivo::imagefit;
+
+namespace {
+
+constexpr int kColumns = 6;
+
+/// A number in a cell, in the C locale on both sides: a system-locale "0,5"
+/// would read back as 0.
+QString cellText(double v)
+{
+    return std::isfinite(v) ? QLocale::c().toString(v, 'g', 7) : QString();
+}
+
+double cellValue(const QTableWidgetItem *item)
+{
+    if (!item || item->text().trimmed().isEmpty())
+        return imf::nan();
+    bool ok = false;
+    const double v = QLocale::c().toDouble(item->text().trimmed(), &ok);
+    return ok && std::isfinite(v) ? v : imf::nan();
+}
+
+/// value ± error, with the error to two significant figures and the value to
+/// the same decimal place.
+QString withError(const imf::Measured &m, int minDecimals = 0)
+{
+    if (!std::isfinite(m.value))
+        return u"-"_s;
+    if (!m.hasError() || m.err <= 0.0)
+        return m.hasError() ? QLocale::c().toString(m.value, 'g', 6) + u" (fixed)"_s
+                            : QLocale::c().toString(m.value, 'g', 6);
+    const int lead = static_cast<int>(std::floor(std::log10(m.err)));
+    const int decimals = std::max(minDecimals, 1 - lead);
+    return u"%1 ± %2"_s.arg(QLocale::c().toString(m.value, 'f', std::min(decimals, 12)),
+                            QLocale::c().toString(m.err, 'f', std::min(decimals, 12)));
+}
+
+}   // namespace
+
+// ── Settings ─────────────────────────────────────────────────────────────────
+
+ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
+{
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(6);
+
+    m_source = new QLabel(this);
+    m_source->setWordWrap(true);
+    m_source->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    layout->addWidget(m_source);
+    m_region = new QLabel(this);
+    m_region->setWordWrap(true);
+    m_region->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    layout->addWidget(m_region);
+
+    auto *form = new QFormLayout;
+    form->setHorizontalSpacing(8);
+    form->setVerticalSpacing(4);
+    m_auto = new QSpinBox(this);
+    m_auto->setRange(1, imf::kMaxComponents);
+    m_auto->setValue(1);
+    m_auto->setToolTip(u"With no component listed below, the fit starts from this many of "
+                       u"the brightest peaks of the region."_s);
+    form->addRow(u"Brightest peaks"_s, m_auto);
+    m_background = new QComboBox(this);
+    m_background->addItem(u"None"_s, u"none"_s);
+    m_background->addItem(u"Constant"_s, u"constant"_s);
+    m_background->addItem(u"Plane"_s, u"plane"_s);
+    m_background->setToolTip(u"A background fitted with the components: none, a constant, or a "
+                             u"plane (a constant and a slope in x and y)."_s);
+    form->addRow(u"Background"_s, m_background);
+    m_errors = new QComboBox(this);
+    m_errors->addItem(u"Image noise (slower)"_s, u"empirical"_s);
+    m_errors->addItem(u"Fit covariance"_s, u"covariance"_s);
+    m_errors->setToolTip(u"Image noise: the fitted model is injected into source-free parts "
+                         u"of the image and refitted, so the errors follow the real, "
+                         u"beam-correlated noise.\nFit covariance: quick, but it assumes "
+                         u"independent pixels and is too small on interferometric images."_s);
+    form->addRow(u"Errors from"_s, m_errors);
+    layout->addLayout(form);
+
+    m_table = new QTableWidget(0, kColumns, this);
+    m_table->setHorizontalHeaderLabels(
+            { u"x (px)"_s, u"y (px)"_s, u"Peak"_s, u"Major (\")"_s, u"Minor (\")"_s, u"PA (°)"_s });
+    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_table->verticalHeader()->setDefaultSectionSize(22);
+    m_table->setMinimumHeight(110);
+    m_table->setToolTip(u"The components to start from. Leave a cell empty to let the fit choose "
+                        u"it (the peak from the pixel, the sizes from the beam). Tick a cell to "
+                        u"hold that value fixed. After a fit the table holds its result, so "
+                        u"Fit again refits from it."_s);
+    layout->addWidget(m_table);
+
+    auto *rowButtons = new QHBoxLayout;
+    auto *fromPoints = new QPushButton(u"From points"_s, this);
+    fromPoints->setToolTip(u"Add a component at every point region drawn on the image."_s);
+    auto *add = new QPushButton(u"Add"_s, this);
+    auto *remove = new QPushButton(u"Remove"_s, this);
+    auto *clear = new QPushButton(u"Clear"_s, this);
+    for (QPushButton *b : { fromPoints, add, remove, clear })
+        rowButtons->addWidget(b);
+    layout->addLayout(rowButtons);
+
+    auto *buttons = new QHBoxLayout;
+    m_run = new QPushButton(u"Fit"_s, this);
+    m_keep = new QPushButton(u"Keep as regions"_s, this);
+    m_keep->setToolTip(u"Keep the fitted ellipses as ordinary regions: the next fit leaves "
+                       u"them alone."_s);
+    m_show = new QPushButton(u"Table"_s, this);
+    m_show->setToolTip(u"Show the table of the last fit."_s);
+    buttons->addWidget(m_run, 1);
+    buttons->addWidget(m_keep);
+    buttons->addWidget(m_show);
+    layout->addLayout(buttons);
+
+    m_hint = new QLabel(this);
+    m_hint->setWordWrap(true);
+    m_hint->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    layout->addWidget(m_hint);
+    m_result = new QLabel(this);
+    m_result->setWordWrap(true);
+    layout->addWidget(m_result);
+    setHasRun(false);
+
+    QObject::connect(m_run, &QPushButton::clicked, this, &ImageFitSettings::runRequested);
+    QObject::connect(m_keep, &QPushButton::clicked, this, &ImageFitSettings::keepRegionsRequested);
+    QObject::connect(m_show, &QPushButton::clicked, this, &ImageFitSettings::showTableRequested);
+    QObject::connect(fromPoints, &QPushButton::clicked, this,
+                     &ImageFitSettings::addPointRegionsRequested);
+    QObject::connect(add, &QPushButton::clicked, this, [this]() {
+        if (m_table && m_table->rowCount() < imf::kMaxComponents)
+            appendRow({});
+    });
+    QObject::connect(remove, &QPushButton::clicked, this, [this]() {
+        if (m_table && m_table->currentRow() >= 0)
+            m_table->removeRow(m_table->currentRow());
+    });
+    QObject::connect(clear, &QPushButton::clicked, this, [this]() {
+        if (m_table)
+            m_table->setRowCount(0);
+    });
+    QObject::connect(m_background, &QComboBox::currentIndexChanged, this, [this]() { refreshRun(); });
+}
+
+void ImageFitSettings::appendRow(const imf::Guess &g)
+{
+    if (!m_table)
+        return;
+    m_filling = true;
+    const int row = m_table->rowCount();
+    m_table->insertRow(row);
+    const double values[kColumns] = { g.x, g.y, g.peak, g.majorArcsec, g.minorArcsec, g.paDeg };
+    for (int c = 0; c < kColumns; ++c) {
+        auto *item = new QTableWidgetItem(cellText(values[c]));
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable
+                       | Qt::ItemIsUserCheckable);
+        item->setCheckState(g.fixed[static_cast<std::size_t>(c)] ? Qt::Checked : Qt::Unchecked);
+        m_table->setItem(row, c, item);
+    }
+    m_filling = false;
+}
+
+QList<imf::Guess> ImageFitSettings::guesses() const
+{
+    QList<imf::Guess> out;
+    if (!m_table)
+        return out;
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        imf::Guess g;
+        g.x = cellValue(m_table->item(r, 0));
+        g.y = cellValue(m_table->item(r, 1));
+        g.peak = cellValue(m_table->item(r, 2));
+        g.majorArcsec = cellValue(m_table->item(r, 3));
+        g.minorArcsec = cellValue(m_table->item(r, 4));
+        g.paDeg = cellValue(m_table->item(r, 5));
+        for (int c = 0; c < kColumns; ++c) {
+            const auto *item = m_table->item(r, c);
+            g.fixed[static_cast<std::size_t>(c)] = item && item->checkState() == Qt::Checked;
+        }
+        out.append(g);
+    }
+    return out;
+}
+
+int ImageFitSettings::autoComponents() const { return m_auto ? m_auto->value() : 1; }
+
+imf::Background ImageFitSettings::background() const
+{
+    imf::Background b;
+    if (m_background)
+        b.kind = m_background->currentData().toString();
+    // A refit starts from the previous background (setBackground).
+    b.c0 = m_lastBackground.c0;
+    b.cx = m_lastBackground.cx;
+    b.cy = m_lastBackground.cy;
+    if (b.kind != m_lastBackground.kind)
+        b.c0 = b.cx = b.cy = imf::nan();
+    return b;
+}
+
+QString ImageFitSettings::errorMethod() const
+{
+    return m_errors ? m_errors->currentData().toString() : u"empirical"_s;
+}
+
+void ImageFitSettings::setGuesses(const QList<imf::Guess> &guesses)
+{
+    if (m_table)
+        m_table->setRowCount(0);
+    appendGuesses(guesses);
+}
+
+void ImageFitSettings::appendGuesses(const QList<imf::Guess> &guesses)
+{
+    for (const imf::Guess &g : guesses) {
+        if (m_table && m_table->rowCount() >= imf::kMaxComponents)
+            break;
+        appendRow(g);
+    }
+}
+
+void ImageFitSettings::setBackground(const imf::Background &background)
+{
+    m_lastBackground = background;
+    if (!m_background)
+        return;
+    const int i = m_background->findData(background.kind);
+    if (i >= 0)
+        m_background->setCurrentIndex(i);
+}
+
+void ImageFitSettings::setSourceText(const QString &text)
+{
+    if (m_source)
+        m_source->setText(text);
+}
+
+void ImageFitSettings::setRegionText(const QString &text)
+{
+    if (m_region)
+        m_region->setText(text);
+}
+
+void ImageFitSettings::setAvailable(bool available, const QString &reason)
+{
+    m_available = available;
+    if (m_hint)
+        m_hint->setText(available ? QString() : reason);
+    refreshRun();
+}
+
+void ImageFitSettings::setBusy(bool busy)
+{
+    m_busy = busy;
+    if (m_run)
+        m_run->setText(busy ? u"Fitting…"_s : u"Fit"_s);
+    refreshRun();
+}
+
+void ImageFitSettings::setResultText(const QString &text)
+{
+    if (m_result)
+        m_result->setText(text);
+}
+
+void ImageFitSettings::setHasRun(bool hasRun)
+{
+    m_hasRun = hasRun;
+    if (m_keep)
+        m_keep->setEnabled(hasRun);
+    if (m_show)
+        m_show->setEnabled(hasRun);
+}
+
+void ImageFitSettings::refreshRun()
+{
+    if (m_run)
+        m_run->setEnabled(m_available && !m_busy);
+}
+
+// ── Results ──────────────────────────────────────────────────────────────────
+
+ImageFitResultsWindow::ImageFitResultsWindow(const imf::Result &result, const QString &title,
+                                             const QList<QPair<QString, QString>> &provenance,
+                                             QWidget *parent)
+    : QWidget(parent, Qt::Window), m_result(result), m_provenance(provenance)
+{
+    setAttribute(Qt::WA_DeleteOnClose);
+    setWindowTitle(title);
+    resize(1100, 320);
+    // The maps belong to the products; the table needs only the numbers.
+    m_result.model.clear();
+    m_result.residual.clear();
+
+    auto *layout = new QVBoxLayout(this);
+    auto *summary = new QLabel(imf::summary(m_result), this);
+    layout->addWidget(summary);
+    const QString method = m_result.errorMethod == u"empirical"_s
+            ? u"Errors: measured on the image's own noise (%1 refits)."_s.arg(m_result.errorTrials)
+            : u"Errors: from the fit covariance, which assumes independent pixels and is "
+              u"too small on interferometric images."_s;
+    auto *methodLabel = new QLabel(method, this);
+    methodLabel->setWordWrap(true);
+    methodLabel->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    layout->addWidget(methodLabel);
+
+    const bool beam = m_result.hasBeam;
+    QStringList headers{ u"#"_s, u"Position (px)"_s, u"Position (%1)"_s.arg(m_result.frame.isEmpty()
+                                                                            ? u"world"_s
+                                                                            : m_result.frame),
+                         u"Peak (%1)"_s.arg(m_result.bunit), u"Flux (%1)"_s.arg(m_result.fluxUnit),
+                         u"Major FWHM (\")"_s, u"Minor FWHM (\")"_s, u"PA (°)"_s };
+    if (beam)
+        headers << u"Deconv. major (\")"_s << u"Deconv. minor (\")"_s << u"Deconv. PA (°)"_s;
+    auto *table = new QTableWidget(m_result.components.size(), headers.size(), this);
+    table->setHorizontalHeaderLabels(headers);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->verticalHeader()->hide();
+    for (int i = 0; i < m_result.components.size(); ++i) {
+        const imf::Component &c = m_result.components.at(i);
+        const auto set = [table, i](int col, const QString &text) {
+            table->setItem(i, col, new QTableWidgetItem(text));
+        };
+        set(0, QString::number(i + 1));
+        set(1, u"%1, %2"_s.arg(withError(c.x, 2), withError(c.y, 2)));
+        set(2, std::isfinite(c.lonDeg)
+                       ? u"%1, %2"_s.arg(QLocale::c().toString(c.lonDeg, 'f', 6),
+                                          QLocale::c().toString(c.latDeg, 'f', 6))
+                       : u"-"_s);
+        set(3, withError(c.peak));
+        set(4, withError(c.flux));
+        set(5, withError(c.major, 2));
+        set(6, withError(c.minor, 2));
+        set(7, withError(c.pa, 1));
+        if (beam) {
+            const imf::Deconvolved &d = c.deconvolved;
+            if (!d.known) {
+                set(8, u"-"_s);
+                set(9, u"-"_s);
+                set(10, u"-"_s);
+            } else if (!d.resolved) {
+                // A point source at this resolution: the number is what the data allow.
+                set(8, u"0 (unresolved), < %1 at 95%"_s.arg(
+                               QLocale::c().toString(d.majorUpper, 'g', 3)));
+                set(9, u"-"_s);
+                set(10, u"-"_s);
+            } else {
+                set(8, withError(d.major, 2));
+                set(9, withError(d.minor, 2));
+                set(10, withError(d.pa, 1));
+            }
+        }
+    }
+    layout->addWidget(table, 1);
+
+    QStringList notes = m_result.notes;
+    if (!m_result.converged)
+        notes << u"The optimiser stopped before converging: refit from this result, or start closer."_s;
+    if (!notes.isEmpty()) {
+        auto *notesLabel = new QLabel(notes.join(u"\n"_s), this);
+        notesLabel->setWordWrap(true);
+        layout->addWidget(notesLabel);
+    }
+
+    auto *buttons = new QHBoxLayout;
+    buttons->addStretch(1);
+    auto *keep = new QPushButton(u"Keep ellipses as regions"_s, this);
+    auto *csv = new QPushButton(u"Export CSV…"_s, this);
+    buttons->addWidget(keep);
+    buttons->addWidget(csv);
+    layout->addLayout(buttons);
+    QObject::connect(keep, &QPushButton::clicked, this, &ImageFitResultsWindow::keepRegionsRequested);
+    QObject::connect(csv, &QPushButton::clicked, this, &ImageFitResultsWindow::exportCsv);
+}
+
+void ImageFitResultsWindow::exportCsv()
+{
+    const QString path = QFileDialog::getSaveFileName(this, u"Export the fit as CSV"_s,
+                                                      u"image_fit.csv"_s, u"CSV (*.csv)"_s);
+    if (path.isEmpty())
+        return;
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+        QMessageBox::warning(this, windowTitle(),
+                             u"%1 could not be written: %2"_s.arg(path, file.errorString()));
+        return;
+    }
+    QTextStream out(&file);
+    out << imf::toCsv(m_result, m_provenance);
+}

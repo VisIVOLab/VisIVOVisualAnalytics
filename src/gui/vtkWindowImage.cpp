@@ -1670,6 +1670,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
 
     // ── Map texture: angular power spectrum, skeleton / voids (issue #29) ─
     this->setupMapTextureTools();
+    // ── Gaussian components of a region (issue #493) ─
+    this->setupImageFit();
 
     // ── Blink / Compare ─────────────────────────────────────────────────
     ui->menuView->addSeparator();

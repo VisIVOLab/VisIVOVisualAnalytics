@@ -62,6 +62,7 @@ def _require_position_inside(
 
 def _select_image_plane(
     dataset: ScientificFitsDataset, raw: np.ndarray, channel: int | None,
+    window: tuple[int, int, int, int] | None = None,
 ) -> tuple[np.ndarray, int | None, str | None]:
     """The 2-D plane to measure: (image, spectral channel used, Stokes plane used).
 
@@ -84,10 +85,16 @@ def _select_image_plane(
 
     The image plane is FITS axes 1 and 2 (numpy's last two), as everywhere in
     the backend; a cube whose celestial axes are elsewhere is refused.
+
+    ``window`` = ``(x0, x1, y0, y1)`` (0-based, end exclusive) reads only that
+    part of the plane, so a fit of one region of a very large image does not
+    copy the whole plane into memory (issue #493).
     """
     naxis = raw.ndim
+    plane = ((slice(window[2], window[3]), slice(window[0], window[1]))
+             if window is not None else (slice(None), slice(None)))
     if naxis == 2:
-        return np.asarray(raw, dtype=np.float64), None, None
+        return np.asarray(raw[plane], dtype=np.float64), None, None
     if naxis not in (3, 4) or naxis != dataset.naxis:
         raise ValueError(f"Unsupported FITS dimensionality: {raw.ndim}")
     wcs = dataset.wcs
@@ -132,7 +139,7 @@ def _select_image_plane(
                 f"spectral axis and Stokes.")
 
     index: list[int | slice] = [0] * naxis
-    index[-1] = index[-2] = slice(None)
+    index[-2], index[-1] = plane
     resolved_channel: int | None = None
     if spectral_fits is not None:
         depth = sizes[spectral_fits - 1]
@@ -557,14 +564,14 @@ def _deconvolve_gaussian_beam(
     return deconv_maj_pix, deconv_min_pix, deconv_pa_rad
 
 
-def _beam_pa_in_pixel_frame(celestial, position, bpa_sky_deg: float) -> float:
-    """Convert a beam position angle (BPA, degrees East of North on the sky) to
-    the fitter's PIXEL frame (radians, CCW from +x), using the actual WCS.
+def _sky_axes_in_pixel_frame(celestial, position) -> tuple[float, float]:
+    """``(north_angle_rad, handedness)`` of the sky at ``position`` in the
+    fitter's PIXEL frame (radians, counter-clockwise from +x).
 
     Derives the pixel-space directions of celestial North and East by projecting
     small sky offsets through the WCS, so it is correct for rotated/skewed/parity-
-    flipped images — not just north-up ones. The fitted source PA is already in
-    this pixel frame, so both go into the deconvolution consistently.
+    flipped images, not just north-up ones. ``handedness`` is +1 when East lies
+    +90 degrees (counter-clockwise) from North in pixel space, -1 when clockwise.
 
     `position` is a SkyCoord in the image's own frame, so North and East are
     those of the image's coordinate system (Galactic North on a GLON/GLAT
@@ -591,9 +598,20 @@ def _beam_pa_in_pixel_frame(celestial, position, bpa_sky_deg: float) -> float:
     p_e = pixel(position.spherical_offsets_by(d, zero))
     ang_north = np.arctan2(p_n[1] - p0[1], p_n[0] - p0[0])
     ang_east = np.arctan2(p_e[1] - p0[1], p_e[0] - p0[0])
-    # Handedness: is East +90° (CCW) or −90° (CW) from North in pixel space?
     sign = 1.0 if np.sin(ang_east - ang_north) >= 0 else -1.0
+    return float(ang_north), sign
+
+
+def _beam_pa_in_pixel_frame(celestial, position, bpa_sky_deg: float) -> float:
+    """Convert a beam position angle (BPA, degrees East of North on the sky) to
+    the fitter's PIXEL frame (radians, CCW from +x), using the actual WCS.
+
+    The fitted source PA is already in this pixel frame, so both go into the
+    deconvolution consistently.
+    """
+    ang_north, sign = _sky_axes_in_pixel_frame(celestial, position)
     return float(ang_north + sign * np.radians(bpa_sky_deg))
+
 
 def worker_gauss_fit_2d(
     path: str,

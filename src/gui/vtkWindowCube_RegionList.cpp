@@ -16,6 +16,7 @@
 // display sampling (cubeToDisplay / displayToCube, CubeLodGeometry::Sampling).
 
 #include "vtkWindowCube.h"
+#include "ImageFitController.h"
 #include <QFutureWatcher>
 #include <QtConcurrent>
 #include "ui_vtkWindowCube.h"
@@ -578,6 +579,9 @@ void vtkWindowCube::onRegionListChanged()
     const bool planeWasShown = this->m_planeRegionOverlay.visible();
     this->refreshRegionListOverlay();
     this->applyMomentToolGate();   // Properties / Analyse / Delete / Undo / Export
+    // The component fit says which region it would fit inside.
+    if (m_imageFit)
+        m_imageFit->refreshSource();
 
     // The properties dialog follows the selection, and goes when its region does
     // (the multi-selection form is about its own regions, not the selection).

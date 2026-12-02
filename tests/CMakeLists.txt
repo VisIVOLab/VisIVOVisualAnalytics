@@ -287,6 +287,8 @@ add_executable(VisIVOTests
     TestBackendTaskFollow.h
     TestCosmologyTools.h
     test_cosmology_tools.cpp
+    TestImageFitRequest.h
+    test_image_fit_request.cpp
     test_backend_task_follow.cpp
     TestParticleLightReport.h
     test_particle_light_report.cpp

@@ -52,6 +52,7 @@ namespace visivo { class MovieExporter; }
 class RaytraceViewport;
 class VolumeRaytracePanel;
 class AngularPowerSettings;
+class ImageFitController;
 class SharedSelectionLink;
 class HeadsetHubLink;
 class HeadsetActivityList;
@@ -1210,12 +1211,25 @@ private:
     /// Write the moment out (or reuse the dataset already written), then run
     /// @p analysis with its dataset id on a pool thread. @p done gets its result
     /// on the GUI thread.
+    /// @p stopped, when given, is called instead of @p done when the run was
+    /// cancelled or its moment removed meanwhile, so a tool that holds its own
+    /// "busy" until the answer can let go of it.
     template <typename Result>
     void withMomentDataset(const QString &title, const QString &momentProductId,
                            std::function<Result(BackendClient &, const QString &)> analysis,
                            std::function<void(const Result &, const MomentDataset &,
-                                              const QString &error)> done);
+                                              const QString &error)> done,
+                           std::function<void()> stopped = {});
     void showMomentPowerSpectrum(const QString &productId);
+
+    // ── Gaussian components of a region (issue #493) ─────────────────────────
+    // The image viewer's component fit (ImageFitController, one logic path and
+    // one Inspector block for both), on the 2-D slice or the moment map of the
+    // pane the user is working in. A slice is fitted on the cube's own dataset,
+    // a moment on the file it was written to (withMomentDataset).
+    QPointer<QAction> m_actImageFit;
+    QPointer<ImageFitController> m_imageFit;
+    void setupImageFit();
 
     /// Rebuild the Tools menu from cubeTools(), one submenu per group.
     void regroupToolsMenu();

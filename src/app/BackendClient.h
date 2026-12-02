@@ -7,6 +7,7 @@
 #include "PlutoCartesianView.h"
 #include "PlutoCompanions.h"
 #include "FilePreview.h"
+#include "ImageFitRequest.h"
 #include "MassFunctions.h"
 #include "ObjectProperties.h"
 #include "ParticleProfiles.h"
@@ -3785,6 +3786,12 @@ public:
             double raDeg, double decDeg,
             double boxArcsec,
             int channel = -1);
+
+    /** POST /v1/photometry/image_fit/{dataset_id}: several Gaussian components
+     *  fitted to a region of an image (issue #493). Runs on the backend, on the
+     *  region only, so it works with Remote and on very large images. */
+    visivo::imagefit::Result requestImageFit(const QString &datasetId,
+                                             const visivo::imagefit::Request &request);
 
     // ── A-03: WCS reprojection ────────────────────────────────────────────────
     /** POST /v1/astrometry/reproject/{dataset_id}
