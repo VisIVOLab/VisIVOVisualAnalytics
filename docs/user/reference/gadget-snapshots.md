@@ -110,8 +110,10 @@ Gas also has computed columns:
   taken as fully ionised (X = 0.76), and the snapshot's information says so.
   A run that does not evolve `NE` leaves 1.0 in every particle, which counts
   only the electron of hydrogen: a hot gas then comes out 8 % hotter and its
-  entropy 19 % higher than a fully ionised gas. The maps of an object say so
-  when the sampled `NE` is 1.0 everywhere, and `ionisation=full` in
+  entropy 19 % higher than a fully ionised gas. When the sampled `NE` is 1.0
+  everywhere, Save Maps and Object maps say so in the status line and in each
+  temperature or entropy map's FITS header (`NEHINT`); other products
+  (slices, profiles) do not warn yet, and `ionisation=full` in
   `VISIVO_GADGET_UNITS` takes a fully ionised gas whatever `NE` holds.
 - `entropy` K = kT / n_e^(2/3) in keV cm².
 - `sound_speed` c_s = sqrt(γ (γ − 1) u) in km/s, with γ = 5/3. It is

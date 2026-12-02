@@ -138,6 +138,7 @@ def _run_maps(task_id: str, entry: dict, req: ParticleMapsRequest, stop: threadi
     derived_notes = getattr(component, "derived", None) or {}
     hint_of = getattr(component, "electron_abundance_hint", None)
     ne_hint = ""
+    hint_cache: str | None = None
     component_rows = int(table.num_rows)
     used = 0
     side = None
@@ -168,7 +169,9 @@ def _run_maps(task_id: str, entry: dict, req: ParticleMapsRequest, stop: threadi
                 cards["QUANTITY"] = spec.field
             if spec.field in derived_notes and spec.field in ("temperature", "entropy"):
                 cards["DERIVED"] = derived_notes[spec.field]
-                hint = hint_of() if hint_of else ""
+                if hint_cache is None:   # one look at the NE block per component
+                    hint_cache = hint_of() if hint_of else ""
+                hint = hint_cache
                 if hint:
                     cards["NEHINT"] = hint
                     ne_hint = hint

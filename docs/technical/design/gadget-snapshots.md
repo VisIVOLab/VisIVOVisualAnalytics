@@ -214,6 +214,13 @@ With γ = 5/3, X = 0.76 and the specific energy u in erg/g:
   group, or `omega_baryon=` of `VISIVO_GADGET_UNITS` (`UnitSystem.omega_baryon`).
   Without a positive Ω_b, or for a run that is not comoving, the column is not
   offered rather than guessed. The descriptions of both state h, a, X_H and Ω_b.
+- ionisation (`ionisation=table|full` of `VISIVO_GADGET_UNITS`, or the
+  `VisIVO_Ionisation` attribute a cropped copy writes; `UnitSystem`): `table`
+  (default) takes μ and n_e from the `NE` block, μ = 4 / (1 + 3X + 4X·NE);
+  `full` takes a fully ionised gas, μ = 4 / (3 + 5X), whatever `NE` holds. A
+  run that does not evolve `NE` stores 1.0 everywhere;
+  `electron_abundance_hint()` samples the block and the maps carry the
+  warning (`NEHINT`, task `notes`).
 
 The radial Mach number `mach_radial` = v_r / c_s is not a stored column: a
 profile or phase diagram computes it per particle from `radial_velocity`
