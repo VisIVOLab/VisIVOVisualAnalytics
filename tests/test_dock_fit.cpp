@@ -49,6 +49,9 @@ namespace {
 /// the content is ever laid out in.
 constexpr int kWithScrollBar = VisivoTheme::kLeftDockWidth - 16;
 
+/// Narrower than the Blend toggle (Composite | MIP | MinIP) needs beside a label.
+constexpr int kNarrowDock = 216;
+
 /// The left dock as WorkspaceChrome hosts it: a column of the theme's width.
 struct LeftDock
 {
@@ -185,9 +188,11 @@ void addVolumeDisplay(LeftDock &dock)
     lay->addWidget(makeKeyValueRow(
             u"Color map"_s, makeValueWithAction(colourMapCombo(page), linkButton(u"Edit"_s, page), page),
             page));
+    auto *swatch = new QPushButton(page);
+    swatch->setFixedSize(28, 28);   // as CubeUiAssembler makes btnCubeColor
     lay->addWidget(makeKeyValueRow(
             u"Surface color"_s,
-            makeValueGroup({ linkButton(u"Levels…"_s, page), new QPushButton(page) }, page), page));
+            makeValueGroup({ linkButton(u"Levels…"_s, page), swatch }, page), page));
 }
 
 /// LAYERS: the cutting-plane opacity is a row of the same grid.
@@ -280,6 +285,48 @@ private slots:
     {
         QVERIFY(VisivoTheme::loadBundledFonts());
         qApp->setStyleSheet(VisivoTheme::darkStyleSheet() + VisivoTheme::dockFieldStyleSheet());
+    }
+
+    /// A dock too narrow for the Blend toggle beside its label: that row (and only
+    /// the rows that need it) puts its value under the label, and the page still
+    /// fits. This is what keeps a platform with a wider font from overflowing.
+    void aValueTooWideForItsRowGoesUnderItsLabel()
+    {
+        LeftDock dock(kNarrowDock);
+        volumeState(dock);
+        dock.show();
+        dockfit::checkFits(dock.scroll, dock.scroll->widget());
+        dockfit::checkNothingElided(dock.scroll->widget());
+        dockfit::checkOneValueColumn(dock.scroll->widget());
+        int stacked = 0;
+        for (QWidget *w : dock.scroll->widget()->findChildren<QWidget *>())
+            stacked += w->property("dockStacked").toBool() ? 1 : 0;
+        QVERIFY2(stacked >= 1, "no row stacked in a dock too narrow for the Blend toggle");
+        // Widened again, the rows come back beside their labels.
+        dock.container.setFixedWidth(VisivoTheme::kLeftDockWidth);
+        QTest::qWait(20);
+        for (QWidget *w : dock.scroll->widget()->findChildren<QWidget *>())
+            QVERIFY2(!w->property("dockStacked").toBool(),
+                     qPrintable(u"a row stayed stacked after widening: w=%1 valueMin=%2"_s
+                                        .arg(w->layout() && w->layout()->count() > 0 && qobject_cast<QLabel*>(w->layout()->itemAt(0)->widget()) ? qobject_cast<QLabel*>(w->layout()->itemAt(0)->widget())->property("visivoFullText").toString() : QString())
+                                        .arg(valueMinWidth(w->layout() && w->layout()->count() > 1
+                                                                   ? w->layout()->itemAt(1)->widget()
+                                                                   : nullptr))));
+    }
+
+    /// A platform whose default font is wider than this machine's (the Linux CI's
+    /// DejaVu against macOS's system font): the rows that no longer fit beside their
+    /// label stack, and the dock still fits, elides nothing and keeps one column.
+    void aWiderDefaultFontStillFits()
+    {
+        const QFont before = qApp->font();
+        QFont wide(u"Menlo"_s);
+        wide.setStyleHint(QFont::Monospace);
+        wide.setPixelSize(before.pixelSize() > 0 ? before.pixelSize() : 13);
+        qApp->setFont(wide);
+        for (auto fill : { sliceState, volumeState, plutoState })
+            checkLeft(fill, kWithScrollBar);
+        qApp->setFont(before);
     }
 
     void leftDock_slice_default() { checkLeft(sliceState, VisivoTheme::kLeftDockWidth); }

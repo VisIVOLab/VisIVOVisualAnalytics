@@ -13,6 +13,7 @@ class TestDockRowLayout : public QObject
 private slots:
     void theLabelColumnIsTheSameWidthInEveryRow();
     void aNarrowRowTakesTheRoomFromTheLabelNotTheValue();
+    void aValueTooWideForItsColumnGoesUnderTheLabel();
     void columnsNeverExceedTheRow();
     void anEditableRowIsTallerThanAnInfoRow();
     void aValueFieldShrinksAndGrowsBackWithItsColumn();

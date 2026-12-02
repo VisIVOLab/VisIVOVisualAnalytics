@@ -8,6 +8,7 @@
 #include <QAbstractButton>
 #include <QAbstractSlider>
 #include <QAbstractSpinBox>
+#include <QBoxLayout>
 #include <QComboBox>
 #include <QEvent>
 #include <QFontMetrics>
@@ -34,6 +35,12 @@ namespace {
 
 /// The right-hand inset a QLineEdit keeps inside its own frame.
 constexpr int kLineEditInset = 5;
+
+/// What a combo box draws around its text: the arrow and the paddings.
+constexpr int kComboChrome = 28;
+
+/// Between the label and the value that was put under it.
+constexpr int kStackedGap = 2;
 
 /// Size a read-only line edit (a statistic) to its text. A QLineEdit keeps the
 /// width of about 17 characters whatever it holds, and a longer value is scrolled
@@ -62,20 +69,29 @@ void fitLineEditToText(QLineEdit *edit)
 }
 
 /// Gives the label column its width when the row is resized: kLabelColumn, less
-/// only where the row is too narrow to leave the value its minimum.
+/// only where the row is too narrow to leave the value its minimum. And puts a
+/// value too wide for the column under its label, or back beside it.
 class RowColumnsFilter : public QObject
 {
 public:
-    RowColumnsFilter(QWidget *row, QLabel *key, QLineEdit *fitted)
-        : QObject(row), m_row(row), m_key(key), m_fitted(fitted)
+    RowColumnsFilter(QWidget *row, QBoxLayout *layout, QLabel *key, QLineEdit *fitted)
+        : QObject(row), m_row(row), m_layout(layout), m_key(key), m_fitted(fitted)
     {
         row->installEventFilter(this);
+    }
+
+    /// The row's value, once it is known (the filter is made with the key).
+    void setValue(QWidget *value, bool editable)
+    {
+        m_value = value;
+        m_editable = editable;
     }
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
         if (watched == m_row && event->type() == QEvent::Resize && m_key) {
+            updateStacking();
             const RowColumns c = rowColumns(m_row->width());
             if (m_key->width() != c.label)
                 m_key->setFixedWidth(c.label);
@@ -90,9 +106,31 @@ protected:
     }
 
 private:
+    void updateStacking()
+    {
+        if (!m_value)
+            return;
+        const bool stack = dropsUnderLabel(m_row->width(), valueMinWidth(m_value));
+        if (stack == m_stacked)
+            return;
+        m_stacked = stack;
+        m_row->setProperty("dockStacked", stack);
+        m_layout->setDirection(stack ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+        m_layout->setSpacing(stack ? kStackedGap : kColumnGap);
+        // The row's own minimum height is explicit (a layout does not override it), so
+        // it grows by the label's line when the value goes under it.
+        m_row->setMinimumHeight(rowHeight(m_editable)
+                                + (stack ? rowHeight(false) + kStackedGap : 0));
+        m_row->updateGeometry();
+    }
+
     QWidget *m_row;
+    QBoxLayout *m_layout;
     QLabel *m_key;
     QPointer<QLineEdit> m_fitted;
+    QPointer<QWidget> m_value;
+    bool m_editable{ true };
+    bool m_stacked{ false };
 };
 
 }   // namespace
@@ -173,9 +211,27 @@ void fitControlsToColumn(QWidget *w)
         // read in full says so with the "visivoKeepContentsLength" property and
         // keeps the length it asked for.
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        if (!combo->property("visivoKeepContentsLength").toBool())
+        const bool keep = combo->property("visivoKeepContentsLength").toBool();
+        if (!keep)
             combo->setMinimumContentsLength(4);
-        relax(combo, 70);
+        // A combo that keeps its contents length does not shrink to the 70 px
+        // floor: its minimum is what its longest name needs (text, strip, arrow),
+        // so a row that cannot give it that stacks (makeKeyValueRow) instead of
+        // eliding the name. Measured from the items, not from a character count,
+        // which asked for 150 px for eight characters.
+        int floor = 70;
+        if (keep) {
+            combo->ensurePolished();
+            const QFontMetrics fm(combo->font());
+            int widest = 0;
+            bool anyIcon = false;
+            for (int i = 0; i < combo->count(); ++i) {
+                widest = std::max(widest, fm.horizontalAdvance(combo->itemText(i)));
+                anyIcon = anyIcon || !combo->itemIcon(i).isNull();
+            }
+            floor = widest + (anyIcon ? combo->iconSize().width() + 4 : 0) + kComboChrome;
+        }
+        relax(combo, floor);
     }
     for (QAbstractSpinBox *spin : w->findChildren<QAbstractSpinBox *>()) {
         compact(spin);
@@ -322,6 +378,13 @@ void styleLinkButton(QAbstractButton *button)
                     .arg(QLatin1StringView(VisivoTheme::kPrimary())));
     if (auto *tool = qobject_cast<QToolButton *>(button))
         tool->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    // Exactly as wide as its text as the style sheet draws it (11 px, semi-bold)
+    // and its 2 px padding: the style's own size hint adds margins of its own,
+    // which took 10 px a row from the field beside it.
+    QFont font = button->font();
+    font.setPixelSize(11);
+    font.setWeight(QFont::DemiBold);
+    button->setFixedWidth(QFontMetrics(font).horizontalAdvance(button->text()) + 2 * 2 + 4);
 }
 
 QWidget *makeValueWithAction(QWidget *field, QWidget *action, QWidget *parent)
@@ -389,6 +452,18 @@ QWidget *makeCheckRow(QWidget *check, QWidget *action, QWidget *parent)
     return row;
 }
 
+int valueMinWidth(const QWidget *value)
+{
+    if (!value)
+        return 0;
+    // A composite (a field and its action, a segmented toggle): what its layout
+    // needs. Its own size policy is Ignored so that the row can shrink it, which
+    // is exactly why the layout's minimum is the number that matters.
+    if (const QLayout *layout = value->layout())
+        return layout->minimumSize().width();
+    return value->minimumWidth() > 0 ? value->minimumWidth() : value->minimumSizeHint().width();
+}
+
 QWidget *makeKeyValueRow(const QString &key, QWidget *value, QWidget *parent)
 {
     auto *row = new QWidget(parent);
@@ -407,7 +482,8 @@ QWidget *makeKeyValueRow(const QString &key, QWidget *value, QWidget *parent)
     ElideOnResize::apply(k, key, Qt::ElideRight);
     h->addWidget(k, 0, Qt::AlignVCenter);
     auto *fittedEdit = qobject_cast<QLineEdit *>(value);
-    new RowColumnsFilter(row, k, fittedEdit && fittedEdit->isReadOnly() ? fittedEdit : nullptr);
+    auto *columns = new RowColumnsFilter(row, h, k,
+                                         fittedEdit && fittedEdit->isReadOnly() ? fittedEdit : nullptr);
 
     // Detach the value from any previous layout first (re-hosted live widgets),
     // so no stale layout item is left behind in the parked page it came from.
@@ -456,6 +532,9 @@ QWidget *makeKeyValueRow(const QString &key, QWidget *value, QWidget *parent)
         editable = true;
     }
     row->setMinimumHeight(rowHeight(editable));
+    // A text value elides to its column, so it never needs to go under the label.
+    if (editable)
+        columns->setValue(value, editable);
     // The same fitting a whole page gets: a field shrinks to the value column
     // and takes all of it, so no row is wider than its dock.
     fitControlsToColumn(row);
