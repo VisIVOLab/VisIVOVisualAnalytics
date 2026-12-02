@@ -157,24 +157,43 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
     QObject::connect(m_table, &QTableWidget::customContextMenuRequested, this,
                      [this](const QPoint &pos) {
-        QTableWidgetItem *under = m_table->itemAt(pos);
+        const QTableWidgetItem *under = m_table->itemAt(pos);
         if (!under)
             return;
         // The cell under the pointer, or every selected cell when it is one of them.
-        QList<QTableWidgetItem *> cells = m_table->selectedItems();
-        if (!cells.contains(under))
-            cells = { under };
+        // Kept as indexes: the menu runs events, and a fit that ends meanwhile
+        // replaces the rows.
+        QList<QPersistentModelIndex> cells;
+        const QModelIndexList selected = m_table->selectionModel()->selectedIndexes();
+        const QModelIndex hit = m_table->indexFromItem(under);
+        if (selected.contains(hit)) {
+            for (const QModelIndex &i : selected)
+                cells.append(QPersistentModelIndex(i));
+        } else {
+            cells.append(QPersistentModelIndex(hit));
+        }
+        const auto itemOf = [this](const QPersistentModelIndex &i) {
+            return i.isValid() ? m_table->item(i.row(), i.column()) : nullptr;
+        };
         bool allFixed = true;
-        for (const QTableWidgetItem *c : std::as_const(cells))
-            allFixed = allFixed && c->data(kFixedRole).toBool();
+        for (const QPersistentModelIndex &i : std::as_const(cells))
+            if (const QTableWidgetItem *c = itemOf(i))
+                allFixed = allFixed && c->data(kFixedRole).toBool();
         QMenu menu(m_table);
         QAction *hold = menu.addAction(u"Hold fixed in the fit"_s);
         hold->setCheckable(true);
         hold->setChecked(allFixed);
         if (menu.exec(m_table->viewport()->mapToGlobal(pos)) != hold)
             return;
-        for (QTableWidgetItem *c : std::as_const(cells))
-            showFixed(c, !allFixed);
+        for (const QPersistentModelIndex &i : std::as_const(cells))
+            if (QTableWidgetItem *c = itemOf(i))
+                showFixed(c, !allFixed);
+    });
+    // An edit replaces the value the cell was filled with, whatever it is edited to.
+    QObject::connect(m_table, &QTableWidget::itemChanged, this, [](QTableWidgetItem *item) {
+        const QVariant full = item->data(kFullValueRole);
+        if (full.isValid() && item->text() != cellText(full.toDouble()))
+            item->setData(kFullValueRole, QVariant());
     });
     m_table->verticalHeader()->setDefaultSectionSize(22);
     m_table->setMinimumHeight(110);

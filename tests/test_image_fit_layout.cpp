@@ -144,6 +144,14 @@ void checkInspectorBlock()
     QVERIFY(!back[1].fixed[0]);
     QCOMPARE(back[0].x, 127.6875);
     QCOMPARE(back[1].peak, -1062.848);
+    // An edit replaces the hidden digits for good, even when it goes back to the
+    // text the cell showed before.
+    auto *cell = table->item(0, 0);
+    cell->setText(u"128"_s);
+    QCOMPARE(block.guesses()[0].x, 128.0);
+    cell->setText(u"127.7"_s);
+    QCOMPARE(block.guesses()[0].x, 127.7);
+    QVERIFY(block.guesses()[0].fixed[0]);   // the edit leaves the fixed state alone
 }
 
 }   // namespace
