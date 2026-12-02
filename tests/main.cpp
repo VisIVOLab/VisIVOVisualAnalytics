@@ -54,6 +54,7 @@
 #include "TestViewerModeState.h"
 #include "TestLutEditorPrefs.h"
 #include "TestRemoteLevels.h"
+#include "TestLutHistogram.h"
 #include "TestRemoteCameraPreset.h"
 #include "TestCatalogueSelection.h"
 #include "TestRemoteRenderQueue.h"
@@ -106,12 +107,15 @@
 #include "TestBackendUrlLocality.h"
 #include "TestSkavaClient.h"
 #include "TestPvPathGeometry.h"
+#include "TestPvDisplay.h"
 #include "TestOrbitPath.h"
 #include "TestCubeAxesEdgeOn.h"
 #include "TestParticleFrame.h"
 #include "TestRenderExportPlan.h"
 #include "TestMoviePlan.h"
 #include "TestMovieExporter.h"
+#include "TestSimulationMovie.h"
+#include "TestSnapshotMovieLive.h"
 #include "TestProductRecipe.h"
 #include "TestSessionRemoval.h"
 #include "TestLassoReplay.h"
@@ -194,6 +198,7 @@ int main(int argc, char *argv[])
     { TestViewerModeState  t; status |= QTest::qExec(&t, argc, argv); }
     { TestLutEditorPrefs   t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteLevels     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestLutHistogram     t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteCameraPreset t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueSelection t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteRenderQueue t; status |= QTest::qExec(&t, argc, argv); }
@@ -243,6 +248,7 @@ int main(int argc, char *argv[])
     { TestBackendUrlLocality t; status |= QTest::qExec(&t, argc, argv); }
     { TestSkavaClient      t; status |= QTest::qExec(&t, argc, argv); }
     { TestPvPathGeometry   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestPvDisplay        t; status |= QTest::qExec(&t, argc, argv); }
     { TestOrbitPath        t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeAxesEdgeOn   t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleFrame    t; status |= QTest::qExec(&t, argc, argv); }
@@ -273,6 +279,8 @@ int main(int argc, char *argv[])
     { TestRenderExportPlan t; status |= QTest::qExec(&t, argc, argv); }
     { TestMoviePlan t; status |= QTest::qExec(&t, argc, argv); }
     { TestMovieExporter t; status |= QTest::qExec(&t, argc, argv); }
+    { TestSimulationMovie t; status |= QTest::qExec(&t, argc, argv); }
+    { TestSnapshotMovieLive t; status |= QTest::qExec(&t, argc, argv); }
     { TestRaytraceViewRules t; status |= QTest::qExec(&t, argc, argv); }
     return status;
 }

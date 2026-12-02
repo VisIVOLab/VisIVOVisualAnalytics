@@ -1,14 +1,17 @@
 #ifndef RAYTRACEOUTPUT_H
 #define RAYTRACEOUTPUT_H
 
-// The pictures of a ray-traced view (issues #101, #106): a still or an orbit
-// movie of it, rendered by the backend (/v1/tasks/particle_render, or
+// The pictures of a ray-traced view (issues #101, #106, #395): a still or a movie
+// of it (an orbit, a camera path, a fly to an object, a run's outputs with the
+// object followed, SimulationMovieDialog), rendered by the backend (/v1/tasks/particle_render, or
 // /v1/tasks/volume_render for a cube) at up to 8K, graded
 // again without rendering it again, saved as PNG, as the light before the tone
 // curve (FITS), or encoded as an MP4. The box and colour bar shown over the
 // view are drawn onto them. Lives in the point viewer's Ray-traced card.
 
+#include "CameraPath.h"
 #include "RaytraceOverlay.h"
+#include "SimulationMovieDialog.h"
 #include "app/TaskQuitDrain.h"
 
 #include <QByteArray>
@@ -32,7 +35,9 @@ class QTimer;
 
 namespace visivo {
 class MovieEncoder;
+class MovieExporter;
 class RenderTaskHandle;
+class SnapshotMovie;
 }
 
 class RaytraceOutput : public QWidget
@@ -67,6 +72,10 @@ public:
         /// The task a render is: particles, or a cube (issue #106). Its
         /// frames, tone and light are served at /v1/particle_render/{id}/….
         QString taskPath = QStringLiteral("/v1/tasks/particle_render");
+        /// The simulation the view shows (issue #395): the date and scale of the
+        /// output on screen, the run's other outputs, the object picked. Absent
+        /// for a cube: its movies are the orbit alone.
+        std::function<visivo::SimulationContext()> simulation;
         /// What the render is called in the messages ("Components": the
         /// several-components picture, #394). Without ``tone`` a still is not
         /// graded again.
@@ -97,6 +106,11 @@ private:
     QSize imageSize() const;
     void renderStill();
     void renderMovie();
+    /// A movie with one render task per output of the run, through the exporter.
+    void startRun(const visivo::MovieChoice &choice, const visivo::framing::Camera &camera,
+                  const visivo::SimulationContext &context, const QString &target);
+    void addKeyframe();
+    void updateKeyframeButton();
     void submit(const QList<QJsonObject> &cameras, bool movie);
     /// Create the task at @p path from @p req and follow it (poll, then finished()).
     void startTask(const QString &path, const QJsonObject &req, const QString &stageText);
@@ -145,12 +159,18 @@ private:
     QTemporaryDir *m_frameDir{ nullptr };
     QPointer<QNetworkReply> m_regradeReply;
     visivo::MovieEncoder *m_encoder{ nullptr };
+    visivo::MovieExporter *m_exporter{ nullptr };   ///< the run's movie
+    std::unique_ptr<visivo::SnapshotMovie> m_run;
+    visivo::campath::CameraPath m_path;     ///< the keyframes added from the view
+    visivo::MovieChoice m_lastChoice;       ///< what the movie dialog showed last
+    visivo::stamp::FrameStamp m_stamp;      ///< of the render being asked for
     QSize m_customSize{ 1920, 1080 };   ///< the "Custom…" entry's
     int m_lastResolution{ 0 };          ///< the entry chosen before the one being asked
 
     QComboBox *m_resolution{ nullptr };
     QPushButton *m_stillButton{ nullptr };
     QPushButton *m_movieButton{ nullptr };
+    QPushButton *m_keyframeButton{ nullptr };
     QPushButton *m_saveImageButton{ nullptr };
     QPushButton *m_saveLightButton{ nullptr };
     QPushButton *m_saveMapsButton{ nullptr };

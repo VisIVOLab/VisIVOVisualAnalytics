@@ -260,6 +260,7 @@
     "POST /v1/tasks/sourcefind",
     "POST /v1/tasks/star_formation",
     "POST /v1/tasks/volume_render",
+    "POST /v1/units/brightness",
     "POST /v1/vbt/open",
     "POST /v1/vbt/query",
     "POST /v1/vbt/subset",

@@ -260,7 +260,10 @@ BackendSpectralChoice vtkWindowCube::spectralChoiceForProducts() const
         choice.quantity = this->m_spectralAxis.quantity;
         choice.frame = this->m_spectralAxis.frame;
         choice.restFreqHz = this->m_spectralAxis.restFreqHz;
+        choice.unit = this->m_spectralAxis.displayUnit;
     }
+    // The brightness is shown in another unit (issue #582): the map comes out in it.
+    choice.displayUnit = this->brightnessDisplayUnit();
     return choice;
 }
 
@@ -1302,6 +1305,11 @@ void vtkWindowCube::setupSpectralAxisMenu()
     quantities->actions().at(2)->setToolTip(
             u"v = c (1 − ν/ν₀), with the rest frequency ν₀ of the header or the one you set."_s);
     quantities->actions().at(3)->setToolTip(u"v = c (ν₀/ν − 1)."_s);
+    // m/s or km/s for a velocity, Hz to GHz for a frequency (issue #582): filled
+    // from what the axis answers, since only it knows what it measures.
+    m_menuSpectralUnit = menu->addMenu(u"Unit"_s);
+    m_menuSpectralUnit->setToolTipsVisible(true);
+    m_menuSpectralUnit->menuAction()->setVisible(false);
     menu->addSeparator();
     auto *frameMenu = menu->addMenu(u"Reference Frame"_s);
     frameMenu->setToolTipsVisible(true);
@@ -1323,12 +1331,14 @@ void vtkWindowCube::setupSpectralAxisMenu()
     rest->setToolTip(u"The rest frequency the velocities are measured from."_s);
 
     QObject::connect(quantities, &QActionGroup::triggered, this, [this](QAction *a) {
+        // Another quantity measures another thing: its own unit until one is picked.
         this->requestSpectralAxis(a->data().toString(), this->m_spectralAxis.askedFrame,
-                                  this->m_spectralAxis.askedRestFreqHz);
+                                  this->m_spectralAxis.askedRestFreqHz, u"native"_s);
     });
     QObject::connect(frames, &QActionGroup::triggered, this, [this](QAction *a) {
         this->requestSpectralAxis(this->m_spectralAxis.askedQuantity, a->data().toString(),
-                                  this->m_spectralAxis.askedRestFreqHz);
+                                  this->m_spectralAxis.askedRestFreqHz,
+                                  this->m_spectralAxis.askedUnit);
     });
     QObject::connect(rest, &QAction::triggered, this, [this]() {
         const double current = this->m_spectralAxis.askedRestFreqHz > 0.0
@@ -1343,14 +1353,39 @@ void vtkWindowCube::setupSpectralAxisMenu()
                 current > 0.0 ? current / 1e9 : 0.0, 0.0, 1e7, 9, &ok);
         if (ok && ghz > 0.0)
             this->requestSpectralAxis(this->m_spectralAxis.askedQuantity,
-                                      this->m_spectralAxis.askedFrame, ghz * 1e9);
+                                      this->m_spectralAxis.askedFrame, ghz * 1e9,
+                                      this->m_spectralAxis.askedUnit);
     });
-    // The file's frame, for the labels, once.
-    this->requestSpectralAxis(u"native"_s, u"native"_s, 0.0, /*quiet=*/true);
+    // The file's frame, for the labels, and the units it can be shown in, once.
+    this->requestSpectralAxis(u"native"_s, u"native"_s, 0.0, u"native"_s, /*quiet=*/true);
+}
+
+void vtkWindowCube::rebuildSpectralUnitMenu()
+{
+    if (!m_menuSpectralUnit)
+        return;
+    m_menuSpectralUnit->clear();
+    const QStringList &options = this->m_spectralAxis.unitOptions;
+    // An axis that is neither a velocity nor a frequency, or in a unit astropy
+    // cannot read, gets no conversion.
+    m_menuSpectralUnit->menuAction()->setVisible(options.size() > 1);
+    auto *group = new QActionGroup(m_menuSpectralUnit);
+    for (const QString &unit : options) {
+        QAction *a = m_menuSpectralUnit->addAction(unit);
+        a->setCheckable(true);
+        a->setChecked(unit == this->m_spectralAxis.shownUnit);
+        a->setData(unit);
+        group->addAction(a);
+    }
+    QObject::connect(group, &QActionGroup::triggered, this, [this](QAction *a) {
+        this->requestSpectralAxis(this->m_spectralAxis.askedQuantity,
+                                  this->m_spectralAxis.askedFrame,
+                                  this->m_spectralAxis.askedRestFreqHz, a->data().toString());
+    });
 }
 
 void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &frame,
-                                        double restFreqHz, bool quiet)
+                                        double restFreqHz, const QString &unit, bool quiet)
 {
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
@@ -1359,11 +1394,12 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
         this->m_spectralAxis.askedQuantity = quantity;
         this->m_spectralAxis.askedFrame = frame;
         this->m_spectralAxis.askedRestFreqHz = restFreqHz;
+        this->m_spectralAxis.askedUnit = unit;
         seq = ++this->m_spectralAxis.requestSeq;
     }
     auto *watcher = new QFutureWatcher<BackendSpectralAxisResult>(this);
     QObject::connect(watcher, &QFutureWatcherBase::finished, this,
-                     [this, watcher, quantity, frame, restFreqHz, quiet, seq]() {
+                     [this, watcher, quantity, frame, restFreqHz, unit, quiet, seq]() {
         watcher->deleteLater();
         // A later pick is on its way: this answer is not the one wanted.
         if (!quiet && seq != this->m_spectralAxis.requestSeq)
@@ -1395,18 +1431,33 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
             this->m_spectralAxis.askedQuantity = this->m_spectralAxis.quantity;
             this->m_spectralAxis.askedFrame = this->m_spectralAxis.frame;
             this->m_spectralAxis.askedRestFreqHz = this->m_spectralAxis.restFreqHz;
+            this->m_spectralAxis.askedUnit = this->m_spectralAxis.displayUnit;
             syncMenu();
             return;
         }
         this->m_spectralAxis.nativeFrame = r.nativeFrame;
         if (quiet && quantity == u"native"_s && frame == u"native"_s) {
+            // The startup question about the file's own axis: it describes the
+            // menu only while nobody has chosen an axis since.
+            if (!this->m_spectralAxis.tableActive && this->m_spectralAxis.requestSeq == 0) {
+                this->m_spectralAxis.unitOptions = r.unitOptions;
+                this->m_spectralAxis.shownUnit = r.unit;
+                this->rebuildSpectralUnitMenu();
+            }
             this->refreshSpectralAxisUi();   // the frame in the labels
             return;
         }
+        // Limits typed in the old unit (the PV's part of the band) follow the new one.
+        this->convertPvRangeForUnit(this->m_spectralAxis.shownUnit, r.unit);
+        this->m_spectralAxis.unitOptions = r.unitOptions;
+        this->m_spectralAxis.shownUnit = r.unit;
+        this->rebuildSpectralUnitMenu();
+        this->m_spectralAxis.displayUnit = unit.isEmpty() ? u"native"_s : unit;
         this->m_spectralAxis.quantity = quantity;
         this->m_spectralAxis.frame = frame;
         this->m_spectralAxis.restFreqHz = restFreqHz;
-        const bool nativeAxis = quantity == u"native"_s && frame == u"native"_s;
+        const bool nativeAxis = quantity == u"native"_s && frame == u"native"_s
+                && this->m_spectralAxis.displayUnit == u"native"_s;
         this->m_spectralAxis.tableActive = !nativeAxis;
         this->m_spectralAxis.values = r.values;
         this->m_spectralAxis.unit = r.unit;
@@ -1422,7 +1473,7 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
     watcher->setFuture(QtConcurrent::run([=]() {
         BackendClient client(url, token);
         client.setSessionId(session);
-        return client.spectralAxisTable(dataset, quantity, frame, restFreqHz);
+        return client.spectralAxisTable(dataset, quantity, frame, restFreqHz, unit);
     }));
 }
 

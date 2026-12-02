@@ -64,16 +64,58 @@ The channel scan fetches each channel on a worker (`fetchRemoteFieldSlice`), dra
 on the slice and reads it back; it shows each channel on screen while it records, as
 before, and puts the original channel back in `end`.
 
-## Driving it from elsewhere (#395)
+## Simulation movies (#395)
 
 Simulation movies (camera paths, fly-to, snapshot sequences with tracking) are a
-different `frame` callback on the same `Job`: the callback sets the camera for frame
-*i* (a keyframe interpolation, a tracked object, the next snapshot loaded
-asynchronously, which is why `done` may be called later) and returns the picture;
-`begin`/`end` hold the set-up and restore. Overlays (a redshift label, a scale bar)
-are painted on the returned image in the callback, as the colour bar is for the
-orbit. Nothing in `MovieExporter` knows about cubes. A path that renders on the
-backend uses `RaytraceOutput`'s task and the same `MovieEncoder`.
+different `frame` callback on the same `Job`: `SnapshotMovie::job()` builds it. The
+callback asks for frame *i*, and the picture comes later (`done` is called when the
+render has been read back), so the GUI is not held. The pieces:
+
+| Piece | Where | What |
+|---|---|---|
+| `CameraPath.h` | pure | Keyframes (`CameraPath`: add, insert, replace, remove, move; `at(u)`, `cameras(n)`), a Catmull-Rom spline on the focal point and log distance / view angle / log parallel scale, and a squad spline (quaternions) on the orientation, direction and up together, so opposite ups roll instead of flipping, `flyTo`, and `camerasOf(motion)` that includes the card's `orbitCameras`. All on `framing::Camera` (`SubfindTargetFraming.h`), the camera every particle view already exchanges. |
+| `SnapshotMoviePlan.h` | pure | `usableOutputs` (the timeline's `outputAvailable`, so unfinished outputs are skipped), `Schedule`: which output a frame shows and how far along the movie it is. |
+| `ObjectTrack.h` | pure | `Track` (the last place, the last step, the search reach, the box and its origin: positions wrap into the snapshot's own range, `boxOrigin`; most bound IDs are `quint64`, `idFromVariant`; the backend's scalar filters compare integer columns with integers) and the rules: `matchInCatalogue` (most bound ID, then nearest of a similar mass), `fromPeak`, coasting. |
+| `FrameStamp.h` | pure | The date text (`z = …` / `t = …`), the view height at the focal plane, the round scale-bar length and its label. |
+| `SnapshotMovie` | worker + GUI | The backend half. |
+| `SimulationMovieDialog` | GUI | The questions; `RaytraceOutput::renderMovie` is the only caller. |
+| `RaytraceOverlay` | GUI | Paints the stamp (title, date at the top left, scale bar at the bottom left) next to the box and colour bar, so a still and a movie frame use the same drawing. |
+
+**What runs where.** `SnapshotMovie::frame` runs on the GUI thread and starts a
+`QtConcurrent` worker. The worker opens the frame's output on the backend when it is
+not the one held (`/v1/catalogue/open`; the previous one is closed first, so only
+one output is open at a time), creates the render task with
+`RenderTaskHandle::create` (so the quit drain can cancel it), polls the task and
+reads frame 0 (`BackendClient::fetchRenderFrame`), and removes the render. The
+picture is stamped on the GUI thread (`Spec::annotate`, supplied by
+`RaytraceOutput`), and the first frame's exposure is kept for the rest so frames do
+not flicker. `abort()` sets a flag every blocking request of the worker watches
+(`performGet`'s abort), so Cancel returns at once; the destructor waits for the
+workers because they reach back into the object.
+
+**Tracking pass.** With an object to follow, the first `frame()` call first runs a
+pass over every output of the movie (`SnapshotMovieWorker::track`), walking out from
+the output the object was picked in, so every frame's camera is known before the
+first frame is rendered. For each output it opens the same-numbered catalogue of the
+object's catalogue series (`/v1/points/series`), asks for the subhalo by most bound
+ID (`most_bound_id =`) and for the objects in a sphere around the expected place
+(`/v1/catalogue/query` with a spatial filter), and applies `matchInCatalogue`. When
+that finds nothing, or the run has no catalogues, the output's particles are opened
+and the density peak is asked for as the profile route's shrinking-sphere centre with
+`start` and `initial_radius` (`CentreChoice` gained both, sent only when set). The
+pass reports its progress through `SnapshotMovie::note`.
+
+**Contexts.** `SimulationContext` is what the window knows (`simulationContext()` in
+`vtkWindowCatalogue3D_Interaction.cpp`): the date and kpc per unit of the output on
+screen (`snapshot.redshift`, `units.comoving`, `component.physical.x`), the box, the
+series (the timeline's `paths`, `numbers` and effective availability) and the picked
+SubFind object (position, radius by the framing order, most bound ID, mass) with the
+output number it belongs to. A table that is not a snapshot (no snapshot metadata)
+has no context, and its movie is the plain orbit as before.
+
+A path that renders a single output stays on `RaytraceOutput`'s one task with many
+cameras (one dataset, all frames in one render); only a run of outputs, which needs a
+dataset per frame, goes through the exporter.
 
 ## Limits
 

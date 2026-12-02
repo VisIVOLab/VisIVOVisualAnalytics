@@ -120,6 +120,12 @@ public:
     /// The next startComputation() builds a fresh one.
     void closeSettings();
 
+    /// The brightness unit shown changed by @p factor (issue #582): a manual mask
+    /// threshold, in that unit, keeps its physical value.
+    /// The block in the Inspector, when the tool is on, follows: its threshold box
+    /// and the noise threshold it offers.
+    void rescaleThreshold(double factor);
+
     /// The spectral axis M1/M2 are computed on (issue #496: WCS > Spectral
     /// Axis), asked of the window each time a run starts. Without one: the
     /// file's own axis.
@@ -155,6 +161,9 @@ public slots:
 
 private:
     std::function<BackendSpectralChoice()> m_spectralChoice;
+    /// What the brightness unit shown multiplies the file's values by: the
+    /// threshold is kept in the file's unit between sessions (issue #582).
+    double displayScale() const;
     double m_noiseSigma{ 0.0 };   ///< 0: no estimate this session
     QString m_noiseWhere;
     void dispatch(const Config &config);   ///< async compute for a resolved Config (shared)

@@ -63,6 +63,9 @@ struct Inputs
     /// the Channels pane, a cropped Faraday map): the region tools draw and
     /// edit there directly (#355).
     bool regionMapVisible{ false };
+    /// The PV diagram is in a visible pane: it is a source of contours (#681),
+    /// though no region tool draws on it.
+    bool pvPaneVisible{ false };
     /// A spectrum has been probed (2-D click) or picked (3-D plane click), so
     /// Pin Spectrum has something to promote.
     bool haveProbeSpectrum{ false };
@@ -115,7 +118,8 @@ struct Decision
     bool undoRegion{ false };
     bool redoRegion{ false };
     bool sendSliceToImageViewer{ false };
-    /// Show Contours: the 2-D slice or a 2-D map in a pane is on screen (#681).
+    /// Show Contours: the 2-D slice, a 2-D map or the PV diagram in a pane is on
+    /// screen (#681).
     /// Unlike the slice family it does not need the slice along Z: contours of a
     /// slice cut along x or y are drawn on that slice.
     bool contours{ false };
@@ -151,7 +155,8 @@ inline Decision evaluate(const Inputs &in)
     d.analyseRegion = in.haveSelectedRegion && d.regionTools;
     d.undoRegion = in.regionUndo;
     d.redoRegion = in.regionRedo;
-    d.contours = in.slice2dVisible || in.regionMapVisible || in.slicePaneAvailable;
+    d.contours = in.slice2dVisible || in.regionMapVisible || in.slicePaneAvailable
+            || in.pvPaneVisible;
     d.isoLevels = in.view3dVisible && in.render3dLocal;
     d.sendSliceToImageViewer = in.imageViewerOpen;
     d.linkViews = in.haveLinkTargets;

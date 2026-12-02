@@ -216,7 +216,10 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
         if (sameBinding) {
             // Only the colour state moved: show it. The opening steps of the volume
             // editor re-seat the range, and would undo a range the user just set.
-            editor->init(image, lut, this->m_volumeScaleMode, this->m_volumeScaleGamma);
+            if (this->volumeHasLocalData())
+                editor->init(image, lut, this->m_volumeScaleMode, this->m_volumeScaleGamma);
+            else
+                this->initVolumeEditorFromBackend(editor);
         } else {
             this->bindVolumeLutEditor(editor);
         }

@@ -4,6 +4,7 @@
 // window's timeline are SnapshotTimelineSteps.h.
 
 #include "TestVolumeSeries.h"
+#include "DatasetUsers.h"
 #include "SnapshotTimelineSteps.h"
 #include "VolumeSeries.h"
 
@@ -252,12 +253,37 @@ void TestVolumeSeries::run_of20Outputs_stepsThroughAllOfThem()
              u"Output 7 · 8 of 20 · t = 700 (code units)"_s);
 }
 
-void TestVolumeSeries::release_closesWhatNoOtherWindowShows()
+void TestVolumeSeries::stepFreesTheOldOutputsDatasetUnlessAnotherUserHoldsIt()
 {
-    // A step closes the dataset of the window it replaced...
-    QVERIFY(vs::datasetReleasable(u"ds_old"_s, {}));
-    QVERIFY(vs::datasetReleasable(u"ds_old"_s, { u"ds_new"_s, u"ds_other"_s }));
-    // ...never one another window still reads, and never an empty id.
-    QVERIFY(!vs::datasetReleasable(u"ds_old"_s, { u"ds_new"_s, u"ds_old"_s }));
-    QVERIFY(!vs::datasetReleasable(QString(), {}));
+    // A step replaces the window of an output by another; the old window holds
+    // its dataset (DatasetHolds) and lets go when it is destroyed. That release
+    // alone closes the dataset on the backend (#683): the step sends no close
+    // of its own.
+    const QString url = u"http://127.0.0.1:18903"_s, s = u"s1"_s;
+    {
+        visivo::DatasetHolds oldWindow;
+        oldWindow.hold(url, s, u"ds_old"_s);
+        const auto last = oldWindow.dropAll();
+        QCOMPARE(last.size(), 1);
+        QCOMPARE(last.at(0).datasetId, u"ds_old"_s);
+        QVERIFY(oldWindow.dropAll().isEmpty());   // nothing is closed twice
+    }
+    // Another window on the same output (a second view of it) keeps it open...
+    visivo::DatasetHolds oldWindow, otherWindow;
+    oldWindow.hold(url, s, u"ds_old"_s);
+    otherWindow.hold(url, s, u"ds_old"_s);
+    QVERIFY(oldWindow.dropAll().isEmpty());
+    // ...and so does a Source Finding dialog opened from the old window, until
+    // it is closed: then the last one to let go closes the dataset.
+    visivo::DatasetLease dialog;
+    dialog.take(url, s, u"ds_old"_s);
+    QVERIFY(otherWindow.dropAll().isEmpty());
+    const auto last = dialog.drop();
+    QVERIFY(last.has_value());
+    QCOMPARE(last->datasetId, u"ds_old"_s);
+    // The new output is another dataset: never touched by the old one's release.
+    visivo::DatasetHolds newWindow;
+    newWindow.hold(url, s, u"ds_new"_s);
+    QCOMPARE(visivo::DatasetUsers::instance().users(url, s, u"ds_new"_s), 1);
+    QCOMPARE(newWindow.dropAll().size(), 1);
 }

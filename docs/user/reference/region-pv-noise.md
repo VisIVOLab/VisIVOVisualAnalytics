@@ -407,7 +407,33 @@ Footer controls:
 - *Save as FITS…*: writes a 2-D FITS to Workspace Exports: offset along the
   path in arcsec (`CTYPE1 = 'OFFSET'`), the cube's own spectral axis, `BUNIT`
   and beam, the width and step, and every vertex as `HISTORY`.
-- *Save as PNG…*: saves the picture.
+- *Save as PNG…*: saves the picture, as a PNG or, choosing the PDF filter (or
+  typing a `.pdf` name), as a vector PDF. The colour map, the colour bar and
+  the contours in view are in the file as they are in the window.
+
+With the diagram's pane active, *Inspector ▸ Display* has, under *Scale*:
+
+- *Color map*: any map of the registry, as for the other panes (Inferno until
+  you pick one), including the single-hue ones. The colour bar follows it and
+  the scale.
+
+Contours are not a display setting: they are the cube's *Contours* tool, with
+the diagram as one of its sources. Turn on *Tools ▸ Contours ▸ Show Contours*
+with the diagram's pane active, and pick *PV diagram* in the *Contours of* box
+of *Inspector ▸ Parameters*; *Show contours*, *Delete* and *Export Contours…*
+work there as for the other sources (the export is in the diagram's own pixels).
+They are drawn over the diagram with the same settings as the image viewer's and
+the cube's slice (see [Image viewer](image-viewer.md)): levels by count, by n ×
+σ, logarithmic or a typed list; an optional smoothing (in pixels of the diagram,
+or in arcsec along the offset axis); one colour, a colour map or a colour per
+level; the line width; dashed negative levels. The first diagram starts as the
+other viewers do: 3, 5, 10 and 20 σ (with −3 σ for a radio unit). σ is the noise
+of the diagram's own pixels, 1.4826 × the median absolute deviation, which a
+ridge of emission hardly moves; type another value or press *Estimate* to
+measure it again. Averaging over the width lowers the noise, so the PV's σ is
+smaller than the cube's. The settings stay when the cut changes, so moving the
+path redraws the same levels. The publication figure is made from images, not
+from this diagram: to get it as a figure, save the diagram as PNG or PDF here.
 
 The X axis is the offset along the path, from 0 at the first vertex, in
 arcsec with a celestial WCS (pixels otherwise). The Y axis is the spectral

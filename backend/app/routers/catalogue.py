@@ -265,7 +265,8 @@ def _particle_matcher(component, filters):
             # value is one, else the values' text against the column's.
             raw = [v.strip() for v in str(item.value).split(",")]
             try:
-                prepared.append(("in", item.field, np.asarray([float(v) for v in raw])))
+                [float(v) for v in raw]   # all numbers, else the text match
+                prepared.append(("in", item.field, raw))
             except ValueError:
                 prepared.append(("text-in", item.field, raw))
             continue
@@ -275,25 +276,26 @@ def _particle_matcher(component, filters):
         if item.op not in numeric_ops:
             raise ValueError(f"Unknown filter operator: {item.op!r}")
         try:
-            value = float(item.value)
+            float(item.value)
         except ValueError:
             raise ValueError(
                 f"Cannot convert {item.value!r} to number for field {item.field!r}") from None
-        prepared.append(("scalar", item.field, item.op, value))
+        # The text is kept: an integer column (the IDs of a large run) is compared
+        # with an integer, not through a float64 (_number_mask).
+        prepared.append(("scalar", item.field, item.op, item.value))
 
     def matching(start, stop):
         source_rows = np.arange(start, stop, dtype=np.int64)
         keep = np.ones(stop - start, dtype=bool)
         for criterion in prepared:
             if criterion[0] == "scalar":
-                _, field, op, value = criterion
+                _, field, op, text = criterion
                 column = component.take(field, source_rows)
-                keep &= {"=": column == value, "!=": column != value,
-                         ">": column > value, ">=": column >= value,
-                         "<": column < value, "<=": column <= value}[op]
+                keep &= _number_mask(column, op, text)
             elif criterion[0] == "in":
                 _, field, values = criterion
-                keep &= np.isin(component.take(field, source_rows), values)
+                column = component.take(field, source_rows)
+                keep &= _number_isin(column, values)
             elif criterion[0] in ("text-in", "contains"):
                 # Text matching, a chunk at a time, exactly as pandas does it
                 # on a loaded catalogue (contains: case-insensitive regex).

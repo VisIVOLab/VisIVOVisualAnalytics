@@ -756,7 +756,8 @@ def _choose_spectral_axis(dataset, spectral: dict[str, Any], z0: int, z1: int,
     from ..spectral_axis import axis_provenance, spectral_axis  # noqa: PLC0415
     if not choice or int(order) in _AXIS_FREE_ORDERS:
         return spectral, axis_provenance(dataset, None, None, str(spectral["axis_type"]))
-    axis = spectral_axis(dataset.path, choice["quantity"], choice["frame"], choice["rest_freq_hz"])
+    axis = spectral_axis(dataset.path, choice["quantity"], choice["frame"], choice["rest_freq_hz"],
+                         choice.get("unit"))
     values = np.asarray(axis["values"], dtype=np.float64)[z0:z1 + 1]
     chosen = {**spectral, "coordinates": values, "axis_unit": axis["unit"],
               "axis_type": axis["ctype"]}

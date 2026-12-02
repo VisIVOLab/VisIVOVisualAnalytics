@@ -5,11 +5,16 @@
 
 #include <QWidget>
 
+#include <optional>
+#include <vector>
+
+#include "LutHistogram.h"
 #include "LutScale.h"
 
 class QAbstractButton;
 class QCPAbstractItem;
 class QCPItemStraightLine;
+class QCPItemText;
 class QDoubleSpinBox;
 class QLabel;
 class vtkImageData;
@@ -38,6 +43,16 @@ public:
     // Variant that seeds the colour-scale mode + gamma from the owning layer so
     // the editor reopens showing the stretch currently applied.
     void init(vtkImageData *dataset, vtkLookupTable *lut, LutScale::Mode mode, double gamma);
+    // Variant for a layer with no voxels here (a 3-D view drawn only on the
+    // backend): plots the backend's histogram, or says it is loading.
+    void init(const visivo::LutHistogram &histogram, vtkLookupTable *lut, LutScale::Mode mode,
+              double gamma);
+    // The backend's counts changed while the editor is open on them: replaces
+    // the plotted counts and the axis. A Min, Max, map or scale the user has
+    // not touched since init() follows the layer (its range may be what just
+    // became known); one they changed or are typing stays theirs.
+    void setHistogram(const visivo::LutHistogram &histogram, LutScale::Mode mode, double gamma);
+    bool showsBackendHistogram() const { return m_backendHist.has_value(); }
 
     LutScale::Mode scaleMode() const { return m_scaleMode; }
     double scaleGamma() const { return m_gamma; }
@@ -78,10 +93,17 @@ private:
     QDoubleSpinBox *gammaSpin = nullptr;
     QLabel *gammaLabel = nullptr;
     QLabel *m_hint = nullptr;
+    QCPItemText *m_plotNote = nullptr;
+    std::optional<visivo::LutHistogram> m_backendHist;   ///< set: no dataset, these counts
 
     vtkSmartPointer<vtkImageData> dataset;
     vtkSmartPointer<vtkLookupTable> lut;
     double datasetRange[2];
+    // What init() put in the controls, to tell later whether the user changed them.
+    double m_shownRange[2] = { 0.0, 0.0 };
+    QString m_shownMap;
+    int m_shownMode = 0;
+    double m_shownGamma = 2.0;
     LutScale::Mode m_scaleMode = LutScale::Mode::Linear;
     double m_gamma = 2.0;
     bool m_live = false;
@@ -91,7 +113,11 @@ private:
     void setLiveApply();
     void setWideLayout();
     void setupPlot();
+    void bindLut(vtkLookupTable *lut, LutScale::Mode mode, double gamma);
     void plotHistogram();
+    void drawHistogram(const std::vector<double> &bins, double minValue, double maxValue);
+    void drawHistogramNote(const QString &text);
+    double positiveFloor() const;
 };
 
 #endif

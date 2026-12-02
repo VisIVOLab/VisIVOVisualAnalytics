@@ -13,6 +13,7 @@ class TestToolParams : public QObject
 private slots:
     void momentSaved_roundTrips();
     void momentSaved_neverKeepsTheOrder();
+    void momentSaved_keepsTheThresholdInTheFilesUnit();
     void momentSaved_emptyMeansDefaultsAndFullCube();
     void momentSaved_clampsToTheCubeDepth();
     void momentSaved_invertedRangeMeansFullCube();
