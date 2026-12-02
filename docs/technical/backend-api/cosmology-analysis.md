@@ -142,6 +142,13 @@ without rounding, for `pyramid`; `total_count` for `sampled`),
 `sample_count` (voxels in the median sample for `exact`, voxels read for the
 others) and, for `pyramid`, `pyramid_level`.
 
+`histogram_counts` (256 integers, absent when `min` equals `max`) are the
+counts of that same sample in equal bins over `min`..`max`: for `exact` the
+sample is every finite voxel of a cube under 8 M voxels, else a strided sample
+of about 4 M of them. The colour map editor of a 3-D view drawn only on the
+backend plots them, since the desktop holds no voxels of such a view. The
+assistant's `cube_statistics` tool leaves them out.
+
 ### `POST /v1/analysis/hi-products/{dataset_id}`
 Optically thin HI column density and integrated HI mass from the moment-0 map.
 
