@@ -99,6 +99,8 @@ class vtkPolyData;
 class vtkRegularPolygonSource;
 class vtkRenderer;
 class vtkScalarBarActor;
+class ColourBarColumn;
+class LutColourBar;
 class vtkTextActor;
 
 QT_BEGIN_NAMESPACE
@@ -531,7 +533,8 @@ private:
     std::vector<vtkSmartPointer<vtkTextActor>> overlayXTickActors;
     std::vector<vtkSmartPointer<vtkTextActor>> overlayYTickActors;
     vtkNew<vtkTextActor> m_loadingActor;
-    vtkNew<vtkScalarBarActor> colorbar;
+    ColourBarColumn *barColumn{ nullptr };   ///< the strip beside the image (#682)
+    LutColourBar *colourBar{ nullptr };      ///< the one colour bar, in that strip
     vtkNew<vtkCoordinate> coordinate;
     bool showWcsAxes{ true };
     bool probeModeActive{ false };

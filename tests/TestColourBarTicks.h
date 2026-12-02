@@ -13,4 +13,7 @@ private slots:
     void smallValuesKeepThreeDigits();
     void aVelocityIsWrittenOut();
     void farApartValuesTakeExponents();
+    void comparableRangesShareANotation();
+    void noiseAroundZeroReadsZero();
+    void narrowRangesKeepTheirTicksApart();
 };

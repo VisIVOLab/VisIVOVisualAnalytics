@@ -6,12 +6,13 @@
 // slice/moment WCS overlays, isosurface clipping — so they live in one place.
 
 #include <array>
+#include <optional>
+#include <utility>
 
 class vtkCamera;
 class vtkImageData;
 class vtkRenderWindow;
 class vtkRenderer;
-class vtkScalarBarActor;
 
 namespace CubeGeom {
 
@@ -41,14 +42,6 @@ bool computeViewportIntersectionBounds(vtkRenderer *renderer, vtkRenderWindow *w
 VisibleImageBounds2D computeVisibleImageBounds2D(vtkRenderer *renderer, vtkImageData *imageData,
                                                  bool clampToImage = true);
 bool pointInVisibleBounds(const std::array<double, 2> &point, const VisibleImageBounds2D &visible);
-
-// Colorbar geometry, in LOGICAL pixels (the caller multiplies by the device pixel
-// ratio — the gutter lives in render-window / device px, §3.0b).
-inline constexpr int    kColorbarLabelFontSize = 9;
-inline constexpr double kColorbarBarWidth      = 19.;  // colour swatch
-inline constexpr double kColorbarGap           = 14.;  // data area → bar
-inline constexpr double kColorbarTextPad       =  6.;  // bar → label
-inline constexpr double kColorbarMargin        =  8.;  // label → pane edge
 
 // Pixel gutter reserved around the 2-D data area for WCS ticks, axis titles and
 // the colorbar. `left` is the x of the y-axis line (tick labels sit to its left);
@@ -128,10 +121,12 @@ AxisFrame axisFrameFor(const int size[2], vtkCamera *camera, vtkImageData *image
 bool fitImageInGutter(vtkRenderer *renderer, vtkImageData *image, const ImageGutter &g,
                       ImageRect *dataArea = nullptr);
 
-/// Parks a vertical scalar bar in the right gutter, aligned to the data area (so
-/// its top/bottom edges are level with the image, not the inner box).
-void layoutColorbarInGutter(vtkScalarBarActor *bar, vtkRenderer *renderer,
-                            const ImageGutter &g, const ImageRect &dataArea, double dpr = 1.);
+/// Where the colour bars standing in the right gutter sit vertically so that
+/// they are level with the data area (not the letterbox bands): (top, height) in
+/// the render widget's logical pixels, top-down, as VolumeColorbar::setVerticalSpan
+/// takes them. None until there is a fitted data area.
+std::optional<std::pair<int, int>> colourbarSpan(const int size[2], const ImageRect &dataArea,
+                                                 double dpr);
 
 /// STEP6-P3: gutter-INDEPENDENT 2-D parallel camera, so a pan/zoom copied between panes with
 /// different gutters (different colorbar widths) frames the SAME feature at the SAME zoom.

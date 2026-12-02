@@ -19,11 +19,8 @@
 #include "CatalogueOverlayUtils.h"
 #include "CatalogueTableModel.h"
 #include "LUTCustomizerDialog.h"
-#include "BaselineDialog.h"
-#include "LinewidthDialog.h"
 #include "MomentMapController.h"
 #include "NoiseController.h"
-#include "StackDialog.h"
 #include "app/ThumbnailCache.h"
 #include "theme/VisivoTheme.h"
 #include "ToolResultDialog.h"
@@ -119,7 +116,7 @@
 #include <QDoubleValidator>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
-#include "ChannelMapsDialog.h"
+#include "ChannelMapsSettings.h"
 #include "ChannelMapsWindow.h"
 
 #include <QFileDialog>

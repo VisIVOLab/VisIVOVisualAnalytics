@@ -553,12 +553,19 @@ set(PROJECT_SOURCES
         src/gui/ParticleLayersPanel.h
         src/app/ParticleLayers.h
         src/gui/ColourBarTicks.h
+        src/gui/ColourBarLayout.h
+        src/gui/PlotColourBar.cpp
+        src/gui/PlotColourBar.h
+        src/gui/ColourBarColumn.cpp
+        src/gui/ColourBarColumn.h
+        src/gui/LutColourBar.cpp
+        src/gui/LutColourBar.h
         src/gui/VolumeColorbar.cpp
         src/gui/IsoLegend.cpp
         src/gui/IsoLegend.h
         src/gui/IsoLevels.h
-        src/gui/IsoLevelsDialog.cpp
-        src/gui/IsoLevelsDialog.h
+        src/gui/IsoLevelsPanel.cpp
+        src/gui/IsoLevelsPanel.h
         src/gui/VolumeColorbar.h
         src/gui/RenderExportPlan.h
         src/gui/MoviePlan.h
@@ -642,8 +649,8 @@ set(PROJECT_SOURCES
         src/gui/MainWindow.h
         src/gui/ProfileWidget.cpp
         src/gui/ProfileWidget.h
-        src/gui/ChannelMapsDialog.cpp
-        src/gui/ChannelMapsDialog.h
+        src/gui/ChannelMapsSettings.cpp
+        src/gui/ChannelMapsSettings.h
         src/gui/ChannelMapsWindow.cpp
         src/gui/ChannelMapsWindow.h
         src/gui/PvDiagramWidget.cpp
@@ -668,14 +675,20 @@ set(PROJECT_SOURCES
         src/gui/MomentMapController.h
         src/gui/ScienceMapWindow.cpp
         src/gui/ScienceMapWindow.h
-        src/gui/LinewidthDialog.cpp
-        src/gui/LinewidthDialog.h
         src/gui/LteCoDialog.cpp
         src/gui/LteCoDialog.h
-        src/gui/BaselineDialog.cpp
-        src/gui/BaselineDialog.h
-        src/gui/StackDialog.cpp
-        src/gui/StackDialog.h
+        src/gui/LteParamBlock.cpp
+        src/gui/LteParamBlock.h
+        src/gui/LteResultView.cpp
+        src/gui/LteResultView.h
+        src/gui/LinewidthBlock.cpp
+        src/gui/LinewidthBlock.h
+        src/gui/BaselineBlock.cpp
+        src/gui/BaselineBlock.h
+        src/gui/StackBlock.cpp
+        src/gui/StackBlock.h
+        src/gui/SpectralToolParams.h
+        src/gui/ToolBackgroundRun.h
         src/gui/SourceFindDialog.cpp
         src/gui/SourceFindDialog.h
         src/gui/SkavaSourceFindDialog.cpp
@@ -685,8 +698,8 @@ set(PROJECT_SOURCES
         src/gui/PvTypes.h
         src/gui/NoiseController.cpp
         src/gui/NoiseController.h
-        src/gui/NoiseRegionDialog.cpp
-        src/gui/NoiseRegionDialog.h
+        src/gui/NoiseRegionBlock.cpp
+        src/gui/NoiseRegionBlock.h
         src/gui/RegionPropertiesDialog.cpp
         src/gui/RegionPropertiesDialog.h
         src/gui/RegionStyleEditor.cpp
@@ -753,6 +766,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Probe.cpp
         src/gui/vtkWindowCube_Polarisation.cpp
         src/gui/vtkWindowCube_Lte.cpp
+        src/gui/vtkWindowCube_SpectralTools.cpp
         src/gui/vtkWindowCube_Cosmology.cpp
         src/gui/vtkWindowCube_Region.cpp
         src/gui/vtkWindowCube_LutPanel.cpp
@@ -854,6 +868,12 @@ set(PROJECT_SOURCES
         src/gui/ContourSettingsPanel.h
         src/gui/ContourToolBlock.cpp
         src/gui/ContourToolBlock.h
+        src/gui/ToolParamBlock.cpp
+        src/gui/ToolParamBlock.h
+        src/gui/MomentToolBlock.cpp
+        src/gui/MomentToolBlock.h
+        src/gui/MomentParams.h
+        src/gui/vtkWindowCube_ToolParams.cpp
         src/gui/ContourExport.cpp
         src/gui/ContourExport.h
         src/gui/vtkWindowImage_Annotations.cpp

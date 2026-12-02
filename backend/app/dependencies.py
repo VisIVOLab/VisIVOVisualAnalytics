@@ -1094,6 +1094,9 @@ def _is_supported_dataset(path: Path) -> bool:
     """Accept FITS (compressed too, whatever its name) and HDF5 beamformed /
     dynamic-spectrum files."""
     from .hdf5_dynspec import is_hdf5_path  # noqa: PLC0415 (lazy h5py import)
+    if path.is_dir():
+        # A CASA image or MIRIAD dataset (issue #495): converted to FITS when opened.
+        return _compressed_fits.compression_of(path) in ("casa", "miriad")
     return path.is_file() and (_is_fits(path) or is_hdf5_path(path))
 
 
@@ -2292,7 +2295,8 @@ def _fits_metadata(path: Path) -> tuple[str, dict[str, Any]]:
     # the table (issue #118); ScientificFitsDataset checks the rest again.
     # A tile-compressed file is checked as the table it is on disk.
     from .fits_truncation import check_not_truncated  # noqa: PLC0415
-    check_not_truncated(path)
+    if not path.is_dir():       # a dataset directory is converted whole, and checked then
+        check_not_truncated(path)
     # A compressed FITS (gzip, or tile-compressed by fpack) is read from its
     # decompressed copy in the workspace cache (issue #57), which every reader
     # can memory-map; the dataset keeps the original as its source_path.

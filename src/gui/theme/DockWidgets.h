@@ -10,8 +10,6 @@
 #include <QString>
 #include <QWidget>
 
-#include <initializer_list>
-
 class QAbstractButton;
 class QComboBox;
 class QLabel;
@@ -96,10 +94,6 @@ void styleLinkButton(QAbstractButton *button);
 /// field takes the room, the action its own width. The result is a value for
 /// makeKeyValueRow(), which owns both widgets.
 QWidget *makeValueWithAction(QWidget *field, QWidget *action, QWidget *parent = nullptr);
-
-/// Controls of their own width, packed at the right edge of the value column
-/// (a "Levels..." link and a colour swatch). For makeKeyValueRow().
-QWidget *makeValueGroup(std::initializer_list<QWidget *> parts, QWidget *parent = nullptr);
 
 /// Two fields of the same width side by side (the Clip minimum and maximum).
 QWidget *makeValuePair(QWidget *first, QWidget *second, QWidget *parent = nullptr);

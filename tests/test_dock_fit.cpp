@@ -187,9 +187,7 @@ void addVolumeDisplay(LeftDock &dock)
             page));
     auto *swatch = new QPushButton(page);
     swatch->setFixedSize(28, 28);   // as CubeUiAssembler makes btnCubeColor
-    lay->addWidget(makeKeyValueRow(
-            u"Surface color"_s,
-            makeValueGroup({ linkButton(u"Levels…"_s, page), swatch }, page), page));
+    lay->addWidget(makeKeyValueRow(u"Surface color"_s, swatch, page));
 }
 
 /// LAYERS: the cutting-plane opacity is a row of the same grid.

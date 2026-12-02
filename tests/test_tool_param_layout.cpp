@@ -1,0 +1,254 @@
+// test_tool_param_layout.cpp
+// The analysis tools' parameter blocks in the right Inspector (issue #685), laid
+// out at the width the Inspector gives them, lose nothing to clipping: no label,
+// combo, field, table column or button is cut (tests/InspectorFitCheck.h says
+// what is measured). Each block is checked in the states that make its text
+// longest, at its default width (the Inspector is never narrower: its dock's
+// minimum is its opening width) and at the widest the dock can be dragged to.
+//
+// A process of its own: it needs QtWidgets, which VisIVOTests does not link.
+
+#include "InspectorFitCheck.h"
+
+#include "BaselineBlock.h"
+#include "IsoLevelsPanel.h"
+#include "LinewidthBlock.h"
+#include "LteParamBlock.h"
+#include "MomentToolBlock.h"
+#include "StackBlock.h"
+#include "ToolParamBlock.h"
+#include "theme/VisivoTheme.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QHeaderView>
+#include <QTableWidget>
+#include <QtTest/QtTest>
+
+#include <functional>
+
+using InspectorFit::InspectorHost;
+
+namespace {
+
+// One block, shown in the Inspector's scroll area at @p width, laid out; what is
+// clipped, as a readable string (empty when nothing is).
+QString clippedAt(const std::function<QWidget *()> &make, int width,
+                  const std::function<void(QWidget *)> &afterShown = {})
+{
+    QWidget *block = make();
+    InspectorHost host(block, width);
+    host.show();
+    (void)QTest::qWaitForWindowExposed(&host);
+    QApplication::processEvents();
+    QApplication::processEvents();   // fitControls() ran in showEvent; the layout follows
+    if (afterShown) {
+        // What a block is given once it is on screen (a list the backend answers).
+        afterShown(block);
+        QApplication::processEvents();
+        QApplication::processEvents();
+    }
+    return InspectorFit::clippedControls(block).join(QStringLiteral("\n"));
+}
+
+visivo::isolevels::Range isoRange()
+{
+    visivo::isolevels::Range r;
+    r.min = 0.00835491;
+    r.max = 0.0622619;
+    return r;
+}
+
+IsoLevelsPanel::Setup isoSetup(const QString &unit)
+{
+    IsoLevelsPanel::Setup s;
+    s.range = isoRange();
+    s.unit = unit;
+    s.colourAt = [](double) { return QColor(200, 80, 60); };
+    return s;
+}
+
+}   // namespace
+
+class TestToolParamLayout : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase() { VisivoTheme::applyTo(qApp); }
+
+    void momentBlockFits_data()
+    {
+        // Every width the Inspector can be dragged to, not two: where a form row
+        // wraps depends on the width, and a combo was elided over a stretch of
+        // widths (288 to 294 px) that the default and the widest both missed.
+        QTest::addColumn<int>("width");
+        for (int width = InspectorFit::kBlockWidth; width <= 640 - 56; width += 3)
+            QTest::newRow(qPrintable(QString::number(width))) << width;
+    }
+    void momentBlockFits()
+    {
+        QFETCH(int, width);
+        // The longest text it can show: a restored-session note and a noise
+        // estimate offered as the threshold, on the cube of most channels.
+        const auto make = []() -> QWidget * {
+            auto *block = new MomentToolBlock(1024, QStringLiteral("on the backend, locally"));
+            block->setRestored(true);
+            block->setNoiseEstimate(0.000362145, QStringLiteral("the whole cube"));
+            return block;
+        };
+        const QString clipped = clippedAt(make, width);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void isoLevelsFits_data() { momentBlockFits_data(); }
+    void isoLevelsFits()
+    {
+        QFETCH(int, width);
+        for (const QString &unit : { QStringLiteral("Jy/beam"), QString() }) {
+            const auto make = [unit]() -> QWidget * { return new IsoLevelsPanel(isoSetup(unit)); };
+            const QString clipped = clippedAt(make, width);
+            QVERIFY2(clipped.isEmpty(), qPrintable(unit + QStringLiteral(":\n") + clipped));
+        }
+    }
+
+    void linewidthFits_data() { momentBlockFits_data(); }
+    void linewidthFits()
+    {
+        QFETCH(int, width);
+        // A velocity axis (no rest frequency row) and a frequency one (with it,
+        // and a noise estimate offered as the threshold).
+        const struct { const char *type; const char *unit; } axes[] = { { "VRAD", "m/s" },
+                                                                         { "FREQ", "Hz" } };
+        for (const auto &axis : axes) {
+            const QString type = QString::fromLatin1(axis.type);
+            const QString unit = QString::fromLatin1(axis.unit);
+            const auto make = [type, unit]() -> QWidget * {
+                auto *block = new LinewidthBlock(512, 0.00212, type, unit);
+                block->setNoiseEstimate(0.000362145, QStringLiteral("the whole cube"));
+                return block;
+            };
+            const QString clipped = clippedAt(make, width);
+            QVERIFY2(clipped.isEmpty(), qPrintable(type + QStringLiteral(":\n") + clipped));
+        }
+    }
+
+    void baselineFits_data() { momentBlockFits_data(); }
+    void baselineFits()
+    {
+        QFETCH(int, width);
+        const auto make = []() -> QWidget * {
+            auto *block = new BaselineBlock(512);
+            block->setStatus(QStringLiteral("Line-free channels are required: enter at least "
+                                            "one range with no signal, such as 1-50, 200-300."),
+                             /*error=*/true);
+            return block;
+        };
+        const QString clipped = clippedAt(make, width);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void stackFits_data() { momentBlockFits_data(); }
+    void stackFits()
+    {
+        QFETCH(int, width);
+        const auto make = []() -> QWidget * { return new StackBlock(QStringLiteral("d1")); };
+        const QString clipped = clippedAt(make, width);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void lteFits_data() { momentBlockFits_data(); }
+    void lteFits()
+    {
+        QFETCH(int, width);
+        // The session's datasets as the backend lists them, one with a file name
+        // far longer than the column; the host's own window range and regions.
+        QVector<LteParamBlock::DatasetChoice> datasets;
+        datasets.append({ QStringLiteral("d1"), QStringLiteral("cube"),
+                          QStringLiteral("/data/WALLABY.fits"),
+                          QStringLiteral("WALLABY.fits  (cube, 196\u00d7280\u00d7109)") });
+        datasets.append({ QStringLiteral("d2"), QStringLiteral("image"),
+                          QStringLiteral("/data/G034.4+0.2_C18O_integrated_intensity_map.fits"),
+                          QStringLiteral("G034.4+0.2_C18O_integrated_intensity_map.fits  (2-D map, "
+                                         "512\u00d7512)") });
+        const auto make = []() -> QWidget * {
+            LteParamBlock::Context ctx;
+            ctx.backendUrl = QStringLiteral("http://127.0.0.1:9");   // refuses at once
+            ctx.sessionId = QStringLiteral("s1");
+            ctx.hostDatasetId = QStringLiteral("d1");
+            ctx.hostRestFreqHz = 330.587965e9;
+            ctx.vMinKms = -1234.5678;
+            ctx.vMaxKms = 1234.5678;
+            ctx.windowSource = QStringLiteral("the spectral range shown in this window");
+            return new LteParamBlock(ctx);
+        };
+        // The datasets arrive after the block is shown: its combos are measured
+        // again when they are filled.
+        const auto fill = [sets = datasets](QWidget *block) {
+            auto *lte = static_cast<LteParamBlock *>(block);
+            lte->fillDatasetCombos(sets);
+            lte->setEnabled(true);
+        };
+        const QString clipped = clippedAt(make, width, fill);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void aSmallThresholdSurvivesSaveAndReopen()
+    {
+        // 0.1 in a unit a million times smaller, shown in the file's: 1e-7. Saved
+        // and reopened in a fresh block it is still 1e-7, not rounded to zero.
+        visivo::moment::Config c;
+        c.channelEnd = 20;
+        c.maskEnabled = true;
+        c.thresholdAuto = false;
+        c.thresholdValue = 0.1;
+        MomentToolBlock first(32, QString());
+        first.setConfig(c);
+        first.rescaleThreshold(1e-6);
+        first.config(&c, nullptr);
+        QVERIFY(qAbs(c.thresholdValue - 1e-7) < 1e-12);
+        MomentToolBlock second(32, QString());
+        second.setConfig(c);
+        visivo::moment::Config back;
+        second.config(&back, nullptr);
+        QVERIFY2(qAbs(back.thresholdValue - 1e-7) < 1e-12,
+                 qPrintable(QString::number(back.thresholdValue, 'g', 10)));
+    }
+
+    void theCheckSeesAClippedBlock()
+    {
+        // The measure itself: a block with a field that cannot fit is reported, so
+        // a pass above means something.
+        const auto make = []() -> QWidget * {
+            auto *block = new ToolParamBlock;
+            block->addNote(QStringLiteral("A note wraps."));
+            auto *check = new QCheckBox(QStringLiteral(
+                    "A check box text far too long to fit in a column that is two hundred px"));
+            block->addRow({}, check);
+            return block;
+        };
+        QVERIFY(!clippedAt(make, InspectorFit::kBlockWidth).isEmpty());
+    }
+
+    void theCheckSeesACellWidgetWiderThanItsCell()
+    {
+        // The table clips a cell's widget to its viewport: the Opacity spin box
+        // with a minimum width of its own lost its arrows there while the block
+        // as a whole looked fine.
+        const auto make = []() -> QWidget * {
+            auto *block = new ToolParamBlock;
+            auto *table = new QTableWidget(1, 1);
+            table->horizontalHeader()->setStretchLastSection(true);
+            auto *spin = new QDoubleSpinBox;
+            spin->setMinimumWidth(400);
+            table->setCellWidget(0, 0, spin);
+            block->addWidget(table);
+            return block;
+        };
+        QVERIFY(clippedAt(make, InspectorFit::kBlockWidth).contains(QStringLiteral("cell widget")));
+    }
+};
+
+QTEST_MAIN(TestToolParamLayout)
+#include "test_tool_param_layout.moc"

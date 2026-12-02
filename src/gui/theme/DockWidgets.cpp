@@ -472,21 +472,6 @@ QWidget *makeValueWithAction(QWidget *field, QWidget *action, QWidget *parent)
     return box;
 }
 
-QWidget *makeValueGroup(std::initializer_list<QWidget *> parts, QWidget *parent)
-{
-    auto *box = new QWidget(parent);
-    box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    box->setProperty("inspectorFillRow", true);
-    auto *h = new QHBoxLayout(box);
-    h->setContentsMargins(0, 0, 0, 0);
-    h->setSpacing(kActionGap);
-    h->addStretch(1);
-    for (QWidget *w : parts)
-        if (w)
-            h->addWidget(w, 0, Qt::AlignVCenter);
-    return box;
-}
-
 QWidget *makeValuePair(QWidget *first, QWidget *second, QWidget *parent)
 {
     auto *box = new QWidget(parent);

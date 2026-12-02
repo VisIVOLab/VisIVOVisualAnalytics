@@ -1,4 +1,7 @@
 #include "vtkWindowCube.h"
+
+#include "ColourBarColumn.h"
+#include "LutColourBar.h"
 #include "BackendLocality.h"
 #include "app/BackendWording.h"
 #include "ui_vtkWindowCube.h"
@@ -15,12 +18,9 @@
 #include "CatalogueOverlayUtils.h"
 #include "CatalogueTableModel.h"
 #include "LUTCustomizerDialog.h"
-#include "BaselineDialog.h"
-#include "LinewidthDialog.h"
 #include "MomentMapController.h"
 #include "NoiseController.h"
 #include "RemoteCameraPreset.h"
-#include "StackDialog.h"
 #include "app/ThumbnailCache.h"
 #include "theme/VisivoTheme.h"
 #include "WorkspaceChrome.h"
@@ -118,7 +118,7 @@
 #include <QDoubleValidator>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
-#include "ChannelMapsDialog.h"
+#include "ChannelMapsSettings.h"
 #include "ChannelMapsWindow.h"
 
 #include <QFileDialog>
@@ -952,7 +952,11 @@ void vtkWindowCube::setupWorkspaceDocks()
     this->m_paneSplitter = new QSplitter(Qt::Horizontal, ui->centralwidget);
     this->m_paneSplitter->setObjectName(u"paneSplitter"_s);
     this->m_paneSplitter->setChildrenCollapsible(false);
-    this->m_paneSplitter->addWidget(this->m_renderStack);   // 3D pane
+    // The 3-D view with the strip of its colour bars beside it: the bars are not
+    // drawn over the data (#682).
+    this->m_barColumn3d = ColourBarColumn::wrap(this->m_renderStack);
+    this->m_renderHost = this->m_barColumn3d->parentWidget();
+    this->m_paneSplitter->addWidget(this->m_renderHost);    // 3D pane
     this->m_paneSplitter->addWidget(ui->vtkImage);          // 2D pane
     this->m_paneSplitter->setStretchFactor(0, 1);
     this->m_paneSplitter->setStretchFactor(1, 1);
@@ -1276,7 +1280,7 @@ void vtkWindowCube::setupCubeRenderer()
     // filled-face actor at low opacity (translucent fill) and a wireframe
     // actor at higher opacity (crisp edges). Both default to hidden — they
     // get bounds and visibility from setNoiseRegionPreview() while the
-    // NoiseRegionDialog is open and through the result dialog's lifetime.
+    // NoiseRegionBlock is open and through the result dialog's lifetime.
     {
         vtkNew<vtkPolyDataMapper> faceMapper;
         faceMapper->SetInputConnection(this->noisePreviewCubeSource->GetOutputPort());
@@ -1490,14 +1494,13 @@ void vtkWindowCube::setupSliceRenderer()
     connect(&this->m_probeExactTimer, &QTimer::timeout, this,
             &vtkWindowCube::fetchExactProbeValue, Qt::UniqueConnection);
 
-    // Color bar — parked in the right gutter, laid out by layout2dPane().
-    this->m_sliceColorbar->SetLookupTable(this->lutSlice);
-    CubeWcs::applyOverlayFont(this->m_sliceColorbar->GetLabelTextProperty());   // §3.0c #8
-    ren->AddViewProp(this->m_sliceColorbar);
-    // Placeholder layout; layout2dPaneFor(slice) below re-lays it with the real data area.
-    CubeGeom::layoutColorbarInGutter(this->m_sliceColorbar, ren,
-                                     this->gutter2dFor(/*slice=*/true), CubeGeom::ImageRect{},
-                                     this->dprFor(/*slice=*/true));
+    // Colour bar: the one bar of every view (#682), in the gutter right of the image;
+    // layout2dPane() levels it with the image once there is a data area.
+    this->m_sliceBar = new LutColourBar(ui->vtkImage, this);
+    this->m_sliceBar->setLookupTable(this->lutSlice);
+    this->m_sliceBar->setScale([this] { return std::make_pair(m_sliceScaleMode, m_sliceScaleGamma); });
+    this->m_sliceBar->setTitle(this->volumeBarTitle());
+    this->m_sliceBar->setShown(true);
 
     // Contours
     this->setupContours(ren);
@@ -1598,7 +1601,7 @@ void vtkWindowCube::setupSliceRenderer()
     configureRegionLineActor(this->sliceRegionLeftLine, this->sliceRegionLeftActor);
     configureRegionLineActor(this->sliceRegionRightLine, this->sliceRegionRightActor);
     // Noise-region preview rectangle: amber, slightly thicker, drawn over
-    // the slice while the NoiseRegionDialog is open. Distinct colour from
+    // the slice while the NoiseRegionBlock is open. Distinct colour from
     // the active Box region (cyan above) so the two never get confused.
     const auto configureNoisePreviewActor = [sliceRenderer](vtkLineSource *line, vtkActor *actor) {
         vtkNew<vtkPolyDataMapper> mapper;
@@ -1767,14 +1770,14 @@ void vtkWindowCube::setupMomentRenderer()
     momentActor->GetProperty()->SetInterpolationTypeToNearest();
     ren->AddViewProp(momentActor);
 
-    // Color bar — parked in the right gutter, laid out by layout2dPane().
-    this->m_momentColorbar->SetLookupTable(this->lutMoment);
-    CubeWcs::applyOverlayFont(this->m_momentColorbar->GetLabelTextProperty());   // §3.0c #8
-    ren->AddViewProp(this->m_momentColorbar);
-    // Placeholder layout; layout2dPaneFor(moment) below re-lays it with the real data area.
-    CubeGeom::layoutColorbarInGutter(this->m_momentColorbar, ren,
-                                     this->gutter2dFor(/*slice=*/false), CubeGeom::ImageRect{},
-                                     this->dprFor(/*slice=*/false));
+    // Colour bar in the gutter right of the map, as the slice's (#682).
+    if (m_vtkMoment) {
+        this->m_momentBar = new LutColourBar(m_vtkMoment, this);
+        this->m_momentBar->setLookupTable(this->lutMoment);
+        this->m_momentBar->setScale(
+                [this] { return std::make_pair(m_sliceScaleMode, m_sliceScaleGamma); });
+        this->m_momentBar->setShown(true);
+    }
 
     // Legend: local AstroUtils-based legend not used in backend mode; remote WCS overlay actors are used instead.
     ren->AddViewProp(this->momentOverlayXAxis);

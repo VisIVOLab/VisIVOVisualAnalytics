@@ -196,6 +196,10 @@ def classify_path(path: str | Path, allowed=None) -> dict:
     """
     path = Path(path)
     if path.is_dir():
+        # A CASA image or MIRIAD dataset: a directory that is one image (#495).
+        radio = _classify_image_directory(path)
+        if radio is not None:
+            return radio
         # A snapdir: the snapshot it holds (issue #31). One whose files
         # reach outside the data roots is shown as a plain directory.
         try:
@@ -311,6 +315,27 @@ def classify_path(path: str | Path, allowed=None) -> dict:
 
     return _result("unknown", "ask", False,
                    "The content does not identify itself; choose how to open it.")
+
+
+def _classify_image_directory(path: Path) -> dict | None:
+    """The verdict on a CASA image or MIRIAD dataset directory (issue #495), from
+    its header alone: image, cube or velocity field as for FITS, opened through
+    the dataset route, which converts it to FITS in the workspace cache. None for
+    a directory that is neither."""
+    from .radio_image_common import ImageSourceError  # noqa: PLC0415
+    from .radio_image_dirs import LABELS, header_hdus, kind_of  # noqa: PLC0415
+
+    kind = kind_of(path)
+    if kind is None:
+        return None
+    label = LABELS[kind]
+    try:
+        verdict = _classify_hdus(header_hdus(path, kind))
+    except ImageSourceError as exc:
+        return _result("image", "unsupported", True, f"{label} that cannot be opened: {exc}")
+    verdict["detail"] = (verdict["detail"].replace("FITS", label, 1)
+                         + " Converted to FITS in the workspace cache when opened.")
+    return verdict
 
 
 def _gunzip_head(path: Path) -> bytes:

@@ -193,8 +193,9 @@ them.
 
 ### "Stack Cubes to a Spectrum" lists only one cube
 
-Open the other cubes first. Cubes of a different shape are disabled (hover a row
-for its shape), and the same file opened twice is listed once.
+Open the other cubes first, then press *Refresh list* in the block. Cubes of a
+different shape are disabled (hover a row for its shape), and the same file
+opened twice is listed once.
 
 ## Reporting an issue
 

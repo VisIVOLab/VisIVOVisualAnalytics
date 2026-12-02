@@ -5,7 +5,8 @@
 // MomentMapController
 //
 // Owns the full moment-map computation flow extracted from vtkWindowCube:
-//   1. Open the "Moment Map Settings" dialog (config selection)
+//   1. Offer the parameters in the Inspector (MomentToolBlock, issue #685); the
+//      block's Compute button starts the run
 //   2. Dispatch async computeMomentMap() via QFutureWatcher
 //   3. On completion: call onRunFinished() so the cube window can
 //      re-enable moment actions, then call onCompleted() with the result
@@ -33,6 +34,7 @@
 #include "app/BackendWording.h"
 #include "BackendLocality.h"
 #include "MomentMapComputeTask.h"
+#include "MomentParams.h"
 
 #include <QObject>
 #include <QPointer>
@@ -42,29 +44,16 @@
 
 class QWidget;
 class QProgressDialog;
-class QDialog;
+class MomentToolBlock;
 
 class MomentMapController : public QObject
 {
     Q_OBJECT
 
 public:
-    // Mirrors the old MomentGenerationConfig; lives here now so the
-    // callback signature doesn't pull in the full vtkWindowCube header.
-    struct Config
-    {
-        int order{ 0 };
-        int channelStart{ 0 };
-        int channelEnd{ 0 };
-        // Mask ON with an auto (~3·σ) threshold by default: M1/M2 need masking
-        // to be physically clean, and CASA/SoFiA mask by default too.
-        bool maskEnabled{ true };
-        double thresholdValue{ 0.0 };
-        bool thresholdAuto{ true };
-        /// Where a manual threshold came from, for its provenance: empty when
-        /// typed, "3σ of the noise estimate (…)" when taken from Estimate Noise.
-        QString thresholdSource;
-    };
+    // The parameters of one moment map (MomentParams.h, where they are unit-tested);
+    // the name stays for the callers that take it from here.
+    using Config = visivo::moment::Config;
 
     // onRunFinished – called when the watcher transitions busy state:
     //   • once just after dispatch begins  (so actions are disabled immediately)
@@ -104,8 +93,8 @@ public:
     /// its result would have nowhere to go. The run then ends as cancelled.
     void cancel();
 
-    // Returns the configuration that was accepted in the last successful dialog.
-    // Valid only after startComputation() returns with isBusy() == true.
+    // The configuration of the last run started from the Inspector block.
+    // Valid only after a run has started (isBusy() == true).
     const Config &lastAcceptedConfig() const { return m_currentConfig; }
 
     // Error message from the most recent failed computation.
@@ -120,25 +109,22 @@ public:
     static QString describeMask(const Config &config);
 
     /// The session's noise estimate (Tools › Estimate Noise): offered in the
-    /// dialog as the mask threshold, 3σ, so σ is measured once and used here.
-    void setNoiseEstimate(double sigma, const QString &where)
-    {
-        m_noiseSigma = sigma;
-        m_noiseWhere = where;
-    }
+    /// Inspector block as the mask threshold, 3σ, so σ is measured once and used here.
+    void setNoiseEstimate(double sigma, const QString &where);
+
+    /// Asked before a run from the block starts: a reason it cannot (the cube is
+    /// still loading), or empty. The block shows the reason; nothing starts.
+    void setStartBlocker(std::function<QString()> blocker) { m_startBlocker = std::move(blocker); }
+
+    /// Take the block out of the Inspector (the tool was switched off in Tools).
+    /// The next startComputation() builds a fresh one.
+    void closeSettings();
 
     /// The brightness unit shown changed by @p factor (issue #582): a manual mask
     /// threshold, in that unit, keeps its physical value.
-    /// The Moment Map Settings window, when it is open, follows: its threshold box
+    /// The block in the Inspector, when the tool is on, follows: its threshold box
     /// and the noise threshold it offers.
-    void rescaleThreshold(double factor)
-    {
-        m_noiseSigma *= factor;
-        if (m_currentConfig.maskEnabled && !m_currentConfig.thresholdAuto)
-            m_currentConfig.thresholdValue *= factor;
-        if (m_rescaleDialog)
-            m_rescaleDialog(factor);
-    }
+    void rescaleThreshold(double factor);
 
     /// The spectral axis M1/M2 are computed on (issue #496: WCS > Spectral
     /// Axis), asked of the window each time a run starts. Without one: the
@@ -155,13 +141,19 @@ signals:
     /// what requestMomentMode() and setMomentOrder() used to do, and why the
     /// Computing card and the start diagnostics stopped happening.
     void computationStarted(const MomentMapController::Config &config);
+    /// The parameters block is ready and wants to be on screen: the cube window
+    /// mounts it in the Inspector's Parameters tab.
+    void settingsRequested(QWidget *block);
+    /// The block is gone (closeSettings()): the window releases its slot.
+    void settingsClosed();
 
 public slots:
-    // Opens the dialog with defaultOrder pre-selected; if accepted, dispatches
-    // the async computation.  Re-entrancy-safe: no-op if already running.
+    // Shows the parameters in the Inspector with defaultOrder selected (the block's
+    // Compute button then dispatches the async computation).  Safe to call while a
+    // run is going on: the block is only shown, Compute stays greyed.
     void startComputation(int defaultOrder);
 
-    // Compute + display a moment map WITHOUT the dialog, from an explicit Config
+    // Compute + display a moment map WITHOUT the block, from an explicit Config
     // (the scientific copilot's compute_moment action). Channels are clamped to
     // the cube depth; an empty range means the full cube. Same worker + product
     // registration path as the interactive flow.
@@ -169,19 +161,18 @@ public slots:
 
 private:
     std::function<BackendSpectralChoice()> m_spectralChoice;
-    /// Set while the settings window is open: converts what it shows by a factor.
-    std::function<void(double)> m_rescaleDialog;
     /// What the brightness unit shown multiplies the file's values by: the
     /// threshold is kept in the file's unit between sessions (issue #582).
     double displayScale() const;
     double m_noiseSigma{ 0.0 };   ///< 0: no estimate this session
     QString m_noiseWhere;
     void dispatch(const Config &config);   ///< async compute for a resolved Config (shared)
-    /// Open (or raise) the persistent Moment Map Settings window. Compute runs
-    /// from inside it: the window stays open across the run, carries its own
-    /// progress sheet and is ready for the next set of parameters, which is how
-    /// every other tool dialog behaves.
-    void openMomentDialog(int defaultOrder, Config config, bool restoredFromLastSession);
+    /// Compute pressed in the block: validate, remember the parameters for this
+    /// cube, raise the progress sheet and dispatch. The block stays on screen and
+    /// is ready for the next set of parameters.
+    void computeFromBlock();
+    void showBlock(int order);
+    std::function<QString()> m_startBlocker;
     static QString formatMomentChannelRange(const Config &config);
 
     const QString m_filepath;
@@ -206,9 +197,8 @@ private:
     /// Abort + phase of the run in flight, shared with its worker and sheet.
     /// A new one per run, so a superseded run's abort cannot hit the next.
     std::shared_ptr<visivo::BackendTaskControl> m_taskControl;
-    /// The settings window, kept alive between runs (WA_DeleteOnClose clears
-    /// this QPointer when the user closes it).
-    QPointer<QDialog> m_configDialog;
+    /// The parameters block, alive while the tool is on in Tools.
+    QPointer<MomentToolBlock> m_block;
     QString m_lastError;
 };
 
