@@ -157,9 +157,10 @@ def _extract_sampling(h5: Any, ds_path: str, ds: Any) -> dict[str, float]:
 
 
 def _sidecar_fits_path(hdf5_path: Path) -> Path:
-    """``foo.h5`` → ``foo.h5.dynspec.fits`` (kept next to the source so it
-    is easy to find / remove)."""
-    return hdf5_path.with_suffix(hdf5_path.suffix + ".dynspec.fits")
+    """``foo.h5`` → ``foo.h5.dynspec.fits``, in the backend's cache: never
+    beside the data, which may be read-only or someone else's (#720)."""
+    from .compressed_fits import sidecar_path   # noqa: PLC0415
+    return sidecar_path(hdf5_path, ".dynspec.fits")
 
 
 def convert_hdf5_to_sidecar_fits(hdf5_path: str | Path) -> Path:

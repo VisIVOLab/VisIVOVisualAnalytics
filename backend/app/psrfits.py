@@ -85,7 +85,10 @@ def is_psrfits(path: str | Path) -> bool:
 
 
 def _sidecar_path(src: Path) -> Path:
-    return src.with_suffix(src.suffix + ".dynspec.fits")
+    """The 2-D dynspec FITS made from ``src``: in the backend's cache, not
+    beside the data (#720)."""
+    from .compressed_fits import sidecar_path   # noqa: PLC0415
+    return sidecar_path(src, ".dynspec.fits")
 
 
 @dataclass(frozen=True)

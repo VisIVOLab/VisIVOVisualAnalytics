@@ -580,3 +580,32 @@ def test_an_interrupted_pull_leaves_no_temporary_file(tmp_path, sig):
         p.kill()
         p.communicate()
     assert not list((ws / "images").glob("*.pulling.*"))
+
+
+def test_the_data_root_is_bound_read_only_and_the_workspace_writable(run_launcher, tmp_path):
+    """#720: a shared data area cannot be changed by the backend; the workspace,
+    here inside the data root as on scratch sites, is bound after it, writable."""
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    r, out = run_launcher(
+        "--site", "leonardo", "--account", "A", "--token", "tok",
+        runtimes=("singularity",), env={"CINECA_SCRATCH": str(scratch)},
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    args, _ = _run_job(tmp_path, out)
+    binds = [args[i + 1] for i, a in enumerate(args) if a == "--bind"]
+    data = binds.index(f"{scratch}:{scratch}:ro")
+    workspace = binds.index(f"{scratch}/visivo:{scratch}/visivo")
+    assert data < workspace
+    assert "read-only" in _job(out)
+
+
+def test_data_root_rw_binds_it_read_write(run_launcher, tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    r, out = run_launcher("--data-root", str(data), "--data-root-rw")
+    assert r.returncode == 0, r.stdout + r.stderr
+    job = _job(out)
+    assert f"--bind {data}:{data} " in job or f"--bind {data}:{data}\\" in job
+    assert f"{data}:{data}:ro" not in job
+    assert "read-write" in job

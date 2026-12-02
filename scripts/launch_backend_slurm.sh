@@ -31,6 +31,12 @@
 #   --data-root  PATH       Data dir bound at /data + sets VISIVO_DATA_ROOT
 #                           (default: $VISIVO_DATA_ROOT or unset)
 #                           STRONGLY recommended for production.
+#                           Bound READ-ONLY: the backend writes only to the
+#                           workspace (kept writable even inside the data root),
+#                           so a shared area (another group's outputs) cannot be
+#                           changed by it.
+#   --data-root-rw          Bind the data root read-write instead
+#                           ($VISIVO_DATA_ROOT_RW=1)
 #   --sif        PATH       Apptainer/Singularity .sif image
 #                           (default: apptainer/backend.sif, or the file --image
 #                           pulls to)
@@ -137,6 +143,7 @@ GRES="${VISIVO_GRES:-gpu:1}"
 PORT="${VISIVO_PORT:-8000}"
 BIND_PATH="${VISIVO_BIND:-$HOME}"
 DATA_ROOT="${VISIVO_DATA_ROOT:-}"
+DATA_ROOT_RW="${VISIVO_DATA_ROOT_RW:-0}"
 SIF="${VISIVO_SIF:-}"        # empty → the pulled image, else apptainer/backend.sif
 IMAGE="${VISIVO_IMAGE:-}"
 IMAGE_DIR="${VISIVO_IMAGE_DIR:-}"
@@ -176,6 +183,7 @@ while [[ $# -gt 0 ]]; do
         --port)      PORT="$2";      shift 2 ;;
         --bind)      BIND_PATH="$2"; shift 2 ;;
         --data-root) DATA_ROOT="$2"; shift 2 ;;
+        --data-root-rw) DATA_ROOT_RW=1; shift ;;
         --sif)       SIF="$2";       shift 2 ;;
         --image)     IMAGE="$2";     shift 2 ;;
         --image-dir) IMAGE_DIR="$2"; shift 2 ;;
@@ -513,9 +521,18 @@ fi
 # container-translated one), so consumers outside the backend can also
 # use it (publisher, direct download, sibling tools).
 DATA_BIND_FLAG=""
+DATA_MODE=""
 DATA_ROOT_ENV=""
 if [[ -n "$DATA_ROOT" ]]; then
-    DATA_BIND_FLAG="--bind $(q "${DATA_ROOT}:${DATA_ROOT}")"
+    # Read-only unless asked: the workspace, bound after it, stays writable
+    # even when it lies inside the data root (the default on scratch sites).
+    if [[ "$DATA_ROOT_RW" == "1" ]]; then
+        DATA_BIND_FLAG="--bind $(q "${DATA_ROOT}:${DATA_ROOT}")"
+        DATA_MODE="(read-write)"
+    else
+        DATA_MODE="(read-only)"
+        DATA_BIND_FLAG="--bind $(q "${DATA_ROOT}:${DATA_ROOT}:ro")"
+    fi
     DATA_ROOT_ENV="export APPTAINERENV_VISIVO_DATA_ROOT=$(q "${DATA_ROOT}")"
 fi
 
@@ -666,7 +683,7 @@ ${SBATCH_HEADER}
 echo "[visivo] Job started on \$(hostname) at \$(date)"
 echo "[visivo] Port: ${PORT}"
 echo "[visivo] GPU: " $(q "${GRES:-disabled}")
-echo "[visivo] Data root:" $(q "${DATA_ROOT:-(not jailed)}")
+echo "[visivo] Data root:" $(q "${DATA_ROOT:-(not jailed)}") $(q "${DATA_MODE}")
 echo "[visivo] Runtime: " $(q "${RUNTIME}") ", image:" $(q "${SIF}")
 echo "[visivo] Backend source:" $(q "${SRC_INFO}")
 
@@ -853,7 +870,7 @@ cat <<EOF
   Port:          ${PORT}
   Frontend:      ${FRONTEND}
   GPU:           ${GRES:-disabled}
-  Data root:     ${DATA_ROOT:-(not jailed)}
+  Data root:     ${DATA_ROOT:-(not jailed)} ${DATA_MODE}
   Backend code:  ${SRC_INFO}
   Log file:      ${LOG_DIR}/visivo_backend_${JOB_ID}.log
 ══════════════════════════════════════════════════════════════════════

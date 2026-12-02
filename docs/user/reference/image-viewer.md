@@ -595,9 +595,9 @@ The viewer switches to this mode for a FITS image with one time-like axis
 (`TIME`, `MJD`, `UTC`) and one frequency-like axis (`FREQ`, `FREQUENCY`,
 `WAVE`, `AWAV`), for HDF5 beamformed files (`.h5`, `.hdf5`, `.hdf`,
 `.bfdata`, including LOFAR BFData) and for PSRFITS files. HDF5 and PSRFITS
-inputs are converted on the backend to a FITS file next to the source,
-`<source>.dynspec.fits`. Sampling values missing from an HDF5 file default to
-1.0; correct them in that file's header if needed.
+inputs are converted on the backend to a FITS file, `<source>.dynspec.fits`,
+kept in the backend's cache (never next to the data, which may be read-only).
+Sampling values missing from an HDF5 file default to 1.0.
 
 In this mode the axes read *Time* and *Frequency* with their units, the
 status bar shows a *Dynamic Spectrum* badge, and the beam, catalogue, frame
