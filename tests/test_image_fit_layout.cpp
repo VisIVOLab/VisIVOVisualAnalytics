@@ -1,10 +1,13 @@
 // test_image_fit_layout.cpp
 // The 2-D Gaussian component fit's Inspector block and its results table, laid
-// out at the width of the Inspector (about 264 px): no header text and no button
-// may be cut. A process of its own: it needs QtWidgets, which VisIVOTests does
-// not link.
+// out at the width of the Inspector (about 264 px): no header text, no cell and
+// no button may be cut. Laid out under the application's own theme, whose table
+// and header padding is what made the Inspector table too wide once (a test
+// with the bare Qt style passed while the real app showed "ajo" for "Major").
+// A process of its own: it needs QtWidgets, which VisIVOTests does not link.
 
 #include "ImageFitWidgets.h"
+#include "theme/VisivoTheme.h"
 
 #include <QApplication>
 #include <QFontMetrics>
@@ -12,6 +15,8 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStyle>
+#include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QtTest/QtTest>
 
@@ -39,8 +44,45 @@ void verifyHeaders(QTableWidget *table)
                 QString::number(widest));
         const int margin = header->style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, header);
         QVERIFY2(header->sectionSize(i) >= widest + 2 * margin, qPrintable(what));
+        // The style's own measure, with the theme's section padding and font.
+        QVERIFY2(header->sectionSize(i) >= header->sectionSizeHint(i), qPrintable(what));
         QVERIFY2(header->textElideMode() == Qt::ElideNone, qPrintable(what));
     }
+}
+
+/// The width the delegate asks for the widest cell of a column, with the theme's
+/// item padding and the check box if the cell has one.
+int widestCell(QTableWidget *table, int column)
+{
+    QStyleOptionViewItem option;
+    option.initFrom(table);
+    option.widget = table;
+    option.font = table->font();
+    int widest = 0;
+    for (int r = 0; r < table->rowCount(); ++r)
+        widest = std::max(widest, table->itemDelegate()
+                                          ->sizeHint(option, table->model()->index(r, column))
+                                          .width());
+    return widest;
+}
+
+/// Every cell of the editable table shows its text whole and the last column ends
+/// inside the viewport: nothing is cut at the right edge or scrolled away.
+void verifyCells(QTableWidget *table)
+{
+    QVERIFY2(!table->horizontalScrollBar()->isVisible(), "the table scrolls sideways");
+    int right = 0;
+    for (int c = 0; c < table->columnCount(); ++c) {
+        right += table->columnWidth(c);
+        const QString what = u"column %1: %2 px, its cells need %3"_s.arg(
+                QString::number(c), QString::number(table->columnWidth(c)),
+                QString::number(widestCell(table, c)));
+        QVERIFY2(table->columnWidth(c) >= widestCell(table, c), qPrintable(what));
+    }
+    const QString what = u"columns end at %1 px, the viewport is %2"_s.arg(
+            QString::number(right), QString::number(table->viewport()->width()));
+    QVERIFY2(right <= table->viewport()->width(), qPrintable(what));
+    QVERIFY2(!table->verticalHeader()->isVisible(), "the row-number column takes width");
 }
 
 void verifyButtons(QWidget *host)
@@ -59,11 +101,15 @@ class TestImageFitLayout : public QObject
 {
     Q_OBJECT
 private slots:
+    void initTestCase() { VisivoTheme::applyDarkTo(qApp); }
     void inspectorBlockFitsTheInspectorWidth();
+    void inspectorBlockFitsInTheLightTheme();
     void resultsTableShowsItsHeadersAndFlagsAFitLimit();
 };
 
-void TestImageFitLayout::inspectorBlockFitsTheInspectorWidth()
+namespace {
+
+void checkInspectorBlock()
 {
     ImageFitSettings block;
     imf::Guess g;
@@ -73,7 +119,11 @@ void TestImageFitLayout::inspectorBlockFitsTheInspectorWidth()
     g.majorArcsec = 2557.33;
     g.minorArcsec = 2557.33;
     g.paDeg = 61.48;
-    block.setGuesses({ g });
+    imf::Guess negative = g;   // a residual-sized peak and a large position angle
+    negative.peak = -1062.848;
+    negative.paDeg = 178.25;
+    g.fixed[0] = true;
+    block.setGuesses({ g, negative });
     block.setSourceText(u"this image"_s);
     block.resize(kInspectorWidth, 640);
     block.show();
@@ -84,8 +134,30 @@ void TestImageFitLayout::inspectorBlockFitsTheInspectorWidth()
     auto *table = block.findChild<QTableWidget *>();
     QVERIFY(table);
     verifyHeaders(table);
+    verifyCells(table);
     verifyButtons(&block);
-    QVERIFY(!table->horizontalScrollBar()->isVisible());
+    // A value held fixed is read back as fixed, and the full precision survives
+    // the shorter text shown in the cell.
+    const QList<imf::Guess> back = block.guesses();
+    QCOMPARE(back.size(), 2);
+    QVERIFY(back[0].fixed[0]);
+    QVERIFY(!back[1].fixed[0]);
+    QCOMPARE(back[0].x, 127.6875);
+    QCOMPARE(back[1].peak, -1062.848);
+}
+
+}   // namespace
+
+void TestImageFitLayout::inspectorBlockFitsTheInspectorWidth()
+{
+    checkInspectorBlock();
+}
+
+void TestImageFitLayout::inspectorBlockFitsInTheLightTheme()
+{
+    VisivoTheme::applyLightTo(qApp);
+    checkInspectorBlock();
+    VisivoTheme::applyDarkTo(qApp);
 }
 
 void TestImageFitLayout::resultsTableShowsItsHeadersAndFlagsAFitLimit()

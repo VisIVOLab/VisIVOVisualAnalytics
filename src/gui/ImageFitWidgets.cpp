@@ -5,6 +5,8 @@
 
 #include "theme/VisivoTheme.h"
 
+#include <QAction>
+#include <QApplication>
 #include <QComboBox>
 #include <QFile>
 #include <QFileDialog>
@@ -14,6 +16,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLocale>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
@@ -29,21 +32,48 @@ namespace imf = visivo::imagefit;
 namespace {
 
 constexpr int kColumns = 6;
+/// The value a cell was filled with, at full precision: the cell shows fewer digits
+/// so that six columns fit the Inspector.
+constexpr int kFullValueRole = Qt::UserRole;
+/// Is the value held fixed in the fit (a bool)? A tick in every cell would leave
+/// each column too narrow for its number, so the state is a menu entry on the cell.
+constexpr int kFixedRole = Qt::UserRole + 1;
 
 /// A number in a cell, in the C locale on both sides: a system-locale "0,5"
-/// would read back as 0.
+/// would read back as 0. Four significant digits: what six columns of the
+/// Inspector can show whole (the hidden digits stay in kFullValueRole; a value
+/// still too long, such as 1.235e-05, is elided in the middle and the results
+/// table has it whole).
 QString cellText(double v)
 {
-    return std::isfinite(v) ? QLocale::c().toString(v, 'g', 7) : QString();
+    return std::isfinite(v) ? QLocale::c().toString(v, 'g', 4) : QString();
 }
 
+/// What the user typed, or the full-precision value the cell was filled with
+/// while its text is still the one shown for it (an edit wins over the hidden digits).
 double cellValue(const QTableWidgetItem *item)
 {
     if (!item || item->text().trimmed().isEmpty())
         return imf::nan();
+    const QVariant full = item->data(kFullValueRole);
+    if (full.isValid() && item->text() == cellText(full.toDouble()))
+        return full.toDouble();
     bool ok = false;
     const double v = QLocale::c().toDouble(item->text().trimmed(), &ok);
     return ok && std::isfinite(v) ? v : imf::nan();
+}
+
+/// A cell that is held fixed reads differently from the others: italic, on a tint.
+void showFixed(QTableWidgetItem *item, bool fixed)
+{
+    item->setData(kFixedRole, fixed);
+    QFont f = item->font();
+    f.setItalic(fixed);
+    item->setFont(f);
+    QColor tint = QApplication::palette().color(QPalette::Highlight);
+    tint.setAlpha(70);
+    item->setBackground(fixed ? QBrush(tint) : QBrush());
+    item->setToolTip(fixed ? u"Held fixed in the fit (right-click to release)"_s : QString());
 }
 
 /// value ± error, with the error to two significant figures and the value to
@@ -110,18 +140,48 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
     layout->addLayout(form);
 
     m_table = new QTableWidget(0, kColumns, this);
-    // Two-line headers: the Inspector is about 264 px wide, which leaves each of the six
-    // columns too little for "Major (\")" on one line.
+    // The Inspector is about 264 px wide: six equal columns of ~40 px. Two-line headers,
+    // no row-number column, and the theme's table padding (made for wide tables) cut to a
+    // pixel, or neither "Major" nor a five-digit number fits.
     m_table->setHorizontalHeaderLabels({ u"x\n(px)"_s, u"y\n(px)"_s, u"Peak"_s, u"Major\n(\")"_s,
                                          u"Minor\n(\")"_s, u"PA\n(°)"_s });
+    m_table->setStyleSheet(
+            u"QTableView { font-size: 11px; }"
+            u"QTableView::item { padding: 0px 1px; }"
+            u"QHeaderView::section { padding: 2px 1px; font-size: 10px; letter-spacing: 0; }"_s);
+    m_table->verticalHeader()->hide();
+    m_table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_table->horizontalHeader()->setTextElideMode(Qt::ElideNone);
-    m_table->setTextElideMode(Qt::ElideNone);
+    m_table->setTextElideMode(Qt::ElideMiddle);
+    m_table->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(m_table, &QTableWidget::customContextMenuRequested, this,
+                     [this](const QPoint &pos) {
+        QTableWidgetItem *under = m_table->itemAt(pos);
+        if (!under)
+            return;
+        // The cell under the pointer, or every selected cell when it is one of them.
+        QList<QTableWidgetItem *> cells = m_table->selectedItems();
+        if (!cells.contains(under))
+            cells = { under };
+        bool allFixed = true;
+        for (const QTableWidgetItem *c : std::as_const(cells))
+            allFixed = allFixed && c->data(kFixedRole).toBool();
+        QMenu menu(m_table);
+        QAction *hold = menu.addAction(u"Hold fixed in the fit"_s);
+        hold->setCheckable(true);
+        hold->setChecked(allFixed);
+        if (menu.exec(m_table->viewport()->mapToGlobal(pos)) != hold)
+            return;
+        for (QTableWidgetItem *c : std::as_const(cells))
+            showFixed(c, !allFixed);
+    });
     m_table->verticalHeader()->setDefaultSectionSize(22);
     m_table->setMinimumHeight(110);
     m_table->setToolTip(u"The components to start from. Leave a cell empty to let the fit choose "
-                        u"it (the peak from the pixel, the sizes from the beam). Tick a cell to "
-                        u"hold that value fixed. After a fit the table holds its result, so "
+                        u"it (the peak from the pixel, the sizes from the beam). Right-click a "
+                        u"cell to hold that value fixed (shown in italics). After a fit the "
+                        u"table holds its result, so "
                         u"Fit again refits from it."_s);
     layout->addWidget(m_table);
 
@@ -202,10 +262,11 @@ void ImageFitSettings::appendRow(const imf::Guess &g)
     const double values[kColumns] = { g.x, g.y, g.peak, g.majorArcsec, g.minorArcsec, g.paDeg };
     for (int c = 0; c < kColumns; ++c) {
         auto *item = new QTableWidgetItem(cellText(values[c]));
-        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable
-                       | Qt::ItemIsUserCheckable);
-        item->setCheckState(g.fixed[static_cast<std::size_t>(c)] ? Qt::Checked : Qt::Unchecked);
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable);
+        if (std::isfinite(values[c]))
+            item->setData(kFullValueRole, values[c]);
         m_table->setItem(row, c, item);
+        showFixed(item, g.fixed[static_cast<std::size_t>(c)]);
     }
     m_filling = false;
 }
@@ -225,7 +286,7 @@ QList<imf::Guess> ImageFitSettings::guesses() const
         g.paDeg = cellValue(m_table->item(r, 5));
         for (int c = 0; c < kColumns; ++c) {
             const auto *item = m_table->item(r, c);
-            g.fixed[static_cast<std::size_t>(c)] = item && item->checkState() == Qt::Checked;
+            g.fixed[static_cast<std::size_t>(c)] = item && item->data(kFixedRole).toBool();
         }
         out.append(g);
     }

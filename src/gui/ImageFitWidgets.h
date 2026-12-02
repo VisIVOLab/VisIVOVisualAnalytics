@@ -7,7 +7,7 @@
 //   * ImageFitSettings: the tool's parameters, shown in Inspector > Parameters
 //     through the viewer's tool-settings stack (never a dock of its own): the
 //     components to start from (typed, or from the point regions drawn with the
-//     ordinary Point tool), which of their values are held fixed, the
+//     ordinary Point tool), which of their values are held fixed (right-click a cell), the
 //     background, how errors are measured;
 //   * ImageFitResultsWindow: the answer as a table (value and error of every
 //     quantity per component), with the CSV export.

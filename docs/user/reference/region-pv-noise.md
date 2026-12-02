@@ -495,8 +495,10 @@ only the region, so it works with *Remote* and on very large images.
    - The component table: type or fill in the starting values (x and y in
      pixels, peak, major and minor FWHM in arcsec, position angle in degrees
      East of North). An empty cell is chosen by the fit: the peak from the pixel
-     under x, y, the sizes and angle from the beam. Tick a cell to hold that
-     value fixed. *From points* adds a component at every Point region on the
+     under x, y, the sizes and angle from the beam. Right-click a cell and
+     choose *Hold fixed in the fit* to hold that value fixed (the cell turns
+     italic). The cells show four significant digits; the full value is kept
+     until you edit the cell, and the results table has every digit. *From points* adds a component at every Point region on the
      image: draw them with *Tools ▸ Regions ▸ Point*, one on each source.
    - *Background*: none, a constant, or a plane (a constant and a slope in x and y).
    - *Errors from*: *Image noise* refits the fitted model injected into
