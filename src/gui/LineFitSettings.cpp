@@ -16,6 +16,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QPushButton>
+#include <QEvent>
 #include <QResizeEvent>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -194,6 +195,7 @@ LineFitSettings::LineFitSettings(QWidget *parent) : QWidget(parent)
     // The theme pads a cell 8 px each side: 32 of the 256 px this table has.
     m_table->setStyleSheet(u"QTableView::item { padding: 3px 4px; }"_s);
     m_table->setVisible(false);
+    m_table->viewport()->installEventFilter(this);
     layout->addWidget(m_table);
 
     QObject::connect(m_count, qOverload<int>(&QSpinBox::valueChanged), this,
@@ -436,13 +438,50 @@ void LineFitSettings::setResult(const lf::MultiFitResult &r)
 
 void LineFitSettings::fitTableHeight()
 {
-    // The table never scrolls: the Inspector does. Rows are as tall as their
-    // wrapped text needs, and the table as its rows.
-    m_table->resizeRowsToContents();
+    // The table never scrolls: the Inspector does. Each row is as tall as its
+    // text wrapped to the width its column has, and the table as its rows. The
+    // widths are worked out here (the value column is what the viewport has left
+    // after the first column) and not asked of QTableView::resizeRowsToContents:
+    // the header's section sizes lag behind the viewport when the table has just
+    // been shown or resized, and a value measured at the old, wider size kept one
+    // line and read "1.5553e+06 ± ..." in the narrower column.
+    const int viewportWidth = m_table->viewport()->width();
+    const int firstWidth = m_table->columnWidth(0);
+    m_fittedFor = QSize(viewportWidth, firstWidth);
+    constexpr int kPadX = 8;   // the item padding set above: 4 px each side
+    constexpr int kPadY = 6;   // and 3 px above and below
     int height = 2 * m_table->frameWidth();
-    for (int row = 0; row < m_table->rowCount(); ++row)
-        height += m_table->rowHeight(row);
-    m_table->setFixedHeight(height);
+    for (int row = 0; row < m_table->rowCount(); ++row) {
+        int rowHeight = m_table->fontMetrics().height() + kPadY;
+        for (int col = 0; col < m_table->columnCount(); ++col) {
+            const QTableWidgetItem *item = m_table->item(row, col);
+            if (!item || item->text().isEmpty())
+                continue;
+            const int room = m_table->columnSpan(row, col) > 1
+                    ? viewportWidth
+                    : (col == 0 ? firstWidth : viewportWidth - firstWidth);
+            const QFontMetrics fm(item->font());
+            rowHeight = std::max(rowHeight,
+                                 kPadY + fm.boundingRect(QRect(0, 0, std::max(1, room - kPadX), 100000),
+                                                         Qt::TextWordWrap, item->text())
+                                                 .height());
+        }
+        m_table->setRowHeight(row, rowHeight);
+        height += rowHeight;
+    }
+    if (m_table->height() != height)
+        m_table->setFixedHeight(height);
+}
+
+bool LineFitSettings::eventFilter(QObject *watched, QEvent *event)
+{
+    // The table takes its final width after the result is set (it is shown, then
+    // laid out): the rows are fitted again for the width it really has.
+    if (m_table && watched == m_table->viewport() && event->type() == QEvent::Resize
+        && m_table->isVisible() && m_table->rowCount() > 0
+        && m_fittedFor != QSize(m_table->viewport()->width(), m_table->columnWidth(0)))
+        fitTableHeight();
+    return QWidget::eventFilter(watched, event);
 }
 
 void LineFitSettings::resizeEvent(QResizeEvent *event)

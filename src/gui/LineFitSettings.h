@@ -66,6 +66,7 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     struct Row
@@ -101,6 +102,8 @@ private:
     bool m_busy{ false };
     bool m_hasFit{ false };
     int m_picking{ -1 };
+    /// The viewport width and first column width the rows were last fitted for.
+    QSize m_fittedFor{ -1, -1 };
 };
 
 #endif   // LINEFITSETTINGS_H

@@ -168,6 +168,36 @@ QStringList clipped(QWidget *block)
             if (sum > table->viewport()->width())
                 add(w, QStringLiteral("columns %1 px, viewport %2 px")
                                .arg(sum).arg(table->viewport()->width()));
+            // A cell's text wraps to its column: the row must be as tall as the wrapped
+            // text. A row sized before the column had its final width kept one line,
+            // and "1.5553e+06 ± 1e+04" read "1.5553e+06 ± ..." (the last visible line
+            // is elided when the text does not fit its row).
+            if (const auto *items = qobject_cast<const QTableWidget *>(table)) {
+                for (int row = 0; row < items->rowCount(); ++row) {
+                    for (int col = 0; col < items->columnCount(); ++col) {
+                        const QTableWidgetItem *item = items->item(row, col);
+                        if (!item || item->text().isEmpty())
+                            continue;
+                        const int span = items->columnSpan(row, col);
+                        int room = 0;
+                        for (int c = col; c < col + span; ++c)
+                            room += items->columnWidth(c);
+                        // The theme's item padding (4 px each side, 3 px above and below).
+                        const QFontMetrics fm(item->font());
+                        // Text that fits on one line needs one line (a column sized to
+                        // its content is exactly that wide).
+                        const int lines = fm.horizontalAdvance(item->text()) <= room - 8
+                                ? fm.height()
+                                : fm.boundingRect(QRect(0, 0, room - 8, 100000), Qt::TextWordWrap,
+                                                  item->text()).height();
+                        if (lines + 6 > items->rowHeight(row))
+                            add(w, QStringLiteral("row %1 \"%2\" is %3 px tall, its text needs %4 px "
+                                                  "in a %5 px column")
+                                           .arg(row).arg(item->text()).arg(items->rowHeight(row))
+                                           .arg(lines + 6).arg(room));
+                    }
+                }
+            }
             if (table->horizontalScrollBar()->isVisible())
                 add(w, QStringLiteral("horizontal scroll bar"));
             if (table->verticalScrollBar()->isVisible())
@@ -192,6 +222,14 @@ lf::MultiFitResult longResult(int count)
         c.type = i % 2 ? QStringLiteral("lorentzian") : QStringLiteral("gaussian");
         c.center = 1.5066e6 + 5.0e4 * i;
         c.centerErr = 1.2e3;
+        if (i == 0) {   // the long one seen in the app: "1.5553e+06 ± 1e+04"
+            c.center = 1.5553e6;
+            c.centerErr = 1.0e4;
+        }
+        if (i == 1) {   // longer still, both with their full digits
+            c.center = 1.55534567e6;
+            c.centerErr = 1.23456e4;
+        }
         c.fwhm = 8.1234e4;
         c.fwhmErr = 2.5e3;
         c.peak = 0.0071234;
