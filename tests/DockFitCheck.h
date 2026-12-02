@@ -6,6 +6,7 @@
 // message naming the offending widget.
 
 #include "theme/DockRowLayout.h"
+#include "theme/DockWidgets.h"
 #include "theme/SegmentedToggle.h"
 
 #include <QAbstractButton>
@@ -173,7 +174,22 @@ inline void checkOneValueColumn(QWidget *content)
                 || (qobject_cast<QLineEdit *>(value) && qobject_cast<QLineEdit *>(value)->isReadOnly());
         if (text)
             continue;
+        // A value that does not fit beside its label goes under it, and only such a
+        // value does: a row that stacked without need would leave the column, one
+        // that should have and did not would be cut.
+        QWidget *row = key->parentWidget();
+        const bool stacked = row->property("dockStacked").toBool();
+        const bool needed = visivo::dock::dropsUnderLabel(row->width(),
+                                                          visivo::dock::valueMinWidth(value));
+        QVERIFY2(stacked == needed,
+                 qPrintable(u"row \"%1\": stacked=%2 but its value %3 beside the label"_s
+                                    .arg(key->property("visivoFullText").toString())
+                                    .arg(stacked).arg(needed ? u"does not fit"_s : u"fits"_s)));
         const int x = value->mapTo(content, QPoint(0, 0)).x();
+        if (stacked) {
+            QCOMPARE(x, key->mapTo(content, QPoint(0, 0)).x());   // under the label, full width
+            continue;
+        }
         if (valueX < 0)
             valueX = x;
         QVERIFY2(x == valueX,

@@ -35,6 +35,18 @@ void TestDockRowLayout::aNarrowRowTakesTheRoomFromTheLabelNotTheValue()
     QCOMPARE(tiny.label, dock::kMinLabelColumn);
 }
 
+void TestDockRowLayout::aValueTooWideForItsColumnGoesUnderTheLabel()
+{
+    const int row = 252;
+    const int column = row - dock::kColumnGap - dock::kLabelColumn;
+    QVERIFY(!dock::dropsUnderLabel(row, column));       // exactly fits: stays beside
+    QVERIFY(dock::dropsUnderLabel(row, column + 1));    // one px more: goes under
+    QVERIFY(!dock::dropsUnderLabel(row, 0));            // a text value needs nothing
+    QVERIFY(!dock::dropsUnderLabel(0, 500));            // not sized yet: no decision
+    // Widening the row brings it back beside the label.
+    QVERIFY(!dock::dropsUnderLabel(row + 20, column + 1));
+}
+
 void TestDockRowLayout::columnsNeverExceedTheRow()
 {
     for (int w = 0; w < 700; w += 7) {

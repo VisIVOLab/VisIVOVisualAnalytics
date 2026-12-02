@@ -109,10 +109,19 @@ QWidget *makeValuePair(QWidget *first, QWidget *second, QWidget *parent = nullpt
 /// its whole text and the action its width.
 QWidget *makeCheckRow(QWidget *check, QWidget *action = nullptr, QWidget *parent = nullptr);
 
+/// The narrowest a value widget can be laid out in a row: its layout's minimum
+/// for a composite, else what a layout would take (its explicit minimum width, or
+/// its minimum size hint). A text value, which elides, needs none.
+int valueMinWidth(const QWidget *value);
+
 /// One row: the key in the label column, the value in the value column. Every
 /// row has the same label column, so the values of a section line up. A label or
 /// a read-only line edit is shown right-aligned at the column's edge; an
 /// editable control (combo box, field, composite) fills the column.
+/// A value whose own minimum does not fit beside the label (dropsUnderLabel) goes
+/// under it, full width, and comes back beside it when the row is widened; the
+/// row then carries the property "dockStacked". One rule for every row of both
+/// docks, so no value is cut or pushes the dock wider.
 /// @p value is re-parented to the row; the row is returned unparented.
 QWidget *makeKeyValueRow(const QString &key, QWidget *value, QWidget *parent = nullptr);
 

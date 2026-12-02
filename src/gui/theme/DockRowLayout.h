@@ -45,6 +45,17 @@ inline RowColumns rowColumns(int rowWidth)
     return c;
 }
 
+/// Whether a row's value goes under its label instead of beside it: when the
+/// value's own minimum is wider than the room beside a label column of
+/// kLabelColumn in a row @p rowWidth px wide. Decided by the metrics the row is
+/// really drawn with, so a platform whose font is wider simply stacks one row
+/// more; a row whose value fits is never stacked, which keeps the values of the
+/// others in one column.
+inline bool dropsUnderLabel(int rowWidth, int valueMinWidth)
+{
+    return rowWidth > 0 && valueMinWidth > rowWidth - kColumnGap - kLabelColumn;
+}
+
 inline constexpr int kMaxValueWidth = 190;  ///< the widest a value shown as a line edit gets
 
 /// The width of a read-only value field: what its text needs, never more than
