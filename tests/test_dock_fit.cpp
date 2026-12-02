@@ -278,6 +278,7 @@ private:
 private slots:
     void initTestCase()
     {
+        QVERIFY(VisivoTheme::loadBundledFonts());
         qApp->setStyleSheet(VisivoTheme::darkStyleSheet() + VisivoTheme::dockFieldStyleSheet());
     }
 
