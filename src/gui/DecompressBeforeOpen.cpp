@@ -78,7 +78,11 @@ DecompressBeforeOpenResult decompressBeforeOpen(QWidget *parent, const BackendCl
 
     auto control = std::make_shared<BackendTaskControl>();
     QPointer<QProgressDialog> sheet = showTaskProgressSheet(
-            parent, u"Decompressing %1"_s.arg(QFileInfo(path).fileName()), control, requestedAt);
+            parent,
+            (BackendClient::isDatasetDirectory(path) ? u"Converting %1 to FITS"_s
+                                                     : u"Decompressing %1"_s)
+                    .arg(QFileInfo(path).fileName()),
+            control, requestedAt);
     // The sheet is not modal (showTaskProgressSheet), so Quit stays reachable
     // on macOS: quitting ends the wait below, and the task is stopped as
     // Cancel stops it.
