@@ -2,19 +2,26 @@
 
 #include "DockRowLayout.h"
 #include "ElideOnResize.h"
+#include "SegmentedToggle.h"
 #include "VisivoTheme.h"
 
 #include <QAbstractButton>
+#include <QAbstractSlider>
 #include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QEvent>
 #include <QFontMetrics>
+#include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QSizePolicy>
+#include <QStyle>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -89,6 +96,111 @@ private:
 };
 
 }   // namespace
+
+void fitPageToViewportWidth(QScrollArea *scroll, QWidget *page)
+{
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // Ignored: QScrollArea then takes no minimum width from the page.
+    page->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+}
+
+QScrollArea *makeDockColumn(QWidget *parent, QVBoxLayout **contentLayout)
+{
+    auto *scroll = new QScrollArea(parent);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    auto *page = new QWidget(scroll);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addStretch(1);
+    fitPageToViewportWidth(scroll, page);
+    scroll->setWidget(page);
+    if (contentLayout)
+        *contentLayout = layout;
+    return scroll;
+}
+
+void fitControlsToColumn(QWidget *w)
+{
+    if (!w)
+        return;
+    // Let the controls fit the column, which is a fixed 272 px.
+    //
+    // What overflows is not the layout, it is the MINIMUM width of individual
+    // fields: a QComboBox asks for its longest entry ("MIP (Max Intensity)",
+    // "Supergalactic (SGL, SGB)"), and a QDoubleSpinBox with 12 decimals asks
+    // for "0.383494066596" plus its buttons. Add a label and the card's margins
+    // and the page cannot be drawn in the column however the layout is written,
+    // so its right-hand edge was clipped. Each of these is allowed to shrink and
+    // elide instead; the full value stays readable by clicking into the field,
+    // and a combo's entries are all in its popup.
+    // EXPANDING with a small minimum, not Ignored: a field has to be able to
+    // shrink to fit the column, and then take every pixel the column leaves it.
+    // Ignored does the first and not the second — the fields collapsed to their
+    // minimum and the entries read "Ellipsoic", "Comput", "Planck1" with most
+    // of the column empty beside them.
+    const auto relax = [](QWidget *widget, int minimumWidth) {
+        // A width the caller FIXED is a decision, not an accident: minimum ==
+        // maximum is what setFixedWidth() leaves behind, and overwriting it
+        // would silently undo it.
+        if (widget->minimumWidth() == widget->maximumWidth())
+            return;
+        widget->setMinimumWidth(minimumWidth);
+        widget->setSizePolicy(QSizePolicy::Expanding, widget->sizePolicy().verticalPolicy());
+    };
+    // The compact field both docks share (issue #684): the same height and the
+    // same padding in the left dock and in the Inspector. A height the caller
+    // FIXED already is left alone, like the width above; the padding and font
+    // come from the theme's dockField rule.
+    const auto compact = [](QWidget *widget) {
+        if (widget->minimumHeight() != widget->maximumHeight())
+            widget->setFixedHeight(visivo::dock::kFieldHeight);
+        if (!widget->property("dockField").toBool()) {
+            widget->setProperty("dockField", true);
+            // Already polished (a re-hosted widget): the rule has to be applied.
+            if (widget->testAttribute(Qt::WA_WState_Polished)) {
+                widget->style()->unpolish(widget);
+                widget->style()->polish(widget);
+            }
+        }
+    };
+    for (QComboBox *combo : w->findChildren<QComboBox *>()) {
+        compact(combo);
+        // The minimum is what the combo may shrink TO, not what it will show:
+        // four characters plus the arrow, so a long entry no longer sets the
+        // width of the whole page. A combo whose short choices must always be
+        // read in full says so with the "visivoKeepContentsLength" property and
+        // keeps the length it asked for.
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        if (!combo->property("visivoKeepContentsLength").toBool())
+            combo->setMinimumContentsLength(4);
+        relax(combo, 70);
+    }
+    for (QAbstractSpinBox *spin : w->findChildren<QAbstractSpinBox *>()) {
+        compact(spin);
+        relax(spin, 70);
+    }
+    for (QLineEdit *edit : w->findChildren<QLineEdit *>()) {
+        // Not the editor INSIDE a spin box or an editable combo: that one is
+        // sized by its owner, which has already been given a minimum here, and
+        // forcing the same 70 px on the inner editor leaves no room for the
+        // frame and the buttons around it.
+        if (qobject_cast<QAbstractSpinBox *>(edit->parentWidget())
+            || qobject_cast<QComboBox *>(edit->parentWidget()))
+            continue;
+        // A read-only line edit made to read as a value keeps its own size.
+        if (!edit->isReadOnly())
+            compact(edit);
+        relax(edit, 70);
+    }
+    // And let the forms GIVE them that width. QFormLayout's default on macOS is
+    // FieldsStayAtSizeHint: the field column stays at the size hint whatever
+    // room there is, so relaxing the minimum alone left the controls at their
+    // minimum — a 100 px combo reading "Comput" beside 150 px of empty column.
+    for (QFormLayout *form : w->findChildren<QFormLayout *>())
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+}
 
 CollapsibleSection::CollapsibleSection(const QString &title, bool expanded, bool divider,
                                        QWidget *parent)
@@ -186,6 +298,97 @@ QString flatValueCss()
             .arg(QLatin1StringView(VisivoTheme::kOnSurface()));
 }
 
+void styleColourMapCombo(QComboBox *combo)
+{
+    if (!combo)
+        return;
+    combo->setIconSize(QSize(kColourMapIconWidth, 12));
+    combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    // Long enough for "CoolWarm"; fitControlsToColumn() would shrink it to four.
+    combo->setMinimumContentsLength(kColourMapNameChars);
+    combo->setProperty("visivoKeepContentsLength", true);
+    combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    combo->setFixedHeight(kFieldHeight);
+}
+
+void styleLinkButton(QAbstractButton *button)
+{
+    if (!button)
+        return;
+    button->setCursor(Qt::PointingHandCursor);
+    button->setStyleSheet(
+            QStringLiteral("QAbstractButton{background:transparent;border:none;color:%1;"
+                           "font-size:11px;font-weight:600;padding:0 2px;}")
+                    .arg(QLatin1StringView(VisivoTheme::kPrimary())));
+    if (auto *tool = qobject_cast<QToolButton *>(button))
+        tool->setToolButtonStyle(Qt::ToolButtonTextOnly);
+}
+
+QWidget *makeValueWithAction(QWidget *field, QWidget *action, QWidget *parent)
+{
+    auto *box = new QWidget(parent);
+    // The row gives this the value column; it may be narrower than its parts'
+    // natural width and then the field is what gives.
+    box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    box->setProperty("inspectorFillRow", true);
+    auto *h = new QHBoxLayout(box);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(kActionGap);
+    if (field)
+        h->addWidget(field, 1);
+    if (action)
+        h->addWidget(action, 0, Qt::AlignVCenter);
+    return box;
+}
+
+QWidget *makeValueGroup(std::initializer_list<QWidget *> parts, QWidget *parent)
+{
+    auto *box = new QWidget(parent);
+    box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    box->setProperty("inspectorFillRow", true);
+    auto *h = new QHBoxLayout(box);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(kActionGap);
+    h->addStretch(1);
+    for (QWidget *w : parts)
+        if (w)
+            h->addWidget(w, 0, Qt::AlignVCenter);
+    return box;
+}
+
+QWidget *makeValuePair(QWidget *first, QWidget *second, QWidget *parent)
+{
+    auto *box = new QWidget(parent);
+    box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    box->setProperty("inspectorFillRow", true);
+    auto *h = new QHBoxLayout(box);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(kActionGap);
+    for (QWidget *w : { first, second }) {
+        if (!w)
+            continue;
+        // The two share the column equally whatever their own size hints are.
+        w->setMinimumWidth(0);
+        w->setSizePolicy(QSizePolicy::Ignored, w->sizePolicy().verticalPolicy());
+        h->addWidget(w, 1);
+    }
+    return box;
+}
+
+QWidget *makeCheckRow(QWidget *check, QWidget *action, QWidget *parent)
+{
+    auto *row = new QWidget(parent);
+    auto *h = new QHBoxLayout(row);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(kColumnGap);
+    if (check)
+        h->addWidget(check, 1);
+    if (action)
+        h->addWidget(action, 0, Qt::AlignVCenter);
+    row->setMinimumHeight(rowHeight(true));
+    return row;
+}
+
 QWidget *makeKeyValueRow(const QString &key, QWidget *value, QWidget *parent)
 {
     auto *row = new QWidget(parent);
@@ -214,6 +417,10 @@ QWidget *makeKeyValueRow(const QString &key, QWidget *value, QWidget *parent)
                 l->removeWidget(value);
     }
 
+    // A segmented toggle in the value column takes less padding to fit it.
+    if (auto *segmented = qobject_cast<SegmentedToggle *>(value))
+        segmented->setCompact(true);
+
     // What kind of value this is decides its height and how it sits.
     bool editable = true;
     if (auto *label = qobject_cast<QLabel *>(value)) {
@@ -238,7 +445,9 @@ QWidget *makeKeyValueRow(const QString &key, QWidget *value, QWidget *parent)
         h->addWidget(edit, 1, Qt::AlignRight | Qt::AlignVCenter);
     } else if (value) {
         const bool fills = qobject_cast<QComboBox *>(value) || qobject_cast<QAbstractSpinBox *>(value)
-                || qobject_cast<QLineEdit *>(value) || value->property("inspectorFillRow").toBool();
+                || qobject_cast<QLineEdit *>(value) || qobject_cast<SegmentedToggle *>(value)
+                || qobject_cast<QAbstractSlider *>(value)
+                || value->property("inspectorFillRow").toBool();
         if (fills)
             h->addWidget(value, 1);
         else
@@ -247,6 +456,9 @@ QWidget *makeKeyValueRow(const QString &key, QWidget *value, QWidget *parent)
         editable = true;
     }
     row->setMinimumHeight(rowHeight(editable));
+    // The same fitting a whole page gets: a field shrinks to the value column
+    // and takes all of it, so no row is wider than its dock.
+    fitControlsToColumn(row);
     return row;
 }
 

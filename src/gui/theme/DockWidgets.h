@@ -10,9 +10,14 @@
 #include <QString>
 #include <QWidget>
 
+#include <initializer_list>
+
+class QAbstractButton;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QScrollArea;
 class QVBoxLayout;
 
 namespace visivo::dock {
@@ -57,6 +62,52 @@ void styleValueLabel(QLabel *label, const QString &value);
 /// The CSS of a read-only line edit that is made to read as a value (the cube's
 /// statistics): no frame, no padding, so it ends at the same edge as a label.
 QString flatValueCss();
+
+/// A dock never scrolls sideways: a control that does not fit would sit beyond
+/// the right edge where nobody can reach it. The scroll area gives @p page the
+/// viewport's width whatever the page's own minimum, and the controls inside
+/// shrink to it (see fitControlsToColumn). Call it once the page is made,
+/// before it is set on the scroll area. The left dock's column and the
+/// Inspector's three pages are hosted this way.
+void fitPageToViewportWidth(QScrollArea *scroll, QWidget *page);
+
+/// The scrolling column the left dock hosts its pages in: a frameless scroll
+/// area over a page with a QVBoxLayout (returned in @p contentLayout, a trailing
+/// stretch already in it, so a section goes in before the last item), fitted to
+/// the viewport as fitPageToViewportWidth() says.
+QScrollArea *makeDockColumn(QWidget *parent, QVBoxLayout **contentLayout);
+
+/// Lets the combo boxes, spin boxes, line edits and forms inside @p w shrink to
+/// a dock column and gives them the compact field both docks share (height,
+/// padding, font). makeKeyValueRow() applies it to every row it builds, and
+/// WorkspaceChrome::fitControlsToColumn() is this function.
+void fitControlsToColumn(QWidget *w);
+
+/// A colour-map combo that shows its names whole (the longest of the curated
+/// maps, an icon and the arrow) instead of the four characters a dock field is
+/// shrunk to. One function for the cube, the image and the particle windows.
+void styleColourMapCombo(QComboBox *combo);
+
+/// The style of a small action that sits beside a field ("Edit", "Levels...",
+/// "Cube range"): text only, the brand colour, 11 px.
+void styleLinkButton(QAbstractButton *button);
+
+/// A field with a small action to its right (a colour map and its Edit): the
+/// field takes the room, the action its own width. The result is a value for
+/// makeKeyValueRow(), which owns both widgets.
+QWidget *makeValueWithAction(QWidget *field, QWidget *action, QWidget *parent = nullptr);
+
+/// Controls of their own width, packed at the right edge of the value column
+/// (a "Levels..." link and a colour swatch). For makeKeyValueRow().
+QWidget *makeValueGroup(std::initializer_list<QWidget *> parts, QWidget *parent = nullptr);
+
+/// Two fields of the same width side by side (the Clip minimum and maximum).
+QWidget *makeValuePair(QWidget *first, QWidget *second, QWidget *parent = nullptr);
+
+/// A row that is not label/value: a check box with an optional action to its
+/// right. It has the row height of the rest of the dock; the check box keeps
+/// its whole text and the action its width.
+QWidget *makeCheckRow(QWidget *check, QWidget *action = nullptr, QWidget *parent = nullptr);
 
 /// One row: the key in the label column, the value in the value column. Every
 /// row has the same label column, so the values of a section line up. A label or

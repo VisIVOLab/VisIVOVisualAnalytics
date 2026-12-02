@@ -543,6 +543,30 @@ if (TARGET Qt6::Widgets)
         add_test(NAME VisIVOPaneToolbar COMMAND VisIVOPaneToolbarTest)
         set_tests_properties(VisIVOPaneToolbar PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+        # The docks' fit (issue #684): the left dock's states and the image
+        # Inspector, built from the shared dock builders, must fit their column,
+        # elide nothing and share one value column.
+        add_executable(VisIVODockFitTest
+            test_dock_fit.cpp
+            ${VISIVO_ROOT}/src/gui/PhysicalUnitsControl.cpp
+            ${VISIVO_ROOT}/src/gui/theme/DockWidgets.cpp
+            ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVODockFitTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVODockFitTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+            ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        target_link_libraries(VisIVODockFitTest PRIVATE
+            visivo_test_support Qt::Widgets Qt::Svg Qt::Concurrent Qt::Test)
+        add_test(NAME VisIVODockFit COMMAND VisIVODockFitTest)
+        set_tests_properties(VisIVODockFit PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
     endif()
 endif()
 

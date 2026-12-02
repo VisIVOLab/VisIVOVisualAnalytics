@@ -24,7 +24,8 @@ void TestDockRowLayout::theLabelColumnIsTheSameWidthInEveryRow()
 
 void TestDockRowLayout::aNarrowRowTakesTheRoomFromTheLabelNotTheValue()
 {
-    const int narrow = dock::kLabelColumn / 2 + dock::kColumnGap + dock::kMinValueColumn + 40;
+    // A row 10 px short of both columns: the label gives, down to its minimum.
+    const int narrow = dock::kLabelColumn + dock::kColumnGap + dock::kMinValueColumn - 10;
     const auto c = dock::rowColumns(narrow);
     QVERIFY(c.label < dock::kLabelColumn);
     QVERIFY(c.label >= dock::kMinLabelColumn);
