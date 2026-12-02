@@ -59,6 +59,7 @@ private slots:
     void aRowRemovedFirstStillLetsTheDeletedPathHandBackTheOthers();
     void editedPathIsReadAgainOnlyWhileItsPlotIsOpen();
     void takenRowsLeaveThePlotOpen();
+    void aLivePathKeepsItsRowsWhenItsPlotWindowWasClosed();
     void removedRowClosesItsPlot();
     void anOlderRowLeavesTheNewerPlotAlone();
     void aNewPlotReplacesTheOldOne();
@@ -172,6 +173,19 @@ void TestPathPlotBook::takenRowsLeaveThePlotOpen()
     QVERIFY(book.hasPlot(3));
     book.keptAs(3, keepRow(u"pathprofile2"_s));
     QCOMPARE(book.closeExcept({}), QStringList{ u"pathprofile2"_s });
+}
+
+void TestPathPlotBook::aLivePathKeepsItsRowsWhenItsPlotWindowWasClosed()
+{
+    PathPlotBook<QWidget> book;
+    QPointer<QWidget> plot = makePlot();
+    book.adopt(3, plot);
+    book.keptAs(3, keepRow(u"pathprofile1"_s));
+    plot->close();   // the user closed the window; the path is still in the list
+    settle();
+    QVERIFY(book.closeExcept({ 3 }).isEmpty());
+    // Only when the path itself goes do its rows go.
+    QCOMPARE(book.closeExcept({}), QStringList{ u"pathprofile1"_s });
 }
 
 void TestPathPlotBook::removedRowClosesItsPlot()

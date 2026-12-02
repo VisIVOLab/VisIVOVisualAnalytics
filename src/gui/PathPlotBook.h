@@ -67,7 +67,8 @@ public:
     {
         QStringList gone;
         for (auto it = m_plots.begin(); it != m_plots.end();) {
-            if (it.value() && liveRegionIds.count(it.key()) != 0) {
+            // A live path keeps its entry (and rows) even when the user closed its plot window.
+            if (liveRegionIds.count(it.key()) != 0) {
                 ++it;
                 continue;
             }
