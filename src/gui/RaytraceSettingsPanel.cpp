@@ -153,10 +153,14 @@ RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, 
     m_slab->setToolTip(u"Only what lies within this thickness of the focal plane, in the "
                        u"data's units (the Millennium images: a 15 Mpc/h slab)"_s);
     mapf->addRow(u"Slab"_s, m_slab);
-    // The SPH kernel of a map sized by smoothing lengths (#709); syncRows() words its tooltip.
+    // The SPH kernel of a map sized by smoothing lengths (#709); syncRows() shows it only then.
     m_kernel = new QComboBox;
     for (const visivo::smooth::SphKernel &k : visivo::smooth::kSphKernels)
         m_kernel->addItem(QString::fromLatin1(k.label), QString::fromLatin1(k.id));
+    m_kernel->setToolTip(u"The kernel each particle is drawn with, integrated along the line of "
+                         u"sight: the cubic spline (M4), Wendland C4 or C6, of support the "
+                         u"smoothing length. The same kernels as Smoothed Slice/Cube. Shown when "
+                         u"the particles are sized by a smoothing-length column (HSML)."_s);
     mapf->addRow(u"Kernel"_s, m_kernel);
     m_decades = spin(0.0, 12.0, 0.5, 0.0);
     m_decades->setSpecialValueText(u"Automatic"_s);
@@ -338,17 +342,9 @@ void RaytraceSettingsPanel::syncRows()
     const QString by = m_colourBy->currentData().toString();
     m_map->setEnabled(by != u"colour"_s);
     m_mapLog->setEnabled(by == u"velocity_dispersion"_s);
-    // The kernel only matters when each particle's size is its smoothing length: shown with the
-    // finer settings, or whenever it applies, and greyed with the reason otherwise.
-    const bool sph = sphMap();
-    setRowVisible(m_kernel, more || sph);
-    m_kernel->setEnabled(sph);
-    m_kernel->setToolTip(
-            sph ? u"The kernel each particle is drawn with, integrated along the line of sight: "
-                  u"the cubic spline (M4), Wendland C4 or C6, of support the smoothing length. "
-                  u"The same kernels as Smoothed Slice/Cube."_s
-                : u"Applies when the particles are sized by a smoothing-length column (HSML): "
-                  u"choose it as the Size. Other sizes are drawn as Gaussians."_s);
+    // The kernel only matters when each particle's size is its smoothing length: the row is
+    // there only then, as the other rows that do not apply (a disabled combo looks enabled).
+    setRowVisible(m_kernel, sphMap());
     m_neighbours->setEnabled(m_size->currentData().toString().isEmpty());
     setRowVisible(m_periodic, m_periodicKnown && more);
     m_periodic->setEnabled(m_size->currentData().toString().isEmpty());

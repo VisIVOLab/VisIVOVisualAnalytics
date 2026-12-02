@@ -646,7 +646,7 @@ ionised value is used, as the column states).
 An SPH map depends on the kernel, the smoothing-length definition and the
 weight. The **Kernel** choice in a ray-traced pane's *Projected map* group
 (cubic spline M4, Wendland C4 or Wendland C6) applies when the particles are
-sized by `hsml`; it is grey otherwise. The saved view, the Object maps and
+sized by `hsml`, and is shown only then. The saved view, the Object maps and
 Save Maps use the kernel chosen, and the panes of a comparison share it. A map from another code that uses a different kernel, an
 emission-weighted temperature or an entropy computed from the projected
 temperature and density will differ for that reason; the FITS header states
