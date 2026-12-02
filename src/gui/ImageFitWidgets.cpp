@@ -21,12 +21,14 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStyle>
+#include <QStyleOptionFrame>
 #include <QStyleOptionViewItem>
-#include <QTimer>
 #include <QStringList>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QTextStream>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -175,13 +177,27 @@ public:
         if (qobject_cast<QLineEdit *>(editor) && full.isValid()) {
             const QString text = QLocale::c().toString(full.toDouble(), 'g', 12);
             const int room = editor->parentWidget() ? editor->parentWidget()->width() : r.width();
-            // The text, the editor's frame and padding, and the cursor.
-            const int want = option.fontMetrics.horizontalAdvance(text) + kEditorPadding;
+            // The text in the EDITOR's font (the theme sets a larger one than the
+            // cell's), plus its frame and padding as its own style states them.
+            editor->ensurePolished();
+            QStyleOptionFrame frame;
+            frame.initFrom(editor);
+            frame.lineWidth = editor->style()->pixelMetric(QStyle::PM_DefaultFrameWidth, &frame, editor);
+            const QFontMetrics fm = editor->fontMetrics();
+            const QSize box = editor->style()->sizeFromContents(
+                    QStyle::CT_LineEdit, &frame, QSize(fm.horizontalAdvance(text), fm.height()),
+                    editor);
+            const int want = std::max(box.width(), fm.horizontalAdvance(text) + kEditorPadding);
             r.setWidth(std::min(std::max(want, r.width()), std::max(room, r.width())));
             if (r.right() >= room)
                 r.moveRight(room - 1);
             if (r.left() < 0)
                 r.moveLeft(0);
+            // A table narrower than the number: at least show where it starts (the
+            // view selects all text once it has shown the editor, which scrolls to the end).
+            if (r.width() < want)
+                if (auto *edit = qobject_cast<QLineEdit *>(editor))
+                    QTimer::singleShot(0, edit, [edit] { edit->home(false); });
         }
         editor->setGeometry(r);
     }

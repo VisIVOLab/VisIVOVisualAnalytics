@@ -108,6 +108,7 @@ private slots:
     void resultsTableShowsItsHeadersAndFlagsAFitLimit();
     void smallAndLargeValuesShowFourDigitsWhole();
     void cellEditorShowsTheStartOfTheNumber();
+    void cellEditorShowsAFourDigitPeakWhole();
     void tableFitsWithWiderFontMetrics();
 };
 
@@ -322,6 +323,57 @@ void TestImageFitLayout::cellEditorShowsTheStartOfTheNumber()
         QVERIFY2(editor->geometry().right() <= table->viewport()->width(), qPrintable(what));
         QTest::keyClick(editor, Qt::Key_Escape);
         QApplication::processEvents();
+    }
+}
+
+void TestImageFitLayout::cellEditorShowsAFourDigitPeakWhole()
+{
+    // The Peak of 1134.19778539 opened as "34.19778539" in the app: the theme's
+    // editor (13 px, padding 6 10, a frame) is bigger than the table's cell font,
+    // and a width worked out from the cell font is too short for it. What the user
+    // sees is the text from the left edge of the editor, and all of it.
+    for (const bool wide : { false, true }) {
+        ImageFitSettings block;
+        imf::Guess g;
+        g.x = 129.4;
+        g.y = 163.8;
+        g.peak = 1134.19778539;
+        g.majorArcsec = 423.9;
+        g.minorArcsec = 342.8;
+        g.paDeg = 1.0;
+        block.setGuesses({ g });
+        const QString saved = qApp->styleSheet();
+        if (wide)   // wider glyphs, as the Linux CI renders them
+            qApp->setStyleSheet(saved
+                                + u"QLineEdit, QTableView { font-family: 'Courier New', Courier, monospace; }"_s);
+        block.resize(kInspectorWidth, 640);
+        block.show();
+        QApplication::processEvents();
+        auto *table = block.findChild<QTableWidget *>();
+        QVERIFY(table);
+        table->setCurrentCell(0, 2);
+        table->editItem(table->item(0, 2));
+        QApplication::processEvents();
+        QLineEdit *editor = nullptr;
+        for (auto *candidate : table->findChildren<QLineEdit *>())
+            if (candidate->isVisible())
+                editor = candidate;
+        QVERIFY(editor);
+        QCOMPARE(editor->text(), u"1134.19778539"_s);
+        const QString what = u"%1: editor %2 px wide, cursor at %3, first visible char %4"_s
+                                     .arg(wide ? u"wide font"_s : u"theme font"_s,
+                                          QString::number(editor->width()),
+                                          QString::number(editor->cursorPosition()),
+                                          QString::number(editor->cursorPositionAt(
+                                                  QPoint(editor->contentsRect().left() + 1,
+                                                         editor->height() / 2))));
+        // The text is scrolled to its start, or it all fits (then it is not scrolled).
+        QVERIFY2(editor->cursorPositionAt(QPoint(editor->contentsRect().left() + 1,
+                                                 editor->height() / 2)) == 0,
+                 qPrintable(what));
+        QTest::keyClick(editor, Qt::Key_Escape);
+        QApplication::processEvents();
+        qApp->setStyleSheet(saved);
     }
 }
 
