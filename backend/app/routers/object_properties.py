@@ -53,6 +53,35 @@ _BH_WHY = {
 }
 
 
+#: Named definitions of the simulation group's scripts (issue #707): the
+#: request fields each sets when the request leaves them out. "nearest_bh" is
+#: their post-processing tool (each subhalo's nearest black hole, kept within
+#: two half-mass radii, stellar mass SMST[4]); "central_aperture" their
+#: stand-alone analysis (uncontaminated groups, the most massive black hole
+#: within one half-mass radius, the stars of a central's own ID list within
+#: 36 comoving kpc/h).
+DEFINITIONS = {
+    "nearest_bh": {"membership": "catalogue", "bh_rule": "closest",
+                   "bh_search_half_mass_factor": 2.0},
+    # The same tool seen from the black holes (its Association = 1): each black
+    # hole takes its nearest subhalo and is kept within twice that one's RHMS.
+    "nearest_subhalo": {"membership": "catalogue", "bh_rule": "closest",
+                        "bh_search_half_mass_factor": 2.0, "bh_association": "bh_to_subhalo"},
+    "central_aperture": {"membership": "catalogue", "bh_rule": "most_massive",
+                         "bh_search_half_mass_factor": 1.0, "central_star_aperture": 36.0,
+                         "central_star_aperture_unit": "table", "uncontaminated_only": True},
+}
+
+
+def _resolve_definition(request: ObjectPropertiesRequest) -> ObjectPropertiesRequest:
+    """The request with its named definition's fields filled in where the
+    request did not state them (a field the request states always wins)."""
+    if request.definition is None:
+        return request
+    return request.model_copy(update={k: v for k, v in DEFINITIONS[request.definition].items()
+                                      if k not in request.model_fields_set})
+
+
 def _kind_of(entry) -> tuple[str, str]:
     """``("group" | "subhalo", the catalogue's own file)`` of an open SubFind
     or FoF catalogue table: the particle type of its path (0 groups, 1
@@ -94,10 +123,29 @@ def _plan(request, kind: str) -> dict:
     if mode != "catalogue" and not any(need.values()):
         raise ValueError("Give star_dataset_id, gas_dataset_id and/or bh_dataset_id: the "
                          f"{mode} definition adds up particles.")
-    rule = request.bh_rule or ("sum" if mode == "catalogue" else "most_massive")
-    if mode == "catalogue" and rule != "sum":
+    hybrid = request.bh_search_half_mass_factor is not None
+    central_ids = request.central_star_aperture is not None
+    if (hybrid or central_ids) and mode != "catalogue":
+        raise ValueError("bh_search_half_mass_factor and central_star_aperture complete the "
+                         "catalogue's own masses with the snapshot's particles: use membership "
+                         "'catalogue' (or a definition).")
+    if hybrid and not need["bh"]:
+        raise ValueError("bh_search_half_mass_factor searches the snapshot's black holes: give "
+                         "bh_dataset_id.")
+    if central_ids and not need["stars"]:
+        raise ValueError("central_star_aperture sums the snapshot's stars: give "
+                         "star_dataset_id.")
+    if central_ids and kind != "subhalo":
+        raise ValueError("central_star_aperture needs a subhalo catalogue.")
+    if request.bh_association == "bh_to_subhalo" and not (hybrid and kind == "subhalo"):
+        raise ValueError("bh_association 'bh_to_subhalo' takes each black hole to its nearest "
+                         "subhalo: it needs a subhalo catalogue, bh_dataset_id and "
+                         "bh_search_half_mass_factor.")
+    rule = request.bh_rule or ("sum" if mode == "catalogue" and not hybrid else "most_massive")
+    if mode == "catalogue" and rule != "sum" and not hybrid:
         raise ValueError(f"The catalogue holds the sum of an object's black holes only; the "
-                         f"rule {rule!r} needs membership 'members' or 'aperture'.")
+                         f"rule {rule!r} needs membership 'members' or 'aperture', or "
+                         "bh_search_half_mass_factor with the snapshot's black holes.")
     if mode == "catalogue" and request.centre != "catalogue":
         raise ValueError("The stellar centre is found from the snapshot's stars: use membership "
                          "'members' or 'aperture'.")
@@ -109,7 +157,8 @@ def _plan(request, kind: str) -> dict:
                          "a stars table (or a catalogue with the stellar mass).")
     if request.centrals_only and kind != "subhalo":
         raise ValueError("centrals_only needs a subhalo catalogue (a group is its own central).")
-    return {"mode": mode, "rule": rule, "need": need}
+    return {"mode": mode, "rule": rule, "need": need, "hybrid": hybrid,
+            "central_ids": central_ids}
 
 
 def _catalogue_totals(session, request, cat, comp, kind, sel) -> dict:
@@ -118,13 +167,17 @@ def _catalogue_totals(session, request, cat, comp, kind, sel) -> dict:
     names = set(comp.names)
     out, why, missing = {}, {}, []
 
-    def mass(column, label):
-        if column not in names:
-            missing.append(column)
-            return None
-        return _column(comp, column)[sel] * _declared(cat, column, "Msun", f"The {label}")
+    def mass(column, label, *alternatives):
+        for name in (column, *alternatives):
+            if name in names:
+                return _column(comp, name)[sel] * _declared(cat, name, "Msun", f"The {label}")
+        missing.append(column)
+        return None
 
-    star = mass(f"{prefix}masstype_4", "stellar mass")
+    # A Gadget-3 SubFind file (SMST of a subhalo, MSTR of a group) has the
+    # mass of each particle type as stellar_mass_0 .. 5; index 4 is the stars.
+    star = mass(f"{prefix}masstype_4", "stellar mass", "stellar_mass_4")
+    star_column = f"{prefix}masstype_4" if f"{prefix}masstype_4" in names else "stellar_mass_4"
     gas = mass(f"{prefix}masstype_0", "gas mass")
     bh = mass(f"{prefix}bhmass", "black-hole mass")
     sfr_col = f"{prefix}sfr"
@@ -135,7 +188,7 @@ def _catalogue_totals(session, request, cat, comp, kind, sel) -> dict:
         missing.append(sfr_col)
     if star is not None:
         out["stellar_mass_msun"] = star
-        why["stellar_mass_msun"] = f"the catalogue's {prefix}masstype_4: its own definition"
+        why["stellar_mass_msun"] = f"the catalogue's {star_column}: its own definition"
     if gas is not None:
         out["gas_mass_msun"] = gas
         why["gas_mass_msun"] = f"the catalogue's {prefix}masstype_0"
@@ -191,6 +244,40 @@ def _check_order(kind, star_entry, cat, offsets, lengths, comp, warnings) -> str
             f"{worst:.1e} (relative, at most)")
 
 
+def _group_mask(request, cat_file: str, kind: str, comp, n_all: int) -> tuple[np.ndarray, str]:
+    """Which objects belong to a group with no low-resolution contaminants
+    (``num_contaminated`` is 0) and a total mass above
+    ``min_group_mass_msun``; the group of a subhalo is its ``group_number``."""
+    groups = comp if kind == "group" else gs.open_snapshot(cat_file).component(0)
+    names = set(groups.names)
+    need = (["num_contaminated"] if request.uncontaminated_only else []) + (
+        ["group_mass"] if request.min_group_mass_msun > 0 else [])
+    missing = [c for c in need if c not in names]
+    if missing:
+        raise ValueError("The catalogue's groups have no " + ", ".join(missing)
+                         + " (SubFind's NCON and MTOT blocks): the group cut cannot be applied.")
+    if kind == "group":
+        index = np.arange(n_all)
+    elif "group_number" in comp.names:
+        index = np.asarray(comp.column("group_number"), dtype=np.int64)
+    else:
+        raise ValueError("The catalogue's subhalos have no group_number: their group is unknown.")
+    valid = (index >= 0) & (index < groups.num_rows)
+    at = np.where(valid, index, 0)
+    ok, parts = valid.copy(), []
+    if request.uncontaminated_only:
+        ok &= np.asarray(groups.column("num_contaminated"), dtype=np.int64)[at] == 0
+        parts.append("no low-resolution contaminants (NCON = 0)")
+    if request.min_group_mass_msun > 0:
+        physical = groups.physical().get("group_mass") or {}
+        if physical.get("unit") != "Msun" or not physical.get("factor"):
+            raise ValueError("The group mass cut needs group_mass declared in Msun by the reader.")
+        ok &= (np.asarray(groups.column("group_mass"), dtype=np.float64)[at]
+               * float(physical["factor"])) > request.min_group_mass_msun
+        parts.append(f"total mass above {request.min_group_mass_msun:.6g} Msun (h removed)")
+    return ok, "objects of groups with " + " and ".join(parts)
+
+
 def _stage_bounds(rows: list[int]) -> list[tuple[float, float]]:
     """The share of a task's progress of each pass, by the rows it reads."""
     total = float(sum(rows)) or 1.0
@@ -205,11 +292,13 @@ def _run(session, request: ObjectPropertiesRequest, progress=None, stop=None
          ) -> ObjectPropertiesResponse:
     started = time.monotonic()
     timing = {}
+    request = _resolve_definition(request)
     cat = _require_dataset(session, request.catalogue_dataset_id)
     _require_catalogue(cat)
     kind, cat_file = _kind_of(cat)
     plan = _plan(request, kind)
     mode, rule = plan["mode"], plan["rule"]
+    hybrid, central_ids = plan["hybrid"], plan["central_ids"]
     comp = _component(cat)
     n_all = comp.num_rows
     pos = list(request.position_fields)
@@ -230,6 +319,10 @@ def _run(session, request: ObjectPropertiesRequest, progress=None, stop=None
                 _column(comp, "group_number") if "group_number" in comp.names else None, n_all)
             keep &= flags
             centre_rule = f"central subhalos only: {how}"
+    if request.uncontaminated_only or request.min_group_mass_msun > 0:
+        in_group, why_group = _group_mask(request, cat_file, kind, comp, n_all)
+        keep &= in_group
+        centre_rule += "; " + why_group
     if request.most_massive is not None:
         if mass_column not in comp.names:
             raise ValueError(f"The catalogue has no {mass_column!r} column to rank the objects by.")
@@ -260,6 +353,12 @@ def _run(session, request: ObjectPropertiesRequest, progress=None, stop=None
     cat_meta = (cat.get("snapshot") or {})
     definitions: dict = {"objects": f"{kind}s of the catalogue; {centre_rule}",
                          "membership": mode}
+    if request.definition:
+        definitions["named_definition"] = {
+            "name": request.definition,
+            "fields": {k: getattr(request, k) for k in DEFINITIONS[request.definition]},
+            "h": "removed with the snapshot's own HubbleParam (the group's script has 0.72 "
+                 "in it)"}
     provenance: dict = {"catalogue": cat.get("path", ""), "centre": "the catalogue's "
                         f"{pos[0]}, {pos[1]}, {pos[2]}"
                         + (": the position SubFind gives the object (its most bound / lowest "
@@ -279,10 +378,18 @@ def _run(session, request: ObjectPropertiesRequest, progress=None, stop=None
         if got["missing"]:
             warnings.append("The catalogue has no " + ", ".join(got["missing"])
                             + ": those columns are left out.")
-    else:
+    if mode != "catalogue" or hybrid or central_ids:
+        # The catalogue's own masses, completed by the snapshot's black holes
+        # and/or the stars of its centrals (issue #707): only those tables.
+        wanted = {"stars": mode != "catalogue" or central_ids, "gas": mode != "catalogue",
+                  "bh": mode != "catalogue" or hybrid}
         for name, key, ptype in (("star", "stars", 4), ("gas", "gas", 0), ("bh", "bh", 5)):
             dataset_id = getattr(request, f"{name}_dataset_id")
             if not dataset_id:
+                continue
+            if not wanted[key]:
+                warnings.append(f"The {key} table is not read: the catalogue's own {key} "
+                                "columns are used with this definition.")
                 continue
             entry = _require_dataset(session, dataset_id)
             _require_catalogue(entry)
@@ -303,7 +410,7 @@ def _run(session, request: ObjectPropertiesRequest, progress=None, stop=None
             sc.check_subfind_pair(gs.open_snapshot(cat_file),
                                   gs.open_snapshot(gs.split_ref(reference["path"])[0]), kind)
         part_time = _time_of(reference)
-        if mode == "aperture" and (
+        if mode != "members" and (
                 abs(_time_of(cat) - part_time) > TIME_TOLERANCE * max(1.0, abs(part_time))):
             raise ValueError(f"The snapshot is at time {part_time:.6g}, the catalogue at "
                              f"{_time_of(cat):.6g}: not the same output.")
@@ -453,21 +560,25 @@ def _run(session, request: ObjectPropertiesRequest, progress=None, stop=None
         if mode == "aperture":
             grid = op.ObjectGrid(centres, radius, periods)
 
-        def run_pass(key, entry, weights, acc, **kw):
+        def run_pass(key, entry, weights, acc, within=None, **kw):
             chunks = _selection_chunks(entry, [], pos + list(dict.fromkeys(
                 list(weights) + list(kw.get("payload", ())) + ([kw["rank_field"]]
                                                                if kw.get("rank_field") else []))))
             lo, hi = share[key]
             common = dict(weights=weights, stop=stop, progress=_stages(progress, lo, hi), **kw)
-            if mode == "aperture":
-                op.aperture_pass(chunks, grid, acc, pos_fields=pos, **common)
+            if within is not None or mode == "aperture":
+                op.aperture_pass(chunks, within or grid, acc, pos_fields=pos, **common)
             else:
                 t = {"stars": 4, "gas": 0, "bh": 5}[key]
                 op.members_pass(chunks, starts[:, t], lens[:, t], acc, centres=centres,
                                 pos_fields=pos, periods=periods, **common)
             return acc
 
-        if particle["stars"] is not None:
+        if particle["stars"] is not None and mode == "catalogue":
+            _central_stars(request, cat_file, comp, sel, centres, out, particle["stars"],
+                           star_field, star_factor, pos, periods, lfactor, definitions,
+                           warnings, stop, _stages(progress, *share["stars"]))
+        elif particle["stars"] is not None:
             acc = op.Accumulators(n, 1, 0)
             run_pass("stars", particle["stars"], [star_field], acc)
             out["stellar_mass_msun"] = acc.sums[:, 0] * star_factor
@@ -488,12 +599,32 @@ def _run(session, request: ObjectPropertiesRequest, progress=None, stop=None
                 out["sfr_msun_yr"] = acc.sums[:, weights.index("sfr")] * sfr_factor
                 definitions["sfr_msun_yr"] = ("the sum of the gas 'sfr' column of the object's "
                                               "gas particles (instantaneous), in Msun/yr")
-        if particle["bh"] is not None:
+        if particle["bh"] is not None and request.bh_association == "bh_to_subhalo":
+            sel, out = _black_holes_to_subhalos(
+                request, particle["bh"], bh_field, bh_names, bh_factor, comp, sel, centres, out,
+                pos, periods, lfactor, stop, _stages(progress, *share["bh"]))
+            definitions["black_hole"] = (
+                f"each black hole of the snapshot is taken to the nearest of the "
+                f"{len(centres)} objects (periodic minimum image) and kept when closer than "
+                f"{request.bh_search_half_mass_factor:g} x that object's catalogue half-mass "
+                f"radius (RHMS); mass: {bh_why}, in Msun. One row per black hole kept: an object "
+                "with several appears several times, one with none not at all")
+        elif particle["bh"] is not None:
             payload = [bh_field] + (["id"] if "id" in bh_names else [])
             rank_field, sign = {"most_massive": (bh_field, 1.0),
                                 "lowest_potential": ("potential", -1.0)}.get(rule, ("", 1.0))
             acc = op.Accumulators(n, 1, len(payload))
-            run_pass("bh", particle["bh"], [bh_field], acc, payload=payload,
+            bh_grid = None
+            if hybrid:
+                # Within a multiple of each object's own catalogue half-mass
+                # radius (table units), not the one aperture of the others.
+                if "half_mass_radius" not in comp.names:
+                    raise ValueError("bh_search_half_mass_factor needs the catalogue's "
+                                     "half-mass radius (RHMS); this catalogue has none.")
+                bh_radius = (request.bh_search_half_mass_factor
+                             * _column(comp, "half_mass_radius")[sel])
+                bh_grid = op.ObjectGrid(centres, bh_radius, periods)
+            run_pass("bh", particle["bh"], [bh_field], acc, within=bh_grid, payload=payload,
                      rank_field=rank_field, rank_sign=sign)
             total = acc.sums[:, 0] * bh_factor
             out["n_bh"] = acc.counts
@@ -510,9 +641,15 @@ def _run(session, request: ObjectPropertiesRequest, progress=None, stop=None
                         warnings.append("A black-hole id is over 2^53: ids are summed as "
                                         "doubles, so bh_id may be off in its last digits.")
                 out["bh_distance_kpc"] = np.where(acc.counts > 0, np.sqrt(d2) * lfactor, np.nan)
+                out["bh_distance_table"] = np.where(acc.counts > 0, np.sqrt(d2), np.nan)
             definitions["black_hole"] = (
                 f"{_BH_WHY[rule]}; mass: {bh_why}, in Msun; bh_total_mass_msun is the sum of "
                 "every black hole counted")
+            if hybrid:
+                definitions["black_hole"] += (
+                    f"; searched within {request.bh_search_half_mass_factor:g} x the "
+                    "object's catalogue half-mass radius (RHMS), the distance taken to the "
+                    "object's centre with the periodic minimum image")
             if rule == "sum":
                 out.pop("bh_total_mass_msun")
         timing["passes_s"] = round(time.monotonic() - t0, 3)
@@ -597,6 +734,11 @@ def _aperture_radii(request, particle, centres, lfactor, periods, pos, star_fiel
     fixed in physical kpc, or ``aperture`` x the stellar half-mass radius of
     the stars within ``half_mass_search_kpc`` (one pass over the stars)."""
     n = len(centres)
+    if request.aperture_unit == "table":
+        out["aperture_kpc"] = np.full(n, float(request.aperture) * lfactor)
+        return np.full(n, float(request.aperture)), (
+            f"a fixed radius of {request.aperture:g} table length units about the centre "
+            "(comoving kpc/h for a cosmological Gadget snapshot)")
     if request.aperture_unit == "kpc":
         radius = np.full(n, request.aperture / lfactor)
         out["aperture_kpc"] = np.full(n, float(request.aperture))
@@ -625,6 +767,107 @@ def _aperture_radii(request, particle, centres, lfactor, periods, pos, star_fiel
         f"half the star mass of the stars within {request.half_mass_search_kpc:g} kpc physical "
         f"of the centre ({op.HALF_BINS} log-spaced radial bins, interpolated; an object with no "
         "star there has no aperture and counts nothing)")
+
+
+#: Black holes held in memory by the association of each black hole to its subhalo.
+BH_ASSOCIATION_MAX = 50_000_000
+
+
+def _black_holes_to_subhalos(request, bh_entry, bh_field, bh_names, bh_factor, comp, sel,
+                             centres, out, pos, periods, lfactor, stop, progress):
+    """Each black hole of the snapshot to its nearest object (issue #707: the
+    group's quick look seen from the black holes): kept when closer than
+    ``bh_search_half_mass_factor`` x that object's catalogue half-mass radius.
+    Returns ``(sel, out)`` with one row per kept black hole: the object's
+    columns repeated, the black hole's mass, id and distance added."""
+    if "half_mass_radius" not in comp.names:
+        raise ValueError("bh_search_half_mass_factor needs the catalogue's half-mass radius "
+                         "(RHMS); this catalogue has none.")
+    radius = request.bh_search_half_mass_factor * _column(comp, "half_mass_radius")[sel]
+    fields = pos + [bh_field] + (["id"] if "id" in bh_names else [])
+    held: dict[str, list] = {f: [] for f in fields}
+    rows = 0
+    for columns, done in _selection_chunks(bh_entry, [], fields)():
+        if stop is not None and stop.is_set():
+            raise pp.ProfileCancelled("Cancelled by client.")
+        rows += len(columns[fields[0]])
+        if rows > BH_ASSOCIATION_MAX:
+            raise ValueError(f"More than {BH_ASSOCIATION_MAX:,} black holes: take the "
+                             "subhalos' black holes instead (bh_association 'subhalo_to_bh').")
+        for f in fields:
+            held[f].append(columns[f])
+        if progress is not None:
+            progress(done)
+    cat = {f: (np.concatenate(v) if v else np.empty(0)) for f, v in held.items()}
+    points = np.stack([cat[f] for f in pos], axis=1) if rows else np.empty((0, 3))
+    owner, dist = op.nearest_object(points, centres, radius, periods)
+    kept = np.flatnonzero(owner >= 0)
+    at = owner[kept]
+    n = len(sel)
+    new = {k: (v[at] if len(v) == n else v) for k, v in out.items()}
+    new["x"], new["y"], new["z"] = centres[at, 0], centres[at, 1], centres[at, 2]
+    new["n_bh"] = np.ones(len(kept), dtype=np.int64)
+    new["bh_mass_msun"] = cat[bh_field][kept] * bh_factor
+    if "id" in bh_names:
+        new["bh_id"] = cat["id"][kept]
+    new["bh_distance_kpc"] = dist[kept] * lfactor
+    new["bh_distance_table"] = dist[kept]
+    return sel[at], new
+
+
+def _central_stars(request, cat_file, comp, sel, centres, out, star_entry, star_field,
+                   star_factor, pos, periods, lfactor, definitions, warnings, stop, progress):
+    """The stellar mass of the central subhalos from the snapshot (issue #707):
+    the stars of the subhalo's own SubFind ID list (``PID`` rows ``SOFF`` ..
+    ``SOFF + SLEN``) within ``central_star_aperture`` of its centre. The
+    catalogue's own value (already in ``out``) stays for every other object."""
+    if "central" not in out:
+        raise ValueError("The central subhalos cannot be told from the satellites: the "
+                         "catalogue has neither a rank in the group nor a group number.")
+    ids = gs.open_snapshot(cat_file).component(2)
+    if "pid" not in ids.names or not {"subhalo_offset", "subhalo_length"} <= set(comp.names):
+        raise ValueError("The stars of a subhalo are known from SubFind's ID list (PID, SOFF, "
+                         "SLEN); this catalogue has none.")
+    _check_numeric(star_entry, ["id"])
+    cen = np.flatnonzero(out["central"] == 1)
+    unit_to_table = 1.0 if request.central_star_aperture_unit == "table" else 1.0 / lfactor
+    radius = float(request.central_star_aperture) * unit_to_table
+    soff = np.asarray(comp.column("subhalo_offset"), dtype=np.int64)[sel][cen]
+    slen = np.asarray(comp.column("subhalo_length"), dtype=np.int64)[sel][cen]
+    if not cen.size:
+        return
+    if int(slen.max()) and int((soff + slen).max()) > ids.num_rows:
+        raise ValueError("A subhalo's ID list lies outside the catalogue's ID block: the "
+                         "catalogue's files are not all open.")
+
+    def id_lists(i):
+        for a in range(int(soff[i]), int(soff[i] + slen[i]), op.ID_LIST_CHUNK):
+            b = min(a + op.ID_LIST_CHUNK, int(soff[i] + slen[i]))
+            yield np.asarray(ids.take("pid", np.arange(a, b)))
+
+    grid = op.ObjectGrid(centres[cen], np.full(len(cen), radius), periods)
+    acc = op.Accumulators(len(cen), 1, 0)
+    op.id_aperture_pass(
+        _selection_chunks(star_entry, [], pos + ["id", star_field], exact=("id",)), grid,
+        id_lists, acc,
+        pos_fields=pos, id_field="id", weight_field=star_field, periods=periods, stop=stop,
+        progress=progress)
+    mass = out["stellar_mass_msun"] if "stellar_mass_msun" in out else np.full(len(sel), np.nan)
+    from_ids = np.zeros(len(sel), dtype=np.int64)
+    mass = np.array(mass, dtype=np.float64)
+    mass[cen] = acc.sums[:, 0] * star_factor
+    from_ids[cen] = 1
+    out["stellar_mass_msun"], out["star_mass_from_ids"] = mass, from_ids
+    out["aperture_kpc"] = np.where(from_ids == 1, radius * lfactor, np.nan)
+    definitions["stellar_mass_msun"] = (
+        "central subhalos: the sum of the star particles' current mass over the stars of the "
+        f"subhalo's own SubFind ID list within {request.central_star_aperture:g} "
+        f"{'table length units (comoving kpc/h)' if unit_to_table == 1.0 else 'physical kpc'} "
+        "of its centre, in Msun (h removed); satellites and every other object: "
+        f"{definitions.get('stellar_mass_msun', 'the catalogue stellar mass')}")
+    definitions["central_stars"] = {"aperture": float(request.central_star_aperture),
+                                    "unit": request.central_star_aperture_unit,
+                                    "centrals": int(cen.size)}
 
 
 def _jsonable(table: dict) -> dict:

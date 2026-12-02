@@ -52,11 +52,25 @@ def _require_catalogue(entry) -> None:
         raise HTTPException(422, "This endpoint requires a catalogue dataset.")
 
 
-def _selection_chunks(entry, filters, columns):
+def _exact_ids(values) -> np.ndarray:
+    """An integer column kept as 64-bit integers (unsigned unless signed), so
+    that identifiers above 2^53 stay distinct; anything else as float64."""
+    values = np.asarray(values)
+    if values.dtype.kind == "u":
+        return values.astype(np.uint64, copy=False)
+    if values.dtype.kind in "ib":
+        return values.astype(np.int64, copy=False)
+    return values.astype(np.float64, copy=False)
+
+
+def _selection_chunks(entry, filters, columns, exact=()):
     """A chunk factory over the selected rows of ``entry`` (see
     app/particle_profiles.py): the columns read as float64, an out-of-core
     particle type through its matcher, a loaded table a million rows at a
-    time with the filters applied to each slice."""
+    time with the filters applied to each slice. The columns named in
+    ``exact`` (particle identifiers) keep their integer type instead: a
+    float64 cannot tell 2^53 from 2^53 + 1."""
+    exact = frozenset(exact)
     from ..point_table import is_particle_format  # noqa: PLC0415
     columns = list(dict.fromkeys(columns))
     if is_particle_format(entry.get("format")) and entry.get("dataframe") is None:
@@ -69,8 +83,10 @@ def _selection_chunks(entry, filters, columns):
             for start in range(0, component.num_rows, _catalogue.PARTICLE_CHUNK_ROWS):
                 stop = min(component.num_rows, start + _catalogue.PARTICLE_CHUNK_ROWS)
                 rows = matching(start, stop)
-                yield ({c: np.asarray(component.take(c, rows), dtype=np.float64)
-                        if rows.size else np.empty(0) for c in columns}, stop / n)
+                yield ({c: (_exact_ids(component.take(c, rows)) if c in exact else
+                            np.asarray(component.take(c, rows), dtype=np.float64))
+                        if rows.size else np.empty(0, dtype=np.uint64 if c in exact else
+                                                   np.float64) for c in columns}, stop / n)
         return particle_chunks
     frame = entry["dataframe"]
     needed = [name for name in frame.columns
@@ -83,8 +99,9 @@ def _selection_chunks(entry, filters, columns):
             stop = min(len(frame), start + _catalogue.DIAGNOSTIC_CHUNK_ROWS)
             part, _ = _apply_tabular_query(frame.iloc[start:stop][needed], filters,
                                            None, 0, 0, periods=periods)
-            yield ({c: part[c].to_numpy(dtype=np.float64, na_value=np.nan) for c in columns},
-                   stop / n)
+            yield ({c: (_exact_ids(part[c].to_numpy()) if c in exact and part[c].dtype.kind in "iu"
+                        else part[c].to_numpy(dtype=np.float64, na_value=np.nan))
+                    for c in columns}, stop / n)
     return frame_chunks
 
 
