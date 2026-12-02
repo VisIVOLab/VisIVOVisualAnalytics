@@ -756,7 +756,8 @@ def discard_index(source: str | Path) -> bool:
         return False
     with _locked(root):   # not under a build that is writing there
         had = (root / "manifest.json").exists()
-        floor = _generation_floor(root)
+        # Written first: if it cannot be, nothing is deleted and the caller hears of it.
+        _atomic_json(root / ".generation", _generation_floor(root))
         for entry in list(root.iterdir()):
             if entry.name in _KEPT:
                 continue
@@ -764,7 +765,6 @@ def discard_index(source: str | Path) -> bool:
                 shutil.rmtree(entry, ignore_errors=True)
             else:
                 _unlink(entry)
-        _atomic_json(root / ".generation", floor)
         with _PROCESS_LOCKS_GUARD:
             _LOADED.pop(str(root), None)
     return had

@@ -733,3 +733,18 @@ def test_a_reader_racing_a_discard_and_a_rebuild_does_not_mix_generations(tmp_pa
     assert state is None or state[0]["generation"] > old.manifest["generation"]
     if state is not None:
         assert int(state[1]["segments"]["id"][0]) == 2
+
+
+def test_a_discard_that_cannot_save_the_generation_deletes_nothing(tmp_path, monkeypatch):
+    folder = write_run(tmp_path / "bh")
+    index = bd.build_index(folder, workers=1)
+    real = bd._atomic_json
+
+    def refuse(path, value):
+        if Path(path).name == ".generation":
+            raise OSError("full")
+        return real(path, value)
+    monkeypatch.setattr(bd, "_atomic_json", refuse)
+    with pytest.raises(OSError):
+        bd.discard_index(folder)
+    assert (index.root / "manifest.json").exists() and bd.load_index(folder) is not None
