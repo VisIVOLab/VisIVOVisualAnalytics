@@ -151,6 +151,8 @@ class ToolResultDialog;
 class ChannelOverlay;
 class VolumeColorbar;
 class IsoLegend;
+class ColourBarColumn;
+class LutColourBar;
 class QTableView;
 class QTreeView;
 class vtkAxisActor2D;
@@ -3781,8 +3783,8 @@ protected:
     unsigned long lastMomentOverlayCameraMTime{ 0 };   ///< re-run overlay on 2D zoom/pan
     bool showWcsAxes{ true };
 
-    vtkNew<vtkScalarBarActor> m_sliceColorbar;    ///< 2D slice colorbar (right gutter)
-    vtkNew<vtkScalarBarActor> m_momentColorbar;   ///< moment-map colorbar (right gutter)
+    LutColourBar *m_sliceBar{ nullptr };    ///< 2D slice colour bar (right gutter, #682)
+    LutColourBar *m_momentBar{ nullptr };   ///< moment-map colour bar (right gutter)
     std::array<int, 2> m_slice2dFitSize{ -1, -1 };
     std::array<int, 2> m_moment2dFitSize{ -1, -1 };
     double m_slice2dFitRight{ -1. };    ///< gutter.right the slice was last fit for (§3.0b)
@@ -4144,6 +4146,10 @@ protected:
     // pixels switch transport.
     QStackedWidget       *m_renderStack{ nullptr };
     QPointer<QVTKOpenGLNativeWidget> m_vtkMoment;   ///< dedicated host for momentWin (§3.0)
+    /// The 3-D view and the strip of its colour bars side by side (#682): what
+    /// the pane grid mounts for the 3-D view; the bars never cover the data.
+    QWidget              *m_renderHost{ nullptr };
+    ColourBarColumn      *m_barColumn3d{ nullptr };
     QWidget              *m_remoteRenderContainer{ nullptr };
     RemoteRenderWidget   *m_remoteRenderWidget{ nullptr };
     QLabel               *m_remoteRenderBannerLabel{ nullptr };

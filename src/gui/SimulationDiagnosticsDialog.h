@@ -32,6 +32,7 @@ class QTabWidget;
 class QTimer;
 class QCustomPlot;
 class QCPMarginGroup;
+class PlotColourBar;
 
 /// Exact diagnostics of the particles a catalogue window has selected, over
 /// the complete population on the backend: a histogram, a profile
@@ -343,6 +344,7 @@ private:
     QString m_phaseClosure;   ///< the summary's closure text, for setPhaseSummary()
     QPointer<QLabel> m_phaseSummary;
     QPointer<QCustomPlot> m_phasePlot;
+    QPointer<PlotColourBar> m_phaseBar;
 
     // Totals
     QPointer<QLabel> m_totalsSummary;

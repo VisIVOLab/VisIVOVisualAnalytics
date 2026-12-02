@@ -259,6 +259,7 @@ void RaytraceViewport::frameShown()
     // meanwhile) does not end that fetch's wait.
     m_loading.frameShown(!m_reply.isNull());
     showLoadingState();
+    emit overlayChanged();
 }
 
 void RaytraceViewport::loadingError(const QString &detail)
@@ -310,6 +311,7 @@ void RaytraceViewport::setOverlayShown(bool box, bool colourbar)
     m_gl->setOverlayShown(box, colourbar);
     if (m_failed && !m_showingStill && !m_fallbackImage.isNull())
         showFallback();
+    emit overlayChanged();
 }
 
 visivo::RaytraceOverlay RaytraceViewport::overlay() const
@@ -320,7 +322,8 @@ visivo::RaytraceOverlay RaytraceViewport::overlay() const
     visivo::RaytraceOverlay o = m_fallbackOverlay;
     o.box = m_showBox;
     o.colourbar = m_showBar;
-    o.font = m_gl->font();
+    o.barOutside = true;   // in the strip beside the view (#682)
+    o.font = VolumeColorbar::barFont();   // the one bar font, on screen and in a file
     return o;
 }
 
