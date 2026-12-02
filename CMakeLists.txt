@@ -382,6 +382,8 @@ set(PROJECT_SOURCES
         src/auth/HttpServerReplyHandler.h
         src/auth/OIDCAuthorizationCodeFlow.cpp
         src/auth/OIDCAuthorizationCodeFlow.h
+        src/auth/OidcPkce.cpp
+        src/auth/OidcPkce.h
         src/auth/SecureStore.cpp
         src/auth/SecureStore.h
         src/auth/VisIVOUrlSchemeHandler.cpp
