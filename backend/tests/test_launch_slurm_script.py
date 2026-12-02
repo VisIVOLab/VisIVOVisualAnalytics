@@ -609,3 +609,28 @@ def test_data_root_rw_binds_it_read_write(run_launcher, tmp_path):
     assert f"--bind {data}:{data} " in job or f"--bind {data}:{data}\\" in job
     assert f"{data}:{data}:ro" not in job
     assert "read-write" in job
+
+
+def test_a_generic_bind_of_the_data_root_does_not_make_it_writable(run_launcher, tmp_path):
+    """Apptainer keeps the first bind of a destination: the generic --bind of
+    the same path must not come before (and defeat) the read-only one."""
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    r, out = run_launcher("--data-root", str(shared), "--bind", str(shared),
+                          "--workspace", str(tmp_path / "ws"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    args, _ = _run_job(tmp_path, out)
+    binds = [args[i + 1] for i, a in enumerate(args) if a == "--bind"]
+    assert f"{shared}:{shared}:ro" in binds
+    assert f"{shared}:{shared}" not in binds
+
+
+def test_a_workspace_that_is_the_data_root_keeps_it_writable(run_launcher, tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    r, out = run_launcher("--data-root", str(shared), "--workspace", str(shared))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "bound read-write" in r.stderr
+    args, _ = _run_job(tmp_path, out)
+    binds = [args[i + 1] for i, a in enumerate(args) if a == "--bind"]
+    assert f"{shared}:{shared}:ro" not in binds

@@ -273,11 +273,15 @@ def sidecar_path(src: str | os.PathLike, suffix: str) -> Path:
     in the backend's cache, never next to the data, which may be read-only or
     belong to someone else (a shared simulation area bound read-only by the
     cluster launcher, #720). One folder per source path, so two sources of the
-    same name do not meet; the parent is created."""
+    same name do not meet; the parent is created. ``VISIVO_EXPORTS_DIR``."""
     import hashlib   # noqa: PLC0415
     real = os.path.realpath(os.fspath(src))
     key = hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:24]
-    folder = Path(str(cache_dir()) + "-sidecars") / key
+    # In the exports folder, which every deployment keeps writable (the
+    # cluster launcher's workspace), not beside a configured cache folder
+    # whose parent may be read-only; a hidden folder, as the cache's own.
+    exports = os.environ.get("VISIVO_EXPORTS_DIR", str(Path.home() / ".visivo" / "exports"))
+    folder = Path(exports).expanduser() / ".dynspec-sidecars" / key
     folder.mkdir(parents=True, exist_ok=True)
     return folder / (os.path.basename(real) + suffix)
 

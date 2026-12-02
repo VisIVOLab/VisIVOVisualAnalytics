@@ -122,7 +122,10 @@ fi
 
 DATA_BIND_FLAG=""
 DATA_ROOT_ENV=""
+GENERIC_BIND_FLAG="--bind \"${BIND_PATH}:${BIND_PATH}\""
 if [[ -n "$DATA_ROOT" ]]; then
+    # One bind per destination (Apptainer skips a repeated one).
+    [[ "${BIND_PATH%/}" == "${DATA_ROOT%/}" ]] && GENERIC_BIND_FLAG=""
     # Read-only unless asked (#720): the backend writes under $HOME, not here.
     if [[ "$DATA_ROOT_RW" == "1" ]]; then
         DATA_BIND_FLAG="--bind ${DATA_ROOT}:${DATA_ROOT}"
@@ -200,7 +203,7 @@ echo "[dask] Scheduler URL:  \$SCHED_URL"
 # scheduler log.
 apptainer exec \\
     --env PYTHONPATH=/app \\
-    --bind "${BIND_PATH}:${BIND_PATH}" \\
+    ${GENERIC_BIND_FLAG} \\
     ${DATA_BIND_FLAG} \\
     ${SRC_BIND_FLAG} \\
     "${SIF}" \\
@@ -236,7 +239,7 @@ done
 # so leaving memory pressure handling to the OS is fine.
 apptainer exec \\
     --env PYTHONPATH=/app \\
-    --bind "${BIND_PATH}:${BIND_PATH}" \\
+    ${GENERIC_BIND_FLAG} \\
     ${DATA_BIND_FLAG} \\
     ${SRC_BIND_FLAG} \\
     "${SIF}" \\
@@ -277,7 +280,7 @@ sleep 10
 # ─── 4. Backend on the local node, FOREGROUND (keeps the SLURM job alive)
 echo "[visivo] Starting backend on \$SCHED_NODE:${PORT} (with Dask scheduler at \$SCHED_URL)"
 apptainer run ${NV_FLAG} \\
-    --bind "${BIND_PATH}:${BIND_PATH}" \\
+    ${GENERIC_BIND_FLAG} \\
     ${DATA_BIND_FLAG} \\
     ${SRC_BIND_FLAG} \\
     --env VISIVO_TOKEN="${TOKEN}" \\

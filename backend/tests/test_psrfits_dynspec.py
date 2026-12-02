@@ -460,7 +460,7 @@ def test_a_read_only_source_folder_gets_its_sidecar_in_the_cache(tmp_path, monke
     launcher binds read-only (and which may be another group's)."""
     import os
     import stat
-    monkeypatch.setenv("VISIVO_DECOMPRESS_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("VISIVO_EXPORTS_DIR", str(tmp_path / "exports"))
     data_dir = tmp_path / "shared"
     data_dir.mkdir()
     src = _fold_file(data_dir / "obs.fits", np.ones((2, 1, 4, 8)))
@@ -468,7 +468,7 @@ def test_a_read_only_source_folder_gets_its_sidecar_in_the_cache(tmp_path, monke
     try:
         out = convert_psrfits_to_sidecar_fits(src)
         assert out.is_file() and out.name == "obs.fits.dynspec.fits"
-        assert data_dir not in out.parents
+        assert data_dir not in out.parents and (tmp_path / "exports") in out.parents
         assert sorted(p.name for p in data_dir.iterdir()) == ["obs.fits"]
     finally:
         os.chmod(data_dir, stat.S_IRWXU)

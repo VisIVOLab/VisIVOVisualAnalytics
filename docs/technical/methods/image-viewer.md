@@ -161,7 +161,7 @@ for PA, mean percentage for P/I.
 | HDF5 / LOFAR BFData | Extension `.h5`, `.hdf5`, `.hdf` or `.bfdata`. The backend walks the `SUB_ARRAY_POINTING_xxx / BEAM_yyy / STOKES_z` hierarchy and picks the first 2-D plane; otherwise it takes the largest 2-D float dataset in the file. |
 
 The chosen HDF5 plane is converted to a sidecar FITS file
-`<source>.dynspec.fits` in the backend's cache (`<cache>-sidecars/<hash of the
+`<source>.dynspec.fits` in the exports folder (`.dynspec-sidecars/<hash of the
 source path>/`, never beside the data, #720), reused as long as it is newer than
 the source. Sampling metadata is read from common attribute names (`TSAMP`,
 `DT_S`, `CADENCE_S` for time; `FREQ_START_HZ`, `FCH1`, `FREQ_LOW_HZ` for

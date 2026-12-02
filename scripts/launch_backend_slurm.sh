@@ -523,7 +523,17 @@ fi
 DATA_BIND_FLAG=""
 DATA_MODE=""
 DATA_ROOT_ENV=""
+GENERIC_BIND_FLAG="--bind $(q "${BIND_PATH}:${BIND_PATH}")"
 if [[ -n "$DATA_ROOT" ]]; then
+    # Apptainer keeps the first bind of a destination and skips the others:
+    # the data root bound twice would keep whichever mode came first.
+    if [[ "${BIND_PATH%/}" == "${DATA_ROOT%/}" ]]; then
+        GENERIC_BIND_FLAG=""
+    fi
+    if [[ "$DATA_ROOT_RW" != "1" && -n "$WORKSPACE" && "${WORKSPACE%/}" == "${DATA_ROOT%/}" ]]; then
+        echo "[visivo] NOTE: the workspace is the data root itself, so the data root is bound read-write (use a workspace inside it to keep the data read-only)." >&2
+        DATA_ROOT_RW=1
+    fi
     # Read-only unless asked: the workspace, bound after it, stays writable
     # even when it lies inside the data root (the default on scratch sites).
     if [[ "$DATA_ROOT_RW" == "1" ]]; then
@@ -721,7 +731,7 @@ if [[ \$(basename $(q "${RUNTIME}")) == singularity ]]; then
 fi
 
 $(q "${RUNTIME}") run ${NV_FLAG} ${CLEANENV_FLAG} \\
-    --bind $(q "${BIND_PATH}:${BIND_PATH}") \\
+    ${GENERIC_BIND_FLAG} \\
     "\${EGL_BIND[@]}" \\
     ${DATA_BIND_FLAG} \\
     ${WORKSPACE_BIND_FLAG} \\
