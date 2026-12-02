@@ -174,6 +174,8 @@ QCPColorGradient gradientOf(const QString &name, double exponent)
 /// The least height of the diagram's own area (inside its axes), on screen and in a file
 /// (its width follows the pane's, which is never as narrow as it is short).
 constexpr int kMinAxisRectHeight = 80;
+// Clear space kept on each side of an x tick label, so one never touches the next.
+constexpr int kMinTickLabelGap = 8;
 /// The size an exported image is laid out at when the window is smaller: a PV diagram
 /// squeezed into a short pane must still export with readable axes.
 constexpr int kMinExportWidth = 720;
@@ -417,6 +419,7 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     // beside the plot (never over it); the plot stays in its own layout cell.
     this->colourBar = new PlotColourBar(this->plot);
     this->colourBar->follow(this->colorMap);
+    QObject::connect(this->plot, &QCustomPlot::afterLayout, this, &PvDiagramWidget::fitXTickCount);
 
     // Apply default dark theme.
     applyPlotTheme(true);
@@ -820,6 +823,27 @@ void PvDiagramWidget::updateChrome()
         m_headerScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         m_headerScroll->setFixedHeight(groupsH);
     }
+}
+
+void PvDiagramWidget::fitXTickCount()
+{
+    QCPAxis *axis = plot->xAxis;
+    const int width = axis->axisRect()->width();
+    if (width <= 0)
+        return;
+    // The widest label the axis can have, read from its range (not from the labels shown,
+    // which depend on the count being chosen, so the choice cannot flip-flop), and a gap
+    // that keeps one label clear of the next.
+    const QCPRange range = axis->range();
+    const QFontMetrics fm(axis->tickLabelFont());
+    const int label = std::max(fm.horizontalAdvance(QString::number(range.lower, 'g', 6)),
+                               fm.horizontalAdvance(QString::number(range.upper, 'g', 6)));
+    const int count = std::clamp(width / (label + 2 * kMinTickLabelGap), 2, 10);
+    const QSharedPointer<QCPAxisTicker> ticker = axis->ticker();
+    if (ticker->tickCount() == count)
+        return;
+    ticker->setTickCount(count);
+    plot->replot(QCustomPlot::rpQueuedReplot);   // this layout's ticks are the old count's
 }
 
 void PvDiagramWidget::showHeaderPopup()

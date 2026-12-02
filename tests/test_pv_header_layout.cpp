@@ -78,6 +78,49 @@ QString axisRectProblem(PvDiagramWidget &w)
     return {};
 }
 
+/// A diagram whose offsets are four digits long ("1000", "2000", ...), the labels that
+/// ran together in a small pane.
+void feedLongOffsets(PvDiagramWidget &w)
+{
+    const int nx = 46, ny = 6;
+    QVector<double> positions, spectral, values;
+    for (int i = 0; i < nx; ++i)
+        positions << i * 100.0;
+    for (int j = 0; j < ny; ++j)
+        spectral << 1.0e6 + j * 5.0e3;
+    for (int k = 0; k < nx * ny; ++k)
+        values << 0.001 * k;
+    w.setPvData(positions, spectral, values, nx, ny, QStringLiteral("Offset (arcsec)"),
+                QStringLiteral("VOPT (m/s)"), QStringLiteral("PV"), longPathInfo());
+}
+
+/// "" when the x axis' tick labels, as the plot lays them out now, keep a gap of at
+/// least @p gap px between one and the next; else what runs together.
+QString tickLabelProblem(PvDiagramWidget &w, int gap)
+{
+    auto *plot = w.findChild<QCustomPlot *>(QStringLiteral("pvDiagramPlot"));
+    if (!plot)
+        return QStringLiteral("no plot");
+    QCPAxis *axis = plot->xAxis;
+    const QVector<double> ticks = axis->tickVector();
+    const QVector<QString> labels = axis->tickVectorLabels();
+    if (ticks.size() < 2 || ticks.size() != labels.size())
+        return QStringLiteral("%1 ticks, %2 labels").arg(ticks.size()).arg(labels.size());
+    const QFontMetrics fm(axis->tickLabelFont());
+    double previousRight = -1.0e9;
+    for (int i = 0; i < ticks.size(); ++i) {
+        const double centre = axis->coordToPixel(ticks.at(i));
+        const double half = fm.horizontalAdvance(labels.at(i)) / 2.0;
+        if (centre - half < previousRight + gap)
+            return QStringLiteral("label \"%1\" starts %2 px after the one before it (needs %3), "
+                                  "axis %4 px wide, %5 ticks")
+                    .arg(labels.at(i)).arg(centre - half - previousRight, 0, 'f', 1)
+                    .arg(gap).arg(axis->axisRect()->width()).arg(ticks.size());
+        previousRight = centre + half;
+    }
+    return {};
+}
+
 /// What @p c is measured against: the pane, or the popup it stands in (a short pane
 /// keeps the path details and the second strip of the footer in popups).
 const QWidget *frameOf(const QWidget *c, const QWidget *pane)
@@ -410,6 +453,50 @@ private slots:
         QVERIFY(summary && scroll);
         QCOMPARE(summary->isVisibleTo(w), height < 600);
         QCOMPARE(scroll->isVisibleTo(w), height >= 600);
+    }
+
+    // A pane that shrinks (the window gets a second pane, the Inspector opens) lays the
+    // x axis' ticks out for its new width at once, not at the next replot: labels never
+    // run together.
+    void tickLabelsFollowThePlotWidthAtOnce_data()
+    {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("height");
+        QTest::addColumn<bool>("wideFont");
+        for (const bool wide : { false, true })
+            for (const QSize s : { QSize(400, 350), QSize(340, 300), QSize(450, 400) })
+                QTest::newRow(qPrintable(QStringLiteral("%1x%2%3").arg(s.width()).arg(s.height())
+                                                 .arg(wide ? QStringLiteral(" wide") : QString())))
+                        << s.width() << s.height() << wide;
+    }
+    void tickLabelsFollowThePlotWidthAtOnce()
+    {
+        QFETCH(int, width);
+        QFETCH(int, height);
+        QFETCH(bool, wideFont);
+        const QString saved = qApp->styleSheet();
+        const auto restore = qScopeGuard([&saved]() { qApp->setStyleSheet(saved); });
+        if (wideFont)
+            qApp->setStyleSheet(saved + QStringLiteral(
+                    "* { font-family: 'Courier New', Courier, monospace; }"));
+        QWidget host;
+        host.setFixedSize(960, 700);
+        auto *w = new PvDiagramWidget(&host);
+        w->setWindowFlags(Qt::Widget);
+        w->setGeometry(0, 0, 960, 700);
+        host.show();
+        (void)QTest::qWaitForWindowExposed(&host);
+        feedLongOffsets(*w);
+        QTest::qWait(60);
+        QVERIFY2(tickLabelProblem(*w, 4).isEmpty(), qPrintable(tickLabelProblem(*w, 4)));
+        // The pane shrinks; nothing replots by hand. The events are let through (the
+        // layout and the compact header and footer settle), and the ticks are read as
+        // the plot has them.
+        host.setFixedSize(width, height);
+        w->setGeometry(0, 0, width, height);
+        QTest::qWait(60);
+        const QString problem = tickLabelProblem(*w, 4);
+        QVERIFY2(problem.isEmpty(), qPrintable(problem));
     }
 };
 
