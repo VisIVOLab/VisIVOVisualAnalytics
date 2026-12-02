@@ -142,6 +142,7 @@
 #include "TestPointTableDisplay.h"
 #include "TestSamp.h"
 #include "TestCosmologyTools.h"
+#include "TestImageFitRequest.h"
 #include "TestCopilotStatus.h"
 #include "TestCopilotChoice.h"
 
@@ -284,6 +285,7 @@ int main(int argc, char *argv[])
     { TestPointTableDisplay t; status |= QTest::qExec(&t, argc, argv); }
     { TestSamp             t; status |= QTest::qExec(&t, argc, argv); }
     { TestCosmologyTools   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestImageFitRequest  t; status |= QTest::qExec(&t, argc, argv); }
     { TestCopilotStatus    t; status |= QTest::qExec(&t, argc, argv); }
     { TestCopilotChoice    t; status |= QTest::qExec(&t, argc, argv); }
     { TestVelocityLodGeometry t; status |= QTest::qExec(&t, argc, argv); }

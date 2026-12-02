@@ -1445,6 +1445,8 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Measure"_s, self->m_actClearMeas);
 
     add(u"Statistics"_s, self->m_actHistogram);
+    // Issue #493: Gaussian components fitted to a region (position, size, flux).
+    add(u"Statistics"_s, self->m_actImageFit);
 
     // Issue #29: the two map-texture tools, which were reachable only through
     // the Copilot. Settings in Inspector > Parameters, results as products.

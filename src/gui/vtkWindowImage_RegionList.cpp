@@ -1,6 +1,7 @@
 #include "vtkWindowImage.h"
 #include "ui_vtkWindowImage.h"
 
+#include "ImageFitController.h"
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
 #include "RegionFlux.h"
@@ -225,6 +226,9 @@ void vtkWindowImage::onRegionListChanged()
 {
     this->refreshRegionListOverlay();
     this->updateRegionReadout();
+    // The component fit says which region it would fit inside.
+    if (m_imageFit)
+        m_imageFit->refreshSource();
 
     const bool haveSelected = this->m_regions.selected() != nullptr;
     // A hidden region (#388) is edited and deleted from its Session Data row

@@ -221,6 +221,26 @@ BackendAperturePhotometryResult BackendClient::requestAperturePhotometry(
     return result;
 }
 
+visivo::imagefit::Result BackendClient::requestImageFit(const QString &datasetId,
+                                                        const visivo::imagefit::Request &request)
+{
+    QString error;
+    // The route refuses a bad region or component with a 422 whose `detail`
+    // says why: that sentence is what the user reads.
+    const QByteArray raw = performPostRetryingBackpressure(
+            QUrl(m_baseUrl + QStringLiteral("/v1/photometry/image_fit/") + datasetId),
+            QJsonDocument(visivo::imagefit::requestBody(request)), error);
+    if (!error.isEmpty()) {
+        visivo::imagefit::Result result;
+        const QString detail = raw.trimmed().isEmpty()
+                ? QString()
+                : QJsonDocument::fromJson(raw).object().value(QStringLiteral("detail")).toString();
+        result.error = detail.isEmpty() ? error : detail;
+        return result;
+    }
+    return visivo::imagefit::parseResult(QJsonDocument::fromJson(raw).object());
+}
+
 BackendGaussFit2DResult BackendClient::requestGaussFit2D(
         const QString &datasetId,
         double raDeg, double decDeg,

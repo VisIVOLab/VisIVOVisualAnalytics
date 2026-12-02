@@ -10,6 +10,7 @@
 
 #include "vtkWindowCube.h"
 #include "vtkWindowImage.h"
+#include "ImageFitController.h"
 
 #include <QDockWidget>
 #include <QStatusBar>
@@ -146,6 +147,10 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
         }
     }
 
+    // A component fit's numbers, table and unkept ellipses (its model and
+    // residual maps are products of their own, dropped by their own rows).
+    if (m_imageFit)
+        m_imageFit->forgetRun(id);
     m_products2d.remove(id);
     m_products1d.remove(id);
     // Its contours go with it (and the "Contours of" box forgets it).

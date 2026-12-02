@@ -12,6 +12,8 @@
 
 #include "vtkWindowImage.h"
 
+#include "ImageFitController.h"
+
 #include <QDockWidget>
 #include <QStatusBar>
 
@@ -151,6 +153,10 @@ void vtkWindowImage::removeSessionProducts(const QStringList &productIds)
         m_powerSpectra.remove(id);
         m_powerSpectrumFits.remove(id);
         m_skeletonMasks.remove(id);
+        // A component fit: its numbers, its table and the ellipses it drew
+        // (the model and residual maps are layers of their own, removed as such).
+        if (m_imageFit)
+            m_imageFit->forgetRun(id);
         if (m_skeletonShownProduct == id)
             this->clearSkeletonOverlay();
         if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + id))

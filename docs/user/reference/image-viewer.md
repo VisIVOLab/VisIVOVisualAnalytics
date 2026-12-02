@@ -494,6 +494,11 @@ cut there.
   (red low, green high) that set the display range as you drag them.
   `Clip to 0.5–99.5 %` bins over a robust range (on by default); *Log counts* uses a
   logarithmic count axis.
+- *Gaussian Components*: fits elliptical Gaussians to the selected region
+  (position, size, position angle and flux with errors, sizes with the beam
+  taken out), draws them as ellipse regions and opens the model and residual
+  as layers. See [Gaussian components of a
+  region](region-pv-noise.md#gaussian-components-of-a-region).
 
 ### Tools ▸ Structure
 

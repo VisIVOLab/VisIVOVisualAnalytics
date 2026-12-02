@@ -359,6 +359,9 @@ Rules that decide availability:
 ### Statistics
 
 - *Estimate Noise...*: see [Regions, PV diagrams, noise](region-pv-noise.md).
+- *Gaussian Components*: fits elliptical Gaussians to the selected region of
+  the 2D slice or of a moment map; see [Gaussian components of a
+  region](region-pv-noise.md#gaussian-components-of-a-region).
 - *Pixel Histogram (current slice)*: a 256-bin histogram of the displayed
   channel. Drag the red (low) and green (high) cursors to set the slice's
   colour range. Useful to tell apart the planes of a multi-plane product cube

@@ -11,6 +11,7 @@
 #include "ColorMaps.h"
 #include "CatalogueOverlayUtils.h"
 #include "DiagnosticsWindow.h"
+#include "ImageFitMaps.h"
 #include "ImageLayerController.h"
 #include "ImageLayerImportService.h"
 #include "ImageLayerLoadTask.h"
@@ -976,6 +977,8 @@ void vtkWindowImage::addDerivedLayer(vtkSmartPointer<vtkImageData> data,
     result.filepath = name.toStdString();
     result.imageData = data;
     result.scalarRange = { rangeMin, rangeMax };
+    // The map's own origin and spacing (a box fit's model sits over its box).
+    visivo::imagefit::adoptImagePlacement(result, data);
 
     this->applyLoadedLayer(result);
 

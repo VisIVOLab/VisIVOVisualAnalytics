@@ -70,6 +70,7 @@ class PathProfileTool;
 class vtkCallbackCommand;
 class vtkObject;
 class AngularPowerSettings;
+class ImageFitController;
 class SkeletonSettings;
 struct BackendAngularPowerResult;
 class QTableView;
@@ -1255,6 +1256,14 @@ protected:
     void clearSkeletonOverlay();
     /// Put a map-texture product back on screen; false when it is not one.
     bool openMapTextureProduct(const QString &productId);
+
+    // ── Gaussian components of a region (issue #493) ──
+    // One controller and one Inspector block, shared with the cube viewer
+    // (ImageFitController); this window only says which map is fitted, how the
+    // request is sent, and how the model and residual maps join its layers.
+    QPointer<QAction> m_actImageFit;
+    QPointer<ImageFitController> m_imageFit;
+    void setupImageFit();
 
     QHash<QString, int> m_productLayer;
     /// Layer display name per product: the row index above is not an identity,

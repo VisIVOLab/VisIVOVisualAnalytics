@@ -1,4 +1,5 @@
 #include "vtkWindowCube.h"
+#include "ImageFitController.h"
 #include "FieldSelection.h"
 #include "WindowCloseShortcut.h"
 #include "MovieExporter.h"
@@ -2887,6 +2888,8 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
 
     // ANALYSIS: angular power spectrum and skeleton of the moment map (#29).
     this->setupMomentMapTextureTools();
+    // ANALYSIS: Gaussian components of a region of the slice or moment map (#493).
+    this->setupImageFit();
 
     // ANALYSIS: contours of the slice and of the maps in the panes (#681).
     this->setupContourTool();
@@ -8506,6 +8509,8 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
 
     add(u"Statistics"_s, self->actionEstimateNoise);
     add(u"Statistics"_s, self->m_actSliceHistogram);
+    // Issue #493: Gaussian components of a region of the slice or moment map.
+    add(u"Statistics"_s, self->m_actImageFit);
 
     // Contours of the 2-D slice and of the maps in the panes: switched on here,
     // set up in Inspector > Parameters (vtkWindowCube_Contours.cpp).
@@ -14531,6 +14536,9 @@ void vtkWindowCube::reopenProductFromFile(const QString &productId)
         this->showMomentPowerSpectrum(productId);
         return;
     }
+    // A component fit: its table, and its ellipses on the maps again.
+    if (m_imageFit && m_imageFit->openProduct(productId))
+        return;
     const AnalysisProduct p = ProductRegistry::instance().product(productId);
     const QString fitsPath = p.params.value(u"Output path"_s).toString();
     if (!fitsPath.isEmpty()) {

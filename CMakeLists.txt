@@ -731,6 +731,14 @@ set(PROJECT_SOURCES
         src/gui/CosmologyCalculatorDialog.h
         src/gui/CosmologyToolWidgets.cpp
         src/gui/CosmologyToolWidgets.h
+        src/gui/ImageFitWidgets.cpp
+        src/gui/ImageFitWidgets.h
+        src/gui/ImageFitController.cpp
+        src/gui/ImageFitController.h
+        src/gui/ImageFitRegions.h
+        src/gui/ImageFitMaps.h
+        src/app/ImageFitRequest.h
+        src/app/ImageFitReplay.h
         src/gui/PathProfileTool.cpp
         src/gui/PathProfileTool.h
         src/app/CosmologyModel.h
@@ -773,6 +781,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Lte.cpp
         src/gui/vtkWindowCube_SpectralTools.cpp
         src/gui/vtkWindowCube_Cosmology.cpp
+        src/gui/vtkWindowCube_ImageFit.cpp
         src/gui/vtkWindowCube_Region.cpp
         src/gui/vtkWindowCube_LutPanel.cpp
         src/gui/vtkWindowCube_Setup.cpp
@@ -894,6 +903,7 @@ set(PROJECT_SOURCES
         src/gui/SimField.h
         src/gui/vtkWindowCube_Fields.cpp
         src/gui/vtkWindowImage_Cosmology.cpp
+        src/gui/vtkWindowImage_ImageFit.cpp
         src/gui/vtkWindowImage_Region.cpp
         src/gui/vtkWindowImage_RegionList.cpp
         src/gui/vtkWindowImage_LinkCube.cpp

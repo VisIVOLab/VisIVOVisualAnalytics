@@ -68,6 +68,56 @@ diagram:
 
 See [`POST /v1/products/pv_fits`](../backend-api/products.md).
 
+## Gaussian components of a region
+
+`backend/app/compute/image_components.py` (`worker_image_fit`), behind
+[`POST /v1/photometry/image_fit`](../backend-api/image.md). User reference:
+[Gaussian components of a region](../../user/reference/region-pv-noise.md#gaussian-components-of-a-region).
+
+- **What is read.** `_select_image_plane` (the plane selection of the photometry
+  routes, with a new `window` argument) reads the region's bounding box, plus a
+  margin for the noise measurement (the larger of 6 times the box and 256
+  pixels, at most 1500), never the whole plane. The pixels whose centre is
+  inside the region (`app.region_stats.Region.mask`) are fitted.
+- **Model.** `Σ A_k exp(-r_k²/2) + background` over the masked pixels, `r_k`
+  measured along an ellipse of sigmas `σ_a`, `σ_b` at angle `θ` (counter-clockwise
+  from +x in pixels). Fitted by `scipy.optimize.least_squares` (trust region,
+  bounds: `σ ≥ 0.3` pixel, centres within half a window of it) in pixels of
+  the window and amplitudes in units of the strongest component; a fixed value
+  is left out of the free vector. The covariance is `(JᵀJ)⁻¹ s²` of the free
+  parameters.
+- **Errors.** By default `empirical_fit_errors` (the single-source fit's
+  correlated-noise measurement, R-24): the fitted model is injected into
+  source-free parts of the same image, refitted from the solution (at least 60
+  refits and three per free parameter), and the covariance of the recovered
+  parameters replaces the fit's. On beam-correlated noise the fit's covariance is
+  too small by 3 to 8 times; on 12 synthetic realisations with two sources the
+  integrated flux was within 1.07 σ rms of the truth (largest 3.1 σ). Without a
+  source-free part, the covariance is used and the answer says so.
+- **Derived values.** Integrated flux `2π A σ_a σ_b` (Jy after the beam area
+  in pixels for Jy/beam data), its error by full-covariance propagation over
+  amplitude and widths. FWHM `2√(2 ln 2) σ`, major the larger. The angle is
+  taken to the sky with `_sky_axes_in_pixel_frame` (the WCS's own North and East
+  at the region, so a rotated or flipped image and a Galactic one are right),
+  which is also what puts the beam in the pixel frame.
+- **Deconvolution.** `_deconvolve_gaussian_beam` (Wild 1970, angle aware) on the
+  fitted ellipse. Its error and upper limit come from 300 draws from the
+  covariance, deconvolved one by one: an unresolved draw counts as size 0, so the
+  error of a point source is the width of what the data allow, the best fit is
+  0, and `major_upper_arcsec` is the 95th percentile.
+- **Frames.** `x`, `y` and the region are in the viewer's pixels:
+  `pixel_origin` is added to the file's pixel indices. The model and the
+  residual cover the region's bounding box; the residual is `NaN` where the data
+  is.
+
+Validation (`backend/tests/test_image_fit.py`): two sources of 1.0 and 0.6 Jy,
+convolved with a 6 × 4 arcsec beam at 30 degrees (the source and the beam added
+as covariances, a rotated and a Gaussian-noise field), recovered within 3.5 σ in
+position, flux, observed and deconvolved sizes and position angle; a point
+source (intrinsic size 0.01 arcsec) deconvolves to a size within 2 σ of zero in
+at least 5 of 6 noise realisations; fixed parameters stay fixed; a refit from
+the previous result keeps the flux.
+
 ## Noise estimate and blank pixels
 
 σ = 1.4826 × MAD per channel over the box. MAD × 1.4826 equals the standard

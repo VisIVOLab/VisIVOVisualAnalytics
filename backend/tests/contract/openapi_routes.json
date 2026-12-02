@@ -176,6 +176,7 @@
     "POST /v1/particle_velocity_field/plan",
     "POST /v1/photometry/aperture/{dataset_id}",
     "POST /v1/photometry/gaussfit/{dataset_id}",
+    "POST /v1/photometry/image_fit/{dataset_id}",
     "POST /v1/points/info",
     "POST /v1/points/sample_bin",
     "POST /v1/points/series",
