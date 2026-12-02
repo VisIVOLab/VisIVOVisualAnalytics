@@ -577,7 +577,8 @@ def build_index(source: str | Path, *, workers: int | None = None,
     with _locked(root):
         state = _read_state(root)
         manifest, tables = state if state else (
-            {"version": VERSION, "source": str(src.resolve()), "generation": 0, "tables": 0,
+            {"version": VERSION, "source": str(src.resolve()),
+             "generation": _generation_floor(root), "tables": 0,
              "shards": [], "files": [], "next_file": 0}, _empty_tables())
         manifest["generation"] += 1
         todo, dropped = _plan(files, manifest)
@@ -724,6 +725,27 @@ def _commit(root: Path, manifest: dict, tables: dict, todo, dropped: list[int], 
             shards[i] = ""   # no longer named; the file goes once the manifest is published
 
 
+#: The folder of an index keeps these two across a discard: the lock file, which a
+#: process waiting on it has open, and the last generation, so that what is built
+#: next never reuses the file names of what was discarded (a reader that still holds
+#: the earlier manifest or an earlier Index would otherwise find other data under them).
+_KEPT = (".lock", ".generation")
+
+
+def _generation_floor(root: Path) -> int:
+    """The highest generation this folder has ever had."""
+    best = 0
+    try:
+        best = int((root / ".generation").read_text().strip())
+    except (OSError, ValueError):
+        pass
+    try:
+        best = max(best, int(json.loads((root / "manifest.json").read_text())["generation"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return best
+
+
 def discard_index(source: str | Path) -> bool:
     """Delete the cache of ``source``'s index; whether there was one."""
     import shutil  # noqa: PLC0415
@@ -733,10 +755,19 @@ def discard_index(source: str | Path) -> bool:
             _LOADED.pop(str(root), None)
         return False
     with _locked(root):   # not under a build that is writing there
-        shutil.rmtree(root, ignore_errors=True)
+        had = (root / "manifest.json").exists()
+        floor = _generation_floor(root)
+        for entry in list(root.iterdir()):
+            if entry.name in _KEPT:
+                continue
+            if entry.is_dir():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                _unlink(entry)
+        _atomic_json(root / ".generation", floor)
         with _PROCESS_LOCKS_GUARD:
             _LOADED.pop(str(root), None)
-    return True
+    return had
 
 
 # ── Reading it ───────────────────────────────────────────────────────────────

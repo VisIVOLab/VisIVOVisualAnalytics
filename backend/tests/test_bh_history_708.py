@@ -630,9 +630,9 @@ def test_discarding_waits_for_a_build_that_holds_the_lock(tmp_path):
     with bd._locked(root):
         thread = threading.Thread(target=lambda: (bd.discard_index(folder), done.set()))
         thread.start()
-        assert not done.wait(0.3) and root.is_dir()  # the build still has the folder
+        assert not done.wait(0.3) and (root / "manifest.json").exists()  # the build still has it
     thread.join(5)
-    assert done.is_set() and not root.is_dir()
+    assert done.is_set() and not (root / "manifest.json").exists()
     assert bd.load_index(folder) is None
 
 
@@ -688,3 +688,48 @@ async def test_an_id_outside_unsigned_64_bit_is_a_422_not_a_500(client, auth_hea
     body = {"source": str(write_run(tmp_path / "blackhole_details")), "ids": [bad]}
     r = await client.post("/v1/simulations/bh_history/series", json=body, headers=auth_headers)
     assert r.status_code == 422
+
+
+def test_a_discard_keeps_the_lock_file_and_never_reuses_a_generation(tmp_path):
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    path = folder / "blackhole_details_0.txt"
+    path.write_text(growth(1, 0, 500000.0, 1e-3, 1e-5, 1e-3))
+    old = bd.build_index(folder, workers=1)
+    root = bd.cache_root() / bd._key(Path(folder))
+    assert bd.discard_index(folder) is True
+    assert (root / ".lock").exists()                # a waiter's lock stays the one in use
+    assert not list(root.glob("*.npy")) and not (root / "shards").exists()
+    path.write_text(growth(2, 0, 500000.0, 5e-3, 1e-5, 5e-3) * 3)
+    new = bd.build_index(folder, workers=1)
+    assert new.manifest["generation"] > old.manifest["generation"]
+    # What an Index made before the discard names is not under the new one's file names.
+    assert set(new.manifest["shards"]).isdisjoint(old.manifest["shards"])
+    assert bd.discard_index(folder) is True and bd.discard_index(folder) is False
+
+
+def test_a_reader_racing_a_discard_and_a_rebuild_does_not_mix_generations(tmp_path, monkeypatch):
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    path = folder / "blackhole_details_0.txt"
+    path.write_text(growth(1, 0, 500000.0, 1e-3, 1e-5, 1e-3))
+    old = bd.build_index(folder, workers=1)
+    root = old.root
+    manifest = root / "manifest.json"
+    real = Path.read_text
+    fired = []
+
+    def race(self, *a, **k):
+        text = real(self, *a, **k)
+        if self == manifest and not fired:
+            fired.append(1)                         # between the manifest and the tables
+            bd.discard_index(folder)
+            path.write_text("".join(growth(2, k_, 500000.0, 5e-3, 1e-5, 5e-3) for k_ in range(3)))
+            bd.build_index(folder, workers=1)
+        return text
+    monkeypatch.setattr(Path, "read_text", race)
+    state = bd._read_state(root)
+    monkeypatch.undo()
+    assert state is None or state[0]["generation"] > old.manifest["generation"]
+    if state is not None:
+        assert int(state[1]["segments"]["id"][0]) == 2
