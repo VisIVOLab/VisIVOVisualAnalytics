@@ -403,8 +403,11 @@ ImageFitResultsWindow::ImageFitResultsWindow(const imf::Result &result, const QS
                 set(10, u"-"_s);
             } else if (!d.resolved) {
                 // A point source at this resolution: the number is what the data allow.
-                set(8, u"0 (unresolved), < %1 at 95%"_s.arg(
-                               QLocale::c().toString(d.majorUpper, 'g', 3)));
+                // At a fit limit there are no deconvolution draws, so no upper limit.
+                set(8, std::isfinite(d.majorUpper)
+                               ? u"0 (unresolved), < %1 at 95%"_s.arg(
+                                         QLocale::c().toString(d.majorUpper, 'g', 3))
+                               : u"0 (unresolved), no upper limit (at fit limit)"_s);
                 set(9, u"-"_s);
                 set(10, u"-"_s);
             } else {
