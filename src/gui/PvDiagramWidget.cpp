@@ -423,6 +423,9 @@ void PvDiagramWidget::buildHeaderUi()
         keyLbl->setStyleSheet(
                 u"color: %1; font-size: 11px; background: transparent;"_s.arg(tKey()));
         labelOut = new QLabel(u"-"_s);
+        // A point reads "(x, y)  RA (J2000)=...  Dec (J2000)=...", longer than the
+        // third of the window a group gets: it wraps at its spaces, not cut.
+        labelOut->setWordWrap(true);
         // Mono value font + selectable, same as ToolResultDialog values.
         labelOut->setStyleSheet(
                 u"color: %1; font-size: 11px; background: transparent; "

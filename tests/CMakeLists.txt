@@ -648,3 +648,43 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
     set_tests_properties(VisIVOColourBarLook PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
+
+# ── PV diagram path panel (issue #693) ───────────────────────────────────────
+# The Start/End summaries of the path are whole at every width of the window or
+# pane: they wrap instead of being cut at the right. A process of its own: it
+# needs QtWidgets, QCustomPlot and VTK.
+if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
+    AND TARGET VTK::RenderingOpenGL2)
+    add_executable(VisIVOPvHeaderLayoutTest
+        test_pv_header_layout.cpp
+        ${VISIVO_ROOT}/src/gui/PvDiagramWidget.cpp
+        ${VISIVO_ROOT}/src/gui/PvPathGeometry.cpp
+        ${VISIVO_ROOT}/src/gui/ContourLayer.cpp
+        ${VISIVO_ROOT}/src/gui/VolumeColorbar.cpp
+        ${VISIVO_ROOT}/src/gui/ColourBarColumn.cpp
+        ${VISIVO_ROOT}/src/gui/PlotColourBar.cpp
+        ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
+        ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        ${VISIVO_ROOT}/src/vtk/ColorMaps.cpp
+        ${VISIVO_ROOT}/src/vtk/LutScale.cpp
+        ${VISIVO_ROOT}/src/qcustomplot/qcustomplot.cpp
+    )
+    set_target_properties(VisIVOPvHeaderLayoutTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOPvHeaderLayoutTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/app
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/gui/theme
+        ${VISIVO_ROOT}/src/vtk
+        ${VISIVO_ROOT}/src/qcustomplot
+        ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    target_link_libraries(VisIVOPvHeaderLayoutTest PRIVATE
+        Qt::Widgets Qt::PrintSupport Qt::Svg Qt::Test
+        VTK::CommonCore VTK::CommonDataModel VTK::FiltersCore VTK::FiltersStatistics
+        VTK::RenderingCore VTK::RenderingOpenGL2)
+    vtk_module_autoinit(TARGETS VisIVOPvHeaderLayoutTest MODULES VTK::RenderingOpenGL2)
+    add_test(NAME VisIVOPvHeaderLayout COMMAND VisIVOPvHeaderLayoutTest)
+    set_tests_properties(VisIVOPvHeaderLayout PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
