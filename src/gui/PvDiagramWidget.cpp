@@ -520,6 +520,13 @@ bool PvDiagramWidget::exportImage(const QString &path)
     // does. A vector PDF keeps the lines sharp. Laid out at exportSize(), not at
     // the pane's: a small pane must not make a file with overlapping axes.
     const QSize size = exportSize();
+    // toPainter() puts the viewport back but leaves the layout as it was for the file:
+    // lay the plot out at the window's size again at once, or the mouse (which reads
+    // the axes' geometry) is off until the next replot.
+    const auto restore = qScopeGuard([this]() {
+        this->plot->setViewport(this->plot->rect());
+        this->plot->replot(QCustomPlot::rpImmediateRefresh);
+    });
     if (path.endsWith(u".pdf"_s, Qt::CaseInsensitive))
         return this->colourBar->savePdf(path, size.width(), size.height(), QCP::epAllowCosmetic,
                                         u"VisIVO Visual Analytics"_s,

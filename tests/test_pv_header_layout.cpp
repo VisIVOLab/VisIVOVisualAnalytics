@@ -327,7 +327,16 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString file = dir.filePath(QStringLiteral("pv.png"));
+        // The window's own layout is back at once: the axes, and the mouse's reading of
+        // a point, are what they were before the file was made.
+        const QPoint probe(plot->axisRect()->rect().center());
+        const double xBefore = plot->xAxis->pixelToCoord(probe.x());
+        const double yBefore = plot->yAxis->pixelToCoord(probe.y());
+        const QRect rectBefore = plot->axisRect()->rect();
         QVERIFY(w->exportImage(file));
+        QCOMPARE(plot->axisRect()->rect(), rectBefore);
+        QCOMPARE(plot->xAxis->pixelToCoord(probe.x()), xBefore);
+        QCOMPARE(plot->yAxis->pixelToCoord(probe.y()), yBefore);
         const QImage image(file);
         QVERIFY(image.width() >= size.width() * 2 && image.height() >= size.height() * 2);
         // The layout at that size is what toPainter draws the file with.
