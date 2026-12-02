@@ -212,6 +212,8 @@ add_executable(VisIVOTests
     test_contour_settings.cpp
     TestContourSets.h
     test_contour_sets.cpp
+    TestToolParams.h
+    test_tool_params.cpp
     TestLiveRegionSpectra.h
     test_live_region_spectra.cpp
     TestRegionModel.h
@@ -231,6 +233,8 @@ add_executable(VisIVOTests
     TestThresholdShare.h
     test_threshold_share.cpp
     TestColourBarTicks.h
+    TestColourBarLayout.h
+    test_colour_bar_layout.cpp
     TestIsoLevels.h
     test_iso_levels.cpp
     test_colour_bar_ticks.cpp
@@ -544,6 +548,52 @@ if (TARGET Qt6::Widgets)
         set_tests_properties(VisIVOPaneToolbar PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
+        # The analysis tools' parameter blocks of the right Inspector (#685), laid out
+        # at the width the Inspector gives them: nothing cut (InspectorFitCheck.h).
+        add_executable(VisIVOToolParamLayoutTest
+            test_tool_param_layout.cpp
+            InspectorFitCheck.h
+            ${VISIVO_ROOT}/src/gui/ToolParamBlock.cpp
+            ${VISIVO_ROOT}/src/gui/MomentToolBlock.cpp
+            ${VISIVO_ROOT}/src/gui/IsoLevelsPanel.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOToolParamLayoutTest PROPERTIES AUTOMOC ON)
+        # The theme's font and the icons that give a control its size (spin arrows,
+        # check and radio indicators): the widths measured are the app's.
+        qt_add_resources(VisIVOToolParamLayoutTest tool_param_layout_icons
+            PREFIX "/icons"
+            BASE "${VISIVO_ROOT}/resources/icons"
+            FILES
+                ${VISIVO_ROOT}/resources/icons/chevron_up.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_up_light.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down_light.svg
+                ${VISIVO_ROOT}/resources/icons/check.svg
+                ${VISIVO_ROOT}/resources/icons/check_partial.svg
+                ${VISIVO_ROOT}/resources/icons/radio_dot.svg
+        )
+        qt_add_resources(VisIVOToolParamLayoutTest tool_param_layout_fonts
+            PREFIX "/fonts"
+            BASE "${VISIVO_ROOT}/resources/fonts"
+            FILES
+                ${VISIVO_ROOT}/resources/fonts/Lato-Light.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Regular.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Bold.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Black.ttf
+        )
+        target_include_directories(VisIVOToolParamLayoutTest PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        target_link_libraries(VisIVOToolParamLayoutTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVOToolParamLayout COMMAND VisIVOToolParamLayoutTest)
+        set_tests_properties(VisIVOToolParamLayout PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
         # The 2-D Gaussian fit's Inspector block and results table laid out at the
         # Inspector's width: no header text and no button elided (issue #493).
         add_executable(VisIVOImageFitLayoutTest
@@ -632,5 +682,80 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg AND TAR
         VTK::CommonCore VTK::CommonDataModel VTK::FiltersStatistics VTK::RenderingCore)
     add_test(NAME VisIVOLutPanel COMMAND VisIVOLutPanelTest)
     set_tests_properties(VisIVOLutPanel PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
+# ── One colour bar for every viewer (issue #682) ─────────────────────────────
+# The bar drawn on screen and in a saved picture: same look in the PV plot and
+# in a column, equal geometry across a strip, no halo, in a strip beside the data
+# in a 2-D plot's PNG and in the 3-D views' export, in the screen's font. Needs
+# QtWidgets, QtPrintSupport (QCustomPlot) and VTK (RenderExport.cpp links it), so
+# it is a process of its own and only built where they are found.
+if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
+    AND TARGET VTK::RenderingOpenGL2)
+    add_executable(VisIVOColourBarLookTest
+        test_colour_bar_look.cpp
+        ${VISIVO_ROOT}/src/gui/VolumeColorbar.cpp
+        ${VISIVO_ROOT}/src/gui/ColourBarColumn.cpp
+        ${VISIVO_ROOT}/src/gui/PlotColourBar.cpp
+        ${VISIVO_ROOT}/src/vtk/RenderExport.cpp
+        ${VISIVO_ROOT}/src/qcustomplot/qcustomplot.cpp
+    )
+    set_target_properties(VisIVOColourBarLookTest PROPERTIES AUTOMOC ON)
+    target_include_directories(VisIVOColourBarLookTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/qcustomplot
+    )
+    target_link_libraries(VisIVOColourBarLookTest PRIVATE
+        Qt::Widgets Qt::PrintSupport Qt::Svg Qt::Test
+        VTK::CommonCore VTK::FiltersSources VTK::InteractionWidgets
+        VTK::RenderingAnnotation VTK::RenderingCore VTK::RenderingOpenGL2)
+    vtk_module_autoinit(TARGETS VisIVOColourBarLookTest
+        MODULES VTK::RenderingOpenGL2 VTK::InteractionWidgets VTK::RenderingAnnotation)
+    add_test(NAME VisIVOColourBarLook COMMAND VisIVOColourBarLookTest)
+    set_tests_properties(VisIVOColourBarLook PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
+# ── PV diagram path panel (issue #693) ───────────────────────────────────────
+# The Start/End summaries of the path are whole at every width of the window or
+# pane: they wrap instead of being cut at the right. A process of its own: it
+# needs QtWidgets, QCustomPlot and VTK.
+if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
+    AND TARGET VTK::RenderingOpenGL2)
+    add_executable(VisIVOPvHeaderLayoutTest
+        test_pv_header_layout.cpp
+        ${VISIVO_ROOT}/src/gui/PvDiagramWidget.cpp
+        ${VISIVO_ROOT}/src/gui/PvPathGeometry.cpp
+        ${VISIVO_ROOT}/src/gui/ContourLayer.cpp
+        ${VISIVO_ROOT}/src/gui/VolumeColorbar.cpp
+        ${VISIVO_ROOT}/src/gui/ColourBarColumn.cpp
+        ${VISIVO_ROOT}/src/gui/PlotColourBar.cpp
+        ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
+        ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        ${VISIVO_ROOT}/src/vtk/ColorMaps.cpp
+        ${VISIVO_ROOT}/src/vtk/LutScale.cpp
+        ${VISIVO_ROOT}/src/qcustomplot/qcustomplot.cpp
+        ${VISIVO_ROOT}/resources/fonts.qrc
+    )
+    # The bundled Lato: without it the metrics are the fallback font's.
+    set_target_properties(VisIVOPvHeaderLayoutTest PROPERTIES AUTOMOC ON AUTORCC ON)
+    target_include_directories(VisIVOPvHeaderLayoutTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/app
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/gui/theme
+        ${VISIVO_ROOT}/src/vtk
+        ${VISIVO_ROOT}/src/qcustomplot
+        ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    target_link_libraries(VisIVOPvHeaderLayoutTest PRIVATE
+        Qt::Widgets Qt::PrintSupport Qt::Svg Qt::Test
+        VTK::CommonCore VTK::CommonDataModel VTK::FiltersCore VTK::FiltersStatistics
+        VTK::RenderingCore VTK::RenderingOpenGL2)
+    vtk_module_autoinit(TARGETS VisIVOPvHeaderLayoutTest MODULES VTK::RenderingOpenGL2)
+    add_test(NAME VisIVOPvHeaderLayout COMMAND VisIVOPvHeaderLayoutTest)
+    set_tests_properties(VisIVOPvHeaderLayout PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()

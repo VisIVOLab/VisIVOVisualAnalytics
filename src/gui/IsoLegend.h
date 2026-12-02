@@ -8,8 +8,9 @@
 
 /// The legend of the 3-D view's isosurfaces (issue #526): one row per level,
 /// highest first, with its colour, its value and its opacity. Floats at the
-/// right edge of the 3-D view it is attached to, where the volume's colour bar
-/// is when the volume is drawn, and lets the mouse through. Drawn like that
+/// right edge of the view's colour-bar strip (ColourBarColumn), where the
+/// volume's colour bar is when the volume is drawn, so it is never over the
+/// data, and lets the mouse through. Drawn like that
 /// bar: light text with a dark halo, no box, so it reads on any background.
 class IsoLegend : public QWidget
 {

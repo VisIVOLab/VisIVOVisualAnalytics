@@ -1,6 +1,9 @@
 #include "CatalogueFormat.h"
 #include "vtkWindowVectorField.h"
 
+#include "ColourBarColumn.h"
+#include "LutColourBar.h"
+
 #include "Catalogue3DParser.h"
 #include "RemoteFileBrowserDialog.h"
 #include "app/BackendClient.h"
@@ -471,8 +474,8 @@ void vtkWindowVectorField::onCatalogueOverlayReady()
         this->comboGalaxyShape->setEnabled(true);
     }
     // New actor starts Uniform — drop any legend left from a previous overlay.
-    if (this->catalogueScalarBar)
-        this->catalogueScalarBar->VisibilityOff();
+    if (this->catalogueBar)
+        this->catalogueBar->setShown(false);
 
     // Invalidate any density field from a previous overlay; rebuilt lazily when
     // the user turns it on for this catalogue.
@@ -528,10 +531,10 @@ void vtkWindowVectorField::setCatalogueVisible(bool on)
     this->catalogueActor->SetVisibility(on);
     // The attribute legend only makes sense while the (attribute-coloured)
     // galaxies are shown.
-    if (this->catalogueScalarBar) {
+    if (this->catalogueBar) {
         vtkMapper *mapper = this->catalogueActor->GetMapper();
         const bool coloured = mapper && mapper->GetScalarVisibility();
-        this->catalogueScalarBar->SetVisibility(on && coloured);
+        this->catalogueBar->setShown(on && coloured);
     }
     this->renderWindow->Render();
 }
@@ -645,8 +648,8 @@ void vtkWindowVectorField::clearCatalogueOverlay()
         this->renderer->RemoveActor(this->catalogueActor);
     if (this->catalogueDensityActor)
         this->renderer->RemoveActor(this->catalogueDensityActor);
-    if (this->catalogueScalarBar)
-        this->catalogueScalarBar->VisibilityOff();
+    if (this->catalogueBar)
+        this->catalogueBar->setShown(false);
     this->catalogueActor = nullptr;
     this->cataloguePoly = nullptr;
     this->cataloguePointsMapper = nullptr;
@@ -877,8 +880,8 @@ void vtkWindowVectorField::recolourCatalogue(const QString &key)
 
     if (key.isEmpty() || key == u"Uniform"_s) {
         mapper->ScalarVisibilityOff();   // back to the flat gold colour
-        if (this->catalogueScalarBar)
-            this->catalogueScalarBar->VisibilityOff();
+        if (this->catalogueBar)
+            this->catalogueBar->setShown(false);
         this->renderWindow->Render();
         return;
     }
@@ -887,8 +890,8 @@ void vtkWindowVectorField::recolourCatalogue(const QString &key)
     vtkDataArray *arr = poly ? poly->GetPointData()->GetArray(key.toUtf8().constData()) : nullptr;
     if (!arr) {
         mapper->ScalarVisibilityOff();
-        if (this->catalogueScalarBar)
-            this->catalogueScalarBar->VisibilityOff();
+        if (this->catalogueBar)
+            this->catalogueBar->setShown(false);
         this->renderWindow->Render();
         return;
     }
@@ -912,22 +915,13 @@ void vtkWindowVectorField::recolourCatalogue(const QString &key)
     mapper->SetScalarRange(range);
     mapper->ScalarVisibilityOn();
 
-    // Legend for the galaxy attribute, on the LEFT so it doesn't collide with the
-    // field's speed bar (right). Built once, then just retitled/reshown.
-    if (!this->catalogueScalarBar) {
-        this->catalogueScalarBar = vtkSmartPointer<vtkScalarBarActor>::New();
-        this->catalogueScalarBar->SetLookupTable(this->catalogueLut);
-        this->catalogueScalarBar->SetMaximumWidthInPixels(90);
-        this->catalogueScalarBar->GetPositionCoordinate()
-                ->SetCoordinateSystemToNormalizedViewport();
-        // y = 0.20 keeps it clear of the orientation-axes marker (0,0)–(0.14,0.14).
-        this->catalogueScalarBar->GetPositionCoordinate()->SetValue(0.02, 0.20);
-        this->catalogueScalarBar->SetWidth(0.10);
-        this->catalogueScalarBar->SetHeight(0.4);
-        this->renderer->AddActor2D(this->catalogueScalarBar);
+    // Legend for the galaxy attribute, beside the field's speed bar in the strip right of
+    // the view (#682). Built once, then just retitled/reshown.
+    if (!this->catalogueBar) {
+        this->catalogueBar = new LutColourBar(this->barColumn, this);
+        this->catalogueBar->setLookupTable(this->catalogueLut);
     }
-    this->catalogueScalarBar->SetTitle(key.toUtf8().constData());
-    this->catalogueScalarBar->SetVisibility(
-            this->catalogueActor->GetVisibility() ? 1 : 0);
+    this->catalogueBar->setTitle(key);
+    this->catalogueBar->setShown(this->catalogueActor->GetVisibility() != 0);
     this->renderWindow->Render();
 }

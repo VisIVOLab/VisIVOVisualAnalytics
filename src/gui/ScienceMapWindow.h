@@ -12,6 +12,7 @@
 #include <QPointer>
 
 class QVTKOpenGLNativeWidget;
+class LutColourBar;
 
 /**
  * Minimal non-modal window for displaying a 2-D float32 map received from
@@ -45,5 +46,5 @@ private:
     vtkNew<vtkTrivialProducer>         m_source;
     vtkNew<vtkImageMapToColors>        m_colors;
     vtkNew<vtkLookupTable>             m_lut;
-    vtkNew<vtkScalarBarActor>          m_colorbar;
+    LutColourBar                      *m_bar{ nullptr };   ///< the one colour bar, beside the map (#682)
 };

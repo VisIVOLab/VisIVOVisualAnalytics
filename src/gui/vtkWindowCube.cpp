@@ -68,7 +68,11 @@
 #include "ThresholdShare.h"
 #include "ColourBarTicks.h"
 #include "ProductPaneDisplay.h"
+#include "RaytraceOverlay.h"
+#include "RaytraceViewport.h"
 #include "VolumeColorbar.h"
+#include "ColourBarColumn.h"
+#include "LutColourBar.h"
 #include "IsoLegend.h"
 #include "RemoteRenderWidget.h"
 #include "SidebarPanel.h"
@@ -177,7 +181,7 @@
 #include <QDoubleValidator>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
-#include "ChannelMapsDialog.h"
+#include "ChannelMapsSettings.h"
 #include "ChannelMapsWindow.h"
 
 #include <QFileDialog>
@@ -2665,9 +2669,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     cubeGroup->addAction(ui->actionVolume);
     QObject::connect(cubeGroup, &QActionGroup::triggered, this, &vtkWindowCube::changeCubeRender);
 
-    // Compute Moment – single action always opens the dialog (FIX 1+2).
-    QObject::connect(ui->actionComputeMoment, &QAction::triggered, this,
-                     [this]() { this->setMomentOrder(0); });
+    // Compute Moment: a tool switched on in Tools; its parameters are a block of
+    // the right Inspector (issue #685, vtkWindowCube_ToolParams.cpp).
+    this->setupMomentTool();
 
     // S-02 Line-width map
     QObject::connect(ui->actionLinewidthMap, &QAction::triggered, this, [this]() {
@@ -3022,8 +3026,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     // ANALYSIS: Estimate Noise goes at the head of the group (before Compute
     // Moment), to match the sidebar's "Estimate Noise → Moment Map" order.
     this->actionEstimateNoise = new QAction(u"Estimate Noise..."_s, ui->menuTools);
-    QObject::connect(this->actionEstimateNoise, &QAction::triggered,
-                     this->noiseController, &NoiseController::startEstimation);
+    this->setupNoiseTool();   // switched on in Tools, region in the Inspector (#685)
     ui->menuTools->insertAction(ui->actionComputeMoment, this->actionEstimateNoise);
     // §5.1b: show action tooltips on hover in the Tools menu so a disabled tool states its
     // reason ("a moment map is collapsed in velocity …"), not just a status-bar tip.
@@ -3055,49 +3058,16 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     // ANALYSIS: contours of the slice and of the maps in the panes (#681).
     this->setupContourTool();
 
+    // ANALYSIS: surfaces at several levels, in the 3-D view (#526, #685).
+    this->setupIsoLevelsTool();
+
     // ANALYSIS: Channel Maps mosaic (N × M grid of consecutive slice panels).
     this->m_actChannelMaps = ui->menuTools->addAction(u"Channel Maps…"_s);
-    QAction *actChannelMaps = this->m_actChannelMaps;
-    actChannelMaps->setToolTip(
+    this->m_actChannelMaps->setToolTip(
             u"Display a mosaic of N consecutive channel slices with the same "
             u"color scale, useful for identifying coherent structures across "
-            u"the spectral axis."_s);
-    QObject::connect(actChannelMaps, &QAction::triggered, this, [this]() {
-        ChannelMapsDialog dlg(this->remoteDatasetDepth,
-                              ui->spinSlice->value() - 1,
-                              this->m_activeSliceLutName, this);
-        if (dlg.exec() != QDialog::Accepted) return;
-        auto cfg = dlg.config();
-        if (cfg.channelStart > cfg.channelEnd) return;
-        // Each panel names its channel's value on the axis the window shows,
-        // with its unit and frame (issue #496).
-        if (this->spectralAxisDescriptor().physical) {
-            for (int z = cfg.channelStart; z <= cfg.channelEnd; ++z)
-                cfg.channelCaptions.append(this->formatSpectralAxisValue(z, 8));
-        }
-        auto *win = new ChannelMapsWindow(
-                cfg,
-                this->remoteBackendUrl, this->remoteBackendToken,
-                this->remoteSessionId, this->remoteDatasetId,
-                this->remoteDatasetWidth, this->remoteDatasetHeight,
-                this->remoteDatasetDepth,
-                this->filepath, this);
-        win->show();
-        win->raise();
-        // The recipe, not just the name: this row recorded nothing, so two runs
-        // over different channel ranges were indistinguishable in the tree.
-        QVariantMap cmParams;
-        cmParams.insert(u"Channels"_s, u"%1..%2"_s.arg(cfg.channelStart + 1).arg(cfg.channelEnd + 1));
-        cmParams.insert(u"Stride"_s, QString::number(cfg.stride));
-        cmParams.insert(u"Grid"_s, u"%1 columns"_s.arg(cfg.columns));
-        cmParams.insert(u"Colour map"_s, cfg.lutName);
-        cmParams.insert(u"Scale"_s, cfg.sharedRange ? u"shared across panels"_s
-                                                    : u"per panel"_s);
-        this->registerAnalysisProduct(u"channelmaps"_s,
-                                      u"Channel maps %1..%2"_s.arg(cfg.channelStart + 1)
-                                              .arg(cfg.channelEnd + 1),
-                                      cmParams, win);
-    });
+            u"the spectral axis. Settings in Inspector ▸ Parameters."_s);
+    this->setupChannelMapsTool();
 
     // ANALYSIS: persist-to-FITS exports (sub-cube crop + moment map). These
     // round-trip the heavy work through the backend exactly like the rest
@@ -3465,9 +3435,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         ui->vtkCube->installEventFilter(this->channelOverlay);
         this->m_volumeColorbar = new VolumeColorbar(this);
         this->m_volumeColorbar->hide();   // until there is a range to show
-        this->m_volumeColorbar->attachTo(ui->vtkCube);
+        this->m_volumeColorbar->attachTo(this->m_barColumn3d);   // beside the view, not over it
         this->m_isoLegend = new IsoLegend(this);   // the isosurface levels' legend (#526)
-        this->m_isoLegend->attachTo(ui->vtkCube);
+        this->m_isoLegend->attachTo(this->m_barColumn3d);
         // The same scrubber on the 2-D Slice (see channelOverlay2d).
         this->channelOverlay2d = new ChannelOverlay(ui->vtkImage);
         ui->vtkImage->installEventFilter(this->channelOverlay2d);
@@ -4068,7 +4038,7 @@ void vtkWindowCube::requestMomentMode()
             this->remoteSessionId,
             QStringLiteral("moment"));
 
-    this->momentController->startComputation(0);
+    this->setMomentOrder(0);
 
     // Keep the UI in Slice view while computing — applyMomentMapResult() will
     // switch to Moment automatically when the result arrives.
@@ -4538,6 +4508,7 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         } else if (this->m_renderStack) {
             this->m_renderStack->setCurrentIndex(1);
             this->m_effectiveRenderMode = RenderMode::Remote;
+            this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
             // The session is still warm on the backend (held by
             // RenderManager's TTL); if the WebSocket was torn down on
             // the previous Local switch, re-open it. Hands the user a
@@ -4580,6 +4551,7 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
             this->m_renderStack->setCurrentIndex(0);
         }
         this->m_effectiveRenderMode = RenderMode::Local;
+        this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
         // The threshold is kept across the switch: the local pipeline takes
         // the field's value, which a remote session may have set (issue #82).
         if (this->m_initialThresholdApplied
@@ -4635,12 +4607,8 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
     // Local-mode QVTKOpenGLNativeWidget), which is hidden inside the
     // stack while we're in Remote mode — and the user loses access to
     // the cutting-plane channel slider.
-    if (this->m_volumeColorbar) {
-        this->m_volumeColorbar->attachTo(this->m_effectiveRenderMode == RenderMode::Remote
-                                                 ? static_cast<QWidget *>(this->m_remoteRenderWidget)
-                                                 : static_cast<QWidget *>(ui->vtkCube));
+    if (this->m_volumeColorbar)
         this->refreshVolumeColorbar();   // Linear: whose range the view is drawn over
-    }
     if (this->channelOverlay) {
         QWidget *target = (this->m_effectiveRenderMode == RenderMode::Remote)
                 ? static_cast<QWidget *>(this->m_remoteRenderWidget)
@@ -4922,6 +4890,8 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
     if (!m_simulationVolume && !m_brightnessChoice.isEmpty())
         m_brightnessUnit = m_brightnessChoice;
     m_intensityUnitNote = note;
+    if (this->m_sliceBar)
+        this->m_sliceBar->setTitle(this->volumeBarTitle());   // the bar's title carries the unit
     if (unitChanged)
         this->requestBrightnessOffers();
     this->refreshUnitAndBeamRows();
@@ -7040,6 +7010,18 @@ void vtkWindowCube::refreshVolumeColorbar()
     this->bindLutPanel(/*force=*/true, LutPanelTarget::Volume);
     if (!this->m_volumeColorbar)
         return;
+    // The ray-traced picture has its own colours and range: its bar, in the same strip.
+    if (this->m_rtView && this->m_renderStack->currentWidget() == this->m_rtView) {
+        const auto look = visivo::raytraceBarLook(this->m_rtView->overlay());
+        if (look && this->m_rtView->overlay().colourbar) {
+            this->m_volumeColorbar->setLook(*look);
+            this->m_volumeColorbar->show();
+        } else {
+            this->m_volumeColorbar->hide();
+        }
+        this->refreshFieldBars3d();
+        return;
+    }
     // A surface is drawn in one colour, and a hidden rendering has none.
     const auto range = this->volumeDataRange();
     if (!range || this->m_isosurfaceDrawn || !this->m_show3dRendering) {
@@ -8240,20 +8222,6 @@ void vtkWindowCube::set2dWcsOverlayVisible(bool visible)
 
 
 
-void vtkWindowCube::setMomentOrder(int order)
-{
-    // Cross-system busy guard: block moment computation while the cube itself
-    // is still loading (slice/isosurface requests in flight, etc.).
-    if (this->isBusy()) {
-        return;
-    }
-    // The card transition and the start diagnostics are driven by
-    // MomentMapController::computationStarted: the settings window is non-modal,
-    // so isBusy() right here is false (Compute has not been pressed yet) and
-    // both used to be skipped entirely.
-    this->momentController->startComputation(order);
-}
-
 void vtkWindowCube::showPersistentStatusMessage(const QString &text, int minDurationMs)
 {
     this->statusMessageClearTimer.stop();
@@ -8757,6 +8725,7 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     add(u"Views"_s, self->m_actShowCubeOnHeadset);
     add(u"Views"_s, self->m_actHeadsetActivity);
     // Issue #321: a box of the 3-D preview at a finer level of the cube.
+    add(u"Views"_s, self->m_actIsoLevels);
     add(u"Views"_s, self->m_actRefineBox);
     add(u"Views"_s, self->m_actClearRefinedBox);
     return t;
@@ -9257,20 +9226,8 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         auto *l = new QLabel(u"Surface color"_s, surfRow);
         l->setStyleSheet(labelCss);
         h->addWidget(l, 1);
-        auto *levelsButton = new QToolButton(surfRow);
-        levelsButton->setText(u"Levels\u2026"_s);
-        levelsButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        levelsButton->setStyleSheet(
-                QStringLiteral("QToolButton{background:transparent;border:none;color:%1;"
-                               "font-size:11px;font-weight:600;}")
-                        .arg(pri));
-        levelsButton->setToolTip(
-                u"Draw several surfaces at once: a number of levels spaced linearly or "
-                u"logarithmically between two values, or a list, each with its own colour and "
-                u"opacity."_s);
-        QObject::connect(levelsButton, &QToolButton::clicked, this,
-                         &vtkWindowCube::openIsoLevelsDialog);
-        h->addWidget(levelsButton, 0);
+        // Surfaces at several levels are a tool of the right Inspector (Tools >
+        // Isosurface Levels), not a button of this dock (issue #685).
         rehost(ui->btnCubeColor);
         ui->btnCubeColor->setParent(surfRow);
         h->addWidget(ui->btnCubeColor, 0);
@@ -11854,7 +11811,7 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
 QWidget *vtkWindowCube::viewWidget(const PaneView &v) const
 {
     switch (v.kind) {
-    case ViewId::View3D:   return m_renderStack;
+    case ViewId::View3D:   return m_renderHost;
     case ViewId::Slice2D:  return ui->vtkImage;
     case ViewId::Spectrum: return probePlotWidget;   // ProfileWidget (null until first probe)
     // §3.2 B3: a Product has NO shared singleton widget — each pane owns a Pane2DView
@@ -12944,7 +12901,7 @@ void vtkWindowCube::buildPaneSlots()
             l->addWidget(w);
         w->hide();
     };
-    park(m_renderStack);
+    park(m_renderHost);
     park(ui->vtkImage);
     park(m_vtkMoment);
 
@@ -14811,7 +14768,9 @@ void vtkWindowCube::setMomentActionsEnabled(bool enabled)
     const bool finalEnabled = enabled && available;
     const QString tooltip = available ? QString {} : kMomentBackendTooltip;
 
-    ui->actionComputeMoment->setEnabled(finalEnabled);
+    // A tool that is on stays reachable (to switch it off) while a run goes on:
+    // its block greys Compute itself.
+    ui->actionComputeMoment->setEnabled(finalEnabled || ui->actionComputeMoment->isChecked());
     ui->actionComputeMoment->setToolTip(tooltip);
     ui->actionComputeMoment->setStatusTip(tooltip);
 
@@ -14859,7 +14818,7 @@ void vtkWindowCube::updateBackendDerivedActionsAvailability()
         const bool noiseBusy = this->noiseController && this->noiseController->isBusy();
         const bool noiseEnabled = available && !this->cubeOpenWatcher.isRunning()
                 && !this->remotePreviewWatcher.isRunning() && !noiseBusy;
-        this->actionEstimateNoise->setEnabled(noiseEnabled);
+        this->actionEstimateNoise->setEnabled(noiseEnabled || this->actionEstimateNoise->isChecked());
         this->actionEstimateNoise->setToolTip(available ? QString {} : kNoiseBackendTooltip);
         this->actionEstimateNoise->setStatusTip(available ? QString {} : kNoiseBackendTooltip);
     }
@@ -15307,14 +15266,17 @@ void vtkWindowCube::applyMomentToolGate()
     static const QString reasonNoSelectedRegion =
             u"select a region first (click it on the 2D Slice)"_s;
     static const QString reasonNoContourView =
-            u"contours of the 2D Slice, of a map or of the PV diagram: show one in a pane (the pane's ▾ menu)"_s;
+            u"contours of the 2D Slice, of a map or of the PV diagram: show one in a pane (the pane's \u25be menu)"_s;
+    static const QString reasonIsoRemote =
+            u"the server draws this 3D view with one surface: switch the 3D view to local "
+            u"rendering for surfaces at several levels"_s;
     // Every reason this function writes, so a tooltip of ours is never mistaken
     // for the tool's own sentence and cached over it.
     static const QSet<QString> ourReasons{ reasonNoSlice,      reasonNo3d, reasonSliceAcrossXY,
                                            reasonNoProbe,      reasonNoRegion,
                                            reasonNoImageView,  reasonNoLinkTargets,
                                            reasonNoMoment,     reasonNoSelectedRegion,
-                                           reasonNoContourView };
+                                           reasonNoContourView, reasonIsoRemote };
 
     // enabled=false with a reason disables + explains; otherwise the action goes
     // back to its own baseline and its own tooltip.
@@ -15381,6 +15343,7 @@ void vtkWindowCube::applyMomentToolGate()
     in.celestialWcs = this->remoteDatasetCtype[0].trimmed().isEmpty()
             || this->remoteHasCelestialAxes();
     in.sliceAlongZ = this->sliceAlongZ();
+    in.render3dLocal = this->m_effectiveRenderMode != RenderMode::Remote;
     const CubeToolGate::Decision d = CubeToolGate::evaluate(in);
 
     // Hidden rather than greyed: no state would ever make these apply to this
@@ -15467,6 +15430,10 @@ void vtkWindowCube::applyMomentToolGate()
     m_momentToolGated = !d.slice2dTools;
     // Contours need the slice or a map on screen, whichever way the slice is cut.
     applyGate(m_actContours.data(), m_cubeActionsEnabled && d.contours, reasonNoContourView);
+    // Surfaces at several levels need the 3-D view on screen and drawn locally. The
+    // gate un-arms the tool when they go; the surfaces themselves stay drawn.
+    applyGate(m_actIsoLevels.data(), m_cubeActionsEnabled && d.isoLevels,
+              in.view3dVisible ? reasonIsoRemote : reasonNo3d);
 
     // The mirror image: the tools that act on the 3-D VIEW. The lasso installs
     // its double-click observer on the 3-D interactor and the spectral picker
@@ -16025,7 +15992,7 @@ void vtkWindowCube::changeCubeColor()
 {
     if (this->viewingIsosurface() && this->isoLevelsActive()) {
         // Each surface has its own colour: the levels editor sets them.
-        this->openIsoLevelsDialog();
+        this->showIsoLevelsTool();
     } else if (this->viewingIsosurface()) {
         double rgb[3];
         this->currentIsosurfaceActor->GetProperty()->GetColor(rgb);

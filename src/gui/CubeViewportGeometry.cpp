@@ -6,7 +6,6 @@
 #include <vtkImageData.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
-#include <vtkScalarBarActor.h>
 #include <vtkTextProperty.h>
 
 #include <algorithm>
@@ -192,7 +191,7 @@ ImageGutter imageGutter(bool wcsAxesVisible, double rightGutter, double dpr)
         g.top *= dpr;
     }
     // `right` is the measured colorbar column (already device px); clamp in device px.
-    g.right = std::clamp(rightGutter, 96. * dpr, 200. * dpr);
+    g.right = std::clamp(rightGutter, 96. * dpr, 600. * dpr);
     return g;   // `right` (the colorbar's) survives the axes being hidden
 }
 
@@ -341,51 +340,15 @@ bool fitImageInGutter(vtkRenderer *renderer, vtkImageData *image, const ImageGut
     return true;
 }
 
-void layoutColorbarInGutter(vtkScalarBarActor *bar, vtkRenderer *renderer,
-                            const ImageGutter &g, const ImageRect &dataArea, double dpr)
+std::optional<std::pair<int, int>> colourbarSpan(const int size[2], const ImageRect &dataArea,
+                                                 double dpr)
 {
-    if (!bar || !renderer) {
-        return;
-    }
-    const int *size = renderer->GetSize();
-    if (!size || size[0] <= 0 || size[1] <= 0) {
-        return;
-    }
-    const double W = static_cast<double>(size[0]);
-    const double H = static_cast<double>(size[1]);
-    // All device px (renderer->GetSize() is device px); authored numbers × dpr.
-    const double gap = kColorbarGap * dpr;      // data area → bar
-    const double barW = kColorbarBarWidth * dpr;
-    const double pad = kColorbarTextPad * dpr;
-    const double boxW = std::max(g.right - gap - kColorbarMargin * dpr, barW + pad + 8. * dpr);
-    // Level with the image (data area), not the inner box — otherwise the bar's
-    // top/bottom fifths map values onto the letterbox bands.
-    const double barY = dataArea.valid ? dataArea.y : g.bottom;
-    const double boxH = std::max(dataArea.valid ? dataArea.height : H - g.bottom - g.top, 1.);
-
-    bar->SetOrientationToVertical();
-    bar->GetPositionCoordinate()->SetCoordinateSystemToNormalizedViewport();
-    bar->SetPosition((W - g.right + gap) / W, barY / H);
-    bar->SetWidth(boxW / W);
-    bar->SetHeight(boxH / H);
-    bar->SetMaximumWidthInPixels(static_cast<int>(boxW));
-    bar->SetMaximumHeightInPixels(static_cast<int>(boxH));
-    bar->SetNumberOfLabels(5);
-    bar->SetLabelFormat("%.3g");   // 0.0386 → "0.0386"; exact extrema live in STATISTICS
-    bar->SetTitle("");
-    bar->UnconstrainedFontSizeOn();
-    // Pin the swatch to a fixed width instead of inheriting the default BarRatio
-    // (0.375): the label column is then exactly what gutter2dFor() measured, so both
-    // sides of the gap are sized by the same code and the value can't clip (§3.0b).
-    bar->SetBarRatio(std::clamp(barW / boxW, 0.05, 0.9));
-    bar->SetTextPad(static_cast<int>(pad));
-    if (auto *tp = bar->GetLabelTextProperty()) {
-        tp->SetFontSize(kColorbarLabelFontSize);   // VTK scales by DPI itself
-        tp->SetColor(0.85, 0.90, 0.95);
-        tp->BoldOff();
-        tp->ShadowOff();
-        tp->SetJustificationToLeft();
-    }
+    if (!size || size[1] <= 0 || !dataArea.valid || dataArea.height <= 0. || !(dpr > 0.))
+        return std::nullopt;
+    // The renderer's y runs up from the bottom of the widget; the widget's runs down.
+    const double top = (static_cast<double>(size[1]) - dataArea.y - dataArea.height) / dpr;
+    return std::make_pair(static_cast<int>(std::lround(top)),
+                          std::max(1, static_cast<int>(std::lround(dataArea.height / dpr))));
 }
 
 bool readNormalizedCamera(vtkRenderer *renderer, const ImageRect &dataArea,

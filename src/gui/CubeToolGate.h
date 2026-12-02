@@ -88,6 +88,9 @@ struct Inputs
     bool spectralAxis{ true };
     /// The two first axes carry a celestial WCS.
     bool celestialWcs{ true };
+    /// The 3-D view is drawn by this window itself, not by the server: the
+    /// surfaces at several levels (#526) are built from the local mesh.
+    bool render3dLocal{ true };
     /// The slice is a z plane (a channel). A simulation volume's slice may be
     /// taken along x or y (#524): its pixels are then not the cube's x and y,
     /// so the tools that read or draw cube pixel coordinates have nothing to
@@ -120,6 +123,8 @@ struct Decision
     /// Unlike the slice family it does not need the slice along Z: contours of a
     /// slice cut along x or y are drawn on that slice.
     bool contours{ false };
+    /// Isosurface Levels: the 3-D view on screen, drawn locally (#685).
+    bool isoLevels{ false };
     bool linkViews{ false };
     /// Line width, baseline, stacking, polarimetry, source finding, kinematic
     /// model: they read the third axis as a spectrum. Hidden, not greyed, on a
@@ -152,6 +157,7 @@ inline Decision evaluate(const Inputs &in)
     d.redoRegion = in.regionRedo;
     d.contours = in.slice2dVisible || in.regionMapVisible || in.slicePaneAvailable
             || in.pvPaneVisible;
+    d.isoLevels = in.view3dVisible && in.render3dLocal;
     d.sendSliceToImageViewer = in.imageViewerOpen;
     d.linkViews = in.haveLinkTargets;
     // What the data IS, not what is on screen: fixed for a dataset.

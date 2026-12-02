@@ -149,8 +149,10 @@ from a sample, so Min and Max may lie inside the true range.
 - *Isosurface*: a closed surface at the threshold, computed on the backend.
   A large cube is sampled to at most 256³ voxels; a surface still too large is
   refused with a request for a higher threshold.
-- *Isosurface, several levels*: *Levels…* beside *Surface color* opens the
-  levels editor. Give a count between two values, *Linear* or *Log* spaced (log
+- *Isosurface, several levels*: *Tools ▸ Views ▸ Isosurface Levels* switches on
+  the levels editor, a block of *Inspector ▸ Parameters* (the tool is available
+  while the 3-D view is on screen and drawn locally; switching it off keeps the
+  surfaces). Give a count between two values, *Linear* or *Log* spaced (log
   suits a simulation's density over many decades; it needs both values above
   zero), or type the levels (`0.01, 0.1, 1`); at most 8. Each level has its
   own colour (by default the colour map's at that value) and opacity. The
@@ -224,9 +226,27 @@ and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
   too.
 - Colour range (*Min* and *Max* in the LUT editor): values below Min take the
   first colour, above Max the last. It is independent of the threshold.
-- Colour bar (right edge of the 3-D view): spans Min to Max, titled with
-  `BUNIT`, with a notch at the threshold and the part below it dimmed. Hidden
-  for the isosurface (the isosurface levels have their own legend).
+- Colour bar (a strip right of the 3-D view, never over the data): spans Min
+  to Max, titled with `BUNIT`, with a notch at the threshold and the part below
+  it dimmed. Hidden for the isosurface (the isosurface levels have their own
+  legend, in the same strip). With several fields added, their bars stand side
+  by side in the strip, each titled with its field and unit. The 3-D view
+  gets narrower by the strip; with no bar shown it has the whole width.
+
+### The colour bar, everywhere
+
+Every viewer draws the same bar, with the same width, type, five labelled
+values and a title with the unit, in a column beside the data and never over
+it: the cube's 3-D view (local, remote and ray-traced), its 2-D slice and
+moment map, the panes, the image viewer, the particle and point viewers, the
+volume and velocity-field viewers and the map windows. Several bars stand side
+by side. The PV diagram and the channel maps keep theirs in a strip beside the
+plot, in the same type and width. The labels are plain text, light on a dark
+view and dark on a white one, with no outline or frame; the bars of one strip
+start and end together; a range so narrow that three digits would write every
+label alike gets the digits it needs. *Save View As*, the PDF and SVG forms and
+the movie frames add the same strip beside the picture, in the same font, so a
+saved image reads like the screen.
 
 ### Colour maps
 
@@ -317,11 +337,12 @@ Rules that decide availability:
 
 ### Maps
 
-- *Compute Moment…*: see [Moment maps](moment-maps.md).
-- *Channel Maps…*: a grid of channels with one colour map and one data range.
-  Set *Start channel*, *End channel* (default: the current channel and the 63
-  after it), *Stride*, *Columns* (default 8) and the colour map, then
-  *Generate*. Every panel is titled with its channel and its value on the
+- *Compute Moment*: see [Moment maps](moment-maps.md).
+- *Channel Maps*: a grid of channels with one colour map and one data range.
+  Switch it on; its parameters are in *Inspector ▸ Parameters*. Set *Start
+  channel*, *End channel* (default: the current channel and the 63 after it),
+  *Stride*, *Columns* (default 8) and the colour map, then *Generate*; the
+  block says how many panels that makes, and stays for the next mosaic. Every panel is titled with its channel and its value on the
   cube window's spectral axis (for example *CH 16* over *32.15 km/s LSRK*),
   keeps the pixel aspect of the image, and shows its axes only on the left and
   bottom edges; the window opens wide enough for the columns asked for.

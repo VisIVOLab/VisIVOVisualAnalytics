@@ -5,6 +5,8 @@
 #include "ColourBarTicks.h"
 #include "LutScale.h"
 #include "SaveViewDialog.h"
+#include "ColourBarColumn.h"
+#include "LutColourBar.h"
 #include "VolumeColorbar.h"
 #include "WindowCloseShortcut.h"
 #include "app/BackendClient.h"
@@ -482,13 +484,11 @@ void vtkWindowVbtVolume::setupRenderer()
     this->boxActor->SetVisibility(1);
     this->renderer->AddActor(this->boxActor.Get());
 
-    this->scalarBar->SetLookupTable(this->colorTransfer.Get());
-    this->scalarBar->SetMaximumWidthInPixels(100);
-    this->scalarBar->SetPosition(0.88, 0.1);
-    this->scalarBar->GetTitleTextProperty()->SetColor(1.0, 1.0, 1.0);
-    this->scalarBar->GetLabelTextProperty()->SetColor(1.0, 1.0, 1.0);
-    this->scalarBar->SetVisibility(1);
-    this->renderer->AddViewProp(this->scalarBar.Get());
+    // The colour bar stands in a strip beside the volume, never over it (#682).
+    this->barColumn = ColourBarColumn::wrap(this->vtkWidget);
+    this->barColumn->setBackground(QColor::fromRgbF(0.04, 0.04, 0.08));   // the renderer's
+    this->colourBar = new LutColourBar(this->barColumn, this);
+    this->colourBar->setLookupTable(this->colorTransfer.Get());
 
     // Loading placeholder — visible until applySubsetResult() finishes.
     {
@@ -835,7 +835,8 @@ void vtkWindowVbtVolume::updateTransferFunctions()
         this->scalarBarLut->SetTableValue(i, rgb[0], rgb[1], rgb[2], 1.0);
     }
     this->scalarBarLut->Build();
-    this->scalarBar->SetLookupTable(this->scalarBarLut.Get());
+    this->colourBar->setLookupTable(this->scalarBarLut.Get());
+    this->colourBar->refresh();   // the table's colours and range were just rewritten
     this->updateScalarBar();
 
     static const char *kBlendNames[] = { "composite", "MIP", "MinIP" };
@@ -865,8 +866,8 @@ void vtkWindowVbtVolume::updateBoundsContext()
 void vtkWindowVbtVolume::updateScalarBar()
 {
     const QString activeField = this->comboScalarField ? this->comboScalarField->currentText() : QString();
-    this->scalarBar->SetTitle(activeField.toStdString().c_str());
-    this->scalarBar->SetVisibility(this->comboScalarField && this->comboScalarField->count() > 0 ? 1 : 0);
+    this->colourBar->setTitle(activeField);
+    this->colourBar->setShown(this->comboScalarField && this->comboScalarField->count() > 0);
 }
 
 void vtkWindowVbtVolume::resetView()
@@ -996,10 +997,11 @@ void vtkWindowVbtVolume::applyBackground()
         this->renderer->SetBackground(0.04, 0.04, 0.08);
     }
     this->applyBoxActorColors(dark);
-    // Update scalar bar text colour
-    const double textColor = dark ? 1.0 : 0.1;
-    this->scalarBar->GetTitleTextProperty()->SetColor(textColor, textColor, textColor);
-    this->scalarBar->GetLabelTextProperty()->SetColor(textColor, textColor, textColor);
+    if (this->barColumn) {
+        double bg[3];
+        this->renderer->GetBackground(bg);
+        this->barColumn->setBackground(QColor::fromRgbF(bg[0], bg[1], bg[2]));
+    }
     this->renderWindow->Render();
 }
 
@@ -1036,7 +1038,7 @@ void vtkWindowVbtVolume::applyKnownGoodVisibleFallback(double minValue, double m
     this->opacityTransfer->AddPoint(maxValue, 0.9);
 
     this->boxActor->SetVisibility(1);
-    this->scalarBar->SetVisibility(1);
+    this->colourBar->setShown(true);
     this->boxActor->SetBounds(bounds);
     this->renderer->ResetCamera(bounds);
     this->renderer->ResetCameraClippingRange(bounds);
@@ -1272,36 +1274,18 @@ void vtkWindowVbtVolume::saveViewAs3d()
     source.window = this->renderWindow;
     source.renderer = this->renderer;
     source.axes = this->boxActor;
-    source.colourbarInScene = true;
-    source.hideInScene = visivo::renderexport::sceneHider(
-            { this->boxActor.Get(), this->scalarBar.Get() }, this->axesWidget.Get());
-    if (this->scalarBar->GetVisibility()) {
-        // The bar's own title is the field's name; its colours are the LUT's.
-        const double *range = this->scalarBarLut->GetTableRange();
-        const bool log = this->scalarBarLut->GetScale() == VTK_SCALE_LOG10;
-        if (range[1] > range[0] && (!log || range[0] > 0.0)) {
-            VolumeColorbar::Look look;
-            for (int i = 0; i < 256; ++i) {
-                double rgb[4];
-                this->scalarBarLut->GetTableValue(i, rgb);
-                look.colours << QColor::fromRgbF(rgb[0], rgb[1], rgb[2]);
-            }
-            QVector<double> values;
-            const QVector<double> positions{ 0.0, 0.25, 0.5, 0.75, 1.0 };
-            for (const double u : positions)
-                values << (log ? range[0] * std::pow(range[1] / range[0], u)
-                               : range[0] + (range[1] - range[0]) * u);
-            const QStringList labels = visivo::tickLabels(values);
-            for (int i = 0; i < positions.size(); ++i)
-                look.ticks << qMakePair(positions[i], labels[i]);
-            look.title = this->comboScalarField ? this->comboScalarField->currentText() : QString();
-            source.colourbar = [look](QPainter &painter, const QSize &view) {
-                QFont font = VolumeColorbar::barFont();
-                font.setPixelSize(QFontInfo(font).pixelSize());   // as large as on screen
-                painter.setFont(font);
-                const QFontMetrics fm(font);
-                VolumeColorbar::paint(painter, VolumeColorbar::placement(view, fm, look), fm, look);
+    source.hideInScene = visivo::renderexport::sceneHider({ this->boxActor.Get() },
+                                                          this->axesWidget.Get());
+    // The colour bars stand in a strip beside the view; a saved picture adds the same
+    // strip (#682).
+    if (this->barColumn) {
+        const ColourBarColumn::Snapshot strip = this->barColumn->snapshot();
+        if (!strip.bars.isEmpty()) {
+            source.colourbar = [strip](QPainter &painter, const QSize &size) {
+                ColourBarColumn::paint(painter, size, strip);
             };
+            source.colourbarColumn = strip.width;
+            source.colourbarBackground = strip.background;
         }
     }
     const QString saved = visivo::saveViewAs(source);

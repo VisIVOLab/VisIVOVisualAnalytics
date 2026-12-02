@@ -42,6 +42,8 @@ class QSlider;
 class QStackedWidget;
 class QToolButton;
 class QVTKOpenGLNativeWidget;
+class ColourBarColumn;
+class LutColourBar;
 
 struct VbtFilterTaskResult
 {
@@ -222,7 +224,8 @@ private:
     vtkSmartPointer<vtkToneMappingPass> m_splatPass;
     vtkNew<vtkActor> actor;
     vtkNew<vtkCubeAxesActor> boxActor;
-    vtkNew<vtkScalarBarActor> scalarBar;
+    ColourBarColumn *barColumn{ nullptr };   ///< the strip beside the points (#682)
+    LutColourBar *colourBar{ nullptr };      ///< the one colour bar, in that strip
     vtkNew<vtkOrientationMarkerWidget> axesWidget;
     vtkNew<vtkTextActor> m_loadingActor;
 };
