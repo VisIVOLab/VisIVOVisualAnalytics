@@ -92,7 +92,11 @@ Because it is on the cube's grid:
 - a region drawn on it is a region of the cube: it appears on the slice and
   the other maps, and gives the live spectrum and the statistics of the cube
   (see [Regions](region-pv-noise.md));
-- a PV path drawn on it cuts the cube;
+- a PV path drawn on it cuts the cube; the map is also what the slice tools
+  draw on: click its pane to make it active, then arm *Extract PV Diagram…*, a
+  region or the probe (see
+  [Drawing on a moment map](region-pv-noise.md#drawing-on-a-moment-map), which
+  holds for an added map too);
 - its contours are a source of the Contours tool (see [Contours](#contours)):
   with *Tools ▸ Contours ▸ Show Contours* on, pick the map in the *Contours of*
   box of *Inspector ▸ Parameters*. They are drawn on the pane that shows the

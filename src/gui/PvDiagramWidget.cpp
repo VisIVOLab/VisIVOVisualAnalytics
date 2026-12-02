@@ -2,12 +2,12 @@
 
 #include "ColorMaps.h"
 #include "ContourLayer.h"
+#include "FlowLayout.h"
 #include "PvDisplay.h"
 #include "PvPathGeometry.h"
 #include "qcustomplot.h"
 #include "theme/VisivoTheme.h"
 
-#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -135,12 +135,23 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     auto *footerColumn = new QVBoxLayout(footer);
     footerColumn->setContentsMargins(12, 8, 12, 8);
     footerColumn->setSpacing(6);
-    auto *footerLayout = new QHBoxLayout;
-    footerLayout->setSpacing(10);
-    footerColumn->addLayout(footerLayout);
-    auto *rangeLayout = new QHBoxLayout;
-    rangeLayout->setSpacing(8);
-    footerColumn->addLayout(rangeLayout);
+    // One strip that wraps: in a quarter of the window the controls take a second
+    // line rather than being cut. Items that belong together (a label and its
+    // field) sit in a group, which wraps as one.
+    auto *footerFlow = new FlowLayout(nullptr, 10, 6);
+    footerColumn->addLayout(footerFlow);
+    const auto makeGroup = [footer, footerFlow](std::initializer_list<QWidget *> parts) {
+        auto *group = new QWidget(footer);
+        auto *row = new QHBoxLayout(group);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(8);
+        for (QWidget *part : parts) {
+            part->setParent(group);
+            row->addWidget(part);
+        }
+        footerFlow->addWidget(group);
+        return group;
+    };
 
     auto *widthLabel = new QLabel(u"Width"_s, footer);
     widthLabel->setStyleSheet(u"color: %1; font-size: 11px; background: transparent;"_s.arg(tKey()));
@@ -163,22 +174,17 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     m_smoothCheck->setToolTip(u"Cut along a smooth curve through the vertices instead of straight segments"_s);
     auto *btnNew = new QPushButton(u"New path"_s, footer);
     btnNew->setToolTip(u"Discard this path and draw a new one on the image"_s);
-    footerLayout->addWidget(widthLabel);
-    footerLayout->addWidget(m_widthSpin);
-    footerLayout->addWidget(m_widthArcsecSpin);
-    footerLayout->addWidget(m_smoothCheck);
-    footerLayout->addWidget(btnNew);
-    footerLayout->addStretch(1);
+    makeGroup({ widthLabel, m_widthSpin, m_widthArcsecSpin });
+    footerFlow->addWidget(m_smoothCheck);
+    footerFlow->addWidget(btnNew);
 
-    auto *buttonBox = new QDialogButtonBox(footer);
     auto *btnFits = new QPushButton(u"Save as FITS\u2026"_s);
     btnFits->setToolTip(u"Save the PV diagram as a 2-D FITS image with WCS (offset × spectral axis) "
                         u"in the Workspace Exports"_s);
     auto *btnSave = new QPushButton(u"Save as PNG\u2026"_s);
     btnSave->setToolTip(u"Save the PV diagram as a PNG image"_s);
-    buttonBox->addButton(btnFits, QDialogButtonBox::ActionRole);
-    buttonBox->addButton(btnSave, QDialogButtonBox::ActionRole);
-    footerLayout->addWidget(buttonBox);
+    footerFlow->addWidget(btnFits);
+    footerFlow->addWidget(btnSave);
 
     // ── Second row: the part of the band the cut covers, and the path as a region.
     auto *rangeLabel = new QLabel(u"Range"_s, footer);
@@ -207,15 +213,11 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
                           u"regions, in a ds9 or CRTF file"_s);
     auto *btnFromRegion = new QPushButton(u"Path from region"_s, footer);
     btnFromRegion->setToolTip(u"Use the selected line (or polyline) region as the PV path"_s);
-    rangeLayout->addWidget(rangeLabel);
-    rangeLayout->addWidget(m_rangeMode);
-    rangeLayout->addWidget(m_rangeFrom);
-    rangeLayout->addWidget(new QLabel(u"\u2013"_s, footer));
-    rangeLayout->addWidget(m_rangeTo);
-    rangeLayout->addWidget(btnWhole);
-    rangeLayout->addStretch(1);
-    rangeLayout->addWidget(btnFromRegion);
-    rangeLayout->addWidget(btnRegion);
+    makeGroup({ rangeLabel, m_rangeMode, m_rangeFrom, new QLabel(u"\u2013"_s, footer),
+                m_rangeTo });
+    footerFlow->addWidget(btnWhole);
+    footerFlow->addWidget(btnFromRegion);
+    footerFlow->addWidget(btnRegion);
 
     root->addWidget(footer);
     QObject::connect(btnWhole, &QPushButton::clicked, this, [this]() {
@@ -406,6 +408,7 @@ void PvDiagramWidget::buildHeaderUi()
         form->setHorizontalSpacing(24);
         form->setVerticalSpacing(6);
         form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
         hLayout->addWidget(box, 1);
         return form;
@@ -424,6 +427,9 @@ void PvDiagramWidget::buildHeaderUi()
                 u"font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace;"_s
                         .arg(tValue()));
         labelOut->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        // A long value (a path's end point, the spectral axis) goes onto a second
+        // line in a narrow pane rather than being cut at the box's edge.
+        labelOut->setWordWrap(true);
         form->addRow(keyLbl, labelOut);
     };
 

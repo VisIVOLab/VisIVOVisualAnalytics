@@ -367,7 +367,8 @@ of the curve in its history rather than your vertices.
 
 ### Drawing on a moment map
 
-Click the moment pane to make it active, then arm *Extract PV Diagram…* or
+This works for any map on the cube's grid: a moment map, and a 2-D map added
+with *Data ▸ Add 2-D Map to Session…*. Click the map's pane to make it active, then arm *Extract PV Diagram…* or
 the probe: the tool works on the map, which keeps its title and colours. If
 the 2-D Slice was in another pane, that pane becomes *Channels*: it follows
 the channel bar and shows the path too. The path is drawn on every map pane of
@@ -376,7 +377,7 @@ channels back.
 
 ### The diagram
 
-Footer controls:
+Footer controls (in a narrow pane they wrap onto a second line):
 
 - *Width*: width of the cut across the path, in cube pixels, and next to it
   the same width in arcsec (what a pixel of width is on the sky times the

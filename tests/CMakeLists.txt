@@ -525,6 +525,46 @@ if (TARGET Qt6::Widgets)
         set_tests_properties(VisIVOComboDim PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
+        # No clipped labels in the narrow docks and panes (issue #584): the wrapping
+        # strip and the Contours block at the Inspector's width. The colour map list
+        # comes from VTK in the app, so the test supplies its own.
+        add_executable(VisIVOReadableFieldsTest
+            test_readable_fields.cpp
+            ${VISIVO_ROOT}/src/gui/ContourSettingsPanel.cpp
+            ${VISIVO_ROOT}/src/gui/ContourToolBlock.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOReadableFieldsTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVOReadableFieldsTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+            ${VISIVO_ROOT}/src/vtk
+        )
+        target_link_libraries(VisIVOReadableFieldsTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVOReadableFields COMMAND VisIVOReadableFieldsTest)
+        set_tests_properties(VisIVOReadableFields PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+        # The Inspector's Provenance block follows the session (issue #584): it
+        # clears when its product is removed. The registry holds a QWidget
+        # pointer, so this needs QtWidgets too.
+        add_executable(VisIVOProvenanceFollowTest
+            test_provenance_follow.cpp
+            ${VISIVO_ROOT}/src/app/ProductRegistry.cpp
+            ${VISIVO_ROOT}/src/app/ProvenanceFollow.h
+        )
+        set_target_properties(VisIVOProvenanceFollowTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVOProvenanceFollowTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+        )
+        target_link_libraries(VisIVOProvenanceFollowTest PRIVATE Qt::Widgets Qt::Test)
+        add_test(NAME VisIVOProvenanceFollow COMMAND VisIVOProvenanceFollowTest)
+        set_tests_properties(VisIVOProvenanceFollow PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
         # The strip above the pane grid that the cube and the particle windows share
         # (PaneToolbar): its items, sizes, glyphs and enable rule. The pane glyphs are
         # Qt resources of the app; they are compiled in here too.
