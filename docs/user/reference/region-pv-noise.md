@@ -470,7 +470,7 @@ double-click the row, or right-click ▸ *Show the Numbers Again*, to reopen the
 panel. A new box adds a row; the same box updates it.
 
 The median of the per-channel σ is then used by *Compute Moment…* (*3σ of the
-noise estimate*), the *Line-width Map…* mask (3σ) and the *Kinematic Lasso*
+noise estimate*), the *Line-width Map* mask (3σ) and the *Kinematic Lasso*
 threshold, and each records it in its provenance. Without an estimate each tool
 uses its own σ over the whole cube.
 

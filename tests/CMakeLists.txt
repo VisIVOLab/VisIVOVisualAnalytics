@@ -554,6 +554,10 @@ if (TARGET Qt6::Widgets)
             ${VISIVO_ROOT}/src/gui/ToolParamBlock.cpp
             ${VISIVO_ROOT}/src/gui/MomentToolBlock.cpp
             ${VISIVO_ROOT}/src/gui/IsoLevelsPanel.cpp
+            ${VISIVO_ROOT}/src/gui/LinewidthBlock.cpp
+            ${VISIVO_ROOT}/src/gui/BaselineBlock.cpp
+            ${VISIVO_ROOT}/src/gui/StackBlock.cpp
+            ${VISIVO_ROOT}/src/gui/LteParamBlock.cpp
             ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
         )
         set_target_properties(VisIVOToolParamLayoutTest PROPERTIES AUTOMOC ON)
@@ -587,7 +591,9 @@ if (TARGET Qt6::Widgets)
             ${VISIVO_ROOT}/src/gui
             ${VISIVO_ROOT}/src/gui/theme
         )
-        target_link_libraries(VisIVOToolParamLayoutTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        # LteParamBlock lists the session's datasets through the BackendClient.
+        target_link_libraries(VisIVOToolParamLayoutTest PRIVATE
+            visivo_test_support Qt::Widgets Qt::Svg Qt::Test Qt::Concurrent)
         add_test(NAME VisIVOToolParamLayout COMMAND VisIVOToolParamLayoutTest)
         set_tests_properties(VisIVOToolParamLayout PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)

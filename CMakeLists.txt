@@ -671,14 +671,20 @@ set(PROJECT_SOURCES
         src/gui/MomentMapController.h
         src/gui/ScienceMapWindow.cpp
         src/gui/ScienceMapWindow.h
-        src/gui/LinewidthDialog.cpp
-        src/gui/LinewidthDialog.h
         src/gui/LteCoDialog.cpp
         src/gui/LteCoDialog.h
-        src/gui/BaselineDialog.cpp
-        src/gui/BaselineDialog.h
-        src/gui/StackDialog.cpp
-        src/gui/StackDialog.h
+        src/gui/LteParamBlock.cpp
+        src/gui/LteParamBlock.h
+        src/gui/LteResultView.cpp
+        src/gui/LteResultView.h
+        src/gui/LinewidthBlock.cpp
+        src/gui/LinewidthBlock.h
+        src/gui/BaselineBlock.cpp
+        src/gui/BaselineBlock.h
+        src/gui/StackBlock.cpp
+        src/gui/StackBlock.h
+        src/gui/SpectralToolParams.h
+        src/gui/ToolBackgroundRun.h
         src/gui/SourceFindDialog.cpp
         src/gui/SourceFindDialog.h
         src/gui/SkavaSourceFindDialog.cpp
@@ -756,6 +762,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Probe.cpp
         src/gui/vtkWindowCube_Polarisation.cpp
         src/gui/vtkWindowCube_Lte.cpp
+        src/gui/vtkWindowCube_SpectralTools.cpp
         src/gui/vtkWindowCube_Cosmology.cpp
         src/gui/vtkWindowCube_Region.cpp
         src/gui/vtkWindowCube_LutPanel.cpp

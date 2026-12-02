@@ -332,8 +332,9 @@ Rules that decide availability:
 - *Pin Spectrum*: saves the current probed spectrum as a product.
 - *Extract PV Diagram…*: position-velocity diagram along a path. See
   [Regions, PV diagrams, noise](region-pv-noise.md).
-- *Line-width Map…*, *Baseline Subtraction…*, *Stack Cubes to a Spectrum…*:
-  see [Spectral analysis tools](spectral-tools.md).
+- *Line-width Map*, *Baseline Subtraction*, *Stack Cubes to a Spectrum*,
+  *CO Isotopologues (LTE)*: switch them on; their settings are in *Inspector ▸
+  Parameters*. See [Spectral analysis tools](spectral-tools.md).
 
 ### Maps
 
