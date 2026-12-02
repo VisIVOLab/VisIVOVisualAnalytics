@@ -20,7 +20,7 @@ class QSpinBox;
 class QCPAbstractItem;
 class QCustomPlot;
 class QCPColorMap;
-class QCPColorScale;
+class PlotColourBar;
 class QCPCurve;
 class QCPTextElement;
 class ContourLayer;
@@ -200,7 +200,7 @@ private:
     // ── Plot ──────────────────────────────────────────────────────────────────
     QCustomPlot    *plot         { nullptr };
     QCPColorMap    *colorMap     { nullptr };
-    QCPColorScale  *colorScale   { nullptr };
+    PlotColourBar  *colourBar    { nullptr };
     QCPTextElement *titleElement { nullptr };
     QSpinBox       *m_widthSpin  { nullptr };
     QDoubleSpinBox *m_widthArcsecSpin { nullptr };

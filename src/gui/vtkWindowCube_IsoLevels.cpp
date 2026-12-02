@@ -8,15 +8,14 @@
 //
 // The first (lowest) level's actor is currentIsosurfaceActor, so every place
 // that knows "the isosurface" still finds one; the others are in
-// m_isoExtraActors. The editor is IsoLevelsDialog, the numbers IsoLevels.h.
+// m_isoExtraActors. The editor is IsoLevelsPanel (a block of the Inspector), the numbers IsoLevels.h.
 
 #include "vtkWindowCube.h"
 
 #include "IsoLegend.h"
-#include "IsoLevelsDialog.h"
+#include "IsoLevelsPanel.h"
 #include "ui_vtkWindowCube.h"
 
-#include <QMessageBox>
 #include <QStatusBar>
 
 #include <vtkActor.h>
@@ -165,35 +164,27 @@ void vtkWindowCube::clearIsoLevels()
         this->startAsyncIsosurface(ui->lineThreshold->text().toDouble());
 }
 
-void vtkWindowCube::openIsoLevelsDialog()
+IsoLevelsPanel *vtkWindowCube::buildIsoLevelsPanel()
 {
-    if (this->m_effectiveRenderMode == RenderMode::Remote) {
-        // The server draws this view with the one surface at the threshold.
-        QMessageBox::information(
-                this, tr("Isosurface levels"),
-                tr("Surfaces at several levels are drawn by this window's own 3-D view. "
-                   "Switch the 3-D view to local rendering to use them."));
-        return;
-    }
     const auto range = this->volumeDataRange();
     const double threshold = ui->lineThreshold->text().toDouble();
-    IsoLevelsDialog::Setup setup;
+    IsoLevelsPanel::Setup setup;
     setup.current = this->m_isoLevels;
     setup.range = startingRange(threshold, range ? range->second : std::nan(""));
     setup.unit = this->m_brightnessUnit;
     setup.colourAt = [this](double v) { return this->isoColourAt(v); };
     setup.ramp = this->m_isoRamp;
     setup.opacityRange = this->m_isoOpacityRange;
-    auto *dialog = new IsoLevelsDialog(setup, this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    QObject::connect(dialog, &IsoLevelsDialog::applied, this,
+    auto *panel = new IsoLevelsPanel(setup, this);
+    panel->hide();   // the tool mounts it in the Inspector
+    QObject::connect(panel, &IsoLevelsPanel::applied, this,
                      [this](const QVector<Level> &levels) { this->setIsoLevels(levels); });
-    QObject::connect(dialog, &IsoLevelsDialog::rampChanged, this,
+    QObject::connect(panel, &IsoLevelsPanel::rampChanged, this,
                      [this](Ramp ramp, OpacityRange range) {
                          this->m_isoRamp = ramp;
                          this->m_isoOpacityRange = range;
                      });
-    QObject::connect(dialog, &IsoLevelsDialog::singleSurfaceRequested, this,
+    QObject::connect(panel, &IsoLevelsPanel::singleSurfaceRequested, this,
                      [this]() { this->clearIsoLevels(); });
-    dialog->show();
+    return panel;
 }

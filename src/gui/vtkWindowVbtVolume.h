@@ -35,6 +35,8 @@ class QListWidget;
 class QPushButton;
 class QSlider;
 class QVTKOpenGLNativeWidget;
+class ColourBarColumn;
+class LutColourBar;
 class vtkImageData;
 
 class WorkspaceChrome;
@@ -162,7 +164,8 @@ private:
     vtkNew<vtkPiecewiseFunction> opacityTransfer;
     vtkNew<vtkLookupTable> scalarBarLut;
     vtkNew<vtkCubeAxesActor> boxActor;
-    vtkNew<vtkScalarBarActor> scalarBar;
+    ColourBarColumn *barColumn{ nullptr };   ///< the strip beside the volume (#682)
+    LutColourBar *colourBar{ nullptr };      ///< the one colour bar, in that strip
     vtkNew<vtkOrientationMarkerWidget> axesWidget;
     vtkSmartPointer<vtkImageData> currentImageData;
     vtkNew<vtkTextActor> m_loadingActor;

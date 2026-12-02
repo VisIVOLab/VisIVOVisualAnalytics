@@ -11,12 +11,15 @@
 
 class QFontMetrics;
 
-/// The 3-D volume's colour bar (issue #83): the colour map over its Min..Max on
-/// the volume's scale, its values, and the threshold below which the volume is
-/// transparent (that part of the bar is dimmed; its value is written under the
-/// bar, also when it lies outside Min..Max). Floats at the right edge of the
-/// 3-D view it is attached to, local or remote, over 80 % of its height like
-/// the bar of the former VBT viewer, and lets the mouse through.
+/// THE colour bar of every viewer (issues #83, #682): the colour map over its
+/// Min..Max on the view's scale, its values, a title with the unit, and the
+/// threshold below which a volume is transparent (that part of the bar is
+/// dimmed; its value is written under the bar, also when it lies outside
+/// Min..Max). It is never drawn over the data: the host it is attached to is
+/// the reserved strip beside the data, a ColourBarColumn for the 3-D views, the
+/// gutter the 2-D views keep right of the image (setVerticalSpan then levels it
+/// with the image). Several bars stand side by side (setRightOffset). It lets
+/// the mouse through.
 ///
 /// Positions along the bar are fractions of the scale, 0 at the bottom: the
 /// host computes them (vtkWindowCube::volumeScalePosition), so the bar reads
@@ -38,13 +41,29 @@ public:
         QString note;   ///< under the title: what the picture is (issue #603)
         std::optional<double> threshold;
         QString thresholdCaption;
+        /// The slim bar of a pane too narrow for the full one: no title, note or
+        /// caption, three ticks, tighter padding (ColourBarLayout.h).
+        bool slim = false;
+        /// The background the bar is drawn on (its strip's); the ink is light on
+        /// a dark one and dark on a light one. Invalid reads as dark.
+        QColor background;
+        /// Rows kept for the title, the note and the threshold caption even when
+        /// this bar has none, so the bars of one strip have the same strip of
+        /// colour, top and bottom, whatever each writes around it (shareRows).
+        bool reserveTitle = false;
+        bool reserveNote = false;
+        bool reserveCaption = false;
     };
 
     explicit VolumeColorbar(QWidget *parent = nullptr);
+    ~VolumeColorbar() override;
 
     /// Moves the bar onto `host` (the 3-D view now shown) and re-places it.
     void attachTo(QWidget *host);
 
+    /// All of it at once: a bar fed from another source (the ray-traced view's
+    /// overlay, raytraceBarLook).
+    void setLook(const Look &look);
     /// The colours from the bottom of the bar to its top.
     void setColours(const QVector<QColor> &colours);
     /// Colours and ticks of a scale in one go: \a valueAt takes a position along
@@ -67,24 +86,56 @@ public:
     /// several fields (issue #525) stand side by side.
     void setRightOffset(int pixels);
 
+    /// Which bar this is among all made, in the order they were made: a strip that
+    /// stacks its bars by itself keeps that order (raise() reorders the children).
+    quint64 serial() const { return m_serial; }
+    /// The bar's distance from the host's right edge, margin not counted.
+    int rightOffset() const { return m_rightOffset; }
+    /// The slim form (see Look::slim); the bar's width follows.
+    void setSlim(bool slim);
+    /// A bar that would reach into the data (its gutter was squeezed in a narrow
+    /// pane) is not drawn rather than drawn over it.
+    void setCramped(bool cramped);
+    /// Where the bar sits vertically in its host, (top, height) in pixels; none
+    /// is 10 % to 90 % of the host's height. The 2-D views level it with the image.
+    void setVerticalSpan(std::optional<QPair<int, int>> topAndHeight);
+
     /// What the bar shows now (a saved picture draws the same bar).
     Look look() const { return m_look; }
-    /// The bar's font.
+    /// The width a bar showing `look` takes in a column.
+    static int widthFor(const QFontMetrics &fm, const Look &look);
+    /// Makes the bars of one strip share their geometry: each keeps a row where any
+    /// of them has a title, a note or a caption. The colour strips then start and
+    /// end together.
+    static void shareRows(const QVector<Look *> &looks);
+    /// The one ink of the labels, ticks and outline on `background`.
+    static QColor inkFor(const QColor &background);
+    /// The bar's font: the one face and size every bar uses, on screen and in a saved
+    /// picture. Set outright (not the widget's font(), which the application style
+    /// sheet overrides), so a bar looks the same wherever it is drawn (#682).
     static QFont barFont();
     /// Where a bar showing `look` sits in a view of `host` size.
     static QRect placement(const QSize &host, const QFontMetrics &fm, const Look &look,
-                           int rightOffset = 0);
+                           int rightOffset = 0,
+                           std::optional<QPair<int, int>> span = std::nullopt);
     /// Draws `look` into `rect` (as placed by placement).
     static void paint(QPainter &painter, const QRect &rect, const QFontMetrics &fm,
                       const Look &look);
 
 protected:
+    bool event(QEvent *event) override;
     bool eventFilter(QObject *obj, QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 
 private:
     void reposition();
+    /// Repaints this bar and the others of its strip: their rows follow each other's text.
+    void refresh();
+    void refreshSiblings();
 
     Look m_look;
     int m_rightOffset{ 0 };
+    std::optional<QPair<int, int>> m_span;
+    quint64 m_serial{ 0 };
+    bool m_cramped{ false };
 };

@@ -8,6 +8,7 @@
 #include "vtk/RenderExport.h"
 
 #include <QDialog>
+#include <QColor>
 #include <QImage>
 #include <QPointer>
 #include <QSize>
@@ -49,6 +50,10 @@ struct SaveViewSource
     bool colourbarInScene = false;
     /// Paints the colour bar over a view of the size given (empty: none).
     std::function<void(QPainter &, const QSize &)> colourbar;
+    /// The width of the strip the bar stands in beside the view (logical pixels,
+    /// 0 when the bar is over the view) and its background (#682).
+    int colourbarColumn = 0;
+    QColor colourbarBackground;
 };
 
 class SaveViewDialog : public QDialog

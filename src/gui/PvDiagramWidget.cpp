@@ -1,4 +1,5 @@
 #include "PvDiagramWidget.h"
+#include "PlotColourBar.h"
 
 #include "ColorMaps.h"
 #include "ContourLayer.h"
@@ -255,15 +256,11 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     this->colorMap = new QCPColorMap(this->plot->xAxis, this->plot->yAxis);
     this->colorMap->setInterpolate(false);
     this->plot->axisRect()->setupFullAxesBox(true);
-    // Colour bar on the right: the diagram's values have a unit (BUNIT), and a
-    // colour map without its scale cannot be read.
-    this->colorScale = new QCPColorScale(this->plot);
-    this->colorScale->setType(QCPAxis::atRight);
-    this->plot->plotLayout()->addElement(1, 1, this->colorScale);
-    this->colorMap->setColorScale(this->colorScale);
-    auto *marginGroup = new QCPMarginGroup(this->plot);
-    this->plot->axisRect()->setMarginGroup(QCP::msBottom | QCP::msTop, marginGroup);
-    this->colorScale->setMarginGroup(QCP::msBottom | QCP::msTop, marginGroup);
+    // The colour bar: the diagram's values have a unit (BUNIT), and a colour map
+    // without its scale cannot be read. The one bar of every viewer, in a strip
+    // beside the plot (never over it); the plot stays in its own layout cell.
+    this->colourBar = new PlotColourBar(this->plot);
+    this->colourBar->follow(this->colorMap);
 
     // Apply default dark theme.
     applyPlotTheme(true);
@@ -282,6 +279,8 @@ void PvDiagramWidget::applyPlotTheme(bool dark)
         // visually melts into the surrounding window. Axes / labels use the
         // on-surface tokens for consistency with the rest of the app.
         this->plot->setBackground(QColor(tBg()));
+        if (this->colourBar)
+            this->colourBar->setBackground(QColor(tBg()));
         this->plot->axisRect()->setBackground(
                 QColor(QString::fromLatin1(VisivoTheme::kBackground())));
         if (this->titleElement)
@@ -292,8 +291,6 @@ void PvDiagramWidget::applyPlotTheme(bool dark)
         const QColor axisLbl(QString::fromLatin1(VisivoTheme::kPrimary()));
         QList<QCPAxis *> axes{ this->plot->xAxis, this->plot->xAxis2,
                                this->plot->yAxis, this->plot->yAxis2 };
-        if (this->colorScale)
-            axes << this->colorScale->axis();
         for (auto *axis : axes) {
             axis->setBasePen(QPen(axisLine));
             axis->setTickPen(QPen(axisLine));
@@ -303,13 +300,13 @@ void PvDiagramWidget::applyPlotTheme(bool dark)
         }
     } else {
         this->plot->setBackground(Qt::white);
+        if (this->colourBar)
+            this->colourBar->setBackground(Qt::white);
         this->plot->axisRect()->setBackground(QColor(u"#f8f8f8"_s));
         if (this->titleElement)
             this->titleElement->setTextColor(Qt::black);
         QList<QCPAxis *> axes{ this->plot->xAxis, this->plot->xAxis2,
                                this->plot->yAxis, this->plot->yAxis2 };
-        if (this->colorScale)
-            axes << this->colorScale->axis();
         for (auto *axis : axes) {
             axis->setBasePen(QPen(Qt::black));
             axis->setTickPen(QPen(Qt::black));
@@ -352,13 +349,14 @@ void PvDiagramWidget::savePng()
     const QString path = dlg.selectedFiles().value(0);
     if (path.isEmpty())
         return;
-    // The colour map, its bar and the contours are plottables of this plot, so
-    // either file shows what the window does. A vector PDF keeps the lines sharp.
+    // The colour map and the contours are plottables of this plot, and the bar is
+    // the window's own, added beside it, so either file shows what the window
+    // does. A vector PDF keeps the lines sharp.
     if (path.endsWith(u".pdf"_s, Qt::CaseInsensitive))
-        this->plot->savePdf(path, 0, 0, QCP::epAllowCosmetic, u"VisIVO Visual Analytics"_s,
-                            this->titleElement ? this->titleElement->text() : u"PV Diagram"_s);
+        this->colourBar->savePdf(path, 0, 0, QCP::epAllowCosmetic, u"VisIVO Visual Analytics"_s,
+                                 this->titleElement ? this->titleElement->text() : u"PV Diagram"_s);
     else
-        this->plot->savePng(path, 0, 0, 2.0, 95, 300);
+        this->colourBar->savePng(path, 0, 0, 2.0, 95, 300);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -421,6 +419,9 @@ void PvDiagramWidget::buildHeaderUi()
         keyLbl->setStyleSheet(
                 u"color: %1; font-size: 11px; background: transparent;"_s.arg(tKey()));
         labelOut = new QLabel(u"-"_s);
+        // A point reads "(x, y)  RA (J2000)=...  Dec (J2000)=...", longer than the
+        // third of the window a group gets: it wraps at its spaces, not cut.
+        labelOut->setWordWrap(true);
         // Mono value font + selectable, same as ToolResultDialog values.
         labelOut->setStyleSheet(
                 u"color: %1; font-size: 11px; background: transparent; "
@@ -586,8 +587,8 @@ void PvDiagramWidget::setPvData(const QVector<double> &positions,
         emit logScaleUnavailable();
     }
     applyScale();
-    if (this->colorScale)
-        this->colorScale->axis()->setLabel(info.bunit);
+    if (this->colourBar)
+        this->colourBar->setTitle(info.bunit);
     // The levels are chosen when the set is first shown (setContoursVisible) and
     // are the user's after that: they are kept across cuts.
     m_bunit = info.bunit;
@@ -727,16 +728,8 @@ void PvDiagramWidget::applyScale()
     // maps' does, and shows the stretched colours along it.
     const QCPColorGradient gradient = gradientOf(
             m_colourMap, LutScale::isResampled(m_scale) ? LutScale::exponent(m_scale, 2.0) : 1.0);
-    if (this->colorScale) {
-        // The bar owns the map's scale type once they are linked.
-        this->colorScale->setDataScaleType(log ? QCPAxis::stLogarithmic : QCPAxis::stLinear);
-        if (log)
-            this->colorScale->axis()->setTicker(QSharedPointer<QCPAxisTickerLog>::create());
-        else
-            this->colorScale->axis()->setTicker(QSharedPointer<QCPAxisTicker>::create());
-    } else {
-        this->colorMap->setDataScaleType(log ? QCPAxis::stLogarithmic : QCPAxis::stLinear);
-    }
+    // The bar follows the map's scale type, range and gradient (PlotColourBar).
+    this->colorMap->setDataScaleType(log ? QCPAxis::stLogarithmic : QCPAxis::stLinear);
     this->colorMap->setGradient(gradient);
     this->colorMap->setDataRange(log ? QCPRange(m_logFloor, m_dataMax)
                                      : QCPRange(m_dataMin, m_dataMax));

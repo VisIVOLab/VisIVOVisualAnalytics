@@ -4,15 +4,18 @@ A moment map collapses the spectral axis of a cube into a 2-D image: each
 pixel holds one property of the spectrum on that line of sight (integrated
 intensity, mean velocity, dispersion and so on). Moments are computed on the
 backend from the [cube viewer](cube-viewer.md) with *Tools ▸ Maps ▸ Compute
-Moment…* (or *Compute Moment* in *Inspector ▸ Analysis*).
+Moment* (or *Compute Moment* in *Inspector ▸ Analysis*). The tool is switched
+on there, and its parameters appear in *Inspector ▸ Parameters*, under the
+caption *MOMENT MAPS*; switching it off again removes them.
 
 For a walk-through, see [Moment maps and PV diagrams](../use-cases/03-moments-and-pv.md).
 
-## Moment Map Settings dialog
+## Moment parameters
 
-The dialog does not block the window.
+The block does not block the window: it stays in the Inspector while the tool
+is on, ready for the next run with other parameters.
 
-- *Moment order*: one of the orders in the table below.
+- *Order*: one of the orders in the table below.
 - *Channel range ▸ Start → End*: the channels to integrate over (default: the
   whole cube). Restrict it to the channels with the line; line-free channels
   add noise to M0 and bias M1 and M2.
@@ -20,13 +23,14 @@ The dialog does not block the window.
   contribute. Untick it for an unmasked moment.
 - *3σ of the noise estimate*: offered, and chosen by default, after *Tools ▸
   Statistics ▸ Estimate Noise...* in this session. The provenance records it.
-- *Auto threshold (≈ 3σ from MAD)*: the default without a noise estimate;
+- *Auto threshold (≈ 3σ)*: the default without a noise estimate;
   median + 3σ, with σ from the MAD of the cube.
 - *Mask threshold*: a value typed by hand when both options above are
   unticked.
 - *Compute*: starts the computation. A progress window shows whether the
   task is queued or running; *Cancel* stops it on the backend, as does
-  closing the cube window. A second *Compute* waits for the first.
+  closing the cube window. *Compute* is greyed while a moment is running, and
+  says so when the cube is still loading.
 
 The channel range and mask are remembered per cube.
 
@@ -43,17 +47,17 @@ outside 0 to span² are blanked: those values come only from noise.
 Sums run over the channel range; Δv is the channel width. Blank (NaN) voxels
 are left out. Where M₀ or σ is zero the pixel is NaN.
 
-| Order | Name in the dialog | Definition | Unit |
+| Order | Name in the Order box | Definition | Unit |
 |---|---|---|---|
-| 0 | *Moment 0: Integrated intensity (M0)* | M₀ = Σ Iᵢ Δvᵢ | `BUNIT` × spectral unit (see below) |
-| 1 | *Moment 1: Intensity-weighted coordinate (M1)* | Σ Iᵢ vᵢ Δvᵢ / M₀, the line centroid | spectral unit |
-| 2 | *Moment 2: Spectral dispersion σ (M2)* | √(Σ Iᵢ (vᵢ − M₁)² Δvᵢ / M₀), a standard deviation, not a FWHM | spectral unit |
-| 3 | *Moment 3: Skewness (M3)* | μ₃ / σ³; positive means a tail on the high-velocity side | none |
-| 4 | *Moment 4: Excess kurtosis (M4)* | μ₄ / σ⁴ − 3; positive is peakier than a Gaussian, negative flatter or double-peaked | none |
-| 5 | *Moment 5: 5th-order diagnostic (M5)* | μ₅ / (M₀ σ⁵) | none |
-| 6 | *Moment 6: RMS (M6)* | √(Σ Iᵢ² Δvᵢ / Σ Δvᵢ) | `BUNIT` |
-| 8 | *Moment 8: Maximum (M8)* | max(I), the peak map | `BUNIT` |
-| 10 | *Moment 10: Minimum (M10)* | min(I), for absorption | `BUNIT` |
+| 0 | *M0: Integrated intensity* | M₀ = Σ Iᵢ Δvᵢ | `BUNIT` × spectral unit (see below) |
+| 1 | *M1: Intensity-weighted mean* | Σ Iᵢ vᵢ Δvᵢ / M₀, the line centroid | spectral unit |
+| 2 | *M2: Spectral dispersion σ* | √(Σ Iᵢ (vᵢ − M₁)² Δvᵢ / M₀), a standard deviation, not a FWHM | spectral unit |
+| 3 | *M3: Skewness* | μ₃ / σ³; positive means a tail on the high-velocity side | none |
+| 4 | *M4: Excess kurtosis* | μ₄ / σ⁴ − 3; positive is peakier than a Gaussian, negative flatter or double-peaked | none |
+| 5 | *M5: 5th-order diagnostic* | μ₅ / (M₀ σ⁵) | none |
+| 6 | *M6: RMS* | √(Σ Iᵢ² Δvᵢ / Σ Δvᵢ) | `BUNIT` |
+| 8 | *M8: Maximum* | max(I), the peak map | `BUNIT` |
+| 10 | *M10: Minimum* | min(I), for absorption | `BUNIT` |
 
 When the cube has no `BUNIT`, the intensity unit is taken from a `TEMPSCAL`
 that names a temperature scale (K; JCMT cubes such as CHIMPS write

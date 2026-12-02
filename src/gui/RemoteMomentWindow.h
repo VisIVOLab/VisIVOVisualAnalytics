@@ -12,6 +12,7 @@
 #include <QTimer>
 
 class QVTKOpenGLNativeWidget;
+class LutColourBar;
 class vtkGenericOpenGLRenderWindow;
 class vtkLookupTable;
 class vtkImageMapToColors;
@@ -55,7 +56,7 @@ private:
     vtkNew<vtkTrivialProducer> imageSource;
     vtkNew<vtkImageMapToColors> imageColors;
     vtkNew<vtkLookupTable> lookupTable;
-    vtkNew<vtkScalarBarActor> colorbar;
+    LutColourBar *colourBar{ nullptr };   ///< the one colour bar, beside the map (#682)
 };
 
 #endif

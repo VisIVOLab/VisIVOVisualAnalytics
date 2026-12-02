@@ -29,4 +29,5 @@ private slots:
     void sliceAcrossXorY_disablesTheSliceFamily();
 
     void contours_followTheSliceOrAMapOnScreen();
+    void isoLevels_needThe3dViewDrawnLocally();
 };

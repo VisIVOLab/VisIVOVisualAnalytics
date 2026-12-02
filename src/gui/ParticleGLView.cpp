@@ -421,12 +421,13 @@ visivo::RaytraceOverlay ParticleGLView::overlay() const
     visivo::RaytraceOverlay o;
     o.box = m_showBox;
     o.colourbar = m_showBar;
+    o.barOutside = true;   // in the strip beside the view (#682)
     o.hasBounds = m_hasBounds;
     o.bounds = m_bounds;
     o.parallel = m_mode == Mode::Projected;
     o.title = m_tone.barTitle;
     o.note = m_tone.barNote;
-    o.font = font();   // the window's type, as the 3-D view's own bar
+    o.font = VolumeColorbar::barFont();   // the one bar font, on screen and in a file
     if (m_mode == Mode::Projected) {
         if (!m_stats)
             return o;

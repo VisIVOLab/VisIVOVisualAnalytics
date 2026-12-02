@@ -88,6 +88,7 @@ class QTimer;
 class QFormLayout;
 class LUTCustomizerDialog;
 class VolumeColorbar;
+class ColourBarColumn;
 class vtkImageData;
 class RemotePointView;
 class RaytraceOutput;
@@ -1216,6 +1217,10 @@ private:
     bool m_serverSideRendering{ false };   ///< from the open: a VBT, a backend that renders
     int m_tableRows{ 0 };                  ///< rows of the whole table
     QPointer<QStackedWidget> m_renderStack;
+    /// The views and the strip of their colour bars side by side (#682): what a pane
+    /// grid takes and gives back, so the bars never cover the data.
+    QPointer<QWidget> m_renderHost;
+    QPointer<ColourBarColumn> m_barColumn;
     QPointer<RemoteRenderWidget> m_remoteWidget;
     QPointer<RemotePointView> m_remoteView;
     QPointer<QAction> m_actRenderRemote;

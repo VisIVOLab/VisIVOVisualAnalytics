@@ -28,6 +28,22 @@ constexpr int kBottomAxis = 20;    ///< room for the x tick labels, last row onl
 constexpr int kMinImageWidth = 48; ///< below this the panels scroll rather than shrink
 constexpr int kWantedImageWidth = 140;   ///< what a new window is sized for
 
+/// How many panels a channel range gives at a stride (0 for an inverted range);
+/// the Channel Maps block says it before Generate.
+inline int panelCount(int startChannel, int endChannel, int stride)
+{
+    if (startChannel > endChannel)
+        return 0;
+    return (endChannel - startChannel) / std::max(1, stride) + 1;
+}
+
+/// Rows of a grid of @p panels panels in @p cols columns.
+inline int rowCount(int panels, int cols)
+{
+    cols = std::max(1, cols);
+    return (std::max(0, panels) + cols - 1) / cols;
+}
+
 /// Width of the image area of one panel such that @p cols columns fit in a
 /// viewport @p viewportWidth px wide.
 inline int imageWidth(int viewportWidth, int cols)

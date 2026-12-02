@@ -105,6 +105,9 @@ signals:
     void message(const QString &text);
     /// The still shown was put away (the view was turned).
     void stillDismissed();
+    /// What the colour bar shows may have changed (a frame, the bar toggled):
+    /// the window feeds the bar in its strip from overlay() (#682).
+    void overlayChanged();
     /// A grid arrived: its colour table and range (gridLut, gridRange).
     void gridReady();
     /// The backend has no route for the view (it is older than this client):
