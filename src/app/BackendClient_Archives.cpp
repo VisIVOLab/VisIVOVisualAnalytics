@@ -2,6 +2,10 @@
 // Transport for the two archive services that answer with a file: hips2fits
 // (a FITS cut out of any HiPS survey) and the VO Simple Cone Search.
 //
+// The ALMA Science Archive (issue #497) goes through the same file: its search,
+// product list and preview are requests the backend makes to the archive (the
+// fetch is a task, BackendClient.cpp, followed like every other task).
+//
 // Both were client-side in the legacy — hips2fits through QNetworkAccessManager
 // with the survey list hard-coded in the dialog, cone search through a bundled
 // Python script run with QProcess — and both are backend routes now, so the
@@ -199,4 +203,42 @@ BackendVlkbTapResult BackendClient::vlkbTapQuery(const QString &preset, const QS
     result.workspaceFilename = o.value(QStringLiteral("workspace_filename")).toString();
     result.hitRowLimit       = o.value(QStringLiteral("hit_row_limit")).toBool(false);
     return result;
+}
+
+visivo::alma::SearchResult BackendClient::almaSearch(const visivo::alma::SearchRequest &request) const
+{
+    QString error;
+    const QByteArray payload =
+            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/alma/search")),
+                        QJsonDocument(visivo::alma::searchBody(request)), error);
+    if (!error.isEmpty()) {
+        visivo::alma::SearchResult failed;
+        failed.error = error;
+        return failed;
+    }
+    return visivo::alma::parseSearch(QJsonDocument::fromJson(payload).object());
+}
+
+visivo::alma::ProductList BackendClient::almaProducts(const QString &datalinkUrl) const
+{
+    QString error;
+    const QByteArray payload = performPost(
+            QUrl(m_baseUrl + QStringLiteral("/v1/alma/products")),
+            QJsonDocument(QJsonObject{ { QStringLiteral("datalink_url"), datalinkUrl } }), error);
+    if (!error.isEmpty()) {
+        visivo::alma::ProductList failed;
+        failed.error = error;
+        return failed;
+    }
+    return visivo::alma::parseProducts(QJsonDocument::fromJson(payload).object());
+}
+
+QByteArray BackendClient::almaPreview(const visivo::alma::Product &product, QString &error) const
+{
+    QJsonObject body{ { QStringLiteral("url"), product.url }, { QStringLiteral("name"), product.name } };
+    if (product.sizeBytes > 0)
+        body.insert(QStringLiteral("size_bytes"), static_cast<double>(product.sizeBytes));
+    const QByteArray payload = performPost(QUrl(m_baseUrl + QStringLiteral("/v1/alma/preview")),
+                                           QJsonDocument(body), error);
+    return error.isEmpty() ? payload : QByteArray();
 }

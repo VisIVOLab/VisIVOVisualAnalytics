@@ -195,6 +195,9 @@ private slots:
     void openHips2Fits();
     /// Data ▸ Cone Search — a VO Simple Cone Search, saved as a catalogue.
     void openConeSearch();
+    /// Data ▸ ALMA Science Archive — search it and open an image or cube from
+    /// it, fetched by the backend (issue #497).
+    void openAlmaArchive();
     /// Browse an AREPO snapshot on the backend and extract a uniform cube.
     void openArepoSnapshot();
     /// Resample a PLUTO output on polar, cylindrical, spherical or stretched

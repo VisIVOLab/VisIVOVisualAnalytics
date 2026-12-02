@@ -1,6 +1,7 @@
 #include "CatalogueFormat.h"
 #include "MainWindow.h"
 
+#include "AlmaArchiveWindow.h"
 #include "ConeSearchWindow.h"
 
 #include "Hips2FitsDialog.h"
@@ -2074,6 +2075,33 @@ void MainWindow::openConeSearch()
                          // The search saved every row as CSV, so what the legacy
                          // could only show in a table is a catalogue here.
                          this->doOpenCataloguePath(path);
+                     });
+    window->show();
+    window->raise();
+    window->activateWindow();
+}
+
+
+void MainWindow::openAlmaArchive()
+{
+    // One window: a second request brings the first back instead of starting a
+    // second search beside it.
+    static QPointer<AlmaArchiveWindow> open;
+    if (open) {
+        open->show();
+        open->raise();
+        open->activateWindow();
+        return;
+    }
+    auto *window = new AlmaArchiveWindow(this->settings->getBackendUrl(),
+                                         this->settings->getBackendToken(), this);
+    open = window;
+    QObject::connect(window, &AlmaArchiveWindow::productReady, this,
+                     [this](const QString &path, const QString &) {
+                         // The product is on the BACKEND (the one the window was
+                         // opened on); the unified open decides whether it is an
+                         // image or a cube and opens it there like any dataset.
+                         this->dispatchOpenForPath(path);
                      });
     window->show();
     window->raise();
