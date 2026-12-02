@@ -297,6 +297,8 @@ def _decompressed_name(source: Path) -> str:
 
 def _key(source: Path, stat: os.stat_result) -> str:
     text = f"{source}\n{stat.st_size}\n{stat.st_mtime_ns}"
+    if getattr(stat, "fingerprint", ""):      # a dataset directory (#495): every member counts
+        text += f"\n{stat.fingerprint}"
     return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()[:24]
 
 

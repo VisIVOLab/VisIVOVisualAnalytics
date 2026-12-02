@@ -25,6 +25,7 @@ node.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -90,20 +91,29 @@ def fits_name(directory: Path) -> str:
 
 
 def directory_stat(directory: Path) -> SimpleNamespace:
-    """What ``stat`` gives a file, for a directory that is one dataset: the size
-    of the files under it and the newest modification time. The conversion cache
-    keys on these, and a directory's own mtime does not move when a file in it
-    is rewritten."""
+    """What ``stat`` gives a file, for a directory that is one dataset: the total
+    size and newest modification time of the files under it, and a
+    ``fingerprint`` of every member (relative path, size, modification time). The
+    conversion cache keys on the fingerprint: a directory's own mtime does not
+    move when a file in it is rewritten, and totals alone miss a member replaced
+    by one of the same size with an older timestamp. CASA's ``table.lock`` is
+    left out (opening a table touches it)."""
     size, newest = 0, directory.stat().st_mtime_ns
+    members = []
     for root, _dirs, files in os.walk(directory):
         for name in files:
+            if name == "table.lock":
+                continue
+            full = os.path.join(root, name)
             try:
-                st = os.stat(os.path.join(root, name))
+                st = os.stat(full)
             except OSError:
                 continue
             size += st.st_size
             newest = max(newest, st.st_mtime_ns)
-    return SimpleNamespace(st_size=size, st_mtime_ns=newest)
+            members.append(f"{os.path.relpath(full, directory)}\0{st.st_size}\0{st.st_mtime_ns}")
+    digest = hashlib.sha256("\n".join(sorted(members)).encode("utf-8", "surrogateescape"))
+    return SimpleNamespace(st_size=size, st_mtime_ns=newest, fingerprint=digest.hexdigest())
 
 
 def _padded(n: int) -> int:

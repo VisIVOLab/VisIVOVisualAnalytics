@@ -212,6 +212,40 @@ def test_the_sky_frame_is_the_native_one_not_the_conversion_layer(casa):
     assert header["CRVAL1"] == pytest.approx(150.1)
 
 
+def test_a_table_info_that_is_a_link_out_is_not_read(casa, tmp_path):
+    """The listing asks every folder what it is: a link out of the directory
+    must not be followed even to say "Type = Image"."""
+    outside = tmp_path / "info.txt"
+    outside.write_text("Type = Image\nSubType =\n")
+    info = casa / "big.image" / "table.info"
+    info.unlink()
+    info.symlink_to(outside)
+    assert rid.kind_of(casa / "big.image") is None
+    assert cf.compression_of(casa / "big.image") is None
+    assert classify_path(casa / "big.image")["kind"] == "directory"
+
+
+def test_a_same_size_member_with_an_older_time_is_converted_again(casa):
+    """The cache fingerprint covers every member, not totals: tiles replaced by
+    others of the same size, stamped older than a sibling, are not a cache hit."""
+    image = casa / "cube4d.image"
+    newer = int(max(p.stat().st_mtime_ns for p in image.iterdir() if p.is_file())) + 10**10
+    for member in image.rglob("*"):
+        if member.is_file():
+            os.utime(member, ns=(newer, newer))
+    first = cf.materialize(image)
+    with fits.open(first.path) as hdul:
+        before = np.array(hdul[0].data)
+    tiles = image / "table.f0_TSM0"
+    size = tiles.stat().st_size
+    tiles.write_bytes(np.full(size // 4, 7.0, dtype="<f4").tobytes())
+    os.utime(tiles, ns=(newer - 5 * 10**9, newer - 5 * 10**9))      # older than the others
+    second = cf.materialize(image)
+    assert not second.cache_hit
+    with fits.open(second.path) as hdul:
+        assert np.all(hdul[0].data == 7.0) and not np.array_equal(hdul[0].data, before)
+
+
 def test_a_directory_that_is_not_an_image_is_not_one(tmp_path):
     (tmp_path / "table.dat").write_bytes(b"\xbe\xbe\xbe\xbe")
     (tmp_path / "table.info").write_text("Type = Measures\nSubType =\n")
@@ -301,6 +335,17 @@ async def test_miriad_dataset_answers_as_the_same_fits(
     for key in ("kind", "shape", "ctype", "bunit", "preview", "slice", "moment", "spectrum"):
         assert got[key] == expected[key], key
     assert classify_path(source)["kind"] == "cube"
+
+
+def test_a_miriad_header_cut_inside_an_item_is_refused(tmp_path):
+    """A header cut in the middle of a value is not read as zero."""
+    source, _ = _miriad(tmp_path)
+    header = (source / "header").read_bytes()
+    start = header.index(b"crval1")
+    for cut in (start + 16 + 6, start + 5, len(header) - 8):     # in a double, a name, the end
+        (source / "header").write_bytes(header[:cut])
+        with pytest.raises(cf.CompressedFitsError, match="truncated|cut short|damaged"):
+            cf.materialize(source)
 
 
 def test_miriad_without_an_image_or_with_a_short_one_says_so(tmp_path):

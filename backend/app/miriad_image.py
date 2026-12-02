@@ -67,10 +67,18 @@ def read_items(directory: Path) -> dict[str, object]:
         raw = handle.read()
     items: dict[str, object] = {}
     pos = 0
-    while pos + _RECORD <= len(raw):
+    while pos < len(raw):
+        if pos + _RECORD > len(raw):
+            if raw[pos:].strip(b"\0"):
+                raise MiriadImageError("The MIRIAD header ends inside a record: the file is "
+                                       "truncated.")
+            break                                      # only padding is left
         name = raw[pos:pos + _RECORD - 1].split(b"\0", 1)[0].decode("latin-1")
         size = raw[pos + _RECORD - 1]
         body = raw[pos + _RECORD:pos + _RECORD + size]
+        if len(body) < size:
+            raise MiriadImageError(f"The MIRIAD header item {name or '?'} is cut short "
+                                   f"({len(body)} of {size} bytes): the file is truncated.")
         pos += _RECORD + -(-size // _RECORD) * _RECORD
         if not name or len(body) < _ITEM_HEADER:
             continue
@@ -80,10 +88,14 @@ def read_items(directory: Path) -> dict[str, object]:
         elif code in _TYPES:
             fmt, width = _TYPES[code]
             first = -(-_ITEM_HEADER // width) * width     # the marker, rounded up to the value's size
-            count = (len(body) - first) // width
-            values = [struct.unpack_from(fmt, body, first + i * width)[0] for i in range(count)]
-            if count:
-                items[name] = values[0] if count == 1 else values
+            room = len(body) - first
+            if room < width or room % width:
+                raise MiriadImageError(f"The MIRIAD header item {name} holds {len(body)} bytes, "
+                                       f"which is not a whole number of values: damaged or "
+                                       f"truncated.")
+            values = [struct.unpack_from(fmt, body, first + i * width)[0]
+                      for i in range(room // width)]
+            items[name] = values[0] if len(values) == 1 else values
     return items
 
 

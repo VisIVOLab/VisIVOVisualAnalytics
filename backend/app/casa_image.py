@@ -290,12 +290,16 @@ def is_casa_image(path: str | Path) -> bool:
     ``table.info`` that says ``Type = Image``. Two small reads."""
     directory = Path(path)
     try:
-        info = (directory / "table.info").read_text(errors="replace")
+        # Through the containment check: a link out of the directory is no
+        # table.info, and the file browser asks this of every folder it lists.
+        with open_inside(directory, "table.info") as handle:
+            info = handle.read(4096).decode("utf-8", errors="replace")
+        resolve_inside(directory, "table.dat")
         return ((directory / "table.dat").is_file()
                 and any(line.split("=", 1)[0].strip() == "Type"
                         and line.split("=", 1)[1].strip() == "Image"
                         for line in info.splitlines() if "=" in line))
-    except OSError:
+    except (OSError, ImageSourceError):
         return False
 
 
