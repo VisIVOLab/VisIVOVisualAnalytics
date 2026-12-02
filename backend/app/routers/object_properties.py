@@ -357,8 +357,7 @@ def _run(session, request: ObjectPropertiesRequest, progress=None, stop=None
         definitions["named_definition"] = {
             "name": request.definition,
             "fields": {k: getattr(request, k) for k in DEFINITIONS[request.definition]},
-            "h": "removed with the snapshot's own HubbleParam (the group's script has 0.72 "
-                 "in it)"}
+            "h": "removed with the snapshot's own HubbleParam"}
     provenance: dict = {"catalogue": cat.get("path", ""), "centre": "the catalogue's "
                         f"{pos[0]}, {pos[1]}, {pos[2]}"
                         + (": the position SubFind gives the object (its most bound / lowest "

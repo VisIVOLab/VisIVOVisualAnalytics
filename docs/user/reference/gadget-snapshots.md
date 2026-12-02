@@ -427,9 +427,7 @@ from the galaxy of a cluster; the tooltip of the centre choice says so).
   `PID` block lists the particle IDs of each subhalo) and the snapshot's black
   holes; the stellar masses come from the catalogue's `SMST` block (index 4, the
   stars), declared in M☉ with the snapshot's own h removed. The h is the
-  header's `HubbleParam`; the group's analysis script has 0.72 written in it,
-  which is the same number for the snapshot checked and would not be for
-  another run. There are three:
+  header's `HubbleParam`, never a value written into a script. There are three:
   - *Nearest black hole within 2 half-mass radii* (their post-processing tool,
     `Association = 0`): each subhalo takes the black hole nearest to its centre
     (any black hole of the snapshot) and keeps it when that distance is below 2 ×

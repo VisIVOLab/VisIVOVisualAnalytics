@@ -512,16 +512,27 @@ def candidate_rows(grid: ObjectGrid, pos: np.ndarray) -> np.ndarray:
     return np.flatnonzero(take)
 
 
+def id_usable(values) -> np.ndarray:
+    """Which identifiers are identifiers at all: every integer one; a float one
+    (as a loaded table may hold them) when finite, not negative and below 2^64."""
+    values = np.asarray(values)
+    if values.dtype.kind in "iu":
+        return np.ones(values.shape, dtype=bool)
+    floats = np.rint(values.astype(np.float64))
+    return np.isfinite(floats) & (floats >= 0.0) & (floats < 2.0 ** 64)
+
+
 def id_keys(values) -> np.ndarray:
     """Particle identifiers as uint64 sort keys. Integer ids keep every bit
     (a signed id is reinterpreted, the same on both sides of a match); float
-    ids, as a loaded table may hold them, are rounded to the nearest integer."""
+    ids are rounded to the nearest integer. An unusable float id (see
+    ``id_usable``) gets 2^64 - 1, a key an integer id may also have: callers
+    that match ids drop the unusable ones first."""
     values = np.asarray(values)
     if values.dtype.kind in "iu":
         return values.astype(np.uint64, copy=False)
     floats = np.rint(values.astype(np.float64))
-    # NaN, infinite, negative or beyond uint64: no identifier, the key no particle has.
-    usable = np.isfinite(floats) & (floats >= 0.0) & (floats < 2.0 ** 64)
+    usable = id_usable(values)
     return np.where(usable, np.where(usable, floats, 0.0).astype(np.uint64),
                     np.uint64(2 ** 64 - 1))
 
@@ -552,6 +563,9 @@ def id_aperture_pass(chunks: Chunks, grid: ObjectGrid, id_lists, acc: Accumulato
     for columns in passes.run():
         pos = np.stack([np.asarray(columns[f], dtype=np.float64) for f in pos_fields], axis=1)
         rows = candidate_rows(grid, pos)
+        raw_ids = np.asarray(columns[id_field])[rows]
+        keep = id_usable(raw_ids)
+        rows, raw_ids = rows[keep], raw_ids[keep]
         if not rows.size:
             continue
         held += int(rows.size)
@@ -559,7 +573,7 @@ def id_aperture_pass(chunks: Chunks, grid: ObjectGrid, id_lists, acc: Accumulato
             raise ValueError(f"More than {ID_APERTURE_MAX_CANDIDATES:,} particles lie near the "
                              "objects: use fewer objects (centrals of the most massive groups) "
                              "or a smaller aperture.")
-        ids_c.append(id_keys(np.asarray(columns[id_field])[rows]))
+        ids_c.append(id_keys(raw_ids))
         pos_c.append(pos[rows])
         w_c.append(np.asarray(columns[weight_field], dtype=np.float64)[rows])
     if not ids_c:
@@ -576,7 +590,10 @@ def id_aperture_pass(chunks: Chunks, grid: ObjectGrid, id_lists, acc: Accumulato
         for part in id_lists(int(i)):
             if stop is not None and stop.is_set():
                 raise ProfileCancelled("Cancelled by client.")
-            part = id_keys(part)
+            part = np.asarray(part)
+            part = id_keys(part[id_usable(part)])
+            if not part.size:
+                continue
             at_c = np.minimum(np.searchsorted(sorted_ids, part), len(sorted_ids) - 1)
             hit = sorted_ids[at_c] == part
             owner[order[at_c[hit]]] = i

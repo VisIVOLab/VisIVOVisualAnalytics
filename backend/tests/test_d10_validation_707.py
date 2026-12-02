@@ -277,7 +277,7 @@ async def _props(client, headers, ids, **body):
     return out
 
 
-# Masses go to Msun with the snapshot's own HubbleParam (the group's script hard-codes 0.72).
+# Masses go to Msun with the snapshot's own HubbleParam (never a hard-coded value).
 
 
 # ── The group's definitions, in plain numpy ───────────────────────────────────
@@ -739,6 +739,20 @@ def test_id_keys_round_float_ids_of_a_loaded_table():
     keys = op.id_keys(np.array([2.0 ** 63, np.nan, np.inf, -3.0]))
     assert keys.tolist() == [2 ** 63] + [2 ** 64 - 1] * 3
     assert op.id_keys(np.array([5, 7], dtype=np.int32)).dtype == np.uint64
+
+
+def test_an_unusable_float_id_meets_no_listed_id():
+    # A NaN id must not match a list holding 2^64 - 1 (the unusable key's value).
+    def chunks():
+        yield {"x": np.zeros(2), "y": np.zeros(2), "z": np.zeros(2),
+               "id": np.array([np.nan, 5.0]), "mass": np.array([10.0, 20.0])}, 1.0
+    acc = op.Accumulators(1, 1, 0)
+    op.id_aperture_pass(chunks, op.ObjectGrid(np.zeros((1, 3)), np.ones(1), [None] * 3),
+                        lambda i: iter([np.array([2 ** 64 - 1, 5], dtype=np.uint64)]), acc,
+                        pos_fields=["x", "y", "z"], id_field="id", weight_field="mass",
+                        periods=[None] * 3)
+    assert acc.counts.tolist() == [1]
+    assert acc.sums[0, 0] == 20.0
 
 
 @pytest.mark.asyncio
