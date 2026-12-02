@@ -490,6 +490,15 @@ private slots:
     void onVolumeLutEdited(LUTCustomizerWidget *editor);
     void onPaneLutEdited(LUTCustomizerWidget *editor, Pane2DView *pane);
     void bindVolumeLutEditor(LUTCustomizerWidget *editor);
+    /// True when a volume is held here (a preview or the full cube); false for a
+    /// view drawn only on the backend, whose display source is a 1-voxel placeholder.
+    bool volumeHasLocalData() const;
+    /// The volume editor of a view with no voxels here: the backend's histogram.
+    void initVolumeEditorFromBackend(LUTCustomizerWidget *editor);
+    /// The backend told something the volume editors show (the data range, the
+    /// histogram): refill the panel and the open window. ``rebuildColours``: the
+    /// range is new, so the colours are laid over it again first.
+    void refreshVolumeEditorsForBackend(bool rebuildColours);
 
     void setInteractorStyleImage();
     void setInteractorStyleProfile();
@@ -760,6 +769,9 @@ private:
     bool m_cubeStatsRequested{ false };   ///< guard: fetch only once per window
     bool m_cubeStatsFailed{ false };      ///< the backend answered without statistics
     std::optional<BackendCubeStatsResult> m_fullCubeStats;   ///< the backend's whole-cube scan
+    /// Set while the backend's news is shown: an editor already on the backend's
+    /// histogram only has its plot replaced, so what the user is typing survives.
+    bool m_backendNewsShown{ false };
     /// What the loaded grid measured itself; empty until a grid is shown.
     std::optional<visivo::CubeGridStats> m_cubeGridStats;
     void fetchCubeStatsAsync();
