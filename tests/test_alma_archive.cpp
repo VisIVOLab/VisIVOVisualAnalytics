@@ -303,6 +303,23 @@ void TestAlmaArchive::aSizeIsAskedAboutBeforeAnythingIsFetched()
     QVERIFY(alma::sizeRefusal(big, 10 * GiB).contains(u"10.00 GiB"_s));
 }
 
+void TestAlmaArchive::aFetchedPathBelongsToTheBackendThatFetchedIt()
+{
+    // The same backend, however the address was typed.
+    QVERIFY(alma::sameBackend(u"http://127.0.0.1:8765"_s, u"t"_s, u"http://127.0.0.1:8765/"_s, u"t"_s));
+    QVERIFY(alma::sameBackend(u" HTTP://Cluster.example:9000/ "_s, u"t"_s,
+                              u"http://cluster.example:9000"_s, u"t"_s));
+    // Another address, or the same address with another user's token, is another
+    // backend: a path fetched on one is not a path on the other.
+    QVERIFY(!alma::sameBackend(u"http://127.0.0.1:8765"_s, u"t"_s, u"http://127.0.0.1:8766"_s, u"t"_s));
+    QVERIFY(!alma::sameBackend(u"http://127.0.0.1:8765"_s, u"t"_s, u"https://cluster.example"_s, u"t"_s));
+    QVERIFY(!alma::sameBackend(u"http://cluster.example"_s, u"a"_s, u"http://cluster.example"_s, u"b"_s));
+    // The refusal names the file and the backend that has it.
+    const QString text = alma::backendChangedText(u"x.fits"_s, u"http://cluster.example"_s);
+    QVERIFY(text.contains(u"x.fits"_s) && text.contains(u"http://cluster.example"_s));
+    QVERIFY(text.contains(u"no longer the active backend"_s));
+}
+
 void TestAlmaArchive::theWordsSayWhatIsNotKnown()
 {
     QVERIFY(alma::frequencyText(alma::kNaN, alma::kNaN).isEmpty());

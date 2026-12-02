@@ -593,6 +593,59 @@ def test_a_cutout_is_cached_by_the_service_that_cut_it_not_only_by_the_product(a
     assert first["path"] != second["path"] and not second["cached"]
 
 
+def test_a_preview_is_refused_from_the_header_before_a_compressed_image_is_decoded(
+        tmp_path, monkeypatch):
+    import tracemalloc
+    data = np.zeros((1, 1, 2048, 2048), dtype=np.float32)       # 16 MiB decoded
+    plain = tmp_path / "x.fits"
+    fits.PrimaryHDU(data).writeto(plain)
+    packed = tmp_path / "x.fits.gz"
+    packed.write_bytes(gzip.compress(plain.read_bytes()))
+    assert packed.stat().st_size < 64 * 1024                      # a few KiB on the wire
+    monkeypatch.setattr(alma, "PREVIEW_MAX_EXPANDED_BYTES", 1024 * 1024)
+    tracemalloc.start()
+    try:
+        with pytest.raises(alma.AlmaTooLarge, match="once decoded"):
+            alma.render_preview(str(packed))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 1024 * 1024         # the 16 MiB array was never made
+
+
+def test_a_large_preview_is_read_in_bands_and_matches_the_whole_image_mean(tmp_path, monkeypatch):
+    rng = np.random.default_rng(3)
+    data = rng.normal(size=(3, 1, 640, 384)).astype(np.float32)   # three planes: averaged
+    path = tmp_path / "x.fits"
+    fits.PrimaryHDU(data).writeto(path)
+    monkeypatch.setattr(alma, "_BAND_BYTES", 64 * 1024)           # many small bands
+    banded = alma.render_preview(str(path), max_pixels=128)
+    monkeypatch.setattr(alma, "_BAND_BYTES", 1 << 30)             # one band
+    whole = alma.render_preview(str(path), max_pixels=128)
+    assert banded == whole
+
+
+def test_a_cached_product_over_the_calls_limit_is_not_handed_back_to_it(archive_server):
+    _Archive.routes["/p/a.fits"] = (200, "application/octet-stream", _fits_bytes((1, 1, 128, 128)))
+    first = alma.fetch_product(archive_server + "/p/a.fits", name="a.fits")
+    assert Path(first["path"]).stat().st_size > 1000
+    with pytest.raises(alma.AlmaTooLarge):
+        alma.fetch_product(archive_server + "/p/a.fits", name="a.fits", max_bytes=1000)
+    # Without the limit it is still the cached file.
+    assert alma.fetch_product(archive_server + "/p/a.fits", name="a.fits")["cached"]
+
+
+async def test_the_preview_route_answers_413_for_an_image_too_large_once_decoded(
+        client: AsyncClient, auth_headers, routed, archive_server, monkeypatch):
+    plain = _fits_bytes((1, 1, 512, 512))
+    _Archive.routes["/p/c.fits.gz"] = (200, "application/gzip", gzip.compress(plain))
+    monkeypatch.setattr(alma, "PREVIEW_MAX_EXPANDED_BYTES", 100 * 1024)
+    reply = await client.post("/v1/alma/preview", json={"url": archive_server + "/p/c.fits.gz",
+                                                        "name": "member.x.cont.I.pbcor.fits.gz"},
+                              headers=auth_headers)
+    assert reply.status_code == 413 and "decoded" in reply.json()["detail"]
+
+
 def test_what_a_tgz_unpacks_to_is_bounded_not_only_what_came_over_the_wire(
         archive_server, monkeypatch):
     payload = _fits_bytes((1, 1, 512, 512))             # ~1 MB, compresses well

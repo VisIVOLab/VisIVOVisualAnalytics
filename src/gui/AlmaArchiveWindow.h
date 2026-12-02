@@ -43,6 +43,11 @@ public:
                       QWidget *parent = nullptr);
     ~AlmaArchiveWindow() override;
 
+    /// The backend this window searches and fetches on: a fetched path is
+    /// only meaningful there.
+    QString backendUrl() const { return m_backendUrl; }
+    QString backendToken() const { return m_backendToken; }
+
 signals:
     /// A product is on the backend at @p backendPath, ready to open.
     void productReady(const QString &backendPath, const QString &displayName);

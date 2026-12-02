@@ -389,6 +389,31 @@ inline QString productKindText(const Product &p)
     return p.role.isEmpty() ? kind : QStringLiteral("%1 %2").arg(p.role, kind);
 }
 
+/// Whether two backend settings name the same backend. A fetched product is a
+/// path on the backend that fetched it: opened through another one, the same
+/// path may hold a different file, or none. The address is compared as typed
+/// minus case and trailing slashes; the token tells two users of one address apart.
+inline bool sameBackend(const QString &urlA, const QString &tokenA, const QString &urlB,
+                        const QString &tokenB)
+{
+    const auto normal = [](QString url) {
+        url = url.trimmed().toLower();
+        while (url.endsWith(QLatin1Char('/')))
+            url.chop(1);
+        return url;
+    };
+    return normal(urlA) == normal(urlB) && tokenA == tokenB;
+}
+
+inline QString backendChangedText(const QString &name, const QString &fetchedOn)
+{
+    return QStringLiteral("%1 was fetched by the backend at %2, which is no longer the active "
+                          "backend, so it is not opened (the same path on the active one may "
+                          "be a different file).\n\nSwitch back to that backend and fetch it "
+                          "again, or open the ALMA window anew on the active one.")
+            .arg(name, fetchedOn);
+}
+
 /// What asking for a product needs the user to decide before it starts.
 enum class SizeGuard {
     Fine,      ///< small, or the archive cuts it: go

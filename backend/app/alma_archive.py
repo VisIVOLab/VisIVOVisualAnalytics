@@ -79,6 +79,10 @@ class AlmaError(ValueError):
     """Something the user can act on; the message says what."""
 
 
+class AlmaTooLarge(AlmaError):
+    """A product is over the size a request's limit (or a preview) allows."""
+
+
 def alma_url(explicit: str = "") -> str:
     """The archive's root: the request's, ``VISIVO_ALMA_URL``, else ALMA's own."""
     url = ((explicit or "").strip() or os.environ.get("VISIVO_ALMA_URL", "").strip()
@@ -594,7 +598,7 @@ class _Counted(io.RawIOBase):
         buffer[:len(data)] = data
         self.count += len(data)
         if self.count > self._limit:
-            raise AlmaError(f"The download exceeds the {self._limit} byte limit "
+            raise AlmaTooLarge(f"The download exceeds the {self._limit} byte limit "
                             "(VISIVO_ALMA_MAX_BYTES).")
         if self._progress is not None and self._total:
             self._progress(min(0.98, self.count / self._total))
@@ -625,7 +629,7 @@ def _copy(source, target: Path, stop: Callable[[], bool] | None,  # noqa: ANN001
             out.write(chunk)
             written += len(chunk)
             if limit is not None and written > limit:
-                raise AlmaError(f"The unpacked file exceeds the {limit} byte limit "
+                raise AlmaTooLarge(f"The unpacked file exceeds the {limit} byte limit "
                                 "(VISIVO_ALMA_MAX_BYTES).")
 
 
@@ -675,6 +679,10 @@ def _fetch_entry(url: str, name: str, source_url: str, key: str, cutout: Cutout 
     existing = sorted(p for p in directory.glob("*") if p.is_file() and not p.name.startswith(".")
                       and not p.name.endswith(".part")) if directory.is_dir() else []
     if existing:
+        # The limit of this call applies to what is kept too: a preview must not
+        # be drawn from a cube another request fetched whole.
+        if max_bytes and existing[0].stat().st_size > max_bytes:
+            raise AlmaTooLarge("The product is too large to fetch for this request.")
         os.utime(directory, None)
         return {"path": str(existing[0]), "bytes": existing[0].stat().st_size, "cached": True,
                 "cutout": cutout is not None, "seconds": 0.0, "source_bytes": 0}
@@ -764,7 +772,7 @@ def _unpack(source: io.RawIOBase, partial: Path, archive_name: str,
                 # The member's size is in its header: refuse what the limit or the
                 # disk cannot take before a byte of it is written.
                 if member.size > limit:
-                    raise AlmaError(f"The file in the archive is {member.size / 1e9:.1f} GB, over "
+                    raise AlmaTooLarge(f"The file in the archive is {member.size / 1e9:.1f} GB, over "
                                     f"the {limit} byte limit (VISIVO_ALMA_MAX_BYTES).")
                 if member.size > free_bytes(root):
                     raise AlmaError(f"The file in the archive is {member.size / 1e9:.1f} GB and the "
@@ -786,6 +794,13 @@ def _unpack(source: io.RawIOBase, partial: Path, archive_name: str,
 PREVIEW_MAX_BYTES = 64 * 1024 * 1024
 
 
+#: The largest image a preview is drawn from, as it is once decoded: a
+#: highly compressible .fits.gz is a few KiB on the wire and gigabytes in memory,
+#: so the limit on what was downloaded does not bound it. Read from the header.
+PREVIEW_MAX_EXPANDED_BYTES = 256 * 1024 * 1024
+_BAND_BYTES = 32 * 1024 * 1024
+
+
 def render_preview(path: str, max_pixels: int = 256) -> bytes:
     """A grey-scale PNG quick-look of the first image HDU.
 
@@ -793,31 +808,45 @@ def render_preview(path: str, max_pixels: int = 256) -> bytes:
     Stokes and frequency axes; a cube of a few planes becomes its mean), the
     picture is block-averaged to at most ``max_pixels`` on its long side and
     stretched with asinh between the 1st and 99.5th percentile, north up.
+
+    The decoded size comes from the header (axes times BITPIX) and is checked
+    against :data:`PREVIEW_MAX_EXPANDED_BYTES` before any pixel is read; the
+    pixels are then read in bands of rows, so only a band is ever held as
+    float32 (a plain file is a memory map, which reads just the pages a band
+    covers).
     """
     import numpy as np  # noqa: PLC0415
     from astropy.io import fits  # noqa: PLC0415
 
     with fits.open(path, memmap=True) as hdul:
-        data = None
-        for hdu in hdul:
-            if getattr(hdu, "data", None) is not None and hdu.data.ndim >= 2:
-                data = hdu.data
-                break
-        if data is None:
+        hdu = next((h for h in hdul if len(getattr(h, "shape", ()) or ()) >= 2), None)
+        if hdu is None:
             raise AlmaError("The file holds no image.")
-        array = np.asarray(data, dtype=np.float32)
-    while array.ndim > 2:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)   # an all-NaN column is fine
-            array = np.nanmean(array, axis=0) if array.shape[0] > 1 else array[0]
-    ny, nx = array.shape
-    step = max(1, math.ceil(max(ny, nx) / max_pixels))
-    if step > 1:
-        ny2, nx2 = ny // step * step, nx // step * step
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)
-            array = np.nanmean(array[:ny2, :nx2].reshape(ny2 // step, step, nx2 // step, step),
-                               axis=(1, 3))
+        shape = tuple(int(n) for n in hdu.shape)
+        bits = abs(int(hdu.header.get("BITPIX", hdu.header.get("ZBITPIX", -32)) or -32))
+        expanded = bits // 8 * math.prod(shape)
+        if expanded > PREVIEW_MAX_EXPANDED_BYTES:
+            raise AlmaTooLarge(f"The image is {expanded / 1e6:.0f} MB once decoded, too large "
+                               "for a preview.")
+        data = hdu.data
+        ny, nx = shape[-2:]
+        planes = math.prod(shape[:-2])
+        step = max(1, math.ceil(max(ny, nx) / max_pixels))
+        nx2 = nx // step * step
+        rows = max(step, int(_BAND_BYTES // 4 // max(1, planes * nx)) // step * step)
+        bands = []
+        for y0 in range(0, ny // step * step, rows):
+            y1 = min(y0 + rows, ny // step * step)
+            band = np.asarray(data[..., y0:y1, :nx2], dtype=np.float32)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)   # an all-NaN column is fine
+                band = band.reshape(-1, y1 - y0, nx2)
+                band = np.nanmean(band, axis=0) if band.shape[0] > 1 else band[0]
+                bands.append(np.nanmean(band.reshape((y1 - y0) // step, step, nx2 // step, step),
+                                        axis=(1, 3)))
+        if not bands:
+            raise AlmaError("The image is too small to draw.")
+        array = np.concatenate(bands, axis=0)
     finite = array[np.isfinite(array)]
     if finite.size == 0:
         raise AlmaError("The image has no finite pixel.")

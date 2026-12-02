@@ -310,6 +310,8 @@ async def alma_preview(request: AlmaPreviewRequest, _: None = _auth) -> Response
 
     try:
         png = await _run_io(work)
+    except alma.AlmaTooLarge as exc:
+        raise HTTPException(413, str(exc)) from exc
     except alma.AlmaError as exc:
         raise HTTPException(422, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

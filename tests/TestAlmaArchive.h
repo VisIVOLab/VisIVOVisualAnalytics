@@ -21,6 +21,7 @@ private slots:
     void aFetchBodyAsksForACutoutOnlyWhenOneIsGiven();
     void aFetchAnswerIsRead();
     void aSizeIsAskedAboutBeforeAnythingIsFetched();
+    void aFetchedPathBelongsToTheBackendThatFetchedIt();
     void theWordsSayWhatIsNotKnown();
     void theArchiveRoutesHaveTimeoutsAboveTheBackendsOwn();
     void theFetchTaskIsKnownToTheTaskFollower();

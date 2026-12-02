@@ -369,8 +369,12 @@ stopped.
 `{ "url", "name", "size_bytes" }`. A grey-scale PNG quick-look (asinh stretch,
 north up, at most 256 px) of an image product. The archive offers no thumbnail,
 so the product is fetched into the cache and drawn; opening it afterwards finds
-it there. A cube answers 413, as does a product over `preview_max_bytes` (64 MiB);
-422 means it cannot be drawn, 502 that the archive did not answer.
+it there. A cube answers 413, as does a product over `preview_max_bytes` (64 MiB,
+what is downloaded and what a cached copy occupies) or one whose decoded size,
+read from the header before any pixel is touched, is over 256 MiB (a `.fits.gz`
+of zeros is a few KiB on the wire and gigabytes in memory); the pixels are read
+in bands, so a preview holds only a band. 422 means it cannot be drawn, 502 that
+the archive did not answer.
 
 ---
 
