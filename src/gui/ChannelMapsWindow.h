@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ChannelMapsDialog.h"
+#include "ChannelMapsSettings.h"
 #include "app/BackendClient.h"
 
 #include <QMainWindow>

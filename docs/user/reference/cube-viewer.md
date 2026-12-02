@@ -149,8 +149,10 @@ from a sample, so Min and Max may lie inside the true range.
 - *Isosurface*: a closed surface at the threshold, computed on the backend.
   A large cube is sampled to at most 256³ voxels; a surface still too large is
   refused with a request for a higher threshold.
-- *Isosurface, several levels*: *Levels…* beside *Surface color* opens the
-  levels editor. Give a count between two values, *Linear* or *Log* spaced (log
+- *Isosurface, several levels*: *Tools ▸ Views ▸ Isosurface Levels* switches on
+  the levels editor, a block of *Inspector ▸ Parameters* (the tool is available
+  while the 3-D view is on screen and drawn locally; switching it off keeps the
+  surfaces). Give a count between two values, *Linear* or *Log* spaced (log
   suits a simulation's density over many decades; it needs both values above
   zero), or type the levels (`0.01, 0.1, 1`); at most 8. Each level has its
   own colour (by default the colour map's at that value) and opacity. The
@@ -317,11 +319,12 @@ Rules that decide availability:
 
 ### Maps
 
-- *Compute Moment…*: see [Moment maps](moment-maps.md).
-- *Channel Maps…*: a grid of channels with one colour map and one data range.
-  Set *Start channel*, *End channel* (default: the current channel and the 63
-  after it), *Stride*, *Columns* (default 8) and the colour map, then
-  *Generate*. Every panel is titled with its channel and its value on the
+- *Compute Moment*: see [Moment maps](moment-maps.md).
+- *Channel Maps*: a grid of channels with one colour map and one data range.
+  Switch it on; its parameters are in *Inspector ▸ Parameters*. Set *Start
+  channel*, *End channel* (default: the current channel and the 63 after it),
+  *Stride*, *Columns* (default 8) and the colour map, then *Generate*; the
+  block says how many panels that makes, and stays for the next mosaic. Every panel is titled with its channel and its value on the
   cube window's spectral axis (for example *CH 16* over *32.15 km/s LSRK*),
   keeps the pixel aspect of the image, and shows its axes only on the left and
   bottom edges; the window opens wide enough for the columns asked for.

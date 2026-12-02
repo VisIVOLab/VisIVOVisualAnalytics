@@ -118,7 +118,7 @@
 #include <QDoubleValidator>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
-#include "ChannelMapsDialog.h"
+#include "ChannelMapsSettings.h"
 #include "ChannelMapsWindow.h"
 
 #include <QFileDialog>
@@ -1276,7 +1276,7 @@ void vtkWindowCube::setupCubeRenderer()
     // filled-face actor at low opacity (translucent fill) and a wireframe
     // actor at higher opacity (crisp edges). Both default to hidden — they
     // get bounds and visibility from setNoiseRegionPreview() while the
-    // NoiseRegionDialog is open and through the result dialog's lifetime.
+    // NoiseRegionBlock is open and through the result dialog's lifetime.
     {
         vtkNew<vtkPolyDataMapper> faceMapper;
         faceMapper->SetInputConnection(this->noisePreviewCubeSource->GetOutputPort());
@@ -1598,7 +1598,7 @@ void vtkWindowCube::setupSliceRenderer()
     configureRegionLineActor(this->sliceRegionLeftLine, this->sliceRegionLeftActor);
     configureRegionLineActor(this->sliceRegionRightLine, this->sliceRegionRightActor);
     // Noise-region preview rectangle: amber, slightly thicker, drawn over
-    // the slice while the NoiseRegionDialog is open. Distinct colour from
+    // the slice while the NoiseRegionBlock is open. Distinct colour from
     // the active Box region (cyan above) so the two never get confused.
     const auto configureNoisePreviewActor = [sliceRenderer](vtkLineSource *line, vtkActor *actor) {
         vtkNew<vtkPolyDataMapper> mapper;

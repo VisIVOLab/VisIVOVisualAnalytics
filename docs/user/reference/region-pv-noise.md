@@ -449,7 +449,8 @@ absolute deviation) per channel over a box of the cube. Pick a box in the same
 field as the source, free of emission in the chosen channels, and large (a few
 thousand pixels per channel).
 
-The *Noise Estimation, Select Region* dialog:
+Switching the tool on puts its parameters in *Inspector ▸ Parameters*, under
+the caption *ESTIMATE NOISE* (switching it off clears the amber box):
 
 - *Spatial region (pixels)*: *X (columns)* and *Y (rows)* ranges. Default:
   the whole cube, or the selected region's bounding box. *Reset to Full
@@ -457,8 +458,9 @@ The *Noise Estimation, Select Region* dialog:
 - *Spectral range (channels)*: *Start → End*; default all channels.
 - *Estimate*: runs it.
 
-The box is remembered per cube, and while the dialog and its result are open
-it is drawn in amber on the slice and in the 3-D view.
+The box is remembered per cube, and while the tool is on, or its result is open,
+it is drawn in amber on the slice and in the 3-D view. The result stays a
+window of its own.
 
 The result panel gives σ and MAD per channel as *Mean / Median / Min / Max*,
 and warns when much of the box is blank: above 20 % blank, a note; above 50 %,

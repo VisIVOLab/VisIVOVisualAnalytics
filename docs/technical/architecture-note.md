@@ -90,7 +90,7 @@ Contents:
 - `HiPSWindow` / `HiPSViewportWidget` — HiPS sky viewer with overlay
 - `RemoteMomentWindow` — standalone moment map viewer (async task-based)
 - `RemoteFileBrowserDialog` — file-picker backed by `/v1/files/list`; reused for image layers
-- `NoiseRegionDialog` — region selector for noise computation
+- `NoiseRegionBlock` — region selector for noise computation (a block of the Inspector's Parameters tab, built on `ToolParamBlock`)
 - `ProfileWidget`, `PvDiagramWidget` — profile/PV plot widgets
 - `DiagnosticsWindow` — live table view of `DiagnosticsManager` entries
 - `AuthWrapper`, `OIDCAuthorizationCodeFlow` — OIDC PKCE auth
@@ -1607,7 +1607,7 @@ would crash). Each cell is a lightweight raster widget.
 
 | Component | File | Role |
 |-----------|------|------|
-| Config dialog | `ChannelMapsDialog.{h,cpp}` | Start/End/Stride/Columns/LUT picker (gradient preview icons via `CubeUiAssembler::buildLutPreview`) |
+| Parameters block | `ChannelMapsSettings.{h,cpp}` | Start/End/Stride/Columns/LUT picker, in Inspector ▸ Parameters (built on `ToolParamBlock`) (gradient preview icons via `CubeUiAssembler::buildLutPreview`) |
 | Mosaic window | `ChannelMapsWindow.{h,cpp}` | Non-modal `QMainWindow` with a `QScrollArea` → `QGridLayout` of QCPColorMap cells |
 | LUT mapping | `lutToGradient()` (local to `ChannelMapsWindow.cpp`) | Samples a `vtkLookupTable` at 256 points → `QCPColorGradient` with matching colour stops |
 
@@ -2274,7 +2274,7 @@ claim every tool dialog was non-modal, which was never true of half of them):
 **Compute dialogs — non-modal** (`QDialog::show()`), because they own a job that
 can run for minutes and the user must keep working meanwhile:
 `LinewidthDialog`, `BaselineDialog`, `StackDialog`, `SourceFindDialog`,
-`ChannelMapsDialog`, `LUTCustomizerDialog` (2D + 3D), the FITS header viewer and
+`LUTCustomizerDialog` (2D + 3D), the FITS header viewer and
 the moment description popup. They use `VisivoTheme::makePrimaryButton` /
 `makeSecondaryButton`, and their primary carries the **verb** — *Compute*,
 *Stack*, *Generate* — with *Close* beside it. Long operations show a progress
@@ -2287,13 +2287,22 @@ of them relabel the primary (*Export…*, *Overlay*) and the rest read *OK*.
 **Known incoherence**, not yet unified: they should take the theme's
 primary/secondary buttons and a verb label like the family above.
 
-The pickers that *launch a computation* are **no longer modal** — Moment Map
-Settings (`MomentMapController`, `dlg->show()`), the noise region
-(`NoiseRegionDialog`, kept and re-raised by `NoiseController`) and Export
+The pickers that *launch a computation* are **no longer modal** — Export
 Sub-Cube / Mask 3-D Region (`CubeBoxToolDialog`) stay open and host the progress
 sheet themselves, so the modal sheet appears on the dialog the user is looking at
-rather than on the cube window behind it. That is the rule for every tool that
-computes: the dialog stays, the sheet goes on it.
+rather than on the cube window behind it.
+
+**Analysis tools in the Inspector (issue #685).** The parameters of the most
+used cube tools are not dialogs but blocks of *Inspector ▸ Parameters*, all built
+on `ToolParamBlock` (a card of titled `label | field` rows, notes and the tool's
+buttons, the same layout as the Contours block): Moments (`MomentToolBlock`,
+run by `MomentMapController`), Estimate Noise (`NoiseRegionBlock`,
+`NoiseController`), Channel Maps (`ChannelMapsSettings`) and Isosurface Levels
+(`IsoLevelsPanel`). Each is a checkable entry of `cubeTools()`; switching it on
+mounts its block through `claimToolSettings` (`mountToolBlock` in
+`vtkWindowCube_ToolParams.cpp`), switching it off releases and deletes it. The
+progress sheet of a run goes on the cube window. What a result needs a window
+for stays one (the channel-map mosaic, the noise result).
 
 Window titles are Title Case throughout ("Stack Cubes to a Spectrum", "Color Maps",
 "Spectral Lines" were the three that were not, and are now).
