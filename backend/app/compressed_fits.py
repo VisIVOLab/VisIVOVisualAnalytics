@@ -273,7 +273,7 @@ def sidecar_path(src: str | os.PathLike, suffix: str) -> Path:
     in the backend's cache, never next to the data, which may be read-only or
     belong to someone else (a shared simulation area bound read-only by the
     cluster launcher, #720). One folder per source path, so two sources of the
-    same name do not meet; the parent is created. ``VISIVO_EXPORTS_DIR``."""
+    same name do not meet; the parent is created."""
     import hashlib   # noqa: PLC0415
     real = os.path.realpath(os.fspath(src))
     key = hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:24]

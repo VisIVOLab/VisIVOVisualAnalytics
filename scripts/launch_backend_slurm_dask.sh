@@ -35,7 +35,7 @@
 # Example:
 #   bash scripts/launch_backend_slurm_dask.sh \
 #       --nodes 4 --cpus 32 --workers 32 \
-#       --gres gpu:v100:1 --data-root /mnt/beegfs/fvitello/data \
+#       --gres gpu:v100:1 --data-root /path/to/data \
 #       --sif ~/VisIVOVisualAnalytics/backend-gpu.sif
 # ──────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
@@ -131,6 +131,12 @@ if [[ -n "$DATA_ROOT" ]]; then
     # data root) is bound after the data root.
     if [[ "${BIND_PATH%/}" == "${DATA_ROOT%/}" ]]; then
         GENERIC_BIND_FLAG=""
+        # The backend writes ~/.visivo there (exports, caches): no workspace
+        # here to move them to, so the data root stays writable.
+        if [[ "$DATA_ROOT_RW" != "1" ]]; then
+            echo "[visivo] NOTE: the data root is also the generic bind (the backend's home), so it is bound read-write." >&2
+            DATA_ROOT_RW=1
+        fi
     elif [[ "${BIND_PATH%/}/" == "${DATA_ROOT%/}/"* ]]; then
         GENERIC_AFTER_FLAG="$GENERIC_BIND_FLAG"
         GENERIC_BIND_FLAG=""
