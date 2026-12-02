@@ -35,7 +35,7 @@ void TestCatalogueToolGate::theTableKeepsAGroupTogether()
     for (const Entry &e : kTable) {
         const QString g = QString::fromUtf16(e.group);
         if (g != current) {
-            QVERIFY2(closed.count(g) == 0, qPrintable(g + u" appears in two runs"));
+            QVERIFY2(closed.count(g) == 0, qPrintable(g + QStringLiteral(" appears in two runs")));
             if (!current.isEmpty())
                 closed.insert(current);
             current = g;
