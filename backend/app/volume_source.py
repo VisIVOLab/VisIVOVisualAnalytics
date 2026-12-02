@@ -17,6 +17,37 @@ from pathlib import Path
 from typing import Iterator
 
 import numpy as np
+import json
+
+def parse_vbt_metadata(meta_path: str | Path) -> dict:
+    """Reads additional metada .meta.json file and returns metadata dict"""
+    try:
+        with meta_path.open("r", encoding="utf-8") as file:
+            data = json.load(file)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Syntax error in file JSON: {e}") from e
+    
+    if not isinstance(data, dict):
+        raise ValueError(
+            "JSON content must be an object (key-value)."
+        )
+
+    valid_keys = ["boxsize", "unit"]
+    expected_types = [float, str]
+    missing = [
+        k for k in valid_keys if k not in data or not (isinstance(data.get(k), expected_types[valid_keys.index(k)]) or data.get(k) is None)
+    ]
+
+    if missing:
+        expected_str = ", ".join(
+            f"{k}: {t.__name__}" for k, t in zip(valid_keys, expected_types)
+        )
+        raise KeyError(
+            f'Missing or invalid fields in JSON: {", ".join(missing)}. '
+            f"Expected keys and types: {expected_str}"
+        )
+
+    return data
 
 
 def parse_vbt_header(head_path: str | Path) -> dict:

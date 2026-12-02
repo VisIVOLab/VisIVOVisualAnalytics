@@ -258,6 +258,12 @@ py -3.12 -m venv "%APPDATA%\VisIVO\.venv"
 "%APPDATA%\VisIVO\.venv\Scripts\python.exe" -m pip install -r backend\requirements.txt
 ```
 
+On Windows and Linux, VisIVO checks for an NVIDIA GPU at backend startup and
+automatically replaces a CPU-only PyTorch wheel with a CUDA wheel compatible
+with the installed driver. The first CUDA setup needs an internet connection;
+if that install fails, VisIVO logs the reason and continues with the installed
+PyTorch build.
+
 `healpy` has no Windows wheels and is skipped there by an environment marker in
 `requirements.txt`, so the HiPS tile-query endpoints are unavailable on Windows;
 everything else runs. The packaged release avoids all of this by shipping its own

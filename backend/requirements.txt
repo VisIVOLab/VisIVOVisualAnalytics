@@ -39,4 +39,7 @@ h5py>=3.10            # LOFAR / generic beamformed HDF5 dynamic-spectrum reader
 #   * Your own server (vLLM/Ollama, OpenAI-compatible): also the `openai` SDK
 # anthropic>=0.40
 openai>=1.40
+# The launcher/setup scripts replace a CPU wheel with a driver-compatible CUDA
+# wheel automatically when an NVIDIA GPU is detected.
 torch>=1.13
+psutil>=0.6.0

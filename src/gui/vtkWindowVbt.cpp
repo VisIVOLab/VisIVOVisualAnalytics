@@ -160,7 +160,7 @@ public:
         m_factorCombo->addItem(u"2"_s, 2);
         m_factorCombo->addItem(u"4"_s, 4);
         m_factorCombo->addItem(u"8"_s, 8);
-        m_factorCombo->setCurrentIndex(1); // 4 di default
+        m_factorCombo->setCurrentIndex(0); // 4 di default
         layout->addWidget(m_factorCombo);
 
         auto *kindLabel = new QLabel(u"Data type"_s, this);

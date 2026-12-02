@@ -79,6 +79,15 @@ if errorlevel 1 (
     exit /b 1
 )
 
+set "CUDA_SETUP=%SCRIPT_DIR%..\backend\app\ensure_torch_cuda.py"
+if not exist "%CUDA_SETUP%" set "CUDA_SETUP=%SCRIPT_DIR%bin\backend\app\ensure_torch_cuda.py"
+if exist "%CUDA_SETUP%" (
+    echo.
+    echo Checking for an NVIDIA GPU and enabling CUDA PyTorch when available...
+    "%VENV_DIR%\Scripts\python.exe" "%CUDA_SETUP%"
+    if errorlevel 1 echo Warning: CUDA setup did not complete; the backend will use its installed PyTorch build.
+)
+
 echo.
 echo Done. The backend is ready.
 echo Launch bin\VisIVOVisualAnalytics.exe normally; it will use this venv.

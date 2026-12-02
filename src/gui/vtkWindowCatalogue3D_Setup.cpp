@@ -114,7 +114,7 @@ public:
         m_factorCombo->addItem(u"2"_s, 2);
         m_factorCombo->addItem(u"4"_s, 4);
         m_factorCombo->addItem(u"8"_s, 8);
-        m_factorCombo->setCurrentIndex(1);
+        m_factorCombo->setCurrentIndex(0);
         layout->addWidget(m_factorCombo);
 
         auto *kindLabel = new QLabel(u"Data type"_s, this);
@@ -1269,6 +1269,7 @@ void vtkWindowCatalogue3D::launchSuperResolution(
                 task.error = result.error;
                 task.datasetId = result.datasetId;
                 task.statusMsg = result.statusMsg;
+                task.axisNames = result.axisNames;
                 task.positions = result.positions;
                 return task;
             }));
@@ -1291,15 +1292,31 @@ void vtkWindowCatalogue3D::onSuperResolutionFinished()
         return;
     }
 
+    QString colorFieldToPreserve;
+    if (this->mapColorKey.startsWith(QStringLiteral("raw:"))) {
+        bool indexValid = false;
+        const int index = this->mapColorKey.mid(4).toInt(&indexValid);
+        if (indexValid && index >= 0 && index < this->rawHeaders.size())
+            colorFieldToPreserve = this->rawHeaders.value(index);
+    }
+    const int colorScaleIndex = this->comboColorScale
+            ? this->comboColorScale->currentIndex()
+            : static_cast<int>(LutScale::Mode::Linear);
+    const double colorGamma = this->spinColorGamma ? this->spinColorGamma->value() : 2.0;
+
     this->remoteDatasetId = result.datasetId;
     this->schema = Catalogue3DSchema{};
-    this->schema.headers = { u"x"_s, u"y"_s, u"z"_s };
-    this->schema.fields = {
-        { u"x"_s, u"float"_s }, { u"y"_s, u"float"_s }, { u"z"_s, u"float"_s }
+    this->schema.headers = {
+        result.axisNames[0], result.axisNames[1], result.axisNames[2]
     };
-    this->schema.xFieldName = u"x"_s;
-    this->schema.yFieldName = u"y"_s;
-    this->schema.zFieldName = u"z"_s;
+    this->schema.fields = {
+        { result.axisNames[0], u"float"_s },
+        { result.axisNames[1], u"float"_s },
+        { result.axisNames[2], u"float"_s }
+    };
+    this->schema.xFieldName = result.axisNames[0];
+    this->schema.yFieldName = result.axisNames[1];
+    this->schema.zFieldName = result.axisNames[2];
     this->rawHeaders = this->schema.headers;
     this->m_cartesian = true;
     this->m_pointTable = false;
@@ -1335,9 +1352,26 @@ void vtkWindowCatalogue3D::onSuperResolutionFinished()
     this->mapZKey = QStringLiteral("computed:z");
     this->mapSizeKey = QStringLiteral("builtin:fixed");
     this->mapColorKey = QStringLiteral("builtin:morphology");
+    if (!colorFieldToPreserve.isEmpty()) {
+        for (int index = 0; index < this->rawHeaders.size(); ++index) {
+            if (this->rawHeaders.at(index).compare(
+                        colorFieldToPreserve, Qt::CaseInsensitive) == 0) {
+                this->mapColorKey = QStringLiteral("raw:%1").arg(index);
+                break;
+            }
+        }
+    }
     this->m_colorUserRange[0] = this->m_colorUserRange[1] = 0.0;
     this->m_colorRemoteRange[0] = this->m_colorRemoteRange[1] = 0.0;
-    this->m_defaultScaleChosen = false;
+    if (this->comboColorScale) {
+        const QSignalBlocker block(this->comboColorScale);
+        this->comboColorScale->setCurrentIndex(colorScaleIndex);
+    }
+    if (this->spinColorGamma) {
+        const QSignalBlocker block(this->spinColorGamma);
+        this->spinColorGamma->setValue(colorGamma);
+    }
+    this->m_defaultScaleChosen = true;
     this->activeFrame = CoordFrame::FK5_J2000;
     if (this->ui->chkMorphColors)
         this->ui->chkMorphColors->hide();

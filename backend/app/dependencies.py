@@ -1112,9 +1112,12 @@ def _read_vbt_points(path: Path) -> pd.DataFrame:
     per field, each a view of the binary where it lies (no copy: a table of
     hundreds of millions of rows costs no memory until its rows are read).
     ``path`` is the ``.head`` or the binary beside it."""
-    from .volume_source import parse_vbt_header  # noqa: PLC0415
-    head = Path(str(path) if str(path).endswith(".head") else str(path) + ".head")
+    from .volume_source import parse_vbt_header, parse_vbt_metadata  # noqa: PLC0415
+    head = Path(str(path) if str(path).endswith(".head") else (str(path) + ".head") if str(path).endswith(".bin") else str(path).replace(".meta.json", ".bin.head"))
+    meta = Path(str(path) if str(path).endswith(".meta.json") else (str(path).replace(".bin.head", ".meta.json") if str(path).endswith(".bin.head") else str(path).replace(".bin", ".meta.json")))
     header = parse_vbt_header(head)
+    #logger.info("[dependencies] metadata path: %s", meta)
+    metadata = parse_vbt_metadata(meta) if meta.exists() else None
     if header["kind"] != "point":
         raise ValueError("A VBT volume opens as a cube, not as a catalogue.")
     binary = Path(str(head)[: -len(".head")])
@@ -1125,8 +1128,18 @@ def _read_vbt_points(path: Path) -> pd.DataFrame:
                          f"{binary.name} holds {binary.stat().st_size // dtype.itemsize}.")
     table = np.memmap(binary, dtype=dtype, mode="r",
                       shape=(header["field_count"], header["num_rows"]))
-    return pd.DataFrame({name: table[i] for i, name in enumerate(header["field_names"])},
+    df = pd.DataFrame({name: table[i] for i, name in enumerate(header["field_names"])},
                         copy=False)
+    if metadata is not None:
+        df.attrs.update(metadata)
+        logger.info("[dependecies] metadata attributes added to the dataframe")
+    else:
+        logger.info("[dependencies] no metadata")
+    df.attrs.update({
+        "sr_history":0, #number of x2 super-resolution upsamples (used to compute lattice, needed for conversion to displacement field.)
+        "original_Ng":header["num_rows"] ** (1 / 3),
+    })
+    return df
 
 
 def _catalogue_metadata(path: Path, fmt: str) -> tuple[pd.DataFrame, dict[str, Any]]:

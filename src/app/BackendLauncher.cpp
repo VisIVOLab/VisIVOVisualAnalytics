@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 
 #ifdef Q_OS_UNIX
 #include <csignal>
@@ -243,7 +244,7 @@ bool hasBackendDeps(const QString &exe)
 {
     QProcess p;
     p.setProcessEnvironment(pythonInvocationEnvironment());
-    p.start(exe, { u"-c"_s, u"import fastapi, uvicorn, astropy, numpy"_s });
+    p.start(exe, { u"-c"_s, u"import fastapi, uvicorn, astropy, numpy, psutil"_s });
     // Pumped, like runCapture: importing astropy and numpy is seconds, not
     // milliseconds, and this also runs on the GUI thread.
     if (!waitForProcessPumpingEvents(p, 20000)) {
@@ -888,6 +889,82 @@ void BackendLauncher::launchProcess()
         pythonExe = venvExe;
         pythonSource = u"user-data venv (just bootstrapped)"_s;
         appendLog(u"[launcher] Using Python: %1  (%2)"_s.arg(pythonExe, pythonSource));
+    }
+
+    const QString cudaSetup = backendDir + u"/app/ensure_torch_cuda.py"_s;
+    if (QFileInfo::exists(cudaSetup)) {
+        emit messageChanged(u"Checking NVIDIA GPU support…"_s);
+        appendLog(u"[launcher] Checking whether PyTorch needs its CUDA build"_s);
+        QProcess cudaProcess;
+        cudaProcess.setProcessChannelMode(QProcess::MergedChannels);
+        cudaProcess.setProcessEnvironment(pythonInvocationEnvironment());
+        QByteArray pendingCudaOutput;
+        int lastDownloadPercent = -1;
+        const QRegularExpression progressPattern(u"Progress\\s+(\\d+)\\s+of\\s+(\\d+)"_s);
+        const auto processCudaLine = [this, &lastDownloadPercent, &progressPattern](
+                                        const QByteArray &lineBytes) {
+            const QString text = QString::fromLocal8Bit(lineBytes).trimmed();
+            if (text.isEmpty())
+                return;
+            appendLog(text);
+            if (text.startsWith(u"[cuda-setup]"_s)) {
+                emit messageChanged(text);
+            } else if (text.startsWith(u"Collecting "_s)
+                       || text.startsWith(u"Downloading "_s)
+                       || text.startsWith(u"Installing collected"_s)) {
+                if (text.startsWith(u"Downloading "_s))
+                    lastDownloadPercent = -1;
+                emit messageChanged(u"CUDA PyTorch: %1"_s.arg(text));
+            }
+            const auto match = progressPattern.match(text);
+            if (match.hasMatch()) {
+                const qint64 downloaded = match.captured(1).toLongLong();
+                const qint64 total = match.captured(2).toLongLong();
+                if (total > 0) {
+                    const int percent = static_cast<int>(qMin<qint64>(100, downloaded * 100 / total));
+                    if (percent == lastDownloadPercent)
+                        return;
+                    lastDownloadPercent = percent;
+                    emit messageChanged(u"CUDA PyTorch download: %1%"_s.arg(percent));
+                }
+            }
+        };
+        const auto consumeCudaOutput = [&pendingCudaOutput, &processCudaLine](
+                                           const QByteArray &chunk, bool flush) {
+            pendingCudaOutput += chunk;
+            while (true) {
+                const qsizetype lineFeed = pendingCudaOutput.indexOf('\n');
+                const qsizetype carriageReturn = pendingCudaOutput.indexOf('\r');
+                qsizetype delimiter = -1;
+                if (lineFeed >= 0 && carriageReturn >= 0)
+                    delimiter = qMin(lineFeed, carriageReturn);
+                else
+                    delimiter = qMax(lineFeed, carriageReturn);
+                if (delimiter < 0)
+                    break;
+                processCudaLine(pendingCudaOutput.first(delimiter));
+                pendingCudaOutput.remove(0, delimiter + 1);
+            }
+            if (flush && !pendingCudaOutput.isEmpty()) {
+                processCudaLine(pendingCudaOutput);
+                pendingCudaOutput.clear();
+            }
+        };
+        QObject::connect(&cudaProcess, &QProcess::readyReadStandardOutput, this,
+                         [&cudaProcess, &consumeCudaOutput]() {
+            consumeCudaOutput(cudaProcess.readAllStandardOutput(), false);
+        });
+        cudaProcess.start(pythonExe, { u"-u"_s, cudaSetup });
+        waitForProcessPumpingEvents(cudaProcess, -1);
+        consumeCudaOutput(cudaProcess.readAllStandardOutput(), true);
+        if (cudaProcess.exitStatus() != QProcess::NormalExit || cudaProcess.exitCode() != 0) {
+            appendLog(u"[launcher] CUDA setup did not complete successfully; "
+                      u"the backend will continue with the installed PyTorch build."_s);
+            emit messageChanged(u"NVIDIA acceleration could not be enabled; continuing with "
+                                u"the installed PyTorch build."_s);
+        }
+    } else {
+        appendLog(u"[launcher] CUDA setup helper not found; skipping automatic PyTorch setup"_s);
     }
 
     // ── Extract host and port from the backend URL ────────────────────────────

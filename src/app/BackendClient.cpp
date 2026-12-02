@@ -621,6 +621,22 @@ BackendCatalogueSuperResolutionResult BackendClient::superResolveCatalogue(
 
     out.datasetId = object.value(QStringLiteral("dataset_id")).toString();
     out.statusMsg = object.value(QStringLiteral("status_msg")).toString();
+    const QJsonValue axisNamesValue = object.value(QStringLiteral("axis_names"));
+    if (!axisNamesValue.isUndefined()) {
+        const QJsonArray axisNames = axisNamesValue.toArray();
+        if (axisNames.size() != static_cast<qsizetype>(out.axisNames.size())) {
+            out.error = QStringLiteral("Super-resolution response has invalid axis names.");
+            return out;
+        }
+        for (std::size_t axis = 0; axis < out.axisNames.size(); ++axis) {
+            const QString name = axisNames.at(static_cast<qsizetype>(axis)).toString().trimmed();
+            if (name.isEmpty()) {
+                out.error = QStringLiteral("Super-resolution response has invalid axis names.");
+                return out;
+            }
+            out.axisNames[axis] = name;
+        }
+    }
     const int totalRows = object.value(QStringLiteral("total_rows")).toInt(-1);
     const QJsonObject columns = object.value(QStringLiteral("columns")).toObject();
     std::array<std::vector<double>, 3> coordinateColumns;

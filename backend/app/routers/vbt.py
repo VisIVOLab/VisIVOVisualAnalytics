@@ -39,8 +39,7 @@ class CatalogueSuperResolutionRequest(BaseModel):
     cosmology: str = "LCDM"
     particle_mass: float = 1.0
 
-super_resolution_model = None
-device = "cpu" if not torch.cuda.is_available() else "cuda"
+sr = SuperResolution()
 
 router = APIRouter(tags=['vbt'])
 
@@ -304,7 +303,7 @@ async def vbt_super_resolution(
     _: None = Depends(verify_token),
     session: Session = Depends(get_session),
 ):
-    global super_resolution_model, device
+    global sr
 
     entry = _require_dataset(session, request.dataset_id)
     if entry.get("kind") != "vbt":
@@ -333,24 +332,27 @@ async def vbt_super_resolution(
     data_array = data_array[np.newaxis, :]
     logger.info("[vbt-superresolution] data_array shape after reshape: %s", data_array.shape)
 
-    if super_resolution_model is None:
-        try:
-            super_resolution_model = load_sr_model("F:/INAF/borsa_23_03_2026/SR_tool_visivo/VisIVO-next-1.0.2-superresolution/backend/app/services/super_resolution/models/baseline.pt", device=device)
-        except Exception as exc:
-            raise HTTPException(500, f"Super-resolution model loading failed: {exc}") from exc
+    try:
+        if sr.model is None:
+            try:
+                sr.load_model("F:/INAF/borsa_23_03_2026/SR_tool_visivo/VisIVO-next-1.0.2-superresolution/backend/app/services/super_resolution/models/baseline.pt")
+            except Exception as exc:
+                raise HTTPException(500, f"Super-resolution model loading failed: {exc}") from exc
 
+        result = sr.run_on_nbody(  # NOTE: hardcoded for now
+            arr=data_array,
+            boxsize=None, #TODO
+            Ng=None, #TODO
+            kind=request.kind,
+            upsample_fac=request.upsample_factor,
+            cosmology=request.cosmology,
+            particle_mass=request.particle_mass,
+        )
+        if torch.is_tensor(result):
+            result = result.detach().cpu().numpy()
+    finally:
+        sr.clear_inference_cache()
 
-    result = run_sr_on_nbody(  # NOTE: hardcoded for now
-        arr=data_array,
-        model = super_resolution_model,
-        device=device,
-        kind=request.kind,
-        upsample_fac=request.upsample_factor,
-        cosmology=request.cosmology,
-        particle_mass=request.particle_mass,
-    )
-    if torch.is_tensor(result):
-        result = result.detach().cpu().numpy()
     result_array = np.asarray(result)
     if (
         result_array.ndim != 5
@@ -426,11 +428,15 @@ async def catalogue_super_resolution(
     _: None = Depends(verify_token),
     session: Session = Depends(get_session),
 ):
-    global super_resolution_model, device
+    global sr
 
-    logger.info("[router] catalogue super-resolution start")
+    logger.info("[vbt-superresolution] catalogue super-resolution start")
 
     entry = _require_dataset(session, request.dataset_id)
+    source_attrs = entry["dataframe"].attrs.copy()
+    boxsize = source_attrs.get("boxsize")
+    sr_history = source_attrs.get("sr_history", 0)
+    logger.info("[vbt-superresolution] Boxsize: %s; Original Ng: %s", str(boxsize), str(source_attrs.get("original_Ng")))
     if entry.get("kind") != "catalogue":
         raise HTTPException(422, "This endpoint requires a catalogue dataset.")
     if request.upsample_factor not in (2, 4, 8):
@@ -465,28 +471,33 @@ async def catalogue_super_resolution(
     if not np.isfinite(model_input).all():
         raise HTTPException(422, "Super-resolution positions exceed the model's numeric range.")
 
-    if super_resolution_model is None:
-        try:
-            super_resolution_model = load_sr_model(
-                "F:/INAF/borsa_23_03_2026/SR_tool_visivo/"
-                "VisIVO-next-1.0.2-superresolution/backend/app/services/"
-                "super_resolution/models/baseline.pt",
-                device=device,
-            )
-        except Exception as exc:
-            raise HTTPException(500, f"Super-resolution model loading failed: {exc}") from exc
+    try:
+        if sr.model is None:
+            try:
+                sr.load_model(
+                    "F:/INAF/borsa_23_03_2026/SR_tool_visivo/"
+                    "VisIVO-next-1.0.2-superresolution/backend/app/services/"
+                    "super_resolution/models/baseline.pt"
+                )
+                
+            except Exception as exc:
+                raise HTTPException(500, f"Super-resolution model loading failed: {exc}") from exc
 
-    result = run_sr_on_nbody(
-        arr=model_input,
-        model=super_resolution_model,
-        device=device,
-        kind=request.kind,
-        upsample_fac=request.upsample_factor,
-        cosmology=request.cosmology,
-        particle_mass=request.particle_mass,
-    )
-    if torch.is_tensor(result):
-        result = result.detach().cpu().numpy()
+        result = sr.run_on_nbody(
+            arr=model_input,
+            boxsize=boxsize,
+            Ng=round(source_attrs.get("original_Ng")), #float for some reason
+            kind=request.kind,
+            upsample_fac=request.upsample_factor,
+            cosmology=request.cosmology,
+            particle_mass=request.particle_mass,
+            sr_history=sr_history, logger=logger
+        )
+        if torch.is_tensor(result):
+            result = result.detach().cpu().numpy()
+    finally:
+        sr.clear_inference_cache()
+
     result_array = np.asarray(result)
     if (
         result_array.ndim != 5
@@ -498,6 +509,7 @@ async def catalogue_super_resolution(
             500,
             "Super-resolution returned an invalid tensor shape; expected (1, 3, nx, ny, nz).",
         )
+
 
     generated_data = np.ascontiguousarray(result_array[0], dtype=np.float32)
     if not np.isfinite(generated_data).all():
@@ -512,6 +524,11 @@ async def catalogue_super_resolution(
             "Use a smaller upsample factor or a smaller input dataset.",
         )
 
+    coordinate_fields = entry.get("coordinate_fields") or {}
+    axis_names = [
+        str(coordinate_fields.get(axis) or axis)
+        for axis in ("x", "y", "z")
+    ]
     columns = {
         axis: base64.b64encode(
             generated_data[index].astype("<f8", copy=False).reshape(-1).tobytes()
@@ -520,9 +537,11 @@ async def catalogue_super_resolution(
     }
 
     frame = pd.DataFrame({
-        axis: generated_data[index].reshape(-1)
-        for index, axis in enumerate(("x", "y", "z"))
+        axis_names[index]: generated_data[index].reshape(-1)
+        for index in range(3)
     })
+    frame.attrs.update(source_attrs)
+    frame.attrs["sr_history"] = sr_history + 1
     metadata = _catalogue_metadata_from_dataframe(frame, "generated")
     result_dataset_id = f"cat_{uuid.uuid4().hex[:12]}"
     session.datasets[result_dataset_id] = {
@@ -537,7 +556,8 @@ async def catalogue_super_resolution(
         "valid": True,
         "error": "",
         "dataset_id": result_dataset_id,
-        "status_msg": "Super-resolution complete",
+        "status_msg": f"Super-resolution complete. This catalogue has been super-resoluted {frame.attrs['sr_history']} times.",
         "total_rows": total_rows,
+        "axis_names": axis_names,
         "columns": columns,
     }

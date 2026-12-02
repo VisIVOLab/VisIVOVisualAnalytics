@@ -565,6 +565,9 @@ struct BackendCatalogueSuperResolutionResult
     QString error;
     QString datasetId;
     QString statusMsg;
+    std::array<QString, 3> axisNames{
+        QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")
+    };
     std::vector<std::array<double, 3>> positions;
 };
 

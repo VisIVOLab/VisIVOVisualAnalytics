@@ -44,7 +44,7 @@ def _classify_vbt(head: Path, reason: str, open_path: str = "") -> dict:
                        open_path=open_path)
     # A table of points is a cartesian catalogue (issue #83): the 3-D
     # catalogue viewer, read in place (dependencies._read_vbt_points).
-    return _result("vbt", "catalogue", True, reason, open_path=open_path)
+    return _result("vbt", "catalogue", True, reason, open_path=open_path) #NOTE: kind "vbt", opener "catalogue"
 
 
 def classify_path(path: str | Path) -> dict:
@@ -79,6 +79,7 @@ def classify_path(path: str | Path) -> dict:
         return _classify_vbt(path.with_suffix(".bin.head"),
                              "VisIVO Binary Table (header found beside it).",
                              open_path=str(path.with_suffix(".bin.head")))
+    #TODO: add condition for .meta.json
 
     if suffix == ".speck":
         return _result("catalogue", "catalogue", True, "speck point catalogue.")

@@ -17,7 +17,7 @@ def pos2dis(pos, boxsize, Ng):
     return pos
 
 
-def dis2pos(dis_field,boxsize,Ng):
+def dis2pos(dis_field,boxsize,Ng,wrap=True):
     """Assume 'dis_field' is in order of `pid` that aligns with the Lagrangian lattice,
     and dis_field.shape = (3,Ng,Ng,Ng)
     """
@@ -30,7 +30,8 @@ def dis2pos(dis_field,boxsize,Ng):
     pos[1] += lattice.reshape(-1, 1)
     pos[0] += lattice.reshape(-1, 1, 1)
 
-    pos[pos<0] += boxsize
-    pos[pos>boxsize] -= boxsize
+    if wrap:
+        pos[pos<0] += boxsize
+        pos[pos>boxsize] -= boxsize
 
     return pos
