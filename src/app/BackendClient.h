@@ -91,6 +91,10 @@ struct BackendFileEntry
     qint64 size{ 0 };
     QString modifiedTime;
     bool isFits{ false };
+    /// A directory that is one image: "casa" (a CASA image) or "miriad" (a
+    /// MIRIAD dataset). Opened like a file; the backend converts it to FITS
+    /// (issue #495). Empty for anything else.
+    QString dataset;
 };
 
 // One finished task as reported by /v1/health (newest first). Used to render
@@ -1253,6 +1257,17 @@ struct BackendCubeStatsResult
     double sum{ 0. };
     bool medianExact{ false };
     QString bunit;
+    /// Counts of a sample of the values in equal bins over min..max (the
+    /// colour map editor of a view drawn only on the backend plots them);
+    /// empty from an older backend, or when every value is the same.
+    std::vector<double> histogramCounts;
+    /// What those counts span, and the 1st percentile of the positive values of
+    /// the sample (0: none), in the FILE's units: min, max and the rest above
+    /// are in the displayed units of a simulation volume (#524), and a view
+    /// drawn on the backend works in the file's.
+    double histogramMin{ 0. };
+    double histogramMax{ 0. };
+    double histogramPositiveP1{ 0. };
 };
 
 // ── Scientific copilot (R-22) ─────────────────────────────────────────────────
@@ -2698,9 +2713,19 @@ public:
      *  only ask again what was just answered. */
     BackendOpenDatasetResult openDataset(const QString &path, bool alreadyDecompressed);
 
-    /** Whether @p path names a compressed FITS (``.fits.gz``, ``.fz``…), which
-     *  the backend decompresses into its workspace cache before opening it. */
+    /** Whether @p path is something the backend converts into its workspace
+     *  cache before opening it, as a task: a compressed FITS (``.fits.gz``,
+     *  ``.fz``…), or a CASA image / MIRIAD dataset directory (#495; see
+     *  rememberDatasetDirectory). */
     static bool isCompressedFitsName(const QString &path);
+    /** Whether @p path is a CASA image or MIRIAD dataset directory: one the
+     *  file browser listed as such, or by the names CASA and MIRIAD give them
+     *  (``.image``, ``.im``, ``.mir``). A wrong guess costs one request, which
+     *  the backend answers at once for anything it does not convert. */
+    static bool isDatasetDirectory(const QString &path);
+    /** The file browser tells which directories it listed are datasets, so an
+     *  open of one converts it behind a progress sheet whatever its name. */
+    static void rememberDatasetDirectory(const QString &path);
     /** POST /v1/tasks/decompress — decompress a compressed FITS into the
      *  backend's workspace cache as a task (progress, cancellation). */
     BackendTaskCreateResult createDecompressTask(const QString &path) const;

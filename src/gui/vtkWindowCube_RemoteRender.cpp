@@ -1117,8 +1117,14 @@ void vtkWindowCube::resendThresholdToRemote()
 
 void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
 {
+    // Everything this adopts that reaches the volume editors (the default scale,
+    // the colour bar's refresh) leaves what the user is typing in them alone.
+    const QScopedValueRollback<bool> news(this->m_backendNewsShown, true);
     const visivo::RemoteLevels levels = visivo::parseRemoteLevels(answer);
+    bool rangeChanged = false;
     if (levels.dataMin) {
+        rangeChanged = !this->m_remoteRangeKnown || this->m_remoteDataMin != *levels.dataMin
+                || this->m_remoteDataMax != *levels.dataMax;
         this->m_remoteRangeKnown = true;
         this->m_remoteDataMin = *levels.dataMin;
         this->m_remoteDataMax = *levels.dataMax;
@@ -1150,6 +1156,10 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     // ("threshold N") would keep the backend's first value.
     if (levels.threshold)
         this->refreshVolumeColorbar();
+    // The colour map editor of a view with no voxels here opens on this range:
+    // one open before the backend answered learns it now.
+    if (rangeChanged)
+        this->refreshVolumeEditorsForBackend(/*rebuildColours=*/true);
     // A look the headset set before the first threshold was known (#268).
     this->followHeadsetLook();
     // A window drawn on the backend gets no preview: the volume look it took

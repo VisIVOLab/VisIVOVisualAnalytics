@@ -62,6 +62,7 @@
 #include "PvPathGeometry.h"
 #include "RegionListExport.h"
 #include "PvDiagramWidget.h"
+#include "LutHistogram.h"
 #include "RemoteLevels.h"
 #include "ThresholdShare.h"
 #include "ColourBarTicks.h"
@@ -8538,12 +8539,68 @@ void vtkWindowCube::bindVolumeLutEditor(LUTCustomizerWidget *editor)
         this->volumeColorTransferFunction->SetObjectName(name);
     }
     // Always reinitialise with the current cube data and member LUT.
+    if (!this->volumeHasLocalData()) {
+        this->initVolumeEditorFromBackend(editor);
+        return;
+    }
     auto *cubeImage =
             vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
     if (cubeImage && cubeImage->GetNumberOfPoints() > 0) {
         editor->init(cubeImage, this->lutVolume, this->m_volumeScaleMode,
                      this->m_volumeScaleGamma);
     }
+}
+
+bool vtkWindowCube::volumeHasLocalData() const
+{
+    // The placeholder of a view drawn only on the backend holds one voxel.
+    auto *image = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
+    return image && image->GetNumberOfPoints() > 1;
+}
+
+void vtkWindowCube::initVolumeEditorFromBackend(LUTCustomizerWidget *editor)
+{
+    // No voxels to count: the distribution the backend sampled from the whole
+    // cube (the statistics the Inspector shows), or a line saying it is coming.
+    // Asking is once per window, so this is the first request when the panel is
+    // opened before the Inspector's page was built.
+    this->fetchCubeStatsAsync();
+    const bool answered = this->m_fullCubeStats && this->m_fullCubeStats->valid;
+    const std::vector<double> none;
+    const std::vector<double> &counts = answered ? this->m_fullCubeStats->histogramCounts : none;
+    std::optional<std::pair<double, double>> levels;
+    if (this->m_remoteRangeKnown && this->m_remoteDataMax > this->m_remoteDataMin)
+        levels = std::make_pair(this->m_remoteDataMin, this->m_remoteDataMax);
+    const visivo::LutHistogram histogram = visivo::backendVolumeHistogram(
+            answered, this->m_cubeStatsFailed,
+            answered ? this->m_fullCubeStats->histogramMin : 0.0,
+            answered ? this->m_fullCubeStats->histogramMax : 0.0, counts,
+            answered ? this->m_fullCubeStats->histogramPositiveP1 : 0.0, levels);
+    if (this->m_backendNewsShown && editor->showsBackendHistogram()) {
+        // The counts or the range arrived under an open editor: its Min, Max,
+        // scale and map may be half-typed and are not rewritten.
+        editor->setHistogram(histogram, this->m_volumeScaleMode, this->m_volumeScaleGamma);
+        return;
+    }
+    editor->init(histogram, this->lutVolume, this->m_volumeScaleMode, this->m_volumeScaleGamma);
+}
+
+void vtkWindowCube::refreshVolumeEditorsForBackend(bool rebuildColours)
+{
+    // Once the cube is here, the editors count its voxels (applyCubeOpenResult
+    // rebinds them): nothing to add.
+    if (this->volumeHasLocalData())
+        return;
+    const QScopedValueRollback<bool> news(this->m_backendNewsShown, true);
+    if (rebuildColours && !this->m_volumeLutUserRange && !this->m_activeColorMapName.isEmpty()) {
+        // The colours over the range the backend reported; the colour bar's
+        // refresh rebinds the panel.
+        this->applyVolumeLutToPipeline(this->m_activeColorMapName);
+    } else {
+        this->bindLutPanel(/*force=*/true, LutPanelTarget::Volume);
+    }
+    if (this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
+        this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
 }
 
 QString vtkWindowCube::scopedProductId(const QString &stem) const
@@ -14246,10 +14303,14 @@ void vtkWindowCube::fetchCubeStatsAsync()
                              // cannot fill read "-" with the reason.
                              m_cubeStatsFailed = true;
                              this->refreshCubeStatRows();
+                             this->refreshVolumeEditorsForBackend(/*rebuildColours=*/false);
                              return;
                          }
                          m_fullCubeStats = s;
                          this->refreshCubeStatRows();
+                         // The volume editor of a view drawn only on the backend plots
+                         // these counts: it was waiting for them.
+                         this->refreshVolumeEditorsForBackend(/*rebuildColours=*/false);
                      });
     watcher->setFuture(QtConcurrent::run([url, token, session, datasetId]() {
         BackendClient c(url, token);
@@ -17220,13 +17281,10 @@ void vtkWindowCube::onVolumeScaleChanged(bool rebuildColours)
         this->applyVolumeLutToPipeline(this->m_activeColorMapName);
     // An open editor shows the scale chosen here (the automatic Log), or its
     // next Apply would send its own back.
-    if (rebuildColours && this->lutCustomizer3D && this->lutCustomizer3D->isVisible()) {
-        auto *cubeImage =
-                vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
-        if (cubeImage && cubeImage->GetNumberOfPoints() > 0)
-            this->lutCustomizer3D->init(cubeImage, this->lutVolume, this->m_volumeScaleMode,
-                                        this->m_volumeScaleGamma);
-    }
+    // Through the one binding, so a view drawn on the backend gets its histogram
+    // (and keeps what is being typed when the news comes from the backend).
+    if (rebuildColours && this->lutCustomizer3D && this->lutCustomizer3D->isVisible())
+        this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
     // Opacity and the slider: the threshold kept, its position on the new scale.
     const float threshold = ui->lineThreshold->text().toFloat();
     {

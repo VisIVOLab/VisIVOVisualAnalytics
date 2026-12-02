@@ -15,3 +15,8 @@
 aiortc==1.16.0
 av==18.1.0
 websockets>=12
+# aiortc's DTLS handshake never completes with cryptography 51 / pyOpenSSL 26.5
+# (December 2026): pairing and the stereo stream time out. Keep the last working
+# pair until aiortc supports them.
+cryptography<51
+pyopenssl<26.5

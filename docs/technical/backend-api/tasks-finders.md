@@ -70,7 +70,10 @@ name from `result.workspace_filename`.
 
 ### `POST /v1/tasks/decompress`
 Decompress a compressed FITS (`.fits.gz`, `.fz`) into the workspace cache, as a
-task, before opening it (see [Datasets](datasets.md), *Compressed FITS*).
+task, before opening it (see [Datasets](datasets.md), *Compressed FITS*). The
+same task converts a CASA image or MIRIAD dataset directory into a FITS file of
+that cache (`compression` `casa` or `miriad`, issue #495); `progress` is then the
+fraction of the converted bytes written.
 ```json
 { "path": "/data/cube.fits.gz" }
 ```
@@ -84,7 +87,7 @@ cache and `false` for a file that is not compressed. Nothing needs polling, so
 a reopen costs what a plain open does. Otherwise the response is
 `"status": "running"`.
 
-The result: `compression` (`gzip`, `tile`, or `""` for a file that needs
+The result: `compression` (`gzip`, `tile`, `casa`, `miriad`, or `""` for a file that needs
 none), `cache_hit`, `seconds`, `source_bytes` and `decompressed_bytes`. A
 missing file, one outside the data roots, or one that is no dataset answers
 404. A damaged file fails the task with the reason as its `error`. Afterwards
