@@ -18,6 +18,8 @@
 #include "RemoteRenderWidget.h"
 #include "LUTCustomizerDialog.h"
 #include "SaveViewDialog.h"
+#include "ColourBarColumn.h"
+#include "RaytraceOverlay.h"
 #include "VolumeColorbar.h"
 #include "Catalogue3DParser.h"
 #include "ColorMaps.h"
@@ -89,10 +91,14 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
     // A pane the layout hides stops streaming (onRenderStackVisibility).
     this->m_renderStack->installEventFilter(this);
 
-    // The colour bar of the cube viewer's 3-D view, over whichever view shows.
+    // The strip beside whichever view shows holds the colour bar, as in the cube
+    // viewer: the bar is never over the data (#682).
+    this->m_barColumn = ColourBarColumn::wrap(this->m_renderStack);
+    this->m_renderHost = this->m_barColumn->parentWidget();
+    this->m_barColumn->setBackground(QColor::fromRgbF(0.06, 0.06, 0.12));   // the renderer's
     this->m_colorbar = new VolumeColorbar(this);
     this->m_colorbar->hide();
-    this->m_colorbar->attachTo(ui->vtk);
+    this->m_colorbar->attachTo(this->m_barColumn);
 
     // View ▸ Rendering, as in the cube viewer.
     auto *menu = new QMenu(u"Rendering"_s, this);
@@ -195,8 +201,6 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
         }
         if (this->m_renderStack)
             this->showRenderPage(0);
-        if (this->m_colorbar)
-            this->m_colorbar->attachTo(ui->vtk);
         // Back to the rows loaded here: their own colour range, and the
         // automatic Log/Linear choice made on it.
         if (this->m_colorRemoteRange[1] > this->m_colorRemoteRange[0]) {
@@ -236,8 +240,6 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
                              this->updateColorMapping();
                              if (this->m_renderStack)
                                  this->showRenderPage(0);
-                             if (this->m_colorbar)
-                                 this->m_colorbar->attachTo(ui->vtk);
                              this->updateRenderBadge();
                          });
         // The colour column's range over every row the backend draws: the one
@@ -291,8 +293,6 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
             this->statusBar()->clearMessage();
             if (this->m_renderStack)
                 this->showRenderPage(1);
-            if (this->m_colorbar)
-                this->m_colorbar->attachTo(this->m_remoteWidget);
             this->updateRenderBadge();
         });
         this->pushRemoteState();
@@ -750,29 +750,10 @@ void vtkWindowCatalogue3D::refreshColorbar()
     const double gamma = this->spinColorGamma ? this->spinColorGamma->value() : 2.0;
     // The value at a fraction u of the bar: the colours of a Log table are
     // log-spaced; a Sqrt/Square/Power table holds at t the colour of t^exp.
-    const auto valueAt = [&](double u) {
-        if (mode == LutScale::Mode::Log)
-            return lo * std::pow(hi / lo, u);
-        return lo + (hi - lo) * std::pow(u, 1.0 / LutScale::exponent(mode, gamma));
-    };
-    QVector<QColor> colours;
-    for (int i = 0; i < 256; ++i) {
-        double rgb[3];
-        this->valueLut->GetColor(valueAt(i / 255.0), rgb);
-        colours << QColor::fromRgbF(rgb[0], rgb[1], rgb[2]);
-    }
-    QVector<QPair<double, QString>> ticks;
-    bool exponent = false;
-    for (const double u : { 0.0, 0.25, 0.5, 0.75, 1.0 }) {
-        ticks << qMakePair(u, QString::number(valueAt(u), 'g', 3));
-        exponent = exponent || ticks.back().second.contains(u'e');
-    }
-    if (exponent) {
-        for (auto &tick : ticks)
-            tick.second = QString::number(valueAt(tick.first), 'e', 2);
-    }
-    this->m_colorbar->setColours(colours);
-    this->m_colorbar->setTicks(ticks);
+    vtkLookupTable *lut = this->valueLut;
+    this->m_colorbar->setFromScale(
+            [=](double u) { return LutScale::valueAt(mode, u, lo, hi, gamma); },
+            [lut](double value, double *rgb) { lut->GetColor(value, rgb); });
     this->m_colorbar->setTitle(title);
     this->m_colorbar->setThreshold(std::nullopt);
     this->m_colorbar->show();
@@ -1172,6 +1153,20 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
         out.overlay = [self]() {
             return self && self->m_rtView ? self->m_rtView->overlay() : visivo::RaytraceOverlay();
         };
+        // Its colour bar stands in the strip beside the view, not over the picture (#682).
+        QObject::connect(this->m_rtView, &RaytraceViewport::overlayChanged, this, [self]() {
+            if (!self || !self->m_colorbar || !self->m_rtView
+                || self->m_renderStack->currentWidget() != self->m_rtView)
+                return;
+            const visivo::RaytraceOverlay o = self->m_rtView->overlay();
+            const auto look = visivo::raytraceBarLook(o);
+            if (look && o.colourbar) {
+                self->m_colorbar->setLook(*look);
+                self->m_colorbar->show();
+            } else {
+                self->m_colorbar->hide();
+            }
+        });
         out.simulation = [self]() {
             return self ? self->simulationContext() : visivo::SimulationContext();
         };
@@ -1308,16 +1303,15 @@ void vtkWindowCatalogue3D::saveViewAs3d()
         source.hideInScene = visivo::renderexport::sceneHider({ this->cubeAxesActor.Get() },
                                                               this->axesWidget.Get());
     }
-    if (this->m_colorbar && !this->m_colorbar->isHidden()) {
-        const VolumeColorbar::Look look = this->m_colorbar->look();
-        if (!look.colours.isEmpty()) {
-            source.colourbar = [look](QPainter &painter, const QSize &view) {
-                QFont font = VolumeColorbar::barFont();
-                font.setPixelSize(QFontInfo(font).pixelSize());   // as large as on screen
-                painter.setFont(font);
-                const QFontMetrics fm(font);
-                VolumeColorbar::paint(painter, VolumeColorbar::placement(view, fm, look), fm, look);
+    // The strip of the bar is added beside the picture, as on screen (#682).
+    if (this->m_barColumn) {
+        const ColourBarColumn::Snapshot strip = this->m_barColumn->snapshot();
+        if (!strip.bars.isEmpty()) {
+            source.colourbar = [strip](QPainter &painter, const QSize &size) {
+                ColourBarColumn::paint(painter, size, strip);
             };
+            source.colourbarColumn = strip.width;
+            source.colourbarBackground = strip.background;
         }
     }
     const QString saved = visivo::saveViewAs(source);

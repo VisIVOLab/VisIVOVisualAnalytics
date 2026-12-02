@@ -1,14 +1,14 @@
 #include "ImageLayerController.h"
 
 #include "LayerListModel.h"
+#include "LutColourBar.h"
 
 #include <vtkImageStack.h>
 #include <vtkLookupTable.h>
-#include <vtkScalarBarActor.h>
 
 ImageLayerController::ImageLayerController(LayerListModel &layers, vtkImageStack *stack,
-                                           vtkScalarBarActor *colorbar)
-    : layers(layers), stack(stack), colorbar(colorbar)
+                                           LutColourBar *colourBar)
+    : layers(layers), stack(stack), colourBar(colourBar)
 {
 }
 
@@ -58,7 +58,9 @@ void ImageLayerController::activateLayer(int index)
     }
 
     this->stack->SetActiveLayer(index);
-    this->colorbar->SetLookupTable(this->layers.getLookupTable(index));
+    this->active = index;
+    this->colourBar->setLookupTable(this->layers.getLookupTable(index));
+    this->colourBar->refresh();   // the same table object with another scale shows it too
 }
 
 bool ImageLayerController::isValidIndex(int index) const

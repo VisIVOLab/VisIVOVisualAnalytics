@@ -14,6 +14,7 @@
 
 #include "gui/RenderExportPlan.h"
 
+#include <QColor>
 #include <QImage>
 #include <QPainter>
 #include <QSize>
@@ -64,7 +65,14 @@ struct Annotations
     QSize logicalSize;
     QSize deviceSize;
     /// Paints the colour bar for a view of that logical size; empty for none.
+    /// With `columnWidth` > 0 the bar is not over the picture but in a strip of
+    /// that width (logical pixels) added to its right, as on screen (#682): it is
+    /// then called for a size of `columnWidth` x the view's height, with the painter
+    /// moved to the strip.
     std::function<void(QPainter &, const QSize &)> colourbar;
+    int columnWidth = 0;
+    /// The strip's background (the view's); transparent when the picture is.
+    QColor columnBackground;
 };
 
 /// Read the scene of `window` (its `renderer` is the one that draws the data)

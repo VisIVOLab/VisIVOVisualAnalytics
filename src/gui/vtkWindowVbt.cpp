@@ -1,4 +1,7 @@
 #include "vtkWindowVbt.h"
+
+#include "ColourBarColumn.h"
+#include "LutColourBar.h"
 #include "BackendLocality.h"
 #include "app/BackendWording.h"
 #include "CameraPresetActions.h"
@@ -1226,13 +1229,12 @@ void vtkWindowVbt::setupRenderer()
     this->axesWidget->EnabledOn();
     this->axesWidget->InteractiveOff();
 
-    this->scalarBar->SetLookupTable(this->scalarLut.Get());
-    this->scalarBar->SetMaximumWidthInPixels(100);
-    this->scalarBar->SetPosition(0.88, 0.1);
-    this->scalarBar->GetTitleTextProperty()->SetColor(1.0, 1.0, 1.0);
-    this->scalarBar->GetLabelTextProperty()->SetColor(1.0, 1.0, 1.0);
-    this->scalarBar->VisibilityOff();
-    this->renderer->AddViewProp(this->scalarBar.Get());
+    // The colour bar stands in a strip beside the points, never over them (#682).
+    this->barColumn = ColourBarColumn::wrap(this->vtkWidget);
+    this->barColumn->setBackground(QColor::fromRgbF(0.06, 0.06, 0.1));   // the renderer's
+    this->colourBar = new LutColourBar(this->barColumn, this);
+    this->colourBar->setLookupTable(this->scalarLut.Get());
+    this->colourBar->setShown(false);
 
     this->boxActor->SetCamera(this->renderer->GetActiveCamera());
     this->boxActor->SetXTitle("X");
@@ -1574,14 +1576,9 @@ void vtkWindowVbt::updateScalarBar()
 {
     const bool visible = this->mapper->GetScalarVisibility()
             && this->checkShowLut && this->checkShowLut->isChecked();
-    this->scalarBar->SetVisibility(visible ? 1 : 0);
-    if (visible) {
-        this->scalarBar->SetTitle(this->activeColorFieldName().toUtf8().constData());
-        const bool darkBackground = !this->comboBackground || this->comboBackground->currentText() != u"White"_s;
-        const double textColor = darkBackground ? 1.0 : 0.1;
-        this->scalarBar->GetTitleTextProperty()->SetColor(textColor, textColor, textColor);
-        this->scalarBar->GetLabelTextProperty()->SetColor(textColor, textColor, textColor);
-    }
+    if (visible)
+        this->colourBar->setTitle(this->activeColorFieldName());
+    this->colourBar->setShown(visible);
 }
 
 void vtkWindowVbt::updateBoundsContext()
@@ -1605,6 +1602,11 @@ void vtkWindowVbt::applyBackground()
         this->renderer->SetBackground(0.16, 0.17, 0.19);
     } else {
         this->renderer->SetBackground(0.06, 0.06, 0.1);
+    }
+    if (this->barColumn) {
+        double bg[3];
+        this->renderer->GetBackground(bg);
+        this->barColumn->setBackground(QColor::fromRgbF(bg[0], bg[1], bg[2]));
     }
     this->applyBoxActorColors(dark);
     this->updateScalarBar();

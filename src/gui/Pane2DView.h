@@ -43,7 +43,7 @@ class vtkImageMapToColors;
 class vtkLookupTable;
 class vtkImageSliceMapper;
 class vtkImageSlice;
-class vtkScalarBarActor;
+class LutColourBar;
 class vtkAxisActor2D;
 class vtkTextActor;
 class vtkCallbackCommand;
@@ -153,7 +153,9 @@ signals:
     void fitted();                              // fit() re-letterboxed → Linked-2D may re-assert
 
 private:
-    void updateWcsOverlay();                                // EndEvent target; uses m_wcs
+    int barRoom() const;                                    // logical px the colour bars need (#682)
+    CubeGeom::ImageGutter gutter() const;                   // the pane's gutter, narrow panes fitted
+    void updateWcsOverlay();                             // EndEvent target; uses m_wcs
     void onCameraFrame();                                   // EndEvent target; Linked-2D send
     LinkedCameraSync::Pose cameraPose() const;
     void rebuildLut();                                      // §5.2: apply name+scale+invert at range
@@ -171,7 +173,7 @@ private:
     vtkSmartPointer<vtkLookupTable> m_lut;
     vtkSmartPointer<vtkImageSliceMapper> m_mapper;
     vtkSmartPointer<vtkImageSlice> m_actor;
-    vtkSmartPointer<vtkScalarBarActor> m_colorbar;
+    LutColourBar *m_bar{ nullptr };   ///< the colour bar in the right gutter (#682)
     vtkSmartPointer<vtkPoints> m_pathPoints;
     vtkSmartPointer<vtkCellArray> m_pathCells;
     vtkSmartPointer<vtkPolyData> m_pathData;

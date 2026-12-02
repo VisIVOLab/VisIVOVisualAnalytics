@@ -498,6 +498,24 @@ def _directory_preview(path: Path, max_bytes: int, max_lines: int, hide_hidden: 
     return _result("directory", f"Directory, {count} entries", text, cut or more)
 
 
+def _image_directory_preview(path: Path, max_bytes: int, max_lines: int) -> dict | None:
+    """The header of a CASA image or MIRIAD dataset, as the FITS cards it
+    converts to (issue #495); None for a directory that is neither."""
+    from .radio_image_common import ImageSourceError  # noqa: PLC0415
+    from .radio_image_dirs import LABELS, header_hdus, kind_of  # noqa: PLC0415
+
+    kind = kind_of(path)
+    if kind is None:
+        return None
+    try:
+        hdus = header_hdus(path, kind)
+    except ImageSourceError as exc:
+        return _result("fits", f"{LABELS[kind]} (unreadable)", str(exc))
+    text, more = _bounded(_fits_lines(hdus), max_lines, max_bytes)
+    return _result("fits", _fits_format(hdus, "").replace("FITS image", LABELS[kind], 1)
+                   .replace("FITS, no image", LABELS[kind], 1), text, more)
+
+
 # ── Entry point ──────────────────────────────────────────────────────────────
 
 def preview_path(path: str | Path, max_bytes: int = DEFAULT_MAX_BYTES,
@@ -514,6 +532,9 @@ def preview_path(path: str | Path, max_bytes: int = DEFAULT_MAX_BYTES,
     path = Path(path)
     max_bytes, max_lines = clamp_bounds(max_bytes, max_lines)
     if path.is_dir():
+        image = _image_directory_preview(path, max_bytes, max_lines)
+        if image is not None:
+            return {"size_bytes": 0, **image}
         return {"size_bytes": 0, **_directory_preview(path, max_bytes, max_lines, hide_hidden)}
     size = path.stat().st_size
     if not path.is_file():

@@ -35,3 +35,57 @@ void TestColourBarTicks::farApartValuesTakeExponents()
                            u"1.00e+04"_s }));
     QCOMPARE(visivo::tickLabels({ 1000.0, 1000.00001, 1000.00002 }).first(), u"1.00e+03"_s);
 }
+
+void TestColourBarTicks::comparableRangesShareANotation()
+{
+    // The 3-D bar over -0.00117..0.00892 and a slice over -9.88e-4..1.06e-3: both
+    // are written out, though the slice has a tick at 3.6e-5 (issue #682).
+    const auto five = [](double lo, double hi) {
+        QVector<double> v;
+        for (int i = 0; i < 5; ++i)
+            v << lo + (hi - lo) * i / 4.0;
+        return visivo::tickLabels(v);
+    };
+    const QStringList cube = five(-0.00117, 0.00892);
+    const QStringList slice = five(-9.88e-4, 1.06e-3);
+    for (const QString &l : cube + slice)
+        QVERIFY2(!l.contains(u'e'), qPrintable(l));
+    QCOMPARE(slice.first(), u"-0.000988"_s);
+    QCOMPARE(slice.last(), u"0.00106"_s);
+    // Under a thousandth the whole bar takes exponents, as before.
+    for (const QString &l : five(-9.0e-5, 9.5e-4))
+        QVERIFY(l.contains(u'e'));
+    // A range over many decades is not written out.
+    QVERIFY(visivo::tickLabels({ 1e-6, 1e-4, 1e-2, 0.1, 1.0 }).first().contains(u'e'));
+}
+
+void TestColourBarTicks::noiseAroundZeroReadsZero()
+{
+    // The middle of a range symmetric about zero is a rounding residue, not a
+    // tick that turns the bar to exponents.
+    const QStringList labels = visivo::tickLabels({ -0.5, -0.25, 1.1e-17, 0.25, 0.5 });
+    QCOMPARE(labels[2], u"0"_s);
+    QVERIFY(!labels.join(u' ').contains(u'e'));
+}
+
+void TestColourBarTicks::narrowRangesKeepTheirTicksApart()
+{
+    // A field that hardly varies (a PLUTO pressure over 0.0100003..0.0100053)
+    // read "0.01" on every tick; each tick now reads differently.
+    const auto five = [](double lo, double hi) {
+        QVector<double> v;
+        for (int i = 0; i < 5; ++i)
+            v << lo + (hi - lo) * i / 4.0;
+        return visivo::tickLabels(v);
+    };
+    for (const auto &range : { QPair<double, double>(0.0101, 0.0109),
+                               QPair<double, double>(0.0100003, 0.0100053),
+                               QPair<double, double>(12345.6, 12345.9),
+                               QPair<double, double>(1.0e-8 + 3e-12, 1.0e-8 + 5e-12) }) {
+        const QStringList labels = five(range.first, range.second);
+        QVERIFY2(QSet<QString>(labels.begin(), labels.end()).size() == 5,
+                 qPrintable(labels.join(u' ')));
+    }
+    QCOMPARE(five(0.0101, 0.0109),
+             QStringList({ u"0.0101"_s, u"0.0103"_s, u"0.0105"_s, u"0.0107"_s, u"0.0109"_s }));
+}

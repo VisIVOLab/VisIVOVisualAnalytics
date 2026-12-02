@@ -1,8 +1,8 @@
 #pragma once
 
 #include "IsoLevels.h"
+#include "ToolParamBlock.h"
 
-#include <QDialog>
 #include <QPointer>
 #include <QVector>
 
@@ -10,18 +10,17 @@
 
 class QComboBox;
 class QDoubleSpinBox;
-class QLabel;
 class QLineEdit;
 class QSpinBox;
 class QTableWidget;
 
-/// The editor of the 3-D isosurface's levels (issue #526): how many, between
-/// which values, linear or log spaced, or a typed list; then each surface's
-/// colour (by default the colour map's at that value) and opacity (by default
-/// falling outward). "Apply" hands the levels to the viewer, which draws them
-/// without closing the dialog; "One surface" goes back to the single surface at
-/// the threshold.
-class IsoLevelsDialog : public QDialog
+/// The editor of the 3-D isosurface's levels (issue #526), a block of the right
+/// Inspector's Parameters tab (issue #685): how many, between which values,
+/// linear or log spaced, or a typed list; then each surface's colour (by default
+/// the colour map's at that value) and opacity (by default falling outward).
+/// "Apply" hands the levels to the viewer, which draws them; "One surface" goes
+/// back to the single surface at the threshold.
+class IsoLevelsPanel : public ToolParamBlock
 {
     Q_OBJECT
 
@@ -36,7 +35,7 @@ public:
         visivo::isolevels::OpacityRange opacityRange;                         ///< its two ends
     };
 
-    explicit IsoLevelsDialog(const Setup &setup, QWidget *parent = nullptr);
+    explicit IsoLevelsPanel(const Setup &setup, QWidget *parent = nullptr);
 
     /// The levels as edited.
     QVector<visivo::isolevels::Level> levels() const { return m_levels; }
@@ -46,14 +45,14 @@ signals:
     void applied(const QVector<visivo::isolevels::Level> &levels);
     /// "One surface": leave the levels and draw one at the threshold.
     void singleSurfaceRequested();
-    /// The ramp or its ends changed: the window keeps them for the next opening.
+    /// The ramp or its ends changed: the window keeps them for the next switch-on.
     void rampChanged(visivo::isolevels::Ramp ramp, visivo::isolevels::OpacityRange range);
 
 private:
     void generate();
     void useTypedList();
     void fillTable();
-    void setStatus(const QString &text, bool error);
+    QString unitLabel(const QString &label) const;
     void adopt(const QVector<double> &values);
     void rampEdited();
     visivo::isolevels::OpacityRange opacityRange() const;
@@ -69,5 +68,4 @@ private:
     QPointer<QDoubleSpinBox> m_opacityLow;
     QPointer<QDoubleSpinBox> m_opacityHigh;
     QPointer<QTableWidget> m_table;
-    QPointer<QLabel> m_status;
 };

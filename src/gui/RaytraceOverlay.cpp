@@ -3,6 +3,7 @@
 #include "ColourBarTicks.h"
 #include "app/PointTableDisplay.h"
 #include "ParticleFrame.h"
+#include "ColourBarLayout.h"
 #include "VolumeColorbar.h"
 
 #include <QFont>
@@ -81,42 +82,13 @@ void paintBox(QPainter &p, const QRectF &target, const QJsonObject &table,
 
 /// The bar as the 3-D view's own (VolumeColorbar): the same place, size and
 /// type, so it does not change with the style; a still larger than the view
-/// draws it larger by the same factor.
+/// draws it larger by the same factor. Over the picture only for an overlay
+/// whose bar is not outside.
 void paintBar(QPainter &p, const QRectF &target, const RaytraceOverlay &o)
 {
-    if (o.lut.empty() || !(o.hi > o.lo))
+    const std::optional<VolumeColorbar::Look> look = raytraceBarLook(o);
+    if (!look)
         return;
-    VolumeColorbar::Look look;
-    look.colours.reserve(int(o.lut.size()));
-    for (const QVector3D &c : o.lut)
-        look.colours << QColor::fromRgbF(std::clamp(c.x(), 0.0f, 1.0f),
-                                         std::clamp(c.y(), 0.0f, 1.0f),
-                                         std::clamp(c.z(), 0.0f, 1.0f));
-    const bool log = o.log && o.lo > 0;
-    if (o.constant) {
-        // A column that does not vary: the colour its points have and its one
-        // value, not the range made around it (#563); as the 3-D view's bar.
-        const double f = visivo::pointtable::fractionAlong(*o.constant, o.lo, o.hi, log);
-        const QColor colour = look.colours.value(
-                int(std::lround(f * double(look.colours.size() - 1))));
-        look.colours = QVector<QColor>(256, colour);
-        look.ticks << qMakePair(0.5, visivo::tickLabels({ *o.constant }).value(0));
-        look.title = visivo::pointtable::constantBarTitle(o.title);
-    } else {
-        const auto value = [&](double f) {
-            return log ? o.lo * std::pow(o.hi / o.lo, f) : o.lo + (o.hi - o.lo) * f;
-        };
-        // Labelled as the 3-D view's.
-        const QVector<double> at{ 0.0, 0.25, 0.5, 0.75, 1.0 };
-        QVector<double> values;
-        for (const double f : at)
-            values << value(f);
-        const QStringList labels = visivo::tickLabels(values);
-        for (int i = 0; i < at.size(); ++i)
-            look.ticks << qMakePair(at[i], labels[i]);
-        look.title = o.title;
-    }
-    look.note = o.note;
     const double s = std::max(0.1, o.scale);
     const QFont &font = o.font;
     p.save();
@@ -125,7 +97,7 @@ void paintBar(QPainter &p, const QRectF &target, const RaytraceOverlay &o)
     p.scale(s, s);
     const QFontMetrics fm(font, p.device());
     const QSize host(int(std::lround(target.width() / s)), int(std::lround(target.height() / s)));
-    VolumeColorbar::paint(p, VolumeColorbar::placement(host, fm, look), fm, look);
+    VolumeColorbar::paint(p, VolumeColorbar::placement(host, fm, *look), fm, *look);
     p.restore();
 }
 
@@ -200,10 +172,79 @@ void paintRaytraceOverlay(QPainter &painter, const QRectF &target, const QJsonOb
     painter.setClipRect(target);
     if (overlay.box && overlay.hasBounds && !camera.isEmpty())
         paintBox(painter, target, camera, overlay);
-    if (overlay.colourbar && overlay.hasBar)
+    if (overlay.colourbar && overlay.hasBar && !overlay.barOutside)
         paintBar(painter, target, overlay);
     paintStamp(painter, target, camera, overlay);
     painter.restore();
+}
+
+std::optional<VolumeColorbar::Look> raytraceBarLook(const RaytraceOverlay &o)
+{
+    if (!o.hasBar || o.lut.empty() || !(o.hi > o.lo))
+        return std::nullopt;
+    VolumeColorbar::Look look;
+    look.colours.reserve(int(o.lut.size()));
+    for (const QVector3D &c : o.lut)
+        look.colours << QColor::fromRgbF(std::clamp(c.x(), 0.0f, 1.0f),
+                                         std::clamp(c.y(), 0.0f, 1.0f),
+                                         std::clamp(c.z(), 0.0f, 1.0f));
+    const bool log = o.log && o.lo > 0;
+    if (o.constant) {
+        // A column that does not vary: the colour its points have and its one
+        // value, not the range made around it (#563); as the 3-D view's bar.
+        const double f = visivo::pointtable::fractionAlong(*o.constant, o.lo, o.hi, log);
+        const QColor colour = look.colours.value(
+                int(std::lround(f * double(look.colours.size() - 1))));
+        look.colours = QVector<QColor>(256, colour);
+        look.ticks << qMakePair(0.5, visivo::tickLabels({ *o.constant }).value(0));
+        look.title = visivo::pointtable::constantBarTitle(o.title);
+    } else {
+        const auto value = [&](double f) {
+            return log ? o.lo * std::pow(o.hi / o.lo, f) : o.lo + (o.hi - o.lo) * f;
+        };
+        // Labelled as the 3-D view's.
+        const QVector<double> at{ 0.0, 0.25, 0.5, 0.75, 1.0 };
+        QVector<double> values;
+        for (const double f : at)
+            values << value(f);
+        const QStringList labels = visivo::tickLabels(values);
+        for (int i = 0; i < at.size(); ++i)
+            look.ticks << qMakePair(at[i], labels[i]);
+        look.title = o.title;
+    }
+    look.note = o.note;
+    return look;
+}
+
+QImage withBarStrip(const QImage &image, const RaytraceOverlay &overlay, const QColor &background)
+{
+    if (!overlay.colourbar || !overlay.barOutside)
+        return image;
+    const std::optional<VolumeColorbar::Look> look = raytraceBarLook(overlay);
+    if (!look)
+        return image;
+    const double s = std::max(0.1, overlay.scale);
+    QFont font = overlay.font;
+    const QFontMetrics fm(font);
+    // The strip as the view's column: the bar's width, in the picture's scale.
+    const int logicalStrip = colourbar::columnWidth({ VolumeColorbar::widthFor(fm, *look) });
+    // Even, so a movie of these frames keeps the even width its encoder needs.
+    const int strip = (int(std::lround(logicalStrip * s)) + 1) & ~1;
+    QImage out(image.width() + strip, image.height(), QImage::Format_RGB32);
+    out.fill(background);
+    QPainter painter(&out);
+    painter.drawImage(0, 0, image);
+    painter.translate(image.width(), 0);
+    painter.scale(s, s);
+    painter.setFont(font);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::TextAntialiasing, true);
+    const QFontMetrics scaled(font, painter.device());
+    const QSize host(logicalStrip, int(std::lround(image.height() / s)));
+    VolumeColorbar::Look drawn = *look;
+    drawn.background = background;
+    VolumeColorbar::paint(painter, VolumeColorbar::placement(host, scaled, drawn), scaled, drawn);
+    return out;
 }
 
 } // namespace visivo

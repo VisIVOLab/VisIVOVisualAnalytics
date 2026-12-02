@@ -196,8 +196,11 @@ QString saveViewAs(const SaveViewSource &source)
         // A PNG keeps what the scene draws itself (it is part of the pixels);
         // the colour bar is added when the scene has none. A vector file has
         // all of them redrawn as vectors.
-        if (!source.colourbarInScene || vector)
+        if (!source.colourbarInScene || vector) {
             notes.colourbar = source.colourbar;
+            notes.columnWidth = source.colourbarColumn;
+            notes.columnBackground = source.colourbarBackground;
+        }
         if (vector && !streamed) {
             notes.box = axesBoxOf(source.axes);
             notes.renderer = source.renderer;

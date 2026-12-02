@@ -34,19 +34,13 @@ of each galaxy from a moment-0 map, to compare with the published ones.
 1. Open `hgc44.fits` with *File ▸ Open…*. If it opens as a preview, press
    *Load full resolution*.
 
-2. Choose *Tools ▸ Maps ▸ Compute Moment…*. Keep *Moment 0: Integrated
-   intensity (M0)*, set *Start → End* to 21 → 101 (1053 to 1713 km/s, where
+2. Choose *Tools ▸ Maps ▸ Compute Moment*; the parameters open in *Inspector ▸
+   Parameters*. Keep *M0: Integrated
+   intensity*, set *Start → End* to 21 → 101 (1053 to 1713 km/s, where
    the group's HI is) and leave *Enable threshold mask* off: a threshold
    drops the faint pixels of each galaxy and biases the flux low, and on a
    masked map the Inspector adds a *Flux warning* saying so. Press
    *Compute*. *Moment 0* opens in a pane.
-
-   ```{figure} img/10-hi-in-a-galaxy-group-1.png
-   :alt: The Moment Map Settings dialog: moment 0, channels 21 to 101 (81 of 158 selected), threshold mask off.
-   :width: 50%
-
-   Moment 0 over channels 21 to 101, mask off.
-   ```
 
 ### Import the members and pick them in Session Data
 
