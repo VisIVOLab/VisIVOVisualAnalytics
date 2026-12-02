@@ -498,6 +498,23 @@ if (TARGET Qt6::Widgets)
         set_tests_properties(VisIVOSessionTreeRemoval PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
+        # Profile Along Path (issue #494): what a deleted path and a removed
+        # Session Data row each take with them (plot window, row, arrays).
+        add_executable(VisIVOPathPlotBookTest
+            test_path_plot_book.cpp
+            ${VISIVO_ROOT}/src/app/ProductRegistry.cpp
+        )
+        set_target_properties(VisIVOPathPlotBookTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVOPathPlotBookTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+        )
+        target_link_libraries(VisIVOPathPlotBookTest PRIVATE Qt::Widgets Qt::Test)
+        add_test(NAME VisIVOPathPlotBook COMMAND VisIVOPathPlotBookTest)
+        set_tests_properties(VisIVOPathPlotBook PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
         # A combo popup's disabled choices drawn dimmed, through a style's switch between
         # menu and list popups (VisivoTheme::dimDisabledComboItems).
         add_executable(VisIVOComboDimTest

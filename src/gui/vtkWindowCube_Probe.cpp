@@ -753,6 +753,9 @@ void vtkWindowCube::setProbeModeActive(bool active)
         if (this->actionPolygonRegion && this->actionPolygonRegion->isChecked()) {
             this->actionPolygonRegion->setChecked(false);
         }
+        if (this->actionPolylineRegion && this->actionPolylineRegion->isChecked()) {
+            this->actionPolylineRegion->setChecked(false);
+        }
         if (this->actionAnnulusRegion && this->actionAnnulusRegion->isChecked()) {
             this->actionAnnulusRegion->setChecked(false);
         }
@@ -821,13 +824,14 @@ void vtkWindowCube::regionDraftPress(vtkRenderWindow *win, int displayX, int dis
     }
     this->m_regionFocusWin = win;
     if (this->updateRegionFromDisplayPosition(displayX, displayY)) {
-        if (this->regionMode == RegionMode::Polygon) {
+        if (this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline) {
             if (!this->regionDragging) {
                 this->regionPolygonVertices.clear();
                 this->regionPolygonVertices.push_back(this->regionCurrentVoxel);
                 this->regionDragging = true;
                 this->ignoreNextPolygonRelease = true;
-            } else if (this->regionPolygonVertices.size() >= 3
+            } else if (this->regionMode == RegionMode::Polygon
+                       && this->regionPolygonVertices.size() >= 3
                        && distance2d(this->regionCurrentVoxel, this->regionPolygonVertices.front())
                                <= polygonClosureTolerance) {
                 this->regionCurrentVoxel = this->regionPolygonVertices.front();

@@ -731,6 +731,8 @@ set(PROJECT_SOURCES
         src/gui/CosmologyCalculatorDialog.h
         src/gui/CosmologyToolWidgets.cpp
         src/gui/CosmologyToolWidgets.h
+        src/gui/PathProfileTool.cpp
+        src/gui/PathProfileTool.h
         src/app/CosmologyModel.h
         src/app/CosmologyDistanceTable.h
         src/app/CosmologyReplay.h

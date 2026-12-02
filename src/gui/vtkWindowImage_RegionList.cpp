@@ -99,6 +99,7 @@ std::optional<Region> vtkWindowImage::draftRegion() const
     case RegionMode::Box:     shape = u"box"_s; break;
     case RegionMode::Circle:  shape = u"circle"_s; break;
     case RegionMode::Polygon: shape = u"polygon"_s; break;
+    case RegionMode::Polyline: shape = u"polyline"_s; break;
     case RegionMode::Annulus: shape = u"annulus"_s; break;
     case RegionMode::Point:
     case RegionMode::Line:
@@ -107,7 +108,8 @@ std::optional<Region> vtkWindowImage::draftRegion() const
     auto vertices = this->regionPolygonVertices;
     // While a polygon is drawn the cursor is its next vertex, on screen and in
     // the numbers, though not in the list yet.
-    if (this->regionMode == RegionMode::Polygon && this->regionDragging
+    if ((this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline)
+        && this->regionDragging
         && (vertices.empty() || vertices.back() != this->regionCurrentVoxel))
         vertices.push_back(this->regionCurrentVoxel);
     return visivo::regionFromDisplayed(shape, this->displayGrid(), this->regionAnchorVoxel,
@@ -236,6 +238,7 @@ void vtkWindowImage::onRegionListChanged()
         m_actRedoRegion->setEnabled(this->m_regions.canRedo());
     }
     this->refreshLinkCubeActions();
+    this->refreshPathProfile();
 
     // The properties dialog follows the selection, and goes when its region does
     // (the multi-selection form is about its own regions, not the selection).
@@ -467,15 +470,7 @@ void vtkWindowImage::showRegionContextMenu(int id, const Vec2 &at)
         menu.addSeparator();
         addVertex = menu.addAction(u"Add Vertex Here"_s);
         removeVertex = menu.addAction(u"Remove This Vertex"_s);
-        const double reach = kPickPx * this->worldPerDisplayPixel();
-        double best = reach;
-        for (std::size_t i = 0; i < r->points.size(); ++i) {
-            const double d = std::hypot(r->points[i][0] - at[0], r->points[i][1] - at[1]);
-            if (d <= best) {
-                best = d;
-                nearVertex = static_cast<int>(i);
-            }
-        }
+        nearVertex = visivo::regions::nearestVertex(*r, at, kPickPx * this->worldPerDisplayPixel());
         // On a vertex the click is for that vertex; elsewhere it is for the line.
         addVertex->setEnabled(nearVertex < 0);
         removeVertex->setEnabled(nearVertex >= 0 && r->points.size() > 2);

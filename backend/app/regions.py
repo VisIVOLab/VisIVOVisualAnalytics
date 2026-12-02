@@ -1012,7 +1012,7 @@ _CRTF_SYMBOL_TO_POINT = {"o": "circle", "s": "box", "D": "diamond", "d": "diamon
 _POINT_TO_CRTF_SYMBOL = {"circle": "o", "box": "s", "diamond": "D", "cross": "+", "x": "x",
                          "arrow": "^", "boxcircle": "o"}
 _CRTF_SHAPES = {"circle", "ellipse", "box", "centerbox", "rotbox", "annulus", "poly", "polygon",
-                "symbol", "line", "vector", "text"}
+                "symbol", "line", "polyline", "vector", "text"}
 
 
 def _crtf_pos(token: str, is_ra: bool) -> tuple[float, str]:
@@ -1231,7 +1231,7 @@ def _crtf_shape(shape: str, geom: str, sky_frame_name: str) -> list[dict[str, An
         (r1, r2), unit = sizes(groups[1], dflt)
         return [{"shape": "annulus", "frame": frame, "center": c, "radii": sorted([r1, r2]),
                  "unit": unit}]
-    if shape in ("poly", "polygon", "line", "vector"):
+    if shape in ("poly", "polygon", "line", "polyline", "vector"):
         pts, frames = [], set()
         for g in groups:
             p, fr, _ = centre(g)
@@ -1244,6 +1244,12 @@ def _crtf_shape(shape: str, geom: str, sky_frame_name: str) -> list[dict[str, An
             if len(pts) < 3:
                 raise RegionParseError("a polygon needs at least three vertices")
             name = "polygon"
+        elif shape == "polyline":
+            # A path of any number of vertices (a jet, a filament, a PV cut):
+            # the canonical line, which keeps all of them.
+            if len(pts) < 2:
+                raise RegionParseError("a polyline needs at least two vertices")
+            name = "line"
         else:
             if len(pts) != 2:
                 raise RegionParseError(f"a {shape} takes two positions")
@@ -1328,9 +1334,9 @@ def export_crtf(regions: list[dict[str, Any]]) -> str:
     """Serialize canonical regions to CASA CRTF text.
 
     A vector becomes a CRTF ``vector`` between its two ends. Elliptical and
-    box annuli have no CRTF form and are refused. CRTF has no polyline either:
-    a line of more than two vertices (a PV path) is written as one ``line``
-    per segment, in order, each with the properties of the whole."""
+    box annuli have no CRTF form and are refused. A line of two vertices is a
+    ``line``; one of more (a polyline: a jet, a filament, a PV path) is a
+    ``polyline`` through all of them."""
     out = ["#CRTF"]
     for r in regions:
         shape, frame = r["shape"], r.get("frame", "image")
@@ -1345,7 +1351,6 @@ def export_crtf(regions: list[dict[str, Any]]) -> str:
         def C(p):  # noqa: E306,N802
             return f"[{P(p[0], True)}, {P(p[1], False)}]"
         props = dict(r.get("props") or {})
-        bodies = None
         if shape == "circle":
             body = f"circle[{C(r['center'])}, {Z(r['radius'])}]"
         elif shape == "ellipse":
@@ -1364,8 +1369,8 @@ def export_crtf(regions: list[dict[str, Any]]) -> str:
             body = "poly[" + ", ".join(C(p) for p in r["points"]) + "]"
         elif shape == "line":
             pts = r["points"]
-            bodies = ["line[" + ", ".join(C(p) for p in pair) + "]"
-                      for pair in (zip(pts[:-1], pts[1:]) if len(pts) > 2 else [pts])]
+            name = "line" if len(pts) == 2 else "polyline"
+            body = f"{name}[" + ", ".join(C(p) for p in pts) + "]"
         elif shape == "vector":
             body = f"vector[{C(r['center'])}, {C(_vector_end(r, frame, unit))}]"
         elif shape == "point":
@@ -1377,8 +1382,6 @@ def export_crtf(regions: list[dict[str, Any]]) -> str:
             props.pop("text", None)
         else:
             raise RegionParseError(f"CRTF has no '{shape}' region.")
-        if bodies is None:
-            bodies = [body]
         extra = ""
         if "color" in props:
             extra += f", color={props['color']}"
@@ -1392,12 +1395,11 @@ def export_crtf(regions: list[dict[str, Any]]) -> str:
             extra += f", fontsize={size}"
         if props.get("text"):
             extra += ", label='" + str(props["text"]).replace("'", "’") + "'"
-        for body in bodies:
-            if props.get("annotation"):
-                body = "ann " + body
-            if props.get("include") is False:
-                body = "-" + body
-            out.append(body + coord + extra)
+        if props.get("annotation"):
+            body = "ann " + body
+        if props.get("include") is False:
+            body = "-" + body
+        out.append(body + coord + extra)
     return "\n".join(out) + "\n"
 
 

@@ -18,6 +18,7 @@
 #include <vtkRenderer.h>
 
 #include "Pane2DView.h"
+#include "PathProfileTool.h"
 #include "ProfileWidget.h"
 #include "PvDiagramWidget.h"
 #include "SessionDataTree.h"
@@ -189,6 +190,9 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     }
     if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + id))
         recorded->close();
+    // A path profile's plot shows the numbers of this row: it goes with it.
+    if (m_pathProfile)
+        m_pathProfile->forgetProduct(id);
 
     ProductRegistry::instance().removeProduct(id);
 }

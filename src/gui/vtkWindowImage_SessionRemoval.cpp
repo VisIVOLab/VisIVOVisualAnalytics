@@ -16,6 +16,7 @@
 #include <QStatusBar>
 
 #include "LayerListModel.h"   // src/, not src/gui/
+#include "PathProfileTool.h"
 #include "SessionDataTree.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
@@ -154,6 +155,9 @@ void vtkWindowImage::removeSessionProducts(const QStringList &productIds)
             this->clearSkeletonOverlay();
         if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + id))
             recorded->close();
+        // A path profile's plot shows the numbers of this row: it goes with it.
+        if (m_pathProfile)
+            m_pathProfile->forgetProduct(id);
         ProductRegistry::instance().removeProduct(id);
         ++removed;
     }

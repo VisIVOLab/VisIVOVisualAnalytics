@@ -53,6 +53,7 @@ namespace visivo { class MovieExporter; }
 class RaytraceViewport;
 class VolumeRaytracePanel;
 class AngularPowerSettings;
+class PathProfileTool;
 class SharedSelectionLink;
 class HeadsetHubLink;
 class HeadsetActivityList;
@@ -634,6 +635,7 @@ public:
         Circle,
         Polygon,
         Annulus,
+        Polyline,   ///< clicks, a double-click to finish: a path of any number of vertices (issue #494)
     };
 
 public slots:
@@ -1926,6 +1928,8 @@ protected:
     QPointer<QAction> actionBoxRegion;
     QPointer<QAction> actionCircleRegion;
     QPointer<QAction> actionPolygonRegion;
+    QPointer<QAction> actionPolylineRegion;   ///< Tools > Polyline Region (issue #494)
+    QPointer<QAction> m_actPathProfile;       ///< Tools > Profile Along Path (issue #494)
     QPointer<QAction> actionAnnulusRegion;
     QPointer<QAction> actionExtractPvDiagram;
     QPointer<QAction> actionEstimateNoise;
@@ -2676,7 +2680,14 @@ protected:
     /// list. True when it was consumed (the camera and the tools never see it).
     bool handleRegionEditEvent(vtkRenderWindow *win, unsigned long eventId);
     bool regionEditingAllowed(vtkRenderWindow *win) const;
-    void showRegionContextMenu(int id);
+    void showRegionContextMenu(int id, const visivo::regions::Vec2 &at = { 0.0, 0.0 },
+                               double reach = 0.0);
+    /// Tools > Profile Along Path (issue #494): the tool shared with the image
+    /// viewer, taken in the channel on screen.
+    void setupPathProfile();
+    void refreshPathProfile();
+    void measurePathProfile(const visivo::regions::Region &path);
+    QPointer<PathProfileTool> m_pathProfile;
     void openRegionProperties(int id = -1);
     /// The Region Properties dialog, made when first asked for.
     RegionPropertiesDialog *ensureRegionPropertiesDialog();

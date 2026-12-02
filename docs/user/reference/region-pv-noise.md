@@ -25,6 +25,8 @@ and a press on empty image draws a new one.
 - *Point Region* and *Line Region* (image viewer): click a pixel, or drag a
   line, for the value at a pixel or the profile along a line; see the
   [Image viewer](image-viewer.md#tools-regions).
+- *Polyline Region* (both viewers): click each vertex of a path, double-click to
+  finish; see *Profile Along Path* below.
 
 Releasing the shape adds it to the window's region list. In the image viewer
 it is measured at once (see [Region spectrum and statistics](#region-spectrum-and-statistics)).
@@ -49,7 +51,7 @@ selected region is drawn thicker, lightly filled, with white handles.
 | Drag a region | moves it |
 | Drag a handle | reshapes it (box corner, radius, annulus radii, ellipse semi-axis, polygon vertex); the knob above a box or ellipse rotates it |
 | Double-click a region | opens *Region Properties…* |
-| Right-click a region | *Properties…*, *Analyse*, *Background Region*, *Delete*; a line (image viewer) also *Add Vertex Here* and *Remove This Vertex* |
+| Right-click a region | *Properties…*, *Analyse*, *Background Region*, *Delete*; a line or polyline also *Add Vertex Here* and *Remove This Vertex* |
 | Delete or Backspace | deletes the selected region, or the PV path when no region is selected and PV mode is on (a 2-D pane must have the focus) |
 | ⌘Z, ⇧⌘Z | undo and redo region changes (a 2-D pane must have the focus) |
 
@@ -334,6 +336,41 @@ backend cannot convert, a sky region without a celestial WCS, a region off the
 projection, a zero size). A `.reg` or `.crtf` file opened with *Tools ▸ Catalogue ▸ Load Catalogue
 Overlay…* is read the same way.
 
+### Profile along a path
+
+A *polyline* region is a path of two or more vertices: a jet, a filament, a
+ridge. *Tools ▸ Regions ▸ Polyline Region* arms it in the image viewer and in the
+cube viewer (on the slice or on a sky map in a pane): click each vertex and
+double-click (or right-click) to finish. It joins the region list as *Polyline n*,
+is moved, reshaped and exported like the other regions, and is written as a ds9
+`segment` and a CRTF `polyline`. Drag a vertex to move it; right-click the path
+for *Add Vertex Here*, or a vertex for *Remove This Vertex*.
+
+*Tools ▸ Regions ▸ Profile Along Path* plots the values along the selected line or
+polyline against the distance along it, in arcsec on the sky (pixels when there
+are no sky coordinates). Its settings are in *Inspector ▸ Parameters*:
+
+- *Path*: the selected line or polyline, with its number of vertices and length.
+- *Plane* (cube viewer): the channel on screen. The profile is read from the file
+  at full resolution; a map in the slice or a pane is not profiled.
+- *Sampling width*: the number of parallel cuts, one pixel apart and centred on the
+  path, averaged at each sample. 1 reads the pixels on the path; the arcsec it
+  amounts to shows after the first profile.
+- *Measure*: reads the profile (the same as *Analyse Region* on the path).
+- *PV along path*: cuts a position-velocity diagram along the same path, in this
+  cube (or, from the image viewer, in the cubes of the Link Views group).
+
+Samples lie a pixel apart along the path, by bilinear interpolation; one off the
+image or touching a blank pixel is left out. A path through collinear vertices
+gives exactly the profile of the straight line between its ends, and a bent path
+walks its legs in turn, so the distance is the length walked. The plot's *Save
+PNG* and *Save CSV* write it; the result is also kept in *Session Data* with the
+path it was taken on. Deleting the path closes the plot and removes its rows from
+*Session Data* (Undo brings the path back; measure it again for a new plot);
+removing a row from *Session Data* closes its plot too. Dragging a vertex, or
+adding or removing one, while the plot is open reads the profile again when you
+let go, so the plot always shows the path on the image.
+
 ## Position-velocity diagrams
 
 ### Drawing the path
@@ -394,10 +431,10 @@ Footer controls:
 - *Path as region…*: puts the path in the region list as a polyline and, if you
   say so, the polygon of the band's width, and opens the region export (ds9 or
   CRTF, in pixels or the sky frame). ds9 writes the path as a `segment`; CRTF
-  has no polyline, so it gets one `line` per segment, in order.
+  as one `polyline`.
 - *Path from region*: takes the selected line or polyline region (a ds9
-  `segment`, a CRTF `line`) as the PV path and cuts along it. A CRTF file of
-  several lines gives several line regions: select one of them.
+  `segment`, a CRTF `line` or `polyline`) as the PV path and cuts along it. A
+  CRTF file of several lines gives several line regions: select one of them.
 - *Extract PV in Cube…* (image viewer): a line drawn on a 2-D image of the same
   sky, with as many vertices as you give it, becomes the path here. See
   [Link an image and a cube](publication-output.md#link-an-image-and-a-cube).

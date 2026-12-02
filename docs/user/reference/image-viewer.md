@@ -243,6 +243,12 @@ groups.
 - *Point Region*, *Line Region*: click a pixel for its value and position, or
   drag a line for the profile along it (below). Both are kept in the region list
   and written to region files.
+- *Polyline Region*: click each vertex of a path, double-click to finish. A
+  path follows a jet, a filament or a ridge; it is a line region with as many
+  vertices as you clicked.
+- *Profile Along Path*: the values along the selected line or polyline against
+  the distance along it, with a sampling width set in Inspector ▸ Parameters
+  (below).
 - *Estimate Noise…*: the RMS and σ_MAD of the image over its source-free
   pixels (below).
 - *Region Properties…*, *Analyse Region*, *Delete Region*, *Undo Region Edit*,
@@ -284,14 +290,31 @@ P/I in percent).
 
 **Point and line regions.** A *point* is read at once: the window gives the
 value at the pixel (or says it is blank) and its position, pixel and sky. A
-*line* is drawn by dragging from one end to the other; on release a *Line
-Profile* window plots the value along it against the offset from its start in
-arcsec (pixels when the image has no sky coordinates). The profile is sampled
-every pixel along the line, by bilinear interpolation, one pixel wide, from the
-file at full resolution whatever the view's level; a sample off the image or
-touching a blank pixel is left out. The window's *Save CSV* writes it. Lines are
+*line* is drawn by dragging from one end to the other; on release a *Profile
+Along Path* window plots the value along it against the distance from its start
+in arcsec (pixels when the image has no sky coordinates). The profile is sampled
+every pixel along the line, by bilinear interpolation, from the file at full
+resolution whatever the view's level; a sample off the image or touching a blank
+pixel is left out. The window's *Save PNG* and *Save CSV* write it. Lines are
 listed, moved, reshaped and deleted like the other regions; *Region Properties…*
 sets the ends by numbers.
+
+**Paths and the profile along them.** A *polyline* is drawn with *Tools ▸
+Regions ▸ Polyline Region* (or the *Path* shape of the mode strip): click each
+vertex, double-click or right-click to finish. It is listed as *Polyline n*.
+Drag a vertex to move it, drag the path to move it all; right-click on the path
+for *Add Vertex Here* and on a vertex for *Remove This Vertex*, or type the
+vertices in *Region Properties…*. Switch on *Tools ▸ Regions ▸ Profile Along
+Path* to set up the profile in *Inspector ▸ Parameters*: the path it will cut
+along (the selected line or polyline), the *Sampling width* in pixels (with the
+arcsec it is, once a profile has been taken: 1 reads the pixels on the path;
+more averages that many parallel cuts, one pixel apart, across each leg), and
+*Measure*. The plot has the distance along the path in arcsec on the horizontal
+axis and the value in the image's unit; a straight polyline through collinear
+vertices gives exactly the profile of the line between its ends. Each profile is
+also kept in *Session Data* with the path it was taken on. A path in the file
+formats: ds9 `segment`, CRTF `polyline`. *PV in linked cube* (same page) cuts a
+PV diagram along the path in the cubes of the Link Views group.
 
 **Estimate Noise.** *Tools ▸ Regions ▸ Estimate Noise…* gives the RMS (√⟨x²⟩)
 and σ_MAD of the image over pixels with no source in them, from the file at full

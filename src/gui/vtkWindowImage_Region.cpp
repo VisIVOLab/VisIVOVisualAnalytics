@@ -164,6 +164,8 @@ QString regionModeLabel(vtkWindowImage::RegionMode mode)
         return u"Point"_s;
     case vtkWindowImage::RegionMode::Line:
         return u"Line"_s;
+    case vtkWindowImage::RegionMode::Polyline:
+        return u"Polyline"_s;
     case vtkWindowImage::RegionMode::None:
     default:
         return u"Region"_s;
@@ -480,7 +482,7 @@ void vtkWindowImage::finishRegionInteraction()
         return;
     }
 
-    if (this->regionMode == RegionMode::Polygon) {
+    if (this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline) {
         if (this->ignoreNextPolygonRelease) {
             this->ignoreNextPolygonRelease = false;
             return;
@@ -618,6 +620,9 @@ void vtkWindowImage::setRegionMode(RegionMode mode, bool active)
     }
     if (mode != RegionMode::Line && this->actionLineRegion && this->actionLineRegion->isChecked()) {
         this->actionLineRegion->setChecked(false);
+    }
+    if (mode != RegionMode::Polyline && this->actionPolylineRegion && this->actionPolylineRegion->isChecked()) {
+        this->actionPolylineRegion->setChecked(false);
     }
     this->regionMode = mode;
     this->regionDragging = false;
@@ -788,7 +793,9 @@ void vtkWindowImage::refreshRegionOverlay()
     const bool showBox = this->regionMode == RegionMode::Box;
     const bool showCircle = this->regionMode == RegionMode::Circle;
     const bool showAnnulus = this->regionMode == RegionMode::Annulus;
-    const bool showPolygon = this->regionMode == RegionMode::Polygon;
+    // A polyline is drawn with the polygon's actor, left open and unfilled.
+    const bool showPolygon = this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline;
+    const bool isPolyline = this->regionMode == RegionMode::Polyline;
     const bool showLine = this->regionMode == RegionMode::Line;
     // The line's preview is one edge of the box's actors: no new actor for a
     // segment that lives only while it is dragged.
@@ -844,13 +851,13 @@ void vtkWindowImage::refreshRegionOverlay()
         if (this->regionDragging && (drawVertices.empty() || drawVertices.back() != this->regionCurrentVoxel)) {
             drawVertices.push_back(this->regionCurrentVoxel);
         }
-        const bool previewClosure = this->regionDragging && drawVertices.size() >= 3
+        const bool previewClosure = !isPolyline && this->regionDragging && drawVertices.size() >= 3
                 && distance2d(this->regionCurrentVoxel, drawVertices.front()) <= polygonClosureTolerance;
         this->regionPolygonPoints->Reset();
         this->regionPolygonCells->Reset();
         this->regionPolygonFillData->Initialize();
         if (drawVertices.size() >= 2) {
-            const bool closed = !this->regionDragging || previewClosure;
+            const bool closed = !isPolyline && (!this->regionDragging || previewClosure);
             const vtkIdType count = static_cast<vtkIdType>(drawVertices.size() + (closed ? 1 : 0));
             this->regionPolygonCells->InsertNextCell(count);
             for (vtkIdType i = 0; i < static_cast<vtkIdType>(drawVertices.size()); ++i) {
@@ -1288,7 +1295,8 @@ bool vtkWindowImage::finalizePolygonRegion()
     const int *position = ui->vtk->renderWindow()->GetInteractor()->GetEventPosition();
     if (position) {
         this->updateRegionFromDisplayPosition(position[0], position[1]);
-        const bool closesToFirst = this->regionPolygonVertices.size() >= 3
+        const bool closesToFirst = this->regionMode == RegionMode::Polygon
+                && this->regionPolygonVertices.size() >= 3
                 && this->regionCurrentVoxel == this->regionPolygonVertices.front();
         if (!closesToFirst && (this->regionPolygonVertices.empty()
                                || this->regionPolygonVertices.back() != this->regionCurrentVoxel)) {
@@ -1304,8 +1312,11 @@ bool vtkWindowImage::finalizePolygonRegion()
         }
     }
     this->regionPolygonVertices = std::move(cleaned);
-    if (this->regionPolygonVertices.size() < 3) {
-        this->statusBar()->showMessage(u"Define at least three points for a polygon region."_s, 2500);
+    const bool path = this->regionMode == RegionMode::Polyline;
+    if (this->regionPolygonVertices.size() < (path ? 2u : 3u)) {
+        this->statusBar()->showMessage(path ? u"Click at least two points for a polyline region."_s
+                                            : u"Define at least three points for a polygon region."_s,
+                                       2500);
         return false;
     }
 

@@ -691,6 +691,8 @@ void vtkWindowImage::setupModeStrip()
     m_regionShapeStrip->addItem(u"Annulus"_s, u"Annular region: inner and outer radius."_s);
     m_regionShapeStrip->addItem(u"Point"_s, u"Point region: click a pixel for its value and position."_s);
     m_regionShapeStrip->addItem(u"Line"_s, u"Line region: drag for the profile along it."_s);
+    m_regionShapeStrip->addItem(u"Path"_s, u"Polyline region: click each vertex, double-click to finish; "
+                                           u"the profile along it is in Tools."_s);
     m_regionShapeStrip->setCurrentIndex(0);
     // Only meaningful while Region is armed — a shape picker for a mode you are
     // not in is a control that does nothing.
@@ -717,9 +719,9 @@ void vtkWindowImage::setupModeStrip()
                          static const RegionMode shapes[] = {
                              RegionMode::Box, RegionMode::Circle,
                              RegionMode::Polygon, RegionMode::Annulus,
-                             RegionMode::Point, RegionMode::Line,
+                             RegionMode::Point, RegionMode::Line, RegionMode::Polyline,
                          };
-                         if (index < 0 || index >= 6)
+                         if (index < 0 || index >= 7)
                              return;
                          m_lastRegionShape = shapes[index];
                          this->applyViewerMode(ViewerMode::Region);
@@ -771,6 +773,7 @@ void vtkWindowImage::applyViewerMode(ViewerMode mode)
         uncheck(this->actionAnnulusRegion);
         uncheck(this->actionPointRegion);
         uncheck(this->actionLineRegion);
+        uncheck(this->actionPolylineRegion);
     }
     if (mode != ViewerMode::Ruler) {
         uncheck(this->m_actRuler);
@@ -800,6 +803,7 @@ void vtkWindowImage::applyViewerMode(ViewerMode mode)
         case RegionMode::Annulus: shape = this->actionAnnulusRegion; break;
         case RegionMode::Point:   shape = this->actionPointRegion;   break;
         case RegionMode::Line:    shape = this->actionLineRegion;    break;
+        case RegionMode::Polyline: shape = this->actionPolylineRegion; break;
         case RegionMode::Box:
         case RegionMode::None:    shape = this->actionBoxRegion;     break;
         }
@@ -838,6 +842,7 @@ void vtkWindowImage::syncModeStrip()
         case RegionMode::Annulus: shapeIndex = 3; break;
         case RegionMode::Point:   shapeIndex = 4; break;
         case RegionMode::Line:    shapeIndex = 5; break;
+        case RegionMode::Polyline: shapeIndex = 6; break;
         case RegionMode::Box:
         case RegionMode::None:    shapeIndex = 0; break;
         }
@@ -860,6 +865,8 @@ void vtkWindowImage::syncModeStrip()
     case ViewerMode::Region:
         m_modeHint->setText(this->regionMode == RegionMode::Polygon
                                     ? u"click each vertex · double-click to close"_s
+                            : this->regionMode == RegionMode::Polyline
+                                    ? u"click each vertex · double-click to finish"_s
                             : this->regionMode == RegionMode::Point
                                     ? u"click a pixel"_s
                                     : u"drag on the image"_s);
@@ -1393,6 +1400,8 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Regions"_s, self->actionAnnulusRegion);
     add(u"Regions"_s, self->actionPointRegion);
     add(u"Regions"_s, self->actionLineRegion);
+    add(u"Regions"_s, self->actionPolylineRegion);
+    add(u"Regions"_s, self->m_actPathProfile);
     add(u"Regions"_s, self->m_actEstimateNoise);
     add(u"Regions"_s, self->m_actRegionProperties);
     add(u"Regions"_s, self->m_actAnalyseRegion);
@@ -1590,6 +1599,8 @@ void vtkWindowImage::setupSidebar()
         cl->addWidget(makeToolBtn(this->actionAnnulusRegion,  card));
         cl->addWidget(makeToolBtn(this->actionPointRegion,    card));
         cl->addWidget(makeToolBtn(this->actionLineRegion,     card));
+        cl->addWidget(makeToolBtn(this->actionPolylineRegion, card));
+        cl->addWidget(makeToolBtn(this->m_actPathProfile,     card));
         cl->addWidget(makeToolBtn(this->m_actEstimateNoise,   card));
         toolsLayout->addWidget(card);
     }
