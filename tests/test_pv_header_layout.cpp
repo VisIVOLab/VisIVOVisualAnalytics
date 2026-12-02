@@ -46,6 +46,20 @@ PvDiagramWidget::PvPathInfo longPathInfo()
     return info;
 }
 
+void feed(PvDiagramWidget &w)
+{
+    const int nx = 8, ny = 6;
+    QVector<double> positions, spectral, values;
+    for (int i = 0; i < nx; ++i)
+        positions << i * 10.0;
+    for (int j = 0; j < ny; ++j)
+        spectral << 1.0e6 + j * 5.0e3;
+    for (int k = 0; k < nx * ny; ++k)
+        values << 0.001 * k;
+    w.setPvData(positions, spectral, values, nx, ny, QStringLiteral("Offset (arcsec)"),
+                QStringLiteral("VOPT (m/s)"), QStringLiteral("PV"), longPathInfo());
+}
+
 /// What of the path panel is cut at the widget's current width.
 QStringList clippedLabels(PvDiagramWidget &w)
 {
@@ -53,6 +67,26 @@ QStringList clippedLabels(PvDiagramWidget &w)
     const QFrame *header = w.findChild<QFrame *>(QStringLiteral("pvDiagramHeader"));
     if (!header)
         return { QStringLiteral("no path panel") };
+    // A short pane must not squeeze a line below its text: every visible label of the
+    // header and of its one-line summary keeps the height of its text.
+    QList<QLabel *> labels = header->findChildren<QLabel *>();
+    if (const QFrame *summary = w.findChild<QFrame *>(QStringLiteral("pvDiagramSummary")))
+        labels += summary->findChildren<QLabel *>();
+    for (const QLabel *label : std::as_const(labels)) {
+        if (label->text().isEmpty() || !label->isVisibleTo(&w))
+            continue;
+        const int need = label->wordWrap() ? label->heightForWidth(label->width())
+                                           : label->sizeHint().height();
+        const int bottom = label->mapTo(&w, QPoint(0, label->height())).y();
+        // Text of the groups opened in a short pane scrolls: below the pane is allowed.
+        const bool scrolled = header->isAncestorOf(label) && header->parentWidget()
+                && header->parentWidget()->parentWidget()
+                && header->height() > header->parentWidget()->parentWidget()->height();
+        if (label->height() + 1 < need || (bottom > w.height() && !scrolled))
+            out << QStringLiteral("\"%1\": %2 px high for text of %3 px (bottom %4 of %5)")
+                           .arg(label->text().left(30)).arg(label->height()).arg(need)
+                           .arg(bottom).arg(w.height());
+    }
     for (const QLabel *label : header->findChildren<QLabel *>()) {
         if (label->text().isEmpty() || !label->isVisibleTo(&w))
             continue;
@@ -74,6 +108,8 @@ QStringList clippedLabels(PvDiagramWidget &w)
     }
     // A group's title is written along its top edge: it must lie inside the box.
     for (const QGroupBox *box : header->findChildren<QGroupBox *>()) {
+        if (!box->isVisibleTo(&w))
+            continue;   // a short pane shows the one-line summary instead
         QStyleOptionGroupBox option;
         option.initFrom(box);
         option.text = box->title();
@@ -96,6 +132,12 @@ QStringList clippedLabels(PvDiagramWidget &w)
                                          || qobject_cast<const QCheckBox *>(c)))
                 continue;
             const int right = c->mapTo(&w, QPoint(c->width(), 0)).x();
+            const int bottom = c->mapTo(&w, QPoint(0, c->height())).y();
+            if (bottom > w.height() || c->height() < c->minimumSizeHint().height())
+                out << QStringLiteral("footer control %1: %2 px high, needs %3 (bottom %4 of %5)")
+                               .arg(QString::fromLatin1(c->metaObject()->className()))
+                               .arg(c->height()).arg(c->minimumSizeHint().height())
+                               .arg(bottom).arg(w.height());
             if (right > w.width() || c->width() < c->minimumSizeHint().width())
                 out << QStringLiteral("footer control %1: right edge %2 of %3 px, %4 px wide, "
                                       "needs %5")
@@ -142,16 +184,7 @@ private slots:
         w.resize(width, 700);
         w.show();
         (void)QTest::qWaitForWindowExposed(&w);
-        const int nx = 8, ny = 6;
-        QVector<double> positions, spectral, values;
-        for (int i = 0; i < nx; ++i)
-            positions << i * 10.0;
-        for (int j = 0; j < ny; ++j)
-            spectral << 1.0e6 + j * 5.0e3;
-        for (int k = 0; k < nx * ny; ++k)
-            values << 0.001 * k;
-        w.setPvData(positions, spectral, values, nx, ny, QStringLiteral("Offset (arcsec)"),
-                    QStringLiteral("VOPT (m/s)"), QStringLiteral("PV"), longPathInfo());
+        feed(w);
         QTest::qWait(50);   // the layout settles over a few passes as the text changes
         // A pane this narrow needs more height for its wrapped text than 700 px: give
         // it what the layout asks for at this width (a short pane squeezes the plot).
@@ -168,6 +201,79 @@ private slots:
                                                         .arg(width).arg(w.width())));
         const QString clipped = clippedLabels(w).join(QStringLiteral("\n"));
         QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    // The embedding the cube window really has: the pane hands the widget a size
+    // that is a quarter of the window, whatever the layout would like. Header and
+    // footer then give up their detail (a one-line summary, the secondary buttons
+    // behind "More") instead of being squeezed, and the diagram keeps half the pane.
+    void fixedPaneKeepsTextWholeAndPlotUsable_data()
+    {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("height");
+        QTest::addColumn<bool>("wideFont");
+        for (const bool wide : { false, true })
+            for (const QSize s : { QSize(400, 350), QSize(600, 520), QSize(340, 300),
+                                   QSize(500, 400), QSize(960, 700) })
+                QTest::newRow(qPrintable(QStringLiteral("%1x%2%3").arg(s.width()).arg(s.height())
+                                                 .arg(wide ? QStringLiteral(" wide") : QString())))
+                        << s.width() << s.height() << wide;
+    }
+    void fixedPaneKeepsTextWholeAndPlotUsable()
+    {
+        QFETCH(int, width);
+        QFETCH(int, height);
+        QFETCH(bool, wideFont);
+        const QString saved = qApp->styleSheet();
+        const auto restore = qScopeGuard([&saved]() { qApp->setStyleSheet(saved); });
+        if (wideFont)
+            qApp->setStyleSheet(saved + QStringLiteral(
+                    "* { font-family: 'Courier New', Courier, monospace; }"));
+        QWidget host;
+        host.setFixedSize(width, height);
+        auto *w = new PvDiagramWidget(&host);
+        w->setWindowFlags(Qt::Widget);
+        w->setGeometry(0, 0, width, height);
+        host.show();
+        (void)QTest::qWaitForWindowExposed(&host);
+        feed(*w);
+        for (int pass = 0; pass < 4; ++pass) {
+            QTest::qWait(30);
+            w->setGeometry(0, 0, width, height);
+        }
+        QTest::qWait(30);
+        QCOMPARE(w->size(), QSize(width, height));
+        const QString clipped = clippedLabels(*w).join(QStringLiteral("\n"));
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+        const QWidget *plot = w->findChild<QWidget *>(QStringLiteral("pvDiagramPlot"));
+        QVERIFY(plot);
+        QVERIFY2(plot->height() * 2 >= height,
+                 qPrintable(QStringLiteral("plot %1 px of a %2 px pane").arg(plot->height()).arg(height)));
+        const QWidget *footer = w->findChild<QWidget *>(QStringLiteral("pvDiagramFooter"));
+        QVERIFY(footer);
+        QVERIFY(footer->mapTo(w, QPoint(0, footer->height())).y() <= height);
+
+        // A roomy pane shows the groups whole; a small one the summary, and the button
+        // that opens the groups gives them their text's height in a scroll area that
+        // leaves the footer and a quarter of the pane to the diagram.
+        const QWidget *summary = w->findChild<QWidget *>(QStringLiteral("pvDiagramSummary"));
+        const QWidget *scroll = w->findChild<QWidget *>(QStringLiteral("pvDiagramHeaderScroll"));
+        QVERIFY(summary && scroll);
+        QCOMPARE(summary->isVisibleTo(w), height < 600);
+        QCOMPARE(scroll->isVisibleTo(w), height >= 600);
+        if (height < 600) {
+            auto *toggle = summary->findChild<QAbstractButton *>();
+            QVERIFY(toggle);
+            toggle->click();
+            QTest::qWait(30);
+            QVERIFY(scroll->isVisibleTo(w));
+            const QString opened = clippedLabels(*w).join(QStringLiteral("\n"));
+            QVERIFY2(opened.isEmpty(), qPrintable(opened));
+            QVERIFY(scroll->mapTo(w, QPoint(0, scroll->height())).y() <= footer->y());
+            QVERIFY2(plot->height() * 4 >= height,
+                     qPrintable(QStringLiteral("plot %1 px of a %2 px pane with the details open")
+                                        .arg(plot->height()).arg(height)));
+        }
     }
 };
 

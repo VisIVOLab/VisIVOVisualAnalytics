@@ -17,6 +17,10 @@ class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QSpinBox;
+class QFrame;
+class QScrollArea;
+class QToolButton;
+class FlowLayout;
 class QCPAbstractItem;
 class QCustomPlot;
 class QCPColorMap;
@@ -147,6 +151,9 @@ signals:
     /// value; the stretch is (or stays) linear.
     void logScaleUnavailable();
 
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
 private slots:
     void savePng();
     void rangeEdited();
@@ -155,6 +162,13 @@ private slots:
 private:
     void buildHeaderUi();
     void updateHeaderUi(const PvPathInfo &info);
+    /// Fit header and footer to the pane: while the whole header (path and sampling
+    /// groups) and every footer control leave half the pane to the diagram they are
+    /// shown in full; in a shorter pane the header becomes a one-line summary and the
+    /// footer keeps its main controls, each with a button that opens the rest (it then
+    /// scrolls or takes the room). Each part gets exactly the height its text needs,
+    /// so a short pane never squeezes a line, only the diagram gives way.
+    void updateChrome();
     /// Put m_scale on the colour map and its bar: data range, gradient, ticker.
     void applyScale();
     /// Draw the contours again (new data, new settings, switched on or off).
@@ -212,6 +226,21 @@ private:
     QLineEdit      *m_rangeTo    { nullptr };
     QLabel         *m_lblChannels { nullptr };
     QVector<QCPAbstractItem *> m_vertexItems;   ///< the numbered marks on the offset axis
+
+    // ── Header/footer fitted to the pane (updateChrome) ───────────────────────
+    QFrame      *m_headerFrame   { nullptr };   ///< the two groups (a PvHeaderFrame)
+    QScrollArea *m_headerScroll  { nullptr };   ///< holds it at the height its text needs
+    QFrame      *m_summaryFrame  { nullptr };   ///< one line: path, width, band
+    QLabel      *m_summaryLabel  { nullptr };
+    QToolButton *m_headerToggle  { nullptr };
+    QFrame      *m_footer        { nullptr };
+    FlowLayout  *m_footerMainFlow { nullptr };  ///< width, smooth, new path, "More"
+    QWidget     *m_footerMore    { nullptr };   ///< save buttons, range, regions
+    FlowLayout  *m_footerMoreFlow { nullptr };
+    QToolButton *m_moreToggle    { nullptr };
+    bool m_headerOpen { false };   ///< the user opened the details in a short pane
+    bool m_footerOpen { false };
+    bool m_inChrome   { false };
 };
 
 #endif
