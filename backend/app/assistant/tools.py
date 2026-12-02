@@ -80,7 +80,11 @@ def _cube_statistics(path: str | None, _params: dict[str, Any]) -> dict[str, Any
     if not path:
         raise ValueError("cube_statistics requires a loaded dataset.")
     from ..compute import worker_cube_stats  # noqa: PLC0415
-    return worker_cube_stats(path)
+    stats = worker_cube_stats(path)
+    # The histogram is for the colour map editor: a model reads the statistics.
+    for key in ("histogram_counts", "histogram_positive_p1"):
+        stats.pop(key, None)
+    return stats
 
 
 def _moment_map_summary(path: str | None, params: dict[str, Any]) -> dict[str, Any]:

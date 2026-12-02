@@ -199,6 +199,19 @@ is the count shown by *View ▸ Diagnostics ▸ Count datasets*. Answers
 `{"valid": true, "error": "", "closed": true}`, or `closed: false` when the
 session has no such dataset (already closed or expired), which is not an error.
 
+### `POST /v1/units/brightness`
+
+What a brightness can be shown in (issue #582). Request: `bunit`, the file's own
+unit. Response: `valid`, `file_unit` and `options`, a list of `{unit, fits, scale}`: the
+file's unit first (scale 1), then the other prefixes of its Jy (Jy, mJy, `µJy`) or K (K, mK)
+with what stands next to it kept (`Jy/beam` offers `mJy/beam`, `Jy/beam km/s` offers
+`mJy/beam km/s`). `unit` is what a viewer prints, `fits` the ASCII a `BUNIT` card carries
+(`uJy/beam`) and `scale` what a value in the file is multiplied by to be shown in it. The
+unit is parsed with astropy (case-only spellings such as `JY/BEAM` are read); a unit it
+cannot parse, or one with neither Jy nor K, has an empty `options`: no conversion is
+offered. Nothing is stored and the data is never rewritten. The routes that take a
+`display_unit` (moments, PV, `save_subregion`, `save_channel_2d`) accept only one of these.
+
 ### `POST /v1/volumes/series`
 `{"dataset_id"}` of an open volume (issue #586): the outputs of the run it
 belongs to, for the cube window's timeline. Answers `valid`, `kind`, `paths`

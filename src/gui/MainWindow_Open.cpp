@@ -848,8 +848,6 @@ SourceFindDialog *MainWindow::openSourceFinder(const QString &backendUrl, const 
     auto client = std::make_shared<BackendClient>(backendUrl, backendToken);
     client->setSessionId(sessionId);   // resolve the dataset in the right session
     auto *dlg = new SourceFindDialog(client, datasetId, this);
-    // So a timeline step that replaces the cube keeps this dataset open (#586).
-    dlg->setProperty("backendDatasetId", datasetId);
     // Open the SoFiA-2 mask cube in the 3D viewer (mask → 3D inspection of the
     // detections) on the same node backend that ran the source finder.
     QObject::connect(dlg, &SourceFindDialog::openMaskCubeRequested, this,
@@ -1218,45 +1216,6 @@ void MainWindow::adoptSessionContext(const QString &backendUrl, const QString &b
     this->refreshCombineMenuState();
 }
 
-namespace {
-/// The dataset a replaced cube window showed, closed on the backend once nothing
-/// shows or uses it: no other cube window, and no Source Finding dialog (it is
-/// the application's, not the window's, so it outlives the window it was opened
-/// from and goes on reading the dataset). While one holds it, this looks again
-/// when that holder is gone, so the dataset is not left registered.
-/// @p except: a holder being destroyed, possibly still listed.
-void releaseDatasetWhenUnused(QObject *context, const QString &url, const QString &token,
-                              const QString &session, const QString &datasetId, QObject *except)
-{
-    QObject *holder = nullptr;
-    QStringList held;
-    for (QWidget *w : QApplication::topLevelWidgets()) {
-        auto *other = qobject_cast<vtkWindowCube *>(w);
-        if (other && other != except && other->backendDatasetId() == datasetId) {
-            held << datasetId;
-            if (!holder)
-                holder = other;
-        }
-    }
-    if (!holder) {
-        for (auto *dlg : context->findChildren<SourceFindDialog *>()) {
-            if (dlg != except && dlg->property("backendDatasetId").toString() == datasetId) {
-                holder = dlg;
-                break;
-            }
-        }
-    }
-    if (holder) {
-        QObject::connect(holder, &QObject::destroyed, context, [=](QObject *gone) {
-            releaseDatasetWhenUnused(context, url, token, session, datasetId, gone);
-        });
-        return;
-    }
-    if (visivo::volseries::datasetReleasable(datasetId, held))
-        SimulationDiagnosticsDialog::closeDatasetInBackground(url, token, session, datasetId);
-}
-}   // namespace
-
 void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
                                               const BackendOpenDatasetResult &opened,
                                               const BackendClient &client,
@@ -1475,17 +1434,9 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
         replacing->setWindowOpacity(0.0);
         replacing->hide();
         QMetaObject::invokeMethod(replacing, &QWidget::close, Qt::QueuedConnection);
-        // The old output's dataset goes from the backend once its window is gone
-        // (a window that is still loading puts its deletion off, so its reads
-        // are done by then); one another window still shows stays.
-        const QString oldDataset = replacing->backendDatasetId();
-        const QString stUrl = client.baseUrl(), stToken = client.token(),
-                      stSession = client.sessionId();
-        QObject::connect(replacing, &QObject::destroyed, this,
-                         [this, oldDataset, stUrl, stToken, stSession]() {
-                             releaseDatasetWhenUnused(this, stUrl, stToken, stSession, oldDataset,
-                                                      nullptr);
-                         });
+        // The old output's dataset is not closed here: the old window holds it
+        // and lets go when it is destroyed, which closes it unless another
+        // window or dialog still uses it (DatasetHolds, #683).
     } else {
         visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
     }

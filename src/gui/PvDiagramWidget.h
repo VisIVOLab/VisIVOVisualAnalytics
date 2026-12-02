@@ -4,9 +4,11 @@
 #include <QVector>
 #include <QWidget>
 
+#include "ContourSettings.h"
 #include "LutScale.h"
 
 #include <limits>
+#include <memory>
 #include <vector>
 
 class QCheckBox;
@@ -19,7 +21,10 @@ class QCPAbstractItem;
 class QCustomPlot;
 class QCPColorMap;
 class QCPColorScale;
+class QCPCurve;
 class QCPTextElement;
+class ContourLayer;
+class vtkImageData;
 
 class PvDiagramWidget : public QWidget
 {
@@ -27,6 +32,7 @@ class PvDiagramWidget : public QWidget
 
 public:
     explicit PvDiagramWidget(QWidget *parent = nullptr);
+    ~PvDiagramWidget() override;
 
     /// Structured path metadata shown in the header panel.
     /// vtkWindowCube fills this from the RemotePvFetchResult; the widget
@@ -88,6 +94,44 @@ public:
     bool setScale(LutScale::Mode mode);
     LutScale::Mode scale() const { return m_scale; }
 
+    /// The colour map, by its name in ColorMaps::GetColorMapNames() (issue #581);
+    /// the app's default until one is picked, and kept across new data. An
+    /// unknown name leaves the map as it is and returns false.
+    bool setColourMap(const QString &name);
+    QString colourMap() const { return m_colourMap; }
+
+    /// The diagram's set of contours (issue #681): switched on, edited and
+    /// exported from the cube's shared Contours tool (ContourToolBlock); this
+    /// widget only holds the set and draws it on its axes (QCPCurve), from the
+    /// same settings and level rules as every viewer (ContourSettings.h). The set
+    /// starts the first time it is shown, with the usual default levels; hiding
+    /// it keeps it; it lives and dies with the diagram.
+    void setContoursVisible(bool visible);
+    bool contoursVisible() const { return m_contoursOn; }
+    /// A set was started and not deleted since (it may be hidden).
+    bool hasContours() const { return m_contoursStarted; }
+    /// Forget the set: the next start takes the default levels again.
+    void deleteContours();
+    /// Apply @p settings; returns why nothing can be drawn (no levels, ...).
+    QString setContourSettings(const visivo::contours::Settings &settings);
+    const visivo::contours::Settings &contourSettings() const { return m_contourSettings; }
+    /// What the last setContourSettings() or new cut said, "" when nothing.
+    QString contourProblem() const { return m_contourProblem; }
+    /// Why the default levels are what they are (a log set where sigma says
+    /// nothing); "" when there is nothing to say.
+    QString contourNote() const { return m_contourNote; }
+    /// The noise of this diagram's own pixels (0 when it cannot be told).
+    double contourNoise() const;
+    bool hasData() const { return m_cellColumns > 0 && m_cellRows > 0; }
+    /// The set as the shared engine has it, on the diagram's own pixels (x along
+    /// the offset axis, y along the rows), up to date with the data and the
+    /// settings; null when there is no set or no data.
+    ContourLayer *contourLayer();
+    /// Whether @p layer is the one contourLayer() returns, and the image it
+    /// draws (no update of either).
+    bool ownsContourLayer(const ContourLayer *layer) const;
+    vtkImageData *contourImage() const;
+
 signals:
     void widthChanged(int widthPixels);
     /// A From/To bound or the unit was edited.
@@ -113,6 +157,12 @@ private:
     void updateHeaderUi(const PvPathInfo &info);
     /// Put m_scale on the colour map and its bar: data range, gradient, ticker.
     void applyScale();
+    /// Draw the contours again (new data, new settings, switched on or off).
+    void rebuildContours();
+    void clearContours();
+    /// Put the diagram's pixels and the settings on the engine's layer; the
+    /// settings that were actually applied come back in @p applied.
+    void syncContourLayer(visivo::contours::Settings *applied = nullptr);
 
     LutScale::Mode m_scale{ LutScale::Mode::Linear };
     double m_dataMin{ 0.0 };
@@ -121,6 +171,20 @@ private:
     std::vector<double> m_cells;   ///< the diagram's values, row-major, as received
     int m_cellColumns{ 0 };
     int m_cellRows{ 0 };
+
+    QString m_colourMap;   ///< a ColorMaps name; set in the constructor
+    bool m_contoursOn{ false };
+    bool m_contoursStarted{ false };
+    QString m_contourNote;
+    QString m_bunit;
+    bool m_contourSettingsSet{ false };   ///< the first cut has chosen the defaults, or the user did
+    visivo::contours::Settings m_contourSettings;
+    QString m_contourProblem;
+    double m_xLo{ 0.0 }, m_xHi{ 1.0 }, m_yLo{ 0.0 }, m_yHi{ 1.0 };   ///< the axes the cells span
+    QString m_spatialUnit;
+    QVector<QCPCurve *> m_contourCurves;
+    struct ContourState;   ///< the VTK side of the contours (PvDiagramWidget.cpp)
+    std::unique_ptr<ContourState> m_contourState;
 
     // ── Header labels (Path group) ────────────────────────────────────────────
     QLabel *m_lblStart    { nullptr };

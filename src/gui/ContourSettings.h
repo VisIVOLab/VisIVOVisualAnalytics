@@ -77,6 +77,27 @@ inline QVector<double> parseNumberList(const QString &text, bool *ok = nullptr)
     return out;
 }
 
+/// The settings for the same data shown in a unit @p factor times the old one
+/// (issue #582): every level, bound and the noise keeps its physical value.
+/// The multiples of sigma are numbers of times and stay.
+inline Settings rescaled(Settings s, double factor)
+{
+    if (!(factor > 0.0) || !std::isfinite(factor))
+        return s;
+    s.lower *= factor;
+    s.upper *= factor;
+    s.sigma *= factor;
+    bool ok = true;
+    const QVector<double> typed = parseNumberList(s.list, &ok);
+    if (ok && !typed.isEmpty()) {
+        QStringList scaled;
+        for (const double v : typed)
+            scaled << QString::number(v * factor, 'g', 9);
+        s.list = scaled.join(QStringLiteral(", "));
+    }
+    return s;
+}
+
 /// The colours typed for Per level, as names QColor reads.
 inline QStringList colourList(const QString &text)
 {

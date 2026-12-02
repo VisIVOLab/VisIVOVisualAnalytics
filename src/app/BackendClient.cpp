@@ -1597,6 +1597,18 @@ double BackendClient::displayValueScale(const QString &datasetId)
     return valueScales().value(datasetId, 1.0);
 }
 
+visivo::units::BrightnessOffers BackendClient::brightnessUnits(const QString &bunit) const
+{
+    QString error;
+    const QByteArray payload = performPost(
+            QUrl(m_baseUrl + QStringLiteral("/v1/units/brightness")),
+            QJsonDocument(QJsonObject{ { QStringLiteral("bunit"), bunit } }), error);
+    // A backend before this route, or a failed call: no conversion is offered.
+    if (!error.isEmpty())
+        return {};
+    return visivo::units::parseBrightnessOffers(QJsonDocument::fromJson(payload).object());
+}
+
 BackendSampImportResult BackendClient::importSampUrl(const QString &url,
                                                      const QString &filename) const
 {
@@ -3016,7 +3028,15 @@ BackendCubeNoiseResult BackendClient::requestNoise(const QString &datasetId, int
         return result;
     }
 
-    return parseNoiseResultObject(QJsonDocument::fromJson(payload).object());
+    BackendCubeNoiseResult noise = parseNoiseResultObject(QJsonDocument::fromJson(payload).object());
+    // The noise is a brightness: in the unit the window shows (issue #582).
+    if (const double scale = displayValueScale(datasetId); scale != 1.0) {
+        for (double &v : noise.mad)
+            v *= scale;
+        for (double &v : noise.sigma)
+            v *= scale;
+    }
+    return noise;
 }
 
 BackendCatalogueSubset BackendClient::requestCatalogueSubset(const QString &datasetId,

@@ -2,6 +2,7 @@
 #include "BackendHeaders.h"
 #include "DiagnosticsManager.h"
 #include "LineFitRequest.h"
+#include "HistogramCounts.h"
 
 #include <QByteArray>
 #include <QDataStream>
@@ -34,7 +35,10 @@
 // ── BackendClient: Spectral domain (extracted verbatim) ──
 
 namespace {
-static BackendSpectrumResult parseSpectrum(const QByteArray &raw, const QString &error)
+/// @p scale is the display scale of the dataset (BackendClient::displayValueScale):
+/// the spectrum is shown in the brightness unit the window shows (issue #582).
+static BackendSpectrumResult parseSpectrum(const QByteArray &raw, const QString &error,
+                                           double scale = 1.0)
 {
     BackendSpectrumResult r;
     if (!error.isEmpty()) { r.error = error; return r; }
@@ -46,7 +50,8 @@ static BackendSpectrumResult parseSpectrum(const QByteArray &raw, const QString 
     for (const QJsonValue &v : o.value(QStringLiteral("spectral_axis")).toArray())
         r.spectralAxis.append(v.toDouble());
     for (const QJsonValue &v : o.value(QStringLiteral("values")).toArray())
-        r.values.append(v.isNull() ? std::numeric_limits<double>::quiet_NaN() : v.toDouble());
+        r.values.append(v.isNull() ? std::numeric_limits<double>::quiet_NaN()
+                                   : v.toDouble() * scale);
     r.nPix = o.value(QStringLiteral("n_pix")).toInteger(0);
     return r;
 }
@@ -64,7 +69,9 @@ BackendLinewidthResult BackendClient::fetchLinewidthBinary(const QString &datase
             { QStringLiteral("channel_start"),   channelStart },
             { QStringLiteral("channel_end"),     channelEnd },
             { QStringLiteral("mask_enabled"),    maskEnabled },
-            { QStringLiteral("threshold_value"), static_cast<double>(threshold) },
+            // The viewer's threshold is in the unit shown (issue #582); the file's is not.
+            { QStringLiteral("threshold_value"),
+              static_cast<double>(threshold) / displayValueScale(datasetId) },
             // The endpoint has accepted this since R-07 and the desktop never
             // sent it, so every line-width map ran one scipy curve_fit per
             // pixel — ~10⁶ of them on a 1046×952 cube — even when the user
@@ -133,6 +140,11 @@ BackendCubeStatsResult BackendClient::fetchCubeStats(const QString &datasetId)
     result.sum          = obj.value(QStringLiteral("sum")).toDouble();
     result.medianExact  = obj.value(QStringLiteral("median_exact")).toBool();
     result.bunit        = obj.value(QStringLiteral("bunit")).toString();
+    // Before the display scale below: the histogram stays in the file's units.
+    result.histogramCounts = visivo::parseHistogramCounts(obj);
+    result.histogramMin = result.min;
+    result.histogramMax = result.max;
+    result.histogramPositiveP1 = obj.value(QStringLiteral("histogram_positive_p1")).toDouble();
     // A simulation volume shown in physical units (issue #524): the statistics
     // are linear in the values.
     if (const double scale = displayValueScale(datasetId); scale != 1.0) {
@@ -352,7 +364,7 @@ BackendSpectrumResult BackendClient::spectralProbe(const QString &datasetId,
     const QByteArray raw =
             performPost(QUrl(m_baseUrl + QStringLiteral("/v1/spectral/probe")),
                         QJsonDocument(body), error);
-    return parseSpectrum(raw, error);
+    return parseSpectrum(raw, error, displayValueScale(datasetId));
 }
 
 BackendSpectrumResult BackendClient::spectralAperture(const QString &datasetId,
@@ -369,17 +381,19 @@ BackendSpectrumResult BackendClient::spectralAperture(const QString &datasetId,
     const QByteArray raw =
             performPost(QUrl(m_baseUrl + QStringLiteral("/v1/spectral/aperture")),
                         QJsonDocument(body), error);
-    return parseSpectrum(raw, error);
+    return parseSpectrum(raw, error, displayValueScale(datasetId));
 }
 
 BackendSpectralAxisResult BackendClient::spectralAxisTable(const QString &datasetId,
                                                           const QString &quantity,
                                                           const QString &frame,
-                                                          double restFreqHz) const
+                                                          double restFreqHz,
+                                                          const QString &unit) const
 {
     QJsonObject body{ { QStringLiteral("dataset_id"), datasetId },
                       { QStringLiteral("quantity"), quantity },
-                      { QStringLiteral("frame"), frame } };
+                      { QStringLiteral("frame"), frame },
+                      { QStringLiteral("unit"), unit.isEmpty() ? QStringLiteral("native") : unit } };
     if (restFreqHz > 0.0)
         body.insert(QStringLiteral("rest_freq_hz"), restFreqHz);
     QString error;
@@ -404,6 +418,8 @@ BackendSpectralAxisResult BackendClient::spectralAxisTable(const QString &datase
     r.restFreqHz = o.value(QStringLiteral("rest_freq_hz")).toDouble(0.0);
     r.headerRestFreqHz = o.value(QStringLiteral("header_rest_freq_hz")).toDouble(0.0);
     r.note = o.value(QStringLiteral("note")).toString();
+    for (const QJsonValue &v : o.value(QStringLiteral("unit_options")).toArray())
+        r.unitOptions.append(v.toString());
     return r;
 }
 
@@ -415,7 +431,7 @@ BackendSpectrumResult BackendClient::spectralRegion(const QString &datasetId,
     QString error;
     const QByteArray raw = performPost(
             QUrl(m_baseUrl + QStringLiteral("/v1/spectral/region")), QJsonDocument(body), error);
-    return parseSpectrum(raw, error);
+    return parseSpectrum(raw, error, displayValueScale(datasetId));
 }
 
 QJsonObject BackendClient::fitSpectralComponents(const QJsonObject &body) const

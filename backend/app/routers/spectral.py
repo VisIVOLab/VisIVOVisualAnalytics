@@ -759,6 +759,9 @@ class SpectralAxisRequest(BaseModel):
     frame: str = "native"
     #: Replaces the header's rest frequency for the velocities.
     rest_freq_hz: float | None = None
+    #: The unit to show it in (issue #582): m/s or km/s for a velocity, Hz, kHz,
+    #: MHz or GHz for a frequency; "native" is the quantity's own.
+    unit: str = "native"
 
 
 @router.post("/v1/spectral/axis", tags=["spectral"])
@@ -775,7 +778,7 @@ async def spectral_axis_values(
     from ..spectral_axis import spectral_axis  # noqa: PLC0415
     try:
         result = await asyncio.to_thread(spectral_axis, entry["path"], request.quantity,
-                                         request.frame, request.rest_freq_hz)
+                                         request.frame, request.rest_freq_hz, request.unit)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"valid": True, "error": "", **result}

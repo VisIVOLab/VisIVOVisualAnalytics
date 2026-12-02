@@ -84,6 +84,17 @@ Same request. Returns a single binary frame of 1 × channels (same format as `/l
 
 ---
 
+### `POST /v1/spectral/axis`
+
+The cube's spectral axis, one value per channel, in a quantity (`native`, `frequency`, `vrad`,
+`vopt`) and reference frame (issue #496), and in a unit (`unit`, default `native`: the
+quantity's own, issue #582). `unit` is `m/s` or `km/s` for a velocity, `Hz`, `kHz`, `MHz` or
+`GHz` for a frequency; one the axis cannot be shown in is a 422. The answer holds `values`,
+`unit` (`m/s`, `km/s` for a velocity), `ctype`, `frame`, `native_frame`, `rest_freq_hz`, `note`
+and `unit_options`, the units this axis can be shown in (empty when it is neither a velocity
+nor a frequency, or in a unit astropy cannot read). The moments and the PV diagram take the
+same choice as `spectral_quantity`, `spectral_frame`, `rest_freq_hz` and `spectral_unit`.
+
 ## Profiles and line fitting
 
 Spectra are extracted on the node, so the profiler works on multi-GB remote

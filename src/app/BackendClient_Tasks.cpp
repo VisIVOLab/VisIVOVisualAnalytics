@@ -58,19 +58,21 @@ QNetworkAccessManager* getThreadLocalNam() {
 BackendSaveSubregionResult BackendClient::saveCubeSubregion(
         const QString &datasetId,
         int x0, int x1, int y0, int y1, int z0, int z1,
-        const QString &outputBasename)
+        const QString &outputBasename, const QString &displayUnit)
 {
     BackendSaveSubregionResult result;
     QString error;
-    const QJsonDocument body(QJsonObject{
+    QJsonObject request{
             { QStringLiteral("dataset_id"), datasetId },
             { QStringLiteral("x0"), x0 }, { QStringLiteral("x1"), x1 },
             { QStringLiteral("y0"), y0 }, { QStringLiteral("y1"), y1 },
             { QStringLiteral("z0"), z0 }, { QStringLiteral("z1"), z1 },
-            { QStringLiteral("output_basename"), outputBasename } });
+            { QStringLiteral("output_basename"), outputBasename } };
+    if (!displayUnit.isEmpty())
+        request.insert(QStringLiteral("display_unit"), displayUnit);
     const QByteArray raw =
             performPost(QUrl(m_baseUrl + QStringLiteral("/v1/cube/save_subregion")),
-                        body, error);
+                        QJsonDocument(request), error);
     if (!error.isEmpty()) {
         result.error = error;
         return result;
@@ -106,7 +108,8 @@ BackendSaveChannel2dResult BackendClient::saveCubeChannelAs2dFits(
         int channel,
         const QString &outputBasename,
         const QString &axis,
-        bool physical)
+        bool physical,
+        const QString &displayUnit)
 {
     BackendSaveChannel2dResult result;
     QString error;
@@ -118,6 +121,8 @@ BackendSaveChannel2dResult BackendClient::saveCubeChannelAs2dFits(
         request.insert(QStringLiteral("axis"), axis);
     if (physical)
         request.insert(QStringLiteral("physical"), true);
+    if (!displayUnit.isEmpty())
+        request.insert(QStringLiteral("display_unit"), displayUnit);
     const QJsonDocument body(request);
     const QByteArray raw =
             performPost(QUrl(m_baseUrl + QStringLiteral("/v1/cube/save_channel_2d")),

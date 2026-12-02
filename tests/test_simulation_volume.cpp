@@ -224,3 +224,58 @@ void TestSimulationVolume::unitsSummary_saysWhatIsShownAndWhereItCameFrom()
                                                            .object());
     QCOMPARE(unitsSummary(typed, true), QStringLiteral("lengths in pc (typed)"));
 }
+
+// ── The brightness a map is shown in (issue #582) ───────────────────────────
+
+void TestSimulationVolume::brightnessOffers_parseWhatTheBackendSends()
+{
+    using namespace visivo::units;
+    const BrightnessOffers offers = parseBrightnessOffers(QJsonDocument::fromJson(R"({
+        "valid": true, "file_unit": "Jy/beam",
+        "options": [
+          {"unit": "Jy/beam", "fits": "Jy/beam", "scale": 1.0},
+          {"unit": "mJy/beam", "fits": "mJy/beam", "scale": 1000.0},
+          {"unit": "µJy/beam", "fits": "uJy/beam", "scale": 1e6},
+          {"unit": "bad", "fits": "bad", "scale": 0.0},
+          {"unit": "", "fits": "", "scale": 2.0}]})").object());
+    QCOMPARE(offers.fileUnit, QStringLiteral("Jy/beam"));
+    // A zero factor and a nameless unit are not offers.
+    QCOMPARE(offers.options.size(), 3);
+    QVERIFY(offers.offered());
+    QCOMPARE(offers.options.at(1).scale, 1000.0);
+    // No options (a unit astropy cannot read, or a backend before the route): no conversion.
+    QVERIFY(!parseBrightnessOffers(QJsonObject()).offered());
+    QVERIFY(!parseBrightnessOffers(QJsonDocument::fromJson(
+            R"({"file_unit": "adu", "options": []})").object()).offered());
+    // A single option is the file's own: nothing to choose.
+    QVERIFY(!parseBrightnessOffers(QJsonDocument::fromJson(
+            R"({"options": [{"unit": "K", "fits": "K", "scale": 1}]})").object()).offered());
+}
+
+void TestSimulationVolume::brightnessOffers_findByShownOrHeaderSpelling()
+{
+    using namespace visivo::units;
+    const BrightnessOffers offers = parseBrightnessOffers(QJsonDocument::fromJson(R"({
+        "file_unit": "Jy/beam",
+        "options": [
+          {"unit": "Jy/beam", "fits": "Jy/beam", "scale": 1.0},
+          {"unit": "µJy/beam", "fits": "uJy/beam", "scale": 1e6}]})").object());
+    const BrightnessOption *shown = offers.find(QStringLiteral("µJy/beam"));
+    const BrightnessOption *header = offers.find(QStringLiteral("uJy/beam"));
+    QVERIFY(shown && header);
+    QCOMPARE(shown, header);
+    QCOMPARE(shown->scale, 1e6);
+    QVERIFY(!offers.find(QStringLiteral("mJy/beam")));
+}
+
+void TestSimulationVolume::prettyUnit_writesTheMicroSignOnlyForJyAndK()
+{
+    using visivo::units::prettyUnit;
+    QCOMPARE(prettyUnit(QStringLiteral("uJy/beam")), QStringLiteral("µJy/beam"));
+    QCOMPARE(prettyUnit(QStringLiteral("uJy/beam km/s")), QStringLiteral("µJy/beam km/s"));
+    QCOMPARE(prettyUnit(QStringLiteral("uK")), QStringLiteral("µK"));
+    // A unit that merely holds a u stays as it is.
+    QCOMPARE(prettyUnit(QStringLiteral("mJy/beam")), QStringLiteral("mJy/beam"));
+    QCOMPARE(prettyUnit(QStringLiteral("um")), QStringLiteral("um"));
+    QCOMPARE(prettyUnit(QStringLiteral("Jy/beam")), QStringLiteral("Jy/beam"));
+}

@@ -195,6 +195,8 @@ add_executable(VisIVOTests
     test_lut_editor_prefs.cpp
     TestRemoteLevels.h
     test_remote_levels.cpp
+    TestLutHistogram.h
+    test_lut_histogram.cpp
     TestRemoteCameraPreset.h
     test_remote_camera_preset.cpp
     TestCatalogueSelection.h
@@ -251,6 +253,8 @@ add_executable(VisIVOTests
     TestSkavaClient.h
     test_skava_client.cpp
     TestPvPathGeometry.h
+    TestPvDisplay.h
+    test_pv_display.cpp
     test_pv_path_geometry.cpp
     TestOrbitPath.h
     test_orbit_path.cpp
