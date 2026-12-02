@@ -81,7 +81,7 @@ task and its files, as for a render.
 
 ## What to expect against another code's maps
 
-The map is an SPH kernel estimate: M4 or Wendland C4 integrated along the line
+The map is an SPH kernel estimate: M4, Wendland C4 or Wendland C6 integrated along the line
 of sight with the smoothing length read as the support radius H, Gadget's
 convention. A reference map made with another kernel, another definition of the
 smoothing length or another weight (emission-weighted instead of mass-weighted,

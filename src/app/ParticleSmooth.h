@@ -59,7 +59,7 @@ struct Request
     QString field;
     /// The three position columns the scene draws; empty: the backend's x, y, z.
     QStringList positionFields;
-    QString kernel{ QStringLiteral("m4") };   ///< "m4" or "wendland_c4"
+    QString kernel{ QStringLiteral("m4") };   ///< "m4", "wendland_c4" or "wendland_c6"
     double kernelScale{ 1.0 };
     Weighting weighting{ Weighting::Volume };
     bool normalise{ true };                   ///< Shepard; a mass weighting always is

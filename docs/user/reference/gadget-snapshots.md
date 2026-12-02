@@ -417,7 +417,7 @@ definitions in the header.
 
 A single particle's temperature or density says little on its own; a figure
 needs the field the particles sample. The backend interpolates any gas
-quantity with the SPH kernel (the same cubic spline or Wendland C4 and the same
+quantity with the SPH kernel (the same cubic spline, Wendland C4 or Wendland C6 and the same
 smoothing lengths as the projected maps) on a plane, axis-aligned or the
 camera's, or on a uniform grid over a box. The product is a FITS image or
 cube in kpc, in the quantity's physical unit, that opens like any other image

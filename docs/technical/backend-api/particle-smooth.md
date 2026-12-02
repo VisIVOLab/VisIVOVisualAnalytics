@@ -19,7 +19,7 @@ the 3-D kernel (support 1, integral 1), after Price (2007, PASA 24, 159):
 | `volume` | `true` (default) | f = Σ V A W / Σ V W (Shepard normalisation) |
 | `mass` | always | f = Σ m A W / Σ m W, the mass-weighted mean |
 
-The kernels are those of the projected maps (`m4`, `wendland_c4`; the maps
+The kernels are those of the projected maps (`m4`, `wendland_c4`, `wendland_c6`; the maps
 integrate W along the line of sight, these sample it in space) with the same
 support: the table's smoothing-length column (`hsml`, `SmoothingLength`...)
 times `kernel_scale`, or, for a loaded table without one, twice the half
@@ -53,7 +53,7 @@ blank file is written). The common fields of the request:
 | `filters` | as the profile routes |
 | `position_fields` | default `x`, `y`, `z` |
 | `hsml_field`, `mass_field`, `density_field` | default: the table's own; `""` for no mass or density |
-| `kernel`, `kernel_scale`, `neighbours` | `m4` (default) or `wendland_c4`; support = smoothing length × scale |
+| `kernel`, `kernel_scale`, `neighbours` | `m4` (default), `wendland_c4` or `wendland_c6`; support = smoothing length × scale |
 | `weighting`, `normalise` | see above |
 | `period` | `null`: the dataset's own box; `0`: none; a length |
 | `max_voxels` | refuse grids above this (default 2^26, at most 2^30) |

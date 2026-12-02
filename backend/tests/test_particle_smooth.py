@@ -272,14 +272,15 @@ def test_header_states_units_weighting_kernel_and_a_linear_wcs():
     units = {"kpc_per_unit": 0.5, "value_unit": "K", "value_factor": 1.0, "comoving": True,
              "scale_factor": 0.5, "redshift": 1.0, "hubble": 0.7, "hubble_units": True}
     meta = {"field": "temperature", "weighting": "mass", "normalise": True,
-            "volume": "mass (mass) as the weight", "kernel": "wendland_c4", "kernel_scale": 1.0,
+            "volume": "mass (mass) as the weight", "kernel": "wendland_c6", "kernel_scale": 1.0,
             "smoothing": "column hsml", "periods": [100.0] * 3,
             "counts": {"particles": 5, "dropped": 1, "kept": 6, "unresolved": 0}}
     h = ps.fits_header(grid, "slice", units, meta)
     assert (h["BUNIT"], h["CUNIT1"], h["CDELT1"], h["CTYPE1"]) == ("K", "kpc", 0.25, "LINEAR")
     assert h["CRPIX1"] == pytest.approx(4.5) and h["CRVAL1"] == 0.0 and h["NAXIS2"] == 4
     assert (h["SPHWGT"], h["SPHNORM"], h["KERNEL"], h["HSMLSRC"]) == (
-        "mass", True, "WENDLAND_C4", "column hsml")
+        "mass", True, "WENDLAND_C6", "column hsml")
+    assert "Wendland C6" in h.comments["KERNEL"]
     assert h["COMOVING"] and h["REDSHIFT"] == 1.0 and h["SPHPERIO"] == 100.0
     assert h["FOCALX"] == 10.0 and h["PROJAXIS"] == "0 0 -1"
     cube = ps.fits_header(ps.cube_grid((1, 2, 3), (5, 6, 7), shape=(4, 4, 4)), "cube", units, meta)

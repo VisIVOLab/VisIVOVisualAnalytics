@@ -122,11 +122,11 @@ class ParticleRenderRequest(BaseModel):
     colour_by: Literal["density", "colour", "velocity_dispersion"] = "density"
     velocity: tuple[str, str, str] | None = None
     # The kernel a projected map draws each particle with (issue #477): the
-    # cubic spline M4 or Wendland C4 integrated along the line of sight, of
+    # cubic spline M4, Wendland C4 or C6 integrated along the line of sight, of
     # support H the smoothing length, or the Gaussian of the 3-D render.
     # ``auto``: M4 when the size is an SPH code's smoothing-length column
     # (_SPH_LENGTHS), else the Gaussian, so other tables look as they did.
-    kernel: Literal["auto", "m4", "wendland_c4", "gauss"] = "auto"
+    kernel: Literal["auto", "m4", "wendland_c4", "wendland_c6", "gauss"] = "auto"
     width: int = Field(1920, ge=16, le=8192)
     height: int = Field(1080, ge=16, le=8192)
     cameras: list[RaytraceCamera] = Field(..., min_length=1, max_length=7200)

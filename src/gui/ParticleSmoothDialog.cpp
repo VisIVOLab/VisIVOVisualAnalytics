@@ -221,6 +221,7 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     m_kernel = new QComboBox(this);
     m_kernel->addItem(u"Cubic spline (M4)"_s, u"m4"_s);
     m_kernel->addItem(u"Wendland C4"_s, u"wendland_c4"_s);
+    m_kernel->addItem(u"Wendland C6"_s, u"wendland_c6"_s);
     m_kernel->setToolTip(u"The kernels of the projected maps, here sampled in space."_s);
     form->addRow(u"Kernel"_s, m_kernel);
 
