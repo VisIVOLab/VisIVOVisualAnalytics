@@ -7,6 +7,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFormLayout>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -15,6 +16,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -40,6 +42,17 @@ QString withUnit(const QString &name, const QString &unit)
     return unit.isEmpty() ? name : u"%1 (%2)"_s.arg(name, unit);
 }
 
+/// A combo that shows what it holds: it asks for the width of its longest choice,
+/// so a row in the Inspector wraps rather than leave it a few characters ("Line"
+/// for "Linear").
+void showWholeChoices(QComboBox *combo)
+{
+    combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    combo->setMinimumContentsLength(0);
+    combo->ensurePolished();
+    combo->setMinimumWidth(combo->sizeHint().width());
+}
+
 }   // namespace
 
 LineFitSettings::LineFitSettings(QWidget *parent) : QWidget(parent)
@@ -53,23 +66,28 @@ LineFitSettings::LineFitSettings(QWidget *parent) : QWidget(parent)
     m_source->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
     layout->addWidget(m_source);
 
-    auto *top = new QHBoxLayout;
-    top->setSpacing(6);
-    top->addWidget(new QLabel(u"Components"_s, this));
+    // Label above or beside the field, whichever fits the Inspector's column: the
+    // one-line "Components [n]  Baseline [combo]" strip cut "Components" and shrank
+    // the combo to "Line".
+    auto *top = new QFormLayout;
+    top->setContentsMargins(0, 0, 0, 0);
+    top->setHorizontalSpacing(8);
+    top->setVerticalSpacing(4);
+    top->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    top->setRowWrapPolicy(QFormLayout::WrapLongRows);
     m_count = new QSpinBox(this);
     m_count->setRange(1, lf::kMaxComponents);
     m_count->setValue(2);
     m_count->setToolTip(u"How many lines are fitted together, 1 to %1."_s.arg(lf::kMaxComponents));
-    top->addWidget(m_count);
-    top->addSpacing(8);
-    top->addWidget(new QLabel(u"Baseline"_s, this));
+    top->addRow(u"Components"_s, m_count);
     m_baseline = new QComboBox(this);
     m_baseline->addItem(u"None"_s, u"none"_s);
     m_baseline->addItem(u"Constant"_s, u"constant"_s);
     m_baseline->addItem(u"Linear"_s, u"linear"_s);
     m_baseline->setCurrentIndex(2);
     m_baseline->setToolTip(u"A flat or sloping continuum fitted with the lines."_s);
-    top->addWidget(m_baseline, 1);
+    showWholeChoices(m_baseline);
+    top->addRow(u"Baseline"_s, m_baseline);
     layout->addLayout(top);
 
     for (int i = 0; i < lf::kMaxComponents; ++i) {
@@ -87,6 +105,7 @@ LineFitSettings::LineFitSettings(QWidget *parent) : QWidget(parent)
         row.type = new QComboBox(row.frame);
         row.type->addItem(u"Gaussian"_s, u"gaussian"_s);
         row.type->addItem(u"Lorentzian"_s, u"lorentzian"_s);
+        showWholeChoices(row.type);
         head->addWidget(row.type, 1);
         row.pick = new QPushButton(u"Drag range"_s, row.frame);
         row.pick->setCheckable(true);
@@ -133,16 +152,19 @@ LineFitSettings::LineFitSettings(QWidget *parent) : QWidget(parent)
         QObject::connect(row.fixAmplitude, &QCheckBox::toggled, this, changed);
     }
 
-    auto *buttons = new QHBoxLayout;
-    buttons->setSpacing(6);
+    // Fit lines across the column; Clear and Save beside each other under it. Three
+    // buttons on one line were wider than the Inspector ("Save table…" was cut).
+    auto *buttons = new QGridLayout;
+    buttons->setHorizontalSpacing(6);
+    buttons->setVerticalSpacing(4);
     m_fit = new QPushButton(u"Fit lines"_s, this);
     m_clear = new QPushButton(u"Clear fit"_s, this);
     m_save = new QPushButton(u"Save table…"_s, this);
     m_save->setToolTip(u"The component table as CSV, with the dataset, region, channel "
                        u"range and rest frequency it came from."_s);
-    buttons->addWidget(m_fit, 1);
-    buttons->addWidget(m_clear);
-    buttons->addWidget(m_save);
+    buttons->addWidget(m_fit, 0, 0, 1, 2);
+    buttons->addWidget(m_clear, 1, 0);
+    buttons->addWidget(m_save, 1, 1);
     layout->addLayout(buttons);
 
     m_summary = new QLabel(this);
@@ -155,13 +177,22 @@ LineFitSettings::LineFitSettings(QWidget *parent) : QWidget(parent)
     m_warning->setVisible(false);
     layout->addWidget(m_warning);
 
-    // The result: read-only, one row per component.
-    m_table = new QTableWidget(0, 5, this);
+    // The result: read-only. One block of rows per component, "quantity | value
+    // ± error": six columns of "1.5066e+06 ± 1.2e+03" were 680 px wide, and the
+    // Inspector has 260. A line's name spans a row of its own above its numbers.
+    m_table = new QTableWidget(0, 2, this);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionMode(QAbstractItemView::NoSelection);
+    m_table->setFocusPolicy(Qt::NoFocus);
     m_table->verticalHeader()->setVisible(false);
-    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_table->horizontalHeader()->setStretchLastSection(true);
+    m_table->horizontalHeader()->setVisible(false);
+    m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_table->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_table->setWordWrap(true);
+    // The theme pads a cell 8 px each side: 32 of the 256 px this table has.
+    m_table->setStyleSheet(u"QTableView::item { padding: 3px 4px; }"_s);
     m_table->setVisible(false);
     layout->addWidget(m_table);
 
@@ -335,7 +366,9 @@ void LineFitSettings::setPicking(int index)
     for (int i = 0; i < lf::kMaxComponents; ++i) {
         const QSignalBlocker blocker(m_rows[i].pick);
         m_rows[i].pick->setChecked(i == index);
-        m_rows[i].pick->setText(i == index ? u"Drag on the profile…"_s : u"Drag range"_s);
+        // Short: the button shares a row with the line's name and its shape, and
+        // "Drag on the profile…" was wider than the whole column.
+        m_rows[i].pick->setText(i == index ? u"Dragging…"_s : u"Drag range"_s);
     }
 }
 
@@ -362,34 +395,60 @@ void LineFitSettings::setResult(const lf::MultiFitResult &r)
     }
     const QString xu = unitOf(m_xLabel);
     const QString yu = unitOf(m_yLabel);
-    m_table->setColumnCount(6);
-    m_table->setHorizontalHeaderLabels({ u"#"_s, u"Shape"_s, withUnit(u"Centre"_s, xu),
-                                         withUnit(u"FWHM"_s, xu), withUnit(u"Peak"_s, yu),
-                                         withUnit(u"Flux"_s, yu.isEmpty() || xu.isEmpty()
-                                                                     ? QString()
-                                                                     : u"%1 %2"_s.arg(yu, xu)) });
-    m_table->setRowCount(r.components.size());
-    const auto cell = [&](int row, int col, const QString &text) {
+    const QString fluxUnit = yu.isEmpty() || xu.isEmpty() ? QString() : u"%1 %2"_s.arg(yu, xu);
+    constexpr int kRowsPerLine = 5;   // the line's name, centre, FWHM, peak, flux
+    m_table->clearSpans();
+    m_table->setRowCount(int(r.components.size()) * kRowsPerLine);
+    const auto cell = [&](int row, int col, const QString &text, bool bold = false) {
         auto *item = new QTableWidgetItem(text);
         item->setFlags(Qt::ItemIsEnabled);
+        if (bold) {
+            QFont font = item->font();
+            font.setBold(true);
+            item->setFont(font);
+        }
         m_table->setItem(row, col, item);
     };
     for (int i = 0; i < r.components.size(); ++i) {
         const lf::ComponentResult &c = r.components.at(i);
-        cell(i, 0, QString::number(i + 1));
-        cell(i, 1, c.type == u"lorentzian"_s ? u"Lorentz."_s : u"Gauss."_s);
-        cell(i, 2, lf::valueWithError(c.center, c.centerErr, c.fixedCenter));
-        cell(i, 3, lf::valueWithError(c.fwhm, c.fwhmErr, c.fixedFwhm));
-        cell(i, 4, lf::valueWithError(c.peak, c.peakErr, c.fixedAmplitude));
-        cell(i, 5, lf::valueWithError(c.integratedFlux, c.integratedFluxErr, false));
+        const int top = i * kRowsPerLine;
+        m_table->setSpan(top, 0, 1, 2);
+        cell(top, 0, u"Line %1, %2"_s.arg(i + 1).arg(c.type == u"lorentzian"_s ? u"Lorentzian"_s
+                                                                             : u"Gaussian"_s),
+             /*bold=*/true);
+        cell(top + 1, 0, withUnit(u"Centre"_s, xu));
+        cell(top + 1, 1, lf::valueWithError(c.center, c.centerErr, c.fixedCenter));
+        cell(top + 2, 0, withUnit(u"FWHM"_s, xu));
+        cell(top + 2, 1, lf::valueWithError(c.fwhm, c.fwhmErr, c.fixedFwhm));
+        cell(top + 3, 0, withUnit(u"Peak"_s, yu));
+        cell(top + 3, 1, lf::valueWithError(c.peak, c.peakErr, c.fixedAmplitude));
+        cell(top + 4, 0, withUnit(u"Flux"_s, fluxUnit));
+        cell(top + 4, 1, lf::valueWithError(c.integratedFlux, c.integratedFluxErr, false));
     }
     m_table->setVisible(true);
-    m_table->resizeColumnsToContents();
-    m_table->setMinimumHeight(m_table->horizontalHeader()->height()
-                              + r.components.size() * m_table->verticalHeader()->defaultSectionSize()
-                              + 4);
+    m_table->resizeColumnToContents(0);
+    fitTableHeight();
     m_summary->setText(lf::fitSummary(r));
     m_warning->setText(r.warning);
     m_warning->setVisible(!r.warning.trimmed().isEmpty());
     refreshButtons();
+}
+
+void LineFitSettings::fitTableHeight()
+{
+    // The table never scrolls: the Inspector does. Rows are as tall as their
+    // wrapped text needs, and the table as its rows.
+    m_table->resizeRowsToContents();
+    int height = 2 * m_table->frameWidth();
+    for (int row = 0; row < m_table->rowCount(); ++row)
+        height += m_table->rowHeight(row);
+    m_table->setFixedHeight(height);
+}
+
+void LineFitSettings::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    // A value wraps differently at another width, and its row with it.
+    if (m_table && m_table->isVisible() && m_table->rowCount() > 0)
+        fitTableHeight();
 }

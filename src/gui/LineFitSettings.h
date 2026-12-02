@@ -22,6 +22,7 @@ class QFrame;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QResizeEvent;
 class QSpinBox;
 class QTableWidget;
 
@@ -63,6 +64,9 @@ signals:
     /// The user asked to drag a range for component @p index (on) or let go (off).
     void pickRequested(int index, bool on);
 
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
 private:
     struct Row
     {
@@ -79,6 +83,7 @@ private:
     void refreshButtons();
     void refreshRows();
     void showRange(int index);
+    void fitTableHeight();
     static double typed(const QLineEdit *edit, bool *ok);
 
     QPointer<QLabel> m_source;

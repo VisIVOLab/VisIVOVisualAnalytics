@@ -89,8 +89,8 @@ in the *Fit* menu of the SPECTRUM panel.
 - On the profile the lines (dotted, each in its own colour) and their sum
   (orange, dashed) are drawn over the data, and the residual is a strip
   under it on the same x axis. *Clear fit* removes them.
-- The table in the Parameters panel gives for every line the centre, FWHM,
-  peak and integrated flux with 1σ errors, in the units of the profile (the
+- The table in the Parameters panel has a block per line (its name, then
+  the centre, FWHM, peak and integrated flux, each as value ± 1σ error), in the units of the profile (the
   flux in intensity unit times axis unit). A held value is marked *(fixed)*;
   an error that could not be determined is left out. Under the table are
   χ²/dof and the residual rms. χ² uses the noise estimated from the spectrum
