@@ -1354,6 +1354,11 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     this->actionAnnulusRegion = ui->menuTools->addAction(u"Annulus Region Analysis"_s);
     this->actionPointRegion = ui->menuTools->addAction(u"Point Region (value at a pixel)"_s);
     this->actionLineRegion = ui->menuTools->addAction(u"Line Region (profile along it)"_s);
+    this->actionPolylineRegion = ui->menuTools->addAction(u"Polyline Region (path of vertices)"_s);
+    this->actionPolylineRegion->setToolTip(
+            u"Click each vertex of a path (a jet, a filament, a ridge), double-click to finish: "
+            u"kept as a line region of the list, with vertices to drag. Its values along the "
+            u"path: Tools ▸ Profile Along Path."_s);
     this->actionPointRegion->setToolTip(
             u"Click a pixel: its value and its position, kept as a point region of the list."_s);
     this->actionLineRegion->setToolTip(
@@ -1361,6 +1366,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
             u"region of the list."_s);
     this->actionPointRegion->setCheckable(true);
     this->actionLineRegion->setCheckable(true);
+    this->actionPolylineRegion->setCheckable(true);
     this->actionBoxRegion->setCheckable(true);
     this->actionCircleRegion->setCheckable(true);
     this->actionPolygonRegion->setCheckable(true);
@@ -1373,6 +1379,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     regionGroup->addAction(this->actionAnnulusRegion);
     regionGroup->addAction(this->actionPointRegion);
     regionGroup->addAction(this->actionLineRegion);
+    regionGroup->addAction(this->actionPolylineRegion);
     QObject::connect(this->actionBoxRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Box, checked); });
     QObject::connect(this->actionCircleRegion, &QAction::toggled, this,
@@ -1385,6 +1392,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      [this](bool checked) { this->setRegionMode(RegionMode::Point, checked); });
     QObject::connect(this->actionLineRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Line, checked); });
+    QObject::connect(this->actionPolylineRegion, &QAction::toggled, this,
+                     [this](bool checked) { this->setRegionMode(RegionMode::Polyline, checked); });
+    this->setupPathProfile();
     this->m_actEstimateNoise = ui->menuTools->addAction(u"Estimate Noise\u2026"_s);
     this->m_actEstimateNoise->setToolTip(
             u"The RMS and \u03c3 (MAD) of the image over its source-free pixels: the background "

@@ -1112,6 +1112,58 @@ void TestRegionModel::aLineGetsAndLosesVertices()
     QCOMPARE(withVertexRemoved(more, 9).points.size(), std::size_t(4));
 }
 
+void TestRegionModel::aPolylineIsDrawnAndNamedAsAPath()
+{
+    using namespace visivo::regions;
+    // Clicked vertices of a decimated image: displayed voxels at spacing 2 are
+    // source pixels 2 * v + 1 (origin 1), so the path keeps its place.
+    const visivo::DisplayGrid g{ 1.0, 1.0, 2.0, 2.0, 0, 0 };
+    const std::vector<std::array<int, 2>> clicks{ { 0, 0 }, { 5, 0 }, { 5, 4 } };
+    const auto path = visivo::regionFromDisplayed(u"polyline"_s, g, {}, {}, clicks, 0.0);
+    QVERIFY(path.has_value());
+    QCOMPARE(path->shape, Shape::Line);
+    QCOMPARE(path->points.size(), std::size_t(3));
+    QCOMPARE(path->points[1], (Vec2{ 11.0, 1.0 }));
+    QCOMPARE(path->points[2], (Vec2{ 11.0, 9.0 }));
+    // Two clicks are a path, one is not yet.
+    QVERIFY(visivo::regionFromDisplayed(u"polyline"_s, g, {}, {}, { { 0, 0 }, { 3, 3 } }, 0.0).has_value());
+    QVERIFY(!visivo::regionFromDisplayed(u"polyline"_s, g, {}, {}, { { 0, 0 } }, 0.0).has_value());
+    // The same path with a vertex too few for a polygon is still no polygon.
+    QVERIFY(!visivo::regionFromDisplayed(u"polygon"_s, g, {}, {}, { { 0, 0 }, { 3, 3 } }, 0.0).has_value());
+
+    // A line with a bend in it is listed as "Polyline n", a straight one as "Line n".
+    RegionList list;
+    Region straight;
+    straight.shape = Shape::Line;
+    straight.points = { { 0.0, 0.0 }, { 10.0, 0.0 } };
+    const int a = list.add(straight);
+    const int b = list.add(*path);
+    const int c = list.add(*path);
+    QCOMPARE(list.find(a)->name, u"Line 1"_s);
+    QCOMPARE(list.find(b)->name, u"Polyline 1"_s);
+    QCOMPARE(list.find(c)->name, u"Polyline 2"_s);
+    // Bending the line afterwards does not rename it.
+    list.replace(withVertexInserted(*list.find(a), { 5.0, 2.0 }));
+    QCOMPARE(list.find(a)->name, u"Line 1"_s);
+}
+
+void TestRegionModel::theNearestVertexIsTheOneUnderTheClick()
+{
+    using namespace visivo::regions;
+    Region path;
+    path.shape = Shape::Line;
+    path.points = { { 0.0, 0.0 }, { 10.0, 0.0 }, { 10.0, 10.0 } };
+    QCOMPARE(nearestVertex(path, { 10.2, 0.1 }, 1.0), 1);
+    QCOMPARE(nearestVertex(path, { 9.0, 9.5 }, 2.0), 2);
+    // On a segment, away from every vertex: none, so the click adds one.
+    QCOMPARE(nearestVertex(path, { 5.0, 0.0 }, 1.0), -1);
+    // Two inside the reach: the nearer wins.
+    QCOMPARE(nearestVertex(path, { 10.0, 4.0 }, 8.0), 1);
+    Region box;
+    box.shape = Shape::Box;
+    QCOMPARE(nearestVertex(box, { 0.0, 0.0 }, 100.0), -1);
+}
+
 
 // ── Region style (#583) ──────────────────────────────────────────────────────
 

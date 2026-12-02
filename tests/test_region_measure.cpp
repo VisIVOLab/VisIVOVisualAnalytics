@@ -175,6 +175,37 @@ void TestRegionMeasure::profileRowsSummariseTheLine()
     QCOMPARE(valueOf(profileRows(p), u"Length"_s), u"3.00 px"_s);
 }
 
+void TestRegionMeasure::aProfilePathIsALineOfTwoVerticesOrMore()
+{
+    visivo::regions::Region r;
+    r.shape = Shape::Line;
+    r.name = u"Polyline 1"_s;
+    QVERIFY(!isProfilePath(r));
+    r.points = { { 0.0, 0.0 }, { 3.0, 4.0 } };
+    QVERIFY(isProfilePath(r));
+    QCOMPARE(pathLengthPix(r), 5.0);
+    // A bend adds its leg: 5 + 12.
+    r.points.push_back({ 3.0, 16.0 });
+    QCOMPARE(pathLengthPix(r), 17.0);
+    QCOMPARE(pathSummary(r), u"Polyline 1: 3 vertices, 17.0 px"_s);
+    visivo::regions::Region box;
+    box.shape = Shape::Box;
+    QVERIFY(!isProfilePath(box));
+}
+
+void TestRegionMeasure::thePixelScaleComesFromTheOffsets()
+{
+    BackendRegionProfileResult p = profile();       // 3 pixels long, 3 arcsec
+    QCOMPARE(pixelScaleArcsec(p), 1.0);
+    p.offsets = { 0.0, 0.2, 0.6 };
+    QCOMPARE(pixelScaleArcsec(p), 0.2);
+    p.offsetUnit = u"pix"_s;                         // no sky axes: no scale
+    QCOMPARE(pixelScaleArcsec(p), 0.0);
+    p.offsetUnit = u"arcsec"_s;
+    p.lengthPix = 0.0;
+    QCOMPARE(pixelScaleArcsec(p), 0.0);
+}
+
 void TestRegionMeasure::noiseRowsOfAClippedImage()
 {
     BackendImageNoiseResult r;

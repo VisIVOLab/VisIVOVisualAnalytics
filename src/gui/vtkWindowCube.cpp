@@ -3343,6 +3343,12 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->actionCircleRegion  = ui->menuTools->addAction(u"Circle Region Analysis"_s);
     this->actionPolygonRegion = ui->menuTools->addAction(u"Polygon Region Analysis"_s);
     this->actionAnnulusRegion = ui->menuTools->addAction(u"Annulus Region Analysis"_s);
+    this->actionPolylineRegion = ui->menuTools->addAction(u"Polyline Region (path of vertices)"_s);
+    this->actionPolylineRegion->setToolTip(
+            u"Click each vertex of a path (a jet, a filament, a ridge), double-click to finish: "
+            u"kept as a line region of the list, with vertices to drag. Its values along the "
+            u"path: Tools ▸ Profile Along Path; the same path can cut a PV."_s);
+    this->actionPolylineRegion->setCheckable(true);
     this->actionBoxRegion->setCheckable(true);
     this->actionCircleRegion->setCheckable(true);
     this->actionPolygonRegion->setCheckable(true);
@@ -3360,6 +3366,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         regionGroup->addAction(this->actionCircleRegion);
         regionGroup->addAction(this->actionPolygonRegion);
         regionGroup->addAction(this->actionAnnulusRegion);
+        regionGroup->addAction(this->actionPolylineRegion);
     }
     QObject::connect(this->actionBoxRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Box, checked); });
@@ -3369,6 +3376,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                      [this](bool checked) { this->setRegionMode(RegionMode::Polygon, checked); });
     QObject::connect(this->actionAnnulusRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Annulus, checked); });
+    QObject::connect(this->actionPolylineRegion, &QAction::toggled, this,
+                     [this](bool checked) { this->setRegionMode(RegionMode::Polyline, checked); });
+    this->setupPathProfile();
 
     // Wire the sidebar Tools page buttons to their actions via CubeUiAssembler.
     if (m_uiAssembler) {
@@ -4741,7 +4751,8 @@ void vtkWindowCube::finalizePvInteraction()
         return;   // lasso 2-D edit consumes the right-click / double-click
     }
 
-    if (this->regionMode == RegionMode::Polygon && this->regionDragging) {
+    if ((this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline)
+        && this->regionDragging) {
         if (this->finalizePolygonRegion()) {
             this->active2dWin()->Render();
         }
@@ -4863,6 +4874,9 @@ void vtkWindowCube::setPvModeActive(bool active)
     }
     if (this->actionPolygonRegion && this->actionPolygonRegion->isChecked()) {
         this->actionPolygonRegion->setChecked(false);
+    }
+    if (this->actionPolylineRegion && this->actionPolylineRegion->isChecked()) {
+        this->actionPolylineRegion->setChecked(false);
     }
     if (this->actionAnnulusRegion && this->actionAnnulusRegion->isChecked()) {
         this->actionAnnulusRegion->setChecked(false);
@@ -6782,8 +6796,8 @@ void vtkWindowCube::exportPvPathAsRegions()
     }
     // Regions of the window's list (pixels, 0-based like the path): the file
     // dialog of Tools > Regions > Export then writes them in ds9 or CRTF, in
-    // pixels or the sky frame. ds9 takes the path as a segment; CRTF, which has
-    // no polyline, as one line per segment.
+    // pixels or the sky frame. ds9 takes the path as a segment; CRTF as one
+    // polyline.
     std::vector<visivo::regions::Region> regions;
     visivo::regions::Region line;
     line.shape = visivo::regions::Shape::Line;
@@ -8650,6 +8664,8 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     add(u"Regions"_s, self->actionCircleRegion);
     add(u"Regions"_s, self->actionPolygonRegion);
     add(u"Regions"_s, self->actionAnnulusRegion);
+    add(u"Regions"_s, self->actionPolylineRegion);
+    add(u"Regions"_s, self->m_actPathProfile);
     add(u"Regions"_s, self->m_actMaskRegion);
     // The region list (issue #341): what acts on the selected region.
     add(u"Regions"_s, self->m_actRegionProperties);
@@ -12255,7 +12271,8 @@ bool vtkWindowCube::anyTool2dArmed() const
     const auto armed = [](const QAction *a) { return a && a->isChecked(); };
     return armed(ui->actionExtractSpectrum) || armed(actionExtractPvDiagram.data())
             || armed(actionBoxRegion.data()) || armed(actionCircleRegion.data())
-            || armed(actionPolygonRegion.data()) || armed(actionAnnulusRegion.data());
+            || armed(actionPolygonRegion.data()) || armed(actionAnnulusRegion.data())
+            || armed(actionPolylineRegion.data());
 }
 
 bool vtkWindowCube::anyTool3dArmed() const
@@ -12286,6 +12303,7 @@ bool vtkWindowCube::disarmArmedTools()
     for (QAction *a : { ui->actionExtractSpectrum, actionExtractPvDiagram.data(),
                         actionBoxRegion.data(), actionCircleRegion.data(),
                         actionPolygonRegion.data(), actionAnnulusRegion.data(),
+                        actionPolylineRegion.data(),
                         m_actKinematicLasso.data(), actionPickSpectrum3d.data() }) {
         if (a && a->isChecked()) {
             a->setChecked(false);   // its own toggled() handler tears the tool down
@@ -13868,6 +13886,7 @@ void vtkWindowCube::setupInspector()
     for (QAction *a : { ui->actionExtractSpectrum, actionExtractPvDiagram.data(),
                         actionBoxRegion.data(), actionCircleRegion.data(),
                         actionPolygonRegion.data(), actionAnnulusRegion.data(),
+                        actionPolylineRegion.data(),
                         m_actKinematicLasso.data(), actionPickSpectrum3d.data() }) {
         if (a)
             QObject::connect(a, &QAction::toggled, this, [this]() {
@@ -15355,12 +15374,13 @@ void vtkWindowCube::applyMomentToolGate()
     // The slice family, and the region tools with it. Import Region belongs
     // with those: it puts the parsed regions in the list and measures the
     // first on the 2-D view, the slice or a sky map in a pane (#355).
-    const std::array<QAction *, 7> sliceTools{ ui->actionExtractSpectrum,
+    const std::array<QAction *, 8> sliceTools{ ui->actionExtractSpectrum,
                                                actionExtractPvDiagram.data(),
                                                actionBoxRegion.data(),
                                                actionCircleRegion.data(),
                                                actionPolygonRegion.data(),
                                                actionAnnulusRegion.data(),
+                                               actionPolylineRegion.data(),
                                                m_actImportCubeRegion.data() };
     for (QAction *a : sliceTools) {
         if (!a)

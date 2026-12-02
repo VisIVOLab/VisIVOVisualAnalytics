@@ -161,6 +161,7 @@ _moved_pages = {
     "linked-views": "technical/design/linked-views",
     "movie-export": "technical/design/movie-export",
     "multi-user-backend": "technical/multi-user-backend",
+    "path-profile": "technical/design/path-profile",
     "roadmap": "technical/roadmap",
     "server/visivo_filter": "technical/server/visivo_filter",
     "server/visivo_importer": "technical/server/visivo_importer",

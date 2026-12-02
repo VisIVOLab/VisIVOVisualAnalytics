@@ -462,6 +462,7 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
     // requests too, so anything that has to name the data it measured (region
     // provenance) must read this, not the control.
     this->m_displayedSliceIndex = result.index;
+    this->refreshPathProfile();   // Profile Along Path says which channel it would read
     this->m_sliceErrorOnStatusBar = false;   // a slice arrived; the error is stale now
     ui->lineSpectral->setText(this->m_simulationVolume
                                       ? this->sliceCoordinateText(result.index)
