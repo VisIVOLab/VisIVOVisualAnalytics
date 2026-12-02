@@ -123,9 +123,18 @@ fi
 DATA_BIND_FLAG=""
 DATA_ROOT_ENV=""
 GENERIC_BIND_FLAG="--bind \"${BIND_PATH}:${BIND_PATH}\""
+GENERIC_AFTER_FLAG=""
 if [[ -n "$DATA_ROOT" ]]; then
     # One bind per destination (Apptainer skips a repeated one).
-    [[ "${BIND_PATH%/}" == "${DATA_ROOT%/}" ]] && GENERIC_BIND_FLAG=""
+    # A later bind of a parent hides an earlier one inside it: a writable
+    # path inside the data root (the home with ~/.visivo/exports, on a scratch
+    # data root) is bound after the data root.
+    if [[ "${BIND_PATH%/}" == "${DATA_ROOT%/}" ]]; then
+        GENERIC_BIND_FLAG=""
+    elif [[ "${BIND_PATH%/}/" == "${DATA_ROOT%/}/"* ]]; then
+        GENERIC_AFTER_FLAG="$GENERIC_BIND_FLAG"
+        GENERIC_BIND_FLAG=""
+    fi
     # Read-only unless asked (#720): the backend writes under $HOME, not here.
     if [[ "$DATA_ROOT_RW" == "1" ]]; then
         DATA_BIND_FLAG="--bind ${DATA_ROOT}:${DATA_ROOT}"
@@ -134,6 +143,11 @@ if [[ -n "$DATA_ROOT" ]]; then
     fi
     DATA_ROOT_ENV="--env VISIVO_DATA_ROOT=${DATA_ROOT}"
 fi
+
+WORKER_GENERIC_BIND=""
+WORKER_GENERIC_AFTER=""
+[[ -n "$GENERIC_BIND_FLAG" ]] && WORKER_GENERIC_BIND="--bind '${BIND_PATH}:${BIND_PATH}'"
+[[ -n "$GENERIC_AFTER_FLAG" ]] && WORKER_GENERIC_AFTER="--bind '${BIND_PATH}:${BIND_PATH}'"
 
 NV_FLAG=""
 if [[ "$USE_GPU" == "true" ]]; then NV_FLAG="--nv"; fi
@@ -205,6 +219,7 @@ apptainer exec \\
     --env PYTHONPATH=/app \\
     ${GENERIC_BIND_FLAG} \\
     ${DATA_BIND_FLAG} \\
+    ${GENERIC_AFTER_FLAG} \\
     ${SRC_BIND_FLAG} \\
     "${SIF}" \\
     dask scheduler \\
@@ -241,6 +256,7 @@ apptainer exec \\
     --env PYTHONPATH=/app \\
     ${GENERIC_BIND_FLAG} \\
     ${DATA_BIND_FLAG} \\
+    ${GENERIC_AFTER_FLAG} \\
     ${SRC_BIND_FLAG} \\
     "${SIF}" \\
     dask worker "\$SCHED_URL" \\
@@ -262,8 +278,9 @@ for node in "\${NODELIST[@]:1}"; do
     ssh -n -o StrictHostKeyChecking=no -o BatchMode=yes "\$node" \\
         "nohup apptainer exec \\
             --env PYTHONPATH=/app \\
-            --bind '${BIND_PATH}:${BIND_PATH}' \\
+            ${WORKER_GENERIC_BIND} \\
             ${DATA_BIND_FLAG} \\
+            ${WORKER_GENERIC_AFTER} \\
             ${SRC_BIND_FLAG} \\
             '${SIF}' \\
             dask worker '\$SCHED_URL' \\
@@ -282,6 +299,7 @@ echo "[visivo] Starting backend on \$SCHED_NODE:${PORT} (with Dask scheduler at 
 apptainer run ${NV_FLAG} \\
     ${GENERIC_BIND_FLAG} \\
     ${DATA_BIND_FLAG} \\
+    ${GENERIC_AFTER_FLAG} \\
     ${SRC_BIND_FLAG} \\
     --env VISIVO_TOKEN="${TOKEN}" \\
     --env VISIVO_WORKERS=4 \\

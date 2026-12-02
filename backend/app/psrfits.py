@@ -48,6 +48,7 @@ as long as the source mtime hasn't moved forward.
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -500,8 +501,10 @@ def convert_psrfits_to_sidecar_fits(src_path: str | Path) -> Path:
                 f"{n_flagged} channel(s) have zero weight in every row.")
 
         sidecar.parent.mkdir(parents=True, exist_ok=True)
-        fits.PrimaryHDU(data=dynspec, header=header).writeto(
-                sidecar, overwrite=True)
+        # Written beside, then renamed: a concurrent open never reads half a file.
+        partial = sidecar.with_name(f"{sidecar.name}.{os.getpid()}.partial")
+        fits.PrimaryHDU(data=dynspec, header=header).writeto(partial, overwrite=True)
+        os.replace(partial, sidecar)
         logger.info(
             "[psrfits] wrote sidecar shape=%s t_step=%s s freq=%s..%s Hz out=%s",
             dynspec.shape, t_step_s,

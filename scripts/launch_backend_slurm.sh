@@ -524,14 +524,21 @@ DATA_BIND_FLAG=""
 DATA_MODE=""
 DATA_ROOT_ENV=""
 GENERIC_BIND_FLAG="--bind $(q "${BIND_PATH}:${BIND_PATH}")"
+GENERIC_AFTER_FLAG=""
 if [[ -n "$DATA_ROOT" ]]; then
     # Apptainer keeps the first bind of a destination and skips the others:
     # the data root bound twice would keep whichever mode came first.
+    # A later bind of a parent hides an earlier one inside it: a writable
+    # path inside the data root (the generic bind, e.g. a home on scratch) is
+    # bound after the data root, a parent of it before.
     if [[ "${BIND_PATH%/}" == "${DATA_ROOT%/}" ]]; then
         GENERIC_BIND_FLAG=""
+    elif [[ "${BIND_PATH%/}/" == "${DATA_ROOT%/}/"* ]]; then
+        GENERIC_AFTER_FLAG="$GENERIC_BIND_FLAG"
+        GENERIC_BIND_FLAG=""
     fi
-    if [[ "$DATA_ROOT_RW" != "1" && -n "$WORKSPACE" && "${WORKSPACE%/}" == "${DATA_ROOT%/}" ]]; then
-        echo "[visivo] NOTE: the workspace is the data root itself, so the data root is bound read-write (use a workspace inside it to keep the data read-only)." >&2
+    if [[ "$DATA_ROOT_RW" != "1" && -n "$WORKSPACE" && "${DATA_ROOT%/}/" == "${WORKSPACE%/}/"* ]]; then
+        echo "[visivo] NOTE: the workspace is the data root or contains it, so the data root is bound read-write (use a workspace inside it, or elsewhere, to keep the data read-only)." >&2
         DATA_ROOT_RW=1
     fi
     # Read-only unless asked: the workspace, bound after it, stays writable
@@ -734,6 +741,7 @@ $(q "${RUNTIME}") run ${NV_FLAG} ${CLEANENV_FLAG} \\
     ${GENERIC_BIND_FLAG} \\
     "\${EGL_BIND[@]}" \\
     ${DATA_BIND_FLAG} \\
+    ${GENERIC_AFTER_FLAG} \\
     ${WORKSPACE_BIND_FLAG} \\
     ${NV_RUNTIME_BINDS} \\
     ${SRC_BIND_FLAG} \\

@@ -634,3 +634,27 @@ def test_a_workspace_that_is_the_data_root_keeps_it_writable(run_launcher, tmp_p
     args, _ = _run_job(tmp_path, out)
     binds = [args[i + 1] for i, a in enumerate(args) if a == "--bind"]
     assert f"{shared}:{shared}:ro" not in binds
+
+
+def test_a_writable_bind_inside_the_data_root_comes_after_it(run_launcher, tmp_path):
+    """A later bind of a parent hides an earlier one inside it: a home on the
+    scratch data root must be bound after the read-only data root."""
+    data = tmp_path / "scratch"
+    home = data / "home"
+    home.mkdir(parents=True)
+    r, out = run_launcher("--data-root", str(data), "--bind", str(home),
+                          "--workspace", str(tmp_path / "ws"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    args, _ = _run_job(tmp_path, out)
+    binds = [args[i + 1] for i, a in enumerate(args) if a == "--bind"]
+    assert binds.index(f"{data}:{data}:ro") < binds.index(f"{home}:{home}")
+
+
+def test_a_workspace_containing_the_data_root_keeps_it_writable(run_launcher, tmp_path):
+    ws = tmp_path / "ws"
+    data = ws / "data"
+    data.mkdir(parents=True)
+    r, out = run_launcher("--data-root", str(data), "--workspace", str(ws))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "bound read-write" in r.stderr
+    assert f"{data}:{data}:ro" not in _job(out)
