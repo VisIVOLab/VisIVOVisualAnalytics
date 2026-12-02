@@ -1068,7 +1068,9 @@ class ObjectPropertiesRequest(BaseModel):
     #: half-mass radius (measured from the stars within
     #: ``half_mass_search_kpc`` of the centre).
     aperture: float = Field(default=30.0, gt=0)
-    aperture_unit: Literal["kpc", "half_mass_radius"] = "kpc"
+    #: "table": the table's own length unit (comoving kpc/h for a cosmological
+    #: Gadget snapshot), as the simulation group states its apertures.
+    aperture_unit: Literal["kpc", "half_mass_radius", "table"] = "kpc"
     half_mass_search_kpc: float = Field(default=100.0, gt=0)
     #: Which black hole is the object's: most_massive (ties: the closest),
     #: closest to the centre, lowest_potential (the ``potential`` column), or
@@ -1096,6 +1098,42 @@ class ObjectPropertiesRequest(BaseModel):
     min_star_particles: int = Field(default=0, ge=0)
     #: Only the N objects of largest catalogue mass (before the minimums).
     most_massive: int | None = Field(default=None, ge=1)
+    #: Black holes of the snapshot are searched within this multiple of each
+    #: object's catalogue half-mass radius (RHMS), and not within ``aperture``;
+    #: with ``membership`` "catalogue" the stellar mass stays the catalogue's
+    #: own and only the black hole comes from the snapshot (needs
+    #: ``bh_dataset_id`` and a ``bh_rule`` other than "sum").
+    bh_search_half_mass_factor: float | None = Field(default=None, gt=0)
+    #: Who is assigned to whom when the snapshot's black holes are searched:
+    #: "subhalo_to_bh" (each object takes its black hole by ``bh_rule``) or
+    #: "bh_to_subhalo": each black hole of the snapshot takes its nearest object
+    #: and is kept when within ``bh_search_half_mass_factor`` of that object's
+    #: half-mass radius. The table then has one row per kept black hole (its
+    #: ``index`` is the object's), so an object with several black holes appears
+    #: several times and one with none not at all.
+    bh_association: Literal["subhalo_to_bh", "bh_to_subhalo"] = "subhalo_to_bh"
+    #: Stars of the central subhalos: those of the subhalo's own SubFind ID list
+    #: (``PID``/``SOFF``/``SLEN``) within this radius of its centre, in
+    #: ``central_star_aperture_unit``; the other objects keep the catalogue's
+    #: stellar mass. Needs ``star_dataset_id`` and the ID list of a Gadget-3
+    #: SubFind catalogue.
+    central_star_aperture: float | None = Field(default=None, gt=0)
+    central_star_aperture_unit: Literal["kpc", "table"] = "table"
+    #: Groups the objects belong to: no low-resolution contaminants (the
+    #: catalogue's ``NCON`` is 0) and a total mass (``MTOT``, Msun, h removed)
+    #: above this.
+    uncontaminated_only: bool = False
+    min_group_mass_msun: float = Field(default=0.0, ge=0)
+    #: A named definition of the simulation group's scripts (issue #707); the
+    #: fields it sets are those this request leaves out. "nearest_bh": each
+    #: subhalo's stellar mass is the catalogue's own (SMST[4]) and its black
+    #: hole the nearest one, kept when within 2 half-mass radii; "nearest_subhalo":
+    #: the same cut seen from the black holes (each takes its nearest subhalo; one
+    #: row per black hole). "central_aperture":
+    #: subhalos of uncontaminated groups; the black hole is the most massive
+    #: within one half-mass radius; the central's stars are those of its ID list
+    #: within 36 table length units, a satellite's the catalogue's.
+    definition: Literal["nearest_bh", "nearest_subhalo", "central_aperture"] | None = None
     position_fields: list[str] = ["x", "y", "z"]
     period: float | None = None
     export_formats: list[Literal["fits", "csv"]] = Field(default=[], max_length=2)

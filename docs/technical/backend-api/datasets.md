@@ -846,6 +846,16 @@ route as above.
 }
 ```
 
+The simulation group's diagram of a Gadget snapshot (issue #707) is
+`x = {"field": "rho", "scale": "log", "bins": 500}`, `y = {"field":
+"temperature_block", "scale": "log", "bins": 500}` and `weight_field: ""`: the
+`RHO` block in code units against the stored `TEMP` block (declared in K), a count
+per particle, over the data range. The bins of a logarithmic axis are equal in
+log10, so the counts equal numpy's `hist2d(log10(rho), log10(temp), bins=500)` of the
+float64 logarithms bin by bin (checked on a Dianoga zoom-in snapshot: none of the
+250,000 bins differs); the group's script takes the logarithm in float32, which
+moves a few particles in 10^5 across a bin edge and is not reproduced.
+
 A Gadget gas type opened with `POST /v1/catalogue/open` is read out of core by
 this route: no 3-D load or render session is needed, and a Remote backend
 answers it the same way. Its derived `n_h` (cm⁻³, physical) and `overdensity`
@@ -999,6 +1009,9 @@ result says why (`valid: false`). It reads out of core.
   "bh_rule": null, "star_mass_field": null, "bh_mass_field": null,
   "centrals_only": false, "most_massive": null,
   "min_stellar_mass_msun": 0.0, "min_star_particles": 0,
+  "definition": null, "bh_search_half_mass_factor": null, "bh_association": "subhalo_to_bh",
+  "central_star_aperture": null, "central_star_aperture_unit": "table",
+  "uncontaminated_only": false, "min_group_mass_msun": 0.0,
   "position_fields": ["x", "y", "z"], "period": null,
   "export_formats": ["fits", "csv"], "export_basename": ""
 }
@@ -1014,8 +1027,10 @@ result says why (`valid: false`). It reads out of core.
   - `catalogue`: the catalogue's own columns, `{group|subhalo}masstype_4`
     and `_0`, `...bhmass`, `...sfr`, `...lentype_k`, declared by the reader
     (mass in Msun with h removed, SFR in Msun/yr). The black hole is the
-    catalogue's sum, so `bh_rule` must be `sum` or absent; `centre` must be
-    `catalogue`. A missing column is left out and named in `warnings`.
+    catalogue's sum, so `bh_rule` must be `sum` or absent (unless
+    `bh_search_half_mass_factor` takes the black holes from the snapshot, below); `centre` must be
+    `catalogue`. A Gadget-3 SubFind file has the stars' mass as `stellar_mass_4`
+    (SMST[4]) in place of `{group|subhalo}masstype_4`; either is taken. A missing column is left out and named in `warnings`.
   - `members`: the particles of the object's runs of rows
     (`...OffsetType`, `...LenType`, `snapshot_crop.subfind_run_table`). Only a
     Gadget-4 HDF5 catalogue of the snapshot's own output qualifies; a legacy
@@ -1049,6 +1064,50 @@ result says why (`valid: false`). It reads out of core.
   black holes' `potential` column), `sum`. `bh_mass_field` null: `bh_mass`
   (the subgrid BHMA) when stored, else `mass`, and `definitions.black_hole` says
   which. `star_mass_field` null: the stars' current `mass`.
+- `aperture_unit` `table` takes `aperture` in the table's own length unit
+  (comoving kpc/h for a cosmological Gadget snapshot) as the simulation group
+  states its apertures; `aperture_kpc` still answers in physical kpc.
+- The simulation group's definitions (issue #707), which complete the
+  `catalogue` membership with the snapshot's particles. All three need a SubFind
+  subhalo catalogue of a Gadget-3 run (a format-2 `sub_NNN`: `SMST`, `RHMS`,
+  `SOFF`, `SLEN`, and the ID list `PID`, which the reader exposes as the type-2
+  component's `pid` column) and `bh_dataset_id`; `centre` stays `catalogue`.
+  - `bh_search_half_mass_factor` (> 0): the snapshot's black holes are searched
+    within this multiple of each object's catalogue half-mass radius (`RHMS`),
+    with `bh_rule` (`most_massive`, `closest`, `lowest_potential`, `sum`; default
+    `most_massive`) and the periodic minimum image; the stellar mass stays the
+    catalogue's (`SMST[4]`, `stellar_mass_4`). The black hole's distance is
+    answered in physical kpc (`bh_distance_kpc`) and in table units
+    (`bh_distance_table`).
+  - `bh_association` `bh_to_subhalo`: every black hole of the snapshot takes its
+    nearest subhalo among the selected ones (a k-d tree, periodic) and is kept
+    when closer than `bh_search_half_mass_factor` × that subhalo's `RHMS`. One row
+    per black hole kept: `index` is the subhalo's, an object with several black
+    holes repeats and one with none is absent. At most 50 million black holes.
+  - `central_star_aperture` (> 0, in `central_star_aperture_unit` `table` or
+    `kpc`): the stellar mass of each central subhalo is the sum of the `mass` of
+    the stars of its own ID list (`PID` rows `SOFF` .. `SOFF + SLEN`) within that
+    radius of its centre; other subhalos keep the catalogue's. Needs
+    `star_dataset_id`. One pass over the stars keeps the candidates in the cells
+    round a central (at most 60 million, else refused), each central's ID list is
+    streamed once against them (4 million IDs a time), and the owner's own
+    distance is tested exactly; an ID belongs to one subhalo, so nothing counts
+    twice. IDs are compared as 64-bit integers, bit for bit (a LONGIDS run's IDs above
+    2^53 stay distinct; a repeated star ID counts on every copy).
+    `star_mass_from_ids` is 1 for those rows.
+  - `uncontaminated_only` (the group's `NCON` is 0) and `min_group_mass_msun`
+    (the group's `MTOT` in M☉, h removed, strictly above): cut the objects by their
+    group; a subhalo's group is its `group_number`.
+  - `definition`: a name that sets the fields above for the group's scripts when
+    the request leaves them out (a field the request states always wins):
+    `nearest_bh` = `bh_rule` `closest` with factor 2 (their `Association = 0`);
+    `nearest_subhalo` = the same with `bh_association` `bh_to_subhalo` (their
+    `Association = 1`); `central_aperture` = `most_massive`, factor 1,
+    `central_star_aperture` 36 `table`, `uncontaminated_only` (their analysis
+    script; give `min_group_mass_msun` for its threshold, M☉ with h removed).
+    `definitions.named_definition` echoes the fields applied. The comparison with
+    a plain-numpy rewrite of these definitions is
+    `backend/tests/test_d10_validation_707.py`.
 - `centrals_only` (subhalo catalogues): the central of each group, by
   `SubhaloRankInGr` or else the first subhalo listed of each group.
   `most_massive`: the N objects of largest catalogue mass, before the minimums.
@@ -1063,7 +1122,8 @@ The response:
   (subhalos), `x`, `y`, `z` (the centre used, table units),
   `catalogue_mass_msun`, `stellar_mass_msun`, `gas_mass_msun`,
   `sfr_msun_yr`, `bh_mass_msun`, `bh_total_mass_msun` (the sum of every black
-  hole counted, with a single-hole rule), `bh_id`, `bh_distance_kpc`, `n_star`,
+  hole counted, with a single-hole rule), `bh_id`, `bh_distance_kpc`,
+  `bh_distance_table`, `star_mass_from_ids`, `n_star`,
   `n_gas`, `n_bh`, `aperture_kpc`, `half_mass_radius_kpc`, `centre_shift_kpc`
   (those the request could compute). Masses are in Msun and lengths in
   physical kpc, h removed.

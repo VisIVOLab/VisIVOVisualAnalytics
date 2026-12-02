@@ -490,6 +490,176 @@ def members_pass(chunks: Chunks, starts: np.ndarray, lengths: np.ndarray, acc: A
     return acc
 
 
+#: The candidate stars of ``id_aperture_pass`` are held in memory (id, three
+#: positions and a weight, 48 bytes each): this many at most.
+ID_APERTURE_MAX_CANDIDATES = 60_000_000
+#: Rows of an object's ID list read at once.
+ID_LIST_CHUNK = 4_000_000
+
+
+def candidate_rows(grid: ObjectGrid, pos: np.ndarray) -> np.ndarray:
+    """The rows of ``pos`` (m, 3) that lie in the 27 cells round some
+    object's own, in any level of ``grid``: a superset of the rows within
+    some object's radius (the cell grid of ``aperture_pass``, without its
+    accumulators)."""
+    finite = np.isfinite(pos).all(axis=1)
+    safe = np.where(np.isfinite(pos), pos, 0.0)
+    take = np.zeros(len(pos), dtype=bool)
+    for level in grid.levels:
+        keys = np.where(finite, level.keys(level.coordinates(safe)), -1)
+        at = np.searchsorted(level.needed, keys)
+        take |= (keys >= 0) & (level.needed[np.minimum(at, len(level.needed) - 1)] == keys)
+    return np.flatnonzero(take)
+
+
+def id_usable(values) -> np.ndarray:
+    """Which identifiers are identifiers at all: every integer one; a float one
+    (as a loaded table may hold them) when finite, not negative and below 2^64."""
+    values = np.asarray(values)
+    if values.dtype.kind in "iu":
+        return np.ones(values.shape, dtype=bool)
+    raw = values.astype(np.float64)
+    # The sign is tested before rounding: -0.25 would round to -0.0, i.e. id 0.
+    with np.errstate(invalid="ignore"):
+        return np.isfinite(raw) & (raw >= 0.0) & (np.rint(raw) < 2.0 ** 64)
+
+
+def id_keys(values) -> np.ndarray:
+    """Particle identifiers as uint64 sort keys. Integer ids keep every bit
+    (a signed id is reinterpreted, the same on both sides of a match); float
+    ids are rounded to the nearest integer. An unusable float id (see
+    ``id_usable``) gets 2^64 - 1, a key an integer id may also have: callers
+    that match ids drop the unusable ones first."""
+    values = np.asarray(values)
+    if values.dtype.kind in "iu":
+        return values.astype(np.uint64, copy=False)
+    floats = np.rint(values.astype(np.float64))
+    usable = id_usable(values)
+    return np.where(usable, np.where(usable, floats, 0.0).astype(np.uint64),
+                    np.uint64(2 ** 64 - 1))
+
+
+def id_aperture_pass(chunks: Chunks, grid: ObjectGrid, id_lists, acc: Accumulators, *,
+                     pos_fields, id_field: str, weight_field: str, periods,
+                     stop=None, progress=None) -> Accumulators:
+    """For each object, add the particles of its own ID list that lie within
+    its radius: the group's stellar mass of a central galaxy (the stars of
+    the subhalo's SubFind ID list within an aperture of its centre).
+
+    ``grid`` holds the objects' centres and radii; ``id_lists(i)`` yields the
+    ID list of object ``i`` in arrays. Three steps, whatever the size of the
+    snapshot or of the lists: (1) one pass over the particles keeps those in
+    the cells round an object (a few per object, not the whole type); (2) each
+    object's ID list is streamed once against the sorted candidate IDs to find
+    whom they belong to; (3) the owner's own distance is tested exactly
+    (minimum image) and the weight added. An ID belongs to one object (a
+    particle is in at most one subhalo), so no candidate is counted twice.
+    The chunks carry the id column as integers (``_selection_chunks(...,
+    exact=)``) and the lists are integers: ids are compared bit for bit, so
+    2^53 and 2^53 + 1 stay two particles.
+    Fills ``acc.counts`` and ``acc.sums[:, 0]``. Raises ValueError when the
+    candidates would not fit in memory (``ID_APERTURE_MAX_CANDIDATES``)."""
+    passes = _Passes(chunks, stop, progress, expected=1)
+    ids_c, pos_c, w_c = [], [], []
+    held = 0
+    for columns in passes.run():
+        pos = np.stack([np.asarray(columns[f], dtype=np.float64) for f in pos_fields], axis=1)
+        rows = candidate_rows(grid, pos)
+        raw_ids = np.asarray(columns[id_field])[rows]
+        keep = id_usable(raw_ids)
+        rows, raw_ids = rows[keep], raw_ids[keep]
+        if not rows.size:
+            continue
+        held += int(rows.size)
+        if held > ID_APERTURE_MAX_CANDIDATES:
+            raise ValueError(f"More than {ID_APERTURE_MAX_CANDIDATES:,} particles lie near the "
+                             "objects: use fewer objects (centrals of the most massive groups) "
+                             "or a smaller aperture.")
+        ids_c.append(id_keys(raw_ids))
+        pos_c.append(pos[rows])
+        w_c.append(np.asarray(columns[weight_field], dtype=np.float64)[rows])
+    if not ids_c:
+        return acc
+    ids = np.concatenate(ids_c)
+    pos = np.concatenate(pos_c)
+    w = np.where(np.isfinite(np.concatenate(w_c)), np.concatenate(w_c), 0.0)
+    del ids_c, pos_c, w_c
+    order = np.argsort(ids, kind="stable")
+    sorted_ids = ids[order]
+    owner = np.full(len(ids), -1, dtype=np.int64)
+    objects = np.flatnonzero(grid.valid)
+    for k, i in enumerate(objects):
+        for part in id_lists(int(i)):
+            if stop is not None and stop.is_set():
+                raise ProfileCancelled("Cancelled by client.")
+            part = np.asarray(part)
+            part = id_keys(part[id_usable(part)])
+            if not part.size:
+                continue
+            at_c = np.minimum(np.searchsorted(sorted_ids, part), len(sorted_ids) - 1)
+            hit = sorted_ids[at_c] == part
+            owner[order[at_c[hit]]] = i
+        if progress is not None:
+            progress(0.5 + 0.49 * (k + 1) / max(1, len(objects)))
+    if len(sorted_ids) > 1 and (sorted_ids[1:] == sorted_ids[:-1]).any():
+        # A repeated id: every copy has the owner the first one met.
+        run_start = np.maximum.accumulate(np.where(
+            np.r_[True, sorted_ids[1:] != sorted_ids[:-1]], np.arange(len(sorted_ids)), 0))
+        owner[order] = owner[order][run_start]
+    mine = np.flatnonzero(owner >= 0)
+    if mine.size:
+        o = owner[mine]
+        d2 = np.zeros(len(mine))
+        for ax in range(3):
+            delta = pos[mine, ax] - grid.centres[o, ax]
+            if periods[ax]:
+                delta -= periods[ax] * np.round(delta / periods[ax])
+            d2 += delta * delta
+        inside = d2 <= grid.radii[o] ** 2
+        o, w_in = o[inside], w[mine][inside]
+        n = len(grid.centres)
+        acc.counts += np.bincount(o, minlength=n)
+        acc.sums[:, 0] += np.bincount(o, weights=w_in, minlength=n)
+    return acc
+
+
+def nearest_object(points: np.ndarray, centres: np.ndarray, radii: np.ndarray, periods
+                   ) -> tuple[np.ndarray, np.ndarray]:
+    """For each of ``points`` (m, 3) the object whose centre is nearest
+    (periodic minimum image when the box is) and the distance to it; the
+    object is -1 (distance NaN) where that distance is not below the object's
+    own radius, or no object has a finite centre. A point's nearest object is
+    found among all of them, then tested against its radius: a smaller object
+    nearer does not give way to a larger one farther (the group's "association
+    of each black hole to the closest subhalo")."""
+    from scipy.spatial import cKDTree   # noqa: PLC0415
+    valid = np.flatnonzero(np.isfinite(centres).all(axis=1))
+    owner = np.full(len(points), -1, dtype=np.int64)
+    dist = np.full(len(points), np.nan)
+    if not valid.size or not len(points):
+        return owner, dist
+    box = None
+    if any(periods):
+        if len({float(p) for p in periods}) != 1 or not periods[0]:
+            raise ValueError("A search over a periodic box needs the same period on the three "
+                             "axes.")
+        box = float(periods[0])
+    ok = np.isfinite(points).all(axis=1)
+    pts = np.asarray(points, dtype=np.float64)[ok]
+    cen = np.asarray(centres, dtype=np.float64)[valid]
+    if box is not None:
+        pts, cen = np.mod(pts, box), np.mod(cen, box)
+        # np.mod can return exactly the box for a tiny negative value.
+        pts[pts >= box], cen[cen >= box] = 0.0, 0.0
+    d, j = cKDTree(cen, boxsize=box).query(pts)
+    obj = valid[j]
+    near = d < np.asarray(radii, dtype=np.float64)[obj]
+    where = np.flatnonzero(ok)
+    owner[where[near]] = obj[near]
+    dist[where[near]] = d[near]
+    return owner, dist
+
+
 def _first_of_each(obj: np.ndarray, d2: np.ndarray, primary: np.ndarray | None = None
                    ) -> np.ndarray:
     """Index of the first row of each object once sorted by ``primary`` (then
@@ -598,6 +768,11 @@ TABLE_COLUMNS = {
     "bh_total_mass_msun": ("Msun", "sum of the black-hole mass of every black hole counted"),
     "bh_id": ("", "id of the black hole the rule picked"),
     "bh_distance_kpc": ("kpc", "physical distance of that black hole from the centre"),
+    "bh_distance_table": ("table units", "distance of that black hole from the centre, in the "
+                                         "table's own length unit (comoving kpc/h for a "
+                                         "cosmological Gadget snapshot)"),
+    "star_mass_from_ids": ("", "1 when the stellar mass is the stars of the subhalo's own ID "
+                               "list within the central aperture, 0 for the catalogue's own"),
     "centre_shift_kpc": ("kpc", "physical distance the centre moved from the catalogue's "
                                 "(stellar centre)"),
     "n_star": ("", "star particles counted"),
@@ -606,7 +781,7 @@ TABLE_COLUMNS = {
     "aperture_kpc": ("kpc", "physical aperture radius used for the object"),
     "half_mass_radius_kpc": ("kpc", "stellar half-mass radius of the object, physical"),
 }
-_INTEGER = {"index", "group", "central", "n_star", "n_gas", "n_bh"}
+_INTEGER = {"index", "group", "central", "n_star", "n_gas", "n_bh", "star_mass_from_ids"}
 
 
 def table_names(table: dict) -> list[str]:

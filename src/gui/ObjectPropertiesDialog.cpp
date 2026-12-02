@@ -435,12 +435,48 @@ QWidget *ObjectPropertiesDialog::buildDefinitions()
     grid->addWidget(label(u"Largest N objects"_s), 6, 0);
     grid->addWidget(m_mostMassive, 6, 1);
 
+    // The two definitions of the simulation group's scripts (#707): a way to set every choice above
+    // at once, on the backend, so that a run can be compared with theirs.
+    m_definition = new QComboBox(box);
+    m_definition->addItem(u"Custom: the settings above"_s, QString());
+    m_definition->addItem(u"Nearest black hole within 2 half-mass radii; M★ = catalogue SMST[4]"_s,
+                          u"nearest_bh"_s);
+    m_definition->addItem(u"Each black hole's nearest subhalo, within 2 half-mass radii; M★ = "
+                          u"catalogue SMST[4] (one row per black hole)"_s,
+                          u"nearest_subhalo"_s);
+    m_definition->addItem(u"Centrals: stars of the ID list within 36 ckpc/h; most massive black "
+                          u"hole within 1 half-mass radius"_s,
+                          u"central_aperture"_s);
+    m_definition->setToolTip(
+            u"The post-processing tool of the simulation group (each subhalo's nearest black "
+            u"hole, kept within twice its half-mass radius, with the catalogue's own stellar "
+            u"mass; or the same cut from the black holes, each taking its nearest subhalo: "
+            u"their other association) or its analysis script (groups with no low-resolution particles; the most "
+            u"massive black hole within one half-mass radius; a central's stars are those of its "
+            u"own SubFind ID list within 36 comoving kpc/h, a satellite's the catalogue's). "
+            u"Needs SubFind's subhalo files of a Gadget-3 run (sub_NNN) and the snapshot's "
+            u"black holes. Masses are in Msun with the snapshot's own h removed."_s);
+    for (int item = 1; item < m_definition->count(); ++item)
+        setItemEnabled(m_definition, item,
+                       m_facts.subhalo && !m_facts.legacyFof && m_facts.blackHoles,
+                       u"Needs a SubFind subhalo catalogue and the snapshot's black holes."_s);
+    m_minGroupMass = new QLineEdit(u"0"_s, box);
+    m_minGroupMass->setValidator(new QDoubleValidator(0.0, 1.0e20, 6, m_minGroupMass));
+    m_minGroupMass->setToolTip(u"Only the objects of groups with at least this total mass, in solar "
+                               u"masses (1e13 is accepted). 0 keeps every group. The analysis "
+                               u"script's threshold."_s);
+    grid->addWidget(label(u"Group's definition"_s), 7, 0);
+    grid->addWidget(m_definition, 7, 1, 1, 3);
+    grid->addWidget(label(u"Minimum group mass [Msun]"_s), 8, 0);
+    grid->addWidget(m_minGroupMass, 8, 1);
+
     // 30 half-mass radii is no aperture: the number follows the unit.
     QObject::connect(m_apertureUnit, &QComboBox::currentIndexChanged, this, [this]() {
         m_aperture->setValue(m_apertureUnit->currentData().toString() == u"half_mass_radius"_s
                                      ? 2.0 : 30.0);
     });
-    for (QComboBox *c : { m_membership.data(), m_apertureUnit.data(), m_centre.data() })
+    for (QComboBox *c : { m_membership.data(), m_apertureUnit.data(), m_centre.data(),
+                          m_definition.data() })
         QObject::connect(c, &QComboBox::currentIndexChanged, this,
                          [this]() { this->updateControls(); });
     grid->setColumnStretch(1, 1);
@@ -462,6 +498,17 @@ void ObjectPropertiesDialog::updateControls()
     m_bhRule->setEnabled(!own);
     m_centreSearch->setEnabled(!own && m_centre->currentData().toString() != u"catalogue"_s);
     m_minStars->setEnabled(true);
+    // A named definition sets all of the above on the backend.
+    const bool named = !m_definition->currentData().toString().isEmpty();
+    if (named) {
+        const QList<QWidget *> set{ m_aperture.data(), m_apertureUnit.data(), m_halfMassSearch.data(),
+                                    m_centre.data(), m_centreSearch.data(), m_bhRule.data() };
+        for (QWidget *w : set)
+            w->setEnabled(false);
+    }
+    m_membership->setEnabled(!named);
+    m_centralsOnly->setEnabled(named ? false : m_facts.subhalo);
+    m_minGroupMass->setEnabled(m_definition->currentData().toString() == u"central_aperture"_s);
 }
 
 op::Request ObjectPropertiesDialog::requestFromControls() const
@@ -486,6 +533,12 @@ op::Request ObjectPropertiesDialog::requestFromControls() const
     r.minStellarMassMsun = ok && std::isfinite(mass) && mass > 0.0 ? mass : 0.0;
     r.minStarParticles = m_minStars->value();
     r.mostMassive = m_mostMassive->value();
+    r.definition = m_definition->currentData().toString();
+    const double groupMass = m_minGroupMass->text().trimmed().toDouble(&ok);
+    r.minGroupMassMsun = r.definition == u"central_aperture"_s && ok && std::isfinite(groupMass)
+                    && groupMass > 0.0
+            ? groupMass
+            : 0.0;
     return r;
 }
 
@@ -497,10 +550,15 @@ std::optional<ObjectPropertiesDialog::Job> ObjectPropertiesDialog::buildJob(
     Job job;
     // A save asks for the run on show again, not for what the controls say now.
     job.request = exportFormat.isEmpty() ? this->requestFromControls() : m_asked;
-    const bool own = job.request.membership == u"catalogue"_s;
+    // A named definition (#707) takes the catalogue's own masses, the snapshot's black holes
+    // and, for the analysis script, the stars of the centrals; never the gas.
+    const bool named = !job.request.definition.isEmpty();
+    const bool own = !named && job.request.membership == u"catalogue"_s;
     // The gas is read whenever the snapshot has it: without an SFR block the backend still
     // gives the gas mass and count and says there is no rate.
-    const bool stars = !own, gas = !own, holes = !own && m_facts.blackHoles;
+    const bool stars = named ? job.request.definition == u"central_aperture"_s : !own;
+    const bool gas = !named && !own;
+    const bool holes = (named || !own) && m_facts.blackHoles;
     if (exportFormat.isEmpty()) {
         const QString why = op::refusal(job.request, m_facts, stars, gas, holes);
         if (!why.isEmpty()) {
@@ -1298,7 +1356,16 @@ QString ObjectPropertiesDialog::figureCaption() const
         head += u", z = %1"_s.arg(z, 0, 'g', 4);
     lines << head;
     const op::Request &a = m_asked;
-    if (a.membership == u"catalogue"_s) {
+    if (!a.definition.isEmpty()) {
+        lines << (a.definition == u"nearest_bh"_s
+                          ? u"the group's quick look: nearest black hole within 2 half-mass radii, "
+                            u"M★ = catalogue SMST[4]"_s
+                  : a.definition == u"nearest_subhalo"_s
+                          ? u"the group's quick look, per black hole: nearest subhalo within 2 "
+                            u"half-mass radii, M★ = catalogue SMST[4]"_s
+                          : u"the group's analysis: central M★ = stars of its ID list within 36 ckpc/h, "
+                            u"most massive black hole within 1 half-mass radius"_s);
+    } else if (a.membership == u"catalogue"_s) {
         lines << u"masses: the catalogue's own"_s;
     } else {
         QString where = a.membership == u"members"_s

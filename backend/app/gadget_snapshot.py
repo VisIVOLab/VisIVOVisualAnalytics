@@ -786,13 +786,17 @@ BLOCKS: dict[str, tuple[object, int | None, tuple[str, ...]]] = {
     "SSUB": ((1,), 1, ("subhalo_parent",)),
     "MBID": ((1,), 1, ("most_bound_id",)),
     "GRNR": ((1,), 1, ("group_number",)),
+    # The list of particle IDs of the groups, subhalos first (rows SOFF .. SOFF +
+    # SLEN of a subhalo): "type" 2 of the file. A SubFind output with an INFO
+    # block declares it; one without has only this table to say what it is.
+    "PID": ((2,), 1, ("pid",)),
 }
 #: Columns that are positions in the box: periodic in a cosmological run.
 PERIODIC_COLUMNS = frozenset({"x", "y", "z", "centre_of_mass_x", "centre_of_mass_y",
                               "centre_of_mass_z"})
 #: Blocks of integers (read as unsigned of 4 or 8 bytes).
 INT_BLOCKS = {"ID", "BHPC", "GLEN", "GOFF", "SLEN", "SOFF", "SSUB", "NSUB", "FSUB",
-              "NCON", "MBID", "GRNR"}
+              "NCON", "MBID", "GRNR", "PID"}
 #: An inferred block holds at most this many values per particle: beyond it a
 #: set of a few particles (two black holes) would "explain" almost any size.
 MAX_DIMS = 32
@@ -2436,6 +2440,11 @@ class Component:
                  "group_m_mean200": mass, "group_m_crit200": mass,
                  "gas_mass": mass, "stellar_mass": mass, "subhalo_mass": mass,
                  "contaminating_mass": mass,
+                 # MGAS / MSTR (a group) and SMST (a subhalo): six masses, one
+                 # per particle type, in the code mass (stellar_mass_4 is the
+                 # stars' mass the group's M*-M_BH relation uses).
+                 **{f"gas_mass_{k}": mass for k in range(NTYPES)},
+                 **{f"stellar_mass_{k}": mass for k in range(NTYPES)},
                  **{f"groupmasstype_{k}": mass for k in range(NTYPES)},
                  **{f"subhalomasstype_{k}": mass for k in range(NTYPES)},
                  "groupbhmass": mass, "subhalobhmass": mass,
@@ -2446,6 +2455,10 @@ class Component:
                  "rho": f"{mass} / ({length})^3", "u": f"({u['velocity']})^2",
                  "potential": f"({u['velocity']})^2",
                  "temperature": "K", "entropy": "keV cm^2",
+                 # The TEMP block some runs write (OpenGadget3 with the MUPPI
+                 # physics): the simulation's own temperature in K, which is
+                 # not derived here from U.
+                 "temperature_block": "K",
                  "sound_speed": "km/s physical",
                  "n_h": "cm^-3 physical", "overdensity": "dimensionless",
                  "ne": "dimensionless", "nh": "dimensionless",
@@ -2505,6 +2518,8 @@ class Component:
                  "m500": (mass, "Msun"), "m2500": (mass, "Msun"),
                  "gas_mass": (mass, "Msun"), "stellar_mass": (mass, "Msun"),
                  "subhalo_mass": (mass, "Msun"), "contaminating_mass": (mass, "Msun"),
+                 **{f"gas_mass_{k}": (mass, "Msun") for k in range(NTYPES)},
+                 **{f"stellar_mass_{k}": (mass, "Msun") for k in range(NTYPES)},
                  **{f"groupmasstype_{k}": (mass, "Msun") for k in range(NTYPES)},
                  **{f"subhalomasstype_{k}": (mass, "Msun") for k in range(NTYPES)},
                  # The catalogues' black-hole mass is the particles' BHMA in
@@ -2519,6 +2534,7 @@ class Component:
                  "subhalobhmdot": (mdot, "Msun/yr"),
                  "rho": (rho, "g/cm^3"), "u": (units.velocity_cm_s ** 2, "erg/g"),
                  "sound_speed": (1.0, "km/s"), "n_h": (1.0, "cm^-3"),
+                 "temperature_block": (1.0, "K"),
                  "overdensity": (1.0, "dimensionless"),
                  "ne": (1.0, "dimensionless"), "nh": (1.0, "dimensionless"),
                  "metallicity": (1.0, "dimensionless"),

@@ -146,7 +146,20 @@ from either place:
 The dialog opens on the *Phase diagram* tab and computes at once. *Density*
 chooses n_H (hydrogen number density, cm⁻³ physical) or the overdensity
 ρ / ⟨ρ_b⟩; the overdensity is greyed, with the reason, when the snapshot does
-not state Ω_b. The figure shows:
+not state Ω_b. A third choice, *ρ in code units against the stored
+temperature, particle count*, is the diagram of the simulation group's own
+post-processing tool: x the Density block as it is stored (log10, code units),
+y the run's own temperature block (`TEMP`, in K, not derived from the internal
+energy), one count per particle, 500 × 500 bins over the range of the data. It
+is greyed when the snapshot has no `TEMP` block. On a Dianoga zoom-in snapshot
+this choice puts every particle in the same one of the 250,000 bins as numpy's
+`hist2d` of the logarithms does, with the simulation group's definition (their
+script takes the logarithm of the float32 blocks in float32, which moves a few
+particles in 10⁵ to a neighbouring bin; this does not reproduce that rounding).
+The temperature derived from the internal energy and the electron abundance
+differs from the stored one (a different mean molecular weight, and star-forming
+gas more), which is why the stored block is the one to compare with their
+figures. The figure shows:
 
 - a colour bar in M☉ per bin (log10), the axes with their units, and a note
   with the h, a, X_H and Ω_b the conversions used;
@@ -408,6 +421,49 @@ from the galaxy of a cluster; the tooltip of the centre choice says so).
   stores it, else the particle mass, and the answer says which.
 - **Which objects.** Centrals only or satellites too (subhalo catalogues), the
   N most massive, a minimum stellar mass and a minimum number of stars.
+- **The simulation group's definitions.** *Group's definition* sets all of the
+  above at once, as the simulation group's scripts do (the choices above are then
+  greyed). It needs SubFind's subhalo files of a Gadget-3 run (`sub_NNN`, whose
+  `PID` block lists the particle IDs of each subhalo) and the snapshot's black
+  holes; the stellar masses come from the catalogue's `SMST` block (index 4, the
+  stars), declared in M☉ with the snapshot's own h removed. The h is the
+  header's `HubbleParam`, never a value written into a script. There are three:
+  - *Nearest black hole within 2 half-mass radii* (their post-processing tool,
+    `Association = 0`): each subhalo takes the black hole nearest to its centre
+    (any black hole of the snapshot) and keeps it when that distance is below 2 ×
+    `RHMS`; M★ = `SMST[4]`, M_BH = `BHMA`. A black hole can belong to several
+    subhalos.
+  - *Each black hole's nearest subhalo* (`Association = 1`, one row per black
+    hole): each black hole takes the subhalo nearest to it and is kept when closer
+    than 2 × that subhalo's `RHMS`. A subhalo with several black holes appears
+    several times. By visual comparison only, this is the association that
+    looks like the simulation group's reference figure (it keeps the black holes
+    far from their subhalo's centre); the other association gives the same cloud
+    without them.
+  - *Centrals* (their stand-alone analysis): only the subhalos of groups with no
+    low-resolution particles (`NCON = 0`) and a total mass above the *Minimum
+    group mass*; the black hole is the most massive (`BHMA`) within `RHMS` of the
+    subhalo's centre; a central's M★ is the sum of the stars of its own ID list
+    (`PID` from `SOFF`, `SLEN` rows) that lie within 36 comoving kpc/h of its
+    centre, a satellite's the catalogue's `SMST[4]`.
+
+  The table adds *BH distance (table units)* (comoving kpc/h, the unit of their
+  colour scale) and *M★ from ID list* (1 for a central whose M★ was summed from
+  the snapshot). Not reproduced, by agreement with the group, because they are
+  accidents of their scripts: the loop over a group's satellites that stops at
+  the first satellite without a black hole (here such a satellite is kept, so the
+  satellites after it are not left out), the zero filters applied separately to the
+  stellar and black-hole masses, which can pair a mass with another object's,
+  the group skipped when no black hole lies within 36 ckpc/h of its centre, and
+  the end of a central's ID list taken from the next subhalo's offset (a central
+  alone in its group would take in the group's unbound particles; here `SLEN` is
+  used, and the two gave the same M★ for every central checked), and the periodic
+  wrap of the distances (their scripts subtract positions directly; the two
+  agree away from the faces of the box, as for a zoom-in at its centre).
+  SubFind's centre is
+  used for both (their shrinking sphere shrinks by 1.5 per step to 100
+  particles, SubFind's potential minimum is not that); a comparison that
+  involves another centre says so.
 
 Masses are in M☉ and rates in M☉/yr, physical (h removed); the answer carries
 the cosmology. FITS and CSV copies go to the Workspace Exports with the
