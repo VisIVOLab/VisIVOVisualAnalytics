@@ -256,7 +256,11 @@ one face also takes the particles just across the opposite face. A run that
 does not say whether it is periodic is taken as periodic when it is comoving,
 which is wrong for a zoom or isolated run in comoving coordinates; the
 administrator can set `periodic=0` in `VISIVO_GADGET_UNITS`
-([Configuration](../../technical/configuration.md)).
+([Configuration](../../technical/configuration.md)). When the run does not
+say, the guess is checked against the particles: a header `BoxSize` that the
+positions outgrow (they spread over more than one and a half boxes on an axis,
+as in a zoom whose header comes from its parent run, or whose box is in another
+unit than the positions) is not taken as a period, and nothing wraps.
 
 ### Profiles and star formation of one object
 
@@ -522,8 +526,11 @@ unit, shown after the number from the start (for a comoving snapshot,
 `ckpc/h`); the tooltip gives the full unit. The image's axes are written in
 physical kpc. If no particle's kernel reaches the plane or the box (a centre
 outside the data with the periodic box off), the run ends with a message
-saying what to move and no blank image opens. *Cancel* stops the backend within
-about a second.
+saying what to move and no blank image opens. A window that spans dozens of
+periods of a box you typed (or that the run states) is refused with the number
+of periods and what to change: set the periodic box to *None*, or to the real
+length. A run that fails closes its progress window and says why in a message
+in front. *Cancel* stops the backend within about a second.
 
 The same dialog grids the particles' velocity for the velocity viewer
 (*Tools ▸ Velocity Field…*): see [Velocity fields](velocity-fields.md).

@@ -173,7 +173,9 @@ settings, box and colour bar.
   [Object maps](gadget-snapshots.md#maps-of-one-object-density-temperature-entropy)),
   rendered by the backend on this view's camera and depth, in physical units:
   one FITS per map and one PNG of the row with colour bars in their units, the
-  redshift and a scale bar. It needs the style *Projected map*.
+  redshift and a scale bar. It needs the style *Projected map*. If the backend
+  cannot make them (it lacks numba, say), a message with its own words says so;
+  a render, a still or a save that fails does the same.
 - *Movie…*: the camera turns about the view, passes through keyframes, flies to
   the picked object or stays (see [Movies of a simulation](#movies-of-a-simulation)),
   with the still's exposure so frames do not flicker. The frames are rendered on the
