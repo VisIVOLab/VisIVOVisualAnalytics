@@ -66,6 +66,13 @@ private slots:
     void theObjectRowFilterAndTheClickPickTheirRows();
     void theDensityIsPhysicalOnlyWithARadiusInKpc();
     void aResultIsLabelledOnlyByTheObjectOfItsOwnRun();
+    // Black-hole histories from the run's logs (issue #708)
+    void theBlackHoleListIsParsedWithItsMergersAndUnits();
+    void theAxesFollowWhatTheRunCanSay();
+    void theBlackHoleIndexRunsAsATaskAndTheSeriesIsAsked();
+    void aBlackHoleSeriesIsParsedAndWrittenAsCsv();
+    void theLogsFolderIsRememberedPerRun();
+    void anOlderBackendIsToldToUpdateForTheBlackHoleRoutes();
 };
 
 #endif

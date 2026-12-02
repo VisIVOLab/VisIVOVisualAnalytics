@@ -1,3 +1,4 @@
+#include "BlackHoleHistoryDialog.h"
 #include "CatalogueFormat.h"
 #include "MainWindow.h"
 
@@ -1892,6 +1893,18 @@ void MainWindow::dispatchOpenForPath(const QString &path)
         // for /v1/vbt/open is what the list shows.
         record->record = false;
         doOpenVbtPath(target);
+        return;
+    }
+    if (opener == u"bh_history"_s) {
+        // The black-hole logs of a Gadget run (#708): not a table to draw, a history to plot.
+        // The folder of the task files when the backend found one, else the file.
+        record->record = false;
+        BlackHoleHistoryDialog::Source logs;
+        logs.backendUrl = this->settings->getBackendUrl();
+        logs.backendToken = this->settings->getBackendToken();
+        logs.logs = target;
+        auto *dialog = new BlackHoleHistoryDialog(logs, {}, this);
+        dialog->show();
         return;
     }
     if (opener == u"velocity"_s) {

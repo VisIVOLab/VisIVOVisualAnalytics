@@ -70,6 +70,20 @@ void TestCatalogueToolGate::subfindToolsAreOfferedInSubfindWindowsOnly()
     QVERIFY(decide(Tool::Filters, plain).visible);
 }
 
+void TestCatalogueToolGate::theBlackHoleHistoryIsOfferedOnBlackHoleTablesOnly()
+{
+    Inputs gas;
+    gas.pointTable = true;
+    gas.datasetOpen = true;
+    QVERIFY(!decide(Tool::BlackHoleHistory, gas).visible);
+    Inputs holes = gas;
+    holes.blackHoleTable = true;
+    QVERIFY(decide(Tool::BlackHoleHistory, holes).visible);
+    // Clickable without a pick: the window lists the black holes of the logs.
+    QVERIFY(decide(Tool::BlackHoleHistory, holes).enabled);
+    QCOMPARE(groupOf(Tool::BlackHoleHistory), QStringLiteral("Black holes"));
+}
+
 void TestCatalogueToolGate::quantityToolsNeedATableOnTheBackend()
 {
     Inputs in;

@@ -1523,3 +1523,84 @@ class Sofia2SuggestResponse(BaseModel):
     sofia_defaults: dict[str, str] = {}  # SoFiA-2 2.7's default of every key a run accepts ("" when none)
     measurements: dict[str, Any] = {}
     warnings: list[Sofia2SuggestWarning] = []
+
+
+class BhRunRequest(BaseModel):
+    """The logs of a run and what turns their code units into physical ones
+    (issue #708): a ``blackhole_details`` folder (or one of its files) on the
+    backend's machine, and a snapshot of the same run (its header and units
+    give h, Omega_0 and Omega_Lambda) or the cosmology typed. With neither,
+    masses stay in Msun/h and there is no cosmic time."""
+    #: The folder of task files (or one file); empty: the ``blackhole_details``
+    #: folder found beside ``snapshot``.
+    source: str = ""
+    #: A snapshot of the run (a file, its base name or its folder).
+    snapshot: str = ""
+    omega0: float | None = Field(default=None, gt=0)
+    omega_lambda: float | None = Field(default=None, ge=0)
+    hubble: float | None = Field(default=None, gt=0)
+    #: Whether the logs' time is a scale factor; None: from the snapshot, else
+    #: from the logs (no time above 1).
+    comoving: bool | None = None
+    #: A black hole stopped before the logs end is called absorbed by another
+    #: that jumped in mass by what it weighed, within ``mass_tolerance``
+    #: (relative) and ``max_separation`` (code length units).
+    max_separation: float = Field(default=50.0, gt=0)
+    mass_tolerance: float = Field(default=0.2, gt=0, le=1)
+
+
+class BhListRequest(BhRunRequest):
+    sort: Literal["final_mass", "max_mass", "id", "entries", "first_time", "last_time"] = "final_mass"
+    descending: bool = True
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=500, ge=1, le=100000)
+    min_entries: int = Field(default=1, ge=1)
+    #: Processes that read the logs (tasks only); None: the CPUs available.
+    workers: int | None = Field(default=None, ge=1, le=256)
+
+
+class BhSeriesRequest(BhRunRequest):
+    ids: list[int] = Field(min_length=1, max_length=64)
+    #: Columns of the series: time, redshift, time_gyr, mass, eddington and
+    #: the raw columns of the reference code (x ... mnow); see the API page.
+    columns: list[str] = ["time", "redshift", "time_gyr", "mass", "mdot", "mdot_edd",
+                          "eddington", "eps_tot"]
+    #: A longer history is binned to this many points (last mass, mean rate).
+    max_points: int = Field(default=20000, ge=10, le=500000)
+
+
+class BhListResponse(BaseModel):
+    valid: bool
+    error: str = ""
+    #: The logs these answers are from (the folder found beside a snapshot).
+    source: str = ""
+    #: The logs are not indexed yet: run /v1/tasks/bh_history first.
+    needs_index: bool = False
+    black_holes: int = 0
+    matching: int = 0
+    offset: int = 0
+    rows: list[dict[str, Any]] = []
+    mergers: list[dict[str, Any]] = []
+    time_range: list[float] | None = None
+    totals: dict[str, Any] = {}
+    stale: bool = False
+    units: dict[str, Any] = {}
+
+
+class BhSeriesResponse(BaseModel):
+    valid: bool
+    error: str = ""
+    source: str = ""
+    needs_index: bool = False
+    series: list[dict[str, Any]] = []
+    missing: list[int] = []
+    columns: list[str] = []
+    stale: bool = False
+    units: dict[str, Any] = {}
+
+
+class BhDiscardResponse(BaseModel):
+    valid: bool
+    error: str = ""
+    #: Whether an index of these logs existed (and is deleted now).
+    discarded: bool = False

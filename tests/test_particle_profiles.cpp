@@ -5,6 +5,7 @@
 
 #include "app/BackendClient.h"
 #include "app/BackendTaskFollow.h"
+#include "app/BlackHoleHistory.h"
 #include "app/ObjectProperties.h"
 #include "app/ParticleProfiles.h"
 #include "app/ParticleSmooth.h"
@@ -2206,4 +2207,252 @@ void TestParticleProfiles::aResultIsLabelledOnlyByTheObjectOfItsOwnRun()
     point.targetRow = 3;
     QVERIFY(!profiles::ObjectIdentity::of(point).is(a));
     QVERIFY(!profiles::ObjectIdentity().is(a));
+}
+
+
+// ── Black-hole histories (issue #708) ────────────────────────────────────────
+
+namespace {
+
+namespace bhh = visivo::bhhistory;
+
+QJsonObject blackHoleUnits(bool cosmic = true)
+{
+    return QJsonObject{ { u"comoving"_s, true }, { u"mass_unit"_s, u"Msun"_s },
+                        { u"length_unit"_s, u"kpc comoving"_s }, { u"cosmic_time"_s, cosmic },
+                        { u"notes"_s, QJsonArray{ u"a note"_s } } };
+}
+
+QJsonObject blackHoleListAnswer()
+{
+    const QJsonObject big{
+        { u"id"_s, 2270438271.0 }, { u"entries"_s, 1024 }, { u"first_time"_s, 0.132 },
+        { u"last_time"_s, 0.1696 }, { u"first_redshift"_s, 6.57 }, { u"last_redshift"_s, 4.89 },
+        { u"first_time_gyr"_s, QJsonValue() }, { u"last_time_gyr"_s, 1.2 },
+        { u"initial_mass"_s, 7.05e6 }, { u"final_mass"_s, 7.5e8 }, { u"max_mass"_s, 7.5e8 },
+        { u"seed"_s, QJsonObject{ { u"time"_s, 0.13 }, { u"distance"_s, 0.7 } } },
+        { u"absorbed_by"_s, QJsonValue() }, { u"absorbed_count"_s, 1 } };
+    const QJsonObject eaten{
+        { u"id"_s, 1185665662.0 }, { u"entries"_s, 44 }, { u"first_time"_s, 0.13 },
+        { u"last_time"_s, 0.15 }, { u"final_mass"_s, 3.3e5 }, { u"max_mass"_s, 3.3e5 },
+        { u"seed"_s, QJsonValue() },
+        { u"absorbed_by"_s, QJsonObject{ { u"id"_s, 2270438271.0 }, { u"time"_s, 0.15 },
+                                         { u"source"_s, u"inferred from a mass jump"_s } } },
+        { u"absorbed_count"_s, 0 } };
+    const QJsonObject merger{
+        { u"time"_s, 0.15 }, { u"redshift"_s, 5.66 }, { u"time_gyr"_s, QJsonValue() },
+        { u"absorbed_id"_s, 1185665662.0 }, { u"absorber_id"_s, 2270438271.0 },
+        { u"absorbed_mass"_s, 3.3e5 }, { u"mass_jump"_s, 3.2e5 }, { u"separation"_s, 1.5 },
+        { u"source"_s, u"inferred from a mass jump"_s } };
+    return QJsonObject{
+        { u"valid"_s, true }, { u"error"_s, u""_s }, { u"source"_s, u"/run/blackhole_details"_s },
+        { u"black_holes"_s, 2 }, { u"rows"_s, QJsonArray{ big, eaten } },
+        { u"mergers"_s, QJsonArray{ merger } }, { u"time_range"_s, QJsonArray{ 0.13, 0.1696 } },
+        { u"totals"_s, QJsonObject{ { u"files"_s, 3 }, { u"growth_rows"_s, 16713 },
+                                    { u"growth_lines_unparsed"_s, 2 },
+                                    { u"swallow_refused"_s, 233 } } },
+        { u"stale"_s, true }, { u"units"_s, blackHoleUnits() } };
+}
+
+QJsonObject blackHoleSeriesAnswer()
+{
+    const QJsonObject columns{
+        { u"time"_s, QJsonArray{ 0.1, 0.2, 0.3 } }, { u"redshift"_s, QJsonArray{ 9.0, 4.0, 2.33 } },
+        { u"time_gyr"_s, QJsonValue() },
+        { u"mass"_s, QJsonArray{ 1e5, 2e5, 3e5 } }, { u"mdot"_s, QJsonArray{ 0.1, QJsonValue(), 0.3 } },
+        { u"mdot_edd"_s, QJsonArray{ 1.0, 1.0, 1.0 } }, { u"eddington"_s, QJsonArray{ 0.1, 0.2, 0.3 } },
+        { u"eps_tot"_s, QJsonArray{ 0.1, 0.1, 0.1 } } };
+    const QJsonObject merger{ { u"time"_s, 0.2 }, { u"redshift"_s, 4.0 }, { u"time_gyr"_s, QJsonValue() },
+                              { u"absorbed_id"_s, 7 }, { u"absorber_id"_s, 5 },
+                              { u"absorbed_mass"_s, 1e5 }, { u"source"_s, u"swallow line"_s } };
+    return QJsonObject{
+        { u"valid"_s, true }, { u"source"_s, u"/run/blackhole_details"_s },
+        { u"units"_s, blackHoleUnits(false) }, { u"missing"_s, QJsonArray{ 99 } },
+        { u"series"_s, QJsonArray{ QJsonObject{ { u"id"_s, 5 }, { u"entries"_s, 12000 }, { u"points"_s, 3 },
+                                                 { u"rows_per_point"_s, 4000 },
+                                                 { u"repeated_rows_dropped"_s, 0 },
+                                                 { u"columns"_s, columns },
+                                                 { u"mergers"_s, QJsonArray{ merger } } } } } };
+}
+
+}   // namespace
+
+void TestParticleProfiles::theBlackHoleListIsParsedWithItsMergersAndUnits()
+{
+    const bhh::Listing l = bhh::parseListing(blackHoleListAnswer());
+    QVERIFY(l.valid);
+    QCOMPARE(l.source, u"/run/blackhole_details"_s);
+    QCOMPARE(l.rows.size(), 2);
+    // A 10-digit ID survives the JSON number.
+    QCOMPARE(l.rows[0].id, qint64(2270438271));
+    QCOMPARE(l.rows[0].entries, qint64(1024));
+    QVERIFY(l.rows[0].seeded);
+    QVERIFY(std::isnan(l.rows[0].firstGyr));
+    QCOMPARE(l.rows[0].lastGyr, 1.2);
+    QCOMPARE(l.rows[1].absorbedBy, qint64(2270438271));
+    QVERIFY(!l.rows[1].seeded);
+    QCOMPARE(l.find(1185665662)->entries, qint64(44));
+    QVERIFY(l.find(5) == nullptr);
+    QCOMPARE(l.mergers.size(), 1);
+    QVERIFY(l.mergers[0].inferred());
+    QVERIFY(std::isnan(l.mergers[0].timeGyr));
+    QCOMPARE(l.mergers[0].absorbedId, qint64(1185665662));
+    QCOMPARE(l.growthRows, qint64(16713));
+    QCOMPARE(l.unparsedLines, qint64(2));
+    QCOMPARE(l.refusedSwallows, qint64(233));
+    QVERIFY(l.stale);
+    QCOMPARE(l.units.massUnit, u"Msun"_s);
+    QCOMPARE(l.units.notes, QStringList{ u"a note"_s });
+    // A refusal is one: the dialog says why and, for a missing folder, asks.
+    const bhh::Listing refused = bhh::parseListing(QJsonObject{
+            { u"valid"_s, false }, { u"needs_index"_s, true }, { u"error"_s, u"not indexed"_s } });
+    QVERIFY(!refused.valid && refused.needsIndex);
+    QCOMPARE(refused.error, u"not indexed"_s);
+}
+
+void TestParticleProfiles::theAxesFollowWhatTheRunCanSay()
+{
+    bhh::Units cosmological;
+    cosmological.comoving = true;
+    cosmological.cosmicTime = true;
+    QCOMPARE(bhh::availableXAxes(cosmological),
+             (QVector<bhh::XAxis>{ bhh::XAxis::Redshift, bhh::XAxis::CosmicTime,
+                                   bhh::XAxis::ScaleFactor }));
+    // No cosmology (no snapshot of the run): the redshift and the scale factor only.
+    bhh::Units bare;
+    bare.comoving = true;
+    QCOMPARE(bhh::availableXAxes(bare),
+             (QVector<bhh::XAxis>{ bhh::XAxis::Redshift, bhh::XAxis::ScaleFactor }));
+    // A run that is not comoving has no redshift: its time, in Gyr when the units say so.
+    bhh::Units isolated;
+    isolated.comoving = false;
+    QCOMPARE(bhh::availableXAxes(isolated), (QVector<bhh::XAxis>{ bhh::XAxis::ScaleFactor }));
+    QCOMPARE(bhh::xLabel(bhh::XAxis::ScaleFactor, isolated), u"Time (code units)"_s);
+    isolated.cosmicTime = true;
+    QCOMPARE(bhh::availableXAxes(isolated), (QVector<bhh::XAxis>{ bhh::XAxis::CosmicTime }));
+    QCOMPARE(bhh::xColumn(bhh::XAxis::Redshift), u"redshift"_s);
+    QCOMPARE(bhh::yColumn(bhh::Quantity::Eddington), u"eddington"_s);
+    bhh::Units units;
+    units.massUnit = u"Msun/h"_s;
+    QCOMPARE(bhh::yLabel(bhh::Quantity::Mass, units), u"Black-hole mass (Msun/h)"_s);
+    QVERIFY(bhh::plottableOnLog(1e-9));
+    QVERIFY(!bhh::plottableOnLog(0.0) && !bhh::plottableOnLog(-1.0) && !bhh::plottableOnLog(kNaNForTests()));
+}
+
+void TestParticleProfiles::theBlackHoleIndexRunsAsATaskAndTheSeriesIsAsked()
+{
+    int polls = 0;
+    MockBackend backend([&polls](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/tasks/bh_history")
+            return { 200, kCreated };
+        if (r.method == "GET" && r.path == "/v1/tasks/t1")
+            return { 200, ++polls < 2 ? taskStatus(u"running"_s, 0.4)
+                                      : taskStatus(u"completed"_s, 1.0, blackHoleListAnswer()) };
+        if (r.method == "POST" && r.path == "/v1/simulations/bh_history/series")
+            return { 200, blackHoleSeriesAnswer() };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    bhh::Request req;
+    req.snapshot = u"/run/snapdir_147/snap_147.0"_s;
+    req.maxSeparation = 30.0;
+    visivo::BackendTaskControl control;
+    const QString url = backend.url();
+    const bhh::Listing listing = follow<bhh::Listing>([url, req, &control]() {
+        return BackendClient(url).blackHoleIndexFollowingTask(req, &control);
+    });
+    QVERIFY2(listing.valid, qPrintable(listing.error));
+    QCOMPARE(listing.rows.size(), 2);
+    const QJsonObject body = backend.bodyOf("/v1/tasks/bh_history");
+    // The folder is left empty: the backend finds the one beside the snapshot.
+    QCOMPARE(body.value(u"source"_s).toString(), QString());
+    QCOMPARE(body.value(u"snapshot"_s).toString(), u"/run/snapdir_147/snap_147.0"_s);
+    QCOMPARE(body.value(u"max_separation"_s).toDouble(), 30.0);
+    QCOMPARE(body.value(u"limit"_s).toInt(), 100000);
+    QCOMPARE(body.value(u"sort"_s).toString(), u"final_mass"_s);
+
+    bhh::Request later = req;
+    later.source = listing.source;
+    const QString lateUrl = backend.url();
+    const bhh::SeriesResult series = follow<bhh::SeriesResult>([lateUrl, later]() {
+        return BackendClient(lateUrl).blackHoleSeries(later, { 5, 99 });
+    });
+    QVERIFY2(series.valid, qPrintable(series.error));
+    QCOMPARE(series.series.size(), 1);
+    QCOMPARE(series.missing, QVector<qint64>{ 99 });
+    const QJsonObject asked = backend.bodyOf("/v1/simulations/bh_history/series");
+    QCOMPARE(asked.value(u"source"_s).toString(), u"/run/blackhole_details"_s);
+    QCOMPARE(asked.value(u"ids"_s).toArray().size(), 2);
+    QVERIFY(asked.value(u"columns"_s).toArray().contains(u"eddington"_s));
+    QCOMPARE(asked.value(u"max_points"_s).toInt(), 4000);
+    QCOMPARE(backend.count("DELETE", "/v1/tasks/t1"), 0);
+}
+
+void TestParticleProfiles::aBlackHoleSeriesIsParsedAndWrittenAsCsv()
+{
+    const bhh::SeriesResult r = bhh::parseSeries(blackHoleSeriesAnswer());
+    QVERIFY(r.valid);
+    QCOMPARE(r.series.size(), 1);
+    const bhh::Series &s = r.series[0];
+    QCOMPARE(s.id, qint64(5));
+    QCOMPARE(s.points, 3);
+    QCOMPARE(s.rowsPerPoint, 4000);
+    QCOMPARE(s.column(u"mass"_s), (QVector<double>{ 1e5, 2e5, 3e5 }));
+    // A hole in the data is NaN, and a column the run cannot give (no cosmic time) is empty.
+    QVERIFY(std::isnan(s.column(u"mdot"_s)[1]));
+    QVERIFY(s.column(u"time_gyr"_s).isEmpty());
+    QVERIFY(s.column(u"nope"_s).isEmpty());
+    QCOMPARE(s.mergers.size(), 1);
+    QVERIFY(!s.mergers[0].inferred());
+    QCOMPARE(bhh::mergerX(s.mergers[0], bhh::XAxis::Redshift), 4.0);
+    QVERIFY(std::isnan(bhh::mergerX(s.mergers[0], bhh::XAxis::CosmicTime)));
+    QCOMPARE(bhh::mergerX(s.mergers[0], bhh::XAxis::ScaleFactor), 0.2);
+
+    const QStringList lines = bhh::toCsv(r).split(u'\n', Qt::SkipEmptyParts);
+    // Comments first: the units, the binning and the mergers, said as what they are.
+    QVERIFY(lines[0].startsWith(u"# Black-hole histories"_s));
+    QVERIFY(lines[0].contains(u"mass in Msun"_s));
+    QVERIFY(lines[1].contains(u"binned 4000 to a point"_s));
+    QVERIFY(lines[2].contains(u"merger (swallow line): 7 absorbed by 5"_s));
+    QCOMPARE(lines[3], u"id,time,redshift,time_gyr,mass,mdot,mdot_edd,eddington,eps_tot"_s);
+    QCOMPARE(lines[4], u"5,0.1,9,,100000,0.1,1,0.1,0.1"_s);
+    QCOMPARE(lines[5], u"5,0.2,4,,200000,,1,0.2,0.1"_s);   // no value: an empty field
+    QCOMPARE(lines.size(), 7);
+    // A refusal parses to a refusal.
+    QVERIFY(!bhh::parseSeries(QJsonObject{ { u"valid"_s, false }, { u"error"_s, u"x"_s } }).valid);
+}
+
+void TestParticleProfiles::theLogsFolderIsRememberedPerRun()
+{
+    // The same run from any of its snapshots and from any particle type of one.
+    const QString a = bhh::logsSettingsKey(u"/sim/run/snapdir_147/snap_147.0"_s);
+    QCOMPARE(a, bhh::logsSettingsKey(u"/sim/run/snapdir_147/snap_147.1::gadget-type=5"_s));
+    QVERIFY(a != bhh::logsSettingsKey(u"/sim/other/snapdir_147/snap_147.0"_s));
+    QVERIFY(a.startsWith(u"blackHoleLogs/"_s));
+    QVERIFY(!a.contains(u"/sim"_s));   // the key is no path: QSettings would nest it
+    // The folder of a log file: all the task files of its run are read.
+    QCOMPARE(bhh::folderOf(u"/sim/run/blackhole_details/blackhole_details_17"_s),
+             u"/sim/run/blackhole_details"_s);
+}
+
+void TestParticleProfiles::anOlderBackendIsToldToUpdateForTheBlackHoleRoutes()
+{
+    MockBackend backend([](const Request &) -> Reply {
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    bhh::Request req;
+    req.source = u"/run/blackhole_details"_s;
+    visivo::BackendTaskControl control;
+    const QString url = backend.url();
+    const bhh::Listing listing = follow<bhh::Listing>([url, req, &control]() {
+        return BackendClient(url).blackHoleIndexFollowingTask(req, &control);
+    });
+    QVERIFY(!listing.valid);
+    QVERIFY2(listing.error.contains(u"update"_s), qPrintable(listing.error));
+    const QString lateUrl = backend.url();
+    const bhh::SeriesResult series = follow<bhh::SeriesResult>([lateUrl, req]() {
+        return BackendClient(lateUrl).blackHoleSeries(req, { 1 });
+    });
+    QVERIFY(!series.valid);
+    QVERIFY2(series.error.contains(u"update"_s), qPrintable(series.error));
 }

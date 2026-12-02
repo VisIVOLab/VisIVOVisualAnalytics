@@ -50,6 +50,8 @@ enum class Tool {
     ObjectProfiles,
     ObjectStarFormation,
     ObjectProperties,
+    // Black holes
+    BlackHoleHistory,
     // Views
     OpenInVrHeadset,
 };
@@ -82,6 +84,7 @@ inline constexpr std::array<Entry, kToolCount> kTable{ {
         { Tool::ObjectProfiles, u"SubFind objects" },
         { Tool::ObjectStarFormation, u"SubFind objects" },
         { Tool::ObjectProperties, u"SubFind objects" },
+        { Tool::BlackHoleHistory, u"Black holes" },
         { Tool::OpenInVrHeadset, u"Views" },
 } };
 
@@ -117,6 +120,8 @@ struct Inputs
     /// The table can be read as particles AND something is there to open it again
     /// (File > Open's windows), not a timeline step's or a SKAVA result's.
     bool particleChoiceReady{ false };
+    /// The rows are the black-hole particles of a snapshot (Gadget type 5) and carry their IDs.
+    bool blackHoleTable{ false };
 };
 
 struct Decision
@@ -163,6 +168,11 @@ inline Decision decide(Tool tool, const Inputs &in)
         // Listed in SubFind windows only: no state would ever make them apply
         // to a plain catalogue.
         d.visible = in.subfind;
+        break;
+    case Tool::BlackHoleHistory:
+        // Listed on black-hole tables only; clickable without a pick (the window lists the
+        // black holes of the logs), and the reason it cannot run is said in a message.
+        d.visible = in.blackHoleTable;
         break;
     case Tool::Filters:
     case Tool::CosmologyCalculator:

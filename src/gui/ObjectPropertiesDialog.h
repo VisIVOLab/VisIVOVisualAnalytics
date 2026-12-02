@@ -47,6 +47,8 @@ class QTimer;
 /// catalogue window, and the window's selection selects them. One run at a time, as
 /// a backend task with progress and Cancel; only the table travels from a Remote
 /// backend.
+class BlackHoleHistoryDialog;
+
 class ObjectPropertiesDialog : public QDialog
 {
     Q_OBJECT
@@ -121,6 +123,9 @@ private:
     void closeOpened();
     void closeIfLastUser(const std::optional<visivo::DatasetLease::Ref> &letGo);
     void setBusy(bool busy);
+    /// The history, from the run's black-hole logs, of the black hole the selected object's rule
+    /// picked (its bh_id column; issue #708).
+    void openBlackHoleHistory();
 
     void fillTable();
     /// @p keepRange: the same pair of columns is drawn again (a selection or a relation
@@ -182,6 +187,8 @@ private:
     QPointer<QProgressBar> m_progress;
     QPointer<QLabel> m_summary;
     QPointer<QPushButton> m_savePng, m_savePdf, m_saveCsv, m_saveFits;
+    QPointer<QPushButton> m_bhHistory;
+    QPointer<BlackHoleHistoryDialog> m_bhWindow;
 
     QPointer<QTabWidget> m_tabs;
     QPointer<QComboBox> m_xColumn, m_yColumn;

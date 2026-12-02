@@ -183,6 +183,14 @@ void vtkWindowCatalogue3D::setupToolsMenu()
          u"here."_s,
          [this]() { this->openObjectProperties(); });
 
+    // ── Black holes ─────────────────────────────────────────────────────────
+    // The history of the black hole picked here, from the run's detail logs (#708).
+    make(Tool::BlackHoleHistory, u"Black-Hole History…"_s,
+         u"Mass, accretion rate and Eddington ratio of the selected black hole (by its ID) over "
+         u"the run, with its mergers, from the black-hole logs the run writes. The logs stay on "
+         u"the backend's machine."_s,
+         [this]() { this->openBlackHoleHistory(); });
+
     // ── Views ───────────────────────────────────────────────────────────────
     // The same table in a Quest headset, in this backend session (issue #190).
     make(Tool::OpenInVrHeadset, u"Open in VR Headset…"_s,
@@ -235,6 +243,7 @@ CatalogueToolGate::Inputs vtkWindowCatalogue3D::toolGateInputs() const
     in.datasetOpen = !this->remoteDatasetId.isEmpty();
     in.cartesian = this->m_cartesian;
     in.subfind = this->m_componentMetadata.value(u"catalogue_kind"_s).toString() == u"subfind"_s;
+    in.blackHoleTable = this->isBlackHoleTable();
     in.unplacedCount = this->m_unplacedCount;
     in.compareQuantitiesReady = this->quantityPreset().available();
     in.objectMapsReady =

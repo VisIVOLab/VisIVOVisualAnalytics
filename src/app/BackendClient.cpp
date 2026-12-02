@@ -3460,6 +3460,37 @@ visivo::objprops::Result BackendClient::objectPropertiesFollowingTask(
             [](const QJsonObject &o) { return visivo::objprops::parse(o); });
 }
 
+visivo::bhhistory::Listing BackendClient::blackHoleIndexFollowingTask(
+        const visivo::bhhistory::Request &req, visivo::BackendTaskControl *control) const
+{
+    const BackendTaskCreateResult created = createCatalogueTask(
+            QStringLiteral("/v1/tasks/bh_history"), visivo::bhhistory::indexBody(req));
+    return followCatalogueTask<visivo::bhhistory::Listing>(
+            *this, created, QStringLiteral("bh_history"), control,
+            [](const QJsonObject &o) { return visivo::bhhistory::parseListing(o); });
+}
+
+visivo::bhhistory::SeriesResult BackendClient::blackHoleSeries(
+        const visivo::bhhistory::Request &req, const QVector<qint64> &ids) const
+{
+    QString transportError;
+    int status = 0;
+    const QByteArray payload = performPost(
+            QUrl(m_baseUrl + QStringLiteral("/v1/simulations/bh_history/series")),
+            QJsonDocument(visivo::bhhistory::seriesBody(req, ids)), transportError, nullptr,
+            &status);
+    const QJsonObject object = QJsonDocument::fromJson(payload).object();
+    if (!transportError.isEmpty() || object.isEmpty()) {
+        visivo::bhhistory::SeriesResult failed;
+        failed.error = status == 404 || status == 405
+                ? QStringLiteral("This backend has no black-hole history route; update it.")
+                : !transportError.isEmpty() ? transportError
+                                            : QStringLiteral("The backend sent no history.");
+        return failed;
+    }
+    return visivo::bhhistory::parseSeries(object);
+}
+
 visivo::massfn::Population BackendClient::boxPopulationFollowingTask(
         const QString &datasetId, const QString &blackHoleDatasetId,
         visivo::BackendTaskControl *control) const

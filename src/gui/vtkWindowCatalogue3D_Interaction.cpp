@@ -7,6 +7,7 @@
 #include "RemoteRenderWidget.h"
 #include "RaytraceViewport.h"
 #include "ParticleLightReport.h"
+#include "BlackHoleHistoryDialog.h"
 #include "ObjectPropertiesDialog.h"
 #include "SimulationDiagnosticsDialog.h"
 #include "SnapshotMovie.h"
@@ -1265,6 +1266,56 @@ void vtkWindowCatalogue3D::openObjectDialog(bool starFormation)
     dialog->raise();
     dialog->activateWindow();
     dialog->showObject(starFormation);
+}
+
+bool vtkWindowCatalogue3D::isBlackHoleTable() const
+{
+    // Gadget type 5 of a snapshot: the table the black-hole logs belong to.
+    return this->m_pointTable && this->m_componentMetadata.value(u"type"_s).toInt(-1) == 5
+            && (this->schema.indexOf(u"id"_s) >= 0 || this->schema.indexOf(u"ID"_s) >= 0);
+}
+
+void vtkWindowCatalogue3D::openBlackHoleHistory()
+{
+    const QString title = u"Black-Hole History"_s;
+    if (!this->isBlackHoleTable()) {
+        QMessageBox::information(this, title,
+                                 u"This is for the black-hole particles of a Gadget snapshot "
+                                 u"(particle type 5): open that table."_s);
+        return;
+    }
+    // The black hole picked here, by the ID column of its row.
+    QVector<qint64> ids;
+    const int row = this->selectedIndex;
+    if (row >= 0 && row < static_cast<int>(this->entries.size())) {
+        int column = this->schema.indexOf(u"id"_s);
+        if (column < 0)
+            column = this->schema.indexOf(u"ID"_s);
+        const QVariantList &fields = this->entries[static_cast<std::size_t>(row)].fields;
+        bool ok = false;
+        const qint64 id = column >= 0 && column < fields.size() ? fields.at(column).toLongLong(&ok) : 0;
+        if (ok)
+            ids << id;
+    }
+    if (this->m_blackHoleHistory) {
+        // The same run: the black hole picked now is drawn with the others.
+        if (!ids.isEmpty())
+            this->m_blackHoleHistory->showBlackHole(ids.first());
+        this->m_blackHoleHistory->show();
+        this->m_blackHoleHistory->raise();
+        this->m_blackHoleHistory->activateWindow();
+        return;
+    }
+    BlackHoleHistoryDialog::Source source;
+    source.backendUrl = this->backendUrl;
+    source.backendToken = this->backendToken;
+    source.sessionId = this->remoteSessionId;
+    source.snapshot = visivo::datasetFilePath(this->filepath);
+    auto *dialog = new BlackHoleHistoryDialog(source, ids, this);
+    this->m_blackHoleHistory = dialog;
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
 }
 
 void vtkWindowCatalogue3D::openObjectProperties()
