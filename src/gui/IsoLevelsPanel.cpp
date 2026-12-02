@@ -117,6 +117,10 @@ IsoLevelsPanel::IsoLevelsPanel(const Setup &setup, QWidget *parent)
     m_table->horizontalHeader()->setMinimumSectionSize(40);
     m_table->horizontalHeader()->setDefaultSectionSize(40);
     m_table->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+    // The theme pads a cell 8 px each side; here that is 16 px of the 244 the table
+    // has, taken from the Opacity column's spin box, whose arrows were cut at the
+    // right edge. Four each side still keeps the figures off the borders.
+    m_table->setStyleSheet(QStringLiteral("QTableView::item { padding: 6px 4px; }"));
     addWidget(m_table);
 
     QPushButton *apply = addButton(tr("Apply"), /*primary=*/true);

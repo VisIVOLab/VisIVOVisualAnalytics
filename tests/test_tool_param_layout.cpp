@@ -17,6 +17,9 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QHeaderView>
+#include <QTableWidget>
 #include <QtTest/QtTest>
 
 #include <functional>
@@ -131,6 +134,24 @@ private slots:
             return block;
         };
         QVERIFY(!clippedAt(make, InspectorFit::kBlockWidth).isEmpty());
+    }
+
+    void theCheckSeesACellWidgetWiderThanItsCell()
+    {
+        // The table clips a cell's widget to its viewport: the Opacity spin box
+        // with a minimum width of its own lost its arrows there while the block
+        // as a whole looked fine.
+        const auto make = []() -> QWidget * {
+            auto *block = new ToolParamBlock;
+            auto *table = new QTableWidget(1, 1);
+            table->horizontalHeader()->setStretchLastSection(true);
+            auto *spin = new QDoubleSpinBox;
+            spin->setMinimumWidth(400);
+            table->setCellWidget(0, 0, spin);
+            block->addWidget(table);
+            return block;
+        };
+        QVERIFY(clippedAt(make, InspectorFit::kBlockWidth).contains(QStringLiteral("cell widget")));
     }
 };
 
