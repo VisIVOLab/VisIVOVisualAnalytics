@@ -19,6 +19,8 @@
 #include <QEvent>
 #include <QResizeEvent>
 #include <QSpinBox>
+#include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -191,7 +193,11 @@ LineFitSettings::LineFitSettings(QWidget *parent) : QWidget(parent)
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_table->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // A value ± error is shown whole: it wraps at the spaces round the ± onto a
+    // second line, and the row grows to hold it; the view never replaces the end
+    // of a cell by "..." (it did, "1.5052e+06 ± ...", whenever a row was a line short).
     m_table->setWordWrap(true);
+    m_table->setTextElideMode(Qt::ElideNone);
     // The theme pads a cell 8 px each side: 32 of the 256 px this table has.
     m_table->setStyleSheet(u"QTableView::item { padding: 3px 4px; }"_s);
     m_table->setVisible(false);
@@ -448,8 +454,7 @@ void LineFitSettings::fitTableHeight()
     const int viewportWidth = m_table->viewport()->width();
     const int firstWidth = m_table->columnWidth(0);
     m_fittedFor = QSize(viewportWidth, firstWidth);
-    constexpr int kPadX = 8;   // the item padding set above: 4 px each side
-    constexpr int kPadY = 6;   // and 3 px above and below
+    constexpr int kPadY = 6;   // the item padding set above: 3 px above and below
     int height = 2 * m_table->frameWidth();
     for (int row = 0; row < m_table->rowCount(); ++row) {
         int rowHeight = m_table->fontMetrics().height() + kPadY;
@@ -460,11 +465,15 @@ void LineFitSettings::fitTableHeight()
             const int room = m_table->columnSpan(row, col) > 1
                     ? viewportWidth
                     : (col == 0 ? firstWidth : viewportWidth - firstWidth);
-            const QFontMetrics fm(item->font());
-            rowHeight = std::max(rowHeight,
-                                 kPadY + fm.boundingRect(QRect(0, 0, std::max(1, room - kPadX), 100000),
-                                                         Qt::TextWordWrap, item->text())
-                                                 .height());
+            // The delegate's own size hint at that width: it knows the style's
+            // padding and text margins, which a hand-made measure of the text
+            // missed by a few pixels, one line short on the unlucky widths.
+            const QModelIndex index = m_table->model()->index(row, col);
+            QStyleOptionViewItem opt;
+            opt.initFrom(m_table);
+            opt.rect = QRect(0, 0, std::max(1, room), 100000);
+            rowHeight = std::max(
+                    rowHeight, m_table->itemDelegateForIndex(index)->sizeHint(opt, index).height());
         }
         m_table->setRowHeight(row, rowHeight);
         height += rowHeight;

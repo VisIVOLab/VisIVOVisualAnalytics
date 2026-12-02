@@ -27,6 +27,7 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
+#include <QFontDatabase>
 #include <QFontMetrics>
 #include <QHeaderView>
 #include <QLabel>
@@ -36,6 +37,8 @@
 #include <QSpinBox>
 #include <QStyle>
 #include <QStyleOptionComboBox>
+#include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <QtTest/QtTest>
@@ -168,33 +171,31 @@ QStringList clipped(QWidget *block)
             if (sum > table->viewport()->width())
                 add(w, QStringLiteral("columns %1 px, viewport %2 px")
                                .arg(sum).arg(table->viewport()->width()));
-            // A cell's text wraps to its column: the row must be as tall as the wrapped
-            // text. A row sized before the column had its final width kept one line,
-            // and "1.5553e+06 ± 1e+04" read "1.5553e+06 ± ..." (the last visible line
-            // is elided when the text does not fit its row).
+            // The table's own measure of a cell: the delegate's size hint at the width
+            // the cell really has. A row shorter than that elides the last visible
+            // line ("1.5052e+06 ± ...") or cuts it. Elision must be off besides, so a
+            // value is never replaced by dots, whatever the style's margins are.
+            if (table->textElideMode() != Qt::ElideNone)
+                add(w, QStringLiteral("cells may elide their text"));
             if (const auto *items = qobject_cast<const QTableWidget *>(table)) {
                 for (int row = 0; row < items->rowCount(); ++row) {
                     for (int col = 0; col < items->columnCount(); ++col) {
                         const QTableWidgetItem *item = items->item(row, col);
                         if (!item || item->text().isEmpty())
                             continue;
-                        const int span = items->columnSpan(row, col);
                         int room = 0;
-                        for (int c = col; c < col + span; ++c)
+                        for (int c = col; c < col + items->columnSpan(row, col); ++c)
                             room += items->columnWidth(c);
-                        // The theme's item padding (4 px each side, 3 px above and below).
-                        const QFontMetrics fm(item->font());
-                        // Text that fits on one line needs one line (a column sized to
-                        // its content is exactly that wide).
-                        const int lines = fm.horizontalAdvance(item->text()) <= room - 8
-                                ? fm.height()
-                                : fm.boundingRect(QRect(0, 0, room - 8, 100000), Qt::TextWordWrap,
-                                                  item->text()).height();
-                        if (lines + 6 > items->rowHeight(row))
-                            add(w, QStringLiteral("row %1 \"%2\" is %3 px tall, its text needs %4 px "
-                                                  "in a %5 px column")
-                                           .arg(row).arg(item->text()).arg(items->rowHeight(row))
-                                           .arg(lines + 6).arg(room));
+                        const QModelIndex index = items->model()->index(row, col);
+                        QStyleOptionViewItem opt;
+                        opt.initFrom(items);
+                        opt.rect = QRect(0, 0, room, items->rowHeight(row));
+                        const QSize need = items->itemDelegateForIndex(index)->sizeHint(opt, index);
+                        if (need.height() > items->rowHeight(row))
+                            add(w, QStringLiteral("cell \"%1\" is shown in %2 px, the delegate "
+                                                  "needs %3 px at %4 px wide")
+                                           .arg(item->text()).arg(items->rowHeight(row))
+                                           .arg(need.height()).arg(room));
                     }
                 }
             }
@@ -299,6 +300,37 @@ private slots:
     {
         QFETCH(int, width);
         const QString problems = problemsAt(width, 2, true, QStringLiteral("Linear"));
+        QVERIFY2(problems.isEmpty(), qPrintable(problems));
+    }
+
+    // CI draws with wider fonts than a Mac: the same table, with the application font 15 %
+    // and 20 % larger and in a monospace face (a "1.5052e+06 ± 1.2e+03" is wider in each),
+    // must still show every cell whole.
+    void resultCellsAreWholeInWiderFonts_data()
+    {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("face");   // 0 = the Mac's font scaled, 1 = monospace
+        QTest::addColumn<double>("scale");
+        for (int width = kBlockWidth; width <= 640 - 56; width += 16) {
+            QTest::addRow("wider15-%d", width) << width << 0 << 1.15;
+            QTest::addRow("wider20-%d", width) << width << 0 << 1.20;
+            QTest::addRow("monospace-%d", width) << width << 1 << 1.0;
+        }
+    }
+    void resultCellsAreWholeInWiderFonts()
+    {
+        QFETCH(int, width);
+        QFETCH(int, face);
+        QFETCH(double, scale);
+        const QFont original = QApplication::font();
+        QFont font = original;
+        if (face == 1)
+            font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        font.setPointSizeF(original.pointSizeF() * scale);
+        QApplication::setFont(font);
+        const QString problems = problemsAt(width, lf::kMaxComponents, true,
+                                            QStringLiteral("Constant"));
+        QApplication::setFont(original);
         QVERIFY2(problems.isEmpty(), qPrintable(problems));
     }
 
