@@ -7,6 +7,7 @@
 
 #include <QAbstractButton>
 #include <QAbstractSlider>
+#include <QAbstractItemModel>
 #include <QAbstractSpinBox>
 #include <QBoxLayout>
 #include <QComboBox>
@@ -38,6 +39,9 @@ constexpr int kLineEditInset = 5;
 
 /// What a combo box draws around its text: the arrow and the paddings.
 constexpr int kComboChrome = 28;
+
+/// The row's RowColumnsFilter, as a property of the row.
+constexpr const char *kRowFilterProperty = "dockRowFilter";
 
 /// Between the label and the value that was put under it.
 constexpr int kStackedGap = 2;
@@ -78,7 +82,13 @@ public:
         : QObject(row), m_row(row), m_layout(layout), m_key(key), m_fitted(fitted)
     {
         row->installEventFilter(this);
+        // So a value that changes its own minimum after the row was shown (a combo
+        // that gets a longer entry) can ask for the stacking to be decided again.
+        row->setProperty(kRowFilterProperty, QVariant::fromValue(static_cast<QObject *>(this)));
     }
+
+    /// Decide again whether the value sits beside the label or under it.
+    void refresh() { updateStacking(); }
 
     /// The row's value, once it is known (the filter is made with the key).
     void setValue(QWidget *value, bool editable)
@@ -159,6 +169,69 @@ QScrollArea *makeDockColumn(QWidget *parent, QVBoxLayout **contentLayout)
     return scroll;
 }
 
+namespace {
+
+/// What a colour-map combo needs to show its longest name whole.
+int keptComboFloor(QComboBox *combo)
+{
+    combo->ensurePolished();
+    const QFontMetrics fm(combo->font());
+    int widest = 0;
+    bool anyIcon = false;
+    for (int i = 0; i < combo->count(); ++i) {
+        widest = std::max(widest, fm.horizontalAdvance(combo->itemText(i)));
+        anyIcon = anyIcon || !combo->itemIcon(i).isNull();
+    }
+    return widest + (anyIcon ? combo->iconSize().width() + 4 : 0) + kComboChrome;
+}
+
+/// The items changed: take the new floor, and let the row it is in decide again
+/// whether the combo still fits beside its label.
+void refreshKeptCombo(QComboBox *combo)
+{
+    // A width the caller fixed is left alone, as fitControlsToColumn does.
+    if (combo->minimumWidth() != combo->maximumWidth())
+        combo->setMinimumWidth(keptComboFloor(combo));
+    for (QWidget *w = combo->parentWidget(); w; w = w->parentWidget()) {
+        if (auto *filter = qvariant_cast<QObject *>(w->property(kRowFilterProperty))) {
+            static_cast<RowColumnsFilter *>(filter)->refresh();
+            break;
+        }
+    }
+}
+
+/// Watches the combo's items, once. Several changes in a row (a map and its
+/// separator) are one refresh, made when control returns to the event loop.
+void watchKeptCombo(QComboBox *combo)
+{
+    if (combo->property("dockComboWatched").toBool())
+        return;
+    combo->setProperty("dockComboWatched", true);
+    const QPointer<QComboBox> guard(combo);
+    const auto schedule = [guard]() {
+        if (!guard || guard->property("dockComboRefreshPending").toBool())
+            return;
+        guard->setProperty("dockComboRefreshPending", true);
+        QMetaObject::invokeMethod(
+                guard.data(),
+                [guard]() {
+                    if (!guard)
+                        return;
+                    guard->setProperty("dockComboRefreshPending", false);
+                    refreshKeptCombo(guard);
+                },
+                Qt::QueuedConnection);
+    };
+    if (QAbstractItemModel *model = combo->model()) {
+        QObject::connect(model, &QAbstractItemModel::rowsInserted, combo, schedule);
+        QObject::connect(model, &QAbstractItemModel::rowsRemoved, combo, schedule);
+        QObject::connect(model, &QAbstractItemModel::dataChanged, combo, schedule);
+        QObject::connect(model, &QAbstractItemModel::modelReset, combo, schedule);
+    }
+}
+
+}   // namespace
+
 void fitControlsToColumn(QWidget *w)
 {
     if (!w)
@@ -218,20 +291,15 @@ void fitControlsToColumn(QWidget *w)
         // floor: its minimum is what its longest name needs (text, strip, arrow),
         // so a row that cannot give it that stacks (makeKeyValueRow) instead of
         // eliding the name. Measured from the items, not from a character count,
-        // which asked for 150 px for eight characters.
-        int floor = 70;
+        // which asked for 150 px for eight characters, and measured again when the
+        // items change (the pane adds "More maps..." and a registry map after the
+        // row was shown).
         if (keep) {
-            combo->ensurePolished();
-            const QFontMetrics fm(combo->font());
-            int widest = 0;
-            bool anyIcon = false;
-            for (int i = 0; i < combo->count(); ++i) {
-                widest = std::max(widest, fm.horizontalAdvance(combo->itemText(i)));
-                anyIcon = anyIcon || !combo->itemIcon(i).isNull();
-            }
-            floor = widest + (anyIcon ? combo->iconSize().width() + 4 : 0) + kComboChrome;
+            relax(combo, keptComboFloor(combo));
+            watchKeptCombo(combo);
+        } else {
+            relax(combo, 70);
         }
-        relax(combo, floor);
     }
     for (QAbstractSpinBox *spin : w->findChildren<QAbstractSpinBox *>()) {
         compact(spin);

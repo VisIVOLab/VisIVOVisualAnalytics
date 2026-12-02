@@ -492,6 +492,37 @@ private slots:
         qApp->setFont(before);
     }
 
+    /// The pane's "More maps..." path: a map added to the colour-map combo after the
+    /// row is shown. Its minimum grows with the name, and a row that can no longer
+    /// give it that goes under the label instead of clipping the name.
+    void aNameAddedToTheColourMapAfterShowingStillFits()
+    {
+        LeftDock dock(VisivoTheme::kLeftDockWidth);
+        QVBoxLayout *lay = dock.section(u"DISPLAY"_s);
+        QWidget *page = dock.scroll->widget();
+        QComboBox *combo = colourMapCombo(page);
+        auto *row = makeKeyValueRow(
+                u"Color map"_s, makeValueWithAction(combo, linkButton(u"Edit"_s, page), page), page);
+        lay->addWidget(row);
+        dock.show();
+        QVERIFY2(!row->property("dockStacked").toBool(), "the row starts beside its label");
+        const int before = combo->minimumWidth();
+        combo->addItem(QIcon(), u"PhysicsContourSpectrumMap"_s);
+        QTest::qWait(20);   // the refresh is made when control returns to the event loop
+        QVERIFY2(combo->minimumWidth() > before, "the combo's minimum did not follow its items");
+        QVERIFY2(row->property("dockStacked").toBool(),
+                 "the row stayed beside its label with a name that no longer fits");
+        combo->setCurrentIndex(combo->count() - 1);
+        QCoreApplication::processEvents();
+        dockfit::checkFits(dock.scroll, dock.scroll->widget());
+        dockfit::checkNothingElided(dock.scroll->widget());
+        dockfit::checkOneValueColumn(dock.scroll->widget());
+        // Taking it out again brings the row back beside its label.
+        combo->removeItem(combo->count() - 1);
+        QTest::qWait(20);
+        QVERIFY2(!row->property("dockStacked").toBool(), "the row stayed stacked after the removal");
+    }
+
     void leftDock_slice_default() { checkLeft(sliceState, VisivoTheme::kLeftDockWidth); }
     void leftDock_slice_narrow() { checkLeft(sliceState, kWithScrollBar); }
     void leftDock_volume_default() { checkLeft(volumeState, VisivoTheme::kLeftDockWidth); }
