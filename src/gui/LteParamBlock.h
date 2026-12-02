@@ -68,6 +68,8 @@ signals:
     void runEnded();
 
 private:
+    friend class TestToolParamLayout;   // fills the dataset boxes without a backend
+
     struct DatasetChoice
     {
         QString id;

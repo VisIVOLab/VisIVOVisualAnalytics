@@ -37,11 +37,9 @@ LinewidthBlock::LinewidthBlock(int depth, double initialThreshold, const QString
     // others are vectorised over the whole chunk (seconds). The equivalent width
     // never needed a fit at all: it is M0/peak.
     m_method = new QComboBox;
-    m_method->addItem(u"FWHM, Gaussian fit (slow, exact)"_s, u"fwhm"_s);
-    m_method->addItem(u"FWHM, moment-2 dispersion (fast)"_s, u"fwhm_fast"_s);
-    m_method->addItem(u"Equivalent width (fast, no fit)"_s, u"ew"_s);
-    m_method->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_method->setMinimumContentsLength(14);
+    m_method->addItem(u"FWHM, Gaussian fit (slow)"_s, u"fwhm"_s);
+    m_method->addItem(u"FWHM, moment-2 (fast)"_s, u"fwhm_fast"_s);
+    m_method->addItem(u"Equivalent width (fast)"_s, u"ew"_s);
     m_method->setToolTip(
             u"FWHM (Gaussian fit): 2.3548·σ from a per-pixel Gaussian + baseline fit. "
             u"Exact for Gaussian-like emission, and the only one that costs a fit per "

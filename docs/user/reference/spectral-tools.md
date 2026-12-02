@@ -76,9 +76,10 @@ integral and the residual rms. *Clear Fit* removes it.
 
 *Tools ▸ Spectral ▸ Line-width Map* computes a width per pixel:
 
-- *Method*: *FWHM, Gaussian fit (slow, exact)* (2.3548 σ of a per-pixel
-  Gaussian fit), *FWHM, moment-2 dispersion (fast)*, or *Equivalent width
-  (fast, no fit)* (M0 / peak, a model-free width for any profile).
+- *Method*: *FWHM, Gaussian fit (slow)* (2.3548 σ of a per-pixel
+  Gaussian fit, exact for Gaussian-like lines), *FWHM, moment-2 (fast)* (the
+  moment-2 dispersion), or *Equivalent width (fast)* (M0 / peak, a model-free
+  width for any profile, no fit).
 - *Start channel*, *End channel*: the channels with the line.
 - *Mask* (*Enable threshold mask*) and *Threshold*: only pixels above the
   threshold. After *Estimate Noise...* the mask is on at 3σ of the estimate.

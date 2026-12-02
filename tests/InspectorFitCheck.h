@@ -15,6 +15,8 @@
 //   - any control that reaches past the block's right edge.
 // A process of its own links it: it needs QtWidgets, which VisIVOTests does not.
 
+#include "ToolParamBlock.h"
+
 #include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
@@ -146,7 +148,10 @@ inline QStringList clippedControls(QWidget *block)
             // What is left of the box once the style's frame and padding are taken:
             // QLineEdit's size hint is 17 "x" plus exactly that.
             const int chrome = edit->sizeHint().width() - 17 * fm.horizontalAdvance(QLatin1Char('x'));
-            const int room = edit->width() - chrome;
+            // The clear button is drawn over the text once there is some.
+            const int clear = edit->isClearButtonEnabled() && !edit->text().isEmpty()
+                    ? ToolParamBlock::kClearButtonRoom : 0;
+            const int room = edit->width() - chrome - clear;
             const QString shown = edit->text().isEmpty() ? edit->placeholderText() : edit->text();
             if (widthOf(fm, shown) > room)
                 add(w, QStringLiteral("text %1 px, room %2 px").arg(widthOf(fm, shown)).arg(room));

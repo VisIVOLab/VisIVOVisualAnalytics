@@ -10,8 +10,12 @@
 
 #include "InspectorFitCheck.h"
 
+#include "BaselineBlock.h"
 #include "IsoLevelsPanel.h"
+#include "LinewidthBlock.h"
+#include "LteParamBlock.h"
 #include "MomentToolBlock.h"
+#include "StackBlock.h"
 #include "ToolParamBlock.h"
 #include "theme/VisivoTheme.h"
 
@@ -94,6 +98,83 @@ private slots:
             const QString clipped = clippedAt(make, width);
             QVERIFY2(clipped.isEmpty(), qPrintable(unit + QStringLiteral(":\n") + clipped));
         }
+    }
+
+    void linewidthFits_data() { momentBlockFits_data(); }
+    void linewidthFits()
+    {
+        QFETCH(int, width);
+        // A velocity axis (no rest frequency row) and a frequency one (with it,
+        // and a noise estimate offered as the threshold).
+        const struct { const char *type; const char *unit; } axes[] = { { "VRAD", "m/s" },
+                                                                         { "FREQ", "Hz" } };
+        for (const auto &axis : axes) {
+            const QString type = QString::fromLatin1(axis.type);
+            const QString unit = QString::fromLatin1(axis.unit);
+            const auto make = [type, unit]() -> QWidget * {
+                auto *block = new LinewidthBlock(512, 0.00212, type, unit);
+                block->setNoiseEstimate(0.000362145, QStringLiteral("the whole cube"));
+                return block;
+            };
+            const QString clipped = clippedAt(make, width);
+            QVERIFY2(clipped.isEmpty(), qPrintable(type + QStringLiteral(":\n") + clipped));
+        }
+    }
+
+    void baselineFits_data() { momentBlockFits_data(); }
+    void baselineFits()
+    {
+        QFETCH(int, width);
+        const auto make = []() -> QWidget * {
+            auto *block = new BaselineBlock(512);
+            block->setStatus(QStringLiteral("Line-free channels are required: enter at least "
+                                            "one range with no signal, such as 1-50, 200-300."),
+                             /*error=*/true);
+            return block;
+        };
+        const QString clipped = clippedAt(make, width);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void stackFits_data() { momentBlockFits_data(); }
+    void stackFits()
+    {
+        QFETCH(int, width);
+        const auto make = []() -> QWidget * { return new StackBlock(QStringLiteral("d1")); };
+        const QString clipped = clippedAt(make, width);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void lteFits_data() { momentBlockFits_data(); }
+    void lteFits()
+    {
+        QFETCH(int, width);
+        // The session's datasets as the backend lists them, one with a file name
+        // far longer than the column; the host's own window range and regions.
+        const auto make = []() -> QWidget * {
+            LteParamBlock::Context ctx;
+            ctx.backendUrl = QStringLiteral("http://127.0.0.1:9");   // refuses at once
+            ctx.sessionId = QStringLiteral("s1");
+            ctx.hostDatasetId = QStringLiteral("d1");
+            ctx.hostRestFreqHz = 330.587965e9;
+            ctx.vMinKms = -1234.5678;
+            ctx.vMaxKms = 1234.5678;
+            ctx.windowSource = QStringLiteral("the spectral range shown in this window");
+            auto *block = new LteParamBlock(ctx);
+            QVector<LteParamBlock::DatasetChoice> sets;
+            sets.append({ QStringLiteral("d1"), QStringLiteral("cube"),
+                          QStringLiteral("/data/WALLABY.fits"),
+                          QStringLiteral("WALLABY.fits  (cube, 196\u00d7280\u00d7109)") });
+            sets.append({ QStringLiteral("d2"), QStringLiteral("image"),
+                          QStringLiteral("/data/G034.4+0.2_C18O_integrated_intensity_map.fits"),
+                          QStringLiteral("G034.4+0.2_C18O_integrated_intensity_map.fits  (2-D map, "
+                                         "512\u00d7512)") });
+            block->fillDatasetCombos(sets);
+            block->setEnabled(true);
+            return block;
+        };
+        const QString clipped = clippedAt(make, width);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
     }
 
     void theCheckSeesAClippedBlock()

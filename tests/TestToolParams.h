@@ -31,4 +31,8 @@ private slots:
     void stackEntries_shapeDecidesWhoCanJoin();
     void stackReady_needsTwo();
     void spectralTools_goWithTheSpectralAxis();
+
+    void provenanceWrap_breaksAfterSeparators();
+    void provenanceWrap_breaksAWordWithNone();
+    void provenanceWrap_escapesWithoutSplittingEntities();
 };

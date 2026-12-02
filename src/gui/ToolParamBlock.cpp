@@ -16,6 +16,8 @@
 #include <QValidator>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
 
 ToolParamBlock::ToolParamBlock(QWidget *parent)
@@ -160,16 +162,26 @@ void ToolParamBlock::fitControls()
         if (qobject_cast<QAbstractSpinBox *>(edit->parentWidget())
             || qobject_cast<QComboBox *>(edit->parentWidget()))
             continue;
-        // Only a number field: "-1.23457e-10" is as long as a six-figure value gets.
-        if (!qobject_cast<const QDoubleValidator *>(edit->validator())
-            && !qobject_cast<const QIntValidator *>(edit->validator()))
-            continue;
         edit->ensurePolished();
         const QFontMetrics fm(edit->font());
+        // What the field has to show: its placeholder, and for a number field the
+        // longest number it takes ("-1.23457e-10" is as long as a six-figure value
+        // gets; a block may name another with the kNumberSample property).
+        int shown = fm.horizontalAdvance(edit->placeholderText());
+        const QString sample = edit->property(kNumberSample).toString();
+        if (!sample.isEmpty())
+            shown = std::max(shown, fm.horizontalAdvance(sample));
+        else if (qobject_cast<const QDoubleValidator *>(edit->validator())
+                 || qobject_cast<const QIntValidator *>(edit->validator()))
+            shown = std::max(shown, fm.horizontalAdvance(u"-1.23457e-10"_s));
+        if (shown == 0)
+            continue;
         // QLineEdit::sizeHint() is 17 "x" plus the style's frame and padding,
-        // so what is left after the 17 is the chrome around any text.
-        const int chrome = edit->sizeHint().width() - 17 * fm.horizontalAdvance(u'x');
-        edit->setMinimumWidth(chrome + fm.horizontalAdvance(u"-1.23457e-10"_s));
+        // so what is left after the 17 is the chrome around any text; the clear
+        // button takes its own room inside the box.
+        const int chrome = edit->sizeHint().width() - 17 * fm.horizontalAdvance(u'x')
+                + (edit->isClearButtonEnabled() ? kClearButtonRoom : 0);
+        edit->setMinimumWidth(chrome + shown);
     }
     for (QAbstractSpinBox *spin : findChildren<QAbstractSpinBox *>()) {
         spin->ensurePolished();

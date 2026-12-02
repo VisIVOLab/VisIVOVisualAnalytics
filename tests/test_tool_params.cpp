@@ -8,9 +8,13 @@
 #include "ChannelMapsLayout.h"
 #include "CubeToolGate.h"
 #include "MomentParams.h"
+#include "ProvenanceWrap.h"
 #include "SpectralToolParams.h"
 
+#include <QRegularExpression>
 #include <QTest>
+
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 using namespace visivo::moment;
@@ -314,4 +318,55 @@ void TestToolParams::spectralTools_goWithTheSpectralAxis()
     QVERIFY(!CubeToolGate::evaluate(in).spectralTools);
     QVERIFY(CubeToolGate::isSpatialAxisType(u"Z"_s));
     QVERIFY(!CubeToolGate::isSpatialAxisType(u"VRAD"_s));
+}
+
+// ── Provenance values wrap ───────────────────────────────────────────────────
+
+namespace {
+// The longest stretch of the value between two places it may break.
+int longestUnbroken(const QString &html)
+{
+    int longest = 0;
+    for (const QString &word : html.split(QRegularExpression(u"[\\s\\x{200B}]"_s)))
+        longest = std::max(longest, static_cast<int>(word.size()));
+    return longest;
+}
+}   // namespace
+
+void TestToolParams::provenanceWrap_breaksAfterSeparators()
+{
+    const QString path = u"/var/folders/zz/T/visivo_baseline-cube.fits"_s;
+    const QString out = visivo::provenance::breakable(path);
+    // A break after every separator, and nothing else changed.
+    QCOMPARE(QString(out).remove(QChar(0x200B)), path);
+    QVERIFY(out.contains(u"/\u200B"_s));
+    QVERIFY(out.contains(u"_\u200B"_s));
+    QVERIFY(longestUnbroken(out) <= visivo::provenance::kMaxRun);
+}
+
+void TestToolParams::provenanceWrap_breaksAWordWithNone()
+{
+    // The id of a baseline cube: 32 hex characters, no separator. It used to be
+    // one word as wide as the Inspector and was clipped at its right edge.
+    const QString id = u"3f9a1b2c4d5e6f708192a3b4c5d6e7f8"_s;
+    const QString out = visivo::provenance::breakable(id);
+    QCOMPARE(QString(out).remove(QChar(0x200B)), id);
+    QVERIFY(longestUnbroken(out) <= visivo::provenance::kMaxRun);
+    QVERIFY(out.contains(QChar(0x200B)));
+    // A short value gets no break it does not need.
+    QCOMPARE(visivo::provenance::breakable(u"polynomial"_s), u"polynomial"_s);
+    // A long value of words keeps its own breaks: spaces end a run.
+    QCOMPARE(QString(visivo::provenance::breakable(u"temporary file on the backend"_s))
+                     .remove(QChar(0x200B)),
+             u"temporary file on the backend"_s);
+}
+
+void TestToolParams::provenanceWrap_escapesWithoutSplittingEntities()
+{
+    const QString out = visivo::provenance::breakable(u"A&B <x> AAAAAAAAAAAAAAAAAAAA"_s);
+    // Every break is outside an entity: removing them leaves the plain escape.
+    QCOMPARE(QString(out).remove(QChar(0x200B)),
+             QStringLiteral("A&amp;B &lt;x&gt; AAAAAAAAAAAAAAAAAAAA"));
+    QVERIFY(!out.contains(u"&\u200B"_s));
+    QVERIFY(!out.contains(u"&amp\u200B"_s));
 }

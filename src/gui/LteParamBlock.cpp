@@ -28,6 +28,9 @@ QLineEdit *numberField(const QString &placeholder, const QString &tip)
     e->setPlaceholderText(placeholder);
     e->setToolTip(tip);
     e->setClearButtonEnabled(true);
+    // Said to ToolParamBlock::fitControls(): the field is as wide as its longest
+    // number, and its placeholder has to fit too (it is short for that reason).
+    e->setProperty(ToolParamBlock::kNumberSample, QStringLiteral("-1234.5678"));
     return e;
 }
 
@@ -38,6 +41,19 @@ QString kindText(const QString &kind)
     if (kind == u"image"_s)
         return u"2-D map"_s;
     return kind;
+}
+
+/// "name (cube)", the name cut in the middle past 18 characters: what fits a
+/// combo box of the Inspector. The shape and the whole name are the tooltip.
+QString shortDatasetLabel(const QString &path, const QString &id, const QString &kind)
+{
+    QString name = QFileInfo(path).fileName();
+    if (name.isEmpty())
+        name = id;
+    constexpr int kKeep = 18;
+    if (name.size() > kKeep)
+        name = name.left(kKeep / 2) + QChar(0x2026) + name.right(kKeep / 2 - 1);
+    return u"%1 (%2)"_s.arg(name, kindText(kind));
 }
 
 }   // namespace
@@ -64,8 +80,6 @@ LteParamBlock::LteParamBlock(const Context &context, QWidget *parent)
     m_ds18 = new QComboBox;
     m_ds12 = new QComboBox;
     for (QComboBox *c : { m_ds13.data(), m_ds18.data(), m_ds12.data() }) {
-        c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        c->setMinimumContentsLength(12);
         c->addItem(u"Listing the session's datasets…"_s);
         c->setEnabled(false);
     }
@@ -76,6 +90,9 @@ LteParamBlock::LteParamBlock(const Context &context, QWidget *parent)
 
     m_vMin = numberField(u"from"_s, u"Start of the line's window, km/s"_s);
     m_vMax = numberField(u"to"_s, u"End of the line's window, km/s"_s);
+    // Two numbers side by side, with no room for a button over their text.
+    m_vMin->setClearButtonEnabled(false);
+    m_vMax->setClearButtonEnabled(false);
     if (m_ctx.vMinKms && m_ctx.vMaxKms) {
         m_vMin->setText(QString::number(*m_ctx.vMinKms, 'g', 10));
         m_vMax->setText(QString::number(*m_ctx.vMaxKms, 'g', 10));
@@ -88,7 +105,7 @@ LteParamBlock::LteParamBlock(const Context &context, QWidget *parent)
                     : u"From %1. The channels outside it give the noise."_s
                               .arg(m_ctx.windowSource));
 
-    addSection(u"Main-beam efficiency (T_mb = T_A*/η_mb)"_s);
+    addSection(u"Main-beam efficiency"_s);
     const QString etaTip =
             u"Leave empty to take it from the header: 1 when TEMPSCAL, BUNIT or BTYPE says the "
             u"data are already T_mb, else BEAMEFF/FORWEFF or ETAMB. ETAL is never used: it is "
@@ -100,8 +117,8 @@ LteParamBlock::LteParamBlock(const Context &context, QWidget *parent)
     addRow(u"η_mb ¹³CO"_s, m_eta13);
     addRow(u"η_mb C¹⁸O"_s, m_eta18);
     addRow(u"η_mb ¹²CO"_s, m_eta12);
-    m_etaNote = addNote(u"Empty: read from the header. If the header gives none, the run "
-                        u"stops and asks for it."_s);
+    m_etaNote = addNote(u"T_mb = T_A*/η_mb. Empty: read from the header. If the header gives "
+                        u"none, the run stops and asks for it."_s);
 
     addSection(u"Abundances and distance"_s);
     m_distance = numberField(u"none"_s,
@@ -111,24 +128,33 @@ LteParamBlock::LteParamBlock(const Context &context, QWidget *parent)
     m_rGc = numberField(u"from the distance"_s,
                         u"Galactocentric radius, for X and the abundances relative to H₂."_s);
     addRow(u"R_GC [kpc]"_s, m_rGc);
-    m_xRatio = numberField(u"from the gradients at R_GC"_s,
+    m_xRatio = numberField(u"from R_GC gradients"_s,
                            u"X(¹³CO)/X(C¹⁸O) = (¹⁶O/¹⁸O)/(¹²C/¹³C). Without it, both ratios "
                            u"come from the galactocentric gradients at R_GC."_s);
     addRow(u"X(¹³CO)/X(C¹⁸O)"_s, m_xRatio);
     m_gradient = new QComboBox;
-    m_gradient->addItem(u"Milam et al. 2005: 6.21 R_GC + 18.71"_s, u"milam2005"_s);
-    m_gradient->addItem(u"Wilson & Rood 1994: 7.5 R_GC + 7.6"_s, u"wilson_rood1994"_s);
-    m_gradient->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_gradient->setMinimumContentsLength(12);
+    // The names only: the line of each is under the box, where it can wrap.
+    m_gradient->addItem(u"Milam et al. 2005"_s, u"milam2005"_s);
+    m_gradient->addItem(u"Wilson & Rood 1994"_s, u"wilson_rood1994"_s);
     m_gradient->setToolTip(u"¹⁶O/¹⁸O is always 58.8 R_GC + 37.1 (Wilson & Rood 1994)."_s);
     addRow(u"¹²C/¹³C gradient"_s, m_gradient);
+    auto *gradientNote = addNote({});
+    const auto showGradient = [this, gradientNote]() {
+        gradientNote->setText(m_gradient->currentData().toString() == u"milam2005"_s
+                                      ? u"¹²C/¹³C = 6.21 R_GC + 18.71 (Milam et al. 2005)."_s
+                                      : u"¹²C/¹³C = 7.5 R_GC + 7.6 (Wilson & Rood 1994)."_s);
+    };
+    QObject::connect(m_gradient, &QComboBox::currentIndexChanged, this,
+                     [showGradient](int) { showGradient(); });
+    showGradient();
     m_h2From = new QComboBox;
     m_h2From->addItem(u"C¹⁸O"_s, u"c18o"_s);
     m_h2From->addItem(u"¹³CO"_s, u"13co"_s);
     addRow(u"N(H₂) from"_s, m_h2From);
-    m_x12co = numberField(u"8.5e-5 (Frerking et al. 1982)"_s,
+    m_x12co = numberField(u"8.5e-5"_s,
                           u"X(¹²CO) relative to H₂; the isotopologue's abundance is this over "
-                          u"the isotopic ratio at R_GC."_s);
+                          u"the isotopic ratio at R_GC. Empty: 8.5e-5 (Frerking et al. "
+                          u"1982)."_s);
     addRow(u"X(¹²CO)"_s, m_x12co);
 
     addSection(u"Excitation and noise"_s);
@@ -274,8 +300,12 @@ void LteParamBlock::fillDatasetCombos(const QVector<DatasetChoice> &datasets)
         combo->clear();
         if (optional)
             combo->addItem(u"None"_s);
-        for (const DatasetChoice &d : datasets)
-            combo->addItem(d.label, d.id);
+        for (const DatasetChoice &d : datasets) {
+            // The box shows a short name (a long file name would run out of the
+            // Inspector); the whole label is the entry's tooltip.
+            combo->addItem(shortDatasetLabel(d.path, d.id, d.kind), d.id);
+            combo->setItemData(combo->count() - 1, d.label, Qt::ToolTipRole);
+        }
         combo->setEnabled(true);
         const int at = guessed.value(species, -1);
         combo->setCurrentIndex(at >= 0 ? at + (optional ? 1 : 0) : (optional ? 0 : -1));
