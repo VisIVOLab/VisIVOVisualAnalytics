@@ -534,6 +534,52 @@ if (TARGET Qt6::Widgets)
         add_test(NAME VisIVOPaneToolbar COMMAND VisIVOPaneToolbarTest)
         set_tests_properties(VisIVOPaneToolbar PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+        # The analysis tools' parameter blocks of the right Inspector (#685), laid out
+        # at the width the Inspector gives them: nothing cut (InspectorFitCheck.h).
+        add_executable(VisIVOToolParamLayoutTest
+            test_tool_param_layout.cpp
+            InspectorFitCheck.h
+            ${VISIVO_ROOT}/src/gui/ToolParamBlock.cpp
+            ${VISIVO_ROOT}/src/gui/MomentToolBlock.cpp
+            ${VISIVO_ROOT}/src/gui/IsoLevelsPanel.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOToolParamLayoutTest PROPERTIES AUTOMOC ON)
+        # The theme's font and the icons that give a control its size (spin arrows,
+        # check and radio indicators): the widths measured are the app's.
+        qt_add_resources(VisIVOToolParamLayoutTest tool_param_layout_icons
+            PREFIX "/icons"
+            BASE "${VISIVO_ROOT}/resources/icons"
+            FILES
+                ${VISIVO_ROOT}/resources/icons/chevron_up.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_up_light.svg
+                ${VISIVO_ROOT}/resources/icons/chevron_down_light.svg
+                ${VISIVO_ROOT}/resources/icons/check.svg
+                ${VISIVO_ROOT}/resources/icons/check_partial.svg
+                ${VISIVO_ROOT}/resources/icons/radio_dot.svg
+        )
+        qt_add_resources(VisIVOToolParamLayoutTest tool_param_layout_fonts
+            PREFIX "/fonts"
+            BASE "${VISIVO_ROOT}/resources/fonts"
+            FILES
+                ${VISIVO_ROOT}/resources/fonts/Lato-Light.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Regular.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Bold.ttf
+                ${VISIVO_ROOT}/resources/fonts/Lato-Black.ttf
+        )
+        target_include_directories(VisIVOToolParamLayoutTest PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        target_link_libraries(VisIVOToolParamLayoutTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVOToolParamLayout COMMAND VisIVOToolParamLayoutTest)
+        set_tests_properties(VisIVOToolParamLayout PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
     endif()
 endif()
 

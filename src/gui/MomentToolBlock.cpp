@@ -49,19 +49,18 @@ MomentToolBlock::MomentToolBlock(int depth, const QString &scope, QWidget *paren
     // ── Compute: the moment order and what it means ──────────────────────────
     addSection(u"Compute"_s);
     m_order = new QComboBox;
-    // The text is long; the Inspector's width must not follow it.
-    m_order->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_order->setMinimumContentsLength(10);
+    // The combo shows its longest entry in full, on a row of its own when the
+    // label and the field do not fit side by side (fitControls()).
     static const std::array<std::pair<int, const char16_t *>, 9> orders = { {
-            { 0, u"Moment 0: Integrated intensity (M0)" },
-            { 1, u"Moment 1: Intensity-weighted coordinate (M1)" },
-            { 2, u"Moment 2: Spectral dispersion σ (M2)" },
-            { 3, u"Moment 3: Skewness (M3)" },
-            { 4, u"Moment 4: Excess kurtosis (M4)" },
-            { 5, u"Moment 5: 5th-order diagnostic (M5)" },
-            { 6, u"Moment 6: RMS (M6)" },
-            { 8, u"Moment 8: Maximum (M8)" },
-            { 10, u"Moment 10: Minimum (M10)" },
+            { 0, u"M0: Integrated intensity" },
+            { 1, u"M1: Intensity-weighted mean" },
+            { 2, u"M2: Spectral dispersion σ" },
+            { 3, u"M3: Skewness" },
+            { 4, u"M4: Excess kurtosis" },
+            { 5, u"M5: 5th-order diagnostic" },
+            { 6, u"M6: RMS" },
+            { 8, u"M8: Maximum" },
+            { 10, u"M10: Minimum" },
     } };
     for (const auto &entry : orders)
         m_order->addItem(QString::fromUtf16(entry.second), entry.first);
@@ -96,7 +95,9 @@ MomentToolBlock::MomentToolBlock(int depth, const QString &scope, QWidget *paren
     m_noise = new QCheckBox;
     m_noise->hide();
     addRow({}, m_noise);
-    m_auto = new QCheckBox(u"Auto threshold (≈ 3σ from MAD)"_s);
+    // A check box's text cannot wrap: the way Auto gets its value is in the note below.
+    m_auto = new QCheckBox(u"Auto threshold (≈ 3σ)"_s);
+    m_auto->setToolTip(u"Median + 3·σ of the whole cube, σ from the median absolute deviation (MAD)."_s);
     m_auto->setChecked(true);
     addRow({}, m_auto);
     m_threshold = new QDoubleSpinBox;
@@ -228,6 +229,7 @@ void MomentToolBlock::setNoiseEstimate(double sigma, const QString &where)
         m_threshold->setValue(threshold);
     }
     updateThresholdEnabled();
+    fitControls();   // the box now shows more decimals
 }
 
 void MomentToolBlock::setBusy(bool busy)

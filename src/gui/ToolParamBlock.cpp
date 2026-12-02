@@ -2,12 +2,18 @@
 
 #include "theme/VisivoTheme.h"
 
+#include <QAbstractSpinBox>
+#include <QComboBox>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
+#include <QShowEvent>
 #include <QSizePolicy>
+#include <QSpinBox>
+#include <QValidator>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -41,9 +47,13 @@ void ToolParamBlock::addRow(const QString &label, QWidget *field)
         m_form->setHorizontalSpacing(8);
         m_form->setVerticalSpacing(4);
         m_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        // A field too wide for "label | field" goes under its label, whole,
+        // rather than past the card's edge (the page never scrolls sideways).
+        m_form->setRowWrapPolicy(QFormLayout::WrapLongRows);
         m_card->addLayout(m_form);
     }
-    // A long item must not set the width of the Inspector.
+    // The page is given the viewport's width whatever a long item asks for, so a
+    // field may ask for what it shows; fitControls() sizes it to that.
     field->setSizePolicy(QSizePolicy::Expanding, field->sizePolicy().verticalPolicy());
     m_form->addRow(label, field);
 }
@@ -123,5 +133,55 @@ void ToolParamBlock::setRunnable(bool enabled, const QString &reason)
             continue;
         button->setEnabled(enabled);
         button->setToolTip(enabled ? QString() : reason);
+    }
+}
+
+void ToolParamBlock::showEvent(QShowEvent *event)
+{
+    fitControls();
+    QWidget::showEvent(event);
+}
+
+void ToolParamBlock::fitControls()
+{
+    // The Inspector is a fixed 320 px column whose page is given the viewport's
+    // width whatever the controls inside ask for, so a control wider than the
+    // column is clipped, not scrolled to. What was cut: a combo shrunk to ten
+    // characters, a number field left at the minimum width a style gives an
+    // empty one. Here each asks for what it shows; QFormLayout (wrap long rows)
+    // then moves a field that does not fit beside its label to a row of its own.
+    ensurePolished();
+    for (QComboBox *combo : findChildren<QComboBox *>()) {
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        combo->setMinimumContentsLength(0);
+    }
+    for (QLineEdit *edit : findChildren<QLineEdit *>()) {
+        // A spin box's or a combo's editor is sized by its owner.
+        if (qobject_cast<QAbstractSpinBox *>(edit->parentWidget())
+            || qobject_cast<QComboBox *>(edit->parentWidget()))
+            continue;
+        // Only a number field: "-1.23457e-10" is as long as a six-figure value gets.
+        if (!qobject_cast<const QDoubleValidator *>(edit->validator())
+            && !qobject_cast<const QIntValidator *>(edit->validator()))
+            continue;
+        edit->ensurePolished();
+        const QFontMetrics fm(edit->font());
+        // QLineEdit::sizeHint() is 17 "x" plus the style's frame and padding,
+        // so what is left after the 17 is the chrome around any text.
+        const int chrome = edit->sizeHint().width() - 17 * fm.horizontalAdvance(u'x');
+        edit->setMinimumWidth(chrome + fm.horizontalAdvance(u"-1.23457e-10"_s));
+    }
+    for (QAbstractSpinBox *spin : findChildren<QAbstractSpinBox *>()) {
+        spin->ensurePolished();
+        // The chrome (frame, padding, the two arrows) is what a box showing one
+        // number asks for over that number.
+        QSpinBox probe(spin->parentWidget());
+        probe.setAttribute(Qt::WA_DontShowOnScreen);
+        probe.setRange(0, 0);
+        probe.ensurePolished();
+        const QFontMetrics fm(spin->font());
+        const int chrome = probe.sizeHint().width() - fm.horizontalAdvance(u"0 "_s);
+        // The current text and two figures more: the value may grow as it is edited.
+        spin->setMinimumWidth(chrome + fm.horizontalAdvance(spin->text() + u"00 "_s));
     }
 }

@@ -47,6 +47,16 @@ public:
     /// take one. @p reason is the buttons' tooltip while @p enabled is false.
     void setRunnable(bool enabled, const QString &reason = {});
 
+    /// Size the block's fields to what they show, so nothing is cut at the
+    /// Inspector's width: a combo to its longest entry (a row too long for
+    /// "label | field" drops its field under the label), a number field to its
+    /// figures. Run when the block is shown; a subclass that changes what a field
+    /// shows (a spin box's decimals) calls it again.
+    void fitControls();
+
+protected:
+    void showEvent(QShowEvent *event) override;
+
 private:
     void ensureButtonRow();
 
