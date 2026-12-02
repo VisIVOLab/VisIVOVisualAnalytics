@@ -668,8 +668,10 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg
         ${VISIVO_ROOT}/src/vtk/ColorMaps.cpp
         ${VISIVO_ROOT}/src/vtk/LutScale.cpp
         ${VISIVO_ROOT}/src/qcustomplot/qcustomplot.cpp
+        ${VISIVO_ROOT}/resources/fonts.qrc
     )
-    set_target_properties(VisIVOPvHeaderLayoutTest PROPERTIES AUTOMOC ON)
+    # The bundled Lato: without it the metrics are the fallback font's.
+    set_target_properties(VisIVOPvHeaderLayoutTest PROPERTIES AUTOMOC ON AUTORCC ON)
     target_include_directories(VisIVOPvHeaderLayoutTest PRIVATE
         ${VISIVO_ROOT}/src
         ${VISIVO_ROOT}/src/app

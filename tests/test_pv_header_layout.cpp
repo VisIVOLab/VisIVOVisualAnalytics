@@ -70,7 +70,11 @@ class TestPvHeaderLayout : public QObject
     Q_OBJECT
 
 private slots:
-    void initTestCase() { VisivoTheme::applyTo(qApp); }
+    void initTestCase()
+    {
+        QVERIFY(VisivoTheme::loadBundledFonts());
+        VisivoTheme::applyTo(qApp);
+    }
 
     void pathPanelIsWholeAtEveryWidth_data()
     {
