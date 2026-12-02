@@ -16,6 +16,7 @@
 #include <QWidget>
 
 class QFormLayout;
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QVBoxLayout;
@@ -29,6 +30,8 @@ public:
     static constexpr const char *kNumberSample = "visivoNumberSample";
     /// What a line edit's clear button takes of its text room, in px.
     static constexpr int kClearButtonRoom = 24;
+    /// The most a combo box asks for as its minimum width (see fitControls()).
+    static constexpr int kComboMinimumCap = 240;
 
     explicit ToolParamBlock(QWidget *parent = nullptr);
 
@@ -65,6 +68,8 @@ protected:
 
 private:
     void ensureButtonRow();
+    /// The combo's minimum width: what it shows, up to kComboMinimumCap.
+    static void fitComboMinimum(QComboBox *combo);
 
     QPointer<QVBoxLayout> m_card;
     QPointer<QFormLayout> m_form;   ///< the open section's rows, or null

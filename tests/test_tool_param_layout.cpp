@@ -34,7 +34,8 @@ namespace {
 
 // One block, shown in the Inspector's scroll area at @p width, laid out; what is
 // clipped, as a readable string (empty when nothing is).
-QString clippedAt(const std::function<QWidget *()> &make, int width)
+QString clippedAt(const std::function<QWidget *()> &make, int width,
+                  const std::function<void(QWidget *)> &afterShown = {})
 {
     QWidget *block = make();
     InspectorHost host(block, width);
@@ -42,6 +43,12 @@ QString clippedAt(const std::function<QWidget *()> &make, int width)
     (void)QTest::qWaitForWindowExposed(&host);
     QApplication::processEvents();
     QApplication::processEvents();   // fitControls() ran in showEvent; the layout follows
+    if (afterShown) {
+        // What a block is given once it is on screen (a list the backend answers).
+        afterShown(block);
+        QApplication::processEvents();
+        QApplication::processEvents();
+    }
     return InspectorFit::clippedControls(block).join(QStringLiteral("\n"));
 }
 
@@ -73,9 +80,12 @@ private slots:
 
     void momentBlockFits_data()
     {
+        // Every width the Inspector can be dragged to, not two: where a form row
+        // wraps depends on the width, and a combo was elided over a stretch of
+        // widths (288 to 294 px) that the default and the widest both missed.
         QTest::addColumn<int>("width");
-        QTest::newRow("default") << InspectorFit::kBlockWidth;
-        QTest::newRow("widest") << 640 - 56;
+        for (int width = InspectorFit::kBlockWidth; width <= 640 - 56; width += 3)
+            QTest::newRow(qPrintable(QString::number(width))) << width;
     }
     void momentBlockFits()
     {
@@ -154,6 +164,14 @@ private slots:
         QFETCH(int, width);
         // The session's datasets as the backend lists them, one with a file name
         // far longer than the column; the host's own window range and regions.
+        QVector<LteParamBlock::DatasetChoice> datasets;
+        datasets.append({ QStringLiteral("d1"), QStringLiteral("cube"),
+                          QStringLiteral("/data/WALLABY.fits"),
+                          QStringLiteral("WALLABY.fits  (cube, 196\u00d7280\u00d7109)") });
+        datasets.append({ QStringLiteral("d2"), QStringLiteral("image"),
+                          QStringLiteral("/data/G034.4+0.2_C18O_integrated_intensity_map.fits"),
+                          QStringLiteral("G034.4+0.2_C18O_integrated_intensity_map.fits  (2-D map, "
+                                         "512\u00d7512)") });
         const auto make = []() -> QWidget * {
             LteParamBlock::Context ctx;
             ctx.backendUrl = QStringLiteral("http://127.0.0.1:9");   // refuses at once
@@ -163,20 +181,16 @@ private slots:
             ctx.vMinKms = -1234.5678;
             ctx.vMaxKms = 1234.5678;
             ctx.windowSource = QStringLiteral("the spectral range shown in this window");
-            auto *block = new LteParamBlock(ctx);
-            QVector<LteParamBlock::DatasetChoice> sets;
-            sets.append({ QStringLiteral("d1"), QStringLiteral("cube"),
-                          QStringLiteral("/data/WALLABY.fits"),
-                          QStringLiteral("WALLABY.fits  (cube, 196\u00d7280\u00d7109)") });
-            sets.append({ QStringLiteral("d2"), QStringLiteral("image"),
-                          QStringLiteral("/data/G034.4+0.2_C18O_integrated_intensity_map.fits"),
-                          QStringLiteral("G034.4+0.2_C18O_integrated_intensity_map.fits  (2-D map, "
-                                         "512\u00d7512)") });
-            block->fillDatasetCombos(sets);
-            block->setEnabled(true);
-            return block;
+            return new LteParamBlock(ctx);
         };
-        const QString clipped = clippedAt(make, width);
+        // The datasets arrive after the block is shown: its combos are measured
+        // again when they are filled.
+        const auto fill = [sets = datasets](QWidget *block) {
+            auto *lte = static_cast<LteParamBlock *>(block);
+            lte->fillDatasetCombos(sets);
+            lte->setEnabled(true);
+        };
+        const QString clipped = clippedAt(make, width, fill);
         QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
     }
 

@@ -28,6 +28,8 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStringList>
+#include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QTableView>
 #include <QVBoxLayout>
 
@@ -140,6 +142,24 @@ inline QStringList clippedControls(QWidget *block)
             if (combo->sizeHint().width() > combo->width())
                 add(w, QStringLiteral("hint %1 px, box %2 px")
                                .arg(combo->sizeHint().width()).arg(combo->width()));
+            // The size hint is what the combo asks for, not what it draws: the
+            // style (and the application's style sheet) may leave the text less
+            // room than the hint assumed, and the text is then elided ("FWHM,
+            // Gaussian fit (slow") whatever the hint says. So each choice is
+            // measured against the room the style gives the text of this very box.
+            QStyleOptionComboBox opt;
+            opt.initFrom(combo);
+            opt.editable = combo->isEditable();
+            opt.frame = combo->hasFrame();
+            const QRect field = combo->style()->subControlRect(
+                    QStyle::CC_ComboBox, &opt, QStyle::SC_ComboBoxEditField, combo);
+            const QFontMetrics fm(combo->font());
+            for (int i = 0; i < combo->count(); ++i)
+                if (fm.horizontalAdvance(combo->itemText(i)) > field.width())
+                    add(w, QStringLiteral("choice \"%1\" %2 px, room for the text %3 px")
+                                   .arg(combo->itemText(i))
+                                   .arg(fm.horizontalAdvance(combo->itemText(i)))
+                                   .arg(field.width()));
         } else if (const auto *spin = qobject_cast<const QAbstractSpinBox *>(w)) {
             const QLineEdit *edit = spin->findChild<QLineEdit *>();
             const QFontMetrics fm(spin->font());
