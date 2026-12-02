@@ -84,8 +84,7 @@ read the spectrum of any pixel.
     the Inspector's *Parameters* tab.
 
 11. You can also pick a spectrum from the 3-D view. Choose *Tools ▸ Spectral
-    ▸ Pick Spectrum on Plane Click* (or *Pick spectrum on cutting plane* in
-    the *INTERACTION* section), then click the rendered emission. The 3-D
+    ▸ Pick Spectrum on Plane Click* (also in *Inspector ▸ Analysis*), then click the rendered emission. The 3-D
     pane gets an amber border while the picker is armed.
 
 ## What you get

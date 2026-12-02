@@ -1,4 +1,6 @@
 #include "vtkWindowCube.h"
+#include "ImageFitController.h"
+#include "FieldSelection.h"
 #include "WindowCloseShortcut.h"
 #include "MovieExporter.h"
 
@@ -32,6 +34,7 @@
 #include "app/PlutoCartesianView.h"
 #include "DatasetBeamControl.h"
 #include "InspectorPanel.h"
+#include "theme/DockWidgets.h"
 #include "theme/SegmentedToggle.h"
 #include "app/ProductRegistry.h"
 #include "app/HostMemory.h"
@@ -45,11 +48,8 @@
 #include "CatalogueOverlayUtils.h"
 #include "CatalogueTableModel.h"
 #include "LUTCustomizerDialog.h"
-#include "BaselineDialog.h"
-#include "LinewidthDialog.h"
 #include "MomentMapController.h"
 #include "NoiseController.h"
-#include "StackDialog.h"
 #include "app/ThumbnailCache.h"
 #include "theme/VisivoTheme.h"
 #include "theme/ToolDialogStyle.h"
@@ -2672,175 +2672,12 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     // the right Inspector (issue #685, vtkWindowCube_ToolParams.cpp).
     this->setupMomentTool();
 
-    // S-02 Line-width map
-    QObject::connect(ui->actionLinewidthMap, &QAction::triggered, this, [this]() {
-        if (this->isBusy() || !this->hasBackendVisibleDataset()) {
-            return;
-        }
-        auto *dlg = new LinewidthDialog(this->remoteBackendUrl,
-                                        this->remoteBackendToken,
-                                        this->remoteSessionId,
-                                        this->remoteDatasetId,
-                                        this->remoteDatasetDepth,
-                                        static_cast<double>(this->lowerBound),
-                                        this->remoteSpectralAxisType,
-                                        this->remoteSpectralAxisUnit,
-                                        this);
-        dlg->setAttribute(Qt::WA_DeleteOnClose);
-        if (this->m_noiseSigma > 0.0)
-            dlg->setNoiseEstimate(this->m_noiseSigma, this->m_noiseWhere);
-        dlg->setRestFrequencyHz(this->m_restFreqHz);
-        // A later re-estimate reaches every open line-width window (each one is
-        // the connection's context, so a closed window simply drops out).
-        if (this->noiseController)
-            QObject::connect(this->noiseController, &NoiseController::noiseEstimated, dlg,
-                             &LinewidthDialog::setNoiseEstimate);
-        // #5: the Line-width map is a first-class PANE product now — the dialog emits the raw
-        // float map on completion; build a vtkImageData (same layout as a moment) + register.
-        QObject::connect(dlg, &LinewidthDialog::mapReady, this,
-                         [this](const QByteArray &data, int w, int h, float /*rmin*/,
-                                float /*rmax*/, const QString &label, const QString &unit,
-                                const QVariantMap &recipe) {
-                             if (w <= 0 || h <= 0
-                                 || data.size()
-                                         != static_cast<qsizetype>(w) * h
-                                                 * static_cast<qsizetype>(sizeof(float)))
-                                 return;
-                             auto img = vtkSmartPointer<vtkImageData>::New();
-                             img->SetExtent(0, w - 1, 0, h - 1, 0, 0);
-                             img->AllocateScalars(VTK_FLOAT, 1);
-                             std::memcpy(img->GetScalarPointer(), data.constData(),
-                                         static_cast<std::size_t>(w) * h * sizeof(float));
-                             // FWHM and EW are distinct maps → distinct stable ids (a re-run of
-                             // the same method updates its product, like a moment recompute).
-                             const QString key = label.startsWith(u"FWHM"_s) ? u"linewidth_fwhm"_s
-                                                                             : u"linewidth_ew"_s;
-                             QVariantMap params = recipe;   // method, channels, mask
-                             params.insert(u"Type"_s, label);
-                             if (!unit.isEmpty())
-                                 params.insert(u"Unit"_s, unit);
-                             // A line-width map is ≥ 0 (a width) → sequential Viridis, like mom2.
-                             addImageProduct(u"linewidth"_s, key, label, img, unit, params,
-                                             u"Viridis"_s);
-                         });
-        dlg->show();
-    });
-
-    // S-03 Baseline subtraction
-    QObject::connect(ui->actionBaselineSubtract, &QAction::triggered, this, [this]() {
-        if (this->isBusy() || !this->hasBackendVisibleDataset()) {
-            return;
-        }
-        auto *dlg = new BaselineDialog(this->remoteBackendUrl,
-                                       this->remoteBackendToken,
-                                       this->remoteSessionId,
-                                       this->remoteDatasetId,
-                                       this->remoteDatasetDepth,
-                                       this);
-        dlg->setAttribute(Qt::WA_DeleteOnClose);
-        dlg->show();
-        // The row is registered when the tool OPENS (so it is visible while it
-        // runs), and completed when the result lands. Both matter:
-        //
-        //  * `window` is a QPointer to the dialog, so once the user closes it the
-        //    row's only action was gone — right-click offered nothing, double
-        //    click did nothing, and the result was unreachable for ever;
-        //  * the params were EMPTY, so the new dataset id and the output path —
-        //    which the dialog showed once in a popup and then forgot — were not
-        //    written down anywhere. The cube itself was on disk the whole time,
-        //    in the backend's temp directory (user report).
-        //
-        // The dialog's own baselineResultReady signal existed for this and was
-        // connected to nothing at all, its comment notwithstanding.
-        const QString baselineId =
-                this->registerAnalysisProduct(u"baseline"_s, u"Baseline-subtracted cube"_s,
-                                              { { u"Status"_s, u"running…"_s } }, dlg);
-        QObject::connect(dlg, &BaselineDialog::baselineResultReady, this,
-                         [this, baselineId](const QString &newDatasetId, const QString &outputPath,
-                                            const QString &summary) {
-                             this->completeBaselineProduct(baselineId, newDatasetId, outputPath,
-                                                           summary);
-                         });
-    });
-
-    // S-04 Stack spectral cubes
-    QObject::connect(ui->actionStackCubes, &QAction::triggered, this, [this]() {
-        if (!this->hasBackendVisibleDataset()) {
-            return;
-        }
-        // Enumerate ALL cube datasets open in this backend session, not just
-        // this window's own dataset, so the user can actually pick ≥2 cubes
-        // to stack. Done in a worker because BackendClient is synchronous.
-        const QString url       = this->remoteBackendUrl;
-        const QString token     = this->remoteBackendToken;
-        const QString sessionId = this->remoteSessionId;
-        const QString currentId = this->remoteDatasetId;
-        auto *watcher = new QFutureWatcher<BackendSessionDatasetsResult>(this);
-        QPointer<vtkWindowCube> self(this);
-        QObject::connect(watcher, &QFutureWatcher<BackendSessionDatasetsResult>::finished,
-                         this, [self, watcher, url, token, sessionId, currentId]() {
-                             const auto listing = watcher->result();
-                             watcher->deleteLater();
-                             if (!self) return;
-                             if (!listing.valid) {
-                                 QMessageBox::warning(self,
-                                                      u"Stack spectral cubes"_s,
-                                                      u"Could not list session datasets: %1"_s
-                                                              .arg(listing.error));
-                                 return;
-                             }
-                             std::vector<StackDialog::DatasetEntry> entries;
-                             entries.reserve(listing.datasets.size());
-                             for (const auto &d : listing.datasets) {
-                                 // Use the file basename as the human label so the user can
-                                 // tell the cubes apart; fall back to the dataset id when
-                                 // the backend did not report a path. The path travels too,
-                                 // so StackDialog can collapse the rows that are the same
-                                 // FILE registered twice.
-                                 const QString fileName = QFileInfo(d.path).fileName();
-                                 const QString label = fileName.isEmpty() ? d.datasetId : fileName;
-                                 entries.push_back({ d.datasetId, d.kind, label,
-                                                     d.width, d.height, d.depth, d.path });
-                             }
-                             // Shared ownership: the async stack run captures a copy
-                             // of the shared_ptr, so the client survives an early
-                             // dialog close (no use-after-free).
-                             auto client = std::make_shared<BackendClient>(url, token);
-                             client->setSessionId(sessionId);
-                             auto *dlg = new StackDialog(client, sessionId, entries,
-                                                         currentId, self);
-                             dlg->setAttribute(Qt::WA_DeleteOnClose);
-                             // #5: the stacked spectrum becomes a first-class SPEC pane product
-                             // (not a standalone plot window) — same pattern as Line-width for
-                             // images. The stacked channel axis has no shared spectral WCS (the
-                             // inputs are different cubes), so x is channel index.
-                             QObject::connect(
-                                     dlg, &StackDialog::spectrumReady, self,
-                                     [self](const QVector<double> &values, const QString &label,
-                                            const QVariantMap &meta) {
-                                         QVector<double> chan(values.size());
-                                         for (int i = 0; i < values.size(); ++i)
-                                             chan[i] = static_cast<double>(i);
-                                         // Each stack is a DISTINCT product (compare two stacks),
-                                         // so the stableKey carries an incrementing suffix.
-                                         const QString key =
-                                                 u"stack%1"_s.arg(++self->m_stackCount);
-                                         self->addSpectrumProduct(u"stack"_s, key, label, chan,
-                                                                  values, u"Channel"_s, u"Flux"_s,
-                                                                  meta);
-                                     });
-                             // Non-modal to stay consistent with the other tool
-                             // dialogs (Linewidth, Baseline, LUT customizer); the
-                             // long-running compute already shows its own modal
-                             // QProgressDialog so the wait is still indicated.
-                             dlg->show();
-                         });
-        watcher->setFuture(QtConcurrent::run([url, token, sessionId]() {
-            BackendClient c(url, token);
-            c.setSessionId(sessionId);
-            return c.listSessionDatasets(sessionId);
-        }));
-    });
+    // Line-width map, baseline subtraction and stacking: tools switched on in
+    // Tools; their parameters are blocks of the right Inspector (issue #685,
+    // vtkWindowCube_SpectralTools.cpp).
+    this->setupLinewidthTool();
+    this->setupBaselineTool();
+    this->setupStackTool();
 
     this->updateBackendDerivedActionsAvailability();
 
@@ -3051,6 +2888,8 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
 
     // ANALYSIS: angular power spectrum and skeleton of the moment map (#29).
     this->setupMomentMapTextureTools();
+    // ANALYSIS: Gaussian components of a region of the slice or moment map (#493).
+    this->setupImageFit();
 
     // ANALYSIS: contours of the slice and of the maps in the panes (#681).
     this->setupContourTool();
@@ -3134,7 +2973,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     m_actLteCo->setToolTip(
             u"Optical depth, T_ex, column densities, N(H₂) and mass from ¹³CO and C¹⁸O "
             u"(optionally ¹²CO) open in this session, per region and as maps."_s);
-    QObject::connect(m_actLteCo, &QAction::triggered, this, &vtkWindowCube::openLteCoDialog);
+    this->setupLteTool();   // switched on in Tools, parameters in the Inspector (#685)
 
     m_actKinematicLasso = ui->menuTools->addAction(u"Kinematic Lasso (click to select)"_s);
     m_actKinematicLasso->setCheckable(true);
@@ -3316,6 +3155,12 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->actionCircleRegion  = ui->menuTools->addAction(u"Circle Region Analysis"_s);
     this->actionPolygonRegion = ui->menuTools->addAction(u"Polygon Region Analysis"_s);
     this->actionAnnulusRegion = ui->menuTools->addAction(u"Annulus Region Analysis"_s);
+    this->actionPolylineRegion = ui->menuTools->addAction(u"Polyline Region (path of vertices)"_s);
+    this->actionPolylineRegion->setToolTip(
+            u"Click each vertex of a path (a jet, a filament, a ridge), double-click to finish: "
+            u"kept as a line region of the list, with vertices to drag. Its values along the "
+            u"path: Tools ▸ Profile Along Path; the same path can cut a PV."_s);
+    this->actionPolylineRegion->setCheckable(true);
     this->actionBoxRegion->setCheckable(true);
     this->actionCircleRegion->setCheckable(true);
     this->actionPolygonRegion->setCheckable(true);
@@ -3333,6 +3178,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         regionGroup->addAction(this->actionCircleRegion);
         regionGroup->addAction(this->actionPolygonRegion);
         regionGroup->addAction(this->actionAnnulusRegion);
+        regionGroup->addAction(this->actionPolylineRegion);
     }
     QObject::connect(this->actionBoxRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Box, checked); });
@@ -3342,6 +3188,9 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                      [this](bool checked) { this->setRegionMode(RegionMode::Polygon, checked); });
     QObject::connect(this->actionAnnulusRegion, &QAction::toggled, this,
                      [this](bool checked) { this->setRegionMode(RegionMode::Annulus, checked); });
+    QObject::connect(this->actionPolylineRegion, &QAction::toggled, this,
+                     [this](bool checked) { this->setRegionMode(RegionMode::Polyline, checked); });
+    this->setupPathProfile();
 
     // Wire the sidebar Tools page buttons to their actions via CubeUiAssembler.
     if (m_uiAssembler) {
@@ -4712,7 +4561,8 @@ void vtkWindowCube::finalizePvInteraction()
         return;   // lasso 2-D edit consumes the right-click / double-click
     }
 
-    if (this->regionMode == RegionMode::Polygon && this->regionDragging) {
+    if ((this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline)
+        && this->regionDragging) {
         if (this->finalizePolygonRegion()) {
             this->active2dWin()->Render();
         }
@@ -4834,6 +4684,9 @@ void vtkWindowCube::setPvModeActive(bool active)
     }
     if (this->actionPolygonRegion && this->actionPolygonRegion->isChecked()) {
         this->actionPolygonRegion->setChecked(false);
+    }
+    if (this->actionPolylineRegion && this->actionPolylineRegion->isChecked()) {
+        this->actionPolylineRegion->setChecked(false);
     }
     if (this->actionAnnulusRegion && this->actionAnnulusRegion->isChecked()) {
         this->actionAnnulusRegion->setChecked(false);
@@ -6755,8 +6608,8 @@ void vtkWindowCube::exportPvPathAsRegions()
     }
     // Regions of the window's list (pixels, 0-based like the path): the file
     // dialog of Tools > Regions > Export then writes them in ds9 or CRTF, in
-    // pixels or the sky frame. ds9 takes the path as a segment; CRTF, which has
-    // no polyline, as one line per segment.
+    // pixels or the sky frame. ds9 takes the path as a segment; CRTF as one
+    // polyline.
     std::vector<visivo::regions::Region> regions;
     visivo::regions::Region line;
     line.shape = visivo::regions::Shape::Line;
@@ -8640,7 +8493,7 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     // The 3-D counterpart of Extract Spectrum: click the cutting plane in the
     // 3-D view instead of a pixel on the slice. The gate already knew about it
     // (view3dTools) but it was listed nowhere a user browses tools — only in
-    // the View menu and the INTERACTION dock.
+    // the View menu and (until #684) the INTERACTION dock.
     add(u"Spectral"_s, self->actionPickSpectrum3d);
     add(u"Spectral"_s, self->m_actPinSpectrum);
     add(u"Spectral"_s, self->actionExtractPvDiagram);
@@ -8658,6 +8511,8 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
 
     add(u"Statistics"_s, self->actionEstimateNoise);
     add(u"Statistics"_s, self->m_actSliceHistogram);
+    // Issue #493: Gaussian components of a region of the slice or moment map.
+    add(u"Statistics"_s, self->m_actImageFit);
 
     // Contours of the 2-D slice and of the maps in the panes: switched on here,
     // set up in Inspector > Parameters (vtkWindowCube_Contours.cpp).
@@ -8677,6 +8532,8 @@ QVector<vtkWindowCube::CubeTool> vtkWindowCube::cubeTools() const
     add(u"Regions"_s, self->actionCircleRegion);
     add(u"Regions"_s, self->actionPolygonRegion);
     add(u"Regions"_s, self->actionAnnulusRegion);
+    add(u"Regions"_s, self->actionPolylineRegion);
+    add(u"Regions"_s, self->m_actPathProfile);
     add(u"Regions"_s, self->m_actMaskRegion);
     // The region list (issue #341): what acts on the selected region.
     add(u"Regions"_s, self->m_actRegionProperties);
@@ -8938,51 +8795,19 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     rootLay->setContentsMargins(0, 0, 0, 0);
     rootLay->setSpacing(0);
 
-    const QString hdrCss = QStringLiteral(
-            "QPushButton{background:transparent;border:none;color:%1;%2"
-            "padding:8px 14px;text-align:left;}")
-            .arg(fgMuted, VisivoTheme::sectionHeaderCss());
-
-    // Collapsible flat section: header (▼/▶) + content. A full-width rule is drawn
-    // only when @p divider — a section reads from the weight of its header, so the
-    // collapsible ▶ sections (INTERACTION / SLICE ANIMATION) carry no line (§3.0c).
-    // QPushButton, not QToolButton: Qt's stylesheet `text-align` is honoured by
-    // QPushButton and silently ignored by QToolButton, which always centres its
-    // label. The headers had carried `text-align:left` all along and still came
-    // out centred, out of line with every control underneath them.
+    // Collapsible flat section: the shared header (▼/▶) + content, the same one
+    // the Inspector's sections use (issue #684). A full-width rule is drawn only
+    // when @p divider: a section reads from the weight of its header, so the
+    // collapsible ▶ sections (INTERACTION / SLICE ANIMATION) carry no line
+    // (§3.0c).
     auto addSection = [&](const QString &title, bool expanded, bool divider = true,
-                          QPushButton **outHdr = nullptr) -> QVBoxLayout * {
-        auto *hdr = new QPushButton(root);
-        if (outHdr)
-            *outHdr = hdr;
-        hdr->setCheckable(true);
-        hdr->setChecked(expanded);
-        hdr->setCursor(Qt::PointingHandCursor);
-        hdr->setFlat(true);
-        // TabFocus is what QToolButton set for itself, so the headers stay
-        // reachable by keyboard exactly as before; QPushButton's own default
-        // (StrongFocus) would additionally take focus on a click.
-        hdr->setFocusPolicy(Qt::TabFocus);
-        hdr->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        hdr->setStyleSheet(hdrCss);
-        auto setTxt = [hdr, title](bool on) { hdr->setText((on ? u"▼  "_s : u"▶  "_s) + title); };
-        setTxt(expanded);
-        rootLay->addWidget(hdr);
-        auto *content = new QWidget(root);
-        auto *cl = new QVBoxLayout(content);
-        cl->setContentsMargins(10, 0, 10, 8);
-        cl->setSpacing(6);   // rows are fixed 28 → step ≈ 34 (§3.0c density)
-        content->setVisible(expanded);
-        rootLay->addWidget(content);
-        QObject::connect(hdr, &QPushButton::toggled, content,
-                         [content, setTxt](bool on) { setTxt(on); content->setVisible(on); });
-        if (divider) {
-            auto *rule = new QFrame(root);
-            rule->setFixedHeight(1);
-            rule->setStyleSheet(u"background: rgba(4,138,191,0.20); border:none;"_s);
-            rootLay->addWidget(rule);
-        }
-        return cl;
+                          visivo::dock::CollapsibleSection **outSection = nullptr)
+            -> QVBoxLayout * {
+        auto *section = new visivo::dock::CollapsibleSection(title, expanded, divider, root);
+        if (outSection)
+            *outSection = section;
+        rootLay->addWidget(section);
+        return section->contentLayout();
     };
 
     // Detach a widget from its current layout before re-hosting it, so no stale
@@ -8997,9 +8822,9 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     // ── DISPLAY — <active pane> (§5.2): a stacked section. Page 0 = the 3D controls
     // (unchanged). Page 1 = the 2D/Moment pane page driving the active Pane2DView. The
     // header text + current page follow the active pane via activePaneChanged.
-    QPushButton *dispHdr = nullptr;
-    QVBoxLayout *disp = addSection(u"DISPLAY, 3D"_s, true, true, &dispHdr);
-    m_displayHeaderBtn = dispHdr;
+    visivo::dock::CollapsibleSection *dispSection = nullptr;
+    QVBoxLayout *disp = addSection(u"DISPLAY, 3D"_s, true, true, &dispSection);
+    m_displaySection = dispSection;
     auto *dispStack = new QStackedWidget(root);
     m_displayStack = dispStack;
     disp->addWidget(dispStack);
@@ -9048,27 +8873,15 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     }
     QWidget *volRow = nullptr;
     if (auto *v = m_uiAssembler->volumeModeCombo()) {
-        volRow = new QWidget();
-        auto *h = new QHBoxLayout(volRow);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
         // Labelled, like the "Surface color" row it swaps with. Bare, it was a
         // second full-width segmented bar sitting directly under the
-        // Isosurface/Volume one and looking exactly like it — so switching mode,
+        // Isosurface/Volume one and looking exactly like it, so switching mode,
         // which replaces this row with the sparser surface-colour row, read as
-        // the mode selector itself changing size. (It does not: measured at
-        // 252 px in both modes.) A word in front makes them two controls
-        // instead of twins.
-        auto *l = new QLabel(u"Blend"_s, volRow);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
+        // the mode selector itself changing size. A word in front makes them two
+        // controls instead of twins.
         rehost(v);
         v->setMinimumWidth(0);
-        v->setParent(volRow);
-        h->addWidget(v, 1);
-        // Same fixed step as surfRow, so the block below the selector keeps its
-        // height across the swap.
-        volRow->setFixedHeight(28);
+        volRow = visivo::dock::makeKeyValueRow(u"Blend"_s, v, root);
         classicTop->addWidget(volRow);
     }
     // Cinematic lighting (issue #101), with the blend mode it modifies.
@@ -9117,47 +8930,35 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         card->hide();
         this->m_rtCard = card;
     }
-    {   // Threshold: label + mono value, then the slider full-width.
-        auto *r = new QWidget();
-        auto *h = new QHBoxLayout(r);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Threshold"_s, r);
-        l->setStyleSheet(labelCss);
+    {   // Threshold: label + mono value in the dock's label/value grid, then the slider.
         const QString thresholdTip =
                 u"Voxels below this value are transparent in the volume (in MIP, a ray whose "
                 u"maximum is below it) and emit no light in the ray-traced view; "
                 u"the isosurface is drawn at it. The slider follows the colour map's scale "
                 u"(Edit)."_s;
-        l->setToolTip(thresholdTip);
         if (ui->lineThreshold)
             ui->lineThreshold->setToolTip(thresholdTip);
         if (ui->sliderThreshold)
             ui->sliderThreshold->setToolTip(thresholdTip);
-        h->addWidget(l, 1);
         if (ui->lineThreshold) {
             rehost(ui->lineThreshold);
-            ui->lineThreshold->setParent(r);
-            // Room for the full value ("0.188071" = 8 chars, allow ~11).
-            ui->lineThreshold->setMinimumWidth(96);
-            ui->lineThreshold->setMaximumWidth(140);
             ui->lineThreshold->setAlignment(Qt::AlignRight);
-            // Compact field (§3.0c): 26 px tall, mono 12, right-aligned value.
-            ui->lineThreshold->setFixedHeight(26);
+            // Mono 12, right-aligned value; the row gives it the value column
+            // and the shared field height.
             ui->lineThreshold->setStyleSheet(
                     u"QLineEdit { font-family:'JetBrains Mono','SF Mono',monospace;"
                     u" font-size:12px; padding:2px 8px; }"_s);
-            h->addWidget(ui->lineThreshold, 0);
+            auto *row = visivo::dock::makeKeyValueRow(u"Threshold"_s, ui->lineThreshold, root);
+            row->setToolTip(thresholdTip);
+            thresholdRows->addWidget(row);
         }
-        r->setFixedHeight(28);   // deterministic row step (§3.0c density)
-        thresholdRows->addWidget(r);
     }
     if (ui->sliderThreshold) {
         rehost(ui->sliderThreshold);
         ui->sliderThreshold->setParent(root);
         // Compact row step (§3.0c): setMaximumHeight alone loses to the QSlider's
         // style-imposed minimumHeight (groove + 14px handle + margin:-5px), so the
-        // slider kept rendering ~39 px and dominated the Threshold→slider step.
+        // slider kept rendering ~39 px and dominated the Threshold->slider step.
         // setFixedHeight forces min==max==22.
         ui->sliderThreshold->setFixedHeight(22);
         thresholdRows->addWidget(ui->sliderThreshold);
@@ -9166,6 +8967,10 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         m_thresholdShareLabel = new QLabel(root);
         m_thresholdShareLabel->setStyleSheet(labelCss);
         m_thresholdShareLabel->setAlignment(Qt::AlignRight);
+        // It wraps rather than being cut at the column's edge ("22 % of voxels
+        // above" read "22 % of voxels abo").
+        m_thresholdShareLabel->setWordWrap(true);
+        m_thresholdShareLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         m_thresholdShareLabel->setToolTip(
                 u"The share of the cube's voxels above the threshold, in the copy this "
                 u"viewer holds. Voxels below it are transparent in the volume; "
@@ -9179,56 +8984,26 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     disp3d->addWidget(m_rtCard);
     disp3d->addWidget(classicBottomBox);
     {   // Color map: LUT combo + "Edit" link (no full-width "Advanced…").
-        auto *r = new QWidget();
-        auto *h = new QHBoxLayout(r);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Color map"_s, r);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
+        QWidget *lutField = m_uiAssembler->lutCombo();
+        QToolButton *edit = m_uiAssembler->lutEdit3dButton();
         if (auto *lut = m_uiAssembler->lutCombo()) {
             rehost(lut);
-            // Let the combo shrink in the narrow dock instead of forcing the row
-            // wider than the viewport (which clipped the whole content on the right).
-            lut->setMinimumWidth(0);
-            lut->setMinimumContentsLength(3);
-            lut->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-            lut->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-            // Field height is a theme constant, not a per-widget property: match the
-            // threshold line edit (26 px) so the two inputs in this column align (§3.0c).
-            lut->setFixedHeight(26);
-            lut->setParent(r);
-            h->addWidget(lut, 1);
+            visivo::dock::styleColourMapCombo(lut);
         }
-        if (auto *edit = m_uiAssembler->lutEdit3dButton()) {
+        if (edit) {
             rehost(edit);
-            edit->setParent(r);
             edit->setText(u"Edit"_s);
-            edit->setToolButtonStyle(Qt::ToolButtonTextOnly);
-            edit->setStyleSheet(
-                    QStringLiteral("QToolButton{background:transparent;border:none;color:%1;"
-                                   "font-size:11px;font-weight:600;}")
-                            .arg(pri));
-            h->addWidget(edit, 0);
+            visivo::dock::styleLinkButton(edit);
         }
-        r->setFixedHeight(28);   // deterministic row step (§3.0c density)
-        classicBottom->addWidget(r);
+        classicBottom->addWidget(visivo::dock::makeKeyValueRow(
+                u"Color map"_s, visivo::dock::makeValueWithAction(lutField, edit, root), root));
     }
     QWidget *surfRow = nullptr;
     if (ui->btnCubeColor) {
-        surfRow = new QWidget();
-        auto *h = new QHBoxLayout(surfRow);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Surface color"_s, surfRow);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 1);
         // Surfaces at several levels are a tool of the right Inspector (Tools >
         // Isosurface Levels), not a button of this dock (issue #685).
         rehost(ui->btnCubeColor);
-        ui->btnCubeColor->setParent(surfRow);
-        h->addWidget(ui->btnCubeColor, 0);
-        surfRow->setFixedHeight(28);   // deterministic row step (§3.0c density)
+        surfRow = visivo::dock::makeKeyValueRow(u"Surface color"_s, ui->btnCubeColor, root);
         classicBottom->addWidget(surfRow);
     }
     {
@@ -9273,20 +9048,12 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         v->setContentsMargins(12, 8, 12, 8);
         // The PV diagram's stretch: the same three segments as a map's, driving
         // the diagram's own colour scale (it is not a Pane2DView).
-        m_pvScaleRow = new QWidget(page);
-        auto *h = new QHBoxLayout(m_pvScaleRow);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Scale"_s, m_pvScaleRow);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
-        m_pvScaleSeg = new SegmentedToggle(m_pvScaleRow);
+        m_pvScaleSeg = new SegmentedToggle(page);
         m_pvScaleSeg->addItem(u"Linear"_s);
         m_pvScaleSeg->addItem(u"Log"_s);
         m_pvScaleSeg->addItem(u"Sqrt"_s);
         m_pvScaleSeg->setMinimumWidth(0);
-        h->addWidget(m_pvScaleSeg, 1);
-        m_pvScaleRow->setFixedHeight(28);
+        m_pvScaleRow = visivo::dock::makeKeyValueRow(u"Scale"_s, m_pvScaleSeg, page);
         m_pvScaleRow->hide();
         v->addWidget(m_pvScaleRow);
         buildPvDisplayControls(page, v);
@@ -9308,13 +9075,10 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     }
     // Pages added after the first never emitted currentChanged: size them now.
     emit dispStack->currentChanged(dispStack->currentIndex());
-    // The DISPLAY section header + which page follow the active pane; keep the header
-    // text correct through collapse/expand too (its built-in setTxt would revert it).
+    // The DISPLAY section header + which page follow the active pane (the section
+    // keeps its glyph in step with collapse and expand by itself).
     QObject::connect(this, &vtkWindowCube::activePaneChanged, root,
                      [this](int) { updateDisplaySectionForActivePane(); });
-    if (m_displayHeaderBtn)
-        QObject::connect(m_displayHeaderBtn, &QPushButton::toggled, root,
-                         [this](bool) { updateDisplaySectionForActivePane(); });
     updateDisplaySectionForActivePane();
 
     // ── LAYERS — visibility rows, filtered to the active pane ─────────────────
@@ -9397,17 +9161,11 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     // answer. It also follows the checkbox: a control for a layer that is off is
     // not worth the row.
     if (m_cuttingPlaneOpacitySlider) {
-        auto *row = new QWidget();
-        auto *h = new QHBoxLayout(row);
-        h->setContentsMargins(20, 0, 0, 0);   // indent: it belongs to the row above
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Opacity"_s, row);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
         rehost(m_cuttingPlaneOpacitySlider);
-        m_cuttingPlaneOpacitySlider->setParent(row);
         m_cuttingPlaneOpacitySlider->setToolTip(u"Opacity of the cutting plane."_s);
-        h->addWidget(m_cuttingPlaneOpacitySlider, 1);
+        // A row of the dock's label/value grid, like every other: its slider
+        // starts where the fields above and below it do.
+        auto *row = visivo::dock::makeKeyValueRow(u"Opacity"_s, m_cuttingPlaneOpacitySlider, root);
         lay->addWidget(row);
         m_layerRowCuttingPlaneOpacity = row;
 
@@ -9452,34 +9210,16 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     // produced both live in the Inspector. Reach is covered by the Tools menu
     // and ⌘K, and the Inspector's rail expands in one click (user request).
 
-    // ── INTERACTION ▶ (collapsed) ─────────────────────────────────────────────
-    QVBoxLayout *inter = addSection(u"INTERACTION"_s, false, /*divider=*/false);
-    {
-        auto *cb = new QCheckBox(u"Pick spectrum on cutting plane"_s);
-        cb->setStyleSheet(QStringLiteral("color:%1; font-family:'Lato'; font-size:11px;").arg(fg));
-        if (actionPickSpectrum3d) {
-            cb->setChecked(actionPickSpectrum3d->isChecked());
-            QObject::connect(cb, &QCheckBox::clicked, actionPickSpectrum3d,
-                             [this]() { actionPickSpectrum3d->trigger(); });
-            QObject::connect(actionPickSpectrum3d, &QAction::toggled, cb,
-                             [cb](bool on) { QSignalBlocker b(cb); cb->setChecked(on); });
+    // ── A simulation volume's display controls: slice axis and position, units
+    // and time, the fields, the AMR mesh (issue #684). They decide how the data
+    // looks, so they are here with DISPLAY and LAYERS, not in the Inspector.
+    this->addSimulationDisplaySections(rootLay);
+    // A radio cube's brightness unit is display too: its own UNITS section.
+    this->addBrightnessDisplaySection(rootLay);
 
-            // No longer gated on the cutting plane. It once picked only that
-            // plane, so the plane was a prerequisite; now it reads the volume and
-            // the isosurface too, and requiring the plane would block the case
-            // the tool exists for — a feature you can see in the rendering and
-            // in no single channel.
-            cb->setToolTip(
-                    u"Click the 3D view to plot the spectrum at what you clicked. "
-                    u"Which voxel that is follows the blend mode: MIP gives the "
-                    u"brightest sample along the ray, Composite the front surface, "
-                    u"the isosurface and the cutting plane the point you hit. The "
-                    u"status bar names the channel and its velocity."_s);
-        } else {
-            cb->setEnabled(false);
-        }
-        inter->addWidget(cb);
-    }
+    // No INTERACTION section any more: its one control, "Pick spectrum on cutting
+    // plane", is a tool, and tools are switched on from Tools ▸ Spectral (and the
+    // Inspector's Analysis list), which already list the same action (issue #684).
 
     // ── SLICE ANIMATION ▶ (collapsed) ─────────────────────────────────────────
     QVBoxLayout *anim = addSection(u"SLICE ANIMATION"_s, false, /*divider=*/false);
@@ -10459,36 +10199,19 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
 
     // Color map + Edit (Edit → the active pane's OWN lookup table, §5.2).
     {
-        auto *r = new QWidget();
-        auto *h = new QHBoxLayout(r);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Color map"_s, r);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
-        m_paneLutCombo = new QComboBox(r);
+        m_paneLutCombo = new QComboBox(page);
         // §5.4b: the six curated maps, then "More maps…" as the last entry (opens the full
         // registry picker). NOT the whole VTK registry, and never MinMax (a range mode).
         for (const QString &qn : curatedColorMaps())
             m_paneLutCombo->addItem(QIcon(CubeUiAssembler::buildLutPreview(qn, 48, 12)), qn);
         m_paneLutCombo->insertSeparator(m_paneLutCombo->count());
         m_paneLutCombo->addItem(u"More maps…"_s);
-        m_paneLutCombo->setMinimumWidth(0);
-        m_paneLutCombo->setMinimumContentsLength(3);
-        m_paneLutCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        m_paneLutCombo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        m_paneLutCombo->setFixedHeight(26);
-        h->addWidget(m_paneLutCombo, 1);
-        auto *edit = new QToolButton(r);
+        visivo::dock::styleColourMapCombo(m_paneLutCombo);
+        auto *edit = new QToolButton(page);
         edit->setText(u"Edit"_s);
-        edit->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        edit->setCursor(Qt::PointingHandCursor);
-        edit->setStyleSheet(QStringLiteral("QToolButton{background:transparent;border:none;"
-                                           "color:%1;font-size:11px;font-weight:600;}")
-                                    .arg(pri));
-        h->addWidget(edit, 0);
-        r->setFixedHeight(28);
-        lay->addWidget(r);
+        visivo::dock::styleLinkButton(edit);
+        lay->addWidget(visivo::dock::makeKeyValueRow(
+                u"Color map"_s, visivo::dock::makeValueWithAction(m_paneLutCombo, edit, page), page));
         QObject::connect(m_paneLutCombo, &QComboBox::currentTextChanged, this,
                          [this](const QString &name) {
                              if (m_applyingPaneDisplay)
@@ -10510,45 +10233,31 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
     // decades and needs Log as much as the slice does). Each Product pane keeps
     // its own; the product remembers the last choice for its next mount.
     {
-        m_paneScaleRow = new QWidget();
-        auto *h = new QHBoxLayout(m_paneScaleRow);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(8);
-        auto *l = new QLabel(u"Scale"_s, m_paneScaleRow);
-        l->setStyleSheet(labelCss);
-        h->addWidget(l, 0);
-        m_paneScaleSeg = new SegmentedToggle(m_paneScaleRow);
+        m_paneScaleSeg = new SegmentedToggle(page);
         m_paneScaleSeg->addItem(u"Linear"_s);
         m_paneScaleSeg->addItem(u"Log"_s);
         m_paneScaleSeg->addItem(u"Sqrt"_s);   // LutScale has no Asinh; Sqrt is the DS9/CARTA stretch
         m_paneScaleSeg->setMinimumWidth(0);
-        h->addWidget(m_paneScaleSeg, 1);
-        m_paneScaleRow->setFixedHeight(28);
+        m_paneScaleRow = visivo::dock::makeKeyValueRow(u"Scale"_s, m_paneScaleSeg, page);
         lay->addWidget(m_paneScaleRow);
     }
 
-    // Same range on every channel (2D Slice only).
+    // Same range, all channels (2D Slice only).
     {
-        m_sliceRangeLockRow = new QWidget();
-        auto *h = new QHBoxLayout(m_sliceRangeLockRow);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(6);
-        m_sliceRangeLock = new QCheckBox(u"Same range on every channel"_s, m_sliceRangeLockRow);
+        m_sliceRangeLock = new QCheckBox(u"Same range, all channels"_s, page);
         m_sliceRangeLock->setStyleSheet(labelCss);
         m_sliceRangeLock->setToolTip(
                 u"Keep this colour range while you move through the channels, so emission "
                 u"compares by colour from one channel to the next. Off: each channel is "
                 u"stretched to its own minimum and maximum.\n\n"
                 u"Choosing a range yourself (percentile, clip values, histogram) turns this on."_s);
-        h->addWidget(m_sliceRangeLock, 1);
-        auto *cubeBtn = new QToolButton(m_sliceRangeLockRow);
+        auto *cubeBtn = new QToolButton(page);
         cubeBtn->setText(u"Cube range"_s);
-        cubeBtn->setCursor(Qt::PointingHandCursor);
+        visivo::dock::styleLinkButton(cubeBtn);
         cubeBtn->setToolTip(u"Use the minimum and maximum of the whole cube for every channel "
                             u"(of the loaded cube: the preview's until the full resolution is "
                             u"loaded)."_s);
-        h->addWidget(cubeBtn, 0);
-        m_sliceRangeLockRow->setFixedHeight(28);
+        m_sliceRangeLockRow = visivo::dock::makeCheckRow(m_sliceRangeLock, cubeBtn, page);
         lay->addWidget(m_sliceRangeLockRow);
         QObject::connect(m_sliceRangeLock, &QCheckBox::toggled, this, [this](bool on) {
             if (m_applyingPaneDisplay)
@@ -10649,7 +10358,11 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
                                      .arg(QLatin1StringView(VisivoTheme::kSurface()),
                                           QLatin1StringView(VisivoTheme::kOutline()),
                                           QLatin1StringView(VisivoTheme::kOnSurfaceVariant()), pri));
+            // Four equal columns of the dock's width, whatever the label.
+            b->setMinimumWidth(0);
+            b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             pg->addWidget(b, rowN, col);
+            pg->setColumnStretch(col, 1);
             if (++col == 4) {
                 col = 0;
                 ++rowN;
@@ -10674,38 +10387,27 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
         lay->addWidget(presets);
     }
     {
-        auto *r = new QWidget();
-        auto *h = new QHBoxLayout(r);
-        h->setContentsMargins(0, 0, 0, 0);
-        h->setSpacing(6);
-        auto *l = new QLabel(u"Clip"_s, r);
-        l->setStyleSheet(labelCss);
-        l->setToolTip(u"The display range in data units: pixels at or below the first "
-                      u"value take the bottom colour, at or above the second the top. "
-                      u"The percentile buttons above fill these in; type to override."_s);
-        h->addWidget(l, 0);
         auto mkSpin = [&]() {
-            auto *s = new SigFigSpinBox(r);   // (c) compact 6-sig-fig display, full value in tooltip
+            auto *s = new SigFigSpinBox(page);   // (c) compact 6-sig-fig display, full value in tooltip
             s->setRange(-1e30, 1e30);
             s->setDecimals(6);   // keep precision; the width fix below is the size policy
             s->setButtonSymbols(QAbstractSpinBox::NoButtons);
-            s->setFixedHeight(26);
             // A ±1e30 range at N decimals gives a HUGE minimumSizeHint (space for a
             // 38-char value), so two side-by-side overflow the 272 px dock and clip the
-            // whole page. Ignore the width hint (like the colormap combo) so the stretch
-            // factor compresses both to fit; the value scrolls inside the field.
-            s->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-            s->setMinimumWidth(0);
+            // whole page. The pair below gives both the same share of the value column
+            // whatever the hint; the value scrolls inside the field.
             s->setStyleSheet(u"QDoubleSpinBox{font-family:'JetBrains Mono','SF Mono',monospace;"
                              u"font-size:11px;padding:2px 6px;}"_s);
             return s;
         };
         m_paneRangeMin = mkSpin();
         m_paneRangeMax = mkSpin();
-        h->addWidget(m_paneRangeMin, 1);
-        h->addWidget(m_paneRangeMax, 1);
-        r->setFixedHeight(28);
-        lay->addWidget(r);
+        auto *clipRow = visivo::dock::makeKeyValueRow(
+                u"Clip"_s, visivo::dock::makeValuePair(m_paneRangeMin, m_paneRangeMax, page), page);
+        clipRow->setToolTip(u"The display range in data units: pixels at or below the first "
+                            u"value take the bottom colour, at or above the second the top. "
+                            u"The percentile buttons above fill these in; type to override."_s);
+        lay->addWidget(clipRow);
         QObject::connect(m_paneRangeMin, &QDoubleSpinBox::editingFinished, this,
                          [this]() { applyPaneDisplayRange(true); });
         QObject::connect(m_paneRangeMax, &QDoubleSpinBox::editingFinished, this,
@@ -10767,7 +10469,7 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
 {
     // The active pane may have changed: the colour map panel follows it.
     this->bindLutPanel(/*force=*/false);
-    if (!m_displayStack || !m_displayHeaderBtn)
+    if (!m_displayStack || !m_displaySection)
         return;
     const ViewId kind =
             (m_activePane >= 0 && m_activePane < 4) ? m_slots[m_activePane].view.kind : ViewId::None;
@@ -10817,8 +10519,7 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
                   : (kind == ViewId::Spectrum) ? u"SPECTRUM"_s
                   : hasActive                  ? u"NO PRODUCT"_s   // a None "empty" pane is active
                                                : u"NO PANE SELECTED"_s;
-    const bool open = m_displayHeaderBtn->isChecked();
-    m_displayHeaderBtn->setText((open ? u"▼  "_s : u"▶  "_s) + u"DISPLAY - "_s + title);
+    m_displaySection->setTitle(u"DISPLAY - "_s + title);
 
     // LAYERS follows the active pane. Volume, the cutting plane and the WCS axes
     // are 3-D actors; contours are drawn into the slice renderer. Showing all of
@@ -10852,7 +10553,7 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
     QScopedValueRollback<bool> paneDisplayGuard(m_applyingPaneDisplay, true);
     if (m_paneScaleRow)
         m_paneScaleRow->setVisible(true);   // the slice and every image product
-    // "Same range on every channel" means nothing while the slice shows a map.
+    // "Same range, all channels" means nothing while the slice shows a map.
     if (m_sliceRangeLockRow)
         m_sliceRangeLockRow->setVisible(kind == ViewId::Slice2D
                                         && m_sliceBackdropProductId.isEmpty());
@@ -11253,6 +10954,16 @@ void vtkWindowCube::focusSessionViewIfVisible(const QString &viewTag, const QStr
     //
     // What it deliberately does NOT do is mount anything or move panes around: a
     // row that is not on screen is left alone, and double-click still mounts it.
+    // The row of an added field: its settings come up in the left dock's FIELDS
+    // section (#684). Not a pane to focus, so nothing else to do.
+    if (const QString field = this->addedFieldOfRow(productId); !field.isEmpty()) {
+        if (m_detailField != field) {
+            m_wantedField = field;
+            this->rebuildFieldsPanel();
+        }
+        return;
+    }
+
     PaneView target;
     if (viewTag == u"view3d"_s)
         target = { ViewId::View3D, {} };
@@ -12271,7 +11982,8 @@ bool vtkWindowCube::anyTool2dArmed() const
     const auto armed = [](const QAction *a) { return a && a->isChecked(); };
     return armed(ui->actionExtractSpectrum) || armed(actionExtractPvDiagram.data())
             || armed(actionBoxRegion.data()) || armed(actionCircleRegion.data())
-            || armed(actionPolygonRegion.data()) || armed(actionAnnulusRegion.data());
+            || armed(actionPolygonRegion.data()) || armed(actionAnnulusRegion.data())
+            || armed(actionPolylineRegion.data());
 }
 
 bool vtkWindowCube::anyTool3dArmed() const
@@ -12302,6 +12014,7 @@ bool vtkWindowCube::disarmArmedTools()
     for (QAction *a : { ui->actionExtractSpectrum, actionExtractPvDiagram.data(),
                         actionBoxRegion.data(), actionCircleRegion.data(),
                         actionPolygonRegion.data(), actionAnnulusRegion.data(),
+                        actionPolylineRegion.data(),
                         m_actKinematicLasso.data(), actionPickSpectrum3d.data() }) {
         if (a && a->isChecked()) {
             a->setChecked(false);   // its own toggled() handler tears the tool down
@@ -13642,23 +13355,9 @@ void vtkWindowCube::updateActiveMapStats()
                                .arg(QLatin1StringView(VisivoTheme::kSecondary())));
     lay->addWidget(cap);
 
+    // The Inspector's own row, so these line up with every other row of the tab.
     auto addRow = [&](const QString &key, const QString &value) {
-        auto *row = new QWidget(m_activeMapStatsSection);
-        auto *h = new QHBoxLayout(row);
-        h->setContentsMargins(0, 1, 0, 1);
-        h->setSpacing(8);
-        auto *k = new QLabel(key, row);
-        k->setStyleSheet(QStringLiteral("color:%1; font-family:'Lato'; font-size:11px;")
-                                 .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
-        h->addWidget(k, 1);
-        auto *val = new QLabel(value, row);
-        val->setStyleSheet(QStringLiteral("color:%1; font-family:'JetBrains Mono','SF Mono',"
-                                          "monospace; font-size:11px;")
-                                   .arg(QLatin1StringView(VisivoTheme::kOnSurface())));
-        val->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        val->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        h->addWidget(val, 0, Qt::AlignRight);
-        lay->addWidget(row);
+        lay->addWidget(visivo::dock::makeKeyValueRow(key, value, m_activeMapStatsSection));
     };
     addRow(u"Pixels"_s, QString::number(stats.count));
     addRow(u"Min"_s, num(stats.min));
@@ -13743,16 +13442,9 @@ void vtkWindowCube::setupInspector()
                 this->setBeamInfo(majorDeg, minorDeg, paDeg);
             });
     this->refreshUnitAndBeamRows();
-    this->addBrightnessInspectorRows(panel);
-    this->addSeriesInspectorRows(panel);   // the run's outputs as a timeline (#586)
-    this->addSimulationInspectorRows(panel);
-    this->addAmrInspectorRows(panel);
 
     // Flatten a re-hosted stat widget so it reads as a value, not an input box.
-    const QString statCss =
-            QStringLiteral("border:none; background:transparent; color:%1;"
-                           " font-family:'JetBrains Mono','SF Mono',monospace; font-size:11px;")
-                    .arg(QLatin1StringView(VisivoTheme::kOnSurface()));
+    const QString statCss = visivo::dock::flatValueCss();
     auto statVal = [&](QWidget *w) { if (w) w->setStyleSheet(statCss); return w; };
 
     panel->addPropertyCaption(u"STATISTICS"_s);
@@ -13795,7 +13487,7 @@ void vtkWindowCube::setupInspector()
     // column's LAYERS block, NOT in the Inspector — that keeps Properties compact
     // and fills the otherwise-empty Session Data column. Only info/stats stays in
     // Properties.
-    // Left dock: the FLAT rebuilt controls (DISPLAY—3D / LAYERS / INTERACTION /
+    // Left dock: the FLAT rebuilt controls (DISPLAY—3D / LAYERS / simulation sections /
     // SLICE ANIMATION), re-hosting the wired widgets out of the assembler's cards.
     // The old card pages (m_inspectorPage3d/2d/Info) stay parked in the hidden
     // holder — their remaining widgets are used later (2D pane header, stats KV).
@@ -13885,6 +13577,7 @@ void vtkWindowCube::setupInspector()
     for (QAction *a : { ui->actionExtractSpectrum, actionExtractPvDiagram.data(),
                         actionBoxRegion.data(), actionCircleRegion.data(),
                         actionPolygonRegion.data(), actionAnnulusRegion.data(),
+                        actionPolylineRegion.data(),
                         m_actKinematicLasso.data(), actionPickSpectrum3d.data() }) {
         if (a)
             QObject::connect(a, &QAction::toggled, this, [this]() {
@@ -14774,8 +14467,11 @@ void vtkWindowCube::setMomentActionsEnabled(bool enabled)
 
     // S-02/03/04 spectral tool actions follow the same availability rule
     const bool spectralEnabled = available && !this->isBusy();
-    ui->actionLinewidthMap->setEnabled(spectralEnabled);
-    ui->actionBaselineSubtract->setEnabled(spectralEnabled);
+    // A tool that is on stays reachable (to switch it off) whatever the cube is
+    // doing: its block refuses a run while the cube loads, and says so.
+    ui->actionLinewidthMap->setEnabled(spectralEnabled || ui->actionLinewidthMap->isChecked());
+    ui->actionBaselineSubtract->setEnabled(spectralEnabled
+                                           || ui->actionBaselineSubtract->isChecked());
     ui->actionStackCubes->setEnabled(available);   // stacking is never "busy"
     if (this->m_actLteCo)
         this->m_actLteCo->setEnabled(available);
@@ -14843,6 +14539,9 @@ void vtkWindowCube::reopenProductFromFile(const QString &productId)
         this->showMomentPowerSpectrum(productId);
         return;
     }
+    // A component fit: its table, and its ellipses on the maps again.
+    if (m_imageFit && m_imageFit->openProduct(productId))
+        return;
     const AnalysisProduct p = ProductRegistry::instance().product(productId);
     const QString fitsPath = p.params.value(u"Output path"_s).toString();
     if (!fitsPath.isEmpty()) {
@@ -15382,12 +15081,13 @@ void vtkWindowCube::applyMomentToolGate()
     // The slice family, and the region tools with it. Import Region belongs
     // with those: it puts the parsed regions in the list and measures the
     // first on the 2-D view, the slice or a sky map in a pane (#355).
-    const std::array<QAction *, 7> sliceTools{ ui->actionExtractSpectrum,
+    const std::array<QAction *, 8> sliceTools{ ui->actionExtractSpectrum,
                                                actionExtractPvDiagram.data(),
                                                actionBoxRegion.data(),
                                                actionCircleRegion.data(),
                                                actionPolygonRegion.data(),
                                                actionAnnulusRegion.data(),
+                                               actionPolylineRegion.data(),
                                                m_actImportCubeRegion.data() };
     for (QAction *a : sliceTools) {
         if (!a)
@@ -17037,19 +16737,44 @@ void vtkWindowCube::setSiblingFields(const QList<QPair<QString, QString>> &field
             continue;
         // The ray-traced light's colour may come from it (index: the VBT's).
         this->m_rtFields.append({ field.first, index - 1 });
-        QVariantMap params;
-        params.insert(u"Field"_s, field.first);
-        params.insert(u"Output path"_s, field.second);
-        const QString productId = this->scopedProductId(u"field-%1"_s.arg(index));
-        const QString registered = this->registerAnalysisProduct(
-                u"field"_s, u"Field: %1"_s.arg(field.first), params, nullptr, productId, QString(),
-                /*revealProvenance=*/false, {}, /*selectInSession=*/false);
-        // Opened when the headset switches to this field (followHeadsetField).
-        this->m_fieldProductIds.insert(field.second, registered.isEmpty() ? productId : registered);
+        this->ensureFieldRow(field.first, field.second, index);
     }
     // The Inspector is built in the constructor, before the siblings are
     // known: its Fields section is filled (and shown) now.
     this->rebuildFieldsPanel();
+}
+
+QString vtkWindowCube::ensureFieldRow(const QString &name, const QString &path, int index)
+{
+    // One row per field of the run, whether or not it is added to this view: the
+    // row of an added field is where its settings are selected (#684), and a
+    // field added by a route that never listed it (a timeline step's look) gets
+    // its row here too.
+    const QString known = this->m_fieldProductIds.value(path);
+    if (!known.isEmpty())
+        return known;
+    QVariantMap params;
+    params.insert(u"Field"_s, name);
+    params.insert(u"Output path"_s, path);
+    // A sibling is numbered by its place in the run's list; one that was not
+    // listed is named, which cannot collide with a number.
+    const QString productId = this->scopedProductId(
+            index > 0 ? u"field-%1"_s.arg(index) : u"field-added-%1"_s.arg(name));
+    const QString registered = this->registerAnalysisProduct(
+            u"field"_s, u"Field: %1"_s.arg(name), params, nullptr, productId, QString(),
+            /*revealProvenance=*/false, {}, /*selectInSession=*/false);
+    // Opened when the headset switches to this field (followHeadsetField).
+    const QString id = registered.isEmpty() ? productId : registered;
+    this->m_fieldProductIds.insert(path, id);
+    return id;
+}
+
+QString vtkWindowCube::addedFieldOfRow(const QString &productId) const
+{
+    QList<QPair<QString, QString>> rows;
+    for (const auto &f : m_fields)
+        rows.append({ f->name, m_fieldProductIds.value(f->path) });
+    return visivo::fields::fieldOfRow(rows, productId);
 }
 
 // ── The 3-D volume's scale (issue #83) ───────────────────────────────────────

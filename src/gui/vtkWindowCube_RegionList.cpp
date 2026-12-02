@@ -16,12 +16,14 @@
 // display sampling (cubeToDisplay / displayToCube, CubeLodGeometry::Sampling).
 
 #include "vtkWindowCube.h"
+#include "ImageFitController.h"
 #include <QFutureWatcher>
 #include <QtConcurrent>
 #include "ui_vtkWindowCube.h"
 
 #include "Pane2DView.h"
 #include <vtkLookupTable.h>
+#include "PathProfileTool.h"
 #include "ProductOrigin.h"
 #include "ProfileWidget.h"
 #include "RegionCubeSampling.h"
@@ -31,6 +33,7 @@
 #include "RegionFluxUi.h"
 #include "RegionFullRes.h"
 #include "RegionListExport.h"
+#include "RegionMeasure.h"
 #include "RegionPropertiesDialog.h"
 #include "RegionStyleDefaults.h"
 #include "RegionSessionController.h"
@@ -257,7 +260,8 @@ bool vtkWindowCube::anyRegionToolArmed() const
 {
     const auto armed = [](const QAction *a) { return a && a->isChecked(); };
     return armed(actionBoxRegion.data()) || armed(actionCircleRegion.data())
-            || armed(actionPolygonRegion.data()) || armed(actionAnnulusRegion.data());
+            || armed(actionPolygonRegion.data()) || armed(actionAnnulusRegion.data())
+            || armed(actionPolylineRegion.data());
 }
 
 QWidget *vtkWindowCube::regionViewWidget(vtkRenderWindow *win) const
@@ -396,6 +400,7 @@ std::optional<Region> vtkWindowCube::draftRegion() const
     case RegionMode::Box:     shape = u"box"_s; break;
     case RegionMode::Circle:  shape = u"circle"_s; break;
     case RegionMode::Polygon: shape = u"polygon"_s; break;
+    case RegionMode::Polyline: shape = u"polyline"_s; break;
     case RegionMode::Annulus: shape = u"annulus"_s; break;
     case RegionMode::None:    return std::nullopt;
     }
@@ -578,6 +583,9 @@ void vtkWindowCube::onRegionListChanged()
     const bool planeWasShown = this->m_planeRegionOverlay.visible();
     this->refreshRegionListOverlay();
     this->applyMomentToolGate();   // Properties / Analyse / Delete / Undo / Export
+    // The component fit says which region it would fit inside.
+    if (m_imageFit)
+        m_imageFit->refreshSource();
 
     // The properties dialog follows the selection, and goes when its region does
     // (the multi-selection form is about its own regions, not the selection).
@@ -593,6 +601,7 @@ void vtkWindowCube::onRegionListChanged()
         if (win && win->GetInteractor() && win->GetInteractor()->GetInitialized())
             win->Render();
     this->renderRegionPanes();
+    this->refreshPathProfile();
     // The Remote 3-D view's session draws them on its own plane (#356): sent
     // once per change too, and only when the drawing changed.
     this->pushRegionsToRemote();
@@ -929,16 +938,16 @@ bool vtkWindowCube::handleRegionEditEvent(vtkRenderWindow *win, unsigned long ev
         this->onRegionListChanged();
         // Out of the VTK callback: a menu runs its own event loop.
         QPointer<vtkWindowCube> self(this);
-        QTimer::singleShot(0, this, [self, id]() {
+        QTimer::singleShot(0, this, [self, id, p, tolerance]() {
             if (self)
-                self->showRegionContextMenu(id);
+                self->showRegionContextMenu(id, p, tolerance);
         });
         return true;
     }
     return false;
 }
 
-void vtkWindowCube::showRegionContextMenu(int id)
+void vtkWindowCube::showRegionContextMenu(int id, const visivo::regions::Vec2 &at, double reach)
 {
     const Region *r = this->m_regions.find(id);
     if (!r)
@@ -956,6 +965,20 @@ void vtkWindowCube::showRegionContextMenu(int id)
     background->setToolTip(u"Analyse subtracts the mean of the nearest background region from a "
                            u"region's flux and takes its scatter as the noise."_s);
     menu.setToolTipsVisible(true);
+    // A path is bent where the cut has to turn: a vertex added on the segment
+    // under the click, or the one under it removed (as in the image viewer).
+    QAction *addVertex = nullptr;
+    QAction *removeVertex = nullptr;
+    int nearVertex = -1;
+    if (r->shape == visivo::regions::Shape::Line) {
+        menu.addSeparator();
+        addVertex = menu.addAction(u"Add Vertex Here"_s);
+        removeVertex = menu.addAction(u"Remove This Vertex"_s);
+        nearVertex = visivo::regions::nearestVertex(*r, at, reach);
+        // On a vertex the click is for that vertex; elsewhere it is for the line.
+        addVertex->setEnabled(nearVertex < 0);
+        removeVertex->setEnabled(nearVertex >= 0 && r->points.size() > 2);
+    }
     menu.addSeparator();
     QAction *remove = menu.addAction(u"Delete"_s);
     menu.setTitle(r->name);
@@ -975,9 +998,123 @@ void vtkWindowCube::showRegionContextMenu(int id)
         // Through the action: its gate and its "show the slice first" step.
         if (m_actAnalyseRegion)
             m_actAnalyseRegion->trigger();
+    } else if (addVertex && chosen == addVertex) {
+        if (!this->regionDragRunning()) {
+            this->m_regions.replace(visivo::regions::withVertexInserted(*this->m_regions.find(id), at));
+            this->onRegionListChanged();
+        }
+    } else if (removeVertex && chosen == removeVertex) {
+        if (!this->regionDragRunning() && nearVertex >= 0) {
+            this->m_regions.replace(
+                    visivo::regions::withVertexRemoved(*this->m_regions.find(id), nearVertex));
+            this->onRegionListChanged();
+        }
     } else if (chosen == remove) {
         this->deleteSelectedRegion();
     }
+}
+
+void vtkWindowCube::setupPathProfile()
+{
+    m_pathProfile = new PathProfileTool(/*cube=*/true, this);
+    // A deleted path takes the rows kept from it: the same removal the Session Data menu runs.
+    m_pathProfile->setRowRemover([this](const QStringList &ids) { this->removeSessionProducts(ids); });
+    m_actPathProfile = ui->menuTools->addAction(u"Profile Along Path"_s);
+    m_actPathProfile->setCheckable(true);
+    m_actPathProfile->setToolTip(
+            u"The values of the channel on screen along the selected line or polyline region "
+            u"against the distance along it, averaged across a sampling width. Settings in "
+            u"Inspector ▸ Parameters."_s);
+    QObject::connect(m_actPathProfile, &QAction::toggled, this, [this](bool on) {
+        if (on) {
+            this->refreshPathProfile();
+            this->claimToolSettings(u"Profile along path"_s, m_pathProfile->settings());
+        } else {
+            this->releaseToolSettings(u"Profile along path"_s);
+            this->refreshToolSettingsPanel(/*reveal=*/false);
+        }
+    });
+    QObject::connect(m_pathProfile->settings(), &PathProfileSettings::measureRequested, this, [this]() {
+        if (const Region *r = this->m_regions.selected(); r && visivo::measure::isProfilePath(*r))
+            this->measurePathProfile(*r);
+    });
+    // The same path feeds the PV tool, which has its own editable path.
+    QObject::connect(m_pathProfile->settings(), &PathProfileSettings::pvRequested, this,
+                     &vtkWindowCube::usePathFromSelectedRegion);
+    this->refreshPathProfile();
+}
+
+void vtkWindowCube::refreshPathProfile()
+{
+    if (!m_pathProfile)
+        return;
+    PathProfileSettings *page = m_pathProfile->settings();
+    const Region *r = this->m_regions.selected();
+    const bool path = r && visivo::measure::isProfilePath(*r);
+    page->setPathText(path ? visivo::measure::pathSummary(*r)
+                           : u"Select a line or polyline region (Tools ▸ Polyline Region draws "
+                             u"one)."_s);
+    const int shown = this->m_displayedSliceIndex >= 0
+            ? this->m_displayedSliceIndex
+            : this->clampRemoteSliceIndex(ui->spinSlice->value() - 1);
+    // Channels as the channel bar numbers them: 1-based.
+    page->setChannelText(u"channel %1 (the one on screen)"_s.arg(shown + 1));
+    // The backend reads the cube's sky planes (channels): not a slice along x or y.
+    page->setAvailable(path && !this->remoteDatasetId.isEmpty() && this->sliceAlongZ(),
+                       !path ? u"Select a line or polyline region first."_s
+                       : !this->sliceAlongZ() ? u"The profile is taken in a channel: show the slice "
+                                                u"along the spectral axis."_s
+                                              : u"This cube is not open on a backend: the profile "
+                                                u"is read from the file there."_s);
+    page->setPvAvailable(path && m_pvBaselineEnabled,
+                         path ? u"The PV tool is not available for this cube now."_s
+                              : u"Select a line or polyline region first."_s);
+    // A path that is gone takes its plot with it.
+    std::set<int> live;
+    for (const Region &region : this->m_regions.regions())
+        live.insert(region.id);
+    m_pathProfile->closePlotsExcept(live);
+    // A path edited while its plot is open is read again, once the drag ends.
+    if (!m_regionDrag.active)
+        m_pathProfile->remeasureMoved(
+                [this](int id) { return this->m_regions.find(id); });
+}
+
+void vtkWindowCube::measurePathProfile(const Region &path)
+{
+    if (!m_pathProfile)
+        return;
+    if (!this->sliceAlongZ()) {
+        this->statusBar()->showMessage(
+                u"The profile is taken in a channel: show the slice along the spectral axis."_s, 5000);
+        return;
+    }
+    // The channel on screen, not the one the spin box is moving to.
+    const int channel = this->m_displayedSliceIndex >= 0
+            ? this->m_displayedSliceIndex
+            : this->clampRemoteSliceIndex(ui->spinSlice->value() - 1);
+    PathProfileTool::Request request;
+    request.backend = { this->remoteBackendUrl, this->remoteBackendToken, this->remoteSessionId,
+                        this->remoteDatasetId };
+    request.path = path;
+    request.channel = channel;
+    request.channelText = u"channel %1"_s.arg(channel + 1);
+    request.stillCurrent = [this](const Region &r) {
+        const Region *now = this->m_regions.find(r.id);
+        return now && visivo::regions::sameGeometry(*now, r);
+    };
+    request.keep = [this](const QString &label, const QVariantMap &params, const QVariantMap &,
+                          const QVariantMap &origin) {
+        // A statistics-like product of its own: its rows are in Provenance and
+        // the path is put back in the list from the row. No result window (the
+        // row would raise the cube window instead of replaying the numbers).
+        const int n = ++this->m_regionStatsCount;
+        return this->registerAnalysisProduct(u"region"_s, label, params, /*window=*/nullptr,
+                                      this->scopedProductId(u"pathprofile%1"_s.arg(n)), QString(),
+                                      /*revealProvenance=*/false, origin);
+    };
+    this->statusBar()->showMessage(u"%1: reading the profile along the path…"_s.arg(path.name), 4000);
+    m_pathProfile->measure(request);
 }
 
 RegionPropertiesDialog *vtkWindowCube::ensureRegionPropertiesDialog()
@@ -1119,6 +1256,12 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     if (!found)
         return QString();
     const Region region = *found;   // a copy: the list may change below
+    if (region.shape == visivo::regions::Shape::Line) {
+        // A line or polyline has no pixels inside: what it measures is the
+        // values along it (Profile Along Path, issue #494).
+        this->measurePathProfile(region);
+        return QString();
+    }
     if (!visivo::regions::hasArea(region.shape)) {
         this->statusBar()->showMessage(
                 u"%1 is a %2: it has no pixels to measure."_s.arg(region.name,

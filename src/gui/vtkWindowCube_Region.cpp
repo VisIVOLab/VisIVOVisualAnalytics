@@ -14,11 +14,8 @@
 #include "CatalogueOverlayUtils.h"
 #include "CatalogueTableModel.h"
 #include "LUTCustomizerDialog.h"
-#include "BaselineDialog.h"
-#include "LinewidthDialog.h"
 #include "MomentMapController.h"
 #include "NoiseController.h"
-#include "StackDialog.h"
 #include "app/ThumbnailCache.h"
 #include "theme/VisivoTheme.h"
 #include "Pane2DView.h"
@@ -198,7 +195,7 @@ void vtkWindowCube::finishRegionDraft()
         return;
     }
 
-    if (this->regionMode == RegionMode::Polygon) {
+    if (this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline) {
         if (this->ignoreNextPolygonRelease) {
             this->ignoreNextPolygonRelease = false;
             return;
@@ -293,6 +290,9 @@ void vtkWindowCube::finishRegionDraft()
     } else if (this->regionMode == RegionMode::Polygon && this->actionPolygonRegion
                && this->actionPolygonRegion->isChecked()) {
         this->actionPolygonRegion->setChecked(false);
+    } else if (this->regionMode == RegionMode::Polyline && this->actionPolylineRegion
+               && this->actionPolylineRegion->isChecked()) {
+        this->actionPolylineRegion->setChecked(false);
     }
 }
 
@@ -329,6 +329,9 @@ void vtkWindowCube::setRegionMode(RegionMode mode, bool active)
     }
     if (mode != RegionMode::Polygon && this->actionPolygonRegion && this->actionPolygonRegion->isChecked()) {
         this->actionPolygonRegion->setChecked(false);
+    }
+    if (mode != RegionMode::Polyline && this->actionPolylineRegion && this->actionPolylineRegion->isChecked()) {
+        this->actionPolylineRegion->setChecked(false);
     }
     if (mode != RegionMode::Annulus && this->actionAnnulusRegion && this->actionAnnulusRegion->isChecked()) {
         this->actionAnnulusRegion->setChecked(false);
@@ -458,7 +461,9 @@ void vtkWindowCube::refreshRegionOverlay()
         const bool showBox = this->regionMode == RegionMode::Box;
         const bool showCircle = this->regionMode == RegionMode::Circle;
         const bool showAnnulus = this->regionMode == RegionMode::Annulus;
-        const bool showPolygon = this->regionMode == RegionMode::Polygon;
+        // A polyline is drawn with the polygon's actor, left open and unfilled.
+        const bool isPolyline = this->regionMode == RegionMode::Polyline;
+        const bool showPolygon = this->regionMode == RegionMode::Polygon || isPolyline;
         topActor->SetVisibility(showBox);
         bottomActor->SetVisibility(showBox);
         leftActor->SetVisibility(showBox);
@@ -507,13 +512,13 @@ void vtkWindowCube::refreshRegionOverlay()
             if (this->regionDragging && (drawVertices.empty() || drawVertices.back() != this->regionCurrentVoxel)) {
                 drawVertices.push_back(this->regionCurrentVoxel);
             }
-            const bool previewClosure = this->regionDragging && drawVertices.size() >= 3
+            const bool previewClosure = !isPolyline && this->regionDragging && drawVertices.size() >= 3
                     && distance2d(this->regionCurrentVoxel, drawVertices.front()) <= polygonClosureTolerance;
             polygonPoints->Reset();
             polygonCells->Reset();
             polygonFillData->Initialize();
             if (drawVertices.size() >= 2) {
-                const bool closed = !this->regionDragging || previewClosure;
+                const bool closed = !isPolyline && (!this->regionDragging || previewClosure);
                 const vtkIdType count =
                         static_cast<vtkIdType>(drawVertices.size() + (closed ? 1 : 0));
                 polygonCells->InsertNextCell(count);
@@ -613,11 +618,12 @@ std::optional<visivo::regions::Region> vtkWindowCube::draftDisplayRegion() const
     if (this->regionMode == RegionMode::None || !this->regionValid)
         return std::nullopt;
     const visivo::DisplayGrid grid = this->regionDisplayGrid(this->regionDraftWin());
-    if (this->regionMode == RegionMode::Polygon) {
+    if (this->regionMode == RegionMode::Polygon || this->regionMode == RegionMode::Polyline) {
         std::vector<std::array<int, 2>> vertices = this->regionPolygonVertices;
         if (this->regionDragging && (vertices.empty() || vertices.back() != this->regionCurrentVoxel))
             vertices.push_back(this->regionCurrentVoxel);
-        if (!this->regionDragging && vertices.size() >= 3)
+        const std::size_t minimum = this->regionMode == RegionMode::Polyline ? 2 : 3;
+        if (!this->regionDragging && vertices.size() >= minimum)
             return this->draftRegion();
         if (vertices.size() < 2)
             return std::nullopt;
@@ -767,7 +773,8 @@ bool vtkWindowCube::finalizePolygonRegion()
     const int *position = win->GetInteractor()->GetEventPosition();
     if (position) {
         this->updateRegionFromDisplayPosition(position[0], position[1]);
-        const bool closesToFirst = this->regionPolygonVertices.size() >= 3
+        const bool closesToFirst = this->regionMode == RegionMode::Polygon
+                && this->regionPolygonVertices.size() >= 3
                 && this->regionCurrentVoxel == this->regionPolygonVertices.front();
         if (!closesToFirst && (this->regionPolygonVertices.empty()
                                || this->regionPolygonVertices.back() != this->regionCurrentVoxel)) {
@@ -783,8 +790,11 @@ bool vtkWindowCube::finalizePolygonRegion()
         }
     }
     this->regionPolygonVertices = std::move(cleaned);
-    if (this->regionPolygonVertices.size() < 3) {
-        this->statusBar()->showMessage(u"Define at least three points for a polygon region."_s, 2500);
+    const bool path = this->regionMode == RegionMode::Polyline;
+    if (this->regionPolygonVertices.size() < (path ? 2u : 3u)) {
+        this->statusBar()->showMessage(path ? u"Click at least two points for a polyline region."_s
+                                            : u"Define at least three points for a polygon region."_s,
+                                       2500);
         return false;
     }
 
@@ -793,8 +803,9 @@ bool vtkWindowCube::finalizePolygonRegion()
     const int added = this->commitDraftRegion();
     if (added >= 0)
         this->measureNewRegion(added, win);
-    if (this->actionPolygonRegion && this->actionPolygonRegion->isChecked()) {
-        this->actionPolygonRegion->setChecked(false);
+    for (QAction *a : { actionPolygonRegion.data(), actionPolylineRegion.data() }) {
+        if (a && a->isChecked())
+            a->setChecked(false);
     }
     return true;
 }

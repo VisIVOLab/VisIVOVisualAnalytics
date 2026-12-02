@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from ..auth import verify_token
 from ..dependencies import (_run_io, assert_safe_fetch_url, get_exports_dir,
                             make_workspace_path)
+from ..safe_fetch import describe_if_not_fits, first_message
 
 router = APIRouter(tags=["vlkb"])
 logger = logging.getLogger("visivo.backend")
@@ -142,69 +143,11 @@ async def vlkb_fetch_cutout(request: VlkbFetchRequest, _: None = _auth):
     return {"valid": True, "error": "", "path": str(out_path)}
 
 
-def _describe_if_not_fits(path: Path, content_type: str) -> str:
-    """Empty when the file really is FITS; otherwise why it is not.
-
-    The check is on the bytes, not on the Content-Type: services mislabel FITS
-    as octet-stream routinely, and mislabel their error pages as FITS just as
-    readily.
-    """
-    try:
-        size = path.stat().st_size
-    except OSError as exc:
-        return f"The download produced no file ({exc})."
-    if size == 0:
-        return "The service returned an empty response."
-
-    with open(path, "rb") as handle:
-        head = handle.read(4096)
-
-    if head.startswith(b"SIMPLE"):
-        return ""
-    if head[:2] == b"\x1f\x8b":
-        return ("The service returned a gzip-compressed file. Request it uncompressed, or "
-                "save it and decompress it before opening.")
-    if head[257:262] == b"ustar":
-        return ("The service returned a tar archive rather than a single cutout — this ID "
-                "probably needs the multi-cutout (async) endpoint.")
-
-    # Whatever it is, the service usually explains itself in the body: a
-    # VOTable <INFO>, an HTML error, a plain-text message. Show that.
-    text = head.decode("utf-8", errors="replace").strip()
-    detail = _first_message(text)
-    label = content_type or "an unknown type"
-    if detail:
-        return f"The service returned {label} instead of FITS: {detail}"
-    return (f"The service returned {label} instead of FITS "
-            f"({size} bytes, starting with {text[:120]!r}).")
-
-
-def _first_message(text: str) -> str:
-    """The human-readable part of a VOTable / XML / HTML error body, as PLAIN text.
-
-    Whatever comes back is written by a remote service and ends up in a dialog,
-    so any markup inside it is stripped rather than passed along: a message that
-    still contained ``<b>`` would be rendered as markup by a Qt message box that
-    auto-detects rich text.
-    """
-    import html  # noqa: PLC0415
-    import re  # noqa: PLC0415
-
-    def _plain(raw: str) -> str:
-        without_tags = re.sub(r"<[^>]*>", " ", raw)
-        return " ".join(html.unescape(without_tags).split())[:300]
-
-    # An explicit error INFO first: a VOTable can carry several, and the one
-    # that says ERROR is the one worth showing.
-    for pattern in (r"<INFO[^>]*value\s*=\s*[\"\']ERROR[\"\'][^>]*>(.*?)</INFO>",
-                    r"<INFO[^>]*>(.*?)</INFO>",
-                    r"<(?:title|h1|p)[^>]*>(.*?)</(?:title|h1|p)>"):
-        match = re.search(pattern, text, re.IGNORECASE | re.DOTALL)
-        if match and _plain(match.group(1)):
-            return _plain(match.group(1))
-    if text and not text.lstrip().startswith("<"):
-        return _plain(text)
-    return ""
+# The check on a response's bytes lives with the fetch policy it belongs to
+# (app/safe_fetch.py), shared with every archive that downloads a FITS; the old
+# names stay for the callers and tests that import them from here.
+_describe_if_not_fits = describe_if_not_fits
+_first_message = first_message
 
 
 def _unlink_quiet(path: Path) -> None:

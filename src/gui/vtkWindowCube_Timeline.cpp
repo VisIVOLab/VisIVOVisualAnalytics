@@ -26,8 +26,8 @@
 
 #include "ColorMaps.h"
 #include "ContourSettingsPanel.h"
-#include "InspectorPanel.h"
 #include "SnapshotTimelineCard.h"
+#include "theme/DockWidgets.h"
 #include "SnapshotTimelineSteps.h"
 #include "app/BackendClient.h"
 #include "app/SimulationVolume.h"
@@ -164,11 +164,18 @@ constexpr int kPlayIntervalMs = 1500;
 
 // ── The card ─────────────────────────────────────────────────────────────────
 
-void vtkWindowCube::addSeriesInspectorRows(InspectorPanel *panel)
+void vtkWindowCube::addSeriesDisplaySection(QVBoxLayout *rootLay)
 {
-    if (!panel || !m_simulationVolume)
+    if (!rootLay || !m_simulationVolume)
         return;
-    panel->addPropertyCaption(u"TIME SERIES"_s);
+    // The time of the run is display, like the units next to it: which output
+    // is drawn is not an analysis. The section is shown once the run is known
+    // to have more than this output.
+    auto *section = new visivo::dock::CollapsibleSection(u"TIME SERIES"_s, true, false,
+                                                         rootLay->parentWidget());
+    rootLay->addWidget(section);
+    m_seriesSection = section;
+    section->hide();
     auto *card = new SnapshotTimelineCard(
             QString(),
             u"Open another output of this run in place of this one. The variable, the slice "
@@ -193,8 +200,7 @@ void vtkWindowCube::addSeriesInspectorRows(InspectorPanel *panel)
     QObject::connect(m_seriesSlider, &QSlider::valueChanged, this,
                      &vtkWindowCube::switchSeriesIndex);
     QObject::connect(m_seriesTimer, &QTimer::timeout, this, [this]() { this->stepSeries(1); });
-    card->hide();   // until the run is known to have more than this output
-    panel->addPropertiesSection(card);
+    section->contentLayout()->addWidget(card);
 
     // The output read ahead and never used is closed on the backend when the
     // window goes: the lambda holds what it needs, not the window.
@@ -242,8 +248,8 @@ void vtkWindowCube::startSeriesTimeline()
 void vtkWindowCube::updateSeriesTimelineUi()
 {
     const bool available = vs::hasTimeline(m_series);
-    if (m_seriesCard)
-        m_seriesCard->setVisible(available);
+    if (m_seriesSection)
+        m_seriesSection->setVisible(available);
     if (!available)
         return;
     const int index = m_series.index;

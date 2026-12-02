@@ -20,6 +20,8 @@ private slots:
     void pointAndLineRegionsAreRegionsOfTheList();
     void aLineThatWentNowhereIsNotARegion();
     void profileRowsSummariseTheLine();
+    void aProfilePathIsALineOfTwoVerticesOrMore();
+    void thePixelScaleComesFromTheOffsets();
     void noiseRowsOfAClippedImage();
     void noiseRowsOfBackgroundRegions();
     void noiseWithoutABeamHasNoConversion();

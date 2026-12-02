@@ -1,7 +1,8 @@
 # Regions, PV diagrams, noise
 
-Three analyses drawn on a 2-D view of a cube: region statistics and spectra,
-position-velocity (PV) diagrams, and noise estimation. Regions also work in the
+Four analyses drawn on a 2-D view of a cube: region statistics and spectra,
+position-velocity (PV) diagrams, noise estimation, and Gaussian components of a
+region. Regions also work in the
 [image viewer](image-viewer.md). The commands are in the cube viewer's *Tools*
 menu and in *Inspector ▸ Analysis*.
 
@@ -25,6 +26,8 @@ and a press on empty image draws a new one.
 - *Point Region* and *Line Region* (image viewer): click a pixel, or drag a
   line, for the value at a pixel or the profile along a line; see the
   [Image viewer](image-viewer.md#tools-regions).
+- *Polyline Region* (both viewers): click each vertex of a path, double-click to
+  finish; see *Profile Along Path* below.
 
 Releasing the shape adds it to the window's region list. In the image viewer
 it is measured at once (see [Region spectrum and statistics](#region-spectrum-and-statistics)).
@@ -49,7 +52,7 @@ selected region is drawn thicker, lightly filled, with white handles.
 | Drag a region | moves it |
 | Drag a handle | reshapes it (box corner, radius, annulus radii, ellipse semi-axis, polygon vertex); the knob above a box or ellipse rotates it |
 | Double-click a region | opens *Region Properties…* |
-| Right-click a region | *Properties…*, *Analyse*, *Background Region*, *Delete*; a line (image viewer) also *Add Vertex Here* and *Remove This Vertex* |
+| Right-click a region | *Properties…*, *Analyse*, *Background Region*, *Delete*; a line or polyline also *Add Vertex Here* and *Remove This Vertex* |
 | Delete or Backspace | deletes the selected region, or the PV path when no region is selected and PV mode is on (a 2-D pane must have the focus) |
 | ⌘Z, ⇧⌘Z | undo and redo region changes (a 2-D pane must have the focus) |
 
@@ -334,6 +337,41 @@ backend cannot convert, a sky region without a celestial WCS, a region off the
 projection, a zero size). A `.reg` or `.crtf` file opened with *Tools ▸ Catalogue ▸ Load Catalogue
 Overlay…* is read the same way.
 
+### Profile along a path
+
+A *polyline* region is a path of two or more vertices: a jet, a filament, a
+ridge. *Tools ▸ Regions ▸ Polyline Region* arms it in the image viewer and in the
+cube viewer (on the slice or on a sky map in a pane): click each vertex and
+double-click (or right-click) to finish. It joins the region list as *Polyline n*,
+is moved, reshaped and exported like the other regions, and is written as a ds9
+`segment` and a CRTF `polyline`. Drag a vertex to move it; right-click the path
+for *Add Vertex Here*, or a vertex for *Remove This Vertex*.
+
+*Tools ▸ Regions ▸ Profile Along Path* plots the values along the selected line or
+polyline against the distance along it, in arcsec on the sky (pixels when there
+are no sky coordinates). Its settings are in *Inspector ▸ Parameters*:
+
+- *Path*: the selected line or polyline, with its number of vertices and length.
+- *Plane* (cube viewer): the channel on screen. The profile is read from the file
+  at full resolution; a map in the slice or a pane is not profiled.
+- *Sampling width*: the number of parallel cuts, one pixel apart and centred on the
+  path, averaged at each sample. 1 reads the pixels on the path; the arcsec it
+  amounts to shows after the first profile.
+- *Measure*: reads the profile (the same as *Analyse Region* on the path).
+- *PV along path*: cuts a position-velocity diagram along the same path, in this
+  cube (or, from the image viewer, in the cubes of the Link Views group).
+
+Samples lie a pixel apart along the path, by bilinear interpolation; one off the
+image or touching a blank pixel is left out. A path through collinear vertices
+gives exactly the profile of the straight line between its ends, and a bent path
+walks its legs in turn, so the distance is the length walked. The plot's *Save
+PNG* and *Save CSV* write it; the result is also kept in *Session Data* with the
+path it was taken on. Deleting the path closes the plot and removes its rows from
+*Session Data* (Undo brings the path back; measure it again for a new plot);
+removing a row from *Session Data* closes its plot too. Dragging a vertex, or
+adding or removing one, while the plot is open reads the profile again when you
+let go, so the plot always shows the path on the image.
+
 ## Position-velocity diagrams
 
 ### Drawing the path
@@ -400,10 +438,10 @@ Footer controls (in a narrow pane they wrap onto a second line):
 - *Path as region…*: puts the path in the region list as a polyline and, if you
   say so, the polygon of the band's width, and opens the region export (ds9 or
   CRTF, in pixels or the sky frame). ds9 writes the path as a `segment`; CRTF
-  has no polyline, so it gets one `line` per segment, in order.
+  as one `polyline`.
 - *Path from region*: takes the selected line or polyline region (a ds9
-  `segment`, a CRTF `line`) as the PV path and cuts along it. A CRTF file of
-  several lines gives several line regions: select one of them.
+  `segment`, a CRTF `line` or `polyline`) as the PV path and cuts along it. A
+  CRTF file of several lines gives several line regions: select one of them.
 - *Extract PV in Cube…* (image viewer): a line drawn on a 2-D image of the same
   sky, with as many vertices as you give it, becomes the path here. See
   [Link an image and a cube](publication-output.md#link-an-image-and-a-cube).
@@ -476,13 +514,95 @@ double-click the row, or right-click ▸ *Show the Numbers Again*, to reopen the
 panel. A new box adds a row; the same box updates it.
 
 The median of the per-channel σ is then used by *Compute Moment…* (*3σ of the
-noise estimate*), the *Line-width Map…* mask (3σ) and the *Kinematic Lasso*
+noise estimate*), the *Line-width Map* mask (3σ) and the *Kinematic Lasso*
 threshold, and each records it in its provenance. Without an estimate each tool
 uses its own σ over the whole cube.
 
 For an image the same noise is one action in the image viewer: *Tools ▸ Regions ▸
 Estimate Noise…* (background regions averaged, or the whole image sigma-clipped;
 [Image viewer](image-viewer.md#tools-regions)).
+
+## Gaussian components of a region
+
+*Tools ▸ Statistics ▸ Gaussian Components* fits elliptical Gaussians to the
+compact sources inside a region of an image: the continuum image of a target,
+a moment-0 map, one channel of a cube. It is in the image viewer and in the cube
+viewer (on the 2D slice or on a moment map, whichever pane you are working
+in), and it is the same tool in both. The fit runs on the backend and reads
+only the region, so it works with *Remote* and on very large images.
+
+1. Select a region with an area (box, circle, ellipse, polygon). The fit
+   uses the pixels inside it. With no region, a small image is fitted whole;
+   a large one asks for a region.
+2. Switch the tool on. Its parameters are in *Inspector ▸ Parameters*:
+   - *Brightest peaks*: with no component listed, the fit starts from this many
+     of the brightest peaks of the region.
+   - The component table: type or fill in the starting values (x and y in
+     pixels, peak, major and minor FWHM in arcsec, position angle in degrees
+     East of North). An empty cell is chosen by the fit: the peak from the pixel
+     under x, y, the sizes and angle from the beam. Right-click a cell and
+     choose *Hold fixed in the fit* to hold that value fixed (the cell turns
+     italic). The cells show four significant digits (a small or large value in the
+     short form `1.235e-4`); the full value is in the cell's tooltip and in the
+     editor, and is kept until you edit the cell. The results table has every digit. *From points* adds a component at every Point region on the
+     image: draw them with *Tools ▸ Regions ▸ Point*, one on each source.
+   - *Background*: none, a constant, or a plane (a constant and a slope in x and y).
+   - *Errors from*: *Image noise* refits the fitted model injected into
+     source-free parts of the same image, so the errors follow the real,
+     beam-correlated noise (slower; the default). *Fit covariance* is quick but
+     assumes independent pixels, which an interferometric image is not: its
+     errors are too small.
+3. *Fit*. The table of the result opens, one row per component:
+   - peak and integrated flux (in Jy when the image is in Jy/beam and has a beam;
+     otherwise in the image's unit times pixel²);
+   - centre in pixels and in the image's world frame;
+   - major and minor FWHM in arcsec and the position angle East of North;
+   - when the beam is known, the sizes with the beam taken out. A component no
+     wider than the beam is *unresolved*: its deconvolved size is 0 and the table
+     gives the upper limit the data allow (95 %).
+
+   All with 1σ errors. *Export CSV…* writes the table with lines at the top
+   (`# key: value`) saying what was fitted, on which map and region, how the
+   errors were measured, the beam and the background.
+
+The table in *Inspector ▸ Parameters* then holds the fitted values, flags kept,
+so pressing *Fit* again is a refit from the previous result. Add or remove a
+component, fix a parameter that wandered, change the background, and fit again.
+
+What a run leaves:
+
+- an ellipse (the FWHM contour) for every component, drawn in the region list
+  like any region. A new run replaces them; *Keep as regions* (in the settings
+  or in the table window) makes them ordinary regions, which the next run leaves
+  alone and which export, move and delete like the others;
+- *Model of fit N* and *Residual of fit N*, the model and the data minus the
+  model over the region's bounding box, as maps: derived layers in the image
+  viewer, images in a pane in the cube viewer. The residual should look like noise;
+- a Session Data row (*Gaussian fit of …*) with the numbers in *Provenance* and
+  the recipe, reopened by a double-click (the table and the ellipses come back).
+
+Removing the row, or the model and residual rows, frees what they hold; the
+unkept ellipses go with the row.
+
+On a cube's moment map the moment is first written out and opened on the
+backend, as for the other moment-map tools, and kept until it is recomputed.
+
+Notes:
+
+- The fit refuses more components than it can constrain (8 at most), more free
+  parameters than pixels, and a flat region.
+- A component that ends on a fit limit (a width at the largest or smallest the fit
+  allows, a position at the edge of the fitted window) did not converge on a source.
+  A value on a limit has no error, and when a width is on its limit the component
+  has none at all, because refits that all stop on the same limit spread by nothing.
+  The table writes *at limit* where the error would be (the tooltip says which
+  parameters), the CSV has an `at_fit_limit` column and a `# warning:` line, and the
+  notes under the table name the component. Start it closer to the source, fix a
+  width, or narrow the region.
+- Two components closer than about a beam are not separable by the data: expect
+  large, correlated errors, and a residual that says so.
+- Sizes are in arcsec along the image's pixel scale; an image with strongly
+  non-square pixels is measured with the mean scale.
 
 Details: [Regions, PV, noise: methods](../../technical/methods/region-pv-noise.md),
 [Cube API](../../technical/backend-api/cube.md),

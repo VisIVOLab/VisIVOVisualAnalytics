@@ -1,12 +1,14 @@
 #ifndef BackendClient_h
 #define BackendClient_h
 
+#include "AlmaArchive.h"
 #include "DatasetBeam.h"
 #include "PhysicalUnits.h"
 #include "AmrView.h"
 #include "PlutoCartesianView.h"
 #include "PlutoCompanions.h"
 #include "FilePreview.h"
+#include "ImageFitRequest.h"
 #include "MassFunctions.h"
 #include "ObjectProperties.h"
 #include "ParticleProfiles.h"
@@ -3605,6 +3607,28 @@ public:
                                        double radiusDeg, int verbosity,
                                        const QString &outputBasename = QString()) const;
 
+    /// POST /v1/alma/search — the ALMA archive's images and cubes (an ObsCore
+    /// TAP query run by the backend): by name or position, band and frequency.
+    visivo::alma::SearchResult almaSearch(const visivo::alma::SearchRequest &request) const;
+
+    /// POST /v1/alma/products — the image and cube files of one observation
+    /// (its DataLink), each with its size and whether the archive can cut it.
+    visivo::alma::ProductList almaProducts(const QString &datalinkUrl) const;
+
+    /// POST /v1/alma/preview — a PNG quick-look of a small image product, drawn
+    /// on the backend. Empty with @p error set when there is none (a cube, a
+    /// product over the preview limit, the archive not answering).
+    QByteArray almaPreview(const visivo::alma::Product &product, QString &error) const;
+
+    /// POST /v1/tasks/alma_fetch followed to its end: the product brought to the
+    /// BACKEND, whole or as a SODA cutout, its progress (the archive's bytes
+    /// read) in @p control, whose abort sends DELETE /v1/tasks/{id}. Blocks:
+    /// call it on a worker thread. The result's path is on the backend.
+    visivo::alma::FetchResult almaFetchFollowingTask(
+            const visivo::alma::Product &product,
+            const std::optional<visivo::alma::Cutout> &cutout,
+            visivo::BackendTaskControl *control) const;
+
     /// POST /v1/files/header/patch — apply header edits to a COPY of the file
     /// in the workspace, and report what the result's WCS amounts to.
     BackendHeaderPatchResult patchFitsHeader(const QString &path,
@@ -3814,6 +3838,12 @@ public:
             double raDeg, double decDeg,
             double boxArcsec,
             int channel = -1);
+
+    /** POST /v1/photometry/image_fit/{dataset_id}: several Gaussian components
+     *  fitted to a region of an image (issue #493). Runs on the backend, on the
+     *  region only, so it works with Remote and on very large images. */
+    visivo::imagefit::Result requestImageFit(const QString &datasetId,
+                                             const visivo::imagefit::Request &request);
 
     // ── A-03: WCS reprojection ────────────────────────────────────────────────
     /** POST /v1/astrometry/reproject/{dataset_id}

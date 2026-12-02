@@ -15,6 +15,7 @@
 #include "RaytraceOutput.h"
 #include "RaytraceViewport.h"
 #include "VolumeColorbar.h"
+#include "theme/DockWidgets.h"
 #include "WorkspaceChrome.h"
 #include "app/DatasetName.h"
 #include "app/ParticleLayers.h"
@@ -116,17 +117,10 @@ void vtkWindowCatalogue3D::buildComponentsView()
     this->m_layersPanel->setComponents(components, opened, this->numericColumns());
 
     // The card the Ray-traced one is: dressed as the sidebar's others, below the shape.
-    this->m_layersCard = new QFrame;
-    this->m_layersCard->setObjectName(u"componentsCard"_s);
-    auto *cardLayout = new QVBoxLayout(this->m_layersCard);
-    cardLayout->setContentsMargins(8, 8, 8, 8);
-    auto *header = new QLabel(u"COMPONENTS"_s, this->m_layersCard);
-    if (this->m_reprCard) {
-        this->m_layersCard->setStyleSheet(this->m_reprCard->styleSheet());
-        if (auto *reprHeader = this->m_reprCard->findChild<QLabel *>())
-            header->setStyleSheet(reprHeader->styleSheet());
-    }
-    cardLayout->addWidget(header);
+    auto *layersSection = new visivo::dock::CollapsibleSection(u"COMPONENTS"_s, true, false);
+    layersSection->setObjectName(u"componentsCard"_s);
+    this->m_layersCard = layersSection;
+    auto *cardLayout = layersSection->contentLayout();
     cardLayout->addWidget(this->m_layersPanel);
     auto *outHeader = new QLabel(u"Output"_s, this->m_layersCard);
     outHeader->setStyleSheet(u"font-weight: 600; color: #64748b;"_s);
@@ -194,8 +188,8 @@ void vtkWindowCatalogue3D::buildComponentsView()
     // shrink to it, and its buttons take a snugger padding so two fit a row
     // (the Save buttons were cut short at the theme's 16 px).
     WorkspaceChrome::fitControlsToColumn(this->m_layersCard);
-    this->m_layersCard->setStyleSheet(this->m_layersCard->styleSheet()
-                                      + u"QPushButton { padding: 6px 8px; }"_s);
+    // On the content, not the section: the header is a button too.
+    layersSection->content()->setStyleSheet(u"QPushButton { padding: 6px 8px; }"_s);
     // "Save still…" in the card, and File > Save View As, take the picture the
     // output renders (the one on show, or a new one).
     QObject::connect(this->m_layersPanel, &ParticleLayersPanel::saveStillRequested,

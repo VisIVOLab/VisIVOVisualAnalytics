@@ -1039,10 +1039,8 @@ void vtkWindowCatalogue3D::refreshComparePresetAction()
         this->m_paneCompareButton->setEnabled(ok);
         this->m_paneCompareButton->setToolTip(tip);
     }
-    if (this->m_compareQuantitiesAction) {
-        this->m_compareQuantitiesAction->setEnabled(ok);
+    if (this->m_compareQuantitiesAction)
         this->m_compareQuantitiesAction->setToolTip(tip);
-    }
     const visivo::particlepanes::ComparePreset maps = this->quantityPreset(PresetKind::ObjectMaps);
     const bool mapsOk = table && maps.available();
     const QString mapsTip = !table ? u"Needs a simulation table opened on the backend."_s
@@ -1056,10 +1054,10 @@ void vtkWindowCatalogue3D::refreshComparePresetAction()
         this->m_paneObjectMapsButton->setEnabled(mapsOk);
         this->m_paneObjectMapsButton->setToolTip(mapsTip);
     }
-    if (this->m_objectMapsAction) {
-        this->m_objectMapsAction->setEnabled(mapsOk);
+    if (this->m_objectMapsAction)
         this->m_objectMapsAction->setToolTip(mapsTip);
-    }
+    // Enabled or not is the tool gate's (CatalogueToolGate), from the same presets.
+    this->refreshToolStates();
 }
 
 void vtkWindowCatalogue3D::openCompareQuantitiesPreset()

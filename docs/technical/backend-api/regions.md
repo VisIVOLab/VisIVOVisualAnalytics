@@ -248,10 +248,11 @@ Serialise canonical regions to CRTF or DS9 text.
 has no elliptical or box annulus. ds9
 text and vector regions are written behind `#`, as ds9 writes them, and a
 line of more than two vertices (a PV path, issue #520) as a ds9 `segment`; a
-vector becomes a CRTF `vector` between its two ends. CRTF has no polyline: a
-line of more than two vertices is written as one `line` per segment, in order,
-each with the properties of the whole. The polygon of a PV path's width is an
-ordinary polygon.
+vector becomes a CRTF `vector` between its two ends. A line of more than two
+vertices (a polyline: issue #494) is a CRTF `polyline[[x, y], ...]` through all
+of them, with the properties of the whole; a line of two stays a `line`. Both
+are read back, and a `polyline` of fewer than two vertices is skipped with a
+reason. The polygon of a PV path's width is an ordinary polygon.
 
 ### `POST /v1/regions/convert`
 Move canonical regions to another frame with the dataset's WCS, for a client
@@ -358,7 +359,8 @@ The values along a `line` region (`app/line_profile.py`, issue #503).
 The region is converted to 0-based pixels like the statistics' (a line in a sky
 frame is accepted). Two or more points: a polyline is sampled along its whole
 length. Samples lie one pixel apart or less (`ceil(length) + 1` of them, the
-last at the end of the line), by bilinear interpolation; `width` (1 to 255,
+last at the end of the line), by bilinear interpolation (a straight polyline through collinear vertices gives the
+samples of the line between its ends); `width` (1 to 255,
 default 1) averages that many parallel lines one pixel apart, centred on the
 line. Only windows of about 256 samples around the line are read, so a line
 across a 10^4 x 10^4 image reads a few megabytes. A sample outside the image,

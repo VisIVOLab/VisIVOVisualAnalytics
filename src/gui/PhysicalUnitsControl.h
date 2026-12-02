@@ -51,7 +51,14 @@ signals:
     /// The backend accepted typed units (or forgot them).
     void unitsChanged(const visivo::units::PhysicalUnits &units);
 
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
 private:
+    /// A wrapped label inside a row is not given the height of its wrapped text
+    /// by the layouts above it (the row stayed one line tall and the second line
+    /// was drawn over the next row), so the label's height is set from its width.
+    void fitSummaryHeight();
     void refresh();
     void send(const visivo::units::UnitsRequest &request);
 

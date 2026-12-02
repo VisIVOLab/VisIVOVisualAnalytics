@@ -62,6 +62,7 @@ design/kinematic-model
 design/kinematic-lasso
 design/movie-export
 design/linked-views
+design/path-profile
 ```
 
 ## VisIVO Server (command-line tools)

@@ -287,9 +287,101 @@ not carry the VLKB schema inside it.
 
 ---
 
+## ALMA Science Archive
+
+The ALMA archive's images and cubes (the reprocessed ARI-L products too) are
+found through its ObsCore TAP service and read through DataLink and SODA, so
+the routes below add ALMA as one more source of the same mechanism: the query
+runs through `app/vlkb_tap.run_query` (any service answering at
+`<root>/tap/sync`), the DataLink document is read by `app/soda_datalink.read_links`
+(the reader of the format the node's own SODA writes), and every download goes
+through `app/safe_fetch.safe_urlopen`. The logic is `app/alma_archive.py`. The
+backend does the searching and the fetching, so on a remote backend the file
+goes from ALMA to that machine and nothing passes through the desktop.
+
+### `POST /v1/alma/search`
+```json
+{ "target": "NGC 3351", "radius_deg": 0.01, "band": "6",
+  "freq_min_ghz": 200, "freq_max_ghz": 250, "kinds": ["image", "cube"],
+  "ari_l": true, "public_only": false, "max_rows": 500 }
+```
+`target` is resolved to a position (the name resolver of `/v1/resolve/target`) and
+searched as a cone on each observation's footprint; a name that does not resolve
+is matched against ALMA's own `target_name`. `ra` and `dec` (ICRS degrees) take
+precedence. `band` is a receiver band, "1" to "10", matched as a whole word.
+A frequency range keeps the rows whose spectral coverage overlaps it. Something
+to search for is required. `service_url` overrides the archive root.
+
+Returns `valid`, `error`, `resolved_name`/`resolved_ra`/`resolved_dec` when a name
+was resolved, `url` and `query` (the request and the ADQL, so a search can be
+repeated outside the application), `total_rows`, `hit_row_limit` and
+`observations`. ObsCore has one row per spectral window; the observations fold
+them by DataLink: `target`, `project`, `member`, `collection`, `ari_l`, `bands`,
+`kinds`, `ra`, `dec`, `fov_deg`, `freq_min_ghz`/`freq_max_ghz`,
+`resolution_arcsec`, `windows`, `released`, `public`, `datalink_url` and the
+archive's `estimated_bytes` (0 when it gives none).
+
+### `POST /v1/alma/products`
+`{ "datalink_url": "<an observation's datalink_url>" }`. Lists the image and cube
+FITS files of the observation: `name`, `url`, `kind` (`image` or `cube`), `field`
+(the source field in the file name, the target or a calibrator), `role`
+(`primary-beam corrected`, `primary beam`, `mask`, ...), `container` (`fits`,
+`fits.gz` or `fits.tgz`), `spw`, `frequency_ghz`, `size_bytes` (the archive's
+size; absent when it does not say) and `soda_url` (a SODA cutout service, when
+the archive offers one for that file). An ARI-L member lists its `.fits.tgz`
+files directly; any other member lists a tar, whose own DataLink (followed, at
+most three documents) lists the individual files. The science target comes
+first, calibrators last. `other` counts what is not listed (README, tars, weblog),
+`free_bytes` is the free space on the backend's disk and `preview_max_bytes` the
+largest product a preview is made of.
+
+### `POST /v1/tasks/alma_fetch`
+```json
+{ "url": "https://almascience.eso.org/dataPortal/member....cube.I.pbcor.fits",
+  "name": "member....fits", "size_bytes": 168569280,
+  "soda_url": "https://almascience.eso.org/soda/sync?ID=member....fits",
+  "cutout": { "ra": 23.268, "dec": 30.365, "radius_deg": 0.003,
+              "band_min_m": 0.00129, "band_max_m": 0.00130 } }
+```
+Brings one product to the backend, as a task. With `cutout` and the product's
+`soda_url` the archive cuts it (`POS=CIRCLE ra dec r`, `BAND` in metres) and only
+the cutout is downloaded; `cutout` without a `soda_url` is refused (a whole-file
+download is not what was asked). Without `cutout` the whole file is fetched:
+a `.fits.tgz` is unpacked while it streams, so the archive file is never stored;
+a `.fits` or `.fits.gz` is kept as sent (the dataset open decompresses a gzip into
+its own cache). `progress` is the fraction of the archive's bytes read;
+`DELETE /v1/tasks/{id}` stops it within one chunk and removes the partial file.
+The result: `valid`, `error`, `path` (on the backend, opened with
+`/v1/datasets/open` like any dataset), `name`, `bytes`, `cached`, `cutout`,
+`seconds`, `source_bytes`. A refusal (no cutout service, not enough disk, the
+archive's own words such as "No overlap found.") is `valid: false` with the
+reason in `error`.
+
+The products go to a hidden cache of the workspace (`.archive/<key>/<name>`, the
+key being a hash of the URL and the cutout, so a repeat is answered from disk).
+It is bounded by `VISIVO_ARCHIVE_CACHE_MAX_BYTES` (default 40 GiB): the oldest
+entries are removed to make room, never one an open dataset reads or one used in
+the last ten minutes. A download that would not fit on the disk is refused before
+a byte is read; one that grows past `VISIVO_ALMA_MAX_BYTES` (default 200 GiB) is
+stopped.
+
+### `POST /v1/alma/preview`
+`{ "url", "name", "size_bytes" }`. A grey-scale PNG quick-look (asinh stretch,
+north up, at most 256 px) of an image product. The archive offers no thumbnail,
+so the product is fetched into the cache and drawn; opening it afterwards finds
+it there. A cube answers 413, as does a product over `preview_max_bytes` (64 MiB,
+what is downloaded and what a cached copy occupies) or one whose decoded size,
+read from the header before any pixel is touched, is over 256 MiB (a `.fits.gz`
+of zeros is a few KiB on the wire and gigabytes in memory); the pixels are read
+in bands, so a preview holds only a band. 422 means it cannot be drawn, 502 that
+the archive did not answer.
+
+---
+
 ## Fetching on the client's behalf
 
-`/v1/resolve/cone_search`, `/v1/hips/hips2fits` and `/v1/vlkb/tap` all fetch a
+`/v1/resolve/cone_search`, `/v1/hips/hips2fits`, `/v1/vlkb/tap` and the ALMA
+routes (`VISIVO_ALMA_ALLOWED_HOSTS`) all fetch a
 URL the client chose or can override. They go through one helper
 (`app/safe_fetch.py`), which applies the SSRF policy to the URL **and to every
 redirect target** — validating only the first URL is not enough, since a public
