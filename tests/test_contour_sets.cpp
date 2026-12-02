@@ -318,6 +318,66 @@ void TestContourSets::cubeBoxStaysOnItsSourceThenOnThePreferredMap()
     QCOMPARE(vc::cubeTargetToShow({}, -1, u"m1"_s), -1);
 }
 
+void TestContourSets::addedMapsAreListedAfterTheMapsWithTheirOwnKind()
+{
+    const QVector<vc::ProductInfo> maps{ { u"m0"_s, u"Moment 0"_s, true } };
+    const QVector<vc::ProductInfo> added{ { u"hg"_s, u"hi-gal.fits"_s, true },
+                                          { u"vla"_s, u"vla.fits"_s, true } };
+    auto targets = vc::cubeContourTargets(true, false, false, maps, {});
+    targets += vc::addedMapContourTargets(added, {});
+    QCOMPARE(targets.size(), 4);   // slice, moment, two added maps
+    QCOMPARE(targets.at(1).kind, vc::Target::Kind::Product);
+    QCOMPARE(targets.at(2).kind, vc::Target::Kind::AddedMap);
+    QCOMPARE(targets.at(2).id, u"hg"_s);
+    QCOMPARE(targets.at(2).label, u"hi-gal.fits"_s);
+    QCOMPARE(targets.at(3).kind, vc::Target::Kind::AddedMap);
+    QVERIFY(!targets.at(2).hasSet);   // listed so that a set can be started from it
+    QVERIFY(!targets.at(2).master);
+}
+
+void TestContourSets::addedMapSetsAreFoundByMapIdAndSayso()
+{
+    static int hgSet, vlaSet;
+    const QVector<vc::ProductInfo> added{ { u"hg"_s, u"hi-gal.fits"_s, true },
+                                          { u"vla"_s, u"vla.fits"_s, false } };
+    const QVector<vc::ProductSetInfo> sets{ { u"hg"_s, &hgSet, true },
+                                            { u"vla"_s, &vlaSet, false } };
+    const auto targets = vc::addedMapContourTargets(added, sets);
+    QCOMPARE(targets.size(), 2);
+    QVERIFY(targets.at(0).hasSet);
+    QVERIFY(targets.at(0).visible);
+    QCOMPARE(targets.at(0).key, static_cast<const void *>(&hgSet));
+    QCOMPARE(targets.at(0).setIndex, 0);
+    // Hidden says so (it wins over "not on screen"), a shown set is plain.
+    QCOMPARE(targets.at(1).label, u"vla.fits (hidden)"_s);
+    QVERIFY(!targets.at(1).visible);
+    // A visible set whose map no pane shows says that.
+    const auto off = vc::addedMapContourTargets(
+            { { u"hg"_s, u"hi-gal.fits"_s, false } }, { { u"hg"_s, &hgSet, true } });
+    QCOMPARE(off.at(0).label, u"hi-gal.fits (not on screen)"_s);
+}
+
+void TestContourSets::addedMapIsNotAProductAndTheBoxFollowsIt()
+{
+    const QVector<vc::ProductInfo> maps{ { u"m0"_s, u"Moment 0"_s, true } };
+    auto targets = vc::cubeContourTargets(true, false, false, maps, {});
+    targets += vc::addedMapContourTargets({ { u"hg"_s, u"hi-gal.fits"_s, true } }, {});
+    // It stood on the added map: it stays there after a rebuild.
+    vc::Target before;
+    before.kind = vc::Target::Kind::AddedMap;
+    before.id = u"hg"_s;
+    const int stay = vc::cubeTargetOfSource(targets, before);
+    QCOMPARE(stay, 2);
+    QCOMPARE(vc::cubeTargetToShow(targets, stay, u"m0"_s), 2);
+    // The active pane is the added map's.
+    QCOMPARE(vc::targetOfProduct(targets, u"hg"_s), 2);
+    QCOMPARE(vc::cubeTargetToShow(targets, -1, u"hg"_s), 2);
+    // Removed from the session: its line is gone and the box falls back.
+    targets.removeLast();
+    QCOMPARE(vc::cubeTargetOfSource(targets, before), -1);
+    QCOMPARE(vc::cubeTargetToShow(targets, -1, u"hg"_s), 0);
+}
+
 void TestContourSets::pvIsListedWhileShownAfterTheMaps()
 {
     const QVector<vc::ProductInfo> maps{ { u"m0"_s, u"Moment 0"_s, true } };

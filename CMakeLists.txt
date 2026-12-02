@@ -466,6 +466,7 @@ set(PROJECT_SOURCES
         src/app/FinderTaskRun.cpp
         src/app/HostMemory.cpp
         src/app/ProductRegistry.h
+        src/app/ProvenanceFollow.h
         src/app/ProductRecipe.h
         src/app/SessionRemoval.h
         src/app/LassoReplay.h
@@ -657,6 +658,7 @@ set(PROJECT_SOURCES
         src/gui/ChannelMapsWindow.h
         src/gui/PvDiagramWidget.cpp
         src/gui/PvDiagramWidget.h
+        src/gui/FlowLayout.h
         src/gui/SettingsDialog.cpp
         src/gui/SettingsDialog.h
         src/gui/SourceTableDialog.cpp
@@ -879,6 +881,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Contours.cpp
         src/gui/ContourLayer.cpp
         src/gui/vtkWindowCube_Contours.cpp
+        src/gui/vtkWindowCube_ExternalMap.cpp
         src/gui/vtkWindowCube_PvDisplay.cpp
         src/gui/PvDisplay.h
         src/gui/ContourLayer.h

@@ -235,6 +235,11 @@ RemoteFileBrowserDialog::RemoteFileBrowserDialog(const QString &backendUrl,
                          entry.dataset = current->data(0, DatasetRole).toString();
                          this->updateDetails(&entry);
                      });
+    // A Ctrl/Shift pick changes the selection without moving the current row.
+    QObject::connect(this->entriesTree, &QTreeWidget::itemSelectionChanged, this, [this]() {
+        if (this->allowMultiple)
+            this->updateSelectionState();
+    });
     QObject::connect(this->entriesTree, &QTreeWidget::itemDoubleClicked, this,
                      [this](QTreeWidgetItem *item) {
                          if (!item) {
@@ -252,6 +257,7 @@ RemoteFileBrowserDialog::RemoteFileBrowserDialog(const QString &backendUrl,
 
                          if (this->isSelectable(item)) {
                              this->selectedPath = itemPath;
+                             this->selectedPaths = QStringList{ itemPath };
                              this->accept();
                          }
                      });
@@ -285,6 +291,21 @@ RemoteFileBrowserDialog::~RemoteFileBrowserDialog() = default;
 QString RemoteFileBrowserDialog::selectedFilePath() const
 {
     return this->selectedPath;
+}
+
+void RemoteFileBrowserDialog::setAllowMultiple(bool allow)
+{
+    this->allowMultiple = allow;
+    this->entriesTree->setSelectionMode(allow ? QAbstractItemView::ExtendedSelection
+                                              : QAbstractItemView::SingleSelection);
+    this->updateSelectionState();
+}
+
+QStringList RemoteFileBrowserDialog::selectedFilePaths() const
+{
+    if (this->allowMultiple)
+        return this->selectedPaths;
+    return this->selectedPath.isEmpty() ? QStringList{} : QStringList{ this->selectedPath };
 }
 
 void RemoteFileBrowserDialog::loadPath(const QString &path)
@@ -513,6 +534,23 @@ void RemoteFileBrowserDialog::updateSelectionState()
     const auto *item = this->entriesTree->currentItem();
     const bool selectable = this->isSelectable(item);
     this->selectedPath = selectable ? item->data(0, PathRole).toString() : QString();
+    this->selectedPaths.clear();
+    if (this->allowMultiple) {
+        // Exactly what is highlighted, top to bottom: the current row is not
+        // part of it once it is deselected (Ctrl-click on the last one), and
+        // folders and unlisted rows are left out.
+        for (int i = 0; i < this->entriesTree->topLevelItemCount(); ++i) {
+            const auto *row = this->entriesTree->topLevelItem(i);
+            if (row->isSelected() && this->isSelectable(row))
+                this->selectedPaths << row->data(0, PathRole).toString();
+        }
+        const bool currentPicked = selectable && item->isSelected();
+        this->selectedPath = currentPicked          ? item->data(0, PathRole).toString()
+                           : !selectedPaths.isEmpty() ? selectedPaths.first()
+                                                      : QString();
+        this->openButton->setEnabled(!this->selectedPaths.isEmpty());
+        return;
+    }
     this->openButton->setEnabled(selectable);
 }
 

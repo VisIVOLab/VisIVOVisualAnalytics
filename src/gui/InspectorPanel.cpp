@@ -10,6 +10,7 @@
 #include "AssistantPanel.h"
 #include "ProvenanceWrap.h"
 #include "app/ProductRecipe.h"
+#include "app/ProvenanceFollow.h"
 #include "theme/DockWidgets.h"
 #include "theme/VisivoTheme.h"
 #include <QDockWidget>
@@ -188,6 +189,11 @@ InspectorPanel::InspectorPanel(QWidget *parent)
     fitPageToViewportWidth(provScroll, m_provPage);
     provScroll->setWidget(m_provPage);
     m_tabs->addTab(provScroll, u"Parameters"_s);
+
+    // The product the block describes can leave the session (Remove from Session):
+    // its name and recipe then describe nothing that exists.
+    m_provFollow = new ProvenanceFollow(this);
+    connect(m_provFollow, &ProvenanceFollow::gone, this, [this]() { clearProvenance(); });
 }
 
 void InspectorPanel::clearProperties()
@@ -518,11 +524,13 @@ void InspectorPanel::showProvenance(const AnalysisProduct &product)
 {
     showProvenance(product.label.isEmpty() ? product.kind : product.label, product.params);
     m_provProduct = product;   // after: the two-argument form resets it
+    m_provFollow->setShown(product.productId);
 }
 
 void InspectorPanel::showProvenance(const QString &title, const QVariantMap &params)
 {
     m_provParams = params;
+    m_provFollow->setShown(QString());
     m_provProduct = AnalysisProduct{};
     m_provProduct.label = title;
     m_provProduct.params = params;
@@ -620,6 +628,7 @@ void InspectorPanel::clearToolSettings()
 void InspectorPanel::clearProvenance()
 {
     m_provParams.clear();
+    m_provFollow->setShown(QString());
     m_provProduct = AnalysisProduct{};
     m_provTitle->setText(u"Select a product in Session Data."_s);
     m_provBody->clear();

@@ -3,6 +3,7 @@
 
 #include "ColorMaps.h"
 #include "ContourLayer.h"
+#include "FlowLayout.h"
 #include "PvDisplay.h"
 #include "PvPathGeometry.h"
 #include "qcustomplot.h"
@@ -10,6 +11,7 @@
 
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QBoxLayout>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
@@ -24,7 +26,13 @@
 #include <QDoubleValidator>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QScopeGuard>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSpinBox>
+#include <QStyle>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <vtkFloatArray.h>
@@ -54,6 +62,90 @@ QString tKey()        { return QString::fromLatin1(VisivoTheme::kOnSurfaceVarian
 QString tValue()      { return QString::fromLatin1(VisivoTheme::kOnSurface()); }
 QString tGroupTitle() { return QString::fromLatin1(VisivoTheme::kPrimary()); }
 
+/// The header band: its groups stand side by side while each has the room its text
+/// needs, and one above the other when the pane is narrower (a PV pane of a
+/// four-pane cube view is a quarter of the window). It asks for the width of its
+/// widest group, not of all of them, so the pane can be that narrow.
+class PvHeaderFrame : public QFrame
+{
+public:
+    using QFrame::QFrame;
+
+    void setRow(QBoxLayout *row, const QList<QWidget *> &groups)
+    {
+        m_row = row;
+        m_groups = groups;
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        QSize size = QFrame::minimumSizeHint();
+        int widest = 0;
+        for (const QWidget *g : m_groups)
+            widest = std::max(widest, g->minimumSizeHint().width());
+        const QMargins m = m_row ? m_row->contentsMargins() : QMargins();
+        size.setWidth(widest + m.left() + m.right());
+        return size;
+    }
+
+    /// Decide again whether the groups fit side by side: after a resize, and after
+    /// new text in a group (which changes what it needs without a resize).
+    void arrange(int forWidth = -1)
+    {
+        if (!m_row)
+            return;
+        const int available = forWidth >= 0 ? forWidth : width();
+        // Measured as if side by side, whatever the row is now: stacked, the values
+        // stand under their keys and ask for less, which would flip the row back and
+        // forth at the edge.
+        const auto setLook = [this](QBoxLayout::Direction d) {
+            m_row->setDirection(d);
+            for (QWidget *g : std::as_const(m_groups))
+                if (auto *form = qobject_cast<QFormLayout *>(g->layout()))
+                    form->setRowWrapPolicy(d == QBoxLayout::TopToBottom ? QFormLayout::WrapAllRows
+                                                                        : QFormLayout::WrapLongRows);
+        };
+        const QBoxLayout::Direction before = m_row->direction();
+        if (before != QBoxLayout::LeftToRight)
+            setLook(QBoxLayout::LeftToRight);
+        int need = 0;
+        for (const QWidget *g : std::as_const(m_groups))
+            need += g->minimumSizeHint().width() + m_row->spacing();
+        const QMargins m = m_row->contentsMargins();
+        need += m.left() + m.right() - m_row->spacing();
+        // One above the other, each value stands under its key and has the whole
+        // box to wrap in; side by side, only a value too long for its line does.
+        const auto direction = available < need ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+        if (direction != QBoxLayout::LeftToRight)
+            setLook(direction);
+        if (direction != before) {
+            m_row->invalidate();
+            updateGeometry();
+        }
+    }
+
+    /// The height the groups need in a band @p width wide, in the arrangement that
+    /// width gets: what the pane must give the header so that no line is squeezed.
+    int heightFor(int width)
+    {
+        if (!m_row)
+            return 0;
+        arrange(width);
+        return m_row->minimumHeightForWidth(width);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QFrame::resizeEvent(event);
+        arrange();
+    }
+
+private:
+    QBoxLayout *m_row = nullptr;
+    QList<QWidget *> m_groups;
+};
+
 /// A colour map of the registry as a QCustomPlot gradient, with the stretch's
 /// exponent (the maps' rule: the colour at t^exponent). The one place a
 /// registry map becomes a gradient, so the diagram and its bar cannot disagree.
@@ -77,6 +169,42 @@ QCPColorGradient gradientOf(const QString &name, double exponent)
         gradient.setColorStopAt(stop.position,
                                 QColor(stop.colour[0], stop.colour[1], stop.colour[2]));
     return gradient;
+}
+
+/// The least height of the diagram's own area (inside its axes), on screen and in a file
+/// (its width follows the pane's, which is never as narrow as it is short).
+constexpr int kMinAxisRectHeight = 80;
+/// The size an exported image is laid out at when the window is smaller: a PV diagram
+/// squeezed into a short pane must still export with readable axes.
+constexpr int kMinExportWidth = 720;
+constexpr int kMinExportHeight = 480;
+
+/// A popup that holds one part of the chrome (the path details, the second strip of
+/// the footer) in a pane too short to show it in the layout.
+QFrame *newPopup(QWidget *owner, const QMargins &margins)
+{
+    auto *popup = new QFrame(owner, Qt::Popup);
+    popup->setObjectName(u"pvDiagramPopup"_s);
+    popup->setStyleSheet(u"QFrame#pvDiagramPopup { background: %1; border: 1px solid %2; }"_s
+                                 .arg(tHeaderBg(), tBorder()));
+    auto *column = new QVBoxLayout(popup);
+    column->setContentsMargins(margins);
+    column->setSpacing(0);
+    return popup;
+}
+
+/// Show @p popup (its size already set) as wide as the pane, above or below @p anchor,
+/// moved onto the screen if it would stand over its edge.
+void popUpAt(QFrame *popup, const QWidget *pane, const QWidget *anchor, bool above)
+{
+    const QRect avail = pane->screen()->availableGeometry();
+    QPoint at = above ? anchor->mapToGlobal(QPoint(0, -popup->height()))
+                      : anchor->mapToGlobal(QPoint(0, anchor->height()));
+    at.setX(pane->mapToGlobal(QPoint(0, 0)).x());
+    at.setX(std::clamp(at.x(), avail.left(), std::max(avail.left(), avail.right() - popup->width() + 1)));
+    at.setY(std::clamp(at.y(), avail.top(), std::max(avail.top(), avail.bottom() - popup->height() + 1)));
+    popup->move(at);
+    popup->show();
 }
 
 /// More segments than this are not drawn: a contour of noise, mostly.
@@ -116,6 +244,7 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     // Separate call so we can use 'root' cleanly.
     // The header frame is created inside buildHeaderUi and added to this widget.
     // Here we just add the plot below.
+    this->plot->setObjectName(u"pvDiagramPlot"_s);
     root->addWidget(this->plot, 1);
 
     // ── Footer: path controls + exports ───────────────────────────────────────
@@ -123,6 +252,7 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     // Shift-drag to rotate) and the diagram follows; width and the curve shape
     // live here, inline, so changing them never interrupts with a dialog.
     auto *footer = new QFrame(this);
+    m_footer = footer;
     // By object name: a bare "QFrame" selector also styles the QLabels inside
     // (QLabel is a QFrame) and drew a border over the Width label.
     footer->setObjectName(u"pvDiagramFooter"_s);
@@ -135,18 +265,36 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     auto *footerColumn = new QVBoxLayout(footer);
     footerColumn->setContentsMargins(12, 8, 12, 8);
     footerColumn->setSpacing(6);
-    auto *footerLayout = new QHBoxLayout;
-    footerLayout->setSpacing(10);
-    footerColumn->addLayout(footerLayout);
-    auto *rangeLayout = new QHBoxLayout;
-    rangeLayout->setSpacing(8);
-    footerColumn->addLayout(rangeLayout);
-    // The buttons that act on the path and the picture have a row of their own: in
-    // a pane of ordinary width they did not fit beside the controls above and
-    // were squeezed until their labels were cut ("as Fl", "as Pl").
-    auto *actionLayout = new QHBoxLayout;
-    actionLayout->setSpacing(8);
-    footerColumn->addLayout(actionLayout);
+    // One strip that wraps: in a quarter of the window the controls take a second
+    // line rather than being cut. Items that belong together (a label and its
+    // field) sit in a group, which wraps as one.
+    // The main strip is always there; the rest (exports, range, regions) is a second
+    // strip in a box of its own, which a short pane keeps behind "More".
+    auto *footerFlow = new FlowLayout(nullptr, 10, 6);
+    m_footerMainFlow = footerFlow;
+    footerColumn->addLayout(footerFlow);
+    // The second strip: in the footer while the pane has room, in a popup the "More"
+    // button opens when it has not (a strip taking layout space would eat the diagram).
+    m_footerMore = new QWidget(footer);
+    m_footerMore->setObjectName(u"pvDiagramFooterMore"_s);
+    auto *moreColumn = new QVBoxLayout(m_footerMore);
+    moreColumn->setContentsMargins(0, 0, 0, 0);
+    m_footerMoreFlow = new FlowLayout(nullptr, 10, 6);
+    moreColumn->addLayout(m_footerMoreFlow);
+    footerColumn->addWidget(m_footerMore);
+    m_footerPopup = newPopup(this, QMargins(13, 9, 13, 9));
+    const auto makeGroup = [footer](FlowLayout *flow, std::initializer_list<QWidget *> parts) {
+        auto *group = new QWidget(footer);
+        auto *row = new QHBoxLayout(group);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(8);
+        for (QWidget *part : parts) {
+            part->setParent(group);
+            row->addWidget(part);
+        }
+        flow->addWidget(group);
+        return group;
+    };
 
     auto *widthLabel = new QLabel(u"Width"_s, footer);
     widthLabel->setStyleSheet(u"color: %1; font-size: 11px; background: transparent;"_s.arg(tKey()));
@@ -169,18 +317,27 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     m_smoothCheck->setToolTip(u"Cut along a smooth curve through the vertices instead of straight segments"_s);
     auto *btnNew = new QPushButton(u"New path"_s, footer);
     btnNew->setToolTip(u"Discard this path and draw a new one on the image"_s);
-    footerLayout->addWidget(widthLabel);
-    footerLayout->addWidget(m_widthSpin);
-    footerLayout->addWidget(m_widthArcsecSpin);
-    footerLayout->addWidget(m_smoothCheck);
-    footerLayout->addWidget(btnNew);
-    footerLayout->addStretch(1);
+    // Each group is as wide as its widest pane allows; the same width in arcsec is
+    // an item of its own, so a narrow pane puts it on the next line.
+    makeGroup(footerFlow, { widthLabel, m_widthSpin });
+    footerFlow->addWidget(m_widthArcsecSpin);
+    footerFlow->addWidget(m_smoothCheck);
+    footerFlow->addWidget(btnNew);
+    // Shown only where the pane has no room for the second strip.
+    m_moreToggle = new QToolButton(footer);
+    m_moreToggle->setText(u"More\u2026"_s);
+    m_moreToggle->setToolTip(u"Show the export, range and region controls"_s);
+    m_moreToggle->setVisible(false);
+    footerFlow->addWidget(m_moreToggle);
+    QObject::connect(m_moreToggle, &QToolButton::clicked, this, [this]() { showFooterPopup(); });
 
     auto *btnFits = new QPushButton(u"Save as FITS\u2026"_s);
     btnFits->setToolTip(u"Save the PV diagram as a 2-D FITS image with WCS (offset × spectral axis) "
                         u"in the Workspace Exports"_s);
     auto *btnSave = new QPushButton(u"Save as PNG\u2026"_s);
     btnSave->setToolTip(u"Save the PV diagram as a PNG image"_s);
+    m_footerMoreFlow->addWidget(btnFits);
+    m_footerMoreFlow->addWidget(btnSave);
 
     // ── Second row: the part of the band the cut covers, and the path as a region.
     auto *rangeLabel = new QLabel(u"Range"_s, footer);
@@ -209,21 +366,11 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
                           u"regions, in a ds9 or CRTF file"_s);
     auto *btnFromRegion = new QPushButton(u"Path from region"_s, footer);
     btnFromRegion->setToolTip(u"Use the selected line (or polyline) region as the PV path"_s);
-    rangeLayout->addWidget(rangeLabel);
-    rangeLayout->addWidget(m_rangeMode);
-    rangeLayout->addWidget(m_rangeFrom);
-    rangeLayout->addWidget(new QLabel(u"\u2013"_s, footer));
-    rangeLayout->addWidget(m_rangeTo);
-    rangeLayout->addWidget(btnWhole);
-    rangeLayout->addStretch(1);
-    actionLayout->addStretch(1);
-    actionLayout->addWidget(btnFromRegion);
-    actionLayout->addWidget(btnRegion);
-    actionLayout->addWidget(btnFits);
-    actionLayout->addWidget(btnSave);
-    // Never narrower than the label they carry.
-    for (QPushButton *button : { btnNew, btnWhole, btnFromRegion, btnRegion, btnFits, btnSave })
-        button->setMinimumWidth(button->sizeHint().width());
+    makeGroup(m_footerMoreFlow, { rangeLabel, m_rangeMode });
+    makeGroup(m_footerMoreFlow, { m_rangeFrom, new QLabel(u"\u2013"_s, footer), m_rangeTo });
+    m_footerMoreFlow->addWidget(btnWhole);
+    m_footerMoreFlow->addWidget(btnFromRegion);
+    m_footerMoreFlow->addWidget(btnRegion);
 
     root->addWidget(footer);
     QObject::connect(btnWhole, &QPushButton::clicked, this, [this]() {
@@ -249,6 +396,7 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     QObject::connect(btnNew, &QPushButton::clicked, this, &PvDiagramWidget::newPathRequested);
     QObject::connect(m_widthSpin, &QSpinBox::valueChanged, this, &PvDiagramWidget::widthChanged);
     QObject::connect(m_smoothCheck, &QCheckBox::toggled, this, &PvDiagramWidget::smoothChanged);
+    updateChrome();   // the first fit, at the size the window starts with
 
     // ── QCustomPlot setup ─────────────────────────────────────────────────────
     this->plot->plotLayout()->insertRow(0);
@@ -261,6 +409,9 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     this->colorMap = new QCPColorMap(this->plot->xAxis, this->plot->yAxis);
     this->colorMap->setInterpolate(false);
     this->plot->axisRect()->setupFullAxesBox(true);
+    // The picture itself keeps a size that can be read, however short the pane: the
+    // header and footer make room for it (updateChrome), never the other way round.
+    this->plot->axisRect()->setMinimumSize(0, kMinAxisRectHeight);
     // The colour bar: the diagram's values have a unit (BUNIT), and a colour map
     // without its scale cannot be read. The one bar of every viewer, in a strip
     // beside the plot (never over it); the plot stays in its own layout cell.
@@ -354,14 +505,34 @@ void PvDiagramWidget::savePng()
     const QString path = dlg.selectedFiles().value(0);
     if (path.isEmpty())
         return;
+    exportImage(path);
+}
+
+QSize PvDiagramWidget::exportSize() const
+{
+    return { std::max(plot->width(), kMinExportWidth), std::max(plot->height(), kMinExportHeight) };
+}
+
+bool PvDiagramWidget::exportImage(const QString &path)
+{
     // The colour map and the contours are plottables of this plot, and the bar is
     // the window's own, added beside it, so either file shows what the window
-    // does. A vector PDF keeps the lines sharp.
+    // does. A vector PDF keeps the lines sharp. Laid out at exportSize(), not at
+    // the pane's: a small pane must not make a file with overlapping axes.
+    const QSize size = exportSize();
+    // toPainter() puts the viewport back but leaves the layout as it was for the file:
+    // lay the plot out at the window's size again at once, or the mouse (which reads
+    // the axes' geometry) is off until the next replot.
+    const auto restore = qScopeGuard([this]() {
+        this->plot->setViewport(this->plot->rect());
+        this->plot->replot(QCustomPlot::rpImmediateRefresh);
+    });
     if (path.endsWith(u".pdf"_s, Qt::CaseInsensitive))
-        this->colourBar->savePdf(path, 0, 0, QCP::epAllowCosmetic, u"VisIVO Visual Analytics"_s,
-                                 this->titleElement ? this->titleElement->text() : u"PV Diagram"_s);
-    else
-        this->colourBar->savePng(path, 0, 0, 2.0, 95, 300);
+        return this->colourBar->savePdf(path, size.width(), size.height(), QCP::epAllowCosmetic,
+                                        u"VisIVO Visual Analytics"_s,
+                                        this->titleElement ? this->titleElement->text()
+                                                           : u"PV Diagram"_s);
+    return this->colourBar->savePng(path, size.width(), size.height(), 2.0, 95, 300);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -371,7 +542,7 @@ void PvDiagramWidget::savePng()
 
 void PvDiagramWidget::buildHeaderUi()
 {
-    auto *header = new QFrame(this);
+    auto *header = new PvHeaderFrame(this);
     header->setObjectName(u"pvDiagramHeader"_s);
     // Matches ToolResultDialog's header band (header bg + bottom hairline).
     header->setStyleSheet(
@@ -380,9 +551,10 @@ void PvDiagramWidget::buildHeaderUi()
             u"  border-bottom: 1px solid %2;"
             u"}"_s.arg(tHeaderBg(), tBorder()));
 
-    auto *hLayout = new QHBoxLayout(header);
+    auto *hLayout = new QBoxLayout(QBoxLayout::LeftToRight, header);
     hLayout->setContentsMargins(14, 10, 14, 10);
     hLayout->setSpacing(12);
+    QList<QWidget *> groups;
 
     auto makeGroup = [&](const QString &title) -> QFormLayout * {
         auto *box = new QGroupBox(title, header);
@@ -408,11 +580,16 @@ void PvDiagramWidget::buildHeaderUi()
 
         auto *form = new QFormLayout(box);
         form->setContentsMargins(12, 14, 12, 10);
-        form->setHorizontalSpacing(24);
+        form->setHorizontalSpacing(12);
         form->setVerticalSpacing(6);
         form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        // A value too long for the line goes under its key, on every platform (the
+        // default differs: macOS never wraps), so it has the box's whole width.
+        form->setRowWrapPolicy(QFormLayout::WrapLongRows);
 
         hLayout->addWidget(box, 1);
+        groups << box;
         return form;
     };
 
@@ -432,6 +609,9 @@ void PvDiagramWidget::buildHeaderUi()
                 u"font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace;"_s
                         .arg(tValue()));
         labelOut->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        // A long value (a path's end point, the spectral axis) goes onto a second
+        // line in a narrow pane rather than being cut at the box's edge.
+        labelOut->setWordWrap(true);
         form->addRow(keyLbl, labelOut);
     };
 
@@ -450,8 +630,51 @@ void PvDiagramWidget::buildHeaderUi()
     makeRow(sampForm, u"Spatial"_s,  m_lblSpatial);
     makeRow(sampForm, u"Scale"_s,    m_lblScale);
 
-    // Insert the header at position 0 in the widget's root layout.
-    qobject_cast<QVBoxLayout *>(this->layout())->insertWidget(0, header);
+    header->setRow(hLayout, groups);
+
+    m_headerFrame = header;
+
+    // The groups sit in a scroll area whose height updateChrome() sets to what their
+    // text needs, so a short pane never squeezes them. In a pane too short to show them
+    // beside the diagram they move to a popup (showHeaderPopup), where a screen too
+    // short for them scrolls them.
+    m_headerScroll = new QScrollArea(this);
+    m_headerScroll->setObjectName(u"pvDiagramHeaderScroll"_s);
+    m_headerScroll->setFrameShape(QFrame::NoFrame);
+    m_headerScroll->setWidgetResizable(true);
+    m_headerScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_headerScroll->setStyleSheet(
+            u"QScrollArea#pvDiagramHeaderScroll { background: %1; border: none; }"_s.arg(tHeaderBg()));
+    m_headerScroll->setWidget(header);
+
+    // One line for a pane with no room for the groups: the path in short, and the
+    // button that opens them.
+    m_summaryFrame = new QFrame(this);
+    m_summaryFrame->setObjectName(u"pvDiagramSummary"_s);
+    m_summaryFrame->setStyleSheet(
+            u"QFrame#pvDiagramSummary { background: %1; border-bottom: 1px solid %2; }"_s
+                    .arg(tHeaderBg(), tBorder()));
+    auto *summaryRow = new QHBoxLayout(m_summaryFrame);
+    summaryRow->setContentsMargins(14, 6, 10, 6);
+    summaryRow->setSpacing(8);
+    m_summaryLabel = new QLabel(u"-"_s, m_summaryFrame);
+    m_summaryLabel->setWordWrap(true);
+    m_summaryLabel->setStyleSheet(
+            u"color: %1; font-size: 11px; background: transparent;"_s.arg(tValue()));
+    m_summaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_headerToggle = new QToolButton(m_summaryFrame);
+    m_headerToggle->setText(u"Details"_s);
+    m_headerToggle->setToolTip(u"Show the path and sampling details"_s);
+    summaryRow->addWidget(m_summaryLabel, 1);
+    summaryRow->addWidget(m_headerToggle, 0, Qt::AlignTop);
+    m_summaryFrame->setVisible(false);
+    m_headerPopup = newPopup(this, QMargins(1, 1, 1, 1));
+    QObject::connect(m_headerToggle, &QToolButton::clicked, this, [this]() { showHeaderPopup(); });
+
+    // Insert at the top of the widget's root layout: the summary, then the groups.
+    auto *root = qobject_cast<QVBoxLayout *>(this->layout());
+    root->insertWidget(0, m_summaryFrame);
+    root->insertWidget(1, m_headerScroll);
 }
 
 void PvDiagramWidget::updateHeaderUi(const PvPathInfo &info)
@@ -487,6 +710,157 @@ void PvDiagramWidget::updateHeaderUi(const PvPathInfo &info)
         else
             m_lblScale->setText(u"-"_s);
     }
+    if (m_summaryLabel) {
+        const QString band = info.channelsText.isEmpty() ? u"whole band"_s : info.channelsText;
+        m_summaryLabel->setText(u"Path: %1 \u00b7 %2 px \u00b7 width %3 \u00b7 %4"_s.arg(
+                u"%1 vertices"_s.arg(QString::number(info.vertexCount)),
+                QString::number(info.lengthPixels, 'f', 0),
+                pvpath::widthText(info.widthPixels, info.stepArcsec), band));
+    }
+    if (m_headerFrame)
+        static_cast<PvHeaderFrame *>(m_headerFrame)->arrange();
+    updateChrome();
+}
+
+void PvDiagramWidget::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    updateChrome();
+}
+
+void PvDiagramWidget::updateChrome()
+{
+    if (m_inChrome || !m_headerFrame || !m_headerScroll || !m_footer || !m_footerMore
+        || !m_headerPopup || !m_footerPopup)
+        return;
+    m_inChrome = true;
+    const auto done = qScopeGuard([this]() { m_inChrome = false; });
+    const int w = width();
+    const int h = height();
+    auto *groups = static_cast<PvHeaderFrame *>(m_headerFrame);
+    auto *root = static_cast<QVBoxLayout *>(layout());
+    auto *footerColumn = static_cast<QVBoxLayout *>(m_footer->layout());
+    auto *summaryRow = static_cast<QHBoxLayout *>(m_summaryFrame->layout());
+
+    // A short pane has less to spare: the bands are tighter in it.
+    const bool shortPane = h < 400;
+    const int footerMargin = shortPane ? 4 : 8;
+    if (footerColumn->contentsMargins().top() != footerMargin)
+        footerColumn->setContentsMargins(12, footerMargin, 12, footerMargin);
+    const int summaryMargin = shortPane ? 3 : 6;
+    if (summaryRow->contentsMargins().top() != summaryMargin)
+        summaryRow->setContentsMargins(14, summaryMargin, 10, summaryMargin);
+
+    // What each part needs at this width, in its full and its reduced form. The
+    // numbers do not depend on what is shown now, so the choice cannot flicker.
+    const int groupsH = groups->heightFor(w);
+    const int summaryH = summaryRow->minimumHeightForWidth(w);
+    const QMargins fm = footerColumn->contentsMargins();
+    const int inner = std::max(1, w - fm.left() - fm.right());
+    const int frame = fm.top() + fm.bottom() + 1;   // + the hairline on top
+    const int spacing = footerColumn->spacing();
+    m_moreToggle->setVisible(false);
+    const int mainFull = m_footerMainFlow->heightForWidth(inner);
+    const int moreH = m_footerMoreFlow->heightForWidth(inner);
+    m_moreToggle->setVisible(true);
+    const int mainReduced = m_footerMainFlow->heightForWidth(inner);
+    const int footerFull = frame + mainFull + spacing + moreH;
+    const int footerReduced = frame + mainReduced;
+
+    // What the diagram needs: its axes' area of kMinAxisRectHeight and what surrounds it
+    // (title, ticks, labels), as the plot's last layout measured it (its own size hint
+    // leaves out the margins that the axes' labels make).
+    const QCPAxisRect *axes = plot->axisRect();
+    const int around = axes->rect().height() > 0
+            ? std::max(0, plot->plotLayout()->outerRect().height() - axes->rect().height()) : 0;
+    const int plotMin = std::max(plot->plotLayout()->minimumOuterSizeHint().height(),
+                                 around + kMinAxisRectHeight);
+
+    // The diagram keeps at least half the pane, and never less than its own minimum.
+    // Detail goes in two steps: the header first (its summary says the most with the
+    // least), then the footer's second strip. What does not fit in the layout is in a
+    // popup, which takes no room from the diagram.
+    const int budget = h - std::max(h / 2, plotMin);
+    const bool summarise = groupsH + footerFull > budget;
+    const bool trim = summarise && summaryH + footerFull > budget;
+
+    // Footer: the second strip in the layout, or in its popup behind "More".
+    if (trim && !m_footerInPopup) {
+        footerColumn->removeWidget(m_footerMore);
+        m_footerPopup->layout()->addWidget(m_footerMore);
+        m_footerInPopup = true;
+    } else if (!trim && m_footerInPopup) {
+        m_footerPopup->hide();
+        m_footerPopup->layout()->removeWidget(m_footerMore);
+        footerColumn->addWidget(m_footerMore);
+        m_footerInPopup = false;
+    }
+    m_footerMore->setVisible(true);
+    m_moreToggle->setVisible(trim);
+    m_footer->setFixedHeight(trim ? footerReduced : footerFull);
+
+    // Header: the groups whole above the diagram, or a one-line summary with the
+    // groups in a popup behind "Details".
+    if (summarise && !m_headerInPopup) {
+        root->removeWidget(m_headerScroll);
+        m_headerPopup->layout()->addWidget(m_headerScroll);
+        m_headerInPopup = true;
+    } else if (!summarise && m_headerInPopup) {
+        m_headerPopup->hide();
+        m_headerPopup->layout()->removeWidget(m_headerScroll);
+        root->insertWidget(1, m_headerScroll);
+        m_headerInPopup = false;
+    }
+    m_headerScroll->setVisible(true);
+    m_summaryFrame->setVisible(summarise);
+    if (summarise) {
+        m_summaryFrame->setFixedHeight(summaryH);
+    } else {
+        m_headerFrame->setMinimumHeight(groupsH);
+        m_headerScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_headerScroll->setFixedHeight(groupsH);
+    }
+}
+
+void PvDiagramWidget::showHeaderPopup()
+{
+    if (!m_headerInPopup)
+        return;
+    if (m_headerPopup->isVisible()) {
+        m_headerPopup->hide();
+        return;
+    }
+    auto *groups = static_cast<PvHeaderFrame *>(m_headerFrame);
+    const int inner = std::max(1, width() - 2);
+    int needed = groups->heightFor(inner);
+    int shown = needed;
+    // A screen too short for the groups scrolls them (a bar takes some width, which
+    // they then need more height for).
+    const int room = std::max(80, screen()->availableGeometry().height() - 60);
+    if (needed > room) {
+        const int bar = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+        needed = groups->heightFor(std::max(1, inner - bar));
+        shown = room;
+    }
+    m_headerFrame->setMinimumHeight(needed);
+    m_headerScroll->setVerticalScrollBarPolicy(shown < needed ? Qt::ScrollBarAlwaysOn
+                                                               : Qt::ScrollBarAlwaysOff);
+    m_headerScroll->setFixedHeight(shown);
+    m_headerPopup->setFixedSize(width(), shown + 2);
+    popUpAt(m_headerPopup, this, m_summaryFrame, false);
+}
+
+void PvDiagramWidget::showFooterPopup()
+{
+    if (!m_footerInPopup)
+        return;
+    if (m_footerPopup->isVisible()) {
+        m_footerPopup->hide();
+        return;
+    }
+    const int inner = std::max(1, width() - 26);
+    m_footerPopup->setFixedSize(width(), m_footerMoreFlow->heightForWidth(inner) + 18);
+    popUpAt(m_footerPopup, this, m_footer, true);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -627,6 +1001,7 @@ void PvDiagramWidget::setPvData(const QVector<double> &positions,
         m_vertexItems << line << label;
     }
     this->plot->replot();
+    updateChrome();   // the axes' labels changed what the plot needs
     this->show();
     this->raise();
     this->activateWindow();

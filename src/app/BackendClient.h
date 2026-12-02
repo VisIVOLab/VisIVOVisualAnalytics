@@ -2034,6 +2034,10 @@ struct BackendReprojectResult
     int height{ 0 };
     double rangeMin{ 0. };
     double rangeMax{ 0. };
+    /// Share of the target grid the source covers (0: no sky in common). -1
+    /// when the backend did not say (an older one).
+    double finiteFraction{ -1. };
+    QString bunit;
     QString outputPath;
     int order{ 1 };
 };
@@ -3855,6 +3859,15 @@ public:
             const QString &datasetId,
             const QVariantMap &targetWcs,
             int targetNy, int targetNx,
+            int order = 1);
+    /** The same route, with the target given as a dataset: the map is
+     *  reprojected onto the celestial grid of @p referenceDatasetId (a cube's
+     *  sky plane), read from its file on the backend, so the result has the
+     *  cube's width and height and pixel (x, y) is the cube's (x, y). Both
+     *  datasets must be open in this client's session. */
+    BackendReprojectResult requestReprojectOnto(
+            const QString &datasetId,
+            const QString &referenceDatasetId,
             int order = 1);
 
     // ── A-04: Catalogue cross-match ───────────────────────────────────────────

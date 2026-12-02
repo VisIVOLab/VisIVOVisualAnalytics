@@ -84,7 +84,11 @@ then cut a position-velocity diagram along the galaxy's major axis.
 
 12. In the diagram's footer, *Width* averages a band across the path (in cube
     pixels). *Smooth curve* follows a curved path through the vertices, for a
-    warp or a spiral arm. *New path* starts over.
+    warp or a spiral arm. *New path* starts over. In a small pane (one of four)
+    the diagram keeps at least half of it: the path and sampling boxes above it
+    shrink to one line (*Details* opens them in a popup) and the export, range and region
+    buttons wait behind *More…*, which opens them in a popup, so the diagram
+    keeps its size (its axes at least 80 px across).
 
 13. Choose the diagram's colour map and, if you want, contours. With its pane
     active, *Inspector ▸ Display* has a *Color map* list. For contours choose

@@ -20,6 +20,7 @@ private slots:
     void ticksFollowTheScale();
     void thresholdCaptionSaysWhenOutsideTheRange();
     void slimBarKeepsTheStripAndThreeTicks();
+    void ticksThinOutOnAShortBar();
     void everyBarOfAGutterSpansTheImage();
     void wideEnoughPaneKeepsTheFullBar();
     void narrowPaneKeepsAxisLabelsAndSlimsTheBar();

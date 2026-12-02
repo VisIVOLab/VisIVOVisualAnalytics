@@ -147,6 +147,7 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
         }
     }
 
+    this->dropExternalMap(id);   // its contours leave the slice and the other panes
     // A component fit's numbers, table and unkept ellipses (its model and
     // residual maps are products of their own, dropped by their own rows).
     if (m_imageFit)

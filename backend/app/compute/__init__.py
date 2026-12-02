@@ -92,6 +92,7 @@ from .astrometry import (  # noqa: F401
     worker_image_noise,
     worker_cube_stats,
     worker_reproject,
+    reference_celestial_grid,
     worker_crossmatch,
 )
 from .hi import (  # noqa: F401
@@ -186,6 +187,7 @@ __all__ = [
     "worker_cube_stats",
     "worker_hi_products",
     "worker_reproject",
+    "reference_celestial_grid",
     "worker_crossmatch",
     "worker_stokes_plane",
     "worker_polarisation_pi_pa",

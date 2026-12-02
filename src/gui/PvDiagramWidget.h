@@ -17,6 +17,10 @@ class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QSpinBox;
+class QFrame;
+class QScrollArea;
+class QToolButton;
+class FlowLayout;
 class QCPAbstractItem;
 class QCustomPlot;
 class QCPColorMap;
@@ -132,6 +136,13 @@ public:
     bool ownsContourLayer(const ContourLayer *layer) const;
     vtkImageData *contourImage() const;
 
+    /// Write the diagram (with its colour bar) as PNG, or PDF when @p path ends in
+    /// .pdf, laid out at exportSize().
+    bool exportImage(const QString &path);
+    /// The size a file is laid out at: the plot's, but never below a size whose axes
+    /// can be read (a pane of a four-pane view is smaller than that).
+    QSize exportSize() const;
+
 signals:
     void widthChanged(int widthPixels);
     /// A From/To bound or the unit was edited.
@@ -147,6 +158,9 @@ signals:
     /// value; the stretch is (or stays) linear.
     void logScaleUnavailable();
 
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
 private slots:
     void savePng();
     void rangeEdited();
@@ -155,6 +169,15 @@ private slots:
 private:
     void buildHeaderUi();
     void updateHeaderUi(const PvPathInfo &info);
+    /// Fit header and footer to the pane: while the whole header (path and sampling
+    /// groups) and every footer control leave half the pane to the diagram (and never
+    /// less than its axes need) they are shown in full; in a shorter pane the header
+    /// becomes a one-line summary and the footer keeps its main controls, each with a
+    /// button that opens the rest in a popup. Each part gets exactly the height its
+    /// text needs, so a short pane never squeezes a line and the diagram keeps its size.
+    void updateChrome();
+    void showHeaderPopup();
+    void showFooterPopup();
     /// Put m_scale on the colour map and its bar: data range, gradient, ticker.
     void applyScale();
     /// Draw the contours again (new data, new settings, switched on or off).
@@ -212,6 +235,23 @@ private:
     QLineEdit      *m_rangeTo    { nullptr };
     QLabel         *m_lblChannels { nullptr };
     QVector<QCPAbstractItem *> m_vertexItems;   ///< the numbered marks on the offset axis
+
+    // ── Header/footer fitted to the pane (updateChrome) ───────────────────────
+    QFrame      *m_headerFrame   { nullptr };   ///< the two groups (a PvHeaderFrame)
+    QScrollArea *m_headerScroll  { nullptr };   ///< holds it at the height its text needs
+    QFrame      *m_summaryFrame  { nullptr };   ///< one line: path, width, band
+    QLabel      *m_summaryLabel  { nullptr };
+    QToolButton *m_headerToggle  { nullptr };
+    QFrame      *m_footer        { nullptr };
+    FlowLayout  *m_footerMainFlow { nullptr };  ///< width, smooth, new path, "More"
+    QWidget     *m_footerMore    { nullptr };   ///< save buttons, range, regions
+    FlowLayout  *m_footerMoreFlow { nullptr };
+    QToolButton *m_moreToggle    { nullptr };
+    QFrame      *m_headerPopup   { nullptr };   ///< holds the groups in a short pane
+    QFrame      *m_footerPopup   { nullptr };   ///< holds the second strip in a short pane
+    bool m_headerInPopup { false };
+    bool m_footerInPopup { false };
+    bool m_inChrome   { false };
 };
 
 #endif

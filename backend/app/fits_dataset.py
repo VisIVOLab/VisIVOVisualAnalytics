@@ -448,6 +448,15 @@ def image_data(path, hdu_index=None, opener=None):
         hdul.close()
 
 
+# Spellings of 'deg' that WCSLIB refuses as written (matched case-insensitively).
+# Only degrees: geometry_metadata() publishes the raw CRVAL/CDELT and the clients
+# read them as degrees, so any other unit the repair re-spelled (ARCSEC...) would
+# be scaled differently on the two sides. Those keep the forced 'deg' below.
+_ANGULAR_UNIT_SPELLINGS: dict[str, str] = {
+    "deg": "deg", "degree": "deg", "degrees": "deg",
+}
+
+
 class ScientificFitsDataset:
     """
     Minimal backend-side scientific FITS dataset helper.
@@ -613,7 +622,15 @@ class ScientificFitsDataset:
             ctype = str(header.get(f"CTYPE{axis}", "")).strip()
             cunit_key = f"CUNIT{axis}"
             cunit = str(header.get(cunit_key, "")).strip()
-            if self._is_celestial_ctype(ctype) and not self._is_angular_unit(cunit):
+            # A non-standard spelling of degrees ('DEGREE', 'Deg') is repaired
+            # to 'deg'; any other unit astropy cannot parse is forced to 'deg'
+            # below, as before.
+            spelled = _ANGULAR_UNIT_SPELLINGS.get(cunit.lower())
+            if self._is_celestial_ctype(ctype) and spelled is not None and cunit != spelled:
+                logger.info("FITS WCS: CUNIT%s='%s' read as '%s'.", axis, cunit, spelled)
+                sanitized[cunit_key] = spelled
+                sanitized_axes.append(axis)
+            elif self._is_celestial_ctype(ctype) and not self._is_angular_unit(cunit):
                 logger.warning(
                     "Malformed FITS WCS: CTYPE%s='%s' with CUNIT%s='%s'. Overriding to 'deg' for compatibility.",
                     axis,

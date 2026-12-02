@@ -51,11 +51,16 @@ ContourToolBlock::ContourToolBlock(const QString &exportTip, QWidget *parent)
     targetLayout->setContentsMargins(0, 0, 0, 0);
     targetLayout->setHorizontalSpacing(8);
     targetLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    // The source's name goes under "Contours of", across the whole dock: a file
+    // name and its "(not on screen)" tag do not fit beside the label.
+    targetLayout->setRowWrapPolicy(QFormLayout::WrapAllRows);
     m_target = new QComboBox(m_targetRow);
     // A file name must not set the width of the Inspector.
     m_target->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_target->setMinimumContentsLength(10);
     m_target->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    // What still does not fit is read in the tooltip, here and on each line.
+    VisivoTheme::showFullTextOnHover(m_target);
     targetLayout->addRow(u"Contours of"_s, m_target.data());
     m_targetRow->setVisible(false);
     cardLayout->addWidget(m_targetRow);

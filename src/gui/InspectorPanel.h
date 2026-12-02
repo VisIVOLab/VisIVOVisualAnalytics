@@ -22,6 +22,7 @@ class QScrollArea;
 class QAction;
 class QToolButton;
 class AssistantPanel;
+class ProvenanceFollow;
 
 class InspectorPanel : public QWidget
 {
@@ -160,6 +161,7 @@ private:
     QLabel *m_provCaption{ nullptr };
     QLabel *m_provTitle = nullptr;
     QLabel *m_provBody = nullptr;
+    ProvenanceFollow *m_provFollow = nullptr;   ///< clears the block when its product is removed
     QVariantMap m_provParams;
     AnalysisProduct m_provProduct;   ///< what the Provenance tab shows; label+params only when
                                      ///< it was fed through the two-argument overload

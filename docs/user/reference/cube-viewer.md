@@ -76,6 +76,50 @@ for regions, [Regions](../use-cases/04-regions.md).
   *View ▸ Diagnostics ▸ Count datasets* shows how many datasets are open on
   the backend, to check that the number comes back down.
 
+### Adding a 2-D map from another file
+
+*Data ▸ Add 2-D Map to Session…* adds a FITS image of the same field (a radio
+continuum image, another band or telescope) to the cube's Session Data. The
+picker lists the backend's files, as *Add Image Layer* does in the image
+viewer, and takes several files at once (Cmd/Ctrl or Shift click). Each file
+becomes a *MAP* row.
+
+The backend places the image on the sky grid of the cube, whatever the two
+files' projections or pixel sizes, so the map has the cube's width and height
+and its pixel (x, y) is the sky of the cube's pixel (x, y). An image with finer
+pixels than the cube is averaged over each cube pixel (flux-conserving);
+otherwise it is interpolated; *Resampling* in the row's Provenance says which.
+The map is shown like a moment map, in a free pane or the one you pick from
+the row's *Show in* menu, in its own unit, and pixels outside the file's sky
+are blank. A file that covers none of the cube's field is refused with that
+said; one that covers a small part says how much (*Covers* in Provenance).
+Because it is on the cube's grid:
+
+- a region drawn on it is a region of the cube: it appears on the slice and
+  the other maps, and gives the live spectrum and the statistics of the cube
+  (see [Regions](region-pv-noise.md));
+- a PV path drawn on it cuts the cube; the map is also what the slice tools
+  draw on: click its pane to make it active, then arm *Extract PV Diagram…*, a
+  region or the probe (see
+  [Drawing on a moment map](region-pv-noise.md#drawing-on-a-moment-map), which
+  holds for an added map too);
+- its contours are a source of the Contours tool (see [Contours](#contours)):
+  with *Tools ▸ Contours ▸ Show Contours* on, pick the map in the *Contours of*
+  box of *Inspector ▸ Parameters*. They are drawn on the pane that shows the
+  map, on the slice and on every other map on the cube's grid, such as a moment
+  0, so a radio map can be laid over a far-infrared one. The panel is the same as
+  for the slice's contours (levels by count, sigma, logarithm or list, smoothing,
+  colour, line width); it starts at 3, 5, 10 and 20 sigma of the image's own
+  noise for a radio unit, and at logarithmic levels for an image that is not
+  noise around zero, one colour per map.
+
+The row stays in Session Data until you remove it (*Remove from Session*,
+above); its contours go with it. Adding the same file again replaces its row.
+A map is not kept when the window closes: add it again with the picker. The
+file has to be on the backend the cube is open on, which is also what makes it
+work with a remote backend: the placement runs where the data are, and only a
+plane of the cube's size comes back.
+
 The *DISPLAY* section acts on the active pane, so check which pane is active
 before changing a colour map.
 
@@ -438,18 +482,19 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   back when it is turned on again).
 - Everything else is in *Inspector ▸ Parameters* while the tool is on, in the
   same block as in the image viewer. The *Contours of* box lists the *2D Slice*,
-  every map a pane shows and the *PV diagram*; it is hidden while there is only
-  one source. Pick a
+  every map a pane shows, every map added from a file and the *PV diagram*;
+  it is hidden while there is only one source. Pick a
   source and tick *Show contours* to start its contours (a map starts from 3, 5,
   10 and 20 σ of its own pixels, or logarithmic levels where σ says nothing, and
   the panel says so). Each source has its own set, with its own levels, colours
   and width, and the sets are drawn together: a map's on the pane that shows it
-  and, when the map is on the slice's own pixel grid, on the 2-D slice too. A
+  and, when the map is on the slice's own pixel grid, on the 2-D slice too (an
+  added map's also on the other maps' panes). A
   hidden set is listed as *(hidden)*, one whose map no pane shows as *(not on
-  screen)*; *Delete* (next to *Show contours*) removes that set alone, and a map
-  or a PV diagram taken out of Session Data takes its contours with it. The PV
-  diagram's contours are drawn on the diagram, along its offset and spectral
-  axes, and are in the PNG and PDF it saves; see
+  screen)*; *Delete* (next to *Show contours*) removes that set alone, and a map,
+  an added map or a PV diagram taken out of Session Data takes its contours
+  with it and frees them. The PV diagram's contours are drawn on the diagram,
+  along its offset and spectral axes, and are in the PNG and PDF it saves; see
   [Region, PV and noise](region-pv-noise.md).
 - The settings are levels by count, by n × σ of the noise (of the channel or map
   picked), logarithmic or a typed list; an optional Gaussian smoothing; one

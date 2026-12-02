@@ -116,6 +116,26 @@ void TestColourBarLayout::slimBarKeepsTheStripAndThreeTicks()
     QCOMPARE(cb::slimTickIndices(0), QVector<int>());
 }
 
+void TestColourBarLayout::ticksThinOutOnAShortBar()
+{
+    // Five ticks at the quarters, a label needing 16 px: a bar of 200 px keeps all,
+    // one of 60 px (15 px between ticks) the ends and the middle, 30 px the ends,
+    // 10 px the first.
+    const QVector<double> at{ 0.0, 0.25, 0.5, 0.75, 1.0 };
+    QCOMPARE(cb::ticksThatFit(at, 200, 16), QVector<int>({ 0, 1, 2, 3, 4 }));
+    QCOMPARE(cb::ticksThatFit(at, 64, 16), QVector<int>({ 0, 1, 2, 3, 4 }));
+    QCOMPARE(cb::ticksThatFit(at, 60, 16), QVector<int>({ 0, 2, 4 }));
+    QCOMPARE(cb::ticksThatFit(at, 30, 16), QVector<int>({ 0, 4 }));
+    QCOMPARE(cb::ticksThatFit(at, 10, 16), QVector<int>({ 0 }));
+    QCOMPARE(cb::ticksThatFit({}, 100, 16), QVector<int>());
+    // Whatever is kept never has two labels closer than the gap.
+    for (int span = 0; span <= 300; span += 7) {
+        const QVector<int> keep = cb::ticksThatFit(at, span, 16);
+        for (int k = 1; k < keep.size(); ++k)
+            QVERIFY((at[keep[k]] - at[keep[k - 1]]) * span >= 16);
+    }
+}
+
 void TestColourBarLayout::everyBarOfAGutterSpansTheImage()
 {
     // A span given to a bar is its extent, exactly, whatever the host's height or

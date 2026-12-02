@@ -246,6 +246,42 @@ def _celestial_plane_index(header, ndim: int) -> tuple:
     return tuple(slice(None) if ax in keep else 0 for ax in range(ndim))
 
 
+def reference_celestial_grid(path: str) -> tuple[dict[str, Any], list[int]]:
+    """The sky grid of a cube or image, as a 2-D target for :func:`worker_reproject`.
+
+    Returns ``(header, shape)``: the dataset's celestial WCS as a clean 2-D
+    header (a cube's spectral and Stokes axes are dropped, so the output file
+    does not claim axes it has no data on) and the array shape ``(ny, nx)`` of
+    its sky plane. A map reprojected onto it has the cube's pixel (x, y) at its
+    own pixel (x, y), which is what lets a viewer lay it over a moment map and
+    draw regions on it as on one.
+
+    The WCS is built from the dataset's ``sanitized_header``, the one every
+    other reader of this cube uses: a header such as WALLABY's, with
+    ``CUNIT1 = 'DEGREE'``, opens as a cube because of that repair, and WCSLIB
+    refuses it as written when ``naxis`` is given.
+
+    Raises ``ValueError`` when the dataset has no celestial WCS.
+    """
+    from astropy.wcs import WCS as _WCS  # noqa: PLC0415
+
+    dataset = ScientificFitsDataset(path)
+    header = dataset.header
+    ndim = int(header.get("NAXIS", 0))
+    if ndim < 2:
+        raise ValueError("The reference dataset has no sky plane.")
+    wcs = _WCS(dataset.sanitized_header, relax=True, naxis=ndim)
+    if not wcs.has_celestial:
+        raise ValueError("The reference dataset has no celestial WCS to reproject onto.")
+    # FITS axes of the sky pair, in header order: the earlier one is the
+    # array's last (x) axis, and the astropy celestial WCS keeps that order.
+    first, second = sorted((int(wcs.wcs.lng), int(wcs.wcs.lat)))
+    nx = int(header[f"NAXIS{first + 1}"])
+    ny = int(header[f"NAXIS{second + 1}"])
+    target = {str(k): v for k, v in dict(wcs.celestial.to_header(relax=True)).items()}
+    return target, [ny, nx]
+
+
 def worker_reproject(
     path: str,
     output_path: str,
@@ -284,11 +320,15 @@ def worker_reproject(
         # slowest one (FREQ as FITS axis 1) still yields its sky plane. The
         # celestial axes keep their header order, which is the order of the
         # `.celestial` WCS handed to reproject below.
-        image = raw[_celestial_plane_index(dataset.header, raw.ndim)]
+        image = raw[_celestial_plane_index(dataset.sanitized_header, raw.ndim)]
         if image.ndim != 2:
             raise ValueError(f"Reprojection needs a 2-D plane, got shape {image.shape}.")
         image = np.array(image, dtype=np.float32)
         src_header = dataset.header.copy()
+        # What the source's WCS is built from: the repaired header (a unit
+        # spelled 'DEGREE' would fail as written), while ``src_header`` stays the
+        # file's own for the unit/beam keys carried to the output.
+        src_wcs_header = dataset.sanitized_header.copy()
     finally:
         hdul.close()
 
@@ -303,13 +343,13 @@ def worker_reproject(
 
     if order == 3:
         result_arr, footprint = reproject_exact(
-            (image, _WCS(src_header, relax=True).celestial),
+            (image, _WCS(src_wcs_header, relax=True).celestial),
             target_wcs.celestial,
             shape_out=target_shape_tuple,
         )
     else:
         result_arr, footprint = reproject_interp(
-            (image, _WCS(src_header, relax=True).celestial),
+            (image, _WCS(src_wcs_header, relax=True).celestial),
             target_wcs.celestial,
             shape_out=target_shape_tuple,
             order=order,
@@ -327,12 +367,17 @@ def worker_reproject(
     out_hdu.writeto(output_path, overwrite=True)
 
     range_min, range_max = _finite_range(result_arr)
+    finite_fraction = float(np.isfinite(result_arr).mean()) if result_arr.size else 0.0
     return {
         "width": int(target_shape_tuple[1]),
         "height": int(target_shape_tuple[0]),
         "scalar_type": "float32",
         "range_min": float(range_min),
         "range_max": float(range_max),
+        # Share of the target grid the source covers: 0 means the two images
+        # share no sky, which the caller words as such instead of showing blank.
+        "finite_fraction": finite_fraction,
+        "bunit": str(out_header.get("BUNIT", "")),
         "output_path": output_path,
         "order": order,
     }
