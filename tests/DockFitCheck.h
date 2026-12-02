@@ -51,6 +51,29 @@ inline void checkFits(QScrollArea *scroll, QWidget *content)
     const int viewport = scroll->viewport()->width();
     QVERIFY2(content->layout(), "the content has no layout");
     const int wanted = content->layout()->minimumSize().width();
+    if (qEnvironmentVariableIsSet("VISIVO_DOCKFIT_DEBUG") || wanted > viewport) {
+        qWarning().noquote() << u"content needs %1 of %2 px"_s.arg(wanted).arg(viewport);
+        // Name the widest rows, so a failure on another platform's fonts says
+        // which row to narrow.
+        const auto widgets = content->findChildren<QWidget *>();
+        QList<QPair<int, QString>> rows;
+        for (QWidget *w : widgets)
+            if (w->layout() && w->isVisibleTo(content))
+            {
+                QStringList texts;
+                for (QWidget *c : w->findChildren<QWidget *>(Qt::FindDirectChildrenOnly))
+                    if (auto *l = qobject_cast<QLabel *>(c); l && !l->text().isEmpty())
+                        texts << l->text().left(24);
+                    else if (auto *b = qobject_cast<QAbstractButton *>(c); b && !b->text().isEmpty())
+                        texts << b->text().left(24);
+                rows.append({ w->layout()->minimumSize().width(),
+                              nameOf(w) + u" ["_s + texts.join(u" | "_s) + u"]"_s });
+            }
+        std::sort(rows.begin(), rows.end(),
+                  [](const auto &a, const auto &b) { return a.first > b.first; });
+        for (int i = 0; i < std::min<qsizetype>(6, rows.size()); ++i)
+            qWarning().noquote() << u"min %1 px: %2"_s.arg(rows[i].first).arg(rows[i].second);
+    }
     QVERIFY2(wanted <= viewport,
              qPrintable(u"content needs %1 px, the viewport has %2"_s.arg(wanted).arg(viewport)));
     QVERIFY2(content->width() <= viewport, "the content is wider than the viewport");
