@@ -377,6 +377,11 @@ channels back.
 
 ### The diagram
 
+In a small pane the path and sampling boxes at the top stand one above the
+other, with each value under its name, and the colour bar keeps the labels that
+fit its height (the ends and the middle, then the ends only), so no text is cut
+or overprinted.
+
 Footer controls (in a narrow pane they wrap onto a second line):
 
 - *Width*: width of the cut across the path, in cube pixels, and next to it

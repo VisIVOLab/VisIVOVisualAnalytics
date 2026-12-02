@@ -374,12 +374,18 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     if (!caption.isEmpty())
         label(kPad, height - kPad - fm.descent(), caption);
     const int tickX = kPad + kSwatchWidth;
-    QVector<int> shown;
-    if (slim)
-        shown = visivo::colourbar::slimTickIndices(look.ticks.size());
-    else
-        for (int i = 0; i < look.ticks.size(); ++i)
-            shown << i;
+    // The ticks that fit the bar's height without their labels overprinting: a bar
+    // in a small pane is short. A slim bar keeps three at most.
+    QVector<double> positions;
+    for (const auto &tick : look.ticks)
+        positions << tick.first;
+    QVector<int> shown = visivo::colourbar::ticksThatFit(positions, span, fm.height() + 2);
+    if (slim) {
+        const QVector<int> slimKeep = visivo::colourbar::slimTickIndices(look.ticks.size());
+        shown.erase(std::remove_if(shown.begin(), shown.end(),
+                                   [&slimKeep](int i) { return !slimKeep.contains(i); }),
+                    shown.end());
+    }
     for (const int i : shown) {
         const auto &[position, text] = look.ticks[i];
         const int y = yAt(position);

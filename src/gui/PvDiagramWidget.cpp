@@ -11,6 +11,7 @@
 
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QBoxLayout>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
@@ -54,6 +55,79 @@ QString tTitle()      { return QString::fromLatin1(VisivoTheme::kOnSurface()); }
 QString tKey()        { return QString::fromLatin1(VisivoTheme::kOnSurfaceVariant()); }
 QString tValue()      { return QString::fromLatin1(VisivoTheme::kOnSurface()); }
 QString tGroupTitle() { return QString::fromLatin1(VisivoTheme::kPrimary()); }
+
+/// The header band: its groups stand side by side while each has the room its text
+/// needs, and one above the other when the pane is narrower (a PV pane of a
+/// four-pane cube view is a quarter of the window). It asks for the width of its
+/// widest group, not of all of them, so the pane can be that narrow.
+class PvHeaderFrame : public QFrame
+{
+public:
+    using QFrame::QFrame;
+
+    void setRow(QBoxLayout *row, const QList<QWidget *> &groups)
+    {
+        m_row = row;
+        m_groups = groups;
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        QSize size = QFrame::minimumSizeHint();
+        int widest = 0;
+        for (const QWidget *g : m_groups)
+            widest = std::max(widest, g->minimumSizeHint().width());
+        const QMargins m = m_row ? m_row->contentsMargins() : QMargins();
+        size.setWidth(widest + m.left() + m.right());
+        return size;
+    }
+
+    /// Decide again whether the groups fit side by side: after a resize, and after
+    /// new text in a group (which changes what it needs without a resize).
+    void arrange()
+    {
+        if (!m_row)
+            return;
+        // Measured as if side by side, whatever the row is now: stacked, the values
+        // stand under their keys and ask for less, which would flip the row back and
+        // forth at the edge.
+        const auto setLook = [this](QBoxLayout::Direction d) {
+            m_row->setDirection(d);
+            for (QWidget *g : std::as_const(m_groups))
+                if (auto *form = qobject_cast<QFormLayout *>(g->layout()))
+                    form->setRowWrapPolicy(d == QBoxLayout::TopToBottom ? QFormLayout::WrapAllRows
+                                                                        : QFormLayout::WrapLongRows);
+        };
+        const QBoxLayout::Direction before = m_row->direction();
+        if (before != QBoxLayout::LeftToRight)
+            setLook(QBoxLayout::LeftToRight);
+        int need = 0;
+        for (const QWidget *g : std::as_const(m_groups))
+            need += g->minimumSizeHint().width() + m_row->spacing();
+        const QMargins m = m_row->contentsMargins();
+        need += m.left() + m.right() - m_row->spacing();
+        // One above the other, each value stands under its key and has the whole
+        // box to wrap in; side by side, only a value too long for its line does.
+        const auto direction = width() < need ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+        if (direction != QBoxLayout::LeftToRight)
+            setLook(direction);
+        if (direction != before) {
+            m_row->invalidate();
+            updateGeometry();
+        }
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QFrame::resizeEvent(event);
+        arrange();
+    }
+
+private:
+    QBoxLayout *m_row = nullptr;
+    QList<QWidget *> m_groups;
+};
 
 /// A colour map of the registry as a QCustomPlot gradient, with the stretch's
 /// exponent (the maps' rule: the colour at t^exponent). The one place a
@@ -175,7 +249,10 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
     m_smoothCheck->setToolTip(u"Cut along a smooth curve through the vertices instead of straight segments"_s);
     auto *btnNew = new QPushButton(u"New path"_s, footer);
     btnNew->setToolTip(u"Discard this path and draw a new one on the image"_s);
-    makeGroup({ widthLabel, m_widthSpin, m_widthArcsecSpin });
+    // Each group is as wide as its widest pane allows; the same width in arcsec is
+    // an item of its own, so a narrow pane puts it on the next line.
+    makeGroup({ widthLabel, m_widthSpin });
+    footerFlow->addWidget(m_widthArcsecSpin);
     footerFlow->addWidget(m_smoothCheck);
     footerFlow->addWidget(btnNew);
 
@@ -214,8 +291,8 @@ PvDiagramWidget::PvDiagramWidget(QWidget *parent)
                           u"regions, in a ds9 or CRTF file"_s);
     auto *btnFromRegion = new QPushButton(u"Path from region"_s, footer);
     btnFromRegion->setToolTip(u"Use the selected line (or polyline) region as the PV path"_s);
-    makeGroup({ rangeLabel, m_rangeMode, m_rangeFrom, new QLabel(u"\u2013"_s, footer),
-                m_rangeTo });
+    makeGroup({ rangeLabel, m_rangeMode });
+    makeGroup({ m_rangeFrom, new QLabel(u"\u2013"_s, footer), m_rangeTo });
     footerFlow->addWidget(btnWhole);
     footerFlow->addWidget(btnFromRegion);
     footerFlow->addWidget(btnRegion);
@@ -366,7 +443,7 @@ void PvDiagramWidget::savePng()
 
 void PvDiagramWidget::buildHeaderUi()
 {
-    auto *header = new QFrame(this);
+    auto *header = new PvHeaderFrame(this);
     header->setObjectName(u"pvDiagramHeader"_s);
     // Matches ToolResultDialog's header band (header bg + bottom hairline).
     header->setStyleSheet(
@@ -375,9 +452,10 @@ void PvDiagramWidget::buildHeaderUi()
             u"  border-bottom: 1px solid %2;"
             u"}"_s.arg(tHeaderBg(), tBorder()));
 
-    auto *hLayout = new QHBoxLayout(header);
+    auto *hLayout = new QBoxLayout(QBoxLayout::LeftToRight, header);
     hLayout->setContentsMargins(14, 10, 14, 10);
     hLayout->setSpacing(12);
+    QList<QWidget *> groups;
 
     auto makeGroup = [&](const QString &title) -> QFormLayout * {
         auto *box = new QGroupBox(title, header);
@@ -403,12 +481,16 @@ void PvDiagramWidget::buildHeaderUi()
 
         auto *form = new QFormLayout(box);
         form->setContentsMargins(12, 14, 12, 10);
-        form->setHorizontalSpacing(24);
+        form->setHorizontalSpacing(12);
         form->setVerticalSpacing(6);
         form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        // A value too long for the line goes under its key, on every platform (the
+        // default differs: macOS never wraps), so it has the box's whole width.
+        form->setRowWrapPolicy(QFormLayout::WrapLongRows);
 
         hLayout->addWidget(box, 1);
+        groups << box;
         return form;
     };
 
@@ -449,6 +531,8 @@ void PvDiagramWidget::buildHeaderUi()
     makeRow(sampForm, u"Spatial"_s,  m_lblSpatial);
     makeRow(sampForm, u"Scale"_s,    m_lblScale);
 
+    header->setRow(hLayout, groups);
+
     // Insert the header at position 0 in the widget's root layout.
     qobject_cast<QVBoxLayout *>(this->layout())->insertWidget(0, header);
 }
@@ -486,6 +570,8 @@ void PvDiagramWidget::updateHeaderUi(const PvPathInfo &info)
         else
             m_lblScale->setText(u"-"_s);
     }
+    if (auto *header = static_cast<PvHeaderFrame *>(findChild<QFrame *>(u"pvDiagramHeader"_s)))
+        header->arrange();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

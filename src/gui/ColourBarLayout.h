@@ -82,6 +82,31 @@ inline QVector<int> slimTickIndices(int count)
     return keep;
 }
 
+/// Which of the ticks (at `positions`, 0 bottom to 1 top) a bar `spanPx` tall can
+/// label without two labels touching: all of them if each is `minGapPx` clear of
+/// the next, else the two ends and the middle (as a slim bar keeps), else the two
+/// ends, else the first. A bar in a small pane is short, and five labels on it
+/// overprint each other.
+inline QVector<int> ticksThatFit(const QVector<double> &positions, int spanPx, int minGapPx)
+{
+    const int count = static_cast<int>(positions.size());
+    QVector<int> all;
+    for (int i = 0; i < count; ++i)
+        all << i;
+    QVector<QVector<int>> candidates{ all, slimTickIndices(count) };
+    if (count > 2)
+        candidates << QVector<int>{ 0, count - 1 };
+    for (const QVector<int> &keep : std::as_const(candidates)) {
+        bool clear = true;
+        for (int k = 1; k < keep.size(); ++k)
+            clear = clear
+                    && std::abs(positions[keep[k]] - positions[keep[k - 1]]) * spanPx >= minGapPx;
+        if (clear)
+            return keep;
+    }
+    return count > 0 ? QVector<int>{ 0 } : QVector<int>();
+}
+
 /// Where a bar sits vertically in a host `hostHeight` tall: the `span` (top,
 /// height) a 2-D view gives it so it is level with the image, exactly; else 10 %
 /// to 90 % of the host (the former VBT viewer's bar), clear of `minTop` (a
