@@ -14,6 +14,7 @@
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -343,6 +344,7 @@ void TestImageFitLayout::cellEditorShowsAFourDigitPeakWhole()
         g.paDeg = 1.0;
         block.setGuesses({ g });
         const QString saved = qApp->styleSheet();
+        const auto restore = qScopeGuard([&saved]() { qApp->setStyleSheet(saved); });
         if (wide)   // wider glyphs, as the Linux CI renders them
             qApp->setStyleSheet(saved
                                 + u"QLineEdit, QTableView { font-family: 'Courier New', Courier, monospace; }"_s);
@@ -373,7 +375,6 @@ void TestImageFitLayout::cellEditorShowsAFourDigitPeakWhole()
                  qPrintable(what));
         QTest::keyClick(editor, Qt::Key_Escape);
         QApplication::processEvents();
-        qApp->setStyleSheet(saved);
     }
 }
 
