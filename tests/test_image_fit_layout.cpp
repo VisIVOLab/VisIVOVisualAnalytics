@@ -108,6 +108,7 @@ private slots:
     void resultsTableShowsItsHeadersAndFlagsAFitLimit();
     void smallAndLargeValuesShowFourDigitsWhole();
     void cellEditorShowsTheStartOfTheNumber();
+    void tableFitsWithWiderFontMetrics();
 };
 
 namespace {
@@ -322,6 +323,46 @@ void TestImageFitLayout::cellEditorShowsTheStartOfTheNumber()
         QTest::keyClick(editor, Qt::Key_Escape);
         QApplication::processEvents();
     }
+}
+
+void TestImageFitLayout::tableFitsWithWiderFontMetrics()
+{
+    // Hinted advances are wider on Linux than the macOS ones the widths above were
+    // measured with (the CI run showed the last column squeezed to 35 px of the 38
+    // its cells need). A monospace family, about 20% wider than Lato, stands in for
+    // them: the table steps its font down until its columns fit, rather than cut the
+    // last ones.
+    // The theme sets the family in the application style sheet, so the stand-in goes
+    // there too (the table's own sheet sets sizes only).
+    const QString saved = qApp->styleSheet();
+    qApp->setStyleSheet(saved
+                        + u" QTableView, QHeaderView, QTableView QLineEdit "
+                          u"{ font-family: 'Courier New', Courier, monospace; }"_s);
+    {
+        ImageFitSettings block;
+        imf::Guess g;
+        g.x = 12345.6;
+        g.y = 163.8;
+        g.peak = 0.000123476;
+        g.majorArcsec = 423.9;
+        g.minorArcsec = 342.8;
+        g.paDeg = 178.25;
+        imf::Guess negative = g;
+        negative.peak = -2.5e-5;
+        block.setGuesses({ g, negative });
+        block.resize(kInspectorWidth, 640);
+        block.show();
+        QApplication::processEvents();
+        QApplication::processEvents();   // the font fit is queued behind the layout
+        auto *table = block.findChild<QTableWidget *>();
+        QVERIFY(table);
+        verifyHeaders(table);
+        verifyCells(table);
+        // It needed a smaller font to do so (else the stand-in is not wider).
+        QVERIFY2(table->font().pixelSize() < 11,
+                 qPrintable(u"cell font %1 px"_s.arg(table->font().pixelSize())));
+    }
+    qApp->setStyleSheet(saved);
 }
 
 QTEST_MAIN(TestImageFitLayout)

@@ -21,6 +21,8 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStyleOptionViewItem>
+#include <QTimer>
 #include <QStringList>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
@@ -43,6 +45,24 @@ constexpr int kFullValueRole = Qt::UserRole;
 /// Is the value held fixed in the fit (a bool)? A tick in every cell would leave
 /// each column too narrow for its number, so the state is a menu entry on the cell.
 constexpr int kFixedRole = Qt::UserRole + 1;
+
+/// The table's font sizes: as large as its six columns can show whole in the
+/// room the Inspector gives them, and no smaller than the smallest still legible.
+constexpr int kTableFontMax = 11;
+constexpr int kTableFontMin = 8;
+constexpr int kTableFitSlack = 6;
+
+/// The table's look at a cell font of @p px pixels (headers one pixel less). The
+/// theme's table padding (made for wide tables) is cut to a pixel, or neither
+/// "Major" nor a five-digit number fits.
+QString tableStyle(int px)
+{
+    return u"QTableView { font-size: %1px; }"
+           u"QTableView::item { padding: 0px 1px; }"
+           u"QHeaderView::section { padding: 2px 1px; font-size: %2px; letter-spacing: 0; }"_s
+            .arg(px)
+            .arg(px - 1);
+}
 
 /// A number in a cell, in the C locale on both sides: a system-locale "0,5"
 /// would read back as 0. Four significant digits: what six columns of the
@@ -240,10 +260,9 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
     // pixel, or neither "Major" nor a five-digit number fits.
     m_table->setHorizontalHeaderLabels({ u"x\n(px)"_s, u"y\n(px)"_s, u"Peak"_s, u"Major\n(\")"_s,
                                          u"Minor\n(\")"_s, u"PA\n(°)"_s });
-    m_table->setStyleSheet(
-            u"QTableView { font-size: 11px; }"
-            u"QTableView::item { padding: 0px 1px; }"
-            u"QHeaderView::section { padding: 2px 1px; font-size: 10px; letter-spacing: 0; }"_s);
+    m_table->setStyleSheet(tableStyle(m_tableFontPx));
+    m_table->viewport()->installEventFilter(this);
+
     m_table->verticalHeader()->hide();
     m_table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     // Each column is as wide as its header and cells need (a scientific form such as
@@ -298,6 +317,11 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
         if (const QString tip = cellTip(item); tip != item->toolTip())
             item->setToolTip(tip);
     });
+    // The font follows the room and the text: refitted when either changes.
+    const auto refit = [this]() { queueFontFit(); };
+    QObject::connect(m_table->model(), &QAbstractItemModel::rowsInserted, this, refit);
+    QObject::connect(m_table->model(), &QAbstractItemModel::rowsRemoved, this, refit);
+    QObject::connect(m_table->model(), &QAbstractItemModel::dataChanged, this, refit);
     m_table->verticalHeader()->setDefaultSectionSize(22);
     m_table->setMinimumHeight(110);
     m_table->setToolTip(u"The components to start from. Leave a cell empty to let the fit choose "
@@ -372,6 +396,64 @@ ImageFitSettings::ImageFitSettings(QWidget *parent) : QWidget(parent)
             m_table->setRowCount(0);
     });
     QObject::connect(m_background, &QComboBox::currentIndexChanged, this, [this]() { refreshRun(); });
+}
+
+void ImageFitSettings::queueFontFit()
+{
+    if (m_fontFitQueued)
+        return;
+    m_fontFitQueued = true;
+    QTimer::singleShot(0, this, [this]() {
+        m_fontFitQueued = false;
+        fitTableFont();
+    });
+}
+
+void ImageFitSettings::fitTableFont()
+{
+    // The columns are as wide as their header and cells need, so the table is as
+    // wide as the sum. The Inspector gives it a fixed width and font metrics differ
+    // between platforms (hinted advances are wider on Linux): the font steps down
+    // until the sum fits, instead of the last columns being squeezed and cut.
+    if (!m_table || m_fittingFont || !m_table->isVisible())
+        return;
+    const int room = m_table->viewport()->width();
+    if (room <= 0)
+        return;
+    m_fittingFont = true;
+    QHeaderView *header = m_table->horizontalHeader();
+    for (int px = kTableFontMax; px >= kTableFontMin; --px) {
+        if (px != m_tableFontPx) {
+            m_tableFontPx = px;
+            m_table->setStyleSheet(tableStyle(px));
+        }
+        QStyleOptionViewItem option;
+        option.initFrom(m_table);
+        option.widget = m_table;
+        option.font = m_table->font();
+        int need = 0;
+        for (int c = 0; c < m_table->columnCount(); ++c) {
+            int widest = header->sectionSizeHint(c);
+            for (int r = 0; r < m_table->rowCount(); ++r)
+                widest = std::max(widest, m_table->itemDelegate()
+                                                  ->sizeHint(option, m_table->model()->index(r, c))
+                                                  .width());
+            need += widest;
+        }
+        // A few pixels of slack: the widths the table really takes differ from
+        // the delegate's hints by a pixel or two (frame, grid, rounding).
+        if (need + kTableFitSlack <= room)
+            break;
+    }
+    m_fittingFont = false;
+}
+
+bool ImageFitSettings::eventFilter(QObject *watched, QEvent *event)
+{
+    if (m_table && watched == m_table->viewport()
+        && (event->type() == QEvent::Resize || event->type() == QEvent::Show))
+        queueFontFit();
+    return QWidget::eventFilter(watched, event);
 }
 
 void ImageFitSettings::appendRow(const imf::Guess &g)

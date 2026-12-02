@@ -56,9 +56,14 @@ signals:
     void keepRegionsRequested();
     void showTableRequested();
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     void refreshRun();
     void appendRow(const visivo::imagefit::Guess &guess);
+    void queueFontFit();
+    void fitTableFont();
 
     QPointer<QLabel> m_source;
     QPointer<QLabel> m_region;
@@ -75,6 +80,10 @@ private:
     bool m_busy{ false };
     bool m_hasRun{ false };
     bool m_filling{ false };
+    bool m_fontFitQueued{ false };
+    bool m_fittingFont{ false };
+    /// The cell font of the components table, in pixels (see fitTableFont).
+    int m_tableFontPx{ 11 };
     /// The background the last fit returned: a refit starts from its values.
     visivo::imagefit::Background m_lastBackground;
 };
