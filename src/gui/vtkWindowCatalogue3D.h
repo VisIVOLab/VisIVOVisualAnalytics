@@ -1347,6 +1347,9 @@ private:
         m_colorRemoteConstant.reset();
     }
     void refreshColorbar();
+    /// The strip's bar from the ray-traced view's overlay (its colour bar or, with none, the
+    /// note on how its particles are drawn); false when that view is not the one shown.
+    bool refreshRaytraceBar();
     /// Save View As… (#528): the particle view as PNG, PDF or SVG.
     void saveViewAs3d();
     void showLutEditor();

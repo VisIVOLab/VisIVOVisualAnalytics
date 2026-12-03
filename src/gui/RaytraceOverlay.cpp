@@ -180,9 +180,15 @@ void paintRaytraceOverlay(QPainter &painter, const QRectF &target, const QJsonOb
 
 std::optional<VolumeColorbar::Look> raytraceBarLook(const RaytraceOverlay &o)
 {
-    if (!o.hasBar || o.lut.empty() || !(o.hi > o.lo))
-        return std::nullopt;
     VolumeColorbar::Look look;
+    if (!o.hasBar || o.lut.empty() || !(o.hi > o.lo)) {
+        // No bar (a single colour, a map still being graded): the note alone, so the view
+        // still says how its particles are drawn (#732), in the same strip as a bar.
+        if (o.note.isEmpty())
+            return std::nullopt;
+        look.note = o.note;
+        return look;
+    }
     look.colours.reserve(int(o.lut.size()));
     for (const QVector3D &c : o.lut)
         look.colours << QColor::fromRgbF(std::clamp(c.x(), 0.0f, 1.0f),

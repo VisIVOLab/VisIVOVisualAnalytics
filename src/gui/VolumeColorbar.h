@@ -53,6 +53,12 @@ public:
         bool reserveTitle = false;
         bool reserveNote = false;
         bool reserveCaption = false;
+        /// A look with no colours but a note: the view has no bar to draw (a single
+        /// colour) yet still says how its particles are drawn (#732). Only the note is
+        /// written, one row per sentence (colourbar::captionRows), in the same strip.
+        bool captionOnly() const { return colours.isEmpty() && !note.isEmpty(); }
+        /// Something to put in the strip: a bar, or a caption alone.
+        bool drawn() const { return !colours.isEmpty() || captionOnly(); }
     };
 
     explicit VolumeColorbar(QWidget *parent = nullptr);

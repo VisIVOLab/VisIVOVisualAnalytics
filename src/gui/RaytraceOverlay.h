@@ -66,8 +66,9 @@ struct RaytraceOverlay
 void paintRaytraceOverlay(QPainter &painter, const QRectF &target, const QJsonObject &camera,
                           const RaytraceOverlay &overlay);
 
-/// The colour bar of `overlay` as the one bar's look (VolumeColorbar); none when
-/// the overlay shows no bar. The same for the view's strip, a still and a frame.
+/// The colour bar of `overlay` as the one bar's look (VolumeColorbar); when the overlay
+/// has no bar but a note, a caption-only look (the note, no colours); none when it has
+/// neither. The same for the view's strip, a still and a frame.
 std::optional<VolumeColorbar::Look> raytraceBarLook(const RaytraceOverlay &overlay);
 
 /// `image` with the strip of the bar added on its right, for an overlay whose bar

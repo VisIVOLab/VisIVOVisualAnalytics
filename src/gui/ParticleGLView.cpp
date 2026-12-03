@@ -393,6 +393,12 @@ void ParticleGLView::setTone(const Tone &tone)
             || tone.quality != m_tone.quality;
     if (tone.absorption != m_tone.absorption || tone.quality != m_tone.quality)
         m_kappaStale = true;
+    // What the bar shows (its colours, range, title, note, and the kernel the note names).
+    if (lutChanged || scalarColourChanged || hueChanged || tone.barNote != m_tone.barNote
+        || tone.barTitle != m_tone.barTitle || tone.kernel != m_tone.kernel
+        || tone.ev != m_tone.ev || tone.decades != m_tone.decades
+        || tone.hueConstant != m_tone.hueConstant)
+        m_overlayPending = true;
     m_tone = tone;
     m_lutDirty = m_lutDirty || lutChanged;
     if (hueChanged || (m_mode == Mode::LightScalar && scalarColourChanged))
@@ -926,5 +932,9 @@ void ParticleGLView::paintGL()
     if (m_framePending) {
         m_framePending = false;
         emit frameReady();
+    }
+    if (m_overlayPending) {
+        m_overlayPending = false;
+        emit overlayChanged();
     }
 }

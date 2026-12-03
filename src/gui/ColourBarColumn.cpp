@@ -154,7 +154,7 @@ int ColourBarColumn::roomIfFull(const QWidget *host)
     QVector<int> widths;
     for (QObject *child : host->children()) {
         const auto *bar = qobject_cast<VolumeColorbar *>(child);
-        if (!bar || bar->isHidden() || bar->look().colours.isEmpty())
+        if (!bar || bar->isHidden() || !bar->look().drawn())
             continue;
         VolumeColorbar::Look look = bar->look();
         look.slim = false;
@@ -171,7 +171,7 @@ ColourBarColumn::PaneFit ColourBarColumn::fitToPane(QWidget *host, double paneWi
     QList<VolumeColorbar *> bars;
     for (QObject *child : host->children()) {
         auto *bar = qobject_cast<VolumeColorbar *>(child);
-        if (bar && !bar->isHidden() && !bar->look().colours.isEmpty())
+        if (bar && !bar->isHidden() && bar->look().drawn())
             bars << bar;
     }
     std::sort(bars.begin(), bars.end(), [](const VolumeColorbar *a, const VolumeColorbar *b) {
@@ -245,7 +245,7 @@ ColourBarColumn::Snapshot ColourBarColumn::snapshot() const
     s.span = spanOf(this);
     for (QObject *child : children()) {
         const auto *bar = qobject_cast<VolumeColorbar *>(child);
-        if (bar && !bar->isHidden() && !bar->look().colours.isEmpty())
+        if (bar && !bar->isHidden() && bar->look().drawn())
             s.bars << qMakePair(bar->look(), bar->rightOffset());
     }
     return s;

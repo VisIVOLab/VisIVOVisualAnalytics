@@ -13,6 +13,7 @@ class TestColourBarLayout : public QObject
 private slots:
     void barIsAsWideAsItsWidestText();
     void barKeepsRoomForTheLongestCaption();
+    void captionWithoutBarIsOneRowPerSentence();
     void columnIsEmptyWithoutBars();
     void columnHoldsBarsSideBySide();
     void offsetsStartAtTheEdge();

@@ -10,6 +10,7 @@
 
 #include <QPair>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <algorithm>
@@ -49,6 +50,17 @@ inline int barWidth(int labelsPx, int titlePx, int notePx, int captionPx, int ca
     return std::max({ kPad + kSwatchWidth + kTickLength + 4 + labelsPx + kPad,
                       kPad + titlePx + kPad, kPad + notePx + kPad, kPad + captionPx + kPad,
                       kPad + captionReserve + kPad });
+}
+
+/// The rows of the caption a view shows when it has no colour bar (the sentence on how its
+/// particles are drawn and the kernel statement after it, joined by " · "): one row each, so
+/// the strip beside the view stays narrow.
+inline QStringList captionRows(const QString &note)
+{
+    QStringList rows = note.split(QStringLiteral(" \u00B7 "), Qt::SkipEmptyParts);
+    for (QString &row : rows)
+        row = row.trimmed();
+    return rows;
 }
 
 /// The width of a slim bar: the strip and its tick labels only.

@@ -737,9 +737,31 @@ void vtkWindowCatalogue3D::chooseDefaultColour()
     }
 }
 
+bool vtkWindowCatalogue3D::refreshRaytraceBar()
+{
+    if (!this->m_colorbar || !this->m_rtView || !this->m_renderStack
+        || this->m_renderStack->currentWidget() != this->m_rtView)
+        return false;
+    // The ray-traced picture's own bar, or, with none (a single colour), the note on how its
+    // particles are drawn: both in this strip, never over the picture (#682, #732).
+    const visivo::RaytraceOverlay o = this->m_rtView->overlay();
+    const auto look = visivo::raytraceBarLook(o);
+    if (look && o.colourbar) {
+        this->m_colorbar->setLook(*look);
+        this->m_colorbar->show();
+    } else {
+        this->m_colorbar->hide();
+    }
+    return true;
+}
+
 void vtkWindowCatalogue3D::refreshColorbar()
 {
     if (!this->m_colorbar)
+        return;
+    // While the ray-traced picture is shown its overlay is the one source of the bar: this
+    // window's own scale would replace the note on what the picture is with a bare title (#732).
+    if (this->refreshRaytraceBar())
         return;
     // What the picture is under the title: a visual smoothing, whose
     // brightness is not a measurement (issue #603).
@@ -1185,19 +1207,8 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
             return self && self->m_rtView ? self->m_rtView->overlay() : visivo::RaytraceOverlay();
         };
         // Its colour bar stands in the strip beside the view, not over the picture (#682).
-        QObject::connect(this->m_rtView, &RaytraceViewport::overlayChanged, this, [self]() {
-            if (!self || !self->m_colorbar || !self->m_rtView
-                || self->m_renderStack->currentWidget() != self->m_rtView)
-                return;
-            const visivo::RaytraceOverlay o = self->m_rtView->overlay();
-            const auto look = visivo::raytraceBarLook(o);
-            if (look && o.colourbar) {
-                self->m_colorbar->setLook(*look);
-                self->m_colorbar->show();
-            } else {
-                self->m_colorbar->hide();
-            }
-        });
+        QObject::connect(this->m_rtView, &RaytraceViewport::overlayChanged, this,
+                         [self]() { if (self) self->refreshRaytraceBar(); });
         out.simulation = [self]() {
             return self ? self->simulationContext() : visivo::SimulationContext();
         };

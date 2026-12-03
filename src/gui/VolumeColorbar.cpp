@@ -183,6 +183,12 @@ void VolumeColorbar::setRightOffset(int pixels)
 
 int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
 {
+    if (look.captionOnly()) {
+        int widest = 0;
+        for (const QString &row : visivo::colourbar::captionRows(look.note))
+            widest = std::max(widest, fm.horizontalAdvance(row));
+        return ::kPad + widest + ::kPad;
+    }
     int labels = 0;
     if (look.slim) {
         for (const int i : visivo::colourbar::slimTickIndices(look.ticks.size()))
@@ -313,6 +319,19 @@ void VolumeColorbar::paintEvent(QPaintEvent *)
 void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetrics &fm,
                            const Look &look)
 {
+    if (look.captionOnly()) {
+        // No bar: the note alone, at the top of the strip as a bar's title is, in the same ink.
+        painter.save();
+        painter.translate(rect.topLeft());
+        painter.setPen(inkFor(look.background));
+        int y = ::kPad + fm.ascent();
+        for (const QString &row : visivo::colourbar::captionRows(look.note)) {
+            painter.drawText(::kPad, y, row);
+            y += fm.height() + 2;
+        }
+        painter.restore();
+        return;
+    }
     if (look.colours.isEmpty())
         return;
     painter.save();

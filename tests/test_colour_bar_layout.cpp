@@ -30,6 +30,20 @@ void TestColourBarLayout::barKeepsRoomForTheLongestCaption()
     QCOMPARE(cb::barWidth(30, 10, 0, 0, 120), cb::barWidth(30, 10, 0, 90, 120));
 }
 
+void TestColourBarLayout::captionWithoutBarIsOneRowPerSentence()
+{
+    // The statement of a view with no colour bar (#732): the sentence, then the kernel.
+    const QString note = QStringLiteral(
+            "SPH reconstruction (kernel width, 3-D light) \u00B7 kernel: cubic spline M4 (assumed)");
+    const QStringList rows = cb::captionRows(note);
+    QCOMPARE(rows.size(), 2);
+    QCOMPARE(rows.at(0), QStringLiteral("SPH reconstruction (kernel width, 3-D light)"));
+    QCOMPARE(rows.at(1), QStringLiteral("kernel: cubic spline M4 (assumed)"));
+    // A sentence without a kernel is one row; no note, no row.
+    QCOMPARE(cb::captionRows(QStringLiteral("visual smoothing (Gaussian, adaptive width)")).size(), 1);
+    QVERIFY(cb::captionRows(QString()).isEmpty());
+}
+
 void TestColourBarLayout::columnIsEmptyWithoutBars()
 {
     // No bar, no strip: the data has the whole view.

@@ -443,6 +443,16 @@ void TestSolidSplats::theViewsSayWhatTheyAre()
              std::string(kSphReconstructionLight) + " \xC2\xB7 kernel: cubic spline M4 (assumed)");
     QCOMPARE(captionWithKernel(kSphReconstruction, "wendland_c6;run"),
              std::string(kSphReconstruction) + " \xC2\xB7 kernel: Wendland C6 (from the run)");
+    // The panel's own kernel is stated at once, as chosen; the automatic one waits for the backend
+    // (#732), and a "chosen" answer left from an earlier choice is not the automatic kernel.
+    QCOMPARE(kernelHeaderFor("wendland_c6", ""), std::string("wendland_c6;chosen"));
+    QCOMPARE(kernelHeaderFor("wendland_c6", "m4;assumed"), std::string("wendland_c6;chosen"));
+    QCOMPARE(kernelHeaderFor("", "m4;assumed"), std::string("m4;assumed"));
+    QCOMPARE(kernelHeaderFor("auto", "wendland_c4;run"), std::string("wendland_c4;run"));
+    QVERIFY(kernelHeaderFor("", "").empty());
+    QVERIFY(kernelHeaderFor("", "wendland_c4;chosen").empty());
+    QCOMPARE(captionWithKernel(kSphReconstructionLight, kernelHeaderFor("m4", "")),
+             std::string(kSphReconstructionLight) + " \xC2\xB7 kernel: cubic spline M4");
     // Not an SPH view, or no statement: the caption as it is.
     QCOMPARE(captionWithKernel(kVisualSmoothingAdaptive, "m4;assumed"),
              std::string(kVisualSmoothingAdaptive));
