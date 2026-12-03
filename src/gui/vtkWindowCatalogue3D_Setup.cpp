@@ -1,5 +1,6 @@
 #include "SessionDataTree.h"
 #include "SnapshotTimelineCard.h"
+#include "app/PaneDebug.h"
 #include "app/ProductRegistry.h"
 #include "app/SessionRemoval.h"
 #include <QMenu>
@@ -833,6 +834,13 @@ void vtkWindowCatalogue3D::ensureCatalogueDock()
 
     this->catalogueDock->setWidget(dockWidget);
     this->addDockWidget(Qt::BottomDockWidgetArea, this->catalogueDock);
+    QObject::connect(this->catalogueDock, &QDockWidget::visibilityChanged, this,
+                     [this](bool visible) {
+                         if (!visible || !this->m_catalogueTableStale)
+                             return;
+                         this->refreshCatalogueTable();
+                         this->syncTableSelection(this->selectedIndex);
+                     });
     QObject::connect(this, &vtkWindowCatalogue3D::sourceSelectionChanged, this,
                      &vtkWindowCatalogue3D::syncTableSelection);
     QObject::connect(this->catalogueTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
@@ -949,9 +957,20 @@ void vtkWindowCatalogue3D::refreshCatalogueTable()
     if (!this->catalogueTableModel) {
         return;
     }
+    // A pane's table sits in a window that is not shown (its host lists the rows): filling
+    // it, and sizing its columns, was most of what a pane cost to make. It is done when its
+    // dock is first shown (ensureCatalogueDock).
+    if (this->m_madeAsPeer && this->catalogueDock && !this->catalogueDock->isVisible()) {
+        this->m_catalogueTableStale = true;
+        return;
+    }
+    this->m_catalogueTableStale = false;
+    visivo::panedebug::Laps laps(this->m_debugName);
     this->catalogueTableModel->setCatalogue(&this->entries, &this->schema);
+    laps.lap(u"table: model reset"_s);
     if (this->catalogueTableView) {
         this->catalogueTableView->resizeColumnsToContents();
+        laps.lap(u"table: column widths"_s);
     }
 }
 

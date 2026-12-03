@@ -306,6 +306,8 @@ private:
     /// "3D Catalogue, <name>  (100000 of 150000 sources)".
     void updateWindowTitle();
     Catalogue3DLabel m_label;
+    /// "win N" in the VISIVO_PANE_DEBUG timing log (#625): the order the windows were made in.
+    QString m_debugName;
     /// The catalogue's name as shown: the label's, else the file's.
     QString shownName() const;
     /// The command bar's tag of a table of particles: VBT, GADGET (#31).
@@ -1090,6 +1092,9 @@ private:
     QPointer<QDockWidget> catalogueDock;
     QPointer<QTableView> catalogueTableView;
     QPointer<Catalogue3DTableModel> catalogueTableModel;
+    /// The table of a pane (a hidden window) is filled when its dock is first shown: it was
+    /// asked for while hidden and is out of date until then (#625).
+    bool m_catalogueTableStale{ false };
     QPointer<QTextEdit> catalogueDetailsView;
     QPointer<QComboBox> comboMapX;
     QPointer<QComboBox> comboMapY;

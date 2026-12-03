@@ -380,6 +380,7 @@ These variables are read by the desktop client, not by the backend.
 | `SAMP_HUB` | `~/.samp` | The standard SAMP variable: `std-lockurl:<url>` (a `file:` or `http(s):` URL) names the hub lockfile the client reads; otherwise it reads `~/.samp`. |
 | `VISIVO_QUEST_APK` | unset | The VisIVO VR app to install on a headset: the path to an `.apk` with its `.json` beside it, tried before the copy in the application's resources and a source tree's `tools/quest-app/out/`. See [The headset app](../user/reference/vr.md). |
 | `VISIVO_SUBVOLUME_PARALLEL` | `4` | Parallel requests a full-resolution cube or sub-cube load (`/v1/cube/subvolume_bin`) is split into, along the spectral axis (1 to 16). |
+| `VISIVO_PANE_DEBUG` | unset | Any value but empty, `0`, `false` or `off` writes a timing log of the particle window's panes to the standard error: for each click on the 1 / 2 / 4 layout, Compare Quantity, Restore Last Comparison, the time of the window's construction, scene build, colour mapping and first drawn frame, one line each, with the clock of the process (`[pane-debug] +  1234.5 ms  win 2  scene: colour mapping  80.3 ms`). Off, it costs one test of a flag. The graphics-memory log of the panes will use the same variable. |
 
 ### The local backend ends with the client
 

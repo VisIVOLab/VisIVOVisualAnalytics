@@ -14,6 +14,7 @@
 #include "WorkspaceChrome.h"
 #include "app/ProductRegistry.h"
 #include "app/DatasetName.h"
+#include "app/PaneDebug.h"
 #include "theme/VisivoTheme.h"
 #include "ui_vtkWindowCatalogue3D.h"
 
@@ -44,6 +45,11 @@ using namespace Qt::StringLiterals;
 using namespace visivo::panes;
 
 namespace {
+
+// Restore Last Comparison looks for the rows every 100 ms (the first look is at once), and
+// gives up after a minute.
+constexpr int kRestorePollMs = 100;
+constexpr int kRestoreWaitPolls = 600;
 
 // Takes a view out of the layout it sits in, so it can be added to another.
 void takeOut(QWidget *view)
@@ -338,6 +344,7 @@ void vtkWindowCatalogue3D::setPaneCount(int panes)
     if (!this->m_paneGrid)
         return;
     panes = normalisedCount(panes);
+    visivo::panedebug::Laps laps(u"window"_s);
     // Out of a maximised pane first: a layout change leaves maximise mode.
     this->m_paneGrid->resetMaximiseButtons();
     // Shrinking to one pane keeps the active pane's view: it moves to slot 0.
@@ -347,6 +354,7 @@ void vtkWindowCatalogue3D::setPaneCount(int panes)
     // A layout change re-negotiates the grid: popped-out panes come back first.
     for (int i = 0; i < kSlots; ++i)
         this->m_paneGrid->dock(i);
+    laps.lap(u"setPaneCount: dock popped-out"_s);
     this->m_paneCount = panes;
     if (panes == 1)
         this->m_activePane = 0;
@@ -376,17 +384,22 @@ void vtkWindowCatalogue3D::setPaneCount(int panes)
     }
     for (int i = 0; i < kSlots; ++i)
         this->mountPane(i);
+    laps.lap(u"setPaneCount: mount views"_s);
     this->refreshPaneProducts();   // the Session Data badges name the slots the panes are in now
+    laps.lap(u"setPaneCount: Session Data rows"_s);
     this->m_paneGrid->applyVisibility(visibleSlots(panes, stacked));
     this->m_paneGrid->equaliseSplits(panes, stacked);
     if (this->m_paneToolbar)
         this->m_paneToolbar->setLayoutState(panes, stacked);
+    laps.lap(u"setPaneCount: show / hide slots"_s);
     if (!visibleSlots(panes, stacked)[this->m_activePane])
         this->setActivePane(0);
     else
         this->setActivePane(this->m_activePane);
+    laps.lap(u"setPaneCount: active pane (Inspector pages)"_s);
     this->refreshPaneHeaders();
     this->savePaneSession();
+    laps.lap(u"setPaneCount: headers + session"_s);
 }
 
 void vtkWindowCatalogue3D::setActivePane(int slot)
@@ -616,6 +629,8 @@ int vtkWindowCatalogue3D::livePaneCount() const
 void vtkWindowCatalogue3D::requestPaneCount(int panes)
 {
     panes = normalisedCount(panes);
+    visivo::panedebug::mark(u"window"_s, u"click: %1-pane layout"_s.arg(panes));
+    visivo::panedebug::Phase total(u"window"_s, u"layout switch, click to done"_s);
     // A layout with more slots than panes is filled with the next quantities, as Compare
     // Quantity does (an explicit choice of the user's); fewer slots hide panes, which keep
     // their quantity and come back with the layout.
@@ -932,6 +947,7 @@ void vtkWindowCatalogue3D::scheduleRestorePanes()
         this->statusBar()->showMessage(u"No earlier comparison is saved for this table."_s, 6000);
         return;
     }
+    visivo::panedebug::mark(u"window"_s, u"click: restore last comparison"_s);
     // The rows have to be here before a pane can be made from them: wait, a minute at most.
     auto *timer = new QTimer(this);
     this->m_paneRestoreTimer = timer;
@@ -939,12 +955,14 @@ void vtkWindowCatalogue3D::scheduleRestorePanes()
     QObject::connect(timer, &QTimer::timeout, this, [this, timer, session, waited]() {
         const bool ready = !this->filterBusy && !this->m_sceneBuilding
                 && !this->m_awaitingHydration && !this->entries.empty();
-        if (!ready && ++*waited < 120)
+        if (!ready && ++*waited < kRestoreWaitPolls)
             return;
         timer->stop();
         timer->deleteLater();
         if (!ready || this->livePaneCount() > 1 || this->m_closed)
             return;
+        visivo::panedebug::mark(u"window"_s, u"restore: rows ready, building panes"_s);
+        visivo::panedebug::Phase total(u"window"_s, u"restore panes, rows ready to done"_s);
         // The first pane is this window's own: its quantity, then a pane for each other.
         const auto select = [](vtkWindowCatalogue3D *w, const QString &name) {
             if (!w || !w->comboMapColor || name.isEmpty())
@@ -1007,7 +1025,12 @@ void vtkWindowCatalogue3D::scheduleRestorePanes()
         this->refreshPaneHeaders();
         this->savePaneSession();
     });
-    timer->start(500);
+    timer->start(kRestorePollMs);
+    // The first look is now, not one poll later: rows that are here start the restore at once.
+    QTimer::singleShot(0, timer, [timer]() {
+        if (timer->isActive())
+            QMetaObject::invokeMethod(timer, "timeout");
+    });
 }
 
 visivo::particlepanes::ComparePreset vtkWindowCatalogue3D::quantityPreset(
@@ -1079,6 +1102,8 @@ void vtkWindowCatalogue3D::runQuantityPreset(visivo::particlepanes::PresetKind k
     }
     if (!this->m_pointTable || this->remoteDatasetId.isEmpty())
         return;
+    visivo::panedebug::mark(u"window"_s, u"click: quantity preset"_s);
+    visivo::panedebug::Phase total(u"window"_s, u"quantity preset, click to done"_s);
     const QString name = kind == visivo::particlepanes::PresetKind::ObjectMaps
             ? u"Object maps"_s : u"Compare quantities"_s;
     const visivo::particlepanes::ComparePreset preset = this->quantityPreset(kind);

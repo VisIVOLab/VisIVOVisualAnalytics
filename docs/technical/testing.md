@@ -480,6 +480,13 @@ its own README:
   a client receives it through a network (`push_stream_fps.py`) and on the node
   with several views at once, spread over its GPUs or on one
   (`multi_gpu_sessions.py`), with the PLEIADI-GPU results;
+- `tools/pane_timing_harness.sh`: the time the particle window takes to add panes,
+  switch the 1 / 2 / 4 layout, run Compare Quantities and restore the last
+  comparison, from a headless run (`QT_QPA_PLATFORM=offscreen`) against a backend
+  holding a table of particles, with the `VISIVO_PANE_DEBUG` log on. It links the
+  application's own objects with its own `main`, so the window runs its real code;
+  window construction, scene build and colour mapping are measured, while the
+  first frame and the GPU upload are not (Qt has no OpenGL under `offscreen` on macOS);
 - `validation/`: the scientific validation of the kinematic lasso against
   SoFiA-2 and the scripts behind the paper's figures (`validation/README.md`,
   `validation/INDEX.md`).

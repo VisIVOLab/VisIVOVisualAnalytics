@@ -7,6 +7,7 @@
 #include <QAbstractTableModel>
 #include <QStringList>
 
+#include <optional>
 #include <vector>
 
 class Catalogue3DTableModel : public QAbstractTableModel
@@ -37,8 +38,21 @@ private:
         FixedColumnCount
     };
 
+    /// The schema's name, morphology, redshift and distance columns, found once per set of
+    /// headers: each detection maps every header, which per cell made a pane's table (#625)
+    /// the slowest part of opening it.
+    struct Detected
+    {
+        QStringList headers;
+        QString name;
+        QString morphology;
+        Catalogue3DParser::detail::DistanceFields distance;
+    };
+    const Detected &detected() const;
+
     const SharedRows<Catalogue3DEntry> *entries{ nullptr };
     const Catalogue3DSchema *schema{ nullptr };
+    mutable std::optional<Detected> m_detected;
 };
 
 #endif
