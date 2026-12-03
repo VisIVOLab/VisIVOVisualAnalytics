@@ -44,6 +44,38 @@ void TestColourBarLayout::captionWithoutBarIsOneRowPerSentence()
     QVERIFY(cb::captionRows(QString()).isEmpty());
 }
 
+void TestColourBarLayout::slimCaptionWrapsAtSpaces()
+{
+    // One pixel per character: rows break at spaces, never wider than the limit, and a word
+    // longer than the limit stays whole.
+    const auto advance = [](const QString &text) { return int(text.size()); };
+    const QStringList rows = cb::wrapRows(
+            { QStringLiteral("SPH reconstruction (kernel, physical units)"),
+              QStringLiteral("kernel: Wendland C6") },
+            20, advance);
+    QCOMPARE(rows, QStringList({ QStringLiteral("SPH reconstruction"),
+                                 QStringLiteral("(kernel, physical"), QStringLiteral("units)"),
+                                 QStringLiteral("kernel: Wendland C6") }));
+    for (const QString &row : rows)
+        QVERIFY(row.size() <= 20);
+    QCOMPARE(cb::wrapRows({ QStringLiteral("antidisestablishment x") }, 5, advance),
+             QStringList({ QStringLiteral("antidisestablishment"), QStringLiteral("x") }));
+    QVERIFY(cb::wrapRows({}, 20, advance).isEmpty());
+}
+
+void TestColourBarLayout::captionGivesWayInANarrowView()
+{
+    // A 300 px caption strip, 140 px wrapped (#733): whole beside a wide single view, wrapped in
+    // a half- or quarter-window pane, gone from a very narrow one.
+    QCOMPARE(cb::captionFit(1300.0, 300.0, 140.0), cb::BarFit::Full);
+    QCOMPARE(cb::captionFit(640.0, 300.0, 140.0), cb::BarFit::Slim);
+    QCOMPARE(cb::captionFit(400.0, 300.0, 140.0), cb::BarFit::Hidden);
+    // Never more than a quarter of the view.
+    QCOMPARE(cb::captionFit(1199.0, 300.0, 140.0), cb::BarFit::Slim);
+    // Not laid out yet: whole, until the view has a width.
+    QCOMPARE(cb::captionFit(0.0, 300.0, 140.0), cb::BarFit::Full);
+}
+
 void TestColourBarLayout::columnIsEmptyWithoutBars()
 {
     // No bar, no strip: the data has the whole view.

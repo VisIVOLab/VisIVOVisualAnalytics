@@ -1617,6 +1617,8 @@ bool vtkWindowCatalogue3D::eventFilter(QObject *watched, QEvent *event)
     if (this->m_renderStack && watched == this->m_renderStack
         && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
         this->onRenderStackVisibility(event->type() == QEvent::Show);
+    if (this->m_renderHost && watched == this->m_renderHost && event->type() == QEvent::Resize)
+        this->queueRaytraceBarFit();
     // The Remote and ray-traced views draw the markers but have no picker of
     // their own: a double-click there selects (and frames a SubFind target)
     // as one in the local view does. Not consumed, so the views' own mouse

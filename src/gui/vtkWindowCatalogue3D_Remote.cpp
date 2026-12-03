@@ -22,6 +22,7 @@
 #include "LUTCustomizerDialog.h"
 #include "SaveViewDialog.h"
 #include "ColourBarColumn.h"
+#include "ColourBarLayout.h"
 #include "RaytraceOverlay.h"
 #include "VolumeColorbar.h"
 #include "Catalogue3DParser.h"
@@ -102,6 +103,8 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
     this->m_colorbar = new VolumeColorbar(this);
     this->m_colorbar->hide();
     this->m_colorbar->attachTo(this->m_barColumn);
+    // The ray-traced view's caption is fitted to the view's width (queueRaytraceBarFit).
+    this->m_renderHost->installEventFilter(this);
 
     // View ▸ Rendering, as in the cube viewer.
     auto *menu = new QMenu(u"Rendering"_s, this);
@@ -746,13 +749,48 @@ bool vtkWindowCatalogue3D::refreshRaytraceBar()
     // particles are drawn: both in this strip, never over the picture (#682, #732).
     const visivo::RaytraceOverlay o = this->m_rtView->overlay();
     const auto look = visivo::raytraceBarLook(o);
-    if (look && o.colourbar) {
-        this->m_colorbar->setLook(*look);
-        this->m_colorbar->show();
-    } else {
+    if (!look || !o.colourbar) {
         this->m_colorbar->hide();
+        return true;
     }
+    // A caption alone gives way in a narrow pane as a bar does: wrapped, else not shown, so it
+    // never takes half of a 2- or 4-pane view (#733). A bar keeps its full form here.
+    using visivo::colourbar::BarFit;
+    BarFit fit = BarFit::Full;
+    if (look->captionOnly()) {
+        namespace cb = visivo::colourbar;
+        const QFontMetrics fm(VolumeColorbar::barFont());
+        VolumeColorbar::Look form = *look;
+        form.slim = false;
+        const int full = cb::kDataGap + VolumeColorbar::widthFor(fm, form) + cb::kColumnMargin;
+        form.slim = true;
+        const int slim = cb::kSlimGap + VolumeColorbar::widthFor(fm, form) + cb::kSlimMargin;
+        fit = cb::captionFit(this->m_renderHost ? this->m_renderHost->width() : 0, full, slim);
+    }
+    if (fit == BarFit::Hidden) {
+        this->m_colorbar->hide();
+        return true;
+    }
+    this->m_colorbar->setLook(*look);
+    this->m_colorbar->setSlim(fit == BarFit::Slim);
+    this->m_colorbar->show();
     return true;
+}
+
+void vtkWindowCatalogue3D::queueRaytraceBarFit()
+{
+    // A resize of the view (a pane added or removed) re-fits the caption once the layout has
+    // settled, not from inside the resize.
+    if (this->m_raytraceBarFitQueued)
+        return;
+    this->m_raytraceBarFitQueued = true;
+    QPointer<vtkWindowCatalogue3D> self(this);
+    QTimer::singleShot(0, this, [self]() {
+        if (!self)
+            return;
+        self->m_raytraceBarFitQueued = false;
+        self->refreshRaytraceBar();
+    });
 }
 
 void vtkWindowCatalogue3D::refreshColorbar()

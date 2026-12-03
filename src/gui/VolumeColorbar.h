@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QPair>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <QWidget>
 
@@ -55,7 +56,8 @@ public:
         bool reserveCaption = false;
         /// A look with no colours but a note: the view has no bar to draw (a single
         /// colour) yet still says how its particles are drawn (#732). Only the note is
-        /// written, one row per sentence (colourbar::captionRows), in the same strip.
+        /// written, one row per sentence (colourbar::captionRows), in the same strip;
+        /// slim, those rows are wrapped to colourbar::kSlimCaptionPx (captionLines).
         bool captionOnly() const { return colours.isEmpty() && !note.isEmpty(); }
         /// Something to put in the strip: a bar, or a caption alone.
         bool drawn() const { return !colours.isEmpty() || captionOnly(); }
@@ -110,6 +112,8 @@ public:
     Look look() const { return m_look; }
     /// The width a bar showing `look` takes in a column.
     static int widthFor(const QFontMetrics &fm, const Look &look);
+    /// The rows a caption-only look writes: one per sentence, wrapped when slim.
+    static QStringList captionLines(const QFontMetrics &fm, const Look &look);
     /// Makes the bars of one strip share their geometry: each keeps a row where any
     /// of them has a title, a note or a caption. The colour strips then start and
     /// end together.

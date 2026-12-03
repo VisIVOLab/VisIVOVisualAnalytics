@@ -185,7 +185,7 @@ int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
 {
     if (look.captionOnly()) {
         int widest = 0;
-        for (const QString &row : visivo::colourbar::captionRows(look.note))
+        for (const QString &row : captionLines(fm, look))
             widest = std::max(widest, fm.horizontalAdvance(row));
         return ::kPad + widest + ::kPad;
     }
@@ -203,6 +203,15 @@ int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
             // Room for any caption only where a threshold is marked, so that bar
             // keeps its width as the value moves; the others are as wide as their text.
             look.threshold ? fm.horizontalAdvance(visivo::colourbar::widestThresholdCaption()) : 0);
+}
+
+QStringList VolumeColorbar::captionLines(const QFontMetrics &fm, const Look &look)
+{
+    const QStringList rows = visivo::colourbar::captionRows(look.note);
+    if (!look.slim)
+        return rows;
+    return visivo::colourbar::wrapRows(rows, visivo::colourbar::kSlimCaptionPx,
+                                       [&fm](const QString &text) { return fm.horizontalAdvance(text); });
 }
 
 QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const Look &look,
@@ -325,7 +334,7 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
         painter.translate(rect.topLeft());
         painter.setPen(inkFor(look.background));
         int y = ::kPad + fm.ascent();
-        for (const QString &row : visivo::colourbar::captionRows(look.note)) {
+        for (const QString &row : captionLines(fm, look)) {
             painter.drawText(::kPad, y, row);
             y += fm.height() + 2;
         }

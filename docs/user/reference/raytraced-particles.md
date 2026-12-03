@@ -88,7 +88,9 @@ named when the backend answers. The caption stands under the colour bar's title,
 in the strip beside the picture, as soon as the sizes are known and before any
 still is rendered. With *Colour by* *Single colour* there is no bar, and the same
 caption stands alone in that strip, in the live view and in the saved still, in
-two rows (how the particles are drawn, then the kernel). It is never drawn over
+two rows (how the particles are drawn, then the kernel). In a narrow pane (two or
+four panes side by side) the caption takes at most a quarter of the pane: it wraps
+into shorter rows, and in a very narrow pane it is not shown. It is never drawn over
 the picture. The *Colour bar* check hides it with the bar.
 
 A visual smoothing spreads each particle over a Gaussian so that a few
