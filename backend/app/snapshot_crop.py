@@ -263,6 +263,9 @@ def _write_attributes(f, snapshot: gs.Snapshot, counts: dict[int, int],
     u["UnitMass_in_g"] = units.mass_g
     u["UnitVelocity_in_cm_per_s"] = units.velocity_cm_s
     u["VisIVO_HubbleUnits"] = int(bool(units.hubble_units))
+    # What the gas's electron abundance is (the NE block, or a fully ionised
+    # gas): the copy keeps it, or its temperatures would change on reopening.
+    u["VisIVO_Ionisation"] = units.ionisation
     f.create_group("Parameters").attrs["ComovingIntegrationOn"] = int(bool(units.comoving))
     # Config's presence states whether the box wraps (as the reader takes it).
     config = f.create_group("Config")

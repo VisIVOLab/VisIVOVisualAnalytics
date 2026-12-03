@@ -847,12 +847,18 @@ void RaytraceOutput::fetchMaps(const QJsonObject &result)
     for (const QJsonValue &map : result.value(u"maps"_s).toArray())
         names << map.toObject().value(u"file"_s).toString();
     names.removeAll(QString());
+    // What the backend says about the maps (e.g. an electron abundance that is 1.0
+    // everywhere, which the temperature and entropy assumed): told when they are saved.
+    QStringList notes;
+    for (const QJsonValue &note : result.value(u"notes"_s).toArray())
+        if (!note.toString().isEmpty())
+            notes << note.toString();
     setStage(Stage::Downloading, u"Maps: fetching %1 files…"_s.arg(names.size()));
     auto saved = std::make_shared<QStringList>();
     auto next = std::make_shared<std::function<void(int)>>();
     // The step holds itself weakly (a reply keeps it alive meanwhile): a strong hold would
     // be a cycle that outlives the save.
-    *next = [this, names, saved, weak = std::weak_ptr<std::function<void(int)>>(next),
+    *next = [this, names, notes, saved, weak = std::weak_ptr<std::function<void(int)>>(next),
              generation = m_generation](int index) {
         const auto self = weak.lock();
         if (!self)
@@ -864,6 +870,8 @@ void RaytraceOutput::fetchMaps(const QJsonObject &result)
             forgetTask();   // the backend's copy is no longer needed
             setStage(Stage::Idle, u"Saved %1 files in %2"_s.arg(saved->size()).arg(
                                           QDir::toNativeSeparators(where)));
+            for (const QString &note : notes)
+                emit message(u"Save Maps: "_s + note);
             return;
         }
         const QString name = names.at(index);

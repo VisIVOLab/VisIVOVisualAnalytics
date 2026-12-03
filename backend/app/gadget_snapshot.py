@@ -1053,8 +1053,8 @@ def _is_lightcone_catalogue(path: str, f) -> bool:
 #: ``key=value,...`` with any of length_cm, mass_g, velocity_cm_s, omega_baryon, comoving
 #: (0/1), hubble_units (0/1), periodic (0/1), svel and srad (SubFind
 #: conventions, see UnitSystem) and catalogue_frame (box or centred, see
-#: UnitSystem): overrides the snapshot's units, for runs
-#: whose parameter file is not beside them.
+#: UnitSystem) and ionisation (table or full, see UnitSystem): overrides the
+#: snapshot's units, for runs whose parameter file is not beside them.
 UNITS_ENV = "VISIVO_GADGET_UNITS"
 #: The SubFind subhalo velocity conventions: the power of a that makes the
 #: stored value peculiar, and how the stored value is described.
@@ -1106,6 +1106,12 @@ class UnitSystem:
     #: origin, so they are moved by -BoxSize/2); None: judged from the
     #: snapshot's particles (:func:`_catalogue_shift`). ``catalogue_frame=``.
     catalogue_frame: str | None = None
+    #: What the gas's mean molecular weight and electron density come from:
+    #: "table" (the NE block when the snapshot has one: the default) or
+    #: "full" (a fully ionised H and He gas whatever NE holds, for a run whose
+    #: NE block is not evolved, e.g. 1.0 for every particle, which counts only
+    #: the electrons of hydrogen). ``ionisation=``.
+    ionisation: str = "table"
 
     def describe(self) -> dict:
         return {"length_cm": self.length_cm, "mass_g": self.mass_g,
@@ -1114,6 +1120,7 @@ class UnitSystem:
                 "hubble_units": self.hubble_units, "source": self.source,
                 "subfind_vel": self.subfind_vel, "subfind_radii": self.subfind_radii,
                 "catalogue_frame": self.catalogue_frame,
+                "ionisation": self.ionisation,
                 "length": _unit_name(self.length_cm, {"kpc": KPC_CM, "Mpc": 1e3 * KPC_CM,
                                                       "pc": 1e-3 * KPC_CM}, "cm"),
                 "mass": _unit_name(self.mass_g, {"1e10 Msun": 1e10 * MSUN_G,
@@ -1258,6 +1265,10 @@ def _from_env(text: str, units: UnitSystem) -> UnitSystem:
             if value.lower() not in ("box", "centred", "auto"):
                 raise ValueError(f"{UNITS_ENV}: catalogue_frame={value!r}: box, centred or auto")
             kw["catalogue_frame"] = None if value.lower() == "auto" else value.lower()
+        elif key == "ionisation":
+            if value.lower() not in ("table", "full"):
+                raise ValueError(f"{UNITS_ENV}: ionisation={value!r}: table or full")
+            kw["ionisation"] = value.lower()
         elif key:
             raise ValueError(f"{UNITS_ENV}: unknown key {key!r}")
     return replace(units, source=f"{UNITS_ENV}", **kw)
@@ -2010,6 +2021,11 @@ def _hdf5_units(path: str) -> dict:
                 # masses in 1/h stay so; no simulation code writes it.
                 if "VisIVO_HubbleUnits" in a and "hubble_units" not in out:
                     out["hubble_units"] = bool(int(a["VisIVO_HubbleUnits"]))
+                if "VisIVO_Ionisation" in a and "ionisation" not in out:
+                    value = a["VisIVO_Ionisation"]
+                    value = value.decode() if isinstance(value, bytes) else str(value)
+                    if value in ("table", "full"):
+                        out["ionisation"] = value
             # Gadget-4 lists its compile-time options as attributes of
             # Config: PERIODIC among them or not says whether the box is.
             if "Config" in f:
@@ -2062,7 +2078,9 @@ class Component:
         if ptype == 0 and "u" in self._sources:
             if not snapshot.header.flag_entropy_instead_u or "rho" in self._sources:
                 self.derived["temperature"] = (
-                    "from U and NE" if "ne" in self._sources else
+                    "from U and NE" if self._uses_ne() else
+                    "from U, gas assumed fully ionised (NE block ignored: "
+                    "ionisation=full)" if "ne" in self._sources else
                     "from U, gas assumed fully ionised (no NE block)")
                 # Needs exactly what the temperature needs: U, and RHO when
                 # the block holds the entropic function.
@@ -2170,7 +2188,7 @@ class Component:
             temperature = self._temperature_rows(rows)
             density = self._physical_density_rows(rows)
             x = HYDROGEN_MASS_FRACTION
-            if "ne" in self._sources:
+            if self._uses_ne():
                 electrons = (np.asarray(self.take("ne", rows), dtype=np.float64)
                              * x * density / PROTON_MASS_G)
             else:
@@ -2221,7 +2239,7 @@ class Component:
 
     def _temperature_rows(self, rows: np.ndarray) -> np.ndarray:
         u = self._u_cgs_rows(rows)
-        if "ne" in self._sources:
+        if self._uses_ne():
             ne = np.asarray(self.take("ne", rows), dtype=np.float64)
             x = HYDROGEN_MASS_FRACTION
             mu = 4.0 / (1.0 + 3.0 * x + 4.0 * x * ne)
@@ -2329,6 +2347,34 @@ class Component:
         return values if shift == 0.0 else values + shift
 
     # ── physics ──
+    def _uses_ne(self) -> bool:
+        """Whether the temperature and the electron density take the gas's
+        electron abundance from its NE block (not when ``ionisation=full``)."""
+        return "ne" in self._sources and self.snapshot.units.ionisation != "full"
+
+    #: Rows of NE the check below reads, in evenly spaced blocks.
+    _NE_BLOCKS = 16
+    _NE_BLOCK_ROWS = 1024
+
+    def electron_abundance_hint(self) -> str:
+        """A sentence when the temperature and entropy take the electron
+        abundance from an NE block that is 1.0 in every sampled row (a run
+        that does not evolve it: only hydrogen's electron is counted, so a
+        hot gas's temperature comes out 8 % above the fully ionised
+        value and its entropy 19 % above, at X = 0.76), else ''. A sample, not the
+        whole block."""
+        if not self._uses_ne() or not self.num_rows:
+            return ""
+        size = min(self.num_rows, self._NE_BLOCK_ROWS)
+        starts = np.unique(np.linspace(0, self.num_rows - size, self._NE_BLOCKS).astype(np.int64))
+        values = np.concatenate([np.asarray(self._block_rows("ne", int(s0), size), dtype=np.float64)
+                                 for s0 in starts])
+        if not len(values) or not np.all(values == 1.0):   # a NaN is not 1.0
+            return ""
+        return ("The NE block is 1.0 in every sampled particle (the electron abundance may not "
+                "be evolved): the temperature and entropy then count only hydrogen's electrons. "
+                "ionisation=full in VISIVO_GADGET_UNITS takes a fully ionised gas instead.")
+
     def _u_cgs(self) -> np.ndarray:
         """Specific internal energy in erg/g."""
         u = np.asarray(self.column("u"), dtype=np.float64)
@@ -2343,7 +2389,7 @@ class Component:
 
     def mean_molecular_weight(self) -> np.ndarray | float:
         x = HYDROGEN_MASS_FRACTION
-        if "ne" in self._sources:
+        if self._uses_ne():
             ne = np.asarray(self.column("ne"), dtype=np.float64)
             return 4.0 / (1.0 + 3.0 * x + 4.0 * x * ne)
         return 4.0 / (3.0 + 5.0 * x)        # fully ionised H and He
@@ -2369,7 +2415,7 @@ class Component:
         """n_e in cm^-3: NE n_H, or a fully ionised gas's (1 + X)/2 rho/m_p."""
         x = HYDROGEN_MASS_FRACTION
         rho = self.physical_density()
-        if "ne" in self._sources:
+        if self._uses_ne():
             return np.asarray(self.column("ne"), dtype=np.float64) * x * rho / PROTON_MASS_G
         return 0.5 * (1.0 + x) * rho / PROTON_MASS_G
 
