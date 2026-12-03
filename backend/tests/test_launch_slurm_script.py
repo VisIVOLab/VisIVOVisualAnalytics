@@ -580,3 +580,81 @@ def test_an_interrupted_pull_leaves_no_temporary_file(tmp_path, sig):
         p.kill()
         p.communicate()
     assert not list((ws / "images").glob("*.pulling.*"))
+
+
+def test_the_data_root_is_bound_read_only_and_the_workspace_writable(run_launcher, tmp_path):
+    """#720: a shared data area cannot be changed by the backend; the workspace,
+    here inside the data root as on scratch sites, is bound after it, writable."""
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    r, out = run_launcher(
+        "--site", "leonardo", "--account", "A", "--token", "tok",
+        runtimes=("singularity",), env={"CINECA_SCRATCH": str(scratch)},
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    args, _ = _run_job(tmp_path, out)
+    binds = [args[i + 1] for i, a in enumerate(args) if a == "--bind"]
+    data = binds.index(f"{scratch}:{scratch}:ro")
+    workspace = binds.index(f"{scratch}/visivo:{scratch}/visivo")
+    assert data < workspace
+    assert "read-only" in _job(out)
+
+
+def test_data_root_rw_binds_it_read_write(run_launcher, tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    r, out = run_launcher("--data-root", str(data), "--data-root-rw")
+    assert r.returncode == 0, r.stdout + r.stderr
+    job = _job(out)
+    assert f"--bind {data}:{data} " in job or f"--bind {data}:{data}\\" in job
+    assert f"{data}:{data}:ro" not in job
+    assert "read-write" in job
+
+
+def test_a_generic_bind_of_the_data_root_does_not_make_it_writable(run_launcher, tmp_path):
+    """Apptainer keeps the first bind of a destination: the generic --bind of
+    the same path must not come before (and defeat) the read-only one."""
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    r, out = run_launcher("--data-root", str(shared), "--bind", str(shared),
+                          "--workspace", str(tmp_path / "ws"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    args, _ = _run_job(tmp_path, out)
+    binds = [args[i + 1] for i, a in enumerate(args) if a == "--bind"]
+    assert f"{shared}:{shared}:ro" in binds
+    assert f"{shared}:{shared}" not in binds
+
+
+def test_a_workspace_that_is_the_data_root_keeps_it_writable(run_launcher, tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    r, out = run_launcher("--data-root", str(shared), "--workspace", str(shared))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "bound read-write" in r.stderr
+    args, _ = _run_job(tmp_path, out)
+    binds = [args[i + 1] for i, a in enumerate(args) if a == "--bind"]
+    assert f"{shared}:{shared}:ro" not in binds
+
+
+def test_a_writable_bind_inside_the_data_root_comes_after_it(run_launcher, tmp_path):
+    """A later bind of a parent hides an earlier one inside it: a home on the
+    scratch data root must be bound after the read-only data root."""
+    data = tmp_path / "scratch"
+    home = data / "home"
+    home.mkdir(parents=True)
+    r, out = run_launcher("--data-root", str(data), "--bind", str(home),
+                          "--workspace", str(tmp_path / "ws"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    args, _ = _run_job(tmp_path, out)
+    binds = [args[i + 1] for i, a in enumerate(args) if a == "--bind"]
+    assert binds.index(f"{data}:{data}:ro") < binds.index(f"{home}:{home}")
+
+
+def test_a_workspace_containing_the_data_root_keeps_it_writable(run_launcher, tmp_path):
+    ws = tmp_path / "ws"
+    data = ws / "data"
+    data.mkdir(parents=True)
+    r, out = run_launcher("--data-root", str(data), "--workspace", str(ws))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "bound read-write" in r.stderr
+    assert f"{data}:{data}:ro" not in _job(out)

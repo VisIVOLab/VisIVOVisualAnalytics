@@ -268,6 +268,24 @@ def cache_dir() -> Path:
     return Path(exports) / ".decompressed"
 
 
+def sidecar_path(src: str | os.PathLike, suffix: str) -> Path:
+    """Where a file derived from ``src`` (``src``'s name + ``suffix``) is kept:
+    in the backend's cache, never next to the data, which may be read-only or
+    belong to someone else (a shared simulation area bound read-only by the
+    cluster launcher, #720). One folder per source path, so two sources of the
+    same name do not meet; the parent is created."""
+    import hashlib   # noqa: PLC0415
+    real = os.path.realpath(os.fspath(src))
+    key = hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:24]
+    # In the exports folder, which every deployment keeps writable (the
+    # cluster launcher's workspace), not beside a configured cache folder
+    # whose parent may be read-only; a hidden folder, as the cache's own.
+    exports = os.environ.get("VISIVO_EXPORTS_DIR", str(Path.home() / ".visivo" / "exports"))
+    folder = Path(exports).expanduser() / ".dynspec-sidecars" / key
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / (os.path.basename(real) + suffix)
+
+
 def cache_max_bytes() -> int:
     """``VISIVO_DECOMPRESS_CACHE_MAX_BYTES``; 0 means no limit."""
     raw = os.environ.get("VISIVO_DECOMPRESS_CACHE_MAX_BYTES", "").strip()

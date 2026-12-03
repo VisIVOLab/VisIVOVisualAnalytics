@@ -20,6 +20,7 @@
 #   --port       PORT        Backend TCP port          (default: $VISIVO_PORT or 8000)
 #   --bind       PATH        Generic host bind         (default: $HOME)
 #   --data-root  PATH        Shared FS root + jail     (default: $VISIVO_DATA_ROOT or unset)
+#                            bound read-only; --data-root-rw binds it read-write
 #   --sif        PATH        Apptainer image           (default: apptainer/backend.sif)
 #   --token      TOKEN       Auth token (auto-generated if absent)
 #   --no-gpu                 Shorthand for --gres ""
@@ -34,7 +35,7 @@
 # Example:
 #   bash scripts/launch_backend_slurm_dask.sh \
 #       --nodes 4 --cpus 32 --workers 32 \
-#       --gres gpu:v100:1 --data-root /mnt/beegfs/fvitello/data \
+#       --gres gpu:v100:1 --data-root /path/to/data \
 #       --sif ~/VisIVOVisualAnalytics/backend-gpu.sif
 # ──────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
@@ -49,6 +50,7 @@ GRES="${VISIVO_GRES:-}"
 PORT="${VISIVO_PORT:-8000}"
 BIND_PATH="${VISIVO_BIND:-$HOME}"
 DATA_ROOT="${VISIVO_DATA_ROOT:-}"
+DATA_ROOT_RW="${VISIVO_DATA_ROOT_RW:-0}"
 SIF="${VISIVO_SIF:-$(dirname "$0")/../apptainer/backend.sif}"
 BACKEND_SRC="${VISIVO_BACKEND_SRC_OVERRIDE:-}"
 TOKEN="${VISIVO_TOKEN:-}"
@@ -70,6 +72,7 @@ while [[ $# -gt 0 ]]; do
         --port)      PORT="$2";      shift 2 ;;
         --bind)      BIND_PATH="$2"; shift 2 ;;
         --data-root) DATA_ROOT="$2"; shift 2 ;;
+        --data-root-rw) DATA_ROOT_RW=1; shift ;;
         --sif)       SIF="$2";       shift 2 ;;
         --backend-src) BACKEND_SRC="$2"; shift 2 ;;
         --token)     TOKEN="$2";     shift 2 ;;
@@ -119,10 +122,38 @@ fi
 
 DATA_BIND_FLAG=""
 DATA_ROOT_ENV=""
+GENERIC_BIND_FLAG="--bind \"${BIND_PATH}:${BIND_PATH}\""
+GENERIC_AFTER_FLAG=""
 if [[ -n "$DATA_ROOT" ]]; then
-    DATA_BIND_FLAG="--bind ${DATA_ROOT}:${DATA_ROOT}"
+    # One bind per destination (Apptainer skips a repeated one).
+    # A later bind of a parent hides an earlier one inside it: a writable
+    # path inside the data root (the home with ~/.visivo/exports, on a scratch
+    # data root) is bound after the data root.
+    if [[ "${BIND_PATH%/}" == "${DATA_ROOT%/}" ]]; then
+        GENERIC_BIND_FLAG=""
+        # The backend writes ~/.visivo there (exports, caches): no workspace
+        # here to move them to, so the data root stays writable.
+        if [[ "$DATA_ROOT_RW" != "1" ]]; then
+            echo "[visivo] NOTE: the data root is also the generic bind (the backend's home), so it is bound read-write." >&2
+            DATA_ROOT_RW=1
+        fi
+    elif [[ "${BIND_PATH%/}/" == "${DATA_ROOT%/}/"* ]]; then
+        GENERIC_AFTER_FLAG="$GENERIC_BIND_FLAG"
+        GENERIC_BIND_FLAG=""
+    fi
+    # Read-only unless asked (#720): the backend writes under $HOME, not here.
+    if [[ "$DATA_ROOT_RW" == "1" ]]; then
+        DATA_BIND_FLAG="--bind ${DATA_ROOT}:${DATA_ROOT}"
+    else
+        DATA_BIND_FLAG="--bind ${DATA_ROOT}:${DATA_ROOT}:ro"
+    fi
     DATA_ROOT_ENV="--env VISIVO_DATA_ROOT=${DATA_ROOT}"
 fi
+
+WORKER_GENERIC_BIND=""
+WORKER_GENERIC_AFTER=""
+[[ -n "$GENERIC_BIND_FLAG" ]] && WORKER_GENERIC_BIND="--bind '${BIND_PATH}:${BIND_PATH}'"
+[[ -n "$GENERIC_AFTER_FLAG" ]] && WORKER_GENERIC_AFTER="--bind '${BIND_PATH}:${BIND_PATH}'"
 
 NV_FLAG=""
 if [[ "$USE_GPU" == "true" ]]; then NV_FLAG="--nv"; fi
@@ -192,8 +223,9 @@ echo "[dask] Scheduler URL:  \$SCHED_URL"
 # scheduler log.
 apptainer exec \\
     --env PYTHONPATH=/app \\
-    --bind "${BIND_PATH}:${BIND_PATH}" \\
+    ${GENERIC_BIND_FLAG} \\
     ${DATA_BIND_FLAG} \\
+    ${GENERIC_AFTER_FLAG} \\
     ${SRC_BIND_FLAG} \\
     "${SIF}" \\
     dask scheduler \\
@@ -228,8 +260,9 @@ done
 # so leaving memory pressure handling to the OS is fine.
 apptainer exec \\
     --env PYTHONPATH=/app \\
-    --bind "${BIND_PATH}:${BIND_PATH}" \\
+    ${GENERIC_BIND_FLAG} \\
     ${DATA_BIND_FLAG} \\
+    ${GENERIC_AFTER_FLAG} \\
     ${SRC_BIND_FLAG} \\
     "${SIF}" \\
     dask worker "\$SCHED_URL" \\
@@ -251,8 +284,9 @@ for node in "\${NODELIST[@]:1}"; do
     ssh -n -o StrictHostKeyChecking=no -o BatchMode=yes "\$node" \\
         "nohup apptainer exec \\
             --env PYTHONPATH=/app \\
-            --bind '${BIND_PATH}:${BIND_PATH}' \\
+            ${WORKER_GENERIC_BIND} \\
             ${DATA_BIND_FLAG} \\
+            ${WORKER_GENERIC_AFTER} \\
             ${SRC_BIND_FLAG} \\
             '${SIF}' \\
             dask worker '\$SCHED_URL' \\
@@ -269,8 +303,9 @@ sleep 10
 # ─── 4. Backend on the local node, FOREGROUND (keeps the SLURM job alive)
 echo "[visivo] Starting backend on \$SCHED_NODE:${PORT} (with Dask scheduler at \$SCHED_URL)"
 apptainer run ${NV_FLAG} \\
-    --bind "${BIND_PATH}:${BIND_PATH}" \\
+    ${GENERIC_BIND_FLAG} \\
     ${DATA_BIND_FLAG} \\
+    ${GENERIC_AFTER_FLAG} \\
     ${SRC_BIND_FLAG} \\
     --env VISIVO_TOKEN="${TOKEN}" \\
     --env VISIVO_WORKERS=4 \\
