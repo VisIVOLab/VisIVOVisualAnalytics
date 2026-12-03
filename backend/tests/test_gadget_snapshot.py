@@ -797,8 +797,9 @@ def test_the_ray_traced_render_equals_the_equivalent_vbt(tmp_path):
     ref = f"{files[0]}{gs.REF_SEP}0"
     head = _vbt_of(gs.resolve(ref), tmp_path / "gas.bin")
     cam = {"position": (500, 500, 2500), "focal_point": (500, 500, 500), "view_up": (0, 1, 0)}
+    # The gas is sized by its HSML unless told otherwise (#728); the VBT has none: neighbours.
     req = router.ParticleRenderRequest(dataset_id="d", width=96, height=64, cameras=[cam],
-                                       colour={"field": "u", "log": True})
+                                       size_from="neighbours", colour={"field": "u", "log": True})
     frames = []
     for entry in ({"kind": "catalogue", "format": "gadget", "path": ref},
                   {"kind": "catalogue", "format": "vbt", "path": head}):

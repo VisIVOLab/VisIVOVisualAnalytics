@@ -17,7 +17,7 @@ A **render request** is shared by all the routes:
 | `sky` | `{frame, distance_mode, cosmology}`: a sky catalogue's positions, as for the point session. |
 | `filters` | `[{field, op, value}]`, numeric operators, or `{box}` / `{sphere}` selections, as the point session takes them. |
 | `colour` | `{field, points, lut, min, max, log}`: the view's colours (its colour function `[[x, r, g, b], …]`, or a named map). |
-| `radius_field`, `radius_scale`, `neighbours` | Each particle's smoothing length: a column, or half the distance to its `neighbours`-th nearest particle; times `radius_scale`. See [Smoothing lengths](#smoothing-lengths). |
+| `radius_field`, `size_from`, `radius_scale`, `neighbours` | Each particle's smoothing length: a column, or half the distance to its `neighbours`-th nearest particle; times `radius_scale`. `size_from` `auto` (default): with no `radius_field`, a snapshot component that stores its smoothing lengths (Gadget `hsml`) is sized by them; `neighbours`: always the neighbour search. See [Smoothing lengths](#smoothing-lengths). |
 | `period` | The period of the three position axes for that neighbour search: `null` the table's own (a periodic Gadget snapshot's `BoxSize`), `0` none, `L` a box of side `L` in the table's units. A box or sphere filter's own `period` applies to the selection only. |
 | `intensity_field`, `intensity_log10`, `intensity_power` | The light: a column (holding its log10), raised to `intensity_power`; none: 1 for every particle. See [Light](#light). |
 | `quantity` | `per_particle` (the light is an amount, weighted 1/h²) or `density` (weighted h, a column). |
@@ -31,7 +31,22 @@ A **render request** is shared by all the routes:
 
 ### Smoothing lengths
 
-Without `radius_field`, h is half the distance to the `neighbours`-th nearest
+A request that names no `radius_field` and does not ask `size_from: "neighbours"`
+is sized by the smoothing-length column of its snapshot component when it has
+one (`hsml`, `hsml_stars`, `SmoothingLength`, `smoothing_length`; Gadget gas, its
+HDF5 form and the stars' `hsml_stars`; issue #728). The neighbour search over the
+whole table is then not run: on a 224 M-particle gas it took most of a first
+frame of 3 to 4.5 minutes. A component that declares its own cell size (RAMSES and
+AMR cells) keeps it, and a table that is not a snapshot component (a catalogue,
+a VBT) keeps the neighbours, even with a column called `hsml`; name it with
+`radius_field` to use it. Tipsy's `hsmooth` is not among those names (its
+kernel convention was not checked against Gadget's), so a Tipsy table is sized
+by the neighbours unless `radius_field` names it. The particles are prepared and
+cached by the request that results, so the default and `radius_field: "hsml"`
+share them.
+
+With `size_from: "neighbours"` (or a table without smoothing lengths), h is half
+the distance to the `neighbours`-th nearest
 particle (`particle_raytrace.smoothing_lengths`, issue #414). The filters on a
 position column (a box or sphere on the position axes, or a comparison of one)
 cut the drawn particles. The other filters choose the population the
@@ -48,6 +63,19 @@ as neighbours. A projected map's `velocity_dispersion` takes its neighbours
 the same way (past the cut's faces, round a periodic box). A box over position and other columns is split into the two
 kinds of filter. An `outside` box, or a sphere on another column, chooses the
 population.
+
+#### Cached neighbour sizes
+
+The sizes of a neighbour search are kept per table (the files' path, size and
+times), rows (filters), axes, sky frame, `period` and `neighbours`, not per
+mode, kernel, light or colour: two entries in memory, so a switch from the light
+to the map, or a camera move, does not search again (issue #642). A search that
+took 2 s or more is also written to the backend workspace, hidden under
+`.neighbour_sizes/` (`VISIVO_EXPORTS_DIR`; never beside the data, whose root is
+read-only on a cluster), as float32, one file per key, so a backend that
+restarted or another worker process reads them instead. The folder is bounded
+by `VISIVO_NEIGHBOUR_CACHE_GB` (default 8, 0 turns the disk cache off); the least
+recently used files go first. A rewritten snapshot has another key and misses.
 
 ### Light
 
@@ -166,6 +194,15 @@ Issue #477. `kernel` picks how a projected map draws each particle:
 - `auto` (the default): `m4` when `radius_field` is an SPH smoothing length
   (`hsml`, `hsml_stars`, `SmoothingLength`, `smoothing_length`, in any case),
   otherwise `gauss`. Tables without one look as they did.
+
+In a 3-D render (`mode: "light"`) a particle sized by a smoothing-length column
+is drawn as the Gaussian exp(-d²/h²) whose projected second moment is the
+kernel's: h = `gaussian_width(kernel)` × H, 0.387 H for M4, 0.320 H for C4 and
+0.289 H for C6, with the `kernel` of the request (`auto`: M4), not h = H, the
+kernel's support (issue #728). The interactive splats' widths
+(`/v1/particle_render/lengths`) and the GPU preview's rows are these, so the
+views draw the same widths. A projected map integrates the kernel itself, and a
+width estimated from the neighbours or a cell side is already a Gaussian's.
 
 The SPH kernels are integrated along the line of sight, as SPLASH and Smac
 do: F(R) = ∫W dz is tabulated once (F(0) = 1.910/H² and σ = 0.274 H for M4;

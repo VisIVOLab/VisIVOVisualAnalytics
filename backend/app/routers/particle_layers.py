@@ -202,6 +202,9 @@ def _layer_request(layer: ParticleLayer) -> ParticleRenderRequest:
     return ParticleRenderRequest(
         dataset_id="", x=layer.x, y=layer.y, z=layer.z, filters=filters,
         radius_field=layer.radius_field, radius_scale=layer.radius_scale,
+        # A layer that names no size keeps the neighbours' (issue #728 leaves
+        # the layered composite as it was).
+        size_from="neighbours",
         neighbours=layer.neighbours, mode="projected", colour_by="density",
         cameras=[RaytraceCamera(position=(0, 0, 1), focal_point=(0, 0, 0), view_up=(0, 1, 0))])
 

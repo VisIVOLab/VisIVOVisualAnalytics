@@ -180,8 +180,11 @@ def test_the_point_session_draws_each_splat_at_its_own_width(tmp_path):
         assert mapper.GetScaleArray() == "SplatSize" and mapper.GetOpacityArray() == "SplatWeight"
         sizes = vtk_to_numpy(s._polydata.GetPointData().GetArray("SplatSize")).copy()
         hsml = np.asarray(s._columns["HSML"][s._rows], dtype=np.float32)
-        # Size step 3 is the ray-traced widths x 1 (all rows drawn: no widening).
-        assert np.allclose(sizes * s._local_to_table[0, 0], hsml, rtol=1e-5)
+        # Size step 3 is the ray-traced widths x 1 (all rows drawn: no widening): of a
+        # Gaussian, the width that matches the kernel of the support HSML (#728).
+        from app.particle_raytrace import gaussian_width
+        assert np.allclose(sizes * s._local_to_table[0, 0], hsml * gaussian_width("m4"),
+                           rtol=1e-5)
         assert f"pow(opacity, {float(WEIGHT_POWER):.1f})" in mapper.GetSplatShaderCode()
         run(s.apply_command({"type": "set_point_style", "mode": "gaussian", "size": 3,
                              "intensity": 35, "size_mode": "neighbours", "neighbours": 8}))

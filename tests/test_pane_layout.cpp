@@ -335,6 +335,20 @@ void TestPaneLayout::objectMapsRequest_setsMapsCameraAndKeepsThePanesSettings()
                      .contains(u"slab"_s));
 }
 
+void TestPaneLayout::sizeDefaults_useTheSmoothingLengthsAndNameTheNeighbours()
+{
+    // A table that stores its smoothing lengths starts sized by them (#728); any other by the
+    // neighbours, named in the request so the backend does not pick the lengths instead.
+    QCOMPARE(defaultSizeColumn({ u"X"_s, u"Y"_s, u"mass"_s, u"hsml"_s, u"temp"_s }), 3);
+    QCOMPARE(defaultSizeColumn({ u"X"_s, u"SmoothingLength"_s }), 1);
+    QCOMPARE(defaultSizeColumn({ u"X"_s, u"mass"_s }), -1);
+    QCOMPARE(defaultSizeColumn({}), -1);
+    QCOMPARE(sizeFields(u"hsml"_s).value(u"radius_field"_s).toString(), u"hsml"_s);
+    QVERIFY(!sizeFields(u"hsml"_s).contains(u"size_from"_s));
+    QCOMPARE(sizeFields(QString()).value(u"size_from"_s).toString(), u"neighbours"_s);
+    QVERIFY(!sizeFields(QString()).contains(u"radius_field"_s));
+}
+
 void TestPaneLayout::kernelFields_areSentOnlyForAnSphMapAndSurviveTheSettings()
 {
     // The kernel chosen is the request's, for a map sized by smoothing lengths.

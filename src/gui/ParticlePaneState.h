@@ -7,6 +7,7 @@
 // window (the pane layout rules themselves are in PaneLayoutModel.h).
 
 #include "PaneLayoutModel.h"
+#include "ParticleSplatDefaults.h"
 #include "app/ParticleSmooth.h"
 #include "SubfindTargetFraming.h"
 
@@ -305,9 +306,31 @@ inline visivo::framing::Camera objectMapCamera(visivo::framing::Camera view,
     return out;
 }
 
-/// The kernel of a projected map's request (#709): the SPH kernel chosen in the panel when the
-/// map is one (sized by a smoothing-length column), nothing otherwise, so a table the backend
-/// draws with the Gaussian keeps doing so (``auto``). Merged into the request by the panel's
+/// The index, among @p columns, of the column a ray-traced view starts sized by: the table's
+/// smoothing lengths (Gadget's HSML) when it has them, -1 (the neighbours) otherwise (#728). The
+/// backend's search over the whole table is what makes a first frame take minutes.
+inline int defaultSizeColumn(const QStringList &columns)
+{
+    for (int i = 0; i < columns.size(); ++i)
+        if (ParticleSplatDefaults::isSmoothingLengthColumn(columns.at(i).toStdString()))
+            return i;
+    return -1;
+}
+
+/// The size of a request: the @p column (a smoothing length, any other), or, with none, the
+/// neighbours asked for by name, as the backend would otherwise size a snapshot's particles by
+/// their own smoothing lengths (``size_from``, #728).
+inline QJsonObject sizeFields(const QString &column)
+{
+    if (column.isEmpty())
+        return { { QStringLiteral("size_from"), QStringLiteral("neighbours") } };
+    return { { QStringLiteral("radius_field"), column } };
+}
+
+/// The kernel of a request sized by smoothing lengths (#709, #728): the SPH kernel chosen in
+/// the panel, which a projected map integrates and a 3-D render's Gaussian has the projected
+/// width of; nothing otherwise, so a table the backend draws with the Gaussian keeps doing so
+/// (``auto``). Merged into the request by the panel's
 /// fields(), which every render, map, movie and Object-maps request is built from.
 inline QJsonObject kernelFields(bool sphMap, const QString &kernel)
 {

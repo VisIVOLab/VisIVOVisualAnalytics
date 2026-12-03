@@ -114,6 +114,8 @@ def test_prepared_particles_follow_a_rewritten_vbt_binary(tmp_path, monkeypatch)
 
     class Req:
         mode = "light"
+        radius_field = None
+        kernel = "auto"
 
         def model_dump(self, **_kwargs):
             return {"dataset_id": "vbt_demo"}

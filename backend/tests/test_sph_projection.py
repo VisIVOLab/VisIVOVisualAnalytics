@@ -308,9 +308,9 @@ def test_a_smoothing_length_column_is_drawn_with_the_cubic_spline(tmp_path, monk
     assert router._light_headers(c6)[router.X_PROJECTED_KERNEL] == "wendland_c6"
     # No smoothing length: the Gaussian, as before, unless a kernel is asked
     # for; its support then reaches the neighbours-th particle, twice the h.
-    estimated = router._prepare(entry, req())
+    estimated = router._prepare(entry, req(size_from="neighbours"))
     assert estimated["kernel"] == "gauss"
-    spline = router._prepare(entry, req(kernel="m4"))
+    spline = router._prepare(entry, req(kernel="m4", size_from="neighbours"))
     assert np.allclose(spline["radius"], 2.0 * estimated["radius"], rtol=1e-6)
     # A 3-D render keeps the Gaussian whatever is asked.
     light = req(radius_field="hsml", kernel="m4").model_copy(update={"mode": "light"})
