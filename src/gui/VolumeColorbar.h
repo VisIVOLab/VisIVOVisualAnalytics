@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ColourBarLayout.h"
+
 #include <QColor>
 #include <QPair>
 #include <QString>
@@ -114,6 +116,11 @@ public:
     static int widthFor(const QFontMetrics &fm, const Look &look);
     /// The rows a caption-only look writes: one per sentence, wrapped when slim.
     static QStringList captionLines(const QFontMetrics &fm, const Look &look);
+    /// How `look` stands beside a view `viewWidth` wide: a caption-only look whole, wrapped
+    /// (slim) or not at all (colourbar::captionFit); any other look whole. The live strip and
+    /// a saved still or frame ask the same.
+    static visivo::colourbar::BarFit captionFit(const QFontMetrics &fm, const Look &look,
+                                               double viewWidth);
     /// Makes the bars of one strip share their geometry: each keeps a row where any
     /// of them has a title, a note or a caption. The colour strips then start and
     /// end together.

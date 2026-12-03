@@ -756,17 +756,8 @@ bool vtkWindowCatalogue3D::refreshRaytraceBar()
     // A caption alone gives way in a narrow pane as a bar does: wrapped, else not shown, so it
     // never takes half of a 2- or 4-pane view (#733). A bar keeps its full form here.
     using visivo::colourbar::BarFit;
-    BarFit fit = BarFit::Full;
-    if (look->captionOnly()) {
-        namespace cb = visivo::colourbar;
-        const QFontMetrics fm(VolumeColorbar::barFont());
-        VolumeColorbar::Look form = *look;
-        form.slim = false;
-        const int full = cb::kDataGap + VolumeColorbar::widthFor(fm, form) + cb::kColumnMargin;
-        form.slim = true;
-        const int slim = cb::kSlimGap + VolumeColorbar::widthFor(fm, form) + cb::kSlimMargin;
-        fit = cb::captionFit(this->m_renderHost ? this->m_renderHost->width() : 0, full, slim);
-    }
+    const BarFit fit = VolumeColorbar::captionFit(QFontMetrics(VolumeColorbar::barFont()), *look,
+                                                  this->m_renderHost ? this->m_renderHost->width() : 0);
     if (fit == BarFit::Hidden) {
         this->m_colorbar->hide();
         return true;
@@ -801,6 +792,9 @@ void vtkWindowCatalogue3D::refreshColorbar()
     // window's own scale would replace the note on what the picture is with a bare title (#732).
     if (this->refreshRaytraceBar())
         return;
+    // This window's own scale is the full bar: a caption wrapped for a narrow ray-traced pane
+    // does not leave it slim.
+    this->m_colorbar->setSlim(false);
     // What the picture is under the title: a visual smoothing, whose
     // brightness is not a measurement (issue #603).
     this->m_colorbar->setNote(this->smoothingNote());

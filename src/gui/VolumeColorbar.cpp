@@ -214,6 +214,20 @@ QStringList VolumeColorbar::captionLines(const QFontMetrics &fm, const Look &loo
                                        [&fm](const QString &text) { return fm.horizontalAdvance(text); });
 }
 
+visivo::colourbar::BarFit VolumeColorbar::captionFit(const QFontMetrics &fm, const Look &look,
+                                                     double viewWidth)
+{
+    namespace cb = visivo::colourbar;
+    if (!look.captionOnly())
+        return cb::BarFit::Full;
+    Look form = look;
+    form.slim = false;
+    const int full = cb::columnWidth({ widthFor(fm, form) });
+    form.slim = true;
+    const int slim = cb::slimColumnWidth({ widthFor(fm, form) });
+    return cb::captionFit(viewWidth, full, slim);
+}
+
 QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const Look &look,
                                 int rightOffset, std::optional<QPair<int, int>> span)
 {
