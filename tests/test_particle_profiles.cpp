@@ -2460,6 +2460,10 @@ void TestParticleProfiles::theLogsFolderIsRememberedPerRun()
                     .isEmpty());
     QVERIFY(bhh::scopeNote(u"/d/blackhole_details_0.txt"_s,
                            u"/private/d/blackhole_details_0.txt"_s, 1).isEmpty());
+    QVERIFY(bhh::scopeNote(u"/data/current.log"_s, u"/run/blackhole_details_0.txt"_s, 1)
+                    .isEmpty());   // a link to a lone file
+    // A file named like its folder, mapped to it: the note stays.
+    QVERIFY(!bhh::scopeNote(u"/run/bh_0/bh_0"_s, u"/run/bh_0"_s, 2).isEmpty());
     QVERIFY(bhh::scopeNote(u"/a/b/bh_1"_s, u"/a/b"_s, 0).contains(u"all the task files"_s));
 }
 

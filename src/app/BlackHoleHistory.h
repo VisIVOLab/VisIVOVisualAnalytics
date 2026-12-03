@@ -433,15 +433,15 @@ inline QString logsSettingsKey(const QString &snapshotPath)
 /// (issue #729): the index belongs to the folder, so every task file in it is read, not
 /// only that one. @p folder is the `source` the backend answered (its rule decides whether
 /// a file stands for its folder: a lone file stays itself). @p files is the count the backend
-/// reported (0: not known yet). Empty when the window was opened on the folder itself or on a
-/// file that is its own source; the backend may answer a resolved path, so "itself" is
-/// judged by the last name too.
+/// reported (0: not known yet). Empty when the window was opened on the folder itself or when
+/// the backend read one file only (a file maps to its folder only with two or more task
+/// files, so a count of one means the file stood for itself, whatever path came back).
 inline QString scopeNote(const QString &openedFrom, const QString &folder, qint64 files)
 {
     if (openedFrom.isEmpty() || openedFrom == folder)
         return QString();
     const QString name = openedFrom.mid(openedFrom.lastIndexOf(QLatin1Char('/')) + 1);
-    if (folder.endsWith(QLatin1Char('/') + name))
+    if (files == 1)
         return QString();
     const QString which = files > 0 ? QStringLiteral("all %1 task files").arg(files)
                                     : QStringLiteral("all the task files");
