@@ -328,7 +328,10 @@ def test_a_smoothing_length_column_is_drawn_with_the_cubic_spline(tmp_path, monk
         assert hdul[0].header["SMOOTH"].startswith("SPH reconstruction (kernel")
         assert hdul[0].header["HSMLDEF"] == "support"
         assert hdul[0].header["HSMLSRC"] == "column hsml"
+        # Nothing states the demo snapshot's kernel: the cubic spline is assumed, and said so.
+        assert hdul[0].header["KERNSRC"] == "assumed cubic spline (the run does not state it)"
     with fits.open(io.BytesIO(c6_body)) as hdul:
+        assert hdul[0].header["KERNSRC"] == "chosen"
         # The kernel is named in both headers, with its shape in the comment.
         assert hdul[0].header["KERNEL"] == "WENDLAND_C6" and hdul["MEAN"].header["KERNEL"] == "WENDLAND_C6"
         assert hdul[0].header.comments["KERNEL"].startswith("Wendland C6")

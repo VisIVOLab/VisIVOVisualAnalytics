@@ -513,6 +513,8 @@ QList<QVariantMap> vtkWindowCatalogue3D::pointViewCommands(bool *textFiltersSkip
                              ParticleSplatDefaults::splatWidthKey(this->m_splatWidth)));
         style.insert(u"neighbours"_s, this->m_splatNeighbours ? this->m_splatNeighbours->value()
                                                               : ParticleSplatDefaults::kDefaultNeighbours);
+        // The kernel the panel chose: the backend's splats are as wide as the ray-traced view's.
+        style.insert(u"kernel"_s, this->splatKernel());
         // null: the table's own box; 0: no wrapping (the user turned it off).
         const bool off = this->m_splatPeriodic && !this->m_splatPeriodic->isChecked()
                 && visivo::periodicBoxKnown(this->m_snapshotMetadata);
@@ -1076,7 +1078,11 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
         return;
     }
     if (!this->m_rtPanel) {
-        this->m_rtPanel = new RaytraceSettingsPanel(this->numericColumns());
+        // The size it starts on is the component's own smoothing lengths when the backend
+        // declares them (a Gadget gas's HSML), as the backend would size a request that names none.
+        this->m_rtPanel = new RaytraceSettingsPanel(
+                this->numericColumns(),
+                this->m_componentMetadata.value(u"smoothing_column"_s).toString());
         // A periodic snapshot's box: its neighbours may wrap round it.
         this->m_rtPanel->setPeriodicBoxKnown(visivo::periodicBoxKnown(this->m_snapshotMetadata));
         // Where the view's own encoding is: below the shape, in the sidebar.

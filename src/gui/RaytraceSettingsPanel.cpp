@@ -109,7 +109,8 @@ QDoubleSpinBox *spin(double lo, double hi, double step, double value, int decima
 
 } // namespace
 
-RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, QWidget *parent)
+RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns,
+                                             const QString &defaultSize, QWidget *parent)
     : QWidget(parent)
 {
     // Style.
@@ -155,14 +156,20 @@ RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, 
     mapf->addRow(u"Slab"_s, m_slab);
     // The SPH kernel of a map sized by smoothing lengths (#709); syncRows() shows it only then.
     m_kernel = new QComboBox;
+    m_kernel->addItem(u"Automatic (the run's, else cubic spline)"_s,
+                      QString::fromLatin1(visivo::smooth::kAutoSphKernel));
     for (const visivo::smooth::SphKernel &k : visivo::smooth::kSphKernels)
         m_kernel->addItem(QString::fromLatin1(k.label), QString::fromLatin1(k.id));
-    m_kernel->setToolTip(u"The kernel each particle is drawn with, integrated along the line of "
-                         u"sight: the cubic spline (M4), Wendland C4 or C6, of support the "
-                         u"smoothing length. The same kernels as Smoothed Slice/Cube. In 3-D "
-                         u"light each particle is the Gaussian of the same projected width. "
-                         u"Shown when the particles are sized by a smoothing-length column "
-                         u"(HSML)."_s);
+    m_kernel->setToolTip(u"The SPH kernel of the smoothing lengths: the cubic spline (M4), "
+                         u"Wendland C4 or C6, of support the smoothing length (the same kernels "
+                         u"as Smoothed Slice/Cube). A map integrates it along the line of sight; "
+                         u"in 3-D light each particle is the Gaussian of the same projected "
+                         u"width, and the splats of the point view are too. Set it to the kernel "
+                         u"the simulation used: a snapshot's header does not say. Automatic "
+                         u"takes it from the run's parameters or compile options when they name "
+                         u"one, otherwise it assumes the cubic spline; a Wendland C6 run drawn as "
+                         u"the cubic spline is about 1.3 times too wide. Shown when the particles "
+                         u"are sized by a smoothing-length column."_s);
     m_decades = spin(0.0, 12.0, 0.5, 0.0);
     m_decades->setSpecialValueText(u"Automatic"_s);
     m_decades->setSuffix(u" dec"_s);
@@ -183,18 +190,22 @@ RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, 
         m_size->addItem(lengths ? c + u" (smoothing length)"_s : c, c);
         m_light->addItem(c, c);
     }
-    // A table that stores its smoothing lengths (Gadget's HSML) is sized by them: the physical
-    // ones, and no neighbour search, which takes minutes on a large snapshot (#728). Saved
-    // settings, and the neighbours when chosen, still override it.
-    if (const int lengths = visivo::particlepanes::defaultSizeColumn(numericColumns); lengths >= 0)
+    // A table whose component declares its smoothing lengths (a Gadget gas's HSML) is sized by
+    // them, as the backend sizes a request that names no size: the physical ones, and no
+    // neighbour search, which takes minutes on a large snapshot (#728). Saved settings, and the
+    // neighbours when chosen, still override it.
+    if (const int lengths = visivo::particlepanes::defaultSizeColumn(numericColumns, defaultSize);
+        lengths >= 0)
         m_size->setCurrentIndex(lengths + 1);   // after "From neighbours"
     m_size->setToolTip(u"Each particle is a Gaussian of this size: a smoothing length column, "
                        u"or half the distance to its N-th nearest particle: a visual smoothing "
                        u"(Gaussian, adaptive width), whose brightness is not a measurement. "
                        u"A projected map sized by a smoothing-length column (HSML) is an SPH "
-                       u"reconstruction (kernel, physical units) instead. A table that has "
-                       u"smoothing lengths starts with them; the neighbours need a search "
-                       u"over the whole table, which takes minutes on a large snapshot."_s);
+                       u"reconstruction (kernel, physical units) instead. A Gadget gas starts "
+                       u"with its smoothing lengths; the neighbours need a search over the "
+                       u"whole table, which takes minutes on a large snapshot. Other columns "
+                       u"called smoothing length (the stars', another format's) are not "
+                       u"assumed: their definition is not verified, so choose them here."_s);
     pf->addRow(u"Size"_s, m_size);
     m_neighbours = new QSpinBox;
     m_neighbours->setRange(1, 512);
@@ -571,7 +582,7 @@ QString RaytraceSettingsPanel::kernel() const
 
 void RaytraceSettingsPanel::setKernel(const QString &kernel)
 {
-    const int item = m_kernel->findData(visivo::smooth::sphKernelOrDefault(kernel));
+    const int item = m_kernel->findData(visivo::smooth::sphKernelOrAuto(kernel));
     if (item >= 0 && item != m_kernel->currentIndex())
         m_kernel->setCurrentIndex(item);   // asks for the particles again, as choosing it does
 }

@@ -212,11 +212,19 @@ def _colours(columns, rows: np.ndarray, colour: RaytraceColour) -> np.ndarray:
 _NEIGHBOUR_SIZES: OrderedDict[str, np.ndarray] = OrderedDict()
 _NEIGHBOUR_SIZES_KEEP = 2
 _NEIGHBOUR_LOCK = threading.Lock()
+#: The searches under way, by key: ``[lock, waiters]``. A second request for
+#: the same rows waits for the first and reads its sizes, instead of running the
+#: same search beside it (two views of one table, a preview and a still).
+_NEIGHBOUR_FLIGHT: dict[str, list] = {}
 #: A search shorter than this is not worth a file: it is redone as fast as read.
 NEIGHBOUR_DISK_MIN_SECONDS = 2.0
 #: The disk cache's size, in GiB (``VISIVO_NEIGHBOUR_CACHE_GB``; 0 turns it off):
-#: 4 bytes a particle, so the 224 M-particle gas of a zoom-in snapshot is 0.9 GB.
-NEIGHBOUR_DISK_GIB = 8.0
+#: 4 bytes a particle, so a gas of 200 million particles is 0.8 GB. Small by
+#: default: with no workspace set the files go to a home folder that may be
+#: quota-bound; a site with room for more raises it.
+NEIGHBOUR_DISK_GIB = 2.0
+#: A temporary file older than this is a writer that died: swept.
+NEIGHBOUR_TMP_STALE_SECONDS = 3600.0
 _NEIGHBOUR_FORMAT = "neighbour-sizes-1"
 
 
@@ -284,18 +292,41 @@ def _write_neighbour_sizes(key: str, sizes: np.ndarray) -> None:
         with open(tmp, "wb") as fh:
             np.save(fh, np.ascontiguousarray(sizes, dtype=np.float32), allow_pickle=False)
         os.replace(tmp, path)
-        files = sorted(((f.stat().st_mtime, f.stat().st_size, f)
-                        for f in path.parent.glob("*.npy")), key=lambda t: t[0])
-        total = sum(size for _, size, _ in files)
-        for _, size, old in files:
-            if total <= limit or old == path:
-                break
-            with contextlib.suppress(OSError):
-                old.unlink()
-                total -= size
+        _evict_neighbour_files(path, limit)
     except OSError:
         with contextlib.suppress(OSError):
             tmp.unlink()
+
+
+def _evict_neighbour_files(keep: Path, limit: float) -> None:
+    """Bring the folder of ``keep`` under ``limit`` bytes, the least recently
+    used first (``keep`` stays). Temporary files count in the total (a writer
+    in progress occupies the space it will fill), and one older than
+    NEIGHBOUR_TMP_STALE_SECONDS is a writer that died: removed."""
+    now = time.time()
+    files = []
+    for f in keep.parent.iterdir():
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        if f.suffix == ".tmp":
+            if now - st.st_mtime > NEIGHBOUR_TMP_STALE_SECONDS:
+                with contextlib.suppress(OSError):
+                    f.unlink()
+                continue
+            files.append((float("inf"), st.st_size, f))   # in use: counted, never evicted here
+        elif f.suffix == ".npy":
+            files.append((st.st_mtime, st.st_size, f))
+    total = sum(size for _, size, _ in files)
+    for stamp, size, old in sorted(files, key=lambda t: t[0]):
+        if total <= limit or stamp == float("inf"):
+            break
+        if old == keep:
+            continue
+        with contextlib.suppress(OSError):
+            old.unlink()
+            total -= size
 
 
 def _neighbour_radius(entry: dict, req: ParticleRenderRequest, axes, spec, search,
@@ -305,21 +336,55 @@ def _neighbour_radius(entry: dict, req: ParticleRenderRequest, axes, spec, searc
     key = _neighbour_sizes_key(entry, req, axes, spec)
     if key is None:
         return search()
+
+    def remembered() -> np.ndarray | None:
+        with _NEIGHBOUR_LOCK:
+            if key in _NEIGHBOUR_SIZES:
+                _NEIGHBOUR_SIZES.move_to_end(key)
+                return _NEIGHBOUR_SIZES[key]
+        return None
+
+    sizes = remembered()
+    if sizes is not None:
+        return sizes
     with _NEIGHBOUR_LOCK:
-        if key in _NEIGHBOUR_SIZES:
-            _NEIGHBOUR_SIZES.move_to_end(key)
-            return _NEIGHBOUR_SIZES[key]
-    sizes = _read_neighbour_sizes(key, count) if count is not None else None
-    if sizes is None:
-        started = time.monotonic()
-        sizes = search()
-        if time.monotonic() - started >= NEIGHBOUR_DISK_MIN_SECONDS:
-            _write_neighbour_sizes(key, sizes)
-    with _NEIGHBOUR_LOCK:
-        _NEIGHBOUR_SIZES[key] = sizes
-        while len(_NEIGHBOUR_SIZES) > _NEIGHBOUR_SIZES_KEEP:
-            _NEIGHBOUR_SIZES.popitem(last=False)
-    return sizes
+        flight = _NEIGHBOUR_FLIGHT.setdefault(key, [threading.Lock(), 0])
+        flight[1] += 1
+    try:
+        with flight[0]:
+            # One search for the key at a time: whoever waited finds the sizes
+            # of the one that ran.
+            sizes = remembered()
+            if sizes is not None:
+                return sizes
+            sizes = _read_neighbour_sizes(key, count) if count is not None else None
+            if sizes is None:
+                started = time.monotonic()
+                sizes = search()
+                if time.monotonic() - started >= NEIGHBOUR_DISK_MIN_SECONDS:
+                    _write_neighbour_sizes(key, sizes)
+            with _NEIGHBOUR_LOCK:
+                _NEIGHBOUR_SIZES[key] = sizes
+                while len(_NEIGHBOUR_SIZES) > _NEIGHBOUR_SIZES_KEEP:
+                    _NEIGHBOUR_SIZES.popitem(last=False)
+            return sizes
+    finally:
+        with _NEIGHBOUR_LOCK:
+            flight[1] -= 1
+            if not flight[1]:
+                _NEIGHBOUR_FLIGHT.pop(key, None)
+
+
+def _identity_entry(spec: str) -> dict:
+    """The entry :func:`dataset_identity` reads, for a caller that holds only
+    the table ``spec`` (the point session, the splat widths): the file or files
+    the table reads, so its neighbour sizes are cached by their version too."""
+    if str(spec).startswith("{"):
+        try:
+            return {"paths": list(json.loads(spec).get("paths") or [])}
+        except (ValueError, AttributeError):
+            return {}
+    return {"path": str(spec)}
 
 
 def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] = (),
@@ -343,6 +408,7 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     table = open_point_table(spec)
     component = _snapshot_component(spec)
     req = with_default_size(req, table.columns, component)
+    req, kernel_source = with_run_kernel(req, component)
     if req.sky and table.sky is not None:
         table.set_sky_positions(*sky_arguments(req.sky))
     axes = (req.x or table.axes[0], req.y or table.axes[1], req.z or table.axes[2])
@@ -410,7 +476,7 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
         # population's, whatever their intensity (a zero SFR, a blank).
         with work_scope.stage("Sizing the particles", 0.3, 0.9):
             radius = _neighbour_radius(
-                entry, req, axes, spec,
+                entry or _identity_entry(spec), req, axes, spec,
                 lambda: smoothing_lengths(pos, req.neighbours, boxsize=boxsize,
                                           region=_region(table.columns, axes, population,
                                                          origin, scale, periods)
@@ -477,7 +543,7 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
             component, kernel=kernel, axes=axes, weight=weight, power=req.intensity_power,
             clipped=stats["clipped_rows"], light_unit=light_unit,
             log10=bool(req.intensity_field and req.intensity_log10),
-            radius_scale=req.radius_scale,
+            radius_scale=req.radius_scale, kernel_source=kernel_source,
             smoothing=(f"cell size ({declared})" if declared
                        else f"column {radius_field}" if radius_field
                        else f"{req.neighbours} neighbours" if support == 1.0
@@ -528,17 +594,37 @@ def with_default_size(req: ParticleRenderRequest, columns, component) -> Particl
     names no radius column and has not asked for the neighbours (issue #728).
 
     The neighbour search is what costs minutes on a large snapshot, and a
-    component that stores its smoothing lengths (Gadget's HSML) already has the
-    physical ones; a table without a snapshot component (a catalogue), or a
-    component with a declared cell size (the AMR cells, _prepare), is left as
-    it is. The request that results is the one the particles are prepared and
-    cached by, so ``auto`` and the column named give one entry."""
+    component that declares its smoothing lengths (``smoothing_column``: a
+    Gadget gas's HSML, the support radius) already has the physical ones. A
+    table that declares none (a catalogue, a VBT, the other formats' columns
+    named like one: their convention is not verified, so they are chosen with
+    ``radius_field``), or a component with a declared cell size (the AMR cells,
+    _prepare), is left as it is. The request that results is the one the
+    particles are prepared and cached by, so ``auto`` and the column named give
+    one entry."""
     if req.radius_field or req.size_from == "neighbours" or component is None:
         return req
     if getattr(component, "size_column", None):
         return req
-    column = sph_length_column(columns)
-    return req.model_copy(update={"radius_field": column}) if column else req
+    column = getattr(component, "smoothing_column", None)
+    return req.model_copy(update={"radius_field": column}) if column in columns else req
+
+
+def with_run_kernel(req: ParticleRenderRequest, component) -> tuple[ParticleRenderRequest, str]:
+    """``(req, source)``: ``req`` with the kernel the run states, when it asks
+    for ``auto``, is sized by smoothing lengths and its snapshot names the kernel
+    (``component.sph_kernel``: the run's compile options or parameters); and
+    where the kernel comes from, for the legend: what the run stated, what the
+    request named, or that the cubic spline is assumed (a snapshot's header
+    carries no kernel; set it to the run's when it is another)."""
+    if not _is_sph_length(req.radius_field):
+        return req, ""
+    if req.kernel != "auto":
+        return req, "chosen"
+    stated = getattr(component, "sph_kernel", None)
+    if stated:
+        return req.model_copy(update={"kernel": stated[0]}), f"stated by the run ({stated[1]})"
+    return req, "assumed cubic spline (the run does not state it)"
 
 
 def _is_sph_length(field: str | None) -> bool:
@@ -831,6 +917,7 @@ def _prepared(entry: dict, req: ParticleRenderRequest, token: str) -> dict:
     component = _snapshot_component(spec) if spec is not None else None
     if component is not None:
         req = with_default_size(req, component.names, component)
+        req, _ = with_run_kernel(req, component)
     fields = _particle_key_fields(req)
     # The files' version too: a table rewritten under the same dataset id is
     # prepared again rather than drawn from the particles of the old one.

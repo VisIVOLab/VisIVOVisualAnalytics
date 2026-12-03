@@ -1069,6 +1069,29 @@ _PARAM_FILES = ("parameters-usedvalues", "parameters-usedValues", "param.txt-use
                 "params.txt-usedvalues", "parameters.txt-usedvalues")
 
 
+def sph_kernel_stated(options) -> tuple[str, str] | None:
+    """``(kernel, the option that states it)`` when a run's compile-time
+    options or parameters name its SPH kernel (a name of
+    particle_raytrace.SPH_KERNELS), else None. ``options``: ``(name, value)``
+    pairs, as a Gadget-4/OpenGadget3 file's ``Config`` and ``Parameters``
+    attributes or its parameter file give them.
+
+    Only what a run states counts: a flag naming a Wendland kernel
+    (``WENDLAND_C6``, ``WENDLAND_C4``, ...) that is not switched off, or a
+    value that names one. A header carries no kernel, so most snapshots say
+    nothing and the caller assumes the cubic spline. Two different kernels
+    stated at once is no statement."""
+    found: dict[str, str] = {}
+    for name, value in options:
+        flat_name = re.sub(r"[^A-Z0-9]", "", str(name).upper())
+        flat_value = re.sub(r"[^A-Z0-9]", "", str(value).upper())
+        for kernel, tag in (("wendland_c6", "WENDLANDC6"), ("wendland_c4", "WENDLANDC4")):
+            switched_off = flat_value in ("0", "FALSE", "NO", "OFF")
+            if (tag in flat_name and not switched_off) or tag in flat_value:
+                found.setdefault(kernel, str(name))
+    return next(iter(found.items())) if len(found) == 1 else None
+
+
 @dataclass(frozen=True)
 class UnitSystem:
     """The code units of a snapshot and what makes them physical."""
@@ -1112,6 +1135,10 @@ class UnitSystem:
     #: NE block is not evolved, e.g. 1.0 for every particle, which counts only
     #: the electrons of hydrogen). ``ionisation=``.
     ionisation: str = "table"
+    #: The SPH kernel the run states (:func:`sph_kernel_stated`) and the option
+    #: that says so; None when nothing does (a Gadget header has no kernel).
+    sph_kernel: str | None = None
+    sph_kernel_source: str = ""
 
     def describe(self) -> dict:
         return {"length_cm": self.length_cm, "mass_g": self.mass_g,
@@ -1121,6 +1148,7 @@ class UnitSystem:
                 "subfind_vel": self.subfind_vel, "subfind_radii": self.subfind_radii,
                 "catalogue_frame": self.catalogue_frame,
                 "ionisation": self.ionisation,
+                "sph_kernel": self.sph_kernel, "sph_kernel_source": self.sph_kernel_source,
                 "length": _unit_name(self.length_cm, {"kpc": KPC_CM, "Mpc": 1e3 * KPC_CM,
                                                       "pc": 1e-3 * KPC_CM}, "cm"),
                 "mass": _unit_name(self.mass_g, {"1e10 Msun": 1e10 * MSUN_G,
@@ -1234,6 +1262,9 @@ def _from_params(path: Path, units: UnitSystem) -> UnitSystem:
             pass
     if "ComovingIntegrationOn" in values:
         kw["comoving"] = values["ComovingIntegrationOn"].strip() not in ("0", "")
+    stated = sph_kernel_stated(values.items())
+    if stated:
+        kw["sph_kernel"], kw["sph_kernel_source"] = stated[0], f"{stated[1]} of {path.name}"
     try:
         kw["omega_baryon"] = float(values["OmegaBaryon"])
     except (KeyError, ValueError):
@@ -2030,9 +2061,25 @@ def _hdf5_units(path: str) -> dict:
             # Config: PERIODIC among them or not says whether the box is.
             if "Config" in f:
                 out["periodic"] = "PERIODIC" in f["Config"].attrs
+            # The kernel, when the run's options or parameters name it.
+            options = [(f"{group}/{k}", _attr_text(v))
+                       for group in ("Config", "Parameters") if group in f
+                       for k, v in f[group].attrs.items()]
+            stated = sph_kernel_stated(options)
+            if stated:
+                out["sph_kernel"], out["sph_kernel_source"] = stated
     except Exception:   # noqa: BLE001 - units are optional
         return {}
     return out
+
+
+def _attr_text(value) -> str:
+    """An HDF5 attribute as text, for :func:`sph_kernel_stated`."""
+    value = np.asarray(value).reshape(-1)
+    if not value.size:
+        return ""
+    first = value[0]
+    return first.decode(errors="replace") if isinstance(first, bytes) else str(first)
 
 
 def _sound_speed_kms(u_cgs: np.ndarray) -> np.ndarray:
@@ -2692,8 +2739,27 @@ class Component:
                 "r500": "500 times mean background density",
                 "r2500": "2500 times mean background density"}
 
+    @property
+    def smoothing_column(self) -> str | None:
+        """The column a ray-traced view sizes the particles by when it is told
+        nothing: Gadget's gas HSML, the SPH kernel's support radius (the
+        convention ``projected_units`` states as ``hsml_definition``); None for
+        a type that has none (and for a catalogue). The stars' ``hsml_stars``
+        is not one: its writer's convention is not verified (issue #728)."""
+        if self.snapshot.is_subfind or "hsml" not in self.names:
+            return None
+        return "hsml"
+
+    @property
+    def sph_kernel(self) -> tuple[str, str] | None:
+        """``(kernel, where the run states it)``, else None: the run's compile
+        options and parameters name its SPH kernel (:func:`sph_kernel_stated`)."""
+        units = self.snapshot.units
+        return (units.sph_kernel, units.sph_kernel_source) if units.sph_kernel else None
+
     def describe(self) -> dict:
         return {"type": self.ptype, "name": self.name, "num_rows": self.num_rows,
+                **({"smoothing_column": self.smoothing_column} if self.smoothing_column else {}),
                 "catalogue_kind": "subfind" if self.snapshot.is_subfind else "particles",
                 **({"object_kind": "group" if self.ptype == 0 else "subhalo",
                     "radius_definitions": self._radius_definitions()}

@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -31,20 +32,27 @@ def _generator():
     return mod
 
 
-@pytest.fixture
-def gadget(tmp_path, monkeypatch):
+def _snapshot(tmp_path, monkeypatch, parameters: str | None = None):
     """A Gadget snapshot whose gas (type 0) carries HSML, and its DM (type 1)
-    which has none; the gas entry, the DM entry."""
+    which has none; the gas entry, the DM entry, the particles. ``parameters``:
+    the text of the run's parameter file, written beside the snapshot."""
     monkeypatch.delenv(gs.UNITS_ENV, raising=False)
     gen = _generator()
     parts = gen.gadget_halo_particles(np.random.default_rng(5))
     files = gen.write_gadget(tmp_path / "snapdir_002" / "snap_002", parts, num_files=1,
                              mass_table=[0.0, gen.GADGET_DM_MASS, 0.0, 0.0, 0.0, 0.0])
     sys.modules.pop("generate_demo_data_728", None)
+    if parameters is not None:
+        (files[0].parent / "parameters-usedvalues").write_text(parameters)
 
     def entry(ptype):
         return {"kind": "catalogue", "format": "gadget", "path": f"{files[0]}{gs.REF_SEP}{ptype}"}
     return entry(0), entry(1), parts
+
+
+@pytest.fixture
+def gadget(tmp_path, monkeypatch):
+    return _snapshot(tmp_path, monkeypatch)
 
 
 def _req(**kw):
@@ -57,16 +65,20 @@ def test_a_gadget_gas_is_sized_by_its_smoothing_lengths_unless_told_otherwise(ga
     gas, dm, parts = gadget
     searched = []
     real = raytrace.smoothing_lengths
-    monkeypatch.setattr(raytrace, "smoothing_lengths",
-                        lambda *a, **k: searched.append(1) or real(*a, **k))
+
+    def spy(*a, **k):
+        searched.append(real(*a, **k))
+        return searched[-1]
+    monkeypatch.setattr(raytrace, "smoothing_lengths", spy)
     by_default = router._prepare(gas, _req())
     named = router._prepare(gas, _req(radius_field="hsml"))
     assert not searched, "the neighbour search ran although the snapshot has HSML"
     assert np.array_equal(by_default["radius"], named["radius"])
-    # Asking for the neighbours still searches them: a visual smoothing.
+    # Asking for the neighbours still searches them: a visual smoothing, whose sizes are the
+    # search's own (the 3-D light is a Gaussian, so they are drawn as found).
     near = router._prepare(gas, _req(size_from="neighbours"))
     assert len(searched) == 1
-    assert not np.allclose(near["radius"], by_default["radius"])
+    assert np.allclose(near["radius"], searched[0], rtol=1e-6)
     # The type that has no smoothing lengths keeps the neighbours.
     router._prepare(dm, _req())
     assert len(searched) == 2
@@ -172,10 +184,13 @@ def test_the_interactive_splat_widths_are_the_ray_traced_ones(gadget):
     drawn = router._prepare(gas, _req(mode="light"))["radius"]
     assert count == len(drawn)
     assert np.allclose(lengths[np.isfinite(lengths)], drawn, rtol=1e-6)
+    # Sized from the neighbours, the splats are the ray-traced view's neighbour widths
+    # (a Gaussian already: no kernel matching), whatever the smoothing lengths say.
     near, _ = router.splat_lengths(
         point_table_spec(gas), router.ParticleLengthsRequest(dataset_id="g",
                                                              size_mode="neighbours"))
-    assert not np.allclose(near[np.isfinite(near)], drawn)
+    ray_near = router._prepare(gas, _req(mode="light", size_from="neighbours"))["radius"]
+    assert np.allclose(near[np.isfinite(near)], ray_near, rtol=1e-6)
 
 
 def test_the_kernel_choice_prepares_a_light_render_again(gadget):
@@ -249,20 +264,125 @@ def test_a_short_search_is_not_written_and_a_bad_file_is_a_miss(gadget, slow_sea
     assert np.load(_kept()[0]).dtype == np.float32
 
 
-def test_the_disk_cache_is_bounded_and_can_be_turned_off(gadget, slow_searches, monkeypatch):
+def _set_age(path: Path, seconds_ago: float) -> None:
+    stamp = time.time() - seconds_ago
+    os.utime(path, (stamp, stamp))
+
+
+def test_the_disk_cache_evicts_the_least_recently_used_file(gadget, slow_searches, monkeypatch):
+    """Room for two files: when a third is written the one used longest ago goes,
+    and a file read in between counts as used (not as the oldest written)."""
     _, dm, _ = gadget
-    n = len(router._prepare(dm, _req(neighbours=8))["radius"])
-    one = n * 4
-    # Room for two files: the least recently used is evicted.
-    monkeypatch.setenv("VISIVO_NEIGHBOUR_CACHE_GB", str(2.5 * one / 2 ** 30))
-    for k in (9, 10, 11):
-        router._prepare(dm, _req(neighbours=k))
-        router._NEIGHBOUR_SIZES.clear()
-    assert 1 <= len(_kept()) <= 2
+    one = len(router._prepare(dm, _req(neighbours=8))["radius"]) * 4
+    for stale in _kept():
+        stale.unlink()
+    router._NEIGHBOUR_SIZES.clear()
+    monkeypatch.setenv("VISIVO_NEIGHBOUR_CACHE_GB", str(2.5 * (one + 256) / 2 ** 30))
+    router._prepare(dm, _req(neighbours=9))
+    (first,) = _kept()
+    _set_age(first, 200)
+    router._prepare(dm, _req(neighbours=10))
+    (second,) = set(_kept()) - {first}
+    _set_age(second, 100)
+    router._NEIGHBOUR_SIZES.clear()
+    router._prepare(dm, _req(neighbours=9))          # read back: the first is used again
+    assert first.stat().st_mtime > second.stat().st_mtime
+    router._NEIGHBOUR_SIZES.clear()
+    router._prepare(dm, _req(neighbours=11))         # a third: the second goes
+    kept = set(_kept())
+    assert first in kept and second not in kept and len(kept) == 2
+
+
+def test_the_disk_cache_can_be_turned_off(gadget, slow_searches, monkeypatch):
+    _, dm, _ = gadget
     monkeypatch.setenv("VISIVO_NEIGHBOUR_CACHE_GB", "0")
     before = _kept()
     router._prepare(dm, _req(neighbours=12))
     assert _kept() == before
+
+
+def test_a_dead_writers_temporary_file_is_swept_and_a_live_ones_counts(gadget, slow_searches,
+                                                                       monkeypatch):
+    """A ``.tmp`` older than the stale age is a writer that died: removed. A fresh
+    one is a writer in progress: it occupies the space it will fill, so it counts
+    in the limit (and is never evicted from under its writer)."""
+    _, dm, _ = gadget
+    one = len(router._prepare(dm, _req(neighbours=8))["radius"]) * 4
+    folder = _kept()[0].parent
+    for stale in _kept():
+        stale.unlink()
+    router._NEIGHBOUR_SIZES.clear()
+    dead, live = folder / ".dead.1.2.tmp", folder / ".live.3.4.tmp"
+    dead.write_bytes(b"x" * 100)
+    _set_age(dead, router.NEIGHBOUR_TMP_STALE_SECONDS + 60)
+    live.write_bytes(b"x" * (one + 128))
+    # Room for the file in progress and one more, not for two more.
+    monkeypatch.setenv("VISIVO_NEIGHBOUR_CACHE_GB", str(2.5 * (one + 128) / 2 ** 30))
+    router._prepare(dm, _req(neighbours=9))
+    assert not dead.exists() and live.exists()
+    (first,) = _kept()
+    _set_age(first, 100)
+    router._NEIGHBOUR_SIZES.clear()
+    router._prepare(dm, _req(neighbours=10))         # tmp + two files: over the limit
+    assert live.exists() and first not in _kept() and len(_kept()) == 1
+
+
+def test_concurrent_requests_for_the_same_sizes_search_once(gadget, monkeypatch):
+    """A preview and a still, or two views, of the same rows: the second waits for
+    the first's search and reads its sizes (single flight), not a second search."""
+    import threading
+    _, dm, _ = gadget
+    started, release = threading.Event(), threading.Event()
+    calls = []
+    real = raytrace.smoothing_lengths
+
+    def slow(*a, **k):
+        calls.append(1)
+        started.set()
+        release.wait(5.0)
+        return real(*a, **k)
+    monkeypatch.setattr(raytrace, "smoothing_lengths", slow)
+    monkeypatch.setattr(router, "NEIGHBOUR_DISK_MIN_SECONDS", 1.0e9)   # memory only
+    router._NEIGHBOUR_SIZES.clear()
+    results, errors = [], []
+
+    def work():
+        try:
+            results.append(router._prepare(dm, _req(neighbours=24))["radius"])
+        except Exception as exc:   # noqa: BLE001 - reported below
+            errors.append(exc)
+    threads = [threading.Thread(target=work) for _ in range(3)]
+    threads[0].start()
+    assert started.wait(5.0)
+    for t in threads[1:]:
+        t.start()
+    time.sleep(0.3)                    # the others have reached the wait
+    release.set()
+    for t in threads:
+        t.join(10.0)
+    assert not errors
+    assert len(calls) == 1 and len(results) == 3
+    assert all(np.array_equal(results[0], r) for r in results)
+    assert not router._NEIGHBOUR_FLIGHT        # nothing left in flight
+
+
+def test_the_splat_widths_and_the_point_session_cache_their_sizes_too(gadget, slow_searches):
+    """They hold a table spec, not a dataset entry: the identity comes from the
+    files the spec names, so their neighbour sizes are kept as the views' are."""
+    _, dm, _ = gadget
+    from app.routers.render import point_table_spec
+    spec = point_table_spec(dm)
+    request = router.ParticleLengthsRequest(dataset_id="", size_mode="neighbours")
+    first, _ = router.splat_lengths(spec, request)
+    assert len(slow_searches) == 1 and len(_kept()) == 1
+    router._NEIGHBOUR_SIZES.clear()
+    again, _ = router.splat_lengths(spec, request)
+    assert len(slow_searches) == 1                          # read from the workspace
+    assert np.array_equal(first, again, equal_nan=True)
+    # And the render of the same rows, by dataset entry, shares that very entry.
+    router._NEIGHBOUR_SIZES.clear()
+    router._prepare(dm, _req(size_from="neighbours"))
+    assert len(slow_searches) == 1
 
 
 def test_a_gaussian_asked_for_keeps_the_column_as_its_own_width(gadget):
@@ -286,3 +406,97 @@ def test_the_splat_widths_route_keeps_a_kernel_apart(gadget):
         return np.frombuffer(reply.body, dtype="<f4")
     m4, c6 = widths("m4"), widths("wendland_c6")
     assert np.allclose(c6 / m4, gaussian_width("wendland_c6") / gaussian_width("m4"), rtol=1e-5)
+
+
+# ── Which columns are sized by default ───────────────────────────────────────
+
+def test_only_a_component_that_declares_its_smoothing_lengths_gets_them_by_default():
+    """A gas HSML (a known convention: the kernel's support) is the default; a
+    column of another format or of a table that is no snapshot is available by name
+    but not assumed (support radius or h: a factor of the kernel's support)."""
+    from types import SimpleNamespace
+    gadget_gas = SimpleNamespace(smoothing_column="hsml")
+    other = SimpleNamespace()                                   # hdf5 / yt / tipsy: none declared
+    cells = SimpleNamespace(smoothing_column="hsml", size_column="dx")
+    for component, columns, expected in (
+            (gadget_gas, ["x", "hsml", "hsml_stars"], "hsml"),
+            (other, ["x", "smoothing_length"], None),
+            (other, ["x", "hsml"], None),
+            (cells, ["x", "hsml", "dx"], None),             # a cell size wins
+            (None, ["x", "hsml"], None),                    # a catalogue or a VBT
+            (gadget_gas, ["x", "y"], None)):                 # declared but not a column
+        assert router.with_default_size(_req(), columns, component).radius_field == expected
+    named = router.with_default_size(_req(radius_field="hsml_stars"), ["hsml", "hsml_stars"],
+                                     gadget_gas)
+    assert named.radius_field == "hsml_stars"
+    assert router.with_default_size(_req(size_from="neighbours"), ["hsml"],
+                                    gadget_gas).radius_field is None
+
+
+def test_the_gadget_gas_declares_its_smoothing_lengths_and_the_dm_none(gadget):
+    gas, dm, _ = gadget
+    from app.point_table import resolve_component
+    assert resolve_component(gas["path"]).smoothing_column == "hsml"
+    assert resolve_component(gas["path"]).describe()["smoothing_column"] == "hsml"
+    assert resolve_component(dm["path"]).smoothing_column is None
+    assert "smoothing_column" not in resolve_component(dm["path"]).describe()
+
+
+# ── The kernel the run states ────────────────────────────────────────────────
+
+@pytest.mark.parametrize("options,expected", [
+    ([("Config/WENDLAND_C6", "1")], ("wendland_c6", "Config/WENDLAND_C6")),
+    ([("WendlandC4", "1")], ("wendland_c4", "WendlandC4")),
+    ([("Config/WENDLAND_C6_KERNEL", "")], ("wendland_c6", "Config/WENDLAND_C6_KERNEL")),
+    ([("Parameters/Kernel", "Wendland C6")], ("wendland_c6", "Parameters/Kernel")),
+    ([("WENDLAND_C6", "0")], None),                              # a switched-off flag
+    ([("WENDLAND_C4", "1"), ("WENDLAND_C6", "1")], None),        # two kernels: no statement
+    ([("TIMESTEP", "1"), ("DesNumNgb", "64")], None),            # nothing about a kernel
+    ([], None)])
+def test_a_run_states_its_kernel_by_a_flag_or_a_value(options, expected):
+    assert gs.sph_kernel_stated(options) == expected
+
+
+def test_an_hdf5_snapshots_config_and_parameters_state_the_kernel(tmp_path):
+    h5py = pytest.importorskip("h5py")
+    path = tmp_path / "snap.hdf5"
+    with h5py.File(path, "w") as f:
+        f.create_group("Config").attrs["WENDLAND_C6"] = 1
+        f.create_group("Parameters").attrs["DesNumNgb"] = 295
+    units = gs._hdf5_units(str(path))
+    assert units["sph_kernel"] == "wendland_c6"
+    assert units["sph_kernel_source"] == "Config/WENDLAND_C6"
+    plain = tmp_path / "plain.hdf5"
+    with h5py.File(plain, "w") as f:
+        f.create_group("Config").attrs["PERIODIC"] = 1
+    assert "sph_kernel" not in gs._hdf5_units(str(plain))
+
+
+def test_auto_takes_the_kernel_the_runs_parameter_file_states(tmp_path, monkeypatch):
+    gas, _, _ = _snapshot(tmp_path, monkeypatch, parameters="WendlandC6 1\nDesNumNgb 295\n")
+    projected = router._prepare(gas, _req(mode="projected"))
+    assert projected["kernel"] == "wendland_c6"
+    assert projected["map_units"]["kernel"] == "wendland_c6"
+    assert projected["map_units"]["kernel_source"].startswith("stated by the run (WendlandC6")
+    # The 3-D light draws the Gaussian of that kernel's width, not the cubic spline's.
+    drawn = router._prepare(gas, _req(mode="light"))["radius"]
+    assert np.allclose(drawn, projected["radius"] * np.float32(gaussian_width("wendland_c6")),
+                       rtol=1e-6)
+    # What the request names wins over what the run states.
+    chosen = router._prepare(gas, _req(mode="projected", kernel="m4"))
+    assert chosen["kernel"] == "m4" and chosen["map_units"]["kernel_source"] == "chosen"
+    # The splats of the same choice draw the same widths.
+    from app.routers.render import point_table_spec
+    lengths, _ = router.splat_lengths(point_table_spec(gas), router.ParticleLengthsRequest(
+        dataset_id="g", size_mode="smoothing_length"))
+    assert np.allclose(lengths[np.isfinite(lengths)], drawn, rtol=1e-6)
+
+
+def test_auto_assumes_the_cubic_spline_and_says_so_when_the_run_states_nothing(gadget):
+    gas, _, _ = gadget
+    projected = router._prepare(gas, _req(mode="projected"))
+    assert projected["kernel"] == "m4"
+    assert projected["map_units"]["kernel_source"] == "assumed cubic spline (the run does not state it)"
+    # A table sized by neighbours (a Gaussian) has no kernel to state.
+    near = router._prepare(gas, _req(mode="projected", size_from="neighbours"))
+    assert near["map_units"]["kernel_source"] == ""

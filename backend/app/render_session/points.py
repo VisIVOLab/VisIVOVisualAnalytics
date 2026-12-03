@@ -25,6 +25,7 @@ Commands (besides the camera / viewport ones the cube session takes):
    its scale
 ``{"type": "set_point_style", "mode": "points" | "gaussian",
    "size": int 1..12, "intensity": int 1..100,
+   "kernel": "auto" | "m4" | "wendland_c4" | "wendland_c6" | "gauss",
    "stereo_renderer": "splat" | "raytrace",
    "splat_rule": "v1" | "v2-8bit" | "v2-f16" | "v2-f32"}``
                                          — ``stereo_renderer``: how a headset's
@@ -131,6 +132,10 @@ class PointViewState:
     size_mode: str = "uniform"
     neighbours: int = 32
     period: float | None = None
+    # The SPH kernel whose Gaussian the splats of smoothing lengths have the
+    # width of (``auto``: the run's, else the cubic spline), as the ray-traced
+    # view's panel chose it.
+    kernel: str = "auto"
     background: str = "Dark"
     show_outline: bool = True
     show_axes: bool = True
@@ -824,13 +829,15 @@ class PointRenderSession(PointStereoMixin):
             return None
         sky = ({"frame": v.sky_frame, "distance_mode": v.distance_mode,
                 "cosmology": v.cosmology} if self._sky is not None else None)
-        key = json.dumps([v.x, v.y, v.z, sky, v.filters, v.size_mode, v.neighbours, v.period],
+        key = json.dumps([v.x, v.y, v.z, sky, v.filters, v.size_mode, v.neighbours, v.period,
+                          v.kernel],
                          sort_keys=True, default=str)
         if self._lengths is None or self._lengths[0] != key:
             from ..routers.particle_render import ParticleLengthsRequest, splat_lengths
             req = ParticleLengthsRequest(dataset_id="", x=v.x, y=v.y, z=v.z, sky=sky,
                                          filters=v.filters, neighbours=v.neighbours,
-                                         period=v.period, size_mode=v.size_mode)
+                                         period=v.period, size_mode=v.size_mode,
+                                         kernel=v.kernel)
             try:
                 dense, count = splat_lengths(self.dataset_path, req)
             except ValueError as exc:
@@ -1020,6 +1027,9 @@ class PointRenderSession(PointStereoMixin):
             size_mode = str(command.get("size_mode", self.view.size_mode))
             if size_mode not in ("uniform", "smoothing_length", "neighbours"):
                 raise ValueError("size_mode must be uniform, smoothing_length or neighbours.")
+            kernel = str(command.get("kernel", self.view.kernel))
+            if kernel not in ("auto", "m4", "wendland_c4", "wendland_c6", "gauss"):
+                raise ValueError("kernel must be auto, m4, wendland_c4, wendland_c6 or gauss.")
             mode = str(command.get("mode", self.view.mode))
             self.view.mode = mode if mode in ("points", "gaussian") else "points"
             # Points: pixels, physical (a Retina client sends twice its own);
@@ -1030,6 +1040,7 @@ class PointRenderSession(PointStereoMixin):
             self.view.intensity = max(1, min(100, int(command.get("intensity",
                                                                   self.view.intensity))))
             self.view.size_mode = size_mode
+            self.view.kernel = kernel
             self.view.neighbours = max(1, min(512, int(command.get("neighbours",
                                                                     self.view.neighbours))))
             if "period" in command:

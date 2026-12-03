@@ -26,7 +26,11 @@ class RaytraceSettingsPanel : public QWidget
     Q_OBJECT
 
 public:
-    explicit RaytraceSettingsPanel(const QStringList &numericColumns, QWidget *parent = nullptr);
+    /// @p defaultSize: the column the backend declares as the table's smoothing lengths (a Gadget
+    /// gas's HSML), which the Size starts on; empty: the neighbours (#728).
+    explicit RaytraceSettingsPanel(const QStringList &numericColumns,
+                                   const QString &defaultSize = QString(),
+                                   QWidget *parent = nullptr);
 
     bool projected() const;
     double absorption() const;

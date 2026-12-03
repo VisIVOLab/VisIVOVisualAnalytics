@@ -7,7 +7,6 @@
 // window (the pane layout rules themselves are in PaneLayoutModel.h).
 
 #include "PaneLayoutModel.h"
-#include "ParticleSplatDefaults.h"
 #include "app/ParticleSmooth.h"
 #include "SubfindTargetFraming.h"
 
@@ -306,13 +305,18 @@ inline visivo::framing::Camera objectMapCamera(visivo::framing::Camera view,
     return out;
 }
 
-/// The index, among @p columns, of the column a ray-traced view starts sized by: the table's
-/// smoothing lengths (Gadget's HSML) when it has them, -1 (the neighbours) otherwise (#728). The
-/// backend's search over the whole table is what makes a first frame take minutes.
-inline int defaultSizeColumn(const QStringList &columns)
+/// The index, among @p columns, of the column a ray-traced view starts sized by: the one the
+/// backend declares as the component's smoothing lengths (@p declared, the component's
+/// ``smoothing_column``: a Gadget gas's HSML), -1 (the neighbours) when it declares none, as for
+/// a catalogue, a VBT or another format's column that merely has such a name (#728). The same
+/// rule as the backend's, which sizes a request that names no size by that column. The
+/// neighbour search over the whole table is what makes a first frame take minutes.
+inline int defaultSizeColumn(const QStringList &columns, const QString &declared)
 {
+    if (declared.isEmpty())
+        return -1;
     for (int i = 0; i < columns.size(); ++i)
-        if (ParticleSplatDefaults::isSmoothingLengthColumn(columns.at(i).toStdString()))
+        if (columns.at(i) == declared)
             return i;
     return -1;
 }
@@ -329,21 +333,22 @@ inline QJsonObject sizeFields(const QString &column)
 
 /// The kernel of a request sized by smoothing lengths (#709, #728): the SPH kernel chosen in
 /// the panel, which a projected map integrates and a 3-D render's Gaussian has the projected
-/// width of; nothing otherwise, so a table the backend draws with the Gaussian keeps doing so
-/// (``auto``). Merged into the request by the panel's
-/// fields(), which every render, map, movie and Object-maps request is built from.
+/// width of, or ``auto`` (the kernel the run states, else the cubic spline assumed); nothing
+/// otherwise, so a table the backend draws with the Gaussian keeps doing so. Merged into the
+/// request by the panel's fields(), which every render, map, movie and Object-maps request is
+/// built from.
 inline QJsonObject kernelFields(bool sphMap, const QString &kernel)
 {
     if (!sphMap)
         return {};
-    return { { QStringLiteral("kernel"), visivo::smooth::sphKernelOrDefault(kernel) } };
+    return { { QStringLiteral("kernel"), visivo::smooth::sphKernelOrAuto(kernel) } };
 }
 
 /// The kernel a panel's saved settings (RaytraceSettingsPanel::settings()) hold: one of
-/// kSphKernels, the default for settings saved before the choice existed.
+/// kSphKernels, or ``auto`` (also for settings saved before the choice existed).
 inline QString kernelOfSettings(const QJsonObject &settings)
 {
-    return visivo::smooth::sphKernelOrDefault(settings.value(QStringLiteral("kernel")).toString());
+    return visivo::smooth::sphKernelOrAuto(settings.value(QStringLiteral("kernel")).toString());
 }
 
 /// The request of the object's maps: a pane's render request @p base (the rows, filters,

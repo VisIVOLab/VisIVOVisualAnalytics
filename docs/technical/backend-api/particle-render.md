@@ -32,18 +32,21 @@ A **render request** is shared by all the routes:
 ### Smoothing lengths
 
 A request that names no `radius_field` and does not ask `size_from: "neighbours"`
-is sized by the smoothing-length column of its snapshot component when it has
-one (`hsml`, `hsml_stars`, `SmoothingLength`, `smoothing_length`; Gadget gas, its
-HDF5 form and the stars' `hsml_stars`; issue #728). The neighbour search over the
-whole table is then not run: on a 224 M-particle gas it took most of a first
-frame of 3 to 4.5 minutes. A component that declares its own cell size (RAMSES and
-AMR cells) keeps it, and a table that is not a snapshot component (a catalogue,
-a VBT) keeps the neighbours, even with a column called `hsml`; name it with
-`radius_field` to use it. Tipsy's `hsmooth` is not among those names (its
-kernel convention was not checked against Gadget's), so a Tipsy table is sized
-by the neighbours unless `radius_field` names it. The particles are prepared and
-cached by the request that results, so the default and `radius_field: "hsml"`
-share them.
+is sized by the smoothing lengths its snapshot component declares
+(`smoothing_column`, issue #728): the gas `hsml` of a Gadget snapshot (binary
+or HDF5), whose convention is known, the support radius of the kernel. The
+neighbour search over the whole table is then not run; on a snapshot of hundreds
+of millions of particles it takes minutes and was most of a first frame.
+The component's description (`/v1/datasets` `component.smoothing_column`) says
+which column it is, and the desktop's Size starts on it. Everything else keeps
+the neighbours: a component that declares its own cell size (RAMSES and AMR
+cells) keeps it; a table that is not a Gadget gas (a catalogue, a VBT, the
+stars' `hsml_stars`, the `smoothing_length` of a generic HDF5 or yt table,
+Tipsy's `hsmooth`) is sized by the neighbours even with such a column, because
+its convention (support radius or h, a factor of the kernel's support) is not
+verified. Name the column with `radius_field` to use it, as the `/lengths`
+route's `smoothing_length` mode does. The particles are prepared and cached by
+the request that results, so the default and `radius_field: "hsml"` share them.
 
 With `size_from: "neighbours"` (or a table without smoothing lengths), h is half
 the distance to the `neighbours`-th nearest
@@ -69,13 +72,20 @@ population.
 The sizes of a neighbour search are kept per table (the files' path, size and
 times), rows (filters), axes, sky frame, `period` and `neighbours`, not per
 mode, kernel, light or colour: two entries in memory, so a switch from the light
-to the map, or a camera move, does not search again (issue #642). A search that
-took 2 s or more is also written to the backend workspace, hidden under
-`.neighbour_sizes/` (`VISIVO_EXPORTS_DIR`; never beside the data, whose root is
-read-only on a cluster), as float32, one file per key, so a backend that
-restarted or another worker process reads them instead. The folder is bounded
-by `VISIVO_NEIGHBOUR_CACHE_GB` (default 8, 0 turns the disk cache off); the least
-recently used files go first. A rewritten snapshot has another key and misses.
+to the map, or a camera move, does not search again (issue #642). Requests for
+the same key at the same time share one search (the others wait for it and read
+its sizes). The interactive splats' widths and the point session, which hold a
+table and no dataset entry, are keyed by the files that table reads, so they
+share the entries of the views. A search that took 2 s or more is also written to
+the backend workspace, hidden under `.neighbour_sizes/` (`VISIVO_EXPORTS_DIR`;
+never beside the data, whose root is read-only on a cluster), as float32, one
+file per key, so a backend that restarted or another worker process reads them
+instead. The folder is bounded by `VISIVO_NEIGHBOUR_CACHE_GB` (default 2: with
+no workspace set it is a folder of the home directory, which may be under a
+quota; 0 turns the disk cache off, and a site with room raises it: 4 bytes a
+particle). The least recently used files go first; a file being written counts
+in the total, and one left by a writer that died (older than an hour) is swept.
+A rewritten snapshot has another key and misses.
 
 ### Light
 
@@ -191,17 +201,33 @@ Issue #477. `kernel` picks how a projected map draws each particle:
   Wendland C6 of Dehnen & Aly (2012) with support H, as SPH-to-grid codes that
   draw Gadget maps use it. Choose it to compare maps of the same region one to one.
 - `gauss`: the 3-D render's Gaussian of width h (σ = h/√2), as before.
-- `auto` (the default): `m4` when `radius_field` is an SPH smoothing length
+- `auto` (the default): when `radius_field` is an SPH smoothing length
   (`hsml`, `hsml_stars`, `SmoothingLength`, `smoothing_length`, in any case),
-  otherwise `gauss`. Tables without one look as they did.
+  the kernel the run states, else `m4`, assumed; otherwise `gauss`. Tables
+  without one look as they did.
+
+A snapshot's header carries no kernel, so **set `kernel` to the run's**: a run
+that used Wendland C6 and is drawn as the cubic spline has its Gaussians about
+1.3 times too wide. `auto` uses the kernel the run itself names, when it does:
+a Wendland compile option or parameter in an HDF5 file's `Config` or
+`Parameters` attributes (`WENDLAND_C6`, `WENDLAND_C4`, or a value that names
+one; Gadget-4 and OpenGadget3 write them), or in the run's parameter file
+beside the snapshot (the same file the units are read from). Nothing else is
+guessed; two different kernels stated at once state none. The kernel used and
+where it comes from are reported for a projected map: `map_units.kernel` and
+`kernel_source` (`stated by the run (<option>)`, `chosen` or `assumed cubic
+spline (the run does not state it)`), and the FITS cards `KERNEL` and `KERNSRC`.
+The component's description carries the stated kernel in
+`units.sph_kernel` / `units.sph_kernel_source`.
 
 In a 3-D render (`mode: "light"`) a particle sized by a smoothing-length column
 is drawn as the Gaussian exp(-d²/h²) whose projected second moment is the
 kernel's: h = `gaussian_width(kernel)` × H, 0.387 H for M4, 0.320 H for C4 and
-0.289 H for C6, with the `kernel` of the request (`auto`: M4), not h = H, the
-kernel's support (issue #728). The interactive splats' widths
-(`/v1/particle_render/lengths`) and the GPU preview's rows are these, so the
-views draw the same widths. A projected map integrates the kernel itself, and a
+0.289 H for C6, with the `kernel` of the request (`auto`: the run's, else M4),
+not h = H, the kernel's support (issue #728). The interactive splats' widths
+(`/v1/particle_render/lengths`, whose request takes `kernel` too, and the point
+session's `set_point_style` `kernel`) and the GPU preview's rows are these, so
+the views draw the same widths. A projected map integrates the kernel itself, and a
 width estimated from the neighbours or a cell side is already a Gaussian's.
 
 The SPH kernels are integrated along the line of sight, as SPLASH and Smac
@@ -244,7 +270,7 @@ none was given), `X-Visivo-Render-Ms`.
 The Gaussian width of every row of a table, as the ray-traced view sizes its
 particles (issue #603), for the 3-D catalogue window's interactive splats.
 The body is a render request (`dataset_id`, `x`, `y`, `z`, `sky`, `filters`,
-`neighbours`, `period`) with `size_mode`: `"smoothing_length"` (the table's
+`neighbours`, `period`, `kernel`) with `size_mode`: `"smoothing_length"` (the table's
 HSML column, `HSML`, `hsml_stars`, `SmoothingLength` or `smoothing_length`, in
 any case; 422 without one) or `"neighbours"` (half the distance to the
 `neighbours`-th nearest particle, wrapped round a periodic box). The reply is

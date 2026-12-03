@@ -5,7 +5,9 @@
 #include "ParticleLightReport.h"
 #include "ParticleSplatDefaults.h"
 #include "ParticleSplatVtk.h"
+#include "RaytraceSettingsPanel.h"
 #include "app/BackendHeaders.h"
+#include "app/ParticleSmooth.h"
 #include "vtkWindowCatalogue3D.h"
 #include "theme/DockWidgets.h"
 
@@ -43,6 +45,12 @@
 using namespace Qt::Literals::StringLiterals;
 namespace PSD = ParticleSplatDefaults;
 
+QString vtkWindowCatalogue3D::splatKernel() const
+{
+    return this->m_rtPanel ? this->m_rtPanel->kernel()
+                           : QString::fromLatin1(visivo::smooth::kAutoSphKernel);
+}
+
 QJsonObject vtkWindowCatalogue3D::splatLengthsRequest() const
 {
     // Open on the backend, in the same terms the ray-traced view asks in
@@ -53,6 +61,9 @@ QJsonObject vtkWindowCatalogue3D::splatLengthsRequest() const
     request.remove(u"colour"_s);
     request.insert(u"dataset_id"_s, this->remoteDatasetId);
     request.insert(u"size_mode"_s, QString::fromLatin1(PSD::splatWidthKey(this->m_splatWidth)));
+    // The kernel of the panel's smoothing lengths, so the splats and the ray-traced view draw
+    // the same widths (the neighbours' are Gaussians already: the backend ignores it there).
+    request.insert(u"kernel"_s, this->splatKernel());
     request.insert(u"neighbours"_s, this->m_splatNeighbours ? this->m_splatNeighbours->value()
                                                            : PSD::kDefaultNeighbours);
     visivo::insertPeriod(request, visivo::periodicBoxKnown(this->m_snapshotMetadata),

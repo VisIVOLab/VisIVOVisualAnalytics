@@ -181,10 +181,23 @@ def test_the_point_session_draws_each_splat_at_its_own_width(tmp_path):
         sizes = vtk_to_numpy(s._polydata.GetPointData().GetArray("SplatSize")).copy()
         hsml = np.asarray(s._columns["HSML"][s._rows], dtype=np.float32)
         # Size step 3 is the ray-traced widths x 1 (all rows drawn: no widening): of a
-        # Gaussian, the width that matches the kernel of the support HSML (#728).
-        from app.particle_raytrace import gaussian_width
-        assert np.allclose(sizes * s._local_to_table[0, 0], hsml * gaussian_width("m4"),
-                           rtol=1e-5)
+        # Gaussian, the width that matches the kernel of the support HSML (#728). The
+        # constants are the kernels' second moments worked out by hand, not read back
+        # from the code: sqrt(0.15) H for the cubic spline, sqrt(1/12) H for Wendland C6.
+        m4_width, c6_width = 0.38730, 0.28868
+        assert np.allclose(sizes * s._local_to_table[0, 0], hsml * m4_width, rtol=2e-4)
+        # The kernel the panel chose is the splats' too: the same widths as its ray-traced view.
+        run(s.apply_command({"type": "set_point_style", "mode": "gaussian", "size": 3,
+                             "intensity": 35, "size_mode": "smoothing_length",
+                             "kernel": "wendland_c6"}))
+        c6 = vtk_to_numpy(s._polydata.GetPointData().GetArray("SplatSize")).copy()
+        assert np.allclose(c6 * s._local_to_table[0, 0], hsml * c6_width, rtol=2e-4)
+        run(s.apply_command({"type": "set_point_style", "mode": "gaussian", "size": 3,
+                             "intensity": 35, "size_mode": "smoothing_length", "kernel": "bogus"}))
+        assert s.view.kernel == "wendland_c6"      # refused whole
+        run(s.apply_command({"type": "set_point_style", "mode": "gaussian", "size": 3,
+                             "intensity": 35, "size_mode": "smoothing_length"}))
+        assert s.view.kernel == "wendland_c6"      # kept when omitted
         assert f"pow(opacity, {float(WEIGHT_POWER):.1f})" in mapper.GetSplatShaderCode()
         run(s.apply_command({"type": "set_point_style", "mode": "gaussian", "size": 3,
                              "intensity": 35, "size_mode": "neighbours", "neighbours": 8}))
