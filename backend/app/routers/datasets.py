@@ -252,6 +252,26 @@ async def open_dataset(
                     valid=False, error="byte_order does not apply to an HDF5 dataset: the "
                                        "file states its own.")
             path, field, pluto = Path(h5), None, h5
+    if vbt is None and pluto is None:
+        # An array of a VTK file (issue #553: image data, a rectilinear or
+        # structured grid, PLUTO's .vtk), by a reference or by the file: read in
+        # place where it lies as one run of samples, else copied once (resampled
+        # on a uniform grid where the spacing is not).
+        from ..vtk_source import canonical_ref as vtk_ref, ref_base as vtk_base  # noqa: PLC0415
+        vtk_file = vtk_base(request.path)
+        try:
+            vtk = await asyncio.to_thread(
+                vtk_ref, str(_normalize_path(vtk_file)) + request.path[len(vtk_file):], "volume")
+        except ValueError as exc:
+            return OpenDatasetResponse(valid=False, error=str(exc))
+        except OSError:
+            return OpenDatasetResponse(valid=False, error="File not found.")
+        if vtk is not None:
+            if request.byte_order is not None:
+                return OpenDatasetResponse(
+                    valid=False, error="byte_order does not apply to a VTK file: it states "
+                                       "its own.")
+            path, field, pluto = Path(vtk), None, vtk
     orders: dict = {}
     if vbt is not None:
         path = Path(vbt)

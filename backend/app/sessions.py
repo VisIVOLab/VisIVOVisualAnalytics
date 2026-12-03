@@ -87,6 +87,21 @@ class SessionQuotaExceeded(RuntimeError):
     """Raised when a token already holds the maximum number of live sessions."""
 
 
+def _ref_file(path: str) -> str:
+    """The file a dataset path reads: a VTK array's or points' file, a component's
+    snapshot or table file; the path itself for any other."""
+    from .point_table import split_component  # noqa: PLC0415
+    from .vtk_source import ref_base  # noqa: PLC0415
+    base = ref_base(path)
+    return base if base != path else split_component(path)[0]
+
+
+def _is_vtk_volume(path: str) -> bool:
+    """Whether a dataset's path is an array of a VTK file (issue #553)."""
+    from .vtk_source import is_volume_ref  # noqa: PLC0415
+    return is_volume_ref(path)
+
+
 def release_particle_cache(entry: dict, others) -> None:
     """Drop the decompressed HDF5 pieces kept for a closed Gadget dataset
     (gadget_snapshot.PIECE_CACHE) when none of ``others`` reads the same
@@ -96,6 +111,26 @@ def release_particle_cache(entry: dict, others) -> None:
         # A table of a generic HDF5 file (issue #552): the columns it kept whole.
         from .hdf5_source import release as release_table  # noqa: PLC0415
         release_table(path)
+        return
+    if path and (entry.get("format") in ("tipsy", "vtk", "xmltable", "hecuba")
+                 or _is_vtk_volume(path)):
+        # Issue #553: a Tipsy file's parsed ASCII arrays and maps, the arrays a
+        # VTK file (its points, or a volume's arrays) kept decoded, an XML table's
+        # maps, unless another dataset of the session reads the same file.
+        try:
+            from .point_table import component_module  # noqa: PLC0415
+            from .vtk_source import ref_base  # noqa: PLC0415
+            if _is_vtk_volume(path):
+                module = component_module("vtk")
+            else:
+                module = component_module(entry["format"])
+            base = ref_base(path) if module.__name__.endswith("vtk_source") \
+                else module.split_ref(path)[0]
+            if any(o is not entry and _ref_file(str(o.get("path") or "")) == base for o in others):
+                return
+            module.release(path)
+        except Exception:   # noqa: BLE001 - a cache, never a reason to fail a close
+            logger.debug("[sessions] particle cache release failed", exc_info=True)
         return
     if entry.get("format") != "gadget" or not path:
         return

@@ -13,8 +13,11 @@ For a walk-through, see
 Shows a catalogue as glyphs in 3-D. Open it with *Data ▸ Open 3D Catalogue
 (CSV)…* (⌘⇧O), with *File ▸ Open…* on a catalogue, or from the Command Palette
 (⌘K). It reads delimited text (comma, tab or semicolon; decimal commas are
-recognised), VOTable, FITS, speck and IPAC tables on the backend, and VisIVO
-Binary Tables of points ([VBT tables](vbt-viewer.md)).
+recognised), VOTable (`TABLEDATA`, `BINARY` and `BINARY2` alike), FITS, speck
+and IPAC tables on the backend, and VisIVO Binary Tables of points
+([VBT tables](vbt-viewer.md)). The VisIVO Importer's XML index of binary
+fields is a VOTable too, and opens as points
+([importer XML tables](importer-xml-tables.md)).
 
 A sky catalogue (RA, Dec) is placed in 3-D from a distance or a redshift; a
 table of X, Y, Z columns is drawn in its own units (*AXIS MAPPING* picks the

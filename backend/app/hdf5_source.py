@@ -521,6 +521,10 @@ def _make_copy_room(needed: int, keep: Path) -> None:
         total -= size
 
 
+#: The volume sources that keep copies (app/vtk_source.py) make room the same way.
+make_copy_room = _make_copy_room
+
+
 #: Bytes read from a dataset at once while it is copied.
 COPY_BLOCK_BYTES = 64 << 20
 _COPY_LOCKS: dict[str, threading.Lock] = {}

@@ -69,6 +69,26 @@ void TestDatasetName::aParticleTypeIsShownAsSnapshotAndType()
     QCOMPARE(visivo::datasetFilePath(dm), output);
     QCOMPARE(visivo::datasetDisplayName(dm), QStringLiteral("output_00185 · family dm"));
 
+    // A family of a Tipsy file, an array and the points of a VTK file, a species of
+    // an importer XML table (#553).
+    const QString tipsy = QStringLiteral("/runs/cosmo.000128::tipsy-family=dark");
+    QVERIFY(visivo::isFieldReference(tipsy));
+    QCOMPARE(visivo::datasetFilePath(tipsy), QStringLiteral("/runs/cosmo.000128"));
+    QCOMPARE(visivo::datasetDisplayName(tipsy), QStringLiteral("cosmo.000128 · family dark"));
+    const QString hecuba = QStringLiteral("/runs/stream.hecuba::hecuba-family=star");
+    QVERIFY(visivo::isFieldReference(hecuba));
+    QCOMPARE(visivo::datasetFilePath(hecuba), QStringLiteral("/runs/stream.hecuba"));
+    QCOMPARE(visivo::datasetDisplayName(hecuba), QStringLiteral("stream.hecuba · family star"));
+    const QString vtkCube = QStringLiteral("/runs/out/data.0061.vtk::vtk=rho");
+    QCOMPARE(visivo::datasetFilePath(vtkCube), QStringLiteral("/runs/out/data.0061.vtk"));
+    QCOMPARE(visivo::datasetDisplayName(vtkCube), QStringLiteral("data.0061.vtk · rho"));
+    const QString vtkPoints = QStringLiteral("/runs/p.vtp::vtk-points=points");
+    QCOMPARE(visivo::datasetFilePath(vtkPoints), QStringLiteral("/runs/p.vtp"));
+    QCOMPARE(visivo::datasetDisplayName(vtkPoints), QStringLiteral("p.vtp · points"));
+    const QString species = QStringLiteral("/runs/run.xml::xml-species=gas");
+    QCOMPARE(visivo::datasetFilePath(species), QStringLiteral("/runs/run.xml"));
+    QCOMPARE(visivo::datasetDisplayName(species), QStringLiteral("run.xml · species gas"));
+
     // A dataset of a generic HDF5 file (#552): the file, then the dataset's
     // name (a hyperslab stays with it); a table is told from a volume.
     const QString cube = QStringLiteral("/data/run.h5::hdf5=/grid/rho[0:8,:,:]");

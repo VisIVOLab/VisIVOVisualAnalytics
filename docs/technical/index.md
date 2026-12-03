@@ -52,6 +52,7 @@ design/large-cube-loading
 design/brick-pyramid
 design/gadget-snapshots
 design/ramses-outputs
+design/importer-formats
 design/distributed-backend-design
 design/copilot-backend
 design/async-patterns

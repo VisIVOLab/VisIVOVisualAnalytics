@@ -11,6 +11,8 @@ from its first bytes, so the same preview works through a remote backend:
     count the catalogue readers would use (:mod:`app.text_table`);
   - a VisIVO Binary Table: its ``.head`` (for a ``.bin``, the one beside it);
   - HDF5: the group/dataset tree with shapes and types, no data read;
+  - a Tipsy/ChaNGa snapshot or a VTK file: its header and arrays as text,
+    parsed from the header only (their data is binary);
   - gzip/bzip2/xz/zip that is not FITS: the start of the decompressed stream
     when it is text, otherwise what the archive holds;
   - anything else: a hex/ASCII dump of the first 256 bytes.
@@ -360,6 +362,45 @@ def _vbt_preview(head: Path, max_bytes: int, max_lines: int) -> dict | None:
     return _result("vbt", fmt, shown, more or cut)
 
 
+# ── Tipsy and VTK ────────────────────────────────────────────────────────────
+
+def _simulation_preview(path: Path, max_bytes: int, max_lines: int) -> dict | None:
+    """What a Tipsy snapshot (issue #553) or a VTK file says about itself, from
+    its header; None for any other file or one whose header does not parse."""
+    from . import tipsy_snapshot, vtk_source  # noqa: PLC0415
+
+    lines, fmt = [], ""
+    header = tipsy_snapshot.detect(path)
+    if header is not None:
+        fmt = "Tipsy snapshot"
+        lines = [f"time: {header.time:g}", f"particles: {header.n}",
+                 *[f"  {slug}: {n}" for slug, n in header.counts.items() if n],
+                 f"byte order: {'big' if header.order == '>' else 'little'}",
+                 f"layout: {header.layout}, {header.size}-byte header",
+                 *[f"array: {p.name.rsplit('.', 1)[1]}" for p in tipsy_snapshot.aux_candidates(path)]]
+    elif vtk_source.looks_vtk(path):
+        try:
+            vf = vtk_source.open_file(path)
+        except (OSError, ValueError):
+            return None
+        fmt = f"VTK {vf.fmt} {vf.dataset} grid" if vf.is_volume else f"VTK {vf.fmt} {vf.dataset}"
+        if vf.title:
+            lines.append(f"title: {vf.title}")
+        if vf.is_volume:
+            lines.append("points: " + " x ".join(str(n) for n in vf.dims))
+            lines.append("cells: " + " x ".join(str(n) for n in vf.cells()))
+        else:
+            lines.append(f"points: {vf.npoints}")
+        lines += [f"{a.assoc} data: {a.name} ({a.ncomp} component(s), {a.ntuples} values)"
+                  for a in vf.arrays]
+        lines += [f"field: {name} = {values[0]:g}" for name, values in vf.fielddata.items()
+                  if values.size]
+    if not lines:
+        return None
+    shown, more = _bounded(lines, max_lines, max_bytes)
+    return _result("text", fmt, shown, more)
+
+
 # ── HDF5 ─────────────────────────────────────────────────────────────────────
 
 def _hdf5_preview(path: Path, max_bytes: int, max_lines: int) -> dict:
@@ -554,6 +595,10 @@ def _file_preview(path: Path, max_bytes: int, max_lines: int,
 
     with open(path, "rb") as handle:
         magic = handle.read(16)
+    if not magic.startswith((_HDF5_MAGIC, b"SIMPLE")):
+        summary = _simulation_preview(path, max_bytes, max_lines)
+        if summary is not None:
+            return summary
     if magic.startswith(_HDF5_MAGIC):
         return _hdf5_preview(path, max_bytes, max_lines)
     if suffix in _HDF5_SUFFIXES and magic and not magic.startswith(b"SIMPLE"):

@@ -192,7 +192,8 @@ def positions_within(columns, axes, rows: np.ndarray, lo, hi,
 
 #: Catalogue formats that are a simulation's particles read in place: always
 #: cartesian, drawn ray-traced by default, opened by a header or a reference.
-PARTICLE_FORMATS = ("vbt", "gadget", "ramses", "yt", "rawpoints", "hdf5")
+PARTICLE_FORMATS = ("vbt", "gadget", "ramses", "yt", "rawpoints", "hdf5", "tipsy", "vtk",
+                    "xmltable", "hecuba")
 
 #: The formats whose particles are components of a snapshot or an output,
 #: each a module with ``split_ref``, ``resolve``, ``components`` and
@@ -200,8 +201,11 @@ PARTICLE_FORMATS = ("vbt", "gadget", "ramses", "yt", "rawpoints", "hdf5")
 #: raw-points descriptor (``"rawpoints"``, issue #551) is a component
 #: reference too but is read by raw_descriptor, not through this dispatch. A
 #: table of a generic HDF5 file (``"hdf5"``, issue #552, app/hdf5_source.py)
-#: is a component like a Gadget type: named columns read where they lie.
-COMPONENT_FORMATS = ("gadget", "ramses", "yt", "hdf5")
+#: is a component like a Gadget type: named columns read where they lie. So are
+#: a family of a Tipsy/ChaNGa file (``"tipsy"``, app/tipsy_snapshot.py), the
+#: points of a VTK file (``"vtk"``, app/vtk_source.py) and a species of the
+#: importer's XML table (``"xmltable"``, app/xml_table.py), issue #553.
+COMPONENT_FORMATS = ("gadget", "ramses", "yt", "hdf5", "tipsy", "vtk", "xmltable", "hecuba")
 
 
 def is_particle_format(fmt: str | None) -> bool:
@@ -223,6 +227,18 @@ def component_format(path: str | Path) -> str | None:
         return "yt"
     if is_table_ref(path):
         return "hdf5"
+    from .tipsy_snapshot import REF_SEP as TIPSY_SEP, split_ref as split_tipsy   # noqa: PLC0415
+    if TIPSY_SEP in str(path) and split_tipsy(path)[1] is not None:
+        return "tipsy"
+    from .vtk_source import is_points_ref as is_vtk_points_ref   # noqa: PLC0415
+    if is_vtk_points_ref(path):
+        return "vtk"
+    from .hecuba_source import REF_SEP as HECUBA_SEP, split_ref as split_hecuba   # noqa: PLC0415
+    if HECUBA_SEP in str(path) and split_hecuba(path)[1] is not None:
+        return "hecuba"
+    from .xml_table import REF_SEP as XML_SEP, split_ref as split_xml   # noqa: PLC0415
+    if XML_SEP in str(path) and split_xml(path)[1] is not None:
+        return "xmltable"
     if split_ref(path)[1] is not None:
         return "gadget"
     return "rawpoints" if is_points_ref(path) else None
@@ -239,6 +255,18 @@ def component_module(fmt: str):
     if fmt == "hdf5":
         from . import hdf5_source   # noqa: PLC0415
         return hdf5_source
+    if fmt == "tipsy":
+        from . import tipsy_snapshot   # noqa: PLC0415
+        return tipsy_snapshot
+    if fmt == "vtk":
+        from . import vtk_source   # noqa: PLC0415
+        return vtk_source
+    if fmt == "xmltable":
+        from . import xml_table   # noqa: PLC0415
+        return xml_table
+    if fmt == "hecuba":
+        from . import hecuba_source   # noqa: PLC0415
+        return hecuba_source
     from . import gadget_snapshot   # noqa: PLC0415
     return gadget_snapshot
 
@@ -295,6 +323,12 @@ def particle_dataset_path(path: str | Path, allowed=None) -> tuple[str, str] | N
     not (a symbolic link out of them) raises PermissionError."""
     from . import gadget_snapshot as gs   # noqa: PLC0415
     from . import raw_descriptor   # noqa: PLC0415
+    # A Hecuba descriptor (issue #553) by its name, before any content probe: its
+    # one line is an alias, which a probe could take for its own magic word.
+    from . import hecuba_source   # noqa: PLC0415
+    found = hecuba_source.hecuba_dataset_path(path, allowed)
+    if found is not None:
+        return found
     # A file of a legacy-importer descriptor (issue #551): by its descriptor,
     # a bare FLY file or a reference.
     raw = raw_descriptor.points_dataset_path(path, allowed)
@@ -308,6 +342,12 @@ def particle_dataset_path(path: str | Path, allowed=None) -> tuple[str, str] | N
         table = hdf5_source.table_dataset_path(path, allowed)
         if table is not None:
             return table, "hdf5"
+    # A Tipsy/ChaNGa file, the points of a VTK file or an importer XML table
+    # (issue #553), by content, before the formats with a header record of
+    # their own are tried on a file they do not own.
+    found = _file_dataset_path(path, allowed)
+    if found is not None:
+        return found
     base, ptype = gs.split_ref(path)
     ramses = _ramses_dataset_path(path, allowed)
     if ramses is not None:
@@ -345,6 +385,24 @@ def particle_dataset_path(path: str | Path, allowed=None) -> tuple[str, str] | N
     if not 0 <= ptype < gs.NTYPES or not snapshot.counts()[ptype]:
         raise ValueError(f"{p.name} has no particles of type {ptype}.")
     return gs.gadget_ref(snapshot.path, ptype), "gadget"
+
+
+def _file_dataset_path(path: str | Path, allowed=None) -> tuple[str, str] | None:
+    """``particle_dataset_path`` for the formats read from one file by content
+    (issue #553): a Tipsy snapshot (header counts and size), an importer XML
+    table (its FIELD names) and the points of a VTK file (polydata, an
+    unstructured grid). None for any other path; each module looks at a few
+    bytes first, so an ordinary table costs next to nothing."""
+    from . import tipsy_snapshot as ts, vtk_source as vs   # noqa: PLC0415
+    from . import xml_table as xt   # noqa: PLC0415
+    found = ts.tipsy_dataset_path(path, allowed)
+    if found is not None:
+        return found
+    table = xt.table_dataset_path(path, allowed)
+    if table is not None:
+        return table, "xmltable"
+    table = vs.table_dataset_path(path, allowed)
+    return (table, "vtk") if table is not None else None
 
 
 def _ramses_dataset_path(path: str | Path, allowed=None) -> tuple[str, str] | None:
@@ -416,7 +474,7 @@ def particle_metadata(path: str | Path) -> dict:
     if component_format(path) not in COMPONENT_FORMATS:
         return {}
     component = resolve_component(path)
-    if component_format(path) == "hdf5":
+    if component_format(path) in ("hdf5", "vtk", "xmltable"):
         return {"snapshot": component.describe(), "component": {}}
     return {"snapshot": component.snapshot.describe(), "component": component.describe()}
 

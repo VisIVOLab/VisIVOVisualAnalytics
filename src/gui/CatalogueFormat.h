@@ -17,6 +17,16 @@ inline QString catalogueFormatForPath(const QString &path)
     // A table of a generic HDF5 file (#552), by its reference.
     if (path.contains(QStringLiteral("::hdf5-table=")))
         return QStringLiteral("hdf5");
+    // A family of a Tipsy file, the points of a VTK file and a species of an
+    // importer XML table (#553), by their references.
+    if (path.contains(QStringLiteral("::tipsy-family=")))
+        return QStringLiteral("tipsy");
+    if (path.contains(QStringLiteral("::hecuba-family=")))
+        return QStringLiteral("hecuba");
+    if (path.contains(QStringLiteral("::vtk-points=")))
+        return QStringLiteral("vtk");
+    if (path.contains(QStringLiteral("::xml-species=")))
+        return QStringLiteral("xmltable");
     // A family of a RAMSES output (#549), by its reference.
     if (path.contains(QStringLiteral("::ramses-family=")))
         return QStringLiteral("ramses");

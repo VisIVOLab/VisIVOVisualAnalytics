@@ -23,6 +23,7 @@ private slots:
     void initialTypePrefersTheRememberedOne();
     void gadgetSnapshotsMatchByTheirNames();
     void ramsesOutputsMatchByTheirNames();
+    void tipsyAndVtkFilesAreOffered();
     void aFitsTheBackendRecognisedByContentIsListedWithTheFitsGroups();
     void aCasaOrMiriadDirectoryIsListedAsOneImage();
 };

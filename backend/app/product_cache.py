@@ -93,16 +93,42 @@ def file_identity(path: str | os.PathLike) -> str:
                          f"{st.st_mtime_ns}.{st.st_ctime_ns}")
         return "|".join(parts + [f"ref={path}"])
 
-    from . import hdf5_source  # noqa: PLC0415
-    if hdf5_source.is_ref(path):
-        # A dataset or table of a generic HDF5 file (issue #552): the file, and
-        # the reference, which names the dataset and hyperslab read.
+    from . import hdf5_source, vtk_source  # noqa: PLC0415
+    for source in (hdf5_source, vtk_source):
+        if source.is_ref(path):
+            # A dataset or table of a generic HDF5 file (issue #552), an array or
+            # the points of a VTK file (issue #553): the file, and the reference,
+            # which names the dataset and hyperslab (or the array) read.
+            try:
+                st = os.stat(source.ref_base(path))
+            except OSError:
+                return ""
+            return (f"{st.st_dev}.{st.st_ino}.{st.st_size}.{st.st_mtime_ns}.{st.st_ctime_ns}"
+                    f"|ref={path}")
+
+    if component_format(path) in ("tipsy", "xmltable", "hecuba"):
+        # A Tipsy family (the arrays beside the snapshot are part of it), a
+        # species of an importer XML table (the index and every file it lists) or
+        # a family of a Hecuba store (its descriptor): issue #553.
+        from .point_table import component_module  # noqa: PLC0415
+        generation = ""
         try:
-            st = os.stat(hdf5_source.ref_base(path))
-        except OSError:
+            source = component_module(component_format(path))
+            if component_format(path) == "hecuba":
+                # The descriptor only: the store is not asked (an identity is
+                # cheap and never connects). Its data are what the open read.
+                files = [source.split_ref(path)[0]]
+                generation = f"|gen={source.generation(path)}"
+            elif component_format(path) == "tipsy":
+                files = source.open_snapshot(path).identity_files()
+            else:
+                files = [source.split_ref(path)[0], *source.open_index(path).files(
+                    source.split_ref(path)[1])]
+            stats = [os.stat(f) for f in files]
+        except (OSError, ValueError, KeyError):
             return ""
-        return (f"{st.st_dev}.{st.st_ino}.{st.st_size}.{st.st_mtime_ns}.{st.st_ctime_ns}"
-                f"|ref={path}")
+        return "|".join(f"{st.st_dev}.{st.st_ino}.{st.st_size}.{st.st_mtime_ns}.{st.st_ctime_ns}"
+                        for st in stats) + generation
 
     base = field_data_file(path)
     sidecars = [vbt_head(base)]

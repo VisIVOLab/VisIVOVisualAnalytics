@@ -52,6 +52,44 @@ inline const QString &hdf5TableSeparator()
     return sep;
 }
 
+/// A family of a Tipsy/ChaNGa snapshot (#553, backend/app/tipsy_snapshot.py):
+/// "<file>::tipsy-family=gas|dark|star".
+inline const QString &tipsyFamilySeparator()
+{
+    static const QString sep = QStringLiteral("::tipsy-family=");
+    return sep;
+}
+
+/// An array of a VTK file read as a volume, "<file>::vtk=<field>", and its points
+/// as a table, "<file>::vtk-points=points" (#553, backend/app/vtk_source.py).
+inline const QString &vtkVolumeSeparator()
+{
+    static const QString sep = QStringLiteral("::vtk=");
+    return sep;
+}
+
+inline const QString &vtkPointsSeparator()
+{
+    static const QString sep = QStringLiteral("::vtk-points=");
+    return sep;
+}
+
+/// A species of the legacy importer's XML table (#553, backend/app/xml_table.py):
+/// "<file>::xml-species=<species>".
+inline const QString &xmlSpeciesSeparator()
+{
+    static const QString sep = QStringLiteral("::xml-species=");
+    return sep;
+}
+
+/// A family of a Hecuba store (#553, backend/app/hecuba_source.py):
+/// "<descriptor>.hecuba::hecuba-family=gas|dark|star".
+inline const QString &hecubaFamilySeparator()
+{
+    static const QString sep = QStringLiteral("::hecuba-family=");
+    return sep;
+}
+
 namespace detail {
 /// Where a reference's separator starts in @p path and which one it is; -1
 /// for a path that is no reference.
@@ -59,7 +97,9 @@ inline int referenceAt(const QString &path, const QString **separator = nullptr)
 {
     for (const QString *sep : { &vbtFieldSeparator(), &gadgetTypeSeparator(),
                                  &ramsesFamilySeparator(), &hdf5DatasetSeparator(),
-                                 &hdf5TableSeparator() }) {
+                                 &hdf5TableSeparator(), &tipsyFamilySeparator(),
+                                 &vtkVolumeSeparator(), &vtkPointsSeparator(),
+                                 &xmlSpeciesSeparator(), &hecubaFamilySeparator() }) {
         const int at = path.lastIndexOf(*sep);
         if (at >= 0) {
             if (separator)
@@ -156,11 +196,15 @@ inline QString datasetDisplayName(const QString &path)
     if (volume.endsWith(QLatin1String(".bin")))
         volume.chop(4);
     // Before the backend listed the names, the index.
-    const bool hdf5 = separator == &hdf5DatasetSeparator() || separator == &hdf5TableSeparator();
+    const bool named = separator == &hdf5DatasetSeparator() || separator == &hdf5TableSeparator()
+            || separator == &vtkVolumeSeparator() || separator == &vtkPointsSeparator();
+    const bool family = separator == &ramsesFamilySeparator()
+            || separator == &tipsyFamilySeparator() || separator == &hecubaFamilySeparator();
     const QString what = separator == &gadgetTypeSeparator()  ? QStringLiteral("type %1")
-                         : separator == &ramsesFamilySeparator() ? QStringLiteral("family %1")
-                         : hdf5                                  ? QStringLiteral("%1")
-                                                                 : QStringLiteral("field %1");
+                         : family                             ? QStringLiteral("family %1")
+                         : separator == &xmlSpeciesSeparator() ? QStringLiteral("species %1")
+                         : named                              ? QStringLiteral("%1")
+                                                              : QStringLiteral("field %1");
     const QString field = fieldNames().value(path, what.arg(path.mid(at + separator->size())));
     return QStringLiteral("%1 · %2").arg(volume, field);
 }

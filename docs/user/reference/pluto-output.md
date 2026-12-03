@@ -9,6 +9,9 @@ since PLUTO files are not in the default list.
 For a walk-through, see
 [Large cubes and simulations](../use-cases/05-large-cubes-and-simulations.md).
 
+PLUTO's `.vtk` output opens too, the same way and with the same units and time
+series: see [VTK files](vtk-files.md#pluto-vtk-output).
+
 ## What to open
 
 PLUTO writes each output as raw samples, with two text files in the run

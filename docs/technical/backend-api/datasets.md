@@ -31,6 +31,8 @@ volume, a PLUTO output) `field_name` is the field opened and `fields` lists ever
 `{name, path}`, `path` being what `/v1/datasets/open` takes to open that field. The same response is returned by the
 three routes below.
 
+**VTK arrays (issue #553).** `path` may name a VTK file with a grid (legacy `.vtk`; XML `.vti`, `.vtr`, `.vts`) or a reference `<file>::vtk=<field>`. A file opens on its first field (the density for a PLUTO `.vtk`); `fields` lists the others (a vector's components are `<name>_x`, `_y`, `_z`). A field with one component whose samples are one run of the file is mapped in place (`byte_order` is refused); any other is copied once into the workspace cache, a plane at a time, with an axis of non-uniform spacing resampled to a uniform one by linear interpolation (the FITS header says so: `VTKRSMP`). A structured grid is a cube on cell indices (`VTKGRD = INDEX`). A PLUTO `.vtk` carries `PLUTOVAR`, `PLUTONUM` and `PLUTOTIM`, takes the run's `definitions.h` units as a `.dbl` does, and its outputs are a `/v1/volumes/series` series with times.
+
 **PLUTO output (issue #315).** `path` may name a PLUTO binary output: a data
 file (`data.NNNN.dbl` in `single_file` mode, `<var>.NNNN.dbl` or `.flt` in
 `multiple_files` mode) with its `dbl.out` / `flt.out` and `grid.out` beside it,
@@ -417,6 +419,7 @@ with particles for a file or a folder) as a table of particles, read in place
 ([Gadget snapshots](../design/gadget-snapshots.md)). A reference to a type
 with no particles answers `valid: false`, and a snapshot opens one type at a
 time (not with `paths`).
+A Tipsy/ChaNGa snapshot (issue #553, recognised by its header counts and exact size), the points of a VTK file (polydata, an unstructured grid), or a species of an importer XML table opens the same way, by the file or by a reference (`<file>::tipsy-family=gas|dark|star`, `<file>::vtk-points=points`, `<file>::xml-species=<species>`), response `format` `tipsy`, `vtk` or `xmltable` and `components` the families or species ([importer formats](../design/importer-formats.md)). Columns are strided views of the files; a Tipsy file's `<name>.<array>` ChaNGa arrays are columns too. A family of a Hecuba store opens by its `.hecuba` descriptor or a reference (`<descriptor>::hecuba-family=gas|dark|star`), response `format` `hecuba`; the store is fetched on open and released when the last dataset of the descriptor closes. A VOTable with `BINARY` or `BINARY2` data is an ordinary catalogue (`format` `votable`): astropy reads it.
 A generic HDF5 file (issue #552) opens with `format` `hdf5` through a table reference `<file>::hdf5-table=/group[offset:count]` (either separator is accepted), or by the file when it holds one table; with several the answer is `valid: false` listing the references. Columns of a contiguous, uncompressed dataset are views of the file's map; the others are read by rows in whole chunks (the Gadget reader's windows and cache budget), so opening reads no data. It is a component of the particle seam, so sampling, filters, profiles and the ray-traced renders read it as they read a snapshot.
 `csv` is any delimited text table: the separator (comma, tab or semicolon) is
 detected as `/v1/files/classify` detects it, on the same first 8 KB — the

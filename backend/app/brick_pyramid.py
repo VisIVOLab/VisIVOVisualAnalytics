@@ -90,7 +90,7 @@ class SourceSignature:
 
         raw = raw_field(path, hdu)
         order = byte_order_override(path) if raw is not None and raw.kind == "vbt" else ""
-        by_ref = raw is not None and raw.kind in ("rawgrid", "hdf5")
+        by_ref = raw is not None and raw.kind in ("rawgrid", "hdf5", "vtk")
         if raw is not None and not by_ref:
             # A field reference names the data and the field: the same
             # pyramid as the data file's own, whichever way it was opened.
@@ -112,7 +112,7 @@ class SourceSignature:
             for sidecar in raw.sidecars:
                 side = os.stat(sidecar)
                 size, mtime = size + int(side.st_size), max(mtime, int(side.st_mtime_ns))
-        layout = raw.layout if raw is not None and raw.kind in ("pluto", "rawgrid", "hdf5") else ""
+        layout = raw.layout if raw is not None and raw.kind in ("pluto", "rawgrid", "hdf5", "vtk") else ""
         if raw is None:
             layout = _fits_layout(path, hdu)
         # Keyed on the stored name: on a case-insensitive file system the
