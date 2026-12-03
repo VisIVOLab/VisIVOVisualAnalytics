@@ -76,4 +76,8 @@ private slots:
     // ── placing rows that are shared by panes (#604): written only when a row moves ─
     void sceneAt_isTrueWhereTheRowAlreadySits();
     void sceneAt_anUnplacedDistanceStaysUnplaced();
+
+    // ── the per-row readers given the column found once (#625) ────────────────
+    void entryReaders_withTheColumnGiven_matchTheDetectingOnes();
+    void entryReaders_withNoSuchColumn_giveTheDefaults();
 };

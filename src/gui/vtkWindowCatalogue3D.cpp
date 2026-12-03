@@ -5,6 +5,7 @@
 #include "BusyStatus.h"
 #include "VbtByteOrderPrompt.h"
 #include "app/DatasetName.h"
+#include "app/PaneDebug.h"
 #include "app/SnapshotState.h"
 #include "app/DatasetUsers.h"
 #include "app/ProductRegistry.h"
@@ -128,6 +129,45 @@ namespace {
 QString catalogueFormatForPath(const QString &path)
 {
     return visivo::catalogueFormatForPath(path);
+}
+
+// The first frame a render window draws (VISIVO_PANE_DEBUG, #625): the time VTK takes
+// to upload the points and draw them, and when that happened on the log's clock. The
+// observers stay on the window; the shared state is freed with the start observer.
+struct FirstFrameWatch
+{
+    QString who;
+    QElapsedTimer clock;
+    bool done{ false };
+};
+
+void watchFirstFrame(vtkRenderWindow *window, const QString &who)
+{
+    if (!visivo::panedebug::enabled() || !window)
+        return;
+    auto *state = new FirstFrameWatch{ who, {}, false };
+    const auto release = [](void *p) { delete static_cast<FirstFrameWatch *>(p); };
+    vtkNew<vtkCallbackCommand> start;
+    start->SetClientData(state);
+    start->SetCallback([](vtkObject *, unsigned long, void *data, void *) {
+        auto *s = static_cast<FirstFrameWatch *>(data);
+        if (!s->done)
+            s->clock.start();
+    });
+    vtkNew<vtkCallbackCommand> end;
+    end->SetClientData(state);
+    end->SetCallback([](vtkObject *, unsigned long, void *data, void *) {
+        auto *s = static_cast<FirstFrameWatch *>(data);
+        if (s->done || !s->clock.isValid())
+            return;
+        s->done = true;
+        visivo::panedebug::duration(s->who, u"first frame (GL upload + draw)"_s,
+                                    static_cast<double>(s->clock.nsecsElapsed()) / 1.0e6);
+    });
+    // `end` owns nothing: the start observer's delete callback frees the state last.
+    window->AddObserver(vtkCommand::EndEvent, end);
+    start->SetClientDataDeleteCallback(release);
+    window->AddObserver(vtkCommand::StartEvent, start);
 }
 
 } // namespace
@@ -371,6 +411,9 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
     , m_openedByStep(s_openingStep)
     , m_copilotRouteKey(QUuid::createUuid().toString(QUuid::WithoutBraces))
 {
+    static int s_windowsMade = 0;
+    this->m_debugName = QStringLiteral("win %1").arg(++s_windowsMade);
+    visivo::panedebug::Laps laps(this->m_debugName);
     // Cmd+W closes it, as the title bar's button does (WindowCloseShortcut.h).
     visivo::installCloseWindowShortcut(this);
     // Before anything shows a name: the title and the chrome are built from it.
@@ -381,6 +424,7 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
     this->m_ownerScope = ProductRegistry::instance().newOwnerScope();
     ui->setupUi(this);
     this->buildControlPages();
+    laps.lap(u"ctor: setupUi + control pages"_s);
 
     // ── Connect background filter watcher ─────────────────────────────────────
     QObject::connect(&this->filterWatcher, &QFutureWatcher<Catalogue3DFilterTaskResult>::finished,
@@ -972,12 +1016,15 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
     // here rather than in setupUi() because the kind tag names the number of
     // sources, which is only known once the catalogue has been read.
     // The tools first: the Inspector this builds lists their actions (#684).
+    laps.lap(u"ctor: connections + open / adopt rows"_s);
     this->setupToolsMenu();
     this->setupViewerChrome();
+    laps.lap(u"ctor: tools menu + viewer chrome"_s);
 
     // ── VTK scene ────────────────────────────────────────────────────────────
     setupRenderer();
     this->setupRemoteRendering();
+    laps.lap(u"ctor: renderer + remote setup"_s);
     // A snapshot of several particle types offers them in one picture (#394).
     if (this->m_componentsCheck)
         this->m_componentsCheck->setVisible(this->componentsAvailable());
@@ -985,13 +1032,18 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         buildScene();
         buildLabels();
     }
+    laps.lap(u"ctor: scene + labels"_s);
     // Auto: drawn on the backend when it has more rows than this window loaded.
     QTimer::singleShot(0, this, [this]() { this->applyRenderMode(this->m_renderMode); });
     this->ensureCatalogueDock();
+    laps.lap(u"ctor: catalogue dock"_s);
     this->populateMappingControls();
+    laps.lap(u"ctor: mapping controls"_s);
     this->refreshCatalogueTable();
+    laps.lap(u"ctor: catalogue table"_s);
     this->applyPointTableLayout();
     this->choosePointTableDefaults();
+    laps.lap(u"ctor: point-table layout + defaults"_s);
     if (hydrateParticleAttributes) {
         // Let Qt present the lightweight scene first.  Attribute hydration is
         // then ordinary asynchronous filtering with no filters: the fixed RNG
@@ -1357,8 +1409,11 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                      &vtkWindowCatalogue3D::toggleBoundingBox);
     QObject::connect(this->chkShowShells, &QCheckBox::toggled, this,
                      &vtkWindowCatalogue3D::toggleShells);
+    laps.lap(u"ctor: menus + wiring"_s);
     this->setupComparisonLink(comparisonSource);
     this->setupSnapshotTimeline(comparisonSource);
+    laps.lap(u"ctor: comparison link + timeline"_s);
+    watchFirstFrame(this->renderWindow, this->m_debugName);
     // The pane grid and its toolbar (1 / 2 / 4, Linked) are there from the start, on one
     // pane: this window. A comparison pane has no grid of its own: it sits in its host's.
     if (!this->m_madeAsPeer && this->m_pointTable && !this->remoteDatasetId.isEmpty())

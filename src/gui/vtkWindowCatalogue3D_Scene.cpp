@@ -1,5 +1,6 @@
 #include "vtkWindowCatalogue3D.h"
 #include "app/ProductRegistry.h"
+#include "app/PaneDebug.h"
 #include "ParticleSplatDefaults.h"
 #include "ParticleSplatVtk.h"
 #include "SnapshotTimelineSteps.h"
@@ -147,8 +148,9 @@ std::array<double, 3> vtkWindowCatalogue3D::morphologyColor(const QString &morph
 void vtkWindowCatalogue3D::buildMorphologyLut()
 {
     // Collect ordered unique morphologies preserving first-seen order.
+    const QString morphField = Catalogue3DParser::detail::detectedMorphologyField(this->schema);
     for (const auto &e : entries) {
-        const QString morph = Catalogue3DParser::detail::entryMorphology(e, this->schema);
+        const QString morph = Catalogue3DParser::detail::entryMorphology(e, this->schema, morphField);
         if (!morphologyIndexOf.contains(morph)) {
             morphologyIndexOf[morph] = morphologyNames.size();
             morphologyNames.append(morph);
@@ -263,6 +265,7 @@ struct vtkWindowCatalogue3D::DonorGeometry
 
 void vtkWindowCatalogue3D::buildScene(SnapshotTimelineSteps::Rebuild why)
 {
+    visivo::panedebug::Laps laps(this->m_debugName);
     // For very large catalogues, build with the glyph/points actors hidden and
     // pump the event loop in the O(N) loops, so the multi-second construction
     // stays responsive and a stray repaint never shows a half-built cloud.
@@ -275,6 +278,7 @@ void vtkWindowCatalogue3D::buildScene(SnapshotTimelineSteps::Rebuild why)
     }
 
     buildMorphologyLut();
+    laps.lap(u"scene: morphology palette"_s);
 
     // ── Populate point cloud ──────────────────────────────────────────────────
     // A pane of the same rows takes the positions, vertex cells and velocities of the view
@@ -302,19 +306,25 @@ void vtkWindowCatalogue3D::buildScene(SnapshotTimelineSteps::Rebuild why)
     double yMax = xMax, zMax = xMax;
 
     maxDistanceMpc = 1.0;
+    // The columns are found once, not per row (each detection maps every header).
+    const QString morphField = Catalogue3DParser::detail::detectedMorphologyField(this->schema);
+    const Catalogue3DParser::detail::DistanceFields distanceFields(this->schema);
     for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
         this->pumpSceneBuild(i);
         const auto &e = entries[i];
         morphScalars->SetValue(i, morphologyIndexOf.value(
-                                          Catalogue3DParser::detail::entryMorphology(e, this->schema), 0));
+                                          Catalogue3DParser::detail::entryMorphology(
+                                                  e, this->schema, morphField), 0));
 
         xMin = std::min(xMin, e.sceneX); xMax = std::max(xMax, e.sceneX);
         yMin = std::min(yMin, e.sceneY); yMax = std::max(yMax, e.sceneY);
         zMin = std::min(zMin, e.sceneZ); zMax = std::max(zMax, e.sceneZ);
         maxDistanceMpc = std::max(maxDistanceMpc,
-                                  Catalogue3DParser::detail::entryDistanceMpc(e, this->schema));
+                                  Catalogue3DParser::detail::entryDistance(
+                                          e, this->schema, distanceFields).mpc);
     }
 
+    laps.lap(u"scene: row loop (bounds, morphology)"_s);
     const double diag = std::sqrt((xMax - xMin) * (xMax - xMin)
                                   + (yMax - yMin) * (yMax - yMin)
                                   + (zMax - zMin) * (zMax - zMin));
@@ -372,6 +382,7 @@ void vtkWindowCatalogue3D::buildScene(SnapshotTimelineSteps::Rebuild why)
         sourcesPolyData->GetPointData()->RemoveArray("VelocityVector");
     }
 
+    laps.lap(u"scene: rows to arrays (bounds, morphology, verts)"_s);
     // ── Glyph pipeline ────────────────────────────────────────────────────────
     sphereSource->SetRadius(0.5); // unit sphere; scaled by SetScaleFactor
     sphereSource->SetPhiResolution(10);
@@ -521,11 +532,15 @@ void vtkWindowCatalogue3D::buildScene(SnapshotTimelineSteps::Rebuild why)
     cubeAxesActor->SetVisibility(this->chkShowBoundingBox && this->chkShowBoundingBox->isChecked() ? 1 : 0);
 
     this->buildShells();
+    laps.lap(u"scene: arrays, glyph pipeline, axes"_s);
     // Other rows from a filter or Load more keep the splats of the table
     // with no filter, as the same rows with more columns do.
     this->updatePointPositions(why == SnapshotTimelineSteps::Rebuild::Placement);
+    laps.lap(u"scene: point positions"_s);
     this->updateColorMapping();
+    laps.lap(u"scene: colour mapping"_s);
     this->updateGlyphPipeline();   // re-shows the glyph/points actor + renders
+    laps.lap(u"scene: glyph pipeline + render"_s);
 
     // Framed once; then kept while the same rows gain their other columns and
     // in a linked comparison, where one view's reframe moved every view and
@@ -542,6 +557,7 @@ void vtkWindowCatalogue3D::buildScene(SnapshotTimelineSteps::Rebuild why)
         renderWindow->Render();
     }
     this->m_sceneFramed = true;
+    laps.lap(u"scene: camera + render"_s);
 
     if (this->m_sceneBuilding) {
         this->m_sceneBuilding = false;
@@ -936,12 +952,14 @@ void vtkWindowCatalogue3D::updateColorMapping()
     }
 
     if (this->mapColorKey == QStringLiteral("builtin:morphology")) {
+        const QString morphField = Catalogue3DParser::detail::detectedMorphologyField(this->schema);
         for (vtkIdType i = 0; i < static_cast<vtkIdType>(this->entries.size()); ++i) {
             this->pumpSceneBuild(static_cast<int>(i));
             const auto &entry = this->entries[static_cast<std::size_t>(i)];
             this->morphScalars->SetValue(
                     i, this->morphologyIndexOf.value(
-                               Catalogue3DParser::detail::entryMorphology(entry, this->schema), 0));
+                               Catalogue3DParser::detail::entryMorphology(
+                                       entry, this->schema, morphField), 0));
         }
         this->morphScalars->Modified();
         this->sourcesPolyData->GetPointData()->SetScalars(this->morphScalars);
@@ -1129,7 +1147,9 @@ void vtkWindowCatalogue3D::updateSplatPass()
 
 void vtkWindowCatalogue3D::updateGlyphPipeline()
 {
+    visivo::panedebug::Laps laps(this->m_debugName);
     this->updateSplatPass();
+    laps.lap(u"glyphs: splat pass"_s);
     if (entries.empty()) {
         return;
     }
@@ -1208,9 +1228,12 @@ void vtkWindowCatalogue3D::updateGlyphPipeline()
 
     // updateGlyphScales drives the ScaleVector (ellipsoid) sizing — irrelevant in
     // Velocity mode, which scales by the velocity magnitude instead.
+    laps.lap(u"glyphs: shape"_s);
     if (this->geometryMode != GeometryMode::Velocity)
         this->updateGlyphScales();
+    laps.lap(u"glyphs: sizes"_s);
     this->renderWindow->Render();
+    laps.lap(u"glyphs: Render() call"_s);
 }
 
 void vtkWindowCatalogue3D::updateGlyphScales()
@@ -1247,6 +1270,16 @@ void vtkWindowCatalogue3D::updateGlyphScales()
     const double sliderScale = ui->sliderScale->value() / 100.0;
     double minVisual = std::numeric_limits<double>::max();
     double maxVisual = 0.0;
+    const bool ellipsoid = this->geometryMode == GeometryMode::Ellipsoid;
+    const bool sizedByMajor = ellipsoid && this->mapSizeKey == QStringLiteral("builtin:major");
+    const bool sizedByLls = ellipsoid && this->mapSizeKey == QStringLiteral("builtin:lls");
+    // The columns, found once for the loop (each detection maps every header).
+    const QString majorAxisField = sizedByMajor
+            ? Catalogue3DParser::detail::detectedMajorAxisField(this->schema) : QString();
+    const QString minorAxisField = sizedByMajor
+            ? Catalogue3DParser::detail::detectedMinorAxisField(this->schema) : QString();
+    const QString llsField = sizedByLls
+            ? Catalogue3DParser::detail::detectedLlsField(this->schema) : QString();
     for (vtkIdType i = 0; i < static_cast<vtkIdType>(entries.size()); ++i) {
         this->pumpSceneBuild(static_cast<int>(i));
         const Catalogue3DEntry &entry = entries[static_cast<std::size_t>(i)];
@@ -1260,28 +1293,34 @@ void vtkWindowCatalogue3D::updateGlyphScales()
         double depth = major;
 
         if (this->geometryMode == GeometryMode::Ellipsoid) {
-            const double majorAxisArcmin =
-                    Catalogue3DParser::detail::entryMajorAxisArcmin(entry, this->schema);
-            const double minorAxisArcmin =
-                    Catalogue3DParser::detail::entryMinorAxisArcmin(entry, this->schema);
-            const double llsMajorKpc =
-                    Catalogue3DParser::detail::entryLlsMajorKpc(entry, this->schema);
-            const double llsMinorKpc =
-                    Catalogue3DParser::detail::entryLlsMinorKpc(entry, this->schema);
-            if (this->mapSizeKey == QStringLiteral("builtin:major") && majorAxisArcmin > 0.0) {
-                major = defaultGlyphRadius * sliderScale * std::max(0.15, majorAxisArcmin / sizeNormalizationValue);
-                const double minorNorm = minorAxisArcmin > 0.0
-                        ? std::max(0.12, minorAxisArcmin / sizeNormalizationValue)
-                        : std::max(0.12, majorAxisArcmin / sizeNormalizationValue * 0.65);
-                minor = defaultGlyphRadius * sliderScale * minorNorm;
-                depth = minor;
-            } else if (this->mapSizeKey == QStringLiteral("builtin:lls") && llsMajorKpc > 0.0) {
-                major = defaultGlyphRadius * sliderScale * std::max(0.15, llsMajorKpc / sizeNormalizationValue);
-                const double minorNorm = llsMinorKpc > 0.0
-                        ? std::max(0.12, llsMinorKpc / sizeNormalizationValue)
-                        : std::max(0.12, llsMajorKpc / sizeNormalizationValue * 0.7);
-                minor = defaultGlyphRadius * sliderScale * minorNorm;
-                depth = minor;
+            // Only the axes the size key asks for are read (a table of particles sized by
+            // a column reads none).
+            if (sizedByMajor) {
+                const double majorAxisArcmin = Catalogue3DParser::detail::entryMajorAxisArcmin(
+                        entry, this->schema, majorAxisField);
+                if (majorAxisArcmin > 0.0) {
+                    const double minorAxisArcmin = Catalogue3DParser::detail::entryMinorAxisArcmin(
+                            entry, this->schema, minorAxisField);
+                    major = defaultGlyphRadius * sliderScale * std::max(0.15, majorAxisArcmin / sizeNormalizationValue);
+                    const double minorNorm = minorAxisArcmin > 0.0
+                            ? std::max(0.12, minorAxisArcmin / sizeNormalizationValue)
+                            : std::max(0.12, majorAxisArcmin / sizeNormalizationValue * 0.65);
+                    minor = defaultGlyphRadius * sliderScale * minorNorm;
+                    depth = minor;
+                }
+            } else if (sizedByLls) {
+                const double llsMajorKpc = Catalogue3DParser::detail::entryLlsMajorKpc(
+                        entry, this->schema, llsField);
+                if (llsMajorKpc > 0.0) {
+                    const double llsMinorKpc = Catalogue3DParser::detail::entryLlsMinorKpc(
+                            entry, this->schema, llsField);
+                    major = defaultGlyphRadius * sliderScale * std::max(0.15, llsMajorKpc / sizeNormalizationValue);
+                    const double minorNorm = llsMinorKpc > 0.0
+                            ? std::max(0.12, llsMinorKpc / sizeNormalizationValue)
+                            : std::max(0.12, llsMajorKpc / sizeNormalizationValue * 0.7);
+                    minor = defaultGlyphRadius * sliderScale * minorNorm;
+                    depth = minor;
+                }
             }
         }
 

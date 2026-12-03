@@ -9,6 +9,7 @@
 #include "RemotePointView.h"
 #include "SnapshotTimelineSteps.h"
 #include "app/DatasetName.h"
+#include "app/PaneDebug.h"
 #include "ui_vtkWindowCatalogue3D.h"
 
 #include <QCheckBox>
@@ -113,10 +114,13 @@ void vtkWindowCatalogue3D::openQuantityComparison()
     if (source->m_comparisonGroup.isEmpty())
         source->m_comparisonGroup = this->m_comparisonGroup;
 
+    visivo::panedebug::Phase whole(u"window"_s, u"add pane, openQuantityComparison"_s);
+    visivo::panedebug::Laps laps(u"window"_s);
     auto *peer = new vtkWindowCatalogue3D(
             this->filepath, this->backendUrl, this->backendToken, this->m_cataloguePaths,
             this->m_label, this->parentWidget(), source);
     peer->setAttribute(Qt::WA_DeleteOnClose);
+    laps.lap(u"add pane: new window (constructor)"_s);
 
     // Prefer the three quantities proposed for the MVP, then other physical
     // scalars. Repeating the action therefore opens density, temperature and
@@ -151,11 +155,13 @@ void vtkWindowCatalogue3D::openQuantityComparison()
         peer->applyComparisonRaytraceCamera(source->rayCamera());
     else
         peer->applyComparisonCamera(source->comparisonCameraPose());
+    laps.lap(u"add pane: quantity, representation, camera"_s);
 
     // A pane in this window, not another window: its view goes into the grid and the
     // window itself stays (hidden) as the owner of the pane's controls and link state.
     this->ensurePaneGrid();
     const bool placed = this->addPaneWindow(peer);
+    laps.lap(u"add pane: place in the grid"_s);
     if (!placed) {
         // No grid to put it in: a window of its own, linked as it always was.
         peer->setWindowFlag(Qt::Window, true);
@@ -174,6 +180,7 @@ void vtkWindowCatalogue3D::openQuantityComparison()
     }
     if (source->selectedIndex >= 0)
         source->broadcastComparisonSelection(source->selectedIndex);
+    laps.lap(u"add pane: link UI refresh"_s);
 
     this->statusBar()->showMessage(
             placed ? u"Pane added: camera and source selection are linked; colour, range and "

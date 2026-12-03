@@ -579,9 +579,9 @@ inline QString unplacedReasonText(UnplacedReason reason)
     return {};
 }
 
-inline QString entryDisplayName(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema)
+inline QString entryDisplayName(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema,
+                                const QString &nameField)
 {
-    const QString nameField = detectedNameField(schema);
     const QString name = fieldString(entry, schema, nameField);
     if (!name.isEmpty())
         return name;
@@ -593,21 +593,47 @@ inline QString entryDisplayName(const Catalogue3DEntry &entry, const Catalogue3D
                                 : QStringLiteral("Source %1").arg(entry.id);
 }
 
-inline QString entryMorphology(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema)
+inline QString entryDisplayName(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema)
 {
-    const QString field = detectedMorphologyField(schema);
+    return entryDisplayName(entry, schema, detectedNameField(schema));
+}
+
+// The per-row readers below come in two forms: one that detects the column itself, for a
+// single row, and one given the column (detected*Field of the schema, once) for a loop over
+// many rows: each detection builds a map of the headers, which for a 100 000-row loop was
+// most of its time (#625).
+inline QString entryMorphology(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema,
+                               const QString &field)
+{
     const QString morph = fieldString(entry, schema, field).toLower().trimmed();
     return morph.isEmpty() ? QStringLiteral("other") : morph;
 }
 
+inline QString entryMorphology(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema)
+{
+    return entryMorphology(entry, schema, detectedMorphologyField(schema));
+}
+
+inline double entryMajorAxisArcmin(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema,
+                                   const QString &field)
+{
+    return fieldDouble(entry, schema, field);
+}
+
 inline double entryMajorAxisArcmin(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema)
 {
-    return fieldDouble(entry, schema, detectedMajorAxisField(schema));
+    return entryMajorAxisArcmin(entry, schema, detectedMajorAxisField(schema));
+}
+
+inline double entryMinorAxisArcmin(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema,
+                                   const QString &field)
+{
+    return fieldDouble(entry, schema, field);
 }
 
 inline double entryMinorAxisArcmin(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema)
 {
-    return fieldDouble(entry, schema, detectedMinorAxisField(schema));
+    return entryMinorAxisArcmin(entry, schema, detectedMinorAxisField(schema));
 }
 
 inline double entryFluxMJy(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema)
@@ -615,22 +641,32 @@ inline double entryFluxMJy(const Catalogue3DEntry &entry, const Catalogue3DSchem
     return fieldDouble(entry, schema, detectedFluxField(schema));
 }
 
-inline double entryLlsMajorKpc(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema)
+inline double entryLlsMajorKpc(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema,
+                               const QString &llsField)
 {
-    const QString llsField = detectedLlsField(schema);
     double minor = 0.0;
     double major = 0.0;
     parseSizePair(fieldString(entry, schema, llsField), minor, major);
     return major;
 }
 
-inline double entryLlsMinorKpc(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema)
+inline double entryLlsMajorKpc(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema)
 {
-    const QString llsField = detectedLlsField(schema);
+    return entryLlsMajorKpc(entry, schema, detectedLlsField(schema));
+}
+
+inline double entryLlsMinorKpc(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema,
+                               const QString &llsField)
+{
     double minor = 0.0;
     double major = 0.0;
     parseSizePair(fieldString(entry, schema, llsField), minor, major);
     return minor;
+}
+
+inline double entryLlsMinorKpc(const Catalogue3DEntry &entry, const Catalogue3DSchema &schema)
+{
+    return entryLlsMinorKpc(entry, schema, detectedLlsField(schema));
 }
 
 // FK5 scene position at radial distance @p d (NaN for an unplaced source, which

@@ -757,3 +757,46 @@ void TestCatalogueParser::selection_byNameWithoutRows()
             s, { skyRow(QString(), 10.0, 5.0, 0.02) });
     QVERIFY(!CatalogueSelection::keyOf(unnamed.entries, s, 0).valid());
 }
+
+// ---------------------------------------------------------------------------
+// The per-row readers given the column found once (#625): the same value as the
+// reader that detects it, so a loop over many rows can find the columns once.
+// ---------------------------------------------------------------------------
+void TestCatalogueParser::entryReaders_withTheColumnGiven_matchTheDetectingOnes()
+{
+    const auto s = makeSchema({ u"Name"_s, u"Morphology"_s, u"MajorAxis"_s, u"MinorAxis"_s,
+                                u"LLS"_s });
+    const auto e = makeEntry(s, { { u"Name"_s, u"NGC 7"_s },
+                                  { u"Morphology"_s, u" Spiral "_s },
+                                  { u"MajorAxis"_s, 3.5 },
+                                  { u"MinorAxis"_s, 1.25 },
+                                  { u"LLS"_s, u"10 x 40"_s } });
+    namespace D = Catalogue3DParser::detail;
+    QCOMPARE(D::entryDisplayName(e, s, D::detectedNameField(s)), D::entryDisplayName(e, s));
+    QCOMPARE(D::entryDisplayName(e, s), u"NGC 7"_s);
+    QCOMPARE(D::entryMorphology(e, s, D::detectedMorphologyField(s)), D::entryMorphology(e, s));
+    QCOMPARE(D::entryMorphology(e, s), u"spiral"_s);
+    QCOMPARE(D::entryMajorAxisArcmin(e, s, D::detectedMajorAxisField(s)),
+             D::entryMajorAxisArcmin(e, s));
+    QCOMPARE(D::entryMajorAxisArcmin(e, s), 3.5);
+    QCOMPARE(D::entryMinorAxisArcmin(e, s, D::detectedMinorAxisField(s)),
+             D::entryMinorAxisArcmin(e, s));
+    QCOMPARE(D::entryMinorAxisArcmin(e, s), 1.25);
+    QCOMPARE(D::entryLlsMajorKpc(e, s, D::detectedLlsField(s)), D::entryLlsMajorKpc(e, s));
+    QCOMPARE(D::entryLlsMinorKpc(e, s, D::detectedLlsField(s)), D::entryLlsMinorKpc(e, s));
+    QCOMPARE(D::entryLlsMajorKpc(e, s), 40.0);
+    QCOMPARE(D::entryLlsMinorKpc(e, s), 10.0);
+}
+
+void TestCatalogueParser::entryReaders_withNoSuchColumn_giveTheDefaults()
+{
+    // A table of particles has none of the object columns: the morphology is "other", the
+    // axes read 0, and a loop over its rows given the (empty) detected names does the same.
+    const auto s = makeSchema({ u"x"_s, u"y"_s, u"z"_s, u"rho"_s });
+    const auto e = makeEntry(s, { { u"rho"_s, 1.0 } });
+    namespace D = Catalogue3DParser::detail;
+    QVERIFY(D::detectedMorphologyField(s).isEmpty());
+    QCOMPARE(D::entryMorphology(e, s, D::detectedMorphologyField(s)), u"other"_s);
+    QCOMPARE(D::entryMajorAxisArcmin(e, s, D::detectedMajorAxisField(s)), 0.0);
+    QCOMPARE(D::entryLlsMajorKpc(e, s, D::detectedLlsField(s)), 0.0);
+}

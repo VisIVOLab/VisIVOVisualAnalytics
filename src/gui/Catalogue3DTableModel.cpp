@@ -8,7 +8,21 @@ void Catalogue3DTableModel::setCatalogue(const SharedRows<Catalogue3DEntry> *new
     beginResetModel();
     this->entries = newEntries;
     this->schema = newSchema;
+    this->m_detected.reset();
     endResetModel();
+}
+
+const Catalogue3DTableModel::Detected &Catalogue3DTableModel::detected() const
+{
+    // The headers are the key: a schema that changed under the model finds its columns
+    // again (comparing two lists that share their data is a pointer test).
+    if (!this->m_detected || this->m_detected->headers != this->schema->headers) {
+        this->m_detected = Detected{ this->schema->headers,
+                                     Catalogue3DParser::detail::detectedNameField(*this->schema),
+                                     Catalogue3DParser::detail::detectedMorphologyField(*this->schema),
+                                     Catalogue3DParser::detail::DistanceFields(*this->schema) };
+    }
+    return *this->m_detected;
 }
 
 int Catalogue3DTableModel::rowCount(const QModelIndex &parent) const
@@ -46,9 +60,11 @@ QVariant Catalogue3DTableModel::data(const QModelIndex &index, int role) const
 
     switch (index.column()) {
     case NameColumn:
-        return Catalogue3DParser::detail::entryDisplayName(entry, *this->schema);
+        return Catalogue3DParser::detail::entryDisplayName(entry, *this->schema,
+                                                           this->detected().name);
     case TypeColumn:
-        return Catalogue3DParser::detail::entryMorphology(entry, *this->schema);
+        return Catalogue3DParser::detail::entryMorphology(entry, *this->schema,
+                                                          this->detected().morphology);
     case RaColumn:
         return QString::number(entry.raDeg, 'f', 4);
     case DecColumn:
@@ -56,7 +72,8 @@ QVariant Catalogue3DTableModel::data(const QModelIndex &index, int role) const
     case DistanceColumn: {
         // On the sky sphere (a catalogue of positions only) the radius is not
         // a distance (issue #265): none is shown.
-        const auto d = Catalogue3DParser::detail::entryDistance(entry, *this->schema);
+        const auto d = Catalogue3DParser::detail::entryDistance(entry, *this->schema,
+                                                                this->detected().distance);
         if (d.origin == Catalogue3DParser::detail::DistanceOrigin::SkySphere)
             return QStringLiteral("—");
         return QString::number(d.mpc, 'f', 1);
