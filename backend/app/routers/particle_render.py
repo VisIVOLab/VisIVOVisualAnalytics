@@ -930,19 +930,25 @@ def _prepared(entry: dict, req: ParticleRenderRequest, token: str) -> dict:
     component = _snapshot_component(spec) if spec is not None else None
     if component is not None:
         req = with_default_size(req, component.names, component)
-        req, _ = with_run_kernel(req, component)
+    req, kernel_source = with_run_kernel(req, component)
     fields = _particle_key_fields(req)
     # The files' version too: a table rewritten under the same dataset id is
     # prepared again rather than drawn from the particles of the old one.
     key = token + dataset_identity(entry) + json.dumps(fields, sort_keys=True, default=str)
     if key in _PREPARED:
         _PREPARED.move_to_end(key)
-        return _PREPARED[key]
-    particles = _prepare(entry, req)
-    _PREPARED[key] = particles
-    while len(_PREPARED) > _PREPARED_KEEP:
-        _PREPARED.popitem(last=False)
-    return particles
+        particles = _PREPARED[key]
+    else:
+        particles = _prepare(entry, req)
+        _PREPARED[key] = particles
+        while len(_PREPARED) > _PREPARED_KEEP:
+            _PREPARED.popitem(last=False)
+    # Where the kernel comes from is this request's own (the key holds the kernel as it
+    # resolves, so a request that names the run's kernel shares the particles of one that
+    # leaves it to "auto"): said again here, not taken from the cached particles.
+    header = sph_kernel_header(req, kernel_source)
+    return particles if particles.get("sph_kernel", "") == header else {
+        **particles, "sph_kernel": header}
 
 
 class ParticlePreviewRequest(ParticleRenderRequest):
@@ -955,7 +961,7 @@ class ParticlePreviewRequest(ParticleRenderRequest):
 
 
 #: What describes the prepared particles, not one value a particle.
-_PER_TABLE = ("frame", "stats", "map_units", "kernel")
+_PER_TABLE = ("frame", "stats", "map_units", "kernel", "sph_kernel")
 
 
 def _sampled(particles: dict, limit: int | None) -> dict:

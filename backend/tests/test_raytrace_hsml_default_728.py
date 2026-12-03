@@ -548,3 +548,21 @@ def test_the_legend_header_says_the_cubic_spline_is_assumed_and_is_silent_for_ne
     # Neighbour sizes are no SPH lengths: nothing to say.
     near = router._light_headers(router._prepare(gas, _req(mode="light", size_from="neighbours")))
     assert router.X_SPH_KERNEL not in near
+
+
+def test_the_legend_header_is_each_requests_own_through_the_cache_and_the_sampling(
+        tmp_path, monkeypatch):
+    """Particles are shared by the kernel as it resolves, not its provenance: `auto` of a run
+    that states C6 and a request that names C6 share them, and each says its own source; a
+    sample keeps the text whole (a stride must not cut it)."""
+    stated, _, _ = _snapshot(tmp_path, monkeypatch, parameters="WendlandC6 1\nDesNumNgb 295\n")
+    router._PREPARED.clear()
+    auto = router._prepared(stated, _req(mode="light"), "tok")
+    named = router._prepared(stated, _req(mode="light", kernel="wendland_c6"), "tok")
+    assert auto["sph_kernel"] == "wendland_c6;run" and named["sph_kernel"] == "wendland_c6;chosen"
+    assert named["positions"] is auto["positions"]            # the same particles, shared
+    again = router._prepared(stated, _req(mode="light"), "tok")
+    assert again["sph_kernel"] == "wendland_c6;run"
+    sampled = router._sampled(auto, 1000)
+    assert len(sampled["positions"]) < len(auto["positions"])
+    assert router._light_headers(sampled)[router.X_SPH_KERNEL] == "wendland_c6;run"
