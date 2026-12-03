@@ -70,6 +70,16 @@ private:
     bool m_error{ false };
 };
 
+/// Whether the picture has to be drawn again for a view resized from `oldW`x`oldH` to
+/// `w`x`h` (#734): the picture is made for the view's size, so one that changes size, also
+/// by a sibling's width (the strip beside it changing form), is not left stretched or
+/// letterboxed at the old aspect. The first size (an old one of none) is the view's own
+/// first draw, not a change.
+inline bool pictureNeedsRedraw(int oldW, int oldH, int w, int h)
+{
+    return oldW > 0 && oldH > 0 && w > 0 && h > 0 && (oldW != w || oldH != h);
+}
+
 } // namespace visivo
 
 #endif // RAYTRACELOADINGSTATE_H

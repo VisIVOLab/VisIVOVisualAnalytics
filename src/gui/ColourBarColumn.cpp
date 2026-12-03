@@ -268,7 +268,7 @@ void ColourBarColumn::paint(QPainter &painter, const QSize &strip, const Snapsho
     QVector<VolumeColorbar::Look *> all;
     for (VolumeColorbar::Look &look : looks)
         all << &look;
-    VolumeColorbar::shareRows(all);
+    VolumeColorbar::shareRows(all, fm);
     for (int i = 0; i < looks.size(); ++i)
         VolumeColorbar::paint(painter,
                               VolumeColorbar::placement(strip, fm, looks[i], snapshot.bars[i].second,

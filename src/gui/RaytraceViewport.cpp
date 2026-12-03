@@ -212,6 +212,16 @@ void RaytraceViewport::resizeEvent(QResizeEvent *event)
     QWidget::resizeEvent(event);
     showLoadingState();
     placeLightNote();
+    // The picture is made for this size: the aspect now, at once (the preview was letterboxed
+    // or stretched at the old one), and a new frame when the view stops changing. A sibling
+    // changing width (the caption strip beside the view) resizes it too (#734).
+    if (visivo::pictureNeedsRedraw(event->oldSize().width(), event->oldSize().height(),
+                                   event->size().width(), event->size().height())
+        && isVisible()) {
+        if (!m_failed && m_gl->hasParticles())
+            m_gl->setImageAspect(double(std::max(1, width())) / std::max(1, height()));
+        m_settle->start();
+    }
 }
 
 void RaytraceViewport::showEvent(QShowEvent *event)

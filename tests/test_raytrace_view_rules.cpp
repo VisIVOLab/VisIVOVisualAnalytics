@@ -173,3 +173,19 @@ void TestRaytraceViewRules::aGpuFailureCoversUntilTheBackendsFrame()
     s.frameShown();
     QCOMPARE(s.show(), Show::Nothing);
 }
+
+void TestRaytraceViewRules::aResizedViewDrawsItsPictureAgain()
+{
+    using visivo::pictureNeedsRedraw;
+    // The strip beside the picture changing form takes or gives width (#734).
+    QVERIFY(pictureNeedsRedraw(700, 500, 580, 500));
+    QVERIFY(pictureNeedsRedraw(580, 500, 700, 500));
+    // Only the height, as a window is resized.
+    QVERIFY(pictureNeedsRedraw(700, 500, 700, 420));
+    // The same size is nothing to draw again.
+    QVERIFY(!pictureNeedsRedraw(700, 500, 700, 500));
+    // The first size, and a view with no area yet (hidden, collapsed), are not changes.
+    QVERIFY(!pictureNeedsRedraw(-1, -1, 700, 500));
+    QVERIFY(!pictureNeedsRedraw(0, 0, 700, 500));
+    QVERIFY(!pictureNeedsRedraw(700, 500, 0, 0));
+}

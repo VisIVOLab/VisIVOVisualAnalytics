@@ -21,6 +21,7 @@ private slots:
     void aStaleFrameDoesNotEndAFetch();
     void errorsNeverLeaveASpinner();
     void aGpuFailureCoversUntilTheBackendsFrame();
+    void aResizedViewDrawsItsPictureAgain();
 };
 
 #endif

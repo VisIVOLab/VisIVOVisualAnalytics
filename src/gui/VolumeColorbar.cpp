@@ -30,19 +30,22 @@ VolumeColorbar::VolumeColorbar(QWidget *parent)
     setFont(barFont());   // for a style sheet that leaves it alone; drawing uses barFont() itself
 }
 
-void VolumeColorbar::shareRows(const QVector<Look *> &looks)
+void VolumeColorbar::shareRows(const QVector<Look *> &looks, const QFontMetrics &fm)
 {
     bool title = false, note = false, caption = false;
+    int noteRows = 0;
     for (const Look *l : looks) {
         if (l->slim)
             continue;
         title = title || !l->title.isEmpty();
         note = note || !l->note.isEmpty();
+        noteRows = std::max<int>(noteRows, noteLines(fm, *l).size());
         caption = caption || !l->thresholdCaption.isEmpty();
     }
     for (Look *l : looks) {
         l->reserveTitle = title;
         l->reserveNote = note;
+        l->reserveNoteRows = noteRows;
         l->reserveCaption = caption;
     }
 }
@@ -197,8 +200,11 @@ int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
     }
     for (const auto &tick : look.ticks)
         labels = std::max(labels, fm.horizontalAdvance(tick.second));
+    int note = 0;
+    for (const QString &row : noteLines(fm, look))
+        note = std::max(note, fm.horizontalAdvance(row));
     return visivo::colourbar::barWidth(
-            labels, fm.horizontalAdvance(look.title), fm.horizontalAdvance(look.note),
+            labels, fm.horizontalAdvance(look.title), note,
             fm.horizontalAdvance(look.thresholdCaption),
             // Room for any caption only where a threshold is marked, so that bar
             // keeps its width as the value moves; the others are as wide as their text.
@@ -214,18 +220,38 @@ QStringList VolumeColorbar::captionLines(const QFontMetrics &fm, const Look &loo
                                        [&fm](const QString &text) { return fm.horizontalAdvance(text); });
 }
 
-visivo::colourbar::BarFit VolumeColorbar::captionFit(const QFontMetrics &fm, const Look &look,
-                                                     double viewWidth)
+QStringList VolumeColorbar::noteLines(const QFontMetrics &fm, const Look &look)
+{
+    if (look.note.isEmpty())
+        return {};
+    if (!look.noteWrapped)
+        return { look.note };
+    return visivo::colourbar::wrapRows(visivo::colourbar::captionRows(look.note),
+                                       visivo::colourbar::kSlimCaptionPx,
+                                       [&fm](const QString &text) { return fm.horizontalAdvance(text); });
+}
+
+VolumeColorbar::Look VolumeColorbar::inForm(Look look, visivo::colourbar::StripForm form)
 {
     namespace cb = visivo::colourbar;
-    if (!look.captionOnly())
-        return cb::BarFit::Full;
-    Look form = look;
-    form.slim = false;
-    const int full = cb::columnWidth({ widthFor(fm, form) });
-    form.slim = true;
-    const int slim = cb::slimColumnWidth({ widthFor(fm, form) });
-    return cb::captionFit(viewWidth, full, slim);
+    // A caption alone wraps through `slim`; a bar keeps its colours and ticks and wraps its note.
+    look.slim = form == cb::StripForm::Slim || (look.captionOnly() && form == cb::StripForm::Wrapped);
+    look.noteWrapped = form == cb::StripForm::Wrapped && !look.captionOnly();
+    return look;
+}
+
+visivo::colourbar::StripForm VolumeColorbar::stripFormFor(const QFontMetrics &fm, const Look &look,
+                                                          double viewWidth)
+{
+    namespace cb = visivo::colourbar;
+    // The strip each form takes, measured on a copy: the column's width around the bar's.
+    const auto strip = [&](cb::StripForm form) {
+        const Look shaped = inForm(look, form);
+        const int width = widthFor(fm, shaped);
+        return shaped.slim ? cb::slimColumnWidth({ width }) : cb::columnWidth({ width });
+    };
+    return cb::stripForm(viewWidth, strip(cb::StripForm::Whole), strip(cb::StripForm::Wrapped),
+                         strip(cb::StripForm::Slim));
 }
 
 QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const Look &look,
@@ -242,6 +268,15 @@ void VolumeColorbar::setSlim(bool slim)
     if (slim == m_look.slim)
         return;
     m_look.slim = slim;
+    reposition();
+    refresh();
+}
+
+void VolumeColorbar::setNoteWrapped(bool wrapped)
+{
+    if (wrapped == m_look.noteWrapped)
+        return;
+    m_look.noteWrapped = wrapped;
     reposition();
     refresh();
 }
@@ -335,8 +370,9 @@ void VolumeColorbar::paintEvent(QPaintEvent *)
     QVector<Look *> all{ &look };
     for (Look &l : siblings)
         all << &l;
-    shareRows(all);
-    paint(painter, rect(), QFontMetrics(barFont(), painter.device()), look);
+    const QFontMetrics fm(barFont(), painter.device());
+    shareRows(all, fm);
+    paint(painter, rect(), fm, look);
 }
 
 void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetrics &fm,
@@ -382,12 +418,13 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     const bool slim = look.slim;
     const int kPad = slim ? visivo::colourbar::kSlimPad : ::kPad;
     const QString title = slim ? QString() : look.title;
-    const QString note = slim ? QString() : look.note;
+    const QStringList noteRows = slim ? QStringList() : noteLines(fm, look);
     const QString caption = slim ? QString() : look.thresholdCaption;
     const bool titleRow = !slim && (!title.isEmpty() || look.reserveTitle);
-    const bool noteRow = !slim && (!note.isEmpty() || look.reserveNote);
+    const bool noteRow = !slim && (!noteRows.isEmpty() || look.reserveNote);
+    const int noteCount = noteRow ? std::max<int>({ 1, int(noteRows.size()), look.reserveNoteRows }) : 0;
     const bool captionRow = !slim && (!caption.isEmpty() || look.reserveCaption);
-    const int titleHeight = (titleRow ? fm.height() + 4 : 0) + (noteRow ? fm.height() + 2 : 0);
+    const int titleHeight = (titleRow ? fm.height() + 4 : 0) + noteCount * (fm.height() + 2);
     const int captionHeight = captionRow ? fm.height() + 4 : 0;
     const int top = kPad + titleHeight + fm.ascent() / 2;
     const int bottom = height - kPad - captionHeight - fm.ascent() / 2;
@@ -411,8 +448,8 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
 
     if (!title.isEmpty())
         label(kPad, kPad + fm.ascent(), title);
-    if (!note.isEmpty())
-        label(kPad, kPad + fm.ascent() + (titleRow ? fm.height() + 2 : 0), note);
+    for (int i = 0; i < noteRows.size(); ++i)
+        label(kPad, kPad + fm.ascent() + ((titleRow ? 1 : 0) + i) * (fm.height() + 2), noteRows[i]);
     if (!caption.isEmpty())
         label(kPad, height - kPad - fm.descent(), caption);
     const int tickX = kPad + kSwatchWidth;
