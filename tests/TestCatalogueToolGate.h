@@ -14,6 +14,7 @@ private slots:
     void theTableKeepsAGroupTogether();
     void theMovedLeftDockEntriesAreInTheTable();
     void subfindToolsAreOfferedInSubfindWindowsOnly();
+    void theBlackHoleHistoryIsOfferedOnBlackHoleTablesOnly();
     void quantityToolsNeedATableOnTheBackend();
     void selectionDiagnosticsNeedACartesianTable();
     void unplacedSourcesFollowTheCount();

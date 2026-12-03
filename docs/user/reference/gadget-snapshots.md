@@ -473,6 +473,68 @@ Masses are in M☉ and rates in M☉/yr, physical (h removed); the answer carrie
 the cosmology. FITS and CSV copies go to the Workspace Exports with the
 definitions in the header.
 
+### Black-hole histories from the run's logs
+
+A Gadget-3 run with black holes writes a `blackhole_details` folder: one text
+file per MPI task, with a line for every black hole at every time step (its
+ID, position, mass, accretion rate, the Eddington rate and the gas around it).
+A black hole moves between tasks, so its history is spread over all the files.
+VisIVO reads them together, on the machine that holds them, and plots the
+history of any black hole by its ID: mass, accretion rate and Eddington ratio
+against redshift, cosmic time or scale factor.
+
+There are two ways in.
+
+- **From a log file or folder.** *File ▸ Open* on a file of the
+  `blackhole_details` folder (or the folder itself) opens the *Black-hole
+  history* window. The task files of the folder are read together.
+- **From the black holes of a snapshot.** Open the snapshot's type 5 table,
+  select a black hole in the 3-D view (or in the table) and choose *Tools ▸
+  Black holes ▸ Black-Hole History…*. The window looks for the
+  `blackhole_details` folder beside the snapshot or the folder that holds it;
+  when it is not there it asks for a file of it, and remembers the answer for
+  that run. In the window of a SubFind catalogue, *Object Properties…* has a
+  **Black-Hole History…** button: it draws the black hole the object's rule
+  picked (the `bh_id` column).
+
+The first read of a large run can take minutes; it shows its progress and can
+be cancelled. It leaves an index on the backend's machine, so every later
+request (another black hole, another window, the next day) is instant and only
+reads what the run has written since. A last line that is not complete yet is
+left for the next read, never half-read. Press **Read logs** again to follow a
+run in progress; the window says when the run has written more.
+
+The list has every black hole of the logs (the most massive first) with its
+steps, redshift span, final mass and fate: *seeded* (the seeding line of the log
+matches its first step in time and position) and *absorbed by*. Select several
+black holes to draw them together (up to twelve). The three plots share their
+x axis; zoom with the wheel and drag to move.
+
+**Units.** Give the window a snapshot of the run (it does when it is opened
+from one) and the masses are in M☉ with h removed, and the cosmic time is that
+of the snapshot's own Ω₀, Ω_Λ and h. Without one the masses stay in M☉/h and only
+the redshift and the scale factor are offered. The logs are in code units
+(10¹⁰ M☉/h); accretion rates are in M☉/yr either way (h cancels). The
+**Eddington ratio** is the log's accretion rate over its own `MdotEdd`, so it
+does not depend on any unit.
+
+**Mergers.** The step lines do not say who swallowed whom. A black hole whose
+ID stops before the logs end is called *absorbed* when another black hole, within
+50 length units (comoving kpc/h) of where it was last logged, jumps in mass at
+that step by what it weighed (within 20 per cent); the jump is the mass that
+is above the previous step's updated mass, which accretion does not explain.
+These mergers are marked by dashed vertical lines and listed under the plots as
+*inferred from a mass jump*, with the distance. A completed `SWALLOW` line, when
+the run writes one, is a record and is drawn solid; the lines that say a merger
+was *refused* (`would like to swallow … but …`) are counted and are not mergers.
+A merger whose absorber changes task at that step, or that happens in the
+last steps of the logs, can be missed.
+
+**Save PNG** writes the three plots; **Save CSV** writes the plotted columns,
+with the units, the binning and the mergers as comment lines. A history longer
+than 4000 steps is shown binned (the last mass of each bin, the mean accretion
+rate weighted by the step), and the window says so.
+
 ### Smoothed slices and grids
 
 A single particle's temperature or density says little on its own; a figure

@@ -1,8 +1,10 @@
 #include "ObjectPropertiesDialog.h"
 
+#include "BlackHoleHistoryDialog.h"
 #include "CatalogueFormat.h"
 #include "SimulationDiagnosticsDialog.h"
 #include "app/BackendTaskFollow.h"
+#include "app/DatasetName.h"
 #include "app/TaskQuitDrain.h"
 
 #include "qcustomplot.h"
@@ -281,6 +283,13 @@ ObjectPropertiesDialog::ObjectPropertiesDialog(const Source &source, SiblingSour
                      [this]() { this->saveTable(u"fits"_s); });
     for (QPushButton *b : { m_savePng.data(), m_savePdf.data(), m_saveCsv.data(), m_saveFits.data() })
         saveRow->addWidget(b);
+    m_bhHistory = new QPushButton(u"Black-Hole History…"_s, this);
+    m_bhHistory->setToolTip(u"Mass, accretion rate and Eddington ratio over the run of the black hole "
+                            u"the selected object's rule picked (its BH id), from the run's black-hole "
+                            u"logs."_s);
+    QObject::connect(m_bhHistory, &QPushButton::clicked, this,
+                     &ObjectPropertiesDialog::openBlackHoleHistory);
+    saveRow->addWidget(m_bhHistory);
     saveRow->addStretch(1);
     auto *close = new QPushButton(u"Close"_s, this);
     QObject::connect(close, &QPushButton::clicked, this, &QWidget::close);
@@ -770,6 +779,35 @@ void ObjectPropertiesDialog::setBusy(bool busy)
     m_savePdf->setEnabled(!busy && m_hasResult);
     m_saveCsv->setEnabled(!busy && m_hasResult);
     m_saveFits->setEnabled(!busy && m_hasResult);
+    m_bhHistory->setEnabled(!busy && m_hasResult && m_result.has(u"bh_id"_s));
+}
+
+void ObjectPropertiesDialog::openBlackHoleHistory()
+{
+    const QString title = u"Black-hole history"_s;
+    if (!m_hasResult || m_selectedRow < 0) {
+        QMessageBox::information(this, title, u"Select an object of the table first."_s);
+        return;
+    }
+    // Read as an integer (see Result::bhIds), not through the table's double.
+    const qint64 id = m_selectedRow < m_result.bhIds.size() ? m_result.bhIds[m_selectedRow] : 0;
+    if (id <= 0) {
+        QMessageBox::information(this, title,
+                                 u"The black-hole rule found no black hole for this object."_s);
+        return;
+    }
+    if (m_bhWindow) {
+        m_bhWindow->showBlackHole(id);
+        return;
+    }
+    BlackHoleHistoryDialog::Source source;
+    source.backendUrl = m_source.backendUrl;
+    source.backendToken = m_source.backendToken;
+    source.sessionId = m_source.sessionId;
+    source.snapshot = visivo::datasetFilePath(m_source.snapshotReference);
+    auto *window = new BlackHoleHistoryDialog(source, { id }, this);
+    m_bhWindow = window;
+    window->show();
 }
 
 void ObjectPropertiesDialog::adopt(const QHash<int, QString> &opened)

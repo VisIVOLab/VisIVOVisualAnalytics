@@ -155,6 +155,7 @@ inline const QStringList &taskCreateKinds()
                                     QStringLiteral("catalogue_totals"),
                                     QStringLiteral("star_formation"),
                                     QStringLiteral("object_properties"),
+                                    QStringLiteral("bh_history"),
                                     QStringLiteral("box_population"),
                                     QStringLiteral("particle_layers"),
                                     QStringLiteral("particle_maps"),

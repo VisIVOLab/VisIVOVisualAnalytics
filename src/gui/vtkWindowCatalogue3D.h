@@ -40,6 +40,7 @@
 #include <vector>
 
 class ObjectPropertiesDialog;
+class BlackHoleHistoryDialog;
 class SimulationDiagnosticsDialog;
 class WorkspaceChrome;
 class PaneToolbar;
@@ -469,6 +470,12 @@ private:
     /// this SubFind/FoF catalogue (issue #596). One dialog per window, raised again when asked
     /// for again; it selects and frames objects here, and follows the selection made here.
     void openObjectProperties();
+    /// "Black-Hole History…" from a black-hole particle table (issue #708): the history of the
+    /// black hole selected here, by its ID, from the run's `blackhole_details` logs. One window
+    /// per table, which draws the next black hole picked as well.
+    void openBlackHoleHistory();
+    /// Whether this table is a snapshot's black holes (Gadget type 5) with an ID column.
+    bool isBlackHoleTable() const;
     /// Selects the object at row @p sourceRow of this catalogue (its row in the table as
     /// opened on the backend) and, with @p frame, frames it as a double-click does. False,
     /// with a line on the status bar, when the row is not among those loaded here.
@@ -713,6 +720,7 @@ private:
     QPointer<QToolButton> m_paneCompareButton;     ///< the toolbar's "compare" button
     QPointer<QAction> m_compareQuantitiesAction;   ///< Tools > Compare Quantities
     QPointer<ObjectPropertiesDialog> m_objectProperties;   ///< Tools > Object Properties
+    QPointer<BlackHoleHistoryDialog> m_blackHoleHistory;   ///< Tools > Black-Hole History
     QPointer<QToolButton> m_paneObjectMapsButton;  ///< the toolbar's "object maps" button
     QPointer<QDoubleSpinBox> m_objectMapsBoxSpin;  ///< its box size, physical kpc
     /// How the last Object maps run framed the object (box and centre): a line of the saved

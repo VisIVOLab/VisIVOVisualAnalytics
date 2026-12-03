@@ -1126,7 +1126,8 @@ The response:
   `bh_distance_table`, `star_mass_from_ids`, `n_star`,
   `n_gas`, `n_bh`, `aperture_kpc`, `half_mass_radius_kpc`, `centre_shift_kpc`
   (those the request could compute). Masses are in Msun and lengths in
-  physical kpc, h removed.
+  physical kpc, h removed. `bh_id` travels in the table as a float64, exact up to 2^53
+  (ids above that, as some runs encode in their high bits, are rounded).
 - `units` and `descriptions` per column; `catalogue` (`kind`, `objects`,
   `selected`, `listed`); `definitions` (what each column is, the centre, the
   aperture, which objects, the minimums); `cosmology` (redshift, scale factor,
@@ -1185,6 +1186,103 @@ Measured on the Trieste snapshot (2 625 black holes, 2 607 accreting, rates
 6e-26 to 19 Msun/yr, 1000 Mpc/h box, types 2 and 3 present): under a second.
 
 ---
+
+### `POST /v1/tasks/bh_history`, `POST /v1/simulations/bh_history/list`, `/series` and `/discard`
+
+Black-hole histories from the `blackhole_details` logs of a Gadget run
+(issue #708; the user's view is in [Gadget snapshots](../../user/reference/gadget-snapshots.md)).
+The reader, the index, the units and the merger inference are in
+`backend/app/bh_details.py`.
+
+Every request names the logs and, for physical units, a snapshot of the run:
+
+```json
+{
+  "source": "/run/blackhole_details",
+  "snapshot": "/run/output/snapdir_147/snap_147.0",
+  "omega0": null, "omega_lambda": null, "hubble": null, "comoving": null,
+  "max_separation": 50.0, "mass_tolerance": 0.2
+}
+```
+
+`source` is a folder of task files or one file, inside the data roots; empty,
+it is the `blackhole_details` folder found beside the snapshot, in the folder
+that holds it or the one above (the answer carries the `source` it used).
+`snapshot` gives h, Ω₀ and Ω_Λ and the code units (its header and parameter
+file); `omega0`, `omega_lambda` and `hubble` replace or stand in for them.
+Without a Hubble parameter masses and lengths stay in M☉/h and kpc/h, and
+there is no cosmic time. `comoving` null: the snapshot's, else "the time of the
+logs is a scale factor if none is above 1" (said in `units.notes`).
+
+**`POST /v1/tasks/bh_history`** (the only route that reads the logs) also takes
+`sort` (`final_mass`, `max_mass`, `id`, `entries`, `first_time`, `last_time`),
+`descending`, `offset`, `limit` (at most 100000), `min_entries` and `workers`.
+It indexes the logs and answers, as the task result, with what `/list` answers.
+Progress is over the bytes read; a cancel keeps the earlier index. A second
+call reads only the files that changed, from the end of their last complete
+line.
+
+**`POST /v1/simulations/bh_history/list`** answers from the index
+(`needs_index: true` when there is none): `black_holes`, `rows` (per black hole:
+`id`, `entries`, `first_time`/`last_time`, `first_redshift`/`last_redshift`,
+`first_time_gyr`/`last_time_gyr`, `initial_mass`, `final_mass`, `max_mass`,
+`last_position`, `seed` (the `BHSEED` line matched by time and position, with
+the distance), `absorbed_by`, `absorbed_count`), `mergers`, `time_range`,
+`totals` (files, `growth_rows`, `growth_lines_unparsed`, `swallow_refused`,
+`swallow_completed`, `seeds`, bytes, seconds the index took), `stale` (the
+files changed since) and `units`.
+
+**`POST /v1/simulations/bh_history/series`** takes `ids` (1-64, each an unsigned 64-bit integer, else 422), `columns` and
+`max_points` (default 20000; a longer history is cut into that many bins of equal
+step count, the last mass of each and the mean rate weighted by the step) and
+answers, per black hole, `columns` (lists, `null` where a value is not finite),
+`entries`, `points`, `rows_per_point`, `repeated_rows_dropped` (a restarted run
+logs a step twice) and the `mergers` it took part in; ids not in the logs are
+in `missing`. Columns: `time` (scale factor of a comoving run), `redshift`,
+`time_gyr` (cosmic time, a cosmology needed), `mass` (the `mbh` of the step, in
+the unit of `units.mass_unit`), `eddington` (`mdot / mdot_edd`), `mdot_edd_msun_yr`,
+and the raw columns of the reference code in its order: `x y z time mbh rho
+cold_mdot cold_rho cold_csnd cold_bhvel hot_mdot hot_rho hot_csnd hot_bhvel
+mdot_edd eps_feed eps_tot dt mdot mnow`. Masses are converted by the unit factor
+(`mbh`, `mnow`, `mass`), rates to M☉/yr (`mdot`, `mdot_edd`, `cold_mdot`,
+`hot_mdot`), positions to the length unit; the rest are as logged.
+
+**`POST /v1/simulations/bh_history/discard`** deletes the index of a source.
+
+The `BHGROWTH` line layout is the one of OpenGadget3's log; a line that has the
+tag and another layout is counted in `growth_lines_unparsed`, not guessed.
+`DYNFRIC` and `VERBOSE_DYNFRIC` lines are not read. `BHSEED` lines (no ID) are
+joined to a black hole by time and position. A `SWALLOW` line that does not say
+"but" is read as a completed merger when it has `time=`, `id=` and a second ID
+after a verb (`swallow`, `merg`, `absorb`); that layout is assumed, not
+seen in a log, and the refusals are only counted.
+
+**The index.** One `.npy` shard per part of a task file (rows sorted by ID and
+time; at most 2 million rows, about 110 bytes each, in memory per worker) and a
+table of segments (one ID in one shard: where its rows are, its first and last
+time, mass and position), the mass jumps that accretion does not explain, the
+seeds and the completed swallows. A black hole's history is a binary search in
+the table and a slice of a few memory-mapped shards. It is under
+`VISIVO_BH_CACHE_DIR` (default: a hidden `.bh_histories` folder of the Workspace
+Exports), one folder per source, and costs about a fifth of the size of the
+`BHGROWTH` text it was made from. Nothing is ever written next to the logs: they may be on a read-only mount
+of another group's area (the cluster case), and the index is keyed by the logs' path with
+each file's size, head and modification time recorded in its manifest. Files are read in 8 MiB blocks, in parallel
+over byte ranges of 256 MiB at line boundaries, by `VISIVO_BH_WORKERS`
+processes (default: the CPUs the job may use, at most 32, and at most what the
+available memory holds at 0.5 GB per process). A file whose first
+bytes changed or that got shorter is read again from its start; one that only
+grew, from its last complete line. `python -m app.bh_details <folder>`
+(from `backend/`) builds the index and prints the throughput.
+
+**Merger inference.** An ID is *stopped* when its last row is more than three of
+its own steps before the end of the logs. It is matched to a mass jump (the mass
+of a step above the previous step's `Mnow`, at least 0.1 per cent of it) of
+another black hole whose step contains the time it stopped (three of its steps
+either side), within `mass_tolerance` of its last `Mnow` and `max_separation`
+(code length units) of its last position. Best match first (mass, then
+distance); a jump and an ID are used once. Without a periodic wrap: a zoom-in
+run is meant. The result says `inferred from a mass jump` in `source`.
 
 ## VBT
 
