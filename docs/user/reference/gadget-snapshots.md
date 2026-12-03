@@ -492,9 +492,15 @@ against redshift, cosmic time or scale factor.
 
 There are two ways in.
 
-- **From a log file or folder.** *File ▸ Open* on a file of the
-  `blackhole_details` folder (or the folder itself) opens the *Black-hole
-  history* window. The task files of the folder are read together.
+- **From a log file or folder.** *File ▸ Open* on the `blackhole_details`
+  folder (it is listed as one item, like a CASA image) or on a file of it opens
+  the *Black-hole history* window. A task file of a run with several of them
+  stands for its folder, so the task files are read together, whichever you
+  pick: opened from a file, the window says so ("Opened from
+  `blackhole_details_0.txt`: the index is that of its folder, so all 256 task
+  files … are read together"). A lone file, or one that is not a task file
+  (a table beside it, say), is read as itself. The *Choose…* button in the
+  window follows the same rule as *File ▸ Open*.
 - **From the black holes of a snapshot.** Open the snapshot's type 5 table,
   select a black hole in the 3-D view (or in the table) and choose *Tools ▸
   Black holes ▸ Black-Hole History…*. The window looks for the
@@ -506,8 +512,15 @@ There are two ways in.
 
 The first read of a large run can take minutes; it shows its progress and can
 be cancelled. It leaves an index on the backend's machine, so every later
-request (another black hole, another window, the next day) is instant and only
-reads what the run has written since. A last line that is not complete yet is
+request (another black hole, another window, the next day) starts from that
+index and only reads what the run has written since; on a synthetic run of
+17,000 black holes the list takes 0.4 s instead of 37.8 s (the time on a full
+run is still to be measured on the cluster). On a cluster the index can be built
+beforehand, from a login node, so that the first open finds it ready:
+`python -m app.bh_details <blackhole_details folder> --workspace <the launcher's workspace>`
+(from the `backend/` folder of the VisIVO source or image; the launcher's
+`VISIVO_WORKSPACE` does the same when it is set). The backend of that workspace
+finds the index with no further setting. A last line that is not complete yet is
 left for the next read, never half-read. Press **Read logs** again to follow a
 run in progress; the window says when the run has written more.
 

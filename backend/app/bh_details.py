@@ -151,19 +151,32 @@ _SWALLOW_DONE = re.compile(
 # ── The cache ────────────────────────────────────────────────────────────────
 
 def cache_root() -> Path:
-    """Where the indexes live: ``VISIVO_BH_CACHE_DIR``, else the backend's
-    Workspace Exports (a hidden folder every listing skips)."""
+    """Where the indexes live, the same for the backend and for the command line
+    (``python -m app.bh_details``), so an index built once is found by the backend:
+
+    1. ``VISIVO_BH_CACHE_DIR``, an explicit folder;
+    2. ``.bh_histories`` in the backend's Workspace Exports: ``VISIVO_EXPORTS_DIR``
+       (the SLURM launcher sets it to ``<workspace>/exports`` inside the job), else
+       ``~/.visivo/exports``, the backend's default.
+
+    The command line adds ``--workspace`` (or the launcher's ``VISIVO_WORKSPACE``)
+    for a login node, where the backend's own variables are not set. The backend's
+    settings module is not imported here: it makes a token and writes the token
+    file, which a command line must not."""
     explicit = os.environ.get("VISIVO_BH_CACHE_DIR", "").strip()
     if explicit:
         return Path(explicit).expanduser()
-    exports = os.environ.get("VISIVO_EXPORTS_DIR", "")
+    exports = os.environ.get("VISIVO_EXPORTS_DIR", "").strip()
     if not exports:
-        try:
-            from .dependencies import get_exports_dir  # noqa: PLC0415
-            return get_exports_dir() / ".bh_histories"
-        except Exception:   # noqa: BLE001 - a script without the backend
-            exports = str(Path.home() / ".visivo" / "exports")
-    return Path(exports) / ".bh_histories"
+        exports = str(Path.home() / ".visivo" / "exports")
+    return Path(exports).expanduser() / ".bh_histories"
+
+
+def _is_task_name(name: str) -> bool:
+    """Whether a file name is a task file's: ``blackhole*`` or ``bh*``, not an array,
+    table export or image (the one rule for the listing, the classifier and the folder)."""
+    return (name.lower().startswith(("blackhole", "bh"))
+            and Path(name).suffix.lower() not in (".npy", ".json", ".gz", ".png"))
 
 
 def source_files(source: str | Path, sniff: bool = True) -> list[Path]:
@@ -177,8 +190,7 @@ def source_files(source: str | Path, sniff: bool = True) -> list[Path]:
     if not p.is_dir():
         raise ValueError(f"{p} is neither a black-hole details file nor a folder of them.")
     every = sorted(f for f in p.iterdir() if f.is_file() and not f.name.startswith("."))
-    named = [f for f in every if f.name.lower().startswith(("blackhole", "bh"))
-             and f.suffix.lower() not in (".npy", ".json", ".gz", ".png")]
+    named = [f for f in every if _is_task_name(f.name)]
     if named or not sniff:
         if not named:
             raise ValueError(f"{p} holds no black-hole details file (blackhole_details_N).")
@@ -206,14 +218,104 @@ def looks_like_details(head: bytes) -> bool:
     return _LOG_TAGS.search(head) is not None
 
 
-def details_folder(path: str | Path) -> Path | None:
-    """The folder of task files a log file belongs to, when it holds more than
-    one such file (a run's ``blackhole_details``); None for a lone file."""
-    folder = Path(path).parent
+#: How far a folder is looked into to decide it holds logs: this many task files (an early
+#: task with no black hole writes an empty file, so the first is not enough), of this many
+#: leading bytes, out of this many directory entries (a folder of a network disk is not
+#: walked to its end for a name check).
+SNIFF_FILES = 8
+SNIFF_HEAD = 1 << 16
+SCAN_ENTRIES = 20000
+
+
+def folder_has_logs(folder: str | Path) -> bool:
+    """Whether a folder holds ``blackhole_details`` logs: one of its first few task files
+    (by name, ``SNIFF_FILES`` of them) starts with a log line. The file browser and the
+    classifier both ask this, so a folder that is listed as logs is one that opens."""
+    candidates: list[Path] = []
     try:
-        return folder if len(source_files(folder, sniff=False)) > 1 else None
+        with os.scandir(folder) as entries:
+            for seen, entry in enumerate(entries):
+                if seen >= SCAN_ENTRIES:
+                    break
+                if _is_task_name(entry.name) and not entry.name.startswith(".") \
+                        and entry.is_file():
+                    candidates.append(Path(entry.path))
+                    if len(candidates) >= SNIFF_FILES:
+                        break
+        for path in sorted(candidates):
+            with open(path, "rb") as handle:
+                if looks_like_details(handle.read(SNIFF_HEAD)):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def _task_pattern(name: str) -> tuple[str, str] | None:
+    """The shape of a task file's name, ``blackhole_details_<N>.txt`` -> (prefix, suffix);
+    None when the name carries no task number."""
+    m = re.match(r"^(.*?)\d+(\.[^.\d][^.]*)?$", name)
+    return (m.group(1), m.group(2) or "") if m else None
+
+
+def details_folder(path: str | Path) -> Path | None:
+    """The folder of task files a log file belongs to: the file's parent when the file is
+    one of its task files and the parent holds more than one file of the same numbered
+    name (``blackhole_details_0``, ``_1``, ...); None for a lone file, one that is not a
+    task file (``mylog.txt``), or one beside unrelated ``bh_*`` tables."""
+    p = Path(path)
+    shape = _task_pattern(p.name)
+    if shape is None or not _is_task_name(p.name):
+        return None
+    try:
+        with open(p, "rb") as handle:
+            if not looks_like_details(handle.read(SNIFF_HEAD)):
+                return None
+        same = [f for f in source_files(p.parent, sniff=False) if _task_pattern(f.name) == shape]
     except (OSError, ValueError):
         return None
+    return p.parent if len(same) > 1 and p in same else None
+
+
+#: What the file browser lists as one dataset: the folder of a run's task files.
+FOLDER_KIND = "bh_details"
+
+
+def folder_kind(path: str | Path) -> str | None:
+    """``"bh_details"`` for a directory that is a run's ``blackhole_details`` folder
+    (named ``blackhole*`` or ``bh*``, with task files of that name in it that start with a
+    log line), else None. The name is checked first: the file browser asks of every folder
+    it lists, and a folder of a network disk is not read for nothing."""
+    p = Path(path)
+    if not p.name.lower().startswith(("blackhole", "bh")):
+        return None
+    return FOLDER_KIND if folder_has_logs(p) else None
+
+
+_CANON: dict[tuple, Path] = {}
+_CANON_MAX = 256
+
+
+def canonical_source(path: str | Path) -> Path:
+    """The source an index is made for and looked up by: one task file of a folder of
+    several is that folder (a black hole's history is spread over all of them), anything
+    else is itself. The routes and the command line both go through it, so an index made
+    from either is found by the other. The answer is kept per (file, folder modification
+    time): a series request asks it again and again and must not re-read the folder."""
+    p = Path(path)
+    if not p.is_file():
+        return p
+    try:
+        key = (str(p), p.stat().st_mtime_ns, p.parent.stat().st_mtime_ns)
+    except OSError:
+        return p
+    hit = _CANON.get(key)
+    if hit is None:
+        hit = details_folder(p) or p
+        if len(_CANON) >= _CANON_MAX:
+            _CANON.clear()
+        _CANON[key] = hit
+    return hit
 
 
 def guess_logs(snapshot: str | Path) -> Path | None:
@@ -593,6 +695,8 @@ def build_index(source: str | Path, *, workers: int | None = None,
                                                                 else end) - begin})
         if not jobs and not dropped:
             # Nothing changed since the last look: the index on disk stays as it is.
+            if progress is not None:
+                progress(1.0, f"The index of {len(files)} files is up to date")
             return load_index(src)
         total = float(sum(j["weight"] for j in jobs)) or 1.0
         results: list = []
@@ -807,6 +911,12 @@ def load_index(source: str | Path) -> "Index | None":
     return index
 
 
+def _pad(*times: float) -> float:
+    """A rounding allowance for the search bounds of the merger inference: a relative 1e-9
+    of the times involved (the scale factor of a run, or the time of a non-cosmological one)."""
+    return 1e-9 * sum(abs(t) for t in times)
+
+
 @dataclass
 class Index:
     source: Path
@@ -1001,7 +1111,14 @@ class Index:
             stopped = np.flatnonzero(table["t_last"] < t_end - STOPPED_STEPS * step - 1e-12)
             events = self._all_events()
             pairs = []
-            reach = float(np.max(events["t_next"] - events["t_prev"])) if len(events) else 0.0
+            # Contiguous copies: ``events["t_next"]`` is a strided view, which ``searchsorted``
+            # copies at every call (a full pass over the events for each candidate: minutes
+            # on a full run's tens of millions of events).
+            t_next = np.ascontiguousarray(events["t_next"])
+            jump = np.ascontiguousarray(events["jump"])
+            reach = float(np.max(t_next - events["t_prev"])) if len(events) else 0.0
+            by_jump = np.argsort(jump, kind="stable")   # event indices, smallest jump first
+            jump_sorted = jump[by_jump]
             for k in stopped:
                 if int(table["id"][k]) in known:
                     continue
@@ -1009,9 +1126,27 @@ class Index:
                 if not (ma > 0 and math.isfinite(ma)):
                     continue
                 slack = STOPPED_STEPS * float(step[k])
-                lo = np.searchsorted(events["t_next"], ta - slack, side="left")
-                hi = np.searchsorted(events["t_next"], ta + slack + reach, side="right")
-                near = events[lo:hi]
+                # Two ways to the same events, the narrower one is taken: the steps around
+                # the candidate's end (a fine time step puts a great many events there) or
+                # the jumps of about its mass (gas swallowed is far lighter than a black
+                # hole). The test below is the same either way.
+                # Bounds a little wide (``_pad``): ``t - slack`` rounded up must not leave out
+                # an event the exact test below accepts.
+                pad = _pad(ta, slack, reach)
+                t_lo = np.searchsorted(t_next, ta - slack - pad, side="left")
+                t_hi = np.searchsorted(t_next, ta + slack + reach + pad, side="right")
+                # An additive allowance of the mass: a tolerance near 1 puts the lower bound
+                # near 0, where a relative one is no allowance at all.
+                m_pad = 1e-9 * ma
+                m_lo = np.searchsorted(jump_sorted, ma * (1 - mass_tolerance) - m_pad,
+                                       side="left")
+                m_hi = np.searchsorted(jump_sorted, ma * (1 + mass_tolerance) + m_pad,
+                                       side="right")
+                if m_hi - m_lo < t_hi - t_lo:
+                    index = np.sort(by_jump[m_lo:m_hi])
+                else:
+                    index = np.arange(t_lo, t_hi)
+                near = events[index]
                 miss = np.abs(near["jump"] - ma) / ma
                 ok = ((near["id"] != table["id"][k]) & (miss <= mass_tolerance)
                       & (near["t_prev"] - slack <= ta) & (ta <= near["t_next"] + slack))
@@ -1021,16 +1156,20 @@ class Index:
                                     + (table["y_last"][k] - e["y"]) ** 2
                                     + (table["z_last"][k] - e["z"]) ** 2)
                     if sep <= max_separation:
-                        pairs.append((float(miss[j]), sep, int(k), lo + int(j)))
+                        pairs.append((float(miss[j]), sep, int(k), int(index[j])))
             used_events, used_bh = set(), set()
             # The jump of a merger the log records is accounted for: it is not another's.
             for s in self.tables["swallows"]:
                 k = by_id.get(int(s["absorbed"]))
                 slack = STOPPED_STEPS * float(step[k]) if k is not None else 0.0
-                near = np.flatnonzero((events["id"] == s["absorber"])
-                                      & (events["t_prev"] - slack <= s["time"])
-                                      & (s["time"] <= events["t_next"] + slack))
-                used_events.update(int(j) for j in near)
+                pad = _pad(float(s["time"]), slack, reach)
+                lo = np.searchsorted(t_next, s["time"] - slack - pad, side="left")
+                hi = np.searchsorted(t_next, s["time"] + slack + reach + pad, side="right")
+                near = events[lo:hi]
+                hit = np.flatnonzero((near["id"] == s["absorber"])
+                                     & (near["t_prev"] - slack <= s["time"])
+                                     & (s["time"] <= near["t_next"] + slack))
+                used_events.update(lo + int(j) for j in hit)
             for miss, sep, k, j in sorted(pairs):
                 if k in used_bh or j in used_events:
                     continue
@@ -1315,12 +1454,21 @@ if __name__ == "__main__":   # pragma: no cover - the check to run on a cluster
         description="Index a blackhole_details folder and print the throughput.")
     parser.add_argument("source", help="the blackhole_details folder (or one file)")
     parser.add_argument("--workers", type=int, default=None)
-    parser.add_argument("--cache", help="folder for the index (VISIVO_BH_CACHE_DIR)")
+    parser.add_argument("--cache", help="folder for the index (VISIVO_BH_CACHE_DIR); by default "
+                        "the one the backend uses")
+    parser.add_argument("--workspace", help="the backend's workspace (the launcher's "
+                        "--workspace): the index goes where that backend looks for it")
     args = parser.parse_args()
+    workspace = args.workspace or ("" if os.environ.get("VISIVO_EXPORTS_DIR")
+                                   else os.environ.get("VISIVO_WORKSPACE", ""))
     if args.cache:
         os.environ["VISIVO_BH_CACHE_DIR"] = args.cache
+    elif workspace and not os.environ.get("VISIVO_BH_CACHE_DIR"):
+        os.environ["VISIVO_BH_CACHE_DIR"] = str(Path(workspace).expanduser() / "exports"
+                                                / ".bh_histories")
+    print(f"index folder: {cache_root()}", file=sys.stderr)
     t0 = time.perf_counter()
-    built = build_index(args.source, workers=args.workers,
+    built = build_index(canonical_source(args.source), workers=args.workers,
                         progress=lambda f, note: print(f"\r{100 * f:5.1f}%  {note}", end="",
                                                        file=sys.stderr))
     dt = time.perf_counter() - t0

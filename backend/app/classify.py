@@ -485,10 +485,11 @@ def _classify_bh_details(path: Path, head: bytes | None = None) -> dict | None:
     if path.is_dir():
         try:
             files = bh_details.source_files(path, sniff=False)
-            with open(files[0], "rb") as handle:
-                if not bh_details.looks_like_details(handle.read(_SNIFF_BYTES)):
-                    return None
         except (OSError, ValueError):
+            return None
+        # The same rule as the file browser's (a few task files, not only the first: an
+        # early task with no black hole writes an empty one), so a listed folder opens.
+        if not bh_details.folder_has_logs(path):
             return None
         return _result("bh_details", "bh_history", True,
                        f"Black-hole logs of a Gadget run ({len(files)} task files).",

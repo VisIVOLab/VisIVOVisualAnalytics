@@ -31,6 +31,14 @@ public:
     ~RemoteFileBrowserDialog() override;
 
     QString selectedFilePath() const;
+    /// The backend's `dataset` kind of the pick when it is a directory listed as one dataset
+    /// ("casa", "miriad", "bh_details"); empty for a file.
+    QString selectedDatasetKind() const;
+
+    /// Let a run's black-hole logs folder (kind "bh_details") be picked as one dataset. Off by
+    /// default, so a caller that wants files (regions, catalogues, ...) never gets a folder
+    /// back; File > Open and the black-hole history window turn it on.
+    void setAllowLogFolders(bool allow);
 
     /// Let the user pick several files (Ctrl/Shift-click): selectedFilePaths()
     /// then lists every selected file in the order shown, selectedFilePath()
@@ -112,6 +120,7 @@ private:
     QString selectedPath;
     QStringList selectedPaths;   ///< every selectable row picked (multi-select only)
     bool allowMultiple{ false };
+    bool allowLogFolders{ false };   ///< a bh_details folder is pickable (setAllowLogFolders)
     QString currentDirectory;
     std::vector<BackendFileEntry> currentEntries;
 };

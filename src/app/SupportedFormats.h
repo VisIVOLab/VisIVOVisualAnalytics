@@ -229,13 +229,26 @@ inline bool fileTypeMatches(QStringView name, FileType type)
 /// ATCA images `AGN_SHORES_I`) belongs to every group that lists FITS names:
 /// the FITS group, the catalogues (FITS tables) and "All supported files".
 ///
-/// `dataset` is the entry's `dataset` kind ("casa", "miriad", or empty): a
-/// directory that is one image (#495) is listed under its own group, "All
-/// supported files" and "All files", whatever it is called.
+/// Whether a directory's `dataset` kind is an image the backend converts to FITS
+/// ("casa", "miriad"), as against a directory that opens as it is ("bh_details").
+inline bool isImageDirectoryKind(QStringView dataset)
+{
+    using namespace Qt::StringLiterals;
+    return dataset == u"casa"_s || dataset == u"miriad"_s;
+}
+
+/// `dataset` is the entry's `dataset` kind ("casa", "miriad", "bh_details", or
+/// empty): a directory that is one image (#495) is listed under its own group,
+/// "All supported files" and "All files", whatever it is called; a run's
+/// `blackhole_details` folder (#729) under the Gadget group and the same two.
 inline bool fileTypeMatchesEntry(QStringView name, bool isFits, FileType type,
                                  QStringView dataset = {})
 {
     using namespace Qt::StringLiterals;
+    if (dataset == u"bh_details"_s) {
+        return type == FileType::Gadget || type == FileType::AllSupported
+                || type == FileType::AllFiles;
+    }
     if (!dataset.isEmpty()) {
         return type == FileType::RadioImage || type == FileType::AllSupported
                 || type == FileType::AllFiles;

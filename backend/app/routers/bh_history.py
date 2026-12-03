@@ -37,7 +37,11 @@ def _source(request: BhRunRequest) -> str:
     """The logs' path, confined to the data roots like every other path; the
     folder beside the snapshot when none is given."""
     if request.source:
-        return str(_normalize_path(request.source))
+        # One task file of a folder of several is the folder's index (as the classifier says:
+        # open_path), not a one-file index of its own; the answer's `source` names the folder
+        # (issue #729). The folder is checked against the data roots like the path given.
+        path = _normalize_path(request.source)
+        return str(_normalize_path(str(bh_details.canonical_source(path))))
     if request.snapshot:
         found = bh_details.guess_logs(_normalize_path(request.snapshot))
         if found is not None:
@@ -90,12 +94,24 @@ def _run_series(request: BhSeriesRequest) -> BhSeriesResponse:
         return BhSeriesResponse(valid=False, error=str(exc))
 
 
+#: The share of the bar that reading the logs takes; the rest is the listing (the
+#: mergers are worked out from the index, which takes seconds on a full run).
+_READ_SHARE = 0.9
+
+
 def _run_index(request: BhListRequest, progress=None, stop=None) -> BhListResponse:
     try:
         where = _source(request)
-        index = bh_details.build_index(where, workers=request.workers, progress=progress,
-                                       stop=stop)
-        return _list(request, index, where)
+        index = bh_details.build_index(
+            where, workers=request.workers, stop=stop,
+            progress=None if progress is None else
+            (lambda fraction, note=None: progress(_READ_SHARE * fraction, note)))
+        if progress is not None:
+            progress(_READ_SHARE, "Listing the black holes and matching the mergers")
+        out = _list(request, index, where)
+        if progress is not None:
+            progress(1.0, "Done")
+        return out
     except bh_details.Cancelled:
         return BhListResponse(valid=False, error="Cancelled.")
     except (ValueError, PermissionError, OSError) as exc:

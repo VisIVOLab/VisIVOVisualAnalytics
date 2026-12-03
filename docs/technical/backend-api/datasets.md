@@ -1221,9 +1221,14 @@ logs is a scale factor if none is above 1" (said in `units.notes`).
 `sort` (`final_mass`, `max_mass`, `id`, `entries`, `first_time`, `last_time`),
 `descending`, `offset`, `limit` (at most 100000), `min_entries` and `workers`.
 It indexes the logs and answers, as the task result, with what `/list` answers.
-Progress is over the bytes read; a cancel keeps the earlier index. A second
-call reads only the files that changed, from the end of their last complete
-line.
+A `source` that is one task file of a folder of several is the folder's index
+(the history of a black hole is spread over all of them); `source` in the
+answer names the folder. A lone file stays its own source.
+Progress is over the bytes read (the first 90 % of the bar; the rest is the
+listing and the merger matching, with their own notes); a cancel keeps the
+earlier index. A second call reads only the files that changed, from the end of
+their last complete line; when nothing changed it reads no log and answers
+"The index of N files is up to date" at once.
 
 **`POST /v1/simulations/bh_history/list`** answers from the index
 (`needs_index: true` when there is none): `black_holes`, `rows` (per black hole:
@@ -1267,7 +1272,8 @@ time, mass and position), the mass jumps that accretion does not explain, the
 seeds and the completed swallows. A black hole's history is a binary search in
 the table and a slice of a few memory-mapped shards. It is under
 `VISIVO_BH_CACHE_DIR` (default: a hidden `.bh_histories` folder of the Workspace
-Exports), one folder per source, and costs about a fifth of the size of the
+Exports: `VISIVO_EXPORTS_DIR`, which the SLURM launcher sets to
+`<workspace>/exports`, else `~/.visivo/exports`), one folder per source, and costs about a fifth of the size of the
 `BHGROWTH` text it was made from. Nothing is ever written next to the logs: they may be on a read-only mount
 of another group's area (the cluster case), and the index is keyed by the logs' path with
 each file's size, head and modification time recorded in its manifest. Files are read in 8 MiB blocks, in parallel
@@ -1276,7 +1282,16 @@ processes (default: the CPUs the job may use, at most 32, and at most what the
 available memory holds at 0.5 GB per process). A file whose first
 bytes changed or that got shorter is read again from its start; one that only
 grew, from its last complete line. `python -m app.bh_details <folder>`
-(from `backend/`) builds the index and prints the throughput.
+(from `backend/`) builds the index and prints the throughput and the index
+folder it used (`--workers`). The command line and the backend resolve that
+folder alike (`cache_root`), without importing the backend's settings (which
+would make a token): `--cache DIR` or `VISIVO_BH_CACHE_DIR` name it; `--workspace
+DIR`, or the launcher's `VISIVO_WORKSPACE` when `VISIVO_EXPORTS_DIR` is not set
+(a login node), means `DIR/exports/.bh_histories`, the folder of the backend the
+launcher starts with that workspace. An index is keyed by the source's resolved
+path: the logs must be at the same path on the node that builds it and in the
+backend's container. The list route's `dataset: "bh_details"` entry in
+`/v1/files/list` lets a client open the folder like a file (see Files).
 
 **Merger inference.** An ID is *stopped* when its last row is more than three of
 its own steps before the end of the logs. It is matched to a mass jump (the mass
@@ -1286,6 +1301,23 @@ either side), within `mass_tolerance` of its last `Mnow` and `max_separation`
 (code length units) of its last position. Best match first (mass, then
 distance); a jump and an ID are used once. Without a periodic wrap: a zoom-in
 run is meant. The result says `inferred from a mass jump` in `source`.
+For each candidate the search takes the narrower of two sets of jumps: those
+whose step ends near where it stopped, or those of about its mass (both sorted
+once, contiguous in memory); the test applied to them is the same, so the
+answer does not depend on which. A fine time step puts millions of jumps near
+a stopped black hole while the jumps of about its mass are few. Measured on a
+synthetic run of 17,000 black holes: the list took 37.8 s before and takes 0.4 s
+now; the time on a full run is still to be measured on the cluster.
+
+A folder is recognised as a run's logs (`folder_kind`, `classify`: the same
+rule) when its name starts with `blackhole` or `bh` and one of its first
+`SNIFF_FILES` (8) task files, in directory order, starts with a log line in its
+first 64 KB (an early task that held no black hole writes an empty file); the
+directory scan stops after `SCAN_ENTRIES` entries. A file maps to its folder
+(`canonical_source`) only when it is itself a log and the folder holds at least
+two files of the same numbered name (`blackhole_details_0`, `_1`, ...); a lone
+log, or one beside `bh_table.csv`, is its own source. The answer is kept per
+(file, folder modification time).
 
 ## VBT
 

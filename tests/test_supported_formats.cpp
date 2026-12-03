@@ -279,6 +279,24 @@ void TestSupportedFormats::aCasaOrMiriadDirectoryIsListedAsOneImage()
     QVERIFY(BackendClient::isDatasetDirectory(u"/data/other.MIR"_s));
     QVERIFY(!BackendClient::isCompressedFitsName(u"/data/folder"_s));
     QVERIFY(!BackendClient::isCompressedFitsName(u"/data/cube.fits"_s));
+
+    // A run's blackhole_details folder (#729) is a directory that opens as it is: listed under
+    // the Gadget group and the two catch-alls, never converted like an image.
+    QVERIFY(visivo::fileTypeMatchesEntry(u"blackhole_details", false, FileType::Gadget,
+                                         u"bh_details"));
+    QVERIFY(visivo::fileTypeMatchesEntry(u"blackhole_details", false, FileType::AllSupported,
+                                         u"bh_details"));
+    QVERIFY(visivo::fileTypeMatchesEntry(u"blackhole_details", false, FileType::AllFiles,
+                                         u"bh_details"));
+    QVERIFY(!visivo::fileTypeMatchesEntry(u"blackhole_details", false, FileType::RadioImage,
+                                          u"bh_details"));
+    QVERIFY(!visivo::fileTypeMatchesEntry(u"blackhole_details", false, FileType::Fits,
+                                          u"bh_details"));
+    QVERIFY(visivo::isImageDirectoryKind(u"casa"));
+    QVERIFY(visivo::isImageDirectoryKind(u"miriad"));
+    QVERIFY(!visivo::isImageDirectoryKind(u"bh_details"));
+    QVERIFY(!visivo::isImageDirectoryKind(u""));
+    QVERIFY(!BackendClient::isCompressedFitsName(u"/data/run/blackhole_details"_s));
 }
 
 void TestSupportedFormats::aFitsTheBackendRecognisedByContentIsListedWithTheFitsGroups()

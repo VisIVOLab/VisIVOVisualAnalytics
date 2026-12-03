@@ -133,14 +133,17 @@ void BlackHoleHistoryDialog::buildUi()
                        u"one found beside the snapshot."_s);
     row->addWidget(m_logs, 1);
     m_browse = new QPushButton(u"Choose…"_s, this);
-    m_browse->setToolTip(u"Pick a file of the blackhole_details folder: all its task files are "
-                         u"read together."_s);
+    m_browse->setToolTip(u"Pick the blackhole_details folder, or a file in it: all its task "
+                         u"files are read together."_s);
     QObject::connect(m_browse, &QPushButton::clicked, this, &BlackHoleHistoryDialog::chooseLogs);
     row->addWidget(m_browse);
     m_read = new QPushButton(u"Read logs"_s, this);
     m_read->setToolTip(u"Read the logs again: only what the run has written since is read."_s);
     QObject::connect(m_read, &QPushButton::clicked, this, [this]() {
-        m_source.logs = m_logs->text().trimmed();
+        const QString typed = m_logs->text().trimmed();
+        if (typed != m_source.logs)
+            m_source.openedFrom.clear();   // another place than the one opened from
+        m_source.logs = typed;
         this->readLogs();
     });
     row->addWidget(m_read);
@@ -153,6 +156,13 @@ void BlackHoleHistoryDialog::buildUi()
     m_progress = new QProgressBar(this);
     m_progress->setVisible(false);
     outer->addWidget(m_progress);
+    m_scope = new QLabel(this);
+    m_scope->setWordWrap(true);
+    m_scope->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+    m_scope->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_scope->setText(bh::scopeNote(m_source.openedFrom, m_source.logs, 0));
+    m_scope->setVisible(!m_scope->text().isEmpty());
+    outer->addWidget(m_scope);
     m_status = new QLabel(this);
     m_status->setWordWrap(true);
     m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -289,18 +299,30 @@ void BlackHoleHistoryDialog::chooseLogs()
     const QPointer<RemoteFileBrowserDialog> guard(browser);
     browser->setFileTypes({ visivo::FileType::AllFiles }, visivo::FileType::AllFiles,
                           u"blackhole-logs"_s);
-    browser->setPurpose(u"Choose a file of the blackhole_details folder"_s);
+    browser->setAllowLogFolders(true);
+    browser->setPurpose(u"Choose the blackhole_details folder, or a file in it"_s);
     const bool accepted = browser->exec() == QDialog::Accepted;
     if (!self || !guard)
         return;
     const QString picked = accepted ? browser->selectedFilePath() : QString();
+    const QString kind = accepted ? browser->selectedDatasetKind() : QString();
     browser->deleteLater();
     if (picked.isEmpty())
         return;
-    // The task files together are one run's logs: the folder of the one picked.
-    const QString folder = bh::folderOf(picked);
-    m_logs->setText(folder);
-    m_source.logs = folder;
+    // All files also lists a CASA or MIRIAD image directory as one pickable dataset; it is no
+    // black-hole log, and its parent folder is not either.
+    if (visivo::isImageDirectoryKind(kind)) {
+        QMessageBox::information(this, u"Black-hole histories"_s,
+                                 u"%1 is an image (a CASA or MIRIAD directory), not black-hole "
+                                 u"logs. Choose the blackhole_details folder of the run, or one "
+                                 u"of the task files in it."_s.arg(QFileInfo(picked).fileName()));
+        return;
+    }
+    // Send what was picked as it is: whether a file stands for its folder is the backend's rule
+    // (canonical_source, the one File > Open takes), and the answer's `source` says what it read.
+    m_logs->setText(picked);
+    m_source.logs = picked;
+    m_source.openedFrom = kind.isEmpty() ? picked : QString();
     this->readLogs();
 }
 
@@ -399,6 +421,8 @@ void BlackHoleHistoryDialog::showListing(const bh::Listing &listing)
         m_logs->setText(listing.source);
         rememberLogs(m_source.snapshot, listing.source);
     }
+    m_scope->setText(bh::scopeNote(m_source.openedFrom, m_source.logs, listing.files));
+    m_scope->setVisible(!m_scope->text().isEmpty());
 
     const QVector<qint64> keep = m_wanted.isEmpty() ? this->selectedIds() : m_wanted;
     m_table->setSortingEnabled(false);
