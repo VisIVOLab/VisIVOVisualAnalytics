@@ -628,6 +628,28 @@ def _log_light(values, log10: bool) -> np.ndarray:
         return np.log10(v)
 
 
+#: The colour column "Speed |v|" the desktop client offers beside the table's own columns: not a
+#: column of the table but √(vx² + vy² + vz²) of its velocity columns, as the client's own colour
+#: mapping (vtkWindowCatalogue3D::mappedColorValue) takes it, in the table's velocity units.
+SPEED_FIELD = "Speed |v|"
+
+
+def colour_values(columns, field: str, rows: np.ndarray, velocity=None) -> np.ndarray:
+    """The values of the colour column ``field`` on ``rows`` (float64). A real column of that name
+    wins; ``SPEED_FIELD`` is otherwise the speed from the ``velocity`` columns (three names)."""
+    if field in columns:
+        return np.asarray(columns[field][rows], dtype=np.float64)
+    if field != SPEED_FIELD:
+        raise ValueError(f"Unknown colour field: {field!r}")
+    if not velocity or len(velocity) != 3 or any(n not in columns for n in velocity):
+        raise ValueError(f"Colour field {SPEED_FIELD!r} needs the velocity columns (VX, VY, VZ).")
+    total = np.zeros(len(rows), dtype=np.float64)
+    for name in velocity:
+        component = np.asarray(columns[name][rows], dtype=np.float64)
+        total += component * component
+    return np.sqrt(total)
+
+
 def velocity_dispersion(positions: np.ndarray, velocities: np.ndarray,
                         neighbours: int = 32, *, boxsize=None, region=None) -> np.ndarray:
     """Each particle's local velocity dispersion: the one-dimensional spread

@@ -21,7 +21,7 @@ import unicodedata
 
 import numpy as np
 
-from .particle_raytrace import KERNEL_LABELS
+from .particle_raytrace import KERNEL_LABELS, SPEED_FIELD
 
 RELATIVE = "relative"
 #: The kernels a map is drawn with (particle_raytrace.projected_maps), as the
@@ -272,6 +272,8 @@ def _value_unit(colour_by, field, velocity, physical, stored) -> tuple[str, floa
         field = (velocity or ("vx",))[0]
     elif colour_by != "colour" or not field:
         return "none", 1.0
+    elif field == SPEED_FIELD and field not in physical and field not in stored:
+        field = (velocity or ("vx",))[0]   # the speed has its velocity columns' unit
     if field in physical:
         return physical[field]["unit"], float(physical[field]["factor"])
     unit = stored.get(field)

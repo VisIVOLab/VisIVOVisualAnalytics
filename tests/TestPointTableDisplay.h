@@ -40,4 +40,6 @@ private slots:
 
     void aColourBarNamesTheUnitTheTableStates();
     void aColourBarLeavesOutAUnitThatSaysNothing();
+    void aRayTracedViewColouredBySpeedNamesItAndItsVelocityColumns();
+    void aSpeedWithoutARampOrColumnsStaysAsItWas();
 };
