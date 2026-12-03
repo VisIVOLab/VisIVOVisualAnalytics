@@ -33,6 +33,10 @@ struct RaytraceOverlay
     /// (ColourBarColumn), fed from raytraceBarLook(), and a saved still gets the
     /// strip added (withBarStrip). Never over the data (#682).
     bool barOutside = false;
+    /// The width of the view the strip stood beside on screen (logical pixels): a caption
+    /// alone is fitted to it in a saved still as in the view (VolumeColorbar::captionFit,
+    /// #733). 0 when unknown: the caption is whole.
+    double stripViewWidth = 0.0;
     bool hasBounds = false;
     std::array<double, 6> bounds{};   ///< xmin xmax ymin ymax zmin zmax
     /// The renderer projects without perspective (a projected map).

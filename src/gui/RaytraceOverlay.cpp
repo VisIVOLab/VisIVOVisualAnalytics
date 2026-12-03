@@ -232,20 +232,16 @@ QImage withBarStrip(const QImage &image, const RaytraceOverlay &overlay, const Q
     const double s = std::max(0.1, overlay.scale);
     QFont font = overlay.font;
     const QFontMetrics fm(font);
-    // A caption alone fitted as in the view (VolumeColorbar::captionFit). The view was the
-    // picture and the strip of the form it showed, so each form is tried with its own strip.
-    const double picture = image.width() / s;
-    const int fullStrip = colourbar::columnWidth({ VolumeColorbar::widthFor(fm, *look) });
-    VolumeColorbar::Look slimLook = *look;
-    slimLook.slim = true;
-    const int slimStrip = colourbar::slimColumnWidth({ VolumeColorbar::widthFor(fm, slimLook) });
-    int logicalStrip = fullStrip;   // the strip as the view's column, in the picture's scale
-    if (VolumeColorbar::captionFit(fm, *look, picture + fullStrip) != colourbar::BarFit::Full) {
-        if (VolumeColorbar::captionFit(fm, *look, picture + slimStrip) == colourbar::BarFit::Hidden)
-            return image;
-        look = slimLook;
-        logicalStrip = slimStrip;
-    }
+    // A caption alone wrapped or left out as it was in the view (VolumeColorbar::captionFit):
+    // the picture's own width cannot say, as the strip took its share of the view.
+    const auto fit = VolumeColorbar::captionFit(fm, *look, overlay.stripViewWidth);
+    if (fit == colourbar::BarFit::Hidden)
+        return image;
+    look->slim = fit == colourbar::BarFit::Slim;
+    // The strip as the view's column: the bar's width, in the picture's scale.
+    const int width = VolumeColorbar::widthFor(fm, *look);
+    const int logicalStrip = look->slim ? colourbar::slimColumnWidth({ width })
+                                        : colourbar::columnWidth({ width });
     // Even, so a movie of these frames keeps the even width its encoder needs.
     const int strip = (int(std::lround(logicalStrip * s)) + 1) & ~1;
     QImage out(image.width() + strip, image.height(), QImage::Format_RGB32);

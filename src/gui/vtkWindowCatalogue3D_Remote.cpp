@@ -1236,7 +1236,13 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
             return self && self->m_rtView ? self->m_rtView->autoExposure() : 0.0;
         };
         out.overlay = [self]() {
-            return self && self->m_rtView ? self->m_rtView->overlay() : visivo::RaytraceOverlay();
+            if (!self || !self->m_rtView)
+                return visivo::RaytraceOverlay();
+            visivo::RaytraceOverlay o = self->m_rtView->overlay();
+            // A caption alone is wrapped or left out in the file as beside this view.
+            if (self->m_renderHost)
+                o.stripViewWidth = self->m_renderHost->width();
+            return o;
         };
         // Its colour bar stands in the strip beside the view, not over the picture (#682).
         QObject::connect(this->m_rtView, &RaytraceViewport::overlayChanged, this,
