@@ -232,12 +232,12 @@ QImage withBarStrip(const QImage &image, const RaytraceOverlay &overlay, const Q
     const double s = std::max(0.1, overlay.scale);
     QFont font = overlay.font;
     const QFontMetrics fm(font);
-    // A caption alone wrapped or left out as it was in the view (VolumeColorbar::captionFit):
-    // the picture's own width cannot say, as the strip took its share of the view.
-    const auto fit = VolumeColorbar::captionFit(fm, *look, overlay.stripViewWidth);
-    if (fit == colourbar::BarFit::Hidden)
+    // The strip as narrow as it was in the view (VolumeColorbar::stripFormFor): the picture's own
+    // width cannot say, as the strip took its share of the view.
+    const auto form = VolumeColorbar::stripFormFor(fm, *look, overlay.stripViewWidth);
+    if (form == colourbar::StripForm::Hidden)
         return image;
-    look->slim = fit == colourbar::BarFit::Slim;
+    *look = VolumeColorbar::inForm(*look, form);
     // The strip as the view's column: the bar's width, in the picture's scale.
     const int width = VolumeColorbar::widthFor(fm, *look);
     const int logicalStrip = look->slim ? colourbar::slimColumnWidth({ width })

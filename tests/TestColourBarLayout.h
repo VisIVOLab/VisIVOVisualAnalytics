@@ -16,6 +16,7 @@ private slots:
     void captionWithoutBarIsOneRowPerSentence();
     void slimCaptionWrapsAtSpaces();
     void captionGivesWayInANarrowView();
+    void barWithACaptionGivesWayInANarrowView();
     void columnIsEmptyWithoutBars();
     void columnHoldsBarsSideBySide();
     void offsetsStartAtTheEdge();

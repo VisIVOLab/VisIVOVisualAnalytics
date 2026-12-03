@@ -76,6 +76,32 @@ void TestColourBarLayout::captionGivesWayInANarrowView()
     QCOMPARE(cb::captionFit(0.0, 300.0, 140.0), cb::BarFit::Full);
 }
 
+void TestColourBarLayout::barWithACaptionGivesWayInANarrowView()
+{
+    // A bar whose caption is a 325 px row (#734), 160 px with the caption wrapped, 80 px slim:
+    // whole beside a wide view, then the caption wrapped, then the slim bar, then not at all.
+    using F = cb::StripForm;
+    QCOMPARE(cb::stripForm(1600.0, 325.0, 160.0, 80.0), F::Whole);
+    // A 2-pane layout on a 1300 px window: a 650 px view allows 162 px.
+    QCOMPARE(cb::stripForm(650.0, 325.0, 160.0, 80.0), F::Wrapped);
+    // The 400 px view that left 73 px of picture (#734) allows 100 px: the slim bar.
+    QCOMPARE(cb::stripForm(400.0, 325.0, 160.0, 80.0), F::Slim);
+    QCOMPARE(cb::stripForm(300.0, 325.0, 160.0, 80.0), F::Hidden);
+    // The edge of the quarter is inside it.
+    QCOMPARE(cb::stripForm(640.0, 325.0, 160.0, 80.0), F::Wrapped);
+    QCOMPARE(cb::stripForm(639.0, 325.0, 160.0, 80.0), F::Slim);
+    // Never more than a quarter of the view, whatever the form.
+    for (const double view : { 320.0, 400.0, 500.0, 650.0, 900.0, 1300.0, 1400.0 }) {
+        const F f = cb::stripForm(view, 325.0, 160.0, 80.0);
+        const double taken = f == F::Whole ? 325.0 : f == F::Wrapped ? 160.0 : f == F::Slim ? 80.0 : 0.0;
+        QVERIFY2(taken <= cb::kCaptionShare * view, qPrintable(QString::number(view)));
+    }
+    // Not laid out yet: whole.
+    QCOMPARE(cb::stripForm(0.0, 325.0, 160.0, 80.0), F::Whole);
+    // A caption alone is the same rule with its wrapped form as its slim one.
+    QCOMPARE(cb::captionFit(650.0, 325.0, 160.0), cb::BarFit::Slim);
+}
+
 void TestColourBarLayout::columnIsEmptyWithoutBars()
 {
     // No bar, no strip: the data has the whole view.

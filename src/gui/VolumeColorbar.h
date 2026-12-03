@@ -47,6 +47,10 @@ public:
         /// The slim bar of a pane too narrow for the full one: no title, note or
         /// caption, three ticks, tighter padding (ColourBarLayout.h).
         bool slim = false;
+        /// The note broken into short rows (colourbar::kSlimCaptionPx), one sentence per row
+        /// first, so a bar whose caption is long still fits a narrow view (#734). A look with
+        /// no bar wraps through `slim`, as it did (captionOnly).
+        bool noteWrapped = false;
         /// The background the bar is drawn on (its strip's); the ink is light on
         /// a dark one and dark on a light one. Invalid reads as dark.
         QColor background;
@@ -55,6 +59,7 @@ public:
         /// colour, top and bottom, whatever each writes around it (shareRows).
         bool reserveTitle = false;
         bool reserveNote = false;
+        int reserveNoteRows = 0;   ///< the most rows any bar of the strip writes its note in
         bool reserveCaption = false;
         /// A look with no colours but a note: the view has no bar to draw (a single
         /// colour) yet still says how its particles are drawn (#732). Only the note is
@@ -103,6 +108,8 @@ public:
     int rightOffset() const { return m_rightOffset; }
     /// The slim form (see Look::slim); the bar's width follows.
     void setSlim(bool slim);
+    /// The note in short rows (see Look::noteWrapped); the bar's width follows.
+    void setNoteWrapped(bool wrapped);
     /// A bar that would reach into the data (its gutter was squeezed in a narrow
     /// pane) is not drawn rather than drawn over it.
     void setCramped(bool cramped);
@@ -116,15 +123,20 @@ public:
     static int widthFor(const QFontMetrics &fm, const Look &look);
     /// The rows a caption-only look writes: one per sentence, wrapped when slim.
     static QStringList captionLines(const QFontMetrics &fm, const Look &look);
-    /// How `look` stands beside a view `viewWidth` wide: a caption-only look whole, wrapped
-    /// (slim) or not at all (colourbar::captionFit); any other look whole. The live strip and
-    /// a saved still or frame ask the same.
-    static visivo::colourbar::BarFit captionFit(const QFontMetrics &fm, const Look &look,
-                                               double viewWidth);
+    /// The rows a bar's note is written in: the note on one row, or one sentence per row,
+    /// wrapped, when Look::noteWrapped.
+    static QStringList noteLines(const QFontMetrics &fm, const Look &look);
+    /// How `look` stands beside a view `viewWidth` wide, so that its strip takes no more than a
+    /// quarter of it (colourbar::stripForm): whole, its caption wrapped, the slim bar, or not at
+    /// all. The live strip and a saved still or frame ask the same.
+    static visivo::colourbar::StripForm stripFormFor(const QFontMetrics &fm, const Look &look,
+                                                     double viewWidth);
+    /// `look` in `form` (not Hidden): the flags that make its strip that wide.
+    static Look inForm(Look look, visivo::colourbar::StripForm form);
     /// Makes the bars of one strip share their geometry: each keeps a row where any
     /// of them has a title, a note or a caption. The colour strips then start and
     /// end together.
-    static void shareRows(const QVector<Look *> &looks);
+    static void shareRows(const QVector<Look *> &looks, const QFontMetrics &fm);
     /// The one ink of the labels, ticks and outline on `background`.
     static QColor inkFor(const QColor &background);
     /// The bar's font: the one face and size every bar uses, on screen and in a saved

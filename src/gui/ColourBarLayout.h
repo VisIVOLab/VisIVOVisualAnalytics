@@ -172,20 +172,42 @@ inline QStringList wrapRows(const QStringList &rows, int maxPx,
     return out;
 }
 
+/// The forms a ray-traced view's strip takes beside a view that is narrow (#733, #734): whole,
+/// its caption wrapped to short rows, the slim bar (no caption at all), or not shown.
+enum class StripForm { Whole, Wrapped, Slim, Hidden };
+
+/// The form that keeps a strip within kCaptionShare of a view `viewWidth` wide, the widest first;
+/// `wrappedStrip` is the strip with its caption wrapped to kSlimCaptionPx, `slimStrip` the slim
+/// bar's. A view not laid out yet (no width) shows it whole until it has one.
+inline StripForm stripForm(double viewWidth, double wholeStrip, double wrappedStrip,
+                           double slimStrip)
+{
+    if (viewWidth <= 0.0)
+        return StripForm::Whole;
+    const double room = kCaptionShare * viewWidth;
+    if (wholeStrip <= room)
+        return StripForm::Whole;
+    if (wrappedStrip <= room)
+        return StripForm::Wrapped;
+    if (slimStrip <= room)
+        return StripForm::Slim;
+    return StripForm::Hidden;
+}
+
 /// How a caption-only strip stands beside a view `viewWidth` wide, as a bar does in a narrow
 /// pane: whole when its strip (`fullStrip`, gaps and margin included) takes no more than
 /// kCaptionShare of the view, wrapped to kSlimCaptionPx (`slimStrip`) when that does, else not
 /// at all. A view not laid out yet (no width) shows it whole until it has one.
 inline BarFit captionFit(double viewWidth, double fullStrip, double slimStrip)
 {
-    if (viewWidth <= 0.0)
+    switch (stripForm(viewWidth, fullStrip, slimStrip, slimStrip)) {
+    case StripForm::Whole:
         return BarFit::Full;
-    const double room = kCaptionShare * viewWidth;
-    if (fullStrip <= room)
-        return BarFit::Full;
-    if (slimStrip <= room)
+    case StripForm::Hidden:
+        return BarFit::Hidden;
+    default:
         return BarFit::Slim;
-    return BarFit::Hidden;
+    }
 }
 
 /// The text shown when the bars give way entirely.

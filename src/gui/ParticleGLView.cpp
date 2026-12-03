@@ -484,6 +484,9 @@ void ParticleGLView::setImageAspect(double aspect)
     if (aspect > 0 && aspect != m_aspect) {
         m_aspect = aspect;
         m_stats = false;
+        // The statistics (and a bar made from them) are of the new size once drawn: the strip
+        // beside the view is told then (#734).
+        m_overlayPending = true;
         update();
     }
 }
@@ -536,6 +539,7 @@ void ParticleGLView::initializeGL()
 void ParticleGLView::resizeGL(int, int)
 {
     m_stats = false;   // another size: other statistics
+    m_overlayPending = true;   // and a bar made from them, told once drawn (#734)
 }
 
 void ParticleGLView::ensureTarget(const QSize &size)
