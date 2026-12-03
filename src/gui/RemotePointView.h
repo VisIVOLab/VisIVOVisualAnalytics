@@ -11,6 +11,7 @@
 // a table that can hold hundreds of millions.
 
 #include <QHash>
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
@@ -50,6 +51,8 @@ public:
     void pause();
     void resume();
     bool isPaused() const { return m_paused; }
+    /// The backend is making the session (not queued, not live yet).
+    bool isStarting() const { return m_requesting && !m_live && !m_place.waiting(); }
     /// The points are drawn on the backend: a session is live, or it was given back while
     /// the view is off screen and comes back when it is shown (paused). What the window
     /// says about where its view is drawn does not flicker with a pause.
@@ -69,6 +72,13 @@ signals:
     /// The colour field's range over the whole table, as the backend colours
     /// it (after the session starts and after each colour change).
     void colourRange(double lo, double hi);
+    /// How many rows the backend's session draws, and how many the table has
+    /// (after the session starts and after each change of positions, filters or
+    /// colour): the render badge says sample or all from this (issue #723).
+    void drawnRows(qint64 drawn, qint64 total);
+    /// Once a second while the backend makes the session (reading the table
+    /// into it), with the time since the request, unless it waits in the queue.
+    void preparing(qint64 elapsedMs);
     void failed(const QString &reason);
     void liveChanged(bool live);
     /// Every slot of the backend is busy: the view waits in its queue. The
@@ -85,6 +95,7 @@ private:
     void created(const visivo::RenderSessionAnswer &answer, const QJsonObject &doc);
     void flush();
     void fetchLevels();
+    void reportDrawnRows(const QJsonObject &doc);
     /// The session and its stream let go, the reconnection left as it is.
     void release();
     /// One step of the reconnection (RemoteSessionRecovery.h).
@@ -117,6 +128,8 @@ private:
     /// window shows its loaded rows (RemoteSessionRecovery.h, issue #411).
     visivo::RemoteReconnect m_reconnect;
     QTimer *m_reconnectTimer{ nullptr };
+    QTimer *m_prepareTimer{ nullptr };
+    QElapsedTimer m_requestClock;
     /// A reconnection's stream is being connected: a failure before Live, or
     /// no Live within kReconnectAttemptTimeoutMs, is a failed attempt.
     bool m_attemptConnecting{ false };

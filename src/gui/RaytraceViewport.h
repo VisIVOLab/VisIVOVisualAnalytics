@@ -11,6 +11,7 @@
 #include "ParticleGLView.h"
 #include "ParticleLightReport.h"
 #include "RaytraceLoadingState.h"
+#include "app/BackendTaskFollow.h"
 
 #include <QImage>
 #include <QJsonObject>
@@ -30,6 +31,7 @@ class QPushButton;
 class QResizeEvent;
 class QStackedLayout;
 class QTimer;
+class RequestProgressWatch;
 
 class RaytraceViewport : public QWidget
 {
@@ -138,6 +140,10 @@ private:
     /// A frame is on screen (the GPU view's, the backend's, or a still).
     void frameShown();
     void loadingError(const QString &detail);
+    /// The user gave up on the fetch: the backend stops its preparation too.
+    void cancelFetch();
+    /// The backend's stage and the time, in the wait's text (issue #723).
+    void showFetchProgress(const visivo::RequestProgress &state, qint64 elapsedMs);
     /// The cover or the corner badge, as m_loading says.
     void showLoadingState();
     /// What the last particles left out of the light, in a corner note.
@@ -189,6 +195,12 @@ private:
     QWidget *m_loadingBadge{ nullptr };    ///< over a frame already drawn
     QLabel *m_badgeLabel{ nullptr };
     QProgressBar *m_badgeProgress{ nullptr };
+    QPushButton *m_loadingCancel{ nullptr };   ///< stops the preparation (cover)
+    QPushButton *m_badgeCancel{ nullptr };     ///< the same, on the corner badge
+    /// What is being prepared, the first line of the wait's text.
+    QString m_loadingWhat;
+    /// Follows the preparation through the task record the fetch's id names.
+    RequestProgressWatch *m_watch{ nullptr };
     visivo::RaytraceLoadingState m_loading;
     QWidget *m_lightNote{ nullptr };       ///< rows dropped or clipped, top left
     QLabel *m_lightLabel{ nullptr };

@@ -191,6 +191,9 @@ def test_a_large_table_is_drawn_from_an_even_sample(tmp_path, monkeypatch):
         assert s._rows[0] == 0 and s._rows[-1] == 3999
         # Both clusters are in the sample.
         assert (s._columns["X"][s._rows] < 0).sum() == pytest.approx(500, abs=2)
+        # The client's badge says what is drawn, not that the table is (#723).
+        levels = s.levels()
+        assert levels["drawn_rows"] == 1000 and levels["total_rows"] == 4000
     finally:
         run(s.close())
         loop.close()

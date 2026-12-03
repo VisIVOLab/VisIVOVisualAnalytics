@@ -428,6 +428,12 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                                      u"Catalogue3D"_s,
                                      u"Filter failed: "_s + result.error,
                                      this->remoteDatasetId, this->remoteSessionId, u"filter"_s);
+                             if (this->m_firstQueryFailed) {
+                                 // The Retry of a first query that failed: said over
+                                 // the table, which is still empty.
+                                 this->showTableNotice(result.error);
+                                 return;
+                             }
                              if (hydration) {
                                  // A background load: said, not put up as a
                                  // box (a step's window during Play, too).
@@ -458,6 +464,14 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                              return;
                          }
 
+                         if (this->m_firstQueryFailed) {
+                             // The first rows came at last: the open is done as if
+                             // it had never failed.
+                             this->m_firstQueryFailed = false;
+                             this->m_openFailedAtMs = -1;
+                             this->m_openError.clear();
+                             this->hideTableNotice();
+                         }
                          // The selected source by a key that outlives its
                          // index: the filter replaces every row (issue #298).
                          const CatalogueSelection::Key selected = CatalogueSelection::keyOf(
@@ -903,7 +917,13 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             const QString error = !subset.valid ? subset.error : parsed.errorMessage;
             this->m_openFailedAtMs = QDateTime::currentMSecsSinceEpoch();
             this->m_openError = error;
-            if (!this->m_openedByStep) {
+            if (!subset.valid) {
+                // The dataset is open on the backend; only its first rows did not
+                // come (a large table on a cold file system, issue #723). The window
+                // opens and says so over its table, with a Retry, rather than a box
+                // and an empty table nobody explains.
+                this->m_firstQueryFailed = true;
+            } else if (!this->m_openedByStep) {
                 const visivo::BusyPause box;
                 QMessageBox::critical(this, u"Catalogue Error"_s, error);
             }

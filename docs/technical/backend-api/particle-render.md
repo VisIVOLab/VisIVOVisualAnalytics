@@ -244,6 +244,30 @@ float32 cast of the table's coordinates, as before, and the headers are
 their precision (a span beyond float32's range or below 1e-30). It is then
 the same on every axis, so the kernels stay round.
 
+### Following and stopping a preparation
+
+Preparing the particles of a large table takes minutes (reading the positions, then the
+neighbour search that sizes them: 100 M particles of a Gadget snapshot took about four
+minutes). A request to `POST /v1/particle_render/particles` may carry
+`X-Visivo-Task-Id: task_<16 lower-case hex digits>`, chosen by the client. The backend then
+keeps a task record under that id for the length of the request: `GET /v1/tasks/{id}` answers
+its `progress` (0-1, only where the work knows it) and `message` (the stage, and rows read or
+particles sized: `Finding neighbours: 12,000,000 of 100,000,000 particles`), and
+`DELETE /v1/tasks/{id}` stops the work at its next step (every million rows read, every
+2 million particles searched): the request then answers `409`. An id that is malformed or
+already in use runs the request untracked. A `DELETE` that reaches the backend before the
+request that makes the task (they travel apart) is kept for a minute: the task starts
+cancelled. When the request itself is cancelled the lock it holds stays until the worker
+thread has stopped. The code is `app/work_scope.py`; the readers report into the scope
+current in their context, so any route can opt in with `work_scope.tracked`.
+
+Only the routes that wrap their work in `work_scope.tracked` follow this: today
+`POST /v1/particle_render/particles` (stages, rows read, particles sized, and a stop at the
+next step) and `POST /v1/volume_render/grid` (the wait for another preparation, then the
+cube's preparation: a cancel stops a queued request and drops a running one's result, but
+the preparation has no step to stop at). The other preparation routes (`/preview`,
+`/lengths`, `/v1/particle_layers/preview`) ignore the header.
+
 ### Positions far from 0
 
 Every route reads positions as the remote point session does

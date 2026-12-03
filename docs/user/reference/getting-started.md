@@ -87,7 +87,7 @@ In the *Data Hub*:
 
   | File type | Names listed |
   |---|---|
-  | All supported files (default) | every name below |
+  | All supported files (default) | every name below, and the files of a multi-file snapshot (`snap_010.0`, `snap_010.1`, …; RAMSES `amr_00185.out00001`) |
   | FITS images and cubes | `.fits .fit .fts`, their `.gz` forms, `.fz` |
   | Catalogues | `.csv .tsv .txt .vot .votable .xml .tbl .speck`, FITS tables |
   | VisIVO Binary Tables | `.bin.head`, `.head`, `.bin` |
@@ -100,6 +100,11 @@ In the *Data Hub*:
   by its first header card and listed with the FITS groups too. A file with an
   unusual extension opens from *All files*, because the backend identifies it
   by content.
+- The *Path* box: typing or pasting replaces the text shown. A path to a
+  folder lists it; a path to a *file* lists its folder and selects the file
+  (*Enter* opens it, *Go* only selects it). On a remote backend the first
+  listing of a folder that nobody read for a while can take a while: the
+  browser waits 30 s and asks once more; if the list still fails, the error is shown.
 - *Preview* (in the browser): the start of the selected file, read by the
   backend: FITS HDUs and header cards, the first lines of a text table, a VBT
   `.head`, the groups of an HDF5 file.

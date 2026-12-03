@@ -3397,7 +3397,19 @@ public:
     /// route must not contain a heavy fragment (tests/test_publication_figure.cpp).
     static bool isHeavyPath(const QString &path);
     /// The client timeout of a request to @p path (requestTimeoutFor, by path).
-    static std::chrono::milliseconds requestTimeoutForPath(const QString &path);
+    /// @p remote: the backend is another machine (a cluster's file system can be
+    /// cold: a folder listing or the first rows of a large table take longer
+    /// than on this one, issue #723).
+    static std::chrono::milliseconds requestTimeoutForPath(const QString &path,
+                                                           bool remote = false);
+    /// How many times a request that timed out is sent again before the error is
+    /// shown: a read that gives the same answer twice and is slow only the
+    /// first time (the second finds the files cached). 0 for everything else
+    /// and on this machine's backend. A table query is sent again only when it is
+    /// the plain first page (@p body: offset 0, no filter, sort or sampling): any
+    /// other is a scan of every row that the backend would not stop.
+    static int timeoutRetriesFor(const QString &path, bool remote,
+                                 const QJsonObject &body = QJsonObject());
     /// Parse a /v1/image/tile JSON object into a tile result (metadata only;
     /// data_base64 must still be decoded via decodePayload by the caller).
     static BackendImageTileResult parseImageTileObject(const QJsonObject &object);

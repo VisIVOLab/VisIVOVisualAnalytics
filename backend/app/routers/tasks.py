@@ -464,6 +464,11 @@ async def cancel_task(task_id: str, token: str = _auth) -> dict:
     """
     task = _owned_task(task_id, token)
     if task is None:
+        # A request that is still on its way may make this task: its Cancel is kept
+        # (app/work_scope.py: the client chooses the id of a request it follows).
+        from .. import work_scope  # noqa: PLC0415
+        if work_scope.valid_task_id(task_id):
+            TASKS.remember_cancel(task_id, token)
         raise HTTPException(status_code=404, detail=f"Unknown task_id '{task_id}'.")
     if task.status not in ("pending", "running"):
         raise HTTPException(

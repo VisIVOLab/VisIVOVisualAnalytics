@@ -532,7 +532,9 @@ set(PROJECT_SOURCES
         src/gui/BackendLocality.cpp
         src/gui/BackendLocality.h
         src/gui/RemotePointView.cpp
+        src/gui/RequestProgressWatch.cpp
         src/gui/RemotePointView.h
+        src/gui/RequestProgressWatch.h
         src/gui/RemoteRenderQueue.h
         src/gui/RenderSessionCalls.cpp
         src/gui/RenderSessionCalls.h

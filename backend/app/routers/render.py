@@ -149,6 +149,10 @@ class CreateRenderSessionResponse(BaseModel):
     data_min: float | None = None
     data_max: float | None = None
     levels_pending: bool = False
+    # A point session: the rows it draws and the rows of the table (issue
+    # #723); null for a session that draws no rows.
+    drawn_rows: int | None = None
+    total_rows: int | None = None
 
 
 class RenderLevels(BaseModel):
@@ -161,6 +165,8 @@ class RenderLevels(BaseModel):
     data_min: float | None = None
     data_max: float | None = None
     pending: bool = False
+    drawn_rows: int | None = None
+    total_rows: int | None = None
 
 
 def _levels(sess) -> RenderLevels:
@@ -307,6 +313,8 @@ async def _start_session(path: str, hdu: int | None, token: str,
         data_min=levels.data_min,
         data_max=levels.data_max,
         levels_pending=levels.pending,
+        drawn_rows=levels.drawn_rows,
+        total_rows=levels.total_rows,
     )
 
 

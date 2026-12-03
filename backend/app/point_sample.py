@@ -32,6 +32,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from . import work_scope
+
 #: The most rows one request may ask for (the desktop browser's budget; a
 #: Quest's is far lower, the page chooses). The peak working memory of a
 #: request of 10 M rows with a colour column is measured in
@@ -206,6 +208,7 @@ def read_offsets(column, rows: np.ndarray, finite: np.ndarray | None = None,
         with np.errstate(invalid="ignore", over="ignore"):
             v -= ref or 0.0
             out[start:start + _POS_CHUNK] = v
+        work_scope.part(min(start + _POS_CHUNK, len(rows)), len(rows), "rows")
     return out, (ref or 0.0)
 
 
@@ -299,7 +302,9 @@ def place_rows(columns, axes, rows: np.ndarray) -> PlacedRows:
     kept = np.ones(len(rows), dtype=bool)          # finite in float64 on every axis
     for i, name in enumerate(axes):
         if name in columns:
-            _, origin[i] = read_offsets(columns[name], rows, kept, out=xyz[:, i])
+            # Each axis is a third of the reading, for a client following it.
+            with work_scope.stage(None, i / 3, (i + 1) / 3):
+                _, origin[i] = read_offsets(columns[name], rows, kept, out=xyz[:, i])
     if not kept.all():
         rows, xyz = rows[kept], xyz[kept]
     local = np.zeros((3, 2))

@@ -10,6 +10,7 @@
 #include "ui_vtkWindowCatalogue3D.h"
 
 #include "BackendLocality.h"
+#include "app/BackendTaskFollow.h"
 #include "RaytraceOutput.h"
 #include "SnapshotMovie.h"
 #include "ParticleLightReport.h"
@@ -195,6 +196,7 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
     if (!plan.remote) {
         if (RemotePointView *view = this->m_remoteView) {
             this->m_remoteView = nullptr;
+            this->m_remoteDrawnRows = -1;
             const bool wasWaiting = !view->isActive();
             view->stop();   // gives up a place in the backend's queue too
             view->deleteLater();
@@ -235,6 +237,7 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
                                      8000);
                              if (RemotePointView *view = this->m_remoteView) {
                                  this->m_remoteView = nullptr;
+                                 this->m_remoteDrawnRows = -1;
                                  view->deleteLater();
                              }
                              // The rows loaded here, coloured over their range.
@@ -246,6 +249,23 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
                          });
         // The colour column's range over every row the backend draws: the one
         // the colours and the bar use, unless Min..Max were set in Edit.
+        // What the session draws, for the badge (issue #723); and the wait while
+        // it reads the table, with its time.
+        QObject::connect(this->m_remoteView, &RemotePointView::drawnRows, this,
+                         [this](qint64 drawn, qint64) {
+                             if (drawn == this->m_remoteDrawnRows)
+                                 return;
+                             this->m_remoteDrawnRows = drawn;
+                             this->updateRenderBadge();
+                         });
+        QObject::connect(this->m_remoteView, &RemotePointView::preparing, this,
+                         [this](qint64 elapsedMs) {
+                             this->statusBar()->showMessage(
+                                     u"Preparing the view on the backend… %1 (reading the "
+                                     u"table; Rendering ▸ Local gives up)"_s
+                                             .arg(visivo::elapsedClockText(elapsedMs)));
+                             this->updateRenderBadge();
+                         });
         QObject::connect(this->m_remoteView, &RemotePointView::colourRange, this,
                          [this](double lo, double hi) {
                              // A column of one value comes as lo == hi: its
@@ -337,11 +357,21 @@ void vtkWindowCatalogue3D::updateRenderBadge()
             && (this->m_remoteView->isActive()
                 || (this->m_remoteView->onBackend() && this->m_renderStack
                     && this->m_renderStack->currentWidget() == this->m_remoteWidget));
-    this->m_renderBadge->setText(visivo::pointtable::renderBadgeText(remote, loaded, total));
+    // What the backend says it draws, not that the table is on it: the session
+    // samples above its point budget (issue #723).
+    visivo::pointtable::RenderBadge badge;
+    badge.remote = remote;
+    badge.starting = !remote && this->m_remoteView && this->m_remoteView->isStarting();
+    badge.loaded = loaded;
+    badge.total = total;
+    badge.remoteDrawn = remote ? this->m_remoteDrawnRows : -1;
+    this->m_renderBadge->setText(visivo::pointtable::renderBadgeText(badge));
     // The sample's explanation, and why a chosen mode is not followed when it
     // is not: both, not one hiding the other.
     QStringList tip;
-    if (!remote && loaded < total)
+    if (remote && badge.remoteDrawn >= 0 && badge.remoteDrawn < total)
+        tip << visivo::pointtable::remoteSampleBadgeTip(badge.remoteDrawn, total);
+    else if (!remote && loaded < total)
         tip << visivo::pointtable::sampleBadgeTip();
     if (!this->m_renderNote.isEmpty())
         tip << this->m_renderNote;

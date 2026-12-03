@@ -358,6 +358,8 @@ add_executable(VisIVOTests
     test_system_quit_redirect.cpp
     TestSupportedFormats.h
     test_supported_formats.cpp
+    TestTypedPath.h
+    test_typed_path.cpp
     TestFilePreview.h
     test_file_preview.cpp
     TestMissingRoute.h

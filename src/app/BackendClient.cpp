@@ -4088,16 +4088,48 @@ bool BackendClient::isHeavyPath(const QString &path)
 
 std::chrono::milliseconds BackendClient::requestTimeoutFor(const QUrl &url) const
 {
-    return requestTimeoutForPath(url.path());
+    return requestTimeoutForPath(url.path(), !isLocalBackendUrl(m_baseUrl));
 }
 
-std::chrono::milliseconds BackendClient::requestTimeoutForPath(const QString &path)
+int BackendClient::timeoutRetriesFor(const QString &path, bool remote, const QJsonObject &body)
 {
-    if (path.endsWith(QStringLiteral("/health"))
-        || path.endsWith(QStringLiteral("/files/list"))
-        || path.endsWith(QStringLiteral("/files/header"))) {
+    if (!remote)
+        return 0;
+    if (path.endsWith(QStringLiteral("/catalogue/query"))) {
+        // Only the first page, which reads the head of the table and warms the file
+        // cache for the second try. The backend does not stop a query whose client
+        // left: a sorted or filtered page is a scan of every row, and asking again
+        // would run a second scan beside the first.
+        const bool plainFirstPage = body.value(QStringLiteral("offset")).toInt(0) == 0
+                && body.value(QStringLiteral("filters")).toArray().isEmpty()
+                && !body.contains(QStringLiteral("sort"))
+                && !body.value(QStringLiteral("random_sample")).toBool(false)
+                && !body.value(QStringLiteral("even_sample")).toBool(false);
+        return plainFirstPage ? 1 : 0;
+    }
+    return path.endsWith(QStringLiteral("/files/list"))
+                    || path.endsWith(QStringLiteral("/files/header"))
+            ? 1
+            : 0;
+}
+
+std::chrono::milliseconds BackendClient::requestTimeoutForPath(const QString &path, bool remote)
+{
+    if (path.endsWith(QStringLiteral("/health"))) {
         return std::chrono::milliseconds(5000);
     }
+    // A folder of a parallel file system that nobody read for a while takes
+    // longer than a local disk: the first listing on a cluster timed out at 5 s
+    // with a modal error, the second answered at once (issue #723).
+    if (path.endsWith(QStringLiteral("/files/list"))
+        || path.endsWith(QStringLiteral("/files/header"))) {
+        return std::chrono::milliseconds(remote ? 30000 : 5000);
+    }
+    // A page of a table: rows read from many files of a large snapshot take
+    // minutes on a cold file system (the first query of 224 M particles
+    // outlasted 120 s). Sent once more after a timeout (timeoutRetriesFor).
+    if (remote && path.endsWith(QStringLiteral("/catalogue/query")))
+        return std::chrono::milliseconds(300000);
     if (path.endsWith(QStringLiteral("/datasets/open"))) {
         return std::chrono::milliseconds(10000);
     }
@@ -4525,9 +4557,11 @@ QByteArray BackendClient::performGet(const QUrl &url, QString &error,
     QByteArray finalData;
     QString lastError;
     int lastStatus = 0;
+    int timeoutRetries = timeoutRetriesFor(url.path(), !isLocalBackendUrl(m_baseUrl));
 
     for (int attempt = 0; attempt < tokenCandidates.size(); ++attempt) {
         QString attemptError;
+        bool timedOut = false;
         const QString token = tokenCandidates.at(attempt);
         QNetworkRequest request = buildRequest(url);
         if (!token.isEmpty()) {
@@ -4540,6 +4574,7 @@ QByteArray BackendClient::performGet(const QUrl &url, QString &error,
         QTimer timeoutTimer;
         timeoutTimer.setSingleShot(true);
         QObject::connect(&timeoutTimer, &QTimer::timeout, &loop, [&]() {
+            timedOut = true;
             attemptError = QStringLiteral("Backend request timed out after %1 ms: %2")
                                    .arg(this->requestTimeoutFor(url).count())
                                    .arg(url.path());
@@ -4644,6 +4679,22 @@ QByteArray BackendClient::performGet(const QUrl &url, QString &error,
                         BackendClient::operationTagForPath(url.path()));
             }
             return data;
+        }
+
+        // A slow first read on a cold remote file system: asked once more
+        // before the error is shown (the same token, so attempt stays).
+        if (timedOut && timeoutRetries > 0 && !visivo::TaskQuitDrain::instance().quitting()
+            && !(abort && abort->load())) {
+            --timeoutRetries;
+            --attempt;
+            DiagnosticsManager::instance()->publish(
+                    DiagnosticsLevel::Warning, DiagnosticsCategory::Backend,
+                    QStringLiteral("BackendClient"),
+                    QStringLiteral("%1 timed out: asking once more (a cold file system "
+                                   "answers the second time faster).")
+                            .arg(url.path()),
+                    {}, this->m_sessionId);
+            continue;
         }
 
         finalData = data;
@@ -4770,9 +4821,12 @@ QByteArray BackendClient::performPost(const QUrl &url, const QJsonDocument &body
     QByteArray finalData;
     QString lastError;
     int lastStatus = 0;
+    int timeoutRetries =
+            timeoutRetriesFor(url.path(), !isLocalBackendUrl(m_baseUrl), body.object());
 
     for (int attempt = 0; attempt < tokenCandidates.size(); ++attempt) {
         QString attemptError;
+        bool timedOut = false;
         const QString token = tokenCandidates.at(attempt);
         QNetworkRequest request = buildRequest(url);
         if (!token.isEmpty()) {
@@ -4786,6 +4840,7 @@ QByteArray BackendClient::performPost(const QUrl &url, const QJsonDocument &body
         QTimer timeoutTimer;
         timeoutTimer.setSingleShot(true);
         QObject::connect(&timeoutTimer, &QTimer::timeout, &loop, [&]() {
+            timedOut = true;
             attemptError = QStringLiteral("Backend request timed out after %1 ms: %2")
                                    .arg(this->requestTimeoutFor(url).count())
                                    .arg(url.path());
@@ -4895,6 +4950,22 @@ QByteArray BackendClient::performPost(const QUrl &url, const QJsonDocument &body
             if (responseHeaders)
                 *responseHeaders = capturedHeaders;
             return data;
+        }
+
+        // A slow first read on a cold remote file system: asked once more
+        // before the error is shown (the same token, so attempt stays).
+        if (timedOut && timeoutRetries > 0 && !visivo::TaskQuitDrain::instance().quitting()
+            && !(abort && abort->load())) {
+            --timeoutRetries;
+            --attempt;
+            DiagnosticsManager::instance()->publish(
+                    DiagnosticsLevel::Warning, DiagnosticsCategory::Backend,
+                    QStringLiteral("BackendClient"),
+                    QStringLiteral("%1 timed out: asking once more (a cold file system "
+                                   "answers the second time faster).")
+                            .arg(url.path()),
+                    {}, this->m_sessionId);
+            continue;
         }
 
         finalData = data;

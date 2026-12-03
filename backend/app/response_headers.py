@@ -173,6 +173,9 @@ X_LAYER_WINDOWS = "X-Visivo-Layer-Windows"
 
 # ── Cross-cutting / infrastructure ──────────────────────────────────────────
 X_TOKEN = "X-Visivo-Token"
+# A REQUEST header: the id of the task record a synchronous route keeps while it works, so
+# the client can follow its progress and stop it (app/work_scope.py, issue #723).
+X_TASK_ID = "X-Visivo-Task-Id"
 X_SESSION = "X-Visivo-Session"
 X_REQUEST_ID = "X-Request-ID"
 X_SODA_APPLIED = "X-Soda-Applied"

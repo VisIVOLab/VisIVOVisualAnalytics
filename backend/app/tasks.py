@@ -82,11 +82,15 @@ class OperationRecord:
 #: How many finished operations to remember. The snapshot shows five; the
 #: surplus is slack so a burst of requests does not erase the interesting ones.
 _HISTORY_LENGTH = 50
+#: A cancel that arrives before its task exists is kept this long, at most this many.
+_EARLY_CANCEL_S = 60.0
+_EARLY_CANCELS_KEEP = 256
 
 
 class TaskRegistry:
     def __init__(self, ttl_seconds: int = _TASK_TTL_SECONDS) -> None:
         self._tasks: dict[str, TaskRecord] = {}
+        self._early_cancels: dict[tuple[str, str | None], float] = {}
         self._history: deque[OperationRecord] = deque(maxlen=_HISTORY_LENGTH)
         self._lock = threading.Lock()
         self._ttl_seconds = max(1, int(ttl_seconds))
@@ -198,6 +202,52 @@ class TaskRegistry:
             self._evict_expired_locked()
             self._tasks[record.task_id] = record
         return record
+
+    def adopt(self, task_id: str, operation: str,
+              owner_token: str | None = None) -> TaskRecord | None:
+        """A record under an id the CLIENT chose, for a synchronous route whose
+        progress the client follows through ``GET /v1/tasks/{id}`` while its
+        request is still open (app/work_scope.py). None when the id is taken:
+        the route then runs untracked rather than writing into another task."""
+        record = TaskRecord(task_id=task_id, operation=operation, owner_token=owner_token,
+                            status="running")
+        with self._lock:
+            self._evict_expired_locked()
+            if task_id in self._tasks:
+                return None
+            # A Cancel that reached the backend before the request that makes this
+            # task (the two travel apart): the task starts cancelled.
+            now = time.monotonic()
+            for early in [k for k, until in self._early_cancels.items() if until < now]:
+                del self._early_cancels[early]
+            # Keyed by owner too: another token's DELETE neither replaces nor uses it.
+            if self._early_cancels.pop((task_id, owner_token), None) is not None:
+                record.status = "cancelled"
+                record.error = "Cancelled by client."
+            self._tasks[task_id] = record
+        return record
+
+    def remember_cancel(self, task_id: str, owner_token: str | None) -> None:
+        """A DELETE for a task that does not exist (yet): kept for a minute, so the
+        request that creates it through :meth:`adopt` finds it already cancelled."""
+        with self._lock:
+            if len(self._early_cancels) >= _EARLY_CANCELS_KEEP:
+                self._early_cancels.pop(next(iter(self._early_cancels)))
+            self._early_cancels[(task_id, owner_token)] = time.monotonic() + _EARLY_CANCEL_S
+
+    def update_if_running(self, task_id: str, **changes: Any) -> bool:
+        """:meth:`update`, only while the task is still pending or running: a task
+        the client cancelled stays cancelled, whatever the work reports after it
+        (app/work_scope.py). False when the task is gone or has ended."""
+        with self._lock:
+            record = self._tasks.get(task_id)
+            if record is None or record.status not in ("pending", "running"):
+                return False
+            for key, value in changes.items():
+                setattr(record, key, value)
+            record.updated_at = _now_iso()
+            record.last_touched_monotonic = time.monotonic()
+            return True
 
     def peek(self, task_id: str) -> TaskRecord | None:
         """Look a task up WITHOUT refreshing its retention timer — used by the

@@ -56,9 +56,19 @@ public:
     /// followed by the backend whose files are listed. "Open Dataset" by default.
     void setPurpose(const QString &purpose);
 
+protected:
+    /// The path box selects its text when it is entered, so typing or pasting a path
+    /// replaces the one shown instead of landing in the middle of it (issue #723).
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
-    void loadPath(const QString &path);
+    /// Lists @p path. A path that is a file, not a folder (typed or pasted), lists its
+    /// folder and picks the file; with @p openFile (Enter) it is opened at once.
+    void loadPath(const QString &path, bool openFile = false);
     void populateEntries();
+    /// Picks the row called @p name (switching to All files when the group on show
+    /// hides it); @p open accepts the dialog on it when it can be opened.
+    void pickEntry(const QString &name, bool open);
     /// Ask the backend for the start of @p entry (any kind of file); the
     /// reply lands only if the same file is still selected.
     void requestPreview(const BackendFileEntry &entry);
