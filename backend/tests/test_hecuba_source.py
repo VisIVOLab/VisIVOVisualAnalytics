@@ -151,34 +151,73 @@ def test_the_seam_reads_a_family_like_any_other_component(store, tmp_path):
 def test_the_store_is_asked_once_and_an_identity_never_asks(store, tmp_path):
     path = descriptor(tmp_path)
     ref = hs.hecuba_ref(path, "gas")
-    before = file_identity(ref)
-    assert before and FakeStorageDict.asked == []
+    unopened = file_identity(ref)
+    assert unopened.endswith("|gen=0") and FakeStorageDict.asked == []   # an identity never asks
     particle_frame(ref)
     particle_frame(hs.hecuba_ref(path, "dark"))
     assert FakeStorageDict.asked == [ALIAS]
-    assert file_identity(ref) == before
+    opened = file_identity(ref)
+    assert opened != unopened and file_identity(ref) == opened
     (tmp_path / "run.hecuba").write_text(f"# changed\n{ALIAS}\n")
-    assert file_identity(ref) != before
+    assert file_identity(ref) != opened
 
 
-def test_release_frees_the_fetched_array_and_reopening_fetches_again(store, tmp_path):
+def test_release_forgets_the_array_without_emptying_a_reader_and_reopening_fetches_again(
+        store, tmp_path):
+    import gc
+    import weakref
     path = descriptor(tmp_path)
     snap = hs.open_snapshot(path)
+    gas = snap.component("gas")                     # a renderer still drawing
+    first = file_identity(hs.hecuba_ref(path, "gas"))
     assert hs.release(hs.hecuba_ref(path, "gas")) == store.nbytes
-    assert snap.values.size == 0 and not hs._STORES
-    hs.open_snapshot(path)
-    assert FakeStorageDict.asked == [ALIAS, ALIAS]
+    assert not hs._STORES and gas.num_rows == NG and len(gas.column("x")) == NG
+    again = hs.open_snapshot(path)
+    assert again is not snap and FakeStorageDict.asked == [ALIAS, ALIAS]
+    # a reopen that read newer data is another product
+    assert file_identity(hs.hecuba_ref(path, "gas")) != first
+    # nothing holds the first array once its reader is gone
+    ref = weakref.ref(snap)
+    del snap, gas
+    gc.collect()
+    assert ref() is None
+
+
+def test_two_threads_opening_one_descriptor_keep_one_array(store, tmp_path):
+    import threading
+    path = descriptor(tmp_path)
+    found = []
+    barrier = threading.Barrier(4)
+
+    def work():
+        barrier.wait()
+        found.append(hs.open_snapshot(path))
+
+    threads = [threading.Thread(target=work) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(hs._STORES) == 1
+    assert hs.open_snapshot(path) is next(iter(hs._STORES.values()))
+
+
+def test_a_descriptor_whose_alias_is_another_formats_magic_word_is_still_a_store(store, tmp_path):
+    FakeStorageDict.stores["rawPointsDesc"] = FakeStore(make_array())
+    path = descriptor(tmp_path, "rawPointsDesc\n")
+    assert classify_path(path)["opener"] == "catalogue"
+    assert particle_dataset_path(path) == (hs.hecuba_ref(path, "gas"), "hecuba")
 
 
 def test_closing_the_last_dataset_of_a_descriptor_releases_it(store, tmp_path):
     from app.sessions import release_particle_cache
     path = descriptor(tmp_path)
     gas, dark = ({"path": hs.hecuba_ref(path, s), "format": "hecuba"} for s in ("gas", "dark"))
-    snap = hs.open_snapshot(path)
+    hs.open_snapshot(path)
     release_particle_cache(gas, [dark])                 # another family still open
-    assert snap.values.size
+    assert hs._STORES
     release_particle_cache(dark, [])
-    assert snap.values.size == 0
+    assert not hs._STORES
 
 
 # ── what goes wrong ──────────────────────────────────────────────────────────

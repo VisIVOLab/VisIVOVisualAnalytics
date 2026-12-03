@@ -75,3 +75,16 @@ def test_an_ascii_particle_order_stays_exact_beyond_two_to_the_53(tmp_path):
     c = ts.resolve(ts.tipsy_ref(snap, "gas"))
     assert c.column_dtype("iord") == np.dtype("i8")
     assert [int(x) for x in c.column("iord")] == [9007199254740993, 9007199254740994]
+
+
+def test_a_generated_field_name_never_collides_with_a_real_one(tmp_path):
+    p = tmp_path / "a.vtk"
+    p.write_text("# vtk DataFile Version 3.0\nexample\nASCII\nDATASET STRUCTURED_POINTS\n"
+                 "DIMENSIONS 2 2 2\nPOINT_DATA 8\n"
+                 + "".join(f"SCALARS {n} float\nLOOKUP_TABLE default\n1 1 1 1 1 1 1 1\n"
+                           for n in ("rho", "rho_cell"))
+                 + "CELL_DATA 1\nSCALARS rho float\nLOOKUP_TABLE default\n9\n")
+    fields = vs.fields(vs.open_file(p))
+    names = [f.name for f in fields]
+    assert len(set(names)) == 3 and names[:2] == ["rho", "rho_cell"]
+    assert fields[2].assoc == "cell" and vs._find(vs.open_file(p), names[2])[0].assoc == "cell"

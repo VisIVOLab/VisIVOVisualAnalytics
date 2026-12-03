@@ -28,14 +28,18 @@ descriptor is opened, and its absence (or a store that cannot be reached) is a
 message saying so, never a crash of the backend.
 
 The array is fetched once, when the descriptor is first classified or opened,
-and kept (whole, as stored) until the last dataset reading it closes; the
-families' columns are indexed views of it. Reopening after a close fetches
-again, so a streamed snapshot that has moved on is read as it is now.
+and kept (whole, as stored) while a dataset reads it; the families' columns are
+indexed views of it. When the last dataset of the descriptor closes the module
+forgets it, and the array is freed as soon as nothing reads it (a reader that is
+still drawing keeps its own, intact). Reopening fetches again, so a streamed
+snapshot that has moved on is read as it is now; each fetch has its own
+``generation``, which the product cache's identity carries.
 
 References are plain strings: ``<descriptor>::hecuba-family=gas|dark|star``.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import threading
@@ -165,7 +169,7 @@ class HecubaSnapshot:
         types = self.values[:, TYPE_COLUMN]
         self.rows = {slug: np.flatnonzero(types == code) for slug, (_, code, _) in FAMILIES.items()}
         self.unknown = int(len(types) - sum(len(r) for r in self.rows.values()))
-        self._lock = threading.Lock()
+        self.generation = next(_GENERATIONS)
 
     def families(self) -> dict[str, int]:
         """Slug -> particles, for the families that have some."""
@@ -175,14 +179,6 @@ class HecubaSnapshot:
         if slug not in self.families():
             raise ValueError(f"{Path(self.path).name} has no {slug!r} particles.")
         return Component(self, slug)
-
-    def release(self) -> int:
-        """Drop the fetched array; the bytes freed."""
-        with self._lock:
-            freed = int(self.values.nbytes)
-            self.values = np.empty((0, len(COLUMNS)))
-            self.rows = {s: np.empty(0, dtype=np.int64) for s in FAMILIES}
-        return freed
 
     def identity_files(self) -> list[str]:
         return [self.path]
@@ -260,6 +256,7 @@ class Component:
 
 _STORES: "OrderedDict[tuple, HecubaSnapshot]" = OrderedDict()
 _LOCK = threading.Lock()
+_GENERATIONS = itertools.count(1)
 
 
 def _stamp(path: str) -> tuple:
@@ -278,10 +275,20 @@ def open_snapshot(path: str | Path) -> HecubaSnapshot:
             return _STORES[key]
     snapshot = HecubaSnapshot(base)
     with _LOCK:
+        if key in _STORES:          # another thread fetched it meanwhile: one array only
+            return _STORES[key]
         _STORES[key] = snapshot
         while len(_STORES) > MAX_STORES:
-            _STORES.popitem(last=False)[1].release()
+            _STORES.popitem(last=False)     # dropped, not emptied: a reader keeps its own
     return snapshot
+
+
+def generation(path: str | Path) -> int:
+    """The fetch the descriptor's open array came from, 0 when none is open: part
+    of a product's identity, so a reopen that read newer data is a new product."""
+    base = split_ref(path)[0]
+    with _LOCK:
+        return max((s.generation for k, s in _STORES.items() if k[0] == base), default=0)
 
 
 def resolve(path: str | Path) -> Component:
@@ -293,12 +300,12 @@ def resolve(path: str | Path) -> Component:
 
 def release(path: str | Path) -> int:
     """Forget the fetched array of the descriptor ``path`` names (the last
-    dataset reading it closed); the bytes freed."""
+    dataset reading it closed); the bytes that go once no reader holds it."""
     base = split_ref(path)[0]
     freed = 0
     with _LOCK:
         for key in [k for k in _STORES if k[0] == base]:
-            freed += _STORES.pop(key).release()
+            freed += int(_STORES.pop(key).values.nbytes)
     return freed
 
 

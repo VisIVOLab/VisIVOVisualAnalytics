@@ -362,6 +362,13 @@ def classify_path(path: str | Path, allowed=None) -> dict:
                              "VisIVO Binary Table (header found beside it).",
                              open_path=str(path.with_suffix(".bin.head")))
 
+    # ── A Hecuba descriptor, by its name (issue #553) ────────────────────────
+    # FIRST of the content probes: a descriptor's one line is an alias, which
+    # another probe could take for its own magic word.
+    hecuba = _classify_hecuba(path, allowed)
+    if hecuba is not None:
+        return hecuba
+
     # ── PLUTO: a data file, or the dbl.out / flt.out listing the outputs ─────
     # Read in place as a cube (an image for a 2-D run), one variable at a time
     # (issue #315).
@@ -393,11 +400,6 @@ def classify_path(path: str | Path, allowed=None) -> dict:
     mesh = _classify_yt(path, allowed)
     if mesh is not None:
         return mesh
-
-    # ── A Hecuba descriptor, by its name (issue #553) ────────────────────────
-    hecuba = _classify_hecuba(path, allowed)
-    if hecuba is not None:
-        return hecuba
 
     # ── A Tipsy/ChaNGa snapshot, by its header counts and size (issue #553) ──
     tipsy = _classify_tipsy(path, allowed)

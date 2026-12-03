@@ -323,6 +323,12 @@ def particle_dataset_path(path: str | Path, allowed=None) -> tuple[str, str] | N
     not (a symbolic link out of them) raises PermissionError."""
     from . import gadget_snapshot as gs   # noqa: PLC0415
     from . import raw_descriptor   # noqa: PLC0415
+    # A Hecuba descriptor (issue #553) by its name, before any content probe: its
+    # one line is an alias, which a probe could take for its own magic word.
+    from . import hecuba_source   # noqa: PLC0415
+    found = hecuba_source.hecuba_dataset_path(path, allowed)
+    if found is not None:
+        return found
     # A file of a legacy-importer descriptor (issue #551): by its descriptor,
     # a bare FLY file or a reference.
     raw = raw_descriptor.points_dataset_path(path, allowed)
@@ -387,12 +393,9 @@ def _file_dataset_path(path: str | Path, allowed=None) -> tuple[str, str] | None
     table (its FIELD names) and the points of a VTK file (polydata, an
     unstructured grid). None for any other path; each module looks at a few
     bytes first, so an ordinary table costs next to nothing."""
-    from . import hecuba_source as hs, tipsy_snapshot as ts, vtk_source as vs   # noqa: PLC0415
+    from . import tipsy_snapshot as ts, vtk_source as vs   # noqa: PLC0415
     from . import xml_table as xt   # noqa: PLC0415
     found = ts.tipsy_dataset_path(path, allowed)
-    if found is not None:
-        return found
-    found = hs.hecuba_dataset_path(path, allowed)
     if found is not None:
         return found
     table = xt.table_dataset_path(path, allowed)

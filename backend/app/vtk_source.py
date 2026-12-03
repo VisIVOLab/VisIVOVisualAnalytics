@@ -754,11 +754,16 @@ def fields(vf: VtkFile) -> list[Field]:
         out.extend(Field(_field_name(a, c), a.name, a.assoc, c, a.ncomp) for c in range(a.ncomp))
     # A point array and a cell array may share a name: the later one is told
     # apart by its association, so each has its own reference.
+    used = {f.name for f in out}
     seen: set[str] = set()
     for i, f in enumerate(out):
         if f.name in seen:
-            out[i] = Field(f"{f.name}_{f.assoc}", f.array, f.assoc, f.comp, f.ncomp)
-        seen.add(f.name)
+            name = f"{f.name}_{f.assoc}"
+            while name in used:
+                name += "_"
+            out[i] = Field(name, f.array, f.assoc, f.comp, f.ncomp)
+            used.add(name)
+        seen.add(out[i].name)
     return out
 
 

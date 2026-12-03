@@ -111,12 +111,14 @@ def file_identity(path: str | os.PathLike) -> str:
         # species of an importer XML table (the index and every file it lists) or
         # a family of a Hecuba store (its descriptor): issue #553.
         from .point_table import component_module  # noqa: PLC0415
+        generation = ""
         try:
             source = component_module(component_format(path))
             if component_format(path) == "hecuba":
                 # The descriptor only: the store is not asked (an identity is
                 # cheap and never connects). Its data are what the open read.
                 files = [source.split_ref(path)[0]]
+                generation = f"|gen={source.generation(path)}"
             elif component_format(path) == "tipsy":
                 files = source.open_snapshot(path).identity_files()
             else:
@@ -126,7 +128,7 @@ def file_identity(path: str | os.PathLike) -> str:
         except (OSError, ValueError, KeyError):
             return ""
         return "|".join(f"{st.st_dev}.{st.st_ino}.{st.st_size}.{st.st_mtime_ns}.{st.st_ctime_ns}"
-                        for st in stats)
+                        for st in stats) + generation
 
     base = field_data_file(path)
     sidecars = [vbt_head(base)]
