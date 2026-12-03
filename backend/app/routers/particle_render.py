@@ -36,7 +36,8 @@ from ..product_cache import dataset_identity
 from ..response_headers import (X_EXPOSURE, X_PARTICLE_CLIPPED, X_PARTICLE_COUNT,
                                 X_PARTICLE_DROPPED, X_PARTICLE_FIELDS, X_PARTICLE_ORIGIN,
                                 X_PARTICLE_SCALE, X_PARTICLE_STEP, X_PROJECTED_KERNEL,
-                                X_PROJECTED_UNIT, X_PROJECTED_VALUE_UNIT, X_RENDER_MS, X_TASK_ID)
+                                X_PROJECTED_UNIT, X_PROJECTED_VALUE_UNIT, X_RENDER_MS, X_SPH_KERNEL,
+                                X_TASK_ID)
 from ..schemas import TaskCreateResponse
 from ..sessions import Session, get_session
 from ..tasks import TASKS
@@ -535,7 +536,8 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     # it to the table's coordinates, table = origin + scale * local, and
     # _local_camera moves the camera into it.
     particles = {"positions": pos, "radius": radius, "intensity": light,
-                 "frame": (origin, scale), "stats": stats}
+                 "frame": (origin, scale), "stats": stats,
+                 "sph_kernel": sph_kernel_header(req, kernel_source)}
     if req.mode == "projected":
         from ..projected_units import map_units  # noqa: PLC0415
         particles["kernel"] = kernel
@@ -625,6 +627,17 @@ def with_run_kernel(req: ParticleRenderRequest, component) -> tuple[ParticleRend
     if stated:
         return req.model_copy(update={"kernel": stated[0]}), f"stated by the run ({stated[1]})"
     return req, "assumed cubic spline (the run does not state it)"
+
+
+def sph_kernel_header(req: ParticleRenderRequest, source: str) -> str:
+    """``"<kernel>;<source>"`` for the legend, from what ``with_run_kernel`` made of
+    ``req``: the kernel drawn, and whether the run stated it (``run``), the request
+    named it (``chosen``) or the cubic spline is assumed (``assumed``); "" when the
+    particles are not sized by smoothing lengths."""
+    if not source:
+        return ""
+    where = "run" if source.startswith("stated") else "chosen" if source == "chosen" else "assumed"
+    return f"{'m4' if req.kernel == 'auto' else req.kernel};{where}"
 
 
 def _is_sph_length(field: str | None) -> bool:
@@ -1003,6 +1016,8 @@ def _light_headers(particles: dict) -> dict[str, str]:
         out[X_PROJECTED_UNIT] = units["density_unit"]
         out[X_PROJECTED_VALUE_UNIT] = units["value_unit"]
         out[X_PROJECTED_KERNEL] = units["kernel"]
+    if particles.get("sph_kernel"):
+        out[X_SPH_KERNEL] = particles["sph_kernel"]
     return out
 
 

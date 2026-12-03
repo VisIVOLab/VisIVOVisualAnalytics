@@ -74,8 +74,16 @@ numbers.
 |---|---|---|
 | *Points* | a point | the discrete particles |
 | *Gaussian splats* of the 3-D catalogue window | a Gaussian: *Splat width* *Uniform* (the mean spacing), *Smoothing length* (the table's HSML) or *From neighbours* | visual smoothing (Gaussian, uniform or adaptive width) |
-| *Ray-traced light*, 3-D render | a Gaussian as wide as its smoothing length, or half the distance to its N-th neighbour | visual smoothing (Gaussian, adaptive width) |
+| *Ray-traced light*, 3-D render with *Size* From neighbours or another column | a Gaussian as wide as half the distance to its N-th neighbour, or as the column says | visual smoothing (Gaussian, adaptive width) |
+| *Ray-traced light*, 3-D render with *Size* a smoothing-length column (HSML) | the Gaussian of the same projected width as the SPH kernel | SPH reconstruction (kernel width, 3-D light) |
 | *Ray-traced light*, projected map with *Size* a smoothing-length column (HSML) | a cubic spline integrated along the line of sight, support the smoothing length | SPH reconstruction (kernel, physical units) |
+
+The caption under the colour bar follows the *Size* alone, not the view's mode
+or colouring: smoothing lengths read *SPH reconstruction*, anything else *visual
+smoothing*. For a view sized by smoothing lengths it also names the kernel and
+where it comes from, for example *kernel: cubic spline M4 (assumed)* when the
+snapshot states no kernel, or *kernel: Wendland C6 (from the run)*. The caption
+is part of the colour bar, so it shows where the view has one.
 
 A visual smoothing spreads each particle over a Gaussian so that a few
 million points read as a continuous medium. Its brightness is the number of

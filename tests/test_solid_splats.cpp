@@ -421,13 +421,32 @@ void TestSolidSplats::theViewsSayWhatTheyAre()
              std::string("visual smoothing (Gaussian, adaptive width)"));
     QCOMPARE(std::string(splatWidthCaption(SplatWidth::Neighbours)),
              std::string("visual smoothing (Gaussian, adaptive width)"));
-    // A ray-traced 3-D render is visual smoothing; a projected map is an SPH
-    // reconstruction only when a smoothing-length column sizes its particles.
-    QCOMPARE(std::string(raytraceCaption(false, "HSML")), std::string(kVisualSmoothingAdaptive));
-    QCOMPARE(std::string(raytraceCaption(true, "HSML")), std::string(kSphReconstruction));
-    QCOMPARE(std::string(raytraceCaption(true, "hsml")), std::string(kSphReconstruction));
-    QCOMPARE(std::string(raytraceCaption(true, "")), std::string(kVisualSmoothingAdaptive));
-    QCOMPARE(std::string(raytraceCaption(true, "Mass")), std::string(kVisualSmoothingAdaptive));
+    // The caption follows the sizes alone: a smoothing-length column is an SPH reconstruction in
+    // the 3-D render as in the map (it flipped with the mode, #728); anything else is a visual
+    // smoothing, whatever the mode.
+    for (const bool projected : { false, true }) {
+        const std::string sph = projected ? kSphReconstruction : kSphReconstructionLight;
+        QCOMPARE(std::string(raytraceCaption(projected, "HSML")), sph);
+        QCOMPARE(std::string(raytraceCaption(projected, "hsml")), sph);
+        QCOMPARE(std::string(raytraceCaption(projected, "")), std::string(kVisualSmoothingAdaptive));
+        QCOMPARE(std::string(raytraceCaption(projected, "Mass")),
+                 std::string(kVisualSmoothingAdaptive));
+    }
+    QVERIFY(std::string(kSphReconstructionLight).rfind("SPH reconstruction", 0) == 0);
+    // The kernel is stated after an SPH caption: assumed, or the run's, or the user's.
+    QCOMPARE(kernelStatement("m4;assumed"), std::string("kernel: cubic spline M4 (assumed)"));
+    QCOMPARE(kernelStatement("wendland_c6;run"), std::string("kernel: Wendland C6 (from the run)"));
+    QCOMPARE(kernelStatement("wendland_c4;chosen"), std::string("kernel: Wendland C4"));
+    QVERIFY(kernelStatement("").empty());
+    QVERIFY(kernelStatement("m4").empty());
+    QCOMPARE(captionWithKernel(kSphReconstructionLight, "m4;assumed"),
+             std::string(kSphReconstructionLight) + " \xC2\xB7 kernel: cubic spline M4 (assumed)");
+    QCOMPARE(captionWithKernel(kSphReconstruction, "wendland_c6;run"),
+             std::string(kSphReconstruction) + " \xC2\xB7 kernel: Wendland C6 (from the run)");
+    // Not an SPH view, or no statement: the caption as it is.
+    QCOMPARE(captionWithKernel(kVisualSmoothingAdaptive, "m4;assumed"),
+             std::string(kVisualSmoothingAdaptive));
+    QCOMPARE(captionWithKernel(kSphReconstruction, ""), std::string(kSphReconstruction));
     // Without physical units (a generic table) the reconstruction says relative.
     QCOMPARE(unitsCaption(kSphReconstruction, false), std::string(kSphReconstructionRelative));
     QCOMPARE(unitsCaption(kSphReconstruction, true), std::string(kSphReconstruction));

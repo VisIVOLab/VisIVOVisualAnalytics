@@ -528,3 +528,23 @@ def test_auto_assumes_the_cubic_spline_and_says_so_when_the_run_states_nothing(g
     # A table sized by neighbours (a Gaussian) has no kernel to state.
     near = router._prepare(gas, _req(mode="projected", size_from="neighbours"))
     assert near["map_units"]["kernel_source"] == ""
+
+
+def test_the_legend_header_says_which_kernel_a_view_is_drawn_with_and_where_it_comes_from(
+        tmp_path, monkeypatch):
+    """The 3-D light has no map units, yet its legend states the kernel as the map's does."""
+    stated, _, _ = _snapshot(tmp_path, monkeypatch, parameters="WendlandC6 1\nDesNumNgb 295\n")
+    for mode in ("light", "projected"):
+        head = router._light_headers(router._prepare(stated, _req(mode=mode)))
+        assert head[router.X_SPH_KERNEL] == "wendland_c6;run"
+    named = router._light_headers(router._prepare(stated, _req(mode="light", kernel="m4")))
+    assert named[router.X_SPH_KERNEL] == "m4;chosen"
+
+
+def test_the_legend_header_says_the_cubic_spline_is_assumed_and_is_silent_for_neighbours(gadget):
+    gas, _, _ = gadget
+    assumed = router._light_headers(router._prepare(gas, _req(mode="light")))
+    assert assumed[router.X_SPH_KERNEL] == "m4;assumed"
+    # Neighbour sizes are no SPH lengths: nothing to say.
+    near = router._light_headers(router._prepare(gas, _req(mode="light", size_from="neighbours")))
+    assert router.X_SPH_KERNEL not in near

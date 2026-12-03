@@ -180,6 +180,9 @@ private:
     /// The map's densities are relative: the table has no physical units
     /// (X-Visivo-Projected-Unit), which the colour bar's note says (#603).
     bool m_relativeUnits{ false };
+    /// The kernel the particles are drawn with and where it comes from (X-Visivo-Sph-Kernel),
+    /// which the colour bar's note says: "assumed" or "from the run" (#728).
+    QString m_sphKernel;
     QPointer<QNetworkReply> m_reply;
     QPoint m_dragFrom;
     bool m_failed{ false };
