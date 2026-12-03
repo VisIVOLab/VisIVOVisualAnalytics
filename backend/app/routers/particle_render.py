@@ -153,15 +153,14 @@ def _render_dir(task_id: str) -> Path:
     return get_exports_dir() / ".renders" / task_id
 
 
-def _colours(columns, rows: np.ndarray, colour: RaytraceColour) -> np.ndarray:
+def _colours(columns, rows: np.ndarray, colour: RaytraceColour, velocity=None) -> np.ndarray:
     """(N, 3) RGB in [0, 1], through the lookup table the point session uses."""
+    from ..particle_raytrace import colour_values  # noqa: PLC0415
     from ..render_session._common import _build_color_tf, _parse_tf_points  # noqa: PLC0415
     from ..render_session.points import _sampled_lut  # noqa: PLC0415
     if not colour.field:
         return np.tile(np.array(_SOLID, dtype=np.float32), (len(rows), 1))
-    if colour.field not in columns:
-        raise ValueError(f"Unknown colour field: {colour.field!r}")
-    values = np.asarray(columns[colour.field][rows], dtype=np.float64)
+    values = colour_values(columns, colour.field, rows, velocity)
     finite = values[np.isfinite(values)]
     lo, hi = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 1.0)
     if colour.log:
@@ -399,7 +398,8 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     interactive splats (issue #603), which size theirs as this view does.
     ``spec``: the table to open, for a caller that holds none of the
     dataset's entry (the point session)."""
-    from ..particle_raytrace import normalised_light, smoothing_lengths  # noqa: PLC0415
+    from ..particle_raytrace import (colour_values, normalised_light,  # noqa: PLC0415
+                                     smoothing_lengths)
     from ..point_sample import place_rows  # noqa: PLC0415
     from ..point_table import filter_mask, open_point_table, sky_arguments  # noqa: PLC0415
     from .render import point_table_spec  # noqa: PLC0415
@@ -538,6 +538,9 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     particles = {"positions": pos, "radius": radius, "intensity": light,
                  "frame": (origin, scale), "stats": stats,
                  "sph_kernel": sph_kernel_header(req, kernel_source)}
+    # The velocity columns (the client's, else the usual names): a dispersion's, and those the
+    # derived colour "Speed |v|" is made from.
+    velocity = req.velocity or _velocity_columns(table.columns)
     if req.mode == "projected":
         from ..projected_units import map_units  # noqa: PLC0415
         particles["kernel"] = kernel
@@ -551,23 +554,20 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
                        else f"{req.neighbours} neighbours" if support == 1.0
                        else f"distance to neighbour {req.neighbours}"),
             colour_by=req.colour_by, value_field=req.colour.field,
-            velocity=req.velocity or _velocity_columns(table.columns))
+            velocity=velocity)
     if req.mode == "light":
         # The interactive GPU view can apply the point viewer's LUT itself.
         # Keep the scalar instead of baking RGB: changing its range, scale or
         # palette then needs no second pass over (and transfer of) the table.
         # Stills and movies still receive RGB and use the reference renderer.
         if getattr(req, "colour_values", False) and req.colour.field:
-            if req.colour.field not in table.columns:
-                raise ValueError(f"Unknown colour field: {req.colour.field!r}")
-            particles["value"] = np.asarray(table.columns[req.colour.field][rows],
-                                             dtype=np.float32)
+            particles["value"] = colour_values(
+                table.columns, req.colour.field, rows, velocity).astype(np.float32)
         else:
-            particles["colour"] = _colours(table.columns, rows, req.colour)
+            particles["colour"] = _colours(table.columns, rows, req.colour, velocity)
     elif req.colour_by == "colour" and req.colour.field:
-        if req.colour.field not in table.columns:
-            raise ValueError(f"Unknown colour field: {req.colour.field!r}")
-        particles["value"] = np.asarray(table.columns[req.colour.field][rows], dtype=np.float32)
+        particles["value"] = colour_values(
+            table.columns, req.colour.field, rows, velocity).astype(np.float32)
     elif sigma is not None:
         particles["value"] = sigma
     if columns:

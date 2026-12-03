@@ -477,7 +477,10 @@ QList<QVariantMap> vtkWindowCatalogue3D::pointViewCommands(bool *textFiltersSkip
     QVariantMap color{ { u"type"_s, u"set_color"_s } };
     const bool coloured =
             !ui->chkMorphColors || this->m_noMorphology || ui->chkMorphColors->isChecked();
-    if (coloured && this->mapColorKey.startsWith(u"raw:"_s)) {
+    // The speed is derived here, from the velocity columns: the backend's point session has no
+    // such field and draws one colour; the ray-traced view names it (raytraceViewState, #735).
+    const bool speed = this->mapColorKey == u"builtin:speed"_s;
+    if (coloured && (speed || this->mapColorKey.startsWith(u"raw:"_s))) {
         QVariantList points;
         const double *range = this->valueLut->GetTableRange();
         const bool log = this->valueLut->GetScale() == VTK_SCALE_LOG10
@@ -495,7 +498,7 @@ QList<QVariantMap> vtkWindowCatalogue3D::pointViewCommands(bool *textFiltersSkip
             this->valueLut->GetTableValue(i, rgba);
             points << QVariant(QVariantList{ value, rgba[0], rgba[1], rgba[2] });
         }
-        color.insert(u"field"_s, column(this->mapColorKey, QString()));
+        color.insert(u"field"_s, speed ? QVariant() : column(this->mapColorKey, QString()));
         color.insert(u"points"_s, points);
         color.insert(u"log"_s, log);
         color.insert(u"min"_s, range[0]);
@@ -924,6 +927,14 @@ QJsonObject vtkWindowCatalogue3D::raytraceViewState() const
             colour.remove(u"type"_s);
             state.insert(u"colour"_s, QJsonObject::fromVariantMap(colour));
         }
+    }
+    // Colour by Speed |v|: the backend makes it from the velocity columns, as mappedColorValue
+    // does (#735).
+    if (this->mapColorKey == u"builtin:speed"_s) {
+        QStringList velocity;
+        for (const int i : this->m_velocityColIdx)
+            velocity << (i >= 0 ? this->rawHeaders.value(i) : QString());
+        state = visivo::pointtable::withSpeedColour(state, velocity);
     }
     return state;
 }

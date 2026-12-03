@@ -329,3 +329,30 @@ void TestPointTableDisplay::aColourBarLeavesOutAUnitThatSaysNothing()
     QCOMPARE(colourBarTitle(u"foo"_s, u"code units (physical conversion not declared)"_s),
              u"foo"_s);
 }
+
+void TestPointTableDisplay::aRayTracedViewColouredBySpeedNamesItAndItsVelocityColumns()
+{
+    // The colour the window sends for the derived speed: a ramp, and no column (#735).
+    const QJsonObject request{
+        { u"x"_s, u"X"_s },
+        { u"colour"_s, QJsonObject{ { u"field"_s, QJsonValue::Null },
+                                    { u"points"_s, QJsonArray{ QJsonArray{ 0, 1, 0, 0 } } },
+                                    { u"min"_s, 0.0 },
+                                    { u"max"_s, 300.0 } } } };
+    const QJsonObject out = withSpeedColour(request, { u"VX"_s, u"VY"_s, u"VZ"_s });
+    const QJsonObject colour = out.value(u"colour"_s).toObject();
+    QCOMPARE(colour.value(u"field"_s).toString(), speedColourField());
+    QCOMPARE(colour.value(u"max"_s).toDouble(), 300.0);   // the ramp and its range are kept
+    QCOMPARE(out.value(u"velocity"_s).toArray(), (QJsonArray{ u"VX"_s, u"VY"_s, u"VZ"_s }));
+    QCOMPARE(out.value(u"x"_s).toString(), u"X"_s);
+}
+
+void TestPointTableDisplay::aSpeedWithoutARampOrColumnsStaysAsItWas()
+{
+    const QJsonObject solid{ { u"colour"_s, QJsonObject{ { u"field"_s, QJsonValue::Null } } } };
+    QCOMPARE(withSpeedColour(solid, { u"VX"_s, u"VY"_s, u"VZ"_s }), solid);   // morphology: solid
+    const QJsonObject ramp{
+        { u"colour"_s, QJsonObject{ { u"points"_s, QJsonArray{ QJsonArray{ 0, 1, 0, 0 } } } } } };
+    QCOMPARE(withSpeedColour(ramp, { u"VX"_s, QString(), u"VZ"_s }), ramp);   // a column missing
+    QCOMPARE(withSpeedColour(ramp, {}), ramp);
+}

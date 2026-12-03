@@ -12,6 +12,8 @@
 // stored in, as the backend's `component.units` says it. No widgets, no VTK:
 // tests/test_point_table_display.cpp.
 
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QLocale>
 #include <QString>
 #include <QtGlobal>
@@ -344,6 +346,32 @@ inline QString sampleBadgeTip()
     return QStringLiteral("Drawn on this computer from a random sample of the table. Use View "
                           "▸ Rendering ▸ Load all rows here… or Remote rendering "
                           "to see every row.");
+}
+
+/// The colour "Speed |v|" the window offers beside the table's columns: not a column but
+/// √(vx² + vy² + vz²), so a request that colours a ray-traced view by it names it, with the
+/// table's three velocity columns, and the backend derives it (particle_raytrace.SPEED_FIELD).
+inline QString speedColourField()
+{
+    return QStringLiteral("Speed |v|");
+}
+
+/// `request` (a ray-traced view's state: its "colour" command) coloured by the speed: the
+/// colour's field becomes speedColourField() and "velocity" lists `velocity` (vx, vy, vz). A
+/// colour with no ramp (the morphology's solid colour) or a table without the three columns is
+/// returned as it is.
+inline QJsonObject withSpeedColour(QJsonObject request, const QStringList &velocity)
+{
+    QJsonObject colour = request.value(QStringLiteral("colour")).toObject();
+    const bool named = velocity.size() == 3
+            && std::none_of(velocity.begin(), velocity.end(),
+                            [](const QString &name) { return name.trimmed().isEmpty(); });
+    if (!named || !colour.value(QStringLiteral("points")).isArray())
+        return request;
+    colour.insert(QStringLiteral("field"), speedColourField());
+    request.insert(QStringLiteral("colour"), colour);
+    request.insert(QStringLiteral("velocity"), QJsonArray::fromStringList(velocity));
+    return request;
 }
 
 }   // namespace visivo::pointtable
