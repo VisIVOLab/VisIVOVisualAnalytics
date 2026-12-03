@@ -1305,8 +1305,19 @@ For each candidate the search takes the narrower of two sets of jumps: those
 whose step ends near where it stopped, or those of about its mass (both sorted
 once, contiguous in memory); the test applied to them is the same, so the
 answer does not depend on which. A fine time step puts millions of jumps near
-a stopped black hole while the jumps of about its mass are few, which is what
-lets a full run's list come in seconds.
+a stopped black hole while the jumps of about its mass are few. Measured on a
+synthetic run of 17,000 black holes: the list took 37.8 s before and takes 0.4 s
+now; the time on a full run is still to be measured on the cluster.
+
+A folder is recognised as a run's logs (`folder_kind`, `classify`: the same
+rule) when its name starts with `blackhole` or `bh` and one of its first
+`SNIFF_FILES` (8) task files, in directory order, starts with a log line in its
+first 64 KB (an early task that held no black hole writes an empty file); the
+directory scan stops after `SCAN_ENTRIES` entries. A file maps to its folder
+(`canonical_source`) only when it is itself a log and the folder holds at least
+two files of the same numbered name (`blackhole_details_0`, `_1`, ...); a lone
+log, or one beside `bh_table.csv`, is its own source. The answer is kept per
+(file, folder modification time).
 
 ## VBT
 

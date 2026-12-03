@@ -509,9 +509,11 @@ There are two ways in.
 
 The first read of a large run can take minutes; it shows its progress and can
 be cancelled. It leaves an index on the backend's machine, so every later
-request (another black hole, another window, the next day) is instant and only
-reads what the run has written since. On a cluster the index can be built
-beforehand, from a login node, so that the first open is already instant:
+request (another black hole, another window, the next day) starts from that
+index and only reads what the run has written since; on a synthetic run of
+17,000 black holes the list takes 0.4 s instead of 37.8 s (the time on a full
+run is still to be measured on the cluster). On a cluster the index can be built
+beforehand, from a login node, so that the first open finds it ready:
 `python -m app.bh_details <blackhole_details folder> --workspace <the launcher's workspace>`
 (from the `backend/` folder of the VisIVO source or image; the launcher's
 `VISIVO_WORKSPACE` does the same when it is set). The backend of that workspace

@@ -298,13 +298,18 @@ QString RemoteFileBrowserDialog::selectedFilePath() const
     return this->selectedPath;
 }
 
-bool RemoteFileBrowserDialog::selectedIsDirectory() const
+QString RemoteFileBrowserDialog::selectedDatasetKind() const
 {
     for (const auto &entry : this->currentEntries) {
         if (entry.path == this->selectedPath)
-            return entry.type == u"directory"_s;
+            return entry.type == u"directory"_s ? entry.dataset : QString();
     }
-    return false;
+    return QString();
+}
+
+void RemoteFileBrowserDialog::setAllowLogFolders(bool allow)
+{
+    this->allowLogFolders = allow;
 }
 
 void RemoteFileBrowserDialog::setAllowMultiple(bool allow)
@@ -578,6 +583,10 @@ bool RemoteFileBrowserDialog::isSelectable(const QTreeWidgetItem *item) const
     // A CASA image or MIRIAD dataset: a directory the backend opens as one image,
     // pickable under the groups that list it (the others walk into it as a folder).
     if (const QString dataset = item->data(0, DatasetRole).toString(); !dataset.isEmpty()) {
+        // A run's black-hole logs folder is a dataset only for the callers that asked (#729);
+        // for the others it is a folder to walk into.
+        if (dataset == u"bh_details"_s && !this->allowLogFolders)
+            return false;
         return item->data(0, TypeRole).toString() == u"directory"_s
                 && visivo::fileTypeMatchesEntry(item->text(0), false, this->currentFileType(),
                                                 dataset);
@@ -670,6 +679,7 @@ void RemoteFileBrowserDialog::setFileTypes(const QList<visivo::FileType> &offere
 void RemoteFileBrowserDialog::setMainOpenFileTypes()
 {
     this->setFileTypes(visivo::openableFileTypes(), visivo::FileType::AllSupported);
+    this->allowLogFolders = true;   // the one dialog meant to open anything, a run's logs too
 }
 
 void RemoteFileBrowserDialog::setPurpose(const QString &purpose)

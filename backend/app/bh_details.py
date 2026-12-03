@@ -172,6 +172,13 @@ def cache_root() -> Path:
     return Path(exports).expanduser() / ".bh_histories"
 
 
+def _is_task_name(name: str) -> bool:
+    """Whether a file name is a task file's: ``blackhole*`` or ``bh*``, not an array,
+    table export or image (the one rule for the listing, the classifier and the folder)."""
+    return (name.lower().startswith(("blackhole", "bh"))
+            and Path(name).suffix.lower() not in (".npy", ".json", ".gz", ".png"))
+
+
 def source_files(source: str | Path, sniff: bool = True) -> list[Path]:
     """The task files of ``source``: the file itself, or the files of the
     ``blackhole_details`` folder (those named ``blackhole*`` or ``bh*``; when
@@ -183,8 +190,7 @@ def source_files(source: str | Path, sniff: bool = True) -> list[Path]:
     if not p.is_dir():
         raise ValueError(f"{p} is neither a black-hole details file nor a folder of them.")
     every = sorted(f for f in p.iterdir() if f.is_file() and not f.name.startswith("."))
-    named = [f for f in every if f.name.lower().startswith(("blackhole", "bh"))
-             and f.suffix.lower() not in (".npy", ".json", ".gz", ".png")]
+    named = [f for f in every if _is_task_name(f.name)]
     if named or not sniff:
         if not named:
             raise ValueError(f"{p} holds no black-hole details file (blackhole_details_N).")
@@ -212,14 +218,63 @@ def looks_like_details(head: bytes) -> bool:
     return _LOG_TAGS.search(head) is not None
 
 
-def details_folder(path: str | Path) -> Path | None:
-    """The folder of task files a log file belongs to, when it holds more than
-    one such file (a run's ``blackhole_details``); None for a lone file."""
-    folder = Path(path).parent
+#: How far a folder is looked into to decide it holds logs: this many task files (an early
+#: task with no black hole writes an empty file, so the first is not enough), of this many
+#: leading bytes, out of this many directory entries (a folder of a network disk is not
+#: walked to its end for a name check).
+SNIFF_FILES = 8
+SNIFF_HEAD = 1 << 16
+SCAN_ENTRIES = 20000
+
+
+def folder_has_logs(folder: str | Path) -> bool:
+    """Whether a folder holds ``blackhole_details`` logs: one of its first few task files
+    (by name, ``SNIFF_FILES`` of them) starts with a log line. The file browser and the
+    classifier both ask this, so a folder that is listed as logs is one that opens."""
+    candidates: list[Path] = []
     try:
-        return folder if len(source_files(folder, sniff=False)) > 1 else None
+        with os.scandir(folder) as entries:
+            for seen, entry in enumerate(entries):
+                if seen >= SCAN_ENTRIES:
+                    break
+                if _is_task_name(entry.name) and not entry.name.startswith(".") \
+                        and entry.is_file():
+                    candidates.append(Path(entry.path))
+                    if len(candidates) >= SNIFF_FILES:
+                        break
+        for path in sorted(candidates):
+            with open(path, "rb") as handle:
+                if looks_like_details(handle.read(SNIFF_HEAD)):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def _task_pattern(name: str) -> tuple[str, str] | None:
+    """The shape of a task file's name, ``blackhole_details_<N>.txt`` -> (prefix, suffix);
+    None when the name carries no task number."""
+    m = re.match(r"^(.*?)\d+(\.[^.\d][^.]*)?$", name)
+    return (m.group(1), m.group(2) or "") if m else None
+
+
+def details_folder(path: str | Path) -> Path | None:
+    """The folder of task files a log file belongs to: the file's parent when the file is
+    one of its task files and the parent holds more than one file of the same numbered
+    name (``blackhole_details_0``, ``_1``, ...); None for a lone file, one that is not a
+    task file (``mylog.txt``), or one beside unrelated ``bh_*`` tables."""
+    p = Path(path)
+    shape = _task_pattern(p.name)
+    if shape is None or not _is_task_name(p.name):
+        return None
+    try:
+        with open(p, "rb") as handle:
+            if not looks_like_details(handle.read(SNIFF_HEAD)):
+                return None
+        same = [f for f in source_files(p.parent, sniff=False) if _task_pattern(f.name) == shape]
     except (OSError, ValueError):
         return None
+    return p.parent if len(same) > 1 and p in same else None
 
 
 #: What the file browser lists as one dataset: the folder of a run's task files.
@@ -228,32 +283,39 @@ FOLDER_KIND = "bh_details"
 
 def folder_kind(path: str | Path) -> str | None:
     """``"bh_details"`` for a directory that is a run's ``blackhole_details`` folder
-    (named ``blackhole*`` or ``bh*``, with task files of that name in it), else None.
-    The name is checked first: the file browser asks of every folder it lists, and a
-    folder of a network disk is not read for nothing."""
+    (named ``blackhole*`` or ``bh*``, with task files of that name in it that start with a
+    log line), else None. The name is checked first: the file browser asks of every folder
+    it lists, and a folder of a network disk is not read for nothing."""
     p = Path(path)
     if not p.name.lower().startswith(("blackhole", "bh")):
         return None
-    try:
-        if not p.is_dir():
-            return None
-        files = source_files(p, sniff=False)
-        # A folder of `bh_*` analysis tables is no folder of logs: the first task file's
-        # start says (as the classifier does, so a listed folder is one that opens).
-        with open(files[0], "rb") as handle:
-            return FOLDER_KIND if looks_like_details(handle.read(1 << 16)) else None
-    except (OSError, ValueError):
-        return None
+    return FOLDER_KIND if folder_has_logs(p) else None
+
+
+_CANON: dict[tuple, Path] = {}
+_CANON_MAX = 256
 
 
 def canonical_source(path: str | Path) -> Path:
     """The source an index is made for and looked up by: one task file of a folder of
     several is that folder (a black hole's history is spread over all of them), anything
     else is itself. The routes and the command line both go through it, so an index made
-    from either is found by the other."""
+    from either is found by the other. The answer is kept per (file, folder modification
+    time): a series request asks it again and again and must not re-read the folder."""
     p = Path(path)
-    folder = details_folder(p) if p.is_file() else None
-    return folder if folder is not None else p
+    if not p.is_file():
+        return p
+    try:
+        key = (str(p), p.stat().st_mtime_ns, p.parent.stat().st_mtime_ns)
+    except OSError:
+        return p
+    hit = _CANON.get(key)
+    if hit is None:
+        hit = details_folder(p) or p
+        if len(_CANON) >= _CANON_MAX:
+            _CANON.clear()
+        _CANON[key] = hit
+    return hit
 
 
 def guess_logs(snapshot: str | Path) -> Path | None:

@@ -15,6 +15,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 import numpy as np
@@ -983,3 +984,82 @@ def test_an_index_made_from_one_task_file_on_the_command_line_is_the_routes_fold
     bd.build_index(bd.canonical_source(picked), workers=1)      # what the CLI does with a file
     listed = bh_history._run_list(BhListRequest(source=str(picked)))
     assert listed.valid and listed.black_holes == 5 and not listed.needs_index
+
+
+# ── Review round of #731: one rule for "listed" and "opens", a file is a task file ──
+
+def test_a_folder_whose_first_task_file_is_empty_is_still_black_hole_logs(tmp_path):
+    """An early task that held no black hole writes an empty file, sorted first: the folder
+    is listed as logs, and the classifier opens it (the same rule in both places)."""
+    from app import classify
+    folder = write_run(tmp_path / "blackhole_details")
+    (folder / "blackhole_details_0.txt").write_text("")          # empty, and the first by name
+    assert bd.folder_kind(folder) == "bh_details"
+    verdict = classify._classify_bh_details(folder)
+    assert verdict is not None and verdict["opener"] == "bh_history"
+
+
+def test_a_folder_without_a_log_line_in_its_first_files_is_not_logs(tmp_path):
+    from app import classify
+    tables = tmp_path / "bh_tables"
+    tables.mkdir()
+    for i in range(12):                                           # past the files looked into
+        (tables / f"bh_table_{i}.txt").write_text("id mass\n1 2\n")
+    assert bd.folder_kind(tables) is None
+    assert classify._classify_bh_details(tables) is None
+
+
+def test_a_log_file_beside_unrelated_bh_tables_is_not_mapped_to_a_folder(tmp_path):
+    """A lone `blackhole_details_0.txt` next to `bh_table.csv` is its own source; the table
+    and a `mylog.txt` are never taken for the run's task files."""
+    folder = tmp_path / "data"
+    folder.mkdir()
+    lone = folder / "blackhole_details_0.txt"
+    lone.write_text(growth(1, 0, 5e5, 1e-3, 1e-5, 1e-3))
+    (folder / "bh_table.csv").write_text("id,mass\n1,2\n")
+    assert bd.details_folder(lone) is None and bd.canonical_source(lone) == lone
+    mylog = folder / "mylog.txt"
+    mylog.write_text(growth(1, 0, 5e5, 1e-3, 1e-5, 1e-3))
+    (folder / "bh_other.txt").write_text(growth(1, 1, 5e5, 1e-3, 1e-5, 1e-3))
+    assert bd.canonical_source(mylog) == mylog
+    # A file that is no log at all, whatever its name, is itself.
+    junk = folder / "blackhole_notes_3.txt"
+    junk.write_text("nothing here\n")
+    assert bd.canonical_source(junk) == junk
+
+
+def test_one_task_file_of_a_real_folder_is_the_folder(tmp_path):
+    folder = write_run(tmp_path / "blackhole_details")
+    for f in sorted(folder.iterdir()):
+        assert bd.canonical_source(f) == folder
+
+
+def test_the_canonical_source_is_kept_until_the_folder_changes(tmp_path, monkeypatch):
+    """A series request asks again and again: the folder is read once, and again only when
+    it (or the file) has changed."""
+    folder = write_run(tmp_path / "blackhole_details")
+    picked = folder / "blackhole_details_1.txt"
+    bd._CANON.clear()
+    calls = []
+    real = bd.details_folder
+    monkeypatch.setattr(bd, "details_folder", lambda p: calls.append(p) or real(p))
+    assert bd.canonical_source(picked) == folder
+    assert bd.canonical_source(picked) == folder and bd.canonical_source(picked) == folder
+    assert len(calls) == 1
+    (folder / "blackhole_details_9.txt").write_text(growth(9, 0, 5e5, 1e-3, 1e-5, 1e-3))
+    os.utime(folder, ns=(1, time.time_ns()))                      # the folder's mtime moved
+    assert bd.canonical_source(picked) == folder
+    assert len(calls) == 2
+
+
+def test_the_folder_check_reads_a_few_files_and_stops(tmp_path, monkeypatch):
+    """A folder of thousands of files: the name check stops after SNIFF_FILES candidates."""
+    folder = tmp_path / "bh_details"
+    folder.mkdir()
+    for i in range(40):
+        (folder / f"bh_details_{i}.txt").write_text("")           # all empty: no log line
+    opened = []
+    real_open = open
+    monkeypatch.setattr("builtins.open", lambda p, *a, **k: opened.append(str(p)) or real_open(p, *a, **k))
+    assert bd.folder_kind(folder) is None
+    assert len(opened) <= bd.SNIFF_FILES

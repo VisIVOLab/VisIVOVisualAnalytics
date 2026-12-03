@@ -299,15 +299,26 @@ void BlackHoleHistoryDialog::chooseLogs()
     const QPointer<RemoteFileBrowserDialog> guard(browser);
     browser->setFileTypes({ visivo::FileType::AllFiles }, visivo::FileType::AllFiles,
                           u"blackhole-logs"_s);
+    browser->setAllowLogFolders(true);
     browser->setPurpose(u"Choose the blackhole_details folder, or a file in it"_s);
     const bool accepted = browser->exec() == QDialog::Accepted;
     if (!self || !guard)
         return;
     const QString picked = accepted ? browser->selectedFilePath() : QString();
-    const bool pickedFolder = accepted && browser->selectedIsDirectory();
+    const QString kind = accepted ? browser->selectedDatasetKind() : QString();
     browser->deleteLater();
     if (picked.isEmpty())
         return;
+    // All files also lists a CASA or MIRIAD image directory as one pickable dataset; it is no
+    // black-hole log, and its parent folder is not either.
+    if (visivo::isImageDirectoryKind(kind)) {
+        QMessageBox::information(this, u"Black-hole histories"_s,
+                                 u"%1 is an image (a CASA or MIRIAD directory), not black-hole "
+                                 u"logs. Choose the blackhole_details folder of the run, or one "
+                                 u"of the task files in it."_s.arg(QFileInfo(picked).fileName()));
+        return;
+    }
+    const bool pickedFolder = !kind.isEmpty();
     // The task files together are one run's logs: the folder picked, or that of the file.
     const QString folder = pickedFolder ? picked : bh::folderOf(picked);
     m_logs->setText(folder);
