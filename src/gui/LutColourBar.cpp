@@ -1,0 +1,138 @@
+#include "LutColourBar.h"
+
+#include "ColourBarLayout.h"
+#include "VolumeColorbar.h"
+
+#include <QPointer>
+#include <QTimer>
+#include <QWidget>
+
+#include <vtkCallbackCommand.h>
+#include <vtkCommand.h>
+#include <vtkLookupTable.h>
+#include <vtkScalarsToColors.h>
+
+#include <algorithm>
+#include <tuple>
+#include <cmath>
+
+LutColourBar::LutColourBar(QWidget *host, QObject *parent)
+    : QObject(parent)
+{
+    m_bar = new VolumeColorbar(host);
+    m_bar->hide();   // until there is a table to show
+    m_bar->attachTo(host);
+    m_observer = vtkSmartPointer<vtkCallbackCommand>::New();
+    m_observer->SetClientData(this);
+    m_observer->SetCallback(&LutColourBar::onModified);
+}
+
+LutColourBar::~LutColourBar()
+{
+    if (m_lut && m_observerTag)
+        m_lut->RemoveObserver(m_observerTag);
+    // The bar is the host's child: it goes with the host, or here when the
+    // owner is dropped first (a window closed with its views alive is not a case).
+    delete m_bar;
+}
+
+void LutColourBar::setLookupTable(vtkScalarsToColors *lut)
+{
+    if (lut == m_lut.Get())
+        return;
+    if (m_lut && m_observerTag)
+        m_lut->RemoveObserver(m_observerTag);
+    m_observerTag = 0;
+    m_lut = lut;
+    if (m_lut)
+        m_observerTag = m_lut->AddObserver(vtkCommand::ModifiedEvent, m_observer);
+    refresh();
+}
+
+void LutColourBar::setScale(std::function<std::pair<LutScale::Mode, double>()> scale)
+{
+    m_scale = std::move(scale);
+    refresh();
+}
+
+void LutColourBar::setTitle(const QString &title)
+{
+    if (title == m_title)
+        return;
+    m_title = title;
+    if (m_bar)
+        m_bar->setTitle(title);
+}
+
+void LutColourBar::setNote(const QString &note)
+{
+    if (note == m_note)
+        return;
+    m_note = note;
+    if (m_bar)
+        m_bar->setNote(note);
+}
+
+void LutColourBar::setShown(bool shown)
+{
+    m_shown = shown;
+    if (!m_bar)
+        return;
+    if (shown && m_lut)
+        refresh();
+    m_bar->setVisible(shown && m_lut);
+}
+
+void LutColourBar::onModified(vtkObject *caller, unsigned long, void *client, void *)
+{
+    auto *self = static_cast<LutColourBar *>(client);
+    if (self && caller && caller->GetMTime() > self->m_seenMTime)
+        self->scheduleRefresh();
+}
+
+void LutColourBar::scheduleRefresh()
+{
+    if (m_pending)
+        return;
+    m_pending = true;
+    QTimer::singleShot(0, this, [this]() {
+        m_pending = false;
+        refresh();
+    });
+}
+
+void LutColourBar::ensureCurrent()
+{
+    if (m_lut && m_lut->GetMTime() > m_seenMTime)
+        refresh();
+}
+
+void LutColourBar::refresh()
+{
+    if (!m_bar || !m_lut)
+        return;
+    const double *range = m_lut->GetRange();
+    double lo = range[0];
+    double hi = range[1];
+    if (!(hi > lo))
+        hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
+    // A log table (VTK's own scale) spaces its ticks in decades; the others lay
+    // their colours on a LutScale stretch.
+    auto *table = vtkLookupTable::SafeDownCast(m_lut);
+    const bool vtkLog = table && table->GetScale() == VTK_SCALE_LOG10 && lo > 0.0;
+    LutScale::Mode mode = LutScale::Mode::Linear;
+    double gamma = 2.0;
+    if (m_scale && !vtkLog)
+        std::tie(mode, gamma) = m_scale();
+    vtkScalarsToColors *lut = m_lut;
+    m_bar->setFromScale(
+            [=](double u) {
+                return vtkLog ? lo * std::pow(hi / lo, u) : LutScale::valueAt(mode, u, lo, hi, gamma);
+            },
+            [lut](double value, double *rgb) { lut->GetColor(value, rgb); });
+    m_bar->setTitle(m_title);
+    m_bar->setNote(m_note);
+    m_seenMTime = m_lut->GetMTime();
+    if (m_shown)
+        m_bar->show();
+}

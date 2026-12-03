@@ -30,6 +30,8 @@
 #include "BackendClient.h"
 
 #include <QCoreApplication>
+#include <QJsonObject>
+#include <QUuid>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
@@ -155,13 +157,15 @@ inline const QStringList &taskCreateKinds()
                                     QStringLiteral("catalogue_totals"),
                                     QStringLiteral("star_formation"),
                                     QStringLiteral("object_properties"),
+                                    QStringLiteral("bh_history"),
                                     QStringLiteral("box_population"),
                                     QStringLiteral("particle_layers"),
                                     QStringLiteral("particle_maps"),
                                     QStringLiteral("particle_smooth_slice"),
                                     QStringLiteral("particle_smooth_cube"),
                                     QStringLiteral("particle_velocity_field"),
-                                    QStringLiteral("snapshot_crop") };
+                                    QStringLiteral("snapshot_crop"),
+                                    QStringLiteral("alma_fetch") };
     return kinds;
 }
 
@@ -365,6 +369,65 @@ inline int progressShowDelayMs(qint64 sinceRequestMs, int targetMs = 500)
                                                std::max(0, targetMs)));
 }
 
+/// A duration as the progress texts say it: "42 s", "4 min 05 s".
+inline QString elapsedClockText(qint64 elapsedMs)
+{
+    const qint64 seconds = std::max<qint64>(0, elapsedMs / 1000);
+    return seconds < 60
+            ? QStringLiteral("%1 s").arg(seconds)
+            : QStringLiteral("%1 min %2 s").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
+}
+
+/// An id for a request whose progress the client follows while it is open
+/// (issue #723): sent as X-Visivo-Task-Id, the backend keeps a task record
+/// under it (backend/app/work_scope.py) that GET /v1/tasks/{id} reads and
+/// DELETE /v1/tasks/{id} stops. The shape is the registry's own.
+inline QString newRequestTaskId()
+{
+    return QStringLiteral("task_")
+            + QUuid::createUuid().toString(QUuid::Id128).left(16);
+}
+
+/// What a status read of such a task says, for the text of the wait.
+struct RequestProgress
+{
+    bool known{ false };      ///< the task exists on the backend (it answered 200)
+    double fraction{ -1.0 };  ///< 0-1 when the work reports how far it is, else -1
+    QString message;          ///< the stage ("Finding neighbours: 12,000,000 of 100,000,000 particles")
+    QString status;           ///< "running", "completed", "failed", "cancelled"
+};
+
+inline RequestProgress parseRequestProgress(const QJsonObject &status)
+{
+    RequestProgress p;
+    if (!status.value(QLatin1String("valid")).toBool(false))
+        return p;
+    p.known = true;
+    p.status = status.value(QLatin1String("status")).toString();
+    p.message = status.value(QLatin1String("message")).toString();
+    const double progress = status.value(QLatin1String("progress")).toDouble(0.0);
+    // A task that has said nothing yet is at 0: not a measure, so no bar.
+    p.fraction = (progress > 0.0 && progress < 1.0) ? progress : -1.0;
+    return p;
+}
+
+/// The text of a wait on a request that is being followed: what is being
+/// prepared, its stage when the backend says it, and the time.
+inline QString describeRequestProgress(const QString &what, qint64 elapsedMs,
+                                       const RequestProgress &p)
+{
+    QString text = QCoreApplication::translate("BackendTaskFollow", "%1…").arg(what);
+    if (p.known && !p.message.isEmpty()) {
+        text += QLatin1Char('\n') + p.message;
+        if (p.fraction >= 0.0)
+            text += QCoreApplication::translate("BackendTaskFollow", " (%1 %)")
+                            .arg(static_cast<int>(p.fraction * 100.0));
+    }
+    return text + QLatin1Char('\n')
+            + QCoreApplication::translate("BackendTaskFollow", "%1 elapsed.")
+                      .arg(elapsedClockText(elapsedMs));
+}
+
 /// The progress sheet's text for a followed task: what is happening and for
 /// how long. A percentage only when @p percent is one (0-100) and the task is
 /// running: most tasks report a ticker, not a measure of the work, and a fake
@@ -372,10 +435,7 @@ inline int progressShowDelayMs(qint64 sinceRequestMs, int targetMs = 500)
 inline QString describeTaskProgress(const QString &what, TaskPhase phase, qint64 elapsedMs,
                                     int percent = -1)
 {
-    const qint64 seconds = std::max<qint64>(0, elapsedMs / 1000);
-    const QString clock = seconds < 60
-            ? QStringLiteral("%1 s").arg(seconds)
-            : QStringLiteral("%1 min %2 s").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
+    const QString clock = elapsedClockText(elapsedMs);
     QString state;
     switch (phase) {
     case TaskPhase::Starting:

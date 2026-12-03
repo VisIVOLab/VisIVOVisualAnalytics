@@ -4,10 +4,13 @@
 // view's state sent to the backend's point session (app/render_session/points.py).
 
 #include "vtkWindowCatalogue3D.h"
+#include "theme/DockWidgets.h"
+#include "WorkspaceChrome.h"
 #include "ParticleSplatDefaults.h"
 #include "ui_vtkWindowCatalogue3D.h"
 
 #include "BackendLocality.h"
+#include "app/BackendTaskFollow.h"
 #include "RaytraceOutput.h"
 #include "SnapshotMovie.h"
 #include "ParticleLightReport.h"
@@ -18,6 +21,8 @@
 #include "RemoteRenderWidget.h"
 #include "LUTCustomizerDialog.h"
 #include "SaveViewDialog.h"
+#include "ColourBarColumn.h"
+#include "RaytraceOverlay.h"
 #include "VolumeColorbar.h"
 #include "Catalogue3DParser.h"
 #include "ColorMaps.h"
@@ -89,10 +94,14 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
     // A pane the layout hides stops streaming (onRenderStackVisibility).
     this->m_renderStack->installEventFilter(this);
 
-    // The colour bar of the cube viewer's 3-D view, over whichever view shows.
+    // The strip beside whichever view shows holds the colour bar, as in the cube
+    // viewer: the bar is never over the data (#682).
+    this->m_barColumn = ColourBarColumn::wrap(this->m_renderStack);
+    this->m_renderHost = this->m_barColumn->parentWidget();
+    this->m_barColumn->setBackground(QColor::fromRgbF(0.06, 0.06, 0.12));   // the renderer's
     this->m_colorbar = new VolumeColorbar(this);
     this->m_colorbar->hide();
-    this->m_colorbar->attachTo(ui->vtk);
+    this->m_colorbar->attachTo(this->m_barColumn);
 
     // View ▸ Rendering, as in the cube viewer.
     auto *menu = new QMenu(u"Rendering"_s, this);
@@ -187,6 +196,7 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
     if (!plan.remote) {
         if (RemotePointView *view = this->m_remoteView) {
             this->m_remoteView = nullptr;
+            this->m_remoteDrawnRows = -1;
             const bool wasWaiting = !view->isActive();
             view->stop();   // gives up a place in the backend's queue too
             view->deleteLater();
@@ -195,8 +205,6 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
         }
         if (this->m_renderStack)
             this->showRenderPage(0);
-        if (this->m_colorbar)
-            this->m_colorbar->attachTo(ui->vtk);
         // Back to the rows loaded here: their own colour range, and the
         // automatic Log/Linear choice made on it.
         if (this->m_colorRemoteRange[1] > this->m_colorRemoteRange[0]) {
@@ -229,6 +237,7 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
                                      8000);
                              if (RemotePointView *view = this->m_remoteView) {
                                  this->m_remoteView = nullptr;
+                                 this->m_remoteDrawnRows = -1;
                                  view->deleteLater();
                              }
                              // The rows loaded here, coloured over their range.
@@ -236,12 +245,27 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
                              this->updateColorMapping();
                              if (this->m_renderStack)
                                  this->showRenderPage(0);
-                             if (this->m_colorbar)
-                                 this->m_colorbar->attachTo(ui->vtk);
                              this->updateRenderBadge();
                          });
         // The colour column's range over every row the backend draws: the one
         // the colours and the bar use, unless Min..Max were set in Edit.
+        // What the session draws, for the badge (issue #723); and the wait while
+        // it reads the table, with its time.
+        QObject::connect(this->m_remoteView, &RemotePointView::drawnRows, this,
+                         [this](qint64 drawn, qint64) {
+                             if (drawn == this->m_remoteDrawnRows)
+                                 return;
+                             this->m_remoteDrawnRows = drawn;
+                             this->updateRenderBadge();
+                         });
+        QObject::connect(this->m_remoteView, &RemotePointView::preparing, this,
+                         [this](qint64 elapsedMs) {
+                             this->statusBar()->showMessage(
+                                     u"Preparing the view on the backend… %1 (reading the "
+                                     u"table; Rendering ▸ Local gives up)"_s
+                                             .arg(visivo::elapsedClockText(elapsedMs)));
+                             this->updateRenderBadge();
+                         });
         QObject::connect(this->m_remoteView, &RemotePointView::colourRange, this,
                          [this](double lo, double hi) {
                              // A column of one value comes as lo == hi: its
@@ -291,8 +315,6 @@ void vtkWindowCatalogue3D::applyRenderMode(RenderMode mode, bool chosen)
             this->statusBar()->clearMessage();
             if (this->m_renderStack)
                 this->showRenderPage(1);
-            if (this->m_colorbar)
-                this->m_colorbar->attachTo(this->m_remoteWidget);
             this->updateRenderBadge();
         });
         this->pushRemoteState();
@@ -335,11 +357,21 @@ void vtkWindowCatalogue3D::updateRenderBadge()
             && (this->m_remoteView->isActive()
                 || (this->m_remoteView->onBackend() && this->m_renderStack
                     && this->m_renderStack->currentWidget() == this->m_remoteWidget));
-    this->m_renderBadge->setText(visivo::pointtable::renderBadgeText(remote, loaded, total));
+    // What the backend says it draws, not that the table is on it: the session
+    // samples above its point budget (issue #723).
+    visivo::pointtable::RenderBadge badge;
+    badge.remote = remote;
+    badge.starting = !remote && this->m_remoteView && this->m_remoteView->isStarting();
+    badge.loaded = loaded;
+    badge.total = total;
+    badge.remoteDrawn = remote ? this->m_remoteDrawnRows : -1;
+    this->m_renderBadge->setText(visivo::pointtable::renderBadgeText(badge));
     // The sample's explanation, and why a chosen mode is not followed when it
     // is not: both, not one hiding the other.
     QStringList tip;
-    if (!remote && loaded < total)
+    if (remote && badge.remoteDrawn >= 0 && badge.remoteDrawn < total)
+        tip << visivo::pointtable::remoteSampleBadgeTip(badge.remoteDrawn, total);
+    else if (!remote && loaded < total)
         tip << visivo::pointtable::sampleBadgeTip();
     if (!this->m_renderNote.isEmpty())
         tip << this->m_renderNote;
@@ -528,8 +560,8 @@ void vtkWindowCatalogue3D::applyPointTableLayout()
     // Positions are columns (a VBT, a simulation's CSV, a .speck): no frame to
     // rotate them into, no redshift to place them by, no shells around an
     // observer.
-    if (this->m_sceneForm && this->comboFrame)
-        this->m_sceneForm->setRowVisible(this->comboFrame, false);
+    if (this->comboFrame)
+        visivo::dock::setRowVisible(this->comboFrame, false);
     if (this->m_cosmoCard)
         this->m_cosmoCard->hide();
     if (this->chkShowShells)
@@ -750,29 +782,10 @@ void vtkWindowCatalogue3D::refreshColorbar()
     const double gamma = this->spinColorGamma ? this->spinColorGamma->value() : 2.0;
     // The value at a fraction u of the bar: the colours of a Log table are
     // log-spaced; a Sqrt/Square/Power table holds at t the colour of t^exp.
-    const auto valueAt = [&](double u) {
-        if (mode == LutScale::Mode::Log)
-            return lo * std::pow(hi / lo, u);
-        return lo + (hi - lo) * std::pow(u, 1.0 / LutScale::exponent(mode, gamma));
-    };
-    QVector<QColor> colours;
-    for (int i = 0; i < 256; ++i) {
-        double rgb[3];
-        this->valueLut->GetColor(valueAt(i / 255.0), rgb);
-        colours << QColor::fromRgbF(rgb[0], rgb[1], rgb[2]);
-    }
-    QVector<QPair<double, QString>> ticks;
-    bool exponent = false;
-    for (const double u : { 0.0, 0.25, 0.5, 0.75, 1.0 }) {
-        ticks << qMakePair(u, QString::number(valueAt(u), 'g', 3));
-        exponent = exponent || ticks.back().second.contains(u'e');
-    }
-    if (exponent) {
-        for (auto &tick : ticks)
-            tick.second = QString::number(valueAt(tick.first), 'e', 2);
-    }
-    this->m_colorbar->setColours(colours);
-    this->m_colorbar->setTicks(ticks);
+    vtkLookupTable *lut = this->valueLut;
+    this->m_colorbar->setFromScale(
+            [=](double u) { return LutScale::valueAt(mode, u, lo, hi, gamma); },
+            [lut](double value, double *rgb) { lut->GetColor(value, rgb); });
     this->m_colorbar->setTitle(title);
     this->m_colorbar->setThreshold(std::nullopt);
     this->m_colorbar->show();
@@ -1067,18 +1080,11 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
         // A periodic snapshot's box: its neighbours may wrap round it.
         this->m_rtPanel->setPeriodicBoxKnown(visivo::periodicBoxKnown(this->m_snapshotMetadata));
         // Where the view's own encoding is: below the shape, in the sidebar.
-        this->m_rtCard = new QFrame;
-        this->m_rtCard->setObjectName(u"raytraceCard"_s);
-        auto *cardLayout = new QVBoxLayout(this->m_rtCard);
-        cardLayout->setContentsMargins(8, 8, 8, 8);
-        auto *hdr = new QLabel(u"RAY-TRACED"_s, this->m_rtCard);
-        // Dressed as the sidebar's other cards.
-        if (this->m_reprCard) {
-            this->m_rtCard->setStyleSheet(this->m_reprCard->styleSheet());
-            if (auto *reprHdr = this->m_reprCard->findChild<QLabel *>())
-                hdr->setStyleSheet(reprHdr->styleSheet());
-        }
-        cardLayout->addWidget(hdr);
+        // A section like the others of the dock (#684).
+        auto *rtSection = new visivo::dock::CollapsibleSection(u"RAY-TRACED"_s, true, false);
+        rtSection->setObjectName(u"raytraceCard"_s);
+        this->m_rtCard = rtSection;
+        auto *cardLayout = rtSection->contentLayout();
         cardLayout->addWidget(this->m_rtPanel);
         // What the picture is read by, over the view and on what is saved.
         auto *boxCheck = new QCheckBox(u"Box"_s);
@@ -1172,6 +1178,20 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
         out.overlay = [self]() {
             return self && self->m_rtView ? self->m_rtView->overlay() : visivo::RaytraceOverlay();
         };
+        // Its colour bar stands in the strip beside the view, not over the picture (#682).
+        QObject::connect(this->m_rtView, &RaytraceViewport::overlayChanged, this, [self]() {
+            if (!self || !self->m_colorbar || !self->m_rtView
+                || self->m_renderStack->currentWidget() != self->m_rtView)
+                return;
+            const visivo::RaytraceOverlay o = self->m_rtView->overlay();
+            const auto look = visivo::raytraceBarLook(o);
+            if (look && o.colourbar) {
+                self->m_colorbar->setLook(*look);
+                self->m_colorbar->show();
+            } else {
+                self->m_colorbar->hide();
+            }
+        });
         out.simulation = [self]() {
             return self ? self->simulationContext() : visivo::SimulationContext();
         };
@@ -1211,6 +1231,9 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
             this->m_rtOutput->toneChanged();   // a still on show, graded again
         });
     }
+    // Built after the page was fitted to the column: its controls take the
+    // dock's field size too.
+    WorkspaceChrome::fitControlsToColumn(this->m_rtCard);
     this->m_rtCard->show();
     if (this->m_colorbar)
         this->m_colorbar->hide();   // the picture is graded, not a colour scale
@@ -1256,13 +1279,11 @@ void vtkWindowCatalogue3D::enablePointOnlyControls(bool enabled)
     // shapes, labels, axes nor the box: the rows that set them would do nothing
     // there. Disabled rather than hidden, so the sidebar does not jump and they
     // are where they were when the view is drawn again.
-    const auto enableRow = [this, enabled](QWidget *field) {
+    const auto enableRow = [enabled](QWidget *field) {
         if (!field)
             return;
         field->setEnabled(enabled);
-        if (this->m_encForm)
-            if (QWidget *label = this->m_encForm->labelForField(field))
-                label->setEnabled(enabled);
+        visivo::dock::setRowEnabled(field, enabled);   // the label with it
     };
     enableRow(ui->sliderScale);
     enableRow(this->comboRenderBudget);
@@ -1308,16 +1329,15 @@ void vtkWindowCatalogue3D::saveViewAs3d()
         source.hideInScene = visivo::renderexport::sceneHider({ this->cubeAxesActor.Get() },
                                                               this->axesWidget.Get());
     }
-    if (this->m_colorbar && !this->m_colorbar->isHidden()) {
-        const VolumeColorbar::Look look = this->m_colorbar->look();
-        if (!look.colours.isEmpty()) {
-            source.colourbar = [look](QPainter &painter, const QSize &view) {
-                QFont font = VolumeColorbar::barFont();
-                font.setPixelSize(QFontInfo(font).pixelSize());   // as large as on screen
-                painter.setFont(font);
-                const QFontMetrics fm(font);
-                VolumeColorbar::paint(painter, VolumeColorbar::placement(view, fm, look), fm, look);
+    // The strip of the bar is added beside the picture, as on screen (#682).
+    if (this->m_barColumn) {
+        const ColourBarColumn::Snapshot strip = this->m_barColumn->snapshot();
+        if (!strip.bars.isEmpty()) {
+            source.colourbar = [strip](QPainter &painter, const QSize &size) {
+                ColourBarColumn::paint(painter, size, strip);
             };
+            source.colourbarColumn = strip.width;
+            source.colourbarBackground = strip.background;
         }
     }
     const QString saved = visivo::saveViewAs(source);

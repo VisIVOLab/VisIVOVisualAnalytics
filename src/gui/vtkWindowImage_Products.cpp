@@ -22,6 +22,7 @@
 
 #include "vtkWindowImage.h"
 #include "app/DatasetName.h"
+#include "ImageFitController.h"
 #include "ui_vtkWindowImage.h"
 
 #include "LayerListModel.h"   // src/, not src/gui/
@@ -179,6 +180,9 @@ void vtkWindowImage::openProduct(const QString &productId)
     }
     // A power spectrum or a skeleton: the plot, or the overlay, again.
     if (this->openMapTextureProduct(productId))
+        return;
+    // A component fit: its table, and its ellipses on the image again.
+    if (m_imageFit && m_imageFit->openProduct(productId))
         return;
     // A SPECTRUM this window extracted: replot the curve. The record alone would
     // give the summary of a measurement whose point is its shape.

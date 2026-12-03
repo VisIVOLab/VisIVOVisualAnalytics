@@ -61,9 +61,9 @@ turn their ratio into an optical depth.
    81.5 km/s), untick *Enable threshold mask* and press *Compute*. The clump
    peaks at 11.09 K km/s at l = 40.157°, b = 0.169°.
 
-5. Compute *Moment 1: Intensity-weighted coordinate (M1)* and *Moment 2:
-   Spectral dispersion σ (M2)* on the same channels with the mask and *Auto
-   threshold (≈ 3σ from MAD)* on (1.62 K).
+5. Compute *M1: Intensity-weighted mean* and *M2:
+   Spectral dispersion σ* on the same channels with the mask and *Auto
+   threshold (≈ 3σ)* on (1.62 K).
 
 6. In the C¹⁸O window compute Moment 0 over 129 → 138 (85.75 to 81.25 km/s).
 
@@ -144,8 +144,10 @@ detect the filament (Moment 0 mean 0.74 K km/s, about 2σ).
 
 ## The LTE tool
 
-*Tools ▸ Spectral ▸ CO Isotopologues (LTE)…* (also in *Inspector ▸
-Analysis*) does the same computation, per region and as maps. Run it from the
+*Tools ▸ Spectral ▸ CO Isotopologues (LTE)* (also in *Inspector ▸
+Analysis*) does the same computation, per region and as maps. Its settings are
+a block in *Inspector ▸ Parameters*, and the answer opens in its own window.
+Run it from the
 ¹³CO window: pick the C¹⁸O cutout, set η_mb to 0.72 for both lines (CHIMPS,
 Rigby et al. 2016) and X(¹³CO)/X(C¹⁸O) to 7.4. The tool sums every channel
 of the velocity window without a baseline, so narrow the window to the line,

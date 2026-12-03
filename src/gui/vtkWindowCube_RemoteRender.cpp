@@ -17,11 +17,8 @@
 #include "CatalogueOverlayUtils.h"
 #include "CatalogueTableModel.h"
 #include "LUTCustomizerDialog.h"
-#include "BaselineDialog.h"
-#include "LinewidthDialog.h"
 #include "MomentMapController.h"
 #include "NoiseController.h"
-#include "StackDialog.h"
 #include "app/ThumbnailCache.h"
 #include "theme/VisivoTheme.h"
 #include "ToolResultDialog.h"
@@ -122,7 +119,7 @@
 #include <QDoubleValidator>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
-#include "ChannelMapsDialog.h"
+#include "ChannelMapsSettings.h"
 #include "ChannelMapsWindow.h"
 
 #include <QFileDialog>
@@ -386,6 +383,7 @@ void vtkWindowCube::finishRemoteSessionCreated(const QString &sid, const QJsonOb
         this->m_renderStack->setCurrentIndex(1);
     }
     this->m_effectiveRenderMode = RenderMode::Remote;
+    this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     this->updateRenderModeBadges();
 }
 
@@ -422,10 +420,8 @@ void vtkWindowCube::abortRemoteSwitch(const QString &reason)
     // moved it onto the remote widget; aborting without moving it back left the
     // slider stranded on the hidden page and the user without the cutting-plane
     // channel control. Same steps as applyRenderMode's Local branch.
-    if (this->m_volumeColorbar) {
-        this->m_volumeColorbar->attachTo(ui->vtkCube);
+    if (this->m_volumeColorbar)
         this->refreshVolumeColorbar();   // Linear: the preview's range again
-    }
     if (this->channelOverlay && ui->vtkCube
         && this->channelOverlay->parentWidget() != ui->vtkCube) {
         if (QWidget *current = this->channelOverlay->parentWidget())
@@ -449,6 +445,7 @@ void vtkWindowCube::abortRemoteSwitch(const QString &reason)
         this->m_localRecommendRemoteBanner->setVisible(true);
     }
     this->m_effectiveRenderMode = RenderMode::Local;
+    this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     // The toggle says what is shown: an explicit Remote that could not start
     // is Local now (Auto stays Auto, which chose Local).
     if (this->m_renderMode == RenderMode::Remote)
@@ -492,6 +489,7 @@ void vtkWindowCube::failRemoteReplacement(const QString &why)
     if (this->m_renderStack)
         this->m_renderStack->setCurrentIndex(1);
     this->m_effectiveRenderMode = RenderMode::Remote;
+    this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     if (this->m_renderMode == RenderMode::Local)
         this->showRenderModeChoice(RenderMode::Remote);
     this->updateRenderModeBadges();
@@ -581,8 +579,8 @@ void vtkWindowCube::showRemoteQueueState(bool queued)
         this->m_renderStack->setCurrentIndex(1);
     // No colour bar over a view that is not drawn yet (a kept session's was
     // still there); Live attaches it again, with the new session's range.
-    if (this->m_volumeColorbar && ui->vtkCube)
-        this->m_volumeColorbar->attachTo(ui->vtkCube);
+    if (this->m_volumeColorbar)
+        this->m_volumeColorbar->hide();
     if (this->m_remoteRenderWidget) {
         const visivo::RenderSessionAnswer &a = this->m_remoteQueueAnswer;
         this->m_remoteRenderWidget->showStatus(
@@ -637,6 +635,7 @@ void vtkWindowCube::checkKeptRenderSession(const QString &sid)
             // Nothing draws remotely until the new session is live: the
             // badges say Local (or "queued for remote") meanwhile.
             this->m_effectiveRenderMode = RenderMode::Local;
+            this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
             this->updateRenderModeBadges();
             // The remote page stays; its banner follows the new request (a
             // place in the queue, if every slot is busy now).
@@ -859,6 +858,7 @@ void vtkWindowCube::replaceRemoteRenderSession()
     // Nothing draws remotely until the new session is live: the badges say
     // Local meanwhile, the remote page stays with its banner.
     this->m_effectiveRenderMode = RenderMode::Local;
+    this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     this->updateRenderModeBadges();
     if (this->m_remoteRenderBannerLabel)
         this->m_remoteRenderBannerLabel->setText(
@@ -1057,10 +1057,8 @@ void vtkWindowCube::onRemoteRenderConnectionStateChanged(const QString &state)
         // reparenting here: by the time the WS is Live, the cube
         // preview has long since finished, channelOverlay exists, and
         // we're already on the Remote stack page.
-        if (this->m_volumeColorbar && this->m_effectiveRenderMode == RenderMode::Remote) {
-            this->m_volumeColorbar->attachTo(this->m_remoteRenderWidget);
+        if (this->m_volumeColorbar && this->m_effectiveRenderMode == RenderMode::Remote)
             this->refreshVolumeColorbar();   // Linear: the backend's own range
-        }
         if (this->channelOverlay
             && this->m_effectiveRenderMode == RenderMode::Remote
             && this->m_remoteRenderWidget
@@ -1117,8 +1115,14 @@ void vtkWindowCube::resendThresholdToRemote()
 
 void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
 {
+    // Everything this adopts that reaches the volume editors (the default scale,
+    // the colour bar's refresh) leaves what the user is typing in them alone.
+    const QScopedValueRollback<bool> news(this->m_backendNewsShown, true);
     const visivo::RemoteLevels levels = visivo::parseRemoteLevels(answer);
+    bool rangeChanged = false;
     if (levels.dataMin) {
+        rangeChanged = !this->m_remoteRangeKnown || this->m_remoteDataMin != *levels.dataMin
+                || this->m_remoteDataMax != *levels.dataMax;
         this->m_remoteRangeKnown = true;
         this->m_remoteDataMin = *levels.dataMin;
         this->m_remoteDataMax = *levels.dataMax;
@@ -1150,6 +1154,10 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     // ("threshold N") would keep the backend's first value.
     if (levels.threshold)
         this->refreshVolumeColorbar();
+    // The colour map editor of a view with no voxels here opens on this range:
+    // one open before the backend answered learns it now.
+    if (rangeChanged)
+        this->refreshVolumeEditorsForBackend(/*rebuildColours=*/true);
     // A look the headset set before the first threshold was known (#268).
     this->followHeadsetLook();
     // A window drawn on the backend gets no preview: the volume look it took

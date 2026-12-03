@@ -2,6 +2,7 @@
 #include "BackendHeaders.h"
 #include "DiagnosticsManager.h"
 #include "LineFitRequest.h"
+#include "HistogramCounts.h"
 
 #include <QByteArray>
 #include <QDataStream>
@@ -139,6 +140,11 @@ BackendCubeStatsResult BackendClient::fetchCubeStats(const QString &datasetId)
     result.sum          = obj.value(QStringLiteral("sum")).toDouble();
     result.medianExact  = obj.value(QStringLiteral("median_exact")).toBool();
     result.bunit        = obj.value(QStringLiteral("bunit")).toString();
+    // Before the display scale below: the histogram stays in the file's units.
+    result.histogramCounts = visivo::parseHistogramCounts(obj);
+    result.histogramMin = result.min;
+    result.histogramMax = result.max;
+    result.histogramPositiveP1 = obj.value(QStringLiteral("histogram_positive_p1")).toDouble();
     // A simulation volume shown in physical units (issue #524): the statistics
     // are linear in the values.
     if (const double scale = displayValueScale(datasetId); scale != 1.0) {
@@ -426,6 +432,16 @@ BackendSpectrumResult BackendClient::spectralRegion(const QString &datasetId,
     const QByteArray raw = performPost(
             QUrl(m_baseUrl + QStringLiteral("/v1/spectral/region")), QJsonDocument(body), error);
     return parseSpectrum(raw, error, displayValueScale(datasetId));
+}
+
+QJsonObject BackendClient::fitSpectralComponents(const QJsonObject &body) const
+{
+    QString error;
+    const QByteArray payload = performPost(
+            QUrl(m_baseUrl + QStringLiteral("/v1/spectral/linefit")), QJsonDocument(body), error);
+    if (!error.isEmpty())
+        return { { QStringLiteral("valid"), false }, { QStringLiteral("error"), error } };
+    return QJsonDocument::fromJson(payload).object();
 }
 
 BackendLineFitResult BackendClient::fitSpectralLine(const QVector<double> &values,

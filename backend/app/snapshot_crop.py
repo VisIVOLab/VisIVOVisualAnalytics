@@ -263,10 +263,19 @@ def _write_attributes(f, snapshot: gs.Snapshot, counts: dict[int, int],
     u["UnitMass_in_g"] = units.mass_g
     u["UnitVelocity_in_cm_per_s"] = units.velocity_cm_s
     u["VisIVO_HubbleUnits"] = int(bool(units.hubble_units))
+    # What the gas's electron abundance is (the NE block, or a fully ionised
+    # gas): the copy keeps it, or its temperatures would change on reopening.
+    u["VisIVO_Ionisation"] = units.ionisation
     f.create_group("Parameters").attrs["ComovingIntegrationOn"] = int(bool(units.comoving))
     # Config's presence states whether the box wraps (as the reader takes it).
     config = f.create_group("Config")
-    if units.describe()["periodic"]:
+    # By the reader's own rule (Component.periods), which also drops a guessed
+    # box the positions outgrow: the copy must not state what the source did not.
+    # Every copied type has to keep the box: one that rejects it would wrap
+    # in the copy, though in the source it did not.
+    copied = [t for t in range(gs.NTYPES) if counts.get(t)]
+    if units.periodic if units.periodic is not None else bool(copied) and all(
+            snapshot.component(t).periods() for t in copied):
         config.attrs["PERIODIC"] = 1
     c = f.create_group("VisIVO_Crop").attrs
     c["schema"] = SCHEMA

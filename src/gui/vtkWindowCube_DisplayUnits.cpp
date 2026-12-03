@@ -37,19 +37,24 @@ using namespace Qt::StringLiterals;
 
 namespace vc = visivo::contours;
 
-void vtkWindowCube::addBrightnessInspectorRows(InspectorPanel *panel)
+void vtkWindowCube::addBrightnessDisplaySection(QVBoxLayout *rootLay)
 {
-    // A simulation volume has its own units control (Display > Physical).
-    if (!panel || m_simulationVolume)
+    // A simulation volume has its own UNITS section (Physical, Units, Time).
+    if (!rootLay || m_simulationVolume)
         return;
+    // The unit a cube is shown in is display, so it sits in the left dock with
+    // the other display controls, one row like Physical/Units/Time are.
+    QWidget *dockRoot = rootLay->parentWidget();
+    m_brightnessSection = new visivo::dock::CollapsibleSection(u"UNITS"_s, true, false, dockRoot);
+    rootLay->addWidget(m_brightnessSection);
     m_brightnessCombo = new QComboBox();
     m_brightnessCombo->setToolTip(
             u"Show the brightness in another unit. Only a scaling of what is displayed: "
             u"the file is never changed, and an exported FITS carries the unit shown."_s);
-    panel->addPropertyRow(u"Show as"_s, m_brightnessCombo.data());
+    m_brightnessSection->contentLayout()->addWidget(
+            visivo::dock::makeKeyValueRow(u"Show as"_s, m_brightnessCombo.data(), dockRoot));
     // Nothing to choose until the backend has said what the unit can be shown in.
-    if (QWidget *row = m_brightnessCombo->parentWidget())
-        row->setVisible(false);
+    m_brightnessSection->setVisible(false);
     QObject::connect(m_brightnessCombo, &QComboBox::activated, this, [this](int index) {
         if (m_brightnessCombo)
             this->setBrightnessDisplayUnit(m_brightnessCombo->itemData(index).toString());
@@ -106,8 +111,8 @@ void vtkWindowCube::rebuildBrightnessControls()
         const int at = m_brightnessCombo->findData(m_brightnessChoice);
         m_brightnessCombo->setCurrentIndex(at >= 0 ? at : 0);
         m_brightnessCombo->setVisible(offered);
-        if (QWidget *row = m_brightnessCombo->parentWidget())
-            row->setVisible(offered);
+        if (m_brightnessSection)
+            m_brightnessSection->setVisible(offered);
     }
     if (!m_menuUnits || m_simulationVolume)
         return;

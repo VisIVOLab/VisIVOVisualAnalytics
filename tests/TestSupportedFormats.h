@@ -25,4 +25,5 @@ private slots:
     void ramsesOutputsMatchByTheirNames();
     void tipsyAndVtkFilesAreOffered();
     void aFitsTheBackendRecognisedByContentIsListedWithTheFitsGroups();
+    void aCasaOrMiriadDirectoryIsListedAsOneImage();
 };

@@ -511,25 +511,4 @@ async def test_the_task_route_carries_contours_and_exports(client, auth_headers,
     assert result["exports"][0]["format"] == "csv"
 
 
-# ── The group's reference ─────────────────────────────────────────────────────
-
-@pytest.mark.skip(reason="the Trieste group's reference snapshot and script have not arrived "
-                  "(issue #594)")
-def test_the_phase_diagram_matches_the_groups_reference_bin_by_bin():
-    """Placeholder for the comparison the issue asks for. Expected inputs, in
-    ``tests/data/gadget_phase_reference/``:
-
-    * ``snap_<n>`` (a reduced copy of the group's format-2 snapshot, gas
-      only is enough) and its ``parameters-usedvalues`` (UnitLength, UnitMass,
-      UnitVelocity, ComovingIntegrationOn, OmegaBaryon);
-    * ``reference.npz`` from the group's script: ``x_edges``, ``y_edges``
-      (their binning), ``weights`` (mass per bin, x by y, in the unit of the
-      script) and the axes it uses (``x`` n_H or overdensity, ``y`` T in K);
-    * ``reference.json``: the script's X_H, mu or NE convention, and the unit
-      of ``weights``.
-
-    The test opens the snapshot, posts /v1/catalogue/phase_diagram with the
-    reference's own edges as ``min``/``max`` and bins, and asserts the
-    histograms agree bin by bin within float32 rounding of the derived
-    columns (``rtol`` ~1e-6, bins within 1e-6 of an edge may move one row).
-    """
+# The comparison with the group's reference, bin by bin, is tests/test_d10_validation_707.py.

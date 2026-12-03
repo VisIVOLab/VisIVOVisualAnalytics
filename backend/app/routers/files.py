@@ -18,6 +18,7 @@ from ..tasks import TASKS
 from ..product_cache import PRODUCT_CACHE
 from ..fits_dataset import ScientificFitsDataset, image_hdu_index
 from ..compressed_fits import compression_of, gzip_image_headers
+from ..radio_image_dirs import header_hdus, kind_of as image_directory_kind
 from ..file_preview import (DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, clamp_bounds,
                             preview_cards, preview_path)
 import asyncio
@@ -38,6 +39,7 @@ def _file_entries(children: list[Path]) -> list[FileEntry]:
             size, mtime = 0, ""
         ftype = "directory" if child.is_dir() else "file"
         entries.append(FileEntry(
+            dataset=(image_directory_kind(child) or "") if ftype == "directory" else "",
             name=child.name,
             path=str(child),
             type=ftype,
@@ -98,13 +100,16 @@ async def file_header(request: FileHeaderRequest, _: None = _auth) -> FileHeader
         # begins with its data file's path).
         ref = field_dataset_path(str(path) + request.path[len(base):], _within_data_roots) \
             if base != request.path else None
-        if ref is None and not _is_fits(path):
+        image_kind = image_directory_kind(path) if ref is None else None
+        if ref is None and image_kind is None and not _is_fits(path):
             raise ValueError("FITS file not found.")
         # A .fits.gz: the headers off the start of the gzip stream (#57).
         # astropy would decompress the whole stream to skip the image's data,
         # 4.5 s for a 2 GB cube, and the file browser waits for this preview.
         hdus = None
-        if ref is None and compression_of(path) == "gzip":
+        if image_kind is not None:     # a CASA image / MIRIAD dataset: its header, no pixel
+            hdus = await asyncio.to_thread(header_hdus, path, image_kind)
+        elif ref is None and compression_of(path) == "gzip":
             hdus = await asyncio.to_thread(gzip_image_headers, path)
         if hdus is not None:
             cards = _preview_cards(hdus)

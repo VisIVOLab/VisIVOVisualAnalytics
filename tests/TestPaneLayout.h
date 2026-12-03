@@ -43,6 +43,7 @@ private slots:
     void defaultMapDepth_isAsDeepAsTheMapIsWide();
     void objectMapsRequest_setsMapsCameraAndKeepsThePanesSettings();
     void objectMapsRequest_carriesTheWholeComponentAndTheFraming();
+    void kernelFields_areSentOnlyForAnSphMapAndSurviveTheSettings();
     void kpcPerUnit_readsTheComponentsPhysicalLengths();
     void objectFrame_usesTheCataloguesRadiusElseAPhysicalBox();
     void objectFrame_ofAGroupWithNoRadiusIsAMpcNotTheGroup();

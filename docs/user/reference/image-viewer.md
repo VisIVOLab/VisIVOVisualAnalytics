@@ -13,10 +13,13 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
 
 ## Window layout
 
-- Left column: *LAYER SETTINGS* (*Color map* with its *Edit*, layer opacity),
-  the *Layers* list with *＋ Add layer…*, and the overlays list.
-- Inspector (*View ▸ Inspector Panel*): *Properties* (dataset, path, pixel
-  values, `BUNIT`, extent), *Analysis* (every tool, grouped as in the Tools
+- Left column: collapsible sections, as in the cube window. *LAYER SETTINGS*
+  (the layer these controls edit, *Colour map* with its *Edit*, *Opacity*),
+  *LAYERS* (the list, *＋ Add layer…*, *Additive Blend*) and *OVERLAYS*.
+  Every row has its label on the left and its control in one column.
+- Inspector (*View ▸ Inspector Panel*): *Properties* (the dataset and its type,
+  then the collapsible sections *DATASET* with the path, session, backend, unit
+  and beam, *LAYER* and *WCS* with the axes), *Analysis* (every tool, grouped as in the Tools
   menu), *Parameters* (the settings of the tool in use, shown when you start
   it) and, on a backend dataset, *Copilot*.
 - Mode strip under the toolbar: *Pan*, *Probe*, *Region*, *Ruler*,
@@ -89,8 +92,9 @@ the WCS the edited header describes.
 When the header has `BMAJ` and `BMIN` (and optionally `BPA`), the beam is drawn
 as an ellipse in the bottom-left corner.
 
-The axes table of *Inspector ▸ Properties* (*INFO / STATS*) lists each axis as its `CTYPE` and
-`CUNIT`. A window shows one plane, so every axis beyond the two sky axes is
+The axes rows of *Inspector ▸ Properties* (*Axis 1* to *Axis 3*, in the *WCS*
+section after *Status*, in the same label-and-value rows as the cube window)
+list each axis as its `CTYPE`, its `CUNIT` and its step. A window shows one plane, so every axis beyond the two sky axes is
 marked *collapsed*, for example *VRAD (m s-1, collapsed)*: it is a coordinate of
 the plane, not the unit of the values (that is *Unit*, below).
 
@@ -239,6 +243,12 @@ groups.
 - *Point Region*, *Line Region*: click a pixel for its value and position, or
   drag a line for the profile along it (below). Both are kept in the region list
   and written to region files.
+- *Polyline Region*: click each vertex of a path, double-click to finish. A
+  path follows a jet, a filament or a ridge; it is a line region with as many
+  vertices as you clicked.
+- *Profile Along Path*: the values along the selected line or polyline against
+  the distance along it, with a sampling width set in Inspector ▸ Parameters
+  (below).
 - *Estimate Noise…*: the RMS and σ_MAD of the image over its source-free
   pixels (below).
 - *Region Properties…*, *Analyse Region*, *Delete Region*, *Undo Region Edit*,
@@ -280,14 +290,31 @@ P/I in percent).
 
 **Point and line regions.** A *point* is read at once: the window gives the
 value at the pixel (or says it is blank) and its position, pixel and sky. A
-*line* is drawn by dragging from one end to the other; on release a *Line
-Profile* window plots the value along it against the offset from its start in
-arcsec (pixels when the image has no sky coordinates). The profile is sampled
-every pixel along the line, by bilinear interpolation, one pixel wide, from the
-file at full resolution whatever the view's level; a sample off the image or
-touching a blank pixel is left out. The window's *Save CSV* writes it. Lines are
+*line* is drawn by dragging from one end to the other; on release a *Profile
+Along Path* window plots the value along it against the distance from its start
+in arcsec (pixels when the image has no sky coordinates). The profile is sampled
+every pixel along the line, by bilinear interpolation, from the file at full
+resolution whatever the view's level; a sample off the image or touching a blank
+pixel is left out. The window's *Save PNG* and *Save CSV* write it. Lines are
 listed, moved, reshaped and deleted like the other regions; *Region Properties…*
 sets the ends by numbers.
+
+**Paths and the profile along them.** A *polyline* is drawn with *Tools ▸
+Regions ▸ Polyline Region* (or the *Path* shape of the mode strip): click each
+vertex, double-click or right-click to finish. It is listed as *Polyline n*.
+Drag a vertex to move it, drag the path to move it all; right-click on the path
+for *Add Vertex Here* and on a vertex for *Remove This Vertex*, or type the
+vertices in *Region Properties…*. Switch on *Tools ▸ Regions ▸ Profile Along
+Path* to set up the profile in *Inspector ▸ Parameters*: the path it will cut
+along (the selected line or polyline), the *Sampling width* in pixels (with the
+arcsec it is, once a profile has been taken: 1 reads the pixels on the path;
+more averages that many parallel cuts, one pixel apart, across each leg), and
+*Measure*. The plot has the distance along the path in arcsec on the horizontal
+axis and the value in the image's unit; a straight polyline through collinear
+vertices gives exactly the profile of the line between its ends. Each profile is
+also kept in *Session Data* with the path it was taken on. A path in the file
+formats: ds9 `segment`, CRTF `polyline`. *PV in linked cube* (same page) cuts a
+PV diagram along the path in the cubes of the Link Views group.
 
 **Estimate Noise.** *Tools ▸ Regions ▸ Estimate Noise…* gives the RMS (√⟨x²⟩)
 and σ_MAD of the image over pixels with no source in them, from the file at full
@@ -467,6 +494,11 @@ cut there.
   (red low, green high) that set the display range as you drag them.
   `Clip to 0.5–99.5 %` bins over a robust range (on by default); *Log counts* uses a
   logarithmic count axis.
+- *Gaussian Components*: fits elliptical Gaussians to the selected region
+  (position, size, position angle and flux with errors, sizes with the beam
+  taken out), draws them as ellipse regions and opens the model and residual
+  as layers. See [Gaussian components of a
+  region](region-pv-noise.md#gaussian-components-of-a-region).
 
 ### Tools ▸ Structure
 
@@ -563,9 +595,9 @@ The viewer switches to this mode for a FITS image with one time-like axis
 (`TIME`, `MJD`, `UTC`) and one frequency-like axis (`FREQ`, `FREQUENCY`,
 `WAVE`, `AWAV`), for HDF5 beamformed files (`.h5`, `.hdf5`, `.hdf`,
 `.bfdata`, including LOFAR BFData) and for PSRFITS files. HDF5 and PSRFITS
-inputs are converted on the backend to a FITS file next to the source,
-`<source>.dynspec.fits`. Sampling values missing from an HDF5 file default to
-1.0; correct them in that file's header if needed.
+inputs are converted on the backend to a FITS file, `<source>.dynspec.fits`,
+kept in the backend's cache (never next to the data, which may be read-only).
+Sampling values missing from an HDF5 file default to 1.0.
 
 In this mode the axes read *Time* and *Frequency* with their units, the
 status bar shows a *Dynamic Spectrum* badge, and the beam, catalogue, frame

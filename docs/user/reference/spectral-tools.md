@@ -2,10 +2,17 @@
 
 Tools that work along the spectral axis of a cube in the
 [cube viewer](cube-viewer.md). Two act on a spectrum already in a pane (line
-identification, Gaussian fit), from *Inspector ▸ Analysis ▸ SPECTRUM*. Four
+identification, Gaussian fit and the fit of several lines), from *Inspector ▸
+Analysis ▸ SPECTRUM*. Four
 compute over the cube, from *Tools ▸ Spectral*: line-width map, baseline
-subtraction, stacking and the LTE analysis of CO isotopologues. Their dialogs
-do not block the window.
+subtraction, stacking and the LTE analysis of CO isotopologues. Each is
+switched on with its check mark in the Tools menu (or from *Inspector ▸
+Analysis*), and its settings appear as a block in *Inspector ▸ Parameters*,
+with the button that runs it at the bottom. The window stays usable while it
+runs. Switching the tool off removes the block; the settings you typed are
+still there when you switch it on again, until the window is closed. A problem
+with the settings (an empty range, a missing rest frequency) is written in red
+under the button.
 
 How to get a spectrum (probe, 3-D pick, region) is on the
 [Cube viewer](cube-viewer.md) page; a walk-through is in
@@ -63,23 +70,68 @@ integral and the residual rms. *Clear Fit* removes it.
   summary says by how much the errors were scaled (*errors ×1.4 for
   correlated channels*) or that they are uncorrected.
 - The residual is not shown. A double-horned, self-absorbed or blended
-  profile is not a Gaussian; use the line-width map's equivalent width for
-  those.
+  profile is not a single Gaussian: fit several lines with *Fit Lines*
+  (below), or use the line-width map's equivalent width.
+
+## Fitting several lines
+
+*Fit Lines…* in the SPECTRUM panel, or *Tools ▸ Spectral ▸ Spectral Line Fit*,
+fits 1 to 8 lines together, each a Gaussian or a Lorentzian, with no baseline,
+a constant or a linear one. The settings are in *Inspector ▸ Parameters*; the
+tool fits the spectrum in the active pane, and the fit range is the one chosen
+in the *Fit* menu of the SPECTRUM panel.
+
+- *Components* sets how many lines. Each *Line* has a shape and three boxes,
+  *Centre*, *FWHM* and *Peak* (the height above the baseline), in the units of
+  the profile's axis. An empty box is found by the fit; a typed value is the
+  starting value, and *fix* holds it instead.
+- *Drag range* then a drag across a line on the profile gives that line its
+  starting centre, width and height from the data inside the span. Without
+  ranges or typed values the lines are found automatically, strongest first;
+  all automatic lines take the sign of the strongest feature, so give an
+  absorption line next to an emission line a negative *Peak*. Ranges and
+  typed centres and widths are values on the axis they were given on, so
+  they are cleared when the profile's axis changes.
+- On the profile the lines (dotted, each in its own colour) and their sum
+  (orange, dashed) are drawn over the data, and the residual is a strip
+  under it on the same x axis. *Clear fit* removes them.
+- The table in the Parameters panel has a block per line (its name, then
+  the centre, FWHM, peak and integrated flux, each as value ± 1σ error), in the units of the profile (the
+  flux in intensity unit times axis unit). A held value is marked *(fixed)*;
+  an error that could not be determined is left out. Under the table are
+  χ²/dof and the residual rms. χ² uses the noise estimated from the spectrum
+  itself, so a value near 1 says the model describes it and one above 3 says
+  it does not (a missing line, a curved baseline or the wrong profile).
+- A warning appears for a line narrower than half a channel, a centre at the
+  edge of the fit range, and two lines closer than a quarter of the narrowest
+  FWHM; those cannot be told apart and their separate parameters should not
+  be quoted.
+- *Save table…* writes a CSV: a `#` preamble (dataset, spectrum, region or
+  pixel, channel range, rest frequency, axis and unit, baseline, χ²/dof)
+  and one row per component with the errors and the fixed flags.
+- Every fit is also a product (*Line fit: …*) in Session Data, with its
+  recipe: the extraction of the spectrum (region or pixel) and the fit with
+  the request typed under the API's field names. A fit on a 3-D preview or
+  on a converted spectral axis says in the recipe that a replay can differ.
+- The copilot's `fit_line` tool takes the same components and baseline
+  ([Copilot](copilot.md)).
 
 ## Line-width maps
 
-*Tools ▸ Spectral ▸ Line-width Map…* computes a width per pixel:
+*Tools ▸ Spectral ▸ Line-width Map* computes a width per pixel:
 
-- *Method*: *FWHM, Gaussian fit (slow, exact)* (2.3548 σ of a per-pixel
-  Gaussian fit), *FWHM, moment-2 dispersion (fast)*, or *Equivalent width
-  (fast, no fit)* (M0 / peak, a model-free width for any profile).
+- *Method*: *FWHM, Gaussian fit (slow)* (2.3548 σ of a per-pixel
+  Gaussian fit, exact for Gaussian-like lines), *FWHM, moment-2 (fast)* (the
+  moment-2 dispersion), or *Equivalent width (fast)* (M0 / peak, a model-free
+  width for any profile, no fit).
 - *Start channel*, *End channel*: the channels with the line.
 - *Mask* (*Enable threshold mask*) and *Threshold*: only pixels above the
   threshold. After *Estimate Noise...* the mask is on at 3σ of the estimate.
 - *Rest frequency* (GHz): for a frequency axis, prefilled from `RESTFRQ`, so
   the widths come out in km/s.
 - *Compute*: the map is added to Session Data and shown in a pane, with its
-  unit and provenance.
+  unit and provenance. *Compute* is greyed while a map is being computed, and
+  the block says so if the cube is still loading.
 
 Reading the map: FWHM much larger than M2 points to a non-Gaussian line; EW
 much smaller than FWHM to a peaked profile, much larger to a flat or
@@ -88,18 +140,21 @@ Low-signal maps can be patchy; try a smoothed cube.
 
 ## Baseline subtraction
 
-*Tools ▸ Spectral ▸ Baseline Subtraction…* fits a baseline to each pixel's
+*Tools ▸ Spectral ▸ Baseline Subtraction* fits a baseline to each pixel's
 spectrum over line-free channels and subtracts it from the whole spectrum.
 
 - *Fit*: *Polynomial*, or *Median* (a constant).
 - *Polynomial order*: 0 to 10, default 1.
 - *Line-free channels ▸ Ranges*: required; 1-based inclusive ranges such as
   `1-50, 200-300`. They must contain no emission.
-- *Subtract Baseline*: runs it. The summary gives the *RMS before / after* in
-  the line-free channels, the number of fit channels, the new dataset id and a
-  warning when the fit deserves one.
+- *Subtract Baseline*: runs it. The status line under the button gives the
+  *RMS before / after* in the line-free channels and the new dataset id, with a
+  warning mark when the fit deserves one; the product's *Provenance* keeps the
+  whole summary (the number of fit channels, the output path, the warning).
 
-The result is a new cube: a `BASE` row in Session Data. Double-click it to
+The result is a new cube: a `BASE` row in Session Data, listed from the moment
+the run starts. A run that ends after the window was closed frees the cube it
+made. Double-click the row to
 open it in its own cube window (use *Link Views* to compare with the original).
 The file is temporary; right-click the row for *Save a Permanent Copy
 (Workspace Exports)*, *Open as a New Cube* or *Copy File Path*.
@@ -115,14 +170,16 @@ Limits:
 
 ## Stack cubes to a spectrum
 
-*Tools ▸ Spectral ▸ Stack Cubes to a Spectrum…* averages each selected cube
+*Tools ▸ Spectral ▸ Stack Cubes to a Spectrum* averages each selected cube
 over all its pixels into one mean spectrum, then combines those spectra
 channel by channel into one 1-D spectrum. It does not merge cubes.
 (*Combine ▸ Mosaic (noise-weighted)…* in the Data Hub co-adds overlapping
 observations, and gives a 2-D mosaic even from cubes.)
 
-- The list shows the cubes open in the session; the current one is
-  preselected. Cubes of a different size are greyed out. Tick at least 2.
+- The list shows the cubes open in the session, read again each time the
+  tool is switched on (*Refresh list* reads it again at any time); the current
+  one is preselected. Cubes of a different size are greyed out. Tick at least
+  2; *Stack* waits until you have.
 - *Method*: *Mean*, *Median* (across cubes, per channel, of the mean
   spectra) or *Weighted Mean*.
 - *Weight by* (Weighted Mean only): *Uniform*, *RMS* (1/σ² of each cube's
@@ -139,7 +196,7 @@ Details: [Spectral tools: methods](../../technical/methods/spectral-tools.md),
 
 ## CO isotopologues (LTE)
 
-*Tools ▸ Spectral ▸ CO Isotopologues (LTE)…*, in a cube window or a 2-D map
+*Tools ▸ Spectral ▸ CO Isotopologues (LTE)*, in a cube window or a 2-D map
 window, takes ¹³CO and C¹⁸O, and optionally ¹²CO, in J = 1–0 or 3–2. It gives
 the optical depth from the ¹³CO/C¹⁸O ratio, the excitation temperature, the
 opacity-corrected column densities, N(H₂) and the mass, assuming LTE.
@@ -180,7 +237,11 @@ opacity-corrected column densities, N(H₂) and the mass, assuming LTE.
   when ¹³CO is the window's own dataset, because regions are measured on the
   ¹³CO grid.
 
-*Run* fills the *Results* tab with three parts:
+In a cube window the settings are the block in *Inspector ▸ Parameters*, and
+*Run* opens the answer in a window of its own, *CO Isotopologues (LTE):
+results*, which shows the latest run. In a 2-D map window the settings and the
+answer are two tabs, *Parameters* and *Results*, of one dialog. The answer has
+three parts:
 
 - a table per region: W_mb of each line [K km/s], R, τ(¹³CO) and its range at
   R ± σ_R (an open end, such as "≥ 1.1", means no upper bound), τ(C¹⁸O),

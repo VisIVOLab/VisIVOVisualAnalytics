@@ -1,6 +1,7 @@
 #include "ContourSettingsPanel.h"
 
 #include "ColorMaps.h"
+#include "theme/VisivoTheme.h"
 
 #include <QCheckBox>
 #include <QColor>
@@ -62,6 +63,7 @@ ContourSettingsPanel::ContourSettingsPanel(QWidget *parent) : QWidget(parent)
     m_levelMode->addItem(u"Logarithmic, Lower to Upper"_s);
     m_levelMode->addItem(u"List"_s);
     m_levelMode->setToolTip(u"How the levels are chosen."_s);
+    VisivoTheme::showFullTextOnHover(m_levelMode);
     m_form->addRow(u"Levels"_s, m_levelMode);
 
     m_count = new QSpinBox(this);
@@ -74,7 +76,9 @@ ContourSettingsPanel::ContourSettingsPanel(QWidget *parent) : QWidget(parent)
     m_form->addRow(u"Upper"_s, m_upper.data());
 
     m_sigmaRow = new QWidget(this);
-    auto *sigmaLay = new QHBoxLayout(m_sigmaRow);
+    // The field above its button: a value such as 5.32509984e-05 needs the whole
+    // width of the dock, not what is left beside the button.
+    auto *sigmaLay = new QVBoxLayout(m_sigmaRow);
     sigmaLay->setContentsMargins(0, 0, 0, 0);
     sigmaLay->setSpacing(4);
     m_sigma = numberEdit(m_sigmaRow);
@@ -82,7 +86,7 @@ ContourSettingsPanel::ContourSettingsPanel(QWidget *parent) : QWidget(parent)
     auto *estimate = new QPushButton(u"Estimate"_s, m_sigmaRow);
     estimate->setToolTip(u"Measure the noise of this image (1.4826 × the median absolute "
                          u"deviation, which the bright sources hardly move)."_s);
-    sigmaLay->addWidget(m_sigma.data(), 1);
+    sigmaLay->addWidget(m_sigma.data());
     sigmaLay->addWidget(estimate);
     m_form->addRow(u"Noise σ"_s, m_sigmaRow.data());
     m_multiples = new QLineEdit(this);
@@ -117,6 +121,7 @@ ContourSettingsPanel::ContourSettingsPanel(QWidget *parent) : QWidget(parent)
     m_colourMode->addItem(u"One colour"_s);
     m_colourMode->addItem(u"Colour map over the levels"_s);
     m_colourMode->addItem(u"Colour per level"_s);
+    VisivoTheme::showFullTextOnHover(m_colourMode);
     m_form->addRow(u"Colour"_s, m_colourMode.data());
     m_colourButton = new QPushButton(this);
     m_colourButton->setToolTip(u"Pick the colour of every level."_s);
@@ -207,6 +212,11 @@ void ContourSettingsPanel::setSettings(const vc::Settings &s)
                                  : m_colourMap->findText(s.colourMap);
     m_colourMap->setCurrentIndex(std::max(0, mapIndex));
     m_perLevel->setText(s.perLevel);
+    // setText leaves the cursor at the end, which scrolls a value longer than its
+    // field so that its start is cut off: show it from its start.
+    for (QLineEdit *edit : { m_lower.data(), m_upper.data(), m_sigma.data(), m_multiples.data(),
+                             m_list.data(), m_perLevel.data() })
+        edit->setCursorPosition(0);
     m_width->setValue(s.lineWidth);
     m_dash->setChecked(s.dashNegative);
     const QColor c(s.colour);

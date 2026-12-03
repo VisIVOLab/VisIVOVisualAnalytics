@@ -46,6 +46,8 @@ private slots:
     void importsGroupByFile();
     void treeFollowsTheList();
     void aLineGetsAndLosesVertices();
+    void aPolylineIsDrawnAndNamedAsAPath();
+    void theNearestVertexIsTheOneUnderTheClick();
     // Region style (#583)
     void styleWritesTheNamesDs9AndCrtfUse();
     void styleIsReadFromAFilesProperties();

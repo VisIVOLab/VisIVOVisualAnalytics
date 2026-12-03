@@ -53,13 +53,36 @@ inline constexpr int kDefaultMillionVoxels = 64;
 /// The backend's hard ceiling (2^30), in the same unit.
 inline constexpr int kMaxMillionVoxels = 1024;
 
+/// The SPH kernels the backend draws and samples with (app/particle_raytrace.py,
+/// SPH_KERNELS): the name a request carries and what the dialogs call it. One list for
+/// the smoothed slice/cube dialog and the projected map's panel.
+struct SphKernel
+{
+    const char *id;
+    const char *label;
+};
+inline constexpr std::array<SphKernel, 3> kSphKernels{ { { "m4", "Cubic spline (M4)" },
+                                                          { "wendland_c4", "Wendland C4" },
+                                                          { "wendland_c6", "Wendland C6" } } };
+/// The kernel a request names when it names none: the backend's for a table sized by smoothing lengths.
+inline constexpr const char *kDefaultSphKernel = "m4";
+
+/// ``name`` when it is one of kSphKernels, else the default ("auto", the Gaussian, a typo).
+inline QString sphKernelOrDefault(const QString &name)
+{
+    for (const SphKernel &k : kSphKernels)
+        if (name == QLatin1String(k.id))
+            return name;
+    return QLatin1String(kDefaultSphKernel);
+}
+
 struct Request
 {
     Kind kind{ Kind::Slice };
     QString field;
     /// The three position columns the scene draws; empty: the backend's x, y, z.
     QStringList positionFields;
-    QString kernel{ QStringLiteral("m4") };   ///< "m4" or "wendland_c4"
+    QString kernel{ QStringLiteral("m4") };   ///< "m4", "wendland_c4" or "wendland_c6"
     double kernelScale{ 1.0 };
     Weighting weighting{ Weighting::Volume };
     bool normalise{ true };                   ///< Shepard; a mass weighting always is

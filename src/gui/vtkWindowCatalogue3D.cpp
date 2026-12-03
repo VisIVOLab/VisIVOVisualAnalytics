@@ -428,6 +428,12 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                                      u"Catalogue3D"_s,
                                      u"Filter failed: "_s + result.error,
                                      this->remoteDatasetId, this->remoteSessionId, u"filter"_s);
+                             if (this->m_firstQueryFailed) {
+                                 // The Retry of a first query that failed: said over
+                                 // the table, which is still empty.
+                                 this->showTableNotice(result.error);
+                                 return;
+                             }
                              if (hydration) {
                                  // A background load: said, not put up as a
                                  // box (a step's window during Play, too).
@@ -458,6 +464,14 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                              return;
                          }
 
+                         if (this->m_firstQueryFailed) {
+                             // The first rows came at last: the open is done as if
+                             // it had never failed.
+                             this->m_firstQueryFailed = false;
+                             this->m_openFailedAtMs = -1;
+                             this->m_openError.clear();
+                             this->hideTableNotice();
+                         }
                          // The selected source by a key that outlives its
                          // index: the filter replaces every row (issue #298).
                          const CatalogueSelection::Key selected = CatalogueSelection::keyOf(
@@ -903,7 +917,13 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             const QString error = !subset.valid ? subset.error : parsed.errorMessage;
             this->m_openFailedAtMs = QDateTime::currentMSecsSinceEpoch();
             this->m_openError = error;
-            if (!this->m_openedByStep) {
+            if (!subset.valid) {
+                // The dataset is open on the backend; only its first rows did not
+                // come (a large table on a cold file system, issue #723). The window
+                // opens and says so over its table, with a Retry, rather than a box
+                // and an empty table nobody explains.
+                this->m_firstQueryFailed = true;
+            } else if (!this->m_openedByStep) {
                 const visivo::BusyPause box;
                 QMessageBox::critical(this, u"Catalogue Error"_s, error);
             }
@@ -951,6 +971,8 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
     // The same command bar and status rail as the image and cube viewers. Built
     // here rather than in setupUi() because the kind tag names the number of
     // sources, which is only known once the catalogue has been read.
+    // The tools first: the Inspector this builds lists their actions (#684).
+    this->setupToolsMenu();
     this->setupViewerChrome();
 
     // ── VTK scene ────────────────────────────────────────────────────────────
@@ -1150,237 +1172,6 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         if (this->catalogueDock) {
             this->catalogueDock->toggleViewAction()->setText(u"Catalogue Data"_s);
             ui->menuView->addAction(this->catalogueDock->toggleViewAction());
-        }
-
-        // ── Tools menu: the cosmology calculator (issue #29) ─────────────────
-        // Opened on the model the sources are placed with; it is also where
-        // the Custom entry of the Model selector is defined.
-        {
-            auto *toolsMenu = new QMenu(u"Tools"_s, this);
-            toolsMenu->setToolTipsVisible(true);
-            this->menuBar()->insertMenu(ui->menuView->menuAction(), toolsMenu);
-            auto *actionCalculator = toolsMenu->addAction(u"Cosmology Calculator…"_s);
-            actionCalculator->setToolTip(
-                    u"Distances, lookback time, age and kpc per arcsecond for any "
-                    u"redshift under this window's cosmology, or a custom one."_s);
-            QObject::connect(actionCalculator, &QAction::triggered, this,
-                             &vtkWindowCatalogue3D::openCosmologyCalculator);
-            // The same table in a Quest headset, in this backend session (issue #190).
-            auto *actionVr = toolsMenu->addAction(u"Open in VR Headset…"_s);
-            actionVr->setToolTip(u"Draw these points in a Meta Quest connected by USB "
-                                 u"(WebXR page), refined by the backend when still."_s);
-            QObject::connect(actionVr, &QAction::triggered, this,
-                             &vtkWindowCatalogue3D::openInVrHeadset);
-            auto *actionCompare = toolsMenu->addAction(u"Compare Quantity…"_s);
-            actionCompare->setToolTip(
-                    u"Open another physical quantity of these simulation rows with a linked "
-                    u"camera and selection, without reopening the backend dataset."_s);
-            actionCompare->setEnabled(this->m_pointTable && !this->remoteDatasetId.isEmpty());
-            QObject::connect(actionCompare, &QAction::triggered, this,
-                             &vtkWindowCatalogue3D::openQuantityComparison);
-            // The three quantities of the outflow studies in one step (#598); grey, with the
-            // reason in its tooltip, when the table lacks one of them.
-            this->m_compareQuantitiesAction =
-                    toolsMenu->addAction(u"Compare Density, Temperature, Sound Speed"_s);
-            QObject::connect(this->m_compareQuantitiesAction, &QAction::triggered, this,
-                             &vtkWindowCatalogue3D::openCompareQuantitiesPreset);
-            // The maps of one object: surface density and the mass-weighted temperature and
-            // entropy, on one framing and depth (#393).
-            this->m_objectMapsAction =
-                    toolsMenu->addAction(u"Object Maps: Density, Temperature, Entropy"_s);
-            QObject::connect(this->m_objectMapsAction, &QAction::triggered, this,
-                             &vtkWindowCatalogue3D::openObjectMapsPreset);
-            this->refreshComparePresetAction();
-            auto *actionRestore = toolsMenu->addAction(u"Restore Last Comparison"_s);
-            actionRestore->setToolTip(
-                    u"Bring back the panes, quantities and layout this table was last compared "
-                    u"in."_s);
-            // Asked each time the menu opens: a comparison is saved while the window is used.
-            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionRestore, [this, actionRestore]() {
-                this->refreshComparePresetAction();
-                actionRestore->setEnabled(this->m_pointTable && !this->remoteDatasetId.isEmpty()
-                                          && !this->m_paneHost && this->livePaneCount() < 2
-                                          && this->savedPaneSession().panes.size() >= 2);
-            });
-            QObject::connect(actionRestore, &QAction::triggered, this,
-                             &vtkWindowCatalogue3D::scheduleRestorePanes);
-            auto *actionSelectionDiagnostics = toolsMenu->addAction(
-                    u"Selection Diagnostics…"_s);
-            actionSelectionDiagnostics->setToolTip(
-                    u"Exact histogram and statistics for the complete population matching "
-                    u"the active scalar and spatial selections."_s);
-            actionSelectionDiagnostics->setEnabled(
-                    this->m_cartesian && !this->remoteDatasetId.isEmpty());
-            QObject::connect(actionSelectionDiagnostics, &QAction::triggered, this, [this]() {
-                auto *dialog = this->createDiagnosticsDialog();
-                dialog->show();
-                dialog->raise();
-                dialog->activateWindow();
-            });
-            // From a SubFind object to its profiles and star formation (#597): the dialog of the
-            // snapshot's gas with the selected object as the centre. Listed in SubFind windows
-            // only; clickable when it cannot run, with the reason in a message.
-            auto *actionObjectProfiles = toolsMenu->addAction(u"Profiles of This Object…"_s);
-            actionObjectProfiles->setToolTip(
-                    u"Gas density, temperature, entropy and radial velocity profiles of the "
-                    u"selected group or subhalo, in physical kpc or units of its R_200, from "
-                    u"the gas of its snapshot."_s);
-            QObject::connect(actionObjectProfiles, &QAction::triggered, this,
-                             [this]() { this->openObjectDialog(false); });
-            auto *actionObjectSfh = toolsMenu->addAction(u"Star Formation of This Object…"_s);
-            actionObjectSfh->setToolTip(
-                    u"The instantaneous star formation rate of the gas and the star formation "
-                    u"history of the stars within an aperture of the selected group or "
-                    u"subhalo."_s);
-            QObject::connect(actionObjectSfh, &QAction::triggered, this,
-                             [this]() { this->openObjectDialog(true); });
-            // The stellar mass - black-hole mass relation and the properties of every object
-            // (#596): from the catalogue and the snapshot's stars, gas and black holes.
-            auto *actionObjectProperties = toolsMenu->addAction(u"Object Properties…"_s);
-            actionObjectProperties->setToolTip(
-                    u"Stellar, gas and black-hole mass, star formation rate and particle counts "
-                    u"of every group or subhalo, as a table and a scatter plot (the stellar mass "
-                    u"- black-hole mass relation, with the observed relations over it). "
-                    u"Selecting an object frames it here."_s);
-            QObject::connect(actionObjectProperties, &QAction::triggered, this,
-                             &vtkWindowCatalogue3D::openObjectProperties);
-            const auto refreshObjectActions = [this, actionObjectProfiles, actionObjectSfh,
-                                               actionObjectProperties]() {
-                const bool subfind = this->m_componentMetadata.value(u"catalogue_kind"_s).toString()
-                        == u"subfind"_s;
-                actionObjectProfiles->setVisible(subfind);
-                actionObjectSfh->setVisible(subfind);
-                actionObjectProperties->setVisible(subfind);
-            };
-            refreshObjectActions();
-            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionObjectProfiles,
-                             refreshObjectActions);
-            // Density against temperature of every gas particle of the snapshot (#594): read
-            // from the files on the backend, whatever rows this window holds.
-            auto *actionGasPhase = toolsMenu->addAction(u"Phase Diagram (all gas)…"_s);
-            // Not greyed when it cannot run: a native macOS menu shows no
-            // tooltip, so a click says why instead (as Smoothed Slice / Cube).
-            // Asked each time the menu opens and again on the click: the rows
-            // and their dataset arrive after the menu is built.
-            const auto gasPhaseState = [this]() {
-                const visivo::profiles::GasPhasePreset preset =
-                        visivo::profiles::gasPhasePreset(this->m_tableFormat,
-                                                         this->m_componentMetadata);
-                const bool ready = preset.available && !this->remoteDatasetId.isEmpty();
-                const QString tip =
-                        ready ? u"Density (n_H, or the overdensity) against temperature of all "
-                                u"the gas of this snapshot, weighted by mass, with mass-fraction "
-                                u"contours; exports PNG, PDF, FITS and CSV."_s
-                              : preset.available ? u"Needs the table opened on the backend."_s
-                                                 : preset.unavailableReason;
-                return std::make_tuple(preset, ready, tip);
-            };
-            const auto refreshGasPhase = [actionGasPhase, gasPhaseState]() {
-                const auto [preset, ready, tip] = gasPhaseState();
-                Q_UNUSED(preset);
-                Q_UNUSED(ready);
-                actionGasPhase->setToolTip(tip);
-                actionGasPhase->setStatusTip(tip);
-            };
-            refreshGasPhase();
-            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionGasPhase, refreshGasPhase);
-            QObject::connect(actionGasPhase, &QAction::triggered, this, [this, gasPhaseState]() {
-                const auto [gasPreset, gasPhaseReady, gasPhaseTip] = gasPhaseState();
-                if (!gasPhaseReady) {
-                    QMessageBox::information(this, u"Phase Diagram (all gas)"_s, gasPhaseTip);
-                    return;
-                }
-                // No filters and no follower of this window's: all the gas.
-                auto *dialog = new SimulationDiagnosticsDialog(
-                        this->backendUrl, this->backendToken, this->remoteSessionId,
-                        this->remoteDatasetId, this->numericColumns(), {}, this);
-                dialog->setGasPhasePreset(gasPreset, this->shownName());
-                dialog->show();
-                dialog->raise();
-                dialog->activateWindow();
-            });
-            // The SPH-smoothed image or grid of a gas quantity (issue #599),
-            // made by the backend and opened like any product. Asked each time
-            // the menu opens: the rows and their dataset arrive after it is built.
-            auto *actionSmooth = toolsMenu->addAction(u"Smoothed Slice / Cube…"_s);
-            // Never greyed: macOS's native menus show no tooltip, so a greyed entry
-            // would give no reason. It stays clickable and says why in a message
-            // (the tip and status tip carry the same sentence where they show).
-            const auto refreshSmooth = [this, actionSmooth]() {
-                const QString why = this->smoothUnavailableReason();
-                actionSmooth->setToolTip(
-                        why.isEmpty()
-                                ? u"Interpolate a gas quantity with the SPH kernel on a plane "
-                                  u"(axis-aligned or the camera's) or a grid over a box: a FITS "
-                                  u"image or cube in physical kpc that opens in the image or "
-                                  u"cube window, for a figure."_s
-                                : u"Not available here: "_s + why);
-                actionSmooth->setStatusTip(why);
-            };
-            refreshSmooth();
-            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionSmooth, refreshSmooth);
-            QObject::connect(actionSmooth, &QAction::triggered, this,
-                             [this]() { this->openSmoothDialog(false); });
-            // The particles' velocity on a grid, opened in the velocity viewer for
-            // streamlines and arrows (issue #34): the same dialog, on its velocity
-            // product. Clickable when unavailable, with the reason.
-            auto *actionVelocity = toolsMenu->addAction(u"Velocity Field…"_s);
-            const auto refreshVelocity = [this, actionVelocity]() {
-                const QString why = this->velocityUnavailableReason();
-                actionVelocity->setToolTip(
-                        why.isEmpty()
-                                ? u"Grid the particles' velocity (vx, vy, vz) over a box with the "
-                                  u"SPH kernel and open it as streamlines and arrows in the "
-                                  u"velocity viewer."_s
-                                : u"Not available here: "_s + why);
-                actionVelocity->setStatusTip(why);
-            };
-            refreshVelocity();
-            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionVelocity, refreshVelocity);
-            QObject::connect(actionVelocity, &QAction::triggered, this,
-                             [this]() { this->openSmoothDialog(true); });
-            // The particles of a region or of the SubFind object in focus, cut out of a
-            // snapshot on the backend next to the simulation and brought to this computer
-            // (issue #601). Clickable when unavailable, as the entry above, with the reason.
-            auto *actionCrop = toolsMenu->addAction(u"Copy Region to This Computer…"_s);
-            const auto refreshCrop = [this, actionCrop]() {
-                const QString why = this->cropUnavailableReason();
-                actionCrop->setToolTip(
-                        why.isEmpty()
-                                ? u"Copy the particles inside the box or sphere regions applied "
-                                  u"here, or of the SubFind object selected, from the backend's "
-                                  u"machine to this computer as a Gadget HDF5 file with the same "
-                                  u"units, and open it here."_s
-                                : u"Not available here: "_s + why);
-                actionCrop->setStatusTip(why);
-            };
-            refreshCrop();
-            QObject::connect(toolsMenu, &QMenu::aboutToShow, actionCrop, refreshCrop);
-            QObject::connect(actionCrop, &QAction::triggered, this,
-                             &vtkWindowCatalogue3D::openCropDialog);
-            auto *actionParticles = toolsMenu->addAction(u"Treat Rows as Simulation Particles"_s);
-            actionParticles->setCheckable(true);
-            actionParticles->setChecked(this->m_pointTable);
-            // Only where something opens the table again (File ▸ Open's
-            // windows), not a timeline step's or a SKAVA result's.
-            actionParticles->setEnabled(
-                    this->m_particleChoiceOffered
-                    && this->isSignalConnected(
-                            QMetaMethod::fromSignal(&vtkWindowCatalogue3D::reopenRequested)));
-            actionParticles->setToolTip(
-                    u"Particles get the particle defaults (splats or points, no object "
-                    u"glyphs); off, the rows are a catalogue of objects. Remembered for this "
-                    u"file; the table opens again."_s);
-            QObject::connect(actionParticles, &QAction::toggled, this,
-                             &vtkWindowCatalogue3D::setParticleChoice);
-            // The sources with no distance, left out of the scene (issue #265).
-            this->m_actionUnplaced = toolsMenu->addAction(u"Unplaced Sources…"_s);
-            this->m_actionUnplaced->setToolTip(
-                    u"The sources left out of the scene for want of a distance: no usable "
-                    u"distance value, and a redshift that is ≤ 0, zero or missing."_s);
-            this->m_actionUnplaced->setEnabled(!this->unplacedEntries.empty());
-            QObject::connect(this->m_actionUnplaced, &QAction::triggered, this,
-                             &vtkWindowCatalogue3D::showUnplacedSources);
         }
 
         // ── SAMP menu: this catalogue, a selection of it, a position ─────────

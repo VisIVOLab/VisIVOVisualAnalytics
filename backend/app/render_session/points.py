@@ -462,8 +462,11 @@ class PointRenderSession(PointStereoMixin):
     def levels(self) -> dict[str, Any]:
         """The colour field's data range, as a cube session reports its own."""
         lo, hi = self._data_range if self._data_range else (None, None)
+        # What the session draws, for the client's badge: an even sample of at
+        # most MAX_POINTS rows (then the filters), out of the table's rows.
         return {"threshold": None, "data_min": lo, "data_max": hi, "pending": False,
-                "camera": self._camera}
+                "camera": self._camera, "drawn_rows": int(len(self._rows)),
+                "total_rows": int(self._num_rows)}
 
     async def initialize(self) -> None:
         await self._run(self._init_on_thread)

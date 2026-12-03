@@ -97,7 +97,11 @@ Response: `{ valid, error, n_sources, sources, truncated, centre_ra_deg, centre_
 ```json
 { "target_wcs": { "...": "FITS WCS header cards" }, "target_shape": [ny, nx], "order": 1 }
 ```
-Reprojects one image plane (the first channel of a cube, first Stokes plane of a 4-D cube) onto a target WCS/grid, writes a new FITS to the session workspace, and registers it. The output header is the target WCS plus the source's `BUNIT`, `BTYPE`, beam (`BMAJ`/`BMIN`/`BPA`, taken from the `BEAMS` table entry of the reprojected channel when there is one) and provenance keys (`OBJECT`, `TELESCOP`, `INSTRUME`, `OBSERVER`, `ORIGIN`); a key the target already defines is never overwritten, and a target naming any beam key keeps its own beam whole. Response: `{ valid, new_dataset_id, width, height, range_min, range_max, output_path, order }`. Missing `reproject` package → 503.
+or, to land on the sky grid of a dataset already open in the session (a cube):
+```json
+{ "reference_dataset_id": "ds_...", "order": 3 }
+```
+Reprojects one image plane (the first channel of a cube, first Stokes plane of a 4-D cube) onto a target WCS/grid, writes a new FITS to the session workspace, and registers it. With `reference_dataset_id` the target is that dataset's celestial WCS, read from its file as a clean 2-D header (a cube's spectral and Stokes axes are dropped), and its sky-plane shape: the result has the cube's width and height and its pixel (x, y) is the sky of the cube's pixel (x, y), whatever the two files' projections (a TAN image on a Galactic CAR cube is handled by astropy, not by the client). `order` is 1 (bilinear) or 3 (flux-conserving, `reproject_exact`: the one to use when the source has finer pixels than the target). The output header is the target WCS plus the source's `BUNIT`, `BTYPE`, beam (`BMAJ`/`BMIN`/`BPA`, taken from the `BEAMS` table entry of the reprojected channel when there is one) and provenance keys (`OBJECT`, `TELESCOP`, `INSTRUME`, `OBSERVER`, `ORIGIN`); a key the target already defines is never overwritten, and a target naming any beam key keeps its own beam whole. Response: `{ valid, new_dataset_id, width, height, range_min, range_max, finite_fraction, bunit, output_path, order }`, where `finite_fraction` is the share of the target grid the source covers (0: the two share no sky). Neither a target nor a reference → 422; a reference without a celestial WCS → 422; missing `reproject` package → 503. Both the reference grid and the source WCS are built from the dataset's repaired header (the one the viewers use), so a file whose angular `CUNIT` is spelled `DEGREE`, `DEGREES` or `Deg` is read as degrees rather than refused. The desktop client's *Add 2-D Map to Session* (cube window) uses the `reference_dataset_id` form.
 
 ---
 
@@ -168,3 +172,67 @@ independent pixels and underestimates errors on interferometric images; used
 when the field is too crowded). The `diagnostic_covariance_*` fields are set
 only in the second case. No WCS, a box that is too small or a position off the
 image is 422; a fit that fails is 500.
+
+### `POST /v1/photometry/image_fit/{dataset_id}`
+Fit several elliptical Gaussian components, with an optional constant or planar
+background, to a region of an image or of one plane of a cube (issue #493).
+`gaussfit` fits one source in a box round a sky position; this is the general
+form and shares its beam handling, deconvolution and error measurement.
+
+```json
+{ "channel": null,
+  "region": { "shape": "box", "frame": "image", "unit": "pix",
+              "center": [210, 190], "size": [101, 76], "angle_deg": 0 },
+  "components": [ { "x": 210.5, "y": 205.0, "peak": 1.2,
+                    "major_fwhm_arcsec": 9.0, "minor_fwhm_arcsec": 6.0, "pa_deg": 100,
+                    "fix_pa": true } ],
+  "auto_components": 0,
+  "background": "constant",
+  "error_method": "empirical",
+  "pixel_origin": [0, 0] }
+```
+
+- `region` is a canonical image-frame region (0-based pixels of the viewer's
+  grid). Only its bounding box is read from the file; the pixels whose centre is
+  inside it are fitted. Without it, an image of at most 10⁶ pixels is fitted
+  whole and a larger one is refused (422). A region of more than 4·10⁶ pixels
+  is refused.
+- `components` are starting guesses: `x`, `y` are required; `peak`,
+  `major_fwhm_arcsec`, `minor_fwhm_arcsec`, `pa_deg` (East of North) default to
+  the pixel under x, y and to the beam (3 pixels without one). `fix_x`,
+  `fix_y`, `fix_peak`, `fix_major`, `fix_minor`, `fix_pa` hold a value fixed.
+  With no components, `auto_components` (1 to 8) starts from the brightest
+  peaks of the smoothed region, at least a beam apart.
+- `background` is `none`, `constant` or `plane`, or an object
+  `{ "kind", "c0", "cx", "cy", "fixed" }` to start from: a refit passes the
+  previous one back. `c0` is the value at the middle of the fitted window,
+  `cx`, `cy` are per pixel.
+- `error_method`: `empirical` (default) refits the fitted model injected into
+  source-free parts of the image (`empirical_fit_errors`, as `gaussfit`);
+  `covariance` takes the fit's covariance, which assumes independent pixels.
+  When no source-free part is found the answer says so in `notes` and falls
+  back to the covariance; `error_method` then reads `covariance`.
+- `pixel_origin` `[x, y]` is added to the file's pixel indices before they are
+  compared with `region` and the components: a map cropped out of a cube is
+  fitted in the cube's pixels.
+
+Response: `valid`, `error`, `components`, `background` (`kind`, `c0`,
+`c0_err`, …), `n_components`, `n_pixels`, `n_free`, `residual_rms`,
+`converged`, `n_evaluations`, `error_method`, `error_trials`, `notes`, `bunit`,
+`flux_unit`, `beam` (`major_arcsec`, `minor_arcsec`, `pa_deg`, `area_pix`, or
+`null`), `pixel_scale_arcsec`, `frame`, `resolved_channel`, `stokes`, `window`
+(`x0`, `y0`, `width`, `height`: the region's bounding box in the viewer's
+pixels), `model_base64` and `residual_base64` (float32, `height` rows of
+`width`, the residual `NaN` where the data is).
+
+Each component has `x`, `y` (+ `_err`), `peak`, `integrated_flux` (+ `_err`;
+Jy for per-beam data with a beam, else the image's unit times pixel², named in
+`integrated_flux_unit`), `major_fwhm_arcsec`, `minor_fwhm_arcsec` and `pa_deg`
+(+ `_err`), `position_err_arcsec`, `world` (`lon_deg`, `lat_deg` in the image's
+`frame`, `ra_deg`, `dec_deg` ICRS), `ellipse` (`center`, `semi_axes` in pixels,
+`angle_deg` counter-clockwise from +x: what a region needs), `fixed`, and
+`deconvolved`: `null` without a beam, else `major_arcsec`, `minor_arcsec`,
+`pa_deg`, `resolved`, `major_err_arcsec`, `minor_err_arcsec`, `pa_err_deg`,
+`major_upper_arcsec` (95 % upper limit) and `resolved_fraction`. An unresolved
+component has a deconvolved size of 0. Bad region, component or plane is 422;
+a fit that fails is 500.

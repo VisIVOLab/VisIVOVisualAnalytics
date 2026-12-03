@@ -3,10 +3,12 @@
 
 #include "LutPanelTarget.h"
 #include "ContourLayer.h"
+#include "theme/DockWidgets.h"
 #include "ContourSets.h"
 #include "RemoteSessionRecovery.h"
 #include "WcsAxisTicks.h"
 #include "BackendClient.h"
+#include "app/LineFitRequest.h"
 #include "app/SimulationVolume.h"
 #include "app/AmrView.h"
 #include "app/DatasetUsers.h"
@@ -52,6 +54,9 @@ namespace visivo { class MovieExporter; }
 class RaytraceViewport;
 class VolumeRaytracePanel;
 class AngularPowerSettings;
+class LineFitSettings;
+class ImageFitController;
+class PathProfileTool;
 class SharedSelectionLink;
 class HeadsetHubLink;
 class HeadsetActivityList;
@@ -74,6 +79,7 @@ class vtkCallbackCommand;
 #include "RegionListOverlay.h"
 #include "RegionModel.h"
 #include "RegionPanePlacement.h"
+#include "ExternalMap.h"
 #include "SliceDetailPlan.h"
 
 #include <vtkSmartPointer.h>
@@ -101,6 +107,7 @@ class vtkCallbackCommand;
 #include <atomic>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -130,6 +137,14 @@ class QCheckBox;
 class QComboBox;
 class ContourSettingsPanel;
 class ContourToolBlock;
+class IsoLevelsPanel;
+class ChannelMapsSettings;
+class LinewidthBlock;
+class BaselineBlock;
+class StackBlock;
+class LteParamBlock;
+class LteResultView;
+struct LteRun;
 class QDoubleSpinBox;
 class QJsonObject;
 class QJsonArray;
@@ -149,6 +164,8 @@ class ToolResultDialog;
 class ChannelOverlay;
 class VolumeColorbar;
 class IsoLegend;
+class ColourBarColumn;
+class LutColourBar;
 class QTableView;
 class QTreeView;
 class vtkAxisActor2D;
@@ -490,6 +507,15 @@ private slots:
     void onVolumeLutEdited(LUTCustomizerWidget *editor);
     void onPaneLutEdited(LUTCustomizerWidget *editor, Pane2DView *pane);
     void bindVolumeLutEditor(LUTCustomizerWidget *editor);
+    /// True when a volume is held here (a preview or the full cube); false for a
+    /// view drawn only on the backend, whose display source is a 1-voxel placeholder.
+    bool volumeHasLocalData() const;
+    /// The volume editor of a view with no voxels here: the backend's histogram.
+    void initVolumeEditorFromBackend(LUTCustomizerWidget *editor);
+    /// The backend told something the volume editors show (the data range, the
+    /// histogram): refill the panel and the open window. ``rebuildColours``: the
+    /// range is new, so the colours are laid over it again first.
+    void refreshVolumeEditorsForBackend(bool rebuildColours);
 
     void setInteractorStyleImage();
     void setInteractorStyleProfile();
@@ -565,9 +591,6 @@ public:
     /// host makes the replacement window from. Valid while seriesOutputReady()
     /// is being handled.
     const SeriesOpened &seriesStep() const { return m_seriesStep; }
-    /// The backend dataset this window shows (what a step closes when the
-    /// window is replaced, if no other window shows it too).
-    QString backendDatasetId() const { return this->remoteDatasetId; }
     /// This window replaces @p old, one output earlier or later: it takes the
     /// series, the view (the slice and its place, the camera, the colours and
     /// their range policy, the contours, isosurfaces and added fields) and
@@ -617,10 +640,11 @@ public:
         Circle,
         Polygon,
         Annulus,
+        Polyline,   ///< clicks, a double-click to finish: a path of any number of vertices (issue #494)
     };
 
 public slots:
-    // Live noise-region preview overlays, used while the NoiseRegionDialog
+    // Live noise-region preview overlays, used while the NoiseRegionBlock
     // is open (and kept on through the result dialog) so the user can see
     // exactly where the noise was sampled — relative to the data footprint
     // on the slice AND relative to the spectral range inside the volume.
@@ -632,7 +656,7 @@ public slots:
     //     as its Z extent (the volume's Z axis IS the channel index in
     //     this viewer's coordinate system).
     //
-    // Driven by NoiseRegionDialog::regionPreviewChanged.
+    // Driven by NoiseRegionBlock::regionPreviewChanged.
     void setNoiseRegionPreview(int x0, int x1, int y0, int y1,
                                int chStart, int chEnd);
     /// Record who is currently describing the amber region overlay, and clear it
@@ -743,6 +767,7 @@ private:
     QComboBox     *m_specInspFitRange  { nullptr };
     QPushButton   *m_specInspFit       { nullptr };
     QPushButton   *m_specInspClearFit  { nullptr };   ///< remove the fitted-curve overlay
+    QPushButton   *m_specInspFitLines  { nullptr };   ///< switches Tools ▸ Spectral Line Fit on/off
     QPushButton   *m_specInspLoadLines { nullptr };
     QPushButton   *m_specInspClearLines{ nullptr };
     QPushButton   *m_specInspPin       { nullptr };
@@ -763,6 +788,9 @@ private:
     bool m_cubeStatsRequested{ false };   ///< guard: fetch only once per window
     bool m_cubeStatsFailed{ false };      ///< the backend answered without statistics
     std::optional<BackendCubeStatsResult> m_fullCubeStats;   ///< the backend's whole-cube scan
+    /// Set while the backend's news is shown: an editor already on the backend's
+    /// histogram only has its plot replaced, so what the user is typing survives.
+    bool m_backendNewsShown{ false };
     /// What the loaded grid measured itself; empty until a grid is shown.
     std::optional<visivo::CubeGridStats> m_cubeGridStats;
     void fetchCubeStatsAsync();
@@ -992,7 +1020,7 @@ private:
     // §5.2: the DISPLAY dock section follows the active pane. Page 0 = the 3D controls
     // (unchanged, holds m_uiAssembler/ui singletons); page 1 = the 2D/Moment pane page
     // (colormap + CARTA range presets + scale/symmetric) driving the active Pane2DView.
-    QPointer<QPushButton> m_displayHeaderBtn;
+    QPointer<visivo::dock::CollapsibleSection> m_displaySection;   ///< DISPLAY: its title follows the pane
 
     // LAYERS rows kept so updateDisplaySectionForActivePane() can show only the
     // ones that act on the pane in front of the user.
@@ -1174,6 +1202,42 @@ private:
     void addLassoShareControls(QWidget *body, QVBoxLayout *outer);
     void refreshShowInHeadset();
 
+    // ── Spectral line fit (issue #492) ───────────────────────────────────────
+    // Several Gaussian or Lorentzian lines and a baseline fitted to the
+    // spectrum in the active pane. Switched on from Tools (or the SPECTRUM
+    // panel's Fit Lines button); the parameters live in Inspector ▸ Parameters
+    // (LineFitSettings), the drawing and the call in the pane's ProfileWidget.
+    // A fit is a product with its replay record (vtkWindowCube_LineFit.cpp).
+    QPointer<QAction> m_actLineFit;
+    QPointer<LineFitSettings> m_lineFitSettings;
+    QPointer<ProfileWidget> m_lineFitTarget;     ///< the pane the settings drive now
+    QVector<QMetaObject::Connection> m_lineFitConnections;
+    /// Where the spectrum in a pane came from, as far as it can be replayed.
+    struct LineFitSource
+    {
+        QString productId;                ///< the spectrum product shown in the pane
+        QString label;
+        QString region;                   ///< "Circle 1 (circle)" or "pixel (10, 8)"; empty for a derived one
+        QList<ReplayStep> extraction;     ///< the calls that give the spectrum again; empty when none can
+        QVariantMap origin;               ///< ProductOrigin: the geometry, for the Session Data row
+        QString caveat;                   ///< why the record alone does not replay it
+    };
+    /// The source of each pane's fit as it was when the fit was DISPATCHED. The
+    /// pane can be given another view while the call runs (its profile is parked
+    /// with the spectrum it held), so the record and the table must not ask the
+    /// slot again.
+    QHash<QObject *, LineFitSource> m_lineFitSources;
+    LineFitSource lineFitSourceOfFit(ProfileWidget *target) const;
+    void setupLineFitTool();
+    void refreshLineFitTarget();                 ///< follow the active spectrum pane
+    void runLineFit();
+    void onLineFitFinished(ProfileWidget *target, bool ok);
+    void recordLineFit(ProfileWidget *target);
+    void saveLineFitTable();
+    LineFitSource lineFitSource(ProfileWidget *target) const;
+    visivo::linefit::FitProvenance lineFitProvenance(ProfileWidget *target,
+                                                     const LineFitSource &source) const;
+
     // ── Moment-map texture tools (issue #29) ─────────────────────────────────
     // The image viewer's angular power spectrum and skeleton / void detector,
     // on the moment map on screen. The backend tools read a dataset, so the
@@ -1210,12 +1274,25 @@ private:
     /// Write the moment out (or reuse the dataset already written), then run
     /// @p analysis with its dataset id on a pool thread. @p done gets its result
     /// on the GUI thread.
+    /// @p stopped, when given, is called instead of @p done when the run was
+    /// cancelled or its moment removed meanwhile, so a tool that holds its own
+    /// "busy" until the answer can let go of it.
     template <typename Result>
     void withMomentDataset(const QString &title, const QString &momentProductId,
                            std::function<Result(BackendClient &, const QString &)> analysis,
                            std::function<void(const Result &, const MomentDataset &,
-                                              const QString &error)> done);
+                                              const QString &error)> done,
+                           std::function<void()> stopped = {});
     void showMomentPowerSpectrum(const QString &productId);
+
+    // ── Gaussian components of a region (issue #493) ─────────────────────────
+    // The image viewer's component fit (ImageFitController, one logic path and
+    // one Inspector block for both), on the 2-D slice or the moment map of the
+    // pane the user is working in. A slice is fitted on the cube's own dataset,
+    // a moment on the file it was written to (withMomentDataset).
+    QPointer<QAction> m_actImageFit;
+    QPointer<ImageFitController> m_imageFit;
+    void setupImageFit();
 
     /// Rebuild the Tools menu from cubeTools(), one submenu per group.
     void regroupToolsMenu();
@@ -1906,6 +1983,8 @@ protected:
     QPointer<QAction> actionBoxRegion;
     QPointer<QAction> actionCircleRegion;
     QPointer<QAction> actionPolygonRegion;
+    QPointer<QAction> actionPolylineRegion;   ///< Tools > Polyline Region (issue #494)
+    QPointer<QAction> m_actPathProfile;       ///< Tools > Profile Along Path (issue #494)
     QPointer<QAction> actionAnnulusRegion;
     QPointer<QAction> actionExtractPvDiagram;
     QPointer<QAction> actionEstimateNoise;
@@ -2117,7 +2196,6 @@ protected:
     QPointer<QAction> m_actSourceFind;
     /// LTE analysis of CO isotopologues (issue #416, vtkWindowCube_Lte.cpp).
     QPointer<QAction> m_actLteCo;
-    void openLteCoDialog();
     int m_lteRuns{ 0 };
     QPointer<QAction> m_actKinematicLasso;
     int m_lassoLastSeed[3]{ -1, -1, -1 };         ///< primary picked full-res seed (z,y,x)
@@ -2240,6 +2318,60 @@ protected:
     void releaseToolSettings(const QString &toolName);
     bool toolSettingsClaimed(const QString &toolName) const;
     void refreshToolSettingsPanel(bool reveal);
+    // ── Analysis tools whose parameters live in the Inspector (issue #685;
+    //    vtkWindowCube_ToolParams.cpp): Moments, Channel Maps, Estimate Noise and
+    //    Isosurface Levels. Each is switched on in Tools; its block is mounted in
+    //    the Parameters tab until the tool is switched off.
+    /// Mount a tool's block in the Parameters tab (a small tool window when this
+    /// window has no Inspector) and take it out again.
+    void mountToolBlock(const QString &toolName, QWidget *block);
+    void unmountToolBlock(const QString &toolName, QWidget *block);
+    void setupMomentTool();
+    void setupNoiseTool();
+    void setupChannelMapsTool();
+    void setupIsoLevelsTool();
+    // The spectral tools whose parameters are Inspector blocks (#685, batch 2),
+    // vtkWindowCube_SpectralTools.cpp: each is a checkable Tools entry, its block
+    // is made when it is first switched on and kept (so the settings stay) until
+    // the window closes; the run lives here, not in the block, so it survives
+    // the tool being switched off.
+    void setupLinewidthTool();
+    void setupBaselineTool();
+    void setupStackTool();
+    void setupLteTool();
+    void setLinewidthToolOn(bool on);
+    void setBaselineToolOn(bool on);
+    void setStackToolOn(bool on);
+    void setLteToolOn(bool on);
+    void runLinewidth();
+    void runBaseline();
+    void runStack();
+    void refreshStackList();
+    void showLteResult(const LteRun &run);
+    /// The line-width map as a product pane (a float map, as a moment is).
+    void addLinewidthProduct(const QByteArray &data, int width, int height,
+                             const QString &label, const QString &unit,
+                             const QVariantMap &recipe);
+    /// The cube is loading: a spectral tool cannot start; the block says so.
+    QString spectralToolBlocker() const;
+    void setChannelMapsToolOn(bool on);
+    void generateChannelMaps();
+    void setIsoLevelsToolOn(bool on);
+    /// Bring the Isosurface Levels block to the front, switching the tool on.
+    void showIsoLevelsTool();
+    /// The moment order the next switch-on of Moments starts from.
+    int m_momentOrderRequest{ 0 };
+    QPointer<ChannelMapsSettings> m_channelMapsBlock;
+    QPointer<LinewidthBlock> m_linewidthBlock;
+    QPointer<BaselineBlock> m_baselineBlock;
+    QPointer<StackBlock> m_stackBlock;
+    QPointer<LteParamBlock> m_lteBlock;
+    QPointer<LteResultView> m_lteResultView;
+    bool m_linewidthRunning{ false };
+    bool m_baselineRunning{ false };
+    bool m_stackRunning{ false };
+    QPointer<IsoLevelsPanel> m_isoLevelsPanel;
+    QPointer<QAction> m_actIsoLevels;
     /// Mount the controls wherever they are hosted; \a reveal also switches to the
     /// Parameters tab, and is false for results arriving in the background.
     void showLassoPanel(bool reveal = true);
@@ -2603,7 +2735,14 @@ protected:
     /// list. True when it was consumed (the camera and the tools never see it).
     bool handleRegionEditEvent(vtkRenderWindow *win, unsigned long eventId);
     bool regionEditingAllowed(vtkRenderWindow *win) const;
-    void showRegionContextMenu(int id);
+    void showRegionContextMenu(int id, const visivo::regions::Vec2 &at = { 0.0, 0.0 },
+                               double reach = 0.0);
+    /// Tools > Profile Along Path (issue #494): the tool shared with the image
+    /// viewer, taken in the channel on screen.
+    void setupPathProfile();
+    void refreshPathProfile();
+    void measurePathProfile(const visivo::regions::Region &path);
+    QPointer<PathProfileTool> m_pathProfile;
     void openRegionProperties(int id = -1);
     /// The Region Properties dialog, made when first asked for.
     RegionPropertiesDialog *ensureRegionPropertiesDialog();
@@ -3155,7 +3294,7 @@ protected:
     /// threshold, as before. With levels the threshold no longer moves the
     /// surfaces (it still drives the volume).
     QVector<visivo::isolevels::Level> m_isoLevels;
-    /// The opacity ramp the Levels dialog last chose, kept for its next opening.
+    /// The opacity ramp the Isosurface Levels block last chose, kept for the next switch-on.
     visivo::isolevels::Ramp m_isoRamp{ visivo::isolevels::Ramp::Increasing };
     visivo::isolevels::OpacityRange m_isoOpacityRange;
     /// The surfaces of the levels beyond the first, drawn with
@@ -3171,7 +3310,8 @@ protected:
     bool isoLevelsActive() const { return !m_isoLevels.isEmpty(); }
     /// Every surface the 3-D view draws: the first, then the extras.
     QVector<vtkActor *> isoSurfaceActors() const;
-    void openIsoLevelsDialog();
+    /// The editor of the levels, filled from what the window has now.
+    IsoLevelsPanel *buildIsoLevelsPanel();
     void setIsoLevels(const QVector<visivo::isolevels::Level> &levels);
     void clearIsoLevels();
     /// The colour map's colour at a data value (the default of a level).
@@ -3635,6 +3775,8 @@ protected:
     vtkImageData *contourDataOf(const ContourLayer *layer) const;
     /// A change in the panel: apply it to the edited set and say why nothing is drawn.
     void onContourPanelChanged();
+    /// Hand @p s to the copies of an added map's set when @p layer is that set.
+    void applyAddedMapSettings(const ContourLayer *layer, const visivo::contours::Settings &s);
     /// Put the noise (1.4826 x MAD of the pixels) of the edited set in the sigma field.
     void estimateContourNoise();
     /// Save the contours of the edited set as a ds9 file or a table of vertices.
@@ -3679,6 +3821,58 @@ protected:
     void refreshContourBoundsFromData();
     bool m_contourBoundsInitialised{ false };
     bool m_contourBoundsTyped{ false };   ///< the levels' bounds were typed (not the data's)
+
+    // 2-D maps from other files in Session Data (issue #584,
+    // vtkWindowCube_ExternalMap.cpp). The backend reprojects each onto the
+    // cube's sky grid, so it is a product like a moment map (regions and PV
+    // paths drawn on it are the cube's), and its contours are a source of the
+    // Contours tool (Target::Kind::AddedMap): drawn on the pane that shows the
+    // map, on the other maps' panes and on the slice.
+    struct ExternalMap
+    {
+        visivo::externalmap::Record record;
+        vtkSmartPointer<vtkImageData> image;     ///< the cube's width x height, NaN off the file's sky
+        QString unit;                            ///< BUNIT, for the first levels
+        int colourIndex{ 0 };                    ///< which of a few colours its lines start in
+        /// The set: its levels and colours (the views draw copies of it) and the
+        /// lines to export, built on image. Null until the contours are first
+        /// started, and again after Delete.
+        std::shared_ptr<ContourLayer> layer;
+        QString styleNote;                       ///< why the levels are not sigma ones, when so
+        bool contoursOn{ false };
+        /// One layer per view the contours are drawn in (-1 the slice, 0..3 the
+        /// panes) with the map-to-world transform it was last given.
+        struct Placed
+        {
+            std::shared_ptr<ContourLayer> layer;
+            visivo::externalmap::Affine affine;
+        };
+        std::map<int, Placed> placed;
+    };
+    QHash<QString, ExternalMap> m_externalMaps;
+    QAction *m_actAddExternalMap{ nullptr };
+    /// The Data menu of the window with Add 2-D Map to Session.
+    void setupExternalMapActions();
+    /// Pick FITS images on the backend and add each (Data > Add 2-D Map to Session...).
+    void addExternalMapsFromPicker();
+    /// Reproject one file onto the cube's grid on the backend and add it.
+    void addExternalMap(const QString &path);
+    void registerExternalMap(const visivo::externalmap::Record &record, vtkImageData *image,
+                             const QString &unit, const QString &note, double coverage);
+    /// The added map of product @p productId, or null.
+    ExternalMap *externalMap(const QString &productId);
+    /// The map's set of contours (Contours tool): start it with the usual
+    /// levels, show or hide it, or delete it. Each draws what it changed.
+    void startExternalMapContours(const QString &productId);
+    void setExternalMapContoursShown(const QString &productId, bool on);
+    void deleteExternalMapContours(const QString &productId);
+    /// Remove the map's set with every placed copy of it (own pane, other panes,
+    /// slice) and draw those views again; the map stays.
+    void dropAddedMapContourSet(const QString &productId);
+    /// Put the layers where the panes are now: after a pane changes what it shows.
+    void refreshExternalContours(bool renderNow = false);
+    /// Forget a map that left the session (its contours go with it).
+    void dropExternalMap(const QString &productId);
 
     // Moment
     vtkNew<vtkTrivialProducer> momentDisplaySource;
@@ -3747,8 +3941,8 @@ protected:
     unsigned long lastMomentOverlayCameraMTime{ 0 };   ///< re-run overlay on 2D zoom/pan
     bool showWcsAxes{ true };
 
-    vtkNew<vtkScalarBarActor> m_sliceColorbar;    ///< 2D slice colorbar (right gutter)
-    vtkNew<vtkScalarBarActor> m_momentColorbar;   ///< moment-map colorbar (right gutter)
+    LutColourBar *m_sliceBar{ nullptr };    ///< 2D slice colour bar (right gutter, #682)
+    LutColourBar *m_momentBar{ nullptr };   ///< moment-map colour bar (right gutter)
     std::array<int, 2> m_slice2dFitSize{ -1, -1 };
     std::array<int, 2> m_moment2dFitSize{ -1, -1 };
     double m_slice2dFitRight{ -1. };    ///< gutter.right the slice was last fit for (§3.0b)
@@ -3781,7 +3975,8 @@ protected:
     QString m_brightnessChoice;       ///< the unit shown, as offered; empty: the file's own
     double m_brightnessScale{ 1.0 };  ///< file value × this = value shown
     QPointer<QComboBox> m_brightnessCombo;
-    void addBrightnessInspectorRows(InspectorPanel *panel);
+    QPointer<visivo::dock::CollapsibleSection> m_brightnessSection;   ///< left dock UNITS
+    void addBrightnessDisplaySection(QVBoxLayout *rootLay);
     void requestBrightnessOffers();
     void rebuildBrightnessControls();
     void setBrightnessDisplayUnit(const QString &unit);
@@ -3825,7 +4020,11 @@ protected:
     /// slice axis and the units now say.
     void syncSliceAxisUi();
     void refreshSimulationRows();
-    void addSimulationInspectorRows(class InspectorPanel *panel);
+    /// The display controls of a simulation volume, as sections of the LEFT dock
+    /// (issue #684): SLICE (axis, position), UNITS (physical, time), then FIELDS
+    /// and AMR MESH below. They change how the data looks, so they sit with the
+    /// other display adjustments, not in the Inspector.
+    void addSimulationDisplaySections(QVBoxLayout *rootLay);
     /// Ask the backend again for everything shown in the units now in force
     /// (preview, slices): the values the data routes return change with them.
     void reloadForDisplayUnits();
@@ -3846,8 +4045,8 @@ protected:
     bool m_amrBlocksOn{ false };
     QTimer m_amrBlocksTimer;
     int m_amrBlocksSeq{ 0 };
-    QPointer<QWidget> m_amrHost;       ///< the Inspector's AMR rows, shown for an AMR cube
-    QPointer<QLabel> m_amrCaption;
+    QPointer<QWidget> m_amrHost;       ///< the AMR MESH rows, shown for an AMR cube
+    QPointer<QWidget> m_amrSection;    ///< the whole AMR MESH section of the left dock
     QPointer<QLabel> m_amrStatus;
     QPointer<QCheckBox> m_amrBlocksCheck;
     QPointer<QAction> m_actRefineAmr;
@@ -3856,7 +4055,7 @@ protected:
     /// Read the header once the window is up and, for an AMR cube, switch the
     /// AMR tools on.
     void detectAmrCube();
-    void addAmrInspectorRows(class InspectorPanel *panel);
+    void addAmrDisplaySection(QVBoxLayout *rootLay);
     /// Show the AMR rows of the Inspector with what the header said.
     void showAmrTools();
     void setAmrBlocksShown(bool shown);
@@ -3902,6 +4101,7 @@ protected:
     int m_seriesLastDelta{ 1 };
     SeriesOpened m_seriesStep;             ///< what the step opened (seriesStep())
     QPointer<QFrame> m_seriesCard;
+    QPointer<visivo::dock::CollapsibleSection> m_seriesSection;   ///< the left dock's TIME SERIES
     QPointer<QLabel> m_seriesSummary;
     QPointer<QSlider> m_seriesSlider;
     QPointer<QPushButton> m_seriesPrevious;
@@ -3924,7 +4124,8 @@ protected:
     bool m_seriesCameraPending{ false };   ///< the slice camera waits for the plane
     bool m_seriesVolumePending{ false };   ///< the volume's look waits for the preview
     qint64 m_seriesCarryDeadlineMs{ 0 };   ///< a carry still pending then is given up
-    void addSeriesInspectorRows(class InspectorPanel *panel);
+    /// The TIME SERIES section of the left dock (a simulation volume): next to UNITS.
+    void addSeriesDisplaySection(QVBoxLayout *rootLay);
     void startSeriesTimeline();
     void updateSeriesTimelineUi();
     void stepSeries(int delta);
@@ -3968,15 +4169,27 @@ protected:
     /// at once; each field's own tick box in the Inspector works under it.
     bool m_colourBarsShown{ true };
     QPointer<QAction> m_actColourBars;
-    QPointer<QWidget> m_fieldsHost;          ///< the Inspector's list, rebuilt as fields change
-    QPointer<QLabel> m_fieldsCaption;        ///< its caption: shown with the list
+    QPointer<QWidget> m_fieldsHost;          ///< the list in the left dock, rebuilt as fields change
+    QPointer<QWidget> m_fieldsSection;       ///< its section: shown with the list
     QPointer<QComboBox> m_fieldLayoutCombo;
     QPointer<QLineEdit> m_fieldSeamEdit;
-    /// The Fields rows of the Inspector (a simulation volume). The section is
+    /// The FIELDS section of the left dock (a simulation volume). The section is
     /// there from the start and shown once the siblings are known: they arrive
-    /// (setSiblingFields) after the constructor has built the Inspector.
-    void addFieldInspectorRows(class InspectorPanel *panel);
+    /// (setSiblingFields) after the constructor has built the dock.
+    void addFieldDisplaySection(QVBoxLayout *rootLay);
     void rebuildFieldsPanel();
+    /// The field whose settings the FIELDS section shows under its overview
+    /// (FieldSelection.h): the one asked for (@c m_wantedField, from a click in
+    /// the overview or on its Session Data row), else the one detailed before.
+    QString m_detailField;
+    QString m_wantedField;
+    /// Show @p name's settings, and select its Session Data row.
+    void selectField(const QString &name);
+    /// The Session Data row of the field at @p path, made once: a sibling of the
+    /// run and an added field are the same row (the FIELD chip).
+    QString ensureFieldRow(const QString &name, const QString &path, int index);
+    /// The added field whose Session Data row is @p productId, or empty.
+    QString addedFieldOfRow(const QString &productId) const;
     /// The siblings of this window's field not yet added, as (name, path).
     QList<QPair<QString, QString>> fieldsToAdd() const;
     /// A field names a limit: why none can be added now, or empty.
@@ -4090,7 +4303,7 @@ protected:
     /// Populate the right Inspector shell (Properties/Analysis tabs) and wire the
     /// pane-layout + Linked controls. Tools trigger the existing dialog QActions.
     void setupInspector();
-    /// Build the FLAT left-dock controls (DISPLAY—3D / LAYERS / INTERACTION▶ /
+    /// Build the FLAT left-dock controls (DISPLAY—3D / LAYERS / simulation sections /
     /// SLICE ANIMATION▶) by re-hosting the already-wired controls into flat rows
     /// — no bordered cards. sidebarCardStyle() is left intact for other viewers.
     QWidget *buildFlatLeftDockControls();
@@ -4110,6 +4323,10 @@ protected:
     // pixels switch transport.
     QStackedWidget       *m_renderStack{ nullptr };
     QPointer<QVTKOpenGLNativeWidget> m_vtkMoment;   ///< dedicated host for momentWin (§3.0)
+    /// The 3-D view and the strip of its colour bars side by side (#682): what
+    /// the pane grid mounts for the 3-D view; the bars never cover the data.
+    QWidget              *m_renderHost{ nullptr };
+    ColourBarColumn      *m_barColumn3d{ nullptr };
     QWidget              *m_remoteRenderContainer{ nullptr };
     RemoteRenderWidget   *m_remoteRenderWidget{ nullptr };
     QLabel               *m_remoteRenderBannerLabel{ nullptr };

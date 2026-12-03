@@ -22,8 +22,9 @@ cosmologies disagree.
 1. Choose *File ▸ Open…* and select `volumesnap63.bin`. The volume opens in
    the cube viewer on `CDM-Density`, on a Log colour scale.
 
-2. Choose *Tools ▸ Maps ▸ Compute Moment…*. In *Moment Map Settings*, keep
-   *Moment 0: Integrated intensity (M0)* and the whole channel range (the 512
+2. Choose *Tools ▸ Maps ▸ Compute Moment*. In its parameters (*Inspector ▸
+   Parameters*), keep
+   *M0: Integrated intensity* and the whole channel range (the 512
    planes along Z), untick *Enable threshold mask* so the underdense cells
    count too, and press *Compute*. For a VBT volume the 0th moment is the sum
    along Z, so the map that replaces the slice is the column density of the
@@ -78,7 +79,8 @@ cosmologies disagree.
 ### Convert redshifts to distances
 
 6. In the main window (the Data Hub, not the cube window) choose *Tools ▸
-   Cosmology Calculator…*. With *Model* on
+   Cosmology Calculator…* (in the 3-D catalogue window: *Tools ▸ Cosmology ▸
+   Cosmology Calculator…*). With *Model* on
    Planck18, type `0.1, 0.5, 1, 2, 3` in the redshift box and press
    *Compute*. *Copy* puts the table on the clipboard.
 

@@ -94,6 +94,11 @@ struct Request
     QString centre{ QStringLiteral("catalogue") };       ///< catalogue | potential_minimum | stellar_centre
     double centreSearchKpc{ kNaN };                      ///< NaN: each object's R_200c
     QString bhRule{ QStringLiteral("most_massive") };    ///< most_massive | closest | lowest_potential | sum
+    /// A named definition of the simulation group's scripts (#707): "" (the settings above),
+    /// nearest_bh or central_aperture. The backend then fills in membership, black-hole rule,
+    /// the search radius and the aperture itself, so none of them is sent.
+    QString definition;
+    double minGroupMassMsun{ 0.0 };                      ///< central_aperture: groups above this mass
     bool centralsOnly{ false };
     qint64 mostMassive{ 0 };                             ///< 0: every object
     double minStellarMassMsun{ 0.0 };
@@ -148,6 +153,23 @@ inline Request defaultRequest(const Facts &facts)
 inline QString refusal(const Request &r, const Facts &facts, bool haveStars, bool haveGas,
                        bool haveBlackHoles)
 {
+    if (!r.definition.isEmpty()) {
+        // The group's scripts: the catalogue's own SMST[4] and the snapshot's black holes, and
+        // for the analysis script the stars of the centrals' own ID lists.
+        if (!facts.subhalo)
+            return QStringLiteral("The group's definitions are for a subhalo catalogue.");
+        if (facts.legacyFof)
+            return QStringLiteral("The group's definitions read SubFind's subhalo catalogue "
+                                  "(sub_NNN), not a legacy FoF group_tab.");
+        if (!haveBlackHoles)
+            return QStringLiteral("The snapshot's black holes are needed for this definition.");
+        if (r.definition == QLatin1String("central_aperture") && !haveStars)
+            return QStringLiteral("The snapshot's stars are needed for this definition.");
+        if (!(r.minGroupMassMsun >= 0.0) || !(r.minStellarMassMsun >= 0.0) || r.minStarParticles < 0
+            || r.mostMassive < 0)
+            return QStringLiteral("The minimums cannot be negative.");
+        return {};
+    }
     const bool aperture = r.membership == QLatin1String("aperture");
     if (r.membership != QLatin1String("catalogue") && !haveStars && !haveGas && !haveBlackHoles)
         return QStringLiteral("The snapshot's stars, gas or black holes are needed for this "
@@ -189,24 +211,31 @@ inline QString refusal(const Request &r, const Facts &facts, bool haveStars, boo
 inline QJsonObject body(const Request &r)
 {
     QJsonObject b{ { QStringLiteral("catalogue_dataset_id"), r.catalogueDatasetId },
-                   { QStringLiteral("membership"), r.membership },
-                   { QStringLiteral("centre"), r.centre },
-                   { QStringLiteral("bh_rule"), r.bhRule },
-                   { QStringLiteral("centrals_only"), r.centralsOnly },
                    { QStringLiteral("min_stellar_mass_msun"), r.minStellarMassMsun },
                    { QStringLiteral("min_star_particles"), r.minStarParticles } };
+    if (!r.definition.isEmpty()) {
+        // A field the request states wins over the definition's own: state none of them.
+        b.insert(QStringLiteral("definition"), r.definition);
+        if (r.minGroupMassMsun > 0.0)
+            b.insert(QStringLiteral("min_group_mass_msun"), r.minGroupMassMsun);
+    } else {
+        b.insert(QStringLiteral("membership"), r.membership);
+        b.insert(QStringLiteral("centre"), r.centre);
+        b.insert(QStringLiteral("bh_rule"), r.bhRule);
+        b.insert(QStringLiteral("centrals_only"), r.centralsOnly);
+    }
     if (!r.starDatasetId.isEmpty())
         b.insert(QStringLiteral("star_dataset_id"), r.starDatasetId);
     if (!r.gasDatasetId.isEmpty())
         b.insert(QStringLiteral("gas_dataset_id"), r.gasDatasetId);
     if (!r.bhDatasetId.isEmpty())
         b.insert(QStringLiteral("bh_dataset_id"), r.bhDatasetId);
-    if (r.membership == QLatin1String("aperture")) {
+    if (r.definition.isEmpty() && r.membership == QLatin1String("aperture")) {
         b.insert(QStringLiteral("aperture"), r.aperture);
         b.insert(QStringLiteral("aperture_unit"), r.apertureUnit);
         b.insert(QStringLiteral("half_mass_search_kpc"), r.halfMassSearchKpc);
     }
-    if (std::isfinite(r.centreSearchKpc) && r.centreSearchKpc > 0.0
+    if (r.definition.isEmpty() && std::isfinite(r.centreSearchKpc) && r.centreSearchKpc > 0.0
         && r.centre != QLatin1String("catalogue"))
         b.insert(QStringLiteral("centre_search_kpc"), r.centreSearchKpc);
     if (r.mostMassive > 0)
@@ -231,7 +260,8 @@ inline const QStringList &preferredColumns()
         QStringLiteral("bh_mass_msun"),        QStringLiteral("gas_mass_msun"),
         QStringLiteral("sfr_msun_yr"),         QStringLiteral("catalogue_mass_msun"),
         QStringLiteral("bh_total_mass_msun"),  QStringLiteral("bh_id"),
-        QStringLiteral("bh_distance_kpc"),     QStringLiteral("n_star"),
+        QStringLiteral("bh_distance_kpc"),     QStringLiteral("bh_distance_table"),
+        QStringLiteral("star_mass_from_ids"),  QStringLiteral("n_star"),
         QStringLiteral("n_gas"),               QStringLiteral("n_bh"),
         QStringLiteral("half_mass_radius_kpc"), QStringLiteral("aperture_kpc"),
         QStringLiteral("centre_shift_kpc"),    QStringLiteral("x"),
@@ -254,6 +284,8 @@ inline QString columnTitle(const QString &name)
         { QStringLiteral("catalogue_mass_msun"), QStringLiteral("M_catalogue") },
         { QStringLiteral("bh_id"), QStringLiteral("BH id") },
         { QStringLiteral("bh_distance_kpc"), QStringLiteral("BH distance") },
+        { QStringLiteral("bh_distance_table"), QStringLiteral("BH distance (table units)") },
+        { QStringLiteral("star_mass_from_ids"), QStringLiteral("M★ from ID list") },
         { QStringLiteral("n_star"), QStringLiteral("N_star") },
         { QStringLiteral("n_gas"), QStringLiteral("N_gas") },
         { QStringLiteral("n_bh"), QStringLiteral("N_BH") },
@@ -278,6 +310,9 @@ struct Result
     qint64 rows{ 0 };
     QStringList columns;                      ///< in display order
     QHash<QString, QVector<double>> table;    ///< NaN where the backend sent null
+    /// The "bh_id" column as integers, 0 where there is none: a 64-bit ID must not pass
+    /// through a double (the table above holds it as one, for showing).
+    QVector<qint64> bhIds;
     QHash<QString, QString> units, descriptions;
     QJsonObject catalogue, definitions, cosmology, provenance, timing;
     QStringList warnings;
@@ -329,6 +364,8 @@ inline Result parse(const QJsonObject &object)
     out.columns << names;
     for (const QString &name : std::as_const(out.columns))
         out.table.insert(name, visivo::profiles::detail::numbers(table.value(name)));
+    for (const QJsonValue &v : table.value(QStringLiteral("bh_id")).toArray())
+        out.bhIds.append(v.isDouble() ? v.toInteger(0) : 0);
     const QJsonObject units = object.value(QStringLiteral("units")).toObject();
     const QJsonObject descriptions = object.value(QStringLiteral("descriptions")).toObject();
     for (const QString &name : std::as_const(out.columns)) {

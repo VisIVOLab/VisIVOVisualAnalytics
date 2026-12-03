@@ -179,6 +179,59 @@ The errors are inflated by the measured residual autocorrelation factor
 2.25 or more, warning that the cause may be a poor model rather than
 correlated channels.
 
+#### Several components
+
+With `components` (1 to 8) the same route fits Gaussian and Lorentzian lines
+together, with a baseline of `none`, `constant` or `linear` (default); then
+`with_baseline` is ignored. Each component:
+
+```json
+{ "type": "gaussian",
+  "center": 1000.5, "fwhm": 12.0, "amplitude": 4.0,
+  "fix_center": false, "fix_fwhm": true, "fix_amplitude": false,
+  "range": [990.0, 1010.0] }
+```
+
+Every field but `type` (`gaussian`, the default, or `lorentzian`) is optional.
+`center`, `fwhm` and `amplitude` (the peak height above the baseline) are
+starting values, or the value itself when the matching `fix_*` is set (a fixed
+parameter without a value is 422). `range` is the span the user dragged across
+the line on the profile: the start comes from the strongest channel in it and
+its half-maximum width. What is left out is found: the components with a
+`range` or a `center` first, then one at a time from the residual of those
+fitted so far, each start refitted jointly with the rest (the same centre and
+width starts as the single fit). Automatic components take the sign of the
+strongest feature; a line of the other sign needs an `amplitude`. For two or
+more automatic components the fit is also started again from the most
+prominent peaks of the whole residual, and the lower chi-square is kept, since
+blended lines are often swallowed by one broad component in the one-at-a-time
+search. `noise` is the per-channel sigma for chi-square; omitted, it is
+estimated from the scatter of adjacent-channel differences, which a line does
+not inflate.
+
+Every profile is parametrised by peak, centre and FWHM, so the integrated flux
+is `k·peak·FWHM` with `k = √(π/(4 ln 2))` for a Gaussian and `π/2` for a
+Lorentzian, and its error propagates the peak and width covariance.
+Parameters are fitted in coordinates scaled to the window, so a frequency
+axis in Hz and a flux in mJy fit as well as channels; widths are bounded
+below by 0.2 channel and centres to the window. At least one sample more than
+the free parameters is needed (422 otherwise).
+
+Response: `components`, one per line, each with `type`, `center`, `fwhm`,
+`peak` and `integrated_flux` and their `_err` (`null` when the covariance is
+singular, `0` for a fixed value), `sigma` for a Gaussian and `fixed` (the
+three flags); `baseline` (`kind`, `offset` and `slope` at `x_ref`, with
+errors); `chi2`, `dof`, `reduced_chi2`, `noise` and `noise_source`, `rms`,
+`n_points`, `n_free`, `window`, `spectral_correlation_factor` (the errors are
+inflated as in the single fit) and `fit_warning` (a width under half a
+channel, a centre at the window edge, components closer than a quarter of the
+narrowest FWHM, reduced chi-square above 3). `curve` has `x` (a grid finer
+than the channels), `total`, `baseline` and `components` (each line alone,
+without the baseline); `residual` has `x` and `values` at the fitted channels.
+
+The copilot's `fit_line` tool takes the same `components`, `baseline`, `x_min`
+and `x_max` and runs this worker; the curves are left out of its answer.
+
 ## Source finding (synchronous)
 
 ### `POST /v1/sourcefind/{dataset_id}`

@@ -104,12 +104,12 @@ bool vtkWindowCatalogue3D::paneStacked() const
 
 void vtkWindowCatalogue3D::ensurePaneGrid()
 {
-    if (this->m_paneGrid || this->m_paneHost || !this->m_renderStack)
+    if (this->m_paneGrid || this->m_paneHost || !this->m_renderHost)
         return;
     // Opening on one pane is not a comparison to remember: the saved one stays until the
     // layout really changes.
     const QScopedValueRollback<bool> quiet(this->m_restoringPanes, true);
-    QWidget *container = this->m_renderStack->parentWidget();
+    QWidget *container = this->m_renderHost->parentWidget();
     QLayout *layout = container ? container->layout() : nullptr;
     if (!layout)
         return;
@@ -179,7 +179,7 @@ void vtkWindowCatalogue3D::ensurePaneGrid()
     auto *splitter = new QSplitter(Qt::Horizontal, this->m_paneRoot);
     splitter->setChildrenCollapsible(false);
     column->addWidget(splitter, 1);
-    layout->replaceWidget(this->m_renderStack, this->m_paneRoot);
+    layout->replaceWidget(this->m_renderHost, this->m_paneRoot);
 
     this->m_paneGrid = new PaneGrid(splitter, this, this);
     this->m_paneGrid->setTitleProvider([this](int slot) {
@@ -253,7 +253,7 @@ void vtkWindowCatalogue3D::mountPane(int slot)
     if (!this->m_paneGrid || slot < 0 || slot >= kSlots)
         return;
     vtkWindowCatalogue3D *w = this->m_paneWindows[slot];
-    QWidget *view = w ? w->m_renderStack.data() : nullptr;
+    QWidget *view = w ? w->m_renderHost.data() : nullptr;
     QHBoxLayout *host = this->m_paneGrid->slot(slot).viewHostLayout;
     if (!host)
         return;
@@ -268,7 +268,7 @@ void vtkWindowCatalogue3D::mountPane(int slot)
         bool returned = false;
         for (int i = 0; i < kSlots && !returned; ++i) {
             vtkWindowCatalogue3D *other = this->m_paneWindows[i];
-            if (other && other->m_renderStack == old) {
+            if (other && other->m_renderHost == old) {
                 other->returnPaneView();
                 returned = true;
             }
@@ -287,14 +287,14 @@ void vtkWindowCatalogue3D::returnPaneView()
 {
     // Back to the page of this window it was taken from, hidden: the window's own
     // view is not shown in its central area while a grid holds the panes.
-    if (!this->m_renderStack || !this->m_viewHome)
+    if (!this->m_renderHost || !this->m_viewHome)
         return;
-    takeOut(this->m_renderStack);
+    takeOut(this->m_renderHost);
     if (QLayout *l = this->m_viewHome->layout())
-        l->addWidget(this->m_renderStack);
+        l->addWidget(this->m_renderHost);
     else
-        this->m_renderStack->setParent(this->m_viewHome);
-    this->m_renderStack->hide();
+        this->m_renderHost->setParent(this->m_viewHome);
+    this->m_renderHost->hide();
 }
 
 bool vtkWindowCatalogue3D::addPaneWindow(vtkWindowCatalogue3D *peer, int slot)
@@ -1039,10 +1039,8 @@ void vtkWindowCatalogue3D::refreshComparePresetAction()
         this->m_paneCompareButton->setEnabled(ok);
         this->m_paneCompareButton->setToolTip(tip);
     }
-    if (this->m_compareQuantitiesAction) {
-        this->m_compareQuantitiesAction->setEnabled(ok);
+    if (this->m_compareQuantitiesAction)
         this->m_compareQuantitiesAction->setToolTip(tip);
-    }
     const visivo::particlepanes::ComparePreset maps = this->quantityPreset(PresetKind::ObjectMaps);
     const bool mapsOk = table && maps.available();
     const QString mapsTip = !table ? u"Needs a simulation table opened on the backend."_s
@@ -1056,10 +1054,10 @@ void vtkWindowCatalogue3D::refreshComparePresetAction()
         this->m_paneObjectMapsButton->setEnabled(mapsOk);
         this->m_paneObjectMapsButton->setToolTip(mapsTip);
     }
-    if (this->m_objectMapsAction) {
-        this->m_objectMapsAction->setEnabled(mapsOk);
+    if (this->m_objectMapsAction)
         this->m_objectMapsAction->setToolTip(mapsTip);
-    }
+    // Enabled or not is the tool gate's (CatalogueToolGate), from the same presets.
+    this->refreshToolStates();
 }
 
 void vtkWindowCatalogue3D::openCompareQuantitiesPreset()

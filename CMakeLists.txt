@@ -382,6 +382,8 @@ set(PROJECT_SOURCES
         src/auth/HttpServerReplyHandler.h
         src/auth/OIDCAuthorizationCodeFlow.cpp
         src/auth/OIDCAuthorizationCodeFlow.h
+        src/auth/OidcPkce.cpp
+        src/auth/OidcPkce.h
         src/auth/SecureStore.cpp
         src/auth/SecureStore.h
         src/auth/VisIVOUrlSchemeHandler.cpp
@@ -432,6 +434,7 @@ set(PROJECT_SOURCES
         src/gui/CommandPalette.h
         src/gui/WorkspaceChrome.cpp
         src/gui/WorkspaceChrome.h
+        src/gui/ProductBadge.h
         src/gui/SessionDataTree.cpp
         src/gui/SessionDataTree.h
         src/gui/PaneGrid.cpp
@@ -463,6 +466,7 @@ set(PROJECT_SOURCES
         src/app/FinderTaskRun.cpp
         src/app/HostMemory.cpp
         src/app/ProductRegistry.h
+        src/app/ProvenanceFollow.h
         src/app/ProductRecipe.h
         src/app/SessionRemoval.h
         src/app/LassoReplay.h
@@ -514,6 +518,9 @@ set(PROJECT_SOURCES
         src/gui/SkavaSearchPanel.h
         src/gui/RemoteRenderWidget.cpp
         src/gui/RemoteRenderWidget.h
+        src/gui/theme/DockRowLayout.h
+        src/gui/theme/DockWidgets.cpp
+        src/gui/theme/DockWidgets.h
         src/gui/theme/VisivoTheme.cpp
         src/gui/theme/VisivoTheme.h
         src/gui/theme/SegmentedToggle.cpp
@@ -525,7 +532,9 @@ set(PROJECT_SOURCES
         src/gui/BackendLocality.cpp
         src/gui/BackendLocality.h
         src/gui/RemotePointView.cpp
+        src/gui/RequestProgressWatch.cpp
         src/gui/RemotePointView.h
+        src/gui/RequestProgressWatch.h
         src/gui/RemoteRenderQueue.h
         src/gui/RenderSessionCalls.cpp
         src/gui/RenderSessionCalls.h
@@ -549,12 +558,19 @@ set(PROJECT_SOURCES
         src/gui/ParticleLayersPanel.h
         src/app/ParticleLayers.h
         src/gui/ColourBarTicks.h
+        src/gui/ColourBarLayout.h
+        src/gui/PlotColourBar.cpp
+        src/gui/PlotColourBar.h
+        src/gui/ColourBarColumn.cpp
+        src/gui/ColourBarColumn.h
+        src/gui/LutColourBar.cpp
+        src/gui/LutColourBar.h
         src/gui/VolumeColorbar.cpp
         src/gui/IsoLegend.cpp
         src/gui/IsoLegend.h
         src/gui/IsoLevels.h
-        src/gui/IsoLevelsDialog.cpp
-        src/gui/IsoLevelsDialog.h
+        src/gui/IsoLevelsPanel.cpp
+        src/gui/IsoLevelsPanel.h
         src/gui/VolumeColorbar.h
         src/gui/RenderExportPlan.h
         src/gui/MoviePlan.h
@@ -609,6 +625,9 @@ set(PROJECT_SOURCES
         src/gui/SimulationDiagnosticsDialog.h
         src/gui/ObjectPropertiesDialog.cpp
         src/gui/ObjectPropertiesDialog.h
+        src/gui/BlackHoleHistoryDialog.cpp
+        src/gui/BlackHoleHistoryDialog.h
+        src/app/BlackHoleHistory.h
         src/gui/MassFunctionsPanel.cpp
         src/gui/MassFunctionsPanel.h
         src/gui/DecompressBeforeOpen.cpp
@@ -622,6 +641,7 @@ set(PROJECT_SOURCES
         src/gui/LUTCustomizerWidget.cpp
         src/gui/LUTCustomizerWidget.h
         src/gui/LutEditorPrefs.h
+        src/gui/LutHistogram.h
         src/gui/LutPanelTarget.h
         src/gui/LutPanelDock.cpp
         src/gui/LutPanelDock.h
@@ -637,12 +657,13 @@ set(PROJECT_SOURCES
         src/gui/MainWindow.h
         src/gui/ProfileWidget.cpp
         src/gui/ProfileWidget.h
-        src/gui/ChannelMapsDialog.cpp
-        src/gui/ChannelMapsDialog.h
+        src/gui/ChannelMapsSettings.cpp
+        src/gui/ChannelMapsSettings.h
         src/gui/ChannelMapsWindow.cpp
         src/gui/ChannelMapsWindow.h
         src/gui/PvDiagramWidget.cpp
         src/gui/PvDiagramWidget.h
+        src/gui/FlowLayout.h
         src/gui/SettingsDialog.cpp
         src/gui/SettingsDialog.h
         src/gui/SourceTableDialog.cpp
@@ -663,14 +684,20 @@ set(PROJECT_SOURCES
         src/gui/MomentMapController.h
         src/gui/ScienceMapWindow.cpp
         src/gui/ScienceMapWindow.h
-        src/gui/LinewidthDialog.cpp
-        src/gui/LinewidthDialog.h
         src/gui/LteCoDialog.cpp
         src/gui/LteCoDialog.h
-        src/gui/BaselineDialog.cpp
-        src/gui/BaselineDialog.h
-        src/gui/StackDialog.cpp
-        src/gui/StackDialog.h
+        src/gui/LteParamBlock.cpp
+        src/gui/LteParamBlock.h
+        src/gui/LteResultView.cpp
+        src/gui/LteResultView.h
+        src/gui/LinewidthBlock.cpp
+        src/gui/LinewidthBlock.h
+        src/gui/BaselineBlock.cpp
+        src/gui/BaselineBlock.h
+        src/gui/StackBlock.cpp
+        src/gui/StackBlock.h
+        src/gui/SpectralToolParams.h
+        src/gui/ToolBackgroundRun.h
         src/gui/SourceFindDialog.cpp
         src/gui/SourceFindDialog.h
         src/gui/SkavaSourceFindDialog.cpp
@@ -680,8 +707,8 @@ set(PROJECT_SOURCES
         src/gui/PvTypes.h
         src/gui/NoiseController.cpp
         src/gui/NoiseController.h
-        src/gui/NoiseRegionDialog.cpp
-        src/gui/NoiseRegionDialog.h
+        src/gui/NoiseRegionBlock.cpp
+        src/gui/NoiseRegionBlock.h
         src/gui/RegionPropertiesDialog.cpp
         src/gui/RegionPropertiesDialog.h
         src/gui/RegionStyleEditor.cpp
@@ -711,6 +738,18 @@ set(PROJECT_SOURCES
         src/gui/CosmologyCalculatorDialog.h
         src/gui/CosmologyToolWidgets.cpp
         src/gui/CosmologyToolWidgets.h
+        src/gui/LineFitSettings.cpp
+        src/gui/LineFitSettings.h
+        src/gui/ImageFitWidgets.cpp
+        src/gui/ImageFitWidgets.h
+        src/gui/ImageFitController.cpp
+        src/gui/ImageFitController.h
+        src/gui/ImageFitRegions.h
+        src/gui/ImageFitMaps.h
+        src/app/ImageFitRequest.h
+        src/app/ImageFitReplay.h
+        src/gui/PathProfileTool.cpp
+        src/gui/PathProfileTool.h
         src/app/CosmologyModel.h
         src/app/CosmologyDistanceTable.h
         src/app/CosmologyReplay.h
@@ -726,6 +765,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCatalogue3D_Interaction.cpp
         src/gui/vtkWindowCatalogue3D_Compare.cpp
         src/gui/vtkWindowCatalogue3D_Smooth.cpp
+        src/gui/vtkWindowCatalogue3D_Tools.cpp
         src/gui/vtkWindowCatalogue3D_Crop.cpp
         src/gui/vtkWindowCatalogue3D_Panes.cpp
         src/gui/vtkWindowCatalogue3D_Samp.cpp
@@ -748,7 +788,10 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Probe.cpp
         src/gui/vtkWindowCube_Polarisation.cpp
         src/gui/vtkWindowCube_Lte.cpp
+        src/gui/vtkWindowCube_SpectralTools.cpp
         src/gui/vtkWindowCube_Cosmology.cpp
+        src/gui/vtkWindowCube_LineFit.cpp
+        src/gui/vtkWindowCube_ImageFit.cpp
         src/gui/vtkWindowCube_Region.cpp
         src/gui/vtkWindowCube_LutPanel.cpp
         src/gui/vtkWindowCube_Setup.cpp
@@ -797,6 +840,8 @@ set(PROJECT_SOURCES
         src/gui/Hips2FitsDialog.h
         src/gui/ConeSearchWindow.cpp
         src/gui/ConeSearchWindow.h
+        src/gui/AlmaArchiveWindow.cpp
+        src/gui/AlmaArchiveWindow.h
         src/gui/FitsHeaderEditorDialog.cpp
         src/gui/FitsHeaderEditorDialog.h
         src/gui/FitsHeaderCard.h
@@ -820,6 +865,7 @@ set(PROJECT_SOURCES
         src/app/ParticleSmooth.h
         src/app/SnapshotState.h
         src/app/SnapshotCrop.h
+        src/app/AlmaArchive.h
         src/app/ByteSize.h
         src/app/PhysicalUnits.h
         src/app/VolumeSeries.h
@@ -840,6 +886,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Contours.cpp
         src/gui/ContourLayer.cpp
         src/gui/vtkWindowCube_Contours.cpp
+        src/gui/vtkWindowCube_ExternalMap.cpp
         src/gui/vtkWindowCube_PvDisplay.cpp
         src/gui/PvDisplay.h
         src/gui/ContourLayer.h
@@ -849,6 +896,12 @@ set(PROJECT_SOURCES
         src/gui/ContourSettingsPanel.h
         src/gui/ContourToolBlock.cpp
         src/gui/ContourToolBlock.h
+        src/gui/ToolParamBlock.cpp
+        src/gui/ToolParamBlock.h
+        src/gui/MomentToolBlock.cpp
+        src/gui/MomentToolBlock.h
+        src/gui/MomentParams.h
+        src/gui/vtkWindowCube_ToolParams.cpp
         src/gui/ContourExport.cpp
         src/gui/ContourExport.h
         src/gui/vtkWindowImage_Annotations.cpp
@@ -861,6 +914,7 @@ set(PROJECT_SOURCES
         src/gui/SimField.h
         src/gui/vtkWindowCube_Fields.cpp
         src/gui/vtkWindowImage_Cosmology.cpp
+        src/gui/vtkWindowImage_ImageFit.cpp
         src/gui/vtkWindowImage_Region.cpp
         src/gui/vtkWindowImage_RegionList.cpp
         src/gui/vtkWindowImage_LinkCube.cpp

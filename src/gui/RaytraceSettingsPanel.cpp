@@ -1,6 +1,7 @@
 #include "RaytraceSettingsPanel.h"
 
 #include "ParticleLightReport.h"
+#include "ParticlePaneState.h"
 #include "ParticleSplatDefaults.h"
 
 #include "ColormapIcon.h"
@@ -152,6 +153,15 @@ RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, 
     m_slab->setToolTip(u"Only what lies within this thickness of the focal plane, in the "
                        u"data's units (the Millennium images: a 15 Mpc/h slab)"_s);
     mapf->addRow(u"Slab"_s, m_slab);
+    // The SPH kernel of a map sized by smoothing lengths (#709); syncRows() shows it only then.
+    m_kernel = new QComboBox;
+    for (const visivo::smooth::SphKernel &k : visivo::smooth::kSphKernels)
+        m_kernel->addItem(QString::fromLatin1(k.label), QString::fromLatin1(k.id));
+    m_kernel->setToolTip(u"The kernel each particle is drawn with, integrated along the line of "
+                         u"sight: the cubic spline (M4), Wendland C4 or C6, of support the "
+                         u"smoothing length. The same kernels as Smoothed Slice/Cube. Shown when "
+                         u"the particles are sized by a smoothing-length column (HSML)."_s);
+    mapf->addRow(u"Kernel"_s, m_kernel);
     m_decades = spin(0.0, 12.0, 0.5, 0.0);
     m_decades->setSpecialValueText(u"Automatic"_s);
     m_decades->setSuffix(u" dec"_s);
@@ -287,6 +297,7 @@ RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, 
     connect(m_mode, &QComboBox::currentIndexChanged, this, particles_);
     connect(m_colourBy, &QComboBox::currentIndexChanged, this, particles_);
     connect(m_size, &QComboBox::currentIndexChanged, this, particles_);
+    connect(m_kernel, &QComboBox::currentIndexChanged, this, particles_);
     connect(m_light, &QComboBox::currentIndexChanged, this, particles_);
     connect(m_quantity, &QComboBox::currentIndexChanged, this, particles_);
     connect(m_lightLog, &QCheckBox::toggled, this, particles_);
@@ -331,6 +342,9 @@ void RaytraceSettingsPanel::syncRows()
     const QString by = m_colourBy->currentData().toString();
     m_map->setEnabled(by != u"colour"_s);
     m_mapLog->setEnabled(by == u"velocity_dispersion"_s);
+    // The kernel only matters when each particle's size is its smoothing length: the row is
+    // there only then, as the other rows that do not apply (a disabled combo looks enabled).
+    setRowVisible(m_kernel, sphMap());
     m_neighbours->setEnabled(m_size->currentData().toString().isEmpty());
     setRowVisible(m_periodic, m_periodicKnown && more);
     m_periodic->setEnabled(m_size->currentData().toString().isEmpty());
@@ -371,6 +385,11 @@ QJsonObject RaytraceSettingsPanel::fields() const
         f.insert(u"colour_by"_s, by);
         if (m_slab->value() > 0.0)
             f.insert(u"slab"_s, m_slab->value());
+        // The SPH kernel only for a map sized by smoothing lengths; any other keeps the
+        // backend's choice (the Gaussian).
+        const QJsonObject kernelField = visivo::particlepanes::kernelFields(sphMap(), kernel());
+        for (auto it = kernelField.begin(); it != kernelField.end(); ++it)
+            f.insert(it.key(), it.value());
         // The view's own colours for its column; the map chosen here otherwise.
         if (by != u"colour"_s)
             f.insert(u"colour"_s, QJsonObject{ { u"lut"_s, m_map->currentData().toString() },
@@ -449,7 +468,7 @@ QString RaytraceSettingsPanel::particlesKey(const QJsonObject &request)
     for (const QString &k : { u"dataset_id"_s, u"x"_s, u"y"_s, u"z"_s, u"sky"_s, u"filters"_s,
                               u"radius_field"_s, u"radius_scale"_s, u"neighbours"_s, u"period"_s,
                               u"intensity_field"_s, u"intensity_log10"_s, u"intensity_power"_s,
-                              u"quantity"_s, u"mode"_s, u"colour_by"_s })
+                              u"quantity"_s, u"mode"_s, u"colour_by"_s, u"kernel"_s })
         if (request.contains(k))
             key.insert(k, request.value(k));
     if (request.value(u"mode"_s).toString() != u"projected"_s)
@@ -531,6 +550,18 @@ bool RaytraceSettingsPanel::sphMap() const
                     m_size->currentData().toString().toStdString());
 }
 
+QString RaytraceSettingsPanel::kernel() const
+{
+    return m_kernel->currentData().toString();
+}
+
+void RaytraceSettingsPanel::setKernel(const QString &kernel)
+{
+    const int item = m_kernel->findData(visivo::smooth::sphKernelOrDefault(kernel));
+    if (item >= 0 && item != m_kernel->currentIndex())
+        m_kernel->setCurrentIndex(item);   // asks for the particles again, as choosing it does
+}
+
 QJsonObject RaytraceSettingsPanel::settings() const
 {
     return { { u"mode"_s, m_mode->currentIndex() },     { u"colour_by"_s, m_colourBy->currentIndex() },
@@ -543,7 +574,8 @@ QJsonObject RaytraceSettingsPanel::settings() const
              { u"absorption"_s, m_absorption->value() }, { u"ev"_s, m_exposureEv->value() },
              { u"curve"_s, m_curve->currentIndex() },   { u"stretch"_s, m_stretch->value() },
              { u"gamma"_s, m_gamma->value() },          { u"saturation"_s, m_saturation->value() },
-             { u"more"_s, m_more->isChecked() },  { u"periodic"_s, m_periodic->isChecked() } };
+             { u"more"_s, m_more->isChecked() },  { u"periodic"_s, m_periodic->isChecked() },
+             { u"kernel"_s, kernel() } };
 }
 
 void RaytraceSettingsPanel::setSettings(const QJsonObject &s)
@@ -554,10 +586,12 @@ void RaytraceSettingsPanel::setSettings(const QJsonObject &s)
                                     m_size, m_neighbours, m_sizeScale, m_periodic, m_light,
                                     m_lightLog,
                                     m_contrast, m_quantity, m_absorption, m_exposureEv,
-                                    m_curve, m_stretch, m_gamma, m_saturation };
+                                    m_curve, m_stretch, m_gamma, m_saturation, m_kernel };
         std::vector<std::unique_ptr<QSignalBlocker>> blocks;
         for (QWidget *w : all)
             blocks.push_back(std::make_unique<QSignalBlocker>(w));
+        m_kernel->setCurrentIndex(
+                m_kernel->findData(visivo::particlepanes::kernelOfSettings(s)));
         m_mode->setCurrentIndex(s.value(u"mode"_s).toInt());
         m_colourBy->setCurrentIndex(s.value(u"colour_by"_s).toInt());
         m_map->setCurrentIndex(s.value(u"map"_s).toInt());

@@ -222,6 +222,12 @@ QPushButton *makeSecondaryButton(const QString &text, QWidget *parent = nullptr)
 // The popup keeps its own delegate and look; only its painting is dimmed.
 void dimDisabledComboItems(QComboBox *combo);
 
+// A combo box in a narrow dock shows the start of a long choice: the box's
+// tooltip carries the whole text of the choice that is picked, and each line of
+// its popup its own (a choice that has a tooltip of its own keeps it). Call it
+// after the items are added; items added or cleared later are picked up too.
+void showFullTextOnHover(QComboBox *combo);
+
 // ── Stylesheet helpers shared across visualization windows ───────────────────
 // These return fresh QStrings keyed off the current theme so call sites get
 // the right palette regardless of when they're invoked.
@@ -303,6 +309,12 @@ QPixmap renderThemeIcon(const QString &resourcePath, int size,
                         const QColor *colorOverride = nullptr, double dpr = 1.0);
 
 // ── Global theme application ──────────────────────────────────────────────────
+
+// The compact field of the docks (issue #684): a combo box, line edit or spin box
+// in either dock is tagged `dockField` by WorkspaceChrome::fitControlsToColumn()
+// and this rule gives it the same padding and font whichever dock it is in. It
+// is appended to the dark and the light sheets, so it follows the theme.
+QString dockFieldStyleSheet();
 
 // Dark theme (VisIVO navy — canonical baseline).
 QString darkStyleSheet();

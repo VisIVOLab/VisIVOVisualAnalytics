@@ -99,7 +99,7 @@ mesh in `AMR*` cards.
 
 ## The refinement blocks of a slice
 
-In the window of such a cube, *Inspector ▸ AMR mesh ▸ Show AMR blocks* outlines
+In the window of such a cube, *Show AMR blocks* in the *AMR MESH* section of the left dock outlines
 the cells of the mesh that the slice cuts, coloured by level (blue the coarsest,
 red the finest). It follows the slice and the slice axis; the status bar counts
 the cells, and if a slice cuts too many to draw, the finest levels are left out
@@ -109,7 +109,7 @@ the true refinement even where the cube is coarser.
 ## Refine a box
 
 *Tools ▸ Refine Box of the AMR Mesh…* (or *Refine this box…* in the same
-Inspector section) uses the same box dialog as *Refine Selected Box*: it starts
+left-dock section) uses the same box dialog as *Refine Selected Box*: it starts
 on the drawn region, else on the middle half of the cube, and draws the box in
 the volume while you edit it. *Refine* asks the backend for the plan of that
 box at the finest level the mesh holds inside it, shows the level, the grid and

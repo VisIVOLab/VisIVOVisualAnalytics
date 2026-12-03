@@ -26,7 +26,7 @@ from collections import OrderedDict
 from typing import Literal
 
 import numpy as np
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -34,9 +34,11 @@ from ..auth import verify_token
 from ..dependencies import _require_dataset
 from ..product_cache import dataset_identity
 from ..response_headers import (X_COLOUR_RANGE, X_COLOUR_TABLE, X_EXPOSURE, X_RENDER_MS,
-                                X_VOLUME_BOX, X_VOLUME_SHAPE)
+                                X_TASK_ID, X_VOLUME_BOX, X_VOLUME_SHAPE)
 from ..schemas import TaskCreateResponse
 from ..sessions import Session, get_session
+from .. import work_scope
+from ..compute.abort import ComputationAborted
 from .particle_render import (RaytraceCamera, RaytraceColour, RaytraceTone, _auto_exposure,
                               start_render_task, run_frames)
 
@@ -414,7 +416,9 @@ def _cached(entry: dict, req: VolumeGridRequest, token: str) -> dict:
 @router.post("/v1/volume_render/grid")
 async def volume_render_grid(request: VolumeGridRequest, http_request: Request,
                              token: str = _auth,
-                             session: Session = Depends(get_session)) -> Response:
+                             session: Session = Depends(get_session),
+                             task_id: str | None = Header(None, alias=X_TASK_ID)
+                             ) -> Response:
     """The grids the desktop's GPU view marches, prepared as for a render:
     little-endian, x fastest, the emissivity as float32 (nz·ny·nx), then the
     colour index as float16 (the same count), then the colour table as
@@ -425,7 +429,12 @@ async def volume_render_grid(request: VolumeGridRequest, http_request: Request,
     Gzipped for a client on another machine that accepts it: what lies below
     the brightness floor is zero, a radio cube's noise most of the grid, and
     a remote desktop fetches it through a tunnel of a few MB/s. Not on this
-    machine, where packing would only cost time."""
+    machine, where packing would only cost time.
+
+    With ``X-Visivo-Task-Id`` the client follows the wait (GET /v1/tasks/{id}) and
+    may cancel it (DELETE): a cancel stops a request still queued for another
+    preparation, and the grids a running one finishes are dropped; the
+    preparation itself has no checkpoints to stop at (issue #723)."""
     entry = _require_dataset(session, request.dataset_id)
     _paths(entry, request)
     host = http_request.client.host if http_request.client else ""
@@ -433,6 +442,7 @@ async def volume_render_grid(request: VolumeGridRequest, http_request: Request,
 
     def pack() -> tuple[bytes, dict]:
         with _PREPARE_WORK:
+            work_scope.check()   # a cancel that came while this waited for its turn
             grids = _cached(entry, request, token)
         e = np.ascontiguousarray(grids["emission"], dtype="<f4")
         c = np.ascontiguousarray(grids["index"], dtype="<f2")
@@ -452,12 +462,18 @@ async def volume_render_grid(request: VolumeGridRequest, http_request: Request,
             headers["Content-Encoding"] = "gzip"
         return body, headers
 
-    async with _PREPARE_LOCK:
-        t0 = time.time()
-        try:
-            body, headers = await asyncio.to_thread(pack)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+    t0 = time.time()
+    try:
+        with work_scope.tracked("volume_render_grid", token, task_id):
+            work_scope.note("Waiting for another view to be prepared")
+            async with _PREPARE_LOCK:
+                work_scope.check()
+                work_scope.note("Preparing the cube")
+                body, headers = await work_scope.in_thread(pack)
+    except ComputationAborted as exc:
+        raise HTTPException(409, "Cancelled by the client.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     headers[X_RENDER_MS] = f"{(time.time() - t0) * 1000.0:.0f}"
     return Response(body, media_type="application/octet-stream", headers=headers)
 

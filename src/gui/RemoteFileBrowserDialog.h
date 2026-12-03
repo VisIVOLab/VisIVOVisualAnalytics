@@ -32,6 +32,12 @@ public:
 
     QString selectedFilePath() const;
 
+    /// Let the user pick several files (Ctrl/Shift-click): selectedFilePaths()
+    /// then lists every selected file in the order shown, selectedFilePath()
+    /// the one the details pane describes. Off by default.
+    void setAllowMultiple(bool allow);
+    QStringList selectedFilePaths() const;
+
     /// The kinds of file the type drop-down offers (All files is always added),
     /// the one it starts on, and the name under which the user's last choice
     /// for this kind of open is remembered (empty: not remembered). Without a
@@ -50,9 +56,19 @@ public:
     /// followed by the backend whose files are listed. "Open Dataset" by default.
     void setPurpose(const QString &purpose);
 
+protected:
+    /// The path box selects its text when it is entered, so typing or pasting a path
+    /// replaces the one shown instead of landing in the middle of it (issue #723).
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
-    void loadPath(const QString &path);
+    /// Lists @p path. A path that is a file, not a folder (typed or pasted), lists its
+    /// folder and picks the file; with @p openFile (Enter) it is opened at once.
+    void loadPath(const QString &path, bool openFile = false);
     void populateEntries();
+    /// Picks the row called @p name (switching to All files when the group on show
+    /// hides it); @p open accepts the dialog on it when it can be opened.
+    void pickEntry(const QString &name, bool open);
     /// Ask the backend for the start of @p entry (any kind of file); the
     /// reply lands only if the same file is still selected.
     void requestPreview(const BackendFileEntry &entry);
@@ -94,6 +110,8 @@ private:
     bool previewInFlight{ false };
     std::optional<std::pair<BackendFileEntry, quint64>> pendingPreview;
     QString selectedPath;
+    QStringList selectedPaths;   ///< every selectable row picked (multi-select only)
+    bool allowMultiple{ false };
     QString currentDirectory;
     std::vector<BackendFileEntry> currentEntries;
 };

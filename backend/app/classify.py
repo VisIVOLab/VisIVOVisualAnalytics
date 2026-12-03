@@ -298,6 +298,10 @@ def classify_path(path: str | Path, allowed=None) -> dict:
     """
     path = Path(path)
     if path.is_dir():
+        # A CASA image or MIRIAD dataset: a directory that is one image (#495).
+        radio = _classify_image_directory(path)
+        if radio is not None:
+            return radio
         # A snapdir: the snapshot it holds (issue #31). One whose files
         # reach outside the data roots is shown as a plain directory.
         try:
@@ -307,6 +311,9 @@ def classify_path(path: str | Path, allowed=None) -> dict:
             particles = None
         if particles is not None:
             return particles
+        logs = _classify_bh_details(path)
+        if logs is not None:
+            return logs
         return _result("directory", "ask", False, "This is a directory.")
     try:
         size = path.stat().st_size
@@ -408,6 +415,13 @@ def classify_path(path: str | Path, allowed=None) -> dict:
                        "Compressed file. Decompress it first — the backend opens "
                        "FITS (also .fits.gz and .fz), HDF5, catalogues and VBT.")
 
+    # ── The black-hole logs of a Gadget run (issue #708) ─────────────────────
+    # BEFORE the text tables: they are text, and a table of numbers is not
+    # what they are.
+    logs = _classify_bh_details(path, head)
+    if logs is not None:
+        return logs
+
     # ── Text tables ──────────────────────────────────────────────────────────
     text = head.decode("utf-8", errors="replace").lstrip()
     if text.startswith("<?xml") or "<VOTABLE" in text.upper():
@@ -427,6 +441,53 @@ def classify_path(path: str | Path, allowed=None) -> dict:
 
     return _result("unknown", "ask", False,
                    "The content does not identify itself; choose how to open it.")
+
+
+def _classify_bh_details(path: Path, head: bytes | None = None) -> dict | None:
+    """``blackhole_details`` logs: a file, or the folder of a run's task files.
+    A file of a folder of several opens the whole folder (a black hole's
+    history is spread over the task files)."""
+    from . import bh_details  # noqa: PLC0415 - light: numpy only
+
+    if path.is_dir():
+        try:
+            files = bh_details.source_files(path, sniff=False)
+            with open(files[0], "rb") as handle:
+                if not bh_details.looks_like_details(handle.read(_SNIFF_BYTES)):
+                    return None
+        except (OSError, ValueError):
+            return None
+        return _result("bh_details", "bh_history", True,
+                       f"Black-hole logs of a Gadget run ({len(files)} task files).",
+                       open_path=str(path))
+    if head is None or not bh_details.looks_like_details(head):
+        return None
+    folder = bh_details.details_folder(path)
+    return _result("bh_details", "bh_history", True,
+                   "Black-hole log of a Gadget run" + (" (the folder of its task files opens)"
+                                                       if folder else "") + ".",
+                   open_path=str(folder) if folder else "")
+
+
+def _classify_image_directory(path: Path) -> dict | None:
+    """The verdict on a CASA image or MIRIAD dataset directory (issue #495), from
+    its header alone: image, cube or velocity field as for FITS, opened through
+    the dataset route, which converts it to FITS in the workspace cache. None for
+    a directory that is neither."""
+    from .radio_image_common import ImageSourceError  # noqa: PLC0415
+    from .radio_image_dirs import LABELS, header_hdus, kind_of  # noqa: PLC0415
+
+    kind = kind_of(path)
+    if kind is None:
+        return None
+    label = LABELS[kind]
+    try:
+        verdict = _classify_hdus(header_hdus(path, kind))
+    except ImageSourceError as exc:
+        return _result("image", "unsupported", True, f"{label} that cannot be opened: {exc}")
+    verdict["detail"] = (verdict["detail"].replace("FITS", label, 1)
+                         + " Converted to FITS in the workspace cache when opened.")
+    return verdict
 
 
 def _gunzip_head(path: Path) -> bytes:

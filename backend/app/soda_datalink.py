@@ -10,6 +10,11 @@ such as pyvo or TOPCAT offers the user the values the dataset actually has.
 
 The module is transport-free: the router resolves IDs to paths and passes
 the URLs; this module reads headers (``soda_cutout.describe``) and writes XML.
+
+It also reads the other end of the same protocol: :func:`read_links` turns a
+DataLink document some *archive* served (ALMA's, see ``app/alma_archive.py``)
+into the :class:`Link` rows and service descriptors this module writes for the
+node's own SODA, so one vocabulary covers both directions.
 """
 from __future__ import annotations
 
@@ -129,3 +134,85 @@ def _document(links: list[Link], descriptors: list[str], *, status: str = "") ->
             f'<RESOURCE type="results">{status}<INFO name="standardID" value="{DATALINK_STANDARD}"/>'
             f'<TABLE>{fields}<DATA><TABLEDATA>{rows}</TABLEDATA></DATA></TABLE></RESOURCE>'
             + "".join(descriptors) + "</VOTABLE>")
+
+
+# ── Reading a DataLink document an archive served ───────────────────────────
+
+
+@dataclass
+class ServiceDef:
+    """A service descriptor of a DataLink document: where, and what standard."""
+
+    resource_id: str
+    standard_id: str = ""
+    access_url: str = ""
+
+    def is_soda_sync(self) -> bool:
+        return self.standard_id.rstrip("/") == SODA_SYNC
+
+    def is_datalink(self) -> bool:
+        return self.standard_id.startswith("ivo://ivoa.net/std/DataLink#links")
+
+
+def _length(value: object) -> int | None:
+    """A ``content_length`` as bytes; ``None`` when the archive does not know
+    (an absent value, or the 0 a service writes for "not measured")."""
+    try:
+        size = int(float(value))  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return size if size > 0 else None
+
+
+def read_links(payload: bytes) -> tuple[list[Link], dict[str, ServiceDef]]:
+    """The links table and the service descriptors of a DataLink document.
+
+    Raises ``ValueError`` (the service's own message when it reported an error
+    inside the VOTable, or that the document is unreadable). The table goes
+    through :func:`app.cone_search.parse_votable`, which refuses a DTD and a
+    ``STREAM`` that points elsewhere before anything is parsed; the descriptors
+    are read from the same bytes only after that has passed.
+    """
+    import xml.etree.ElementTree as ET  # noqa: PLC0415, N817
+
+    from .cone_search import parse_votable  # noqa: PLC0415
+
+    columns, rows = parse_votable(payload)
+    index = {name.lower(): i for i, name in enumerate(columns)}
+
+    def cell(row: list, name: str) -> str:
+        i = index.get(name)
+        value = row[i] if i is not None and i < len(row) else None
+        return "" if value is None else str(value).strip()
+
+    links = []
+    for row in rows:
+        size_index = index.get("content_length")
+        raw_size = row[size_index] if size_index is not None and size_index < len(row) else None
+        links.append(Link(
+            id=cell(row, "id"), semantics=cell(row, "semantics"),
+            access_url=cell(row, "access_url"), service_def=cell(row, "service_def"),
+            error_message=cell(row, "error_message"), description=cell(row, "description"),
+            content_type=cell(row, "content_type"), content_length=_length(raw_size)))
+
+    services: dict[str, ServiceDef] = {}
+    try:
+        root = ET.fromstring(payload)
+    except ET.ParseError:   # astropy read it; the descriptors are simply absent
+        return links, services
+    for element in root.iter():
+        if str(element.tag).rsplit("}", 1)[-1] != "RESOURCE" or element.get("type") != "meta":
+            continue
+        resource_id = element.get("ID") or element.get("name") or ""
+        if not resource_id:
+            continue
+        found = ServiceDef(resource_id)
+        for param in element:
+            if str(param.tag).rsplit("}", 1)[-1] != "PARAM":
+                continue
+            if param.get("name") == "standardID":
+                found.standard_id = param.get("value") or ""
+            elif param.get("name") == "accessURL":
+                found.access_url = param.get("value") or ""
+        services[resource_id] = found
+    return links, services

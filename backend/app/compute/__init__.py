@@ -79,6 +79,7 @@ from .spectral import (  # noqa: F401
     worker_spectrum_table,
     worker_line_fit,
 )
+from .image_components import worker_image_fit  # noqa: F401
 from .photometry import (  # noqa: F401
     worker_aperture_photometry,
     _gaussian_2d,
@@ -91,6 +92,7 @@ from .astrometry import (  # noqa: F401
     worker_image_noise,
     worker_cube_stats,
     worker_reproject,
+    reference_celestial_grid,
     worker_crossmatch,
 )
 from .hi import (  # noqa: F401
@@ -174,6 +176,7 @@ __all__ = [
     "worker_spectral_region",
     "worker_spectrum_table",
     "worker_line_fit",
+    "worker_image_fit",
     "worker_aperture_photometry",
     "_gaussian_2d",
     "_deconvolve_gaussian_beam",
@@ -184,6 +187,7 @@ __all__ = [
     "worker_cube_stats",
     "worker_hi_products",
     "worker_reproject",
+    "reference_celestial_grid",
     "worker_crossmatch",
     "worker_stokes_plane",
     "worker_polarisation_pi_pa",

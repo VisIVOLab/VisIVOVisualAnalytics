@@ -87,13 +87,14 @@ In the *Data Hub*:
 
   | File type | Names listed |
   |---|---|
-  | All supported files (default) | every name below |
+  | All supported files (default) | every name below, and the files of a multi-file snapshot (`snap_010.0`, `snap_010.1`, …; RAMSES `amr_00185.out00001`) |
   | FITS images and cubes | `.fits .fit .fts`, their `.gz` forms, `.fz` |
   | Catalogues | `.csv .tsv .txt .vot .votable .xml .tbl .speck`, FITS tables |
   | VisIVO Binary Tables | `.bin.head`, `.head`, `.bin` |
   | HDF5 | `.h5 .hdf5 .hdf .bfdata` |
   | Tipsy/ChaNGa snapshots | `.tipsy .std` (the backend tells one by its header) |
   | VTK files | `.vtk .vti .vtr .vts .vtp .vtu` |
+  | CASA and MIRIAD images | folders that are one image (see below) |
   | All files | everything, hidden files included |
 
   The filter goes by name, with one exception: a FITS file with no extension
@@ -101,6 +102,11 @@ In the *Data Hub*:
   by its first header card and listed with the FITS groups too. A file with an
   unusual extension opens from *All files*, because the backend identifies it
   by content.
+- The *Path* box: typing or pasting replaces the text shown. A path to a
+  folder lists it; a path to a *file* lists its folder and selects the file
+  (*Enter* opens it, *Go* only selects it). On a remote backend the first
+  listing of a folder that nobody read for a while can take a while: the
+  browser waits 30 s and asks once more; if the list still fails, the error is shown.
 - *Preview* (in the browser): the start of the selected file, read by the
   backend: FITS HDUs and header cards, the first lines of a text table, a VBT
   `.head`, the groups of an HDF5 file.
@@ -125,6 +131,26 @@ Notes on what opens:
   with *Cancel*; later opens are as fast as a plain file. The backend needs the
   full uncompressed size on its disk. fpack's default float quantisation is
   lossy: values differ from the original by a fraction of the noise.
+- A CASA image (the folder CASA writes, usually `name.image`, with `table.dat`
+  inside) and a MIRIAD image (a folder with `header` and `image`) open like a
+  file: pick the folder, do not walk into it. The browser marks them by
+  content, whatever the folder is called, and shows their header as the FITS
+  cards they become. The first open converts the image once into an ordinary
+  FITS file in the backend's cache, behind the same progress window as a
+  compressed FITS; the folder is not touched and later opens are as fast as a
+  plain file. It works on a Remote backend the same way, and everything else
+  (spectra, moments, PV diagrams, regions, the copilot, VR) then works on the
+  image as on FITS. What carries over: the pixels, the sky coordinates of every
+  axis, Stokes, the unit, the beam (one, or one per channel), the rest
+  frequency and the spectral frame. A pixel blanked by a CASA mask is NaN, as
+  CASA's own FITS export writes it. The spectral axis stays in the unit the
+  data are stored in: frequency for CASA, a radio velocity for MIRIAD (`VELO`;
+  a `FELO` axis becomes the frequency grid it is linear in). Not opened: CASA
+  images of complex values, with a tabulated spectral axis, or a Stokes axis out
+  of order; MIRIAD visibility data; a MIRIAD `mask` item is not applied (the
+  header says so). The reader is part of the backend, so nothing has to be
+  installed; HDF5 (IDIA schema) images are not covered. The backend needs the
+  converted size on its disk.
 - While a file opens, the status bar shows *Opening name…* and then *Opened
   name.* or *Could not open name.*
 

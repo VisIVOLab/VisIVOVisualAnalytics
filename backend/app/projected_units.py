@@ -21,6 +21,8 @@ import unicodedata
 
 import numpy as np
 
+from .particle_raytrace import KERNEL_LABELS
+
 RELATIVE = "relative"
 #: The kernels a map is drawn with (particle_raytrace.projected_maps), as the
 #: FITS header describes them. A smoothing-length column is read as the
@@ -44,10 +46,8 @@ def smoothing_kind(units: dict) -> str:
     return "kernel" if units.get("density_unit", RELATIVE) != RELATIVE else "kernel_relative"
 
 _KERNEL_NOTES = {"gauss": ("exp(-d^2/h^2), sigma = h/sqrt 2", "h = smoothing length x KSCALE"),
-                 "m4": ("cubic spline, line-of-sight integral",
-                        "H = smoothing length x KSCALE"),
-                 "wendland_c4": ("Wendland C4, line-of-sight integral",
-                                 "H = smoothing length x KSCALE")}
+                 **{k: (f"{name}, line-of-sight integral", "H = smoothing length x KSCALE")
+                    for k, name in KERNEL_LABELS.items()}}
 
 
 def map_units(component, *, axes, weight: str | None, power: float, clipped: int,

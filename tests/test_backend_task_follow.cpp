@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -575,4 +577,84 @@ void TestBackendTaskFollow::productRequestsCarryTheSpectralChoice()
     const QJsonObject both = bright.applyTo({});
     QCOMPARE(both.value(u"display_unit"_s).toString(), u"mJy/beam"_s);
     QCOMPARE(both.value(u"spectral_unit"_s).toString(), u"GHz"_s);
+}
+
+void TestBackendTaskFollow::aRequestTaskIdHasTheRegistrysShape()
+{
+    // backend/app/work_scope.py accepts exactly task_ and 16 lower-case hex digits.
+    const QRegularExpression shape(u"^task_[0-9a-f]{16}$"_s);
+    const QString a = visivo::newRequestTaskId(), b = visivo::newRequestTaskId();
+    QVERIFY2(shape.match(a).hasMatch(), qPrintable(a));
+    QVERIFY(a != b);
+}
+
+void TestBackendTaskFollow::aRequestsProgressIsReadFromItsTaskRecord()
+{
+    const auto running = visivo::parseRequestProgress(QJsonObject{
+            { u"valid"_s, true }, { u"status"_s, u"running"_s }, { u"progress"_s, 0.42 },
+            { u"message"_s, u"Finding neighbours: 42,000,000 of 100,000,000 particles"_s } });
+    QVERIFY(running.known);
+    QCOMPARE(running.fraction, 0.42);
+    QVERIFY(running.message.startsWith(u"Finding neighbours"_s));
+    // A task that has said nothing yet is at 0: no bar, only the clock.
+    const auto fresh = visivo::parseRequestProgress(QJsonObject{
+            { u"valid"_s, true }, { u"status"_s, u"running"_s }, { u"progress"_s, 0.0 } });
+    QVERIFY(fresh.known);
+    QVERIFY(fresh.fraction < 0.0);
+    // Not a task record (the backend has not made it yet, or an error body).
+    QVERIFY(!visivo::parseRequestProgress(QJsonObject{ { u"detail"_s, u"Not Found"_s } }).known);
+}
+
+void TestBackendTaskFollow::theWaitTextNamesTheStageAndTheTime()
+{
+    visivo::RequestProgress none;
+    QCOMPARE(visivo::describeRequestProgress(u"Preparing ray-traced particle light"_s, 272000,
+                                             none),
+             u"Preparing ray-traced particle light…\n4 min 32 s elapsed."_s);
+    visivo::RequestProgress state;
+    state.known = true;
+    state.fraction = 0.5;
+    state.message = u"Reading positions: 1 of 2 rows"_s;
+    const QString text = visivo::describeRequestProgress(u"Preparing"_s, 5000, state);
+    QVERIFY(text.contains(u"Reading positions: 1 of 2 rows (50 %)"_s));
+    QVERIFY(text.endsWith(u"5 s elapsed."_s));
+    // The shared sheet's own text keeps its clock.
+    QVERIFY(visivo::describeTaskProgress(u"Computing"_s, TaskPhase::Running, 65000)
+                    .contains(u"1 min 05 s elapsed"_s));
+}
+
+void TestBackendTaskFollow::aColdRemoteFileSystemGetsALongerTimeoutAndOneRetry()
+{
+    // The first listing of a cold folder on a cluster timed out at 5 s with a modal
+    // error, and the first query of 224 M particles at 120 s (issue #723).
+    QCOMPARE(BackendClient::requestTimeoutForPath(u"/v1/files/list"_s, false).count(), 5000);
+    QCOMPARE(BackendClient::requestTimeoutForPath(u"/v1/files/list"_s, true).count(), 30000);
+    QCOMPARE(BackendClient::requestTimeoutForPath(u"/v1/catalogue/query"_s, false).count(),
+             120000);
+    QCOMPARE(BackendClient::requestTimeoutForPath(u"/v1/catalogue/query"_s, true).count(),
+             300000);
+    // The health check stays quick everywhere: it decides whether a backend is there.
+    QCOMPARE(BackendClient::requestTimeoutForPath(u"/health"_s, true).count(), 5000);
+    // Retried once, for the reads that give the same answer twice, on a remote backend only.
+    for (const QString &path : { u"/v1/files/list"_s, u"/v1/files/header"_s,
+                                 u"/v1/catalogue/query"_s }) {
+        QCOMPARE(BackendClient::timeoutRetriesFor(path, true), 1);
+        QCOMPARE(BackendClient::timeoutRetriesFor(path, false), 0);
+    }
+    // A table query only when it is the plain first page: a sorted, filtered or
+    // later page is a scan of every row, and the first one is still running.
+    const QJsonObject sorted{ { u"offset"_s, 0 },
+                              { u"sort"_s, QJsonObject{ { u"field"_s, u"mass"_s } } } };
+    const QJsonObject filtered{ { u"filters"_s, QJsonArray{ QJsonObject{ { u"op"_s, u"gt"_s } } } } };
+    const QJsonObject later{ { u"offset"_s, 5000 } };
+    const QJsonObject evenSampled{ { u"even_sample"_s, true }, { u"phase"_s, 3 } };
+    QCOMPARE(BackendClient::timeoutRetriesFor(u"/v1/catalogue/query"_s, true,
+                                              QJsonObject{ { u"offset"_s, 0 },
+                                                           { u"filters"_s, QJsonArray() } }),
+             1);
+    for (const QJsonObject &body : { sorted, filtered, later, evenSampled })
+        QCOMPARE(BackendClient::timeoutRetriesFor(u"/v1/catalogue/query"_s, true, body), 0);
+    // Never a computation: asking again would start it again.
+    QCOMPARE(BackendClient::timeoutRetriesFor(u"/v1/cube/moment"_s, true), 0);
+    QCOMPARE(BackendClient::timeoutRetriesFor(u"/v1/datasets/open"_s, true), 0);
 }

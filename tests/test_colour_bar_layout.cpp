@@ -1,0 +1,191 @@
+#include "TestColourBarLayout.h"
+
+#include "gui/ColourBarLayout.h"
+
+#include <QtTest>
+
+#include <cmath>
+
+using namespace Qt::Literals::StringLiterals;
+namespace cb = visivo::colourbar;
+
+void TestColourBarLayout::barIsAsWideAsItsWidestText()
+{
+    const int reserve = 100;
+    // Labels wider than the title: the strip, the tick and the labels.
+    QCOMPARE(cb::barWidth(60, 20, 0, 0, reserve),
+             std::max(cb::kPad + cb::kSwatchWidth + cb::kTickLength + 4 + 60 + cb::kPad,
+                      cb::kPad + reserve + cb::kPad));
+    // A long title widens the bar past the reserved caption.
+    QCOMPARE(cb::barWidth(10, 400, 0, 0, reserve), cb::kPad + 400 + cb::kPad);
+    // So does a note.
+    QCOMPARE(cb::barWidth(10, 20, 300, 0, reserve), cb::kPad + 300 + cb::kPad);
+}
+
+void TestColourBarLayout::barKeepsRoomForTheLongestCaption()
+{
+    // The width does not change with the caption's own text, as long as that is
+    // shorter than the reserve: the bar does not shift as the threshold moves.
+    QCOMPARE(cb::barWidth(30, 10, 0, 40, 120), cb::barWidth(30, 10, 0, 90, 120));
+    QCOMPARE(cb::barWidth(30, 10, 0, 0, 120), cb::barWidth(30, 10, 0, 90, 120));
+}
+
+void TestColourBarLayout::columnIsEmptyWithoutBars()
+{
+    // No bar, no strip: the data has the whole view.
+    QCOMPARE(cb::columnWidth({}), 0);
+}
+
+void TestColourBarLayout::columnHoldsBarsSideBySide()
+{
+    const int one = cb::columnWidth({ 90 });
+    QCOMPARE(one, cb::kDataGap + 90 + cb::kColumnMargin);
+    // Two bars: both widths and one gap between them.
+    const int two = cb::columnWidth({ 90, 110 });
+    QCOMPARE(two, cb::kDataGap + 90 + cb::kBarGap + 110 + cb::kColumnMargin);
+    QVERIFY(two > one);
+    // Three, as the main bar and two fields.
+    QCOMPARE(cb::columnWidth({ 90, 90, 90 }),
+             cb::kDataGap + 270 + 2 * cb::kBarGap + cb::kColumnMargin);
+}
+
+void TestColourBarLayout::offsetsStartAtTheEdge()
+{
+    const QVector<int> widths{ 90, 110, 80 };
+    const QVector<int> offsets = cb::offsetsFromRight(widths);
+    QCOMPARE(offsets.size(), 3);
+    QCOMPARE(offsets[0], 0);
+    QCOMPARE(offsets[1], 90 + cb::kBarGap);
+    QCOMPARE(offsets[2], 90 + cb::kBarGap + 110 + cb::kBarGap);
+    // The last bar's reach is what the column is as wide as (less its gaps to
+    // the data and the margin).
+    QCOMPARE(cb::columnWidth(widths), cb::kDataGap + offsets[2] + 80 + cb::kColumnMargin);
+}
+
+void TestColourBarLayout::ticksAreFiveLabelledQuarters()
+{
+    const auto ticks = cb::scaleTicks([](double u) { return 10.0 * u; });
+    QCOMPARE(ticks.size(), 5);
+    QCOMPARE(ticks[0].first, 0.0);
+    QCOMPARE(ticks[2].first, 0.5);
+    QCOMPARE(ticks[4].first, 1.0);
+    QCOMPARE(ticks[0].second, u"0"_s);
+    QCOMPARE(ticks[2].second, u"5"_s);
+    QCOMPARE(ticks[4].second, u"10"_s);
+}
+
+void TestColourBarLayout::ticksFollowTheScale()
+{
+    // A log bar over 1..10000: each label is its value, the position is the
+    // quarter of the bar, and the labels are the one notation of tickLabels().
+    const auto ticks = cb::scaleTicks([](double u) { return std::pow(10.0, 4.0 * u); });
+    QCOMPARE(ticks.size(), 5);
+    QVector<double> values;
+    for (const auto &tick : ticks)
+        values << std::pow(10.0, 4.0 * tick.first);
+    QStringList expected = visivo::tickLabels(values);
+    for (int i = 0; i < 5; ++i)
+        QCOMPARE(ticks[i].second, expected[i]);
+    QCOMPARE(ticks[0].second.toDouble(), 1.0);
+    QCOMPARE(ticks[4].second.toDouble(), 10000.0);
+    // A power scale (the bar's colours at t^2): the value at the middle is a quarter
+    // of the way, not the half.
+    const auto power = cb::scaleTicks([](double u) { return u * u * 8.0; });
+    QCOMPARE(power[2].second.toDouble(), 2.0);
+}
+
+void TestColourBarLayout::thresholdCaptionSaysWhenOutsideTheRange()
+{
+    QCOMPARE(cb::thresholdCaption(0.25, 0.0, 1.0), u"threshold 0.25"_s);
+    QCOMPARE(cb::thresholdCaption(-2.0, 0.0, 1.0), u"threshold -2 < Min"_s);
+    QCOMPARE(cb::thresholdCaption(3.0, 0.0, 1.0), u"threshold 3 > Max"_s);
+}
+
+void TestColourBarLayout::slimBarKeepsTheStripAndThreeTicks()
+{
+    // No title, note or caption: the strip, its ticks and a little padding.
+    QCOMPARE(cb::slimBarWidth(50),
+             cb::kSlimPad + cb::kSwatchWidth + cb::kTickLength + 4 + 50 + cb::kSlimPad);
+    QVERIFY(cb::slimBarWidth(50) < cb::barWidth(50, 20, 0, 0, 120));
+    QCOMPARE(cb::slimColumnWidth({}), 0);
+    QCOMPARE(cb::slimColumnWidth({ 80 }), cb::kSlimGap + 80 + cb::kSlimMargin);
+    QVERIFY(cb::slimColumnWidth({ 80 }) < cb::columnWidth({ 80 }));
+    // Five ticks keep the two ends and the middle; fewer are kept as they are.
+    QCOMPARE(cb::slimTickIndices(5), QVector<int>({ 0, 2, 4 }));
+    QCOMPARE(cb::slimTickIndices(2), QVector<int>({ 0, 1 }));
+    QCOMPARE(cb::slimTickIndices(0), QVector<int>());
+}
+
+void TestColourBarLayout::ticksThinOutOnAShortBar()
+{
+    // Five ticks at the quarters, a label needing 16 px: a bar of 200 px keeps all,
+    // one of 60 px (15 px between ticks) the ends and the middle, 30 px the ends,
+    // 10 px the first.
+    const QVector<double> at{ 0.0, 0.25, 0.5, 0.75, 1.0 };
+    QCOMPARE(cb::ticksThatFit(at, 200, 16), QVector<int>({ 0, 1, 2, 3, 4 }));
+    QCOMPARE(cb::ticksThatFit(at, 64, 16), QVector<int>({ 0, 1, 2, 3, 4 }));
+    QCOMPARE(cb::ticksThatFit(at, 60, 16), QVector<int>({ 0, 2, 4 }));
+    QCOMPARE(cb::ticksThatFit(at, 30, 16), QVector<int>({ 0, 4 }));
+    QCOMPARE(cb::ticksThatFit(at, 10, 16), QVector<int>({ 0 }));
+    QCOMPARE(cb::ticksThatFit({}, 100, 16), QVector<int>());
+    // Whatever is kept never has two labels closer than the gap.
+    for (int span = 0; span <= 300; span += 7) {
+        const QVector<int> keep = cb::ticksThatFit(at, span, 16);
+        for (int k = 1; k < keep.size(); ++k)
+            QVERIFY((at[keep[k]] - at[keep[k - 1]]) * span >= 16);
+    }
+}
+
+void TestColourBarLayout::everyBarOfAGutterSpansTheImage()
+{
+    // A span given to a bar is its extent, exactly, whatever the host's height or
+    // the bar's own text: two bars given the image's span coincide (issue #682).
+    const std::optional<QPair<int, int>> image = QPair<int, int>(224, 573);
+    for (const int host : { 400, 810, 1200 }) {
+        const auto first = cb::verticalExtent(host, image);
+        const auto second = cb::verticalExtent(host, image);
+        QVERIFY(first.first == 224 && first.second == 573);
+        QVERIFY(second == first);
+    }
+    // A negative height is none at all.
+    const std::optional<QPair<int, int>> negative = QPair<int, int>(10, -5);
+    QCOMPARE(cb::verticalExtent(500, negative).second, 0);
+    // Without a span: 10 % to 90 % of the host, clear of the header controls.
+    const auto plain = cb::verticalExtent(1000, std::nullopt);
+    QCOMPARE(plain.first, 100);
+    QCOMPARE(plain.first + plain.second, 900);
+    QVERIFY(cb::verticalExtent(300, std::nullopt).first >= 44);
+}
+
+void TestColourBarLayout::wideEnoughPaneKeepsTheFullBar()
+{
+    const auto plan = cb::planPaneGutter(500.0, 136.0, 112.0, 93.0);
+    QCOMPARE(plan.fit, cb::BarFit::Full);
+    QCOMPARE(plan.right, 112.0);
+    QVERIFY(plan.left >= cb::kAxisMinPx && plan.left <= 136.0);
+}
+
+void TestColourBarLayout::narrowPaneKeepsAxisLabelsAndSlimsTheBar()
+{
+    // 2 panes beside the Inspector: a slice 255 px wide (the case found in #693).
+    const auto plan = cb::planPaneGutter(255.0, 136.0, 112.0, 93.0);
+    QCOMPARE(plan.fit, cb::BarFit::Slim);
+    QCOMPARE(plan.right, 93.0);
+    // The axis labels are reserved first: never under what they need.
+    QVERIFY(plan.left >= cb::kAxisMinPx);
+    // The picture keeps its room.
+    QVERIFY(255.0 - plan.left - plan.right >= cb::kMinDataPx);
+}
+
+void TestColourBarLayout::tooNarrowPaneHidesTheBar()
+{
+    const auto plan = cb::planPaneGutter(200.0, 136.0, 112.0, 93.0);
+    QCOMPARE(plan.fit, cb::BarFit::Hidden);
+    QVERIFY(plan.left >= cb::kAxisMinPx);
+    QVERIFY(200.0 - plan.left - plan.right >= cb::kMinDataPx);
+    QCOMPARE(cb::hiddenBarHint(), u"colour bar hidden: pane too narrow"_s);
+    // Axes hidden (a thin 12 px column): the bar still fits at this width.
+    const auto bare = cb::planPaneGutter(255.0, 12.0, 112.0, 93.0);
+    QCOMPARE(bare.fit, cb::BarFit::Full);
+    QCOMPARE(bare.left, 12.0);
+}

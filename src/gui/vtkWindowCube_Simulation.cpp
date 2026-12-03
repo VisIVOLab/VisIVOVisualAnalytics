@@ -215,7 +215,9 @@ void vtkWindowCube::refreshSimulationRows()
     }
     if (m_simTimeLabel) {
         const QString text = visivo::units::timeLabel(m_physicalUnits, m_showPhysical);
-        m_simTimeLabel->setText(text.isEmpty() ? u"-"_s : text);
+        // Styled again, as every row that changes after it was built: the label
+        // elides from the text it was last given.
+        visivo::dock::styleValueLabel(m_simTimeLabel, text.isEmpty() ? u"-"_s : text);
     }
     this->updateSeriesTimelineUi();   // the timeline's time label follows the units (#586)
 }
@@ -302,11 +304,20 @@ void vtkWindowCube::rescaleVolumeForDisplayUnits(double oldScale, double newScal
     this->refreshVolumeColorbar();
 }
 
-void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)
+void vtkWindowCube::addSimulationDisplaySections(QVBoxLayout *rootLay)
 {
-    if (!panel || !m_simulationVolume)
+    if (!rootLay || !m_simulationVolume)
         return;
-    panel->addPropertyCaption(u"SLICE"_s);
+    using visivo::dock::CollapsibleSection;
+    using visivo::dock::makeKeyValueRow;
+    QWidget *dockRoot = rootLay->parentWidget();
+    // One row of a section: the same label column as the Inspector's rows.
+    const auto addRow = [dockRoot](CollapsibleSection *section, const QString &key,
+                                   QWidget *value) {
+        section->contentLayout()->addWidget(makeKeyValueRow(key, value, dockRoot));
+    };
+    auto *slice = new CollapsibleSection(u"SLICE"_s, true, false, dockRoot);
+    rootLay->addWidget(slice);
 
     m_sliceAxisCombo = new QComboBox();
     m_sliceAxisCombo->addItems({ u"X"_s, u"Y"_s, u"Z"_s });
@@ -315,7 +326,7 @@ void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)
     QObject::connect(m_sliceAxisCombo, &QComboBox::currentIndexChanged, this, [this](int i) {
         this->setSliceAxis(visivo::simvol::axisFromIndex(i));
     });
-    panel->addPropertyRow(u"Along"_s, m_sliceAxisCombo.data());
+    addRow(slice, u"Along"_s, m_sliceAxisCombo.data());
 
     m_sliceCoordEdit = new QLineEdit();
     auto *validator = new QDoubleValidator(m_sliceCoordEdit);
@@ -330,9 +341,10 @@ void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)
         if (ok)
             this->goToSliceCoordinate(typed);
     });
-    panel->addPropertyRow(u"At"_s, m_sliceCoordEdit.data());
+    addRow(slice, u"At"_s, m_sliceCoordEdit.data());
 
-    panel->addPropertyCaption(u"UNITS"_s);
+    auto *units = new CollapsibleSection(u"UNITS"_s, true, false, dockRoot);
+    rootLay->addWidget(units);
     m_unitsControl = new PhysicalUnitsControl();
     m_unitsControl->setDataset(this->remoteBackendUrl, this->remoteBackendToken,
                                this->remoteSessionId, this->remoteDatasetId);
@@ -352,7 +364,7 @@ void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)
                          this->refreshSimulationRows();
                          this->reloadForDisplayUnits();
                      });
-    panel->addPropertyRow(u"Units"_s, m_unitsControl.data());
+    addRow(units, u"Units"_s, m_unitsControl.data());
 
     // Where the run's dbl.out, grid.out and definitions.h are (issue #585): the
     // choice made when the output opened, changed here. PLUTO runs only.
@@ -378,7 +390,7 @@ void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)
             if (!note.isEmpty())
                 QMessageBox::information(this, u"PLUTO files"_s, note);
         });
-        panel->addPropertyRow(u"Run files"_s, files);
+        addRow(units, u"Run files"_s, files);
     }
 
     // The same controls in View > Units, where a user looks before the
@@ -402,7 +414,10 @@ void vtkWindowCube::addSimulationInspectorRows(InspectorPanel *panel)
         });
     }
     m_simTimeLabel = new QLabel(u"-"_s);
-    panel->addPropertyRow(u"Time"_s, m_simTimeLabel.data());
+    visivo::dock::styleValueLabel(m_simTimeLabel, u"-"_s);
+    addRow(units, u"Time"_s, m_simTimeLabel.data());
     this->refreshSimulationRows();
-    this->addFieldInspectorRows(panel);
+    this->addSeriesDisplaySection(rootLay);   // the run's outputs as a timeline (#586)
+    this->addFieldDisplaySection(rootLay);
+    this->addAmrDisplaySection(rootLay);
 }

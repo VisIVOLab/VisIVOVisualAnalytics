@@ -4,6 +4,7 @@
 #include "app/SessionRemoval.h"
 #include <QMenu>
 #include "vtkWindowCatalogue3D.h"
+#include "theme/DockWidgets.h"
 #include "BackendLocality.h"
 #include "CatalogueFormat.h"
 #include "app/DatasetName.h"
@@ -154,49 +155,45 @@ void vtkWindowCatalogue3D::buildControlPages()
     {
         auto *pageViz    = new QWidget;
         auto *pageLayout = new QVBoxLayout(pageViz);
-        pageLayout->setContentsMargins(8, 8, 8, 8);
-        pageLayout->setSpacing(8);
-
-        auto *vizHdr = new QLabel(u"VISUALIZATION"_s, pageViz);
-        vizHdr->setStyleSheet(hdrStyle);
-        pageLayout->addWidget(vizHdr);
+        // The sections bring their own margins and headers, the same
+        // CollapsibleSection the cube window's left dock and the Inspector use
+        // (#684): the dock's title says what the page is.
+        pageLayout->setContentsMargins(0, 0, 0, 0);
+        pageLayout->setSpacing(0);
+        using visivo::dock::CollapsibleSection;
+        using visivo::dock::makeKeyValueRow;
+        const auto addSection = [pageViz, pageLayout](const QString &title) {
+            auto *section = new CollapsibleSection(title, true, false, pageViz);
+            pageLayout->addWidget(section);
+            return section;
+        };
+        // One label-column row, as in every other section of both docks.
+        const auto addRow = [](CollapsibleSection *section, const QString &key, QWidget *control) {
+            section->contentLayout()->addWidget(makeKeyValueRow(key, control));
+        };
 
         // A comparison used to be visible only as a suffix in the window title.
-        // Keep its meaning beside the controls the user is actually changing.
-        this->m_comparisonCard = new QFrame(pageViz);
-        this->m_comparisonCard->setObjectName(u"comparisonCard"_s);
-        this->m_comparisonCard->setStyleSheet(
-                cardStyle
-                + u"QFrame#comparisonCard { border: 1px solid #0099cc; }"_s);
-        auto *comparisonLayout = new QVBoxLayout(this->m_comparisonCard);
-        comparisonLayout->setContentsMargins(8, 8, 8, 8);
-        comparisonLayout->setSpacing(6);
-        this->m_comparisonSummary = new QLabel(this->m_comparisonCard);
+        // Keep its meaning beside the controls the user is actually changing. The
+        // way to add a quantity is a tool (Tools > Quantities), not a button here.
+        auto *comparison = addSection(u"COMPARISON"_s);
+        this->m_comparisonCard = comparison;
+        this->m_comparisonSummary = new QLabel(comparison);
         this->m_comparisonSummary->setWordWrap(true);
         this->m_comparisonSummary->setTextFormat(Qt::RichText);
-        comparisonLayout->addWidget(this->m_comparisonSummary);
-        auto *comparisonButtons = new QHBoxLayout;
-        // Linked and Match rendering are the pane toolbar's (Linked, "render"), and each
-        // pane's header has its own Linked: one control per state, so none here.
-        auto *addQuantity = new QPushButton(u"Add another quantity…"_s,
-                                            this->m_comparisonCard);
-        addQuantity->setToolTip(
-                u"Open another view of these same particles. Camera and source selection "
-                 "will stay linked; its physical quantity and colour settings stay independent."_s);
-        comparisonButtons->addWidget(addQuantity);
-        comparisonLayout->addLayout(comparisonButtons);
-        QObject::connect(addQuantity, &QPushButton::clicked, this,
-                         &vtkWindowCatalogue3D::openQuantityComparison);
-        this->m_comparisonCard->hide();
-        pageLayout->addWidget(this->m_comparisonCard);
+        comparison->contentLayout()->addWidget(this->m_comparisonSummary);
+        comparison->hide();
 
         // The controls every snapshot timeline has are one widget, hosted by the cube
         // window too (#586); what follows is this window's own.
+        auto *timelineSection = addSection(u"SNAPSHOT TIMELINE"_s);
+        this->m_timelineSection = timelineSection;
         auto *timeline = new SnapshotTimelineCard(
-                u"SNAPSHOT TIMELINE"_s,
+                QString(),
                 u"Open another output of this simulation. Linked quantity views move together; "
                  "source selections are cleared because identity across outputs is not assumed."_s,
-                cardStyle, subHdrStyle, pageViz);
+                QString(), QString());
+        timeline->body()->setContentsMargins(0, 0, 0, 0);
+        timelineSection->contentLayout()->addWidget(timeline);
         this->m_timelineCard = timeline;
         auto *timelineLayout = timeline->body();
         this->m_timelineSummary = timeline->summary();
@@ -263,11 +260,17 @@ void vtkWindowCatalogue3D::buildControlPages()
                          &vtkWindowCatalogue3D::switchSnapshotIndex);
         QObject::connect(this->m_timelineTimer, &QTimer::timeout, this,
                          [this]() { this->stepSnapshot(1); });
-        this->m_timelineCard->hide();
-        pageLayout->addWidget(this->m_timelineCard);
+        timelineSection->hide();
+
+        // The loading controls sit above the sections, padded as their rows are.
+        auto *loadBox = new QWidget(pageViz);
+        auto *loadBoxLayout = new QVBoxLayout(loadBox);
+        loadBoxLayout->setContentsMargins(10, 0, 10, 0);
+        loadBoxLayout->setSpacing(4);
+        pageLayout->addWidget(loadBox);
 
         // Query and scene preparation can take time before the source count changes.
-        this->m_loadIndicator = new QWidget(pageViz);
+        this->m_loadIndicator = new QWidget(loadBox);
         auto *loadLayout = new QVBoxLayout(this->m_loadIndicator);
         loadLayout->setContentsMargins(0, 0, 0, 0);
         loadLayout->setSpacing(4);
@@ -279,36 +282,30 @@ void vtkWindowCatalogue3D::buildControlPages()
         loadProgress->setTextVisible(false);
         loadLayout->addWidget(loadProgress);
         this->m_loadIndicator->hide();
-        pageLayout->addWidget(this->m_loadIndicator);
+        loadBoxLayout->addWidget(this->m_loadIndicator);
 
         // Loading belongs to the scene, independently of whether filters are open.
-        this->btnLoadMore = new QPushButton(u"Load more…"_s, pageViz);
+        this->btnLoadMore = new QPushButton(u"Load more…"_s, loadBox);
         this->btnLoadMore->setVisible(false);
         this->btnLoadMore->setToolTip(
                 u"Add another random sample from the full catalogue, without duplicating "
                 u"sources already loaded."_s);
-        pageLayout->addWidget(this->btnLoadMore);
+        loadBoxLayout->addWidget(this->btnLoadMore);
         QObject::connect(this->btnLoadMore, &QPushButton::clicked,
                          this, &vtkWindowCatalogue3D::loadMoreEntries);
 
-        this->btnLoadAll = new QPushButton(u"Load all"_s, pageViz);
+        this->btnLoadAll = new QPushButton(u"Load all"_s, loadBox);
         this->btnLoadAll->setVisible(false);
         this->btnLoadAll->setToolTip(
                 u"Load every remaining source at once (no paging). May use significant "
                 u"memory for very large catalogues."_s);
-        pageLayout->addWidget(this->btnLoadAll);
+        loadBoxLayout->addWidget(this->btnLoadAll);
         QObject::connect(this->btnLoadAll, &QPushButton::clicked,
                          this, &vtkWindowCatalogue3D::loadAllEntries);
 
         // ── Source Representation card ────────────────────────────────────────
-        auto *reprCard   = new QFrame(pageViz);
-        reprCard->setStyleSheet(cardStyle);
-        auto *reprLayout = new QVBoxLayout(reprCard);
-        reprLayout->setContentsMargins(8, 8, 8, 8);
-        reprLayout->setSpacing(6);
-        auto *reprHdr = new QLabel(u"SOURCE REPRESENTATION"_s, reprCard);
-        reprHdr->setStyleSheet(subHdrStyle);
-        reprLayout->addWidget(reprHdr);
+        auto *reprCard   = addSection(u"SOURCE REPRESENTATION"_s);
+        auto *reprLayout = reprCard->contentLayout();
 
         this->comboGeometry = new QComboBox(reprCard);
         this->comboGeometry->addItems({ u"Ellipsoid"_s, u"Sphere"_s, u"Point"_s, u"Cross"_s,
@@ -317,10 +314,7 @@ void vtkWindowCatalogue3D::buildControlPages()
                 4, u"Emissive Gaussian splats: dense regions add up to bright, sparse ones stay "
                    u"faint but visible (a simulation's particles)"_s,
                 Qt::ToolTipRole);
-        auto *reprForm = new QFormLayout;
-        reprForm->setContentsMargins(0, 0, 0, 0);
-        reprForm->addRow(u"Shape"_s, this->comboGeometry);
-        reprLayout->addLayout(reprForm);
+        addRow(reprCard, u"Shape"_s, this->comboGeometry);
         // Ray-traced light is a way of drawing the table, not a shape: a check
         // of its own, named and placed as in the cube viewer (under the
         // drawing controls, its settings opening below).
@@ -341,40 +335,21 @@ void vtkWindowCatalogue3D::buildControlPages()
         reprLayout->addWidget(this->m_componentsCheck);
         reprLayout->addWidget(ui->chkLabels);
         reprLayout->addWidget(ui->chkMorphColors);
-        pageLayout->addWidget(reprCard);
         this->m_reprCard = reprCard;
         this->m_vizPageLayout = pageLayout;
 
         // ── Axis Mapping card ─────────────────────────────────────────────────
-        auto *axisCard   = new QFrame(pageViz);
-        axisCard->setStyleSheet(cardStyle);
-        auto *axisLayout = new QVBoxLayout(axisCard);
-        axisLayout->setContentsMargins(8, 8, 8, 8);
-        axisLayout->setSpacing(6);
-        auto *axisHdr = new QLabel(u"AXIS MAPPING"_s, axisCard);
-        axisHdr->setStyleSheet(subHdrStyle);
-        axisLayout->addWidget(axisHdr);
+        auto *axisCard = addSection(u"AXIS MAPPING"_s);
 
         this->comboMapX = new QComboBox(axisCard);
         this->comboMapY = new QComboBox(axisCard);
         this->comboMapZ = new QComboBox(axisCard);
-        auto *axisForm = new QFormLayout;
-        axisForm->setContentsMargins(0, 0, 0, 0);
-        axisForm->addRow(u"X"_s, this->comboMapX);
-        axisForm->addRow(u"Y"_s, this->comboMapY);
-        axisForm->addRow(u"Z"_s, this->comboMapZ);
-        axisLayout->addLayout(axisForm);
-        pageLayout->addWidget(axisCard);
+        addRow(axisCard, u"X"_s, this->comboMapX);
+        addRow(axisCard, u"Y"_s, this->comboMapY);
+        addRow(axisCard, u"Z"_s, this->comboMapZ);
 
         // ── Visual Encoding card ──────────────────────────────────────────────
-        auto *encCard   = new QFrame(pageViz);
-        encCard->setStyleSheet(cardStyle);
-        auto *encLayout = new QVBoxLayout(encCard);
-        encLayout->setContentsMargins(8, 8, 8, 8);
-        encLayout->setSpacing(6);
-        auto *encHdr = new QLabel(u"VISUAL ENCODING"_s, encCard);
-        encHdr->setStyleSheet(subHdrStyle);
-        encLayout->addWidget(encHdr);
+        auto *encCard = addSection(u"VISUAL ENCODING"_s);
 
         // Size combo doubles as comboSizeMode (same widget, two member aliases).
         this->comboSizeMode = new QComboBox(encCard);
@@ -411,14 +386,12 @@ void vtkWindowCatalogue3D::buildControlPages()
         this->spinColorGamma->setValue(2.0);
         this->spinColorGamma->setToolTip(u"Exponent γ for the Power stretch (t^γ)."_s);
         this->spinColorGamma->setEnabled(false);  // enabled only in Power mode
-        auto *encForm = new QFormLayout;
-        encForm->setContentsMargins(0, 0, 0, 0);
-        encForm->addRow(u"Size"_s,  this->comboSizeMode);
-        encForm->addRow(u"Colour by"_s, this->comboMapColor);
+        addRow(encCard, u"Size"_s,  this->comboSizeMode);
+        addRow(encCard, u"Colour by"_s, this->comboMapColor);
         // The colour map, and Edit: its scale and Min..Max, in the LUT editor
         // the cube viewer uses (the scale is chosen there, not in this panel).
         // The map on a row of its own: its gradient and its name both show.
-        encForm->addRow(u"Colormap"_s, this->comboColormap);
+        addRow(encCard, u"Colormap"_s, this->comboColormap);
         auto *editLut = new QPushButton(u"Range and scale…"_s, encCard);
         // May shrink with the column: a button's text is not a minimum width.
         editLut->setMinimumWidth(60);
@@ -426,14 +399,13 @@ void vtkWindowCatalogue3D::buildControlPages()
         editLut->setToolTip(u"Colour range, scale (Linear, Log, Sqrt, Square, Power) and "
                             u"colour map, over the histogram of the colour column"_s);
         QObject::connect(editLut, &QPushButton::clicked, this, [this]() { this->showLutEditor(); });
-        encForm->addRow(QString(), editLut);
-        encForm->addRow(u"Color scale"_s, this->comboColorScale);
-        encForm->addRow(u"Power γ"_s, this->spinColorGamma);
+        addRow(encCard, QString(), editLut);
+        addRow(encCard, u"Color scale"_s, this->comboColorScale);
+        addRow(encCard, u"Power γ"_s, this->spinColorGamma);
         // Kept as the state the editor sets; not shown.
-        encForm->setRowVisible(this->comboColorScale, false);
-        encForm->setRowVisible(this->spinColorGamma, false);
-        this->m_encForm = encForm;
-        encForm->addRow(u"Scale"_s, ui->sliderScale);
+        visivo::dock::setRowVisible(this->comboColorScale, false);
+        visivo::dock::setRowVisible(this->spinColorGamma, false);
+        addRow(encCard, u"Scale"_s, ui->sliderScale);
 
         // The splats' width (issue #603): one for all, or per particle as the
         // ray-traced view sizes its Gaussians; the slider scales either.
@@ -475,7 +447,7 @@ void vtkWindowCatalogue3D::buildControlPages()
             col->addWidget(new QLabel(u"Splat width"_s, this->m_splatWidthRow));
             col->addWidget(this->m_splatWidthCombo);
         }
-        encForm->addRow(this->m_splatWidthRow);
+        encCard->contentLayout()->addWidget(this->m_splatWidthRow);
         // N and the periodic box each get a row of the form, as the other
         // controls: side by side they did not fit the sidebar, and the spin
         // box lost its arrows. The themed spin box pads 10 px a side and keeps
@@ -492,11 +464,11 @@ void vtkWindowCatalogue3D::buildControlPages()
                 u"Particles near a face of the simulation box find their neighbours across it "
                 u"(the box's own period). Off: the faces are edges, and the particles there get "
                 u"wider splats."_s);
-        encForm->addRow(u"Neighbours"_s, this->m_splatNeighbours);
-        encForm->addRow(QString(), this->m_splatPeriodic);
-        encForm->setRowVisible(this->m_splatWidthRow, false);   // splats only
-        encForm->setRowVisible(this->m_splatNeighbours, false);
-        encForm->setRowVisible(this->m_splatPeriodic, false);
+        addRow(encCard, u"Neighbours"_s, this->m_splatNeighbours);
+        addRow(encCard, QString(), this->m_splatPeriodic);
+        visivo::dock::setRowVisible(this->m_splatWidthRow, false);   // splats only
+        visivo::dock::setRowVisible(this->m_splatNeighbours, false);
+        visivo::dock::setRowVisible(this->m_splatPeriodic, false);
         QObject::connect(this->m_splatWidthCombo, &QComboBox::currentIndexChanged, this, [this](int) {
             this->setSplatWidth(ParticleSplatDefaults::splatWidthFromKey(
                     this->m_splatWidthCombo->currentData().toString().toStdString()));
@@ -531,8 +503,7 @@ void vtkWindowCatalogue3D::buildControlPages()
         this->comboRenderBudget->setToolTip(
                 u"Maximum points drawn on the GPU. Above this a density-preserving "
                 u"random subsample is shown; picking and stats still use every source."_s);
-        encForm->addRow(u"Render budget"_s, this->comboRenderBudget);
-        encLayout->addLayout(encForm);
+        addRow(encCard, u"Render budget"_s, this->comboRenderBudget);
 
         QObject::connect(this->comboColorScale, &QComboBox::currentIndexChanged, this,
                          [this](int) { this->updateColorMapping(); });
@@ -558,17 +529,9 @@ void vtkWindowCatalogue3D::buildControlPages()
                                  this->filterStatusLabel->setText(
                                          this->renderBudgetStatusText());
                          });
-        pageLayout->addWidget(encCard);
-
         // ── Scene card ────────────────────────────────────────────────────────
-        auto *sceneCard   = new QFrame(pageViz);
-        sceneCard->setStyleSheet(cardStyle);
-        auto *sceneLayout = new QVBoxLayout(sceneCard);
-        sceneLayout->setContentsMargins(8, 8, 8, 8);
-        sceneLayout->setSpacing(6);
-        auto *sceneHdr = new QLabel(u"SCENE"_s, sceneCard);
-        sceneHdr->setStyleSheet(subHdrStyle);
-        sceneLayout->addWidget(sceneHdr);
+        auto *sceneCard   = addSection(u"SCENE"_s);
+        auto *sceneLayout = sceneCard->contentLayout();
 
         this->chkShowAxes        = new QCheckBox(u"Show axes"_s,          sceneCard);
         this->chkShowBoundingBox = new QCheckBox(u"Show bounding box"_s,  sceneCard);
@@ -612,12 +575,7 @@ void vtkWindowCatalogue3D::buildControlPages()
                 u"(redshift-space distortion). For redshift-only sources the shift\n"
                 u"is just cz/H₀ − comoving D_C(z), not a peculiar velocity."_s);
 
-        auto *sceneForm = new QFormLayout;
-        sceneForm->setContentsMargins(0, 0, 0, 0);
-        sceneForm->addRow(u"Frame"_s, this->comboFrame);
-        this->m_sceneForm = sceneForm;
-        sceneLayout->addLayout(sceneForm);
-        pageLayout->addWidget(sceneCard);
+        addRow(sceneCard, u"Frame"_s, this->comboFrame);
         this->m_sceneCard = sceneCard;
 
         // ── Cosmology card ────────────────────────────────────────────────────
@@ -626,26 +584,14 @@ void vtkWindowCatalogue3D::buildControlPages()
         // under "Scene" between the axes and the bounding box. They also say
         // what they did: the model changed and 300 positions moved, which the
         // status line at the bottom of a different page used to report.
-        auto *cosmoCard = new QFrame(pageViz);
-        cosmoCard->setStyleSheet(cardStyle);
-        auto *cosmoLayout = new QVBoxLayout(cosmoCard);
-        cosmoLayout->setContentsMargins(8, 8, 8, 8);
-        cosmoLayout->setSpacing(6);
-        auto *cosmoHdr = new QLabel(u"COSMOLOGY"_s, cosmoCard);
-        cosmoHdr->setStyleSheet(subHdrStyle);
-        cosmoLayout->addWidget(cosmoHdr);
+        // The calculator and the list of unplaced sources are tools (Tools >
+        // Cosmology); the model and the distance convention stay here, with what
+        // they did.
+        auto *cosmoCard = addSection(u"COSMOLOGY"_s);
+        auto *cosmoLayout = cosmoCard->contentLayout();
 
-        auto *cosmoForm = new QFormLayout;
-        cosmoForm->setContentsMargins(0, 0, 0, 0);
-        cosmoForm->addRow(u"Model"_s, this->comboCosmology);
-        cosmoForm->addRow(u"Distance"_s, this->comboDistanceMode);
-        cosmoLayout->addLayout(cosmoForm);
-        auto *calcButton = new QPushButton(u"Cosmology Calculator\u2026"_s, cosmoCard);
-        calcButton->setToolTip(u"Distances, times and scales for any redshift under this "
-                               u"model, and where the Custom model is defined."_s);
-        QObject::connect(calcButton, &QPushButton::clicked, this,
-                         &vtkWindowCatalogue3D::openCosmologyCalculator);
-        cosmoLayout->addWidget(calcButton);
+        addRow(cosmoCard, u"Model"_s, this->comboCosmology);
+        addRow(cosmoCard, u"Distance"_s, this->comboDistanceMode);
 
         this->m_cosmologyStatus = new QLabel(cosmoCard);
         this->m_cosmologyStatus->setWordWrap(true);
@@ -664,14 +610,6 @@ void vtkWindowCatalogue3D::buildControlPages()
                 u"Below cz = 1000 km/s a distance from the redshift is uncertain by 30 % "
                 u"or more: peculiar velocities are about 300 km/s."_s);
         cosmoLayout->addWidget(this->m_placementStatus);
-        this->m_unplacedButton = new QPushButton(u"Unplaced Sources…"_s, cosmoCard);
-        this->m_unplacedButton->setToolTip(
-                u"The sources left out of the scene for want of a distance, and why."_s);
-        this->m_unplacedButton->hide();
-        QObject::connect(this->m_unplacedButton, &QPushButton::clicked, this,
-                         &vtkWindowCatalogue3D::showUnplacedSources);
-        cosmoLayout->addWidget(this->m_unplacedButton);
-        pageLayout->addWidget(cosmoCard);
         this->m_cosmoCard = cosmoCard;
 
         pageLayout->addStretch(1);
@@ -688,25 +626,11 @@ void vtkWindowCatalogue3D::buildControlPages()
     // Widgets assigned to members here; signal/slot connections wired later
     // in the constructor body after the schema is known.
     {
-        auto *pageFilters = new QWidget;
-        auto *pageLayout  = new QVBoxLayout(pageFilters);
-        pageLayout->setContentsMargins(8, 8, 8, 8);
-        pageLayout->setSpacing(8);
-
-        auto *hdr = new QLabel(u"FILTERS"_s, pageFilters);
-        hdr->setStyleSheet(hdrStyle);
-        pageLayout->addWidget(hdr);
-
-        // Active Filters card.
-        auto *filtersCard   = new QFrame(pageFilters);
-        filtersCard->setStyleSheet(cardStyle);
-        auto *filtersCardLayout = new QVBoxLayout(filtersCard);
-        filtersCardLayout->setContentsMargins(8, 8, 8, 8);
-        filtersCardLayout->setSpacing(6);
-
-        auto *listLabel = new QLabel(u"ACTIVE FILTERS"_s, filtersCard);
-        listLabel->setStyleSheet(subHdrStyle);
-        filtersCardLayout->addWidget(listLabel);
+        // The filters' parameters, in the Inspector's Analysis tab: a section
+        // like the others of both docks (#684), opened by Tools > Filter Rows.
+        auto *pageFilters = new visivo::dock::CollapsibleSection(u"FILTERS"_s, true, false);
+        auto *filtersCardLayout = pageFilters->contentLayout();
+        auto *filtersCard = pageFilters;
 
         this->filterList = new QListWidget(filtersCard);
         this->filterList->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -721,14 +645,9 @@ void vtkWindowCatalogue3D::buildControlPages()
                         .arg(QLatin1StringView(VisivoTheme::kOnSurfaceVariant())));
         filtersCardLayout->addWidget(this->filterStatusLabel);
 
-        pageLayout->addWidget(filtersCard);
-
-        // Actions card.
-        auto *actionsCard   = new QFrame(pageFilters);
-        actionsCard->setStyleSheet(cardStyle);
-        auto *actionsCardLayout = new QVBoxLayout(actionsCard);
-        actionsCardLayout->setContentsMargins(8, 8, 8, 8);
-        actionsCardLayout->setSpacing(4);
+        // The filter buttons, under the list they act on.
+        auto *actionsCard = pageFilters;
+        auto *actionsCardLayout = filtersCardLayout;
 
         this->btnFilterAdd      = new QPushButton(u"Add field filter…"_s, actionsCard);
         this->btnFilterAddSpatial = new QPushButton(u"Select 3-D region…"_s, actionsCard);
@@ -743,8 +662,6 @@ void vtkWindowCatalogue3D::buildControlPages()
         actionsCardLayout->addWidget(this->btnFilterClearAll);
         actionsCardLayout->addWidget(this->btnFilterApply);
 
-        pageLayout->addWidget(actionsCard);
-        pageLayout->addStretch(1);
         this->m_pageFilters = pageFilters;
         pageFilters->setParent(this);
         pageFilters->hide();
@@ -892,6 +809,28 @@ void vtkWindowCatalogue3D::ensureCatalogueDock()
     }
     dockLayout->addWidget(this->catalogueTableView, 1);
 
+    // Why the table is empty, when a first query failed (issue #723).
+    this->m_tableNotice = new QWidget(dockWidget);
+    auto *noticeLayout = new QHBoxLayout(this->m_tableNotice);
+    noticeLayout->setContentsMargins(0, 0, 0, 4);
+    this->m_tableNoticeText = new QLabel(this->m_tableNotice);
+    this->m_tableNoticeText->setWordWrap(true);
+    this->m_tableNoticeText->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    this->m_tableRetry = new QPushButton(u"Retry"_s, this->m_tableNotice);
+    this->m_tableRetry->setToolTip(u"Ask the backend for the first rows again."_s);
+    noticeLayout->addWidget(this->m_tableNoticeText, 1);
+    noticeLayout->addWidget(this->m_tableRetry, 0, Qt::AlignTop);
+    dockLayout->insertWidget(0, this->m_tableNotice);
+    this->m_tableNotice->hide();
+    QObject::connect(this->m_tableRetry, &QPushButton::clicked, this, [this]() {
+        if (this->filterBusy)
+            return;
+        this->m_tableNoticeText->setText(u"Asking the backend for the first rows again…"_s);
+        this->queryAppliedFilters();
+    });
+    if (this->m_firstQueryFailed)
+        this->showTableNotice(this->m_openError);
+
     this->catalogueDock->setWidget(dockWidget);
     this->addDockWidget(Qt::BottomDockWidgetArea, this->catalogueDock);
     QObject::connect(this, &vtkWindowCatalogue3D::sourceSelectionChanged, this,
@@ -985,6 +924,24 @@ void vtkWindowCatalogue3D::ensureCatalogueDock()
                 this->showLutEditor();
         }
     });
+}
+
+void vtkWindowCatalogue3D::showTableNotice(const QString &text)
+{
+    if (!this->m_tableNotice)
+        return;   // the dock is made after the first query: it shows this then
+    this->m_tableNoticeText->setText(
+            u"No rows are loaded: %1\nThe table has %2 rows on the backend. Retry asks for "
+            u"the first rows again."_s
+                    .arg(text.trimmed(),
+                         QLocale().toString(std::max<qint64>(this->m_tableRows, 0))));
+    this->m_tableNotice->show();
+}
+
+void vtkWindowCatalogue3D::hideTableNotice()
+{
+    if (this->m_tableNotice)
+        this->m_tableNotice->hide();
 }
 
 void vtkWindowCatalogue3D::refreshCatalogueTable()
@@ -1257,7 +1214,7 @@ void vtkWindowCatalogue3D::setupWorkspaceDocks()
         panel->addPropertyRow(subfind ? u"Objects"_s : u"Particle type"_s,
                               this->m_componentMetadata.value(u"name"_s).toString());
         if (subfind)
-            panel->addPropertyRow(u"Target interaction"_s,
+            panel->addPropertyRow(u"Interaction"_s,
                                   u"Select to inspect; double-click to frame its radius"_s);
         const QString stored = particleUnitsSummary(
                 this->m_componentMetadata.value(u"units"_s).toObject());
@@ -1266,7 +1223,7 @@ void vtkWindowCatalogue3D::setupWorkspaceDocks()
         const QString physical = particlePhysicalSummary(
                 this->m_componentMetadata.value(u"physical"_s).toObject());
         if (!physical.isEmpty())
-            panel->addPropertyRow(u"Physical conversion"_s, physical);
+            panel->addPropertyRow(u"Conversion"_s, physical);
     }
     // A legacy FoF catalogue's positions were moved into its snapshot's frame
     // (#640): the lead on the row, the backend's whole sentence on hover.
@@ -1298,6 +1255,8 @@ void vtkWindowCatalogue3D::setupWorkspaceDocks()
         this->m_pageFilters->show();
         panel->addAnalysisSection(this->m_pageFilters);
     }
+    // The tools, from the one table that also feeds the Tools menu (#684).
+    this->mountToolsInInspector(panel);
 
     // The copilot becomes the Inspector's own tab, as in the other viewers.
     if (!this->backendUrl.isEmpty()) {
@@ -1495,12 +1454,10 @@ void vtkWindowCatalogue3D::refreshPlacementStatus()
         this->m_placementStatus->setText(sky ? CataloguePlacement::statusText(counts) : QString());
     }
     const bool any = sky && counts.unplaced > 0;
-    if (this->m_unplacedButton) {
-        this->m_unplacedButton->setVisible(any);
-        this->m_unplacedButton->setText(u"Unplaced Sources (%L1)…"_s.arg(counts.unplaced));
-    }
-    if (this->m_actionUnplaced)
-        this->m_actionUnplaced->setEnabled(any);
+    // The list is Tools > Unplaced Sources: its count and its enabled state are
+    // the tool gate's.
+    this->m_unplacedCount = any ? counts.unplaced : 0;
+    this->refreshToolStates();
     // An open table follows a filter or another page: closed when there is
     // nothing left to list, rebuilt when the rows changed.
     if (this->m_unplacedDialog) {

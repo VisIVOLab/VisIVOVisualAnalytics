@@ -2,6 +2,7 @@
 #define vtkWindowCatalogue3D_h
 
 #include "Catalogue3DParser.h"
+#include "CatalogueToolGate.h"
 #include "CataloguePlacement.h"
 #include "CatalogueSelectionKey.h"
 #include "CatalogueSelectionState.h"
@@ -39,6 +40,7 @@
 #include <vector>
 
 class ObjectPropertiesDialog;
+class BlackHoleHistoryDialog;
 class SimulationDiagnosticsDialog;
 class WorkspaceChrome;
 class PaneToolbar;
@@ -80,6 +82,7 @@ class QTableView;
 class Catalogue3DTableModel;
 class MainWindow;
 class QMenu;
+class InspectorPanel;
 class QStackedWidget;
 class QSlider;
 class QSpinBox;
@@ -88,6 +91,7 @@ class QTimer;
 class QFormLayout;
 class LUTCustomizerDialog;
 class VolumeColorbar;
+class ColourBarColumn;
 class vtkImageData;
 class RemotePointView;
 class RaytraceOutput;
@@ -332,11 +336,11 @@ private:
     /// computed with, and how many sources it moved.
     QPointer<QLabel> m_cosmologyStatus;
     /// Under it (issue #265): how many sources are placed, unplaced for want of
-    /// a distance, and placed from cz < 1000 km/s; and the button that lists
-    /// the unplaced ones (hidden when there are none).
+    /// a distance, and placed from cz < 1000 km/s. The list of the unplaced ones
+    /// is a tool (Tools > Cosmology), no longer a button of the left dock.
     QPointer<QLabel> m_placementStatus;
-    QPointer<QPushButton> m_unplacedButton;
     QPointer<QAction> m_actionUnplaced;
+    int m_unplacedCount{ 0 };   ///< sources left out for want of a distance
     /// A plain table of points may be marked as particles or as objects
     /// (ParticleTableRule.h); a snapshot or a VBT is not asked.
     bool m_particleChoiceOffered{ false };
@@ -396,6 +400,10 @@ private:
     void updatePointPositions(bool newSplatBasis = true);
     void updateColorMapping();
     void ensureCatalogueDock();
+    /// The line above the table that says why it is empty (a first query that
+    /// failed, issue #723) with a Retry, or hides it again.
+    void showTableNotice(const QString &text);
+    void hideTableNotice();
     void refreshCatalogueTable();
     void populateMappingControls();
     void updateDockSelectionDetails();
@@ -466,6 +474,12 @@ private:
     /// this SubFind/FoF catalogue (issue #596). One dialog per window, raised again when asked
     /// for again; it selects and frames objects here, and follows the selection made here.
     void openObjectProperties();
+    /// "Black-Hole History…" from a black-hole particle table (issue #708): the history of the
+    /// black hole selected here, by its ID, from the run's `blackhole_details` logs. One window
+    /// per table, which draws the next black hole picked as well.
+    void openBlackHoleHistory();
+    /// Whether this table is a snapshot's black holes (Gadget type 5) with an ID column.
+    bool isBlackHoleTable() const;
     /// Selects the object at row @p sourceRow of this catalogue (its row in the table as
     /// opened on the backend) and, with @p frame, frames it as a double-click does. False,
     /// with a line on the status bar, when the row is not among those loaded here.
@@ -677,9 +691,40 @@ private:
             const;
     /// The toolbar buttons and the Tools actions follow the presets' availability.
     void refreshComparePresetAction();
+
+    // ── Tools (issue #684) ───────────────────────────────────────────────────
+    /// One tool, as it appears everywhere the tools are offered.
+    struct CatalogueTool
+    {
+        QString group;
+        QPointer<QAction> action;   ///< carries its own text, tooltip and state
+    };
+    /// THE list of this window's tools, grouped: CatalogueToolGate::kTable with
+    /// each tool's QAction. It feeds the Tools menu and Inspector > Analysis, as
+    /// cubeTools() and imageTools() do; a tool is added to the table, once.
+    QVector<CatalogueTool> catalogueTools() const;
+    /// Make the actions and the Tools menu. Before the docks: the Inspector
+    /// lists these actions.
+    void setupToolsMenu();
+    /// List every tool in @p panel's Analysis tab.
+    void mountToolsInInspector(InspectorPanel *panel);
+    /// What the gate needs to know, from the window's state.
+    CatalogueToolGate::Inputs toolGateInputs() const;
+    /// Offer and enable each tool as CatalogueToolGate::decide() says, and keep
+    /// the tooltips that carry a reason up to date. Cheap; called when the menu
+    /// opens and when the rows, the dataset or the unplaced count change.
+    void refreshToolStates();
+    /// The phase diagram's tooltip (what it draws, or why it cannot).
+    QString gasPhaseTip(bool *ready = nullptr) const;
+    /// Tools > Filter Rows: the filter list is in the Inspector; show it.
+    void revealFilters();
+    std::array<QPointer<QAction>, CatalogueToolGate::kToolCount> m_toolActions;
+    QPointer<QMenu> m_toolsMenu;
+    QHash<QString, QPointer<QMenu>> m_toolSubmenus;   ///< by group
     QPointer<QToolButton> m_paneCompareButton;     ///< the toolbar's "compare" button
     QPointer<QAction> m_compareQuantitiesAction;   ///< Tools > Compare Quantities
     QPointer<ObjectPropertiesDialog> m_objectProperties;   ///< Tools > Object Properties
+    QPointer<BlackHoleHistoryDialog> m_blackHoleHistory;   ///< Tools > Black-Hole History
     QPointer<QToolButton> m_paneObjectMapsButton;  ///< the toolbar's "object maps" button
     QPointer<QDoubleSpinBox> m_objectMapsBoxSpin;  ///< its box size, physical kpc
     /// How the last Object maps run framed the object (box and centre): a line of the saved
@@ -728,6 +773,8 @@ private:
         /// an object's maps keep one depth (#393). The hue stays each pane's own.
         bool projectedMap{ false };
         double mapDepth{ 0.0 };
+        /// The SPH kernel of those maps (#709): the panes compare one reconstruction.
+        QString mapKernel{ QString::fromLatin1(visivo::smooth::kDefaultSphKernel) };
     };
     ComparisonRepresentation comparisonRepresentation() const;
     void applyComparisonRepresentation(const ComparisonRepresentation &representation);
@@ -839,6 +886,12 @@ private:
     QString backendToken;
     QString remoteDatasetId;
     qint64 m_openFailedAtMs{ -1 };
+    /// The dataset opened but its first rows could not be read: the window is
+    /// there with an empty table, a notice and a Retry (issue #723).
+    bool m_firstQueryFailed{ false };
+    QPointer<QWidget> m_tableNotice;
+    QPointer<QLabel> m_tableNoticeText;
+    QPointer<QPushButton> m_tableRetry;
     qint64 m_byteOrderPromptMs{ 0 };
     QString remoteSessionId;
     /// Windows made with Compare Quantity share this non-empty group.
@@ -1049,9 +1102,10 @@ private:
     QPointer<QComboBox> comboGeometry;
     QPointer<QComboBox> comboRenderBudget;     // GPU point budget (render LOD)
     QPointer<QComboBox> comboSizeMode;
-    QPointer<QFrame> m_comparisonCard;
+    QPointer<QWidget> m_comparisonCard;   ///< its section (CollapsibleSection)
     QPointer<QLabel> m_comparisonSummary;
     QPointer<QFrame> m_timelineCard;
+    QPointer<QWidget> m_timelineSection;   ///< the section that holds it
     QPointer<QLabel> m_timelineSummary;
     QPointer<QSlider> m_timelineSlider;
     QPointer<QPushButton> m_timelinePrevious;
@@ -1215,7 +1269,13 @@ private:
     RenderMode m_renderMode{ RenderMode::Auto };
     bool m_serverSideRendering{ false };   ///< from the open: a VBT, a backend that renders
     int m_tableRows{ 0 };                  ///< rows of the whole table
+    /// Rows the backend's view says it draws (-1: not said): the render badge.
+    qint64 m_remoteDrawnRows{ -1 };
     QPointer<QStackedWidget> m_renderStack;
+    /// The views and the strip of their colour bars side by side (#682): what a pane
+    /// grid takes and gives back, so the bars never cover the data.
+    QPointer<QWidget> m_renderHost;
+    QPointer<ColourBarColumn> m_barColumn;
     QPointer<RemoteRenderWidget> m_remoteWidget;
     QPointer<RemotePointView> m_remoteView;
     QPointer<QAction> m_actRenderRemote;
@@ -1246,8 +1306,6 @@ private:
     /// colour for all (no morphology checkbox).
     bool m_noMorphology{ false };
     QPointer<QWidget> m_cosmoCard;
-    QFormLayout *m_sceneForm{ nullptr };
-    QFormLayout *m_encForm{ nullptr };
     void applyPointTableLayout();
     void choosePointTableDefaults();
     /// The colour a table of points opens with: its preferred quantity, unless
@@ -1332,11 +1390,11 @@ private:
     QPointer<RaytraceViewport> m_rtView;
     QPointer<RaytraceSettingsPanel> m_rtPanel;
     QPointer<RaytraceOutput> m_rtOutput;
-    QPointer<QFrame> m_rtCard;
+    QPointer<QWidget> m_rtCard;           ///< its section (CollapsibleSection)
     QPointer<QVBoxLayout> m_vizPageLayout;
-    QPointer<QFrame> m_reprCard;
+    QPointer<QWidget> m_reprCard;         ///< its section (CollapsibleSection)
     // What only the drawn points use, disabled while the view is ray-traced.
-    QPointer<QFrame> m_sceneCard;
+    QPointer<QWidget> m_sceneCard;        ///< its section (CollapsibleSection)
     void enablePointOnlyControls(bool enabled);
 
     // ── Several components in one picture (issue #394, vtkWindowCatalogue3D_Components.cpp) ──
@@ -1355,7 +1413,7 @@ private:
     /// The stack's page and camera hand-over, as for the ray-traced view.
     void buildComponentsView();
     QPointer<QCheckBox> m_componentsCheck;
-    QPointer<QFrame> m_layersCard;
+    QPointer<QWidget> m_layersCard;       ///< its section (CollapsibleSection)
     QPointer<RaytraceViewport> m_layersView;
     QPointer<ParticleLayersPanel> m_layersPanel;
     QPointer<RaytraceOutput> m_layersOutput;

@@ -2,8 +2,8 @@
 #include "ui_vtkWindowImage.h"
 
 #include "app/BackendClient.h"
+#include "PathProfileTool.h"
 #include "ProductOrigin.h"
-#include "ProfileWidget.h"
 #include "RegionMeasure.h"
 #include "RegionModel.h"
 #include "ToolResultDialog.h"
@@ -17,6 +17,7 @@
 #include <QtConcurrentRun>
 
 #include <cmath>
+#include <set>
 
 using namespace Qt::StringLiterals;
 
@@ -42,74 +43,82 @@ QString vtkWindowImage::worldLabelAtPixel(double x, double y) const
                                  this->formatRemoteOverlayCoordinate(1, frameY));
 }
 
+void vtkWindowImage::setupPathProfile()
+{
+    m_pathProfile = new PathProfileTool(/*cube=*/false, this);
+    // A deleted path takes the rows kept from it: the same removal the Session Data menu runs.
+    m_pathProfile->setRowRemover([this](const QStringList &ids) { this->removeSessionProducts(ids); });
+    m_actPathProfile = ui->menuTools->addAction(u"Profile Along Path"_s);
+    m_actPathProfile->setCheckable(true);
+    m_actPathProfile->setToolTip(
+            u"The values along the selected line or polyline region against the distance along "
+            u"it, averaged across a sampling width. Settings in Inspector ▸ Parameters."_s);
+    QObject::connect(m_actPathProfile, &QAction::toggled, this, [this](bool on) {
+        if (on) {
+            this->refreshPathProfile();
+            this->claimToolSettings(u"Profile along path"_s, m_pathProfile->settings());
+        } else {
+            this->releaseToolSettings(u"Profile along path"_s);
+            this->refreshToolSettingsPanel(/*reveal=*/false);
+        }
+    });
+    QObject::connect(m_pathProfile->settings(), &PathProfileSettings::measureRequested, this, [this]() {
+        if (const auto *r = this->m_regions.selected(); r && visivo::measure::isProfilePath(*r))
+            this->analyzeLineRegion(*r);
+    });
+    QObject::connect(m_pathProfile->settings(), &PathProfileSettings::pvRequested, this,
+                     [this]() { this->extractPvInCubes(); });
+    this->refreshPathProfile();
+}
+
+void vtkWindowImage::refreshPathProfile()
+{
+    if (!m_pathProfile)
+        return;
+    PathProfileSettings *page = m_pathProfile->settings();
+    const auto *r = this->m_regions.selected();
+    const bool path = r && visivo::measure::isProfilePath(*r);
+    page->setPathText(path ? visivo::measure::pathSummary(*r)
+                           : u"Select a line or polyline region (Tools ▸ Polyline Region draws "
+                             u"one)."_s);
+    page->setAvailable(path && !this->remoteDatasetId.isEmpty(),
+                       path ? u"This image is not open on a backend: the profile is read from "
+                              u"the file there."_s
+                            : u"Select a line or polyline region first."_s);
+    page->setPvAvailable(path, u"Select a line or polyline region first."_s);
+    // A path that is gone takes its plot with it.
+    std::set<int> live;
+    for (const visivo::regions::Region &region : this->m_regions.regions())
+        live.insert(region.id);
+    m_pathProfile->closePlotsExcept(live);
+    // A path edited while its plot is open is read again, once the drag ends.
+    if (!m_regionDrag.active)
+        m_pathProfile->remeasureMoved(
+                [this](int id) { return this->m_regions.find(id); });
+}
+
 void vtkWindowImage::analyzeLineRegion(const visivo::regions::Region &line)
 {
-    if (this->remoteDatasetId.isEmpty()) {
-        this->statusBar()->showMessage(
-                u"The profile along a line is read from the file by the backend: this image "
-                u"is not open on one."_s, 6000);
+    if (!m_pathProfile)
         return;
-    }
-    QJsonObject canonical = visivo::regions::toCanonical(line, 0.0);
-    canonical.remove(u"props"_s);
-    const int generation = ++this->m_regionDialogGeneration;
-    this->statusBar()->showMessage(u"%1: reading the profile along the line…"_s.arg(line.name), 4000);
-
-    using Result = BackendRegionProfileResult;
-    auto *watcher = new QFutureWatcher<Result>(this);
-    QObject::connect(watcher, &QFutureWatcher<Result>::finished, this,
-                     [this, watcher, line, generation]() {
-        watcher->deleteLater();
-        const Result p = watcher->result();
-        if (generation != this->m_regionDialogGeneration)
-            return;   // another region measured meanwhile
-        const visivo::regions::Region *now = this->m_regions.find(line.id);
-        if (!now || !visivo::regions::sameGeometry(*now, line))
-            return;   // deleted or moved meanwhile: these numbers are not its
-        if (!p.valid) {
-            QMessageBox::warning(this, u"Line profile"_s,
-                                 p.error.isEmpty() ? u"The backend could not read the profile."_s
-                                                   : p.error);
-            return;
-        }
-        const bool arcsec = p.offsetUnit == QLatin1String("arcsec");
-        const QString title = u"%1  ·  %2 px wide"_s.arg(line.name).arg(p.widthPix);
-        auto *plot = new ProfileWidget(this);
-        plot->setAttribute(Qt::WA_DeleteOnClose);
-        plot->setWindowTitle(u"Line Profile"_s);
-        plot->setUsageMode(ProfileWidget::UsageMode::RegionStatic, title);
-        const QString unit = p.bunit.trimmed();
-        plot->setupSpectrumPlot(arcsec ? u"Offset (arcsec)"_s : u"Offset (pixels)"_s,
-                                unit.isEmpty() ? u"Value"_s : u"Value (%1)"_s.arg(unit));
-        plot->updateSpectrumPlot(p.offsets, p.values, title, /*live=*/false);
-        plot->setSpectrumMeta(
-                u"Line profile  ·  %1 valid samples of %2"_s.arg(p.validSamples).arg(p.values.size()),
-                u"from %1 to %2"_s.arg(this->worldLabelAtPixel(p.x.first(), p.y.first()),
-                                       this->worldLabelAtPixel(p.x.last(), p.y.last())));
-        plot->show();
-
-        // Kept in Session Data with the line it was measured on.
-        const QVariantMap record = ToolResultDialog::makeRecord(
-                u"Line Profile"_s, title,
-                { { u"Profile"_s, visivo::measure::profileRows(p) } });
-        QVariantMap params;
-        params.insert(u"Region"_s, line.name);
-        params.insert(u"Samples"_s, QString::number(p.values.size()));
-        params.insert(u"Width"_s, u"%1 px"_s.arg(p.widthPix));
-        const QVariantMap origin = visivo::encodeListRegionOrigin(
-                visivo::regions::toCanonical(line, 0.0).toVariantMap());
-        params.insert(u"Measured on"_s, visivo::describeOrigin(origin));
-        this->registerAnalysisProduct(u"region"_s, u"%1 profile"_s.arg(line.name), params,
-                                      this->scopedProductId(u"region-%1"_s.arg(line.id)), record,
+    PathProfileTool::Request request;
+    request.backend = { this->remoteBackendUrl, this->remoteBackendToken, this->remoteSessionId,
+                        this->remoteDatasetId };
+    request.path = line;
+    request.worldLabel = [this](double x, double y) { return this->worldLabelAtPixel(x, y); };
+    request.stillCurrent = [this](const visivo::regions::Region &r) {
+        const visivo::regions::Region *now = this->m_regions.find(r.id);
+        return now && visivo::regions::sameGeometry(*now, r);
+    };
+    request.keep = [this, id = line.id](const QString &label, const QVariantMap &params,
+                                        const QVariantMap &record, const QVariantMap &origin) {
+        // Kept in Session Data with the path it was measured on.
+        return this->registerAnalysisProduct(u"region"_s, label, params,
+                                      this->scopedProductId(u"region-%1"_s.arg(id)), record,
                                       /*layerIndex=*/-1, origin);
-    });
-    const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
-    const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
-    watcher->setFuture(QtConcurrent::run([url, token, session, dataset, canonical]() {
-        BackendClient client(url, token);
-        client.setSessionId(session);
-        return client.regionProfile(dataset, canonical);
-    }));
+    };
+    this->statusBar()->showMessage(u"%1: reading the profile along the path…"_s.arg(line.name), 4000);
+    m_pathProfile->measure(request);
 }
 
 void vtkWindowImage::estimateImageNoise()

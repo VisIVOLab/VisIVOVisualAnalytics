@@ -163,6 +163,45 @@ void dimDisabledComboItems(QComboBox *combo)
     }
 }
 
+namespace {
+
+// Puts the picked choice into the box's tooltip just before it is shown, so a
+// choice picked in silence (a blocked signal) is still the text that is read.
+class CurrentTextTipFilter : public QObject
+{
+public:
+    using QObject::QObject;
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::ToolTip) {
+            if (auto *box = qobject_cast<QComboBox *>(watched))
+                box->setToolTip(visivo::wrappedToolTip(box->currentText()));
+        }
+        return false;
+    }
+};
+
+}   // namespace
+
+void showFullTextOnHover(QComboBox *combo)
+{
+    if (!combo)
+        return;
+    const QPointer<QComboBox> box(combo);
+    const auto tipTheLines = [box]() {
+        if (!box)
+            return;
+        for (int i = 0; i < box->count(); ++i)
+            if (!box->itemData(i, Qt::ToolTipRole).isValid())
+                box->setItemData(i, visivo::wrappedToolTip(box->itemText(i)), Qt::ToolTipRole);
+    };
+    tipTheLines();
+    // A rebuilt list (clear, then addItem) gives its lines no tooltip yet.
+    QObject::connect(combo->model(), &QAbstractItemModel::rowsInserted, combo, tipTheLines);
+    combo->installEventFilter(new CurrentTextTipFilter(combo));
+}
+
 // ── Component factories ───────────────────────────────────────────────────────
 
 QLabel *makeSectionLabel(const QString &text, QWidget *parent)
@@ -1449,6 +1488,18 @@ void installToolTipGuard(QApplication *app, const QString &css)
 
 }   // namespace
 
+QString dockFieldStyleSheet()
+{
+    // An attribute selector outranks the plain type selectors of the theme, so
+    // this wins over their 6px 10px / 13px (a 32 px field) without !important.
+    return QStringLiteral(
+            "QLineEdit[dockField=\"true\"], QAbstractSpinBox[dockField=\"true\"],"
+            "QComboBox[dockField=\"true\"] {"
+            "  padding: 2px 8px;"
+            "  font-size: 12px;"
+            "}");
+}
+
 void applyDarkTo(QApplication *app)
 {
     // Mark the active theme so factory functions / inline accessors return the
@@ -1501,7 +1552,7 @@ void applyDarkTo(QApplication *app)
     app->setPalette(pal);
 
     // ── 4. QSS ────────────────────────────────────────────────────────────────
-    app->setStyleSheet(darkStyleSheet());
+    app->setStyleSheet(darkStyleSheet() + dockFieldStyleSheet());
 }
 
 // ── Light theme ───────────────────────────────────────────────────────────────
@@ -2052,7 +2103,7 @@ void applyLightTo(QApplication *app)
     app->setPalette(pal);
 
     // ── 4. QSS ────────────────────────────────────────────────────────────────
-    app->setStyleSheet(lightStyleSheet());
+    app->setStyleSheet(lightStyleSheet() + dockFieldStyleSheet());
 }
 
 } // namespace VisivoTheme

@@ -36,6 +36,11 @@ private slots:
     void cubeRemovedMapTakesItsSetOnly();
     void cubeBoxStaysOnItsSourceThenOnThePreferredMap();
 
+    // Maps added from other files as one more source of the cube's box (#584).
+    void addedMapsAreListedAfterTheMapsWithTheirOwnKind();
+    void addedMapSetsAreFoundByMapIdAndSayso();
+    void addedMapIsNotAProductAndTheBoxFollowsIt();
+
     // The PV diagram as one more source of the cube's box (#581).
     void pvIsListedWhileShownAfterTheMaps();
     void pvWithASetStaysListedOffScreenAndHidden();

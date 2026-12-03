@@ -144,8 +144,9 @@ there, by the code that sizes the ray-traced view); it is also what *Remote
 
 *Box* draws the data's bounding box and *Colour bar* the colour scale (the
 colour column in a 3-D render; the relative column density, or the hue's
-quantity, in a projected map). Both appear in the view and on saved stills and
-frames.
+quantity, in a projected map). The box is drawn over the picture; the bar stands
+in a strip beside it, never over the data, and a saved still or frame has the
+same strip added on its right.
 
 ## Output
 
@@ -172,7 +173,9 @@ settings, box and colour bar.
   [Object maps](gadget-snapshots.md#maps-of-one-object-density-temperature-entropy)),
   rendered by the backend on this view's camera and depth, in physical units:
   one FITS per map and one PNG of the row with colour bars in their units, the
-  redshift and a scale bar. It needs the style *Projected map*.
+  redshift and a scale bar. It needs the style *Projected map*. If the backend
+  cannot make them (it lacks numba, say), a message with its own words says so;
+  a render, a still or a save that fails does the same.
 - *Movie…*: the camera turns about the view, passes through keyframes, flies to
   the picked object or stays (see [Movies of a simulation](#movies-of-a-simulation)),
   with the still's exposure so frames do not flicker. The frames are rendered on the

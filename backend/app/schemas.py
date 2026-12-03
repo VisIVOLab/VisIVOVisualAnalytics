@@ -16,6 +16,9 @@ class FileEntry(BaseModel):
     size: int = 0
     modified_time: str = ""
     is_fits: bool = False
+    # A directory that is one image: "casa" (a CASA image) or "miriad" (a
+    # MIRIAD dataset), opened as a file would be (issue #495). "" for any other.
+    dataset: str = ""
 
 
 class FilesListResponse(BaseModel):
@@ -1065,7 +1068,9 @@ class ObjectPropertiesRequest(BaseModel):
     #: half-mass radius (measured from the stars within
     #: ``half_mass_search_kpc`` of the centre).
     aperture: float = Field(default=30.0, gt=0)
-    aperture_unit: Literal["kpc", "half_mass_radius"] = "kpc"
+    #: "table": the table's own length unit (comoving kpc/h for a cosmological
+    #: Gadget snapshot), as the simulation group states its apertures.
+    aperture_unit: Literal["kpc", "half_mass_radius", "table"] = "kpc"
     half_mass_search_kpc: float = Field(default=100.0, gt=0)
     #: Which black hole is the object's: most_massive (ties: the closest),
     #: closest to the centre, lowest_potential (the ``potential`` column), or
@@ -1093,6 +1098,42 @@ class ObjectPropertiesRequest(BaseModel):
     min_star_particles: int = Field(default=0, ge=0)
     #: Only the N objects of largest catalogue mass (before the minimums).
     most_massive: int | None = Field(default=None, ge=1)
+    #: Black holes of the snapshot are searched within this multiple of each
+    #: object's catalogue half-mass radius (RHMS), and not within ``aperture``;
+    #: with ``membership`` "catalogue" the stellar mass stays the catalogue's
+    #: own and only the black hole comes from the snapshot (needs
+    #: ``bh_dataset_id`` and a ``bh_rule`` other than "sum").
+    bh_search_half_mass_factor: float | None = Field(default=None, gt=0)
+    #: Who is assigned to whom when the snapshot's black holes are searched:
+    #: "subhalo_to_bh" (each object takes its black hole by ``bh_rule``) or
+    #: "bh_to_subhalo": each black hole of the snapshot takes its nearest object
+    #: and is kept when within ``bh_search_half_mass_factor`` of that object's
+    #: half-mass radius. The table then has one row per kept black hole (its
+    #: ``index`` is the object's), so an object with several black holes appears
+    #: several times and one with none not at all.
+    bh_association: Literal["subhalo_to_bh", "bh_to_subhalo"] = "subhalo_to_bh"
+    #: Stars of the central subhalos: those of the subhalo's own SubFind ID list
+    #: (``PID``/``SOFF``/``SLEN``) within this radius of its centre, in
+    #: ``central_star_aperture_unit``; the other objects keep the catalogue's
+    #: stellar mass. Needs ``star_dataset_id`` and the ID list of a Gadget-3
+    #: SubFind catalogue.
+    central_star_aperture: float | None = Field(default=None, gt=0)
+    central_star_aperture_unit: Literal["kpc", "table"] = "table"
+    #: Groups the objects belong to: no low-resolution contaminants (the
+    #: catalogue's ``NCON`` is 0) and a total mass (``MTOT``, Msun, h removed)
+    #: above this.
+    uncontaminated_only: bool = False
+    min_group_mass_msun: float = Field(default=0.0, ge=0)
+    #: A named definition of the simulation group's scripts (issue #707); the
+    #: fields it sets are those this request leaves out. "nearest_bh": each
+    #: subhalo's stellar mass is the catalogue's own (SMST[4]) and its black
+    #: hole the nearest one, kept when within 2 half-mass radii; "nearest_subhalo":
+    #: the same cut seen from the black holes (each takes its nearest subhalo; one
+    #: row per black hole). "central_aperture":
+    #: subhalos of uncontaminated groups; the black hole is the most massive
+    #: within one half-mass radius; the central's stars are those of its ID list
+    #: within 36 table length units, a satellite's the catalogue's.
+    definition: Literal["nearest_bh", "nearest_subhalo", "central_aperture"] | None = None
     position_fields: list[str] = ["x", "y", "z"]
     period: float | None = None
     export_formats: list[Literal["fits", "csv"]] = Field(default=[], max_length=2)
@@ -1482,3 +1523,85 @@ class Sofia2SuggestResponse(BaseModel):
     sofia_defaults: dict[str, str] = {}  # SoFiA-2 2.7's default of every key a run accepts ("" when none)
     measurements: dict[str, Any] = {}
     warnings: list[Sofia2SuggestWarning] = []
+
+
+class BhRunRequest(BaseModel):
+    """The logs of a run and what turns their code units into physical ones
+    (issue #708): a ``blackhole_details`` folder (or one of its files) on the
+    backend's machine, and a snapshot of the same run (its header and units
+    give h, Omega_0 and Omega_Lambda) or the cosmology typed. With neither,
+    masses stay in Msun/h and there is no cosmic time."""
+    #: The folder of task files (or one file); empty: the ``blackhole_details``
+    #: folder found beside ``snapshot``.
+    source: str = ""
+    #: A snapshot of the run (a file, its base name or its folder).
+    snapshot: str = ""
+    omega0: float | None = Field(default=None, gt=0)
+    omega_lambda: float | None = Field(default=None, ge=0)
+    hubble: float | None = Field(default=None, gt=0)
+    #: Whether the logs' time is a scale factor; None: from the snapshot, else
+    #: from the logs (no time above 1).
+    comoving: bool | None = None
+    #: A black hole stopped before the logs end is called absorbed by another
+    #: that jumped in mass by what it weighed, within ``mass_tolerance``
+    #: (relative) and ``max_separation`` (code length units).
+    max_separation: float = Field(default=50.0, gt=0)
+    mass_tolerance: float = Field(default=0.2, gt=0, le=1)
+
+
+class BhListRequest(BhRunRequest):
+    sort: Literal["final_mass", "max_mass", "id", "entries", "first_time", "last_time"] = "final_mass"
+    descending: bool = True
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=500, ge=1, le=100000)
+    min_entries: int = Field(default=1, ge=1)
+    #: Processes that read the logs (tasks only); None: the CPUs available.
+    workers: int | None = Field(default=None, ge=1, le=256)
+
+
+class BhSeriesRequest(BhRunRequest):
+    #: Ids are unsigned 64-bit in the logs; others cannot name a black hole (422).
+    ids: list[Annotated[int, Field(ge=0, lt=2**64)]] = Field(min_length=1, max_length=64)
+    #: Columns of the series: time, redshift, time_gyr, mass, eddington and
+    #: the raw columns of the reference code (x ... mnow); see the API page.
+    columns: list[str] = ["time", "redshift", "time_gyr", "mass", "mdot", "mdot_edd",
+                          "eddington", "eps_tot"]
+    #: A longer history is binned to this many points (last mass, mean rate).
+    max_points: int = Field(default=20000, ge=10, le=500000)
+
+
+class BhListResponse(BaseModel):
+    valid: bool
+    error: str = ""
+    #: The logs these answers are from (the folder found beside a snapshot).
+    source: str = ""
+    #: The logs are not indexed yet: run /v1/tasks/bh_history first.
+    needs_index: bool = False
+    black_holes: int = 0
+    matching: int = 0
+    offset: int = 0
+    rows: list[dict[str, Any]] = []
+    mergers: list[dict[str, Any]] = []
+    time_range: list[float] | None = None
+    totals: dict[str, Any] = {}
+    stale: bool = False
+    units: dict[str, Any] = {}
+
+
+class BhSeriesResponse(BaseModel):
+    valid: bool
+    error: str = ""
+    source: str = ""
+    needs_index: bool = False
+    series: list[dict[str, Any]] = []
+    missing: list[int] = []
+    columns: list[str] = []
+    stale: bool = False
+    units: dict[str, Any] = {}
+
+
+class BhDiscardResponse(BaseModel):
+    valid: bool
+    error: str = ""
+    #: Whether an index of these logs existed (and is deleted now).
+    discarded: bool = False

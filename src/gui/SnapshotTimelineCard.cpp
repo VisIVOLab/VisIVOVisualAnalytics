@@ -18,7 +18,7 @@ SnapshotTimelineCard::SnapshotTimelineCard(const QString &title, const QString &
     layout->setSpacing(6);
     m_layout = layout;
 
-    // A host that captions the card itself (the cube window's Inspector) leaves
+    // A host that captions the card itself (the cube window's left dock) leaves
     // the title empty.
     if (!title.isEmpty()) {
         auto *header = new QLabel(title, this);

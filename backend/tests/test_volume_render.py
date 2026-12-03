@@ -196,6 +196,29 @@ def test_the_floor_darkens_what_lies_below_it(tmp_path):
     assert np.all(e[density <= 0.5] == 0) and np.all(e[density > 0.5] > 0)
 
 
+def test_a_followed_grid_is_a_task_and_a_cancel_that_came_first_stops_it(tmp_path):
+    from app.routers import volume_render as router
+    from app.tasks import TASKS
+    path, _, _ = _volume(tmp_path)
+    ids = ("task_00000000000000a1", "task_00000000000000a2")
+    for i in ids:
+        TASKS.forget(i)
+    req = router.VolumeGridRequest(dataset_id="vol")
+    reply, loop = _run(lambda: router.volume_render_grid(
+        req, _PLAIN, token="tok", session=_Session(path), task_id=ids[0]))
+    loop.close()
+    assert reply.status_code == 200 and TASKS.peek(ids[0]).status == "completed"
+    # The DELETE arrived before the request that makes the task.
+    TASKS.remember_cancel(ids[1], "tok")
+    with pytest.raises(HTTPException) as caught:
+        _run(lambda: router.volume_render_grid(
+            req, _PLAIN, token="tok", session=_Session(path), task_id=ids[1]))
+    assert caught.value.status_code == 409
+    assert TASKS.peek(ids[1]).status == "cancelled"
+    for i in ids:
+        TASKS.forget(i)
+
+
 def test_a_large_grid_is_read_with_a_stride(tmp_path):
     from app.routers import volume_render as router
     path, _, _ = _volume(tmp_path)

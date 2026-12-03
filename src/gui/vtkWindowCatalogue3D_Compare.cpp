@@ -310,6 +310,7 @@ vtkWindowCatalogue3D::comparisonRepresentation() const
     if (state.raytraced && this->m_rtPanel) {
         state.projectedMap = this->m_rtPanel->projected();
         state.mapDepth = this->m_rtPanel->depth();
+        state.mapKernel = this->m_rtPanel->kernel();
     }
     state.splatWidth = QString::fromLatin1(ParticleSplatDefaults::splatWidthKey(this->m_splatWidth));
     if (this->m_splatNeighbours)
@@ -341,8 +342,10 @@ void vtkWindowCatalogue3D::applyComparisonRepresentation(
     // pane's own.
     if (state.raytraced && this->m_rtPanel) {
         this->m_rtPanel->setProjected(state.projectedMap);
-        if (state.projectedMap)
+        if (state.projectedMap) {
             this->m_rtPanel->setDepth(state.mapDepth);
+            this->m_rtPanel->setKernel(state.mapKernel);
+        }
     }
     // The splats' width: N and the periodic box first, so the choice asks the
     // backend once with them. A pane whose table cannot have it (no HSML, not
@@ -643,8 +646,8 @@ void vtkWindowCatalogue3D::updateSnapshotTimelineUi()
         this->ensureSeriesPolling();
     const bool available = SnapshotTimelineSteps::timelineApplies(this->m_cataloguePaths.size())
             && series.valid && series.paths.size() > 1 && series.index >= 0;
-    if (this->m_timelineCard)
-        this->m_timelineCard->setVisible(available);
+    if (this->m_timelineSection)
+        this->m_timelineSection->setVisible(available);
     if (!available)
         return;
 

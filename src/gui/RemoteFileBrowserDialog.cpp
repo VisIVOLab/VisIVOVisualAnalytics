@@ -1,10 +1,12 @@
 #include "RemoteFileBrowserDialog.h"
 
 #include "BackendLocality.h"
+#include "app/TypedPath.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QEvent>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -19,6 +21,7 @@
 #include <QSplitter>
 #include <QStyle>
 #include <QTextEdit>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
@@ -34,6 +37,7 @@ constexpr int TypeRole = Qt::UserRole + 2;
 constexpr int SizeRole = Qt::UserRole + 3;
 constexpr int ModifiedRole = Qt::UserRole + 4;
 constexpr int IsFitsRole = Qt::UserRole + 5;
+constexpr int DatasetRole = Qt::UserRole + 6;   // "casa" / "miriad": a directory that is one image
 QString g_lastVisitedRemoteDirectory;
 
 class RemoteFileTreeItem : public QTreeWidgetItem
@@ -195,8 +199,10 @@ RemoteFileBrowserDialog::RemoteFileBrowserDialog(const QString &backendUrl,
     });
     QObject::connect(goButton, &QPushButton::clicked, this,
                      [this]() { this->loadPath(this->pathEdit->text()); });
+    // Enter on a path to a file opens it; Go only lists or selects (issue #723).
     QObject::connect(this->pathEdit, &QLineEdit::returnPressed, this,
-                     [this]() { this->loadPath(this->pathEdit->text()); });
+                     [this]() { this->loadPath(this->pathEdit->text(), true); });
+    this->pathEdit->installEventFilter(this);
     QObject::connect(refreshButton, &QPushButton::clicked, this,
                      [this]() { this->loadPath(this->currentDirectory); });
     QObject::connect(homeButton, &QPushButton::clicked, this, [this]() { this->loadPath({}); });
@@ -231,8 +237,14 @@ RemoteFileBrowserDialog::RemoteFileBrowserDialog(const QString &backendUrl,
                          entry.size = current->data(0, SizeRole).toLongLong();
                          entry.modifiedTime = current->data(0, ModifiedRole).toString();
                          entry.isFits = current->data(0, IsFitsRole).toBool();
+                         entry.dataset = current->data(0, DatasetRole).toString();
                          this->updateDetails(&entry);
                      });
+    // A Ctrl/Shift pick changes the selection without moving the current row.
+    QObject::connect(this->entriesTree, &QTreeWidget::itemSelectionChanged, this, [this]() {
+        if (this->allowMultiple)
+            this->updateSelectionState();
+    });
     QObject::connect(this->entriesTree, &QTreeWidget::itemDoubleClicked, this,
                      [this](QTreeWidgetItem *item) {
                          if (!item) {
@@ -241,13 +253,16 @@ RemoteFileBrowserDialog::RemoteFileBrowserDialog(const QString &backendUrl,
 
                          const QString itemType = item->data(0, TypeRole).toString();
                          const QString itemPath = item->data(0, PathRole).toString();
-                         if (itemType == u"directory"_s) {
+                         // A CASA image or MIRIAD dataset is a directory that is one
+                         // image: opened, not walked into (#495).
+                         if (itemType == u"directory"_s && !this->isSelectable(item)) {
                              this->loadPath(itemPath);
                              return;
                          }
 
                          if (this->isSelectable(item)) {
                              this->selectedPath = itemPath;
+                             this->selectedPaths = QStringList{ itemPath };
                              this->accept();
                          }
                      });
@@ -283,9 +298,52 @@ QString RemoteFileBrowserDialog::selectedFilePath() const
     return this->selectedPath;
 }
 
-void RemoteFileBrowserDialog::loadPath(const QString &path)
+void RemoteFileBrowserDialog::setAllowMultiple(bool allow)
 {
-    const auto result = this->client->listFiles(path);
+    this->allowMultiple = allow;
+    this->entriesTree->setSelectionMode(allow ? QAbstractItemView::ExtendedSelection
+                                              : QAbstractItemView::SingleSelection);
+    this->updateSelectionState();
+}
+
+QStringList RemoteFileBrowserDialog::selectedFilePaths() const
+{
+    if (this->allowMultiple)
+        return this->selectedPaths;
+    return this->selectedPath.isEmpty() ? QStringList{} : QStringList{ this->selectedPath };
+}
+
+bool RemoteFileBrowserDialog::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == this->pathEdit && event->type() == QEvent::FocusIn) {
+        // After the click that gave the focus has placed its cursor.
+        QTimer::singleShot(0, this->pathEdit, &QLineEdit::selectAll);
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
+void RemoteFileBrowserDialog::loadPath(const QString &typed, bool openFile)
+{
+    const QString path = visivo::cleanedTypedPath(typed);
+    auto result = this->client->listFiles(path);
+    QString pickName;
+    if (!result.valid && !path.isEmpty()) {
+        // The backend answers "Directory not found" for a file as for a missing folder:
+        // a path to a file lists the folder it is in and picks it there (issue #723).
+        const visivo::TypedPath parts = visivo::splitTypedPath(path);
+        if (!parts.directory.isEmpty() && !parts.name.isEmpty()) {
+            const auto parent = this->client->listFiles(parts.directory);
+            const bool there = parent.valid
+                    && std::any_of(parent.entries.cbegin(), parent.entries.cend(),
+                                   [&parts](const BackendFileEntry &e) {
+                                       return e.name == parts.name;
+                                   });
+            if (there) {
+                result = parent;
+                pickName = parts.name;
+            }
+        }
+    }
     if (!result.valid) {
         QMessageBox::warning(this, u"Cannot list folder"_s,
                              result.error.isEmpty() ? u"Could not list the folder."_s
@@ -299,6 +357,41 @@ void RemoteFileBrowserDialog::loadPath(const QString &path)
     this->currentEntries = result.entries;
     this->pathEdit->setText(result.currentPath);
     this->refreshEntriesView();
+    if (!pickName.isEmpty())
+        this->pickEntry(pickName, openFile);
+}
+
+void RemoteFileBrowserDialog::pickEntry(const QString &name, bool open)
+{
+    const auto find = [this, &name]() -> QTreeWidgetItem * {
+        for (int i = 0; i < this->entriesTree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *item = this->entriesTree->topLevelItem(i);
+            if (item->text(0) == name)
+                return item;
+        }
+        return nullptr;
+    };
+    QTreeWidgetItem *item = find();
+    if (!item) {
+        // Not in the group on show (a snapshot file under "FITS images"): the typed
+        // name is what the user wants, so show every file.
+        const int all = this->typeCombo->findData(static_cast<int>(visivo::FileType::AllFiles));
+        if (all >= 0)
+            this->typeCombo->setCurrentIndex(all);
+        item = find();
+    }
+    if (!item)
+        return;
+    this->entriesTree->setCurrentItem(item);
+    this->entriesTree->scrollToItem(item);
+    if (this->allowMultiple)
+        item->setSelected(true);
+    this->updateSelectionState();
+    if (open && this->isSelectable(item)) {
+        this->selectedPath = item->data(0, PathRole).toString();
+        this->selectedPaths = QStringList{ this->selectedPath };
+        this->accept();
+    }
 }
 
 void RemoteFileBrowserDialog::populateEntries()
@@ -354,7 +447,12 @@ void RemoteFileBrowserDialog::populateEntries()
         item->setData(0, SizeRole, entry.size);
         item->setData(0, ModifiedRole, entry.modifiedTime);
         item->setData(0, IsFitsRole, entry.isFits);
-        item->setIcon(0, entry.type == u"directory"_s ? folderIcon : (entry.isFits ? fitsIcon : fileIcon));
+        item->setData(0, DatasetRole, entry.dataset);
+        if (!entry.dataset.isEmpty())
+            BackendClient::rememberDatasetDirectory(entry.path);
+        item->setIcon(0, !entry.dataset.isEmpty() ? fitsIcon
+                         : entry.type == u"directory"_s ? folderIcon
+                                                         : (entry.isFits ? fitsIcon : fileIcon));
     }
 
     this->entriesTree->sortItems(this->sortCombo->currentIndex(), Qt::AscendingOrder);
@@ -448,9 +546,11 @@ void RemoteFileBrowserDialog::updateDetails(const BackendFileEntry *entry)
 
     this->nameValue->setText(entry->name);
     this->pathValue->setText(entry->path);
-    this->typeValue->setText(entry->type == u"directory"_s ? u"Directory"_s
-                                                            : (entry->isFits ? u"FITS file"_s
-                                                                             : u"File"_s));
+    this->typeValue->setText(!entry->dataset.isEmpty()
+                                     ? (entry->dataset == u"casa"_s ? u"CASA image (directory)"_s
+                                                                    : u"MIRIAD image (directory)"_s)
+                                     : entry->type == u"directory"_s ? u"Directory"_s
+                                     : (entry->isFits ? u"FITS file"_s : u"File"_s));
     this->sizeValue->setText(entry->type == u"directory"_s ? u"_"_s : this->humanReadableSize(entry->size));
     this->modifiedValue->setText(entry->modifiedTime);
 
@@ -460,7 +560,16 @@ void RemoteFileBrowserDialog::updateDetails(const BackendFileEntry *entry)
 
 bool RemoteFileBrowserDialog::isSelectable(const QTreeWidgetItem *item) const
 {
-    if (!item || item->data(0, TypeRole).toString() != u"file"_s)
+    if (!item)
+        return false;
+    // A CASA image or MIRIAD dataset: a directory the backend opens as one image,
+    // pickable under the groups that list it (the others walk into it as a folder).
+    if (const QString dataset = item->data(0, DatasetRole).toString(); !dataset.isEmpty()) {
+        return item->data(0, TypeRole).toString() == u"directory"_s
+                && visivo::fileTypeMatchesEntry(item->text(0), false, this->currentFileType(),
+                                                dataset);
+    }
+    if (item->data(0, TypeRole).toString() != u"file"_s)
         return false;
     // Whatever file is listed can be picked. Enabling Open for only some of
     // the files on show meant a catalogue, a .speck or a VisIVO Binary Table
@@ -493,6 +602,23 @@ void RemoteFileBrowserDialog::updateSelectionState()
     const auto *item = this->entriesTree->currentItem();
     const bool selectable = this->isSelectable(item);
     this->selectedPath = selectable ? item->data(0, PathRole).toString() : QString();
+    this->selectedPaths.clear();
+    if (this->allowMultiple) {
+        // Exactly what is highlighted, top to bottom: the current row is not
+        // part of it once it is deselected (Ctrl-click on the last one), and
+        // folders and unlisted rows are left out.
+        for (int i = 0; i < this->entriesTree->topLevelItemCount(); ++i) {
+            const auto *row = this->entriesTree->topLevelItem(i);
+            if (row->isSelected() && this->isSelectable(row))
+                this->selectedPaths << row->data(0, PathRole).toString();
+        }
+        const bool currentPicked = selectable && item->isSelected();
+        this->selectedPath = currentPicked          ? item->data(0, PathRole).toString()
+                           : !selectedPaths.isEmpty() ? selectedPaths.first()
+                                                      : QString();
+        this->openButton->setEnabled(!this->selectedPaths.isEmpty());
+        return;
+    }
     this->openButton->setEnabled(selectable);
 }
 

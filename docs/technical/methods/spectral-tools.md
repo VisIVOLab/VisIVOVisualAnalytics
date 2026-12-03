@@ -65,6 +65,36 @@ when it can quantify the correlation (`errors ×1.4 for correlated channels`)
 and otherwise says they are uncorrected. *Clear Fit* also invalidates a fit
 still in flight.
 
+## Line fit with several components
+
+*Fit Lines* uses the same route with 1 to 8 components (Gaussian or
+Lorentzian) and a baseline of none, constant or linear
+(`backend/app/compute/line_components.py`; request in
+[the spectral API](../backend-api/spectral.md)). The model is the sum of the
+profiles and the baseline, each profile with peak, centre and FWHM as its free
+parameters, so the integrated flux is `k · peak · FWHM` (`k = 1.0645` Gaussian,
+`π/2` Lorentzian). It is fitted by bounded least squares (scipy
+`curve_fit`, trust-region) in coordinates scaled to the window. Errors are
+the square roots of the covariance diagonal, scaled by the residual variance
+and inflated for correlated channels exactly as in the single fit; a fixed
+parameter has error 0, and the flux error uses the peak–width covariance.
+
+The starts come from the user's ranges or typed values, then from the residual
+one line at a time, each refitted jointly, with a second set of starts from the
+peaks of the whole residual when two or more lines are automatic. χ² is
+computed with the noise estimated from adjacent-channel differences (a line
+does not inflate it), or the `noise` the caller gives; χ²/dof is therefore a
+check of the model against that noise, not a number to tune. A value above 3
+raises a warning. Components closer than a quarter of the narrowest FWHM are
+reported as degenerate: the fit cannot tell two lines that blend that far
+apart, and their individual parameters should not be quoted.
+
+A fit is a product (*Line fit: …*) whose replay is the extraction of the
+spectrum (`/v1/spectral/region` or `/v1/spectral/probe`) followed by the fit
+request, with the window and ranges in the axis the profile was showing. When
+that axis was converted (Spectral Axis menu), or the spectrum was a 3-D preview
+or a derived product, the record says so in its caveat.
+
 ## Line-width map
 
 FWHM is 2.3548 σ of a per-pixel Gaussian fit; EW is M0 / peak = ∫ I dv /

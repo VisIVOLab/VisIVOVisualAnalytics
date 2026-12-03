@@ -219,8 +219,8 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
 
     // ── Both ─────────────────────────────────────────────────────────────
     m_kernel = new QComboBox(this);
-    m_kernel->addItem(u"Cubic spline (M4)"_s, u"m4"_s);
-    m_kernel->addItem(u"Wendland C4"_s, u"wendland_c4"_s);
+    for (const visivo::smooth::SphKernel &k : visivo::smooth::kSphKernels)
+        m_kernel->addItem(QString::fromLatin1(k.label), QString::fromLatin1(k.id));
     m_kernel->setToolTip(u"The kernels of the projected maps, here sampled in space."_s);
     form->addRow(u"Kernel"_s, m_kernel);
 
@@ -818,22 +818,30 @@ void ParticleSmoothDialog::onRunFinished()
     // Read before the sheet closes: closing it emits canceled(), which would
     // mark a run that finished normally as stopped.
     const bool stopped = result.cancelled || (m_control && m_control->aborted());
-    visivo::closeToolProgressSheet(m_progressSheet);
     m_control.reset();
     setBusy(false);
     if (stopped) {
+        visivo::closeToolProgressSheet(m_progressSheet);
         setStatus(u"Cancelled."_s);
         return;
     }
     if (!result.valid) {
+        // The sheet goes before the reason is shown, and the reason is put in
+        // front of it (a task that fails at once used to leave the sheet up,
+        // saying "cancelling", behind the box).
         setStatus(u"Failed."_s);
-        QMessageBox::warning(this, windowTitle(), result.error);
+        const QString product = m_runKind == sm::Kind::Slice      ? u"smoothed slice"_s
+                : m_runKind == sm::Kind::Velocity ? u"velocity field"_s
+                                                  : u"smoothed cube"_s;
+        visivo::showTaskFailure(this, &m_progressSheet, windowTitle(),
+                                u"The %1 could not be made."_s.arg(product), result.error);
         return;
     }
+    visivo::closeToolProgressSheet(m_progressSheet);
     const QString empty = sm::emptyProductReason(m_runKind, result);
     if (!empty.isEmpty()) {
         setStatus(u"Nothing to show."_s);
-        QMessageBox::warning(this, windowTitle(), empty);
+        visivo::showTaskFailure(this, nullptr, windowTitle(), u"Nothing to show."_s, empty);
         return;
     }
     setStatus(sm::resultSummary(m_runKind, result));

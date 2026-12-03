@@ -50,6 +50,9 @@ right window.
   *and fit it*: `source_gaussfit` (peak, integrated flux, FWHM, position angle,
   beam-deconvolved size). RA and Dec are ICRS and converted to the image's frame.
   On a cube with a Stokes axis, both measure Stokes I of the requested channel.
+- *Fit the two blended lines at RA 10.0 Dec 20.0 with a Gaussian and a Lorentzian.*:
+  `fit_line` with `components` and a `baseline`; the answer lists each line's
+  centre, FWHM, peak and integrated flux with uncertainties and the χ²/dof.
 - *Fit the line at RA 10.0 Dec 20.0 over a 5-arcsec aperture.*: `fit_line`
   (centre, σ and FWHM in the axis unit, integrated flux, equivalent width).
 - *Plot the spectrum at …*: pins the aperture spectrum as a panel, optionally

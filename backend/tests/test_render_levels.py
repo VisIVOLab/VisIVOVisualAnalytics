@@ -80,7 +80,8 @@ async def test_a_cube_still_loading_is_asked_again_until_complete(client, opened
     resp = await client.get(f"/v1/render/{sess.session_id}/levels",
                             headers=opened_cube["headers"])
     assert resp.status_code == 200
-    assert resp.json() == {"threshold": 3.0, "data_min": 0.0, "data_max": 9.0, "pending": False}
+    assert resp.json() == {"threshold": 3.0, "data_min": 0.0, "data_max": 9.0, "pending": False,
+                           "drawn_rows": None, "total_rows": None}   # a cube draws no rows
 
     resp = await client.get("/v1/render/unknown/levels", headers=opened_cube["headers"])
     assert resp.status_code == 404

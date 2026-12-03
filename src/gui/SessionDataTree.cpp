@@ -1,5 +1,6 @@
 #include "SessionDataTree.h"
 
+#include "ProductBadge.h"
 #include "RegionTreeRows.h"
 #include "app/FontSize.h"
 #include "app/ProductRegistry.h"
@@ -138,23 +139,6 @@ public:
     }
 };
 
-// A short uppercase chip per product kind — mirrors the dataset's "CUBE" badge so
-// a product row reads as a typed child, not a bare label (§3.0c).
-QString productBadge(const QString &kind)
-{
-    static const QHash<QString, QString> map{
-        { u"moment"_s, u"MOM0"_s },   { u"baseline"_s, u"BASE"_s },
-        { u"channelmaps"_s, u"CHAN"_s }, { u"linewidth"_s, u"LINE"_s },
-        { u"pv"_s, u"PV"_s },         { u"noise"_s, u"NOISE"_s },
-        { u"stack"_s, u"STACK"_s },   { u"spectrum"_s, u"SPEC"_s },
-        { u"lasso"_s, u"LASSO"_s },
-        { u"quantity"_s, u"QTY"_s },   { u"component"_s, u"TYPE"_s },
-        { u"subfind"_s, u"SUBF"_s },   { u"layer"_s, u"LAYER"_s },
-    };
-    const QString b = map.value(kind);
-    return b.isEmpty() ? kind.left(4).toUpper() : b;
-}
-
 // Moment products share kind "moment"; their badge must carry the ORDER (MOM0, MOM1, …)
 // or every order reads as MOM0 (§3.2). The order lives in the id ("moment<order>@…").
 QString momentBadge(const AnalysisProduct &p)
@@ -167,7 +151,7 @@ QString momentBadge(const AnalysisProduct &p)
 
 QString productText(const AnalysisProduct &p)
 {
-    const QString chip = (p.kind == u"moment"_s) ? momentBadge(p) : productBadge(p.kind);
+    const QString chip = (p.kind == u"moment"_s) ? momentBadge(p) : visivo::productBadge(p.kind);
     const QString badge = p.kind.isEmpty() ? QString() : QStringLiteral("%1  ").arg(chip);
     QString t = badge + (p.label.isEmpty() ? p.kind : p.label);
     if (p.status == u"running"_s)

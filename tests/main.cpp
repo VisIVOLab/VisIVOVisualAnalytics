@@ -20,6 +20,8 @@
 #include "TestSpectralUnitConvert.h"
 #include "TestCubeRegionGeom.h"
 #include "TestCubeToolGate.h"
+#include "TestCatalogueToolGate.h"
+#include "TestFieldSelection.h"
 #include "TestSimulationVolume.h"
 #include "TestVolumeSeries.h"
 #include "TestDisplayFixes.h"
@@ -54,6 +56,7 @@
 #include "TestViewerModeState.h"
 #include "TestLutEditorPrefs.h"
 #include "TestRemoteLevels.h"
+#include "TestLutHistogram.h"
 #include "TestRemoteCameraPreset.h"
 #include "TestCatalogueSelection.h"
 #include "TestRemoteRenderQueue.h"
@@ -61,12 +64,15 @@
 #include "TestRegionFullRes.h"
 #include "TestContourSettings.h"
 #include "TestContourSets.h"
+#include "TestToolParams.h"
 #include "TestLiveRegionSpectra.h"
 #include "TestDatasetName.h"
 #include "TestVbtByteOrder.h"
 #include "TestCubeStatRows.h"
+#include "TestDockRowLayout.h"
 #include "TestRecentReopen.h"
 #include "TestColourBarTicks.h"
+#include "TestColourBarLayout.h"
 #include "TestIsoLevels.h"
 #include "TestSequentialColors.h"
 #include "TestImageLayerContext.h"
@@ -82,6 +88,7 @@
 #include "TestRaytraceViewRules.h"
 #include "TestSystemQuitRedirect.h"
 #include "TestSupportedFormats.h"
+#include "TestTypedPath.h"
 #include "TestFilePreview.h"
 #include "TestMissingRoute.h"
 #include "TestWorkspaceExportsView.h"
@@ -104,6 +111,7 @@
 #include "TestRegionMeasure.h"
 #include "TestBackendUrlLocality.h"
 #include "TestSkavaClient.h"
+#include "TestOidcPkce.h"
 #include "TestPvPathGeometry.h"
 #include "TestPvDisplay.h"
 #include "TestOrbitPath.h"
@@ -115,6 +123,8 @@
 #include "TestSimulationMovie.h"
 #include "TestSnapshotMovieLive.h"
 #include "TestProductRecipe.h"
+#include "TestExternalMap.h"
+#include "TestLineFitComponents.h"
 #include "TestSessionRemoval.h"
 #include "TestLassoReplay.h"
 #include "TestSharedSelection.h"
@@ -126,6 +136,7 @@
 #include "TestParticleLightReport.h"
 #include "TestParticleLayers.h"
 #include "TestDiagnosticsTask.h"
+#include "TestAlmaArchive.h"
 #include "TestParticleProfiles.h"
 #include "TestMassFunctions.h"
 #include "TestParticleSmooth.h"
@@ -134,6 +145,7 @@
 #include "TestPointTableDisplay.h"
 #include "TestSamp.h"
 #include "TestCosmologyTools.h"
+#include "TestImageFitRequest.h"
 #include "TestCopilotStatus.h"
 #include "TestCopilotChoice.h"
 
@@ -162,6 +174,8 @@ int main(int argc, char *argv[])
     { TestSpectralUnitConvert t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeRegionGeom   t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeToolGate     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCatalogueToolGate t; status |= QTest::qExec(&t, argc, argv); }
+    { TestFieldSelection   t; status |= QTest::qExec(&t, argc, argv); }
     { TestSimulationVolume t; status |= QTest::qExec(&t, argc, argv); }
     { TestVolumeSeries t; status |= QTest::qExec(&t, argc, argv); }
     { TestDisplayFixes t; status |= QTest::qExec(&t, argc, argv); }
@@ -196,6 +210,7 @@ int main(int argc, char *argv[])
     { TestViewerModeState  t; status |= QTest::qExec(&t, argc, argv); }
     { TestLutEditorPrefs   t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteLevels     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestLutHistogram     t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteCameraPreset t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueSelection t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteRenderQueue t; status |= QTest::qExec(&t, argc, argv); }
@@ -203,13 +218,16 @@ int main(int argc, char *argv[])
     { TestRegionFullRes    t; status |= QTest::qExec(&t, argc, argv); }
     { TestContourSettings  t; status |= QTest::qExec(&t, argc, argv); }
     { TestContourSets      t; status |= QTest::qExec(&t, argc, argv); }
+    { TestToolParams       t; status |= QTest::qExec(&t, argc, argv); }
     { TestLiveRegionSpectra t; status |= QTest::qExec(&t, argc, argv); }
     { TestDatasetName      t; status |= QTest::qExec(&t, argc, argv); }
     { TestVbtByteOrder     t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeStatRows     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestDockRowLayout    t; status |= QTest::qExec(&t, argc, argv); }
     { TestRecentReopen     t; status |= QTest::qExec(&t, argc, argv); }
     { TestThresholdShare   t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarTicks   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestColourBarLayout  t; status |= QTest::qExec(&t, argc, argv); }
     { TestIsoLevels        t; status |= QTest::qExec(&t, argc, argv); }
     { TestSequentialColors t; status |= QTest::qExec(&t, argc, argv); }
     { TestImageLayerContext t; status |= QTest::qExec(&t, argc, argv); }
@@ -222,6 +240,7 @@ int main(int argc, char *argv[])
     { TestTaskQuitDrain    t; status |= QTest::qExec(&t, argc, argv); }
     { TestSystemQuitRedirect t; status |= QTest::qExec(&t, argc, argv); }
     { TestSupportedFormats t; status |= QTest::qExec(&t, argc, argv); }
+    { TestTypedPath t; status |= QTest::qExec(&t, argc, argv); }
     { TestFilePreview      t; status |= QTest::qExec(&t, argc, argv); }
     { TestMissingRoute     t; status |= QTest::qExec(&t, argc, argv); }
     { TestWorkspaceExportsView t; status |= QTest::qExec(&t, argc, argv); }
@@ -243,12 +262,15 @@ int main(int argc, char *argv[])
     { TestRegionMeasure    t; status |= QTest::qExec(&t, argc, argv); }
     { TestBackendUrlLocality t; status |= QTest::qExec(&t, argc, argv); }
     { TestSkavaClient      t; status |= QTest::qExec(&t, argc, argv); }
+    { TestOidcPkce         t; status |= QTest::qExec(&t, argc, argv); }
     { TestPvPathGeometry   t; status |= QTest::qExec(&t, argc, argv); }
     { TestPvDisplay        t; status |= QTest::qExec(&t, argc, argv); }
     { TestOrbitPath        t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeAxesEdgeOn   t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleFrame    t; status |= QTest::qExec(&t, argc, argv); }
     { TestProductRecipe    t; status |= QTest::qExec(&t, argc, argv); }
+    { TestExternalMap      t; status |= QTest::qExec(&t, argc, argv); }
+    { TestLineFitComponents t; status |= QTest::qExec(&t, argc, argv); }
     { TestSessionRemoval   t; status |= QTest::qExec(&t, argc, argv); }
     { TestLassoReplay      t; status |= QTest::qExec(&t, argc, argv); }
     { TestSharedSelection  t; status |= QTest::qExec(&t, argc, argv); }
@@ -261,6 +283,7 @@ int main(int argc, char *argv[])
     { TestParticleLayers t; status |= QTest::qExec(&t, argc, argv); }
     { TestDiagnosticsTask t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleProfiles t; status |= QTest::qExec(&t, argc, argv); }
+    { TestAlmaArchive t; status |= QTest::qExec(&t, argc, argv); }
     { TestMassFunctions t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleSmooth t; status |= QTest::qExec(&t, argc, argv); }
     { TestSnapshotState t; status |= QTest::qExec(&t, argc, argv); }
@@ -268,6 +291,7 @@ int main(int argc, char *argv[])
     { TestPointTableDisplay t; status |= QTest::qExec(&t, argc, argv); }
     { TestSamp             t; status |= QTest::qExec(&t, argc, argv); }
     { TestCosmologyTools   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestImageFitRequest  t; status |= QTest::qExec(&t, argc, argv); }
     { TestCopilotStatus    t; status |= QTest::qExec(&t, argc, argv); }
     { TestCopilotChoice    t; status |= QTest::qExec(&t, argc, argv); }
     { TestVelocityLodGeometry t; status |= QTest::qExec(&t, argc, argv); }

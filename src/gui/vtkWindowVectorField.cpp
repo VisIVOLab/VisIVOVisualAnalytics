@@ -1,4 +1,7 @@
 #include "vtkWindowVectorField.h"
+
+#include "ColourBarColumn.h"
+#include "LutColourBar.h"
 #include "CameraPresetActions.h"
 #include "WindowCloseShortcut.h"
 
@@ -79,7 +82,6 @@ vtkWindowVectorField::vtkWindowVectorField(const QString &path, BackendVelocityG
     this->setWindowTitle(u"Velocity Field - %1"_s.arg(QFileInfo(path).fileName()));
     this->lut = vtkSmartPointer<vtkLookupTable>::New();
     this->axesWidget = vtkSmartPointer<vtkOrientationMarkerWidget>::New();
-    this->scalarBar = vtkSmartPointer<vtkScalarBarActor>::New();
 
     this->setupUi();
     visivo::installCameraPresetMenu(this, [this](double azimuth, double elevation) {
@@ -517,10 +519,13 @@ void vtkWindowVectorField::setupRenderer()
     this->axesWidget->EnabledOn();
     this->axesWidget->InteractiveOff();
 
-    this->scalarBar->SetLookupTable(this->lut);
-    this->scalarBar->SetTitle("|v|");
-    this->scalarBar->SetMaximumWidthInPixels(90);
-    this->renderer->AddActor2D(this->scalarBar);
+    // The colour bars stand in a strip beside the field, never over it (#682).
+    this->barColumn = ColourBarColumn::wrap(this->vtkWidget);
+    this->barColumn->setAutoStack(true);
+    this->barColumn->setBackground(QColor::fromRgbF(0.04, 0.04, 0.08));   // the renderer's
+    this->speedBar = new LutColourBar(this->barColumn, this);
+    this->speedBar->setLookupTable(this->lut);
+    this->speedBar->setTitle(u"|v|"_s);
 }
 
 void vtkWindowVectorField::buildImageData(const BackendVelocityGridResult &grid,

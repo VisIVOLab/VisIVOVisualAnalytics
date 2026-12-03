@@ -174,8 +174,17 @@ def parse_csv(payload: bytes) -> tuple[list[str], list[list[str]]]:
 
 
 def run_query(base: str, adql: str, output_path: str, max_rows: int = 0,
-              preview_rows: int = 200, timeout: float = 180.0) -> dict[str, Any]:
-    """Run the query, save every row as CSV, return a preview of it."""
+              preview_rows: int = 200, timeout: float = 180.0, *,
+              allowlist_env: str = "VISIVO_VLKB_ALLOWED_HOSTS",
+              user_agent: str = "VisIVO-Backend/1.0 (VLKB TAP)",
+              service: str = "VLKB") -> dict[str, Any]:
+    """Run the query, save every row as CSV, return a preview of it.
+
+    Any TAP service answers at ``<base>/tap/sync``, so another archive (ALMA,
+    ``app/alma_archive.py``) runs through this same function with its own
+    host allowlist, User-Agent and name in the messages; the defaults are the
+    VLKB's.
+    """
     import urllib.error  # noqa: PLC0415
 
     from .safe_fetch import safe_urlopen  # noqa: PLC0415
@@ -187,8 +196,8 @@ def run_query(base: str, adql: str, output_path: str, max_rows: int = 0,
         # TAP service reports a bad query as a 400 whose body carries the
         # explanation, and that is raised by the open, not by the read.
         with safe_urlopen(
-                url, allowlist_env="VISIVO_VLKB_ALLOWED_HOSTS", timeout=timeout,
-                headers={"User-Agent": "VisIVO-Backend/1.0 (VLKB TAP)"}) as response:
+                url, allowlist_env=allowlist_env, timeout=timeout,
+                headers={"User-Agent": user_agent}) as response:
             payload = response.read()
     except VlkbQueryError:
         raise
@@ -204,9 +213,9 @@ def run_query(base: str, adql: str, output_path: str, max_rows: int = 0,
             parse_csv(body)
         except VlkbQueryError as parsed:
             raise VlkbQueryError(str(parsed)) from exc
-        raise VlkbQueryError(f"The VLKB answered {exc.code} {exc.reason}.") from exc
+        raise VlkbQueryError(f"The {service} answered {exc.code} {exc.reason}.") from exc
     except urllib.error.URLError as exc:
-        raise VlkbQueryError(f"The VLKB could not be reached: {exc.reason}") from exc
+        raise VlkbQueryError(f"The {service} could not be reached: {exc.reason}") from exc
 
     columns, rows = parse_csv(payload)
     saved = ""

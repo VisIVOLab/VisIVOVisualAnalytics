@@ -16,8 +16,14 @@ for regions, [Regions](../use-cases/04-regions.md).
   spectrum, a moment map or another product.
 - *Left dock*: *Session Data* (the cube's views and the products made from it)
   above the display controls: *DISPLAY* (titled after the active pane, for
-  example *DISPLAY, 3D*), *LAYERS*, *INTERACTION*, *SLICE ANIMATION*.
-- *Inspector* (right): *Properties*, *Analysis* (the tools), *Parameters* (the
+  example *DISPLAY, 3D*), *LAYERS*, *SLICE ANIMATION*. A
+  simulation volume adds *SLICE* (axis and position), *UNITS* (physical units,
+  time), *TIME SERIES* (when the run has several outputs), *FIELDS* and, for an AMR cube, *AMR MESH*, because they decide how the
+  data look. Every section has a ▼/▶ header that collapses it, in the left dock
+  and in the Inspector alike.
+- *Inspector* (right): information and analysis. *Properties* (the statistics,
+  units and WCS, as rows with the label on the left and the values in one
+  column), *Analysis* (the tools), *Parameters* (the
   armed tool's settings and the selected product's provenance) and, when
   available, *Copilot*. *View ▸ Inspector Panel* shows or hides it. Drag its
   left edge to widen it when a value (the beam, the unit, a path) is cut; the
@@ -69,6 +75,50 @@ for regions, [Regions](../use-cases/04-regions.md).
   another window or dialog still uses it; closing the window closes the rest.
   *View ▸ Diagnostics ▸ Count datasets* shows how many datasets are open on
   the backend, to check that the number comes back down.
+
+### Adding a 2-D map from another file
+
+*Data ▸ Add 2-D Map to Session…* adds a FITS image of the same field (a radio
+continuum image, another band or telescope) to the cube's Session Data. The
+picker lists the backend's files, as *Add Image Layer* does in the image
+viewer, and takes several files at once (Cmd/Ctrl or Shift click). Each file
+becomes a *MAP* row.
+
+The backend places the image on the sky grid of the cube, whatever the two
+files' projections or pixel sizes, so the map has the cube's width and height
+and its pixel (x, y) is the sky of the cube's pixel (x, y). An image with finer
+pixels than the cube is averaged over each cube pixel (flux-conserving);
+otherwise it is interpolated; *Resampling* in the row's Provenance says which.
+The map is shown like a moment map, in a free pane or the one you pick from
+the row's *Show in* menu, in its own unit, and pixels outside the file's sky
+are blank. A file that covers none of the cube's field is refused with that
+said; one that covers a small part says how much (*Covers* in Provenance).
+Because it is on the cube's grid:
+
+- a region drawn on it is a region of the cube: it appears on the slice and
+  the other maps, and gives the live spectrum and the statistics of the cube
+  (see [Regions](region-pv-noise.md));
+- a PV path drawn on it cuts the cube; the map is also what the slice tools
+  draw on: click its pane to make it active, then arm *Extract PV Diagram…*, a
+  region or the probe (see
+  [Drawing on a moment map](region-pv-noise.md#drawing-on-a-moment-map), which
+  holds for an added map too);
+- its contours are a source of the Contours tool (see [Contours](#contours)):
+  with *Tools ▸ Contours ▸ Show Contours* on, pick the map in the *Contours of*
+  box of *Inspector ▸ Parameters*. They are drawn on the pane that shows the
+  map, on the slice and on every other map on the cube's grid, such as a moment
+  0, so a radio map can be laid over a far-infrared one. The panel is the same as
+  for the slice's contours (levels by count, sigma, logarithm or list, smoothing,
+  colour, line width); it starts at 3, 5, 10 and 20 sigma of the image's own
+  noise for a radio unit, and at logarithmic levels for an image that is not
+  noise around zero, one colour per map.
+
+The row stays in Session Data until you remove it (*Remove from Session*,
+above); its contours go with it. Adding the same file again replaces its row.
+A map is not kept when the window closes: add it again with the picker. The
+file has to be on the backend the cube is open on, which is also what makes it
+work with a remote backend: the placement runs where the data are, and only a
+plane of the cube's size comes back.
 
 The *DISPLAY* section acts on the active pane, so check which pane is active
 before changing a colour map.
@@ -130,7 +180,7 @@ from a sample, so Min and Max may lie inside the true range.
 - *SLICE ANIMATION* (left dock), or *View ▸ Play Slices*, *View ▸ Animation
   Speed* and *View ▸ Animation Mode*: plays the channels as a movie at 2, 5,
   10, 15 or 30 fps, in *Loop*, *Bounce* or *Stop at End* mode.
-- *Time series* (Inspector, a simulation volume whose run has several outputs):
+- *TIME SERIES* (left dock, below *UNITS*; a simulation volume whose run has several outputs):
   a slider, *Previous*, *Play* and *Next* over the run's outputs, with each
   output's simulation time. The slice slider above stays for the position in
   space. See [PLUTO output](pluto-output.md#a-runs-outputs-as-a-time-series)
@@ -149,8 +199,10 @@ from a sample, so Min and Max may lie inside the true range.
 - *Isosurface*: a closed surface at the threshold, computed on the backend.
   A large cube is sampled to at most 256³ voxels; a surface still too large is
   refused with a request for a higher threshold.
-- *Isosurface, several levels*: *Levels…* beside *Surface color* opens the
-  levels editor. Give a count between two values, *Linear* or *Log* spaced (log
+- *Isosurface, several levels*: *Tools ▸ Views ▸ Isosurface Levels* switches on
+  the levels editor, a block of *Inspector ▸ Parameters* (the tool is available
+  while the 3-D view is on screen and drawn locally; switching it off keeps the
+  surfaces). Give a count between two values, *Linear* or *Log* spaced (log
   suits a simulation's density over many decades; it needs both values above
   zero), or type the levels (`0.01, 0.1, 1`); at most 8. Each level has its
   own colour (by default the colour map's at that value) and opacity. The
@@ -224,9 +276,27 @@ and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
   too.
 - Colour range (*Min* and *Max* in the LUT editor): values below Min take the
   first colour, above Max the last. It is independent of the threshold.
-- Colour bar (right edge of the 3-D view): spans Min to Max, titled with
-  `BUNIT`, with a notch at the threshold and the part below it dimmed. Hidden
-  for the isosurface (the isosurface levels have their own legend).
+- Colour bar (a strip right of the 3-D view, never over the data): spans Min
+  to Max, titled with `BUNIT`, with a notch at the threshold and the part below
+  it dimmed. Hidden for the isosurface (the isosurface levels have their own
+  legend, in the same strip). With several fields added, their bars stand side
+  by side in the strip, each titled with its field and unit. The 3-D view
+  gets narrower by the strip; with no bar shown it has the whole width.
+
+### The colour bar, everywhere
+
+Every viewer draws the same bar, with the same width, type, five labelled
+values and a title with the unit, in a column beside the data and never over
+it: the cube's 3-D view (local, remote and ray-traced), its 2-D slice and
+moment map, the panes, the image viewer, the particle and point viewers, the
+volume and velocity-field viewers and the map windows. Several bars stand side
+by side. The PV diagram and the channel maps keep theirs in a strip beside the
+plot, in the same type and width. The labels are plain text, light on a dark
+view and dark on a white one, with no outline or frame; the bars of one strip
+start and end together; a range so narrow that three digits would write every
+label alike gets the digits it needs. *Save View As*, the PDF and SVG forms and
+the movie frames add the same strip beside the picture, in the same font, so a
+saved image reads like the screen.
 
 ### Colour maps
 
@@ -253,7 +323,10 @@ and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
   hides it; *Open in window* puts the editor back in its own window. Once you
   have opened the panel, the *Edit* and *Advanced…* buttons open the panel too,
   until you use *Open in window*. The choice, and whether the panel was open, is
-  remembered, and is the same as in the image viewer.
+  remembered, and is the same as in the image viewer. A 3-D view drawn on the
+  backend holds no voxels on your machine: its histogram is the distribution
+  the backend sampled from the whole cube, and the plot reads "Loading the
+  histogram..." until it arrives. It does not wait for the Local view.
 - *Scale* (*Linear*, *Log*, *Sqrt*) in *DISPLAY* of the 2-D Slice and of
   every product pane: moment, line-width and Faraday maps, and the PV
   diagram. The colour bar follows it. Each pane keeps its own; the product
@@ -263,7 +336,7 @@ and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
   more than twelve decades under the peak, so rounding residuals in an
   otherwise empty map do not flatten the display. The rule is relative to the
   data, so it also holds for physical units (a density of 1e-24 g/cm3).
-- *Same range on every channel* (*DISPLAY* of the 2-D Slice): keeps one colour
+- *Same range, all channels* (*DISPLAY* of the 2-D Slice): keeps one colour
   range across channels instead of stretching each channel to its own range.
   *Cube range* sets the range to the whole loaded cube. Choosing any range
   yourself turns the option on; *Reset* returns to per-channel ranges.
@@ -298,8 +371,7 @@ Rules that decide availability:
   again to resume. Turning the tool off (or *Esc*) keeps a frozen spectrum as a
   *SPEC* product in Session Data; a curve still following the cursor is
   discarded. On a preview the spectrum is read from the full-resolution cube.
-- *Pick Spectrum on Plane Click* (also *Pick spectrum on cutting plane* in
-  *INTERACTION*): click the 3-D rendering to get the spectrum at the voxel
+- *Pick Spectrum on Plane Click* (also in *Inspector ▸ Analysis*): click the 3-D rendering to get the spectrum at the voxel
   hit. Which voxel follows the blend: MIP the brightest on the ray, MinIP the
   faintest, Composite the first voxel above the threshold, the isosurface its
   surface, the cutting plane the voxel under the click. A sphere marks the hit
@@ -309,16 +381,18 @@ Rules that decide availability:
 - *Pin Spectrum*: saves the current probed spectrum as a product.
 - *Extract PV Diagram…*: position-velocity diagram along a path. See
   [Regions, PV diagrams, noise](region-pv-noise.md).
-- *Line-width Map…*, *Baseline Subtraction…*, *Stack Cubes to a Spectrum…*:
-  see [Spectral analysis tools](spectral-tools.md).
+- *Line-width Map*, *Baseline Subtraction*, *Stack Cubes to a Spectrum*,
+  *CO Isotopologues (LTE)*: switch them on; their settings are in *Inspector ▸
+  Parameters*. See [Spectral analysis tools](spectral-tools.md).
 
 ### Maps
 
-- *Compute Moment…*: see [Moment maps](moment-maps.md).
-- *Channel Maps…*: a grid of channels with one colour map and one data range.
-  Set *Start channel*, *End channel* (default: the current channel and the 63
-  after it), *Stride*, *Columns* (default 8) and the colour map, then
-  *Generate*. Every panel is titled with its channel and its value on the
+- *Compute Moment*: see [Moment maps](moment-maps.md).
+- *Channel Maps*: a grid of channels with one colour map and one data range.
+  Switch it on; its parameters are in *Inspector ▸ Parameters*. Set *Start
+  channel*, *End channel* (default: the current channel and the 63 after it),
+  *Stride*, *Columns* (default 8) and the colour map, then *Generate*; the
+  block says how many panels that makes, and stays for the next mosaic. Every panel is titled with its channel and its value on the
   cube window's spectral axis (for example *CH 16* over *32.15 km/s LSRK*),
   keeps the pixel aspect of the image, and shows its axes only on the left and
   bottom edges; the window opens wide enough for the columns asked for.
@@ -329,6 +403,9 @@ Rules that decide availability:
 ### Statistics
 
 - *Estimate Noise...*: see [Regions, PV diagrams, noise](region-pv-noise.md).
+- *Gaussian Components*: fits elliptical Gaussians to the selected region of
+  the 2D slice or of a moment map; see [Gaussian components of a
+  region](region-pv-noise.md#gaussian-components-of-a-region).
 - *Pixel Histogram (current slice)*: a 256-bin histogram of the displayed
   channel. Drag the red (low) and green (high) cursors to set the slice's
   colour range. Useful to tell apart the planes of a multi-plane product cube
@@ -405,18 +482,19 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   back when it is turned on again).
 - Everything else is in *Inspector ▸ Parameters* while the tool is on, in the
   same block as in the image viewer. The *Contours of* box lists the *2D Slice*,
-  every map a pane shows and the *PV diagram*; it is hidden while there is only
-  one source. Pick a
+  every map a pane shows, every map added from a file and the *PV diagram*;
+  it is hidden while there is only one source. Pick a
   source and tick *Show contours* to start its contours (a map starts from 3, 5,
   10 and 20 σ of its own pixels, or logarithmic levels where σ says nothing, and
   the panel says so). Each source has its own set, with its own levels, colours
   and width, and the sets are drawn together: a map's on the pane that shows it
-  and, when the map is on the slice's own pixel grid, on the 2-D slice too. A
+  and, when the map is on the slice's own pixel grid, on the 2-D slice too (an
+  added map's also on the other maps' panes). A
   hidden set is listed as *(hidden)*, one whose map no pane shows as *(not on
-  screen)*; *Delete* (next to *Show contours*) removes that set alone, and a map
-  or a PV diagram taken out of Session Data takes its contours with it. The PV
-  diagram's contours are drawn on the diagram, along its offset and spectral
-  axes, and are in the PNG and PDF it saves; see
+  screen)*; *Delete* (next to *Show contours*) removes that set alone, and a map,
+  an added map or a PV diagram taken out of Session Data takes its contours
+  with it and frees them. The PV diagram's contours are drawn on the diagram,
+  along its offset and spectral axes, and are in the PNG and PDF it saves; see
   [Region, PV and noise](region-pv-noise.md).
 - The settings are levels by count, by n × σ of the noise (of the channel or map
   picked), logarithmic or a typed list; an optional Gaussian smoothing; one
@@ -438,9 +516,14 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   followed, including *Shift+R* and the *Camera* presets. The chips next to the
   button choose which facets are linked. See
   [Figures, movies and linked views](publication-output.md).
-- *Add Field…* (Inspector, *Fields*; simulation volumes with other variables):
+- *Add Field…* (left dock, *FIELDS*; simulation volumes with other variables):
   puts a second or third variable of the same run in this window's slice and 3-D
-  box, instead of a second window. Each added field's opacity can ramp with its
+  box, instead of a second window. *FIELDS* lists every field of the view on one
+  line (shown, name, colour map), the slice layout (*Layered*, *Additive*,
+  *Split*, *Mirrored*) stays at its top, and under the list are the settings of
+  one field: the one selected in the list or on its row in Session Data (the
+  *FIELD* row), else the one just added. Removing that row removes the field from
+  the view and frees what it held. Each added field's opacity can ramp with its
   value (*Opacity by value*: shape, *Rev.*), in the slice and in the box alike. See
   [Several variables in one view](pluto-output.md#several-variables-in-one-view).
 - *Link Views* also reaches image windows that have it on: the slice and the
@@ -469,7 +552,7 @@ Spectra (probe, 3-D pick, region, stack) open in a pane; their controls are in
   median absolute deviation) and `∫` (integral over the visible spectrum).
 - *Smooth*: display-only kernel (*None*, *Hanning*, *Boxcar 3 / 5 / 7*,
   *Gaussian σ=1 / σ=2*). *Save CSV…* writes the raw data.
-- *Fit Gaussian* / *Clear Fit*, *Load Lines…* / *Clear Lines*: see
+- *Fit Gaussian* / *Clear Fit*, *Fit Lines…*, *Load Lines…* / *Clear Lines*: see
   [Spectral analysis tools](spectral-tools.md).
 - *Compare* / *Clear Overlays*: keeps the current curve on the plot as a
   coloured comparison curve with a legend, so spectra of several regions or
@@ -508,7 +591,7 @@ only scale what is displayed; the file on disk is never changed.
   diagram follow it. The menu offers only the units of what the axis
   measures; an axis that is neither a velocity nor a frequency has no *Unit*
   entry. Choosing another quantity goes back to that quantity's own unit.
-- *Show as* in the Inspector (also *View ▸ Units*): for a Jy-family `BUNIT`
+- *Show as* in the left dock's UNITS section (also *View ▸ Units*): for a Jy-family `BUNIT`
   (`Jy/beam`, `mJy/beam`, `Jy/pixel`) Jy, mJy or µJy with what stands next to
   the Jy kept, so `Jy/beam` is shown as `mJy/beam`; for kelvin, K or mK. The
   colour bar, the cursor readout, the statistics, the region sums and fluxes,

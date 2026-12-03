@@ -15,6 +15,7 @@
 #include "app/FilePreview.h"   // replyErrorText
 #include "app/MissingRoute.h"
 #include "app/RenderTaskHandle.h"
+#include "ToolProgressSheet.h"
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -277,8 +278,10 @@ QImage RaytraceOutput::annotated(const QByteArray &png, const QJsonObject &camer
     if (image.isNull())
         return image;
     image = image.convertToFormat(QImage::Format_RGB32);
-    QPainter painter(&image);
-    visivo::paintRaytraceOverlay(painter, QRectF(image.rect()), camera, m_overlay);
+    {
+        QPainter painter(&image);
+        visivo::paintRaytraceOverlay(painter, QRectF(image.rect()), camera, m_overlay);
+    }
     return image;
 }
 
@@ -559,10 +562,10 @@ void RaytraceOutput::startTask(const QString &taskPath, const QJsonObject &req,
             const QString why = created.httpStatus >= 400
                     ? visivo::replyErrorText(created.errorBody)
                     : QString();
-            setStage(Stage::Idle, !missing.isEmpty()
-                                          ? missing
-                                          : u"The render could not start: "_s
-                                                    + (why.isEmpty() ? created.error : why));
+            if (!missing.isEmpty())
+                fail(missing, QString());
+            else
+                fail(u"The render could not start."_s, why.isEmpty() ? created.error : why);
             return;
         }
         m_taskId = created.taskId;
@@ -585,7 +588,7 @@ void RaytraceOutput::poll()
         if (m_stage != Stage::Rendering || generation != m_generation)
             return;
         if (reply->error() != QNetworkReply::NoError) {
-            setStage(Stage::Idle, u"The render was lost: "_s + errorOf(reply));
+            fail(u"The render was lost."_s, errorOf(reply));
             return;
         }
         const QJsonObject task = QJsonDocument::fromJson(reply->readAll()).object();
@@ -594,9 +597,10 @@ void RaytraceOutput::poll()
         if (status == u"completed"_s) {
             finished(task.value(u"result"_s).toObject());
         } else if (status == u"failed"_s || status == u"cancelled"_s) {
-            setStage(Stage::Idle, status == u"failed"_s
-                                          ? u"The render failed: "_s + task.value(u"error"_s).toString()
-                                          : u"Cancelled."_s);
+            if (status == u"failed"_s)
+                fail(u"The render failed."_s, task.value(u"error"_s).toString());
+            else
+                setStage(Stage::Idle, u"Cancelled."_s);
         } else {
             m_pollTimer->start();
         }
@@ -642,7 +646,7 @@ void RaytraceOutput::finished(const QJsonObject &result)
         if (generation != m_generation)
             return;
         if (reply->error() != QNetworkReply::NoError) {
-            setStage(Stage::Idle, u"The still could not be fetched: "_s + errorOf(reply));
+            fail(u"The still could not be fetched."_s, errorOf(reply));
             return;
         }
         m_still = annotated(reply->readAll(), m_cameras.value(0));
@@ -715,11 +719,13 @@ void RaytraceOutput::fetchFrame(int index)
         if (m_stage != Stage::Downloading || generation != m_generation)
             return;
         if (reply->error() != QNetworkReply::NoError) {
-            setStage(Stage::Idle, u"Frame %1 could not be fetched: "_s.arg(index) + errorOf(reply));
+            fail(u"Frame %1 could not be fetched."_s.arg(index), errorOf(reply));
             return;
         }
         // The frame's own box and colour bar, as its camera sees them.
-        const QImage frame = annotated(reply->readAll(), m_cameras.value(index));
+        // The bar stands in a strip beside the frame, not over it (#682).
+        const QImage frame = visivo::withBarStrip(
+                annotated(reply->readAll(), m_cameras.value(index)), m_overlay, QColor(0, 0, 4));
         const QString path = m_frameDir->filePath(u"frame_%1.png"_s.arg(index, 5, 10, QLatin1Char('0')));
         if (!frame.save(path, "PNG")) {
             setStage(Stage::Idle, u"Could not write frame %1 to %2."_s.arg(index)
@@ -765,7 +771,8 @@ void RaytraceOutput::saveImage()
     const QPointer<RaytraceOutput> self(this);
     if (!mayWrite(this, path, target, u"Save Image"_s) || !self)
         return;
-    if (!m_still.save(target, "PNG"))
+    // The bar stands in a strip beside the picture, not over it (#682).
+    if (!visivo::withBarStrip(m_still, m_overlay, QColor(0, 0, 4)).save(target, "PNG"))
         QMessageBox::warning(this, u"Save Image"_s, u"Could not write %1."_s.arg(target));
 }
 
@@ -840,12 +847,18 @@ void RaytraceOutput::fetchMaps(const QJsonObject &result)
     for (const QJsonValue &map : result.value(u"maps"_s).toArray())
         names << map.toObject().value(u"file"_s).toString();
     names.removeAll(QString());
+    // What the backend says about the maps (e.g. an electron abundance that is 1.0
+    // everywhere, which the temperature and entropy assumed): told when they are saved.
+    QStringList notes;
+    for (const QJsonValue &note : result.value(u"notes"_s).toArray())
+        if (!note.toString().isEmpty())
+            notes << note.toString();
     setStage(Stage::Downloading, u"Maps: fetching %1 files…"_s.arg(names.size()));
     auto saved = std::make_shared<QStringList>();
     auto next = std::make_shared<std::function<void(int)>>();
     // The step holds itself weakly (a reply keeps it alive meanwhile): a strong hold would
     // be a cycle that outlives the save.
-    *next = [this, names, saved, weak = std::weak_ptr<std::function<void(int)>>(next),
+    *next = [this, names, notes, saved, weak = std::weak_ptr<std::function<void(int)>>(next),
              generation = m_generation](int index) {
         const auto self = weak.lock();
         if (!self)
@@ -857,6 +870,8 @@ void RaytraceOutput::fetchMaps(const QJsonObject &result)
             forgetTask();   // the backend's copy is no longer needed
             setStage(Stage::Idle, u"Saved %1 files in %2"_s.arg(saved->size()).arg(
                                           QDir::toNativeSeparators(where)));
+            for (const QString &note : notes)
+                emit message(u"Save Maps: "_s + note);
             return;
         }
         const QString name = names.at(index);
@@ -872,14 +887,13 @@ void RaytraceOutput::fetchMaps(const QJsonObject &result)
             if (generation != m_generation)
                 return;
             if (reply->error() != QNetworkReply::NoError) {
-                setStage(Stage::Idle, u"Maps: %1 could not be fetched: %2"_s.arg(target,
-                                                                                  errorOf(reply)));
+                fail(u"%1 could not be fetched."_s.arg(target), errorOf(reply));
                 return;
             }
             QFile file(target);
             const QByteArray data = reply->readAll();
             if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size()) {
-                setStage(Stage::Idle, u"Maps: could not write %1."_s.arg(target));
+                fail(u"Could not write %1."_s.arg(target), QString());
                 return;
             }
             saved->append(target);
@@ -920,6 +934,18 @@ void RaytraceOutput::forgetTask()
     m_autoExposure = 0.0;
     delete m_frameDir;
     m_frameDir = nullptr;
+}
+
+void RaytraceOutput::fail(const QString &headline, const QString &detail)
+{
+    setStage(Stage::Idle, detail.isEmpty() ? headline : headline + u" "_s + detail);
+    // The status bar line is gone in seconds: a render or save the user asked
+    // for that did not come out says why in front, with the backend's words.
+    const QString title = m_taskIsMaps ? u"Save Maps"_s
+                                       : u"%1 render"_s.arg(m_source.label);
+    // macOS draws no title on a message box: the bold line carries the name.
+    visivo::showTaskFailure(this, nullptr, title,
+                            m_taskIsMaps ? u"Save Maps: "_s + headline : headline, detail);
 }
 
 void RaytraceOutput::setStage(Stage stage, const QString &text)

@@ -19,6 +19,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QSet>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -610,6 +613,44 @@ bool BackendClient::isCompressedFitsName(const QString &path)
     // The suffixes the backend opens through its decompression cache.
     static const QStringList suffixes{ QStringLiteral(".fits.gz"), QStringLiteral(".fit.gz"),
                                        QStringLiteral(".fts.gz"), QStringLiteral(".fz") };
+    for (const QString &suffix : suffixes) {
+        if (path.endsWith(suffix, Qt::CaseInsensitive))
+            return true;
+    }
+    return isDatasetDirectory(path);
+}
+
+namespace {
+QMutex &datasetDirectoriesMutex()
+{
+    static QMutex mutex;
+    return mutex;
+}
+QSet<QString> &datasetDirectories()
+{
+    static QSet<QString> directories;
+    return directories;
+}
+} // namespace
+
+void BackendClient::rememberDatasetDirectory(const QString &path)
+{
+    const QMutexLocker lock(&datasetDirectoriesMutex());
+    datasetDirectories().insert(path);
+}
+
+bool BackendClient::isDatasetDirectory(const QString &path)
+{
+    {
+        const QMutexLocker lock(&datasetDirectoriesMutex());
+        if (datasetDirectories().contains(path))
+            return true;
+    }
+    // The names CASA and MIRIAD give their directories. Not a certainty (the
+    // backend decides), only enough to reach the conversion task when the
+    // path was typed or reopened from the recent files.
+    static const QStringList suffixes{ QStringLiteral(".image"), QStringLiteral(".im"),
+                                       QStringLiteral(".mir"), QStringLiteral(".miriad") };
     for (const QString &suffix : suffixes) {
         if (path.endsWith(suffix, Qt::CaseInsensitive))
             return true;

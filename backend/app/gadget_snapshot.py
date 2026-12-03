@@ -786,13 +786,20 @@ BLOCKS: dict[str, tuple[object, int | None, tuple[str, ...]]] = {
     "SSUB": ((1,), 1, ("subhalo_parent",)),
     "MBID": ((1,), 1, ("most_bound_id",)),
     "GRNR": ((1,), 1, ("group_number",)),
+    # The list of particle IDs of the groups, subhalos first (rows SOFF .. SOFF +
+    # SLEN of a subhalo): "type" 2 of the file. A SubFind output with an INFO
+    # block declares it; one without has only this table to say what it is.
+    "PID": ((2,), 1, ("pid",)),
 }
 #: Columns that are positions in the box: periodic in a cosmological run.
 PERIODIC_COLUMNS = frozenset({"x", "y", "z", "centre_of_mass_x", "centre_of_mass_y",
                               "centre_of_mass_z"})
+#: Whether a guessed box fits a component's positions (Component.periods),
+#: by (file, type, rows, box).
+_BOX_FIT: dict[tuple, bool] = {}
 #: Blocks of integers (read as unsigned of 4 or 8 bytes).
 INT_BLOCKS = {"ID", "BHPC", "GLEN", "GOFF", "SLEN", "SOFF", "SSUB", "NSUB", "FSUB",
-              "NCON", "MBID", "GRNR"}
+              "NCON", "MBID", "GRNR", "PID"}
 #: An inferred block holds at most this many values per particle: beyond it a
 #: set of a few particles (two black holes) would "explain" almost any size.
 MAX_DIMS = 32
@@ -1046,8 +1053,8 @@ def _is_lightcone_catalogue(path: str, f) -> bool:
 #: ``key=value,...`` with any of length_cm, mass_g, velocity_cm_s, omega_baryon, comoving
 #: (0/1), hubble_units (0/1), periodic (0/1), svel and srad (SubFind
 #: conventions, see UnitSystem) and catalogue_frame (box or centred, see
-#: UnitSystem): overrides the snapshot's units, for runs
-#: whose parameter file is not beside them.
+#: UnitSystem) and ionisation (table or full, see UnitSystem): overrides the
+#: snapshot's units, for runs whose parameter file is not beside them.
 UNITS_ENV = "VISIVO_GADGET_UNITS"
 #: The SubFind subhalo velocity conventions: the power of a that makes the
 #: stored value peculiar, and how the stored value is described.
@@ -1099,6 +1106,12 @@ class UnitSystem:
     #: origin, so they are moved by -BoxSize/2); None: judged from the
     #: snapshot's particles (:func:`_catalogue_shift`). ``catalogue_frame=``.
     catalogue_frame: str | None = None
+    #: What the gas's mean molecular weight and electron density come from:
+    #: "table" (the NE block when the snapshot has one: the default) or
+    #: "full" (a fully ionised H and He gas whatever NE holds, for a run whose
+    #: NE block is not evolved, e.g. 1.0 for every particle, which counts only
+    #: the electrons of hydrogen). ``ionisation=``.
+    ionisation: str = "table"
 
     def describe(self) -> dict:
         return {"length_cm": self.length_cm, "mass_g": self.mass_g,
@@ -1107,6 +1120,7 @@ class UnitSystem:
                 "hubble_units": self.hubble_units, "source": self.source,
                 "subfind_vel": self.subfind_vel, "subfind_radii": self.subfind_radii,
                 "catalogue_frame": self.catalogue_frame,
+                "ionisation": self.ionisation,
                 "length": _unit_name(self.length_cm, {"kpc": KPC_CM, "Mpc": 1e3 * KPC_CM,
                                                       "pc": 1e-3 * KPC_CM}, "cm"),
                 "mass": _unit_name(self.mass_g, {"1e10 Msun": 1e10 * MSUN_G,
@@ -1251,6 +1265,10 @@ def _from_env(text: str, units: UnitSystem) -> UnitSystem:
             if value.lower() not in ("box", "centred", "auto"):
                 raise ValueError(f"{UNITS_ENV}: catalogue_frame={value!r}: box, centred or auto")
             kw["catalogue_frame"] = None if value.lower() == "auto" else value.lower()
+        elif key == "ionisation":
+            if value.lower() not in ("table", "full"):
+                raise ValueError(f"{UNITS_ENV}: ionisation={value!r}: table or full")
+            kw["ionisation"] = value.lower()
         elif key:
             raise ValueError(f"{UNITS_ENV}: unknown key {key!r}")
     return replace(units, source=f"{UNITS_ENV}", **kw)
@@ -2003,6 +2021,11 @@ def _hdf5_units(path: str) -> dict:
                 # masses in 1/h stay so; no simulation code writes it.
                 if "VisIVO_HubbleUnits" in a and "hubble_units" not in out:
                     out["hubble_units"] = bool(int(a["VisIVO_HubbleUnits"]))
+                if "VisIVO_Ionisation" in a and "ionisation" not in out:
+                    value = a["VisIVO_Ionisation"]
+                    value = value.decode() if isinstance(value, bytes) else str(value)
+                    if value in ("table", "full"):
+                        out["ionisation"] = value
             # Gadget-4 lists its compile-time options as attributes of
             # Config: PERIODIC among them or not says whether the box is.
             if "Config" in f:
@@ -2055,7 +2078,9 @@ class Component:
         if ptype == 0 and "u" in self._sources:
             if not snapshot.header.flag_entropy_instead_u or "rho" in self._sources:
                 self.derived["temperature"] = (
-                    "from U and NE" if "ne" in self._sources else
+                    "from U and NE" if self._uses_ne() else
+                    "from U, gas assumed fully ionised (NE block ignored: "
+                    "ionisation=full)" if "ne" in self._sources else
                     "from U, gas assumed fully ionised (no NE block)")
                 # Needs exactly what the temperature needs: U, and RHO when
                 # the block holds the entropic function.
@@ -2163,7 +2188,7 @@ class Component:
             temperature = self._temperature_rows(rows)
             density = self._physical_density_rows(rows)
             x = HYDROGEN_MASS_FRACTION
-            if "ne" in self._sources:
+            if self._uses_ne():
                 electrons = (np.asarray(self.take("ne", rows), dtype=np.float64)
                              * x * density / PROTON_MASS_G)
             else:
@@ -2214,7 +2239,7 @@ class Component:
 
     def _temperature_rows(self, rows: np.ndarray) -> np.ndarray:
         u = self._u_cgs_rows(rows)
-        if "ne" in self._sources:
+        if self._uses_ne():
             ne = np.asarray(self.take("ne", rows), dtype=np.float64)
             x = HYDROGEN_MASS_FRACTION
             mu = 4.0 / (1.0 + 3.0 * x + 4.0 * x * ne)
@@ -2243,13 +2268,113 @@ class Component:
         these columns (app/periodic.py). A lightcone catalogue's positions
         are around the observer: they never wrap."""
         units = self.snapshot.units
-        periodic = units.periodic if units.periodic is not None else bool(units.comoving)
+        stated = units.periodic is not None
+        periodic = units.periodic if stated else bool(units.comoving)
         box = float(self.snapshot.header.box_size)
         if not (periodic and math.isfinite(box) and box > 0) or self.snapshot.lightcone:
             return {}
+        # A guessed box has to fit the positions: a header BoxSize left over
+        # from the parent run, or in another unit than the positions, would
+        # wrap a zoom spread over dozens of "boxes" (every box or sphere
+        # selection and every smoothed grid would then fail or be wrong).
+        if not stated and not self._positions_fit_box(box):
+            return {}
         return {name: box for name in self.names if name in PERIODIC_COLUMNS}
 
+    #: The check of a guessed box reads this many blocks of this many rows,
+    #: evenly spaced: contiguous rows cost a chunk or two each even in an
+    #: HDF5 dataset too large for the cache (a strided sample would read it
+    #: all), and a file sorted along a space-filling curve is spread over the
+    #: box by them.
+    _FIT_BLOCKS = 16
+    _FIT_BLOCK_ROWS = 1024
+
+    def _positions_fit_box(self, box: float) -> bool:
+        """The positions span no more than about one and a half boxes on each
+        axis (a periodic run keeps them in [0, box) or centred on 0). Judged
+        on a sample of the rows, once per version of the files (components
+        are made again at every open of a dataset)."""
+        pieces = (self.snapshot.pieces.get((self._sources["x"][0], self.ptype), ())
+                  if "x" in self._sources else ())
+        versions = tuple((p.path, *_stat(Path(p.path))) for p in dict.fromkeys(pieces))
+        key = (self.ptype, self.num_rows, box, versions)
+        fit = _BOX_FIT.get(key)
+        if fit is not None:
+            return fit
+        fit = True
+        n = self.num_rows
+        if n:
+            size = min(n, self._FIT_BLOCK_ROWS)
+            starts = np.unique(np.linspace(0, n - size, self._FIT_BLOCKS).astype(np.int64))
+            for name in ("x", "y", "z"):
+                if name not in self._sources:
+                    continue
+                values = np.concatenate([
+                    np.asarray(self._block_rows(name, int(s0), size), dtype=np.float64)
+                    for s0 in starts])
+                values = values[np.isfinite(values)]
+                if len(values) and float(values.max() - values.min()) > 1.5 * box:
+                    fit = False
+                    break
+        if len(_BOX_FIT) > 256:
+            _BOX_FIT.clear()
+        _BOX_FIT[key] = fit
+        return fit
+
+    def _block_rows(self, name: str, start: int, size: int) -> np.ndarray:
+        """``size`` rows of a position column from ``start``, each read on its
+        own and bounded: take() merges the rows it is given into windows that
+        run across the gaps, and the shared piece cache would decompress a
+        whole piece for a few rows. In-memory and memory-mapped pieces are
+        sliced as they are."""
+        block, column = self._sources[name]
+        pieces = self.snapshot.pieces[(block, self.ptype)]
+        out, first = [], 0
+        arrays = self._arrays.get(block)
+        for index, piece in enumerate(pieces):
+            lo, hi = max(start, first), min(start + size, first + piece.rows)
+            if lo < hi:
+                local = np.arange(lo - first, hi - first, dtype=np.int64)
+                if arrays is not None:
+                    out.append(arrays[index][local, column])
+                elif piece.offset is not None:
+                    out.append(piece.array()[local, column])
+                else:
+                    out.append(_read_rows_windowed(piece, local, column))
+            first += piece.rows
+        values = np.concatenate(out) if out else np.empty(0)
+        shift = self._read_shift(name)
+        return values if shift == 0.0 else values + shift
+
     # ── physics ──
+    def _uses_ne(self) -> bool:
+        """Whether the temperature and the electron density take the gas's
+        electron abundance from its NE block (not when ``ionisation=full``)."""
+        return "ne" in self._sources and self.snapshot.units.ionisation != "full"
+
+    #: Rows of NE the check below reads, in evenly spaced blocks.
+    _NE_BLOCKS = 16
+    _NE_BLOCK_ROWS = 1024
+
+    def electron_abundance_hint(self) -> str:
+        """A sentence when the temperature and entropy take the electron
+        abundance from an NE block that is 1.0 in every sampled row (a run
+        that does not evolve it: only hydrogen's electron is counted, so a
+        hot gas's temperature comes out 8 % above the fully ionised
+        value and its entropy 19 % above, at X = 0.76), else ''. A sample, not the
+        whole block."""
+        if not self._uses_ne() or not self.num_rows:
+            return ""
+        size = min(self.num_rows, self._NE_BLOCK_ROWS)
+        starts = np.unique(np.linspace(0, self.num_rows - size, self._NE_BLOCKS).astype(np.int64))
+        values = np.concatenate([np.asarray(self._block_rows("ne", int(s0), size), dtype=np.float64)
+                                 for s0 in starts])
+        if not len(values) or not np.all(values == 1.0):   # a NaN is not 1.0
+            return ""
+        return ("The NE block is 1.0 in every sampled particle (the electron abundance may not "
+                "be evolved): the temperature and entropy then count only hydrogen's electrons. "
+                "ionisation=full in VISIVO_GADGET_UNITS takes a fully ionised gas instead.")
+
     def _u_cgs(self) -> np.ndarray:
         """Specific internal energy in erg/g."""
         u = np.asarray(self.column("u"), dtype=np.float64)
@@ -2264,7 +2389,7 @@ class Component:
 
     def mean_molecular_weight(self) -> np.ndarray | float:
         x = HYDROGEN_MASS_FRACTION
-        if "ne" in self._sources:
+        if self._uses_ne():
             ne = np.asarray(self.column("ne"), dtype=np.float64)
             return 4.0 / (1.0 + 3.0 * x + 4.0 * x * ne)
         return 4.0 / (3.0 + 5.0 * x)        # fully ionised H and He
@@ -2290,7 +2415,7 @@ class Component:
         """n_e in cm^-3: NE n_H, or a fully ionised gas's (1 + X)/2 rho/m_p."""
         x = HYDROGEN_MASS_FRACTION
         rho = self.physical_density()
-        if "ne" in self._sources:
+        if self._uses_ne():
             return np.asarray(self.column("ne"), dtype=np.float64) * x * rho / PROTON_MASS_G
         return 0.5 * (1.0 + x) * rho / PROTON_MASS_G
 
@@ -2436,6 +2561,11 @@ class Component:
                  "group_m_mean200": mass, "group_m_crit200": mass,
                  "gas_mass": mass, "stellar_mass": mass, "subhalo_mass": mass,
                  "contaminating_mass": mass,
+                 # MGAS / MSTR (a group) and SMST (a subhalo): six masses, one
+                 # per particle type, in the code mass (stellar_mass_4 is the
+                 # stars' mass the group's M*-M_BH relation uses).
+                 **{f"gas_mass_{k}": mass for k in range(NTYPES)},
+                 **{f"stellar_mass_{k}": mass for k in range(NTYPES)},
                  **{f"groupmasstype_{k}": mass for k in range(NTYPES)},
                  **{f"subhalomasstype_{k}": mass for k in range(NTYPES)},
                  "groupbhmass": mass, "subhalobhmass": mass,
@@ -2446,6 +2576,10 @@ class Component:
                  "rho": f"{mass} / ({length})^3", "u": f"({u['velocity']})^2",
                  "potential": f"({u['velocity']})^2",
                  "temperature": "K", "entropy": "keV cm^2",
+                 # The TEMP block some runs write (OpenGadget3 with the MUPPI
+                 # physics): the simulation's own temperature in K, which is
+                 # not derived here from U.
+                 "temperature_block": "K",
                  "sound_speed": "km/s physical",
                  "n_h": "cm^-3 physical", "overdensity": "dimensionless",
                  "ne": "dimensionless", "nh": "dimensionless",
@@ -2505,6 +2639,8 @@ class Component:
                  "m500": (mass, "Msun"), "m2500": (mass, "Msun"),
                  "gas_mass": (mass, "Msun"), "stellar_mass": (mass, "Msun"),
                  "subhalo_mass": (mass, "Msun"), "contaminating_mass": (mass, "Msun"),
+                 **{f"gas_mass_{k}": (mass, "Msun") for k in range(NTYPES)},
+                 **{f"stellar_mass_{k}": (mass, "Msun") for k in range(NTYPES)},
                  **{f"groupmasstype_{k}": (mass, "Msun") for k in range(NTYPES)},
                  **{f"subhalomasstype_{k}": (mass, "Msun") for k in range(NTYPES)},
                  # The catalogues' black-hole mass is the particles' BHMA in
@@ -2519,6 +2655,7 @@ class Component:
                  "subhalobhmdot": (mdot, "Msun/yr"),
                  "rho": (rho, "g/cm^3"), "u": (units.velocity_cm_s ** 2, "erg/g"),
                  "sound_speed": (1.0, "km/s"), "n_h": (1.0, "cm^-3"),
+                 "temperature_block": (1.0, "K"),
                  "overdensity": (1.0, "dimensionless"),
                  "ne": (1.0, "dimensionless"), "nh": (1.0, "dimensionless"),
                  "metallicity": (1.0, "dimensionless"),

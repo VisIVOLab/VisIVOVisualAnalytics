@@ -22,8 +22,12 @@ _auth = Depends(verify_token)
 
 
 class ReprojectRequest(BaseModel):
-    target_wcs: dict
-    target_shape: list[int]
+    """Either the target grid itself (``target_wcs`` + ``target_shape``), or the
+    id of a dataset to reproject onto: its celestial grid is read from the file,
+    so a client that only knows "the cube" need not rebuild its header."""
+    target_wcs: dict = {}
+    target_shape: list[int] = []
+    reference_dataset_id: str = ""
     order: int = 1
 
 
@@ -77,16 +81,32 @@ async def reproject(
 
     Writes a new FITS to the session workspace and registers it as a new
     dataset; returns ``{valid, new_dataset_id, width, height, range_min,
-    range_max, output_path, order}``. A missing ``reproject`` package → 503.
+    range_max, finite_fraction, bunit, output_path, order}``. A missing
+    ``reproject`` package → 503; a reference without a sky grid → 422.
     """
-    from ..compute import worker_reproject  # noqa: PLC0415
+    from ..compute import reference_celestial_grid, worker_reproject  # noqa: PLC0415
 
     entry = _require_dataset(session, dataset_id)
+    target_wcs, target_shape = request.target_wcs, request.target_shape
+    if request.reference_dataset_id:
+        reference = _require_dataset(session, request.reference_dataset_id)
+        try:
+            target_wcs, target_shape = await asyncio.to_thread(
+                reference_celestial_grid, reference["path"])
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[reproject] reference unreadable dataset_id=%s error=%s",
+                           request.reference_dataset_id, exc)
+            raise HTTPException(500, str(exc)) from exc
+    elif not target_wcs or len(target_shape) != 2:
+        raise HTTPException(
+            422, "Give target_wcs and target_shape, or a reference_dataset_id.")
     output_path = str(make_workspace_path(f"{uuid.uuid4().hex[:12]}_reproject.fits"))
     try:
         result = await asyncio.to_thread(
             worker_reproject, entry["path"], output_path,
-            request.target_wcs, request.target_shape, request.order)
+            target_wcs, target_shape, request.order)
     except ImportError as exc:
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:

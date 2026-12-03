@@ -10,7 +10,7 @@ with a kernel of support H_j, is
 
 and its mass-weighted form (the usual one for a temperature or a velocity) is
 f = sum_j m_j A_j W / sum_j m_j W. The kernels are those of the projected maps
-(app/particle_raytrace.py, M4 and Wendland C4, support H = the snapshot's
+(app/particle_raytrace.py, M4, Wendland C4 and C6, support H = the snapshot's
 smoothing length times a scale): the maps integrate W along the line of sight,
 a slice or a grid samples it in space, so a column of the grid and a projected
 map of the same density agree.
@@ -55,7 +55,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from .numba_parallel import LOCK as PARALLEL
-from .particle_raytrace import SPH_KERNELS, sph_kernel
+from .particle_raytrace import KERNEL_LABELS, SPH_KERNELS, sph_kernel
 
 try:   # numba is a backend dependency; the fallback only keeps imports working
     from numba import njit, prange
@@ -446,7 +446,11 @@ def kept_particles(grid: Grid, pos: np.ndarray, support: np.ndarray, weight: np.
         k_lo = math.ceil((lo[axis] - reach - float(x.max())) / period)
         k_hi = math.floor((hi[axis] + reach - float(x.min())) / period)
         if k_hi - k_lo + 1 > _MAX_IMAGES:
-            raise SmoothError("The grid spans far more periods of the box than can be wrapped.")
+            raise SmoothError(
+                f"The grid spans about {k_hi - k_lo + 1} periods of the box ({period:g} in the "
+                f"table's units), more than the {_MAX_IMAGES} that can be wrapped: the box length "
+                "does not match the window. Set the periodic box to None, or to the real box "
+                "length in the table's units.")
         parts_rows, parts_p = [], []
         for k in range(k_lo, k_hi + 1):
             shifted = x + k * period
@@ -687,8 +691,8 @@ def fits_header(grid: Grid, kind: str, units: dict, meta: dict):
     hdr["SPHWGT"] = (meta["weighting"], "volume: V = m/rho weights; mass: m weights")
     hdr["SPHNORM"] = (bool(meta["normalise"]), "T: divided by the kernel sum (Shepard 1968)")
     hdr["SPHVOL"] = (meta["volume"], "weight source")
-    shape, scaled = ("cubic spline M4, 3-D" if meta["kernel"] == "m4"
-                     else "Wendland C4, 3-D"), "H = smoothing length x KSCALE"
+    shape, scaled = (f"{KERNEL_LABELS[meta['kernel']]}, 3-D",
+                     "H = smoothing length x KSCALE")
     hdr["KERNEL"] = (meta["kernel"].upper(), shape)
     hdr["KSCALE"] = (meta["kernel_scale"], scaled)
     hdr["HSMLDEF"] = ("support", "HSML read as the support radius H (Gadget)")

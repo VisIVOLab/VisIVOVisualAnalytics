@@ -48,6 +48,8 @@ as long as the source mtime hasn't moved forward.
 from __future__ import annotations
 
 import logging
+import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -85,7 +87,10 @@ def is_psrfits(path: str | Path) -> bool:
 
 
 def _sidecar_path(src: Path) -> Path:
-    return src.with_suffix(src.suffix + ".dynspec.fits")
+    """The 2-D dynspec FITS made from ``src``: in the backend's cache, not
+    beside the data (#720)."""
+    from .compressed_fits import sidecar_path   # noqa: PLC0415
+    return sidecar_path(src, ".dynspec.fits")
 
 
 @dataclass(frozen=True)
@@ -497,8 +502,14 @@ def convert_psrfits_to_sidecar_fits(src_path: str | Path) -> Path:
                 f"{n_flagged} channel(s) have zero weight in every row.")
 
         sidecar.parent.mkdir(parents=True, exist_ok=True)
-        fits.PrimaryHDU(data=dynspec, header=header).writeto(
-                sidecar, overwrite=True)
+        # Written beside, then renamed: a concurrent open never reads half a file.
+        partial = sidecar.with_name(
+            f"{sidecar.name}.{os.getpid()}.{threading.get_ident()}.partial")
+        try:
+            fits.PrimaryHDU(data=dynspec, header=header).writeto(partial, overwrite=True)
+            os.replace(partial, sidecar)
+        finally:
+            partial.unlink(missing_ok=True)
         logger.info(
             "[psrfits] wrote sidecar shape=%s t_step=%s s freq=%s..%s Hz out=%s",
             dynspec.shape, t_step_s,

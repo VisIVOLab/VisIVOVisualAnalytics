@@ -22,6 +22,7 @@ class QScrollArea;
 class QAction;
 class QToolButton;
 class AssistantPanel;
+class ProvenanceFollow;
 
 class InspectorPanel : public QWidget
 {
@@ -39,7 +40,10 @@ public:
     /// Clear all Properties rows (call before the add* sequence).
     void clearProperties();
     /// Section caption (Lato 10px/700, 0.14em) — or a lighter sub-caption.
-    QLabel *addPropertyCaption(const QString &caption, bool sub = false);
+    /// A section is the left dock's collapsible header; the rows added after it
+    /// go inside it until the next caption. Returns the widget to hide the
+    /// whole section with.
+    QWidget *addPropertyCaption(const QString &caption, bool sub = false);
     /// Key/value row with a string value (value in mono, right-aligned).
     void addPropertyRow(const QString &key, const QString &value);
     /// Key/value row whose value is a live widget (e.g. a re-hosted stat label).
@@ -135,6 +139,10 @@ private:
     QWidget *m_propsPage = nullptr;
     QScrollArea *m_propsScroll = nullptr;
     QVBoxLayout *m_propsLayout = nullptr;
+    /// Where the next Properties row goes: the open section, or m_propsLayout.
+    QVBoxLayout *m_propsTarget = nullptr;
+    void insertIntoProperties(QWidget *w);
+    void beginIdentityBlock();   ///< the block of rows before the first caption
 
     QWidget *m_analysisPage = nullptr;
     QVBoxLayout *m_analysisLayout = nullptr;
@@ -153,6 +161,7 @@ private:
     QLabel *m_provCaption{ nullptr };
     QLabel *m_provTitle = nullptr;
     QLabel *m_provBody = nullptr;
+    ProvenanceFollow *m_provFollow = nullptr;   ///< clears the block when its product is removed
     QVariantMap m_provParams;
     AnalysisProduct m_provProduct;   ///< what the Provenance tab shows; label+params only when
                                      ///< it was fed through the two-argument overload

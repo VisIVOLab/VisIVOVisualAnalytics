@@ -17,6 +17,7 @@
 #include <vtkWindowToImageFilter.h>
 
 #include <QFile>
+#include <cmath>
 #include <QFont>
 #include <QFontMetricsF>
 #include <QMarginsF>
@@ -344,8 +345,17 @@ void paintAnnotations(QPainter &painter, const Annotations &a)
     painter.save();
     painter.setRenderHint(QPainter::TextAntialiasing);
     paintBox(painter, a);
-    if (a.colourbar)
-        a.colourbar(painter, a.logicalSize);
+    if (a.colourbar) {
+        if (a.columnWidth > 0) {
+            // In the strip beside the picture, where it is on screen.
+            painter.save();
+            painter.translate(a.logicalSize.width(), 0);
+            a.colourbar(painter, QSize(a.columnWidth, a.logicalSize.height()));
+            painter.restore();
+        } else {
+            a.colourbar(painter, a.logicalSize);
+        }
+    }
     if (!a.title.isEmpty()) {
         QFont font(u"Helvetica"_s);
         font.setPixelSize(16);
@@ -372,19 +382,37 @@ bool writePicture(const QString &path, Format format, const QImage &scene,
     const QSize logical = placed.logicalSize;
 
     if (format == Format::Png) {
-        QImage picture = scene.convertToFormat(scene.hasAlphaChannel()
-                                                       ? QImage::Format_ARGB32_Premultiplied
-                                                       : QImage::Format_RGB32);
+        const QImage opaque = scene.convertToFormat(scene.hasAlphaChannel()
+                                                            ? QImage::Format_ARGB32_Premultiplied
+                                                            : QImage::Format_RGB32);
+        const double sx = double(opaque.width()) / logical.width();
+        const double sy = double(opaque.height()) / logical.height();
+        // The strip of the colour bars is added beside the picture.
+        const int strip = placed.columnWidth > 0 ? int(std::lround(placed.columnWidth * sx)) : 0;
+        QImage picture = opaque;
+        if (strip > 0) {
+            picture = QImage(opaque.width() + strip, opaque.height(), opaque.format());
+            picture.fill(opaque.hasAlphaChannel() ? QColor(Qt::transparent)
+                                                  : placed.columnBackground);
+            QPainter canvas(&picture);
+            canvas.setCompositionMode(QPainter::CompositionMode_Source);
+            canvas.drawImage(0, 0, opaque);
+        }
         {
             QPainter painter(&picture);
-            painter.scale(double(picture.width()) / logical.width(),
-                          double(picture.height()) / logical.height());
+            painter.scale(sx, sy);
             paintAnnotations(painter, placed);
         }
         return picture.save(path, "PNG") ? true : fail();
     }
 
-    const QRectF page(0.0, 0.0, logical.width(), logical.height());
+    const QRectF scenePage(0.0, 0.0, logical.width(), logical.height());
+    const QRectF page(0.0, 0.0, logical.width() + placed.columnWidth, logical.height());
+    const auto fillStrip = [&](QPainter &painter) {
+        if (placed.columnWidth > 0)
+            painter.fillRect(QRectF(logical.width(), 0.0, placed.columnWidth, logical.height()),
+                             placed.columnBackground);
+    };
     if (format == Format::Pdf) {
         QPdfWriter writer(path);
         writer.setResolution(72);   // one unit is one point, one pixel of the view
@@ -394,18 +422,20 @@ bool writePicture(const QString &path, Format format, const QImage &scene,
         QPainter painter(&writer);
         if (!painter.isActive())
             return fail();
-        painter.drawImage(page, scene);
+        fillStrip(painter);
+        painter.drawImage(scenePage, scene);
         paintAnnotations(painter, placed);
     } else {
         QSvgGenerator svg;
         svg.setFileName(path);
-        svg.setSize(logical);
+        svg.setSize(page.size().toSize());
         svg.setViewBox(page);
         svg.setTitle(placed.title);
         QPainter painter(&svg);
         if (!painter.isActive())
             return fail();
-        painter.drawImage(page, scene);
+        fillStrip(painter);
+        painter.drawImage(scenePage, scene);
         paintAnnotations(painter, placed);
     }
     return QFile(path).size() > 0 ? true : fail();

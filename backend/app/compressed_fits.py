@@ -39,6 +39,12 @@ The cache:
 * serialises two opens of the same file (a lock per entry, across threads and
   processes), so the second one finds the first one's result.
 
+CASA image directories and MIRIAD datasets (issue #495) take the same road: a
+directory is no file to map, so it is converted once into an ordinary FITS file
+of this cache (:mod:`app.radio_image_dirs` says what the conversion keeps); the
+name of the copy is the directory's without ``.image`` (``cube.image`` →
+``cube.fits``) and ``compression`` reads ``"casa"`` or ``"miriad"``.
+
 A decompression reports its progress and polls a stop callback between chunks
 (the ``/v1/tasks/decompress`` task uses both); an interrupted one leaves no
 entry behind.
@@ -101,7 +107,7 @@ class Materialized:
 
     path: Path            # the decompressed file in the cache
     source: Path          # the compressed file, as the user named it
-    compression: str      # "gzip" or "tile"
+    compression: str      # "gzip", "tile", or "casa" / "miriad" for a dataset directory
     cache_hit: bool
     seconds: float        # spent decompressing (0 on a hit)
     source_bytes: int
@@ -232,7 +238,11 @@ def compression_of(path: str | Path) -> str | None:
     """``"gzip"``, ``"tile"`` or None (an ordinary file, or not FITS at all).
 
     gzip from its magic bytes; tile compression from the image HDU's type, so
-    a tile-compressed file named ``.fits`` is recognised too."""
+    a tile-compressed file named ``.fits`` is recognised too. A CASA image or
+    MIRIAD dataset directory answers ``"casa"`` or ``"miriad"``."""
+    if os.path.isdir(path):
+        from .radio_image_dirs import kind_of  # noqa: PLC0415
+        return kind_of(path)
     try:
         with open(path, "rb") as f:
             head = f.read(9)
@@ -258,6 +268,24 @@ def cache_dir() -> Path:
     return Path(exports) / ".decompressed"
 
 
+def sidecar_path(src: str | os.PathLike, suffix: str) -> Path:
+    """Where a file derived from ``src`` (``src``'s name + ``suffix``) is kept:
+    in the backend's cache, never next to the data, which may be read-only or
+    belong to someone else (a shared simulation area bound read-only by the
+    cluster launcher, #720). One folder per source path, so two sources of the
+    same name do not meet; the parent is created."""
+    import hashlib   # noqa: PLC0415
+    real = os.path.realpath(os.fspath(src))
+    key = hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:24]
+    # In the exports folder, which every deployment keeps writable (the
+    # cluster launcher's workspace), not beside a configured cache folder
+    # whose parent may be read-only; a hidden folder, as the cache's own.
+    exports = os.environ.get("VISIVO_EXPORTS_DIR", str(Path.home() / ".visivo" / "exports"))
+    folder = Path(exports).expanduser() / ".dynspec-sidecars" / key
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / (os.path.basename(real) + suffix)
+
+
 def cache_max_bytes() -> int:
     """``VISIVO_DECOMPRESS_CACHE_MAX_BYTES``; 0 means no limit."""
     raw = os.environ.get("VISIVO_DECOMPRESS_CACHE_MAX_BYTES", "").strip()
@@ -272,6 +300,9 @@ def cache_max_bytes() -> int:
 def _decompressed_name(source: Path) -> str:
     """``cube.fits.gz`` → ``cube.fits``; ``img.fz`` → ``img.fits``;
     ``cube.fits.fz.gz`` (a gzipped fpack file) → ``cube.fits``."""
+    if source.is_dir():
+        from .radio_image_dirs import fits_name  # noqa: PLC0415
+        return fits_name(source)
     name = source.name
     lower = name.lower()
     for suffix in (".gz", ".fz"):   # in this order: .fz.gz loses both
@@ -284,6 +315,8 @@ def _decompressed_name(source: Path) -> str:
 
 def _key(source: Path, stat: os.stat_result) -> str:
     text = f"{source}\n{stat.st_size}\n{stat.st_mtime_ns}"
+    if getattr(stat, "fingerprint", ""):      # a dataset directory (#495): every member counts
+        text += f"\n{stat.fingerprint}"
     return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()[:24]
 
 
@@ -507,6 +540,13 @@ def _image_bytes(header) -> int:
 def _estimate(path: Path, compression: str) -> int:
     """The decompressed size, from headers (and the gzip trailer) only."""
     from astropy.io import fits  # noqa: PLC0415
+    if compression in ("casa", "miriad"):
+        from .radio_image_common import ImageSourceError  # noqa: PLC0415
+        from .radio_image_dirs import estimate_bytes  # noqa: PLC0415
+        try:
+            return estimate_bytes(path, compression)
+        except ImageSourceError as exc:
+            raise CompressedFitsError(str(exc)) from exc
     size = path.stat().st_size
     if compression == "gzip":
         estimate = size
@@ -560,6 +600,27 @@ class _Writer:
             _check_free_space(Path(self.out.name).parent, remaining, self.source)
         if self.progress is not None:
             self.progress(min(1.0, fraction if fraction is not None else self.written / self.total))
+
+
+def _source_stat(source: Path):
+    """``stat`` of a file; of a dataset directory, its files taken together."""
+    if source.is_dir():
+        from .radio_image_dirs import directory_stat  # noqa: PLC0415
+        return directory_stat(source)
+    return source.stat()
+
+
+def _convert_directory(source: Path, kind: str, target: Path, estimate: int, progress,
+                       should_stop) -> None:
+    """Write a CASA image or MIRIAD dataset as FITS (:mod:`app.radio_image_dirs`)."""
+    from .radio_image_common import ImageSourceError  # noqa: PLC0415
+    from .radio_image_dirs import write_fits  # noqa: PLC0415
+    with open(target, "wb") as out:
+        writer = _Writer(out, estimate, progress, should_stop, source)
+        try:
+            write_fits(source, kind, writer.write)
+        except ImageSourceError as exc:
+            raise CompressedFitsError(str(exc)) from exc
 
 
 def _gunzip(source: Path, target: Path, estimate: int, progress, should_stop) -> None:
@@ -758,7 +819,7 @@ def cached_copy(path: str | Path) -> Materialized | None:
         return None
     try:
         resolved = source.resolve()
-        stat = resolved.stat()
+        stat = _source_stat(resolved)
     except OSError:
         return None
     key = _key(canonical_path(resolved), stat)
@@ -784,7 +845,7 @@ def materialize(path: str | Path, progress: Callable[[float], None] | None = Non
     if compression is None:
         return None
     resolved = source.resolve()
-    stat = resolved.stat()
+    stat = _source_stat(resolved)
     key = _key(canonical_path(resolved), stat)
     entry = cache_dir() / key
     target = entry / _decompressed_name(source)
@@ -806,7 +867,9 @@ def materialize(path: str | Path, progress: Callable[[float], None] | None = Non
         started = time.monotonic()
         try:
             entry.mkdir(parents=True, exist_ok=True)
-            if compression == "gzip":
+            if compression in ("casa", "miriad"):
+                _convert_directory(resolved, compression, partial, estimate, progress, should_stop)
+            elif compression == "gzip":
                 _gunzip(resolved, partial, estimate, progress, should_stop)
                 if _image_is_tile_compressed(partial):
                     # A gzipped fpack file: expand its tiles too.

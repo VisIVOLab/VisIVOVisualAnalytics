@@ -108,6 +108,13 @@ Gas also has computed columns:
 
 - `temperature` in K, from `U` and `NE`. Without an `NE` block the gas is
   taken as fully ionised (X = 0.76), and the snapshot's information says so.
+  A run that does not evolve `NE` leaves 1.0 in every particle, which counts
+  only the electron of hydrogen: a hot gas then comes out 8 % hotter and its
+  entropy 19 % higher than a fully ionised gas. When the sampled `NE` is 1.0
+  everywhere, Save Maps says so in the status line and in each temperature
+  or entropy map's FITS header (`NEHINT`); the Object maps panes on screen and
+  other products (slices, profiles) do not warn yet, and `ionisation=full` in
+  `VISIVO_GADGET_UNITS` takes a fully ionised gas whatever `NE` holds.
 - `entropy` K = kT / n_e^(2/3) in keV cm².
 - `sound_speed` c_s = sqrt(γ (γ − 1) u) in km/s, with γ = 5/3. It is
   physical: u is a physical specific energy, so neither the scale factor nor
@@ -146,7 +153,20 @@ from either place:
 The dialog opens on the *Phase diagram* tab and computes at once. *Density*
 chooses n_H (hydrogen number density, cm⁻³ physical) or the overdensity
 ρ / ⟨ρ_b⟩; the overdensity is greyed, with the reason, when the snapshot does
-not state Ω_b. The figure shows:
+not state Ω_b. A third choice, *ρ in code units against the stored
+temperature, particle count*, is the diagram of the simulation group's own
+post-processing tool: x the Density block as it is stored (log10, code units),
+y the run's own temperature block (`TEMP`, in K, not derived from the internal
+energy), one count per particle, 500 × 500 bins over the range of the data. It
+is greyed when the snapshot has no `TEMP` block. On a Dianoga zoom-in snapshot
+this choice puts every particle in the same one of the 250,000 bins as numpy's
+`hist2d` of the logarithms does, with the simulation group's definition (their
+script takes the logarithm of the float32 blocks in float32, which moves a few
+particles in 10⁵ to a neighbouring bin; this does not reproduce that rounding).
+The temperature derived from the internal energy and the electron abundance
+differs from the stored one (a different mean molecular weight, and star-forming
+gas more), which is why the stored block is the one to compare with their
+figures. The figure shows:
 
 - a colour bar in M☉ per bin (log10), the axes with their units, and a note
   with the h, a, X_H and Ω_b the conversions used;
@@ -243,7 +263,11 @@ one face also takes the particles just across the opposite face. A run that
 does not say whether it is periodic is taken as periodic when it is comoving,
 which is wrong for a zoom or isolated run in comoving coordinates; the
 administrator can set `periodic=0` in `VISIVO_GADGET_UNITS`
-([Configuration](../../technical/configuration.md)).
+([Configuration](../../technical/configuration.md)). When the run does not
+say, the guess is checked against the particles: a header `BoxSize` that the
+positions outgrow (they spread over more than one and a half boxes on an axis,
+as in a zoom whose header comes from its parent run, or whose box is in another
+unit than the positions) is not taken as a period, and nothing wraps.
 
 ### Profiles and star formation of one object
 
@@ -408,16 +432,121 @@ from the galaxy of a cluster; the tooltip of the centre choice says so).
   stores it, else the particle mass, and the answer says which.
 - **Which objects.** Centrals only or satellites too (subhalo catalogues), the
   N most massive, a minimum stellar mass and a minimum number of stars.
+- **The simulation group's definitions.** *Group's definition* sets all of the
+  above at once, as the simulation group's scripts do (the choices above are then
+  greyed). It needs SubFind's subhalo files of a Gadget-3 run (`sub_NNN`, whose
+  `PID` block lists the particle IDs of each subhalo) and the snapshot's black
+  holes; the stellar masses come from the catalogue's `SMST` block (index 4, the
+  stars), declared in M☉ with the snapshot's own h removed. The h is the
+  header's `HubbleParam`, never a value written into a script. There are three:
+  - *Nearest black hole within 2 half-mass radii* (their post-processing tool,
+    `Association = 0`): each subhalo takes the black hole nearest to its centre
+    (any black hole of the snapshot) and keeps it when that distance is below 2 ×
+    `RHMS`; M★ = `SMST[4]`, M_BH = `BHMA`. A black hole can belong to several
+    subhalos.
+  - *Each black hole's nearest subhalo* (`Association = 1`, one row per black
+    hole): each black hole takes the subhalo nearest to it and is kept when closer
+    than 2 × that subhalo's `RHMS`. A subhalo with several black holes appears
+    several times. By visual comparison only, this is the association that
+    looks like the simulation group's reference figure (it keeps the black holes
+    far from their subhalo's centre); the other association gives the same cloud
+    without them.
+  - *Centrals* (their stand-alone analysis): only the subhalos of groups with no
+    low-resolution particles (`NCON = 0`) and a total mass above the *Minimum
+    group mass*; the black hole is the most massive (`BHMA`) within `RHMS` of the
+    subhalo's centre; a central's M★ is the sum of the stars of its own ID list
+    (`PID` from `SOFF`, `SLEN` rows) that lie within 36 comoving kpc/h of its
+    centre, a satellite's the catalogue's `SMST[4]`.
+
+  The table adds *BH distance (table units)* (comoving kpc/h, the unit of their
+  colour scale) and *M★ from ID list* (1 for a central whose M★ was summed from
+  the snapshot). Not reproduced, by agreement with the group, because they are
+  accidents of their scripts: the loop over a group's satellites that stops at
+  the first satellite without a black hole (here such a satellite is kept, so the
+  satellites after it are not left out), the zero filters applied separately to the
+  stellar and black-hole masses, which can pair a mass with another object's,
+  the group skipped when no black hole lies within 36 ckpc/h of its centre, and
+  the end of a central's ID list taken from the next subhalo's offset (a central
+  alone in its group would take in the group's unbound particles; here `SLEN` is
+  used, and the two gave the same M★ for every central checked), and the periodic
+  wrap of the distances (their scripts subtract positions directly; the two
+  agree away from the faces of the box, as for a zoom-in at its centre).
+  SubFind's centre is
+  used for both (their shrinking sphere shrinks by 1.5 per step to 100
+  particles, SubFind's potential minimum is not that); a comparison that
+  involves another centre says so.
 
 Masses are in M☉ and rates in M☉/yr, physical (h removed); the answer carries
 the cosmology. FITS and CSV copies go to the Workspace Exports with the
 definitions in the header.
 
+### Black-hole histories from the run's logs
+
+A Gadget-3 run with black holes writes a `blackhole_details` folder: one text
+file per MPI task, with a line for every black hole at every time step (its
+ID, position, mass, accretion rate, the Eddington rate and the gas around it).
+A black hole moves between tasks, so its history is spread over all the files.
+VisIVO reads them together, on the machine that holds them, and plots the
+history of any black hole by its ID: mass, accretion rate and Eddington ratio
+against redshift, cosmic time or scale factor.
+
+There are two ways in.
+
+- **From a log file or folder.** *File ▸ Open* on a file of the
+  `blackhole_details` folder (or the folder itself) opens the *Black-hole
+  history* window. The task files of the folder are read together.
+- **From the black holes of a snapshot.** Open the snapshot's type 5 table,
+  select a black hole in the 3-D view (or in the table) and choose *Tools ▸
+  Black holes ▸ Black-Hole History…*. The window looks for the
+  `blackhole_details` folder beside the snapshot or the folder that holds it;
+  when it is not there it asks for a file of it, and remembers the answer for
+  that run. In the window of a SubFind catalogue, *Object Properties…* has a
+  **Black-Hole History…** button: it draws the black hole the object's rule
+  picked (the `bh_id` column).
+
+The first read of a large run can take minutes; it shows its progress and can
+be cancelled. It leaves an index on the backend's machine, so every later
+request (another black hole, another window, the next day) is instant and only
+reads what the run has written since. A last line that is not complete yet is
+left for the next read, never half-read. Press **Read logs** again to follow a
+run in progress; the window says when the run has written more.
+
+The list has every black hole of the logs (the most massive first) with its
+steps, redshift span, final mass and fate: *seeded* (the seeding line of the log
+matches its first step in time and position) and *absorbed by*. Select several
+black holes to draw them together (up to twelve). The three plots share their
+x axis; zoom with the wheel and drag to move.
+
+**Units.** Give the window a snapshot of the run (it does when it is opened
+from one) and the masses are in M☉ with h removed, and the cosmic time is that
+of the snapshot's own Ω₀, Ω_Λ and h. Without one the masses stay in M☉/h and only
+the redshift and the scale factor are offered. The logs are in code units
+(10¹⁰ M☉/h); accretion rates are in M☉/yr either way (h cancels). The
+**Eddington ratio** is the log's accretion rate over its own `MdotEdd`, so it
+does not depend on any unit.
+
+**Mergers.** The step lines do not say who swallowed whom. A black hole whose
+ID stops before the logs end is called *absorbed* when another black hole, within
+50 length units (comoving kpc/h) of where it was last logged, jumps in mass at
+that step by what it weighed (within 20 per cent); the jump is the mass that
+is above the previous step's updated mass, which accretion does not explain.
+These mergers are marked by dashed vertical lines and listed under the plots as
+*inferred from a mass jump*, with the distance. A completed `SWALLOW` line, when
+the run writes one, is a record and is drawn solid; the lines that say a merger
+was *refused* (`would like to swallow … but …`) are counted and are not mergers.
+A merger whose absorber changes task at that step, or that happens in the
+last steps of the logs, can be missed.
+
+**Save PNG** writes the three plots; **Save CSV** writes the plotted columns,
+with the units, the binning and the mergers as comment lines. A history longer
+than 4000 steps is shown binned (the last mass of each bin, the mean accretion
+rate weighted by the step), and the window says so.
+
 ### Smoothed slices and grids
 
 A single particle's temperature or density says little on its own; a figure
 needs the field the particles sample. The backend interpolates any gas
-quantity with the SPH kernel (the same cubic spline or Wendland C4 and the same
+quantity with the SPH kernel (the same cubic spline, Wendland C4 or Wendland C6 and the same
 smoothing lengths as the projected maps) on a plane, axis-aligned or the
 camera's, or on a uniform grid over a box. The product is a FITS image or
 cube in kpc, in the quantity's physical unit, that opens like any other image
@@ -466,8 +595,11 @@ unit, shown after the number from the start (for a comoving snapshot,
 `ckpc/h`); the tooltip gives the full unit. The image's axes are written in
 physical kpc. If no particle's kernel reaches the plane or the box (a centre
 outside the data with the periodic box off), the run ends with a message
-saying what to move and no blank image opens. *Cancel* stops the backend within
-about a second.
+saying what to move and no blank image opens. A window that spans dozens of
+periods of a box you typed (or that the run states) is refused with the number
+of periods and what to change: set the periodic box to *None*, or to the real
+length. A run that fails closes its progress window and says why in a message
+in front. *Cancel* stops the backend within about a second.
 
 The same dialog grids the particles' velocity for the velocity viewer
 (*Tools ▸ Velocity Field…*): see [Velocity fields](velocity-fields.md).
@@ -485,7 +617,7 @@ lengths from the distance to the 32nd neighbour as the projected maps do.
 
 When the backend finds other numbered outputs beside the open one
 (`snap_000`, `snap_001` … or `snapdir_000/snap_000.0` …), a **Snapshot
-Timeline** card appears in the Visualization panel with the output number,
+Timeline** section appears in the left dock with the output number,
 its position in the series, the time and the redshift. **Previous**, **Next**,
 the slider and **Play** move through the series with the same particle type.
 Outputs without that type (an early output with no stars yet), or that cannot
@@ -573,11 +705,12 @@ The backend routes are in the
 
 ### Compare physical quantities
 
-*Tools ▸ Compare Quantity…* adds a pane to the window: another view of the
+*Tools ▸ Quantities ▸ Add Another Quantity…* adds a pane to the window: another view of the
 **same loaded particles**, coloured by a different quantity (for example `rho`
 beside `temperature`), in a 1, 2 or 4 pane layout with pop-out
-([Compare quantities in panes](particle-panes.md)). The comparison card at the top of the Visualization panel
-names the view's quantity and offers *Add another quantity…*; the toolbar above the
+([Compare quantities in panes](particle-panes.md)). The *COMPARISON* section at the top of the left dock
+names the view's quantity (the tool that adds another is in *Tools* and in
+*Inspector ▸ Analysis*, with the rest of the window's tools); the toolbar above the
 panes (1 / 2 / 4, **Linked**, **render**) is there from the start. In *Visual
 Encoding*, **Colour by** chooses the quantity, **Colormap** only the palette,
 and **Range and scale…** the view's range and stretch.
@@ -643,7 +776,10 @@ ionised value is used, as the column states).
   `object_maps_map_2_temperature.fits`, and so on.
 
 An SPH map depends on the kernel, the smoothing-length definition and the
-weight. A map from another code that uses a different kernel, an
+weight. The **Kernel** choice in a ray-traced pane's *Projected map* group
+(cubic spline M4, Wendland C4 or Wendland C6) applies when the particles are
+sized by `hsml`, and is shown only then. The saved view, the Object maps and
+Save Maps use the kernel chosen, and the panes of a comparison share it. A map from another code that uses a different kernel, an
 emission-weighted temperature or an entropy computed from the projected
 temperature and density will differ for that reason; the FITS header states
 what was used.

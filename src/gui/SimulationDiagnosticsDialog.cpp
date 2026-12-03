@@ -1,4 +1,5 @@
 #include "SimulationDiagnosticsDialog.h"
+#include "PlotColourBar.h"
 
 #include "CatalogueFormat.h"
 #include "CatalogueSelectionState.h"
@@ -551,6 +552,9 @@ QWidget *SimulationDiagnosticsDialog::buildPhaseTab(const QStringList &numericFi
     layout->addWidget(m_phaseSummary);
     m_phasePlot = newPlot(page);
     layout->addWidget(m_phasePlot, 1);
+    // The phase diagram's colour bar is the one bar of every viewer, beside the plot.
+    m_phaseBar = new PlotColourBar(m_phasePlot);
+    m_phaseBar->setBackground(Qt::white);
     return page;
 }
 
@@ -570,7 +574,36 @@ void SimulationDiagnosticsDialog::setGasPhasePreset(const profiles::GasPhasePres
     this->showGasPopulation();
     m_gasDensity->addItem(u"n_H, hydrogen number density [cm⁻³, physical]"_s, u"n_h"_s);
     m_gasDensity->addItem(u"Overdensity ρ / ⟨ρ_b⟩"_s, u"overdensity"_s);
-    if (!preset.overdensityAvailable) {
+    m_gasDensity->addItem(u"ρ in code units against the stored temperature, particle count"_s,
+                          u"group_reference"_s);
+    if (auto *model = qobject_cast<QStandardItemModel *>(m_gasDensity->model())) {
+        if (QStandardItem *item = model->item(2)) {
+            item->setToolTip(u"The simulation group's diagram: the Density block as stored, the "
+                             u"run's own temperature block (not derived from the internal "
+                             u"energy), one count per particle, 500 bins over the data range."_s);
+            if (!preset.storedTemperatureAvailable) {
+                item->setEnabled(false);
+                item->setText(u"ρ in code units against the stored temperature (no TEMP block)"_s);
+            }
+        }
+    }
+    if (!preset.derivedAvailable) {
+        // Only the stored-temperature diagram can be drawn (the run has no internal energy or no
+        // mass): the derived choices are greyed with the reason, and the dialog opens on the stored
+        // one.
+        if (auto *model = qobject_cast<QStandardItemModel *>(m_gasDensity->model())) {
+            for (int row : { 0, 1 })
+                if (QStandardItem *item = model->item(row)) {
+                    item->setEnabled(false);
+                    item->setToolTip(preset.derivedUnavailableReason);
+                }
+        }
+        m_gasDensity->setItemText(
+                0, u"n_H (not available: %1)"_s.arg(preset.derivedUnavailableReason));
+        m_gasDensity->setItemText(1, u"Overdensity ρ / ⟨ρ_b⟩ (not available)"_s);
+        m_gasDensity->setToolTip(preset.derivedUnavailableReason);
+        m_gasDensity->setCurrentIndex(2);
+    } else if (!preset.overdensityAvailable) {
         // Greyed, with the reason in the entry itself and in its tooltip.
         m_gasDensity->setItemText(1, u"Overdensity ρ / ⟨ρ_b⟩ (not available: Ω_b not stated)"_s);
         if (auto *model = qobject_cast<QStandardItemModel *>(m_gasDensity->model())) {
@@ -594,8 +627,11 @@ void SimulationDiagnosticsDialog::setGasPhasePreset(const profiles::GasPhasePres
 
 void SimulationDiagnosticsDialog::applyGasPhasePreset()
 {
-    const bool overdensity = m_gasDensity->currentData().toString() == u"overdensity"_s;
-    const profiles::PhaseRequest preset = profiles::gasPhaseRequest(m_datasetId, overdensity);
+    const QString density = m_gasDensity->currentData().toString();
+    const bool overdensity = density == u"overdensity"_s;
+    const profiles::PhaseRequest preset = density == u"group_reference"_s
+            ? profiles::gasPhaseReferenceRequest(m_datasetId)
+            : profiles::gasPhaseRequest(m_datasetId, overdensity);
     // Each name is an entry of the pickers when the table has the column.
     const auto select = [](QComboBox *box, const QString &field) {
         int at = box->findData(field);
@@ -910,11 +946,13 @@ void SimulationDiagnosticsDialog::clearResult(Kind kind)
     if (QCustomPlot *plot = plotOf(kind)) {
         plot->clearPlottables();
         plot->clearItems();
-        // The phase plot's colour scale and axis titles belong to the map
+        // The phase plot's colour bar and axis titles belong to the map
         // cleared: an empty layout, not a bar for nothing.
         if (kind == Kind::Phase) {
             plot->plotLayout()->clear();
             delete m_phaseMargins;
+            if (m_phaseBar)
+                m_phaseBar->follow(nullptr);
         }
         plot->replot();
     }
@@ -1877,16 +1915,15 @@ void SimulationDiagnosticsDialog::drawPhase()
             map->data()->setCell(int(i), int(j), v > 0.0 ? std::log10(v) : kNaN);
         }
     map->setInterpolate(false);
-    auto *scale = new QCPColorScale(plot);
-    plot->plotLayout()->addElement(0, 1, scale);
-    scale->setType(QCPAxis::atRight);
-    map->setColorScale(scale);
     map->setGradient(QCPColorGradient::gpThermal);
     map->rescaleDataRange(true);
-    scale->axis()->setLabel(profiles::colourBarTitle(result, m_phaseAsked.weightField));
+    // The bar stands beside the plot, in a strip of its own (PlotColourBar).
+    if (m_phaseBar) {
+        m_phaseBar->setTitle(profiles::colourBarTitle(result, m_phaseAsked.weightField));
+        m_phaseBar->follow(map);
+    }
     m_phaseMargins = new QCPMarginGroup(plot);
     rect->setMarginGroup(QCP::msBottom | QCP::msTop, m_phaseMargins);
-    scale->setMarginGroup(QCP::msBottom | QCP::msTop, m_phaseMargins);
     rect->axis(QCPAxis::atBottom)->setLabel(
             (xLog ? u"log10 "_s : QString())
             + profiles::phaseAxisTitle(m_phaseAsked.x.field, result.xUnit));
@@ -2052,7 +2089,9 @@ void SimulationDiagnosticsDialog::savePng()
                                     u"PNG image (*.png)"_s);
     if (path.isEmpty())
         return;   // cancelled, or the dialog is gone: no member is touched
-    if (plotOf(kind))
+    if (kind == Kind::Phase && m_phaseBar)
+        m_phaseBar->savePng(path, 1600, 1000, 1.0, -1);   // the plot with its colour bar
+    else if (plotOf(kind))
         plotOf(kind)->savePng(path, 1600, 1000, 1.0, -1);
 }
 
@@ -2089,8 +2128,12 @@ void SimulationDiagnosticsDialog::savePdf()
     if (!plot)
         return;
     // Vectors: the axes, text and contours stay sharp at any size.
-    if (!plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
-                       this->windowTitle()))
+    const bool saved = (kind == Kind::Phase && m_phaseBar)
+            ? m_phaseBar->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
+                                  this->windowTitle())
+            : plot->savePdf(path, 0, 0, QCP::epNoCosmetic, u"VisIVO Visual Analytics"_s,
+                            this->windowTitle());
+    if (!saved)
         QMessageBox::warning(this, u"Save diagnostics"_s,
                              u"The PDF could not be written to %1."_s.arg(path));
 }

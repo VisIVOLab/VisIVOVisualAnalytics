@@ -10,6 +10,7 @@
 
 #include "vtkWindowCube.h"
 #include "vtkWindowImage.h"
+#include "ImageFitController.h"
 
 #include <QDockWidget>
 #include <QStatusBar>
@@ -18,6 +19,7 @@
 #include <vtkRenderer.h>
 
 #include "Pane2DView.h"
+#include "PathProfileTool.h"
 #include "ProfileWidget.h"
 #include "PvDiagramWidget.h"
 #include "SessionDataTree.h"
@@ -69,6 +71,18 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
         this->setSliceBackdrop(QString());
 
     releaseBorrowedPane(id);   // hands back the view a borrowing product displaced
+
+    // The row of a field added to this view: removing it takes the field out of
+    // the view, with its planes, its volume and its dataset on the backend, and
+    // the row's path is forgotten so the field can be added again.
+    if (const QString field = this->addedFieldOfRow(id); !field.isEmpty()) {
+        const QString path = m_fieldProductIds.key(id);
+        this->removeField(field);
+        m_fieldProductIds.remove(path);
+    }
+    // Whatever field the row stood for, it is gone: a later add registers a new one.
+    for (auto it = m_fieldProductIds.begin(); it != m_fieldProductIds.end();)
+        it = it.value() == id ? m_fieldProductIds.erase(it) : std::next(it);
 
     // Every pane showing it, a popped-out one included: the pane is brought
     // back into the grid first, so no window is left open on a product that is
@@ -133,6 +147,11 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
         }
     }
 
+    this->dropExternalMap(id);   // its contours leave the slice and the other panes
+    // A component fit's numbers, table and unkept ellipses (its model and
+    // residual maps are products of their own, dropped by their own rows).
+    if (m_imageFit)
+        m_imageFit->forgetRun(id);
     m_products2d.remove(id);
     m_products1d.remove(id);
     // Its contours go with it (and the "Contours of" box forgets it).
@@ -177,6 +196,9 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     }
     if (auto *recorded = this->findChild<ToolResultDialog *>(u"recorded-result:"_s + id))
         recorded->close();
+    // A path profile's plot shows the numbers of this row: it goes with it.
+    if (m_pathProfile)
+        m_pathProfile->forgetProduct(id);
 
     ProductRegistry::instance().removeProduct(id);
 }

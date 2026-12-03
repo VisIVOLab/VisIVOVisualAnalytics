@@ -34,6 +34,7 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QMessageBox>
 #include <QProgressDialog>
 #include <QPointer>
 #include <QString>
@@ -209,13 +210,48 @@ inline QProgressDialog *showTaskProgressSheet(QWidget *parent, const QString &wh
 /// Close and delete the sheet, and clear the caller's pointer. Safe with a
 /// null or already-destroyed sheet, so it can be called from a completion
 /// handler that may run after the dialog was torn down.
+///
+/// The sheet is made inert before it goes: deleteLater() does not run while a
+/// message box opened right after (QMessageBox::warning runs its own event
+/// loop) is up, and a sheet closed before its delayed show fired (a task that
+/// failed within 400 ms) still had that timer pending. It fired inside the
+/// box's loop, so the sheet came up over the error, saying "cancelling" for as
+/// long as the box stayed open. Its timers (QProgressDialog's own delayed
+/// show, and the task sheet's label refresh) are stopped, and it is hidden.
 inline void closeToolProgressSheet(QPointer<QProgressDialog> &sheet)
 {
     if (!sheet)
         return;
     sheet->close();
+    const auto timers = sheet->findChildren<QTimer *>();
+    for (QTimer *timer : timers)
+        timer->stop();
+    sheet->hide();
     sheet->deleteLater();
     sheet = nullptr;
+}
+
+/// A backend task that failed: its sheet goes first, then the reason is put in
+/// front in a warning box. The box is not blocking (a completion handler that
+/// waits in a box of its own can outlive its window), it is modal to @p parent,
+/// deletes itself, and has a title: @p title is the window's (Qt keeps none on a
+/// message box on macOS), and @p headline (what failed, in a few words, naming
+/// the tool) is the bold line there, so it stands on its own. @p detail is the backend's own message.
+/// @p sheet may be null (a task with no sheet of its own).
+inline QMessageBox *showTaskFailure(QWidget *parent, QPointer<QProgressDialog> *sheet,
+                                    const QString &title, const QString &headline,
+                                    const QString &detail)
+{
+    if (sheet)
+        closeToolProgressSheet(*sheet);
+    auto *box = new QMessageBox(QMessageBox::Warning, title, headline, QMessageBox::Ok, parent);
+    if (!detail.isEmpty())
+        box->setInformativeText(detail);
+    box->setWindowModality(parent ? Qt::WindowModal : Qt::ApplicationModal);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open();
+    box->raise();
+    return box;
 }
 
 }   // namespace visivo

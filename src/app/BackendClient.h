@@ -1,13 +1,16 @@
 #ifndef BackendClient_h
 #define BackendClient_h
 
+#include "AlmaArchive.h"
 #include "DatasetBeam.h"
 #include "PhysicalUnits.h"
 #include "AmrView.h"
 #include "PlutoCartesianView.h"
 #include "PlutoCompanions.h"
 #include "FilePreview.h"
+#include "ImageFitRequest.h"
 #include "MassFunctions.h"
+#include "BlackHoleHistory.h"
 #include "ObjectProperties.h"
 #include "ParticleProfiles.h"
 #include "ParticleSmooth.h"
@@ -91,6 +94,10 @@ struct BackendFileEntry
     qint64 size{ 0 };
     QString modifiedTime;
     bool isFits{ false };
+    /// A directory that is one image: "casa" (a CASA image) or "miriad" (a
+    /// MIRIAD dataset). Opened like a file; the backend converts it to FITS
+    /// (issue #495). Empty for anything else.
+    QString dataset;
 };
 
 // One finished task as reported by /v1/health (newest first). Used to render
@@ -1253,6 +1260,17 @@ struct BackendCubeStatsResult
     double sum{ 0. };
     bool medianExact{ false };
     QString bunit;
+    /// Counts of a sample of the values in equal bins over min..max (the
+    /// colour map editor of a view drawn only on the backend plots them);
+    /// empty from an older backend, or when every value is the same.
+    std::vector<double> histogramCounts;
+    /// What those counts span, and the 1st percentile of the positive values of
+    /// the sample (0: none), in the FILE's units: min, max and the rest above
+    /// are in the displayed units of a simulation volume (#524), and a view
+    /// drawn on the backend works in the file's.
+    double histogramMin{ 0. };
+    double histogramMax{ 0. };
+    double histogramPositiveP1{ 0. };
 };
 
 // ── Scientific copilot (R-22) ─────────────────────────────────────────────────
@@ -2017,6 +2035,10 @@ struct BackendReprojectResult
     int height{ 0 };
     double rangeMin{ 0. };
     double rangeMax{ 0. };
+    /// Share of the target grid the source covers (0: no sky in common). -1
+    /// when the backend did not say (an older one).
+    double finiteFraction{ -1. };
+    QString bunit;
     QString outputPath;
     int order{ 1 };
 };
@@ -2698,9 +2720,19 @@ public:
      *  only ask again what was just answered. */
     BackendOpenDatasetResult openDataset(const QString &path, bool alreadyDecompressed);
 
-    /** Whether @p path names a compressed FITS (``.fits.gz``, ``.fz``…), which
-     *  the backend decompresses into its workspace cache before opening it. */
+    /** Whether @p path is something the backend converts into its workspace
+     *  cache before opening it, as a task: a compressed FITS (``.fits.gz``,
+     *  ``.fz``…), or a CASA image / MIRIAD dataset directory (#495; see
+     *  rememberDatasetDirectory). */
     static bool isCompressedFitsName(const QString &path);
+    /** Whether @p path is a CASA image or MIRIAD dataset directory: one the
+     *  file browser listed as such, or by the names CASA and MIRIAD give them
+     *  (``.image``, ``.im``, ``.mir``). A wrong guess costs one request, which
+     *  the backend answers at once for anything it does not convert. */
+    static bool isDatasetDirectory(const QString &path);
+    /** The file browser tells which directories it listed are datasets, so an
+     *  open of one converts it behind a progress sheet whatever its name. */
+    static void rememberDatasetDirectory(const QString &path);
     /** POST /v1/tasks/decompress — decompress a compressed FITS into the
      *  backend's workspace cache as a task (progress, cancellation). */
     BackendTaskCreateResult createDecompressTask(const QString &path) const;
@@ -2902,6 +2934,16 @@ public:
      *  open datasets of this client's session. Blocks: call it on a worker. */
     visivo::objprops::Result objectPropertiesFollowingTask(
             const visivo::objprops::Request &req, visivo::BackendTaskControl *control) const;
+    /** Index the black-hole logs of a Gadget run (the ``blackhole_details`` task files on the
+     *  backend's machine, issue #708) and list the black holes they hold, through
+     *  /v1/tasks/bh_history; a second call reads only what changed. Blocks: call it on a worker. */
+    visivo::bhhistory::Listing blackHoleIndexFollowingTask(
+            const visivo::bhhistory::Request &req, visivo::BackendTaskControl *control) const;
+    /** The history of the black holes @p ids from the indexed logs
+     *  (/v1/simulations/bh_history/series): mass, accretion rate, Eddington ratio and the
+     *  redshift and cosmic time they are drawn against. Blocks: call it on a worker. */
+    visivo::bhhistory::SeriesResult blackHoleSeries(const visivo::bhhistory::Request &req,
+                                                    const QVector<qint64> &ids) const;
     /** The volume of a snapshot's box, the evidence that it is a zoom-in and the
      *  accretion rate of every black hole (issue #602), through
      *  /v1/tasks/box_population: the inputs of the stellar mass function and the
@@ -3178,6 +3220,12 @@ public:
                                          double xMin = std::numeric_limits<double>::quiet_NaN(),
                                          double xMax = std::numeric_limits<double>::quiet_NaN()) const;
 
+    /// POST /v1/spectral/linefit with components (issue #492): @p body is
+    /// visivo::linefit::multiRequestBody. The answer, parsed by
+    /// visivo::linefit::parseMultiResponse; {valid:false, error} when the call
+    /// itself failed.
+    QJsonObject fitSpectralComponents(const QJsonObject &body) const;
+
     /** POST /v1/products/map_math — pixel-wise math on one/two 2-D maps
      *  (UC 3.2). ``op`` ∈ {add,subtract,multiply,divide,ratio,log10,abs,
      *  square,spectral_index}. Binary ops need ``datasetIdB``;
@@ -3349,7 +3397,19 @@ public:
     /// route must not contain a heavy fragment (tests/test_publication_figure.cpp).
     static bool isHeavyPath(const QString &path);
     /// The client timeout of a request to @p path (requestTimeoutFor, by path).
-    static std::chrono::milliseconds requestTimeoutForPath(const QString &path);
+    /// @p remote: the backend is another machine (a cluster's file system can be
+    /// cold: a folder listing or the first rows of a large table take longer
+    /// than on this one, issue #723).
+    static std::chrono::milliseconds requestTimeoutForPath(const QString &path,
+                                                           bool remote = false);
+    /// How many times a request that timed out is sent again before the error is
+    /// shown: a read that gives the same answer twice and is slow only the
+    /// first time (the second finds the files cached). 0 for everything else
+    /// and on this machine's backend. A table query is sent again only when it is
+    /// the plain first page (@p body: offset 0, no filter, sort or sampling): any
+    /// other is a scan of every row that the backend would not stop.
+    static int timeoutRetriesFor(const QString &path, bool remote,
+                                 const QJsonObject &body = QJsonObject());
     /// Parse a /v1/image/tile JSON object into a tile result (metadata only;
     /// data_base64 must still be decoded via decodePayload by the caller).
     static BackendImageTileResult parseImageTileObject(const QJsonObject &object);
@@ -3576,6 +3636,28 @@ public:
                                        double radiusDeg, int verbosity,
                                        const QString &outputBasename = QString()) const;
 
+    /// POST /v1/alma/search — the ALMA archive's images and cubes (an ObsCore
+    /// TAP query run by the backend): by name or position, band and frequency.
+    visivo::alma::SearchResult almaSearch(const visivo::alma::SearchRequest &request) const;
+
+    /// POST /v1/alma/products — the image and cube files of one observation
+    /// (its DataLink), each with its size and whether the archive can cut it.
+    visivo::alma::ProductList almaProducts(const QString &datalinkUrl) const;
+
+    /// POST /v1/alma/preview — a PNG quick-look of a small image product, drawn
+    /// on the backend. Empty with @p error set when there is none (a cube, a
+    /// product over the preview limit, the archive not answering).
+    QByteArray almaPreview(const visivo::alma::Product &product, QString &error) const;
+
+    /// POST /v1/tasks/alma_fetch followed to its end: the product brought to the
+    /// BACKEND, whole or as a SODA cutout, its progress (the archive's bytes
+    /// read) in @p control, whose abort sends DELETE /v1/tasks/{id}. Blocks:
+    /// call it on a worker thread. The result's path is on the backend.
+    visivo::alma::FetchResult almaFetchFollowingTask(
+            const visivo::alma::Product &product,
+            const std::optional<visivo::alma::Cutout> &cutout,
+            visivo::BackendTaskControl *control) const;
+
     /// POST /v1/files/header/patch — apply header edits to a COPY of the file
     /// in the workspace, and report what the result's WCS amounts to.
     BackendHeaderPatchResult patchFitsHeader(const QString &path,
@@ -3786,6 +3868,12 @@ public:
             double boxArcsec,
             int channel = -1);
 
+    /** POST /v1/photometry/image_fit/{dataset_id}: several Gaussian components
+     *  fitted to a region of an image (issue #493). Runs on the backend, on the
+     *  region only, so it works with Remote and on very large images. */
+    visivo::imagefit::Result requestImageFit(const QString &datasetId,
+                                             const visivo::imagefit::Request &request);
+
     // ── A-03: WCS reprojection ────────────────────────────────────────────────
     /** POST /v1/astrometry/reproject/{dataset_id}
      *  @param targetWcs   FITS header key→value pairs for the target WCS.
@@ -3794,6 +3882,15 @@ public:
             const QString &datasetId,
             const QVariantMap &targetWcs,
             int targetNy, int targetNx,
+            int order = 1);
+    /** The same route, with the target given as a dataset: the map is
+     *  reprojected onto the celestial grid of @p referenceDatasetId (a cube's
+     *  sky plane), read from its file on the backend, so the result has the
+     *  cube's width and height and pixel (x, y) is the cube's (x, y). Both
+     *  datasets must be open in this client's session. */
+    BackendReprojectResult requestReprojectOnto(
+            const QString &datasetId,
+            const QString &referenceDatasetId,
             int order = 1);
 
     // ── A-04: Catalogue cross-match ───────────────────────────────────────────

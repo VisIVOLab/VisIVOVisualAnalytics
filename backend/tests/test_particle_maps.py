@@ -164,6 +164,8 @@ def test_a_smoothing_length_is_never_drawn_with_the_gaussian_kernel():
     assert router.with_smoothing_lengths(
         _request(radius_field=None, kernel="wendland_c4"), ["hsml"]).kernel == "wendland_c4"
     assert router.with_smoothing_lengths(
+        _request(radius_field=None, kernel="wendland_c6"), ["hsml"]).kernel == "wendland_c6"
+    assert router.with_smoothing_lengths(
         _request(radius_field="rho", kernel="gauss"), ["hsml"]).kernel == "gauss"
 
 
@@ -261,3 +263,52 @@ def test_a_table_without_potential_or_with_nothing_near_has_no_centre():
     cols["potential"] = np.zeros(10)
     centre, _, why = router.potential_minimum_near(_Table(**cols), [0, 0, 0], 10.0)
     assert centre is None and "same" in why
+
+
+def test_a_temperature_map_states_what_its_electron_abundance_is(tmp_path, monkeypatch):
+    # A gas whose NE block is 1.0 everywhere (not evolved): the temperature and entropy
+    # maps carry the note and the warning, the density map does not.
+    from astropy.io import fits
+
+    from app import gadget_snapshot as gs
+    from app.routers import particle_render as render
+    from app.tasks import TASKS
+    from test_gadget_snapshot import _parts
+    parts = _parts()
+    parts[0]["NE"] = np.ones_like(parts[0]["NE"])
+    files, _ = _snapshot(tmp_path, parts=parts)
+    monkeypatch.delenv(gs.UNITS_ENV, raising=False)
+    gs._cached_snapshot.cache_clear()
+    entry = {"kind": "catalogue", "format": "gadget", "path": f"{files[0]}{gs.REF_SEP}0"}
+
+    class _Session:
+        datasets = {"g": entry}
+
+    loop = asyncio.new_event_loop()
+    try:
+        async def run():
+            created = await router.create_particle_maps_task(_request(), token="tok",
+                                                             session=_Session())
+            for _ in range(1200):
+                task = TASKS.get(created.task_id)
+                if task.status not in ("pending", "running"):
+                    return task
+                await asyncio.sleep(0.05)
+            raise AssertionError("maps task did not end")
+
+        task = loop.run_until_complete(run())
+        assert task.status == "completed", task.error
+        assert len(task.result["notes"]) == 1 and "NE block is 1.0" in task.result["notes"][0]
+        directory = render._render_dir(task.task_id)
+        for m in task.result["maps"]:
+            with fits.open(directory / m["file"]) as hdul:
+                head = hdul[0].header
+                if m["kind"] == "surface_density":
+                    assert "DERIVED" not in head and "NEHINT" not in head
+                else:
+                    assert head["DERIVED"] == "from U and NE"
+                    assert head["NEHINT"].startswith("The NE block is 1.0 in every sampled")
+                    assert "ionisation=full" in head["NEHINT"]
+        loop.run_until_complete(render.delete_particle_render(task.task_id, token="tok"))
+    finally:
+        loop.close()

@@ -152,15 +152,22 @@ template <typename Result>
 void vtkWindowCube::withMomentDataset(
         const QString &title, const QString &momentProductId,
         std::function<Result(BackendClient &, const QString &)> analysis,
-        std::function<void(const Result &, const MomentDataset &, const QString &)> done)
+        std::function<void(const Result &, const MomentDataset &, const QString &)> done,
+        std::function<void()> stopped)
 {
     // One at a time: the progress sheet is not modal (showTaskProgressSheet),
     // so this window stays usable while a run goes on.
-    if (m_momentMapToolBusy)
+    if (m_momentMapToolBusy) {
+        if (stopped)
+            stopped();
         return;
+    }
     const auto pit = m_products2d.constFind(momentProductId);
-    if (pit == m_products2d.cend())
+    if (pit == m_products2d.cend()) {
+        if (stopped)
+            stopped();
         return;
+    }
     const int generation = m_momentProductGeneration.value(momentProductId, 0);
 
     MomentDataset dataset;
@@ -208,7 +215,7 @@ void vtkWindowCube::withMomentDataset(
     QPointer<vtkWindowCube> self(this);
     QObject::connect(watcher, &QFutureWatcher<Run>::finished, watcher,
                      [self, watcher, sheet, abortOnClose, dataset, momentProductId,
-                      done, control, url, token, sessionId, reusedDataset]() mutable {
+                      done, stopped, control, url, token, sessionId, reusedDataset]() mutable {
                          const Run run = watcher->result();
                          watcher->deleteLater();
                          QObject::disconnect(abortOnClose);
@@ -242,6 +249,8 @@ void vtkWindowCube::withMomentDataset(
                                                                   run.datasetId);
                              if (cancelled)
                                  self->statusBar()->showMessage(u"Cancelled."_s, 5000);
+                             if (stopped)
+                                 stopped();
                              return;
                          }
                          if (!run.datasetId.isEmpty()) {
@@ -343,6 +352,15 @@ void vtkWindowCube::withMomentDataset(
         return run;
     }));
 }
+
+// The component fit of a moment map (vtkWindowCube_ImageFit.cpp) runs through
+// the same write-the-moment-first path, from its own file.
+template void vtkWindowCube::withMomentDataset<visivo::imagefit::Result>(
+        const QString &, const QString &,
+        std::function<visivo::imagefit::Result(BackendClient &, const QString &)>,
+        std::function<void(const visivo::imagefit::Result &, const MomentDataset &,
+                           const QString &)>,
+        std::function<void()>);
 
 // ── Angular power spectrum ───────────────────────────────────────────────────
 

@@ -53,7 +53,7 @@ inline QString productSummary(const QString &label, const QVariantMap &params)
         return params.value(key).toString().trimmed();
     };
     // The method in a word or two. A line-width method repeats the label
-    // ("FWHM, moment-2 dispersion (fast)" under "FWHM"): keep what follows it,
+    // ("FWHM, moment-2 (fast)" under "FWHM"): keep what follows it,
     // its first word and the first word of the note in brackets, so
     // "moment-2 (fast)". Any other method loses its bracketed note.
     if (const QString method = text(u"Method"_s);
@@ -77,6 +77,9 @@ inline QString productSummary(const QString &label, const QVariantMap &params)
             parts << (bare.isEmpty() ? method : bare);
         }
     }
+    // An added 2-D map: how it was put on the cube's grid.
+    if (const QString resampling = text(u"Resampling"_s); !resampling.isEmpty())
+        parts << resampling;
     if (QString channels = text(u"Channels"_s); !channels.isEmpty())
         parts << u"channels "_s + channels.replace(u".."_s, u"–"_s);
     if (params.contains(u"Mask"_s)) {

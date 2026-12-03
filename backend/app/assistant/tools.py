@@ -80,7 +80,11 @@ def _cube_statistics(path: str | None, _params: dict[str, Any]) -> dict[str, Any
     if not path:
         raise ValueError("cube_statistics requires a loaded dataset.")
     from ..compute import worker_cube_stats  # noqa: PLC0415
-    return worker_cube_stats(path)
+    stats = worker_cube_stats(path)
+    # The histogram is for the colour map editor: a model reads the statistics.
+    for key in ("histogram_counts", "histogram_positive_p1"):
+        stats.pop(key, None)
+    return stats
 
 
 def _moment_map_summary(path: str | None, params: dict[str, Any]) -> dict[str, Any]:
@@ -705,7 +709,8 @@ def _resolve_cube_spectrum(path: str, params: dict[str, Any]) -> tuple[Any, dict
 
 
 def _fit_line(path: str | None, params: dict[str, Any]) -> dict[str, Any]:
-    """Extract a spectrum at a position and fit a Gaussian (+ optional baseline).
+    """Extract a spectrum at a position and fit a Gaussian (+ optional baseline),
+    or, with ``components``, 1 to 8 Gaussian or Lorentzian lines together.
 
     Position: give ``ra_deg``/``dec_deg`` (needs WCS) or ``x``/``y`` (pixel). With
     ``radius_arcsec`` it fits the mean spectrum over a circular aperture; without
@@ -722,8 +727,23 @@ def _fit_line(path: str | None, params: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("fit_line requires a loaded cube.")
     from ..compute import worker_line_fit  # noqa: PLC0415
     ds, spec, extraction, radius_pix = _resolve_cube_spectrum(path, params)
-    fit = worker_line_fit(spec["values"], spec["spectral_axis"],
-                          bool(params.get("with_baseline", True)))
+    components = params.get("components")
+    if components is not None:
+        # Several lines (issue #492): the same worker the /v1/spectral/linefit
+        # route and the desktop's fit run. Only the numbers go back to the
+        # model: the curves are for plotting, thousands of values it cannot use.
+        if not isinstance(components, list) or not 1 <= len(components) <= 8:
+            raise ValueError("components must be a list of 1 to 8 lines.")
+        fit = worker_line_fit(
+            spec["values"], spec["spectral_axis"], True,
+            params.get("x_min"), params.get("x_max"), components,
+            str(params.get("baseline", "linear")), None)
+        fit.pop("curve", None)
+        residual = fit.pop("residual", {}).get("values", [])
+        fit["residual_max_abs"] = float(max((abs(v) for v in residual), default=0.0))
+    else:
+        fit = worker_line_fit(spec["values"], spec["spectral_axis"],
+                              bool(params.get("with_baseline", True)))
     return {
         "extraction": extraction,
         "pixel_x": spec.get("x"),
@@ -1107,7 +1127,12 @@ TOOLS: dict[str, AssistantTool] = {
                 "integrated flux - those five with 1-sigma uncertainties, plus "
                 "continuum, equivalent width and residual RMS, which have none. "
                 "Report the uncertainties, and pass on spectral_correlation_note "
-                "when it is present."
+                "when it is present. For blended lines pass `components` "
+                "(1-8, gaussian or lorentzian) and a `baseline` "
+                "(none/constant/linear): the answer then lists each "
+                "component's centre, FWHM, peak and integrated flux with "
+                "uncertainties, plus chi2/dof; say if reduced_chi2 is above ~3 "
+                "or fit_warning is set."
             ),
             parameters={
                 "type": "object",
@@ -1118,6 +1143,25 @@ TOOLS: dict[str, AssistantTool] = {
                     "y": {"type": "number"},
                     "radius_arcsec": {"type": "number"},
                     "with_baseline": {"type": "boolean"},
+                    "components": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 8,
+                        "description": (
+                            "Fit several lines at once instead of one Gaussian. "
+                            "Each: type gaussian|lorentzian, optionally center, "
+                            "fwhm, amplitude (peak above the baseline) in the "
+                            "spectral axis unit, fix_center/fix_fwhm/"
+                            "fix_amplitude, and range [lo, hi] where the line is. "
+                            "What is left out is found automatically. The result "
+                            "has one entry per component (center, fwhm, peak, "
+                            "integrated_flux, each with *_err), the baseline, "
+                            "chi2, dof and reduced_chi2."),
+                        "items": {"type": "object"},
+                    },
+                    "baseline": {"type": "string", "enum": ["none", "constant", "linear"]},
+                    "x_min": {"type": "number"},
+                    "x_max": {"type": "number"},
                 },
                 "additionalProperties": False,
             },

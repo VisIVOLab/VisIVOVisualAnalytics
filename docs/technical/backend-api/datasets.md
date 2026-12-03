@@ -140,6 +140,37 @@ the original path: the session entry has it as `source_path`, and provenance
 cache. Lossy fpack quantisation of floats (`fpack` default, `-q 4`) is
 already in the file; the copy holds exactly what cfitsio/astropy decompress.
 
+**CASA images and MIRIAD datasets (issue #495).** `path` may name a directory
+that is one image: a CASA image (a casacore table: `table.dat`, `table.info`
+with `Type = Image`, the pixels in `table.f0_TSM0`, an optional `mask0` table)
+or a MIRIAD dataset (`header` and `image`). Neither is a file to memory-map, so
+the first open converts the directory once into an ordinary FITS file in the
+same cache as the compressed FITS above, by the same mechanism (locks,
+eviction, `source_path`, [`/v1/tasks/decompress`](tasks-finders.md) with
+progress and cancel), and every reader then reads that file. The copy is named
+as the directory without `.image`/`.mir` (`cube.image` → `cube.fits`);
+`compression` in the session entry and the task result reads `casa` or
+`miriad`. The readers are in the backend (`app/casa_image.py`,
+`app/miriad_image.py`), pure Python on top of numpy and astropy: python-casacore
+has Linux wheels only and casatools is a 70 MB binary per platform, so neither
+could ship in the release bundles, and the part of the format an image needs is
+small. What is written: the pixels (a pixel the CASA default mask blanks is
+NaN, as CASA's FITS export writes it); `CTYPE`/`CRVAL`/`CDELT`/`CRPIX`/`CUNIT`
+of every axis, a rotation as `PCi_j`, `RADESYS`, `EQUINOX`, `LONPOLE`,
+`LATPOLE`, `PVi_m` of the projection; Stokes; `BUNIT`, `BTYPE`, `OBJECT`,
+`TELESCOP`, `DATE-OBS`, `RESTFRQ`, `SPECSYS`; the beam as `BMAJ`/`BMIN`/`BPA`,
+or, for a per-channel beam, the `BEAMS` table CASA writes. The spectral axis
+keeps its stored unit (CASA: `FREQ` in Hz; MIRIAD `VELO-*`: `VRAD` in m/s with
+the frame as `SPECSYS`; MIRIAD `FELO-*`: the `FREQ` grid it is linear in, which
+needs `restfreq`). MIRIAD stores angles in radians, frequencies in GHz and
+velocities in km/s; they are converted. Refused with a message that names the
+reason: complex pixels, a tabulated spectral axis, a Stokes axis that is not a
+regular sequence, a removed axis, a truncated pixel file, a file inside the
+directory that is a link out of it, MIRIAD `visdata`. A MIRIAD `mask` item is
+not applied (a `HISTORY` card says so). The directory goes through the data
+roots like any path; no read leaves it. The classifier, the header route and
+the file preview answer for the directory from its converted header.
+
 A large `.fits.gz` takes a while to decompress (about 5 s for 2 GB on an
 M-series laptop, warm disk): `/v1/datasets/open` does it in one request, off
 the event loop; [`POST /v1/tasks/decompress`](tasks-finders.md) does it as a
@@ -818,6 +849,16 @@ route as above.
 }
 ```
 
+The simulation group's diagram of a Gadget snapshot (issue #707) is
+`x = {"field": "rho", "scale": "log", "bins": 500}`, `y = {"field":
+"temperature_block", "scale": "log", "bins": 500}` and `weight_field: ""`: the
+`RHO` block in code units against the stored `TEMP` block (declared in K), a count
+per particle, over the data range. The bins of a logarithmic axis are equal in
+log10, so the counts equal numpy's `hist2d(log10(rho), log10(temp), bins=500)` of the
+float64 logarithms bin by bin (checked on a Dianoga zoom-in snapshot: none of the
+250,000 bins differs); the group's script takes the logarithm in float32, which
+moves a few particles in 10^5 across a bin edge and is not reproduced.
+
 A Gadget gas type opened with `POST /v1/catalogue/open` is read out of core by
 this route: no 3-D load or render session is needed, and a Remote backend
 answers it the same way. Its derived `n_h` (cm⁻³, physical) and `overdensity`
@@ -971,6 +1012,9 @@ result says why (`valid: false`). It reads out of core.
   "bh_rule": null, "star_mass_field": null, "bh_mass_field": null,
   "centrals_only": false, "most_massive": null,
   "min_stellar_mass_msun": 0.0, "min_star_particles": 0,
+  "definition": null, "bh_search_half_mass_factor": null, "bh_association": "subhalo_to_bh",
+  "central_star_aperture": null, "central_star_aperture_unit": "table",
+  "uncontaminated_only": false, "min_group_mass_msun": 0.0,
   "position_fields": ["x", "y", "z"], "period": null,
   "export_formats": ["fits", "csv"], "export_basename": ""
 }
@@ -986,8 +1030,10 @@ result says why (`valid: false`). It reads out of core.
   - `catalogue`: the catalogue's own columns, `{group|subhalo}masstype_4`
     and `_0`, `...bhmass`, `...sfr`, `...lentype_k`, declared by the reader
     (mass in Msun with h removed, SFR in Msun/yr). The black hole is the
-    catalogue's sum, so `bh_rule` must be `sum` or absent; `centre` must be
-    `catalogue`. A missing column is left out and named in `warnings`.
+    catalogue's sum, so `bh_rule` must be `sum` or absent (unless
+    `bh_search_half_mass_factor` takes the black holes from the snapshot, below); `centre` must be
+    `catalogue`. A Gadget-3 SubFind file has the stars' mass as `stellar_mass_4`
+    (SMST[4]) in place of `{group|subhalo}masstype_4`; either is taken. A missing column is left out and named in `warnings`.
   - `members`: the particles of the object's runs of rows
     (`...OffsetType`, `...LenType`, `snapshot_crop.subfind_run_table`). Only a
     Gadget-4 HDF5 catalogue of the snapshot's own output qualifies; a legacy
@@ -1021,6 +1067,50 @@ result says why (`valid: false`). It reads out of core.
   black holes' `potential` column), `sum`. `bh_mass_field` null: `bh_mass`
   (the subgrid BHMA) when stored, else `mass`, and `definitions.black_hole` says
   which. `star_mass_field` null: the stars' current `mass`.
+- `aperture_unit` `table` takes `aperture` in the table's own length unit
+  (comoving kpc/h for a cosmological Gadget snapshot) as the simulation group
+  states its apertures; `aperture_kpc` still answers in physical kpc.
+- The simulation group's definitions (issue #707), which complete the
+  `catalogue` membership with the snapshot's particles. All three need a SubFind
+  subhalo catalogue of a Gadget-3 run (a format-2 `sub_NNN`: `SMST`, `RHMS`,
+  `SOFF`, `SLEN`, and the ID list `PID`, which the reader exposes as the type-2
+  component's `pid` column) and `bh_dataset_id`; `centre` stays `catalogue`.
+  - `bh_search_half_mass_factor` (> 0): the snapshot's black holes are searched
+    within this multiple of each object's catalogue half-mass radius (`RHMS`),
+    with `bh_rule` (`most_massive`, `closest`, `lowest_potential`, `sum`; default
+    `most_massive`) and the periodic minimum image; the stellar mass stays the
+    catalogue's (`SMST[4]`, `stellar_mass_4`). The black hole's distance is
+    answered in physical kpc (`bh_distance_kpc`) and in table units
+    (`bh_distance_table`).
+  - `bh_association` `bh_to_subhalo`: every black hole of the snapshot takes its
+    nearest subhalo among the selected ones (a k-d tree, periodic) and is kept
+    when closer than `bh_search_half_mass_factor` × that subhalo's `RHMS`. One row
+    per black hole kept: `index` is the subhalo's, an object with several black
+    holes repeats and one with none is absent. At most 50 million black holes.
+  - `central_star_aperture` (> 0, in `central_star_aperture_unit` `table` or
+    `kpc`): the stellar mass of each central subhalo is the sum of the `mass` of
+    the stars of its own ID list (`PID` rows `SOFF` .. `SOFF + SLEN`) within that
+    radius of its centre; other subhalos keep the catalogue's. Needs
+    `star_dataset_id`. One pass over the stars keeps the candidates in the cells
+    round a central (at most 60 million, else refused), each central's ID list is
+    streamed once against them (4 million IDs a time), and the owner's own
+    distance is tested exactly; an ID belongs to one subhalo, so nothing counts
+    twice. IDs are compared as 64-bit integers, bit for bit (a LONGIDS run's IDs above
+    2^53 stay distinct; a repeated star ID counts on every copy).
+    `star_mass_from_ids` is 1 for those rows.
+  - `uncontaminated_only` (the group's `NCON` is 0) and `min_group_mass_msun`
+    (the group's `MTOT` in M☉, h removed, strictly above): cut the objects by their
+    group; a subhalo's group is its `group_number`.
+  - `definition`: a name that sets the fields above for the group's scripts when
+    the request leaves them out (a field the request states always wins):
+    `nearest_bh` = `bh_rule` `closest` with factor 2 (their `Association = 0`);
+    `nearest_subhalo` = the same with `bh_association` `bh_to_subhalo` (their
+    `Association = 1`); `central_aperture` = `most_massive`, factor 1,
+    `central_star_aperture` 36 `table`, `uncontaminated_only` (their analysis
+    script; give `min_group_mass_msun` for its threshold, M☉ with h removed).
+    `definitions.named_definition` echoes the fields applied. The comparison with
+    a plain-numpy rewrite of these definitions is
+    `backend/tests/test_d10_validation_707.py`.
 - `centrals_only` (subhalo catalogues): the central of each group, by
   `SubhaloRankInGr` or else the first subhalo listed of each group.
   `most_massive`: the N objects of largest catalogue mass, before the minimums.
@@ -1035,10 +1125,12 @@ The response:
   (subhalos), `x`, `y`, `z` (the centre used, table units),
   `catalogue_mass_msun`, `stellar_mass_msun`, `gas_mass_msun`,
   `sfr_msun_yr`, `bh_mass_msun`, `bh_total_mass_msun` (the sum of every black
-  hole counted, with a single-hole rule), `bh_id`, `bh_distance_kpc`, `n_star`,
+  hole counted, with a single-hole rule), `bh_id`, `bh_distance_kpc`,
+  `bh_distance_table`, `star_mass_from_ids`, `n_star`,
   `n_gas`, `n_bh`, `aperture_kpc`, `half_mass_radius_kpc`, `centre_shift_kpc`
   (those the request could compute). Masses are in Msun and lengths in
-  physical kpc, h removed.
+  physical kpc, h removed. `bh_id` travels in the table as a float64, exact up to 2^53
+  (ids above that, as some runs encode in their high bits, are rounded).
 - `units` and `descriptions` per column; `catalogue` (`kind`, `objects`,
   `selected`, `listed`); `definitions` (what each column is, the centre, the
   aperture, which objects, the minimums); `cosmology` (redshift, scale factor,
@@ -1097,6 +1189,103 @@ Measured on the Trieste snapshot (2 625 black holes, 2 607 accreting, rates
 6e-26 to 19 Msun/yr, 1000 Mpc/h box, types 2 and 3 present): under a second.
 
 ---
+
+### `POST /v1/tasks/bh_history`, `POST /v1/simulations/bh_history/list`, `/series` and `/discard`
+
+Black-hole histories from the `blackhole_details` logs of a Gadget run
+(issue #708; the user's view is in [Gadget snapshots](../../user/reference/gadget-snapshots.md)).
+The reader, the index, the units and the merger inference are in
+`backend/app/bh_details.py`.
+
+Every request names the logs and, for physical units, a snapshot of the run:
+
+```json
+{
+  "source": "/run/blackhole_details",
+  "snapshot": "/run/output/snapdir_147/snap_147.0",
+  "omega0": null, "omega_lambda": null, "hubble": null, "comoving": null,
+  "max_separation": 50.0, "mass_tolerance": 0.2
+}
+```
+
+`source` is a folder of task files or one file, inside the data roots; empty,
+it is the `blackhole_details` folder found beside the snapshot, in the folder
+that holds it or the one above (the answer carries the `source` it used).
+`snapshot` gives h, Ω₀ and Ω_Λ and the code units (its header and parameter
+file); `omega0`, `omega_lambda` and `hubble` replace or stand in for them.
+Without a Hubble parameter masses and lengths stay in M☉/h and kpc/h, and
+there is no cosmic time. `comoving` null: the snapshot's, else "the time of the
+logs is a scale factor if none is above 1" (said in `units.notes`).
+
+**`POST /v1/tasks/bh_history`** (the only route that reads the logs) also takes
+`sort` (`final_mass`, `max_mass`, `id`, `entries`, `first_time`, `last_time`),
+`descending`, `offset`, `limit` (at most 100000), `min_entries` and `workers`.
+It indexes the logs and answers, as the task result, with what `/list` answers.
+Progress is over the bytes read; a cancel keeps the earlier index. A second
+call reads only the files that changed, from the end of their last complete
+line.
+
+**`POST /v1/simulations/bh_history/list`** answers from the index
+(`needs_index: true` when there is none): `black_holes`, `rows` (per black hole:
+`id`, `entries`, `first_time`/`last_time`, `first_redshift`/`last_redshift`,
+`first_time_gyr`/`last_time_gyr`, `initial_mass`, `final_mass`, `max_mass`,
+`last_position`, `seed` (the `BHSEED` line matched by time and position, with
+the distance), `absorbed_by`, `absorbed_count`), `mergers`, `time_range`,
+`totals` (files, `growth_rows`, `growth_lines_unparsed`, `swallow_refused`,
+`swallow_completed`, `seeds`, bytes, seconds the index took), `stale` (the
+files changed since) and `units`.
+
+**`POST /v1/simulations/bh_history/series`** takes `ids` (1-64, each an unsigned 64-bit integer, else 422), `columns` and
+`max_points` (default 20000; a longer history is cut into that many bins of equal
+step count, the last mass of each and the mean rate weighted by the step) and
+answers, per black hole, `columns` (lists, `null` where a value is not finite),
+`entries`, `points`, `rows_per_point`, `repeated_rows_dropped` (a restarted run
+logs a step twice) and the `mergers` it took part in; ids not in the logs are
+in `missing`. Columns: `time` (scale factor of a comoving run), `redshift`,
+`time_gyr` (cosmic time, a cosmology needed), `mass` (the `mbh` of the step, in
+the unit of `units.mass_unit`), `eddington` (`mdot / mdot_edd`), `mdot_edd_msun_yr`,
+and the raw columns of the reference code in its order: `x y z time mbh rho
+cold_mdot cold_rho cold_csnd cold_bhvel hot_mdot hot_rho hot_csnd hot_bhvel
+mdot_edd eps_feed eps_tot dt mdot mnow`. Masses are converted by the unit factor
+(`mbh`, `mnow`, `mass`), rates to M☉/yr (`mdot`, `mdot_edd`, `cold_mdot`,
+`hot_mdot`), positions to the length unit; the rest are as logged.
+
+**`POST /v1/simulations/bh_history/discard`** deletes the index of a source.
+
+The `BHGROWTH` line layout is the one of OpenGadget3's log; a line that has the
+tag and another layout is counted in `growth_lines_unparsed`, not guessed.
+`DYNFRIC` and `VERBOSE_DYNFRIC` lines are not read. `BHSEED` lines (no ID) are
+joined to a black hole by time and position. A `SWALLOW` line that does not say
+"but" is read as a completed merger when it has `time=`, `id=` and a second ID
+after a verb (`swallow`, `merg`, `absorb`); that layout is assumed, not
+seen in a log, and the refusals are only counted.
+
+**The index.** One `.npy` shard per part of a task file (rows sorted by ID and
+time; at most 2 million rows, about 110 bytes each, in memory per worker) and a
+table of segments (one ID in one shard: where its rows are, its first and last
+time, mass and position), the mass jumps that accretion does not explain, the
+seeds and the completed swallows. A black hole's history is a binary search in
+the table and a slice of a few memory-mapped shards. It is under
+`VISIVO_BH_CACHE_DIR` (default: a hidden `.bh_histories` folder of the Workspace
+Exports), one folder per source, and costs about a fifth of the size of the
+`BHGROWTH` text it was made from. Nothing is ever written next to the logs: they may be on a read-only mount
+of another group's area (the cluster case), and the index is keyed by the logs' path with
+each file's size, head and modification time recorded in its manifest. Files are read in 8 MiB blocks, in parallel
+over byte ranges of 256 MiB at line boundaries, by `VISIVO_BH_WORKERS`
+processes (default: the CPUs the job may use, at most 32, and at most what the
+available memory holds at 0.5 GB per process). A file whose first
+bytes changed or that got shorter is read again from its start; one that only
+grew, from its last complete line. `python -m app.bh_details <folder>`
+(from `backend/`) builds the index and prints the throughput.
+
+**Merger inference.** An ID is *stopped* when its last row is more than three of
+its own steps before the end of the logs. It is matched to a mass jump (the mass
+of a step above the previous step's `Mnow`, at least 0.1 per cent of it) of
+another black hole whose step contains the time it stopped (three of its steps
+either side), within `mass_tolerance` of its last `Mnow` and `max_separation`
+(code length units) of its last position. Best match first (mass, then
+distance); a jump and an ID are used once. Without a periodic wrap: a zoom-in
+run is meant. The result says `inferred from a mass jump` in `source`.
 
 ## VBT
 

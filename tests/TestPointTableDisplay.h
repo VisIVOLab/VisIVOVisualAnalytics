@@ -35,6 +35,8 @@ private slots:
     void loadAllRowsIsOfferedOnlyForMissingRowsThatFit();
     void theConfirmationSaysRowsAndAboutHowMuchMemory();
     void theBadgeNamesWhereAndHowManyRows();
+    void theBadgeSaysWhatTheBackendDrawsNotWhatItHolds();
+    void theBadgeDoesNotClaimASampleOfNothing();
 
     void aColourBarNamesTheUnitTheTableStates();
     void aColourBarLeavesOutAUnitThatSaysNothing();

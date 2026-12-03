@@ -221,6 +221,26 @@ BackendAperturePhotometryResult BackendClient::requestAperturePhotometry(
     return result;
 }
 
+visivo::imagefit::Result BackendClient::requestImageFit(const QString &datasetId,
+                                                        const visivo::imagefit::Request &request)
+{
+    QString error;
+    // The route refuses a bad region or component with a 422 whose `detail`
+    // says why: that sentence is what the user reads.
+    const QByteArray raw = performPostRetryingBackpressure(
+            QUrl(m_baseUrl + QStringLiteral("/v1/photometry/image_fit/") + datasetId),
+            QJsonDocument(visivo::imagefit::requestBody(request)), error);
+    if (!error.isEmpty()) {
+        visivo::imagefit::Result result;
+        const QString detail = raw.trimmed().isEmpty()
+                ? QString()
+                : QJsonDocument::fromJson(raw).object().value(QStringLiteral("detail")).toString();
+        result.error = detail.isEmpty() ? error : detail;
+        return result;
+    }
+    return visivo::imagefit::parseResult(QJsonDocument::fromJson(raw).object());
+}
+
 BackendGaussFit2DResult BackendClient::requestGaussFit2D(
         const QString &datasetId,
         double raDeg, double decDeg,
@@ -265,6 +285,26 @@ BackendGaussFit2DResult BackendClient::requestGaussFit2D(
     return result;
 }
 
+namespace {
+BackendReprojectResult parseReproject(const QByteArray &raw)
+{
+    BackendReprojectResult result;
+    const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+    result.valid         = obj.value(QStringLiteral("valid")).toBool();
+    result.error         = obj.value(QStringLiteral("error")).toString();
+    result.newDatasetId  = obj.value(QStringLiteral("new_dataset_id")).toString();
+    result.width         = obj.value(QStringLiteral("width")).toInt();
+    result.height        = obj.value(QStringLiteral("height")).toInt();
+    result.rangeMin      = obj.value(QStringLiteral("range_min")).toDouble();
+    result.rangeMax      = obj.value(QStringLiteral("range_max")).toDouble();
+    result.finiteFraction = obj.value(QStringLiteral("finite_fraction")).toDouble(-1.);
+    result.bunit         = obj.value(QStringLiteral("bunit")).toString();
+    result.outputPath    = obj.value(QStringLiteral("output_path")).toString();
+    result.order         = obj.value(QStringLiteral("order")).toInt();
+    return result;
+}
+}  // namespace
+
 BackendReprojectResult BackendClient::requestReproject(
         const QString &datasetId,
         const QVariantMap &targetWcs,
@@ -286,17 +326,26 @@ BackendReprojectResult BackendClient::requestReproject(
             performPost(QUrl(m_baseUrl + QStringLiteral("/v1/astrometry/reproject/") + datasetId),
                         body, error);
     if (!error.isEmpty()) { result.error = error; return result; }
-    const QJsonObject obj = QJsonDocument::fromJson(raw).object();
-    result.valid         = obj.value(QStringLiteral("valid")).toBool();
-    result.error         = obj.value(QStringLiteral("error")).toString();
-    result.newDatasetId  = obj.value(QStringLiteral("new_dataset_id")).toString();
-    result.width         = obj.value(QStringLiteral("width")).toInt();
-    result.height        = obj.value(QStringLiteral("height")).toInt();
-    result.rangeMin      = obj.value(QStringLiteral("range_min")).toDouble();
-    result.rangeMax      = obj.value(QStringLiteral("range_max")).toDouble();
-    result.outputPath    = obj.value(QStringLiteral("output_path")).toString();
-    result.order         = obj.value(QStringLiteral("order")).toInt();
-    return result;
+    return parseReproject(raw);
+}
+
+BackendReprojectResult BackendClient::requestReprojectOnto(
+        const QString &datasetId,
+        const QString &referenceDatasetId,
+        int order)
+{
+    BackendReprojectResult result;
+    QString error;
+    const QJsonDocument body(QJsonObject{
+        { QStringLiteral("dataset_id"),           datasetId },
+        { QStringLiteral("reference_dataset_id"), referenceDatasetId },
+        { QStringLiteral("order"),                order },
+    });
+    const QByteArray raw =
+            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/astrometry/reproject/") + datasetId),
+                        body, error);
+    if (!error.isEmpty()) { result.error = error; return result; }
+    return parseReproject(raw);
 }
 
 BackendCrossmatchResult BackendClient::requestCrossmatch(

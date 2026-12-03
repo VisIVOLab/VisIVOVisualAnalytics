@@ -172,8 +172,10 @@ the pixels with the second's, the same conversion as the region properties
 editor, so a circle stays a circle and a box turns with the other grid. Regions
 the other image does not cover are listed in the report that opens.
 
-A path is a line region drawn with the Line tool; right-click it and choose *Add
-Vertex Here* where the cut has to bend, or *Remove This Vertex*. In the cube, the PV
+A path is a line or polyline region (drawn with the Polyline or the Line tool);
+right-click it and choose *Add Vertex Here* where the cut has to bend, or *Remove
+This Vertex*. *Profile Along Path* shows its *PV in linked cube* button for the
+same purpose. In the cube, the PV
 diagram is the one of *Extract PV Diagram…*: width, spectral range and the path
 editing work as usual, and the path stays editable.
 

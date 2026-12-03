@@ -1,0 +1,220 @@
+#pragma once
+
+// ColourBarLayout.h
+// The numbers behind the one colour bar every viewer draws (VolumeColorbar):
+// how wide a bar is, how wide the column that holds several of them is, which
+// values it labels and what its threshold caption says. Widget-free, so the
+// rules can be unit-tested; VolumeColorbar and ColourBarColumn only apply them.
+
+#include "ColourBarTicks.h"
+
+#include <QPair>
+#include <QString>
+#include <QVector>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <optional>
+
+namespace visivo::colourbar {
+
+inline constexpr int kPad = 8;          ///< around a bar's own text
+inline constexpr int kSwatchWidth = 14; ///< the colour strip
+inline constexpr int kTickLength = 4;
+inline constexpr int kBarGap = 6;       ///< between two bars side by side
+inline constexpr int kColumnMargin = 12;///< from the column's outer (right) edge
+inline constexpr int kDataGap = 10;     ///< from the data to the first bar
+
+// The slim bar a narrow pane shows in place of the full one: no title, note or
+// caption, three ticks, tighter padding and gaps.
+inline constexpr int kSlimPad = 4;
+inline constexpr int kSlimGap = 4;      ///< from the data to a slim bar
+inline constexpr int kSlimMargin = 4;   ///< from the column's outer edge, slim
+inline constexpr int kAxisMinPx = 88;   ///< a Y axis column that still reads its labels
+inline constexpr int kMinDataPx = 64;   ///< the least width the picture itself keeps
+
+/// The widest caption a threshold can need ("threshold -8.88e-88 < Min"), so a
+/// bar does not change width as its value or the blend mode changes.
+inline QString widestThresholdCaption()
+{
+    return QStringLiteral("threshold -8.88e-88 < Min");
+}
+
+/// The width of one bar: the strip and its tick labels, or the longest of its
+/// title, note and threshold caption when one of those is wider. All are text
+/// widths in pixels; `captionReserve` is the width of widestThresholdCaption().
+inline int barWidth(int labelsPx, int titlePx, int notePx, int captionPx, int captionReserve)
+{
+    return std::max({ kPad + kSwatchWidth + kTickLength + 4 + labelsPx + kPad,
+                      kPad + titlePx + kPad, kPad + notePx + kPad, kPad + captionPx + kPad,
+                      kPad + captionReserve + kPad });
+}
+
+/// The width of a slim bar: the strip and its tick labels only.
+inline int slimBarWidth(int labelsPx)
+{
+    return kSlimPad + kSwatchWidth + kTickLength + 4 + labelsPx + kSlimPad;
+}
+
+/// The width of the column that holds slim `widths` side by side; 0 for none.
+inline int slimColumnWidth(const QVector<int> &widths)
+{
+    if (widths.isEmpty())
+        return 0;
+    int total = 0;
+    for (const int w : widths)
+        total += w;
+    total += kBarGap * (static_cast<int>(widths.size()) - 1);
+    return kSlimGap + total + kSlimMargin;
+}
+
+/// Which of `count` ticks a slim bar keeps: the two ends and the middle.
+inline QVector<int> slimTickIndices(int count)
+{
+    QVector<int> keep;
+    if (count <= 3) {
+        for (int i = 0; i < count; ++i)
+            keep << i;
+        return keep;
+    }
+    keep << 0 << count / 2 << count - 1;
+    return keep;
+}
+
+/// Which of the ticks (at `positions`, 0 bottom to 1 top) a bar `spanPx` tall can
+/// label without two labels touching: all of them if each is `minGapPx` clear of
+/// the next, else the two ends and the middle (as a slim bar keeps), else the two
+/// ends, else the first. A bar in a small pane is short, and five labels on it
+/// overprint each other.
+inline QVector<int> ticksThatFit(const QVector<double> &positions, int spanPx, int minGapPx)
+{
+    const int count = static_cast<int>(positions.size());
+    QVector<int> all;
+    for (int i = 0; i < count; ++i)
+        all << i;
+    QVector<QVector<int>> candidates{ all, slimTickIndices(count) };
+    if (count > 2)
+        candidates << QVector<int>{ 0, count - 1 };
+    for (const QVector<int> &keep : std::as_const(candidates)) {
+        bool clear = true;
+        for (int k = 1; k < keep.size(); ++k)
+            clear = clear
+                    && std::abs(positions[keep[k]] - positions[keep[k - 1]]) * spanPx >= minGapPx;
+        if (clear)
+            return keep;
+    }
+    return count > 0 ? QVector<int>{ 0 } : QVector<int>();
+}
+
+/// Where a bar sits vertically in a host `hostHeight` tall: the `span` (top,
+/// height) a 2-D view gives it so it is level with the image, exactly; else 10 %
+/// to 90 % of the host (the former VBT viewer's bar), clear of `minTop` (a
+/// floating view's header controls). Every bar of a gutter takes the same span,
+/// so the bars of several fields start and end together.
+inline QPair<int, int> verticalExtent(int hostHeight, std::optional<QPair<int, int>> span,
+                                      int minTop = 44)
+{
+    if (span)
+        return { span->first, std::max(0, span->second) };
+    const int top = std::max(minTop, hostHeight / 10);
+    const int bottom = std::max(top + 120, hostHeight * 9 / 10);
+    return { top, std::max(0, std::min(bottom, hostHeight - kColumnMargin) - top) };
+}
+
+/// How a pane too narrow for its bars shares its width (logical pixels).
+enum class BarFit { Full, Slim, Hidden };
+
+struct PaneGutter
+{
+    BarFit fit = BarFit::Full;
+    double left = 0.0;    ///< the Y axis column
+    double right = 0.0;   ///< what the bars take
+};
+
+/// The text shown when the bars give way entirely.
+inline QString hiddenBarHint()
+{
+    return QStringLiteral("colour bar hidden: pane too narrow");
+}
+
+/// A pane `paneWidth` wide that holds a Y axis column (`axisWanted`, never under
+/// kAxisMinPx) and bars: the axis labels are reserved first, then the full bars
+/// (`fullRoom`) if they fit, else the slim ones (`slimRoom`), else no bar. The
+/// picture keeps at least kMinDataPx, or a quarter of the pane.
+inline PaneGutter planPaneGutter(double paneWidth, double axisWanted, double fullRoom,
+                                 double slimRoom)
+{
+    const double budget = paneWidth - std::max<double>(kMinDataPx, 0.25 * paneWidth);
+    const double axisMin = std::min<double>(axisWanted, kAxisMinPx);
+    PaneGutter g;
+    if (axisMin + fullRoom <= budget) {
+        g.fit = BarFit::Full;
+        g.right = fullRoom;
+    } else if (axisMin + slimRoom <= budget) {
+        g.fit = BarFit::Slim;
+        g.right = slimRoom;
+    } else {
+        g.fit = BarFit::Hidden;
+        g.right = kSlimMargin;
+    }
+    g.left = std::clamp(budget - g.right, axisMin, axisWanted);
+    return g;
+}
+
+/// Where each bar sits, as its distance from the column's right edge (the
+/// margin not counted): the first is at 0, each next one a gap past the widths
+/// of those before it. Empty widths (hidden bars) are left out by the caller.
+inline QVector<int> offsetsFromRight(const QVector<int> &widths)
+{
+    QVector<int> offsets;
+    int offset = 0;
+    for (const int w : widths) {
+        offsets << offset;
+        offset += w + kBarGap;
+    }
+    return offsets;
+}
+
+/// The width of the column that holds `widths` side by side, with its margin
+/// on the right and its gap to the data on the left; 0 for no bar (the data
+/// then has the whole view).
+inline int columnWidth(const QVector<int> &widths)
+{
+    if (widths.isEmpty())
+        return 0;
+    int total = 0;
+    for (const int w : widths)
+        total += w;
+    total += kBarGap * (static_cast<int>(widths.size()) - 1);
+    return kDataGap + total + kColumnMargin;
+}
+
+/// The bar's ticks over `valueAt` (position 0 bottom, 1 top to value): five
+/// labelled values at the quarters, in the one notation of tickLabels().
+inline QVector<QPair<double, QString>> scaleTicks(const std::function<double(double)> &valueAt)
+{
+    const QVector<double> at{ 0.0, 0.25, 0.5, 0.75, 1.0 };
+    QVector<double> values;
+    for (const double u : at)
+        values << valueAt(u);
+    const QStringList labels = tickLabels(values);
+    QVector<QPair<double, QString>> ticks;
+    for (int i = 0; i < at.size(); ++i)
+        ticks << qMakePair(at[i], labels[i]);
+    return ticks;
+}
+
+/// "threshold 0.1", with "< Min" or "> Max" when the threshold lies outside the
+/// range the bar spans (the volume is then drawn in the end colour).
+inline QString thresholdCaption(double threshold, double lo, double hi)
+{
+    QString caption = QStringLiteral("threshold %1").arg(QString::number(threshold, 'g', 3));
+    if (threshold < lo)
+        caption += QStringLiteral(" < Min");
+    else if (threshold > hi)
+        caption += QStringLiteral(" > Max");
+    return caption;
+}
+
+} // namespace visivo::colourbar
