@@ -298,6 +298,15 @@ QString RemoteFileBrowserDialog::selectedFilePath() const
     return this->selectedPath;
 }
 
+bool RemoteFileBrowserDialog::selectedIsDirectory() const
+{
+    for (const auto &entry : this->currentEntries) {
+        if (entry.path == this->selectedPath)
+            return entry.type == u"directory"_s;
+    }
+    return false;
+}
+
 void RemoteFileBrowserDialog::setAllowMultiple(bool allow)
 {
     this->allowMultiple = allow;
@@ -448,7 +457,9 @@ void RemoteFileBrowserDialog::populateEntries()
         item->setData(0, ModifiedRole, entry.modifiedTime);
         item->setData(0, IsFitsRole, entry.isFits);
         item->setData(0, DatasetRole, entry.dataset);
-        if (!entry.dataset.isEmpty())
+        // Only an image directory is converted to FITS on open; a run's black-hole logs
+        // folder (#729) opens as it is.
+        if (visivo::isImageDirectoryKind(entry.dataset))
             BackendClient::rememberDatasetDirectory(entry.path);
         item->setIcon(0, !entry.dataset.isEmpty() ? fitsIcon
                          : entry.type == u"directory"_s ? folderIcon
@@ -548,7 +559,9 @@ void RemoteFileBrowserDialog::updateDetails(const BackendFileEntry *entry)
     this->pathValue->setText(entry->path);
     this->typeValue->setText(!entry->dataset.isEmpty()
                                      ? (entry->dataset == u"casa"_s ? u"CASA image (directory)"_s
-                                                                    : u"MIRIAD image (directory)"_s)
+                                        : entry->dataset == u"bh_details"_s
+                                                ? u"Black-hole logs of a run (folder of task files, read together)"_s
+                                                : u"MIRIAD image (directory)"_s)
                                      : entry->type == u"directory"_s ? u"Directory"_s
                                      : (entry->isFits ? u"FITS file"_s : u"File"_s));
     this->sizeValue->setText(entry->type == u"directory"_s ? u"_"_s : this->humanReadableSize(entry->size));

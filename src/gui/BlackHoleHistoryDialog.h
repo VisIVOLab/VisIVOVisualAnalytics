@@ -49,6 +49,9 @@ public:
         /// The `blackhole_details` folder (or one file) on the backend's machine; empty: the
         /// one remembered for the snapshot, or found beside it.
         QString logs;
+        /// The single log file the user picked when @c logs is its folder (File > Open on
+        /// `blackhole_details_0.txt`): the window says that the whole folder is read.
+        QString openedFrom;
         /// A snapshot of the same run, which gives h and the cosmology (empty: none known).
         QString snapshot;
     };
@@ -95,6 +98,7 @@ private:
     QPushButton *m_cancel{ nullptr };
     QProgressBar *m_progress{ nullptr };
     QLabel *m_status{ nullptr };
+    QLabel *m_scope{ nullptr };   ///< which logs are read when opened from one of their files
     QLineEdit *m_goTo{ nullptr };
     QTableWidget *m_table{ nullptr };
     QComboBox *m_xAxis{ nullptr };

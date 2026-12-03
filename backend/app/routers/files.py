@@ -19,6 +19,7 @@ from ..product_cache import PRODUCT_CACHE
 from ..fits_dataset import ScientificFitsDataset, image_hdu_index
 from ..compressed_fits import compression_of, gzip_image_headers
 from ..radio_image_dirs import header_hdus, kind_of as image_directory_kind
+from .. import bh_details
 from ..file_preview import (DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, clamp_bounds,
                             preview_cards, preview_path)
 import asyncio
@@ -27,6 +28,12 @@ router = APIRouter(tags=['files'])
 
 logger = logging.getLogger('visivo.backend')
 _auth = Depends(verify_token)
+
+def _directory_kind(child: Path) -> str:
+    """What a listed directory is as a whole, so the browser opens it like a file: a
+    CASA image or MIRIAD dataset (#495), or a run's black-hole logs (#729). "" for a folder."""
+    return image_directory_kind(child) or bh_details.folder_kind(child) or ""
+
 
 def _file_entries(children: list[Path]) -> list[FileEntry]:
     entries: list[FileEntry] = []
@@ -39,7 +46,7 @@ def _file_entries(children: list[Path]) -> list[FileEntry]:
             size, mtime = 0, ""
         ftype = "directory" if child.is_dir() else "file"
         entries.append(FileEntry(
-            dataset=(image_directory_kind(child) or "") if ftype == "directory" else "",
+            dataset=_directory_kind(child) if ftype == "directory" else "",
             name=child.name,
             path=str(child),
             type=ftype,

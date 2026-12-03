@@ -369,6 +369,13 @@ def composite(sx, sy, radius, weight, emission, absorption, order, width: int, h
 
 #: Particles whose neighbours are searched per call of the tree's query.
 _QUERY_BLOCK = 2_000_000
+#: Where the neighbour search's stages sit on its span of the bar a client follows
+#: (issue #729), so that no two show the same percentage: the tree is built from
+#: ``_TREE_START`` (the span's own start is the label of what encloses the search) and the
+#: queries from ``_TREE_SHARE``, the share of the search the build takes, measured at
+#: 0.37 (1 M points) to 0.41 (4 M) on 18 cores: the build is one thread, the queries all.
+_TREE_START = 0.05
+_TREE_SHARE = 0.4
 
 
 def smoothing_lengths(positions: np.ndarray, neighbours: int = 32, *,
@@ -399,12 +406,14 @@ def smoothing_lengths(positions: np.ndarray, neighbours: int = 32, *,
         wrapped = _wrapped(pts, box)
         # Only the k-th neighbour: the whole (N, k) answer is gigabytes for a
         # snapshot of tens of millions.
-        work_scope.note("Building the neighbour tree")
-        tree = cKDTree(wrapped, boxsize=box)
+        # Two stages of the sizing's span, each with its own place on the bar (the tree
+        # shows at its start, the queries fill the rest as they go).
+        with work_scope.stage("Building the neighbour tree", _TREE_START, _TREE_SHARE):
+            tree = cKDTree(wrapped, boxsize=box)
         # In blocks of queries (the same answer), so a client following the
         # work sees the search advance and can stop it between two blocks.
         kth = np.empty(n, dtype=np.float64)
-        with work_scope.stage("Finding neighbours"):
+        with work_scope.stage("Finding neighbours", _TREE_SHARE, 1.0):
             for start in range(0, n, _QUERY_BLOCK):
                 stop = min(n, start + _QUERY_BLOCK)
                 kth[start:stop] = tree.query(wrapped[start:stop], k=[k], workers=-1)[0][:, 0]

@@ -1903,6 +1903,9 @@ void MainWindow::dispatchOpenForPath(const QString &path)
         logs.backendUrl = this->settings->getBackendUrl();
         logs.backendToken = this->settings->getBackendToken();
         logs.logs = target;
+        // One file of the folder was picked: the window says that the folder is read.
+        if (target != path)
+            logs.openedFrom = path;
         auto *dialog = new BlackHoleHistoryDialog(logs, {}, this);
         dialog->show();
         return;

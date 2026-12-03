@@ -266,3 +266,37 @@ def test_a_delete_for_a_task_that_does_not_exist_yet_is_kept_for_its_request():
         with work_scope.tracked("particle_light", "tok", ID):
             work_scope.check()
     _forget()
+
+
+def test_the_sizing_stages_have_a_place_each_on_the_bar_and_the_reading_names_its_axis(monkeypatch):
+    """Issue #729: 'Sizing the particles' and 'Building the neighbour tree' both showed 30 %,
+    and 196 M of 224 M rows read showed 18 %: the second coordinate of three."""
+    pytest.importorskip("scipy")
+    pytest.importorskip("numba")
+    from app import particle_raytrace as pr
+    from app import point_sample
+    pushed = []
+    real = work_scope._Scope.push
+
+    def record(self, progress, message, force=False):
+        pushed.append((progress, message))
+        return real(self, progress, message, force)
+    monkeypatch.setattr(work_scope._Scope, "push", record)
+    monkeypatch.setattr(pr, "_QUERY_BLOCK", 700)
+    monkeypatch.setattr(point_sample, "_POS_CHUNK", 600)
+    rng = np.random.default_rng(2)
+    columns = {name: rng.uniform(0, 10, 3000) for name in ("x", "y", "z")}
+    _forget()
+    with work_scope.tracked("particle_light", None, ID):
+        with work_scope.stage("Reading positions", 0.0, 0.3):
+            placed = point_sample.place_rows(columns, ("x", "y", "z"), np.arange(3000))
+        with work_scope.stage("Sizing the particles", 0.3, 0.9):
+            pr.smoothing_lengths(placed.xyz, 16)
+    _forget()
+    reading = [m for _, m in pushed if m and m.startswith("Reading positions: ")]
+    assert any(m.endswith("rows of coordinate 2 of 3") for m in reading)
+    first = {}
+    for progress, message in pushed:
+        first.setdefault((message or "").split(":")[0], progress)
+    assert first["Building the neighbour tree"] > first["Sizing the particles"]
+    assert first["Finding neighbours"] > first["Building the neighbour tree"]

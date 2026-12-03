@@ -31,6 +31,9 @@ public:
     ~RemoteFileBrowserDialog() override;
 
     QString selectedFilePath() const;
+    /// Whether the pick is a directory the backend lists as one dataset (a CASA image, a
+    /// run's black-hole logs folder), not a file.
+    bool selectedIsDirectory() const;
 
     /// Let the user pick several files (Ctrl/Shift-click): selectedFilePaths()
     /// then lists every selected file in the order shown, selectedFilePath()

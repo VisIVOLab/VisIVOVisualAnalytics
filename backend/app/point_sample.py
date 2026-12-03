@@ -165,7 +165,7 @@ def quantise64(values: np.ndarray, lo: float, hi: float) -> np.ndarray:
 
 
 def read_offsets(column, rows: np.ndarray, finite: np.ndarray | None = None,
-                 out: np.ndarray | None = None) -> tuple[np.ndarray, float]:
+                 out: np.ndarray | None = None, what: str = "rows") -> tuple[np.ndarray, float]:
     """``column[rows]`` as float32 offsets from a reference value of the
     column (read in float64), and that reference. ``finite`` (bool, one per
     row), when given, is cleared where the value read is not finite or beyond
@@ -208,7 +208,7 @@ def read_offsets(column, rows: np.ndarray, finite: np.ndarray | None = None,
         with np.errstate(invalid="ignore", over="ignore"):
             v -= ref or 0.0
             out[start:start + _POS_CHUNK] = v
-        work_scope.part(min(start + _POS_CHUNK, len(rows)), len(rows), "rows")
+        work_scope.part(min(start + _POS_CHUNK, len(rows)), len(rows), what)
     return out, (ref or 0.0)
 
 
@@ -302,9 +302,12 @@ def place_rows(columns, axes, rows: np.ndarray) -> PlacedRows:
     kept = np.ones(len(rows), dtype=bool)          # finite in float64 on every axis
     for i, name in enumerate(axes):
         if name in columns:
-            # Each axis is a third of the reading, for a client following it.
+            # Each axis is a third of the reading, for a client following it: the count
+            # of rows starts again at every axis, which the message says (a bar at 18 %
+            # with 196 M of 224 M rows read is the second coordinate of three).
             with work_scope.stage(None, i / 3, (i + 1) / 3):
-                _, origin[i] = read_offsets(columns[name], rows, kept, out=xyz[:, i])
+                _, origin[i] = read_offsets(columns[name], rows, kept, out=xyz[:, i],
+                                            what=f"rows of coordinate {i + 1} of {len(axes)}")
     if not kept.all():
         rows, xyz = rows[kept], xyz[kept]
     local = np.zeros((3, 2))

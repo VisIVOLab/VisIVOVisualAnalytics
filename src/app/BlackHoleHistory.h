@@ -436,6 +436,21 @@ inline QString folderOf(const QString &path)
     return slash > 0 ? path.left(slash) : path;
 }
 
+/// Which logs the window reads, said when it was opened from one file of the folder
+/// (issue #729): the index belongs to the folder, so every task file in it is read, not
+/// only that one. @p files is the count the backend reported (0: not known yet). Empty
+/// when the window was opened on the folder itself.
+inline QString scopeNote(const QString &openedFrom, const QString &folder, qint64 files)
+{
+    if (openedFrom.isEmpty() || openedFrom == folder)
+        return QString();
+    const QString name = openedFrom.mid(openedFrom.lastIndexOf(QLatin1Char('/')) + 1);
+    const QString which = files > 0 ? QStringLiteral("all %1 task files").arg(files)
+                                    : QStringLiteral("all the task files");
+    return QStringLiteral("Opened from %1: the index is that of its folder, so %2 in %3 are read "
+                          "together.").arg(name, which, folder);
+}
+
 }   // namespace visivo::bhhistory
 
 #endif   // BLACKHOLEHISTORY_H

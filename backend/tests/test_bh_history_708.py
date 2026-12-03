@@ -748,3 +748,238 @@ def test_a_discard_that_cannot_save_the_generation_deletes_nothing(tmp_path, mon
     with pytest.raises(OSError):
         bd.discard_index(folder)
     assert (index.root / "manifest.json").exists() and bd.load_index(folder) is not None
+
+
+# ── Issue #729: an existing index opens from the client ──────────────────────
+
+def _random_tables(rng, n_bh=300, n_ev=4000, n_sw=0):
+    """Segments (half of the black holes stop early), mass jumps (half of them the mass of
+    a stopped black hole, plus noise) and swallow lines, at random."""
+    seg = np.empty(n_bh, bd.SEGMENT)
+    seg["id"], seg["file"], seg["shard"], seg["start"], seg["count"] = np.arange(n_bh) + 10, 0, 0, 0, 5
+    seg["t_first"] = rng.uniform(0.1, 0.3, n_bh)
+    seg["t_last"] = np.where(rng.random(n_bh) < 0.5, 0.5, rng.uniform(0.3, 0.5, n_bh))
+    seg["mbh_first"] = 10 ** rng.uniform(-4, -2, n_bh)
+    seg["mnow_last"] = seg["mbh_max"] = seg["mbh_first"] * 2
+    seg["step_last"] = 1e-3
+    for a in "xyz":
+        seg[a + "_first"], seg[a + "_last"] = rng.uniform(0, 100, (2, n_bh))
+    ev = np.empty(n_ev, bd.EVENT)
+    ev["id"], ev["file"] = rng.integers(10, 10 + n_bh, n_ev), 0
+    ev["t_next"] = rng.uniform(0.1, 0.5, n_ev)
+    ev["t_prev"] = ev["t_next"] - rng.uniform(0, 3e-3, n_ev)
+    pick = rng.integers(0, n_bh, n_ev)
+    ev["jump"] = np.where(rng.random(n_ev) < 0.5, seg["mnow_last"][pick] * rng.uniform(0.7, 1.3, n_ev),
+                          10 ** rng.uniform(-9, -4, n_ev))
+    ev["mnow_prev"] = 1.0
+    for a in "xyz":
+        ev[a] = rng.uniform(0, 100, n_ev)
+    sw = np.empty(n_sw, bd.SWALLOW)
+    sw["file"], sw["time"] = 0, rng.uniform(0.3, 0.5, n_sw)
+    sw["absorbed"], sw["absorber"] = rng.integers(10, 10 + n_bh, (2, n_sw))
+    tables = bd._empty_tables()
+    tables["segments"], tables["events"], tables["swallows"] = np.sort(seg, order="id"), ev, sw
+    return tables
+
+
+def _reference_mergers(index, max_separation, mass_tolerance):
+    """The inference as it was first written: every candidate against every mass jump."""
+    table, events, swallows = index.bh_table(), index._all_events(), index.tables["swallows"]
+    by_id = {int(i): k for k, i in enumerate(table["id"])}
+    t_end = float(table["t_last"].max())
+    step = np.nan_to_num(table["step_last"], nan=0.0)
+    stopped = np.flatnonzero(table["t_last"] < t_end - bd.STOPPED_STEPS * step - 1e-12)
+    known = {int(s["absorbed"]) for s in swallows}
+    pairs = []
+    for k in stopped:
+        if int(table["id"][k]) in known:
+            continue
+        ta, ma = float(table["t_last"][k]), float(table["mnow_last"][k])
+        slack = bd.STOPPED_STEPS * float(step[k])
+        for j, e in enumerate(events):
+            miss = abs(e["jump"] - ma) / ma
+            if (e["id"] != table["id"][k] and miss <= mass_tolerance
+                    and e["t_prev"] - slack <= ta <= e["t_next"] + slack):
+                sep = float(np.sqrt((table["x_last"][k] - e["x"]) ** 2 + (table["y_last"][k] - e["y"]) ** 2
+                                    + (table["z_last"][k] - e["z"]) ** 2))
+                if sep <= max_separation:
+                    pairs.append((float(miss), sep, int(k), j))
+    used_events, used_bh, out = set(), set(), []
+    for s in swallows:
+        k = by_id.get(int(s["absorbed"]))
+        slack = bd.STOPPED_STEPS * float(step[k]) if k is not None else 0.0
+        used_events.update(int(j) for j in np.flatnonzero(
+            (events["id"] == s["absorber"]) & (events["t_prev"] - slack <= s["time"])
+            & (s["time"] <= events["t_next"] + slack)))
+    for miss, sep, k, j in sorted(pairs):
+        if k not in used_bh and j not in used_events:
+            used_bh.add(k)
+            used_events.add(j)
+            out.append((int(table["id"][k]), int(events["id"][j])))
+    return sorted(out)
+
+
+@pytest.mark.parametrize("swallows", [0, 8])
+def test_the_merger_search_by_mass_or_by_time_finds_what_the_full_scan_does(swallows):
+    """A candidate looks at the steps around where it stopped or at the jumps of about its
+    mass, whichever are fewer: the answer is the full scan's, not an approximation."""
+    rng = np.random.default_rng(5)
+    for _ in range(3):
+        index = bd.Index(Path("."), Path("."), {}, _random_tables(rng, n_sw=swallows))
+        inferred = sorted((m["absorbed"], m["absorber"]) for m in
+                          index.mergers(max_separation=60.0, mass_tolerance=0.3)
+                          if m["source"] != "swallow line")
+        assert inferred == _reference_mergers(index, 60.0, 0.3) and inferred
+
+
+def test_the_merger_search_does_not_copy_the_event_table_per_candidate(monkeypatch):
+    """The first search copied the (strided) time column of every event at each candidate:
+    minutes on a full run. The columns it searches are contiguous and made once."""
+    index = bd.Index(Path("."), Path("."), {}, _random_tables(np.random.default_rng(1), n_ev=20000))
+    contiguous = []
+    real = np.searchsorted
+
+    def spy(a, *args, **kw):
+        contiguous.append(a.flags["C_CONTIGUOUS"])
+        return real(a, *args, **kw)
+    monkeypatch.setattr(np, "searchsorted", spy)
+    index.mergers()
+    assert contiguous and all(contiguous)
+
+
+def test_a_look_at_unchanged_logs_says_the_index_is_up_to_date(tmp_path):
+    """The bar of a client that opens an index that exists ends at once, with that said
+    (it stayed at 0 % while nothing was reported)."""
+    folder = write_run(tmp_path / "bh")
+    bd.build_index(folder, workers=1)
+    notes = []
+    again = bd.build_index(folder, workers=1, progress=lambda f, note=None: notes.append((f, note)))
+    assert again.totals()["files"] == 3
+    assert notes == [(1.0, "The index of 3 files is up to date")]
+
+
+def test_the_merger_search_bounds_do_not_lose_an_event_to_rounding():
+    """0.126 - 3 * 0.008 rounds above 0.102, an event's end that the exact test accepts: the
+    recorded swallow must still use up its jump, so the same jump is not inferred as another
+    merger (found by review)."""
+    tables = _random_tables(np.random.default_rng(1), n_bh=3, n_ev=1, n_sw=1)
+    seg, ev = tables["segments"], tables["events"]
+    seg["t_last"], seg["step_last"], seg["mnow_last"] = [0.102, 0.126, 0.5], [0.001, 0.008, 0.001], 1.0
+    for a in "xyz":
+        seg[a + "_last"], ev[a] = 0.0, 0.0
+    ev["id"], ev["jump"], ev["t_prev"], ev["t_next"] = 12, 1.0, 0.101, 0.102
+    tables["swallows"]["absorbed"], tables["swallows"]["absorber"] = 11, 12
+    tables["swallows"]["time"] = 0.126
+    index = bd.Index(Path("."), Path("."), {}, tables)
+    inferred = [(m["absorbed"], m["absorber"]) for m in index.mergers() if m["source"] != "swallow line"]
+    assert inferred == _reference_mergers(index, 50.0, 0.2)
+    assert (10, 12) not in inferred   # the jump belongs to the recorded merger of 11
+
+
+def test_a_folder_of_analysis_tables_is_not_listed_as_black_hole_logs(tmp_path):
+    """The name says `bh_`, the content is no log: it stays a folder to walk into."""
+    tables = tmp_path / "bh_analysis"
+    tables.mkdir()
+    (tables / "bh_catalogue.csv").write_text("id,mass\n1,2\n")
+    assert bd.folder_kind(tables) is None
+    logs = write_run(tmp_path / "bh_details")
+    assert bd.folder_kind(logs) == "bh_details" and bd.folder_kind(tmp_path / "nowhere") is None
+
+
+def test_the_cache_is_one_place_for_the_command_line_and_the_backend(tmp_path, monkeypatch):
+    """An index built by ``python -m app.bh_details --workspace W`` is where a backend whose
+    exports are W/exports (what the SLURM launcher sets) looks, with no further setting."""
+    import subprocess
+    import sys
+    folder = write_run(tmp_path / "run" / "blackhole_details")
+    workspace = tmp_path / "ws"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VISIVO_")}
+    env["VISIVO_TOKEN"] = "x"
+    backend = Path(bd.__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-m", "app.bh_details", str(folder), "--workspace",
+                           str(workspace), "--workers", "1"], cwd=backend, env=env,
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-500:]
+    where = str(workspace / "exports" / ".bh_histories")
+    assert where in done.stderr
+    monkeypatch.delenv("VISIVO_BH_CACHE_DIR")
+    monkeypatch.setenv("VISIVO_EXPORTS_DIR", str(workspace / "exports"))
+    found = bd.load_index(folder)
+    assert found is not None and found.totals()["growth_rows"] == 171
+    # The launcher's variable alone (a login node) does the same.
+    env["VISIVO_WORKSPACE"] = str(workspace)
+    shown = subprocess.run([sys.executable, "-m", "app.bh_details", str(folder), "--workers", "1"],
+                           cwd=backend, env=env, capture_output=True, text=True, timeout=120)
+    assert where in shown.stderr
+
+
+@pytest.mark.asyncio
+async def test_an_existing_index_opens_by_folder_or_file_with_progress_to_the_end(
+        client, auth_headers, tmp_path):
+    """The client opens a log file as its folder (the classifier says so); the folder's index,
+    made earlier by the command line, is listed at once and the bar ends at the listing."""
+    from app.classify import classify_path
+    from app.routers import bh_history
+    from app.schemas import BhListRequest
+    folder = write_run(tmp_path / "blackhole_details")
+    bd.build_index(folder, workers=1)                 # "the CLI", same cache
+    notes = []
+    out = bh_history._run_index(BhListRequest(source=str(folder)),
+                                lambda f, note=None: notes.append((f, note)), None)
+    assert out.valid and out.black_holes == 5 and out.totals["files"] == 3
+    fractions = [f for f, _ in notes]
+    assert fractions == sorted(fractions) and fractions[-1] == 1.0
+    assert any("matching the mergers" in (n or "") for _, n in notes)
+    verdict = classify_path(folder / "blackhole_details_0.txt")
+    assert verdict["open_path"] == str(folder)        # the file maps to the folder's index
+    # The routes do the same for a file they are given: the folder's index, said in `source`.
+    by_file = bh_history._run_list(BhListRequest(source=str(folder / "blackhole_details_2.txt")))
+    assert by_file.valid and by_file.black_holes == 5 and by_file.source == str(folder.resolve())
+    # A lone file (no sibling task file) stays its own source.
+    lone = tmp_path / "lone" / "blackhole_details_0.txt"
+    lone.parent.mkdir()
+    lone.write_text(growth(1, 0, 5e5, 1e-3, 1e-5, 1e-3))
+    only = bh_history._run_index(BhListRequest(source=str(lone), workers=1), None, None)
+    assert only.valid and only.black_holes == 1 and only.source == str(lone.resolve())
+    # The browser lists the folder as one dataset of its own, openable like a file.
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "bh_notes").mkdir()                   # named alike, holds no task file
+    listed = (await client.get("/v1/files/list", params={"path": str(tmp_path)},
+                               headers=auth_headers)).json()
+    kinds = {e["name"]: (e["type"], e["dataset"]) for e in listed["entries"]}
+    assert kinds["blackhole_details"] == ("directory", "bh_details")
+    assert kinds["plain"] == ("directory", "") and kinds["bh_notes"] == ("directory", "")
+
+
+def test_the_mass_window_keeps_a_jump_the_exact_test_accepts_at_a_tolerance_near_one():
+    """With tolerance just under 1 the accepted jumps reach down to almost 0: a relative
+    allowance on the lower bound left a jump of 6e-17 out (found by review). The window is
+    forced (the time window holds both events)."""
+    tolerance = float(np.nextafter(1.0, 0.0))
+    tables = _random_tables(np.random.default_rng(1), n_bh=2, n_ev=2)
+    seg, ev = tables["segments"], tables["events"]
+    seg["t_last"], seg["step_last"], seg["mnow_last"] = [0.305, 0.5], 0.001, 1.0
+    for a in "xyz":
+        seg[a + "_last"], ev[a] = 0.0, 0.0
+    ev["id"], ev["jump"], ev["t_prev"], ev["t_next"] = 11, [6e-17, 10.0], 0.3, 0.31
+    index = bd.Index(Path("."), Path("."), {}, tables)
+    found = [(m["absorbed"], m["absorber"]) for m in index.mergers(mass_tolerance=tolerance)]
+    assert found == _reference_mergers(index, 50.0, tolerance) == [(10, 11)]
+
+
+def test_an_index_made_from_one_task_file_on_the_command_line_is_the_routes_folder_index(
+        tmp_path, monkeypatch):
+    """`python -m app.bh_details <a task file>` and the routes agree on the source: the
+    folder of that file, so the index the one makes is the one the other finds."""
+    from app.routers import bh_history
+    from app.schemas import BhListRequest
+    folder = write_run(tmp_path / "blackhole_details")
+    picked = folder / "blackhole_details_0.txt"
+    assert bd.canonical_source(picked) == folder and bd.canonical_source(folder) == folder
+    lone = tmp_path / "lone" / "blackhole_details_0.txt"
+    lone.parent.mkdir()
+    lone.write_text(growth(1, 0, 5e5, 1e-3, 1e-5, 1e-3))
+    assert bd.canonical_source(lone) == lone
+    bd.build_index(bd.canonical_source(picked), workers=1)      # what the CLI does with a file
+    listed = bh_history._run_list(BhListRequest(source=str(picked)))
+    assert listed.valid and listed.black_holes == 5 and not listed.needs_index
