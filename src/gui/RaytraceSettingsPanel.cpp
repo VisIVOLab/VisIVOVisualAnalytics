@@ -109,7 +109,8 @@ QDoubleSpinBox *spin(double lo, double hi, double step, double value, int decima
 
 } // namespace
 
-RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, QWidget *parent)
+RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns,
+                                             const QString &defaultSize, QWidget *parent)
     : QWidget(parent)
 {
     // Style.
@@ -155,13 +156,20 @@ RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, 
     mapf->addRow(u"Slab"_s, m_slab);
     // The SPH kernel of a map sized by smoothing lengths (#709); syncRows() shows it only then.
     m_kernel = new QComboBox;
+    m_kernel->addItem(u"Automatic (the run's, else cubic spline)"_s,
+                      QString::fromLatin1(visivo::smooth::kAutoSphKernel));
     for (const visivo::smooth::SphKernel &k : visivo::smooth::kSphKernels)
         m_kernel->addItem(QString::fromLatin1(k.label), QString::fromLatin1(k.id));
-    m_kernel->setToolTip(u"The kernel each particle is drawn with, integrated along the line of "
-                         u"sight: the cubic spline (M4), Wendland C4 or C6, of support the "
-                         u"smoothing length. The same kernels as Smoothed Slice/Cube. Shown when "
-                         u"the particles are sized by a smoothing-length column (HSML)."_s);
-    mapf->addRow(u"Kernel"_s, m_kernel);
+    m_kernel->setToolTip(u"The SPH kernel of the smoothing lengths: the cubic spline (M4), "
+                         u"Wendland C4 or C6, of support the smoothing length (the same kernels "
+                         u"as Smoothed Slice/Cube). A map integrates it along the line of sight; "
+                         u"in 3-D light each particle is the Gaussian of the same projected "
+                         u"width, and the splats of the point view are too. Set it to the kernel "
+                         u"the simulation used: a snapshot's header does not say. Automatic "
+                         u"takes it from the run's parameters or compile options when they name "
+                         u"one, otherwise it assumes the cubic spline; a Wendland C6 run drawn as "
+                         u"the cubic spline is about 1.3 times too wide. Shown when the particles "
+                         u"are sized by a smoothing-length column."_s);
     m_decades = spin(0.0, 12.0, 0.5, 0.0);
     m_decades->setSpecialValueText(u"Automatic"_s);
     m_decades->setSuffix(u" dec"_s);
@@ -174,18 +182,30 @@ RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, 
     auto *pf = new QFormLayout(particles);
     m_particlesForm = pf;
     m_size = new QComboBox;
-    m_size->addItem(u"From neighbours"_s, QString());
+    m_size->addItem(u"From neighbours (visual smoothing)"_s, QString());
     m_light = new QComboBox;
     m_light->addItem(u"Same for all"_s, QString());
     for (const QString &c : numericColumns) {
-        m_size->addItem(c, c);
+        const bool lengths = ParticleSplatDefaults::isSmoothingLengthColumn(c.toStdString());
+        m_size->addItem(lengths ? c + u" (smoothing length)"_s : c, c);
         m_light->addItem(c, c);
     }
+    // A table whose component declares its smoothing lengths (a Gadget gas's HSML) is sized by
+    // them, as the backend sizes a request that names no size: the physical ones, and no
+    // neighbour search, which takes minutes on a large snapshot (#728). Saved settings, and the
+    // neighbours when chosen, still override it.
+    if (const int lengths = visivo::particlepanes::defaultSizeColumn(numericColumns, defaultSize);
+        lengths >= 0)
+        m_size->setCurrentIndex(lengths + 1);   // after "From neighbours"
     m_size->setToolTip(u"Each particle is a Gaussian of this size: a smoothing length column, "
                        u"or half the distance to its N-th nearest particle: a visual smoothing "
                        u"(Gaussian, adaptive width), whose brightness is not a measurement. "
                        u"A projected map sized by a smoothing-length column (HSML) is an SPH "
-                       u"reconstruction (kernel, physical units) instead."_s);
+                       u"reconstruction (kernel, physical units) instead. A Gadget gas starts "
+                       u"with its smoothing lengths; the neighbours need a search over the "
+                       u"whole table, which takes minutes on a large snapshot. Other columns "
+                       u"called smoothing length (the stars', another format's) are not "
+                       u"assumed: their definition is not verified, so choose them here."_s);
     pf->addRow(u"Size"_s, m_size);
     m_neighbours = new QSpinBox;
     m_neighbours->setRange(1, 512);
@@ -197,6 +217,7 @@ RaytraceSettingsPanel::RaytraceSettingsPanel(const QStringList &numericColumns, 
     m_sizeRow->addWidget(m_neighbours);
     m_sizeRow->addWidget(m_sizeScale);
     pf->addRow(QString(), m_sizeRow);
+    pf->addRow(u"Kernel"_s, m_kernel);
     m_periodic = new QCheckBox(u"Periodic box"_s);
     m_periodic->setChecked(true);
     m_periodic->setToolTip(u"Particles near a face of the simulation box find their neighbours "
@@ -344,7 +365,7 @@ void RaytraceSettingsPanel::syncRows()
     m_mapLog->setEnabled(by == u"velocity_dispersion"_s);
     // The kernel only matters when each particle's size is its smoothing length: the row is
     // there only then, as the other rows that do not apply (a disabled combo looks enabled).
-    setRowVisible(m_kernel, sphMap());
+    setRowVisible(m_kernel, smoothingLengthSize() && (map || more));
     m_neighbours->setEnabled(m_size->currentData().toString().isEmpty());
     setRowVisible(m_periodic, m_periodicKnown && more);
     m_periodic->setEnabled(m_size->currentData().toString().isEmpty());
@@ -365,12 +386,17 @@ QJsonObject RaytraceSettingsPanel::fields() const
 {
     QJsonObject f;
     const QString size = m_size->currentData().toString();
-    if (!size.isEmpty())
-        f.insert(u"radius_field"_s, size);
+    const QJsonObject sizeField = visivo::particlepanes::sizeFields(size);
+    for (auto it = sizeField.begin(); it != sizeField.end(); ++it)
+        f.insert(it.key(), it.value());
     f.insert(u"radius_scale"_s, m_sizeScale->value());
     f.insert(u"neighbours"_s, m_neighbours->value());
     if (size.isEmpty())
         visivo::insertPeriod(f, m_periodicKnown, m_periodic->isChecked());
+    // The kernel: of an SPH map, and of the Gaussian a 3-D render matches to it.
+    const QJsonObject kernelField = visivo::particlepanes::kernelFields(smoothingLengthSize(), kernel());
+    for (auto it = kernelField.begin(); it != kernelField.end(); ++it)
+        f.insert(it.key(), it.value());
     const QString light = m_light->currentData().toString();
     if (!light.isEmpty()) {
         f.insert(u"intensity_field"_s, light);
@@ -385,11 +411,6 @@ QJsonObject RaytraceSettingsPanel::fields() const
         f.insert(u"colour_by"_s, by);
         if (m_slab->value() > 0.0)
             f.insert(u"slab"_s, m_slab->value());
-        // The SPH kernel only for a map sized by smoothing lengths; any other keeps the
-        // backend's choice (the Gaussian).
-        const QJsonObject kernelField = visivo::particlepanes::kernelFields(sphMap(), kernel());
-        for (auto it = kernelField.begin(); it != kernelField.end(); ++it)
-            f.insert(it.key(), it.value());
         // The view's own colours for its column; the map chosen here otherwise.
         if (by != u"colour"_s)
             f.insert(u"colour"_s, QJsonObject{ { u"lut"_s, m_map->currentData().toString() },
@@ -543,11 +564,15 @@ void RaytraceSettingsPanel::setDepth(double depth)
     m_slab->setValue(std::max(0.0, depth));   // asks for the particles again, as editing it does
 }
 
+bool RaytraceSettingsPanel::smoothingLengthSize() const
+{
+    return ParticleSplatDefaults::isSmoothingLengthColumn(
+            m_size->currentData().toString().toStdString());
+}
+
 bool RaytraceSettingsPanel::sphMap() const
 {
-    return projected()
-            && ParticleSplatDefaults::isSmoothingLengthColumn(
-                    m_size->currentData().toString().toStdString());
+    return projected() && smoothingLengthSize();
 }
 
 QString RaytraceSettingsPanel::kernel() const
@@ -557,7 +582,7 @@ QString RaytraceSettingsPanel::kernel() const
 
 void RaytraceSettingsPanel::setKernel(const QString &kernel)
 {
-    const int item = m_kernel->findData(visivo::smooth::sphKernelOrDefault(kernel));
+    const int item = m_kernel->findData(visivo::smooth::sphKernelOrAuto(kernel));
     if (item >= 0 && item != m_kernel->currentIndex())
         m_kernel->setCurrentIndex(item);   // asks for the particles again, as choosing it does
 }

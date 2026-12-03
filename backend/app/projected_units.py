@@ -53,7 +53,8 @@ _KERNEL_NOTES = {"gauss": ("exp(-d^2/h^2), sigma = h/sqrt 2", "h = smoothing len
 def map_units(component, *, axes, weight: str | None, power: float, clipped: int,
               light_unit: float, colour_by: str, value_field: str | None,
               velocity: tuple[str, str, str] | None, log10: bool = False,
-              radius_scale: float = 1.0, smoothing: str = "", kernel: str = "gauss") -> dict:
+              radius_scale: float = 1.0, smoothing: str = "", kernel: str = "gauss",
+              kernel_source: str = "") -> dict:
     """What a projected map's two planes are and the factors that make them
     physical, for a table of points (``component`` a Gadget snapshot's
     particle type, or None for any other table).
@@ -71,12 +72,15 @@ def map_units(component, *, axes, weight: str | None, power: float, clipped: int
     ``comoving``, ``redshift`` (a comoving run's), ``hubble``,
     ``hubble_units``, ``scale_factor``. ``kernel`` (particle_raytrace.KERNELS),
     ``kernel_scale`` (``radius_scale``), ``hsml_definition`` and
-    ``smoothing`` (where the lengths came from) say how it was drawn."""
+    ``smoothing`` (where the lengths came from) and ``kernel_source`` (whether the
+    run stated the kernel, or the cubic spline is assumed; "" for a Gaussian)
+    say how it was drawn."""
     out = {"density_unit": RELATIVE, "density_factor": 1.0, "value_unit": RELATIVE,
            "value_factor": 1.0, "weighting": weight or "number",
            "power": float(power) if weight else 1.0, "clipped_rows": int(clipped),
            "kernel": kernel, "hsml_definition": "support",
-           "kernel_scale": float(radius_scale), "smoothing": smoothing}
+           "kernel_scale": float(radius_scale), "smoothing": smoothing,
+           "kernel_source": kernel_source}
     if component is None:
         return out
     physical, stored = component.physical(), component.units()
@@ -236,6 +240,8 @@ def projected_fits(maps: np.ndarray, units: dict, camera, width: int, height: in
         h["SMOOTH"] = (SMOOTHING_KINDS[smoothing_kind(units)], "what the smoothing is")
         h["KERNEL"] = (kernel.upper(), shape)
         h["KSCALE"] = (units.get("kernel_scale", 1.0), scaled)
+        if units.get("kernel_source"):
+            h["KERNSRC"] = (units["kernel_source"][:50], "kernel from")
         h["HSMLDEF"] = (units.get("hsml_definition", "support"),
                         "HSML read as the support radius H (Gadget)")
         if units.get("smoothing"):

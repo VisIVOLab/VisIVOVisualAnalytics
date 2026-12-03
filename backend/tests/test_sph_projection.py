@@ -308,9 +308,9 @@ def test_a_smoothing_length_column_is_drawn_with_the_cubic_spline(tmp_path, monk
     assert router._light_headers(c6)[router.X_PROJECTED_KERNEL] == "wendland_c6"
     # No smoothing length: the Gaussian, as before, unless a kernel is asked
     # for; its support then reaches the neighbours-th particle, twice the h.
-    estimated = router._prepare(entry, req())
+    estimated = router._prepare(entry, req(size_from="neighbours"))
     assert estimated["kernel"] == "gauss"
-    spline = router._prepare(entry, req(kernel="m4"))
+    spline = router._prepare(entry, req(kernel="m4", size_from="neighbours"))
     assert np.allclose(spline["radius"], 2.0 * estimated["radius"], rtol=1e-6)
     # A 3-D render keeps the Gaussian whatever is asked.
     light = req(radius_field="hsml", kernel="m4").model_copy(update={"mode": "light"})
@@ -328,7 +328,10 @@ def test_a_smoothing_length_column_is_drawn_with_the_cubic_spline(tmp_path, monk
         assert hdul[0].header["SMOOTH"].startswith("SPH reconstruction (kernel")
         assert hdul[0].header["HSMLDEF"] == "support"
         assert hdul[0].header["HSMLSRC"] == "column hsml"
+        # Nothing states the demo snapshot's kernel: the cubic spline is assumed, and said so.
+        assert hdul[0].header["KERNSRC"] == "assumed cubic spline (the run does not state it)"
     with fits.open(io.BytesIO(c6_body)) as hdul:
+        assert hdul[0].header["KERNSRC"] == "chosen"
         # The kernel is named in both headers, with its shape in the comment.
         assert hdul[0].header["KERNEL"] == "WENDLAND_C6" and hdul["MEAN"].header["KERNEL"] == "WENDLAND_C6"
         assert hdul[0].header.comments["KERNEL"].startswith("Wendland C6")

@@ -776,7 +776,7 @@ private:
         bool projectedMap{ false };
         double mapDepth{ 0.0 };
         /// The SPH kernel of those maps (#709): the panes compare one reconstruction.
-        QString mapKernel{ QString::fromLatin1(visivo::smooth::kDefaultSphKernel) };
+        QString mapKernel{ QString::fromLatin1(visivo::smooth::kAutoSphKernel) };
     };
     ComparisonRepresentation comparisonRepresentation() const;
     void applyComparisonRepresentation(const ComparisonRepresentation &representation);
@@ -1052,6 +1052,9 @@ private:
     /// The backend's request for the widths, empty when this table cannot
     /// have them (not open there, a velocity or other geometry mode).
     QJsonObject splatLengthsRequest() const;
+    /// The SPH kernel the splats of smoothing lengths have the width of: the ray-traced panel's
+    /// choice, ``auto`` (the run's, else the cubic spline) before the panel exists (#728).
+    QString splatKernel() const;
     /// The request as text: what an answer is kept under (empty: none).
     QString splatLengthsKeyNow() const;
     bool hasSmoothingLengthColumn() const;

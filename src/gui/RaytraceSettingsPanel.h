@@ -26,7 +26,11 @@ class RaytraceSettingsPanel : public QWidget
     Q_OBJECT
 
 public:
-    explicit RaytraceSettingsPanel(const QStringList &numericColumns, QWidget *parent = nullptr);
+    /// @p defaultSize: the column the backend declares as the table's smoothing lengths (a Gadget
+    /// gas's HSML), which the Size starts on; empty: the neighbours (#728).
+    explicit RaytraceSettingsPanel(const QStringList &numericColumns,
+                                   const QString &defaultSize = QString(),
+                                   QWidget *parent = nullptr);
 
     bool projected() const;
     double absorption() const;
@@ -58,8 +62,11 @@ public:
     void setDepth(double depth);
     /// A projected map is on and sized by a smoothing-length column: an SPH reconstruction.
     bool sphMap() const;
-    /// The SPH kernel the projected map is drawn with (a name of visivo::smooth::kSphKernels).
-    /// It is sent, and the control on, only when sphMap(); the panes of a comparison share it.
+    /// The particles are sized by a smoothing-length column, in either mode (#728).
+    bool smoothingLengthSize() const;
+    /// The SPH kernel of the smoothing lengths (a name of visivo::smooth::kSphKernels): the
+    /// projected map's, and the one a 3-D render's Gaussian has the width of. It is sent, and
+    /// the control on, only when smoothingLengthSize(); the panes of a comparison share it.
     QString kernel() const;
     void setKernel(const QString &kernel);
 

@@ -311,14 +311,51 @@ inline const char *splatWidthCaption(SplatWidth width)
     return width == SplatWidth::Uniform ? kVisualSmoothingUniform : kVisualSmoothingAdaptive;
 }
 
-/// A ray-traced view's caption: its 3-D render is always visual smoothing
-/// with a width per particle; a projected map is an SPH reconstruction when
-/// its particles are sized by a smoothing-length column (the backend then
-/// draws the kernel, ``kernel: auto``) and visual smoothing otherwise.
+/// The same estimate in a 3-D render, where each particle is drawn as the Gaussian of the
+/// kernel's width and the brightness is light, not a density in physical units.
+inline constexpr const char *kSphReconstructionLight = "SPH reconstruction (kernel width, 3-D light)";
+
+/// A ray-traced view's caption. What it says follows the sizes alone: particles sized by a
+/// smoothing-length column are an SPH reconstruction, in a projected map (kernel integrated,
+/// physical units) and in a 3-D render (the Gaussian of the kernel's width); any other size
+/// (neighbours, a column) is a visual smoothing. The view's mode and its colouring do not
+/// decide it (issue #728: it used to read "visual smoothing" in the 3-D render of the very
+/// sizes the map calls SPH).
 inline const char *raytraceCaption(bool projected, const std::string &sizeColumn)
 {
-    return projected && isSmoothingLengthColumn(sizeColumn) ? kSphReconstruction
-                                                            : kVisualSmoothingAdaptive;
+    if (!isSmoothingLengthColumn(sizeColumn))
+        return kVisualSmoothingAdaptive;
+    return projected ? kSphReconstruction : kSphReconstructionLight;
+}
+
+/// What the backend's X-Visivo-Sph-Kernel ("<kernel>;<source>": m4, wendland_c4, wendland_c6 or
+/// gauss; run, chosen or assumed) says of the kernel: "kernel: cubic spline M4 (assumed)",
+/// "kernel: Wendland C6 (from the run)", "kernel: Wendland C4" (the user's choice). Empty
+/// for no header (neighbour sizes, an older backend).
+inline std::string kernelStatement(const std::string &header)
+{
+    const auto semicolon = header.find(';');
+    if (header.empty() || semicolon == std::string::npos)
+        return {};
+    const std::string id = header.substr(0, semicolon);
+    const std::string source = header.substr(semicolon + 1);
+    const std::string name = id == "m4"            ? "cubic spline M4"
+                           : id == "wendland_c4"   ? "Wendland C4"
+                           : id == "wendland_c6"   ? "Wendland C6"
+                           : id == "gauss"         ? "Gaussian"
+                                                   : id;
+    return "kernel: " + name
+            + (source == "run" ? " (from the run)" : source == "assumed" ? " (assumed)" : "");
+}
+
+/// The caption with the kernel statement after it, for a view sized by smoothing lengths; the
+/// caption alone for any other.
+inline std::string captionWithKernel(const std::string &caption, const std::string &kernelHeader)
+{
+    const bool sph = caption == kSphReconstruction || caption == kSphReconstructionRelative
+            || caption == kSphReconstructionLight;
+    const std::string kernel = sph ? kernelStatement(kernelHeader) : std::string();
+    return kernel.empty() ? caption : caption + " \xC2\xB7 " + kernel;   // " · "
 }
 
 /// @p caption for a map whose units are @p physical or not (the backend's

@@ -76,6 +76,20 @@ inline QString sphKernelOrDefault(const QString &name)
     return QLatin1String(kDefaultSphKernel);
 }
 
+/// "auto" in a ray-traced request: the kernel the run states (its parameters or compile options),
+/// else the cubic spline, assumed (a snapshot's header carries no kernel).
+inline constexpr const char *kAutoSphKernel = "auto";
+
+/// ``name`` when it is one of kSphKernels, else "auto": what the ray-traced panel and the splat
+/// widths send, so the backend can use the kernel the snapshot states (a typo, the Gaussian: auto).
+inline QString sphKernelOrAuto(const QString &name)
+{
+    for (const SphKernel &k : kSphKernels)
+        if (name == QLatin1String(k.id))
+            return name;
+    return QLatin1String(kAutoSphKernel);
+}
+
 struct Request
 {
     Kind kind{ Kind::Slice };

@@ -335,6 +335,23 @@ void TestPaneLayout::objectMapsRequest_setsMapsCameraAndKeepsThePanesSettings()
                      .contains(u"slab"_s));
 }
 
+void TestPaneLayout::sizeDefaults_useTheSmoothingLengthsAndNameTheNeighbours()
+{
+    // A table whose component declares its smoothing lengths starts sized by them (#728), as the
+    // backend does; any other, even with a column of that name (a catalogue, the stars'), by the
+    // neighbours, named in the request so the backend does not pick the lengths instead.
+    const QStringList gas{ u"X"_s, u"Y"_s, u"mass"_s, u"hsml"_s, u"hsml_stars"_s };
+    QCOMPARE(defaultSizeColumn(gas, u"hsml"_s), 3);
+    QCOMPARE(defaultSizeColumn(gas, QString()), -1);              // nothing declared
+    QCOMPARE(defaultSizeColumn(gas, u"smoothing_length"_s), -1);  // declared but not a column
+    QCOMPARE(defaultSizeColumn({ u"X"_s, u"SmoothingLength"_s }, QString()), -1);
+    QCOMPARE(defaultSizeColumn({}, u"hsml"_s), -1);
+    QCOMPARE(sizeFields(u"hsml"_s).value(u"radius_field"_s).toString(), u"hsml"_s);
+    QVERIFY(!sizeFields(u"hsml"_s).contains(u"size_from"_s));
+    QCOMPARE(sizeFields(QString()).value(u"size_from"_s).toString(), u"neighbours"_s);
+    QVERIFY(!sizeFields(QString()).contains(u"radius_field"_s));
+}
+
 void TestPaneLayout::kernelFields_areSentOnlyForAnSphMapAndSurviveTheSettings()
 {
     // The kernel chosen is the request's, for a map sized by smoothing lengths.
@@ -349,10 +366,13 @@ void TestPaneLayout::kernelFields_areSentOnlyForAnSphMapAndSurviveTheSettings()
              u"wendland_c6"_s);
     // Any other size keeps the backend's own choice (the Gaussian): no kernel at all.
     QVERIFY(kernelFields(false, u"wendland_c6"_s).isEmpty());
-    // A name the backend does not take (a Gaussian, "auto", a typo) falls back to the default.
-    QCOMPARE(kernelFields(true, u"gauss"_s).value(u"kernel"_s).toString(), u"m4"_s);
-    QCOMPARE(kernelOfSettings(QJsonObject{}), u"m4"_s);
-    QCOMPARE(kernelOfSettings(QJsonObject{ { u"kernel"_s, u"auto"_s } }), u"m4"_s);
+    // "auto" (the run's kernel, else the cubic spline assumed) is the default, and what a name
+    // the backend does not take (a Gaussian, a typo) or settings saved before the choice become.
+    QCOMPARE(kernelFields(true, u"auto"_s).value(u"kernel"_s).toString(), u"auto"_s);
+    QCOMPARE(kernelFields(true, u"gauss"_s).value(u"kernel"_s).toString(), u"auto"_s);
+    QCOMPARE(kernelOfSettings(QJsonObject{}), u"auto"_s);
+    QCOMPARE(kernelOfSettings(QJsonObject{ { u"kernel"_s, u"auto"_s } }), u"auto"_s);
+    QCOMPARE(kernelOfSettings(QJsonObject{ { u"kernel"_s, u"wendland_c4"_s } }), u"wendland_c4"_s);
     // The Object-maps request is the pane's own: its kernel stays.
     const QJsonObject base = QJsonObject{ { u"dataset_id"_s, u"abc"_s } };
     QJsonObject withKernel = base;

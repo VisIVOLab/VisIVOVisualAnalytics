@@ -664,8 +664,9 @@ void RaytraceViewport::redraw(bool settle)
     m_gl->setImageAspect(aspect);
     if (m_source.tone) {
         ParticleGLView::Tone tone = m_source.tone();
-        tone.barNote = QString::fromStdString(ParticleSplatDefaults::unitsCaption(
-                tone.barNote.toStdString(), !m_relativeUnits));
+        tone.barNote = QString::fromStdString(ParticleSplatDefaults::captionWithKernel(
+                ParticleSplatDefaults::unitsCaption(tone.barNote.toStdString(), !m_relativeUnits),
+                m_sphKernel.toStdString()));
         m_gl->setTone(tone);
     }
     m_gl->setCamera(m_camera);
@@ -761,6 +762,7 @@ void RaytraceViewport::fetch(const QString &key, const QJsonObject &request)
                 qint64(count) * std::max(1, reply->rawHeader(VisivoHeaders::PARTICLE_STEP).toInt()));
         showLightReport(light);
         m_relativeUnits = reply->rawHeader(VisivoHeaders::PROJECTED_UNIT) == "relative";
+        m_sphKernel = QString::fromLatin1(reply->rawHeader(VisivoHeaders::SPH_KERNEL));
         m_gl->setParticles(rows, count,
                            map ? ParticleGLView::Mode::Projected
                                : scalarLight ? ParticleGLView::Mode::LightScalar

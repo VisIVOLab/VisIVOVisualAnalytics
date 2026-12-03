@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import io
 import logging
 import math
+import os
 import shutil
 import json
 import threading
@@ -34,7 +36,8 @@ from ..product_cache import dataset_identity
 from ..response_headers import (X_EXPOSURE, X_PARTICLE_CLIPPED, X_PARTICLE_COUNT,
                                 X_PARTICLE_DROPPED, X_PARTICLE_FIELDS, X_PARTICLE_ORIGIN,
                                 X_PARTICLE_SCALE, X_PARTICLE_STEP, X_PROJECTED_KERNEL,
-                                X_PROJECTED_UNIT, X_PROJECTED_VALUE_UNIT, X_RENDER_MS, X_TASK_ID)
+                                X_PROJECTED_UNIT, X_PROJECTED_VALUE_UNIT, X_RENDER_MS, X_SPH_KERNEL,
+                                X_TASK_ID)
 from ..schemas import TaskCreateResponse
 from ..sessions import Session, get_session
 from ..tasks import TASKS
@@ -94,6 +97,11 @@ class ParticleRenderRequest(BaseModel):
     # Each particle's size: a column (a smoothing length), or estimated from
     # its ``neighbours`` nearest particles; times ``radius_scale``.
     radius_field: str | None = None
+    # ``auto``: a request that names no radius column is sized by the
+    # snapshot component's own smoothing lengths when it has them (Gadget's
+    # HSML), else by the neighbours (issue #728); ``neighbours``: always by the
+    # neighbours, a visual smoothing the HSML would otherwise replace.
+    size_from: Literal["auto", "neighbours"] = "auto"
     radius_scale: float = Field(1.0, gt=0.0, le=1.0e3)
     neighbours: int = Field(32, ge=1, le=512)
     # The period of the three position axes, for the neighbours of a periodic
@@ -196,9 +204,29 @@ def _colours(columns, rows: np.ndarray, colour: RaytraceColour) -> np.ndarray:
 # the mode, the kernel, the light or the colours. A view switched from the light to
 # the projected map (or back) asks for the same sizes again, and is answered from
 # here instead of searching again (#642). Two entries, as _PREPARED keeps two views.
+#
+# A search that took long is kept on disk as well (issue #728), in the workspace
+# (never beside the data: a cluster's data root is read-only), so a second view
+# after the first was evicted, a restarted backend or another worker process does
+# not search again either. The file is named from the same key, whose files'
+# versions (path, size, times) change with the table: a rewritten snapshot misses.
 _NEIGHBOUR_SIZES: OrderedDict[str, np.ndarray] = OrderedDict()
 _NEIGHBOUR_SIZES_KEEP = 2
 _NEIGHBOUR_LOCK = threading.Lock()
+#: The searches under way, by key: ``[lock, waiters]``. A second request for
+#: the same rows waits for the first and reads its sizes, instead of running the
+#: same search beside it (two views of one table, a preview and a still).
+_NEIGHBOUR_FLIGHT: dict[str, list] = {}
+#: A search shorter than this is not worth a file: it is redone as fast as read.
+NEIGHBOUR_DISK_MIN_SECONDS = 2.0
+#: The disk cache's size, in GiB (``VISIVO_NEIGHBOUR_CACHE_GB``; 0 turns it off):
+#: 4 bytes a particle, so a gas of 200 million particles is 0.8 GB. Small by
+#: default: with no workspace set the files go to a home folder that may be
+#: quota-bound; a site with room for more raises it.
+NEIGHBOUR_DISK_GIB = 2.0
+#: A temporary file older than this is a writer that died: swept.
+NEIGHBOUR_TMP_STALE_SECONDS = 3600.0
+_NEIGHBOUR_FORMAT = "neighbour-sizes-1"
 
 
 def _neighbour_sizes_key(entry: dict, req: ParticleRenderRequest, axes, spec) -> str | None:
@@ -207,27 +235,157 @@ def _neighbour_sizes_key(entry: dict, req: ParticleRenderRequest, axes, spec) ->
     identity = dataset_identity(entry) if entry else ""
     if not identity:
         return None
-    fields = req.model_dump(include={"dataset_id", "sky", "filters", "neighbours", "period"})
+    # Not the dataset id: it is the session's name for the files the identity and the
+    # spec already name, and a backend that registers them again gives another.
+    fields = req.model_dump(include={"sky", "filters", "neighbours", "period"})
     # The table spec too: it carries the coordinate fields, format and byte order a
     # re-registered dataset may change under the same files.
-    return identity + json.dumps([fields, list(axes), spec], sort_keys=True, default=str)
+    return (_NEIGHBOUR_FORMAT + identity
+            + json.dumps([fields, list(axes), spec], sort_keys=True, default=str))
 
 
-def _neighbour_radius(entry: dict, req: ParticleRenderRequest, axes, spec, search) -> np.ndarray:
-    """``search()``'s sizes, from the last searches of the same rows when there are some."""
+def _neighbour_limit() -> float:
+    """The disk cache's size in bytes (0: off)."""
+    try:
+        return max(0.0, float(os.environ.get("VISIVO_NEIGHBOUR_CACHE_GB", NEIGHBOUR_DISK_GIB))) * 2 ** 30
+    except ValueError:
+        return NEIGHBOUR_DISK_GIB * 2 ** 30
+
+
+def _neighbour_file(key: str) -> Path | None:
+    if _neighbour_limit() <= 0:
+        return None
+    from .. import dependencies  # noqa: PLC0415 - the workspace, as the app's other caches find it
+    return (dependencies.get_exports_dir() / ".neighbour_sizes"
+            / (hashlib.sha256(key.encode()).hexdigest()[:32] + ".npy"))
+
+
+def _read_neighbour_sizes(key: str, count: int) -> np.ndarray | None:
+    """The sizes kept on disk for ``key``, when there are some for ``count``
+    particles; a file that cannot be read (cut short, another size) is a miss."""
+    path = _neighbour_file(key)
+    if path is None or not path.is_file():
+        return None
+    try:
+        sizes = np.load(path, allow_pickle=False)
+        if sizes.dtype == np.float32 and sizes.shape == (count,):
+            os.utime(path)   # used just now: the last to be evicted
+            return sizes
+    except (OSError, ValueError, EOFError):
+        pass
+    with contextlib.suppress(OSError):
+        path.unlink()
+    return None
+
+
+def _write_neighbour_sizes(key: str, sizes: np.ndarray) -> None:
+    """Keep ``sizes`` on disk under ``key`` (written aside and renamed, so a
+    reader never sees half a file), and evict the least recently used files
+    above the size limit. Best effort: a full or read-only workspace only costs
+    the next search."""
+    path = _neighbour_file(key)
+    limit = _neighbour_limit()
+    if path is None or sizes.nbytes > limit:
+        return
+    tmp = path.with_name(f".{path.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(tmp, "wb") as fh:
+            np.save(fh, np.ascontiguousarray(sizes, dtype=np.float32), allow_pickle=False)
+        os.replace(tmp, path)
+        _evict_neighbour_files(path, limit)
+    except OSError:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+
+
+def _evict_neighbour_files(keep: Path, limit: float) -> None:
+    """Bring the folder of ``keep`` under ``limit`` bytes, the least recently
+    used first (``keep`` stays). Temporary files count in the total (a writer
+    in progress occupies the space it will fill), and one older than
+    NEIGHBOUR_TMP_STALE_SECONDS is a writer that died: removed."""
+    now = time.time()
+    files = []
+    for f in keep.parent.iterdir():
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        if f.suffix == ".tmp":
+            if now - st.st_mtime > NEIGHBOUR_TMP_STALE_SECONDS:
+                with contextlib.suppress(OSError):
+                    f.unlink()
+                continue
+            files.append((float("inf"), st.st_size, f))   # in use: counted, never evicted here
+        elif f.suffix == ".npy":
+            files.append((st.st_mtime, st.st_size, f))
+    total = sum(size for _, size, _ in files)
+    for stamp, size, old in sorted(files, key=lambda t: t[0]):
+        if total <= limit or stamp == float("inf"):
+            break
+        if old == keep:
+            continue
+        with contextlib.suppress(OSError):
+            old.unlink()
+            total -= size
+
+
+def _neighbour_radius(entry: dict, req: ParticleRenderRequest, axes, spec, search,
+                      count: int | None = None) -> np.ndarray:
+    """``search()``'s sizes, from the last searches of the same rows when there
+    are some, else from the workspace's files; ``count``: the particles it sizes."""
     key = _neighbour_sizes_key(entry, req, axes, spec)
     if key is None:
         return search()
+
+    def remembered() -> np.ndarray | None:
+        with _NEIGHBOUR_LOCK:
+            if key in _NEIGHBOUR_SIZES:
+                _NEIGHBOUR_SIZES.move_to_end(key)
+                return _NEIGHBOUR_SIZES[key]
+        return None
+
+    sizes = remembered()
+    if sizes is not None:
+        return sizes
     with _NEIGHBOUR_LOCK:
-        if key in _NEIGHBOUR_SIZES:
-            _NEIGHBOUR_SIZES.move_to_end(key)
-            return _NEIGHBOUR_SIZES[key]
-    sizes = search()
-    with _NEIGHBOUR_LOCK:
-        _NEIGHBOUR_SIZES[key] = sizes
-        while len(_NEIGHBOUR_SIZES) > _NEIGHBOUR_SIZES_KEEP:
-            _NEIGHBOUR_SIZES.popitem(last=False)
-    return sizes
+        flight = _NEIGHBOUR_FLIGHT.setdefault(key, [threading.Lock(), 0])
+        flight[1] += 1
+    try:
+        with flight[0]:
+            # One search for the key at a time: whoever waited finds the sizes
+            # of the one that ran.
+            sizes = remembered()
+            if sizes is not None:
+                return sizes
+            sizes = _read_neighbour_sizes(key, count) if count is not None else None
+            if sizes is None:
+                started = time.monotonic()
+                sizes = search()
+                if time.monotonic() - started >= NEIGHBOUR_DISK_MIN_SECONDS:
+                    _write_neighbour_sizes(key, sizes)
+            with _NEIGHBOUR_LOCK:
+                _NEIGHBOUR_SIZES[key] = sizes
+                while len(_NEIGHBOUR_SIZES) > _NEIGHBOUR_SIZES_KEEP:
+                    _NEIGHBOUR_SIZES.popitem(last=False)
+            return sizes
+    finally:
+        with _NEIGHBOUR_LOCK:
+            flight[1] -= 1
+            if not flight[1]:
+                _NEIGHBOUR_FLIGHT.pop(key, None)
+
+
+def _identity_entry(spec: str) -> dict:
+    """The entry :func:`dataset_identity` reads, for a caller that holds only
+    the table ``spec`` (the point session, the splat widths): the file or files
+    the table reads, so its neighbour sizes are cached by their version too."""
+    if str(spec).startswith("{"):
+        try:
+            return {"paths": list(json.loads(spec).get("paths") or [])}
+        except (ValueError, AttributeError):
+            return {}
+    return {"path": str(spec)}
 
 
 def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] = (),
@@ -249,6 +407,9 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     if spec is None:
         raise ValueError("Ray-traced rendering needs a table of points.")
     table = open_point_table(spec)
+    component = _snapshot_component(spec)
+    req = with_default_size(req, table.columns, component)
+    req, kernel_source = with_run_kernel(req, component)
     if req.sky and table.sky is not None:
         table.set_sky_positions(*sky_arguments(req.sky))
     axes = (req.x or table.axes[0], req.y or table.axes[1], req.z or table.axes[2])
@@ -282,7 +443,6 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     boxsize = [p / scale if p else 0.0 for p in periods]
     if req.intensity_field and req.intensity_field not in table.columns:
         raise ValueError(f"Unknown intensity field: {req.intensity_field!r}")
-    component = _snapshot_component(spec)
     # A snapshot's projected map weighs its particles by their mass unless
     # told otherwise: a surface density, in Msun/kpc^2 (issue #393).
     weight = req.intensity_field or (
@@ -317,11 +477,12 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
         # population's, whatever their intensity (a zero SFR, a blank).
         with work_scope.stage("Sizing the particles", 0.3, 0.9):
             radius = _neighbour_radius(
-                entry, req, axes, spec,
+                entry or _identity_entry(spec), req, axes, spec,
                 lambda: smoothing_lengths(pos, req.neighbours, boxsize=boxsize,
                                           region=_region(table.columns, axes, population,
                                                          origin, scale, periods)
-                                          if spatial else None))
+                                          if spatial else None),
+                count=len(pos))
     sigma = None
     if req.mode == "projected" and req.colour_by == "velocity_dispersion":
         from ..particle_raytrace import velocity_dispersion  # noqa: PLC0415
@@ -358,6 +519,14 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     else:
         support = 2.0 if kernel != "gauss" and not radius_field else 1.0
     radius = (radius * (req.radius_scale * support)).astype(np.float32)
+    # A 3-D render draws a Gaussian, not the SPH kernel: of the width whose
+    # projected second moment is the kernel's (0.387 H for M4, 0.289 H for
+    # Wendland C6), not of width H, the kernel's support (issue #728). The same
+    # widths size the interactive splats (/v1/particle_render/lengths), which
+    # draw "the ray-traced widths".
+    width = _light_width(req, radius_field)
+    if width != 1.0:
+        radius = (radius * np.float32(width)).astype(np.float32)
     if sizes_only:
         # Back in the table's units, in float64 so a scale beyond float32's
         # range does not overflow; float32 again for the wire.
@@ -367,7 +536,8 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
     # it to the table's coordinates, table = origin + scale * local, and
     # _local_camera moves the camera into it.
     particles = {"positions": pos, "radius": radius, "intensity": light,
-                 "frame": (origin, scale), "stats": stats}
+                 "frame": (origin, scale), "stats": stats,
+                 "sph_kernel": sph_kernel_header(req, kernel_source)}
     if req.mode == "projected":
         from ..projected_units import map_units  # noqa: PLC0415
         particles["kernel"] = kernel
@@ -375,7 +545,7 @@ def _prepare(entry: dict, req: ParticleRenderRequest, columns: tuple[str, ...] =
             component, kernel=kernel, axes=axes, weight=weight, power=req.intensity_power,
             clipped=stats["clipped_rows"], light_unit=light_unit,
             log10=bool(req.intensity_field and req.intensity_log10),
-            radius_scale=req.radius_scale,
+            radius_scale=req.radius_scale, kernel_source=kernel_source,
             smoothing=(f"cell size ({declared})" if declared
                        else f"column {radius_field}" if radius_field
                        else f"{req.neighbours} neighbours" if support == 1.0
@@ -421,6 +591,72 @@ def sph_length_column(names) -> str | None:
     return None
 
 
+def with_default_size(req: ParticleRenderRequest, columns, component) -> ParticleRenderRequest:
+    """``req`` sized by the snapshot component's smoothing-length column when it
+    names no radius column and has not asked for the neighbours (issue #728).
+
+    The neighbour search is what costs minutes on a large snapshot, and a
+    component that declares its smoothing lengths (``smoothing_column``: a
+    Gadget gas's HSML, the support radius) already has the physical ones. A
+    table that declares none (a catalogue, a VBT, the other formats' columns
+    named like one: their convention is not verified, so they are chosen with
+    ``radius_field``), or a component with a declared cell size (the AMR cells,
+    _prepare), is left as it is. The request that results is the one the
+    particles are prepared and cached by, so ``auto`` and the column named give
+    one entry."""
+    if req.radius_field or req.size_from == "neighbours" or component is None:
+        return req
+    if getattr(component, "size_column", None):
+        return req
+    column = getattr(component, "smoothing_column", None)
+    return req.model_copy(update={"radius_field": column}) if column in columns else req
+
+
+def with_run_kernel(req: ParticleRenderRequest, component) -> tuple[ParticleRenderRequest, str]:
+    """``(req, source)``: ``req`` with the kernel the run states, when it asks
+    for ``auto``, is sized by smoothing lengths and its snapshot names the kernel
+    (``component.sph_kernel``: the run's compile options or parameters); and
+    where the kernel comes from, for the legend: what the run stated, what the
+    request named, or that the cubic spline is assumed (a snapshot's header
+    carries no kernel; set it to the run's when it is another)."""
+    if not _is_sph_length(req.radius_field):
+        return req, ""
+    if req.kernel != "auto":
+        return req, "chosen"
+    stated = getattr(component, "sph_kernel", None)
+    if stated:
+        return req.model_copy(update={"kernel": stated[0]}), f"stated by the run ({stated[1]})"
+    return req, "assumed cubic spline (the run does not state it)"
+
+
+def sph_kernel_header(req: ParticleRenderRequest, source: str) -> str:
+    """``"<kernel>;<source>"`` for the legend, from what ``with_run_kernel`` made of
+    ``req``: the kernel drawn, and whether the run stated it (``run``), the request
+    named it (``chosen``) or the cubic spline is assumed (``assumed``); "" when the
+    particles are not sized by smoothing lengths."""
+    if not source:
+        return ""
+    where = "run" if source.startswith("stated") else "chosen" if source == "chosen" else "assumed"
+    return f"{'m4' if req.kernel == 'auto' else req.kernel};{where}"
+
+
+def _is_sph_length(field: str | None) -> bool:
+    return bool(field) and field.lower() in _SPH_LENGTHS
+
+
+def _light_width(req: ParticleRenderRequest, radius_field: str | None) -> float:
+    """The width, per unit of the support H, of the Gaussian a 3-D render draws
+    for a particle sized by a smoothing-length column: ``gaussian_width`` of the
+    kernel the request names (the cubic spline when it names none; a Gaussian
+    asked for, 1). 1 for any
+    other size: an estimated length or a cell side is already a Gaussian's."""
+    if req.mode != "light" or not _is_sph_length(radius_field):
+        return 1.0
+    from ..particle_raytrace import gaussian_width  # noqa: PLC0415
+    # ``gauss``: a column read as the Gaussian's own h, as asked (width 1).
+    return gaussian_width("m4" if req.kernel == "auto" else req.kernel)
+
+
 def _projected_kernel(req: ParticleRenderRequest) -> str:
     """The kernel ``req`` draws its particles with (particle_raytrace.KERNELS):
     the Gaussian in a 3-D render, else the one asked for, ``auto`` resolved
@@ -429,8 +665,7 @@ def _projected_kernel(req: ParticleRenderRequest) -> str:
         return "gauss"
     if req.kernel != "auto":
         return req.kernel
-    sph = bool(req.radius_field) and req.radius_field.lower() in _SPH_LENGTHS
-    return "m4" if sph else "gauss"
+    return "m4" if _is_sph_length(req.radius_field) else "gauss"
 
 
 def _snapshot_component(spec: str):
@@ -681,22 +916,39 @@ def _particle_key_fields(req: ParticleRenderRequest) -> dict:
     if fields.get("colour_values") and req.mode == "light" and req.colour.field:
         fields["colour"] = {"field": req.colour.field}
     fields["kernel"] = _projected_kernel(req)
+    # The widths of a 3-D render sized by smoothing lengths follow the kernel
+    # they match (_light_width): its choice prepares them again.
+    fields["width"] = _light_width(req, req.radius_field)
     return fields
 
 
 def _prepared(entry: dict, req: ParticleRenderRequest, token: str) -> dict:
+    from .render import point_table_spec  # noqa: PLC0415
+    # Resolved before the key, so a request that names HSML and one that leaves
+    # the size to the snapshot share their particles (issue #728).
+    spec = point_table_spec(entry)
+    component = _snapshot_component(spec) if spec is not None else None
+    if component is not None:
+        req = with_default_size(req, component.names, component)
+    req, kernel_source = with_run_kernel(req, component)
     fields = _particle_key_fields(req)
     # The files' version too: a table rewritten under the same dataset id is
     # prepared again rather than drawn from the particles of the old one.
     key = token + dataset_identity(entry) + json.dumps(fields, sort_keys=True, default=str)
     if key in _PREPARED:
         _PREPARED.move_to_end(key)
-        return _PREPARED[key]
-    particles = _prepare(entry, req)
-    _PREPARED[key] = particles
-    while len(_PREPARED) > _PREPARED_KEEP:
-        _PREPARED.popitem(last=False)
-    return particles
+        particles = _PREPARED[key]
+    else:
+        particles = _prepare(entry, req)
+        _PREPARED[key] = particles
+        while len(_PREPARED) > _PREPARED_KEEP:
+            _PREPARED.popitem(last=False)
+    # Where the kernel comes from is this request's own (the key holds the kernel as it
+    # resolves, so a request that names the run's kernel shares the particles of one that
+    # leaves it to "auto"): said again here, not taken from the cached particles.
+    header = sph_kernel_header(req, kernel_source)
+    return particles if particles.get("sph_kernel", "") == header else {
+        **particles, "sph_kernel": header}
 
 
 class ParticlePreviewRequest(ParticleRenderRequest):
@@ -709,7 +961,7 @@ class ParticlePreviewRequest(ParticleRenderRequest):
 
 
 #: What describes the prepared particles, not one value a particle.
-_PER_TABLE = ("frame", "stats", "map_units", "kernel")
+_PER_TABLE = ("frame", "stats", "map_units", "kernel", "sph_kernel")
 
 
 def _sampled(particles: dict, limit: int | None) -> dict:
@@ -770,6 +1022,8 @@ def _light_headers(particles: dict) -> dict[str, str]:
         out[X_PROJECTED_UNIT] = units["density_unit"]
         out[X_PROJECTED_VALUE_UNIT] = units["value_unit"]
         out[X_PROJECTED_KERNEL] = units["kernel"]
+    if particles.get("sph_kernel"):
+        out[X_SPH_KERNEL] = particles["sph_kernel"]
     return out
 
 
@@ -908,7 +1162,7 @@ def splat_lengths(spec: str, req: ParticleLengthsRequest) -> tuple[np.ndarray, i
             raise ValueError("This table has no smoothing-length column.")
         req = req.model_copy(update={"radius_field": column})
     else:
-        req = req.model_copy(update={"radius_field": None})
+        req = req.model_copy(update={"radius_field": None, "size_from": "neighbours"})
     req = req.model_copy(update={"radius_scale": 1.0, "intensity_field": None, "mode": "light"})
     done = _prepare({}, req, sizes_only=True, spec=spec)
     out = np.full(done["num_rows"], np.nan, dtype=np.float32)
@@ -929,8 +1183,9 @@ async def particle_render_lengths(request: ParticleLengthsRequest, token: str = 
     spec = point_table_spec(entry)
     if spec is None:
         raise HTTPException(422, "Splat widths need a table of points.")
+    # The kernel too: the widths of smoothing lengths are the Gaussian matched to it.
     fields = request.model_dump(include={"x", "y", "z", "sky", "filters", "radius_field",
-                                         "neighbours", "period", "size_mode"})
+                                         "neighbours", "period", "size_mode", "kernel"})
     key = token + dataset_identity(entry) + json.dumps(fields, sort_keys=True, default=str)
 
     def work() -> tuple[bytes, int]:

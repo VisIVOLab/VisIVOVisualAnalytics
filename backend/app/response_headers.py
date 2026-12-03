@@ -88,6 +88,11 @@ X_PROJECTED_VALUE_UNIT = "X-Visivo-Projected-Value-Unit"
 # "wendland_c4" or "wendland_c6" (issues #477, #709). The GPU view's rows' ``r``
 # is always a Gaussian's width, of the SPH kernel's second moment for an SPH one.
 X_PROJECTED_KERNEL = "X-Visivo-Projected-Kernel"
+# The SPH kernel a view sized by smoothing lengths is drawn with and where it comes
+# from, "<kernel>;<source>": "m4;assumed" (the run states none), "wendland_c6;run",
+# "wendland_c4;chosen" (named in the request). Sent for the 3-D light too, which has no
+# map units; absent when the particles are not sized by smoothing lengths (issue #728).
+X_SPH_KERNEL = "X-Visivo-Sph-Kernel"
 
 # ── Ray-traced volume grid (issue #106) ─────────────────────────────────────
 X_VOLUME_SHAPE = "X-Visivo-Volume-Shape"

@@ -108,8 +108,9 @@ inline constexpr const char *SPECTRAL_AXIS_UNIT = "X-Visivo-Spectral-Axis-Unit";
 inline constexpr const char *SPECTRAL_MODE = "X-Visivo-Spectral-Mode";
 inline constexpr const char *SPEED_MAX = "X-Visivo-Speed-Max";
 inline constexpr const char *SPEED_MIN = "X-Visivo-Speed-Min";
+inline constexpr const char *SPH_KERNEL = "X-Visivo-Sph-Kernel";
 inline constexpr const char *STEP = "X-Visivo-Step";
-inline constexpr const char *TASK_ID = "X-Visivo-Task-Id";   // request: see work_scope.py
+inline constexpr const char *TASK_ID = "X-Visivo-Task-Id";
 inline constexpr const char *THRESHOLD = "X-Visivo-Threshold";
 inline constexpr const char *TOKEN = "X-Visivo-Token";
 inline constexpr const char *TOTAL_ROWS = "X-Visivo-Total-Rows";
@@ -124,7 +125,7 @@ inline constexpr const char *WARNINGS = "X-Visivo-Warnings";
 inline constexpr const char *WIDTH = "X-Visivo-Width";
 
 // Every declared header name, for the contract test to diff against the manifest.
-inline constexpr std::array<const char *, 110> kAll = {
+inline constexpr std::array<const char *, 111> kAll = {
     EW_UNIT,
     FWHM_UNIT,
     MAP_UNIT,
@@ -221,6 +222,7 @@ inline constexpr std::array<const char *, 110> kAll = {
     SPECTRAL_MODE,
     SPEED_MAX,
     SPEED_MIN,
+    SPH_KERNEL,
     STEP,
     TASK_ID,
     THRESHOLD,
