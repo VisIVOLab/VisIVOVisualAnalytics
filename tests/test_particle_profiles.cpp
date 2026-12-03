@@ -2444,9 +2444,6 @@ void TestParticleProfiles::theLogsFolderIsRememberedPerRun()
     QVERIFY(a != bhh::logsSettingsKey(u"/sim/other/snapdir_147/snap_147.0"_s));
     QVERIFY(a.startsWith(u"blackHoleLogs/"_s));
     QVERIFY(!a.contains(u"/sim"_s));   // the key is no path: QSettings would nest it
-    // The folder of a log file: all the task files of its run are read.
-    QCOMPARE(bhh::folderOf(u"/sim/run/blackhole_details/blackhole_details_17"_s),
-             u"/sim/run/blackhole_details"_s);
     // Opened from one file of the folder (#729): the window says the whole folder is read; on
     // the folder itself it says nothing.
     const QString note = bhh::scopeNote(u"/sim/run/blackhole_details/blackhole_details_0.txt"_s,
@@ -2457,6 +2454,12 @@ void TestParticleProfiles::theLogsFolderIsRememberedPerRun()
     QVERIFY(bhh::scopeNote(u"/sim/run/blackhole_details"_s, u"/sim/run/blackhole_details"_s, 256)
                     .isEmpty());
     QVERIFY(bhh::scopeNote(QString(), u"/sim/run/blackhole_details"_s, 0).isEmpty());
+    // A lone task file beside a table: the backend answers the file itself as its source, so the
+    // window claims no folder (and not even where the path came back resolved).
+    QVERIFY(bhh::scopeNote(u"/d/blackhole_details_0.txt"_s, u"/d/blackhole_details_0.txt"_s, 1)
+                    .isEmpty());
+    QVERIFY(bhh::scopeNote(u"/d/blackhole_details_0.txt"_s,
+                           u"/private/d/blackhole_details_0.txt"_s, 1).isEmpty());
     QVERIFY(bhh::scopeNote(u"/a/b/bh_1"_s, u"/a/b"_s, 0).contains(u"all the task files"_s));
 }
 

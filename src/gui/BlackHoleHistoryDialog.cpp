@@ -318,12 +318,11 @@ void BlackHoleHistoryDialog::chooseLogs()
                                  u"of the task files in it."_s.arg(QFileInfo(picked).fileName()));
         return;
     }
-    const bool pickedFolder = !kind.isEmpty();
-    // The task files together are one run's logs: the folder picked, or that of the file.
-    const QString folder = pickedFolder ? picked : bh::folderOf(picked);
-    m_logs->setText(folder);
-    m_source.logs = folder;
-    m_source.openedFrom = picked == folder ? QString() : picked;
+    // Send what was picked as it is: whether a file stands for its folder is the backend's rule
+    // (canonical_source, the one File > Open takes), and the answer's `source` says what it read.
+    m_logs->setText(picked);
+    m_source.logs = picked;
+    m_source.openedFrom = kind.isEmpty() ? picked : QString();
     this->readLogs();
 }
 

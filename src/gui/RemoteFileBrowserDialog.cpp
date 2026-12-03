@@ -466,7 +466,9 @@ void RemoteFileBrowserDialog::populateEntries()
         // folder (#729) opens as it is.
         if (visivo::isImageDirectoryKind(entry.dataset))
             BackendClient::rememberDatasetDirectory(entry.path);
-        item->setIcon(0, !entry.dataset.isEmpty() ? fitsIcon
+        // A CASA/MIRIAD image directory shows as the one file it opens as; a run's log folder
+        // stays a folder (it is one: the task files are its content).
+        item->setIcon(0, visivo::isImageDirectoryKind(entry.dataset) ? fitsIcon
                          : entry.type == u"directory"_s ? folderIcon
                                                          : (entry.isFits ? fitsIcon : fileIcon));
     }

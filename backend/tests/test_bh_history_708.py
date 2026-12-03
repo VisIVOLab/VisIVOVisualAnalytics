@@ -986,6 +986,22 @@ def test_an_index_made_from_one_task_file_on_the_command_line_is_the_routes_fold
     assert listed.valid and listed.black_holes == 5 and not listed.needs_index
 
 
+def test_a_lone_task_file_beside_a_table_is_read_as_itself_by_every_route(tmp_path):
+    """What the window's Choose button sends is the picked file: beside `bh_table.csv` a lone
+    task file stays its own source and the one file is all that is counted (the window used
+    to send the folder and read the table as a second task file)."""
+    from app.routers import bh_history
+    from app.schemas import BhListRequest
+    lone = tmp_path / "blackhole_details_0.txt"
+    lone.write_text(growth(1, 0, 5e5, 1e-3, 1e-5, 1e-3))
+    (tmp_path / "bh_table.csv").write_text("id,mass\n1,5e5\n")
+    assert bd.canonical_source(lone) == lone
+    out = bh_history._run_index(BhListRequest(source=str(lone), workers=1), None, None)
+    assert out.valid and out.source == str(lone.resolve()) and out.totals["files"] == 1
+    listed = bh_history._run_list(BhListRequest(source=str(lone)))
+    assert listed.valid and listed.source == str(lone.resolve()) and listed.totals["files"] == 1
+
+
 # ── Review round of #731: one rule for "listed" and "opens", a file is a task file ──
 
 def test_a_folder_whose_first_task_file_is_empty_is_still_black_hole_logs(tmp_path):

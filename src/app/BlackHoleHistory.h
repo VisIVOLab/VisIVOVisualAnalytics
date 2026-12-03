@@ -429,22 +429,20 @@ inline QString logsSettingsKey(const QString &snapshotPath)
                    QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
 }
 
-/// The folder a log file is in: the whole run's logs are its task files together.
-inline QString folderOf(const QString &path)
-{
-    const int slash = path.lastIndexOf(QLatin1Char('/'));
-    return slash > 0 ? path.left(slash) : path;
-}
-
 /// Which logs the window reads, said when it was opened from one file of the folder
 /// (issue #729): the index belongs to the folder, so every task file in it is read, not
-/// only that one. @p files is the count the backend reported (0: not known yet). Empty
-/// when the window was opened on the folder itself.
+/// only that one. @p folder is the `source` the backend answered (its rule decides whether
+/// a file stands for its folder: a lone file stays itself). @p files is the count the backend
+/// reported (0: not known yet). Empty when the window was opened on the folder itself or on a
+/// file that is its own source; the backend may answer a resolved path, so "itself" is
+/// judged by the last name too.
 inline QString scopeNote(const QString &openedFrom, const QString &folder, qint64 files)
 {
     if (openedFrom.isEmpty() || openedFrom == folder)
         return QString();
     const QString name = openedFrom.mid(openedFrom.lastIndexOf(QLatin1Char('/')) + 1);
+    if (folder.endsWith(QLatin1Char('/') + name))
+        return QString();
     const QString which = files > 0 ? QStringLiteral("all %1 task files").arg(files)
                                     : QStringLiteral("all the task files");
     return QStringLiteral("Opened from %1: the index is that of its folder, so %2 in %3 are read "

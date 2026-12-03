@@ -494,10 +494,13 @@ There are two ways in.
 
 - **From a log file or folder.** *File ▸ Open* on the `blackhole_details`
   folder (it is listed as one item, like a CASA image) or on a file of it opens
-  the *Black-hole history* window. The task files of the folder are read
-  together, whichever you pick: opened from a file, the window says so ("Opened
-  from `blackhole_details_0.txt`: the index is that of its folder, so all 256
-  task files … are read together").
+  the *Black-hole history* window. A task file of a run with several of them
+  stands for its folder, so the task files are read together, whichever you
+  pick: opened from a file, the window says so ("Opened from
+  `blackhole_details_0.txt`: the index is that of its folder, so all 256 task
+  files … are read together"). A lone file, or one that is not a task file
+  (a table beside it, say), is read as itself. The *Choose…* button in the
+  window follows the same rule as *File ▸ Open*.
 - **From the black holes of a snapshot.** Open the snapshot's type 5 table,
   select a black hole in the 3-D view (or in the table) and choose *Tools ▸
   Black holes ▸ Black-Hole History…*. The window looks for the
