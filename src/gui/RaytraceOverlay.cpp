@@ -180,9 +180,15 @@ void paintRaytraceOverlay(QPainter &painter, const QRectF &target, const QJsonOb
 
 std::optional<VolumeColorbar::Look> raytraceBarLook(const RaytraceOverlay &o)
 {
-    if (!o.hasBar || o.lut.empty() || !(o.hi > o.lo))
-        return std::nullopt;
     VolumeColorbar::Look look;
+    if (!o.hasBar || o.lut.empty() || !(o.hi > o.lo)) {
+        // No bar (a single colour, a map still being graded): the note alone, so the view
+        // still says how its particles are drawn (#732), in the same strip as a bar.
+        if (o.note.isEmpty())
+            return std::nullopt;
+        look.note = o.note;
+        return look;
+    }
     look.colours.reserve(int(o.lut.size()));
     for (const QVector3D &c : o.lut)
         look.colours << QColor::fromRgbF(std::clamp(c.x(), 0.0f, 1.0f),
@@ -220,14 +226,22 @@ QImage withBarStrip(const QImage &image, const RaytraceOverlay &overlay, const Q
 {
     if (!overlay.colourbar || !overlay.barOutside)
         return image;
-    const std::optional<VolumeColorbar::Look> look = raytraceBarLook(overlay);
+    std::optional<VolumeColorbar::Look> look = raytraceBarLook(overlay);
     if (!look)
         return image;
     const double s = std::max(0.1, overlay.scale);
     QFont font = overlay.font;
     const QFontMetrics fm(font);
+    // A caption alone wrapped or left out as it was in the view (VolumeColorbar::captionFit):
+    // the picture's own width cannot say, as the strip took its share of the view.
+    const auto fit = VolumeColorbar::captionFit(fm, *look, overlay.stripViewWidth);
+    if (fit == colourbar::BarFit::Hidden)
+        return image;
+    look->slim = fit == colourbar::BarFit::Slim;
     // The strip as the view's column: the bar's width, in the picture's scale.
-    const int logicalStrip = colourbar::columnWidth({ VolumeColorbar::widthFor(fm, *look) });
+    const int width = VolumeColorbar::widthFor(fm, *look);
+    const int logicalStrip = look->slim ? colourbar::slimColumnWidth({ width })
+                                        : colourbar::columnWidth({ width });
     // Even, so a movie of these frames keeps the even width its encoder needs.
     const int strip = (int(std::lround(logicalStrip * s)) + 1) & ~1;
     QImage out(image.width() + strip, image.height(), QImage::Format_RGB32);

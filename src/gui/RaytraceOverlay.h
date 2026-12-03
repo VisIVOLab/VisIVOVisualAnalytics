@@ -33,6 +33,10 @@ struct RaytraceOverlay
     /// (ColourBarColumn), fed from raytraceBarLook(), and a saved still gets the
     /// strip added (withBarStrip). Never over the data (#682).
     bool barOutside = false;
+    /// The width of the view the strip stood beside on screen (logical pixels): a caption
+    /// alone is fitted to it in a saved still as in the view (VolumeColorbar::captionFit,
+    /// #733). 0 when unknown: the caption is whole.
+    double stripViewWidth = 0.0;
     bool hasBounds = false;
     std::array<double, 6> bounds{};   ///< xmin xmax ymin ymax zmin zmax
     /// The renderer projects without perspective (a projected map).
@@ -66,8 +70,9 @@ struct RaytraceOverlay
 void paintRaytraceOverlay(QPainter &painter, const QRectF &target, const QJsonObject &camera,
                           const RaytraceOverlay &overlay);
 
-/// The colour bar of `overlay` as the one bar's look (VolumeColorbar); none when
-/// the overlay shows no bar. The same for the view's strip, a still and a frame.
+/// The colour bar of `overlay` as the one bar's look (VolumeColorbar); when the overlay
+/// has no bar but a note, a caption-only look (the note, no colours); none when it has
+/// neither. The same for the view's strip, a still and a frame.
 std::optional<VolumeColorbar::Look> raytraceBarLook(const RaytraceOverlay &overlay);
 
 /// `image` with the strip of the bar added on its right, for an overlay whose bar

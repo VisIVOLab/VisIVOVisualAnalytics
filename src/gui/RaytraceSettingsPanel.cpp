@@ -444,6 +444,12 @@ ParticleGLView::Tone RaytraceSettingsPanel::gpuTone(const QJsonObject &viewColou
     t.decades = m_decades->value();
     t.barNote = QString::fromUtf8(ParticleSplatDefaults::raytraceCaption(
             projected(), m_size->currentData().toString().toStdString()));
+    // The kernel the user chose is known before the backend answers; the automatic one is not.
+    if (smoothingLengthSize()) {
+        const QString chosen = visivo::smooth::sphKernelOrAuto(kernel());
+        if (chosen != QLatin1String(visivo::smooth::kAutoSphKernel))
+            t.kernel = chosen;
+    }
     if (projected()) {
         const QString by = m_colourBy->currentData().toString();
         if (m_slab->value() > 0.0)

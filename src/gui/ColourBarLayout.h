@@ -10,6 +10,7 @@
 
 #include <QPair>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <algorithm>
@@ -49,6 +50,17 @@ inline int barWidth(int labelsPx, int titlePx, int notePx, int captionPx, int ca
     return std::max({ kPad + kSwatchWidth + kTickLength + 4 + labelsPx + kPad,
                       kPad + titlePx + kPad, kPad + notePx + kPad, kPad + captionPx + kPad,
                       kPad + captionReserve + kPad });
+}
+
+/// The rows of the caption a view shows when it has no colour bar (the sentence on how its
+/// particles are drawn and the kernel statement after it, joined by " · "): one row each, so
+/// the strip beside the view stays narrow.
+inline QStringList captionRows(const QString &note)
+{
+    QStringList rows = note.split(QStringLiteral(" \u00B7 "), Qt::SkipEmptyParts);
+    for (QString &row : rows)
+        row = row.trimmed();
+    return rows;
 }
 
 /// The width of a slim bar: the strip and its tick labels only.
@@ -131,6 +143,50 @@ struct PaneGutter
     double left = 0.0;    ///< the Y axis column
     double right = 0.0;   ///< what the bars take
 };
+
+// A caption-only strip (#732) beside a 3-D view: its share of the view, and the widest row
+// it keeps when that share is short.
+inline constexpr double kCaptionShare = 0.25;   ///< the most of a view a caption strip takes
+inline constexpr int kSlimCaptionPx = 120;      ///< the widest row of a slim caption
+
+/// `rows` broken at spaces so that no row is wider than `maxPx` as `advance` measures it; a
+/// single word wider than that stays whole on its own row.
+inline QStringList wrapRows(const QStringList &rows, int maxPx,
+                            const std::function<int(const QString &)> &advance)
+{
+    QStringList out;
+    for (const QString &row : rows) {
+        QString line;
+        for (const QString &word : row.split(u' ', Qt::SkipEmptyParts)) {
+            const QString longer = line.isEmpty() ? word : line + u' ' + word;
+            if (!line.isEmpty() && advance(longer) > maxPx) {
+                out << line;
+                line = word;
+            } else {
+                line = longer;
+            }
+        }
+        if (!line.isEmpty())
+            out << line;
+    }
+    return out;
+}
+
+/// How a caption-only strip stands beside a view `viewWidth` wide, as a bar does in a narrow
+/// pane: whole when its strip (`fullStrip`, gaps and margin included) takes no more than
+/// kCaptionShare of the view, wrapped to kSlimCaptionPx (`slimStrip`) when that does, else not
+/// at all. A view not laid out yet (no width) shows it whole until it has one.
+inline BarFit captionFit(double viewWidth, double fullStrip, double slimStrip)
+{
+    if (viewWidth <= 0.0)
+        return BarFit::Full;
+    const double room = kCaptionShare * viewWidth;
+    if (fullStrip <= room)
+        return BarFit::Full;
+    if (slimStrip <= room)
+        return BarFit::Slim;
+    return BarFit::Hidden;
+}
 
 /// The text shown when the bars give way entirely.
 inline QString hiddenBarHint()

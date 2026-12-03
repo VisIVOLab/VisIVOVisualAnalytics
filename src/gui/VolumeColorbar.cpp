@@ -183,6 +183,12 @@ void VolumeColorbar::setRightOffset(int pixels)
 
 int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
 {
+    if (look.captionOnly()) {
+        int widest = 0;
+        for (const QString &row : captionLines(fm, look))
+            widest = std::max(widest, fm.horizontalAdvance(row));
+        return ::kPad + widest + ::kPad;
+    }
     int labels = 0;
     if (look.slim) {
         for (const int i : visivo::colourbar::slimTickIndices(look.ticks.size()))
@@ -197,6 +203,29 @@ int VolumeColorbar::widthFor(const QFontMetrics &fm, const Look &look)
             // Room for any caption only where a threshold is marked, so that bar
             // keeps its width as the value moves; the others are as wide as their text.
             look.threshold ? fm.horizontalAdvance(visivo::colourbar::widestThresholdCaption()) : 0);
+}
+
+QStringList VolumeColorbar::captionLines(const QFontMetrics &fm, const Look &look)
+{
+    const QStringList rows = visivo::colourbar::captionRows(look.note);
+    if (!look.slim)
+        return rows;
+    return visivo::colourbar::wrapRows(rows, visivo::colourbar::kSlimCaptionPx,
+                                       [&fm](const QString &text) { return fm.horizontalAdvance(text); });
+}
+
+visivo::colourbar::BarFit VolumeColorbar::captionFit(const QFontMetrics &fm, const Look &look,
+                                                     double viewWidth)
+{
+    namespace cb = visivo::colourbar;
+    if (!look.captionOnly())
+        return cb::BarFit::Full;
+    Look form = look;
+    form.slim = false;
+    const int full = cb::columnWidth({ widthFor(fm, form) });
+    form.slim = true;
+    const int slim = cb::slimColumnWidth({ widthFor(fm, form) });
+    return cb::captionFit(viewWidth, full, slim);
 }
 
 QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const Look &look,
@@ -313,6 +342,19 @@ void VolumeColorbar::paintEvent(QPaintEvent *)
 void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetrics &fm,
                            const Look &look)
 {
+    if (look.captionOnly()) {
+        // No bar: the note alone, at the top of the strip as a bar's title is, in the same ink.
+        painter.save();
+        painter.translate(rect.topLeft());
+        painter.setPen(inkFor(look.background));
+        int y = ::kPad + fm.ascent();
+        for (const QString &row : captionLines(fm, look)) {
+            painter.drawText(::kPad, y, row);
+            y += fm.height() + 2;
+        }
+        painter.restore();
+        return;
+    }
     if (look.colours.isEmpty())
         return;
     painter.save();

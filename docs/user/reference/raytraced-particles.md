@@ -82,8 +82,16 @@ The caption under the colour bar follows the *Size* alone, not the view's mode
 or colouring: smoothing lengths read *SPH reconstruction*, anything else *visual
 smoothing*. For a view sized by smoothing lengths it also names the kernel and
 where it comes from, for example *kernel: cubic spline M4 (assumed)* when the
-snapshot states no kernel, or *kernel: Wendland C6 (from the run)*. The caption
-is part of the colour bar, so it shows where the view has one.
+snapshot states no kernel, or *kernel: Wendland C6 (from the run)*. A kernel you
+choose in the panel is named at once (*kernel: Wendland C4*); the automatic one is
+named when the backend answers. The caption stands under the colour bar's title,
+in the strip beside the picture, as soon as the sizes are known and before any
+still is rendered. With *Colour by* *Single colour* there is no bar, and the same
+caption stands alone in that strip, in the live view and in the saved still, in
+two rows (how the particles are drawn, then the kernel). In a narrow pane (two or
+four panes side by side) the caption takes at most a quarter of the pane: it wraps
+into shorter rows, and in a very narrow pane it is not shown. It is never drawn over
+the picture. The *Colour bar* check hides it with the bar.
 
 A visual smoothing spreads each particle over a Gaussian so that a few
 million points read as a continuous medium. Its brightness is the number of

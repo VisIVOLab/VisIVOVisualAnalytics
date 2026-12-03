@@ -178,6 +178,7 @@ RaytraceViewport::RaytraceViewport(Source source, QWidget *parent)
     m_lightNote->hide();
 
     connect(m_gl, &ParticleGLView::frameReady, this, &RaytraceViewport::frameShown);
+    connect(m_gl, &ParticleGLView::overlayChanged, this, &RaytraceViewport::overlayChanged);
     connect(m_gl, &ParticleGLView::failed, this, [this](const QString &reason) {
         m_failed = true;
         m_pages->setCurrentWidget(m_image);
@@ -664,9 +665,11 @@ void RaytraceViewport::redraw(bool settle)
     m_gl->setImageAspect(aspect);
     if (m_source.tone) {
         ParticleGLView::Tone tone = m_source.tone();
+        // The panel's own kernel is known now; the backend's answer says the automatic one.
         tone.barNote = QString::fromStdString(ParticleSplatDefaults::captionWithKernel(
                 ParticleSplatDefaults::unitsCaption(tone.barNote.toStdString(), !m_relativeUnits),
-                m_sphKernel.toStdString()));
+                ParticleSplatDefaults::kernelHeaderFor(tone.kernel.toStdString(),
+                                                       m_sphKernel.toStdString())));
         m_gl->setTone(tone);
     }
     m_gl->setCamera(m_camera);

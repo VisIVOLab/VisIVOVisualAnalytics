@@ -28,6 +28,7 @@
 #include <QVector3D>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -78,6 +79,9 @@ public:
         QString barTitle;
         /// Under the title: a visual smoothing or an SPH reconstruction (#603).
         QString barNote;
+        /// The SPH kernel the panel chose ("m4", ...): empty for the automatic one, which the
+        /// backend's answer names (#732).
+        QString kernel;
         /// The colour column's one value when it does not vary: the bar then
         /// shows that value alone, not the range made around it (#563).
         std::optional<double> hueConstant;
@@ -127,6 +131,9 @@ signals:
     /// Callers use this to keep a preparation overlay visible until the GPU,
     /// rather than just the network request, is actually ready.
     void frameReady();
+    /// The colour bar or its note (what the view is) was changed by a new tone and the frame
+    /// is drawn again: the strip beside the view is fed from overlay() once more (#732).
+    void overlayChanged();
 
 protected:
     void initializeGL() override;
@@ -135,6 +142,9 @@ protected:
 
 private:
     QRect imageRect() const;
+    /// Runs @p emitter (the signals initializeGL and paintGL raise) on the next turn of the
+    /// event loop, never inside the paint itself.
+    void emitAfterPaint(std::function<void()> emitter);
     /// The map's brightness window, log10 of the density, as the tone pass
     /// uses it (the backend's density_brightness).
     void densityWindow(double &lo, double &hi) const;
@@ -153,6 +163,7 @@ private:
 
     bool m_ready{ false };
     bool m_framePending{ false };
+    bool m_overlayPending{ false };
     Mode m_mode{ Mode::Light };
     int m_count{ 0 };
     QByteArray m_rows;

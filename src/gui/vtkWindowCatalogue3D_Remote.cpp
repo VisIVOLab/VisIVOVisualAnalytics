@@ -22,6 +22,7 @@
 #include "LUTCustomizerDialog.h"
 #include "SaveViewDialog.h"
 #include "ColourBarColumn.h"
+#include "ColourBarLayout.h"
 #include "RaytraceOverlay.h"
 #include "VolumeColorbar.h"
 #include "Catalogue3DParser.h"
@@ -102,6 +103,8 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
     this->m_colorbar = new VolumeColorbar(this);
     this->m_colorbar->hide();
     this->m_colorbar->attachTo(this->m_barColumn);
+    // The ray-traced view's caption is fitted to the view's width (queueRaytraceBarFit).
+    this->m_renderHost->installEventFilter(this);
 
     // View ▸ Rendering, as in the cube viewer.
     auto *menu = new QMenu(u"Rendering"_s, this);
@@ -737,10 +740,61 @@ void vtkWindowCatalogue3D::chooseDefaultColour()
     }
 }
 
+bool vtkWindowCatalogue3D::refreshRaytraceBar()
+{
+    if (!this->m_colorbar || !this->m_rtView || !this->m_renderStack
+        || this->m_renderStack->currentWidget() != this->m_rtView)
+        return false;
+    // The ray-traced picture's own bar, or, with none (a single colour), the note on how its
+    // particles are drawn: both in this strip, never over the picture (#682, #732).
+    const visivo::RaytraceOverlay o = this->m_rtView->overlay();
+    const auto look = visivo::raytraceBarLook(o);
+    if (!look || !o.colourbar) {
+        this->m_colorbar->hide();
+        return true;
+    }
+    // A caption alone gives way in a narrow pane as a bar does: wrapped, else not shown, so it
+    // never takes half of a 2- or 4-pane view (#733). A bar keeps its full form here.
+    using visivo::colourbar::BarFit;
+    const BarFit fit = VolumeColorbar::captionFit(QFontMetrics(VolumeColorbar::barFont()), *look,
+                                                  this->m_renderHost ? this->m_renderHost->width() : 0);
+    if (fit == BarFit::Hidden) {
+        this->m_colorbar->hide();
+        return true;
+    }
+    this->m_colorbar->setLook(*look);
+    this->m_colorbar->setSlim(fit == BarFit::Slim);
+    this->m_colorbar->show();
+    return true;
+}
+
+void vtkWindowCatalogue3D::queueRaytraceBarFit()
+{
+    // A resize of the view (a pane added or removed) re-fits the caption once the layout has
+    // settled, not from inside the resize.
+    if (this->m_raytraceBarFitQueued)
+        return;
+    this->m_raytraceBarFitQueued = true;
+    QPointer<vtkWindowCatalogue3D> self(this);
+    QTimer::singleShot(0, this, [self]() {
+        if (!self)
+            return;
+        self->m_raytraceBarFitQueued = false;
+        self->refreshRaytraceBar();
+    });
+}
+
 void vtkWindowCatalogue3D::refreshColorbar()
 {
     if (!this->m_colorbar)
         return;
+    // While the ray-traced picture is shown its overlay is the one source of the bar: this
+    // window's own scale would replace the note on what the picture is with a bare title (#732).
+    if (this->refreshRaytraceBar())
+        return;
+    // This window's own scale is the full bar: a caption wrapped for a narrow ray-traced pane
+    // does not leave it slim.
+    this->m_colorbar->setSlim(false);
     // What the picture is under the title: a visual smoothing, whose
     // brightness is not a measurement (issue #603).
     this->m_colorbar->setNote(this->smoothingNote());
@@ -1182,22 +1236,17 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
             return self && self->m_rtView ? self->m_rtView->autoExposure() : 0.0;
         };
         out.overlay = [self]() {
-            return self && self->m_rtView ? self->m_rtView->overlay() : visivo::RaytraceOverlay();
+            if (!self || !self->m_rtView)
+                return visivo::RaytraceOverlay();
+            visivo::RaytraceOverlay o = self->m_rtView->overlay();
+            // A caption alone is wrapped or left out in the file as beside this view.
+            if (self->m_renderHost)
+                o.stripViewWidth = self->m_renderHost->width();
+            return o;
         };
         // Its colour bar stands in the strip beside the view, not over the picture (#682).
-        QObject::connect(this->m_rtView, &RaytraceViewport::overlayChanged, this, [self]() {
-            if (!self || !self->m_colorbar || !self->m_rtView
-                || self->m_renderStack->currentWidget() != self->m_rtView)
-                return;
-            const visivo::RaytraceOverlay o = self->m_rtView->overlay();
-            const auto look = visivo::raytraceBarLook(o);
-            if (look && o.colourbar) {
-                self->m_colorbar->setLook(*look);
-                self->m_colorbar->show();
-            } else {
-                self->m_colorbar->hide();
-            }
-        });
+        QObject::connect(this->m_rtView, &RaytraceViewport::overlayChanged, this,
+                         [self]() { if (self) self->refreshRaytraceBar(); });
         out.simulation = [self]() {
             return self ? self->simulationContext() : visivo::SimulationContext();
         };

@@ -348,6 +348,21 @@ inline std::string kernelStatement(const std::string &header)
             + (source == "run" ? " (from the run)" : source == "assumed" ? " (assumed)" : "");
 }
 
+/// The kernel header a view states its kernel from: the panel's own choice (@p chosen, one of
+/// the kernel ids; empty or "auto" for the automatic one) is known before the backend answers
+/// and is always the kernel in use, so it is stated as chosen; otherwise the backend's answer
+/// (@p backendHeader), which says whether the run states the kernel or it is assumed. A "chosen"
+/// answer kept from before the user went back to automatic is not the kernel in use any more.
+inline std::string kernelHeaderFor(const std::string &chosen, const std::string &backendHeader)
+{
+    if (!chosen.empty() && chosen != "auto")
+        return chosen + ";chosen";
+    const auto semicolon = backendHeader.find(';');
+    if (semicolon != std::string::npos && backendHeader.substr(semicolon + 1) == "chosen")
+        return {};
+    return backendHeader;
+}
+
 /// The caption with the kernel statement after it, for a view sized by smoothing lengths; the
 /// caption alone for any other.
 inline std::string captionWithKernel(const std::string &caption, const std::string &kernelHeader)
