@@ -210,8 +210,8 @@ A snapshot's header carries no kernel, so **set `kernel` to the run's**: a run
 that used Wendland C6 and is drawn as the cubic spline has its Gaussians about
 1.3 times too wide. `auto` uses the kernel the run itself names, when it does:
 a Wendland compile option or parameter in an HDF5 file's `Config` or
-`Parameters` attributes (`WENDLAND_C6`, `WENDLAND_C4`, or a value that names
-one; Gadget-4 and OpenGadget3 write them), or in the run's parameter file
+`Parameters` attributes (a flag named `WENDLAND_C6` or `WENDLAND_C4` that is
+not 0, or a kernel option whose value names one; never a path), or in the run's parameter file
 beside the snapshot (the same file the units are read from). Nothing else is
 guessed; two different kernels stated at once state none. The kernel used and
 where it comes from are reported for a projected map: `map_units.kernel` and

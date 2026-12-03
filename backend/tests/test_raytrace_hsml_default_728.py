@@ -433,6 +433,28 @@ def test_only_a_component_that_declares_its_smoothing_lengths_gets_them_by_defau
                                     gadget_gas).radius_field is None
 
 
+def test_a_star_types_hdf5_smoothing_length_is_not_a_default(tmp_path):
+    """The HDF5 ``SmoothingLength`` of any type is read as ``hsml``, but only the
+    gas's has a known convention: a star type declares none."""
+    h5py = pytest.importorskip("h5py")
+    path = tmp_path / "stars.hdf5"
+    with h5py.File(path, "w") as f:
+        header = f.create_group("Header")
+        counts = np.array([2, 0, 0, 0, 2, 0], dtype=np.uint32)
+        header.attrs["NumPart_ThisFile"] = counts
+        header.attrs["NumPart_Total"] = counts
+        header.attrs["MassTable"] = np.zeros(6)
+        for group in ("PartType0", "PartType4"):
+            g = f.create_group(group)
+            g["Coordinates"] = np.zeros((2, 3))
+            g["SmoothingLength"] = np.ones(2)
+    snapshot = gs.open_snapshot(path)
+    assert snapshot.component(0).smoothing_column == "hsml"
+    stars = snapshot.component(4)
+    assert "hsml" in stars.names and stars.smoothing_column is None
+    assert "smoothing_column" not in stars.describe()
+
+
 def test_the_gadget_gas_declares_its_smoothing_lengths_and_the_dm_none(gadget):
     gas, dm, _ = gadget
     from app.point_table import resolve_component
@@ -450,6 +472,12 @@ def test_the_gadget_gas_declares_its_smoothing_lengths_and_the_dm_none(gadget):
     ([("Config/WENDLAND_C6_KERNEL", "")], ("wendland_c6", "Config/WENDLAND_C6_KERNEL")),
     ([("Parameters/Kernel", "Wendland C6")], ("wendland_c6", "Parameters/Kernel")),
     ([("WENDLAND_C6", "0")], None),                              # a switched-off flag
+    ([("WENDLAND_C6", "0.0")], None),                            # in any notation of zero
+    ([("WENDLAND_C6", "0e0")], None),
+    ([("WENDLAND_C6", "false")], None),
+    ([("OutputDir", "/scratch/wendland_c6/run")], None),         # a path is no statement
+    ([("Parameters/Kernel", "/data/wendland_c6")], None),
+    ([("Parameters/Label", "Wendland C6")], None),               # not a kernel option
     ([("WENDLAND_C4", "1"), ("WENDLAND_C6", "1")], None),        # two kernels: no statement
     ([("TIMESTEP", "1"), ("DesNumNgb", "64")], None),            # nothing about a kernel
     ([], None)])

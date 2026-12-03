@@ -1076,20 +1076,33 @@ def sph_kernel_stated(options) -> tuple[str, str] | None:
     pairs, as a Gadget-4/OpenGadget3 file's ``Config`` and ``Parameters``
     attributes or its parameter file give them.
 
-    Only what a run states counts: a flag naming a Wendland kernel
-    (``WENDLAND_C6``, ``WENDLAND_C4``, ...) that is not switched off, or a
-    value that names one. A header carries no kernel, so most snapshots say
-    nothing and the caller assumes the cubic spline. Two different kernels
-    stated at once is no statement."""
+    Only what a run states counts: a flag whose name is a Wendland kernel
+    (``WENDLAND_C6``, ``WENDLAND_C4``, ...) and is not switched off (0, 0.0,
+    false, no, off), or an option whose name says "kernel" and whose value names
+    one (never a path or another string that merely contains the words). A
+    header carries no kernel, so most snapshots say nothing and the caller
+    assumes the cubic spline. Two different kernels stated at once is no
+    statement."""
     found: dict[str, str] = {}
     for name, value in options:
         flat_name = re.sub(r"[^A-Z0-9]", "", str(name).upper())
-        flat_value = re.sub(r"[^A-Z0-9]", "", str(value).upper())
+        text = str(value).strip()
+        flat_value = re.sub(r"[^A-Z0-9]", "", text.upper())
         for kernel, tag in (("wendland_c6", "WENDLANDC6"), ("wendland_c4", "WENDLANDC4")):
-            switched_off = flat_value in ("0", "FALSE", "NO", "OFF")
-            if (tag in flat_name and not switched_off) or tag in flat_value:
+            if tag in flat_name and not _switched_off(text):
+                found.setdefault(kernel, str(name))
+            elif "KERNEL" in flat_name and tag in flat_value and "/" not in text:
                 found.setdefault(kernel, str(name))
     return next(iter(found.items())) if len(found) == 1 else None
+
+
+def _switched_off(value: str) -> bool:
+    """Whether a flag's value says off: a numeric zero in any notation
+    (``0``, ``0.0``, ``0e0``) or false/no/off."""
+    try:
+        return float(value) == 0.0
+    except ValueError:
+        return value.lower() in ("false", "no", "off")
 
 
 @dataclass(frozen=True)
@@ -2746,7 +2759,8 @@ class Component:
         convention ``projected_units`` states as ``hsml_definition``); None for
         a type that has none (and for a catalogue). The stars' ``hsml_stars``
         is not one: its writer's convention is not verified (issue #728)."""
-        if self.snapshot.is_subfind or "hsml" not in self.names:
+        # Gas only: a star type's HDF5 ``SmoothingLength`` is also read as ``hsml``.
+        if self.ptype != 0 or self.snapshot.is_subfind or "hsml" not in self.names:
             return None
         return "hsml"
 
