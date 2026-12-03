@@ -210,7 +210,7 @@ def _read_aux(path: Path, header: Header) -> AuxArray | None:
         return None
     line = first.split(b"\n", 1)[0].strip()
     if line.isdigit() and int(line) == n:
-        return AuxArray(name, str(path), "ascii", np.dtype("f8"), 0)
+        return AuxArray(name, str(path), "ascii", np.dtype("i8" if name in INT_ARRAYS else "f8"), 0)
     count = int(np.frombuffer(first[:4], dtype=header.order + "i4")[0])
     if count != n:
         return None
@@ -296,10 +296,9 @@ class TipsySnapshot:
                 if len(tokens) - 1 != self.header.n:
                     raise ValueError(f"{Path(a.path).name} lists {len(tokens) - 1} values for "
                                      f"{self.header.n} particles.")
-                try:
-                    values = np.array(tokens[1:], dtype=np.int64)
-                except ValueError:
-                    values = np.array(tokens[1:], dtype=np.float64)
+                # The dtype the array was declared with: an order stays exact
+                # (a float64 holds integers only to 2**53).
+                values = np.array(tokens[1:], dtype=a.dtype.newbyteorder("="))
                 self._ascii[name] = values
             return self._ascii[name][lo:hi]
 
@@ -401,7 +400,7 @@ class Component:
 # ── what a route asks ────────────────────────────────────────────────────────
 
 @lru_cache(maxsize=8)
-def _cached(path: str, _size: int, _mtime_ns: int, _aux: tuple) -> TipsySnapshot:
+def _cached(path: str, _stamp: tuple, _aux: tuple) -> TipsySnapshot:
     return TipsySnapshot(path)
 
 
@@ -410,9 +409,9 @@ def open_snapshot(path: str | Path) -> TipsySnapshot:
     and the arrays beside it are unchanged."""
     base = split_ref(path)[0]
     st = os.stat(base)
-    aux = tuple((str(p), os.stat(p).st_size, os.stat(p).st_mtime_ns)
-                for p in aux_candidates(base) if p.exists())
-    return _cached(base, st.st_size, st.st_mtime_ns, aux)
+    aux = tuple((str(p), s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+                for p in aux_candidates(base) if p.exists() for s in (os.stat(p),))
+    return _cached(base, (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns), aux)
 
 
 def resolve(path: str | Path) -> Component:

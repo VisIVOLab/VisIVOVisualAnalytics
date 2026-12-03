@@ -82,6 +82,14 @@ inline const QString &xmlSpeciesSeparator()
     return sep;
 }
 
+/// A family of a Hecuba store (#553, backend/app/hecuba_source.py):
+/// "<descriptor>.hecuba::hecuba-family=gas|dark|star".
+inline const QString &hecubaFamilySeparator()
+{
+    static const QString sep = QStringLiteral("::hecuba-family=");
+    return sep;
+}
+
 namespace detail {
 /// Where a reference's separator starts in @p path and which one it is; -1
 /// for a path that is no reference.
@@ -91,7 +99,7 @@ inline int referenceAt(const QString &path, const QString **separator = nullptr)
                                  &ramsesFamilySeparator(), &hdf5DatasetSeparator(),
                                  &hdf5TableSeparator(), &tipsyFamilySeparator(),
                                  &vtkVolumeSeparator(), &vtkPointsSeparator(),
-                                 &xmlSpeciesSeparator() }) {
+                                 &xmlSpeciesSeparator(), &hecubaFamilySeparator() }) {
         const int at = path.lastIndexOf(*sep);
         if (at >= 0) {
             if (separator)
@@ -191,7 +199,7 @@ inline QString datasetDisplayName(const QString &path)
     const bool named = separator == &hdf5DatasetSeparator() || separator == &hdf5TableSeparator()
             || separator == &vtkVolumeSeparator() || separator == &vtkPointsSeparator();
     const bool family = separator == &ramsesFamilySeparator()
-            || separator == &tipsyFamilySeparator();
+            || separator == &tipsyFamilySeparator() || separator == &hecubaFamilySeparator();
     const QString what = separator == &gadgetTypeSeparator()  ? QStringLiteral("type %1")
                          : family                             ? QStringLiteral("family %1")
                          : separator == &xmlSpeciesSeparator() ? QStringLiteral("species %1")

@@ -16,6 +16,7 @@ Readers: `backend/app/tipsy_snapshot.py`, `backend/app/vtk_source.py`,
 | VTK points | particle component (`vtk`) | `<file>::vtk-points=points` |
 | XML table species | particle component (`xmltable`) | `<file>::xml-species=<species>` |
 | VTK grid array | raw volume field (`RawField.kind == "vtk"`) | `<file>::vtk=<field>` |
+| Hecuba family | particle component (`hecuba`) | `<descriptor>.hecuba::hecuba-family=gas\|dark\|star` |
 | VOTable BINARY/BINARY2 | the existing catalogue reader (astropy) | none |
 
 A component module offers `split_ref`, `resolve`, `components`, `has_family`
@@ -106,6 +107,32 @@ integers or a remote `href` are skipped with a reason; `Format` is not used
 complete). A column is `np.ndarray(buffer=memmap, offset, strides)`, so a stride
 and an interleaved vector read in place; a file too short for its layout is
 refused at open. The data files pass the data roots before any is mapped.
+
+## Hecuba
+
+`backend/app/hecuba_source.py`; the user's view is
+[Hecuba stores](../../user/reference/hecuba-stores.md). Layout from the legacy
+importer's `hecubasource` (read for the layout only, no code taken): a
+`StorageDict` found by alias, whose first item is a `StorageNumpy`, float64, one
+row per particle, 14 columns (`mass x y z vx vy vz rho temp eps metals phi type
+tform`); column 12 is the type (0 gas, 1 dark, 2 star). Gas keeps columns 0-11,
+dark matter 0-6, 9, 11, stars 0-6, 9, 10, 11, 13. The importer names column 9
+`EPS` for all three families, as here.
+
+A store has no path, and every route and the data roots start from one, so the
+dataset is a `.hecuba` descriptor (JSON `{"alias": ...}` or the alias on a line).
+The module is the third component module that fetches into memory instead of
+mapping a file: `HecubaSnapshot` holds the array, `release` drops it when the last
+dataset of the descriptor closes (`sessions.release_particle_cache`), and
+`product_cache.file_identity` is the descriptor alone (it never asks the store).
+
+The Hecuba Python client (`hecuba.hdict.StorageDict`, `get_by_alias`, `items`) is
+optional: `_storage_dict_class` is the only import, and an absent client or a
+store that cannot be reached is a `ValueError` with a message, so classify says
+`unsupported` and no route fails. Tests replace that function with a stand-in.
+Untested against a live store: the real client's `get_by_alias` (it can wait for a
+stream object that is not created yet), the `StorageNumpy` it returns for an
+array larger than memory, and the connection settings on a cluster.
 
 ## VOTable BINARY and BINARY2
 

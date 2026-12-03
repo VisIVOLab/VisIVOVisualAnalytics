@@ -49,6 +49,8 @@ in a line or two. For a task explained step by step, start from the
   folder, one family at a time, with units from its info file.
 - [Tipsy and ChaNGa snapshots](tipsy-snapshots.md): gas, dark matter and stars
   of a Tipsy binary file, with ChaNGa's auxiliary arrays as columns.
+- [Hecuba stores](hecuba-stores.md): particles streamed by a ChaNGa run into a
+  Hecuba store, opened through a small descriptor file.
 - [VTK files](vtk-files.md): legacy and XML grids as cubes, polydata as points,
   PLUTO's `.vtk` output as a simulation volume.
 - [The importer's XML tables](importer-xml-tables.md): the XML index of binary
@@ -95,6 +97,7 @@ gadget-snapshots
 particle-panes
 ramses-outputs
 tipsy-snapshots
+hecuba-stores
 vtk-files
 importer-xml-tables
 yt-simulation-meshes

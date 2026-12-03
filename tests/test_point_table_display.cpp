@@ -58,6 +58,9 @@ void TestPointTableDisplay::aVbtAndAnOlderBackendStayVbt()
     // table are named for what they are.
     QCOMPARE(visivo::catalogueFormatForPath(u"/s/c.000128::tipsy-family=gas"_s), u"tipsy"_s);
     QCOMPARE(visivo::catalogueFormatForPath(u"/s/p.vtp::vtk-points=points"_s), u"vtk"_s);
+    QCOMPARE(visivo::catalogueFormatForPath(u"/s/s.hecuba::hecuba-family=gas"_s), u"hecuba"_s);
+    QCOMPARE(visivo::particleFormatLabel(u"hecuba"_s, u"/s/s.hecuba::hecuba-family=gas"_s),
+             u"HECUBA"_s);
     QCOMPARE(visivo::catalogueFormatForPath(u"/s/r.xml::xml-species=gas"_s), u"xmltable"_s);
     QCOMPARE(visivo::particleFormatLabel(u"tipsy"_s, u"/s/c.000128::tipsy-family=gas"_s),
              u"TIPSY"_s);

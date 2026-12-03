@@ -31,6 +31,8 @@
 //     have no suffix of their own; the classifier tells one by its header counts
 //     and size) and the VTK suffixes `.vtk .vti .vtr .vts .vtp .vtu`. The
 //     importer's XML table is a `.xml` VOTable, listed with the catalogues.
+//   - Hecuba stores (#553): a store is no file, so it opens through a small
+//     descriptor, `<name>.hecuba`, that names the alias of its particle dict.
 //   - CASA images and MIRIAD datasets (#495): directories, not files. The backend
 //     lists them as entries of type "directory" with a `dataset` kind, which the
 //     browser lets you pick as a file; they match "CASA and MIRIAD images" and
@@ -68,6 +70,7 @@ enum class FileType {
     RawDescriptor,    ///< legacy importer raw points/grids and FLY (descriptor or .fly)
     Tipsy,            ///< Tipsy/ChaNGa binary snapshots
     Vtk,              ///< VTK legacy and XML files (grids as cubes, polydata as points)
+    Hecuba,           ///< descriptors of a Hecuba store (the alias of a particle dict)
     RadioImage,       ///< CASA image / MIRIAD dataset directories (no suffix: the backend says which)
     AllFiles,         ///< every file, dotfiles included; stays LAST (the tests walk up to it)
 };
@@ -131,6 +134,9 @@ inline const QList<FileTypeInfo> &fileTypes()
           { u".vtk"_s, u".vti"_s, u".vtr"_s, u".vts"_s, u".vtp"_s, u".vtu"_s } },
         // CASA images and MIRIAD datasets (#495): directories the backend recognises by
         // their content, so the group has no names of its own.
+        // Hecuba stores (#553): a descriptor file names the alias of the particle
+        // dict; the backend needs the Hecuba client to read the store.
+        { FileType::Hecuba, "hecuba"_L1, u"Hecuba store descriptors"_s, { u".hecuba"_s } },
         { FileType::RadioImage, "radio-image"_L1, u"CASA and MIRIAD images"_s, {} },
         { FileType::AllFiles, "all-files"_L1, u"All files"_s, {} },
     };
@@ -274,7 +280,8 @@ inline QList<FileType> openableFileTypes()
 {
     return { FileType::AllSupported, FileType::Fits, FileType::Catalogue, FileType::Vbt,
              FileType::Hdf5, FileType::Pluto, FileType::Gadget, FileType::Ramses,
-             FileType::RawDescriptor, FileType::Tipsy, FileType::Vtk, FileType::RadioImage };
+             FileType::RawDescriptor, FileType::Tipsy, FileType::Vtk, FileType::Hecuba,
+             FileType::RadioImage };
 }
 
 /// What a caller offers, in table order, with AllFiles always there: whatever

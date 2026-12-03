@@ -683,7 +683,7 @@ def open_file(path) -> VtkFile:
     """The file ``path`` (a reference's file) parsed, kept while it is unchanged."""
     base = ref_base(path)
     st = os.stat(base)
-    key = (base, st.st_size, st.st_mtime_ns)
+    key = (base, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
     with _FILES_LOCK:
         if key in _FILES:
             _FILES.move_to_end(key)
@@ -752,6 +752,13 @@ def fields(vf: VtkFile) -> list[Field]:
         if a.ntuples != int(np.prod(vf.shape_of(a.assoc))):
             continue
         out.extend(Field(_field_name(a, c), a.name, a.assoc, c, a.ncomp) for c in range(a.ncomp))
+    # A point array and a cell array may share a name: the later one is told
+    # apart by its association, so each has its own reference.
+    seen: set[str] = set()
+    for i, f in enumerate(out):
+        if f.name in seen:
+            out[i] = Field(f"{f.name}_{f.assoc}", f.array, f.assoc, f.comp, f.ncomp)
+        seen.add(f.name)
     return out
 
 
@@ -875,7 +882,7 @@ def _copy_path(vf: VtkFile, name: str) -> Path:
     from .hdf5_source import copy_dir   # noqa: PLC0415
     st = os.stat(vf.path)
     key = hashlib.sha256(f"{os.path.realpath(vf.path)}\n{name}\nvtk-1\n{st.st_size}\n"
-                         f"{st.st_mtime_ns}".encode("utf-8", "surrogateescape")).hexdigest()[:24]
+                         f"{st.st_mtime_ns}\n{st.st_ino}\n{st.st_ctime_ns}".encode("utf-8", "surrogateescape")).hexdigest()[:24]
     return copy_dir() / key / "data.bin"
 
 
@@ -1070,7 +1077,13 @@ def output_number(path) -> int | None:
 
 def _vtk_out(path) -> Path | None:
     p = Path(str(path)).parent / "vtk.out"
-    return p if p.is_file() else None
+    if not p.is_file():
+        return None
+    # A link that leads out of the file's folder is not the run's companion: it
+    # could name a file the data roots do not allow.
+    if Path(os.path.realpath(p)).parent != Path(os.path.realpath(p.parent)):
+        return None
+    return p
 
 
 def is_pluto_ref(ref) -> bool:

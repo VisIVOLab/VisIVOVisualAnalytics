@@ -94,6 +94,7 @@ In the *Data Hub*:
   | HDF5 | `.h5 .hdf5 .hdf .bfdata` |
   | Tipsy/ChaNGa snapshots | `.tipsy .std` (the backend tells one by its header) |
   | VTK files | `.vtk .vti .vtr .vts .vtp .vtu` |
+  | Hecuba store descriptors | `.hecuba` (see [Hecuba stores](hecuba-stores.md)) |
   | CASA and MIRIAD images | folders that are one image (see below) |
   | All files | everything, hidden files included |
 

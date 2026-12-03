@@ -146,6 +146,32 @@ def _classify_raw(path: Path, allowed=None) -> dict | None:
                    "opens as a table of points.", open_path=ref)
 
 
+def _classify_hecuba(path: Path, allowed=None) -> dict | None:
+    """The verdict on a Hecuba descriptor (issue #553, app/hecuba_source.py): a
+    ``.hecuba`` file naming the alias of a particle dict of a Hecuba store. The
+    store is asked here (the families are what it holds); an absent client or an
+    unreachable store is an "unsupported" verdict saying so. None for any
+    other file."""
+    from . import hecuba_source as hs  # noqa: PLC0415
+    from .point_table import particle_components  # noqa: PLC0415
+
+    if not hs.is_descriptor_name(path):
+        return None
+    try:
+        found = hs.hecuba_dataset_path(path, allowed)
+        snap = hs.open_snapshot(path)
+        components = particle_components(found[0])
+    except PermissionError:
+        raise
+    except (OSError, ValueError) as exc:
+        return _result("particles", "unsupported", True, f"Hecuba descriptor that cannot be "
+                       f"read: {exc}")
+    counts = ", ".join(f"{c['num_rows']} {c['name']}" for c in components)
+    return _result("particles", "catalogue", True,
+                   f"Hecuba store, dict {snap.alias!r}: {counts}. Each family opens as a table "
+                   "of points.", open_path=found[0], components=components)
+
+
 def _classify_tipsy(path: Path, allowed=None) -> dict | None:
     """The verdict on a Tipsy/ChaNGa snapshot (issue #553), by its header counts
     and size, from the first bytes and the file's size; None for any other
@@ -367,6 +393,11 @@ def classify_path(path: str | Path, allowed=None) -> dict:
     mesh = _classify_yt(path, allowed)
     if mesh is not None:
         return mesh
+
+    # ── A Hecuba descriptor, by its name (issue #553) ────────────────────────
+    hecuba = _classify_hecuba(path, allowed)
+    if hecuba is not None:
+        return hecuba
 
     # ── A Tipsy/ChaNGa snapshot, by its header counts and size (issue #553) ──
     tipsy = _classify_tipsy(path, allowed)

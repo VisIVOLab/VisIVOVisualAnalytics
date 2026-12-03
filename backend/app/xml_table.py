@@ -218,14 +218,14 @@ class XmlTable:
 
 
 @lru_cache(maxsize=8)
-def _cached(path: str, _size: int, _mtime_ns: int) -> XmlTable:
+def _cached(path: str, _stamp: tuple) -> XmlTable:
     return XmlTable(path)
 
 
 def open_index(path) -> XmlTable:
     base = split_ref(path)[0]
     st = os.stat(base)
-    return _cached(base, st.st_size, st.st_mtime_ns)
+    return _cached(base, (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
 
 
 class Species:
@@ -322,7 +322,7 @@ class Species:
 
 
 @lru_cache(maxsize=16)
-def _species(path: str, name: str, _size: int, _mtime_ns: int, _data: tuple) -> Species:
+def _species(path: str, name: str, _stamp: tuple, _data: tuple) -> Species:
     return Species(open_index(path), name)
 
 
@@ -332,14 +332,22 @@ def resolve(path) -> Species:
         raise ValueError(f"{path} names no species of an XML table.")
     index = open_index(base)
     st = os.stat(base)
-    stamp = tuple((f, os.stat(f).st_size, os.stat(f).st_mtime_ns)
-                  for f in index.files(name) if os.path.exists(f))
-    return _species(base, name, st.st_size, st.st_mtime_ns, stamp)
+    stamp = tuple((f, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+                  for f in index.files(name) if os.path.exists(f) for s in (os.stat(f),))
+    return _species(base, name, (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns), stamp)
 
 
 def release(path) -> int:
+    """Drop the maps of every species of the table ``path`` names. The session
+    calls this when the LAST dataset reading the file closes, and a species closed
+    earlier left its maps for the others, so all of them go together."""
     try:
-        resolve(path).release()
+        base = split_ref(path)[0]
+        for name in open_index(base).species:
+            try:
+                resolve(xml_ref(base, name)).release()
+            except (OSError, ValueError, KeyError):
+                continue
     except (OSError, ValueError, KeyError):
         pass
     return 0

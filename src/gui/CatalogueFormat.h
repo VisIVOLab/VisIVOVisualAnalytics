@@ -21,6 +21,8 @@ inline QString catalogueFormatForPath(const QString &path)
     // importer XML table (#553), by their references.
     if (path.contains(QStringLiteral("::tipsy-family=")))
         return QStringLiteral("tipsy");
+    if (path.contains(QStringLiteral("::hecuba-family=")))
+        return QStringLiteral("hecuba");
     if (path.contains(QStringLiteral("::vtk-points=")))
         return QStringLiteral("vtk");
     if (path.contains(QStringLiteral("::xml-species=")))

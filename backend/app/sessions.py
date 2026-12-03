@@ -112,7 +112,7 @@ def release_particle_cache(entry: dict, others) -> None:
         from .hdf5_source import release as release_table  # noqa: PLC0415
         release_table(path)
         return
-    if path and (entry.get("format") in ("tipsy", "vtk", "xmltable")
+    if path and (entry.get("format") in ("tipsy", "vtk", "xmltable", "hecuba")
                  or _is_vtk_volume(path)):
         # Issue #553: a Tipsy file's parsed ASCII arrays and maps, the arrays a
         # VTK file (its points, or a volume's arrays) kept decoded, an XML table's

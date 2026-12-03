@@ -75,6 +75,10 @@ void TestDatasetName::aParticleTypeIsShownAsSnapshotAndType()
     QVERIFY(visivo::isFieldReference(tipsy));
     QCOMPARE(visivo::datasetFilePath(tipsy), QStringLiteral("/runs/cosmo.000128"));
     QCOMPARE(visivo::datasetDisplayName(tipsy), QStringLiteral("cosmo.000128 · family dark"));
+    const QString hecuba = QStringLiteral("/runs/stream.hecuba::hecuba-family=star");
+    QVERIFY(visivo::isFieldReference(hecuba));
+    QCOMPARE(visivo::datasetFilePath(hecuba), QStringLiteral("/runs/stream.hecuba"));
+    QCOMPARE(visivo::datasetDisplayName(hecuba), QStringLiteral("stream.hecuba · family star"));
     const QString vtkCube = QStringLiteral("/runs/out/data.0061.vtk::vtk=rho");
     QCOMPARE(visivo::datasetFilePath(vtkCube), QStringLiteral("/runs/out/data.0061.vtk"));
     QCOMPARE(visivo::datasetDisplayName(vtkCube), QStringLiteral("data.0061.vtk · rho"));

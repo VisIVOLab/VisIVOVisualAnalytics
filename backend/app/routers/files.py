@@ -259,6 +259,7 @@ async def classify_file(request: FileClassifyRequest, _: None = _auth) -> FileCl
                     else "The points of a VTK file." if found[1] == "vtk"
                     else "A species of an importer XML table." if found[1] == "xmltable"
                     else "A family of a Tipsy file." if found[1] == "tipsy"
+                    else "A family of a Hecuba store." if found[1] == "hecuba"
                     else "A particle type of a simulation snapshot."))
 
     # A field of a VBT volume (issue #83) or a PLUTO variable (#315) (a Recent

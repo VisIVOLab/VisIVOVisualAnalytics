@@ -172,14 +172,17 @@ def layer_entry(entry: dict, layer: ParticleLayer, session: Session) -> dict:
                                      "this dataset is not one.")
         from ..gadget_snapshot import gadget_ref  # noqa: PLC0415
         return {**entry, "path": gadget_ref(split_component(path)[0], layer.gadget_type)}
-    if fmt not in ("ramses", "tipsy"):
-        raise HTTPException(422, "family names a particle family of a RAMSES output or a "
-                                 "Tipsy file; this dataset is not one.")
-    if fmt == "tipsy":
-        from ..tipsy_snapshot import split_ref as split_tipsy, tipsy_ref  # noqa: PLC0415
-        reference = tipsy_ref(split_component(path)[0], layer.family)
-        if split_tipsy(reference)[1] is None:
-            raise HTTPException(422, f"{layer.family!r} is no Tipsy family (gas, dark, star).")
+    if fmt not in ("ramses", "tipsy", "hecuba"):
+        raise HTTPException(422, "family names a particle family of a RAMSES output, a Tipsy "
+                                 "file or a Hecuba store; this dataset is not one.")
+    if fmt in ("tipsy", "hecuba"):
+        # The families of both are gas, dark and star.
+        from ..point_table import component_module  # noqa: PLC0415
+        module = component_module(fmt)
+        reference = f"{split_component(path)[0]}{module.REF_SEP}{layer.family}"
+        if module.split_ref(reference)[1] is None:
+            raise HTTPException(422, f"{layer.family!r} is no {fmt.title()} family "
+                                     "(gas, dark, star).")
         return {**entry, "path": reference}
     from ..ramses_output import ramses_ref, split_ref  # noqa: PLC0415
     reference = ramses_ref(split_component(path)[0], layer.family)

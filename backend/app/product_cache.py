@@ -106,17 +106,22 @@ def file_identity(path: str | os.PathLike) -> str:
             return (f"{st.st_dev}.{st.st_ino}.{st.st_size}.{st.st_mtime_ns}.{st.st_ctime_ns}"
                     f"|ref={path}")
 
-    if component_format(path) in ("tipsy", "xmltable"):
-        # A Tipsy family (the arrays beside the snapshot are part of it) or a
-        # species of an importer XML table (the index and every file it lists):
-        # issue #553.
+    if component_format(path) in ("tipsy", "xmltable", "hecuba"):
+        # A Tipsy family (the arrays beside the snapshot are part of it), a
+        # species of an importer XML table (the index and every file it lists) or
+        # a family of a Hecuba store (its descriptor): issue #553.
         from .point_table import component_module  # noqa: PLC0415
         try:
             source = component_module(component_format(path))
-            files = (source.open_snapshot(path).identity_files()
-                     if component_format(path) == "tipsy"
-                     else [source.split_ref(path)[0], *source.open_index(path).files(
-                         source.split_ref(path)[1])])
+            if component_format(path) == "hecuba":
+                # The descriptor only: the store is not asked (an identity is
+                # cheap and never connects). Its data are what the open read.
+                files = [source.split_ref(path)[0]]
+            elif component_format(path) == "tipsy":
+                files = source.open_snapshot(path).identity_files()
+            else:
+                files = [source.split_ref(path)[0], *source.open_index(path).files(
+                    source.split_ref(path)[1])]
             stats = [os.stat(f) for f in files]
         except (OSError, ValueError, KeyError):
             return ""

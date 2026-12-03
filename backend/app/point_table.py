@@ -193,7 +193,7 @@ def positions_within(columns, axes, rows: np.ndarray, lo, hi,
 #: Catalogue formats that are a simulation's particles read in place: always
 #: cartesian, drawn ray-traced by default, opened by a header or a reference.
 PARTICLE_FORMATS = ("vbt", "gadget", "ramses", "yt", "rawpoints", "hdf5", "tipsy", "vtk",
-                    "xmltable")
+                    "xmltable", "hecuba")
 
 #: The formats whose particles are components of a snapshot or an output,
 #: each a module with ``split_ref``, ``resolve``, ``components`` and
@@ -205,7 +205,7 @@ PARTICLE_FORMATS = ("vbt", "gadget", "ramses", "yt", "rawpoints", "hdf5", "tipsy
 #: a family of a Tipsy/ChaNGa file (``"tipsy"``, app/tipsy_snapshot.py), the
 #: points of a VTK file (``"vtk"``, app/vtk_source.py) and a species of the
 #: importer's XML table (``"xmltable"``, app/xml_table.py), issue #553.
-COMPONENT_FORMATS = ("gadget", "ramses", "yt", "hdf5", "tipsy", "vtk", "xmltable")
+COMPONENT_FORMATS = ("gadget", "ramses", "yt", "hdf5", "tipsy", "vtk", "xmltable", "hecuba")
 
 
 def is_particle_format(fmt: str | None) -> bool:
@@ -233,6 +233,9 @@ def component_format(path: str | Path) -> str | None:
     from .vtk_source import is_points_ref as is_vtk_points_ref   # noqa: PLC0415
     if is_vtk_points_ref(path):
         return "vtk"
+    from .hecuba_source import REF_SEP as HECUBA_SEP, split_ref as split_hecuba   # noqa: PLC0415
+    if HECUBA_SEP in str(path) and split_hecuba(path)[1] is not None:
+        return "hecuba"
     from .xml_table import REF_SEP as XML_SEP, split_ref as split_xml   # noqa: PLC0415
     if XML_SEP in str(path) and split_xml(path)[1] is not None:
         return "xmltable"
@@ -261,6 +264,9 @@ def component_module(fmt: str):
     if fmt == "xmltable":
         from . import xml_table   # noqa: PLC0415
         return xml_table
+    if fmt == "hecuba":
+        from . import hecuba_source   # noqa: PLC0415
+        return hecuba_source
     from . import gadget_snapshot   # noqa: PLC0415
     return gadget_snapshot
 
@@ -381,8 +387,12 @@ def _file_dataset_path(path: str | Path, allowed=None) -> tuple[str, str] | None
     table (its FIELD names) and the points of a VTK file (polydata, an
     unstructured grid). None for any other path; each module looks at a few
     bytes first, so an ordinary table costs next to nothing."""
-    from . import tipsy_snapshot as ts, vtk_source as vs, xml_table as xt   # noqa: PLC0415
+    from . import hecuba_source as hs, tipsy_snapshot as ts, vtk_source as vs   # noqa: PLC0415
+    from . import xml_table as xt   # noqa: PLC0415
     found = ts.tipsy_dataset_path(path, allowed)
+    if found is not None:
+        return found
+    found = hs.hecuba_dataset_path(path, allowed)
     if found is not None:
         return found
     table = xt.table_dataset_path(path, allowed)

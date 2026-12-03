@@ -105,8 +105,14 @@ inline Source sourceOfReference(const QString &reference)
     // A family of a Tipsy file (#553): gas, dark, star; the backend's layers
     // take the same "family" name.
     const int tipsy = reference.lastIndexOf(visivo::tipsyFamilySeparator());
-    if (tipsy >= 0)
+    if (tipsy >= 0) {
         s.family = reference.mid(tipsy + visivo::tipsyFamilySeparator().size());
+        return s;
+    }
+    // A family of a Hecuba store (#553): the same names.
+    const int hecuba = reference.lastIndexOf(visivo::hecubaFamilySeparator());
+    if (hecuba >= 0)
+        s.family = reference.mid(hecuba + visivo::hecubaFamilySeparator().size());
     return s;
 }
 

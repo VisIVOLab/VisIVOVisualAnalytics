@@ -518,7 +518,7 @@ def scales(path: str | os.PathLike) -> dict[str, ColumnScale]:
         table = hdf5_source.resolve(path).physical()
         return with_typed(path, table, columns=tuple(table))
     from .point_table import component_format  # noqa: PLC0415
-    if component_format(path) in ("tipsy", "vtk", "xmltable"):
+    if component_format(path) in ("tipsy", "vtk", "xmltable", "hecuba"):
         # A family of a Tipsy file, the points of a VTK file, a species of an
         # importer XML table (issue #553): the files state no unit, shown as stored.
         from .point_table import resolve_component  # noqa: PLC0415

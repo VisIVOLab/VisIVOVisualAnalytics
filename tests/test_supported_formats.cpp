@@ -245,6 +245,10 @@ void TestSupportedFormats::tipsyAndVtkFilesAreOffered()
     QVERIFY(visivo::fileTypeMatches(u"data.0061.vtk", FileType::AllSupported));
     QVERIFY(visivo::openableFileTypes().contains(FileType::Tipsy));
     QVERIFY(visivo::openableFileTypes().contains(FileType::Vtk));
+    // A Hecuba store opens through its descriptor.
+    QVERIFY(visivo::fileTypeMatches(u"stream.hecuba"_s, FileType::Hecuba));
+    QVERIFY(visivo::fileTypeMatches(u"Stream.HECUBA"_s, FileType::AllSupported));
+    QVERIFY(visivo::openableFileTypes().contains(FileType::Hecuba));
     QCOMPARE(visivo::fileTypeFromKey(u"vtk"), std::optional<FileType>(FileType::Vtk));
     // The importer's XML table is a VOTable: listed with the catalogues.
     QVERIFY(visivo::fileTypeMatches(u"run.xml", FileType::Catalogue));
