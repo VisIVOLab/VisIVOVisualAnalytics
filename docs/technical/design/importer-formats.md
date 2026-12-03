@@ -63,10 +63,21 @@ ASCII, base64 inline, or appended raw or base64, uncompressed or zlib (other
 compressors are refused by name). An uncompressed appended raw array is an
 offset too. Tested against files written by VTK's own writers in every mode.
 
+A file is not trusted for what it inflates to: every XML array carries the byte
+count its grid (or piece) declares as a limit (`_xml_array(count=...)`), a header
+above it, a block count that cannot be in the file, or a block longer than zlib
+can expand its compressed bytes (`MAX_RATIO`) is a `ValueError` at parse, and each
+block is inflated with `decompressobj().decompress(data, max_length)` and must end
+at its declared size. A compressed or base64 array is decoded whole on first use,
+so `_check_room` refuses it above `ROOM_FRACTION` of the memory
+`node_status.available_memory_bytes` reports (a `MemoryError` saying why).
+Any other exception of a parser is a `ValueError` (`_parse`).
+
 A volume field is mapped in place when its samples are one run (one component,
 axes as written); otherwise it is copied once, a plane at a time, into the
 HDF5 copy cache (`hdf5_source.copy_dir`, `make_copy_room`, same size limit and
-least-recently-used removal).
+least-recently-used removal); the planes are read from the mapped file, so
+that holds in memory only for an array that is mapped (see above for the rest).
 
 **Resampling a rectilinear grid.** An axis is uniform when its widths agree to
 1e-4 of their mean or to `4 × 6e-8 × max|c|` (float32 coordinates). Otherwise
@@ -130,6 +141,11 @@ The Hecuba Python client (`hecuba.hdict.StorageDict`, `get_by_alias`, `items`) i
 optional: `_storage_dict_class` is the only import, and an absent client or a
 store that cannot be reached is a `ValueError` with a message, so classify says
 `unsupported` and no route fails. Tests replace that function with a stand-in.
+The import and the fetch run in a daemon thread with a deadline (`_within`,
+`VISIVO_HECUBA_TIMEOUT`); a failure, a timeout and `SystemExit` from an
+import-time configuration included, becomes that message and is remembered for
+`VISIVO_HECUBA_RETRY_SECONDS`, and concurrent opens of one descriptor share one
+fetch (`_INFLIGHT`). A hung client thread is left behind, not killed.
 Untested against a live store: the real client's `get_by_alias` (it can wait for a
 stream object that is not created yet), the `StorageNumpy` it returns for an
 array larger than memory, and the connection settings on a cluster.

@@ -26,7 +26,14 @@ PLUTO) and lists the others as fields, as a PLUTO output does.
   are read in place when the array has one component: nothing is copied. ASCII,
   base64 and zlib-compressed arrays, and a component of a vector, are written
   once to the workspace cache (the same cache and limit as an HDF5 dataset's
-  copy) and read from there.
+  copy) and read from there. A compressed or base64 array is decoded whole
+  before it is written, so it has to fit in the memory the backend has free: a
+  larger one is refused with a message that says so (write the file uncompressed,
+  with raw appended data, to read it in place whatever its size).
+- A file is not trusted for what it inflates to. An array may not hold more than
+  its grid (or its piece) says, a compressed block must end at the size its
+  header gives, and a header that cannot be in the file, or that asks zlib for
+  more than it can produce, is refused when the file is opened.
 - XML files compressed with something other than zlib (LZ4, LZMA) are refused
   with the compressor's name; write them uncompressed or with zlib.
 
@@ -36,8 +43,9 @@ A rectilinear grid whose cells are not equally wide cannot be a regular cube.
 Each such axis is resampled onto a uniform one: the same number of samples as the
 file has, from the first to the last coordinate (cell centres for cell data),
 each by linear interpolation between the two samples that surround it. The
-interpolation is separable and done a plane at a time, so a large grid does not
-need to fit in memory. The classification and the header (`VTKRSMP`) say which
+interpolation is separable and done a plane at a time; the grid is read in place
+when it is uncompressed raw data, so a large one does not need to fit in memory
+(a compressed or text one is decoded whole first, see above). The classification and the header (`VTKRSMP`) say which
 axes were resampled. Values on a stretched axis are interpolated, not
 conserved: integrate a field on the file's own cells where that matters. An axis
 whose widths are equal to within 1e-4 of their mean, or to what the stored

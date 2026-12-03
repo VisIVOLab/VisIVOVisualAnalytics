@@ -35,6 +35,12 @@ still drawing keeps its own, intact). Reopening fetches again, so a streamed
 snapshot that has moved on is read as it is now; each fetch has its own
 ``generation``, which the product cache's identity carries.
 
+The client connects when it is imported and when it is asked, so both run with
+a deadline (``VISIVO_HECUBA_TIMEOUT``, 30 s) and a failure is remembered for a
+while (``VISIVO_HECUBA_RETRY_SECONDS``, 30 s): a store that does not answer costs
+one wait, not one per classification. Threads asking for the same descriptor at
+once share one fetch.
+
 References are plain strings: ``<descriptor>::hecuba-family=gas|dark|star``.
 """
 from __future__ import annotations
@@ -43,7 +49,9 @@ import itertools
 import json
 import os
 import threading
+import time
 from collections import OrderedDict
+from concurrent.futures import Future
 from pathlib import Path
 
 import numpy as np
@@ -64,6 +72,13 @@ SLUGS = tuple(FAMILIES)
 #: Descriptors are small: a file larger than this is not one.
 MAX_DESCRIPTOR_BYTES = 64 * 1024
 MAX_STORES = 4
+#: Seconds the client may take to import or to answer a fetch (a store that does
+#: not answer must not hold a worker forever): ``VISIVO_HECUBA_TIMEOUT``.
+DEFAULT_TIMEOUT = 30.0
+#: Seconds a failure is remembered, so a route that classifies the same
+#: descriptor over and over does not retry (and wait) each time:
+#: ``VISIVO_HECUBA_RETRY_SECONDS``.
+DEFAULT_RETRY = 30.0
 
 INSTALL_HINT = ("Reading a Hecuba store needs the Hecuba Python client, which is not installed "
                 "in this backend's environment (https://github.com/bsc-dd/hecuba); install it "
@@ -120,32 +135,120 @@ def read_alias(path: str | Path) -> str:
 
 # ── the store ────────────────────────────────────────────────────────────────
 
+def _seconds(variable: str, default: float) -> float:
+    try:
+        value = float(os.environ.get(variable, default))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+_FAILURES: dict[str, tuple[float, str]] = {}      # key -> (until, message)
+_FAILURES_LOCK = threading.Lock()
+
+
+def _recent_failure(key: str) -> str | None:
+    with _FAILURES_LOCK:
+        known = _FAILURES.get(key)
+        if known is None:
+            return None
+        if time.monotonic() >= known[0]:
+            del _FAILURES[key]
+            return None
+        return known[1]
+
+
+def _fail(key: str, message: str) -> ValueError:
+    """The failure ``key`` had, remembered for a while and returned to raise."""
+    with _FAILURES_LOCK:
+        _FAILURES[key] = (time.monotonic() + _seconds("VISIVO_HECUBA_RETRY_SECONDS",
+                                                      DEFAULT_RETRY), message)
+    return ValueError(message)
+
+
+def _within(call, what: str):
+    """``call()`` with a deadline. The client connects to a store when imported
+    and when asked: it runs in its own (daemon) thread, so a store that does not
+    answer is a message after the deadline, not a worker lost for good (the
+    thread is left to finish or die with the process). What the call raises,
+    SystemExit of an import-time configuration included, is raised here."""
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["value"] = call()
+        except BaseException as exc:   # noqa: BLE001 - SystemExit must not end the thread silently
+            box["error"] = exc
+
+    seconds = _seconds("VISIVO_HECUBA_TIMEOUT", DEFAULT_TIMEOUT)
+    thread = threading.Thread(target=run, name="hecuba-client", daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        raise TimeoutError(f"{what} did not answer within {seconds:g} s (set "
+                           "VISIVO_HECUBA_TIMEOUT to wait longer).")
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
+def _what(exc: BaseException) -> str:
+    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+
+
+def _import_client():
+    from hecuba.hdict import StorageDict   # noqa: PLC0415 (optional dependency)
+    return StorageDict
+
+
 def _storage_dict_class():
     """The Hecuba ``StorageDict`` class; the one place the client is imported (a
     test replaces this function). Importing Hecuba connects to the store, so a
-    failure there is the store's, and is reported as such."""
+    failure there is the store's, and is reported as such: the import has a
+    deadline, a failure is remembered for a while, and a client that ends the
+    process by ``SystemExit`` (a bad configuration at import) is a message."""
+    known = _recent_failure("client")
+    if known is not None:
+        raise ValueError(known)
     try:
-        from hecuba.hdict import StorageDict   # noqa: PLC0415 (optional dependency)
+        return _within(_import_client, "Importing the Hecuba client")
+    except KeyboardInterrupt:
+        raise
     except ImportError as exc:
-        raise ValueError(INSTALL_HINT) from exc
-    except Exception as exc:   # noqa: BLE001 - the client raises its own on connect
-        raise ValueError(f"The Hecuba client could not reach its store: {exc}. Check "
-                         "CONTACT_NAMES and NODE_PORT in the backend's environment.") from exc
-    return StorageDict
+        raise _fail("client", INSTALL_HINT) from exc
+    except TimeoutError as exc:
+        raise _fail("client", str(exc)) from exc
+    except BaseException as exc:   # noqa: BLE001 - the client raises its own, SystemExit too
+        raise _fail("client", f"The Hecuba client could not reach its store: {_what(exc)}. Check "
+                              "CONTACT_NAMES and NODE_PORT in the backend's environment.") from exc
+
+
+def _first_item(alias: str):
+    store = _storage_dict_class().get_by_alias(alias)
+    return next(iter(store.items()), None)
 
 
 def fetch_array(alias: str) -> np.ndarray:
     """The ``StorageNumpy`` of the first item of the dict ``alias``, as a plain
-    2-D array: what the importer reads. ValueError says why it cannot."""
-    storage_dict = _storage_dict_class()
+    2-D array: what the importer reads. ValueError says why it cannot. The
+    fetch has a deadline, and a failure is remembered for a while (see
+    :func:`_within`)."""
+    key = f"alias:{alias}"
+    known = _recent_failure(key)
+    if known is not None:
+        raise ValueError(known)
+    _storage_dict_class()          # the client first: its own failure says what it is
     try:
-        store = storage_dict.get_by_alias(alias)
-        item = next(iter(store.items()), None)
+        item = _within(lambda: _first_item(alias), f"The Hecuba store (alias {alias!r})")
+    except KeyboardInterrupt:
+        raise
     except ValueError:
         raise
-    except Exception as exc:   # noqa: BLE001 - Hecuba raises RuntimeError and Cassandra's own
-        raise ValueError(f"The Hecuba store has no readable dict with alias {alias!r}: "
-                         f"{exc}") from exc
+    except TimeoutError as exc:
+        raise _fail(key, str(exc)) from exc
+    except BaseException as exc:   # noqa: BLE001 - Hecuba raises RuntimeError and Cassandra's own
+        raise _fail(key, f"The Hecuba store has no readable dict with alias {alias!r}: "
+                         f"{_what(exc)}") from exc
     if item is None:
         raise ValueError(f"The Hecuba dict {alias!r} holds no item (a streaming run that has not "
                          "written one yet).")
@@ -256,6 +359,7 @@ class Component:
 
 _STORES: "OrderedDict[tuple, HecubaSnapshot]" = OrderedDict()
 _LOCK = threading.Lock()
+_INFLIGHT: "dict[tuple, Future]" = {}     # key -> the fetch being made
 _GENERATIONS = itertools.count(1)
 
 
@@ -273,13 +377,25 @@ def open_snapshot(path: str | Path) -> HecubaSnapshot:
         if key in _STORES:
             _STORES.move_to_end(key)
             return _STORES[key]
-    snapshot = HecubaSnapshot(base)
+        pending = _INFLIGHT.get(key)
+        mine = pending is None
+        if mine:
+            pending = _INFLIGHT[key] = Future()
+    if not mine:
+        return pending.result()     # another thread is fetching it: one fetch, shared
+    try:
+        snapshot = HecubaSnapshot(base)
+    except BaseException as exc:
+        with _LOCK:
+            _INFLIGHT.pop(key, None)
+        pending.set_exception(exc)
+        raise
     with _LOCK:
-        if key in _STORES:          # another thread fetched it meanwhile: one array only
-            return _STORES[key]
+        _INFLIGHT.pop(key, None)
         _STORES[key] = snapshot
         while len(_STORES) > MAX_STORES:
             _STORES.popitem(last=False)     # dropped, not emptied: a reader keeps its own
+    pending.set_result(snapshot)
     return snapshot
 
 

@@ -205,3 +205,17 @@ async def test_a_species_opens_through_the_particle_routes(client, auth_headers,
     assert mesh["valid"] and mesh["num_rows"] == NM
     closed = await client.delete(f"/v1/datasets/{cat['dataset_id']}", headers=headers)
     assert closed.json()["closed"]
+
+
+def test_a_rank_that_would_build_a_million_columns_is_a_skipped_row(tmp_path):
+    (tmp_path / "d.bin").write_bytes(np.arange(10 * xt.MAX_RANK, dtype="<f4").tobytes())
+    rows = [("s", 10, "ok", 4, "float", 0, 0, "binary", "d.bin", "l", 1),
+            ("s", 10, "vast", 4, "float", 0, 0, "binary", "d.bin", "l", 10**9),
+            ("s", 10, "edge", 4, "float", 0, 0, "binary", "d.bin", "l", xt.MAX_RANK + 1),
+            ("s", 10, "most", 4, "float", 0, 0, "binary", "d.bin", "l", xt.MAX_RANK)]
+    path = tmp_path / "rank.xml"
+    path.write_text(index(rows))
+    species = xt.resolve(xt.xml_ref(path, "s"))
+    assert species.names[0] == "ok" and len(species.names) == 1 + xt.MAX_RANK
+    skipped = " | ".join(species.describe()["skipped"])
+    assert skipped.count("a rank outside") == 2 and "vast" in skipped and "edge" in skipped

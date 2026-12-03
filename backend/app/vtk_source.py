@@ -84,6 +84,12 @@ UNIFORM_RTOL = 1e-4
 FLOAT32_EPS = 6e-8
 #: More components than this in one array are not offered as fields.
 MAX_COMPONENTS = 9
+#: Bytes read at a time while looking for the appended data of an XML file.
+CHUNK = 8 << 20
+#: What zlib can at most turn one compressed byte into (deflate's bound is 1032).
+MAX_RATIO = 1040
+#: A decoded array may take this much of the memory still free.
+ROOM_FRACTION = 0.6
 
 _LEGACY_TYPES = {"bit": None, "char": "i1", "signed_char": "i1", "unsigned_char": "u1",
                  "short": "i2", "unsigned_short": "u2", "int": "i4", "unsigned_int": "u4",
@@ -216,6 +222,7 @@ class VtkFile:
         with self._lock:
             key = id(a)
             if key not in self._decoded:
+                _check_room(a)
                 self._decoded[key] = np.asarray(a.loader())
             return self._decoded[key]
 
@@ -224,7 +231,34 @@ class VtkFile:
         kept (a volume being copied does not stay in memory)."""
         if a.in_place:
             return self.values(a)
-        return a.values if a.values is not None else np.asarray(a.loader())
+        if a.values is not None:
+            return a.values
+        _check_room(a)
+        return np.asarray(a.loader())
+
+
+class TooLargeToDecode(ValueError, MemoryError):
+    """An array that would not fit in the free memory once decoded. A
+    ValueError too, so a reader's callers (classify, the routes) report its
+    message like any other file they cannot read."""
+
+
+def _room_for(need: int, what: str) -> None:
+    """Refuse to decode ``need`` bytes that do not fit in the memory still free:
+    a compressed or base64 array is decoded whole, and a file that declares a
+    grid of terabytes in a few kilobytes must not take the backend down."""
+    from .node_status import available_memory_bytes   # noqa: PLC0415
+    room = available_memory_bytes()
+    if room is not None and need > ROOM_FRACTION * room:
+        raise TooLargeToDecode(
+            f"{what} is {need >> 20} MB once decoded and {room >> 20} MB of memory is free: "
+            "it is compressed or text-encoded and is decoded whole. Write the file "
+            "uncompressed with raw appended data (read in place) or as a smaller grid.")
+
+
+def _check_room(a: Array) -> None:
+    need = a.ntuples * a.ncomp * a.dtype.itemsize
+    _room_for(need * (1 if a.dtype.isnative else 2), f"The array {a.name!r}")
 
 
 # ── legacy ───────────────────────────────────────────────────────────────────
@@ -247,6 +281,8 @@ class _Legacy:
 
     def skip(self, count: int, dtype: np.dtype) -> int:
         """The offset of ``count`` values of ``dtype`` and past them (binary)."""
+        if count < 0:
+            raise ValueError(f"{Path(self.path).name} states a negative count of values.")
         at = self.fh.tell()
         end = at + count * dtype.itemsize
         if end > self.size:
@@ -256,6 +292,8 @@ class _Legacy:
         return at
 
     def ascii(self, count: int, dtype: np.dtype) -> np.ndarray:
+        if count < 0:
+            raise ValueError(f"{Path(self.path).name} states a negative count of values.")
         got, parts = 0, []
         while got < count:
             raw = self.fh.readline()
@@ -278,6 +316,8 @@ class _Legacy:
         kind = _LEGACY_TYPES.get(vtype.lower())
         if kind is None:
             raise ValueError(f"VTK array {name!r} has the type {vtype!r}, which is not read.")
+        if ncomp < 1 or ntuples < 0:
+            raise ValueError(f"VTK array {name!r} has {ncomp} components and {ntuples} tuples.")
         count = ncomp * ntuples
         if self.binary:
             dtype = np.dtype(">" + kind)
@@ -312,6 +352,12 @@ class _Legacy:
             self.ascii(count, dtype)
 
 
+def _three(words: list[bytes], key: str) -> list[bytes]:
+    if len(words) < 4:
+        raise ValueError(f"{key} needs three values, the line has {len(words) - 1}.")
+    return words[1:4]
+
+
 def _legacy(path: str) -> VtkFile:
     rd = _Legacy(path)
     try:
@@ -339,13 +385,15 @@ def _legacy(path: str) -> VtkFile:
                               "UNSTRUCTURED_GRID": "unstructured"}.get(
                     words[1].upper().decode(), words[1].decode().lower())
             elif key == "DIMENSIONS":
-                vf.dims = tuple(int(w) for w in words[1:4])      # type: ignore[assignment]
+                vf.dims = tuple(int(w) for w in _three(words, "DIMENSIONS"))  # type: ignore[assignment]
+                if min(vf.dims) < 1:
+                    raise ValueError(f"{Path(path).name}: DIMENSIONS {vf.dims} must be positive.")
                 vf.npoints = int(np.prod(vf.dims))
                 vf.ncells = int(np.prod(vf.cells()))
             elif key == "ORIGIN":
-                vf.origin = tuple(float(w) for w in words[1:4])   # type: ignore[assignment]
+                vf.origin = tuple(float(w) for w in _three(words, "ORIGIN"))   # type: ignore[assignment]
             elif key in ("SPACING", "ASPECT_RATIO"):
-                vf.spacing = tuple(float(w) for w in words[1:4])  # type: ignore[assignment]
+                vf.spacing = tuple(float(w) for w in _three(words, key))  # type: ignore[assignment]
             elif key in ("X_COORDINATES", "Y_COORDINATES", "Z_COORDINATES"):
                 a = rd.array(key, "field", 1, int(words[1]), words[2].decode())
                 coords[key[0]] = np.array(vf.values(a), dtype=np.float64)
@@ -420,10 +468,19 @@ def _legacy(path: str) -> VtkFile:
 
 class _Xml:
     """What the decoders of an XML file need: its byte order, its size
-    integers, its compressor and where the appended data begins."""
+    integers, its compressor and where the appended data begins.
+
+    A file is not trusted for how much it inflates to: every decoder takes
+    ``limit``, the bytes the array may hold (what the grid it belongs to
+    declares), refuses a header that states more, and a block that does not
+    inflate to exactly the size its header gives."""
+
+    #: Bytes allowed to an array no grid size declares (field data).
+    UNDECLARED = 64 << 20
 
     def __init__(self, path: str, root: ElementTree.Element, appended: tuple | None):
         self.path = path
+        self.size = os.stat(path).st_size
         self.order = "<" if root.get("byte_order", "LittleEndian") == "LittleEndian" else ">"
         self.int = np.dtype(self.order + ("u8" if root.get("header_type", "UInt32") == "UInt64"
                                           else "u4"))
@@ -435,6 +492,9 @@ class _Xml:
         self.appended = appended        # (offset of the first data byte, "raw" | "base64")
 
     def region(self, start: int, length: int) -> bytes:
+        if start < 0 or length < 0 or start + length > self.size:
+            raise ValueError(f"{Path(self.path).name} is truncated: {length} bytes at {start} "
+                             "are past the end of the file.")
         with open(self.path, "rb") as fh:
             fh.seek(start)
             return fh.read(length)
@@ -445,17 +505,67 @@ class _Xml:
         """Characters of ``count`` header integers written as base64."""
         return 4 * math.ceil(self.int.itemsize * count / 3)
 
-    def _unblock(self, head: np.ndarray, payload: bytes) -> bytes:
-        """The data of a compressed array: ``head`` = (blocks, block size,
-        last block size, compressed sizes...), ``payload`` the blocks."""
-        sizes = [int(n) for n in head[3:3 + int(head[0])]]
-        out, at = [], 0
-        for n in sizes:
-            out.append(zlib.decompress(payload[at:at + n]))
-            at += n
-        return b"".join(out)
+    def _first(self, raw: bytes, limit: int) -> tuple[int, int, int, int]:
+        """(blocks, block size, last block size, bytes inflated) of the first
+        three header integers; refused when that many blocks cannot be in this
+        file or the total is more than ``limit``."""
+        blocks, size, last = (int(v) for v in np.frombuffer(raw, dtype=self.int)[:3])
+        if blocks * self.int.itemsize > self.size:
+            raise ValueError(f"{Path(self.path).name}: a header of {blocks} blocks does not "
+                             "fit in the file.")
+        if blocks and (size < 1 or last > size):
+            raise ValueError(f"{Path(self.path).name}: a block size of {size} (last block "
+                             f"{last}) is not one a writer produces.")
+        total = 0 if blocks == 0 else ((blocks - 1) * size + last if last else blocks * size)
+        if total > limit:
+            raise ValueError(f"{Path(self.path).name}: an array inflates to {total} bytes, "
+                             f"more than the {limit} its grid holds.")
+        return blocks, size, last, total
 
-    def decode_text(self, fetch) -> bytes:
+    def _plan(self, head: np.ndarray, limit: int) -> tuple[int, list[int], list[int]]:
+        """(bytes inflated, compressed size of each block, inflated size of each)
+        from the header alone, refused when a block states more than zlib can
+        expand to or more compressed bytes than its own inflated size could
+        need: the payload is read only after this, so a header cannot ask for
+        an allocation larger than what its grid holds."""
+        name = Path(self.path).name
+        blocks, size, last, total = self._first(head[:3].tobytes(), limit)
+        sizes = [int(n) for n in head[3:3 + blocks]]
+        wants = [last if (i == blocks - 1 and last) else size for i in range(blocks)]
+        for n, want in zip(sizes, wants):
+            if want > MAX_RATIO * n + 1024:
+                raise ValueError(f"{name}: a block of {n} bytes cannot inflate to the {want} "
+                                 "its header gives.")
+            if n > want + want // 100 + 1024:          # deflate stores, at worst, with ~0.03% overhead
+                raise ValueError(f"{name}: a block of {n} bytes is more than its {want} "
+                                 "inflated bytes could need.")
+        return total, sizes, wants
+
+    def _unblock(self, head: np.ndarray, payload: bytes, limit: int) -> bytes:
+        """The data of a compressed array: ``head`` = (blocks, block size,
+        last block size, compressed sizes...), ``payload`` the blocks. Each
+        block is inflated no further than its declared size and must end
+        there."""
+        name = Path(self.path).name
+        total, sizes, wants = self._plan(head, limit)
+        out = bytearray(total)
+        at = pos = 0
+        for n, want in zip(sizes, wants):
+            inflater = zlib.decompressobj()
+            try:
+                part = inflater.decompress(payload[at:at + n], want)
+                more = inflater.decompress(inflater.unconsumed_tail, 1)
+            except zlib.error as exc:
+                raise ValueError(f"{name}: a compressed block is damaged ({exc}).") from exc
+            if len(part) != want or more or not inflater.eof:
+                raise ValueError(f"{name}: a compressed block does not inflate to the {want} "
+                                 "bytes its header gives.")
+            out[pos:pos + want] = part
+            at += n
+            pos += want
+        return out        # type: ignore[return-value]
+
+    def decode_text(self, fetch, limit: int) -> bytes:
         """The bytes of an array written as base64; ``fetch(start, n)`` gives
         characters. Uncompressed, the size integer and the data are one base64
         stream; compressed, the header (sizes of the blocks) is encoded on its
@@ -463,15 +573,23 @@ class _Xml:
         size = self.int.itemsize
         if not self.compressed:
             nbytes = self.text_size(fetch)
+            if nbytes > limit:
+                raise ValueError(f"{Path(self.path).name}: an array of {nbytes} bytes, more "
+                                 f"than the {limit} its grid holds.")
+            _room_for(nbytes, "An array")
             chars = 4 * math.ceil((size + nbytes) / 3)
             return base64.b64decode(fetch(0, chars))[size:size + nbytes]
-        first = np.frombuffer(base64.b64decode(fetch(0, self._chars(3))), dtype=self.int)
-        blocks = int(first[0])
+        blocks, size_, _, inflated = self._first(base64.b64decode(fetch(0, self._chars(3))), limit)
         chars = self._chars(3 + blocks)
         head = np.frombuffer(base64.b64decode(fetch(0, chars)), dtype=self.int)
-        total = int(head[3:3 + blocks].sum())
+        self._plan(head, limit)
+        _room_for(inflated + min(size_, inflated), "An array")     # the output and one block
+        total = sum(int(n) for n in head[3:3 + blocks])
+        if total > self.size:
+            raise ValueError(f"{Path(self.path).name}: compressed blocks of {total} bytes do "
+                             "not fit in the file.")
         payload = base64.b64decode(fetch(chars, 4 * math.ceil(total / 3)))[:total]
-        return self._unblock(head, payload)
+        return self._unblock(head, payload, limit)
 
     def text_size(self, fetch) -> int:
         """The byte count an uncompressed base64 array states."""
@@ -479,80 +597,102 @@ class _Xml:
         head = base64.b64decode(fetch(0, 4 * math.ceil(size / 3)))[:size]
         return int(np.frombuffer(head, dtype=self.int)[0])
 
-    def decode_raw(self, offset: int) -> bytes:
+    def raw_size(self, base: int) -> int:
+        """The byte count an uncompressed raw appended array at ``base`` states,
+        refused when the data is not all in the file."""
+        size = self.int.itemsize
+        nbytes = int(np.frombuffer(self.region(base, size), dtype=self.int)[0])
+        if base + size + nbytes > self.size:
+            raise ValueError(f"{Path(self.path).name} is truncated: an array of {nbytes} bytes "
+                             "does not fit in the file.")
+        return nbytes
+
+    def decode_raw(self, offset: int, limit: int) -> bytes:
         """The bytes of an array of the raw appended data at ``offset``."""
         base = self.appended[0] + offset
         size = self.int.itemsize
         if not self.compressed:
-            nbytes = int(np.frombuffer(self.region(base, size), dtype=self.int)[0])
+            nbytes = self.raw_size(base)
+            if nbytes > limit:
+                raise ValueError(f"{Path(self.path).name}: an array of {nbytes} bytes, more "
+                                 f"than the {limit} its grid holds.")
+            _room_for(nbytes, "An array")
             return self.region(base + size, nbytes)
-        blocks = int(np.frombuffer(self.region(base, size), dtype=self.int)[0])
+        blocks, size_, _, inflated = self._first(self.region(base, 3 * size), limit)
         head = np.frombuffer(self.region(base, size * (3 + blocks)), dtype=self.int)
-        total = int(head[3:3 + blocks].sum())
-        return self._unblock(head, self.region(base + size * (3 + blocks), total))
+        self._plan(head, limit)
+        _room_for(inflated + min(size_, inflated), "An array")     # the output and one block
+        total = sum(int(n) for n in head[3:3 + blocks])
+        return self._unblock(head, self.region(base + size * (3 + blocks), total), limit)
 
 
-def _xml_array(ctx: _Xml, el: ElementTree.Element, assoc: str) -> Array:
+def _xml_array(ctx: _Xml, el: ElementTree.Element, assoc: str, count: int | None = None) -> Array:
+    """A DataArray. ``count``: the tuples the grid says it has; no array may
+    hold more (a compressed header is not trusted for how much it inflates to).
+    None where no grid declares it: :attr:`_Xml.UNDECLARED` bytes at most."""
     kind = _XML_TYPES.get(el.get("type", "Float32"))
     if kind is None:
         raise ValueError(f"DataArray {el.get('Name')!r} has the type {el.get('type')!r}, "
                          "which is not read.")
     ncomp = int(el.get("NumberOfComponents", "1"))
+    if ncomp < 1:
+        raise ValueError(f"DataArray {el.get('Name')!r} has {ncomp} components.")
     name = el.get("Name") or ("points" if assoc == "field" else "array")
     dtype = np.dtype(ctx.order + kind)
     fmt = el.get("format", "ascii")
+    limit = ctx.UNDECLARED if count is None else int(count) * ncomp * dtype.itemsize
 
     def finish(raw_values: np.ndarray) -> Array:
         return Array(name, assoc, ncomp, raw_values.size // ncomp, dtype, values=raw_values)
+
+    def native(raw: bytes) -> np.ndarray:
+        flat = np.frombuffer(raw, dtype=dtype)
+        return flat.astype(dtype.newbyteorder("="), copy=False)
 
     if fmt == "ascii":
         text = (el.text or "").split()
         return finish(np.array(text, dtype=dtype.newbyteorder("=")))
     if fmt == "binary":
         data = (el.text or "").strip()
-        raw = ctx.decode_text(lambda start, n: data[start:start + n])
-        flat = np.frombuffer(raw, dtype=dtype).astype(dtype.newbyteorder("="))
-        return finish(flat)
+        return finish(native(ctx.decode_text(lambda start, n: data[start:start + n], limit)))
     if fmt == "appended":
         if ctx.appended is None:
             raise ValueError(f"DataArray {name!r} is appended but the file has no AppendedData.")
         offset = int(el.get("offset", "0"))
         start, encoding = ctx.appended
         if encoding == "raw" and not ctx.compressed:
-            nbytes = int(np.frombuffer(ctx.region(start + offset, ctx.int.itemsize),
-                                       dtype=ctx.int)[0])
+            nbytes = ctx.raw_size(start + offset)
+            if nbytes > limit:
+                raise ValueError(f"DataArray {name!r} holds {nbytes} bytes, more than the "
+                                 f"{limit} its grid has.")
             return Array(name, assoc, ncomp, nbytes // (dtype.itemsize * ncomp), dtype,
                          offset=start + offset + ctx.int.itemsize)
         if encoding == "raw":
-            loader = lambda: np.frombuffer(ctx.decode_raw(offset), dtype=dtype).astype(  # noqa: E731
-                dtype.newbyteorder("="))
+            loader = lambda: native(ctx.decode_raw(offset, limit))  # noqa: E731
         else:
-            loader = lambda: np.frombuffer(ctx.decode_text(  # noqa: E731
-                lambda s, n: ctx.region(start + offset + s, n).decode("ascii")),
-                dtype=dtype).astype(dtype.newbyteorder("="))
-        return _sized(Array(name, assoc, ncomp, 0, dtype, loader=loader), ctx, offset, dtype)
+            loader = lambda: native(ctx.decode_text(  # noqa: E731
+                lambda s, n: ctx.region(start + offset + s, n).decode("ascii"), limit))
+        return _sized(Array(name, assoc, ncomp, 0, dtype, loader=loader), ctx, offset, dtype, limit)
     raise ValueError(f"DataArray {name!r}: the format {fmt!r} is not read.")
 
 
-def _sized(a: Array, ctx: _Xml, offset: int, dtype: np.dtype) -> Array:
+def _sized(a: Array, ctx: _Xml, offset: int, dtype: np.dtype, limit: int) -> Array:
     """The tuple count of a compressed or base64 appended array, from its header
-    (its first integers): the data is not decoded to know it."""
+    (its first integers): the data is not decoded to know it. A header that
+    states more than ``limit`` bytes is refused here, at parse."""
     start, encoding = ctx.appended
-    count = 3 if ctx.compressed else 1
     if not ctx.compressed and encoding != "raw":
         total = ctx.text_size(lambda s, n: ctx.region(start + offset + s, n).decode("ascii"))
+        if total > limit:
+            raise ValueError(f"DataArray {a.name!r} holds {total} bytes, more than the "
+                             f"{limit} its grid has.")
         a.ntuples = total // (dtype.itemsize * a.ncomp)
         return a
     if encoding == "raw":
-        head = np.frombuffer(ctx.region(start + offset, ctx.int.itemsize * count), dtype=ctx.int)
+        head = ctx.region(start + offset, ctx.int.itemsize * 3)
     else:
-        head = np.frombuffer(base64.b64decode(ctx.region(start + offset, ctx._chars(count))),
-                             dtype=ctx.int)
-    if ctx.compressed:
-        blocks, size, last = (int(v) for v in head)
-        total = 0 if blocks == 0 else ((blocks - 1) * size + last if last else blocks * size)
-    else:
-        total = int(head[0])
+        head = base64.b64decode(ctx.region(start + offset, ctx._chars(3)))
+    total = ctx._first(head, limit)[3]
     a.ntuples = total // (dtype.itemsize * a.ncomp)
     return a
 
@@ -563,13 +703,42 @@ def _extent(text: str) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
     return (e[1] - e[0] + 1, e[3] - e[2] + 1, e[5] - e[4] + 1), (e[0], e[2], e[4])
 
 
-def _xml(path: str) -> VtkFile:
+def _split_appended(path: str) -> tuple[bytes, int]:
+    """(the XML text, where ``<AppendedData`` begins or -1). The raw appended
+    data is binary and may be huge: the file is read in chunks until the tag is
+    found, wherever it is, and only what precedes it is kept as text."""
+    needle = b"<AppendedData"
+    pieces: list[bytes] = []
+    tail = b""
     with open(path, "rb") as fh:
-        head = fh.read(1 << 20)
-    cut = head.find(b"<AppendedData")
+        while True:
+            chunk = fh.read(CHUNK)
+            if not chunk:
+                return b"".join(pieces) + tail, -1
+            window = tail + chunk
+            hit = window.find(needle)
+            if hit >= 0:
+                text = b"".join(pieces) + window[:hit]
+                return text, len(text)
+            keep = len(needle) - 1
+            pieces.append(window[:-keep] if len(window) > keep else b"")
+            tail = window[-keep:] if len(window) > keep else window
+
+
+def _piece_tuples(vf: VtkFile, piece: ElementTree.Element, assoc: str) -> int:
+    """The tuples a piece's point or cell data holds, by what the piece says."""
+    if vf.is_volume:
+        return vf.npoints if assoc == "point" else vf.ncells
+    if assoc == "point":
+        return int(piece.get("NumberOfPoints", 0))
+    return sum(int(piece.get(k, 0)) for k in ("NumberOfCells", "NumberOfVerts", "NumberOfLines",
+                                              "NumberOfStrips", "NumberOfPolys"))
+
+
+def _xml(path: str) -> VtkFile:
+    text, cut = _split_appended(path)
     appended = None
     if cut >= 0:
-        # The raw appended data is binary: it is cut away before the text is parsed.
         with open(path, "rb") as fh:
             fh.seek(cut)
             tag = fh.read(512)
@@ -579,11 +748,7 @@ def _xml(path: str) -> VtkFile:
         if close < 0 or mark < 0:
             raise ValueError(f"{Path(path).name}: AppendedData does not begin with '_'.")
         appended = (cut + mark + 1, (enc.group(1).decode() if enc else "raw"))
-        with open(path, "rb") as fh:
-            text = fh.read(cut) + b"</VTKFile>"
-    else:
-        with open(path, "rb") as fh:
-            text = fh.read()
+        text += b"</VTKFile>"
     try:
         root = ElementTree.fromstring(text)
     except ElementTree.ParseError as exc:
@@ -613,14 +778,14 @@ def _xml(path: str) -> VtkFile:
             vf.spacing = tuple(float(v) for v in body.get("Spacing", "1 1 1").split())  # type: ignore[assignment]
             # The origin is where index 0 is; the extent may begin elsewhere.
             vf.origin = tuple(o + s * i for o, s, i in zip(origin, vf.spacing, first))  # type: ignore[assignment]
-        elif kind == "RectilinearGrid":
-            axes = piece.find("Coordinates").findall("DataArray")
-            vf.coords = [np.asarray(vf.decode(_xml_array(ctx, a, "field")), dtype=np.float64)
-                         for a in axes]
-        else:
-            vf.points = _xml_array(ctx, piece.find("Points").find("DataArray"), "field")
         vf.npoints = int(np.prod(vf.dims))
         vf.ncells = int(np.prod(vf.cells()))
+        if kind == "RectilinearGrid":
+            axes = piece.find("Coordinates").findall("DataArray")
+            vf.coords = [np.asarray(vf.decode(_xml_array(ctx, a, "field", n)), dtype=np.float64)
+                         for a, n in zip(axes, vf.dims)]
+        elif kind == "StructuredGrid":
+            vf.points = _xml_array(ctx, piece.find("Points").find("DataArray"), "field", vf.npoints)
         sources = [piece]
     else:
         sources = pieces
@@ -629,9 +794,11 @@ def _xml(path: str) -> VtkFile:
                         + int(p.get("NumberOfLines", 0)) + int(p.get("NumberOfStrips", 0))
                         + int(p.get("NumberOfPolys", 0)) for p in pieces)
         if len(pieces) == 1:
-            vf.points = _xml_array(ctx, pieces[0].find("Points").find("DataArray"), "field")
+            vf.points = _xml_array(ctx, pieces[0].find("Points").find("DataArray"), "field",
+                                   vf.npoints)
         else:
-            parts = [_xml_array(ctx, p.find("Points").find("DataArray"), "field") for p in pieces]
+            parts = [_xml_array(ctx, p.find("Points").find("DataArray"), "field",
+                                int(p.get("NumberOfPoints", 0))) for p in pieces]
             vf.points = Array("points", "field", 3, vf.npoints, parts[0].dtype.newbyteorder("="),
                               loader=lambda parts=parts: np.concatenate(
                                   [vf.decode(a) for a in parts]))
@@ -643,7 +810,7 @@ def _xml(path: str) -> VtkFile:
                 continue
             for da in node.findall("DataArray"):
                 point_sets.setdefault((assoc, da.get("Name") or "array"), []).append(  # type: ignore[arg-type]
-                    _xml_array(ctx, da, assoc))
+                    _xml_array(ctx, da, assoc, _piece_tuples(vf, p, assoc)))
     for (assoc, name), parts in point_sets.items():     # type: ignore[misc]
         if len(parts) == 1:
             vf.arrays.append(parts[0])
@@ -656,8 +823,11 @@ def _xml(path: str) -> VtkFile:
     if fd is not None:
         for da in fd.findall("DataArray"):
             if da.get("type") in _XML_TYPES:
+                tuples = da.get("NumberOfTuples")
                 vf.fielddata[da.get("Name", "")] = np.asarray(
-                    vf.decode(_xml_array(ctx, da, "field")), dtype=np.float64)
+                    vf.decode(_xml_array(ctx, da, "field",
+                                         int(tuples) if tuples is not None else None)),
+                    dtype=np.float64)
     return vf
 
 
@@ -673,7 +843,20 @@ MAX_FILES = 8
 def _parse(path: str) -> VtkFile:
     with open(path, "rb") as fh:
         magic = fh.read(len(LEGACY_MAGIC))
-    vf = _legacy(path) if magic.lower() == LEGACY_MAGIC.lower() else _xml(path)
+    try:
+        vf = _legacy(path) if magic.lower() == LEGACY_MAGIC.lower() else _xml(path)
+    except (ValueError, OSError, MemoryError):
+        raise
+    except Exception as exc:
+        # A header the parsers did not expect (a short line, a zero component
+        # count, a missing child) is a damaged file, not a bug: one error kind.
+        raise ValueError(f"{Path(path).name} is not a readable VTK file "
+                         f"({type(exc).__name__}: {exc}).") from exc
+    if vf.points is not None and vf.points.ncomp != 3:
+        # VTK's points are always (x, y, z); a 2-component array is not padded
+        # to z = 0 here: it is not a layout VTK's own writers produce.
+        raise ValueError(f"{Path(path).name}: the points have {vf.points.ncomp} components, "
+                         "not 3 (x, y, z).")
     if vf.dataset == "rectilinear" and vf.coords is None:
         raise ValueError(f"{Path(path).name}: a rectilinear grid without coordinates.")
     return vf

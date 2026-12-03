@@ -450,14 +450,19 @@ def tipsy_dataset_path(path: str | Path, allowed=None) -> tuple[str, str] | None
     """``(reference, "tipsy")`` a Tipsy file opens by, given the file or a
     family reference; None when ``path`` is no Tipsy file. ``allowed`` (path ->
     bool) must pass the arrays beside the file too: one that does not (a link
-    out of the data roots) raises PermissionError before any is read."""
+    out of the data roots) raises PermissionError before any values are read; a file
+    beside it that is not an array of the snapshot does not count."""
     base, slug = split_ref(path)
     p = Path(base)
-    if not p.is_file() or detect(p) is None:
+    header = detect(p) if p.is_file() else None
+    if header is None:
         return None
     if allowed is not None:
         for aux in aux_candidates(p):
-            if not allowed(str(aux)):
+            # Only a file that is one of this snapshot's arrays matters: a stray
+            # link beside it (a log, a note) is ignored by the snapshot too, and
+            # must not stop it opening. Its first bytes are read to know which.
+            if not allowed(str(aux)) and _read_aux(aux, header) is not None:
                 raise PermissionError(f"{aux.name}, an array beside this snapshot, lies outside "
                                       "the folders this backend may read.")
     snap = open_snapshot(p)

@@ -557,3 +557,242 @@ def test_the_preview_says_what_the_file_holds(tmp_path):
     assert "field: TIME = 2.5" in p["text"] and "title: PLUTO 4.4 VTK Data" in p["text"]
     xml = vf.write_polydata(tmp_path / "p.vtp", XYZ, point={"mass": MASS})
     assert preview_path(xml)["format"] == "VTK xml polydata"
+
+
+# ── hostile files (review of #727) ───────────────────────────────────────────
+
+def _appended_vti(path, dims, body: bytes, compressed=True, point=True):
+    """A one-array ImageData whose appended data is ``body``, byte for byte: the
+    headers a real writer would have written are the test's to write wrong."""
+    nx, ny, nz = dims
+    comp = ' compressor="vtkZLibDataCompressor"' if compressed else ""
+    extent = f"0 {nx - 1} 0 {ny - 1} 0 {nz - 1}"
+    where, other = ("PointData", "CellData") if point else ("CellData", "PointData")
+    head = (f'<?xml version="1.0"?>\n<VTKFile type="ImageData" version="1.0" '
+            f'byte_order="LittleEndian" header_type="UInt32"{comp}>\n'
+            f'<ImageData WholeExtent="{extent}" Origin="0 0 0" Spacing="1 1 1">'
+            f'<Piece Extent="{extent}"><{where}><DataArray type="Float32" Name="rho" '
+            f'format="appended" offset="0"/></{where}><{other}/></Piece></ImageData>\n'
+            '<AppendedData encoding="raw">\n_')
+    path.write_bytes(head.encode() + body + b"\n</AppendedData>\n</VTKFile>\n")
+    return path
+
+
+def _block_header(size, last, sizes):
+    import struct
+    return struct.pack("<3I", len(sizes), size, last) + struct.pack(f"<{len(sizes)}I", *sizes)
+
+
+def _detail(path) -> str:
+    v = classify_path(path)
+    assert v["opener"] == "unsupported", v
+    return v["detail"]
+
+
+def test_a_header_that_inflates_to_more_than_the_grid_holds_is_refused_at_parse(tmp_path):
+    packed = zlib.compress(bytes(64 << 20))              # 64 MiB of zeros in ~64 KB
+    body = _block_header(64 << 20, 0, [len(packed)]) + packed
+    path = _appended_vti(tmp_path / "bomb.vti", (4, 4, 4), body)    # the grid holds 256 bytes
+    assert path.stat().st_size < 1 << 20
+    assert "more than the" in _detail(path)
+
+
+def test_a_block_that_inflates_beyond_its_declared_size_is_cut_short_and_refused(tmp_path):
+    import tracemalloc
+    packed = zlib.compress(bytes(64 << 20))
+    body = _block_header(256, 0, [len(packed)]) + packed   # honest header, a lying block
+    path = _appended_vti(tmp_path / "bomb2.vti", (4, 4, 4), body)
+    parsed = vs.open_file(path)                          # the header is within the grid: parses
+    tracemalloc.start()
+    try:
+        with pytest.raises(ValueError, match="could need|does not inflate"):
+            parsed.values(parsed.arrays[0])
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 4 << 20                                # never the 64 MiB it holds
+
+
+def test_a_block_count_that_cannot_be_in_the_file_is_refused_before_it_is_read(tmp_path):
+    import struct
+    path = _appended_vti(tmp_path / "many.vti", (4, 4, 4), struct.pack("<3I", 2**31 - 1, 8, 0))
+    assert "does not fit" in _detail(path)
+
+
+def test_a_block_cannot_inflate_to_more_than_zlib_can_expand_it(tmp_path):
+    packed = zlib.compress(b"x")                         # ~9 bytes
+    body = _block_header(4_000_000, 0, [len(packed)]) + packed
+    path = _appended_vti(tmp_path / "ratio.vti", (101, 101, 101), body)    # holds 4 MB: header fits
+    parsed = vs.open_file(path)
+    with pytest.raises(ValueError, match="cannot inflate"):
+        parsed.values(parsed.arrays[0])
+
+
+def test_an_inline_compressed_array_is_bounded_like_an_appended_one(tmp_path):
+    import struct
+    packed = zlib.compress(bytes(8 << 20))
+    head = struct.pack("<3I", 1, 8 << 20, 0) + struct.pack("<1I", len(packed))
+    text = (base64.b64encode(head) + base64.b64encode(packed)).decode()
+    path = tmp_path / "inline.vti"
+    path.write_text(
+        '<VTKFile type="ImageData" version="1.0" byte_order="LittleEndian" '
+        'header_type="UInt32" compressor="vtkZLibDataCompressor"><ImageData WholeExtent="0 3 0 3 0 3" '
+        'Origin="0 0 0" Spacing="1 1 1"><Piece Extent="0 3 0 3 0 3"><PointData>'
+        f'<DataArray type="Float32" Name="rho" format="binary">{text}</DataArray></PointData>'
+        '</Piece></ImageData></VTKFile>')
+    assert "more than the" in _detail(path)
+
+
+def test_a_decoded_array_that_does_not_fit_in_free_memory_is_refused_not_decoded(tmp_path,
+                                                                                monkeypatch):
+    from app import node_status
+    path = vf.write_rectilinear(tmp_path / "g.vtr", X, Y, Z, cell={"rho": RHO}, mode="appended",
+                                compress=True)
+    ref = vs.canonical_ref(str(path))
+    monkeypatch.setattr(node_status, "available_memory_bytes", lambda: 100)
+    with pytest.raises(MemoryError, match="decoded whole"):
+        vs.volume_placement(ref)                          # the copy decodes the array
+    parsed = vs.open_file(path)
+    with pytest.raises(MemoryError):
+        parsed.values(parsed.arrays[0])
+    monkeypatch.setattr(node_status, "available_memory_bytes", lambda: 1 << 30)
+    np.testing.assert_array_equal(cube(ref), RHO)         # room: read as always
+
+
+def test_an_uncompressed_appended_array_that_runs_past_the_file_is_refused_at_parse(tmp_path):
+    path = vf.write_image(tmp_path / "g.vti", (NX, NY, NZ), point={"rho": RHO}, mode="appended")
+    data = path.read_bytes()
+    path.write_bytes(data[:len(data) - 200])             # the last array is cut short
+    assert "truncated" in _detail(path)
+
+
+def test_a_zero_component_count_is_a_damaged_file_not_a_crash(tmp_path):
+    path = tmp_path / "zero.vtu"
+    path.write_text('<VTKFile type="UnstructuredGrid" version="1.0" byte_order="LittleEndian">'
+                    '<UnstructuredGrid><Piece NumberOfPoints="2" NumberOfCells="0"><Points>'
+                    '<DataArray type="Float32" NumberOfComponents="0" format="ascii">1 2 3 4 5 6'
+                    '</DataArray></Points></Piece></UnstructuredGrid></VTKFile>')
+    with pytest.raises(ValueError, match="0 components"):
+        vs.open_file(path)
+    assert "0 components" in _detail(path)
+
+
+@pytest.mark.parametrize("text", [
+    "DATASET STRUCTURED_POINTS\nDIMENSIONS 3\n",                       # a short line
+    "DATASET POLYDATA\nPOINTS\n",
+    "DATASET POLYDATA\nPOINTS x float\n",
+    "DATASET STRUCTURED_POINTS\nDIMENSIONS 2 2 2\nCELL_DATA 8\nSCALARS a float 0\n"
+    "LOOKUP_TABLE default\n1\n",
+    "DATASET STRUCTURED_POINTS\nDIMENSIONS 2 2 2\nPOINT_DATA -8\nSCALARS a float\n"
+    "LOOKUP_TABLE default\n",
+])
+def test_a_legacy_header_that_does_not_parse_is_a_value_error(tmp_path, text):
+    path = tmp_path / "bad.vtk"
+    path.write_bytes(("# vtk DataFile Version 3.0\ntitle\nASCII\n" + text).encode())
+    with pytest.raises(ValueError):
+        vs.open_file(path)
+
+
+@pytest.mark.parametrize("mode", ["BINARY", "ASCII"])
+def test_a_negative_count_in_a_legacy_file_is_refused_not_a_seek_error(tmp_path, mode):
+    path = tmp_path / "neg.vtk"
+    path.write_bytes((f"# vtk DataFile Version 3.0\ntitle\n{mode}\nDATASET POLYDATA\n"
+                      "POINTS -5 float\n").encode() + bytes(64))
+    with pytest.raises(ValueError, match="negative|components and"):
+        vs.open_file(path)
+    assert "not found" not in _detail(path).lower()            # not "file not found"
+
+
+def test_appended_data_is_found_wherever_it_begins(tmp_path):
+    path = vf.write_rectilinear(tmp_path / "g.vtr", X, Y, Z, cell={"rho": RHO}, mode="appended")
+    data = path.read_bytes()
+    cut = data.index(b"<AppendedData")
+    padded = tmp_path / "padded.vtr"
+    padded.write_bytes(data[:cut] + b"<!--" + b"x" * (3 << 20) + b"-->\n" + data[cut:])
+    assert padded.stat().st_size > (3 << 20)
+    np.testing.assert_array_equal(cube(vs.canonical_ref(str(padded))), RHO)
+
+
+@pytest.mark.parametrize("chunk", [7, 13, 64])
+def test_the_appended_tag_is_found_across_any_chunk_boundary(tmp_path, monkeypatch, chunk):
+    path = vf.write_rectilinear(tmp_path / "g.vtr", X, Y, Z, cell={"rho": RHO}, mode="appended")
+    monkeypatch.setattr(vs, "CHUNK", chunk)
+    np.testing.assert_array_equal(cube(vs.canonical_ref(str(path))), RHO)
+    ascii_ = vf.write_rectilinear(tmp_path / "a.vtr", X, Y, Z, cell={"rho": RHO}, mode="ascii")
+    np.testing.assert_allclose(cube(vs.canonical_ref(str(ascii_))), RHO, rtol=1e-6)
+
+
+def test_points_with_two_components_are_refused_not_reshaped_wrong(tmp_path):
+    path = tmp_path / "flat.vtp"
+    path.write_text('<VTKFile type="PolyData" version="1.0" byte_order="LittleEndian"><PolyData>'
+                    '<Piece NumberOfPoints="2" NumberOfVerts="0" NumberOfLines="0" '
+                    'NumberOfStrips="0" NumberOfPolys="0"><Points><DataArray type="Float32" '
+                    'NumberOfComponents="2" format="ascii">1 2 3 4</DataArray></Points></Piece>'
+                    '</PolyData></VTKFile>')
+    with pytest.raises(ValueError, match="2 components, not 3"):
+        vs.open_file(path)
+    assert "not 3" in _detail(path)
+
+
+def test_a_zero_sized_block_is_refused_not_read_as_unlimited(tmp_path, monkeypatch):
+    import tracemalloc
+    monkeypatch.setattr(vs, "CHUNK", 1 << 16)             # the 8 MiB read buffer is not the subject
+    packed = zlib.compress(bytes(16 << 20))
+    body = _block_header(0, 0, [len(packed)]) + packed            # size 0: "no limit" to zlib
+    path = _appended_vti(tmp_path / "zero.vti", (4, 4, 4), body)
+    tracemalloc.start()
+    try:
+        assert "not one a writer produces" in _detail(path)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 4 << 20
+
+
+def test_an_inline_array_is_not_decoded_when_it_does_not_fit_in_free_memory(tmp_path,
+                                                                           monkeypatch):
+    import struct
+    from app import node_status
+    raw = bytes(1 << 20)                                  # 1 MiB: the grid holds it
+    packed = zlib.compress(raw)
+    head = struct.pack("<3I", 1, len(raw), 0) + struct.pack("<1I", len(packed))
+    text = (base64.b64encode(head) + base64.b64encode(packed)).decode()
+    path = tmp_path / "inline.vti"
+    path.write_text(
+        '<VTKFile type="ImageData" version="1.0" byte_order="LittleEndian" '
+        'header_type="UInt32" compressor="vtkZLibDataCompressor"><ImageData '
+        'WholeExtent="0 63 0 63 0 63" Origin="0 0 0" Spacing="1 1 1"><Piece '
+        'Extent="0 63 0 63 0 63"><PointData>'
+        f'<DataArray type="Float32" Name="rho" format="binary">{text}</DataArray></PointData>'
+        '</Piece></ImageData></VTKFile>')
+    monkeypatch.setattr(node_status, "available_memory_bytes", lambda: 100)
+    with pytest.raises(vs.TooLargeToDecode):
+        vs.open_file(path)
+    assert "decoded whole" in _detail(path)               # a message, not a server error
+
+
+def test_compressed_coordinates_that_do_not_fit_are_a_readable_verdict(tmp_path, monkeypatch):
+    from app import node_status
+    path = vf.write_rectilinear(tmp_path / "g.vtr", X, Y, Z, cell={"rho": RHO}, mode="binary",
+                                compress=True)
+    monkeypatch.setattr(node_status, "available_memory_bytes", lambda: 10)
+    assert "decoded whole" in _detail(path)
+
+
+def test_a_block_that_states_a_huge_compressed_size_is_refused_before_it_is_read(tmp_path,
+                                                                                  monkeypatch):
+    import tracemalloc
+    monkeypatch.setattr(vs, "CHUNK", 1 << 16)
+    n = 32 << 20                                          # compressed bytes the header claims
+    path = _appended_vti(tmp_path / "sparse.vti", (4, 4, 4), _block_header(256, 0, [n]))
+    with open(path, "r+b") as fh:
+        fh.truncate(path.stat().st_size + n)              # a sparse file: the bytes exist
+    parsed = vs.open_file(path)
+    tracemalloc.start()
+    try:
+        with pytest.raises(ValueError, match="could need"):
+            parsed.values(parsed.arrays[0])
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 4 << 20

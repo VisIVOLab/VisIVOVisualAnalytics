@@ -220,3 +220,15 @@ async def test_a_family_opens_through_the_particle_routes(client, auth_headers, 
     assert s.status_code == 200 and len(s.content) > 0
     closed = await client.delete(f"/v1/datasets/{dark['dataset_id']}", headers=headers)
     assert closed.json()["closed"]
+
+
+def test_a_stray_file_beside_the_snapshot_outside_the_roots_does_not_block_it(tmp_path, parts):
+    path = _snap(tmp_path, parts)
+    inside = str(tmp_path / "run.000100")
+    (tmp_path / "run.000100.log").write_text("a note about the run, not an array\n")
+    (tmp_path / "run.000100.tiny").write_bytes(b"ab")
+    assert ts.tipsy_dataset_path(path, lambda p: p == inside) is not None
+    # an array of the snapshot that is not allowed still stops it
+    write_aux_binary(path + ".iord", np.arange(NG + ND + NS), dtype="i4")
+    with pytest.raises(PermissionError, match="iord"):
+        ts.tipsy_dataset_path(path, lambda p: p == inside)

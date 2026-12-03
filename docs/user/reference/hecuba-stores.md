@@ -47,3 +47,10 @@ The array is fetched when the descriptor is opened and kept whole in the memory 
 the backend until the last family of it closes. Closing and opening again fetches
 it again, so a run that has streamed further is read as it is now. Data of the
 store are not watched: reopen to refresh.
+
+The client connects to the store when it is imported and when it is asked, so
+both have a deadline: 30 seconds, or `VISIVO_HECUBA_TIMEOUT` (seconds) in the
+backend's environment. A store that does not answer, or fails, is reported once
+and the same answer is given for the next 30 seconds
+(`VISIVO_HECUBA_RETRY_SECONDS`), so browsing a folder does not wait again for
+every classification. Two windows opening one descriptor at once share one fetch.

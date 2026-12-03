@@ -311,3 +311,155 @@ async def test_a_family_opens_through_the_particle_routes(client, auth_headers, 
     assert s.status_code == 200 and len(s.content) > 0
     closed = await client.delete(f"/v1/datasets/{star['dataset_id']}", headers=headers)
     assert closed.json()["closed"]
+
+
+# ── a client that hangs, exits or fails again and again (review of #727) ─────
+
+@pytest.fixture(autouse=True)
+def _forget_failures(monkeypatch):
+    hs._FAILURES.clear()
+    hs._INFLIGHT.clear()
+    monkeypatch.setenv("VISIVO_HECUBA_TIMEOUT", "0.3")
+    yield
+    hs._FAILURES.clear()
+    hs._INFLIGHT.clear()
+
+
+def test_a_client_that_ends_the_process_at_import_is_a_message_not_an_exit(monkeypatch):
+    def exits():
+        raise SystemExit(2)
+
+    monkeypatch.setattr(hs, "_import_client", exits)
+    with pytest.raises(ValueError, match="could not reach its store.*SystemExit"):
+        hs._storage_dict_class()
+
+
+def test_a_keyboard_interrupt_is_not_swallowed_as_a_store_failure(monkeypatch):
+    def interrupted():
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(hs, "_import_client", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        hs._storage_dict_class()
+
+
+def test_an_import_that_never_returns_is_a_timeout_message_and_is_not_retried(monkeypatch):
+    import threading
+    import time
+    calls, gate = [], threading.Event()
+
+    def hangs():
+        calls.append(1)
+        gate.wait(10)
+
+    monkeypatch.setattr(hs, "_import_client", hangs)
+    t0 = time.monotonic()
+    with pytest.raises(ValueError, match="did not answer within 0.3 s"):
+        hs._storage_dict_class()
+    assert time.monotonic() - t0 < 3
+    with pytest.raises(ValueError, match="did not answer"):       # remembered: no second wait
+        hs._storage_dict_class()
+    assert len(calls) == 1
+    gate.set()
+
+
+def test_a_failed_import_is_remembered_for_a_while_then_tried_again(monkeypatch):
+    import time
+    calls = []
+
+    def fails():
+        calls.append(1)
+        raise ImportError("no hecuba")
+
+    monkeypatch.setattr(hs, "_import_client", fails)
+    monkeypatch.setenv("VISIVO_HECUBA_RETRY_SECONDS", "0.2")
+    for _ in range(3):
+        with pytest.raises(ValueError, match="Hecuba Python client"):
+            hs._storage_dict_class()
+    assert len(calls) == 1
+    time.sleep(0.3)
+    with pytest.raises(ValueError):
+        hs._storage_dict_class()
+    assert len(calls) == 2
+
+
+def test_a_store_that_does_not_answer_is_a_timeout_and_the_failure_is_remembered(
+        store, tmp_path, monkeypatch):
+    import threading
+    gate = threading.Event()
+
+    class Hangs:
+        asked = 0
+
+        @classmethod
+        def get_by_alias(cls, alias):
+            cls.asked += 1
+            gate.wait(10)
+
+    monkeypatch.setattr(hs, "_storage_dict_class", lambda: Hangs)
+    path = descriptor(tmp_path)
+    for _ in range(3):
+        with pytest.raises(ValueError, match="did not answer within"):
+            hs.open_snapshot(path)
+    assert Hangs.asked == 1
+    gate.set()
+
+
+def test_classify_does_not_wait_again_for_a_store_that_failed(store, tmp_path):
+    FakeStorageDict.stores = {}
+    path = descriptor(tmp_path)
+    for _ in range(3):
+        v = classify_path(path)
+        assert v["opener"] == "unsupported" and "no readable dict" in v["detail"]
+    assert len(FakeStorageDict.asked) == 1
+
+
+def test_threads_opening_one_descriptor_share_one_fetch(store, tmp_path):
+    import threading
+    import time
+    path = descriptor(tmp_path)
+    real = FakeStorageDict.get_by_alias.__func__
+
+    def slow(cls, alias):
+        time.sleep(0.2)
+        return real(cls, alias)
+
+    FakeStorageDict.get_by_alias = classmethod(slow)
+    try:
+        found, barrier = [], threading.Barrier(4)
+
+        def work():
+            barrier.wait()
+            found.append(hs.open_snapshot(path))
+
+        threads = [threading.Thread(target=work) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        FakeStorageDict.get_by_alias = classmethod(real)
+    assert FakeStorageDict.asked == [ALIAS]                   # one fetch, not four
+    assert len({id(s) for s in found}) == 1 and hs._INFLIGHT == {}
+
+
+def test_a_failed_fetch_reaches_every_thread_that_waited_for_it(store, tmp_path):
+    import threading
+    FakeStorageDict.stores = {}
+    path = descriptor(tmp_path)
+    errors, barrier = [], threading.Barrier(3)
+
+    def work():
+        barrier.wait()
+        try:
+            hs.open_snapshot(path)
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    threads = [threading.Thread(target=work) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(errors) == 3 and all("no readable dict" in e for e in errors)
+    assert hs._INFLIGHT == {}

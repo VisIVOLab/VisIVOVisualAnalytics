@@ -132,11 +132,11 @@ inline const QList<FileTypeInfo> &fileTypes()
         // unstructured grids as points; PLUTO's .vtk output is one.
         { FileType::Vtk, "vtk"_L1, u"VTK files"_s,
           { u".vtk"_s, u".vti"_s, u".vtr"_s, u".vts"_s, u".vtp"_s, u".vtu"_s } },
-        // CASA images and MIRIAD datasets (#495): directories the backend recognises by
-        // their content, so the group has no names of its own.
         // Hecuba stores (#553): a descriptor file names the alias of the particle
         // dict; the backend needs the Hecuba client to read the store.
         { FileType::Hecuba, "hecuba"_L1, u"Hecuba store descriptors"_s, { u".hecuba"_s } },
+        // CASA images and MIRIAD datasets (#495): directories the backend recognises by
+        // their content, so the group has no names of its own.
         { FileType::RadioImage, "radio-image"_L1, u"CASA and MIRIAD images"_s, {} },
         { FileType::AllFiles, "all-files"_L1, u"All files"_s, {} },
     };

@@ -57,6 +57,9 @@ import numpy as np
 REF_SEP = "::xml-species="
 REQUIRED = ("Species", "Arraysize", "Field", "Precision", "Type", "Stride", "Offset",
             "Format", "href", "Endianism", "Rank")
+#: Most components a field may have (3 is a position, 9 a tensor): a larger
+#: Rank would build that many columns for one row of a file.
+MAX_RANK = 16
 _REMOTE = ("http://", "https://", "ftp://", "sftp://")
 #: The importer's spellings of a type (its first letter in either case is
 #: enough, and all capitals), by what they are: (kind, byte sizes accepted).
@@ -177,9 +180,9 @@ def _read_index(path: str) -> tuple[list[FieldRow], list[str]]:
             skipped.append(f"row {number} ({species}/{field}): {precision} bytes is not the "
                            f"size of a {type_name} here ({spec[1][0]})")
             continue
-        if min(stride, offset) < 0 or rank < 1:
+        if min(stride, offset) < 0 or not 1 <= rank <= MAX_RANK:
             skipped.append(f"row {number} ({species}/{field}): a negative stride or offset, or "
-                           "a rank below 1")
+                           f"a rank outside 1..{MAX_RANK}")
             continue
         href = get("href")
         if href.lower().startswith(_REMOTE):
