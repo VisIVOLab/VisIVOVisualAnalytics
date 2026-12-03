@@ -14,10 +14,12 @@
 #include <QDebug>
 #include <QScopeGuard>
 #include <QElapsedTimer>
+#include <QMetaObject>
 #include <QSurfaceFormat>
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -509,15 +511,17 @@ void ParticleGLView::initializeGL()
         || !m_tonePass->addShaderFromSourceCode(QOpenGLShader::Vertex, kToneVertex)
         || !m_tonePass->addShaderFromSourceCode(QOpenGLShader::Fragment, kToneFragment)
         || !m_tonePass->link()) {
-        emit failed(u"The GPU preview's shaders did not build: "_s + m_splat->log()
-                    + m_tonePass->log());
+        const QString reason = u"The GPU preview's shaders did not build: "_s + m_splat->log()
+                + m_tonePass->log();
+        emitAfterPaint([this, reason]() { emit failed(reason); });   // its caller swaps pages
         return;
     }
     m_march = std::make_unique<QOpenGLShaderProgram>();
     if (!m_march->addShaderFromSourceCode(QOpenGLShader::Vertex, kToneVertex)
         || !m_march->addShaderFromSourceCode(QOpenGLShader::Fragment, kMarchFragment)
         || !m_march->link()) {
-        emit failed(u"The GPU preview's ray-march did not build: "_s + m_march->log());
+        const QString reason = u"The GPU preview's ray-march did not build: "_s + m_march->log();
+        emitAfterPaint([this, reason]() { emit failed(reason); });
         return;
     }
     m_vao = std::make_unique<QOpenGLVertexArrayObject>();
@@ -929,12 +933,24 @@ void ParticleGLView::paintGL()
                                  QRectF(rect.x() / dpr, rect.y() / dpr, rect.width() / dpr,
                                         rect.height() / dpr),
                                  m_camera, overlay());
-    if (m_framePending) {
-        m_framePending = false;
-        emit frameReady();
-    }
-    if (m_overlayPending) {
-        m_overlayPending = false;
-        emit overlayChanged();
-    }
+    painter.end();
+    const bool frame = std::exchange(m_framePending, false);
+    const bool overlayDue = std::exchange(m_overlayPending, false);
+    if (frame || overlayDue)
+        emitAfterPaint([this, frame, overlayDue]() {
+            if (frame)
+                emit frameReady();
+            if (overlayDue)
+                emit overlayChanged();
+        });
+}
+
+void ParticleGLView::emitAfterPaint(std::function<void()> emitter)
+{
+    // The listeners show, hide and resize the widgets around this one (the colour-bar strip
+    // beside it, the loading cover over it). Run inside paintGL, a resize recreates this
+    // widget's texture while the window's compositor already holds the old one for the flush
+    // that follows, and that flush reads a freed texture (#733). So they hear of it once this
+    // paint, and the flush, are over; the posted call is dropped if the view is gone by then.
+    QMetaObject::invokeMethod(this, std::move(emitter), Qt::QueuedConnection);
 }

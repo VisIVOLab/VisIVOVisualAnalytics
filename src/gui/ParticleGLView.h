@@ -28,6 +28,7 @@
 #include <QVector3D>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -141,6 +142,9 @@ protected:
 
 private:
     QRect imageRect() const;
+    /// Runs @p emitter (the signals initializeGL and paintGL raise) on the next turn of the
+    /// event loop, never inside the paint itself.
+    void emitAfterPaint(std::function<void()> emitter);
     /// The map's brightness window, log10 of the density, as the tone pass
     /// uses it (the backend's density_brightness).
     void densityWindow(double &lo, double &hi) const;
