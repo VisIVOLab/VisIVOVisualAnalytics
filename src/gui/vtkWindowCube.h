@@ -7,6 +7,7 @@
 #include "ContourSets.h"
 #include "RemoteSessionRecovery.h"
 #include "WcsAxisTicks.h"
+#include "ViewportRefitGate.h"
 #include "BackendClient.h"
 #include "app/LineFitRequest.h"
 #include "app/SimulationVolume.h"
@@ -3082,6 +3083,15 @@ protected:
     // view left the old labels up until the next interaction. The redraw is at the same camera,
     // so it asks for no other. The slice's check runs in onSliceCameraFrame.
     void onMomentCameraFrame();                // moment EndEvent → redraw if the camera moved
+    // A resize reaches the 2-D panes' fit before their render windows have adopted the new size,
+    // so the fit reads the old one and keeps the image where it was while the axes (laid out at
+    // the size the frame drew) move to the new gutter. The frame is where the drawn size is
+    // known: when it is not the size of the last fit, the pane is fitted again (issue #747).
+    void refitIfViewportChanged(bool slice);
+    void onSliceViewportFrame() { this->refitIfViewportChanged(true); }
+    void onMomentViewportFrame() { this->refitIfViewportChanged(false); }
+    visivo::ViewportRefitGate m_sliceRefitGate;
+    visivo::ViewportRefitGate m_momentRefitGate;
     LinkedCameraSync::OverlayFollow m_sliceOverlayFollow;
     LinkedCameraSync::OverlayFollow m_momentOverlayFollow;
     QTimer m_sliceOverlayRedraw;

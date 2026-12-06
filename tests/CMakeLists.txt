@@ -244,6 +244,8 @@ add_executable(VisIVOTests
     TestColourBarTicks.h
     TestColourBarLayout.h
     test_colour_bar_layout.cpp
+    TestViewportRefitGate.h
+    test_viewport_refit_gate.cpp
     TestIsoLevels.h
     test_iso_levels.cpp
     test_colour_bar_ticks.cpp
