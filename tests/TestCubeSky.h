@@ -24,4 +24,6 @@ private slots:
     void offTheProjectionHasNoSky();
     void aCatalogueSourceRejectedOnceTheHeaderArrivesLeavesTheView();
     void aGlsWithoutCdelt2IsReadAsWritten();
+    void aSflWithTheGlsPvCardsIsTheGlsGrid();
+    void aSflWithAnotherFiducialPointIsPassedThrough();
 };

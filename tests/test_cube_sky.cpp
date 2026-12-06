@@ -5,6 +5,7 @@
 
 #include "AstroUtils.h"
 #include "CatalogueReproject.h"
+#include "FitsHeaderString.h"
 #include "SkyProjection.h"
 
 #include <QString>
@@ -321,6 +322,68 @@ void TestCubeSky::aGlsWithoutCdelt2IsReadAsWritten()
     QVERIFY(sky.pixelToNative(120.0, 120.0, lon, lat));
     QVERIFY2(std::abs(lon - 210.0) < 1e-9 && std::abs(lat - 45.0) < 1e-9,
              qPrintable(QStringLiteral("(%1, %2)").arg(lon, 0, 'f', 9).arg(lat, 0, 'f', 9)));
+}
+
+namespace {
+
+// The GLS grid at +45 written as GILDAS and astropy write a GLS: SFL with the
+// fiducial point at native (0, CRVAL2). wcslib (astropy) reads it exactly as
+// the "gls" grid, so the same astropy rows apply.
+std::vector<std::string> sflWithPv(double theta0)
+{
+    Grid g = grid(u"gls"_s);
+    g.ctype1 = "RA---SFL";
+    g.ctype2 = "DEC--SFL";
+    std::vector<std::string> cards = header(g);
+    cards.push_back(card("PV1_0", num(1.0)));
+    cards.push_back(card("PV1_1", num(0.0)));
+    cards.push_back(card("PV1_2", num(theta0)));
+    cards.push_back(card("LONPOLE", num(0.0)));
+    cards.push_back(card("LATPOLE", num(90.0)));
+    return cards;
+}
+
+}   // namespace
+
+void TestCubeSky::aSflWithTheGlsPvCardsIsTheGlsGrid()
+{
+    // libwcs ignores the PV cards: before the rewrite this grid read as the
+    // plain "sfl" one, 0.2 px off astropy at the corners.
+    AstroUtils sky(sflWithPv(45.0));
+    const double rows[][4] = {
+        { 0.0, 0.0, 210.28186617039827, 44.799996 },
+        { 240.0, 240.0, 209.7161590918626, 45.200004 },
+        { 0.0, 120.0, 210.28284836932886, 45.0 },
+        { 37.25, 201.5, 210.19551158655807, 45.13583605 },
+        { -60.0, 300.0, 210.4265116449535, 45.300006 },
+    };
+    for (const auto &r : rows) {
+        double lon = 0.0, lat = 0.0;
+        QVERIFY(sky.pixelToNative(r[0], r[1], lon, lat));
+        const double off = offsetPx(lon, lat, r[2], r[3], 1.6667e-3);
+        QVERIFY2(off < kTolerancePx,
+                 qPrintable(QStringLiteral("(%1, %2): %3 px from astropy's").arg(r[0]).arg(r[1]).arg(off, 0, 'g', 3)));
+    }
+}
+
+void TestCubeSky::aSflWithAnotherFiducialPointIsPassedThrough()
+{
+    // PV1_2 off the reference latitude is another grid, not the GLS one: the
+    // cards go to libwcs as written.
+    const std::vector<std::string> cards = sflWithPv(30.0);
+    QVERIFY(visivo::aipsGlsAsSfl(cards) == cards);
+    // Without PV1_0 wcslib places the grid elsewhere too.
+    std::vector<std::string> noOffset = sflWithPv(45.0);
+    noOffset.erase(std::remove_if(noOffset.begin(), noOffset.end(),
+                                  [](const std::string &c) { return c.rfind("PV1_0", 0) == 0; }),
+                   noOffset.end());
+    QVERIFY(visivo::aipsGlsAsSfl(noOffset) == noOffset);
+    // LATPOLE 0 selects the southern pole solution: another grid as well.
+    std::vector<std::string> southPole = sflWithPv(45.0);
+    for (std::string &c : southPole)
+        if (c.rfind("LATPOLE", 0) == 0)
+            c = card("LATPOLE", num(0.0));
+    QVERIFY(visivo::aipsGlsAsSfl(southPole) == southPole);
 }
 
 void TestCubeSky::offTheProjectionHasNoSky()

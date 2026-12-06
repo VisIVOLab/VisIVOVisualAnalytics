@@ -9,6 +9,7 @@
 // keyword after it, a missing END makes the parser read past the buffer. Pure
 // string work, kept out of AstroUtils so it can be tested without libwcs.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -122,6 +123,15 @@ inline std::string numberCard(const std::string &key, double v)
 /// equator is the AIPS grid. A rotated grid (CD, CROTA or a PC off the
 /// diagonal) has no such equivalent and is passed through as it is, like
 /// every header without GLS.
+///
+/// The same grid written as SFL the way GILDAS and astropy write a GLS (PVi_0
+/// non-zero, PVi_1 = 0, PVi_2 = the reference latitude, on the longitude axis:
+/// the fiducial point at native (0, CRVAL); LONPOLE 0 or 180 and LATPOLE 90 or
+/// absent) is rewritten the same way. wcslib
+/// honours those PV cards, libwcs ignores them (0.13 pixels at the corners of a
+/// 241-pixel CO cube at +35 degrees). The PV and pole cards are dropped from the
+/// rewritten copy: with the reference on the equator they would mean another
+/// grid. Any other SFL is passed through.
 inline std::vector<std::string> aipsGlsAsSfl(const std::vector<std::string> &cards)
 {
     std::map<std::string, std::string> values;
@@ -130,10 +140,10 @@ inline std::vector<std::string> aipsGlsAsSfl(const std::vector<std::string> &car
         if (detail::cardKeyValue(card, key, value))
             values.emplace(key, value);
     }
-    const auto ctypeAxis = [&](bool longitude) {
+    const auto ctypeAxis = [&](bool longitude, const char *code) {
         for (int i = 1; i <= 9; ++i) {
             const auto it = values.find("CTYPE" + std::to_string(i));
-            if (it == values.end() || it->second.size() < 8 || it->second.compare(5, 3, "GLS") != 0)
+            if (it == values.end() || it->second.size() < 8 || it->second.compare(5, 3, code) != 0)
                 continue;
             const std::string t = it->second.substr(0, 4);
             const bool lat = t == "DEC-" || t.compare(1, 3, "LAT") == 0;
@@ -142,10 +152,38 @@ inline std::vector<std::string> aipsGlsAsSfl(const std::vector<std::string> &car
         }
         return 0;
     };
-    const int lng = ctypeAxis(true);
-    const int lat = ctypeAxis(false);
+    int lng = ctypeAxis(true, "GLS");
+    int lat = ctypeAxis(false, "GLS");
+    const bool sflWithPv = lng == 0 && lat == 0;
+    if (sflWithPv) {
+        lng = ctypeAxis(true, "SFL");
+        lat = ctypeAxis(false, "SFL");
+    }
     if (lng == 0 || lat == 0)
         return cards;
+    const std::string pvPrefix = "PV" + std::to_string(lng) + "_";
+    if (sflWithPv) {
+        // All three PV cards must be there: wcslib places the grid elsewhere
+        // when PVi_0 or PVi_1 is missing. A pole other than 0 or 180 turns it.
+        const auto real = [&](const std::string &key, double &v) {
+            const auto it = values.find(key);
+            return it != values.end() && detail::fitsReal(it->second, v);
+        };
+        double offset = 0.0, phi0 = 0.0, theta0 = 0.0, refLat = 0.0, lonpole = 0.0;
+        if (!real(pvPrefix + "0", offset) || offset == 0.0 || !real(pvPrefix + "1", phi0)
+            || phi0 != 0.0 || !real(pvPrefix + "2", theta0)
+            || !real("CRVAL" + std::to_string(lat), refLat)
+            || std::abs(theta0 - refLat) > 1e-9 * std::max(1.0, std::abs(refLat)))
+            return cards;
+        if (values.count("LONPOLE")
+            && (!real("LONPOLE", lonpole) || (lonpole != 0.0 && lonpole != 180.0)))
+            return cards;
+        // A LATPOLE below the reference latitude picks the other pole solution
+        // (wcslib): only the northern one, as written by GILDAS, is this grid.
+        double latpole = 90.0;
+        if (values.count("LATPOLE") && (!real("LATPOLE", latpole) || latpole != 90.0))
+            return cards;
+    }
     // A value that is there but is not a number leaves the header as it is.
     bool readable = true;
     const auto number = [&](const std::string &key, double fallback) {
@@ -185,6 +223,10 @@ inline std::vector<std::string> aipsGlsAsSfl(const std::vector<std::string> &car
     for (std::string card : cards) {
         std::string key, value;
         if (detail::cardKeyValue(card, key, value)) {
+            if (sflWithPv
+                && (key == pvPrefix + "0" || key == pvPrefix + "1" || key == pvPrefix + "2"
+                    || key == "LONPOLE" || key == "LATPOLE"))
+                continue;
             if (key == "CTYPE" + std::to_string(lng) || key == "CTYPE" + latN) {
                 // 'RA---GLS' -> 'RA---SFL', in place: the quotes stay where they were.
                 const auto at = card.find("GLS");
