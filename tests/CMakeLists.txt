@@ -909,6 +909,49 @@ if (TARGET Qt6::Widgets AND TARGET Qt6::PrintSupport AND TARGET Qt6::Svg AND TAR
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endif()
 
+# ── The ray-traced settings in the particle window's dock (issue #740) ───────
+# Every choice of every combo drawn in its popup, and the dock's column scrolling
+# down to Render Still. The panel needs the VTK colour map classes and the OpenGL
+# widget header (ParticleGLView.h), so it is a process of its own and only built
+# where they are found (the main build has them; the standalone CI build skips it).
+find_package(Qt6 QUIET COMPONENTS OpenGLWidgets)
+if (TARGET Qt6::Widgets AND TARGET Qt6::Svg AND TARGET Qt6::OpenGLWidgets
+    AND TARGET VTK::FiltersStatistics)
+    add_executable(VisIVORaytracePanelUiTest
+        test_raytrace_panel_ui.cpp
+        ${VISIVO_ROOT}/resources/fonts.qrc
+        ${VISIVO_ROOT}/src/gui/RaytraceSettingsPanel.cpp
+        ${VISIVO_ROOT}/src/gui/ColormapIcon.cpp
+        ${VISIVO_ROOT}/src/gui/theme/DockWidgets.cpp
+        ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
+        ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        ${VISIVO_ROOT}/src/vtk/ColorMaps.cpp
+    )
+    set_target_properties(VisIVORaytracePanelUiTest PROPERTIES AUTOMOC ON AUTORCC ON)
+    qt_add_resources(VisIVORaytracePanelUiTest raytrace_panel_icons
+        PREFIX "/icons"
+        BASE "${VISIVO_ROOT}/resources/icons"
+        FILES
+            ${VISIVO_ROOT}/resources/icons/chevron_up.svg
+            ${VISIVO_ROOT}/resources/icons/chevron_down.svg
+            ${VISIVO_ROOT}/resources/icons/chevron_up_light.svg
+            ${VISIVO_ROOT}/resources/icons/chevron_down_light.svg
+    )
+    target_include_directories(VisIVORaytracePanelUiTest PRIVATE
+        ${VISIVO_ROOT}/src
+        ${VISIVO_ROOT}/src/app
+        ${VISIVO_ROOT}/src/gui
+        ${VISIVO_ROOT}/src/gui/theme
+        ${VISIVO_ROOT}/src/vtk
+    )
+    target_link_libraries(VisIVORaytracePanelUiTest PRIVATE
+        Qt::Widgets Qt::Svg Qt::OpenGLWidgets Qt::Test
+        VTK::CommonCore VTK::CommonDataModel VTK::RenderingCore)
+    add_test(NAME VisIVORaytracePanelUi COMMAND VisIVORaytracePanelUiTest)
+    set_tests_properties(VisIVORaytracePanelUi PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
+
 # ── One colour bar for every viewer (issue #682) ─────────────────────────────
 # The bar drawn on screen and in a saved picture: same look in the PV plot and
 # in a column, equal geometry across a strip, no halo, in a strip beside the data

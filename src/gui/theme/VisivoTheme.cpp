@@ -1117,6 +1117,11 @@ QString darkStyleSheet()
             "  border-radius: 4px;"
             "  padding: 6px 10px;"
             "  font-size: 13px;"
+            // A list that drops below the field, not the menu-style popup laid over it:
+            // Qt sizes that one from the field's own padding, and a field with less
+            // (the docks' 2 px) got a list too short for its rows, with scroll arrows and
+            // its last choice blank (#740).
+            "  combobox-popup: 0;"
             "}"
             "QComboBox:hover { border-color: rgba(4, 138, 191, 0.55); }"
             "QComboBox:focus { border-color: rgba(4, 138, 191, 0.70); }"
@@ -1473,6 +1478,90 @@ private:
     QString m_css;
 };
 
+/// The lists of the combo boxes drop below the field (combobox-popup: 0 in the sheets), and
+/// such a list is only as wide as the field: a long choice in a narrow combo (a dock's 150 px,
+/// a dialog's service list) was cut, with no horizontal scroll. On show, the list is given the
+/// width of its longest choice, and moved left when it would run past the screen's right edge.
+class ComboPopupWidthGuard : public QObject
+{
+public:
+    using QObject::QObject;
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        const QEvent::Type type = event->type();
+        if ((type == QEvent::Show || type == QEvent::Move)
+            && qstrcmp(watched->metaObject()->className(), "QComboBoxPrivateContainer") == 0) {
+            auto *popup = qobject_cast<QWidget *>(watched);
+            auto *combo = popup ? qobject_cast<QComboBox *>(popup->parentWidget()) : nullptr;
+            if (combo && combo->view()) {
+                if (type == QEvent::Show)
+                    widen(popup, combo);
+                else if (popup->isVisible() && combo->screen())
+                    // Qt places the list again after the show (a label wider than the
+                    // screen ended up two pixels past its edge): a move to a place that
+                    // is off the screen is corrected, one that is not is left alone.
+                    keepInside(popup, combo->screen()->availableGeometry());
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    static void widen(QWidget *popup, QComboBox *combo)
+    {
+        const QAbstractItemView *view = combo->view();
+        // The delegate's hint is measured in the field's smaller font and comes out short
+        // of what the list draws, so the text is measured here too.
+        int widest = view->sizeHintForColumn(0);
+        const QFontMetrics fm(view->font());
+        for (int i = 0; i < combo->count(); ++i)
+            widest = std::max(widest, fm.horizontalAdvance(combo->itemText(i))
+                                              + combo->iconSize().width() + 16);
+        const int chrome = popup->width() - view->viewport()->width();
+        const QScreen *screen = combo->screen();
+        const QRect room = screen ? screen->availableGeometry() : QRect();
+        int width = widest + chrome;
+        if (!room.isEmpty())
+            width = std::min(width, room.width());
+        if (width <= popup->width())
+            return;
+        popup->resize(width, popup->height());
+        keepInside(popup, room);
+        // Qt may place the list again once the show has been handled (a label wider than the
+        // screen ended up two pixels past its edge): look again when control returns.
+        const QPointer<QWidget> guarded(popup);
+        QTimer::singleShot(0, popup, [guarded, room]() {
+            if (guarded)
+                keepInside(guarded, room);
+        });
+    }
+
+    /// Moves the popup left, as far as needed, so that it ends on the screen (and starts on it).
+    static void keepInside(QWidget *popup, const QRect &room)
+    {
+        if (room.isEmpty())
+            return;
+        // Frame coordinates, as move() uses them.
+        const QRect frame = popup->frameGeometry();
+        const int x = std::max(room.left(), std::min(frame.left(), room.right() + 1 - frame.width()));
+        if (x != frame.left())
+            popup->move(popup->pos() + QPoint(x - frame.left(), 0));
+    }
+};
+
+/// Install once per application.
+void installComboPopupGuard(QApplication *app)
+{
+    if (!app)
+        return;
+    static ComboPopupWidthGuard *guard = nullptr;
+    if (!guard) {
+        guard = new ComboPopupWidthGuard(app);
+        app->installEventFilter(guard);
+    }
+}
+
 /// Install once per application; later calls only refresh the colours.
 void installToolTipGuard(QApplication *app, const QString &css)
 {
@@ -1509,6 +1598,7 @@ void applyDarkTo(QApplication *app)
 
     // Declaration-only on purpose: this is applied to the tip label itself, so
     // a selector would not match it.
+    installComboPopupGuard(app);
     installToolTipGuard(app, QStringLiteral(
             "background-color: #11181F; color: #F1F4F6;"
             "border: 1px solid rgba(4, 138, 191, 0.35); border-radius: 4px;"
@@ -1852,6 +1942,11 @@ QString lightStyleSheet()
             "  border-radius: 4px;"
             "  padding: 6px 10px;"
             "  font-size: 13px;"
+            // A list that drops below the field, not the menu-style popup laid over it:
+            // Qt sizes that one from the field's own padding, and a field with less
+            // (the docks' 2 px) got a list too short for its rows, with scroll arrows and
+            // its last choice blank (#740).
+            "  combobox-popup: 0;"
             "}"
             "QComboBox:hover { border-color: rgba(3, 103, 166, 0.55); }"
             "QComboBox:focus { border-color: rgba(3, 103, 166, 0.70); }"
@@ -2063,6 +2158,7 @@ void applyLightTo(QApplication *app)
     // light palette. Must be set BEFORE building widgets through any factory.
     setMode(Mode::Light);
 
+    installComboPopupGuard(app);
     installToolTipGuard(app, QStringLiteral(
             "background-color: #FFFFFF; color: #1C2734;"
             "border: 1px solid rgba(3, 103, 166, 0.30); border-radius: 4px;"

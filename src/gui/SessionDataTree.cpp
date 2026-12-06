@@ -160,6 +160,35 @@ QString productText(const AnalysisProduct &p)
         t += QStringLiteral(" · failed");
     return t;
 }
+/// The tree asks for as much height as its rows need (the column hands it that when it has the
+/// room) and can be squeezed down to a few rows when it has not, rather than being fixed at
+/// its rows' height: a fixed height is also the column's minimum, which kept a bottom dock
+/// from taking room until the cap had caught up (#740).
+class RowsTreeView : public QTreeView
+{
+public:
+    using QTreeView::QTreeView;
+
+    void setPreferredHeight(int height)
+    {
+        m_height = height;
+        updateGeometry();
+    }
+
+    QSize sizeHint() const override
+    {
+        QSize hint = QTreeView::sizeHint();
+        if (m_height > 0)
+            hint.setHeight(m_height);
+        return hint;
+    }
+
+private:
+    int m_height = 0;
+};
+
+constexpr int kFewRows = 120;   ///< the least height the tree can be squeezed to
+
 } // namespace
 
 SessionDataTree::SessionDataTree(QWidget *parent)
@@ -170,7 +199,7 @@ SessionDataTree::SessionDataTree(QWidget *parent)
     layout->setSpacing(0);
 
     m_model = new QStandardItemModel(this);
-    m_tree = new QTreeView(this);
+    m_tree = new RowsTreeView(this);
     m_tree->setModel(m_model);
     m_tree->setHeaderHidden(true);
     m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -752,12 +781,25 @@ int SessionDataTree::visibleRowHeight(const QModelIndex &parent) const
     return h;
 }
 
+void SessionDataTree::setHeightCap(int pixels)
+{
+    pixels = std::max(0, pixels);
+    if (pixels == m_heightCap)
+        return;
+    m_heightCap = pixels;
+    updateHeightToContents();
+}
+
 void SessionDataTree::updateHeightToContents()
 {
     int h = 2 * m_tree->frameWidth() + visibleRowHeight(QModelIndex());
     if (h <= 0)
         h = m_tree->frameWidth() * 2 + 24;       // at least one row's worth
-    m_tree->setFixedHeight(h);
+    if (m_heightCap > 0)
+        h = std::min(h, m_heightCap);
+    m_tree->setMinimumHeight(std::min(h, kFewRows));
+    m_tree->setMaximumHeight(h);
+    static_cast<RowsTreeView *>(m_tree)->setPreferredHeight(h);
 }
 
 void SessionDataTree::onActivated(const QModelIndex &index)

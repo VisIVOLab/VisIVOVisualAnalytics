@@ -60,6 +60,39 @@ namespace {
 
 using namespace Qt::StringLiterals;
 
+// Keeps the product tree of the left column to two fifths of the column (never under
+// a few rows): the tree is as tall as its rows, and a long list left the controls
+// under it a few pixels once a window had less room, with a bottom dock open (#740).
+class TreeShareFilter : public QObject
+{
+public:
+    TreeShareFilter(QWidget *column, SessionDataTree *tree)
+        : QObject(column), m_column(column), m_tree(tree)
+    {
+        column->installEventFilter(this);
+        apply();
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == m_column && event->type() == QEvent::Resize)
+            apply();
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    void apply()
+    {
+        constexpr int kFewRows = 120;
+        if (m_column && m_tree)
+            m_tree->setHeightCap(std::max(kFewRows, m_column->height() * 2 / 5));
+    }
+
+    QPointer<QWidget> m_column;
+    QPointer<SessionDataTree> m_tree;
+};
+
 // Apply the neutral monospace rail-slot style using the current theme tokens.
 void styleRailSlot(QLabel *lbl)
 {
@@ -359,6 +392,7 @@ void WorkspaceChrome::installSessionDock(const QString &datasetKey,
     // leaves a big gap above LAYERS. The stretch goes at the bottom of the panel.
     m_sessionTree->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     vbox->addWidget(m_sessionTree, 0);
+    new TreeShareFilter(container, m_sessionTree);
     // Tree selection = pane activation: forward to the window so it can make the pane
     // showing that view/product the active one (or mount it).
     connect(m_sessionTree, &SessionDataTree::rowActivated, this,
