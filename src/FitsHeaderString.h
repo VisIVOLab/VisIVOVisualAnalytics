@@ -168,6 +168,12 @@ inline std::vector<std::string> aipsGlsAsSfl(const std::vector<std::string> &car
             return cards;
     }
     const std::string latN = std::to_string(lat);
+    // The shift needs the latitude's own scale and reference pixel as written:
+    // libwcs fills a missing CDELT from the other axis and a missing CRPIX its
+    // own way, so a default assumed here would move the grid. Without them the
+    // header is passed through.
+    if (values.find("CDELT" + latN) == values.end() || values.find("CRPIX" + latN) == values.end())
+        return cards;
     const double crval = number("CRVAL" + latN, 0.0);
     const double step = number("CDELT" + latN, 1.0) * number("PC" + latN + "_" + latN, 1.0);
     const double crpixLat = number("CRPIX" + latN, 0.0);
@@ -175,8 +181,7 @@ inline std::vector<std::string> aipsGlsAsSfl(const std::vector<std::string> &car
         return cards;
     const double crpix = crpixLat - crval / step;
     std::vector<std::string> out;
-    out.reserve(cards.size() + 1);
-    bool crpixWritten = false;
+    out.reserve(cards.size());
     for (std::string card : cards) {
         std::string key, value;
         if (detail::cardKeyValue(card, key, value)) {
@@ -189,13 +194,10 @@ inline std::vector<std::string> aipsGlsAsSfl(const std::vector<std::string> &car
                 card = detail::numberCard(key, 0.0);
             } else if (key == "CRPIX" + latN) {
                 card = detail::numberCard(key, crpix);
-                crpixWritten = true;
             }
         }
         out.push_back(card);
     }
-    if (!crpixWritten)
-        out.push_back(detail::numberCard("CRPIX" + latN, crpix));
     return out;
 }
 

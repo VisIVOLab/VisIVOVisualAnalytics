@@ -49,6 +49,7 @@
 #include "TestPublicationFigure.h"
 #include "TestVlkbPosString.h"
 #include "TestSkyOverlap.h"
+#include "TestCatalogueReproject.h"
 #ifdef VISIVO_TEST_ASTRO_MATCH
 #include "TestAstroMatch.h"
 #include "TestCubeSky.h"
@@ -205,6 +206,7 @@ int main(int argc, char *argv[])
     { TestPublicationFigure t; status |= QTest::qExec(&t, argc, argv); }
     { TestVlkbPosString    t; status |= QTest::qExec(&t, argc, argv); }
     { TestSkyOverlap       t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCatalogueReproject t; status |= QTest::qExec(&t, argc, argv); }
 #ifdef VISIVO_TEST_ASTRO_MATCH
     { TestAstroMatch       t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeSky          t; status |= QTest::qExec(&t, argc, argv); }

@@ -4,11 +4,13 @@
 #include "TestCubeSky.h"
 
 #include "AstroUtils.h"
+#include "CatalogueReproject.h"
 #include "SkyProjection.h"
 
 #include <QString>
 #include <QTest>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -268,6 +270,57 @@ void TestCubeSky::theLinearPlaneStandsInUntilTheHeaderArrives()
     visivo::skyproj::LinearPlane none;
     QVERIFY(!visivo::skyproj::pixelToNative(nullptr, none, 0.0, 0.0, lon, lat));
     QVERIFY(!visivo::skyproj::nativeToPixel(nullptr, none, 0.0, 0.0, px, py));
+}
+
+void TestCubeSky::aCatalogueSourceRejectedOnceTheHeaderArrivesLeavesTheView()
+{
+    // A catalogue loaded on a SIN cube before its header arrived: both sources
+    // are placed on the linear plane. Then the header arrives; the source on
+    // the far side of the sky has no pixel on the projection.
+    namespace cat = visivo::catalogue;
+    const Grid g = grid(u"sin"_s);
+    const std::vector<std::array<double, 2>> sky{ { 202.112218213, -42.466321942 },
+                                                  { 21.37, 43.02 } };
+    std::vector<cat::Pixel> pixels;
+    std::vector<cat::Polyline> polylines;
+    std::vector<int> first, count;
+    QStringList labels{ u"near"_s, u"far"_s };
+    for (const auto &s : sky) {
+        cat::Pixel p{ 0.0, 0.0 };
+        QVERIFY(visivo::skyproj::nativeToPixel(nullptr, plane(g), s[0], s[1], p[0], p[1]));
+        first.push_back(int(polylines.size()));
+        polylines.push_back({ { p[0] - 3.0, p[1] }, { p[0] + 3.0, p[1] } });
+        count.push_back(1);
+        pixels.push_back(p);
+    }
+    AstroUtils headerWcs(header(g));
+    cat::reprojectSources(
+            { pixels, polylines, first, count, labels }, [](std::size_t) { return false; },
+            [&](std::size_t i, cat::Pixel &anchor) {
+                return visivo::skyproj::nativeToPixel(&headerWcs, plane(g), sky[i][0], sky[i][1],
+                                                      anchor[0], anchor[1]);
+            });
+    // The near one lands where astropy puts it, the far one has no place.
+    QVERIFY(std::hypot(pixels[0][0] - 10.499999982337428, pixels[0][1] - 230.24999995168127)
+            < kTolerancePx);
+    QVERIFY(!cat::centreOf(pixels, 1));
+    QVERIFY(polylines[1].empty() && labels[1].isEmpty());
+    QCOMPARE(polylines[0][0][0], pixels[0][0] - 3.0);
+}
+
+void TestCubeSky::aGlsWithoutCdelt2IsReadAsWritten()
+{
+    // No CDELT2: libwcs takes the latitude scale from CDELT1. The GLS rewrite
+    // leaves such a header alone, so the reference pixel still reads (210, 45).
+    std::vector<std::string> cards = header(grid(u"gls"_s));
+    cards.erase(std::remove_if(cards.begin(), cards.end(),
+                               [](const std::string &c) { return c.rfind("CDELT2", 0) == 0; }),
+                cards.end());
+    AstroUtils sky(cards);
+    double lon = 0.0, lat = 0.0;
+    QVERIFY(sky.pixelToNative(120.0, 120.0, lon, lat));
+    QVERIFY2(std::abs(lon - 210.0) < 1e-9 && std::abs(lat - 45.0) < 1e-9,
+             qPrintable(QStringLiteral("(%1, %2)").arg(lon, 0, 'f', 9).arg(lat, 0, 'f', 9)));
 }
 
 void TestCubeSky::offTheProjectionHasNoSky()

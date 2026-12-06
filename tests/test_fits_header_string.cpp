@@ -137,6 +137,24 @@ void TestFitsHeaderString::aHeaderWithoutGlsOrRotatedIsPassedThrough()
     QCOMPARE(visivo::aipsGlsAsSfl(legacyPc), legacyPc);
 }
 
+void TestFitsHeaderString::aGlsWithoutItsLatitudeScaleIsPassedThrough()
+{
+    // No CDELT2: libwcs takes the latitude scale from CDELT1, so the shift the
+    // rewrite would compute with a default of 1 put the reference at 0.075 deg
+    // instead of 45. No CRPIX2: the same with libwcs's own default.
+    const std::vector<std::string> noCdelt = {
+        "CTYPE1  = 'RA---GLS'", "CTYPE2  = 'DEC--GLS'", "CRVAL1  =                210.0",
+        "CRVAL2  =                 45.0", "CRPIX1  =                121.0",
+        "CRPIX2  =                121.0", "CDELT1  =           -0.0016667",
+    };
+    QCOMPARE(visivo::aipsGlsAsSfl(noCdelt), noCdelt);
+    const std::vector<std::string> noCrpix = {
+        "CTYPE1  = 'RA---GLS'", "CTYPE2  = 'DEC--GLS'", "CRVAL2  =                 45.0",
+        "CDELT1  =           -0.0016667", "CDELT2  =            0.0016667",
+    };
+    QCOMPARE(visivo::aipsGlsAsSfl(noCrpix), noCrpix);
+}
+
 void TestFitsHeaderString::aFitsDExponentIsReadAsAnExponent()
 {
     // 1.6667D-3 is FITS for 1.6667E-3, not 1.6667: the shift is 45 / 0.0016667.

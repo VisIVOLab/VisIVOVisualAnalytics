@@ -22,4 +22,6 @@ private slots:
     void theLinearPlaneWasTensOfPixelsOffOnSfl();
     void theLinearPlaneStandsInUntilTheHeaderArrives();
     void offTheProjectionHasNoSky();
+    void aCatalogueSourceRejectedOnceTheHeaderArrivesLeavesTheView();
+    void aGlsWithoutCdelt2IsReadAsWritten();
 };

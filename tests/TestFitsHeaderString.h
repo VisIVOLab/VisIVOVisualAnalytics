@@ -17,4 +17,5 @@ private slots:
     void anAipsGlsIsReadAsTheSflWcslibReads();
     void aHeaderWithoutGlsOrRotatedIsPassedThrough();
     void aFitsDExponentIsReadAsAnExponent();
+    void aGlsWithoutItsLatitudeScaleIsPassedThrough();
 };
