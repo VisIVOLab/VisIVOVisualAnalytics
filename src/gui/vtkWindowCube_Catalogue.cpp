@@ -367,6 +367,55 @@ bool vtkWindowCube::installCatalogueOverlay(const CatalogueOverlayParseResult &p
     return true;
 }
 
+void vtkWindowCube::reprojectCatalogueOverlay()
+{
+    // Placed on the linear plane before the header arrived (issue #741): each sky
+    // source moves, with its marker, to where the file's projection puts it.
+    if (!this->catalogueOverlayLoaded)
+        return;
+    const std::size_t n = std::min(this->catalogueOverlayEntries.size(),
+                                   this->catalogueOverlayPixels.size());
+    for (std::size_t i = 0; i < n; ++i) {
+        CatalogueOverlayEntry &entry = this->catalogueOverlayEntries[i];
+        if (entry.frame == CatalogueOverlayEntry::Frame::Image)
+            continue;
+        std::array<double, 2> anchor{ 0.0, 0.0 };
+        const bool placed = this->catalogueWorldToPixel(entry.raDeg, entry.decDeg, anchor);
+        if (!placed) {
+            // Off the projection: nowhere on this cube. Its row stays in the table,
+            // its marker and label go, and a position that is nowhere is never picked.
+            anchor = { std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::quiet_NaN() };
+            if (static_cast<qsizetype>(i) < this->catalogueOverlayLabels.size())
+                this->catalogueOverlayLabels[static_cast<qsizetype>(i)].clear();
+        }
+        const double dx = anchor[0] - this->catalogueOverlayPixels[i][0];
+        const double dy = anchor[1] - this->catalogueOverlayPixels[i][1];
+        const int first = i < this->catalogueOverlaySourceFirstPolyline.size()
+                ? this->catalogueOverlaySourceFirstPolyline[i] : 0;
+        const int count = i < this->catalogueOverlaySourcePolylineCount.size()
+                ? this->catalogueOverlaySourcePolylineCount[i] : 0;
+        for (int p = first; p < first + count
+             && p < static_cast<int>(this->catalogueOverlayPolylines.size()); ++p) {
+            auto &polyline = this->catalogueOverlayPolylines[static_cast<std::size_t>(p)];
+            if (!placed) {
+                polyline.clear();
+                continue;
+            }
+            for (auto &point : polyline) {
+                point[0] += dx;
+                point[1] += dy;
+            }
+        }
+        this->catalogueOverlayPixels[i] = anchor;
+        entry.pixelX = anchor[0];
+        entry.pixelY = anchor[1];
+    }
+    this->rebuildCatalogueOverlay();
+    this->sliceWin->Render();
+    this->momentWin->Render();
+}
+
 void vtkWindowCube::clearCatalogueOverlay()
 {
     this->catalogueOverlayLoaded = false;
@@ -961,13 +1010,6 @@ bool vtkWindowCube::catalogueWorldToPixel(double raDeg, double decDeg, std::arra
     if (nativeFrame != WCS_J2000) {
         wcscon(WCS_J2000, nativeFrame, 2000.0, 2000.0, &nativeX, &nativeY, 2000.0);
     }
-    if (std::abs(this->remoteDatasetCdelt[0]) <= std::numeric_limits<double>::epsilon()
-        || std::abs(this->remoteDatasetCdelt[1]) <= std::numeric_limits<double>::epsilon()) {
-        return false;
-    }
-    pixel[0] = ((nativeX - this->remoteDatasetCrval[0]) / this->remoteDatasetCdelt[0])
-            + this->remoteDatasetCrpix[0] - 1.0;
-    pixel[1] = ((nativeY - this->remoteDatasetCrval[1]) / this->remoteDatasetCdelt[1])
-            + this->remoteDatasetCrpix[1] - 1.0;
-    return std::isfinite(pixel[0]) && std::isfinite(pixel[1]);
+    // Through the file's own projection (issue #741): SFL, SIN, TAN and CAR alike.
+    return this->remoteNativePixelAt(nativeX, nativeY, pixel[0], pixel[1]);
 }

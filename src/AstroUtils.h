@@ -81,6 +81,14 @@ public:
     bool pixelToNative(double px, double py, double &lon, double &lat);
 
     /**
+   * The inverse of pixelToNative: the 0-based pixel at (lon, lat), degrees in
+   * the file's own coordinate system, through the file's projection. A position
+   * off the image but on the projection is placed; false when the header has no
+   * celestial WCS or the position is off the projection.
+   */
+    bool nativeToPixel(double lon, double lat, double &px, double &py);
+
+    /**
    * How a small step in this image's pixels at (px, py) lands in @p to's: the
    * 2x2 matrix {a, b, c, d} (row-major) with d(tx) = a dpx + b dpy and
    * d(ty) = c dpx + d dpy, by a central difference of half a pixel. A shape's

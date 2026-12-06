@@ -9,6 +9,10 @@
 // keyword after it, a missing END makes the parser read past the buffer. Pure
 // string work, kept out of AstroUtils so it can be tested without libwcs.
 
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -39,6 +43,160 @@ inline std::string buildFitsHeaderString(const std::vector<std::string> &cards)
     end.resize(kFitsCardLength, ' ');
     header += end;
     return header;
+}
+
+namespace detail {
+
+inline std::string trimmed(const std::string &s)
+{
+    const auto b = s.find_first_not_of(' ');
+    if (b == std::string::npos)
+        return {};
+    return s.substr(b, s.find_last_not_of(' ') - b + 1);
+}
+
+/// The keyword of a card (columns 1-8) and its value: the text between the
+/// quotes of a string, else what stands between "= " and a comment's '/'.
+inline bool cardKeyValue(const std::string &card, std::string &key, std::string &value)
+{
+    if (card.size() < 10 || card.compare(8, 2, "= ") != 0)
+        return false;
+    key = trimmed(card.substr(0, 8));
+    const std::string rest = card.substr(10);
+    const auto q = rest.find('\'');
+    if (q != std::string::npos && trimmed(rest.substr(0, q)).empty()) {
+        const auto e = rest.find('\'', q + 1);
+        value = trimmed(rest.substr(q + 1, e == std::string::npos ? std::string::npos : e - q - 1));
+    } else {
+        value = trimmed(rest.substr(0, rest.find('/')));
+    }
+    return true;
+}
+
+/// A FITS real: 'D' as well as 'E' may mark the exponent. False when the
+/// whole value is not a number.
+inline bool fitsReal(std::string text, double &v)
+{
+    for (char &c : text)
+        if (c == 'D' || c == 'd')
+            c = 'E';
+    if (text.empty())
+        return false;
+    char *end = nullptr;
+    v = std::strtod(text.c_str(), &end);
+    return end && *end == '\0' && std::isfinite(v);
+}
+
+inline bool allDigits(const std::string &s, std::size_t from)
+{
+    if (from >= s.size())
+        return false;
+    for (std::size_t i = from; i < s.size(); ++i)
+        if (s[i] < '0' || s[i] > '9')
+            return false;
+    return true;
+}
+
+inline std::string numberCard(const std::string &key, double v)
+{
+    char text[32];
+    std::snprintf(text, sizeof text, "%.17G", v);
+    std::string card = key;
+    card.resize(8, ' ');
+    std::string field = text;
+    if (field.size() < 20)
+        field.insert(0, 20 - field.size(), ' ');
+    card += "= " + field;
+    card.resize(kFitsCardLength, ' ');
+    return card;
+}
+
+}   // namespace detail
+
+/// The cards with an AIPS global sinusoid (GLS) written as the SFL libwcs
+/// reads the AIPS way. wcslib, so astropy and the backend's pixel_to_sky, takes
+/// a GLS whose reference latitude is not 0 as AIPS defined it: latitude linear
+/// in y, the poles not tilted. libwcs takes it as an SFL about the reference,
+/// a tilted one, 0.2 pixels away at the corners of a 241-pixel cube at +45
+/// degrees. An SFL whose reference is moved along its latitude axis to the
+/// equator is the AIPS grid. A rotated grid (CD, CROTA or a PC off the
+/// diagonal) has no such equivalent and is passed through as it is, like
+/// every header without GLS.
+inline std::vector<std::string> aipsGlsAsSfl(const std::vector<std::string> &cards)
+{
+    std::map<std::string, std::string> values;
+    for (const std::string &card : cards) {
+        std::string key, value;
+        if (detail::cardKeyValue(card, key, value))
+            values.emplace(key, value);
+    }
+    const auto ctypeAxis = [&](bool longitude) {
+        for (int i = 1; i <= 9; ++i) {
+            const auto it = values.find("CTYPE" + std::to_string(i));
+            if (it == values.end() || it->second.size() < 8 || it->second.compare(5, 3, "GLS") != 0)
+                continue;
+            const std::string t = it->second.substr(0, 4);
+            const bool lat = t == "DEC-" || t.compare(1, 3, "LAT") == 0;
+            if (lat != longitude)
+                return i;
+        }
+        return 0;
+    };
+    const int lng = ctypeAxis(true);
+    const int lat = ctypeAxis(false);
+    if (lng == 0 || lat == 0)
+        return cards;
+    // A value that is there but is not a number leaves the header as it is.
+    bool readable = true;
+    const auto number = [&](const std::string &key, double fallback) {
+        const auto it = values.find(key);
+        double v = fallback;
+        if (it != values.end() && !detail::fitsReal(it->second, v))
+            readable = false;
+        return v;
+    };
+    for (const auto &[key, value] : values) {
+        // Any CD matrix, and the PC of the 1990s drafts (PC001002), as written:
+        // libwcs reads both, and neither is checked for a rotation here.
+        const bool cd = key.compare(0, 2, "CD") == 0
+                && (key.find('_') != std::string::npos || detail::allDigits(key, 2));
+        const bool legacyPc = key.size() == 8 && key.compare(0, 2, "PC") == 0 && detail::allDigits(key, 2);
+        const bool crota = key.compare(0, 5, "CROTA") == 0 && number(key, 0.0) != 0.0;
+        const bool pcOff = key.size() == 5 && key.compare(0, 2, "PC") == 0 && key[3] == '_'
+                && key[2] != key[4] && number(key, 0.0) != 0.0;
+        if (cd || legacyPc || crota || pcOff || !readable)
+            return cards;
+    }
+    const std::string latN = std::to_string(lat);
+    const double crval = number("CRVAL" + latN, 0.0);
+    const double step = number("CDELT" + latN, 1.0) * number("PC" + latN + "_" + latN, 1.0);
+    const double crpixLat = number("CRPIX" + latN, 0.0);
+    if (!readable || step == 0.0)
+        return cards;
+    const double crpix = crpixLat - crval / step;
+    std::vector<std::string> out;
+    out.reserve(cards.size() + 1);
+    bool crpixWritten = false;
+    for (std::string card : cards) {
+        std::string key, value;
+        if (detail::cardKeyValue(card, key, value)) {
+            if (key == "CTYPE" + std::to_string(lng) || key == "CTYPE" + latN) {
+                // 'RA---GLS' -> 'RA---SFL', in place: the quotes stay where they were.
+                const auto at = card.find("GLS");
+                if (at != std::string::npos)
+                    card.replace(at, 3, "SFL");
+            } else if (key == "CRVAL" + latN) {
+                card = detail::numberCard(key, 0.0);
+            } else if (key == "CRPIX" + latN) {
+                card = detail::numberCard(key, crpix);
+                crpixWritten = true;
+            }
+        }
+        out.push_back(card);
+    }
+    if (!crpixWritten)
+        out.push_back(detail::numberCard("CRPIX" + latN, crpix));
+    return out;
 }
 
 }   // namespace visivo

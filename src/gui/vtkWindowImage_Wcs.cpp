@@ -742,13 +742,15 @@ bool vtkWindowImage::remoteNativeSkyAt(double voxelX, double voxelY, double &lon
     // reference pixel.
     // Only what has arrived (requestSkyHeader): a paint or a readout never waits
     // on the backend.
-    if (AstroUtils *wcs = this->m_linkSky.ready())
-        return wcs->pixelToNative(voxelX, voxelY, lon, lat);
-    bool okX = false;
-    bool okY = false;
-    lon = this->remoteVoxelToWcs(0, voxelX, &okX);
-    lat = this->remoteVoxelToWcs(1, voxelY, &okY);
-    return okX && okY && visivo::skyCoordinateDefined(lon, lat);
+    return visivo::skyproj::pixelToNative(this->m_linkSky.ready(), this->remoteLinearSkyPlane(),
+                                          voxelX, voxelY, lon, lat);
+}
+
+visivo::skyproj::LinearPlane vtkWindowImage::remoteLinearSkyPlane() const
+{
+    return { { this->remoteDatasetCrval[0], this->remoteDatasetCrval[1] },
+             { this->remoteDatasetCrpix[0], this->remoteDatasetCrpix[1] },
+             { this->remoteDatasetCdelt[0], this->remoteDatasetCdelt[1] } };
 }
 
 void vtkWindowImage::requestSkyHeader()

@@ -585,6 +585,8 @@ void vtkWindowCube::setSkyFrame(const QString &radesys, double equinox)
                                       : u"This file is in FK4 without E-terms (RADESYS = FK4-NO-E): "
                                         u"its coordinates are shown as they are, not converted."_s);
     }
+    // The projection the coordinates go through (issue #741), read off the GUI thread.
+    this->requestSkyHeader();
     this->changeLegendWCS();
 }
 
@@ -630,6 +632,67 @@ bool vtkWindowCube::convertRemoteCelestialCoordinates(double nativeX, double nat
     return true;
 }
 
+visivo::skyproj::LinearPlane vtkWindowCube::remoteLinearSkyPlane() const
+{
+    return { { this->remoteDatasetCrval[0], this->remoteDatasetCrval[1] },
+             { this->remoteDatasetCrpix[0], this->remoteDatasetCrpix[1] },
+             { this->remoteDatasetCdelt[0], this->remoteDatasetCdelt[1] } };
+}
+
+bool vtkWindowCube::remoteNativeSkyAt(double voxelX, double voxelY, double &lon, double &lat) const
+{
+    if (!this->remoteHasCelestialAxes())
+        return false;
+    // The cube's pixels are the file's (the same 0-based grid Link Views places
+    // through this WCS), whatever preview stride is on screen. Only what has
+    // arrived: a paint or a readout never waits on the backend.
+    return visivo::skyproj::pixelToNative(this->m_linkSky.ready(), this->remoteLinearSkyPlane(),
+                                          voxelX, voxelY, lon, lat);
+}
+
+bool vtkWindowCube::remoteFrameSkyAt(double voxelX, double voxelY, double &frameX,
+                                     double &frameY) const
+{
+    double lon = 0.0;
+    double lat = 0.0;
+    if (!this->remoteNativeSkyAt(voxelX, voxelY, lon, lat))
+        return false;
+    return this->convertRemoteCelestialCoordinates(lon, lat, frameX, frameY)
+            && std::isfinite(frameX) && std::isfinite(frameY);
+}
+
+bool vtkWindowCube::remoteNativePixelAt(double lon, double lat, double &voxelX, double &voxelY) const
+{
+    if (!this->remoteHasCelestialAxes())
+        return false;
+    return visivo::skyproj::nativeToPixel(this->m_linkSky.ready(), this->remoteLinearSkyPlane(),
+                                          lon, lat, voxelX, voxelY);
+}
+
+void vtkWindowCube::requestSkyHeader()
+{
+    if (!this->remoteHasCelestialAxes())
+        return;
+    // Off the GUI thread, once (again ten seconds after a failure); cheap when
+    // there is nothing to start, so every overlay pass may call it.
+    this->m_linkSky.request(this->remoteBackendUrl, this->remoteBackendToken,
+                            this->remoteSessionId, this->filepath, this, [this]() {
+                                // The projected coordinates replace the linear ones.
+                                this->invalidateWcsOverlayCache();
+                                this->requestWcsOverlayRender();
+                                this->reprojectCatalogueOverlay();
+                                // The 3-D box's ranges, when it is on screen.
+                                auto *rw = ui->vtkCube->renderWindow();
+                                auto *renderer = rw ? rw->GetRenderers()->GetFirstRenderer()
+                                                    : nullptr;
+                                if (this->wcs3dAxesActor && renderer
+                                    && renderer->HasViewProp(this->wcs3dAxesActor)) {
+                                    this->refresh3dWcsAxes();
+                                    rw->Render();
+                                }
+                            });
+}
+
 double vtkWindowCube::remoteFrameCoordinate(int axis, double voxelX, double voxelY) const
 {
     bool okX = false;
@@ -637,6 +700,17 @@ double vtkWindowCube::remoteFrameCoordinate(int axis, double voxelX, double voxe
     // The slice plane's own axes: x and y, but a simulation volume sliced along
     // x or y shows another pair (issue #524).
     const std::array<int, 2> plane = this->slicePlaneAxes();
+    // On the sky, through the file's projection (issue #741); the linear plane
+    // below is for the axes that are not, and for a pixel off the projection.
+    if (plane[0] == 0 && plane[1] == 1 && this->remoteHasCelestialAxes()) {
+        double skyX = 0.0;
+        double skyY = 0.0;
+        if (this->remoteFrameSkyAt(voxelX, voxelY, skyX, skyY))
+            return axis == 0 ? skyX : skyY;
+        // Off the projection (outside a SIN disc, beyond a pole): no position,
+        // and the formatter prints none.
+        return std::numeric_limits<double>::quiet_NaN();
+    }
     const double nativeX = this->remoteVoxelToWcs(plane[0], voxelX, &okX);
     const double nativeY = this->remoteVoxelToWcs(plane[1], voxelY, &okY);
     double frameX = nativeX;
@@ -648,6 +722,11 @@ double vtkWindowCube::remoteFrameCoordinate(int axis, double voxelX, double voxe
 
 QString vtkWindowCube::formatRemoteOverlayCoordinate(int axis, double value, double axisSpan) const
 {
+    // A point off the projection has no coordinate: its tick is left blank.
+    if (!std::isfinite(value))
+        return QString();
+    if (!std::isfinite(axisSpan))
+        axisSpan = -1.0;
     if (!this->remoteHasCelestialAxes()) {
         return visivo::formatLinearTick(value, axisSpan);
     }
@@ -913,6 +992,8 @@ void vtkWindowCube::updateSliceWcsOverlay()
                                       .arg(reinterpret_cast<quintptr>(this->sliceWin.GetPointer()), 0, 16);
         return;
     }
+    // Cheap once asked: a header that failed is asked for again after a while.
+    this->requestSkyHeader();
 
     auto *rendererCollection = this->sliceWin->GetRenderers();
     auto *renderer = rendererCollection ? rendererCollection->GetFirstRenderer() : nullptr;
@@ -1108,6 +1189,8 @@ void vtkWindowCube::updateMomentWcsOverlay()
                                       .arg(reinterpret_cast<quintptr>(this->momentWin.GetPointer()), 0, 16);
         return;
     }
+    // Cheap once asked: a header that failed is asked for again after a while.
+    this->requestSkyHeader();
 
     auto *rendererCollection = this->momentWin->GetRenderers();
     auto *renderer = rendererCollection ? rendererCollection->GetFirstRenderer() : nullptr;
