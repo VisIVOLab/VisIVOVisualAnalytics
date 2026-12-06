@@ -76,6 +76,10 @@ public:
         /// output on screen, the run's other outputs, the object picked. Absent
         /// for a cube: its movies are the orbit alone.
         std::function<visivo::SimulationContext()> simulation;
+        /// Open on the size "The view's shape": a still then fills the view's box when it is
+        /// shown (a pane of a grid keeps its picture area, #738); the 1080p default is 16:9,
+        /// letterboxed in a narrow pane.
+        bool stillInViewShape = false;
         /// What the render is called in the messages ("Components": the
         /// several-components picture, #394). Without ``tone`` a still is not
         /// graded again.

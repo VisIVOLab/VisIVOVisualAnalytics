@@ -2,6 +2,7 @@
 
 #include "CatalogueSelectionKey.h"
 #include "CatalogueSelectionState.h"
+#include "PaneLayoutModel.h"
 #include "ParticlePaneState.h"
 #include "LinkedWindowRegistry.h"
 #include "RaytraceSettingsPanel.h"
@@ -256,6 +257,17 @@ void vtkWindowCatalogue3D::teardownComparisonLink()
     }
 }
 
+void vtkWindowCatalogue3D::refreshComparisonGroupUi()
+{
+    if (this->m_comparisonGroup.isEmpty())
+        return;
+    const auto windows = comparisonWindows().snapshot();
+    for (const QPointer<vtkWindowCatalogue3D> &window : windows) {
+        if (window && window->m_comparisonGroup == this->m_comparisonGroup)
+            window->updateComparisonUi();
+    }
+}
+
 void vtkWindowCatalogue3D::updateComparisonUi()
 {
     const bool inGroup = !this->m_comparisonGroup.isEmpty();
@@ -270,10 +282,18 @@ void vtkWindowCatalogue3D::updateComparisonUi()
         return;
     }
 
-    int views = 0;
+    // The views the layout shows: a 4 -> 2 switch keeps the other two panes, hidden, so the
+    // count is of the panes on screen and the hidden ones are said apart (#738).
+    int views = 0, hidden = 0;
     const auto windows = comparisonWindows().snapshot();
     for (const QPointer<vtkWindowCatalogue3D> &window : windows) {
-        if (window && window->m_comparisonGroup == this->m_comparisonGroup)
+        if (!window || window->m_comparisonGroup != this->m_comparisonGroup)
+            continue;
+        // The host's own view can sit in a hidden slot too (a peer kept when shrinking to one).
+        const vtkWindowCatalogue3D *host = window->paneHostOrSelf();
+        if (!host->paneShown(window))
+            ++hidden;
+        else
             ++views;
     }
     const QString quantity = this->comboMapColor
@@ -281,12 +301,11 @@ void vtkWindowCatalogue3D::updateComparisonUi()
             : u"Not selected"_s;
     if (this->m_comparisonSummary) {
         this->m_comparisonSummary->setText(
-                u"<b>%1 · %2 VIEWS</b><br>"
-                 "Quantity in this view: <b>%3</b><br>"
-                 "<small>Linked: camera and selection%4<br>"
+                u"<b>%1</b><br>"
+                 "Quantity in this view: <b>%2</b><br>"
+                 "<small>Linked: camera and selection%3<br>"
                  "Independent: quantity, colormap, colour range and stretch</small>"_s
-                        .arg(linked ? u"LINKED COMPARISON"_s : u"UNLINKED VIEW"_s)
-                        .arg(views)
+                        .arg(visivo::panes::comparisonHeadline(linked, views, hidden))
                         .arg(quantity.toHtmlEscaped())
                         .arg(this->m_comparisonRepresentationLinked
                                      ? u", representation"_s

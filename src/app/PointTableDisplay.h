@@ -374,6 +374,18 @@ inline QJsonObject withSpeedColour(QJsonObject request, const QStringList &veloc
     return request;
 }
 
+/// The title of a colour bar over `field` as the window's own bar states it: a column with the
+/// unit the table gives it, the speed with the unit of its velocity columns (it is √(vx² + vy² +
+/// vz²), so the unit of vx; "km/s", physical or comoving as that column says). `units` is the
+/// table's `component.units`; `velocity` the three velocity columns (a missing one: no unit).
+inline QString colourBarFieldTitle(const QString &field, const QStringList &velocity,
+                                   const QJsonObject &units)
+{
+    const QString unitColumn = field == speedColourField() ? velocity.value(0).trimmed() : field;
+    return colourBarTitle(field, unitColumn.isEmpty() ? QString()
+                                                      : units.value(unitColumn).toString());
+}
+
 }   // namespace visivo::pointtable
 
 #endif   // POINT_TABLE_DISPLAY_H

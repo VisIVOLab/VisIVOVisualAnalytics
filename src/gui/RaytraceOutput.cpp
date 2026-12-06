@@ -2,6 +2,7 @@
 
 #include "ParticleLightReport.h"
 #include "ParticlePaneState.h"
+#include "RaytraceLoadingState.h"
 #include "RenderExportPlan.h"
 
 #include "BackendLocality.h"
@@ -146,6 +147,8 @@ RaytraceOutput::RaytraceOutput(Source source, QWidget *parent)
         m_resolution->addItem(preset.label, preset.size);
     m_resolution->setCurrentIndex(1);   // 1080p
     m_resolution->addItem(u"The view's shape"_s, QSize());
+    if (m_source.stillInViewShape)
+        m_resolution->setCurrentIndex(m_resolution->count() - 1);
     m_resolution->addItem(u"Custom…"_s, QSize());
     m_resolution->setItemData(m_resolution->count() - 1, true, kCustomRole);
     m_lastResolution = m_resolution->currentIndex();
@@ -248,8 +251,9 @@ QSize RaytraceOutput::imageSize() const
     if (size.isValid())
         return size;
     const QSize view = m_source.viewSize ? m_source.viewSize() : QSize(16, 9);
-    const int height = view.width() > 0 ? 1920 * view.height() / view.width() : 1080;
-    return { 1920, std::clamp(height & ~1, 16, 8192) };
+    int w = 0, h = 0;
+    visivo::viewShapeSize(view.width(), view.height(), 1920, &w, &h);
+    return { w, h };
 }
 
 QNetworkReply *RaytraceOutput::send(const QString &verb, const QString &path,
@@ -652,11 +656,19 @@ void RaytraceOutput::finished(const QJsonObject &result)
         m_still = annotated(reply->readAll(), m_cameras.value(0));
         m_showingStill = true;
         emit showStill(m_still);
+        // A still in another shape than the view is shown whole, so black bands: said, with
+        // the size that fills the view (#738).
+        QString shown = summary;
+        const QSize view = m_source.viewSize ? m_source.viewSize() : QSize();
+        if (visivo::stillLetterboxed(m_still.width(), m_still.height(), view.width(),
+                                     view.height()))
+            shown += u" (in another shape than the view when rendered: shown whole, with black "
+                     u"bands; the size \"The view's shape\" fills it)"_s;
         setStage(Stage::Idle,
                  m_source.tone ? u"%1 still: %2. Change the tone to grade it again; turn "
-                                 u"the view to go back to it."_s.arg(m_source.label, summary)
+                                 u"the view to go back to it."_s.arg(m_source.label, shown)
                                : u"%1 still: %2. Turn the view to go back to it."_s
-                                         .arg(m_source.label, summary));
+                                         .arg(m_source.label, shown));
         if (std::exchange(m_saveWhenReady, false))
             saveImage();
     });

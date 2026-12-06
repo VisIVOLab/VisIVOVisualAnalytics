@@ -11,6 +11,8 @@
 // keeps its frame and the mouse, and a small badge in a corner says the same.
 // An error ends the spinner either way; it is never left running.
 
+#include <algorithm>
+
 namespace visivo {
 
 class RaytraceLoadingState
@@ -78,6 +80,36 @@ private:
 inline bool pictureNeedsRedraw(int oldW, int oldH, int w, int h)
 {
     return oldW > 0 && oldH > 0 && w > 0 && h > 0 && (oldW != w || oldH != h);
+}
+
+/// A still or a movie frame in the view's shape (the Size entry "The view's shape"): `width`
+/// pixels wide, as tall as the view's aspect says, even (an encoder needs it) and within what
+/// the backend renders. A view with no area yet reads as 16:9.
+inline void viewShapeSize(int viewW, int viewH, int width, int *outW, int *outH)
+{
+    const int height = viewW > 0 && viewH > 0 ? width * viewH / viewW : width * 9 / 16;
+    *outW = width;
+    *outH = std::clamp(height & ~1, 16, 8192);
+}
+
+/// The share of the view's box a picture of `stillW`x`stillH` fills when it is shown whole in
+/// a box of `viewW`x`viewH` (aspect kept, so the rest is black): 1 for the view's own shape.
+/// A still in another shape (the 16:9 of the default size in a narrow pane) fills less, and the
+/// pane's picture looks smaller than it was (#738); 0 when either size is unknown.
+inline double stillFillOfView(int stillW, int stillH, int viewW, int viewH)
+{
+    if (stillW <= 0 || stillH <= 0 || viewW <= 0 || viewH <= 0)
+        return 0.0;
+    const double still = double(stillW) / stillH, view = double(viewW) / viewH;
+    return still < view ? still / view : view / still;
+}
+
+/// Whether the still on screen is smaller than its box enough to say why (a few percent is
+/// rounding, not a letterbox).
+inline bool stillLetterboxed(int stillW, int stillH, int viewW, int viewH)
+{
+    const double fill = stillFillOfView(stillW, stillH, viewW, viewH);
+    return fill > 0.0 && fill < 0.95;
 }
 
 } // namespace visivo

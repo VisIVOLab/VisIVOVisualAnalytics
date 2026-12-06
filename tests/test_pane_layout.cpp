@@ -905,3 +905,11 @@ void TestPaneLayout::paneRowLabels_twoPanesOnTheSameQuantityAreToldApart()
             paneRowLabels({ u"rho"_s, u"temperature"_s, u"rho"_s }, { 0, 1, 3 });
     QCOMPARE(labels, QStringList({ u"rho (pane 1)"_s, u"temperature"_s, u"rho (pane 4)"_s }));
 }
+
+void TestPaneLayout::comparisonHeadline_followsThePanesShown()
+{
+    // 4 -> 2: the card counts the two panes on screen, and says the other two are kept (#738).
+    QCOMPARE(comparisonHeadline(true, 4, 0), u"LINKED COMPARISON · 4 VIEWS"_s);
+    QCOMPARE(comparisonHeadline(true, 2, 2), u"LINKED COMPARISON · 2 VIEWS (+2 NOT SHOWN)"_s);
+    QCOMPARE(comparisonHeadline(false, 1, 0), u"UNLINKED VIEW · 1 VIEW"_s);
+}

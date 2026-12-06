@@ -175,6 +175,7 @@ void vtkWindowCatalogue3D::buildComponentsView()
     out.sessionId = this->remoteSessionId;
     out.taskPath = u"/v1/tasks/particle_layers"_s;
     out.label = u"Components"_s;
+    out.stillInViewShape = true;   // a pane keeps its picture area after Render Still (#738)
     out.request = source.request;
     out.camera = [self]() {
         return self && self->m_layersView ? self->m_layersView->camera() : QJsonObject();

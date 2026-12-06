@@ -22,6 +22,8 @@ private slots:
     void errorsNeverLeaveASpinner();
     void aGpuFailureCoversUntilTheBackendsFrame();
     void aResizedViewDrawsItsPictureAgain();
+    void aStillInTheViewsShapeFillsItsBox();
+    void aStillInAnotherShapeIsLetterboxedAndSaysSo();
 };
 
 #endif
