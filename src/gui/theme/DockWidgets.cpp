@@ -6,7 +6,6 @@
 #include "VisivoTheme.h"
 
 #include <QAbstractButton>
-#include <QAbstractItemView>
 #include <QAbstractSlider>
 #include <QAbstractItemModel>
 #include <QAbstractSpinBox>
@@ -18,7 +17,6 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QScreen>
 #include <QLineEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -202,48 +200,6 @@ void refreshKeptCombo(QComboBox *combo)
     }
 }
 
-/// Opens a combo's list as wide as its longest choice, when the field is narrower. The theme's
-/// lists drop below the field (combobox-popup: 0), and such a list is only as wide as the
-/// field, which in a dock is about 150 px: "Automatic (the run's, else cubic spline)" was cut.
-class PopupWidthFilter : public QObject
-{
-public:
-    explicit PopupWidthFilter(QComboBox *combo) : QObject(combo), m_combo(combo) {}
-
-    bool eventFilter(QObject *watched, QEvent *event) override
-    {
-        if (event->type() == QEvent::Show && m_combo && watched == m_combo->view()->window()) {
-            QWidget *popup = m_combo->view()->window();
-            const int chrome = popup->width() - m_combo->view()->viewport()->width();
-            // The delegate's hint is measured in the field's smaller font and comes out
-            // short of what the list draws, so the text is measured here too.
-            int widest = m_combo->view()->sizeHintForColumn(0);
-            const QFontMetrics fm(m_combo->view()->font());
-            for (int i = 0; i < m_combo->count(); ++i)
-                widest = std::max(widest, fm.horizontalAdvance(m_combo->itemText(i))
-                                                  + m_combo->iconSize().width() + 16);
-            const int wanted = widest + chrome;
-            const QRect room = m_combo->screen()->availableGeometry();
-            const int width = std::min(wanted, room.right() - popup->x());
-            if (width > popup->width())
-                popup->resize(width, popup->height());
-        }
-        return QObject::eventFilter(watched, event);
-    }
-
-private:
-    QPointer<QComboBox> m_combo;
-};
-
-void widenPopupToChoices(QComboBox *combo)
-{
-    if (combo->property("dockPopupWidened").toBool())
-        return;
-    combo->setProperty("dockPopupWidened", true);
-    // The list's window exists from here on, and is the one that is shown each time.
-    combo->view()->window()->installEventFilter(new PopupWidthFilter(combo));
-}
-
 /// Watches the combo's items, once. Several changes in a row (a map and its
 /// separator) are one refresh, made when control returns to the event loop.
 void watchKeptCombo(QComboBox *combo)
@@ -344,7 +300,6 @@ void fitControlsToColumn(QWidget *w)
         } else {
             relax(combo, 70);
         }
-        widenPopupToChoices(combo);
     }
     for (QAbstractSpinBox *spin : w->findChildren<QAbstractSpinBox *>()) {
         compact(spin);

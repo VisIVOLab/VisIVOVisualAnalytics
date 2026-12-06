@@ -22,6 +22,7 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
+#include <QDialog>
 #include <QImage>
 #include <QPushButton>
 #include <QScrollArea>
@@ -189,6 +190,57 @@ private slots:
         visivo::dock::fitControlsToColumn(&host);
         host.setFixedWidth(VisivoTheme::kLeftDockWidth - 100);
         host.show();
+        QApplication::processEvents();
+        combo->showPopup();
+        QApplication::processEvents();
+        const int text = combo->view()->fontMetrics().horizontalAdvance(longest);
+        QVERIFY2(combo->width() < text, "the field is narrower than the choice");
+        QVERIFY2(combo->view()->viewport()->width() >= text,
+                 qPrintable(u"list %1 px, text %2 px"_s.arg(combo->view()->viewport()->width())
+                                    .arg(text)));
+    }
+
+    void aListAtTheScreensRightEdgeMovesLeftToShowTheChoice()
+    {
+        // A right-hand dock (the Inspector) or a floating one: the list has room on its
+        // left only, so it is moved there rather than cut at the edge.
+        QWidget host;
+        auto *box = new QVBoxLayout(&host);
+        auto *combo = new QComboBox;
+        const QString longest = u"Automatic (the run's, else cubic spline)"_s;
+        combo->addItem(longest);
+        combo->addItem(u"Wendland C6"_s);
+        box->addWidget(combo);
+        visivo::dock::fitControlsToColumn(&host);
+        host.setFixedWidth(VisivoTheme::kLeftDockWidth - 100);
+        const QRect room = host.screen()->availableGeometry();
+        host.move(room.right() - host.width() - 8, room.top() + 100);
+        host.show();
+        QApplication::processEvents();
+        combo->showPopup();
+        QApplication::processEvents();
+        QWidget *popup = combo->view()->window();
+        const int text = combo->view()->fontMetrics().horizontalAdvance(longest);
+        QVERIFY2(combo->view()->viewport()->width() >= text,
+                 qPrintable(u"list %1 px, text %2 px"_s.arg(combo->view()->viewport()->width())
+                                    .arg(text)));
+        QVERIFY2(popup->frameGeometry().right() <= room.right(), "the list ends on the screen");
+        QVERIFY2(popup->frameGeometry().left() >= room.left(), "the list starts on the screen");
+    }
+
+    void aComboInADialogGetsAListAsWideAsItsLongestChoice()
+    {
+        // Not a dock: the theme's lists apply to every combo, and so does the widening.
+        QDialog dialog;
+        auto *box = new QVBoxLayout(&dialog);
+        auto *combo = new QComboBox;
+        combo->setMinimumContentsLength(12);
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        const QString longest = u"Hi-GAL compact sources, 70 to 500 micron, band-merged"_s;
+        combo->addItem(u"Short"_s);
+        combo->addItem(longest);
+        box->addWidget(combo);
+        dialog.show();
         QApplication::processEvents();
         combo->showPopup();
         QApplication::processEvents();

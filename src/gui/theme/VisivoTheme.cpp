@@ -1478,6 +1478,66 @@ private:
     QString m_css;
 };
 
+/// The lists of the combo boxes drop below the field (combobox-popup: 0 in the sheets), and
+/// such a list is only as wide as the field: a long choice in a narrow combo (a dock's 150 px,
+/// a dialog's service list) was cut, with no horizontal scroll. On show, the list is given the
+/// width of its longest choice, and moved left when it would run past the screen's right edge.
+class ComboPopupWidthGuard : public QObject
+{
+public:
+    using QObject::QObject;
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Show
+            && qstrcmp(watched->metaObject()->className(), "QComboBoxPrivateContainer") == 0) {
+            auto *popup = qobject_cast<QWidget *>(watched);
+            auto *combo = popup ? qobject_cast<QComboBox *>(popup->parentWidget()) : nullptr;
+            if (combo && combo->view())
+                widen(popup, combo);
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    static void widen(QWidget *popup, QComboBox *combo)
+    {
+        const QAbstractItemView *view = combo->view();
+        // The delegate's hint is measured in the field's smaller font and comes out short
+        // of what the list draws, so the text is measured here too.
+        int widest = view->sizeHintForColumn(0);
+        const QFontMetrics fm(view->font());
+        for (int i = 0; i < combo->count(); ++i)
+            widest = std::max(widest, fm.horizontalAdvance(combo->itemText(i))
+                                              + combo->iconSize().width() + 16);
+        const int chrome = popup->width() - view->viewport()->width();
+        const QScreen *screen = combo->screen();
+        const QRect room = screen ? screen->availableGeometry() : QRect();
+        int width = widest + chrome;
+        if (!room.isEmpty())
+            width = std::min(width, room.width());
+        if (width <= popup->width())
+            return;
+        // Frame coordinates, as move() uses them.
+        int x = popup->pos().x();
+        if (!room.isEmpty())
+            x = std::max(room.left(), std::min(x, room.right() + 1 - width));
+        popup->setGeometry(x, popup->geometry().y(), width, popup->height());
+    }
+};
+
+/// Install once per application.
+void installComboPopupGuard(QApplication *app)
+{
+    if (!app)
+        return;
+    static ComboPopupWidthGuard *guard = nullptr;
+    if (!guard) {
+        guard = new ComboPopupWidthGuard(app);
+        app->installEventFilter(guard);
+    }
+}
+
 /// Install once per application; later calls only refresh the colours.
 void installToolTipGuard(QApplication *app, const QString &css)
 {
@@ -1514,6 +1574,7 @@ void applyDarkTo(QApplication *app)
 
     // Declaration-only on purpose: this is applied to the tip label itself, so
     // a selector would not match it.
+    installComboPopupGuard(app);
     installToolTipGuard(app, QStringLiteral(
             "background-color: #11181F; color: #F1F4F6;"
             "border: 1px solid rgba(4, 138, 191, 0.35); border-radius: 4px;"
@@ -2073,6 +2134,7 @@ void applyLightTo(QApplication *app)
     // light palette. Must be set BEFORE building widgets through any factory.
     setMode(Mode::Light);
 
+    installComboPopupGuard(app);
     installToolTipGuard(app, QStringLiteral(
             "background-color: #FFFFFF; color: #1C2734;"
             "border: 1px solid rgba(3, 103, 166, 0.30); border-radius: 4px;"
