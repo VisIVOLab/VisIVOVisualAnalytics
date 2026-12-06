@@ -1489,12 +1489,20 @@ public:
 
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (event->type() == QEvent::Show
+        const QEvent::Type type = event->type();
+        if ((type == QEvent::Show || type == QEvent::Move)
             && qstrcmp(watched->metaObject()->className(), "QComboBoxPrivateContainer") == 0) {
             auto *popup = qobject_cast<QWidget *>(watched);
             auto *combo = popup ? qobject_cast<QComboBox *>(popup->parentWidget()) : nullptr;
-            if (combo && combo->view())
-                widen(popup, combo);
+            if (combo && combo->view()) {
+                if (type == QEvent::Show)
+                    widen(popup, combo);
+                else if (popup->isVisible() && combo->screen())
+                    // Qt places the list again after the show (a label wider than the
+                    // screen ended up two pixels past its edge): a move to a place that
+                    // is off the screen is corrected, one that is not is left alone.
+                    keepInside(popup, combo->screen()->availableGeometry());
+            }
         }
         return QObject::eventFilter(watched, event);
     }
@@ -1518,11 +1526,27 @@ private:
             width = std::min(width, room.width());
         if (width <= popup->width())
             return;
+        popup->resize(width, popup->height());
+        keepInside(popup, room);
+        // Qt may place the list again once the show has been handled (a label wider than the
+        // screen ended up two pixels past its edge): look again when control returns.
+        const QPointer<QWidget> guarded(popup);
+        QTimer::singleShot(0, popup, [guarded, room]() {
+            if (guarded)
+                keepInside(guarded, room);
+        });
+    }
+
+    /// Moves the popup left, as far as needed, so that it ends on the screen (and starts on it).
+    static void keepInside(QWidget *popup, const QRect &room)
+    {
+        if (room.isEmpty())
+            return;
         // Frame coordinates, as move() uses them.
-        int x = popup->pos().x();
-        if (!room.isEmpty())
-            x = std::max(room.left(), std::min(x, room.right() + 1 - width));
-        popup->setGeometry(x, popup->geometry().y(), width, popup->height());
+        const QRect frame = popup->frameGeometry();
+        const int x = std::max(room.left(), std::min(frame.left(), room.right() + 1 - frame.width()));
+        if (x != frame.left())
+            popup->move(popup->pos() + QPoint(x - frame.left(), 0));
     }
 };
 

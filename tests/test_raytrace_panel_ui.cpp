@@ -228,6 +228,28 @@ private slots:
         QVERIFY2(popup->frameGeometry().left() >= room.left(), "the list starts on the screen");
     }
 
+    void aChoiceWiderThanTheScreenStillGivesAListOnTheScreen()
+    {
+        QWidget host;
+        auto *box = new QVBoxLayout(&host);
+        auto *combo = new QComboBox;
+        combo->addItem(QString(1000, QLatin1Char('W')));
+        box->addWidget(combo);
+        visivo::dock::fitControlsToColumn(&host);
+        host.setFixedWidth(VisivoTheme::kLeftDockWidth - 100);
+        const QRect room = host.screen()->availableGeometry();
+        host.move(room.right() - host.width() - 8, room.top() + 100);
+        host.show();
+        QApplication::processEvents();
+        combo->showPopup();
+        QApplication::processEvents();
+        QTest::qWait(20);   // Qt may place the list once more after the show
+        const QRect frame = combo->view()->window()->frameGeometry();
+        QVERIFY2(frame.left() >= room.left() && frame.right() <= room.right(),
+                 qPrintable(u"list %1..%2, screen %3..%4"_s.arg(frame.left()).arg(frame.right())
+                                    .arg(room.left()).arg(room.right())));
+    }
+
     void aComboInADialogGetsAListAsWideAsItsLongestChoice()
     {
         // Not a dock: the theme's lists apply to every combo, and so does the widening.
