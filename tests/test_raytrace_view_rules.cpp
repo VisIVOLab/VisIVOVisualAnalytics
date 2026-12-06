@@ -189,3 +189,35 @@ void TestRaytraceViewRules::aResizedViewDrawsItsPictureAgain()
     QVERIFY(!pictureNeedsRedraw(0, 0, 700, 500));
     QVERIFY(!pictureNeedsRedraw(700, 500, 0, 0));
 }
+
+void TestRaytraceViewRules::aStillInTheViewsShapeFillsItsBox()
+{
+    using namespace visivo;
+    // A narrow pane: 1920 wide, as tall as its aspect says, and even.
+    int w = 0, h = 0;
+    viewShapeSize(600, 800, 1920, &w, &h);
+    QCOMPARE(w, 1920);
+    QCOMPARE(h, 2560);
+    QCOMPARE(stillFillOfView(w, h, 600, 800), 1.0);
+    QVERIFY(!stillLetterboxed(w, h, 600, 800));
+    // A view with no area yet reads as 16:9; an absurdly tall one stays within the backend's limit.
+    viewShapeSize(0, 0, 1920, &w, &h);
+    QCOMPARE(h, 1080);
+    viewShapeSize(100, 100000, 1920, &w, &h);
+    QCOMPARE(h, 8192);
+}
+
+void TestRaytraceViewRules::aStillInAnotherShapeIsLetterboxedAndSaysSo()
+{
+    using namespace visivo;
+    // The 1080p default in a 2-pane box 600 x 800: the picture fills about a third of it, which
+    // is what made a pane's picture look smaller after Render Still (#738).
+    QVERIFY(qAbs(stillFillOfView(1920, 1080, 600, 800) - (600.0 / 800) / (1920.0 / 1080)) < 1e-9);
+    QVERIFY(stillLetterboxed(1920, 1080, 600, 800));
+    // A box wider than the still is letterboxed the other way.
+    QVERIFY(stillLetterboxed(1080, 1920, 1000, 500));
+    // Rounding to even pixels is not a letterbox; unknown sizes say nothing.
+    QVERIFY(!stillLetterboxed(1920, 1080, 801, 450));
+    QCOMPARE(stillFillOfView(0, 1080, 600, 800), 0.0);
+    QVERIFY(!stillLetterboxed(1920, 1080, 0, 0));
+}

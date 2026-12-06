@@ -14,7 +14,9 @@ window opens, on one pane:
 - **1 / 2 / 4**: the layout. Choosing two or four panes while fewer quantities
   are shown adds panes with the next quantities (the same as *Tools ▸ Compare
   Quantity…*); choosing fewer hides panes, which keep their quantity and come
-  back with the layout. With two panes, a second click on the "2" turns the
+  back with the layout. The sidebar's comparison card counts the panes the
+  layout shows ("LINKED COMPARISON · 2 VIEWS") and names the hidden ones apart
+  ("+2 NOT SHOWN"). With two panes, a second click on the "2" turns the
   split from side by side to one above the other, and back.
 - **Linked**: the panes follow each other's camera, selection, filters and
   snapshot step. It is dimmed while there is one pane. It is on when every pane

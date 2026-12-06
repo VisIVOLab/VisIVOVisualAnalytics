@@ -79,4 +79,5 @@ private slots:
 
     void paneRowLabels_aQuantityShownOnceKeepsItsName();
     void paneRowLabels_twoPanesOnTheSameQuantityAreToldApart();
+    void comparisonHeadline_followsThePanesShown();
 };

@@ -42,4 +42,5 @@ private slots:
     void aColourBarLeavesOutAUnitThatSaysNothing();
     void aRayTracedViewColouredBySpeedNamesItAndItsVelocityColumns();
     void aSpeedWithoutARampOrColumnsStaysAsItWas();
+    void theSpeedBarNamesTheUnitOfItsVelocityColumns();
 };

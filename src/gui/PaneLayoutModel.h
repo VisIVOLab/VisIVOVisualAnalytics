@@ -193,6 +193,21 @@ inline QStringList paneRowLabels(const QStringList &quantities, const QList<int>
     return labels;
 }
 
+/// The headline of the comparison card: "LINKED COMPARISON · 2 VIEWS". @p views are the panes
+/// the layout shows now; @p hidden the group's views a smaller layout does not show (a 4 -> 2
+/// switch keeps them, linked), said apart so the count follows the layout (#738).
+inline QString comparisonHeadline(bool linked, int views, int hidden)
+{
+    QString text = QStringLiteral("%1 · %2 %3")
+                           .arg(linked ? QStringLiteral("LINKED COMPARISON")
+                                       : QStringLiteral("UNLINKED VIEW"))
+                           .arg(views)
+                           .arg(views == 1 ? QStringLiteral("VIEW") : QStringLiteral("VIEWS"));
+    if (hidden > 0)
+        text += QStringLiteral(" (+%1 NOT SHOWN)").arg(hidden);
+    return text;
+}
+
 } // namespace visivo::panes
 
 #endif // PANELAYOUTMODEL_H

@@ -761,6 +761,11 @@ private:
     void teardownComparisonLink();
     /// Keep the persistent comparison card and window title in step with the group.
     void updateComparisonUi();
+    /// updateComparisonUi() of every window of this one's group: the card on show is the
+    /// active pane's, so a pane-count change refreshes them all (#738).
+    void refreshComparisonGroupUi();
+    /// Whether @p window's pane is in a slot the layout shows (a window not in a grid: yes).
+    bool paneShown(const vtkWindowCatalogue3D *window) const;
     struct ComparisonRepresentation
     {
         QString geometry;
@@ -1366,6 +1371,8 @@ private:
     QList<QVariantMap> pointViewCommands(bool *textFiltersSkipped = nullptr) const;
     /// The view's state in a ray-traced render request's terms.
     QJsonObject raytraceViewState() const;
+    /// The three velocity columns' names (an empty one: not found).
+    QStringList velocityColumnNames() const;
     /// The camera of the view on screen (asks the backend's view for its own).
     /// Without one, the string is the line for the status bar.
     void viewCamera(std::function<void(const QJsonObject &, const QString &)> done);

@@ -819,6 +819,11 @@ void vtkWindowCatalogue3D::refreshColorbar()
         title = visivo::pointtable::colourBarTitle(
                 column,
                 this->m_componentMetadata.value(u"units"_s).toObject().value(column).toString());
+    } else if (this->mapColorKey == u"builtin:speed"_s) {
+        // The speed has the unit of its velocity columns (#738).
+        title = visivo::pointtable::colourBarFieldTitle(
+                visivo::pointtable::speedColourField(), this->velocityColumnNames(),
+                this->m_componentMetadata.value(u"units"_s).toObject());
     } else {
         title = this->comboMapColor ? this->comboMapColor->currentText() : QString();
     }
@@ -933,12 +938,17 @@ QJsonObject vtkWindowCatalogue3D::raytraceViewState() const
     // Colour by Speed |v|: the backend makes it from the velocity columns, as mappedColorValue
     // does (#735).
     if (this->mapColorKey == u"builtin:speed"_s) {
-        QStringList velocity;
-        for (const int i : this->m_velocityColIdx)
-            velocity << (i >= 0 ? this->rawHeaders.value(i) : QString());
-        state = visivo::pointtable::withSpeedColour(state, velocity);
+        state = visivo::pointtable::withSpeedColour(state, this->velocityColumnNames());
     }
     return state;
+}
+
+QStringList vtkWindowCatalogue3D::velocityColumnNames() const
+{
+    QStringList names;
+    for (const int i : this->m_velocityColIdx)
+        names << (i >= 0 ? this->rawHeaders.value(i) : QString());
+    return names;
 }
 
 QJsonObject vtkWindowCatalogue3D::localCameraJson() const
@@ -1201,14 +1211,13 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
             if (self->m_colourConstant)
                 colour.insert(u"constant"_s, *self->m_colourConstant);
             // The bar names the column with its unit, as the window's own bar does (#642).
+            // The speed takes the unit of its velocity columns (#738).
             const QString field = colour.value(u"field"_s).toString();
             if (!field.isEmpty())
                 colour.insert(u"bar_title"_s,
-                              visivo::pointtable::colourBarTitle(
-                                      field, self->m_componentMetadata.value(u"units"_s)
-                                                     .toObject()
-                                                     .value(field)
-                                                     .toString()));
+                              visivo::pointtable::colourBarFieldTitle(
+                                      field, self->velocityColumnNames(),
+                                      self->m_componentMetadata.value(u"units"_s).toObject()));
             return self->m_rtPanel->gpuTone(colour);
         };
         source.toneJson = [self](double base) {
@@ -1242,6 +1251,7 @@ void vtkWindowCatalogue3D::setRaytraced(bool on)
         out.sessionId = this->remoteSessionId;
         out.request = source.request;
         out.tone = source.toneJson;
+        out.stillInViewShape = true;   // a pane keeps its picture area after Render Still (#738)
         out.camera = [self]() {
             return self && self->m_rtView ? self->m_rtView->camera() : QJsonObject();
         };

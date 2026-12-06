@@ -212,6 +212,10 @@ void RaytraceViewport::resizeEvent(QResizeEvent *event)
     QWidget::resizeEvent(event);
     showLoadingState();
     placeLightNote();
+    // A still on show was fitted to the box it had: fitted again to the one it has, so a pane
+    // keeps its picture area when the strip beside it changes width (#738).
+    if (m_showingStill && !m_shown.isNull() && m_image->width() > 0 && m_image->height() > 0)
+        showImage(QImage(m_shown), false);
     // The picture is made for this size: the aspect now, at once (the preview was letterboxed
     // or stretched at the old one), and a new frame when the view stops changing. A sibling
     // changing width (the caption strip beside the view) resizes it too (#734).

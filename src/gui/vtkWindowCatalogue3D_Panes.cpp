@@ -94,6 +94,12 @@ int vtkWindowCatalogue3D::paneSlotOf(const vtkWindowCatalogue3D *window) const
     return -1;
 }
 
+bool vtkWindowCatalogue3D::paneShown(const vtkWindowCatalogue3D *window) const
+{
+    const int slot = this->paneSlotOf(window);
+    return slot < 0 || visibleSlots(this->m_paneCount, this->m_paneStacked)[slot];
+}
+
 bool vtkWindowCatalogue3D::paneStacked() const
 {
     // A second click on the toolbar's "2" is the user's choice over the width heuristic.
@@ -398,6 +404,8 @@ void vtkWindowCatalogue3D::setPaneCount(int panes)
         this->setActivePane(this->m_activePane);
     laps.lap(u"setPaneCount: active pane (Inspector pages)"_s);
     this->refreshPaneHeaders();
+    // The sidebar's comparison card counts the panes shown: it follows the layout.
+    this->refreshComparisonGroupUi();
     this->savePaneSession();
     laps.lap(u"setPaneCount: headers + session"_s);
 }

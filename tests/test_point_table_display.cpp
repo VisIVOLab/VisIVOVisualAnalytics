@@ -356,3 +356,21 @@ void TestPointTableDisplay::aSpeedWithoutARampOrColumnsStaysAsItWas()
     QCOMPARE(withSpeedColour(ramp, { u"VX"_s, QString(), u"VZ"_s }), ramp);   // a column missing
     QCOMPARE(withSpeedColour(ramp, {}), ramp);
 }
+
+void TestPointTableDisplay::theSpeedBarNamesTheUnitOfItsVelocityColumns()
+{
+    const QJsonObject units{ { u"VX"_s, u"km/s physical"_s }, { u"VY"_s, u"km/s physical"_s },
+                             { u"VZ"_s, u"km/s physical"_s }, { u"Temp"_s, u"K"_s } };
+    const QStringList velocity{ u"VX"_s, u"VY"_s, u"VZ"_s };
+    // The speed has no column of its own: it takes the unit of the velocity columns (#738).
+    QCOMPARE(colourBarFieldTitle(speedColourField(), velocity, units), u"Speed |v| (km/s)"_s);
+    // A comoving velocity says so, as the window's own bar does for any column.
+    const QJsonObject comoving{ { u"VX"_s, u"km/s comoving"_s } };
+    QCOMPARE(colourBarFieldTitle(speedColourField(), velocity, comoving),
+             u"Speed |v| (km/s comoving)"_s);
+    // A column keeps its own unit; a table with no velocity columns names the speed bare.
+    QCOMPARE(colourBarFieldTitle(u"Temp"_s, velocity, units), u"Temp (K)"_s);
+    QCOMPARE(colourBarFieldTitle(speedColourField(), {}, units), speedColourField());
+    QCOMPARE(colourBarFieldTitle(speedColourField(), { QString(), u"VY"_s, u"VZ"_s }, units),
+             speedColourField());
+}
