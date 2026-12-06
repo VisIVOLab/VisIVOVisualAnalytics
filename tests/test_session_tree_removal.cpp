@@ -18,6 +18,7 @@
 #include <QStandardItemModel>
 #include <QTest>
 #include <QTimer>
+#include <QScrollBar>
 #include <QTreeView>
 
 #include <functional>
@@ -455,6 +456,43 @@ private slots:
         QMenu view;
         m_tree->appendRemoveAction(&view, QString());   // an intrinsic view has no product id
         QVERIFY(view.isEmpty());
+    }
+
+    // A long product list must not take the whole left column (#740): the tree is as tall
+    // as its rows up to the cap the column gives it, scrolls past it, and can be squeezed to
+    // a few rows (its minimum is not its rows' height, so a bottom dock can take room).
+    void heightCap_limitsTheTreeAndItScrollsPastIt()
+    {
+        build();
+        for (int i = 0; i < 20; ++i)
+            addProduct(u"p%1"_s.arg(i), true);
+        m_tree->resize(300, 1500);
+        QTRY_VERIFY(m_view->height() > 300);   // as tall as its rows
+        const int whole = m_view->height();
+
+        m_tree->setHeightCap(150);
+        QTRY_COMPARE(m_view->height(), 150);
+        QTRY_VERIFY(m_view->verticalScrollBar()->maximum() > 0);
+
+        m_tree->setHeightCap(0);               // no cap: back to its rows
+        QTRY_COMPARE(m_view->height(), whole);
+
+        // Rows added under a cap do not grow the tree past it.
+        m_tree->setHeightCap(150);
+        addProduct(u"more"_s, true);
+        QTRY_COMPARE(m_view->height(), 150);
+    }
+
+    void theTreeCanBeSqueezedBelowItsRows()
+    {
+        build();
+        for (int i = 0; i < 20; ++i)
+            addProduct(u"p%1"_s.arg(i), true);
+        m_tree->resize(300, 1500);
+        QTRY_VERIFY(m_view->height() > 300);
+        QVERIFY(m_tree->minimumSizeHint().height() < 200);   // not the rows' height
+        m_tree->resize(300, 140);
+        QTRY_COMPARE(m_view->height(), 140);
     }
 };
 

@@ -1117,6 +1117,11 @@ QString darkStyleSheet()
             "  border-radius: 4px;"
             "  padding: 6px 10px;"
             "  font-size: 13px;"
+            // A list that drops below the field, not the menu-style popup laid over it:
+            // Qt sizes that one from the field's own padding, and a field with less
+            // (the docks' 2 px) got a list too short for its rows, with scroll arrows and
+            // its last choice blank (#740).
+            "  combobox-popup: 0;"
             "}"
             "QComboBox:hover { border-color: rgba(4, 138, 191, 0.55); }"
             "QComboBox:focus { border-color: rgba(4, 138, 191, 0.70); }"
@@ -1852,6 +1857,11 @@ QString lightStyleSheet()
             "  border-radius: 4px;"
             "  padding: 6px 10px;"
             "  font-size: 13px;"
+            // A list that drops below the field, not the menu-style popup laid over it:
+            // Qt sizes that one from the field's own padding, and a field with less
+            // (the docks' 2 px) got a list too short for its rows, with scroll arrows and
+            // its last choice blank (#740).
+            "  combobox-popup: 0;"
             "}"
             "QComboBox:hover { border-color: rgba(3, 103, 166, 0.55); }"
             "QComboBox:focus { border-color: rgba(3, 103, 166, 0.70); }"
