@@ -169,7 +169,11 @@ same strip added on its right.
 ## Output
 
 The *Output* section renders the view as it is on screen, with its camera,
-settings, box and colour bar.
+settings, box and colour bar. It is the last part of the ray-traced section in
+the left column, which scrolls: with the *Catalogue* table open under the
+window there is less room, and the column is scrolled to reach it. The product
+list at the top of the column takes at most two fifths of its height and
+scrolls on its own beyond that, so the controls always keep most of the room.
 
 - *Size*: 720p, 1080p, 4K, 8K, a 2048 × 2048 square, *The view's shape*
   (the default in the points window and its panes, 1920 pixels wide), or
