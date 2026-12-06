@@ -63,6 +63,11 @@ public:
     void setCurrentDataset(const QString &parentKey, const QString &label,
                            const QString &kind);
 
+    /// The most height the tree takes, in pixels (0: as much as its rows need). A long
+    /// product list otherwise leaves the controls under it a few pixels once a window
+    /// has less room; past the cap the tree scrolls itself.
+    void setHeightCap(int pixels);
+
     /// Select the product row with this id (emits productSelected → drives the
     /// Inspector's Provenance). No-op if the id is empty or not present.
     void selectProduct(const QString &productId);
@@ -178,6 +183,7 @@ private:
     void onRegionCheckChanged(QStandardItem *item);
 
     QTreeView *m_tree = nullptr;
+    int m_heightCap = 0;               ///< see setHeightCap()
     QString m_currentDatasetKey;       ///< the root the Regions node hangs under
     /// True while setRegions() writes the region rows: their check boxes and
     /// the selection it moves are the list's state, not a user's gesture.
