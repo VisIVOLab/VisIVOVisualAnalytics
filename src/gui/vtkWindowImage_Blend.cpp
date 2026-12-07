@@ -64,32 +64,6 @@ constexpr int kBlendLayerNumber = 1000;
 /// A full-size PNG is one RGBA buffer; past this it would not fit.
 constexpr long long kMaxSavePixels = 400'000'000;
 
-/// A layer's pixel indices -> the plane the window draws in: the image's own
-/// origin and spacing, then the actor's transform (the layer's rotation).
-Affine2D dataToWorld(vtkImageData *data, vtkImageSlice *actor)
-{
-    int ext[6];
-    double origin[3], spacing[3];
-    data->GetExtent(ext);
-    data->GetOrigin(origin);
-    data->GetSpacing(spacing);
-    Affine2D d;
-    d.a = spacing[0];
-    d.d = spacing[1];
-    d.e = origin[0] + spacing[0] * ext[0];
-    d.f = origin[1] + spacing[1] * ext[2];
-
-    vtkMatrix4x4 *m = actor->GetMatrix();
-    Affine2D w;
-    w.a = m->GetElement(0, 0);
-    w.b = m->GetElement(0, 1);
-    w.c = m->GetElement(1, 0);
-    w.d = m->GetElement(1, 1);
-    w.e = m->GetElement(0, 3);
-    w.f = m->GetElement(1, 3);
-    return w.after(d);
-}
-
 /// The pixels of \a data as floats: the image's own buffer when it is a
 /// single-component float image (what every FITS layer is), else a converted
 /// copy held in \a owned.
@@ -152,7 +126,7 @@ bool collectParts(const LayerListModel &layers, const QList<bool> &visible, Part
     out.height = ext[3] - ext[2] + 1;
     if (out.width < 1 || out.height < 1)
         return false;
-    out.baseWorld = dataToWorld(out.baseData, out.baseActor);
+    out.baseWorld = vtkWindowImage::layerDataToWorld(out.baseData, out.baseActor);
     bool ok = false;
     const Affine2D worldToBase = out.baseWorld.inverse(&ok);
     if (!ok)
@@ -171,7 +145,7 @@ bool collectParts(const LayerListModel &layers, const QList<bool> &visible, Part
         Part p;
         p.data = data;
         p.lut = lut;
-        p.toBase = worldToBase.after(dataToWorld(data, actor));
+        p.toBase = worldToBase.after(vtkWindowImage::layerDataToWorld(data, actor));
         p.weight = layers.getLayerOpacity(row);
         out.parts.push_back(std::move(p));
     }
@@ -288,6 +262,32 @@ bool sameAffine(const Affine2D &p, const Affine2D &q)
 }
 }   // namespace
 
+/// A layer's pixel indices -> the plane the window draws in: the image's own
+/// origin and spacing, then the actor's transform (the layer's rotation).
+Affine2D vtkWindowImage::layerDataToWorld(vtkImageData *data, vtkImageSlice *actor)
+{
+    int ext[6];
+    double origin[3], spacing[3];
+    data->GetExtent(ext);
+    data->GetOrigin(origin);
+    data->GetSpacing(spacing);
+    Affine2D d;
+    d.a = spacing[0];
+    d.d = spacing[1];
+    d.e = origin[0] + spacing[0] * ext[0];
+    d.f = origin[1] + spacing[1] * ext[2];
+
+    vtkMatrix4x4 *m = actor->GetMatrix();
+    Affine2D w;
+    w.a = m->GetElement(0, 0);
+    w.b = m->GetElement(0, 1);
+    w.c = m->GetElement(1, 0);
+    w.d = m->GetElement(1, 1);
+    w.e = m->GetElement(0, 3);
+    w.f = m->GetElement(1, 3);
+    return w.after(d);
+}
+
 void vtkWindowImage::setupLayerBlend()
 {
     this->m_blend = std::make_shared<BlendState>();
@@ -360,6 +360,9 @@ void vtkWindowImage::setBlendAdditive(bool on)
     // The sum is drawn over the layers, so a blink under it would not show.
     if (on && this->m_actBlink && this->m_actBlink->isChecked())
         this->m_actBlink->setChecked(false);
+    // A swipe keeps two layers on screen under the divider; the sum would cover them.
+    if (on && this->m_swipeActive && this->m_actSwipe)
+        this->m_actSwipe->setChecked(false);
     this->m_blendAdditive = on;
     if (this->m_actSaveBlend)
         this->m_actSaveBlend->setEnabled(on);

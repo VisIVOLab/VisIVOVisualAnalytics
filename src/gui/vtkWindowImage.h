@@ -5,6 +5,8 @@
 #include "ContourLayer.h"
 #include "ContourSets.h"
 #include "ImageLayerLoadTask.h"
+#include "LayerBlend.h"       // Affine2D
+#include "LayerSwipe.h"
 #include "LinkedCameraSync.h"
 #include "ProductRegistry.h"   // ReplayStep
 #include "PowerSpectrumSlope.h"
@@ -1428,6 +1430,13 @@ protected:
     /// While the composite hides the layers: the list's boxes show the user's
     /// visibility (the saved one), and go back to the actors' when it ends.
     void showUserVisibility(bool on);
+    /// A layer's pixel indices (counted from the first of its extent) -> the plane
+    /// the window draws in: the image's own origin and spacing, then the actor's
+    /// transform (the layer's rotation). Blend and Swipe both place layers with it.
+public:
+    static visivo::blend::Affine2D layerDataToWorld(vtkImageData *data, vtkImageSlice *actor);
+
+protected:
     void makeRgbComposite();
     void saveBlendPng();
 
@@ -1480,6 +1489,60 @@ protected:
     /// The user ticked or cleared a layer's visibility while a mode drives it.
     void onVisibilityEdited(const QModelIndex &first, const QModelIndex &last,
                             const QList<int> &roles);
+
+    // ── Swipe (issue #48, vtkWindowImage_Swipe.cpp) ─────────────────────────
+    /// A divider across the image: one layer on each side, dragged with the
+    /// mouse. Each of the two layers' mappers is cropped to its side of the
+    /// divider, in the plane the window draws in, so the split follows every pan
+    /// and zoom; the regions, contours and annotations are other actors and stay.
+    /// The other layers are hidden while it runs and put back by the same
+    /// remembered-visibility mechanism Step and Blink use.
+    bool m_swipeActive{ false };
+    visivo::swipe::Orientation m_swipeOrientation{ visivo::swipe::Orientation::Vertical };
+    const vtkImageSlice *m_swipeFirst{ nullptr };    ///< left of (or above) the divider
+    const vtkImageSlice *m_swipeSecond{ nullptr };   ///< right of (or below) it
+    double m_swipeDivider{ 0.0 };                    ///< position in the plane, along the axis
+    bool m_swipeDragging{ false };
+    bool m_swipeCursorSet{ false };
+    vtkSmartPointer<vtkCallbackCommand> m_swipeCommand;
+    vtkSmartPointer<vtkActor2D> m_swipeLine;
+    QPointer<QAction> m_actSwipe;
+    QPointer<QCheckBox> m_swipeCheck;
+    QPointer<QComboBox> m_swipeFirstBox;
+    QPointer<QComboBox> m_swipeSecondBox;
+    QPointer<QComboBox> m_swipeOrientationBox;
+    QPointer<QWidget> m_swipePairRow;
+    QPointer<QLabel> m_swipeFirstLabel;
+    QPointer<QLabel> m_swipeSecondLabel;
+    void setupLayerSwipe();
+    QWidget *buildSwipeRow(QWidget *parent);
+    void setSwipeMode(bool on);
+    void setSwipeOrientation(visivo::swipe::Orientation orientation);
+    void setSwipePair(visivo::swipe::Pair pair);
+    void centreSwipeDivider();
+    bool regionToolHoldsClicks() const;   // another tool owns the click (not Pan mode)
+    bool m_swipeClampNext{ false };       // put the divider inside the images at the next apply
+    /// The rows of the two layers now, -1 for one that is gone.
+    visivo::swipe::Pair currentSwipePair() const;
+    /// Crop the two layers to their sides, hide the others, draw the divider.
+    /// Outside a render (it changes visibility, which renders).
+    void applySwipe();
+    /// Only the crop, from the layers' pixels as they are now: the render
+    /// window's StartEvent, so a layer whose image was just replaced (a preview
+    /// by the full image) is cut on that very frame.
+    void onSwipeRenderStart();
+    /// Crop @p actor to the low or high side; true when something of it stays.
+    bool cropLayerToSide(vtkImageSlice *actor, bool keepLow);
+    void releaseSwipeCrop();
+    /// The plane the two layers cover along the divider's axis.
+    bool swipeSpan(double *lo, double *hi) const;
+    void updateSwipeLine();
+    void fillSwipeBoxes();
+    void updateSwipeRow();
+    static void swipeCallback(vtkObject *caller, unsigned long eventId, void *clientData,
+                              void *callData);
+    /// The press, drag and release of the divider. True when consumed.
+    bool handleSwipeEvent(unsigned long eventId);
 
     // ── Stokes / Radio polarimetry analysis ──────────────────────────────────
 public:
