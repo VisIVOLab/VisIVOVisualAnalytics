@@ -617,9 +617,12 @@ double vtkWindowCube::remoteSliceCoordinate(int sliceIndex) const
 
 QString vtkWindowCube::remoteSliceCacheKey(int sliceIndex, visivo::simvol::SliceAxis axis) const
 {
-    return QStringLiteral("%1|%2|%3")
+    // The unit shown is part of the key: a plane still on its way in the unit shown
+    // before a switch must not be taken for the one asked for now (#582).
+    return QStringLiteral("%1|%2|%3|%4")
             .arg(this->remoteDatasetId, visivo::simvol::axisLetter(axis))
-            .arg(this->clampRemoteSliceIndex(sliceIndex));
+            .arg(this->clampRemoteSliceIndex(sliceIndex))
+            .arg(BackendClient::displayValueScale(this->remoteDatasetId), 0, 'g', 9);
 }
 
 void vtkWindowCube::cacheRemoteSliceResult(const RemoteCubeSliceResult &result)

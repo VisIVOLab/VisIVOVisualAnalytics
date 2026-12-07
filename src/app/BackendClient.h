@@ -2861,6 +2861,11 @@ public:
     /// from worker threads on clients of their own; 1 is the file's own units.
     static void setDisplayValueScale(const QString &datasetId, double scale);
     static double displayValueScale(const QString &datasetId);
+    /// The unit the dataset's values are shown in, set with the display scale for a
+    /// brightness unit (issue #582): what a result that names its unit (a profile, a
+    /// noise) says instead of the file's own. Empty: the file's unit.
+    static void setDisplayUnitLabel(const QString &datasetId, const QString &unit);
+    static QString displayUnitLabel(const QString &datasetId);
     BackendSampImportResult importSampUrl(const QString &url,
                                           const QString &filename = QString()) const;
     BackendSampImportResult uploadFileToSampStorage(const QString &localPath,
@@ -3730,9 +3735,12 @@ public:
 
     // ── Workspace Exports management ──────────────────────────────────────────
     /** POST /v1/exports/copy_dataset — copy a dataset's FITS file into
-     *  the Workspace Exports dir. Useful for 2-D images. */
+     *  the Workspace Exports dir. Useful for 2-D images. @p displayUnit (issue
+     *  #582): the brightness unit the copy is written in, one the file offers;
+     *  empty is the file's own. */
     BackendWorkspaceDeleteResult copyDatasetToWorkspace(const QString &datasetId,
-                                                         const QString &basename);
+                                                         const QString &basename,
+                                                         const QString &displayUnit = {});
     /** GET /v1/exports/list — enumerate the workspace contents, newest first. */
     BackendWorkspaceExportsList listExports();
     /** DELETE /v1/exports/{filename} — remove a workspace artefact. */

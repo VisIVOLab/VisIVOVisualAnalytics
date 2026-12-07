@@ -132,6 +132,8 @@ add_executable(VisIVOTests
     test_snapshot_timeline_steps.cpp
     TestVolumeSeries.h
     test_volume_series.cpp
+    TestBrightnessUnitPrefs.h
+    test_brightness_unit_prefs.cpp
     TestSpectralUnitConvert.h
     test_spectral_unit_convert.cpp
     TestCubeRegionGeom.h

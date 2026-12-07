@@ -694,13 +694,16 @@ only scale what is displayed; the file on disk is never changed.
 *Export Sub-Cube as FITS…*, *Export Current Channel as 2-D FITS…*, the moment
 and PV exports are written in the unit shown, with the matching `BUNIT`
 (`uJy/beam` for µJy: a header card is ASCII), and a `HISTORY` line saying
-the values were multiplied. The choice belongs to the window; another cube
-window has its own.
+the values were multiplied. The choice is remembered for the file: a window
+opened on it later shows it in the unit you last chose (a unit you typed for
+the file in the meantime makes the old choice void). Another cube window on
+the same file shares that memory, not the live choice.
 
 Still in the file's own unit whatever is shown: the Kinematic Lasso, the
 line-width map, polarimetry (Stokes planes, RM synthesis) and the 3-D view
 when it is drawn on the backend, which labels them with the file's unit.
-The image viewer does not have the control yet.
+The image viewer has the same control; see
+[Display units](image-viewer.md#display-units).
 
 Details: [Cube viewer: methods](../../technical/methods/cube-viewer.md),
 [Cube API](../../technical/backend-api/cube.md),

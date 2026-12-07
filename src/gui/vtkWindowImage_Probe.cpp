@@ -498,7 +498,7 @@ void vtkWindowImage::setProbeModeActive(bool active)
         // Label the profile value axis with the physical unit (BUNIT) when known.
         this->profileWidget->setupImagePlots(
                 u"Pixel"_s,
-                this->remoteDatasetBunit.isEmpty() ? u"Value"_s : this->remoteDatasetBunit);
+                this->shownBunit().isEmpty() ? u"Value"_s : this->shownBunit());
         QObject::connect(this->profileWidget, &ProfileWidget::destroyed, this, [this]() {
             this->profileWidget = nullptr;
             if (ui->actionProfile->isChecked()) {

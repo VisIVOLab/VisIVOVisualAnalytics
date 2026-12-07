@@ -32,6 +32,7 @@
 #include "app/DatasetRelease.h"
 #include "VrDatasetKeeper.h"
 #include "app/PlutoCartesianView.h"
+#include "BrightnessUnitControl.h"
 #include "DatasetBeamControl.h"
 #include "DatasetUnitControl.h"
 #include "InspectorPanel.h"
@@ -4836,15 +4837,15 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
             m_physicalUnits, visivo::units::valueColumn(), m_simulationVolume && m_showPhysical,
             unit);
     // A radio cube shown in another brightness unit (issue #582) says so.
-    if (!m_simulationVolume && !m_brightnessChoice.isEmpty())
-        m_brightnessUnit = m_brightnessChoice;
+    if (!m_simulationVolume && !this->brightnessChoice().isEmpty())
+        m_brightnessUnit = this->brightnessChoice();
     m_intensityUnitNote = note;
     if (this->m_sliceBar)
         this->m_sliceBar->setTitle(this->volumeBarTitle());   // the bar's title carries the unit
     if (this->m_volumeColorbar)
         this->m_volumeColorbar->setTitle(this->volumeBarTitle());
-    if (unitChanged)
-        this->requestBrightnessOffers();
+    if (unitChanged && !m_simulationVolume)
+        this->brightnessControl()->setFileUnit(m_codeBunit);
     this->refreshUnitAndBeamRows();
     this->refreshProbeSpectrumUnit();
 }
@@ -13662,11 +13663,8 @@ void vtkWindowCube::setupInspector()
                 // A display scale (mJy for Jy...) belongs to the unit it was made
                 // for: back to the unit as it is, the colour range and the
                 // thresholds keeping their physical values.
-                if (m_brightnessScale != 1.0) {
-                    const double oldScale = m_brightnessScale;
-                    m_brightnessChoice.clear();
-                    m_brightnessScale = 1.0;
-                    BackendClient::setDisplayValueScale(this->remoteDatasetId, 1.0);
+                if (m_brightness && m_brightness->scale() != 1.0) {
+                    const double oldScale = m_brightness->reset();
                     this->setIntensityUnit(unit, note);
                     this->reloadForBrightnessUnit(1.0 / oldScale);
                 } else {
@@ -17001,7 +16999,7 @@ QString vtkWindowCube::volumeBarTitle() const
     // not the brightness unit the local views are shown in (issue #582).
     const bool onBackend = this->m_effectiveRenderMode == RenderMode::Remote
             || this->m_remoteSwitchInProgress;
-    const QString unit = (onBackend && !m_brightnessChoice.isEmpty()) ? this->m_codeBunit
+    const QString unit = (onBackend && !this->brightnessChoice().isEmpty()) ? this->m_codeBunit
                                                                        : this->m_brightnessUnit;
     // With fields added the main one is titled as they are: name and unit.
     if (!m_fields.empty())

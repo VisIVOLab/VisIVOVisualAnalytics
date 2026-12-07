@@ -6,8 +6,11 @@
 #include "TestStokesCompanion.h"
 
 #include "StokesCompanion.h"
+#include "StokesUnits.h"
 
 #include <QTest>
+
+#include <cmath>
 
 void TestStokesCompanion::stokesInName_isReplacedInEachCasing()
 {
@@ -152,4 +155,25 @@ void TestStokesCompanion::aNameWithoutExtension_takesTheBareRoleSuffix()
     // A name that only contains "_I" in the middle is not rewritten.
     QVERIFY(visivo::stokesCompanionCandidates(QStringLiteral("A_Image"), QStringLiteral("Q"))
                     .isEmpty());
+}
+
+void TestStokesCompanion::aRatioOfLayersInDifferentUnits_isTakenInOne()
+{
+    namespace st = visivo::stokes;
+    // Stokes I is the base, shown in mJy/beam (display scale 1000); Q and U are
+    // companions still read in Jy/beam. I = 1 Jy, Q = 0.03 Jy, U = 0.04 Jy: P/I = 0.05.
+    const double scale = 1000.0;
+    const double fI = st::toBaseUnit(true, scale), fQ = st::toBaseUnit(false, scale),
+                 fU = st::toBaseUnit(false, scale);
+    QCOMPARE(fI, 1.0);
+    QCOMPARE(fQ, 1000.0);
+    // The values the layers hold: I in mJy, Q and U in Jy.
+    QCOMPARE(st::fractionalPolarisation(1000.0, 0.03, 0.04, fI, fQ, fU), 0.05);
+    // Mixing them as they are (the unit switch scaled only the base) is 1000x off.
+    QVERIFY(std::abs(st::fractionalPolarisation(1000.0, 0.03, 0.04, 1.0, 1.0, 1.0) - 0.05) > 0.04);
+    // With the base in its own unit nothing changes; a bad scale is ignored.
+    QCOMPARE(st::toBaseUnit(false, 1.0), 1.0);
+    QCOMPARE(st::toBaseUnit(false, 0.0), 1.0);
+    QCOMPARE(st::toBaseUnit(false, std::nan("")), 1.0);
+    QVERIFY(std::isnan(st::fractionalPolarisation(0.0, 1.0, 1.0, 1.0, 1.0, 1.0)));
 }

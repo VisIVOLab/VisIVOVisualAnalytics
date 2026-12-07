@@ -1016,7 +1016,7 @@ void vtkWindowImage::analyzeRegion(int id)
                               visivo::measure::pointRows(
                                       0.0, region.center[0], region.center[1],
                                       this->worldLabelAtPixel(region.center[0], region.center[1]),
-                                      this->remoteDatasetBunit, true) });
+                                      this->shownBunit(), true) });
         } else if (!stats.valid) {
             sections.append({ u"Statistics"_s,
                             { { u"Result"_s, u"No valid pixels in the selected region."_s },
@@ -1040,7 +1040,7 @@ void vtkWindowImage::analyzeRegion(int id)
             numbers.hasPeak = stats.hasPeak;
             numbers.peakX = stats.peakX;
             numbers.peakY = stats.peakY;
-            const QString unit = this->remoteDatasetBunit;
+            const QString unit = this->shownBunit();
             if (region.shape == visivo::regions::Shape::Point) {
                 // One pixel: its value and where it is, not a table of statistics.
                 sections.clear();
@@ -1071,7 +1071,7 @@ void vtkWindowImage::analyzeRegion(int id)
                 }
                 flux.cdelt1Deg = this->remoteDatasetCdelt[0];
                 flux.cdelt2Deg = this->remoteDatasetCdelt[1];
-                flux.bunit = this->remoteDatasetBunit;
+                flux.bunit = this->shownBunit();
                 flux.unitNote = this->m_intensityUnitNote;
                 flux.image = imageData;
                 flux.grid = grid;
@@ -1148,7 +1148,7 @@ void vtkWindowImage::analyzeRegion(int id)
         if (stats.valid) {
             params.insert(u"Valid pixels"_s,
                           u"%1 / %2"_s.arg(stats.validCount).arg(stats.totalCount));
-            params.insert(u"Sum"_s, visivo::measure::withUnit(stats.sum, this->remoteDatasetBunit));
+            params.insert(u"Sum"_s, visivo::measure::withUnit(stats.sum, this->shownBunit()));
             params.insert(u"Mean"_s,   QStringLiteral("%1").arg(stats.mean,     0, 'g', 8));
             params.insert(u"Median"_s, QStringLiteral("%1").arg(stats.median,   0, 'g', 8));
             params.insert(visivo::measure::stdLabel(),
@@ -1157,7 +1157,7 @@ void vtkWindowImage::analyzeRegion(int id)
                 params.insert(visivo::measure::rmsLabel(),
                               QStringLiteral("%1").arg(stats.rmsUnweighted, 0, 'g', 8));
             params.insert(u"σ (MAD)"_s,QStringLiteral("%1").arg(stats.madSigma, 0, 'g', 8));
-            params.insert(u"Peak"_s, visivo::measure::withUnit(stats.maxValue, this->remoteDatasetBunit));
+            params.insert(u"Peak"_s, visivo::measure::withUnit(stats.maxValue, this->shownBunit()));
             if (stats.hasPeak)
                 params.insert(u"Peak pixel"_s, u"%1, %2"_s.arg(std::llround(stats.peakX))
                                                          .arg(std::llround(stats.peakY)));

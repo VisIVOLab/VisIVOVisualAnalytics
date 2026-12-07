@@ -595,6 +595,35 @@ Both use only the first plane of data with more than two axes.
   Workspace Exports, where the Data Hub's *Workspace Exports* panel can
   download, reopen or delete it.
 
+## Display units
+
+A map in Jy/beam and one in mJy/beam are compared in one unit. The *UNITS* section
+of the left dock (also *View ▸ Units*) has *Show as*, the same control as the cube
+viewer's: for a Jy-family `BUNIT` (`Jy/beam`, `mJy/beam`, `Jy/pixel`) Jy, mJy or
+µJy with what stands next to the Jy kept; for kelvin, K or mK. It only scales
+what is displayed; the file on disk is never changed. The colour bar, the
+cursor readout, the region statistics, sums and fluxes, the line profile, the
+noise estimate and the contour levels are in the unit shown. A colour range or
+contour levels you typed keep their physical value when you switch, and the
+image is read again in the new unit, where you were looking; a region
+measurement still running is dropped (measure again), and an open profile is
+labelled and plotted in the new unit. *Export to
+Workspace as FITS…* writes the copy in the unit shown, with the matching `BUNIT`
+(`uJy/beam` for µJy) and a `HISTORY` line saying the values were multiplied.
+
+The unit applies to the base image; another layer keeps its own file's unit. A map
+made from several layers (P, P/I, polarisation angle, debiased P, spectral index,
+rotation measure) takes every layer in the unit the base is shown in, so P/I is the
+same fraction whatever unit is chosen. A file with no `BUNIT` is exported from the unit
+the viewer reads for it (K from `TEMPSCAL` or `BTYPE`, or the unit you typed). The
+choice is remembered for the file on its backend (the same path on another
+machine is another file), so the next window on it opens in the unit you
+last chose; a unit typed for the file afterwards (*Set unit…*) ends it. The
+section is absent when the unit is unknown: the backend decides what a unit
+can be shown in, and a unit it cannot read is offered no conversion. The
+velocity axes of a cube open in km/s; see
+[Display units](cube-viewer.md#display-units).
+
 ## Dynamic spectrum mode
 
 The viewer switches to this mode for a FITS image with one time-like axis

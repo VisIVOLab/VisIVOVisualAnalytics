@@ -32,6 +32,7 @@
 #include "app/ThumbnailCache.h"
 #include "theme/DockWidgets.h"
 #include "theme/VisivoTheme.h"
+#include "BrightnessUnitControl.h"
 #include "DatasetBeamControl.h"
 #include "DatasetUnitControl.h"
 #include "LutColourBar.h"
@@ -1187,12 +1188,13 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              return;
                          }
 
-                         this->applyRemoteMasterLayer(result);
+                         this->applyRemoteMasterLayer(result, m_reloadKeepsView);
                          if (result.isPreview) {
                              this->showPersistentStatusMessage(
                                      u"Remote preview ready; loading full-resolution image..."_s, 0);
                              this->startRemoteFullResolutionLoad();
                          } else {
+                             m_reloadKeepsView = false;
                              this->clearPersistentStatusMessage();
                              // A cutout that arrived while this was loading was
                              // queued; nothing else would have started it.
@@ -1201,6 +1203,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      });
     QObject::connect(&this->remoteFullImageWatcher, &QFutureWatcher<ImageLayerLoadResult>::finished, this,
                      [this]() {
+                         // A unit switch lets the running load go by setting an empty
+                         // future, which reports finished with no result to read.
+                         if (this->remoteFullImageWatcher.future().resultCount() == 0) return;
                          const auto result = this->remoteFullImageWatcher.result();
                          if (result.requestGeneration != this->remoteLoadGeneration) {
                              qDebug().noquote()
@@ -1213,6 +1218,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              qDebug().noquote()
                                      << QStringLiteral("[remote-image] full-resolution load failed: %1")
                                                 .arg(QString::fromStdString(result.errorMessage));
+                             m_reloadKeepsView = false;
                              this->m_loadingActor->VisibilityOff();
                              this->persistentStatusActive = false;
                              this->statusMessageClearTimer.stop();
@@ -1225,7 +1231,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
 
                          this->transitioningToFull = false;
                          this->suspendLutEditorUpdates = false;
-                         this->applyRemoteMasterLayer(result);
+                         this->applyRemoteMasterLayer(result, m_reloadKeepsView);
+                         m_reloadKeepsView = false;
                          // Enable viewport-driven LOD once the multi-level pyramid
                          // image is loaded: further zoom/pan re-streams the visible
                          // region at the appropriate level.
@@ -1463,7 +1470,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     m_actExportToWorkspace = ui->menuTools->addAction(u"Export to Workspace as FITS…"_s);
     m_actExportToWorkspace->setToolTip(
             u"Copy this dataset's FITS file into the Workspace Exports "
-            u"directory for later download / re-open."_s);
+            u"directory for later download / re-open. A brightness unit chosen "
+            u"under UNITS is written into the copy (values and BUNIT)."_s);
     QObject::connect(m_actExportToWorkspace, &QAction::triggered, this, [this]() {
         bool ok = false;
         const QString basename = QInputDialog::getText(
@@ -1476,6 +1484,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
         const QString token = this->remoteBackendToken;
         const QString dsId  = this->remoteDatasetId;
         const QString bn    = basename.trimmed();
+        const QString unit  = this->brightnessDisplayUnit();   // written as shown (#582)
         this->statusBar()->showMessage(u"Exporting to workspace…"_s, 0);
         QPointer<vtkWindowImage> self(this);
         auto *watcher = new QFutureWatcher<QPair<bool,QString>>(this);
@@ -1506,9 +1515,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                                          u"Export failed:\n%1"_s.arg(r.second));
                              }
                          });
-        watcher->setFuture(QtConcurrent::run([url, token, dsId, bn]() -> QPair<bool,QString> {
+        watcher->setFuture(QtConcurrent::run([url, token, dsId, bn, unit]() -> QPair<bool,QString> {
             BackendClient c(url, token);
-            auto r = c.copyDatasetToWorkspace(dsId, bn);
+            auto r = c.copyDatasetToWorkspace(dsId, bn, unit);
             if (!r.valid) return { false, r.error };
             return { true, r.deletedFilename };
         }));
@@ -1899,6 +1908,13 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
 
     // Backend-authoritative: kick off the preview load immediately.
     this->showPersistentStatusMessage(u"Loading image preview..."_s);
+    this->startRemotePreviewLoad();
+    // The unit the image can be shown in, and the one it was last shown in (#582).
+    this->brightnessControl()->setFileUnit(this->remoteDatasetBunit);
+}
+
+void vtkWindowImage::startRemotePreviewLoad()
+{
     this->remoteImageWatcher.setFuture(
             QtConcurrent::run(&fetchRemoteImageLayer, this->remoteBackendUrl,
                               this->remoteDatasetId, this->filepath, true, 1536,
@@ -1921,6 +1937,9 @@ vtkWindowImage::~vtkWindowImage()
     // Its hooks reach into the region list, a member that goes before the
     // children are deleted.
     delete this->m_regionSession;
+    // The live profile is a child whose destroyed() hook unchecks a ui action:
+    // it goes while ui is still there, not later among the children.
+    delete this->profileWidget;
     delete ui;
 }
 
@@ -2723,6 +2742,8 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     }
     if (this->probeValid) {
         this->refreshProbeOverlay();
+        // The profile reads the new pixels (a unit switch reloads them), not the old ones.
+        this->updateProbeProfile();
     }
     this->m_loadingActor->VisibilityOff();
 
@@ -3600,12 +3621,16 @@ void vtkWindowImage::setUnitAndBeamSource(const QString &unitNote, const QString
 void vtkWindowImage::setIntensityUnit(const QString &unit, const QString &note,
                                       const QString &source)
 {
+    // A display scale (mJy for Jy...) belongs to the unit it was made for: back to the
+    // unit as it is, the colour range and the contours keeping their physical values.
+    const double oldScale = (unit != remoteDatasetBunit && m_brightness) ? m_brightness->reset() : 1.0;
     remoteDatasetBunit = unit;
     m_intensityUnitNote = note;
     m_intensityUnitSource = source;
-    if (this->colourBar)
-        this->colourBar->setTitle(unit);
-    this->refreshUnitAndBeamRows();
+    this->brightnessControl()->setFileUnit(unit);
+    this->refreshShownUnit();
+    if (oldScale != 1.0)
+        this->reloadForBrightnessUnit(1.0 / oldScale);
 }
 
 QString vtkWindowImage::selectedLayerPath() const
