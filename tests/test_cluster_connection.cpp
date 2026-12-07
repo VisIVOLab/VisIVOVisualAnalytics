@@ -84,9 +84,10 @@ private:
     int m_ticks = 0;
 };
 
-// A blocked GUI thread stalls for the cancel's whole run (0.5 s and more);
-// scheduling jitter on a busy machine stays well below this.
-constexpr qint64 kMaxStall = 300;
+// A blocked GUI thread stalls for the cancel's whole run (0.5 s and more).
+// Scheduling jitter on a busy CI runner has reached 310 ms, so the margin
+// sits between the two: a real block still fails, a slow runner does not.
+constexpr qint64 kMaxStall = 450;
 
 // Everything the fake ssh and the connection read lives in one temporary directory.
 struct Env
