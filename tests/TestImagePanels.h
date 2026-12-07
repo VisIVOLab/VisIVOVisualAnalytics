@@ -30,4 +30,14 @@ private slots:
     void removal_lastLayerLeavesThePanelEmpty();
     void move_panelsFollowTheirLayers();
     void shownRows_flagsTheLayersOnScreen();
+    void layoutFor_followsTheToolbarChoice();
+    void slots_followTheCubeAndParticleGrid();
+    void slots_panelAndSlotAreInverse();
+    void toPixels_sharedEdgesShareAPixel();
+    void chrome_headerBodyAndPlotAreNested();
+    void chrome_gutterNeverTakesMoreThanTheBody();
+    void frameOf_maximisedFillsTheWindow();
+    void panelShown_onlyTheMaximisedOne();
+    void zoomOut_keepsWhatTheSingleViewShowedWhole();
+    void sliceDepth_isBehindTheOverlays();
 };

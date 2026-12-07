@@ -1026,9 +1026,9 @@ void vtkWindowImage::styleLayerDock()
     // Swipe between two of them (#48): its two layers are picked here.
     if (QWidget *swipeRow = this->buildSwipeRow(layers))
         layers->contentLayout()->addWidget(swipeRow);
-    // Panels (#48): the window cut into a grid, one layer in each.
-    if (QWidget *panelsRow = this->buildPanelsRow(layers))
-        layers->contentLayout()->addWidget(panelsRow);
+    // Panels (#48): the window cut into a grid, one layer in each. Chosen in the strip above
+    // the image (and the View / Tools menus), not here: like the cube's panes.
+    this->setupLayerPanels();
     page->removeWidget(ui->listLayer);
     ui->listLayer->setMinimumHeight(110);
     layers->contentLayout()->addWidget(ui->listLayer);

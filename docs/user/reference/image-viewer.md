@@ -162,8 +162,8 @@ the cube viewer):
   [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same switch is the *Swipe*
   box under the layer list header.
 - *Compare in Panels*: cuts the window into panels, one layer in each, on one
-  camera; see [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same switch is
-  the *Panels* box under the layer list header.
+  camera; see [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same choice
+  is the *1 / 2 / 4* strip above the image.
 - *Additive Blend*: sums the colours of the layers ticked *blend* (the visible
   layers when none is ticked) instead of painting each over the one below (see
   *RGB composite and additive blend* below). The same switch is the *Additive*
@@ -241,27 +241,31 @@ driven by the layers' own boxes in the list.
   rows and columns, so it is refused for a layer drawn rotated against the base.
   Swipe turns Step, Blink and Additive Blend off, and the other way round. The colour bar
   beside the image is the one of the layer selected in the list.
-- *Panels*: *View ▸ Compare in Panels*, *Tools ▸ Layers*, or the *Panels* box
-  under the layer list header. The window is cut into 1 × 2 (side by side),
-  2 × 1 (stacked) or 2 × 2 panels, picked in the menu next to the box, and each
-  panel shows one layer, picked in the *Panel 1…4* menus below it (picking a layer
-  that another panel shows swaps the two). All the panels share one camera, so a
-  pan or a zoom in any of them moves all of them and the layers stay aligned on
-  the sky; each layer is already placed in the base image's plane, so nothing has
-  to be linked. The layer name is written in the corner of its panel, in yellow
-  for the active one: click a panel to make it active and select its layer, so the
-  colour map, range and scale in the Inspector are that layer's. Regions, contours,
-  annotations, catalogue sources, the sky axes and the probe cursor are drawn in
-  every panel. The mouse readout reports the base image under the pointer, in
-  whatever panel it is. Each panel has its own colour bar, in the strip beside the
-  window, side by side from the right edge in the order of the panels, named with
-  the layer and titled with its own unit (the brightness unit for an intensity map,
-  degrees for a polarisation angle, rad/m^2 for a rotation measure, none for a
-  ratio or a spectral index). Adding, removing or dragging a layer keeps each panel on its layer;
+- *Panels*: the *1 / 2 / 4* strip above the image (the same strip as the cube and
+  particle windows), *View ▸ Compare in Panels* or *Tools ▸ Layers*. *1* is the plain
+  window; *2* cuts it into two panels side by side, and a second click on *2* stacks them
+  (the choice is kept); *4* makes 2 × 2. Each panel has the header the panes of the cube
+  and particle windows have: its title is a dropdown of the layers, the layer it shows
+  (picking one that another panel shows swaps the two), and the ⤢ button makes that panel
+  fill the view (the same button restores the layout). All the panels share one camera,
+  so a pan or a zoom in any of them moves all of them and the layers stay aligned on the
+  sky; each layer is already placed in the base image's plane, so nothing has to be
+  linked. The active panel has the blue border and dot: click a panel (or its header) to
+  make it active and select its layer, so the colour map, range and scale in the
+  Inspector are that layer's. Regions, contours, annotations, catalogue sources, the sky
+  axes and the probe cursor are drawn in every panel. The mouse readout reports the base
+  image under the pointer, in whatever panel it is. Each panel has its own colour bar
+  right of its plot, inside the panel and never over the data, titled with its own unit
+  (the brightness unit for an intensity map, degrees for a polarisation angle, rad/m^2
+  for a rotation measure, none for a ratio or a spectral index); the plots are all the
+  same size, so a panel whose bar is narrower keeps the room of the widest. A panel too
+  narrow for its bar shows a slimmer one, and says so when it has to leave it out.
+  Adding, removing or dragging a layer keeps each panel on its layer;
   with fewer layers than panels the extra panels stay empty, and with fewer than
   two layers the mode ends. The panels turn Step, Blink, Swipe and Additive Blend
   off, and the other way round; the other layers are hidden while it is on and come
-  back when it ends. Viewport streaming of a very large image follows the view of
+  back when it ends. Panels cannot be popped out into windows (they are views of one
+  render window). Viewport streaming of a very large image follows the view of
   the top-left panel.
 - *blend* tick: the box labelled *blend* on a layer's card. It is separate from
   visibility. The ticked layers are the ones *Additive Blend*, *Make RGB

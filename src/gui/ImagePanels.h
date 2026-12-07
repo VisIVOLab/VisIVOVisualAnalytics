@@ -8,6 +8,7 @@
 // Layers are numbered by ROW, as everywhere in the image window; a panel with no
 // layer holds -1. No VTK and no widget, so it is unit-tested.
 
+#include "PaneLayoutModel.h"       // visibleSlots, inLeftColumn: the cube's and particles' grid rules
 #include "app/LayerSelection.h"   // rowAfterMove
 
 #include <algorithm>
@@ -47,13 +48,58 @@ struct Rect
     }
 };
 
-/// Panel @p index (row by row from the top left) as its share of the window: the
-/// panels of a layout tile it with nothing left over.
+/// The layout a toolbar choice of @p panes (1, 2 or 4) stands for; two panes are
+/// side by side, or one above the other when @p stacked. The same choice as the cube
+/// and particle windows make (PaneLayoutModel.h), so the toolbar reads the same.
+inline Layout layoutFor(int panes, bool stacked)
+{
+    switch (visivo::panes::normalisedCount(panes)) {
+    case 2:
+        return stacked ? Layout::TwoByOne : Layout::OneByTwo;
+    case 4:
+        return Layout::TwoByTwo;
+    default:
+        return Layout::OneByOne;
+    }
+}
+
+inline bool isStacked(Layout layout) { return layout == Layout::TwoByOne; }
+
+/// The grid slot panel @p index sits in, numbered as the cube's and the particle
+/// window's grid are (PaneLayoutModel): 0 and 2 in the left column, 1 and 3 in the
+/// right one; two panes in slots {0, 1}, or {0, 2} when stacked. Panels are the
+/// slots the layout shows, in slot order.
+inline int slotOfPanel(Layout layout, int index)
+{
+    const auto visible = visivo::panes::visibleSlots(panelCount(layout), isStacked(layout));
+    int seen = 0;
+    for (int slot = 0; slot < visivo::panes::kSlots; ++slot) {
+        if (!visible[static_cast<std::size_t>(slot)])
+            continue;
+        if (seen++ == index)
+            return slot;
+    }
+    return 0;
+}
+
+/// The panel that sits in grid slot @p slot, -1 when the layout does not show it.
+inline int panelOfSlot(Layout layout, int slot)
+{
+    for (int i = 0; i < panelCount(layout); ++i)
+        if (slotOfPanel(layout, i) == slot)
+            return i;
+    return -1;
+}
+
+/// Panel @p index as its share of the window: the panels of a layout tile it with
+/// nothing left over. Where it sits is its grid slot's: the left column holds the
+/// slots 0 and 2, the right one 1 and 3, the upper row 0 and 1, the lower 2 and 3.
 inline Rect cell(Layout layout, int index)
 {
     const int r = rows(layout), c = columns(layout);
-    const int row = std::clamp(index / c, 0, r - 1);
-    const int col = std::clamp(index % c, 0, c - 1);
+    const int slot = slotOfPanel(layout, std::clamp(index, 0, panelCount(layout) - 1));
+    const int row = r == 2 ? slot / 2 : 0;
+    const int col = c == 2 ? (visivo::panes::inLeftColumn(slot) ? 0 : 1) : 0;
     Rect out;
     out.x0 = static_cast<double>(col) / c;
     out.x1 = static_cast<double>(col + 1) / c;
@@ -81,6 +127,94 @@ inline Rect viewport(Layout layout, int index, int widthPx, int heightPx, int ga
     if (out.y1 < 1.0)
         out.y1 -= dy;
     return out;
+}
+
+/// Where a panel's slice stands along the view axis. The overlays the window draws (probe
+/// cursor, catalogue markers, regions) are at z = 0, and a slice at z = 0 too that is added to
+/// a renderer after them covers them when it is opaque (the base layer; the others are
+/// translucent, which only dims them). The stack that draws the layers in the plain view keeps
+/// its images behind by passes; a panel draws its slice alone, so it stands this much behind.
+inline constexpr double kSliceDepth = -0.01;
+
+/// A rectangle in whole pixels of a widget, y counting DOWN from its top (a Qt
+/// geometry), as opposed to the Rect of a VTK viewport.
+struct PxRect
+{
+    int x{ 0 }, y{ 0 }, w{ 0 }, h{ 0 };
+    bool operator==(const PxRect &o) const { return x == o.x && y == o.y && w == o.w && h == o.h; }
+};
+
+/// @p r in a widget @p widthPx by @p heightPx, rounded to pixels so that two panels that
+/// share an edge share the pixel it falls on.
+inline PxRect toPixels(const Rect &r, int widthPx, int heightPx)
+{
+    const int left = static_cast<int>(std::lround(r.x0 * widthPx));
+    const int right = static_cast<int>(std::lround(r.x1 * widthPx));
+    const int top = static_cast<int>(std::lround((1.0 - r.y1) * heightPx));
+    const int bottom = static_cast<int>(std::lround((1.0 - r.y0) * heightPx));
+    return { left, top, std::max(0, right - left), std::max(0, bottom - top) };
+}
+
+/// The strip a panel's header takes at the top of its @p frame (a viewport of a window
+/// @p heightPx tall): the same strip the panes of the cube and the particle window have
+/// above their views.
+inline Rect headerRect(const Rect &frame, int heightPx, int headerPx)
+{
+    Rect out = frame;
+    out.y0 = heightPx > 0 ? std::max(frame.y0, frame.y1 - static_cast<double>(headerPx) / heightPx)
+                          : frame.y0;
+    return out;
+}
+
+/// What is left of @p frame under its header: where the panel's plot and its colour bar are.
+inline Rect bodyRect(const Rect &frame, int heightPx, int headerPx)
+{
+    Rect out = frame;
+    out.y1 = heightPx > 0 ? std::max(frame.y0, frame.y1 - static_cast<double>(headerPx) / heightPx)
+                          : frame.y1;
+    return out;
+}
+
+/// The area the panel's picture is drawn in (the viewport of its renderer): the body of
+/// @p frame without the gutter of @p gutterPx on its right, where its colour bar stands.
+/// A bar is never drawn over the data, so the plot gives way to it; the gutter never takes
+/// more than the body has.
+inline Rect plotRect(const Rect &frame, int widthPx, int heightPx, int headerPx, int gutterPx)
+{
+    Rect out = bodyRect(frame, heightPx, headerPx);
+    if (widthPx > 0 && gutterPx > 0)
+        out.x1 = std::max(out.x0, out.x1 - static_cast<double>(gutterPx) / widthPx);
+    return out;
+}
+
+/// The frame of panel @p index in a window @p widthPx by @p heightPx: its viewport, or the
+/// whole window when @p maximised is that panel. -1 for @p maximised means none is.
+inline Rect frameOf(Layout layout, int index, int widthPx, int heightPx, int gapPx, int maximised)
+{
+    if (maximised >= 0)
+        return { 0.0, 0.0, 1.0, 1.0 };
+    return viewport(layout, index, widthPx, heightPx, gapPx);
+}
+
+/// Whether panel @p index is on screen: all of them are, unless one is @p maximised.
+inline bool panelShown(int index, int maximised) { return maximised < 0 || maximised == index; }
+
+/// Width over height of a rectangle of the window, in pixels.
+inline double aspectOf(const Rect &r, int widthPx, int heightPx)
+{
+    const double h = (r.y1 - r.y0) * heightPx;
+    return h > 0.0 ? (r.x1 - r.x0) * widthPx / h : 1.0;
+}
+
+/// How much further out the camera has to stand so that what the plain view
+/// (picture area of aspect @p singleAspect) showed whole is still whole in a plot of
+/// aspect @p plotAspect: a plot that is relatively narrower shows less of the plane
+/// across, one that is wider needs nothing (never below 1).
+inline double zoomOutFor(double singleAspect, double plotAspect)
+{
+    if (!(singleAspect > 0.0) || !(plotAspect > 0.0))
+        return 1.0;
+    return std::max(1.0, singleAspect / plotAspect);
 }
 
 /// The panel that holds the point (@p fx, @p fy), given as fractions of the window

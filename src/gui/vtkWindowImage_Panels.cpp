@@ -11,6 +11,11 @@
 // layers' pictures are the one thing not copied: each panel draws its own layer's
 // slice, and the stack that normally holds them all is hidden.
 //
+// The controls are the cube's and the particle window's: a PaneToolbar above the view
+// (1 / 2 / 4 panels, a second click on 2 flips the split) and a header over every panel
+// (ImagePanelChrome, PaneGrid's header) whose title is a dropdown of the layers. Each
+// panel has its own colour bar right of its plot, inside its frame, the plot giving way.
+//
 // Like Step, Blink, Additive Blend and Swipe, panels are a way to show several
 // layers, so they drive the layers' visibility (what the user had is kept by layer
 // and put back when the mode ends) and exclude the others. The geometry and the
@@ -18,20 +23,17 @@
 
 #include "vtkWindowImage.h"
 
+#include "ImagePanelChrome.h"
 #include "LayerListModel.h"   // src/, not src/gui/
 #include "LutColourBar.h"
 #include "ColourBarColumn.h"
+#include "PaneGrid.h"
+#include "PaneToolbar.h"
 #include "app/LayerSelection.h"
 #include "ui_vtkWindowImage.h"
 
-#include <QCheckBox>
-#include <QComboBox>
-#include <QGridLayout>
-#include <QHBoxLayout>
 #include <QItemSelectionModel>
-#include <QLabel>
 #include <QStatusBar>
-#include <QVBoxLayout>
 
 #include <vtkCallbackCommand.h>
 #include <vtkCamera.h>
@@ -46,7 +48,6 @@
 #include <vtkRenderWindowInteractor.h>
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
-#include <vtkTextProperty.h>
 
 #include <algorithm>
 #include <unordered_set>
@@ -56,17 +57,12 @@ using visivo::panels::Layout;
 
 namespace {
 
-/// The space left between two panels, in device pixels.
+/// The space left between two panels, in logical pixels of the view.
 constexpr int kPanelGapPx = 3;
-constexpr int kMaxPanels = 4;
-
-/// How much further out the camera is to stand, so that what a window showed whole
-/// is still whole in a panel that is narrower than the window is.
-double zoomOutFor(Layout layout)
-{
-    const visivo::panels::Rect c = visivo::panels::cell(layout, 0);
-    return std::max(1.0, (c.y1 - c.y0) / (c.x1 - c.x0));
-}
+/// A panel's bar stands this far from the top and the bottom of the panel's body.
+constexpr int kBarInsetPx = 6;
+/// The Y axis labels keep this much of a panel's width before the bar takes the rest.
+constexpr double kAxisRoomPx = 88.0;
 
 }   // namespace
 
@@ -79,10 +75,10 @@ void vtkWindowImage::setupLayerPanels()
     this->m_actPanels->setCheckable(true);
     this->m_actPanels->setToolTip(
             u"Cut the window into 1x2, 2x1 or 2x2 panels, one layer in each, on one shared "
-            u"camera: a pan or a zoom in any panel moves them all. Pick the layout and the "
-            u"layer of each panel in the Layers section of the Inspector. Regions, contours "
-            u"and annotations are drawn in every panel. Turning it off puts back the layers "
-            u"you had on."_s);
+            u"camera: a pan or a zoom in any panel moves them all. Choose 1, 2 or 4 panels in "
+            u"the strip above the image (a second click on 2 turns the split) and the layer of "
+            u"each panel in its header. Regions, contours and annotations are drawn in every "
+            u"panel. Turning it off puts back the layers you had on."_s);
 
     // In the View menu, after Swipe: the same family of modes.
     if (ui->menuView) {
@@ -110,8 +106,8 @@ void vtkWindowImage::setupLayerPanels()
     QObject::connect(this->layers, &QAbstractItemModel::modelReset, this, [this]() {
         if (this->panelsActive())
             this->applyPanels();
-        this->fillPanelBoxes();
     });
+    this->buildPanelsChrome();
 
     auto *win = ui->vtk ? ui->vtk->renderWindow() : nullptr;
     if (!win)
@@ -129,74 +125,77 @@ void vtkWindowImage::setupLayerPanels()
     win->AddObserver(vtkCommand::StartEvent, this, &vtkWindowImage::onPanelsRenderStart);
 }
 
-QWidget *vtkWindowImage::buildPanelsRow(QWidget *parent)
+void vtkWindowImage::buildPanelsChrome()
 {
-    this->setupLayerPanels();
-    if (!this->m_actPanels)
-        return nullptr;
+    if (this->m_panelToolbar || !ui->vtk || !ui->viewerVLayout)
+        return;
+    this->m_panelChrome = new ImagePanelChrome(ui->vtk, this);
+    QObject::connect(this->m_panelChrome, &ImagePanelChrome::panelPressed, this,
+                     &vtkWindowImage::selectPanel);
+    QObject::connect(this->m_panelChrome, &ImagePanelChrome::layerPicked, this,
+                     [this](int panel, int row) {
+                         // Picking in a panel's header is working on that panel.
+                         this->m_activePanel = panel;
+                         this->setPanelLayer(panel, row);
+                         this->selectPanel(panel);
+                     });
+    QObject::connect(this->m_panelChrome, &ImagePanelChrome::maximiseToggled, this,
+                     &vtkWindowImage::toggleMaximisedPanel);
 
-    auto *row = new QWidget(parent);
-    auto *column = new QVBoxLayout(row);
-    column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(2);
+    // The strip above the view: the same PaneToolbar as the cube's and the particle window's.
+    // The camera is one for all panels, so there is nothing for Linked to switch: it stays out.
+    auto *toolbar = new PaneToolbar(ui->viewerContainer);
+    this->m_panelToolbar = toolbar;
+    toolbar->linkedButton()->hide();
+    ui->viewerVLayout->insertWidget(0, toolbar);
+    QObject::connect(toolbar, &PaneToolbar::paneCountRequested, this,
+                     &vtkWindowImage::requestPanelCount);
+    QObject::connect(toolbar, &PaneToolbar::splitFlipRequested, this,
+                     &vtkWindowImage::flipPanelSplit);
+    this->syncPanelToolbar();
+}
 
-    auto *top = new QHBoxLayout;
-    top->setContentsMargins(0, 0, 0, 0);
-    top->setSpacing(4);
-    // The same switch as the View menu entry: one state, two views of it. The
-    // action's CURRENT state is what the box takes (a refused switch-on unchecks
-    // the action inside its own toggled(true)).
-    this->m_panelsCheck = new QCheckBox(u"Panels"_s, row);
-    this->m_panelsCheck->setToolTip(this->m_actPanels->toolTip());
-    QObject::connect(this->m_panelsCheck, &QCheckBox::toggled, this->m_actPanels,
-                     &QAction::setChecked);
-    QObject::connect(this->m_actPanels, &QAction::toggled, this->m_panelsCheck, [this]() {
-        this->m_panelsCheck->setChecked(this->m_actPanels->isChecked());
-    });
-    top->addWidget(this->m_panelsCheck);
+bool vtkWindowImage::panelsStacked() const
+{
+    // The user's click on the toolbar's 2 is the choice over the width rule.
+    if (this->m_panelStackedOverride)
+        return *this->m_panelStackedOverride;
+    return visivo::panes::stackedForWidth(ui->vtk ? ui->vtk->width() : 0, this->width());
+}
 
-    this->m_panelLayoutBox = new QComboBox(row);
-    this->m_panelLayoutBox->addItem(u"1 × 2, side by side"_s,
-                                    static_cast<int>(Layout::OneByTwo));
-    this->m_panelLayoutBox->addItem(u"2 × 1, stacked"_s, static_cast<int>(Layout::TwoByOne));
-    this->m_panelLayoutBox->addItem(u"2 × 2"_s, static_cast<int>(Layout::TwoByTwo));
-    this->m_panelLayoutBox->setToolTip(u"Rows × columns of panels."_s);
-    this->m_panelLayoutBox->setCurrentIndex(2);
-    QObject::connect(this->m_panelLayoutBox, &QComboBox::activated, this, [this](int index) {
-        const auto layout = static_cast<Layout>(this->m_panelLayoutBox->itemData(index).toInt());
-        // Picking a layout is asking for panels: it switches them on, in the layout
-        // asked for (not the default a bare switch-on would take).
-        this->m_panelLastLayout = layout;
-        this->setPanelLayout(layout);
-    });
-    top->addWidget(this->m_panelLayoutBox, 1);
-    column->addLayout(top);
+void vtkWindowImage::syncPanelToolbar()
+{
+    if (!this->m_panelToolbar)
+        return;
+    const bool on = this->panelsActive();
+    this->m_panelToolbar->setLayoutState(on ? visivo::panels::panelCount(this->m_panelLayout) : 1,
+                                         on ? visivo::panels::isStacked(this->m_panelLayout)
+                                            : this->panelsStacked());
+}
 
-    // The layer of each panel, shown while the panels are on.
-    this->m_panelPickRow = new QWidget(row);
-    auto *grid = new QGridLayout(this->m_panelPickRow);
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(6);
-    grid->setVerticalSpacing(2);
-    for (int i = 0; i < kMaxPanels; ++i) {
-        auto *label = new QLabel(u"Panel %1"_s.arg(i + 1), this->m_panelPickRow);
-        auto *box = new QComboBox(this->m_panelPickRow);
-        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        box->setMinimumContentsLength(8);
-        grid->addWidget(label, i, 0);
-        grid->addWidget(box, i, 1);
-        // activated(): the user's pick, not our own refill of the boxes.
-        QObject::connect(box, &QComboBox::activated, this,
-                         [this, i](int index) { this->setPanelLayer(i, index); });
-        this->m_panelLayerLabels.push_back(label);
-        this->m_panelLayerBoxes.push_back(box);
+void vtkWindowImage::requestPanelCount(int panes)
+{
+    panes = visivo::panes::normalisedCount(panes);
+    if (panes == 1) {
+        // The action's toggle ends the mode, as the View menu does.
+        if (this->panelsActive() && this->m_actPanels)
+            this->m_actPanels->setChecked(false);
+    } else {
+        this->setPanelLayout(visivo::panels::layoutFor(panes, this->panelsStacked()));
     }
-    grid->setColumnStretch(1, 1);
-    column->addWidget(this->m_panelPickRow);
+    // A refused layout (fewer than two layers) leaves the toolbar where it was.
+    this->syncPanelToolbar();
+}
 
-    this->fillPanelBoxes();
-    this->updatePanelsRow();
-    return row;
+void vtkWindowImage::flipPanelSplit()
+{
+    if (!this->panelsActive() || visivo::panels::panelCount(this->m_panelLayout) != 2)
+        return;
+    // The same two layers, side by side or one above the other: panels 0 and 1 keep theirs.
+    const bool stacked = !visivo::panels::isStacked(this->m_panelLayout);
+    this->m_panelStackedOverride = stacked;
+    this->setPanelLayout(visivo::panels::layoutFor(2, stacked));
+    this->syncPanelToolbar();
 }
 
 // ── Layout ──────────────────────────────────────────────────────────────────
@@ -251,10 +250,13 @@ void vtkWindowImage::setPanelLayout(Layout layout)
             this->m_actSwipe->setChecked(false);
         this->rememberVisibility();
         this->m_panelRows.clear();
+        // What the plain view showed, to keep whole in the panels' plots (refitPanelCamera).
+        const double w = ui->vtk ? ui->vtk->width() : 0.0;
+        const double h = ui->vtk ? ui->vtk->height() : 0.0;
+        this->m_panelSingleAspect = h > 0.0 ? w / h : 1.0;
+        this->m_panelZoomOut = 1.0;
         // The layers' own pictures are drawn by the panels from now on.
         this->stack->VisibilityOff();
-        if (this->barColumn)
-            this->barColumn->setAutoStack(true);
         // Hooked once the list has its selection model (it has by the time the
         // user asks for panels): the active panel follows the selected layer.
         if (!this->m_panelSelectionHooked && ui->listLayer && ui->listLayer->selectionModel()) {
@@ -263,22 +265,19 @@ void vtkWindowImage::setPanelLayout(Layout layout)
                              this, [this]() {
                                  if (!this->panelsActive())
                                      return;
-                                 this->updatePanelTitles();
+                                 this->updatePanelChrome();
                                  this->vtkRender();
                              });
         }
     }
 
-    // A panel that is narrower than the window shows less of the plane: stand the
-    // camera back by what the layout takes, so the image is still all there.
-    auto *camera = first->GetActiveCamera();
-    camera->SetParallelScale(camera->GetParallelScale() * zoomOutFor(layout)
-                             / zoomOutFor(this->m_panelLayout));
     this->m_panelLayout = layout;
     this->m_panelLastLayout = layout;
+    this->m_panelMaximised = -1;   // a layout change shows them all again
     this->m_panelRows = visivo::panels::fitted(this->m_panelRows, layout, this->layers->rowCount());
 
     // One renderer per panel after the first, on the one camera.
+    auto *camera = first->GetActiveCamera();
     const std::size_t extras = static_cast<std::size_t>(visivo::panels::panelCount(layout) - 1);
     while (this->m_panelRenderers.size() > extras) {
         auto *gone = this->m_panelRenderers.back().Get();
@@ -296,24 +295,17 @@ void vtkWindowImage::setPanelLayout(Layout layout)
         this->m_panelRenderers.push_back(ren);
     }
     const std::size_t panels = extras + 1;
-    // Panels that went with the layout take their slices and titles with them.
+    // Panels that went with the layout take their slices with them.
     while (this->m_panelActors.size() > panels)
         this->m_panelActors.pop_back();
-    while (this->m_panelTitles.size() > panels)
-        this->m_panelTitles.pop_back();
     this->m_panelActors.resize(panels);
-    this->m_panelTitles.resize(panels);
     this->m_activePanel = std::min(this->m_activePanel, static_cast<int>(panels) - 1);
 
     if (this->m_actPanels && !this->m_actPanels->isChecked())
         this->m_actPanels->setChecked(true);   // the layout was asked for another way
-    if (this->m_panelLayoutBox) {
-        const int at = this->m_panelLayoutBox->findData(static_cast<int>(layout));
-        const QSignalBlocker block(this->m_panelLayoutBox);
-        if (at >= 0)
-            this->m_panelLayoutBox->setCurrentIndex(at);
-    }
     this->applyPanels();
+    this->refitPanelCamera();
+    this->syncPanelToolbar();
     // The list keeps showing the layers the user has on, not the ones the panels hide.
     if (starting)
         this->showUserVisibility(true);
@@ -328,9 +320,12 @@ void vtkWindowImage::releasePanels()
     auto *win = ui->vtk ? ui->vtk->renderWindow() : nullptr;
     auto *first = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
     if (first) {
+        // The camera comes back to where the plain view had it.
         auto *camera = first->GetActiveCamera();
-        camera->SetParallelScale(camera->GetParallelScale() / zoomOutFor(this->m_panelLayout));
+        camera->SetParallelScale(camera->GetParallelScale() / this->m_panelZoomOut);
     }
+    this->m_panelZoomOut = 1.0;
+    this->m_panelMaximised = -1;
     this->m_panelLayout = Layout::OneByOne;
     if (win) {
         for (auto &ren : this->m_panelRenderers) {
@@ -341,24 +336,25 @@ void vtkWindowImage::releasePanels()
     }
     this->m_panelRenderers.clear();
     if (first) {
-        // The slice and title of the first panel stand on the first renderer.
+        // The slice of the first panel stands on the first renderer.
         if (!this->m_panelActors.empty() && this->m_panelActors.front())
             first->RemoveViewProp(this->m_panelActors.front());
-        if (!this->m_panelTitles.empty() && this->m_panelTitles.front())
-            first->RemoveViewProp(this->m_panelTitles.front());
         first->SetViewport(0.0, 0.0, 1.0, 1.0);
+        first->SetDraw(true);
     }
     // The layers' pictures are not held by any panel now: a removed layer's slice
     // is freed with the layer, not kept alive here.
+    for (auto &slice : this->m_panelActors)
+        if (slice)
+            slice->SetPosition(0.0, 0.0, 0.0);
     this->m_panelActors.clear();
-    this->m_panelTitles.clear();
     this->m_panelRows.clear();
     this->stack->VisibilityOn();
     this->updatePanelBars();
     this->restoreVisibility();
     if (wasActive)
         this->showUserVisibility(false);
-    this->updatePanelsRow();
+    this->syncPanelToolbar();
     this->requestWcsOverlayRender();
     this->statusBar()->showMessage(u"Panels off: the layers you had on are back."_s, 4000);
 }
@@ -383,10 +379,9 @@ void vtkWindowImage::applyPanels()
     // The layers on the panels are on; every other layer is out of the way.
     const std::vector<bool> shown = visivo::panels::shownRows(this->m_panelRows, count);
     this->driveVisibility(QList<bool>(shown.begin(), shown.end()));
-    this->syncPanelProps();
+    // The bars first: what they take of a panel's width is part of its layout.
     this->updatePanelBars();
-    this->fillPanelBoxes();
-    this->updatePanelsRow();
+    this->syncPanelProps();
     this->requestWcsOverlayRender();
     this->vtkRender();
 }
@@ -408,47 +403,35 @@ void vtkWindowImage::syncPanelProps()
         || static_cast<int>(this->m_panelRenderers.size()) != count - 1)
         return;   // a layout change in progress
 
-    // Where each panel sits: the window's size can change between frames.
-    const int *size = win->GetSize();
+    // Where each panel, its header and its plot sit: the view's size can change between frames.
+    this->layoutPanels();
+
+    // The slice of the layer each renderer draws: its own panel's, which is the maximised
+    // one's on the first renderer while one fills the view.
     std::unordered_set<vtkProp *> own;
     for (int i = 0; i < count; ++i) {
-        vtkRenderer *ren = this->panelRenderer(i);
-        if (!ren)
-            return;
-        const visivo::panels::Rect r = visivo::panels::viewport(
-                this->m_panelLayout, i, size ? size[0] : 0, size ? size[1] : 0, kPanelGapPx);
-        ren->SetViewport(r.x0, r.y0, r.x1, r.y1);
-
-        // The slice of the layer this panel shows.
-        const int row = this->layerRowOfPanel(i);
+        vtkRenderer *ren = i == 0 ? first : this->m_panelRenderers[static_cast<std::size_t>(i - 1)].Get();
+        const int panel = this->m_panelMaximised >= 0 ? (i == 0 ? this->m_panelMaximised : -1) : i;
+        const int row = panel >= 0 ? this->layerRowOfPanel(panel) : -1;
         vtkImageSlice *wanted = row >= 0 ? this->layers->getLayerActor(row) : nullptr;
         vtkImageSlice *held = this->m_panelActors[static_cast<std::size_t>(i)].Get();
         if (held != wanted) {
-            if (held)
+            if (held) {
                 ren->RemoveViewProp(held);
-            if (wanted)
+                held->SetPosition(0.0, 0.0, 0.0);
+            }
+            if (wanted) {
+                // Behind the overlays at z = 0: an opaque slice (the base layer) added after
+                // them would cover the probe cursor and the catalogue markers.
+                wanted->SetPosition(0.0, 0.0, visivo::panels::kSliceDepth);
                 ren->AddViewProp(wanted);
+            }
             this->m_panelActors[static_cast<std::size_t>(i)] = wanted;
         }
-        // And its title, made when the panel is.
-        auto &title = this->m_panelTitles[static_cast<std::size_t>(i)];
-        if (!title) {
-            title = vtkSmartPointer<vtkTextActor>::New();
-            title->GetPositionCoordinate()->SetCoordinateSystemToNormalizedViewport();
-            title->SetPosition(0.012, 0.985);
-            auto *property = title->GetTextProperty();
-            property->SetFontSize(13);
-            property->SetVerticalJustificationToTop();
-            property->SetBackgroundColor(0.0, 0.0, 0.0);
-            property->SetBackgroundOpacity(0.5);
-            title->PickableOff();
-            ren->AddViewProp(title);
-        }
-        own.insert(title);
         if (wanted)
             own.insert(wanted);
     }
-    this->updatePanelTitles();
+    this->updatePanelChrome();
 
     // What the first renderer holds that is not a layer's picture is copied onto
     // the other panels, and what it let go of is taken off them.
@@ -492,45 +475,47 @@ int vtkWindowImage::layerRowOfPanel(int panel) const
     return row >= 0 && row < this->layers->rowCount() ? row : -1;
 }
 
-void vtkWindowImage::updatePanelTitles()
+void vtkWindowImage::updatePanelChrome()
 {
-    if (!this->layers)
+    if (!this->m_panelChrome || !this->layers)
         return;
+    QStringList names;
+    for (int row = 0; row < this->layers->rowCount(); ++row)
+        names << this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
+    this->m_panelChrome->setLayerNames(names);
     // The active panel is the one that shows the selected layer; failing that, the
     // one last clicked.
     int active = visivo::panels::panelOfRow(this->m_panelRows, this->currentLayerIndex());
     if (active < 0)
         active = this->m_activePanel;
-    for (std::size_t i = 0; i < this->m_panelTitles.size(); ++i) {
-        auto &title = this->m_panelTitles[i];
-        if (!title)
-            continue;
-        const int row = this->layerRowOfPanel(static_cast<int>(i));
-        QString name = row >= 0
-                ? this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString()
-                : QString();
+    const int count = this->panelsActive() ? visivo::panels::panelCount(this->m_panelLayout) : 0;
+    for (int panel = 0; panel < count; ++panel) {
+        const int row = this->layerRowOfPanel(panel);
+        QString name = row >= 0 ? names.value(row) : u"No layer"_s;
         if (name.size() > 48)
             name = name.left(45) + u"..."_s;
-        title->SetInput(name.toStdString().c_str());
-        title->SetVisibility(row >= 0 ? 1 : 0);
-        if (static_cast<int>(i) == active)
-            title->GetTextProperty()->SetColor(1.0, 0.85, 0.2);
-        else
-            title->GetTextProperty()->SetColor(1.0, 1.0, 1.0);
+        this->m_panelChrome->setPanel(panel, name, row >= 0 ? this->layerValueUnit(row) : QString(),
+                                      row, this->m_panelMaximised == panel);
     }
+    this->m_panelChrome->setActive(active);
 }
 
 void vtkWindowImage::updatePanelBars()
 {
-    if (!this->barColumn || !this->layers)
+    if (!this->layers)
         return;
     const int count = this->panelsActive() ? visivo::panels::panelCount(this->m_panelLayout) : 0;
-    // One bar per panel, beside the data in the strip, never over it. They stand
-    // side by side from the right edge in the order they were made, which is the
-    // order of the panels.
+    if (this->m_panelChrome)
+        this->m_panelChrome->setCount(count);
+    // One bar per panel, right of that panel's plot inside its frame, never over the data:
+    // the plot gives way to it (layoutPanels). The layer's name is in the panel's header, so
+    // the bar carries the unit only and stays narrow.
     while (static_cast<int>(this->m_panelBars.size()) < count) {
         const int panel = static_cast<int>(this->m_panelBars.size());
-        auto *bar = new LutColourBar(this->barColumn, this);
+        QWidget *host = this->m_panelChrome ? this->m_panelChrome->barHost(panel) : nullptr;
+        if (!host)
+            break;
+        auto *bar = new LutColourBar(host, this);
         bar->setScale([this, panel]() {
             const int row = this->layerRowOfPanel(panel);
             return row >= 0 ? std::make_pair(this->layers->scaleMode(row),
@@ -539,6 +524,8 @@ void vtkWindowImage::updatePanelBars()
         });
         this->m_panelBars.push_back(bar);
     }
+    this->m_panelGutterPx.resize(this->m_panelBars.size(), 0);
+    this->m_panelGutterKey.resize(this->m_panelBars.size(), { -1, -1, -1 });
     for (int i = 0; i < static_cast<int>(this->m_panelBars.size()); ++i) {
         LutColourBar *bar = this->m_panelBars[static_cast<std::size_t>(i)];
         const int row = i < count ? this->layerRowOfPanel(i) : -1;
@@ -549,44 +536,120 @@ void vtkWindowImage::updatePanelBars()
         }
         bar->setLookupTable(this->layers->getLookupTable(row));
         bar->setTitle(this->layerValueUnit(row));
-        bar->setNote(this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString());
         bar->setShown(true);
+        // The unit or the colour map may have changed its width.
+        this->m_panelGutterKey[static_cast<std::size_t>(i)] = { -1, -1, -1 };
     }
     // The one bar of the window gives way to them, and comes back with the single view.
     if (this->colourBar)
         this->colourBar->setShown(count == 0);
 }
 
-void vtkWindowImage::fillPanelBoxes()
+void vtkWindowImage::layoutPanels()
 {
-    if (this->m_panelLayerBoxes.empty() || !this->layers)
+    if (!this->panelsActive() || !this->m_panelChrome || !ui->vtk)
         return;
-    const int count = this->panelsActive() ? visivo::panels::panelCount(this->m_panelLayout) : 0;
-    for (int i = 0; i < static_cast<int>(this->m_panelLayerBoxes.size()); ++i) {
-        QComboBox *box = this->m_panelLayerBoxes[static_cast<std::size_t>(i)];
-        if (!box)
+    const int width = ui->vtk->width();
+    const int height = ui->vtk->height();
+    if (width <= 0 || height <= 0)
+        return;
+    const int count = visivo::panels::panelCount(this->m_panelLayout);
+    const int maximised = this->m_panelMaximised;
+    // Where each panel's frame is, and how much of it its bar takes. The panels' plots are
+    // all the same size: the overlays that are placed in pixels of the first renderer's
+    // viewport (axes, ticks, titles) are copied onto the others, so a panel whose bar is
+    // narrower keeps the room of the widest one, and its bar stands at its frame's edge.
+    std::vector<visivo::panels::Rect> frames(static_cast<std::size_t>(count));
+    std::vector<visivo::panels::PxRect> pixels(static_cast<std::size_t>(count));
+    int gutter = 0;
+    for (int panel = 0; panel < count; ++panel) {
+        const std::size_t at = static_cast<std::size_t>(panel);
+        // Not on screen while another panel fills the view.
+        if (!visivo::panels::panelShown(panel, maximised)) {
+            this->m_panelChrome->place(panel, {});
             continue;
-        const QSignalBlocker block(box);
-        box->clear();
-        for (int row = 0; row < this->layers->rowCount(); ++row)
-            box->addItem(this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString());
-        box->setCurrentIndex(i < count ? this->layerRowOfPanel(i) : -1);
+        }
+        frames[at] = visivo::panels::frameOf(this->m_panelLayout, panel, width, height,
+                                             kPanelGapPx, maximised == panel ? panel : -1);
+        pixels[at] = visivo::panels::toPixels(frames[at], width, height);
+        // The host first: the bar's "left out" hint is placed in it when the bar is fitted.
+        this->m_panelChrome->place(panel, pixels[at]);
+        gutter = std::max(gutter, this->panelGutterPx(panel, pixels[at].w, pixels[at].h));
     }
+    for (int panel = 0; panel < count; ++panel) {
+        const std::size_t at = static_cast<std::size_t>(panel);
+        if (!visivo::panels::panelShown(panel, maximised))
+            continue;
+        const visivo::panels::Rect plot = visivo::panels::plotRect(
+                frames[at], width, height, PaneGrid::kHeaderHeight, gutter);
+        if (vtkRenderer *ren = this->panelRenderer(panel)) {
+            ren->SetViewport(plot.x0, plot.y0, plot.x1, plot.y1);
+            ren->SetDraw(true);
+        }
+    }
+    // The pixels no plot covers are the chrome's: painted in the renderers' background.
+    std::vector<visivo::panels::PxRect> plots;
+    for (int panel = 0; panel < count; ++panel) {
+        if (!visivo::panels::panelShown(panel, maximised))
+            continue;
+        const std::size_t at = static_cast<std::size_t>(panel);
+        plots.push_back(visivo::panels::toPixels(
+                visivo::panels::plotRect(frames[at], width, height, PaneGrid::kHeaderHeight, gutter),
+                width, height));
+    }
+    double background[3] = { 0.21, 0.23, 0.25 };
+    if (auto *first = this->panelRenderer(maximised >= 0 ? maximised : 0))
+        first->GetBackground(background);
+    this->m_panelChrome->setPlots(plots, QColor::fromRgbF(background[0], background[1], background[2]));
+    // The renderers of panels that are not on screen draw nothing.
+    if (maximised >= 0)
+        for (auto &ren : this->m_panelRenderers)
+            ren->SetDraw(false);
 }
 
-void vtkWindowImage::updatePanelsRow()
+int vtkWindowImage::panelGutterPx(int panel, int bodyWidthPx, int panelHeightPx)
 {
-    const bool on = this->panelsActive();
-    if (this->m_panelPickRow)
-        this->m_panelPickRow->setVisible(on);
-    const int count = on ? visivo::panels::panelCount(this->m_panelLayout) : 0;
-    for (int i = 0; i < static_cast<int>(this->m_panelLayerBoxes.size()); ++i) {
-        const bool shown = i < count;
-        if (this->m_panelLayerBoxes[static_cast<std::size_t>(i)])
-            this->m_panelLayerBoxes[static_cast<std::size_t>(i)]->setVisible(shown);
-        if (this->m_panelLayerLabels[static_cast<std::size_t>(i)])
-            this->m_panelLayerLabels[static_cast<std::size_t>(i)]->setVisible(shown);
-    }
+    const std::size_t at = static_cast<std::size_t>(panel);
+    if (at >= this->m_panelBars.size() || !this->m_panelChrome)
+        return 0;
+    LutColourBar *bar = this->m_panelBars[at];
+    QWidget *host = this->m_panelChrome->barHost(panel);
+    if (!bar || !host || !bar->isShown())
+        return 0;
+    bar->ensureCurrent();   // never a stale width: the labels follow the range
+    const int room = ColourBarColumn::roomIfFull(host);
+    const std::array<int, 3> key{ bodyWidthPx, room, panelHeightPx };
+    if (this->m_panelGutterKey[at] == key)
+        return this->m_panelGutterPx[at];
+    // A panel too narrow for its bar: the Y axis labels keep their room, the bar goes slim,
+    // and only when even that does not fit does it give way (the cube's panes decide the
+    // same, ColourBarColumn::fitToPane). A standard gutter of 0 asks for the plan.
+    const auto fit = ColourBarColumn::fitToPane(host, bodyWidthPx, kAxisRoomPx, 0.0);
+    const int gutter = room > 0 ? static_cast<int>(std::lround(fit.right)) : 0;
+    // The bar is as tall as the plot, from just under the header.
+    const int span = std::max(0, panelHeightPx - PaneGrid::kHeaderHeight - 2 * kBarInsetPx);
+    ColourBarColumn::setSpanOnAll(host, QPair<int, int>(kBarInsetPx, span));
+    this->m_panelGutterPx[at] = gutter;
+    this->m_panelGutterKey[at] = key;
+    return gutter;
+}
+
+void vtkWindowImage::refitPanelCamera()
+{
+    auto *win = ui->vtk ? ui->vtk->renderWindow() : nullptr;
+    auto *first = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
+    if (!first || !this->panelsActive() || !ui->vtk)
+        return;
+    // The plot the first renderer draws now, from the viewport just set.
+    double vp[4];
+    first->GetViewport(vp);
+    const visivo::panels::Rect plot{ vp[0], vp[1], vp[2], vp[3] };
+    const double zoomOut = visivo::panels::zoomOutFor(
+            this->m_panelSingleAspect, visivo::panels::aspectOf(plot, ui->vtk->width(), ui->vtk->height()));
+    auto *camera = first->GetActiveCamera();
+    camera->SetParallelScale(camera->GetParallelScale() * zoomOut / this->m_panelZoomOut);
+    this->m_panelZoomOut = zoomOut;
+    this->vtkRender();
 }
 
 void vtkWindowImage::setPanelLayer(int panel, int row)
@@ -604,7 +667,6 @@ void vtkWindowImage::onPanelLayersInserted(int first, int last)
             this->m_panelRows = visivo::panels::afterInsert(this->m_panelRows, row);
         this->applyPanels();
     }
-    this->fillPanelBoxes();
 }
 
 void vtkWindowImage::onPanelLayersRemoved(int first, int last)
@@ -616,7 +678,6 @@ void vtkWindowImage::onPanelLayersRemoved(int first, int last)
                     this->m_panelRows, row, this->layers->rowCount() + (row - first));
         this->applyPanels();
     }
-    this->fillPanelBoxes();
 }
 
 void vtkWindowImage::onPanelLayersMoved(int start, int destinationRow)
@@ -628,7 +689,6 @@ void vtkWindowImage::onPanelLayersMoved(int start, int destinationRow)
         this->m_panelRows = visivo::panels::afterMove(this->m_panelRows, start, insertIndex);
         this->applyPanels();
     }
-    this->fillPanelBoxes();
 }
 
 // ── The mouse ───────────────────────────────────────────────────────────────
@@ -638,8 +698,12 @@ vtkRenderer *vtkWindowImage::panelRenderer(int panel) const
     auto *win = ui->vtk ? ui->vtk->renderWindow() : nullptr;
     if (!win)
         return nullptr;
+    auto *first = win->GetRenderers()->GetFirstRenderer();
+    // While one panel fills the view the first renderer draws it, and the others nothing.
+    if (this->m_panelMaximised >= 0 && this->panelsActive())
+        return panel == this->m_panelMaximised ? first : nullptr;
     if (panel <= 0)
-        return win->GetRenderers()->GetFirstRenderer();
+        return first;
     const std::size_t at = static_cast<std::size_t>(panel - 1);
     return at < this->m_panelRenderers.size() ? this->m_panelRenderers[at].Get() : nullptr;
 }
@@ -650,7 +714,7 @@ vtkRenderer *vtkWindowImage::rendererAt(int displayX, int displayY) const
     if (!win)
         return nullptr;
     auto *first = win->GetRenderers()->GetFirstRenderer();
-    if (!this->panelsActive())
+    if (!this->panelsActive() || this->m_panelMaximised >= 0)
         return first;
     const int *size = win->GetSize();
     if (!size || size[0] <= 0 || size[1] <= 0)
@@ -679,10 +743,18 @@ void vtkWindowImage::activatePanelAt(int displayX, int displayY)
     const int *size = win ? win->GetSize() : nullptr;
     if (!size || size[0] <= 0 || size[1] <= 0 || !this->layers)
         return;
-    const int panel = visivo::panels::panelAt(this->m_panelLayout,
-                                              static_cast<double>(displayX) / size[0],
-                                              static_cast<double>(displayY) / size[1]);
-    if (panel < 0)
+    const int panel = this->m_panelMaximised >= 0
+            ? this->m_panelMaximised
+            : visivo::panels::panelAt(this->m_panelLayout, static_cast<double>(displayX) / size[0],
+                                      static_cast<double>(displayY) / size[1]);
+    if (panel >= 0)
+        this->selectPanel(panel);
+}
+
+void vtkWindowImage::selectPanel(int panel)
+{
+    if (!this->layers || !this->panelsActive()
+        || panel < 0 || panel >= visivo::panels::panelCount(this->m_panelLayout))
         return;
     this->m_activePanel = panel;
     // The Inspector's display settings (colour map, range, scale) act on the
@@ -690,6 +762,17 @@ void vtkWindowImage::activatePanelAt(int displayX, int displayY)
     const int row = this->layerRowOfPanel(panel);
     if (row >= 0 && ui->listLayer && ui->listLayer->currentIndex().row() != row)
         ui->listLayer->setCurrentIndex(this->layers->index(row, 0));
-    this->updatePanelTitles();
+    this->updatePanelChrome();
     this->vtkRender();
+}
+
+void vtkWindowImage::toggleMaximisedPanel(int panel)
+{
+    if (!this->panelsActive() || panel < 0 || panel >= visivo::panels::panelCount(this->m_panelLayout))
+        return;
+    this->m_panelMaximised = this->m_panelMaximised == panel ? -1 : panel;
+    this->m_activePanel = panel;
+    this->applyPanels();
+    this->refitPanelCamera();
+    this->selectPanel(panel);
 }

@@ -437,6 +437,8 @@ set(PROJECT_SOURCES
         src/gui/ProductBadge.h
         src/gui/SessionDataTree.cpp
         src/gui/SessionDataTree.h
+        src/gui/ImagePanelChrome.cpp
+        src/gui/ImagePanelChrome.h
         src/gui/PaneGrid.cpp
         src/gui/PaneGrid.h
         src/gui/PaneToolbar.cpp

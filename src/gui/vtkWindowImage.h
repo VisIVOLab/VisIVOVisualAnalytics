@@ -68,6 +68,8 @@ class QCheckBox;
 class QDockWidget;
 class QProgressDialog;
 class QFrame;
+class PaneToolbar;
+class ImagePanelChrome;
 class QLabel;
 class BrightnessUnitControl;
 class QVBoxLayout;
@@ -1565,43 +1567,68 @@ protected:
     /// layer's slice, and the main stack is hidden. Mutually exclusive with Step,
     /// Blink, Additive Blend and Swipe, and driving visibility like them.
     visivo::panels::Layout m_panelLayout{ visivo::panels::Layout::OneByOne };
-    /// What the layout was last set to when on, so the checkbox switches back to it.
+    /// What the layout was last set to when on, so the menu entry switches back to it.
     visivo::panels::Layout m_panelLastLayout{ visivo::panels::Layout::TwoByTwo };
     visivo::panels::Assignment m_panelRows;               ///< the layer row of each panel
     std::vector<vtkSmartPointer<vtkRenderer>> m_panelRenderers;   ///< panels 1.. (0 is the first renderer)
-    std::vector<vtkSmartPointer<vtkImageSlice>> m_panelActors;    ///< the slice each panel draws
-    std::vector<vtkSmartPointer<vtkTextActor>> m_panelTitles;     ///< the layer's name on each panel
-    std::vector<LutColourBar *> m_panelBars;              ///< one colour bar per panel, in the strip
+    std::vector<vtkSmartPointer<vtkImageSlice>> m_panelActors;    ///< the slice each renderer draws
+    std::vector<LutColourBar *> m_panelBars;              ///< one colour bar per panel, right of its plot
+    std::vector<int> m_panelGutterPx;                     ///< what each panel's bar takes of its width
+    std::vector<std::array<int, 3>> m_panelGutterKey;     ///< (width, bar room, height) it was measured for
     int m_activePanel{ 0 };                               ///< the panel last clicked
+    int m_panelMaximised{ -1 };                           ///< the panel that fills the view, -1 for none
+    double m_panelSingleAspect{ 1.0 };                    ///< picture area of the plain view, width / height
+    double m_panelZoomOut{ 1.0 };                         ///< what the camera stands further out for the panels
     bool m_panelSelectionHooked{ false };
     vtkSmartPointer<vtkCallbackCommand> m_panelCommand;
     QPointer<QAction> m_actPanels;
-    QPointer<QCheckBox> m_panelsCheck;
-    QPointer<QComboBox> m_panelLayoutBox;
-    QPointer<QWidget> m_panelPickRow;
-    std::vector<QPointer<QComboBox>> m_panelLayerBoxes;
-    std::vector<QPointer<QLabel>> m_panelLayerLabels;
+    /// The strip above the view the cube and particle windows have too (PaneToolbar): 1 / 2 / 4
+    /// panels, and a second click on 2 flips side by side / stacked.
+    QPointer<PaneToolbar> m_panelToolbar;
+    /// The header, border and bar host of each panel (ImagePanelChrome).
+    QPointer<ImagePanelChrome> m_panelChrome;
+    /// The user's choice of the split of two panels (a second click on 2), over the width rule.
+    std::optional<bool> m_panelStackedOverride;
     bool panelsActive() const { return m_panelLayout != visivo::panels::Layout::OneByOne; }
     void setupLayerPanels();
-    QWidget *buildPanelsRow(QWidget *parent);
+    /// The toolbar above the view and the chrome over the panels.
+    void buildPanelsChrome();
+    /// Two panels one above the other: the user's choice, else by the width of the view.
+    bool panelsStacked() const;
+    /// The toolbar's 1 / 2 / 4 choice: switches the layout.
+    void requestPanelCount(int panes);
+    /// A second click on the toolbar's 2: side by side becomes stacked and back.
+    void flipPanelSplit();
+    void syncPanelToolbar();
     /// Turn panels on with the layout last used (or the one that fits the layers),
     /// or off.
     void setPanelsMode(bool on);
     /// Switch to @p layout, OneByOne ending the panels.
     void setPanelLayout(visivo::panels::Layout layout);
-    /// Put the panels' renderers, slices, titles, bars and the layers' visibility
+    /// Put the panels' renderers, slices, headers, bars and the layers' visibility
     /// in line with m_panelRows. Outside a render.
     void applyPanels();
     /// Each frame: viewports for the window's size, every panel with its own
     /// layer's slice, and the first renderer's other props copied onto the panels.
     void onPanelsRenderStart();
     void syncPanelProps();
+    /// Where each panel, its header and its plot sit in the view, from the pure geometry
+    /// (ImagePanels.h): sets the renderers' viewports and places the chrome.
+    void layoutPanels();
+    /// What a panel's bar takes of its width (0 with none), measured when it changed.
+    int panelGutterPx(int panel, int bodyWidthPx, int panelHeightPx);
+    /// Stand the camera so that what the plain view showed whole is still whole in the plot of
+    /// the first renderer; the user's own zoom is kept (a layout change, a maximise).
+    void refitPanelCamera();
     void releasePanels();
     void updatePanelBars();
-    void updatePanelTitles();
-    void fillPanelBoxes();
-    void updatePanelsRow();
+    /// The headers: each panel's layer, its unit, the active one.
+    void updatePanelChrome();
     void setPanelLayer(int panel, int row);
+    /// Make @p panel the active one and select its layer in the list.
+    void selectPanel(int panel);
+    /// The header's maximise button: that panel fills the view, or the layout comes back.
+    void toggleMaximisedPanel(int panel);
     void onPanelLayersInserted(int first, int last);
     void onPanelLayersRemoved(int first, int last);
     void onPanelLayersMoved(int start, int destinationRow);
@@ -1610,7 +1637,8 @@ protected:
     /// A press on a panel makes it the active one and selects its layer in the list.
     void activatePanelAt(int displayX, int displayY);
     int layerRowOfPanel(int panel) const;
-    /// The renderer of panel @p panel (the first renderer for 0), null when there is none.
+    /// The renderer of panel @p panel (the first renderer for 0), null when there is none or
+    /// it is not on screen (another panel fills the view; that one is drawn by the first).
     vtkRenderer *panelRenderer(int panel) const;
     /// The renderer under the display point: the panel it is in, or the first
     /// renderer when the window has no panels. Every conversion from a mouse

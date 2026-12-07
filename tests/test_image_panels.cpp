@@ -205,3 +205,150 @@ void TestImagePanels::shownRows_flagsTheLayersOnScreen()
     // A row past the list is ignored.
     QVERIFY(shownRows({ 7 }, 2) == (std::vector<bool>{ false, false }));
 }
+
+// ── The controls: the cube's and the particle window's grid (issue #48) ─────
+
+void TestImagePanels::layoutFor_followsTheToolbarChoice()
+{
+    QVERIFY(layoutFor(1, false) == Layout::OneByOne);
+    QVERIFY(layoutFor(1, true) == Layout::OneByOne);
+    // Two panels sit side by side, or one above the other when stacked.
+    QVERIFY(layoutFor(2, false) == Layout::OneByTwo);
+    QVERIFY(layoutFor(2, true) == Layout::TwoByOne);
+    QVERIFY(layoutFor(4, false) == Layout::TwoByTwo);
+    QVERIFY(layoutFor(4, true) == Layout::TwoByTwo);
+    // Anything but 1, 2 or 4 reads as 1, as in the grid.
+    QVERIFY(layoutFor(3, false) == Layout::OneByOne);
+    QVERIFY(isStacked(Layout::TwoByOne));
+    QVERIFY(!isStacked(Layout::OneByTwo));
+    QVERIFY(!isStacked(Layout::TwoByTwo));
+}
+
+void TestImagePanels::slots_followTheCubeAndParticleGrid()
+{
+    // PaneLayoutModel numbers the slots 0 and 2 in the left column, 1 and 3 in the right;
+    // two panes in {0, 1}, or {0, 2} stacked. The panels take the slots the layout shows.
+    QCOMPARE(slotOfPanel(Layout::OneByOne, 0), 0);
+    QCOMPARE(slotOfPanel(Layout::OneByTwo, 0), 0);
+    QCOMPARE(slotOfPanel(Layout::OneByTwo, 1), 1);
+    QCOMPARE(slotOfPanel(Layout::TwoByOne, 0), 0);
+    QCOMPARE(slotOfPanel(Layout::TwoByOne, 1), 2);
+    for (int i = 0; i < 4; ++i)
+        QCOMPARE(slotOfPanel(Layout::TwoByTwo, i), i);
+    // And the panel sits where its slot does: the left column is x 0..0.5.
+    for (Layout layout : kAll) {
+        for (int i = 0; i < panelCount(layout); ++i) {
+            const int slot = slotOfPanel(layout, i);
+            const Rect c = cell(layout, i);
+            if (columns(layout) == 2)
+                QCOMPARE(c.x0 == 0.0, visivo::panes::inLeftColumn(slot));
+            if (rows(layout) == 2)
+                QCOMPARE(c.y1 == 1.0, slot < 2);
+        }
+    }
+}
+
+void TestImagePanels::slots_panelAndSlotAreInverse()
+{
+    for (Layout layout : kAll) {
+        const auto visible = visivo::panes::visibleSlots(panelCount(layout), isStacked(layout));
+        for (int slot = 0; slot < visivo::panes::kSlots; ++slot) {
+            const int panel = panelOfSlot(layout, slot);
+            QCOMPARE(panel >= 0, bool(visible[static_cast<std::size_t>(slot)]));
+            if (panel >= 0)
+                QCOMPARE(slotOfPanel(layout, panel), slot);
+        }
+    }
+}
+
+void TestImagePanels::toPixels_sharedEdgesShareAPixel()
+{
+    // A VTK viewport has y pointing up, a Qt geometry down; neighbours meet on one pixel.
+    const Rect left = cell(Layout::TwoByTwo, 2);
+    const PxRect a = toPixels(left, 1001, 501);
+    QCOMPARE(a.x, 0);
+    QCOMPARE(a.y, static_cast<int>(std::lround(0.5 * 501)));
+    const PxRect topLeft = toPixels(cell(Layout::TwoByTwo, 0), 1001, 501);
+    QCOMPARE(topLeft.y, 0);
+    QCOMPARE(topLeft.y + topLeft.h, a.y);
+    const PxRect topRight = toPixels(cell(Layout::TwoByTwo, 1), 1001, 501);
+    QCOMPARE(topLeft.x + topLeft.w, topRight.x);
+    QCOMPARE(topRight.x + topRight.w, 1001);
+    // The whole window, and nothing.
+    QVERIFY(toPixels({ 0, 0, 1, 1 }, 800, 600) == (PxRect{ 0, 0, 800, 600 }));
+    QVERIFY(toPixels({ 0.5, 0.5, 0.5, 0.5 }, 800, 600) == (PxRect{ 400, 300, 0, 0 }));
+}
+
+void TestImagePanels::chrome_headerBodyAndPlotAreNested()
+{
+    const int w = 1000, h = 600, header = 34, gutter = 120;
+    const Rect frame = viewport(Layout::OneByTwo, 0, w, h, 3);
+    const Rect head = headerRect(frame, h, header);
+    const Rect body = bodyRect(frame, h, header);
+    const Rect plot = plotRect(frame, w, h, header, gutter);
+    // The header is the top strip, the body the rest: they tile the frame.
+    QVERIFY(std::abs((head.y1 - head.y0) * h - header) < 1e-9);
+    QCOMPARE(head.y1, frame.y1);
+    QCOMPARE(head.y0, body.y1);
+    QCOMPARE(body.y0, frame.y0);
+    // The plot is the body without the bar's gutter on its right, nothing taken elsewhere.
+    QCOMPARE(plot.x0, body.x0);
+    QCOMPARE(plot.y0, body.y0);
+    QCOMPARE(plot.y1, body.y1);
+    QVERIFY(std::abs((body.x1 - plot.x1) * w - gutter) < 1e-9);
+    // No gutter: the plot is the body.
+    QVERIFY(plotRect(frame, w, h, header, 0) == body);
+}
+
+void TestImagePanels::chrome_gutterNeverTakesMoreThanTheBody()
+{
+    const Rect frame = viewport(Layout::TwoByTwo, 3, 400, 300, 3);
+    const Rect plot = plotRect(frame, 400, 300, 34, 100000);
+    QVERIFY(plot.x1 >= plot.x0);
+    // A frame shorter than its header has no body.
+    const Rect flat = headerRect(Rect{ 0.0, 0.0, 1.0, 0.05 }, 600, 34);
+    QVERIFY(flat.y0 >= 0.0);
+    const Rect none = bodyRect(Rect{ 0.0, 0.0, 1.0, 0.05 }, 600, 34);
+    QVERIFY(none.y1 >= none.y0);
+}
+
+void TestImagePanels::frameOf_maximisedFillsTheWindow()
+{
+    for (int i = 0; i < 4; ++i)
+        QVERIFY(frameOf(Layout::TwoByTwo, i, 800, 600, 3, i) == (Rect{ 0.0, 0.0, 1.0, 1.0 }));
+    QVERIFY(frameOf(Layout::TwoByTwo, 2, 800, 600, 3, -1) == viewport(Layout::TwoByTwo, 2, 800, 600, 3));
+}
+
+void TestImagePanels::panelShown_onlyTheMaximisedOne()
+{
+    for (int i = 0; i < 4; ++i) {
+        QVERIFY(panelShown(i, -1));
+        QCOMPARE(panelShown(i, 2), i == 2);
+    }
+}
+
+void TestImagePanels::zoomOut_keepsWhatTheSingleViewShowedWhole()
+{
+    // A plot as wide as the plain view needs nothing, a wider one neither (never below 1).
+    QCOMPARE(zoomOutFor(1.6, 1.6), 1.0);
+    QCOMPARE(zoomOutFor(1.6, 3.2), 1.0);
+    // Half as wide for its height: the camera stands twice as far.
+    QVERIFY(std::abs(zoomOutFor(1.6, 0.8) - 2.0) < 1e-12);
+    // A view that was not laid out says nothing.
+    QCOMPARE(zoomOutFor(0.0, 1.0), 1.0);
+    QCOMPARE(zoomOutFor(1.0, 0.0), 1.0);
+    // aspectOf reads the plot in pixels, the gutter and the header included.
+    const Rect frame = viewport(Layout::OneByTwo, 0, 1000, 600, 0);
+    const Rect plot = plotRect(frame, 1000, 600, 36, 140);
+    QVERIFY(std::abs(aspectOf(plot, 1000, 600) - (500.0 - 140.0) / (600.0 - 36.0)) < 1e-9);
+    QCOMPARE(aspectOf(Rect{ 0, 0, 1, 0 }, 100, 100), 1.0);
+}
+
+void TestImagePanels::sliceDepth_isBehindTheOverlays()
+{
+    // The probe cursor, the catalogue markers and the regions are at z = 0; the slice of a
+    // panel stands behind them (an opaque base layer added after them covered them). The
+    // step is small: it must not change what a camera along z sees.
+    QVERIFY(kSliceDepth < 0.0);
+    QVERIFY(kSliceDepth > -1.0);
+}

@@ -694,6 +694,26 @@ if (TARGET Qt6::Widgets)
         set_tests_properties(VisIVOPaneToolbar PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
+        # What stands over each panel of the image window (ImagePanelChrome, issue #48):
+        # PaneGrid's header, the active border, the title dropdown and the bar's host.
+        add_executable(VisIVOImagePanelChromeTest
+            test_image_panel_chrome.cpp
+            ${VISIVO_ROOT}/src/gui/ImagePanelChrome.cpp
+            ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOImagePanelChromeTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVOImagePanelChromeTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        target_link_libraries(VisIVOImagePanelChromeTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVOImagePanelChrome COMMAND VisIVOImagePanelChromeTest)
+        set_tests_properties(VisIVOImagePanelChrome PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
         # The docks' fit (issue #684): the left dock's states and the image
         # Inspector, built from the shared dock builders, must fit their column,
         # elide nothing and share one value column.
