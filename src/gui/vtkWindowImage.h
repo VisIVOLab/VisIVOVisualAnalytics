@@ -782,6 +782,9 @@ private:
     /// Width of the left gutter the y labels and title fit in, as last measured;
     /// drawn within the viewport's limits (visivo::yAxisGutterUsed).
     double wcsLeftGutter{ 136.0 };
+    /// Width of the right margin the last x tick label fits in, as last measured; used
+    /// only in the panel layouts, whose renderer viewports clip it (#776).
+    double wcsRightGutter{ 34.0 };
     /// The room the WCS axes take inside a renderer viewport of @p size pixels (the y labels,
     /// the x labels and titles, the margins): the one the axes are laid along, so what is
     /// fitted inside it stays inside them.

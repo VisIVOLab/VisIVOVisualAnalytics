@@ -317,6 +317,17 @@ inline double yAxisGutterNeeded(double labelWidth, double titleThickness, double
     return edge + titleThickness + gap + labelWidth + tickGap;
 }
 
+/// Room the right gutter needs for the last x tick label to be whole: half its
+/// width (it is centred on its tick wherever it is not drawn ending at it) and a
+/// small @p pad. Measured width in; used by the panel layouts, whose renderer
+/// viewport clips the label at the plot's edge (issue #776). The gutter is then
+/// stored and drawn with yAxisGutterUsed / yAxisGutterNext, given the plain
+/// view's 34 px as @c minimum: the same grow-at-once, shrink-past-slack rule.
+inline double xAxisRightGutterNeeded(double labelWidth, double pad = 4.0)
+{
+    return 0.5 * std::max(0.0, labelWidth) + pad;
+}
+
 /// The left gutter to draw with: @p stored (what the labels last needed), never
 /// under the default @p minimum and never over 40% of the viewport @p width, so a
 /// window that narrows takes the axes back inside it.

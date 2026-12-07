@@ -253,7 +253,8 @@ driven by the layers' own boxes in the list.
   linked. The active panel has the blue border and dot: click a panel (or its header) to
   make it active and select its layer, so the colour map, range and scale in the
   Inspector are that layer's. Regions, contours, annotations, catalogue sources, the sky
-  axes and the probe cursor are drawn in every panel. The mouse readout reports the base
+  axes and the probe cursor are drawn in every panel; the axes keep a right margin of half
+  the widest x label, so the last x label is whole however narrow the panel. The mouse readout reports the base
   image under the pointer, in whatever panel it is. Each panel has its own colour bar
   right of its plot, inside the panel and never over the data, titled with its own unit
   (the brightness unit for an intensity map, degrees for a polarisation angle, rad/m^2

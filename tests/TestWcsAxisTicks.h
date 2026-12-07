@@ -18,6 +18,7 @@ private slots:
     void theYTitleClearsLongLabels();
     void theGutterGrowsToTheLabelsAndTheTitle();
     void theGutterFollowsTheViewport();
+    void theRightMarginHoldsHalfTheLastXLabel();
     void aLinearAxisPrintsZeroNotRoundingNoise();
     void aLinearWcsIsNotNamedAfterASkyFrame();
     void aLinearAxisReadsAsTheImagesOwnXOrY();
