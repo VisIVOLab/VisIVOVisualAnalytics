@@ -170,6 +170,12 @@ The *3D cube* statistics in *Inspector ▸ Properties* describe the whole
 cube, scanned by the backend; for a cube shown as a preview they come partly
 from a sample, so Min and Max may lie inside the true range.
 
+The *Frame* row of *Properties ▸ WCS* names the frame the axes and the readout are
+drawn in, as the image viewer does: *FK5*, *ICRS* or *FK4-NO-E* for an equatorial
+file (the one its `RADESYS` says), *Galactic* or *Ecliptic* for one in those
+frames, and the frame you pick in *WCS* after that. A cube whose spatial axes are
+not on the sky names its linear axes instead.
+
 ## Channels
 
 - *Channel bar*: under the 2-D Slice and under the 3-D view. Shows the channel

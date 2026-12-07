@@ -660,12 +660,11 @@ QString vtkWindowImage::currentWcsFrameLabel() const
     if (!this->remoteHasCelestialAxes())
         return visivo::linearFrameLabel(this->remoteDatasetCtype[0], this->remoteDatasetCtype[1]);
     const int frame = this->selectedWcsFrame();
-    if (frame == WCS_J2000) {
-        const visivo::SkyFrame native = this->remoteNativeSkyFrame();
-        return native == visivo::SkyFrame::Icrs ? u"ICRS"_s
-                : (native == visivo::SkyFrame::Fk4NoE ? u"FK4-NO-E"_s : u"FK5"_s);
-    }
-    return frame == WCS_GALACTIC ? u"Galactic"_s : u"Ecliptic"_s;
+    return visivo::displayedFrameLabel(
+            this->remoteNativeSkyFrame(),
+            frame == WCS_GALACTIC ? visivo::SkyFrame::Galactic
+                                  : (frame == WCS_ECLIPTIC ? visivo::SkyFrame::Ecliptic
+                                                           : visivo::SkyFrame::Fk5));
 }
 
 bool vtkWindowImage::remoteHasWcsAxis(int axis) const

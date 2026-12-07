@@ -765,8 +765,11 @@ QString vtkWindowCube::currentWcsFrameLabel() const
     if (!this->remoteHasCelestialAxes())
         return visivo::linearFrameLabel(this->remoteDatasetCtype[0], this->remoteDatasetCtype[1]);
     const int frame = this->selectedWcsFrame();
-    return frame == WCS_GALACTIC ? u"Galactic"_s
-            : (frame == WCS_J2000 ? u"FK5"_s : u"Ecliptic"_s);
+    return visivo::displayedFrameLabel(
+            this->remoteNativeSkyFrame(),
+            frame == WCS_GALACTIC ? visivo::SkyFrame::Galactic
+                                  : (frame == WCS_ECLIPTIC ? visivo::SkyFrame::Ecliptic
+                                                           : visivo::SkyFrame::Fk5));
 }
 
 QString vtkWindowCube::selectedFrameAxisTitle(int axis) const
