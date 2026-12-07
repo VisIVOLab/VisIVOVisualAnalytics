@@ -799,6 +799,7 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         std::copy(std::begin(comparisonSource->m_splatBounds),
                   std::end(comparisonSource->m_splatBounds), std::begin(this->m_splatBounds));
         this->m_splatCount = comparisonSource->m_splatCount;
+        this->m_splatOccupied = comparisonSource->m_splatOccupied;
         this->m_splatBasisKey = comparisonSource->m_splatBasisKey;
         // The source's rows may still lack the columns its background query
         // is bringing: this view takes them from it when they arrive.

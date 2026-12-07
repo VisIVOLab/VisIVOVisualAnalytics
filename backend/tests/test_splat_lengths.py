@@ -206,7 +206,7 @@ def test_the_point_session_draws_each_splat_at_its_own_width(tmp_path):
         run(s.apply_command({"type": "set_point_style", "mode": "gaussian", "size": 3,
                              "intensity": 35, "size_mode": "uniform"}))
         assert not mapper.GetScaleArray() and mapper.GetOpacityArray() == "VbtScalar"
-        _, gain = gaussian_splat(*s._splat_basis, 3, 35)
+        _, gain = gaussian_splat(*s._splat_basis[:2], 3, 35, s._splat_basis[2])
         assert mapper.GetSplatShaderCode() == vtk_splat_shader(gain)
         # A mode that does not exist is refused whole (apply_command logs it).
         run(s.apply_command({"type": "set_point_style", "mode": "gaussian", "size": 3,

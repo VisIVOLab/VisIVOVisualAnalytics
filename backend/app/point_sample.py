@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import work_scope
+from .point_splat import occupied_fraction
 
 #: The most rows one request may ask for (the desktop browser's budget; a
 #: Quest's is far lower, the page chooses). The peak working memory of a
@@ -78,6 +79,9 @@ class PointSample:
     # out, issue #265): what `step` and the page's splat size count. None:
     # every row of the table.
     placed_rows: int | None = None
+    # The share of the bounds' volume the rows occupy (point_splat.
+    # occupied_fraction): the page sizes its splats with it (issue #690).
+    occupied: float = 1.0
 
     def encode(self) -> bytes:
         parts = [np.ascontiguousarray(self.positions, dtype="<u2").tobytes()]
@@ -398,6 +402,8 @@ def sample_points(table, limit: int, axes: tuple[str, str, str] | None = None,
     if not len(rows):
         raise ValueError("No row has a finite position.")
     lo_off, hi_off = placed.local[:, 0], placed.local[:, 1]
+    occupied = occupied_fraction(xyz, lo_off, hi_off,
+                                 [bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]])
     del placed                # its xyz is freed when reordered below
     order = prefix_order(len(rows))
     xyz = xyz[order]          # the columns are read in file order, then reordered
@@ -409,7 +415,7 @@ def sample_points(table, limit: int, axes: tuple[str, str, str] | None = None,
     del xyz
     out = PointSample(positions, None, bounds, axes, int(table.num_rows),
                       placed_rows / max(1, len(rows)), names=list(table.columns),
-                      placed_rows=placed_rows)
+                      placed_rows=placed_rows, occupied=occupied)
     if colour_field is not None:
         # Read once, in float64 (a float32 copy merged 1e9 and 1e9 + 1 into
         # one colour), in file order; the 16-bit codes are put in the sample's
@@ -490,6 +496,7 @@ def headers(s: PointSample) -> dict[str, str]:
         "X-Visivo-Placed-Rows": str(s.total_rows if s.placed_rows is None else s.placed_rows),
         "X-Visivo-Step": repr(float(s.step)),
         "X-Visivo-Bounds": ",".join(repr(v) for v in s.bounds),
+        "X-Visivo-Occupied-Fraction": repr(float(s.occupied)),
         "X-Visivo-Axes": ",".join(s.axes),
         "X-Visivo-Scalar-Type": "uint16",
         "X-Visivo-Byte-Order": "little",

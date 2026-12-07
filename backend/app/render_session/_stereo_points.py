@@ -86,6 +86,29 @@ def parse_splat_view(command: dict) -> tuple[int | None, tuple[int, int] | None]
     return rows, size
 
 
+def parse_occupied(command: dict) -> float | None:
+    """The share of the box the page's sample occupies (``occupied_fraction``,
+    point_splat.occupied_fraction, issue #690), checked; None when a pose
+    carries none (a page from before: its splats are sized by the box)."""
+    value = command.get("occupied_fraction")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.0 < value <= 1.0:
+        raise ValueError("occupied_fraction must be a number above 0 and at most 1.")
+    return float(value)
+
+
+def splat_occupied(sample_rows: int | None, page: float | None, own: float) -> float:
+    """The share of the box the stereo splats are sized by (issue #690). The
+    page's own, when its pose says (a share worked out from other rows would
+    size the refined frame's splats differently from the preview's); the box
+    (1) when it draws a sample and says none (a page from before sizes by the
+    box); the session's estimate when no page's preview is being matched."""
+    if not sample_rows:
+        return own
+    return page if page else 1.0
+
+
 def point_eye(view: np.ndarray, projection: np.ndarray, placed: np.ndarray, bounds) -> dict:
     """One eye in the table's own coordinates: the rigid view (data units), a
     projection that scales back to metres, and a depth range spanning the
@@ -123,6 +146,7 @@ class PointStereoMixin:
     _xr_error = None
     _xr_d2m = None
     _xr_splat_view = (None, None)   # parse_splat_view
+    _xr_occupied = None             # parse_occupied
     _xr_camera = None
 
     def _apply_xr_command_on_thread(self, command: dict[str, Any]) -> None:
@@ -132,13 +156,16 @@ class PointStereoMixin:
                 d2m = (parse_data_to_model(command["data_to_model"])
                        if command.get("data_to_model") is not None else None)
                 splat_view = parse_splat_view(command)
+                occupied = parse_occupied(command)
                 self._xr_pose, self._xr_d2m, self._xr_error = pose, d2m, None
                 self._xr_splat_view = splat_view
+                self._xr_occupied = occupied
             except ValueError as exc:
                 self._xr_error = (command.get("pose_id"), str(exc))
         elif command.get("type") == "xr_stop":
             self._xr_pose = self._xr_d2m = self._xr_error = None
             self._xr_splat_view = (None, None)
+            self._xr_occupied = None
             if self._render_window is not None:
                 self._render_window.SetSize(self.view.width, self.view.height)
 
@@ -300,13 +327,14 @@ class PointStereoMixin:
                  if self._data_range is not None else None)
         # As the page: its style from the table's rows and its sample's (by
         # default the rows held), each held row standing for sample / held.
-        bounds, held = self._splat_basis
+        bounds, held, own = self._splat_basis
         sample_rows, page_size = self._xr_splat_view
+        occupied = splat_occupied(sample_rows, self._xr_occupied, own)
         drawn = sample_rows or held
         rule = self.view.splat_rule
         tone, max_px = rule_tone(rule), rule_max_px(rule)
         _, opacity, radius = splat_style(bounds, max(self._placed_rows, held), drawn,
-                                         self.view.size, self.view.intensity, rule)
+                                         self.view.size, self.view.intensity, rule, occupied)
         amp = opacity * drawn / max(1, held)
         # The radius in metres: the table-to-world scale of the page's box.
         metres = float(np.cbrt(np.linalg.det(placed[:3, :3])))

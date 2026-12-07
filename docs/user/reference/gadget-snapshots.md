@@ -232,7 +232,9 @@ cosmology, the units of each column, and the factor that converts each one
 to physical units: kpc (× a/h), M☉ (/h), and peculiar km/s (× √a for particles; × 1 for SubFind subhalos).
 
 A large particle table starts as Gaussian splats 0.75 mean particle spacings
-wide, with an opacity that falls as the cloud gets deeper, so the same field
+wide (the spacing of the volume the particles occupy, not of the whole box: in a
+zoom-in, where most of the box is empty, the splats are not larger than the
+particles they show), with an opacity that falls as the cloud gets deeper, so the same field
 looks equally bright from 100,000 or 30 million particles at one intensity:
 in the Local and *Remote* views and in a headset with a float target. A
 headset without one still brightens large tables. For quantitative

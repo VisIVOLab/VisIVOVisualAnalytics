@@ -23,6 +23,7 @@ private slots:
     void theWeightedShaderRaisesTheAlphaAgain();
     void adaptiveWidthsAddNoLightToAClumpyCloud();
     void theViewsSayWhatTheyAre();
+    void splatsFollowTheOccupiedVolume();
 };
 
 #endif

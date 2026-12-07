@@ -1558,7 +1558,7 @@ load*. The page's cube controls are hidden meanwhile.
   table's own. A new column makes a new box: the crop and the box selection
   start again.
 - **Splat sizes.** *Data ▸ → Splat size*: *Uniform* (one size from the mean
-  spacing of the rows, as before) or *By hsml* (a smoothing-length column,
+  spacing of the rows in the volume they occupy, #690) or *By hsml* (a smoothing-length column,
   found by its usual names: `h`, `hsml`, `sml`, `SmoothingLength`,
   `smoothing_length`; *Column ▸* picks another). Each splat is then a Gaussian
   of σ = h / √2 (the ray-traced renderer's kernel, exp(−d²/h²)) times the size
@@ -1615,7 +1615,7 @@ Splats on a headset
 three decades on a log scale the first time, as a mass or a density needs,
 in the same request; untick *log* to undo), *Colour from / to* narrow the map, *Style* is *points* (pixels),
 *splats* (sized like the desktop's: the mean spacing of the table's rows
-times the size step over 8, larger in proportion when only a sample is drawn)
+in the volume they occupy (the sample header's `X-Visivo-Occupied-Fraction`) times the size step over 8, larger in proportion when only a sample is drawn)
 or *ray-traced* (the same splats on the page; the still view ray-traced by the
 backend, see below). A VBT point table (a simulation's particles) opens
 *ray-traced*, a catalogue as *points* (its rows are objects, not a medium),

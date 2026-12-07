@@ -470,3 +470,89 @@ void TestSolidSplats::theViewsSayWhatTheyAre()
         QVERIFY(splatWidthFromKey(splatWidthKey(w)) == w);
     QVERIFY(splatWidthFromKey("nonsense") == SplatWidth::Uniform);
 }
+
+void TestSolidSplats::splatsFollowTheOccupiedVolume()
+{
+    using namespace ParticleSplatDefaults;
+    // Issue #690: the same fixture and numbers as backend/tests/test_point_splat.py
+    // (test_the_occupied_fraction_is_one_estimator). A lattice of 10 x 10 x 10
+    // points fills [0, 0.5]^3 of the unit box, one more point sits at its far
+    // corner: 1001 rows -> a grid of 5 cells a side; the lattice touches
+    // 3 x 3 x 3 cells, the corner point one more.
+    std::vector<float> xyz;
+    for (int i = 0; i < 10; ++i)
+        for (int j = 0; j < 10; ++j)
+            for (int k = 0; k < 10; ++k)
+                for (const int v : { i, j, k })
+                    xyz.push_back(static_cast<float>(v) / 9.0f * 0.5f);
+    for (int c = 0; c < 3; ++c)
+        xyz.push_back(1.0f);
+    const double unit[6] = { 0, 1, 0, 1, 0, 1 };
+    const double ones[3] = { 1, 1, 1 };
+    const std::array<long long, 3> grid = occupancyGrid(1001.0, ones);
+    QCOMPARE(grid[0], 5LL);
+    QCOMPARE(grid[1], 5LL);
+    QCOMPARE(grid[2], 5LL);
+    QVERIFY(std::abs(occupiedFraction(xyz.data(), 1001, unit) - 28.0 / 125.0) < 1.0e-12);
+    // A row with a NaN or infinite coordinate has no cell: it is left out
+    // (the VBT viewer keeps non-finite rows; casting them is undefined).
+    {
+        std::vector<float> withBad = xyz;
+        withBad.insert(withBad.end(), { std::numeric_limits<float>::quiet_NaN(), 0.25f, 0.25f });
+        withBad.insert(withBad.end(), { 0.25f, std::numeric_limits<float>::infinity(), 0.25f });
+        const double f = occupiedFraction(withBad.data(), 1003, unit);
+        QVERIFY(std::isfinite(f) && f > 0.0 && f <= 1.0);
+        QVERIFY(std::abs(f - 28.0 / 125.0) < 1.0e-12);
+    }
+
+    // A uniform cloud keeps the box; a clump with a few far outliers keeps its own share.
+    std::vector<double> uniform;
+    unsigned state = 12345u;
+    const auto next = [&state]() {
+        state = state * 1664525u + 1013904223u;
+        return static_cast<double>(state >> 8) / 16777216.0;
+    };
+    for (int i = 0; i < 3 * 200000; ++i)
+        uniform.push_back(next());
+    QVERIFY(occupiedFraction(uniform.data(), 200000, unit) > 0.99);
+    std::vector<double> clump;
+    for (int i = 0; i < 3 * 100000; ++i)
+        clump.push_back(0.5 + 0.02 * (next() - 0.5));
+    for (int i = 0; i < 3 * 10; ++i)
+        clump.push_back(next());
+    const double share = occupiedFraction(clump.data(), 100010, unit);
+    QVERIFY(share < 0.01);
+    QVERIFY(share > 0.0);
+
+    // Splats: a box that is mostly empty gets the radius of its occupied volume;
+    // the depth (and so the opacity) stays the box's.
+    const double box[6] = { -10.0, 10.0, -10.0, 10.0, -10.0, 10.0 };
+    const SplatStyle full = splatStyle(box, 1.0e6, 0.75);
+    const SplatStyle clumpy = splatStyle(box, 1.0e6, 0.75, kIntensity, 0.125);
+    QVERIFY(std::abs(clumpy.radius - 0.5 * full.radius) < 1.0e-12);
+    QCOMPARE(clumpy.depth, full.depth);
+    QCOMPARE(clumpy.gain, full.gain);
+    // An unusable share (unknown, zero, above 1) is the box.
+    QCOMPARE(splatStyle(box, 1.0e6, 0.75, kIntensity, 0.0).radius, full.radius);
+    QCOMPARE(splatStyle(box, 1.0e6, 0.75, kIntensity, 2.0).radius, full.radius);
+    // A plane of points is a full 2-D grid, not a 3-D one with a layer of cells.
+    std::vector<double> plane;
+    for (int i = 0; i < 20000; ++i) {
+        plane.push_back(next());
+        plane.push_back(next());
+        plane.push_back(3.0);
+    }
+    const double flat[6] = { 0, 1, 0, 1, 3, 3 };
+    QVERIFY(occupiedFraction(plane.data(), 20000, flat) > 0.98);
+    // A ribbon (one axis thin, one with no extent) is full too.
+    std::vector<double> ribbon;
+    for (int i = 0; i < 200000; ++i) {
+        ribbon.push_back(next());
+        ribbon.push_back(next() * 0.001);
+        ribbon.push_back(0.0);
+    }
+    const double strip[6] = { 0, 1, 0, 0.001, 0, 0 };
+    QVERIFY(occupiedFraction(ribbon.data(), 200000, strip) > 0.97);
+    // No points: the box.
+    QCOMPARE(occupiedFraction(static_cast<const float *>(nullptr), 0, unit), 1.0);
+}
