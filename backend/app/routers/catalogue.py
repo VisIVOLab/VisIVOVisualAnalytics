@@ -17,6 +17,7 @@ from ..sessions import Session, get_session, REGISTRY
 from ..tasks import TASKS
 from ..product_cache import PRODUCT_CACHE
 from ..fits_dataset import ScientificFitsDataset
+from ..column_quantiles import QuantileSketch
 import asyncio
 
 router = APIRouter(tags=['catalogue'])
@@ -338,6 +339,15 @@ def _diagnostic_selection(filters) -> list[str]:
     return descriptions or ["complete dataset"]
 
 
+class NoFiniteValues(ValueError):
+    """The selection has no finite value of the field; ``selected_rows`` says
+    how many rows it does select (it may select none)."""
+
+    def __init__(self, selected_rows: int) -> None:
+        super().__init__("The selected population has no finite values for this field.")
+        self.selected_rows = int(selected_rows)
+
+
 class DiagnosticsCancelled(Exception):
     """A diagnostics run stopped between two chunks (its task was cancelled)."""
 
@@ -347,12 +357,19 @@ DIAGNOSTIC_CHUNK_ROWS = 1_000_000
 
 
 def _diagnostic_accumulate(chunks, field_range, bins: int, weighted: bool,
-                           progress=None, stop=None):
+                           progress=None, stop=None, percentiles=()):
     """Exact bounded-memory moments and histogram over the chunks ``chunks()``
     yields: ``(values, weights)``, or ``(values, weights, done)`` with
     ``done`` the fraction of the pass read so far, reported to ``progress``
-    (over both passes when the range is automatic). ``stop`` (an Event) set
-    between two chunks raises DiagnosticsCancelled.
+    (over all the passes). ``stop`` (an Event) set between two chunks raises
+    DiagnosticsCancelled.
+
+    ``percentiles`` (each in (0, 100)) are read from the unweighted finite
+    values by app/column_quantiles.py, within 6e-8 of the column's range: the
+    sum and the percentiles are the numbers a selection's statistics give
+    beside the moments and the histogram. They add one pass over the rows
+    (the coarse histogram rides on the second pass, the refinement is a
+    third) and none when the list is empty.
 
     The variance combines each chunk's count, mean and squared deviations
     (Chan et al.'s pairwise update), not sum(x^2)/n - mean^2, which loses
@@ -363,7 +380,10 @@ def _diagnostic_accumulate(chunks, field_range, bins: int, weighted: bool,
     cover every finite value and do not depend on the weight field; a row
     whose weight is not finite or is negative counts with weight zero in the
     weighted mean, weight sum and histogram."""
-    passes = 1 if field_range is not None else 2
+    fractions = [float(p) / 100.0 for p in percentiles]
+    # The moments (and the histogram when its range is given); the histogram
+    # of an automatic range, with the percentiles' coarse one; their refinement.
+    passes = 1 + (1 if field_range is None or fractions else 0) + (1 if fractions else 0)
 
     def chunks_of(index):
         for item in chunks():
@@ -387,7 +407,7 @@ def _diagnostic_accumulate(chunks, field_range, bins: int, weighted: bool,
         return values[keep], None, values.size
 
     selected = finite = 0
-    mean = m2 = weight_sum = weighted_sum = 0.0
+    mean = m2 = weight_sum = weighted_sum = total_sum = 0.0
     minimum, maximum = np.inf, -np.inf
     histogram = np.zeros(bins, dtype=np.float64)
     edges = None
@@ -409,6 +429,7 @@ def _diagnostic_accumulate(chunks, field_range, bins: int, weighted: bool,
         finite = total
         minimum = min(minimum, float(values.min()))
         maximum = max(maximum, float(values.max()))
+        total_sum += float(values.sum(dtype=np.float64))
         if weighted:
             weight_sum += float(weights.sum(dtype=np.float64))
             weighted_sum += float(np.dot(values, weights))
@@ -417,23 +438,36 @@ def _diagnostic_accumulate(chunks, field_range, bins: int, weighted: bool,
             histogram += np.histogram(values, bins=edges,
                                       weights=weights if weighted else None)[0]
     if not finite:
-        raise ValueError("The selected population has no finite values for this field.")
-    if edges is None:
+        raise NoFiniteValues(selected)
+    sketch = QuantileSketch(minimum, maximum, finite, fractions) if fractions else None
+    auto_range = edges is None
+    if auto_range:
         lo, hi = minimum, maximum
         if not np.isfinite(lo) or not np.isfinite(hi) or lo >= hi:
             pad = max(abs(lo) * 0.5, 0.5)
             lo, hi = lo - pad, hi + pad
         edges = np.linspace(lo, hi, bins + 1, dtype=np.float64)
+    if auto_range or sketch is not None:
         # `chunks` is a factory, so an automatic range still stays bounded:
         # the second pass rereads each slice instead of retaining all values.
         for raw_values, raw_weights in chunks_of(1):
             values, weights, _ = valid(raw_values, raw_weights)
-            histogram += np.histogram(values, bins=edges,
-                                      weights=weights if weighted else None)[0]
+            if auto_range:
+                histogram += np.histogram(values, bins=edges,
+                                          weights=weights if weighted else None)[0]
+            if sketch is not None:
+                sketch.add_coarse(values)
+    if sketch is not None:
+        sketch.plan()
+        for raw_values, raw_weights in chunks_of(2):
+            sketch.add_fine(valid(raw_values, raw_weights)[0])
     if progress is not None:
         progress(1.0)
     return {"selected_rows": selected, "finite_rows": finite,
-            "minimum": minimum, "maximum": maximum, "mean": mean,
+            "minimum": minimum, "maximum": maximum, "mean": mean, "sum": total_sum,
+            "percentiles": ([{"percentile": float(p), "value": v}
+                             for p, v in zip(percentiles, sketch.values(), strict=True)]
+                            if sketch is not None else []),
             "stddev": float(np.sqrt(max(0.0, m2 / finite))),
             "weighted_mean": weighted_sum / weight_sum if weighted and weight_sum > 0 else None,
             "weight_sum": weight_sum if weighted else None,
@@ -523,11 +557,14 @@ def _run_diagnostics(entry, request, progress=None, stop=None) -> CatalogueDiagn
                      or not np.isfinite(request.range_max)
                      or request.range_min >= request.range_max))):
         raise ValueError("Histogram range needs two finite increasing values.")
+    if any(not np.isfinite(p) or p <= 0.0 or p >= 100.0 for p in request.percentiles):
+        raise ValueError("Percentiles are numbers between 0 and 100, exclusive.")
     weighted = bool(request.weight_field)
     result = _diagnostic_accumulate(
         _diagnostic_chunks(entry, request),
         ((request.range_min, request.range_max) if request.range_min is not None else None),
-        request.bins, weighted, progress=progress, stop=stop)
+        request.bins, weighted, progress=progress, stop=stop,
+        percentiles=request.percentiles)
     units = (entry.get("component") or {}).get("units") or {}
     return CatalogueDiagnosticsResponse(
         valid=True, error="", field=request.field,

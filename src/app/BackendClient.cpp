@@ -3265,21 +3265,10 @@ BackendVbtSubsetResult BackendClient::requestVbtSubset(const QString &datasetId,
     return result;
 }
 
-static QJsonObject buildTabularQueryBody(const BackendTabularQueryRequest &req)
+QJsonArray BackendClient::tabularFiltersJson(const std::vector<BackendTabularFilter> &filters)
 {
-    QJsonObject body{
-        { QStringLiteral("dataset_id"), req.datasetId },
-        { QStringLiteral("limit"), req.limit },
-        { QStringLiteral("offset"), req.offset },
-    };
-    if (!req.fields.isEmpty()) {
-        QJsonArray fields;
-        for (const QString &field : req.fields)
-            fields.append(field);
-        body.insert(QStringLiteral("fields"), fields);
-    }
-    QJsonArray filters;
-    for (const auto &f : req.filters) {
+    QJsonArray array;
+    for (const auto &f : filters) {
         QJsonObject item{ { QStringLiteral("op"), f.op } };
         if (f.shape == QStringLiteral("box")) {
             item.insert(QStringLiteral("name"), f.name);
@@ -3306,8 +3295,25 @@ static QJsonObject buildTabularQueryBody(const BackendTabularQueryRequest &req)
             item.insert(QStringLiteral("field"), f.field);
             item.insert(QStringLiteral("value"), f.value);
         }
-        filters.append(item);
+        array.append(item);
     }
+    return array;
+}
+
+static QJsonObject buildTabularQueryBody(const BackendTabularQueryRequest &req)
+{
+    QJsonObject body{
+        { QStringLiteral("dataset_id"), req.datasetId },
+        { QStringLiteral("limit"), req.limit },
+        { QStringLiteral("offset"), req.offset },
+    };
+    if (!req.fields.isEmpty()) {
+        QJsonArray fields;
+        for (const QString &field : req.fields)
+            fields.append(field);
+        body.insert(QStringLiteral("fields"), fields);
+    }
+    const QJsonArray filters = BackendClient::tabularFiltersJson(req.filters);
     body.insert(QStringLiteral("filters"), filters);
     if (req.randomSample)
         body.insert(QStringLiteral("random_sample"), true);
@@ -3371,6 +3377,12 @@ QJsonObject catalogueDiagnosticsBody(const BackendCatalogueDiagnosticsRequest &r
     body.insert(QStringLiteral("field"), req.field);
     body.insert(QStringLiteral("weight_field"), req.weightField);
     body.insert(QStringLiteral("bins"), std::clamp(req.bins, 4, 512));
+    if (!req.percentiles.isEmpty()) {
+        QJsonArray asked;
+        for (double p : req.percentiles)
+            asked.append(p);
+        body.insert(QStringLiteral("percentiles"), asked);
+    }
     return body;
 }
 
@@ -3690,6 +3702,14 @@ BackendCatalogueDiagnosticsResponse BackendClient::parseCatalogueDiagnostics(
     result.minimum = object.value(QStringLiteral("minimum")).toDouble();
     result.maximum = object.value(QStringLiteral("maximum")).toDouble();
     result.mean = object.value(QStringLiteral("mean")).toDouble();
+    result.sum = object.contains(QStringLiteral("sum"))
+            ? object.value(QStringLiteral("sum")).toDouble()
+            : std::numeric_limits<double>::quiet_NaN();
+    for (const QJsonValue &value : object.value(QStringLiteral("percentiles")).toArray()) {
+        const QJsonObject p = value.toObject();
+        result.percentiles.append({ p.value(QStringLiteral("percentile")).toDouble(),
+                                    p.value(QStringLiteral("value")).toDouble() });
+    }
     result.stddev = object.value(QStringLiteral("stddev")).toDouble();
     if (!object.value(QStringLiteral("weighted_mean")).isNull())
         result.weightedMean = object.value(QStringLiteral("weighted_mean")).toDouble();

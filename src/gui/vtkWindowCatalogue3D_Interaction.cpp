@@ -981,6 +981,45 @@ std::optional<std::array<double, 3>> vtkWindowCatalogue3D::selectedPosition() co
     return entryPosition(this->entries[static_cast<std::size_t>(idx)], this->schema);
 }
 
+/// A row's position read from the columns the schema calls its x, y, z (SGX, POSX…),
+/// with the names of those columns; none when the row lacks one.
+static std::optional<visivo::selection::RegionCentre> rowRegionCentre(
+        const Catalogue3DEntry &entry, const Catalogue3DSchema &schema, double radius,
+        const QString &label)
+{
+    visivo::selection::RegionCentre centre;
+    centre.fields = { schema.xFieldName, schema.yFieldName, schema.zFieldName };
+    for (int axis = 0; axis < 3; ++axis) {
+        bool ok = false;
+        centre.position[axis] =
+                Catalogue3DParser::detail::fieldDouble(entry, schema, centre.fields[axis], &ok);
+        if (!ok || !std::isfinite(centre.position[axis]))
+            return std::nullopt;
+    }
+    centre.radius = radius;
+    centre.label = label;
+    return centre;
+}
+
+std::optional<visivo::selection::RegionCentre> vtkWindowCatalogue3D::pickedRegionCentre() const
+{
+    const int idx = this->selectedIndex;
+    if (idx < 0 || idx >= static_cast<int>(this->entries.size()))
+        return std::nullopt;
+    return rowRegionCentre(this->entries[static_cast<std::size_t>(idx)], this->schema, 0.0,
+                           u"the selected particle"_s);
+}
+
+std::optional<visivo::selection::RegionCentre> vtkWindowCatalogue3D::subfindRegionCentre() const
+{
+    const Catalogue3DEntry *entry = nullptr;
+    const vtkWindowCatalogue3D *window = this->subfindWindowInSession(&entry);
+    if (!window)
+        return std::nullopt;
+    return rowRegionCentre(*entry, window->schema, window->framingRadius(window->selectedIndex),
+                           window->centreChoiceOf(*entry).label);
+}
+
 const vtkWindowCatalogue3D *vtkWindowCatalogue3D::subfindWindowInSession(
         const Catalogue3DEntry **picked) const
 {

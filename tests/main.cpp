@@ -150,6 +150,7 @@
 #include "TestDiagnosticsTask.h"
 #include "TestAlmaArchive.h"
 #include "TestParticleProfiles.h"
+#include "TestSelectionStatistics.h"
 #include "TestMassFunctions.h"
 #include "TestParticleSmooth.h"
 #include "TestSnapshotState.h"
@@ -307,6 +308,7 @@ int main(int argc, char *argv[])
     { TestParticleLayers t; status |= QTest::qExec(&t, argc, argv); }
     { TestDiagnosticsTask t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleProfiles t; status |= QTest::qExec(&t, argc, argv); }
+    { TestSelectionStatistics t; status |= QTest::qExec(&t, argc, argv); }
     { TestAlmaArchive t; status |= QTest::qExec(&t, argc, argv); }
     { TestMassFunctions t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleSmooth t; status |= QTest::qExec(&t, argc, argv); }

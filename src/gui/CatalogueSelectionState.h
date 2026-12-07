@@ -6,6 +6,8 @@
 // - Named 3-D regions: each gets its own default name ("Region 1",
 //   "Region 2", ...) and a name already in use is refused, so a region can be
 //   told apart in the filter list, the diagnostics and the backend's labels.
+// - Region centres: a sphere can be centred on the particle picked in the
+//   window or on the SubFind object selected in the session (issue #414).
 // - Applied filters: the filter list is edited freely, but the rows on
 //   screen, the next page and the diagnostics follow what was last applied.
 //   Apply makes the edited list the applied one; a failed query puts the
@@ -18,6 +20,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <array>
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -65,6 +69,26 @@ inline QString nextRegionName(const QStringList &taken)
         if (!isTakenName(candidate, taken))
             return candidate;
     }
+}
+
+/// A place the window's own selections give a 3-D region to be centred on: the
+/// position in the table's coordinates and, for a SubFind object, the radius
+/// the catalogue gives it (R_200 or the column its markers are sized by); 0
+/// when there is none. @p fields: the three columns the position is in, which
+/// the region's axes are set to (empty: leave them as they are).
+struct RegionCentre
+{
+    std::array<double, 3> position{};
+    double radius{ 0.0 };
+    QString label;
+    QStringList fields;
+};
+
+/// The radius a sphere centred on @p centre starts with: the object's own when
+/// it has one, else @p current (what the dialog had).
+inline double radiusAround(const RegionCentre &centre, double current)
+{
+    return std::isfinite(centre.radius) && centre.radius > 0.0 ? centre.radius : current;
 }
 
 inline bool sameFilter(const BackendTabularFilter &a, const BackendTabularFilter &b)

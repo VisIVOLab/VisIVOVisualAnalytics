@@ -76,6 +76,7 @@ Answer a question about the data.
 | `question` | Required, non-empty, at most 4000 characters |
 | `dataset_id` | Optional; the dataset the question is about, which must be open in the session |
 | `history` | Earlier turns for follow-up questions, at most 20, each `text` at most 4000 characters, `role` `user` or `assistant` |
+| `filters` | Optional; the filters and 3-D regions the window of `dataset_id` has applied, as the tabular routes take them (at most 64). `catalogue_summary` then adds a `selection` block for those rows: how many, and with its `field` argument that column's `sum`, `mean`, `stddev`, extrema and `p1`/`p16`/`p50`/`p84`/`p99` |
 
 Response: `answer`, `provider`, `configured`, `tool_calls_recorded` (at least
 one tool ran; not a guarantee that every number in the text is tool-backed),

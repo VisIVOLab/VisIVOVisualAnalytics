@@ -14,6 +14,7 @@ private slots:
     void aRefusedRequestComesBackAsAnError();
     void aTaskThatFailsIsAnErrorNotARetry();
     void anOlderBackendFallsBackToTheSynchronousRoute();
+    void percentilesAreAskedForAndRead();
 };
 
 #endif

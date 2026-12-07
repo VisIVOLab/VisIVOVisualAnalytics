@@ -216,6 +216,10 @@ public:
     /// table.select.rowList: mark the sources of @p rows (original-table
     /// rows) and say how many there are; an empty list clears the marks.
     void selectSampRows(const QList<qint64> &rows, const QString &from);
+    /// The particle picked here and the SubFind object selected in the session
+    /// as places to centre a 3-D region on (#414); none when there is none.
+    std::optional<visivo::selection::RegionCentre> pickedRegionCentre() const;
+    std::optional<visivo::selection::RegionCentre> subfindRegionCentre() const;
 
 private slots:
     void toggleLabels(bool checked);
