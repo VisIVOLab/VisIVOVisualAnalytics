@@ -1001,6 +1001,10 @@ void vtkWindowImage::addDerivedLayer(vtkSmartPointer<vtkImageData> data,
     const int newIdx = this->layers->rowCount() - 1;
     m_stokesRoles.insert(newIdx, role);
     this->setLayerDisplayName(newIdx, name);
+    // A panel that took the new layer on its way in built its bar before the role
+    // was known: give it the unit of the map it shows.
+    if (this->panelsActive())
+        this->updatePanelBars();
 
     if (auto *lut = this->layers->getLookupTable(newIdx)) {
         ColorMaps::SetColorMap(lut, colorMap.toStdString());
