@@ -1021,6 +1021,7 @@ private:
     /// without restyling the others.
     double m_splatBounds[6]{ 0, 0, 0, 0, 0, 0 };
     vtkIdType m_splatCount{ 0 };
+    double m_splatOccupied{ 1.0 };   ///< share of m_splatBounds the points occupy (issue #690)
     QString m_splatBasisKey;   ///< the table m_splatBounds/m_splatCount belong to
     void captureSplatBasis();
     /// The size slider holds a value the viewer chose (the Gaussian default

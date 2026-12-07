@@ -3,9 +3,13 @@
 
 #include "ParticleSplatDefaults.h"
 
+#include <vtkDataArray.h>
+#include <vtkDoubleArray.h>
+#include <vtkFloatArray.h>
 #include <vtkNew.h>
 #include <vtkPiecewiseFunction.h>
 #include <vtkPointGaussianMapper.h>
+#include <vtkPoints.h>
 #include <vtkRenderStepsPass.h>
 #include <vtkSmartPointer.h>
 #include <vtkToneMappingPass.h>
@@ -28,6 +32,22 @@ inline vtkSmartPointer<vtkToneMappingPass> floatTargetPass()
     vtkNew<vtkRenderStepsPass> steps;
     tone->SetDelegatePass(steps);
     return tone;
+}
+
+/// The share of ``bounds`` the points occupy (ParticleSplatDefaults::
+/// occupiedFraction, issue #690), 1 when the points are neither float nor
+/// double (VTK's default is float).
+inline double occupiedFraction(vtkPoints *points, const double bounds[6])
+{
+    if (!points)
+        return 1.0;
+    vtkDataArray *data = points->GetData();
+    const long long rows = static_cast<long long>(points->GetNumberOfPoints());
+    if (auto *f = vtkFloatArray::SafeDownCast(data))
+        return ParticleSplatDefaults::occupiedFraction(f->GetPointer(0), rows, bounds);
+    if (auto *d = vtkDoubleArray::SafeDownCast(data))
+        return ParticleSplatDefaults::occupiedFraction(d->GetPointer(0), rows, bounds);
+    return 1.0;
 }
 
 /// An opacity function of 1: the splat's opacity is its fragment code's gain

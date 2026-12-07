@@ -1018,7 +1018,7 @@ def test_a_drags_sample_carries_the_strides_light(tmp_path, monkeypatch):
         run(s.apply_command({"type": "set_point_style", "mode": "gaussian", "size": 3,
                              "intensity": 35}))
         assert s._lod_stride == 4
-        _, gain = gaussian_splat(*s._splat_basis, 3, 35)
+        _, gain = gaussian_splat(*s._splat_basis[:2], 3, 35, s._splat_basis[2])
         assert s._mappers[("gaussian", False)].GetSplatShaderCode() == vtk_splat_shader(gain)
         assert s._mappers[("gaussian", True)].GetSplatShaderCode() == vtk_splat_shader(4 * gain)
     finally:

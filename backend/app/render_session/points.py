@@ -50,13 +50,16 @@ Commands (besides the camera / viewport ones the cube session takes):
    "distance_mode": "comoving" | "redshift_space", "cosmology": str}``
                                          — a sky catalogue's positions
 ``{"type": "xr_pose", ..., "data_to_model": [16], "sample_rows": int,
-   "viewport_size": [w, h]}`` / ``{"type": "xr_stop"}``
+   "viewport_size": [w, h], "occupied_fraction": 0..1}`` / ``{"type": "xr_stop"}``
                                          — a headset's stereo frames
                                            (_stereo_points.py, issue #190;
                                            splats sized as the page's sample
                                            of ``sample_rows``, drawn at its
                                            eye size ``viewport_size``,
-                                           app/point_splat.py, issue #262)
+                                           app/point_splat.py, issue #262;
+                                           radius from ``occupied_fraction``,
+                                           the share of the box the page's
+                                           sample fills, issue #690)
 """
 from __future__ import annotations
 
@@ -76,8 +79,8 @@ from PIL import Image
 
 from ..periodic import box_inside, selection_period, separation
 from ..point_splat import (ADAPTIVE_REFERENCE_SIZE, SPLAT_RULES, WEIGHT_POWER,
-                           adaptive_splat_radii, adaptive_splat_weights, splat_opacity,
-                           vtk_splat_shader)
+                           adaptive_splat_radii, adaptive_splat_weights, occupied_fraction,
+                           splat_opacity, splat_spacing, vtk_splat_shader)
 from ..point_sample import _Q, _STAT_CHUNK, _colour_stats, place_rows, quantise64
 from ._common import (SessionStats, _build_color_tf, _parse_tf_points, camera_preset,
                       set_camera)
@@ -338,24 +341,23 @@ def uniform_scale(placed):
     return placed
 
 
-def gaussian_splat(bounds, npts: int, size: float, intensity: int) -> tuple[float, float]:
+def gaussian_splat(bounds, npts: int, size: float, intensity: int,
+                   occupied: float = 1.0) -> tuple[float, float]:
     """Splat radius and per-splat opacity, as the desktop viewer derives them
     (vtkWindowCatalogue3D::updateGaussianSplats): radius = mean spacing ×
-    size / 8, the spacing ∛(volume / N) of the box the points fill (a filter
-    that cuts a slab keeps it, as it keeps the density); opacity is normalized
+    size / 8, the spacing ∛(occupied volume / N) of the box the points fill
+    (point_splat.splat_spacing: ``occupied`` is the share of the box the
+    points occupy, issue #690; a filter that cuts a slab keeps it, as it
+    keeps the density); opacity is normalized
     to 1.5 / D at the standard intensity, D the splats along the longest
-    sightline (longest side / spacing: ∛N for a cube, and unchanged by a
-    filter), unquantised (point_splat.splat_opacity with ``steps`` false):
+    sightline (longest side / the box's spacing: ∛N for a cube, and unchanged
+    by a filter), unquantised (point_splat.splat_opacity with ``steps`` false):
     the session adds its splats into a float target (issue #457), where N
     splats give the same light for any N; in 8-bit steps, at least 8, a
     table of 10 M rows came out 4.5 times too bright."""
-    dims = [bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]]
-    longest = max(max(dims), 1.0e-6)
-    # A flat axis (points in a plane) counts as a thousandth of the longest.
-    volume = math.prod(max(d, longest * 1.0e-3) for d in dims)
-    spacing = math.cbrt(volume / max(npts, 1))
+    spacing, box, longest = splat_spacing(bounds, npts, occupied)
     radius = spacing * size / 8.0
-    depth = max(longest / spacing, 1.0)
+    depth = max(longest / box, 1.0)
     return radius, splat_opacity(depth, intensity, steps=False)
 
 
@@ -439,7 +441,7 @@ class PointRenderSession(PointStereoMixin):
         self._names: list[str] = []
         self._num_rows = 0
         self._rows = np.empty(0, dtype=np.int64)   # rows drawn (sample ∩ filters)
-        self._splat_basis = None   # (bounds, count) of the unfiltered points
+        self._splat_basis = None   # (bounds, count, occupied share) of the unfiltered points
         self._lengths = None       # (key, per-row widths, rows that have one)
         self._weight_opacity = None
         self._splat_lut = np.array([_SOLID], dtype=np.float32)   # stereo splats' colours
@@ -711,6 +713,7 @@ class PointRenderSession(PointStereoMixin):
         self._local_to_table = placed.matrix()
         self._actor.SetUserMatrix(_vtk_matrix(self._local_to_table))
         self._bounds = list(placed.bounds)
+        local = placed.local
         del placed
         stride = max(1, -(-len(rows) // LOD_POINTS))
         for poly, pts in ((self._polydata, xyz), (self._lod_polydata, xyz[::stride])):
@@ -728,7 +731,13 @@ class PointRenderSession(PointStereoMixin):
         # The splats are sized on the points drawn with no filter: a filter
         # removes points, it does not restyle the others.
         if not self.view.filters or self._splat_basis is None:
-            self._splat_basis = (tuple(self._bounds), self._polydata.GetNumberOfPoints())
+            # The share of the box the points occupy sizes the splats with
+            # the box (issue #690), by the estimator of the page's sample header.
+            self._splat_basis = (tuple(self._bounds), self._polydata.GetNumberOfPoints(),
+                                 occupied_fraction(xyz, local[:, 0], local[:, 1],
+                                                  [self._bounds[1] - self._bounds[0],
+                                                   self._bounds[3] - self._bounds[2],
+                                                   self._bounds[5] - self._bounds[4]]))
         self._outline.SetBounds(self._bounds)
         self._outline.SetVisibility(1 if self.view.show_outline and len(rows) else 0)
         self._recolour_on_thread(field_changed=True)
@@ -851,8 +860,9 @@ class PointRenderSession(PointStereoMixin):
 
     def _apply_style_on_thread(self) -> None:
         if self.view.mode == "gaussian":
-            bounds, count = self._splat_basis
-            radius, gain = gaussian_splat(bounds, count, self.view.size, self.view.intensity)
+            bounds, count, occupied = self._splat_basis
+            radius, gain = gaussian_splat(bounds, count, self.view.size, self.view.intensity,
+                                          occupied)
             widths = self._row_widths()
             sizes = None
             if widths is not None:

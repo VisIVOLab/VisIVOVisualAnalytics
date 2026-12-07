@@ -199,6 +199,87 @@ inline long long renderStride(long long rows, long long budget)
     return (rows + budget - 1) / budget;
 }
 
+/// Rows per cell the occupancy grid aims at, and its most cells: the same
+/// numbers as app/point_splat.py (OCCUPANCY_ROWS_PER_CELL, OCCUPANCY_CELLS_MAX).
+inline constexpr double kOccupancyRowsPerCell = 8.0;
+inline constexpr double kOccupancyCellsMax = 2097152.0;   // 1 << 21
+
+/// Cells a side of the occupancy grid for ``rows`` points in a box of ``dims``
+/// (app/point_splat.py occupancy_grid): cubes of one size, rows / 8 of them at
+/// most kOccupancyCellsMax, a flat axis counted as a thousandth of the longest.
+inline std::array<long long, 3> occupancyGrid(double rows, const double dims[3])
+{
+    const double longest = std::max({ dims[0], dims[1], dims[2], 1.0e-30 });
+    double sides[3];
+    for (int i = 0; i < 3; ++i)
+        sides[i] = std::max(dims[i], longest * 1.0e-3);
+    const double target = std::min(std::max(rows / kOccupancyRowsPerCell, 1.0), kOccupancyCellsMax);
+    // An axis thinner than the cell is one cell, and the others share the
+    // target between them (a plane of points is a 2-D grid): the edge is
+    // worked out again without it.
+    // An axis with no extent at all is one cell from the start.
+    bool free[3] = { dims[0] > 0.0, dims[1] > 0.0, dims[2] > 0.0 };
+    if (!free[0] && !free[1] && !free[2])
+        return { 1, 1, 1 };
+    double edge = 0.0;
+    for (;;) {
+        double volume = 1.0;
+        int active = 0;
+        for (int i = 0; i < 3; ++i) {
+            if (free[i]) {
+                volume *= sides[i];
+                ++active;
+            }
+        }
+        edge = active == 3 ? std::cbrt(volume / target) : std::pow(volume / target, 1.0 / active);
+        int thin = 0;
+        for (int i = 0; i < 3; ++i)
+            thin += (free[i] && sides[i] < edge) ? 1 : 0;
+        if (thin == 0 || thin == active)
+            break;
+        for (int i = 0; i < 3; ++i)
+            if (free[i] && sides[i] < edge)
+                free[i] = false;
+    }
+    std::array<long long, 3> counts{};
+    for (int i = 0; i < 3; ++i)
+        counts[i] = free[i] ? std::max<long long>(1, static_cast<long long>(sides[i] / edge)) : 1;
+    return counts;
+}
+
+/// The share of ``bounds`` (xmin, xmax, ymin, ymax, zmin, zmax) the points
+/// occupy, in (0, 1] (app/point_splat.py occupied_fraction, issue #690): the
+/// cells holding a point, of the grid occupancyGrid gives. A uniform cloud is
+/// 1, a few dense clumps in a box that is mostly empty their share of it; a
+/// handful of far outliers fill a few cells of hundreds of thousands. ``xyz``
+/// is ``rows`` points, three values each, of any floating type.
+template<typename T>
+inline double occupiedFraction(const T *xyz, long long rows, const double bounds[6])
+{
+    const double dims[3] = { bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4] };
+    if (!xyz || rows <= 0 || !std::isfinite(dims[0]) || !std::isfinite(dims[1])
+        || !std::isfinite(dims[2]))
+        return 1.0;
+    const std::array<long long, 3> n = occupancyGrid(static_cast<double>(rows), dims);
+    const long long total = n[0] * n[1] * n[2];
+    if (total <= 1)
+        return 1.0;
+    double scale[3];
+    for (int i = 0; i < 3; ++i)
+        scale[i] = dims[i] > 0.0 ? static_cast<double>(n[i]) / dims[i] : 0.0;
+    std::vector<unsigned char> occupied(static_cast<std::size_t>(total), 0);
+    for (long long r = 0; r < rows; ++r) {
+        long long cell[3];
+        for (int i = 0; i < 3; ++i) {
+            const double v = (static_cast<double>(xyz[3 * r + i]) - bounds[2 * i]) * scale[i];
+            cell[i] = std::clamp<long long>(static_cast<long long>(v), 0, n[i] - 1);
+        }
+        occupied[static_cast<std::size_t>((cell[0] * n[1] + cell[1]) * n[2] + cell[2])] = 1;
+    }
+    const long long count = std::count(occupied.begin(), occupied.end(), static_cast<unsigned char>(1));
+    return static_cast<double>(std::max<long long>(count, 1)) / static_cast<double>(total);
+}
+
 /// How a cloud of splats is drawn: radius in the points' units, the
 /// sightline depth in splats, and the peak opacity.
 struct SplatStyle {
@@ -212,22 +293,27 @@ struct SplatStyle {
 /// session (app/render_session/points.py gaussian_splat) size them: spacing
 /// ∛(volume / rows) of the box, a flat axis counted as a thousandth of the
 /// longest; radius = spacing × size / 8; depth = longest side / spacing (∛N
-/// for a cube, unchanged by a filter that cuts a slab). ``rows`` may be
-/// fractional: a level of detail's every stride-th row of a table is
-/// table / stride rows over the same box, and its larger, brighter splats
-/// carry the light of the whole table.
+/// for a cube, unchanged by a filter that cuts a slab). ``occupied`` is the
+/// share of the box the points occupy (occupiedFraction, issue #690): the
+/// radius' spacing is that of the occupied volume, so clumps in a box that is
+/// mostly empty get the splats of their points, not of the box. The depth
+/// stays the box's, as the backend's (point_splat.splat_spacing says why).
+/// ``rows`` may be fractional: a level of detail's every stride-th row of a
+/// table is table / stride rows over the same box, and its larger, brighter
+/// splats carry the light of the whole table.
 inline SplatStyle splatStyle(const double bounds[6], double rows, double size,
-                             double intensity = kIntensity)
+                             double intensity = kIntensity, double occupied = 1.0)
 {
     const double dims[3] = { bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4] };
     const double longest = std::max({ dims[0], dims[1], dims[2], 1.0e-6 });
     double volume = 1.0;
     for (const double d : dims)
         volume *= std::max(d, longest * 1.0e-3);
-    const double spacing = std::cbrt(volume / std::max(1.0, rows));
+    const double box = std::cbrt(volume / std::max(1.0, rows));
+    const double share = occupied > 0.0 && occupied <= 1.0 ? occupied : 1.0;
     SplatStyle style;
-    style.radius = spacing * size / 8.0;
-    style.depth = std::max(longest / spacing, 1.0);
+    style.radius = box * std::cbrt(share) * size / 8.0;
+    style.depth = std::max(longest / box, 1.0);
     style.gain = opacityForDepth(style.depth, intensity);
     return style;
 }

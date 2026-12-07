@@ -69,6 +69,7 @@ inline constexpr const char *LINES = "X-Visivo-Lines";
 inline constexpr const char *LOG_RANGE = "X-Visivo-Log-Range";
 inline constexpr const char *N_BASINS = "X-Visivo-N-Basins";
 inline constexpr const char *NONPOSITIVE_VOXELS = "X-Visivo-Nonpositive-Voxels";
+inline constexpr const char *OCCUPIED_FRACTION = "X-Visivo-Occupied-Fraction";
 inline constexpr const char *ORIGIN = "X-Visivo-Origin";
 inline constexpr const char *PARTICLE_CLIPPED = "X-Visivo-Particle-Clipped";
 inline constexpr const char *PARTICLE_COUNT = "X-Visivo-Particle-Count";
@@ -125,7 +126,7 @@ inline constexpr const char *WARNINGS = "X-Visivo-Warnings";
 inline constexpr const char *WIDTH = "X-Visivo-Width";
 
 // Every declared header name, for the contract test to diff against the manifest.
-inline constexpr std::array<const char *, 111> kAll = {
+inline constexpr std::array<const char *, 112> kAll = {
     EW_UNIT,
     FWHM_UNIT,
     MAP_UNIT,
@@ -183,6 +184,7 @@ inline constexpr std::array<const char *, 111> kAll = {
     LOG_RANGE,
     N_BASINS,
     NONPOSITIVE_VOXELS,
+    OCCUPIED_FRACTION,
     ORIGIN,
     PARTICLE_CLIPPED,
     PARTICLE_COUNT,

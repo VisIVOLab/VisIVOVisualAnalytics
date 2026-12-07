@@ -156,6 +156,9 @@ X_UNCERTAIN = "X-Visivo-Uncertain"
 # The rows a point sample was drawn from (the unplaced ones left out): the
 # sample's step and the page's splat size count these, not X-Visivo-Total-Rows.
 X_PLACED_ROWS = "X-Visivo-Placed-Rows"
+# The share of the sample's bounds its rows occupy (point_splat.occupied_fraction,
+# issue #690): the page sizes its splats from the occupied volume, not the box.
+X_OCCUPIED_FRACTION = "X-Visivo-Occupied-Fraction"
 X_LINE_POINTS = "X-Visivo-Line-Points"
 X_LINES = "X-Visivo-Lines"
 X_ARROWS = "X-Visivo-Arrows"

@@ -345,7 +345,7 @@ double vtkWindowCatalogue3D::highlightRadiusInData(int idx, double radiusFactor,
 {
     if (!wrapsGlyph) {
         // Points and splats have no glyph of their own: a marker sized by the
-        // particles' mean spacing (∛(volume / N), as the splats are sized), not
+        // particles' mean spacing (∛(occupied volume / N), as the splats are sized), not
         // the catalogue glyph's size, which round a particle is a large sphere.
         double b[6];
         this->sourcePoints->GetBounds(b);
@@ -357,7 +357,7 @@ double vtkWindowCatalogue3D::highlightRadiusInData(int idx, double radiusFactor,
         const double n = std::max<double>(1.0, static_cast<double>(this->entries.size()));
         // Under one spacing: it marks the particle, it does not cover its
         // neighbours.
-        return 0.6 * std::cbrt(volume / n) * radiusFactor;
+        return 0.6 * std::cbrt(volume * this->m_splatOccupied / n) * radiusFactor;
     }
     double tuple[3] = { defaultGlyphRadius, defaultGlyphRadius, defaultGlyphRadius };
     if (idx >= 0 && idx < this->glyphScaleVectors->GetNumberOfTuples())

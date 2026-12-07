@@ -209,6 +209,9 @@ export function sampleInfo(get) {
     // The rows the sample was drawn from (a sky catalogue's unplaced ones
     // left out, #265): the splat size counts these. An older backend: all.
     placedRows: num('X-Visivo-Placed-Rows', totalRows),
+    // The share of the bounds the rows occupy (#690): sizes the splats with
+    // the box. An older backend sends none: the box is taken as filled.
+    occupied: num('X-Visivo-Occupied-Fraction', 1),
     bounds: list('X-Visivo-Bounds'), axes: (get('X-Visivo-Axes') || 'X,Y,Z').split(','),
     colourField: field, colourRange: field ? list('X-Visivo-Color-Range') : null,
     colourLog: get('X-Visivo-Color-Log') === '1', dataRange: field ? list('X-Visivo-Data-Range') : null,
@@ -311,7 +314,12 @@ export function acceptFrame(header, style, rule) {
 /**
  * Splat radius (data units) and opacity, as the desktop and the point session
  * size them (render_session/points.py gaussian_splat): spacing ∛(volume / N)
- * of the box the points fill, radius = spacing × size / 8; N is the table's
+ * of the box the points fill, radius = spacing × size / 8; the box's volume
+ * is the part of it the points occupy (`occupied`, the sample header's
+ * X-Visivo-Occupied-Fraction, issue #690: 1 for a uniform cloud, less for
+ * clumps in a box that is mostly empty; the depth below stays the box's: the
+ * occupied volume is the box shrunk evenly, so a sightline through it holds
+ * as many splats); N is the table's
  * rows, and a sample of fewer rows is drawn with splats larger by ∛(rows per
  * sample row), so it covers the same volume. Opacity is 1.5 / D at the
  * standard intensity, in whole 8-bit steps in an 8-bit target and
@@ -323,14 +331,15 @@ export function acceptFrame(header, style, rule) {
  * table's spacing showed (sample / rows)^(1/3) of it. A page from before
  * (v1) took the table's.
  */
-export function splatStyle(bounds, totalRows, sampleRows, size, intensity, rule = 'v1') {
+export function splatStyle(bounds, totalRows, sampleRows, size, intensity, rule = 'v1', occupied = 1) {
   const dims = [bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]];
   const longest = Math.max(...dims, 1e-6);
   const volume = dims.reduce((p, d) => p * Math.max(d, longest * 1e-3), 1);
-  const spacing = Math.cbrt(volume / Math.max(1, totalRows));
-  const radius = (spacing * size) / 8;
+  const box = Math.cbrt(volume / Math.max(1, totalRows));
+  const share = occupied > 0 && occupied <= 1 ? occupied : 1;
+  const radius = (box * Math.cbrt(share) * size) / 8;
   const grow = Math.cbrt(Math.max(1, totalRows / Math.max(1, sampleRows)));
-  const depth = Math.max(longest / (rule === 'v1' ? spacing : spacing * grow), 1);
+  const depth = Math.max(longest / (rule === 'v1' ? box : box * grow), 1);
   const floatTarget = rule === 'v2-f16' || rule === 'v2-f32';
   const opacity = ruleOpacity(splatOpacity(depth, intensity, !floatTarget), size, rule);
   return { radius, opacity, sampleRadius: radius * grow };
@@ -416,16 +425,21 @@ export function skyLabel(st) {
 /**
  * What a refined frame's pose adds for a point table (`eyes`: the page's
  * eyes, {width, height}): the page's box (data_to_model), and for splats the
- * sample's rows and the eye's size in page pixels, which the session's
- * splats take (app/point_splat.py, issue #262) so the refined frame has the
+ * sample's rows, the share of the box they occupy and the eye's size in page
+ * pixels, which the session's splats take (app/point_splat.py, issue #262) so the refined frame has the
  * preview's size and brightness. While the governor draws only part of the
  * sample the preview is dimmer (fewer rows, each larger by less than their
  * light), so the refined frame is then brighter than it, not darker.
  */
-export function refinePoseExtra(box, style, sampleRows, eyes) {
+export function refinePoseExtra(box, style, sampleRows, eyes, occupied) {
   const out = { data_to_model: Array.from(box.matrix) };
   if (isSplats(style)) {
     if (sampleRows > 0) out.sample_rows = Math.round(sampleRows);
+    // The share of the box the sample occupies, which sized the preview's
+    // splats (#690): the refined frame takes the page's number, not its own
+    // estimate from other rows, so both have one radius. A backend or a page
+    // from before sends or reads none and sizes by the box.
+    if (occupied > 0 && occupied <= 1) out.occupied_fraction = occupied;
     const w = Math.round(Math.max(0, ...eyes.map((e) => e.width || 0)));
     const h = Math.round(Math.max(0, ...eyes.map((e) => e.height || 0)));
     // The session draws at most 4096 pixels a side (render_session/_stereo_points.py).
