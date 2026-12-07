@@ -95,6 +95,13 @@ public:
     {
         m_value = value;
         m_editable = editable;
+        // A value made of several lines (a unit over its buttons) changes its own height
+        // when one of them shows or hides: the row follows it (a layout request).
+        if (value && value->layout() && value->property("inspectorFillRow").toBool()) {
+            m_tall = true;
+            value->installEventFilter(this);
+            applyMinHeight();
+        }
     }
 
 protected:
@@ -112,6 +119,8 @@ protected:
                 refitLineEditToText(m_fitted);
             }
         }
+        if (m_tall && watched == m_value && event->type() == QEvent::LayoutRequest)
+            applyMinHeight();
         return QObject::eventFilter(watched, event);
     }
 
@@ -127,10 +136,23 @@ private:
         m_row->setProperty("dockStacked", stack);
         m_layout->setDirection(stack ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
         m_layout->setSpacing(stack ? kStackedGap : kColumnGap);
-        // The row's own minimum height is explicit (a layout does not override it), so
-        // it grows by the label's line when the value goes under it.
-        m_row->setMinimumHeight(rowHeight(m_editable)
-                                + (stack ? rowHeight(false) + kStackedGap : 0));
+        applyMinHeight();
+    }
+
+    /// The row's own minimum height is explicit (a layout does not override it): one line,
+    /// plus the label's line when the value goes under it, or the value's own height when
+    /// it has several lines.
+    void applyMinHeight()
+    {
+        const int under = m_stacked ? rowHeight(false) + kStackedGap : 0;
+        int height = rowHeight(m_editable) + under;
+        if (m_tall && m_value) {
+            const QMargins m = m_layout->contentsMargins();
+            height = std::max(height, under + m_value->minimumSizeHint().height() + m.top() + m.bottom());
+        }
+        if (height == m_row->minimumHeight())
+            return;
+        m_row->setMinimumHeight(height);
         m_row->updateGeometry();
     }
 
@@ -141,6 +163,7 @@ private:
     QPointer<QWidget> m_value;
     bool m_editable{ true };
     bool m_stacked{ false };
+    bool m_tall{ false };   ///< the value has lines of its own (see setValue)
 };
 
 }   // namespace
