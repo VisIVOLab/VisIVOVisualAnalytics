@@ -121,6 +121,15 @@ AxisFrame axisFrameFor(const int size[2], vtkCamera *camera, vtkImageData *image
 bool fitImageInGutter(vtkRenderer *renderer, vtkImageData *image, const ImageGutter &g,
                       ImageRect *dataArea = nullptr);
 
+/// fitImageInGutter for a gutter that changed under a pane whose size did not (a colour bar
+/// label got wider): the zoom and pan the user has are put back against the new data area,
+/// read with the gutter @p previous as the camera stands. What part of the image is in view
+/// is kept, so stepping a channel whose colour range widens the label does not undo a zoom.
+/// Same result as fitImageInGutter on a pane that was not zoomed.
+bool fitImageInGutterKeepingView(vtkRenderer *renderer, vtkImageData *image,
+                                 const ImageGutter &g, const ImageGutter &previous,
+                                 ImageRect *dataArea = nullptr);
+
 /// Where the colour bars standing in the right gutter sit vertically so that
 /// they are level with the data area (not the letterbox bands): (top, height) in
 /// the render widget's logical pixels, top-down, as VolumeColorbar::setVerticalSpan

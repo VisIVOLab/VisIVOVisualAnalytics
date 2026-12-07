@@ -74,3 +74,22 @@ void TestViewportRefitGate::resetForgetsTheLastAsk()
     gate.reset();
     QVERIFY(gate.shouldRefit(Size{ 640, 480 }, Size{ -1, -1 }));
 }
+
+void TestViewportRefitGate::aNewChannelOfTheSameCubeKeepsTheZoom()
+{
+    using Gate = visivo::ViewportRefitGate;
+    const std::array<int, 3> framed = { 640, 480, 2 };
+    // Step through the channels while zoomed: every slice has the frame already framed.
+    QVERIFY(!Gate::newFrameNeedsFit(framed, std::array<int, 3>{ 640, 480, 2 }));
+}
+
+void TestViewportRefitGate::anotherPlaneOrTheFirstSliceIsFramed()
+{
+    using Gate = visivo::ViewportRefitGate;
+    const std::array<int, 3> none = { -1, -1, -1 };
+    QVERIFY(Gate::newFrameNeedsFit(none, std::array<int, 3>{ 640, 480, 2 }));       // the first slice
+    const std::array<int, 3> framed = { 640, 480, 2 };
+    QVERIFY(Gate::newFrameNeedsFit(framed, std::array<int, 3>{ 480, 640, 0 }));     // another axis
+    QVERIFY(Gate::newFrameNeedsFit(framed, std::array<int, 3>{ 800, 480, 2 }));     // another size
+    QVERIFY(!Gate::newFrameNeedsFit(none, std::array<int, 3>{ 0, 0, 2 }));          // no size: nothing to fit
+}

@@ -918,20 +918,20 @@ void vtkWindowCube::layout2dPane(bool force)
     this->layout2dPaneFor(this->viewingSlice(), force);
 }
 
-void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
+bool vtkWindowCube::layout2dPaneFor(bool slice, bool force)
 {
     auto *win = slice ? this->sliceWin.GetPointer() : this->momentWin.GetPointer();
     if (!win) {
-        return;
+        return false;
     }
     auto *renderers = win->GetRenderers();
     auto *renderer = renderers ? renderers->GetFirstRenderer() : nullptr;
     if (!renderer) {
-        return;
+        return false;
     }
     const int *size = renderer->GetSize();
     if (!size || size[0] <= 0 || size[1] <= 0) {
-        return;
+        return false;
     }
     // The gutter (hence the data-area size) depends on the LUT range via the
     // measured colorbar column, so a range change must re-fit even at the same
@@ -942,8 +942,10 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
     auto &lastFit = slice ? this->m_slice2dFitSize : this->m_moment2dFitSize;
     auto &lastRight = slice ? this->m_slice2dFitRight : this->m_moment2dFitRight;
     auto &lastBottom = slice ? this->m_slice2dFitBottom : this->m_moment2dFitBottom;
+    auto &lastLeft = slice ? this->m_slice2dFitLeft : this->m_moment2dFitLeft;
+    auto &lastTop = slice ? this->m_slice2dFitTop : this->m_moment2dFitTop;
     if (!force && viewport == lastFit && gutter.right == lastRight && gutter.bottom == lastBottom) {
-        return;   // same geometry — do NOT touch the camera, the user may have zoomed
+        return false;   // same geometry — do NOT touch the camera, the user may have zoomed
     }
 
     // The slice pane frames what it draws: the combined picture of several
@@ -951,7 +953,18 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
     auto *image = slice ? this->sliceFrameImage()
             : vtkImageData::SafeDownCast(this->momentDisplaySource->GetOutputDataObject(0));
     CubeGeom::ImageRect dataArea;
-    const bool fitted = CubeGeom::fitImageInGutter(renderer, image, gutter, &dataArea);
+    // The viewport is the one of the last fit and only the gutter moved (a colour bar label got
+    // wider on another channel): the zoom and pan stay. A new viewport (a resize) or a forced
+    // fit (the layout button, a new image) frames the whole image again.
+    const bool gutterOnly = !force && lastFit[0] > 0 && viewport == lastFit;
+    CubeGeom::ImageGutter before = gutter;   // the gutter of the last fit, all four sides
+    before.left = lastLeft;
+    before.right = lastRight;
+    before.top = lastTop;
+    before.bottom = lastBottom;
+    const bool fitted = gutterOnly
+            ? CubeGeom::fitImageInGutterKeepingView(renderer, image, gutter, before, &dataArea)
+            : CubeGeom::fitImageInGutter(renderer, image, gutter, &dataArea);
     // Only re-lay the colorbar when we actually fit (valid data area). If the fit
     // failed (e.g. the widget was just shown and its size is still stale), keep the
     // previous colorbar rather than fall back to the inner box — that fallback made
@@ -968,6 +981,8 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
         lastFit = viewport;   // only remember a viewport we actually fit into
         lastRight = gutter.right;
         lastBottom = gutter.bottom;
+        lastLeft = gutter.left;
+        lastTop = gutter.top;
         // STEP6-P1/P2: the slice just re-letterboxed to its own bounds, discarding any shared
         // Linked-2D zoom. If Linked·camera holds a shared view, re-adopt it so the slice rejoins
         // the group instead of snapping to full-frame. (Only the SLICE viewport; the singular
@@ -983,6 +998,7 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
     }
     this->invalidateWcsOverlayCache();   // keep last — makes the next EndEvent recompute
     win->Render();
+    return fitted;
 }
 
 void vtkWindowCube::updateSliceWcsOverlay()

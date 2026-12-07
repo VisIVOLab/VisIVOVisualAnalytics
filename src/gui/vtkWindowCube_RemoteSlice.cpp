@@ -526,13 +526,28 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
     this->updateActiveMapStats();
 
     auto *sliceRenderer = this->sliceWin->GetRenderers()->GetFirstRenderer();
-    refitParallelSliceCamera(sliceRenderer, result.imageData, this->sliceWin);
-    sliceRenderer->ResetCameraClippingRange();
-    // A new channel refits the slice in code: not a move to send to the linked views. Recorded
-    // before the letterbox below draws, since that draws the plain refit as it is when the
-    // letterbox cannot run (issue #358).
-    this->refitSliceCamera();
-    this->layout2dPaneFor(/*slice=*/true, true);   // gutter-aware letterbox supersedes the plain refit
+    const std::array<int, 3> frameNow = { this->m_displayedSliceGrid[0],
+                                          this->m_displayedSliceGrid[1],
+                                          static_cast<int>(this->m_sliceAxis) };
+    if (visivo::ViewportRefitGate::newFrameNeedsFit(this->m_sliceFramedGrid, frameNow)) {
+        // The first slice, or another plane: framed whole.
+        refitParallelSliceCamera(sliceRenderer, result.imageData, this->sliceWin);
+        sliceRenderer->ResetCameraClippingRange();
+        // A new frame refits the slice in code: not a move to send to the linked views. Recorded
+        // before the letterbox below draws, since that draws the plain refit as it is when the
+        // letterbox cannot run (issue #358).
+        this->refitSliceCamera();
+        // Gutter-aware letterbox supersedes the plain refit. Framed only once a fit was done
+        // (a hidden pane has no size yet): the next slice frames it again until then.
+        if (this->layout2dPaneFor(/*slice=*/true, true))
+            this->m_sliceFramedGrid = frameNow;
+    } else {
+        // Another channel of the same cube: the zoom and pan stay (#757). A pane that was
+        // resized meanwhile is fitted by its own resize path; a wider colour bar label keeps
+        // the view (layout2dPaneFor).
+        sliceRenderer->ResetCameraClippingRange();
+        this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
+    }
     // A window that replaces another output's puts the slice camera back after
     // the plane's own fit (the timeline, #586).
     this->advanceSeriesCarry(SeriesStage::Plane, result.index);
