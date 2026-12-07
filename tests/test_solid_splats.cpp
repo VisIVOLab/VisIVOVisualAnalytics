@@ -494,6 +494,16 @@ void TestSolidSplats::splatsFollowTheOccupiedVolume()
     QCOMPARE(grid[1], 5LL);
     QCOMPARE(grid[2], 5LL);
     QVERIFY(std::abs(occupiedFraction(xyz.data(), 1001, unit) - 28.0 / 125.0) < 1.0e-12);
+    // A row with a NaN or infinite coordinate has no cell: it is left out
+    // (the VBT viewer keeps non-finite rows; casting them is undefined).
+    {
+        std::vector<float> withBad = xyz;
+        withBad.insert(withBad.end(), { std::numeric_limits<float>::quiet_NaN(), 0.25f, 0.25f });
+        withBad.insert(withBad.end(), { 0.25f, std::numeric_limits<float>::infinity(), 0.25f });
+        const double f = occupiedFraction(withBad.data(), 1003, unit);
+        QVERIFY(std::isfinite(f) && f > 0.0 && f <= 1.0);
+        QVERIFY(std::abs(f - 28.0 / 125.0) < 1.0e-12);
+    }
 
     // A uniform cloud keeps the box; a clump with a few far outliers keeps its own share.
     std::vector<double> uniform;

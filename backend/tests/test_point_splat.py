@@ -287,6 +287,10 @@ def test_the_occupied_fraction_is_one_estimator():
                        dtype=np.float32) / 9.0 * 0.5
     xyz = np.vstack([lattice, [[1.0, 1.0, 1.0]]]).astype(np.float32)
     assert occupied_fraction(xyz, [0, 0, 0], [1, 1, 1]) == pytest.approx(28 / 125)
+    # A row with a NaN or infinite coordinate has no cell: left out, as on the desktop.
+    bad = np.array([[np.nan, 0.25, 0.25], [0.25, np.inf, 0.25]], dtype=np.float32)
+    with np.errstate(invalid="ignore"):
+        assert occupied_fraction(np.vstack([xyz, bad]), [0, 0, 0], [1, 1, 1]) == pytest.approx(28 / 125)
     rng = np.random.default_rng(7)
     # A uniform cloud keeps the box's spacing, at any number of rows.
     for n in (1_000, 50_000, 400_000):

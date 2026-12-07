@@ -270,11 +270,20 @@ inline double occupiedFraction(const T *xyz, long long rows, const double bounds
     std::vector<unsigned char> occupied(static_cast<std::size_t>(total), 0);
     for (long long r = 0; r < rows; ++r) {
         long long cell[3];
-        for (int i = 0; i < 3; ++i) {
+        bool finite = true;
+        for (int i = 0; i < 3 && finite; ++i) {
             const double v = (static_cast<double>(xyz[3 * r + i]) - bounds[2 * i]) * scale[i];
-            cell[i] = std::clamp<long long>(static_cast<long long>(v), 0, n[i] - 1);
+            // A NaN or infinite coordinate has no cell (and casting it is undefined):
+            // the row is left out, as the bounds leave it out.
+            if (!std::isfinite(v)) {
+                finite = false;
+                break;
+            }
+            cell[i] = static_cast<long long>(
+                    std::clamp(v, 0.0, static_cast<double>(n[i] - 1)));
         }
-        occupied[static_cast<std::size_t>((cell[0] * n[1] + cell[1]) * n[2] + cell[2])] = 1;
+        if (finite)
+            occupied[static_cast<std::size_t>((cell[0] * n[1] + cell[1]) * n[2] + cell[2])] = 1;
     }
     const long long count = std::count(occupied.begin(), occupied.end(), static_cast<unsigned char>(1));
     return static_cast<double>(std::max<long long>(count, 1)) / static_cast<double>(total);

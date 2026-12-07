@@ -224,6 +224,11 @@ def occupied_fraction(xyz: np.ndarray, lo, hi, extent=None) -> float:
     occupied = np.zeros(total, dtype=bool)
     for start in range(0, n, _OCCUPANCY_CHUNK):
         part = np.asarray(xyz[start:start + _OCCUPANCY_CHUNK], dtype=np.float64)
+        # A row with a NaN or infinite coordinate has no cell (its integer cast
+        # is meaningless): left out, as the bounds leave it out.
+        part = part[np.isfinite(part).all(axis=1)]
+        if not len(part):
+            continue
         cell = np.clip(((part - lo) * scale).astype(np.int64), 0, top)
         occupied[(cell[:, 0] * counts[1] + cell[:, 1]) * counts[2] + cell[:, 2]] = True
     return max(int(occupied.sum()), 1) / total
