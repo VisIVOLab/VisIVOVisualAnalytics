@@ -242,6 +242,8 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
         self._line_mask: np.ndarray | None = None
         self._line_mask_info: dict[str, Any] | None = None
         self._line_mask_on = False
+        self._line_mask_data_max: float | None = None   # cube maximum, for MinIP through the mask
+        self._line_mask_fill: float | None = None       # value the excluded voxels hold now
         # Scene-change IDR request. Set by apply_command for state
         # mutations that drastically change the rendered image (LUT,
         # blend mode, cutting plane position); consumed by the WebRTC

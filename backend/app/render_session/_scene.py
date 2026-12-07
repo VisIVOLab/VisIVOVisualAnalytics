@@ -473,6 +473,7 @@ class SceneMixin:
         changes where there is no mask (no connected emission)."""
         from ..line_mask import default_line_mask  # noqa: PLC0415
         from ..noise_threshold import clamp_range  # noqa: PLC0415
+        self._line_mask_data_max = None     # of the cube this mask is for
         found = default_line_mask(cube)
         if found is None:
             return
@@ -509,20 +510,74 @@ class SceneMixin:
                 "plain_threshold": info["plain_threshold"],
                 "plain_range": list(plain) if plain else None}
 
+    def _line_mask_excluded_value(self) -> float | None:
+        """The value the voxels outside the mask take in a minimum-intensity
+        projection: just above the data, where the opacity is closed. The cube's
+        minimum would be the smallest sample on every ray that crosses one, and the
+        emission the mask keeps would vanish. None in the other blend modes (the
+        minimum serves there) or with the mask off."""
+        if (not self._line_mask_on or self._line_mask is None or int(self.view.blend_mode) != 2
+                or self.view.cube_render_mode == "isosurface"):
+            # The isosurface reads the same array: there the minimum keeps the
+            # emission's outer contour.
+            return None
+        data_max = getattr(self, "_line_mask_data_max", None)
+        if data_max is None:
+            finite = self._cube_np[np.isfinite(self._cube_np)]
+            data_max = float(finite.max()) if finite.size else float(self._vmax)
+            self._line_mask_data_max = data_max
+        top = np.float32(data_max)
+        gap = max((float(self._vmax) - float(self._vmin)) * 1e-3, abs(data_max) * 1e-6, 1e-30)
+        excluded = np.float32(data_max + gap)
+        if not excluded > top:      # a gap lost in float32 rounding
+            excluded = np.nextafter(top, np.float32(np.inf))
+        if not np.isfinite(excluded):
+            return None             # a maximum at the float32 limit: nothing above it
+        return float(excluded)
+
+    def _refresh_line_mask_fill_on_thread(self) -> None:
+        """After a blend or representation change, write the excluded voxels
+        again if the value they should hold changed (and the opacity with it)."""
+        if not self._line_mask_on or self._line_mask is None:
+            return
+        excluded = self._line_mask_excluded_value()
+        fill = float(np.float32(self._vmin if excluded is None else excluded))
+        if fill == self._line_mask_fill:
+            return
+        self._bake_line_mask_on_thread(True)
+        self._rebuild_volume_tfs_on_thread()
+
+    def _close_opacity_above_data(self, tf) -> None:
+        """In a minimum-intensity projection through the mask, keep the opacity of
+        the data up to its maximum and close it at the value the excluded voxels
+        hold, so a ray picks them and draws nothing there."""
+        excluded = self._line_mask_excluded_value()
+        if excluded is None or tf is None:
+            return
+        data_max = float(self._line_mask_data_max)
+        tf.AddPoint(data_max, tf.GetValue(data_max))
+        tf.AddPoint(excluded, 0.0)
+
     def _bake_line_mask_on_thread(self, masked: bool) -> None:
         """Draw the volume through the mask, or without it: the voxels outside
         the mask take the cube's minimum (below any threshold, as a blank is),
-        written into the volume's own array (a copy; the cube the slices read is
-        untouched). The mapper uploads it again on the next frame."""
+        or in a minimum-intensity projection a value just above the data where
+        the opacity is closed (``_line_mask_excluded_value``). It is written into
+        the volume's own array (a copy; the cube the slices read is untouched).
+        The mapper uploads it again on the next frame."""
         if self._line_mask is None or self._vtk_intensity_array is None:
             return
         from vtkmodules.util.numpy_support import vtk_to_numpy  # noqa: PLC0415
         target = vtk_to_numpy(self._vtk_intensity_array)
         raw = self._cube_np.reshape(-1)
         if masked:
-            target[:] = np.where(self._line_mask.reshape(-1), raw, np.float32(self._vmin))
+            excluded = self._line_mask_excluded_value() if self._line_mask_on else None
+            fill = np.float32(self._vmin if excluded is None else excluded)
+            target[:] = np.where(self._line_mask.reshape(-1), raw, fill)
+            self._line_mask_fill = float(fill)
         else:
             target[:] = raw
+            self._line_mask_fill = None
         self._vtk_intensity_array.Modified()
         if self._image_data is not None:
             self._image_data.Modified()
