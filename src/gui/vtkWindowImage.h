@@ -1400,6 +1400,7 @@ protected:
     std::shared_ptr<BlendState> m_blend;
     bool m_blendAdditive{ false };
     bool m_blendSyncing{ false };
+    bool m_blendHidesLayers{ false };   ///< m_visibilitySaved holds what the composite hid
     QPointer<QAction> m_actBlendAdditive;
     QPointer<QAction> m_actMakeRgb;
     QPointer<QAction> m_actSaveBlend;
@@ -1414,16 +1415,71 @@ protected:
     /// alive) and what the last composite was built from: after a layer is
     /// removed, so none of its pixels stay, and the next blend is built afresh.
     void dropBlendCache();
+    /// The composite replaces the layers it sums, so while it is shown the
+    /// layers' own actors are hidden (the unticked ones too: they would show
+    /// through where the sum is transparent). What the user had on is kept by
+    /// layer, like Step and Blink do, and put back when the composite goes.
+    /// @p onlyJoined: act only on layers added since (the per-frame call).
+    void hideLayersUnderBlend(bool onlyJoined = false);
+    void releaseLayersUnderBlend();
+    /// Which layers are visible as the user set them: the saved state while the
+    /// composite hides them, the actors' own otherwise.
+    QList<bool> userLayerVisibility() const;
+    /// While the composite hides the layers: the list's boxes show the user's
+    /// visibility (the saved one), and go back to the actors' when it ends.
+    void showUserVisibility(bool on);
     void makeRgbComposite();
     void saveBlendPng();
 
     // ── Blink / Compare ──────────────────────────────────────────────────────
+    /// Blink cycles the layers ticked for Blend (two or more), else the visible
+    /// ones (#577, #48). The cycle is held by layer, not by row, so a layer
+    /// removed or dragged meanwhile does not change which layers blink.
     QTimer m_blinkTimer;
-    bool m_blinkState{ false };
+    QList<const vtkImageSlice *> m_blinkActors;
+    const vtkImageSlice *m_blinkShown{ nullptr };   ///< the layer on screen
     int m_blinkIntervalMs{ 250 };
     QPointer<QAction> m_actBlink;
     void toggleBlink(bool active);
     void blinkTick();
+
+    // ── Step through layers (issue #577, vtkWindowImage_LayerModes.cpp) ─────
+    /// One layer on screen at a time; Previous/Next (and PgUp/PgDn over the
+    /// image or the layer list) step through the layers. Contours, regions and
+    /// annotations are separate actors, so those of the other layers stay.
+    /// Step and Blink both drive the layers' visibility: what the user had is
+    /// kept (by layer) and put back when the mode ends.
+    bool m_stepActive{ false };
+    const vtkImageSlice *m_stepActor{ nullptr };   ///< the layer on screen
+    int m_stepRowHint{ 0 };                        ///< its row, for when it is removed
+    bool m_driveVisibility{ false };               ///< our own change, not the user's
+    QHash<const vtkImageSlice *, bool> m_visibilitySaved;
+    QPointer<QAction> m_actStepLayers;
+    QPointer<QAction> m_actStepPrev;
+    QPointer<QAction> m_actStepNext;
+    QPointer<QLabel> m_stepLabel;
+    QPointer<QCheckBox> m_stepCheck;
+    /// The actions, the row of controls for the layer dock, and the signals
+    /// that keep both true to the layer list.
+    void setupLayerSteps();
+    QWidget *buildStepRow(QWidget *parent);
+    void setStepMode(bool on);
+    void stepLayer(int delta);
+    /// Resolve the shown layer again (rows moved, one went, one came) and put
+    /// it on screen; @p reveal selects its row and says which layer it is.
+    void applyStep(bool reveal);
+    void updateStepRow();
+    /// Keep what the user had on screen, drive the layers, put it back.
+    void rememberVisibility();
+    /// Drop what a mode kept for layers that are no longer in the list.
+    void forgetGoneLayers();
+    void driveVisibility(const QList<bool> &visible);
+    void restoreVisibility();
+    /// What rememberVisibility() kept, one entry per layer in row order.
+    QList<bool> savedVisibilityByRow() const;
+    /// The user ticked or cleared a layer's visibility while a mode drives it.
+    void onVisibilityEdited(const QModelIndex &first, const QModelIndex &last,
+                            const QList<int> &roles);
 
     // ── Stokes / Radio polarimetry analysis ──────────────────────────────────
 public:

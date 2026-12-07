@@ -54,7 +54,9 @@ image's float32 size; delete them to reclaim the space).
 
 Each layer is a card with its visibility box, name, colour-map strip, stretch
 and opacity; the base layer is tagged `base`. Drag the cards to change the
-stacking order.
+stacking order. The *blend* box on the first row of the card marks the layer
+for the blend set (see [Layer sets](#layer-sets-step-blend-and-blink)), apart
+from its visibility box.
 
 *Remove* above the list, *Right-click ▸ Remove Layer*, or Delete or Backspace
 on the selected card, takes a layer out of the window: it leaves the stack and
@@ -67,7 +69,9 @@ contours, the colour map, stretch and opacity of each layer, and derived maps.
 A copy of the new base image among the layers is not added again. The old
 window closes only when the new one has every layer and region; if one could not
 be moved, the old window stays open as it was and says so.
-Blink needs two layers and stops when only one is left. A derived map (a
+Blink needs two layers and stops when only one is left; Step stops too, and
+the layers you had on come back. The *blend* ticks stay with their layers when
+one above is removed or the cards are dragged. A derived map (a
 Faraday, polarisation or spectral-index layer) is also a product in *Session
 Data*, where *Remove from Session* does the same and, as it is not saved
 anywhere, asks first. Other products in Session Data (a measurement, a
@@ -147,11 +151,17 @@ the cube viewer):
   longer lines of constant longitude or latitude: the ticks are exact where they
   are drawn, but a straight line from a tick across the image does not follow
   that coordinate.
-- *Blink Layers*: alternates layers 0 and 1 (default every 250 ms; the *Blink
-  / Compare* card sets the interval, 50 to 1000 ms). Needs two layers.
-- *Additive Blend*: sums the colours of the visible layers instead of
-  painting each over the one below (see *RGB composite and additive blend*
-  below). The same switch is the *Additive* box above the layer list.
+- *Blink Layers*: alternates the layers ticked *blend* (two or more; with fewer
+  it uses the visible layers) every 250 ms (the *Blink / Compare* card sets the
+  interval, 50 to 1000 ms). Needs two layers. When it stops, the layers you had
+  on are back.
+- *Step Through Layers*: shows one layer at a time; see
+  [Layer sets](#layer-sets-step-blend-and-blink). The same switch is the *Step*
+  box under the layer list header.
+- *Additive Blend*: sums the colours of the layers ticked *blend* (the visible
+  layers when none is ticked) instead of painting each over the one below (see
+  *RGB composite and additive blend* below). The same switch is the *Additive*
+  box above the layer list.
 - *Make RGB Composite…*: gives the layers you pick black-to-colour maps and
   turns the additive blend on. The *RGB…* button above the layer list does the
   same.
@@ -195,18 +205,50 @@ background. The cube, point-cloud and VR pickers list them too.
 
 Blank (NaN) pixels are transparent.
 
+## Layer sets: step, blend and blink
+
+With several layers there are three ways to compare them, and each one is
+driven by the layers' own boxes in the list.
+
+- *Step*: *View ▸ Step Through Layers*, *Tools ▸ Layers*, or the *Step* box
+  under the layer list header. One layer is shown at a time, the one selected
+  in the list at first. The arrows next to the box, or PgDn and PgUp while the
+  image or the layer list has the focus, show the next or previous layer (after
+  the last comes the first). The layer on screen is named in the status bar and
+  beside the arrows, and it is selected, so the layer settings are its own. The
+  contours, regions and annotations of the other layers stay drawn, since they
+  are placed by sky coordinates, not by the image. Turning *Step* off puts back
+  the layers you had on. While it is on, a click on a layer's visibility box
+  is remembered for then. Step turns Blink and Additive Blend off, and the
+  other way round.
+- *blend* tick: the box labelled *blend* on a layer's card. It is separate from
+  visibility. The ticked layers are the ones *Additive Blend*, *Make RGB
+  Composite…* and *Blink Layers* act on. With nothing ticked the blend uses
+  the visible layers, as before, and Blink uses the visible layers too (or all
+  of them when fewer than two are visible).
+- *Blink*: cycles the ticked layers one after the other (any number from two),
+  not only layers 0 and 1.
+
+The blend set is not part of a saved session: the image window does not save
+its layers' state.
+
 ## RGB composite and additive blend
 
 By default a layer is painted over the ones below it, weighted by its
 opacity. A red, a green and a blue layer drawn that way wash each other out,
 and where all three are bright the result is never white. With *Additive* on
 (the box above the layer list, or *View ▸ Additive Blend*) the colours of the
-visible layers are added per pixel and clipped at full brightness, and a
+layers ticked *blend*, or the visible layers when none is ticked, are added per
+pixel and clipped at full brightness, and a
 layer's opacity is its weight in the sum. Layers keep their own colour map,
 range and stretch; those are the channel controls of the composite, and
-changing any of them on a layer's card updates the picture. Hide a layer with
-its box to take it out of the sum. Switching *Additive* off goes back to
-normal blending; no layer is changed.
+changing any of them on a layer's card updates the picture. Untick a layer's
+*blend* box (or hide it, when none is ticked) to take it out of the sum.
+While *Additive* is on the picture is the sum alone: the layers themselves are
+not drawn under it, so nothing outside the blend set shows through where the
+sum is empty, and the screen matches the saved PNG. Their visibility boxes
+keep showing what you had on, and a tick you make there is what comes back. Switching *Additive* off goes back to normal blending, and the
+layers you had on are back; no layer is changed.
 
 The sum is made on the base image's grid, from the layers as they are placed
 over it (scale and rotation from their WCSs), with bilinear resampling. Pixels
@@ -215,7 +257,8 @@ about 2.5 million pixels is blended at a reduced size for display; the saved
 PNG is always at the base image's full size.
 
 *Make RGB Composite…* (*View* menu, *Tools ▸ Layers*, or the *RGB…* button)
-lists the layers; tick the ones to combine. They get a black-to-colour map in
+lists the layers; tick the ones to combine (the layers already ticked *blend*
+start ticked). The chosen layers become the blend set. They get a black-to-colour map in
 list order and full opacity, and the blend is switched on. With three images
 the maps are *PureRed*, *PureGreen* and *PureBlue*; with two, red and blue;
 with four or five, red, yellow, green, cyan and blue by hue; beyond five the

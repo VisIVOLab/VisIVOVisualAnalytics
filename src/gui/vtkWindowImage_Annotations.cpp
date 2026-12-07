@@ -4,6 +4,7 @@
 
 #include "app/BackendClient.h"
 #include "app/DiagnosticsManager.h"
+#include "app/LayerSelection.h"
 #include "app/ThemeManager.h"
 #include "CatalogueTableModel.h"
 #include "ColorMaps.h"
@@ -430,35 +431,64 @@ void vtkWindowImage::toggleBlink(bool active)
     }
 
     if (active) {
-        m_blinkState = false;
+        // Step shows one layer by hand; Blink shows them by itself.
+        if (m_actStepLayers && m_actStepLayers->isChecked())
+            m_actStepLayers->setChecked(false);
+        // The additive sum is drawn over the layers and would hide the blink.
+        if (m_blendAdditive)
+            setBlendAdditive(false);
+        // The ticked layers when there are two or more, else the visible ones
+        // (#577): fixed now, as the layers themselves, for the whole blink.
+        const QList<int> rows = visivo::layersel::blinkRows(this->layers->blendTicked(),
+                                                            this->layers->visibility());
+        m_blinkActors.clear();
+        for (int row : rows)
+            m_blinkActors.append(this->layers->getLayerActor(row));
+        rememberVisibility();
+        m_blinkShown = nullptr;
         m_blinkTimer.start(m_blinkIntervalMs);
+        statusBar()->showMessage(u"Blinking %1 layers."_s.arg(rows.size()), 3000);
+        blinkTick();
     } else {
+        // A refused Blink (fewer than two layers) unchecks its action too: it
+        // never drove anything, and the saved state may be another mode's.
+        const bool drove = m_blinkTimer.isActive();
         m_blinkTimer.stop();
-        for (int i = 0; i < this->layers->rowCount(); ++i) {
-            auto *actor = this->layers->getLayerActor(i);
-            if (actor) actor->SetVisibility(true);
-        }
-        vtkRender();
+        m_blinkActors.clear();
+        // What the user had on goes back, not "everything on".
+        if (drove)
+            restoreVisibility();
     }
 }
 
 void vtkWindowImage::blinkTick()
 {
-    if (!this->layers || this->layers->rowCount() < 2) {
+    if (!this->layers) {
         m_blinkTimer.stop();
         return;
     }
 
-    m_blinkState = !m_blinkState;
-    for (int i = 0; i < this->layers->rowCount(); ++i) {
-        auto *actor = this->layers->getLayerActor(i);
-        if (!actor) continue;
-        if (i == 0)
-            actor->SetVisibility(!m_blinkState);
-        else if (i == 1)
-            actor->SetVisibility(m_blinkState);
-        else
-            actor->SetVisibility(false);
+    // The layers of the cycle that are still there, in the list's order.
+    QList<int> rows;
+    for (const vtkImageSlice *actor : std::as_const(m_blinkActors)) {
+        const int row = layerRowOfActor(actor);
+        if (row >= 0)
+            rows.append(row);
     }
-    vtkRender();
+    std::sort(rows.begin(), rows.end());
+    if (rows.size() < 2) {
+        // Nothing left to alternate between: Blink ends and the layers return.
+        if (m_actBlink && m_actBlink->isChecked())
+            m_actBlink->setChecked(false);
+        else
+            m_blinkTimer.stop();
+        return;
+    }
+
+    // The next layer of the cycle after the one on screen (the first when that
+    // one is gone), found by the layer, not by a row that may have moved.
+    const int onScreen = rows.indexOf(layerRowOfActor(m_blinkShown));
+    const int shown = rows.at(visivo::layersel::steppedPosition(onScreen, +1, rows.size()));
+    m_blinkShown = this->layers->getLayerActor(shown);
+    driveVisibility(visivo::layersel::onlyShown(this->layers->rowCount(), shown));
 }

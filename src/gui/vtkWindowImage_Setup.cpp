@@ -1023,6 +1023,9 @@ void vtkWindowImage::styleLayerDock()
     ui->labelLayerListHdr->hide();   // the section's header says it
     page->removeItem(ui->hboxLayerListHdr);
     layers->contentLayout()->addLayout(ui->hboxLayerListHdr);
+    // Step through the layers one at a time (#577), under the list's header.
+    if (QWidget *stepRow = this->buildStepRow(layers))
+        layers->contentLayout()->addWidget(stepRow);
     page->removeWidget(ui->listLayer);
     ui->listLayer->setMinimumHeight(110);
     layers->contentLayout()->addWidget(ui->listLayer);
@@ -1479,6 +1482,7 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Polarisation"_s, self->m_actComputeFaradayRM);
     add(u"Polarisation"_s, self->m_actTogglePolVecs);
 
+    add(u"Layers"_s, self->m_actStepLayers);
     add(u"Layers"_s, self->m_actMakeRgb);
     add(u"Layers"_s, self->m_actSaveBlend);
 

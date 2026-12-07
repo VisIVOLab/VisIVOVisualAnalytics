@@ -71,3 +71,28 @@ void TestLayerCardGeometry::theStripSitsBelowTheCheckbox()
     QVERIFY(strip.top() > layerCheckboxRect(kRow).bottom());
     QVERIFY(strip.bottom() <= kRow.bottom());
 }
+
+void TestLayerCardGeometry::theBlendTickSitsLeftOfTheTagOnTheFirstRow()
+{
+    const QRect card = kRow.adjusted(4, 2, -4, -2);
+    const int tag = 30;
+    const QRect blend = visivo::layerBlendRect(card, tag, 28);
+    const QRect box = visivo::layerBlendBoxRect(blend);
+    QVERIFY(card.contains(blend));
+    QVERIFY(blend.contains(box));
+    QCOMPARE(box.width(), kMetrics.boxSide);
+    // Clear of the tag at the right and of the visibility box at the left.
+    QVERIFY(blend.right() < card.right() - kMetrics.paddingX - tag + 1);
+    QVERIFY(blend.left() > layerCheckboxRect(card).right());
+    // On the first row, level with the visibility box.
+    QCOMPARE(box.top(), layerCheckboxRect(card).top());
+}
+
+void TestLayerCardGeometry::theBlendTickMovesRightWhenThereIsNoTag()
+{
+    const QRect card = kRow.adjusted(4, 2, -4, -2);
+    const QRect withTag = visivo::layerBlendRect(card, 30, 28);
+    const QRect without = visivo::layerBlendRect(card, 0, 28);
+    QCOMPARE(without.left() - withTag.left(), 30);
+    QCOMPARE(without.width(), withTag.width());
+}

@@ -16,4 +16,6 @@ private slots:
     void theStripLeavesRoomForTheDetailText();
     void theStripNeverInvertsInANarrowDock();
     void theStripSitsBelowTheCheckbox();
+    void theBlendTickSitsLeftOfTheTagOnTheFirstRow();
+    void theBlendTickMovesRightWhenThereIsNoTag();
 };

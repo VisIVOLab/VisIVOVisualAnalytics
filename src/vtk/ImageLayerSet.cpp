@@ -254,6 +254,15 @@ bool ImageLayerSet::moveLayer(int sourceIndex, int destinationRow)
     this->layers.erase(this->layers.begin() + sourceIndex);
     this->layers.insert(this->layers.begin() + insertIndex, std::move(moved));
 
+    // The base follows its layer, as on removal: otherwise a card dragged above it
+    // takes the "base" tag, and the probe and statistics read the wrong image.
+    if (this->masterIdx == sourceIndex)
+        this->masterIdx = insertIndex;
+    else if (sourceIndex < insertIndex && this->masterIdx > sourceIndex && this->masterIdx <= insertIndex)
+        --this->masterIdx;
+    else if (sourceIndex > insertIndex && this->masterIdx >= insertIndex && this->masterIdx < sourceIndex)
+        ++this->masterIdx;
+
     this->refreshLayerNumbers();
     return true;
 }
@@ -304,10 +313,8 @@ void ImageLayerSet::registerLayerToMaster(ImageLayer &layer)
 
 void ImageLayerSet::refreshLayerNumbers()
 {
-    for (int i = 0; i < this->size(); ++i) {
+    // The base is kept by its index (moveLayer and removeLayer move it with its
+    // layer), not looked up by file: a second layer of the same file would take it.
+    for (int i = 0; i < this->size(); ++i)
         this->layers[i]->getActor()->GetProperty()->SetLayerNumber(i);
-        if (this->layers[i]->getFilepath() == this->masterFilepath) {
-            this->masterIdx = i;
-        }
-    }
 }

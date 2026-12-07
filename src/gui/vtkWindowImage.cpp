@@ -2213,6 +2213,17 @@ bool vtkWindowImage::eventFilter(QObject *watched, QEvent *event)
         && (event->type() == QEvent::Resize || event->type() == QEvent::FontChange)) {
         elideLayerSettingsHeader();
     }
+    // (#577) PgUp / PgDn step through the layers in Step mode, over the image
+    // and over the layer list (which would otherwise move its own selection).
+    if (ui && this->m_stepActive && event->type() == QEvent::KeyPress
+        && (watched == ui->vtk || watched == ui->listLayer)) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->modifiers() == Qt::NoModifier
+            && (key->key() == Qt::Key_PageUp || key->key() == Qt::Key_PageDown)) {
+            this->stepLayer(key->key() == Qt::Key_PageDown ? +1 : -1);
+            return true;
+        }
+    }
     // (#580) Delete / Backspace on the layer list removes the selected layer.
     // A click on a row takes the focus for the list itself: Delete then reaches
     // the list and not a region selected on the image (#577).
