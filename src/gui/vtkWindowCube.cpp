@@ -4753,6 +4753,7 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
     if (unitChanged)
         this->requestBrightnessOffers();
     this->refreshUnitAndBeamRows();
+    this->refreshProbeSpectrumUnit();
 }
 
 void vtkWindowCube::setIntensityUnitSource(const QString &source)
@@ -4760,6 +4761,27 @@ void vtkWindowCube::setIntensityUnitSource(const QString &source)
     // A field of a VBT file has no header to keep a unit for.
     m_intensityUnitSource = visivo::isFieldReference(this->filepath) ? QString() : source;
     this->refreshUnitAndBeamRows();
+    this->refreshProbeSpectrumUnit();
+}
+
+void vtkWindowCube::refreshProbeSpectrumUnit()
+{
+    // The last probed curve and the live spectrum carry the unit the cube had when
+    // they were read; a unit typed since must reach them too, or "Pin Spectrum"
+    // without probing again saves a curve under the old unit. Spectra already
+    // pinned are records and keep their label.
+    const QString label = this->intensityAxisLabel();
+    if (m_lastProbeYLabel.isEmpty() || m_lastProbeYLabel == label)
+        return;
+    m_lastProbeYLabel = label;
+    if (m_spectrumLiveId.isEmpty() || !m_products1d.contains(m_spectrumLiveId))
+        return;
+    Spectrum1D &s = m_products1d[m_spectrumLiveId];
+    s.yLabel = label;
+    for (int i = 0; i < 4; ++i)
+        if (m_slots[i].view.kind == ViewId::Product && m_slots[i].view.productId == m_spectrumLiveId
+            && m_paneSpectra[i])
+            m_paneSpectra[i]->setSpectrumAxisLabels(s.xLabel, s.yLabel);
 }
 
 void vtkWindowCube::setBeamSource(const QString &source)

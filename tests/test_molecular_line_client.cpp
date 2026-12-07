@@ -207,6 +207,12 @@ void TestMolecularLineClient::theInferredUnitIsPreferredAndSaidOnTheAxis()
              QStringLiteral("Intensity (Jy/beam)"));
     QCOMPARE(beam::intensityAxisLabel(QString(), QStringLiteral("unknown")),
              QStringLiteral("Intensity (unit unknown)"));
+    // Typing Jy/beam over an inferred K changes the label, which the cube window
+    // writes into the last probed curve (a spectrum pinned after it is not "K").
+    QVERIFY(beam::intensityAxisLabel(QStringLiteral("Jy/beam"), note, QStringLiteral("user"))
+            != beam::intensityAxisLabel(QStringLiteral("K"), note));
+    QCOMPARE(beam::intensityAxisLabel(QStringLiteral("Jy/beam"), note, QStringLiteral("user")),
+             QStringLiteral("Intensity (Jy/beam, typed)"));
     // A typed unit is not "no BUNIT": the note it carries does not change that.
     QCOMPARE(beam::intensityAxisLabel(QStringLiteral("K"), note, QStringLiteral("user")),
              QStringLiteral("Intensity (K, typed)"));

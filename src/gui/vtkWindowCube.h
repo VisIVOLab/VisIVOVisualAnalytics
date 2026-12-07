@@ -442,6 +442,7 @@ public:
     void setBeamSource(const QString &source);
     /// The y-axis title of this cube's spectra.
     QString intensityAxisLabel() const;
+    void refreshProbeSpectrumUnit();
 
     /// The cube's rest frequency in Hz (header RESTFRQ/RESTFREQ; 0 when absent),
     /// handed to every spectrum plot so a REST-frame line list can be placed on
