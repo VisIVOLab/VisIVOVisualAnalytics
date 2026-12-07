@@ -505,3 +505,24 @@ def test_a_missing_cdelt_is_one_arcsec_not_one_degree(tmp_path):
     g = ds.geometry_metadata()
     assert g["pixel_scale_arcsec"] == pytest.approx(1.0, rel=1e-9)
     assert g["cdelt"][:2] == pytest.approx([1.0 / 3600.0, 1.0 / 3600.0])
+
+
+@pytest.mark.parametrize("legacy", ["CD", "PC"])
+def test_the_legacy_matrix_spelling_is_scaled_like_the_modern_one(tmp_path, legacy):
+    """CD001001 (CD00i00j) is a CD matrix WCSLIB reads: it carries the scale and
+    is converted with the axis; the legacy PC00i00j next to a CDELT is a
+    rotation and stays."""
+    h = _sky_header("ARCSEC", 1.0)
+    del h["CDELT1"], h["CDELT2"]
+    h["CRVAL1"], h["CRVAL2"] = 540000.0, 7200.0
+    if legacy == "CD":
+        h["CD001001"], h["CD001002"], h["CD002001"], h["CD002002"] = -1.0, 0.0, 0.0, 1.0
+    else:
+        h["CDELT1"], h["CDELT2"] = -1.0, 1.0
+        h["PC001001"], h["PC001002"], h["PC002001"], h["PC002002"] = 1.0, 0.0, 0.0, 1.0
+    ds = _load(_write(tmp_path, h, shape=(30, 40)))
+    assert ds.geometry_metadata()["pixel_scale_arcsec"] == pytest.approx(1.0, rel=1e-9)
+    if legacy == "CD":
+        assert ds.sanitized_header["CD001001"] == pytest.approx(-1.0 / 3600.0)
+    else:
+        assert ds.sanitized_header["PC001001"] == 1.0

@@ -306,6 +306,17 @@ inline double degreesPerAngularUnit(const std::string &unit)
 /// CDELT and the CD row of that axis are multiplied by the unit's degrees and
 /// CUNIT is written 'deg'. PC is a rotation and stays. Returns true when a card
 /// changed.
+/// A CD element of world axis @p axis (1-9): CDi_j, or the CD00i00j of the
+/// 1990s drafts that libwcs and WCSLIB read as well.
+inline bool isCdRowOfAxis(const std::string &key, int axis)
+{
+    const char digit = static_cast<char>('0' + axis);
+    if (key.size() == 5 && key.compare(0, 2, "CD") == 0 && key[2] == digit && key[3] == '_')
+        return key[4] >= '1' && key[4] <= '9';
+    return key.size() == 8 && key.compare(0, 2, "CD") == 0 && detail::allDigits(key, 2)
+            && key.compare(2, 3, std::string("00") + digit) == 0;
+}
+
 inline bool celestialAxesToDegrees(std::vector<std::string> &cards)
 {
     bool changed = false;
@@ -319,8 +330,7 @@ inline bool celestialAxesToDegrees(std::vector<std::string> &cards)
             if (!detail::cardKeyValue(cards[i], key, value))
                 continue;
             hasCdelt = hasCdelt || key == "CDELT" + axisText;
-            hasCd = hasCd || (key.size() == 5 && key.compare(0, 2, "CD") == 0
-                              && key[2] == axisText[0] && key[3] == '_');
+            hasCd = hasCd || isCdRowOfAxis(key, axis);
             if (key == "CTYPE" + axisText)
                 ctype = value;
             else if (key == "CUNIT" + axisText) {
@@ -338,8 +348,7 @@ inline bool celestialAxesToDegrees(std::vector<std::string> &cards)
             if (!detail::cardKeyValue(card, key, value))
                 continue;
             // The world axis is the first index of a CD element: CDi_j.
-            const bool cd = key.size() == 5 && key.compare(0, 2, "CD") == 0 && key[2] == axisText[0]
-                    && key[3] == '_' && key[4] >= '1' && key[4] <= '9';
+            const bool cd = isCdRowOfAxis(key, axis);
             double number = 0.0;
             if ((key == "CRVAL" + axisText || key == "CDELT" + axisText || cd)
                 && detail::fitsReal(value, number))

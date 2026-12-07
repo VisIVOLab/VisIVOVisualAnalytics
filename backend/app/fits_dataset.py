@@ -673,7 +673,9 @@ class ScientificFitsDataset:
         the first CD index) and the CRDER/CSYER errors. PC is a pure rotation
         and stays."""
         keys = [f"CRVAL{axis}", f"CDELT{axis}", f"CRDER{axis}", f"CSYER{axis}"]
+        # CDi_j and the CD00i00j of the 1990s drafts, which WCSLIB reads too.
         cd_keys = [f"CD{axis}_{j}" for j in range(1, self.naxis + 1)]
+        cd_keys += [f"CD{axis:03d}{j:03d}" for j in range(1, self.naxis + 1)]
         keys += cd_keys
         # A missing CDELT is 1 of the axis' unit (WCSLIB): 1 arcsec, not 1 deg.
         if f"CDELT{axis}" not in header and not any(key in header for key in cd_keys):

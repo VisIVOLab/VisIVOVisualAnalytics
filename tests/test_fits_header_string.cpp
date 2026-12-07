@@ -309,3 +309,18 @@ void TestFitsHeaderString::aMissingCdeltIsOneOfTheUnitNotOneDegree()
     QVERIFY(visivo::celestialAxesToDegrees(cd));
     QCOMPARE(valueOf(cd, "CDELT1"), -999.0);
 }
+
+void TestFitsHeaderString::theLegacyCdSpellingIsScaledLikeTheModernOne()
+{
+    // CD001001 is a CD matrix libwcs reads: it carries the scale, so it is
+    // converted with its axis, and no CDELT is invented next to it.
+    std::vector<std::string> cards = { numCard("CTYPE1", "'RA---TAN'"), numCard("CTYPE2", "'DEC--TAN'"),
+                                       numCard("CUNIT1", "'ARCSEC'"),   numCard("CUNIT2", "'ARCSEC'"),
+                                       numCard("CD001001", "-1.0"),     numCard("CD002002", "1.0"),
+                                       numCard("PC001001", "0.8") };
+    QVERIFY(visivo::celestialAxesToDegrees(cards));
+    QVERIFY(std::abs(valueOf(cards, "CD001001") + 1.0 / 3600.0) < 1e-15);
+    QVERIFY(std::abs(valueOf(cards, "CD002002") - 1.0 / 3600.0) < 1e-15);
+    QCOMPARE(valueOf(cards, "PC001001"), 0.8);
+    QCOMPARE(valueOf(cards, "CDELT1"), -999.0);
+}

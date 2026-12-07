@@ -421,3 +421,30 @@ void TestAstroMatch::aLocalFileInArcsecondsGivesTheSameSkyAsDegrees()
     reference.xy2sky(pix, refPos, kJ2000);
     QVERIFY(std::abs(pos[0] - refPos[0]) < 1e-9 && std::abs(pos[1] - refPos[1]) < 1e-9);
 }
+
+void TestAstroMatch::aLegacyCdMatrixInArcsecondsGivesTheSameSkyAsDegrees()
+{
+    // The CD00i00j spelling carries the scale too (issue #710): the arcsecond header
+    // reads as the degree one, whatever libwcs makes of that spelling.
+    const auto legacy = [](std::vector<std::string> cards) {
+        for (std::string &c : cards) {
+            const std::string key = c.substr(0, 8);
+            for (const auto &[from, to] : { std::pair<const char *, const char *>{ "CD1_1   ", "CD001001" },
+                                            { "CD1_2   ", "CD001002" }, { "CD2_1   ", "CD002001" },
+                                            { "CD2_2   ", "CD002002" } })
+                if (key == from)
+                    c.replace(0, 8, to);
+        }
+        return cards;
+    };
+    AstroUtils reference(legacy(inUnit("deg", 1.0, true)));
+    AstroUtils other(legacy(inUnit("ARCSEC", 3600.0, true)));
+    QVERIFY(other.hasSky());
+    QVERIFY(std::abs(other.getSecPix() / reference.getSecPix() - 1.0) < 1e-9);
+    // (libwcs itself does not read CD00i00j, so both are as it reads the degree header.)
+    const double pix[2] = { 30.0, 40.0 };
+    double pos[2] = { 0, 0 }, refPos[2] = { 0, 0 };
+    other.xy2sky(pix, pos, kJ2000);
+    reference.xy2sky(pix, refPos, kJ2000);
+    QVERIFY(std::abs(pos[0] - refPos[0]) < 1e-9 && std::abs(pos[1] - refPos[1]) < 1e-9);
+}

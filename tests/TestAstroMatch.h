@@ -28,4 +28,5 @@ private slots:
     void anAngularUnitOtherThanDegreesGivesTheSameSkyAsDegrees_data();
     void anAngularUnitOtherThanDegreesGivesTheSameSkyAsDegrees();
     void aLocalFileInArcsecondsGivesTheSameSkyAsDegrees();
+    void aLegacyCdMatrixInArcsecondsGivesTheSameSkyAsDegrees();
 };

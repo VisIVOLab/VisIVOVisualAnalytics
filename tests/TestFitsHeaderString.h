@@ -24,4 +24,5 @@ private slots:
     void degreesAndOtherAxesAreLeftAlone();
     void aSplitHeaderEndsAtEnd();
     void aMissingCdeltIsOneOfTheUnitNotOneDegree();
+    void theLegacyCdSpellingIsScaledLikeTheModernOne();
 };
