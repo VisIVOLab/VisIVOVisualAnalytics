@@ -27,7 +27,9 @@
 #include <QSignalBlocker>
 
 #include <vtkGPUVolumeRayCastMapper.h>
+#include <vtkDataArray.h>
 #include <vtkImageData.h>
+#include <vtkPointData.h>
 #include <vtkRenderWindow.h>
 #include <vtkTrivialProducer.h>
 #include <vtkVolumeProperty.h>
@@ -191,6 +193,14 @@ void vtkWindowCube::refreshMaskedVolume()
             static_cast<float *>(copy->GetScalarPointer()), dims,
             reinterpret_cast<const std::uint8_t *>(this->m_defaultMaskData.constData()), maskDims, xs, ys,
             zs, excluded.value);
+    // The array itself, not only the image: VTK keeps the array's min/max until
+    // the array is marked modified, and the GPU mapper builds its opacity and
+    // colour tables over that range. The copy is rewritten in place (a blend
+    // switch moves the excluded value above the data), so a stale range ends
+    // below it and the excluded voxels read the opacity of the data's top, drawn
+    // opaque in the top colour instead of closed (MinIP, #755).
+    if (vtkDataArray *scalars = copy->GetPointData()->GetScalars())
+        scalars->Modified();
     copy->Modified();
     this->m_maskedVolumeSource->SetOutput(copy);
     this->m_maskedVolumeSource->Modified();
