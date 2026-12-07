@@ -605,12 +605,15 @@ what is displayed; the file on disk is never changed. The colour bar, the
 cursor readout, the region statistics, sums and fluxes, the line profile, the
 noise estimate and the contour levels are in the unit shown. A colour range or
 contour levels you typed keep their physical value when you switch, and the
-image is read again in the new unit, where you were looking. *Export to
+image is read again in the new unit, where you were looking; a region
+measurement still running is dropped (measure again), and an open profile is
+labelled and plotted in the new unit. *Export to
 Workspace as FITS…* writes the copy in the unit shown, with the matching `BUNIT`
 (`uJy/beam` for µJy) and a `HISTORY` line saying the values were multiplied.
 
 The unit applies to the base image; another layer keeps its own file's unit. The
-choice is remembered for the file, so the next window on it opens in the unit you
+choice is remembered for the file on its backend (the same path on another
+machine is another file), so the next window on it opens in the unit you
 last chose; a unit typed for the file afterwards (*Set unit…*) ends it. The
 section is absent when the unit is unknown: the backend decides what a unit
 can be shown in, and a unit it cannot read is offered no conversion. The

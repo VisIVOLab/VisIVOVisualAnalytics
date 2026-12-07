@@ -62,7 +62,8 @@ void BrightnessUnitControl::setDataset(const QString &backendUrl, const QString 
     m_token = token;
     m_session = sessionId;
     m_datasetId = datasetId;
-    m_memoryKey = memoryKey;
+    m_memoryKey = units::brightnessPrefs::fileId(backendUrl,
+                                                 BackendClient::isLocalBackendUrl(backendUrl), memoryKey);
 }
 
 QString BrightnessUnitControl::fitsUnit() const

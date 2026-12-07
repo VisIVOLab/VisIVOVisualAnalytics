@@ -14,6 +14,7 @@
 #include <QCryptographicHash>
 #include <QSettings>
 #include <QString>
+#include <QUrl>
 
 namespace visivo::units::brightnessPrefs {
 
@@ -23,7 +24,21 @@ struct Remembered
     QString unit;       ///< the unit shown, as the backend offered it
 };
 
-/// The settings key of a file: the hash of its path, so no path is written out
+/// What identifies a file for the choice: its path on the backend that serves it. The same
+/// path on another machine is another file, so the backend is part of it: this computer's
+/// own backend is "local" (its port changes with every run), a remote one is its host.
+/// Empty when there is no path to remember.
+inline QString fileId(const QString &backendUrl, bool backendIsLocal, const QString &datasetPath)
+{
+    if (datasetPath.isEmpty())
+        return QString();
+    const QString where = backendIsLocal
+            ? QStringLiteral("local")
+            : QUrl(backendUrl).host().toLower();
+    return where + QLatin1Char('|') + datasetPath;
+}
+
+/// The settings key of a file (see fileId): the hash of its id, so no path is written out
 /// and any characters are safe.
 inline QString key(const QString &datasetPath)
 {

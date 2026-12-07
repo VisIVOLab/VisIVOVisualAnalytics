@@ -2736,6 +2736,8 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     }
     if (this->probeValid) {
         this->refreshProbeOverlay();
+        // The profile reads the new pixels (a unit switch reloads them), not the old ones.
+        this->updateProbeProfile();
     }
     this->m_loadingActor->VisibilityOff();
 

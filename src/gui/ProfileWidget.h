@@ -54,6 +54,8 @@ public:
     void setUsageMode(UsageMode mode, const QString &windowTitle = QString());
     void setupImagePlots();
     void setupImagePlots(const QString &xLabel, const QString &yLabel);
+    /// The label of the value axis of both image profiles (the unit shown changed).
+    void setValueAxisLabel(const QString &label);
     void setupSpectrumPlot();
     void setupSpectrumPlot(const QString &xLabel, const QString &yLabel);
     void updateSpectrumPlot(const QVector<double> &key, const QVector<double> &values,

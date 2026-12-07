@@ -14,6 +14,7 @@
 #include "ContourSettingsPanel.h"
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
+#include "ProfileWidget.h"
 #include "app/BackendClient.h"
 #include "ui_vtkWindowImage.h"
 
@@ -79,6 +80,9 @@ void vtkWindowImage::refreshShownUnit()
 {
     if (this->colourBar)
         this->colourBar->setTitle(this->shownBunit());
+    // An open profile is plotted in the unit shown: its value axis says so.
+    if (this->profileWidget && !this->shownBunit().isEmpty())
+        this->profileWidget->setValueAxisLabel(this->shownBunit());
     this->refreshUnitAndBeamRows();
 }
 
@@ -124,6 +128,14 @@ void vtkWindowImage::reloadBaseImage()
     this->remoteFullImageWatcher.setFuture(QFuture<ImageLayerLoadResult>());
     this->transitioningToFull = false;
     this->suspendLutEditorUpdates = false;
+    // A region measurement on its way asked the source and the background one after the
+    // other, each in the unit in force when it was asked: after a switch they could differ
+    // and the flux would subtract mixed units. Its reply is dropped (the user measures again).
+    ++this->m_regionDialogGeneration;
+    if (this->m_regionStatsPending) {
+        this->m_regionStatsPending = false;
+        this->updateRegionReadout();
+    }
     // The view stays where it is: only the values change. Before the first image was
     // drawn there is no view to keep, and the camera is set for the one that arrives.
     m_reloadKeepsView = this->displayStateInitialized;

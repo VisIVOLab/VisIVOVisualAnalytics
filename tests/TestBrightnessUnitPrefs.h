@@ -12,6 +12,7 @@ class TestBrightnessUnitPrefs : public QObject
 private slots:
     void theKeyIsStableAndHoldsNoPath();
     void aChoiceIsRememberedPerFile();
+    void theSamePathOnAnotherBackendIsAnotherFile();
     void theFilesOwnUnitForgetsTheChoice();
     void aChoiceIsRestoredOnlyForTheUnitItWasMadeFor();
     void aChoiceIsRestoredOnlyWhenTheBackendStillOffersIt();

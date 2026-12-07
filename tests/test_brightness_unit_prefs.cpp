@@ -56,6 +56,27 @@ void TestBrightnessUnitPrefs::theKeyIsStableAndHoldsNoPath()
     QVERIFY(!k.contains(u"NGC"_s) && !k.contains(u"private"_s));
 }
 
+void TestBrightnessUnitPrefs::theSamePathOnAnotherBackendIsAnotherFile()
+{
+    const QString path = u"/data/maps/field.fits"_s;
+    const QString local = bp::fileId(u"http://127.0.0.1:41233"_s, true, path);
+    const QString localNextRun = bp::fileId(u"http://127.0.0.1:50871"_s, true, path);
+    const QString siteA = bp::fileId(u"https://node-a.example.org:8443"_s, false, path);
+    const QString siteB = bp::fileId(u"https://node-b.example.org:8443"_s, false, path);
+    QCOMPARE(local, localNextRun);   // this machine's port changes with every run
+    QVERIFY(local != siteA);
+    QVERIFY(siteA != siteB);
+    QVERIFY(bp::key(local) != bp::key(siteA));
+    QVERIFY(bp::fileId(u"http://127.0.0.1:1"_s, true, QString()).isEmpty());
+
+    QTemporaryDir dir;
+    QSettings settings(dir.filePath(u"s.ini"_s), QSettings::IniFormat);
+    bp::save(settings, siteA, u"Jy/beam"_s, u"mJy/beam"_s);
+    QCOMPARE(bp::load(settings, siteA).unit, u"mJy/beam"_s);
+    QVERIFY(bp::load(settings, siteB).unit.isEmpty());
+    QVERIFY(bp::load(settings, local).unit.isEmpty());
+}
+
 void TestBrightnessUnitPrefs::aChoiceIsRememberedPerFile()
 {
     QTemporaryDir dir;

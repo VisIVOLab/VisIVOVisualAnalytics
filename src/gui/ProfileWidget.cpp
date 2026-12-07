@@ -232,6 +232,14 @@ void ProfileWidget::setupImagePlots()
     ui->plot2->yAxis->setLabel(yLabel);
 }
 
+void ProfileWidget::setValueAxisLabel(const QString &label)
+{
+    ui->plot1->yAxis->setLabel(label);
+    ui->plot2->yAxis->setLabel(label);
+    ui->plot1->replot();
+    ui->plot2->replot();
+}
+
 void ProfileWidget::setupImagePlots(const QString &xLabel, const QString &yLabel)
 {
     this->applyUsageModeUi();
