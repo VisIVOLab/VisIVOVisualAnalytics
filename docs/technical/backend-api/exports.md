@@ -30,7 +30,10 @@ numeric suffix. Response: `{valid, error, workspace_filename, output_path}`.
 An unknown dataset or a missing source file is `valid: false`. The file copied
 is the one the dataset is read from: for a compressed FITS (`.fits.gz`, `.fz`)
 that is its decompressed copy from the workspace cache (see
-[Datasets](datasets.md)), so the export is an uncompressed `.fits`.
+[Datasets](datasets.md)), so the export is an uncompressed `.fits`. When an intensity unit was typed for
+the file (see [`/v1/datasets/intensity_unit`](datasets.md)) and the header has no
+`BUNIT`, the copy gets it as `BUNIT` with a `COMMENT` saying it was typed: the
+override is keyed to the original path and would not follow the copy.
 
 ## `DELETE /v1/exports/{filename}`
 Remove one Workspace file. Response: `{valid, error, deleted_filename}`.

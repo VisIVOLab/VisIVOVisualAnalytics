@@ -598,7 +598,10 @@ only scale what is displayed; the file on disk is never changed.
   FITS carry it as `BUNIT` with a `COMMENT` saying it was typed; *Edit…* and
   *Clear* change and forget it. The same control sits in the image window.
   Spectral-axis units are spelled the same way on every route (`m/s`, `km/s`,
-  `Hz`, `GHz`).
+  `Hz`, `GHz`). A velocity axis written in m/s opens in km/s (readout, spectrum,
+  PV axis, moments 1 and 2); *WCS ▸ Spectral Axis ▸ Unit* switches it back to m/s.
+  Spectra already plotted keep the label they were drawn with until they are
+  drawn again.
 - *Show as* in the left dock's UNITS section (also *View ▸ Units*): for a Jy-family `BUNIT`
   (`Jy/beam`, `mJy/beam`, `Jy/pixel`) Jy, mJy or µJy with what stands next to
   the Jy kept, so `Jy/beam` is shown as `mJy/beam`; for kelvin, K or mK. The

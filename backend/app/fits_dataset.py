@@ -251,6 +251,24 @@ def apply_typed_intensity_unit(header, path) -> bool:
     return True
 
 
+def write_typed_intensity_unit(dest_path, src_path) -> bool:
+    """Write the unit the user typed for ``src_path`` into the FITS file
+    ``dest_path`` (a copy of it) as BUNIT with the note saying it was typed,
+    so the copy carries what the override, keyed to the original path, would
+    otherwise keep. True when written; False when nothing is typed, the copy
+    has a BUNIT already or is compressed (astropy cannot update those)."""
+    if str(dest_path).lower().endswith((".gz", ".fz", ".bz2")):
+        return False
+    from . import beam_override_store  # noqa: PLC0415
+    if not beam_override_store.get_intensity_unit(src_path):
+        return False
+    with fits.open(str(dest_path), mode="update", memmap=False) as hdul:
+        written = apply_typed_intensity_unit(hdul[image_hdu_index(hdul)].header, src_path)
+        if written:
+            hdul.flush()
+    return written
+
+
 def copy_intensity_provenance(src_header, out_header, skip_note: bool = False) -> None:
     """Carry onto a derived product the cards that say what its intensities
     are when the source has no BUNIT: TEMPSCAL (and ETAL) as machine-readable

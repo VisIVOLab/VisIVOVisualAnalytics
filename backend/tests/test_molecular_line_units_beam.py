@@ -356,3 +356,29 @@ def test_a_typed_unit_or_beam_is_another_version_of_the_file_for_the_caches(tmp_
     assert file_identity(path) == plain
     beam_override_store.set_beam(path, (0.004, 0.004, 0.0))
     assert file_identity(path) != plain
+
+
+@pytest.mark.asyncio
+async def test_a_fits_export_copy_carries_the_typed_unit(client, auth_headers, tmp_path, _isolated_exports):
+    """The override is keyed to the original path: the Workspace copy has to
+    carry the unit in the file, or reopening it loses it (issue #742)."""
+    path = _cube(tmp_path / "bare.fits")
+    opened = await _open(client, auth_headers, path)
+    headers = {**auth_headers, "X-Visivo-Session": opened["session_id"]}
+
+    async def copy(name):
+        resp = await client.post("/v1/exports/copy_dataset", headers=headers, json={
+            "dataset_id": opened["dataset_id"], "output_basename": name})
+        assert resp.json()["valid"], resp.text
+
+    await copy("plain.fits")
+    assert "BUNIT" not in fits.getheader(_isolated_exports / "plain.fits")     # nothing typed: plain copy
+    await client.post("/v1/datasets/intensity_unit", headers=headers, json={
+        "dataset_id": opened["dataset_id"], "unit": "Jy/beam"})
+    await copy("typed.fits")
+    header = fits.getheader(_isolated_exports / "typed.fits")
+    assert header["BUNIT"] == "Jy/beam"
+    assert "typed by the user" in " ".join(str(c) for c in header["COMMENT"])
+    assert "BUNIT" not in fits.getheader(path)                                  # the original is untouched
+    reopened = await _open(client, headers, _isolated_exports / "typed.fits")
+    assert reopened["intensity_unit_source"] == "header" and reopened["bunit"] == "Jy/beam"

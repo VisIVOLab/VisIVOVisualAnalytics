@@ -4748,6 +4748,8 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
     m_intensityUnitNote = note;
     if (this->m_sliceBar)
         this->m_sliceBar->setTitle(this->volumeBarTitle());   // the bar's title carries the unit
+    if (this->m_volumeColorbar)
+        this->m_volumeColorbar->setTitle(this->volumeBarTitle());
     if (unitChanged)
         this->requestBrightnessOffers();
     this->refreshUnitAndBeamRows();

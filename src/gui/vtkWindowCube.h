@@ -3383,7 +3383,7 @@ protected:
     QPointer<QMenu> m_menuSpectralAxis;
     void setupSpectralAxisMenu();
     void requestSpectralAxis(const QString &quantity, const QString &frame, double restFreqHz,
-                             const QString &unit, bool quiet = false);
+                             const QString &unit, bool quiet = false, bool failQuietly = false);
     /// The Unit submenu of Spectral Axis: what the axis answered it can be shown in.
     QPointer<QMenu> m_menuSpectralUnit;
     void rebuildSpectralUnitMenu();

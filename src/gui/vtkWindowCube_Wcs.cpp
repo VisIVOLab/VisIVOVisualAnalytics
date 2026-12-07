@@ -1378,7 +1378,8 @@ void vtkWindowCube::rebuildSpectralUnitMenu()
 }
 
 void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &frame,
-                                        double restFreqHz, const QString &unit, bool quiet)
+                                        double restFreqHz, const QString &unit, bool quiet,
+                                        bool failQuietly)
 {
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
@@ -1392,7 +1393,7 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
     }
     auto *watcher = new QFutureWatcher<BackendSpectralAxisResult>(this);
     QObject::connect(watcher, &QFutureWatcherBase::finished, this,
-                     [this, watcher, quantity, frame, restFreqHz, unit, quiet, seq]() {
+                     [this, watcher, quantity, frame, restFreqHz, unit, quiet, failQuietly, seq]() {
         watcher->deleteLater();
         // A later pick is on its way: this answer is not the one wanted.
         if (!quiet && seq != this->m_spectralAxis.requestSeq)
@@ -1412,7 +1413,7 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
                     check(a->menu(), this->m_spectralAxis.frame);
         };
         if (!r.valid || r.values.size() != this->remoteDatasetDepth) {
-            if (!quiet) {
+            if (!quiet && !failQuietly) {
                 const QString why = r.valid ? u"%1 values for %2 channels"_s
                                                       .arg(r.values.size())
                                                       .arg(this->remoteDatasetDepth)
@@ -1436,6 +1437,13 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
                 this->m_spectralAxis.unitOptions = r.unitOptions;
                 this->m_spectralAxis.shownUnit = r.unit;
                 this->rebuildSpectralUnitMenu();
+                // A velocity axis written in m/s opens in km/s (issue #742): the
+                // readout, the spectrum, the PV axis and moments 1 and 2 then say
+                // 100.1 km/s, not 100103.0 m s-1. The Unit menu still switches it,
+                // and so does "As in the File"'s m/s.
+                if (r.unit == u"m/s"_s && r.unitOptions.contains(u"km/s"_s))
+                    this->requestSpectralAxis(u"native"_s, u"native"_s, 0.0, u"km/s"_s,
+                                              /*quiet=*/false, /*failQuietly=*/true);
             }
             this->refreshSpectralAxisUi();   // the frame in the labels
             return;
