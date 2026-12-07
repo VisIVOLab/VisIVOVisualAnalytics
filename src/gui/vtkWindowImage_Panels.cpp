@@ -314,6 +314,9 @@ void vtkWindowImage::setPanelLayout(Layout layout)
             this->m_panelLayoutBox->setCurrentIndex(at);
     }
     this->applyPanels();
+    // The list keeps showing the layers the user has on, not the ones the panels hide.
+    if (starting)
+        this->showUserVisibility(true);
     this->statusBar()->showMessage(
             u"Panels: one camera for all, so a pan or a zoom in any panel moves them together."_s,
             5000);
@@ -321,6 +324,7 @@ void vtkWindowImage::setPanelLayout(Layout layout)
 
 void vtkWindowImage::releasePanels()
 {
+    const bool wasActive = this->panelsActive();
     auto *win = ui->vtk ? ui->vtk->renderWindow() : nullptr;
     auto *first = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
     if (first) {
@@ -352,6 +356,8 @@ void vtkWindowImage::releasePanels()
     this->stack->VisibilityOn();
     this->updatePanelBars();
     this->restoreVisibility();
+    if (wasActive)
+        this->showUserVisibility(false);
     this->updatePanelsRow();
     this->requestWcsOverlayRender();
     this->statusBar()->showMessage(u"Panels off: the layers you had on are back."_s, 4000);
