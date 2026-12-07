@@ -41,9 +41,8 @@ Until then the desktop's own starting value is not sent to the backend.
 
 The default 3-D view of a cube with a declared spectral axis
 (`declares_spectral_axis`) is drawn through a mask, not a cut (issue #755).
-Measured on two Galactic CO cubes (about 40 M voxels), the default cut of the
-two sections below sat at about 7σ and the line emission was entirely under
-it; a lower cut shows a fog (at 3σ about 0.1 % of the noise voxels pass), so no
+On faint line cubes the default cut of the two sections below can sit at about
+7σ with the line emission entirely under it; a lower cut shows a fog (at 3σ about 0.1 % of the noise voxels pass), so no
 single threshold on the raw cube can serve. What tells a line from noise is
 what SoFiA uses, and `app/line_mask.py` does the same on the array the view is
 built from (the preview, the render session's cube):
@@ -51,8 +50,7 @@ built from (the preview, the render session's cube):
 0. **Scale**: each pixel's spectrum is centred and divided by its own median and
    1.4826 x MAD (`pixel_noise`, from about 48 channels spread over the spectrum,
    the σ map averaged over 3 x 3 pixels; skipped under 24 channels). Without it
-   the stripes of raised noise along a map's edge, which are real in the CO
-   cubes, light up whole columns of any global cut. It is the role of SoFiA's
+   the stripes of raised noise along a map's edge, which real maps have, light up whole columns of any global cut. It is the role of SoFiA's
    noise scaling.
 1. **Clip** at ±3.5σ, so an isolated spike weighs no more than a faint line voxel
    and cannot pass once it is averaged with its neighbours.
@@ -77,11 +75,9 @@ spikes of 5 to 60σ is the whole mask and no spike is in it; Gaussian and
 heavy-tailed (Student t, 3 degrees) noise give none; a compact source of 200σ
 is kept; for a 9σ line the mask holds 97 % or more of what the plain threshold
 shows and more voxels; a stripe of 4x noise stays dark.
-Measured on the two CO cubes and on an HI cube of 77 M voxels: the mask
-reduces to the line emission (the stripes that fill a plain threshold's view
-are absent), it holds 98 % of the voxels the plain threshold keeps on the HI
-cube, and it costs 0.35 to 0.75 s on 40 to 77 M voxels in one thread (the
-preview's read and compression cost several seconds).
+On real cubes of 40 to 77 M voxels it costs 0.35 to 0.75 s in one thread (the
+preview's read and compression cost several seconds); the stripes of raised
+noise at a map's edge that fill a plain threshold's view are absent from it.
 
 Limits: smoothing three channels and three pixels dilutes lines narrower than
 that, and a source one voxel wide (a bright unresolved point in one channel) is
