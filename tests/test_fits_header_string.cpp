@@ -324,3 +324,19 @@ void TestFitsHeaderString::theLegacyCdSpellingIsScaledLikeTheModernOne()
     QCOMPARE(valueOf(cards, "PC001001"), 0.8);
     QCOMPARE(valueOf(cards, "CDELT1"), -999.0);
 }
+
+void TestFitsHeaderString::aLegacyCdIsRenamedToTheSpellingLibwcsReads()
+{
+    std::vector<std::string> cards = { numCard("CD001001", "-1.0"), numCard("CD001002", "0.5"),
+                                       numCard("CD002002", "1.0"),  numCard("CD2_1", "9.0"),
+                                       numCard("CD002001", "7.0") };
+    QVERIFY(visivo::renameLegacyCd(cards));
+    QCOMPARE(valueOf(cards, "CD1_1"), -1.0);
+    QCOMPARE(valueOf(cards, "CD1_2"), 0.5);
+    QCOMPARE(valueOf(cards, "CD2_2"), 1.0);
+    // The modern card that was there is not overwritten; the legacy one stays.
+    QCOMPARE(valueOf(cards, "CD2_1"), 9.0);
+    QCOMPARE(valueOf(cards, "CD002001"), 7.0);
+    std::vector<std::string> plain = { numCard("CD1_1", "1.0"), numCard("PC001001", "1.0") };
+    QVERIFY(!visivo::renameLegacyCd(plain));
+}

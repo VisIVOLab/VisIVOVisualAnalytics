@@ -367,4 +367,30 @@ inline bool celestialAxesToDegrees(std::vector<std::string> &cards)
     return changed;
 }
 
+/// Rename the legacy CD00i00j cards of the 1990s drafts to CDi_j (issue #710).
+/// WCSLIB reads both spellings; libwcs reads only the modern one and took a
+/// legacy-CD header for a 1 degree pixel. A card is not renamed when the
+/// modern one is there already. Returns true when a card changed.
+inline bool renameLegacyCd(std::vector<std::string> &cards)
+{
+    bool changed = false;
+    for (std::string &card : cards) {
+        std::string key, value;
+        if (!detail::cardKeyValue(card, key, value) || key.size() != 8
+            || key.compare(0, 2, "CD") != 0 || !detail::allDigits(key, 2)
+            || key.compare(2, 2, "00") != 0 || key.compare(5, 2, "00") != 0
+            || key[4] == '0' || key[7] == '0')
+            continue;
+        const std::string modern = std::string("CD") + key[4] + '_' + key[7];
+        bool present = false;
+        for (const std::string &other : cards)
+            present = present || other.compare(0, 8, modern + std::string(8 - modern.size(), ' ')) == 0;
+        if (present)
+            continue;
+        card.replace(0, 8, modern + std::string(8 - modern.size(), ' '));
+        changed = true;
+    }
+    return changed;
+}
+
 }   // namespace visivo

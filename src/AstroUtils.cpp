@@ -79,7 +79,9 @@ AstroUtils::AstroUtils(const std::string &filepath)
     if (header) {
         std::vector<std::string> cards = visivo::splitFitsHeaderString(
                 std::string(header, strnlen(header, static_cast<std::size_t>(lhead))));
-        if (visivo::celestialAxesToDegrees(cards))
+        const bool converted = visivo::celestialAxesToDegrees(cards);
+        const bool renamed = visivo::renameLegacyCd(cards);
+        if (converted || renamed)
             degrees = visivo::buildFitsHeaderString(cards);
     }
     if (!degrees.empty()) {
@@ -127,6 +129,7 @@ AstroUtils::AstroUtils(const std::vector<std::string> &headerCards)
     // backend does for the geometry it serves (issue #710).
     std::vector<std::string> degreeCards = headerCards;
     visivo::celestialAxesToDegrees(degreeCards);
+    visivo::renameLegacyCd(degreeCards);   // libwcs reads CDi_j only
     std::string header = visivo::buildFitsHeaderString(degreeCards);
     // The WCS from an AIPS GLS read as wcslib (the backend) reads it; the
     // keywords below are the file's own.

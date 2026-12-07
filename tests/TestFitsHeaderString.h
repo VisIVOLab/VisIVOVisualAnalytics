@@ -25,4 +25,5 @@ private slots:
     void aSplitHeaderEndsAtEnd();
     void aMissingCdeltIsOneOfTheUnitNotOneDegree();
     void theLegacyCdSpellingIsScaledLikeTheModernOne();
+    void aLegacyCdIsRenamedToTheSpellingLibwcsReads();
 };

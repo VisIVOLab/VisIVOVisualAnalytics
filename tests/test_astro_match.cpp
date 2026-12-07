@@ -425,7 +425,7 @@ void TestAstroMatch::aLocalFileInArcsecondsGivesTheSameSkyAsDegrees()
 void TestAstroMatch::aLegacyCdMatrixInArcsecondsGivesTheSameSkyAsDegrees()
 {
     // The CD00i00j spelling carries the scale too (issue #710): the arcsecond header
-    // reads as the degree one, whatever libwcs makes of that spelling.
+    // gives the sky and the pixel scale of the degree CDi_j one.
     const auto legacy = [](std::vector<std::string> cards) {
         for (std::string &c : cards) {
             const std::string key = c.substr(0, 8);
@@ -437,11 +437,13 @@ void TestAstroMatch::aLegacyCdMatrixInArcsecondsGivesTheSameSkyAsDegrees()
         }
         return cards;
     };
-    AstroUtils reference(legacy(inUnit("deg", 1.0, true)));
+    // The reference is the degree header with the modern CDi_j: libwcs reads only
+    // those, so the legacy spelling is renamed after the unit is converted.
+    AstroUtils reference(inUnit("deg", 1.0, true));
     AstroUtils other(legacy(inUnit("ARCSEC", 3600.0, true)));
     QVERIFY(other.hasSky());
     QVERIFY(std::abs(other.getSecPix() / reference.getSecPix() - 1.0) < 1e-9);
-    // (libwcs itself does not read CD00i00j, so both are as it reads the degree header.)
+    QVERIFY(std::abs(other.getSecPix() - 1.8) < 0.1);   // the real scale, not a 1 degree pixel
     const double pix[2] = { 30.0, 40.0 };
     double pos[2] = { 0, 0 }, refPos[2] = { 0, 0 };
     other.xy2sky(pix, pos, kJ2000);
