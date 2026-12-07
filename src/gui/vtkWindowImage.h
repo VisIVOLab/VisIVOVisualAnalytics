@@ -4,6 +4,7 @@
 #include "CatalogueOverlayUtils.h"
 #include "ContourLayer.h"
 #include "ContourSets.h"
+#include "CubeViewportGeometry.h"   // ImageGutter
 #include "ImageLayerLoadTask.h"
 #include "LayerBlend.h"       // Affine2D
 #include "ImagePanels.h"
@@ -781,6 +782,10 @@ private:
     /// Width of the left gutter the y labels and title fit in, as last measured;
     /// drawn within the viewport's limits (visivo::yAxisGutterUsed).
     double wcsLeftGutter{ 136.0 };
+    /// The room the WCS axes take inside a renderer viewport of @p size pixels (the y labels,
+    /// the x labels and titles, the margins): the one the axes are laid along, so what is
+    /// fitted inside it stays inside them.
+    CubeGeom::ImageGutter wcsGutter(const int size[2]) const;
     int wcsGutterPasses{ 0 };           ///< nested redraws after the gutter grew
     int lastRenderedWcsFrame{ std::numeric_limits<int>::min() };
     int lastRenderedWcsFormat{ -1 };
@@ -828,6 +833,7 @@ private:
     std::vector<vtkSmartPointer<vtkTextActor>> catalogueOverlayLabelActors;
     void setupRenderer();
     void mouseCallback();
+    const char *m_hoverHeldBy{ nullptr };   ///< what mouseCallback last found holding the hover (a log line)
     bool updateProbeFromDisplayPosition(int displayX, int displayY);
     void refreshProbeOverlay();
     void clearProbe();
@@ -1580,6 +1586,8 @@ protected:
     visivo::panels::Extent m_panelKept;                   ///< what the plain view showed, to keep whole in a plot
     double m_panelStartScale{ 1.0 };                      ///< the camera's parallel scale when the panels began
     double m_panelZoomOut{ 1.0 };                         ///< what the camera stands further out for the panels
+    double m_panelShift[2]{ 0.0, 0.0 };                   ///< how far its focal point moved for them (world)
+    std::array<double, 6> m_panelFitKey{ -1, -1, -1, -1, -1, -1 };   ///< viewport and gutters the fit is for
     bool m_panelSelectionHooked{ false };
     vtkSmartPointer<vtkCallbackCommand> m_panelCommand;
     QPointer<QAction> m_actPanels;
@@ -1618,9 +1626,14 @@ protected:
     void layoutPanels();
     /// What a panel's bar takes of its width (0 with none), measured when it changed.
     int panelGutterPx(int panel, int bodyWidthPx, int panelHeightPx);
-    /// Stand the camera so that what the plain view showed whole is still whole in the plot of
-    /// the first renderer; the user's own zoom is kept (a layout change, a maximise).
+    /// Stand the camera so that what the plain view showed whole is still whole inside the WCS
+    /// axes of the first renderer's plot; the user's own zoom is kept (a layout change, a
+    /// maximise, a resize, a wider y label).
     void refitPanelCamera();
+    /// The same without the render, and only when the plot or the axes' room changed since
+    /// the last fit (@p force: whatever changed). Called with every layout of the panels, so
+    /// the fit does not depend on the path that led to it.
+    void applyPanelFit(bool force);
     void releasePanels();
     void updatePanelBars();
     /// The headers: each panel's layer, its unit, the active one.

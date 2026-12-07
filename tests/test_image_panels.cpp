@@ -349,26 +349,47 @@ void TestImagePanels::zoomOut_keepsWhatTheSingleViewShowedWhole()
     QVERIFY(std::abs(panned.w - 1500.0) < 1e-9);   // from x = 0 to 1500 about 750
     QCOMPARE(panned.h, 1000.0);
 
-    // The 1 x 2 layout of a 1280 x 800 window: a plot 560 x 766 (aspect 0.73) is narrower than
-    // the picture is wide, so its width limits: the camera stands at half the width over the
-    // aspect, and the picture fills the plot's width, not the 44 % the plain view's margin gave.
-    const double narrow = 560.0 / 766.0;
-    const double zoom = zoomOutFor(kept, narrow, start);
-    const double scale = start * zoom;   // half the plot's height in world units
-    QVERIFY(std::abs(scale * narrow * 2.0 - 1000.0) < 1e-6);   // the plot's width is the picture's
-    // A wide plot (2 x 1: 1264 x 382, aspect 3.3) is limited by its height.
-    const double wide = 1264.0 / 382.0;
-    QVERIFY(std::abs(start * zoomOutFor(kept, wide, start) * 2.0 - 1000.0) < 1e-6);
-    // A 2 x 2 plot (560 x 364, aspect 1.54) of the square picture: the height limits.
-    const double quarter = 560.0 / 364.0;
-    QVERIFY(std::abs(start * zoomOutFor(kept, quarter, start) * 2.0 - 1000.0) < 1e-6);
-    // A wide picture (2000 x 500) in a plot of aspect 1.5 is limited by its width.
-    const Extent strip = keptExtent(1030.0, 1.6, 1000.0, 250.0, Box{ 0.0, 2000.0, 0.0, 500.0 });
-    QVERIFY(std::abs(1030.0 * zoomOutFor(strip, 1.5, 1030.0) * 2.0 * 1.5 - 2000.0) < 1e-6);
+    // Where the picture [0, 1000]^2, centred on the focal point (500, 500) when the panels
+    // began, lands in a viewport of w x h pixels once the camera stands as fitInFrame says;
+    // the WCS axes run along the viewport less the gutter.
+    struct Landing { double left, right, bottom, top; };
+    const auto land = [&](const Extent &k, double w, double h, const Gutter &g) {
+        const Fit fit = fitInFrame(k, w, h, g, start);
+        const double perPixel = 2.0 * start * fit.zoomOut / h;
+        const double fx = 500.0 + fit.shiftX, fy = 500.0 + fit.shiftY;   // the focal point now
+        return Landing{ w / 2 + (0.0 - fx) / perPixel, w / 2 + (1000.0 - fx) / perPixel,
+                        h / 2 + (0.0 - fy) / perPixel, h / 2 + (1000.0 - fy) / perPixel };
+    };
+    const Gutter axes{ 136.0, 34.0, 58.0, 28.0 };   // vtkWindowImage::wcsGutter
+    // The 1 x 2 layout of a 1280 x 800 window: a plot 560 x 766 has a frame 390 x 680; it is
+    // narrower than tall, so the width limits: the picture fills the frame's width and stays
+    // inside the axes (the viewport's whole width, as before, put it 98 px over the y axis).
+    Landing a = land(kept, 560.0, 766.0, axes);
+    QVERIFY(std::abs(a.left - 136.0) < 1e-6 && std::abs(a.right - (560.0 - 34.0)) < 1e-6);
+    QVERIFY(a.bottom >= 58.0 && a.top <= 766.0 - 28.0);
+    // Centred on the frame, not on the viewport.
+    QVERIFY(std::abs((a.bottom + a.top) / 2 - (58.0 + 766.0 - 28.0) / 2) < 1e-6);
+    // A wide plot (2 x 1: 1264 x 382): the frame is 1094 x 296, the height limits.
+    Landing b = land(kept, 1264.0, 382.0, axes);
+    QVERIFY(std::abs(b.bottom - 58.0) < 1e-6 && std::abs(b.top - (382.0 - 28.0)) < 1e-6);
+    QVERIFY(b.left >= 136.0 && b.right <= 1264.0 - 34.0);
+    // 2 x 2 (560 x 364): the frame is 390 x 278, the height limits; nothing over the x axis.
+    Landing c = land(kept, 560.0, 364.0, axes);
+    QVERIFY(std::abs(c.bottom - 58.0) < 1e-6 && std::abs(c.top - (364.0 - 28.0)) < 1e-6);
+    QVERIFY(c.left >= 136.0 - 1e-6 && c.right <= 560.0 - 34.0 + 1e-6);
+    // A wide picture (2000 x 500) in the 1 x 2 plot is limited by the frame's width.
+    const Extent strip{ 2000.0, 500.0 };
+    const Fit sf = fitInFrame(strip, 560.0, 766.0, axes, 1030.0);
+    QVERIFY(std::abs(2.0 * 1030.0 * sf.zoomOut / 766.0 * (560.0 - 136.0 - 34.0) - 2000.0) < 1e-6);
+    // A viewport smaller than its gutter is fitted whole (the axes are left out there).
+    const Fit tiny = fitInFrame(kept, 150.0, 100.0, axes, start);
+    QVERIFY(std::abs(tiny.zoomOut - 500.0 / start) < 1e-9);   // the picture's width over 150 px, whole
+    QCOMPARE(tiny.shiftX, 0.0);
+    QCOMPARE(tiny.shiftY, 0.0);
     // Nothing known says nothing.
-    QCOMPARE(zoomOutFor(kept, 0.0, start), 1.0);
-    QCOMPARE(zoomOutFor(Extent{}, 1.0, start), 1.0);
-    QCOMPARE(zoomOutFor(kept, 1.0, 0.0), 1.0);
+    QCOMPARE(fitInFrame(Extent{}, 560.0, 766.0, axes, start).zoomOut, 1.0);
+    QCOMPARE(fitInFrame(kept, 0.0, 766.0, axes, start).zoomOut, 1.0);
+    QCOMPARE(fitInFrame(kept, 560.0, 766.0, axes, 0.0).zoomOut, 1.0);
     // aspectOf reads the plot in pixels, the gutter and the header included.
     const Rect frame = viewport(Layout::OneByTwo, 0, 1000, 600, 0);
     const Rect plot = plotRect(frame, 1000, 600, 36, 140);

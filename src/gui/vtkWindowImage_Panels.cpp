@@ -106,6 +106,8 @@ void vtkWindowImage::setupLayerPanels()
     QObject::connect(this->layers, &QAbstractItemModel::modelReset, this, [this]() {
         if (this->panelsActive())
             this->applyPanels();
+        else
+            this->m_panelRows.clear();   // a new list: nothing of the old assignment is left
     });
     this->buildPanelsChrome();
 
@@ -249,7 +251,8 @@ void vtkWindowImage::setPanelLayout(Layout layout)
         if (this->m_swipeActive && this->m_actSwipe)
             this->m_actSwipe->setChecked(false);
         this->rememberVisibility();
-        this->m_panelRows.clear();
+        // The assignment of the last time stays (fitted() reconciles it with the layers there
+        // are now), so panels off and on again give the user's layers back.
         // What the plain view showed, to keep whole in the panels' plots (refitPanelCamera): the
         // pictures of the layers, or the part of them the view was zoomed to.
         double viewport[4];
@@ -276,6 +279,8 @@ void vtkWindowImage::setPanelLayout(Layout layout)
         this->m_panelKept = visivo::panels::keptExtent(this->m_panelStartScale, viewAspect, focal[0],
                                                        focal[1], picture);
         this->m_panelZoomOut = 1.0;
+        this->m_panelShift[0] = this->m_panelShift[1] = 0.0;
+        this->m_panelFitKey.fill(-1.0);
         // The layers' own pictures are drawn by the panels from now on.
         this->stack->VisibilityOff();
         // Hooked once the list has its selection model (it has by the time the
@@ -344,8 +349,18 @@ void vtkWindowImage::releasePanels()
         // The camera comes back to where the plain view had it.
         auto *camera = first->GetActiveCamera();
         camera->SetParallelScale(camera->GetParallelScale() / this->m_panelZoomOut);
+        double focal[3], position[3];
+        camera->GetFocalPoint(focal);
+        camera->GetPosition(position);
+        for (int k = 0; k < 2; ++k) {
+            focal[k] -= this->m_panelShift[k];
+            position[k] -= this->m_panelShift[k];
+        }
+        camera->SetFocalPoint(focal);
+        camera->SetPosition(position);
     }
     this->m_panelZoomOut = 1.0;
+    this->m_panelShift[0] = this->m_panelShift[1] = 0.0;
     this->m_panelMaximised = -1;
     this->m_panelLayout = Layout::OneByOne;
     if (win) {
@@ -369,7 +384,6 @@ void vtkWindowImage::releasePanels()
         if (slice)
             slice->SetPosition(0.0, 0.0, 0.0);
     this->m_panelActors.clear();
-    this->m_panelRows.clear();
     this->stack->VisibilityOn();
     this->updatePanelBars();
     this->restoreVisibility();
@@ -613,6 +627,8 @@ void vtkWindowImage::layoutPanels()
             ren->SetDraw(true);
         }
     }
+    // The picture goes where the axes are: fitted again when the plot or the axes' room changed.
+    this->applyPanelFit(false);
     // The pixels no plot covers are the chrome's: painted in the renderers' background.
     std::vector<visivo::panels::PxRect> plots;
     for (int panel = 0; panel < count; ++panel) {
@@ -662,21 +678,46 @@ int vtkWindowImage::panelGutterPx(int panel, int bodyWidthPx, int panelHeightPx)
 
 void vtkWindowImage::refitPanelCamera()
 {
+    this->applyPanelFit(true);
+    this->vtkRender();
+}
+
+void vtkWindowImage::applyPanelFit(bool force)
+{
     auto *win = ui->vtk ? ui->vtk->renderWindow() : nullptr;
     auto *first = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
-    if (!first || !this->panelsActive() || !ui->vtk)
+    if (!first || !this->panelsActive())
         return;
-    // The plot the first renderer draws now, from the viewport just set.
-    double vp[4];
-    first->GetViewport(vp);
-    const visivo::panels::Rect plot{ vp[0], vp[1], vp[2], vp[3] };
-    const double zoomOut = visivo::panels::zoomOutFor(
-            this->m_panelKept, visivo::panels::aspectOf(plot, ui->vtk->width(), ui->vtk->height()),
+    // The plot the first renderer draws now, from the viewport just set, in the pixels the
+    // WCS axes are laid in.
+    const int *size = first->GetSize();
+    if (!size || size[0] <= 0 || size[1] <= 0)
+        return;
+    const CubeGeom::ImageGutter room = this->wcsGutter(size);
+    const std::array<double, 6> key{ static_cast<double>(size[0]), static_cast<double>(size[1]),
+                                     room.left, room.right, room.bottom, room.top };
+    if (!force && key == this->m_panelFitKey)
+        return;
+    this->m_panelFitKey = key;
+    const visivo::panels::Fit fit = visivo::panels::fitInFrame(
+            this->m_panelKept, size[0], size[1], { room.left, room.right, room.bottom, room.top },
             this->m_panelStartScale);
     auto *camera = first->GetActiveCamera();
-    camera->SetParallelScale(camera->GetParallelScale() * zoomOut / this->m_panelZoomOut);
-    this->m_panelZoomOut = zoomOut;
-    this->vtkRender();
+    camera->SetParallelScale(camera->GetParallelScale() * fit.zoomOut / this->m_panelZoomOut);
+    this->m_panelZoomOut = fit.zoomOut;
+    // The focal point moves with the frame's centre: by the change since the last fit.
+    double focal[3], position[3];
+    camera->GetFocalPoint(focal);
+    camera->GetPosition(position);
+    const double move[2] = { fit.shiftX - this->m_panelShift[0], fit.shiftY - this->m_panelShift[1] };
+    for (int k = 0; k < 2; ++k) {
+        focal[k] += move[k];
+        position[k] += move[k];
+    }
+    camera->SetFocalPoint(focal);
+    camera->SetPosition(position);
+    this->m_panelShift[0] = fit.shiftX;
+    this->m_panelShift[1] = fit.shiftY;
 }
 
 void vtkWindowImage::setPanelLayer(int panel, int row)
@@ -687,35 +728,34 @@ void vtkWindowImage::setPanelLayer(int panel, int row)
     this->applyPanels();
 }
 
+// The assignment follows the list while the mode is off too, so it is still the user's when
+// the panels come back.
 void vtkWindowImage::onPanelLayersInserted(int first, int last)
 {
-    if (this->panelsActive()) {
-        for (int row = first; row <= last; ++row)
-            this->m_panelRows = visivo::panels::afterInsert(this->m_panelRows, row);
+    for (int row = first; row <= last; ++row)
+        this->m_panelRows = visivo::panels::afterInsert(this->m_panelRows, row);
+    if (this->panelsActive())
         this->applyPanels();
-    }
 }
 
 void vtkWindowImage::onPanelLayersRemoved(int first, int last)
 {
-    if (this->panelsActive()) {
-        // From the last row down, so the rows still to do have not moved.
-        for (int row = last; row >= first; --row)
-            this->m_panelRows = visivo::panels::afterRemoval(
-                    this->m_panelRows, row, this->layers->rowCount() + (row - first));
+    // From the last row down, so the rows still to do have not moved.
+    for (int row = last; row >= first; --row)
+        this->m_panelRows = visivo::panels::afterRemoval(
+                this->m_panelRows, row, this->layers->rowCount() + (row - first));
+    if (this->panelsActive())
         this->applyPanels();
-    }
 }
 
 void vtkWindowImage::onPanelLayersMoved(int start, int destinationRow)
 {
-    if (this->panelsActive()) {
-        // A drop is announced with the row it goes BEFORE; the layer's own new row
-        // is the one it has once taken out and put back.
-        const int insertIndex = start < destinationRow ? destinationRow - 1 : destinationRow;
-        this->m_panelRows = visivo::panels::afterMove(this->m_panelRows, start, insertIndex);
+    // A drop is announced with the row it goes BEFORE; the layer's own new row
+    // is the one it has once taken out and put back.
+    const int insertIndex = start < destinationRow ? destinationRow - 1 : destinationRow;
+    this->m_panelRows = visivo::panels::afterMove(this->m_panelRows, start, insertIndex);
+    if (this->panelsActive())
         this->applyPanels();
-    }
 }
 
 // ── The mouse ───────────────────────────────────────────────────────────────

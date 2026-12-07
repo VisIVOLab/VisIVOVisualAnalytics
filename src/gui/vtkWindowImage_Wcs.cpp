@@ -173,6 +173,16 @@ void hideCustomWcsOverlay(vtkAxisActor2D *xAxis, vtkAxisActor2D *yAxis, vtkTextA
 
 }  // namespace
 
+CubeGeom::ImageGutter vtkWindowImage::wcsGutter(const int size[2]) const
+{
+    CubeGeom::ImageGutter gutter;
+    gutter.left = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
+    gutter.right = 34.;
+    gutter.bottom = 58.;
+    gutter.top = 28.;
+    return gutter;
+}
+
 void vtkWindowImage::updateWcsOverlay()
 {
     if (this->suspendHeavyOverlayUpdates) {
@@ -299,11 +309,7 @@ void vtkWindowImage::updateWcsOverlay()
     // the image, as they always did. The same frame the cube's slice overlay uses
     // (CubeGeom::axisFrameFor, but that one stops at the image's border); this
     // viewer has no colour-bar column, so its gutter is the room the labels need.
-    CubeGeom::ImageGutter gutter;
-    gutter.left = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
-    gutter.right = 34.;
-    gutter.bottom = 58.;
-    gutter.top = 28.;
+    const CubeGeom::ImageGutter gutter = this->wcsGutter(size);
     const CubeGeom::AxisFrame frame =
             CubeGeom::axisFrameFor(size, renderer->GetActiveCamera(), imageData, gutter,
                                     16., /*spanViewport=*/projected);

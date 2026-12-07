@@ -240,14 +240,50 @@ inline Extent keptExtent(double scale, double viewAspect, double fx, double fy, 
     return { 2.0 * std::max(fx - shown.x0, shown.x1 - fx), 2.0 * std::max(fy - shown.y0, shown.y1 - fy) };
 }
 
-/// How much further out (above 1) or in (below 1) the camera has to stand than @p startScale
-/// so that @p kept fills the plot of aspect @p plotAspect along its limiting dimension: the
-/// height of a plot that is relatively wide, the width of one that is relatively narrow.
-inline double zoomOutFor(const Extent &kept, double plotAspect, double startScale)
+/// The room the window's WCS axes take inside a viewport, in pixels: the y labels and title
+/// at the left, the x labels and title at the bottom, a little at the top and the right. The
+/// axes run along the frame this leaves (vtkWindowImage::wcsGutter), so a picture that is to
+/// stay inside them has to be fitted to the frame, not to the whole viewport.
+struct Gutter
 {
-    if (!(kept.w > 0.0) || !(kept.h > 0.0) || !(plotAspect > 0.0) || !(startScale > 0.0))
-        return 1.0;
-    return std::max(0.5 * kept.h, 0.5 * kept.w / plotAspect) / startScale;
+    double left{ 0.0 }, right{ 0.0 }, bottom{ 0.0 }, top{ 0.0 };
+};
+
+/// How the camera has to stand for the kept extent to fill the frame of a viewport.
+struct Fit
+{
+    double zoomOut{ 1.0 };   ///< the camera's parallel scale over the scale the extent was measured at
+    double shiftX{ 0.0 };    ///< how far the focal point moves from where the kept extent is centred
+    double shiftY{ 0.0 };    ///< (world units), so that it is centred on the frame, not the viewport
+};
+
+/// The camera that puts @p kept inside the frame of a viewport @p viewportW x @p viewportH
+/// pixels (the viewport less @p gutter): as large as the frame's limiting dimension allows,
+/// centred on it. A parallel camera maps the viewport's height to twice its parallel scale,
+/// so the scale is the one at which the extent's height fills the frame's height or its width
+/// fills the frame's width, whichever asks for more; the frame is not centred on the viewport
+/// (the gutters differ), so the focal point moves by the offset of the two. A viewport too
+/// small for its gutter is fitted whole, as the overlays leave their axes out there.
+/// @p startScale is the scale @p kept was measured at.
+inline Fit fitInFrame(const Extent &kept, double viewportW, double viewportH, const Gutter &gutter,
+                      double startScale)
+{
+    if (!(kept.w > 0.0) || !(kept.h > 0.0) || !(viewportW > 0.0) || !(viewportH > 0.0)
+        || !(startScale > 0.0))
+        return {};
+    Gutter g = gutter;
+    if (viewportW - g.left - g.right < 16.0 || viewportH - g.bottom - g.top < 16.0)
+        g = {};
+    const double frameW = viewportW - g.left - g.right;
+    const double frameH = viewportH - g.bottom - g.top;
+    const double scale = std::max(0.5 * viewportH * kept.h / frameH, 0.5 * viewportH * kept.w / frameW);
+    // World units per pixel is 2 * scale / viewportH; the frame's centre is off the viewport's.
+    const double perPixel = 2.0 * scale / viewportH;
+    Fit out;
+    out.zoomOut = scale / startScale;
+    out.shiftX = -0.5 * (g.left - g.right) * perPixel;
+    out.shiftY = -0.5 * (g.bottom - g.top) * perPixel;
+    return out;
 }
 
 /// The panel that holds the point (@p fx, @p fy), given as fractions of the window

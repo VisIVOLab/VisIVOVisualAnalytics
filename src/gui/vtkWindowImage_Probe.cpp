@@ -115,18 +115,18 @@ using namespace CubeGeom;  // shared viewport-geometry helpers (deduplicated)
 
 void vtkWindowImage::mouseCallback()
 {
-    if (this->m_vlkbSelectActive) return;   // VLKB rectangle select owns the pointer
-    if (this->isBusy()) {
+    // What keeps the pointer from moving the probe, said once per change while panels are on:
+    // a hover that does nothing is otherwise silent (a held-back state shows here).
+    const char *held = this->m_vlkbSelectActive ? "vlkb-select"   // VLKB rectangle select owns the pointer
+            : this->isBusy()                    ? "busy"
+            : this->suspendHeavyOverlayUpdates  ? "overlay-updates-suspended"
+            : this->probeModeActive && this->probeFrozen ? "probe-frozen"
+                                                          : nullptr;
+    if (held != this->m_hoverHeldBy && this->panelsActive())
+        qDebug().noquote() << QStringLiteral("[panels] pointer %1").arg(held ? QString::fromLatin1(held) + u" holds the hover"_s : u"hover free"_s);
+    this->m_hoverHeldBy = held;
+    if (held)
         return;
-    }
-
-    if (this->suspendHeavyOverlayUpdates) {
-        return;
-    }
-
-    if (this->probeModeActive && this->probeFrozen) {
-        return;
-    }
 
     const int *position = ui->vtk->renderWindow()->GetInteractor()->GetEventPosition();
     if (!position) {
