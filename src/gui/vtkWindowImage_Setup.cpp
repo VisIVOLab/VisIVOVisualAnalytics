@@ -266,9 +266,6 @@ void vtkWindowImage::setupRenderer()
     QObject::connect(this->m_lodSettleTimer, &QTimer::timeout, this,
                      &vtkWindowImage::maybeStreamViewportLod);
 
-    this->coordinate->SetCoordinateSystemToDisplay();
-    this->coordinate->SetViewport(ren);
-
     // Stack
     this->stack->AddImage(this->layers->getMasterLayerActor());
     this->stack->SetActiveLayer(0);
@@ -1029,6 +1026,9 @@ void vtkWindowImage::styleLayerDock()
     // Swipe between two of them (#48): its two layers are picked here.
     if (QWidget *swipeRow = this->buildSwipeRow(layers))
         layers->contentLayout()->addWidget(swipeRow);
+    // Panels (#48): the window cut into a grid, one layer in each. Chosen in the strip above
+    // the image (and the View / Tools menus), not here: like the cube's panes.
+    this->setupLayerPanels();
     page->removeWidget(ui->listLayer);
     ui->listLayer->setMinimumHeight(110);
     layers->contentLayout()->addWidget(ui->listLayer);
@@ -1487,6 +1487,7 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
 
     add(u"Layers"_s, self->m_actStepLayers);
     add(u"Layers"_s, self->m_actSwipe);
+    add(u"Layers"_s, self->m_actPanels);
     add(u"Layers"_s, self->m_actMakeRgb);
     add(u"Layers"_s, self->m_actSaveBlend);
 

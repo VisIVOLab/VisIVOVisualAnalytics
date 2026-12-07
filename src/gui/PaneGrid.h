@@ -14,6 +14,7 @@
 #include "PaneLayoutModel.h"
 
 #include <QByteArray>
+#include <QColor>
 #include <QFrame>
 #include <QLabel>
 #include <QObject>
@@ -50,6 +51,34 @@ public:
         QPointer<QWidget> placeholder;
         QByteArray detachedGeometry;     ///< where the pop-out window was left, for a re-detach
     };
+
+    /// Height of a pane header, pixels.
+    static constexpr int kHeaderHeight = 34;
+
+    /// The parts of one pane header: the strip the grid builds above every pane's view, and
+    /// the image window builds above every panel of its one render window (its panels are
+    /// viewports, not widgets, so it cannot use the grid's frames but wants the same header).
+    struct HeaderParts
+    {
+        QWidget *header{ nullptr };
+        QLabel *dot{ nullptr };
+        QToolButton *titleBtn{ nullptr };
+        QLabel *qualifier{ nullptr };
+        QHBoxLayout *controls{ nullptr };
+        QToolButton *maxBtn{ nullptr };
+        QToolButton *detachBtn{ nullptr };   ///< only when asked for
+    };
+    /// Build a header as a child of @p parent: dot, title (dropdown to be), qualifier, a
+    /// control slot, the maximise button and, with @p withDetach, the pop-out button. The
+    /// caller connects the buttons.
+    static HeaderParts makeHeader(QWidget *parent, bool withDetach = true);
+    /// The look of a pane: brand-blue border and dot and a tinted header when @p active,
+    /// near-flush otherwise; @p armed wears a thick warning border. @p frame is the pane's
+    /// frame (objectName paneFrame), whose border it sets, and may be null for a header
+    /// alone. A valid @p headerBase makes the header opaque in that colour (the tint over
+    /// it), for a header that stands over something other than the window's background.
+    static void styleChrome(QFrame *frame, QLabel *dot, QWidget *header, bool active,
+                            bool armed = false, const QColor &headerBase = QColor());
 
     /// @p mainSplitter must be empty (horizontal): the two columns go into it.
     /// @p window owns the pop-out windows (they close with it).

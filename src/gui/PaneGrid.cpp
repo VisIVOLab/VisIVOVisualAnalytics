@@ -28,13 +28,84 @@ PaneGrid::~PaneGrid()
         qApp->removeEventFilter(this);
 }
 
+PaneGrid::HeaderParts PaneGrid::makeHeader(QWidget *parent, bool withDetach)
+{
+    const QLatin1StringView fg(VisivoTheme::kOnSurface());
+    const QLatin1StringView fgMuted(VisivoTheme::kOnSurfaceVariant());
+    const QLatin1StringView pri(VisivoTheme::kPrimary());
+
+    HeaderParts out;
+    auto *hdr = new QWidget(parent);
+    hdr->setObjectName(u"paneHeader"_s);
+    hdr->setFixedHeight(kHeaderHeight);
+    auto *h = new QHBoxLayout(hdr);
+    h->setContentsMargins(10, 0, 6, 0);
+    h->setSpacing(8);
+
+    auto *dot = new QLabel(u"●"_s, hdr);
+    dot->setStyleSheet(QStringLiteral("font-size:9px; color:%1;").arg(pri));
+    h->addWidget(dot);
+
+    auto *title = new QToolButton(hdr);   // plain text at 1 pane, dropdown at more
+    title->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    title->setPopupMode(QToolButton::InstantPopup);
+    title->setCursor(Qt::PointingHandCursor);
+    title->setStyleSheet(QStringLiteral(
+            "QToolButton{background:transparent;border:none;color:%1;font-family:'Lato';"
+            "font-size:11px;font-weight:700;} QToolButton::menu-indicator{image:none;}")
+                                 .arg(fg));
+    h->addWidget(title);
+
+    auto *qual = new QLabel(QString(), hdr);
+    qual->setStyleSheet(QStringLiteral("color:%1; font-family:'JetBrains Mono','SF Mono',"
+                                       "monospace; font-size:10px;").arg(fgMuted));
+    h->addWidget(qual);
+
+    // Per-view control slot (the view's own buttons get re-hosted here).
+    auto *ctrlHost = new QWidget(hdr);
+    auto *ctrl = new QHBoxLayout(ctrlHost);
+    ctrl->setContentsMargins(0, 0, 0, 0);
+    ctrl->setSpacing(6);
+    h->addWidget(ctrlHost);
+
+    h->addStretch(1);
+
+    const QString buttonStyle = QStringLiteral("QToolButton{background:transparent;border:none;"
+                                               "color:%1;font-size:13px;}QToolButton:hover{color:%2;}")
+                                        .arg(fgMuted, pri);
+    auto *maxBtn = new QToolButton(hdr);
+    maxBtn->setText(u"⤢"_s);
+    maxBtn->setCursor(Qt::PointingHandCursor);
+    maxBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    maxBtn->setToolTip(u"Maximize pane"_s);
+    maxBtn->setStyleSheet(buttonStyle);
+    h->addWidget(maxBtn);
+
+    QToolButton *detachBtn = nullptr;
+    if (withDetach) {
+        detachBtn = new QToolButton(hdr);
+        detachBtn->setText(u"⤴"_s);
+        detachBtn->setCursor(Qt::PointingHandCursor);
+        detachBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        detachBtn->setToolTip(u"Pop out to a window"_s);
+        detachBtn->setStyleSheet(buttonStyle);
+        h->addWidget(detachBtn);
+    }
+
+    out.header = hdr;
+    out.dot = dot;
+    out.titleBtn = title;
+    out.qualifier = qual;
+    out.controls = ctrl;
+    out.maxBtn = maxBtn;
+    out.detachBtn = detachBtn;
+    return out;
+}
+
 void PaneGrid::build(bool installColumns)
 {
     if (!m_main || m_slots[0].frame)
         return;
-    const QLatin1StringView fg(VisivoTheme::kOnSurface());
-    const QLatin1StringView fgMuted(VisivoTheme::kOnSurfaceVariant());
-    const QLatin1StringView pri(VisivoTheme::kPrimary());
 
     for (int i = 0; i < visivo::panes::kSlots; ++i) {
         auto *frame = new QFrame();
@@ -43,73 +114,19 @@ void PaneGrid::build(bool installColumns)
         v->setContentsMargins(1, 1, 1, 1);
         v->setSpacing(0);
 
-        auto *hdr = new QWidget(frame);
-        hdr->setObjectName(u"paneHeader"_s);
-        hdr->setFixedHeight(34);
-        auto *h = new QHBoxLayout(hdr);
-        h->setContentsMargins(10, 0, 6, 0);
-        h->setSpacing(8);
-
-        auto *dot = new QLabel(u"●"_s, hdr);
-        dot->setStyleSheet(QStringLiteral("font-size:9px; color:%1;").arg(pri));
-        h->addWidget(dot);
-
-        auto *title = new QToolButton(hdr);   // plain text at 1 pane, dropdown at more
-        title->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        title->setPopupMode(QToolButton::InstantPopup);
-        title->setCursor(Qt::PointingHandCursor);
-        title->setStyleSheet(QStringLiteral(
-                "QToolButton{background:transparent;border:none;color:%1;font-family:'Lato';"
-                "font-size:11px;font-weight:700;} QToolButton::menu-indicator{image:none;}")
-                                     .arg(fg));
-        h->addWidget(title);
-
-        auto *qual = new QLabel(QString(), hdr);
-        qual->setStyleSheet(QStringLiteral("color:%1; font-family:'JetBrains Mono','SF Mono',"
-                                           "monospace; font-size:10px;").arg(fgMuted));
-        h->addWidget(qual);
-
-        // Per-view control slot (the view's own buttons get re-hosted here).
-        auto *ctrlHost = new QWidget(hdr);
-        auto *ctrl = new QHBoxLayout(ctrlHost);
-        ctrl->setContentsMargins(0, 0, 0, 0);
-        ctrl->setSpacing(6);
-        h->addWidget(ctrlHost);
-
-        h->addStretch(1);
-
-        auto *maxBtn = new QToolButton(hdr);
-        maxBtn->setText(u"⤢"_s);
-        maxBtn->setCursor(Qt::PointingHandCursor);
-        maxBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        maxBtn->setToolTip(u"Maximize pane"_s);
-        maxBtn->setStyleSheet(QStringLiteral("QToolButton{background:transparent;border:none;"
-                                             "color:%1;font-size:13px;}QToolButton:hover{color:%2;}")
-                                      .arg(fgMuted, pri));
+        const HeaderParts parts = makeHeader(frame);
         // The window decides what a maximise means for its views.
-        QObject::connect(maxBtn, &QToolButton::clicked, this,
+        QObject::connect(parts.maxBtn, &QToolButton::clicked, this,
                          [this, i]() { emit maximiseToggled(i); });
-        h->addWidget(maxBtn);
-
         // Pop-out: detach this pane into its own window (for a second screen). Re-attach with
         // the same button, the window close, or the placeholder's Bring back.
-        auto *detachBtn = new QToolButton(hdr);
-        detachBtn->setText(u"⤴"_s);
-        detachBtn->setCursor(Qt::PointingHandCursor);
-        detachBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        detachBtn->setToolTip(u"Pop out to a window"_s);
-        detachBtn->setStyleSheet(QStringLiteral("QToolButton{background:transparent;border:none;"
-                                                "color:%1;font-size:13px;}QToolButton:hover{color:%2;}")
-                                         .arg(fgMuted, pri));
-        QObject::connect(detachBtn, &QToolButton::clicked, this, [this, i]() {
+        QObject::connect(parts.detachBtn, &QToolButton::clicked, this, [this, i]() {
             if (isDetached(i))
                 dock(i);
             else
                 detach(i);
         });
-        h->addWidget(detachBtn);
-
-        v->addWidget(hdr);
+        v->addWidget(parts.header);
 
         auto *viewHost = new QWidget(frame);
         auto *vhl = new QHBoxLayout(viewHost);
@@ -117,19 +134,19 @@ void PaneGrid::build(bool installColumns)
         vhl->setSpacing(0);
         v->addWidget(viewHost, 1);
 
-        hdr->installEventFilter(this);
+        parts.header->installEventFilter(this);
 
         Slot &s = m_slots[i];
         s.frame = frame;
-        s.header = hdr;
-        s.dot = dot;
-        s.titleBtn = title;
-        s.qualifier = qual;
+        s.header = parts.header;
+        s.dot = parts.dot;
+        s.titleBtn = parts.titleBtn;
+        s.qualifier = parts.qualifier;
         s.viewHost = viewHost;
         s.viewHostLayout = vhl;
-        s.controls = ctrl;
-        s.maxBtn = maxBtn;
-        s.detachBtn = detachBtn;
+        s.controls = parts.controls;
+        s.maxBtn = parts.maxBtn;
+        s.detachBtn = parts.detachBtn;
     }
 
     if (installColumns)
@@ -189,7 +206,7 @@ QWidget *PaneGrid::makeDetachPlaceholder(int slot)
     // Header bar (matches a pane header's height + dot + title).
     auto *hdr = new QWidget(ph);
     hdr->setObjectName(u"paneHeader"_s);
-    hdr->setFixedHeight(34);
+    hdr->setFixedHeight(kHeaderHeight);
     auto *h = new QHBoxLayout(hdr);
     h->setContentsMargins(10, 0, 6, 0);
     h->setSpacing(8);
@@ -398,10 +415,9 @@ void PaneGrid::equaliseSplits(int panes, bool stacked)
     }
 }
 
-void PaneGrid::styleSlot(int slot, bool active, bool armed)
+void PaneGrid::styleChrome(QFrame *frame, QLabel *dot, QWidget *header, bool active, bool armed,
+                           const QColor &headerBase)
 {
-    if (slot < 0 || slot >= visivo::panes::kSlots)
-        return;
     // The active-pane distinction must be VISIBLE: brand-blue border + a filled dot; every
     // other pane gets a near-flush border and a dim dot, so "controls act here" reads
     // straight off the pane.
@@ -409,20 +425,42 @@ void PaneGrid::styleSlot(int slot, bool active, bool armed)
     static constexpr QLatin1StringView kInactiveDot("#3A4247");
     const QLatin1StringView pri(VisivoTheme::kPrimary());
     const QLatin1StringView warn(VisivoTheme::kWarning());
-    Slot &s = m_slots[slot];
-    if (s.frame)
-        s.frame->setStyleSheet(
+    if (frame)
+        frame->setStyleSheet(
                 armed ? QStringLiteral("QFrame#paneFrame { border: 2px solid %1; }").arg(warn)
                       : QStringLiteral("QFrame#paneFrame { border: 1px solid %1; }")
                                 .arg(active ? pri : kInactiveBorder));
-    if (s.dot)
-        s.dot->setStyleSheet(
+    if (dot)
+        dot->setStyleSheet(
                 QStringLiteral("font-size:9px; color:%1;").arg(active ? pri : kInactiveDot));
     // The active pane's header row carries an 8% primary wash.
-    if (s.header)
-        s.header->setStyleSheet(
-                active ? QStringLiteral("QWidget#paneHeader { background: rgba(4,138,191,0.08); }")
-                       : QStringLiteral("QWidget#paneHeader { background: transparent; }"));
+    if (!header)
+        return;
+    if (headerBase.isValid()) {
+        // Over something that is not the window's background: the wash is mixed in, so the
+        // header stays opaque.
+        QColor fill = headerBase;
+        if (active) {
+            const QColor wash(4, 138, 191);
+            fill = QColor::fromRgbF(fill.redF() * 0.92 + wash.redF() * 0.08,
+                                    fill.greenF() * 0.92 + wash.greenF() * 0.08,
+                                    fill.blueF() * 0.92 + wash.blueF() * 0.08);
+        }
+        header->setStyleSheet(
+                QStringLiteral("QWidget#paneHeader { background: %1; }").arg(fill.name()));
+        return;
+    }
+    header->setStyleSheet(
+            active ? QStringLiteral("QWidget#paneHeader { background: rgba(4,138,191,0.08); }")
+                   : QStringLiteral("QWidget#paneHeader { background: transparent; }"));
+}
+
+void PaneGrid::styleSlot(int slot, bool active, bool armed)
+{
+    if (slot < 0 || slot >= visivo::panes::kSlots)
+        return;
+    const Slot &s = m_slots[slot];
+    styleChrome(s.frame, s.dot, s.header, active, armed);
 }
 
 void PaneGrid::setPressActivates(bool on)

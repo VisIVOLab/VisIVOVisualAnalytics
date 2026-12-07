@@ -437,6 +437,8 @@ set(PROJECT_SOURCES
         src/gui/ProductBadge.h
         src/gui/SessionDataTree.cpp
         src/gui/SessionDataTree.h
+        src/gui/ImagePanelChrome.cpp
+        src/gui/ImagePanelChrome.h
         src/gui/PaneGrid.cpp
         src/gui/PaneGrid.h
         src/gui/PaneToolbar.cpp
@@ -919,6 +921,8 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_LayerModes.cpp
         src/gui/vtkWindowImage_Swipe.cpp
         src/gui/LayerSwipe.h
+        src/gui/vtkWindowImage_Panels.cpp
+        src/gui/ImagePanels.h
         src/gui/vtkWindowImage_Blend.cpp
         src/gui/LayerBlend.h
         src/gui/LayerBlendLut.h

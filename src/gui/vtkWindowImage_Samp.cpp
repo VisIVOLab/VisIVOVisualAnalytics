@@ -104,14 +104,13 @@ void vtkWindowImage::sampMouseReleased()
     if (this->catalogueOverlayLoaded && this->actionShowCatalogueOverlay
         && this->actionShowCatalogueOverlay->isChecked() && this->selectedCatalogueSourceIndex >= 0)
         return;
-    auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+    auto *renderer = this->rendererAt(p[0], p[1]);
     auto *imageData = this->layers ? this->layers->getImageData(this->layers->getMasterIndex())
                                    : nullptr;
     if (!renderer || !imageData)
         return;
-    this->coordinate->SetValue(p[0], p[1]);
-    const double *world = this->coordinate->GetComputedWorldValue(renderer);
-    if (!world)
+    double world[3];
+    if (!displayToWorldIn(renderer, p[0], p[1], world))
         return;
     // World coordinates ARE full-resolution pixel coordinates here (the
     // displayed image's origin and spacing map it onto the source pixels),

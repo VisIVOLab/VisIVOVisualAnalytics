@@ -4,8 +4,10 @@
 #include "CatalogueOverlayUtils.h"
 #include "ContourLayer.h"
 #include "ContourSets.h"
+#include "CubeViewportGeometry.h"   // ImageGutter
 #include "ImageLayerLoadTask.h"
 #include "LayerBlend.h"       // Affine2D
+#include "ImagePanels.h"
 #include "LayerSwipe.h"
 #include "LinkedCameraSync.h"
 #include "ProductRegistry.h"   // ReplayStep
@@ -25,7 +27,9 @@
 #include <vtkImageSlice.h>
 #include <vtkInteractorStyleImage.h>
 #include <vtkNew.h>
+#include <vtkRenderer.h>
 #include <vtkSmartPointer.h>
+#include <vtkTextActor.h>
 #include <vtkWeakPointer.h>
 
 #include <QCloseEvent>
@@ -65,6 +69,8 @@ class QCheckBox;
 class QDockWidget;
 class QProgressDialog;
 class QFrame;
+class PaneToolbar;
+class ImagePanelChrome;
 class QLabel;
 class BrightnessUnitControl;
 class QVBoxLayout;
@@ -87,6 +93,9 @@ class vtkActor;
 class vtkAxisActor2D;
 class vtkCoordinate;
 class vtkActor2D;
+class vtkRenderer;
+class vtkTextActor;
+class LutColourBar;
 class vtkInteractorObserver;
 class QComboBox;
 class QPushButton;
@@ -583,7 +592,6 @@ private:
     vtkNew<vtkTextActor> m_loadingActor;
     ColourBarColumn *barColumn{ nullptr };   ///< the strip beside the image (#682)
     LutColourBar *colourBar{ nullptr };      ///< the one colour bar, in that strip
-    vtkNew<vtkCoordinate> coordinate;
     bool showWcsAxes{ true };
     bool probeModeActive{ false };
     vtkSmartPointer<vtkActor> m_beamActor;
@@ -774,6 +782,10 @@ private:
     /// Width of the left gutter the y labels and title fit in, as last measured;
     /// drawn within the viewport's limits (visivo::yAxisGutterUsed).
     double wcsLeftGutter{ 136.0 };
+    /// The room the WCS axes take inside a renderer viewport of @p size pixels (the y labels,
+    /// the x labels and titles, the margins): the one the axes are laid along, so what is
+    /// fitted inside it stays inside them.
+    CubeGeom::ImageGutter wcsGutter(const int size[2]) const;
     int wcsGutterPasses{ 0 };           ///< nested redraws after the gutter grew
     int lastRenderedWcsFrame{ std::numeric_limits<int>::min() };
     int lastRenderedWcsFormat{ -1 };
@@ -964,6 +976,10 @@ private:
     /// Image pixels per screen pixel at the current zoom (for pick tolerances).
     double worldPerDisplayPixel() const;
     bool displayToWorld(int displayX, int displayY, visivo::regions::Vec2 *world) const;
+    /// Display -> world through the given panel's own camera (never a shared
+    /// coordinate: vtkCoordinate would use its stored viewport instead).
+    static bool displayToWorldIn(vtkRenderer *renderer, double displayX, double displayY,
+                                 double world[3]);
     static void regionEditCallback(vtkObject *caller, unsigned long eventId, void *clientData,
                                    void *callData);
     /// A mouse event that selects, moves or edits a region of the list.
@@ -1544,6 +1560,104 @@ protected:
     /// The press, drag and release of the divider. True when consumed.
     bool handleSwipeEvent(unsigned long eventId);
 
+    // ── Panels (issue #48, vtkWindowImage_Panels.cpp) ────────────────────────
+    /// The window cut into 1x2, 2x1 or 2x2 panels, one layer in each. Every panel
+    /// is a renderer of the same render window with ONE camera, so a pan or a zoom
+    /// in any of them moves all of them, and the layers (already placed in the base
+    /// image's plane) line up on the sky with nothing to link. The first renderer
+    /// stays the panel at the top left: what the window draws on it (axes, regions,
+    /// contours, catalogue, cursor) is copied onto the other panels at each frame
+    /// by onPanelsRenderStart, so every tool that adds to the first renderer keeps
+    /// working. The layers' own pictures are the exception: each panel draws its
+    /// layer's slice, and the main stack is hidden. Mutually exclusive with Step,
+    /// Blink, Additive Blend and Swipe, and driving visibility like them.
+    visivo::panels::Layout m_panelLayout{ visivo::panels::Layout::OneByOne };
+    /// What the layout was last set to when on, so the menu entry switches back to it.
+    visivo::panels::Layout m_panelLastLayout{ visivo::panels::Layout::TwoByTwo };
+    visivo::panels::Assignment m_panelRows;               ///< the layer row of each panel
+    std::vector<vtkSmartPointer<vtkRenderer>> m_panelRenderers;   ///< panels 1.. (0 is the first renderer)
+    std::vector<vtkSmartPointer<vtkImageSlice>> m_panelActors;    ///< the slice each renderer draws
+    std::vector<LutColourBar *> m_panelBars;              ///< one colour bar per panel, right of its plot
+    std::vector<int> m_panelGutterPx;                     ///< what each panel's bar takes of its width
+    std::vector<std::array<int, 3>> m_panelGutterKey;     ///< (width, bar room, height) it was measured for
+    int m_activePanel{ 0 };                               ///< the panel last clicked
+    int m_panelMaximised{ -1 };                           ///< the panel that fills the view, -1 for none
+    visivo::panels::Extent m_panelKept;                   ///< what the plain view showed, to keep whole in a plot
+    double m_panelStartScale{ 1.0 };                      ///< the camera's parallel scale when the panels began
+    double m_panelZoomOut{ 1.0 };                         ///< what the camera stands further out for the panels
+    double m_panelShift[2]{ 0.0, 0.0 };                   ///< how far its focal point moved for them (world)
+    std::array<double, 6> m_panelFitKey{ -1, -1, -1, -1, -1, -1 };   ///< viewport and gutters the fit is for
+    bool m_panelSelectionHooked{ false };
+    vtkSmartPointer<vtkCallbackCommand> m_panelCommand;
+    QPointer<QAction> m_actPanels;
+    /// The strip above the view the cube and particle windows have too (PaneToolbar): 1 / 2 / 4
+    /// panels, and a second click on 2 flips side by side / stacked.
+    QPointer<PaneToolbar> m_panelToolbar;
+    /// The header, border and bar host of each panel (ImagePanelChrome).
+    QPointer<ImagePanelChrome> m_panelChrome;
+    /// The user's choice of the split of two panels (a second click on 2), over the width rule.
+    std::optional<bool> m_panelStackedOverride;
+    bool panelsActive() const { return m_panelLayout != visivo::panels::Layout::OneByOne; }
+    void setupLayerPanels();
+    /// The toolbar above the view and the chrome over the panels.
+    void buildPanelsChrome();
+    /// Two panels one above the other: the user's choice, else by the width of the view.
+    bool panelsStacked() const;
+    /// The toolbar's 1 / 2 / 4 choice: switches the layout.
+    void requestPanelCount(int panes);
+    /// A second click on the toolbar's 2: side by side becomes stacked and back.
+    void flipPanelSplit();
+    void syncPanelToolbar();
+    /// Turn panels on with the layout last used (or the one that fits the layers),
+    /// or off.
+    void setPanelsMode(bool on);
+    /// Switch to @p layout, OneByOne ending the panels.
+    void setPanelLayout(visivo::panels::Layout layout);
+    /// Put the panels' renderers, slices, headers, bars and the layers' visibility
+    /// in line with m_panelRows. Outside a render.
+    void applyPanels();
+    /// Each frame: viewports for the window's size, every panel with its own
+    /// layer's slice, and the first renderer's other props copied onto the panels.
+    void onPanelsRenderStart();
+    void syncPanelProps();
+    /// Where each panel, its header and its plot sit in the view, from the pure geometry
+    /// (ImagePanels.h): sets the renderers' viewports and places the chrome.
+    void layoutPanels();
+    /// What a panel's bar takes of its width (0 with none), measured when it changed.
+    int panelGutterPx(int panel, int bodyWidthPx, int panelHeightPx);
+    /// Stand the camera so that what the plain view showed whole is still whole inside the WCS
+    /// axes of the first renderer's plot; the user's own zoom is kept (a layout change, a
+    /// maximise, a resize, a wider y label).
+    void refitPanelCamera();
+    /// The same without the render, and only when the plot or the axes' room changed since
+    /// the last fit (@p force: whatever changed). Called with every layout of the panels, so
+    /// the fit does not depend on the path that led to it.
+    void applyPanelFit(bool force);
+    void releasePanels();
+    void updatePanelBars();
+    /// The headers: each panel's layer, its unit, the active one.
+    void updatePanelChrome();
+    void setPanelLayer(int panel, int row);
+    /// Make @p panel the active one and select its layer in the list.
+    void selectPanel(int panel);
+    /// The header's maximise button: that panel fills the view, or the layout comes back.
+    void toggleMaximisedPanel(int panel);
+    void onPanelLayersInserted(int first, int last);
+    void onPanelLayersRemoved(int first, int last);
+    void onPanelLayersMoved(int start, int destinationRow);
+    static void panelsCallback(vtkObject *caller, unsigned long eventId, void *clientData,
+                               void *callData);
+    /// A press on a panel makes it the active one and selects its layer in the list.
+    void activatePanelAt(int displayX, int displayY);
+    int layerRowOfPanel(int panel) const;
+    /// The renderer of panel @p panel (the first renderer for 0), null when there is none or
+    /// it is not on screen (another panel fills the view; that one is drawn by the first).
+    vtkRenderer *panelRenderer(int panel) const;
+    /// The renderer under the display point: the panel it is in, or the first
+    /// renderer when the window has no panels. Every conversion from a mouse
+    /// position to the sky goes through it.
+    vtkRenderer *rendererAt(int displayX, int displayY) const;
+
     // ── Stokes / Radio polarimetry analysis ──────────────────────────────────
 public:
     /// Result of the companion directory listing, which runs OFF the GUI thread:
@@ -1587,6 +1701,10 @@ private:
     void addBrightnessDisplaySection(QVBoxLayout *rootLay);
     /// The unit the values are named in: the one chosen, else the file's own.
     QString shownBunit() const;
+    /// The unit a layer's own values are in, for its colour bar: the shown
+    /// brightness unit for an intensity map, degrees for a polarisation angle,
+    /// none for a ratio or an index, rad/m^2 for a rotation measure.
+    QString layerValueUnit(int layerRow) const;
     /// The BUNIT spelling of the unit shown, empty for the file's own (what an export
     /// is asked to come out in).
     QString brightnessDisplayUnit() const;

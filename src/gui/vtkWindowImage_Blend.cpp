@@ -363,6 +363,9 @@ void vtkWindowImage::setBlendAdditive(bool on)
     // A swipe keeps two layers on screen under the divider; the sum would cover them.
     if (on && this->m_swipeActive && this->m_actSwipe)
         this->m_actSwipe->setChecked(false);
+    // The sum would cover every panel's layer with the one picture of the stack.
+    if (on && this->panelsActive() && this->m_actPanels)
+        this->m_actPanels->setChecked(false);
     this->m_blendAdditive = on;
     if (this->m_actSaveBlend)
         this->m_actSaveBlend->setEnabled(on);

@@ -637,16 +637,14 @@ void vtkWindowImage::setRegionMode(RegionMode mode, bool active)
 
 bool vtkWindowImage::updateRegionFromDisplayPosition(int displayX, int displayY)
 {
-    auto *renderer = ui->vtk->renderWindow() ? ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer()
-                                             : nullptr;
+    auto *renderer = this->rendererAt(displayX, displayY);
     auto *imageData = this->layers ? this->layers->getImageData(this->layers->getMasterIndex()) : nullptr;
     if (!renderer || !imageData) {
         return false;
     }
 
-    this->coordinate->SetValue(displayX, displayY);
-    const double *worldCoord = this->coordinate->GetComputedWorldValue(renderer);
-    if (!worldCoord) {
+    double worldCoord[3];
+    if (!displayToWorldIn(renderer, displayX, displayY, worldCoord)) {
         return false;
     }
 

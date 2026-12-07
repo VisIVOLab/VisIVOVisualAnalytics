@@ -173,6 +173,16 @@ void hideCustomWcsOverlay(vtkAxisActor2D *xAxis, vtkAxisActor2D *yAxis, vtkTextA
 
 }  // namespace
 
+CubeGeom::ImageGutter vtkWindowImage::wcsGutter(const int size[2]) const
+{
+    CubeGeom::ImageGutter gutter;
+    gutter.left = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
+    gutter.right = 34.;
+    gutter.bottom = 58.;
+    gutter.top = 28.;
+    return gutter;
+}
+
 void vtkWindowImage::updateWcsOverlay()
 {
     if (this->suspendHeavyOverlayUpdates) {
@@ -299,11 +309,7 @@ void vtkWindowImage::updateWcsOverlay()
     // the image, as they always did. The same frame the cube's slice overlay uses
     // (CubeGeom::axisFrameFor, but that one stops at the image's border); this
     // viewer has no colour-bar column, so its gutter is the room the labels need.
-    CubeGeom::ImageGutter gutter;
-    gutter.left = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
-    gutter.right = 34.;
-    gutter.bottom = 58.;
-    gutter.top = 28.;
+    const CubeGeom::ImageGutter gutter = this->wcsGutter(size);
     const CubeGeom::AxisFrame frame =
             CubeGeom::axisFrameFor(size, renderer->GetActiveCamera(), imageData, gutter,
                                     16., /*spanViewport=*/projected);
@@ -324,16 +330,16 @@ void vtkWindowImage::updateWcsOverlay()
     const double axXmax = frame.xmax;
     const double axYmin = frame.ymin;
     const double axYmax = frame.ymax;
-    configureAxisActor(this->overlayXAxis, axisX, bottomMargin, xRight, bottomMargin);
-    configureAxisActor(this->overlayYAxis, axisX, yTop, axisX, bottomMargin);
+    configureAxisActor(this->overlayXAxis, axisX, bottomMargin, xRight, bottomMargin, true);
+    configureAxisActor(this->overlayYAxis, axisX, yTop, axisX, bottomMargin, true);
     this->overlayXAxis->SetTitle("");
     this->overlayXTitleActor->SetInput(this->remoteOverlayAxisTitle(0).toStdString().c_str());
-    this->overlayXTitleActor->SetDisplayPosition((axisX + xRight) / 2,
-                                                 static_cast<int>(bottomMargin / 2.0) - 2);
+    placeInViewport(this->overlayXTitleActor, (axisX + xRight) / 2,
+                    static_cast<int>(bottomMargin / 2.0) - 2);
     this->overlayYAxis->SetTitle("");
     this->overlayYTitleActor->SetInput(this->remoteOverlayAxisTitle(1).toStdString().c_str());
-    this->overlayYTitleActor->SetDisplayPosition(static_cast<int>(leftMargin / 3.0),
-                                                 (bottomMargin + yTop) / 2);
+    placeInViewport(this->overlayYTitleActor, static_cast<int>(leftMargin / 3.0),
+                    (bottomMargin + yTop) / 2);
 
     bool xOk = false;
     const double xMin = this->remoteVoxelToWcs(0, axXmin, &xOk);
@@ -434,9 +440,9 @@ void vtkWindowImage::updateWcsOverlay()
             xProp->SetJustificationToRight();
         else
             xProp->SetJustificationToCentered();
-        this->overlayXTickActors[static_cast<std::size_t>(i)]->SetDisplayPosition(
-                static_cast<int>(axisX + t * (xRight - axisX)),
-                static_cast<int>(bottomMargin - 18));
+        placeInViewport(this->overlayXTickActors[static_cast<std::size_t>(i)],
+                        static_cast<int>(axisX + t * (xRight - axisX)),
+                        static_cast<int>(bottomMargin - 18));
 
         const QString yLabel =
                 yr.ok ? this->formatRemoteOverlayCoordinate(1, yr.y, spanY) : QString();
@@ -450,10 +456,10 @@ void vtkWindowImage::updateWcsOverlay()
             yProp->SetVerticalJustificationToBottom();
         else
             yProp->SetVerticalJustificationToCentered();
-        this->overlayYTickActors[static_cast<std::size_t>(i)]->SetDisplayPosition(
-                static_cast<int>(axisX - 10),
-                static_cast<int>(bottomMargin + t * (yTop - bottomMargin))
-                        + (i == 0 ? 2 : 0));
+        placeInViewport(this->overlayYTickActors[static_cast<std::size_t>(i)],
+                        static_cast<int>(axisX - 10),
+                        static_cast<int>(bottomMargin + t * (yTop - bottomMargin))
+                                + (i == 0 ? 2 : 0));
         this->overlayYTickActors[static_cast<std::size_t>(i)]->VisibilityOn();
     }
     // Only as many x labels as fit side by side; this viewer keeps the leftmost
@@ -495,8 +501,8 @@ void vtkWindowImage::updateWcsOverlay()
             : visivo::yAxisTitleX(axisX, axisX - 74.0, 8.0, yLabelChars, 7.5, 10.0);
     // Just left of the labels, which follow the image: a title kept at the
     // window's edge floated far from an axis that now starts at the image.
-    this->overlayYTitleActor->SetDisplayPosition(static_cast<int>(std::max(8.0, clearX)),
-                                                 (bottomMargin + yTop) / 2);
+    placeInViewport(this->overlayYTitleActor, static_cast<int>(std::max(8.0, clearX)),
+                    (bottomMargin + yTop) / 2);
 
     // The x title goes below the tick labels as they are drawn (issue #516):
     // at a fixed height it sat over them once the labels grew (font 16, and in
@@ -519,7 +525,7 @@ void vtkWindowImage::updateWcsOverlay()
     // Right under the labels, wherever the axis sits: the axis now follows the
     // image, so a fixed fraction of its height left the title far below it.
     const double xTitleY = std::max(xTitleHalf + 1.0, labelsBottom - 8.0 - xTitleHalf);
-    this->overlayXTitleActor->SetDisplayPosition((axisX + xRight) / 2, static_cast<int>(xTitleY));
+    placeInViewport(this->overlayXTitleActor, (axisX + xRight) / 2, static_cast<int>(xTitleY));
 
     qDebug().noquote()
             << QStringLiteral("[wcs-overlay] updated ticks x=%1..%2 y=%3..%4 size=%5x%6 renderer=%7 renderWindow=%8 xAxis=%9 yAxis=%10 xTitle=%11 yTitle=%12 endpoints=(%13,%14)->(%15,%16) outer=%17")
