@@ -282,6 +282,57 @@ def reference_celestial_grid(path: str) -> tuple[dict[str, Any], list[int]]:
     return target, [ny, nx]
 
 
+# A target pixel is kept when at least this share of its interpolation weight
+# comes from valid source pixels: the border of the valid area then stays where
+# it is (half the weight is valid on the line between a valid and a blank pixel)
+# instead of being eaten, or grown, by the width of the kernel.
+_REPROJECT_MIN_VALID_WEIGHT = 0.5
+
+
+def _reproject_blank_aware(reproject_fn, image, src_wcs, target_wcs, shape_out, **kwargs):
+    """Reproject ``image`` without letting its blank pixels spread.
+
+    ``reproject_interp`` and ``reproject_exact`` both give NaN to every target
+    pixel whose kernel touches a blank (NaN or infinite) source pixel, so a
+    masked map lost every pixel next to its mask and, for a source finer than the
+    target, every coarse pixel that held a single blank one: half of a masked
+    map's valid pixels in the field that raised this. Instead the blank pixels
+    carry no weight: the image (blanks as 0) and its validity mask (1 valid, 0
+    blank) are reprojected with the same kernel, and the result is their ratio,
+    that is the mean of the VALID source pixels the kernel covers. Pixels with
+    less than ``_REPROJECT_MIN_VALID_WEIGHT`` of valid weight stay blank.
+
+    Returns ``(array, blank_fraction)``; ``blank_fraction`` is the share of the
+    source pixels that were blank. A source with none goes through the plain
+    reprojection, so its result is what it always was.
+    """
+    valid = np.isfinite(image)
+    blank_fraction = float(1.0 - valid.mean()) if valid.size else 0.0
+    if valid.all():
+        result, _ = reproject_fn((image, src_wcs), target_wcs, shape_out=shape_out, **kwargs)
+        return result, 0.0
+    weighted, _ = reproject_fn(
+        (np.where(valid, image, 0.0).astype(np.float32), src_wcs), target_wcs,
+        shape_out=shape_out, **kwargs)
+    weight, _ = reproject_fn(
+        (valid.astype(np.float32), src_wcs), target_wcs, shape_out=shape_out, **kwargs)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        result = np.where(weight >= _REPROJECT_MIN_VALID_WEIGHT, weighted / weight, np.nan)
+    return result, blank_fraction
+
+
+def blank_pixel_note(blank_fraction: float) -> str:
+    """What the reprojection did with the source's blank pixels, in words."""
+    if not blank_fraction > 0.0:
+        return "The source has no blank pixels."
+    return (
+        f"{blank_fraction * 100:.1f}% of the source pixels are blank: they carry no weight "
+        f"(each output pixel is the mean of the valid pixels it covers), and an output pixel "
+        f"stays blank when less than {int(_REPROJECT_MIN_VALID_WEIGHT * 100)}% of its weight "
+        "is valid."
+    )
+
+
 def worker_reproject(
     path: str,
     output_path: str,
@@ -293,6 +344,10 @@ def worker_reproject(
 
     ``order`` = 1 → bilinear interpolation (reproject_interp)
     ``order`` = 3 → exact flux-conserving reproject (reproject_exact)
+
+    Blank (NaN) source pixels carry no weight and do not spread to their
+    neighbours (:func:`_reproject_blank_aware`); the result says what share of
+    the source was blank (``blank_fraction``, ``blank_note``).
 
     The reprojected array is written to ``output_path`` as a new FITS file and
     registered back in the session registry by the caller.
@@ -324,6 +379,9 @@ def worker_reproject(
         if image.ndim != 2:
             raise ValueError(f"Reprojection needs a 2-D plane, got shape {image.shape}.")
         image = np.array(image, dtype=np.float32)
+        # How many sky planes the file holds; only the first is reprojected, and
+        # the caller is told so (a cube is not a map).
+        source_planes = int(raw.size // image.size) if image.size else 1
         src_header = dataset.header.copy()
         # What the source's WCS is built from: the repaired header (a unit
         # spelled 'DEGREE' would fail as written), while ``src_header`` stays the
@@ -341,19 +399,17 @@ def worker_reproject(
     target_wcs = _WCS(target_header, relax=True)
     target_shape_tuple = (int(target_shape[0]), int(target_shape[1]))
 
+    src_celestial = _WCS(src_wcs_header, relax=True).celestial
     if order == 3:
-        result_arr, footprint = reproject_exact(
-            (image, _WCS(src_wcs_header, relax=True).celestial),
-            target_wcs.celestial,
-            shape_out=target_shape_tuple,
-        )
+        result_arr, blank_fraction = _reproject_blank_aware(
+            reproject_exact, image, src_celestial, target_wcs.celestial, target_shape_tuple)
     else:
-        result_arr, footprint = reproject_interp(
-            (image, _WCS(src_wcs_header, relax=True).celestial),
-            target_wcs.celestial,
-            shape_out=target_shape_tuple,
-            order=order,
-        )
+        result_arr, blank_fraction = _reproject_blank_aware(
+            reproject_interp, image, src_celestial, target_wcs.celestial, target_shape_tuple,
+            order=order)
+    blank_note = blank_pixel_note(blank_fraction)
+    logger.info("[reproject] %s order=%s source_planes=%s: %s",
+                _os.path.basename(path), order, source_planes, blank_note)
 
     result_arr = result_arr.astype(np.float32)
     out_header = target_header.copy()
@@ -380,6 +436,11 @@ def worker_reproject(
         "bunit": str(out_header.get("BUNIT", "")),
         "output_path": output_path,
         "order": order,
+        # Blank source pixels do not spread (see _reproject_blank_aware).
+        "blank_fraction": blank_fraction,
+        "blank_note": blank_note,
+        # 1 for an image; N > 1: the file is a cube and plane 0 was used.
+        "source_planes": source_planes,
     }
 
 
