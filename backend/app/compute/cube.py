@@ -23,6 +23,7 @@ from ._common import (  # noqa: F401
     _b64f32,
     _b64i32,
     _b64f32_compressed,
+    _b64u8_compressed,
     _b64i32_compressed,
     _finite_range,
     _integrated_spacing,
@@ -1079,7 +1080,8 @@ def _image_tile_from_pyramid(pyramid: str, level: int, tile_x: int, tile_y: int,
 
 def worker_cube_preview(path: str, downsample: int,
                         pyramid_path: str | None = None,
-                        value_scale: float = 1.0) -> dict[str, Any]:
+                        value_scale: float = 1.0,
+                        default_mask: bool = True) -> dict[str, Any]:
     """The cube seen every ``downsample`` voxels along each axis, for the
     desktop's first view of a large cube.
 
@@ -1088,11 +1090,15 @@ def worker_cube_preview(path: str, downsample: int,
     read from one pyramid level without touching the cube's file (issue #320);
     otherwise, or when that pyramid turns out stale or unreadable, every
     ``downsample``-th voxel of the cube. Both have the same shape; ``source``
-    says which was used."""
+    says which was used.
+
+    A cube with a spectral axis also carries its default line mask on the
+    preview's grid (``default_mask``, issue #755; ``app.line_mask``) unless the
+    caller turns it off with ``default_mask=False``."""
     stride = max(1, int(downsample))
     if pyramid_path and stride > 1:
         try:
-            return _cube_preview_from_pyramid(path, stride, pyramid_path, value_scale)
+            return _cube_preview_from_pyramid(path, stride, pyramid_path, value_scale, default_mask)
         except Exception as exc:  # noqa: BLE001 - e.g. the file changed since the check
             logger.warning("[preview] the brick pyramid of %s was not used: %s", path, exc)
     dataset = ScientificFitsDataset(path)
@@ -1108,7 +1114,8 @@ def worker_cube_preview(path: str, downsample: int,
         # Only a cube with a spectral axis: elsewhere neighbours along the third
         # axis are not channels.
         from ..noise_threshold import array_pieces
-        pieces = array_pieces(data) if dataset.declares_spectral_axis() else []
+        spectral = dataset.declares_spectral_axis()
+        pieces = array_pieces(data) if spectral else []
     finally:
         hdul.close()
 
@@ -1123,11 +1130,13 @@ def worker_cube_preview(path: str, downsample: int,
                 if np.isfinite(sample).any() else None)
     return _preview_answer(preview, defaults, {
         "source": "strided", "level": None, "levels": None, "level_factors": None,
-        "factors": [stride] * 3, "voxel_offset": 0.0}, value_scale)
+        "factors": [stride] * 3, "voxel_offset": 0.0}, value_scale,
+        _preview_line_mask(preview, spectral and default_mask))
 
 
 def _cube_preview_from_pyramid(path: str, stride: int, pyramid_path: str,
-                               value_scale: float = 1.0) -> dict[str, Any]:
+                               value_scale: float = 1.0,
+                               default_mask: bool = True) -> dict[str, Any]:
     """:func:`worker_cube_preview` from the cube's brick pyramid: refused
     (StalePyramid) when the cube's file changed since it was built."""
     from ..brick_pyramid import BrickPyramid  # noqa: PLC0415
@@ -1151,7 +1160,9 @@ def _cube_preview_from_pyramid(path: str, stride: int, pyramid_path: str,
         defaults = (structured_defaults(sample, pieces, int(np.prod(shape0)))
                     if sample.size else None)
         info = describe(level, stride, pyr.levels)
-    return _preview_answer(preview, defaults, info, value_scale)
+        spectral = declares_spectral_axis(path)
+    return _preview_answer(preview, defaults, info, value_scale,
+                           _preview_line_mask(preview, spectral and default_mask))
 
 
 def _sample_and_pieces(pyr, spectral: bool = True) -> tuple[np.ndarray, list[np.ndarray]]:
@@ -1252,11 +1263,24 @@ def worker_cube_region_level_raw(path: str, level: int, x0: int, x1: int, y0: in
     }
 
 
+def _preview_line_mask(preview: np.ndarray, wanted: bool):
+    """The default line mask of a preview of a spectral cube
+    (:func:`app.line_mask.default_line_mask`), or None where it is not wanted
+    or there is nothing to draw through it."""
+    if not wanted:
+        return None
+    from ..line_mask import default_line_mask  # noqa: PLC0415
+    return default_line_mask(preview)
+
+
 def _preview_answer(preview: np.ndarray, defaults, info: dict[str, Any],
-                    value_scale: float = 1.0) -> dict[str, Any]:
+                    value_scale: float = 1.0, line_mask=None) -> dict[str, Any]:
     """The preview answer. ``defaults`` is a
     :class:`~app.noise_threshold.Defaults` (the default threshold and colour
-    range, issue #755) or None."""
+    range, issue #755) or None; ``line_mask`` the preview's default mask
+    (:class:`~app.line_mask.LineMask`) or None. The top-level default threshold
+    and range stay those of the plain view: a client that does not know the mask
+    draws that; the mask's own come with it, in ``default_mask``."""
     threshold = None if defaults is None else float(defaults.threshold)
     low = None if defaults is None else defaults.low
     high = None if defaults is None else defaults.high
@@ -1274,6 +1298,20 @@ def _preview_answer(preview: np.ndarray, defaults, info: dict[str, Any],
     # brings it to ~70-90 MB on the wire and shaves seconds off the tunnel
     # transit on slow links.
     compression, data_b64 = _b64f32_compressed(preview, level=1)
+    default_mask = None
+    if line_mask is not None:
+        mask_range = clamp_range(float(line_mask.low) * value_scale,
+                                 float(line_mask.high) * value_scale, range_min, range_max)
+        mask_compression, mask_b64 = _b64u8_compressed(line_mask.mask, level=1)
+        default_mask = {
+            "voxels": int(line_mask.voxels),
+            "compression": mask_compression,
+            "data_base64": mask_b64,
+            "threshold": float(line_mask.threshold) * value_scale,
+            "range": list(mask_range) if mask_range else None,
+            "plain_threshold": threshold,
+            "plain_range": list(default_range) if default_range else None,
+        }
     return {
         "width": int(preview.shape[2]),
         "height": int(preview.shape[1]),
@@ -1283,6 +1321,7 @@ def _preview_answer(preview: np.ndarray, defaults, info: dict[str, Any],
         "range_max": range_max,
         "default_threshold": threshold,
         "default_range": list(default_range) if default_range else None,
+        "default_mask": default_mask,
         "compression": compression,
         "data_base64": data_b64,
         **info,

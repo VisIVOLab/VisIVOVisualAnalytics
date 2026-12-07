@@ -37,6 +37,72 @@ appears and a final one when it is complete. Once the user moves the slider or
 edits the field, that threshold is used and kept across Local and Remote.
 Until then the desktop's own starting value is not sent to the backend.
 
+## The default line mask
+
+The default 3-D view of a cube with a declared spectral axis
+(`declares_spectral_axis`) is drawn through a mask, not a cut (issue #755).
+On faint line cubes the default cut of the two sections below can sit at about
+7σ with the line emission entirely under it; a lower cut shows a fog (at 3σ about 0.1 % of the noise voxels pass), so no
+single threshold on the raw cube can serve. What tells a line from noise is
+what SoFiA uses, and `app/line_mask.py` does the same on the array the view is
+built from (the preview, the render session's cube):
+
+0. **Scale**: each pixel's spectrum is centred and divided by its own median and
+   1.4826 x MAD (`pixel_noise`, from about 48 channels spread over the spectrum,
+   the σ map averaged over 3 x 3 pixels; skipped under 24 channels). Without it
+   the stripes of raised noise along a map's edge, which real maps have, light up whole columns of any global cut. It is the role of SoFiA's
+   noise scaling.
+1. **Clip** at ±3.5σ, so an isolated spike weighs no more than a faint line voxel
+   and cannot pass once it is averaged with its neighbours.
+2. **Smooth** with a 3-channel boxcar along the spectrum and a 3 x 3 boxcar in
+   the sky, in slabs of 32 channels (temporaries a few channels deep).
+3. **Cut** at 3.5σ of the smoothed cube's own noise (median and lower-side σ,
+   `noise_threshold.lower_side_noise`: no symmetry test, so a cube whose
+   emission fills much of the field still has a measure).
+4. **Link**: keep the 6-connected components of at least 24 voxels
+   (`scipy.ndimage.label`; only the voxels set are read afterwards).
+
+The mask is on the grid of that array. The kept voxels are drawn with their
+own, unsmoothed values; `threshold` is the median (the mask selects, not a
+cut) and the colour range is the median to the 99.9th percentile of the kept
+voxels, each limited to the larger of its two spectral neighbours so a spike
+that lands on a line does not stretch it. Nothing is returned (the plain view
+stays) for a cube with fewer than 8 channels, no measurable noise, or no
+connected emission above the cut.
+
+Synthetic checks (`tests/test_line_mask.py`): a line of 2σ peak under 9000
+spikes of 5 to 60σ is the whole mask and no spike is in it; Gaussian and
+heavy-tailed (Student t, 3 degrees) noise give none; a compact source of 200σ
+is kept; for a 9σ line the mask holds 97 % or more of what the plain threshold
+shows and more voxels; a stripe of 4x noise stays dark.
+On real cubes of 40 to 77 M voxels it costs 0.35 to 0.75 s in one thread (the
+preview's read and compression cost several seconds); the stripes of raised
+noise at a map's edge that fill a plain threshold's view are absent from it.
+
+Limits: smoothing three channels and three pixels dilutes lines narrower than
+that, and a source one voxel wide (a bright unresolved point in one channel) is
+clipped and then removed by the link. A decimated preview is smoothed on its
+own, coarser grid. The 3.5σ and 24-voxel parameters are those of the first
+version, set on these cubes; the mask is a default view, not a source finder
+(SoFiA's reliability and its own tools are in Sources & Kinematics).
+
+Local and Remote use the same function: the preview answer carries the mask
+(`default_mask` of [`POST /v1/cube/preview`](../backend-api/cube.md#post-v1cubepreview)),
+the render session computes it on the cube it holds in memory and draws the
+volume through it (the voxels outside the mask take the cube's minimum in the
+volume's own array; the slices read the cube). Chunked (above 256 MB) and
+out-of-core sessions keep the plain view for now.
+
+What a client does with it: asks the preview with `default_mask: true`; draws the
+volume through the mask (the voxels outside it transparent, whatever the
+threshold) with the view's threshold and colour range from the answer's
+`default_mask`; offers one *Default mask* switch among the 3-D controls; on
+switching off, takes `plain_threshold` and `plain_range` and draws the cube
+as before; keeps a threshold or range the user typed, whichever view is shown.
+A remote view sends `set_default_mask` and reads the new `levels`. After a
+full-resolution fetch the mask of the preview is repeated over the cube's voxels
+(each preview voxel stands for `factors` cube voxels).
+
 ## Spikes against emission
 
 Some cubes have noise made of isolated single-channel spikes. The cut above

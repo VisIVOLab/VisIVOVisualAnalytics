@@ -337,6 +337,28 @@ class CubePreviewRequest(BaseModel):
     #: multiplied by this factor (``PhysicalUnitsInfo.columns["value"].factor``); 1 is the
     #: file's own (code) units.
     value_scale: float = Field(1.0, gt=0, allow_inf_nan=False)
+    #: A cube with a spectral axis comes with its default line mask (issue
+    #: #755, ``app.line_mask``); false: none is computed (the plain threshold
+    #: view the user switched back to).
+    default_mask: bool = True
+
+
+class DefaultMaskInfo(BaseModel):
+    """The default view of a spectral-line cube drawn THROUGH a mask (issue #755).
+
+    ``data_base64`` is the mask on the preview's own grid (same width, height
+    and depth, z-major like the preview), one byte per voxel, 1 where the voxel
+    is kept, compressed as ``compression`` says (the preview's convention). The
+    view through it starts at ``threshold`` with the colour map over ``range``
+    (null: the data range); ``plain_threshold`` and ``plain_range`` are the
+    plain threshold view the user switches back to."""
+    voxels: int
+    compression: str = ""
+    data_base64: str = ""
+    threshold: float
+    range: list[float] | None = None
+    plain_threshold: float | None = None
+    plain_range: list[float] | None = None
 
 
 class CubePreviewResponse(BaseModel):
@@ -355,6 +377,11 @@ class CubePreviewResponse(BaseModel):
     # stretch the data range (issue #755), never wider than range_min..range_max;
     # null: the data range.
     default_range: list[float] | None = None
+    # The default line mask of a spectral-line cube (issue #755); null for any
+    # other cube, for one with no connected emission, and when it was not asked
+    # for. ``default_threshold`` and ``default_range`` above stay those of the
+    # plain view.
+    default_mask: DefaultMaskInfo | None = None
     # Empty string = uncompressed raw float32 (legacy default).
     # "qt-zlib"  = zlib bytes with 4-byte big-endian length prefix
     #              (Qt's qUncompress convention). Required for the

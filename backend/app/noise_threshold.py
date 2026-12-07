@@ -113,6 +113,29 @@ def noise_fit(sample: np.ndarray, n_voxels: int,
     return NoiseFit(med + k * sigma, med, sigma)
 
 
+def lower_side_noise(sample: np.ndarray) -> tuple[float, float] | None:
+    """(median, σ) of the noise in ``sample``, read from the side emission does
+    not reach: σ is 1.4826 x the median distance of the values below the median.
+    Unlike :func:`noise_fit` there is no symmetry test, so a cube whose emission
+    fills much of the field (a Galactic CO map) still has a measure; it is the
+    noise of the default line mask (:mod:`app.line_mask`). Exact zeros are
+    blanks when they are more than 1 % of the values and the data is not
+    quantized, as in :func:`noise_fit`. None below 1000 voxels or when σ is not
+    positive."""
+    s = np.asarray(sample).ravel()
+    s = s[np.isfinite(s)]
+    if s.size and np.count_nonzero(s == 0.0) > 0.01 * s.size and not _quantized(s):
+        s = s[s != 0.0]
+    if s.size < 1000:
+        return None
+    med = float(np.median(s))
+    below = s[s < med]
+    if below.size < 100:
+        return None
+    sigma = _MAD_TO_SIGMA * float(np.median(med - below))
+    return (med, sigma) if sigma > 0.0 and math.isfinite(sigma) else None
+
+
 def _quantized(s: np.ndarray) -> bool:
     """Whether the values take few distinct levels (integer counts, or BSCALE
     data whose noise spans a few steps): then exact zeros are noise."""
