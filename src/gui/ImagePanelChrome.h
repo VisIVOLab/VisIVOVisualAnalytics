@@ -93,6 +93,7 @@ private:
     QPointer<QWidget> m_backdrop;
     std::vector<visivo::panels::PxRect> m_plots;
     QSize m_plotsFor;
+    QColor m_backdropColour;   ///< the colour last put in the backdrop's style sheet
     std::array<Panel, kMaxPanels> m_panels;
     QStringList m_layerNames;
     int m_count{ 0 };

@@ -40,6 +40,9 @@ void ImagePanelChrome::make(int panel)
     p.barHost = new QWidget(m_view);
     p.barHost->setAttribute(Qt::WA_TransparentForMouseEvents);
     p.barHost->setObjectName(u"imagePanelBarHost"_s);
+    // The theme gives every QWidget the window's background: the host spans the whole
+    // plot, so only its bar may paint.
+    p.barHost->setStyleSheet(u"QWidget#imagePanelBarHost { background: transparent; }"_s);
 
     const PaneGrid::HeaderParts parts = PaneGrid::makeHeader(m_view, false);
     p.header = parts.header;
@@ -85,6 +88,10 @@ void ImagePanelChrome::restyle(int panel)
     // Opaque: the header stands over the render widget, which has nothing of its own there.
     PaneGrid::styleChrome(p.frame, p.dot, p.header, panel == m_active, false,
                           QColor(QLatin1StringView(VisivoTheme::kBackground())));
+    // Over the whole panel, the plot included: only the border may paint (the theme's
+    // QWidget background would cover the picture, the header and the bar).
+    p.frame->setStyleSheet(p.frame->styleSheet()
+                           + u" QFrame#paneFrame { background: transparent; }"_s);
 }
 
 void ImagePanelChrome::setCount(int count)
@@ -141,10 +148,10 @@ void ImagePanelChrome::setPlots(const std::vector<visivo::panels::PxRect> &plots
 {
     if (!m_backdrop || !m_view || m_count == 0)
         return;
-    QPalette palette = m_backdrop->palette();
-    if (palette.color(QPalette::Window) != background) {
-        palette.setColor(QPalette::Window, background);
-        m_backdrop->setPalette(palette);
+    // A style sheet, not the palette: the theme's QWidget background rule wins over a palette.
+    if (m_backdropColour != background) {
+        m_backdropColour = background;
+        m_backdrop->setStyleSheet(u"QWidget#imagePanelBackdrop { background: %1; }"_s.arg(background.name()));
     }
     // Called at every frame: nothing is touched while the plots stay where they were.
     if (m_backdrop->isVisible() && plots == m_plots && m_plotsFor == m_view->size())
