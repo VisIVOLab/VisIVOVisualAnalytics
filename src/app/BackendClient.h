@@ -273,6 +273,9 @@ struct BackendOpenDatasetResult
     /// missing (see visivo::beam::intensityUnit), and the note saying how.
     QString intensityUnit;
     QString intensityUnitNote;
+    /// "header", "user" (typed with setDatasetIntensityUnit), "inferred" or
+    /// "none"; empty from a backend older than #742.
+    QString intensityUnitSource;
     /// Size-aware loading policy (added for Pattern B).
     /// ``recommendedLoadMode`` is "auto_full" when the cube fits the
     /// laptop's RAM/VTK budget comfortably, or "preview_only" when the
@@ -2823,6 +2826,9 @@ public:
     /// POST /v1/datasets/beam: type the beam of a dataset whose header has
     /// none, or forget it (issue #416).
     visivo::beam::BeamResult setDatasetBeam(const visivo::beam::BeamRequest &request) const;
+    /// POST /v1/datasets/intensity_unit: type the unit of a dataset whose
+    /// header has no BUNIT, or forget it (issue #742).
+    visivo::beam::UnitResult setDatasetIntensityUnit(const visivo::beam::UnitRequest &request) const;
     /// POST /v1/datasets/units: type the physical units of a simulation
     /// volume, or forget them (issue #524).
     visivo::units::UnitsResult setDatasetUnits(const QString &datasetId,

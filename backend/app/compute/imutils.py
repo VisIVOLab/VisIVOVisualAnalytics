@@ -378,6 +378,9 @@ def worker_filter_fits(input_path: str, output_path: str, smooth_fwhm_pixels: fl
             raise ValueError("This FITS file has no image data to filter.")
         header = hdu.header.copy()
         data = np.asarray(hdu.data, dtype=np.float64)
+    # A unit typed for a file without BUNIT (issue #742) is the file's unit here too.
+    from ..fits_dataset import apply_typed_intensity_unit  # noqa: PLC0415
+    apply_typed_intensity_unit(header, input_path)
 
     squeezed = np.squeeze(data)
     if squeezed.ndim not in (2, 3):

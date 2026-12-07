@@ -12,6 +12,8 @@ from astropy.io import fits
 from astropy import units as u
 from astropy.wcs import WCS
 
+from .display_units import spectral_unit_spelling
+
 logger = logging.getLogger("visivo.fits")
 
 
@@ -228,6 +230,25 @@ def intensity_unit_from_header(header) -> tuple[str, str]:
 
 #: COMMENT on a product whose beam was typed (``/v1/datasets/beam``).
 USER_BEAM_NOTE = "Beam typed by the user: the source header has no complete BMAJ/BMIN."
+#: COMMENT on a product whose intensity unit was typed (``/v1/datasets/intensity_unit``).
+USER_UNIT_NOTE = "Intensity unit typed by the user: the source header has no BUNIT."
+
+
+def apply_typed_intensity_unit(header, path) -> bool:
+    """Write the intensity unit the user typed for ``path`` (issue #742) into
+    ``header`` - a copy the caller owns - when it has no BUNIT, with the comment
+    that says whose word the unit is. True when it was applied. Every reader of
+    the header of a file that is not a :class:`ScientificFitsDataset` calls this
+    too, so a product written from it carries the unit."""
+    if str(header.get("BUNIT", "") or "").strip():
+        return False
+    from . import beam_override_store  # noqa: PLC0415
+    typed = beam_override_store.get_intensity_unit(path)
+    if not typed:
+        return False
+    header["BUNIT"] = typed
+    header.add_comment(USER_UNIT_NOTE)
+    return True
 
 
 def copy_intensity_provenance(src_header, out_header, skip_note: bool = False) -> None:
@@ -235,6 +256,10 @@ def copy_intensity_provenance(src_header, out_header, skip_note: bool = False) -
     are when the source has no BUNIT: TEMPSCAL (and ETAL) as machine-readable
     cards, and the note naming the keyword the unit came from."""
     if str(src_header.get("BUNIT", "") or "").strip():
+        # A unit typed by the user (issue #742) is in the dataset's header copy
+        # with its note: the product says whose word the unit is.
+        if not skip_note and any(str(c) == USER_UNIT_NOTE for c in src_header.get("COMMENT", [])):
+            out_header.add_comment(USER_UNIT_NOTE)
         return
     for key in ("TEMPSCAL", "ETAL"):
         if key in src_header and key not in out_header:
@@ -487,6 +512,11 @@ class ScientificFitsDataset:
                         if key in primary:
                             header[key] = primary[key]
                             break
+        # An intensity unit typed for a header without BUNIT (issue #742) is
+        # written into this copy, so everything derived from the dataset's
+        # header - products, exports, colour bars - carries it as if the file
+        # had the card. The header of the file is untouched.
+        self.intensity_unit_source = "user" if apply_typed_intensity_unit(header, self.path) else ""
         self.header = header
         self.shape = tuple(shape) if shape is not None else ()
         self.naxis = int(header.get("NAXIS", 0))
@@ -503,6 +533,15 @@ class ScientificFitsDataset:
         from .volume_source import is_field_ref  # noqa: PLC0415
         if is_field_ref(self.path):
             self.intensity_unit_note = ""
+            self.intensity_unit_source = ""
+        elif self.intensity_unit_source == "user":
+            self.intensity_unit_note = USER_UNIT_NOTE
+        elif self.bunit:
+            self.intensity_unit_source = "header"
+        elif self.intensity_unit:
+            self.intensity_unit_source = "inferred"
+        else:
+            self.intensity_unit_source = "none"
         self.beam = BeamMetadata(
             major=float(header["BMAJ"]) if "BMAJ" in header else None,
             minor=float(header["BMIN"]) if "BMIN" in header else None,
@@ -1046,6 +1085,7 @@ class ScientificFitsDataset:
             # BTYPE or LABEL, issue #416); equal to bunit when it is present.
             "intensity_unit": self.intensity_unit,
             "intensity_unit_note": self.intensity_unit_note,
+            "intensity_unit_source": self.intensity_unit_source,
             "ctype": [str(self.header.get(f"CTYPE{i}", "")) for i in axes],
             "radesys": self.sky_system_cards()[0],
             "equinox": self.sky_system_cards()[1],
@@ -1125,7 +1165,8 @@ class ScientificFitsDataset:
     def spectral_axis_metadata(self, channel_start: int, channel_end: int) -> dict[str, Any]:
         spectral_fits_axis = self.cube_numpy_spectral_fits_axis()
         axis_label = str(self.header.get(f"CTYPE{spectral_fits_axis}", f"AXIS{spectral_fits_axis}")).strip()
-        axis_unit = str(self.sanitized_header.get(f"CUNIT{spectral_fits_axis}", self.header.get(f"CUNIT{spectral_fits_axis}", ""))).strip()
+        axis_unit = spectral_unit_spelling(str(self.sanitized_header.get(
+            f"CUNIT{spectral_fits_axis}", self.header.get(f"CUNIT{spectral_fits_axis}", ""))))
 
         if self.wcs is None:
             logger.warning(
@@ -1230,6 +1271,9 @@ class ScientificFitsDataset:
                 axis_unit = world_unit
         elif not axis_unit:
             axis_unit = world_unit
+        # One spelling on every route: the header's, WCSLIB's ('m s-1') and
+        # astropy's ('m / s') meet in the display name (#582, #742).
+        axis_unit = spectral_unit_spelling(axis_unit)
         return {
             "coordinates": coordinates,
             "axis_type": axis_label,

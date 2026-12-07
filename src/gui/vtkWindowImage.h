@@ -64,6 +64,7 @@ class QProgressDialog;
 class QFrame;
 class QLabel;
 class DatasetBeamControl;
+class DatasetUnitControl;
 class ToolResultDialog;
 class RegionPropertiesDialog;
 class PathProfileTool;
@@ -158,7 +159,11 @@ public:
     void setSkyFrame(const QString &radesys, double equinox);
     /// How the unit was inferred when BUNIT is missing, and where the beam
     /// came from ("header", "user", "none"); issue #416.
-    void setUnitAndBeamSource(const QString &unitNote, const QString &beamSource);
+    void setUnitAndBeamSource(const QString &unitNote, const QString &beamSource,
+                              const QString &unitSource = QString());
+    /// A unit typed in the Inspector (issue #742): the colour bar and every
+    /// readout that names the unit follow it.
+    void setIntensityUnit(const QString &unit, const QString &note, const QString &source);
 
     /// Switch the viewer to dynamic-spectrum / beamformed mode. Disables
     /// celestial-WCS specific tools (catalogue overlay, polarization vectors,
@@ -329,7 +334,7 @@ private:
     const std::array<double, 3> remoteDatasetCdelt;
     QString remoteDatasetRadesys;   ///< header RADESYS, "" when absent (setSkyFrame)
     double remoteDatasetEquinox{ std::numeric_limits<double>::quiet_NaN() };   ///< header EQUINOX
-    const QString remoteDatasetBunit;   ///< raw BUNIT from the FITS header (physical value unit)
+    QString remoteDatasetBunit;   ///< BUNIT of the header, else the unit typed or inferred (physical value unit)
     const QString remoteDegenerateAxesSummary;
     const QString remoteWcsStatus;
     const QString remoteWcsWarningMessage;
@@ -1394,9 +1399,11 @@ private:
     double m_beamMinorDeg{ std::numeric_limits<double>::quiet_NaN() };
     double m_beamPaDeg{ std::numeric_limits<double>::quiet_NaN() };
     QString m_intensityUnitNote;
+    QString m_intensityUnitSource;   ///< "header", "user", "inferred", "none" or empty
     QString m_beamSource;
     QPointer<QLabel> m_unitValueLabel;
     QPointer<DatasetBeamControl> m_beamControl;
+    QPointer<DatasetUnitControl> m_unitControl;
     void refreshUnitAndBeamRows();
     /// The file of the selected layer (the window's own file for the base image).
     QString selectedLayerPath() const;

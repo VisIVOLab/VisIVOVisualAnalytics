@@ -124,6 +124,7 @@ class QDockWidget;
 class QFrame;
 class QLabel;
 class DatasetBeamControl;
+class DatasetUnitControl;
 class PhysicalUnitsControl;
 class QComboBox;
 class QLineEdit;
@@ -433,6 +434,8 @@ public:
     /// The values' unit and, when it did not come from BUNIT, how it was
     /// inferred (issue #416). Shown in the Inspector and on spectrum axes.
     void setIntensityUnit(const QString &unit, const QString &note);
+    /// Where the unit came from; with it the Inspector offers to type one.
+    void setIntensityUnitSource(const QString &source);
     /// Where the beam came from: "header", "user" or "none" (issue #416).
     void setBeamSource(const QString &source);
     /// The y-axis title of this cube's spectra.
@@ -3951,9 +3954,11 @@ protected:
     double m_moment2dFitBottom{ -1. };
     QString m_brightnessUnit;   ///< raw BUNIT for the cursor readout (may be empty)
     QString m_intensityUnitNote;   ///< how the unit was inferred without BUNIT, or empty
+    QString m_intensityUnitSource; ///< "header", "user", "inferred", "none", or empty (older backend)
     QString m_beamSource;          ///< "header", "user", "none", or empty (older backend)
     QPointer<QLabel> m_unitValueLabel;
     QPointer<DatasetBeamControl> m_beamControl;
+    QPointer<DatasetUnitControl> m_unitControl;
     void refreshUnitAndBeamRows();
 
     // ── Simulation volumes (issue #524; vtkWindowCube_Simulation.cpp) ────────

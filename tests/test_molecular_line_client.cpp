@@ -210,3 +210,45 @@ void TestMolecularLineClient::theInferredUnitIsPreferredAndSaidOnTheAxis()
     QCOMPARE(beam::unitDisplay(QStringLiteral("K"), note), QStringLiteral("K (no BUNIT)"));
     QCOMPARE(beam::unitDisplay(QString(), QString()), QStringLiteral("-"));
 }
+
+void TestMolecularLineClient::aTypedUnitIsRequestedAnsweredAndNamed()
+{
+    // Issue #742: the unit of a header without BUNIT, typed in the Inspector.
+    beam::UnitRequest request;
+    request.datasetId = QStringLiteral("d1");
+    request.unit = QStringLiteral("  Jy/beam ");
+    const QJsonObject body = beam::unitRequestBody(request);
+    QCOMPARE(body.value(QStringLiteral("unit")).toString(), QStringLiteral("Jy/beam"));
+    QVERIFY(!body.contains(QStringLiteral("clear")));
+    request.clear = true;
+    const QJsonObject clearBody = beam::unitRequestBody(request);
+    QVERIFY(clearBody.value(QStringLiteral("clear")).toBool());
+    QVERIFY(!clearBody.contains(QStringLiteral("unit")));
+
+    const beam::UnitResult ok = beam::parseUnitResponse(QJsonObject{
+            { QStringLiteral("valid"), true },
+            { QStringLiteral("bunit"), QStringLiteral("K") },
+            { QStringLiteral("intensity_unit"), QStringLiteral("K") },
+            { QStringLiteral("intensity_unit_note"), QStringLiteral("typed") },
+            { QStringLiteral("intensity_unit_source"), QStringLiteral("user") } });
+    QVERIFY(ok.valid);
+    QCOMPARE(ok.unit, QStringLiteral("K"));
+    QCOMPARE(ok.source, QStringLiteral("user"));
+    const beam::UnitResult refused = beam::parseUnitResponse(QJsonObject{});
+    QVERIFY(!refused.valid && !refused.error.isEmpty());
+
+    // Only a header without BUNIT takes one; an old backend (empty source) cannot.
+    QVERIFY(beam::canSetUnit(QStringLiteral("none")));
+    QVERIFY(beam::canSetUnit(QStringLiteral("inferred")));
+    QVERIFY(beam::canSetUnit(QStringLiteral("user")));
+    QVERIFY(!beam::canSetUnit(QStringLiteral("header")));
+    QVERIFY(!beam::canSetUnit(QString()));
+
+    const QString note = QStringLiteral("Intensity unit typed by the user");
+    QCOMPARE(beam::unitDisplay(QStringLiteral("K"), note, QStringLiteral("user")),
+             QStringLiteral("K (typed)"));
+    QCOMPARE(beam::unitDisplay(QStringLiteral("K"), note, QStringLiteral("inferred")),
+             QStringLiteral("K (no BUNIT)"));
+    QCOMPARE(beam::unitDisplay(QStringLiteral("Jy/beam"), QString(), QStringLiteral("header")),
+             QStringLiteral("Jy/beam"));
+}

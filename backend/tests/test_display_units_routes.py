@@ -67,3 +67,28 @@ async def test_the_routes(client, auth_headers, tmp_path):
         "dataset_id": opened["dataset_id"], "moment_order": 0, "channel_start": 0,
         "channel_end": NZ - 1, "display_unit": "K"})
     assert bad.status_code >= 400 or not bad.json().get("valid", True)
+
+
+@pytest.mark.parametrize("cunit", ["m/s", "m s-1", "km/s", "km s-1"])
+def test_every_route_spells_the_spectral_unit_the_same_way(tmp_path, cunit):
+    """The same axis was reported as 'm / s', 'm s-1' and 'm/s' depending on the
+    route (issue #742): all of them give the display name now."""
+    from app.compute.moment import worker_moment
+    from app.compute.spectral import worker_spectral_aperture, worker_spectral_probe
+    from app.fits_dataset import ScientificFitsDataset
+    from app.spectral_axis import spectral_axis
+    path = _velocity_cube(tmp_path, unit="m/s" if cunit.lower().startswith("m") and "k" not in cunit.lower()
+                          else "km/s", name="c.fits")
+    with fits.open(path, mode="update") as hdul:
+        hdul[0].header["CUNIT3"] = cunit
+    want = "m/s" if "k" not in cunit.lower() else "km/s"
+    dataset = ScientificFitsDataset(str(path))
+    assert dataset.spectral_axis_metadata(0, NZ - 1)["axis_unit"] == want
+    assert dataset.geometry_metadata()["spectral_axis_unit"] == want
+    # The native axis of the WCS is in SI (WCSLIB), whatever the CUNIT: the
+    # spelling is the display name, the values are in that unit.
+    assert spectral_axis(str(path))["unit"] in ("m/s", "km/s")
+    # The probes read the WCS, in SI: the same spelling, the unit of their values.
+    assert worker_spectral_probe(str(path), 2, 1)["spectral_unit"] == "m/s"
+    assert worker_spectral_aperture(str(path), 2, 1, 1.0)["spectral_unit"] == "m/s"
+    assert worker_moment(str(path), 1, 0, NZ - 1, False, 0.0)["spectral_axis_unit"] == want

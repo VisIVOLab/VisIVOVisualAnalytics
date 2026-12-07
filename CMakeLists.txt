@@ -856,6 +856,8 @@ set(PROJECT_SOURCES
         src/gui/SnapshotCropDialog.h
         src/gui/DatasetBeamControl.cpp
         src/gui/DatasetBeamControl.h
+        src/gui/DatasetUnitControl.cpp
+        src/gui/DatasetUnitControl.h
         src/gui/PhysicalUnitsControl.cpp
         src/gui/PhysicalUnitsControl.h
         src/app/SimulationVolume.h

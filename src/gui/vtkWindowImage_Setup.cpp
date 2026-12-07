@@ -37,6 +37,7 @@
 #include "AssistantPanel.h"
 #include "CopilotActionRouter.h"
 #include "DatasetBeamControl.h"
+#include "DatasetUnitControl.h"
 #include "InspectorPanel.h"
 #include "theme/DockRowLayout.h"
 #include "ToolResultDialog.h"
@@ -1103,8 +1104,15 @@ void vtkWindowImage::setupInspector()
     panel->addPropertyRow(u"Path"_s, visivo::datasetPathLabel(this->filepath));
     panel->addPropertyRow(u"Session"_s, this->remoteSessionId);
     panel->addPropertyRow(u"Backend"_s, this->remoteBackendUrl);
-    m_unitValueLabel = new QLabel();
-    panel->addPropertyRow(u"Unit"_s, m_unitValueLabel.data());
+    m_unitControl = new DatasetUnitControl();
+    m_unitControl->setDataset(this->remoteBackendUrl, this->remoteBackendToken,
+                              this->remoteDatasetId);
+    m_unitValueLabel = m_unitControl->label();
+    panel->addPropertyRow(u"Unit"_s, m_unitControl.data());
+    connect(m_unitControl, &DatasetUnitControl::unitChanged, this,
+            [this](const QString &unit, const QString &note, const QString &source) {
+                this->setIntensityUnit(unit, note, source);
+            });
     m_beamControl = new DatasetBeamControl();
     m_beamControl->setDataset(this->remoteBackendUrl, this->remoteBackendToken,
                               this->remoteDatasetId);

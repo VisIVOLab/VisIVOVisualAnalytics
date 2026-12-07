@@ -6,9 +6,10 @@
 // lack BMAJ or BUNIT (issue #416: CHIMPS line cubes carry neither, only
 // TEMPSCAL = 'TA*').
 //
-// The backend can keep a beam typed by the user (POST /v1/datasets/beam) and
-// infers the intensity unit from TEMPSCAL/BTYPE/LABEL. These are the request,
-// the answer and the labels, header-only so the unit tests reach them.
+// The backend can keep a beam typed by the user (POST /v1/datasets/beam), keeps
+// an intensity unit typed the same way (POST /v1/datasets/intensity_unit, issue
+// #742) and otherwise infers the unit from TEMPSCAL/BTYPE/LABEL. These are the
+// requests, the answers and the labels, header-only so the unit tests reach them.
 
 #include <QJsonObject>
 #include <QJsonValue>
@@ -38,6 +39,26 @@ struct BeamResult
     double minorDeg{ std::numeric_limits<double>::quiet_NaN() };
     double paDeg{ 0.0 };
     /// "header", "user" or "none".
+    QString source;
+    QString note;
+};
+
+/// An intensity unit typed for a header without BUNIT (issue #742).
+struct UnitRequest
+{
+    QString datasetId;
+    QString unit;
+    bool clear{ false };
+};
+
+struct UnitResult
+{
+    bool valid{ false };
+    QString error;
+    /// The unit the dataset reports now (BUNIT, typed or inferred), its note
+    /// and where it came from: "header", "user", "inferred" or "none".
+    QString unit;
+    QString unitNote;
     QString source;
     QString note;
 };
@@ -74,6 +95,41 @@ inline BeamResult parseResponse(const QJsonObject &obj)
     if (!result.valid && result.error.isEmpty())
         result.error = QStringLiteral("The backend did not accept the beam.");
     return result;
+}
+
+inline QJsonObject unitRequestBody(const UnitRequest &request)
+{
+    QJsonObject body{ { QStringLiteral("dataset_id"), request.datasetId } };
+    if (request.clear)
+        body.insert(QStringLiteral("clear"), true);
+    else
+        body.insert(QStringLiteral("unit"), request.unit.trimmed());
+    return body;
+}
+
+inline UnitResult parseUnitResponse(const QJsonObject &obj)
+{
+    UnitResult result;
+    result.valid = obj.value(QStringLiteral("valid")).toBool();
+    result.error = obj.value(QStringLiteral("error")).toString();
+    const QString inferred = obj.value(QStringLiteral("intensity_unit")).toString();
+    result.unit = inferred.isEmpty() ? obj.value(QStringLiteral("bunit")).toString() : inferred;
+    result.unitNote = obj.value(QStringLiteral("intensity_unit_note")).toString();
+    result.source = obj.value(QStringLiteral("intensity_unit_source")).toString();
+    result.note = obj.value(QStringLiteral("note")).toString();
+    if (!result.valid && result.error.isEmpty())
+        result.error = QStringLiteral("The backend did not accept the unit.");
+    return result;
+}
+
+/// A unit can be typed when the header has no BUNIT: the backend then reports
+/// its source as "none" (nothing says), "inferred" (TEMPSCAL/BTYPE/LABEL) or
+/// "user" (to change it). "header" and an empty source (an older backend, a
+/// field of a simulation file) cannot take one.
+inline bool canSetUnit(const QString &source)
+{
+    return source == QLatin1String("user") || source == QLatin1String("none")
+            || source == QLatin1String("inferred");
 }
 
 inline bool hasBeam(double majorDeg, double minorDeg)
@@ -195,6 +251,14 @@ inline QString unitDisplay(const QString &unit, const QString &note)
     if (u.isEmpty())
         return note.trimmed().isEmpty() ? QStringLiteral("-") : QStringLiteral("unknown (no BUNIT)");
     return note.trimmed().isEmpty() ? u : QStringLiteral("%1 (no BUNIT)").arg(u);
+}
+
+/// The Inspector's "Unit" value, with a typed unit named as such.
+inline QString unitDisplay(const QString &unit, const QString &note, const QString &source)
+{
+    if (source == QLatin1String("user") && !unit.trimmed().isEmpty())
+        return QStringLiteral("%1 (typed)").arg(unit.trimmed());
+    return unitDisplay(unit, note);
 }
 
 }   // namespace visivo::beam
