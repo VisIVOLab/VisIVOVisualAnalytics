@@ -124,6 +124,13 @@ void TestMomentRange::aStretchOnADefaultPaneMovesItsSeed()
     s.followedStretch(0.2, 50.0);         // log floors the low end
     s.editorApplied(0.2, 50.0);           // an edit that keeps the floored range
     QVERIFY(!s.userSet);
+    // A switch to log floors the low end in the table: not a typed clip.
+    mr::PaneRangeState f;
+    f.seeded(-3.0, 50.0);
+    f.editorApplied(0.2, 50.0, 0.2, 50.0);
+    QVERIFY(!f.userSet);
+    f.editorApplied(0.5, 50.0, 0.2, 50.0);
+    QVERIFY(f.userSet);
     // On a chosen range the seed stays: the user's clip is not a default.
     mr::PaneRangeState c;
     c.seeded(0.0, 10.0);

@@ -8333,8 +8333,11 @@ void vtkWindowCube::onPaneLutEdited(LUTCustomizerWidget *editor, Pane2DView *p)
     // other than the seeded one, at the precision the editor shows, was typed there (#752).
     // A colour map or stretch edit alone leaves it; the seed follows a log stretch's floor.
     for (int i = 0; i < 4; ++i)
-        if (m_paneViews[i] == p)
-            m_paneRange[i].editorApplied(p->rangeMin(), p->rangeMax());
+        if (m_paneViews[i] == p) {
+            const std::array<double, 2> seedHere = LutScale::rangeFor(
+                editor->scaleMode(), m_paneRange[i].seedLo, m_paneRange[i].seedHi);
+            m_paneRange[i].editorApplied(p->rangeMin(), p->rangeMax(), seedHere[0], seedHere[1]);
+        }
     p->adoptLutState(QString::fromStdString(p->lookupTable()->GetObjectName()),
                      editor->scaleMode(), editor->scaleGamma());
     updateDisplaySectionForActivePane();
@@ -10324,6 +10327,7 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
             if (on) {
                 const double m = std::max(std::fabs(pv->rangeMin()), std::fabs(pv->rangeMax()));
                 pv->setRange(-m, m);   // emits rangeChanged → Linked range propagate
+                m_paneRange[m_activePane].chosen();   // also when the range was symmetric already
             }
         });
     }
@@ -10648,10 +10652,11 @@ void vtkWindowCube::propagatePaneLutWithinWindow(int srcSlot)
                                      src->invert());
             m_paneViews[j]->setRange(src->rangeMin(), src->rangeMax());
             // The range copied is the source's: the user's when theirs, else a default.
+            // A default copied over a peer's own clip (Reset, a stretch) is that peer's default now.
             if (m_paneRange[srcSlot].userSet)
                 m_paneRange[j].chosen();
             else
-                m_paneRange[j].followedStretch(src->rangeMin(), src->rangeMax());
+                m_paneRange[j].seeded(src->rangeMin(), src->rangeMax());
             refreshPaneLutStrip(j);
             flashPaneLutStrip(j);   // §5.5: the receiver flashes so propagation is VISIBLE
             ++receivers;

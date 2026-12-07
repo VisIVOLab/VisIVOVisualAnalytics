@@ -93,11 +93,14 @@ struct PaneRangeState
     }
     /// The LUT editor was applied: the table now holds lo..hi. A range other than the
     /// seeded one, at the precision the editor shows, was typed there.
-    void editorApplied(double lo, double hi)
+    /// expectLo/expectHi: the seed as the editor's own stretch would hold it (a switch to
+    /// log floors the low end in the table, which is not a typed clip).
+    void editorApplied(double lo, double hi, double expectLo, double expectHi)
     {
-        if (!sameAtDisplayedPrecision(lo, seedLo) || !sameAtDisplayedPrecision(hi, seedHi))
+        if (!sameAtDisplayedPrecision(lo, expectLo) || !sameAtDisplayedPrecision(hi, expectHi))
             userSet = true;
     }
+    void editorApplied(double lo, double hi) { editorApplied(lo, hi, seedLo, seedHi); }
 };
 
 } // namespace visivo::momentrange
