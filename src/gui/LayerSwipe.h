@@ -97,11 +97,23 @@ struct Crop
 /// plane's axes, so a vertical or horizontal divider cuts whole rows or columns.
 /// A rotated layer (a header that is turned against the base) is cut along a
 /// slanted line, which a rectangle of pixels cannot follow.
-inline bool axisAligned(const blend::Affine2D &m)
+///
+/// A layer placed on the base's sky by a fitted transform (another pixel scale,
+/// another reference point) carries tiny off-diagonal terms: it counts as drawn
+/// without rotation when the slant over its whole @p width x @p height stays under
+/// half of one of its own pixels. Cutting whole columns or rows already rounds by
+/// up to half a pixel, so the cut then lies within one pixel of the divider along
+/// the whole layer. Without a size, only an exact zero passes.
+inline bool axisAligned(const blend::Affine2D &m, int width = 0, int height = 0)
 {
-    const double scale = std::fabs(m.a) + std::fabs(m.d);
-    const double tol = 1e-9 * (scale > 0.0 ? scale : 1.0);
-    return std::fabs(m.b) <= tol && std::fabs(m.c) <= tol;
+    if (width <= 0 || height <= 0) {
+        const double scale = std::fabs(m.a) + std::fabs(m.d);
+        const double tol = 1e-9 * (scale > 0.0 ? scale : 1.0);
+        return std::fabs(m.b) <= tol && std::fabs(m.c) <= tol;
+    }
+    // x drifts by b per row (over height rows), y by c per column (over width).
+    return std::fabs(m.b) * height <= 0.5 * std::fabs(m.a)
+            && std::fabs(m.c) * width <= 0.5 * std::fabs(m.d);
 }
 
 /// The pixels of a @p width x @p height layer (placed in the plane by

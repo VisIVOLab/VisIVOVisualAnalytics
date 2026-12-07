@@ -20,6 +20,7 @@ private slots:
     void crop_twoLayersOfDifferentGridsMeetAtTheDivider();
     void side_firstIsLeftOrAbove();
     void rotation_isNotAxisAligned();
+    void anotherPixelScale_isAxisAlignedDespiteFitNoise();
     void span_coversTheEdgesWhateverTheSign();
     void pair_baseAgainstTheActiveLayer();
     void pair_baseActiveTakesTheNextVisible();

@@ -143,6 +143,23 @@ void TestLayerSwipe::rotation_isNotAxisAligned()
     turned.c = 0.4;
     turned.d = 0.9;
     QVERIFY(!axisAligned(turned));
+    QVERIFY(!axisAligned(turned, 100, 100));
+}
+
+void TestLayerSwipe::anotherPixelScale_isAxisAlignedDespiteFitNoise()
+{
+    // A layer on a coarser grid placed by a fitted transform: 1.33 base pixels per
+    // pixel, off-diagonal terms of fit noise. It is not rotated.
+    Affine2D fitted = grid(0.0, 1.33, 0.0, 1.33);
+    fitted.b = 2e-6;
+    fitted.c = -3e-6;
+    QVERIFY(!axisAligned(fitted));                // the exact test refuses it
+    QVERIFY(axisAligned(fitted, 135, 136));       // over its size the slant is far below half a pixel
+    // A small real rotation (1 degree) over a large layer slants by many pixels.
+    Affine2D turned = grid(0.0, 1.33, 0.0, 1.33);
+    turned.b = -1.33 * 0.017452;
+    turned.c = 1.33 * 0.017452;
+    QVERIFY(!axisAligned(turned, 600, 600));
 }
 
 void TestLayerSwipe::span_coversTheEdgesWhateverTheSign()

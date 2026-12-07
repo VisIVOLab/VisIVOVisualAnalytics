@@ -80,7 +80,7 @@ bool placement(vtkImageSlice *actor, blend::Affine2D *m, int *width, int *height
     if (*width < 1 || *height < 1)
         return false;
     *m = vtkWindowImage::layerDataToWorld(data, actor);
-    return axisAligned(*m);
+    return axisAligned(*m, *width, *height);
 }
 
 }   // namespace
