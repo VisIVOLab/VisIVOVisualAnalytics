@@ -333,3 +333,24 @@ void TestAstroMatch::aLinkedCursorGoesAcrossBySkyAndStopsAtTheEdge()
     QVERIFY(lv::cursorOnData(-0.5, 199.5, -0.5, 199.5, -0.5, 199.5));   // the edge is on it
     QVERIFY(!lv::cursorOnData(std::nan(""), 5.0, -0.5, 199.5, -0.5, 199.5));
 }
+
+void TestAstroMatch::aDecimatedPreviewKeepsTheDatasetsEdges()
+{
+    namespace lv = visivo::linkview;
+    // A 200 x 100 dataset shown as a stride-2 preview: centres 0, 2 .. 198 and 0 .. 98.
+    const double bounds[4] = { 0.0, 198.0, 0.0, 98.0 };
+    const double spacing[2] = { 2.0, 2.0 };
+    const lv::DataEdges d = lv::dataEdges(bounds, spacing, 200, 100);
+    QCOMPARE(d.xmin, -0.5);   // not -1: half a pixel of the dataset, not of the preview
+    QCOMPARE(d.xmax, 199.5);
+    QCOMPARE(d.ymin, -0.5);
+    QCOMPARE(d.ymax, 99.5);
+    QVERIFY(!lv::cursorOnData(-0.75, 50.0, d.xmin, d.xmax, d.ymin, d.ymax));
+    QVERIFY(lv::cursorOnData(199.25, 50.0, d.xmin, d.xmax, d.ymin, d.ymax));   // past the last centre
+    // Size not known (a full-resolution image): half its own spacing.
+    const double one[2] = { 1.0, 1.0 };
+    const double fb[4] = { 0.0, 199.0, 0.0, 99.0 };
+    const lv::DataEdges f = lv::dataEdges(fb, one, 0, 0);
+    QCOMPARE(f.xmin, -0.5);
+    QCOMPARE(f.xmax, 199.5);
+}

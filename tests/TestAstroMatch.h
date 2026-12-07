@@ -26,4 +26,5 @@ private slots:
     void aCubeViewKeepsItsAngularHeightOnAnImage();
     void anImageViewKeepsItsAngularHeightOnACube();
     void aLinkedCursorGoesAcrossBySkyAndStopsAtTheEdge();
+    void aDecimatedPreviewKeepsTheDatasetsEdges();
 };

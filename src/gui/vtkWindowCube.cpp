@@ -13189,8 +13189,17 @@ void vtkWindowCube::setupPaneChrome()
             { u"camera"_s, u"Linked: sync pan / zoom / rotation across panes and windows"_s, true,
               [this](bool on) {
                   m_linkCamera = on;
-                  if (!on)
-                      this->hideLinkedCursor();   // a peer's crosshair no longer follows
+                  if (!on) {
+                      // The crosshair this window received, and the one it drew in its peers:
+                      // neither follows any more.
+                      this->hideLinkedCursor();
+                      for (const auto &img : vtkWindowImage::linkedPeers())
+                          if (img)
+                              img->hideLinkedCursor();
+                      for (const auto &peer : vtkWindowCube::linkedPeers())
+                          if (peer && peer != this)
+                              peer->hideLinkedCursor();
+                  }
                   if (!on)
                       m_linked2DValid = false;   // STEP6-P2: drop the shared 2-D camera so re-enabling
                                                   // camera sync doesn't snap panes back to a stale zoom

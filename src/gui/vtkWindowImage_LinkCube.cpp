@@ -227,11 +227,13 @@ void vtkWindowImage::showLinkedCursor(AstroUtils &from, double px, double py)
     }
     double bounds[6];
     imageData->GetBounds(bounds);
-    // A position off this image draws nothing (its edges are half a pixel past the centres).
+    // A position off this image draws nothing; its edges are the dataset's, not a decimated
+    // preview's own bounds (see dataEdges).
     const double *spacing = imageData->GetSpacing();
-    if (!visivo::linkview::cursorOnData(tx, ty, bounds[0] - 0.5 * spacing[0],
-                                        bounds[1] + 0.5 * spacing[0], bounds[2] - 0.5 * spacing[1],
-                                        bounds[3] + 0.5 * spacing[1])) {
+    const double b4[4] = { bounds[0], bounds[1], bounds[2], bounds[3] };
+    const visivo::linkview::DataEdges edges = visivo::linkview::dataEdges(
+            b4, spacing, this->remoteFullImageDims[0], this->remoteFullImageDims[1]);
+    if (!visivo::linkview::cursorOnData(tx, ty, edges.xmin, edges.xmax, edges.ymin, edges.ymax)) {
         this->hideLinkedCursor();
         return;
     }
