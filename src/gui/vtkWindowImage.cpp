@@ -2993,7 +2993,8 @@ void vtkWindowImage::maybeStreamViewportLod()
         }
         return;
     }
-    const int *sz = renderWindow->GetSize();
+    // The size of the first renderer's viewport: the window's own, or the top-left panel's.
+    const int *sz = renderer->GetSize();
     if (!sz || sz[0] <= 0 || sz[1] <= 0) {
         return;
     }

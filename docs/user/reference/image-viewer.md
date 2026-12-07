@@ -55,7 +55,7 @@ image's float32 size; delete them to reclaim the space).
 Each layer is a card with its visibility box, name, colour-map strip, stretch
 and opacity; the base layer is tagged `base`. Drag the cards to change the
 stacking order. The *blend* box on the first row of the card marks the layer
-for the blend set (see [Layer sets](#layer-sets-step-blend-and-blink)), apart
+for the blend set (see [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink)), apart
 from its visibility box.
 
 *Remove* above the list, *Right-click ▸ Remove Layer*, or Delete or Backspace
@@ -69,7 +69,7 @@ contours, the colour map, stretch and opacity of each layer, and derived maps.
 A copy of the new base image among the layers is not added again. The old
 window closes only when the new one has every layer and region; if one could not
 be moved, the old window stays open as it was and says so.
-Blink needs two layers and stops when only one is left; Step and Swipe stop too, and
+Blink needs two layers and stops when only one is left; Step, Swipe and Panels stop too, and
 the layers you had on come back. The *blend* ticks stay with their layers when
 one above is removed or the cards are dragged. A derived map (a
 Faraday, polarisation or spectral-index layer) is also a product in *Session
@@ -156,11 +156,14 @@ the cube viewer):
   interval, 50 to 1000 ms). Needs two layers. When it stops, the layers you had
   on are back.
 - *Step Through Layers*: shows one layer at a time; see
-  [Layer sets](#layer-sets-step-blend-and-blink). The same switch is the *Step*
+  [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same switch is the *Step*
   box under the layer list header.
 - *Swipe Layers*: a divider across the image with one layer on each side; see
-  [Layer sets](#layer-sets-step-blend-and-blink). The same switch is the *Swipe*
+  [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same switch is the *Swipe*
   box under the layer list header.
+- *Compare in Panels*: cuts the window into panels, one layer in each, on one
+  camera; see [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same switch is
+  the *Panels* box under the layer list header.
 - *Additive Blend*: sums the colours of the layers ticked *blend* (the visible
   layers when none is ticked) instead of painting each over the one below (see
   *RGB composite and additive blend* below). The same switch is the *Additive*
@@ -208,9 +211,9 @@ background. The cube, point-cloud and VR pickers list them too.
 
 Blank (NaN) pixels are transparent.
 
-## Layer sets: step, swipe, blend and blink
+## Layer sets: step, swipe, panels, blend and blink
 
-With several layers there are four ways to compare them, and each one is
+With several layers there are five ways to compare them, and each one is
 driven by the layers' own boxes in the list.
 
 - *Step*: *View ▸ Step Through Layers*, *Tools ▸ Layers*, or the *Step* box
@@ -238,6 +241,26 @@ driven by the layers' own boxes in the list.
   rows and columns, so it is refused for a layer drawn rotated against the base.
   Swipe turns Step, Blink and Additive Blend off, and the other way round. The colour bar
   beside the image is the one of the layer selected in the list.
+- *Panels*: *View ▸ Compare in Panels*, *Tools ▸ Layers*, or the *Panels* box
+  under the layer list header. The window is cut into 1 × 2 (side by side),
+  2 × 1 (stacked) or 2 × 2 panels, picked in the menu next to the box, and each
+  panel shows one layer, picked in the *Panel 1…4* menus below it (picking a layer
+  that another panel shows swaps the two). All the panels share one camera, so a
+  pan or a zoom in any of them moves all of them and the layers stay aligned on
+  the sky; each layer is already placed in the base image's plane, so nothing has
+  to be linked. The layer name is written in the corner of its panel, in yellow
+  for the active one: click a panel to make it active and select its layer, so the
+  colour map, range and scale in the Inspector are that layer's. Regions, contours,
+  annotations, catalogue sources, the sky axes and the probe cursor are drawn in
+  every panel. The mouse readout reports the base image under the pointer, in
+  whatever panel it is. Each panel has its own colour bar, in the strip beside the
+  window, side by side from the right edge in the order of the panels, titled with
+  the layer. Adding, removing or dragging a layer keeps each panel on its layer;
+  with fewer layers than panels the extra panels stay empty, and with fewer than
+  two layers the mode ends. The panels turn Step, Blink, Swipe and Additive Blend
+  off, and the other way round; the other layers are hidden while it is on and come
+  back when it ends. Viewport streaming of a very large image follows the view of
+  the top-left panel.
 - *blend* tick: the box labelled *blend* on a layer's card. It is separate from
   visibility. The ticked layers are the ones *Additive Blend*, *Make RGB
   Composite…* and *Blink Layers* act on. With nothing ticked the blend uses

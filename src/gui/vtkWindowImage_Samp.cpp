@@ -104,7 +104,7 @@ void vtkWindowImage::sampMouseReleased()
     if (this->catalogueOverlayLoaded && this->actionShowCatalogueOverlay
         && this->actionShowCatalogueOverlay->isChecked() && this->selectedCatalogueSourceIndex >= 0)
         return;
-    auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+    auto *renderer = this->rendererAt(p[0], p[1]);
     auto *imageData = this->layers ? this->layers->getImageData(this->layers->getMasterIndex())
                                    : nullptr;
     if (!renderer || !imageData)

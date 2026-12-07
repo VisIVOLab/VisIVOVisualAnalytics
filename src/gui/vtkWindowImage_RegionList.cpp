@@ -298,8 +298,8 @@ void vtkWindowImage::refreshRegionListOverlay()
 
 bool vtkWindowImage::displayToWorld(int displayX, int displayY, Vec2 *world) const
 {
-    auto *win = ui->vtk ? ui->vtk->renderWindow() : nullptr;
-    auto *renderer = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
+    // The panel the point is in (the first renderer when the window has none).
+    auto *renderer = this->rendererAt(displayX, displayY);
     if (!renderer)
         return false;
     vtkNew<vtkCoordinate> c;
@@ -393,7 +393,7 @@ bool vtkWindowImage::handleRegionEditEvent(unsigned long eventId)
     // A catalogue source under the cursor keeps its click: it is selected by
     // clicking on it, and a region drawn around it must not swallow that.
     if (id >= 0 && hit.kind == Hit::Body && this->catalogueOverlayLoaded
-        && this->catalogueSourceIndexNearDisplayPosition(pos[0], pos[1], win->GetRenderers()->GetFirstRenderer())
+        && this->catalogueSourceIndexNearDisplayPosition(pos[0], pos[1], this->rendererAt(pos[0], pos[1]))
                    >= 0)
         return false;
 

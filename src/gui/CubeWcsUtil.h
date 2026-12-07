@@ -15,6 +15,7 @@
 // has no VTK (it uses the QString helpers below).
 template <class T>
 class vtkSmartPointer;
+class vtkActor2D;
 class vtkAxisActor2D;
 class vtkRenderer;
 class vtkTextActor;
@@ -22,7 +23,15 @@ class vtkTextProperty;
 
 namespace CubeWcs {
 
-void configureAxisActor(vtkAxisActor2D *axis, double x1, double y1, double x2, double y2);
+/// @p inViewport counts the end points from the corner of the viewport the axis is
+/// drawn in rather than of the window: the same for a renderer that fills the
+/// window, and right for one of several panels (an image window's).
+void configureAxisActor(vtkAxisActor2D *axis, double x1, double y1, double x2, double y2,
+                        bool inViewport = false);
+/// Puts a 2-D actor at pixel (@p x, @p y) of the viewport it is drawn in, counted
+/// from that viewport's lower left corner. SetDisplayPosition counts from the
+/// WINDOW's, which is the same only while one renderer fills the window.
+void placeInViewport(vtkActor2D *actor, int x, int y);
 void configureTickLabelActor(vtkTextActor *actor, bool rightAligned);
 void configureVerticalAxisTitle(vtkAxisActor2D *axis);
 /// Draw only the x tick labels that fit side by side: measures the labels as

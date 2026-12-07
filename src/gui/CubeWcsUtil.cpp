@@ -3,7 +3,9 @@
 #include "WcsAxisTicks.h"
 #include "wcs.h"  // libwcs: ra2str / dec2str / WCS_J2000 / WCS_GALACTIC / WCS_ECLIPTIC
 
+#include <vtkActor2D.h>
 #include <vtkAxisActor2D.h>
+#include <vtkCoordinate.h>
 #include <vtkProperty2D.h>
 #include <vtkRenderer.h>
 #include <vtkSmartPointer.h>
@@ -61,10 +63,23 @@ void applyOverlayFont(vtkTextProperty *tp)
     }
 }
 
-void configureAxisActor(vtkAxisActor2D *axis, double x1, double y1, double x2, double y2)
+void placeInViewport(vtkActor2D *actor, int x, int y)
 {
-    axis->GetPoint1Coordinate()->SetCoordinateSystemToDisplay();
-    axis->GetPoint2Coordinate()->SetCoordinateSystemToDisplay();
+    vtkCoordinate *position = actor->GetPositionCoordinate();
+    position->SetCoordinateSystemToViewport();
+    position->SetValue(x, y);
+}
+
+void configureAxisActor(vtkAxisActor2D *axis, double x1, double y1, double x2, double y2,
+                        bool inViewport)
+{
+    if (inViewport) {
+        axis->GetPoint1Coordinate()->SetCoordinateSystemToViewport();
+        axis->GetPoint2Coordinate()->SetCoordinateSystemToViewport();
+    } else {
+        axis->GetPoint1Coordinate()->SetCoordinateSystemToDisplay();
+        axis->GetPoint2Coordinate()->SetCoordinateSystemToDisplay();
+    }
     axis->GetPoint1Coordinate()->SetValue(x1, y1);
     axis->GetPoint2Coordinate()->SetValue(x2, y2);
     // Five ticks evenly spaced, where every caller writes its five labels

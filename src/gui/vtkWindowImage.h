@@ -6,6 +6,7 @@
 #include "ContourSets.h"
 #include "ImageLayerLoadTask.h"
 #include "LayerBlend.h"       // Affine2D
+#include "ImagePanels.h"
 #include "LayerSwipe.h"
 #include "LinkedCameraSync.h"
 #include "ProductRegistry.h"   // ReplayStep
@@ -25,7 +26,9 @@
 #include <vtkImageSlice.h>
 #include <vtkInteractorStyleImage.h>
 #include <vtkNew.h>
+#include <vtkRenderer.h>
 #include <vtkSmartPointer.h>
+#include <vtkTextActor.h>
 #include <vtkWeakPointer.h>
 
 #include <QCloseEvent>
@@ -87,6 +90,9 @@ class vtkActor;
 class vtkAxisActor2D;
 class vtkCoordinate;
 class vtkActor2D;
+class vtkRenderer;
+class vtkTextActor;
+class LutColourBar;
 class vtkInteractorObserver;
 class QComboBox;
 class QPushButton;
@@ -1543,6 +1549,70 @@ protected:
                               void *callData);
     /// The press, drag and release of the divider. True when consumed.
     bool handleSwipeEvent(unsigned long eventId);
+
+    // ── Panels (issue #48, vtkWindowImage_Panels.cpp) ────────────────────────
+    /// The window cut into 1x2, 2x1 or 2x2 panels, one layer in each. Every panel
+    /// is a renderer of the same render window with ONE camera, so a pan or a zoom
+    /// in any of them moves all of them, and the layers (already placed in the base
+    /// image's plane) line up on the sky with nothing to link. The first renderer
+    /// stays the panel at the top left: what the window draws on it (axes, regions,
+    /// contours, catalogue, cursor) is copied onto the other panels at each frame
+    /// by onPanelsRenderStart, so every tool that adds to the first renderer keeps
+    /// working. The layers' own pictures are the exception: each panel draws its
+    /// layer's slice, and the main stack is hidden. Mutually exclusive with Step,
+    /// Blink, Additive Blend and Swipe, and driving visibility like them.
+    visivo::panels::Layout m_panelLayout{ visivo::panels::Layout::OneByOne };
+    /// What the layout was last set to when on, so the checkbox switches back to it.
+    visivo::panels::Layout m_panelLastLayout{ visivo::panels::Layout::TwoByTwo };
+    visivo::panels::Assignment m_panelRows;               ///< the layer row of each panel
+    std::vector<vtkSmartPointer<vtkRenderer>> m_panelRenderers;   ///< panels 1.. (0 is the first renderer)
+    std::vector<vtkSmartPointer<vtkImageSlice>> m_panelActors;    ///< the slice each panel draws
+    std::vector<vtkSmartPointer<vtkTextActor>> m_panelTitles;     ///< the layer's name on each panel
+    std::vector<LutColourBar *> m_panelBars;              ///< one colour bar per panel, in the strip
+    int m_activePanel{ 0 };                               ///< the panel last clicked
+    bool m_panelSelectionHooked{ false };
+    vtkSmartPointer<vtkCallbackCommand> m_panelCommand;
+    QPointer<QAction> m_actPanels;
+    QPointer<QCheckBox> m_panelsCheck;
+    QPointer<QComboBox> m_panelLayoutBox;
+    QPointer<QWidget> m_panelPickRow;
+    std::vector<QPointer<QComboBox>> m_panelLayerBoxes;
+    std::vector<QPointer<QLabel>> m_panelLayerLabels;
+    bool panelsActive() const { return m_panelLayout != visivo::panels::Layout::OneByOne; }
+    void setupLayerPanels();
+    QWidget *buildPanelsRow(QWidget *parent);
+    /// Turn panels on with the layout last used (or the one that fits the layers),
+    /// or off.
+    void setPanelsMode(bool on);
+    /// Switch to @p layout, OneByOne ending the panels.
+    void setPanelLayout(visivo::panels::Layout layout);
+    /// Put the panels' renderers, slices, titles, bars and the layers' visibility
+    /// in line with m_panelRows. Outside a render.
+    void applyPanels();
+    /// Each frame: viewports for the window's size, every panel with its own
+    /// layer's slice, and the first renderer's other props copied onto the panels.
+    void onPanelsRenderStart();
+    void syncPanelProps();
+    void releasePanels();
+    void updatePanelBars();
+    void updatePanelTitles();
+    void fillPanelBoxes();
+    void updatePanelsRow();
+    void setPanelLayer(int panel, int row);
+    void onPanelLayersInserted(int first, int last);
+    void onPanelLayersRemoved(int first, int last);
+    void onPanelLayersMoved(int start, int destinationRow);
+    static void panelsCallback(vtkObject *caller, unsigned long eventId, void *clientData,
+                               void *callData);
+    /// A press on a panel makes it the active one and selects its layer in the list.
+    void activatePanelAt(int displayX, int displayY);
+    int layerRowOfPanel(int panel) const;
+    /// The renderer of panel @p panel (the first renderer for 0), null when there is none.
+    vtkRenderer *panelRenderer(int panel) const;
+    /// The renderer under the display point: the panel it is in, or the first
+    /// renderer when the window has no panels. Every conversion from a mouse
+    /// position to the sky goes through it.
+    vtkRenderer *rendererAt(int displayX, int displayY) const;
 
     // ── Stokes / Radio polarimetry analysis ──────────────────────────────────
 public:

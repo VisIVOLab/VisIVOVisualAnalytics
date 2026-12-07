@@ -265,6 +265,8 @@ add_executable(VisIVOTests
     test_layer_blend.cpp
     TestLayerSwipe.h
     test_layer_swipe.cpp
+    TestImagePanels.h
+    test_image_panels.cpp
     TestFieldOverlay.h
     test_field_overlay.cpp
     TestRegionReadout.h

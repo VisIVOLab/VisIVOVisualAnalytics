@@ -199,7 +199,7 @@ void vtkWindowImage::sendLinkedCursor(int displayX, int displayY)
     if (this->m_linkCursorClock.isValid() && this->m_linkCursorClock.elapsed() < 25)
         return;
     this->m_linkCursorClock.start();
-    auto *renderer = firstRenderer(ui->vtk ? ui->vtk->renderWindow() : nullptr);
+    auto *renderer = this->rendererAt(displayX, displayY);
     AstroUtils *sky = renderer ? this->linkSky() : nullptr;
     if (!sky)
         return;

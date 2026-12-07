@@ -290,6 +290,8 @@ void vtkWindowImage::setSwipeMode(bool on)
             this->m_actBlink->setChecked(false);
         if (this->m_blendAdditive)
             this->setBlendAdditive(false);
+        if (this->panelsActive() && this->m_actPanels)
+            this->m_actPanels->setChecked(false);
 
         const QList<bool> visible = this->layers->visibility();
         const Pair pair = defaultPair(std::vector<bool>(visible.begin(), visible.end()),

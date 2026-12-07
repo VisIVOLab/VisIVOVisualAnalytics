@@ -1,0 +1,211 @@
+#pragma once
+// ImagePanels.h
+// The arithmetic of the image viewer's panel layout (issue #48): one window cut
+// into 1x2, 2x1 or 2x2 panels that look at the same sky through one camera, each
+// panel showing one layer. This decides where each panel sits in the window,
+// which panel a point is in, and which layer each panel shows when layers are
+// added, removed, dragged or picked, so the window only has to apply it.
+// Layers are numbered by ROW, as everywhere in the image window; a panel with no
+// layer holds -1. No VTK and no widget, so it is unit-tested.
+
+#include "app/LayerSelection.h"   // rowAfterMove
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace visivo::panels {
+
+/// Rows x columns of panels. OneByOne is the plain window with no panels.
+enum class Layout {
+    OneByOne,
+    OneByTwo,   ///< one row of two panels, side by side
+    TwoByOne,   ///< two rows of one panel, stacked
+    TwoByTwo
+};
+
+inline int rows(Layout layout)
+{
+    return layout == Layout::TwoByOne || layout == Layout::TwoByTwo ? 2 : 1;
+}
+
+inline int columns(Layout layout)
+{
+    return layout == Layout::OneByTwo || layout == Layout::TwoByTwo ? 2 : 1;
+}
+
+inline int panelCount(Layout layout) { return rows(layout) * columns(layout); }
+
+/// A rectangle in fractions of the window, y pointing up (the convention of a VTK
+/// viewport).
+struct Rect
+{
+    double x0{ 0.0 }, y0{ 0.0 }, x1{ 1.0 }, y1{ 1.0 };
+    bool operator==(const Rect &o) const
+    {
+        return x0 == o.x0 && y0 == o.y0 && x1 == o.x1 && y1 == o.y1;
+    }
+};
+
+/// Panel @p index (row by row from the top left) as its share of the window: the
+/// panels of a layout tile it with nothing left over.
+inline Rect cell(Layout layout, int index)
+{
+    const int r = rows(layout), c = columns(layout);
+    const int row = std::clamp(index / c, 0, r - 1);
+    const int col = std::clamp(index % c, 0, c - 1);
+    Rect out;
+    out.x0 = static_cast<double>(col) / c;
+    out.x1 = static_cast<double>(col + 1) / c;
+    out.y1 = 1.0 - static_cast<double>(row) / r;
+    out.y0 = 1.0 - static_cast<double>(row + 1) / r;
+    return out;
+}
+
+/// The viewport of panel @p index in a window @p widthPx by @p heightPx: its
+/// cell, pulled in by half of @p gapPx on each edge it shares with another panel,
+/// so two panels are @p gapPx apart. The window's own border stays where it is.
+inline Rect viewport(Layout layout, int index, int widthPx, int heightPx, int gapPx)
+{
+    Rect out = cell(layout, index);
+    if (widthPx <= 0 || heightPx <= 0 || gapPx <= 0)
+        return out;
+    const double dx = 0.5 * gapPx / widthPx;
+    const double dy = 0.5 * gapPx / heightPx;
+    if (out.x0 > 0.0)
+        out.x0 += dx;
+    if (out.x1 < 1.0)
+        out.x1 -= dx;
+    if (out.y0 > 0.0)
+        out.y0 += dy;
+    if (out.y1 < 1.0)
+        out.y1 -= dy;
+    return out;
+}
+
+/// The panel that holds the point (@p fx, @p fy), given as fractions of the window
+/// with y pointing up; -1 for a point outside the window. On a shared edge the
+/// point goes to the panel above and to the right, and the window's own far edge
+/// belongs to the last panel on that side, so every point of the window has one.
+inline int panelAt(Layout layout, double fx, double fy)
+{
+    if (!std::isfinite(fx) || !std::isfinite(fy) || fx < 0.0 || fx > 1.0 || fy < 0.0 || fy > 1.0)
+        return -1;
+    const int r = rows(layout), c = columns(layout);
+    const int col = std::min(c - 1, static_cast<int>(fx * c));
+    // y counts from the bottom; panels are numbered from the top.
+    const int fromBottom = std::min(r - 1, static_cast<int>(fy * r));
+    return (r - 1 - fromBottom) * c + col;
+}
+
+/// A layer row for each panel.
+using Assignment = std::vector<int>;
+
+/// The panels of @p layout with the layers they show, taking over what @p previous
+/// had: a panel that stays keeps its layer; a panel that is new shows the first
+/// layer no panel shows yet, or none when every layer is on screen. A layer that
+/// is not among the @p layerCount rows any more is dropped first.
+inline Assignment fitted(const Assignment &previous, Layout layout, int layerCount)
+{
+    const int count = panelCount(layout);
+    Assignment out(static_cast<std::size_t>(count), -1);
+    for (int i = 0; i < count && i < static_cast<int>(previous.size()); ++i)
+        out[static_cast<std::size_t>(i)] = previous[static_cast<std::size_t>(i)] < layerCount
+                ? previous[static_cast<std::size_t>(i)]
+                : -1;
+    for (int &slot : out) {
+        if (slot >= 0)
+            continue;
+        for (int row = 0; row < layerCount; ++row) {
+            if (std::find(out.begin(), out.end(), row) == out.end()) {
+                slot = row;
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+/// The panel that shows @p row, -1 when none does.
+inline int panelOfRow(const Assignment &assignment, int row)
+{
+    const auto it = std::find(assignment.begin(), assignment.end(), row);
+    return it == assignment.end() || row < 0 ? -1 : static_cast<int>(it - assignment.begin());
+}
+
+/// Panel @p panel takes layer @p row. A layer is on one panel at a time: when
+/// another panel had it, the two exchange layers (the same rule as Swipe's pair),
+/// so choosing never leaves a panel empty by accident. A row of -1 empties the panel.
+inline Assignment withPanel(Assignment assignment, int panel, int row)
+{
+    if (panel < 0 || panel >= static_cast<int>(assignment.size()))
+        return assignment;
+    const int other = panelOfRow(assignment, row);
+    if (other >= 0 && other != panel)
+        assignment[static_cast<std::size_t>(other)] = assignment[static_cast<std::size_t>(panel)];
+    assignment[static_cast<std::size_t>(panel)] = row;
+    return assignment;
+}
+
+/// After a layer was inserted at @p row: the rows from it on move down by one,
+/// and the new layer goes on the first panel that has none, if any.
+inline Assignment afterInsert(Assignment assignment, int row)
+{
+    for (int &slot : assignment)
+        if (slot >= row)
+            ++slot;
+    for (int &slot : assignment) {
+        if (slot < 0) {
+            slot = row;
+            break;
+        }
+    }
+    return assignment;
+}
+
+/// After the layer at @p row was removed, @p layerCount layers being left: the
+/// rows below it move up, and the panel that showed it takes the first layer no
+/// panel shows, or goes empty.
+inline Assignment afterRemoval(Assignment assignment, int row, int layerCount)
+{
+    for (int &slot : assignment) {
+        if (slot == row)
+            slot = -1;
+        else if (slot > row)
+            --slot;
+    }
+    for (int &slot : assignment) {
+        if (slot >= 0)
+            continue;
+        for (int candidate = 0; candidate < layerCount; ++candidate) {
+            if (std::find(assignment.begin(), assignment.end(), candidate) == assignment.end()) {
+                slot = candidate;
+                break;
+            }
+        }
+    }
+    return assignment;
+}
+
+/// After the layer at @p source was moved so that it ends at @p insertIndex (the
+/// index it has once taken out and put back): each panel keeps its layer, which is
+/// now on another row.
+inline Assignment afterMove(Assignment assignment, int source, int insertIndex)
+{
+    for (int &slot : assignment)
+        if (slot >= 0)
+            slot = visivo::layersel::rowAfterMove(slot, source, insertIndex);
+    return assignment;
+}
+
+/// The rows that are shown by some panel, as one flag per layer.
+inline std::vector<bool> shownRows(const Assignment &assignment, int layerCount)
+{
+    std::vector<bool> shown(static_cast<std::size_t>(std::max(0, layerCount)), false);
+    for (int row : assignment)
+        if (row >= 0 && row < layerCount)
+            shown[static_cast<std::size_t>(row)] = true;
+    return shown;
+}
+
+}   // namespace visivo::panels

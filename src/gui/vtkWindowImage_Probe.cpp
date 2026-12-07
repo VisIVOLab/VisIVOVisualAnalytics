@@ -143,7 +143,7 @@ void vtkWindowImage::mouseCallback()
 
     // Live arrow preview while placing an annotation
     if (this->m_annotPlaceMode == AnnotPlaceMode::ArrowLabel) {
-        auto *ren = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+        auto *ren = this->rendererAt(position[0], position[1]);
         if (ren) {
             this->coordinate->SetValue(position[0], position[1]);
             const double *wc = this->coordinate->GetComputedWorldValue(ren);
@@ -194,7 +194,7 @@ void vtkWindowImage::toggleProbeFreeze()
 
     // ── Annotation placement click ────────────────────────────────────────
     if (this->m_annotPlaceMode != AnnotPlaceMode::None) {
-        auto *annotRen = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+        auto *annotRen = this->rendererAt(position[0], position[1]);
         if (annotRen) {
             this->coordinate->SetValue(position[0], position[1]);
             const double *wc = this->coordinate->GetComputedWorldValue(annotRen);
@@ -208,7 +208,7 @@ void vtkWindowImage::toggleProbeFreeze()
 
     // ── Measurement mode click ──────────────────────────────────────────
     if (this->m_measMode != MeasurementMode::None) {
-        auto *measRenderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+        auto *measRenderer = this->rendererAt(position[0], position[1]);
         auto *measImage = this->layers
                 ? this->layers->getImageData(this->layers->getMasterIndex()) : nullptr;
         if (measRenderer && measImage) {
@@ -299,7 +299,7 @@ void vtkWindowImage::toggleProbeFreeze()
 
 bool vtkWindowImage::updateProbeFromDisplayPosition(int displayX, int displayY)
 {
-    auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+    auto *renderer = this->rendererAt(displayX, displayY);
     auto *imageData = this->layers ? this->layers->getImageData(this->layers->getMasterIndex()) : nullptr;
     if (!renderer || !imageData) {
         this->clearProbe();

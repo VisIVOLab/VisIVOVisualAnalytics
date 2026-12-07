@@ -440,6 +440,9 @@ void vtkWindowImage::toggleBlink(bool active)
         // So does a swipe: it keeps two layers on screen.
         if (m_swipeActive && m_actSwipe)
             m_actSwipe->setChecked(false);
+        // And panels: each layer is on its own panel, there is nothing to alternate.
+        if (this->panelsActive() && m_actPanels)
+            m_actPanels->setChecked(false);
         // The ticked layers when there are two or more, else the visible ones
         // (#577): fixed now, as the layers themselves, for the whole blink.
         const QList<int> rows = visivo::layersel::blinkRows(this->layers->blendTicked(),

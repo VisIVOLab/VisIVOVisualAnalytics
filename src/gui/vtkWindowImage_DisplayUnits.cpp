@@ -80,6 +80,8 @@ void vtkWindowImage::refreshShownUnit()
 {
     if (this->colourBar)
         this->colourBar->setTitle(this->shownBunit());
+    if (this->panelsActive())
+        this->updatePanelBars();   // each panel's bar carries the unit too
     // An open profile is plotted in the unit shown: its value axis says so.
     if (this->profileWidget && !this->shownBunit().isEmpty())
         this->profileWidget->setValueAxisLabel(this->shownBunit());

@@ -202,6 +202,8 @@ void vtkWindowImage::onVisibilityEdited(const QModelIndex &first, const QModelIn
         this->applyStep(/*reveal=*/false);
     if (this->m_swipeActive)
         this->applySwipe();
+    if (this->panelsActive())
+        this->applyPanels();
     // The composite stands in for the layers: a tick on one is what the sum
     // will use (when nothing is ticked for Blend), not a layer drawn again.
     if (this->m_blendHidesLayers) {
@@ -228,6 +230,8 @@ void vtkWindowImage::setStepMode(bool on)
             this->setBlendAdditive(false);
         if (this->m_swipeActive && this->m_actSwipe)
             this->m_actSwipe->setChecked(false);
+        if (this->panelsActive() && this->m_actPanels)
+            this->m_actPanels->setChecked(false);
         this->rememberVisibility();
         this->m_stepActive = true;
         this->m_stepActor = this->layers->getLayerActor(this->currentLayerIndex());

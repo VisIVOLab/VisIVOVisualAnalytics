@@ -1,4 +1,5 @@
 #include "vtkWindowImage.h"
+#include "CubeWcsUtil.h"
 
 #include "VlkbQueryComposer.h"
 #include "ui_vtkWindowImage.h"
@@ -854,7 +855,10 @@ void vtkWindowImage::updateCatalogueOverlayLabels()
             this->catalogueOverlayLabelActors[i]->SetVisibility(0);
             continue;
         }
-        this->catalogueOverlayLabelActors[i]->SetDisplayPosition(display[0] + 4, display[1] + 4);
+        // Counted from the corner of the panel the label is drawn in (the first renderer's).
+        const int *panelOrigin = renderer->GetOrigin();
+        CubeWcs::placeInViewport(this->catalogueOverlayLabelActors[i], display[0] + 4 - panelOrigin[0],
+                                 display[1] + 4 - panelOrigin[1]);
         const bool showThis = smartVisible || (showHoveredLabel && pointIndex == this->hoveredCatalogueSourceIndex)
                 || pointIndex == this->selectedCatalogueSourceIndex;
         this->catalogueOverlayLabelActors[i]->SetVisibility(showThis ? 1 : 0);
@@ -873,9 +877,7 @@ void vtkWindowImage::refreshCatalogueOverlayInteraction(int displayX, int displa
         return;
     }
 
-    auto *renderer = ui && ui->vtk && ui->vtk->renderWindow()
-            ? ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer()
-            : nullptr;
+    auto *renderer = this->rendererAt(displayX, displayY);
     if (!renderer) {
         return;
     }
@@ -2019,13 +2021,18 @@ void vtkWindowImage::onVlkbSelectMove()
     this->m_vlkbSelEnd[0] = p[0]; this->m_vlkbSelEnd[1] = p[1];
     auto *ren = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
     if (!ren) return;
-    // Draw the rubber band as a display-space rectangle.
+    // Draw the rubber band as a display-space rectangle. A display position of an
+    // actor is counted from the corner of the panel it is drawn in: from the one
+    // the drag began in (the origin is 0,0 when the window has no panels).
+    const int *origin = this->rendererAt(this->m_vlkbSelStart[0], this->m_vlkbSelStart[1])->GetOrigin();
+    const double x0 = this->m_vlkbSelStart[0] - origin[0], y0 = this->m_vlkbSelStart[1] - origin[1];
+    const double x1 = this->m_vlkbSelEnd[0] - origin[0], y1 = this->m_vlkbSelEnd[1] - origin[1];
     auto pts = vtkSmartPointer<vtkPoints>::New();
     const double z = 0.0;
-    pts->InsertNextPoint(this->m_vlkbSelStart[0], this->m_vlkbSelStart[1], z);
-    pts->InsertNextPoint(this->m_vlkbSelEnd[0],   this->m_vlkbSelStart[1], z);
-    pts->InsertNextPoint(this->m_vlkbSelEnd[0],   this->m_vlkbSelEnd[1],   z);
-    pts->InsertNextPoint(this->m_vlkbSelStart[0], this->m_vlkbSelEnd[1],   z);
+    pts->InsertNextPoint(x0, y0, z);
+    pts->InsertNextPoint(x1, y0, z);
+    pts->InsertNextPoint(x1, y1, z);
+    pts->InsertNextPoint(x0, y1, z);
     auto lines = vtkSmartPointer<vtkCellArray>::New();
     lines->InsertNextCell(5);
     for (vtkIdType i = 0; i < 4; ++i) lines->InsertCellPoint(i);
@@ -2035,7 +2042,7 @@ void vtkWindowImage::onVlkbSelectMove()
     auto mapper = vtkSmartPointer<vtkPolyDataMapper2D>::New();
     mapper->SetInputData(pd);
     auto coord = vtkSmartPointer<vtkCoordinate>::New();
-    coord->SetCoordinateSystemToDisplay();
+    coord->SetCoordinateSystemToViewport();   // the points are counted from the panel's corner
     mapper->SetTransformCoordinate(coord);
     if (!this->m_vlkbRubberActor) {
         this->m_vlkbRubberActor = vtkSmartPointer<vtkActor2D>::New();
@@ -2059,7 +2066,7 @@ void vtkWindowImage::onVlkbSelectRelease()
     const int dx = std::abs(this->m_vlkbSelEnd[0] - this->m_vlkbSelStart[0]);
     const int dy = std::abs(this->m_vlkbSelEnd[1] - this->m_vlkbSelStart[1]);
     auto *ren = ui->vtk && ui->vtk->renderWindow()
-            ? ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer() : nullptr;
+            ? this->rendererAt(this->m_vlkbSelStart[0], this->m_vlkbSelStart[1]) : nullptr;
     // Snapshot the two display corners before endVlkbRegionSelect() clears state.
     const int s0 = this->m_vlkbSelStart[0], s1 = this->m_vlkbSelStart[1];
     const int e0 = this->m_vlkbSelEnd[0],   e1 = this->m_vlkbSelEnd[1];
