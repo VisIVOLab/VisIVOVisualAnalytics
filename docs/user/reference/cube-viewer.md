@@ -97,7 +97,10 @@ said; one that covers a small part says how much (*Covers* in Provenance).
 Blank (NaN) pixels of the file, such as the outside of a masked moment map,
 carry no weight: each cube pixel is the mean of the valid pixels it covers, and
 stays blank only when less than half of its weight is valid, so the edge of the
-valid area stays where it is instead of being eaten by the resampling. The
+valid area stays where it is instead of being eaten by the resampling. A
+map with blank pixels is always resampled with a kernel that has no negative
+weights (bilinear, or flux-conserving averaging), so no output pixel can lie
+outside the range of the valid pixels it covers. The
 status line, the log and *Blank pixels* in Provenance give the share of blank
 pixels. A file that is a cube (more than one plane) is refused, with that
 said, instead of being read at its first plane: save the moment or channel you

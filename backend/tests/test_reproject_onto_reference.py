@@ -329,7 +329,7 @@ class TestBlankPixelsDoNotSpread:
         out, _ = reproject_interp((data, wcs), target, shape_out=(50, 50), order=1)
         plain = np.isfinite(out).sum()
         from app.compute.astrometry import _reproject_blank_aware
-        aware, frac = _reproject_blank_aware(reproject_interp, data, wcs, target, (50, 50),
+        aware, frac, _ = _reproject_blank_aware(reproject_interp, data, wcs, target, (50, 50),
                                              order=1)
         assert np.isfinite(aware).sum() > 1.5 * plain
         assert frac == pytest.approx(1.0 - valid.mean())
@@ -369,3 +369,48 @@ class TestSourcePlanes:
         # A cube as the source: the first plane is used and the answer says there are 4.
         assert worker_reproject(cube, str(tmp_path / "b.fits"), header, shape, 1
                                 )["source_planes"] == 4
+
+
+class TestBlankAwareKernelIsNonNegative:
+    """A spline kernel has negative weights: the interpolated validity mask
+    rings and the ratio is no mean of valid pixels (found in review)."""
+
+    @staticmethod
+    def _wcs(shift_x: float = 0.0) -> WCS:
+        w = WCS(naxis=2)
+        w.wcs.ctype = ["GLON-TAN", "GLAT-TAN"]
+        w.wcs.crval = [30.0, 0.0]
+        w.wcs.cdelt = [-1.0e-3, 1.0e-3]
+        w.wcs.crpix = [4.5 + shift_x, 4.5]
+        w.wcs.cunit = ["deg", "deg"]
+        return w
+
+    @pytest.mark.parametrize("order", [0, 1, 2, 3])
+    def test_no_negative_output_from_non_negative_valid_inputs(self, order):
+        from reproject import reproject_interp
+        from app.compute.astrometry import _reproject_blank_aware
+        data = np.zeros((8, 8), np.float32)
+        data[:, 0] = np.nan
+        data[:, 1] = 1.0
+        out, frac, changed = _reproject_blank_aware(
+            reproject_interp, data, self._wcs(), self._wcs(shift_x=0.5), (8, 8), order=order)
+        assert np.nanmin(out) >= -1e-6
+        assert np.nanmax(out) <= 1.0 + 1e-6
+        assert frac == pytest.approx(8 / 64)
+        assert changed == (order > 1)
+
+    def test_the_half_weight_rule_holds_at_the_edge_of_the_valid_area(self):
+        from reproject import reproject_interp
+        from app.compute.astrometry import _reproject_blank_aware
+        data = np.ones((8, 8), np.float32)
+        data[:, :4] = np.nan
+        out, _, _ = _reproject_blank_aware(
+            reproject_interp, data, self._wcs(), self._wcs(), (8, 8), order=1)
+        # Same grid: valid pixels stay, blank ones stay blank.
+        assert np.isfinite(out[:, 4:]).all() and not np.isfinite(out[:, :3]).any()
+        assert np.nanmax(np.abs(out[np.isfinite(out)] - 1.0)) < 1e-5
+
+    def test_the_note_says_when_the_kernel_was_replaced(self):
+        from app.compute.astrometry import blank_pixel_note
+        assert "bilinear" in blank_pixel_note(0.2, True)
+        assert "bilinear" not in blank_pixel_note(0.2, False)

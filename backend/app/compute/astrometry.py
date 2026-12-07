@@ -302,15 +302,24 @@ def _reproject_blank_aware(reproject_fn, image, src_wcs, target_wcs, shape_out, 
     that is the mean of the VALID source pixels the kernel covers. Pixels with
     less than ``_REPROJECT_MIN_VALID_WEIGHT`` of valid weight stay blank.
 
-    Returns ``(array, blank_fraction)``; ``blank_fraction`` is the share of the
-    source pixels that were blank. A source with none goes through the plain
-    reprojection, so its result is what it always was.
+    The ratio is a mean of valid pixels only for a kernel with no negative
+    weights: biquadratic and bicubic interpolation (orders above 1) have some,
+    and the interpolated validity mask then rings, so a source with blanks is
+    resampled bilinearly instead. ``reproject_exact`` is non-negative.
+
+    Returns ``(array, blank_fraction, kernel_changed)``; ``blank_fraction`` is
+    the share of the source pixels that were blank, ``kernel_changed`` whether
+    the requested interpolation order was replaced by bilinear. A source with no
+    blanks goes through the plain reprojection, so its result is what it always was.
     """
     valid = np.isfinite(image)
     blank_fraction = float(1.0 - valid.mean()) if valid.size else 0.0
     if valid.all():
         result, _ = reproject_fn((image, src_wcs), target_wcs, shape_out=shape_out, **kwargs)
-        return result, 0.0
+        return result, 0.0, False
+    kernel_changed = int(kwargs.get("order", 0) or 0) > 1
+    if kernel_changed:
+        kwargs = {**kwargs, "order": 1}
     weighted, _ = reproject_fn(
         (np.where(valid, image, 0.0).astype(np.float32), src_wcs), target_wcs,
         shape_out=shape_out, **kwargs)
@@ -318,19 +327,22 @@ def _reproject_blank_aware(reproject_fn, image, src_wcs, target_wcs, shape_out, 
         (valid.astype(np.float32), src_wcs), target_wcs, shape_out=shape_out, **kwargs)
     with np.errstate(invalid="ignore", divide="ignore"):
         result = np.where(weight >= _REPROJECT_MIN_VALID_WEIGHT, weighted / weight, np.nan)
-    return result, blank_fraction
+    return result, blank_fraction, kernel_changed
 
 
-def blank_pixel_note(blank_fraction: float) -> str:
+def blank_pixel_note(blank_fraction: float, kernel_changed: bool = False) -> str:
     """What the reprojection did with the source's blank pixels, in words."""
     if not blank_fraction > 0.0:
         return "The source has no blank pixels."
-    return (
+    note = (
         f"{blank_fraction * 100:.1f}% of the source pixels are blank: they carry no weight "
         f"(each output pixel is the mean of the valid pixels it covers), and an output pixel "
         f"stays blank when less than {int(_REPROJECT_MIN_VALID_WEIGHT * 100)}% of its weight "
         "is valid."
     )
+    if kernel_changed:
+        note += " The map is resampled bilinearly, as the requested kernel has negative weights."
+    return note
 
 
 def worker_reproject(
@@ -401,13 +413,13 @@ def worker_reproject(
 
     src_celestial = _WCS(src_wcs_header, relax=True).celestial
     if order == 3:
-        result_arr, blank_fraction = _reproject_blank_aware(
+        result_arr, blank_fraction, kernel_changed = _reproject_blank_aware(
             reproject_exact, image, src_celestial, target_wcs.celestial, target_shape_tuple)
     else:
-        result_arr, blank_fraction = _reproject_blank_aware(
+        result_arr, blank_fraction, kernel_changed = _reproject_blank_aware(
             reproject_interp, image, src_celestial, target_wcs.celestial, target_shape_tuple,
             order=order)
-    blank_note = blank_pixel_note(blank_fraction)
+    blank_note = blank_pixel_note(blank_fraction, kernel_changed)
     logger.info("[reproject] %s order=%s source_planes=%s: %s",
                 _os.path.basename(path), order, source_planes, blank_note)
 
