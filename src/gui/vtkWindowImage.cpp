@@ -1937,6 +1937,9 @@ vtkWindowImage::~vtkWindowImage()
     // Its hooks reach into the region list, a member that goes before the
     // children are deleted.
     delete this->m_regionSession;
+    // The live profile is a child whose destroyed() hook unchecks a ui action:
+    // it goes while ui is still there, not later among the children.
+    delete this->profileWidget;
     delete ui;
 }
 
