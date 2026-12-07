@@ -119,8 +119,9 @@ protected:
                 refitLineEditToText(m_fitted);
             }
         }
-        if (m_tall && watched == m_value && event->type() == QEvent::LayoutRequest)
-            applyMinHeight();
+        if (m_tall && ((watched == m_value && event->type() == QEvent::LayoutRequest)
+                       || (watched == m_row && event->type() == QEvent::Show)))
+            applyMinHeight();   // also once styled and shown: the hint read at build time was early
         return QObject::eventFilter(watched, event);
     }
 
