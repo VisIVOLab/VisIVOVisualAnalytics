@@ -542,7 +542,7 @@ void vtkWindowImage::updatePanelBars()
             continue;
         }
         bar->setLookupTable(this->layers->getLookupTable(row));
-        bar->setTitle(this->shownBunit());
+        bar->setTitle(this->layerValueUnit(row));
         bar->setNote(this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString());
         bar->setShown(true);
     }

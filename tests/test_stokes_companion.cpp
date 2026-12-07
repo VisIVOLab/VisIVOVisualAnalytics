@@ -177,3 +177,17 @@ void TestStokesCompanion::aRatioOfLayersInDifferentUnits_isTakenInOne()
     QCOMPARE(st::toBaseUnit(false, std::nan("")), 1.0);
     QVERIFY(std::isnan(st::fractionalPolarisation(0.0, 1.0, 1.0, 1.0, 1.0, 1.0)));
 }
+
+void TestStokesCompanion::colourBarTitle_followsWhatTheLayerMeasures()
+{
+    namespace st = visivo::stokes;
+    const QString jy = QStringLiteral("Jy/beam");
+    // An intensity map carries the unit the base is shown in, whatever it is.
+    QCOMPARE(st::valueTitle(st::ValueKind::Brightness, jy), jy);
+    QCOMPARE(st::valueTitle(st::ValueKind::Brightness, QStringLiteral("mJy/beam")),
+             QStringLiteral("mJy/beam"));
+    // A derived map that is not a brightness never inherits it.
+    QCOMPARE(st::valueTitle(st::ValueKind::AngleDegrees, jy), QStringLiteral("deg"));
+    QCOMPARE(st::valueTitle(st::ValueKind::RotationMeasure, jy), QStringLiteral("rad/m^2"));
+    QVERIFY(st::valueTitle(st::ValueKind::Dimensionless, jy).isEmpty());
+}

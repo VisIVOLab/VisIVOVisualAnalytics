@@ -109,9 +109,8 @@ void vtkWindowImage::sampMouseReleased()
                                    : nullptr;
     if (!renderer || !imageData)
         return;
-    this->coordinate->SetValue(p[0], p[1]);
-    const double *world = this->coordinate->GetComputedWorldValue(renderer);
-    if (!world)
+    double world[3];
+    if (!displayToWorldIn(renderer, p[0], p[1], world))
         return;
     // World coordinates ARE full-resolution pixel coordinates here (the
     // displayed image's origin and spacing map it onto the source pixels),

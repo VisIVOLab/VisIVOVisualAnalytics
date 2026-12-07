@@ -589,7 +589,6 @@ private:
     vtkNew<vtkTextActor> m_loadingActor;
     ColourBarColumn *barColumn{ nullptr };   ///< the strip beside the image (#682)
     LutColourBar *colourBar{ nullptr };      ///< the one colour bar, in that strip
-    vtkNew<vtkCoordinate> coordinate;
     bool showWcsAxes{ true };
     bool probeModeActive{ false };
     vtkSmartPointer<vtkActor> m_beamActor;
@@ -970,6 +969,10 @@ private:
     /// Image pixels per screen pixel at the current zoom (for pick tolerances).
     double worldPerDisplayPixel() const;
     bool displayToWorld(int displayX, int displayY, visivo::regions::Vec2 *world) const;
+    /// Display -> world through the given panel's own camera (never a shared
+    /// coordinate: vtkCoordinate would use its stored viewport instead).
+    static bool displayToWorldIn(vtkRenderer *renderer, double displayX, double displayY,
+                                 double world[3]);
     static void regionEditCallback(vtkObject *caller, unsigned long eventId, void *clientData,
                                    void *callData);
     /// A mouse event that selects, moves or edits a region of the list.
@@ -1657,6 +1660,10 @@ private:
     void addBrightnessDisplaySection(QVBoxLayout *rootLay);
     /// The unit the values are named in: the one chosen, else the file's own.
     QString shownBunit() const;
+    /// The unit a layer's own values are in, for its colour bar: the shown
+    /// brightness unit for an intensity map, degrees for a polarisation angle,
+    /// none for a ratio or an index, rad/m^2 for a rotation measure.
+    QString layerValueUnit(int layerRow) const;
     /// The BUNIT spelling of the unit shown, empty for the file's own (what an export
     /// is asked to come out in).
     QString brightnessDisplayUnit() const;

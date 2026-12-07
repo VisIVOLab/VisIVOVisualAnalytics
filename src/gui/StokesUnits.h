@@ -7,6 +7,8 @@
 // must first bring every layer to ONE unit, the one the base is shown in; the
 // factor is pure arithmetic, so it is pinned by tests here.
 
+#include <QString>
+
 #include <cmath>
 
 namespace visivo::stokes {
@@ -31,6 +33,32 @@ inline double fractionalPolarisation(double i, double q, double u, double factor
     if (!std::isfinite(iu) || !std::isfinite(qu) || !std::isfinite(uu) || std::abs(iu) <= 1e-30)
         return std::nan("");
     return std::sqrt(qu * qu + uu * uu) / iu;
+}
+
+/// What a layer's values measure, for the title of its colour bar.
+enum class ValueKind {
+    Brightness,      ///< Stokes maps and P: in the unit the base is shown in
+    AngleDegrees,    ///< polarisation angle
+    Dimensionless,   ///< fractional polarisation, spectral index
+    RotationMeasure  ///< Faraday rotation measure
+};
+
+/// The colour-bar title of a layer: the base's shown unit only for a brightness,
+/// the layer's own unit for a derived map that is not one (an empty title for a
+/// ratio or an index).
+inline QString valueTitle(ValueKind kind, const QString &brightnessUnit)
+{
+    switch (kind) {
+    case ValueKind::Brightness:
+        return brightnessUnit;
+    case ValueKind::AngleDegrees:
+        return QStringLiteral("deg");
+    case ValueKind::RotationMeasure:
+        return QStringLiteral("rad/m^2");
+    case ValueKind::Dimensionless:
+        break;
+    }
+    return {};
 }
 
 }   // namespace visivo::stokes

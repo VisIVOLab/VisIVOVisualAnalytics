@@ -15,6 +15,7 @@
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
 #include "ProfileWidget.h"
+#include "StokesUnits.h"
 #include "app/BackendClient.h"
 #include "ui_vtkWindowImage.h"
 
@@ -69,6 +70,27 @@ QString vtkWindowImage::shownBunit() const
 {
     return m_brightness ? m_brightness->shownUnit(this->remoteDatasetBunit)
                         : this->remoteDatasetBunit;
+}
+
+QString vtkWindowImage::layerValueUnit(int layerRow) const
+{
+    using visivo::stokes::ValueKind;
+    ValueKind kind = ValueKind::Brightness;
+    switch (m_stokesRoles.value(layerRow, StokesRole::None)) {
+    case StokesRole::DerivedPA:
+        kind = ValueKind::AngleDegrees;
+        break;
+    case StokesRole::DerivedFrac:
+    case StokesRole::DerivedAlpha:
+        kind = ValueKind::Dimensionless;
+        break;
+    case StokesRole::DerivedRM:
+        kind = ValueKind::RotationMeasure;
+        break;
+    default:   // the base, Q/U/V companions, P and debiased P: all brightnesses
+        break;
+    }
+    return visivo::stokes::valueTitle(kind, this->shownBunit());
 }
 
 QString vtkWindowImage::brightnessDisplayUnit() const

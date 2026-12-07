@@ -266,9 +266,6 @@ void vtkWindowImage::setupRenderer()
     QObject::connect(this->m_lodSettleTimer, &QTimer::timeout, this,
                      &vtkWindowImage::maybeStreamViewportLod);
 
-    this->coordinate->SetCoordinateSystemToDisplay();
-    this->coordinate->SetViewport(ren);
-
     // Stack
     this->stack->AddImage(this->layers->getMasterLayerActor());
     this->stack->SetActiveLayer(0);

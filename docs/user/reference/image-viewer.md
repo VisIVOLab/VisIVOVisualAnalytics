@@ -254,8 +254,10 @@ driven by the layers' own boxes in the list.
   annotations, catalogue sources, the sky axes and the probe cursor are drawn in
   every panel. The mouse readout reports the base image under the pointer, in
   whatever panel it is. Each panel has its own colour bar, in the strip beside the
-  window, side by side from the right edge in the order of the panels, titled with
-  the layer. Adding, removing or dragging a layer keeps each panel on its layer;
+  window, side by side from the right edge in the order of the panels, named with
+  the layer and titled with its own unit (the brightness unit for an intensity map,
+  degrees for a polarisation angle, rad/m^2 for a rotation measure, none for a
+  ratio or a spectral index). Adding, removing or dragging a layer keeps each panel on its layer;
   with fewer layers than panels the extra panels stay empty, and with fewer than
   two layers the mode ends. The panels turn Step, Blink, Swipe and Additive Blend
   off, and the other way round; the other layers are hidden while it is on and come

@@ -643,9 +643,8 @@ bool vtkWindowImage::updateRegionFromDisplayPosition(int displayX, int displayY)
         return false;
     }
 
-    this->coordinate->SetValue(displayX, displayY);
-    const double *worldCoord = this->coordinate->GetComputedWorldValue(renderer);
-    if (!worldCoord) {
+    double worldCoord[3];
+    if (!displayToWorldIn(renderer, displayX, displayY, worldCoord)) {
         return false;
     }
 

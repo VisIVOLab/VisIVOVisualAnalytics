@@ -2083,9 +2083,8 @@ void vtkWindowImage::onVlkbSelectRelease()
     bool any = false;
     for (int xi = 0; xi < 2; ++xi) {
         for (int yi = 0; yi < 2; ++yi) {
-            this->coordinate->SetValue(xs[xi], ys[yi], 0.0);
-            const double *w = this->coordinate->GetComputedWorldValue(ren);
-            if (!w) continue;
+            double w[3];
+            if (!displayToWorldIn(ren, xs[xi], ys[yi], w)) continue;
             bool okx = false, oky = false;
             double glon = this->remoteVoxelToWcs(0, w[0], &okx);
             double glat = this->remoteVoxelToWcs(1, w[1], &oky);

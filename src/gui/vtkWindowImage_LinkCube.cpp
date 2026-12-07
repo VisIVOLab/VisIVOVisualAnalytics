@@ -203,9 +203,9 @@ void vtkWindowImage::sendLinkedCursor(int displayX, int displayY)
     AstroUtils *sky = renderer ? this->linkSky() : nullptr;
     if (!sky)
         return;
-    this->coordinate->SetValue(displayX, displayY);
-    const double *world = this->coordinate->GetComputedWorldValue(renderer);
-    if (!world || !std::isfinite(world[0]) || !std::isfinite(world[1]))
+    double world[3];
+    if (!displayToWorldIn(renderer, displayX, displayY, world)
+        || !std::isfinite(world[0]) || !std::isfinite(world[1]))
         return;
     for (const auto &cube : cubes)
         if (cube)

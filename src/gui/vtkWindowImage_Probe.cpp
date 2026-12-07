@@ -145,9 +145,8 @@ void vtkWindowImage::mouseCallback()
     if (this->m_annotPlaceMode == AnnotPlaceMode::ArrowLabel) {
         auto *ren = this->rendererAt(position[0], position[1]);
         if (ren) {
-            this->coordinate->SetValue(position[0], position[1]);
-            const double *wc = this->coordinate->GetComputedWorldValue(ren);
-            if (wc) {
+            double wc[3];
+            if (displayToWorldIn(ren, position[0], position[1], wc)) {
                 this->updateAnnotationPreview(wc[0], wc[1]);
                 ui->vtk->renderWindow()->Render();
             }
@@ -196,9 +195,8 @@ void vtkWindowImage::toggleProbeFreeze()
     if (this->m_annotPlaceMode != AnnotPlaceMode::None) {
         auto *annotRen = this->rendererAt(position[0], position[1]);
         if (annotRen) {
-            this->coordinate->SetValue(position[0], position[1]);
-            const double *wc = this->coordinate->GetComputedWorldValue(annotRen);
-            if (wc) {
+            double wc[3];
+            if (displayToWorldIn(annotRen, position[0], position[1], wc)) {
                 this->placeAnnotationAt(wc[0], wc[1]);
                 ui->vtk->renderWindow()->Render();
             }
@@ -212,9 +210,8 @@ void vtkWindowImage::toggleProbeFreeze()
         auto *measImage = this->layers
                 ? this->layers->getImageData(this->layers->getMasterIndex()) : nullptr;
         if (measRenderer && measImage) {
-            this->coordinate->SetValue(position[0], position[1]);
-            const double *wc = this->coordinate->GetComputedWorldValue(measRenderer);
-            if (wc) {
+            double wc[3];
+            if (displayToWorldIn(measRenderer, position[0], position[1], wc)) {
                 int ext[6]; double ori[3]; double sp[3];
                 measImage->GetExtent(ext);
                 measImage->GetOrigin(ori);
@@ -306,9 +303,8 @@ bool vtkWindowImage::updateProbeFromDisplayPosition(int displayX, int displayY)
         return false;
     }
 
-    this->coordinate->SetValue(displayX, displayY);
-    const double *worldCoord = this->coordinate->GetComputedWorldValue(renderer);
-    if (!worldCoord) {
+    double worldCoord[3];
+    if (!displayToWorldIn(renderer, displayX, displayY, worldCoord)) {
         this->clearProbe();
         return false;
     }
