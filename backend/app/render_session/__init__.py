@@ -230,6 +230,9 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
         self._threshold_from_client = False
         # The threshold the session starts with, kept for ``reset``.
         self._default_threshold: float | None = None
+        # The colour range the view starts with when spikes would stretch the
+        # data's own (issue #755): (low, high) within (_vmin, _vmax), or None.
+        self._default_range: tuple[float, float] | None = None
         # Scene-change IDR request. Set by apply_command for state
         # mutations that drastically change the rendered image (LUT,
         # blend mode, cutting plane position); consumed by the WebRTC
@@ -251,7 +254,8 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
 
     def levels(self) -> dict[str, Any]:
         """The starting values the client shows: the threshold the session
-        renders with and the cube's data range. While a large cube is still
+        renders with, the cube's data range and, when spikes would stretch it,
+        the ``default_range`` to start the colour map with (issue #755). While a large cube is still
         streaming in, ``pending`` is true; the threshold and range are None
         until it is revealed and may still change until it is complete."""
         loading = self._cube_reader is not None and not self._cube_complete
@@ -260,6 +264,7 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
             "threshold": self.view.threshold if known else None,
             "data_min": self._vmin if known else None,
             "data_max": self._vmax if known else None,
+            "default_range": list(self._default_range) if known and self._default_range else None,
             "pending": loading,
             "camera": self._camera,
         }

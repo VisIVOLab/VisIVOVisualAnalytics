@@ -281,6 +281,18 @@ Data that is not noise around a median (a simulation's density) starts from
 the 99th percentile. Lower the threshold to look for fainter emission. Method
 and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
 
+A cube whose noise has isolated single-channel spikes would start as a fog of
+dots, and its colour map would be spent on the spikes' maximum. The backend
+tells emission from spikes by the channels next to a voxel (a line fills
+several channels, a spike has none): when most voxels above the noise cut are
+spikes and a higher cut leaves a connected set, the view starts at the lowest
+such cut, and the colour range (*Min* and *Max* in the LUT editor) starts from
+the noise floor to the brightest connected emission rather than to the cube's
+maximum. A cube with Gaussian noise, or one whose brightest voxel is a real
+source, starts as before. A threshold or a range you set yourself is never
+replaced; a new colour map or *Reset* in the LUT editor goes back to the
+data's minimum and maximum.
+
 ### Threshold, colour range and colour bar
 
 - *Threshold* (slider and field in *DISPLAY, 3D*): voxels below it are

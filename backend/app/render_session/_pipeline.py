@@ -570,13 +570,18 @@ class PipelineMixin:
                 # multi-GB cubes (a 10 GB cube with stride 8 → ~20 MB
                 # sample, p99 in <100 ms instead of minutes).
                 if self._cube_np is not None:
-                    from ..noise_threshold import default_threshold, stride_for
+                    from ..noise_threshold import (array_pieces, clamp_range, stride_for,
+                                                   structured_defaults)
                     stride = stride_for(self._cube_np.size)
                     sample = self._cube_np[::stride, ::stride, ::stride]
                     # The whole cube is in: the threshold from all of it replaces
                     # the one from the first quarter, unless the client chose one.
                     # (Blanks were read as 0: default_threshold leaves zeros out.)
-                    self._default_threshold = default_threshold(sample, self._cube_np.size)
+                    defaults = structured_defaults(sample, array_pieces(self._cube_np),
+                                                   self._cube_np.size)
+                    self._default_threshold = defaults.threshold
+                    self._default_range = clamp_range(defaults.low, defaults.high,
+                                                      self._vmin, self._vmax)
                     if not self._threshold_from_client:
                         self.view.threshold = self._default_threshold
                     self._slice_vmin = float(np.percentile(sample, 1.0))

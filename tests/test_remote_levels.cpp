@@ -52,6 +52,23 @@ void TestRemoteLevels::unknownValuesStayUnknown()
     QVERIFY(l.threshold && !l.dataMin && !l.dataMax);
 }
 
+void TestRemoteLevels::theDefaultColourRangeIsReadOnlyWhenItIsAProperRange()
+{
+    // Where spikes would stretch the data's range (issue #755).
+    auto l = parseRemoteLevels(json(R"({"threshold": 3, "data_min": -9, "data_max": 90,
+        "default_range": [-2.5, 20], "pending": false})"));
+    QVERIFY(l.defaultLow && l.defaultHigh);
+    QCOMPARE(*l.defaultLow, -2.5);
+    QCOMPARE(*l.defaultHigh, 20.0);
+    // Absent (the data's range stands), null, reversed, empty or of the wrong size.
+    for (const char *text : { R"({"threshold": 3})", R"({"default_range": null})",
+                              R"({"default_range": [5, 1]})", R"({"default_range": [4, 4]})",
+                              R"({"default_range": [1]})", R"({"default_range": ["a", "b"]})" }) {
+        l = parseRemoteLevels(json(text));
+        QVERIFY2(!l.defaultLow && !l.defaultHigh, text);
+    }
+}
+
 void TestRemoteLevels::theRemoteRangeWidensThePreviewsBounds()
 {
     const ThresholdBounds remote = visivo::boundsFromRange(-10.0, 90.0);

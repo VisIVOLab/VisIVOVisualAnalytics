@@ -11,7 +11,8 @@ from typing import Any
 import numpy as np
 
 from .. import cube_reduce
-from ..noise_threshold import channel_noise_sigma, default_threshold, flat_noise_sigma, stride_for
+from ..noise_threshold import (array_pieces, channel_noise_sigma, default_threshold, flat_noise_sigma,
+                               stride_for, structured_defaults)
 from ..product_cache import file_identity
 from ._common import ScientificFitsDataset, logger
 
@@ -244,7 +245,8 @@ def _full_noise(data: np.ndarray, simulation: bool = False,
         return None, None
     if simulation:
         return _percentile_threshold(sample), None
-    t = default_threshold(sample, n_voxels)
+    # The desktop's rule, spikes against emission included (issue #755).
+    t = structured_defaults(sample, array_pieces(data), n_voxels).threshold
     return (float(t) if t is not None and math.isfinite(t) else None,
             channel_noise_sigma(sample))
 
@@ -369,13 +371,14 @@ class _Pyramid:
         larger than the desktop's; ``noise_sigma_method`` says which rule was
         used. A simulation volume: the percentile threshold
         (:data:`SIMULATION_PERCENTILE`) and no σ."""
-        from ..render_session._ooc import level0_sample  # noqa: PLC0415
-        sample = level0_sample(self.pyr)
+        from ..render_session._ooc import flat_finite, level0_pieces  # noqa: PLC0415
+        pieces = level0_pieces(self.pyr)
+        sample = flat_finite(pieces)
         if not sample.size:
             return None, None
         if simulation:
             return _percentile_threshold(sample), None
-        t = default_threshold(sample, n_voxels)
+        t = structured_defaults(sample, pieces, n_voxels).threshold
         return (float(t) if t is not None and math.isfinite(t) else None,
                 flat_noise_sigma(sample))
 

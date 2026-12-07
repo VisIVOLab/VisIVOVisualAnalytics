@@ -1130,6 +1130,7 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     // Not while the user is typing a value of their own: it becomes theirs
     // when they press Enter or leave the field.
     const bool typing = ui->lineThreshold->hasFocus() && ui->lineThreshold->isModified();
+    std::optional<std::pair<double, double>> startRange;
     if (levels.threshold && !this->m_userSetThreshold && !typing) {
         const float value = static_cast<float>(*levels.threshold);
         const visivo::ThresholdBounds b =
@@ -1140,6 +1141,10 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
         ui->lineThreshold->setText(visivo::thresholdText(value));
         this->m_initialThresholdApplied = true;
         qDebug().noquote() << "[remote-render] threshold from the backend:" << value;
+        // And, where spikes would stretch the colour map, its range (#755),
+        // applied below once the editors have taken the data's.
+        if (levels.defaultLow && levels.defaultHigh)
+            startRange = { *levels.defaultLow, *levels.defaultHigh };
     } else if (this->m_userSetThreshold) {
         // The user's threshold, typed before the backend answered, is the
         // first one: no default replaces it later, and the headset's look
@@ -1158,6 +1163,8 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     // one open before the backend answered learns it now.
     if (rangeChanged)
         this->refreshVolumeEditorsForBackend(/*rebuildColours=*/true);
+    if (startRange)
+        this->applyDefaultVolumeRange(startRange->first, startRange->second);
     // A look the headset set before the first threshold was known (#268).
     this->followHeadsetLook();
     // A window drawn on the backend gets no preview: the volume look it took

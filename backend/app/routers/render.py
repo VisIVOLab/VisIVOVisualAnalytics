@@ -148,6 +148,9 @@ class CreateRenderSessionResponse(BaseModel):
     threshold: float | None = None
     data_min: float | None = None
     data_max: float | None = None
+    # [low, high] to start the colour map with where spikes would stretch the
+    # data range (issue #755); null: the data range.
+    default_range: list[float] | None = None
     levels_pending: bool = False
     # A point session: the rows it draws and the rows of the table (issue
     # #723); null for a session that draws no rows.
@@ -164,6 +167,7 @@ class RenderLevels(BaseModel):
     threshold: float | None = None
     data_min: float | None = None
     data_max: float | None = None
+    default_range: list[float] | None = None
     pending: bool = False
     drawn_rows: int | None = None
     total_rows: int | None = None
@@ -312,6 +316,7 @@ async def _start_session(path: str, hdu: int | None, token: str,
         threshold=levels.threshold,
         data_min=levels.data_min,
         data_max=levels.data_max,
+        default_range=levels.default_range,
         levels_pending=levels.pending,
         drawn_rows=levels.drawn_rows,
         total_rows=levels.total_rows,
