@@ -34,6 +34,15 @@ struct ImportDiagnostic
     QString reason;
 };
 
+/// Whether the reason a region was not moved to another dataset is that it lies
+/// off that dataset's projection (the expected outcome: it is not on that sky),
+/// rather than a failure of the conversion itself. An empty reason is the
+/// "not on the sky the other image covers" default.
+inline bool reasonIsOffProjection(const QString &reason)
+{
+    return reason.isEmpty() || reason.contains(QStringLiteral("projection"), Qt::CaseInsensitive);
+}
+
 struct ImportResult
 {
     std::vector<Region> regions;
@@ -42,6 +51,11 @@ struct ImportResult
     bool truncated{ false };
     int skippedByBackend{ 0 };   ///< its n_skipped, which counts past the cap
     int rejectedHere{ 0 };       ///< read by the backend, refused by the list
+    /// Regions sent to another dataset (sendRegionsToDataset) that did not go for
+    /// a reason other than lying off the other image: the backend did not answer,
+    /// the conversion failed. They are not "left out", they are lost: a caller
+    /// that moves everything to a new window must keep the old one.
+    int notConverted{ 0 };
     /// The file's name ("hcg44.reg"): its regions are grouped under it in
     /// Session Data (#388). Set by importRegionFile.
     QString fileName;

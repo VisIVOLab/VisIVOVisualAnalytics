@@ -330,6 +330,52 @@ void TestSessionRemoval::replacementMaster_theNextUsableLayerThenTheNearestBefor
     QCOMPARE(visivo::removal::replacementMasterRow(1, 3, [](int row) { return row == 1; }), -1);
 }
 
+void TestSessionRemoval::rebuildPlan_countsWhatIsAddedAgainAndNotACopyOfTheNewBase()
+{
+    using visivo::removal::LayerEntry;
+    // Master A; B takes its place; a second copy of B, a derived map, C.
+    const QList<LayerEntry> layers{ { u"/d/a.fits"_s, u"A"_s, true },
+                                    { u"/d/b.fits"_s, u"B"_s, true },
+                                    { u"/d/b.fits"_s, u"B copy"_s, true },
+                                    { QString(), u"Moment 0"_s, false },
+                                    { u"/d/c.fits"_s, u"C"_s, true } };
+    const auto plan = visivo::removal::rebuildPlan(layers, 0, 1);
+    // What the confirmation counts is what is added: C only.
+    QCOMPARE(plan.paths, QStringList{ u"/d/c.fits"_s });
+    QCOMPARE(plan.labels, QStringList{ u"C"_s });
+    QCOMPARE(plan.duplicates, 1);
+    QCOMPARE(plan.derived, 1);
+    // A master in the middle: the others keep their order.
+    const auto mid = visivo::removal::rebuildPlan(layers, 4, 0);
+    QCOMPARE(mid.paths, (QStringList{ u"/d/b.fits"_s, u"/d/b.fits"_s }));
+    QCOMPARE(mid.duplicates, 0);
+    // No new base: nothing planned.
+    QVERIFY(visivo::removal::rebuildPlan(layers, 0, -1).paths.isEmpty());
+}
+
+void TestSessionRemoval::handover_closesTheSourceOnlyWhenEverythingMoved()
+{
+    using visivo::removal::Handover;
+    // Regions and layers both to move: waits for both.
+    Handover both(true, true);
+    QCOMPARE(both.state(), Handover::State::Waiting);
+    both.regionsDone(true);
+    QCOMPARE(both.state(), Handover::State::Waiting);
+    both.layersDone(true);
+    QCOMPARE(both.state(), Handover::State::Complete);
+    // Nothing to wait for on the layer side.
+    Handover regionsOnly(true, false);
+    regionsOnly.regionsDone(true);
+    QCOMPARE(regionsOnly.state(), Handover::State::Complete);
+    // A failed part fails the lot at once, even with the other still pending,
+    // and a later success does not undo it.
+    Handover failing(true, true);
+    failing.layersDone(false);
+    QCOMPARE(failing.state(), Handover::State::Failed);
+    failing.regionsDone(true);
+    QCOMPARE(failing.state(), Handover::State::Failed);
+}
+
 void TestSessionRemoval::temporaryFile_onlyATemporaryOneUnderTheTempRoot()
 {
     QTemporaryDir root;

@@ -1001,6 +1001,18 @@ void TestRegionModel::visibilityRenameAndDeleteAreUndoable()
     QCOMPARE(list.selectedId(), b);
 }
 
+void TestRegionModel::offProjectionIsNotAConversionFailure()
+{
+    // What the backend says for a region off the other image, and the default
+    // reason when it said nothing: left out, expected.
+    QVERIFY(visivo::regions::reasonIsOffProjection(QString()));
+    QVERIFY(visivo::regions::reasonIsOffProjection(
+            u"The region lies outside the dataset's sky projection."_s));
+    // A backend that did not answer lost the region: not "left out".
+    QVERIFY(!visivo::regions::reasonIsOffProjection(u"Backend timed out"_s));
+    QVERIFY(!visivo::regions::reasonIsOffProjection(u"HTTP 500"_s));
+}
+
 void TestRegionModel::importsGroupByFile()
 {
     RegionList list;

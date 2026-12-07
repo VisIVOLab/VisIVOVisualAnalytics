@@ -54,6 +54,7 @@
 #include "app/DatasetName.h"
 #include "app/SnapshotState.h"
 #include "app/OpenSelection.h"
+#include "app/SessionRemoval.h"
 #include "app/RecentReopen.h"
 #include "VLKBInventoryTree.h"
 #include "SkavaSearchPanel.h"
@@ -1788,19 +1789,76 @@ void MainWindow::rebuildImageWindowOn(vtkWindowImage *old, const QString &path,
                     8000);
         return;
     }
-    next->addLayerPaths(layerPaths, layerLabels);
-    if (!oldWindow)
+    if (!oldWindow) {
+        next->addLayerPaths(layerPaths, layerLabels, /*ignoreOverlap=*/true);
         return;
-    // The old window stays until the backend has placed its regions on the new
-    // image (it reads the old dataset), then goes: its datasets are closed with
-    // it unless another window still holds them (DatasetHolds, #683).
-    oldWindow->handOverTo(next, [oldWindow]() {
-        if (!oldWindow)
+    }
+    // The old window is the only holder of what has not reached the new one: its
+    // regions (the backend reads its dataset for them) and, until they have
+    // loaded, the layers (the user may have accepted some that do not overlap
+    // the new image). It closes when both are there, and stays, with the reason
+    // said, when either failed.
+    const bool haveLayers = !layerPaths.isEmpty();
+    auto hand = std::make_shared<visivo::removal::Handover>(/*regions=*/true, haveLayers);
+    auto settled = std::make_shared<bool>(false);
+    oldWindow->setHandoverActive(true);
+    const auto settle = [oldWindow, hand, settled]() {
+        using State = visivo::removal::Handover::State;
+        // A failure waits for the region transfer too: the backend is still reading
+        // this window's dataset until it answers, so the window is not released.
+        if (*settled || !oldWindow || hand->state() == State::Waiting
+            || (hand->state() == State::Failed && hand->regionsPending()))
             return;
-        // Out of sight at once, as for the next output of a timeline.
+        *settled = true;
+        oldWindow->setHandoverActive(false);
+        if (hand->state() == State::Failed) {
+            const QString why = u"Some of this window's layers or regions could not be moved to "
+                                u"the new window. This window stays open with everything it "
+                                u"had: nothing was removed from it."_s;
+            oldWindow->statusBar()->showMessage(why, 15000);
+            auto *box = new QMessageBox(QMessageBox::Warning, u"Remove Layer"_s, why,
+                                        QMessageBox::Ok, oldWindow.data());
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->open();
+            return;
+        }
+        // Out of sight at once, as for the next output of a timeline; shown again
+        // if the window refuses to close (a load started in it meanwhile).
         oldWindow->setWindowOpacity(0.0);
         oldWindow->hide();
-        QMetaObject::invokeMethod(oldWindow.data(), &QWidget::close, Qt::QueuedConnection);
+        QTimer::singleShot(0, oldWindow.data(), [oldWindow]() {
+            if (!oldWindow->close()) {
+                oldWindow->setWindowOpacity(1.0);
+                oldWindow->show();
+            }
+        });
+    };
+    // The replacement closed: its transfer went with it, and this window stays.
+    QObject::connect(next, &QObject::destroyed, oldWindow.data(), [hand, settle]() {
+        hand->regionsDone(false);
+        hand->layersDone(false);
+        settle();
+    });
+    // The replacement never finished loading its layers (its own image failed, so
+    // its queue never ran): this window stays. Only the layers give up here; the
+    // region transfer ends by itself.
+    QTimer::singleShot(5 * 60 * 1000, oldWindow.data(), [hand, settle]() {
+        hand->layersDone(false);
+        settle();
+    });
+    if (haveLayers) {
+        QObject::connect(
+                next, &vtkWindowImage::layerQueueIdle, oldWindow.data(),
+                [hand, settle](int failures) {
+                    hand->layersDone(failures == 0);
+                    settle();
+                },
+                Qt::SingleShotConnection);
+        next->addLayerPaths(layerPaths, layerLabels, /*ignoreOverlap=*/true);
+    }
+    oldWindow->handOverTo(next, [hand, settle](bool ok) {
+        hand->regionsDone(ok);
+        settle();
     });
 }
 

@@ -64,6 +64,9 @@ instead. Removing the base layer rebuilds the window on the next layer (the
 other layers are added again on top, and regions and annotations are moved to
 its pixels through the sky), after a message that lists what is left behind:
 contours, the colour map, stretch and opacity of each layer, and derived maps.
+A copy of the new base image among the layers is not added again. The old
+window closes only when the new one has every layer and region; if one could not
+be moved, the old window stays open as it was and says so.
 Blink needs two layers and stops when only one is left. A derived map (a
 Faraday, polarisation or spectral-index layer) is also a product in *Session
 Data*, where *Remove from Session* does the same and, as it is not saved

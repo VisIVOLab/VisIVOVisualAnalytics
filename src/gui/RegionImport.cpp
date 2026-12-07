@@ -198,6 +198,8 @@ void sendRegionsToDataset(QMainWindow *window, const std::vector<Region> &region
                       it.value().isEmpty() ? u"it is not on the sky the other image covers"_s
                                            : it.value() });
             ++result.rejectedHere;
+            if (!reasonIsOffProjection(it.value()))
+                ++result.notConverted;
         }
         return result;
     }));

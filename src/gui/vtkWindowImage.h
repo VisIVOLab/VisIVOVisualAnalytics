@@ -197,14 +197,22 @@ public:
     /// (#577) Add the files in @p paths as layers, one after the other (the
     /// loader takes one at a time): Add Image Layer with several files picked,
     /// and File > Open with several images. @p labels names them (same length,
-    /// or empty to keep the file names).
-    void addLayerPaths(const QStringList &paths, const QStringList &labels = {});
+    /// or empty to keep the file names). @p ignoreOverlap loads a file that
+    /// covers none of the image's sky too: for layers that were accepted before
+    /// (the rebuild of a window puts back what the user had).
+    void addLayerPaths(const QStringList &paths, const QStringList &labels = {},
+                       bool ignoreOverlap = false);
     /// (#577) Move this window's regions and annotations to @p next, a window on
     /// another image, through the sky; used when this window is rebuilt on a
-    /// layer of its own. @p done runs once the backend has read this window's
+    /// layer of its own. @p done(ok) runs once the backend has read this window's
     /// dataset for it (the window must stay open until then), at once when there
-    /// is nothing to move.
-    void handOverTo(vtkWindowImage *next, const std::function<void()> &done);
+    /// is nothing to move; @p ok is false when regions were lost on the way (the
+    /// backend did not answer), not when they lie off the new image. The
+    /// transfer belongs to @p next, so it does not depend on this window.
+    void handOverTo(vtkWindowImage *next, const std::function<void(bool ok)> &done);
+    /// (#577) While on, this window is the source of a handover: it counts as busy
+    /// (no load starts in it and it does not close) until the host settles it.
+    void setHandoverActive(bool on);
 
     /// Set/clear the human-readable label for an existing layer row.
     void setLayerDisplayName(int row, const QString &name);
@@ -282,6 +290,9 @@ signals:
     /// over (handOverTo) and closes this window.
     void rebuildOnLayerRequested(const QString &newImagePath, const QStringList &layerPaths,
                                  const QStringList &layerLabels);
+    /// The layer queue ran dry: nothing is loading or waiting. @p failures is how
+    /// many loads failed since the last time (a rejected overlap counts).
+    void layerQueueIdle(int failures);
 
 public:
     enum class RegionMode
@@ -1095,6 +1106,13 @@ protected:
     void startRemoteFullResolutionLoad();
     void markDisplayStateAdjusted(const char *reason);
     bool isBusy() const;
+    /// Say layerQueueIdle when the layer queue has just run dry.
+    void announceLayerQueueIdle();
+    int m_layerLoadFailures{ 0 };
+    /// A layer load was started and its finished handler has not run yet: the
+    /// future can be done (isBusy() false) a moment before the handler is.
+    bool m_layerLoadInFlight{ false };
+    bool m_handoverActive{ false };
     void showPersistentStatusMessage(const QString &text, int minDurationMs = 400);
     void clearPersistentStatusMessage();
     void setLayerImportEnabled(bool enabled);

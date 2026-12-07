@@ -44,6 +44,7 @@ private slots:
     void hiddenRegionsAreNotPickedOrDrawn();
     void visibilityRenameAndDeleteAreUndoable();
     void importsGroupByFile();
+    void offProjectionIsNotAConversionFailure();
     void treeFollowsTheList();
     void aLineGetsAndLosesVertices();
     void aPolylineIsDrawnAndNamedAsAPath();

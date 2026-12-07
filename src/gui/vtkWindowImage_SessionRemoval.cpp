@@ -23,6 +23,7 @@
 #include "SessionDataTree.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
+#include "theme/VisivoTheme.h"
 #include "app/ProductRegistry.h"
 #include "app/SessionRemoval.h"
 #include "ui_vtkWindowImage.h"
@@ -260,6 +261,15 @@ void vtkWindowImage::setupSessionRemoval()
         m_btnRemoveLayer = new QPushButton(u"Remove"_s);
         m_btnRemoveLayer->setFlat(true);
         m_btnRemoveLayer->setCursor(Qt::PointingHandCursor);
+        // The theme gives every flat button the accent colour, enabled or not, so
+        // the disabled Remove of a one-layer window looked like a live one.
+        m_btnRemoveLayer->setStyleSheet(
+                QStringLiteral("QPushButton{background:transparent;border:none;color:%1;"
+                               "padding:0 6px;}"
+                               "QPushButton:hover{color:%1;text-decoration:underline;}"
+                               "QPushButton:disabled{color:%2;text-decoration:none;}")
+                        .arg(QLatin1StringView(VisivoTheme::kPrimary()),
+                             QLatin1StringView(VisivoTheme::kSecondary())));
         m_btnRemoveLayer->setToolTip(
                 u"Take the selected layer out of the window and free its data (Delete). A file on "
                 u"disk is never deleted."_s);
@@ -278,6 +288,7 @@ void vtkWindowImage::setupSessionRemoval()
         this->updateRemoveLayerButton();
     }
     ui->listLayer->installEventFilter(this);
+    ui->listLayer->viewport()->installEventFilter(this);
     ui->listLayer->setContextMenuPolicy(Qt::CustomContextMenu);
     QObject::connect(ui->listLayer, &QWidget::customContextMenuRequested, this,
                      [this](const QPoint &pos) {
@@ -337,28 +348,25 @@ bool vtkWindowImage::removeMasterLayer()
         return false;
     }
 
-    QStringList paths, labels;
-    int derived = 0;
-    for (int row = 0; row < this->layers->rowCount(); ++row) {
-        if (row == master || row == next)
-            continue;
-        if (isFile(row)) {
-            paths << this->layers->layerFilepath(row);
-            labels << nameOf(row);
-        } else {
-            ++derived;
-        }
-    }
+    QList<visivo::removal::LayerEntry> entries;
+    for (int row = 0; row < this->layers->rowCount(); ++row)
+        entries.append({ this->layers->layerFilepath(row), nameOf(row), isFile(row) });
+    const visivo::removal::RebuildPlan plan = visivo::removal::rebuildPlan(entries, master, next);
+    const QStringList &paths = plan.paths;
+    const QStringList &labels = plan.labels;
 
     QString text = u"%1 is the image this window is built on: its coordinates, data and pixel "
                    u"grid are the frame of every other layer. The window is rebuilt on %2, "
                    u"with %3 other layer(s) added on top of it; regions and annotations are "
                    u"moved to its pixels through the sky."_s
                            .arg(nameOf(master), nameOf(next), QString::number(paths.size()));
+    if (plan.duplicates > 0)
+        text += u" %1 more layer(s) are copies of %2 itself and are not added again."_s.arg(
+                plan.duplicates).arg(nameOf(next));
     text += u"\n\nLeft behind: the contours, and the colour map, stretch and opacity of each "
             u"layer"_s;
-    if (derived > 0)
-        text += u", and %1 derived map(s)"_s.arg(derived);
+    if (plan.derived > 0)
+        text += u", and %1 derived map(s)"_s.arg(plan.derived);
     text += u". A file on disk is never deleted."_s;
     QMessageBox box(QMessageBox::Question, u"Remove Layer"_s, text, QMessageBox::NoButton, this);
     box.setTextFormat(Qt::PlainText);
@@ -373,12 +381,12 @@ bool vtkWindowImage::removeMasterLayer()
     return true;
 }
 
-void vtkWindowImage::handOverTo(vtkWindowImage *next, const std::function<void()> &done)
+void vtkWindowImage::handOverTo(vtkWindowImage *next, const std::function<void(bool ok)> &done)
 {
     namespace vr = visivo::regions;
     if (!next || next == this) {
         if (done)
-            done();
+            done(next == this);
         return;
     }
     // The annotations are points of this image's pixels like any region's
@@ -402,14 +410,17 @@ void vtkWindowImage::handOverTo(vtkWindowImage *next, const std::function<void()
     }
     if (moving.empty()) {
         if (done)
-            done();
+            done(true);
         return;
     }
 
     const std::vector<Annotation> annotations = m_annotations;
     const QPointer<vtkWindowImage> target(next);
+    // Run by the replacement, not by this window: the watcher and the report
+    // belong to it, so the transfer does not end if this window is closed on the
+    // way (it is kept open until done(), but nothing should depend on that).
     vr::sendRegionsToDataset(
-            this, moving, this->regionContext(), next->regionContext(),
+            next, moving, this->regionContext(), next->regionContext(),
             u"from %1"_s.arg(visivo::datasetDisplayName(this->filepath)),
             [target, annotations, tag](const vr::ImportResult &result) {
                 if (!target)
@@ -449,14 +460,11 @@ void vtkWindowImage::handOverTo(vtkWindowImage *next, const std::function<void()
                 // the regions and annotations, stays.
                 if (!target)
                     return;
-                // The report of what was left out opens on this window, which
-                // closes next: the new window says it too.
-                if (!result.diagnostics.empty())
-                    target->statusBar()->showMessage(
-                            u"%1 region(s) or annotation(s) were not on this image and were left "
-                            u"out."_s.arg(result.diagnostics.size()),
-                            12000);
+                // What lies off the new image is left out, and the report that
+                // sendRegionsToDataset opened on the new window says which. What
+                // the backend could not convert is lost, not left out: the old
+                // window must stay for it.
                 if (done)
-                    done();
+                    done(result.notConverted == 0);
             });
 }
