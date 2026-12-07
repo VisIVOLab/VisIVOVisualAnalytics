@@ -2038,6 +2038,13 @@ struct BackendReprojectResult
     /// Share of the target grid the source covers (0: no sky in common). -1
     /// when the backend did not say (an older one).
     double finiteFraction{ -1. };
+    /// Share of the source's pixels that were blank, and how the resampling
+    /// treated them (they carry no weight). -1 / empty from an older backend.
+    double blankFraction{ -1. };
+    QString blankNote;
+    /// Planes the source file holds (only the first is reprojected); 0 when the
+    /// backend did not say.
+    int sourcePlanes{ 0 };
     QString bunit;
     QString outputPath;
     int order{ 1 };

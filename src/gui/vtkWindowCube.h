@@ -3885,7 +3885,8 @@ protected:
     /// Reproject one file onto the cube's grid on the backend and add it.
     void addExternalMap(const QString &path);
     void registerExternalMap(const visivo::externalmap::Record &record, vtkImageData *image,
-                             const QString &unit, const QString &note, double coverage);
+                             const QString &unit, const QString &note, double coverage,
+                             const QString &blankNote = QString());
     /// The added map of product @p productId, or null.
     ExternalMap *externalMap(const QString &productId);
     /// The map's set of contours (Contours tool): start it with the usual

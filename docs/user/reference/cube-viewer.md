@@ -93,6 +93,19 @@ The map is shown like a moment map, in a free pane or the one you pick from
 the row's *Show in* menu, in its own unit, and pixels outside the file's sky
 are blank. A file that covers none of the cube's field is refused with that
 said; one that covers a small part says how much (*Covers* in Provenance).
+
+Blank (NaN) pixels of the file, such as the outside of a masked moment map,
+carry no weight: each cube pixel is the mean of the valid pixels it covers, and
+stays blank only when less than half of its weight is valid, so the edge of the
+valid area stays where it is instead of being eaten by the resampling. A
+map with blank pixels is always resampled with a kernel that has no negative
+weights (bilinear, or flux-conserving averaging), so no output pixel can lie
+outside the range of the valid pixels it covers. The
+status line, the log and *Blank pixels* in Provenance give the share of blank
+pixels. A file that is a cube (more than one plane) is refused, with that
+said, instead of being read at its first plane: save the moment or channel you
+want as a single-plane FITS image and add that.
+
 Because it is on the cube's grid:
 
 - a region drawn on it is a region of the cube: it appears on the slice and

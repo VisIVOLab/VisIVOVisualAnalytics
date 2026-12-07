@@ -118,6 +118,35 @@ inline QString coverageProblem(double finiteFraction, bool &refuse)
     return QString();
 }
 
+/// A file that is not a 2-D map is refused, not read at its first channel: a
+/// cube picked here would be shown as one plane with no sign that the other
+/// channels were left out (issue #743). @p activeAxes is the number of axes
+/// longer than one pixel the backend found, @p depth the length of the third
+/// one. Empty when the file is one image.
+inline QString planeProblem(const QString &name, int activeAxes, int depth)
+{
+    if (activeAxes <= 2)
+        return QString();
+    const QString what = depth > 1 ? QStringLiteral("a cube of %1 planes").arg(depth)
+                                   : QStringLiteral("not a single 2-D image");
+    return QStringLiteral("%1 is %2, so it is not added as a 2-D map: only its first plane "
+                          "would have been used. Add a single-plane image, for example a "
+                          "moment map saved as FITS.")
+            .arg(name, what);
+}
+
+/// The sentence for a status line or the log about the blank pixels of the map
+/// (the backend's own wording, @p backendNote, when it gave one).
+inline QString blankPixelsNote(double blankFraction, const QString &backendNote)
+{
+    if (!(blankFraction > 0.0))
+        return QString();
+    return backendNote.isEmpty()
+            ? QStringLiteral("%1% of the map's pixels are blank: they carry no weight in the "
+                             "resampling.").arg(blankFraction * 100.0, 0, 'f', 1)
+            : backendNote;
+}
+
 /// Where the map's contours sit in a view's world: the map has the cube's
 /// pixels, the view puts cube pixel c at world scale * c + shift on each axis.
 struct Affine
