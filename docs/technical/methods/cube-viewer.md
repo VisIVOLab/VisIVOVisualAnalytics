@@ -20,7 +20,12 @@ fog of noise voxels:
   mirrors their tail. Where the noise has heavier tails than a Gaussian, the cut
   rises by itself (7.3σ on an APERTIF cube whose tails reach that far), up to
   1.6 times the Gaussian value, so that negative artefacts (absorption,
-  sidelobes) cannot raise it without bound.
+  sidelobes) cannot raise it without bound. When the upper tail of the data
+  matches the lower one (within 10 %, where the sample holds at least 200
+  voxels beyond), the heavy tail is the noise's own, isolated spikes: emission
+  lifts only the upper tail and artefacts only the lower, so neither passes
+  this test. The cut may then follow it up to 2.5 times the Gaussian value,
+  which keeps the number of spikes above it near the 100 aimed at.
 - Data that is not noise around a median (a constant cube, a skewed positive
   distribution such as a simulation's density) keeps the 99th percentile.
 

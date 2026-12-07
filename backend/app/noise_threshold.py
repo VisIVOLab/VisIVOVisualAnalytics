@@ -42,6 +42,17 @@ _TAIL_SAMPLES = 20
 #: negative artefacts (absorption, sidelobes) would raise it without bound.
 _MAX_TAIL_EXCESS = 1.6
 
+#: ...unless the upper tail of the data matches its lower tail (see
+#: :func:`_tails_agree`): then the heavy tail is noise and not artefacts or
+#: emission (both break the symmetry), and the cut may follow it this far. A
+#: cube with spiky noise otherwise lets through many times the noise voxels the
+#: rule aims at, nearly all of them isolated in channel.
+_MAX_SYMMETRIC_TAIL_EXCESS = 2.5
+
+#: Upper and lower tail agree when their distances from the median differ by
+#: less than this share.
+_TAIL_AGREEMENT = 0.1
+
 #: Noise is symmetric about the median. Above this ratio of the upper to the
 #: lower spread the data is not noise around a median, and the rule does not
 #: apply.
@@ -93,8 +104,28 @@ def noise_threshold(sample: np.ndarray, n_voxels: int,
     f0 = min(0.25, max(f, _TAIL_SAMPLES / s.size))
     k0 = (med - float(np.quantile(s, f0))) / sigma
     k = k0 * k_gauss / float(norm.isf(f0))
-    k = min(max(k, k_gauss), _MAX_TAIL_EXCESS * k_gauss)
+    excess = _MAX_SYMMETRIC_TAIL_EXCESS if _tails_agree(s, med, sigma, f0) else _MAX_TAIL_EXCESS
+    k = min(max(k, k_gauss), excess * k_gauss)
     return med + k * sigma
+
+
+def _tails_agree(s: np.ndarray, med: float, sigma: float, f0: float) -> bool:
+    """Whether the data's two tails sit at the same distance from the median,
+    both where the sample measures them well (at least ~200 voxels beyond) and
+    at ``f0``, where the cut itself is read: a heavy tail that is the same on
+    both sides is the noise's own (isolated spikes), while emission lifts the
+    upper tail only and negative artefacts the lower one, however few. Gaussian-
+    like data (the tail within 20 % of a Gaussian's) has nothing to lift and
+    answers False."""
+    f_wide = min(0.25, max(10.0 * f0, 200.0 / s.size))
+    for f in (f_wide, f0):
+        low, high = np.quantile(s, [f, 1.0 - f])
+        k_low, k_high = (med - float(low)) / sigma, (float(high) - med) / sigma
+        if f == f_wide and k_low < 1.2 * float(norm.isf(f)):
+            return False
+        if abs(k_high - k_low) > _TAIL_AGREEMENT * k_low:
+            return False
+    return True
 
 
 def _quantized(s: np.ndarray) -> bool:

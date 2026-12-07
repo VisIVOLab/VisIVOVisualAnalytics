@@ -128,3 +128,58 @@ def test_the_cut_does_not_depend_on_where_the_blanks_are_in_the_sample():
     first = noise_threshold(np.concatenate([zeros, noise]), 1_000_000)
     last = noise_threshold(np.concatenate([noise, zeros]), 1_000_000)
     assert first == pytest.approx(last, rel=1e-6)
+
+
+# ── Heavy tails that are the noise's own (issue #744) ────────────────────────
+
+def _spiky(rng, n=N):
+    """Noise with exponential-like symmetric tails (isolated spikes), unit variance."""
+    return (rng.laplace(size=n) / np.sqrt(2.0)).astype(np.float32)
+
+
+def _sigma(cube):
+    med = np.median(cube)
+    return 1.4826 * float(np.median(med - cube[cube < med]))
+
+
+def test_symmetric_spikes_are_not_cut_at_the_gaussian_cap():
+    cube = _spiky(np.random.default_rng(10))
+    t = noise_threshold(cube, cube.size)
+    # The Gaussian-based cap stops at 1.6 x the Gaussian cut and lets about a
+    # thousand spikes through; a tail that is the same on both sides is the
+    # noise's own, and the cut follows it to where about the chosen number are left.
+    cap = np.median(cube) + _MAX_TAIL_EXCESS * norm.isf(NOISE_VOXELS / N) * _sigma(cube)
+    assert t > cap
+    assert np.count_nonzero(cube > t) <= 4 * NOISE_VOXELS
+
+
+def test_the_lift_needs_both_tails_to_agree():
+    rng = np.random.default_rng(11)
+    cube = _spiky(rng)
+    cube[: N // 50] += rng.uniform(2, 30, N // 50).astype(np.float32)   # emission: upper tail only
+    cap = np.median(cube) + _MAX_TAIL_EXCESS * norm.isf(NOISE_VOXELS / N) * _sigma(cube)
+    assert noise_threshold(cube, N) <= cap * 1.001
+    # and the same for artefacts on the lower side only
+    cube2 = _spiky(np.random.default_rng(11))
+    cube2[: N // 50] -= rng.uniform(2, 30, N // 50).astype(np.float32)
+    cap2 = np.median(cube2) + _MAX_TAIL_EXCESS * norm.isf(NOISE_VOXELS / N) * _sigma(cube2)
+    assert noise_threshold(cube2, N) <= cap2 * 1.001
+
+
+def test_the_symmetric_lift_is_bounded():
+    from app.noise_threshold import _MAX_SYMMETRIC_TAIL_EXCESS
+    cube = (np.random.default_rng(12).standard_cauchy(N) * 0.3).astype(np.float32)
+    t = noise_threshold(cube, N)
+    bound = np.median(cube) + _MAX_SYMMETRIC_TAIL_EXCESS * norm.isf(NOISE_VOXELS / N) * _sigma(cube)
+    assert t is None or t <= bound * 1.001
+
+
+def test_a_few_negative_artefacts_do_not_lift_the_cut():
+    # 200 voxels in 2 million: rarer than the tail read at 200 voxels, but they
+    # are what the cut itself is read from.
+    clean = _spiky(np.random.default_rng(10))
+    dirty = clean.copy()
+    dirty[:200] = -50.0
+    cap = np.median(dirty) + _MAX_TAIL_EXCESS * norm.isf(NOISE_VOXELS / N) * _sigma(dirty)
+    assert noise_threshold(dirty, N) <= cap * 1.001
+    assert noise_threshold(dirty, N) <= noise_threshold(clean, N) * 1.001
