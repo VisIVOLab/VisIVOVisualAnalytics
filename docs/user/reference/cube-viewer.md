@@ -533,6 +533,12 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
 
 ### Views
 
+- Zoom and pan: the frame and the ticks of the 2-D Slice and of the Product panes
+  label the part of the image on screen, at every zoom and pan, and read the sky
+  positions of that part (they agree with the cursor readout). Stepping the
+  channel keeps the zoom and pan. Resizing the pane, the layout button and
+  *Shift+R* frame the whole image again; a colour bar label that grows wider on
+  another channel moves the frame but keeps what part of the image is in view.
 - *Overlay Slice on an Open Image*: sends the current 2-D slice as contours to
   the first open image viewer.
 - *Link Views*: keeps cube windows (and the panes of one window) in step:

@@ -91,6 +91,8 @@ public:
     void setWcsAxesVisible(bool on);
     /// Keep @p logicalPx free below the axes (a channel bar sits there).
     void setBottomReserve(int logicalPx);
+    /// fit() for a change of the colours: a wider colour bar label moves the frame, not the view.
+    void refitForLut();
     void fit(bool force = true);                            // gutter→fit→colorbar→overlay→render
     // §5.1: the interactor is LIVE only on the active pane, flipped in the activation
     // slot (not per-event) so no VTK observer ever sees a stray hover on an idle pane.
@@ -230,6 +232,8 @@ private:
     visivo::ViewportRefitGate m_refitGate;   ///< asks for a fit when a frame draws at a new size
     double m_fitRight{ -1. };
     double m_fitBottom{ -1. };
+    double m_fitLeft{ -1. };   ///< left and top of the last fit's gutter (to read the zoom back)
+    double m_fitTop{ -1. };
     int m_bottomReserve{ 0 };   ///< logical px kept free at the bottom (channel bar)
 
     // overlay cache (see vtkWindowCube::updateMomentWcsOverlay)

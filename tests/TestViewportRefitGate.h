@@ -18,4 +18,6 @@ private slots:
     void hiddenPaneAsksNothing();
     void noFitYetAsksForTheFirstSize();
     void resetForgetsTheLastAsk();
+    void aNewChannelOfTheSameCubeKeepsTheZoom();
+    void anotherPlaneOrTheFirstSliceIsFramed();
 };

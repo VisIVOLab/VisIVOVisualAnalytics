@@ -10863,6 +10863,8 @@ void vtkWindowCube::applySliceCameraNormalized(const double dataCenterXY[2], dou
     const auto fitGutter = this->gutter2dFor(/*slice=*/true);
     this->m_slice2dFitRight = fitGutter.right;
     this->m_slice2dFitBottom = fitGutter.bottom;
+    this->m_slice2dFitLeft = fitGutter.left;
+    this->m_slice2dFitTop = fitGutter.top;
     if (render)
         this->sliceWin->Render();
 }
