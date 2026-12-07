@@ -431,6 +431,11 @@ void vtkWindowImage::syncPanelProps()
         if (wanted)
             own.insert(wanted);
     }
+    // A slice that moved between renderers (a maximise, a swap) was reset to z = 0 when a
+    // later renderer let go of it after an earlier one took it: every slice a panel draws
+    // goes behind the overlays again (SetPosition marks nothing when it is already there).
+    for (vtkProp *prop : own)
+        static_cast<vtkImageSlice *>(prop)->SetPosition(0.0, 0.0, visivo::panels::kSliceDepth);
     this->updatePanelChrome();
 
     // What the first renderer holds that is not a layer's picture is copied onto
