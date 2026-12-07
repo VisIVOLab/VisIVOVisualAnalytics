@@ -3145,8 +3145,10 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     m_actLinkViews = ui->menuTools->addAction(u"Link Views"_s);
     m_actLinkViews->setCheckable(true);
     m_actLinkViews->setToolTip(
-            u"Synchronise camera, velocity channel and colour map across all open "
-            u"cube viewers that have Link Views enabled - for side-by-side comparison."_s);
+            u"Synchronise camera, velocity channel and colour map across the open cube "
+            u"viewers - for side-by-side comparison. Turning it on brings the other open "
+            u"cube windows into the group; turn it off in a window to leave. Same as the "
+            u"Linked button in the toolbar."_s);
     QObject::connect(m_actLinkViews, &QAction::toggled,
                      this, &vtkWindowCube::setLinkViews);
     vtkWindowCube::s_registry.add(this);
@@ -3432,10 +3434,13 @@ vtkWindowCube::~vtkWindowCube()
     for (const auto &w : vtkWindowCube::s_registry.snapshot())
         if (w)
             w->refreshLinkedFacetChips();
-    // The images linked to this cube stop showing its cursor and lose a target.
+    // The images and cubes linked to this cube stop showing its cursor and lose a target.
     for (const auto &img : vtkWindowImage::linkedPeers())
         if (img)
             img->hideLinkedCursor();
+    for (const auto &peer : vtkWindowCube::linkedPeers())
+        if (peer)
+            peer->hideLinkedCursor();
     vtkWindowImage::refreshLinkTargets();
     if (this->m_cubeCameraRenderWindow && this->m_cubeCameraFrameTag != 0)
         this->m_cubeCameraRenderWindow->RemoveObserver(this->m_cubeCameraFrameTag);
@@ -13362,6 +13367,11 @@ void vtkWindowCube::setupPaneChrome()
     toolbar->addWindowWidget(m_pick3d2d);
 
     m_paneLinkedBtn = toolbar->linkedButton();
+    // The same words as Tools > Link Views: they are one state (issue #753).
+    m_paneLinkedBtn->setToolTip(
+            u"Link Views: synchronise camera, velocity channel and colour map across the cube "
+            u"windows in the group. Turning it on brings the other open cube windows in; "
+            u"turning it off leaves the group. Same as Tools > Link Views."_s);
     QObject::connect(m_paneLinkedBtn, &QToolButton::toggled, this,
                      [this](bool on) { this->setLinkViews(on); });
     // §5.5: "channel · LUT" is REAL state now — two per-facet toggles. Each gates one
@@ -13373,6 +13383,17 @@ void vtkWindowCube::setupPaneChrome()
             { u"camera"_s, u"Linked: sync pan / zoom / rotation across panes and windows"_s, true,
               [this](bool on) {
                   m_linkCamera = on;
+                  if (!on) {
+                      // The crosshair this window received, and the one it drew in its peers:
+                      // neither follows any more.
+                      this->hideLinkedCursor();
+                      for (const auto &img : vtkWindowImage::linkedPeers())
+                          if (img)
+                              img->hideLinkedCursor();
+                      for (const auto &peer : vtkWindowCube::linkedPeers())
+                          if (peer && peer != this)
+                              peer->hideLinkedCursor();
+                  }
                   if (!on)
                       m_linked2DValid = false;   // STEP6-P2: drop the shared 2-D camera so re-enabling
                                                   // camera sync doesn't snap panes back to a stale zoom

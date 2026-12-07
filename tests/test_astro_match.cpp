@@ -14,6 +14,7 @@
 #include <QTest>
 
 #include <cmath>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -314,6 +315,64 @@ void TestAstroMatch::anImageViewKeepsItsAngularHeightOnACube()
     QVERIFY(cube.matchView(image, cubeViewport, back));
     QVERIFY(std::abs(back.cx - shown.cx) < 1e-3 && std::abs(back.cy - shown.cy) < 1e-3
             && std::abs(back.height / shown.height - 1.0) < 1e-6);
+}
+
+void TestAstroMatch::aLinkedCursorGoesAcrossBySkyAndStopsAtTheEdge()
+{
+    // The cursor of one cube in another cube of a different projection and scale: the same
+    // sky position, found through each file's own projection (not the same pixel).
+    AstroUtils a(named(u"galtan"_s)), b(named(u"stg"_s));
+    QVERIFY(a.hasSky() && b.hasSky());
+    double tx = 0.0, ty = 0.0;
+    QVERIFY(a.pixelToPixel(b, 40.0, 41.0, tx, ty));
+    QVERIFY(std::abs(tx - 10.0) < 1e-2 && std::abs(ty - 6.0) < 1e-2);   // not (40, 41)
+    // A 200 x 200 field: its edges are half a pixel beyond the first and last pixel centres.
+    namespace lv = visivo::linkview;
+    QVERIFY(lv::cursorOnData(tx, ty, -0.5, 199.5, -0.5, 199.5));
+    // The same position seen from the other side of the field is off it.
+    QVERIFY(a.pixelToPixel(b, 10.0, 12.0, tx, ty));
+    QVERIFY(tx < -0.5);
+    QVERIFY(!lv::cursorOnData(tx, ty, -0.5, 199.5, -0.5, 199.5));
+    // Only one of the two coordinates out is out too: a crossing line would still cut the field.
+    QVERIFY(!lv::cursorOnData(50.0, 250.0, -0.5, 199.5, -0.5, 199.5));
+    QVERIFY(!lv::cursorOnData(-0.6, 50.0, -0.5, 199.5, -0.5, 199.5));
+    QVERIFY(lv::cursorOnData(-0.5, 199.5, -0.5, 199.5, -0.5, 199.5));   // the edge is on it
+    QVERIFY(!lv::cursorOnData(std::nan(""), 5.0, -0.5, 199.5, -0.5, 199.5));
+}
+
+void TestAstroMatch::aDecimatedPreviewKeepsTheDatasetsEdges()
+{
+    namespace lv = visivo::linkview;
+    // A 200 x 100 dataset shown as a stride-2 preview: centres 0, 2 .. 198 and 0 .. 98.
+    const double bounds[4] = { 0.0, 198.0, 0.0, 98.0 };
+    const double spacing[2] = { 2.0, 2.0 };
+    const lv::DataEdges d = lv::dataEdges(bounds, spacing, 200, 100);
+    QCOMPARE(d.xmin, -0.5);   // not -1: half a pixel of the dataset, not of the preview
+    QCOMPARE(d.xmax, 199.5);
+    QCOMPARE(d.ymin, -0.5);
+    QCOMPARE(d.ymax, 99.5);
+    QVERIFY(!lv::cursorOnData(-0.75, 50.0, d.xmin, d.xmax, d.ymin, d.ymax));
+    QVERIFY(lv::cursorOnData(199.25, 50.0, d.xmin, d.xmax, d.ymin, d.ymax));   // past the last centre
+    // A stride-8 average starts at its first block's centre, and a viewport tile at its own
+    // origin: the dataset's edges (200 x 200) do not move with either.
+    const double avgBounds[4] = { 3.5, 195.5, 3.5, 195.5 };
+    const double stride8[2] = { 8.0, 8.0 };
+    const double tileBounds[4] = { 64.0, 135.0, 32.0, 187.0 };
+    const double unit[2] = { 1.0, 1.0 };
+    for (const auto &c : { std::pair<const double *, const double *>{ avgBounds, stride8 },
+                           std::pair<const double *, const double *>{ tileBounds, unit } }) {
+        const lv::DataEdges e = lv::dataEdges(c.first, c.second, 200, 200);
+        QCOMPARE(e.xmin, -0.5);
+        QCOMPARE(e.xmax, 199.5);
+        QVERIFY(lv::cursorOnData(1.0, 100.0, e.xmin, e.xmax, e.ymin, e.ymax));
+        QVERIFY(!lv::cursorOnData(-0.75, 100.0, e.xmin, e.xmax, e.ymin, e.ymax));
+    }
+    // Size not known (a full-resolution image): half its own spacing.
+    const double one[2] = { 1.0, 1.0 };
+    const double fb[4] = { 0.0, 199.0, 0.0, 99.0 };
+    const lv::DataEdges f = lv::dataEdges(fb, one, 0, 0);
+    QCOMPARE(f.xmin, -0.5);
+    QCOMPARE(f.xmax, 199.5);
 }
 
 namespace {
