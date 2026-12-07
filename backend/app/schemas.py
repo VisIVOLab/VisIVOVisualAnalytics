@@ -351,6 +351,10 @@ class CubePreviewResponse(BaseModel):
     # The cube's default 3-D threshold, from its noise (issue #93); null for
     # a preview with no finite value.
     default_threshold: float | None = None
+    # [low, high] to start the colour map with where isolated spikes would
+    # stretch the data range (issue #755), never wider than range_min..range_max;
+    # null: the data range.
+    default_range: list[float] | None = None
     # Empty string = uncompressed raw float32 (legacy default).
     # "qt-zlib"  = zlib bytes with 4-byte big-endian length prefix
     #              (Qt's qUncompress convention). Required for the

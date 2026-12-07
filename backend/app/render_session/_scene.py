@@ -167,18 +167,27 @@ class SceneMixin:
         # minutes and blocks the whole executor thread, defeating
         # the point of the background reader.
         if not use_chunked:
-            from ..noise_threshold import default_threshold, stride_for
+            from ..noise_threshold import (array_pieces, clamp_range, stride_for,
+                                           structured_defaults)
             # Out of core, from level-0 bricks: the proxy's averages would put
             # the threshold well inside the noise. In core, a stride over the
             # finite voxels (blanks were replaced by the minimum above).
+            spectral = self._has_spectral_axis()
             if out_of_core:
-                sample = self._ooc.sample()
+                sample, pieces = self._ooc.sample_and_pieces()
             else:
                 st = stride_for(cube.size)
                 sample = cube[::st, ::st, ::st][finite_mask[::st, ::st, ::st]]
+                pieces = array_pieces(cube) if spectral else []
+            if not spectral:
+                pieces = []
             # The default threshold leaves about 100 noise voxels in the whole
-            # cube above it (issue #93).
-            self._default_threshold = default_threshold(sample, nz * ny * nx)
+            # cube above it (issue #93); where its voxels are mostly isolated
+            # spikes it is raised, and the colour range trimmed to the emission
+            # (issue #755): the same rule the desktop's preview applies.
+            defaults = structured_defaults(sample, pieces, nz * ny * nx)
+            self._default_threshold = defaults.threshold
+            self._default_range = clamp_range(defaults.low, defaults.high, vmin, vmax)
             if self.view.threshold is None:
                 self.view.threshold = self._default_threshold
             # Slice-LUT range: the cube's vmin/vmax is dominated by a

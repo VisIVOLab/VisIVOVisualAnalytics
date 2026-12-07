@@ -55,27 +55,39 @@ def wants_out_of_core(cube_bytes: int) -> bool:
     return cube_bytes > OOC_BYTES
 
 
-def level0_sample(pyramid, voxels: int = 8_000_000) -> np.ndarray:
-    """Finite level-0 values of an opened :class:`~app.brick_pyramid.BrickPyramid`,
-    from whole bricks drawn at random (seeded: the same bricks every time)
-    among those that hold data; empty when none does. What the out-of-core
-    session's default threshold and the VR page's reduced cube from the
-    pyramid (``app.compute.reduced``) take their percentiles from."""
+def level0_pieces(pyramid, voxels: int = 8_000_000) -> list[np.ndarray]:
+    """Whole level-0 bricks of an opened :class:`~app.brick_pyramid.BrickPyramid`
+    (3-D, blanks as NaN, float32), drawn at random (seeded: the same bricks
+    every time) among those that hold data; empty when none does. They keep
+    the voxels' neighbours, which the default view's spikes-against-emission
+    test needs (``noise_threshold.structured_defaults``)."""
     brick = pyramid.brick
     peaks = pyramid.stats(0)[1]
     cells = np.argwhere(np.isfinite(peaks))
     if not len(cells):
-        return np.empty(0, dtype=np.float32)
+        return []
     count = min(len(cells), max(1, voxels // brick ** 3))
     rng = np.random.default_rng(0)
     chosen = cells[rng.choice(len(cells), size=count, replace=False)]
     data = pyramid._h5["level0/data"]  # noqa: SLF001 - the pyramid's own reader
-    parts = []
-    for bz, by, bx in sorted(map(tuple, chosen)):
-        block = data[bz * brick:(bz + 1) * brick, by * brick:(by + 1) * brick,
-                     bx * brick:(bx + 1) * brick]
-        parts.append(block[np.isfinite(block)].astype(np.float32, copy=False))
+    return [np.asarray(data[bz * brick:(bz + 1) * brick, by * brick:(by + 1) * brick,
+                            bx * brick:(bx + 1) * brick], dtype=np.float32)
+            for bz, by, bx in sorted(map(tuple, chosen))]
+
+
+def flat_finite(pieces) -> np.ndarray:
+    """The finite values of ``pieces`` as one flat float32 array (empty when
+    there are none): the sample of :func:`level0_sample`."""
+    parts = [p[np.isfinite(p)] for p in pieces]
     return np.concatenate(parts) if parts else np.empty(0, dtype=np.float32)
+
+
+def level0_sample(pyramid, voxels: int = 8_000_000) -> np.ndarray:
+    """Finite level-0 values of an opened pyramid, from the whole bricks of
+    :func:`level0_pieces`. What the out-of-core session's default threshold
+    and the VR page's reduced cube from the pyramid (``app.compute.reduced``)
+    take their percentiles from."""
+    return flat_finite(level0_pieces(pyramid, voxels))
 
 
 @dataclass(frozen=True)
@@ -433,8 +445,14 @@ class OutOfCoreCube:
         """Finite level-0 values from whole bricks drawn at random among those
         that hold data, for the percentiles (threshold, slice range): the
         proxy's averages have a narrower spread than the cube's voxels."""
-        out = level0_sample(self.pyramid, voxels)
-        return out if out.size else np.array([self.vmin], dtype=np.float32)
+        return self.sample_and_pieces(voxels)[0]
+
+    def sample_and_pieces(self, voxels: int = 8_000_000) -> tuple[np.ndarray, list[np.ndarray]]:
+        """:meth:`sample` and the bricks it comes from (3-D, with their
+        neighbours), read once."""
+        pieces = level0_pieces(self.pyramid, voxels)
+        out = flat_finite(pieces)
+        return (out if out.size else np.array([self.vmin], dtype=np.float32)), pieces
 
     # -- the full-resolution plane for the cutting plane ---------------------
     def plane(self, z: int) -> np.ndarray:

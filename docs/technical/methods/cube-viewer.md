@@ -37,6 +37,55 @@ appears and a final one when it is complete. Once the user moves the slider or
 edits the field, that threshold is used and kept across Local and Remote.
 Until then the desktop's own starting value is not sent to the backend.
 
+## Spikes against emission
+
+Some cubes have noise made of isolated single-channel spikes. The cut above
+is a number of noise voxels, and the colour range is the data's minimum and
+maximum, so on such a cube the first view is a fog of dots and the colour map
+is spent on the spikes. The backend (`app/noise_threshold.py`,
+`structured_defaults`) tells emission from a spike by the voxel's neighbours
+along the spectral axis: a line fills several channels, a spike has none.
+
+- It reads small 3-D pieces of the cube, because the flat samples above have
+  no neighbours: the level-0 bricks (pyramid and out-of-core sessions), or
+  triples of consecutive channels spread over the spectrum with a stride in
+  the sky (`array_pieces`, about 8 million voxels, read from the file in part).
+  The threshold of the previous section is still measured on the flat sample,
+  so a cube without spikes gets exactly the value it always had.
+- A voxel is connected when a spectral neighbour stands 2σ above the median
+  and at least a quarter of the voxel's own height there. The cut is raised
+  only when more than 40 % of the voxels above it are isolated and they are
+  more than five times the noise voxels it expects; it becomes the lowest cut
+  (steps of 0.25σ) at which at most 40 % of the voxels above it are isolated
+  and at least ten connected ones remain. Spikes as frequent below the median
+  as above leave nothing to protect (the connected voxels must outnumber
+  their mirror image twice over), and the cut stays. A cube whose connected
+  voxels are too few to survive a higher cut keeps its cut as well.
+- The colour range (`default_range`, in the preview and in the `levels` of a
+  render session) is given only where isolated voxels above the cut are many
+  times the noise voxels it expects and the brightest of them is above the
+  brightest connected one: from the median less 5σ to the 99.9th percentile of
+  the connected voxels, never wider than the data's range. A compact bright
+  source, or Gaussian noise, gives no range of its own: the data's minimum and
+  maximum stand, so a source is never saturated. The desktop applies it as the
+  Min and Max of the volume's colour map, unless one was typed.
+- The rule applies to cubes whose third axis is declared spectral by its CTYPE
+  (FREQ, VRAD, VELO, WAVE...; `declares_spectral_axis`), never to a simulation
+  volume, a velocity field, AMR or a VBT table, where neighbours along that axis
+  are not channels; and only with at least three channels. The search for the
+  cut runs over a grid that grows geometrically above a few σ, so it is bounded
+  whatever the amplitudes. The pieces read are always bounded (a cube with fewer
+  than three channels is not read for structure).
+- The same rule gives the preview of the desktop, the threshold and range of a
+  render session, and the `default_threshold` of the VR page's reduced cube.
+  Bricks differ from channel triples, so the values agree to a few per cent,
+  not to the digit, from different samples.
+
+Limits: a pair of adjacent spikes, or a spike on top of a line, counts as
+connected; spikes whose amplitude reaches the line's leave no cut that shows
+the line and not them, and the cut stays; bright pixels along the edge of the
+field (all channels high) are connected and are not told from emission.
+
 ## Preview sampling
 
 A preview is normally every N-th voxel along each axis (N = 4 by default).
