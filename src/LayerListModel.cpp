@@ -1,5 +1,6 @@
 #include "LayerListModel.h"
 #include "app/DatasetName.h"
+#include "app/SessionRemoval.h"
 #include "ImageLayerSet.h"
 #include "ImageLayerLoadTask.h"
 
@@ -77,15 +78,7 @@ bool LayerListModel::removeLayer(int row)
     const bool removed = this->layerSet->removeLayer(row);
     if (removed) {
         // The names are keyed by row: those below the removed one move up.
-        QHash<int, QString> shifted;
-        for (auto it = m_displayNameOverrides.cbegin(); it != m_displayNameOverrides.cend(); ++it) {
-            if (it.key() < row) {
-                shifted.insert(it.key(), it.value());
-            } else if (it.key() > row) {
-                shifted.insert(it.key() - 1, it.value());
-            }
-        }
-        m_displayNameOverrides = shifted;
+        m_displayNameOverrides = visivo::removal::shiftedAfterRemoval(m_displayNameOverrides, row);
     }
     this->endRemoveRows();
     return removed;

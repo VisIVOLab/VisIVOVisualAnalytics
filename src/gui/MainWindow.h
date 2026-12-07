@@ -315,6 +315,18 @@ private:
     /// user only when the content itself is ambiguous (a FITS table can be a
     /// catalogue or an overlay) or unrecognised.
     void dispatchOpenForPath(const QString &path);
+    /// Several files picked at once (#577): the 2-D images become the layers of
+    /// one window (the first is its image), every other file opens as it does
+    /// when picked alone, in a window of its own.
+    void openSelection(const QStringList &paths);
+    /// The image window @p old lost the image it was built on (#577): open
+    /// @p path, its next layer, in a window of its own with @p layerPaths on it,
+    /// move the regions and annotations over, and close @p old.
+    void rebuildImageWindowOn(vtkWindowImage *old, const QString &path,
+                              const QStringList &layerPaths, const QStringList &layerLabels);
+    /// The image window the last open created, or null: how openSelection and
+    /// rebuildImageWindowOn find the window dispatchOpenForPath made.
+    QPointer<vtkWindowImage> m_lastImageWindow;
     /// A recent dataset from another backend than this window's: offer to open
     /// a window on its cluster, or say where it is.
     void reopenOnItsBackend(const RecentDataset &dataset);

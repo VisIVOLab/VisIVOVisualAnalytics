@@ -131,7 +131,8 @@ void convertEach(const BackendClient &client, const QJsonArray &in, const QStrin
 
 void sendRegionsToDataset(QMainWindow *window, const std::vector<Region> &regions,
                           const ExportContext &from, const ExportContext &to, const QString &label,
-                          std::function<void(const ImportResult &)> apply)
+                          std::function<void(const ImportResult &)> apply,
+                          std::function<void(const ImportResult &)> finished)
 {
     if (!window || regions.empty())
         return;
@@ -142,7 +143,7 @@ void sendRegionsToDataset(QMainWindow *window, const std::vector<Region> &region
     window->statusBar()->showMessage(u"Placing %1 region(s) on the sky…"_s.arg(regions.size()), 0);
     auto *watcher = new QFutureWatcher<ImportResult>(window);
     QObject::connect(watcher, &QFutureWatcher<ImportResult>::finished, window,
-                     [guard, watcher, apply]() {
+                     [guard, watcher, apply, finished]() {
                          const ImportResult result = watcher->result();
                          watcher->deleteLater();
                          if (!guard)
@@ -152,6 +153,8 @@ void sendRegionsToDataset(QMainWindow *window, const std::vector<Region> &region
                              apply(result);
                          if (guard && (!result.diagnostics.empty() || result.regions.empty()))
                              showImportReport(guard, result.fileName, result);
+                         if (guard && finished)
+                             finished(result);
                      });
     watcher->setFuture(QtConcurrent::run([regions, canonical, from, to, label]() {
         BackendClient a(from.backendUrl, from.token), b(to.backendUrl, to.token);

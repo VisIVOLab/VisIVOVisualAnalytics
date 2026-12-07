@@ -17,6 +17,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <algorithm>
 #include <functional>
 
 namespace visivo::removal {
@@ -70,6 +71,38 @@ inline int rowOfIdentity(const QList<const void *> &rowIdentities, const void *i
     if (!identity)
         return -1;
     return static_cast<int>(rowIdentities.indexOf(identity));
+}
+
+/// State a window keeps by layer ROW once layer @p row is gone: its own entry
+/// is dropped and the rows below move up, so the state still belongs to the
+/// layer it described (Stokes roles, display names, ...).
+template <class T>
+QHash<int, T> shiftedAfterRemoval(const QHash<int, T> &byRow, int row)
+{
+    QHash<int, T> out;
+    for (auto it = byRow.cbegin(); it != byRow.cend(); ++it) {
+        if (it.key() < row)
+            out.insert(it.key(), it.value());
+        else if (it.key() > row)
+            out.insert(it.key() - 1, it.value());
+    }
+    return out;
+}
+
+/// The layer that takes the place of the master image when it is removed: the
+/// first row after it that @p usable accepts, else the nearest one before it;
+/// -1 when no other layer can (a window with one layer, or only derived maps
+/// that exist only as part of the image going away).
+inline int replacementMasterRow(int masterRow, int rowCount,
+                                const std::function<bool(int)> &usable)
+{
+    for (int row = masterRow + 1; row < rowCount; ++row)
+        if (usable(row))
+            return row;
+    for (int row = std::min(masterRow, rowCount) - 1; row >= 0; --row)
+        if (usable(row))
+            return row;
+    return -1;
 }
 
 /// Why a product cannot be removed right now, regardless of the window: a

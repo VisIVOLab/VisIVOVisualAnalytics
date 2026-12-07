@@ -297,6 +297,39 @@ void TestSessionRemoval::confirmationText_namesTheProductsAndWhatWasMadeFromThem
     QVERIFY(visivo::removal::confirmationText(two, plan).contains(u"Remove 2 items"_s));
 }
 
+void TestSessionRemoval::layerRowState_followsTheLayersBelowTheRemovedOne()
+{
+    QHash<int, QString> byRow{ { 0, u"I"_s }, { 1, u"Q"_s }, { 2, u"U"_s }, { 4, u"V"_s } };
+    const QHash<int, QString> after = visivo::removal::shiftedAfterRemoval(byRow, 1);
+    // The removed row's entry is gone, the one above stays, those below move up.
+    QCOMPARE(after.size(), 3);
+    QCOMPARE(after.value(0), u"I"_s);
+    QCOMPARE(after.value(1), u"U"_s);
+    QCOMPARE(after.value(3), u"V"_s);
+    QVERIFY(!after.contains(2));
+    QVERIFY(!after.contains(4));
+    // A row with no entry only moves the ones below it.
+    QCOMPARE(visivo::removal::shiftedAfterRemoval(byRow, 3).value(3), u"V"_s);
+    QVERIFY(visivo::removal::shiftedAfterRemoval(QHash<int, QString>{}, 0).isEmpty());
+}
+
+void TestSessionRemoval::replacementMaster_theNextUsableLayerThenTheNearestBefore()
+{
+    const auto all = [](int) { return true; };
+    // The layer after the master takes its place.
+    QCOMPARE(visivo::removal::replacementMasterRow(0, 3, all), 1);
+    QCOMPARE(visivo::removal::replacementMasterRow(1, 3, all), 2);
+    // The master is the last row: the one before it.
+    QCOMPARE(visivo::removal::replacementMasterRow(2, 3, all), 1);
+    // A derived map (not usable) is passed over, after then before.
+    const auto notRow1 = [](int row) { return row != 1; };
+    QCOMPARE(visivo::removal::replacementMasterRow(0, 3, notRow1), 2);
+    QCOMPARE(visivo::removal::replacementMasterRow(2, 3, notRow1), 0);
+    // Nothing else, or nothing usable: no replacement.
+    QCOMPARE(visivo::removal::replacementMasterRow(0, 1, all), -1);
+    QCOMPARE(visivo::removal::replacementMasterRow(1, 3, [](int row) { return row == 1; }), -1);
+}
+
 void TestSessionRemoval::temporaryFile_onlyATemporaryOneUnderTheTempRoot()
 {
     QTemporaryDir root;

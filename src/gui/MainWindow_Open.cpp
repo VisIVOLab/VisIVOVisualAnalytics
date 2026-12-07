@@ -53,6 +53,7 @@
 #include "vtkWindowVbtVolume.h"
 #include "app/DatasetName.h"
 #include "app/SnapshotState.h"
+#include "app/OpenSelection.h"
 #include "app/RecentReopen.h"
 #include "VLKBInventoryTree.h"
 #include "SkavaSearchPanel.h"
@@ -1181,6 +1182,14 @@ void MainWindow::wireImageViewerProducts(vtkWindowImage *window,
     // a table, and dispatchOpenForPath knows the difference.
     QObject::connect(window, &vtkWindowImage::openInOwnWindowRequested, this,
                      [this](const QString &path) { this->dispatchOpenForPath(path); });
+    // Its base image was removed (#577): the window is rebuilt on the next layer.
+    QObject::connect(window, &vtkWindowImage::rebuildOnLayerRequested, this,
+                     [this, window = QPointer<vtkWindowImage>(window)](
+                             const QString &path, const QStringList &layerPaths,
+                             const QStringList &layerLabels) {
+                         if (window)
+                             this->rebuildImageWindowOn(window, path, layerPaths, layerLabels);
+                     });
     QObject::connect(window, &vtkWindowImage::openBackendFitsRequested, this,
                      [this, backendUrl, backendToken](const QString &path, const QString &label) {
                          this->openBackendProductFits(backendUrl, backendToken, path, label);
@@ -1263,6 +1272,8 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
         imgWin->setDynamicSpectrumMode(isDynspec);
         this->wireImageViewerProducts(imgWin, client.baseUrl(), client.token(),
                                       client.sessionId(), opened.datasetId);
+        // The window a multi-file open puts the other images on (openSelection).
+        m_lastImageWindow = isDynspec ? nullptr : imgWin;
         win = imgWin;
     } else if (opened.kind == u"cube"_s) {
         qDebug().noquote()
@@ -1707,14 +1718,90 @@ void MainWindow::openAnything()
     // have to decide what kind of file this is before picking it.
     RemoteFileBrowserDialog dialog(client.baseUrl(), client.token(), this);
     dialog.setMainOpenFileTypes();
+    // Ctrl/Shift-click for several files (#577).
+    dialog.setAllowMultiple(true);
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    const QString path = dialog.selectedFilePath();
-    if (path.isEmpty())
+    const QStringList paths = dialog.selectedFilePaths();
+    if (paths.isEmpty())
         return;
+    if (paths.size() == 1) {
+        dispatchOpenForPath(paths.first());
+        return;
+    }
+    openSelection(paths);
+}
 
+void MainWindow::openSelection(const QStringList &paths)
+{
+    BackendClient client(this->settings->getBackendUrl(), this->settings->getBackendToken());
+    // Said once here: each open below would otherwise say it for itself.
+    const auto health = client.health();
+    if (!health.ok) {
+        QMessageBox::critical(
+                this, u"Backend unavailable"_s,
+                u"Cannot open the files: the backend is not reachable.\n\n"
+                u"Error: %1"_s.arg(health.error.isEmpty() ? u"No response"_s : health.error));
+        return;
+    }
+    // What each file is, as the backend answers for a file picked alone: only a
+    // 2-D image that opens as a dataset joins the layers; a file the classifier
+    // cannot place is opened alone, where it is reported or asked about.
+    visivo::openselection::Split split;
+    {
+        visivo::BusyStatus busy(this, visivo::openingTexts(u"%1 files"_s.arg(paths.size())));
+        split = visivo::openselection::splitSelection(paths, [&client](const QString &path) {
+            const BackendClassifyResult verdict = client.classifyFile(path);
+            return verdict.valid && verdict.kind == u"image"_s && verdict.opener == u"dataset"_s;
+        });
+    }
+
+    // The first image that opens is the window; the images after it are its
+    // layers, loaded one after the other once its own image is up. One that does
+    // not open (reported by the open itself) leaves the next to take its place.
+    QStringList images = split.images;
+    while (!images.isEmpty()) {
+        m_lastImageWindow.clear();
+        dispatchOpenForPath(images.takeFirst());
+        if (m_lastImageWindow) {
+            m_lastImageWindow->addLayerPaths(images);
+            break;
+        }
+    }
+    for (const QString &path : std::as_const(split.others))
+        dispatchOpenForPath(path);
+}
+
+void MainWindow::rebuildImageWindowOn(vtkWindowImage *old, const QString &path,
+                                      const QStringList &layerPaths, const QStringList &layerLabels)
+{
+    const QPointer<vtkWindowImage> oldWindow(old);
+    m_lastImageWindow.clear();
     dispatchOpenForPath(path);
+    vtkWindowImage *next = m_lastImageWindow;
+    if (!next) {
+        // The open said why. Nothing was taken out of the old window.
+        if (oldWindow)
+            oldWindow->statusBar()->showMessage(
+                    u"The layer could not be opened as the window's image: nothing was removed."_s,
+                    8000);
+        return;
+    }
+    next->addLayerPaths(layerPaths, layerLabels);
+    if (!oldWindow)
+        return;
+    // The old window stays until the backend has placed its regions on the new
+    // image (it reads the old dataset), then goes: its datasets are closed with
+    // it unless another window still holds them (DatasetHolds, #683).
+    oldWindow->handOverTo(next, [oldWindow]() {
+        if (!oldWindow)
+            return;
+        // Out of sight at once, as for the next output of a timeline.
+        oldWindow->setWindowOpacity(0.0);
+        oldWindow->hide();
+        QMetaObject::invokeMethod(oldWindow.data(), &QWidget::close, Qt::QueuedConnection);
+    });
 }
 
 

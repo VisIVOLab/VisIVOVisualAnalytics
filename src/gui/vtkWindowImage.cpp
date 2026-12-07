@@ -1994,16 +1994,43 @@ void vtkWindowImage::addLayerFromBrowser()
     RemoteFileBrowserDialog dialog(this->remoteBackendUrl, this->remoteBackendToken, this);
     dialog.setPurpose(u"Add Image Layer"_s);
     dialog.setFileTypes({ visivo::FileType::Fits }, visivo::FileType::Fits, u"image-layer"_s);
+    // Several images at once (#577): Ctrl/Shift-click, as in File > Open.
+    dialog.setAllowMultiple(true);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
 
-    const QString path = dialog.selectedFilePath();
-    if (path.isEmpty()) {
+    const QStringList paths = dialog.selectedFilePaths();
+    if (paths.isEmpty()) {
         return;
     }
 
-    this->addLayerImage(path.toStdString());
+    if (paths.size() == 1) {
+        this->addLayerImage(paths.first().toStdString());
+        return;
+    }
+    this->addLayerPaths(paths);
+}
+
+void vtkWindowImage::addLayerPaths(const QStringList &paths, const QStringList &labels)
+{
+    // One layer loads at a time: the files wait in the queue the VLKB cutouts
+    // and the Stokes companions use, and a file that does not overlap the image
+    // is reported by the same message (which offers its own window), the others
+    // carry on.
+    for (int i = 0; i < paths.size(); ++i) {
+        if (paths.at(i).isEmpty())
+            continue;
+        // An empty label keeps the layer's own name (set only when the load ends).
+        m_pendingLayerLoads.append({ paths.at(i), labels.value(i), false });
+    }
+    if (m_pendingLayerLoads.isEmpty())
+        return;
+    this->showPersistentStatusMessage(
+            u"Loading %1 layer(s)..."_s.arg(m_pendingLayerLoads.size()));
+    // Nothing starts it if the window is idle, and nothing needs to if it is
+    // not: the load that is running pumps the queue when it ends.
+    this->pumpLayerQueue();
 }
 
 
