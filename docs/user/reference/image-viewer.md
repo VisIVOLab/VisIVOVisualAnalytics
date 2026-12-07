@@ -69,7 +69,7 @@ contours, the colour map, stretch and opacity of each layer, and derived maps.
 A copy of the new base image among the layers is not added again. The old
 window closes only when the new one has every layer and region; if one could not
 be moved, the old window stays open as it was and says so.
-Blink needs two layers and stops when only one is left; Step stops too, and
+Blink needs two layers and stops when only one is left; Step and Swipe stop too, and
 the layers you had on come back. The *blend* ticks stay with their layers when
 one above is removed or the cards are dragged. A derived map (a
 Faraday, polarisation or spectral-index layer) is also a product in *Session
@@ -158,6 +158,9 @@ the cube viewer):
 - *Step Through Layers*: shows one layer at a time; see
   [Layer sets](#layer-sets-step-blend-and-blink). The same switch is the *Step*
   box under the layer list header.
+- *Swipe Layers*: a divider across the image with one layer on each side; see
+  [Layer sets](#layer-sets-step-blend-and-blink). The same switch is the *Swipe*
+  box under the layer list header.
 - *Additive Blend*: sums the colours of the layers ticked *blend* (the visible
   layers when none is ticked) instead of painting each over the one below (see
   *RGB composite and additive blend* below). The same switch is the *Additive*
@@ -205,9 +208,9 @@ background. The cube, point-cloud and VR pickers list them too.
 
 Blank (NaN) pixels are transparent.
 
-## Layer sets: step, blend and blink
+## Layer sets: step, swipe, blend and blink
 
-With several layers there are three ways to compare them, and each one is
+With several layers there are four ways to compare them, and each one is
 driven by the layers' own boxes in the list.
 
 - *Step*: *View ▸ Step Through Layers*, *Tools ▸ Layers*, or the *Step* box
@@ -221,6 +224,20 @@ driven by the layers' own boxes in the list.
   the layers you had on. While it is on, a click on a layer's visibility box
   is remembered for then. Step turns Blink and Additive Blend off, and the
   other way round.
+- *Swipe*: *View ▸ Swipe Layers*, *Tools ▸ Layers*, or the *Swipe* box under the
+  layer list header. A line crosses the image, with one layer on each side of
+  it; drag the line (the cursor changes over it) to uncover the other layer. It
+  starts in the middle of what is on screen, with the base layer against the
+  selected one (or, when the base is selected, the next visible layer). The two
+  menus under the box choose the layers, and the direction menu makes the line
+  vertical (first layer on the left) or horizontal (first layer above). Each
+  layer keeps its own colour map, range and opacity, set on its card. The split is
+  fixed to the sky, so it stays put while you pan and zoom, and the contours,
+  regions and annotations stay drawn. The other layers are hidden while it
+  is on, and come back when you turn it off. Swipe cuts a layer along its pixel
+  rows and columns, so it is refused for a layer drawn rotated against the base.
+  Swipe turns Step, Blink and Additive Blend off, and the other way round. The colour bar
+  beside the image is the one of the layer selected in the list.
 - *blend* tick: the box labelled *blend* on a layer's card. It is separate from
   visibility. The ticked layers are the ones *Additive Blend*, *Make RGB
   Composite…* and *Blink Layers* act on. With nothing ticked the blend uses

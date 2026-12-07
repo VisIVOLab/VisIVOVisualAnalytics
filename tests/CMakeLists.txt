@@ -263,6 +263,8 @@ add_executable(VisIVOTests
     test_layer_card_geometry.cpp
     TestLayerBlend.h
     test_layer_blend.cpp
+    TestLayerSwipe.h
+    test_layer_swipe.cpp
     TestFieldOverlay.h
     test_field_overlay.cpp
     TestRegionReadout.h

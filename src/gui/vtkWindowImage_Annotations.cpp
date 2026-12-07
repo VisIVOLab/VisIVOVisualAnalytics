@@ -437,6 +437,9 @@ void vtkWindowImage::toggleBlink(bool active)
         // The additive sum is drawn over the layers and would hide the blink.
         if (m_blendAdditive)
             setBlendAdditive(false);
+        // So does a swipe: it keeps two layers on screen.
+        if (m_swipeActive && m_actSwipe)
+            m_actSwipe->setChecked(false);
         // The ticked layers when there are two or more, else the visible ones
         // (#577): fixed now, as the layers themselves, for the whole blink.
         const QList<int> rows = visivo::layersel::blinkRows(this->layers->blendTicked(),
