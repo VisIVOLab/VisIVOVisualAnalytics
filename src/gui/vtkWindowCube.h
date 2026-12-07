@@ -17,6 +17,7 @@
 #include "CubeOpenPreviewTask.h"
 #include "CubeStatRows.h"
 #include "LutScale.h"
+#include "MomentDisplayRange.h"
 #include "PaneGrid.h"
 #include "LassoReplay.h"
 #include "SharedSelection.h"
@@ -1011,6 +1012,10 @@ private:
     // this reseeds the by-kind default on a product SWITCH while still keeping the pane's own
     // LUT on a same-product recompute (§5.3 / §5.4b).
     std::array<QString, 4> m_paneProductId;
+    // Whether the user chose each slot's pane colour range, and the default it was seeded with
+    // (MomentDisplayRange.h): only a chosen range survives a same-product recompute; a pane
+    // still on its default takes the new map's default (issue #752).
+    std::array<visivo::momentrange::PaneRangeState, 4> m_paneRange{};
     // §5.4b: a non-curated map picked via "More maps…" persists as a 7th entry (top of the
     // popover + dock combo) for THIS pane for the session, so it's re-selectable after
     // switching away. One per pane; a newer non-standard pick replaces it (never grows).
