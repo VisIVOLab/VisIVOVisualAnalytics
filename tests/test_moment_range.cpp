@@ -8,6 +8,7 @@
 #include <QTest>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <random>
@@ -78,10 +79,10 @@ void TestMomentRange::aDegenerateMapKeepsItsTrueRange()
 void TestMomentRange::aResetClipIsADefaultAgain()
 {
     mr::PaneRangeState s;
-    s.seeded(0.0, 3.0e5);
+    s.seeded();
     s.chosen();                 // the user clipped it
     QVERIFY(s.userSet);
-    s.seeded(0.0, 2.5e4);       // Reset puts the product's default back
+    s.seeded();                 // Reset puts the product's default back
     QVERIFY(!s.userSet);        // so a recompute takes the next default
 }
 
@@ -90,51 +91,51 @@ void TestMomentRange::aChosenRangeEqualToTheCurrentOneIsStillChosen()
     // Clicking a percentile whose range is the one in force changes nothing, so no
     // range signal is emitted; the button says so itself.
     mr::PaneRangeState s;
-    s.seeded(0.0, 100.0);
+    s.seeded();
     s.chosen();
     QVERIFY(s.userSet);
 }
 
-void TestMomentRange::theEditorReadsMinAlsoOnALogStretch()
+void TestMomentRange::aColourMapOrScaleEditInTheEditorIsNoChoice()
+{
+    // The editor rewrites the whole table on every apply (a log stretch floors the low end
+    // with its own dataset-derived floor, the fields round to six digits): none of that is
+    // a clip, whatever range it ends on.
+    mr::PaneRangeState s;
+    s.seeded();
+    mr::editorApplied(s, /*rangeEdited=*/false);
+    QVERIFY(!s.userSet);
+}
+
+void TestMomentRange::aTypedMinOrMaxInTheEditorIsAChoice()
 {
     mr::PaneRangeState s;
-    s.seeded(0.5, 100.0);                 // a log stretch needs no floor: Min is the data's
-    s.editorApplied(2.0, 100.0);          // only Min was typed
+    s.seeded();
+    mr::editorApplied(s, /*rangeEdited=*/true);
     QVERIFY(s.userSet);
 }
 
-void TestMomentRange::theEditorsRoundingIsNotATypedClip()
+void TestMomentRange::aRefusedRangeIsNoChoice()
 {
-    mr::PaneRangeState s;
-    s.seeded(-1.23456789, 24.5437218);
-    // A colour-map-only edit writes back what the editor shows, six digits.
-    s.editorApplied(-1.23457, 24.5437);
-    QVERIFY(!s.userSet);
-    // A real change is seen.
-    s.editorApplied(-1.23457, 24.5);
-    QVERIFY(s.userSet);
-    QVERIFY(mr::sameAtDisplayedPrecision(24.5437218, 24.5437));
-    QVERIFY(!mr::sameAtDisplayedPrecision(24.5, 25.0));
+    std::array<mr::PaneRangeState, 4> st{};
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!mr::rangeActionApplied(st, 0, { 1 }, 5.0, 5.0));    // Min == Max
+    QVERIFY(!mr::rangeActionApplied(st, 0, { 1 }, 7.0, 2.0));    // Min > Max
+    QVERIFY(!mr::rangeActionApplied(st, 0, { 1 }, nan, 2.0));
+    QVERIFY(!st[0].userSet);
+    QVERIFY(!st[1].userSet);
+    QVERIFY(mr::rangeActionApplied(st, 0, { 1 }, 2.0, 7.0));
+    QVERIFY(st[0].userSet);
 }
 
-void TestMomentRange::aStretchOnADefaultPaneMovesItsSeed()
+void TestMomentRange::aLinkedPeerAlreadyOnTheRangeIsMarkedToo()
 {
-    mr::PaneRangeState s;
-    s.seeded(-3.0, 50.0);
-    s.followedStretch(0.2, 50.0);         // log floors the low end
-    s.editorApplied(0.2, 50.0);           // an edit that keeps the floored range
-    QVERIFY(!s.userSet);
-    // A switch to log floors the low end in the table: not a typed clip.
-    mr::PaneRangeState f;
-    f.seeded(-3.0, 50.0);
-    f.editorApplied(0.2, 50.0, 0.2, 50.0);
-    QVERIFY(!f.userSet);
-    f.editorApplied(0.5, 50.0, 0.2, 50.0);
-    QVERIFY(f.userSet);
-    // On a chosen range the seed stays: the user's clip is not a default.
-    mr::PaneRangeState c;
-    c.seeded(0.0, 10.0);
-    c.chosen();
-    c.followedStretch(1.0, 10.0);
-    QCOMPARE(c.seedLo, 0.0);
+    // Two linked panes on the full range, 100% clicked: the range does not change, so no
+    // change reaches the peer; the action marks it as it marks the pane it came from.
+    std::array<mr::PaneRangeState, 4> st{};
+    QVERIFY(mr::rangeActionApplied(st, 1, { 3 }, 0.0, 10.0));
+    QVERIFY(st[1].userSet);
+    QVERIFY(st[3].userSet);
+    QVERIFY(!st[0].userSet);
+    QVERIFY(!st[2].userSet);
 }

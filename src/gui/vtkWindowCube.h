@@ -1359,7 +1359,8 @@ private:
     void flashPaneLutStrip(int slot);           ///< §5.5: ~400ms confirmation flash on a receiver
     bool m_sliceInvert{ false };                ///< slice LUT inverted (Pane2DView tracks its own)
     void propagatePaneLutWithinWindow(int srcSlot);   ///< §5.5 Linked·LUT: same-product panes (full)
-    void propagatePaneRangeWithinWindow(int srcSlot); ///< §5.5: range only (cheap, for live drag)
+    void propagatePaneRangeWithinWindow(int srcSlot);
+    std::vector<int> linkedRangePeers(int srcSlot) const; ///< §5.5: range only (cheap, for live drag)
     void propagate2DCamera(int srcSlot);              ///< Linked 2D: sync pan/zoom to same-WCS image panes
     int m_paneCount{ 1 };                 ///< 1 / 2 / 4 (spec §3.1 default is 1)
     QPointer<PaneGrid> m_paneGrid;        ///< the slots' chrome, columns and pop-out (shared with the particle window)

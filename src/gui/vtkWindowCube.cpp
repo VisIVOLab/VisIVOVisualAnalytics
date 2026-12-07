@@ -8329,15 +8329,11 @@ void vtkWindowCube::onPaneLutEdited(LUTCustomizerWidget *editor, Pane2DView *p)
     // stretch). Adopt name+scale+gamma so getters/Linked aren't stale, then re-fit.
     // adoptLutState emits lutChanged → the pane's own slot refreshes its strip and
     // runs the Linked propagation (no explicit propagate here — would double-flash).
-    // The editor may have set Min/Max (it mutates the table, with no word of it): a range
-    // other than the seeded one, at the precision the editor shows, was typed there (#752).
-    // A colour map or stretch edit alone leaves it; the seed follows a log stretch's floor.
+    // The editor rewrites the table whatever was edited; only a Min or Max typed, dragged
+    // or reset in it is the user's range (#752). A colour map or stretch edit is not.
     for (int i = 0; i < 4; ++i)
-        if (m_paneViews[i] == p) {
-            const std::array<double, 2> seedHere = LutScale::rangeFor(
-                editor->scaleMode(), m_paneRange[i].seedLo, m_paneRange[i].seedHi);
-            m_paneRange[i].editorApplied(p->rangeMin(), p->rangeMax(), seedHere[0], seedHere[1]);
-        }
+        if (m_paneViews[i] == p)
+            visivo::momentrange::editorApplied(m_paneRange[i], editor->rangeEdited());
     p->adoptLutState(QString::fromStdString(p->lookupTable()->GetObjectName()),
                      editor->scaleMode(), editor->scaleGamma());
     updateDisplaySectionForActivePane();
@@ -9493,9 +9489,12 @@ void vtkWindowCube::setActiveDisplayScale(LutScale::Mode mode)
 void vtkWindowCube::setActiveDisplayRange(double lo, double hi)
 {
     if (Pane2DView *pv = activePane2DView()) {
-        // Typed, a preset or a percentile: the user's range, also when it equals the one
-        // in force (no rangeChanged then), kept on a recompute (#752).
-        m_paneRange[m_activePane].chosen();
+        // Typed, a preset or a percentile: the user's range once it is accepted, also when
+        // it equals the one in force (no rangeChanged then), on the linked panes too;
+        // kept on a recompute (#752).
+        if (!visivo::momentrange::rangeActionApplied(m_paneRange, m_activePane,
+                                                     linkedRangePeers(m_activePane), lo, hi))
+            return;
         pv->setRange(lo, hi);   // emits rangeChanged → dock sync + Linked range propagate
         return;
     }
@@ -9962,7 +9961,7 @@ void vtkWindowCube::resetActiveDisplayLut()
             pv->setColorMap(p.lutName, p.scaleMode, p.gamma, p.clampOutliers);
         }
         // Back on the product's default: a recompute takes its next default (#752).
-        m_paneRange[m_activePane].seeded(pv->rangeMin(), pv->rangeMax());
+        m_paneRange[m_activePane].seeded();
         propagatePaneLutWithinWindow(m_activePane);
         updateDisplaySectionForActivePane();
         refreshPaneLutStrip(m_activePane);
@@ -10326,8 +10325,10 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
                 return;
             if (on) {
                 const double m = std::max(std::fabs(pv->rangeMin()), std::fabs(pv->rangeMax()));
-                pv->setRange(-m, m);   // emits rangeChanged → Linked range propagate
-                m_paneRange[m_activePane].chosen();   // also when the range was symmetric already
+                // Also when the range was symmetric already (no rangeChanged then).
+                if (visivo::momentrange::rangeActionApplied(m_paneRange, m_activePane,
+                                                            linkedRangePeers(m_activePane), -m, m))
+                    pv->setRange(-m, m);   // emits rangeChanged → Linked range propagate
             }
         });
     }
@@ -10656,7 +10657,7 @@ void vtkWindowCube::propagatePaneLutWithinWindow(int srcSlot)
             if (m_paneRange[srcSlot].userSet)
                 m_paneRange[j].chosen();
             else
-                m_paneRange[j].seeded(src->rangeMin(), src->rangeMax());
+                m_paneRange[j].seeded();
             refreshPaneLutStrip(j);
             flashPaneLutStrip(j);   // §5.5: the receiver flashes so propagation is VISIBLE
             ++receivers;
@@ -10678,20 +10679,33 @@ void vtkWindowCube::propagatePaneRangeWithinWindow(int srcSlot)
     // same-product peers (no colormap rebuild), so a linked drag doesn't re-Build LUTs
     // on every mouse move. Colormap/scale/invert use the full path (lutChanged). Range is
     // part of the "LUT" facet (colour map / range), so it obeys m_linkLut too.
-    if (!m_linkViews || !m_linkLut || m_applyingPaneDisplay || srcSlot < 0 || srcSlot > 3)
+    if (m_applyingPaneDisplay)
         return;
-    Pane2DView *src = m_paneViews[srcSlot];
-    if (!src || m_slots[srcSlot].view.kind != ViewId::Product)
+    const std::vector<int> peers = linkedRangePeers(srcSlot);
+    if (peers.empty())
         return;
-    const QString pid = m_slots[srcSlot].view.productId;
     QScopedValueRollback<bool> guard(m_applyingPaneDisplay, true);
+    for (int j : peers) {
+        m_paneViews[j]->setRange(m_paneViews[srcSlot]->rangeMin(),
+                                 m_paneViews[srcSlot]->rangeMax());
+        m_paneRange[j].chosen();   // the user's range, followed here (#752)
+    }
+}
+
+std::vector<int> vtkWindowCube::linkedRangePeers(int srcSlot) const
+{
+    // The other panes showing the same product, when Linked·LUT is on: the ones a range
+    // chosen on srcSlot reaches.
+    std::vector<int> peers;
+    if (!m_linkViews || !m_linkLut || srcSlot < 0 || srcSlot > 3 || !m_paneViews[srcSlot]
+        || m_slots[srcSlot].view.kind != ViewId::Product)
+        return peers;
+    const QString pid = m_slots[srcSlot].view.productId;
     for (int j = 0; j < 4; ++j)
         if (j != srcSlot && m_paneViews[j] && m_slots[j].view.kind == ViewId::Product
             && m_slots[j].view.productId == pid)
-        {
-            m_paneViews[j]->setRange(src->rangeMin(), src->rangeMax());
-            m_paneRange[j].chosen();   // the user's range, followed here (#752)
-        }
+            peers.push_back(j);
+    return peers;
 }
 
 void vtkWindowCube::propagate2DCamera(int srcSlot)
@@ -11665,11 +11679,6 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
                     it->gamma = m_paneViews[slot]->gamma();
                 }
             }
-            // A stretch change on a pane still on its default floors the range (log): that
-            // is the default now, not a clip of the user's (#752).
-            if (m_paneViews[slot])
-                m_paneRange[slot].followedStretch(m_paneViews[slot]->rangeMin(),
-                                                  m_paneViews[slot]->rangeMax());
             if (m_applyingPaneDisplay)
                 return;
             propagatePaneLutWithinWindow(slot);   // colormap/scale/invert → same-product panes
@@ -12755,7 +12764,7 @@ void vtkWindowCube::mountView(int slot)
             if (!sameProduct)
                 pv->setColorMap(p.lutName, p.scaleMode, p.gamma, p.clampOutliers);
             m_paneProductId[slot] = v.productId;
-            m_paneRange[slot].seeded(pv->rangeMin(), pv->rangeMax());
+            m_paneRange[slot].seeded();
         } else {
             // Recompute of the SAME product: keep THIS pane's own LUT + range, swap only the
             // pixels (§5.3 / acceptance #7 — two panes on the same product may differ).

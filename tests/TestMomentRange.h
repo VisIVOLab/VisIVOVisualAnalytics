@@ -16,7 +16,8 @@ private slots:
     void aDegenerateMapKeepsItsTrueRange();
     void aResetClipIsADefaultAgain();
     void aChosenRangeEqualToTheCurrentOneIsStillChosen();
-    void theEditorReadsMinAlsoOnALogStretch();
-    void theEditorsRoundingIsNotATypedClip();
-    void aStretchOnADefaultPaneMovesItsSeed();
+    void aColourMapOrScaleEditInTheEditorIsNoChoice();
+    void aTypedMinOrMaxInTheEditorIsAChoice();
+    void aRefusedRangeIsNoChoice();
+    void aLinkedPeerAlreadyOnTheRangeIsMarkedToo();
 };

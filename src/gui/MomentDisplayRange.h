@@ -5,8 +5,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <vector>
 
 namespace visivo::momentrange {
@@ -52,55 +50,51 @@ inline bool robustSymmetricRange(std::vector<double> values, double &lo, double 
     return hi > lo;
 }
 
-/// Two values as the LUT editor shows them (six significant digits): the editor writes
-/// what it displays back into the table, so a colour-map edit alone moves a range by
-/// that rounding and must not read as a typed clip.
-inline bool sameAtDisplayedPrecision(double a, double b)
+/// Whether a range can be installed on a pane at all (what Pane2DView::setRange accepts):
+/// a refused one is no choice of the user's, so it never marks the pane.
+inline bool rangeAcceptable(double lo, double hi)
 {
-    char x[40], y[40];
-    std::snprintf(x, sizeof x, "%.6g", a);
-    std::snprintf(y, sizeof y, "%.6g", b);
-    return std::strtod(x, nullptr) == std::strtod(y, nullptr);
+    return std::isfinite(lo) && std::isfinite(hi) && hi > lo;
 }
 
 /// Whether the user chose a pane's colour range, kept on a recompute of its product;
 /// a pane still on the default its product seeded takes the new map's default (#752).
-/// Set and cleared by each user action, never inferred from the range itself, except
-/// for the LUT editor, which changes the table in place with no word of what it did.
+/// Set only by an explicit range action once its range is accepted, cleared by Reset or a
+/// re-seed, and never inferred from comparing ranges (the stretch, the editor's floor and
+/// its rounding all move a range without any choice).
 struct PaneRangeState
 {
     bool userSet{ false };
-    double seedLo{ 0.0 }, seedHi{ 0.0 };   ///< what the pane held right after it was seeded
 
     /// The pane was seeded with its product's default (a mount, or Reset).
-    void seeded(double lo, double hi)
-    {
-        userSet = false;
-        seedLo = lo;
-        seedHi = hi;
-    }
+    void seeded() { userSet = false; }
     /// A percentile or preset button, the Min/Max fields, a drag, a linked pane's range:
     /// the user's, even when it equals the range already in force.
     void chosen() { userSet = true; }
-    /// A stretch change on a pane still on its default (a log stretch floors the low
-    /// end): the default now is what the pane holds.
-    void followedStretch(double lo, double hi)
-    {
-        if (!userSet) {
-            seedLo = lo;
-            seedHi = hi;
-        }
-    }
-    /// The LUT editor was applied: the table now holds lo..hi. A range other than the
-    /// seeded one, at the precision the editor shows, was typed there.
-    /// expectLo/expectHi: the seed as the editor's own stretch would hold it (a switch to
-    /// log floors the low end in the table, which is not a typed clip).
-    void editorApplied(double lo, double hi, double expectLo, double expectHi)
-    {
-        if (!sameAtDisplayedPrecision(lo, expectLo) || !sameAtDisplayedPrecision(hi, expectHi))
-            userSet = true;
-    }
-    void editorApplied(double lo, double hi) { editorApplied(lo, hi, seedLo, seedHi); }
 };
+
+/// A range action on pane @p src, shared by @p peers (the linked panes of the same
+/// product). The panes it changes are marked, each, once the range is accepted: the
+/// peers also when they already showed it, where no range change reaches them.
+/// False, and nothing marked, when the range is refused.
+template<typename States>
+bool rangeActionApplied(States &states, int src, const std::vector<int> &peers, double lo,
+                        double hi)
+{
+    if (!rangeAcceptable(lo, hi))
+        return false;
+    states[static_cast<size_t>(src)].chosen();
+    for (int j : peers)
+        states[static_cast<size_t>(j)].chosen();
+    return true;
+}
+
+/// The LUT editor was applied: the table was rewritten, and only a Min or Max the user
+/// typed, dragged or reset in it is a chosen range (a colour map or scale edit is not).
+inline void editorApplied(PaneRangeState &state, bool rangeEdited)
+{
+    if (rangeEdited)
+        state.chosen();
+}
 
 } // namespace visivo::momentrange
