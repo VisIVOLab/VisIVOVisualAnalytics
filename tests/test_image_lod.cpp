@@ -269,6 +269,61 @@ void TestImageLod::assemblyMapping_averagedTilesSitAtTheCellCentre()
     QCOMPARE(ImageLod::averagedOffset(3), 3.5);
 }
 
+static ImageLod::GridGeometry gridOf(int w, int h, double ox, double oy, double sx, double sy)
+{
+    ImageLod::GridGeometry g;
+    g.extent[0] = 0;
+    g.extent[1] = w - 1;
+    g.extent[2] = 0;
+    g.extent[3] = h - 1;
+    g.origin[0] = ox;
+    g.origin[1] = oy;
+    g.spacing[0] = sx;
+    g.spacing[1] = sy;
+    return g;
+}
+
+void TestImageLod::sameSampledGrid_acceptsTheRoundOffOfAnAlignedCompanion()
+{
+    // Issue #775: DEMO_I/Q/U are one 512x512 grid. The base layer comes straight
+    // from the reader (origin 0, spacing 1); a companion is placed through the sky
+    // (xy2sky, sky2xy) and lands at the round-off of that trip, measured on the
+    // demo files as (-8.2e-7, 5.9e-6) px. The two are the same grid in either order.
+    const auto base = gridOf(512, 512, 0.0, 0.0, 1.0, 1.0);
+    const auto companion = gridOf(512, 512, -8.15e-7, 5.883e-6, 1.0, 1.0);
+    QVERIFY(ImageLod::sameSampledGrid(base, companion));
+    QVERIFY(ImageLod::sameSampledGrid(companion, base));
+    QVERIFY(ImageLod::sameSampledGrid(companion, companion));
+    // A spacing that differs by the same noise (a ratio of secPix) is as harmless.
+    QVERIFY(ImageLod::sameSampledGrid(base, gridOf(512, 512, 0.0, 0.0, 1.0 + 1e-9, 1.0 - 1e-9)));
+}
+
+void TestImageLod::sameSampledGrid_refusesRealDifferences()
+{
+    const auto base = gridOf(512, 512, 0.0, 0.0, 1.0, 1.0);
+    // A layer fetched decimated by 2: its own extent, step and half-cell origin.
+    QVERIFY(!ImageLod::sameSampledGrid(base, gridOf(256, 256, 0.5, 0.5, 2.0, 2.0)));
+    // The same extent on a decimated step (the old check's case).
+    QVERIFY(!ImageLod::sameSampledGrid(base, gridOf(512, 512, 0.0, 0.0, 2.0, 2.0)));
+    // Shifted by half a pixel, or by a tenth: a different place on the sky.
+    QVERIFY(!ImageLod::sameSampledGrid(base, gridOf(512, 512, 0.5, 0.0, 1.0, 1.0)));
+    QVERIFY(!ImageLod::sameSampledGrid(base, gridOf(512, 512, 0.0, 0.1, 1.0, 1.0)));
+    // A slightly different scale that drifts by half a pixel across the image.
+    QVERIFY(!ImageLod::sameSampledGrid(base, gridOf(512, 512, 0.0, 0.0, 1.001, 1.0)));
+    // An extent that starts far from 0: a 1e-6 spacing difference is 1.5e-3 px at
+    // pixel 1511, which the origin alone would not show.
+    auto shifted = gridOf(512, 512, 0.0, 0.0, 1.0, 1.0);
+    shifted.extent[0] = 1000;
+    shifted.extent[1] = 1511;
+    auto offsetGrid = shifted;
+    offsetGrid.spacing[0] = 1.0 + 1e-6;
+    QVERIFY(!ImageLod::sameSampledGrid(shifted, offsetGrid));
+    QVERIFY(ImageLod::sameSampledGrid(shifted, shifted));
+    // Different extent, and a degenerate step.
+    QVERIFY(!ImageLod::sameSampledGrid(base, gridOf(511, 512, 0.0, 0.0, 1.0, 1.0)));
+    QVERIFY(!ImageLod::sameSampledGrid(gridOf(512, 512, 0.0, 0.0, 0.0, 1.0), base));
+}
+
 void TestImageLod::viewportAssembly_degenerateGridInvalid()
 {
     const ImageLod::TileGrid bad{ 0, 0, 512, 6 };

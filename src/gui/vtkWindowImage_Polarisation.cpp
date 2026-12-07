@@ -23,6 +23,7 @@
 #include "RemoteFileBrowserDialog.h"
 #include "StokesCompanion.h"
 #include "StokesUnits.h"
+#include "vtk/ImageLod.h"
 #include "qcustomplot.h"
 #include "SidebarPanel.h"
 #include "theme/SegmentedToggle.h"
@@ -152,22 +153,20 @@ bool sameSampledGrid(vtkImageData *a, vtkImageData *b)
 {
     if (!a || !b)
         return false;
-    int ea[6], eb[6];
-    double oa[3], ob[3], sa[3], sb[3];
-    a->GetExtent(ea);
-    b->GetExtent(eb);
-    a->GetOrigin(oa);
-    b->GetOrigin(ob);
-    a->GetSpacing(sa);
-    b->GetSpacing(sb);
-    for (int i = 0; i < 4; ++i)
-        if (ea[i] != eb[i])
-            return false;
-    for (int i = 0; i < 2; ++i) {
-        if (std::abs(oa[i] - ob[i]) > 1e-6 || std::abs(sa[i] - sb[i]) > 1e-6)
-            return false;
-    }
-    return true;
+    const auto geometry = [](vtkImageData *d) {
+        ImageLod::GridGeometry g;
+        int ext[6];   // GetExtent writes six values
+        d->GetExtent(ext);
+        std::copy(ext, ext + 4, g.extent);
+        const double *o = d->GetOrigin();
+        const double *s = d->GetSpacing();
+        g.origin[0] = o[0];
+        g.origin[1] = o[1];
+        g.spacing[0] = s[0];
+        g.spacing[1] = s[1];
+        return g;
+    };
+    return ImageLod::sameSampledGrid(geometry(a), geometry(b));
 }
 
 /// Message for the refusal above: it is a real situation with a real remedy,

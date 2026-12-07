@@ -97,6 +97,27 @@ double averagedOffset(int level);
 /// it offset every coordinate by about half a preview cell.)
 SourceMapping previewMapping(int fullWidth, int fullHeight, int previewWidth, int previewHeight);
 
+/// One displayed image's sampling: VTK extent (x0,x1,y0,y1), and the world
+/// (master-pixel) position and step of its first pixel. Plain numbers, so the
+/// comparison below does not need VTK.
+struct GridGeometry
+{
+    int extent[4]{ 0, 0, 0, 0 };
+    double origin[2]{ 0.0, 0.0 };
+    double spacing[2]{ 1.0, 1.0 };
+};
+
+/// Do two displayed images sample the sky at the same places, pixel for pixel?
+/// The per-pixel Stokes maths reads one image at the indices of another, which is
+/// only right when this holds. Same extent, and origin and spacing equal to a
+/// small fraction of a pixel: a companion layer is placed in the base's pixel
+/// frame through the sky (xy2sky then sky2xy, issue #775), which leaves ~1e-5 px of
+/// round-off on an identical WCS that the base (origin exactly 0) never has. A
+/// decimated image differs by whole pixels, far above the tolerance, and stays
+/// refused. The spacing tolerance is per pixel of the extent, so the drift at the
+/// far edge stays under the same fraction.
+bool sameSampledGrid(const GridGeometry &a, const GridGeometry &b);
+
 /// Compute the ViewportAssembly for the visible source rectangle [x0,x1]×[y0,y1]
 /// (full-res px, any corner order) given the viewport height in screen px. The
 /// level is chosen so one displayed pixel ≈ one screen pixel; the tile set is
