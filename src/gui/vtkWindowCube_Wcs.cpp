@@ -1569,6 +1569,9 @@ void vtkWindowCube::applySpectralAxisChange()
     // The channel on the slider (the displayed index may not be set yet).
     ui->lineSpectral->setText(this->formatSpectralAxisValue(
             this->clampRemoteSliceIndex(ui->spinSlice->value() - 1)));
+    // The channel scrubber(s) at the bottom of the views name the channel by it too.
+    for (ChannelOverlay *co : this->channelOverlays())
+        co->setSpectralLabel(ui->lineSpectral->text());
     this->refreshSpectralAxisUi();
     this->pushSpectralAxisContext(this->probePlotWidget);
     this->updateLiveSpectrumHeader();

@@ -79,8 +79,16 @@ QString vtkWindowCube::brightnessDisplayUnit() const
 
 void vtkWindowCube::requestBrightnessOffers()
 {
-    if (m_simulationVolume || this->remoteDatasetId.isEmpty() || m_codeBunit.trimmed().isEmpty())
+    if (m_simulationVolume || this->remoteDatasetId.isEmpty())
         return;
+    if (m_codeBunit.trimmed().isEmpty()) {
+        // A typed unit was cleared: nothing to convert from. The "Show as" combo
+        // and the Units menu go back to none instead of keeping the old offers.
+        m_brightnessOffers = visivo::units::BrightnessOffers();
+        m_brightnessChoice.clear();
+        this->rebuildBrightnessControls();
+        return;
+    }
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString session = this->remoteSessionId;
     const QString bunit = m_codeBunit;

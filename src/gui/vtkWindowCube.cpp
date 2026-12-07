@@ -4772,18 +4772,20 @@ void vtkWindowCube::setBeamSource(const QString &source)
 
 QString vtkWindowCube::intensityAxisLabel() const
 {
-    return visivo::beam::intensityAxisLabel(m_brightnessUnit, m_intensityUnitNote);
+    return visivo::beam::intensityAxisLabel(m_brightnessUnit, m_intensityUnitNote,
+                                            m_intensityUnitSource);
 }
 
 void vtkWindowCube::refreshUnitAndBeamRows()
 {
     if (m_unitValueLabel) {
-        InspectorPanel::applyValueStyle(
-                m_unitValueLabel,
-                visivo::beam::unitDisplay(m_brightnessUnit, m_intensityUnitNote,
-                                          m_intensityUnitSource));
-        if (!m_intensityUnitNote.isEmpty())
-            m_unitValueLabel->setToolTip(m_intensityUnitNote);
+        const QString shown = visivo::beam::unitDisplay(m_brightnessUnit, m_intensityUnitNote,
+                                                        m_intensityUnitSource);
+        InspectorPanel::applyValueStyle(m_unitValueLabel, shown);
+        // The whole value in the tooltip: a narrow Inspector elides it.
+        m_unitValueLabel->setToolTip(m_intensityUnitNote.isEmpty()
+                                             ? shown
+                                             : shown + u"\n"_s + m_intensityUnitNote);
     }
     if (m_unitControl)
         m_unitControl->setUnit(m_codeBunit, m_intensityUnitNote, m_intensityUnitSource);
