@@ -162,6 +162,8 @@ void vtkWindowCube::setBrightnessDisplayUnit(const QString &unit)
 
 void vtkWindowCube::rescaleProbeSpectrum(double factor)
 {
+    // A reply still on its way was read in the old unit: it is for no pixel now.
+    m_probeFetch.reset();
     for (double &v : m_lastProbeValues)
         v *= factor;
     if (m_spectrumLiveId.isEmpty() || !m_products1d.contains(m_spectrumLiveId))
