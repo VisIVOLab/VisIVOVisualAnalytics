@@ -633,6 +633,12 @@ set(PROJECT_SOURCES
         src/gui/BlackHoleHistoryDialog.cpp
         src/gui/BlackHoleHistoryDialog.h
         src/app/BlackHoleHistory.h
+        src/gui/RunLogPlotDialog.cpp
+        src/gui/RunLogPlotDialog.h
+        src/gui/XyPlotWidget.cpp
+        src/gui/XyPlotWidget.h
+        src/app/RunLog.h
+        src/app/XyPlotData.h
         src/gui/MassFunctionsPanel.cpp
         src/gui/MassFunctionsPanel.h
         src/gui/DecompressBeforeOpen.cpp

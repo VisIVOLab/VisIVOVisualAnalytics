@@ -341,6 +341,8 @@ add_executable(VisIVOTests
     test_alma_archive.cpp
     TestMassFunctions.h
     test_mass_functions.cpp
+    TestRunLog.h
+    test_run_log.cpp
     TestParticleSmooth.h
     test_particle_smooth.cpp
     TestSnapshotState.h

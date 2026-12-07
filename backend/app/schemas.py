@@ -1645,3 +1645,75 @@ class BhDiscardResponse(BaseModel):
     error: str = ""
     #: Whether an index of these logs existed (and is deleted now).
     discarded: bool = False
+
+
+class RunLogColumn(BaseModel):
+    """One column of a run log as the user names it (issue #595)."""
+    name: str = Field(min_length=1, max_length=64)
+    #: What converts it: ``time`` (scale factor or code time), ``mass`` and ``rate`` (code
+    #: units to Msun and Msun/yr), ``msun_yr`` (already), ``count``, ``value`` (as logged).
+    kind: Literal["time", "mass", "rate", "msun_yr", "count", "value"] = "value"
+    unit: str = Field(default="", max_length=32)
+
+
+class RunLogRequest(BaseModel):
+    """Read the lines of a run's text log after a byte offset (issue #595)."""
+    #: The log file on the backend's machine.
+    path: str
+    #: Bytes read so far (0: from the start). The answer holds the lines after it.
+    offset: int = Field(default=0, ge=0)
+    #: ``fingerprint`` of the last answer: a file whose first bytes differ is read again.
+    fingerprint: str = ""
+    #: The columns, named by the user once (empty: the header, the code's documented layout
+    #: for the logs it is known for, else col1, col2, ...).
+    columns: list[RunLogColumn] = Field(default_factory=list, max_length=256)
+    #: The run's parameter file (empty: the one beside the log or one folder up).
+    parameter_file: str = ""
+    #: What the time column is: ``auto`` (the parameter file's ComovingIntegrationOn, else a
+    #: scale factor when no entry is above 1), ``scale_factor``, ``code_time`` or ``none``.
+    time_kind: Literal["auto", "scale_factor", "code_time", "none"] = "auto"
+    omega0: float | None = Field(default=None, gt=0)
+    omega_lambda: float | None = Field(default=None, ge=0)
+    hubble: float | None = Field(default=None, gt=0)
+    #: Masses in Msun and rates in Msun/yr (true), or as the code writes them.
+    physical: bool = True
+    #: A longer read is thinned to this many rows (every k-th and the last).
+    max_rows: int = Field(default=100000, ge=100, le=2000000)
+    #: A last line without its newline counts when the file has been still for 5 s: for a
+    #: log read once; a followed log leaves it for the code to finish.
+    accept_unterminated: bool = True
+
+
+class RunLogResponse(BaseModel):
+    valid: bool
+    error: str = ""
+    path: str = ""
+    #: The lines after the offset asked (all of them after a ``reset``), as lists per column
+    #: (null where a value is not finite). Columns: ``columns`` says what each is.
+    rows: dict[str, list[float | None]] = Field(default_factory=dict)
+    n_rows: int = 0
+    columns: list[dict[str, Any]] = Field(default_factory=list)
+    #: Where the names are from: given, header, preset or generic; and the log the layout is
+    #: documented for (sfr, blackholes), if any.
+    layout_source: str = ""
+    preset: str = ""
+    #: The offset to ask the next lines from, the file's size and modification time.
+    next_offset: int = 0
+    size: int = 0
+    mtime: float = 0.0
+    fingerprint: str = ""
+    #: The file was shorter than the offset or another one: the rows are those of a new read.
+    reset: bool = False
+    #: More lines are waiting beyond what this answer holds: ask again.
+    more: bool = False
+    #: Lines skipped (not numbers, or not as many columns), and the bytes of a line the code
+    #: has begun and not ended.
+    skipped: int = 0
+    waiting_bytes: int = 0
+    #: Rows were thinned to every ``stride``-th.
+    stride: int = 1
+    time_kind: str = ""
+    units: dict[str, Any] = Field(default_factory=dict)
+    notes: list[str] = Field(default_factory=list)
+    #: Plots to offer for a log the layout is known of: title, x, y (names), logx, logy.
+    suggested: list[dict[str, Any]] = Field(default_factory=list)

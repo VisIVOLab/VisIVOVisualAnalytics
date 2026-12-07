@@ -2402,6 +2402,68 @@ void TestParticleProfiles::theBlackHoleIndexRunsAsATaskAndTheSeriesIsAsked()
     QCOMPARE(backend.count("DELETE", "/v1/tasks/t1"), 0);
 }
 
+// ── Run logs (issue #595) ───────────────────────────────────────────────────
+
+void TestParticleProfiles::aRunLogIsReadAfterTheOffsetTheLastAnswerGave()
+{
+    int reads = 0;
+    MockBackend backend([&reads](const Request &r) -> Reply {
+        if (r.method == "POST" && r.path == "/v1/simulations/run_log/read") {
+            ++reads;
+            const bool first = r.body.value(u"offset"_s).toDouble() == 0;
+            return { 200, QJsonObject{
+                { u"valid"_s, true },
+                { u"rows"_s, QJsonObject{ { u"time"_s, first ? QJsonArray{ 0.5, 0.6 }
+                                                              : QJsonArray{ 0.7 } } } },
+                { u"columns"_s, QJsonArray{ QJsonObject{ { u"name"_s, u"time"_s },
+                                                         { u"kind"_s, u"time"_s },
+                                                         { u"label"_s, u"Scale factor a"_s } } } },
+                { u"next_offset"_s, first ? 40.0 : 60.0 },
+                { u"fingerprint"_s, u"20:abc"_s } } };
+        }
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    visivo::runlog::Request req;
+    req.path = u"/run/sfr.txt"_s;
+    const QString url = backend.url();
+    const auto readOnce = [url](const visivo::runlog::Request &asked) {
+        return follow<visivo::runlog::Answer>([url, asked]() {
+            return BackendClient(url).runLogRead(asked);
+        });
+    };
+    const visivo::runlog::Answer first = readOnce(req);
+    QVERIFY2(first.valid, qPrintable(first.error));
+    QCOMPARE(first.rows.value(u"time"_s).size(), 2);
+    // The second read asks from where the first stopped, with the file's fingerprint.
+    req.offset = first.nextOffset;
+    req.fingerprint = first.fingerprint;
+    const visivo::runlog::Answer second = readOnce(req);
+    QVERIFY(second.valid);
+    QCOMPARE(second.rows.value(u"time"_s), QVector<double>{ 0.7 });
+    QCOMPARE(reads, 2);
+    const QJsonObject asked = backend.requests.last().body;
+    QCOMPARE(qint64(asked.value(u"offset"_s).toDouble()), qint64(40));
+    QCOMPARE(asked.value(u"fingerprint"_s).toString(), u"20:abc"_s);
+    QCOMPARE(asked.value(u"path"_s).toString(), u"/run/sfr.txt"_s);
+}
+
+void TestParticleProfiles::anOlderBackendIsToldToUpdateItsRunLogRoute()
+{
+    MockBackend backend([](const Request &) -> Reply {
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    QVERIFY(backend.server.isListening());
+    visivo::runlog::Request req;
+    req.path = u"/run/sfr.txt"_s;
+    const QString url = backend.url();
+    const visivo::runlog::Answer answer = follow<visivo::runlog::Answer>([url, req]() {
+        return BackendClient(url).runLogRead(req);
+    });
+    QVERIFY(!answer.valid);
+    QVERIFY2(answer.error.contains(u"update"_s), qPrintable(answer.error));
+}
+
 void TestParticleProfiles::aBlackHoleSeriesIsParsedAndWrittenAsCsv()
 {
     const bhh::SeriesResult r = bhh::parseSeries(blackHoleSeriesAnswer());

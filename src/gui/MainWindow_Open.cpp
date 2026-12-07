@@ -1,4 +1,5 @@
 #include "BlackHoleHistoryDialog.h"
+#include "RunLogPlotDialog.h"
 #include "CatalogueFormat.h"
 #include "MainWindow.h"
 
@@ -2056,6 +2057,17 @@ void MainWindow::dispatchOpenForPath(const QString &path)
             logs.openedFrom = path;
         auto *dialog = new BlackHoleHistoryDialog(logs, {}, this);
         dialog->show();
+        return;
+    }
+    if (opener == u"run_log"_s) {
+        // A text log of a Gadget run (sfr.txt, blackholes.txt, #595): columns to plot against
+        // each other, not a table to draw. Several logs go into the one window.
+        record->record = false;
+        RunLogPlotDialog::showFor(this,
+                                  RunLogPlotDialog::Source{ this->settings->getBackendUrl(),
+                                                            this->settings->getBackendToken(),
+                                                            QString() },
+                                  target);
         return;
     }
     if (opener == u"velocity"_s) {
