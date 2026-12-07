@@ -380,5 +380,8 @@ async def test_a_fits_export_copy_carries_the_typed_unit(client, auth_headers, t
     assert header["BUNIT"] == "Jy/beam"
     assert "typed by the user" in " ".join(str(c) for c in header["COMMENT"])
     assert "BUNIT" not in fits.getheader(path)                                  # the original is untouched
+    os.chmod(path, 0o444)                                                       # a read-only original
+    await copy("readonly.fits")
+    assert fits.getheader(_isolated_exports / "readonly.fits")["BUNIT"] == "Jy/beam"
     reopened = await _open(client, headers, _isolated_exports / "typed.fits")
     assert reopened["intensity_unit_source"] == "header" and reopened["bunit"] == "Jy/beam"

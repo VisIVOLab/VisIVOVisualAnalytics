@@ -262,6 +262,11 @@ def write_typed_intensity_unit(dest_path, src_path) -> bool:
     from . import beam_override_store  # noqa: PLC0415
     if not beam_override_store.get_intensity_unit(src_path):
         return False
+    import os  # noqa: PLC0415
+    import stat  # noqa: PLC0415
+    # copy2 keeps the source's permissions: a read-only original gives a
+    # read-only copy, which is the user's to write.
+    os.chmod(dest_path, os.stat(dest_path).st_mode | stat.S_IWUSR)
     with fits.open(str(dest_path), mode="update", memmap=False) as hdul:
         written = apply_typed_intensity_unit(hdul[image_hdu_index(hdul)].header, src_path)
         if written:
