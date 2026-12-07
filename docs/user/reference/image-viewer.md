@@ -105,7 +105,13 @@ the cube viewer):
   `BTYPE` or `LABEL` marked *(no BUNIT)*; the tooltip says which keyword it
   came from. Spectrum axes say the same (*Intensity (K, no BUNIT)*). It follows
   the selected layer: another layer shows its own `BUNIT`, read from its header
-  (the *(no BUNIT)* inference applies to the base image only).
+  (the *(no BUNIT)* inference applies to the base image only). When the header
+  has no `BUNIT`, *Set unit…* states it (K, Jy/beam, mJy/beam…; nothing is
+  converted): the colour bar, readouts, statistics, spectra, moments and
+  exports use it from then on, shown *(typed)*, and products written to FITS
+  carry it as `BUNIT` with a `COMMENT` saying it was typed. It is kept with the
+  file, not written into it; *Edit…* changes it and *Clear* forgets it. A
+  `BUNIT` in the header cannot be overridden.
 - *Beam*: the size and where it came from, *(header)* or *(set by user)*.
   When the header has no complete beam, *Set beam…* asks for the major axis,
   the minor axis (same as major if left at zero) and the position angle, in

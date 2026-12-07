@@ -918,20 +918,20 @@ void vtkWindowCube::layout2dPane(bool force)
     this->layout2dPaneFor(this->viewingSlice(), force);
 }
 
-void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
+bool vtkWindowCube::layout2dPaneFor(bool slice, bool force)
 {
     auto *win = slice ? this->sliceWin.GetPointer() : this->momentWin.GetPointer();
     if (!win) {
-        return;
+        return false;
     }
     auto *renderers = win->GetRenderers();
     auto *renderer = renderers ? renderers->GetFirstRenderer() : nullptr;
     if (!renderer) {
-        return;
+        return false;
     }
     const int *size = renderer->GetSize();
     if (!size || size[0] <= 0 || size[1] <= 0) {
-        return;
+        return false;
     }
     // The gutter (hence the data-area size) depends on the LUT range via the
     // measured colorbar column, so a range change must re-fit even at the same
@@ -942,8 +942,10 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
     auto &lastFit = slice ? this->m_slice2dFitSize : this->m_moment2dFitSize;
     auto &lastRight = slice ? this->m_slice2dFitRight : this->m_moment2dFitRight;
     auto &lastBottom = slice ? this->m_slice2dFitBottom : this->m_moment2dFitBottom;
+    auto &lastLeft = slice ? this->m_slice2dFitLeft : this->m_moment2dFitLeft;
+    auto &lastTop = slice ? this->m_slice2dFitTop : this->m_moment2dFitTop;
     if (!force && viewport == lastFit && gutter.right == lastRight && gutter.bottom == lastBottom) {
-        return;   // same geometry — do NOT touch the camera, the user may have zoomed
+        return false;   // same geometry — do NOT touch the camera, the user may have zoomed
     }
 
     // The slice pane frames what it draws: the combined picture of several
@@ -951,7 +953,18 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
     auto *image = slice ? this->sliceFrameImage()
             : vtkImageData::SafeDownCast(this->momentDisplaySource->GetOutputDataObject(0));
     CubeGeom::ImageRect dataArea;
-    const bool fitted = CubeGeom::fitImageInGutter(renderer, image, gutter, &dataArea);
+    // The viewport is the one of the last fit and only the gutter moved (a colour bar label got
+    // wider on another channel): the zoom and pan stay. A new viewport (a resize) or a forced
+    // fit (the layout button, a new image) frames the whole image again.
+    const bool gutterOnly = !force && lastFit[0] > 0 && viewport == lastFit;
+    CubeGeom::ImageGutter before = gutter;   // the gutter of the last fit, all four sides
+    before.left = lastLeft;
+    before.right = lastRight;
+    before.top = lastTop;
+    before.bottom = lastBottom;
+    const bool fitted = gutterOnly
+            ? CubeGeom::fitImageInGutterKeepingView(renderer, image, gutter, before, &dataArea)
+            : CubeGeom::fitImageInGutter(renderer, image, gutter, &dataArea);
     // Only re-lay the colorbar when we actually fit (valid data area). If the fit
     // failed (e.g. the widget was just shown and its size is still stale), keep the
     // previous colorbar rather than fall back to the inner box — that fallback made
@@ -968,6 +981,8 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
         lastFit = viewport;   // only remember a viewport we actually fit into
         lastRight = gutter.right;
         lastBottom = gutter.bottom;
+        lastLeft = gutter.left;
+        lastTop = gutter.top;
         // STEP6-P1/P2: the slice just re-letterboxed to its own bounds, discarding any shared
         // Linked-2D zoom. If Linked·camera holds a shared view, re-adopt it so the slice rejoins
         // the group instead of snapping to full-frame. (Only the SLICE viewport; the singular
@@ -978,11 +993,21 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
                                              /*refit=*/true);
         // STEP6-P1 / #358: a fit is not the user's move. Record the post-fit camera (or the
         // re-assert above) so its frame is not sent to the linked views.
-        if (slice)
+        if (slice) {
             this->refitSliceCamera();
+            // Whatever fitted the slice (the first channel, a resize, the switch back from the
+            // 3-D view, the layout button) framed the plane on screen: the next channel of it
+            // keeps this view (#757). Channels that landed while the pane was hidden fitted
+            // nothing, so only this fit can tell that the plane is framed. A fit that only
+            // moved the gutter kept the old camera: it frames nothing new.
+            if (!gutterOnly && this->m_displayedSliceGrid[0] > 0 && this->m_displayedSliceGrid[1] > 0)
+                this->m_sliceFramedGrid = { this->m_displayedSliceGrid[0], this->m_displayedSliceGrid[1],
+                                            static_cast<int>(this->m_displayedSliceAxis) };
+        }
     }
     this->invalidateWcsOverlayCache();   // keep last — makes the next EndEvent recompute
     win->Render();
+    return fitted;
 }
 
 void vtkWindowCube::updateSliceWcsOverlay()
@@ -1461,7 +1486,8 @@ void vtkWindowCube::rebuildSpectralUnitMenu()
 }
 
 void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &frame,
-                                        double restFreqHz, const QString &unit, bool quiet)
+                                        double restFreqHz, const QString &unit, bool quiet,
+                                        bool failQuietly)
 {
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
@@ -1475,7 +1501,7 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
     }
     auto *watcher = new QFutureWatcher<BackendSpectralAxisResult>(this);
     QObject::connect(watcher, &QFutureWatcherBase::finished, this,
-                     [this, watcher, quantity, frame, restFreqHz, unit, quiet, seq]() {
+                     [this, watcher, quantity, frame, restFreqHz, unit, quiet, failQuietly, seq]() {
         watcher->deleteLater();
         // A later pick is on its way: this answer is not the one wanted.
         if (!quiet && seq != this->m_spectralAxis.requestSeq)
@@ -1495,7 +1521,7 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
                     check(a->menu(), this->m_spectralAxis.frame);
         };
         if (!r.valid || r.values.size() != this->remoteDatasetDepth) {
-            if (!quiet) {
+            if (!quiet && !failQuietly) {
                 const QString why = r.valid ? u"%1 values for %2 channels"_s
                                                       .arg(r.values.size())
                                                       .arg(this->remoteDatasetDepth)
@@ -1519,6 +1545,13 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
                 this->m_spectralAxis.unitOptions = r.unitOptions;
                 this->m_spectralAxis.shownUnit = r.unit;
                 this->rebuildSpectralUnitMenu();
+                // A velocity axis written in m/s opens in km/s (issue #742): the
+                // readout, the spectrum, the PV axis and moments 1 and 2 then say
+                // 100.1 km/s, not 100103.0 m s-1. The Unit menu still switches it,
+                // and so does "As in the File"'s m/s.
+                if (r.unit == u"m/s"_s && r.unitOptions.contains(u"km/s"_s))
+                    this->requestSpectralAxis(u"native"_s, u"native"_s, 0.0, u"km/s"_s,
+                                              /*quiet=*/false, /*failQuietly=*/true);
             }
             this->refreshSpectralAxisUi();   // the frame in the labels
             return;
@@ -1561,6 +1594,9 @@ void vtkWindowCube::applySpectralAxisChange()
     // The channel on the slider (the displayed index may not be set yet).
     ui->lineSpectral->setText(this->formatSpectralAxisValue(
             this->clampRemoteSliceIndex(ui->spinSlice->value() - 1)));
+    // The channel scrubber(s) at the bottom of the views name the channel by it too.
+    for (ChannelOverlay *co : this->channelOverlays())
+        co->setSpectralLabel(ui->lineSpectral->text());
     this->refreshSpectralAxisUi();
     this->pushSpectralAxisContext(this->probePlotWidget);
     this->updateLiveSpectrumHeader();

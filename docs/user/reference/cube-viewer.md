@@ -281,6 +281,49 @@ Data that is not noise around a median (a simulation's density) starts from
 the 99th percentile. Lower the threshold to look for fainter emission. Method
 and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
 
+A cube whose noise has isolated single-channel spikes would start as a fog of
+dots, and its colour map would be spent on the spikes' maximum. The backend
+tells emission from spikes by the channels next to a voxel (a line fills
+several channels, a spike has none): when most voxels above the noise cut are
+spikes and a higher cut leaves a connected set, the view starts at the lowest
+such cut, and the colour range (*Min* and *Max* in the LUT editor) starts from
+the noise floor to the brightest connected emission rather than to the cube's
+maximum. A cube with Gaussian noise, or one whose brightest voxel is a real
+source, starts as before. A threshold or a range you set yourself is never
+replaced; a new colour map or *Reset* in the LUT editor goes back to the
+data's minimum and maximum.
+
+#### The default mask of a line cube
+
+On a cube with a spectral axis (a line cube: its third axis is named FREQ, VRAD,
+VELO, WAVE...) a threshold is often the wrong start: the emission of a faint,
+extended line lies entirely below the cut that keeps the noise out of the
+picture, and a lower cut shows a fog. So the view starts through a *default
+mask*, in the way SoFiA finds sources: the cube is lightly smoothed (three
+channels, three pixels), the voxels above 3.5σ of the smoothed noise are kept,
+and only the groups of at least 24 connected voxels are drawn. Isolated
+spikes, single noisy pixels and the noisier stripes along the edge of a map do
+not pass. The voxels it keeps are drawn with their own values, the threshold
+starts at the cube's median and the colour map runs from the median to the
+99.9th percentile of the kept voxels.
+
+A *Default mask* switch next to the threshold turns it off, and the view goes
+back to the plain threshold and range described above. A threshold or a
+colour range you set yourself is never replaced. Simulation volumes, velocity
+fields, AMR and VBT data keep the plain view, as does a cube in which no
+connected emission is found (pure noise). In *Remote*, the mask is applied to
+cubes the server holds in memory (up to 256 MB); larger cubes keep the plain
+threshold view for now.
+
+The mask is drawn on the cube the viewer holds, at the resolution it shows:
+after *Load Full Resolution* or a region load each voxel of the mask is repeated
+over the voxels it stands for, so the edge of the emission follows the mask's
+grid. The 2-D panes, the pointer readout and the statistics always read the
+cube, and the isosurface is drawn at the threshold on the cube. A box refined
+at a finer level (*Refine Selected Box*, automatic refinement) is drawn without
+the mask, and the status line says so. Switching between *Local* and *Remote*
+keeps the switch where it is, and a threshold or range you typed with it.
+
 ### Threshold, colour range and colour bar
 
 - *Threshold* (slider and field in *DISPLAY, 3D*): voxels below it are
@@ -521,6 +564,12 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
 
 ### Views
 
+- Zoom and pan: the frame and the ticks of the 2-D Slice and of the Product panes
+  label the part of the image on screen, at every zoom and pan, and read the sky
+  positions of that part (they agree with the cursor readout). Stepping the
+  channel keeps the zoom and pan. Resizing the pane, the layout button and
+  *Shift+R* frame the whole image again; a colour bar label that grows wider on
+  another channel moves the frame but keeps what part of the image is in view.
 - *Overlay Slice on an Open Image*: sends the current 2-D slice as contours to
   the first open image viewer.
 - *Link Views*: keeps cube windows (and the panes of one window) in step:
@@ -619,6 +668,17 @@ only scale what is displayed; the file on disk is never changed.
   diagram follow it. The menu offers only the units of what the axis
   measures; an axis that is neither a velocity nor a frequency has no *Unit*
   entry. Choosing another quantity goes back to that quantity's own unit.
+- *Unit* in the Inspector (Properties): for a cube whose header has no `BUNIT`,
+  *Set unit…* states the unit of the values (K, Jy/beam…; nothing is
+  converted). The colour bars, spectra, statistics, moments, PV and exports use
+  it, it is kept with the file (not written into it), and products written to
+  FITS carry it as `BUNIT` with a `COMMENT` saying it was typed; *Edit…* and
+  *Clear* change and forget it. The same control sits in the image window.
+  Spectral-axis units are spelled the same way on every route (`m/s`, `km/s`,
+  `Hz`, `GHz`). A velocity axis written in m/s opens in km/s (readout, spectrum,
+  PV axis, moments 1 and 2); *WCS ▸ Spectral Axis ▸ Unit* switches it back to m/s.
+  Spectra already plotted keep the label they were drawn with until they are
+  drawn again.
 - *Show as* in the left dock's UNITS section (also *View ▸ Units*): for a Jy-family `BUNIT`
   (`Jy/beam`, `mJy/beam`, `Jy/pixel`) Jy, mJy or µJy with what stands next to
   the Jy kept, so `Jy/beam` is shown as `mJy/beam`; for kelvin, K or mK. The

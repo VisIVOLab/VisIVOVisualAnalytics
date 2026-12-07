@@ -273,6 +273,9 @@ struct BackendOpenDatasetResult
     /// missing (see visivo::beam::intensityUnit), and the note saying how.
     QString intensityUnit;
     QString intensityUnitNote;
+    /// "header", "user" (typed with setDatasetIntensityUnit), "inferred" or
+    /// "none"; empty from a backend older than #742.
+    QString intensityUnitSource;
     /// Size-aware loading policy (added for Pattern B).
     /// ``recommendedLoadMode`` is "auto_full" when the cube fits the
     /// laptop's RAM/VTK budget comfortably, or "preview_only" when the
@@ -478,9 +481,20 @@ struct BackendCubePreviewResult
     /// from an older backend.
     bool hasDefaultThreshold{ false };
     double defaultThreshold{ 0. };
+    /// Where isolated spikes would stretch the data range, the colour range to
+    /// start with (issue #755); absent otherwise and from an older backend.
+    bool hasDefaultRange{ false };
+    double defaultRangeLow{ 0. };
+    double defaultRangeHigh{ 0. };
     /// Which preview it is (#320): "pyramid" (block means of a pyramid level)
     /// or "strided" (every stride-th voxel); empty from an older backend,
     /// which only made strided ones.
+    /// The default line mask of a spectral-line cube (#755): the answer's
+    /// ``default_mask`` object without its payload, and the mask itself, one
+    /// byte per preview voxel (the preview's grid, x fastest), decompressed.
+    /// Both empty for any other cube and from an older backend.
+    QJsonObject defaultMask;
+    QByteArray defaultMaskData;
     QString source;
     int level{ -1 };          ///< the pyramid level read, -1 when strided
     int stride{ 0 };          ///< cube voxels per preview voxel (factors); 0 when not sent
@@ -2830,6 +2844,9 @@ public:
     /// POST /v1/datasets/beam: type the beam of a dataset whose header has
     /// none, or forget it (issue #416).
     visivo::beam::BeamResult setDatasetBeam(const visivo::beam::BeamRequest &request) const;
+    /// POST /v1/datasets/intensity_unit: type the unit of a dataset whose
+    /// header has no BUNIT, or forget it (issue #742).
+    visivo::beam::UnitResult setDatasetIntensityUnit(const visivo::beam::UnitRequest &request) const;
     /// POST /v1/datasets/units: type the physical units of a simulation
     /// volume, or forget them (issue #524).
     visivo::units::UnitsResult setDatasetUnits(const QString &datasetId,
@@ -2853,6 +2870,8 @@ public:
                                                     const QString &filename) const;
 
     BackendCubePreviewResult requestPreview(const QString &datasetId, int downsample) const;
+    /// The preview's answer (POST /v1/cube/preview) read into its result.
+    static BackendCubePreviewResult parseCubePreview(const QJsonObject &object);
     /// The state of the cube's brick pyramid (POST /v1/cube/pyramid_status);
     /// @p build asks the backend to start one when it is missing or stale.
     /// BackendClient_CubeLod.cpp.

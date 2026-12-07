@@ -968,6 +968,7 @@ static BackendOpenDatasetResult parseOpenDatasetObject(const QJsonObject &object
     result.beamSource = object.value(QStringLiteral("beam_source")).toString();
     result.intensityUnit = object.value(QStringLiteral("intensity_unit")).toString();
     result.intensityUnitNote = object.value(QStringLiteral("intensity_unit_note")).toString();
+    result.intensityUnitSource = object.value(QStringLiteral("intensity_unit_source")).toString();
 
     // Size-aware loading policy (Pattern B). Defaults preserve legacy
     // auto-full behaviour for backends that don't return these fields.
@@ -1216,6 +1217,7 @@ BackendOpenDatasetResult BackendClient::openSkavaDataset(const QString &obsId,
     result.beamSource = object.value(QStringLiteral("beam_source")).toString();
     result.intensityUnit = object.value(QStringLiteral("intensity_unit")).toString();
     result.intensityUnitNote = object.value(QStringLiteral("intensity_unit_note")).toString();
+    result.intensityUnitSource = object.value(QStringLiteral("intensity_unit_source")).toString();
 
     // Size-aware loading policy (Pattern B). Defaults preserve legacy
     // auto-full behaviour for backends that don't return these fields.
@@ -1543,6 +1545,26 @@ visivo::beam::BeamResult BackendClient::setDatasetBeam(
     return visivo::beam::parseResponse(QJsonDocument::fromJson(payload).object());
 }
 
+visivo::beam::UnitResult BackendClient::setDatasetIntensityUnit(
+        const visivo::beam::UnitRequest &request) const
+{
+    QString error;
+    int status = 0;
+    const QByteArray payload =
+            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/datasets/intensity_unit")),
+                        QJsonDocument(visivo::beam::unitRequestBody(request)), error, nullptr,
+                        &status);
+    if (!error.isEmpty()) {
+        visivo::beam::UnitResult result;
+        const QString why = status >= 400 ? visivo::replyErrorText(payload) : QString();
+        result.error = visivo::isMissingRouteReply(status, payload)
+                ? QStringLiteral("This backend cannot keep a typed intensity unit; update it.")
+                : (why.isEmpty() ? error : why);
+        return result;
+    }
+    return visivo::beam::parseUnitResponse(QJsonDocument::fromJson(payload).object());
+}
+
 visivo::units::UnitsResult BackendClient::setDatasetUnits(
         const QString &datasetId, const visivo::units::UnitsRequest &request) const
 {
@@ -1688,7 +1710,12 @@ BackendCubePreviewResult BackendClient::requestPreview(const QString &datasetId,
         result.error = error;
         return result;
     }
-    const QJsonObject object = QJsonDocument::fromJson(payload).object();
+    return parseCubePreview(QJsonDocument::fromJson(payload).object());
+}
+
+BackendCubePreviewResult BackendClient::parseCubePreview(const QJsonObject &object)
+{
+    BackendCubePreviewResult result;
     result.valid = object.value(QStringLiteral("valid")).toBool(false);
     result.error = object.value(QStringLiteral("error")).toString();
     result.width = object.value(QStringLiteral("width")).toInt();
@@ -1700,6 +1727,13 @@ BackendCubePreviewResult BackendClient::requestPreview(const QString &datasetId,
     const QJsonValue threshold = object.value(QStringLiteral("default_threshold"));
     result.hasDefaultThreshold = threshold.isDouble();
     result.defaultThreshold = threshold.toDouble();
+    const QJsonArray defaultRange = object.value(QStringLiteral("default_range")).toArray();
+    if (defaultRange.size() == 2 && defaultRange.at(0).isDouble() && defaultRange.at(1).isDouble()
+        && defaultRange.at(1).toDouble() > defaultRange.at(0).toDouble()) {
+        result.hasDefaultRange = true;
+        result.defaultRangeLow = defaultRange.at(0).toDouble();
+        result.defaultRangeHigh = defaultRange.at(1).toDouble();
+    }
     // Which preview it is (#320). An older backend sends none of these and
     // only makes strided previews: the caller then assumes its own stride.
     result.source = object.value(QStringLiteral("source")).toString();
@@ -1711,6 +1745,27 @@ BackendCubePreviewResult BackendClient::requestPreview(const QString &datasetId,
                                 QStringLiteral("compression"), result.error);
     if (!result.error.isEmpty()) {
         result.valid = false;
+    }
+    // The default line mask (#755): on the preview's own grid, so one byte per
+    // voxel of it. One that does not decode or does not fit leaves the plain
+    // view, the preview itself is still good.
+    const QJsonObject mask = object.value(QStringLiteral("default_mask")).toObject();
+    if (!mask.isEmpty()) {
+        QString maskError;
+        const QByteArray bytes = decodePayload(mask, QStringLiteral("data_base64"),
+                                               QStringLiteral("compression"), maskError);
+        const qsizetype voxels = static_cast<qsizetype>(result.width) * result.height * result.depth;
+        if (maskError.isEmpty() && voxels > 0 && bytes.size() == voxels) {
+            result.defaultMaskData = bytes;
+            result.defaultMask = mask;
+            result.defaultMask.remove(QStringLiteral("data_base64"));
+        } else {
+            qWarning().noquote() << QStringLiteral("[preview] default mask dropped: %1")
+                                            .arg(maskError.isEmpty()
+                                                         ? QStringLiteral("%1 bytes for %2 voxels")
+                                                                   .arg(bytes.size()).arg(voxels)
+                                                         : maskError);
+        }
     }
     return result;
 }

@@ -234,3 +234,20 @@ def test_the_exported_pv_fits_carries_the_displayed_units(tmp_path):
         assert hdul[0].header["BUNIT"] == "mJy/beam"
         assert hdul[0].header["CUNIT2"] == "km/s"
         assert np.nanmax(hdul[0].data) == pytest.approx(1000.0, rel=0.05)
+
+
+# ── One spelling of a spectral unit on every route (issue #742) ──────────────
+
+import pytest as _pytest
+
+from app.display_units import spectral_unit_spelling
+
+
+@_pytest.mark.parametrize("text, spelling", [
+    ("m/s", "m/s"), ("m s-1", "m/s"), ("m / s", "m/s"), ("M/S", "m/s"), ("km/s", "km/s"),
+    ("km s-1", "km/s"), ("Hz", "Hz"), ("HZ", "Hz"), ("GHz", "GHz"),
+    ("", ""), ("furlong/fortnight", "furlong/fortnight"), ("(unknown)", "(unknown)"),
+    ("cm/s", "cm/s"),                 # a velocity unit the display does not offer is left as written
+])
+def test_spectral_unit_spelling(text, spelling):
+    assert spectral_unit_spelling(text) == spelling

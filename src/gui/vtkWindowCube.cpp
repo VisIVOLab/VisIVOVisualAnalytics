@@ -33,6 +33,7 @@
 #include "VrDatasetKeeper.h"
 #include "app/PlutoCartesianView.h"
 #include "DatasetBeamControl.h"
+#include "DatasetUnitControl.h"
 #include "InspectorPanel.h"
 #include "theme/DockWidgets.h"
 #include "theme/SegmentedToggle.h"
@@ -48,6 +49,7 @@
 #include "CatalogueOverlayUtils.h"
 #include "CatalogueTableModel.h"
 #include "LUTCustomizerDialog.h"
+#include "MomentDisplayRange.h"
 #include "MomentMapController.h"
 #include "NoiseController.h"
 #include "app/ThumbnailCache.h"
@@ -949,6 +951,11 @@ RemoteCubePreviewResult fetchRemotePreview(const QString &backendUrl, const QStr
     result.dataExtent = { 0, response.width - 1, 0, response.height - 1, 0, response.depth - 1 };
     result.hasDefaultThreshold = response.hasDefaultThreshold;
     result.defaultThreshold = response.defaultThreshold;
+    result.hasDefaultRange = response.hasDefaultRange;
+    result.defaultRangeLow = response.defaultRangeLow;
+    result.defaultRangeHigh = response.defaultRangeHigh;
+    result.defaultMask = response.defaultMask;
+    result.defaultMaskData = response.defaultMaskData;
     // How the preview samples the cube, from the answer (an older backend
     // sends no source and only makes strided previews of the stride asked).
     const int s = response.stride > 0 ? response.stride : stride;
@@ -3601,6 +3608,7 @@ void vtkWindowCube::applyVolumeLutToPipeline(const QString &name)
         cubeRange[1] = this->m_remoteDataMax;
     }
     this->m_volumeLutUserRange = false;   // a new map or new data: the data's range
+    this->m_volumeRangeIsDefault = false;
 
     // Keep lutVolume member in sync — it is the authoritative LUT for the 3D
     // LUT customizer dialog and must always reflect the current volume state.
@@ -3694,6 +3702,8 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
         this->volumeMapper->SetBlendModeToComposite();
         break;
     }
+    // The masked copy's excluded voxels depend on the blend mode (#755).
+    this->refreshMaskedVolume();
     // The cast of several fields composites only: it gives way to the plain
     // volume in MIP / MinIP, and comes back in Composite (issue #525).
     if (!m_fields.empty())
@@ -4029,6 +4039,20 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // in the constructor; move them onto the real data now.
     this->refreshContourBoundsFromData();
 
+    // The default line mask of a spectral-line cube (#755), on this preview's
+    // grid; applyCubeOpenResult below draws the volume through it. A preview
+    // without one (any other cube) leaves the plain view.
+    // The first local mask of a view that began in Remote (its preview was held
+    // back until the switch to Local ended) finds the Remote defaults in place.
+    const bool firstLocalMask = !this->m_defaultMaskLocal;
+    this->m_defaultMaskLocal = visivo::defmask::parseInfo(result.defaultMask);
+    this->m_defaultMaskData = this->m_defaultMaskLocal ? result.defaultMaskData : QByteArray();
+    this->m_defaultMaskDims = { result.dataExtent[1] + 1, result.dataExtent[3] + 1,
+                                result.dataExtent[5] + 1 };
+    this->m_defaultMaskSampling = result.sampling;
+    if (!this->m_defaultMaskLocal)
+        this->m_defaultMaskData.clear();
+
     // applyCubeOpenResult() sets currentCubeVisibleRange from the real data.
     // The initial threshold must be applied AFTER this, so that
     // applyThresholdToPipeline() sees correct range control points.
@@ -4043,12 +4067,15 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
                                0. };
     stage.meanRmsKnown = false;   // the strided preview carries no mean/RMS of its own
     this->applyCubeOpenResult(stage);
+    this->refreshDefaultMaskSwitch();
 
     // ── Data-driven initial threshold (first load only) ──
     // The backend's default, from the cube's noise (issue #93): about 100
     // noise voxels of the whole cube lie above it, by the rule a remote view
     // starts from. An older backend sends none: then 20 % of the range,
     // which depends on the brightest voxel rather than on the noise.
+    std::optional<std::pair<double, double>> startRange;
+    bool lateRange = false;   // the range a mask brings to a view that began in Remote
     if (!this->m_initialThresholdApplied) {
         float initial = this->lowerBound + 0.20f * (this->upperBound - this->lowerBound);
         if (result.hasDefaultThreshold) {
@@ -4059,8 +4086,28 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
             this->lowerBound = b.lower;
             this->upperBound = b.upper;
         }
+        // A cube with a default mask starts through it (#755): the threshold and
+        // the colour range of the masked voxels, until the switch is turned off.
+        std::optional<visivo::defmask::Adopt> maskStart;
+        if (this->m_defaultMaskLocal && this->m_defaultMaskWanted)
+            maskStart = visivo::defmask::adopt(*this->m_defaultMaskLocal, true, false, false);
+        if (maskStart && maskStart->threshold) {
+            initial = static_cast<float>(*maskStart->threshold);
+            const visivo::ThresholdBounds b =
+                    visivo::including({ this->lowerBound, this->upperBound }, initial);
+            this->lowerBound = b.lower;
+            this->upperBound = b.upper;
+        }
         this->applyThreshold(initial);   // updates UI + pipeline, no Render
         this->m_initialThresholdApplied = true;
+        // Where spikes would stretch the colour map, it starts over the
+        // emission (issue #755): the range the backend chose, never wider than
+        // the data's, which stays the editor's reset and the slider's bounds.
+        // Applied below, once the map is built over the data's range.
+        if (result.hasDefaultRange)
+            startRange = { result.defaultRangeLow, result.defaultRangeHigh };
+        if (maskStart)
+            startRange = maskStart->range;
         // A field added before this cube arrived waited for it (fetchFieldVolume
         // reads only once the cube is drawn, which this flag says): its voxels now.
         this->fieldsFollowMainCube();
@@ -4069,8 +4116,27 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
         QTimer::singleShot(0, this, [this, r0, r1]() { this->chooseDefaultScale(r0, r1); });
     } else {
         // The field already holds a threshold (the user's, or a remote
-        // session's): the local pipeline draws with it too.
-        this->applyThresholdToPipeline(ui->lineThreshold->text().toDouble());
+        // session's): the local pipeline draws with it too, unless a mask has
+        // only now come with its own and the threshold is not the user's.
+        std::optional<visivo::defmask::Adopt> late;
+        if (firstLocalMask && this->m_defaultMaskLocal)
+            late = visivo::defmask::adopt(*this->m_defaultMaskLocal, this->m_defaultMaskWanted,
+                                          this->m_userSetThreshold,
+                                          this->m_volumeLutUserRange && !this->m_volumeRangeIsDefault);
+        if (late && late->threshold) {
+            const float value = static_cast<float>(*late->threshold);
+            const visivo::ThresholdBounds b =
+                    visivo::including({ this->lowerBound, this->upperBound }, value);
+            this->lowerBound = b.lower;
+            this->upperBound = b.upper;
+            this->applyThreshold(value);
+        } else {
+            this->applyThresholdToPipeline(ui->lineThreshold->text().toDouble());
+        }
+        if (late && late->range) {
+            startRange = late->range;
+            lateRange = true;
+        }
     }
 
     // ── Synchronise the volume LUT to the pipeline ────────
@@ -4079,7 +4145,30 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // over a degenerate range and VTK clamps all real data to the
     // endpoint color (yellow). Re-apply the selected LUT now that
     // the cube data and its scalar range are known.
+    // setVolumeLut goes back to the data's range: a Min/Max the user typed (in
+    // Remote, say) is kept across the switch, and a default is applied only
+    // where none was typed.
+    // A range that was only a default does not outlive the mask's own.
+    const bool keepUserRange = this->m_volumeLutUserRange && !(lateRange && this->m_volumeRangeIsDefault);
+    std::pair<double, double> userRange{ 0., 0. };
+    if (keepUserRange) {
+        const double *table = this->lutVolume->GetTableRange();
+        userRange = { table[0], table[1] };
+    }
+    const bool rangeWasDefault = this->m_volumeRangeIsDefault;
     this->setVolumeLut(this->m_activeColorMapName);   // no Render
+    if (keepUserRange && userRange.second > userRange.first) {
+        this->applyVolumeColourRange(userRange.first, userRange.second);
+        this->m_volumeRangeIsDefault = rangeWasDefault;   // the same range, still not typed
+        startRange.reset();
+    }
+    // setVolumeLut went back to the data's range: a default a remote view
+    // adopted before this preview came (Remote, then Local) is applied again.
+    if (startRange)
+        this->applyDefaultVolumeRange(startRange->first, startRange->second);
+    else if (this->m_defaultVolumeRangeApplied && !keepUserRange)
+        this->applyDefaultVolumeRange(this->m_defaultVolumeRange.first,
+                                      this->m_defaultVolumeRange.second, /*reapply=*/true);
     // A window that replaces another output's takes its volume look now that this
     // one's range is known (the timeline, #586).
     this->advanceSeriesCarry(SeriesStage::Preview);
@@ -4363,7 +4452,7 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
             this->requestRemoteRenderSession();
         } else if (this->m_renderStack) {
             this->m_renderStack->setCurrentIndex(1);
-            this->m_effectiveRenderMode = RenderMode::Remote;
+            this->setEffectiveRenderMode(RenderMode::Remote);
             this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
             // The session is still warm on the backend (held by
             // RenderManager's TTL); if the WebSocket was torn down on
@@ -4406,7 +4495,7 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         if (this->m_renderStack) {
             this->m_renderStack->setCurrentIndex(0);
         }
-        this->m_effectiveRenderMode = RenderMode::Local;
+        this->setEffectiveRenderMode(RenderMode::Local);
         this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
         // The threshold is kept across the switch: the local pipeline takes
         // the field's value, which a remote session may have set (issue #82).
@@ -4752,9 +4841,40 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
     m_intensityUnitNote = note;
     if (this->m_sliceBar)
         this->m_sliceBar->setTitle(this->volumeBarTitle());   // the bar's title carries the unit
+    if (this->m_volumeColorbar)
+        this->m_volumeColorbar->setTitle(this->volumeBarTitle());
     if (unitChanged)
         this->requestBrightnessOffers();
     this->refreshUnitAndBeamRows();
+    this->refreshProbeSpectrumUnit();
+}
+
+void vtkWindowCube::setIntensityUnitSource(const QString &source)
+{
+    // A field of a VBT file has no header to keep a unit for.
+    m_intensityUnitSource = visivo::isFieldReference(this->filepath) ? QString() : source;
+    this->refreshUnitAndBeamRows();
+    this->refreshProbeSpectrumUnit();
+}
+
+void vtkWindowCube::refreshProbeSpectrumUnit()
+{
+    // The last probed curve and the live spectrum carry the unit the cube had when
+    // they were read; a unit typed since must reach them too, or "Pin Spectrum"
+    // without probing again saves a curve under the old unit. Spectra already
+    // pinned are records and keep their label.
+    const QString label = this->intensityAxisLabel();
+    if (m_lastProbeYLabel.isEmpty() || m_lastProbeYLabel == label)
+        return;
+    m_lastProbeYLabel = label;
+    if (m_spectrumLiveId.isEmpty() || !m_products1d.contains(m_spectrumLiveId))
+        return;
+    Spectrum1D &s = m_products1d[m_spectrumLiveId];
+    s.yLabel = label;
+    for (int i = 0; i < 4; ++i)
+        if (m_slots[i].view.kind == ViewId::Product && m_slots[i].view.productId == m_spectrumLiveId
+            && m_paneSpectra[i])
+            m_paneSpectra[i]->setSpectrumAxisLabels(s.xLabel, s.yLabel);
 }
 
 void vtkWindowCube::setBeamSource(const QString &source)
@@ -4767,17 +4887,23 @@ void vtkWindowCube::setBeamSource(const QString &source)
 
 QString vtkWindowCube::intensityAxisLabel() const
 {
-    return visivo::beam::intensityAxisLabel(m_brightnessUnit, m_intensityUnitNote);
+    return visivo::beam::intensityAxisLabel(m_brightnessUnit, m_intensityUnitNote,
+                                            m_intensityUnitSource);
 }
 
 void vtkWindowCube::refreshUnitAndBeamRows()
 {
     if (m_unitValueLabel) {
-        InspectorPanel::applyValueStyle(
-                m_unitValueLabel, visivo::beam::unitDisplay(m_brightnessUnit, m_intensityUnitNote));
-        if (!m_intensityUnitNote.isEmpty())
-            m_unitValueLabel->setToolTip(m_intensityUnitNote);
+        const QString shown = visivo::beam::unitDisplay(m_brightnessUnit, m_intensityUnitNote,
+                                                        m_intensityUnitSource);
+        InspectorPanel::applyValueStyle(m_unitValueLabel, shown);
+        // The whole value in the tooltip: a narrow Inspector elides it.
+        m_unitValueLabel->setToolTip(m_intensityUnitNote.isEmpty()
+                                             ? shown
+                                             : shown + u"\n"_s + m_intensityUnitNote);
     }
+    if (m_unitControl)
+        m_unitControl->setUnit(m_codeBunit, m_intensityUnitNote, m_intensityUnitSource);
     if (m_beamControl)
         m_beamControl->setBeam(m_beamMajorDeg, m_beamMinorDeg, m_beamPaDeg, m_beamSource);
 }
@@ -6840,6 +6966,13 @@ void vtkWindowCube::applyThresholdToPipeline(double threshold)
         // Masked / NaN sentinel: always invisible.
         this->volumeOpacity->AddPoint(this->currentCubeInvisibleSentinel, 0.0);
         this->fillVolumeOpacity(this->volumeOpacity, threshold, lower, upper);
+        // The masked copy's excluded voxels sit above the data in MinIP: they
+        // keep the ramp's top up to there and have no opacity of their own.
+        if (this->m_maskedAbove) {
+            this->volumeOpacity->AddPoint(this->m_maskedAbove->plateau,
+                                          this->volumeOpacity->GetValue(upper));
+            this->volumeOpacity->AddPoint(this->m_maskedAbove->value, 0.0);
+        }
     }
 
     // A remote view on a non-linear scale draws with these functions.
@@ -7507,6 +7640,9 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     this->cubeDisplaySource->SetOutput(result.cubeImageData);
     this->cubeDisplaySource->Modified();
     result.cubeImageData->Modified();
+    // The volume is drawn through the default mask on this grid (#755), or the
+    // copy of the grid it replaced is released.
+    this->refreshMaskedVolume();
     // The occlusion radius follows the cube's size, which the swap changed.
     if (this->m_cinematicLighting)
         this->applyCinematicLighting(true);
@@ -8289,6 +8425,8 @@ void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
     this->m_volumeScaleMode = editor->scaleMode();
     this->m_volumeScaleGamma = editor->scaleGamma();
     this->m_volumeLutUserRange = true;
+    this->m_volumeRangeIsDefault = false;
+    this->m_defaultVolumeRangeApplied = true;   // the user's range now: no default replaces it
     if (scaleChanged)
         QTimer::singleShot(0, this, [this]() {
             // The editor built the colours over its own range.
@@ -8325,6 +8463,11 @@ void vtkWindowCube::onPaneLutEdited(LUTCustomizerWidget *editor, Pane2DView *p)
     // stretch). Adopt name+scale+gamma so getters/Linked aren't stale, then re-fit.
     // adoptLutState emits lutChanged → the pane's own slot refreshes its strip and
     // runs the Linked propagation (no explicit propagate here — would double-flash).
+    // The editor rewrites the table whatever was edited; only a Min or Max typed, dragged
+    // or reset in it is the user's range (#752). A colour map or stretch edit is not.
+    for (int i = 0; i < 4; ++i)
+        if (m_paneViews[i] == p)
+            visivo::momentrange::editorApplied(m_paneRange[i], editor->rangeEdited());
     p->adoptLutState(QString::fromStdString(p->lookupTable()->GetObjectName()),
                      editor->scaleMode(), editor->scaleGamma());
     updateDisplaySectionForActivePane();
@@ -8966,6 +9109,22 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         ui->sliderThreshold->setFixedHeight(22);
         thresholdRows->addWidget(ui->sliderThreshold);
     }
+    {   // The default mask of a line cube (#755), shown only where the view has one.
+        auto *check = new QCheckBox(u"Default mask"_s, root);
+        check->setStyleSheet(labelCss);
+        check->setChecked(true);
+        check->setToolTip(
+                u"The 3-D view of a spectral-line cube starts through a mask, as SoFiA finds "
+                u"sources: the cube is lightly smoothed, the voxels above 3.5 sigma of the "
+                u"smoothed noise are kept where at least 24 of them connect, and only those are "
+                u"drawn, with the threshold and colour range of the kept voxels. Off: the plain "
+                u"threshold view. A threshold or colour range you set yourself stays."_s);
+        check->hide();
+        m_defaultMaskCheck = check;
+        QObject::connect(check, &QCheckBox::toggled, this,
+                         [this](bool on) { this->onDefaultMaskToggled(on); });
+        thresholdRows->addWidget(check);
+    }
     {   // What the threshold keeps, in voxels (issue #83).
         m_thresholdShareLabel = new QLabel(root);
         m_thresholdShareLabel->setStyleSheet(labelCss);
@@ -9480,6 +9639,12 @@ void vtkWindowCube::setActiveDisplayScale(LutScale::Mode mode)
 void vtkWindowCube::setActiveDisplayRange(double lo, double hi)
 {
     if (Pane2DView *pv = activePane2DView()) {
+        // Typed, a preset or a percentile: the user's range once it is accepted, also when
+        // it equals the one in force (no rangeChanged then), on the linked panes too;
+        // kept on a recompute (#752).
+        if (!visivo::momentrange::rangeActionApplied(m_paneRange, m_activePane,
+                                                     linkedRangePeers(m_activePane), lo, hi))
+            return;
         pv->setRange(lo, hi);   // emits rangeChanged → dock sync + Linked range propagate
         return;
     }
@@ -9945,6 +10110,8 @@ void vtkWindowCube::resetActiveDisplayLut()
             pv->setRange(p.imageRange[0], p.imageRange[1]);
             pv->setColorMap(p.lutName, p.scaleMode, p.gamma, p.clampOutliers);
         }
+        // Back on the product's default: a recompute takes its next default (#752).
+        m_paneRange[m_activePane].seeded();
         propagatePaneLutWithinWindow(m_activePane);
         updateDisplaySectionForActivePane();
         refreshPaneLutStrip(m_activePane);
@@ -10308,7 +10475,10 @@ QWidget *vtkWindowCube::buildPaneDisplayPage()
                 return;
             if (on) {
                 const double m = std::max(std::fabs(pv->rangeMin()), std::fabs(pv->rangeMax()));
-                pv->setRange(-m, m);   // emits rangeChanged → Linked range propagate
+                // Also when the range was symmetric already (no rangeChanged then).
+                if (visivo::momentrange::rangeActionApplied(m_paneRange, m_activePane,
+                                                            linkedRangePeers(m_activePane), -m, m))
+                    pv->setRange(-m, m);   // emits rangeChanged → Linked range propagate
             }
         });
     }
@@ -10632,6 +10802,12 @@ void vtkWindowCube::propagatePaneLutWithinWindow(int srcSlot)
             m_paneViews[j]->applyLut(src->colorMapName(), src->scale(), src->gamma(),
                                      src->invert());
             m_paneViews[j]->setRange(src->rangeMin(), src->rangeMax());
+            // The range copied is the source's: the user's when theirs, else a default.
+            // A default copied over a peer's own clip (Reset, a stretch) is that peer's default now.
+            if (m_paneRange[srcSlot].userSet)
+                m_paneRange[j].chosen();
+            else
+                m_paneRange[j].seeded();
             refreshPaneLutStrip(j);
             flashPaneLutStrip(j);   // §5.5: the receiver flashes so propagation is VISIBLE
             ++receivers;
@@ -10653,17 +10829,33 @@ void vtkWindowCube::propagatePaneRangeWithinWindow(int srcSlot)
     // same-product peers (no colormap rebuild), so a linked drag doesn't re-Build LUTs
     // on every mouse move. Colormap/scale/invert use the full path (lutChanged). Range is
     // part of the "LUT" facet (colour map / range), so it obeys m_linkLut too.
-    if (!m_linkViews || !m_linkLut || m_applyingPaneDisplay || srcSlot < 0 || srcSlot > 3)
+    if (m_applyingPaneDisplay)
         return;
-    Pane2DView *src = m_paneViews[srcSlot];
-    if (!src || m_slots[srcSlot].view.kind != ViewId::Product)
+    const std::vector<int> peers = linkedRangePeers(srcSlot);
+    if (peers.empty())
         return;
-    const QString pid = m_slots[srcSlot].view.productId;
     QScopedValueRollback<bool> guard(m_applyingPaneDisplay, true);
+    for (int j : peers) {
+        m_paneViews[j]->setRange(m_paneViews[srcSlot]->rangeMin(),
+                                 m_paneViews[srcSlot]->rangeMax());
+        m_paneRange[j].chosen();   // the user's range, followed here (#752)
+    }
+}
+
+std::vector<int> vtkWindowCube::linkedRangePeers(int srcSlot) const
+{
+    // The other panes showing the same product, when Linked·LUT is on: the ones a range
+    // chosen on srcSlot reaches.
+    std::vector<int> peers;
+    if (!m_linkViews || !m_linkLut || srcSlot < 0 || srcSlot > 3 || !m_paneViews[srcSlot]
+        || m_slots[srcSlot].view.kind != ViewId::Product)
+        return peers;
+    const QString pid = m_slots[srcSlot].view.productId;
     for (int j = 0; j < 4; ++j)
         if (j != srcSlot && m_paneViews[j] && m_slots[j].view.kind == ViewId::Product
             && m_slots[j].view.productId == pid)
-            m_paneViews[j]->setRange(src->rangeMin(), src->rangeMax());
+            peers.push_back(j);
+    return peers;
 }
 
 void vtkWindowCube::propagate2DCamera(int srcSlot)
@@ -10837,6 +11029,8 @@ void vtkWindowCube::applySliceCameraNormalized(const double dataCenterXY[2], dou
     const auto fitGutter = this->gutter2dFor(/*slice=*/true);
     this->m_slice2dFitRight = fitGutter.right;
     this->m_slice2dFitBottom = fitGutter.bottom;
+    this->m_slice2dFitLeft = fitGutter.left;
+    this->m_slice2dFitTop = fitGutter.top;
     if (render)
         this->sliceWin->Render();
 }
@@ -11637,6 +11831,8 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
         QObject::connect(pv, &Pane2DView::rangeChanged, this, [this, slot](double lo, double hi) {
             if (m_applyingPaneDisplay)
                 return;
+            // A drag (the dock and the buttons say so themselves): the user's range.
+            m_paneRange[slot].chosen();
             if (m_activePane == slot && m_paneRangeMin && m_paneRangeMax) {
                 QSignalBlocker a(m_paneRangeMin), b(m_paneRangeMax);
                 m_paneRangeMin->setValue(lo);
@@ -12440,10 +12636,9 @@ void vtkWindowCube::clearViewFromOtherSlots(int keepSlot)
         }
 }
 
-// A robust, symmetric display range for a signed field (a velocity moment): centre on
-// the median, half-width = 4·(1.4826·MAD). MAD has a 50% breakdown point, so the sparse
-// noise-spike pixels (±channel-velocity garbage) never inflate the scale the way min/max
-// does. Returns false on degenerate data so the caller keeps the true min/max (§3.2).
+// The default display range of a signed field (a velocity moment): centred on the median,
+// 4 robust sigmas wide but never wider than the pixels themselves (MomentDisplayRange.h).
+// Returns false on degenerate data so the caller keeps the true min/max (§3.2).
 static bool robustSymmetricMomentRange(vtkImageData *img, double &lo, double &hi)
 {
     vtkDataArray *sc = img ? img->GetPointData()->GetScalars() : nullptr;
@@ -12452,31 +12647,9 @@ static bool robustSymmetricMomentRange(vtkImageData *img, double &lo, double &hi
     std::vector<double> v;
     const vtkIdType n = sc->GetNumberOfTuples();
     v.reserve(static_cast<size_t>(n));
-    for (vtkIdType i = 0; i < n; ++i) {
-        const double x = sc->GetComponent(i, 0);
-        if (std::isfinite(x))
-            v.push_back(x);
-    }
-    if (v.size() < 8)
-        return false;
-    auto medianOf = [](std::vector<double> &a) {
-        std::sort(a.begin(), a.end());
-        const size_t m = a.size();
-        return (m % 2) ? a[m / 2] : 0.5 * (a[m / 2 - 1] + a[m / 2]);
-    };
-    const double med = medianOf(v);
-    std::vector<double> dev;
-    dev.reserve(v.size());
-    for (double x : v)
-        dev.push_back(std::fabs(x - med));
-    const double mad = medianOf(dev);
-    const double sigma = 1.4826 * mad;
-    if (!(sigma > 0.0))
-        return false;
-    const double half = 4.0 * sigma;
-    lo = med - half;
-    hi = med + half;
-    return true;
+    for (vtkIdType i = 0; i < n; ++i)
+        v.push_back(sc->GetComponent(i, 0));
+    return visivo::momentrange::robustSymmetricRange(std::move(v), lo, hi);
 }
 
 void vtkWindowCube::loadProductIntoMomentPipeline(const QString &productId, bool force)
@@ -12755,10 +12928,17 @@ void vtkWindowCube::mountView(int slot)
         // DIFFERENT product; keep the pane's own LUT/range only on a same-product recompute
         // (lutInitialized alone can't tell those apart — it's per-slot, not per-product).
         const bool sameProduct = pv->lutInitialized() && (m_paneProductId[slot] == v.productId);
-        if (!sameProduct) {
-            pv->setImageData(p.imageData, p.imageRange[0], p.imageRange[1], p.scaleMode);
-            pv->setColorMap(p.lutName, p.scaleMode, p.gamma, p.clampOutliers);
+        // A same-product remount keeps THIS pane's own range only when the user chose it:
+        // a pane still on the range its product seeded takes the new map's default, or a
+        // recompute over a narrower channel range would stay on the first clip (#752).
+        if (!sameProduct || !m_paneRange[slot].userSet) {
+            // Its own stretch on a recompute (another pane may have changed the product's).
+            pv->setImageData(p.imageData, p.imageRange[0], p.imageRange[1],
+                             sameProduct ? pv->scale() : p.scaleMode);
+            if (!sameProduct)
+                pv->setColorMap(p.lutName, p.scaleMode, p.gamma, p.clampOutliers);
             m_paneProductId[slot] = v.productId;
+            m_paneRange[slot].seeded();
         } else {
             // Recompute of the SAME product: keep THIS pane's own LUT + range, swap only the
             // pixels (§5.3 / acceptance #7 — two panes on the same product may differ).
@@ -13471,8 +13651,28 @@ void vtkWindowCube::setupInspector()
     panel->addPropertyRow(u"Backend"_s, this->remoteBackendUrl);
     panel->addPropertyRow(u"Sanity"_s, this->remoteWcsStatus.isEmpty() ? u"-"_s
                                                                        : this->remoteWcsStatus);
-    m_unitValueLabel = new QLabel();
-    panel->addPropertyRow(u"Unit"_s, m_unitValueLabel.data());
+    m_unitControl = new DatasetUnitControl();
+    m_unitControl->setDataset(this->remoteBackendUrl, this->remoteBackendToken,
+                              this->remoteDatasetId);
+    m_unitValueLabel = m_unitControl->label();
+    panel->addPropertyRow(u"Unit"_s, m_unitControl.data());
+    connect(m_unitControl, &DatasetUnitControl::unitChanged, this,
+            [this](const QString &unit, const QString &note, const QString &source) {
+                m_intensityUnitSource = source;
+                // A display scale (mJy for Jy...) belongs to the unit it was made
+                // for: back to the unit as it is, the colour range and the
+                // thresholds keeping their physical values.
+                if (m_brightnessScale != 1.0) {
+                    const double oldScale = m_brightnessScale;
+                    m_brightnessChoice.clear();
+                    m_brightnessScale = 1.0;
+                    BackendClient::setDisplayValueScale(this->remoteDatasetId, 1.0);
+                    this->setIntensityUnit(unit, note);
+                    this->reloadForBrightnessUnit(1.0 / oldScale);
+                } else {
+                    this->setIntensityUnit(unit, note);
+                }
+            });
     m_beamControl = new DatasetBeamControl();
     m_beamControl->setDataset(this->remoteBackendUrl, this->remoteBackendToken,
                               this->remoteDatasetId);
@@ -17026,6 +17226,17 @@ void vtkWindowCube::chooseDefaultScale(double minValue, double maxValue)
     }
     if (ui->vtkCube->renderWindow())
         ui->vtkCube->renderWindow()->Render();
+}
+
+void vtkWindowCube::applyDefaultVolumeRange(double low, double high, bool reapply)
+{
+    if ((this->m_defaultVolumeRangeApplied && !reapply) || this->m_volumeLutUserRange
+        || !(high > low) || this->m_activeColorMapName.isEmpty())
+        return;
+    this->m_defaultVolumeRangeApplied = true;
+    this->m_defaultVolumeRange = { low, high };
+    this->applyVolumeColourRange(low, high);
+    this->m_volumeRangeIsDefault = true;   // applyVolumeColourRange takes it as typed
 }
 
 std::pair<float, float> vtkWindowCube::thresholdSpan() const

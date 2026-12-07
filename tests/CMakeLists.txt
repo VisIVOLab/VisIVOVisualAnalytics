@@ -202,6 +202,8 @@ add_executable(VisIVOTests
     test_lut_editor_prefs.cpp
     TestRemoteLevels.h
     test_remote_levels.cpp
+    TestDefaultMask.h
+    test_default_mask.cpp
     TestLutHistogram.h
     test_lut_histogram.cpp
     TestRemoteCameraPreset.h
@@ -301,6 +303,8 @@ add_executable(VisIVOTests
     test_external_map.cpp
     TestLinkViewsMessage.h
     test_link_views_message.cpp
+    TestMomentRange.h
+    test_moment_range.cpp
     TestLassoReplay.h
     test_lasso_replay.cpp
     TestSofiaSuggest.h
@@ -543,6 +547,26 @@ if (TARGET Qt6::Widgets)
         add_test(NAME VisIVOSessionTreeRemoval COMMAND VisIVOSessionTreeRemovalTest)
         set_tests_properties(VisIVOSessionTreeRemoval PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+        # An Inspector row whose value has several lines takes their height, also when
+        # a line shows after the row was sized (the Unit row in the cube window).
+        add_executable(VisIVODockRowHeightTest
+            test_dock_row_height.cpp
+            ${VISIVO_ROOT}/src/gui/theme/DockWidgets.cpp
+            ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVODockRowHeightTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVODockRowHeightTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+        )
+        target_link_libraries(VisIVODockRowHeightTest PRIVATE
+            visivo_test_support Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVODockRowHeight COMMAND VisIVODockRowHeightTest)
+        set_tests_properties(VisIVODockRowHeight PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 
         # Profile Along Path (issue #494): what a deleted path and a removed
         # Session Data row each take with them (plot window, row, arrays).

@@ -14,6 +14,7 @@ private slots:
     void createSessionAnswerIsRead();
     void levelsAnswerIsRead();
     void unknownValuesStayUnknown();
+    void theDefaultColourRangeIsReadOnlyWhenItIsAProperRange();
     void theRemoteRangeWidensThePreviewsBounds();
     void theBackendsThresholdIsNeverClamped();
     void sliderPositionStaysInRange();

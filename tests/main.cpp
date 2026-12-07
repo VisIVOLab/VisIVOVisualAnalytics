@@ -59,6 +59,7 @@
 #include "TestViewerModeState.h"
 #include "TestLutEditorPrefs.h"
 #include "TestRemoteLevels.h"
+#include "TestDefaultMask.h"
 #include "TestLutHistogram.h"
 #include "TestRemoteCameraPreset.h"
 #include "TestCatalogueSelection.h"
@@ -129,6 +130,7 @@
 #include "TestProductRecipe.h"
 #include "TestExternalMap.h"
 #include "TestLinkViewsMessage.h"
+#include "TestMomentRange.h"
 #include "TestLineFitComponents.h"
 #include "TestSessionRemoval.h"
 #include "TestLassoReplay.h"
@@ -218,6 +220,7 @@ int main(int argc, char *argv[])
     { TestViewerModeState  t; status |= QTest::qExec(&t, argc, argv); }
     { TestLutEditorPrefs   t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteLevels     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestDefaultMask      t; status |= QTest::qExec(&t, argc, argv); }
     { TestLutHistogram     t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteCameraPreset t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueSelection t; status |= QTest::qExec(&t, argc, argv); }
@@ -280,6 +283,7 @@ int main(int argc, char *argv[])
     { TestProductRecipe    t; status |= QTest::qExec(&t, argc, argv); }
     { TestExternalMap      t; status |= QTest::qExec(&t, argc, argv); }
     { TestLinkViewsMessage t; status |= QTest::qExec(&t, argc, argv); }
+    { TestMomentRange      t; status |= QTest::qExec(&t, argc, argv); }
     { TestLineFitComponents t; status |= QTest::qExec(&t, argc, argv); }
     { TestSessionRemoval   t; status |= QTest::qExec(&t, argc, argv); }
     { TestLassoReplay      t; status |= QTest::qExec(&t, argc, argv); }

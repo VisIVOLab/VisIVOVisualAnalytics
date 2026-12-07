@@ -39,6 +39,16 @@ public:
         return true;
     }
 
+    /// Whether a slice that has just arrived must be framed again: its frame (the full width
+    /// and height of the plane and the axis it cuts) is not the one framed last. A channel of
+    /// the same cube has the same frame, so the zoom and pan the user has stay; a resize, the
+    /// layout button and an explicit fit reach their own fit, which does not ask this.
+    /// @p framed is {-1,-1,-1} before the first fit, @p now an invalid frame (no size) never fits.
+    static bool newFrameNeedsFit(const std::array<int, 3> &framed, const std::array<int, 3> &now)
+    {
+        return now[0] > 0 && now[1] > 0 && now != framed;
+    }
+
     /// Forget what was asked (a new image replaces the old one).
     void reset() { m_asked = { -1, -1 }; }
 

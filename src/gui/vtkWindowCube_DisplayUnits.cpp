@@ -16,6 +16,7 @@
 #include "ContourSettingsPanel.h"
 #include "InspectorPanel.h"
 #include "MomentMapController.h"
+#include "ProfileWidget.h"
 #include "PvDiagramWidget.h"
 #include "RemoteLevels.h"
 #include "SpectralUnitConvert.h"
@@ -79,8 +80,16 @@ QString vtkWindowCube::brightnessDisplayUnit() const
 
 void vtkWindowCube::requestBrightnessOffers()
 {
-    if (m_simulationVolume || this->remoteDatasetId.isEmpty() || m_codeBunit.trimmed().isEmpty())
+    if (m_simulationVolume || this->remoteDatasetId.isEmpty())
         return;
+    if (m_codeBunit.trimmed().isEmpty()) {
+        // A typed unit was cleared: nothing to convert from. The "Show as" combo
+        // and the Units menu go back to none instead of keeping the old offers.
+        m_brightnessOffers = visivo::units::BrightnessOffers();
+        m_brightnessChoice.clear();
+        this->rebuildBrightnessControls();
+        return;
+    }
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString session = this->remoteSessionId;
     const QString bunit = m_codeBunit;
@@ -151,6 +160,24 @@ void vtkWindowCube::setBrightnessDisplayUnit(const QString &unit)
             6000);
 }
 
+void vtkWindowCube::rescaleProbeSpectrum(double factor)
+{
+    // A reply still on its way was read in the old unit: it is for no pixel now.
+    m_probeFetch.reset();
+    for (double &v : m_lastProbeValues)
+        v *= factor;
+    if (m_spectrumLiveId.isEmpty() || !m_products1d.contains(m_spectrumLiveId))
+        return;
+    Spectrum1D &s = m_products1d[m_spectrumLiveId];
+    for (double &v : s.values)
+        v *= factor;
+    for (int i = 0; i < 4; ++i)
+        if (m_slots[i].view.kind == ViewId::Product && m_slots[i].view.productId == m_spectrumLiveId
+            && m_paneSpectra[i])
+            m_paneSpectra[i]->updateSpectrumPlot(s.key, s.values, u"Spectrum (live)"_s,
+                                                 /*live=*/true);
+}
+
 void vtkWindowCube::reloadForBrightnessUnit(double factor)
 {
     if (!(factor > 0.0) || !std::isfinite(factor))
@@ -199,6 +226,11 @@ void vtkWindowCube::reloadForBrightnessUnit(double factor)
         }
     }
     this->refreshVolumeColorbar();
+
+    // The last probed curve and the live spectrum hold values in the old unit while
+    // setIntensityUnit() has already relabelled them: they follow the factor, or
+    // "Pin Spectrum" would save the old numbers under the new unit.
+    this->rescaleProbeSpectrum(factor);
 
     // Then the data again, in the new unit: the planes seen so far were read in
     // the old one, and so were the exact probe value, the cube's statistics and

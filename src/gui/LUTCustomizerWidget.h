@@ -64,6 +64,11 @@ public:
     void setPanelMode();
     bool liveApply() const { return m_live; }
 
+    /// Whether Min or Max was typed, dragged or reset since the last apply (or since the
+    /// editor was bound). Read by the host from its lutUpdated slot, to tell a range the
+    /// user chose from a colour map or scale edit that only rewrote the same table.
+    bool rangeEdited() const { return m_rangeEdited; }
+
 signals:
     void lutUpdated();
     // The Close button was pressed; the host decides what closing means.
@@ -108,6 +113,7 @@ private:
     double m_gamma = 2.0;
     bool m_live = false;
     bool m_initialising = false;   ///< init() is filling the controls: not an edit
+    bool m_rangeEdited = false;    ///< see rangeEdited()
     bool m_lineDragged = false;    ///< a Min/Max line moved since the last release
 
     void setLiveApply();

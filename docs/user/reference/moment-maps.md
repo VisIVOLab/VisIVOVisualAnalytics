@@ -98,6 +98,14 @@ The colour map depends on the order: *Inferno* for M0 and orders above 2,
 *CoolWarm* for M1, *Viridis* for M2. Change it with *Color map* in *DISPLAY*
 while the moment's pane is active; *Edit* opens the LUT editor.
 
+The colour range starts from the map's own values. M1 is centred on the
+median velocity and is four robust sigmas wide, but no wider than the farthest
+pixel from the median, so a map of 6 to 24 km/s is not drawn on a bar that
+runs to negative velocities. Recomputing a moment (another channel range or
+mask) gives its pane the new map's starting range, unless you have set the
+clip yourself (the *Min* / *Max* fields, a percentile button or a drag): a
+clip you set is kept.
+
 A moment pane can be drawn on: regions, *Extract PV Diagram…* and the probe
 work on the map (see [Regions, PV diagrams, noise](region-pv-noise.md)).
 

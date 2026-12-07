@@ -800,6 +800,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Lasso.cpp
         src/gui/vtkWindowCube_Movie.cpp
         src/gui/vtkWindowCube_IsoLevels.cpp
+        src/gui/vtkWindowCube_DefaultMask.cpp
         src/gui/vtkWindowCube_Link.cpp
         src/gui/vtkWindowCube_VrHeadset.cpp
         src/gui/vtkWindowCube_VrActivity.cpp
@@ -857,6 +858,8 @@ set(PROJECT_SOURCES
         src/gui/SnapshotCropDialog.h
         src/gui/DatasetBeamControl.cpp
         src/gui/DatasetBeamControl.h
+        src/gui/DatasetUnitControl.cpp
+        src/gui/DatasetUnitControl.h
         src/gui/PhysicalUnitsControl.cpp
         src/gui/PhysicalUnitsControl.h
         src/app/SimulationVolume.h

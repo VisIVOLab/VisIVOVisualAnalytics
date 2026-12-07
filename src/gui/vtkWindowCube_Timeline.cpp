@@ -799,6 +799,7 @@ void vtkWindowCube::applyVolumeColourRange(double lo, double hi)
     ColorMaps::SetColorTransferFunction(this->lutVolume, this->volumeColorTransferFunction);
     this->volumeColorTransferFunction->SetObjectName(name);
     m_volumeLutUserRange = true;
+    m_volumeRangeIsDefault = false;   // applyDefaultVolumeRange says so after
     this->onVolumeScaleChanged(/*rebuildColours=*/false);
 }
 

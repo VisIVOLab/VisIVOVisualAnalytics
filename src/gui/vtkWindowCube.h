@@ -18,6 +18,7 @@
 #include "CubeOpenPreviewTask.h"
 #include "CubeStatRows.h"
 #include "LutScale.h"
+#include "MomentDisplayRange.h"
 #include "PaneGrid.h"
 #include "LassoReplay.h"
 #include "SharedSelection.h"
@@ -75,6 +76,7 @@ class vtkCallbackCommand;
 #include "IsoLevels.h"
 #include "CubeLodAuto.h"
 #include "CubeLodGeometry.h"
+#include "DefaultMask.h"
 #include "LiveRegionSpectra.h"
 #include "RegionFullRes.h"
 #include "RegionImportResult.h"
@@ -126,6 +128,7 @@ class QDockWidget;
 class QFrame;
 class QLabel;
 class DatasetBeamControl;
+class DatasetUnitControl;
 class PhysicalUnitsControl;
 class QComboBox;
 class QLineEdit;
@@ -243,6 +246,14 @@ struct RemoteCubePreviewResult
     /// The backend's default threshold for the cube, from its noise (#93).
     bool hasDefaultThreshold{ false };
     double defaultThreshold{ 0. };
+    /// The colour range to start with where spikes stretch the data's (#755).
+    bool hasDefaultRange{ false };
+    double defaultRangeLow{ 0. };
+    double defaultRangeHigh{ 0. };
+    /// The default line mask of a spectral-line cube (#755): its numbers and
+    /// the mask on this preview's grid; empty for any other cube.
+    QJsonObject defaultMask;
+    QByteArray defaultMaskData;
     /// Which preview it is (#320): "pyramid" or "strided", the pyramid level,
     /// and how it samples the cube (voxel i stands for i * stride + offset).
     QString source;
@@ -435,10 +446,15 @@ public:
     /// The values' unit and, when it did not come from BUNIT, how it was
     /// inferred (issue #416). Shown in the Inspector and on spectrum axes.
     void setIntensityUnit(const QString &unit, const QString &note);
+    /// Where the unit came from; with it the Inspector offers to type one.
+    void setIntensityUnitSource(const QString &source);
     /// Where the beam came from: "header", "user" or "none" (issue #416).
     void setBeamSource(const QString &source);
     /// The y-axis title of this cube's spectra.
     QString intensityAxisLabel() const;
+    void refreshProbeSpectrumUnit();
+    /// The last probed curve and the live spectrum follow a display-unit factor.
+    void rescaleProbeSpectrum(double factor);
 
     /// The cube's rest frequency in Hz (header RESTFRQ/RESTFREQ; 0 when absent),
     /// handed to every spectrum plot so a REST-frame line list can be placed on
@@ -1013,6 +1029,10 @@ private:
     // this reseeds the by-kind default on a product SWITCH while still keeping the pane's own
     // LUT on a same-product recompute (§5.3 / §5.4b).
     std::array<QString, 4> m_paneProductId;
+    // Whether the user chose each slot's pane colour range, and the default it was seeded with
+    // (MomentDisplayRange.h): only a chosen range survives a same-product recompute; a pane
+    // still on its default takes the new map's default (issue #752).
+    std::array<visivo::momentrange::PaneRangeState, 4> m_paneRange{};
     // §5.4b: a non-curated map picked via "More maps…" persists as a 7th entry (top of the
     // popover + dock combo) for THIS pane for the session, so it's re-selectable after
     // switching away. One per pane; a newer non-standard pick replaces it (never grows).
@@ -1356,7 +1376,8 @@ private:
     void flashPaneLutStrip(int slot);           ///< §5.5: ~400ms confirmation flash on a receiver
     bool m_sliceInvert{ false };                ///< slice LUT inverted (Pane2DView tracks its own)
     void propagatePaneLutWithinWindow(int srcSlot);   ///< §5.5 Linked·LUT: same-product panes (full)
-    void propagatePaneRangeWithinWindow(int srcSlot); ///< §5.5: range only (cheap, for live drag)
+    void propagatePaneRangeWithinWindow(int srcSlot);
+    std::vector<int> linkedRangePeers(int srcSlot) const; ///< §5.5: range only (cheap, for live drag)
     void propagate2DCamera(int srcSlot);              ///< Linked 2D: sync pan/zoom to same-WCS image panes
     int m_paneCount{ 1 };                 ///< 1 / 2 / 4 (spec §3.1 default is 1)
     QPointer<PaneGrid> m_paneGrid;        ///< the slots' chrome, columns and pop-out (shared with the particle window)
@@ -3399,7 +3420,7 @@ protected:
     QPointer<QMenu> m_menuSpectralAxis;
     void setupSpectralAxisMenu();
     void requestSpectralAxis(const QString &quantity, const QString &frame, double restFreqHz,
-                             const QString &unit, bool quiet = false);
+                             const QString &unit, bool quiet = false, bool failQuietly = false);
     /// The Unit submenu of Spectral Axis: what the axis answered it can be shown in.
     QPointer<QMenu> m_menuSpectralUnit;
     void rebuildSpectralUnitMenu();
@@ -3563,7 +3584,55 @@ protected:
     /// Log for values all positive over three decades or more (a simulation
     /// density, an emission measure), in 3-D and on the slice; else linear.
     void chooseDefaultScale(double minValue, double maxValue);
+    /// The volume's colour map over ``low``..``high`` as the backend chose it
+    /// (issue #755), as if typed in the LUT editor (local and remote views
+    /// draw with it, a new map or new data goes back to the data's range).
+    /// Nothing once a range was typed or a default was applied.
+    void applyDefaultVolumeRange(double low, double high, bool reapply = false);
+    bool m_defaultVolumeRangeApplied{ false };
+    std::pair<double, double> m_defaultVolumeRange{ 0., 0. };
     bool m_defaultScaleChosen{ false };
+
+    // ── The default line mask of a spectral-line cube (#755) ─────────────────
+    /// The window's "Default mask" switch: the user's wish, kept across Local
+    /// and Remote. On unless turned off; it acts only where a mask exists.
+    bool m_defaultMaskWanted{ true };
+    /// The mask the preview came with, on the preview's grid (x fastest), and
+    /// where that grid sits in the cube; a remote session's numbers of it.
+    std::optional<visivo::defmask::Info> m_defaultMaskLocal;
+    QByteArray m_defaultMaskData;
+    std::array<int, 3> m_defaultMaskDims{ 0, 0, 0 };
+    CubeLodGeometry::Sampling m_defaultMaskSampling;
+    std::optional<visivo::defmask::Info> m_defaultMaskRemote;
+    /// The volume drawn through the mask (a copy for the volume only: the 2-D
+    /// panes, the picker and the statistics read the cube), while it is on.
+    vtkNew<vtkTrivialProducer> m_maskedVolumeSource;
+    vtkSmartPointer<vtkImageData> m_maskedVolume;
+    /// Set while the copy holds its excluded voxels above the data (MinIP): the
+    /// opacity is closed there (applyThresholdToPipeline).
+    std::optional<visivo::defmask::Excluded> m_maskedAbove;
+    QPointer<QCheckBox> m_defaultMaskCheck;
+    /// The colour range the volume has is the one the mask or the plain view
+    /// started it with (a range typed in the LUT editor is not).
+    bool m_volumeRangeIsDefault{ false };
+    /// The mask of the view on screen: the session's in Remote, the preview's
+    /// in Local; none when that view has no mask.
+    const visivo::defmask::Info *activeDefaultMask() const;
+    /// Show the switch where the view on screen has a mask.
+    void refreshDefaultMaskSwitch();
+    /// Draw the local volume through the mask, or from the cube when there is
+    /// none, the switch is off or the view is Remote (the copy is released).
+    void refreshMaskedVolume();
+    void onDefaultMaskToggled(bool on);
+    /// The threshold and colour range the view takes from ``mask`` for the switch
+    /// as it stands; a typed one stays.
+    void adoptDefaultMaskView(const visivo::defmask::Info &mask);
+    /// The mode the view draws in now; the mask of that mode's view is the one
+    /// the switch and the local volume follow.
+    void setEffectiveRenderMode(RenderMode mode);
+    /// Tell the backend's session the switch and the view it shows: when the
+    /// stream connects and when the view comes back to Remote.
+    void pushDefaultMaskToRemote();
     /// Position of ``value`` on the volume scale over [lo, hi], 0..1, and back.
     double volumeScalePosition(double value, double lo, double hi) const;
     double volumeScaleValue(double position, double lo, double hi) const;
@@ -3707,6 +3776,12 @@ protected:
     QTimer m_sliceDetailTimer;
     /// The channel on screen as the backend sampled it: plane size and stride.
     std::array<int, 3> m_displayedSliceGrid{ 0, 0, 1 };
+    /// The axis the plane on screen was cut along: m_sliceAxis moves at once when the axis is
+    /// changed, the plane on screen only when the new one arrives.
+    visivo::simvol::SliceAxis m_displayedSliceAxis{ visivo::simvol::SliceAxis::Z };
+    /// The frame of the slice framed last (full width, height, axis): a new channel of the
+    /// same cube keeps the user's zoom (ViewportRefitGate::newFrameNeedsFit).
+    std::array<int, 3> m_sliceFramedGrid{ -1, -1, -1 };
     /// The detail drawn (or being fetched): dataset, channel and window.
     struct SliceDetailState
     {
@@ -3982,11 +4057,16 @@ protected:
     double m_moment2dFitRight{ -1. };
     double m_slice2dFitBottom{ -1. };   ///< gutter.bottom of that fit (the channel bar's room)
     double m_moment2dFitBottom{ -1. };
+    /// left and top of those fits: the gutter's whole shape, to read the zoom back against it
+    double m_slice2dFitLeft{ -1. }, m_slice2dFitTop{ -1. };
+    double m_moment2dFitLeft{ -1. }, m_moment2dFitTop{ -1. };
     QString m_brightnessUnit;   ///< raw BUNIT for the cursor readout (may be empty)
     QString m_intensityUnitNote;   ///< how the unit was inferred without BUNIT, or empty
+    QString m_intensityUnitSource; ///< "header", "user", "inferred", "none", or empty (older backend)
     QString m_beamSource;          ///< "header", "user", "none", or empty (older backend)
     QPointer<QLabel> m_unitValueLabel;
     QPointer<DatasetBeamControl> m_beamControl;
+    QPointer<DatasetUnitControl> m_unitControl;
     void refreshUnitAndBeamRows();
 
     // ── Simulation volumes (issue #524; vtkWindowCube_Simulation.cpp) ────────
@@ -4288,7 +4368,8 @@ protected:
     /// Same, but for an explicit pane (@p slice = true → slice, false → moment)
     /// regardless of which is currently shown — for data-arrival and setup, where a
     /// background slice result must not letterbox the moment camera and vice-versa.
-    void layout2dPaneFor(bool slice, bool force);
+    /// True when the camera was fitted (false: nothing to do, no size yet, or no data area).
+    bool layout2dPaneFor(bool slice, bool force);
 
     void applyMomentMapResult(const MomentMapApplyResult &result);
     bool isBusy() const;

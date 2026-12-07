@@ -148,6 +148,13 @@ class CreateRenderSessionResponse(BaseModel):
     threshold: float | None = None
     data_min: float | None = None
     data_max: float | None = None
+    # [low, high] to start the colour map with where spikes would stretch the
+    # data range (issue #755); null: the data range.
+    default_range: list[float] | None = None
+    # The default line mask of a spectral-line cube in memory (issue #755);
+    # see RenderLevels. ``threshold`` and ``default_range`` are those of the
+    # view the session draws (the masked one while ``enabled``).
+    default_mask: dict[str, Any] | None = None
     levels_pending: bool = False
     # A point session: the rows it draws and the rows of the table (issue
     # #723); null for a session that draws no rows.
@@ -164,6 +171,14 @@ class RenderLevels(BaseModel):
     threshold: float | None = None
     data_min: float | None = None
     data_max: float | None = None
+    default_range: list[float] | None = None
+    # {enabled, voxels, threshold, range, plain_threshold, plain_range}: the
+    # volume is drawn through the cube's default line mask while ``enabled``
+    # (command ``set_default_mask`` switches it, then the view takes the
+    # threshold and range of the view it switched to unless the client chose
+    # its own); null for a cube with no mask (not a spectral cube, none in
+    # memory, or no connected emission).
+    default_mask: dict[str, Any] | None = None
     pending: bool = False
     drawn_rows: int | None = None
     total_rows: int | None = None
@@ -312,6 +327,8 @@ async def _start_session(path: str, hdu: int | None, token: str,
         threshold=levels.threshold,
         data_min=levels.data_min,
         data_max=levels.data_max,
+        default_range=levels.default_range,
+        default_mask=levels.default_mask,
         levels_pending=levels.pending,
         drawn_rows=levels.drawn_rows,
         total_rows=levels.total_rows,
