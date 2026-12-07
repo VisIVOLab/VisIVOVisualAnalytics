@@ -3681,15 +3681,16 @@ void vtkWindowImage::refreshUnitAndBeamRows()
         // another layer's, which shows its own BUNIT as the header gives it.
         const bool base = this->selectedLayerPath() == this->filepath;
         const QString note = base ? m_intensityUnitNote : QString();
-        InspectorPanel::applyValueStyle(
-                m_unitValueLabel,
-                visivo::beam::unitDisplay(this->selectedLayerBunit(), note,
-                                          base ? m_intensityUnitSource : QString()));
-        m_unitValueLabel->setToolTip(
-                !note.isEmpty() ? note
-                                : (base ? QString()
-                                        : u"BUNIT of the selected layer: %1"_s.arg(
-                                                visivo::datasetDisplayName(this->selectedLayerPath()))));
+        const QString shown = visivo::beam::unitDisplay(this->selectedLayerBunit(), note,
+                                                        base ? m_intensityUnitSource : QString());
+        InspectorPanel::applyValueStyle(m_unitValueLabel, shown);
+        // The whole value in the tooltip: a narrow Inspector elides it.
+        const QString why = !note.isEmpty()
+                ? note
+                : (base ? QString()
+                        : u"BUNIT of the selected layer: %1"_s.arg(
+                                visivo::datasetDisplayName(this->selectedLayerPath())));
+        m_unitValueLabel->setToolTip(why.isEmpty() ? shown : shown + u"\n"_s + why);
     }
     const QString selected = this->selectedLayerPath();
     const bool baseSelected = selected == this->filepath;

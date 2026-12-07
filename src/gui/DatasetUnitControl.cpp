@@ -13,6 +13,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
 
 using namespace Qt::Literals::StringLiterals;
@@ -20,16 +21,24 @@ using namespace Qt::Literals::StringLiterals;
 DatasetUnitControl::DatasetUnitControl(QWidget *parent)
     : QWidget(parent)
 {
-    auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(4);
+    // The unit on a line of its own, Set unit… / Edit… and Clear under it: beside
+    // the buttons a narrow Inspector cut the unit ("Jy/bea…") and the buttons.
+    auto *column = new QVBoxLayout(this);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(2);
     m_label = new QLabel(u"-"_s, this);
     m_label->setMinimumWidth(1);
     m_label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    layout->addWidget(m_label, 1);
+    column->addWidget(m_label);
     setProperty("inspectorFillRow", true);
-    m_setButton = new QToolButton(this);
+    m_buttons = new QWidget(this);
+    auto *layout = new QHBoxLayout(m_buttons);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
+    layout->addStretch(1);
+    column->addWidget(m_buttons);
+    m_setButton = new QToolButton(m_buttons);
     m_setButton->setText(u"Set unit…"_s);
     m_setButton->setToolTip(
             u"The header has no BUNIT. State the unit of the values (K, Jy/beam…): moments, "
@@ -37,7 +46,7 @@ DatasetUnitControl::DatasetUnitControl(QWidget *parent)
             u"the file, not written into it."_s);
     connect(m_setButton, &QToolButton::clicked, this, &DatasetUnitControl::askForUnit);
     layout->addWidget(m_setButton);
-    m_clearButton = new QToolButton(this);
+    m_clearButton = new QToolButton(m_buttons);
     m_clearButton->setText(u"Clear"_s);
     m_clearButton->setToolTip(u"Forget the typed unit."_s);
     connect(m_clearButton, &QToolButton::clicked, this, [this]() { send(QString(), true); });
@@ -74,6 +83,9 @@ void DatasetUnitControl::refresh()
         m_clearButton->setVisible(m_source == u"user"_s);
         m_clearButton->setEnabled(connected && !m_busy);
     }
+    // No button to show: no empty line under the unit.
+    if (m_buttons && m_setButton && m_clearButton)
+        m_buttons->setVisible(m_source == u"user"_s || visivo::beam::canSetUnit(m_source));
 }
 
 void DatasetUnitControl::askForUnit()

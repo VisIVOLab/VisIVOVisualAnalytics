@@ -18,4 +18,12 @@ private slots:
     void aHeaderWithoutGlsOrRotatedIsPassedThrough();
     void aFitsDExponentIsReadAsAnExponent();
     void aGlsWithoutItsLatitudeScaleIsPassedThrough();
+    void aCelestialAxisInArcsecondsIsRewrittenInDegrees();
+    void arcminutesAndRadiansAreConverted();
+    void aCdMatrixRowIsScaledByItsOwnAxis();
+    void degreesAndOtherAxesAreLeftAlone();
+    void aSplitHeaderEndsAtEnd();
+    void aMissingCdeltIsOneOfTheUnitNotOneDegree();
+    void theLegacyCdSpellingIsScaledLikeTheModernOne();
+    void aLegacyCdIsRenamedToTheSpellingLibwcsReads();
 };

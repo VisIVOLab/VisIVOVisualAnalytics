@@ -82,6 +82,9 @@ void BrightnessUnitControl::setFileUnit(const QString &bunit)
     m_fileUnit = bunit;
     m_restored = false;
     m_offers = {};
+    // A typed unit that was cleared leaves nothing to convert from: no choice stays either.
+    if (bunit.trimmed().isEmpty())
+        m_choice.clear();
     this->rebuild();
     this->requestOffers();
 }

@@ -234,9 +234,13 @@ inline QString intensityUnit(const QString &bunit, const QString &inferredUnit)
 /// The y-axis title of a spectrum. A unit that did not come from BUNIT says
 /// so on the axis itself, where the number is read; the note explains how in
 /// the Inspector's tooltip.
-inline QString intensityAxisLabel(const QString &unit, const QString &note)
+inline QString intensityAxisLabel(const QString &unit, const QString &note,
+                                  const QString &source = QString())
 {
     const QString u = unit.trimmed();
+    // A unit the user typed is no "missing BUNIT" on the axis: it says typed.
+    if (source == QLatin1String("user") && !u.isEmpty())
+        return QStringLiteral("Intensity (%1, typed)").arg(u);
     const bool inferred = !note.trimmed().isEmpty();
     if (u.isEmpty())
         return inferred ? QStringLiteral("Intensity (unit unknown)") : QStringLiteral("Intensity");

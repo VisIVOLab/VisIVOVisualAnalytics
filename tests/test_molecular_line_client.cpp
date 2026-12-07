@@ -207,6 +207,11 @@ void TestMolecularLineClient::theInferredUnitIsPreferredAndSaidOnTheAxis()
              QStringLiteral("Intensity (Jy/beam)"));
     QCOMPARE(beam::intensityAxisLabel(QString(), QStringLiteral("unknown")),
              QStringLiteral("Intensity (unit unknown)"));
+    // A typed unit is not "no BUNIT": the note it carries does not change that.
+    QCOMPARE(beam::intensityAxisLabel(QStringLiteral("K"), note, QStringLiteral("user")),
+             QStringLiteral("Intensity (K, typed)"));
+    QCOMPARE(beam::intensityAxisLabel(QStringLiteral("K"), note, QStringLiteral("inferred")),
+             QStringLiteral("Intensity (K, no BUNIT)"));
     QCOMPARE(beam::unitDisplay(QStringLiteral("K"), note), QStringLiteral("K (no BUNIT)"));
     QCOMPARE(beam::unitDisplay(QString(), QString()), QStringLiteral("-"));
 }

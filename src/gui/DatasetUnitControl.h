@@ -14,6 +14,7 @@
 
 class QLabel;
 class QToolButton;
+class QWidget;
 
 class DatasetUnitControl : public QWidget
 {
@@ -47,6 +48,7 @@ private:
     bool m_busy{ false };
 
     QPointer<QLabel> m_label;
+    QPointer<QWidget> m_buttons;   ///< Set unit… / Edit… and Clear, under the unit
     QPointer<QToolButton> m_setButton;
     QPointer<QToolButton> m_clearButton;
 };
