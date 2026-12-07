@@ -206,3 +206,65 @@ async def test_the_export_route_writes_the_unit_asked_for(client, auth_headers, 
         np.testing.assert_allclose(a[0].data, data * 1000.0, rtol=1e-6, equal_nan=True)
         assert b[0].header["BUNIT"] == "Jy/beam"
         np.testing.assert_allclose(b[0].data, data, equal_nan=True)
+
+
+# ── Review findings on the exported copy ─────────────────────────────────────
+
+def test_a_big_endian_float64_copy_keeps_its_precision(tmp_path):
+    from app.fits_dataset import write_display_unit
+    path = tmp_path / "f64.fits"
+    data = np.array([[1e40, 2.0], [np.nan, -3.0]], dtype=">f8")
+    hdu = fits.PrimaryHDU(data)
+    hdu.header["BUNIT"] = "Jy/beam"
+    hdu.writeto(path)
+    with fits.open(path) as hdul:
+        assert hdul[0].data.dtype == np.dtype(">f8")   # FITS float64 is big-endian
+    assert write_display_unit(path, "mJy/beam") is True
+    with fits.open(path) as hdul:
+        out = np.asarray(hdul[0].data)
+        assert out.dtype.itemsize == 8
+    # 1e43 mJy would be inf as float32.
+    assert np.isfinite(out[0, 0]) and out[0, 0] == pytest.approx(1e43)
+    assert out[1, 1] == pytest.approx(-3000.0)
+    assert bool(np.isnan(out[1, 0]))
+
+
+def test_a_copy_with_no_bunit_is_scaled_from_the_unit_the_viewer_infers(tmp_path):
+    from app.fits_dataset import write_display_unit
+    path = tmp_path / "chimps.fits"
+    data = np.linspace(0.0, 2.0, 16, dtype=np.float32).reshape(4, 4)
+    hdu = fits.PrimaryHDU(data)
+    hdu.header["TEMPSCAL"] = "TA*"          # no BUNIT: the viewer reads K from this
+    hdu.writeto(path)
+    assert write_display_unit(path, "mK") is True
+    with fits.open(path) as hdul:
+        assert hdul[0].header["BUNIT"] == "mK"
+        assert "from TEMPSCAL/BTYPE" in "".join(str(h) for h in hdul[0].header["HISTORY"])
+        np.testing.assert_allclose(hdul[0].data, data * 1000.0, rtol=1e-6)
+
+
+async def test_the_export_of_a_typed_unit_is_scaled_from_it(client, auth_headers, tmp_path,
+                                                            monkeypatch):
+    from app import beam_override_store, dependencies
+    beam_override_store.clear()
+    workspace = tmp_path / "exports"
+    workspace.mkdir()
+    monkeypatch.setattr(dependencies, "_EXPORTS_DIR", workspace)
+    monkeypatch.setattr(dependencies, "get_exports_dir", lambda: workspace)
+    path = tmp_path / "bare.fits"
+    data = np.linspace(0.0, 1.0, 16, dtype=np.float32).reshape(4, 4)
+    fits.PrimaryHDU(data).writeto(path)       # no BUNIT, no TEMPSCAL
+    try:
+        beam_override_store.set_intensity_unit(str(path), "Jy/beam")
+        opened = (await client.post("/v1/datasets/open", json={"path": str(path)},
+                                    headers=auth_headers)).json()
+        headers = {**auth_headers, "X-Visivo-Session": opened["session_id"]}
+        done = await client.post("/v1/exports/copy_dataset", headers=headers, json={
+            "dataset_id": opened["dataset_id"], "output_basename": "typed.fits",
+            "display_unit": "mJy/beam"})
+        assert done.status_code == 200 and done.json()["valid"], done.text
+    finally:
+        beam_override_store.clear()
+    with fits.open(workspace / "typed.fits") as hdul:
+        assert hdul[0].header["BUNIT"] == "mJy/beam"
+        np.testing.assert_allclose(hdul[0].data, data * 1000.0, rtol=1e-6)

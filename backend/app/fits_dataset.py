@@ -294,11 +294,15 @@ def write_display_unit(dest_path, display_unit: str | None) -> bool:
         hdu = hdul[image_hdu_index(hdul)]
         if hdu.data is None:
             return False
-        file_bunit = str(hdu.header.get("BUNIT", "") or "")
+        # The unit the viewer works from: BUNIT, else the K that TEMPSCAL/BTYPE
+        # say (a unit typed by the user was written into the copy as BUNIT by
+        # write_typed_intensity_unit, which the export runs first).
+        file_bunit = intensity_unit_from_header(hdu.header)[0]
         conversion = brightness_conversion(file_bunit, display_unit)
         if conversion is None:
             return False
         scale, bunit = conversion
+        origin = "" if str(hdu.header.get("BUNIT", "") or "").strip() else ", from TEMPSCAL/BTYPE"
         # The data as astropy reads it (BSCALE applied) goes back as float32: the
         # scaling cards would scale it a second time.
         raw = np.asarray(hdu.data)
@@ -307,8 +311,10 @@ def write_display_unit(dest_path, display_unit: str | None) -> bool:
             # is a blank (NaN) here, not a brightness to multiply.
             values = raw.astype(np.float32)
             values[raw == hdu.header["BLANK"]] = np.nan
-        elif raw.dtype == np.float64:
-            values = raw
+        elif raw.dtype.kind == "f" and raw.dtype.itemsize == 8:
+            # FITS float64 is big-endian (>f8): by kind and size, not by the
+            # native dtype, or it is cut to float32 and 1e40 Jy becomes inf in mJy.
+            values = raw.astype(np.float64, copy=False)
         else:
             values = raw.astype(np.float32, copy=False)
         for key in ("BSCALE", "BZERO", "BLANK"):
@@ -316,7 +322,7 @@ def write_display_unit(dest_path, display_unit: str | None) -> bool:
         hdu.data = (values * scale) if values.dtype == np.float64 else scaled_f32(values, scale)
         hdu.header["BUNIT"] = bunit
         hdu.header.add_history(f"Brightness shown in {bunit}: values multiplied by {scale:g} "
-                               f"(file unit {file_bunit.strip()})")
+                               f"(file unit {file_bunit.strip()}{origin})")
         hdul.flush()
     return True
 

@@ -611,7 +611,11 @@ labelled and plotted in the new unit. *Export to
 Workspace as FITS…* writes the copy in the unit shown, with the matching `BUNIT`
 (`uJy/beam` for µJy) and a `HISTORY` line saying the values were multiplied.
 
-The unit applies to the base image; another layer keeps its own file's unit. The
+The unit applies to the base image; another layer keeps its own file's unit. A map
+made from several layers (P, P/I, polarisation angle, debiased P, spectral index,
+rotation measure) takes every layer in the unit the base is shown in, so P/I is the
+same fraction whatever unit is chosen. A file with no `BUNIT` is exported from the unit
+the viewer reads for it (K from `TEMPSCAL` or `BTYPE`, or the unit you typed). The
 choice is remembered for the file on its backend (the same path on another
 machine is another file), so the next window on it opens in the unit you
 last chose; a unit typed for the file afterwards (*Set unit…*) ends it. The

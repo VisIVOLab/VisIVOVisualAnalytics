@@ -1518,6 +1518,9 @@ private:
     /// any of those was queued and then waited for a pump that never came.
     void pumpLayerQueue();
     int findLayerByStokesRole(StokesRole role) const;
+    /// What a layer's values are multiplied by to be in the unit the base layer is
+    /// shown in (a brightness unit rescales the base only; see StokesUnits.h).
+    double layerUnitFactor(int layer) const;
     void computeStokesP();
     void computeStokesPA();
     void computeStokesFractional();
