@@ -68,7 +68,8 @@ async def cube_preview(
         if request.source == "auto" and request.downsample > 1:
             pyramid_path = await asyncio.to_thread(ready_pyramid, path)
         result = await _run_with_limit(session, worker_cube_preview, path,
-                                       request.downsample, pyramid_path, request.value_scale)
+                                       request.downsample, pyramid_path, request.value_scale,
+                                       request.default_mask)
     except HTTPException:
         raise
     except Exception as exc:
