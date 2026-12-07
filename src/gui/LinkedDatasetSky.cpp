@@ -68,9 +68,13 @@ void LinkedDatasetSky::request(const QString &backendUrl, const QString &token,
                      [this, watcher, owner, onReady = std::move(onReady)]() {
                          const BackendFileHeaderResult header = watcher->result();
                          watcher->deleteLater();
-                         // A synchronous get() may have been first: it keeps its answer.
-                         if (m_gate.arrived())
+                         // A synchronous get() may have been first: it keeps its answer,
+                         // and the owner still hears that a sky is there.
+                         if (m_gate.arrived()) {
+                             if (m_astro && onReady)
+                                 onReady();
                              return;
+                         }
                          adopt(header);
                          if (m_astro) {
                              if (onReady)

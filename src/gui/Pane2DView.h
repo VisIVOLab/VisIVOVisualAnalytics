@@ -24,6 +24,7 @@
 
 #include "CubeViewportGeometry.h"
 #include "LinkedCameraSync.h"
+#include "ViewportRefitGate.h"
 #include "LutScale.h"
 
 class QTimer;
@@ -226,6 +227,7 @@ private:
 
     // fit cache (see vtkWindowCube::layout2dPaneFor)
     std::array<int, 2> m_fitSize{ -1, -1 };
+    visivo::ViewportRefitGate m_refitGate;   ///< asks for a fit when a frame draws at a new size
     double m_fitRight{ -1. };
     double m_fitBottom{ -1. };
     int m_bottomReserve{ 0 };   ///< logical px kept free at the bottom (channel bar)

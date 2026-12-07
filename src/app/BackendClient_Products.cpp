@@ -298,6 +298,9 @@ BackendReprojectResult parseReproject(const QByteArray &raw)
     result.rangeMin      = obj.value(QStringLiteral("range_min")).toDouble();
     result.rangeMax      = obj.value(QStringLiteral("range_max")).toDouble();
     result.finiteFraction = obj.value(QStringLiteral("finite_fraction")).toDouble(-1.);
+    result.blankFraction = obj.value(QStringLiteral("blank_fraction")).toDouble(-1.);
+    result.blankNote     = obj.value(QStringLiteral("blank_note")).toString();
+    result.sourcePlanes  = obj.value(QStringLiteral("source_planes")).toInt(0);
     result.bunit         = obj.value(QStringLiteral("bunit")).toString();
     result.outputPath    = obj.value(QStringLiteral("output_path")).toString();
     result.order         = obj.value(QStringLiteral("order")).toInt();

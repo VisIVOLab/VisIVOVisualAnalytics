@@ -609,6 +609,15 @@ LinkedCameraSync::Pose Pane2DView::cameraPose() const
 
 void Pane2DView::onCameraFrame()
 {
+    // The widget's resize reaches fit() before the render window has taken the new size, so
+    // the fit can read the old one and leave the image where it was while the axes follow the
+    // size just drawn (issue #747). The frame knows the size it drew: fit again when it is not
+    // the size of the last fit. Out of the frame, as the fit renders.
+    if (m_renderer) {
+        const int *drawn = m_renderer->GetSize();
+        if (drawn && m_refitGate.shouldRefit({ drawn[0], drawn[1] }, m_fitSize))
+            QTimer::singleShot(0, this, [this]() { this->fit(false); });
+    }
     const LinkedCameraSync::Pose pose = this->cameraPose();
     // Issue #362: this frame went out with the labels of the camera before it (they are
     // recomputed after the frame). Draw it again once the camera settles; the redraw is at the

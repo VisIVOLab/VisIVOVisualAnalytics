@@ -63,6 +63,7 @@ struct LoadedMap
     ext::Record record;
     QString unit;
     double coverage{ -1.0 };
+    QString blankNote;   ///< how the blank pixels of the file were treated, or empty
     vtkSmartPointer<vtkImageData> image;
 };
 
@@ -134,6 +135,11 @@ LoadedMap loadOntoCube(const QString &url, const QString &token, const QString &
         return fail(opened.error.isEmpty() ? u"The backend could not open %1."_s.arg(path)
                                            : opened.error);
     cleanup.datasets << opened.datasetId;
+    // A cube is not a map: refused with that said, before any work is done on it.
+    if (const QString notAMap = ext::planeProblem(QFileInfo(path).fileName(), opened.activeAxes,
+                                                  opened.depth);
+        !notAMap.isEmpty())
+        return fail(notAMap);
     const auto reprojected =
             client.requestReprojectOnto(opened.datasetId, cubeDatasetId, out.record.order);
     if (!reprojected.valid)
@@ -148,7 +154,12 @@ LoadedMap loadOntoCube(const QString &url, const QString &token, const QString &
     const QString coverage = ext::coverageProblem(reprojected.finiteFraction, refuse);
     if (refuse)
         return fail(coverage);
+    // The backend counts the planes of the file it reprojected: a file the open
+    // did not show as a cube is refused the same way.
+    if (reprojected.sourcePlanes > 1)
+        return fail(ext::planeProblem(QFileInfo(path).fileName(), 3, reprojected.sourcePlanes));
     out.coverage = reprojected.finiteFraction;
+    out.blankNote = ext::blankPixelsNote(reprojected.blankFraction, reprojected.blankNote);
     out.unit = reprojected.bunit;
     if (reprojected.width != cubeWidth || reprojected.height != cubeHeight)
         return fail(u"The reprojected map is %1 x %2 pixels, not the cube's %3 x %4."_s
@@ -246,7 +257,8 @@ void vtkWindowCube::addExternalMap(const QString &path)
         }
         bool refuse = false;
         const QString note = ext::coverageProblem(result.coverage, refuse);
-        this->registerExternalMap(result.record, result.image, result.unit, note, result.coverage);
+        this->registerExternalMap(result.record, result.image, result.unit, note, result.coverage,
+                                  result.blankNote);
     });
     watcher->setFuture(QtConcurrent::run(&loadOntoCube, this->remoteBackendUrl,
                                          this->remoteBackendToken, this->remoteSessionId,
@@ -256,7 +268,8 @@ void vtkWindowCube::addExternalMap(const QString &path)
 }
 
 void vtkWindowCube::registerExternalMap(const ext::Record &record, vtkImageData *image,
-                                        const QString &unit, const QString &note, double coverage)
+                                        const QString &unit, const QString &note, double coverage,
+                                        const QString &blankNote)
 {
     const QString key = ext::productKey(record.path);
     const QString id = this->scopedProductId(key);
@@ -279,6 +292,8 @@ void vtkWindowCube::registerExternalMap(const ext::Record &record, vtkImageData 
                                       .arg(this->remoteDatasetHeight));
     if (coverage >= 0.0)
         params.insert(u"Covers"_s, u"%1% of the cube's field"_s.arg(coverage * 100.0, 0, 'f', 1));
+    if (!blankNote.isEmpty())
+        params.insert(u"Blank pixels"_s, blankNote);
     // What regenerates it: the route, with the cube as the reference. The map is
     // the dataset of the route's path (its id is the backend's, not recorded).
     ReplayStep step;
@@ -301,8 +316,16 @@ void vtkWindowCube::registerExternalMap(const ext::Record &record, vtkImageData 
         this->refreshPaneChrome();
     }
     this->refreshExternalContours(/*renderNow=*/true);
-    if (!note.isEmpty())
-        this->statusBar()->showMessage(note, 8000);
+    // Said, not only done: the blank pixels of the file carry no weight (plain
+    // interpolation would have eaten the edge of a masked map).
+    const QString said = note.isEmpty() ? blankNote
+                                        : (blankNote.isEmpty() ? note : note + u" "_s + blankNote);
+    if (!said.isEmpty())
+        this->statusBar()->showMessage(said, 8000);
+    if (!blankNote.isEmpty())
+        DiagnosticsManager::instance()->publish(
+                DiagnosticsLevel::Info, DiagnosticsCategory::Backend, QStringLiteral("ExternalMap"),
+                u"%1: %2"_s.arg(record.label, blankNote));
 }
 
 vtkWindowCube::ExternalMap *vtkWindowCube::externalMap(const QString &productId)

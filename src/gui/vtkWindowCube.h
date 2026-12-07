@@ -7,6 +7,7 @@
 #include "ContourSets.h"
 #include "RemoteSessionRecovery.h"
 #include "WcsAxisTicks.h"
+#include "ViewportRefitGate.h"
 #include "BackendClient.h"
 #include "app/LineFitRequest.h"
 #include "app/SimulationVolume.h"
@@ -26,6 +27,7 @@
 #include "LinkedWindowRegistry.h"
 #include "SkyCursorOverlay.h"
 #include "LinkedDatasetSky.h"
+#include "SkyProjection.h"
 #include "AstroUtils.h"
 #include "LinkedViewFrame.h"
 #include "RegionImport.h"
@@ -2826,6 +2828,9 @@ protected:
     void clearCatalogueOverlay();
     void setCatalogueOverlayVisible(bool visible);
     void rebuildCatalogueOverlay();
+    /// Moves the sky sources to where the file's projection puts them, once its
+    /// header has arrived (they were placed on the linear plane until then).
+    void reprojectCatalogueOverlay();
     void updateCatalogueOverlayLabels();
     void refreshCatalogueOverlayInteraction(int displayX, int displayY, bool fromClick);
     int catalogueSourceIndexNearDisplayPosition(int displayX, int displayY,
@@ -3085,6 +3090,15 @@ protected:
     // view left the old labels up until the next interaction. The redraw is at the same camera,
     // so it asks for no other. The slice's check runs in onSliceCameraFrame.
     void onMomentCameraFrame();                // moment EndEvent → redraw if the camera moved
+    // A resize reaches the 2-D panes' fit before their render windows have adopted the new size,
+    // so the fit reads the old one and keeps the image where it was while the axes (laid out at
+    // the size the frame drew) move to the new gutter. The frame is where the drawn size is
+    // known: when it is not the size of the last fit, the pane is fitted again (issue #747).
+    void refitIfViewportChanged(bool slice);
+    void onSliceViewportFrame() { this->refitIfViewportChanged(true); }
+    void onMomentViewportFrame() { this->refitIfViewportChanged(false); }
+    visivo::ViewportRefitGate m_sliceRefitGate;
+    visivo::ViewportRefitGate m_momentRefitGate;
     LinkedCameraSync::OverlayFollow m_sliceOverlayFollow;
     LinkedCameraSync::OverlayFollow m_momentOverlayFollow;
     QTimer m_sliceOverlayRedraw;
@@ -3410,6 +3424,19 @@ protected:
     bool catalogueBlockedByFrame(const QString &title);
     bool convertRemoteCelestialCoordinates(double nativeX, double nativeY, double &frameX,
                                            double &frameY) const;
+    /// The sky position of cube pixel (@p voxelX, @p voxelY) (0-based, full
+    /// resolution) in the file's own frame, through its projection once the header
+    /// has arrived (requestSkyHeader), the linear plane about CRPIX until then
+    /// (SkyProjection.h). False without celestial axes or off the projection.
+    bool remoteNativeSkyAt(double voxelX, double voxelY, double &lon, double &lat) const;
+    /// The same in the frame the menu selects (convertRemoteCelestialCoordinates).
+    bool remoteFrameSkyAt(double voxelX, double voxelY, double &frameX, double &frameY) const;
+    /// The cube pixel at (@p lon, @p lat) in the file's own frame: the inverse.
+    bool remoteNativePixelAt(double lon, double lat, double &voxelX, double &voxelY) const;
+    visivo::skyproj::LinearPlane remoteLinearSkyPlane() const;
+    /// Starts reading the header the projection comes from, off the GUI thread
+    /// (LinkedDatasetSky::request); the axes and readouts redraw when it arrives.
+    void requestSkyHeader();
     // Coordinate @p axis (0 or 1) of voxel (@p voxelX, @p voxelY) in the selected
     // frame: both pixel axes feed both sky coordinates once the frame differs
     // from the native one. Without WCS, the voxel index (as remoteVoxelToWcs).
@@ -3861,7 +3888,8 @@ protected:
     /// Reproject one file onto the cube's grid on the backend and add it.
     void addExternalMap(const QString &path);
     void registerExternalMap(const visivo::externalmap::Record &record, vtkImageData *image,
-                             const QString &unit, const QString &note, double coverage);
+                             const QString &unit, const QString &note, double coverage,
+                             const QString &blankNote = QString());
     /// The added map of product @p productId, or null.
     ExternalMap *externalMap(const QString &productId);
     /// The map's set of contours (Contours tool): start it with the usual

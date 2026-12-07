@@ -258,3 +258,159 @@ class TestRouteWithNonstandardUnits(TestRoute):
         d = r.json()
         self.assertEqual((d["width"], d["height"]), (40, 30))
         self.assertGreater(d["finite_fraction"], 0.9)
+
+
+# ── Blank pixels do not spread, a cube is not a map (issue #743) ──────────────
+
+def _masked_map(path: str, ragged: float = 0.15, seed: int = 3) -> np.ndarray:
+    """A finer TAN map of ones, blank outside a disc and at random inside it (a
+    masked moment map is ragged like this). Returns the validity of its pixels."""
+    nx = ny = 200
+    h = fits.Header()
+    h["CTYPE1"] = "GLON-TAN"; h["CRPIX1"] = 100.5; h["CRVAL1"] = 30.0
+    h["CDELT1"] = -5.0e-4;    h["CUNIT1"] = "deg"
+    h["CTYPE2"] = "GLAT-TAN"; h["CRPIX2"] = 100.5; h["CRVAL2"] = 0.0
+    h["CDELT2"] = 5.0e-4;     h["CUNIT2"] = "deg"
+    h["BUNIT"] = "Jy/beam"
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    disc = (xx - 99.5) ** 2 + (yy - 99.5) ** 2 < 70.0 ** 2
+    data = np.ones((ny, nx), np.float32)
+    data[~disc] = np.nan
+    data[np.random.default_rng(seed).random((ny, nx)) < ragged] = np.nan
+    fits.PrimaryHDU(data, header=h).writeto(path, overwrite=True)
+    return np.isfinite(data)
+
+
+class TestBlankPixelsDoNotSpread:
+    @pytest.mark.parametrize("order", [1, 3])
+    def test_a_ragged_mask_keeps_its_valid_pixels(self, tmp_path, order):
+        from app.compute import reference_celestial_grid, worker_reproject
+        cube = str(tmp_path / "cube.fits")
+        _cube(cube, nx=80, ny=60)
+        mapfile = str(tmp_path / "masked.fits")
+        _masked_map(mapfile)
+        header, shape = reference_celestial_grid(cube)
+
+        # The unmasked twin of the map (no blank pixels to account for).
+        full = str(tmp_path / "full.fits")
+        _blob_map(full, cube, 30.0, 0.0)   # same grid as the masked map
+        with fits.open(full, mode="update") as hdul:
+            hdul[0].data[:] = 1.0
+        ref = worker_reproject(full, str(tmp_path / "full_out.fits"), header, shape, order)
+        out = str(tmp_path / "out.fits")
+        result = worker_reproject(mapfile, out, header, shape, order)
+        with fits.open(out) as hdul:
+            img = hdul[0].data
+
+        # Every valid pixel is the mean of valid ones: a map of ones stays ones.
+        assert np.nanmin(img) == pytest.approx(1.0, abs=1e-4)
+        assert np.nanmax(img) == pytest.approx(1.0, abs=1e-4)
+        # It covers the disc (about pi 70^2 source pixels), not a sliver of it:
+        # plain NaN propagation left well under half of those pixels.
+        disc_pixels_in_out = np.isfinite(img).sum()
+        expected = np.pi * (70.0 * 5.0e-4) ** 2 / (2.0e-3) ** 2   # disc area / cube pixel area
+        assert disc_pixels_in_out > 0.85 * expected
+        # and it does not grow past the disc.
+        assert disc_pixels_in_out < 1.1 * expected
+        assert result["blank_fraction"] > 0.4          # the disc's outside + the ragged holes
+        assert "blank" in result["blank_note"]
+        assert ref["blank_fraction"] == 0.0
+
+    def test_plain_reprojection_would_have_eroded_it(self, tmp_path):
+        # The behaviour this replaces, kept as the reason for the change.
+        from reproject import reproject_interp
+        mapfile = str(tmp_path / "masked.fits")
+        valid = _masked_map(mapfile)
+        with fits.open(mapfile) as hdul:
+            data, wcs = hdul[0].data, WCS(hdul[0].header)
+        target = WCS(fits.getheader(str(tmp_path / "masked.fits")))
+        target.wcs.cdelt = [c * 4 for c in target.wcs.cdelt]
+        target.wcs.crpix = [51.0, 51.0]
+        out, _ = reproject_interp((data, wcs), target, shape_out=(50, 50), order=1)
+        plain = np.isfinite(out).sum()
+        from app.compute.astrometry import _reproject_blank_aware
+        aware, frac, _ = _reproject_blank_aware(reproject_interp, data, wcs, target, (50, 50),
+                                             order=1)
+        assert np.isfinite(aware).sum() > 1.5 * plain
+        assert frac == pytest.approx(1.0 - valid.mean())
+
+    def test_a_map_with_no_blank_pixels_is_reprojected_as_before(self, tmp_path):
+        from app.compute import reference_celestial_grid, worker_reproject
+        cube = str(tmp_path / "cube.fits")
+        _cube(cube)
+        mapfile = str(tmp_path / "continuum.fits")
+        _blob_map(mapfile, cube, 30.012, 0.009)
+        header, shape = reference_celestial_grid(cube)
+        result = worker_reproject(mapfile, str(tmp_path / "o.fits"), header, shape, 1)
+        assert result["blank_fraction"] == 0.0
+        assert result["blank_note"].startswith("The source has no blank pixels")
+
+    def test_a_map_wholly_blank_over_the_field_covers_nothing(self, tmp_path):
+        from app.compute import reference_celestial_grid, worker_reproject
+        cube = str(tmp_path / "cube.fits")
+        _cube(cube)
+        mapfile = str(tmp_path / "blank.fits")
+        _masked_map(mapfile, ragged=1.0)
+        header, shape = reference_celestial_grid(cube)
+        result = worker_reproject(mapfile, str(tmp_path / "o.fits"), header, shape, 1)
+        assert result["finite_fraction"] == 0.0
+
+
+class TestSourcePlanes:
+    def test_an_image_has_one_plane_and_a_cube_says_how_many(self, tmp_path):
+        from app.compute import reference_celestial_grid, worker_reproject
+        cube = str(tmp_path / "cube.fits")
+        _cube(cube)
+        header, shape = reference_celestial_grid(cube)
+        mapfile = str(tmp_path / "continuum.fits")
+        _blob_map(mapfile, cube, 30.0, 0.0)
+        assert worker_reproject(mapfile, str(tmp_path / "a.fits"), header, shape, 1
+                                )["source_planes"] == 1
+        # A cube as the source: the first plane is used and the answer says there are 4.
+        assert worker_reproject(cube, str(tmp_path / "b.fits"), header, shape, 1
+                                )["source_planes"] == 4
+
+
+class TestBlankAwareKernelIsNonNegative:
+    """A spline kernel has negative weights: the interpolated validity mask
+    rings and the ratio is no mean of valid pixels (found in review)."""
+
+    @staticmethod
+    def _wcs(shift_x: float = 0.0) -> WCS:
+        w = WCS(naxis=2)
+        w.wcs.ctype = ["GLON-TAN", "GLAT-TAN"]
+        w.wcs.crval = [30.0, 0.0]
+        w.wcs.cdelt = [-1.0e-3, 1.0e-3]
+        w.wcs.crpix = [4.5 + shift_x, 4.5]
+        w.wcs.cunit = ["deg", "deg"]
+        return w
+
+    @pytest.mark.parametrize("order", [0, 1, 2, 3])
+    def test_no_negative_output_from_non_negative_valid_inputs(self, order):
+        from reproject import reproject_interp
+        from app.compute.astrometry import _reproject_blank_aware
+        data = np.zeros((8, 8), np.float32)
+        data[:, 0] = np.nan
+        data[:, 1] = 1.0
+        out, frac, changed = _reproject_blank_aware(
+            reproject_interp, data, self._wcs(), self._wcs(shift_x=0.5), (8, 8), order=order)
+        assert np.nanmin(out) >= -1e-6
+        assert np.nanmax(out) <= 1.0 + 1e-6
+        assert frac == pytest.approx(8 / 64)
+        assert changed == (order > 1)
+
+    def test_the_half_weight_rule_holds_at_the_edge_of_the_valid_area(self):
+        from reproject import reproject_interp
+        from app.compute.astrometry import _reproject_blank_aware
+        data = np.ones((8, 8), np.float32)
+        data[:, :4] = np.nan
+        out, _, _ = _reproject_blank_aware(
+            reproject_interp, data, self._wcs(), self._wcs(), (8, 8), order=1)
+        # Same grid: valid pixels stay, blank ones stay blank.
+        assert np.isfinite(out[:, 4:]).all() and not np.isfinite(out[:, :3]).any()
+        assert np.nanmax(np.abs(out[np.isfinite(out)] - 1.0)) < 1e-5
+
+    def test_the_note_says_when_the_kernel_was_replaced(self):
+        from app.compute.astrometry import blank_pixel_note
+        assert "bilinear" in blank_pixel_note(0.2, True)
+        assert "bilinear" not in blank_pixel_note(0.2, False)

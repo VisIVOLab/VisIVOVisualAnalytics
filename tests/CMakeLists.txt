@@ -244,6 +244,8 @@ add_executable(VisIVOTests
     TestColourBarTicks.h
     TestColourBarLayout.h
     test_colour_bar_layout.cpp
+    TestViewportRefitGate.h
+    test_viewport_refit_gate.cpp
     TestIsoLevels.h
     test_iso_levels.cpp
     test_colour_bar_ticks.cpp
@@ -344,6 +346,8 @@ add_executable(VisIVOTests
     test_sky_header_gate.cpp
     TestWcsAxisTicks.h
     test_wcs_axis_ticks.cpp
+    TestCatalogueReproject.h
+    test_catalogue_reproject.cpp
     TestRadioDisplay.h
     test_radio_display.cpp
     TestOpenJobMerge.h
@@ -416,10 +420,12 @@ target_compile_definitions(VisIVOTests PRIVATE
     VISIVO_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
 )
 
-# The sky matcher of AstroUtils (issue #522) needs libwcs and CFITSIO, which the
-# standalone CI configuration does not have: its test is built with the main project only.
+# The sky matcher of AstroUtils (issue #522) and the cube window's sky (#741) need
+# libwcs and CFITSIO, which the standalone CI configuration does not have: their
+# tests are built with the main project only.
 if (TARGET visivo_shared_core)
-    target_sources(VisIVOTests PRIVATE TestAstroMatch.h test_astro_match.cpp)
+    target_sources(VisIVOTests PRIVATE TestAstroMatch.h test_astro_match.cpp
+                                       TestCubeSky.h test_cube_sky.cpp)
     target_link_libraries(VisIVOTests PRIVATE visivo_shared_core)
     target_compile_definitions(VisIVOTests PRIVATE VISIVO_TEST_ASTRO_MATCH)
 endif()

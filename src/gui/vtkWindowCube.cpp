@@ -6232,17 +6232,14 @@ QString vtkWindowCube::formatSpatialPointSummary(const std::array<int, 2> &voxel
 {
     QString axis0 = this->remoteFormatAxisCoordinate(this->slicePlaneAxes()[0], voxel[0]);
     QString axis1 = this->remoteFormatAxisCoordinate(this->slicePlaneAxes()[1], voxel[1]);
-    if (this->remoteHasCelestialAxes()) {
-        bool ok0 = false;
-        bool ok1 = false;
-        double nativeX = this->remoteVoxelToWcs(this->slicePlaneAxes()[0], voxel[0], &ok0);
-        double nativeY = this->remoteVoxelToWcs(this->slicePlaneAxes()[1], voxel[1], &ok1);
-        double frameX = nativeX;
-        double frameY = nativeY;
-        if (ok0 && ok1 && this->convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY)) {
-            axis0 = this->formatRemoteOverlayCoordinate(0, frameX);
-            axis1 = this->formatRemoteOverlayCoordinate(1, frameY);
-        }
+    if (this->remoteHasCelestialAxes() && this->slicePlaneAxes() == std::array<int, 2>{ 0, 1 }) {
+        // Through the file's projection (issue #741), as the axes read; a pixel
+        // off it has no sky position, and none is written.
+        double frameX = std::numeric_limits<double>::quiet_NaN();
+        double frameY = frameX;
+        this->remoteFrameSkyAt(voxel[0], voxel[1], frameX, frameY);
+        axis0 = this->formatRemoteOverlayCoordinate(0, frameX);
+        axis1 = this->formatRemoteOverlayCoordinate(1, frameY);
     }
     return u"(%1, %2)  %3=%4  %5=%6"_s.arg(voxel[0])
             .arg(voxel[1])
@@ -6256,17 +6253,12 @@ QString vtkWindowCube::formatSpatialPointSummary(const std::array<double, 2> &pi
 {
     QString axis0 = this->remoteFormatAxisCoordinate(this->slicePlaneAxes()[0], pixel[0]);
     QString axis1 = this->remoteFormatAxisCoordinate(this->slicePlaneAxes()[1], pixel[1]);
-    if (this->remoteHasCelestialAxes()) {
-        bool ok0 = false;
-        bool ok1 = false;
-        const double nativeX = this->remoteVoxelToWcs(this->slicePlaneAxes()[0], pixel[0], &ok0);
-        const double nativeY = this->remoteVoxelToWcs(this->slicePlaneAxes()[1], pixel[1], &ok1);
-        double frameX = nativeX;
-        double frameY = nativeY;
-        if (ok0 && ok1 && this->convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY)) {
-            axis0 = this->formatRemoteOverlayCoordinate(0, frameX);
-            axis1 = this->formatRemoteOverlayCoordinate(1, frameY);
-        }
+    if (this->remoteHasCelestialAxes() && this->slicePlaneAxes() == std::array<int, 2>{ 0, 1 }) {
+        double frameX = std::numeric_limits<double>::quiet_NaN();
+        double frameY = frameX;
+        this->remoteFrameSkyAt(pixel[0], pixel[1], frameX, frameY);
+        axis0 = this->formatRemoteOverlayCoordinate(0, frameX);
+        axis1 = this->formatRemoteOverlayCoordinate(1, frameY);
     }
     return u"(%1, %2)  %3=%4  %5=%6"_s.arg(pixel[0], 0, 'f', 1)
             .arg(pixel[1], 0, 'f', 1)
@@ -10882,6 +10874,26 @@ LinkedCameraSync::Pose vtkWindowCube::sliceCameraPose() const
     return firstRendererPose(this->sliceWin);
 }
 
+void vtkWindowCube::refitIfViewportChanged(bool slice)
+{
+    if (this->m_movieFrameActive)
+        return;   // a movie frame is drawn at the movie's shape, not the pane's
+    auto *win = slice ? this->sliceWin.GetPointer() : this->momentWin.GetPointer();
+    auto *renderers = win ? win->GetRenderers() : nullptr;
+    auto *renderer = renderers ? renderers->GetFirstRenderer() : nullptr;
+    const int *size = renderer ? renderer->GetSize() : nullptr;
+    if (!size)
+        return;
+    auto &gate = slice ? this->m_sliceRefitGate : this->m_momentRefitGate;
+    const auto &fitted = slice ? this->m_slice2dFitSize : this->m_moment2dFitSize;
+    if (!gate.shouldRefit({ size[0], size[1] }, fitted))
+        return;
+    // Out of the frame: the fit renders, and a render inside the observer of a render
+    // would draw the pane twice over. Not forced: if the pane is back at the fitted size by
+    // then, the user's zoom stays.
+    QTimer::singleShot(0, this, [this, slice]() { this->layout2dPaneFor(slice, /*force=*/false); });
+}
+
 void vtkWindowCube::onMomentCameraFrame()
 {
     if (this->m_momentOverlayFollow.frame(firstRendererPose(this->momentWin)))
@@ -11603,8 +11615,8 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
     if (!m_paneViews[slot]) {
         auto *pv = new Pane2DView(this);
         // Decoupled WCS: hand the view the dataset-level conversion closures (all const,
-        // channel-independent). For the app's LINEAR/CAR cutouts the per-axis form is
-        // exact; a gnomonic celestial cube would need the paired conversion (noted).
+        // channel-independent). The per-axis form is the fallback; on the sky the
+        // paired one below goes through the file's projection (issue #741).
         Pane2DView::WcsContext ctx;
         ctx.voxelToWcs = [this](int axis, double v, bool *ok) {
             return this->remoteVoxelToWcs(axis, v, ok);
@@ -11617,10 +11629,12 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
         // The same paired frame conversion as the 2D Slice's ticks: without it the
         // pane printed native RA/Dec under a "Galactic" title.
         ctx.voxelToFrame = [this](double vx, double vy, double &fx, double &fy) {
-            bool okX = false, okY = false;
-            const double nx = this->remoteVoxelToWcs(0, vx, &okX);
-            const double ny = this->remoteVoxelToWcs(1, vy, &okY);
-            return okX && okY && this->convertRemoteCelestialCoordinates(nx, ny, fx, fy);
+            if (!this->remoteFrameSkyAt(vx, vy, fx, fy)) {
+                // Off the projection: no coordinate, rather than the linear
+                // plane's (formatRemoteOverlayCoordinate leaves it blank).
+                fx = fy = std::numeric_limits<double>::quiet_NaN();
+            }
+            return true;
         };
         pv->setWcsContext(std::move(ctx));
         pv->setWcsAxesVisible(this->showWcsAxes);
@@ -16064,8 +16078,35 @@ void vtkWindowCube::refresh3dWcsAxes()
         const int idxMin = axis * 2;
         const int idxMax = idxMin + 1;
         bool okMin = false, okMax = false;
-        const double wMin = this->remoteVoxelToWcs(axis, toCubeVoxel(axis, bounds[idxMin]), &okMin);
-        const double wMax = this->remoteVoxelToWcs(axis, toCubeVoxel(axis, bounds[idxMax]), &okMax);
+        double wMin = this->remoteVoxelToWcs(axis, toCubeVoxel(axis, bounds[idxMin]), &okMin);
+        double wMax = this->remoteVoxelToWcs(axis, toCubeVoxel(axis, bounds[idxMax]), &okMax);
+        // A sky axis through the file's projection (issue #741), read along the
+        // box's edge from its first corner as the 2-D axes read theirs; the axis
+        // itself is drawn linear between the two.
+        if (axis < 2 && this->remoteHasCelestialAxes()) {
+            const double x0 = toCubeVoxel(0, bounds[0]);
+            const double y0 = toCubeVoxel(1, bounds[2]);
+            const double end = toCubeVoxel(axis, bounds[idxMax]);
+            // Sampled along the edge and unwrapped step by step: across RA 0 the far
+            // end reads 359.7 against 0.3, and a field wider than 180 degrees keeps
+            // its extent and direction.
+            constexpr int kSteps = 32;
+            const double start = axis == 0 ? x0 : y0;
+            double lon0 = 0.0, lat0 = 0.0;
+            bool ok = this->remoteNativeSkyAt(x0, y0, lon0, lat0);
+            double lonPrev = lon0, lonRun = lon0, lat1 = lat0;
+            for (int k = 1; ok && k <= kSteps; ++k) {
+                const double v = start + (end - start) * double(k) / kSteps;
+                double lon = 0.0;
+                ok = this->remoteNativeSkyAt(axis == 0 ? v : x0, axis == 0 ? y0 : v, lon, lat1);
+                lonRun += std::remainder(lon - lonPrev, 360.0);
+                lonPrev = lon;
+            }
+            if (ok) {
+                wMin = axis == 0 ? lon0 : lat0;
+                wMax = axis == 0 ? lonRun : lat1;
+            }
+        }
         // Without a WCS on the axis, remoteVoxelToWcs gives the voxel index.
         if (!std::isfinite(wMin) || !std::isfinite(wMax)) {
             return;
