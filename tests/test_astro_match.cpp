@@ -14,6 +14,7 @@
 #include <QTest>
 
 #include <cmath>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -352,6 +353,20 @@ void TestAstroMatch::aDecimatedPreviewKeepsTheDatasetsEdges()
     QCOMPARE(d.ymax, 99.5);
     QVERIFY(!lv::cursorOnData(-0.75, 50.0, d.xmin, d.xmax, d.ymin, d.ymax));
     QVERIFY(lv::cursorOnData(199.25, 50.0, d.xmin, d.xmax, d.ymin, d.ymax));   // past the last centre
+    // A stride-8 average starts at its first block's centre, and a viewport tile at its own
+    // origin: the dataset's edges (200 x 200) do not move with either.
+    const double avgBounds[4] = { 3.5, 195.5, 3.5, 195.5 };
+    const double stride8[2] = { 8.0, 8.0 };
+    const double tileBounds[4] = { 64.0, 135.0, 32.0, 187.0 };
+    const double unit[2] = { 1.0, 1.0 };
+    for (const auto &c : { std::pair<const double *, const double *>{ avgBounds, stride8 },
+                           std::pair<const double *, const double *>{ tileBounds, unit } }) {
+        const lv::DataEdges e = lv::dataEdges(c.first, c.second, 200, 200);
+        QCOMPARE(e.xmin, -0.5);
+        QCOMPARE(e.xmax, 199.5);
+        QVERIFY(lv::cursorOnData(1.0, 100.0, e.xmin, e.xmax, e.ymin, e.ymax));
+        QVERIFY(!lv::cursorOnData(-0.75, 100.0, e.xmin, e.xmax, e.ymin, e.ymax));
+    }
     // Size not known (a full-resolution image): half its own spacing.
     const double one[2] = { 1.0, 1.0 };
     const double fb[4] = { 0.0, 199.0, 0.0, 99.0 };

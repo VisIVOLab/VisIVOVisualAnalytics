@@ -74,11 +74,12 @@ inline bool cursorOnData(double x, double y, double xmin, double xmax, double ym
             && y <= ymax;
 }
 
-/// The edges of an image's data, in the dataset's own pixels. The image may be a decimated
-/// preview (spacing = the stride, stopping short of the last pixels): its edges are half a
-/// DATASET pixel past the first centre and, when the full size is known (@p fullW, @p fullH,
-/// 0 when not), half a pixel past the last real one; its own bounds would widen the
-/// footprint by half a stride at the start and cut it short at the end.
+/// The edges of an image's data, in the dataset's own (full-resolution) pixels. The image may
+/// be a decimated preview or a tile: it sits at an origin (a stride-8 average starts at 3.5)
+/// and its spacing is the stride. When the full size is known (@p fullW, @p fullH, 0 when
+/// not) the dataset's edges are -0.5 .. size - 0.5 whatever the origin, so a cursor at the
+/// dataset's first pixel is on it for a preview or a tile too; without it, half a spacing
+/// past the first and last centres.
 /// @p bounds: xmin, xmax, ymin, ymax of the image's centres.
 struct DataEdges
 {
@@ -87,11 +88,10 @@ struct DataEdges
 
 inline DataEdges dataEdges(const double bounds[4], const double spacing[2], int fullW, int fullH)
 {
-    const bool full = fullW > 0 && fullH > 0;
-    return { bounds[0] - (full ? 0.5 : 0.5 * spacing[0]),
-             full ? bounds[0] + fullW - 0.5 : bounds[1] + 0.5 * spacing[0],
-             bounds[2] - (full ? 0.5 : 0.5 * spacing[1]),
-             full ? bounds[2] + fullH - 0.5 : bounds[3] + 0.5 * spacing[1] };
+    if (fullW > 0 && fullH > 0)
+        return { -0.5, fullW - 0.5, -0.5, fullH - 0.5 };
+    return { bounds[0] - 0.5 * spacing[0], bounds[1] + 0.5 * spacing[0],
+             bounds[2] - 0.5 * spacing[1], bounds[3] + 0.5 * spacing[1] };
 }
 
 }   // namespace visivo::linkview
