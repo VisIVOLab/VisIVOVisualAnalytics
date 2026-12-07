@@ -258,6 +258,22 @@ inline SkyFrame initialDisplayFrame(SkyFrame native)
     return SkyFrame::None;
 }
 
+/// What the Frame row of the Properties page and the status line call the frame the
+/// axes are drawn in (issue #751), for a file whose own frame is @p native when the
+/// frame menu is on @p slot (Galactic, Ecliptic, or Fk5 for the equatorial slot).
+/// The equatorial slot shows an ICRS or an FK4-NO-E file as it is, so it says ICRS or
+/// FK4-NO-E; any other file there is FK5 (J2000), converted. The image and the cube
+/// windows use this one rule.
+inline QString displayedFrameLabel(SkyFrame native, SkyFrame slot)
+{
+    if (slot == SkyFrame::Galactic)
+        return QStringLiteral("Galactic");
+    if (slot == SkyFrame::Ecliptic)
+        return QStringLiteral("Ecliptic");
+    return native == SkyFrame::Icrs ? QStringLiteral("ICRS")
+            : (native == SkyFrame::Fk4NoE ? QStringLiteral("FK4-NO-E") : QStringLiteral("FK5"));
+}
+
 /// The title of an equatorial axis: "RA (J2000)" / "Dec (J2000)", or "(ICRS)"
 /// when the file is in ICRS and is shown as it is.
 inline QString equatorialAxisTitle(int axis, SkyFrame native)

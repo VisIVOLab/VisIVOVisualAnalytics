@@ -375,3 +375,23 @@ void TestWcsAxisTicks::theAxesRunPastTheImageWithTheWorldUnderThem()
     QVERIFY(!visivo::skyCoordinateDefined(std::numeric_limits<double>::quiet_NaN(), 10.0));
     QVERIFY(!visivo::skyCoordinateDefined(10.0, std::numeric_limits<double>::infinity()));
 }
+
+void TestWcsAxisTicks::theFrameRowNamesTheFrameTheAxesAreDrawnIn()
+{
+    using visivo::displayedFrameLabel;
+    using visivo::SkyFrame;
+    // An FK5, an ICRS and a Galactic file each open in the frame their axes use (#751).
+    const SkyFrame slotOf[] = { visivo::initialDisplayFrame(SkyFrame::Fk5),
+                                visivo::initialDisplayFrame(SkyFrame::Icrs),
+                                visivo::initialDisplayFrame(SkyFrame::Galactic) };
+    QCOMPARE(displayedFrameLabel(SkyFrame::Fk5, slotOf[0]), QStringLiteral("FK5"));
+    QCOMPARE(displayedFrameLabel(SkyFrame::Icrs, slotOf[1]), QStringLiteral("ICRS"));
+    QCOMPARE(displayedFrameLabel(SkyFrame::Galactic, slotOf[2]), QStringLiteral("Galactic"));
+    // FK4-NO-E is shown as written, in the equatorial slot, and says so; FK4 is converted.
+    QCOMPARE(displayedFrameLabel(SkyFrame::Fk4NoE, SkyFrame::Fk5), QStringLiteral("FK4-NO-E"));
+    QCOMPARE(displayedFrameLabel(SkyFrame::Fk4, SkyFrame::Fk5), QStringLiteral("FK5"));
+    // A choice from the menu names the frame chosen, whatever the file's own.
+    QCOMPARE(displayedFrameLabel(SkyFrame::Fk5, SkyFrame::Galactic), QStringLiteral("Galactic"));
+    QCOMPARE(displayedFrameLabel(SkyFrame::Galactic, SkyFrame::Fk5), QStringLiteral("FK5"));
+    QCOMPARE(displayedFrameLabel(SkyFrame::Icrs, SkyFrame::Ecliptic), QStringLiteral("Ecliptic"));
+}

@@ -3470,6 +3470,7 @@ protected:
     QString formatDegreeCoordinate(double value, double axisSpan = -1.0) const;
     void updateDataStatePanel();
     QString currentWcsFrameLabel() const;
+    QPointer<QLabel> m_wcsFrameValue;   ///< Properties > WCS > Frame, kept in step with the menu
     void setRegionMode(RegionMode mode, bool active);
     void updateSliceWcsOverlay();
     void updateMomentWcsOverlay();

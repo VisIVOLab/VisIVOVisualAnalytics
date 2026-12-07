@@ -3770,6 +3770,8 @@ void vtkWindowCube::updateInfoStatsPage()
 
     // ── Coordinate / WCS ─────────────────────────────────────────────────────
     d.wcsFrame    = this->currentWcsFrameLabel();
+    if (m_wcsFrameValue)
+        InspectorPanel::applyValueStyle(m_wcsFrameValue, d.wcsFrame);
     d.spectralAxis = this->spectralAxisTitle();
     if (this->remoteWcsStatus.compare(u"ok"_s, Qt::CaseInsensitive) == 0) {
         d.wcsBadgeText        = u"OK"_s;
@@ -13720,7 +13722,11 @@ void vtkWindowCube::setupInspector()
     panel->addPropertyCaption(u"WCS"_s);
     panel->addPropertyRow(u"Status"_s, this->remoteWcsStatus.isEmpty() ? u"-"_s
                                                                       : this->remoteWcsStatus);
-    panel->addPropertyRow(u"Frame"_s, this->currentWcsFrameLabel());
+    // Held as a widget: the frame is known only once setSkyFrame() has run (after this
+    // page is built) and changes with the Frame menu (issue #751).
+    m_wcsFrameValue = new QLabel();
+    InspectorPanel::applyValueStyle(m_wcsFrameValue, this->currentWcsFrameLabel());
+    panel->addPropertyRow(u"Frame"_s, m_wcsFrameValue.data());
     panel->addPropertyRow(u"Spectral axis"_s, this->spectralAxisTitle());
     // Design #1d: the view/rendering controls (3D + 2D settings) live in the LEFT
     // column's LAYERS block, NOT in the Inspector — that keeps Properties compact

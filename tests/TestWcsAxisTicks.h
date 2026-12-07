@@ -26,5 +26,6 @@ private slots:
     void tickLabelsAreThinnedToTheRoomTheyHave();
     void theFrameComesFromTheCtypeAndTheSystemCards();
     void aWindowOpensInTheFilesOwnFrame();
+    void theFrameRowNamesTheFrameTheAxesAreDrawnIn();
     void theAxesRunPastTheImageWithTheWorldUnderThem();
 };
