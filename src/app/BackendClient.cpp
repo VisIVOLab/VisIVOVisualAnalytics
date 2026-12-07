@@ -1596,12 +1596,32 @@ QHash<QString, double> &valueScales()
     static QHash<QString, double> scales;
     return scales;
 }
+/// The unit label of a dataset shown in another brightness unit (issue #582);
+/// guarded by valueScaleMutex(), like the scales.
+QHash<QString, QString> &displayUnitLabels()
+{
+    static QHash<QString, QString> labels;
+    return labels;
+}
 /// ``value_scale`` for a cube data request, only when it is not the file's own.
 void addValueScale(QJsonObject &request, const QString &datasetId)
 {
     const double scale = BackendClient::displayValueScale(datasetId);
     if (scale != 1.0)
         request.insert(QStringLiteral("value_scale"), scale);
+}
+
+/// An image answered in the file's unit, in the unit the window shows (issue #582): the
+/// pixels and their range times the dataset's display scale.
+template <typename Result>
+void applyImageDisplayScale(Result &result, const QString &datasetId)
+{
+    const double scale = BackendClient::displayValueScale(datasetId);
+    if (scale == 1.0 || !result.valid)
+        return;
+    visivo::units::scaleFloat32Pixels(result.data, scale);
+    result.rangeMin *= scale;
+    result.rangeMax *= scale;
 }
 }   // namespace
 
@@ -1610,14 +1630,31 @@ void BackendClient::setDisplayValueScale(const QString &datasetId, double scale)
     const QMutexLocker lock(&valueScaleMutex());
     if (scale > 0.0 && std::isfinite(scale) && scale != 1.0)
         valueScales().insert(datasetId, scale);
-    else
+    else {
         valueScales().remove(datasetId);
+        displayUnitLabels().remove(datasetId);   // no scale, no other unit to name
+    }
 }
 
 double BackendClient::displayValueScale(const QString &datasetId)
 {
     const QMutexLocker lock(&valueScaleMutex());
     return valueScales().value(datasetId, 1.0);
+}
+
+void BackendClient::setDisplayUnitLabel(const QString &datasetId, const QString &unit)
+{
+    const QMutexLocker lock(&valueScaleMutex());
+    if (unit.isEmpty())
+        displayUnitLabels().remove(datasetId);
+    else
+        displayUnitLabels().insert(datasetId, unit);
+}
+
+QString BackendClient::displayUnitLabel(const QString &datasetId)
+{
+    const QMutexLocker lock(&valueScaleMutex());
+    return displayUnitLabels().value(datasetId);
 }
 
 visivo::units::BrightnessOffers BackendClient::brightnessUnits(const QString &bunit) const
@@ -3697,6 +3734,7 @@ BackendImageResult BackendClient::requestImage(const QString &datasetId) const
     if (!result.error.isEmpty()) {
         result.valid = false;
     }
+    applyImageDisplayScale(result, datasetId);
     return result;
 }
 
@@ -3731,6 +3769,7 @@ BackendImageResult BackendClient::requestImagePreview(const QString &datasetId,
     if (!result.error.isEmpty()) {
         result.valid = false;
     }
+    applyImageDisplayScale(result, datasetId);
     return result;
 }
 
@@ -3761,6 +3800,7 @@ BackendImageTileResult BackendClient::requestImageTile(const QString &datasetId,
     if (!result.error.isEmpty()) {
         result.valid = false;
     }
+    applyImageDisplayScale(result, datasetId);
     return result;
 }
 

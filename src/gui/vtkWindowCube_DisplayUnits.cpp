@@ -7,12 +7,15 @@
 // the cursor readout and the region sums all arrive in the unit shown. The
 // moments and the PV diagram are asked for it (BackendSpectralChoice), and an
 // exported FITS carries the BUNIT it is in. What a unit can be shown in is the
-// backend's to say (astropy, POST /v1/units/brightness). The spectral unit is
-// in vtkWindowCube_Wcs.cpp, with the rest of Spectral Axis.
+// backend's to say (astropy, POST /v1/units/brightness). The choice itself, its
+// controls and its memory are BrightnessUnitControl, shared with the image
+// window; what a cube does with a new unit is here. The spectral unit is in
+// vtkWindowCube_Wcs.cpp, with the rest of Spectral Axis.
 
 #include "vtkWindowCube.h"
 #include "ui_vtkWindowCube.h"
 
+#include "BrightnessUnitControl.h"
 #include "ContourSettingsPanel.h"
 #include "InspectorPanel.h"
 #include "MomentMapController.h"
@@ -21,13 +24,9 @@
 #include "SpectralUnitConvert.h"
 #include "app/BackendClient.h"
 
-#include <QActionGroup>
-#include <QComboBox>
-#include <QFutureWatcher>
 #include <QMenu>
 #include <QSignalBlocker>
 #include <QStatusBar>
-#include <QtConcurrent>
 
 #include <vtkLookupTable.h>
 
@@ -37,118 +36,49 @@ using namespace Qt::StringLiterals;
 
 namespace vc = visivo::contours;
 
+BrightnessUnitControl *vtkWindowCube::brightnessControl()
+{
+    if (!m_brightness) {
+        m_brightness = new BrightnessUnitControl(this);
+        m_brightness->setDataset(this->remoteBackendUrl, this->remoteBackendToken,
+                                 this->remoteSessionId, this->remoteDatasetId, this->filepath);
+        QObject::connect(m_brightness, &BrightnessUnitControl::unitChanged, this,
+                         [this](double factor, const QString &unit) {
+                             this->setIntensityUnit(m_codeBunit, m_intensityUnitNote);
+                             this->reloadForBrightnessUnit(factor);
+                             this->statusBar()->showMessage(
+                                     u"Brightness shown in %1. Only the display is scaled; the "
+                                     u"file is unchanged."_s.arg(unit),
+                                     6000);
+                         });
+    }
+    return m_brightness;
+}
+
 void vtkWindowCube::addBrightnessDisplaySection(QVBoxLayout *rootLay)
 {
     // A simulation volume has its own UNITS section (Physical, Units, Time).
     if (!rootLay || m_simulationVolume)
         return;
-    // The unit a cube is shown in is display, so it sits in the left dock with
-    // the other display controls, one row like Physical/Units/Time are.
-    QWidget *dockRoot = rootLay->parentWidget();
-    m_brightnessSection = new visivo::dock::CollapsibleSection(u"UNITS"_s, true, false, dockRoot);
-    rootLay->addWidget(m_brightnessSection);
-    m_brightnessCombo = new QComboBox();
-    m_brightnessCombo->setToolTip(
-            u"Show the brightness in another unit. Only a scaling of what is displayed: "
-            u"the file is never changed, and an exported FITS carries the unit shown."_s);
-    m_brightnessSection->contentLayout()->addWidget(
-            visivo::dock::makeKeyValueRow(u"Show as"_s, m_brightnessCombo.data(), dockRoot));
-    // Nothing to choose until the backend has said what the unit can be shown in.
-    m_brightnessSection->setVisible(false);
-    QObject::connect(m_brightnessCombo, &QComboBox::activated, this, [this](int index) {
-        if (m_brightnessCombo)
-            this->setBrightnessDisplayUnit(m_brightnessCombo->itemData(index).toString());
-    });
+    this->brightnessControl()->addSection(rootLay);
     // The same choice in View > Units (regroupViewMenu() puts the submenu in place).
     if (!m_menuUnits) {
         m_menuUnits = new QMenu(u"Units"_s, this);
         m_menuUnits->setToolTipsVisible(true);
-        m_menuUnits->menuAction()->setVisible(false);
     }
+    m_brightness->setMenu(m_menuUnits);
+    // The unit may have been given before the dock was built.
+    m_brightness->setFileUnit(m_codeBunit);
+}
+
+QString vtkWindowCube::brightnessChoice() const
+{
+    return m_brightness ? m_brightness->choice() : QString();
 }
 
 QString vtkWindowCube::brightnessDisplayUnit() const
 {
-    // The BUNIT spelling, for the backend and for what it exports: ASCII, the
-    // micro sign written u. Empty for the file's own unit.
-    if (m_brightnessScale == 1.0)
-        return QString();
-    const auto *option = m_brightnessOffers.find(m_brightnessChoice);
-    return option ? option->fits : QString();
-}
-
-void vtkWindowCube::requestBrightnessOffers()
-{
-    if (m_simulationVolume || this->remoteDatasetId.isEmpty() || m_codeBunit.trimmed().isEmpty())
-        return;
-    const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
-    const QString session = this->remoteSessionId;
-    const QString bunit = m_codeBunit;
-    auto *watcher = new QFutureWatcher<visivo::units::BrightnessOffers>(this);
-    QObject::connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, bunit]() {
-        watcher->deleteLater();
-        // The unit may have changed while the answer was on its way.
-        if (bunit != m_codeBunit)
-            return;
-        m_brightnessOffers = watcher->result();
-        this->rebuildBrightnessControls();
-    });
-    watcher->setFuture(QtConcurrent::run([=]() {
-        BackendClient client(url, token);
-        client.setSessionId(session);
-        return client.brightnessUnits(bunit);
-    }));
-}
-
-void vtkWindowCube::rebuildBrightnessControls()
-{
-    const bool offered = m_brightnessOffers.offered();
-    if (m_brightnessCombo) {
-        const QSignalBlocker block(m_brightnessCombo);
-        m_brightnessCombo->clear();
-        for (const auto &option : m_brightnessOffers.options)
-            m_brightnessCombo->addItem(option.unit, option.unit);
-        const int at = m_brightnessCombo->findData(m_brightnessChoice);
-        m_brightnessCombo->setCurrentIndex(at >= 0 ? at : 0);
-        m_brightnessCombo->setVisible(offered);
-        if (m_brightnessSection)
-            m_brightnessSection->setVisible(offered);
-    }
-    if (!m_menuUnits || m_simulationVolume)
-        return;
-    m_menuUnits->clear();
-    m_menuUnits->menuAction()->setVisible(offered);
-    auto *group = new QActionGroup(m_menuUnits);
-    for (const auto &option : m_brightnessOffers.options) {
-        QAction *a = m_menuUnits->addAction(option.unit);
-        a->setCheckable(true);
-        a->setChecked(option.unit == (m_brightnessChoice.isEmpty() ? m_brightnessOffers.fileUnit
-                                                                    : m_brightnessChoice));
-        a->setData(option.unit);
-        group->addAction(a);
-    }
-    QObject::connect(group, &QActionGroup::triggered, this,
-                     [this](QAction *a) { this->setBrightnessDisplayUnit(a->data().toString()); });
-}
-
-void vtkWindowCube::setBrightnessDisplayUnit(const QString &unit)
-{
-    const auto *option = m_brightnessOffers.find(unit);
-    if (!option || this->remoteDatasetId.isEmpty())
-        return;
-    const double oldScale = m_brightnessScale;
-    m_brightnessChoice = (option->scale == 1.0) ? QString() : option->unit;
-    m_brightnessScale = option->scale;
-    // Every data route now answers in the unit asked for (the factor is the
-    // file's value times this, whatever was shown before).
-    BackendClient::setDisplayValueScale(this->remoteDatasetId, m_brightnessScale);
-    this->setIntensityUnit(m_codeBunit, m_intensityUnitNote);
-    this->rebuildBrightnessControls();
-    this->reloadForBrightnessUnit(m_brightnessScale / oldScale);
-    this->statusBar()->showMessage(
-            u"Brightness shown in %1. Only the display is scaled; the file is unchanged."_s.arg(
-                    option->unit),
-            6000);
+    return m_brightness ? m_brightness->fitsUnit() : QString();
 }
 
 void vtkWindowCube::reloadForBrightnessUnit(double factor)

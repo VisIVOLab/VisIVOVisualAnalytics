@@ -126,6 +126,7 @@ class QDockWidget;
 class QFrame;
 class QLabel;
 class DatasetBeamControl;
+class BrightnessUnitControl;
 class DatasetUnitControl;
 class PhysicalUnitsControl;
 class QComboBox;
@@ -4003,16 +4004,13 @@ protected:
     QPointer<QMenu> m_menuUnits;
 
     // ── The brightness unit shown (issue #582; vtkWindowCube_DisplayUnits.cpp) ──
-    /// What the file's BUNIT can be shown in, from the backend (astropy).
-    visivo::units::BrightnessOffers m_brightnessOffers;
-    QString m_brightnessChoice;       ///< the unit shown, as offered; empty: the file's own
-    double m_brightnessScale{ 1.0 };  ///< file value × this = value shown
-    QPointer<QComboBox> m_brightnessCombo;
-    QPointer<visivo::dock::CollapsibleSection> m_brightnessSection;   ///< left dock UNITS
+    /// The choice, its UNITS row and View menu, and the file's memory of it: the
+    /// control the image window uses too. Made on first use (a simulation volume has none).
+    QPointer<BrightnessUnitControl> m_brightness;
+    BrightnessUnitControl *brightnessControl();
     void addBrightnessDisplaySection(QVBoxLayout *rootLay);
-    void requestBrightnessOffers();
-    void rebuildBrightnessControls();
-    void setBrightnessDisplayUnit(const QString &unit);
+    /// The unit shown, as offered; empty: the file's own.
+    QString brightnessChoice() const;
     /// Rescale what the user fixed (colour range, contours, threshold) by
     /// @p factor and read the data again in the unit now shown.
     void reloadForBrightnessUnit(double factor);

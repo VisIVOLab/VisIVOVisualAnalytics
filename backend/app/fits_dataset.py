@@ -274,6 +274,52 @@ def write_typed_intensity_unit(dest_path, src_path) -> bool:
     return written
 
 
+def write_display_unit(dest_path, display_unit: str | None) -> bool:
+    """Write the FITS file ``dest_path`` (a copy of a dataset's file) in the
+    brightness unit ``display_unit`` (a unit the file offers, issue #582): the
+    image multiplied by the factor, BUNIT saying so, a HISTORY line. Pure
+    scaling; the original is never touched. True when written; False for the
+    file's own unit or a file with no image. ValueError when the file offers no
+    such unit or is compressed (astropy cannot update those: better said than
+    left in the file's unit under a name that claims the other)."""
+    if not (display_unit or "").strip():
+        return False
+    if str(dest_path).lower().endswith((".gz", ".fz", ".bz2")):
+        raise ValueError("A compressed file cannot be written in another brightness unit: "
+                         "export it without choosing a unit, or save it uncompressed first.")
+    from .compute._common import scaled_f32  # noqa: PLC0415
+    from .display_units import brightness_conversion  # noqa: PLC0415
+    with fits.open(str(dest_path), mode="update", memmap=False) as hdul:
+        hdu = hdul[image_hdu_index(hdul)]
+        if hdu.data is None:
+            return False
+        file_bunit = str(hdu.header.get("BUNIT", "") or "")
+        conversion = brightness_conversion(file_bunit, display_unit)
+        if conversion is None:
+            return False
+        scale, bunit = conversion
+        # The data as astropy reads it (BSCALE applied) goes back as float32: the
+        # scaling cards would scale it a second time.
+        raw = np.asarray(hdu.data)
+        if np.issubdtype(raw.dtype, np.integer) and "BLANK" in hdu.header:
+            # An integer image with no scaling cards keeps its blank as a value: it
+            # is a blank (NaN) here, not a brightness to multiply.
+            values = raw.astype(np.float32)
+            values[raw == hdu.header["BLANK"]] = np.nan
+        elif raw.dtype == np.float64:
+            values = raw
+        else:
+            values = raw.astype(np.float32, copy=False)
+        for key in ("BSCALE", "BZERO", "BLANK"):
+            hdu.header.remove(key, ignore_missing=True)
+        hdu.data = (values * scale) if values.dtype == np.float64 else scaled_f32(values, scale)
+        hdu.header["BUNIT"] = bunit
+        hdu.header.add_history(f"Brightness shown in {bunit}: values multiplied by {scale:g} "
+                               f"(file unit {file_bunit.strip()})")
+        hdul.flush()
+    return True
+
+
 def copy_intensity_provenance(src_header, out_header, skip_note: bool = False) -> None:
     """Carry onto a derived product the cards that say what its intensities
     are when the source has no BUNIT: TEMPSCAL (and ETAL) as machine-readable

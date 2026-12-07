@@ -18,6 +18,7 @@
 #include "TestSharedRows.h"
 #include "TestLinkedCameraSync.h"
 #include "TestSnapshotTimelineSteps.h"
+#include "TestBrightnessUnitPrefs.h"
 #include "TestSpectralUnitConvert.h"
 #include "TestCubeRegionGeom.h"
 #include "TestCubeToolGate.h"
@@ -177,6 +178,7 @@ int main(int argc, char *argv[])
     { TestLinkedCameraSync     t; status |= QTest::qExec(&t, argc, argv); }
     { TestSnapshotTimelineSteps t; status |= QTest::qExec(&t, argc, argv); }
     { TestSpectralUnitConvert t; status |= QTest::qExec(&t, argc, argv); }
+    { TestBrightnessUnitPrefs t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeRegionGeom   t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeToolGate     t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueToolGate t; status |= QTest::qExec(&t, argc, argv); }

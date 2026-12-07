@@ -64,6 +64,8 @@ class QDockWidget;
 class QProgressDialog;
 class QFrame;
 class QLabel;
+class BrightnessUnitControl;
+class QVBoxLayout;
 class DatasetBeamControl;
 class DatasetUnitControl;
 class ToolResultDialog;
@@ -1409,6 +1411,27 @@ private:
     QPointer<DatasetBeamControl> m_beamControl;
     QPointer<DatasetUnitControl> m_unitControl;
     void refreshUnitAndBeamRows();
+
+    // ── The brightness unit shown (issue #582; vtkWindowImage_DisplayUnits.cpp) ──
+    /// The choice, its UNITS row and View menu, and the file's memory of it: the
+    /// control the cube window uses too. Made on first use.
+    QPointer<BrightnessUnitControl> m_brightness;
+    QPointer<QMenu> m_menuUnits;
+    BrightnessUnitControl *brightnessControl();
+    void addBrightnessDisplaySection(QVBoxLayout *rootLay);
+    /// The unit the values are named in: the one chosen, else the file's own.
+    QString shownBunit() const;
+    /// The BUNIT spelling of the unit shown, empty for the file's own (what an export
+    /// is asked to come out in).
+    QString brightnessDisplayUnit() const;
+    /// The colour bar and the Inspector name the unit shown.
+    void refreshShownUnit();
+    /// Rescale what the user fixed by @p factor and read the image again in the unit now shown.
+    void reloadForBrightnessUnit(double factor);
+    void reloadBaseImage();
+    void startRemotePreviewLoad();
+    /// The next loads keep the camera: they are the same image in another unit.
+    bool m_reloadKeepsView{ false };
     /// The file of the selected layer (the window's own file for the base image).
     QString selectedLayerPath() const;
     /// The BUNIT of the selected layer: the base image's from its metadata, another

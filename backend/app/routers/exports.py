@@ -142,6 +142,9 @@ class ExportsCopyRequest(BaseModel):
 
     dataset_id: str
     output_basename: str = ""
+    #: A brightness unit the file offers (issue #582): the copy is written in it,
+    #: BUNIT saying so. Empty: the file's own.
+    display_unit: str = ""
 
 
 class ExportsCopyResponse(BaseModel):
@@ -187,6 +190,21 @@ async def exports_copy_dataset(
         from ..fits_dataset import write_typed_intensity_unit  # noqa: PLC0415
         if write_typed_intensity_unit(dest, src):
             logger.info("[exports] typed intensity unit written into %s", dest)
+        # The brightness unit the window shows (issue #582): the copy is in it.
+        if request.display_unit.strip():
+            from ..fits_dataset import write_display_unit  # noqa: PLC0415
+            import os  # noqa: PLC0415
+            import stat  # noqa: PLC0415
+            os.chmod(dest, os.stat(dest).st_mode | stat.S_IWUSR)
+            try:
+                if write_display_unit(dest, request.display_unit):
+                    logger.info("[exports] brightness written in %s into %s",
+                                request.display_unit, dest)
+            except Exception:
+                # A unit the file does not offer, or a failed write: no half-made
+                # copy is left behind.
+                dest.unlink(missing_ok=True)
+                raise
     except Exception as exc:
         return ExportsCopyResponse(valid=False, error=str(exc))
     return ExportsCopyResponse(

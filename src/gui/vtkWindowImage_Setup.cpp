@@ -279,7 +279,7 @@ void vtkWindowImage::setupRenderer()
     this->barColumn->setBackground(QColor::fromRgbF(0.21, 0.23, 0.25));   // the renderer's
     this->colourBar = new LutColourBar(this->barColumn, this);
     this->colourBar->setLookupTable(this->layers->getLookupTable(this->layers->getMasterIndex()));
-    this->colourBar->setTitle(this->remoteDatasetBunit);
+    this->colourBar->setTitle(this->shownBunit());
     this->layerController =
             std::make_unique<ImageLayerController>(*(this->layers), this->stack, this->colourBar);
     this->colourBar->setScale([this] {
@@ -1029,6 +1029,9 @@ void vtkWindowImage::styleLayerDock()
     page->removeWidget(ui->btnAddLayer);
     layers->contentLayout()->addWidget(ui->btnAddLayer);
     page->addWidget(layers);
+
+    // UNITS: the brightness unit of the image, when it can be shown in another (#582).
+    this->addBrightnessDisplaySection(page);
 }
 
 void vtkWindowImage::refreshOverlaysBlock()

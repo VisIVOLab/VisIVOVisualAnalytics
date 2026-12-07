@@ -857,6 +857,8 @@ set(PROJECT_SOURCES
         src/gui/SnapshotCropDialog.h
         src/gui/DatasetBeamControl.cpp
         src/gui/DatasetBeamControl.h
+        src/gui/BrightnessUnitControl.cpp
+        src/gui/BrightnessUnitControl.h
         src/gui/DatasetUnitControl.cpp
         src/gui/DatasetUnitControl.h
         src/gui/PhysicalUnitsControl.cpp
@@ -887,6 +889,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Dynspec.cpp
         src/gui/vtkWindowImage_Measurement.cpp
         src/gui/vtkWindowImage_Contours.cpp
+        src/gui/vtkWindowImage_DisplayUnits.cpp
         src/gui/ContourLayer.cpp
         src/gui/vtkWindowCube_Contours.cpp
         src/gui/vtkWindowCube_ExternalMap.cpp
