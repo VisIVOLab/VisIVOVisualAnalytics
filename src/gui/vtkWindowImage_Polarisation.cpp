@@ -1001,7 +1001,9 @@ void vtkWindowImage::addDerivedLayer(vtkSmartPointer<vtkImageData> data,
     m_stokesRoles.insert(newIdx, role);
     this->setLayerDisplayName(newIdx, name);
     // A panel that took the new layer on its way in built its bar before the role
-    // was known: give it the unit of the map it shows.
+    // was known: give it the unit of the map it shows. The plain bar, when the new
+    // map is the one on it, too.
+    this->refreshColourBarTitle();
     if (this->panelsActive())
         this->updatePanelBars();
 

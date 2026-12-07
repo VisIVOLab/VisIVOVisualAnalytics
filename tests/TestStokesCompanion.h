@@ -22,4 +22,5 @@ private slots:
     void aNameWithoutExtension_takesTheBareRoleSuffix();
     void aRatioOfLayersInDifferentUnits_isTakenInOne();
     void colourBarTitle_followsWhatTheLayerMeasures();
+    void eachDerivedMapHasItsOwnUnitOnItsColourBar();
 };
