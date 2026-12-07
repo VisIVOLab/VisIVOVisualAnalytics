@@ -135,6 +135,7 @@
 #include "TestLineFitComponents.h"
 #include "TestSessionRemoval.h"
 #include "TestOpenSelection.h"
+#include "TestLayerSelection.h"
 #include "TestLassoReplay.h"
 #include "TestSharedSelection.h"
 #include "TestSharedSelectionLink.h"
@@ -290,6 +291,7 @@ int main(int argc, char *argv[])
     { TestLineFitComponents t; status |= QTest::qExec(&t, argc, argv); }
     { TestSessionRemoval   t; status |= QTest::qExec(&t, argc, argv); }
     { TestOpenSelection    t; status |= QTest::qExec(&t, argc, argv); }
+    { TestLayerSelection   t; status |= QTest::qExec(&t, argc, argv); }
     { TestLassoReplay      t; status |= QTest::qExec(&t, argc, argv); }
     { TestSharedSelection  t; status |= QTest::qExec(&t, argc, argv); }
     { TestSharedSelectionLink t; status |= QTest::qExec(&t, argc, argv); }

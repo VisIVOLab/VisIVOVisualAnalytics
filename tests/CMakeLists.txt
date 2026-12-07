@@ -303,6 +303,8 @@ add_executable(VisIVOTests
     test_session_removal.cpp
     TestOpenSelection.h
     test_open_selection.cpp
+    TestLayerSelection.h
+    test_layer_selection.cpp
     TestExternalMap.h
     test_external_map.cpp
     TestLinkViewsMessage.h

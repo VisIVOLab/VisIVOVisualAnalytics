@@ -3,6 +3,8 @@
 
 #include <QAbstractListModel>
 #include <QHash>
+#include <QList>
+#include <QSet>
 #include <QString>
 
 #include <memory>
@@ -25,6 +27,11 @@ class LayerListModel : public QAbstractListModel
     Q_OBJECT
 
 public:
+    /// Role of the "Blend" tick of a layer (bool): whether the layer is in the
+    /// set that Additive Blend, RGB Composite and Blink act on (#577). Apart
+    /// from Qt::CheckStateRole, which is visibility.
+    static constexpr int BlendTickRole = Qt::UserRole + 1;
+
     /**
    * Layer List Model used in vtkWindowImage
    * @param filepath FITS absolute path for the Master Layer
@@ -155,6 +162,19 @@ public:
 
     vtkImageSlice *getLayerActor(int index) const;
 
+    /// The rows ticked for Blend, as the user left them (may name a row that
+    /// no longer exists only for the instant of a removal).
+    QSet<int> blendTicked() const { return m_blendTicks; }
+    void setBlendTicked(int row, bool ticked);
+    void clearBlendTicks();
+
+    /// Which layers are on, one entry per row.
+    QList<bool> visibility() const;
+    /// Show exactly these layers (one entry per row) and tell the views once:
+    /// Step and Blink change every layer at a time, and one change per layer
+    /// would be one render per layer.
+    void applyVisibility(const QList<bool> &visible);
+
     // Basic functionality:
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
 
@@ -177,6 +197,7 @@ private:
     std::unique_ptr<ImageLayerSet> layerSet;
     QString layerMimeType;
     QHash<int, QString> m_displayNameOverrides; ///< row → human-readable label
+    QSet<int> m_blendTicks;                     ///< rows ticked for Blend
 };
 
 #endif

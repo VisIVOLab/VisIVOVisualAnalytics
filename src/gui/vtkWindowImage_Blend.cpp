@@ -6,6 +6,7 @@
 #include "LayerBlend.h"
 #include "LayerBlendLut.h"
 #include "LayerListModel.h"
+#include "app/LayerSelection.h"
 
 #include <QCheckBox>
 #include <QDialog>
@@ -115,7 +116,7 @@ FloatImage floatView(vtkImageData *data, std::vector<float> &owned)
     return view;
 }
 
-/// One visible layer in the sum.
+/// One layer in the sum.
 struct Part
 {
     vtkSmartPointer<vtkImageData> data;
@@ -135,8 +136,9 @@ struct Parts
     std::vector<Part> parts;
 };
 
-/// What the window's layers contribute right now; false when nothing can be
-/// blended (no base image, no visible layer).
+/// What the window's layers contribute right now: the layers ticked for Blend,
+/// or the visible ones when none is ticked (#577). False when nothing can be
+/// blended (no base image, no layer in the set).
 bool collectParts(const LayerListModel &layers, Parts &out)
 {
     const int master = layers.getMasterIndex();
@@ -156,11 +158,11 @@ bool collectParts(const LayerListModel &layers, Parts &out)
     if (!ok)
         return false;
 
-    for (int row = 0; row < layers.rowCount(); ++row) {
+    for (int row : visivo::layersel::blendRows(layers.blendTicked(), layers.visibility())) {
         vtkImageSlice *actor = layers.getLayerActor(row);
         vtkImageData *data = layers.getImageData(row);
         vtkLookupTable *lut = layers.getLookupTable(row);
-        if (!actor || !data || !lut || !actor->GetVisibility())
+        if (!actor || !data || !lut)
             continue;
         int e[6];
         data->GetExtent(e);
@@ -293,9 +295,9 @@ void vtkWindowImage::setupLayerBlend()
     this->m_actBlendAdditive = new QAction(u"Additive Blend"_s, this);
     this->m_actBlendAdditive->setCheckable(true);
     this->m_actBlendAdditive->setToolTip(
-            u"Add the visible layers' colours together instead of painting each over the one "
-            u"below. A layer's opacity is its weight. Red, green and blue layers sum to white "
-            u"where all three are bright."_s);
+            u"Add the colours of the layers ticked Blend (the visible layers when none is "
+            u"ticked) together instead of painting each over the one below. A layer's opacity is "
+            u"its weight. Red, green and blue layers sum to white where all three are bright."_s);
     this->m_actMakeRgb = new QAction(u"Make RGB Composite…"_s, this);
     this->m_actMakeRgb->setToolTip(
             u"Pick three or more layers, give each a black-to-colour map (red, green, blue, ...) "
@@ -348,6 +350,13 @@ void vtkWindowImage::setBlendAdditive(bool on)
     if (this->m_blendCheck)
         this->m_blendCheck->setChecked(on);
     this->m_blendSyncing = false;
+    // The blend is a view of several layers at once: Step mode, which shows one,
+    // and Blink, which alternates them, give way to it.
+    if (on && this->m_stepActive && this->m_actStepLayers)
+        this->m_actStepLayers->setChecked(false);
+    // The sum is drawn over the layers, so a blink under it would not show.
+    if (on && this->m_actBlink && this->m_actBlink->isChecked())
+        this->m_actBlink->setChecked(false);
     if (this->m_actSaveBlend)
         this->m_actSaveBlend->setEnabled(on);
     // Built now, outside a render, so the image joins the stack before a frame.
@@ -355,7 +364,8 @@ void vtkWindowImage::setBlendAdditive(bool on)
         this->onBlendRenderStart();
     this->vtkRender();
     this->statusBar()->showMessage(
-            on ? u"Additive blend: the visible layers' colours are summed."_s
+            on ? u"Additive blend: the colours of the ticked layers (the visible ones when none is "
+                 u"ticked) are summed."_s
                : u"Normal blend: each layer is drawn over the one below."_s,
             4000);
 }
@@ -554,11 +564,16 @@ void vtkWindowImage::makeRgbComposite()
     layout->addWidget(help);
 
     auto *list = new QListWidget(&dialog);
-    const auto addRow = [this, list](int row) {
+    // The layers already ticked for Blend start ticked (all of them when none
+    // is), so this dialog and the tick on the layer cards say one thing.
+    const QSet<int> alreadyTicked = this->layers->blendTicked();
+    const auto addRow = [this, list, alreadyTicked](int row, bool fresh) {
         auto *item = new QListWidgetItem(
                 this->layers->data(this->layers->index(row), Qt::DisplayRole).toString(), list);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-        item->setCheckState(Qt::Checked);
+        item->setCheckState(fresh || alreadyTicked.isEmpty() || alreadyTicked.contains(row)
+                                    ? Qt::Checked
+                                    : Qt::Unchecked);
         item->setData(Qt::UserRole, row);
     };
     // Longest wavelength first when every header says it (WAVELENG/WAVELEN/
@@ -574,7 +589,7 @@ void vtkWindowImage::makeRgbComposite()
         std::stable_sort(byWavelength.begin(), byWavelength.end(),
                          [](const auto &a, const auto &b) { return a.first > b.first; });
     for (const auto &w : byWavelength)
-        addRow(w.second);
+        addRow(w.second, false);
     // The order is the colour assignment: rows can be dragged.
     list->setDragDropMode(QAbstractItemView::InternalMove);
     list->setDefaultDropAction(Qt::MoveAction);
@@ -587,7 +602,7 @@ void vtkWindowImage::makeRgbComposite()
     QObject::connect(this->layers, &QAbstractItemModel::rowsInserted, &dialog,
                      [this, addRow](const QModelIndex &, int first, int last) {
                          for (int row = first; row <= last; ++row)
-                             addRow(row);
+                             addRow(row, true);
                      });
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -620,6 +635,11 @@ void vtkWindowImage::makeRgbComposite()
     // Layers left out must not be in the sum.
     for (int row : left)
         this->layers->setData(this->layers->index(row), false, Qt::CheckStateRole);
+    // The chosen layers ARE the blend set: the tick on their cards says so, and
+    // the blend no longer depends on which layers happen to be visible.
+    this->layers->clearBlendTicks();
+    for (int row : chosen)
+        this->layers->setBlendTicked(row, true);
     this->setBlendAdditive(true);
 }
 
@@ -635,7 +655,7 @@ void vtkWindowImage::saveBlendPng()
     // After the dialog, so the layers saved are the ones on screen now.
     Parts src;
     if (!collectParts(*this->layers, src)) {
-        this->statusBar()->showMessage(u"There is no visible layer to save."_s, 4000);
+        this->statusBar()->showMessage(u"There is no layer in the blend to save: tick the layers to blend, or show them."_s, 4000);
         return;
     }
 

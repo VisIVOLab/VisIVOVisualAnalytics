@@ -471,6 +471,7 @@ set(PROJECT_SOURCES
         src/app/ProductRecipe.h
         src/app/SessionRemoval.h
         src/app/OpenSelection.h
+        src/app/LayerSelection.h
         src/app/LassoReplay.h
         src/app/SharedSelection.h
         src/app/SharedSelectionLink.h
@@ -915,6 +916,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Annotations.cpp
         src/gui/vtkWindowImage_Products.cpp
         src/gui/vtkWindowImage_SessionRemoval.cpp
+        src/gui/vtkWindowImage_LayerModes.cpp
         src/gui/vtkWindowImage_Blend.cpp
         src/gui/LayerBlend.h
         src/gui/LayerBlendLut.h
