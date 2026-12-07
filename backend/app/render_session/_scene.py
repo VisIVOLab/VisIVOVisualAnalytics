@@ -167,18 +167,33 @@ class SceneMixin:
         # minutes and blocks the whole executor thread, defeating
         # the point of the background reader.
         if not use_chunked:
-            from ..noise_threshold import default_threshold, stride_for
+            from ..noise_threshold import (array_pieces, clamp_range, stride_for,
+                                           structured_defaults)
             # Out of core, from level-0 bricks: the proxy's averages would put
             # the threshold well inside the noise. In core, a stride over the
             # finite voxels (blanks were replaced by the minimum above).
+            spectral = self._has_spectral_axis()
             if out_of_core:
-                sample = self._ooc.sample()
+                sample, pieces = self._ooc.sample_and_pieces()
             else:
                 st = stride_for(cube.size)
                 sample = cube[::st, ::st, ::st][finite_mask[::st, ::st, ::st]]
+                pieces = array_pieces(cube) if spectral else []
+            if not spectral:
+                pieces = []
             # The default threshold leaves about 100 noise voxels in the whole
-            # cube above it (issue #93).
-            self._default_threshold = default_threshold(sample, nz * ny * nx)
+            # cube above it (issue #93); where its voxels are mostly isolated
+            # spikes it is raised, and the colour range trimmed to the emission
+            # (issue #755): the same rule the desktop's preview applies.
+            defaults = structured_defaults(sample, pieces, nz * ny * nx)
+            self._default_threshold = defaults.threshold
+            self._default_range = clamp_range(defaults.low, defaults.high, vmin, vmax)
+            # A cube in memory with a spectral axis has a default line mask
+            # (issue #755), ready for the client to switch on with
+            # ``set_default_mask``: the view starts plain, as it always did, so
+            # a client that does not know the mask is not changed under it.
+            if spectral and not out_of_core:
+                self._start_line_mask(cube, vmin, vmax)
             if self.view.threshold is None:
                 self.view.threshold = self._default_threshold
             # Slice-LUT range: the cube's vmin/vmax is dominated by a
@@ -235,6 +250,8 @@ class SceneMixin:
         self._cube_flat_view = flat
         img.GetPointData().SetScalars(arr)
         self._image_data = img
+        if self._line_mask_on:
+            self._bake_line_mask_on_thread(True)
 
         # ── 3. Transfer functions — driven by view state ─────────────
         self._color_tf   = _build_color_tf(self.view.volume_lut_name, vmin, vmax)
@@ -446,6 +463,84 @@ class SceneMixin:
         # already asked for, so a session told to hide the rendering got it back
         # the moment the isosurface finished building.
         self._apply_cube_render_mode_on_thread(self.view.cube_render_mode)
+
+    # ── The default line mask (issue #755) ────────────────────────────────────
+
+    def _start_line_mask(self, cube: np.ndarray, vmin: float, vmax: float) -> None:
+        """Compute the default line mask of ``cube`` (``app.line_mask``) and keep
+        it with its threshold and colour range and the plain view's, for
+        ``set_default_mask``. The volume is not drawn through it yet. Nothing
+        changes where there is no mask (no connected emission)."""
+        from ..line_mask import default_line_mask  # noqa: PLC0415
+        from ..noise_threshold import clamp_range  # noqa: PLC0415
+        found = default_line_mask(cube)
+        if found is None:
+            return
+        self._line_mask = found.mask
+        self._line_mask_info = {
+            "voxels": int(found.voxels),
+            "threshold": float(found.threshold),
+            "range": clamp_range(found.low, found.high, vmin, vmax),
+            "plain_threshold": self._default_threshold,
+            "plain_range": self._default_range,
+        }
+
+    def _select_default_view(self, masked: bool) -> None:
+        """The default threshold and colour range are the mask view's or the
+        plain view's."""
+        info = self._line_mask_info
+        self._line_mask_on = bool(masked) and info is not None
+        if info is None:
+            return
+        self._default_threshold = info["threshold"] if self._line_mask_on else info["plain_threshold"]
+        self._default_range = info["range"] if self._line_mask_on else info["plain_range"]
+
+    def _default_mask_levels(self) -> dict[str, Any] | None:
+        """What the client needs to offer the switch: whether the volume is
+        drawn through the mask, its size, and the threshold and range of each
+        view."""
+        info = self._line_mask_info
+        if info is None:
+            return None
+        rng = info["range"]
+        plain = info["plain_range"]
+        return {"enabled": self._line_mask_on, "voxels": info["voxels"],
+                "threshold": info["threshold"], "range": list(rng) if rng else None,
+                "plain_threshold": info["plain_threshold"],
+                "plain_range": list(plain) if plain else None}
+
+    def _bake_line_mask_on_thread(self, masked: bool) -> None:
+        """Draw the volume through the mask, or without it: the voxels outside
+        the mask take the cube's minimum (below any threshold, as a blank is),
+        written into the volume's own array (a copy; the cube the slices read is
+        untouched). The mapper uploads it again on the next frame."""
+        if self._line_mask is None or self._vtk_intensity_array is None:
+            return
+        from vtkmodules.util.numpy_support import vtk_to_numpy  # noqa: PLC0415
+        target = vtk_to_numpy(self._vtk_intensity_array)
+        raw = self._cube_np.reshape(-1)
+        if masked:
+            target[:] = np.where(self._line_mask.reshape(-1), raw, np.float32(self._vmin))
+        else:
+            target[:] = raw
+        self._vtk_intensity_array.Modified()
+        if self._image_data is not None:
+            self._image_data.Modified()
+
+    def _set_default_mask_on_thread(self, enabled: bool) -> None:
+        """Switch the volume between the default mask view and the plain
+        threshold view. A threshold or range the client chose stays; otherwise
+        the view takes the default of the one it switches to."""
+        if self._line_mask is None or bool(enabled) == self._line_mask_on:
+            return
+        self._select_default_view(enabled)
+        self._bake_line_mask_on_thread(self._line_mask_on)
+        if not self._threshold_from_client and self._default_threshold is not None:
+            self.view.threshold = self._default_threshold
+        self._rebuild_volume_tfs_on_thread()
+        self._rebuild_isosurface_value_on_thread()
+        self._scene_dirty = True
+        self.request_idr()
 
     def _rebuild_isosurface_value_on_thread(self) -> None:
         """Push the current threshold into BOTH the full and LOD iso filters."""

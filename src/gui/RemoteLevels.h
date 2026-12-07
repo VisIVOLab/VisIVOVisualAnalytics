@@ -13,6 +13,7 @@
 // This header reads the backend's answer (create_session or /levels) and does
 // the arithmetic of the slider's bounds, with no widgets, so it can be tested.
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QString>
@@ -27,6 +28,9 @@ struct RemoteLevels
     std::optional<double> threshold;
     std::optional<double> dataMin;
     std::optional<double> dataMax;
+    /// The colour range to start with where spikes stretch the data's (#755).
+    std::optional<double> defaultLow;
+    std::optional<double> defaultHigh;
     /// The cube is still streaming into the session: ask /levels again.
     bool pending = false;
 };
@@ -47,6 +51,12 @@ inline RemoteLevels parseRemoteLevels(const QJsonObject &o)
     if (!l.dataMin || !l.dataMax || !(*l.dataMax > *l.dataMin)) {
         l.dataMin.reset();
         l.dataMax.reset();
+    }
+    const QJsonArray range = o.value(QLatin1String("default_range")).toArray();
+    if (range.size() == 2 && range.at(0).isDouble() && range.at(1).isDouble()
+        && range.at(1).toDouble() > range.at(0).toDouble()) {
+        l.defaultLow = range.at(0).toDouble();
+        l.defaultHigh = range.at(1).toDouble();
     }
     l.pending = o.value(QLatin1String("pending")).toBool()
             || o.value(QLatin1String("levels_pending")).toBool();

@@ -340,6 +340,43 @@ bool fitImageInGutter(vtkRenderer *renderer, vtkImageData *image, const ImageGut
     return true;
 }
 
+bool fitImageInGutterKeepingView(vtkRenderer *renderer, vtkImageData *image,
+                                 const ImageGutter &g, const ImageGutter &previous,
+                                 ImageRect *dataArea)
+{
+    if (!renderer || !image) {
+        return false;
+    }
+    const int *size = renderer->GetSize();
+    double centre[2] = { 0., 0. };
+    double worldHeight = 0.;
+    const bool had = size && size[0] > 0 && size[1] > 0
+            && readNormalizedCamera(renderer, dataAreaFor(size, image, previous), centre, worldHeight);
+    ImageRect now;
+    if (!fitImageInGutter(renderer, image, g, &now)) {
+        return false;
+    }
+    if (dataArea) {
+        *dataArea = now;
+    }
+    double focal[2] = { 0., 0. };
+    double scale = 0.;
+    if (had && normalizedToFocalScale(size, now, centre, worldHeight, focal, scale)) {
+        auto *cam = renderer->GetActiveCamera();
+        double f[3] = { 0., 0., 0. };
+        double p[3] = { 0., 0., 0. };
+        cam->GetFocalPoint(f);
+        cam->GetPosition(p);
+        f[0] = p[0] = focal[0];
+        f[1] = p[1] = focal[1];
+        cam->SetFocalPoint(f);
+        cam->SetPosition(p);
+        cam->SetParallelScale(scale);
+        renderer->ResetCameraClippingRange();
+    }
+    return true;
+}
+
 std::optional<std::pair<int, int>> colourbarSpan(const int size[2], const ImageRect &dataArea,
                                                  double dpr)
 {

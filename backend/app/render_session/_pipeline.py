@@ -203,6 +203,9 @@ class PipelineMixin:
                 self.view.interactive = False
                 self._apply_interactive_mode_on_thread(False)
             keep_w, keep_h = self.view.width, self.view.height
+            # The threshold is the default again: no longer the client's own
+            # (the default mask's switch may replace it).
+            self._threshold_from_client = False
             # Drawn in values again before the view forgets it was log (#328).
             self._set_log_scalars_on_thread(False)
             self.view = SessionViewState(width=keep_w, height=keep_h,
@@ -273,6 +276,9 @@ class PipelineMixin:
             self.view.threshold = float(command.get("value", self.view.threshold or self._vmin))
             self._rebuild_volume_tfs_on_thread()
             self.request_idr()
+        elif ctype == "set_default_mask":
+            # The default line mask of a spectral-line cube (issue #755).
+            self._set_default_mask_on_thread(bool(command.get("enabled", True)))
         elif ctype == "set_blend_mode":
             self.view.blend_mode = int(command.get("mode", 0))
             self._apply_blend_mode_on_thread(self.view.blend_mode)
@@ -570,13 +576,19 @@ class PipelineMixin:
                 # multi-GB cubes (a 10 GB cube with stride 8 → ~20 MB
                 # sample, p99 in <100 ms instead of minutes).
                 if self._cube_np is not None:
-                    from ..noise_threshold import default_threshold, stride_for
+                    from ..noise_threshold import (array_pieces, clamp_range, stride_for,
+                                                   structured_defaults)
                     stride = stride_for(self._cube_np.size)
                     sample = self._cube_np[::stride, ::stride, ::stride]
                     # The whole cube is in: the threshold from all of it replaces
                     # the one from the first quarter, unless the client chose one.
                     # (Blanks were read as 0: default_threshold leaves zeros out.)
-                    self._default_threshold = default_threshold(sample, self._cube_np.size)
+                    defaults = structured_defaults(
+                        sample, array_pieces(self._cube_np) if self._has_spectral_axis() else [],
+                        self._cube_np.size)
+                    self._default_threshold = defaults.threshold
+                    self._default_range = clamp_range(defaults.low, defaults.high,
+                                                      self._vmin, self._vmax)
                     if not self._threshold_from_client:
                         self.view.threshold = self._default_threshold
                     self._slice_vmin = float(np.percentile(sample, 1.0))

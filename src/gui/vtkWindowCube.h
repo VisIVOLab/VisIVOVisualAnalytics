@@ -244,6 +244,10 @@ struct RemoteCubePreviewResult
     /// The backend's default threshold for the cube, from its noise (#93).
     bool hasDefaultThreshold{ false };
     double defaultThreshold{ 0. };
+    /// The colour range to start with where spikes stretch the data's (#755).
+    bool hasDefaultRange{ false };
+    double defaultRangeLow{ 0. };
+    double defaultRangeHigh{ 0. };
     /// Which preview it is (#320): "pyramid" or "strided", the pyramid level,
     /// and how it samples the cube (voxel i stands for i * stride + offset).
     QString source;
@@ -3564,6 +3568,13 @@ protected:
     /// Log for values all positive over three decades or more (a simulation
     /// density, an emission measure), in 3-D and on the slice; else linear.
     void chooseDefaultScale(double minValue, double maxValue);
+    /// The volume's colour map over ``low``..``high`` as the backend chose it
+    /// (issue #755), as if typed in the LUT editor (local and remote views
+    /// draw with it, a new map or new data goes back to the data's range).
+    /// Nothing once a range was typed or a default was applied.
+    void applyDefaultVolumeRange(double low, double high, bool reapply = false);
+    bool m_defaultVolumeRangeApplied{ false };
+    std::pair<double, double> m_defaultVolumeRange{ 0., 0. };
     bool m_defaultScaleChosen{ false };
     /// Position of ``value`` on the volume scale over [lo, hi], 0..1, and back.
     double volumeScalePosition(double value, double lo, double hi) const;
@@ -3708,6 +3719,12 @@ protected:
     QTimer m_sliceDetailTimer;
     /// The channel on screen as the backend sampled it: plane size and stride.
     std::array<int, 3> m_displayedSliceGrid{ 0, 0, 1 };
+    /// The axis the plane on screen was cut along: m_sliceAxis moves at once when the axis is
+    /// changed, the plane on screen only when the new one arrives.
+    visivo::simvol::SliceAxis m_displayedSliceAxis{ visivo::simvol::SliceAxis::Z };
+    /// The frame of the slice framed last (full width, height, axis): a new channel of the
+    /// same cube keeps the user's zoom (ViewportRefitGate::newFrameNeedsFit).
+    std::array<int, 3> m_sliceFramedGrid{ -1, -1, -1 };
     /// The detail drawn (or being fetched): dataset, channel and window.
     struct SliceDetailState
     {
@@ -3983,6 +4000,9 @@ protected:
     double m_moment2dFitRight{ -1. };
     double m_slice2dFitBottom{ -1. };   ///< gutter.bottom of that fit (the channel bar's room)
     double m_moment2dFitBottom{ -1. };
+    /// left and top of those fits: the gutter's whole shape, to read the zoom back against it
+    double m_slice2dFitLeft{ -1. }, m_slice2dFitTop{ -1. };
+    double m_moment2dFitLeft{ -1. }, m_moment2dFitTop{ -1. };
     QString m_brightnessUnit;   ///< raw BUNIT for the cursor readout (may be empty)
     QString m_intensityUnitNote;   ///< how the unit was inferred without BUNIT, or empty
     QString m_intensityUnitSource; ///< "header", "user", "inferred", "none", or empty (older backend)
@@ -4291,7 +4311,8 @@ protected:
     /// Same, but for an explicit pane (@p slice = true → slice, false → moment)
     /// regardless of which is currently shown — for data-arrival and setup, where a
     /// background slice result must not letterbox the moment camera and vice-versa.
-    void layout2dPaneFor(bool slice, bool force);
+    /// True when the camera was fitted (false: nothing to do, no size yet, or no data area).
+    bool layout2dPaneFor(bool slice, bool force);
 
     void applyMomentMapResult(const MomentMapApplyResult &result);
     bool isBusy() const;
