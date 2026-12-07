@@ -97,3 +97,25 @@ void TestLayerSelection::step_onlyTheShownLayerIsOn()
     QCOMPARE(onlyShown(4, 2), (QList<bool>{ false, false, true, false }));
     QCOMPARE(onlyShown(2, -1), (QList<bool>{ false, false }));
 }
+
+void TestLayerSelection::saved_visibilityFollowsTheLayersNotTheRows()
+{
+    // Layers 1, 2, 3 (2 was off). The list is then reordered to 3, 1, 2 and a
+    // new layer 4 joins (nothing saved for it: on).
+    const QHash<int, bool> saved{ { 1, true }, { 2, false }, { 3, true } };
+    QCOMPARE(visibilityFromSaved(QList<int>{ 3, 1, 2, 4 }, saved),
+             (QList<bool>{ true, true, false, true }));
+}
+
+void TestLayerSelection::saved_theBlendSetSurvivesHidingTheLayers()
+{
+    // The composite hides every layer actor; the set it sums must still come
+    // from what the user had on (nothing ticked: the visible ones), not from the
+    // actors, which are all off by then.
+    const QHash<int, bool> saved{ { 1, true }, { 2, false }, { 3, true } };
+    const QList<bool> user = visibilityFromSaved(QList<int>{ 1, 2, 3 }, saved);
+    QCOMPARE(blendRows({}, user), (QList<int>{ 0, 2 }));
+    QCOMPARE(blendRows({}, QList<bool>(3, false)), QList<int>());
+    // Ticked layers win, hidden or not.
+    QCOMPARE(blendRows({ 1 }, user), (QList<int>{ 1 }));
+}

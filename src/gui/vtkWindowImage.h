@@ -1400,6 +1400,7 @@ protected:
     std::shared_ptr<BlendState> m_blend;
     bool m_blendAdditive{ false };
     bool m_blendSyncing{ false };
+    bool m_blendHidesLayers{ false };   ///< m_visibilitySaved holds what the composite hid
     QPointer<QAction> m_actBlendAdditive;
     QPointer<QAction> m_actMakeRgb;
     QPointer<QAction> m_actSaveBlend;
@@ -1414,6 +1415,16 @@ protected:
     /// alive) and what the last composite was built from: after a layer is
     /// removed, so none of its pixels stay, and the next blend is built afresh.
     void dropBlendCache();
+    /// The composite replaces the layers it sums, so while it is shown the
+    /// layers' own actors are hidden (the unticked ones too: they would show
+    /// through where the sum is transparent). What the user had on is kept by
+    /// layer, like Step and Blink do, and put back when the composite goes.
+    /// @p onlyJoined: act only on layers added since (the per-frame call).
+    void hideLayersUnderBlend(bool onlyJoined = false);
+    void releaseLayersUnderBlend();
+    /// Which layers are visible as the user set them: the saved state while the
+    /// composite hides them, the actors' own otherwise.
+    QList<bool> userLayerVisibility() const;
     void makeRgbComposite();
     void saveBlendPng();
 
@@ -1461,6 +1472,8 @@ protected:
     void forgetGoneLayers();
     void driveVisibility(const QList<bool> &visible);
     void restoreVisibility();
+    /// What rememberVisibility() kept, one entry per layer in row order.
+    QList<bool> savedVisibilityByRow() const;
     /// The user ticked or cleared a layer's visibility while a mode drives it.
     void onVisibilityEdited(const QModelIndex &first, const QModelIndex &last,
                             const QList<int> &roles);

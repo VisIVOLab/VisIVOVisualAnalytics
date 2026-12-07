@@ -21,4 +21,6 @@ private slots:
     void step_wrapsAtBothEnds();
     void step_aCurrentOutsideTheListStartsAtAnEnd();
     void step_onlyTheShownLayerIsOn();
+    void saved_visibilityFollowsTheLayersNotTheRows();
+    void saved_theBlendSetSurvivesHidingTheLayers();
 };

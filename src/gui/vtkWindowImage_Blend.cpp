@@ -139,7 +139,7 @@ struct Parts
 /// What the window's layers contribute right now: the layers ticked for Blend,
 /// or the visible ones when none is ticked (#577). False when nothing can be
 /// blended (no base image, no layer in the set).
-bool collectParts(const LayerListModel &layers, Parts &out)
+bool collectParts(const LayerListModel &layers, const QList<bool> &visible, Parts &out)
 {
     const int master = layers.getMasterIndex();
     out.baseData = layers.getImageData(master);
@@ -158,7 +158,7 @@ bool collectParts(const LayerListModel &layers, Parts &out)
     if (!ok)
         return false;
 
-    for (int row : visivo::layersel::blendRows(layers.blendTicked(), layers.visibility())) {
+    for (int row : visivo::layersel::blendRows(layers.blendTicked(), visible)) {
         vtkImageSlice *actor = layers.getLayerActor(row);
         vtkImageData *data = layers.getImageData(row);
         vtkLookupTable *lut = layers.getLookupTable(row);
@@ -344,12 +344,15 @@ void vtkWindowImage::setBlendAdditive(bool on)
     if (this->m_blendSyncing)
         return;
     this->m_blendSyncing = true;
-    this->m_blendAdditive = on;
     if (this->m_actBlendAdditive)
         this->m_actBlendAdditive->setChecked(on);
     if (this->m_blendCheck)
         this->m_blendCheck->setChecked(on);
     this->m_blendSyncing = false;
+    // Off first: the modes below put visibility back, which renders, and a
+    // render with the blend already on would hide the layers they are restoring.
+    if (!on)
+        this->m_blendAdditive = false;
     // The blend is a view of several layers at once: Step mode, which shows one,
     // and Blink, which alternates them, give way to it.
     if (on && this->m_stepActive && this->m_actStepLayers)
@@ -357,17 +360,61 @@ void vtkWindowImage::setBlendAdditive(bool on)
     // The sum is drawn over the layers, so a blink under it would not show.
     if (on && this->m_actBlink && this->m_actBlink->isChecked())
         this->m_actBlink->setChecked(false);
+    this->m_blendAdditive = on;
     if (this->m_actSaveBlend)
         this->m_actSaveBlend->setEnabled(on);
     // Built now, outside a render, so the image joins the stack before a frame.
     if (on)
         this->onBlendRenderStart();
+    else
+        this->releaseLayersUnderBlend();
     this->vtkRender();
     this->statusBar()->showMessage(
             on ? u"Additive blend: the colours of the ticked layers (the visible ones when none is "
                  u"ticked) are summed."_s
                : u"Normal blend: each layer is drawn over the one below."_s,
             4000);
+}
+
+void vtkWindowImage::hideLayersUnderBlend(bool onlyJoined)
+{
+    if (!this->layers)
+        return;
+    if (!this->m_blendHidesLayers) {
+        this->rememberVisibility();
+        this->m_blendHidesLayers = true;
+        onlyJoined = false;
+    }
+    // A layer that joined since is on, as the user last saw it.
+    const QList<bool> now = this->layers->visibility();
+    bool joined = false;
+    for (int row = 0; row < now.size(); ++row) {
+        const vtkImageSlice *actor = this->layers->getLayerActor(row);
+        if (!this->m_visibilitySaved.contains(actor)) {
+            this->m_visibilitySaved.insert(actor, now.at(row));
+            joined = true;
+        }
+    }
+    // From a frame: a tick the user just made is on its way to the saved state
+    // (onVisibilityEdited); hiding it here first would lose it.
+    if (onlyJoined && !joined)
+        return;
+    this->driveVisibility(QList<bool>(now.size(), false));
+}
+
+void vtkWindowImage::releaseLayersUnderBlend()
+{
+    if (!this->m_blendHidesLayers)
+        return;
+    this->m_blendHidesLayers = false;
+    this->restoreVisibility();
+}
+
+QList<bool> vtkWindowImage::userLayerVisibility() const
+{
+    if (this->m_blendHidesLayers && this->layers)
+        return this->savedVisibilityByRow();
+    return this->layers ? this->layers->visibility() : QList<bool>();
 }
 
 void vtkWindowImage::dropBlendCache()
@@ -386,16 +433,18 @@ void vtkWindowImage::onBlendRenderStart()
     if (!this->m_blend || !this->layers)
         return;
     BlendState &b = *this->m_blend;
-    const auto hide = [&b]() {
+    // No composite on screen: the layers are what is drawn.
+    const auto hide = [this, &b]() {
         if (b.actor)
             b.actor->SetVisibility(false);
+        this->releaseLayersUnderBlend();
     };
     if (!this->m_blendAdditive) {
         hide();
         return;
     }
     Parts src;
-    if (!collectParts(*this->layers, src)) {
+    if (!collectParts(*this->layers, this->userLayerVisibility(), src)) {
         hide();
         return;
     }
@@ -510,6 +559,7 @@ void vtkWindowImage::onBlendRenderStart()
     if (matrixChanged)
         b.matrix->DeepCopy(baseMatrix);
     b.actor->SetVisibility(true);
+    this->hideLayersUnderBlend(/*onlyJoined=*/true);
 }
 
 double vtkWindowImage::layerWavelengthMetres(int row)
@@ -654,7 +704,7 @@ void vtkWindowImage::saveBlendPng()
         return;
     // After the dialog, so the layers saved are the ones on screen now.
     Parts src;
-    if (!collectParts(*this->layers, src)) {
+    if (!collectParts(*this->layers, this->userLayerVisibility(), src)) {
         this->statusBar()->showMessage(u"There is no layer in the blend to save: tick the layers to blend, or show them."_s, 4000);
         return;
     }

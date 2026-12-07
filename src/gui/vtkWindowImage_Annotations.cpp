@@ -450,10 +450,14 @@ void vtkWindowImage::toggleBlink(bool active)
         statusBar()->showMessage(u"Blinking %1 layers."_s.arg(rows.size()), 3000);
         blinkTick();
     } else {
+        // A refused Blink (fewer than two layers) unchecks its action too: it
+        // never drove anything, and the saved state may be another mode's.
+        const bool drove = m_blinkTimer.isActive();
         m_blinkTimer.stop();
         m_blinkActors.clear();
         // What the user had on goes back, not "everything on".
-        restoreVisibility();
+        if (drove)
+            restoreVisibility();
     }
 }
 

@@ -119,6 +119,18 @@ inline int steppedPosition(int current, int delta, int count)
     return next < 0 ? next + count : next;
 }
 
+/// One visibility per layer (@p layers in row order) from what was saved by
+/// layer; a layer with nothing saved counts as on (it joined after the save).
+/// Key is whatever identifies a layer across row changes (its actor).
+template<class Key>
+inline QList<bool> visibilityFromSaved(const QList<Key> &layers, const QHash<Key, bool> &saved)
+{
+    QList<bool> visible;
+    for (const Key &layer : layers)
+        visible.append(saved.value(layer, true));
+    return visible;
+}
+
 /// Visibility with only layer @p shown on: what Step mode puts on screen.
 inline QList<bool> onlyShown(int count, int shown)
 {

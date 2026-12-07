@@ -161,9 +161,20 @@ void vtkWindowImage::driveVisibility(const QList<bool> &visible)
 {
     if (!this->layers)
         return;
+    // The change renders at once, and a render can drive again (the additive
+    // composite hiding the layers): the inner call must not end our guard early.
+    const bool outer = this->m_driveVisibility;
     this->m_driveVisibility = true;
     this->layers->applyVisibility(visible);
-    this->m_driveVisibility = false;
+    this->m_driveVisibility = outer;
+}
+
+QList<bool> vtkWindowImage::savedVisibilityByRow() const
+{
+    QList<const vtkImageSlice *> actors;
+    for (int row = 0; row < this->layers->rowCount(); ++row)
+        actors.append(this->layers->getLayerActor(row));
+    return visivo::layersel::visibilityFromSaved(actors, this->m_visibilitySaved);
 }
 
 void vtkWindowImage::restoreVisibility()
@@ -171,9 +182,7 @@ void vtkWindowImage::restoreVisibility()
     // Nothing remembered: no mode was driving, so there is nothing to put back.
     if (!this->layers || this->m_visibilitySaved.isEmpty())
         return;
-    QList<bool> visible;
-    for (int row = 0; row < this->layers->rowCount(); ++row)
-        visible.append(this->m_visibilitySaved.value(this->layers->getLayerActor(row), true));
+    const QList<bool> visible = this->savedVisibilityByRow();
     this->m_visibilitySaved.clear();
     this->driveVisibility(visible);
 }
@@ -191,6 +200,12 @@ void vtkWindowImage::onVisibilityEdited(const QModelIndex &first, const QModelIn
                                        this->layers->visibility().value(row, true));
     if (this->m_stepActive)
         this->applyStep(/*reveal=*/false);
+    // The composite stands in for the layers: a tick on one is what the sum
+    // will use (when nothing is ticked for Blend), not a layer drawn again.
+    if (this->m_blendHidesLayers) {
+        this->hideLayersUnderBlend();
+        this->vtkRender();
+    }
 }
 
 void vtkWindowImage::setStepMode(bool on)
