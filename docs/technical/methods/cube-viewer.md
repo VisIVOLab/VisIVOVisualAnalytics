@@ -69,6 +69,13 @@ along the spectral axis: a line fills several channels, a spike has none.
   source, or Gaussian noise, gives no range of its own: the data's minimum and
   maximum stand, so a source is never saturated. The desktop applies it as the
   Min and Max of the volume's colour map, unless one was typed.
+- The rule applies to cubes whose third axis is declared spectral by its CTYPE
+  (FREQ, VRAD, VELO, WAVE...; `declares_spectral_axis`), never to a simulation
+  volume, a velocity field, AMR or a VBT table, where neighbours along that axis
+  are not channels; and only with at least three channels. The search for the
+  cut runs over a grid that grows geometrically above a few σ, so it is bounded
+  whatever the amplitudes. The pieces read are always bounded (a cube with fewer
+  than three channels is not read for structure).
 - The same rule gives the preview of the desktop, the threshold and range of a
   render session, and the `default_threshold` of the VR page's reduced cube.
   Bricks differ from channel triples, so the values agree to a few per cent,

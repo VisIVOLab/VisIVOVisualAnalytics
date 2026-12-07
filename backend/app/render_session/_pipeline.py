@@ -577,8 +577,9 @@ class PipelineMixin:
                     # The whole cube is in: the threshold from all of it replaces
                     # the one from the first quarter, unless the client chose one.
                     # (Blanks were read as 0: default_threshold leaves zeros out.)
-                    defaults = structured_defaults(sample, array_pieces(self._cube_np),
-                                                   self._cube_np.size)
+                    defaults = structured_defaults(
+                        sample, array_pieces(self._cube_np) if self._has_spectral_axis() else [],
+                        self._cube_np.size)
                     self._default_threshold = defaults.threshold
                     self._default_range = clamp_range(defaults.low, defaults.high,
                                                       self._vmin, self._vmax)

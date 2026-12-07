@@ -172,12 +172,15 @@ class SceneMixin:
             # Out of core, from level-0 bricks: the proxy's averages would put
             # the threshold well inside the noise. In core, a stride over the
             # finite voxels (blanks were replaced by the minimum above).
+            spectral = self._has_spectral_axis()
             if out_of_core:
                 sample, pieces = self._ooc.sample_and_pieces()
             else:
                 st = stride_for(cube.size)
                 sample = cube[::st, ::st, ::st][finite_mask[::st, ::st, ::st]]
-                pieces = array_pieces(cube)
+                pieces = array_pieces(cube) if spectral else []
+            if not spectral:
+                pieces = []
             # The default threshold leaves about 100 noise voxels in the whole
             # cube above it (issue #93); where its voxels are mostly isolated
             # spikes it is raised, and the colour range trimmed to the emission

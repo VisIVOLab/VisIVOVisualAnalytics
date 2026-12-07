@@ -4084,12 +4084,25 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // over a degenerate range and VTK clamps all real data to the
     // endpoint color (yellow). Re-apply the selected LUT now that
     // the cube data and its scalar range are known.
+    // setVolumeLut goes back to the data's range: a Min/Max the user typed (in
+    // Remote, say) is kept across the switch, and a default is applied only
+    // where none was typed.
+    const bool keepUserRange = this->m_volumeLutUserRange;
+    std::pair<double, double> userRange{ 0., 0. };
+    if (keepUserRange) {
+        const double *table = this->lutVolume->GetTableRange();
+        userRange = { table[0], table[1] };
+    }
     this->setVolumeLut(this->m_activeColorMapName);   // no Render
+    if (keepUserRange && userRange.second > userRange.first) {
+        this->applyVolumeColourRange(userRange.first, userRange.second);
+        startRange.reset();
+    }
     // setVolumeLut went back to the data's range: a default a remote view
     // adopted before this preview came (Remote, then Local) is applied again.
     if (startRange)
         this->applyDefaultVolumeRange(startRange->first, startRange->second);
-    else if (this->m_defaultVolumeRangeApplied)
+    else if (this->m_defaultVolumeRangeApplied && !keepUserRange)
         this->applyDefaultVolumeRange(this->m_defaultVolumeRange.first,
                                       this->m_defaultVolumeRange.second, /*reapply=*/true);
     // A window that replaces another output's takes its volume look now that this
@@ -8301,6 +8314,7 @@ void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
     this->m_volumeScaleMode = editor->scaleMode();
     this->m_volumeScaleGamma = editor->scaleGamma();
     this->m_volumeLutUserRange = true;
+    this->m_defaultVolumeRangeApplied = true;   // the user's range now: no default replaces it
     if (scaleChanged)
         QTimer::singleShot(0, this, [this]() {
             // The editor built the colours over its own range.
@@ -17031,14 +17045,7 @@ void vtkWindowCube::applyDefaultVolumeRange(double low, double high, bool reappl
         return;
     this->m_defaultVolumeRangeApplied = true;
     this->m_defaultVolumeRange = { low, high };
-    const std::string name = this->m_activeColorMapName.toStdString();
-    LutScale::build(this->lutVolume, name, this->m_volumeScaleMode, low, high,
-                    this->m_volumeScaleGamma);
-    ColorMaps::SetColorTransferFunction(this->lutVolume, this->volumeColorTransferFunction);
-    this->volumeColorTransferFunction->SetObjectName(name);
-    this->m_volumeLutUserRange = true;
-    this->refreshVolumeColorbar();
-    this->pushVolumeTransferFunctionsToRemote();
+    this->applyVolumeColourRange(low, high);
 }
 
 std::pair<float, float> vtkWindowCube::thresholdSpan() const

@@ -231,7 +231,7 @@ def _full_threshold(data: np.ndarray, simulation: bool = False) -> float | None:
     return _full_noise(data, simulation)[0]
 
 
-def _full_noise(data: np.ndarray, simulation: bool = False,
+def _full_noise(data: np.ndarray, simulation: bool = False, spectral: bool = False,
                 ) -> tuple[float | None, float | None]:
     """(:func:`_full_threshold`, the desktop's Noise σ) from one stride sample
     of the whole cube: σ per sampled channel as the desktop's Estimate Noise
@@ -246,7 +246,7 @@ def _full_noise(data: np.ndarray, simulation: bool = False,
     if simulation:
         return _percentile_threshold(sample), None
     # The desktop's rule, spikes against emission included (issue #755).
-    t = structured_defaults(sample, array_pieces(data), n_voxels).threshold
+    t = structured_defaults(sample, array_pieces(data) if spectral else [], n_voxels).threshold
     return (float(t) if t is not None and math.isfinite(t) else None,
             channel_noise_sigma(sample))
 
@@ -358,7 +358,7 @@ class _Pyramid:
         render session takes it (:func:`app.render_session._ooc.level0_sample`)."""
         return self.noise(n_voxels, simulation)[0]
 
-    def noise(self, n_voxels: int, simulation: bool = False,
+    def noise(self, n_voxels: int, simulation: bool = False, spectral: bool = False,
               ) -> tuple[float | None, float | None]:
         """(:meth:`threshold`, σ) from one level-0 sample. The sample has no
         channel structure, so σ is 1.4826 x MAD about ONE median over all its
@@ -378,7 +378,7 @@ class _Pyramid:
             return None, None
         if simulation:
             return _percentile_threshold(sample), None
-        t = structured_defaults(sample, pieces, n_voxels).threshold
+        t = structured_defaults(sample, pieces if spectral else [], n_voxels).threshold
         return (float(t) if t is not None and math.isfinite(t) else None,
                 flat_noise_sigma(sample))
 
@@ -416,12 +416,13 @@ def worker_cube_reduced_info(path: str, factor_xy: int, factor_z: int,
     pyramid = None
     try:
         simulation = is_simulation(dataset)
+        spectral = (not simulation) and dataset.declares_spectral_axis()
         shape = tuple(int(n) for n in data.shape)
         if pyramid_path:
             pyramid = _Pyramid(pyramid_path, path, shape, factor_xy, factor_z, max_dim)
             factors = pyramid.factors
             _check_limit(shape, factors, encoding, limit)
-            threshold, sigma = pyramid.noise(int(np.prod(shape)), simulation)
+            threshold, sigma = pyramid.noise(int(np.prod(shape)), simulation, spectral)
             sigma_method = ("1.4826 x MAD about the median of a sample of level-0 bricks "
                             "of the brick pyramid, all channels together: the desktop's "
                             "per-channel rule only for a flat baseline, larger where "
@@ -431,7 +432,7 @@ def worker_cube_reduced_info(path: str, factor_xy: int, factor_z: int,
             plan = pyramid.describe()
         else:
             factors = _factors(shape, factor_xy, factor_z, max_dim, encoding, limit)
-            threshold, sigma = _full_noise(data, simulation)
+            threshold, sigma = _full_noise(data, simulation, spectral)
             st = stride_for(int(np.prod(shape)))
             every = "" if st == 1 else f", on every {st}th voxel along each axis"
             sigma_method = ("the desktop's Estimate Noise over the whole field: median over "

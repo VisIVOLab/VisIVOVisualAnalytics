@@ -233,6 +233,7 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
         # The colour range the view starts with when spikes would stretch the
         # data's own (issue #755): (low, high) within (_vmin, _vmax), or None.
         self._default_range: tuple[float, float] | None = None
+        self._spectral_axis: bool | None = None
         # Scene-change IDR request. Set by apply_command for state
         # mutations that drastically change the rendered image (LUT,
         # blend mode, cutting plane position); consumed by the WebRTC
@@ -251,6 +252,15 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
         self.changed = asyncio.Event()
 
     # ── Public API ───────────────────────────────────────────────────────
+
+    def _has_spectral_axis(self) -> bool:
+        """Whether the cube's third axis is a spectral one (kept: the header is
+        read once). The default view's spikes-against-emission rule reads
+        channels, so it applies to spectral cubes only (issue #755)."""
+        if self._spectral_axis is None:
+            from ..fits_dataset import declares_spectral_axis  # noqa: PLC0415
+            self._spectral_axis = bool(declares_spectral_axis(self.dataset_path))
+        return self._spectral_axis
 
     def levels(self) -> dict[str, Any]:
         """The starting values the client shows: the threshold the session

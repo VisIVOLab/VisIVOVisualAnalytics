@@ -176,8 +176,11 @@ STRUCT_MIN_CONNECTED = 10
 #: to protect, and its cut stays where the noise tail puts it.
 STRUCT_EMISSION_EXCESS = 2.0
 
-#: Step of the search for the cut, in σ.
+#: Step of the search for the cut, in σ, and its growth above a few σ; and the
+#: most steps it makes.
 _STRUCT_STEP_SIGMA = 0.25
+_STRUCT_GEOMETRIC = 1.05
+_STRUCT_MAX_STEPS = 4000
 
 #: The high end of the default range: this quantile of the connected voxels.
 _RANGE_HIGH_QUANTILE = 0.999
@@ -199,10 +202,14 @@ def array_pieces(cube: np.ndarray, voxels: int = 8_000_000) -> list[np.ndarray]:
     """3-D pieces (channels first) of ``cube`` with spectral neighbours: the
     cube itself when it is small, else triples of consecutive channels spread
     over the spectrum, with a stride in the sky chosen to read about
-    ``voxels`` voxels. Reads only those channels, so a memory-mapped cube
-    stays out of core. The pieces are copies (the file may be closed after)."""
+    ``voxels`` voxels (never the whole of a large cube: with fewer than three
+    channels there is none to judge spectral isolation from and the list is
+    empty). Reads only those channels, so a memory-mapped cube stays out of
+    core. The pieces are copies (the file may be closed after)."""
     nz, ny, nx = (int(n) for n in cube.shape)
-    if cube.size <= voxels or nz < 6:
+    if nz < 3:
+        return []      # too few channels to tell a spike from a line: nothing to read
+    if cube.size <= voxels:
         return [np.array(cube, dtype=np.float32)]
     wanted = min(40, nz // 3)
     st = max(1, math.ceil(math.sqrt(ny * nx * 3 * wanted / voxels)))
@@ -284,9 +291,6 @@ def structured_defaults(sample: np.ndarray, pieces: Iterable[np.ndarray],
         return (iv.size - int(np.searchsorted(iv, t, side="right")),
                 cv.size - int(np.searchsorted(cv, t, side="right")))
 
-    def mirrored(t: float) -> int:
-        return mv.size - int(np.searchsorted(mv, t, side="right"))
-
     iso, con = counts(t0)
     sample_voxels = sum(int(np.asarray(p).size) for p in pieces)
     f = min(MAX_NOISE_FRACTION, max(NOISE_VOXELS, 1.0) / float(max(n_voxels, 1)))
@@ -294,18 +298,25 @@ def structured_defaults(sample: np.ndarray, pieces: Iterable[np.ndarray],
     many_isolated = iso > STRUCT_SPIKE_FACTOR * max(f * sample_voxels, 1.0)
     spiky = many_isolated and iso > STRUCT_MAX_ISOLATED * (iso + con)
     if spiky:
-        top = float(values.max())
-        t = t0 + _STRUCT_STEP_SIGMA * sigma
-        while t < top:
-            iso, con = counts(t)
-            if con < STRUCT_MIN_CONNECTED:
-                break
-            if con <= STRUCT_EMISSION_EXCESS * mirrored(t):
-                break
-            if iso <= STRUCT_MAX_ISOLATED * (iso + con):
-                threshold = float(t)
-                break
-            t += _STRUCT_STEP_SIGMA * sigma
+        # The search runs over a grid of cuts that is geometric above a few σ
+        # (steps of at least 0.25 σ, at most 5 % of the level), so its length
+        # grows with the logarithm of the brightest voxel, not with its value.
+        top = (float(values.max()) - med) / sigma
+        x = (t0 - med) / sigma + _STRUCT_STEP_SIGMA
+        grid = []
+        while x < top and len(grid) < _STRUCT_MAX_STEPS:
+            grid.append(x)
+            x = max(x + _STRUCT_STEP_SIGMA, x * _STRUCT_GEOMETRIC)
+        if grid:
+            cuts = med + sigma * np.asarray(grid)
+            iso_n = iv.size - np.searchsorted(iv, cuts, side="right")
+            con_n = cv.size - np.searchsorted(cv, cuts, side="right")
+            mir_n = mv.size - np.searchsorted(mv, cuts, side="right")
+            ok = iso_n <= STRUCT_MAX_ISOLATED * (iso_n + con_n)
+            stop = (con_n < STRUCT_MIN_CONNECTED) | (con_n <= STRUCT_EMISSION_EXCESS * mir_n)
+            first = int(np.argmax(ok | stop))
+            if (ok | stop)[first] and not stop[first]:
+                threshold = float(cuts[first])
     # The range, where the brightest voxels are isolated ones.
     keep = values > threshold
     linked = keep & connected

@@ -1105,8 +1105,10 @@ def worker_cube_preview(path: str, downsample: int,
         n_voxels = int(np.prod(data.shape))
         # The cube's own channels in triples, for the spikes-against-emission
         # test (issue #755); read from the file, in part.
+        # Only a cube with a spectral axis: elsewhere neighbours along the third
+        # axis are not channels.
         from ..noise_threshold import array_pieces
-        pieces = array_pieces(data)
+        pieces = array_pieces(data) if dataset.declares_spectral_axis() else []
     finally:
         hdul.close()
 
@@ -1131,7 +1133,7 @@ def _cube_preview_from_pyramid(path: str, stride: int, pyramid_path: str,
     from ..brick_pyramid import BrickPyramid  # noqa: PLC0415
     from ..noise_threshold import structured_defaults  # noqa: PLC0415
     from ..preview_pyramid import choose_level, describe, pyramid_preview  # noqa: PLC0415
-    from ..fits_dataset import cube_shape  # noqa: PLC0415
+    from ..fits_dataset import cube_shape, declares_spectral_axis  # noqa: PLC0415
     from ..volume_source import volume_shape  # noqa: PLC0415
 
     full, _ = volume_shape(path, None)
@@ -1145,18 +1147,19 @@ def _cube_preview_from_pyramid(path: str, stride: int, pyramid_path: str,
         # The cube's threshold, from level-0 bricks, as its out-of-core view
         # and its headset view take it: block means have less noise than the
         # cube, so the preview itself would set it too low.
-        sample, pieces = _sample_and_pieces(pyr)
+        sample, pieces = _sample_and_pieces(pyr, spectral=declares_spectral_axis(path))
         defaults = (structured_defaults(sample, pieces, int(np.prod(shape0)))
                     if sample.size else None)
         info = describe(level, stride, pyr.levels)
     return _preview_answer(preview, defaults, info, value_scale)
 
 
-def _sample_and_pieces(pyr) -> tuple[np.ndarray, list[np.ndarray]]:
-    """The level-0 sample of an opened pyramid and the bricks it comes from."""
+def _sample_and_pieces(pyr, spectral: bool = True) -> tuple[np.ndarray, list[np.ndarray]]:
+    """The level-0 sample of an opened pyramid and the bricks it comes from;
+    no pieces for a cube without a spectral axis (they would not be channels)."""
     from ..render_session._ooc import flat_finite, level0_pieces  # noqa: PLC0415
     pieces = level0_pieces(pyr)
-    return flat_finite(pieces), pieces
+    return flat_finite(pieces), (pieces if spectral else [])
 
 
 def worker_cube_region_level_raw(path: str, level: int, x0: int, x1: int, y0: int, y1: int,

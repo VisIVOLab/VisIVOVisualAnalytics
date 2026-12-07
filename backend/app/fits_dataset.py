@@ -1102,6 +1102,18 @@ class ScientificFitsDataset:
         "AWAV", "VELO", "BETA", "FELO", "SPECLNMF",
     )
 
+    def declares_spectral_axis(self) -> bool:
+        """Whether one of the active axes is named a spectral coordinate by its
+        CTYPE (no positional guess): a radio / line cube, as opposed to a
+        simulation volume, a velocity field or any cube whose third axis is
+        something else (issue #755: the spikes-against-emission rule reads
+        channels, so it applies to spectral cubes only)."""
+        for axis in self.active_axes:
+            ctype = str(self.header.get(f"CTYPE{axis}", "")).strip().upper()
+            if ctype.startswith(self._SPECTRAL_CTYPE_PREFIXES):
+                return True
+        return False
+
     def cube_numpy_spectral_fits_axis(self) -> int:
         if len(self.active_axes) < 3:
             raise ValueError("Scientific cube helpers require at least three active FITS axes.")
@@ -1350,3 +1362,13 @@ class ScientificFitsDataset:
             "ctype": [str(self.header.get(f"CTYPE{i}", "")) for i in self.display_fits_axes()],
             "cunit": [str(self.header.get(f"CUNIT{i}", "")) for i in self.display_fits_axes()],
         }
+
+
+def declares_spectral_axis(path: str | Path) -> bool:
+    """:meth:`ScientificFitsDataset.declares_spectral_axis` of the file at
+    ``path``; False when it is not a FITS image the reader opens (a VBT
+    volume, HDF5, a PLUTO output, a particle snapshot...)."""
+    try:
+        return ScientificFitsDataset(path).declares_spectral_axis()
+    except Exception:  # noqa: BLE001 - not a FITS cube: no spectral axis to read
+        return False

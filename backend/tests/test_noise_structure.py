@@ -114,10 +114,16 @@ def _spiky():
     return _cube(shape=(64, 160, 160), spikes=9000, spike_lo=5.0, spike_hi=14.0, line=20.0, big=40)
 
 
-def _write(tmp_path, cube):
+def _write(tmp_path, cube, spectral=True):
     from astropy.io import fits
     path = tmp_path / "spiky.fits"
-    fits.PrimaryHDU(cube).writeto(path)
+    hdu = fits.PrimaryHDU(cube)
+    for axis, ctype in ((1, "RA---SIN"), (2, "DEC--SIN"), (3, "VRAD" if spectral else "LINEAR")):
+        hdu.header[f"CTYPE{axis}"] = ctype
+        hdu.header[f"CDELT{axis}"] = 1e-3 if axis < 3 else 1000.0
+        hdu.header[f"CRPIX{axis}"] = 1.0
+        hdu.header[f"CRVAL{axis}"] = 0.0
+    hdu.writeto(path)
     return path
 
 
@@ -163,6 +169,7 @@ def test_a_render_session_starts_with_the_same_defaults_as_the_preview(tmp_path)
     cube = _spiky()
     preview = worker_cube_preview(str(_write(tmp_path, cube)), 1, None)
     sess = _streaming_session(cube)
+    sess._spectral_axis = True
     try:
         sess._cube_reader.events = [{"event": "complete", "vmin": float(cube.min()),
                                      "vmax": float(cube.max())}]
@@ -190,3 +197,53 @@ def test_a_feature_crossing_the_edge_of_a_piece_is_not_called_isolated():
     piece[0, 1, 1] = piece[1, 1, 1] = 50.0     # a two-channel feature across the piece's edge
     values, nb = _above([piece], 5.0)
     assert values.tolist() == [50.0] and nb.tolist() == [50.0]      # only the middle plane is read
+
+
+def test_the_rule_is_for_spectral_cubes_only(tmp_path):
+    # The same numbers on a volume whose third axis is not spectral: today's default.
+    from app.compute import worker_cube_preview
+    from tests.test_render_levels import _streaming_session
+    cube = _spiky()
+    a = worker_cube_preview(str(_write(tmp_path, cube, spectral=False)), 1, None)
+    assert a["default_range"] is None
+    t0, expected = _defaults(cube)
+    assert expected.threshold > t0 + 5.0
+    assert a["default_threshold"] == pytest.approx(t0, rel=1e-6)
+    sess = _streaming_session(cube)          # a path that is no FITS file: no spectral axis
+    try:
+        sess._cube_reader.events = [{"event": "complete", "vmin": float(cube.min()),
+                                     "vmax": float(cube.max())}]
+        sess._poll_cube_chunks()
+        assert sess.levels()["threshold"] == pytest.approx(t0, rel=1e-6)
+        assert sess.levels()["default_range"] is None
+    finally:
+        sess._cube_reader = None
+        sess._executor.shutdown(wait=False)
+
+
+def test_the_cut_search_is_bounded_whatever_the_amplitudes():
+    import time
+    cube = _cube(shape=(80, 160, 160))
+    rng = np.random.default_rng(5)
+    flat = cube.reshape(-1)
+    flat[rng.choice(flat.size, 1000, replace=False)] = 1e9      # isolated
+    for k in range(300):                                          # connected pairs
+        z, y, x = 30 + k % 30, 20 + k // 30, 20 + k % 17
+        cube[z, y, x] = cube[z + 1, y, x] = 1e9
+    t = time.perf_counter()
+    _, d = _defaults(cube)
+    assert time.perf_counter() - t < 5.0
+    assert np.isfinite(d.threshold)
+
+
+def test_a_cube_with_too_few_channels_is_not_read_for_structure():
+    class Wide:
+        shape = (2, 20000, 20000)
+        size = 2 * 20000 * 20000
+
+        def __getitem__(self, key):
+            raise AssertionError("the cube was read")
+
+    assert array_pieces(Wide()) == []
+    _, d = _defaults(np.random.default_rng(1).normal(size=(2, 400, 400)).astype(np.float32))
+    assert d.low is None
