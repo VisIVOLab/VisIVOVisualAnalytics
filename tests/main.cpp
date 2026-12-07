@@ -49,8 +49,10 @@
 #include "TestPublicationFigure.h"
 #include "TestVlkbPosString.h"
 #include "TestSkyOverlap.h"
+#include "TestCatalogueReproject.h"
 #ifdef VISIVO_TEST_ASTRO_MATCH
 #include "TestAstroMatch.h"
+#include "TestCubeSky.h"
 #endif
 #include "TestCatalogueCosmology.h"
 #include "TestFitsHeaderCard.h"
@@ -74,6 +76,7 @@
 #include "TestRecentReopen.h"
 #include "TestColourBarTicks.h"
 #include "TestColourBarLayout.h"
+#include "TestViewportRefitGate.h"
 #include "TestIsoLevels.h"
 #include "TestSequentialColors.h"
 #include "TestImageLayerContext.h"
@@ -205,8 +208,10 @@ int main(int argc, char *argv[])
     { TestPublicationFigure t; status |= QTest::qExec(&t, argc, argv); }
     { TestVlkbPosString    t; status |= QTest::qExec(&t, argc, argv); }
     { TestSkyOverlap       t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCatalogueReproject t; status |= QTest::qExec(&t, argc, argv); }
 #ifdef VISIVO_TEST_ASTRO_MATCH
     { TestAstroMatch       t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCubeSky          t; status |= QTest::qExec(&t, argc, argv); }
 #endif
     { TestCatalogueCosmology       t; status |= QTest::qExec(&t, argc, argv); }
     { TestFitsHeaderCard   t; status |= QTest::qExec(&t, argc, argv); }
@@ -231,6 +236,7 @@ int main(int argc, char *argv[])
     { TestThresholdShare   t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarTicks   t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarLayout  t; status |= QTest::qExec(&t, argc, argv); }
+    { TestViewportRefitGate t; status |= QTest::qExec(&t, argc, argv); }
     { TestIsoLevels        t; status |= QTest::qExec(&t, argc, argv); }
     { TestSequentialColors t; status |= QTest::qExec(&t, argc, argv); }
     { TestImageLayerContext t; status |= QTest::qExec(&t, argc, argv); }

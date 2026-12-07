@@ -74,6 +74,14 @@ std::optional<visivo::samp::SkyPosition> vtkWindowCube::sampSkyAt(double pixelX,
         wcs.crpix[i] = this->remoteDatasetCrpix[i];
         wcs.cdelt[i] = this->remoteDatasetCdelt[i];
     }
+    // The header's projection when it has arrived (issue #741), as the readout.
+    const auto frame = visivo::samp::skyFrameOf(wcs.ctype);
+    if (AstroUtils *sky = this->m_linkSky.ready(); sky && frame) {
+        double lon = 0.0, lat = 0.0;
+        if (!sky->pixelToNative(pixelX, pixelY, lon, lat))
+            return std::nullopt;
+        return visivo::samp::toIcrs(*frame, lon, lat);
+    }
     return visivo::samp::pixelToIcrs(wcs, pixelX, pixelY);
 }
 

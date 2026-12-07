@@ -1,4 +1,5 @@
 #include "vtkWindowCube.h"
+#include "CatalogueReproject.h"
 #include "ui_vtkWindowCube.h"
 #include "CubeViewportGeometry.h"
 
@@ -133,6 +134,7 @@
 #include <QTimer>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QStatusBar>
 #include <QSizePolicy>
 #include <QGroupBox>
 #include <QSlider>
@@ -367,6 +369,44 @@ bool vtkWindowCube::installCatalogueOverlay(const CatalogueOverlayParseResult &p
     return true;
 }
 
+void vtkWindowCube::reprojectCatalogueOverlay()
+{
+    // Placed on the linear plane before the header arrived (issue #741): each sky
+    // source moves, with its marker, to where the file's projection puts it; one
+    // the projection rejects keeps its row and leaves the view.
+    if (!this->catalogueOverlayLoaded)
+        return;
+    namespace cat = visivo::catalogue;
+    cat::reprojectSources(
+            { this->catalogueOverlayPixels, this->catalogueOverlayPolylines,
+              this->catalogueOverlaySourceFirstPolyline,
+              this->catalogueOverlaySourcePolylineCount, this->catalogueOverlayLabels },
+            [this](std::size_t i) {
+                return i >= this->catalogueOverlayEntries.size()
+                        || this->catalogueOverlayEntries[i].frame
+                        == CatalogueOverlayEntry::Frame::Image;
+            },
+            [this](std::size_t i, cat::Pixel &anchor) {
+                const CatalogueOverlayEntry &entry = this->catalogueOverlayEntries[i];
+                return this->catalogueWorldToPixel(entry.raDeg, entry.decDeg, anchor);
+            });
+    for (std::size_t i = 0; i < this->catalogueOverlayEntries.size()
+                            && i < this->catalogueOverlayPixels.size(); ++i) {
+        this->catalogueOverlayEntries[i].pixelX = this->catalogueOverlayPixels[i][0];
+        this->catalogueOverlayEntries[i].pixelY = this->catalogueOverlayPixels[i][1];
+    }
+    // A hovered or selected source that has no place any more is neither.
+    if (this->hoveredCatalogueSourceIndex >= 0
+        && !cat::centreOf(this->catalogueOverlayPixels, this->hoveredCatalogueSourceIndex))
+        this->hoveredCatalogueSourceIndex = -1;
+    if (this->selectedCatalogueSourceIndex >= 0
+        && !cat::centreOf(this->catalogueOverlayPixels, this->selectedCatalogueSourceIndex))
+        this->setSelectedCatalogueSourceIndex(-1);
+    this->rebuildCatalogueOverlay();
+    this->sliceWin->Render();
+    this->momentWin->Render();
+}
+
 void vtkWindowCube::clearCatalogueOverlay()
 {
     this->catalogueOverlayLoaded = false;
@@ -562,7 +602,7 @@ void vtkWindowCube::updateCatalogueOverlayLabels()
                         : 0.0;
                 int visibleSources = 0;
                 for (const auto &point : this->catalogueOverlayPixels) {
-                    if (pointInVisibleBounds(point, visible)) {
+                    if (visivo::catalogue::sourcePlaced(point) && pointInVisibleBounds(point, visible)) {
                         ++visibleSources;
                     }
                 }
@@ -585,7 +625,8 @@ void vtkWindowCube::updateCatalogueOverlayLabels()
                      ++i) {
                     const int pointIndex = this->catalogueOverlayLabelIndices[i];
                     if (pointIndex < 0
-                        || static_cast<std::size_t>(pointIndex) >= this->catalogueOverlayPixels.size()) {
+                        || static_cast<std::size_t>(pointIndex) >= this->catalogueOverlayPixels.size()
+                        || !visivo::catalogue::sourcePlaced(this->catalogueOverlayPixels[pointIndex])) {
                         actors[i]->SetVisibility(0);
                         continue;
                     }
@@ -670,6 +711,9 @@ int vtkWindowCube::catalogueSourceIndexNearDisplayPosition(int displayX, int dis
     int nearestIndex = -1;
     double nearestDistance2 = std::numeric_limits<double>::max();
     for (std::size_t i = 0; i < this->catalogueOverlayPixels.size(); ++i) {
+        // Off the projection: nowhere to pick.
+        if (!visivo::catalogue::sourcePlaced(this->catalogueOverlayPixels[i]))
+            continue;
         coordinate->SetValue(this->catalogueOverlayPixels[i][0], this->catalogueOverlayPixels[i][1], 0.0);
         int *display = coordinate->GetComputedDisplayValue(renderer);
         if (!display) {
@@ -759,10 +803,13 @@ QString vtkWindowCube::catalogueSourceSummary(int sourceIndex) const
     if (!entry.label.trimmed().isEmpty()) {
         summary += u" [%1]"_s.arg(entry.label.trimmed());
     }
-    summary += u" | %1 | %2 | x=%3 y=%4"_s.arg(catalogueShapeName(entry.shape),
-                                               catalogueFrameName(entry.frame))
-                       .arg(pixel[0], 0, 'f', 2)
-                       .arg(pixel[1], 0, 'f', 2);
+    summary += visivo::catalogue::sourcePlaced(pixel)
+            ? u" | %1 | %2 | x=%3 y=%4"_s.arg(catalogueShapeName(entry.shape),
+                                              catalogueFrameName(entry.frame))
+                      .arg(pixel[0], 0, 'f', 2)
+                      .arg(pixel[1], 0, 'f', 2)
+            : u" | %1 | %2 | off this cube's projection"_s.arg(catalogueShapeName(entry.shape),
+                                                              catalogueFrameName(entry.frame));
     if (entry.frame == CatalogueOverlayEntry::Frame::Sky) {
         summary += u" | RA=%1 deg DEC=%2 deg"_s.arg(entry.raDeg, 0, 'f', 6).arg(entry.decDeg, 0, 'f', 6);
     }
@@ -880,7 +927,11 @@ void vtkWindowCube::setSelectedCatalogueSourceIndex(int index)
 
 void vtkWindowCube::centerViewOnCatalogueSource(int index, double zoomFactor)
 {
-    if (index < 0 || static_cast<std::size_t>(index) >= this->catalogueOverlayPixels.size()) {
+    // A source the projection rejects has no place to centre on.
+    const auto centre = visivo::catalogue::centreOf(this->catalogueOverlayPixels, index);
+    if (!centre) {
+        this->statusBar()->showMessage(
+                u"This source is off the cube's projection: there is nowhere to centre on."_s, 4000);
         return;
     }
 
@@ -894,7 +945,7 @@ void vtkWindowCube::centerViewOnCatalogueSource(int index, double zoomFactor)
         return;
     }
 
-    const auto &pixel = this->catalogueOverlayPixels[index];
+    const auto &pixel = *centre;
     double focal[3];
     double position[3];
     camera->GetFocalPoint(focal);
@@ -961,13 +1012,6 @@ bool vtkWindowCube::catalogueWorldToPixel(double raDeg, double decDeg, std::arra
     if (nativeFrame != WCS_J2000) {
         wcscon(WCS_J2000, nativeFrame, 2000.0, 2000.0, &nativeX, &nativeY, 2000.0);
     }
-    if (std::abs(this->remoteDatasetCdelt[0]) <= std::numeric_limits<double>::epsilon()
-        || std::abs(this->remoteDatasetCdelt[1]) <= std::numeric_limits<double>::epsilon()) {
-        return false;
-    }
-    pixel[0] = ((nativeX - this->remoteDatasetCrval[0]) / this->remoteDatasetCdelt[0])
-            + this->remoteDatasetCrpix[0] - 1.0;
-    pixel[1] = ((nativeY - this->remoteDatasetCrval[1]) / this->remoteDatasetCdelt[1])
-            + this->remoteDatasetCrpix[1] - 1.0;
-    return std::isfinite(pixel[0]) && std::isfinite(pixel[1]);
+    // Through the file's own projection (issue #741): SFL, SIN, TAN and CAR alike.
+    return this->remoteNativePixelAt(nativeX, nativeY, pixel[0], pixel[1]);
 }

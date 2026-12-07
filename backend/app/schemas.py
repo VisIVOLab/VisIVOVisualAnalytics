@@ -181,6 +181,10 @@ class OpenDatasetResponse(BaseModel):
     spectral_axis_unit: str = ""
     rest_freq_hz: float | None = None   # header RESTFRQ/RESTFREQ, Hz (None = absent)
     spacing: list[float] = [1.0, 1.0, 1.0]
+    # CRVAL - CDELT * (CRPIX - 1) on each axis: the linear value at pixel 0,
+    # which names the grid (two views on the same grid compare it). On a
+    # projected sky (SFL, SIN, TAN...) it is not the sky position of pixel 0:
+    # that is /v1/datasets/pixel_to_sky's, or the header's WCS (issue #741).
     origin: list[float] = [0.0, 0.0, 0.0]
     bunit: str = ""
     ctype: list[str] = ["", "", ""]

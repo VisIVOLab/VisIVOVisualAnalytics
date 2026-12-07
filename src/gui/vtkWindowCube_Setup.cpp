@@ -1688,6 +1688,9 @@ void vtkWindowCube::setupSliceRenderer()
     this->ensureOverlayTickActors(ren, this->sliceOverlayXTickActors, this->sliceOverlayYTickActors);
     this->sliceWcsOverlayInitialized = true;
     this->set2dWcsOverlayVisible(this->showWcsAxes);
+    // First, so the overlay below is the one drawn after the fit it asks for.
+    this->m_sliceFrameTags.push_back(
+            this->sliceWin->AddObserver(vtkCommand::EndEvent, this, &vtkWindowCube::onSliceViewportFrame));
     this->m_sliceFrameTags.push_back(
             this->sliceWin->AddObserver(vtkCommand::EndEvent, this, &vtkWindowCube::updateSliceWcsOverlay));
     this->m_sliceFrameTags.push_back(
@@ -1931,6 +1934,8 @@ void vtkWindowCube::setupMomentRenderer()
     this->ensureOverlayTickActors(ren, this->momentOverlayXTickActors, this->momentOverlayYTickActors);
     this->momentWcsOverlayInitialized = true;
     this->set2dWcsOverlayVisible(this->showWcsAxes);
+    this->m_momentFrameTags.push_back(
+            this->momentWin->AddObserver(vtkCommand::EndEvent, this, &vtkWindowCube::onMomentViewportFrame));
     this->m_momentFrameTags.push_back(
             this->momentWin->AddObserver(vtkCommand::EndEvent, this, &vtkWindowCube::updateMomentWcsOverlay));
     // Issue #362: redraw once the camera settles, so the labels just computed are on screen.

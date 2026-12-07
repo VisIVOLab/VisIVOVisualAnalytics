@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -448,13 +449,26 @@ def image_data(path, hdu_index=None, opener=None):
         hdul.close()
 
 
-# Spellings of 'deg' that WCSLIB refuses as written (matched case-insensitively).
-# Only degrees: geometry_metadata() publishes the raw CRVAL/CDELT and the clients
-# read them as degrees, so any other unit the repair re-spelled (ARCSEC...) would
-# be scaled differently on the two sides. Those keep the forced 'deg' below.
-_ANGULAR_UNIT_SPELLINGS: dict[str, str] = {
-    "deg": "deg", "degree": "deg", "degrees": "deg",
+# Angular units a celestial axis may carry, as degrees per unit, matched
+# case-insensitively. WCSLIB refuses several spellings as written ('DEGREE',
+# 'ARCSEC', 'RAD'...), and the clients' own libwcs reads CRVAL/CDELT as degrees
+# whatever CUNIT says, so the header repair and the geometry published to the
+# clients both convert to degrees (issue #710). The table is the one of the
+# client (src/FitsHeaderString.h, degreesPerAngularUnit): the same units are
+# converted on both sides, and any other unit is left as written on both.
+_ANGULAR_UNIT_SPELLINGS: dict[str, float] = {
+    "deg": 1.0, "degree": 1.0, "degrees": 1.0,
+    "arcmin": 1.0 / 60.0, "arcminute": 1.0 / 60.0, "arcminutes": 1.0 / 60.0,
+    "arcsec": 1.0 / 3600.0, "arcsecond": 1.0 / 3600.0, "arcseconds": 1.0 / 3600.0,
+    "mas": 1.0 / 3.6e6,
+    "rad": 180.0 / math.pi, "radian": 180.0 / math.pi, "radians": 180.0 / math.pi,
 }
+
+
+def _degrees_per_unit(unit: str) -> float | None:
+    """Degrees in one ``unit`` of a celestial axis, or None when it is not one
+    of the units converted (an empty one included: nothing to convert)."""
+    return _ANGULAR_UNIT_SPELLINGS.get((unit or "").strip().lower())
 
 
 class ScientificFitsDataset:
@@ -616,21 +630,32 @@ class ScientificFitsDataset:
         return physical_type == "angle"
 
     def _sanitize_header_for_wcs(self, header: fits.Header) -> tuple[fits.Header, list[int]]:
+        """A copy of ``header`` that WCSLIB reads and whose celestial axes are in
+        degrees: CUNIT repaired to 'deg' and CRVAL, CDELT and the CD row of that
+        axis scaled by the unit's degrees (issue #710). ``geometry_metadata()``
+        reads this header, so the WCS and every viewer see the same numbers."""
         sanitized = header.copy()
         sanitized_axes: list[int] = []
         for axis in range(1, self.naxis + 1):
             ctype = str(header.get(f"CTYPE{axis}", "")).strip()
+            if not self._is_celestial_ctype(ctype):
+                continue
             cunit_key = f"CUNIT{axis}"
             cunit = str(header.get(cunit_key, "")).strip()
-            # A non-standard spelling of degrees ('DEGREE', 'Deg') is repaired
-            # to 'deg'; any other unit astropy cannot parse is forced to 'deg'
-            # below, as before.
-            spelled = _ANGULAR_UNIT_SPELLINGS.get(cunit.lower())
-            if self._is_celestial_ctype(ctype) and spelled is not None and cunit != spelled:
-                logger.info("FITS WCS: CUNIT%s='%s' read as '%s'.", axis, cunit, spelled)
-                sanitized[cunit_key] = spelled
-                sanitized_axes.append(axis)
-            elif self._is_celestial_ctype(ctype) and not self._is_angular_unit(cunit):
+            factor = _degrees_per_unit(cunit)
+            if factor is not None:
+                if cunit == "deg":
+                    continue
+                logger.info("FITS WCS: CUNIT%s='%s' read as 'deg' (x%g).", axis, cunit, factor)
+                if factor != 1.0:
+                    self._scale_axis_to_degrees(sanitized, axis, factor)
+                sanitized[cunit_key] = "deg"
+                # Only a spelling WCSLIB refuses is a repair the user is told of;
+                # 'arcsec' as written is read by WCSLIB itself and is converted
+                # here for the clients alone.
+                if factor == 1.0 or not self._is_angular_unit(cunit):
+                    sanitized_axes.append(axis)
+            elif not self._is_angular_unit(cunit):
                 logger.warning(
                     "Malformed FITS WCS: CTYPE%s='%s' with CUNIT%s='%s'. Overriding to 'deg' for compatibility.",
                     axis,
@@ -641,6 +666,26 @@ class ScientificFitsDataset:
                 sanitized[cunit_key] = "deg"
                 sanitized_axes.append(axis)
         return sanitized, sanitized_axes
+
+    def _scale_axis_to_degrees(self, header: fits.Header, axis: int, factor: float) -> None:
+        """Multiply the keywords that carry axis ``axis``' world unit by
+        ``factor``: CRVAL, CDELT, the row of the CD matrix (the world axis is
+        the first CD index) and the CRDER/CSYER errors. PC is a pure rotation
+        and stays."""
+        keys = [f"CRVAL{axis}", f"CDELT{axis}", f"CRDER{axis}", f"CSYER{axis}"]
+        # CDi_j and the CD00i00j of the 1990s drafts, which WCSLIB reads too.
+        cd_keys = [f"CD{axis}_{j}" for j in range(1, self.naxis + 1)]
+        cd_keys += [f"CD{axis:03d}{j:03d}" for j in range(1, self.naxis + 1)]
+        keys += cd_keys
+        # A missing CDELT is 1 of the axis' unit (WCSLIB): 1 arcsec, not 1 deg.
+        if f"CDELT{axis}" not in header and not any(key in header for key in cd_keys):
+            header[f"CDELT{axis}"] = 1.0
+        for key in keys:
+            if key in header:
+                try:
+                    header[key] = float(header[key]) * factor
+                except (TypeError, ValueError):
+                    pass
 
     def _build_wcs(self, header: fits.Header) -> WCS | None:
         try:
@@ -754,7 +799,7 @@ class ScientificFitsDataset:
         return None
 
     def _axis_float(self, key: str, default: float = 0.0) -> float:
-        return float(self.header.get(key, default))
+        return float(self.sanitized_header.get(key, default))
 
     def sky_system_cards(self) -> tuple[str, float | None]:
         """The header's RADESYS (the pre-WCS-paper-II RADECSYS when that is all
@@ -808,7 +853,7 @@ class ScientificFitsDataset:
         runs backwards, which is the usual case for sky images.
         """
         def keyword(name: str) -> float | None:
-            raw = self.header.get(name)
+            raw = self.sanitized_header.get(name)
             if raw is None:
                 return None
             try:
@@ -818,7 +863,7 @@ class ScientificFitsDataset:
             return value if np.isfinite(value) and value != 0.0 else None
 
         def cd(i: int, j: int) -> float | None:
-            raw = self.header.get(f"CD{i}_{j}")
+            raw = self.sanitized_header.get(f"CD{i}_{j}")
             if raw is None:
                 return None
             try:
@@ -1049,7 +1094,7 @@ class ScientificFitsDataset:
             "ctype": [str(self.header.get(f"CTYPE{i}", "")) for i in axes],
             "radesys": self.sky_system_cards()[0],
             "equinox": self.sky_system_cards()[1],
-            "cunit": [str(self.header.get(f"CUNIT{i}", "")) for i in axes],
+            "cunit": [str(self.sanitized_header.get(f"CUNIT{i}", "")) for i in axes],
             "crval": [self._axis_float(f"CRVAL{i}") for i in axes],
             "crpix": [self._axis_float(f"CRPIX{i}", 1.0) for i in axes],
             "cdelt": spacing,
