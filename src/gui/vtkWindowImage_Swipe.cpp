@@ -315,6 +315,8 @@ void vtkWindowImage::setSwipeMode(bool on)
         this->updateSwipeRow();
         this->fillSwipeBoxes();
         this->applySwipe();
+        // The list keeps showing the layers the user has on, not the two being cut.
+        this->showUserVisibility(true);
         this->statusBar()->showMessage(
                 u"Swipe: drag the line to uncover the other layer."_s, 5000);
         return;
@@ -329,6 +331,7 @@ void vtkWindowImage::setSwipeMode(bool on)
     if (this->m_swipeLine)
         this->m_swipeLine->VisibilityOff();
     this->restoreVisibility();
+    this->showUserVisibility(false);
     this->updateSwipeRow();
     this->vtkRender();
     this->statusBar()->showMessage(u"Swipe off: the layers you had on are back."_s, 4000);
