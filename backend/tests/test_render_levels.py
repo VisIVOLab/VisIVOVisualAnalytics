@@ -68,6 +68,20 @@ async def test_create_session_returns_the_backends_threshold_and_range(client, o
 
 
 @pytest.mark.asyncio
+async def test_create_session_and_levels_carry_the_default_mask(client, opened_cube, remote):
+    mask = {"enabled": True, "voxels": 1200, "threshold": 0.0, "range": [0.0, 4.0],
+            "plain_threshold": 6.0, "plain_range": None}       # issue #755
+    sess = remote({"threshold": 0.0, "data_min": -1.0, "data_max": 40.0, "default_mask": mask,
+                   "pending": False})
+    resp = await client.post("/v1/render/create_session",
+                             json={"dataset_id": opened_cube["dataset_id"]},
+                             headers=opened_cube["headers"])
+    assert resp.json()["default_mask"] == mask
+    resp = await client.get(f"/v1/render/{sess.session_id}/levels", headers=opened_cube["headers"])
+    assert resp.json()["default_mask"] == mask
+
+
+@pytest.mark.asyncio
 async def test_a_cube_still_loading_is_asked_again_until_complete(client, opened_cube, remote):
     sess = remote({"threshold": None, "data_min": None, "data_max": None, "pending": True})
     resp = await client.post("/v1/render/create_session",
@@ -81,7 +95,7 @@ async def test_a_cube_still_loading_is_asked_again_until_complete(client, opened
                             headers=opened_cube["headers"])
     assert resp.status_code == 200
     assert resp.json() == {"threshold": 3.0, "data_min": 0.0, "data_max": 9.0, "pending": False,
-                           "default_range": None,
+                           "default_range": None, "default_mask": None,
                            "drawn_rows": None, "total_rows": None}   # a cube draws no rows
 
     resp = await client.get("/v1/render/unknown/levels", headers=opened_cube["headers"])
@@ -94,7 +108,7 @@ def test_levels_are_withheld_until_a_streaming_cube_is_shown():
         sess._vmin, sess._vmax = -2.0, 30.0
         sess.view.threshold = 1.25
         assert sess.levels() == {"threshold": 1.25, "data_min": -2.0, "data_max": 30.0, "default_range": None,
-                                 "default_range": None, "pending": False, "camera": None}
+                                 "default_mask": None, "pending": False, "camera": None}
 
         # The chunked reader: placeholders until the volume is revealed, then
         # the values, still pending until the load completes.
@@ -103,12 +117,12 @@ def test_levels_are_withheld_until_a_streaming_cube_is_shown():
         sess._volume_revealed = False
         sess.view.threshold = 0.0
         assert sess.levels() == {"threshold": None, "data_min": None, "data_max": None,
-                                 "default_range": None,
+                                 "default_range": None, "default_mask": None,
                                  "pending": True, "camera": None}
         sess._volume_revealed = True
         sess.view.threshold = 1.5
         assert sess.levels() == {"threshold": 1.5, "data_min": -2.0, "data_max": 30.0, "default_range": None,
-                                 "pending": True, "camera": None}
+                                 "default_mask": None, "pending": True, "camera": None}
         sess._cube_complete = True
         assert sess.levels()["pending"] is False
     finally:

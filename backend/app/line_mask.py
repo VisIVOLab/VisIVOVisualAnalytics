@@ -1,0 +1,267 @@
+"""The default mask of a spectral-line cube's 3-D view (issue #755).
+
+A line cube's emission is often entirely below the cut a raw threshold needs to
+keep its noise out of the picture: a threshold that leaves ~100 noise voxels in
+the cube (:mod:`app.noise_threshold`) can sit at 7σ, above all of a faint,
+extended line. Neither a lower threshold (a fog of noise voxels: at 3σ about
+0.1 % of the voxels pass) nor the colour range can fix that. What tells a line
+from noise is what SoFiA uses: it is smooth and extended, noise is not. So the
+default view of a cube with a spectral axis draws the volume THROUGH a mask:
+
+0. **scale** each pixel's spectrum by its own noise: a map's edges, or a scan
+   pattern, make the noise vary across the sky (a stripe of a few columns at
+   several times the field's σ lights up whole columns of any global cut),
+   which SoFiA's noise scaling also handles. The noise of a pixel is read from
+   a spread of its channels (:func:`pixel_noise`);
+1. **clip** the voxels at ±``CLIP_SIGMA`` σ about the median, so an isolated
+   spike (RFI, a bright edge pixel) weighs no more than a faint line voxel and
+   cannot reach the cut once it is averaged with its neighbours;
+2. **smooth** with a boxcar along the spectral axis and a small one in the sky
+   (the noise falls by the square root of the voxels averaged, a line's
+   amplitude does not);
+3. **clip** the smoothed cube at ``MASK_SIGMA`` σ of ITS noise (the median and
+   the lower-side σ of the smoothed voxels, :func:`noise_threshold.lower_side_noise`);
+4. **link**: keep only the 6-connected components of at least ``MIN_VOXELS``
+   voxels, so a noise peak (which a smoothed cube turns into a blob of a few
+   voxels) is left out.
+
+It runs on the array the view is built from (the desktop's preview, the render
+session's cube), in slabs of channels, so its temporaries are a few channels
+deep and its cost is a few passes over the array. The mask is on that array's
+grid; the voxels it keeps are drawn with their own (unsmoothed) values.
+"""
+from __future__ import annotations
+
+import math
+from typing import NamedTuple
+
+import numpy as np
+from scipy import ndimage
+
+from .noise_threshold import _MAD_TO_SIGMA, lower_side_noise, stride_for
+
+#: Boxcar widths, in voxels, along the spectral axis and in the sky (odd).
+SPECTRAL_WIDTH = 3
+SKY_WIDTH = 3
+
+#: Voxels are clipped to this many σ about the median before the smoothing.
+CLIP_SIGMA = 3.5
+
+#: A voxel is above the cut at this many σ of the smoothed cube's noise.
+MASK_SIGMA = 3.5
+
+#: The smallest connected set (6-neighbours) that is kept, in voxels.
+MIN_VOXELS = 24
+
+#: A cube with fewer channels has no spectral structure to read.
+MIN_CHANNELS = 8
+
+#: A pixel's noise is read from about this many of its channels, spread over
+#: the spectrum (all of them in a shorter one), and not at all in a spectrum
+#: with fewer than ``_MIN_PIXEL_CHANNELS`` (the field's noise stands).
+_PIXEL_CHANNELS = 48
+_MIN_PIXEL_CHANNELS = 24
+
+#: The pixel noise map is averaged over this many pixels of the sky (odd): the
+#: noise of each pixel's own estimate is large with so few channels.
+_PIXEL_SMOOTH = 3
+
+#: Channels smoothed at a time (plus the halo the boxcar needs).
+_SLAB = 32
+
+#: The high end of the default colour range: this quantile of the masked voxels.
+_RANGE_HIGH_QUANTILE = 0.999
+
+#: At most this many masked voxels are read for the quantile.
+_QUANTILE_SAMPLE = 2_000_000
+
+
+class LineMask(NamedTuple):
+    """The default mask of a cube and the view that goes with it.
+
+    ``mask`` is a boolean array on the cube's grid. ``median`` and ``sigma`` are
+    the noise of the cube's own voxels (clipping and smoothing aside). The view
+    through the mask starts at ``threshold`` (the median: the mask, not a cut,
+    selects the voxels) with the colour map over ``low``..``high`` (the median
+    to the 99.9th percentile of the masked voxels)."""
+    mask: np.ndarray
+    voxels: int
+    median: float
+    sigma: float
+    threshold: float
+    low: float
+    high: float
+
+
+def _boxcar(a: np.ndarray, width: int, axis: int) -> np.ndarray:
+    """``a`` averaged over ``width`` voxels (odd) along ``axis``, the end
+    voxels repeated beyond the edges. A new array."""
+    half = width // 2
+    out = a.copy()
+    n = a.shape[axis]
+
+    def sl(start, stop):
+        index = [slice(None)] * a.ndim
+        index[axis] = slice(start, stop)
+        return tuple(index)
+
+    for d in range(1, min(half, n - 1) + 1):
+        out[sl(d, None)] += a[sl(0, n - d)]       # the neighbour d voxels before
+        out[sl(0, d)] += a[sl(0, 1)]              # ...the first voxel beyond the edge
+        out[sl(0, n - d)] += a[sl(d, None)]       # the neighbour d voxels after
+        out[sl(n - d, None)] += a[sl(n - 1, n)]
+    out /= float(2 * min(half, n - 1) + 1)
+    return out
+
+
+def _sorted_median(sorted_values: np.ndarray, count: np.ndarray) -> np.ndarray:
+    """Median along axis 0 of ``sorted_values`` (blanks, as NaN, last) of the
+    ``count`` finite values of each pixel; NaN where there are none."""
+    last = np.maximum(count - 1, 0)[None]
+    lo = np.take_along_axis(sorted_values, last // 2, axis=0)[0]
+    hi = np.take_along_axis(sorted_values, (last + 1) // 2, axis=0)[0]
+    return np.where(count > 0, 0.5 * (lo + hi), np.nan).astype(np.float32)
+
+
+def pixel_noise(cube: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+    """The median and σ of each pixel's spectrum, as two (ny, nx) float32 maps,
+    from about ``_PIXEL_CHANNELS`` channels spread over the spectrum: the
+    median of each pixel's values and 1.4826 x the median distance from it
+    (emission fills a minority of a line cube's channels). The σ map is
+    averaged over ``_PIXEL_SMOOTH`` pixels. Pixels with no measure (blank, or
+    constant) are NaN. None for a spectrum too short to read."""
+    nz = cube.shape[0]
+    if nz < _MIN_PIXEL_CHANNELS:
+        return None
+    step = max(1, nz // _PIXEL_CHANNELS)
+    v = np.array(cube[::step], dtype=np.float32)
+    v[~np.isfinite(v)] = np.nan
+    count = np.count_nonzero(~np.isnan(v), axis=0)
+    median = _sorted_median(np.sort(v, axis=0), count)
+    np.abs(np.subtract(v, median, out=v), out=v)
+    sigma = np.float32(_MAD_TO_SIGMA) * _sorted_median(np.sort(v, axis=0), count)
+    sigma[~(sigma > 0.0)] = np.nan
+    ok = np.isfinite(sigma)
+    if not ok.any():
+        return None
+    if _PIXEL_SMOOTH > 1:
+        # Blank or constant pixels do not enter the average.
+        weight = _boxcar(ok.astype(np.float32), _PIXEL_SMOOTH, 0)
+        weight = _boxcar(weight, _PIXEL_SMOOTH, 1)
+        total = _boxcar(_boxcar(np.where(ok, sigma, 0.0).astype(np.float32), _PIXEL_SMOOTH, 0),
+                        _PIXEL_SMOOTH, 1)
+        sigma = np.where(ok & (weight > 0), total / np.maximum(weight, 1e-6), np.nan)
+    return median, sigma.astype(np.float32)
+
+
+def smooth_clipped(cube: np.ndarray, median, sigma,
+                   spectral_width: int = SPECTRAL_WIDTH, sky_width: int = SKY_WIDTH,
+                   clip: float = CLIP_SIGMA) -> np.ndarray:
+    """``cube`` (channels first) in units of the noise, clipped to ±``clip`` σ
+    and averaged over ``spectral_width`` channels and ``sky_width`` voxels of
+    the sky: a float32 array with the noise at unit σ about 0. ``median`` and
+    ``sigma`` are the noise as floats, or as (ny, nx) maps (:func:`pixel_noise`;
+    NaN pixels, like blank voxels, read 0). Made slab by slab so the
+    temporaries stay a few channels deep."""
+    nz = cube.shape[0]
+    halo = spectral_width // 2
+    out = np.empty(cube.shape, dtype=np.float32)
+    median = np.asarray(median, dtype=np.float32)
+    scale = (1.0 / np.asarray(sigma, dtype=np.float32)).astype(np.float32)
+    for z0 in range(0, nz, _SLAB):
+        z1 = min(nz, z0 + _SLAB)
+        a, b = max(0, z0 - halo), min(nz, z1 + halo)
+        block = np.array(cube[a:b], dtype=np.float32)
+        block -= median
+        block *= scale
+        block[~np.isfinite(block)] = 0.0
+        np.clip(block, -clip, clip, out=block)
+        if sky_width > 1:
+            block = _boxcar(_boxcar(block, sky_width, 1), sky_width, 2)
+        if spectral_width > 1:
+            block = _boxcar(block, spectral_width, 0)
+        out[z0:z1] = block[z0 - a:z1 - a]
+    return out
+
+
+def link(above: np.ndarray, min_voxels: int = MIN_VOXELS) -> np.ndarray:
+    """The 6-connected components of ``above`` (a boolean array) that have at
+    least ``min_voxels`` voxels, as a boolean array. Only the voxels that are
+    set are read after the labelling, so a mostly empty array costs the
+    labelling alone."""
+    labels, count = ndimage.label(above)
+    out = np.zeros(above.shape, dtype=bool)
+    if not count:
+        return out
+    idx = np.flatnonzero(above)
+    lab = labels.ravel()[idx]
+    del labels
+    keep = np.bincount(lab, minlength=count + 1) >= min_voxels
+    keep[0] = False
+    out.ravel()[idx[keep[lab]]] = True
+    return out
+
+
+def _unspiked(cube: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """The values of ``cube`` at the masked voxels, each limited to the larger
+    of its two spectral neighbours: a spike that lands on a line has neighbours
+    at the noise, so it counts for the noise's height and not its own, and does
+    not stretch the colour range; a line's voxels, whose neighbours are
+    emission too, keep their values."""
+    flat = cube.reshape(-1)
+    plane = cube.shape[1] * cube.shape[2]
+    idx = np.flatnonzero(mask)
+    z = idx // plane
+    before = flat[np.where(z > 0, idx - plane, idx + plane)]
+    after = flat[np.where(z < cube.shape[0] - 1, idx + plane, idx - plane)]
+    values = flat[idx]
+    capped = np.minimum(values, np.fmax(before, after))
+    return capped[np.isfinite(capped)]
+
+
+def _noise_of(cube: np.ndarray) -> tuple[float, float] | None:
+    st = stride_for(cube.size)
+    return lower_side_noise(cube[::st, ::st, ::st])
+
+
+def default_line_mask(cube: np.ndarray, *, spectral_width: int = SPECTRAL_WIDTH,
+                      sky_width: int = SKY_WIDTH, clip: float = CLIP_SIGMA,
+                      mask_sigma: float = MASK_SIGMA,
+                      min_voxels: int = MIN_VOXELS) -> LineMask | None:
+    """The default mask of ``cube`` (channels first, any float array), or None
+    where there is nothing to draw through it: fewer than ``MIN_CHANNELS``
+    channels, no measurable noise, or no connected emission above the cut (a
+    cube of noise): the view then keeps the plain threshold.
+
+    The cube must be a spectral-line cube; the caller reads that from the
+    header (``ScientificFitsDataset.declares_spectral_axis``): along any other
+    axis neighbours are not channels."""
+    cube = np.asarray(cube)
+    if cube.ndim != 3 or cube.shape[0] < MIN_CHANNELS or not cube.size:
+        return None
+    noise = _noise_of(cube)
+    if noise is None:
+        return None
+    med, sigma = noise
+    pixels = pixel_noise(cube)
+    smooth = smooth_clipped(cube, *(pixels if pixels else (med, sigma)),
+                            spectral_width, sky_width, clip)
+    noise_s = _noise_of(smooth)
+    if noise_s is None:
+        return None
+    med_s, sigma_s = noise_s
+    above = smooth > np.float32(med_s + mask_sigma * sigma_s)
+    del smooth
+    above &= np.isfinite(cube)
+    mask = link(above, min_voxels)
+    del above
+    voxels = int(np.count_nonzero(mask))
+    if not voxels:
+        return None
+    values = _unspiked(cube, mask)
+    if values.size > _QUANTILE_SAMPLE:
+        values = values[:: math.ceil(values.size / _QUANTILE_SAMPLE)]
+    high = float(np.quantile(values, _RANGE_HIGH_QUANTILE)) if values.size else med
+    if not high > med:
+        return None
+    return LineMask(mask, voxels, med, sigma, med, med, high)

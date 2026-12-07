@@ -954,6 +954,8 @@ RemoteCubePreviewResult fetchRemotePreview(const QString &backendUrl, const QStr
     result.hasDefaultRange = response.hasDefaultRange;
     result.defaultRangeLow = response.defaultRangeLow;
     result.defaultRangeHigh = response.defaultRangeHigh;
+    result.defaultMask = response.defaultMask;
+    result.defaultMaskData = response.defaultMaskData;
     // How the preview samples the cube, from the answer (an older backend
     // sends no source and only makes strided previews of the stride asked).
     const int s = response.stride > 0 ? response.stride : stride;
@@ -3601,6 +3603,7 @@ void vtkWindowCube::applyVolumeLutToPipeline(const QString &name)
         cubeRange[1] = this->m_remoteDataMax;
     }
     this->m_volumeLutUserRange = false;   // a new map or new data: the data's range
+    this->m_volumeRangeIsDefault = false;
 
     // Keep lutVolume member in sync — it is the authoritative LUT for the 3D
     // LUT customizer dialog and must always reflect the current volume state.
@@ -3694,6 +3697,8 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
         this->volumeMapper->SetBlendModeToComposite();
         break;
     }
+    // The masked copy's excluded voxels depend on the blend mode (#755).
+    this->refreshMaskedVolume();
     // The cast of several fields composites only: it gives way to the plain
     // volume in MIP / MinIP, and comes back in Composite (issue #525).
     if (!m_fields.empty())
@@ -4029,6 +4034,20 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // in the constructor; move them onto the real data now.
     this->refreshContourBoundsFromData();
 
+    // The default line mask of a spectral-line cube (#755), on this preview's
+    // grid; applyCubeOpenResult below draws the volume through it. A preview
+    // without one (any other cube) leaves the plain view.
+    // The first local mask of a view that began in Remote (its preview was held
+    // back until the switch to Local ended) finds the Remote defaults in place.
+    const bool firstLocalMask = !this->m_defaultMaskLocal;
+    this->m_defaultMaskLocal = visivo::defmask::parseInfo(result.defaultMask);
+    this->m_defaultMaskData = this->m_defaultMaskLocal ? result.defaultMaskData : QByteArray();
+    this->m_defaultMaskDims = { result.dataExtent[1] + 1, result.dataExtent[3] + 1,
+                                result.dataExtent[5] + 1 };
+    this->m_defaultMaskSampling = result.sampling;
+    if (!this->m_defaultMaskLocal)
+        this->m_defaultMaskData.clear();
+
     // applyCubeOpenResult() sets currentCubeVisibleRange from the real data.
     // The initial threshold must be applied AFTER this, so that
     // applyThresholdToPipeline() sees correct range control points.
@@ -4043,6 +4062,7 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
                                0. };
     stage.meanRmsKnown = false;   // the strided preview carries no mean/RMS of its own
     this->applyCubeOpenResult(stage);
+    this->refreshDefaultMaskSwitch();
 
     // ── Data-driven initial threshold (first load only) ──
     // The backend's default, from the cube's noise (issue #93): about 100
@@ -4050,11 +4070,24 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // starts from. An older backend sends none: then 20 % of the range,
     // which depends on the brightest voxel rather than on the noise.
     std::optional<std::pair<double, double>> startRange;
+    bool lateRange = false;   // the range a mask brings to a view that began in Remote
     if (!this->m_initialThresholdApplied) {
         float initial = this->lowerBound + 0.20f * (this->upperBound - this->lowerBound);
         if (result.hasDefaultThreshold) {
             initial = static_cast<float>(result.defaultThreshold);
             // Shown as it is: never clamped to the preview's range.
+            const visivo::ThresholdBounds b =
+                    visivo::including({ this->lowerBound, this->upperBound }, initial);
+            this->lowerBound = b.lower;
+            this->upperBound = b.upper;
+        }
+        // A cube with a default mask starts through it (#755): the threshold and
+        // the colour range of the masked voxels, until the switch is turned off.
+        std::optional<visivo::defmask::Adopt> maskStart;
+        if (this->m_defaultMaskLocal && this->m_defaultMaskWanted)
+            maskStart = visivo::defmask::adopt(*this->m_defaultMaskLocal, true, false, false);
+        if (maskStart && maskStart->threshold) {
+            initial = static_cast<float>(*maskStart->threshold);
             const visivo::ThresholdBounds b =
                     visivo::including({ this->lowerBound, this->upperBound }, initial);
             this->lowerBound = b.lower;
@@ -4068,6 +4101,8 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
         // Applied below, once the map is built over the data's range.
         if (result.hasDefaultRange)
             startRange = { result.defaultRangeLow, result.defaultRangeHigh };
+        if (maskStart)
+            startRange = maskStart->range;
         // A field added before this cube arrived waited for it (fetchFieldVolume
         // reads only once the cube is drawn, which this flag says): its voxels now.
         this->fieldsFollowMainCube();
@@ -4076,8 +4111,27 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
         QTimer::singleShot(0, this, [this, r0, r1]() { this->chooseDefaultScale(r0, r1); });
     } else {
         // The field already holds a threshold (the user's, or a remote
-        // session's): the local pipeline draws with it too.
-        this->applyThresholdToPipeline(ui->lineThreshold->text().toDouble());
+        // session's): the local pipeline draws with it too, unless a mask has
+        // only now come with its own and the threshold is not the user's.
+        std::optional<visivo::defmask::Adopt> late;
+        if (firstLocalMask && this->m_defaultMaskLocal)
+            late = visivo::defmask::adopt(*this->m_defaultMaskLocal, this->m_defaultMaskWanted,
+                                          this->m_userSetThreshold,
+                                          this->m_volumeLutUserRange && !this->m_volumeRangeIsDefault);
+        if (late && late->threshold) {
+            const float value = static_cast<float>(*late->threshold);
+            const visivo::ThresholdBounds b =
+                    visivo::including({ this->lowerBound, this->upperBound }, value);
+            this->lowerBound = b.lower;
+            this->upperBound = b.upper;
+            this->applyThreshold(value);
+        } else {
+            this->applyThresholdToPipeline(ui->lineThreshold->text().toDouble());
+        }
+        if (late && late->range) {
+            startRange = late->range;
+            lateRange = true;
+        }
     }
 
     // ── Synchronise the volume LUT to the pipeline ────────
@@ -4089,15 +4143,18 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // setVolumeLut goes back to the data's range: a Min/Max the user typed (in
     // Remote, say) is kept across the switch, and a default is applied only
     // where none was typed.
-    const bool keepUserRange = this->m_volumeLutUserRange;
+    // A range that was only a default does not outlive the mask's own.
+    const bool keepUserRange = this->m_volumeLutUserRange && !(lateRange && this->m_volumeRangeIsDefault);
     std::pair<double, double> userRange{ 0., 0. };
     if (keepUserRange) {
         const double *table = this->lutVolume->GetTableRange();
         userRange = { table[0], table[1] };
     }
+    const bool rangeWasDefault = this->m_volumeRangeIsDefault;
     this->setVolumeLut(this->m_activeColorMapName);   // no Render
     if (keepUserRange && userRange.second > userRange.first) {
         this->applyVolumeColourRange(userRange.first, userRange.second);
+        this->m_volumeRangeIsDefault = rangeWasDefault;   // the same range, still not typed
         startRange.reset();
     }
     // setVolumeLut went back to the data's range: a default a remote view
@@ -4390,7 +4447,7 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
             this->requestRemoteRenderSession();
         } else if (this->m_renderStack) {
             this->m_renderStack->setCurrentIndex(1);
-            this->m_effectiveRenderMode = RenderMode::Remote;
+            this->setEffectiveRenderMode(RenderMode::Remote);
             this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
             // The session is still warm on the backend (held by
             // RenderManager's TTL); if the WebSocket was torn down on
@@ -4433,7 +4490,7 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         if (this->m_renderStack) {
             this->m_renderStack->setCurrentIndex(0);
         }
-        this->m_effectiveRenderMode = RenderMode::Local;
+        this->setEffectiveRenderMode(RenderMode::Local);
         this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
         // The threshold is kept across the switch: the local pipeline takes
         // the field's value, which a remote session may have set (issue #82).
@@ -6904,6 +6961,13 @@ void vtkWindowCube::applyThresholdToPipeline(double threshold)
         // Masked / NaN sentinel: always invisible.
         this->volumeOpacity->AddPoint(this->currentCubeInvisibleSentinel, 0.0);
         this->fillVolumeOpacity(this->volumeOpacity, threshold, lower, upper);
+        // The masked copy's excluded voxels sit above the data in MinIP: they
+        // keep the ramp's top up to there and have no opacity of their own.
+        if (this->m_maskedAbove) {
+            this->volumeOpacity->AddPoint(this->m_maskedAbove->plateau,
+                                          this->volumeOpacity->GetValue(upper));
+            this->volumeOpacity->AddPoint(this->m_maskedAbove->value, 0.0);
+        }
     }
 
     // A remote view on a non-linear scale draws with these functions.
@@ -7571,6 +7635,9 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
     this->cubeDisplaySource->SetOutput(result.cubeImageData);
     this->cubeDisplaySource->Modified();
     result.cubeImageData->Modified();
+    // The volume is drawn through the default mask on this grid (#755), or the
+    // copy of the grid it replaced is released.
+    this->refreshMaskedVolume();
     // The occlusion radius follows the cube's size, which the swap changed.
     if (this->m_cinematicLighting)
         this->applyCinematicLighting(true);
@@ -8353,6 +8420,7 @@ void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
     this->m_volumeScaleMode = editor->scaleMode();
     this->m_volumeScaleGamma = editor->scaleGamma();
     this->m_volumeLutUserRange = true;
+    this->m_volumeRangeIsDefault = false;
     this->m_defaultVolumeRangeApplied = true;   // the user's range now: no default replaces it
     if (scaleChanged)
         QTimer::singleShot(0, this, [this]() {
@@ -9030,6 +9098,22 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         // setFixedHeight forces min==max==22.
         ui->sliderThreshold->setFixedHeight(22);
         thresholdRows->addWidget(ui->sliderThreshold);
+    }
+    {   // The default mask of a line cube (#755), shown only where the view has one.
+        auto *check = new QCheckBox(u"Default mask"_s, root);
+        check->setStyleSheet(labelCss);
+        check->setChecked(true);
+        check->setToolTip(
+                u"The 3-D view of a spectral-line cube starts through a mask, as SoFiA finds "
+                u"sources: the cube is lightly smoothed, the voxels above 3.5 sigma of the "
+                u"smoothed noise are kept where at least 24 of them connect, and only those are "
+                u"drawn, with the threshold and colour range of the kept voxels. Off: the plain "
+                u"threshold view. A threshold or colour range you set yourself stays."_s);
+        check->hide();
+        m_defaultMaskCheck = check;
+        QObject::connect(check, &QCheckBox::toggled, this,
+                         [this](bool on) { this->onDefaultMaskToggled(on); });
+        thresholdRows->addWidget(check);
     }
     {   // What the threshold keeps, in voxels (issue #83).
         m_thresholdShareLabel = new QLabel(root);
@@ -10902,6 +10986,8 @@ void vtkWindowCube::applySliceCameraNormalized(const double dataCenterXY[2], dou
     const auto fitGutter = this->gutter2dFor(/*slice=*/true);
     this->m_slice2dFitRight = fitGutter.right;
     this->m_slice2dFitBottom = fitGutter.bottom;
+    this->m_slice2dFitLeft = fitGutter.left;
+    this->m_slice2dFitTop = fitGutter.top;
     if (render)
         this->sliceWin->Render();
 }
@@ -17102,6 +17188,7 @@ void vtkWindowCube::applyDefaultVolumeRange(double low, double high, bool reappl
     this->m_defaultVolumeRangeApplied = true;
     this->m_defaultVolumeRange = { low, high };
     this->applyVolumeColourRange(low, high);
+    this->m_volumeRangeIsDefault = true;   // applyVolumeColourRange takes it as typed
 }
 
 std::pair<float, float> vtkWindowCube::thresholdSpan() const

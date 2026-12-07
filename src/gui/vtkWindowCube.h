@@ -75,6 +75,7 @@ class vtkCallbackCommand;
 #include "IsoLevels.h"
 #include "CubeLodAuto.h"
 #include "CubeLodGeometry.h"
+#include "DefaultMask.h"
 #include "LiveRegionSpectra.h"
 #include "RegionFullRes.h"
 #include "RegionImportResult.h"
@@ -249,6 +250,10 @@ struct RemoteCubePreviewResult
     bool hasDefaultRange{ false };
     double defaultRangeLow{ 0. };
     double defaultRangeHigh{ 0. };
+    /// The default line mask of a spectral-line cube (#755): its numbers and
+    /// the mask on this preview's grid; empty for any other cube.
+    QJsonObject defaultMask;
+    QByteArray defaultMaskData;
     /// Which preview it is (#320): "pyramid" or "strided", the pyramid level,
     /// and how it samples the cube (voxel i stands for i * stride + offset).
     QString source;
@@ -3577,6 +3582,47 @@ protected:
     bool m_defaultVolumeRangeApplied{ false };
     std::pair<double, double> m_defaultVolumeRange{ 0., 0. };
     bool m_defaultScaleChosen{ false };
+
+    // ── The default line mask of a spectral-line cube (#755) ─────────────────
+    /// The window's "Default mask" switch: the user's wish, kept across Local
+    /// and Remote. On unless turned off; it acts only where a mask exists.
+    bool m_defaultMaskWanted{ true };
+    /// The mask the preview came with, on the preview's grid (x fastest), and
+    /// where that grid sits in the cube; a remote session's numbers of it.
+    std::optional<visivo::defmask::Info> m_defaultMaskLocal;
+    QByteArray m_defaultMaskData;
+    std::array<int, 3> m_defaultMaskDims{ 0, 0, 0 };
+    CubeLodGeometry::Sampling m_defaultMaskSampling;
+    std::optional<visivo::defmask::Info> m_defaultMaskRemote;
+    /// The volume drawn through the mask (a copy for the volume only: the 2-D
+    /// panes, the picker and the statistics read the cube), while it is on.
+    vtkNew<vtkTrivialProducer> m_maskedVolumeSource;
+    vtkSmartPointer<vtkImageData> m_maskedVolume;
+    /// Set while the copy holds its excluded voxels above the data (MinIP): the
+    /// opacity is closed there (applyThresholdToPipeline).
+    std::optional<visivo::defmask::Excluded> m_maskedAbove;
+    QPointer<QCheckBox> m_defaultMaskCheck;
+    /// The colour range the volume has is the one the mask or the plain view
+    /// started it with (a range typed in the LUT editor is not).
+    bool m_volumeRangeIsDefault{ false };
+    /// The mask of the view on screen: the session's in Remote, the preview's
+    /// in Local; none when that view has no mask.
+    const visivo::defmask::Info *activeDefaultMask() const;
+    /// Show the switch where the view on screen has a mask.
+    void refreshDefaultMaskSwitch();
+    /// Draw the local volume through the mask, or from the cube when there is
+    /// none, the switch is off or the view is Remote (the copy is released).
+    void refreshMaskedVolume();
+    void onDefaultMaskToggled(bool on);
+    /// The threshold and colour range the view takes from ``mask`` for the switch
+    /// as it stands; a typed one stays.
+    void adoptDefaultMaskView(const visivo::defmask::Info &mask);
+    /// The mode the view draws in now; the mask of that mode's view is the one
+    /// the switch and the local volume follow.
+    void setEffectiveRenderMode(RenderMode mode);
+    /// Tell the backend's session the switch and the view it shows: when the
+    /// stream connects and when the view comes back to Remote.
+    void pushDefaultMaskToRemote();
     /// Position of ``value`` on the volume scale over [lo, hi], 0..1, and back.
     double volumeScalePosition(double value, double lo, double hi) const;
     double volumeScaleValue(double position, double lo, double hi) const;
@@ -3720,6 +3766,12 @@ protected:
     QTimer m_sliceDetailTimer;
     /// The channel on screen as the backend sampled it: plane size and stride.
     std::array<int, 3> m_displayedSliceGrid{ 0, 0, 1 };
+    /// The axis the plane on screen was cut along: m_sliceAxis moves at once when the axis is
+    /// changed, the plane on screen only when the new one arrives.
+    visivo::simvol::SliceAxis m_displayedSliceAxis{ visivo::simvol::SliceAxis::Z };
+    /// The frame of the slice framed last (full width, height, axis): a new channel of the
+    /// same cube keeps the user's zoom (ViewportRefitGate::newFrameNeedsFit).
+    std::array<int, 3> m_sliceFramedGrid{ -1, -1, -1 };
     /// The detail drawn (or being fetched): dataset, channel and window.
     struct SliceDetailState
     {
@@ -3995,6 +4047,9 @@ protected:
     double m_moment2dFitRight{ -1. };
     double m_slice2dFitBottom{ -1. };   ///< gutter.bottom of that fit (the channel bar's room)
     double m_moment2dFitBottom{ -1. };
+    /// left and top of those fits: the gutter's whole shape, to read the zoom back against it
+    double m_slice2dFitLeft{ -1. }, m_slice2dFitTop{ -1. };
+    double m_moment2dFitLeft{ -1. }, m_moment2dFitTop{ -1. };
     QString m_brightnessUnit;   ///< raw BUNIT for the cursor readout (may be empty)
     QString m_intensityUnitNote;   ///< how the unit was inferred without BUNIT, or empty
     QString m_intensityUnitSource; ///< "header", "user", "inferred", "none", or empty (older backend)
@@ -4300,7 +4355,8 @@ protected:
     /// Same, but for an explicit pane (@p slice = true → slice, false → moment)
     /// regardless of which is currently shown — for data-arrival and setup, where a
     /// background slice result must not letterbox the moment camera and vice-versa.
-    void layout2dPaneFor(bool slice, bool force);
+    /// True when the camera was fitted (false: nothing to do, no size yet, or no data area).
+    bool layout2dPaneFor(bool slice, bool force);
 
     void applyMomentMapResult(const MomentMapApplyResult &result);
     bool isBusy() const;

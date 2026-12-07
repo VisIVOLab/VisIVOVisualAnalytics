@@ -895,6 +895,10 @@ void vtkWindowCube::applyLodSet()
     this->m_lodStatus = CubeLodStatus::detailText(pending->plan.level, fineSource, fineBox,
                                                   this->m_previewSource, this->m_previewLevel,
                                                   int(preview.scale));
+    // The refined blocks come from the cube itself: the default mask (#755) is
+    // not applied to a refined view, and the status line says so.
+    if (this->m_defaultMaskLocal && this->m_defaultMaskWanted)
+        this->m_lodStatus += u" - drawn without the default mask"_s;
     ui->vtkCube->renderWindow()->Render();
     const qint64 swapMs = swapTimer.elapsed();
     this->statusBar()->showMessage(this->m_lodStatus, pending->automatic ? 6000 : 15000);

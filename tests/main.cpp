@@ -60,6 +60,7 @@
 #include "TestViewerModeState.h"
 #include "TestLutEditorPrefs.h"
 #include "TestRemoteLevels.h"
+#include "TestDefaultMask.h"
 #include "TestLutHistogram.h"
 #include "TestRemoteCameraPreset.h"
 #include "TestCatalogueSelection.h"
@@ -219,6 +220,7 @@ int main(int argc, char *argv[])
     { TestViewerModeState  t; status |= QTest::qExec(&t, argc, argv); }
     { TestLutEditorPrefs   t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteLevels     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestDefaultMask      t; status |= QTest::qExec(&t, argc, argv); }
     { TestLutHistogram     t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteCameraPreset t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueSelection t; status |= QTest::qExec(&t, argc, argv); }

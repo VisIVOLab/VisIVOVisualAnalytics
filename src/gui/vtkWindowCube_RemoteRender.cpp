@@ -382,7 +382,7 @@ void vtkWindowCube::finishRemoteSessionCreated(const QString &sid, const QJsonOb
     if (this->m_renderStack) {
         this->m_renderStack->setCurrentIndex(1);
     }
-    this->m_effectiveRenderMode = RenderMode::Remote;
+    this->setEffectiveRenderMode(RenderMode::Remote);
     this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     this->updateRenderModeBadges();
 }
@@ -444,7 +444,7 @@ void vtkWindowCube::abortRemoteSwitch(const QString &reason)
         this->m_localRecommendRemoteLabel->setText(reason);
         this->m_localRecommendRemoteBanner->setVisible(true);
     }
-    this->m_effectiveRenderMode = RenderMode::Local;
+    this->setEffectiveRenderMode(RenderMode::Local);
     this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     // The toggle says what is shown: an explicit Remote that could not start
     // is Local now (Auto stays Auto, which chose Local).
@@ -488,7 +488,7 @@ void vtkWindowCube::failRemoteReplacement(const QString &why)
     // attempt, or for Reconnect or ✕.
     if (this->m_renderStack)
         this->m_renderStack->setCurrentIndex(1);
-    this->m_effectiveRenderMode = RenderMode::Remote;
+    this->setEffectiveRenderMode(RenderMode::Remote);
     this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     if (this->m_renderMode == RenderMode::Local)
         this->showRenderModeChoice(RenderMode::Remote);
@@ -634,7 +634,7 @@ void vtkWindowCube::checkKeptRenderSession(const QString &sid)
             this->m_remoteCameraRestore = !this->m_remoteCamera.isEmpty();
             // Nothing draws remotely until the new session is live: the
             // badges say Local (or "queued for remote") meanwhile.
-            this->m_effectiveRenderMode = RenderMode::Local;
+            this->setEffectiveRenderMode(RenderMode::Local);
             this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
             this->updateRenderModeBadges();
             // The remote page stays; its banner follows the new request (a
@@ -857,7 +857,7 @@ void vtkWindowCube::replaceRemoteRenderSession()
         this->m_renderFpsBadge->clear();
     // Nothing draws remotely until the new session is live: the badges say
     // Local meanwhile, the remote page stays with its banner.
-    this->m_effectiveRenderMode = RenderMode::Local;
+    this->setEffectiveRenderMode(RenderMode::Local);
     this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     this->updateRenderModeBadges();
     if (this->m_remoteRenderBannerLabel)
@@ -1130,9 +1130,26 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     // Not while the user is typing a value of their own: it becomes theirs
     // when they press Enter or leave the field.
     const bool typing = ui->lineThreshold->hasFocus() && ui->lineThreshold->isModified();
+    // The session's default line mask (#755), or none: an answer without one (a
+    // cube still streaming in) leaves the plain view.
+    this->m_defaultMaskRemote = levels.defaultMask;
     std::optional<std::pair<double, double>> startRange;
     if (levels.threshold && !this->m_userSetThreshold && !typing) {
-        const float value = static_cast<float>(*levels.threshold);
+        double threshold = *levels.threshold;
+        std::optional<std::pair<double, double>> maskRange;
+        bool throughMask = false;
+        if (this->m_defaultMaskRemote) {
+            // The view the switch says, not the one the session started in (it
+            // draws the plain one until set_default_mask arrives).
+            const auto a = visivo::defmask::adopt(*this->m_defaultMaskRemote,
+                                                  this->m_defaultMaskWanted, false, false);
+            if (a.threshold) {
+                threshold = *a.threshold;
+                maskRange = a.range;
+                throughMask = true;
+            }
+        }
+        const float value = static_cast<float>(threshold);
         const visivo::ThresholdBounds b =
                 visivo::including({ this->lowerBound, this->upperBound }, value);
         this->lowerBound = b.lower;
@@ -1143,7 +1160,9 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
         qDebug().noquote() << "[remote-render] threshold from the backend:" << value;
         // And, where spikes would stretch the colour map, its range (#755),
         // applied below once the editors have taken the data's.
-        if (levels.defaultLow && levels.defaultHigh)
+        if (throughMask)
+            startRange = maskRange;
+        else if (levels.defaultLow && levels.defaultHigh)
             startRange = { *levels.defaultLow, *levels.defaultHigh };
     } else if (this->m_userSetThreshold) {
         // The user's threshold, typed before the backend answered, is the
@@ -1155,6 +1174,7 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     // A view drawn only on the backend learns the data's range here.
     if (this->m_remoteRangeKnown)
         this->chooseDefaultScale(this->m_remoteDataMin, this->m_remoteDataMax);
+    this->refreshDefaultMaskSwitch();
     // The field was set with its signals blocked: the colour bar's caption
     // ("threshold N") would keep the backend's first value.
     if (levels.threshold)
@@ -1303,6 +1323,7 @@ void vtkWindowCube::pushRenderStateToRemote()
         m[u"value"_s] = ui->lineThreshold->text().toDouble();
         this->sendRemoteRenderStateCommand(m);
     }
+    this->pushDefaultMaskToRemote();   // the session starts on the plain view (#755)
     int blend = 0;
     if (this->m_actionMIP   && this->m_actionMIP->isChecked())   blend = 1;
     if (this->m_actionMinIP && this->m_actionMinIP->isChecked()) blend = 2;

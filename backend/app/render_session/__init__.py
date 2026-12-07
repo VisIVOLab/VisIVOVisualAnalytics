@@ -234,6 +234,16 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
         # data's own (issue #755): (low, high) within (_vmin, _vmax), or None.
         self._default_range: tuple[float, float] | None = None
         self._spectral_axis: bool | None = None
+        # The default line mask of a spectral-line cube held in memory (issue
+        # #755, app/line_mask.py): the mask on the cube's grid, the plain view's
+        # threshold and range (the mask view's are ``_default_*`` while it is
+        # on), and whether the volume is drawn through it (``set_default_mask``;
+        # off at the start). None: no mask.
+        self._line_mask: np.ndarray | None = None
+        self._line_mask_info: dict[str, Any] | None = None
+        self._line_mask_on = False
+        self._line_mask_data_max: float | None = None   # cube maximum, for MinIP through the mask
+        self._line_mask_fill: float | None = None       # value the excluded voxels hold now
         # Scene-change IDR request. Set by apply_command for state
         # mutations that drastically change the rendered image (LUT,
         # blend mode, cutting plane position); consumed by the WebRTC
@@ -275,6 +285,7 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
             "data_min": self._vmin if known else None,
             "data_max": self._vmax if known else None,
             "default_range": list(self._default_range) if known and self._default_range else None,
+            "default_mask": self._default_mask_levels() if known else None,
             "pending": loading,
             "camera": self._camera,
         }
