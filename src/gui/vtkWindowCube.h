@@ -18,6 +18,7 @@
 #include "CubeOpenPreviewTask.h"
 #include "CubeStatRows.h"
 #include "LutScale.h"
+#include "MomentDisplayRange.h"
 #include "PaneGrid.h"
 #include "LassoReplay.h"
 #include "SharedSelection.h"
@@ -1029,6 +1030,10 @@ private:
     // this reseeds the by-kind default on a product SWITCH while still keeping the pane's own
     // LUT on a same-product recompute (§5.3 / §5.4b).
     std::array<QString, 4> m_paneProductId;
+    // Whether the user chose each slot's pane colour range, and the default it was seeded with
+    // (MomentDisplayRange.h): only a chosen range survives a same-product recompute; a pane
+    // still on its default takes the new map's default (issue #752).
+    std::array<visivo::momentrange::PaneRangeState, 4> m_paneRange{};
     // §5.4b: a non-curated map picked via "More maps…" persists as a 7th entry (top of the
     // popover + dock combo) for THIS pane for the session, so it's re-selectable after
     // switching away. One per pane; a newer non-standard pick replaces it (never grows).
@@ -1372,7 +1377,8 @@ private:
     void flashPaneLutStrip(int slot);           ///< §5.5: ~400ms confirmation flash on a receiver
     bool m_sliceInvert{ false };                ///< slice LUT inverted (Pane2DView tracks its own)
     void propagatePaneLutWithinWindow(int srcSlot);   ///< §5.5 Linked·LUT: same-product panes (full)
-    void propagatePaneRangeWithinWindow(int srcSlot); ///< §5.5: range only (cheap, for live drag)
+    void propagatePaneRangeWithinWindow(int srcSlot);
+    std::vector<int> linkedRangePeers(int srcSlot) const; ///< §5.5: range only (cheap, for live drag)
     void propagate2DCamera(int srcSlot);              ///< Linked 2D: sync pan/zoom to same-WCS image panes
     int m_paneCount{ 1 };                 ///< 1 / 2 / 4 (spec §3.1 default is 1)
     QPointer<PaneGrid> m_paneGrid;        ///< the slots' chrome, columns and pop-out (shared with the particle window)
@@ -3138,8 +3144,13 @@ protected:
     vtkWeakPointer<vtkRenderWindow> m_cubeCameraRenderWindow;
     LinkedCameraSync::Tracker m_linkCameraTracker;
     QPointer<QAction> m_actLinkViews;
-    /// Toggle this viewer's participation in the linked-views group.
+    /// Toggle this viewer's participation in the linked-views group. Turning it on also
+    /// brings the other open cube windows that are off into the group (issue #753): the
+    /// toolbar button and Tools > Link Views are this one state, and one press links.
     void setLinkViews(bool on);
+    /// The state change behind setLinkViews. @p broadcast false: join the group without
+    /// sending this window's camera and channel (a window brought in by another one).
+    void applyLinkViews(bool on, bool broadcast);
     /// After each 3-D frame: schedule a send to linked peers if the camera moved.
     void onCubeCameraFrame();
     /// The 3-D camera's pose, as linked peers see it (no camera: a default pose).

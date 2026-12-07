@@ -13,6 +13,7 @@
 #include "vtkWindowCube.h"
 #include "ui_vtkWindowCube.h"
 
+#include "LinkedViewFrame.h"
 #include "PvController.h"
 #include "vtkWindowImage.h"
 #include "app/DatasetName.h"
@@ -78,8 +79,13 @@ void vtkWindowCube::sendLinkedCursor(int displayX, int displayY)
     if (!this->m_linkViews || !this->m_linkCamera || !this->sliceWin
         || this->active2dWin() != this->sliceWin.GetPointer())
         return;
+    // The other cubes in the group too, whatever their grid: by sky, as the images are.
     const auto images = vtkWindowImage::linkedPeers();
-    if (images.isEmpty())
+    QList<QPointer<vtkWindowCube>> cubes;
+    for (const auto &peer : vtkWindowCube::linkedPeers())
+        if (peer && peer != this)
+            cubes.append(peer);
+    if (images.isEmpty() && cubes.isEmpty())
         return;
     // A peer redraws for every position: the mouse reports far more of them
     // than anyone can follow.
@@ -98,12 +104,19 @@ void vtkWindowCube::sendLinkedCursor(int displayX, int displayY)
     for (const auto &img : images)
         if (img)
             img->showLinkedCursor(*sky, world[0], world[1]);
+    // A receiver only draws: it never sends a cursor of its own, so nothing echoes back.
+    for (const auto &peer : cubes)
+        if (peer)
+            peer->showLinkedCursor(*sky, world[0], world[1]);
 }
 
 void vtkWindowCube::showLinkedCursor(AstroUtils &from, double px, double py)
 {
-    if (!this->m_linkViews || !this->m_linkCamera || !this->sliceWin || this->sliceSlot() < 0)
+    // A crosshair already drawn goes when this window can no longer follow.
+    if (!this->m_linkViews || !this->m_linkCamera || !this->sliceWin || this->sliceSlot() < 0) {
+        this->hideLinkedCursor();
         return;
+    }
     auto *rc = this->sliceWin->GetRenderers();
     auto *renderer = rc ? rc->GetFirstRenderer() : nullptr;
     AstroUtils *own = renderer ? this->linkSky() : nullptr;
@@ -112,9 +125,14 @@ void vtkWindowCube::showLinkedCursor(AstroUtils &from, double px, double py)
         this->hideLinkedCursor();
         return;
     }
+    const double xmax = this->remoteDatasetWidth - 0.5, ymax = this->remoteDatasetHeight - 0.5;
+    // A position off this cube's field draws nothing.
+    if (!visivo::linkview::cursorOnData(tx, ty, -0.5, xmax, -0.5, ymax)) {
+        this->hideLinkedCursor();
+        return;
+    }
     this->m_linkCursor.attach(renderer);
-    this->m_linkCursor.show(tx, ty, -0.5, this->remoteDatasetWidth - 0.5, -0.5,
-                            this->remoteDatasetHeight - 0.5);
+    this->m_linkCursor.show(tx, ty, -0.5, xmax, -0.5, ymax);
     this->sliceWin->Render();
 }
 

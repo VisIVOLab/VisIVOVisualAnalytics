@@ -13,6 +13,7 @@
 
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
+#include "LinkedViewFrame.h"
 #include "app/DatasetName.h"
 #include "vtkWindowCube.h"
 
@@ -226,6 +227,16 @@ void vtkWindowImage::showLinkedCursor(AstroUtils &from, double px, double py)
     }
     double bounds[6];
     imageData->GetBounds(bounds);
+    // A position off this image draws nothing; its edges are the dataset's, not a decimated
+    // preview's own bounds (see dataEdges).
+    const double *spacing = imageData->GetSpacing();
+    const double b4[4] = { bounds[0], bounds[1], bounds[2], bounds[3] };
+    const visivo::linkview::DataEdges edges = visivo::linkview::dataEdges(
+            b4, spacing, this->remoteFullImageDims[0], this->remoteFullImageDims[1]);
+    if (!visivo::linkview::cursorOnData(tx, ty, edges.xmin, edges.xmax, edges.ymin, edges.ymax)) {
+        this->hideLinkedCursor();
+        return;
+    }
     this->m_linkCursor.attach(renderer);
     this->m_linkCursor.show(tx, ty, bounds[0], bounds[1], bounds[2], bounds[3]);
     win->Render();

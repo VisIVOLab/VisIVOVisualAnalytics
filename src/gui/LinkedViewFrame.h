@@ -19,6 +19,8 @@
 
 #include "AstroUtils.h"
 
+#include <cmath>
+
 namespace visivo::linkview {
 
 /// The viewport of a 2-D view and the data area inside it, in device pixels
@@ -61,6 +63,35 @@ inline Normalized normalizedOf(const Frame &f, const AstroUtils::View &v)
     return { v.cx + (f.areaX + 0.5 * f.areaWidth - 0.5 * f.width) * perPixel,
              v.cy + (f.areaY + 0.5 * f.areaHeight - 0.5 * f.height) * perPixel,
              f.areaHeight * perPixel };
+}
+
+/// Whether a linked cursor at (x, y) of a window's own pixels is on its data, whose edges
+/// are @p xmin..xmax and @p ymin..ymax: a position off the other grid draws nothing,
+/// where the two crossing lines would otherwise still cut across it.
+inline bool cursorOnData(double x, double y, double xmin, double xmax, double ymin, double ymax)
+{
+    return std::isfinite(x) && std::isfinite(y) && x >= xmin && x <= xmax && y >= ymin
+            && y <= ymax;
+}
+
+/// The edges of an image's data, in the dataset's own (full-resolution) pixels. The image may
+/// be a decimated preview or a tile: it sits at an origin (a stride-8 average starts at 3.5)
+/// and its spacing is the stride. When the full size is known (@p fullW, @p fullH, 0 when
+/// not) the dataset's edges are -0.5 .. size - 0.5 whatever the origin, so a cursor at the
+/// dataset's first pixel is on it for a preview or a tile too; without it, half a spacing
+/// past the first and last centres.
+/// @p bounds: xmin, xmax, ymin, ymax of the image's centres.
+struct DataEdges
+{
+    double xmin, xmax, ymin, ymax;
+};
+
+inline DataEdges dataEdges(const double bounds[4], const double spacing[2], int fullW, int fullH)
+{
+    if (fullW > 0 && fullH > 0)
+        return { -0.5, fullW - 0.5, -0.5, fullH - 0.5 };
+    return { bounds[0] - 0.5 * spacing[0], bounds[1] + 0.5 * spacing[0],
+             bounds[2] - 0.5 * spacing[1], bounds[3] + 0.5 * spacing[1] };
 }
 
 }   // namespace visivo::linkview

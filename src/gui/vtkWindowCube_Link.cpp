@@ -19,6 +19,7 @@
 
 #include "ChannelOverlay.h"
 #include "CubeUiAssembler.h"
+#include "LinkViewsMessage.h"
 #include "LutScale.h"
 #include "Pane2DView.h"
 #include "SpectralUnitConvert.h"
@@ -74,6 +75,11 @@ bool dataBoundsCenterDiag(vtkImageData *im, double center[3], double &diag)
 
 void vtkWindowCube::setLinkViews(bool on)
 {
+    this->applyLinkViews(on, /*broadcast=*/true);
+}
+
+void vtkWindowCube::applyLinkViews(bool on, bool broadcast)
+{
     this->m_linkViews = on;
     this->m_linkNoReceiverHintShown = false;   // §5.5: toggling the master re-arms the hint
     this->refreshLinkedFacetChips();           // §5.5: grey/enable the per-facet toggles
@@ -106,6 +112,9 @@ void vtkWindowCube::setLinkViews(bool on)
         for (const auto &img : vtkWindowImage::linkedPeers())
             if (img)
                 img->hideLinkedCursor();
+        for (const auto &peer : vtkWindowCube::linkedPeers())
+            if (peer && peer != this)
+                peer->hideLinkedCursor();
         this->statusBar()->showMessage(u"Linked views: off."_s, 3000);
         return;
     }
@@ -123,10 +132,25 @@ void vtkWindowCube::setLinkViews(bool on)
         }
     }
 
+    // A window brought in by another one only joins: the window that was pressed sends.
+    if (!broadcast)
+        return;
+
+    // Linking is one state shared by the toolbar button and the menu, and one press
+    // links: the other open cube windows that are off join the group now, quietly (their
+    // own camera must not overwrite this one's). Without it the first window on had no
+    // peer and said nothing moved (issue #753). A window that is closing is left out.
+    const auto windows = s_registry.snapshot();   // snapshot — peers may mutate the list
+    int joined = 0;
+    for (const auto &p : windows)
+        if (p && p != this && !p->m_linkViews && !p->m_closeWhenIdle) {
+            p->applyLinkViews(true, /*broadcast=*/false);
+            ++joined;
+        }
+
     // Push this viewer's current camera + channel to the other linked viewers so
     // they snap into alignment immediately (colour is left to adopt on the next
     // change, to avoid silently clobbering a peer's chosen colour map).
-    const auto windows = s_registry.snapshot();   // snapshot — peers may mutate the list
     int peers = static_cast<int>(vtkWindowImage::linkedPeers().size());   // images (#522)
     for (const auto &p : windows)
         if (p && p != this && p->m_linkViews)
@@ -141,10 +165,7 @@ void vtkWindowCube::setLinkViews(bool on)
         this->m_lastLinkedChannel = ui->spinSlice->value() - 1;
         this->broadcastLinkedChannel(this->m_lastLinkedChannel);
     }
-    this->statusBar()->showMessage(
-            peers > 0 ? u"Linked views: on (%1 linked viewer(s) synced)."_s.arg(peers)
-                      : u"Linked views: on, enable it on another cube to sync them."_s,
-            5000);
+    this->statusBar()->showMessage(visivo::linkviews::statusText(peers, joined), 5000);
 }
 
 LinkedCameraSync::Pose vtkWindowCube::cubeCameraPose() const

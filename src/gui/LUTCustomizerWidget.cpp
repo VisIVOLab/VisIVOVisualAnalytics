@@ -91,6 +91,9 @@ LUTCustomizerWidget::LUTCustomizerWidget(QWidget *parent)
                      &LUTCustomizerWidget::updateReferenceLines);
     QObject::connect(ui->lineMax, &QLineEdit::textEdited, this,
                      &LUTCustomizerWidget::updateReferenceLines);
+    // textEdited fires for typing only, never for the setText() of a re-seed.
+    QObject::connect(ui->lineMin, &QLineEdit::textEdited, this, [this]() { m_rangeEdited = true; });
+    QObject::connect(ui->lineMax, &QLineEdit::textEdited, this, [this]() { m_rangeEdited = true; });
 
     // Setup reset buttons
     ui->btnResetMin->setIcon(QIcon(u":/icons/RESET.png"_s));
@@ -490,6 +493,7 @@ void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, doub
     this->lut = lut;
     this->m_scaleMode = mode;
     this->m_gamma = gamma;
+    this->m_rangeEdited = false;
     const double *lutRange = this->lut->GetTableRange();
     this->m_shownRange[0] = lutRange[0];
     this->m_shownRange[1] = lutRange[1];
@@ -513,6 +517,7 @@ void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, doub
 
 void LUTCustomizerWidget::resetMin()
 {
+    m_rangeEdited = true;
     ui->lineMin->setText(QString::number(this->datasetRange[0]));
     this->refLineMin->point1->setCoords(this->datasetRange[0], 0);
     this->refLineMin->point2->setCoords(this->datasetRange[0], 1);
@@ -521,6 +526,7 @@ void LUTCustomizerWidget::resetMin()
 
 void LUTCustomizerWidget::resetMax()
 {
+    m_rangeEdited = true;
     ui->lineMax->setText(QString::number(this->datasetRange[1]));
     this->refLineMax->point1->setCoords(this->datasetRange[1], 0);
     this->refLineMax->point2->setCoords(this->datasetRange[1], 1);
@@ -540,6 +546,7 @@ void LUTCustomizerWidget::moveReferenceLine(QMouseEvent *event)
     }
 
     this->m_lineDragged = true;   // a live editor applies it when the button is released
+    this->m_rangeEdited = true;
     double x = ui->plot->xAxis->pixelToCoord(event->pos().x());
 
     // Enforce Min < Max: prevent the two markers from crossing
@@ -614,6 +621,7 @@ void LUTCustomizerWidget::updateLut()
     LutScale::build(this->lut, ui->comboLut->currentText().toStdString(), this->m_scaleMode,
                     minValue, maxValue, this->m_gamma);
     emit this->lutUpdated();
+    this->m_rangeEdited = false;   // the host has read it
 }
 
 void LUTCustomizerWidget::buttonClicked(QAbstractButton *btn)
