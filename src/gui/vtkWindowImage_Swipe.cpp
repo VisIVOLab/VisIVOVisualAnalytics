@@ -311,6 +311,7 @@ void vtkWindowImage::setSwipeMode(bool on)
         this->m_swipeFirst = this->layers->getLayerActor(pair.first);
         this->m_swipeSecond = this->layers->getLayerActor(pair.second);
         this->centreSwipeDivider();
+        this->m_swipeClampNext = true;
         this->updateSwipeRow();
         this->fillSwipeBoxes();
         this->applySwipe();
@@ -342,7 +343,16 @@ void vtkWindowImage::setSwipeOrientation(Orientation orientation)
     if (!this->m_swipeActive)
         return;
     this->centreSwipeDivider();
+    this->m_swipeClampNext = true;
     this->applySwipe();
+}
+
+bool vtkWindowImage::regionToolHoldsClicks() const
+{
+    // The divider is grabbed in Pan mode only: Probe, Region, Ruler and Annotate
+    // own their clicks, as do a region in hand and a VLKB rectangle selection.
+    return this->currentViewerMode() != ViewerMode::Pan || this->regionMode != RegionMode::None
+            || this->m_regionDrag.active || this->m_vlkbSelectActive;
 }
 
 void vtkWindowImage::centreSwipeDivider()
@@ -374,6 +384,7 @@ void vtkWindowImage::setSwipePair(Pair pair)
     this->releaseSwipeCrop();
     this->m_swipeFirst = this->layers->getLayerActor(pair.first);
     this->m_swipeSecond = this->layers->getLayerActor(pair.second);
+    this->m_swipeClampNext = true;
     this->fillSwipeBoxes();
     this->applySwipe();
 }
@@ -443,6 +454,7 @@ void vtkWindowImage::applySwipe()
         pair = defaultPair(std::vector<bool>(visible.begin(), visible.end()),
                            this->currentLayerIndex(), this->layers->getMasterIndex());
         this->releaseSwipeCrop();
+        this->m_swipeClampNext = true;   // a new pair: the divider inside its images
     }
     // The pair that took its place may be a layer a divider cannot cut.
     blend::Affine2D placed;
@@ -465,9 +477,15 @@ void vtkWindowImage::applySwipe()
         if (!this->m_visibilitySaved.contains(this->layers->getLayerActor(r)))
             this->m_visibilitySaved.insert(this->layers->getLayerActor(r), true);
 
-    double lo = 0.0, hi = 0.0;
-    if (this->swipeSpan(&lo, &hi))
-        this->m_swipeDivider = clampedDivider(this->m_swipeDivider, lo, hi);
+    // The divider stays where the user put it: a viewport reload (LOD) changes the
+    // footprint loaded, not the split. It is put inside the images when the swipe
+    // starts, turns or takes a new pair, and kept inside them while dragged.
+    if (this->m_swipeClampNext) {
+        this->m_swipeClampNext = false;
+        double lo = 0.0, hi = 0.0;
+        if (this->swipeSpan(&lo, &hi))
+            this->m_swipeDivider = clampedDivider(this->m_swipeDivider, lo, hi);
+    }
 
     // A side with nothing of its layer left (the divider is past the layer's
     // edge) is not drawn, rather than a sliver of it.
@@ -565,11 +583,13 @@ bool vtkWindowImage::handleSwipeEvent(unsigned long eventId)
                 this->m_swipeDragging = false;
                 return false;
             }
-            this->m_swipeDivider = at;
+            double lo = 0.0, hi = 0.0;
+            this->m_swipeDivider = this->swipeSpan(&lo, &hi) ? clampedDivider(at, lo, hi) : at;
             this->applySwipe();
             return true;
         }
-        const bool near = nearDivider(at, this->m_swipeDivider, kGrabPx * this->worldPerDisplayPixel());
+        const bool near = !this->regionToolHoldsClicks()
+                && nearDivider(at, this->m_swipeDivider, kGrabPx * this->worldPerDisplayPixel());
         if (near != this->m_swipeCursorSet) {
             if (near)
                 ui->vtk->setCursor(vertical ? Qt::SplitHCursor : Qt::SplitVCursor);
@@ -580,7 +600,10 @@ bool vtkWindowImage::handleSwipeEvent(unsigned long eventId)
         return false;
     }
     if (eventId == vtkCommand::LeftButtonPressEvent) {
-        if (!nearDivider(at, this->m_swipeDivider, kGrabPx * this->worldPerDisplayPixel()))
+        // An armed region tool, or a region being drawn or moved, owns the click,
+        // also on the divider (a polygon vertex or its closing click can land there).
+        if (this->regionToolHoldsClicks()
+            || !nearDivider(at, this->m_swipeDivider, kGrabPx * this->worldPerDisplayPixel()))
             return false;
         this->m_swipeDragging = true;
         ui->vtk->setFocus(Qt::MouseFocusReason);

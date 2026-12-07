@@ -1520,6 +1520,8 @@ protected:
     void setSwipeOrientation(visivo::swipe::Orientation orientation);
     void setSwipePair(visivo::swipe::Pair pair);
     void centreSwipeDivider();
+    bool regionToolHoldsClicks() const;   // another tool owns the click (not Pan mode)
+    bool m_swipeClampNext{ false };       // put the divider inside the images at the next apply
     /// The rows of the two layers now, -1 for one that is gone.
     visivo::swipe::Pair currentSwipePair() const;
     /// Crop the two layers to their sides, hide the others, draw the divider.
