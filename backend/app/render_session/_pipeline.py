@@ -831,6 +831,7 @@ class PipelineMixin:
             # freed pages on the way out.
             self._vtk_intensity_array = None
             self._cube_flat_view = None
+            self._log_flat = self._log_array = None
             self._image_data = None
             self._cube_np = None
             if self._ooc is not None:
