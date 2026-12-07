@@ -833,7 +833,6 @@ private:
     std::vector<vtkSmartPointer<vtkTextActor>> catalogueOverlayLabelActors;
     void setupRenderer();
     void mouseCallback();
-    const char *m_hoverHeldBy{ nullptr };   ///< what mouseCallback last found holding the hover (a log line)
     bool updateProbeFromDisplayPosition(int displayX, int displayY);
     void refreshProbeOverlay();
     void clearProbe();
