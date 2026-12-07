@@ -350,13 +350,17 @@ def test_non_regression_spectral_unit_untouched(tmp_path):
     assert ds.sanitized_header.get("CUNIT3") == "m/s"
 
 
-def test_non_regression_rad_unit_not_sanitized(tmp_path):
-    """CUNIT='rad' is a valid angular unit — must not be overwritten."""
+def test_rad_unit_as_written_is_converted_not_reported(tmp_path):
+    """CUNIT='rad' is a valid angular unit WCSLIB reads itself: it is not a
+    repair the user is told of, but the clients read degrees, so the header they
+    are served from is converted (issue #710)."""
     h = _cube_header(cunit1="rad")
+    h["CDELT1"] = -1.0e-5
     path = _write(tmp_path, h)
     ds = _load(path)
     assert 1 not in ds.wcs_sanitized_axes
-    assert ds.sanitized_header.get("CUNIT1") == "rad"
+    assert ds.sanitized_header.get("CUNIT1") == "deg"
+    assert ds.sanitized_header.get("CDELT1") == pytest.approx(-1.0e-5 * 180.0 / np.pi)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -405,3 +409,99 @@ def test_warning_message_non_empty_when_degraded(tmp_path):
         assert ds.wcs_warning_message != ""
     else:
         assert ds.wcs_warning_message == ""
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 11. Celestial axes in ARCSEC, ARCMIN, RAD read as such (issue #710)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def _sky_header(unit: str | None, scale: float, cd: bool = False) -> fits.Header:
+    """A 2-axis TAN image whose pixel is 1 arcsec, written in ``unit``
+    (``scale`` of them per degree), as CDELT or as a CD matrix."""
+    h = fits.Header()
+    h["NAXIS"], h["NAXIS1"], h["NAXIS2"] = 2, 40, 30
+    h["CTYPE1"], h["CTYPE2"] = "RA---TAN", "DEC--TAN"
+    h["CRPIX1"], h["CRPIX2"] = 20.0, 15.0
+    h["CRVAL1"], h["CRVAL2"] = 150.0 * scale, 2.0 * scale
+    if cd:
+        h["CD1_1"], h["CD1_2"] = -scale / 3600.0, 0.2 * scale / 3600.0
+        h["CD2_1"], h["CD2_2"] = 0.1 * scale / 3600.0, scale / 3600.0
+    else:
+        h["CDELT1"], h["CDELT2"] = -scale / 3600.0, scale / 3600.0
+    if unit is not None:
+        h["CUNIT1"] = unit
+        h["CUNIT2"] = unit
+    return h
+
+
+_UNITS = [("ARCSEC", 3600.0), ("arcsec", 3600.0), ("ARCMIN", 60.0), ("RAD", np.pi / 180.0),
+          ("rad", np.pi / 180.0), ("arcseconds", 3600.0), ("Arcmin", 60.0), ("mas", 3.6e6)]
+
+
+@pytest.mark.parametrize("cd", [False, True])
+@pytest.mark.parametrize("unit,scale", _UNITS)
+def test_angular_unit_gives_the_same_sky_as_degrees(tmp_path, unit, scale, cd):
+    """The backend's WCS and the geometry sent to the clients agree with the
+    header written in degrees: pixel scale, pixel area, reference sky, effective
+    CDELT, CRVAL, CDELT and CUNIT."""
+    ref = _load(_write(tmp_path, _sky_header("deg", 1.0, cd), shape=(30, 40), name="deg.fits"))
+    ds = _load(_write(tmp_path, _sky_header(unit, scale, cd), shape=(30, 40), name="x.fits"))
+    g, r = ds.geometry_metadata(), ref.geometry_metadata()
+    assert g["cunit"][:2] == ["deg", "deg"]
+    assert g["pixel_scale_arcsec"] == pytest.approx(r["pixel_scale_arcsec"], rel=1e-9)
+    assert ds.spatial_pixel_area_arcsec2() == pytest.approx(ref.spatial_pixel_area_arcsec2(), rel=1e-9)
+    for key in ("crval", "cdelt", "origin", "effective_cdelt", "wcs_ref_sky_00", "wcs_ref_sky_0100"):
+        assert g[key] == pytest.approx(r[key], rel=1e-9, abs=1e-12), key
+    assert g["spacing"] == pytest.approx(r["spacing"], rel=1e-9)
+
+
+def test_one_arcsec_cdelt_is_a_one_arcsec_pixel(tmp_path):
+    """The acceptance case of the issue: CDELT = 1 in ARCSEC is a 1" pixel."""
+    h = _sky_header("ARCSEC", 1.0)
+    h["CDELT1"], h["CDELT2"] = -1.0, 1.0
+    h["CRVAL1"], h["CRVAL2"] = 540000.0, 7200.0       # 150 deg, 2 deg
+    ds = _load(_write(tmp_path, h, shape=(30, 40)))
+    g = ds.geometry_metadata()
+    assert g["pixel_scale_arcsec"] == pytest.approx(1.0, rel=1e-9)
+    assert g["cdelt"][0] == pytest.approx(-1.0 / 3600.0)
+    assert g["cdelt"][1] == pytest.approx(1.0 / 3600.0)
+    assert g["crval"][:2] == pytest.approx([150.0, 2.0])
+    assert ds.spatial_pixel_area_arcsec2() == pytest.approx(1.0, rel=1e-9)
+
+
+def test_unit_spelling_wcslib_refuses_is_reported(tmp_path):
+    ds = _load(_write(tmp_path, _sky_header("ARCSEC", 3600.0), shape=(30, 40)))
+    assert ds.wcs_sanitized_axes == [1, 2]
+    assert ds.wcs_status == "sanitized"
+
+
+def test_only_the_celestial_axes_are_scaled(tmp_path):
+    """A spectral axis in the same header keeps CRVAL/CDELT/CUNIT; a degenerate or
+    non-celestial axis is never touched by the angular conversion."""
+    h = _cube_header(cunit1="ARCSEC", cunit2="ARCSEC")
+    ds = _load(_write(tmp_path, h))
+    assert ds.sanitized_header["CRVAL3"] == h["CRVAL3"]
+    assert ds.sanitized_header["CDELT3"] == h["CDELT3"]
+    assert ds.sanitized_header["CUNIT3"] == "Hz"
+    assert ds.sanitized_header["CDELT2"] == pytest.approx(0.001 / 3600.0)
+
+
+def test_pc_matrix_is_left_alone(tmp_path):
+    """CDELT carries the scale; PC is a rotation and must not be scaled."""
+    h = _sky_header("ARCSEC", 3600.0)
+    h["PC1_1"], h["PC1_2"], h["PC2_1"], h["PC2_2"] = 0.8, -0.6, 0.6, 0.8
+    ds = _load(_write(tmp_path, h, shape=(30, 40)))
+    assert ds.sanitized_header["PC1_2"] == -0.6
+    assert ds.geometry_metadata()["pixel_scale_arcsec"] == pytest.approx(1.0, rel=1e-9)
+
+
+def test_a_missing_cdelt_is_one_arcsec_not_one_degree(tmp_path):
+    """No CDELT means 1 of the axis' unit: with ARCSEC that is a 1" pixel."""
+    h = _sky_header("ARCSEC", 1.0)
+    del h["CDELT1"], h["CDELT2"]
+    h["CRVAL1"], h["CRVAL2"] = 540000.0, 7200.0
+    ds = _load(_write(tmp_path, h, shape=(30, 40)))
+    g = ds.geometry_metadata()
+    assert g["pixel_scale_arcsec"] == pytest.approx(1.0, rel=1e-9)
+    assert g["cdelt"][:2] == pytest.approx([1.0 / 3600.0, 1.0 / 3600.0])

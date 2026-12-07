@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include <QMutex>
 #include <QMutexLocker>
@@ -66,7 +67,27 @@ AstroUtils::AstroUtils(const std::string &filepath)
       cunit{ }
 {
     const QMutexLocker locker(&libwcsHeaderMutex());
-    this->wcs = GetWCSFITS(this->filepath.data(), 0);
+    int lhead = 0;
+    int nbhead = 0;
+    char *header = fitsrhead(this->filepath.data(), &lhead, &nbhead);
+
+    // libwcs reads CRVAL/CDELT as degrees whatever CUNIT says: a celestial axis
+    // in ARCSEC, ARCMIN or RAD is rewritten in degrees first, the way the
+    // backend reads the same file (issue #710). Any other header keeps the
+    // library's own reader.
+    std::string degrees;
+    if (header) {
+        std::vector<std::string> cards = visivo::splitFitsHeaderString(
+                std::string(header, strnlen(header, static_cast<std::size_t>(lhead))));
+        if (visivo::celestialAxesToDegrees(cards))
+            degrees = visivo::buildFitsHeaderString(cards);
+    }
+    if (!degrees.empty()) {
+        hlength(degrees.data(), static_cast<int>(degrees.size()));
+        this->wcs = wcsinit(degrees.data());
+    } else {
+        this->wcs = GetWCSFITS(this->filepath.data(), 0);
+    }
     setwcsdeg(this->wcs, 1);
 
     if (!this->isSimulation()) {
@@ -76,10 +97,12 @@ AstroUtils::AstroUtils(const std::string &filepath)
         this->secpix = 3600. * wcsdist(ra1, dec1, ra2, dec2);
     }
 
-    int lhead = 0;
-    int nbhead = 0;
-    char *header = fitsrhead(this->filepath.data(), &lhead, &nbhead);
-    this->readHeaderKeywords(header);
+    if (!degrees.empty()) {
+        hlength(degrees.data(), static_cast<int>(degrees.size()));
+        this->readHeaderKeywords(degrees.data());
+    } else {
+        this->readHeaderKeywords(header);
+    }
     free(header);
 }
 
@@ -100,10 +123,14 @@ AstroUtils::AstroUtils(const std::vector<std::string> &headerCards)
     // by END. That is exactly what the backend hands over, so nothing has to be
     // reformatted - only padded, since a card arrives trimmed.
     const QMutexLocker locker(&libwcsHeaderMutex());
-    std::string header = visivo::buildFitsHeaderString(headerCards);
+    // A celestial axis in ARCSEC, ARCMIN or RAD is read as degrees, as the
+    // backend does for the geometry it serves (issue #710).
+    std::vector<std::string> degreeCards = headerCards;
+    visivo::celestialAxesToDegrees(degreeCards);
+    std::string header = visivo::buildFitsHeaderString(degreeCards);
     // The WCS from an AIPS GLS read as wcslib (the backend) reads it; the
     // keywords below are the file's own.
-    std::string wcsHeader = visivo::buildFitsHeaderString(visivo::aipsGlsAsSfl(headerCards));
+    std::string wcsHeader = visivo::buildFitsHeaderString(visivo::aipsGlsAsSfl(degreeCards));
 
     // libwcs keeps the header length in a FILE-STATIC (hlength/gethlength), set
     // by whoever last read a header. Without setting it for THIS string, the

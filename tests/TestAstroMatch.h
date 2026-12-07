@@ -25,4 +25,7 @@ private slots:
     void imagesWithoutSkyAreRefused();
     void aCubeViewKeepsItsAngularHeightOnAnImage();
     void anImageViewKeepsItsAngularHeightOnACube();
+    void anAngularUnitOtherThanDegreesGivesTheSameSkyAsDegrees_data();
+    void anAngularUnitOtherThanDegreesGivesTheSameSkyAsDegrees();
+    void aLocalFileInArcsecondsGivesTheSameSkyAsDegrees();
 };

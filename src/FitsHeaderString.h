@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace visivo {
@@ -44,6 +45,20 @@ inline std::string buildFitsHeaderString(const std::vector<std::string> &cards)
     end.resize(kFitsCardLength, ' ');
     header += end;
     return header;
+}
+
+/// The cards of a flat header buffer, up to (not including) END: 80 columns each.
+inline std::vector<std::string> splitFitsHeaderString(const std::string &header)
+{
+    std::vector<std::string> cards;
+    for (std::size_t offset = 0; offset + kFitsCardLength <= header.size();
+         offset += kFitsCardLength) {
+        std::string card = header.substr(offset, kFitsCardLength);
+        if (card.compare(0, 4, "END ") == 0 || card == "END")
+            break;
+        cards.push_back(std::move(card));
+    }
+    return cards;
 }
 
 namespace detail {
@@ -241,6 +256,106 @@ inline std::vector<std::string> aipsGlsAsSfl(const std::vector<std::string> &car
         out.push_back(card);
     }
     return out;
+}
+
+/// A celestial CTYPE: the longitude/latitude pairs WCSLIB and the backend
+/// (``ScientificFitsDataset._is_celestial_ctype``) both recognise.
+inline bool isCelestialCtype(const std::string &ctype)
+{
+    static const char *const prefixes[] = { "RA--", "DEC-", "GLON", "GLAT", "ELON", "ELAT",
+                                            "HLON", "HLAT", "SLON", "SLAT", "TLON", "TLAT" };
+    std::string token = detail::trimmed(ctype);
+    for (char &c : token)
+        if (c >= 'a' && c <= 'z')
+            c = static_cast<char>(c - 'a' + 'A');
+    for (const char *prefix : prefixes)
+        if (token.compare(0, 4, prefix) == 0)
+            return true;
+    return false;
+}
+
+/// Degrees in one ``unit`` of an angular CUNIT, 0 when the unit is not one this
+/// knows (an empty one included). Case-insensitive, like the backend's table.
+inline double degreesPerAngularUnit(const std::string &unit)
+{
+    std::string key = detail::trimmed(unit);
+    for (char &c : key)
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+    if (key == "deg" || key == "degree" || key == "degrees")
+        return 1.0;
+    if (key == "arcmin" || key == "arcminute" || key == "arcminutes")
+        return 1.0 / 60.0;
+    if (key == "arcsec" || key == "arcsecond" || key == "arcseconds")
+        return 1.0 / 3600.0;
+    if (key == "mas")
+        return 1.0 / 3.6e6;
+    if (key == "rad" || key == "radian" || key == "radians")
+        return 180.0 / 3.14159265358979323846;
+    return 0.0;
+}
+
+/// Read the celestial axes of ``cards`` as degrees (issue #710). libwcs, like
+/// the viewers that take CRVAL/CDELT from it, reads those numbers as degrees
+/// whatever CUNIT says, so an axis written in ARCSEC, ARCMIN or RAD came out
+/// 3600, 60 or 57.3 times too large. The backend converts the same keywords in
+/// the header it serves its own geometry from; doing it here, on the cards of a
+/// local file and of a remote one alike, keeps both sides on one sky.
+///
+/// For each celestial axis with an angular CUNIT other than degrees: CRVAL,
+/// CDELT and the CD row of that axis are multiplied by the unit's degrees and
+/// CUNIT is written 'deg'. PC is a rotation and stays. Returns true when a card
+/// changed.
+inline bool celestialAxesToDegrees(std::vector<std::string> &cards)
+{
+    bool changed = false;
+    for (int axis = 1; axis <= 9; ++axis) {
+        const std::string axisText = std::to_string(axis);
+        std::string ctype, unit;
+        std::size_t unitCard = cards.size();
+        bool hasCdelt = false, hasCd = false;
+        for (std::size_t i = 0; i < cards.size(); ++i) {
+            std::string key, value;
+            if (!detail::cardKeyValue(cards[i], key, value))
+                continue;
+            hasCdelt = hasCdelt || key == "CDELT" + axisText;
+            hasCd = hasCd || (key.size() == 5 && key.compare(0, 2, "CD") == 0
+                              && key[2] == axisText[0] && key[3] == '_');
+            if (key == "CTYPE" + axisText)
+                ctype = value;
+            else if (key == "CUNIT" + axisText) {
+                unit = value;
+                unitCard = i;
+            }
+        }
+        if (unitCard == cards.size() || !isCelestialCtype(ctype))
+            continue;
+        const double factor = degreesPerAngularUnit(unit);
+        if (factor <= 0.0 || factor == 1.0)
+            continue;
+        for (std::string &card : cards) {
+            std::string key, value;
+            if (!detail::cardKeyValue(card, key, value))
+                continue;
+            // The world axis is the first index of a CD element: CDi_j.
+            const bool cd = key.size() == 5 && key.compare(0, 2, "CD") == 0 && key[2] == axisText[0]
+                    && key[3] == '_' && key[4] >= '1' && key[4] <= '9';
+            double number = 0.0;
+            if ((key == "CRVAL" + axisText || key == "CDELT" + axisText || cd)
+                && detail::fitsReal(value, number))
+                card = detail::numberCard(key, number * factor);
+        }
+        std::string unitText = "CUNIT" + axisText;
+        unitText.resize(8, ' ');
+        unitText += "= 'deg'";
+        unitText.resize(kFitsCardLength, ' ');
+        cards[unitCard] = unitText;
+        // A missing CDELT is 1 of the axis' unit: 1 arcsec, not 1 deg.
+        if (!hasCdelt && !hasCd)
+            cards.push_back(detail::numberCard("CDELT" + axisText, factor));
+        changed = true;
+    }
+    return changed;
 }
 
 }   // namespace visivo
