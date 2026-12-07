@@ -10860,6 +10860,26 @@ LinkedCameraSync::Pose vtkWindowCube::sliceCameraPose() const
     return firstRendererPose(this->sliceWin);
 }
 
+void vtkWindowCube::refitIfViewportChanged(bool slice)
+{
+    if (this->m_movieFrameActive)
+        return;   // a movie frame is drawn at the movie's shape, not the pane's
+    auto *win = slice ? this->sliceWin.GetPointer() : this->momentWin.GetPointer();
+    auto *renderers = win ? win->GetRenderers() : nullptr;
+    auto *renderer = renderers ? renderers->GetFirstRenderer() : nullptr;
+    const int *size = renderer ? renderer->GetSize() : nullptr;
+    if (!size)
+        return;
+    auto &gate = slice ? this->m_sliceRefitGate : this->m_momentRefitGate;
+    const auto &fitted = slice ? this->m_slice2dFitSize : this->m_moment2dFitSize;
+    if (!gate.shouldRefit({ size[0], size[1] }, fitted))
+        return;
+    // Out of the frame: the fit renders, and a render inside the observer of a render
+    // would draw the pane twice over. Not forced: if the pane is back at the fitted size by
+    // then, the user's zoom stays.
+    QTimer::singleShot(0, this, [this, slice]() { this->layout2dPaneFor(slice, /*force=*/false); });
+}
+
 void vtkWindowCube::onMomentCameraFrame()
 {
     if (this->m_momentOverlayFollow.frame(firstRendererPose(this->momentWin)))
