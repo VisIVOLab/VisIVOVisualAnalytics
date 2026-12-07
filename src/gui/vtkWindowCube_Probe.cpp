@@ -511,13 +511,10 @@ void vtkWindowCube::updateProbeReadout(vtkImageData *imageData)
         QString axis0 = this->remoteFormatAxisCoordinate(0, this->probeVoxel[0]);
         QString axis1 = this->remoteFormatAxisCoordinate(1, this->probeVoxel[1]);
         if (this->remoteHasCelestialAxes()) {
-            bool ok0 = false;
-            bool ok1 = false;
-            const double nativeX = this->remoteVoxelToWcs(0, this->probeVoxel[0], &ok0);
-            const double nativeY = this->remoteVoxelToWcs(1, this->probeVoxel[1], &ok1);
-            double frameX = nativeX;
-            double frameY = nativeY;
-            if (ok0 && ok1 && this->convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY)) {
+            // Through the file's projection (issue #741), as the axes read.
+            double frameX = 0.0;
+            double frameY = 0.0;
+            if (this->remoteFrameSkyAt(this->probeVoxel[0], this->probeVoxel[1], frameX, frameY)) {
                 axis0 = this->formatRemoteOverlayCoordinate(0, frameX);
                 axis1 = this->formatRemoteOverlayCoordinate(1, frameY);
                 haveWcs = true;
@@ -671,18 +668,14 @@ void vtkWindowCube::applyProbeSpectrum(const QVector<double> &spectral,
         QString axis0 = this->remoteFormatAxisCoordinate(0, voxel[0]);
         QString axis1 = this->remoteFormatAxisCoordinate(1, voxel[1]);
         if (this->remoteHasCelestialAxes()) {
-            bool ok0 = false, ok1 = false;
-            const double nativeX = this->remoteVoxelToWcs(0, voxel[0], &ok0);
-            const double nativeY = this->remoteVoxelToWcs(1, voxel[1], &ok1);
-            double frameX = nativeX, frameY = nativeY;
-            if (ok0 && ok1
-                && this->convertRemoteCelestialCoordinates(nativeX, nativeY, frameX, frameY)) {
-                // Five decimals in degrees (0.04″): a line of sight's provenance must
-                // name its pixel; the readout's two (36″) span several.
-                constexpr double kPixelPrecisionSpan = 4e-4;
-                axis0 = this->formatRemoteOverlayCoordinate(0, frameX, kPixelPrecisionSpan);
-                axis1 = this->formatRemoteOverlayCoordinate(1, frameY, kPixelPrecisionSpan);
-            }
+            // A pixel off the projection has no sky position: none is written.
+            double frameX = std::numeric_limits<double>::quiet_NaN(), frameY = frameX;
+            this->remoteFrameSkyAt(voxel[0], voxel[1], frameX, frameY);
+            // Five decimals in degrees (0.04″): a line of sight's provenance must
+            // name its pixel; the readout's two (36″) span several.
+            constexpr double kPixelPrecisionSpan = 4e-4;
+            axis0 = this->formatRemoteOverlayCoordinate(0, frameX, kPixelPrecisionSpan);
+            axis1 = this->formatRemoteOverlayCoordinate(1, frameY, kPixelPrecisionSpan);
         }
         wcsLabel = u"%1=%2  %3=%4"_s.arg(this->selectedFrameAxisTitle(0), axis0,
                                          this->selectedFrameAxisTitle(1), axis1);

@@ -26,6 +26,7 @@
 #include "LinkedWindowRegistry.h"
 #include "SkyCursorOverlay.h"
 #include "LinkedDatasetSky.h"
+#include "SkyProjection.h"
 #include "AstroUtils.h"
 #include "LinkedViewFrame.h"
 #include "RegionImport.h"
@@ -2823,6 +2824,9 @@ protected:
     void clearCatalogueOverlay();
     void setCatalogueOverlayVisible(bool visible);
     void rebuildCatalogueOverlay();
+    /// Moves the sky sources to where the file's projection puts them, once its
+    /// header has arrived (they were placed on the linear plane until then).
+    void reprojectCatalogueOverlay();
     void updateCatalogueOverlayLabels();
     void refreshCatalogueOverlayInteraction(int displayX, int displayY, bool fromClick);
     int catalogueSourceIndexNearDisplayPosition(int displayX, int displayY,
@@ -3407,6 +3411,19 @@ protected:
     bool catalogueBlockedByFrame(const QString &title);
     bool convertRemoteCelestialCoordinates(double nativeX, double nativeY, double &frameX,
                                            double &frameY) const;
+    /// The sky position of cube pixel (@p voxelX, @p voxelY) (0-based, full
+    /// resolution) in the file's own frame, through its projection once the header
+    /// has arrived (requestSkyHeader), the linear plane about CRPIX until then
+    /// (SkyProjection.h). False without celestial axes or off the projection.
+    bool remoteNativeSkyAt(double voxelX, double voxelY, double &lon, double &lat) const;
+    /// The same in the frame the menu selects (convertRemoteCelestialCoordinates).
+    bool remoteFrameSkyAt(double voxelX, double voxelY, double &frameX, double &frameY) const;
+    /// The cube pixel at (@p lon, @p lat) in the file's own frame: the inverse.
+    bool remoteNativePixelAt(double lon, double lat, double &voxelX, double &voxelY) const;
+    visivo::skyproj::LinearPlane remoteLinearSkyPlane() const;
+    /// Starts reading the header the projection comes from, off the GUI thread
+    /// (LinkedDatasetSky::request); the axes and readouts redraw when it arrives.
+    void requestSkyHeader();
     // Coordinate @p axis (0 or 1) of voxel (@p voxelX, @p voxelY) in the selected
     // frame: both pixel axes feed both sky coordinates once the frame differs
     // from the native one. Without WCS, the voxel index (as remoteVoxelToWcs).

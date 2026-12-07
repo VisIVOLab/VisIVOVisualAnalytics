@@ -566,9 +566,16 @@ Spectra (probe, 3-D pick, region, stack) open in a pane; their controls are in
 - *View ▸ Sky Grid on the 2-D Panes*: sky-coordinate ticks on the slice and
   maps. Frame (*Galactic*, *FK5*, *Ecliptic*; a cube opens in its own) and
   format (*Sexagesimal*, *Decimal*) are in the *WCS* menu. Each axis is labelled with the coordinate
-  along that edge.
+  along that edge. Sky coordinates (the ticks, the cursor readout, the
+  spectrum's position, the PV path's ends, the catalogue overlay) go through
+  the file's own projection (SFL, SIN, TAN, CAR, AIPS GLS and the others),
+  read from its header as the image viewer does, so they stay right at the
+  corners of a wide cube. For the first moment after a cube opens, before its
+  header has arrived, they are read on the linear plane about the reference
+  pixel, then redrawn.
 - *View ▸ WCS Box in the 3-D View*: a labelled box with RA, Dec and velocity
-  ticks around the volume.
+  ticks around the volume. The RA and Dec ranges are read through the
+  projection along the box's edges; the spectral axis is linear.
 - Beam: when the header has `BMAJ` and `BMIN` (and `BPA`), the 2-D slice shows
   the beam as a white ellipse in the bottom-left corner. Structures of about
   the beam's size are only marginally resolved. Beam sizes are written in the

@@ -10,6 +10,9 @@
 
 #include <QTest>
 
+#include <cmath>
+#include <cstdlib>
+
 namespace {
 // astropy hands over card images; a trailing-space-trimmed one is what arrives.
 const std::vector<std::string> kCards = {
@@ -82,4 +85,90 @@ void TestFitsHeaderString::noCardsStillYieldsAParseableHeader()
     const std::string header = visivo::buildFitsHeaderString({});
     QCOMPARE(header.size(), visivo::kFitsCardLength);
     QCOMPARE(header.substr(0, 3), std::string("END"));
+}
+
+void TestFitsHeaderString::anAipsGlsIsReadAsTheSflWcslibReads()
+{
+    // GLS at +45 (issue #741): the reference moves along DEC to the equator,
+    // 45 / 0.0016667 = 26999.46 pixels below, and both axes say SFL.
+    const std::vector<std::string> cards = {
+        "NAXIS   =                    3",
+        "CTYPE1  = 'RA---GLS'           / comment",
+        "CTYPE2  = 'DEC--GLS'",
+        "CTYPE3  = 'VRAD    '",
+        "CRVAL1  =                210.0",
+        "CRVAL2  =                 45.0 / reference latitude",
+        "CRPIX1  =                121.0",
+        "CRPIX2  =                121.0",
+        "CDELT1  =           -0.0016667",
+        "CDELT2  =            0.0016667",
+    };
+    const auto out = visivo::aipsGlsAsSfl(cards);
+    QCOMPARE(out.size(), cards.size());
+    QCOMPARE(out[1].substr(0, 20), std::string("CTYPE1  = 'RA---SFL'"));
+    QCOMPARE(out[2].substr(0, 20), std::string("CTYPE2  = 'DEC--SFL'"));
+    QCOMPARE(out[3], cards[3]);
+    QCOMPARE(out[4], cards[4]);
+    QCOMPARE(std::strtod(out[5].substr(10).c_str(), nullptr), 0.0);
+    QCOMPARE(out[5].size(), visivo::kFitsCardLength);
+    QVERIFY(std::abs(std::strtod(out[7].substr(10).c_str(), nullptr) - (121.0 - 45.0 / 0.0016667))
+            < 1e-9);
+    QCOMPARE(out[6], cards[6]);
+}
+
+void TestFitsHeaderString::aHeaderWithoutGlsOrRotatedIsPassedThrough()
+{
+    QCOMPARE(visivo::aipsGlsAsSfl(kCards), kCards);
+    // A rotated GLS has no SFL equivalent: it stays as written.
+    const std::vector<std::string> rotated = {
+        "CTYPE1  = 'RA---GLS'", "CTYPE2  = 'DEC--GLS'", "CRVAL2  =                 45.0",
+        "CDELT2  =            0.0016667", "CROTA2  =                 10.0",
+    };
+    QCOMPARE(visivo::aipsGlsAsSfl(rotated), rotated);
+    const std::vector<std::string> cd = {
+        "CTYPE1  = 'RA---GLS'", "CTYPE2  = 'DEC--GLS'", "CRVAL2  =                 45.0",
+        "CD1_1   =           -0.0016667", "CD2_2   =            0.0016667",
+    };
+    QCOMPARE(visivo::aipsGlsAsSfl(cd), cd);
+    const std::vector<std::string> legacyPc = {
+        "CTYPE1  = 'RA---GLS'", "CTYPE2  = 'DEC--GLS'", "CRVAL2  =                 45.0",
+        "CDELT2  =            0.0016667", "PC001002=                 -0.5",
+    };
+    QCOMPARE(visivo::aipsGlsAsSfl(legacyPc), legacyPc);
+}
+
+void TestFitsHeaderString::aGlsWithoutItsLatitudeScaleIsPassedThrough()
+{
+    // No CDELT2: libwcs takes the latitude scale from CDELT1, so the shift the
+    // rewrite would compute with a default of 1 put the reference at 0.075 deg
+    // instead of 45. No CRPIX2: the same with libwcs's own default.
+    const std::vector<std::string> noCdelt = {
+        "CTYPE1  = 'RA---GLS'", "CTYPE2  = 'DEC--GLS'", "CRVAL1  =                210.0",
+        "CRVAL2  =                 45.0", "CRPIX1  =                121.0",
+        "CRPIX2  =                121.0", "CDELT1  =           -0.0016667",
+    };
+    QCOMPARE(visivo::aipsGlsAsSfl(noCdelt), noCdelt);
+    const std::vector<std::string> noCrpix = {
+        "CTYPE1  = 'RA---GLS'", "CTYPE2  = 'DEC--GLS'", "CRVAL2  =                 45.0",
+        "CDELT1  =           -0.0016667", "CDELT2  =            0.0016667",
+    };
+    QCOMPARE(visivo::aipsGlsAsSfl(noCrpix), noCrpix);
+}
+
+void TestFitsHeaderString::aFitsDExponentIsReadAsAnExponent()
+{
+    // 1.6667D-3 is FITS for 1.6667E-3, not 1.6667: the shift is 45 / 0.0016667.
+    const std::vector<std::string> cards = {
+        "CTYPE1  = 'RA---GLS'", "CTYPE2  = 'DEC--GLS'", "CRVAL2  =               4.5D+1",
+        "CRPIX2  =                121.0", "CDELT2  =            1.6667D-3",
+    };
+    const auto out = visivo::aipsGlsAsSfl(cards);
+    QVERIFY(std::abs(std::strtod(out[3].substr(10).c_str(), nullptr) - (121.0 - 45.0 / 0.0016667))
+            < 1e-9);
+    // A value that is not a number at all: left as written.
+    const std::vector<std::string> bad = {
+        "CTYPE1  = 'RA---GLS'", "CTYPE2  = 'DEC--GLS'", "CRVAL2  = 'forty-five'",
+        "CDELT2  =            0.0016667",
+    };
+    QCOMPARE(visivo::aipsGlsAsSfl(bad), bad);
 }

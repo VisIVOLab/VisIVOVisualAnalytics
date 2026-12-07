@@ -13,6 +13,7 @@
 #include "RegionModel.h"
 #include "WcsAxisTicks.h"
 #include "SkyCursorOverlay.h"
+#include "SkyProjection.h"
 #include "AstroUtils.h"
 #include "app/DatasetUsers.h"
 #include "LinkedDatasetSky.h"
@@ -1118,6 +1119,9 @@ protected:
     /// The sky position of a pixel (the units remoteVoxelToWcs takes) in the
     /// file's own frame, through its real projection; false off the projection.
     bool remoteNativeSkyAt(double voxelX, double voxelY, double &lon, double &lat) const;
+    /// The open response's linear plane about CRPIX: the stand-in for the
+    /// projection until the header has arrived (SkyProjection.h).
+    visivo::skyproj::LinearPlane remoteLinearSkyPlane() const;
     /// Starts reading the header the projection comes from, off the GUI thread
     /// (see LinkedDatasetSky::request); the axes and readout redraw when it arrives.
     void requestSkyHeader();

@@ -14,4 +14,8 @@ private slots:
     void aLongValueKeepsItsContinuationCards();
     void theBufferAlwaysEndsWithAPaddedEnd();
     void noCardsStillYieldsAParseableHeader();
+    void anAipsGlsIsReadAsTheSflWcslibReads();
+    void aHeaderWithoutGlsOrRotatedIsPassedThrough();
+    void aFitsDExponentIsReadAsAnExponent();
+    void aGlsWithoutItsLatitudeScaleIsPassedThrough();
 };

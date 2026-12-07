@@ -101,13 +101,16 @@ AstroUtils::AstroUtils(const std::vector<std::string> &headerCards)
     // reformatted - only padded, since a card arrives trimmed.
     const QMutexLocker locker(&libwcsHeaderMutex());
     std::string header = visivo::buildFitsHeaderString(headerCards);
+    // The WCS from an AIPS GLS read as wcslib (the backend) reads it; the
+    // keywords below are the file's own.
+    std::string wcsHeader = visivo::buildFitsHeaderString(visivo::aipsGlsAsSfl(headerCards));
 
     // libwcs keeps the header length in a FILE-STATIC (hlength/gethlength), set
     // by whoever last read a header. Without setting it for THIS string, the
     // parse runs with another header's length - reading past the end of this
     // buffer, or stopping before its keywords.
-    hlength(header.data(), static_cast<int>(header.size()));
-    this->wcs = wcsinit(header.data());
+    hlength(wcsHeader.data(), static_cast<int>(wcsHeader.size()));
+    this->wcs = wcsinit(wcsHeader.data());
     if (this->wcs) {
         setwcsdeg(this->wcs, 1);
         if (!this->isSimulation()) {
@@ -224,6 +227,25 @@ bool AstroUtils::pixelToNative(double px, double py, double &lon, double &lat)
     // libwcs counts pixels from 1; the viewers' worlds from 0.
     pix2wcs(this->wcs, px + 1.0, py + 1.0, &lon, &lat);
     return this->wcs->offscl != 1 && std::isfinite(lon) && std::isfinite(lat);
+}
+
+bool AstroUtils::nativeToPixel(double lon, double lat, double &px, double &py)
+{
+    if (!this->hasSky() || nowcs(this->wcs) || !std::isfinite(lon) || !std::isfinite(lat))
+        return false;
+    // The input system is state of the WCS too (see pixelToNative).
+    char coorsys[80];
+    wcscstr(coorsys, this->wcs->syswcs, this->wcs->equinox, this->wcs->epoch);
+    wcsininit(this->wcs, coorsys);
+    int offscale = 0;
+    double x = 0.0, y = 0.0;
+    wcs2pix(this->wcs, lon, lat, &x, &y, &offscale);
+    // 1 is off the projection; 2 is only off the image (see pixelToPixel).
+    if (offscale == 1 || !std::isfinite(x) || !std::isfinite(y))
+        return false;
+    px = x - 1.0;
+    py = y - 1.0;
+    return true;
 }
 
 bool AstroUtils::pixelJacobian(AstroUtils &to, double px, double py, std::array<double, 4> &m)
