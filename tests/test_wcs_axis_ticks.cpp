@@ -140,6 +140,32 @@ void TestWcsAxisTicks::theRightMarginHoldsHalfTheLastXLabel()
     QCOMPARE(visivo::xAxisRightGutterNeeded(0.0), 4.0);
 }
 
+void TestWcsAxisTicks::oneMeasuringPassSettlesBothGutters()
+{
+    // The first frame of a panel layout: the right margin is still the plain view's 34 px and
+    // the last label (70 px) needs 39. One pass reports it, so the caller refits the picture
+    // in the same pass instead of leaving it to the next frame (#776).
+    auto step = visivo::wcsGutterStep(136.0, 40.0, 18.0, 34.0, 70.0, 600.0, true);
+    QVERIFY(step.changed);
+    QCOMPARE(step.right, 39.0);
+    QCOMPARE(step.left, 136.0);   // the y labels fit the default gutter
+    // Measured again with the new margin, nothing moves: the pass ends there.
+    step = visivo::wcsGutterStep(step.left, 40.0, 18.0, step.right, 70.0, 600.0, true);
+    QVERIFY(!step.changed);
+    // The two are measured apart: every y label blank, the x ones still ask for room.
+    step = visivo::wcsGutterStep(136.0, 0.0, 18.0, 34.0, 70.0, 600.0, true);
+    QCOMPARE(step.left, 136.0);
+    QCOMPARE(step.right, 39.0);
+    // ...and the other way round, wide y labels grow the left gutter at once.
+    step = visivo::wcsGutterStep(136.0, 140.0, 18.0, 34.0, 0.0, 600.0, true);
+    QVERIFY(step.left > 136.0);
+    QCOMPARE(step.right, 34.0);
+    // The plain view never measures the right margin.
+    step = visivo::wcsGutterStep(136.0, 40.0, 18.0, 34.0, 200.0, 600.0, false);
+    QVERIFY(!step.changed);
+    QCOMPARE(step.right, 34.0);
+}
+
 void TestWcsAxisTicks::aLinearAxisPrintsZeroNotRoundingNoise()
 {
     // x = 0 of a 0..3 AU axis came out of the pixel-to-world map as 1.63e-16.

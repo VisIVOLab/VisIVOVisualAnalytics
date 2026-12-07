@@ -492,11 +492,6 @@ void vtkWindowImage::updateWcsOverlay()
     // The two are measured apart: past a projection's edge the y labels can all be blank
     // while the x labels are not.
     if (this->wcsGutterPasses < 2) {
-        const double used = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
-        const double next = labelWidth > 0.0
-                ? visivo::yAxisGutterNext(
-                        used, visivo::yAxisGutterNeeded(labelWidth, 2.0 * titleHalf), size[0])
-                : used;
         double xLabelWidth = 0.0;
         for (auto &tick : this->overlayXTickActors) {
             if (!tick || !tick->GetVisibility())
@@ -505,16 +500,25 @@ void vtkWindowImage::updateWcsOverlay()
             tick->GetBoundingBox(renderer, bbox);
             xLabelWidth = std::max(xLabelWidth, bbox[1] - bbox[0]);
         }
+        const double used = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
         const double usedRight = visivo::yAxisGutterUsed(this->wcsRightGutter, size[0],
                                                          kWcsRightGutterMin);
-        const double nextRight = this->panelsActive() && xLabelWidth > 0.0
-                ? visivo::yAxisGutterNext(usedRight, visivo::xAxisRightGutterNeeded(xLabelWidth),
-                                          size[0], kWcsRightGutterMin)
-                : usedRight;
-        if (next != used || nextRight != usedRight) {
-            this->wcsLeftGutter = next;
-            this->wcsRightGutter = nextRight;
+        const visivo::WcsGutterStep step =
+                visivo::wcsGutterStep(used, labelWidth, 2.0 * titleHalf, usedRight, xLabelWidth,
+                                      size[0], this->panelsActive(), kWcsRightGutterMin);
+        if (step.changed) {
+            this->wcsLeftGutter = step.left;
+            this->wcsRightGutter = step.right;
             this->invalidateWcsOverlayCache();
+            // This pass runs at the end of a frame, so what it changes is shown by the next
+            // one. A panel's picture is fitted inside the axes' room: fitted again here, with
+            // the room the labels asked for, not at the next frame's start, which drew that
+            // frame's axes for the old camera and left the first frame with the label cut
+            // (#776). The nested redraw reads the refitted camera; one more frame shows it.
+            if (this->panelsActive()) {
+                this->applyPanelFit(false);
+                this->requestWcsOverlayRender();
+            }
             ++this->wcsGutterPasses;
             this->updateWcsOverlay();
             --this->wcsGutterPasses;

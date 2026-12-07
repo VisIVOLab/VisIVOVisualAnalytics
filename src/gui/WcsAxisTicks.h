@@ -349,6 +349,34 @@ inline double yAxisGutterNext(double used, double needed, double width, double m
     return used;
 }
 
+/// What one measuring pass of the axes decides about the two gutters.
+struct WcsGutterStep
+{
+    double left{ 0.0 };    ///< the left gutter to draw with
+    double right{ 0.0 };   ///< the right margin to draw with
+    bool changed{ false }; ///< either one moved: the axes are drawn again, a panel's picture refitted
+};
+
+/// The two gutters after measuring the labels as drawn. The y labels (@p yLabelWidth, with the
+/// title's @p titleThickness) set the left one; the x labels (@p xLabelWidth) set the right
+/// one, which is measured only in the panel layouts (@p measureRight, #776) and otherwise stays
+/// as it is (@p rightMinimum is the plain view's margin). A width of 0 (every label blank past a projection's edge) leaves
+/// that gutter as it is, so the two are measured apart.
+inline WcsGutterStep wcsGutterStep(double usedLeft, double yLabelWidth, double titleThickness,
+                                   double usedRight, double xLabelWidth, double width,
+                                   bool measureRight, double rightMinimum = 34.0)
+{
+    WcsGutterStep step;
+    step.left = yLabelWidth > 0.0
+            ? yAxisGutterNext(usedLeft, yAxisGutterNeeded(yLabelWidth, titleThickness), width)
+            : usedLeft;
+    step.right = measureRight && xLabelWidth > 0.0
+            ? yAxisGutterNext(usedRight, xAxisRightGutterNeeded(xLabelWidth), width, rightMinimum)
+            : usedRight;
+    step.changed = step.left != usedLeft || step.right != usedRight;
+    return step;
+}
+
 }   // namespace visivo
 
 #endif   // WCS_AXIS_TICKS_H
