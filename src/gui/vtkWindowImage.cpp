@@ -33,6 +33,8 @@
 #include "theme/DockWidgets.h"
 #include "theme/VisivoTheme.h"
 #include "DatasetBeamControl.h"
+#include "DatasetUnitControl.h"
+#include "LutColourBar.h"
 #include "InspectorPanel.h"
 #include "RegionSessionController.h"
 #include "WorkspaceChrome.h"
@@ -3586,10 +3588,23 @@ void vtkWindowImage::markDisplayStateAdjusted(const char *reason)
 
 // ── Beam ellipse indicator ───────────────────────────────────────────────────
 
-void vtkWindowImage::setUnitAndBeamSource(const QString &unitNote, const QString &beamSource)
+void vtkWindowImage::setUnitAndBeamSource(const QString &unitNote, const QString &beamSource,
+                                          const QString &unitSource)
 {
     m_intensityUnitNote = unitNote;
+    m_intensityUnitSource = unitSource;
     m_beamSource = beamSource;
+    this->refreshUnitAndBeamRows();
+}
+
+void vtkWindowImage::setIntensityUnit(const QString &unit, const QString &note,
+                                      const QString &source)
+{
+    remoteDatasetBunit = unit;
+    m_intensityUnitNote = note;
+    m_intensityUnitSource = source;
+    if (this->colourBar)
+        this->colourBar->setTitle(unit);
     this->refreshUnitAndBeamRows();
 }
 
@@ -3647,16 +3662,24 @@ void vtkWindowImage::refreshUnitAndBeamRows()
         // another layer's, which shows its own BUNIT as the header gives it.
         const bool base = this->selectedLayerPath() == this->filepath;
         const QString note = base ? m_intensityUnitNote : QString();
-        InspectorPanel::applyValueStyle(
-                m_unitValueLabel, visivo::beam::unitDisplay(this->selectedLayerBunit(), note));
-        m_unitValueLabel->setToolTip(
-                !note.isEmpty() ? note
-                                : (base ? QString()
-                                        : u"BUNIT of the selected layer: %1"_s.arg(
-                                                visivo::datasetDisplayName(this->selectedLayerPath()))));
+        const QString shown = visivo::beam::unitDisplay(this->selectedLayerBunit(), note,
+                                                        base ? m_intensityUnitSource : QString());
+        InspectorPanel::applyValueStyle(m_unitValueLabel, shown);
+        // The whole value in the tooltip: a narrow Inspector elides it.
+        const QString why = !note.isEmpty()
+                ? note
+                : (base ? QString()
+                        : u"BUNIT of the selected layer: %1"_s.arg(
+                                visivo::datasetDisplayName(this->selectedLayerPath())));
+        m_unitValueLabel->setToolTip(why.isEmpty() ? shown : shown + u"\n"_s + why);
     }
     const QString selected = this->selectedLayerPath();
     const bool baseSelected = selected == this->filepath;
+    // The unit can be typed for the base image only: another layer's header is
+    // its own file's.
+    if (m_unitControl)
+        m_unitControl->setUnit(this->remoteDatasetBunit, m_intensityUnitNote,
+                               baseSelected ? m_intensityUnitSource : QString());
     if (m_beamControl) {
         if (baseSelected) {
             const double pa = std::isfinite(m_beamPaDeg) ? m_beamPaDeg : 0.0;

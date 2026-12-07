@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 from .. import cube_reduce
+from ..display_units import spectral_unit_spelling
 from ..noise_threshold import (array_pieces, channel_noise_sigma, default_threshold, flat_noise_sigma,
                                stride_for, structured_defaults)
 from ..product_cache import file_identity
@@ -99,7 +100,7 @@ def _spectral_axis(dataset: ScientificFitsDataset, shape_zyx, centres) -> dict[s
         crpix = float(dataset.sanitized_header.get(f"CRPIX{fits_axis}", 1.0))
         crval = float(dataset.sanitized_header.get(f"CRVAL{fits_axis}", 0.0))
         cdelt = float(dataset.sanitized_header.get(f"CDELT{fits_axis}", 1.0))
-        out["unit"] = str(dataset.sanitized_header.get(f"CUNIT{fits_axis}", "")).strip()
+        out["unit"] = spectral_unit_spelling(str(dataset.sanitized_header.get(f"CUNIT{fits_axis}", "")))
         out["world"] = _finite_list(crval + (centres + 1.0 - crpix) * cdelt)
         return out
     spectral = dataset.spectral_axis_metadata(0, depth - 1)

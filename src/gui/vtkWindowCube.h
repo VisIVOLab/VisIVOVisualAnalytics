@@ -127,6 +127,7 @@ class QDockWidget;
 class QFrame;
 class QLabel;
 class DatasetBeamControl;
+class DatasetUnitControl;
 class PhysicalUnitsControl;
 class QComboBox;
 class QLineEdit;
@@ -444,10 +445,15 @@ public:
     /// The values' unit and, when it did not come from BUNIT, how it was
     /// inferred (issue #416). Shown in the Inspector and on spectrum axes.
     void setIntensityUnit(const QString &unit, const QString &note);
+    /// Where the unit came from; with it the Inspector offers to type one.
+    void setIntensityUnitSource(const QString &source);
     /// Where the beam came from: "header", "user" or "none" (issue #416).
     void setBeamSource(const QString &source);
     /// The y-axis title of this cube's spectra.
     QString intensityAxisLabel() const;
+    void refreshProbeSpectrumUnit();
+    /// The last probed curve and the live spectrum follow a display-unit factor.
+    void rescaleProbeSpectrum(double factor);
 
     /// The cube's rest frequency in Hz (header RESTFRQ/RESTFREQ; 0 when absent),
     /// handed to every spectrum plot so a REST-frame line list can be placed on
@@ -3403,7 +3409,7 @@ protected:
     QPointer<QMenu> m_menuSpectralAxis;
     void setupSpectralAxisMenu();
     void requestSpectralAxis(const QString &quantity, const QString &frame, double restFreqHz,
-                             const QString &unit, bool quiet = false);
+                             const QString &unit, bool quiet = false, bool failQuietly = false);
     /// The Unit submenu of Spectral Axis: what the axis answered it can be shown in.
     QPointer<QMenu> m_menuSpectralUnit;
     void rebuildSpectralUnitMenu();
@@ -4045,9 +4051,11 @@ protected:
     double m_moment2dFitLeft{ -1. }, m_moment2dFitTop{ -1. };
     QString m_brightnessUnit;   ///< raw BUNIT for the cursor readout (may be empty)
     QString m_intensityUnitNote;   ///< how the unit was inferred without BUNIT, or empty
+    QString m_intensityUnitSource; ///< "header", "user", "inferred", "none", or empty (older backend)
     QString m_beamSource;          ///< "header", "user", "none", or empty (older backend)
     QPointer<QLabel> m_unitValueLabel;
     QPointer<DatasetBeamControl> m_beamControl;
+    QPointer<DatasetUnitControl> m_unitControl;
     void refreshUnitAndBeamRows();
 
     // ── Simulation volumes (issue #524; vtkWindowCube_Simulation.cpp) ────────

@@ -210,6 +210,10 @@ class OpenDatasetResponse(BaseModel):
     # came from.
     intensity_unit: str = ""
     intensity_unit_note: str = ""
+    # "header" (BUNIT), "user" (typed with /v1/datasets/intensity_unit,
+    # issue #742), "inferred" (TEMPSCAL/BTYPE/LABEL), "none", or "" for data
+    # with no intensity unit to state.
+    intensity_unit_source: str = ""
     # Size-aware loading policy. Clients use ``recommended_load_mode``
     # to decide whether to auto-load full resolution or default to
     # preview-only. Threshold is configurable via

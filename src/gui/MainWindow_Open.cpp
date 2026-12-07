@@ -1257,7 +1257,8 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
             imgWin->setSkyFrame(opened.radesys, opened.equinox);
             imgWin->setBeamInfo(opened.beamMajorDeg, opened.beamMinorDeg,
                                 opened.beamPaDeg);
-            imgWin->setUnitAndBeamSource(opened.intensityUnitNote, opened.beamSource);
+            imgWin->setUnitAndBeamSource(opened.intensityUnitNote, opened.beamSource,
+                                         opened.intensityUnitSource);
         }
         imgWin->setDynamicSpectrumMode(isDynspec);
         this->wireImageViewerProducts(imgWin, client.baseUrl(), client.token(),
@@ -1300,6 +1301,7 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
         cubeWin->setBeamSource(opened.beamSource);
         cubeWin->setIntensityUnit(visivo::beam::intensityUnit(opened.bunit, opened.intensityUnit),
                                   opened.intensityUnitNote);
+        cubeWin->setIntensityUnitSource(opened.intensityUnitSource);
         if (opened.simulationVolume)
             cubeWin->setPhysicalUnits(opened.physicalUnits);
         cubeWin->setRestFrequency(opened.restFreqHz);
@@ -1506,7 +1508,8 @@ vtkWindowImage *MainWindow::openVlkbImageViewer(const QString &backendPath,
                                     client.sessionId(), client.token(), this);
     win->setSkyFrame(opened.radesys, opened.equinox);   // the file's own frame (#575)
     win->setBeamInfo(opened.beamMajorDeg, opened.beamMinorDeg, opened.beamPaDeg);
-    win->setUnitAndBeamSource(opened.intensityUnitNote, opened.beamSource);
+    win->setUnitAndBeamSource(opened.intensityUnitNote, opened.beamSource,
+                              opened.intensityUnitSource);
     this->wireImageViewerProducts(win, client.baseUrl(), client.token(),
                                   client.sessionId(), opened.datasetId);
     // …and adopt the session, so the Data Hub's Combine entries see the datasets

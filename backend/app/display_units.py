@@ -75,6 +75,19 @@ def canonical_spectral_unit(unit) -> str:
     return str(unit)
 
 
+def spectral_unit_spelling(text: str | None) -> str:
+    """One spelling of a spectral-axis unit for every route (issue #742): the
+    display name of ``SPECTRAL_UNITS`` ('m/s', 'km/s', 'Hz'...) when ``text``
+    is one of those in any spelling the header or astropy gives it ('m s-1',
+    'M/S', 'm / s'), else ``text`` as it was (a unit astropy does not know, or
+    a velocity in another scale, is not re-spelled: nothing is guessed)."""
+    unit = parse_unit(text)
+    if unit is None:
+        return (text or "").strip()
+    named = canonical_spectral_unit(unit)
+    return named if named in ALL_SPECTRAL_UNITS else (text or "").strip()
+
+
 def spectral_unit_options(unit) -> list[str]:
     """The units a spectral axis in ``unit`` (an astropy unit, or its text) can
     be shown in; empty when it is neither a velocity nor a frequency."""

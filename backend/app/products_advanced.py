@@ -39,6 +39,9 @@ def load_image2d(path: str) -> tuple[np.ndarray, fits.Header, WCS]:
             raise ValueError(f"{path!r} has no image data.")
         data = np.asarray(hdu.data, dtype=np.float32)
         header = hdu.header.copy()
+        # A unit typed for a file without BUNIT (issue #742) is the file's unit here too.
+        from .fits_dataset import apply_typed_intensity_unit  # noqa: PLC0415
+        apply_typed_intensity_unit(header, path)
         # Built while the file is open: lookup-table distortions (CPDIS/D2IM)
         # live in extension HDUs that astropy reads through ``fobj``.
         wcs = _plane_wcs(header, hdul)

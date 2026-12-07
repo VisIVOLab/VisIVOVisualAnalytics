@@ -15,7 +15,7 @@ cube of its first field, or a PLUTO binary output (see *PLUTO output* below). A 
 (see *Compressed FITS* below). Any other file type is answered with
 `valid: false` ("Unsupported file type. Expected FITS (.fits, .fit, also
 compressed: .fits.gz, .fz) or HDF5 (.h5, .hdf5, .bfdata).").
-Response includes `dataset_id`, `session_id`, `kind` (`image`|`cube`), dimensions, WCS metadata (`wcs_status`, `wcs_warning_message`, `wcs_sanitized_axes`, `spacing`, `origin` (`CRVAL - CDELT * (CRPIX - 1)` on each axis: the linear value at pixel 0, which identifies the grid; on a projected sky axis it is not the sky position of pixel 0, which [`/v1/datasets/pixel_to_sky`](#post-v1datasetspixel_to_sky) or the header's WCS gives), `ctype[]`, `cunit[]`, `crval[]`, `crpix[]`, `cdelt[]` (a celestial axis written in `ARCSEC`, `ARCMIN`, `RAD` or another angular unit is converted: its `crval`, `cdelt` and `origin` are degrees and its `cunit` is `deg`, the same numbers the repaired WCS uses; a spelling WCSLIB refuses is also listed in `wcs_sanitized_axes`), and `radesys`, `equinox`: the header's `RADESYS` and `EQUINOX`, `""` and null when absent, which with the `CTYPE`s say the celestial frame of the sky axes), the spectral-axis summary (`spectral_axis_type` = the spectral `CTYPE`, `spectral_axis_unit`), beam (`beam_major`, `beam_minor`, `beam_pa` in degrees, `beam_per_channel`: true when a `BEAMS` table gives one beam per channel, the beam fields then being the header's, and `beam_source`: `header`, `user` for a beam typed with [`/v1/datasets/beam`](#post-v1datasetsbeam), `none`, or `not_applicable` for data without celestial axes such as VBT fields and raw simulation fields, where no beam can be set), `bunit` (the header's `BUNIT`, possibly empty), `simulation_volume` and `physical_units` (see [`/v1/datasets/units`](#post-v1datasetsunits)), `intensity_unit` and `intensity_unit_note` (the unit of the values when `BUNIT` is missing: `K` when `TEMPSCAL` names a temperature scale, as on JCMT/ACSIS cubes with `TEMPSCAL = 'TA*'`, or when `BTYPE` or `LABEL` names a temperature; empty when nothing says; the note says which keyword gave it), and:
+Response includes `dataset_id`, `session_id`, `kind` (`image`|`cube`), dimensions, WCS metadata (`wcs_status`, `wcs_warning_message`, `wcs_sanitized_axes`, `spacing`, `origin` (`CRVAL - CDELT * (CRPIX - 1)` on each axis: the linear value at pixel 0, which identifies the grid; on a projected sky axis it is not the sky position of pixel 0, which [`/v1/datasets/pixel_to_sky`](#post-v1datasetspixel_to_sky) or the header's WCS gives), `ctype[]`, `cunit[]`, `crval[]`, `crpix[]`, `cdelt[]` (a celestial axis written in `ARCSEC`, `ARCMIN`, `RAD` or another angular unit is converted: its `crval`, `cdelt` and `origin` are degrees and its `cunit` is `deg`, the same numbers the repaired WCS uses; a spelling WCSLIB refuses is also listed in `wcs_sanitized_axes`), and `radesys`, `equinox`: the header's `RADESYS` and `EQUINOX`, `""` and null when absent, which with the `CTYPE`s say the celestial frame of the sky axes), the spectral-axis summary (`spectral_axis_type` = the spectral `CTYPE`, `spectral_axis_unit`, always the display name of a spectral unit - `m/s`, `km/s`, `Hz`... - whatever the header's spelling: `m s-1`, `m / s`), beam (`beam_major`, `beam_minor`, `beam_pa` in degrees, `beam_per_channel`: true when a `BEAMS` table gives one beam per channel, the beam fields then being the header's, and `beam_source`: `header`, `user` for a beam typed with [`/v1/datasets/beam`](#post-v1datasetsbeam), `none`, or `not_applicable` for data without celestial axes such as VBT fields and raw simulation fields, where no beam can be set), `bunit` (the header's `BUNIT`, else the unit typed with [`/v1/datasets/intensity_unit`](#post-v1datasetsintensity_unit), possibly empty), `simulation_volume` and `physical_units` (see [`/v1/datasets/units`](#post-v1datasetsunits)), `intensity_unit` and `intensity_unit_note` (the unit of the values when `BUNIT` is missing: `K` when `TEMPSCAL` names a temperature scale, as on JCMT/ACSIS cubes with `TEMPSCAL = 'TA*'`, or when `BTYPE` or `LABEL` names a temperature; empty when nothing says; the note says which keyword gave it; `intensity_unit_source` says whose: `header`, `inferred`, `user` for a typed unit, `none`), and:
 
 | Field | Type | Meaning |
 |-------|------|---------|
@@ -221,6 +221,35 @@ already has a beam (the header's beam is returned), when `major_arcsec` is
 missing, when an axis is not positive, the minor axis exceeds the major, the
 major exceeds 10 degrees, or the position angle is not finite, and for a
 dataset that is not a FITS image or cube or has no celestial axes (`beam_source: "not_applicable"`).
+
+
+### `POST /v1/datasets/intensity_unit`
+
+Type the intensity unit of a FITS image or cube whose header has no `BUNIT`, or
+forget it. Nothing is converted: the values are taken to be in that unit.
+
+```json
+{ "dataset_id": "...", "unit": "K", "clear": false }
+```
+
+`unit` is kept as typed (trimmed, plain ASCII, at most 68 characters; `Jy/beam`,
+`mJy/beam`, `K`, `K (Tmb)`...), not parsed. Like the typed beam it is kept with
+the file, in the same store (`.beam-overrides.json`, one entry per file that
+holds the beam, the unit or both), valid while the file is unchanged. Every
+later request on the file, in any session and worker process, sees the unit as
+if the header carried `BUNIT`: the open response (`bunit`, `intensity_unit`,
+`intensity_unit_source: "user"`), spectra, statistics, per-beam fluxes (a typed
+`Jy/beam` makes the cube a per-beam one), moments, PV, channel maps, map maths
+and exports, and the colour bars of the clients. A FITS product written from it
+carries `BUNIT` and a `COMMENT` saying the unit was typed; the file itself is
+never changed. A header `BUNIT` is never overridden (`valid: false`); a unit
+inferred from `TEMPSCAL`/`BTYPE`/`LABEL` is, and `note` says so. Rewriting the
+file retires the unit.
+
+Response: `valid`, `error`, `bunit`, `intensity_unit`, `intensity_unit_note`,
+`intensity_unit_source` and `note`. `valid: false` for an empty or non-ASCII
+unit, one over 68 characters, a header that has a `BUNIT`, and data that is not
+a FITS image or cube.
 
 ### `DELETE /v1/datasets/{dataset_id}`
 Close a dataset of the session (any kind: image, cube, catalogue, VBT); what it

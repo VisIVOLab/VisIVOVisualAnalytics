@@ -968,6 +968,7 @@ static BackendOpenDatasetResult parseOpenDatasetObject(const QJsonObject &object
     result.beamSource = object.value(QStringLiteral("beam_source")).toString();
     result.intensityUnit = object.value(QStringLiteral("intensity_unit")).toString();
     result.intensityUnitNote = object.value(QStringLiteral("intensity_unit_note")).toString();
+    result.intensityUnitSource = object.value(QStringLiteral("intensity_unit_source")).toString();
 
     // Size-aware loading policy (Pattern B). Defaults preserve legacy
     // auto-full behaviour for backends that don't return these fields.
@@ -1216,6 +1217,7 @@ BackendOpenDatasetResult BackendClient::openSkavaDataset(const QString &obsId,
     result.beamSource = object.value(QStringLiteral("beam_source")).toString();
     result.intensityUnit = object.value(QStringLiteral("intensity_unit")).toString();
     result.intensityUnitNote = object.value(QStringLiteral("intensity_unit_note")).toString();
+    result.intensityUnitSource = object.value(QStringLiteral("intensity_unit_source")).toString();
 
     // Size-aware loading policy (Pattern B). Defaults preserve legacy
     // auto-full behaviour for backends that don't return these fields.
@@ -1541,6 +1543,26 @@ visivo::beam::BeamResult BackendClient::setDatasetBeam(
         return result;
     }
     return visivo::beam::parseResponse(QJsonDocument::fromJson(payload).object());
+}
+
+visivo::beam::UnitResult BackendClient::setDatasetIntensityUnit(
+        const visivo::beam::UnitRequest &request) const
+{
+    QString error;
+    int status = 0;
+    const QByteArray payload =
+            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/datasets/intensity_unit")),
+                        QJsonDocument(visivo::beam::unitRequestBody(request)), error, nullptr,
+                        &status);
+    if (!error.isEmpty()) {
+        visivo::beam::UnitResult result;
+        const QString why = status >= 400 ? visivo::replyErrorText(payload) : QString();
+        result.error = visivo::isMissingRouteReply(status, payload)
+                ? QStringLiteral("This backend cannot keep a typed intensity unit; update it.")
+                : (why.isEmpty() ? error : why);
+        return result;
+    }
+    return visivo::beam::parseUnitResponse(QJsonDocument::fromJson(payload).object());
 }
 
 visivo::units::UnitsResult BackendClient::setDatasetUnits(

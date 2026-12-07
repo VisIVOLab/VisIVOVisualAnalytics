@@ -33,6 +33,7 @@
 #include "VrDatasetKeeper.h"
 #include "app/PlutoCartesianView.h"
 #include "DatasetBeamControl.h"
+#include "DatasetUnitControl.h"
 #include "InspectorPanel.h"
 #include "theme/DockWidgets.h"
 #include "theme/SegmentedToggle.h"
@@ -4834,9 +4835,40 @@ void vtkWindowCube::setIntensityUnit(const QString &unit, const QString &note)
     m_intensityUnitNote = note;
     if (this->m_sliceBar)
         this->m_sliceBar->setTitle(this->volumeBarTitle());   // the bar's title carries the unit
+    if (this->m_volumeColorbar)
+        this->m_volumeColorbar->setTitle(this->volumeBarTitle());
     if (unitChanged)
         this->requestBrightnessOffers();
     this->refreshUnitAndBeamRows();
+    this->refreshProbeSpectrumUnit();
+}
+
+void vtkWindowCube::setIntensityUnitSource(const QString &source)
+{
+    // A field of a VBT file has no header to keep a unit for.
+    m_intensityUnitSource = visivo::isFieldReference(this->filepath) ? QString() : source;
+    this->refreshUnitAndBeamRows();
+    this->refreshProbeSpectrumUnit();
+}
+
+void vtkWindowCube::refreshProbeSpectrumUnit()
+{
+    // The last probed curve and the live spectrum carry the unit the cube had when
+    // they were read; a unit typed since must reach them too, or "Pin Spectrum"
+    // without probing again saves a curve under the old unit. Spectra already
+    // pinned are records and keep their label.
+    const QString label = this->intensityAxisLabel();
+    if (m_lastProbeYLabel.isEmpty() || m_lastProbeYLabel == label)
+        return;
+    m_lastProbeYLabel = label;
+    if (m_spectrumLiveId.isEmpty() || !m_products1d.contains(m_spectrumLiveId))
+        return;
+    Spectrum1D &s = m_products1d[m_spectrumLiveId];
+    s.yLabel = label;
+    for (int i = 0; i < 4; ++i)
+        if (m_slots[i].view.kind == ViewId::Product && m_slots[i].view.productId == m_spectrumLiveId
+            && m_paneSpectra[i])
+            m_paneSpectra[i]->setSpectrumAxisLabels(s.xLabel, s.yLabel);
 }
 
 void vtkWindowCube::setBeamSource(const QString &source)
@@ -4849,17 +4881,23 @@ void vtkWindowCube::setBeamSource(const QString &source)
 
 QString vtkWindowCube::intensityAxisLabel() const
 {
-    return visivo::beam::intensityAxisLabel(m_brightnessUnit, m_intensityUnitNote);
+    return visivo::beam::intensityAxisLabel(m_brightnessUnit, m_intensityUnitNote,
+                                            m_intensityUnitSource);
 }
 
 void vtkWindowCube::refreshUnitAndBeamRows()
 {
     if (m_unitValueLabel) {
-        InspectorPanel::applyValueStyle(
-                m_unitValueLabel, visivo::beam::unitDisplay(m_brightnessUnit, m_intensityUnitNote));
-        if (!m_intensityUnitNote.isEmpty())
-            m_unitValueLabel->setToolTip(m_intensityUnitNote);
+        const QString shown = visivo::beam::unitDisplay(m_brightnessUnit, m_intensityUnitNote,
+                                                        m_intensityUnitSource);
+        InspectorPanel::applyValueStyle(m_unitValueLabel, shown);
+        // The whole value in the tooltip: a narrow Inspector elides it.
+        m_unitValueLabel->setToolTip(m_intensityUnitNote.isEmpty()
+                                             ? shown
+                                             : shown + u"\n"_s + m_intensityUnitNote);
     }
+    if (m_unitControl)
+        m_unitControl->setUnit(m_codeBunit, m_intensityUnitNote, m_intensityUnitSource);
     if (m_beamControl)
         m_beamControl->setBeam(m_beamMajorDeg, m_beamMinorDeg, m_beamPaDeg, m_beamSource);
 }
@@ -13567,8 +13605,28 @@ void vtkWindowCube::setupInspector()
     panel->addPropertyRow(u"Backend"_s, this->remoteBackendUrl);
     panel->addPropertyRow(u"Sanity"_s, this->remoteWcsStatus.isEmpty() ? u"-"_s
                                                                        : this->remoteWcsStatus);
-    m_unitValueLabel = new QLabel();
-    panel->addPropertyRow(u"Unit"_s, m_unitValueLabel.data());
+    m_unitControl = new DatasetUnitControl();
+    m_unitControl->setDataset(this->remoteBackendUrl, this->remoteBackendToken,
+                              this->remoteDatasetId);
+    m_unitValueLabel = m_unitControl->label();
+    panel->addPropertyRow(u"Unit"_s, m_unitControl.data());
+    connect(m_unitControl, &DatasetUnitControl::unitChanged, this,
+            [this](const QString &unit, const QString &note, const QString &source) {
+                m_intensityUnitSource = source;
+                // A display scale (mJy for Jy...) belongs to the unit it was made
+                // for: back to the unit as it is, the colour range and the
+                // thresholds keeping their physical values.
+                if (m_brightnessScale != 1.0) {
+                    const double oldScale = m_brightnessScale;
+                    m_brightnessChoice.clear();
+                    m_brightnessScale = 1.0;
+                    BackendClient::setDisplayValueScale(this->remoteDatasetId, 1.0);
+                    this->setIntensityUnit(unit, note);
+                    this->reloadForBrightnessUnit(1.0 / oldScale);
+                } else {
+                    this->setIntensityUnit(unit, note);
+                }
+            });
     m_beamControl = new DatasetBeamControl();
     m_beamControl->setDataset(this->remoteBackendUrl, this->remoteBackendToken,
                               this->remoteDatasetId);

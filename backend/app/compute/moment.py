@@ -15,7 +15,7 @@ import numpy as np
 
 from ..fits_dataset import (  # noqa: F401
     UNKNOWN_INTENSITY_UNIT, USER_BEAM_NOTE, ScientificFitsDataset,
-    copy_intensity_provenance,
+    apply_typed_intensity_unit, copy_intensity_provenance,
     image_hdu_index, lazy_index,
 )
 from .abort import check_abort
@@ -1649,6 +1649,7 @@ def write_moment_fits(
     from ..volume_source import open_fits  # noqa: PLC0415
     with open_fits(src_path, memmap=True, mode="readonly") as hdul:
         src_header = hdul[image_hdu_index(hdul)].header.copy()
+    apply_typed_intensity_unit(src_header, src_path)
     try:
         wcs2d = _WCS(src_header, relax=True).celestial
         out_header = wcs2d.to_header()

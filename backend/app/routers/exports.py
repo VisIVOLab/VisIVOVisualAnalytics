@@ -182,6 +182,11 @@ async def exports_copy_dataset(
         dest = make_workspace_path(basename)
         shutil.copy2(str(src), str(dest))
         logger.info("[exports] copied dataset %s → %s", src, dest)
+        # An intensity unit typed for a file without BUNIT is kept with the
+        # original path, not in the file: the copy gets it as BUNIT (issue #742).
+        from ..fits_dataset import write_typed_intensity_unit  # noqa: PLC0415
+        if write_typed_intensity_unit(dest, src):
+            logger.info("[exports] typed intensity unit written into %s", dest)
     except Exception as exc:
         return ExportsCopyResponse(valid=False, error=str(exc))
     return ExportsCopyResponse(
