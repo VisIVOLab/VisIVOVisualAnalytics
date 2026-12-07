@@ -27,5 +27,9 @@ private slots:
     void settle_aNewDependantIsAskedAboutOrLeftAlone();
     void confirmation_onlyWhenSomethingWouldBeLost();
     void confirmationText_namesTheProductsAndWhatWasMadeFromThem();
+    void layerRowState_followsTheLayersBelowTheRemovedOne();
+    void replacementMaster_theNextUsableLayerThenTheNearestBefore();
+    void rebuildPlan_countsWhatIsAddedAgainAndNotACopyOfTheNewBase();
+    void handover_closesTheSourceOnlyWhenEverythingMoved();
     void temporaryFile_onlyATemporaryOneUnderTheTempRoot();
 };

@@ -1089,6 +1089,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      [this]() { this->onStokesListingReady(m_stokesListingWatcher.result()); });
     QObject::connect(&this->layerLoadWatcher, &QFutureWatcher<ImageLayerLoadResult>::finished, this,
                      [this]() {
+                         m_layerLoadInFlight = false;
                          this->setLayerImportEnabled(true);
 
                          const auto result = this->layerLoadWatcher.result();
@@ -1132,7 +1133,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              // above still describe the failed one, and its stack
                              // frame outlives the window if the user closes it.
                              this->showLayerLoadFailure(result, failedDisplayName, wasPartOfSet);
+                             ++m_layerLoadFailures;
                              this->pumpLayerQueue();
+                             this->announceLayerQueueIdle();
                              return;
                          }
 
@@ -1166,6 +1169,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                          // The loader has a single watcher, so queued layers go
                          // in one after the other from here.
                          this->startNextQueuedLayerLoad();
+                         this->announceLayerQueueIdle();
                      });
     QObject::connect(&this->remoteImageWatcher, &QFutureWatcher<ImageLayerLoadResult>::finished, this,
                      [this]() {
@@ -1955,6 +1959,16 @@ void vtkWindowImage::closeEvent(QCloseEvent *event)
         event->ignore();
         return;
     }
+    if (m_handoverActive) {
+        // Its layers and regions are being moved to the window that replaces it;
+        // it closes itself when they are there (or stays, when they are not).
+        this->statusBar()->showMessage(
+                u"This window is handing its layers and regions to the new one; it closes when "
+                u"that is done."_s,
+                5000);
+        event->ignore();
+        return;
+    }
     if (this->isBusy()) {
         this->showPersistentStatusMessage(u"Loading image..."_s);
         event->ignore();
@@ -1994,16 +2008,44 @@ void vtkWindowImage::addLayerFromBrowser()
     RemoteFileBrowserDialog dialog(this->remoteBackendUrl, this->remoteBackendToken, this);
     dialog.setPurpose(u"Add Image Layer"_s);
     dialog.setFileTypes({ visivo::FileType::Fits }, visivo::FileType::Fits, u"image-layer"_s);
+    // Several images at once (#577): Ctrl/Shift-click, as in File > Open.
+    dialog.setAllowMultiple(true);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
 
-    const QString path = dialog.selectedFilePath();
-    if (path.isEmpty()) {
+    const QStringList paths = dialog.selectedFilePaths();
+    if (paths.isEmpty()) {
         return;
     }
 
-    this->addLayerImage(path.toStdString());
+    if (paths.size() == 1) {
+        this->addLayerImage(paths.first().toStdString());
+        return;
+    }
+    this->addLayerPaths(paths);
+}
+
+void vtkWindowImage::addLayerPaths(const QStringList &paths, const QStringList &labels,
+                                   bool ignoreOverlap)
+{
+    // One layer loads at a time: the files wait in the queue the VLKB cutouts
+    // and the Stokes companions use, and a file that does not overlap the image
+    // is reported by the same message (which offers its own window), the others
+    // carry on.
+    for (int i = 0; i < paths.size(); ++i) {
+        if (paths.at(i).isEmpty())
+            continue;
+        // An empty label keeps the layer's own name (set only when the load ends).
+        m_pendingLayerLoads.append({ paths.at(i), labels.value(i), false, ignoreOverlap });
+    }
+    if (m_pendingLayerLoads.isEmpty())
+        return;
+    this->showPersistentStatusMessage(
+            u"Loading %1 layer(s)..."_s.arg(m_pendingLayerLoads.size()));
+    // Nothing starts it if the window is idle, and nothing needs to if it is
+    // not: the load that is running pumps the queue when it ends.
+    this->pumpLayerQueue();
 }
 
 
@@ -2172,6 +2214,21 @@ bool vtkWindowImage::eventFilter(QObject *watched, QEvent *event)
         elideLayerSettingsHeader();
     }
     // (#580) Delete / Backspace on the layer list removes the selected layer.
+    // A click on a row takes the focus for the list itself: Delete then reaches
+    // the list and not a region selected on the image (#577).
+    if (ui && ui->listLayer && watched == ui->listLayer->viewport()
+        && event->type() == QEvent::MouseButtonPress) {
+        ui->listLayer->setFocus(Qt::MouseFocusReason);
+    }
+    // The list owns these keys while it has the focus: the image's Delete Region
+    // shortcut must not be offered them first.
+    if (ui && watched == ui->listLayer && event->type() == QEvent::ShortcutOverride) {
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        if (key == Qt::Key_Delete || key == Qt::Key_Backspace) {
+            event->accept();
+            return true;
+        }
+    }
     if (ui && watched == ui->listLayer && event->type() == QEvent::KeyPress) {
         const int key = static_cast<QKeyEvent *>(event)->key();
         const int row = ui->listLayer->currentIndex().row();
@@ -2528,6 +2585,7 @@ void vtkWindowImage::addLayerImage(const std::string &filepath, bool ignoreOverl
     const QString path = QString::fromStdString(filepath);
     if (this->layerGoesThroughBackend(path)) {
         this->setLayerImportEnabled(false);
+        m_layerLoadInFlight = true;
         this->showPersistentStatusMessage(
                 u"Loading %1 from the backend..."_s.arg(QFileInfo(path).fileName()));
         this->layerLoadWatcher.setFuture(QtConcurrent::run(
@@ -2536,6 +2594,7 @@ void vtkWindowImage::addLayerImage(const std::string &filepath, bool ignoreOverl
         return;
     }
     this->setLayerImportEnabled(false);
+    m_layerLoadInFlight = true;
     this->showPersistentStatusMessage(u"Loading layer..."_s);
     this->layerLoadWatcher.setFuture(QtConcurrent::run(
             &loadImageLayer,
@@ -2746,6 +2805,10 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
         this->updateProbeProfile();
     }
     this->m_loadingActor->VisibilityOff();
+    // A region placed before these pixels arrived (a rebuilt window gets its
+    // regions while its image still loads) was measured on nothing: measure it
+    // on the image now.
+    this->updateRegionReadout();
 
     // ── Defer heavy work by one event-loop tick ─────────────────────────
     // The synchronous parts above (data swap, NaN-color, autoscale on a
@@ -2832,7 +2895,24 @@ bool vtkWindowImage::isBusy() const
     // mislabelled.
     return this->layerLoadWatcher.isRunning() || this->remoteImageWatcher.isRunning()
             || this->remoteFullImageWatcher.isRunning()
-            || this->m_stokesListingWatcher.isRunning();
+            || this->m_stokesListingWatcher.isRunning()
+            // The source of a handover keeps its datasets and layers until the
+            // replacement has what it needs (#577).
+            || this->m_handoverActive;
+}
+
+void vtkWindowImage::setHandoverActive(bool on)
+{
+    m_handoverActive = on;
+}
+
+void vtkWindowImage::announceLayerQueueIdle()
+{
+    if (!m_pendingLayerLoads.isEmpty() || m_layerLoadInFlight || this->isBusy())
+        return;
+    const int failures = m_layerLoadFailures;
+    m_layerLoadFailures = 0;
+    emit this->layerQueueIdle(failures);
 }
 
 LinkedCameraSync::Pose vtkWindowImage::imageCameraPose() const

@@ -470,6 +470,7 @@ set(PROJECT_SOURCES
         src/app/ProvenanceFollow.h
         src/app/ProductRecipe.h
         src/app/SessionRemoval.h
+        src/app/OpenSelection.h
         src/app/LassoReplay.h
         src/app/SharedSelection.h
         src/app/SharedSelectionLink.h

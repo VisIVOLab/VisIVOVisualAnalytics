@@ -194,6 +194,26 @@ public:
     /// Safe to call from the GUI thread while the viewer is open.
     void addLayerFromBackendPath(const QString &backendPath, const QString &displayName);
 
+    /// (#577) Add the files in @p paths as layers, one after the other (the
+    /// loader takes one at a time): Add Image Layer with several files picked,
+    /// and File > Open with several images. @p labels names them (same length,
+    /// or empty to keep the file names). @p ignoreOverlap loads a file that
+    /// covers none of the image's sky too: for layers that were accepted before
+    /// (the rebuild of a window puts back what the user had).
+    void addLayerPaths(const QStringList &paths, const QStringList &labels = {},
+                       bool ignoreOverlap = false);
+    /// (#577) Move this window's regions and annotations to @p next, a window on
+    /// another image, through the sky; used when this window is rebuilt on a
+    /// layer of its own. @p done(ok) runs once the backend has read this window's
+    /// dataset for it (the window must stay open until then), at once when there
+    /// is nothing to move; @p ok is false when regions were lost on the way (the
+    /// backend did not answer), not when they lie off the new image. The
+    /// transfer belongs to @p next, so it does not depend on this window.
+    void handOverTo(vtkWindowImage *next, const std::function<void(bool ok)> &done);
+    /// (#577) While on, this window is the source of a handover: it counts as busy
+    /// (no load starts in it and it does not close) until the host settles it.
+    void setHandoverActive(bool on);
+
     /// Set/clear the human-readable label for an existing layer row.
     void setLayerDisplayName(int row, const QString &name);
 
@@ -264,6 +284,15 @@ signals:
     void openInOwnWindowRequested(const QString &path);
     /// Open a FITS the backend wrote (an LTE map) on this window's backend.
     void openBackendFitsRequested(const QString &path, const QString &label);
+    /// The image this window was built on was removed (#577): the host opens
+    /// @p newImagePath in a window of its own, puts the layers @p layerPaths
+    /// (named @p layerLabels) on it, hands this window's regions and annotations
+    /// over (handOverTo) and closes this window.
+    void rebuildOnLayerRequested(const QString &newImagePath, const QStringList &layerPaths,
+                                 const QStringList &layerLabels);
+    /// The layer queue ran dry: nothing is loading or waiting. @p failures is how
+    /// many loads failed since the last time (a rejected overlap counts).
+    void layerQueueIdle(int failures);
 
 public:
     enum class RegionMode
@@ -1077,6 +1106,13 @@ protected:
     void startRemoteFullResolutionLoad();
     void markDisplayStateAdjusted(const char *reason);
     bool isBusy() const;
+    /// Say layerQueueIdle when the layer queue has just run dry.
+    void announceLayerQueueIdle();
+    int m_layerLoadFailures{ 0 };
+    /// A layer load was started and its finished handler has not run yet: the
+    /// future can be done (isBusy() false) a moment before the handler is.
+    bool m_layerLoadInFlight{ false };
+    bool m_handoverActive{ false };
     void showPersistentStatusMessage(const QString &text, int minDurationMs = 400);
     void clearPersistentStatusMessage();
     void setLayerImportEnabled(bool enabled);
@@ -1191,8 +1227,19 @@ protected:
     /// (#580) Take layer @p row out of the window: the stack, the layer list,
     /// its image, the per-layer state kept by row, and the Session Data product
     /// bound to it. False for the master layer, which every other layer is
-    /// aligned to. The one place both the layer list and Session Data end in.
+    /// aligned to (removeMasterLayer builds the window again without it), and for
+    /// the only layer. The one place both the layer list and Session Data end in.
     bool removeLayerRow(int row);
+    /// (#577) Removing the image the window is built on: its WCS, backend dataset
+    /// and pixel grid are the frame every other layer, region and annotation sits
+    /// in, so the window is rebuilt on the next image (rebuildOnLayerRequested)
+    /// after asking what that leaves behind. False when the user declines or no
+    /// other layer can take its place.
+    bool removeMasterLayer();
+    /// (#577) The Remove button above the layer list: enabled while the selected
+    /// layer can go, which is any layer of a window that has more than one.
+    void updateRemoveLayerButton();
+    QPointer<QPushButton> m_btnRemoveLayer;
     /// (#580) What "Remove from Session" does here, as the tree's handler.
     void removeSessionProducts(const QStringList &productIds);
     /// (#580) Hand Session Data this window's removal handler, and give the

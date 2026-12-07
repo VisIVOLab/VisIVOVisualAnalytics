@@ -75,7 +75,9 @@ In the *Data Hub*:
 - *Open…* (⌘O, also *File ▸ Open…*): opens a file browser on the backend's
   files. Its title names the backend (*Backend: Local*, or the cluster or
   remote backend). The backend identifies the file from its contents and the
-  matching viewer opens:
+  matching viewer opens. Ctrl/Shift-click picks several files: the 2-D images
+  among them open as layers of one image window, and every other file in a
+  window of its own:
   - 2-D FITS image: [Image viewer](image-viewer.md)
   - 3-D spectral cube: [Cube viewer](cube-viewer.md)
   - FITS with time and frequency axes, or HDF5: the dynamic-spectrum viewer

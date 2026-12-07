@@ -52,10 +52,14 @@ inline std::vector<Region> regionsToSend(const RegionList &list, bool selectedOn
 /// Regions off the other projection come back as diagnostics of the result.
 /// @p apply gets the regions on the GUI thread unless @p window has gone; the
 /// report opens when some were not placed. @p label names where they came from
-/// (their group in Session Data).
+/// (their group in Session Data). @p finished, when given, runs on the GUI thread
+/// with the answer once it has been dealt with, empty or not (and not at all when
+/// @p window has gone): a caller that must keep the first dataset alive until the
+/// backend has read it waits for it.
 void sendRegionsToDataset(QMainWindow *window, const std::vector<Region> &regions,
                           const ExportContext &from, const ExportContext &to, const QString &label,
-                          std::function<void(const ImportResult &)> apply);
+                          std::function<void(const ImportResult &)> apply,
+                          std::function<void(const ImportResult &)> finished = {});
 
 /// The non-modal report of an import: what was read, and each line not read
 /// with its reason. Owned by @p parent, deleted on close.

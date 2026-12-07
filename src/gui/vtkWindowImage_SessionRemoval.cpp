@@ -19,17 +19,24 @@
 
 #include "LayerListModel.h"   // src/, not src/gui/
 #include "PathProfileTool.h"
+#include "RegionImport.h"
 #include "SessionDataTree.h"
 #include "ToolResultDialog.h"
 #include "WorkspaceChrome.h"
+#include "theme/VisivoTheme.h"
 #include "app/ProductRegistry.h"
 #include "app/SessionRemoval.h"
 #include "ui_vtkWindowImage.h"
 
+#include <QDir>
 #include <QListView>
 #include <algorithm>
+#include <functional>
 #include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QTimer>
+#include <QUuid>
 #include <vtkImageSlice.h>
 #include <vtkImageStack.h>
 
@@ -49,13 +56,16 @@ bool vtkWindowImage::removeLayerRow(int row)
 {
     if (!this->layers || row < 0 || row >= this->layers->rowCount())
         return false;
-    if (row == this->layers->getMasterIndex()) {
+    // The last layer is the window: it closes with its title bar, not by a
+    // button that would leave an empty frame.
+    if (this->layers->rowCount() < 2) {
         this->statusBar()->showMessage(
-                u"The image this window was opened on cannot be removed: close the window "
-                u"instead."_s,
-                6000);
+                u"This is the only image of the window: close the window to remove it."_s, 6000);
         return false;
     }
+    // The image the window is built on goes through removeMasterLayer.
+    if (row == this->layers->getMasterIndex())
+        return false;
 
     // The products that ARE this layer, read before the rows move.
     QStringList bound;
@@ -70,14 +80,7 @@ bool vtkWindowImage::removeLayerRow(int row)
     // The state kept by layer ROW moves up with the layers below.
     if (static_cast<int>(this->savedLinearDisplayRanges.size()) > row)
         this->savedLinearDisplayRanges.erase(this->savedLinearDisplayRanges.begin() + row);
-    QHash<int, StokesRole> roles;
-    for (auto it = m_stokesRoles.cbegin(); it != m_stokesRoles.cend(); ++it) {
-        if (it.key() < row)
-            roles.insert(it.key(), it.value());
-        else if (it.key() > row)
-            roles.insert(it.key() - 1, it.value());
-    }
-    m_stokesRoles = roles;
+    m_stokesRoles = visivo::removal::shiftedAfterRemoval(m_stokesRoles, row);
     // The copilot's undo remembers which layer it changed: it follows, or
     // forgets, rather than undoing onto a neighbour.
     if (m_copilotUndo.valid) {
@@ -123,6 +126,10 @@ bool vtkWindowImage::removeLayerRow(int row)
                 ++mine;
         this->m_workspaceChrome->setSessionRailCount(mine);
     }
+    // Blink flips layers 0 and 1: with one layer left it has nothing to flip, and
+    // it must leave the layer showing (toggleBlink restores them all).
+    if (m_actBlink && m_actBlink->isChecked() && this->layers->rowCount() < 2)
+        m_actBlink->setChecked(false);
     // The stack's active layer and the colour bar follow the selection by ROW,
     // and the rows have just moved: bring them back in step.
     this->showCurrentLayerSettings();
@@ -178,11 +185,13 @@ void vtkWindowImage::requestLayerRemoval(int row)
 {
     if (!this->layers || row < 0 || row >= this->layers->rowCount())
         return;
-    if (row == this->layers->getMasterIndex()) {
+    if (this->layers->rowCount() < 2) {
         this->statusBar()->showMessage(
-                u"The image this window was opened on cannot be removed: close the window "
-                u"instead."_s,
-                6000);
+                u"This is the only image of the window: close the window to remove it."_s, 6000);
+        return;
+    }
+    if (row == this->layers->getMasterIndex()) {
+        this->removeMasterLayer();
         return;
     }
     // A derived map is a Session Data product, and asks what any removal asks;
@@ -247,7 +256,39 @@ void vtkWindowImage::setupSessionRemoval()
     // The layer list: right-click and Delete, ending in the same code.
     if (!ui->listLayer)
         return;
+    // And the button on the list's header, which acts on the selected layer.
+    if (ui->hboxLayerListHdr) {
+        m_btnRemoveLayer = new QPushButton(u"Remove"_s);
+        m_btnRemoveLayer->setFlat(true);
+        m_btnRemoveLayer->setCursor(Qt::PointingHandCursor);
+        // The theme gives every flat button the accent colour, enabled or not, so
+        // the disabled Remove of a one-layer window looked like a live one.
+        m_btnRemoveLayer->setStyleSheet(
+                QStringLiteral("QPushButton{background:transparent;border:none;color:%1;"
+                               "padding:0 6px;}"
+                               "QPushButton:hover{color:%1;text-decoration:underline;}"
+                               "QPushButton:disabled{color:%2;text-decoration:none;}")
+                        .arg(QLatin1StringView(VisivoTheme::kPrimary()),
+                             QLatin1StringView(VisivoTheme::kSecondary())));
+        m_btnRemoveLayer->setToolTip(
+                u"Take the selected layer out of the window and free its data (Delete). A file on "
+                u"disk is never deleted."_s);
+        ui->hboxLayerListHdr->addWidget(m_btnRemoveLayer);
+        QObject::connect(m_btnRemoveLayer, &QPushButton::clicked, this, [this]() {
+            const int row = this->currentLayerIndex();
+            if (row >= 0)
+                this->requestLayerRemoval(row);
+        });
+        const auto refresh = [this]() { this->updateRemoveLayerButton(); };
+        QObject::connect(this->layers, &QAbstractItemModel::rowsInserted, this, refresh);
+        QObject::connect(this->layers, &QAbstractItemModel::rowsRemoved, this, refresh);
+        QObject::connect(this->layers, &QAbstractItemModel::modelReset, this, refresh);
+        QObject::connect(ui->listLayer->selectionModel(), &QItemSelectionModel::currentChanged,
+                         this, refresh);
+        this->updateRemoveLayerButton();
+    }
     ui->listLayer->installEventFilter(this);
+    ui->listLayer->viewport()->installEventFilter(this);
     ui->listLayer->setContextMenuPolicy(Qt::CustomContextMenu);
     QObject::connect(ui->listLayer, &QWidget::customContextMenuRequested, this,
                      [this](const QPoint &pos) {
@@ -257,16 +298,173 @@ void vtkWindowImage::setupSessionRemoval()
                          const int row = idx.row();
                          QMenu menu(this);
                          menu.setToolTipsVisible(true);
-                         QAction *remove = menu.addAction(u"Remove Layer from Session"_s);
-                         const bool master = row == this->layers->getMasterIndex();
-                         remove->setEnabled(!master);
+                         QAction *remove = menu.addAction(u"Remove Layer"_s);
+                         const bool onlyOne = this->layers->rowCount() < 2;
+                         remove->setEnabled(!onlyOne);
                          remove->setToolTip(
-                                 master ? u"The image this window was opened on stays: close "
-                                          u"the window to remove it."_s
-                                        : u"Take this layer out of the window and free its "
-                                          u"data. A file on disk is never deleted."_s);
+                                 onlyOne ? u"The only image of the window: close the window to "
+                                           u"remove it."_s
+                                         : u"Take this layer out of the window and free its "
+                                           u"data. A file on disk is never deleted."_s);
                          QObject::connect(remove, &QAction::triggered, this,
                                           [this, row]() { this->requestLayerRemoval(row); });
                          menu.exec(ui->listLayer->viewport()->mapToGlobal(pos));
                      });
+}
+
+void vtkWindowImage::updateRemoveLayerButton()
+{
+    if (!m_btnRemoveLayer || !this->layers)
+        return;
+    // The only layer is the window: it has no Remove (the tooltip says why).
+    const bool canRemove = this->layers->rowCount() > 1 && this->currentLayerIndex() >= 0;
+    m_btnRemoveLayer->setEnabled(canRemove);
+}
+
+bool vtkWindowImage::removeMasterLayer()
+{
+    if (!this->layers || this->layers->rowCount() < 2)
+        return false;
+    // The rebuild reads this window's layers and dataset: not while one loads.
+    if (this->refuseWhileBusy(u"Remove Layer"_s))
+        return false;
+
+    const int master = this->layers->getMasterIndex();
+    // A layer that is a file can be added again on the new image; a derived map
+    // (a Faraday or polarisation product) exists only in this window.
+    const auto isFile = [this](int row) {
+        const QString path = this->layers->layerFilepath(row);
+        return this->productIdForLayer(row).isEmpty() && QDir::isAbsolutePath(path);
+    };
+    const auto nameOf = [this](int row) {
+        return this->layers->data(this->layers->index(row, 0), Qt::DisplayRole).toString();
+    };
+    const int next = visivo::removal::replacementMasterRow(master, this->layers->rowCount(), isFile);
+    if (next < 0) {
+        this->statusBar()->showMessage(
+                u"No other layer can take its place (the rest are maps derived from it): close "
+                u"the window instead."_s,
+                7000);
+        return false;
+    }
+
+    QList<visivo::removal::LayerEntry> entries;
+    for (int row = 0; row < this->layers->rowCount(); ++row)
+        entries.append({ this->layers->layerFilepath(row), nameOf(row), isFile(row) });
+    const visivo::removal::RebuildPlan plan = visivo::removal::rebuildPlan(entries, master, next);
+    const QStringList &paths = plan.paths;
+    const QStringList &labels = plan.labels;
+
+    QString text = u"%1 is the image this window is built on: its coordinates, data and pixel "
+                   u"grid are the frame of every other layer. The window is rebuilt on %2, "
+                   u"with %3 other layer(s) added on top of it; regions and annotations are "
+                   u"moved to its pixels through the sky."_s
+                           .arg(nameOf(master), nameOf(next), QString::number(paths.size()));
+    if (plan.duplicates > 0)
+        text += u" %1 more layer(s) are copies of %2 itself and are not added again."_s.arg(
+                plan.duplicates).arg(nameOf(next));
+    text += u"\n\nLeft behind: the contours, and the colour map, stretch and opacity of each "
+            u"layer"_s;
+    if (plan.derived > 0)
+        text += u", and %1 derived map(s)"_s.arg(plan.derived);
+    text += u". A file on disk is never deleted."_s;
+    QMessageBox box(QMessageBox::Question, u"Remove Layer"_s, text, QMessageBox::NoButton, this);
+    box.setTextFormat(Qt::PlainText);
+    QPushButton *go = box.addButton(u"Remove Layer"_s, QMessageBox::AcceptRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+    if (box.clickedButton() != go)
+        return false;
+
+    emit this->rebuildOnLayerRequested(this->layers->layerFilepath(next), paths, labels);
+    return true;
+}
+
+void vtkWindowImage::handOverTo(vtkWindowImage *next, const std::function<void(bool ok)> &done)
+{
+    namespace vr = visivo::regions;
+    if (!next || next == this) {
+        if (done)
+            done(next == this);
+        return;
+    }
+    // The annotations are points of this image's pixels like any region's
+    // centre, so they travel with the regions and are told apart by a name no
+    // region of the user's can have (a fresh token in front of it).
+    const QString tag = u"annotation-anchor-%1-"_s.arg(
+            QUuid::createUuid().toString(QUuid::WithoutBraces));
+    std::vector<vr::Region> moving = this->m_regions.regions();
+    for (std::size_t i = 0; i < m_annotations.size(); ++i) {
+        const Annotation &a = m_annotations[i];
+        const auto point = [&](double x, double y, int part) {
+            vr::Region r;
+            r.shape = vr::Shape::Point;
+            r.center = { x, y };
+            r.name = u"%1%2.%3"_s.arg(tag).arg(i + 1).arg(part);
+            moving.push_back(r);
+        };
+        point(a.worldX, a.worldY, 0);
+        if (a.type == Annotation::Arrow)
+            point(a.arrowEndX, a.arrowEndY, 1);
+    }
+    if (moving.empty()) {
+        if (done)
+            done(true);
+        return;
+    }
+
+    const std::vector<Annotation> annotations = m_annotations;
+    const QPointer<vtkWindowImage> target(next);
+    // Run by the replacement, not by this window: the watcher and the report
+    // belong to it, so the transfer does not end if this window is closed on the
+    // way (it is kept open until done(), but nothing should depend on that).
+    vr::sendRegionsToDataset(
+            next, moving, this->regionContext(), next->regionContext(),
+            u"from %1"_s.arg(visivo::datasetDisplayName(this->filepath)),
+            [target, annotations, tag](const vr::ImportResult &result) {
+                if (!target)
+                    return;
+                vr::ImportResult regionsOnly = result;
+                regionsOnly.regions.clear();
+                QHash<QString, vr::Vec2> anchors;
+                for (const vr::Region &r : result.regions) {
+                    if (r.name.startsWith(tag))
+                        anchors.insert(r.name, r.center);
+                    else
+                        regionsOnly.regions.push_back(r);
+                }
+                if (!regionsOnly.regions.empty())
+                    target->applyImportedRegions(regionsOnly);
+                // An annotation whose anchor fell off the new image is left out.
+                for (std::size_t i = 0; i < annotations.size(); ++i) {
+                    Annotation a = annotations[i];
+                    const auto at = anchors.constFind(u"%1%2.0"_s.arg(tag).arg(i + 1));
+                    if (at == anchors.cend())
+                        continue;
+                    a.worldX = at->at(0);
+                    a.worldY = at->at(1);
+                    if (a.type == Annotation::Arrow) {
+                        const auto end = anchors.constFind(u"%1%2.1"_s.arg(tag).arg(i + 1));
+                        if (end == anchors.cend())
+                            continue;
+                        a.arrowEndX = end->at(0);
+                        a.arrowEndY = end->at(1);
+                    }
+                    target->m_annotations.push_back(a);
+                }
+                target->refreshAnnotationOverlay();
+            },
+            [target, done](const vr::ImportResult &result) {
+                // The new window was closed meanwhile: this one, which still has
+                // the regions and annotations, stays.
+                if (!target)
+                    return;
+                // What lies off the new image is left out, and the report that
+                // sendRegionsToDataset opened on the new window says which. What
+                // the backend could not convert is lost, not left out: the old
+                // window must stay for it.
+                if (done)
+                    done(result.notConverted == 0);
+            });
 }

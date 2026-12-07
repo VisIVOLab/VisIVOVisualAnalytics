@@ -419,11 +419,13 @@ QString vtkWindowImage::annotationsJsonPath() const
 
 void vtkWindowImage::toggleBlink(bool active)
 {
-    if (!this->layers || this->layers->rowCount() < 2) {
-        if (active) {
-            statusBar()->showMessage(u"Blink requires at least two layers."_s, 2000);
-            if (m_actBlink) m_actBlink->setChecked(false);
-        }
+    if (active && (!this->layers || this->layers->rowCount() < 2)) {
+        statusBar()->showMessage(u"Blink requires at least two layers."_s, 2000);
+        if (m_actBlink) m_actBlink->setChecked(false);
+        return;
+    }
+    if (!this->layers) {
+        m_blinkTimer.stop();
         return;
     }
 
