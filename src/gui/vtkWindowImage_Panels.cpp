@@ -250,10 +250,31 @@ void vtkWindowImage::setPanelLayout(Layout layout)
             this->m_actSwipe->setChecked(false);
         this->rememberVisibility();
         this->m_panelRows.clear();
-        // What the plain view showed, to keep whole in the panels' plots (refitPanelCamera).
-        const double w = ui->vtk ? ui->vtk->width() : 0.0;
-        const double h = ui->vtk ? ui->vtk->height() : 0.0;
-        this->m_panelSingleAspect = h > 0.0 ? w / h : 1.0;
+        // What the plain view showed, to keep whole in the panels' plots (refitPanelCamera): the
+        // pictures of the layers, or the part of them the view was zoomed to.
+        double viewport[4];
+        first->GetViewport(viewport);
+        const double viewAspect = visivo::panels::aspectOf(
+                { viewport[0], viewport[1], viewport[2], viewport[3] }, ui->vtk ? ui->vtk->width() : 0,
+                ui->vtk ? ui->vtk->height() : 0);
+        visivo::panels::Box picture;   // x/y extent of every layer's picture
+        for (int row = 0; this->layers && row < this->layers->rowCount(); ++row) {
+            vtkImageSlice *slice = this->layers->getLayerActor(row);
+            const double *b = slice ? slice->GetBounds() : nullptr;
+            if (!b || !(b[1] > b[0]) || !(b[3] > b[2]))
+                continue;
+            if (picture.empty())
+                picture = { b[0], b[1], b[2], b[3] };
+            else
+                picture = { std::min(picture.x0, b[0]), std::max(picture.x1, b[1]),
+                            std::min(picture.y0, b[2]), std::max(picture.y1, b[3]) };
+        }
+        auto *startCamera = first->GetActiveCamera();
+        double focal[3];
+        startCamera->GetFocalPoint(focal);
+        this->m_panelStartScale = startCamera->GetParallelScale();
+        this->m_panelKept = visivo::panels::keptExtent(this->m_panelStartScale, viewAspect, focal[0],
+                                                       focal[1], picture);
         this->m_panelZoomOut = 1.0;
         // The layers' own pictures are drawn by the panels from now on.
         this->stack->VisibilityOff();
@@ -650,7 +671,8 @@ void vtkWindowImage::refitPanelCamera()
     first->GetViewport(vp);
     const visivo::panels::Rect plot{ vp[0], vp[1], vp[2], vp[3] };
     const double zoomOut = visivo::panels::zoomOutFor(
-            this->m_panelSingleAspect, visivo::panels::aspectOf(plot, ui->vtk->width(), ui->vtk->height()));
+            this->m_panelKept, visivo::panels::aspectOf(plot, ui->vtk->width(), ui->vtk->height()),
+            this->m_panelStartScale);
     auto *camera = first->GetActiveCamera();
     camera->SetParallelScale(camera->GetParallelScale() * zoomOut / this->m_panelZoomOut);
     this->m_panelZoomOut = zoomOut;

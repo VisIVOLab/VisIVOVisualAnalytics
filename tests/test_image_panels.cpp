@@ -329,14 +329,46 @@ void TestImagePanels::panelShown_onlyTheMaximisedOne()
 
 void TestImagePanels::zoomOut_keepsWhatTheSingleViewShowedWhole()
 {
-    // A plot as wide as the plain view needs nothing, a wider one neither (never below 1).
-    QCOMPARE(zoomOutFor(1.6, 1.6), 1.0);
-    QCOMPARE(zoomOutFor(1.6, 3.2), 1.0);
-    // Half as wide for its height: the camera stands twice as far.
-    QVERIFY(std::abs(zoomOutFor(1.6, 0.8) - 2.0) < 1e-12);
-    // A view that was not laid out says nothing.
-    QCOMPARE(zoomOutFor(0.0, 1.0), 1.0);
-    QCOMPARE(zoomOutFor(1.0, 0.0), 1.0);
+    // The plain view of a square picture, 1000 x 1000 world units, at ResetCamera's scale
+    // (half the diagonal) in a 1.6 : 1 view: the picture is what it showed, with a margin.
+    const double start = 0.5 * std::sqrt(2.0) * 1000.0;
+    const Box square{ 0.0, 1000.0, 0.0, 1000.0 };
+    const Extent kept = keptExtent(start, 1.6, 500.0, 500.0, square);
+    QCOMPARE(kept.w, 1000.0);
+    QCOMPARE(kept.h, 1000.0);
+    // Zoomed in to a part of it, the part is what is kept.
+    const Extent part = keptExtent(100.0, 1.6, 500.0, 500.0, square);
+    QCOMPARE(part.h, 200.0);
+    QVERIFY(std::abs(part.w - 320.0) < 1e-9);
+    // A picture of unknown size, or one not in view, is the view.
+    QVERIFY(std::abs(keptExtent(100.0, 1.6, 500.0, 500.0, Box{}).w - 320.0) < 1e-9);
+    QVERIFY(std::abs(keptExtent(100.0, 1.6, 5000.0, 500.0, square).w - 320.0) < 1e-9);
+    // Panned: the whole picture in view with the camera on its right half. The camera stays
+    // on its focal point, so the box around it has to reach the picture's far edge.
+    const Extent panned = keptExtent(start, 1.6, 750.0, 500.0, square);
+    QVERIFY(std::abs(panned.w - 1500.0) < 1e-9);   // from x = 0 to 1500 about 750
+    QCOMPARE(panned.h, 1000.0);
+
+    // The 1 x 2 layout of a 1280 x 800 window: a plot 560 x 766 (aspect 0.73) is narrower than
+    // the picture is wide, so its width limits: the camera stands at half the width over the
+    // aspect, and the picture fills the plot's width, not the 44 % the plain view's margin gave.
+    const double narrow = 560.0 / 766.0;
+    const double zoom = zoomOutFor(kept, narrow, start);
+    const double scale = start * zoom;   // half the plot's height in world units
+    QVERIFY(std::abs(scale * narrow * 2.0 - 1000.0) < 1e-6);   // the plot's width is the picture's
+    // A wide plot (2 x 1: 1264 x 382, aspect 3.3) is limited by its height.
+    const double wide = 1264.0 / 382.0;
+    QVERIFY(std::abs(start * zoomOutFor(kept, wide, start) * 2.0 - 1000.0) < 1e-6);
+    // A 2 x 2 plot (560 x 364, aspect 1.54) of the square picture: the height limits.
+    const double quarter = 560.0 / 364.0;
+    QVERIFY(std::abs(start * zoomOutFor(kept, quarter, start) * 2.0 - 1000.0) < 1e-6);
+    // A wide picture (2000 x 500) in a plot of aspect 1.5 is limited by its width.
+    const Extent strip = keptExtent(1030.0, 1.6, 1000.0, 250.0, Box{ 0.0, 2000.0, 0.0, 500.0 });
+    QVERIFY(std::abs(1030.0 * zoomOutFor(strip, 1.5, 1030.0) * 2.0 * 1.5 - 2000.0) < 1e-6);
+    // Nothing known says nothing.
+    QCOMPARE(zoomOutFor(kept, 0.0, start), 1.0);
+    QCOMPARE(zoomOutFor(Extent{}, 1.0, start), 1.0);
+    QCOMPARE(zoomOutFor(kept, 1.0, 0.0), 1.0);
     // aspectOf reads the plot in pixels, the gutter and the header included.
     const Rect frame = viewport(Layout::OneByTwo, 0, 1000, 600, 0);
     const Rect plot = plotRect(frame, 1000, 600, 36, 140);

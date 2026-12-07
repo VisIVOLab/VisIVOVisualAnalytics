@@ -206,15 +206,48 @@ inline double aspectOf(const Rect &r, int widthPx, int heightPx)
     return h > 0.0 ? (r.x1 - r.x0) * widthPx / h : 1.0;
 }
 
-/// How much further out the camera has to stand so that what the plain view
-/// (picture area of aspect @p singleAspect) showed whole is still whole in a plot of
-/// aspect @p plotAspect: a plot that is relatively narrower shows less of the plane
-/// across, one that is wider needs nothing (never below 1).
-inline double zoomOutFor(double singleAspect, double plotAspect)
+/// A sky extent in world units: the part of the plane a camera has to show whole.
+struct Extent
 {
-    if (!(singleAspect > 0.0) || !(plotAspect > 0.0))
+    double w{ 0.0 }, h{ 0.0 };
+};
+
+/// A box of the sky plane in world units; empty when x1 <= x0 or y1 <= y0.
+struct Box
+{
+    double x0{ 0.0 }, x1{ -1.0 }, y0{ 0.0 }, y1{ -1.0 };
+    bool empty() const { return !(x1 > x0) || !(y1 > y0); }
+};
+
+/// What the plain view showed that a panel's plot has to keep whole, as the size of the box
+/// around the camera's focal point (the camera stays on it) that holds it: the pictures'
+/// @p picture box, or the part of it the view was zoomed or panned to. The camera stood on
+/// (@p fx, @p fy) at half-height @p scale (VTK's parallel scale) over a view of aspect
+/// @p viewAspect, so it showed 2 * scale high and 2 * scale * viewAspect wide; the picture
+/// inside that is what was shown (ResetCamera stands at the picture's half diagonal, so a plain
+/// view shows the picture with a margin that a plot must not keep). A picture not in view, or
+/// not known (empty), leaves the view itself.
+inline Extent keptExtent(double scale, double viewAspect, double fx, double fy, const Box &picture)
+{
+    const double hw = scale * viewAspect, hh = scale;
+    Box shown{ fx - hw, fx + hw, fy - hh, fy + hh };
+    if (!picture.empty()) {
+        const Box in{ std::max(shown.x0, picture.x0), std::min(shown.x1, picture.x1),
+                      std::max(shown.y0, picture.y0), std::min(shown.y1, picture.y1) };
+        if (!in.empty())
+            shown = in;
+    }
+    return { 2.0 * std::max(fx - shown.x0, shown.x1 - fx), 2.0 * std::max(fy - shown.y0, shown.y1 - fy) };
+}
+
+/// How much further out (above 1) or in (below 1) the camera has to stand than @p startScale
+/// so that @p kept fills the plot of aspect @p plotAspect along its limiting dimension: the
+/// height of a plot that is relatively wide, the width of one that is relatively narrow.
+inline double zoomOutFor(const Extent &kept, double plotAspect, double startScale)
+{
+    if (!(kept.w > 0.0) || !(kept.h > 0.0) || !(plotAspect > 0.0) || !(startScale > 0.0))
         return 1.0;
-    return std::max(1.0, singleAspect / plotAspect);
+    return std::max(0.5 * kept.h, 0.5 * kept.w / plotAspect) / startScale;
 }
 
 /// The panel that holds the point (@p fx, @p fy), given as fractions of the window

@@ -139,6 +139,11 @@ void ImagePanelChrome::place(int panel, const visivo::panels::PxRect &frame)
     p.header->show();
     p.frame->show();
     p.barHost->lower();
+    // The backdrop is always under the hosts: the host just lowered went below it, and the plots
+    // (which would lower it again) do not change when a render has laid the new layout out
+    // before the new panels were made. A bar in its gutter would be painted over.
+    if (m_backdrop)
+        m_backdrop->lower();
     p.header->raise();
     p.frame->raise();
 }

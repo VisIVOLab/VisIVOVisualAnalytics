@@ -1577,7 +1577,8 @@ protected:
     std::vector<std::array<int, 3>> m_panelGutterKey;     ///< (width, bar room, height) it was measured for
     int m_activePanel{ 0 };                               ///< the panel last clicked
     int m_panelMaximised{ -1 };                           ///< the panel that fills the view, -1 for none
-    double m_panelSingleAspect{ 1.0 };                    ///< picture area of the plain view, width / height
+    visivo::panels::Extent m_panelKept;                   ///< what the plain view showed, to keep whole in a plot
+    double m_panelStartScale{ 1.0 };                      ///< the camera's parallel scale when the panels began
     double m_panelZoomOut{ 1.0 };                         ///< what the camera stands further out for the panels
     bool m_panelSelectionHooked{ false };
     vtkSmartPointer<vtkCallbackCommand> m_panelCommand;

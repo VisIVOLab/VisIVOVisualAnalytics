@@ -700,6 +700,8 @@ if (TARGET Qt6::Widgets)
             test_image_panel_chrome.cpp
             ${VISIVO_ROOT}/src/gui/ImagePanelChrome.cpp
             ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/VolumeColorbar.cpp
+            ${VISIVO_ROOT}/src/gui/ColourBarColumn.cpp
             ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
         )
         set_target_properties(VisIVOImagePanelChromeTest PROPERTIES AUTOMOC ON)
