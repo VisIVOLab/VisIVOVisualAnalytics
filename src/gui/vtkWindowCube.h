@@ -3591,6 +3591,9 @@ protected:
     /// panes, the picker and the statistics read the cube), while it is on.
     vtkNew<vtkTrivialProducer> m_maskedVolumeSource;
     vtkSmartPointer<vtkImageData> m_maskedVolume;
+    /// Set while the copy holds its excluded voxels above the data (MinIP): the
+    /// opacity is closed there (applyThresholdToPipeline).
+    std::optional<visivo::defmask::Excluded> m_maskedAbove;
     QPointer<QCheckBox> m_defaultMaskCheck;
     /// The colour range the volume has is the one the mask or the plain view
     /// started it with (a range typed in the LUT editor is not).
@@ -3604,6 +3607,9 @@ protected:
     /// none, the switch is off or the view is Remote (the copy is released).
     void refreshMaskedVolume();
     void onDefaultMaskToggled(bool on);
+    /// The threshold and colour range the view takes from ``mask`` for the switch
+    /// as it stands; a typed one stays.
+    void adoptDefaultMaskView(const visivo::defmask::Info &mask);
     /// The mode the view draws in now; the mask of that mode's view is the one
     /// the switch and the local volume follow.
     void setEffectiveRenderMode(RenderMode mode);

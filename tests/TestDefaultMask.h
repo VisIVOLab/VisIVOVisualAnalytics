@@ -24,6 +24,10 @@ private slots:
     void aRegionMapsFromItsOwnOrigin();
     void aGridPastTheMasksLastSampleIsClamped();
     void voxelsOutsideTheMaskTakeTheInvisibleValue();
+    void theExcludedValueIsNeutralInEveryBlendMode();
+    void aMinimumIntensityRayIgnoresTheExcludedVoxels();
+    void theLargestFiniteValueSkipsBlanks();
+    void backInLocalAnUntypedPlainViewTakesTheMasksOne();
     void aPreviewAnswerCarriesTheDecodedMask();
     void aMaskThatDoesNotFitLeavesThePlainPreview();
 };

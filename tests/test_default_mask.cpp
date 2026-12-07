@@ -10,6 +10,9 @@
 #include <QJsonDocument>
 #include <QTest>
 
+#include <algorithm>
+#include <limits>
+
 using namespace visivo::defmask;
 using CubeLodGeometry::Sampling;
 
@@ -177,6 +180,78 @@ void TestDefaultMask::voxelsOutsideTheMaskTakeTheInvisibleValue()
     QCOMPARE(dst[3], 4.f);
     QCOMPARE(dst[4], -9.f);
     QCOMPARE(dst[7], 8.f);
+}
+
+void TestDefaultMask::theExcludedValueIsNeutralInEveryBlendMode()
+{
+    // Composite and MIP: the invisible value below the data, no opacity to open.
+    for (const int blend : { 0, 1 }) {
+        const Excluded e = excludedValue(blend, 5.0, 5.0, -1.f);
+        QCOMPARE(e.value, -1.f);
+        QVERIFY(!e.aboveData);
+    }
+    // MinIP: above every real value, with the opacity's plateau in between.
+    // (the last: a narrow range far from zero, where float steps exceed the span)
+    for (const double top : { 5.0, 1.0e6, -3.0, 100000008.0 }) {
+        for (const double span : { 8.0, 0.0 }) {
+            const Excluded e = excludedValue(kMinIntensityBlend, top, span, -1.f);
+            QVERIFY(e.aboveData);
+            QVERIFY(double(e.value) > top);
+            QVERIFY(e.plateau > top);
+            QVERIFY(e.plateau < double(e.value));
+        }
+    }
+}
+
+void TestDefaultMask::aMinimumIntensityRayIgnoresTheExcludedVoxels()
+{
+    // One ray of four voxels; the mask keeps the middle two.
+    const std::array<int, 3> dims{ 1, 1, 4 };
+    const std::array<int, 3> maskDims{ 1, 1, 4 };
+    const std::vector<float> src{ 0.1f, 3.f, 2.f, 0.2f };
+    const std::uint8_t mask[4] = { 0, 1, 1, 0 };
+    const std::vector<int> xs{ 0 }, ys{ 0 }, zs{ 0, 1, 2, 3 };
+    const auto minimum = [&](float excluded) {
+        std::vector<float> dst(4, 0.f);
+        applyMask(src.data(), dst.data(), dims, mask, maskDims, xs, ys, zs, excluded);
+        return *std::min_element(dst.begin(), dst.end());
+    };
+    // The value below the data wins the minimum: the emission is lost.
+    QCOMPARE(minimum(-1.f), -1.f);
+    // The one above the data does not: the minimum is the kept voxels'.
+    const Excluded above = excludedValue(kMinIntensityBlend, 3.0, 2.9, -1.f);
+    QCOMPARE(minimum(above.value), 2.f);
+    // A ray with nothing kept shows the excluded value, which has no opacity.
+    const std::uint8_t none[4] = { 0, 0, 0, 0 };
+    std::vector<float> dst(4, 0.f);
+    applyMask(src.data(), dst.data(), dims, none, maskDims, xs, ys, zs, above.value);
+    QVERIFY(double(*std::min_element(dst.begin(), dst.end())) > 3.0);
+}
+
+void TestDefaultMask::theLargestFiniteValueSkipsBlanks()
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const std::vector<float> v{ nan, -1.f, 4.f, std::numeric_limits<float>::infinity(), 2.f };
+    const auto m = finiteMax(v.data(), v.size());
+    QVERIFY(m);
+    QCOMPARE(*m, 4.0);
+    const std::vector<float> blanks{ nan, nan };
+    QVERIFY(!finiteMax(blanks.data(), blanks.size()));
+}
+
+void TestDefaultMask::backInLocalAnUntypedPlainViewTakesTheMasksOne()
+{
+    // A cube above Remote's mask size limit started on the plain threshold; the
+    // preview's mask is on again in Local.
+    const Info mask = infoWith();
+    const Adopt untyped = adopt(mask, true, false, false);
+    QVERIFY(untyped.threshold);
+    QCOMPARE(*untyped.threshold, mask.threshold);
+    QVERIFY(untyped.range);
+    // A threshold or range the user typed survives the switch to Local.
+    const Adopt typed = adopt(mask, true, true, true);
+    QVERIFY(!typed.threshold);
+    QVERIFY(!typed.range);
 }
 
 namespace {

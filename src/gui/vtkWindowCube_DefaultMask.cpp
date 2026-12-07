@@ -51,6 +51,12 @@ void vtkWindowCube::setEffectiveRenderMode(RenderMode mode)
         return;
     this->m_effectiveRenderMode = mode;
     this->refreshDefaultMaskSwitch();
+    // Back in Local the preview's mask may offer a view Remote did not (a cube
+    // above Remote's mask size limit started on the plain threshold): the
+    // started defaults follow it, a typed threshold or range stays.
+    if (mode == RenderMode::Local && this->m_defaultMaskLocal && this->m_initialThresholdApplied
+        && this->volumeMapper)
+        this->adoptDefaultMaskView(*this->m_defaultMaskLocal);
     this->refreshMaskedVolume();
     // A stream kept alive while the view was Local missed the switch.
     if (mode == RenderMode::Remote)
@@ -106,6 +112,17 @@ void vtkWindowCube::refreshMaskedVolume()
         this->m_maskedVolumeSource->SetOutput(nullptr);
         this->m_maskedVolume = nullptr;
     };
+    // Where the excluded value sits above the data the opacity is closed (MinIP),
+    // so it follows the copy: made, replaced or released.
+    const std::optional<visivo::defmask::Excluded> before = this->m_maskedAbove;
+    const auto settle = [this, &before]() {
+        if (this->m_maskedAbove == before)
+            return;
+        // The opacity is built from the threshold: once there is one.
+        if (this->m_initialThresholdApplied && this->volumeOpacity
+            && this->currentCubeVisibleRange[1] > this->currentCubeVisibleRange[0])
+            this->applyThresholdToPipeline(ui->lineThreshold->text().toDouble());
+    };
     const auto &maskDims = this->m_defaultMaskDims;
     const std::size_t maskVoxels = static_cast<std::size_t>(std::max(0, maskDims[0]))
             * static_cast<std::size_t>(std::max(0, maskDims[1]))
@@ -116,6 +133,8 @@ void vtkWindowCube::refreshMaskedVolume()
             && image->GetScalarType() == VTK_FLOAT && image->GetNumberOfScalarComponents() == 1;
     if (!through) {
         plain();
+        this->m_maskedAbove.reset();
+        settle();
         return;
     }
     int extent[6];
@@ -126,6 +145,8 @@ void vtkWindowCube::refreshMaskedVolume()
     if (std::abs(spacing[0] - 1.) > 1e-9 || std::abs(spacing[1] - 1.) > 1e-9
         || std::abs(spacing[2] - 1.) > 1e-9) {
         plain();
+        this->m_maskedAbove.reset();
+        settle();
         return;
     }
     const std::array<int, 3> dims{ extent[1] - extent[0] + 1, extent[3] - extent[2] + 1,
@@ -141,6 +162,22 @@ void vtkWindowCube::refreshMaskedVolume()
         this->m_maskedVolume = vtkSmartPointer<vtkImageData>::New();
         copy = this->m_maskedVolume;
     }
+    // Excluded voxels must stay out of the projection in every blend mode.
+    const visivo::defmask::Excluded excluded = [&]() {
+        const float *src = static_cast<const float *>(image->GetScalarPointer());
+        const double lower = this->currentCubeVisibleRange[0];
+        double upper = this->currentCubeVisibleRange[1];
+        if (this->m_volumeBlendMode == visivo::defmask::kMinIntensityBlend) {
+            // Above what is on screen now: a refined or full-resolution grid can
+            // hold values the preview's range does not.
+            const std::size_t n = std::size_t(dims[0]) * std::size_t(dims[1]) * std::size_t(dims[2]);
+            if (const auto m = visivo::defmask::finiteMax(src, n))
+                upper = std::max(upper, *m);
+        }
+        return visivo::defmask::excludedValue(this->m_volumeBlendMode, upper, upper - lower,
+                                              static_cast<float>(this->currentCubeInvisibleSentinel));
+    }();
+    this->m_maskedAbove = excluded.aboveData ? std::optional(excluded) : std::nullopt;
     int copyExtent[6];
     copy->GetExtent(copyExtent);
     if (!std::equal(extent, extent + 6, copyExtent) || copy->GetScalarType() != VTK_FLOAT) {
@@ -153,13 +190,36 @@ void vtkWindowCube::refreshMaskedVolume()
             static_cast<const float *>(image->GetScalarPointer()),
             static_cast<float *>(copy->GetScalarPointer()), dims,
             reinterpret_cast<const std::uint8_t *>(this->m_defaultMaskData.constData()), maskDims, xs, ys,
-            zs, static_cast<float>(this->currentCubeInvisibleSentinel));
+            zs, excluded.value);
     copy->Modified();
     this->m_maskedVolumeSource->SetOutput(copy);
     this->m_maskedVolumeSource->Modified();
     this->volumeMapper->SetInputConnection(this->m_maskedVolumeSource->GetOutputPort());
     qDebug().noquote() << u"[default-mask] volume through the mask: %1 of %2 voxels"_s.arg(kept).arg(
             std::size_t(dims[0]) * std::size_t(dims[1]) * std::size_t(dims[2]));
+    settle();
+}
+
+void vtkWindowCube::adoptDefaultMaskView(const visivo::defmask::Info &mask)
+{
+    const bool rangeTyped = this->m_volumeLutUserRange && !this->m_volumeRangeIsDefault;
+    const visivo::defmask::Adopt a = visivo::defmask::adopt(mask, this->m_defaultMaskWanted,
+                                                            this->m_userSetThreshold, rangeTyped);
+    if (a.threshold) {
+        const float value = static_cast<float>(*a.threshold);
+        const visivo::ThresholdBounds b =
+                visivo::including({ this->lowerBound, this->upperBound }, value);
+        this->lowerBound = b.lower;
+        this->upperBound = b.upper;
+        this->applyThreshold(value);
+    }
+    if (!rangeTyped) {
+        // The map goes back to the data's range, then takes the view's own.
+        this->m_defaultVolumeRangeApplied = false;
+        this->applyColorMapByName(this->m_activeColorMapName);
+        if (a.range)
+            this->applyDefaultVolumeRange(a.range->first, a.range->second);
+    }
 }
 
 void vtkWindowCube::onDefaultMaskToggled(bool on)
@@ -177,24 +237,7 @@ void vtkWindowCube::onDefaultMaskToggled(bool on)
         cmd[u"enabled"_s] = on;
         this->sendRemoteRenderStateCommand(cmd);
     }
-    const bool rangeTyped = this->m_volumeLutUserRange && !this->m_volumeRangeIsDefault;
-    const visivo::defmask::Adopt a =
-            visivo::defmask::adopt(mask, on, this->m_userSetThreshold, rangeTyped);
-    if (a.threshold) {
-        const float value = static_cast<float>(*a.threshold);
-        const visivo::ThresholdBounds b =
-                visivo::including({ this->lowerBound, this->upperBound }, value);
-        this->lowerBound = b.lower;
-        this->upperBound = b.upper;
-        this->applyThreshold(value);
-    }
-    if (!rangeTyped) {
-        // The map goes back to the data's range, then takes the view's own.
-        this->m_defaultVolumeRangeApplied = false;
-        this->applyColorMapByName(this->m_activeColorMapName);
-        if (a.range)
-            this->applyDefaultVolumeRange(a.range->first, a.range->second);
-    }
+    this->adoptDefaultMaskView(mask);
     this->refreshMaskedVolume();
     this->refreshVolumeColorbar();
     if (ui->vtkCube->renderWindow())

@@ -3695,6 +3695,8 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
         this->volumeMapper->SetBlendModeToComposite();
         break;
     }
+    // The masked copy's excluded voxels depend on the blend mode (#755).
+    this->refreshMaskedVolume();
     // The cast of several fields composites only: it gives way to the plain
     // volume in MIP / MinIP, and comes back in Composite (issue #525).
     if (!m_fields.empty())
@@ -4033,6 +4035,9 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // The default line mask of a spectral-line cube (#755), on this preview's
     // grid; applyCubeOpenResult below draws the volume through it. A preview
     // without one (any other cube) leaves the plain view.
+    // The first local mask of a view that began in Remote (its preview was held
+    // back until the switch to Local ended) finds the Remote defaults in place.
+    const bool firstLocalMask = !this->m_defaultMaskLocal;
     this->m_defaultMaskLocal = visivo::defmask::parseInfo(result.defaultMask);
     this->m_defaultMaskData = this->m_defaultMaskLocal ? result.defaultMaskData : QByteArray();
     this->m_defaultMaskDims = { result.dataExtent[1] + 1, result.dataExtent[3] + 1,
@@ -4063,6 +4068,7 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // starts from. An older backend sends none: then 20 % of the range,
     // which depends on the brightest voxel rather than on the noise.
     std::optional<std::pair<double, double>> startRange;
+    bool lateRange = false;   // the range a mask brings to a view that began in Remote
     if (!this->m_initialThresholdApplied) {
         float initial = this->lowerBound + 0.20f * (this->upperBound - this->lowerBound);
         if (result.hasDefaultThreshold) {
@@ -4103,8 +4109,27 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
         QTimer::singleShot(0, this, [this, r0, r1]() { this->chooseDefaultScale(r0, r1); });
     } else {
         // The field already holds a threshold (the user's, or a remote
-        // session's): the local pipeline draws with it too.
-        this->applyThresholdToPipeline(ui->lineThreshold->text().toDouble());
+        // session's): the local pipeline draws with it too, unless a mask has
+        // only now come with its own and the threshold is not the user's.
+        std::optional<visivo::defmask::Adopt> late;
+        if (firstLocalMask && this->m_defaultMaskLocal)
+            late = visivo::defmask::adopt(*this->m_defaultMaskLocal, this->m_defaultMaskWanted,
+                                          this->m_userSetThreshold,
+                                          this->m_volumeLutUserRange && !this->m_volumeRangeIsDefault);
+        if (late && late->threshold) {
+            const float value = static_cast<float>(*late->threshold);
+            const visivo::ThresholdBounds b =
+                    visivo::including({ this->lowerBound, this->upperBound }, value);
+            this->lowerBound = b.lower;
+            this->upperBound = b.upper;
+            this->applyThreshold(value);
+        } else {
+            this->applyThresholdToPipeline(ui->lineThreshold->text().toDouble());
+        }
+        if (late && late->range) {
+            startRange = late->range;
+            lateRange = true;
+        }
     }
 
     // ── Synchronise the volume LUT to the pipeline ────────
@@ -4116,7 +4141,8 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // setVolumeLut goes back to the data's range: a Min/Max the user typed (in
     // Remote, say) is kept across the switch, and a default is applied only
     // where none was typed.
-    const bool keepUserRange = this->m_volumeLutUserRange;
+    // A range that was only a default does not outlive the mask's own.
+    const bool keepUserRange = this->m_volumeLutUserRange && !(lateRange && this->m_volumeRangeIsDefault);
     std::pair<double, double> userRange{ 0., 0. };
     if (keepUserRange) {
         const double *table = this->lutVolume->GetTableRange();
@@ -6896,6 +6922,13 @@ void vtkWindowCube::applyThresholdToPipeline(double threshold)
         // Masked / NaN sentinel: always invisible.
         this->volumeOpacity->AddPoint(this->currentCubeInvisibleSentinel, 0.0);
         this->fillVolumeOpacity(this->volumeOpacity, threshold, lower, upper);
+        // The masked copy's excluded voxels sit above the data in MinIP: they
+        // keep the ramp's top up to there and have no opacity of their own.
+        if (this->m_maskedAbove) {
+            this->volumeOpacity->AddPoint(this->m_maskedAbove->plateau,
+                                          this->volumeOpacity->GetValue(upper));
+            this->volumeOpacity->AddPoint(this->m_maskedAbove->value, 0.0);
+        }
     }
 
     // A remote view on a non-linear scale draws with these functions.

@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -99,6 +100,61 @@ inline Adopt adopt(const Info &info, bool throughMask, bool thresholdTyped, bool
         a.rangeToData = !range.has_value();
     }
     return a;
+}
+
+/// The 3-D view's blend mode that projects the minimum along the ray (the
+/// combo's third entry; 0 is Composite, 1 MIP).
+constexpr int kMinIntensityBlend = 2;
+
+/// What a voxel outside the mask holds, and what the opacity must do about it.
+/// Composite and MIP never pick the invisible value below the data (it has no
+/// opacity and the maximum ignores it), so it serves. MinIP picks the smallest
+/// value on the ray *before* the opacity: a value below the data would win on
+/// every ray that crosses an excluded voxel and the emission behind it would
+/// vanish. There an excluded voxel takes a value above the data, which a
+/// minimum never prefers over a real one, and the opacity is closed there:
+/// ``plateau`` is where the opacity keeps the top of its ramp up to, ``value``
+/// the excluded value, which has none.
+struct Excluded
+{
+    float value = 0.f;
+    bool aboveData = false;
+    double plateau = 0.;
+
+    bool operator==(const Excluded &o) const
+    {
+        return value == o.value && aboveData == o.aboveData && plateau == o.plateau;
+    }
+};
+
+inline Excluded excludedValue(int blendMode, double dataMax, double span, float lowSentinel)
+{
+    Excluded e;
+    e.value = lowSentinel;
+    if (blendMode != kMinIntensityBlend)
+        return e;
+    // A gap of a hundredth of the range, and never less than a few dozen float
+    // steps at the top of the data (a narrow range far from zero would round the
+    // excluded value back onto a real one): too small to show where the opacity
+    // is closed.
+    const double steps = 64. * std::numeric_limits<float>::epsilon() * std::max(1., std::abs(dataMax));
+    const double gap = std::max(0.01 * (span > 0. ? span : 0.), steps);
+    e.aboveData = true;
+    e.value = static_cast<float>(dataMax + gap);
+    e.plateau = dataMax + 0.5 * gap;
+    return e;
+}
+
+/// The largest finite value of ``count`` voxels (nothing if none is finite).
+inline std::optional<double> finiteMax(const float *values, std::size_t count)
+{
+    std::optional<double> best;
+    for (std::size_t i = 0; i < count; ++i) {
+        const float v = values[i];
+        if (std::isfinite(v) && (!best || v > *best))
+            best = v;
+    }
+    return best;
 }
 
 /// Where the view's voxels stand on the mask's grid, per axis: voxel ``i`` of
