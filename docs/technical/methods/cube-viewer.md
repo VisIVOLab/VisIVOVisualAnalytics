@@ -103,6 +103,24 @@ A remote view sends `set_default_mask` and reads the new `levels`. After a
 full-resolution fetch the mask of the preview is repeated over the cube's voxels
 (each preview voxel stands for `factors` cube voxels).
 
+The desktop (`DefaultMask.h`, `vtkWindowCube_DefaultMask.cpp`) draws the local
+volume from a copy of the displayed cube in which every voxel outside the mask
+has the value the NaN blanks have (transparent in the opacity function); the
+copy is for the volume mapper only, the 2-D panes, the picker and the
+statistics read the cube, and the copy is released when the switch is off, the
+view is Remote or the data are replaced. The mask is mapped to the displayed
+grid per axis by the nearest preview sample (`Sampling::index`), so it is also
+repeated over a full-resolution cube or a region. Blocks refined from a finer
+pyramid level (Refine Selected Box) are drawn from the cube, without the mask.
+In MinIP the ray takes the smallest value before the opacity, so a voxel outside
+the mask holds a value just above the data instead (the opacity is closed
+there): a value below the data would win every ray that crosses an excluded
+voxel. Composite and MIP keep the value below the data. Back in Local, a started
+(not typed) threshold and colour range are taken again from the preview's mask.
+The colour range the mask or the plain view started is remembered as a default
+(not typed) so the switch can replace it; a range typed in the LUT editor never
+is replaced.
+
 ## Spikes against emission
 
 Some cubes have noise made of isolated single-channel spikes. The cut above

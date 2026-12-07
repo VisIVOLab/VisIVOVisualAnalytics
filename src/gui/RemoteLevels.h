@@ -13,6 +13,8 @@
 // This header reads the backend's answer (create_session or /levels) and does
 // the arithmetic of the slider's bounds, with no widgets, so it can be tested.
 
+#include "DefaultMask.h"
+
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -31,6 +33,9 @@ struct RemoteLevels
     /// The colour range to start with where spikes stretch the data's (#755).
     std::optional<double> defaultLow;
     std::optional<double> defaultHigh;
+    /// The default line mask of a spectral-line cube the session holds in
+    /// memory (#755); absent for any other session.
+    std::optional<defmask::Info> defaultMask;
     /// The cube is still streaming into the session: ask /levels again.
     bool pending = false;
 };
@@ -58,6 +63,7 @@ inline RemoteLevels parseRemoteLevels(const QJsonObject &o)
         l.defaultLow = range.at(0).toDouble();
         l.defaultHigh = range.at(1).toDouble();
     }
+    l.defaultMask = defmask::parseInfo(o.value(QLatin1String("default_mask")));
     l.pending = o.value(QLatin1String("pending")).toBool()
             || o.value(QLatin1String("levels_pending")).toBool();
     return l;

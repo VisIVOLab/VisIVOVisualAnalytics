@@ -1,0 +1,212 @@
+#ifndef DefaultMask_h
+#define DefaultMask_h
+
+// DefaultMask.h
+// The default 3-D view of a spectral-line cube drawn through a mask (#755).
+//
+// The backend smooths, clips and links the cube (SoFiA-like) and answers with
+// the voxels that survive: a uint8 mask on the preview's grid (POST
+// /v1/cube/preview) or, for a remote session, the numbers of both views. This
+// header reads that answer, chooses what the view takes when the "Default mask"
+// switch changes, and does the arithmetic of drawing the volume through the
+// mask (a copy for the volume only, voxels outside the mask given the invisible
+// value the NaN blanks already have), with no widgets and no VTK so it can be
+// tested.
+
+#include "CubeLodGeometry.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonValue>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace visivo::defmask {
+
+using Range = std::pair<double, double>;
+
+/// ``default_mask`` of a preview or of a session's levels. ``enabled`` is the
+/// session's: the backend draws through the mask now.
+struct Info
+{
+    int voxels = 0;
+    double threshold = 0.;
+    std::optional<Range> range;
+    std::optional<double> plainThreshold;
+    std::optional<Range> plainRange;
+    bool enabled = false;
+};
+
+inline std::optional<Range> readRange(const QJsonValue &v)
+{
+    const QJsonArray a = v.toArray();
+    if (a.size() == 2 && a.at(0).isDouble() && a.at(1).isDouble()
+        && a.at(1).toDouble() > a.at(0).toDouble())
+        return Range{ a.at(0).toDouble(), a.at(1).toDouble() };
+    return std::nullopt;
+}
+
+/// The mask's numbers. Nothing for a null or missing mask (a cube with none, an
+/// older backend) and for one without a threshold or with no voxels.
+inline std::optional<Info> parseInfo(const QJsonValue &value)
+{
+    if (!value.isObject())
+        return std::nullopt;
+    const QJsonObject o = value.toObject();
+    const QJsonValue threshold = o.value(QLatin1String("threshold"));
+    Info info;
+    info.voxels = o.value(QLatin1String("voxels")).toInt();
+    if (!threshold.isDouble() || info.voxels <= 0)
+        return std::nullopt;
+    info.threshold = threshold.toDouble();
+    info.range = readRange(o.value(QLatin1String("range")));
+    const QJsonValue plain = o.value(QLatin1String("plain_threshold"));
+    if (plain.isDouble())
+        info.plainThreshold = plain.toDouble();
+    info.plainRange = readRange(o.value(QLatin1String("plain_range")));
+    info.enabled = o.value(QLatin1String("enabled")).toBool();
+    return info;
+}
+
+/// What the 3-D view takes when the mask arrives or the switch changes. An empty
+/// threshold or range is left as it is: the user typed it (it survives the
+/// switch), or the other view has none of its own to offer.
+struct Adopt
+{
+    std::optional<double> threshold;
+    std::optional<Range> range;
+    /// The plain view has no range of its own: back to the data's min..max.
+    bool rangeToData = false;
+};
+
+inline Adopt adopt(const Info &info, bool throughMask, bool thresholdTyped, bool rangeTyped)
+{
+    Adopt a;
+    const std::optional<double> threshold =
+            throughMask ? std::optional<double>(info.threshold) : info.plainThreshold;
+    const std::optional<Range> range = throughMask ? info.range : info.plainRange;
+    if (!thresholdTyped)
+        a.threshold = threshold;
+    if (!rangeTyped) {
+        a.range = range;
+        a.rangeToData = !range.has_value();
+    }
+    return a;
+}
+
+/// The 3-D view's blend mode that projects the minimum along the ray (the
+/// combo's third entry; 0 is Composite, 1 MIP).
+constexpr int kMinIntensityBlend = 2;
+
+/// What a voxel outside the mask holds, and what the opacity must do about it.
+/// Composite and MIP never pick the invisible value below the data (it has no
+/// opacity and the maximum ignores it), so it serves. MinIP picks the smallest
+/// value on the ray *before* the opacity: a value below the data would win on
+/// every ray that crosses an excluded voxel and the emission behind it would
+/// vanish. There an excluded voxel takes a value above the data, which a
+/// minimum never prefers over a real one, and the opacity is closed there:
+/// ``plateau`` is where the opacity keeps the top of its ramp up to, ``value``
+/// the excluded value, which has none.
+struct Excluded
+{
+    float value = 0.f;
+    bool aboveData = false;
+    double plateau = 0.;
+
+    bool operator==(const Excluded &o) const
+    {
+        return value == o.value && aboveData == o.aboveData && plateau == o.plateau;
+    }
+};
+
+inline Excluded excludedValue(int blendMode, double dataMax, double span, float lowSentinel)
+{
+    Excluded e;
+    e.value = lowSentinel;
+    if (blendMode != kMinIntensityBlend)
+        return e;
+    // A gap of a hundredth of the range, and never less than a few dozen float
+    // steps at the top of the data (a narrow range far from zero would round the
+    // excluded value back onto a real one): too small to show where the opacity
+    // is closed.
+    const double steps = 64. * std::numeric_limits<float>::epsilon() * std::max(1., std::abs(dataMax));
+    const double gap = std::max(0.01 * (span > 0. ? span : 0.), steps);
+    e.aboveData = true;
+    e.value = static_cast<float>(dataMax + gap);
+    e.plateau = dataMax + 0.5 * gap;
+    return e;
+}
+
+/// The largest finite value of ``count`` voxels (nothing if none is finite).
+inline std::optional<double> finiteMax(const float *values, std::size_t count)
+{
+    std::optional<double> best;
+    for (std::size_t i = 0; i < count; ++i) {
+        const float v = values[i];
+        if (std::isfinite(v) && (!best || v > *best))
+            best = v;
+    }
+    return best;
+}
+
+/// Where the view's voxels stand on the mask's grid, per axis: voxel ``i`` of
+/// the displayed data sits at world ``origin + i`` (spacing 1), which is cube
+/// voxel ``display.centre(world)``, and the nearest mask sample to that is
+/// ``mask.index(cube)`` rounded. A displayed grid that is the mask's own maps
+/// to itself; a full-resolution cube repeats each mask voxel over the cube
+/// voxels it stands for; a region of the cube maps from its own origin. Clamped
+/// to the mask's grid, whose last sample may stand for a partial cell.
+inline std::vector<int> axisIndex(int count, double origin, const CubeLodGeometry::Sampling &display,
+                                  const CubeLodGeometry::Sampling &mask, int maskCount)
+{
+    std::vector<int> map(static_cast<std::size_t>(std::max(0, count)));
+    for (int i = 0; i < count; ++i) {
+        const double cube = display.centre(origin + i);
+        const int k = static_cast<int>(std::floor(mask.index(cube) + 0.5));
+        map[static_cast<std::size_t>(i)] = std::clamp(k, 0, std::max(0, maskCount - 1));
+    }
+    return map;
+}
+
+/// ``dst`` = ``src`` with every voxel outside the mask set to ``invisible``. Both
+/// arrays are x fastest, then y, then z; ``mask`` is ``maskDims`` the same way,
+/// non-zero where the voxel is kept. ``xs``, ``ys`` and ``zs`` are axisIndex of
+/// each axis. Returns the number of voxels kept.
+inline std::size_t applyMask(const float *src, float *dst, const std::array<int, 3> &dims,
+                             const std::uint8_t *mask, const std::array<int, 3> &maskDims,
+                             const std::vector<int> &xs, const std::vector<int> &ys,
+                             const std::vector<int> &zs, float invisible)
+{
+    std::size_t kept = 0;
+    std::size_t at = 0;
+    for (int z = 0; z < dims[2]; ++z) {
+        const std::size_t planeBase = static_cast<std::size_t>(zs[static_cast<std::size_t>(z)])
+                * static_cast<std::size_t>(maskDims[0]) * static_cast<std::size_t>(maskDims[1]);
+        for (int y = 0; y < dims[1]; ++y) {
+            const std::uint8_t *row = mask + planeBase
+                    + static_cast<std::size_t>(ys[static_cast<std::size_t>(y)])
+                            * static_cast<std::size_t>(maskDims[0]);
+            for (int x = 0; x < dims[0]; ++x, ++at) {
+                if (row[xs[static_cast<std::size_t>(x)]] != 0) {
+                    dst[at] = src[at];
+                    ++kept;
+                } else {
+                    dst[at] = invisible;
+                }
+            }
+        }
+    }
+    return kept;
+}
+
+} // namespace visivo::defmask
+
+#endif // DefaultMask_h

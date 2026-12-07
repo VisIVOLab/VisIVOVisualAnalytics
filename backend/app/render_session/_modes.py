@@ -217,6 +217,10 @@ class ModesMixin:
             self._iso_actor.SetVisibility(1 if (shown and is_iso and not lod) else 0)
         if self._iso_lod_actor is not None:
             self._iso_lod_actor.SetVisibility(1 if (shown and is_iso and lod) else 0)
+        # The isosurface reads the volume's array: the excluded voxels go back
+        # to the minimum there, and above the data again in a MinIP volume.
+        if getattr(self, "_line_mask_on", False):
+            self._refresh_line_mask_fill_on_thread()
 
     def _set_log_scalars_on_thread(self, log: bool) -> None:
         """The volume drawn in log10 of its values, or in its values again
@@ -265,6 +269,10 @@ class ModesMixin:
             self._volume_mapper.SetBlendModeToMinimumIntensity()
         else:
             self._volume_mapper.SetBlendModeToComposite()
+        # Through the mask the excluded voxels hold a different value in a
+        # minimum-intensity projection than in the others.
+        if getattr(self, "_line_mask_on", False):
+            self._refresh_line_mask_fill_on_thread()
 
     def _rebuild_volume_tfs_on_thread(self) -> None:
         """Rebuild color + opacity TFs from current view state.
@@ -285,6 +293,7 @@ class ModesMixin:
             self._opacity_tf = _build_opacity_tf(
                 self._vmin, self._vmax, self.view.threshold or self._vmin,
             )
+        self._close_opacity_above_data(self._opacity_tf)
         self._volume_property.SetColor(self._color_tf)
         self._volume_property.SetScalarOpacity(self._opacity_tf)
         if self._iso_mapper is not None:

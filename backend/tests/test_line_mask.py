@@ -287,3 +287,99 @@ def test_a_session_without_a_mask_reports_none_and_ignores_the_switch():
         assert not sess._line_mask_on
     finally:
         sess._executor.shutdown(wait=False)
+
+
+def test_a_minimum_intensity_projection_through_the_mask_skips_the_excluded_voxels():
+    """In MinIP the excluded voxels hold a value above the data, where the opacity
+    is closed: a ray crossing one does not pick a transparent minimum over the
+    emission the mask keeps. The other blend modes keep the cube's minimum."""
+    import vtk
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+
+    class _Mapper:
+        def SetBlendModeToMaximumIntensity(self): pass
+        def SetBlendModeToMinimumIntensity(self): pass
+        def SetBlendModeToComposite(self): pass
+
+    cube = _cube(shape=(64, 160, 160), spikes=6000, spike_lo=5.0, spike_hi=60.0, line=2.5)
+    sess = _session_with_cube(cube)
+    sess._volume_mapper = _Mapper()
+    try:
+        sess._start_line_mask(cube, sess._vmin, sess._vmax)
+        sess._set_default_mask_on_thread(True)
+        keep = sess._line_mask
+        sess.view.blend_mode = 2
+        sess._apply_blend_mode_on_thread(2)
+        drawn = vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape)
+        excluded = sess._line_mask_excluded_value()
+        assert excluded is not None and excluded > float(np.nanmax(cube))
+        assert np.array_equal(drawn[keep], cube[keep])
+        assert (drawn[~keep] == np.float32(excluded)).all()
+        # The opacity of the data is kept up to its maximum and is 0 at the excluded value.
+        tf = vtk.vtkPiecewiseFunction()
+        tf.AddPoint(sess._vmin, 0.0)
+        tf.AddPoint(sess._vmax, 1.0)
+        sess._close_opacity_above_data(tf)
+        assert tf.GetValue(float(np.nanmax(cube))) == pytest.approx(1.0)
+        assert tf.GetValue(excluded) == 0.0
+        # Back to composite: the minimum again, and the opacity is left alone.
+        sess.view.blend_mode = 0
+        sess._apply_blend_mode_on_thread(0)
+        drawn = vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape)
+        assert (drawn[~keep] == np.float32(sess._vmin)).all()
+        assert sess._line_mask_excluded_value() is None
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_the_excluded_value_stays_above_a_large_narrow_cube():
+    """A cube far from zero with a narrow range: the value above the data must
+    not round onto the data maximum in float32."""
+    cube = np.full((8, 8, 8), 1.0e8, dtype=np.float32)
+    cube[0, 0, 0] = np.float32(100000008.0)
+    sess = _session_with_cube(cube)
+    try:
+        sess._line_mask = np.zeros(cube.shape, dtype=bool)
+        sess._line_mask_on = True
+        sess.view.blend_mode = 2
+        assert np.float32(sess._line_mask_excluded_value()) > np.float32(cube.max())
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_the_isosurface_keeps_the_minimum_outside_the_mask_in_minip():
+    """The isosurface reads the volume's array: switching to it from a MinIP
+    volume gives the excluded voxels the minimum again, and back to volume the
+    value above the data."""
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    cube = _cube(shape=(64, 160, 160), spikes=6000, spike_lo=5.0, spike_hi=60.0, line=2.5)
+    sess = _session_with_cube(cube)
+    try:
+        sess._start_line_mask(cube, sess._vmin, sess._vmax)
+        sess._set_default_mask_on_thread(True)
+        keep = sess._line_mask
+        sess.view.blend_mode = 2
+        sess._refresh_line_mask_fill_on_thread()
+        sess.view.cube_render_mode = "isosurface"
+        sess._apply_cube_render_mode_on_thread("isosurface")
+        drawn = vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape)
+        assert (drawn[~keep] == np.float32(sess._vmin)).all()
+        sess.view.cube_render_mode = "volume"
+        sess._apply_cube_render_mode_on_thread("volume")
+        drawn = vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape)
+        assert (drawn[~keep] > np.float32(np.nanmax(cube))).all()
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_no_excluded_value_above_a_maximum_at_the_float32_limit():
+    cube = np.zeros((8, 8, 8), dtype=np.float32)
+    cube[0, 0, 0] = np.finfo(np.float32).max
+    sess = _session_with_cube(cube)
+    try:
+        sess._line_mask = np.zeros(cube.shape, dtype=bool)
+        sess._line_mask_on = True
+        sess.view.blend_mode = 2
+        assert sess._line_mask_excluded_value() is None
+    finally:
+        sess._executor.shutdown(wait=False)
