@@ -410,6 +410,7 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
         this->m_displayedSliceGrid = { result.fullWidth > 0 ? result.fullWidth : dims[0] * stride,
                                        result.fullHeight > 0 ? result.fullHeight : dims[1] * stride,
                                        stride };
+        this->m_displayedSliceAxis = this->m_sliceAxis;
         if (this->m_sliceDetailShown
             && (this->m_sliceDetailShown->index != result.index
                 || this->m_sliceDetailShown->datasetId != this->remoteDatasetId))
@@ -528,7 +529,7 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
     auto *sliceRenderer = this->sliceWin->GetRenderers()->GetFirstRenderer();
     const std::array<int, 3> frameNow = { this->m_displayedSliceGrid[0],
                                           this->m_displayedSliceGrid[1],
-                                          static_cast<int>(this->m_sliceAxis) };
+                                          static_cast<int>(this->m_displayedSliceAxis) };
     if (visivo::ViewportRefitGate::newFrameNeedsFit(this->m_sliceFramedGrid, frameNow)) {
         // The first slice, or another plane: framed whole.
         refitParallelSliceCamera(sliceRenderer, result.imageData, this->sliceWin);
@@ -537,10 +538,10 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
         // before the letterbox below draws, since that draws the plain refit as it is when the
         // letterbox cannot run (issue #358).
         this->refitSliceCamera();
-        // Gutter-aware letterbox supersedes the plain refit. Framed only once a fit was done
-        // (a hidden pane has no size yet): the next slice frames it again until then.
-        if (this->layout2dPaneFor(/*slice=*/true, true))
-            this->m_sliceFramedGrid = frameNow;
+        // Gutter-aware letterbox supersedes the plain refit. It records the frame (see
+        // layout2dPaneFor) only once a fit was done: a hidden pane has no size yet and the
+        // next slice, or the switch that shows it, frames it.
+        this->layout2dPaneFor(/*slice=*/true, true);
     } else {
         // Another channel of the same cube: the zoom and pan stay (#757). A pane that was
         // resized meanwhile is fitted by its own resize path; a wider colour bar label keeps

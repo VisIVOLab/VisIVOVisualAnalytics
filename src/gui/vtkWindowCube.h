@@ -3702,6 +3702,9 @@ protected:
     QTimer m_sliceDetailTimer;
     /// The channel on screen as the backend sampled it: plane size and stride.
     std::array<int, 3> m_displayedSliceGrid{ 0, 0, 1 };
+    /// The axis the plane on screen was cut along: m_sliceAxis moves at once when the axis is
+    /// changed, the plane on screen only when the new one arrives.
+    visivo::simvol::SliceAxis m_displayedSliceAxis{ visivo::simvol::SliceAxis::Z };
     /// The frame of the slice framed last (full width, height, axis): a new channel of the
     /// same cube keeps the user's zoom (ViewportRefitGate::newFrameNeedsFit).
     std::array<int, 3> m_sliceFramedGrid{ -1, -1, -1 };

@@ -993,8 +993,17 @@ bool vtkWindowCube::layout2dPaneFor(bool slice, bool force)
                                              /*refit=*/true);
         // STEP6-P1 / #358: a fit is not the user's move. Record the post-fit camera (or the
         // re-assert above) so its frame is not sent to the linked views.
-        if (slice)
+        if (slice) {
             this->refitSliceCamera();
+            // Whatever fitted the slice (the first channel, a resize, the switch back from the
+            // 3-D view, the layout button) framed the plane on screen: the next channel of it
+            // keeps this view (#757). Channels that landed while the pane was hidden fitted
+            // nothing, so only this fit can tell that the plane is framed. A fit that only
+            // moved the gutter kept the old camera: it frames nothing new.
+            if (!gutterOnly && this->m_displayedSliceGrid[0] > 0 && this->m_displayedSliceGrid[1] > 0)
+                this->m_sliceFramedGrid = { this->m_displayedSliceGrid[0], this->m_displayedSliceGrid[1],
+                                            static_cast<int>(this->m_displayedSliceAxis) };
+        }
     }
     this->invalidateWcsOverlayCache();   // keep last — makes the next EndEvent recompute
     win->Render();
