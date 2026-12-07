@@ -75,6 +75,7 @@ class vtkCallbackCommand;
 #include "IsoLevels.h"
 #include "CubeLodAuto.h"
 #include "CubeLodGeometry.h"
+#include "DefaultMask.h"
 #include "LiveRegionSpectra.h"
 #include "RegionFullRes.h"
 #include "RegionImportResult.h"
@@ -247,6 +248,10 @@ struct RemoteCubePreviewResult
     bool hasDefaultRange{ false };
     double defaultRangeLow{ 0. };
     double defaultRangeHigh{ 0. };
+    /// The default line mask of a spectral-line cube (#755): its numbers and
+    /// the mask on this preview's grid; empty for any other cube.
+    QJsonObject defaultMask;
+    QByteArray defaultMaskData;
     /// Which preview it is (#320): "pyramid" or "strided", the pyramid level,
     /// and how it samples the cube (voxel i stands for i * stride + offset).
     QString source;
@@ -3570,6 +3575,41 @@ protected:
     bool m_defaultVolumeRangeApplied{ false };
     std::pair<double, double> m_defaultVolumeRange{ 0., 0. };
     bool m_defaultScaleChosen{ false };
+
+    // ── The default line mask of a spectral-line cube (#755) ─────────────────
+    /// The window's "Default mask" switch: the user's wish, kept across Local
+    /// and Remote. On unless turned off; it acts only where a mask exists.
+    bool m_defaultMaskWanted{ true };
+    /// The mask the preview came with, on the preview's grid (x fastest), and
+    /// where that grid sits in the cube; a remote session's numbers of it.
+    std::optional<visivo::defmask::Info> m_defaultMaskLocal;
+    QByteArray m_defaultMaskData;
+    std::array<int, 3> m_defaultMaskDims{ 0, 0, 0 };
+    CubeLodGeometry::Sampling m_defaultMaskSampling;
+    std::optional<visivo::defmask::Info> m_defaultMaskRemote;
+    /// The volume drawn through the mask (a copy for the volume only: the 2-D
+    /// panes, the picker and the statistics read the cube), while it is on.
+    vtkNew<vtkTrivialProducer> m_maskedVolumeSource;
+    vtkSmartPointer<vtkImageData> m_maskedVolume;
+    QPointer<QCheckBox> m_defaultMaskCheck;
+    /// The colour range the volume has is the one the mask or the plain view
+    /// started it with (a range typed in the LUT editor is not).
+    bool m_volumeRangeIsDefault{ false };
+    /// The mask of the view on screen: the session's in Remote, the preview's
+    /// in Local; none when that view has no mask.
+    const visivo::defmask::Info *activeDefaultMask() const;
+    /// Show the switch where the view on screen has a mask.
+    void refreshDefaultMaskSwitch();
+    /// Draw the local volume through the mask, or from the cube when there is
+    /// none, the switch is off or the view is Remote (the copy is released).
+    void refreshMaskedVolume();
+    void onDefaultMaskToggled(bool on);
+    /// The mode the view draws in now; the mask of that mode's view is the one
+    /// the switch and the local volume follow.
+    void setEffectiveRenderMode(RenderMode mode);
+    /// Tell the backend's session the switch and the view it shows: when the
+    /// stream connects and when the view comes back to Remote.
+    void pushDefaultMaskToRemote();
     /// Position of ``value`` on the volume scale over [lo, hi], 0..1, and back.
     double volumeScalePosition(double value, double lo, double hi) const;
     double volumeScaleValue(double position, double lo, double hi) const;

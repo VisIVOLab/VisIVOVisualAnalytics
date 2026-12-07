@@ -1,0 +1,202 @@
+// The default line mask of a spectral-line cube (issue #755).
+//
+// The backend smooths, clips and links the cube and answers with the voxels
+// that survive. The 3-D view starts through that mask, with the threshold and
+// colour range of the masked voxels, and a "Default mask" switch next to the
+// threshold goes back to the plain threshold view.
+//
+//   Local   the preview's mask (on the preview's grid) is repeated over the
+//           voxels the volume shows, also after a full-resolution fetch or a
+//           region load, and the volume is drawn from a copy of the cube in
+//           which every voxel outside it has the invisible value the NaN blanks
+//           have. The copy is for the volume only: the 2-D panes, the picker,
+//           the statistics and the isosurface read the cube.
+//   Remote  the session carries the numbers of both views; the command
+//           set_default_mask draws the backend's volume through its own mask.
+//
+// A threshold or a colour range the user typed survives the switch and the
+// change of render mode. The numbers and the arithmetic are in DefaultMask.h.
+
+#include "vtkWindowCube.h"
+
+#include "DefaultMask.h"
+#include "RemoteLevels.h"
+#include "ui_vtkWindowCube.h"
+
+#include <QCheckBox>
+#include <QSignalBlocker>
+
+#include <vtkGPUVolumeRayCastMapper.h>
+#include <vtkImageData.h>
+#include <vtkRenderWindow.h>
+#include <vtkTrivialProducer.h>
+#include <vtkVolumeProperty.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+using namespace Qt::StringLiterals;
+
+const visivo::defmask::Info *vtkWindowCube::activeDefaultMask() const
+{
+    const auto &info = this->m_effectiveRenderMode == RenderMode::Remote ? this->m_defaultMaskRemote
+                                                                         : this->m_defaultMaskLocal;
+    return info ? &*info : nullptr;
+}
+
+void vtkWindowCube::setEffectiveRenderMode(RenderMode mode)
+{
+    if (this->m_effectiveRenderMode == mode)
+        return;
+    this->m_effectiveRenderMode = mode;
+    this->refreshDefaultMaskSwitch();
+    this->refreshMaskedVolume();
+    // A stream kept alive while the view was Local missed the switch.
+    if (mode == RenderMode::Remote)
+        this->pushDefaultMaskToRemote();
+}
+
+void vtkWindowCube::pushDefaultMaskToRemote()
+{
+    if (!this->m_defaultMaskRemote)
+        return;
+    // The backend draws what the switch says, with the threshold and colours the
+    // field and the editor show (its own, or the user's): a threshold sent
+    // before, by a switch made meanwhile, would otherwise be kept.
+    QVariantMap mask;
+    mask[u"type"_s] = u"set_default_mask"_s;
+    mask[u"enabled"_s] = this->m_defaultMaskWanted;
+    this->sendRemoteRenderStateCommand(mask);
+    if (this->m_initialThresholdApplied) {
+        QVariantMap threshold;
+        threshold[u"type"_s] = u"set_threshold"_s;
+        threshold[u"value"_s] = ui->lineThreshold->text().toDouble();
+        this->sendRemoteRenderStateCommand(threshold);
+    }
+    if (this->m_volumeScaleMode == LutScale::Mode::Linear && !this->m_volumeLutUserRange
+        && !this->m_activeColorMapName.isEmpty()) {
+        QVariantMap lut;
+        lut[u"type"_s] = u"set_lut"_s;
+        lut[u"name"_s] = this->m_activeColorMapName;
+        this->sendRemoteRenderStateCommand(lut);
+    }
+    this->pushVolumeTransferFunctionsToRemote();
+}
+
+void vtkWindowCube::refreshDefaultMaskSwitch()
+{
+    if (this->m_defaultMaskCheck) {
+        const QSignalBlocker block(this->m_defaultMaskCheck);
+        this->m_defaultMaskCheck->setChecked(this->m_defaultMaskWanted);
+        this->m_defaultMaskCheck->setVisible(this->activeDefaultMask() != nullptr);
+    }
+}
+
+void vtkWindowCube::refreshMaskedVolume()
+{
+    if (!this->volumeMapper)
+        return;
+    auto *image = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
+    const auto plain = [this]() {
+        // Back to the cube itself: the copy is released, not kept for a switch.
+        if (!this->m_maskedVolume)
+            return;
+        this->volumeMapper->SetInputConnection(this->cubeDisplaySource->GetOutputPort());
+        this->m_maskedVolumeSource->SetOutput(nullptr);
+        this->m_maskedVolume = nullptr;
+    };
+    const auto &maskDims = this->m_defaultMaskDims;
+    const std::size_t maskVoxels = static_cast<std::size_t>(std::max(0, maskDims[0]))
+            * static_cast<std::size_t>(std::max(0, maskDims[1]))
+            * static_cast<std::size_t>(std::max(0, maskDims[2]));
+    const bool through = this->m_effectiveRenderMode == RenderMode::Local
+            && this->m_defaultMaskWanted && this->m_defaultMaskLocal && maskVoxels > 0
+            && static_cast<std::size_t>(this->m_defaultMaskData.size()) == maskVoxels && image
+            && image->GetScalarType() == VTK_FLOAT && image->GetNumberOfScalarComponents() == 1;
+    if (!through) {
+        plain();
+        return;
+    }
+    int extent[6];
+    image->GetExtent(extent);
+    const double *origin = image->GetOrigin();
+    const double *spacing = image->GetSpacing();
+    // The mask's index maps assume the 3-D view's world frame: one unit a voxel.
+    if (std::abs(spacing[0] - 1.) > 1e-9 || std::abs(spacing[1] - 1.) > 1e-9
+        || std::abs(spacing[2] - 1.) > 1e-9) {
+        plain();
+        return;
+    }
+    const std::array<int, 3> dims{ extent[1] - extent[0] + 1, extent[3] - extent[2] + 1,
+                                   extent[5] - extent[4] + 1 };
+    const CubeLodGeometry::Sampling &display = this->m_displaySampling;
+    const CubeLodGeometry::Sampling &grid = this->m_defaultMaskSampling;
+    const auto xs = visivo::defmask::axisIndex(dims[0], origin[0] + extent[0], display, grid, maskDims[0]);
+    const auto ys = visivo::defmask::axisIndex(dims[1], origin[1] + extent[2], display, grid, maskDims[1]);
+    const auto zs = visivo::defmask::axisIndex(dims[2], origin[2] + extent[4], display, grid, maskDims[2]);
+
+    vtkImageData *copy = this->m_maskedVolume;
+    if (!copy) {
+        this->m_maskedVolume = vtkSmartPointer<vtkImageData>::New();
+        copy = this->m_maskedVolume;
+    }
+    int copyExtent[6];
+    copy->GetExtent(copyExtent);
+    if (!std::equal(extent, extent + 6, copyExtent) || copy->GetScalarType() != VTK_FLOAT) {
+        copy->SetExtent(extent);
+        copy->AllocateScalars(VTK_FLOAT, 1);
+    }
+    copy->SetOrigin(origin);
+    copy->SetSpacing(spacing);
+    const std::size_t kept = visivo::defmask::applyMask(
+            static_cast<const float *>(image->GetScalarPointer()),
+            static_cast<float *>(copy->GetScalarPointer()), dims,
+            reinterpret_cast<const std::uint8_t *>(this->m_defaultMaskData.constData()), maskDims, xs, ys,
+            zs, static_cast<float>(this->currentCubeInvisibleSentinel));
+    copy->Modified();
+    this->m_maskedVolumeSource->SetOutput(copy);
+    this->m_maskedVolumeSource->Modified();
+    this->volumeMapper->SetInputConnection(this->m_maskedVolumeSource->GetOutputPort());
+    qDebug().noquote() << u"[default-mask] volume through the mask: %1 of %2 voxels"_s.arg(kept).arg(
+            std::size_t(dims[0]) * std::size_t(dims[1]) * std::size_t(dims[2]));
+}
+
+void vtkWindowCube::onDefaultMaskToggled(bool on)
+{
+    this->m_defaultMaskWanted = on;
+    const visivo::defmask::Info *info = this->activeDefaultMask();
+    if (!info)
+        return;
+    const visivo::defmask::Info mask = *info;   // the views below can replace the optional
+    const bool remote = this->m_effectiveRenderMode == RenderMode::Remote;
+    // The backend first: the view it switches to is then moved by what follows.
+    if (remote) {
+        QVariantMap cmd;
+        cmd[u"type"_s] = u"set_default_mask"_s;
+        cmd[u"enabled"_s] = on;
+        this->sendRemoteRenderStateCommand(cmd);
+    }
+    const bool rangeTyped = this->m_volumeLutUserRange && !this->m_volumeRangeIsDefault;
+    const visivo::defmask::Adopt a =
+            visivo::defmask::adopt(mask, on, this->m_userSetThreshold, rangeTyped);
+    if (a.threshold) {
+        const float value = static_cast<float>(*a.threshold);
+        const visivo::ThresholdBounds b =
+                visivo::including({ this->lowerBound, this->upperBound }, value);
+        this->lowerBound = b.lower;
+        this->upperBound = b.upper;
+        this->applyThreshold(value);
+    }
+    if (!rangeTyped) {
+        // The map goes back to the data's range, then takes the view's own.
+        this->m_defaultVolumeRangeApplied = false;
+        this->applyColorMapByName(this->m_activeColorMapName);
+        if (a.range)
+            this->applyDefaultVolumeRange(a.range->first, a.range->second);
+    }
+    this->refreshMaskedVolume();
+    this->refreshVolumeColorbar();
+    if (ui->vtkCube->renderWindow())
+        ui->vtkCube->renderWindow()->Render();
+}

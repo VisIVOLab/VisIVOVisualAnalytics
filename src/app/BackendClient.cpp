@@ -1688,7 +1688,12 @@ BackendCubePreviewResult BackendClient::requestPreview(const QString &datasetId,
         result.error = error;
         return result;
     }
-    const QJsonObject object = QJsonDocument::fromJson(payload).object();
+    return parseCubePreview(QJsonDocument::fromJson(payload).object());
+}
+
+BackendCubePreviewResult BackendClient::parseCubePreview(const QJsonObject &object)
+{
+    BackendCubePreviewResult result;
     result.valid = object.value(QStringLiteral("valid")).toBool(false);
     result.error = object.value(QStringLiteral("error")).toString();
     result.width = object.value(QStringLiteral("width")).toInt();
@@ -1718,6 +1723,27 @@ BackendCubePreviewResult BackendClient::requestPreview(const QString &datasetId,
                                 QStringLiteral("compression"), result.error);
     if (!result.error.isEmpty()) {
         result.valid = false;
+    }
+    // The default line mask (#755): on the preview's own grid, so one byte per
+    // voxel of it. One that does not decode or does not fit leaves the plain
+    // view, the preview itself is still good.
+    const QJsonObject mask = object.value(QStringLiteral("default_mask")).toObject();
+    if (!mask.isEmpty()) {
+        QString maskError;
+        const QByteArray bytes = decodePayload(mask, QStringLiteral("data_base64"),
+                                               QStringLiteral("compression"), maskError);
+        const qsizetype voxels = static_cast<qsizetype>(result.width) * result.height * result.depth;
+        if (maskError.isEmpty() && voxels > 0 && bytes.size() == voxels) {
+            result.defaultMaskData = bytes;
+            result.defaultMask = mask;
+            result.defaultMask.remove(QStringLiteral("data_base64"));
+        } else {
+            qWarning().noquote() << QStringLiteral("[preview] default mask dropped: %1")
+                                            .arg(maskError.isEmpty()
+                                                         ? QStringLiteral("%1 bytes for %2 voxels")
+                                                                   .arg(bytes.size()).arg(voxels)
+                                                         : maskError);
+        }
     }
     return result;
 }

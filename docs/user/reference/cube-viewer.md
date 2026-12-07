@@ -293,6 +293,37 @@ source, starts as before. A threshold or a range you set yourself is never
 replaced; a new colour map or *Reset* in the LUT editor goes back to the
 data's minimum and maximum.
 
+#### The default mask of a line cube
+
+On a cube with a spectral axis (a line cube: its third axis is named FREQ, VRAD,
+VELO, WAVE...) a threshold is often the wrong start: the emission of a faint,
+extended line lies entirely below the cut that keeps the noise out of the
+picture, and a lower cut shows a fog. So the view starts through a *default
+mask*, in the way SoFiA finds sources: the cube is lightly smoothed (three
+channels, three pixels), the voxels above 3.5σ of the smoothed noise are kept,
+and only the groups of at least 24 connected voxels are drawn. Isolated
+spikes, single noisy pixels and the noisier stripes along the edge of a map do
+not pass. The voxels it keeps are drawn with their own values, the threshold
+starts at the cube's median and the colour map runs from the median to the
+99.9th percentile of the kept voxels.
+
+A *Default mask* switch next to the threshold turns it off, and the view goes
+back to the plain threshold and range described above. A threshold or a
+colour range you set yourself is never replaced. Simulation volumes, velocity
+fields, AMR and VBT data keep the plain view, as does a cube in which no
+connected emission is found (pure noise). In *Remote*, the mask is applied to
+cubes the server holds in memory (up to 256 MB); larger cubes keep the plain
+threshold view for now.
+
+The mask is drawn on the cube the viewer holds, at the resolution it shows:
+after *Load Full Resolution* or a region load each voxel of the mask is repeated
+over the voxels it stands for, so the edge of the emission follows the mask's
+grid. The 2-D panes, the pointer readout and the statistics always read the
+cube, and the isosurface is drawn at the threshold on the cube. A box refined
+at a finer level (*Refine Selected Box*, automatic refinement) is drawn without
+the mask, and the status line says so. Switching between *Local* and *Remote*
+keeps the switch where it is, and a threshold or range you typed with it.
+
 ### Threshold, colour range and colour bar
 
 - *Threshold* (slider and field in *DISPLAY, 3D*): voxels below it are
