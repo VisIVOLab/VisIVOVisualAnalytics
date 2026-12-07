@@ -951,6 +951,9 @@ RemoteCubePreviewResult fetchRemotePreview(const QString &backendUrl, const QStr
     result.dataExtent = { 0, response.width - 1, 0, response.height - 1, 0, response.depth - 1 };
     result.hasDefaultThreshold = response.hasDefaultThreshold;
     result.defaultThreshold = response.defaultThreshold;
+    result.hasDefaultRange = response.hasDefaultRange;
+    result.defaultRangeLow = response.defaultRangeLow;
+    result.defaultRangeHigh = response.defaultRangeHigh;
     // How the preview samples the cube, from the answer (an older backend
     // sends no source and only makes strided previews of the stride asked).
     const int s = response.stride > 0 ? response.stride : stride;
@@ -4046,6 +4049,7 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // noise voxels of the whole cube lie above it, by the rule a remote view
     // starts from. An older backend sends none: then 20 % of the range,
     // which depends on the brightest voxel rather than on the noise.
+    std::optional<std::pair<double, double>> startRange;
     if (!this->m_initialThresholdApplied) {
         float initial = this->lowerBound + 0.20f * (this->upperBound - this->lowerBound);
         if (result.hasDefaultThreshold) {
@@ -4058,6 +4062,12 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
         }
         this->applyThreshold(initial);   // updates UI + pipeline, no Render
         this->m_initialThresholdApplied = true;
+        // Where spikes would stretch the colour map, it starts over the
+        // emission (issue #755): the range the backend chose, never wider than
+        // the data's, which stays the editor's reset and the slider's bounds.
+        // Applied below, once the map is built over the data's range.
+        if (result.hasDefaultRange)
+            startRange = { result.defaultRangeLow, result.defaultRangeHigh };
         // A field added before this cube arrived waited for it (fetchFieldVolume
         // reads only once the cube is drawn, which this flag says): its voxels now.
         this->fieldsFollowMainCube();
@@ -4076,7 +4086,27 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     // over a degenerate range and VTK clamps all real data to the
     // endpoint color (yellow). Re-apply the selected LUT now that
     // the cube data and its scalar range are known.
+    // setVolumeLut goes back to the data's range: a Min/Max the user typed (in
+    // Remote, say) is kept across the switch, and a default is applied only
+    // where none was typed.
+    const bool keepUserRange = this->m_volumeLutUserRange;
+    std::pair<double, double> userRange{ 0., 0. };
+    if (keepUserRange) {
+        const double *table = this->lutVolume->GetTableRange();
+        userRange = { table[0], table[1] };
+    }
     this->setVolumeLut(this->m_activeColorMapName);   // no Render
+    if (keepUserRange && userRange.second > userRange.first) {
+        this->applyVolumeColourRange(userRange.first, userRange.second);
+        startRange.reset();
+    }
+    // setVolumeLut went back to the data's range: a default a remote view
+    // adopted before this preview came (Remote, then Local) is applied again.
+    if (startRange)
+        this->applyDefaultVolumeRange(startRange->first, startRange->second);
+    else if (this->m_defaultVolumeRangeApplied && !keepUserRange)
+        this->applyDefaultVolumeRange(this->m_defaultVolumeRange.first,
+                                      this->m_defaultVolumeRange.second, /*reapply=*/true);
     // A window that replaces another output's takes its volume look now that this
     // one's range is known (the timeline, #586).
     this->advanceSeriesCarry(SeriesStage::Preview);
@@ -8323,6 +8353,7 @@ void vtkWindowCube::onVolumeLutEdited(LUTCustomizerWidget *editor)
     this->m_volumeScaleMode = editor->scaleMode();
     this->m_volumeScaleGamma = editor->scaleGamma();
     this->m_volumeLutUserRange = true;
+    this->m_defaultVolumeRangeApplied = true;   // the user's range now: no default replaces it
     if (scaleChanged)
         QTimer::singleShot(0, this, [this]() {
             // The editor built the colours over its own range.
@@ -17061,6 +17092,16 @@ void vtkWindowCube::chooseDefaultScale(double minValue, double maxValue)
     }
     if (ui->vtkCube->renderWindow())
         ui->vtkCube->renderWindow()->Render();
+}
+
+void vtkWindowCube::applyDefaultVolumeRange(double low, double high, bool reapply)
+{
+    if ((this->m_defaultVolumeRangeApplied && !reapply) || this->m_volumeLutUserRange
+        || !(high > low) || this->m_activeColorMapName.isEmpty())
+        return;
+    this->m_defaultVolumeRangeApplied = true;
+    this->m_defaultVolumeRange = { low, high };
+    this->applyVolumeColourRange(low, high);
 }
 
 std::pair<float, float> vtkWindowCube::thresholdSpan() const

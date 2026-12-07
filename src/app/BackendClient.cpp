@@ -1759,6 +1759,13 @@ BackendCubePreviewResult BackendClient::requestPreview(const QString &datasetId,
     const QJsonValue threshold = object.value(QStringLiteral("default_threshold"));
     result.hasDefaultThreshold = threshold.isDouble();
     result.defaultThreshold = threshold.toDouble();
+    const QJsonArray defaultRange = object.value(QStringLiteral("default_range")).toArray();
+    if (defaultRange.size() == 2 && defaultRange.at(0).isDouble() && defaultRange.at(1).isDouble()
+        && defaultRange.at(1).toDouble() > defaultRange.at(0).toDouble()) {
+        result.hasDefaultRange = true;
+        result.defaultRangeLow = defaultRange.at(0).toDouble();
+        result.defaultRangeHigh = defaultRange.at(1).toDouble();
+    }
     // Which preview it is (#320). An older backend sends none of these and
     // only makes strided previews: the caller then assumes its own stride.
     result.source = object.value(QStringLiteral("source")).toString();

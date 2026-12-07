@@ -481,6 +481,11 @@ struct BackendCubePreviewResult
     /// from an older backend.
     bool hasDefaultThreshold{ false };
     double defaultThreshold{ 0. };
+    /// Where isolated spikes would stretch the data range, the colour range to
+    /// start with (issue #755); absent otherwise and from an older backend.
+    bool hasDefaultRange{ false };
+    double defaultRangeLow{ 0. };
+    double defaultRangeHigh{ 0. };
     /// Which preview it is (#320): "pyramid" (block means of a pyramid level)
     /// or "strided" (every stride-th voxel); empty from an older backend,
     /// which only made strided ones.

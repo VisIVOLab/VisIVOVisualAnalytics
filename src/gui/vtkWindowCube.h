@@ -245,6 +245,10 @@ struct RemoteCubePreviewResult
     /// The backend's default threshold for the cube, from its noise (#93).
     bool hasDefaultThreshold{ false };
     double defaultThreshold{ 0. };
+    /// The colour range to start with where spikes stretch the data's (#755).
+    bool hasDefaultRange{ false };
+    double defaultRangeLow{ 0. };
+    double defaultRangeHigh{ 0. };
     /// Which preview it is (#320): "pyramid" or "strided", the pyramid level,
     /// and how it samples the cube (voxel i stands for i * stride + offset).
     QString source;
@@ -3565,6 +3569,13 @@ protected:
     /// Log for values all positive over three decades or more (a simulation
     /// density, an emission measure), in 3-D and on the slice; else linear.
     void chooseDefaultScale(double minValue, double maxValue);
+    /// The volume's colour map over ``low``..``high`` as the backend chose it
+    /// (issue #755), as if typed in the LUT editor (local and remote views
+    /// draw with it, a new map or new data goes back to the data's range).
+    /// Nothing once a range was typed or a default was applied.
+    void applyDefaultVolumeRange(double low, double high, bool reapply = false);
+    bool m_defaultVolumeRangeApplied{ false };
+    std::pair<double, double> m_defaultVolumeRange{ 0., 0. };
     bool m_defaultScaleChosen{ false };
     /// Position of ``value`` on the volume scale over [lo, hi], 0..1, and back.
     double volumeScalePosition(double value, double lo, double hi) const;
