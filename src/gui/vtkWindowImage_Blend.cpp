@@ -384,6 +384,8 @@ void vtkWindowImage::hideLayersUnderBlend(bool onlyJoined)
         this->rememberVisibility();
         this->m_blendHidesLayers = true;
         onlyJoined = false;
+        // The layer list keeps showing what the user has on, not the hidden actors.
+        this->showUserVisibility(true);
     }
     // A layer that joined since is on, as the user last saw it.
     const QList<bool> now = this->layers->visibility();
@@ -407,7 +409,29 @@ void vtkWindowImage::releaseLayersUnderBlend()
     if (!this->m_blendHidesLayers)
         return;
     this->m_blendHidesLayers = false;
+    // Actors first: telling the list renders, and not with every layer hidden.
     this->restoreVisibility();
+    this->showUserVisibility(false);
+}
+
+void vtkWindowImage::showUserVisibility(bool on)
+{
+    if (!this->layers)
+        return;
+    // The model tells the views the boxes changed; that is not a tick.
+    const bool outer = this->m_driveVisibility;
+    this->m_driveVisibility = true;
+    if (on) {
+        this->layers->setShownVisibility([this](int row) {
+            const vtkImageSlice *actor = this->layers ? this->layers->getLayerActor(row) : nullptr;
+            // A layer that joined since the hide is on screen as it is.
+            return visivo::layersel::shownVisibility(this->m_visibilitySaved, actor,
+                                                     this->layers->visibility().value(row, true));
+        });
+    } else {
+        this->layers->setShownVisibility({});
+    }
+    this->m_driveVisibility = outer;
 }
 
 QList<bool> vtkWindowImage::userLayerVisibility() const

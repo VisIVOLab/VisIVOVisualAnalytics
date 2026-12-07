@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QString>
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -175,6 +176,13 @@ public:
     /// would be one render per layer.
     void applyVisibility(const QList<bool> &visible);
 
+    /// What the visibility boxes show, when it is not what the actors do: the
+    /// additive composite hides every layer actor, and the boxes then keep
+    /// showing the user's own choice. @p shown answers for a row; empty = the
+    /// actors. Clicks toggle what is shown, so the box follows the user's intent.
+    using ShownVisibility = std::function<bool(int row)>;
+    void setShownVisibility(ShownVisibility shown);
+
     // Basic functionality:
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
 
@@ -197,6 +205,7 @@ private:
     std::unique_ptr<ImageLayerSet> layerSet;
     QString layerMimeType;
     QHash<int, QString> m_displayNameOverrides; ///< row → human-readable label
+    ShownVisibility m_shownVisibility;
     QSet<int> m_blendTicks;                     ///< rows ticked for Blend
 };
 

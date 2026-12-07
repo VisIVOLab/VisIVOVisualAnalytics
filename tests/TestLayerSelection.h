@@ -23,4 +23,5 @@ private slots:
     void step_onlyTheShownLayerIsOn();
     void saved_visibilityFollowsTheLayersNotTheRows();
     void saved_theBlendSetSurvivesHidingTheLayers();
+    void saved_theBoxesShowTheUsersChoiceUnderTheComposite();
 };

@@ -203,7 +203,9 @@ QVariant LayerListModel::data(const QModelIndex &index, int role) const
         return QString::fromStdString(this->layerSet->filepath(index.row()));
     }
     case Qt::CheckStateRole: {
-        return this->layerSet->isVisible(index.row()) ? Qt::Checked : Qt::Unchecked;
+        const bool visible = this->m_shownVisibility ? this->m_shownVisibility(index.row())
+                                                     : this->layerSet->isVisible(index.row());
+        return visible ? Qt::Checked : Qt::Unchecked;
     }
     case BlendTickRole: {
         return m_blendTicks.contains(index.row());
@@ -295,6 +297,15 @@ void LayerListModel::applyVisibility(const QList<bool> &visible)
         }
     }
     if (any) {
+        emit this->dataChanged(this->index(0), this->index(this->rowCount() - 1),
+                               { Qt::CheckStateRole });
+    }
+}
+
+void LayerListModel::setShownVisibility(ShownVisibility shown)
+{
+    this->m_shownVisibility = std::move(shown);
+    if (this->rowCount() > 0) {
         emit this->dataChanged(this->index(0), this->index(this->rowCount() - 1),
                                { Qt::CheckStateRole });
     }

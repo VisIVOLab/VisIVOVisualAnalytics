@@ -107,6 +107,21 @@ void TestLayerSelection::saved_visibilityFollowsTheLayersNotTheRows()
              (QList<bool>{ true, true, false, true }));
 }
 
+void TestLayerSelection::saved_theBoxesShowTheUsersChoiceUnderTheComposite()
+{
+    // Actors are all off under the composite; the boxes show what the user had.
+    const QHash<int, bool> saved{ { 1, true }, { 2, false } };
+    QCOMPARE(shownVisibility(saved, 1, false), true);
+    QCOMPARE(shownVisibility(saved, 2, false), false);
+    // The user ticks layer 2: the saved state is on, the box follows at once.
+    QHash<int, bool> ticked = saved;
+    ticked.insert(2, true);
+    QCOMPARE(shownVisibility(ticked, 2, false), true);
+    // A layer that joined after the hide is shown as it is.
+    QCOMPARE(shownVisibility(saved, 9, true), true);
+    QCOMPARE(shownVisibility(saved, 9, false), false);
+}
+
 void TestLayerSelection::saved_theBlendSetSurvivesHidingTheLayers()
 {
     // The composite hides every layer actor; the set it sums must still come

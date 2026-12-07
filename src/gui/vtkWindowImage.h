@@ -1425,6 +1425,9 @@ protected:
     /// Which layers are visible as the user set them: the saved state while the
     /// composite hides them, the actors' own otherwise.
     QList<bool> userLayerVisibility() const;
+    /// While the composite hides the layers: the list's boxes show the user's
+    /// visibility (the saved one), and go back to the actors' when it ends.
+    void showUserVisibility(bool on);
     void makeRgbComposite();
     void saveBlendPng();
 

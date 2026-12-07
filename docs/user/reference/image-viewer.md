@@ -245,9 +245,9 @@ range and stretch; those are the channel controls of the composite, and
 changing any of them on a layer's card updates the picture. Untick a layer's
 *blend* box (or hide it, when none is ticked) to take it out of the sum.
 While *Additive* is on the picture is the sum alone: the layers themselves are
-not drawn under it (their visibility boxes show off), so nothing outside the
-blend set shows through where the sum is empty, and the screen matches the
-saved PNG. Switching *Additive* off goes back to normal blending, and the
+not drawn under it, so nothing outside the blend set shows through where the
+sum is empty, and the screen matches the saved PNG. Their visibility boxes
+keep showing what you had on, and a tick you make there is what comes back. Switching *Additive* off goes back to normal blending, and the
 layers you had on are back; no layer is changed.
 
 The sum is made on the base image's grid, from the layers as they are placed

@@ -131,6 +131,15 @@ inline QList<bool> visibilityFromSaved(const QList<Key> &layers, const QHash<Key
     return visible;
 }
 
+/// What a layer's visibility box shows while a mode has hidden the layer
+/// actors: what the user had on (@p saved), else, for a layer that joined after
+/// the save, what it is now (@p actual).
+template<class Key>
+inline bool shownVisibility(const QHash<Key, bool> &saved, const Key &layer, bool actual)
+{
+    return saved.value(layer, actual);
+}
+
 /// Visibility with only layer @p shown on: what Step mode puts on screen.
 inline QList<bool> onlyShown(int count, int shown)
 {
