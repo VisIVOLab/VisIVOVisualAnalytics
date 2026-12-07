@@ -301,6 +301,8 @@ add_executable(VisIVOTests
     test_session_removal.cpp
     TestExternalMap.h
     test_external_map.cpp
+    TestMomentRange.h
+    test_moment_range.cpp
     TestLassoReplay.h
     test_lasso_replay.cpp
     TestSofiaSuggest.h
