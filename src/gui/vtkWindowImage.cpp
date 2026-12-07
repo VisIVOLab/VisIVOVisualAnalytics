@@ -1203,6 +1203,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      });
     QObject::connect(&this->remoteFullImageWatcher, &QFutureWatcher<ImageLayerLoadResult>::finished, this,
                      [this]() {
+                         // A unit switch lets the running load go by setting an empty
+                         // future, which reports finished with no result to read.
+                         if (this->remoteFullImageWatcher.future().resultCount() == 0) return;
                          const auto result = this->remoteFullImageWatcher.result();
                          if (result.requestGeneration != this->remoteLoadGeneration) {
                              qDebug().noquote()
