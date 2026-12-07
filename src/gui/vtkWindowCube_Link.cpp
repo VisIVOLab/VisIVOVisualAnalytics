@@ -112,6 +112,9 @@ void vtkWindowCube::applyLinkViews(bool on, bool broadcast)
         for (const auto &img : vtkWindowImage::linkedPeers())
             if (img)
                 img->hideLinkedCursor();
+        for (const auto &peer : vtkWindowCube::linkedPeers())
+            if (peer && peer != this)
+                peer->hideLinkedCursor();
         this->statusBar()->showMessage(u"Linked views: off."_s, 3000);
         return;
     }

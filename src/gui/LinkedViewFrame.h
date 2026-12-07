@@ -19,6 +19,8 @@
 
 #include "AstroUtils.h"
 
+#include <cmath>
+
 namespace visivo::linkview {
 
 /// The viewport of a 2-D view and the data area inside it, in device pixels
@@ -61,6 +63,15 @@ inline Normalized normalizedOf(const Frame &f, const AstroUtils::View &v)
     return { v.cx + (f.areaX + 0.5 * f.areaWidth - 0.5 * f.width) * perPixel,
              v.cy + (f.areaY + 0.5 * f.areaHeight - 0.5 * f.height) * perPixel,
              f.areaHeight * perPixel };
+}
+
+/// Whether a linked cursor at (x, y) of a window's own pixels is on its data, whose edges
+/// are @p xmin..xmax and @p ymin..ymax: a position off the other grid draws nothing,
+/// where the two crossing lines would otherwise still cut across it.
+inline bool cursorOnData(double x, double y, double xmin, double xmax, double ymin, double ymax)
+{
+    return std::isfinite(x) && std::isfinite(y) && x >= xmin && x <= xmax && y >= ymin
+            && y <= ymax;
 }
 
 }   // namespace visivo::linkview

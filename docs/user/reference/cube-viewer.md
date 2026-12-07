@@ -513,7 +513,11 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
 - *Link Views*: keeps cube windows (and the panes of one window) in step:
   camera, channel (matched by spectral value), colour map and blend. The 2-D
   slice and the Product panes share pan and zoom, and every camera change is
-  followed, including *Shift+R* and the *Camera* presets. The chips next to the
+  followed, including *Shift+R* and the *Camera* presets. The cursor of a cube's
+  slice is an orange crosshair in the slice of every other linked cube, at the same
+  sky position through each cube's own projection (not the same pixel), and
+  nothing where that position is outside the other cube; it follows with the
+  *camera* chip. The chips next to the
   button choose which facets are linked. The *Linked* button of the window
   toolbar and this menu item are one state: either turns Link Views on or off,
   and both show it. Turning it on brings the other open cube windows into the

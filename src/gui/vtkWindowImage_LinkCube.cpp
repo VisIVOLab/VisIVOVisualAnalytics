@@ -13,6 +13,7 @@
 
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
+#include "LinkedViewFrame.h"
 #include "app/DatasetName.h"
 #include "vtkWindowCube.h"
 
@@ -226,6 +227,14 @@ void vtkWindowImage::showLinkedCursor(AstroUtils &from, double px, double py)
     }
     double bounds[6];
     imageData->GetBounds(bounds);
+    // A position off this image draws nothing (its edges are half a pixel past the centres).
+    const double *spacing = imageData->GetSpacing();
+    if (!visivo::linkview::cursorOnData(tx, ty, bounds[0] - 0.5 * spacing[0],
+                                        bounds[1] + 0.5 * spacing[0], bounds[2] - 0.5 * spacing[1],
+                                        bounds[3] + 0.5 * spacing[1])) {
+        this->hideLinkedCursor();
+        return;
+    }
     this->m_linkCursor.attach(renderer);
     this->m_linkCursor.show(tx, ty, bounds[0], bounds[1], bounds[2], bounds[3]);
     win->Render();

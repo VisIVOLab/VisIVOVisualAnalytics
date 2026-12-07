@@ -3427,10 +3427,13 @@ vtkWindowCube::~vtkWindowCube()
     for (const auto &w : vtkWindowCube::s_registry.snapshot())
         if (w)
             w->refreshLinkedFacetChips();
-    // The images linked to this cube stop showing its cursor and lose a target.
+    // The images and cubes linked to this cube stop showing its cursor and lose a target.
     for (const auto &img : vtkWindowImage::linkedPeers())
         if (img)
             img->hideLinkedCursor();
+    for (const auto &peer : vtkWindowCube::linkedPeers())
+        if (peer)
+            peer->hideLinkedCursor();
     vtkWindowImage::refreshLinkTargets();
     if (this->m_cubeCameraRenderWindow && this->m_cubeCameraFrameTag != 0)
         this->m_cubeCameraRenderWindow->RemoveObserver(this->m_cubeCameraFrameTag);
@@ -13186,6 +13189,8 @@ void vtkWindowCube::setupPaneChrome()
             { u"camera"_s, u"Linked: sync pan / zoom / rotation across panes and windows"_s, true,
               [this](bool on) {
                   m_linkCamera = on;
+                  if (!on)
+                      this->hideLinkedCursor();   // a peer's crosshair no longer follows
                   if (!on)
                       m_linked2DValid = false;   // STEP6-P2: drop the shared 2-D camera so re-enabling
                                                   // camera sync doesn't snap panes back to a stale zoom

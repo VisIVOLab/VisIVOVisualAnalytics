@@ -25,4 +25,5 @@ private slots:
     void imagesWithoutSkyAreRefused();
     void aCubeViewKeepsItsAngularHeightOnAnImage();
     void anImageViewKeepsItsAngularHeightOnACube();
+    void aLinkedCursorGoesAcrossBySkyAndStopsAtTheEdge();
 };

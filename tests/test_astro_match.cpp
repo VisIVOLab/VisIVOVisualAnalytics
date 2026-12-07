@@ -310,3 +310,26 @@ void TestAstroMatch::anImageViewKeepsItsAngularHeightOnACube()
     QVERIFY(std::abs(back.cx - shown.cx) < 1e-3 && std::abs(back.cy - shown.cy) < 1e-3
             && std::abs(back.height / shown.height - 1.0) < 1e-6);
 }
+
+void TestAstroMatch::aLinkedCursorGoesAcrossBySkyAndStopsAtTheEdge()
+{
+    // The cursor of one cube in another cube of a different projection and scale: the same
+    // sky position, found through each file's own projection (not the same pixel).
+    AstroUtils a(named(u"galtan"_s)), b(named(u"stg"_s));
+    QVERIFY(a.hasSky() && b.hasSky());
+    double tx = 0.0, ty = 0.0;
+    QVERIFY(a.pixelToPixel(b, 40.0, 41.0, tx, ty));
+    QVERIFY(std::abs(tx - 10.0) < 1e-2 && std::abs(ty - 6.0) < 1e-2);   // not (40, 41)
+    // A 200 x 200 field: its edges are half a pixel beyond the first and last pixel centres.
+    namespace lv = visivo::linkview;
+    QVERIFY(lv::cursorOnData(tx, ty, -0.5, 199.5, -0.5, 199.5));
+    // The same position seen from the other side of the field is off it.
+    QVERIFY(a.pixelToPixel(b, 10.0, 12.0, tx, ty));
+    QVERIFY(tx < -0.5);
+    QVERIFY(!lv::cursorOnData(tx, ty, -0.5, 199.5, -0.5, 199.5));
+    // Only one of the two coordinates out is out too: a crossing line would still cut the field.
+    QVERIFY(!lv::cursorOnData(50.0, 250.0, -0.5, 199.5, -0.5, 199.5));
+    QVERIFY(!lv::cursorOnData(-0.6, 50.0, -0.5, 199.5, -0.5, 199.5));
+    QVERIFY(lv::cursorOnData(-0.5, 199.5, -0.5, 199.5, -0.5, 199.5));   // the edge is on it
+    QVERIFY(!lv::cursorOnData(std::nan(""), 5.0, -0.5, 199.5, -0.5, 199.5));
+}
