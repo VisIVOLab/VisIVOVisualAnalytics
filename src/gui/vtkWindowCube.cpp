@@ -3138,8 +3138,10 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     m_actLinkViews = ui->menuTools->addAction(u"Link Views"_s);
     m_actLinkViews->setCheckable(true);
     m_actLinkViews->setToolTip(
-            u"Synchronise camera, velocity channel and colour map across all open "
-            u"cube viewers that have Link Views enabled - for side-by-side comparison."_s);
+            u"Synchronise camera, velocity channel and colour map across the open cube "
+            u"viewers - for side-by-side comparison. Turning it on brings the other open "
+            u"cube windows into the group; turn it off in a window to leave. Same as the "
+            u"Linked button in the toolbar."_s);
     QObject::connect(m_actLinkViews, &QAction::toggled,
                      this, &vtkWindowCube::setLinkViews);
     vtkWindowCube::s_registry.add(this);
@@ -13168,6 +13170,11 @@ void vtkWindowCube::setupPaneChrome()
     toolbar->addWindowWidget(m_pick3d2d);
 
     m_paneLinkedBtn = toolbar->linkedButton();
+    // The same words as Tools > Link Views: they are one state (issue #753).
+    m_paneLinkedBtn->setToolTip(
+            u"Link Views: synchronise camera, velocity channel and colour map across the cube "
+            u"windows in the group. Turning it on brings the other open cube windows in; "
+            u"turning it off leaves the group. Same as Tools > Link Views."_s);
     QObject::connect(m_paneLinkedBtn, &QToolButton::toggled, this,
                      [this](bool on) { this->setLinkViews(on); });
     // §5.5: "channel · LUT" is REAL state now — two per-facet toggles. Each gates one

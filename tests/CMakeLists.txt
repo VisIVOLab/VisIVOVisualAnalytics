@@ -297,6 +297,8 @@ add_executable(VisIVOTests
     test_session_removal.cpp
     TestExternalMap.h
     test_external_map.cpp
+    TestLinkViewsMessage.h
+    test_link_views_message.cpp
     TestLassoReplay.h
     test_lasso_replay.cpp
     TestSofiaSuggest.h

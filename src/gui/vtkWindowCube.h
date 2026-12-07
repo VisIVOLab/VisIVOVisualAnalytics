@@ -3108,8 +3108,13 @@ protected:
     vtkWeakPointer<vtkRenderWindow> m_cubeCameraRenderWindow;
     LinkedCameraSync::Tracker m_linkCameraTracker;
     QPointer<QAction> m_actLinkViews;
-    /// Toggle this viewer's participation in the linked-views group.
+    /// Toggle this viewer's participation in the linked-views group. Turning it on also
+    /// brings the other open cube windows that are off into the group (issue #753): the
+    /// toolbar button and Tools > Link Views are this one state, and one press links.
     void setLinkViews(bool on);
+    /// The state change behind setLinkViews. @p broadcast false: join the group without
+    /// sending this window's camera and channel (a window brought in by another one).
+    void applyLinkViews(bool on, bool broadcast);
     /// After each 3-D frame: schedule a send to linked peers if the camera moved.
     void onCubeCameraFrame();
     /// The 3-D camera's pose, as linked peers see it (no camera: a default pose).
