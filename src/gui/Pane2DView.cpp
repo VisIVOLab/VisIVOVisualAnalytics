@@ -361,6 +361,12 @@ void Pane2DView::setImageData(vtkImageData *img, double lo, double hi,
     // Do NOT fit here — the caller calls fit() once it has set the colormap.
 }
 
+void Pane2DView::setBarTitle(const QString &title)
+{
+    if (m_bar)
+        m_bar->setTitle(title);
+}
+
 void Pane2DView::setColorMap(const QString &name, LutScale::Mode mode, double gamma,
                              bool clampOutliersTransparent)
 {

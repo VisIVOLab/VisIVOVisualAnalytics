@@ -70,10 +70,13 @@ struct FollowMarks
 /// newest switch from another window's cube, or not a variable, is left to
 /// that window and returns nothing. A switch made before @p notBeforeMs (the
 /// window was opened after it: it is no news) is marked and not followed.
+/// @p alsoShown: other variables of the run this window sent to the headset (the
+/// one of its active pane, #798): a switch away from one of those is this window's too.
 inline std::optional<QPair<QString, QString>> fieldToFollow(const QList<Event> &events,
                                                            const QList<QPair<QString, QString>> &siblings,
                                                            const QString &path, QPair<int, qint64> &mark,
-                                                           qint64 notBeforeMs = 0)
+                                                           qint64 notBeforeMs = 0,
+                                                           const QStringList &alsoShown = {})
 {
     for (const Event &e : events) {   // newest first
         if (e.kind != u"cube")
@@ -87,11 +90,11 @@ inline std::optional<QPair<QString, QString>> fieldToFollow(const QList<Event> &
         }
         const QString field = e.payload.value(u"field").toString();
         const QString from = e.payload.value(u"from").toString();
-        if (field.isEmpty() || path.isEmpty() || from != path)
+        if (field.isEmpty() || path.isEmpty() || (from != path && !alsoShown.contains(from)))
             return std::nullopt;
         mark = id;
         for (const auto &s : siblings)
-            if (s.second == e.cubePath && s.second != path)
+            if (s.second == e.cubePath && s.second != from)
                 return s;
         return std::nullopt;
     }

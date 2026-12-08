@@ -120,6 +120,8 @@ add_executable(VisIVOTests
     test_linked_window_registry.cpp
     TestPaneLayout.h
     test_pane_layout.cpp
+    TestPaneVariables.h
+    test_pane_variables.cpp
     TestPaneDebug.h
     test_pane_debug.cpp
     TestWindowGeometry.h

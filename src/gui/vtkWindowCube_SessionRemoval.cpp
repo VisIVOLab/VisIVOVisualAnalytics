@@ -75,10 +75,20 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     // The row of a field added to this view: removing it takes the field out of
     // the view, with its planes, its volume and its dataset on the backend, and
     // the row's path is forgotten so the field can be added again.
+    // The variable the row stands for (#798): read for a pane, or added; either way it goes
+    // with the row, and the panes that showed it are emptied below.
+    const QString variable = this->variableOfRow(id);
     if (const QString field = this->addedFieldOfRow(id); !field.isEmpty()) {
         const QString path = m_fieldProductIds.key(id);
-        this->removeField(field);
+        this->removeField(field, /*keepForPanes=*/false);
         m_fieldProductIds.remove(path);
+    } else if (!variable.isEmpty()) {
+        this->dropPaneVariable(variable);
+    }
+    if (!variable.isEmpty()) {
+        this->releaseVariableImage(variable);   // before the row is forgotten below
+        m_variableLooks.forget(variable);
+        m_variableErrors.remove(variable);
     }
     // Whatever field the row stood for, it is gone: a later add registers a new one.
     for (auto it = m_fieldProductIds.begin(); it != m_fieldProductIds.end();)

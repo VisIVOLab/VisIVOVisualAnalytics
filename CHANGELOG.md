@@ -90,6 +90,16 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Simulations
 
+- **One window per simulation output, a variable in each pane (#798).** The
+  variables of a PLUTO output (and of the other gridded outputs: VTK and HDF5
+  grids, uniform AMR cubes, RAMSES, yt meshes) are listed in Session Data and in
+  the title menu of every pane of the one cube window, instead of opening a
+  window each. With 1, 2 or 4 panes each shows its own variable, sharing the
+  slice, the time step and, when linked, the camera; each variable keeps its
+  colour map and range, its colour bar stands beside its pane, and it is read
+  when first shown and freed when no pane shows it. A pane can be popped out and
+  docked back, *Add Field* and the timeline work on the same variables, and
+  *Show on Headset* sends the active pane's variable.
 - **Gadget gas (#594, #598, #599).** A phase diagram of all the gas in one
   action (n_H or overdensity against temperature, contours, FITS/CSV export);
   sound speed and radial Mach number; SPH-smoothed slices and gridded cubes

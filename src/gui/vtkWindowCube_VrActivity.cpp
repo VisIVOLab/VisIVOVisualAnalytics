@@ -204,7 +204,11 @@ void vtkWindowCube::showCubeOnHeadset()
 {
     if (!this->m_headsetHub || this->m_headsetHub->headsets().isEmpty() || this->m_headsetShowing)
         return;
-    const VrLink::Inputs in = this->vrHeadsetInputs();
+    VrLink::Inputs in = this->vrHeadsetInputs();
+    // The variable the active pane shows is what the headset is sent (#798); a label mask below
+    // keeps this window's own dataset.
+    if (!VrHub::isLabelMaskPath(this->filepath))
+        this->useActivePaneVariable(in);
     // A label mask goes as a layer over the headset's cube (issue #282) when
     // the user says so: the name only suggests it (a cube may be named so).
     bool mask = false;
@@ -230,7 +234,8 @@ void vtkWindowCube::showCubeOnHeadset()
     this->refreshHeadsetPresence();
     this->statusBar()->showMessage(mask ? u"Sending this mask to the headset…"_s : u"Sending this cube to the headset…"_s, 4000);
     auto *watcher = new QFutureWatcher<BackendVrHubReply>(this);
-    QObject::connect(watcher, &QFutureWatcher<BackendVrHubReply>::finished, this, [this, watcher, mask]() {
+    const QString shownPath = in.path;
+    QObject::connect(watcher, &QFutureWatcher<BackendVrHubReply>::finished, this, [this, watcher, mask, shownPath]() {
         const BackendVrHubReply reply = watcher->result();
         watcher->deleteLater();
         this->m_headsetShowing = false;
@@ -242,6 +247,7 @@ void vtkWindowCube::showCubeOnHeadset()
             this->statusBar()->showMessage(u"Shown on the headset: it loads this cube now."_s, 6000);
             // Selections made there follow this cube from now on (issue #188).
             this->startSelectionShare();
+            this->m_headsetShownPath = shownPath;
         } else {
             this->statusBar()->showMessage(u"Not shown on the headset: %1"_s.arg(r.message), 8000);
         }
@@ -655,9 +661,19 @@ void vtkWindowCube::followHeadsetField()
         return;
     const auto field = VrHub::fieldToFollow(this->m_headsetHub->activity().events(), this->m_siblingFieldList,
                                             this->filepath, this->m_headsetFollowMarks.field,
-                                            this->m_headsetFieldSinceMs);
+                                            this->m_headsetFieldSinceMs,
+                                            this->m_headsetShownPath.isEmpty()
+                                                    ? QStringList()
+                                                    : QStringList{ this->m_headsetShownPath });
     if (!field)
         return;
+    // The headset is on that variable now: a further switch away from it is this window's.
+    this->m_headsetShownPath = field->second;
+    // A window with the output's variables in its panes shows it in one (#798).
+    if (this->showVariable(field->second)) {
+        this->statusBar()->showMessage(u"The headset shows %1: shown in a pane."_s.arg(field->first), 5000);
+        return;
+    }
     // That variable's window when one is open (another switch back and
     // forth opens nothing new), else its Field product, as a double-click on
     // its row in Session Data would.

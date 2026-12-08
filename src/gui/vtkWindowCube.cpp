@@ -9690,7 +9690,7 @@ QList<QPair<QString, QString>> vtkWindowCube::sliceBackdropCandidates() const
     const QString mirror = channelMirrorId();
     for (auto it = m_products2d.constBegin(); it != m_products2d.constEnd(); ++it) {
         const Product2D &p = it.value();
-        if (!p.imageData || p.hasRegionOrigin || it.key() == mirror)
+        if (!p.imageData || p.hasRegionOrigin || it.key() == mirror || isVariableRow(it.key()))
             continue;   // a cropped map is not on the slice's pixel grid; channels are channels
         int pd[3] = { 0, 0, 0 };
         p.imageData->GetDimensions(pd);
@@ -11888,10 +11888,14 @@ Pane2DView *vtkWindowCube::ensureSlotProductView(int slot)
 QString vtkWindowCube::viewTitle(const PaneView &v) const
 {
     switch (v.kind) {
-    case ViewId::View3D:   return u"3D View"_s;
-    case ViewId::Slice2D:  return u"2D Slice"_s;
+    case ViewId::View3D:   return paneVariablesAvailable() ? u"3D View \u00b7 %1"_s.arg(mainVariableTitle())
+                                                           : u"3D View"_s;
+    case ViewId::Slice2D:  return paneVariablesAvailable() ? u"2D Slice \u00b7 %1"_s.arg(mainVariableTitle())
+                                                           : u"2D Slice"_s;
     case ViewId::Spectrum: return u"Spectrum"_s;
     case ViewId::Product: {
+        if (const QString variable = variableOfRow(v.productId); !variable.isEmpty())
+            return variableTitle(variable);
         // The label is IDENTICAL to the Session Data tree row (§3.2 corollary 3):
         // registry → cache → derive "Moment N" from the id (an uncomputed seed slot
         // reads "Moment 0", never a meaningless "Product"). Only a truly unassigned
@@ -11922,6 +11926,9 @@ QList<vtkWindowCube::PaneView> vtkWindowCube::availableViews() const
     // tree (§3.2: one list, three consumers).
     QList<PaneView> out;
     out << PaneView{ ViewId::View3D, {} } << PaneView{ ViewId::Slice2D, {} };
+    // The output's variables (#798): offered before they are read; a pane reads one when it
+    // first shows it.
+    out << variableViews();
     const auto products = ProductRegistry::instance().productsFor(this->datasetPersistKey());
     for (const AnalysisProduct &p : products)
         // Renderable AND actually cached in THIS window (image in m_products2d, spectrum in
@@ -11929,7 +11936,7 @@ QList<vtkWindowCube::PaneView> vtkWindowCube::availableViews() const
         // sibling window could register a product this window never cached — offering it would
         // mount a blank pane. isPaneRenderableProduct() is the same predicate
         // mountView/activateSessionView use.
-        if (!p.renderer.isEmpty() && isPaneRenderableProduct(p.productId))
+        if (!p.renderer.isEmpty() && !isVariableRow(p.productId) && isPaneRenderableProduct(p.productId))
             out << PaneView{ ViewId::Product, p.productId };
     // NO fixed "Spectrum" entry. It was a placeholder for a RESULT, not a view of
     // the dataset: selectable at any time, empty until some tool happened to fill
@@ -11968,14 +11975,15 @@ bool vtkWindowCube::viewHasData(const PaneView &v) const
 bool vtkWindowCube::isPaneRenderableProduct(const QString &productId) const
 {
     return m_products2d.contains(productId) || m_products1d.contains(productId)
-            || (!m_pvProductId.isEmpty() && productId == m_pvProductId && pvDiagramWidget);
+            || (!m_pvProductId.isEmpty() && productId == m_pvProductId && pvDiagramWidget)
+            || isVariableRow(productId);   // read when a pane first shows it (#798)
 }
 
 QString vtkWindowCube::productRenderer(const QString &productId) const
 {
     if (m_products1d.contains(productId))
         return u"spectrum1d"_s;
-    if (m_products2d.contains(productId))
+    if (m_products2d.contains(productId) || isVariableRow(productId))
         return u"image2d"_s;
     if (!m_pvProductId.isEmpty() && productId == m_pvProductId)
         return u"pvdiagram"_s;
@@ -12830,6 +12838,7 @@ void vtkWindowCube::mountView(int slot)
     // First empty this host — park whatever is currently in it (a previous view, or
     // a stale occupant after a swap) so a slot never holds two views.
     auto *vhl = m_slots[slot].viewHostLayout;
+    this->rememberVariableLook(slot);   // a variable's look follows it to the next pane (#798)
     while (vhl->count()) {
         QLayoutItem *it = vhl->takeAt(0);
         if (QWidget *old = it ? it->widget() : nullptr) {
@@ -12946,7 +12955,20 @@ void vtkWindowCube::mountView(int slot)
             // pixels (§5.3 / acceptance #7 — two panes on the same product may differ).
             pv->setImageData(p.imageData, pv->rangeMin(), pv->rangeMax());
         }
+        this->finishVariableMount(slot, pv, v.productId, !sameProduct);
         w = pv->widget();
+    } else if (v.kind == ViewId::Product && this->isVariableRow(v.productId)) {
+        // A variable of the output that is not read yet (#798): the pane says so, and the read
+        // starts. The plane arrives through applyVariablePlane, which mounts again.
+        this->wantVariable(this->variableOfRow(v.productId));
+        w = this->variableStateWidget(slot, v);
+        // A plane already read (kept by the combined view) is built at once: mount it, after
+        // this mount has finished.
+        if (m_products2d.contains(v.productId))
+            QTimer::singleShot(0, this, [this, slot, v]() {
+                if (m_slots[slot].view == v)
+                    this->mountView(slot);
+            });
     } else {
         // No data yet → the empty state (what's missing + the action); fixed views →
         // their singleton widget (§3.1).
@@ -13280,6 +13302,10 @@ void vtkWindowCube::refreshPaneChrome()
             m_renderModeSeg->show();
         }
     }
+    this->refreshVariableQualifiers();   // a variable's pane says which plane it shows (#798)
+    // What the panes show decides which variables are read and which let go: after this change
+    // has settled, so a layout in transit does not free what the next state shows.
+    this->queueVariableReconcile();
     refreshPaneActiveStyles();
     updateDisplaySectionForActivePane();   // §5.2: view of the active pane may have changed
     syncSessionTreeToActivePane();         // reverse sync when the active pane's view changed
@@ -14418,6 +14444,8 @@ vtkWindowCube::PaneLayoutState vtkWindowCube::captureLayout(bool resolveDirectio
         st.viewKinds << static_cast<int>(sl.view.kind);
         st.viewProducts << sl.view.productId;
     }
+    // A variable is saved by name (#798): another output has other row ids, the same variables.
+    st.viewVariables = this->variableTokens();
     st.activePane = m_activePane;
     if (m_paneSplitter)
         st.splitterState = m_paneSplitter->saveState();
@@ -14446,6 +14474,7 @@ void vtkWindowCube::saveLayoutSettings()
     s.setValue(u"paneDirection"_s, st.paneDirection);
     s.setValue(u"viewKinds"_s, QVariant::fromValue(st.viewKinds));
     s.setValue(u"viewProducts"_s, st.viewProducts);
+    s.setValue(u"viewVariables"_s, st.viewVariables);
     s.setValue(u"activePane"_s, st.activePane);
     if (m_paneSplitter)
         s.setValue(u"splitterState"_s, st.splitterState);
@@ -14468,6 +14497,7 @@ void vtkWindowCube::restoreLayoutSettings()
     st.valid = true;
     st.viewKinds = s.value(u"viewKinds"_s).value<QList<int>>();
     st.viewProducts = s.value(u"viewProducts"_s).toStringList();
+    st.viewVariables = s.value(u"viewVariables"_s).toStringList();
     st.activePane = s.value(u"activePane"_s, 0).toInt();
     st.paneDirection = s.value(u"paneDirection"_s, 0).toInt();
     st.paneCount = s.value(u"paneCount"_s, 1).toInt();
@@ -14490,10 +14520,16 @@ void vtkWindowCube::applyLayoutState(const PaneLayoutState &st)
         const ViewId kind = (k >= 0 && k <= int(ViewId::Product)) ? static_cast<ViewId>(k)
                                                                   : ViewId::None;
         PaneView pv{ kind, (i < st.viewProducts.size()) ? st.viewProducts[i] : QString() };
+        m_pendingVariablePanes[std::size_t(i)].clear();
+        const QString variable = (i < st.viewVariables.size()) ? st.viewVariables[i] : QString();
         // A Product whose image is gone (session-scoped; empty right after open) or a
         // fixed view whose widget doesn't exist falls back to None → the fill order
         // re-seeds the pane rather than leaving it broken (§4.3).
-        if (kind == ViewId::Product) {
+        if (kind == ViewId::Product && !variable.isEmpty()) {
+            // A variable of the output (#798): its row in this window, or the pane waits for the
+            // run's list (the constructor restores before it is known).
+            pv = this->paneViewForVariableToken(variable, i);
+        } else if (kind == ViewId::Product) {
             if (!m_products2d.contains(pv.productId))
                 pv = {};
         } else if (kind != ViewId::None && !viewWidget(pv)) {
@@ -17035,6 +17071,10 @@ void vtkWindowCube::setSiblingFields(const QList<QPair<QString, QString>> &field
     // The Inspector is built in the constructor, before the siblings are
     // known: its Fields section is filled (and shown) now.
     this->rebuildFieldsPanel();
+    // Panes restored from a saved layout were waiting for the list (#798), and the dropdowns
+    // offer the variables now.
+    this->resolvePendingVariablePanes();
+    this->refreshPaneChrome();
 }
 
 QString vtkWindowCube::ensureFieldRow(const QString &name, const QString &path, int index)
@@ -17054,7 +17094,9 @@ QString vtkWindowCube::ensureFieldRow(const QString &name, const QString &path, 
     const QString productId = this->scopedProductId(
             index > 0 ? u"field-%1"_s.arg(index) : u"field-added-%1"_s.arg(name));
     const QString registered = this->registerAnalysisProduct(
-            u"field"_s, u"Field: %1"_s.arg(name), params, nullptr, productId, QString(),
+            u"field"_s, u"Field: %1"_s.arg(name), params, nullptr, productId,
+            // Showable in a pane (#798): double-click puts the variable in one, as any map.
+            this->m_simulationVolume ? u"image2d"_s : QString(),
             /*revealProvenance=*/false, {}, /*selectInSession=*/false);
     // Opened when the headset switches to this field (followHeadsetField).
     const QString id = registered.isEmpty() ? productId : registered;

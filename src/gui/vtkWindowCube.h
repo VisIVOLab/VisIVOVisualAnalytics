@@ -20,6 +20,7 @@
 #include "LutScale.h"
 #include "MomentDisplayRange.h"
 #include "PaneGrid.h"
+#include "PaneVariables.h"
 #include "LassoReplay.h"
 #include "SharedSelection.h"
 #include "VrHeadsetFollow.h"
@@ -604,6 +605,17 @@ public:
     /// The other fields of the VBT volume this cube is a field of (issue #83),
     /// as (name, path): rows of Session Data that open each as a cube.
     void setSiblingFields(const QList<QPair<QString, QString>> &fields);
+
+    // ── The output's variables in the panes (issue #798; vtkWindowCube_PaneVariables.cpp) ──
+    /// Show the variable at @p path in a pane of this window, when it is one of the output's
+    /// variables (Recent, the open dialog and the headset's switch of field land here, not in
+    /// a window of their own): an active pane that shows it, else a free pane, else a new one,
+    /// else the active pane. @p path may be this window's own field (its slice). False: this
+    /// window has no such variable and the caller opens a window.
+    bool showVariable(const QString &path);
+    /// Whether @p path is another variable of the output this window shows, on the backend
+    /// @p backendUrl (any when empty).
+    bool hasVariable(const QString &path, const QString &backendUrl = QString()) const;
 
     // ── A run's outputs as a timeline (issue #586; vtkWindowCube_Timeline.cpp) ──
     /// The output the timeline stepped to, opened on the backend: what the
@@ -1450,6 +1462,9 @@ private:
         int paneDirection{ 0 };
         QList<int> viewKinds;
         QStringList viewProducts;
+        /// Per slot, the name of the output's variable the pane shows (empty: none). By name,
+        /// because the row ids of another output's window differ (#798).
+        QStringList viewVariables;
         int activePane{ 0 };
         QByteArray splitterState, leftColumnState, rightColumnState;
         bool sessionCollapsed{ false };
@@ -1837,6 +1852,7 @@ protected:
     QList<QPair<QString, QString>> m_siblingFieldList;
     QHash<QString, QString> m_fieldProductIds;
     qint64 m_headsetFieldSinceMs{ 0 };   ///< switches before this are not followed
+    QString m_headsetShownPath;          ///< the variable (path) this window last sent to the headset (#798)
     /// How the displayed cube samples the cube. The 3-D view's world is the
     /// displayed cube's sample index: world = (cube - offset) / scale
     /// (CubeLodGeometry::toWorld). Scale 1, offset 0 for the full cube or a
@@ -4321,13 +4337,78 @@ protected:
     QString ensureFieldRow(const QString &name, const QString &path, int index);
     /// The added field whose Session Data row is @p productId, or empty.
     QString addedFieldOfRow(const QString &productId) const;
+
+    // ── The output's variables in the panes (#798; vtkWindowCube_PaneVariables.cpp) ──
+    // A variable of the run shown by a pane is a Session Data row (the FIELD row of the
+    // sibling list) whose pane view is a Product: the pane is the Pane2DView every map has, fed
+    // with that variable's plane of the slice the window is on, so the camera (Linked 2-D), the
+    // slice position and the time step are shared. Its record is a SimField, the same one an
+    // added field has (dataset on the backend, planes, units): read when a pane first shows the
+    // variable, let go when no pane shows it, unless Add Field keeps it in m_fields.
+    std::vector<std::unique_ptr<SimField>> m_paneVars;   ///< variables held for the panes alone
+    visivo::panevars::Looks m_variableLooks;             ///< colour map, stretch, range, by name
+    QHash<QString, QString> m_variableErrors;            ///< a variable that could not be read
+    QHash<QString, int> m_variablePlane;                 ///< the plane each variable's pixels are of
+    std::array<QString, 4> m_pendingVariablePanes;       ///< a restored layout waits for the run's list
+    std::array<QPointer<QWidget>, 4> m_variableState;    ///< the "reading rho..." state of a pane
+    bool m_variableReconcileQueued{ false };
+    bool paneVariablesAvailable() const;
+    /// The variable a Session Data row stands for (empty: not a variable of this window).
+    QString variableOfRow(const QString &productId) const;
+    bool isVariableRow(const QString &productId) const { return !variableOfRow(productId).isEmpty(); }
+    /// The row of the variable called @p name (made when it has none; empty: no such variable).
+    QString variableRow(const QString &name);
+    /// What every pane's dropdown offers beside the views: the output's other variables.
+    QList<PaneView> variableViews() const;
+    /// "rho (g cm^-3)": the name and the unit its values are shown in.
+    QString variableTitle(const QString &name) const;
+    /// The same for this window's own field (its 3-D view and its slice).
+    QString mainVariableTitle() const;
+    /// The record of @p name wherever it is kept (added to the combined view, or held for panes).
+    SimField *variableNamed(const QString &name) const;
+    /// The variables the panes show now (by the layout, popped-out panes included).
+    QStringList variablesInPanes() const;
+    /// A pane is given the variable: read it, once (the dataset on the backend, then its plane).
+    void wantVariable(const QString &name);
+    void requestVariablePlanes();
+    void fetchFieldSlice(SimField &field, const QString &key, int index, const QString &axis);
+    /// The pane's product of @p field from the plane of the slice on screen; false: no plane yet.
+    bool buildVariableProduct(SimField &field);
+    void applyVariablePlane(SimField &field);
+    void releaseVariableImage(const QString &name);
+    void refreshVariableQualifiers();
+    /// A variable's pane is mounted: its colour bar's title, and the look it had before.
+    void finishVariableMount(int slot, Pane2DView *view, const QString &productId, bool firstMount);
+    void variablesFollowSlice();
+    void variablesFollowUnits();
+    /// Let go of what no pane shows (queued: a layout change passes through states).
+    void queueVariableReconcile();
+    void reconcilePaneVariables();
+    void dropPaneVariable(const QString &name);
+    /// A variable that failed to open leaves the window.
+    void discardVariable(const QString &name);
+    void rememberVariableLook(int slot);
+    void resolvePendingVariablePanes();
+    /// The pane's variable (or "") for a saved layout, and back.
+    QStringList variableTokens() const;
+    PaneView paneViewForVariableToken(const QString &name, int slot);
+    QWidget *variableStateWidget(int slot, const PaneView &view);
+    /// What "Show on Headset" hands over: the active pane's variable when it shows one.
+    void useActivePaneVariable(VrLink::Inputs &inputs) const;
+    /// Open the field @p name (its record exists) on the backend as a dataset of this window.
+    void openFieldAsync(const QString &name, const QString &path);
+    /// The field is open as @p datasetId: held, in the units shown, and its planes (and, in the
+    /// combined view, its voxels) asked for.
+    void finishFieldOpen(SimField &field, const QString &datasetId,
+                         const visivo::units::PhysicalUnits &units);
     /// The siblings of this window's field not yet added, as (name, path).
     QList<QPair<QString, QString>> fieldsToAdd() const;
     /// A field names a limit: why none can be added now, or empty.
     QString whyNoFieldCanBeAdded() const;
     void addFieldFromMenu();
     void addField(const QString &name, const QString &path);
-    void removeField(const QString &name);
+    /// @p keepForPanes: a variable a pane still shows stays read, for the pane (#798).
+    void removeField(const QString &name, bool keepForPanes = true);
     SimField *fieldNamed(const QString &name) const;
     /// What a change of a field's look sets going: the picture, the bars.
     void fieldLookChanged(SimField *field, bool rebuild3d);

@@ -84,6 +84,8 @@ public:
                       std::optional<LutScale::Mode> destScale = std::nullopt);
     void setColorMap(const QString &name, LutScale::Mode mode, double gamma,
                      bool clampOutliersTransparent);
+    /// Above the colour bar: the quantity and its unit (a simulation's variable, #798); empty: none.
+    void setBarTitle(const QString &title);
     void setWcsContext(WcsContext ctx);
     /// Redraw the axes labels at the next render (or now): call it when the frame or
     /// the coordinate format the WcsContext closures answer with has changed.

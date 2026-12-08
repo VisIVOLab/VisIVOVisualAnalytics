@@ -611,6 +611,11 @@ void vtkWindowCube::adoptSeriesFrom(vtkWindowCube *old)
     m_series.index = old->m_seriesStep.index;
     m_seriesAvailable = old->m_seriesAvailable;
     m_seriesLastDelta = old->m_seriesLastDelta;
+    // The variables the panes show keep their colours from output to output (#798); the layout
+    // carried below names them, this is how they look.
+    for (int i = 0; i < 4; ++i)
+        old->rememberVariableLook(i);
+    m_variableLooks = old->m_variableLooks;
     m_seriesCarry = old->captureSeriesView();
     this->updateSeriesTimelineUi();
 
