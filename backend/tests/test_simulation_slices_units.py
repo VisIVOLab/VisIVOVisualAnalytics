@@ -409,3 +409,17 @@ def test_hostile_definitions_do_not_break_an_open():
     assert pu.evaluate_define("+".join(["1.0"] * 20000)) is None
     assert pu.evaluate_define("-" * 5000 + "1.0") is None
     assert pu.parse_definitions("#define UNIT_LENGTH " + "(" * 3000 + "1.0" + ")" * 3000) == {}
+
+
+def test_a_relativistic_run_measures_velocity_in_units_of_c():
+    # PLUTO's RHD and RMHD modules take the velocity unit as c: no UNIT_VELOCITY is written.
+    text = "#define PHYSICS RHD\n#define UNIT_DENSITY (CONST_mp)\n#define UNIT_LENGTH 5e15\n"
+    assert pu.parse_definitions(text).get("UNIT_VELOCITY") is None
+    assert pu.relativistic_velocity_unit(text) == pytest.approx(2.99792458e10)
+    # A non-relativistic module, a commented line and a run with no PHYSICS know no such unit.
+    assert pu.relativistic_velocity_unit(text.replace("RHD", "HD")) is None
+    assert pu.relativistic_velocity_unit("/* #define PHYSICS RHD */\n" + text.replace("RHD", "HD")) is None
+    assert pu.relativistic_velocity_unit("#define UNIT_LENGTH 5e15\n") is None
+    # And the run's units follow from it: pressure is density * c^2.
+    run = pu.RunUnits(1.67262171e-24, 5e15, pu.relativistic_velocity_unit(text))
+    assert run.pressure == pytest.approx(1.67262171e-24 * 2.99792458e10 ** 2)

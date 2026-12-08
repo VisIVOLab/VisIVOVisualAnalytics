@@ -287,6 +287,9 @@ velocities in cm/s, pressure (ρV²) in dyn/cm², the magnetic field (V√(4πρ
 G, coordinates in cm and the time (L/V) in s. Tracers stay as they are.
 Expressions such as `(1.0e-24*CONST_mp)` are evaluated with PLUTO's constants.
 A grid shown in cell indices (see below) has no coordinates to convert.
+A relativistic run (`PHYSICS` is `RHD` or `RMHD` in `definitions.h`) that sets no
+`UNIT_VELOCITY` measures velocity in units of the speed of light, as PLUTO does:
+velocity and pressure then have their units too (c and ρc²).
 
 *Units* in the left dock shows what is in force and where it came from. The same
 two controls are in the cube window's **View ▸ Units** menu (*Physical Units*

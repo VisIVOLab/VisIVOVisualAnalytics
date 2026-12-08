@@ -4584,6 +4584,9 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
 
 void vtkWindowCube::closeEvent(QCloseEvent *event)
 {
+    // The panes as they are now (views and variables change without a layout pass): the next
+    // window of the run, or the next launch, opens with them.
+    this->saveLayoutSettings();
     // Stop any background timers / observers we own before tearing down the
     // VTK widgets, so we don't try to update destroyed objects on the way out.
     this->sliceAnimationTimer.stop();
@@ -13462,7 +13465,10 @@ void vtkWindowCube::setupPaneChrome()
     // Spec §3.1 opens at 1 pane (3D). restoreLayoutSettings() may override.
     m_slots[0].view = { ViewId::View3D, {} };
     m_activePane = 0;
+    // The default layout is not saved: it would replace the saved one before it is read.
+    m_restoringLayout = true;
     applyPaneLayout(1);
+    m_restoringLayout = false;
     restoreLayoutSettings();
 }
 
@@ -14358,8 +14364,22 @@ void vtkWindowCube::applyPaneLayout(int panes)
 
     // 4 → 1 survivor rule (spec §3.4): the ACTIVE pane's view moves into slot 0
     // (swap, so slot 0's old view is kept for when panes grow again — no data lost).
-    if (panes == 1 && m_paneCount > 1 && m_activePane != 0)
-        std::swap(m_slots[0].view, m_slots[m_activePane].view);
+    if (panes == 1 && m_paneCount > 1) {
+        m_survivorSwap = {};
+        if (m_activePane != 0) {
+            m_survivorSwap = { m_activePane, m_slots[m_activePane].view, m_slots[0].view };
+            std::swap(m_slots[0].view, m_slots[m_activePane].view);
+        }
+    }
+    // 1 → more: the swap above is undone when nothing changed in the two slots meanwhile, so
+    // 4 → 1 → 4 gives every view its own pane back (the survivor stays the active one).
+    if (panes > 1 && m_paneCount == 1 && m_survivorSwap.slot > 0
+        && m_slots[0].view == m_survivorSwap.survivor && m_slots[m_survivorSwap.slot].view == m_survivorSwap.formerFirst) {
+        std::swap(m_slots[0].view, m_slots[m_survivorSwap.slot].view);
+        m_activePane = m_survivorSwap.slot;
+    }
+    if (panes > 1)
+        m_survivorSwap = {};
 
     m_paneCount = panes;
     if (panes == 1)

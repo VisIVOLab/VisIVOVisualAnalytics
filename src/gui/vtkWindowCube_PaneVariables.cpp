@@ -315,12 +315,14 @@ void vtkWindowCube::applyVariablePlane(SimField &f)
                 pv->setImageData(p.imageData, p.imageRange[0], p.imageRange[1], pv->scale());
                 m_paneRange[i].seeded();
             }
+            pv->render();   // setImageData only repoints the pipeline: the new plane is drawn now
         } else {
             this->mountView(i);
         }
     }
     if (first)
         this->refreshPaneChrome();   // the title has its unit now, the dropdown its checks
+    this->refreshVariableQualifiers();   // "plane 1, loading 70" ends with the plane
 }
 
 void vtkWindowCube::releaseVariableImage(const QString &name)

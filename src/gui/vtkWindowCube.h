@@ -1430,6 +1430,14 @@ private:
     void assignViews(const std::array<bool, 4> &visible);   ///< fill empty VISIBLE slots (§3.3)
     void clearViewFromOtherSlots(int keepSlot);  ///< one slot per RENDER WIDGET (3D + shared 2D pipelines)
     bool paneStacked() const;   ///< 2-pane direction: explicit override, else width-derived
+    /// The 4 → 1 swap of the active pane's view into slot 0, kept so that growing back undoes it.
+    struct SurvivorSwap
+    {
+        int slot{ -1 };            ///< where the survivor came from
+        PaneView survivor;         ///< what slot 0 holds now
+        PaneView formerFirst;      ///< what slot 0 held, now in `slot`
+    };
+    SurvivorSwap m_survivorSwap;
     bool m_restoringLayout{ false };           ///< suppress saveLayoutSettings during restore
     int firstVisibleSlot() const;
     void mountView(int slot);                  ///< reparent the slot's view out of the parking lot
