@@ -197,6 +197,9 @@ private:
     // ── Pairing by code (issue #214) ──────────────────────────────────────
     /// Ask for a code; a previous one still pending is revoked first.
     void newCode();
+    /// Takes @p next's sky and layer set (same target): the link is rebuilt
+    /// and a code unused or being issued with the old ones is renewed.
+    void setCodeParams(const VrLink::Inputs &next);
     void pollPairing();
     void disconnectHeadsets();
     /// DELETE /v1/vr/pair/{code_or_id} for each of @p ids, off the GUI

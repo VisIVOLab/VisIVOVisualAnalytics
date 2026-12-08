@@ -368,6 +368,19 @@ the colour window, *Colour map*, *Points*/*Splats*/*Ray-traced*, *Size −*,
 *X*/*Y*/*Z* columns, *Splat size* (*Uniform*, *By hsml*, *Column ▸*),
 *Default axes*. Select has *Box select*.
 
+**Several components.** Turn on *Components* in a snapshot's particle window
+before *Open in VR Headset…* (or press *Show on Headset* after): the headset
+draws every layer of the window together, gas, dark matter, stars and black
+holes, each in its own colour map and intensity, the hidden ones hidden. Black
+holes are rings sized by mass, as on the desktop. Each component is a reduced
+sample (the budget shared among them); the frame rate is held by drawing fewer
+splats of each, in proportion. Display's *Data ▸* becomes *Components ▸*: a
+row per layer with *Shown*/*Hidden*, *◂ Back* and *Front ▸* (five a page,
+*More layers ▸*). The colour rows of Display are greyed: each component keeps
+its map. With several components the backend does not refine the still view,
+and snapshot stepping stays on the desktop. Absorption layers are drawn as
+light. The HUD lists each layer with the rows drawn.
+
 ### Catalogues over a cube
 
 On the page, *Catalogue over the cube* places a catalogue file, VLKB compact

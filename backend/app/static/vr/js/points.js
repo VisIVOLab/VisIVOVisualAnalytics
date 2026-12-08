@@ -516,11 +516,15 @@ const VS = `#version 300 es
 precision highp float;
 in vec3 aPos;          // 0..1 over the bounds (normalised uint16)
 in float aVal;         // 0..1 colour code
+in float aSize;        // 0..1 size code (a marker's log mass, #662)
 uniform mat4 uMV;
 uniform mat4 uP;
 uniform vec3 uLo;      // model space of code 0 and the span to code 1
 uniform vec3 uSpan;
 uniform float uPx;     // pixels
+// Markers sized by a column (#662): x on, y the smallest and z the largest
+// diameter in pixels, linear in the size code between them.
+uniform vec3 uMarker;
 uniform float uC0;
 uniform float uC1;
 uniform vec3 uClipMin; // the spatial crop (#257), box fractions: aPos itself
@@ -540,7 +544,7 @@ void main() {
     return;
   }
   gl_Position = uP * (uMV * vec4(uLo + aPos * uSpan, 1.0));
-  gl_PointSize = uPx;
+  gl_PointSize = uMarker.x > 0.5 ? mix(uMarker.y, uMarker.z, aSize) : uPx;
   vT = clamp((aVal - uC0) / max(1e-6, uC1 - uC0), 0.0, 1.0);
 }`;
 
@@ -549,11 +553,16 @@ precision mediump float;
 in float vT;
 uniform sampler2D uLut;
 uniform float uSolid;
-uniform int uRound;    // round points (a discard, which costs the early depth test)
+uniform vec3 uSolidColour;
+uniform int uRound;    // round points (a discard, which costs the early depth test); 2: rings (#662)
 out vec4 outColor;
 void main() {
-  vec3 c = uSolid > 0.5 ? vec3(0.8, 0.85, 1.0) : texture(uLut, vec2(vT, 0.5)).rgb;
-  if (uRound == 1) { vec2 d = gl_PointCoord - 0.5; if (dot(d, d) > 0.25) discard; }
+  vec3 c = uSolid > 0.5 ? uSolidColour : texture(uLut, vec2(vT, 0.5)).rgb;
+  if (uRound >= 1) {
+    vec2 d = gl_PointCoord - 0.5;
+    float r2 = dot(d, d);
+    if (r2 > 0.25 || (uRound == 2 && r2 < 0.1225)) discard;
+  }
   outColor = vec4(c, 1.0);
 }`;
 
@@ -623,10 +632,11 @@ in float vLight;
 in vec2 vD;
 uniform sampler2D uLut;
 uniform float uSolid;
+uniform vec3 uSolidColour;
 uniform float uOpacity;
 out vec4 outColor;
 void main() {
-  vec3 c = uSolid > 0.5 ? vec3(0.8, 0.85, 1.0) : texture(uLut, vec2(vT, 0.5)).rgb;
+  vec3 c = uSolid > 0.5 ? uSolidColour : texture(uLut, vec2(vT, 0.5)).rgb;
   float g = exp(-0.5 * dot(vD, vD)) * uOpacity * max(vSplat, 0.25) * vLight;
   outColor = vec4(c * g, g);
 }`;
@@ -667,7 +677,7 @@ function compile(gl, vs, fs, attribs) {
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(`points shader: ${gl.getShaderInfoLog(s)}`);
     gl.attachShader(p, s);
   }
-  attribs.forEach((name, i) => gl.bindAttribLocation(p, i, name));
+  attribs.forEach((name, i) => { if (name) gl.bindAttribLocation(p, i, name); });
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`points link: ${gl.getProgramInfoLog(p)}`);
   const u = {};
@@ -681,11 +691,15 @@ export class PointCloud {
   /** `target`: the splats' float target, 'auto' (float32 where it can be
    *  blended, else half floats), 'f16' (a headset's default, issue #295: half
    *  the fill cost of float32 on a Quest 3; still views are refined anyway),
-   *  'f32', or '8bit' (none: added onto the frame). */
-  constructor(gl, lutTexture, { target = 'auto' } = {}) {
+   *  'f32', or '8bit' (none: added onto the frame). `shareTarget`: another
+   *  cloud whose float target this one draws into (#662: the layers of a
+   *  snapshot add their light in one target, resolved once, as the backend
+   *  composes emission layers; one target, not one per layer). */
+  constructor(gl, lutTexture, { target = 'auto', shareTarget = null } = {}) {
     this.gl = gl;
     this.lut = lutTexture;
-    this.prog = compile(gl, VS, FS, ['aPos', 'aVal']);
+    this.host = shareTarget;
+    this.prog = compile(gl, VS, FS, ['aPos', 'aVal', null, 'aSize']);
     this.splatProg = compile(gl, SPLAT_VS, SPLAT_FS, ['aPos', 'aVal', 'aCorner', 'aSize']);
     this.resolveProg = compile(gl, RESOLVE_VS, RESOLVE_FS, []);
     this.vao = gl.createVertexArray();          // points: one vertex a row
@@ -729,6 +743,10 @@ export class PointCloud {
     gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.valBuf);
     gl.bufferData(gl.ARRAY_BUFFER, colour || new Uint16Array(positions.length / 3), gl.STATIC_DRAW);
+    if (size) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.sizeBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, size, gl.STATIC_DRAW);
+    }
     for (const [vao, divisor] of [[this.vao, 0], [this.splatVao, 1]]) {
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
@@ -744,16 +762,16 @@ export class PointCloud {
         gl.enableVertexAttribArray(2);
         gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 8, 0);
         gl.vertexAttribDivisor(2, 0);
-        // Each splat's size code (#259), per instance; without one, the constant 0.
-        if (size) {
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.sizeBuf);
-          gl.bufferData(gl.ARRAY_BUFFER, size, gl.STATIC_DRAW);
-          gl.enableVertexAttribArray(3);
-          gl.vertexAttribPointer(3, 1, gl.UNSIGNED_SHORT, true, 2, 0);
-          gl.vertexAttribDivisor(3, 1);
-        } else {
-          gl.disableVertexAttribArray(3);
-        }
+      }
+      // Each row's size code (#259 splats, #662 markers): per instance for
+      // splats, per vertex for points; without one, the constant 0.
+      if (size) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.sizeBuf);
+        gl.enableVertexAttribArray(3);
+        gl.vertexAttribPointer(3, 1, gl.UNSIGNED_SHORT, true, 2, 0);
+        gl.vertexAttribDivisor(3, divisor);
+      } else {
+        gl.disableVertexAttribArray(3);
       }
     }
     gl.bindVertexArray(null);
@@ -768,6 +786,13 @@ export class PointCloud {
   /** The float target at w x h (a 2-D texture: allowed in a VR session,
    *  issue #229 is about 3-D ones); false when it cannot be rendered to. */
   _target(w, h) {
+    if (this.host) {
+      // The host's target (#662), made or resized by whichever draws first.
+      const ok = this.host._target(w, h);
+      this.acc = ok ? this.host.acc : null;
+      if (!ok) this.hdr = false;
+      return ok;
+    }
     const gl = this.gl;
     if (this.acc && this.acc.w === w && this.acc.h === h) return true;
     if (!this.acc) this.acc = { tex: gl.createTexture(), fb: gl.createFramebuffer(), w: 0, h: 0 };
@@ -802,7 +827,12 @@ export class PointCloud {
     const gl = this.gl;
     for (const b of [this.posBuf, this.valBuf, this.cornerBuf, this.sizeBuf]) gl.deleteBuffer(b);
     for (const v of [this.vao, this.splatVao, this.emptyVao]) gl.deleteVertexArray(v);
-    if (this.acc) { gl.deleteFramebuffer(this.acc.fb); gl.deleteTexture(this.acc.tex); this.acc = null; }
+    // A shared target is its host's to free.
+    if (this.acc && !this.host) { gl.deleteFramebuffer(this.acc.fb); gl.deleteTexture(this.acc.tex); }
+    this.acc = null;
+    for (const pr of [this.prog, this.splatProg, this.resolveProg]) gl.deleteProgram(pr.p);
+    this.count = 0;
+    this.bytes = 0;
   }
 
   _common(u, view, model, p) {
@@ -822,6 +852,7 @@ export class PointCloud {
     gl.uniform3fv(u.uSelMin, sel ? sel.box.min : [0, 0, 0]);
     gl.uniform3fv(u.uSelMax, sel ? sel.box.max : [1, 1, 1]);
     gl.uniform1f(u.uSolid, this.hasColour ? 0 : 1);
+    gl.uniform3fv(u.uSolidColour, p.solid || [0.8, 0.85, 1.0]);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.lut);
     gl.uniform1i(u.uLut, 0);
@@ -833,7 +864,11 @@ export class PointCloud {
    * opacity, c0, c1, viewportH, count (rows to draw), clip ({min, max} box
    * fractions over the sample's bounds: the crop; none = all), size (splats
    * by a column, sim-controls.js sizedSplat: {log, mul}; none = uniform), sel
-   * ({box, mode 'inside' | 'outside'}: the box selection, #259; none = all)}.
+   * ({box, mode 'inside' | 'outside'}: the box selection, #259; none = all),
+   * solid ([r, g, b]: the one colour of a cloud without colours, #662),
+   * marker (points sized by their size codes, #662: {minPx, maxPx, ring}),
+   * phase (splats sharing a float target, #662: 'first' clears it, 'mid'
+   * adds, 'last' adds and resolves it onto the frame; none or 'only': both)}.
    */
   draw(view, model, p) {
     const gl = this.gl;
@@ -844,8 +879,11 @@ export class PointCloud {
       gl.useProgram(this.prog.p);
       this._common(u, view, model, p);
       gl.uniform1f(u.uPx, p.pointPx);
-      // Squares up to 3 px (no discard: the early depth test stays on); discs above.
-      gl.uniform1i(u.uRound, p.pointPx > 3 ? 1 : 0);
+      const mk = p.marker && this.hasSize ? p.marker : null;
+      gl.uniform3fv(u.uMarker, mk ? [1, mk.minPx, mk.maxPx] : [0, 0, 0]);
+      // Squares up to 3 px (no discard: the early depth test stays on); discs
+      // above; a marker layer's rings or discs (#662).
+      gl.uniform1i(u.uRound, mk ? (mk.ring ? 2 : 1) : p.pointPx > 3 ? 1 : 0);
       gl.disable(gl.BLEND);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LESS);
@@ -861,11 +899,14 @@ export class PointCloud {
     const frame = gl.getParameter(gl.FRAMEBUFFER_BINDING);
     const tried = this.hdr;
     const hdr = tried && this._target(vw, vh);
+    const phase = p.phase || 'only';
     if (hdr) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.acc.fb);
       gl.viewport(0, 0, vw, vh);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (phase === 'only' || phase === 'first') {
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
     } else if (tried) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame);   // the failed target was bound
     }
@@ -889,7 +930,11 @@ export class PointCloud {
     gl.depthMask(false);
     gl.bindVertexArray(this.splatVao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
-    if (hdr) {
+    if (hdr && phase !== 'only' && phase !== 'last') {
+      // More layers add into the target: it is resolved by the last one.
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      gl.viewport(vx, vy, vw, vh);
+    } else if (hdr) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
       gl.viewport(vx, vy, vw, vh);
       gl.useProgram(this.resolveProg.p);

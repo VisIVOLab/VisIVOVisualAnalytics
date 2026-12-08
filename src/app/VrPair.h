@@ -121,6 +121,9 @@ inline QJsonObject requestBody(const VrLink::Inputs &in)
         body.insert(u"distance_mode"_s, in.sky.distanceMode);
     if (!in.sky.cosmology.isEmpty())
         body.insert(u"cosmology"_s, in.sky.cosmology);
+    // A snapshot's layer set (issue #662), as its JSON text.
+    if (!in.layers.isEmpty())
+        body.insert(u"layers"_s, in.layers);
     return body;
 }
 
@@ -522,14 +525,18 @@ private:
     bool m_everConnected{ false };
 };
 
-/// A code carries the sky placement it was asked with (issue #260) in its
-/// parameters: when the window's placement changes while the code is still
-/// unused, the dialog asks for a new one, or the headset that types it would
-/// place the catalogue the old way. A used or connected code is left alone.
-inline bool renewCodeForNewSky(const Tracker &t, qint64 nowMs, const VrLink::Sky &before,
-                               const VrLink::Sky &after)
+/// A code carries what it was asked with in its parameters: the sky placement
+/// (issue #260) and the components drawn together (the layer set, issue #662).
+/// When either changes while the code is still unused, or while it is being
+/// issued (@p requestOut: a request is out and the tracker is Requesting), the
+/// dialog revokes it and asks for a new one, or the headset that types it
+/// would open the old configuration. A used or connected code is left alone.
+inline bool renewCodeForNewParams(const Tracker &t, qint64 nowMs, const VrLink::Inputs &before,
+                                  const VrLink::Inputs &after, bool requestOut)
 {
-    return before != after && t.codeOutstanding(nowMs);
+    if (before.sky == after.sky && before.layers == after.layers)
+        return false;
+    return t.codeOutstanding(nowMs) || (requestOut && t.state() == State::Requesting);
 }
 
 /// One status poll at a time. Each poll gets a ticket; an answer counts only

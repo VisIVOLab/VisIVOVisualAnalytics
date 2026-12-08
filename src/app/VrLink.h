@@ -23,7 +23,8 @@
 // Everything the page needs rides the fragment (#token=…&session=…&dataset=…
 // &path=…, and &kind=points|velocity&box=… for a point table or a velocity
 // field, issue #190; &sky_frame=…&distance_mode=…&cosmology=… for a sky
-// catalogue placed as the desktop window places it, issue #260): a browser never sends the fragment to the server, so the token is
+// catalogue placed as the desktop window places it, issue #260; &layers=… for
+// a snapshot's components drawn together, issue #662): a browser never sends the fragment to the server, so the token is
 // in no access log, and the page removes it from the address bar. Every value
 // is percent-encoded completely, so the link holds no character a shell or
 // the fragment parser would read as syntax ('&', '#', '=', quotes, spaces).
@@ -69,6 +70,10 @@ struct Inputs
     QString boxMpc;
     /// A sky catalogue's placement, the window's (issue #260).
     Sky sky;
+    /// A snapshot's components drawn together (issue #662): the window's
+    /// layer set as compact JSON (ParticleLayers.h LayerSet::toSession), or
+    /// empty for one table. Like the sky, not part of the target's identity.
+    QString layers;
     /// Not the desktop's local backend (BackendClient::isLocalBackendUrl):
     /// a cluster's, reached through a local tunnel. Only labels the link.
     bool remote{ false };
@@ -201,6 +206,8 @@ inline Link build(const Inputs &in)
         fragment << u"distance_mode="_s + encodeValue(in.sky.distanceMode);
     if (!in.sky.cosmology.isEmpty())
         fragment << u"cosmology="_s + encodeValue(in.sky.cosmology);
+    if (!in.layers.isEmpty())
+        fragment << u"layers="_s + encodeValue(in.layers);
     // Appended by hand: QUrl::setFragment would re-encode the '%' of the
     // values (or decode them, depending on the mode) and the page decodes once.
     link.url = link.pageUrl + u'#' + fragment.join(u'&');

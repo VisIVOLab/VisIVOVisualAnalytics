@@ -218,14 +218,29 @@ void TestVrPair::skyPlacementRidesEveryWayToTheHeadset()
 
     // A code shown but unused carries the old placement: a change renews it;
     // the same sky, an expired code or a used one does not.
-    VrLink::Sky galactic = in.sky;
-    galactic.frame = u"galactic"_s;
+    VrLink::Inputs galactic = in;
+    galactic.sky.frame = u"galactic"_s;
     const VrPair::Tracker waiting = waitingTracker();
-    QVERIFY(VrPair::renewCodeForNewSky(waiting, kNow + 1000, in.sky, galactic));
-    QVERIFY(!VrPair::renewCodeForNewSky(waiting, kNow + 1000, in.sky, in.sky));
-    QVERIFY(!VrPair::renewCodeForNewSky(waiting, kNow + 10'000'000, in.sky, galactic));
+    QVERIFY(VrPair::renewCodeForNewParams(waiting, kNow + 1000, in, galactic, true));
+    QVERIFY(!VrPair::renewCodeForNewParams(waiting, kNow + 1000, in, in, true));
+    QVERIFY(!VrPair::renewCodeForNewParams(waiting, kNow + 10'000'000, in, galactic, true));
+    // Idle (never asked, or pairing left): nothing out, nothing to renew.
     VrPair::Tracker idle(u"cat_1"_s);
-    QVERIFY(!VrPair::renewCodeForNewSky(idle, kNow, in.sky, galactic));
+    QVERIFY(!VrPair::renewCodeForNewParams(idle, kNow, in, galactic, false));
+    // A code being issued with the old placement is replaced as well.
+    QVERIFY(VrPair::renewCodeForNewParams(idle, kNow, in, galactic, true));
+
+    // The components shown (issue #662): turning them on, changing a layer
+    // or turning them off renews an unused code; the same set does not.
+    VrLink::Inputs comps = in;
+    comps.layers = u"{\"layers\":[{\"reference\":\"s::gadget-type=0\"}]}"_s;
+    VrLink::Inputs restyled = comps;
+    restyled.layers = u"{\"layers\":[{\"reference\":\"s::gadget-type=0\",\"visible\":false}]}"_s;
+    QVERIFY(VrPair::renewCodeForNewParams(waiting, kNow + 1000, in, comps, true));
+    QVERIFY(VrPair::renewCodeForNewParams(waiting, kNow + 1000, comps, restyled, true));
+    QVERIFY(VrPair::renewCodeForNewParams(waiting, kNow + 1000, comps, in, true));
+    QVERIFY(!VrPair::renewCodeForNewParams(waiting, kNow + 1000, comps, comps, true));
+    QVERIFY(VrPair::renewCodeForNewParams(idle, kNow, in, comps, true));
 
     // The backend's models take what is sent (routers/headset.py).
     QFile h(QString::fromUtf8(VISIVO_REPO_ROOT) + u"/backend/app/routers/headset.py"_s);

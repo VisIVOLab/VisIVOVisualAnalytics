@@ -55,8 +55,9 @@ export function takePairing() {
       try { store('session')?.setItem(KEY, p.token); } catch { /* private mode */ }
     }
     // A sky catalogue's placement (issue #260) is kept with it: a reload places it alike.
+    // So is a snapshot's layer set (issue #662).
     const kept = { session: p.session, dataset: p.dataset, path: p.path, kind: p.kind, box: p.box,
-      sky_frame: p.sky_frame, distance_mode: p.distance_mode, cosmology: p.cosmology };
+      sky_frame: p.sky_frame, distance_mode: p.distance_mode, cosmology: p.cosmology, layers: p.layers };
     try {
       if (kept.session || kept.dataset || kept.path) store('session')?.setItem(PAIR_KEY, JSON.stringify(kept));
       else store('session')?.removeItem(PAIR_KEY);
@@ -69,7 +70,7 @@ export function takePairing() {
   const str = (v) => (typeof v === 'string' ? v : '');
   pairingCache = { token: '', session: str(kept.session), dataset: str(kept.dataset), path: str(kept.path),
     kind: str(kept.kind), box: str(kept.box), sky_frame: str(kept.sky_frame),
-    distance_mode: str(kept.distance_mode), cosmology: str(kept.cosmology), ticket: '', fromAddress: false };
+    distance_mode: str(kept.distance_mode), cosmology: str(kept.cosmology), layers: str(kept.layers), ticket: '', fromAddress: false };
   return pairingCache;
 }
 
@@ -77,9 +78,9 @@ export function takePairing() {
  *  reload of the tab opens it, as a reload after the link would. No token
  *  here (the tab keeps its own). */
 export function keepPairing({ session = '', dataset = '', path = '', kind = '', box = '',
-  sky_frame = '', distance_mode = '', cosmology = '' } = {}) {
+  sky_frame = '', distance_mode = '', cosmology = '', layers = '' } = {}) {
   const kept = { session: String(session), dataset: String(dataset), path: String(path), kind: String(kind), box: String(box),
-    sky_frame: String(sky_frame), distance_mode: String(distance_mode), cosmology: String(cosmology) };
+    sky_frame: String(sky_frame), distance_mode: String(distance_mode), cosmology: String(cosmology), layers: String(layers || '') };
   try { store('session')?.setItem(PAIR_KEY, JSON.stringify(kept)); } catch { /* this load only */ }
   pairingCache = { token: '', ...kept, ticket: '', fromAddress: false };
 }
@@ -88,7 +89,7 @@ export function keepPairing({ session = '', dataset = '', path = '', kind = '', 
 export function forgetPairing() {
   try { store('session')?.removeItem(PAIR_KEY); } catch { /* nothing kept */ }
   pairingCache = { token: '', session: '', dataset: '', path: '', kind: '', box: '',
-    sky_frame: '', distance_mode: '', cosmology: '', ticket: '', fromAddress: false };
+    sky_frame: '', distance_mode: '', cosmology: '', layers: '', ticket: '', fromAddress: false };
 }
 
 /** Token from the fragment, else from storage. Clears the pairing keys from the address. */
