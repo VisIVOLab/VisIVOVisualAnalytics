@@ -28,7 +28,9 @@ default view of a cube with a spectral axis draws the volume THROUGH a mask:
    voxels) keeps. The size is read from the cube itself: the same cut applied
    to its mirror image (the voxels BELOW the median) finds the noise's own
    components, and a size is big enough when they are rare above it
-   (:func:`reliable_size`);
+   (:func:`reliable_size`); a component with a voxel deeper than noise reaches
+   is emission whatever its size, and a negative one that deep is structure
+   (absorption) and is not counted as noise;
 5. **repeat** at the wider scales of ``KERNELS`` and keep what any finds: a
    faint, extended line is lost in the noise of a 3 x 3 x 3 average and stands
    out in a wider one (SoFiA's scale-and-clip), the voxels a wider scale adds
@@ -74,15 +76,24 @@ SIZE_MARGIN = 2.0
 #: A size cut needs this many components above it, or one of at least
 #: ``DOMINANT`` times the noise's largest: a handful of the largest components
 #: of a cube of noise can beat the largest negative one by chance. Where the
-#: noise makes fewer than ``NOISE_SAMPLE`` components (a small cube) its largest
-#: say little about the tail, and the margin, the evidence and the dominance are
-#: stricter by these factors.
+#: noise makes fewer than ``NOISE_SAMPLE`` components (a small cube, a decimated
+#: preview) its tail says nothing about how big a noise blob can be, and only
+#: the height of a component can tell it from noise.
 EVIDENCE = 5
 DOMINANT = 5.0
 NOISE_SAMPLE = 60
-MIN_NOISE_COMPONENTS = 20
-SPARSE_MARGIN = 1.5
-SPARSE_EVIDENCE = 2.0
+
+#: A negative component is structure, not noise, when its smoothed value goes
+#: deeper than ``sqrt(2 ln N) + DEPTH_MARGIN`` σ (N the number of voxels: what
+#: that many independent Gaussian voxels reach): absorption against a continuum
+#: source, or the bowl round a source of a cube without short spacings. It is
+#: left out of the noise's components, or one absorption feature, bigger than
+#: any noise blob, would veto the emission beside it. A positive component that
+#: goes deeper than that, and than ``SURE_MIRROR`` times the deepest negative
+#: one (noise is symmetric: a heavy-tailed one reaches as far on both sides), is
+#: emission by its height alone.
+DEPTH_MARGIN = 1.5
+SURE_MIRROR = 2.0
 
 #: Voxels are clipped to this many σ about the median before the smoothing.
 CLIP_SIGMA = 3.5
@@ -252,10 +263,15 @@ def _components(above: np.ndarray) -> _Components:
     return _Components(idx, lab, sizes)
 
 
-def _keep(shape, comps: _Components, min_voxels: int) -> np.ndarray:
-    """The voxels of the components of at least ``min_voxels`` voxels."""
+def _keep(shape, comps: _Components, min_voxels: int,
+          also: np.ndarray | None = None) -> np.ndarray:
+    """The voxels of the components of at least ``min_voxels`` voxels, and of
+    those ``also`` marks (a boolean per component, entry ``i`` is component
+    ``i + 1``)."""
     out = np.zeros(shape, dtype=bool)
     keep = comps.sizes >= min_voxels
+    if also is not None:
+        keep[1:] |= also
     keep[0] = False
     out.ravel()[comps.idx[keep[comps.lab]]] = True
     return out
@@ -283,22 +299,21 @@ def reliable_size(positive: np.ndarray, negative: np.ndarray, floor: int = MIN_V
     or more as the cube has of ``s`` or more (the margin keeps a cube of noise,
     whose largest positive component is only as likely to beat the largest
     negative one as the reverse, from passing), and has ``EVIDENCE`` components
-    or is ``DOMINANT`` times the largest the noise makes (all stricter for a
-    cube whose noise makes fewer than ``NOISE_SAMPLE`` components). None as well
-    where the noise makes fewer than ``MIN_NOISE_COMPONENTS``: there is nothing
-    to tell emission from (a tiny cube, or one whose noise has no negative
-    side). ``positive`` and ``negative`` are arrays of component sizes."""
+    or is ``DOMINANT`` times the largest the noise makes. None where the noise
+    makes fewer than ``NOISE_SAMPLE`` components: a tail of a few components says
+    nothing about how big a noise blob can be (a tiny cube of correlated noise
+    has one blob of a third of its voxels), and only a component's height can
+    tell it from noise (``_scale_mask``). ``positive`` and ``negative`` are
+    arrays of component sizes."""
     pos = np.sort(positive[positive >= floor])
-    if not pos.size or negative.size < MIN_NOISE_COMPONENTS:
+    if not pos.size or negative.size < NOISE_SAMPLE:
         return None
     neg = np.sort(negative)
-    evidence, dominance = EVIDENCE, DOMINANT
-    if neg.size < NOISE_SAMPLE:
-        margin, evidence, dominance = margin * SPARSE_MARGIN, evidence * SPARSE_EVIDENCE, dominance * SPARSE_EVIDENCE
+    evidence, dominance, largest = EVIDENCE, DOMINANT, neg[-1]
     cand = np.unique(pos)
     n_pos = pos.size - np.searchsorted(pos, cand, side="left")
     n_neg = neg.size - np.searchsorted(neg, np.ceil(cand / margin), side="left")
-    dominant = cand >= dominance * (neg[-1] if neg.size else 0)
+    dominant = cand >= dominance * largest
     good = (n_neg <= fraction * n_pos) & ((n_pos >= evidence) | dominant)
     return int(cand[np.argmax(good)]) if good.any() else None
 
@@ -325,6 +340,34 @@ def _noise_of(cube: np.ndarray) -> tuple[float, float] | None:
     return lower_side_noise(cube[::st, ::st, ::st])
 
 
+def _depth_limit(n_voxels: int) -> float:
+    """How far, in σ, ``n_voxels`` independent Gaussian voxels reach, and a margin
+    (``DEPTH_MARGIN``): a component that goes further is not noise."""
+    return math.sqrt(2.0 * math.log(max(n_voxels, 2))) + DEPTH_MARGIN
+
+
+def _extreme(smooth: np.ndarray, comps: _Components, sign: float,
+             halo: tuple[int, int]) -> np.ndarray:
+    """The extreme value of each component (entry ``i`` is component ``i + 1``):
+    the maximum of ``sign`` x ``smooth`` over its voxels farther than ``halo``
+    (spectral, sky) voxels from the cube's faces. The boxcar repeats the end
+    voxels beyond a face, so the noise there is larger than in the cube; a
+    component with no voxel inside has none (-inf)."""
+    count = comps.sizes.size - 1
+    if not count:
+        return np.zeros(0, np.float32)
+    z, y, x = np.unravel_index(comps.idx, smooth.shape)
+    hz, hy = halo
+    inside = ((z >= hz) & (z < smooth.shape[0] - hz) & (y >= hy) & (y < smooth.shape[1] - hy)
+              & (x >= hy) & (x < smooth.shape[2] - hy))
+    values = np.where(inside, sign * smooth.reshape(-1)[comps.idx], -np.inf)
+    # Sorted by component, one pass of reduceat (ndimage.maximum with an index
+    # array is far slower with tens of thousands of components).
+    order = np.argsort(comps.lab, kind="stable")
+    starts = np.searchsorted(comps.lab[order], np.arange(1, count + 1))
+    return np.maximum.reduceat(values[order], starts)
+
+
 def _scale_mask(cube: np.ndarray, finite: np.ndarray, noise, spectral_width: int,
                 sky_width: int, clip: float, mask_sigma: float, min_voxels: int,
                 fraction: float, margin: float, base: np.ndarray | None):
@@ -345,14 +388,29 @@ def _scale_mask(cube: np.ndarray, finite: np.ndarray, noise, spectral_width: int
     above &= finite
     below = smooth < np.float32(med_s - mask_sigma * sigma_s)
     below &= finite
-    del smooth
     pos = _components(above)
     del above
-    size = reliable_size(pos.sizes[1:], _components(below).sizes[1:], min_voxels, fraction, margin)
+    neg = _components(below)
     del below
-    if size is None:
+    # What the noise does not reach: a component with a voxel further from the
+    # median than ``smooth.size`` independent Gaussian voxels go is emission by
+    # its height, at any size from ``min_voxels`` up. A negative one that deep
+    # (absorption, the bowl round a source) is structure and leaves the noise's
+    # own components, or it would veto the emission beside it.
+    limit = _depth_limit(smooth.size)
+    halo = (spectral_width // 2, sky_width // 2)
+    height = (_extreme(smooth, pos, 1.0, halo) - med_s) / sigma_s
+    depth = (_extreme(smooth, neg, -1.0, halo) + med_s) / sigma_s
+    del smooth
+    deep = depth >= limit
+    reach = depth[np.isfinite(depth)].max(initial=-np.inf)
+    sure = height >= max(limit, SURE_MIRROR * reach)
+    sizes_pos = pos.sizes[1:]
+    size = reliable_size(sizes_pos, neg.sizes[1:][~deep], min_voxels, fraction, margin)
+    sure &= sizes_pos >= min_voxels
+    if size is None and not sure.any():
         return None, base
-    found = _keep(cube.shape, pos, size)
+    found = _keep(cube.shape, pos, size if size is not None else np.iinfo(np.int64).max, sure)
     if not first:
         found &= base
     return found, base

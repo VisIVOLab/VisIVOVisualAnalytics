@@ -142,9 +142,59 @@ def test_the_size_cut_follows_the_noises_own_components():
     assert reliable_size(np.array([40, 35, 33]), noise) is None
     # Nothing to size when no component reaches the floor.
     assert reliable_size(np.array([5, 7]), noise) is None
-    # Nor to tell emission from where the noise makes next to no components.
-    assert reliable_size(emission, np.array([1, 2], dtype=int)) is None
-    assert reliable_size(emission, np.zeros(0, dtype=int)) is None
+    # Where the noise makes few components its tail says nothing: no size cut
+    # (a component's height decides, in default_line_mask).
+    few = np.array([1, 2], dtype=int)
+    assert reliable_size(np.array([61, 30]), few) is None
+    assert reliable_size(emission, few) is None and reliable_size(emission, np.zeros(0, int)) is None
+
+
+def _blob(shape, centre, widths, amp):
+    z, y, x = np.indices(shape)
+    return (amp * np.exp(-0.5 * sum(((a - c) / w) ** 2 for a, c, w in zip((z, y, x), centre, widths)))
+            ).astype(np.float32)
+
+
+def test_absorption_beside_emission_does_not_veto_it():
+    # An absorption feature broader than the emission is the largest negative
+    # component of the cube; taken as the noise's size it used to reject the
+    # emission (and the whole mask).
+    shape = (80, 128, 128)
+    noise = np.random.default_rng(42).standard_normal(shape).astype(np.float32)
+    source = _blob(shape, (40, 40, 40), (3, 5, 5), 8.0)
+    alone = default_line_mask(noise + source)
+    both = default_line_mask(noise + source + _blob(shape, (40, 90, 90), (5, 10, 10), -4.0))
+    assert alone is not None and both is not None
+    core = (slice(34, 47), slice(30, 51), slice(30, 51))
+    assert both.mask[core].sum() >= 0.9 * alone.mask[core].sum() > 500
+    assert not both.mask[36:45, 84:97, 84:97].any()               # the absorption itself is not in it
+
+
+def test_a_decimated_preview_keeps_the_source_the_full_cube_has():
+    # Every 3rd and 5th voxel of a cube with a 2 sigma source: the preview has
+    # few negative components (the noise's tail is short) but the source's are
+    # far larger than any of them. Local (preview) and Remote (full) agree.
+    shape = (96, 192, 192)
+    cube = np.random.default_rng(7).standard_normal(shape).astype(np.float32) \
+        + _blob(shape, (48, 96, 96), (6, 12, 12), 2.0)
+    assert default_line_mask(cube) is not None
+    for stride in (3, 5):
+        found = default_line_mask(np.ascontiguousarray(cube[::stride, ::stride, ::stride]))
+        assert found is not None and found.voxels > 100
+        z, y, x = np.nonzero(found.mask)
+        for axis, centre in ((z, 48), (y, 96), (x, 96)):
+            assert (abs(axis * stride - centre) < 45).all()
+
+
+def test_heavy_tailed_and_strongly_correlated_noise_still_gets_no_mask():
+    # Cases a review found: correlated Student-t(2) noise reaches further than a
+    # Gaussian's extreme, and a 24 x 24 x 24 cube smoothed over 3 voxels has a
+    # single noise blob of a third of its voxels.
+    from scipy import ndimage
+    a = ndimage.gaussian_filter(np.random.default_rng(3).standard_t(2, (40, 64, 64)).astype(np.float32), (1, 1, 1))
+    assert default_line_mask(a / a.std()) is None
+    b = ndimage.gaussian_filter(np.random.default_rng(8).standard_normal((24, 24, 24)).astype(np.float32), (1, 3, 3))
+    assert default_line_mask(b / b.std()) is None
 
 
 def test_a_tiny_cube_of_correlated_noise_gets_no_mask():
@@ -239,15 +289,15 @@ def test_hcg44_mask_agrees_with_the_published_reference_masks():
 
 def test_a_faint_hi_cube_keeps_its_source_and_not_the_noise():
     # A public ATCA HI cube read every third voxel (the desktop's preview): a
-    # single source over a noise of negative and positive blobs of the same
-    # size. The mask is that source, drawn from the low end of its own values.
+    # few sources over a noise of negative and positive blobs of the same
+    # size. The mask is those sources, drawn from the low end of their values.
     cube = _open_cube("ATCA/ATCAcube.fits", stride=3)
     found = default_line_mask(cube)
     assert found is not None
     from scipy import ndimage
     _, count = ndimage.label(found.mask)
-    assert count <= 3 and found.voxels > 300
-    assert found.threshold > found.median            # the view starts above the noise's level
+    assert count <= 8 and found.voxels > 300          # a few sources, not a fog of noise blobs
+    assert found.threshold >= found.median
     assert found.high > 5 * found.sigma
 
 

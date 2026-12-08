@@ -72,10 +72,26 @@ built from (the preview, the render session's cube):
    amount) finds the noise's own components, as emission is not symmetric, and
    `reliable_size` takes the smallest size from which the noise makes at most
    10 % as many components of half that size as the cube has of that size (and
-   at least 5 of them, or one 5 times the noise's largest; stricter where the
-   noise makes under 60 components, a small cube, and no mask at all under 20,
-   where there is nothing to compare with). The size is never below 24
-   voxels. It is data driven, with no beam in the header.
+   at least 5 of them, or one 5 times the noise's largest). Where the noise makes
+   under 60 components (a small cube, or a decimated preview) its tail says
+   nothing about how big a noise blob can be (a tiny cube of correlated noise has
+   one blob of a third of its voxels), the size cut gives nothing and only the
+   height of a component decides (below). The size is never below 24 voxels. It
+   is data driven, with no beam in the header.
+
+   Two things keep the noise reference honest. A negative component whose
+   deepest voxel goes further than `sqrt(2 ln N) + 1.5` sigma (N the voxels of
+   the cube, what that many independent Gaussian voxels reach) is structure, not
+   noise (absorption against a continuum source, the bowl round a source of a
+   cube without short spacings), and is left out of the noise's components; one
+   absorption feature, bigger than any noise blob, would otherwise veto the
+   emission beside it. A positive component that deep is emission by its height
+   alone, at any size from 24 voxels up, if it is also twice as deep as the
+   deepest negative component (noise is symmetric: a heavy-tailed one reaches as
+   far on both sides). Both read only voxels away from the
+   cube's faces (the boxcar repeats the end voxels, which raises the noise
+   there). In unit noise the deepest interior voxel of the smoothed cube stays
+   within 0.7 sigma of `sqrt(2 ln N)` (correlated noise included).
 5. **Scales**: steps 2 to 4 are repeated with boxcars of (spectral x sky) 3 x 3,
    5 x 5 and 9 x 7 and the mask is the union. A faint extended line is lost in
    the noise of a 3 x 3 x 3 average and stands out in a wider one; a wider
@@ -102,21 +118,28 @@ Measured on public cubes (Local preview or the cube as is):
 | HCG 44 HI (700 x 700 x 158) | 22,098, 37,494 | 117, 11 |
 | WALLABY HI (196 x 280 x 109) | 52,676, 80,843 | 13, 9 |
 | ATCA HI at full resolution (1046 x 952 x 398) | 44,890, 30,368 | 467, 7 |
-| ATCA HI, the preview (every 3rd voxel) | 1,954, 882 | 20, 1 |
+| ATCA HI, the preview (every 3rd voxel) | 1,954, 1,715 | 20, 2 |
 
 HCG 44 against the SoFiA-2 mask of the same cube: recall 0.44 to 0.76,
 precision 0.84 to 0.85 (Dice 0.58 to 0.80); against the published mask of Serra
 et al. (2013), recall 0.19 to 0.36 and precision 0.86 to 0.98. In the ATCA cube
 the negative and the positive components below about 130 voxels (preview) are as
-many as each other, so the preview of that cube holds one source clear of the
-noise, and the mask shows it; the view is not empty because the cut is strict
-but because the cube is.
+many as each other, so the preview of that cube holds one or two sources clear of the
+noise (one of them most of the voxels), and the mask shows those; the view is
+not empty because the cut is strict but because the cube is. Local and Remote
+reach the same decision on HCG 44, WALLABY and ATCA at every preview stride
+from 2 to 5 (a mask in both); a decimated preview is smoothed on its own coarser
+grid, so its mask covers more extended faint emission than the full-resolution
+one at the same voxels (28 % to 78 % of its voxels fall in the full mask, 66 % to
+100 % of the full mask's decimation is found).
 
 Synthetic checks (`tests/test_line_mask.py`): a line of 2σ peak under 9000
 spikes of 5 to 60σ is the whole mask and no spike is in it; Gaussian and
 heavy-tailed (Student t, 3 degrees) noise give none, and so does noise smooth
-over a beam of up to 7 voxels (150 cubes of 2 M voxels and 250 smaller ones,
-none with a mask); a 0.9σ line 12 channels by 25 pixels wide is
+over a beam of up to 7 voxels (200 cubes of 2 M voxels, 144 correlated
+Student-t cubes and 2,000 cubes of 2 k to 300 k voxels, none with a mask);
+absorption beside an 8 sigma source does not remove the source; a 2 sigma source
+kept in every 3rd and 5th voxel of its cube; a 0.9σ line 12 channels by 25 pixels wide is
 missed by the 3 x 3 x 3 scale and found by the wider ones; a compact source of 200σ
 is kept; for a 9σ line the mask holds 97 % or more of what the plain threshold
 shows and more voxels; a stripe of 4x noise stays dark.
