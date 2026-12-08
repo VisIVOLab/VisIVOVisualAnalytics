@@ -403,10 +403,17 @@ def _scale_mask(cube: np.ndarray, finite: np.ndarray, noise, spectral_width: int
     depth = (_extreme(smooth, neg, -1.0, halo) + med_s) / sigma_s
     del smooth
     deep = depth >= limit
-    reach = depth[np.isfinite(depth)].max(initial=-np.inf)
+    # The noise's reach is the deepest negative component that is not structure.
+    # Structure is deep AND far bigger than the noise's own components
+    # (absorption, a bowl): it must not raise the bar for the emission beside it.
+    # A deep component of noise size is a heavy tail, which keeps the bar up.
+    sizes_neg = neg.sizes[1:]
+    quiet = sizes_neg[~deep]
+    structure = deep & (sizes_neg >= DOMINANT * max(int(quiet.max()) if quiet.size else 0, min_voxels))
+    reach = depth[np.isfinite(depth) & ~structure].max(initial=-np.inf)
     sure = height >= max(limit, SURE_MIRROR * reach)
     sizes_pos = pos.sizes[1:]
-    size = reliable_size(sizes_pos, neg.sizes[1:][~deep], min_voxels, fraction, margin)
+    size = reliable_size(sizes_pos, sizes_neg[~deep], min_voxels, fraction, margin)
     sure &= sizes_pos >= min_voxels
     if size is None and not sure.any():
         return None, base

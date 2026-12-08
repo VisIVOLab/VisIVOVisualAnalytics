@@ -197,6 +197,20 @@ def test_heavy_tailed_and_strongly_correlated_noise_still_gets_no_mask():
     assert default_line_mask(b / b.std()) is None
 
 
+def test_a_decimated_preview_keeps_emission_beside_absorption():
+    # Fewer than 60 noise components in the preview: the size cut gives nothing,
+    # and the absorption must not raise the height the emission has to reach.
+    shape = (96, 192, 192)
+    cube = np.random.default_rng(7).standard_normal(shape).astype(np.float32) \
+        + _blob(shape, (48, 55, 55), (6, 12, 12), 2.0) + _blob(shape, (48, 140, 140), (6, 12, 12), -2.0)
+    assert default_line_mask(cube) is not None
+    for stride in (3, 5):
+        found = default_line_mask(np.ascontiguousarray(cube[::stride, ::stride, ::stride]))
+        assert found is not None and found.voxels > 100
+        z, y, x = np.nonzero(found.mask)
+        assert (abs(y * stride - 55) < 50).all() and (abs(x * stride - 55) < 50).all()
+
+
 def test_a_tiny_cube_of_correlated_noise_gets_no_mask():
     # A noise tail of a few components says nothing: 40 cubes of 2048 voxels.
     for seed in range(40):
