@@ -8,8 +8,132 @@ are preserved here unedited; the branch names they refer to are historical.
 
 ## Unreleased
 
-- VR: several components of a snapshot in the headset (#662, VR follow-up of
-  #394). With *Components* on in the particle window, *Open in VR Headset…*
+Cosmological simulations get their own analysis (phase diagrams, object
+properties and profiles, black-hole histories, run logs, SPH slices and
+cubes), the image window compares layers in several ways, line cubes open
+through a default mask, and every tool takes its parameters in the Inspector.
+
+### Cubes and images
+
+- **Default 3-D view of a line cube (#755, #762, #766, #767, #768).** A cube
+  with a spectral axis opens drawn through a default mask: the cube is lightly
+  smoothed, clipped at 3.5σ of the smoothed noise and only connected groups of
+  voxels are kept, so isolated spikes and noisy map edges stay dark. A
+  *Default mask* box next to the threshold turns it off. Without a mask, the
+  threshold and colour range now come from spectral structure rather than
+  single-channel spikes. Local and Remote draw the same view, including the
+  log10 copy. The mask reads its size cut from the cube's own noise at several
+  smoothing scales, so faint extended emission is kept and absorption is left
+  out (#769); it holds through the level-of-detail refine in Auto mode and is
+  computed for large cubes in Remote too (#769, #790).
+- **Image window: compare layers (#48, #577).** *Step* shows one layer at a
+  time (PgUp/PgDn), *Swipe* splits the image between two layers with a
+  draggable divider, and *Panels* (the *1 / 2 / 4* strip, a layer dropdown in
+  each panel title) shows layers side by side on one camera. A *blend* tick on
+  each layer card picks the layers *Additive Blend*, *Make RGB Composite…* and
+  *Blink* act on; Blink cycles all the ticked layers. Several files can be
+  added at once, and any layer, the base one included, can be removed.
+- **Display units (#582).** The cube window shows velocities in m/s or km/s,
+  frequencies from Hz to GHz and brightness in Jy, mJy or µJy; the image
+  window has the same brightness control. The choice is remembered per file.
+  A cube or image whose header has no `BUNIT` can be given its intensity unit
+  for the session (*Set unit…*); spectral units have one spelling everywhere.
+- **Parameters in the Inspector (#685).** Moments, isosurface levels, channel
+  maps, noise, line width, baseline, stacking and LTE take their parameters in
+  *Inspector ▸ Parameters* instead of dialogs. Contours are one tool in the
+  image and cube windows: switched on from *Tools*, set in the Inspector, from
+  any image layer, several sets at once (#578, #681).
+- **One layout and one colour bar (#682, #684).** Display controls are on the
+  left and analysis on the right, with one dock style in every window. Every
+  viewer draws its colour bar beside the data, never over it.
+- **Colour map editor as a panel (#579)** under the image window and in the
+  cube window, following the selected layer or the active pane.
+- **Line fitting and regions (#492, #493, #494).** A spectral line fit with
+  several Gaussian or Lorentzian components; Gaussian components of an image
+  region fitted on the backend; a polyline region with the profile along its
+  path. Regions have their own colour, line width, line style and label.
+- **PV diagrams (#581, #576).** A choice of colour map, contours, and only the
+  placed vertices marked on a smoothed path.
+- **A 2-D map in a cube's Session Data (#584).** A map from another band or
+  telescope is added to a cube and reprojected onto its sky; its blank pixels
+  carry no weight, and a cube is refused as a map (#743).
+- **Cube window details.** Sky coordinates through the file's own projection
+  (#741); *Properties ▸ WCS ▸ Frame* names the frame the axes use, from the
+  file's native frame (#751); celestial axes in ARCSEC, ARCMIN or RAD read as
+  degrees (#750); a new channel keeps the zoom (#757); the 2-D panes refit on
+  every resize (#747); the *Linked* button and *Tools ▸ Link Views* are one
+  state (#753); a recomputed moment map takes its own default colour range
+  (#752); the remote volume histogram comes from the backend's statistics
+  (#696). The image window's WCS axes open in the file's own frame and run
+  across the whole view (#654). *Frac. Pol.* accepts co-registered Stokes
+  I, Q, U whichever layer is the base (#775).
+- **Removing frees memory (#683).** Removing a layer, product or window frees
+  its backend dataset, never one another window still uses.
+
+### Archives and formats
+
+- **ALMA Science Archive (#497).** Search the archive (*Data* menu, Data Hub,
+  command palette) by target, position, band and frequency, and open its
+  images and cubes on the backend without saving them on this computer first.
+- **CASA images and MIRIAD datasets (#495)** open locally and remotely; they
+  are converted to FITS once, in the backend's cache.
+- **More importer formats (#553).** Tipsy/ChaNGa snapshots, VTK files (legacy
+  and XML), the VisIVO Importer's XML tables and Hecuba stores open in place.
+- **Scaled-integer FITS** (`BSCALE`/`BZERO`/`BLANK`) open in place (#653).
+- **PLUTO (#585, #586, #590).** Choose where `dbl.out`, `grid.out` and
+  `definitions.h` are, open a single-variable `.dbl` without `dbl.out`, step
+  through a run's outputs with a time slider in the cube window, and an offset
+  domain is shown on the coordinates.
+- **Remote opening of large snapshots (#723).** Longer timeouts with one retry,
+  a progress bar with *Cancel*, a status badge that says whether a sample or
+  all rows are drawn, and a retry note instead of an empty table.
+
+### Simulations
+
+- **Gadget gas (#594, #598, #599).** A phase diagram of all the gas in one
+  action (n_H or overdensity against temperature, contours, FITS/CSV export);
+  sound speed and radial Mach number; SPH-smoothed slices and gridded cubes
+  from gas particles (with a Wendland C6 kernel among the choices, #709);
+  velocity vectors and streamlines from particle data (#34).
+- **Halo catalogues and objects (#393, #596, #597, #602, #647, #640).** Stellar,
+  gas and black-hole mass of every FoF/SubFind object and the M*–MBH plot;
+  profiles in physical kpc or R200/R500 and the star formation of one object;
+  density, temperature and entropy maps of one object side by side, with the
+  electron abundance they assume stated; the stellar mass function and the
+  black-hole luminosity function of a snapshot; the legacy `group_tab` FoF
+  catalogue opens like the HDF5 one.
+- **Black-hole histories and run logs (#708, #595, #786).** Histories of
+  each black hole from the run's `blackhole_details` logs, indexed once and
+  checked against an independent reader. On a cluster, an indexed run lists
+  its black holes in a fraction of a second and opens one history in under
+  half a second; new log lines update only the black holes they touch; *Tools ▸ Run Log Plots…* plots and follows the
+  run's text logs (star formation, black holes) while the run writes them.
+- **Running simulations (#601).** New snapshots appear in the timeline, a
+  snapshot still being written is refused with a notice, a diagnostic reruns on
+  the newest snapshot, and *Copy Region to This Computer…* brings a region home
+  as a Gadget HDF5 file.
+- **Selections (#414, #612, #641, #655).** Selection statistics give sums and
+  percentiles, the copilot summarises a selection, regions can be drawn around
+  an object; totals read *unavailable* instead of zero; the shrinking-sphere
+  centre makes two passes on a large selection; diagnostics give physical
+  density in one window per object.
+- **Particle window (#394, #618, #625, #637, #634, #642).** Several components
+  in one view, each with its own look; panes take about 50 ms to add instead of
+  1 s; cube-window pane icons; windows open inside their screen.
+- **Ray-traced particles and splats (#690, #728, #730, #732, #734, #735).** The
+  snapshot's smoothing lengths are used by default, neighbour sizes are
+  cached, the default splat radius comes from the occupied volume, SPH versus
+  visual smoothing and the kernel are stated in the view, and *Colour by
+  Speed |v|* colours the view with its unit on the bar.
+- **Simulation volumes (#588, #589).** Single-hue ray-trace maps, every stretch
+  for added fields, colour bars on demand, an isosurface opacity ramp, and
+  opacity that ramps with value, alike in slice and box, starting from the
+  field's median.
+- **Movies (#54, #395).** Movies at a chosen size without blocking the viewer;
+  camera paths with keyframes, fly-to and orbits, and snapshot sequences that
+  follow one object.
+- **VR: several components of a snapshot in the headset (#662, VR follow-up of
+  #394).** With *Several components* ticked in the particle window, *Open in VR Headset…*
   (link, pairing code, *Show on Headset*, the VR app) hands the layer set to
   the page: gas, dark matter, stars and black holes are drawn together, each
   from its own reduced sample with its colour map (the backend's tables, new
@@ -20,6 +144,19 @@ are preserved here unedited; the branch names they refer to are historical.
   (`::gadget-type=N`, `::ramses-family=…`) typed on the page opens as a point
   table. Refined frames from the backend stay single-table: with several
   components the headset draws alone.
+
+### Backend and clusters
+
+- The data root is bound read-only on clusters; dynamic-spectrum sidecars go
+  to the cache (#720). Cluster connect, clean-up and cancel no longer block the
+  interface (#614). Failed tasks say why (#718), and a cancelled task's output
+  is discarded.
+- Sign-in through OIDC sends its own PKCE `code_verifier` (#711).
+- Fixes: an HDF5 file with a dangling soft link opens (#613); HDF5 compound
+  tables read only the field, window by window (#609); LTE converts map units
+  first (#608); a simulation plane export keeps its physical unit (#611);
+  PLUTO Cartesian plans stay within the voxel budget (#610); AMR gas cells
+  respect the column budget (#617).
 
 ## 1.5.1 (2026-11-27)
 

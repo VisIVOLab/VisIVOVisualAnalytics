@@ -368,7 +368,7 @@ the colour window, *Colour map*, *Points*/*Splats*/*Ray-traced*, *Size −*,
 *X*/*Y*/*Z* columns, *Splat size* (*Uniform*, *By hsml*, *Column ▸*),
 *Default axes*. Select has *Box select*.
 
-**Several components.** Turn on *Components* in a snapshot's particle window
+**Several components.** Tick *Several components* in a snapshot's particle window
 before *Open in VR Headset…* (or press *Show on Headset* after): the headset
 draws every layer of the window together, gas, dark matter, stars and black
 holes, each in its own colour map and intensity, the hidden ones hidden. Black

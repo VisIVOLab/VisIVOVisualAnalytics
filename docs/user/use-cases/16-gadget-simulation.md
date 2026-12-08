@@ -325,7 +325,7 @@ run.
   catalogue can be the centre instead: open `group/group_tab_148.0`, select the
   most massive group (row 0) as the SubFind target, and set *Centre* to *Selected SubFind target*;
   the *Smoothed Slice / Cube…* dialog takes it as its centre too
-  ([Gadget snapshots](../reference/gadget-snapshots.md#the-legacy-group-tab-catalogue)).
+  ([Gadget snapshots](../reference/gadget-snapshots.md#the-legacy-group_tab-catalogue)).
 
 ## Next
 

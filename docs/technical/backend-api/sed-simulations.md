@@ -212,7 +212,7 @@ roots (403 otherwise). A file that may be one of those codes' when yt is not
 installed answers **503** with what to install; any other file without a mesh,
 422. Implementation: `app/compute/amr_views.py`.
 
-#### Other codes through yt (issue #554)
+### Other codes through yt (issue #554)
 
 yt is optional: in no requirements file and no release, as for the AREPO
 extraction. `app/yt_output.py` maps yt's hierarchy to leaf blocks: a grid cell

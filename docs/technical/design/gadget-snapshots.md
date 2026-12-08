@@ -440,7 +440,7 @@ not listed.
 **Crop.** `snapshot_crop.py` writes the particles of a region or SubFind
 object as a Gadget HDF5 file, in two passes (count, then write) over each
 chosen type so memory is bounded: see
-[Exports](../backend-api/exports.md#post-v1taskssnapshot-crop). It reuses the
+[Exports](../backend-api/exports.md#post-v1taskssnapshot_crop). It reuses the
 diagnostics' matcher for the region, `Component.take_block` for the raw rows,
 and the exports workspace and download for bringing the file home. The
 original's units are written into the copy (`Units`, `Parameters`, `Config`),

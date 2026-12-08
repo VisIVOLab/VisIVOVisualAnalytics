@@ -25,7 +25,8 @@ lives.**
 VisIVO Visual Analytics is a desktop application for exploring FITS spectral
 cubes, 2-D maps, 3-D catalogues and numerical simulations (particle snapshots,
 halo catalogues and gridded volumes). FITS files open as they are, gzipped
-(`.fits.gz`) and tile-compressed (`.fz`) ones included. It pairs a native Qt/VTK client with a
+(`.fits.gz`), tile-compressed (`.fz`) and scaled-integer ones included, and so
+do CASA images and MIRIAD datasets. It pairs a native Qt/VTK client with a
 Python compute service, so the same interface works whether your data sits on
 the laptop in front of you or on an HPC cluster on another continent — the
 client renders, the service computes next to the data, and only the result
@@ -41,15 +42,19 @@ command-line toolkit, with which it shares data formats.
 **Spectral cubes** — slice navigation, cutting plane, probe spectra, isosurface
 and GPU volume rendering (composite, MIP, MinIP), camera ROI, animation export.
 Cubes larger than memory open from a brick pyramid: a preview first, then the
-detail where the camera looks. Isosurfaces at several levels; stills of any
-3-D view as PNG, PDF or SVG.
+detail where the camera looks. A line cube opens through a default mask that keeps
+its connected emission and leaves the noise out. Isosurfaces at several levels;
+stills of any 3-D view as PNG, PDF or SVG; velocities, frequencies and
+brightness in the units you pick.
 
 **Maps and products** — moment maps of orders 0–10 with channel ranges and RMS
 masking; line-width (FWHM) and equivalent-width maps; polynomial or median
 baseline subtraction; spectral stacking across cubes; position–velocity
-diagrams; MAD-based noise estimation.
+diagrams; MAD-based noise estimation; line fits with several Gaussian or
+Lorentzian components. Each tool takes its parameters in the Inspector.
 
-**Regions and measurement** — box, circle, polygon and annulus statistics; a
+**Regions and measurement** — box, circle, polygon, annulus and polyline
+regions with statistics, profiles along a path and Gaussian fits; a
 geodesic 3-D "kinematic lasso" for selecting coherent structures in a cube;
 region import/export in CRTF and ds9 formats.
 
@@ -60,8 +65,9 @@ rotation-measure synthesis over the frequency axis.
 densities, N(H₂) and mass from ¹³CO and C¹⁸O cubes, per region and as maps.
 
 **Simulations** — Gadget snapshots (formats 1, 2 and HDF5) and SubFind/FoF halo
-catalogues, PLUTO output and VBT particle tables, read out of core with their
-units and periodic boxes; AREPO meshes and PLUTO polar, cylindrical, spherical
+catalogues, RAMSES outputs, Tipsy/ChaNGa snapshots, PLUTO output, VTK files,
+HDF5 files, VBT particle tables and other codes through yt, read out of core
+with their units and periodic boxes; AREPO meshes and PLUTO polar, cylindrical, spherical
 and stretched grids resampled to Cartesian cubes. Several fields of one run
 share a view, slices go along any axis, and values and coordinates can be shown
 in physical units. Particles are drawn as points, splats or ray-traced images,
@@ -69,18 +75,22 @@ and projected maps integrate the SPH kernel along the line of sight. Several
 quantities or snapshots sit side by side on a linked camera and a timeline.
 Named 3-D selections feed exact diagnostics over every selected particle:
 histograms, radial, cylindrical and axial profiles, phase diagrams, and
-physical totals (mass, momentum, kinetic and thermal energy). Velocity fields
+physical totals (mass, momentum, kinetic and thermal energy). Gadget runs add
+phase diagrams of all the gas, SPH-smoothed slices and cubes, per-object
+masses, profiles and maps, black-hole histories and plots of the run's logs,
+also while the run is still writing. Velocity fields
 have streamlines, glyphs and basins of attraction; a cosmology calculator and
 power spectra complete the set.
 
 **Images and surveys** — WCS-aware multi-layer 2-D images with additive and RGB
-blending, linked in sky coordinates to cubes, and publication figures (PNG,
-PDF, SVG, EPS) with a live preview; all-sky HiPS, 3-D catalogue scatter, VLKB
-archive cutouts with compact-source and filament overlays, SED fitting, and
+blending, blink, step, swipe and side-by-side panels, linked in sky coordinates to cubes, and publication figures (PNG,
+PDF, SVG, EPS) with a live preview; all-sky HiPS, 3-D catalogue scatter, the ALMA
+Science Archive, VLKB archive cutouts with compact-source and filament overlays, SED fitting, and
 SAMP with TOPCAT, Aladin and DS9: images and catalogues are sent and received,
 and selected rows are linked both ways.
 
-**VR headset** — a cube, a simulation snapshot, a catalogue or a velocity
+**VR headset** — a cube, a simulation snapshot (several particle components
+together), a catalogue or a velocity
 field explored in a Meta Quest, opened from the desktop by a pairing code or
 over the USB cable with the VisIVO VR app; selections, moments, PV slices and
 HI measurements are computed on the full cube by the backend, and what is
