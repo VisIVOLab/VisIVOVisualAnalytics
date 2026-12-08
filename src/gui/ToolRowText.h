@@ -10,7 +10,9 @@
 // noticing. A checkable action therefore carries its state in the label, as a
 // check box does; a command keeps its plain text.
 
+#include <QObject>
 #include <QString>
+#include <QVariant>
 
 namespace ToolRowText {
 
@@ -20,10 +22,33 @@ inline QString checkMark(bool on)
     return on ? QStringLiteral(u"☑") : QStringLiteral(u"☐");
 }
 
-/// The label as drawn: "text" for a command, "<mark> text" for a checkable action.
-inline QString rowLabel(const QString &text, bool checkable, bool checked)
+/// Property on an action whose checked state only means "its settings panel is
+/// open in the Inspector": Compute Moment, Channel Maps, Estimate Noise and the
+/// other tools that are run from a button in their panel and leave a product. A
+/// check box there reads as a setting that is on or off, when the user sees a
+/// command; the action stays checkable (it is what shows and hides the panel).
+inline constexpr char kPanelToolProperty[] = "visivoPanelTool";
+
+/// Mark an action as a panel tool: no check mark in the Analysis list.
+inline void markPanelTool(QObject *action)
 {
-    return checkable ? checkMark(checked) + QLatin1Char(' ') + text : text;
+    if (action)
+        action->setProperty(kPanelToolProperty, true);
+}
+
+/// True when a row shows an on/off mark: a checkable action that is a real
+/// setting or mode (Live Region Spectrum, a region shape, Headset Activity),
+/// not a panel tool.
+inline bool showsState(bool checkable, bool panelTool)
+{
+    return checkable && !panelTool;
+}
+
+/// The label as drawn: "text" for a command or panel tool, "<mark> text" for a
+/// setting or mode.
+inline QString rowLabel(const QString &text, bool showsStateMark, bool checked)
+{
+    return showsStateMark ? checkMark(checked) + QLatin1Char(' ') + text : text;
 }
 
 }   // namespace ToolRowText

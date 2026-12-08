@@ -13,6 +13,7 @@
 // (claimToolSettings); a run registers a product with its replay record, and
 // opening that product's row puts the plot or the overlay back.
 
+#include "ToolRowText.h"
 #include "vtkWindowImage.h"
 #include "ui_vtkWindowImage.h"
 
@@ -59,6 +60,7 @@ void vtkWindowImage::setupMapTextureTools()
 
     m_actAngularPower = ui->menuTools->addAction(u"Angular Power Spectrum"_s);
     m_actAngularPower->setCheckable(true);
+    ToolRowText::markPanelTool(m_actAngularPower);
     m_actAngularPower->setToolTip(
             haveDataset ? u"Azimuthally averaged power spectrum P(ℓ) of this map, with "
                           u"its slope. Settings in Inspector ▸ Parameters."_s
@@ -67,6 +69,7 @@ void vtkWindowImage::setupMapTextureTools()
 
     m_actSkeleton = ui->menuTools->addAction(u"Skeleton / Voids"_s);
     m_actSkeleton->setCheckable(true);
+    ToolRowText::markPanelTool(m_actSkeleton);
     m_actSkeleton->setToolTip(
             haveDataset ? u"Trace filaments (the skeleton of the bright regions) or voids "
                           u"(the skeleton of the faint ones) and draw them over the map. "

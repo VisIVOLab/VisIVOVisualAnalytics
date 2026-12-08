@@ -374,7 +374,7 @@ protected:
         QStyleOptionToolButton opt;
         initStyleOption(&opt);
         if (const QAction *a = defaultAction())
-            opt.text = ToolRowText::rowLabel(opt.text, a->isCheckable(), a->isChecked());
+            opt.text = ToolRowText::rowLabel(opt.text, showsState(a), a->isChecked());
         QStylePainter p(this);
         p.drawComplexControl(QStyle::CC_ToolButton, opt);
     }
@@ -398,10 +398,17 @@ protected:
     }
 
 private:
+    // A setting or mode has a mark; a command, and a tool that only opens its
+    // panel (ToolRowText::markPanelTool), does not.
+    static bool showsState(const QAction *a)
+    {
+        return a && ToolRowText::showsState(
+                a->isCheckable(), a->property(ToolRowText::kPanelToolProperty).toBool());
+    }
+
     QSize withMark(QSize base) const
     {
-        const QAction *a = defaultAction();
-        if (a && a->isCheckable())
+        if (showsState(defaultAction()))
             base.rwidth() += fontMetrics().horizontalAdvance(ToolRowText::checkMark(true)
                                                              + QLatin1Char(' '));
         return base;

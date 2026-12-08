@@ -4,6 +4,7 @@
 // the window hands that block, and where the results go: a window of its own
 // (the table, the maps, the assumptions) and a Session Data row per run.
 
+#include "ToolRowText.h"
 #include "vtkWindowCube.h"
 
 #include "LteParamBlock.h"
@@ -34,6 +35,7 @@ void vtkWindowCube::setupLteTool()
     if (!m_actLteCo)
         return;
     m_actLteCo->setCheckable(true);
+    ToolRowText::markPanelTool(m_actLteCo);
     QObject::connect(m_actLteCo, &QAction::toggled, this,
                      [this](bool on) { this->setLteToolOn(on); });
 }

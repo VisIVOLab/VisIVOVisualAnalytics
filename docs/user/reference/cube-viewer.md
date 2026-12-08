@@ -423,7 +423,9 @@ Analysis*; both are the same action. ⌘K (Ctrl+K) finds any menu entry by name.
 An unavailable tool is greyed out and its tooltip (and the status line on hover)
 says why and what to do, for example *switch a pane to 2D Slice*. In *Inspector ▸
 Analysis* a tool that is a setting or a mode (*Live Region Spectrum*, the region
-shapes, *Headset Activity*) shows a check box, ☑ on and ☐ off; a command has none.
+shapes, *Headset Activity*) shows a check box, ☑ on and ☐ off; a command has none,
+nor has a tool that only opens its parameters (*Compute Moment*, *Channel Maps*,
+*Estimate Noise*).
 *Live Region Spectrum* is on by default and needs a region: with none drawn, its
 tooltip says so.
 

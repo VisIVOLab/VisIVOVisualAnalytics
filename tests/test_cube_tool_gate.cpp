@@ -289,6 +289,13 @@ void TestCubeToolGate::toolRowText_checkableRowsShowTheirState()
     // A command keeps its plain text; a setting shows on or off.
     QCOMPARE(ToolRowText::rowLabel(u"Compute Moment"_s, false, false), u"Compute Moment"_s);
     QCOMPARE(ToolRowText::rowLabel(u"Compute Moment"_s, false, true), u"Compute Moment"_s);
+    // A checkable tool that only opens its panel reads as a command; a setting or mode does not.
+    QVERIFY(!ToolRowText::showsState(false, false));
+    QVERIFY(!ToolRowText::showsState(true, true));
+    QVERIFY(ToolRowText::showsState(true, false));
+    QObject holder;
+    ToolRowText::markPanelTool(&holder);
+    QVERIFY(holder.property(ToolRowText::kPanelToolProperty).toBool());
     const QString on = ToolRowText::rowLabel(u"Live Region Spectrum"_s, true, true);
     const QString off = ToolRowText::rowLabel(u"Live Region Spectrum"_s, true, false);
     QVERIFY(on.endsWith(u"Live Region Spectrum"));

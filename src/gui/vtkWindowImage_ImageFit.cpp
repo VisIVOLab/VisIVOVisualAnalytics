@@ -10,6 +10,7 @@
 // with their Session Data rows. All of that is ImageFitController; this file
 // only says which map is fitted, how the request is sent, and where the maps go.
 
+#include "ToolRowText.h"
 #include "vtkWindowImage.h"
 #include "ui_vtkWindowImage.h"
 
@@ -43,6 +44,7 @@ void vtkWindowImage::setupImageFit()
     const bool haveDataset = !this->remoteDatasetId.isEmpty();
     m_actImageFit = ui->menuTools->addAction(u"Gaussian Components"_s);
     m_actImageFit->setCheckable(true);
+    ToolRowText::markPanelTool(m_actImageFit);
     m_actImageFit->setToolTip(
             haveDataset ? u"Fit elliptical Gaussian components to the selected region: position, "
                           u"size, position angle and flux with errors, and the sizes with the "

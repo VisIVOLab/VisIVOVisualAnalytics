@@ -14,6 +14,7 @@
 // mounts in a pane. Both carry the replay record — moment export, open,
 // analysis — so the recipe export reproduces them.
 
+#include "ToolRowText.h"
 #include "app/DatasetRelease.h"
 #include "vtkWindowCube.h"
 #include "ui_vtkWindowCube.h"
@@ -65,12 +66,14 @@ void vtkWindowCube::setupMomentMapTextureTools()
 {
     m_actMomentPower = ui->menuTools->addAction(u"Angular Power Spectrum of Moment Map"_s);
     m_actMomentPower->setCheckable(true);
+    ToolRowText::markPanelTool(m_actMomentPower);
     m_actMomentPower->setToolTip(
             u"Power spectrum P(ℓ) of the moment map on screen, with its slope. The "
             u"map is written to the Workspace Exports at full resolution and analysed "
             u"there. Settings in Inspector ▸ Parameters."_s);
     m_actMomentSkeleton = ui->menuTools->addAction(u"Skeleton / Voids of Moment Map"_s);
     m_actMomentSkeleton->setCheckable(true);
+    ToolRowText::markPanelTool(m_actMomentSkeleton);
     m_actMomentSkeleton->setToolTip(
             u"Trace the filaments (skeleton of the bright regions) or voids (skeleton "
             u"of the faint ones) of the moment map on screen; the mask opens as a new "
