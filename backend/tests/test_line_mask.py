@@ -410,7 +410,7 @@ def test_the_mask_costs_little_on_a_large_preview():
     found = default_line_mask(cube)
     elapsed = time.perf_counter() - t
     assert found is not None and found.voxels > 10_000
-    assert elapsed < 3.0          # ~0.3 s on a laptop; the bound is for a loaded CI runner
+    assert elapsed < 10.0         # ~0.3 s on a laptop; a shared CI runner has taken over 3 s
 
 
 # -- the render session ----------------------------------------------------------
