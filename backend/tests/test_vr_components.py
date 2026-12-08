@@ -60,6 +60,8 @@ async def test_the_hub_show_and_the_launch_carry_the_layer_set(client, auth_head
     {"layers": [{"name": "no reference"}]},
     {"layers": [{"reference": f"s::gadget-type={i % 6}"} for i in range(17)]},
     {"layers": [{"reference": "s::gadget-type=0", "colormap": "x" * 40000}]},
+    # Under 32 Ki characters but over 32 KiB as UTF-8, as it travels.
+    {"layers": [{"reference": "s::gadget-type=0", "name": "é" * 20000}]},
     {"version": 1},
 ])
 async def test_a_malformed_or_oversized_layer_set_is_refused(client, auth_headers, bad):
@@ -82,6 +84,15 @@ def test_a_pairing_code_carries_the_layer_set_as_text():
     assert PairRequest(session="s1", layers=text).params()["layers"] == text
     with pytest.raises(ValidationError):
         PairRequest(session="s1", layers="x" * (MAX_LAYERS_CHARS + 1))
+    # The same check as the launch and the hub's show: parsed, counted, and
+    # sized in UTF-8 bytes, so a code never opens a set refused elsewhere.
+    seventeen = json.dumps({"layers": [{"reference": f"s::gadget-type={i % 6}"} for i in range(17)]})
+    wide = json.dumps({"layers": [{"reference": "s::gadget-type=0", "name": "é" * 20000}]},
+                      ensure_ascii=False)
+    assert len(wide) < MAX_LAYERS_CHARS < len(wide.encode("utf-8"))
+    for bad in (seventeen, wide, "not json", json.dumps({"layers": [{"name": "no reference"}]}), "[1, 2]"):
+        with pytest.raises(ValidationError):
+            PairRequest(session="s1", layers=bad)
     # Any other parameter keeps the old limit.
     with pytest.raises(ValidationError):
         PairRequest(session="s1", kind="x" * (MAX_PARAM_CHARS + 1))

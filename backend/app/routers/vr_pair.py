@@ -58,12 +58,30 @@ class PairRequest(BaseModel):
             limit = MAX_LAYERS_CHARS if name == "layers" else MAX_PARAM_CHARS
             if isinstance(value, str) and len(value) > limit:
                 raise ValueError(f"{name}: too long")
+            if name == "layers" and value is not None:
+                _check_layers_text(value)
         return self
 
     def params(self) -> dict[str, Any]:
         out: dict[str, Any] = {"session": self.session, "dataset": self.dataset, "path": self.path}
         out.update({k: v for k, v in (self.model_extra or {}).items() if v is not None})
         return out
+
+
+def _check_layers_text(value: Any) -> None:
+    """The layer set rides a code as JSON text: parsed and held to the same
+    check as the app launch and the hub's show (count, shape, UTF-8 bytes),
+    so a code never opens a set the headset would refuse elsewhere."""
+    import json  # noqa: PLC0415
+    from .headset import check_layer_set  # noqa: PLC0415
+
+    if not isinstance(value, str):
+        raise ValueError("layers: the layer set as JSON text")
+    try:
+        parsed = json.loads(value)
+    except ValueError as exc:
+        raise ValueError("layers: not JSON") from exc
+    check_layer_set(parsed)
 
 
 def _unavailable(exc: vr_pair_host.PairingUnavailable) -> JSONResponse:

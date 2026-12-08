@@ -45,6 +45,10 @@ text, issue #662). Those fields have the following limits:
 - at most 16 of them;
 - each one a string, a number or a boolean;
 - a string at most 4096 characters (`layers` 32 KiB);
+- `layers` must parse as JSON and pass the same check as the launch and the
+  hub's `show`: 1 to 16 layers, each with a `reference`, at most 32 KiB as
+  UTF-8. The desktop revokes and reissues an unused code (or one being
+  issued) when the components or the sky placement change;
 - `token` is refused with 422.
 
 The parameters stay on this backend. The page receives them in `welcome`.

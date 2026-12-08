@@ -71,6 +71,24 @@ test('the budget is shared by the particle layers; markers get their own few row
   assert.deepEqual(CP.layerRows(30_000, set.layers).slice(0, 3), [CP.MIN_LAYER_ROWS, CP.MIN_LAYER_ROWS, CP.MIN_LAYER_ROWS]);
 });
 
+test('a layer\'s share is read from the budget when its request is made, whatever the order', async () => {
+  const set = CP.parseLayerSet(SESSION);
+  const gas = set.layers[0], bh = set.layers[3];
+  assert.equal(CP.layerShare(1_000_000, set.layers, gas), 333_333);
+  CP.moveLayer(set, 0, +1);                      // reordered while sampling: the share follows the layer
+  assert.equal(CP.layerShare(1_000_000, set.layers, gas), 333_333);
+  assert.equal(CP.layerShare(1_000_000, set.layers, bh), CP.MARKER_ROWS);
+  assert.equal(CP.layerShare(1_000_000, set.layers, { kind: 'points' }), 0);
+  // The page's sampler reads the share after the open's awaits, so a budget
+  // lowered while the layers open reaches the late initial request too.
+  const src = (await import('node:fs')).readFileSync(new URL('../../app/static/vr/js/layers.js', import.meta.url), 'utf8');
+  const fn = src.slice(src.indexOf('async function sampleLayer('), src.indexOf('async function sampleComponents('));
+  const share = fn.indexOf('CP.layerShare(L.s.budgetRows');
+  assert.ok(share > 0 && share < fn.indexOf('await '), 'the share is taken before the request, after the open');
+  assert.ok(!/layerRows\(L\.s\.budgetRows/.test(src.slice(src.indexOf('async function openComponents('))
+    .slice(0, 2000)), 'the open captures no budget before its awaits');
+});
+
 test('the governor\'s rows are shared in proportion; hidden layers draw nothing', () => {
   const kinds = ['particles', 'particles', 'particles', 'markers'];
   const counts = [300_000, 100_000, 200_000, 12];

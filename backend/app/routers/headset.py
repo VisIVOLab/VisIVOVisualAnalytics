@@ -83,27 +83,34 @@ class HeadsetSky(BaseModel):
 #: The most a layer set may weigh as JSON: sixteen layers with control-point
 #: colour maps fit with room to spare.
 MAX_LAYER_SET_BYTES = 32 * 1024
+#: The most layers a set carries (the page's MAX_LAYERS).
+MAX_LAYERS = 16
 
 
-def _layer_set(value: dict[str, Any] | None) -> dict[str, Any] | None:
+def check_layer_set(value: dict[str, Any] | None) -> dict[str, Any] | None:
     """A snapshot's layer set (issue #662): the desktop's LayerSet::toSession,
     ``{version, gamma, layers: [{reference, name, ...style}]}``. Only its
-    shape and size are checked here; the page reads it tolerantly."""
+    shape and size (UTF-8 bytes, as it travels) are checked here; the page
+    reads it tolerantly. The one check for every way the set reaches the
+    headset: the app launch, the hub's show and the pairing code."""
     if value is None:
         return None
+    if not isinstance(value, dict):
+        raise ValueError("layers: an object {layers: [...]}")
     import json  # noqa: PLC0415
     layers = value.get("layers")
-    if not isinstance(layers, list) or not 1 <= len(layers) <= 16:
-        raise ValueError("layers: {layers: [...]} with 1 to 16 layers")
+    if not isinstance(layers, list) or not 1 <= len(layers) <= MAX_LAYERS:
+        raise ValueError(f"layers: {{layers: [...]}} with 1 to {MAX_LAYERS} layers")
     if any(not isinstance(item, dict) or not isinstance(item.get("reference"), str) for item in layers):
         raise ValueError("layers: each layer names its component's reference")
-    if len(json.dumps(value, separators=(",", ":"))) > MAX_LAYER_SET_BYTES:
+    size = len(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    if size > MAX_LAYER_SET_BYTES:
         raise ValueError(f"layers: at most {MAX_LAYER_SET_BYTES} bytes")
     return value
 
 
 #: A snapshot's components drawn together, as the desktop's layer set.
-LayerSet = Annotated[dict[str, Any], AfterValidator(_layer_set)]
+LayerSet = Annotated[dict[str, Any], AfterValidator(check_layer_set)]
 
 
 class HeadsetCube(BaseModel):

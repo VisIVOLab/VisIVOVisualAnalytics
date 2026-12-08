@@ -576,8 +576,10 @@ export function createLayers(ctx) {
    *  cloud. By entry and layer, never by index: the menu may reorder them
    *  while a sample is on its way. Only the newest request of an entry is
    *  installed (an older budget's answer arriving late is dropped). */
-  async function sampleLayer(b, e, l, rows, gen) {
+  async function sampleLayer(b, e, l, gen) {
     const token = (e.req = (e.req || 0) + 1);
+    // The share of the budget as it is now (not when the open began).
+    const rows = CP.layerShare(L.s.budgetRows, C.set.layers, l);
     const req = CP.sampleRequest(l, e.fields);
     const body = { dataset_id: e.datasetId, max_points: rows, color_field: req.colorField, color_log: req.colorLog,
       x: e.axes[0], y: e.axes[1], z: e.axes[2] };
@@ -601,10 +603,9 @@ export function createLayers(ctx) {
   async function sampleComponents(b) {
     if (!C.set) return;
     const gen = C.gen;
-    const rows = CP.layerRows(L.s.budgetRows, C.set.layers);
     const layers = C.set.layers;
     await Promise.all(C.entries.map((e, i) => (e.datasetId
-      ? sampleLayer(b, e, layers[i], rows[i], gen).catch((err) => { if (C.gen === gen) e.error = String(err.message || err).slice(0, 80); })
+      ? sampleLayer(b, e, layers[i], gen).catch((err) => { if (C.gen === gen) e.error = String(err.message || err).slice(0, 80); })
       : null)));
     if (C.gen === gen) placeComponents();
   }
@@ -637,7 +638,6 @@ export function createLayers(ctx) {
     const tables = await colourTables(b, set.layers);
     if (stale()) return;
     load.check?.();
-    const rows = CP.layerRows(L.s.budgetRows, set.layers);
     await Promise.all(set.layers.map(async (l, i) => {
       const e = C.entries[i];
       e.table = tables[i];
@@ -653,7 +653,7 @@ export function createLayers(ctx) {
           if (stale()) return;
           e.fields = info.fields; e.axes = info.axes;
         }
-        await sampleLayer(b, e, l, rows[i], gen);
+        await sampleLayer(b, e, l, gen);
       } catch (err) {
         if (!stale()) e.error = String(err.message || err).slice(0, 80);
       }

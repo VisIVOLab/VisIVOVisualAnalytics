@@ -78,22 +78,32 @@ QString guideLink(const QString &text, const QString &anchor = u"open-a-cube-fro
 
 void VrHeadsetDialog::setSky(const VrLink::Sky &sky)
 {
-    const VrLink::Sky before = m_inputs.sky;
-    m_inputs.sky = sky;
-    // The address only: whether there is a link does not depend on the sky.
+    VrLink::Inputs next = m_inputs;
+    next.sky = sky;
+    setCodeParams(next);
+}
+
+void VrHeadsetDialog::setCodeParams(const VrLink::Inputs &next)
+{
+    const VrLink::Inputs before = m_inputs;
+    m_inputs.sky = next.sky;
+    m_inputs.layers = next.layers;
+    // The address only: whether there is a link depends on neither.
     m_link = VrLink::build(m_inputs);
-    // A code shown but not used yet carries the old placement: replaced.
-    if (VrPair::renewCodeForNewSky(m_pair, QDateTime::currentMSecsSinceEpoch(), before, sky))
+    // A code shown but not used yet, or one being issued, carries the old
+    // placement or components: revoked and replaced (newCode() drops the
+    // answers still out and revokes a code issued meanwhile).
+    if (VrPair::renewCodeForNewParams(m_pair, QDateTime::currentMSecsSinceEpoch(), before, m_inputs,
+                                      m_pairingStarted))
         newCode();
 }
 
 void VrHeadsetDialog::setInputs(const VrLink::Inputs &inputs)
 {
     if (VrLink::sameTarget(m_inputs, inputs)) {
-        // The components shown (issue #662) ride the next link, code, show
-        // or launch; setSky rebuilds the link.
-        m_inputs.layers = inputs.layers;
-        setSky(inputs.sky);
+        // The components shown (issue #662) and the placement ride the next
+        // link, show or launch; a pairing code is renewed for them.
+        setCodeParams(inputs);
         return;
     }
     // A code nobody has used yet would put a headset in the old session:

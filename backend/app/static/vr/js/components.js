@@ -135,6 +135,14 @@ export function layerRows(totalRows, layers) {
   return layers.map((l) => (l.kind === 'markers' ? MARKER_ROWS : share));
 }
 
+/** The rows layer `layer` of `layers` samples now, from the budget now
+ *  (`totalRows`). Taken when its request is made, never before an await: a
+ *  budget changed while the layers open must reach every request after it. */
+export function layerShare(totalRows, layers, layer) {
+  const i = layers.indexOf(layer);
+  return i < 0 ? 0 : layerRows(totalRows, layers)[i];
+}
+
 /**
  * The rows each visible particle layer draws this frame, from the row
  * governor's total (`total`, the rows the headset holds at its rate):
