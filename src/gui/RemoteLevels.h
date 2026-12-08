@@ -114,6 +114,8 @@ inline QVariantMap toSessionUnits(QVariantMap command, double scale)
     } else if (type == QLatin1String("set_transfer_functions")) {
         // Each node is [x, ...]: x is the data value, the rest colours or opacity.
         for (const char *key : { "color", "opacity" }) {
+            if (!command.contains(QLatin1String(key)))
+                continue;   // not added where the command had none
             QVariantList nodes = command.value(QLatin1String(key)).toList();
             for (QVariant &node : nodes) {
                 QVariantList n = node.toList();

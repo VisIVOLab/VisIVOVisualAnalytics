@@ -188,6 +188,17 @@ void TestRemoteLevels::theSessionIsToldTheFilesUnit()
     const QVariantList opacity = out.value(QStringLiteral("opacity")).toList();
     QCOMPARE(opacity.at(0).toList().at(0).toDouble(), 1.0);
     QCOMPARE(opacity.at(1).toList().at(1).toDouble(), 0.9);
+    // A function the command does not carry is not added to it.
+    QVariantMap onlyColor;
+    onlyColor[QStringLiteral("type")] = QStringLiteral("set_transfer_functions");
+    onlyColor[QStringLiteral("color")] = QVariantList{ QVariantList{ 1000.0, 0.1, 0.2, 0.3 } };
+    const QVariantMap colourOnly = visivo::toSessionUnits(onlyColor, scale);
+    QVERIFY(!colourOnly.contains(QStringLiteral("opacity")));
+    QCOMPARE(colourOnly.value(QStringLiteral("color")).toList().at(0).toList().at(0).toDouble(),
+             1.0);
+    QVariantMap bare;
+    bare[QStringLiteral("type")] = QStringLiteral("set_transfer_functions");
+    QCOMPARE(visivo::toSessionUnits(bare, scale), bare);
     // Everything else goes as it came.
     const QVariantMap lut{ { QStringLiteral("type"), QStringLiteral("set_lut") },
                            { QStringLiteral("name"), QStringLiteral("Viridis") } };

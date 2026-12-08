@@ -15,7 +15,7 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Cubes and images
 
-- **3-D view in Remote keeps one unit after a unit switch.** Changing a
+- **3-D view in Remote keeps one unit after a unit switch (#804).** Changing a
   simulation between code and physical units, or a radio cube's brightness
   unit, while the 3-D view is drawn on the backend left the threshold in one
   unit and the colour bar's range in another ("threshold 17.9 > Max"). The
