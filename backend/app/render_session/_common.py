@@ -475,11 +475,11 @@ class SessionViewState:
     # cube_render_mode selects. Clearing it leaves the outline, the cutting
     # plane and the overlays — the desktop's LAYERS > "3D rendering" row.
     show_rendering: bool = True
-    # Matches ``vtkWindowCube::setupCubeRenderer`` line 1
-    # ``ren->SetBackground(0.21, 0.23, 0.25)`` — the same warm-cool
-    # gray the desktop renderer uses. Pure black makes the chrome
-    # (outline, plane edges) look starker than the local widget.
-    background_rgb: tuple[float, float, float] = (0.21, 0.23, 0.25)
+    # Matches the desktop cube renderer (``vtkWindowCube_Setup.cpp``,
+    # ``ren->SetBackground(0.0, 0.0, 0.0157)``, #000004 from VisivoTheme.h):
+    # scientific colour maps need a black ground, and the colour bar strip
+    # beside the view is that colour, so Remote and Local look the same.
+    background_rgb: tuple[float, float, float] = (0.0, 0.0, 0.0157)
 
     # ── Cutting plane (textured with the slice colors) ────────────
     cutting_plane_visible: bool = True
