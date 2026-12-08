@@ -242,6 +242,14 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
         self._line_mask: np.ndarray | None = None
         self._line_mask_info: dict[str, Any] | None = None
         self._line_mask_on = False
+        # A cube read through the shared-memory reader gets its mask on a
+        # decimated read after it is complete (issue #769): started once, and
+        # ``levels`` says pending until the search is done.
+        self._line_mask_started = False
+        self._line_mask_pending = False
+        # Chunked cubes: the values' array is the shared cube itself, so the
+        # masked volume is a copy that exists only while the mask is on.
+        self._unmasked_array: Any = None
         self._line_mask_data_max: float | None = None   # cube maximum, for MinIP through the mask
         self._line_mask_fill: float | None = None       # value the excluded voxels hold now
         # The log10 copy of the cube (issue #328) is drawn through the mask too
@@ -285,6 +293,9 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
         streaming in, ``pending`` is true; the threshold and range are None
         until it is revealed and may still change until it is complete."""
         loading = self._cube_reader is not None and not self._cube_complete
+        # Read before the mask: the search publishes the mask, then clears this,
+        # so "not searching" seen first means the mask below is the final one.
+        searching = self._line_mask_pending
         known = not loading or self._volume_revealed
         return {
             "threshold": self.view.threshold if known else None,
@@ -292,7 +303,9 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
             "data_max": self._vmax if known else None,
             "default_range": list(self._default_range) if known and self._default_range else None,
             "default_mask": self._default_mask_levels() if known else None,
-            "pending": loading,
+            # Still pending while the default mask of a streamed cube is being
+            # found (issue #769): the client reads it with the final levels.
+            "pending": loading or searching,
             "camera": self._camera,
         }
 

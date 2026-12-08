@@ -480,3 +480,61 @@ def default_line_mask(cube: np.ndarray, *, spectral_width: int = SPECTRAL_WIDTH,
     if not high > low:
         return None
     return LineMask(mask, voxels, med, sigma, low, low, high)
+
+
+# ── A mask found on a decimated read of a large cube (issue #769) ────────────
+#
+# A cube too large to look at whole gets its default mask from every
+# ``stride``-th voxel along each axis, with the same function and the same grid
+# the desktop's local preview uses (``PREVIEW_VOXELS`` is its 100 MB default
+# target), so a remote session and a local view reach the same decision.
+
+# The preview's default size in voxels: Settings "Cube/preview_target_mb" (100)
+# over four bytes a voxel. The client picks its stride from it.
+PREVIEW_VOXELS = 100 * 1024 * 1024 // 4
+
+
+def preview_stride(shape, target: int = PREVIEW_VOXELS) -> int:
+    """The stride on every axis that brings a cube of ``shape`` to about
+    ``target`` voxels (1 where it fits): the desktop's preview rule
+    (``computePreviewDownsample``, capped at 64)."""
+    total = float(np.prod([int(n) for n in shape], dtype=np.float64))
+    if total <= target:
+        return 1
+    return int(min(64, max(1, math.ceil((total / target) ** (1.0 / 3.0)))))
+
+
+class StridedMask:
+    """A mask on the grid of every ``stride``-th voxel of a cube, read on the
+    cube's own grid a slab of channels at a time: each voxel takes the sample
+    nearest to it, so the cube-sized mask never exists (a quarter of the cube's
+    size in bytes: gigabytes on the cubes this is for)."""
+
+    __slots__ = ("mask", "stride", "shape")
+
+    def __init__(self, mask: np.ndarray, stride: int, shape) -> None:
+        self.mask = np.asarray(mask, dtype=bool)
+        self.stride = max(1, int(stride))
+        self.shape = tuple(int(n) for n in shape)
+
+    def _index(self, start: int, stop: int, axis: int) -> np.ndarray:
+        """The sample nearest each cube voxel of ``start:stop`` along ``axis``."""
+        i = np.arange(start, stop)
+        return np.minimum((i + self.stride // 2) // self.stride, self.mask.shape[axis] - 1)
+
+    def slab(self, z0: int, z1: int) -> np.ndarray:
+        """The mask of channels ``z0:z1`` on the cube's grid, a new array."""
+        out = self.mask[self._index(z0, z1, 0)]
+        out = out[:, self._index(0, self.shape[1], 1)]
+        return out[:, :, self._index(0, self.shape[2], 2)]
+
+
+def mask_slabs(mask, shape, voxels: int = 1 << 26):
+    """``(z0, z1, keep)`` over a cube of ``shape``: the mask in slabs of whole
+    channels, each of about ``voxels`` voxels. ``mask`` is a boolean array on the
+    cube's grid or a :class:`StridedMask`."""
+    nz, ny, nx = (int(n) for n in shape)
+    step = max(1, int(voxels) // max(1, ny * nx))
+    for z0 in range(0, nz, step):
+        z1 = min(nz, z0 + step)
+        yield z0, z1, (mask.slab(z0, z1) if isinstance(mask, StridedMask) else mask[z0:z1])

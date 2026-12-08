@@ -167,8 +167,19 @@ Local and Remote use the same function: the preview answer carries the mask
 (`default_mask` of [`POST /v1/cube/preview`](../backend-api/cube.md#post-v1cubepreview)),
 the render session computes it on the cube it holds in memory and draws the
 volume through it (the voxels outside the mask take the cube's minimum in the
-volume's own array; the slices read the cube). Chunked (above 256 MB) and
-out-of-core sessions keep the plain view for now.
+volume's own array; the slices read the cube). A cube streamed in by the
+shared-memory reader (chunked, 256 MB to 6 GB) gets its mask once it is
+complete, from every `stride`-th voxel (`line_mask.preview_stride`: the
+desktop's preview rule for its 100 MB target), by the same function and on the
+same grid as the local preview, so both decide alike (blanks are 0 in the
+shared cube and NaN in the preview: on the public ATCA cube 99.8 % of the
+voxels are in common). It runs on its own thread while `levels` stays pending,
+once per session. The mask stays on that coarse grid (`StridedMask`) and is
+written a slab of channels at a time, each voxel taking the nearest sample, so
+no cube-sized mask exists. The shared cube is the volume's array and the slices
+read it, so while the mask is on the volume is drawn from a copy through the
+mask, and the copy is released when it is switched off. Out-of-core sessions
+(above 6 GB, drawn from the brick pyramid) keep the plain view for now.
 
 What a client does with it: asks the preview with `default_mask: true`; draws the
 volume through the mask (the voxels outside it transparent, whatever the

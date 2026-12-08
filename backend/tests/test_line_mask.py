@@ -703,3 +703,144 @@ def test_minip_on_the_log_scale_closes_the_opacity_above_the_data_in_log10():
         assert (lin[~keep] == np.float32(sess._line_mask_excluded_value())).all()
     finally:
         sess._executor.shutdown(wait=False)
+
+
+# -- a cube too large to hold twice: the shared-memory reader (issue #769) --------
+
+def test_preview_stride_is_the_desktops_rule():
+    from app.line_mask import PREVIEW_VOXELS, preview_stride
+    assert preview_stride((100, 100, 100)) == 1
+    assert preview_stride((398, 952, 1046)) == 3            # the public ATCA cube
+    assert preview_stride((2000, 4000, 4000)) == 11          # ceil(cbrt(3.2e10 / 26.2e6))
+    assert preview_stride((10 ** 5,) * 3) == 64              # capped
+    n = PREVIEW_VOXELS
+    assert preview_stride((n, 1, 1)) == 1 and preview_stride((n + 1, 1, 1)) == 2
+
+
+@pytest.mark.parametrize("stride,shape", [(1, (9, 10, 11)), (3, (10, 13, 17)), (4, (16, 9, 20))])
+def test_a_strided_mask_reads_the_nearest_sample_in_slabs(stride, shape):
+    from app.line_mask import StridedMask, mask_slabs
+    coarse_shape = tuple(-(-n // stride) for n in shape)
+    coarse = np.random.default_rng(1).random(coarse_shape) > 0.5
+    strided = StridedMask(coarse, stride, shape)
+    expected = np.empty(shape, dtype=bool)
+    for z in range(shape[0]):
+        for y in range(shape[1]):
+            for x in range(shape[2]):
+                expected[z, y, x] = coarse[tuple(min((i + stride // 2) // stride, n - 1)
+                                                 for i, n in zip((z, y, x), coarse_shape))]
+    assert np.array_equal(strided.slab(0, shape[0]), expected)
+    got = np.concatenate([k for _, _, k in mask_slabs(strided, shape, voxels=shape[1] * shape[2] * 2)])
+    assert np.array_equal(got, expected)
+    # A cube-sized boolean array goes through the same slabs.
+    got = np.concatenate([k for _, _, k in mask_slabs(expected, shape, voxels=shape[1] * shape[2] * 3)])
+    assert np.array_equal(got, expected)
+
+
+def _streamed_session(cube, monkeypatch, target_voxels):
+    """A session holding ``cube`` as the shared-memory reader leaves it: the
+    values' array is the cube itself, not a copy."""
+    from vtkmodules.util.numpy_support import numpy_to_vtk
+    import vtk
+    import app.line_mask as lm
+    import functools
+    monkeypatch.setattr(lm, "preview_stride", functools.partial(lm.preview_stride, target=target_voxels))
+    sess = _session_with_cube(cube)
+    sess._cube_reader = object()
+    sess._spectral_axis = True
+    sess._vtk_intensity_array = numpy_to_vtk(cube.ravel(), deep=False, array_type=vtk.VTK_FLOAT)
+    sess._image_data.GetPointData().SetScalars(sess._vtk_intensity_array)
+    sess._cube_complete = True
+    return sess
+
+
+def _wait_for_mask(sess):
+    import time
+    end = time.time() + 60
+    while sess._line_mask_pending and time.time() < end:
+        time.sleep(0.02)
+    assert not sess._line_mask_pending
+
+
+def test_a_streamed_cube_gets_its_mask_from_a_decimated_read(monkeypatch):
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    from app.line_mask import StridedMask, default_line_mask
+    cube = _cube(shape=(64, 160, 160), spikes=6000, spike_lo=5.0, spike_hi=60.0, line=2.5)
+    shared = cube.copy()
+    sess = _streamed_session(shared, monkeypatch, target_voxels=200_000)    # stride 3
+    try:
+        assert sess.levels()["pending"] is False
+        sess._start_line_mask_in_background()
+        assert sess._line_mask_started
+        _wait_for_mask(sess)
+        assert sess.levels()["pending"] is False
+        # The same decision, and the same mask on the preview grid, as the
+        # desktop's local preview of this cube.
+        local = default_line_mask(cube[::3, ::3, ::3])
+        assert local is not None and isinstance(sess._line_mask, StridedMask)
+        assert np.array_equal(sess._line_mask.mask, local.mask)
+        levels = sess.levels()["default_mask"]
+        assert levels["enabled"] is False and levels["voxels"] == local.voxels * 27
+        assert levels["threshold"] == pytest.approx(local.threshold)
+        # Cached: a second call does not search again.
+        mask = sess._line_mask
+        sess._start_line_mask_in_background()
+        assert sess._line_mask is mask
+        # Switched on, the volume is a copy through the mask; the cube stays whole.
+        shared_array = sess._vtk_intensity_array
+        sess._set_default_mask_on_thread(True)
+        assert sess._line_mask_on and sess._unmasked_array is shared_array
+        assert sess._vtk_intensity_array is not shared_array
+        drawn = vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape)
+        keep = sess._line_mask.slab(0, cube.shape[0])
+        assert np.array_equal(drawn[keep], cube[keep])
+        assert (drawn[~keep] == sess._vmin).all()
+        assert np.array_equal(shared, cube) and np.array_equal(sess._cube_np, cube)
+        assert sess._image_data.GetPointData().GetScalars() is sess._vtk_intensity_array
+        # Off: the shared array is the volume again and the copy is released.
+        sess._set_default_mask_on_thread(False)
+        assert sess._vtk_intensity_array is shared_array and sess._unmasked_array is None
+        assert sess._image_data.GetPointData().GetScalars() is shared_array
+        assert np.array_equal(vtk_to_numpy(shared_array).reshape(cube.shape), cube)
+        sess._set_default_mask_on_thread(True)
+        assert sess._line_mask_on and sess._unmasked_array is shared_array
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_a_streamed_cube_of_noise_gets_no_mask(monkeypatch):
+    sess = _streamed_session(_cube(shape=(64, 160, 160), seed=8), monkeypatch, target_voxels=200_000)
+    try:
+        sess._start_line_mask_in_background()
+        _wait_for_mask(sess)
+        assert sess._line_mask is None and sess.levels()["default_mask"] is None
+        sess._set_default_mask_on_thread(True)
+        assert not sess._line_mask_on
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_a_streamed_cube_through_the_mask_in_log_and_back(monkeypatch):
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    cube = np.abs(_cube(shape=(64, 160, 160), spikes=6000, spike_lo=5.0, spike_hi=60.0, line=2.5)) + 0.1
+    sess = _streamed_session(cube, monkeypatch, target_voxels=200_000)
+    try:
+        sess._start_line_mask_in_background()
+        _wait_for_mask(sess)
+        if sess._line_mask is None:
+            pytest.skip("no mask on this synthetic cube")
+        sess._set_log_scalars_on_thread(True)
+        sess._set_default_mask_on_thread(True)
+        keep = sess._line_mask.slab(0, cube.shape[0])
+        logged = sess._log_flat.reshape(cube.shape)
+        assert (logged[~keep] < logged[keep].min()).all()
+        # Back to values while masked: the values' array is the masked copy.
+        sess._set_log_scalars_on_thread(False)
+        drawn = vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape)
+        assert np.array_equal(drawn[keep], cube[keep]) and (drawn[~keep] == sess._vmin).all()
+        assert sess._image_data.GetPointData().GetScalars() is sess._vtk_intensity_array
+        sess._set_default_mask_on_thread(False)
+        assert sess._unmasked_array is None
+        assert np.array_equal(vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape), cube)
+    finally:
+        sess._executor.shutdown(wait=False)

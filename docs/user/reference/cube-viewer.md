@@ -324,8 +324,10 @@ back to the plain threshold and range described above. A threshold or a
 colour range you set yourself is never replaced. Simulation volumes, velocity
 fields, AMR and VBT data keep the plain view, as does a cube in which no
 connected emission is found (pure noise). In *Remote*, the mask is applied to
-cubes the server holds in memory (up to 256 MB); larger cubes keep the plain
-threshold view for now.
+cubes the server holds in memory and to cubes it loads in the background (up to
+6 GB); on those the mask is ready a moment after the cube has loaded. Larger
+cubes, drawn block by block from a pyramid, keep the plain threshold view for
+now.
 
 The mask is drawn on the cube the viewer holds, at the resolution it shows:
 after *Load Full Resolution* or a region load each voxel of the mask is repeated

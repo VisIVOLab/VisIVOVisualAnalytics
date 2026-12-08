@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -16,6 +17,10 @@ from ._common import (
     _build_opacity_tf,
     logger,
 )
+
+# Channels of the mask written at a time (voxels): bounds the temporaries.
+_MASK_SLAB = 1 << 25
+
 
 class SceneMixin:
     """Scene-build worker methods (run on the session's VTK thread)."""
@@ -472,19 +477,62 @@ class SceneMixin:
         ``set_default_mask``. The volume is not drawn through it yet. Nothing
         changes where there is no mask (no connected emission)."""
         from ..line_mask import default_line_mask  # noqa: PLC0415
-        from ..noise_threshold import clamp_range  # noqa: PLC0415
         self._line_mask_data_max = None     # of the cube this mask is for
         found = default_line_mask(cube)
-        if found is None:
-            return
-        self._line_mask = found.mask
+        if found is not None:
+            self._adopt_line_mask(found, found.mask, 1, vmin, vmax,
+                                  self._default_threshold, self._default_range)
+
+    def _adopt_line_mask(self, found, mask, stride: int, vmin: float, vmax: float,
+                         plain_threshold, plain_range) -> None:
+        """Keep ``found`` (a :class:`~app.line_mask.LineMask`) as the session's
+        mask: ``mask`` is what bakes (the cube's own, or a ``StridedMask`` of a
+        decimated read), its size counted in the cube's voxels."""
+        from ..noise_threshold import clamp_range  # noqa: PLC0415
+        self._line_mask = mask
         self._line_mask_info = {
-            "voxels": int(found.voxels),
+            "voxels": int(found.voxels) * int(stride) ** 3,
             "threshold": float(found.threshold),
             "range": clamp_range(found.low, found.high, vmin, vmax),
-            "plain_threshold": self._default_threshold,
-            "plain_range": self._default_range,
+            "plain_threshold": plain_threshold,
+            "plain_range": plain_range,
         }
+
+    def _start_line_mask_in_background(self) -> None:
+        """The default mask of a cube that streamed in through the shared-memory
+        reader (issue #769): found on a decimated read of the cube, the grid the
+        desktop's local preview uses (``line_mask.preview_stride``), by the same
+        function, so Remote and Local decide alike. The read is copied here; the
+        search runs on its own thread, and ``levels`` stays pending until it is
+        done, so the client's poll sees the mask with the final threshold. Run
+        once per cube (the session caches the answer)."""
+        from ..line_mask import StridedMask, default_line_mask, preview_stride  # noqa: PLC0415
+        cube = self._cube_np
+        if (cube is None or not self._has_spectral_axis()
+                or getattr(self, "_line_mask_started", False)):
+            return
+        self._line_mask_started = True
+        stride = preview_stride(cube.shape)
+        # Blanks are 0 in the shared cube; as NaN in the local preview. The
+        # decision is the same (ATCA: 99.8 % of the voxels in common).
+        preview = np.ascontiguousarray(cube[::stride, ::stride, ::stride])
+        shape = cube.shape
+        vmin, vmax = self._vmin, self._vmax
+        plain = (self._default_threshold, self._default_range)
+        self._line_mask_pending = True
+
+        def search() -> None:
+            try:
+                found = default_line_mask(preview)
+                if found is not None:
+                    mask = found.mask if stride == 1 else StridedMask(found.mask, stride, shape)
+                    self._adopt_line_mask(found, mask, stride, vmin, vmax, *plain)
+            except Exception:  # noqa: BLE001 - no mask is the plain view
+                logger.exception("[render-session %s] default mask failed", self.session_id)
+            finally:
+                self._line_mask_pending = False
+
+        threading.Thread(target=search, name=f"line-mask-{self.session_id}", daemon=True).start()
 
     def _select_default_view(self, masked: bool) -> None:
         """The default threshold and colour range are the mask view's or the
@@ -599,14 +647,17 @@ class SceneMixin:
         untouched. The mapper uploads it again on the next frame."""
         if self._line_mask is None or self._vtk_intensity_array is None:
             return
-        keep = self._line_mask.reshape(-1)
+        from ..line_mask import mask_slabs  # noqa: PLC0415
+        plane = self._cube_np.shape[1] * self._cube_np.shape[2]
         if self._line_mask_log():
             # The copy is plain log10 or already masked with another fill: only
             # the excluded voxels are written, no log10 is redone. Back to
             # plain, it is made again from the cube.
             if masked:
                 fill = np.float32(self._line_mask_fill_value())
-                np.copyto(self._log_flat, fill, where=~keep)
+                for z0, z1, keep in mask_slabs(self._line_mask, self._cube_np.shape, _MASK_SLAB):
+                    np.copyto(self._log_flat[z0 * plane:z1 * plane], fill,
+                              where=~keep.reshape(-1))
                 self._line_mask_log_fill = float(fill)
             else:
                 from ._common import to_log10  # noqa: PLC0415
@@ -614,19 +665,48 @@ class SceneMixin:
                 self._line_mask_log_fill = None
             self._log_array.Modified()
         else:
-            from vtkmodules.util.numpy_support import vtk_to_numpy  # noqa: PLC0415
-            target = vtk_to_numpy(self._vtk_intensity_array)
-            raw = self._cube_np.reshape(-1)
-            if masked:
-                fill = np.float32(self._line_mask_fill_value())
-                target[:] = np.where(keep, raw, fill)
-                self._line_mask_fill = float(fill)
-            else:
-                target[:] = raw
-                self._line_mask_fill = None
-            self._vtk_intensity_array.Modified()
+            self._bake_line_mask_values(masked, plane)
         if self._image_data is not None:
             self._image_data.Modified()
+
+    def _bake_line_mask_values(self, masked: bool, plane: int) -> None:
+        """The values' array through the mask, or plain again. A cube streamed in
+        by the shared-memory reader (issue #769) is its own array, which must
+        stay whole for the slices: the mask is written into a copy that replaces
+        it while the mask is on, and goes when it is off."""
+        from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy  # noqa: PLC0415
+        from vtkmodules import vtkCommonCore  # noqa: PLC0415
+        from ..line_mask import mask_slabs  # noqa: PLC0415
+        shared = self._cube_reader is not None
+        img = self._image_data
+        if shared and not masked:
+            if self._unmasked_array is not None:
+                self._vtk_intensity_array = self._unmasked_array
+                self._unmasked_array = None             # the copy is freed here
+                if img is not None and not self._line_mask_log():
+                    img.GetPointData().SetScalars(self._vtk_intensity_array)
+            self._line_mask_fill = None
+            return
+        if shared and self._unmasked_array is None:
+            copy = numpy_to_vtk(self._cube_flat_view, deep=True,
+                                array_type=vtkCommonCore.VTK_FLOAT)
+            copy.SetName("intensity")
+            self._unmasked_array, self._vtk_intensity_array = self._vtk_intensity_array, copy
+            if img is not None and not self._line_mask_log():
+                img.GetPointData().SetScalars(copy)
+        target = vtk_to_numpy(self._vtk_intensity_array)
+        raw = self._cube_np.reshape(-1)
+        if masked:
+            fill = np.float32(self._line_mask_fill_value())
+            for z0, z1, keep in mask_slabs(self._line_mask, self._cube_np.shape, _MASK_SLAB):
+                a, b = z0 * plane, z1 * plane
+                np.copyto(target[a:b], raw[a:b])
+                np.copyto(target[a:b], fill, where=~keep.reshape(-1))
+            self._line_mask_fill = float(fill)
+        else:
+            target[:] = raw
+            self._line_mask_fill = None
+        self._vtk_intensity_array.Modified()
 
     def _set_default_mask_on_thread(self, enabled: bool) -> None:
         """Switch the volume between the default mask view and the plain
