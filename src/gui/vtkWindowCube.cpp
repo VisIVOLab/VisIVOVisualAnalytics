@@ -8563,10 +8563,18 @@ void vtkWindowCube::initVolumeEditorFromBackend(LUTCustomizerWidget *editor)
 
 void vtkWindowCube::refreshVolumeEditorsForBackend(bool rebuildColours)
 {
-    // Once the cube is here, the editors count its voxels (applyCubeOpenResult
-    // rebinds them): nothing to add.
-    if (this->volumeHasLocalData())
+    // Once the cube is here, in the unit shown, the editors count its voxels
+    // (applyCubeOpenResult rebinds them): nothing to add, except for an editor
+    // that still plots the backend's counts from while the voxels were in another
+    // unit (the unit switched away and back): it counts the voxels again.
+    if (this->volumeHasLocalData()) {
+        if (this->m_lutPanel && this->m_lutPanel->editor()->showsBackendHistogram())
+            this->bindLutPanel(/*force=*/true, LutPanelTarget::Volume);
+        if (this->lutCustomizer3D && this->lutCustomizer3D->isVisible()
+            && this->lutCustomizer3D->editor()->showsBackendHistogram())
+            this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
         return;
+    }
     const QScopedValueRollback<bool> news(this->m_backendNewsShown, true);
     if (rebuildColours && !this->m_volumeLutUserRange && !this->m_activeColorMapName.isEmpty()) {
         // The colours over the range the backend reported; the colour bar's
@@ -14198,15 +14206,18 @@ void vtkWindowCube::fetchCubeStatsAsync()
         || this->remoteBackendUrl.isEmpty())
         return;
     m_cubeStatsRequested = true;
+    const int generation = ++m_cubeStatsGeneration;
     const QString url = this->remoteBackendUrl;
     const QString token = this->remoteBackendToken;
     const QString session = this->remoteSessionId;
     const QString datasetId = this->remoteDatasetId;
     auto *watcher = new QFutureWatcher<BackendCubeStatsResult>(this);
     QObject::connect(watcher, &QFutureWatcher<BackendCubeStatsResult>::finished, this,
-                     [this, watcher]() {
+                     [this, watcher, generation]() {
                          const BackendCubeStatsResult s = watcher->result();
                          watcher->deleteLater();
+                         if (generation != m_cubeStatsGeneration)
+                             return;   // asked before a unit switch: a newer one is on its way
                          if (!s.valid) {
                              // Keep what the loaded grid measured; rows it
                              // cannot fill read "-" with the reason.

@@ -140,16 +140,18 @@ BackendCubeStatsResult BackendClient::fetchCubeStats(const QString &datasetId)
     result.sum          = obj.value(QStringLiteral("sum")).toDouble();
     result.medianExact  = obj.value(QStringLiteral("median_exact")).toBool();
     result.bunit        = obj.value(QStringLiteral("bunit")).toString();
-    // Before the display scale below: the histogram stays in the file's units.
     result.histogramCounts = visivo::parseHistogramCounts(obj);
     result.histogramMin = result.min;
     result.histogramMax = result.max;
     result.histogramPositiveP1 = obj.value(QStringLiteral("histogram_positive_p1")).toDouble();
-    // A simulation volume shown in physical units (issue #524): the statistics
-    // are linear in the values.
+    // A simulation volume shown in physical units (issue #524), a radio cube in
+    // another brightness unit (#582): the statistics are linear in the values, and
+    // the histogram's axis is one of them (the 3-D view's numbers are all in the
+    // unit shown, so the colour editor's axis must be too).
     if (const double scale = displayValueScale(datasetId); scale != 1.0) {
         for (double *v : { &result.min, &result.max, &result.mean, &result.median, &result.std,
-                           &result.rms, &result.sum })
+                           &result.rms, &result.sum, &result.histogramMin, &result.histogramMax,
+                           &result.histogramPositiveP1 })
             *v *= scale;
     }
     return result;

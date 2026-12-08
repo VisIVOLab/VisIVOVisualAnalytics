@@ -809,6 +809,9 @@ private:
     QPointer<QLabel> m_cubeStatStd;
     QPointer<QLabel> m_cubeStatSum;
     bool m_cubeStatsRequested{ false };   ///< guard: fetch only once per window
+    /// Which fetch of the statistics is the latest: an answer to an earlier one
+    /// (asked in a unit shown before a switch) is dropped.
+    int m_cubeStatsGeneration{ 0 };
     bool m_cubeStatsFailed{ false };      ///< the backend answered without statistics
     std::optional<BackendCubeStatsResult> m_fullCubeStats;   ///< the backend's whole-cube scan
     /// Set while the backend's news is shown: an editor already on the backend's
