@@ -121,6 +121,7 @@ using namespace CubeGeom;  // shared viewport-geometry helpers (deduplicated)
 
 namespace {
 constexpr int overlayTickCount = 5;
+constexpr double kWcsRightGutterMin = 34.0;   ///< the right margin of the plain view, in pixels
 
 bool isImageExtentUsable(vtkImageData *imageData);
 void hideCustomWcsOverlay(vtkAxisActor2D *xAxis, vtkAxisActor2D *yAxis, vtkTextActor *xTitle,
@@ -177,7 +178,11 @@ CubeGeom::ImageGutter vtkWindowImage::wcsGutter(const int size[2]) const
 {
     CubeGeom::ImageGutter gutter;
     gutter.left = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
-    gutter.right = 34.;
+    // The plain view ends its last x label at the tick (#516). A panel's renderer clips what
+    // is past its viewport, so there the margin is measured: half the widest x label (#776).
+    gutter.right = this->panelsActive()
+            ? visivo::yAxisGutterUsed(this->wcsRightGutter, size[0], kWcsRightGutterMin)
+            : kWcsRightGutterMin;
     gutter.bottom = 58.;
     gutter.top = 28.;
     return gutter;
@@ -482,14 +487,38 @@ void vtkWindowImage::updateWcsOverlay()
     this->overlayYTitleActor->GetBoundingBox(renderer, titleBox);
     const double titleHalf = std::max(9.0, 0.5 * (titleBox[1] - titleBox[0]));
     // Labels wider than the gutter leave no room for the title, which would then
-    // sit over them: widen the gutter to the labels and draw the axes again.
-    if (labelWidth > 0.0 && this->wcsGutterPasses < 2) {
+    // sit over them: widen the gutter to the labels and draw the axes again. The same
+    // goes for the right margin of a panel, which must hold half the last x label.
+    // The two are measured apart: past a projection's edge the y labels can all be blank
+    // while the x labels are not.
+    if (this->wcsGutterPasses < 2) {
+        double xLabelWidth = 0.0;
+        for (auto &tick : this->overlayXTickActors) {
+            if (!tick || !tick->GetVisibility())
+                continue;
+            double bbox[4] = { 0.0, 0.0, 0.0, 0.0 };
+            tick->GetBoundingBox(renderer, bbox);
+            xLabelWidth = std::max(xLabelWidth, bbox[1] - bbox[0]);
+        }
         const double used = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
-        const double next = visivo::yAxisGutterNext(
-                used, visivo::yAxisGutterNeeded(labelWidth, 2.0 * titleHalf), size[0]);
-        if (next != used) {
-            this->wcsLeftGutter = next;
+        const double usedRight = visivo::yAxisGutterUsed(this->wcsRightGutter, size[0],
+                                                         kWcsRightGutterMin);
+        const visivo::WcsGutterStep step =
+                visivo::wcsGutterStep(used, labelWidth, 2.0 * titleHalf, usedRight, xLabelWidth,
+                                      size[0], this->panelsActive(), kWcsRightGutterMin);
+        if (step.changed) {
+            this->wcsLeftGutter = step.left;
+            this->wcsRightGutter = step.right;
             this->invalidateWcsOverlayCache();
+            // This pass runs at the end of a frame, so what it changes is shown by the next
+            // one. A panel's picture is fitted inside the axes' room: fitted again here, with
+            // the room the labels asked for, not at the next frame's start, which drew that
+            // frame's axes for the old camera and left the first frame with the label cut
+            // (#776). The nested redraw reads the refitted camera; one more frame shows it.
+            if (this->panelsActive()) {
+                this->applyPanelFit(false);
+                this->requestWcsOverlayRender();
+            }
             ++this->wcsGutterPasses;
             this->updateWcsOverlay();
             --this->wcsGutterPasses;

@@ -317,6 +317,17 @@ inline double yAxisGutterNeeded(double labelWidth, double titleThickness, double
     return edge + titleThickness + gap + labelWidth + tickGap;
 }
 
+/// Room the right gutter needs for the last x tick label to be whole: half its
+/// width (it is centred on its tick wherever it is not drawn ending at it) and a
+/// small @p pad. Measured width in; used by the panel layouts, whose renderer
+/// viewport clips the label at the plot's edge (issue #776). The gutter is then
+/// stored and drawn with yAxisGutterUsed / yAxisGutterNext, given the plain
+/// view's 34 px as @c minimum: the same grow-at-once, shrink-past-slack rule.
+inline double xAxisRightGutterNeeded(double labelWidth, double pad = 4.0)
+{
+    return 0.5 * std::max(0.0, labelWidth) + pad;
+}
+
 /// The left gutter to draw with: @p stored (what the labels last needed), never
 /// under the default @p minimum and never over 40% of the viewport @p width, so a
 /// window that narrows takes the axes back inside it.
@@ -336,6 +347,34 @@ inline double yAxisGutterNext(double used, double needed, double width, double m
     if (target > used + 0.5 || target < used - slack)
         return target;
     return used;
+}
+
+/// What one measuring pass of the axes decides about the two gutters.
+struct WcsGutterStep
+{
+    double left{ 0.0 };    ///< the left gutter to draw with
+    double right{ 0.0 };   ///< the right margin to draw with
+    bool changed{ false }; ///< either one moved: the axes are drawn again, a panel's picture refitted
+};
+
+/// The two gutters after measuring the labels as drawn. The y labels (@p yLabelWidth, with the
+/// title's @p titleThickness) set the left one; the x labels (@p xLabelWidth) set the right
+/// one, which is measured only in the panel layouts (@p measureRight, #776) and otherwise stays
+/// as it is (@p rightMinimum is the plain view's margin). A width of 0 (every label blank past a projection's edge) leaves
+/// that gutter as it is, so the two are measured apart.
+inline WcsGutterStep wcsGutterStep(double usedLeft, double yLabelWidth, double titleThickness,
+                                   double usedRight, double xLabelWidth, double width,
+                                   bool measureRight, double rightMinimum = 34.0)
+{
+    WcsGutterStep step;
+    step.left = yLabelWidth > 0.0
+            ? yAxisGutterNext(usedLeft, yAxisGutterNeeded(yLabelWidth, titleThickness), width)
+            : usedLeft;
+    step.right = measureRight && xLabelWidth > 0.0
+            ? yAxisGutterNext(usedRight, xAxisRightGutterNeeded(xLabelWidth), width, rightMinimum)
+            : usedRight;
+    step.changed = step.left != usedLeft || step.right != usedRight;
+    return step;
 }
 
 }   // namespace visivo
