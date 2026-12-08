@@ -16223,6 +16223,10 @@ void vtkWindowCube::apply3dWcsAxesVisibility(bool visible)
             this->wcs3dAxesActor->YAxisMinorTickVisibilityOff();
             this->wcs3dAxesActor->ZAxisMinorTickVisibilityOff();
             this->wcs3dAxesActor->SetFlyModeToOuterEdges();
+            // The actor hides labels of axes it judges far or oblique, which dropped the
+            // spectral axis' numbers; the end-on rule below is the one that decides.
+            this->wcs3dAxesActor->SetEnableDistanceLOD(false);
+            this->wcs3dAxesActor->SetEnableViewAngleLOD(false);
         }
         // The spectral axis, seen end-on from the default view, would be drawn as a
         // clump of short diagonal marks: it is left out until the cube is turned.
@@ -16251,7 +16255,8 @@ void vtkWindowCube::hideEdgeOn3dWcsAxes()
         || !this->m_wcs3dAxesRenderer->HasViewProp(this->wcs3dAxesActor))
         return;
     CubeAxesEdgeOn::hideEdgeOnAxes(this->wcs3dAxesActor,
-                                   this->m_wcs3dAxesRenderer->GetActiveCamera());
+                                   this->m_wcs3dAxesRenderer->GetActiveCamera(),
+                                   /*minorTicks=*/false);
 }
 
 void vtkWindowCube::refresh3dWcsAxesIfShown()
@@ -16305,6 +16310,8 @@ void vtkWindowCube::refresh3dWcsAxes()
     // RA along y = min, Dec along x = min); a box with no sky reads the same on every
     // edge and keeps them flying. The vector export draws its own edges and takes the
     // labels of the side it chose (m_wcs3dAxisLabels[axis][side]).
+    // The actor rebuilds its labels only when its range changes.
+    const double rangeTop = visivo::boxAxisRangeTop(++m_wcs3dRefreshCount);
     this->wcs3dAxesActor->SetFlyMode(sky ? vtkCubeAxesActor::VTK_FLY_STATIC_TRIAD
                                          : vtkCubeAxesActor::VTK_FLY_OUTER_EDGES);
     for (int axis = 0; axis < 3; ++axis) {
@@ -16370,22 +16377,24 @@ void vtkWindowCube::refresh3dWcsAxes()
         m_wcs3dAxisLabels[std::size_t(axis)] = sides;
 
         auto array = vtkSmartPointer<vtkStringArray>::New();
-        for (const QString &text : sides[0])
+        // On the triad RA, Dec and the spectral axis start at one corner: RA gives it up.
+        const QStringList shown = sky && axis == 0 ? visivo::withoutCornerLabel(sides[0]) : sides[0];
+        for (const QString &text : shown)
             array->InsertNextValue(text.toStdString());
         this->wcs3dAxesActor->SetAxisLabels(axis, array);
         const std::string name = title.toStdString();
         switch (axis) {
         case 0:
             this->wcs3dAxesActor->SetXTitle(name.c_str());
-            this->wcs3dAxesActor->SetXAxisRange(0.0, double(visivo::boxTickCount - 1));
+            this->wcs3dAxesActor->SetXAxisRange(0.0, rangeTop);
             break;
         case 1:
             this->wcs3dAxesActor->SetYTitle(name.c_str());
-            this->wcs3dAxesActor->SetYAxisRange(0.0, double(visivo::boxTickCount - 1));
+            this->wcs3dAxesActor->SetYAxisRange(0.0, rangeTop);
             break;
         default:
             this->wcs3dAxesActor->SetZTitle(name.c_str());
-            this->wcs3dAxesActor->SetZAxisRange(0.0, double(visivo::boxTickCount - 1));
+            this->wcs3dAxesActor->SetZAxisRange(0.0, rangeTop);
             break;
         }
     }

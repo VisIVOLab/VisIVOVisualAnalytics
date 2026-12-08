@@ -20,6 +20,8 @@ private slots:
     void spectralLabelsKeepAUsersOwnUnit();
     void aChannelAxisPrintsWholeNumbers();
     void aSingleChannelCubePrintsItsOneValueOnce();
+    void theSharedCornerCarriesOneLabel();
+    void everyRefreshAsksTheActorForARangeOfItsOwnWithFiveTicks();
     void theSpectralAxisIsEndOnLookingDownTheCube();
     void aRotatedViewBringsTheSpectralAxisBack();
 };

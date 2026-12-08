@@ -175,6 +175,35 @@ void TestBoxAxisTicks::aSingleChannelCubePrintsItsOneValueOnce()
     QCOMPARE(visivo::collapseRepeatedTickLabels(labels, partial), labels);
 }
 
+void TestBoxAxisTicks::theSharedCornerCarriesOneLabel()
+{
+    // RA, Dec and the spectral axis start at one corner of the triad; RA gives its first
+    // label up, and keeps the other four.
+    const QStringList ra{ QStringLiteral("11:17:40.2"), QStringLiteral("11:15:43.8"),
+                          QStringLiteral("11:13:47.3"), QStringLiteral("11:11:50.9"),
+                          QStringLiteral("11:09:54.5") };
+    const QStringList kept = visivo::withoutCornerLabel(ra);
+    QCOMPARE(kept.size(), 5);
+    QVERIFY(kept.first().isEmpty());
+    QCOMPARE(kept.mid(1), ra.mid(1));
+    QVERIFY(visivo::withoutCornerLabel(QStringList()).isEmpty());
+}
+
+void TestBoxAxisTicks::everyRefreshAsksTheActorForARangeOfItsOwnWithFiveTicks()
+{
+    // The actor rebuilds its labels only when its range differs from the one it drew: any
+    // run of refreshes before one render (the window refreshes twice on a data swap)
+    // must end on another range than it started, and every range makes five ticks.
+    for (unsigned start = 0; start < 250; ++start)
+        for (unsigned n = 1; n <= 20; ++n)
+            QVERIFY(visivo::boxAxisRangeTop(start) != visivo::boxAxisRangeTop(start + n));
+    for (unsigned i = 0; i < 100; ++i) {
+        const double top = visivo::boxAxisRangeTop(i);
+        QVERIFY(top >= 4.0 && top < 4.001);
+        QCOMPARE(int(std::floor(top + 1e-6)) + 1, visivo::boxTickCount);
+    }
+}
+
 void TestBoxAxisTicks::theSpectralAxisIsEndOnLookingDownTheCube()
 {
     // The default view: the eye above the middle of the box on the spectral (z)

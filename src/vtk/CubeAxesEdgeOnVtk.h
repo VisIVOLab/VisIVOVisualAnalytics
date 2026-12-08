@@ -8,10 +8,12 @@
 
 // The VTK side of CubeAxesEdgeOn.h (kept apart so the rule itself is tested without
 // VTK): leave out the axes of a vtkCubeAxesActor that `camera` looks along. Shared by
-// the 3-D catalogue view and the cube's 3-D WCS axes, which both call it before a render.
+// the 3-D catalogue view and the cube's 3-D WCS axes, which both call it before a render
+// (`minorTicks` false for a box that draws none: switching the axis back on must not turn
+// them on).
 namespace CubeAxesEdgeOn {
 
-inline void hideEdgeOnAxes(vtkCubeAxesActor *axes, vtkCamera *camera)
+inline void hideEdgeOnAxes(vtkCubeAxesActor *axes, vtkCamera *camera, bool minorTicks = true)
 {
     if (!axes || !camera)
         return;
@@ -32,15 +34,15 @@ inline void hideEdgeOnAxes(vtkCubeAxesActor *axes, vtkCamera *camera)
     axes->SetXAxisVisibility(shown[0]);
     axes->SetXAxisLabelVisibility(shown[0]);
     axes->SetXAxisTickVisibility(shown[0]);
-    axes->SetXAxisMinorTickVisibility(shown[0]);
+    axes->SetXAxisMinorTickVisibility(shown[0] && minorTicks);
     axes->SetYAxisVisibility(shown[1]);
     axes->SetYAxisLabelVisibility(shown[1]);
     axes->SetYAxisTickVisibility(shown[1]);
-    axes->SetYAxisMinorTickVisibility(shown[1]);
+    axes->SetYAxisMinorTickVisibility(shown[1] && minorTicks);
     axes->SetZAxisVisibility(shown[2]);
     axes->SetZAxisLabelVisibility(shown[2]);
     axes->SetZAxisTickVisibility(shown[2]);
-    axes->SetZAxisMinorTickVisibility(shown[2]);
+    axes->SetZAxisMinorTickVisibility(shown[2] && minorTicks);
 }
 
 }  // namespace CubeAxesEdgeOn

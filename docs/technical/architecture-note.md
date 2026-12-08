@@ -1381,7 +1381,12 @@ Implementation notes:
   the static triad (RA along y = min, Dec along x = min, the edges the labels
   are read at); a box with no sky keeps the outer edges. Both sides' labels are
   kept in `m_wcs3dAxisLabels[axis][side]` for the vector export, which draws its
-  own edges (`SaveViewSource::axesBoxLabels`, `AxesBox::loText/hiText`). `applyCubeOpenResult()` refreshes the actor
+  own edges (`SaveViewSource::axesBoxLabels`, `AxesBox::loText/hiText`). The actor
+  rebuilds its labels only when its range changes (`SetAxisLabels` alone is not
+  enough), so each refresh gives it a range of its own (`boxAxisRangeTop`, always
+  five ticks); its distance and view-angle LOD are off, as they hid the spectral
+  axis' numbers, and `hideEdgeOnAxes(..., minorTicks=false)` keeps the minor ticks
+  off. RA drops its first label on the triad (one corner shared with Dec and Z). `applyCubeOpenResult()` refreshes the actor
   whenever the cube bounds change (preview → full-res, ROI switch); so do
   the frame, the label format and the spectral axis.
 

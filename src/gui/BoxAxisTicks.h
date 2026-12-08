@@ -136,6 +136,26 @@ inline QStringList collapseRepeatedTickLabels(QStringList labels, const BoxAxisV
     return labels;
 }
 
+/// The labels without the first one, for an axis that starts where another does (the sky
+/// box's triad shares its corner between RA, Dec and the spectral axis): two labels at
+/// one point read as one smudge, and the 2-D axes drop the leftmost x label for the same
+/// reason. The tick stays.
+inline QStringList withoutCornerLabel(QStringList labels)
+{
+    if (!labels.isEmpty())
+        labels[0].clear();
+    return labels;
+}
+
+/// The top of the ascending range given to the actor with the labels (0..4 makes exactly
+/// five ticks). The actor rebuilds its labels only when its range differs from the one it
+/// last drew, so each refresh (@p refreshCount counts them) asks for a range of its own:
+/// two refreshes before one render still differ from the range drawn. All make five ticks.
+inline double boxAxisRangeTop(unsigned refreshCount)
+{
+    return double(boxTickCount - 1) + 1e-5 * double(refreshCount % 100u);
+}
+
 /// Decimals a linear label needs so that neighbouring ticks (@p step apart) read
 /// differently, and no more: an axis spanning 1218 channels prints whole numbers,
 /// one spanning 0.04 GHz prints three decimals.
