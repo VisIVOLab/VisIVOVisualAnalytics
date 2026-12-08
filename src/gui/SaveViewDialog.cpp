@@ -203,6 +203,8 @@ QString saveViewAs(const SaveViewSource &source)
         }
         if (vector && !streamed) {
             notes.box = axesBoxOf(source.axes);
+            if (notes.box.valid && source.axesBoxLabels)
+                source.axesBoxLabels(notes.box);
             notes.renderer = source.renderer;
         }
     }

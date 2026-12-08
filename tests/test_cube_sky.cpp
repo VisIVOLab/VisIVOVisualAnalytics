@@ -6,8 +6,10 @@
 #include "AstroUtils.h"
 #include "CatalogueReproject.h"
 #include "FitsHeaderString.h"
+#include "gui/BoxAxisTicks.h"
 #include "SkyProjection.h"
 
+#include <QSet>
 #include <QString>
 #include <QTest>
 
@@ -397,4 +399,46 @@ void TestCubeSky::offTheProjectionHasNoSky()
     // The far side of the sky has no pixel on a SIN grid.
     double px = 0.0, py = 0.0;
     QVERIFY(!visivo::skyproj::nativeToPixel(&sky, plane(g), 21.37, 43.02, px, py));
+}
+
+// An Apertif HI cube (661 x 661, 6 arcsec, RA---NCP at dec 56): the 3-D box's RA axis
+// was one label at a corner and, read linearly, 1.1 degrees wide where the field is
+// 1.94. The values are astropy's on the same CRVAL / CRPIX / CDELT (it reads NCP as the
+// SIN it is a case of, with PV2 set).
+void TestCubeSky::theBoxAxesOfAnNcpCubeAtDec56AreReadThroughTheProjection()
+{
+    Grid g{ "RA---NCP", "DEC--NCP", 168.447289, 56.014556, 331.0, 331.0,
+            -1.66666673018e-3, 1.66666673018e-3, true };
+    AstroUtils sky(header(g));
+    QVERIFY(sky.hasSky());
+    const auto skyAt = [&](double x, double y, double &lon, double &lat) {
+        return visivo::skyproj::pixelToNative(&sky, plane(g), x, y, lon, lat);
+    };
+    const visivo::BoxAxisValues ra = visivo::boxSkyAxisValues(0, 0.0, 660.0, 0.0, 660.0, skyAt);
+    QVERIFY(ra.ok);
+    const double wantRa[5] = { 169.41731352538477, 168.93233601983061, 168.447289,
+                               167.9622419801694, 167.47726447461525 };
+    for (int i = 0; i < 5; ++i)
+        QVERIFY2(std::fabs(ra.value[std::size_t(i)] - wantRa[i]) < 1e-4,
+                 qPrintable(QStringLiteral("RA tick %1: %2").arg(i).arg(ra.value[std::size_t(i)], 0, 'f', 6)));
+    // The RA grows to the left; the span is the field's 1.94 degrees, not the linear 1.1.
+    QVERIFY(ra.value[0] > ra.value[4]);
+    QVERIFY(std::fabs(ra.span - 1.94005) < 1e-3);
+
+    // Five different labels, in degrees as in sexagesimal.
+    QStringList degrees;
+    for (const double v : ra.value)
+        degrees << visivo::formatDegreeTick(visivo::wrapLongitude(v), ra.span);
+    QCOMPARE(QSet<QString>(degrees.begin(), degrees.end()).size(), 5);
+
+    const visivo::BoxAxisValues dec = visivo::boxSkyAxisValues(1, 0.0, 660.0, 0.0, 660.0, skyAt);
+    QVERIFY(dec.ok);
+    const double wantDec[5] = { 55.4571039869971, 55.73343518658043, 56.00886080399512,
+                                56.283395969860784, 56.55705549010521 };
+    for (int i = 0; i < 5; ++i)
+        QVERIFY(std::fabs(dec.value[std::size_t(i)] - wantDec[i]) < 1e-4);
+    QStringList decLabels;
+    for (const double v : dec.value)
+        decLabels << visivo::formatDegreeTick(v, dec.span);
+    QCOMPARE(QSet<QString>(decLabels.begin(), decLabels.end()).size(), 5);
 }

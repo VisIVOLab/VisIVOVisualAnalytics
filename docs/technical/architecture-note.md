@@ -1365,10 +1365,21 @@ Implementation notes:
   `setProbeModeActive` so the 2D cursor and region actions are left
   untouched). The observer is removed in `closeEvent()` and when the
   toggle is unchecked.
-- **3D WCS axes** wraps a `vtkCubeAxesActor` with titles from
-  `remoteAxisTitle(0..2)` and ranges from `remoteVoxelToWcs` on the cube
-  bounds; `applyCubeOpenResult()` refreshes the actor whenever the cube
-  bounds change (preview → full-res, ROI switch).
+- **3D WCS axes** wraps a `vtkCubeAxesActor` given custom labels
+  (`SetAxisLabels`, five per axis, spaced end to end) instead of a range:
+  the actor cannot tick a descending range such as an RA that grows to the
+  left, and a range is linear where the sky is not. `refresh3dWcsAxes()` reads
+  each tick through `BoxAxisTicks.h`: the sky axes through
+  `remoteFrameSkyAt` (the file's projection, the frame shown), the spectral
+  axis through `spectralAxisValue` with an SI prefix for a plain Hz or m/s,
+  other axes through `remoteVoxelToWcs`. Titles are `remoteOverlayAxisTitle`
+  (as the 2-D axes) and `spectralAxisDescriptor()`. A render hook
+  (`hideEdgeOn3dWcsAxes`, `CubeAxesEdgeOnVtk.h`, shared with the 3-D
+  catalogue) leaves out an axis seen end-on. The labels are kept in
+  `m_wcs3dAxisLabels` for the vector export's corner labels
+  (`SaveViewSource::axesBoxLabels`). `applyCubeOpenResult()` refreshes the actor
+  whenever the cube bounds change (preview → full-res, ROI switch); so do
+  the frame, the label format and the spectral axis.
 
 ### Beam indicator ellipse (2-D slice view)
 

@@ -366,6 +366,8 @@ add_executable(VisIVOTests
     test_sky_header_gate.cpp
     TestWcsAxisTicks.h
     test_wcs_axis_ticks.cpp
+    TestBoxAxisTicks.h
+    test_box_axis_ticks.cpp
     TestCatalogueReproject.h
     test_catalogue_reproject.cpp
     TestRadioDisplay.h

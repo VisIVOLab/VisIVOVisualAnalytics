@@ -86,6 +86,7 @@
 #include "TestProbeSpectrumFetch.h"
 #include "TestSkyHeaderGate.h"
 #include "TestWcsAxisTicks.h"
+#include "TestBoxAxisTicks.h"
 #include "TestRadioDisplay.h"
 #include "TestOpenJobMerge.h"
 #include "TestTaskQuitDrain.h"
@@ -255,6 +256,7 @@ int main(int argc, char *argv[])
     { TestProbeSpectrumFetch t; status |= QTest::qExec(&t, argc, argv); }
     { TestSkyHeaderGate    t; status |= QTest::qExec(&t, argc, argv); }
     { TestWcsAxisTicks     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestBoxAxisTicks     t; status |= QTest::qExec(&t, argc, argv); }
     { TestRadioDisplay     t; status |= QTest::qExec(&t, argc, argv); }
     { TestOpenJobMerge     t; status |= QTest::qExec(&t, argc, argv); }
     { TestTaskQuitDrain    t; status |= QTest::qExec(&t, argc, argv); }

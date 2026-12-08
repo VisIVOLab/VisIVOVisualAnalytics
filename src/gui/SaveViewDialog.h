@@ -43,6 +43,9 @@ struct SaveViewSource
     QImage frame;
     /// The axes box of the scene (drawn as vectors in a PDF or SVG).
     vtkCubeAxesActor *axes = nullptr;
+    /// Sets the corner labels of that box when the actor's own range is not what it
+    /// prints (empty: the range is).
+    std::function<void(renderexport::AxesBox &)> axesBoxLabels;
     /// Hides (true) and shows (false) what the scene draws itself: the axes,
     /// the scalar bar, the orientation marker.
     std::function<void(bool)> hideInScene;

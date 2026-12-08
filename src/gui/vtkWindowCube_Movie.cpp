@@ -528,6 +528,17 @@ void vtkWindowCube::saveViewAs3d()
         if (source.renderer && this->wcs3dAxesActor
             && source.renderer->HasViewProp(this->wcs3dAxesActor))
             source.axes = this->wcs3dAxesActor;
+        // The box prints the labels of its axes, not the range it was given.
+        source.axesBoxLabels = [this](visivo::renderexport::AxesBox &box) {
+            for (std::size_t a = 0; a < 3; ++a) {
+                const QStringList &labels = this->m_wcs3dAxisLabels[a];
+                if (labels.isEmpty())
+                    continue;
+                // A corner off the projection has no label: not the actor's 0 or 1.
+                box.loText[a] = labels.first().isEmpty() ? u"-"_s : labels.first();
+                box.hiText[a] = labels.last().isEmpty() ? u"-"_s : labels.last();
+            }
+        };
         std::vector<vtkProp *> props;
         if (this->wcs3dAxesActor)
             props.push_back(this->wcs3dAxesActor);

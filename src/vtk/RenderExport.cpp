@@ -57,6 +57,8 @@ AxesBox axesBoxOf(vtkCubeAxesActor *actor)
         box.lo[a] = set ? ranges[a][0] : b[2 * a];
         box.hi[a] = set ? ranges[a][1] : b[2 * a + 1];
     }
+    box.labelled = { bool(actor->GetXAxisLabelVisibility()), bool(actor->GetYAxisLabelVisibility()),
+                     bool(actor->GetZAxisLabelVisibility()) };
     box.valid = true;
     return box;
 }
@@ -305,6 +307,8 @@ void paintBox(QPainter &painter, const Annotations &a)
     painter.setFont(font);
     const QFontMetricsF fm(font);
     for (int axis = 0; axis < 3; ++axis) {
+        if (!a.box.labelled[std::size_t(axis)])
+            continue;
         const int bit = 1 << axis;
         int best = -1;
         double bestDistance = -1.0;
@@ -332,8 +336,10 @@ void paintBox(QPainter &painter, const Annotations &a)
         };
         place(mid + outward * 10.0,
               a.box.title[axis].isEmpty() ? u"Axis %1"_s.arg(axis + 1) : a.box.title[axis]);
-        place(lo, QString::number(a.box.lo[axis], 'g', 5));
-        place(hi, QString::number(a.box.hi[axis], 'g', 5));
+        place(lo, a.box.loText[axis].isEmpty() ? QString::number(a.box.lo[axis], 'g', 5)
+                                               : a.box.loText[axis]);
+        place(hi, a.box.hiText[axis].isEmpty() ? QString::number(a.box.hi[axis], 'g', 5)
+                                               : a.box.hiText[axis]);
     }
     painter.restore();
 }

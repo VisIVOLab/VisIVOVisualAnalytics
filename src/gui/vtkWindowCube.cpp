@@ -9,6 +9,8 @@
 #include "ui_vtkWindowCube.h"
 #include "CubeWcsUtil.h"
 #include "vtk/RayVoxelPick.h"
+#include "vtk/CubeAxesEdgeOnVtk.h"
+#include "BoxAxisTicks.h"
 #include "CubeViewportGeometry.h"
 #include "Pane2DView.h"
 #include "LUTCustomizerWidget.h"
@@ -127,6 +129,7 @@
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkSphereSource.h>
+#include <vtkStringArray.h>
 #include <vtkProperty.h>
 #include <vtkProperty2D.h>
 #include <vtkRegularPolygonSource.h>
@@ -2744,6 +2747,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
         this->useSexagesimalWcsFormat = action == this->actionWcsSexagesimal;
         this->invalidateWcsOverlayCache();
         this->requestWcsOverlayRender();
+        this->refresh3dWcsAxesIfShown();
     });
     this->applyDefaultWcsFormatForSelectedFrame();
 
@@ -3446,6 +3450,10 @@ vtkWindowCube::~vtkWindowCube()
     if (this->m_cubeCameraRenderWindow && this->m_cubeCameraFrameTag != 0)
         this->m_cubeCameraRenderWindow->RemoveObserver(this->m_cubeCameraFrameTag);
     this->m_cubeCameraFrameTag = 0;
+    // The 3-D axes' render hook reaches into this window.
+    if (this->m_wcs3dAxesRenderer && this->m_wcs3dAxesStartTag != 0)
+        this->m_wcs3dAxesRenderer->RemoveObserver(this->m_wcs3dAxesStartTag);
+    this->m_wcs3dAxesStartTag = 0;
     // The 2-D windows' frame observers (WCS labels, catalogue labels, camera, #362 redraw): the
     // render windows can still draw a frame while the widgets go away, after the timers and
     // trackers those observers use are gone.
@@ -8324,6 +8332,7 @@ void vtkWindowCube::changeLegendWCS()
     this->updateDataStatePanel();
     this->updateSanityPanel();
     this->requestWcsOverlayRender();
+    this->refresh3dWcsAxesIfShown();
 }
 
 void vtkWindowCube::showLUTCustomizer()
@@ -16215,6 +16224,13 @@ void vtkWindowCube::apply3dWcsAxesVisibility(bool visible)
             this->wcs3dAxesActor->ZAxisMinorTickVisibilityOff();
             this->wcs3dAxesActor->SetFlyModeToOuterEdges();
         }
+        // The spectral axis, seen end-on from the default view, would be drawn as a
+        // clump of short diagonal marks: it is left out until the cube is turned.
+        if (this->m_wcs3dAxesRenderer.GetPointer() != renderer) {
+            this->m_wcs3dAxesRenderer = renderer;
+            this->m_wcs3dAxesStartTag = renderer->AddObserver(
+                    vtkCommand::StartEvent, this, &vtkWindowCube::hideEdgeOn3dWcsAxes);
+        }
         this->refresh3dWcsAxes();
         if (!renderer->HasViewProp(this->wcs3dAxesActor)) {
             renderer->AddViewProp(this->wcs3dAxesActor);
@@ -16225,6 +16241,25 @@ void vtkWindowCube::apply3dWcsAxesVisibility(bool visible)
     if (ui->vtkCube->renderWindow()) {
         ui->vtkCube->renderWindow()->Render();
     }
+}
+
+void vtkWindowCube::hideEdgeOn3dWcsAxes()
+{
+    if (!this->wcs3dAxesActor || !this->m_wcs3dAxesRenderer
+        || !this->m_wcs3dAxesRenderer->HasViewProp(this->wcs3dAxesActor))
+        return;
+    CubeAxesEdgeOn::hideEdgeOnAxes(this->wcs3dAxesActor,
+                                   this->m_wcs3dAxesRenderer->GetActiveCamera());
+}
+
+void vtkWindowCube::refresh3dWcsAxesIfShown()
+{
+    if (!this->wcs3dAxesActor || !this->m_wcs3dAxesRenderer
+        || !this->m_wcs3dAxesRenderer->HasViewProp(this->wcs3dAxesActor))
+        return;
+    this->refresh3dWcsAxes();
+    if (auto *rw = ui->vtkCube->renderWindow())
+        rw->Render();
 }
 
 void vtkWindowCube::refresh3dWcsAxes()
@@ -16240,76 +16275,99 @@ void vtkWindowCube::refresh3dWcsAxes()
     cubeImage->GetBounds(bounds);
     this->wcs3dAxesActor->SetBounds(bounds);
 
-    // Each axis is labeled with its WCS coordinate range at the bounding-box
-    // corners. remoteVoxelToWcs falls back to voxel indices if metadata is
-    // missing, so we always have *some* label.
-    const auto axisLabel = [this](int axis) {
-        QString title = this->remoteAxisTitle(axis);
-        if (title.isEmpty()) {
-            title = u"Axis %1"_s.arg(axis + 1);
-        }
-        return title.toStdString();
-    };
-    this->wcs3dAxesActor->SetXTitle(axisLabel(0).c_str());
-    this->wcs3dAxesActor->SetYTitle(axisLabel(1).c_str());
-    this->wcs3dAxesActor->SetZTitle(axisLabel(2).c_str());
-
-    // The bounds are the displayed image's: a preview spans its own samples,
-    // which stand for cube voxels by its sampling, while the full-resolution
-    // or ROI cube is laid out in the cube's own voxels.
-    // Clamped to the cube: a block-mean preview whose last block is partial
-    // has its last sample placed as if the block were whole, past n - 1.
+    // The box's own voxels: a preview spans its own samples, which stand for cube
+    // voxels by its sampling, while the full-resolution or ROI cube is laid out in
+    // the cube's own voxels. Clamped to the cube: a block-mean preview whose last
+    // block is partial has its last sample placed as if the block were whole, past
+    // n - 1.
     const int fullDims[3] = { this->remoteDatasetWidth, this->remoteDatasetHeight,
                               this->remoteDatasetDepth };
     const auto toCubeVoxel = [this, &fullDims](int axis, double b) {
         return std::clamp(this->displayToCube(b), 0.0, double(std::max(0, fullDims[axis] - 1)));
     };
-    const auto setRange = [this, bounds, &toCubeVoxel](int axis, vtkCubeAxesActor *a) {
-        const int idxMin = axis * 2;
-        const int idxMax = idxMin + 1;
-        bool okMin = false, okMax = false;
-        double wMin = this->remoteVoxelToWcs(axis, toCubeVoxel(axis, bounds[idxMin]), &okMin);
-        double wMax = this->remoteVoxelToWcs(axis, toCubeVoxel(axis, bounds[idxMax]), &okMax);
-        // A sky axis through the file's projection (issue #741), read along the
-        // box's edge from its first corner as the 2-D axes read theirs; the axis
-        // itself is drawn linear between the two.
-        if (axis < 2 && this->remoteHasCelestialAxes()) {
-            const double x0 = toCubeVoxel(0, bounds[0]);
-            const double y0 = toCubeVoxel(1, bounds[2]);
-            const double end = toCubeVoxel(axis, bounds[idxMax]);
-            // Sampled along the edge and unwrapped step by step: across RA 0 the far
-            // end reads 359.7 against 0.3, and a field wider than 180 degrees keeps
-            // its extent and direction.
-            constexpr int kSteps = 32;
-            const double start = axis == 0 ? x0 : y0;
-            double lon0 = 0.0, lat0 = 0.0;
-            bool ok = this->remoteNativeSkyAt(x0, y0, lon0, lat0);
-            double lonPrev = lon0, lonRun = lon0, lat1 = lat0;
-            for (int k = 1; ok && k <= kSteps; ++k) {
-                const double v = start + (end - start) * double(k) / kSteps;
-                double lon = 0.0;
-                ok = this->remoteNativeSkyAt(axis == 0 ? v : x0, axis == 0 ? y0 : v, lon, lat1);
-                lonRun += std::remainder(lon - lonPrev, 360.0);
-                lonPrev = lon;
-            }
-            if (ok) {
-                wMin = axis == 0 ? lon0 : lat0;
-                wMax = axis == 0 ? lonRun : lat1;
-            }
+    const double voxelLo[3] = { toCubeVoxel(0, bounds[0]), toCubeVoxel(1, bounds[2]),
+                                toCubeVoxel(2, bounds[4]) };
+    const double voxelHi[3] = { toCubeVoxel(0, bounds[1]), toCubeVoxel(1, bounds[3]),
+                                toCubeVoxel(2, bounds[5]) };
+
+    // Five labels per axis, read as the 2-D axes read theirs (BoxAxisTicks.h). The
+    // actor spaces them end to end, so it is given the words and a range that only
+    // has to be ascending: it could not place ticks on a descending RA range, and
+    // drew one label at the corner. 0..4 makes exactly five ticks, one per label
+    // (0..1 makes six, and VTK 9.3 then hands every tick the first label).
+    const bool sky = this->remoteHasCelestialAxes() && !m_simulationVolume;
+    for (int axis = 0; axis < 3; ++axis) {
+        QString title;
+        visivo::BoxAxisValues values;
+        QStringList labels;
+        if (axis < 2 && sky) {
+            // Through the file's projection (issue #741), in the frame shown.
+            values = visivo::boxSkyAxisValues(
+                    axis, voxelLo[0], voxelHi[0], voxelLo[1], voxelHi[1],
+                    [this](double x, double y, double &lon, double &lat) {
+                        return this->remoteFrameSkyAt(x, y, lon, lat);
+                    });
+            title = this->remoteOverlayAxisTitle(axis);
+            for (const double v : values.value)
+                labels << this->formatRemoteOverlayCoordinate(
+                        axis, axis == 0 ? visivo::wrapLongitude(v) : v, values.span);
+        } else if (axis == 2 && !m_simulationVolume) {
+            // The spectral axis, in the window's spectral unit (WCS > Spectral Axis); a
+            // plain Hz or m/s takes the prefix its numbers call for.
+            const auto descriptor = this->spectralAxisDescriptor();
+            const bool physical =
+                    descriptor.physical && descriptor.kind != SpectralAxisKind::Channel;
+            values = visivo::boxLinearAxisValues(voxelLo[2], voxelHi[2], [&](double voxel) {
+                bool ok = false;
+                const double v = this->spectralAxisValue(voxel, &ok);
+                // A channel is counted from 1, as the slider counts it.
+                return physical && ok ? v : voxel + 1.0;
+            });
+            const double largest = std::max(std::fabs(values.value.front()),
+                                            std::fabs(values.value.back()));
+            const visivo::BoxTickUnit unit = physical
+                    ? visivo::boxSpectralTickUnit(descriptor.unit, largest)
+                    : visivo::BoxTickUnit{ QString(), 1.0 };
+            for (double &v : values.value)
+                v *= unit.factor;
+            values.span *= unit.factor;
+            for (const double v : values.value)
+                labels << visivo::formatBoxLinearTick(v, values.span);
+            title = visivo::boxAxisTitle(descriptor.label, unit.unit);
+        } else {
+            // A simulation grid in its (physical) units, or an axis with no WCS.
+            values = visivo::boxLinearAxisValues(voxelLo[axis], voxelHi[axis], [&](double voxel) {
+                return this->remoteVoxelToWcs(axis, voxel);
+            });
+            title = this->remoteAxisTitle(axis);
+            for (const double v : values.value)
+                labels << visivo::formatBoxLinearTick(v, values.span);
         }
-        // Without a WCS on the axis, remoteVoxelToWcs gives the voxel index.
-        if (!std::isfinite(wMin) || !std::isfinite(wMax)) {
-            return;
-        }
+        if (title.isEmpty())
+            title = u"Axis %1"_s.arg(axis + 1);
+        m_wcs3dAxisTitle[std::size_t(axis)] = title;
+        m_wcs3dAxisLabels[std::size_t(axis)] = labels;
+
+        auto array = vtkSmartPointer<vtkStringArray>::New();
+        for (const QString &text : labels)
+            array->InsertNextValue(text.toStdString());
+        this->wcs3dAxesActor->SetAxisLabels(axis, array);
+        const std::string name = title.toStdString();
         switch (axis) {
-        case 0: a->SetXAxisRange(wMin, wMax); break;
-        case 1: a->SetYAxisRange(wMin, wMax); break;
-        case 2: a->SetZAxisRange(wMin, wMax); break;
+        case 0:
+            this->wcs3dAxesActor->SetXTitle(name.c_str());
+            this->wcs3dAxesActor->SetXAxisRange(0.0, double(visivo::boxTickCount - 1));
+            break;
+        case 1:
+            this->wcs3dAxesActor->SetYTitle(name.c_str());
+            this->wcs3dAxesActor->SetYAxisRange(0.0, double(visivo::boxTickCount - 1));
+            break;
+        default:
+            this->wcs3dAxesActor->SetZTitle(name.c_str());
+            this->wcs3dAxesActor->SetZAxisRange(0.0, double(visivo::boxTickCount - 1));
+            break;
         }
-    };
-    setRange(0, this->wcs3dAxesActor);
-    setRange(1, this->wcs3dAxesActor);
-    setRange(2, this->wcs3dAxesActor);
+    }
 }
 
 // ── 3D spectral picker ──────────────────────────────────────────────────────

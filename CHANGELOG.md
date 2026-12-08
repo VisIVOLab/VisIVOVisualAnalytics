@@ -57,6 +57,14 @@ through a default mask, and every tool takes its parameters in the Inspector.
 - **A 2-D map in a cube's Session Data (#584).** A map from another band or
   telescope is added to a cube and reprojected onto its sky; its blank pixels
   carry no weight, and a cube is refused as a map (#743).
+- **3-D WCS axes of a cube.** The right ascension axis of a cube drawn in
+  RA---NCP (an Apertif cube) showed one label at a corner, and the frequency
+  axis a clump of marks. The axes now take five labels per axis through the
+  file's projection, like the 2-D axes (sexagesimal or degrees, in the frame
+  chosen), titled "RA (ICRS)" and "Dec (ICRS)"; the spectral axis reads in the
+  unit chosen in *WCS ▸ Spectral Axis* (GHz for a frequency in Hz) and is left
+  out while the view looks along it. Saved PDF and SVG views print the same
+  labels.
 - **Cube window details.** Sky coordinates through the file's own projection
   (#741); *Properties ▸ WCS ▸ Frame* names the frame the axes use, from the
   file's native frame (#751); celestial axes in ARCSEC, ARCMIN or RAD read as

@@ -33,7 +33,9 @@ class vtkRenderWindow;
 namespace visivo::renderexport {
 
 /// The axes box of a view: its bounds, and per axis the title and the range
-/// the labels read (bounds[2i]..bounds[2i+1] stand for lo..hi).
+/// the labels read (bounds[2i]..bounds[2i+1] stand for lo..hi). A view whose
+/// labels are not plain numbers (a sky axis in sexagesimal, a spectral axis in
+/// GHz) gives the text of the two corner labels instead (`loText`, `hiText`).
 struct AxesBox
 {
     bool valid = false;
@@ -41,6 +43,11 @@ struct AxesBox
     std::array<QString, 3> title;
     std::array<double, 3> lo{};
     std::array<double, 3> hi{};
+    std::array<QString, 3> loText;
+    std::array<QString, 3> hiText;
+    /// An axis the view looks along has its labels left out on screen (see
+    /// CubeAxesEdgeOn.h); the saved figure leaves them out too.
+    std::array<bool, 3> labelled{ true, true, true };
 };
 
 /// The box of `actor`, invalid when it is null or hidden.
