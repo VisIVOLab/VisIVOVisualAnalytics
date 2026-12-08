@@ -267,6 +267,36 @@ void TestRunLog::aLogAxisKeepsOnlyWhatItCanHold()
     QCOMPARE(xy::filtered(u"s"_s, { 1, 2, 3 }, { 5 }, false, false).x.size(), 1);
 }
 
+void TestRunLog::aLongLegendNameIsWrappedNotCut()
+{
+    const QString name = u"run1/sfr.txt: Star formation rate of the gas"_s;
+    const QString wrapped = xy::wrappedName(name, 26);
+    const QStringList lines = wrapped.split(u'\n');
+    QVERIFY(lines.size() >= 2);
+    for (const QString &line : lines)
+        QVERIFY2(line.size() <= 26, qPrintable(line));
+    // Nothing is dropped, and no ellipsis is put in its place.
+    QCOMPARE(lines.join(u' '), name);
+    QVERIFY(!wrapped.contains(QChar(0x2026)));
+    // A short name stays on one line.
+    QCOMPARE(xy::wrappedName(u"sfr.txt"_s), u"sfr.txt"_s);
+    // A word longer than a line is broken after a separator where it can be, else where it
+    // must be: no line is wider than asked, and nothing but spaces and breaks is lost.
+    const QString longName = u"/scratch/run_0042/output/sfr_stellar_mass_total.txt: bh_mass"_s;
+    const QStringList pieces = xy::wrappedName(longName, 20).split(u'\n');
+    for (const QString &line : pieces)
+        QVERIFY2(line.size() <= 20, qPrintable(line));
+    QCOMPARE(QString(pieces.join(QString())).remove(u' '), QString(longName).remove(u' '));
+    QVERIFY(pieces.size() >= 3);
+    QVERIFY(pieces[0].endsWith(u'/') || pieces[0].endsWith(u'_'));
+    const QStringList solid = xy::wrappedName(u"abcdefghijklmnopqrstuvwxyz0123456789"_s, 10)
+                                      .split(u'\n');
+    for (const QString &line : solid)
+        QVERIFY(line.size() <= 10);
+    QCOMPARE(solid.join(QString()), u"abcdefghijklmnopqrstuvwxyz0123456789"_s);
+    QCOMPARE(xy::wrappedName(QString()), QString());
+}
+
 void TestRunLog::theAxisLabelsCarryTheUnitsAndSeveralColumnsShareOne()
 {
     const rl::Log log = loaded(u"/run/sfr.txt"_s, sfrAnswer({ 0.5 }, { 1 }, 40));

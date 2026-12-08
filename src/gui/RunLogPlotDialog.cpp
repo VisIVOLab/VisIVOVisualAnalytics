@@ -102,8 +102,17 @@ bool editColumns(QWidget *parent, const rl::Log &log, QVector<rl::UserColumn> *r
         kind->setCurrentIndex(current);
         table->setCellWidget(i, 2, kind);
     }
+    // Rows as tall as the combo they hold: a default row clips its text.
+    if (!own.isEmpty()) {
+        auto *sample = qobject_cast<QComboBox *>(table->cellWidget(0, 2));
+        table->verticalHeader()->setDefaultSectionSize(sample->sizeHint().height() + 8);
+        for (int i = 0; i < own.size(); ++i)
+            table->setRowHeight(i, sample->sizeHint().height() + 8);
+    }
     table->resizeColumnsToContents();
-    table->setMinimumHeight(std::min(360, 60 + 30 * int(own.size())));
+    const int rowHeight = own.isEmpty() ? 30 : table->rowHeight(0);
+    table->setMinimumHeight(std::min(420, 40 + rowHeight * (int(own.size()) + 1)));
+    table->setMinimumWidth(520);
     layout->addWidget(table, 1);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -347,7 +356,10 @@ void RunLogPlotDialog::buildUi()
     auto *yRow = new QHBoxLayout;
     yRow->addWidget(new QLabel(u"y"_s, right), 0, Qt::AlignTop);
     m_ys = new QListWidget(right);
-    m_ys->setMaximumHeight(112);
+    // Room for six columns whatever the layout: a log axis must not squeeze it.
+    m_ys->setMinimumHeight(6 * m_ys->fontMetrics().height() + 24);
+    m_ys->setMaximumHeight(10 * m_ys->fontMetrics().height() + 24);
+    m_ys->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_ys->setToolTip(u"Tick one or several columns: they are drawn on the same axes."_s);
     yRow->addWidget(m_ys, 1);
     m_logY = new QCheckBox(u"log"_s, right);

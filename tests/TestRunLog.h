@@ -24,6 +24,7 @@ private slots:
     void withoutSuggestionsTheTimeIsDrawnAgainstTheNextColumn();
     void aLogLacksTheColumnItIsNamedInAndIsSaidSo();
     void aLogAxisKeepsOnlyWhatItCanHold();
+    void aLongLegendNameIsWrappedNotCut();
     void theAxisLabelsCarryTheUnitsAndSeveralColumnsShareOne();
     void theCsvHasABlockPerLogWithUnitsAndEmptyHoles();
     void theColumnsNamedOnceRoundTrip();

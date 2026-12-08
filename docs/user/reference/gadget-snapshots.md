@@ -590,7 +590,8 @@ and the desktop plots).
   parameter file applies). *Units: as the code writes them* leaves the numbers
   alone. *Time is* decides between a scale factor and a code time from the
   parameter file's `ComovingIntegrationOn`; without a file a log whose times
-  are all at most 1 is taken as a scale factor, and the window says so.
+  are all at most 1 is taken as a scale factor, and the window says so. A scale factor above 1 (a run continued past the present) gives a negative
+  redshift; it is drawn as it is, since it is the right value for that time.
 - **Plot.** Line, points or both; linear or logarithmic axes; the x axis may
   be any column (redshift is drawn running backwards, so time goes left to
   right); several y columns share the axes. Dragging or zooming turns

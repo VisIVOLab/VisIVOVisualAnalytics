@@ -9,6 +9,7 @@
 // plots (#47) are meant to draw through the same widget.
 
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <algorithm>
@@ -60,6 +61,48 @@ inline Series filtered(const QString &name, const QVector<double> &x, const QVec
         }
     }
     return s;
+}
+
+/// A legend name broken into lines of at most @p width characters: at spaces, and a word
+/// longer than that after a "_", "/", "." or "-" (else where it must be), so that no line is
+/// wider than the legend may be. The legend takes room from the plot, and a name must neither
+/// be cut nor push the plot away. Nothing is dropped: only the spaces and the line breaks
+/// change, and the lines without them are the name without them.
+inline QString wrappedName(const QString &name, int width = 26)
+{
+    width = std::max(width, 4);
+    QStringList lines;
+    QString line;
+    auto flush = [&]() {
+        if (!line.isEmpty())
+            lines << line;
+        line.clear();
+    };
+    for (const QString &word : name.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        QString rest = word;
+        // A word that does not fit on a line of its own is cut into lines of its own.
+        while (rest.size() > width) {
+            flush();
+            int cut = width;
+            for (int i = width - 1; i >= width / 3; --i) {
+                const QChar c = rest[i];
+                if (c == QLatin1Char('_') || c == QLatin1Char('/') || c == QLatin1Char('.') ||
+                    c == QLatin1Char('-')) {
+                    cut = i + 1;
+                    break;
+                }
+            }
+            lines << rest.left(cut);
+            rest = rest.mid(cut);
+        }
+        if (rest.isEmpty())
+            continue;
+        if (!line.isEmpty() && line.size() + 1 + rest.size() > width)
+            flush();
+        line += (line.isEmpty() ? QString() : QStringLiteral(" ")) + rest;
+    }
+    flush();
+    return lines.join(QLatin1Char('\n'));
 }
 
 }   // namespace visivo::xyplot

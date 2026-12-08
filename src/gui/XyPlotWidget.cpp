@@ -11,14 +11,6 @@ namespace xy = visivo::xyplot;
 
 namespace {
 
-/// A legend entry that is not wider than it needs to be: the legend takes room from the
-/// plot, so a long name is cut.
-QString legendName(const QString &name)
-{
-    constexpr int kLongest = 38;
-    return name.size() <= kLongest ? name : name.left(kLongest - 1) + QChar(0x2026);
-}
-
 void setScale(QCPAxis *axis, bool logarithmic)
 {
     if (logarithmic) {
@@ -125,7 +117,8 @@ void XyPlotWidget::setData(const QVector<xy::Series> &series, const xy::Axes &ax
         QCPGraph *graph = m_plot->addGraph();
         // Not "already sorted": redshift falls as the run goes on, and a log can be rewound.
         graph->setData(s.x, s.y, false);
-        graph->setName(legendName(s.name));
+        // The whole name, in lines: a cut name is not the one the curve has.
+        graph->setName(xy::wrappedName(s.name));
     }
     this->applyStyle();
     if (rescaleNow || scaleChanged || m_plot->graphCount() == 0)
