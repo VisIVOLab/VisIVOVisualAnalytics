@@ -141,6 +141,17 @@ inline bool takesDefaultRange(bool alreadyApplied, bool reapply, bool userRange,
     return (!alreadyApplied || reapply) && !userRange && high > low;
 }
 
+/// Whether a view's default range, taken earlier, gives way to ``incoming``: the
+/// range on the view is only a default (not typed: applying one marks the view
+/// as having a range of its own, ``rangeIsDefault`` says it was only that) and a
+/// different one. A session's range, in the file's unit, replaces the Local
+/// view's, in the unit shown; the same range again (every poll) changes nothing.
+inline bool defaultRangeGivesWay(bool hasRange, bool rangeIsDefault, const Range &current,
+                                 const Range &incoming)
+{
+    return hasRange && rangeIsDefault && (current.first != incoming.first || current.second != incoming.second);
+}
+
 /// What the 3-D view takes when the mask arrives or the switch changes. An empty
 /// threshold or range is left as it is: the user typed it (it survives the
 /// switch), or the other view has none of its own to offer.

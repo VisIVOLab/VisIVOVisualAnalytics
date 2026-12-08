@@ -512,3 +512,16 @@ void TestDefaultMask::aMasksRangeThatComesAgainReplacesTheLastOne()
     QVERIFY(!takesDefaultRange(true, true, /*userRange=*/true, 10.2, 17.6));
     QVERIFY(!takesDefaultRange(false, false, false, 17.6, 17.6));
 }
+
+void TestDefaultMask::aSessionsRangeReplacesTheLocalDefaultButNotATypedOne()
+{
+    // Local in mJy, then Remote: the session's range is in the file's unit.
+    const Range local{ -0.000248, 58.3 };
+    const Range session{ -2.48e-7, 5.83e-2 };
+    QVERIFY(defaultRangeGivesWay(true, /*rangeIsDefault=*/true, local, session));
+    // Typed by the user, or the same range again at the next poll: stays.
+    QVERIFY(!defaultRangeGivesWay(true, false, local, session));
+    QVERIFY(!defaultRangeGivesWay(true, true, session, session));
+    // No range on the view yet: the plain first application takes it.
+    QVERIFY(!defaultRangeGivesWay(false, true, local, session));
+}
