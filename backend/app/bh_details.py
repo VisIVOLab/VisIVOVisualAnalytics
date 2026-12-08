@@ -937,6 +937,46 @@ def _pad(*times: float) -> float:
 
 # ── One black hole's rows, in time order ─────────────────────────────────────
 
+#: The columns that order rows equal in id, time, mass and ``mnow``.
+_ORDER_KEYS = ("id", "time", "mbh", "mnow")
+
+
+def _rest_keys(rows: np.ndarray) -> tuple:
+    """The remaining columns as ``np.lexsort`` keys (last is the most significant)."""
+    return tuple(rows[n] for n in reversed(rows.dtype.names) if n not in _ORDER_KEYS)
+
+
+def _equal_or_both_nan(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    eq = a == b
+    if a.dtype.kind == "f":
+        eq |= np.isnan(a) & np.isnan(b)
+    return eq
+
+
+def _run_tied(table: np.ndarray, at: np.ndarray, keys: tuple, step: int) -> np.ndarray:
+    """For each position ``at`` of ``table``: whether its neighbour ``step`` (+1 or -1) away
+    has the same ``keys``."""
+    other = at + step
+    ok = (other >= 0) & (other < len(table))
+    other = np.clip(other, 0, len(table) - 1)
+    tied = ok.copy()
+    for name in keys:
+        tied &= _equal_or_both_nan(table[name][at], table[name][other])
+    return tied
+
+
+def _tied_run(table: np.ndarray, at: int, keys: tuple, step: int) -> np.ndarray:
+    """The positions from ``at`` stepping ``step`` while the neighbour has the same keys."""
+    out = [at]
+    while True:
+        nxt = out[-1] + step
+        if not 0 <= nxt < len(table) or not all(
+                _equal_or_both_nan(table[name][nxt:nxt + 1], table[name][at:at + 1])[0]
+                for name in keys):
+            return np.array(out)
+        out.append(nxt)
+
+
 def _time_ordered(rows: np.ndarray) -> np.ndarray:
     """``rows`` sorted by id, time, mass, then ``mnow``, so that the mass never goes down
     within one printed time. The logs print the time with six digits: steps of two task files
@@ -944,7 +984,7 @@ def _time_ordered(rows: np.ndarray) -> np.ndarray:
     show a small spurious loss of mass. Rows equal in those four columns are put next to
     each other by the remaining columns, so that a repeated row is always adjacent. One
     order for the shards (so for the first and last row of a segment) and for a history."""
-    keys = ("id", "time", "mbh", "mnow")
+    keys = _ORDER_KEYS
     rows = rows[np.lexsort(tuple(rows[n] for n in reversed(keys)))]
     if len(rows) < 2:
         return rows
@@ -960,9 +1000,8 @@ def _time_ordered(rows: np.ndarray) -> np.ndarray:
     start = np.concatenate(([True], ~tie))
     group = np.cumsum(start)
     in_run = np.flatnonzero(np.concatenate(([False], tie)) | np.concatenate((tie, [False])))
-    rest = [n for n in rows.dtype.names if n not in keys]
     sub = rows[in_run]
-    inner = np.lexsort(tuple(sub[n] for n in reversed(rest)) + (group[in_run],))
+    inner = np.lexsort(_rest_keys(sub) + (group[in_run],))
     rows[in_run] = sub[inner]
     return rows
 
@@ -1035,19 +1074,55 @@ class Index:
         out["segments"] = np.diff(np.concatenate((start, [len(seg)])))
         out["t_first"] = np.minimum.reduceat(seg["t_first"], start)
         out["mbh_max"] = np.maximum.reduceat(seg["mbh_max"], start)
-        first = seg[start]
+        # The first row is the one of the segment that starts first, the last row the one of
+        # the segment that ends last: in the order of ``_time_ordered``. The segment keeps
+        # only time, mass and ``mnow``; segments equal in those are told apart by reading
+        # their end rows (rare: two task files that print the same step).
+        ends = np.concatenate((start[1:], [len(seg)])) - 1
+        first_at = start.copy()
+        for k in np.flatnonzero(_run_tied(seg, first_at, ("id", "t_first", "mbh_first",
+                                                           "mnow_first"), 1)):
+            run = _tied_run(seg, int(first_at[k]), ("id", "t_first", "mbh_first", "mnow_first"), 1)
+            first_at[k] = self._extreme_segment(seg, run, last=False)
+        order = np.lexsort((seg["mnow_last"], seg["mbh_last"], seg["t_last"], seg["id"]))
+        keys = ("id", "t_last", "mbh_last", "mnow_last")
+        last_at = order[ends].copy()
+        ordered = seg[order]
+        for k in np.flatnonzero(_run_tied(ordered, ends, keys, -1)):
+            run = order[_tied_run(ordered, int(ends[k]), keys, -1)]
+            last_at[k] = self._extreme_segment(seg, run, last=True)
+        first, last = seg[first_at], seg[last_at]
         for axis in "xyz":
             out[axis + "_first"] = first[axis + "_first"]
         out["mbh_first"] = first["mbh_first"]
-        # The last row is the one of the segment that ends last.
-        order = np.lexsort((seg["mnow_last"], seg["mbh_last"], seg["t_last"], seg["id"]))
-        last = seg[order][np.concatenate((start[1:], [len(seg)])) - 1]
         out["t_last"], out["mnow_last"], out["step_last"] = (
             last["t_last"], last["mnow_last"], last["step_last"])
         for axis in "xyz":
             out[axis + "_last"] = last[axis + "_last"]
         self._table = out
         return out
+
+    def _extreme_segment(self, seg: np.ndarray, run: np.ndarray, *, last: bool) -> int:
+        """Of the segments ``run`` (indices into ``seg``) that tie on id, time, mass and
+        ``mnow`` at one end, the index of the one whose end row comes first (or last, with
+        ``last``) in the order of the remaining columns."""
+        shards = self.manifest["shards"]
+        rows = []
+        for i in run:
+            s = seg[i]
+            name = shards[int(s["shard"])]
+            try:
+                data = np.load(self.root / "shards" / name, mmap_mode="r") if name else None
+            except FileNotFoundError:
+                raise ValueError("The index was rebuilt while this was read: ask again.") from None
+            if data is None:
+                raise ValueError("The index was rebuilt while this was read: ask again.")
+            at = int(s["start"]) + (int(s["count"]) - 1 if last else 0)
+            rows.append(np.array(data[at:at + 1]))
+            del data
+        rows = np.concatenate(rows)
+        order = np.lexsort(_rest_keys(rows))
+        return int(run[order[-1] if last else order[0]])
 
     def _all_events(self) -> np.ndarray:
         """Mass jumps inside the shards, and between the segments of one id that

@@ -1215,3 +1215,23 @@ def test_the_order_inside_a_shard_and_a_repeated_last_row_reach_the_table(tmp_pa
     assert repeated == 1 and len(rows) == 3
     assert table["mnow_last"] == rows["mnow"][-1] == 2.3e-3 and table["x_last"] == 2.0
     assert table["step_last"] == pytest.approx(rows["time"][-1] - rows["time"][-2])
+
+
+def test_endpoints_tied_in_time_mass_and_rate_are_told_apart_by_the_rest_of_the_row(tmp_path):
+    """Two task files print the same step (same time, masses, rates, dt) at x=3 and x=1: the
+    history ends at 3 (the order of the remaining columns) whichever file is named first, and
+    so does the table; the same for the first row."""
+    for swap in (False, True):
+        folder = tmp_path / f"bh{int(swap)}"
+        folder.mkdir()
+        start = [growth(9, 0, x, 1e-3, 0.0, 1e-2, t=0.1, dt=1e-9, mnow=1e-3) for x in (3.0, 1.0)]
+        end = [growth(9, 1, x, 2e-3, 0.0, 1e-2, t=0.3, dt=1e-9, mnow=2e-3) for x in (3.0, 1.0)]
+        # each file holds the first row of one position and the final row of the other
+        texts = [start[0] + end[1], start[1] + end[0]]
+        for name, text in zip((1, 0) if swap else (0, 1), texts):
+            (folder / f"blackhole_details_{name}.txt").write_text(text)
+        index = bd.build_index(folder, workers=1)
+        rows, _ = index.rows(9)
+        table = index.bh_table()[0]
+        assert [rows["x"][0], rows["x"][-1]] == [1.0, 3.0]
+        assert [table["x_first"], table["x_last"]] == [rows["x"][0], rows["x"][-1]]
