@@ -48,7 +48,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, openSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, freemem, totalmem } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
@@ -177,7 +177,7 @@ for k, v in dict(CTYPE1='RA---SIN', CRPIX1=nx / 2, CRVAL1=${ra}, CDELT1=-0.002, 
     h[k] = v
 fits.writeto(sys.argv[1], d.astype(np.float32), h, overwrite=True)
 `;
-  const r = spawnSync(PY, ['-c', code, path]);
+  const r = spawnSync(PY, ['-c', code, path], { timeout: 120000 });
   if (r.status !== 0) throw new Error(`could not write the synthetic cube: ${r.stderr}`);
   return path;
 }
@@ -613,13 +613,44 @@ async function pairedChecks() {
 // --timeout-min N (default 10): a software GL (SwiftShader) on a laptop
 // needs longer for --regressions than CI's runners.
 const RUN_MIN = Number(args['timeout-min']) > 0 ? Number(args['timeout-min']) : 10;
-setTimeout(() => {
-  console.log(`FAIL run — timed out after ${RUN_MIN} minutes`);
+function abortRun(why) {
+  console.log(`FAIL run — ${why}`);
   // Everything this run started goes with it, or the next run finds its ports taken.
   for (const p of [backend, pairFake, chrome]) { try { if (p) p.kill('SIGKILL'); } catch { /* gone */ } }
   try { if (loaderServer) loaderServer.close(); } catch { /* closed */ }
   process.exit(2);
-}, RUN_MIN * 60000).unref();
+}
+// Each group of checks is bounded as well (issue #568): a wait that never
+// ends fails its group by name, with the last check that ran, minutes before
+// the whole run's limit (and the CI job's). Default a third of the run's limit,
+// at least 4 minutes; --phase-min N to change it. A group takes 1-2 minutes on CI.
+const PHASE_MS = (Number(args['phase-min']) > 0 ? Number(args['phase-min']) : Math.max(4, RUN_MIN / 3)) * 60000;
+const progress = { phase: 'start', t0: Date.now() };
+const lastCheck = () => { const k = results.checks[results.checks.length - 1]; return k ? `${k.ok ? 'ok' : 'FAIL'} "${k.name}"` : 'none yet'; };
+async function phase(name, fn, ms = PHASE_MS) {
+  Object.assign(progress, { phase: name, t0: Date.now() });
+  let timer;
+  try {
+    return await Promise.race([fn(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${name} did not finish within ${(ms / 60000).toFixed(1)} min; last check: ${lastCheck()}`)), ms);
+    })]);
+  } finally { clearTimeout(timer); progress.phase = `after ${name}`; }
+}
+setTimeout(() => abortRun(`timed out after ${RUN_MIN} minutes in ${progress.phase}; last check: ${lastCheck()}`), RUN_MIN * 60000).unref();
+// A heartbeat with the free memory every two minutes, and the run ended at
+// once when a Linux runner is about to run out of it (one that swaps stops
+// answering and its job hangs past every limit, with no log: #568). macOS
+// counts its file cache as used memory, so the guard is Linux's only.
+{
+  let beats = 0;
+  setInterval(() => {
+    const free = freemem(), total = totalmem();
+    if (process.platform === 'linux' && free < 0.04 * total) abortRun(`memory nearly exhausted (${Math.round(free / 1e6)} of ${Math.round(total / 1e6)} MB free) in ${progress.phase}; last check: ${lastCheck()}`);
+    if (++beats % 8 === 0) {
+      console.log(`… ${progress.phase} for ${Math.round((Date.now() - progress.t0) / 1000)} s; ${results.checks.length} checks so far; ${Math.round(free / 1e6)} MB of ${Math.round(total / 1e6)} MB free`);
+    }
+  }, 15000).unref();
+}
 const cube = makeCube();
 // A second cube: another shape, and a right ascension crossing 0°.
 const cubeB = SMOKE ? null : makeCube('synthetic_ra0.fits', { shape: [24, 40, 48], ra: 0.0 });
@@ -695,17 +726,17 @@ try {
     && !(e.event === 'request-failed' && e.message.includes('/v1/render/'))).map((e) => e.event + ': ' + e.message)`);
   check('no page error', !errs.length && !c.pageErrors.length, [...errs, ...c.pageErrors].join(' / '));
   // Issue #370: isosurfaces of this cube, on the page as loaded.
-  if (ISOSURFACE) results.isosurface = await runIsosurfaceChecks({ c, check, waitFor, api, token: tokenA, results: {} });
+  if (ISOSURFACE) results.isosurface = await phase('runIsosurfaceChecks', () => runIsosurfaceChecks({ c, check, waitFor, api, token: tokenA, results: {} }));
 
-  if (args.regressions || args.menu) await runMenuChecks({ c, check, waitFor, results });
+  if (args.regressions || args.menu) await phase('runMenuChecks', () => runMenuChecks({ c, check, waitFor, results }));
   // Issue #276: every canvas's text inside its box, with this page's fonts and values (vr_text_fit.mjs).
-  if (args.regressions || args['text-fit']) await runTextFitChecks({ c, check, results });
-  if (ALLOC) await runAllocChecks({ c, check, waitFor, results, chromePid: chrome ? chrome.pid : 0, assert: !args['alloc-no-assert'] });
-  if (args.regressions) await runRegressions({ c, check, waitFor, api, python: PY, makeCube, token: tokenA, cube });
+  if (args.regressions || args['text-fit']) await phase('runTextFitChecks', () => runTextFitChecks({ c, check, results }));
+  if (ALLOC) await phase('runAllocChecks', () => runAllocChecks({ c, check, waitFor, results, chromePid: chrome ? chrome.pid : 0, assert: !args['alloc-no-assert'] }));
+  if (args.regressions) await phase('runRegressions', () => runRegressions({ c, check, waitFor, api, python: PY, makeCube, token: tokenA, cube }));
   // The real controller models drawn offscreen with the page's pipeline: dark plastic dark from every side, opaque.
-  if (args.regressions) await runControllerShadingChecks({ c, check });
+  if (args.regressions) await phase('runControllerShadingChecks', () => runControllerShadingChecks({ c, check }));
   // Before the paired checks, which end the pairing.
-  if (MEASURE) await runMeasureChecks({ c, check, waitFor, results, out: OUT, python: PY, secrets: [tokenA, tokenB], paired: PAIRED });
+  if (MEASURE) await phase('runMeasureChecks', () => runMeasureChecks({ c, check, waitFor, results, out: OUT, python: PY, secrets: [tokenA, tokenB], paired: PAIRED }));
   if (PAIRED) await pairedChecks();
   if (XRFAKE) {
     // The headset path with composition layers, then without (the fallback),
@@ -717,58 +748,58 @@ try {
       await c.evaluate(`(() => { const $ = (id) => document.getElementById(id); $('path').value = ${JSON.stringify(cube)}; $('load').click(); })()`);
       const ok = await waitFor(c, `!!(window.__vrState.open && window.__vrState.cube && /upload/.test(document.getElementById('load-status').textContent))`, 60000);
       if (!ok.value) { check(`xrfake ${variant}: cube loaded`, false); continue; }
-      await runXRFakeChecks({ c, check, waitFor, label: expectLayers ? 'layers' : 'no layers', expectLayers });
-      if (expectLayers) await runDelayedTakeoverCheck({ c, check, waitFor });
+      await phase('runXRFakeChecks', () => runXRFakeChecks({ c, check, waitFor, label: expectLayers ? 'layers' : 'no layers', expectLayers }));
+      if (expectLayers) await phase('runDelayedTakeoverCheck', () => runDelayedTakeoverCheck({ c, check, waitFor }));
     }
-    await runReloadCheck({ c, check, waitFor, path: cube });
+    await phase('runReloadCheck', () => runReloadCheck({ c, check, waitFor, path: cube }));
     // The debug cuts of issue #229, each loaded and a lasso made in VR with it.
-    await runCutChecks({ c, check, waitFor, base: BASE, token: tokenA, cube });
+    await phase('runCutChecks', () => runCutChecks({ c, check, waitFor, base: BASE, token: tokenA, cube }));
     // Issues #229/#235: lassos, cube switches in one VR session (shown at once), then the benchmark: no 3-D allocation in VR.
-    await runTex3DChecks({ c, check, waitFor, base: BASE, token: tokenA, cube,
-      other: makeCube('synthetic_tex3d_other.fits', { shape: [30, 50, 70], ra: 152 }) });
+    await phase('runTex3DChecks', () => runTex3DChecks({ c, check, waitFor, base: BASE, token: tokenA, cube,
+      other: makeCube('synthetic_tex3d_other.fits', { shape: [30, 50, 70], ra: 152 }) }));
     // Issue #237: the headset hub (a show in VR, one event per action), fewer Enter VR presses.
-    const hubOut = await runHeadsetHubChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube, cdpPort,
-      other: makeCube('synthetic_hub_other.fits', { shape: [30, 50, 70], ra: 151 }) });
+    const hubOut = await phase('runHeadsetHubChecks', () => runHeadsetHubChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube, cdpPort,
+      other: makeCube('synthetic_hub_other.fits', { shape: [30, 50, 70], ra: 151 }) }));
     results.hub = hubOut;
-    await runEntryChecks({ c, check, waitFor, base: BASE, token: tokenA, cube });
+    await phase('runEntryChecks', () => runEntryChecks({ c, check, waitFor, base: BASE, token: tokenA, cube }));
     // Issue #328: the crop's region in more detail (no 3-D allocation in VR).
-    results.cropDetail = await runCropDetailChecks({ c, check, waitFor, base: BASE, token: tokenA, out: OUT,
-      cube: makeCube('synthetic_detail.fits', { shape: [64, 128, 128], ra: 153 }) });
+    results.cropDetail = await phase('runCropDetailChecks', () => runCropDetailChecks({ c, check, waitFor, base: BASE, token: tokenA, out: OUT,
+      cube: makeCube('synthetic_detail.fits', { shape: [64, 128, 128], ra: 153 }) }));
     // Issue #317: a simulation volume's variables switched in one VR session (no 3-D allocation, each its own look).
-    results.variables = await runVariableChecks({ c, check, waitFor, api, base: BASE, token: tokenA, python: PY });
+    results.variables = await phase('runVariableChecks', () => runVariableChecks({ c, check, waitFor, api, base: BASE, token: tokenA, python: PY }));
     // Issue #357: two or three variables overlaid in one VR session (no 3-D allocation, each its own look).
-    results.overlay = await runOverlayChecks({ c, check, waitFor, api, base: BASE, token: tokenA, python: PY, shape: OVERLAY_SHAPE });
+    results.overlay = await phase('runOverlayChecks', () => runOverlayChecks({ c, check, waitFor, api, base: BASE, token: tokenA, python: PY, shape: OVERLAY_SHAPE }));
     // Issue #371: the same volume taken apart (no new load, one short session, few timed draws).
-    results.explode = await runExplodeChecks({ c, check, waitFor, base: BASE, token: tokenA, python: PY, reuse: true, cheap: true });
+    results.explode = await phase('runExplodeChecks', () => runExplodeChecks({ c, check, waitFor, base: BASE, token: tokenA, python: PY, reuse: true, cheap: true }));
     // Issue #329: a pyramid build longer than the page's request deadline (the app's room, the status line).
-    results.pyramidWait = await runPyramidWaitChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube });
+    results.pyramidWait = await phase('runPyramidWaitChecks', () => runPyramidWaitChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube }));
     // Issue #279: the source list (window, visit, flags, a found source, the VOTable and the hub's product).
-    results.sources = await runSourceListChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube });
+    results.sources = await phase('runSourceListChecks', () => runSourceListChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube }));
     // Issue #282: mask layers (load, modes, the desktop's mask command, pick, refine, undo, save).
-    results.masks = await runMaskChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube, python: PY });
+    results.masks = await phase('runMaskChecks', () => runMaskChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube, python: PY }));
     // Issue #281: the headset's view on the desktop (the menu quad drawn in, the capture's cost).
-    results.spectator = await runSpectatorChecks({ c, check, waitFor, base: BASE, token: tokenA, cube });
+    results.spectator = await phase('runSpectatorChecks', () => runSpectatorChecks({ c, check, waitFor, base: BASE, token: tokenA, cube }));
     const hubPages = async () => {
       const s = await c.evaluate('window.__vrRefine.refiner.backend().session');
       const r = await api('GET', '/v1/vr/headset', tokenA, { session: s });
       try { return JSON.parse(r.body).headsets; } catch { return null; }
     };
-    await runSinglePageChecks({ c, check, waitFor, cdpPort, connect: cdp, hubPages,
-      url: `${BASE}/vr/?debug&refine=0#token=${encodeURIComponent(tokenA)}` });
+    await phase('runSinglePageChecks', () => runSinglePageChecks({ c, check, waitFor, cdpPort, connect: cdp, hubPages,
+      url: `${BASE}/vr/?debug&refine=0#token=${encodeURIComponent(tokenA)}` }));
   }
 
-  if (SOURCES) results.sources = await runSourceListChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube });
-  if (MASKS) results.masks = await runMaskChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube, python: PY });
-  if (ENTRY) await runEntryChecks({ c, check, waitFor, base: BASE, token: tokenA, cube });
-  if (CROP_DETAIL) results.cropDetail = await runCropDetailChecks({ c, check, waitFor, base: BASE, token: tokenA, out: OUT,
-    cube: makeCube('synthetic_detail.fits', { shape: [64, 128, 128], ra: 153 }) });
-  if (VARIABLES) results.variables = await runVariableChecks({ c, check, waitFor, api, base: BASE, token: tokenA, python: PY });
-  if (OVERLAY) results.overlay = await runOverlayChecks({ c, check, waitFor, api, base: BASE, token: tokenA, python: PY, shape: OVERLAY_SHAPE });
+  if (SOURCES) results.sources = await phase('runSourceListChecks', () => runSourceListChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube }));
+  if (MASKS) results.masks = await phase('runMaskChecks', () => runMaskChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube, python: PY }));
+  if (ENTRY) await phase('runEntryChecks', () => runEntryChecks({ c, check, waitFor, base: BASE, token: tokenA, cube }));
+  if (CROP_DETAIL) results.cropDetail = await phase('runCropDetailChecks', () => runCropDetailChecks({ c, check, waitFor, base: BASE, token: tokenA, out: OUT,
+    cube: makeCube('synthetic_detail.fits', { shape: [64, 128, 128], ra: 153 }) }));
+  if (VARIABLES) results.variables = await phase('runVariableChecks', () => runVariableChecks({ c, check, waitFor, api, base: BASE, token: tokenA, python: PY }));
+  if (OVERLAY) results.overlay = await phase('runOverlayChecks', () => runOverlayChecks({ c, check, waitFor, api, base: BASE, token: tokenA, python: PY, shape: OVERLAY_SHAPE }));
   // With --overlay too: on the page its checks leave, as --regressions runs it.
-  if (EXPLODE) results.explode = await runExplodeChecks({ c, check, waitFor, base: BASE, token: tokenA, python: PY, shape: OVERLAY_SHAPE, reuse: OVERLAY, cheap: OVERLAY, out: OUT });
-  if (PYRAMID_WAIT) results.pyramidWait = await runPyramidWaitChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube });
+  if (EXPLODE) results.explode = await phase('runExplodeChecks', () => runExplodeChecks({ c, check, waitFor, base: BASE, token: tokenA, python: PY, shape: OVERLAY_SHAPE, reuse: OVERLAY, cheap: OVERLAY, out: OUT }));
+  if (PYRAMID_WAIT) results.pyramidWait = await phase('runPyramidWaitChecks', () => runPyramidWaitChecks({ c, check, waitFor, api, base: BASE, token: tokenA, cube }));
   // Issue #317: a simulation volume (log scale, box to the grid spacing, no spectral wording or tools).
-  if (SIMULATION) results.simulation = await runSimulationChecks({ c, check, waitFor, base: BASE, token: tokenA, python: PY, cube, clipPlane: CLIP_PLANE });
+  if (SIMULATION) results.simulation = await phase('runSimulationChecks', () => runSimulationChecks({ c, check, waitFor, base: BASE, token: tokenA, python: PY, cube, clipPlane: CLIP_PLANE }));
 
   if (!SMOKE) {
     // ── Loads: the path a load started with, the newest load wins ─────────

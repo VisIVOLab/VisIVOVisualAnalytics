@@ -55,7 +55,7 @@ with open(data, 'wb') as fh:
 open(data + '.head', 'w').write('\\n'.join(['float', '3', f'{nx * ny * nz} {nx} {ny} {nz} 1.0 1.0 2.0', 'little', 'rho', 'T', 'vx']) + '\\n')
 print(data)
 `;
-  const r = spawnSync(python, ['-c', code, dir], { encoding: 'utf8' });
+  const r = spawnSync(python, ['-c', code, dir], { encoding: 'utf8', timeout: 120000 });
   if (r.status !== 0) throw new Error(`could not write the overlay volume: ${r.stderr}`);
   return r.stdout.trim();
 }

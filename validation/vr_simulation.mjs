@@ -32,7 +32,7 @@ with open(data, 'wb') as fh:
 open(data + '.head', 'w').write('\\n'.join(['float', '2', f'{nx * ny * nz} {nx} {ny} {nz} 1.0 1.0 2.0', 'little', 'rho', 'vx']) + '\\n')
 print(data)
 `;
-  const r = spawnSync(python, ['-c', code, dir], { encoding: 'utf8' });
+  const r = spawnSync(python, ['-c', code, dir], { encoding: 'utf8', timeout: 120000 });
   if (r.status !== 0) throw new Error(`could not write the simulation volume: ${r.stderr}`);
   return r.stdout.trim();
 }

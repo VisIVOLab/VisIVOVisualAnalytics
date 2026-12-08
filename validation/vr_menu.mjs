@@ -197,7 +197,9 @@ export async function runMenuChecks({ c, check, waitFor, results = {} }) {
   const bench = {};
   for (const page of ['display', 'range', 'select', 'measure', 'more']) {
     await c.evaluate(`${menu}.ui.page = ${JSON.stringify(page)}`);
-    bench[page] = await c.evaluate(`${menu}.bench(40)`);
+    // 80 synchronous reads of the GPU: under SwiftShader on a busy machine
+    // that can outlast the default 30 s of one DevTools call (#568).
+    bench[page] = await c.evaluate(`${menu}.bench(40)`, 120000);
   }
   const ro = await c.evaluate(`${menu}.readout([0.5, 0.47, 0.5], 2000)`);
   results.menu = { bench, readout: ro };

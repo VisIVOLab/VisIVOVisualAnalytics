@@ -9,9 +9,13 @@
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { xrFrames } from './vr_xr_fake.mjs';
 
 const allocsIn = (p) => (p.inXR.texImage3D || 0) + (p.inXR.texStorage3D || 0);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// `n` frames of the desktop view drawn after this call, up to `ms` (issue #568:
+// a frame, not a fixed delay, before a picture or a count is read).
+const pageFrames = (c, n = 3, ms = 10000) => c.evaluate(`new Promise((r) => { let k = 0; const t = setTimeout(() => r(k), ${ms});
+  (function next() { requestAnimationFrame(() => { if (++k >= ${n}) { clearTimeout(t); r(k); } else next(); }); })(); })`, ms + 5000);
 
 export async function runCropDetailChecks({ c, check, waitFor, base, token, cube, out, results = {} }) {
   const L = 'crop detail';
@@ -34,7 +38,7 @@ export async function runCropDetailChecks({ c, check, waitFor, base, token, cube
   };
   // The coarse crop first (detail off: the same crop as the coarse cube shows it).
   await c.evaluate(`(() => { window.__vrDetail.off = true; const s = window.__vrState; s.clip = { min: [0.25, 0.25, 0.25], max: [0.5, 0.5, 0.5] }; })()`);
-  await sleep(600);
+  await pageFrames(c);
   const coarse = await shot('coarse');
   const coarseFrac = await c.evaluate('window.__vrDrawnFraction()');
   // Detail on: due once the crop has stayed still.
@@ -46,7 +50,7 @@ export async function runCropDetailChecks({ c, check, waitFor, base, token, cube
   check(`${L}: the settled crop is shown from level 0 (four times finer), its ${d.region ? d.region.dims.join('×') : '?'} voxels in the spare bank`,
     !!shown.value && d.region && d.region.level === 0 && d.region.step === 1 && d.onShow && d.onShow.onShow,
     `${shown.ms} ms after it settled; ${JSON.stringify(d.last)}`);
-  await sleep(400);
+  await pageFrames(c);
   const fine = await shot('detail');
   const fineFrac = await c.evaluate('window.__vrDrawnFraction()');
   check(`${L}: the picture is the crop's, now in more detail (different pixels, about as much drawn)`,
@@ -66,15 +70,16 @@ export async function runCropDetailChecks({ c, check, waitFor, base, token, cube
   const p0 = await c.evaluate('window.__tex3dProbe()');
   await c.evaluate(`(() => { window.__vrState.clip = { min: [0.5, 0.25, 0.25], max: [0.75, 0.5, 0.5] }; })()`);
   const inVR = await waitFor(c, '!!window.__vrDetail.shown', 15000);
+  // Frames still drawn: a count, not a rate (a SwiftShader stereo frame can
+  // take 100 ms or more on a loaded runner): 11 frames within 5 s (#568).
   const f0 = await c.evaluate('window.__xrfake.frames');
-  await sleep(1000);
-  const f1 = await c.evaluate('window.__xrfake.frames');
+  const f1 = f0 + await xrFrames(c, 11, 5000);
   const p1 = await c.evaluate('window.__tex3dProbe()');
   const last = await c.evaluate('window.__vrDetail.last');
   results.vr = last;
   check(`${L}: in VR the crop's detail is shown with no 3-D texture allocated, frames still drawn`,
     !!inVR.value && allocsIn(p1) === allocsIn(p0) && allocsIn(p1) === 0 && f1 - f0 > 10,
-    `in-VR allocations ${allocsIn(p1) - allocsIn(p0)}, texSubImage3D ${(p1.inXR.texSubImage3D || 0) - (p0.inXR.texSubImage3D || 0)}; ${f1 - f0} frames in 1 s; ${JSON.stringify(last)}`);
+    `in-VR allocations ${allocsIn(p1) - allocsIn(p0)}, texSubImage3D ${(p1.inXR.texSubImage3D || 0) - (p0.inXR.texSubImage3D || 0)}; ${f1 - f0} frames (11 wanted within 5 s); ${JSON.stringify(last)}`);
   // Dragged out of the region: the coarse cube at once, then the new region once it settles.
   await c.evaluate(`(() => { window.__vrState.clip = { min: [0, 0.25, 0.25], max: [0.25, 0.5, 0.5] }; })()`);
   const dropped = await waitFor(c, '!window.__vrDetail.shown || window.__vrDetail.shown.region.box.x0 === 0', 3000);
