@@ -118,6 +118,8 @@ void vtkWindowCube::refreshMaskedVolume()
     // so it follows the copy: made, replaced or released.
     const std::optional<visivo::defmask::Excluded> before = this->m_maskedAbove;
     const auto settle = [this, &before]() {
+        // A refined set on screen follows the volume: through the mask or not (#769).
+        this->refreshLodMask();
         if (this->m_maskedAbove == before)
             return;
         // The opacity is built from the threshold: once there is one.

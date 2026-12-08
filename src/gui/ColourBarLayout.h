@@ -285,12 +285,25 @@ inline QVector<QPair<double, QString>> scaleTicks(const std::function<double(dou
 
 /// "threshold 0.1", with "< Min" or "> Max" when the threshold lies outside the
 /// range the bar spans (the volume is then drawn in the end colour).
-inline QString thresholdCaption(double threshold, double lo, double hi)
+///
+/// The threshold lives in a float field and Min..Max in doubles: a threshold the
+/// view took from Min itself (the default mask starts there, #769) reads back a
+/// float step off it, and must not be called outside the bar for that. Two float
+/// steps of the end it is compared with are within the bar (each end has its own,
+/// so a wide range does not widen the other end's).
+///
+/// @p startsAtMask: the threshold is the default mask's start value (#769). The
+/// mask, not a cut, selects the voxels then, and the backend's colour range is
+/// clamped to the data's while the start value is the mask's own lower bound, so
+/// a start value under Min is how the view begins, not something to warn about.
+inline QString thresholdCaption(double threshold, double lo, double hi, bool startsAtMask = false)
 {
     QString caption = QStringLiteral("threshold %1").arg(QString::number(threshold, 'g', 3));
-    if (threshold < lo)
-        caption += QStringLiteral(" < Min");
-    else if (threshold > hi)
+    constexpr double kTwoFloatSteps = 2.4e-7;
+    if (threshold < lo - kTwoFloatSteps * std::abs(lo)) {
+        if (!startsAtMask)
+            caption += QStringLiteral(" < Min");
+    } else if (threshold > hi + kTwoFloatSteps * std::abs(hi))
         caption += QStringLiteral(" > Max");
     return caption;
 }

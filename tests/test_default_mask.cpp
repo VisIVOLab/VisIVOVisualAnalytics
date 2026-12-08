@@ -4,6 +4,7 @@
 #include "TestDefaultMask.h"
 
 #include "BackendClient.h"
+#include "ColourBarLayout.h"
 #include "DefaultMask.h"
 #include "RemoteLevels.h"
 
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <limits>
 
+using namespace Qt::StringLiterals;
 using namespace visivo::defmask;
 using CubeLodGeometry::Sampling;
 
@@ -180,6 +182,101 @@ void TestDefaultMask::voxelsOutsideTheMaskTakeTheInvisibleValue()
     QCOMPARE(dst[3], 4.f);
     QCOMPARE(dst[4], -9.f);
     QCOMPARE(dst[7], 8.f);
+}
+
+void TestDefaultMask::aRefinedBlockKeepsTheVoxelsThePreviewKeeps()
+{
+    // A cube of 8 voxels along x; the mask sits on a block-mean preview of
+    // stride 2 (4 samples, voxels 2 and 3 are the one it keeps).
+    const std::array<int, 3> maskDims{ 4, 1, 1 };
+    const std::uint8_t mask[4] = { 0, 1, 0, 0 };
+    const Sampling grid = Sampling::blockMean(2);
+    // The finest level: voxels 2..7 as a block with ghosts would read them.
+    const std::vector<float> fine{ 1, 2, 3, 4, 5, 6 };
+    std::vector<float> out(fine.size(), 0.f);
+    const auto kept = applyMaskToBlock(fine.data(), out.data(), { 6, 1, 1 }, { 2, 0, 0 },
+                                       Sampling::strided(1), grid, mask, maskDims, -9.f);
+    QCOMPARE(kept, std::size_t(2));
+    const std::vector<float> expected{ 1, 2, -9, -9, -9, -9 };
+    QCOMPARE(out, expected);
+    // A level that is the preview's own grid keeps exactly the mask's voxels.
+    const std::vector<float> same{ 10, 20, 30, 40 };
+    std::vector<float> same2(4, 0.f);
+    QCOMPARE(applyMaskToBlock(same.data(), same2.data(), { 4, 1, 1 }, { 0, 0, 0 }, grid, grid, mask,
+                              maskDims, -9.f),
+             std::size_t(1));
+    QCOMPARE(same2, (std::vector<float>{ -9, 20, -9, -9 }));
+    // A block that starts partway (ghost-first samples of a node) reads from its own origin.
+    std::vector<float> node(3, 0.f);
+    applyMaskToBlock(same.data() + 1, node.data(), { 3, 1, 1 }, { 1, 0, 0 }, grid, grid, mask, maskDims,
+                     -9.f);
+    QCOMPARE(node, (std::vector<float>{ 20, -9, -9 }));
+}
+
+void TestDefaultMask::aMaskSwitchReplaysTheRequestOnItsWayFirst()
+{
+    // Set A on screen, a chosen box B still being read: B is read again, so the
+    // switch does not cancel it for A; with nothing pending A is replayed.
+    struct Set
+    {
+        int id;
+        bool automatic;
+    };
+    const Set shown{ 1, true };
+    const Set box{ 2, false };
+    const Set got = setToReplay(shown, &box);
+    QCOMPARE(got.id, 2);
+    QVERIFY(!got.automatic);
+    QCOMPARE(setToReplay(shown, static_cast<const Set *>(nullptr)).id, 1);
+}
+
+void TestDefaultMask::aSessionIsToldTheSwitchOnceItsMaskIsKnown()
+{
+    MaskPush push;
+    Info plain = infoWith();
+    plain.enabled = false;
+    // No mask yet (the search still runs): nothing to send.
+    QVERIFY(!push.due(std::nullopt, true, true));
+    // The mask turns up with the session drawing plain: the wish goes, once.
+    QVERIFY(push.due(plain, true, true));
+    QVERIFY(!push.due(plain, true, true));
+    // The session follows: in step, nothing owed.
+    Info on = plain;
+    on.enabled = true;
+    QVERIFY(!push.due(on, true, true));
+    // A new session draws plain again: owed again.
+    QVERIFY(!push.due(std::nullopt, true, true));
+    QVERIFY(push.due(plain, true, true));
+    // Not live yet: kept for the next answer, not marked as sent.
+    MaskPush early;
+    QVERIFY(!early.due(plain, true, false));
+    QVERIFY(early.due(plain, true, true));
+    // The user turned it off: a session already plain owes nothing; one that
+    // draws through the mask is told.
+    MaskPush off;
+    QVERIFY(!off.due(plain, false, true));
+    QVERIFY(off.due(on, false, true));
+}
+
+void TestDefaultMask::aMaskStartBelowMinIsNotWarnedAbout()
+{
+    Info info = infoWith();
+    info.threshold = -0.0623912345678;
+    const double min = 0.00924283;
+    const double max = 3.0;
+    const double start = double(float(info.threshold));
+    QVERIFY(atMaskStart(start, info, true));
+    QVERIFY(!atMaskStart(start, info, false));
+    QVERIFY(!atMaskStart(start + 1e-3, info, true));
+    // The caption of the backend's start view: no "< Min"; a threshold the user
+    // moved below Min still says so, and the end above still does.
+    QCOMPARE(visivo::colourbar::thresholdCaption(start, min, max, atMaskStart(start, info, true)),
+             u"threshold -0.0624"_s);
+    QCOMPARE(visivo::colourbar::thresholdCaption(start, min, max, false),
+             u"threshold -0.0624 < Min"_s);
+    QVERIFY(visivo::colourbar::thresholdCaption(-0.5, min, max, atMaskStart(-0.5, info, true))
+                    .endsWith(u"< Min"_s));
+    QVERIFY(visivo::colourbar::thresholdCaption(4.0, min, max, false).endsWith(u"> Max"_s));
 }
 
 void TestDefaultMask::theExcludedValueIsNeutralInEveryBlendMode()

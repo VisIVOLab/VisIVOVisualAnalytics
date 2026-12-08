@@ -1175,6 +1175,13 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     if (this->m_remoteRangeKnown)
         this->chooseDefaultScale(this->m_remoteDataMin, this->m_remoteDataMax);
     this->refreshDefaultMaskSwitch();
+    // The switch says what the user wants; a session whose mask turned up now (or
+    // that is new) still draws plain until it is told (#769).
+    if (this->m_defaultMaskPush.due(this->m_defaultMaskRemote, this->m_defaultMaskWanted,
+                                    this->m_effectiveRenderMode == RenderMode::Remote
+                                            && this->m_remoteRenderWidget
+                                            && this->m_remoteRenderWidget->isLive()))
+        this->pushDefaultMaskToRemote();
     // The field was set with its signals blocked: the colour bar's caption
     // ("threshold N") would keep the backend's first value.
     if (levels.threshold)

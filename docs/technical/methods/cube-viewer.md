@@ -59,39 +59,127 @@ built from (the preview, the render session's cube):
 3. **Cut** at 3.5σ of the smoothed cube's own noise (median and lower-side σ,
    `noise_threshold.lower_side_noise`: no symmetry test, so a cube whose
    emission fills much of the field still has a measure).
-4. **Link**: keep the 6-connected components of at least 24 voxels
-   (`scipy.ndimage.label`; only the voxels set are read afterwards).
+4. **Link**: label the 6-connected components (`scipy.ndimage.label`; only the
+   voxels set are read afterwards) and keep those big enough to be emission.
+   How big depends on the cube. Smoothing turns a noise peak into a blob:
+   independent voxels make blobs of a few voxels, noise that is smooth over an
+   interferometer's beam makes blobs of dozens, and a fixed 24-voxel cut keeps
+   hundreds of them (on a synthetic cube of pure noise correlated over a beam of
+   about 5 voxels, 10 of 12 cubes got a mask; on a public 1.5 GB ATCA HI cube read
+   at full resolution 467 components passed, the largest component of its
+   negative mirror image having 242 voxels). The size is read from the cube: the
+   same cut applied to the mirror image (the voxels below the median by the same
+   amount) finds the noise's own components, as emission is not symmetric, and
+   `reliable_size` takes the smallest size from which the noise makes at most
+   10 % as many components of half that size as the cube has of that size (and
+   at least 5 of them, or one 5 times the noise's largest). Where the noise makes
+   under 60 components (a small cube, or a decimated preview) its tail says
+   nothing about how big a noise blob can be (a tiny cube of correlated noise has
+   one blob of a third of its voxels), the size cut gives nothing and only the
+   height of a component decides (below). The size is never below 24 voxels. It
+   is data driven, with no beam in the header.
+
+   Two things keep the noise reference honest. A negative component whose
+   deepest voxel goes further than `sqrt(2 ln N) + 1.5` sigma (N the voxels of
+   the cube, what that many independent Gaussian voxels reach) is structure, not
+   noise (absorption against a continuum source, the bowl round a source of a
+   cube without short spacings), and is left out of the noise's components; one
+   absorption feature, bigger than any noise blob, would otherwise veto the
+   emission beside it. A positive component that deep is emission by its height
+   alone, at any size from 24 voxels up, if it is also twice as deep as the
+   deepest negative component (noise is symmetric: a heavy-tailed one reaches as
+   far on both sides). Both read only voxels away from the
+   cube's faces (the boxcar repeats the end voxels, which raises the noise
+   there). In unit noise the deepest interior voxel of the smoothed cube stays
+   within 0.7 sigma of `sqrt(2 ln N)` (correlated noise included).
+5. **Scales**: steps 2 to 4 are repeated with boxcars of (spectral x sky) 3 x 3,
+   5 x 5 and 9 x 7 and the mask is the union. A faint extended line is lost in
+   the noise of a 3 x 3 x 3 average and stands out in a wider one; a wider
+   average also draws a fringe of noise along a source's edge, so a voxel found
+   only at a wider scale must also be 1.5σ of the base scale's noise above its
+   median there.
 
 The mask is on the grid of that array. The kept voxels are drawn with their
-own, unsmoothed values; `threshold` is the median (the mask selects, not a
-cut) and the colour range is the median to the 99.9th percentile of the kept
-voxels, each limited to the larger of its two spectral neighbours so a spike
-that lands on a line does not stretch it. Nothing is returned (the plain view
-stays) for a cube with fewer than 8 channels, no measurable noise, or no
-connected emission above the cut.
+own, unsmoothed values; the view starts at the 5th percentile of the kept
+voxels (never below the noise's median: the mask selects, not a cut), and the
+colour range runs from there to the 99.9th percentile of the kept voxels, each
+limited to the larger of its two spectral neighbours so a spike that lands on a
+line does not stretch it. On a faint line the bulk of the kept voxels sits at a
+few σ, and a range that starts at the median leaves it at the dark, transparent
+end of the colour map; on a bright line the 5th percentile is under the median
+and the start is unchanged. Nothing is returned (the plain view stays) for a
+cube with fewer than 8 channels, no measurable noise, or no connected emission
+that clears the size cut.
+
+Measured on public cubes (Local preview or the cube as is):
+
+| cube | kept voxels before, after | components before, after |
+|---|---|---|
+| HCG 44 HI (700 x 700 x 158) | 22,098, 37,494 | 117, 11 |
+| WALLABY HI (196 x 280 x 109) | 52,676, 80,843 | 13, 9 |
+| ATCA HI at full resolution (1046 x 952 x 398) | 44,890, 30,368 | 467, 7 |
+| ATCA HI, the preview (every 3rd voxel) | 1,954, 1,715 | 20, 2 |
+
+HCG 44 against the SoFiA-2 mask of the same cube: recall 0.44 to 0.76,
+precision 0.84 to 0.85 (Dice 0.58 to 0.80); against the published mask of Serra
+et al. (2013), recall 0.19 to 0.36 and precision 0.86 to 0.98. In the ATCA cube
+the negative and the positive components below about 130 voxels (preview) are as
+many as each other, so the preview of that cube holds one or two sources clear of the
+noise (one of them most of the voxels), and the mask shows those; the view is
+not empty because the cut is strict but because the cube is. Local and Remote
+reach the same decision on HCG 44, WALLABY and ATCA at every preview stride
+from 2 to 5 (a mask in both); a decimated preview is smoothed on its own coarser
+grid, so its mask covers more extended faint emission than the full-resolution
+one at the same voxels (28 % to 78 % of its voxels fall in the full mask, 66 % to
+100 % of the full mask's decimation is found).
 
 Synthetic checks (`tests/test_line_mask.py`): a line of 2σ peak under 9000
 spikes of 5 to 60σ is the whole mask and no spike is in it; Gaussian and
-heavy-tailed (Student t, 3 degrees) noise give none; a compact source of 200σ
+heavy-tailed (Student t, 3 degrees) noise give none, and so does noise smooth
+over a beam of up to 7 voxels (200 cubes of 2 M voxels, 144 correlated
+Student-t cubes and 2,000 cubes of 2 k to 300 k voxels, none with a mask);
+absorption beside an 8 sigma source does not remove the source; a 2 sigma source
+kept in every 3rd and 5th voxel of its cube; a 0.9σ line 12 channels by 25 pixels wide is
+missed by the 3 x 3 x 3 scale and found by the wider ones; a compact source of 200σ
 is kept; for a 9σ line the mask holds 97 % or more of what the plain threshold
 shows and more voxels; a stripe of 4x noise stays dark.
-On real cubes of 40 to 77 M voxels it costs 0.35 to 0.75 s in one thread (the
-preview's read and compression cost several seconds); the stripes of raised
+On real cubes of 40 to 77 M voxels it costs 2 to 3 s in one thread (three scales
+and the mirror image; the preview's read and compression cost several seconds),
+14 s on the 396 M voxels of the ATCA cube; the stripes of raised
 noise at a map's edge that fill a plain threshold's view are absent from it.
 
 Limits: smoothing three channels and three pixels dilutes lines narrower than
 that, and a source one voxel wide (a bright unresolved point in one channel) is
 clipped and then removed by the link. A decimated preview is smoothed on its
-own, coarser grid. The 3.5σ and 24-voxel parameters are those of the first
-version, set on these cubes; the mask is a default view, not a source finder
+own, coarser grid. Negative structure that is not noise (the bowl round a source
+of an interferometer cube without short spacings) enlarges the noise's own
+components and so raises the size cut, which is the safe side. In a decimated preview, where the noise makes under 60
+components, a deep absorption feature of the size of a noise blob (a compact,
+strong one) is not told from a heavy-tailed field's patch and raises the height
+the emission beside it must reach: a 2 sigma source with a -4 sigma absorption of
+4 voxels' width has a mask in the full cube (Remote) and none in the preview at
+every 3rd voxel (Local). Absorption big enough to be told from noise, and a
+preview with too few noise components to tell anything (every 5th voxel), do not
+have this. The *Default mask* switch and the threshold are then the user's. The mask is a default view, not a source finder
 (SoFiA's reliability and its own tools are in Sources & Kinematics).
 
 Local and Remote use the same function: the preview answer carries the mask
 (`default_mask` of [`POST /v1/cube/preview`](../backend-api/cube.md#post-v1cubepreview)),
 the render session computes it on the cube it holds in memory and draws the
 volume through it (the voxels outside the mask take the cube's minimum in the
-volume's own array; the slices read the cube). Chunked (above 256 MB) and
-out-of-core sessions keep the plain view for now.
+volume's own array; the slices read the cube). A cube streamed in by the
+shared-memory reader (chunked, 256 MB to 6 GB) gets its mask once it is
+complete, from every `stride`-th voxel (`line_mask.preview_stride`: the
+desktop's preview rule for its 100 MB target), by the same function and on the
+same grid as the local preview, so both decide alike (blanks are 0 in the
+shared cube and NaN in the preview: on the public ATCA cube 99.8 % of the
+voxels are in common). It runs on its own thread while `levels` stays pending,
+once per session. The mask stays on that coarse grid (`StridedMask`) and is
+written a slab of channels at a time, each voxel taking the nearest sample, so
+no cube-sized mask exists. The shared cube is the volume's array and the slices
+read it, so while the mask is on the volume is drawn from a copy through the
+mask, and the copy is released when it is switched off. Out-of-core sessions
+(above 6 GB, drawn from the brick pyramid) keep the plain view for now.
 
 What a client does with it: asks the preview with `default_mask: true`; draws the
 volume through the mask (the voxels outside it transparent, whatever the
@@ -111,7 +199,12 @@ statistics read the cube, and the copy is released when the switch is off, the
 view is Remote or the data are replaced. The mask is mapped to the displayed
 grid per axis by the nearest preview sample (`Sampling::index`), so it is also
 repeated over a full-resolution cube or a region. Blocks refined from a finer
-pyramid level (Refine Selected Box) are drawn from the cube, without the mask.
+pyramid level (automatic refinement and Refine Selected Box) go through the same
+mask: each block sample takes the mask voxel its cube position falls in
+(`applyMaskToBlock`), the pieces of the preview around the box are cut from the
+masked copy, and the blocks are masked copies, so the block cache keeps what the
+backend sent and a view without the mask reuses it. Turning the switch makes the
+set on screen again from the cache (`refreshLodMask`).
 In MinIP the ray takes the smallest value before the opacity, so a voxel outside
 the mask holds a value just above the data instead (the opacity is closed
 there): a value below the data would win every ray that crosses an excluded

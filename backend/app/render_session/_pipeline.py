@@ -593,6 +593,14 @@ class PipelineMixin:
                         self.view.threshold = self._default_threshold
                     self._slice_vmin = float(np.percentile(sample, 1.0))
                     self._slice_vmax = float(np.percentile(sample, 99.0))
+                    # The default line mask of the whole cube (issue #769),
+                    # found on a decimated read in the background.
+                    try:
+                        self._start_line_mask_in_background()
+                    except Exception:  # noqa: BLE001 - the plain view; the cut-over goes on
+                        self._line_mask_pending = False
+                        logger.exception("[render-session %s] default mask not started",
+                                         self.session_id)
                     logger.info(
                         "[render-session %s] cube complete percentiles "
                         "(stride=%d sample=%d): threshold=%.4g slice_vmin=%.4g "
@@ -829,7 +837,8 @@ class PipelineMixin:
             # must be released BEFORE the CubeReader tears down its
             # SharedMemory segment — otherwise we'd be reading from
             # freed pages on the way out.
-            self._vtk_intensity_array = None
+            self._vtk_intensity_array = self._unmasked_array = None
+            self._line_mask = None
             self._cube_flat_view = None
             self._log_flat = self._log_array = None
             self._image_data = None

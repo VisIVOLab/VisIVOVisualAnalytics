@@ -23,6 +23,7 @@ private slots:
     void ticksAreFiveLabelledQuarters();
     void ticksFollowTheScale();
     void thresholdCaptionSaysWhenOutsideTheRange();
+    void aThresholdTakenFromMinIsNotBelowIt();
     void slimBarKeepsTheStripAndThreeTicks();
     void ticksThinOutOnAShortBar();
     void everyBarOfAGutterSpansTheImage();
