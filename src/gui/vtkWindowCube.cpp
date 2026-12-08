@@ -7038,8 +7038,12 @@ void vtkWindowCube::refreshVolumeColorbar()
     // are drawn in Min's colour, those above Max in Max's.
     {
         const double threshold = ui->lineThreshold->text().toDouble();
-        this->m_volumeColorbar->setThreshold(this->volumeScalePosition(threshold, lo, hi),
-                                             visivo::colourbar::thresholdCaption(threshold, lo, hi));
+        const visivo::defmask::Info *mask = this->activeDefaultMask();
+        const bool atMaskStart = mask && visivo::defmask::atMaskStart(threshold, *mask,
+                                                                     this->m_defaultMaskWanted);
+        this->m_volumeColorbar->setThreshold(
+                this->volumeScalePosition(threshold, lo, hi),
+                visivo::colourbar::thresholdCaption(threshold, lo, hi, atMaskStart));
     }
     this->m_volumeColorbar->show();
     this->refreshFieldBars3d();   // one bar per field, beside this one (issue #525)

@@ -3623,6 +3623,8 @@ protected:
     std::array<int, 3> m_defaultMaskDims{ 0, 0, 0 };
     CubeLodGeometry::Sampling m_defaultMaskSampling;
     std::optional<visivo::defmask::Info> m_defaultMaskRemote;
+    /// What was sent to the session about the switch since its mask appeared.
+    visivo::defmask::MaskPush m_defaultMaskPush;
     /// The volume drawn through the mask (a copy for the volume only: the 2-D
     /// panes, the picker and the statistics read the cube), while it is on.
     vtkNew<vtkTrivialProducer> m_maskedVolumeSource;

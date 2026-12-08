@@ -76,6 +76,37 @@ inline std::optional<Info> parseInfo(const QJsonValue &value)
     return info;
 }
 
+/// Whether the client owes the backend a ``set_default_mask`` after a levels
+/// answer. A session draws plain until told, and its mask may only be there some
+/// time after the view opened (a chunked cube's search runs in the background):
+/// the switch shows the client's wish, so the wish is sent once the mask is
+/// known and the session does not draw as wished. Once per wish: a backend that
+/// does not take it is not asked at every poll.
+struct MaskPush
+{
+    std::optional<bool> sent;
+
+    bool due(const std::optional<Info> &remote, bool wanted, bool canSend)
+    {
+        if (!remote || remote->enabled == wanted) {
+            sent.reset();   // no mask yet (or gone: a new session), or in step
+            return false;
+        }
+        if (!canSend || sent == wanted)
+            return false;
+        sent = wanted;
+        return true;
+    }
+};
+
+/// True when ``threshold`` is the mask's own start value (to a float step: the
+/// field keeps it as a float), with the view drawn through the mask.
+inline bool atMaskStart(double threshold, const Info &info, bool throughMask)
+{
+    return throughMask
+            && std::abs(threshold - info.threshold) <= 2.4e-7 * std::abs(info.threshold) + 1e-30;
+}
+
 /// What the 3-D view takes when the mask arrives or the switch changes. An empty
 /// threshold or range is left as it is: the user typed it (it survives the
 /// switch), or the other view has none of its own to offer.

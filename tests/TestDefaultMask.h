@@ -26,6 +26,8 @@ private slots:
     void voxelsOutsideTheMaskTakeTheInvisibleValue();
     void aRefinedBlockKeepsTheVoxelsThePreviewKeeps();
     void aMaskSwitchReplaysTheRequestOnItsWayFirst();
+    void aSessionIsToldTheSwitchOnceItsMaskIsKnown();
+    void aMaskStartBelowMinIsNotWarnedAbout();
     void theExcludedValueIsNeutralInEveryBlendMode();
     void aMinimumIntensityRayIgnoresTheExcludedVoxels();
     void theLargestFiniteValueSkipsBlanks();

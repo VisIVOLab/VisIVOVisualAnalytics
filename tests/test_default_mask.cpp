@@ -4,6 +4,7 @@
 #include "TestDefaultMask.h"
 
 #include "BackendClient.h"
+#include "ColourBarLayout.h"
 #include "DefaultMask.h"
 #include "RemoteLevels.h"
 
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <limits>
 
+using namespace Qt::StringLiterals;
 using namespace visivo::defmask;
 using CubeLodGeometry::Sampling;
 
@@ -226,6 +228,55 @@ void TestDefaultMask::aMaskSwitchReplaysTheRequestOnItsWayFirst()
     QCOMPARE(got.id, 2);
     QVERIFY(!got.automatic);
     QCOMPARE(setToReplay(shown, static_cast<const Set *>(nullptr)).id, 1);
+}
+
+void TestDefaultMask::aSessionIsToldTheSwitchOnceItsMaskIsKnown()
+{
+    MaskPush push;
+    Info plain = infoWith();
+    plain.enabled = false;
+    // No mask yet (the search still runs): nothing to send.
+    QVERIFY(!push.due(std::nullopt, true, true));
+    // The mask turns up with the session drawing plain: the wish goes, once.
+    QVERIFY(push.due(plain, true, true));
+    QVERIFY(!push.due(plain, true, true));
+    // The session follows: in step, nothing owed.
+    Info on = plain;
+    on.enabled = true;
+    QVERIFY(!push.due(on, true, true));
+    // A new session draws plain again: owed again.
+    QVERIFY(!push.due(std::nullopt, true, true));
+    QVERIFY(push.due(plain, true, true));
+    // Not live yet: kept for the next answer, not marked as sent.
+    MaskPush early;
+    QVERIFY(!early.due(plain, true, false));
+    QVERIFY(early.due(plain, true, true));
+    // The user turned it off: a session already plain owes nothing; one that
+    // draws through the mask is told.
+    MaskPush off;
+    QVERIFY(!off.due(plain, false, true));
+    QVERIFY(off.due(on, false, true));
+}
+
+void TestDefaultMask::aMaskStartBelowMinIsNotWarnedAbout()
+{
+    Info info = infoWith();
+    info.threshold = -0.0623912345678;
+    const double min = 0.00924283;
+    const double max = 3.0;
+    const double start = double(float(info.threshold));
+    QVERIFY(atMaskStart(start, info, true));
+    QVERIFY(!atMaskStart(start, info, false));
+    QVERIFY(!atMaskStart(start + 1e-3, info, true));
+    // The caption of the backend's start view: no "< Min"; a threshold the user
+    // moved below Min still says so, and the end above still does.
+    QCOMPARE(visivo::colourbar::thresholdCaption(start, min, max, atMaskStart(start, info, true)),
+             u"threshold -0.0624"_s);
+    QCOMPARE(visivo::colourbar::thresholdCaption(start, min, max, false),
+             u"threshold -0.0624 < Min"_s);
+    QVERIFY(visivo::colourbar::thresholdCaption(-0.5, min, max, atMaskStart(-0.5, info, true))
+                    .endsWith(u"< Min"_s));
+    QVERIFY(visivo::colourbar::thresholdCaption(4.0, min, max, false).endsWith(u"> Max"_s));
 }
 
 void TestDefaultMask::theExcludedValueIsNeutralInEveryBlendMode()
