@@ -225,6 +225,15 @@ inline std::size_t applyMaskToBlock(const float *src, float *dst, const std::arr
     return applyMask(src, dst, dims, mask, maskDims, xs, ys, zs, invisible);
 }
 
+/// Which request a mask switch makes again when a refined set is on screen: the
+/// one still being read if there is one (it replaces the shown set when it lands,
+/// and may be a box the user chose), else the shown set itself.
+template <class Set>
+Set setToReplay(const Set &shown, const Set *pending)
+{
+    return pending ? *pending : shown;
+}
+
 } // namespace visivo::defmask
 
 #endif // DefaultMask_h

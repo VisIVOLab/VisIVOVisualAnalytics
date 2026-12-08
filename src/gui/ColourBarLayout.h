@@ -289,14 +289,15 @@ inline QVector<QPair<double, QString>> scaleTicks(const std::function<double(dou
 /// The threshold lives in a float field and Min..Max in doubles: a threshold the
 /// view took from Min itself (the default mask starts there, #769) reads back a
 /// float step off it, and must not be called outside the bar for that. Two float
-/// steps of the larger end are within the bar.
+/// steps of the end it is compared with are within the bar (each end has its own,
+/// so a wide range does not widen the other end's).
 inline QString thresholdCaption(double threshold, double lo, double hi)
 {
     QString caption = QStringLiteral("threshold %1").arg(QString::number(threshold, 'g', 3));
-    const double slack = 2.4e-7 * std::max(std::abs(lo), std::abs(hi));
-    if (threshold < lo - slack)
+    constexpr double kTwoFloatSteps = 2.4e-7;
+    if (threshold < lo - kTwoFloatSteps * std::abs(lo))
         caption += QStringLiteral(" < Min");
-    else if (threshold > hi + slack)
+    else if (threshold > hi + kTwoFloatSteps * std::abs(hi))
         caption += QStringLiteral(" > Max");
     return caption;
 }

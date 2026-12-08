@@ -186,6 +186,9 @@ void TestColourBarLayout::aThresholdTakenFromMinIsNotBelowIt()
     QVERIFY(!cb::thresholdCaption(double(std::nextafter(float(lo), -1.f)), lo, hi).contains(u"Min"_s));
     QVERIFY(cb::thresholdCaption(lo - 1e-3, lo, hi).endsWith(u"< Min"_s));
     QVERIFY(cb::thresholdCaption(hi + 1e-3, hi - 1., hi).endsWith(u"> Max"_s));
+    // A wide range does not widen the slack at the other end.
+    QCOMPARE(cb::thresholdCaption(0.0, 1.0, 1e8), u"threshold 0 < Min"_s);
+    QCOMPARE(cb::thresholdCaption(1e8 + 100., -1.0, 1e8), u"threshold 1e+08 > Max"_s);
 }
 
 void TestColourBarLayout::slimBarKeepsTheStripAndThreeTicks()

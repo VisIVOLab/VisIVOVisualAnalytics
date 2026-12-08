@@ -211,6 +211,23 @@ void TestDefaultMask::aRefinedBlockKeepsTheVoxelsThePreviewKeeps()
     QCOMPARE(node, (std::vector<float>{ 20, -9, -9 }));
 }
 
+void TestDefaultMask::aMaskSwitchReplaysTheRequestOnItsWayFirst()
+{
+    // Set A on screen, a chosen box B still being read: B is read again, so the
+    // switch does not cancel it for A; with nothing pending A is replayed.
+    struct Set
+    {
+        int id;
+        bool automatic;
+    };
+    const Set shown{ 1, true };
+    const Set box{ 2, false };
+    const Set got = setToReplay(shown, &box);
+    QCOMPARE(got.id, 2);
+    QVERIFY(!got.automatic);
+    QCOMPARE(setToReplay(shown, static_cast<const Set *>(nullptr)).id, 1);
+}
+
 void TestDefaultMask::theExcludedValueIsNeutralInEveryBlendMode()
 {
     // Composite and MIP: the invisible value below the data, no opacity to open.

@@ -25,6 +25,7 @@ private slots:
     void aGridPastTheMasksLastSampleIsClamped();
     void voxelsOutsideTheMaskTakeTheInvisibleValue();
     void aRefinedBlockKeepsTheVoxelsThePreviewKeeps();
+    void aMaskSwitchReplaysTheRequestOnItsWayFirst();
     void theExcludedValueIsNeutralInEveryBlendMode();
     void aMinimumIntensityRayIgnoresTheExcludedVoxels();
     void theLargestFiniteValueSkipsBlanks();

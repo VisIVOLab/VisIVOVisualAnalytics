@@ -972,7 +972,14 @@ void vtkWindowCube::refreshLodMask()
         return;
     // What is drawn is the other view of the mask: the preview shows the right
     // one at once, and the set is read again (the cache has the blocks).
-    const LodShownSet again = *this->m_lodShown;
+    // A request on its way (a Refine Selected Box over the set shown, say) is the
+    // newer one: it is the one read again, not the set it is about to replace.
+    const LodShownSet shown = *this->m_lodShown;
+    std::optional<LodShownSet> pending;
+    if (this->m_lodPending)
+        pending = LodShownSet{ this->m_lodPending->plan, this->m_lodPending->inputs,
+                               this->m_lodPending->automatic, false };
+    const LodShownSet again = visivo::defmask::setToReplay(shown, pending ? &*pending : nullptr);
     this->clearLod();
     this->startLodFetch(again.plan, again.inputs, again.automatic);
 }
