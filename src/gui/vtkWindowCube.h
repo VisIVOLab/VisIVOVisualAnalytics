@@ -526,8 +526,12 @@ private slots:
     void onVolumeLutEdited(LUTCustomizerWidget *editor);
     void onPaneLutEdited(LUTCustomizerWidget *editor, Pane2DView *pane);
     void bindVolumeLutEditor(LUTCustomizerWidget *editor);
-    /// True when a volume is held here (a preview or the full cube); false for a
-    /// view drawn only on the backend, whose display source is a 1-voxel placeholder.
+    /// True when a volume is held here (a preview or the full cube) and its voxels
+    /// are in the unit now shown; false for a view drawn only on the backend,
+    /// whose display source is a 1-voxel placeholder, and for one whose voxels
+    /// were read in the unit shown before a switch (a Remote view holds back the
+    /// new preview): the editor then plots the backend's counts, asked again in
+    /// the unit shown.
     bool volumeHasLocalData() const;
     /// The volume editor of a view with no voxels here: the backend's histogram.
     void initVolumeEditorFromBackend(LUTCustomizerWidget *editor);
@@ -4580,6 +4584,9 @@ protected:
     /// lowerBound/upperBound come from data (a preview), not the 0..1 placeholder.
     bool                  m_boundsFromData{ false };
     bool                  m_remoteRangeKnown{ false };
+    /// The display scale the voxels of the display source were read with
+    /// (volumeHasLocalData compares it with the scale shown now).
+    double                m_localCubeScale{ 1.0 };
     /// The session's data range, in the unit the window shows (the session's own
     /// numbers times sessionValueScale(), taken in adoptRemoteLevels).
     double                m_remoteDataMin{ 0.0 };

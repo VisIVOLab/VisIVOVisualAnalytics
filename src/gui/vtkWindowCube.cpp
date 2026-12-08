@@ -3605,8 +3605,10 @@ void vtkWindowCube::applyVolumeLutToPipeline(const QString &name)
             vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
     double cubeRange[2] = { this->currentCubeVisibleRange[0],
                             this->currentCubeVisibleRange[1] };
-    if (cubeImage) {
+    if (cubeImage && this->volumeHasLocalData()) {
         // GetScalarRange reflects the actual data values including any sanitisation.
+        // Voxels read in another unit than the one shown (a Remote view after a
+        // switch) keep the rescaled range above instead.
         cubeImage->GetScalarRange(cubeRange);
     }
     // Drawn only on the backend: no preview, the range it reported, so the
@@ -7657,6 +7659,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
         this->captureCamera3d(keptSeriesCamera);
 
     this->cubeDisplaySource->SetOutput(result.cubeImageData);
+    this->m_localCubeScale = this->sessionValueScale();   // read in the unit shown now
     this->cubeDisplaySource->Modified();
     result.cubeImageData->Modified();
     // The volume is drawn through the default mask on this grid (#755), or the
@@ -8527,7 +8530,8 @@ bool vtkWindowCube::volumeHasLocalData() const
 {
     // The placeholder of a view drawn only on the backend holds one voxel.
     auto *image = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
-    return image && image->GetNumberOfPoints() > 1;
+    return image && image->GetNumberOfPoints() > 1
+            && this->m_localCubeScale == this->sessionValueScale();
 }
 
 void vtkWindowCube::initVolumeEditorFromBackend(LUTCustomizerWidget *editor)
