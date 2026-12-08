@@ -230,3 +230,25 @@ void TestPaneVariables::tokens_anotherOutputHasOtherRows()
     QVERIFY(vp::rowForToken(u"T"_s, nameToRow).isEmpty());
     QVERIFY(vp::rowForToken(QString(), nameToRow).isEmpty());
 }
+
+void TestPaneVariables::tokens_aPaneStillWaitingForTheListKeepsItsVariable()
+{
+    // The layout is restored before the run's list is known: the pane waits, and a save in
+    // that moment (a layout pass) must write its variable, not "none".
+    const QHash<QString, QString> noRows;
+    const QStringList tokens = vp::layoutTokens({ QString(), QString() }, noRows,
+                                                names({ QString(), u"prs"_s }));
+    QCOMPARE(tokens, (QStringList{ QString(), u"prs"_s }));
+    // A pane that already shows a variable keeps that one over the pending name.
+    const QHash<QString, QString> rows{ { u"field-2"_s, u"vx1"_s } };
+    QCOMPARE(vp::layoutTokens({ u"field-2"_s }, rows, names({ u"prs"_s })), (QStringList{ u"vx1"_s }));
+}
+
+void TestPaneVariables::reconcile_aVariableRemovedWhileOpeningIsReadAgain()
+{
+    // Add Field's variable taken out while it was still opening: nothing holds it, a pane shows
+    // it, so the plan reads it again instead of leaving the pane on "Reading".
+    const vp::Plan p = vp::reconcile({ u"prs"_s }, {}, {});
+    QCOMPARE(p.toRead, (QStringList{ u"prs"_s }));
+    QVERIFY(p.toFree.isEmpty());
+}

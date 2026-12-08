@@ -28,4 +28,6 @@ private slots:
     void looks_aRangeThatCannotBeConvertedIsDropped();
     void tokens_savedByNameNotByRow();
     void tokens_anotherOutputHasOtherRows();
+    void tokens_aPaneStillWaitingForTheListKeepsItsVariable();
+    void reconcile_aVariableRemovedWhileOpeningIsReadAgain();
 };

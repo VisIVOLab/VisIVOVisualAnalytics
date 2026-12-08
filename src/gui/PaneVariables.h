@@ -145,12 +145,18 @@ private:
 /// time series: a slot whose view is a variable row of this window. @p rowToName maps a
 /// Session Data row id to its variable's name. Names, not row ids: the rows of another
 /// window (another output) have other ids, the variable has the same name.
+///
+/// @p pending: a pane restored before the run's list was known still names its variable; a
+/// layout saved in that moment keeps it (otherwise the saved variable is overwritten by "none").
 inline QStringList layoutTokens(const QStringList &slotProductIds,
-                                const QHash<QString, QString> &rowToName)
+                                const QHash<QString, QString> &rowToName,
+                                const SlotNames &pending = {})
 {
     QStringList out;
-    for (const QString &id : slotProductIds)
-        out << rowToName.value(id);
+    for (int i = 0; i < slotProductIds.size(); ++i) {
+        const QString name = rowToName.value(slotProductIds[i]);
+        out << (name.isEmpty() && i < visivo::panes::kSlots ? pending[i] : name);
+    }
     return out;
 }
 

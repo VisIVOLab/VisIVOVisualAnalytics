@@ -4349,6 +4349,7 @@ protected:
     visivo::panevars::Looks m_variableLooks;             ///< colour map, stretch, range, by name
     QHash<QString, QString> m_variableErrors;            ///< a variable that could not be read
     QHash<QString, int> m_variablePlane;                 ///< the plane each variable's pixels are of
+    std::array<PaneView, 4> m_pendingViewAt;             ///< the view that slot held then: a changed slot forgets it
     std::array<QString, 4> m_pendingVariablePanes;       ///< a restored layout waits for the run's list
     std::array<QPointer<QWidget>, 4> m_variableState;    ///< the "reading rho..." state of a pane
     bool m_variableReconcileQueued{ false };
@@ -4394,7 +4395,8 @@ protected:
     PaneView paneViewForVariableToken(const QString &name, int slot);
     QWidget *variableStateWidget(int slot, const PaneView &view);
     /// What "Show on Headset" hands over: the active pane's variable when it shows one.
-    void useActivePaneVariable(VrLink::Inputs &inputs) const;
+    /// False when the active pane's variable cannot be sent now; @p why says so.
+    bool useActivePaneVariable(VrLink::Inputs &inputs, QString *why) const;
     /// Open the field @p name (its record exists) on the backend as a dataset of this window.
     void openFieldAsync(const QString &name, const QString &path);
     /// The field is open as @p datasetId: held, in the units shown, and its planes (and, in the

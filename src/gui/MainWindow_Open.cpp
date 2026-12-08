@@ -1083,7 +1083,10 @@ bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
         if (!cube || !cube->hasVariable(path, this->settings->getBackendUrl()))
             continue;
         // On screen first: a pane is given to a window that is shown.
-        cube->show();
+        if (cube->isMinimized())
+            cube->showNormal();
+        else
+            cube->show();
         cube->raise();
         cube->activateWindow();
         if (cube->showVariable(path))

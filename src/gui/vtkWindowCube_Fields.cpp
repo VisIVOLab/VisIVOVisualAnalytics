@@ -447,7 +447,11 @@ void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
             // is not "opening", so adding it again reads the voxels.
             gone->opening = false;
             gone->renewReadId();
+            // The plane reads still out are dropped with the id: asked again, or the pane
+            // would wait for an answer that never comes.
+            gone->sliceInFlight.clear();
             m_paneVars.push_back(std::move(gone));
+            this->requestVariablePlanes();
         } else {
             // The field's cube on the backend goes with it (#683); its planes and
             // volume are freed with the SimField.
@@ -455,6 +459,8 @@ void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
             gone.reset();
             this->releaseBackendDataset(fieldDataset);
         }
+        // A pane that showed it (even one whose read was still opening) asks again, or says why not.
+        this->queueVariableReconcile();
         break;
     }
     this->rebuildFieldVolumes();

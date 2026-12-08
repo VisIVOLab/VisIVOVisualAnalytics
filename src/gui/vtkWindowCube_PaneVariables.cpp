@@ -227,6 +227,9 @@ void vtkWindowCube::variablesFollowUnits()
             pv->setRange(pv->rangeMin() * ratio, pv->rangeMax() * ratio);
             m_applyingPaneDisplay = was;
         }
+        for (int i = 0; i < 4; ++i)
+            if (m_paneViews[i] && m_slots[i].view == PaneView{ ViewId::Product, row })
+                m_paneViews[i]->setBarTitle(this->variableTitle(name));
         if (!this->fieldNamed(name)) {
             // Held for the panes alone: this window sets its scale; the combined view's fields
             // are set by fieldsFollowUnits.
@@ -238,6 +241,8 @@ void vtkWindowCube::variablesFollowUnits()
             f->sliceRangeKnown = false;
         }
     }
+    // The pane titles (and the main variable's) carry the unit now shown.
+    this->refreshPaneChrome();
 }
 
 bool vtkWindowCube::buildVariableProduct(SimField &f)
@@ -354,17 +359,18 @@ void vtkWindowCube::reconcilePaneVariables()
     for (int i = 0; i < 4; ++i)
         this->rememberVariableLook(i);
     QStringList shownNow = this->variablesInPanes();
-    // The variable the headset was sent stays read while it is on show there.
-    if (!m_headsetShownPath.isEmpty())
-        for (const auto &sibling : m_siblingFieldList)
-            if (sibling.second == m_headsetShownPath && sibling.second != this->filepath
-                && !shownNow.contains(sibling.first))
-                shownNow << sibling.first;
     QStringList held, combined;
     for (const auto &f : m_paneVars)
         held << f->name;
     for (const auto &f : m_fields)
         combined << f->name;
+    // The variable on show on the headset stays read while it is there, when this window
+    // holds it already: it is never read for the headset alone.
+    if (!m_headsetShownPath.isEmpty())
+        for (const auto &sibling : m_siblingFieldList)
+            if (sibling.second == m_headsetShownPath && sibling.second != this->filepath
+                && held.contains(sibling.first) && !shownNow.contains(sibling.first))
+                shownNow << sibling.first;
     // A failed read is forgotten once no pane shows the variable: picking it again retries.
     for (auto it = m_variableErrors.begin(); it != m_variableErrors.end();)
         it = shownNow.contains(it.key()) ? std::next(it) : m_variableErrors.erase(it);
@@ -453,7 +459,11 @@ void vtkWindowCube::finishVariableMount(int slot, Pane2DView *pv, const QString 
     pv->setBarTitle(name.isEmpty() ? QString() : this->variableTitle(name));
     if (name.isEmpty() || !firstMount)
         return;
-    // The look the variable had in another pane, in the output before, or in a saved layout.
+    // The look the variable has in another pane now (as the user left it), else the one it had
+    // in the output before, or in a saved layout.
+    for (int j = 0; j < 4; ++j)
+        if (j != slot && m_paneViews[j] && m_paneProductId[j] == productId)
+            this->rememberVariableLook(j);
     const auto look = m_variableLooks.lookOf(name);
     if (!look)
         return;
@@ -566,7 +576,11 @@ QStringList vtkWindowCube::variableTokens() const
     QStringList rows;
     for (const PaneSlot &s : m_slots)
         rows << (s.view.kind == ViewId::Product ? s.view.productId : QString());
-    return vp::layoutTokens(rows, rowToName);
+    vp::SlotNames pending;
+    for (int i = 0; i < 4; ++i)
+        if (m_slots[i].view == m_pendingViewAt[std::size_t(i)])
+            pending[std::size_t(i)] = m_pendingVariablePanes[std::size_t(i)];
+    return vp::layoutTokens(rows, rowToName, pending);
 }
 
 vtkWindowCube::PaneView vtkWindowCube::paneViewForVariableToken(const QString &name, int slot)
@@ -606,16 +620,24 @@ void vtkWindowCube::resolvePendingVariablePanes()
 
 // ── The headset ─────────────────────────────────────────────────────────────
 
-void vtkWindowCube::useActivePaneVariable(VrLink::Inputs &inputs) const
+bool vtkWindowCube::useActivePaneVariable(VrLink::Inputs &inputs, QString *why) const
 {
     // "Show on Headset" sends what the user is looking at: the active pane's variable. Its
     // dataset is open in this window's own session, which is the session the headset joins.
     if (m_activePane < 0 || m_activePane > 3 || m_slots[m_activePane].view.kind != ViewId::Product)
-        return;
+        return true;
     const QString name = this->variableOfRow(m_slots[m_activePane].view.productId);
-    const SimField *f = name.isEmpty() ? nullptr : this->variableNamed(name);
-    if (!f || f->datasetId.isEmpty())
-        return;
+    if (name.isEmpty())
+        return true;   // another product: the window's own cube, as before
+    const SimField *f = this->variableNamed(name);
+    if (!f || f->datasetId.isEmpty()) {
+        if (why)
+            *why = m_variableErrors.contains(name)
+                    ? u"%1 could not be read: %2"_s.arg(name, m_variableErrors.value(name))
+                    : u"%1 is still being read: try again in a moment."_s.arg(name);
+        return false;
+    }
     inputs.datasetId = f->datasetId;
     inputs.path = f->path;
+    return true;
 }
