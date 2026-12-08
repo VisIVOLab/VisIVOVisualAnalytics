@@ -353,7 +353,29 @@ def _explicit_opacity_floor(opacity_points) -> float | None:
     return floor
 
 
-def _build_opacity_tf(vmin: float, vmax: float, threshold: float):
+#: The opacity the ramp gives a voxel at the threshold.
+THRESHOLD_OPACITY = 0.25
+
+#: Through the default line mask (issue #769) the voxels at and above the
+#: threshold are signal, the noise is already gone, and the ramp starts from
+#: this opacity instead of ``THRESHOLD_OPACITY``: a faint masked voxel (the
+#: bulk of a line sits at a few sigma, in the first fifth of the colour range)
+#: is then drawn clearly, where the plain ramp's 0.25 left it dim next to the
+#: bright core. 0.4 is the plain ramp's first two steps (0.25, then 0.6 at
+#: 5 % of the span) taken at their middle: a feature three voxels deep reaches
+#: 78 % opacity, as against 58 %. It must stay under the next knee (0.6).
+#: The desktop's ``kMaskedOpacityFloor`` (DefaultMask.h) is the same number;
+#: a test on each side holds them together.
+MASKED_OPACITY_FLOOR = 0.4
+
+#: Through the mask the floor's point is kept at least this fraction of the
+#: span above ``vmin``, where the excluded voxels sit (Composite and MIP):
+#: a threshold at the data's minimum must not give them the floor's opacity.
+#: Only a threshold at (or under) the minimum is moved, to this far above it.
+MASKED_FILL_GUARD = 1e-6
+
+
+def _build_opacity_tf(vmin: float, vmax: float, threshold: float, masked: bool = False):
     """Build a vtkPiecewiseFunction matching ``vtkWindowCube::applyThresholdToPipeline``.
 
     The desktop curve is a 6-point ramp anchored at the threshold:
@@ -369,6 +391,12 @@ def _build_opacity_tf(vmin: float, vmax: float, threshold: float):
     Reproducing it byte-for-byte means the SSR and local volumes show
     the same opacity vs intensity. A ``threshold`` below ``vmin`` is taken as
     ``vmin``; above ``vmax`` everything is transparent, as on the desktop.
+
+    ``masked`` is the volume drawn through the default line mask: the opacity
+    at the threshold is ``MASKED_OPACITY_FLOOR`` (see there) in every blend
+    mode. The voxels outside the mask hold ``vmin`` (or a value above the data
+    in a minimum-intensity projection, where the caller closes the opacity),
+    so they stay fully transparent.
     """
     import vtk
     span = vmax - vmin
@@ -383,11 +411,17 @@ def _build_opacity_tf(vmin: float, vmax: float, threshold: float):
         tf.AddPoint(vmin, 0.0)
         tf.AddPoint(vmax, 0.0)
         return tf
-    knee = _opacity_floor(vmin, vmax, threshold)
+    at_threshold = THRESHOLD_OPACITY
     threshold = max(vmin, threshold)
+    if masked:
+        at_threshold = MASKED_OPACITY_FLOOR
+        if threshold <= vmin:
+            # At the minimum, where the excluded voxels sit: a point just above.
+            threshold = min(vmin + MASKED_FILL_GUARD * span, vmax)
+    knee = max(vmin, threshold - 0.01 * span)
     tf.AddPoint(vmin,                            0.00)
     tf.AddPoint(knee,                            0.00)
-    tf.AddPoint(threshold,                       0.25)
+    tf.AddPoint(threshold,                       at_threshold)
     tf.AddPoint(min(threshold + 0.05 * span, vmax), 0.60)
     tf.AddPoint(min(threshold + 0.20 * span, vmax), 0.90)
     tf.AddPoint(vmax,                            1.00)

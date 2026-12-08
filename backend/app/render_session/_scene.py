@@ -265,7 +265,8 @@ class SceneMixin:
 
         # ── 3. Transfer functions — driven by view state ─────────────
         self._color_tf   = _build_color_tf(self.view.volume_lut_name, vmin, vmax)
-        self._opacity_tf = _build_opacity_tf(vmin, vmax, self.view.threshold)
+        self._opacity_tf = _build_opacity_tf(vmin, vmax, self.view.threshold,
+                                             self._drawn_through_mask())
 
         prop = vtk.vtkVolumeProperty()
         prop.SetColor(self._color_tf)
@@ -578,6 +579,11 @@ class SceneMixin:
                 "threshold": info["threshold"], "range": list(rng) if rng else None,
                 "plain_threshold": info["plain_threshold"],
                 "plain_range": list(plain) if plain else None}
+
+    def _drawn_through_mask(self) -> bool:
+        """True while the volume is drawn through the default mask: its opacity
+        then starts from ``MASKED_OPACITY_FLOOR`` (``_build_opacity_tf``)."""
+        return bool(getattr(self, "_line_mask_on", False)) and getattr(self, "_line_mask", None) is not None
 
     def _line_mask_log(self) -> bool:
         """True while the volume draws the log10 copy of the cube (issue #328):

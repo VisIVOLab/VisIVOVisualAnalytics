@@ -924,3 +924,118 @@ def test_a_streamed_cube_through_the_mask_in_log_and_back(monkeypatch):
         assert np.array_equal(vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape), cube)
     finally:
         sess._executor.shutdown(wait=False)
+
+
+# ── The opacity floor and the range top of the masked view (issue #769) ──────
+
+
+def test_the_range_top_is_the_99th_percentile_of_the_masked_voxels():
+    from app import line_mask
+    assert line_mask._RANGE_HIGH_QUANTILE == 0.99
+    cube = _cube(line=9.0)
+    found = default_line_mask(cube)
+    from app.line_mask import _unspiked
+    values = _unspiked(cube, found.mask)
+    assert found.high == pytest.approx(float(np.quantile(values, 0.99)), rel=1e-3)
+    assert found.high < float(np.quantile(values, 0.999))
+
+
+def test_the_opacity_floor_is_the_one_the_desktop_has():
+    # Local and Remote must draw alike: DefaultMask.h holds the same number.
+    from app.render_session import _common
+    assert _common.MASKED_OPACITY_FLOOR == 0.4
+    assert _common.MASKED_OPACITY_FLOOR < 0.6           # under the ramp's next knee
+    header = Path(__file__).resolve().parents[2] / "src" / "gui" / "DefaultMask.h"
+    if not header.exists():
+        pytest.skip("the desktop sources are not next to the backend")
+    import re
+    found = re.search(r"kMaskedOpacityFloor\s*=\s*([0-9.]+)", header.read_text())
+    assert found and float(found.group(1)) == _common.MASKED_OPACITY_FLOOR
+
+
+def test_through_the_mask_the_ramp_starts_from_the_floor():
+    from app.render_session._common import MASKED_OPACITY_FLOOR, _build_opacity_tf
+    plain = _build_opacity_tf(-1.0, 9.0, 0.5)
+    masked = _build_opacity_tf(-1.0, 9.0, 0.5, True)
+    assert plain.GetValue(0.5) == pytest.approx(0.25)
+    assert masked.GetValue(0.5) == pytest.approx(MASKED_OPACITY_FLOOR)
+    # Above the threshold it joins the plain ramp's own knees and top.
+    assert masked.GetValue(1.0) == pytest.approx(0.6)
+    assert masked.GetValue(2.5) == pytest.approx(0.9)
+    assert masked.GetValue(9.0) == 1.0
+    for x in np.linspace(0.5, 9.0, 40):
+        assert masked.GetValue(x) >= plain.GetValue(x) - 1e-9
+    # Below the threshold's knee nothing is drawn, as before.
+    assert masked.GetValue(0.0) == 0.0 and masked.GetValue(-1.0) == 0.0
+
+
+def test_the_floor_never_makes_the_excluded_voxels_visible():
+    from app.render_session._common import _build_opacity_tf
+    # Excluded voxels hold the minimum (Composite, MIP). A threshold at, or
+    # below, the minimum would put the floor on them.
+    for threshold in (-1.0, -2.0, -0.9999, -0.5):
+        tf = _build_opacity_tf(-1.0, 9.0, threshold, True)
+        assert tf.GetValue(-1.0) == 0.0, threshold
+        # The log scale's fill lies one decade under the data: below the range.
+        assert tf.GetValue(-2.0) == 0.0
+    # Nothing reaches the threshold: still nothing drawn, floor or not.
+    tf = _build_opacity_tf(-1.0, 9.0, 9.5, True)
+    assert tf.GetValue(9.0) == 0.0
+
+
+def test_a_session_asks_for_the_floor_only_through_the_mask():
+    cube = _cube(shape=(64, 160, 160), spikes=6000, spike_lo=5.0, spike_hi=60.0, line=2.5)
+    sess = _session_with_cube(cube)
+    try:
+        sess._start_line_mask(cube, sess._vmin, sess._vmax)
+        assert not sess._drawn_through_mask()
+        sess._set_default_mask_on_thread(True)
+        assert sess._drawn_through_mask()
+        sess._set_default_mask_on_thread(False)
+        assert not sess._drawn_through_mask()
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_the_floor_keeps_the_excluded_voxels_closed_in_every_blend_mode():
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    from app.render_session._common import MASKED_OPACITY_FLOOR, _build_opacity_tf
+    cube = _cube(shape=(64, 160, 160), spikes=6000, spike_lo=5.0, spike_hi=60.0, line=2.5)
+    sess = _session_with_cube(cube)
+    try:
+        sess._start_line_mask(cube, sess._vmin, sess._vmax)
+        sess._set_default_mask_on_thread(True)
+        keep = sess._line_mask
+        threshold = sess._default_threshold
+        # Composite and MIP: the excluded voxels hold the minimum, which has no opacity
+        # even with the threshold at the minimum.
+        for thr in (threshold, sess._vmin):
+            tf = _build_opacity_tf(sess._vmin, sess._vmax, thr, sess._drawn_through_mask())
+            drawn = vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape)
+            assert (tf.GetValue(float(drawn[~keep][0])) == 0.0)
+        tf = _build_opacity_tf(sess._vmin, sess._vmax, threshold, sess._drawn_through_mask())
+        assert tf.GetValue(threshold) == pytest.approx(MASKED_OPACITY_FLOOR)
+        # MinIP: closed above the data, the floor below it.
+        sess.view.blend_mode = 2
+        sess._apply_blend_mode_on_thread(2)
+        excluded = sess._line_mask_excluded_value()
+        sess._close_opacity_above_data(tf)
+        assert tf.GetValue(excluded) == 0.0
+        assert tf.GetValue(float(np.nanmax(cube))) == pytest.approx(1.0)
+        assert tf.GetValue(threshold) == pytest.approx(MASKED_OPACITY_FLOOR)
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_a_bright_outlier_does_not_move_a_valid_threshold_up():
+    from app.render_session._common import MASKED_OPACITY_FLOOR, _build_opacity_tf
+    # A span of a million: faint masked emission at 1 keeps the floor's opacity.
+    tf = _build_opacity_tf(-5.0, 1e6, 1.0, True)
+    assert tf.GetValue(1.0) == pytest.approx(MASKED_OPACITY_FLOOR)
+    assert tf.GetValue(-5.0) == 0.0
+
+
+def test_a_threshold_above_the_minimum_is_never_moved_whatever_the_span():
+    from app.render_session._common import MASKED_OPACITY_FLOOR, _build_opacity_tf
+    tf = _build_opacity_tf(-5.0, 1e9, 1.0, True)
+    assert tf.GetValue(1.0) == pytest.approx(MASKED_OPACITY_FLOOR)

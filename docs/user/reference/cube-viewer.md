@@ -315,8 +315,10 @@ independent, and a cube of pure noise gets no mask. Isolated spikes, single
 noisy pixels and the noisier stripes along the edge of a map do not pass. The
 voxels it keeps are drawn with their own values; the threshold starts at the
 faint end of the kept voxels (never below the cube's median) and the colour map
-runs from there to the 99.9th percentile of the kept voxels, so the bulk of a
-faint line is not at the dark end of the map. A faint cube may hold only a few
+runs from there to the 99th percentile of the kept voxels, so the bulk of a
+faint line is not at the dark end of the map. Through the mask the opacity
+starts from 0.4 at the threshold (0.25 without the mask), so the faint kept
+voxels are drawn clearly; the voxels outside the mask stay invisible. A faint cube may hold only a few
 sources clear of its noise; the mask then shows those and nothing else.
 
 A *Default mask* switch next to the threshold turns it off, and the view goes

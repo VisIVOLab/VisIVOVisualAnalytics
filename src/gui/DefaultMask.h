@@ -107,6 +107,16 @@ inline bool atMaskStart(double threshold, const Info &info, bool throughMask)
             && std::abs(threshold - info.threshold) <= 2.4e-7 * std::abs(info.threshold) + 1e-30;
 }
 
+/// True when the view is through the mask and its threshold is not the mask's
+/// start although the user did not type it: another default got in (the
+/// session's, in the file's unit, while the view shows the preview's; the plain
+/// view's, kept across a blend switch or a reload). With the mask on and the
+/// threshold not the user's, the threshold is the mask's start value.
+inline bool startIsStale(double threshold, const Info &info, bool throughMask, bool thresholdTyped)
+{
+    return throughMask && !thresholdTyped && !atMaskStart(threshold, info, true);
+}
+
 /// What the 3-D view takes when the mask arrives or the switch changes. An empty
 /// threshold or range is left as it is: the user typed it (it survives the
 /// switch), or the other view has none of its own to offer.
@@ -131,6 +141,47 @@ inline Adopt adopt(const Info &info, bool throughMask, bool thresholdTyped, bool
         a.rangeToData = !range.has_value();
     }
     return a;
+}
+
+/// The opacity the ramp gives a voxel at the threshold, plain or through the
+/// mask. Through the default mask (#769) the voxels at and above the threshold
+/// are signal, the noise is gone, and the ramp starts from the floor: a faint
+/// masked voxel, where the bulk of a line sits, is then drawn clearly instead of
+/// dim next to the bright core. 0.4 is the plain ramp's first two steps (0.25,
+/// then 0.6 at 5 % of the span) taken at their middle: a feature three voxels
+/// deep reaches 78 % opacity, as against 58 %. It stays under the next knee
+/// (0.6). The backend's ``MASKED_OPACITY_FLOOR`` (render_session/_common.py) is
+/// the same number, so Local and Remote draw alike; a test on each side holds
+/// them together.
+constexpr double kThresholdOpacity = 0.25;
+constexpr double kMaskedOpacityFloor = 0.4;
+
+/// With the floor, the floor's point is kept at least this fraction of the span
+/// above the range's lower end, where the excluded voxels sit (Composite, MIP):
+/// a threshold at the minimum must not give them the floor's opacity. Only a
+/// threshold at the minimum is moved (``RampStart::lowest``); one above it is
+/// never, whatever the span. The
+/// backend's ``MASKED_FILL_GUARD``.
+constexpr double kMaskedFillGuard = 1e-6;
+
+/// What the ramp does at the threshold: its opacity there, and where a
+/// threshold at the minimum is taken instead (the minimum itself through the
+/// plain ramp).
+struct RampStart
+{
+    double opacity = kThresholdOpacity;
+    double lowest = 0.;
+};
+
+inline RampStart rampStart(bool throughMask, double lower, double upper)
+{
+    RampStart r;
+    r.lowest = lower;
+    if (throughMask) {
+        r.opacity = kMaskedOpacityFloor;
+        r.lowest = std::min(lower + kMaskedFillGuard * (upper - lower), upper);
+    }
+    return r;
 }
 
 /// The 3-D view's blend mode that projects the minimum along the ray (the

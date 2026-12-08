@@ -1134,7 +1134,12 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     // cube still streaming in) leaves the plain view.
     this->m_defaultMaskRemote = levels.defaultMask;
     std::optional<std::pair<double, double>> startRange;
-    if (levels.threshold && !this->m_userSetThreshold && !typing) {
+    // A view that is Local keeps its own threshold and range: the session's are
+    // in the file's unit and on the session's grid, and its answer (a session made
+    // in the background, a late poll) must not replace the preview's (#769).
+    const bool viewIsLocal = this->m_effectiveRenderMode == RenderMode::Local
+            && !this->m_remoteSwitchInProgress && this->m_initialThresholdApplied;
+    if (levels.threshold && !this->m_userSetThreshold && !typing && !viewIsLocal) {
         double threshold = *levels.threshold;
         std::optional<std::pair<double, double>> maskRange;
         bool throughMask = false;

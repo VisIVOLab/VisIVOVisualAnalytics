@@ -34,4 +34,8 @@ private slots:
     void backInLocalAnUntypedPlainViewTakesTheMasksOne();
     void aPreviewAnswerCarriesTheDecodedMask();
     void aMaskThatDoesNotFitLeavesThePlainPreview();
+    void throughTheMaskTheRampStartsFromTheFloor();
+    void theFloorNeverReachesTheMinimumWhereTheExcludedVoxelsSit();
+    void theFloorIsTheBackendsFloor();
+    void aThresholdThatIsNotTheMasksStartIsPutBack();
 };
