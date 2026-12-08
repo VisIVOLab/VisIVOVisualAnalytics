@@ -31,4 +31,5 @@ private slots:
     void tokens_aPaneStillWaitingForTheListKeepsItsVariable();
     void reconcile_aVariableRemovedWhileOpeningIsReadAgain();
     void tokens_aSavedPlutoLayoutFindsItsVariablesInTheNextOutput();
+    void tokens_aSaveBeforeTheRowsExistKeepsTheNames();
 };

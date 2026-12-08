@@ -37,6 +37,7 @@
 #include <QDebug>
 #include <QDockWidget>   // WorkspaceChrome::inspectorDock() is inline in its header
 #include <QLabel>
+#include <QSettings>
 #include <QStatusBar>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -583,26 +584,47 @@ QStringList vtkWindowCube::variableTokens() const
     QStringList rows;
     for (const PaneSlot &s : m_slots)
         rows << (s.view.kind == ViewId::Product ? s.view.productId : QString());
-    vp::SlotNames pending;
-    for (int i = 0; i < 4; ++i)
-        if (m_slots[i].view == m_pendingViewAt[std::size_t(i)])
-            pending[std::size_t(i)] = m_pendingVariablePanes[std::size_t(i)];
-    return vp::layoutTokens(rows, rowToName, pending);
+    // A name still waiting is saved as it is: whatever the fill order put in the slot meanwhile,
+    // a save must not wipe what the user left there.
+    return vp::layoutTokens(rows, rowToName, m_pendingVariablePanes);
 }
 
 vtkWindowCube::PaneView vtkWindowCube::paneViewForVariableToken(const QString &name, int slot)
 {
     if (name.isEmpty())
         return {};
-    if (!this->paneVariablesAvailable()) {
-        // The constructor restores the saved layout before the run's list is known: the
-        // pane waits for setSiblingFields.
-        if (slot >= 0 && slot < 4)
+    const QString row = this->paneVariablesAvailable() ? this->variableRow(name) : QString();
+    if (row.isEmpty()) {
+        // The constructor restores the saved layout before the run's list is known, or the
+        // rows are not made yet: the pane waits, and the name is kept until it resolves.
+        if (slot >= 0 && slot < 4) {
             m_pendingVariablePanes[std::size_t(slot)] = name;
+            qInfo().noquote() << u"[panevars] pane %1 waits for %2"_s.arg(slot + 1).arg(name);
+        }
         return {};
     }
-    const QString row = this->variableRow(name);
-    return row.isEmpty() ? PaneView{} : PaneView{ ViewId::Product, row };
+    return PaneView{ ViewId::Product, row };
+}
+
+void vtkWindowCube::parkSavedVariablePanes()
+{
+    // The saved layout's variables, read where the run's list arrives: the constructor's
+    // restore names them too, but nothing there may be relied on to have kept them (the fill
+    // order, a save in between). Only for the same layout as was saved.
+    QSettings s;
+    s.beginGroup(u"layout_v2/cube"_s);
+    const QStringList tokens = s.value(u"viewVariables"_s).toStringList();
+    const int savedCount = s.value(u"paneCount"_s, 1).toInt();
+    s.endGroup();
+    if (savedCount != m_paneCount)
+        return;
+    for (int i = 0; i < 4 && i < tokens.size(); ++i) {
+        if (tokens[i].isEmpty() || !m_pendingVariablePanes[std::size_t(i)].isEmpty()
+            || !this->variableOfRow(m_slots[i].view.productId).isEmpty())
+            continue;
+        m_pendingVariablePanes[std::size_t(i)] = tokens[i];
+        qInfo().noquote() << u"[panevars] pane %1 takes %2 from the saved layout"_s.arg(i + 1).arg(tokens[i]);
+    }
 }
 
 void vtkWindowCube::resolvePendingVariablePanes()
@@ -617,12 +639,20 @@ void vtkWindowCube::resolvePendingVariablePanes()
         const QString name = m_pendingVariablePanes[std::size_t(i)];
         if (name.isEmpty())
             continue;
-        m_pendingVariablePanes[std::size_t(i)].clear();
+        m_pendingVariablePanes[std::size_t(i)].clear();   // parked again below when it must wait
+        // A name the list has no row for (another output, or the rows are not made yet) is
+        // looked up again at the next settle: it is kept, not dropped.
+        const QString ref = vs::fieldReference(m_siblingFieldList, name);
+        if (ref.isEmpty() || ref == this->filepath) {
+            qInfo().noquote() << u"[panevars] pane %1: %2 is not a variable to show here"_s.arg(i + 1).arg(name);
+            m_pendingVariablePanes[std::size_t(i)].clear();
+            continue;
+        }
         const PaneView view = this->paneViewForVariableToken(name, i);
         qInfo().noquote() << u"[panevars] restored pane %1: %2 -> %3"_s.arg(i + 1).arg(
-                name, view.isNone() ? u"not in this output"_s : view.productId);
+                name, view.isNone() ? u"waits"_s : view.productId);
         if (view.isNone())
-            continue;   // this output has no such variable: the pane keeps what the fill gave it
+            continue;   // its row is not there yet: paneViewForVariableToken parked it again
         m_slots[i].view = view;
         if (visible[std::size_t(i)])
             this->mountView(i);

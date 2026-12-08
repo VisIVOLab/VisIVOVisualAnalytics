@@ -14582,10 +14582,6 @@ void vtkWindowCube::applyLayoutState(const PaneLayoutState &st)
     m_restoringLayout = true;   // applyPaneLayout must not re-save (would clobber states)
     applyPaneLayout(st.paneCount);     // re-mounts, re-fits, re-chromes
     m_restoringLayout = false;
-    // A pane waiting for the run's list is saved by its variable only while it still holds the
-    // view the fill order gave it (#798).
-    for (int i = 0; i < 4; ++i)
-        m_pendingViewAt[std::size_t(i)] = m_slots[i].view;
     if (m_paneSplitter && !st.splitterState.isEmpty())
         m_paneSplitter->restoreState(st.splitterState);
     if (m_leftColumn && !st.leftColumnState.isEmpty())
@@ -17117,6 +17113,7 @@ void vtkWindowCube::setSiblingFields(const QList<QPair<QString, QString>> &field
     this->rebuildFieldsPanel();
     // Panes restored from a saved layout were waiting for the list (#798), and the dropdowns
     // offer the variables now.
+    this->parkSavedVariablePanes();
     this->resolvePendingVariablePanes();
     this->refreshPaneChrome();
 }

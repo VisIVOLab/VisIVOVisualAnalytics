@@ -4362,7 +4362,6 @@ protected:
     visivo::panevars::Looks m_variableLooks;             ///< colour map, stretch, range, by name
     QHash<QString, QString> m_variableErrors;            ///< a variable that could not be read
     QHash<QString, int> m_variablePlane;                 ///< the plane each variable's pixels are of
-    std::array<PaneView, 4> m_pendingViewAt;             ///< the view that slot held then: a changed slot forgets it
     std::array<QString, 4> m_pendingVariablePanes;       ///< a restored layout waits for the run's list
     std::array<QPointer<QWidget>, 4> m_variableState;    ///< the "reading rho..." state of a pane
     bool m_variableReconcileQueued{ false };
@@ -4402,6 +4401,7 @@ protected:
     /// A variable that failed to open leaves the window.
     void discardVariable(const QString &name);
     void rememberVariableLook(int slot);
+    void parkSavedVariablePanes();
     void resolvePendingVariablePanes();
     /// The pane's variable (or "") for a saved layout, and back.
     QStringList variableTokens() const;

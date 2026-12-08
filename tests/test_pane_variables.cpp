@@ -274,3 +274,23 @@ void TestPaneVariables::tokens_aSavedPlutoLayoutFindsItsVariablesInTheNextOutput
     // Waiting for the list, then saved again: the names are kept.
     QCOMPARE(vp::layoutTokens({ QString(), QString(), QString(), QString() }, {}, names(saved)), saved);
 }
+
+void TestPaneVariables::tokens_aSaveBeforeTheRowsExistKeepsTheNames()
+{
+    // The order that wiped a restored layout: the run's list is known, the Field rows are not
+    // made yet, the layout is saved (the slots hold other views by then), and the rows arrive.
+    const QStringList waiting{ QString(), QString(), u"prs"_s, u"vx2"_s };
+    const vp::SlotNames pending = names(waiting);
+    const QHash<QString, QString> noRows;
+    // Slots that show the 3-D view, the slice, and whatever the fill order gave the others.
+    const QStringList saved = vp::layoutTokens({ QString(), QString(), QString(), QString() }, noRows, pending);
+    QCOMPARE(saved, waiting);
+    // The rows arrive: every waiting name finds its row.
+    const QHash<QString, QString> nameToRow{ { u"prs"_s, u"field-3"_s }, { u"vx2"_s, u"field-5"_s } };
+    for (int i = 0; i < 4; ++i)
+        QCOMPARE(vp::rowForToken(saved[i], nameToRow).isEmpty(), saved[i].isEmpty());
+    // Once resolved (the slot shows the row) the name comes from the row, not from the wait.
+    const QHash<QString, QString> rowToName{ { u"field-3"_s, u"prs"_s } };
+    QCOMPARE(vp::layoutTokens({ QString(), QString(), u"field-3"_s, QString() }, rowToName, vp::SlotNames{})[2],
+             u"prs"_s);
+}
