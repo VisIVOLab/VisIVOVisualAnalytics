@@ -355,6 +355,7 @@ void vtkWindowCube::queueVariableReconcile()
 void vtkWindowCube::reconcilePaneVariables()
 {
     m_variableReconcileQueued = false;
+    this->resolvePendingVariablePanes();
     if (m_paneVars.empty() && !this->paneVariablesAvailable())
         return;
     // What each pane made of its variable, before a variable is let go.
@@ -602,18 +603,25 @@ vtkWindowCube::PaneView vtkWindowCube::paneViewForVariableToken(const QString &n
 
 void vtkWindowCube::resolvePendingVariablePanes()
 {
+    if (!this->paneVariablesAvailable())
+        return;   // the list is not here yet: the names wait
+    // By the layout, not by widget state: a window that is not on screen yet has no pane that
+    // reads as shown, and the name used to be dropped there.
+    const auto visible = visivo::panes::visibleSlots(m_paneCount, m_paneAppliedStacked);
     bool any = false;
     for (int i = 0; i < 4; ++i) {
         const QString name = m_pendingVariablePanes[std::size_t(i)];
+        if (name.isEmpty())
+            continue;
         m_pendingVariablePanes[std::size_t(i)].clear();
-        if (name.isEmpty() || !this->paneVariablesAvailable() || !m_slots[i].frame
-            || m_slots[i].frame->isHidden())
-            continue;
         const PaneView view = this->paneViewForVariableToken(name, i);
+        qDebug().noquote() << u"[panevars] restored pane %1: %2 -> %3"_s.arg(i + 1).arg(
+                name, view.isNone() ? u"not in this output"_s : view.productId);
         if (view.isNone())
-            continue;
+            continue;   // this output has no such variable: the pane keeps what the fill gave it
         m_slots[i].view = view;
-        this->mountView(i);
+        if (visible[std::size_t(i)])
+            this->mountView(i);
         any = true;
     }
     if (any)

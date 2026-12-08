@@ -252,3 +252,25 @@ void TestPaneVariables::reconcile_aVariableRemovedWhileOpeningIsReadAgain()
     QCOMPARE(p.toRead, (QStringList{ u"prs"_s }));
     QVERIFY(p.toFree.isEmpty());
 }
+
+void TestPaneVariables::tokens_aSavedPlutoLayoutFindsItsVariablesInTheNextOutput()
+{
+    // The strings of a real saved layout: four panes, the last two on prs and vx2, in a run
+    // whose window is on rho. A relaunch restores the names before the run's list is known.
+    const QString base = u"/d/test_sims_visivo/data.0064.dbl::pluto-var="_s;
+    const vp::Siblings run{ { u"rho"_s, base + u"rho"_s }, { u"prs"_s, base + u"prs"_s },
+                            { u"vx1"_s, base + u"vx1"_s }, { u"vx2"_s, base + u"vx2"_s } };
+    const QStringList saved{ QString(), QString(), u"prs"_s, u"vx2"_s };
+    // The rows of this window, by variable name (a window of another output has other ids).
+    QHash<QString, QString> nameToRow;
+    int n = 1;
+    for (const auto &s : vp::choices(run, base + u"rho"_s))
+        nameToRow.insert(s.first, u"field-%1@%2#win1"_s.arg(++n).arg(s.second));
+    QCOMPARE(vp::choices(run, base + u"rho"_s).size(), 3);
+    for (int i = 0; i < 4; ++i) {
+        const QString row = vp::rowForToken(saved[i], nameToRow);
+        QCOMPARE(row.isEmpty(), saved[i].isEmpty());
+    }
+    // Waiting for the list, then saved again: the names are kept.
+    QCOMPARE(vp::layoutTokens({ QString(), QString(), QString(), QString() }, {}, names(saved)), saved);
+}
