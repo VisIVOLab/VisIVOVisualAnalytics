@@ -7,6 +7,7 @@
 // went before: a product pane (moment), a window of its own that is also a
 // Session Data row (channel maps, noise result), the 3-D view (levels).
 
+#include "ToolRowText.h"
 #include "vtkWindowCube.h"
 
 #include "ChannelMapsSettings.h"
@@ -59,6 +60,7 @@ void vtkWindowCube::setupMomentTool()
 {
     QAction *action = ui->actionComputeMoment;
     action->setCheckable(true);
+    ToolRowText::markPanelTool(action);
     QObject::connect(action, &QAction::toggled, this, [this](bool on) {
         if (!this->momentController)
             return;
@@ -103,6 +105,7 @@ void vtkWindowCube::setupNoiseTool()
     if (!this->actionEstimateNoise || !this->noiseController)
         return;
     this->actionEstimateNoise->setCheckable(true);
+    ToolRowText::markPanelTool(this->actionEstimateNoise);
     QObject::connect(this->actionEstimateNoise, &QAction::toggled, this, [this](bool on) {
         if (on)
             this->noiseController->startEstimation();
@@ -122,6 +125,7 @@ void vtkWindowCube::setupChannelMapsTool()
     if (!this->m_actChannelMaps)
         return;
     this->m_actChannelMaps->setCheckable(true);
+    ToolRowText::markPanelTool(this->m_actChannelMaps);
     QObject::connect(this->m_actChannelMaps, &QAction::toggled, this,
                      [this](bool on) { this->setChannelMapsToolOn(on); });
 }
@@ -184,6 +188,7 @@ void vtkWindowCube::setupIsoLevelsTool()
 {
     m_actIsoLevels = ui->menuTools->addAction(u"Isosurface Levels"_s);
     m_actIsoLevels->setCheckable(true);
+    ToolRowText::markPanelTool(m_actIsoLevels);
     m_actIsoLevels->setToolTip(
             u"Draw several nested isosurfaces at once: a number of levels spaced linearly or "
             u"logarithmically between two values, or a list, each with its own colour and "

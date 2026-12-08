@@ -1372,7 +1372,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     this->actionPolylineRegion->setToolTip(
             u"Click each vertex of a path (a jet, a filament, a ridge), double-click to finish: "
             u"kept as a line region of the list, with vertices to drag. Its values along the "
-            u"path: Tools ▸ Profile Along Path."_s);
+            u"path: Tools ▸ Regions ▸ Profile Along Path."_s);
     this->actionPointRegion->setToolTip(
             u"Click a pixel: its value and its position, kept as a point region of the list."_s);
     this->actionLineRegion->setToolTip(

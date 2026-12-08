@@ -15,6 +15,7 @@
 // The model and residual maps are image products that mount in a pane, as every
 // generator's map does.
 
+#include "ToolRowText.h"
 #include "vtkWindowCube.h"
 #include "ui_vtkWindowCube.h"
 
@@ -50,6 +51,7 @@ void vtkWindowCube::setupImageFit()
 {
     m_actImageFit = ui->menuTools->addAction(u"Gaussian Components"_s);
     m_actImageFit->setCheckable(true);
+    ToolRowText::markPanelTool(m_actImageFit);
     m_actImageFit->setToolTip(
             u"Fit elliptical Gaussian components to the selected region of the 2D slice or of "
             u"a moment map: position, size, position angle and flux with errors, and the "

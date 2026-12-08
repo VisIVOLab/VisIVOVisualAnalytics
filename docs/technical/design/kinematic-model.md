@@ -182,7 +182,7 @@ so is one whose spectral axis is not the last FITS axis (422).
 
 In the cube viewer, **Fit from the lasso selection** in the Kinematic Model
 dialog runs it on the selection on screen, with the session's noise estimate
-(Tools ▸ Estimate Noise) as σ when there is one. It fills in the parameters and
+(Tools ▸ Statistics ▸ Estimate Noise) as σ when there is one. It fills in the parameters and
 the ring table, which stay editable, and adds to Session Data the velocity field,
 the two model velocity fields, the two residual maps (signed, on a range
 symmetric about zero), the integrated spectrum and the source's measures — each

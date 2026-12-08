@@ -1,0 +1,56 @@
+#ifndef TOOL_ROW_TEXT_H
+#define TOOL_ROW_TEXT_H
+// ToolRowText.h
+// How a row of the Inspector's Analysis list is worded, as pure logic.
+//
+// The list holds two kinds of action that used to look alike: a command (it
+// runs, nothing stays on) and a setting or mode (Live Region Spectrum, a region
+// tool, Headset Activity), which has a state. A flat text row for a state says
+// nothing about it, and a click can switch the thing off without the user
+// noticing. A checkable action therefore carries its state in the label, as a
+// check box does; a command keeps its plain text.
+
+#include <QObject>
+#include <QString>
+#include <QVariant>
+
+namespace ToolRowText {
+
+/// The glyph in front of a checkable row's label.
+inline QString checkMark(bool on)
+{
+    return on ? QStringLiteral(u"☑") : QStringLiteral(u"☐");
+}
+
+/// Property on an action whose checked state only means "its settings panel is
+/// open in the Inspector": Compute Moment, Channel Maps, Estimate Noise and the
+/// other tools that are run from a button in their panel and leave a product. A
+/// check box there reads as a setting that is on or off, when the user sees a
+/// command; the action stays checkable (it is what shows and hides the panel).
+inline constexpr char kPanelToolProperty[] = "visivoPanelTool";
+
+/// Mark an action as a panel tool: no check mark in the Analysis list.
+inline void markPanelTool(QObject *action)
+{
+    if (action)
+        action->setProperty(kPanelToolProperty, true);
+}
+
+/// True when a row shows an on/off mark: a checkable action that is a real
+/// setting or mode (Live Region Spectrum, a region shape, Headset Activity),
+/// not a panel tool.
+inline bool showsState(bool checkable, bool panelTool)
+{
+    return checkable && !panelTool;
+}
+
+/// The label as drawn: "text" for a command or panel tool, "<mark> text" for a
+/// setting or mode.
+inline QString rowLabel(const QString &text, bool showsStateMark, bool checked)
+{
+    return showsStateMark ? checkMark(checked) + QLatin1Char(' ') + text : text;
+}
+
+}   // namespace ToolRowText
+
+#endif   // TOOL_ROW_TEXT_H

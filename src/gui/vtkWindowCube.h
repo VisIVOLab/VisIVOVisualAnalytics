@@ -786,7 +786,7 @@ private:
     QComboBox     *m_specInspFitRange  { nullptr };
     QPushButton   *m_specInspFit       { nullptr };
     QPushButton   *m_specInspClearFit  { nullptr };   ///< remove the fitted-curve overlay
-    QPushButton   *m_specInspFitLines  { nullptr };   ///< switches Tools ▸ Spectral Line Fit on/off
+    QPushButton   *m_specInspFitLines  { nullptr };   ///< switches Tools ▸ Spectral ▸ Spectral Line Fit on/off
     QPushButton   *m_specInspLoadLines { nullptr };
     QPushButton   *m_specInspClearLines{ nullptr };
     QPushButton   *m_specInspPin       { nullptr };
@@ -1675,6 +1675,9 @@ protected:
     bool m_keepAllRunning{ false };
     QPointer<QAction> m_actKeepAllRegionSpectra;
     void setLiveRegionSpectra(bool on);
+    /// The action's tooltip: what the setting does, plus (while it is on and the
+    /// cube has no region) why nothing shows yet and what to do.
+    void refreshLiveRegionSpectraTip();
     void setLiveRegionOverlayAll(bool on);
     bool m_liveRegionSpectra{ true };      ///< Tools ▸ Regions ▸ Live Region Spectrum
     bool m_liveRegionOverlayAll{ false };  ///< Tools ▸ Regions ▸ Overlay All Region Spectra
@@ -2025,8 +2028,8 @@ protected:
     QPointer<QAction> actionBoxRegion;
     QPointer<QAction> actionCircleRegion;
     QPointer<QAction> actionPolygonRegion;
-    QPointer<QAction> actionPolylineRegion;   ///< Tools > Polyline Region (issue #494)
-    QPointer<QAction> m_actPathProfile;       ///< Tools > Profile Along Path (issue #494)
+    QPointer<QAction> actionPolylineRegion;   ///< Tools > Regions > Polyline Region (issue #494)
+    QPointer<QAction> m_actPathProfile;       ///< Tools > Regions > Profile Along Path (issue #494)
     QPointer<QAction> actionAnnulusRegion;
     QPointer<QAction> actionExtractPvDiagram;
     QPointer<QAction> actionEstimateNoise;
@@ -2779,7 +2782,7 @@ protected:
     bool regionEditingAllowed(vtkRenderWindow *win) const;
     void showRegionContextMenu(int id, const visivo::regions::Vec2 &at = { 0.0, 0.0 },
                                double reach = 0.0);
-    /// Tools > Profile Along Path (issue #494): the tool shared with the image
+    /// Tools > Regions > Profile Along Path (issue #494): the tool shared with the image
     /// viewer, taken in the channel on screen.
     void setupPathProfile();
     void refreshPathProfile();
@@ -3164,7 +3167,7 @@ protected:
     QPointer<QAction> m_actLinkViews;
     /// Toggle this viewer's participation in the linked-views group. Turning it on also
     /// brings the other open cube windows that are off into the group (issue #753): the
-    /// toolbar button and Tools > Link Views are this one state, and one press links.
+    /// toolbar button and Tools > Views > Link Views are this one state, and one press links.
     void setLinkViews(bool on);
     /// The state change behind setLinkViews. @p broadcast false: join the group without
     /// sending this window's camera and channel (a window brought in by another one).

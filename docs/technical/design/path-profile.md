@@ -25,7 +25,7 @@ listed as `Polyline n`, a line of two as `Line n` (`RegionList::nextName`).
 
 ## Drawing
 
-*Tools ▸ Polyline Region* (a `Path` entry in the image viewer's region shape
+*Tools ▸ Regions ▸ Polyline Region* (a `Path` entry in the image viewer's region shape
 strip) is the polygon's gesture with no closing side: click each vertex,
 double-click or right-click to finish (`RegionMode::Polyline` in both
 `vtkWindowImage` and `vtkWindowCube`). It reuses the polygon's vertex list, its

@@ -38,7 +38,7 @@ public:
     /// rounding, and records where it came from.
     bool config(visivo::moment::Config *out, QString *problem) const;
 
-    /// The session's noise estimate (Tools > Estimate Noise): offered as the
+    /// The session's noise estimate (Tools > Statistics > Estimate Noise): offered as the
     /// mask threshold, 3σ, so σ is measured once and used here. Called again
     /// when the user estimates another region.
     void setNoiseEstimate(double sigma, const QString &where);

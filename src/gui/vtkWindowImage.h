@@ -424,9 +424,9 @@ private:
     QPointer<QAction> actionAnnulusRegion;
     QPointer<QAction> actionPointRegion;
     QPointer<QAction> actionLineRegion;
-    QPointer<QAction> actionPolylineRegion;   ///< Tools > Polyline Region (issue #494)
-    QPointer<QAction> m_actPathProfile;       ///< Tools > Profile Along Path (issue #494)
-    QPointer<QAction> m_actEstimateNoise;   ///< Tools > Estimate Noise: the image's RMS (issue #503)
+    QPointer<QAction> actionPolylineRegion;   ///< Tools > Regions > Polyline Region (issue #494)
+    QPointer<QAction> m_actPathProfile;       ///< Tools > Regions > Profile Along Path (issue #494)
+    QPointer<QAction> m_actEstimateNoise;   ///< Tools > Regions > Estimate Noise: the image's RMS (issue #503)
     QPointer<QAction> actionLoadCatalogueOverlay;
     QPointer<QAction> actionCrossmatch;
     QPointer<QAction> actionShowCatalogueOverlay;
@@ -642,7 +642,7 @@ private:
     void onContourPanelChanged();
     /// Fill the noise of the edited layer's settings: from the backend's
     /// estimate of the whole image for the image's own contours (the number
-    /// Tools > Estimate Noise reports), from the pixels otherwise.
+    /// Tools > Regions > Estimate Noise reports), from the pixels otherwise.
     void estimateContourNoise();
     /// Save the contours of the edited layer as a ds9 file or a vertex table.
     void exportContours();
@@ -865,13 +865,13 @@ private:
     /// The values along a line or polyline region, from the file (issues #503,
     /// #494): the shared Profile Along Path tool, at the width set in its panel.
     void analyzeLineRegion(const visivo::regions::Region &line);
-    /// Tools > Profile Along Path: the tool, its action, its Inspector page.
+    /// Tools > Regions > Profile Along Path: the tool, its action, its Inspector page.
     void setupPathProfile();
     /// What the page says about the selected path, and whether Measure may run.
     void refreshPathProfile();
     QPointer<PathProfileTool> m_pathProfile;
     int m_noiseGeneration{ 0 };   ///< supersedes an estimate still running
-    /// Tools > Estimate Noise: the RMS of the image over its source-free
+    /// Tools > Regions > Estimate Noise: the RMS of the image over its source-free
     /// pixels, from the background regions or automatically (issue #503).
     void estimateImageNoise();
     /// The sky position of source pixel (x, y) as the probe readout formats it,

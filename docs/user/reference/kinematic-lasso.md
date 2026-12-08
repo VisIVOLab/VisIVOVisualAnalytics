@@ -34,7 +34,7 @@ isosurface in the 3-D view and as an outline on the 2-D channel map. Taking the
 |---|---|---|
 | *Reach* | 1 to 64 (default 8) | How far into the faint outskirts the selection may grow. Raise it for extended, low-surface-brightness sources (30 or more). Raising it only adds voxels. |
 | *Velocity coupling* (λ_v) | 0.1 to 5.0 | Cost of a step along the spectral axis. Below 1 the selection spreads along velocity (a rotating disc); above 1 it stays spatially compact (two objects overlapping on the sky at different velocities). |
-| *Threshold* (nσ) | 1.0 to 5.0σ (default 2.5σ) | The level that defines the connected emission. Lower it to join a source to faint gas separated by sub-threshold voxels. σ comes from *Tools ▸ Estimate Noise* when it has been run, otherwise from the cube itself; the *Noise σ* line says which. |
+| *Threshold* (nσ) | 1.0 to 5.0σ (default 2.5σ) | The level that defines the connected emission. Lower it to join a source to faint gas separated by sub-threshold voxels. σ comes from *Tools ▸ Statistics ▸ Estimate Noise* when it has been run, otherwise from the cube itself; the *Noise σ* line says which. |
 | *Smoothing* | *Off*, *Light (1, 3, 3)*, *Medium (2, 4, 4)*, *Strong (2, 6, 6)* | Smooths the cube (kernel in voxels: velocity, y, x) before thresholding, to take in a faint envelope. The mask is applied to the unsmoothed cube. |
 | *Clear selection* | | Starts again without closing the tool. |
 

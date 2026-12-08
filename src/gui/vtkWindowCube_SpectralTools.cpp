@@ -13,6 +13,7 @@
 // Results go where they went before: a product pane (line-width map), a row of
 // Session Data with its new cube (baseline), a spectrum product (stack).
 
+#include "ToolRowText.h"
 #include "vtkWindowCube.h"
 
 #include "BackendClient.h"
@@ -70,6 +71,7 @@ void vtkWindowCube::setupLinewidthTool()
 {
     QAction *action = ui->actionLinewidthMap;
     action->setCheckable(true);
+    ToolRowText::markPanelTool(action);
     QObject::connect(action, &QAction::toggled, this,
                      [this](bool on) { this->setLinewidthToolOn(on); });
 }
@@ -227,6 +229,7 @@ void vtkWindowCube::setupBaselineTool()
 {
     QAction *action = ui->actionBaselineSubtract;
     action->setCheckable(true);
+    ToolRowText::markPanelTool(action);
     QObject::connect(action, &QAction::toggled, this,
                      [this](bool on) { this->setBaselineToolOn(on); });
 }
@@ -384,6 +387,7 @@ void vtkWindowCube::setupStackTool()
 {
     QAction *action = ui->actionStackCubes;
     action->setCheckable(true);
+    ToolRowText::markPanelTool(action);
     QObject::connect(action, &QAction::toggled, this,
                      [this](bool on) { this->setStackToolOn(on); });
 }

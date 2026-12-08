@@ -6,7 +6,7 @@ scan together, change the colour map and they all recolour. This is the
 Encube/Fluke comparative-grid idea, implemented by linking the existing separate
 cube viewers (`vtkWindowCube`) rather than building a new multi-pane window.
 
-Toggle the **Linked** button in the viewer's toolbar (or **Tools ▸ Link Views**)
+Toggle the **Linked** button in the viewer's toolbar (or **Tools ▸ Views ▸ Link Views**)
 on each viewer you want in the group. `src/gui/vtkWindowCube_Link.cpp`.
 
 ---
@@ -38,7 +38,7 @@ only when both the sender **and** the receiving peer have that facet on. The
 chips are live only when there is actually something to link — more than one
 pane in the window **or** more than one open cube window. The **Linked** master
 button itself is always clickable (it is a persistent preference that activates
-as soon as a peer appears), and stays in sync with the *Tools ▸ Link Views* menu
+as soon as a peer appears), and stays in sync with the *Tools ▸ Views ▸ Link Views* menu
 item.
 
 ### Heterogeneous cubes (different size / spectral axis)

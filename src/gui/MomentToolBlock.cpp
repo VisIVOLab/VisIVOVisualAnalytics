@@ -107,7 +107,7 @@ MomentToolBlock::MomentToolBlock(int depth, const QString &scope, QWidget *paren
     addRow(u"Threshold"_s, m_threshold);
     addNote(u"Only voxels above the threshold contribute to the moment - this cleans up "
             u"M1/M2. Auto derives one from the whole cube (median + 3·σ via MAD); untick it "
-            u"to set a value by hand. Tools > Estimate Noise measures σ on a region you "
+            u"to set a value by hand. Tools > Statistics > Estimate Noise measures σ on a region you "
             u"choose, and 3σ of it is then offered here."_s);
     connect(m_mask, &QCheckBox::toggled, this, [this](bool) { updateThresholdEnabled(); });
     connect(m_auto, &QCheckBox::toggled, this, [this](bool) { updateThresholdEnabled(); });
@@ -222,7 +222,7 @@ void MomentToolBlock::setNoiseEstimate(double sigma, const QString &where)
     m_noiseWhere = where;
     const double threshold = 3.0 * sigma;
     m_noise->setText(u"3σ of the noise estimate (%1)"_s.arg(threshold, 0, 'g', 4));
-    m_noise->setToolTip(u"σ = %1, measured with Tools > Estimate Noise on %2."_s
+    m_noise->setToolTip(u"σ = %1, measured with Tools > Statistics > Estimate Noise on %2."_s
                                 .arg(sigma, 0, 'g', 4).arg(where));
     m_threshold->setDecimals(visivo::moment::thresholdDecimals(threshold));
     m_noise->show();

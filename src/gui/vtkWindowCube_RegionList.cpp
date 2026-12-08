@@ -545,11 +545,7 @@ void vtkWindowCube::setupRegionListActions()
     m_actLiveRegionSpectra = new QAction(u"Live Region Spectrum"_s, this);
     m_actLiveRegionSpectra->setCheckable(true);
     m_actLiveRegionSpectra->setChecked(m_liveRegionSpectra);
-    m_actLiveRegionSpectra->setToolTip(
-            u"The spectrum of the selected region in one pane, following it while it is moved or "
-            u"resized; Analyse Region keeps it as a product. Off: every region drawn is measured "
-            u"as a product, as before."_s);
-    m_actLiveRegionSpectra->setStatusTip(m_actLiveRegionSpectra->toolTip());
+    this->refreshLiveRegionSpectraTip();
     QObject::connect(m_actLiveRegionSpectra, &QAction::toggled, this,
                      [this](bool on) { this->setLiveRegionSpectra(on); });
     m_actOverlayRegionSpectra = new QAction(u"Overlay All Region Spectra"_s, this);
@@ -583,6 +579,7 @@ void vtkWindowCube::onRegionListChanged()
     const bool planeWasShown = this->m_planeRegionOverlay.visible();
     this->refreshRegionListOverlay();
     this->applyMomentToolGate();   // Properties / Analyse / Delete / Undo / Export
+    this->refreshLiveRegionSpectraTip();   // "draw a region" while there is none
     // The component fit says which region it would fit inside.
     if (m_imageFit)
         m_imageFit->refreshSource();
@@ -1052,8 +1049,8 @@ void vtkWindowCube::refreshPathProfile()
     const Region *r = this->m_regions.selected();
     const bool path = r && visivo::measure::isProfilePath(*r);
     page->setPathText(path ? visivo::measure::pathSummary(*r)
-                           : u"Select a line or polyline region (Tools ▸ Polyline Region draws "
-                             u"one)."_s);
+                           : u"Select a line or polyline region. Draw one on the 2D Slice with Polyline "
+                             u"Region (Inspector ▸ Analysis ▸ Regions, or Tools ▸ Regions)."_s);
     const int shown = this->m_displayedSliceIndex >= 0
             ? this->m_displayedSliceIndex
             : this->clampRemoteSliceIndex(ui->spinSlice->value() - 1);
