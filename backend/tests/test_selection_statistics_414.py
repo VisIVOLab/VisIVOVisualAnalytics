@@ -35,32 +35,90 @@ def test_sum_is_the_total_of_the_finite_values_and_no_percentile_is_not_asked():
     assert result["percentiles"] == []
 
 
+@pytest.fixture(params=["exact", "sketch"])
+def way(request, monkeypatch):
+    """The two ways percentiles are read: kept and sorted when the selection
+    fits, the two histogram passes when it does not (forced here)."""
+    import app.column_quantiles as cq
+    if request.param == "sketch":
+        monkeypatch.setattr(cq, "EXACT_ROWS", 0)
+    return request.param
+
+
+PERCENTILES = [1.0, 5.0, 16.0, 25.0, 50.0, 75.0, 84.0, 95.0, 99.0]
+
+
+def _agree(values, percentiles=PERCENTILES, pieces=7, rel=1e-6):
+    """The streamed percentiles against np.percentile of the finite values."""
+    values = np.asarray(values, dtype=np.float64)
+    finite = values[np.isfinite(values)]
+    got = _asked(_streamed(values, percentiles, pieces=pieces))
+    span = float(finite.max() - finite.min()) if len(finite) else 0.0
+    for p in percentiles:
+        want = float(np.percentile(finite, p))
+        assert got[p] == pytest.approx(want, abs=max(span * rel, 1e-300)), (p, got[p], want)
+
+
 @pytest.mark.parametrize("scale", ["linear", "log"])
-def test_percentiles_match_numpy_whatever_the_chunking(scale):
+def test_percentiles_match_numpy_whatever_the_chunking(scale, way):
     rng = np.random.default_rng(414)
     values = rng.normal(5.0, 2.0, 200_000)
     if scale == "log":
         values = 10.0 ** rng.uniform(-8, 12, 200_000)   # 20 decades: gas to stars
-    asked = [1.0, 16.0, 50.0, 84.0, 99.0]
-    got = _asked(_streamed(values, asked))
-    ordered = np.sort(values)
-    for p in asked:
-        # A percentile read from the cumulative counts may differ from numpy's
-        # interpolation by the gap between neighbouring values: it lies among them.
-        k = int(p / 100.0 * len(values))
-        assert ordered[k - 2] <= got[p] <= ordered[k + 2], (scale, p)
+    # On the wide column the sketch is as exact on log10 as on the linear one,
+    # so against numpy it is within a bin of the log axis: compare there.
+    if scale == "log" and way == "sketch":
+        got = _asked(_streamed(values, PERCENTILES))
+        for p in PERCENTILES:
+            assert np.log10(got[p]) == pytest.approx(np.log10(np.percentile(values, p)),
+                                                     abs=2e-3)
+    else:
+        _agree(values)
 
 
-def test_percentiles_ignore_nonfinite_values_and_a_constant_column():
+@pytest.mark.parametrize("values", [[7.0], [3.0, 9.0], [5.0, 1.0, 4.0], [0.0, 100.0],
+                                    [1.0, 10000.0], [2.0, 2.0, 2.0, 2.0]])
+def test_percentiles_of_tiny_two_valued_and_constant_columns_are_numpys(values, way):
+    _agree(values, pieces=2)
+
+
+def test_a_population_split_between_two_values_interpolates_between_them(way):
+    values = np.concatenate([np.full(50_000, 3.0), np.full(50_000, 8.0)])
+    got = _asked(_streamed(values, [25.0, 50.0, 75.0], pieces=5))
+    assert got[25.0] == pytest.approx(3.0, abs=1e-4)
+    assert got[75.0] == pytest.approx(8.0, abs=1e-4)
+    # numpy: between the last 3 and the first 8
+    assert got[50.0] == pytest.approx(np.percentile(values, 50.0), abs=1e-4)
+
+
+def test_integers_and_negative_values_agree_with_numpy(way):
+    rng = np.random.default_rng(5)
+    _agree(rng.integers(-1000, 1000, 5000).astype(np.int64))
+    _agree(-(10.0 ** rng.uniform(0, 9, 5000)))          # negative, spanning decades
+    _agree(np.concatenate([-(10.0 ** rng.uniform(0, 9, 2500)),
+                           10.0 ** rng.uniform(0, 9, 2500)]))
+
+
+def test_positive_values_spanning_decades_use_the_log_axis(way):
+    # Where a linear axis would put every value in the first bin of 4096.
+    rng = np.random.default_rng(6)
+    values = 10.0 ** rng.uniform(-12, 12, 4000)
+    got = _asked(_streamed(values, [10.0, 50.0, 90.0]))
+    for p in (10.0, 50.0, 90.0):
+        assert np.log10(got[p]) == pytest.approx(np.log10(np.percentile(values, p)), abs=2e-3)
+
+
+def test_percentiles_ignore_nonfinite_values_and_a_constant_column(way):
     got = _asked(_streamed([np.nan, np.inf, 3.0, 3.0, 3.0], [10.0, 50.0, 90.0], pieces=2))
     assert got == {10.0: 3.0, 50.0: 3.0, 90.0: 3.0}
+    _agree([np.nan, 1.0, -np.inf, 2.0, 4.0, np.inf, 8.0], pieces=3)
 
 
-def test_percentiles_with_a_given_histogram_range_and_monotonic_progress():
+def test_percentiles_with_a_given_histogram_range_and_monotonic_progress(way):
     values = np.arange(1.0, 1001.0)
     seen = []
     result = _streamed(values, [50.0], field_range=(0.0, 2000.0), progress=seen.append)
-    assert _asked(result)[50.0] == pytest.approx(500.0, abs=0.01)
+    assert _asked(result)[50.0] == pytest.approx(np.percentile(values, 50.0), abs=0.01)
     assert sum(result["counts"]) == 1000       # the histogram is still made
     assert seen and max(seen) == 1.0 and seen == sorted(seen)
 

@@ -1010,19 +1010,34 @@ std::optional<visivo::selection::RegionCentre> vtkWindowCatalogue3D::pickedRegio
                            u"the selected particle"_s);
 }
 
-std::optional<visivo::selection::RegionCentre> vtkWindowCatalogue3D::subfindRegionCentre() const
+std::optional<visivo::selection::RegionCentre> vtkWindowCatalogue3D::subfindRegionCentre(
+        QString *why) const
 {
     const Catalogue3DEntry *entry = nullptr;
-    const vtkWindowCatalogue3D *window = this->subfindWindowInSession(&entry);
+    const vtkWindowCatalogue3D *window = this->subfindWindowInSession(&entry, true, why);
     if (!window)
         return std::nullopt;
     return rowRegionCentre(*entry, window->schema, window->framingRadius(window->selectedIndex),
                            window->centreChoiceOf(*entry).label);
 }
 
-const vtkWindowCatalogue3D *vtkWindowCatalogue3D::subfindWindowInSession(
-        const Catalogue3DEntry **picked) const
+bool vtkWindowCatalogue3D::isSnapshotOf(const vtkWindowCatalogue3D *catalogue) const
 {
+    // Only a Gadget particle table has a snapshot the catalogue can be of; any other
+    // window (a catalogue itself, a VBT) takes the object it is given, as it always did.
+    if (this->m_tableFormat != u"gadget"_s
+        || this->m_componentMetadata.value(u"catalogue_kind"_s).toString() != u"particles"_s)
+        return true;
+    return visivo::profiles::catalogueMatchesSnapshot(
+            visivo::profiles::snapshotOfCatalogue(catalogue->filepath, this->filepath),
+            visivo::profiles::snapshotHeadersAgree(this->m_snapshotMetadata,
+                                                   catalogue->m_snapshotMetadata));
+}
+
+const vtkWindowCatalogue3D *vtkWindowCatalogue3D::subfindWindowInSession(
+        const Catalogue3DEntry **picked, bool ofThisSnapshot, QString *why) const
+{
+    bool ofAnother = false;
     // The target must be open in the same backend session: the profile
     // route looks its row up there.
     for (QWidget *widget : QApplication::topLevelWidgets()) {
@@ -1038,10 +1053,20 @@ const vtkWindowCatalogue3D *vtkWindowCatalogue3D::subfindWindowInSession(
         const Catalogue3DEntry &entry = window->entries[static_cast<std::size_t>(idx)];
         if (entry.sourceRow < 0)
             continue;
+        if (ofThisSnapshot && !this->isSnapshotOf(window)) {
+            ofAnother = true;
+            continue;
+        }
         if (picked)
             *picked = &entry;
         return window;
     }
+    if (why)
+        *why = ofAnother
+                ? u"The SubFind object selected is of another snapshot than this table's: select "
+                  u"one in the catalogue of this snapshot."_s
+                : u"Select a group or subhalo in the SubFind catalogue window of this snapshot "
+                  u"first."_s;
     return nullptr;
 }
 
@@ -1069,7 +1094,7 @@ visivo::profiles::CentreChoice vtkWindowCatalogue3D::centreChoiceOf(
 std::optional<visivo::profiles::CentreChoice> vtkWindowCatalogue3D::subfindTargetInSession() const
 {
     const Catalogue3DEntry *entry = nullptr;
-    const vtkWindowCatalogue3D *window = this->subfindWindowInSession(&entry);
+    const vtkWindowCatalogue3D *window = this->subfindWindowInSession(&entry, true);
     if (!window)
         return std::nullopt;
     return window->centreChoiceOf(*entry);

@@ -147,9 +147,10 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
   **applied** filters match (those last sent with *Apply*), not only the
   loaded ones. The summary line gives the count, range, mean, σ and sum, and
   the median with the 1, 5, 16, 25, 75, 84, 95 and 99th percentiles of the
-  finite values, read to better than a millionth of the quantity's range
-  (a mass or density spanning decades is binned in its logarithm); they are
-  not weighted, and *Save CSV…* keeps them as comment lines. It follows a new *Apply* while open. It runs as a backend
+  finite values, as numpy's `percentile` gives them: exact up to four million
+  finite rows, and beyond that read to better than a millionth of the
+  quantity's range (a mass or density spanning decades is binned in its
+  logarithm); they are not weighted, and *Save CSV…* keeps them as comment lines. It follows a new *Apply* while open. It runs as a backend
   task: the progress bar shows how far it has gone, and *Cancel* stops the
   task. It takes one of the session's compute slots, so while a moment map or
   a ray-traced render holds them the dialog says the backend is busy. *Save CSV…* keeps the numbers with

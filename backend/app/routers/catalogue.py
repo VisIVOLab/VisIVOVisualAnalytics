@@ -365,11 +365,13 @@ def _diagnostic_accumulate(chunks, field_range, bins: int, weighted: bool,
     DiagnosticsCancelled.
 
     ``percentiles`` (each in (0, 100)) are read from the unweighted finite
-    values by app/column_quantiles.py, within 6e-8 of the column's range: the
-    sum and the percentiles are the numbers a selection's statistics give
-    beside the moments and the histogram. They add one pass over the rows
-    (the coarse histogram rides on the second pass, the refinement is a
-    third) and none when the list is empty.
+    values by app/column_quantiles.py, with numpy's definition: the sum and
+    the percentiles are the numbers a selection's statistics give beside the
+    moments and the histogram. A selection of at most
+    column_quantiles.EXACT_ROWS finite values is kept while the moments are
+    read and answered exactly; a larger one takes two more passes (the coarse
+    histogram rides on the second, the refinement is a third), within 3e-8
+    of the column's range. An empty list costs nothing.
 
     The variance combines each chunk's count, mean and squared deviations
     (Chan et al.'s pairwise update), not sum(x^2)/n - mean^2, which loses
@@ -406,6 +408,7 @@ def _diagnostic_accumulate(chunks, field_range, bins: int, weighted: bool,
             return values[keep], weights[keep], values.size
         return values[keep], None, values.size
 
+    sketch = QuantileSketch(fractions) if fractions else None
     selected = finite = 0
     mean = m2 = weight_sum = weighted_sum = total_sum = 0.0
     minimum, maximum = np.inf, -np.inf
@@ -430,6 +433,8 @@ def _diagnostic_accumulate(chunks, field_range, bins: int, weighted: bool,
         minimum = min(minimum, float(values.min()))
         maximum = max(maximum, float(values.max()))
         total_sum += float(values.sum(dtype=np.float64))
+        if sketch is not None:
+            sketch.keep(values)   # a selection that fits is answered exactly
         if weighted:
             weight_sum += float(weights.sum(dtype=np.float64))
             weighted_sum += float(np.dot(values, weights))
@@ -439,7 +444,8 @@ def _diagnostic_accumulate(chunks, field_range, bins: int, weighted: bool,
                                       weights=weights if weighted else None)[0]
     if not finite:
         raise NoFiniteValues(selected)
-    sketch = QuantileSketch(minimum, maximum, finite, fractions) if fractions else None
+    # True: the percentiles are already exact, the passes below are not needed for them.
+    exact = sketch.start(minimum, maximum, finite) if sketch is not None else False
     auto_range = edges is None
     if auto_range:
         lo, hi = minimum, maximum
@@ -447,7 +453,7 @@ def _diagnostic_accumulate(chunks, field_range, bins: int, weighted: bool,
             pad = max(abs(lo) * 0.5, 0.5)
             lo, hi = lo - pad, hi + pad
         edges = np.linspace(lo, hi, bins + 1, dtype=np.float64)
-    if auto_range or sketch is not None:
+    if auto_range or (sketch is not None and not exact):
         # `chunks` is a factory, so an automatic range still stays bounded:
         # the second pass rereads each slice instead of retaining all values.
         for raw_values, raw_weights in chunks_of(1):
@@ -455,9 +461,9 @@ def _diagnostic_accumulate(chunks, field_range, bins: int, weighted: bool,
             if auto_range:
                 histogram += np.histogram(values, bins=edges,
                                           weights=weights if weighted else None)[0]
-            if sketch is not None:
+            if sketch is not None and not exact:
                 sketch.add_coarse(values)
-    if sketch is not None:
+    if sketch is not None and not exact:
         sketch.plan()
         for raw_values, raw_weights in chunks_of(2):
             sketch.add_fine(valid(raw_values, raw_weights)[0])

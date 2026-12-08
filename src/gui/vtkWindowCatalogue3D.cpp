@@ -251,6 +251,8 @@ struct RegionCentreSources
 {
     std::function<std::optional<visivo::selection::RegionCentre>()> particle;
     std::function<std::optional<visivo::selection::RegionCentre>()> object;
+    /// Why there is no object to centre on, for the button's tooltip.
+    std::function<QString()> objectWhy;
 };
 
 static RegionCentreSources regionCentresOf(vtkWindowCatalogue3D *window)
@@ -261,6 +263,12 @@ static RegionCentreSources regionCentresOf(vtkWindowCatalogue3D *window)
             },
              [self]() -> std::optional<visivo::selection::RegionCentre> {
                  return self ? self->subfindRegionCentre() : std::nullopt;
+             },
+             [self]() {
+                 QString why;
+                 if (self)
+                     self->subfindRegionCentre(&why);
+                 return why;
              } };
 }
 
@@ -356,10 +364,13 @@ static std::optional<BackendTabularFilter> showSpatialFilterDialog(
     aroundLayout->setContentsMargins(0, 0, 0, 0);
     const auto centreButton = [&](const QString &text, const QString &tip,
                                   const std::function<std::optional<visivo::selection::RegionCentre>()>
-                                          &source) {
+                                          &source,
+                                  const std::function<QString()> &whyNot) {
         auto *button = new QPushButton(text, around);
-        button->setToolTip(tip);
-        button->setEnabled(static_cast<bool>(source) && source().has_value());
+        const bool available = static_cast<bool>(source) && source().has_value();
+        // Disabled, the tooltip says what is missing.
+        button->setToolTip(available || !whyNot ? tip : whyNot());
+        button->setEnabled(available);
         QObject::connect(button, &QPushButton::clicked, dlg, [=]() {
             const auto centre = source();
             if (!centre)
@@ -381,11 +392,12 @@ static std::optional<BackendTabularFilter> showSpatialFilterDialog(
         aroundLayout->addWidget(button);
     };
     centreButton(u"Selected particle"_s,
-                 u"Centre the sphere on the particle picked in the view."_s, centres.particle);
+                 u"Centre the sphere on the particle picked in the view."_s, centres.particle,
+                 [] { return u"Pick a particle in the view first."_s; });
     centreButton(u"SubFind object"_s,
                  u"Centre the sphere on the SubFind group or subhalo selected in a catalogue "
                  u"window of this snapshot, with its radius."_s,
-                 centres.object);
+                 centres.object, centres.objectWhy);
     sphereLayout->addRow(u"Around"_s, around);
 
     layout->addRow(u"Name"_s, name);

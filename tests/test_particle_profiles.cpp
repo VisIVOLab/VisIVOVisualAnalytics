@@ -1759,6 +1759,28 @@ void TestParticleProfiles::aStarFormationRequestIsRefusedBeforeItGoesOut()
     QCOMPARE(body.value(u"centre"_s).toObject().value(u"mode"_s).toString(), u"point"_s);
 }
 
+void TestParticleProfiles::anObjectOfAnotherSnapshotIsNeverACentre()
+{
+    using Id = profiles::SnapshotIdentity;
+    // The files decide when they can: the same output, or another one.
+    QVERIFY(profiles::catalogueMatchesSnapshot(Id::Yes, Id::No));
+    QVERIFY(profiles::catalogueMatchesSnapshot(Id::Yes, Id::Unknown));
+    QVERIFY(!profiles::catalogueMatchesSnapshot(Id::No, Id::Yes));
+    QVERIFY(!profiles::catalogueMatchesSnapshot(Id::No, Id::Unknown));
+    // The headers decide only when the files cannot, and a doubt is a no.
+    QVERIFY(profiles::catalogueMatchesSnapshot(Id::Unknown, Id::Yes));
+    QVERIFY(!profiles::catalogueMatchesSnapshot(Id::Unknown, Id::No));
+    QVERIFY(!profiles::catalogueMatchesSnapshot(Id::Unknown, Id::Unknown));
+    // Two outputs of one run: files of another number are another snapshot.
+    const QString catalogue = u"/runs/A/out/groups_011/fof_subhalo_tab_011.0.hdf5"_s;
+    QVERIFY(!profiles::catalogueMatchesSnapshot(
+            profiles::snapshotOfCatalogue(catalogue, u"/runs/A/out/snap_010.hdf5"_s),
+            profiles::snapshotHeadersAgree({}, {})));
+    QVERIFY(profiles::catalogueMatchesSnapshot(
+            profiles::snapshotOfCatalogue(catalogue, u"/runs/A/out/snap_011.hdf5"_s),
+            profiles::snapshotHeadersAgree({}, {})));
+}
+
 void TestParticleProfiles::theGasOfACatalogueIsToldByWhereItsFilesLie()
 {
     using Id = profiles::SnapshotIdentity;

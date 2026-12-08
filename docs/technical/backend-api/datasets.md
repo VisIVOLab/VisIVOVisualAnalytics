@@ -573,7 +573,9 @@ Exact histogram and summary moments over the complete filtered population:
 extrema, mean and standard deviation (population, combined chunk by chunk with
 Chan's update, so it keeps its digits far from zero), the `sum` of the finite
 values, `percentiles` (`[{percentile, value}]`, in the order asked, of the
-finite values, unweighted), optional `weighted_mean`
+finite values, unweighted, with numpy's default definition: exact when at most
+four million finite rows were selected, within 3e-8 of the column's range
+beyond), optional `weighted_mean`
 and `weight_sum`, `bin_edges`, `counts`, the field and weight units, and
 textual weighting and selection provenance. Counts are floating point because
 weighted bins contain sums of weights. A loaded table is read a million rows
@@ -588,7 +590,8 @@ when none comes free), as the other heavy tasks do.
 `GET /v1/tasks/{task_id}` gives `progress` (0 to 1 over the passes: the moments;
 a second one for the histogram of an automatic range and the percentiles'
 coarse histogram; a third for the percentiles' refinement, made only when
-`percentiles` is not empty) and, once `completed`, `result`, the diagnostics
+`percentiles` is not empty and more than four million finite rows were
+selected) and, once `completed`, `result`, the diagnostics
 response above (`valid: false` with the reason for an unknown field or a bad
 range). `DELETE /v1/tasks/{task_id}` stops it between two chunks (status
 `cancelled`).
