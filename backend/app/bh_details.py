@@ -71,14 +71,15 @@ try:   # POSIX: serialises two backends (or tasks) indexing the same logs
 except ImportError:   # pragma: no cover - Windows
     fcntl = None
 
-#: Format of the cache; a different one is rebuilt, never read.
-VERSION = 1
+#: Format of the cache; a different one is rebuilt, never read. 2: the gas columns
+#: are double precision (single flushed densities below 1.2e-38 to zero).
+VERSION = 2
 #: Bytes read at a time from a log.
 BLOCK_BYTES = 8 << 20
 #: A file is cut into jobs of about this many bytes (at line boundaries), so
 #: that one huge file is read by every worker and the jobs are balanced.
 RANGE_BYTES = 256 << 20
-#: Rows of a shard at most: its memory in a worker is ``SHARD_ROWS`` x 112 B.
+#: Rows of a shard at most: its memory in a worker is ``SHARD_ROWS`` x 168 B.
 SHARD_ROWS = 2_000_000
 #: A mass above the previous step's ``Mnow`` by more than this fraction is an
 #: event (the logs print six digits, so rounding is far below).
@@ -97,14 +98,16 @@ COLUMNS = ("x", "y", "z", "time", "mbh", "rho", "cold_mdot", "cold_rho", "cold_c
            "cold_bhvel", "hot_mdot", "hot_rho", "hot_csnd", "hot_bhvel", "mdot_edd",
            "eps_feed", "eps_tot", "dt", "mdot", "mnow")
 
-#: What a row keeps: the identity and the columns plots need in double
-#: precision, the gas properties in single.
+#: What a row keeps: the identity and every column in double precision. The gas
+#: properties were single: a cold-gas density or rate below 1.2e-38 (code units, which
+#: reach far below that in a quiet halo) fell to zero or lost its digits. Double costs
+#: 168 B a row instead of 124, 0.34 GB per 2 million rows, which a shard bounds.
 ROW = np.dtype([
     ("id", "<u8"), ("time", "<f8"), ("mbh", "<f8"), ("mnow", "<f8"), ("mdot", "<f8"),
     ("mdot_edd", "<f8"), ("dt", "<f8"), ("x", "<f8"), ("y", "<f8"), ("z", "<f8"),
-    ("rho", "<f4"), ("cold_mdot", "<f4"), ("cold_rho", "<f4"), ("cold_csnd", "<f4"),
-    ("cold_bhvel", "<f4"), ("hot_mdot", "<f4"), ("hot_rho", "<f4"), ("hot_csnd", "<f4"),
-    ("hot_bhvel", "<f4"), ("eps_feed", "<f4"), ("eps_tot", "<f4")])
+    ("rho", "<f8"), ("cold_mdot", "<f8"), ("cold_rho", "<f8"), ("cold_csnd", "<f8"),
+    ("cold_bhvel", "<f8"), ("hot_mdot", "<f8"), ("hot_rho", "<f8"), ("hot_csnd", "<f8"),
+    ("hot_bhvel", "<f8"), ("eps_feed", "<f8"), ("eps_tot", "<f8")])
 
 SEGMENT = np.dtype([
     ("id", "<u8"), ("file", "<i4"), ("shard", "<i4"), ("start", "<i8"), ("count", "<i8"),
@@ -917,6 +920,49 @@ def _pad(*times: float) -> float:
     return 1e-9 * sum(abs(t) for t in times)
 
 
+# ── One black hole's rows, in time order ─────────────────────────────────────
+
+def _time_ordered(rows: np.ndarray) -> np.ndarray:
+    """``rows`` sorted by time, then mass, then ``mnow``, so that the mass never goes down
+    within one printed time. The logs print the time with six digits: steps of two task files
+    (the black hole moved between tasks) or short steps share one, and file order would then
+    show a small spurious loss of mass. Rows equal in those three columns are put next to
+    each other by the remaining columns, so that a repeated row is always adjacent."""
+    order = np.lexsort((rows["mnow"], rows["mbh"], rows["time"]))
+    rows = rows[order]
+    if len(rows) < 2:
+        return rows
+    tie = np.ones(len(rows) - 1, dtype=bool)
+    for name in ("time", "mbh", "mnow"):
+        a, b = rows[name][1:], rows[name][:-1]
+        tie &= (a == b) | (np.isnan(a) & np.isnan(b))   # lexsort puts NaN last, all equal
+    if not tie.any():
+        return rows
+    start = np.concatenate(([True], ~tie))
+    group = np.cumsum(start)
+    in_run = np.flatnonzero(np.concatenate(([False], tie)) | np.concatenate((tie, [False])))
+    rest = [n for n in rows.dtype.names if n not in ("time", "mbh", "mnow")]
+    sub = rows[in_run]
+    inner = np.lexsort(tuple(sub[n] for n in reversed(rest)) + (group[in_run],))
+    rows[in_run] = sub[inner]
+    return rows
+
+
+def _same_as_previous(rows: np.ndarray) -> np.ndarray:
+    """True for a row identical in every column to the one before it (a step logged twice:
+    a run restarted from an earlier state). Time is printed with six digits, so two real
+    short steps can share time, mass and rate: those differ in another column (``dt``, a
+    position, the gas) and are kept. NaN equals NaN: an absent value is one value."""
+    same = np.ones(len(rows) - 1, dtype=bool)
+    for name in rows.dtype.names:
+        a, b = rows[name][1:], rows[name][:-1]
+        eq = a == b
+        if a.dtype.kind == "f":
+            eq |= np.isnan(a) & np.isnan(b)
+        same &= eq
+    return np.concatenate(([False], same))
+
+
 @dataclass
 class Index:
     source: Path
@@ -1033,14 +1079,11 @@ class Index:
             del data
         if not pieces:
             return np.empty(0, ROW), 0
-        rows = np.concatenate(pieces)
-        rows = rows[np.argsort(rows["time"], kind="stable")]
+        rows = _time_ordered(np.concatenate(pieces))
         if len(rows) > 1:
-            same = ((rows["time"][1:] == rows["time"][:-1]) & (rows["mbh"][1:] == rows["mbh"][:-1])
-                    & (rows["mdot"][1:] == rows["mdot"][:-1]))
+            same = _same_as_previous(rows)
             if same.any():
-                keep = np.concatenate(([True], ~same))
-                return rows[keep], int(same.sum())
+                return rows[~same], int(same.sum())
         return rows, 0
 
     # Where a black hole began, and where it ended.

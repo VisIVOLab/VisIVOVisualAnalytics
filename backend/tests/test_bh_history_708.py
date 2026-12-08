@@ -1079,3 +1079,96 @@ def test_the_folder_check_reads_a_few_files_and_stops(tmp_path, monkeypatch):
     monkeypatch.setattr("builtins.open", lambda p, *a, **k: opened.append(str(p)) or real_open(p, *a, **k))
     assert bd.folder_kind(folder) is None
     assert len(opened) <= bd.SNIFF_FILES
+
+
+# ── Reader fixes: repeated rows, ties in time, gas precision ─────────────────
+
+def _one_file_index(tmp_path, lines):
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    (folder / "blackhole_details_0.txt").write_text("".join(lines))
+    return bd.build_index(folder, workers=1), folder
+
+
+def test_short_steps_with_the_same_printed_time_mass_and_rate_are_all_kept(tmp_path):
+    """Time is printed with six digits: steps that differ in ``dt`` only are real steps."""
+    lines = [growth(5, k, 1.0, 1e-3, 0.0, 1e-2, t=0.5, dt=d, mnow=1e-3)
+             for k, d in enumerate((1e-9, 2e-9, 3e-9))]
+    index, _ = _one_file_index(tmp_path, lines)
+    rows, repeated = index.rows(5)
+    assert len(rows) == 3 and repeated == 0
+    assert sorted(rows["dt"]) == [1e-9, 2e-9, 3e-9]
+
+
+def test_a_row_identical_in_every_column_is_dropped_even_when_not_adjacent_in_file(tmp_path):
+    a = growth(5, 0, 1.0, 1e-3, 0.0, 1e-2, t=0.5, dt=1e-9, mnow=1e-3)
+    b = growth(5, 1, 1.0, 1e-3, 0.0, 1e-2, t=0.5, dt=2e-9, mnow=1e-3)
+    index, _ = _one_file_index(tmp_path, [a, b, a, b])
+    rows, repeated = index.rows(5)
+    assert len(rows) == 2 and repeated == 2
+
+
+def test_a_repeated_row_with_an_absent_value_is_still_a_repeat(tmp_path):
+    a = growth(5, 0, 1.0, 1e-3, 1e-6, 1e-2, cold=(1e-6, 0.5, float("nan"), 40.0))
+    index, _ = _one_file_index(tmp_path, [a, a])
+    rows, repeated = index.rows(5)
+    assert len(rows) == 1 and repeated == 1
+
+
+def test_mass_never_decreases_within_one_printed_time_across_task_files(tmp_path):
+    """The black hole moves from task 0 to task 1 and both print the same time: file order
+    would give a small loss of mass; the rows are ordered by mass at an equal time."""
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    t = 0.25
+    (folder / "blackhole_details_0.txt").write_text(
+        growth(9, 0, 1.0, 2.0e-3, 1e-6, 1e-2, t=t, dt=2e-9, mnow=2.002e-3)
+        + growth(9, 1, 1.0, 2.002e-3, 1e-6, 1e-2, t=t, dt=3e-9, mnow=2.004e-3))
+    (folder / "blackhole_details_1.txt").write_text(
+        growth(9, 2, 1.0, 1.999e-3, 1e-6, 1e-2, t=t, dt=1e-9, mnow=2.0e-3))
+    rows, repeated = bd.build_index(folder, workers=1).rows(9)
+    assert repeated == 0 and len(rows) == 3
+    assert np.all(np.diff(rows["mbh"]) >= 0) and np.all(np.diff(rows["mnow"]) >= 0)
+
+
+def test_equal_time_and_mass_are_ordered_by_mnow(tmp_path):
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    (folder / "blackhole_details_0.txt").write_text(
+        growth(9, 0, 1.0, 2e-3, 0.0, 1e-2, t=0.3, dt=1e-9, mnow=2.3e-3))
+    (folder / "blackhole_details_1.txt").write_text(
+        growth(9, 1, 1.0, 2e-3, 0.0, 1e-2, t=0.3, dt=2e-9, mnow=2.1e-3))
+    rows, _ = bd.build_index(folder, workers=1).rows(9)
+    assert list(rows["mnow"]) == [2.1e-3, 2.3e-3]
+
+
+def test_gas_columns_keep_values_below_the_single_precision_range(tmp_path):
+    line = growth(5, 0, 1.0, 1e-3, 1e-6, 1e-2, cold=(1e-6, 3.5e-42, 1.5e-39, 40.0),
+                  hot=(2e-45, 7e-40, 1e-310, 200.0))
+    index, _ = _one_file_index(tmp_path, [line])
+    rows, _ = index.rows(5)
+    assert rows["cold_rho"].dtype == np.float64
+    assert rows["cold_rho"][0] == pytest.approx(3.5e-42, rel=1e-12)
+    assert rows["cold_csnd"][0] == pytest.approx(1.5e-39, rel=1e-12)
+    assert rows["hot_mdot"][0] == pytest.approx(2e-45, rel=1e-12)
+    assert rows["hot_csnd"][0] == pytest.approx(1e-310, rel=1e-6)
+
+
+def test_an_index_of_an_older_format_is_rebuilt(tmp_path):
+    index, folder = _one_file_index(tmp_path, [growth(5, 0, 1.0, 1e-3, 0.0, 1e-2)])
+    manifest = Path(index.root) / "manifest.json"
+    stale = json.loads(manifest.read_text())
+    assert stale["version"] == bd.VERSION == 2
+    stale["version"] = 1
+    manifest.write_text(json.dumps(stale))
+    again = bd.build_index(folder, workers=1)
+    assert again.manifest["version"] == bd.VERSION
+    assert again.rows(5)[0]["cold_rho"].dtype == np.float64
+
+
+def test_repeated_rows_with_an_absent_mass_are_still_found(tmp_path):
+    a = growth(5, 0, 1.0, float("nan"), 0.0, 1e-2, t=0.5, dt=1e-9, mnow=float("nan"))
+    b = growth(5, 1, 1.0, float("nan"), 0.0, 1e-2, t=0.5, dt=2e-9, mnow=float("nan"))
+    index, _ = _one_file_index(tmp_path, [a, b, a, b])
+    rows, repeated = index.rows(5)
+    assert len(rows) == 2 and repeated == 2
