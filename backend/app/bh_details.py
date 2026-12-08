@@ -72,8 +72,10 @@ except ImportError:   # pragma: no cover - Windows
     fcntl = None
 
 #: Format of the cache; a different one is rebuilt, never read. 2: the gas columns
-#: are double precision (single flushed densities below 1.2e-38 to zero).
-VERSION = 2
+#: are double precision (single flushed densities below 1.2e-38 to zero). 3: rows at
+#: an equal time are ordered by mass in the shards, and the segment table keeps the
+#: first ``mnow`` and the last ``mbh`` so that the endpoints use the same order.
+VERSION = 3
 #: Bytes read at a time from a log.
 BLOCK_BYTES = 8 << 20
 #: A file is cut into jobs of about this many bytes (at line boundaries), so
@@ -114,7 +116,8 @@ SEGMENT = np.dtype([
     ("t_first", "<f8"), ("t_last", "<f8"), ("mbh_first", "<f8"), ("mnow_last", "<f8"),
     ("mbh_max", "<f8"), ("step_last", "<f8"),
     ("x_first", "<f8"), ("y_first", "<f8"), ("z_first", "<f8"),
-    ("x_last", "<f8"), ("y_last", "<f8"), ("z_last", "<f8")])
+    ("x_last", "<f8"), ("y_last", "<f8"), ("z_last", "<f8"),
+    ("mnow_first", "<f8"), ("mbh_last", "<f8")])
 
 EVENT = np.dtype([
     ("id", "<u8"), ("file", "<i4"), ("t_prev", "<f8"), ("t_next", "<f8"), ("jump", "<f8"),
@@ -400,17 +403,28 @@ def _other_lines(lines: list, file: int, seeds: list, swallows: list, counts: di
 
 
 def _summaries(rows: np.ndarray, shard: int, file: int):
-    """Segments and mass events of one shard of rows sorted by (id, time)."""
+    """Segments and mass events of one shard of rows in ``_time_ordered`` order (id first).
+
+    A row repeated exactly (a step logged twice) is left out of what is read between two
+    rows (the last step, the mass jumps): it would make a zero step. The segment still
+    counts it, as the shard holds it."""
+    ids_all = rows["id"]
+    edge = np.flatnonzero(ids_all[1:] != ids_all[:-1]) + 1
+    all_start = np.concatenate(([0], edge))
+    all_stop = np.concatenate((edge, [len(rows)]))
+    if len(rows) > 1:
+        rows = rows[~_same_as_previous(rows)]
     ids = rows["id"]
     edge = np.flatnonzero(ids[1:] != ids[:-1]) + 1
     start = np.concatenate(([0], edge))
     stop = np.concatenate((edge, [len(rows)]))
     seg = np.empty(len(start), SEGMENT)
     seg["id"], seg["file"], seg["shard"] = ids[start], file, shard
-    seg["start"], seg["count"] = start, stop - start
+    seg["start"], seg["count"] = all_start, all_stop - all_start
     first, last = rows[start], rows[stop - 1]
     seg["t_first"], seg["t_last"] = first["time"], last["time"]
     seg["mbh_first"], seg["mnow_last"] = first["mbh"], last["mnow"]
+    seg["mnow_first"], seg["mbh_last"] = first["mnow"], last["mbh"]
     seg["mbh_max"] = np.maximum.reduceat(rows["mbh"], start)
     # The last step in the units of the time column (the ``dt`` the line prints
     # is the code's time step, not a difference of scale factors).
@@ -457,7 +471,7 @@ def scan_range(job: dict) -> dict:
         if not held:
             return
         rows = np.concatenate(parts)
-        rows = rows[np.lexsort((rows["time"], rows["id"]))]
+        rows = _time_ordered(rows)
         name = f"{tag}-{len(names):03d}.npy"
         Path(job["shards"]).mkdir(parents=True, exist_ok=True)
         _atomic_npy(Path(job["shards"]) / name, rows)
@@ -810,7 +824,8 @@ def _commit(root: Path, manifest: dict, tables: dict, todo, dropped: list[int], 
     for name in tables:
         merged = np.concatenate(parts[name])
         if name == "segments":
-            merged = merged[np.lexsort((merged["t_first"], merged["id"]))]
+            merged = merged[np.lexsort((merged["mnow_first"], merged["mbh_first"],
+                                        merged["t_first"], merged["id"]))]
         tables[name] = merged
         _atomic_npy(root / f"{name}.{manifest['generation']}.npy", merged)
     manifest["tables"] = manifest["generation"]
@@ -923,25 +938,29 @@ def _pad(*times: float) -> float:
 # ── One black hole's rows, in time order ─────────────────────────────────────
 
 def _time_ordered(rows: np.ndarray) -> np.ndarray:
-    """``rows`` sorted by time, then mass, then ``mnow``, so that the mass never goes down
+    """``rows`` sorted by id, time, mass, then ``mnow``, so that the mass never goes down
     within one printed time. The logs print the time with six digits: steps of two task files
     (the black hole moved between tasks) or short steps share one, and file order would then
-    show a small spurious loss of mass. Rows equal in those three columns are put next to
-    each other by the remaining columns, so that a repeated row is always adjacent."""
-    order = np.lexsort((rows["mnow"], rows["mbh"], rows["time"]))
-    rows = rows[order]
+    show a small spurious loss of mass. Rows equal in those four columns are put next to
+    each other by the remaining columns, so that a repeated row is always adjacent. One
+    order for the shards (so for the first and last row of a segment) and for a history."""
+    keys = ("id", "time", "mbh", "mnow")
+    rows = rows[np.lexsort(tuple(rows[n] for n in reversed(keys)))]
     if len(rows) < 2:
         return rows
     tie = np.ones(len(rows) - 1, dtype=bool)
-    for name in ("time", "mbh", "mnow"):
+    for name in keys:
         a, b = rows[name][1:], rows[name][:-1]
-        tie &= (a == b) | (np.isnan(a) & np.isnan(b))   # lexsort puts NaN last, all equal
+        eq = a == b
+        if a.dtype.kind == "f":
+            eq |= np.isnan(a) & np.isnan(b)   # lexsort puts NaN last, all equal
+        tie &= eq
     if not tie.any():
         return rows
     start = np.concatenate(([True], ~tie))
     group = np.cumsum(start)
     in_run = np.flatnonzero(np.concatenate(([False], tie)) | np.concatenate((tie, [False])))
-    rest = [n for n in rows.dtype.names if n not in ("time", "mbh", "mnow")]
+    rest = [n for n in rows.dtype.names if n not in keys]
     sub = rows[in_run]
     inner = np.lexsort(tuple(sub[n] for n in reversed(rest)) + (group[in_run],))
     rows[in_run] = sub[inner]
@@ -1021,7 +1040,7 @@ class Index:
             out[axis + "_first"] = first[axis + "_first"]
         out["mbh_first"] = first["mbh_first"]
         # The last row is the one of the segment that ends last.
-        order = np.lexsort((seg["t_last"], seg["id"]))
+        order = np.lexsort((seg["mnow_last"], seg["mbh_last"], seg["t_last"], seg["id"]))
         last = seg[order][np.concatenate((start[1:], [len(seg)])) - 1]
         out["t_last"], out["mnow_last"], out["step_last"] = (
             last["t_last"], last["mnow_last"], last["step_last"])

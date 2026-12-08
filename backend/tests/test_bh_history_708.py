@@ -1158,8 +1158,8 @@ def test_an_index_of_an_older_format_is_rebuilt(tmp_path):
     index, folder = _one_file_index(tmp_path, [growth(5, 0, 1.0, 1e-3, 0.0, 1e-2)])
     manifest = Path(index.root) / "manifest.json"
     stale = json.loads(manifest.read_text())
-    assert stale["version"] == bd.VERSION == 2
-    stale["version"] = 1
+    assert stale["version"] == bd.VERSION
+    stale["version"] = bd.VERSION - 1
     manifest.write_text(json.dumps(stale))
     again = bd.build_index(folder, workers=1)
     assert again.manifest["version"] == bd.VERSION
@@ -1172,3 +1172,46 @@ def test_repeated_rows_with_an_absent_mass_are_still_found(tmp_path):
     index, _ = _one_file_index(tmp_path, [a, b, a, b])
     rows, repeated = index.rows(5)
     assert len(rows) == 2 and repeated == 2
+
+
+def test_the_listing_endpoints_are_those_of_the_ordered_history(tmp_path):
+    """Two task files end on the same printed time and mass; the history ends on the larger
+    ``mnow`` and so must the table of black holes (final mass, position, last time), whatever
+    the order of the files."""
+    for names in ((0, 1), (1, 0)):
+        folder = tmp_path / f"bh{names[0]}"
+        folder.mkdir()
+        first = growth(9, 0, 1.0, 1.0e-3, 1e-6, 1e-2, t=0.2, dt=1e-9, mnow=1.001e-3)
+        end_a = growth(9, 1, 2.0, 2e-3, 0.0, 1e-2, t=0.3, dt=1e-9, mnow=2.3e-3)
+        end_b = growth(9, 2, 3.0, 2e-3, 0.0, 1e-2, t=0.3, dt=2e-9, mnow=2.1e-3)
+        (folder / f"blackhole_details_{names[0]}.txt").write_text(first + end_a)
+        (folder / f"blackhole_details_{names[1]}.txt").write_text(end_b)
+        index = bd.build_index(folder, workers=1)
+        rows, _ = index.rows(9)
+        table = index.bh_table()[0]
+        assert rows["mnow"][-1] == 2.3e-3 and rows["x"][-1] == 2.0
+        assert table["mnow_last"] == rows["mnow"][-1]
+        assert (table["x_last"], table["t_last"]) == (rows["x"][-1], rows["time"][-1])
+        assert (table["x_first"], table["mbh_first"]) == (rows["x"][0], rows["mbh"][0])
+        listed, units = listing_of(index)
+        assert listed["rows"][0]["final_mass"] == pytest.approx(
+            float(rows["mnow"][-1]) * units.mass_factor)
+        assert listed["rows"][0]["last_time"] == rows["time"][-1]
+
+
+def test_the_order_inside_a_shard_and_a_repeated_last_row_reach_the_table(tmp_path, monkeypatch):
+    """One file, equal time and mass, written in the wrong order and the last step logged
+    twice: the last row and the last step come from the ordered, deduplicated history."""
+    monkeypatch.setattr(bd, "SHARD_ROWS", 2)
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    a = growth(9, 0, 1.0, 1e-3, 0.0, 1e-2, t=0.1, dt=1e-9, mnow=1e-3)
+    late = growth(9, 1, 2.0, 2e-3, 0.0, 1e-2, t=0.3, dt=1e-9, mnow=2.3e-3)
+    early = growth(9, 2, 3.0, 2e-3, 0.0, 1e-2, t=0.3, dt=2e-9, mnow=2.1e-3)
+    (folder / "blackhole_details_0.txt").write_text(a + late + early + late)
+    index = bd.build_index(folder, workers=1)
+    rows, repeated = index.rows(9)
+    table = index.bh_table()[0]
+    assert repeated == 1 and len(rows) == 3
+    assert table["mnow_last"] == rows["mnow"][-1] == 2.3e-3 and table["x_last"] == 2.0
+    assert table["step_last"] == pytest.approx(rows["time"][-1] - rows["time"][-2])
