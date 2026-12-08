@@ -936,7 +936,7 @@ async def test_the_real_run_catalogue_and_aperture(client, auth_headers):
     ids = {"catalogue_dataset_id": cat["dataset_id"], "star_dataset_id": stars["dataset_id"],
            "gas_dataset_id": gas["dataset_id"], "bh_dataset_id": bhs["dataset_id"]}
     mass_msun = 1.0e10 / 0.72                     # h = 0.72, a = 1: kpc x 1/0.72 too
-    # Catalogue: all 29,492 groups, the catalogue's own columns.
+    # Catalogue: all groups, the catalogue's own columns.
     t = time.monotonic()
     whole = await _ask(client, auth_headers, catalogue_dataset_id=cat["dataset_id"],
                        membership="catalogue")

@@ -434,7 +434,7 @@ void TestPaneLayout::objectFrame_usesTheCataloguesRadiusElseAPhysicalBox()
 
 void TestPaneLayout::objectFrame_ofAGroupWithNoRadiusIsAMpcNotTheGroup()
 {
-    // Group 0 of the Trieste snapshot: lengths in comoving kpc/h with h = 0.72 and a = 1, so a
+    // Group 0 of a zoom-in production snapshot: lengths in comoving kpc/h with h = 0.72 and a = 1, so a
     // table unit is 1.3889 kpc; the legacy FoF group has no radius column and the view it
     // opened on showed the whole group, 62 000 units (86 Mpc) across.
     const double kpc = 1000.0 / 720.0;

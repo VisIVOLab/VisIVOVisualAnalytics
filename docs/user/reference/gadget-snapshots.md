@@ -421,8 +421,8 @@ from the galaxy of a cluster; the tooltip of the centre choice says so).
   carry, so it cannot do this. *aperture*: the particles within a radius of the
   centre, either physical kpc or a multiple of the object's stellar half-mass
   radius (measured from the stars within a search radius, 100 kpc unless you
-  say). All objects are done together, so the 29,492 groups of the Trieste run
-  take about 25 s.
+  say). All objects are done together, so tens of thousands of groups
+  take under half a minute.
 - **The centre.** The catalogue's own (SubFind's potential minimum; the centre
   of mass for a legacy FoF catalogue, which for a cluster can lie hundreds of
   kpc from the galaxy), the star with the lowest potential within the object's

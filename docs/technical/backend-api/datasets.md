@@ -1179,8 +1179,8 @@ The response:
   `HUBBLE`, `OMEGA0`, `OMEGAL`, and HISTORY lines with the definitions) and CSV
   (`#` lines with the same, then a header row; empty where unknown).
 
-Measured on the Trieste snapshot (133.8 M particles, 28.0 M stars, 2 625 black
-holes, 29 492 FoF groups, 8 cores): `catalogue` 0.2 s; an aperture of 30 kpc
+Measured on a zoom-in production snapshot (over 10^8 particles, tens of
+thousands of FoF groups, 8 cores): `catalogue` 0.2 s; an aperture of 30 kpc
 about the catalogue's centres for every group 12.5 s; about the stars'
 potential minimum 24 s; 100 groups 15 s.
 
@@ -1223,8 +1223,8 @@ request still creates the task and its result says why (`valid: false`).
   (10.2273 Msun/yr per code unit for the Gadget defaults). The value is taken as
   the accretion rate the code writes; it is not checked against a growth rate.
 
-Measured on the Trieste snapshot (2 625 black holes, 2 607 accreting, rates
-6e-26 to 19 Msun/yr, 1000 Mpc/h box, types 2 and 3 present): under a second.
+Measured on a zoom-in production snapshot (a few thousand black holes, almost
+all accreting, types 2 and 3 present): under a second.
 
 ---
 
