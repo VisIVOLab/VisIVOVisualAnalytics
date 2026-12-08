@@ -60,15 +60,17 @@ std::array<int, 2> vtkWindowCube::slicePlaneAxes() const
 void vtkWindowCube::refreshAxisUnits()
 {
     m_axisUnits = AxisUnitsChoice();
-    if (!m_simulationVolume)
-        return;
-    for (int axis = 0; axis < 3; ++axis) {
-        const QString column = visivo::units::axisColumn(axis);
-        m_axisUnits.factor[std::size_t(axis)] =
-                visivo::units::columnScale(m_physicalUnits, column, m_showPhysical);
-        m_axisUnits.unit[std::size_t(axis)] = visivo::units::columnUnitLabel(
-                m_physicalUnits, column, m_showPhysical, this->remoteDatasetCunit[axis].trimmed());
+    if (m_simulationVolume) {
+        for (int axis = 0; axis < 3; ++axis) {
+            const QString column = visivo::units::axisColumn(axis);
+            m_axisUnits.factor[std::size_t(axis)] =
+                    visivo::units::columnScale(m_physicalUnits, column, m_showPhysical);
+            m_axisUnits.unit[std::size_t(axis)] = visivo::units::columnUnitLabel(
+                    m_physicalUnits, column, m_showPhysical, this->remoteDatasetCunit[axis].trimmed());
+        }
     }
+    // The 3-D box prints these units on its axes.
+    this->refresh3dWcsAxesIfShown();
 }
 
 QString vtkWindowCube::axisUnitLabel(int cubeAxis) const

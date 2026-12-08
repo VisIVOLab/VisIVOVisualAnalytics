@@ -431,6 +431,16 @@ void TestCubeSky::theBoxAxesOfAnNcpCubeAtDec56AreReadThroughTheProjection()
         degrees << visivo::formatDegreeTick(visivo::wrapLongitude(v), ra.span);
     QCOMPARE(QSet<QString>(degrees.begin(), degrees.end()).size(), 5);
 
+    // The box's far side (y = 660) reads the same axis a little differently: the
+    // meridians converge towards the pole, so the RA ends are 169.4453 and 167.4492 there.
+    const visivo::BoxAxisValues raFar =
+            visivo::boxSkyAxisValues(0, 0.0, 660.0, 0.0, 660.0, skyAt, /*farEdge=*/true);
+    QVERIFY(raFar.ok);
+    QVERIFY(std::fabs(raFar.value[0] - 169.44533205071173) < 1e-4);
+    QVERIFY(std::fabs(raFar.value[2] - 168.447289) < 1e-4);
+    QVERIFY(std::fabs(raFar.value[4] - 167.4492459492883) < 1e-4);
+    QVERIFY(std::fabs(raFar.value[0] - ra.value[0]) > 0.02);
+
     const visivo::BoxAxisValues dec = visivo::boxSkyAxisValues(1, 0.0, 660.0, 0.0, 660.0, skyAt);
     QVERIFY(dec.ok);
     const double wantDec[5] = { 55.4571039869971, 55.73343518658043, 56.00886080399512,

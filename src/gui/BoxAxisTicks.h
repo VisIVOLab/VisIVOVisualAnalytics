@@ -19,6 +19,7 @@
 #include "WcsAxisTicks.h"
 
 #include <QString>
+#include <QStringList>
 
 #include <algorithm>
 #include <array>
@@ -70,14 +71,16 @@ inline BoxAxisValues finish(BoxAxisValues values)
 }   // namespace detail
 
 /// The ticks of a sky axis of the box. @p axis 0 is the longitude, read along the
-/// bottom edge (y = @p yMin), 1 the latitude, along the left edge (x = @p xMin);
-/// the voxels are the cube's own. @p skyAt(x, y, lon, lat) gives the sky in the
+/// edge at y = @p yMin (at @p yMax when @p farEdge), 1 the latitude, along the edge
+/// at x = @p xMin (@p xMax when @p farEdge): the meridians of a SIN, TAN or NCP
+/// field converge, so the same axis reads a little differently on its two sides and
+/// the labels follow the edge that is drawn. The voxels are the cube's own. @p skyAt(x, y, lon, lat) gives the sky in the
 /// frame shown and says whether the pixel is on the projection. The longitude is
 /// unwrapped tick by tick, so across RA 0 the far end reads 360.2 against 359.8
 /// and an axis wider than 180 degrees keeps its direction.
 template<class SkyAt>
 BoxAxisValues boxSkyAxisValues(int axis, double xMin, double xMax, double yMin, double yMax,
-                               SkyAt &&skyAt)
+                               SkyAt &&skyAt, bool farEdge = false)
 {
     BoxAxisValues out;
     double previous = 0.0;
@@ -85,8 +88,8 @@ BoxAxisValues boxSkyAxisValues(int axis, double xMin, double xMax, double yMin, 
     bool started = false;
     for (int i = 0; i < boxTickCount; ++i) {
         const double t = double(i) / double(boxTickCount - 1);
-        const AxisVoxel at = axis == 0 ? xAxisTickVoxel(t, xMin, xMax, yMin)
-                                       : yAxisTickVoxel(t, yMin, yMax, xMin);
+        const AxisVoxel at = axis == 0 ? xAxisTickVoxel(t, xMin, xMax, farEdge ? yMax : yMin)
+                                       : yAxisTickVoxel(t, yMin, yMax, farEdge ? xMax : xMin);
         double lon = 0.0;
         double lat = 0.0;
         if (!skyAt(at.x, at.y, lon, lat) || !skyCoordinateDefined(lon, lat)) {
@@ -116,6 +119,21 @@ BoxAxisValues boxLinearAxisValues(double from, double to, ValueAt &&valueAt)
         out.value[std::size_t(i)] = valueAt(from + t * (to - from));
     }
     return detail::finish(out);
+}
+
+/// The labels of an axis whose ticks all read the same (a cube of one channel has no
+/// spectral extent: the span of @p values is 0): the one value is printed once, at the
+/// middle of the axis, not five times.
+inline QStringList collapseRepeatedTickLabels(QStringList labels, const BoxAxisValues &values)
+{
+    if (!values.ok || values.span > 0.0 || labels.size() < 2)
+        return labels;
+    const qsizetype middle = labels.size() / 2;
+    const QString only = labels.at(middle);
+    for (QString &label : labels)
+        label.clear();
+    labels[middle] = only;
+    return labels;
 }
 
 /// Decimals a linear label needs so that neighbouring ticks (@p step apart) read

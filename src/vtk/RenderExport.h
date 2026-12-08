@@ -43,8 +43,11 @@ struct AxesBox
     std::array<QString, 3> title;
     std::array<double, 3> lo{};
     std::array<double, 3> hi{};
-    std::array<QString, 3> loText;
-    std::array<QString, 3> hiText;
+    /// [axis][side]: a sky axis reads a little differently on each side of the box (the
+    /// meridians converge), so the figure gives the text of the edge it draws. The side is
+    /// which end of the first of the other two axes the edge is on (axis 0: y, 1 and 2: x).
+    std::array<std::array<QString, 2>, 3> loText;
+    std::array<std::array<QString, 2>, 3> hiText;
     /// An axis the view looks along has its labels left out on screen (see
     /// CubeAxesEdgeOn.h); the saved figure leaves them out too.
     std::array<bool, 3> labelled{ true, true, true };

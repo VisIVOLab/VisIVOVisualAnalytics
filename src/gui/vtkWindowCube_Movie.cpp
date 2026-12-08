@@ -531,12 +531,26 @@ void vtkWindowCube::saveViewAs3d()
         // The box prints the labels of its axes, not the range it was given.
         source.axesBoxLabels = [this](visivo::renderexport::AxesBox &box) {
             for (std::size_t a = 0; a < 3; ++a) {
-                const QStringList &labels = this->m_wcs3dAxisLabels[a];
-                if (labels.isEmpty())
-                    continue;
-                // A corner off the projection has no label: not the actor's 0 or 1.
-                box.loText[a] = labels.first().isEmpty() ? u"-"_s : labels.first();
-                box.hiText[a] = labels.last().isEmpty() ? u"-"_s : labels.last();
+                for (std::size_t side = 0; side < 2; ++side) {
+                    const QStringList &labels = this->m_wcs3dAxisLabels[a][side];
+                    if (labels.isEmpty())
+                        continue;
+                    // A corner off the projection has no label: not the actor's 0 or 4.
+                    // An axis of one value (one channel) prints it at both corners.
+                    QString only;
+                    qsizetype printed = 0;
+                    for (const QString &text : labels)
+                        if (!text.isEmpty()) {
+                            only = text;
+                            ++printed;
+                        }
+                    const bool single = printed == 1 && labels.first().isEmpty()
+                            && labels.last().isEmpty();
+                    box.loText[a][side] = single ? only
+                            : (labels.first().isEmpty() ? u"-"_s : labels.first());
+                    box.hiText[a][side] = single ? only
+                            : (labels.last().isEmpty() ? u"-"_s : labels.last());
+                }
             }
         };
         std::vector<vtkProp *> props;

@@ -336,10 +336,12 @@ void paintBox(QPainter &painter, const Annotations &a)
         };
         place(mid + outward * 10.0,
               a.box.title[axis].isEmpty() ? u"Axis %1"_s.arg(axis + 1) : a.box.title[axis]);
-        place(lo, a.box.loText[axis].isEmpty() ? QString::number(a.box.lo[axis], 'g', 5)
-                                               : a.box.loText[axis]);
-        place(hi, a.box.hiText[axis].isEmpty() ? QString::number(a.box.hi[axis], 'g', 5)
-                                               : a.box.hiText[axis]);
+        // The edge's corner `best` has the other axes' sides in its bits.
+        const int side = axis == 0 ? (best >> 1) & 1 : best & 1;
+        const QString &loText = a.box.loText[std::size_t(axis)][std::size_t(side)];
+        const QString &hiText = a.box.hiText[std::size_t(axis)][std::size_t(side)];
+        place(lo, loText.isEmpty() ? QString::number(a.box.lo[axis], 'g', 5) : loText);
+        place(hi, hiText.isEmpty() ? QString::number(a.box.hi[axis], 'g', 5) : hiText);
     }
     painter.restore();
 }

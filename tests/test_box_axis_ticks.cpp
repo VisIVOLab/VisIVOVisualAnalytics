@@ -144,6 +144,37 @@ void TestBoxAxisTicks::aChannelAxisPrintsWholeNumbers()
     QCOMPARE(text.last(), QStringLiteral("1218"));
 }
 
+void TestBoxAxisTicks::aSingleChannelCubePrintsItsOneValueOnce()
+{
+    // One channel: no extent, so five ticks read the same.
+    const auto hz = [](double) { return 1292487792.96875; };
+    auto freq = visivo::boxLinearAxisValues(0.0, 0.0, hz);
+    QVERIFY(freq.ok);
+    QCOMPARE(freq.span, 0.0);
+    QStringList text;
+    for (const double v : freq.value)
+        text << visivo::formatBoxLinearTick(v * 1e-9, freq.span * 1e-9);
+    QCOMPARE(QSet<QString>(text.begin(), text.end()).size(), 1);
+    const QStringList once = visivo::collapseRepeatedTickLabels(text, freq);
+    int printed = 0;
+    for (const QString &t : once)
+        printed += !t.isEmpty();
+    QCOMPARE(printed, 1);
+    QCOMPARE(once.at(2), text.at(2));
+    // A sky axis with a single finite tick is not "one value": it keeps its place.
+    const auto onePoint = [](double x, double, double &lon, double &lat) {
+        lon = 10.0;
+        lat = x < 1.0 ? 30.0 : 200.0;   // only the first tick is on the sky
+        return true;
+    };
+    const auto partial = visivo::boxSkyAxisValues(1, 0.0, 1.0, 0.0, 4.0, [&](double, double y, double &lon, double &lat) {
+        return onePoint(y, 0.0, lon, lat);
+    });
+    QVERIFY(!partial.ok);
+    const QStringList labels{ QStringLiteral("30"), QString(), QString(), QString(), QString() };
+    QCOMPARE(visivo::collapseRepeatedTickLabels(labels, partial), labels);
+}
+
 void TestBoxAxisTicks::theSpectralAxisIsEndOnLookingDownTheCube()
 {
     // The default view: the eye above the middle of the box on the spectral (z)

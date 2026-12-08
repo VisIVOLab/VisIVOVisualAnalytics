@@ -16227,6 +16227,8 @@ void vtkWindowCube::apply3dWcsAxesVisibility(bool visible)
         // The spectral axis, seen end-on from the default view, would be drawn as a
         // clump of short diagonal marks: it is left out until the cube is turned.
         if (this->m_wcs3dAxesRenderer.GetPointer() != renderer) {
+            if (this->m_wcs3dAxesRenderer && this->m_wcs3dAxesStartTag != 0)
+                this->m_wcs3dAxesRenderer->RemoveObserver(this->m_wcs3dAxesStartTag);
             this->m_wcs3dAxesRenderer = renderer;
             this->m_wcs3dAxesStartTag = renderer->AddObserver(
                     vtkCommand::StartEvent, this, &vtkWindowCube::hideEdgeOn3dWcsAxes);
@@ -16296,33 +16298,47 @@ void vtkWindowCube::refresh3dWcsAxes()
     // drew one label at the corner. 0..4 makes exactly five ticks, one per label
     // (0..1 makes six, and VTK 9.3 then hands every tick the first label).
     const bool sky = this->remoteHasCelestialAxes() && !m_simulationVolume;
+    // On the sky the two ends of an axis read a little differently on each side of the
+    // box (meridians converge), so the labels belong to the edge that is drawn. VTK's
+    // outer-edges mode moves the axes with the camera and does not say where they are, so
+    // a sky box keeps its axes at the corner its labels were read at (the static triad:
+    // RA along y = min, Dec along x = min); a box with no sky reads the same on every
+    // edge and keeps them flying. The vector export draws its own edges and takes the
+    // labels of the side it chose (m_wcs3dAxisLabels[axis][side]).
+    this->wcs3dAxesActor->SetFlyMode(sky ? vtkCubeAxesActor::VTK_FLY_STATIC_TRIAD
+                                         : vtkCubeAxesActor::VTK_FLY_OUTER_EDGES);
     for (int axis = 0; axis < 3; ++axis) {
         QString title;
-        visivo::BoxAxisValues values;
-        QStringList labels;
+        std::array<QStringList, 2> sides;
         if (axis < 2 && sky) {
             // Through the file's projection (issue #741), in the frame shown.
-            values = visivo::boxSkyAxisValues(
-                    axis, voxelLo[0], voxelHi[0], voxelLo[1], voxelHi[1],
-                    [this](double x, double y, double &lon, double &lat) {
-                        return this->remoteFrameSkyAt(x, y, lon, lat);
-                    });
+            for (int side = 0; side < 2; ++side) {
+                const visivo::BoxAxisValues values = visivo::boxSkyAxisValues(
+                        axis, voxelLo[0], voxelHi[0], voxelLo[1], voxelHi[1],
+                        [this](double x, double y, double &lon, double &lat) {
+                            return this->remoteFrameSkyAt(x, y, lon, lat);
+                        },
+                        side == 1);
+                QStringList labels;
+                for (const double v : values.value)
+                    labels << this->formatRemoteOverlayCoordinate(
+                            axis, axis == 0 ? visivo::wrapLongitude(v) : v, values.span);
+                sides[std::size_t(side)] = visivo::collapseRepeatedTickLabels(labels, values);
+            }
             title = this->remoteOverlayAxisTitle(axis);
-            for (const double v : values.value)
-                labels << this->formatRemoteOverlayCoordinate(
-                        axis, axis == 0 ? visivo::wrapLongitude(v) : v, values.span);
         } else if (axis == 2 && !m_simulationVolume) {
             // The spectral axis, in the window's spectral unit (WCS > Spectral Axis); a
             // plain Hz or m/s takes the prefix its numbers call for.
             const auto descriptor = this->spectralAxisDescriptor();
             const bool physical =
                     descriptor.physical && descriptor.kind != SpectralAxisKind::Channel;
-            values = visivo::boxLinearAxisValues(voxelLo[2], voxelHi[2], [&](double voxel) {
-                bool ok = false;
-                const double v = this->spectralAxisValue(voxel, &ok);
-                // A channel is counted from 1, as the slider counts it.
-                return physical && ok ? v : voxel + 1.0;
-            });
+            visivo::BoxAxisValues values =
+                    visivo::boxLinearAxisValues(voxelLo[2], voxelHi[2], [&](double voxel) {
+                        bool ok = false;
+                        const double v = this->spectralAxisValue(voxel, &ok);
+                        // A channel is counted from 1, as the slider counts it.
+                        return physical && ok ? v : voxel + 1.0;
+                    });
             const double largest = std::max(std::fabs(values.value.front()),
                                             std::fabs(values.value.back()));
             const visivo::BoxTickUnit unit = physical
@@ -16331,25 +16347,30 @@ void vtkWindowCube::refresh3dWcsAxes()
             for (double &v : values.value)
                 v *= unit.factor;
             values.span *= unit.factor;
+            QStringList labels;
             for (const double v : values.value)
                 labels << visivo::formatBoxLinearTick(v, values.span);
+            sides[0] = sides[1] = visivo::collapseRepeatedTickLabels(labels, values);
             title = visivo::boxAxisTitle(descriptor.label, unit.unit);
         } else {
             // A simulation grid in its (physical) units, or an axis with no WCS.
-            values = visivo::boxLinearAxisValues(voxelLo[axis], voxelHi[axis], [&](double voxel) {
-                return this->remoteVoxelToWcs(axis, voxel);
-            });
-            title = this->remoteAxisTitle(axis);
+            const visivo::BoxAxisValues values =
+                    visivo::boxLinearAxisValues(voxelLo[axis], voxelHi[axis], [&](double voxel) {
+                        return this->remoteVoxelToWcs(axis, voxel);
+                    });
+            QStringList labels;
             for (const double v : values.value)
                 labels << visivo::formatBoxLinearTick(v, values.span);
+            sides[0] = sides[1] = visivo::collapseRepeatedTickLabels(labels, values);
+            title = this->remoteAxisTitle(axis);
         }
         if (title.isEmpty())
             title = u"Axis %1"_s.arg(axis + 1);
         m_wcs3dAxisTitle[std::size_t(axis)] = title;
-        m_wcs3dAxisLabels[std::size_t(axis)] = labels;
+        m_wcs3dAxisLabels[std::size_t(axis)] = sides;
 
         auto array = vtkSmartPointer<vtkStringArray>::New();
-        for (const QString &text : labels)
+        for (const QString &text : sides[0])
             array->InsertNextValue(text.toStdString());
         this->wcs3dAxesActor->SetAxisLabels(axis, array);
         const std::string name = title.toStdString();

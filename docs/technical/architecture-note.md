@@ -1375,9 +1375,13 @@ Implementation notes:
   other axes through `remoteVoxelToWcs`. Titles are `remoteOverlayAxisTitle`
   (as the 2-D axes) and `spectralAxisDescriptor()`. A render hook
   (`hideEdgeOn3dWcsAxes`, `CubeAxesEdgeOnVtk.h`, shared with the 3-D
-  catalogue) leaves out an axis seen end-on. The labels are kept in
-  `m_wcs3dAxisLabels` for the vector export's corner labels
-  (`SaveViewSource::axesBoxLabels`). `applyCubeOpenResult()` refreshes the actor
+  catalogue) leaves out an axis seen end-on. A sky axis reads differently on
+  the two sides of the box (converging meridians), and VTK's outer-edges mode
+  does not say which edge it draws (`RenderAxesX` is private), so a sky box uses
+  the static triad (RA along y = min, Dec along x = min, the edges the labels
+  are read at); a box with no sky keeps the outer edges. Both sides' labels are
+  kept in `m_wcs3dAxisLabels[axis][side]` for the vector export, which draws its
+  own edges (`SaveViewSource::axesBoxLabels`, `AxesBox::loText/hiText`). `applyCubeOpenResult()` refreshes the actor
   whenever the cube bounds change (preview → full-res, ROI switch); so do
   the frame, the label format and the spectral axis.
 

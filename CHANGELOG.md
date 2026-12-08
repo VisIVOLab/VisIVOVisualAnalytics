@@ -63,8 +63,9 @@ through a default mask, and every tool takes its parameters in the Inspector.
   file's projection, like the 2-D axes (sexagesimal or degrees, in the frame
   chosen), titled "RA (ICRS)" and "Dec (ICRS)"; the spectral axis reads in the
   unit chosen in *WCS ▸ Spectral Axis* (GHz for a frequency in Hz) and is left
-  out while the view looks along it. Saved PDF and SVG views print the same
-  labels.
+  out while the view looks along it. On a sky cube the axes stay at the corner
+  the labels are read at. Saved PDF and SVG views print the labels of the edge
+  they draw. The labels also follow the simulation units.
 - **Cube window details.** Sky coordinates through the file's own projection
   (#741); *Properties ▸ WCS ▸ Frame* names the frame the axes use, from the
   file's native frame (#751); celestial axes in ARCSEC, ARCMIN or RAD read as

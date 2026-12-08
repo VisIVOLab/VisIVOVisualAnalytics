@@ -19,6 +19,7 @@ private slots:
     void aFrequencyInHzReadsInGhz();
     void spectralLabelsKeepAUsersOwnUnit();
     void aChannelAxisPrintsWholeNumbers();
+    void aSingleChannelCubePrintsItsOneValueOnce();
     void theSpectralAxisIsEndOnLookingDownTheCube();
     void aRotatedViewBringsTheSpectralAxisBack();
 };

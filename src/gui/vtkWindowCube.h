@@ -3338,7 +3338,8 @@ protected:
     // What the box prints (title and five labels per axis), kept for the vector
     // export, whose corner labels are the first and last.
     std::array<QString, 3> m_wcs3dAxisTitle;
-    std::array<QStringList, 3> m_wcs3dAxisLabels;
+    // Per axis, the labels of its two sides (a sky axis reads a little differently on each).
+    std::array<std::array<QStringList, 2>, 3> m_wcs3dAxisLabels;
     // Pick handler tag on the cube interactor (so we can disconnect cleanly).
     unsigned long cube3dPickObserverTag{ 0 };
     unsigned long cube3dPickPressTag{ 0 };
