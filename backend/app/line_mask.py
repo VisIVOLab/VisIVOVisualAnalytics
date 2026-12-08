@@ -21,9 +21,18 @@ default view of a cube with a spectral axis draws the volume THROUGH a mask:
    amplitude does not);
 3. **clip** the smoothed cube at ``MASK_SIGMA`` σ of ITS noise (the median and
    the lower-side σ of the smoothed voxels, :func:`noise_threshold.lower_side_noise`);
-4. **link**: keep only the 6-connected components of at least ``MIN_VOXELS``
-   voxels, so a noise peak (which a smoothed cube turns into a blob of a few
-   voxels) is left out.
+4. **link**: keep only the 6-connected components that are big enough to be
+   emission. Smoothing turns a noise peak into a blob, and how big depends on the
+   cube: independent voxels make blobs of a few, noise smooth over an
+   interferometer's beam makes blobs of dozens, which a fixed size cut (24
+   voxels) keeps. The size is read from the cube itself: the same cut applied
+   to its mirror image (the voxels BELOW the median) finds the noise's own
+   components, and a size is big enough when they are rare above it
+   (:func:`reliable_size`);
+5. **repeat** at the wider scales of ``KERNELS`` and keep what any finds: a
+   faint, extended line is lost in the noise of a 3 x 3 x 3 average and stands
+   out in a wider one (SoFiA's scale-and-clip), the voxels a wider scale adds
+   being those that are also clearly positive at the base scale.
 
 It runs on the array the view is built from (the desktop's preview, the render
 session's cube), in slabs of channels, so its temporaries are a few channels
@@ -43,6 +52,37 @@ from .noise_threshold import _MAD_TO_SIGMA, lower_side_noise, stride_for
 #: Boxcar widths, in voxels, along the spectral axis and in the sky (odd).
 SPECTRAL_WIDTH = 3
 SKY_WIDTH = 3
+
+#: The scales the cube is read at, (spectral, sky) boxcar widths, the first being
+#: the base one (``SPECTRAL_WIDTH``, ``SKY_WIDTH``): a faint extended line is lost
+#: in the noise of a 3 x 3 x 3 average and stands out in a wider one, a compact
+#: one the other way round. SoFiA's scale-and-clip reads several kernels the same
+#: way and keeps what any of them finds.
+KERNELS = ((SPECTRAL_WIDTH, SKY_WIDTH), (5, 5), (9, 7))
+
+#: What a voxel found at a wider scale must still be at the base one: at least
+#: this many σ of the base scale's noise above its median. A wide average drags a
+#: fringe of noise voxels along a source's edge; they are not the emission.
+WIDE_FLOOR_SIGMA = 1.5
+
+#: How many noise components the kept ones may carry, as a fraction of them (the
+#: size cut of each scale, :func:`reliable_size`), and the margin by which the
+#: cut clears the noise's own components.
+FALSE_FRACTION = 0.1
+SIZE_MARGIN = 2.0
+
+#: A size cut needs this many components above it, or one of at least
+#: ``DOMINANT`` times the noise's largest: a handful of the largest components
+#: of a cube of noise can beat the largest negative one by chance. Where the
+#: noise makes fewer than ``NOISE_SAMPLE`` components (a small cube) its largest
+#: say little about the tail, and the margin, the evidence and the dominance are
+#: stricter by these factors.
+EVIDENCE = 5
+DOMINANT = 5.0
+NOISE_SAMPLE = 60
+MIN_NOISE_COMPONENTS = 20
+SPARSE_MARGIN = 1.5
+SPARSE_EVIDENCE = 2.0
 
 #: Voxels are clipped to this many σ about the median before the smoothing.
 CLIP_SIGMA = 3.5
@@ -69,7 +109,11 @@ _PIXEL_SMOOTH = 3
 #: Channels smoothed at a time (plus the halo the boxcar needs).
 _SLAB = 32
 
-#: The high end of the default colour range: this quantile of the masked voxels.
+#: The default view through the mask starts at this quantile of the masked
+#: voxels' own values (never below the noise's median) and its colour range runs
+#: to the high one: the bulk of a faint line sits at a few σ, and a range from
+#: the median leaves it at the dark, transparent end of the colour map.
+_RANGE_LOW_QUANTILE = 0.05
 _RANGE_HIGH_QUANTILE = 0.999
 
 #: At most this many masked voxels are read for the quantile.
@@ -81,9 +125,10 @@ class LineMask(NamedTuple):
 
     ``mask`` is a boolean array on the cube's grid. ``median`` and ``sigma`` are
     the noise of the cube's own voxels (clipping and smoothing aside). The view
-    through the mask starts at ``threshold`` (the median: the mask, not a cut,
-    selects the voxels) with the colour map over ``low``..``high`` (the median
-    to the 99.9th percentile of the masked voxels)."""
+    through the mask starts at ``threshold`` with the colour map over
+    ``low``..``high``: the masked voxels' own values, from their 5th percentile
+    (never below the median: the mask, not a cut, selects the voxels) to their
+    99.9th, so the bulk of a faint line is not at the dark end of the map."""
     mask: np.ndarray
     voxels: int
     median: float
@@ -184,22 +229,78 @@ def smooth_clipped(cube: np.ndarray, median, sigma,
     return out
 
 
-def link(above: np.ndarray, min_voxels: int = MIN_VOXELS) -> np.ndarray:
-    """The 6-connected components of ``above`` (a boolean array) that have at
-    least ``min_voxels`` voxels, as a boolean array. Only the voxels that are
-    set are read after the labelling, so a mostly empty array costs the
-    labelling alone."""
+class _Components(NamedTuple):
+    """The 6-connected components of a boolean array: where its set voxels are
+    (``idx``, flat), the component of each (``lab``) and the size of each
+    component (``sizes``, entry 0 unused)."""
+    idx: np.ndarray
+    lab: np.ndarray
+    sizes: np.ndarray
+
+
+def _components(above: np.ndarray) -> _Components:
+    """Label ``above``; only its set voxels are read afterwards, so a mostly
+    empty array costs the labelling alone."""
     labels, count = ndimage.label(above)
-    out = np.zeros(above.shape, dtype=bool)
     if not count:
-        return out
+        return _Components(np.zeros(0, np.intp), np.zeros(0, np.intp), np.zeros(1, np.int64))
     idx = np.flatnonzero(above)
     lab = labels.ravel()[idx]
     del labels
-    keep = np.bincount(lab, minlength=count + 1) >= min_voxels
+    sizes = np.bincount(lab, minlength=count + 1)
+    sizes[0] = 0
+    return _Components(idx, lab, sizes)
+
+
+def _keep(shape, comps: _Components, min_voxels: int) -> np.ndarray:
+    """The voxels of the components of at least ``min_voxels`` voxels."""
+    out = np.zeros(shape, dtype=bool)
+    keep = comps.sizes >= min_voxels
     keep[0] = False
-    out.ravel()[idx[keep[lab]]] = True
+    out.ravel()[comps.idx[keep[comps.lab]]] = True
     return out
+
+
+def link(above: np.ndarray, min_voxels: int = MIN_VOXELS) -> np.ndarray:
+    """The 6-connected components of ``above`` (a boolean array) that have at
+    least ``min_voxels`` voxels, as a boolean array."""
+    return _keep(above.shape, _components(above), min_voxels)
+
+
+def reliable_size(positive: np.ndarray, negative: np.ndarray, floor: int = MIN_VOXELS,
+                  fraction: float = FALSE_FRACTION, margin: float = SIZE_MARGIN) -> int | None:
+    """The smallest component size, at least ``floor``, from which the cut's
+    components are mostly emission, or None where none is.
+
+    Noise is symmetric about its median and emission is not, so the components
+    of the voxels BELOW the cut's mirror (``negative``, their sizes) are what
+    noise makes of the same cut, whatever the beam, the channel width or the
+    noise's correlation: the noise of an interferometer cube is smooth over its
+    beam and fills a noise peak with far more than 24 voxels (a fixed size cut
+    keeps hundreds of them, and a cube of pure noise gets a mask), where a cube
+    of independent voxels needs a handful. A size ``s`` is reliable when the
+    noise makes at most ``fraction`` as many components of ``s / margin`` voxels
+    or more as the cube has of ``s`` or more (the margin keeps a cube of noise,
+    whose largest positive component is only as likely to beat the largest
+    negative one as the reverse, from passing), and has ``EVIDENCE`` components
+    or is ``DOMINANT`` times the largest the noise makes (all stricter for a
+    cube whose noise makes fewer than ``NOISE_SAMPLE`` components). None as well
+    where the noise makes fewer than ``MIN_NOISE_COMPONENTS``: there is nothing
+    to tell emission from (a tiny cube, or one whose noise has no negative
+    side). ``positive`` and ``negative`` are arrays of component sizes."""
+    pos = np.sort(positive[positive >= floor])
+    if not pos.size or negative.size < MIN_NOISE_COMPONENTS:
+        return None
+    neg = np.sort(negative)
+    evidence, dominance = EVIDENCE, DOMINANT
+    if neg.size < NOISE_SAMPLE:
+        margin, evidence, dominance = margin * SPARSE_MARGIN, evidence * SPARSE_EVIDENCE, dominance * SPARSE_EVIDENCE
+    cand = np.unique(pos)
+    n_pos = pos.size - np.searchsorted(pos, cand, side="left")
+    n_neg = neg.size - np.searchsorted(neg, np.ceil(cand / margin), side="left")
+    dominant = cand >= dominance * (neg[-1] if neg.size else 0)
+    good = (n_neg <= fraction * n_pos) & ((n_pos >= evidence) | dominant)
+    return int(cand[np.argmax(good)]) if good.any() else None
 
 
 def _unspiked(cube: np.ndarray, mask: np.ndarray) -> np.ndarray:
@@ -224,14 +325,52 @@ def _noise_of(cube: np.ndarray) -> tuple[float, float] | None:
     return lower_side_noise(cube[::st, ::st, ::st])
 
 
+def _scale_mask(cube: np.ndarray, finite: np.ndarray, noise, spectral_width: int,
+                sky_width: int, clip: float, mask_sigma: float, min_voxels: int,
+                fraction: float, margin: float, base: np.ndarray | None):
+    """What one scale of the cube finds: the components of the voxels above the
+    cut that are big enough to be emission (:func:`reliable_size`; at least
+    ``min_voxels``), as ``(mask, base)``. At the first scale (``base`` None)
+    ``base`` is returned for the wider ones: where that scale's voxels are above
+    ``WIDE_FLOOR_SIGMA``; a wider scale keeps only the voxels it is above at."""
+    smooth = smooth_clipped(cube, *noise, spectral_width, sky_width, clip)
+    noise_s = _noise_of(smooth)
+    if noise_s is None:
+        return None, base
+    med_s, sigma_s = noise_s
+    first = base is None
+    if first:
+        base = smooth > np.float32(med_s + WIDE_FLOOR_SIGMA * sigma_s)
+    above = smooth > np.float32(med_s + mask_sigma * sigma_s)
+    above &= finite
+    below = smooth < np.float32(med_s - mask_sigma * sigma_s)
+    below &= finite
+    del smooth
+    pos = _components(above)
+    del above
+    size = reliable_size(pos.sizes[1:], _components(below).sizes[1:], min_voxels, fraction, margin)
+    del below
+    if size is None:
+        return None, base
+    found = _keep(cube.shape, pos, size)
+    if not first:
+        found &= base
+    return found, base
+
+
 def default_line_mask(cube: np.ndarray, *, spectral_width: int = SPECTRAL_WIDTH,
                       sky_width: int = SKY_WIDTH, clip: float = CLIP_SIGMA,
-                      mask_sigma: float = MASK_SIGMA,
-                      min_voxels: int = MIN_VOXELS) -> LineMask | None:
+                      mask_sigma: float = MASK_SIGMA, min_voxels: int = MIN_VOXELS,
+                      kernels=None, fraction: float = FALSE_FRACTION,
+                      margin: float = SIZE_MARGIN) -> LineMask | None:
     """The default mask of ``cube`` (channels first, any float array), or None
     where there is nothing to draw through it: fewer than ``MIN_CHANNELS``
     channels, no measurable noise, or no connected emission above the cut (a
     cube of noise): the view then keeps the plain threshold.
+
+    The cube is read at the scales of ``kernels`` (``KERNELS``; just the
+    ``spectral_width`` x ``sky_width`` one when only those are given) and the
+    mask is the union of what each finds.
 
     The cube must be a spectral-line cube; the caller reads that from the
     header (``ScientificFitsDataset.declares_spectral_axis``): along any other
@@ -244,24 +383,29 @@ def default_line_mask(cube: np.ndarray, *, spectral_width: int = SPECTRAL_WIDTH,
         return None
     med, sigma = noise
     pixels = pixel_noise(cube)
-    smooth = smooth_clipped(cube, *(pixels if pixels else (med, sigma)),
-                            spectral_width, sky_width, clip)
-    noise_s = _noise_of(smooth)
-    if noise_s is None:
-        return None
-    med_s, sigma_s = noise_s
-    above = smooth > np.float32(med_s + mask_sigma * sigma_s)
-    del smooth
-    above &= np.isfinite(cube)
-    mask = link(above, min_voxels)
-    del above
+    scaled = pixels if pixels else (med, sigma)
+    if kernels is None:
+        kernels = KERNELS if (spectral_width, sky_width) == KERNELS[0] else ((spectral_width, sky_width),)
+    finite = np.isfinite(cube)
+    mask = np.zeros(cube.shape, dtype=bool)
+    base = None
+    for spectral, sky in kernels:
+        found, base = _scale_mask(cube, finite, scaled, spectral, sky, clip, mask_sigma,
+                                  min_voxels, fraction, margin, base)
+        if found is not None:
+            mask |= found
+        del found
+    del base, finite
     voxels = int(np.count_nonzero(mask))
     if not voxels:
         return None
     values = _unspiked(cube, mask)
     if values.size > _QUANTILE_SAMPLE:
         values = values[:: math.ceil(values.size / _QUANTILE_SAMPLE)]
-    high = float(np.quantile(values, _RANGE_HIGH_QUANTILE)) if values.size else med
-    if not high > med:
+    if not values.size:
         return None
-    return LineMask(mask, voxels, med, sigma, med, med, high)
+    low, high = (float(q) for q in np.quantile(values, (_RANGE_LOW_QUANTILE, _RANGE_HIGH_QUANTILE)))
+    low = max(low, med)
+    if not high > low:
+        return None
+    return LineMask(mask, voxels, med, sigma, low, low, high)

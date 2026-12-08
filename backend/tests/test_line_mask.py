@@ -1,13 +1,15 @@
 """The default mask of a spectral-line cube's 3-D view (issue #755):
 smooth + clip + link, on synthetic cubes only."""
 import base64
+import os
 import struct
 import zlib
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from app.line_mask import MIN_CHANNELS, default_line_mask, link, pixel_noise
+from app.line_mask import MIN_CHANNELS, default_line_mask, link, pixel_noise, reliable_size
 from tests.test_noise_structure import _cube, _write
 
 NEAR_LINE = (slice(26, 55), slice(54, 107), slice(54, 107))      # around _cube's line blob
@@ -107,6 +109,146 @@ def test_link_keeps_the_components_of_enough_voxels():
     kept = link(above, 24)
     assert kept.sum() == 27 and kept[3, 3, 3] and not kept[10, 10, 10]
     assert not link(np.zeros((5, 5, 5), bool)).any()
+
+
+def _smooth_noise(shape, seed, sky_sigma=2.0, spec_sigma=0.0):
+    """Unit noise as an interferometer makes it: correlated over its beam
+    (``sky_sigma`` voxels) and, with ``spec_sigma``, over neighbouring channels."""
+    from scipy import ndimage
+    a = np.random.default_rng(seed).standard_normal(shape).astype(np.float32)
+    a = ndimage.gaussian_filter(a, (spec_sigma, sky_sigma, sky_sigma))
+    return (a / a.std()).astype(np.float32)
+
+
+@pytest.mark.parametrize("sky,spec", [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 1.0)])
+def test_noise_correlated_over_the_beam_gives_no_mask(sky, spec):
+    # Noise smooth over a beam fills a noise peak with far more than 24 voxels:
+    # with the fixed size cut most of these cubes got a mask (issue #769).
+    for seed in range(100, 106):
+        assert default_line_mask(_smooth_noise((80, 160, 160), seed, sky, spec)) is None
+
+
+def test_the_size_cut_follows_the_noises_own_components():
+    # What the cut's mirror image makes is what the noise makes: equal samples of
+    # positive and negative components keep nothing, a sample with big positive
+    # ones keeps them above the noise's largest.
+    rng = np.random.default_rng(5)
+    noise = rng.geometric(0.05, 400)                       # sizes of the noise's components, ~20 voxels
+    assert reliable_size(rng.geometric(0.05, 400), noise) is None
+    emission = np.concatenate([rng.geometric(0.05, 400), [2500, 1800, 900]])
+    size = reliable_size(emission, noise)
+    assert size is not None and size > 2 * noise.max() and size <= 900
+    # A handful of components all as large as the noise's own is not emission.
+    assert reliable_size(np.array([40, 35, 33]), noise) is None
+    # Nothing to size when no component reaches the floor.
+    assert reliable_size(np.array([5, 7]), noise) is None
+    # Nor to tell emission from where the noise makes next to no components.
+    assert reliable_size(emission, np.array([1, 2], dtype=int)) is None
+    assert reliable_size(emission, np.zeros(0, dtype=int)) is None
+
+
+def test_a_tiny_cube_of_correlated_noise_gets_no_mask():
+    # A noise tail of a few components says nothing: 40 cubes of 2048 voxels.
+    for seed in range(40):
+        assert default_line_mask(_smooth_noise((8, 16, 16), seed, 1.0)) is None
+
+
+def test_a_faint_extended_line_is_found_at_the_wider_scales():
+    # A line 0.9 sigma per voxel at its peak, 12 channels x 25 voxels wide: a
+    # 3 x 3 x 3 average does not lift it above the cut, a wider one does.
+    cube = _smooth_noise((100, 200, 200), 31, sky_sigma=1.0)
+    z, y, x = np.indices(cube.shape)
+    cube += (0.9 * np.exp(-0.5 * (((z - 50) / 12) ** 2 + ((y - 100) / 25) ** 2
+                                   + ((x - 100) / 25) ** 2))).astype(np.float32)
+    narrow = default_line_mask(cube, kernels=((3, 3),))
+    wide = default_line_mask(cube)
+    assert wide is not None
+    box = np.zeros(cube.shape, bool)
+    box[20:81, 40:161, 40:161] = True
+    assert int((wide.mask & ~box).sum()) == 0                    # nothing outside the line
+    assert wide.voxels > 2500
+    assert narrow is None or wide.voxels > 4 * narrow.voxels
+
+
+def test_the_view_starts_at_the_masked_voxels_own_low_end():
+    cube = _cube(line=9.0)
+    found = default_line_mask(cube)
+    values = cube[found.mask]
+    low = float(np.quantile(values, 0.05))
+    assert found.low == found.threshold == pytest.approx(max(low, found.median), rel=1e-3)
+    assert found.median <= found.low < found.high
+    # Not above the faint wings' own level, not at the brightest voxel.
+    assert found.high < float(cube[found.mask].max())
+
+
+def test_a_wide_scale_does_not_draw_a_fringe_around_a_bright_source():
+    # A bright compact source: what the wider average adds along its edge is
+    # noise at the source's foot, and must stay out.
+    cube = _cube(source=200.0)
+    narrow = default_line_mask(cube, kernels=((3, 3),))
+    wide = default_line_mask(cube)
+    z, y, x = np.nonzero(wide.mask)
+    assert (abs(z - 20) < 12).all() and (abs(y - 40) < 12).all() and (abs(x - 40) < 12).all()
+    assert wide.voxels < 3 * narrow.voxels
+
+
+# -- public cubes, when the disk has them -----------------------------------------
+
+DEMO = Path(os.environ.get("VISIVO_DEMO_DATA", "~/Downloads/DemoData")).expanduser()
+
+
+def _open_cube(name, stride=1):
+    from astropy.io import fits
+    path = DEMO / name
+    if not path.exists():
+        pytest.skip(f"{path} is not on this disk")
+    with fits.open(path, memmap=True) as hdul:
+        data = hdul[0].data
+        while data.ndim > 3:
+            data = data[0]
+        return np.asarray(data[::stride, ::stride, ::stride], dtype=np.float32)
+
+
+def test_hcg44_mask_agrees_with_the_published_reference_masks():
+    # The HI cube of Hickson Compact Group 44 (public) and its two reference
+    # masks: SoFiA-2 on the cube, and the published one (Serra et al. 2013).
+    from astropy.io import fits
+    cube = _open_cube("hgc44.fits")
+    refs = []
+    for name in ("hgc44-run5_mask.fits", "hcg44_serra2013_binmask.fits"):
+        if not (DEMO / name).exists():
+            pytest.skip(f"{name} is not on this disk")
+        with fits.open(DEMO / name) as hdul:
+            ref = np.asarray(hdul[0].data)
+            while ref.ndim > 3:
+                ref = ref[0]
+            refs.append(ref > 0)
+    found = default_line_mask(cube)
+    single = default_line_mask(cube, kernels=((3, 3),), margin=1e-9)
+
+    def scores(mask, ref):
+        both = float((mask & ref).sum())
+        return both / ref.sum(), both / mask.sum()
+
+    recall, precision = scores(found.mask, refs[0])
+    recall0, precision0 = scores(single.mask, refs[0])
+    assert recall > 0.7 and recall > 1.4 * recall0                 # ~0.79 against ~0.44
+    assert precision > 0.8 and precision > precision0 - 0.05
+    assert scores(found.mask, refs[1])[1] > 0.95                    # what it keeps is in the published mask
+
+
+def test_a_faint_hi_cube_keeps_its_source_and_not_the_noise():
+    # A public ATCA HI cube read every third voxel (the desktop's preview): a
+    # single source over a noise of negative and positive blobs of the same
+    # size. The mask is that source, drawn from the low end of its own values.
+    cube = _open_cube("ATCA/ATCAcube.fits", stride=3)
+    found = default_line_mask(cube)
+    assert found is not None
+    from scipy import ndimage
+    _, count = ndimage.label(found.mask)
+    assert count <= 3 and found.voxels > 300
+    assert found.threshold > found.median            # the view starts above the noise's level
+    assert found.high > 5 * found.sigma
 
 
 def test_pixel_noise_reads_each_pixels_own_sigma():

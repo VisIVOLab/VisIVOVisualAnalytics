@@ -305,13 +305,19 @@ On a cube with a spectral axis (a line cube: its third axis is named FREQ, VRAD,
 VELO, WAVE...) a threshold is often the wrong start: the emission of a faint,
 extended line lies entirely below the cut that keeps the noise out of the
 picture, and a lower cut shows a fog. So the view starts through a *default
-mask*, in the way SoFiA finds sources: the cube is lightly smoothed (three
-channels, three pixels), the voxels above 3.5σ of the smoothed noise are kept,
-and only the groups of at least 24 connected voxels are drawn. Isolated
-spikes, single noisy pixels and the noisier stripes along the edge of a map do
-not pass. The voxels it keeps are drawn with their own values, the threshold
-starts at the cube's median and the colour map runs from the median to the
-99.9th percentile of the kept voxels.
+mask*, in the way SoFiA finds sources: the cube is smoothed at a few scales
+(from three channels and three pixels up to nine channels and seven pixels), the
+voxels above 3.5σ of the smoothed noise are kept, and only the groups of voxels
+that are big enough to be emission are drawn. How big is read from the cube
+itself, from the groups that the same cut finds in its noise: a cube whose noise
+is smooth over its beam needs bigger groups than one whose voxels are
+independent, and a cube of pure noise gets no mask. Isolated spikes, single
+noisy pixels and the noisier stripes along the edge of a map do not pass. The
+voxels it keeps are drawn with their own values; the threshold starts at the
+faint end of the kept voxels (never below the cube's median) and the colour map
+runs from there to the 99.9th percentile of the kept voxels, so the bulk of a
+faint line is not at the dark end of the map. A faint cube may hold only a few
+sources clear of its noise; the mask then shows those and nothing else.
 
 A *Default mask* switch next to the threshold turns it off, and the view goes
 back to the plain threshold and range described above. A threshold or a

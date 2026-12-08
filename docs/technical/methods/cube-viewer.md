@@ -59,31 +59,78 @@ built from (the preview, the render session's cube):
 3. **Cut** at 3.5σ of the smoothed cube's own noise (median and lower-side σ,
    `noise_threshold.lower_side_noise`: no symmetry test, so a cube whose
    emission fills much of the field still has a measure).
-4. **Link**: keep the 6-connected components of at least 24 voxels
-   (`scipy.ndimage.label`; only the voxels set are read afterwards).
+4. **Link**: label the 6-connected components (`scipy.ndimage.label`; only the
+   voxels set are read afterwards) and keep those big enough to be emission.
+   How big depends on the cube. Smoothing turns a noise peak into a blob:
+   independent voxels make blobs of a few voxels, noise that is smooth over an
+   interferometer's beam makes blobs of dozens, and a fixed 24-voxel cut keeps
+   hundreds of them (on a synthetic cube of pure noise correlated over a beam of
+   about 5 voxels, 10 of 12 cubes got a mask; on a public 1.5 GB ATCA HI cube read
+   at full resolution 467 components passed, the largest component of its
+   negative mirror image having 242 voxels). The size is read from the cube: the
+   same cut applied to the mirror image (the voxels below the median by the same
+   amount) finds the noise's own components, as emission is not symmetric, and
+   `reliable_size` takes the smallest size from which the noise makes at most
+   10 % as many components of half that size as the cube has of that size (and
+   at least 5 of them, or one 5 times the noise's largest; stricter where the
+   noise makes under 60 components, a small cube, and no mask at all under 20,
+   where there is nothing to compare with). The size is never below 24
+   voxels. It is data driven, with no beam in the header.
+5. **Scales**: steps 2 to 4 are repeated with boxcars of (spectral x sky) 3 x 3,
+   5 x 5 and 9 x 7 and the mask is the union. A faint extended line is lost in
+   the noise of a 3 x 3 x 3 average and stands out in a wider one; a wider
+   average also draws a fringe of noise along a source's edge, so a voxel found
+   only at a wider scale must also be 1.5σ of the base scale's noise above its
+   median there.
 
 The mask is on the grid of that array. The kept voxels are drawn with their
-own, unsmoothed values; `threshold` is the median (the mask selects, not a
-cut) and the colour range is the median to the 99.9th percentile of the kept
-voxels, each limited to the larger of its two spectral neighbours so a spike
-that lands on a line does not stretch it. Nothing is returned (the plain view
-stays) for a cube with fewer than 8 channels, no measurable noise, or no
-connected emission above the cut.
+own, unsmoothed values; the view starts at the 5th percentile of the kept
+voxels (never below the noise's median: the mask selects, not a cut), and the
+colour range runs from there to the 99.9th percentile of the kept voxels, each
+limited to the larger of its two spectral neighbours so a spike that lands on a
+line does not stretch it. On a faint line the bulk of the kept voxels sits at a
+few σ, and a range that starts at the median leaves it at the dark, transparent
+end of the colour map; on a bright line the 5th percentile is under the median
+and the start is unchanged. Nothing is returned (the plain view stays) for a
+cube with fewer than 8 channels, no measurable noise, or no connected emission
+that clears the size cut.
+
+Measured on public cubes (Local preview or the cube as is):
+
+| cube | kept voxels before, after | components before, after |
+|---|---|---|
+| HCG 44 HI (700 x 700 x 158) | 22,098, 37,494 | 117, 11 |
+| WALLABY HI (196 x 280 x 109) | 52,676, 80,843 | 13, 9 |
+| ATCA HI at full resolution (1046 x 952 x 398) | 44,890, 30,368 | 467, 7 |
+| ATCA HI, the preview (every 3rd voxel) | 1,954, 882 | 20, 1 |
+
+HCG 44 against the SoFiA-2 mask of the same cube: recall 0.44 to 0.76,
+precision 0.84 to 0.85 (Dice 0.58 to 0.80); against the published mask of Serra
+et al. (2013), recall 0.19 to 0.36 and precision 0.86 to 0.98. In the ATCA cube
+the negative and the positive components below about 130 voxels (preview) are as
+many as each other, so the preview of that cube holds one source clear of the
+noise, and the mask shows it; the view is not empty because the cut is strict
+but because the cube is.
 
 Synthetic checks (`tests/test_line_mask.py`): a line of 2σ peak under 9000
 spikes of 5 to 60σ is the whole mask and no spike is in it; Gaussian and
-heavy-tailed (Student t, 3 degrees) noise give none; a compact source of 200σ
+heavy-tailed (Student t, 3 degrees) noise give none, and so does noise smooth
+over a beam of up to 7 voxels (150 cubes of 2 M voxels and 250 smaller ones,
+none with a mask); a 0.9σ line 12 channels by 25 pixels wide is
+missed by the 3 x 3 x 3 scale and found by the wider ones; a compact source of 200σ
 is kept; for a 9σ line the mask holds 97 % or more of what the plain threshold
 shows and more voxels; a stripe of 4x noise stays dark.
-On real cubes of 40 to 77 M voxels it costs 0.35 to 0.75 s in one thread (the
-preview's read and compression cost several seconds); the stripes of raised
+On real cubes of 40 to 77 M voxels it costs 2 to 3 s in one thread (three scales
+and the mirror image; the preview's read and compression cost several seconds),
+14 s on the 396 M voxels of the ATCA cube; the stripes of raised
 noise at a map's edge that fill a plain threshold's view are absent from it.
 
 Limits: smoothing three channels and three pixels dilutes lines narrower than
 that, and a source one voxel wide (a bright unresolved point in one channel) is
 clipped and then removed by the link. A decimated preview is smoothed on its
-own, coarser grid. The 3.5σ and 24-voxel parameters are those of the first
-version, set on these cubes; the mask is a default view, not a source finder
+own, coarser grid. Negative structure that is not noise (the bowl round a source
+of an interferometer cube without short spacings) enlarges the noise's own
+components and so raises the size cut, which is the safe side. The mask is a default view, not a source finder
 (SoFiA's reliability and its own tools are in Sources & Kinematics).
 
 Local and Remote use the same function: the preview answer carries the mask
