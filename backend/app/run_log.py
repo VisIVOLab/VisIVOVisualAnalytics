@@ -315,16 +315,20 @@ class Chunk:
     stride: int
     waiting_bytes: int               # a started line without its newline, not read yet
     fingerprint: str
+    #: Byte where the last row starts when that row was taken without its newline (-1: none).
+    #: The caller asks again from there: the line may have been finished since, and then the
+    #: row it holds is replaced by the complete one.
+    tentative_start: int = -1
 
 
 def read_chunk(path: Path, layout: Layout, offset: int = 0, known: str | None = None,
-               max_rows: int = 100000, now: float | None = None,
-               accept_unterminated: bool = True) -> Chunk:
+               max_rows: int = 100000, now: float | None = None) -> Chunk:
     """The complete lines of the file after byte ``offset`` (see the module text). ``known``
     is the fingerprint of the file as it was last read. ``max_rows`` thins a long read
-    (every k-th row and the last). ``accept_unterminated`` lets the last line of a file that
-    has been still for :data:`QUIET_SECONDS` count without its newline: for a log read once,
-    not for one that is followed (a writer that pauses mid-line would leave a fragment)."""
+    (every k-th row and the last). The last line of a file that has been still for
+    :data:`QUIET_SECONDS` counts without its newline, as a *tentative* row: ``tentative_start``
+    says where it starts, so that a writer that paused mid-number and finishes it later has
+    that row read again, not skipped."""
     st = os.stat(path)
     size = st.st_size
     reset = False
@@ -341,13 +345,15 @@ def read_chunk(path: Path, layout: Layout, offset: int = 0, known: str | None = 
         np.empty((0, 0)), 0)
     consumed = len(complete)
     waiting = len(tail)
-    if tail and not more and ncols and accept_unterminated:
+    tentative = -1
+    if tail and not more and ncols:
         # The code's own last line may have no newline when the run has ended: taken when it
         # has every column and the file has been still for a while.
         age = (now if now is not None else time.time()) - st.st_mtime
         last = _floats(tail.decode("utf-8", errors="replace"))
         if age >= QUIET_SECONDS and last is not None and len(last) == ncols:
             rows = np.vstack([rows, np.asarray([last])]) if len(rows) else np.asarray([last])
+            tentative = offset + cut
             consumed, waiting = len(data), 0
     stride = 1
     if len(rows) > max_rows > 0:
@@ -355,8 +361,9 @@ def read_chunk(path: Path, layout: Layout, offset: int = 0, known: str | None = 
         keep = np.unique(np.concatenate([np.arange(0, len(rows), stride), [len(rows) - 1]]))
         rows = rows[keep]
     nxt = offset + consumed
+    # The identity covers what comes before a tentative row only: that row may change.
     return Chunk(rows, nxt, size, st.st_mtime, reset, more, skipped, stride, waiting,
-                 fingerprint(path, nxt))
+                 fingerprint(path, tentative if tentative >= 0 else nxt), tentative)
 
 
 # ── Units and the answer ─────────────────────────────────────────────────────
@@ -381,10 +388,11 @@ def _units(parameters: Path | None, request_cosmology: tuple, comoving: bool, a_
     return hit
 
 
-def _on_valid(convert, t: np.ndarray) -> np.ndarray | None:
-    """``convert`` of the times that are finite and above zero, NaN elsewhere (the cosmic
-    clock cannot take a NaN or an infinity); None when the run cannot give it."""
-    ok = np.isfinite(t) & (t > 0)
+def _on_valid(convert, t: np.ndarray, allow_zero: bool = False) -> np.ndarray | None:
+    """``convert`` of the times that are finite and above zero (zero too for a code time: an
+    isolated run starts at TimeBegin = 0), NaN elsewhere (the cosmic clock cannot take a NaN
+    or an infinity, and a scale factor is above zero); None when the run cannot give it."""
+    ok = np.isfinite(t) & ((t >= 0) if allow_zero else (t > 0))
     probe = convert(t[ok][:1] if ok.any() else np.asarray([1.0]))
     if probe is None:
         return None
@@ -494,7 +502,7 @@ def build_answer(path: Path, chunk: Chunk, layout: Layout, *, parameters: Path |
             columns.append({"name": "redshift", "kind": "derived", "label": "Redshift z",
                             "unit": "", "derived": True})
             data["redshift"] = _json_list(z)
-        gyr = _on_valid(units.time_gyr, t)
+        gyr = _on_valid(units.time_gyr, t, allow_zero=not comoving)
         if gyr is not None:
             columns.append({"name": "time_gyr", "kind": "derived", "derived": True,
                             "label": "Cosmic time" if comoving else "Time", "unit": "Gyr"})

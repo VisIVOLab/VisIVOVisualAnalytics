@@ -136,7 +136,7 @@ void TestRunLog::aRefusedAnswerKeepsItsReason()
     QCOMPARE(a.error, u"The log is not there"_s);
 }
 
-void TestRunLog::anEmptyLogDoesNotFixTheTimeKindAndAFollowedOneLeavesUnfinishedLines()
+void TestRunLog::anEmptyLogDoesNotFixTheTimeKind()
 {
     // A log with no lines yet answers "none" for the time: it must not stay the decision
     // once the first lines come.
@@ -146,10 +146,6 @@ void TestRunLog::anEmptyLogDoesNotFixTheTimeKindAndAFollowedOneLeavesUnfinishedL
     QVERIFY(log.timeKind.isEmpty());
     log.apply(rl::parse(sfrAnswer({ 0.5 }, { 1 }, 40)), 0);
     QCOMPARE(log.timeKind, u"scale_factor"_s);
-    rl::Request r;
-    QVERIFY(rl::body(r).value(u"accept_unterminated"_s).toBool());
-    r.acceptUnterminated = false;
-    QVERIFY(!rl::body(r).value(u"accept_unterminated"_s).toBool());
 }
 
 void TestRunLog::linesAfterTheOffsetAreAppendedAndAFreshReadReplaces()
@@ -178,6 +174,37 @@ void TestRunLog::aReplacedFileStartsTheLogOver()
     log.apply(rl::parse(sfrAnswer({ 0.1, 0.2 }, { 9, 8 }, 60, true)), 150);
     QCOMPARE(log.column(u"time"_s), (QVector<double>{ 0.1, 0.2 }));
     QCOMPARE(log.offset, qint64(60));
+}
+
+void TestRunLog::aRowTakenWithoutItsNewlineIsReplacedByTheFinishedLine()
+{
+    // The backend took the last line (3 of "30") without its newline: it says where the row
+    // starts, and the next read asks from there.
+    QJsonObject first = sfrAnswer({ 0.5, 0.6 }, { 1, 3 }, 100);
+    first.insert(u"tentative_start"_s, 80.0);
+    rl::Log log = loaded(u"/run/sfr.txt"_s, first);
+    QCOMPARE(log.tentativeStart, qint64(80));
+    QCOMPARE(log.nextRead(), qint64(80));
+    QCOMPARE(log.offset, qint64(100));
+    // The line was finished: the read from byte 80 holds the row again, with its value.
+    log.apply(rl::parse(sfrAnswer({ 0.6, 0.7 }, { 30, 4 }, 130)), log.nextRead());
+    QCOMPARE(log.column(u"sfr_gas"_s), (QVector<double>{ 1, 30, 4 }));
+    QCOMPARE(log.column(u"time"_s), (QVector<double>{ 0.5, 0.6, 0.7 }));
+    QCOMPARE(log.tentativeStart, qint64(-1));
+    QCOMPARE(log.nextRead(), qint64(130));
+    // A new line comes, again without its newline: held, and replaced when it is finished,
+    // never added twice.
+    QJsonObject again = sfrAnswer({ 0.8 }, { 4 }, 150);
+    again.insert(u"tentative_start"_s, 140.0);
+    log.apply(rl::parse(again), 130);
+    QCOMPARE(log.rowCount(), 4);
+    QCOMPARE(log.tentativeStart, qint64(140));
+    log.apply(rl::parse(sfrAnswer({ 0.8 }, { 5 }, 152)), log.nextRead());
+    QCOMPARE(log.column(u"sfr_gas"_s), (QVector<double>{ 1, 30, 4, 5 }));
+    QCOMPARE(log.rowCount(), 4);
+    // A read from the start forgets the tentative row with everything else.
+    log.apply(rl::parse(sfrAnswer({ 0.5 }, { 1 }, 20)), 0);
+    QCOMPARE(log.rowCount(), 1);
 }
 
 void TestRunLog::theSuggestedPlotsAreOnlyThoseTheLogCanDraw()

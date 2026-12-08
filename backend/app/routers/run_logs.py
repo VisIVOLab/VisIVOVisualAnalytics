@@ -46,8 +46,7 @@ def _run(request: RunLogRequest) -> RunLogResponse:
         given = [run_log.Col(c.name, c.kind, c.name, c.unit) for c in request.columns]
         layout = run_log.head_layout(path, given or None)
         chunk = run_log.read_chunk(path, layout, request.offset, request.fingerprint or None,
-                                   request.max_rows,
-                                   accept_unterminated=request.accept_unterminated)
+                                   request.max_rows)
         answer = run_log.build_answer(
             path, chunk, layout, parameters=_parameters(request, path),
             cosmology=(request.omega0, request.omega_lambda, request.hubble),
@@ -66,7 +65,8 @@ def _run(request: RunLogRequest) -> RunLogResponse:
         layout_source=layout.source, preset=layout.preset or "", next_offset=chunk.next_offset,
         size=chunk.size, mtime=chunk.mtime, fingerprint=chunk.fingerprint, reset=chunk.reset,
         more=chunk.more, skipped=chunk.skipped, waiting_bytes=chunk.waiting_bytes,
-        stride=chunk.stride, time_kind=answer.time_kind, units=answer.units, notes=notes,
+        stride=chunk.stride, tentative_start=chunk.tentative_start,
+        time_kind=answer.time_kind, units=answer.units, notes=notes,
         suggested=answer.suggested)
 
 

@@ -61,8 +61,6 @@ struct Request
     std::optional<double> omega0, omegaLambda, hubble;
     bool physical{ true };
     int maxRows{ 100000 };
-    /// A last line without its newline counts (a log read once); off while following.
-    bool acceptUnterminated{ true };
 };
 
 inline QJsonObject body(const Request &r)
@@ -73,8 +71,7 @@ inline QJsonObject body(const Request &r)
                    { QStringLiteral("parameter_file"), r.parameterFile },
                    { QStringLiteral("time_kind"), r.timeKind },
                    { QStringLiteral("physical"), r.physical },
-                   { QStringLiteral("max_rows"), r.maxRows },
-                   { QStringLiteral("accept_unterminated"), r.acceptUnterminated } };
+                   { QStringLiteral("max_rows"), r.maxRows } };
     QJsonArray columns;
     for (const UserColumn &c : r.columns)
         columns.append(QJsonObject{ { QStringLiteral("name"), c.name },
@@ -132,6 +129,8 @@ struct Answer
     int skipped{ 0 };
     qint64 waitingBytes{ 0 };
     int stride{ 1 };
+    /// Where the last row starts when it was taken without its newline (-1: it was not).
+    qint64 tentativeStart{ -1 };
     QString timeKind;
     QStringList notes;
     QVector<Suggestion> suggested;
@@ -179,6 +178,7 @@ inline Answer parse(const QJsonObject &o)
     a.skipped = o.value(QStringLiteral("skipped")).toInt();
     a.waitingBytes = static_cast<qint64>(o.value(QStringLiteral("waiting_bytes")).toDouble());
     a.stride = std::max(1, o.value(QStringLiteral("stride")).toInt(1));
+    a.tentativeStart = static_cast<qint64>(o.value(QStringLiteral("tentative_start")).toDouble(-1));
     a.timeKind = o.value(QStringLiteral("time_kind")).toString();
     for (const QJsonValue &n : o.value(QStringLiteral("notes")).toArray())
         a.notes << n.toString();
@@ -224,6 +224,9 @@ struct Log
     double mtime{ 0 };
     int skipped{ 0 };
     int stride{ 1 };
+    /// Where the last row held starts when it was read without its newline (-1: none): the
+    /// next read asks from there and that row is replaced (the line may have been finished).
+    qint64 tentativeStart{ -1 };
 
     int rowCount() const
     {
@@ -251,12 +254,22 @@ struct Log
         return it == data.constEnd() ? none : it.value();
     }
 
+    /// The byte the next read asks from: where the tentative last row starts, else the offset.
+    qint64 nextRead() const { return tentativeStart >= 0 ? tentativeStart : offset; }
+
     /// Take what the backend sent: the lines after @p requestedOffset are appended; a read
-    /// from the start (or of a file that was replaced) replaces what is held.
+    /// from the start (or of a file that was replaced) replaces what is held. A read made
+    /// from the tentative row first drops that row: the answer holds it again, finished.
     void apply(const Answer &a, qint64 requestedOffset)
     {
-        if (a.reset || requestedOffset == 0 || !loaded)
+        if (a.reset || requestedOffset == 0 || !loaded) {
             data.clear();
+        } else if (tentativeStart >= 0 && requestedOffset == tentativeStart) {
+            for (auto it = data.begin(); it != data.end(); ++it)
+                if (!it.value().isEmpty())
+                    it.value().removeLast();
+        }
+        tentativeStart = a.tentativeStart;
         columns = a.columns;
         for (const Column &c : std::as_const(columns)) {
             QVector<double> &mine = data[c.name];

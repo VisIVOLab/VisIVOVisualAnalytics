@@ -352,16 +352,61 @@ def test_a_new_file_of_the_same_start_is_another_file(tmp_path):
     assert again.reset and again.rows.shape == (12, 5)
 
 
-def test_a_followed_log_does_not_take_an_unfinished_last_line(tmp_path):
+def test_a_row_taken_without_its_newline_is_read_again_when_the_line_is_finished(tmp_path):
     path = write_sfr(tmp_path, steps=3)
     with open(path, "a") as fh:
         fh.write("0.9 0.01 1.0 2.0 3")        # all five numbers, the last one unfinished
     layout = rl.head_layout(path)
     late = path.stat().st_mtime + 3600
-    taken = rl.read_chunk(path, layout, now=late)
-    held = rl.read_chunk(path, layout, now=late, accept_unterminated=False)
-    assert taken.rows.shape == (4, 5) and held.rows.shape == (3, 5)
-    assert held.waiting_bytes > 0
+    first = rl.read_chunk(path, layout, now=late)
+    assert first.rows.shape == (4, 5) and first.rows[3, 4] == 3.0
+    assert first.tentative_start == path.stat().st_size - len("0.9 0.01 1.0 2.0 3")
+    # The writer finishes the number ("3" was the start of "30"): the caller asks again from
+    # the start of that row and gets the finished line, not "0" skipped as a fragment.
+    with open(path, "a") as fh:
+        fh.write("0\n")
+    again = rl.read_chunk(path, layout, first.tentative_start, first.fingerprint,
+                          now=late)
+    assert not again.reset and again.rows.shape == (1, 5)
+    assert again.rows[0, 4] == 30.0 and again.tentative_start == -1
+    assert again.next_offset == path.stat().st_size
+    # Still unfinished at the next look: the same row again, still tentative.
+    path.write_text(path.read_text()[:-3] + "3")
+    same = rl.read_chunk(path, layout, first.tentative_start, first.fingerprint, now=late)
+    assert same.rows.shape == (1, 5) and same.tentative_start == first.tentative_start
+
+
+def test_a_tentative_row_inside_the_first_bytes_is_not_a_reset(tmp_path):
+    path = tmp_path / "sfr.txt"
+    path.write_text("0.5 0 1 1 1\n0.6 0 1 1 1")           # well inside the fingerprint window
+    layout = rl.head_layout(path)
+    late = path.stat().st_mtime + 3600
+    first = rl.read_chunk(path, layout, now=late)
+    assert first.rows.shape == (2, 5) and first.tentative_start == 12
+    with open(path, "a") as fh:
+        fh.write("5\n")
+    again = rl.read_chunk(path, layout, first.tentative_start, first.fingerprint, now=late)
+    assert not again.reset and again.rows.shape == (1, 5) and again.rows[0, 4] == 15.0
+
+
+def test_an_isolated_run_keeps_its_initial_time_of_zero(tmp_path):
+    folder = tmp_path / "iso"
+    folder.mkdir()
+    (folder / "parameters-usedvalues").write_text(
+        PARAMETERS.replace("ComovingIntegrationOn    1", "ComovingIntegrationOn    0"))
+    path = folder / "sfr.txt"
+    path.write_text(sfr_line(0.0, 0) + sfr_line(1.0, 1))
+    a = answer(path)
+    assert a.data["time_gyr"][0] == 0.0
+    assert a.data["time_gyr"][1] == pytest.approx(TIME_YR / H / 1e9, rel=1e-4)
+    # A scale factor stays above zero: a = 0 has no redshift and no cosmic time.
+    cosmo = tmp_path / "cosmo"
+    cosmo.mkdir()
+    (cosmo / "parameters-usedvalues").write_text(PARAMETERS)
+    (cosmo / "sfr.txt").write_text(sfr_line(0.0, 0) + sfr_line(0.5, 1))
+    c = answer(cosmo / "sfr.txt")
+    assert c.data["redshift"][0] is None and c.data["time_gyr"][0] is None
+    assert c.data["redshift"][1] == pytest.approx(1.0)
 
 
 # ── The route and the classifier ─────────────────────────────────────────────

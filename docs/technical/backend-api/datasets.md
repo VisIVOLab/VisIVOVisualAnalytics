@@ -1371,7 +1371,7 @@ lines after `offset`, all of them after a `reset`), `columns` (`name`, `kind`,
 column, the first with a scale factor, the second when the cosmology is
 known), `layout_source` (`given`, `header`, `preset`, `generic`) and `preset`,
 `next_offset`, `size`, `mtime`, `fingerprint`, `reset`, `more`, `skipped`,
-`waiting_bytes`, `stride`, `time_kind` (what `auto` decided: send it back so the
+`waiting_bytes`, `tentative_start` (-1: none), `stride`, `time_kind` (what `auto` decided: send it back so the
 next calls agree), `units` (as the black-hole histories' `RunUnits.describe`),
 `notes` and `suggested` (plots for a layout the code documents: `title`, `x`,
 `y`, `logx`, `logy`).
@@ -1380,8 +1380,11 @@ Following a run: ask again with `next_offset` and `fingerprint` of the last
 answer. Only complete lines (ending in a newline) are read; a started line is
 counted in `waiting_bytes` and read when it is finished. A last line without a
 newline is taken only when it has every column and the file has not changed for
-5 s. A file shorter than `offset`, or whose first bytes (`fingerprint`: up to
-256 bytes hashed, with their count) differ, is read again from the start with
+5 s, as a tentative row: `tentative_start` is the byte where it starts, the
+`fingerprint` covers only what precedes it, and the caller asks again from
+`tentative_start` (replacing that row), so a number the writer finished later
+is not skipped as a fragment. A file shorter than `offset`, or whose first bytes (`fingerprint`: up to
+4096 bytes hashed, with their count and the file's inode) differ, is read again from the start with
 `reset: true`. At most 64 MB are read per call (`more: true`: ask again); more
 than `max_rows` new lines are thinned to every k-th and the last (`stride`).
 

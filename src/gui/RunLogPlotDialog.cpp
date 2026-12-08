@@ -562,6 +562,7 @@ void RunLogPlotDialog::nameColumns()
         settings.setValue(layoutKey(log->path), rl::layoutToJson(named));
     // The numbers are read again under the new names.
     log->offset = 0;
+    log->tentativeStart = -1;
     log->fingerprint.clear();
     ++m_generation;   // a read already on its way was made under the old names
     this->fetch(id);
@@ -573,7 +574,7 @@ rl::Request RunLogPlotDialog::requestFor(const rl::Log &log) const
 {
     rl::Request r;
     r.path = log.path;
-    r.offset = log.offset;
+    r.offset = log.nextRead();   // a row taken without its newline is read again
     r.fingerprint = log.fingerprint;
     r.columns = log.layout;
     r.parameterFile = m_parameters->text().trimmed();
@@ -587,8 +588,6 @@ rl::Request RunLogPlotDialog::requestFor(const rl::Log &log) const
         r.hubble = m_hubble->value();
     }
     r.physical = m_units->currentData().toBool();
-    // A followed log leaves a line the code has begun for the code to finish.
-    r.acceptUnterminated = !m_follow->isChecked();
     return r;
 }
 
@@ -661,6 +660,7 @@ void RunLogPlotDialog::reloadAll()
     ++m_generation;
     for (rl::Log &log : m_logs) {
         log.offset = 0;
+        log.tentativeStart = -1;
         log.fingerprint.clear();
         if (m_timeKind->currentData().toString() == u"auto"_s)
             log.timeKind.clear();

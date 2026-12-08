@@ -16,9 +16,10 @@ private slots:
     void theRequestCarriesTheOffsetTheNamesAndOnlyTheCosmologyTyped();
     void anAnswerIsParsedWithHolesAsNaN();
     void aRefusedAnswerKeepsItsReason();
-    void anEmptyLogDoesNotFixTheTimeKindAndAFollowedOneLeavesUnfinishedLines();
+    void anEmptyLogDoesNotFixTheTimeKind();
     void linesAfterTheOffsetAreAppendedAndAFreshReadReplaces();
     void aReplacedFileStartsTheLogOver();
+    void aRowTakenWithoutItsNewlineIsReplacedByTheFinishedLine();
     void theSuggestedPlotsAreOnlyThoseTheLogCanDraw();
     void withoutSuggestionsTheTimeIsDrawnAgainstTheNextColumn();
     void aLogLacksTheColumnItIsNamedInAndIsSaidSo();

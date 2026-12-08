@@ -1679,9 +1679,6 @@ class RunLogRequest(BaseModel):
     physical: bool = True
     #: A longer read is thinned to this many rows (every k-th and the last).
     max_rows: int = Field(default=100000, ge=100, le=2000000)
-    #: A last line without its newline counts when the file has been still for 5 s: for a
-    #: log read once; a followed log leaves it for the code to finish.
-    accept_unterminated: bool = True
 
 
 class RunLogResponse(BaseModel):
@@ -1710,6 +1707,9 @@ class RunLogResponse(BaseModel):
     #: has begun and not ended.
     skipped: int = 0
     waiting_bytes: int = 0
+    #: Where the last row starts when it was taken without its newline (the file was still for
+    #: 5 s): ask again from there, the row is replaced by the finished line. -1: none.
+    tentative_start: int = -1
     #: Rows were thinned to every ``stride``-th.
     stride: int = 1
     time_kind: str = ""
