@@ -1257,14 +1257,24 @@ def units_for(first_file: str | Path, hdf5_units: dict | None = None,
     return units
 
 
-def _from_params(path: Path, units: UnitSystem) -> UnitSystem:
-    values = {}
+def parameter_values(path: Path) -> dict[str, str]:
+    """The ``Name value`` lines of a Gadget parameter file (``%`` starts a
+    comment); empty when it cannot be read. The run's units and, for a run
+    that has no snapshot at hand (its text logs, issue #595), its cosmology."""
+    values: dict[str, str] = {}
     try:
-        for line in path.read_text(errors="replace").splitlines():
+        for line in Path(path).read_text(errors="replace").splitlines():
             tokens = line.split("%")[0].split()
             if len(tokens) >= 2:
                 values[tokens[0]] = tokens[1]
     except OSError:
+        pass
+    return values
+
+
+def _from_params(path: Path, units: UnitSystem) -> UnitSystem:
+    values = parameter_values(path)
+    if not values:
         return units
     kw = {}
     for key, attr in (("UnitLength_in_cm", "length_cm"), ("UnitMass_in_g", "mass_g"),

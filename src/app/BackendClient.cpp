@@ -3595,6 +3595,25 @@ visivo::bhhistory::SeriesResult BackendClient::blackHoleSeries(
     return visivo::bhhistory::parseSeries(object);
 }
 
+visivo::runlog::Answer BackendClient::runLogRead(const visivo::runlog::Request &req) const
+{
+    QString transportError;
+    int status = 0;
+    const QByteArray payload = performPost(
+            QUrl(m_baseUrl + QStringLiteral("/v1/simulations/run_log/read")),
+            QJsonDocument(visivo::runlog::body(req)), transportError, nullptr, &status);
+    const QJsonObject object = QJsonDocument::fromJson(payload).object();
+    if (!transportError.isEmpty() || object.isEmpty()) {
+        visivo::runlog::Answer failed;
+        failed.error = status == 404 || status == 405
+                ? QStringLiteral("This backend cannot read run logs; update it.")
+                : !transportError.isEmpty() ? transportError
+                                            : QStringLiteral("The backend sent no log.");
+        return failed;
+    }
+    return visivo::runlog::parse(object);
+}
+
 visivo::massfn::Population BackendClient::boxPopulationFollowingTask(
         const QString &datasetId, const QString &blackHoleDatasetId,
         visivo::BackendTaskControl *control) const

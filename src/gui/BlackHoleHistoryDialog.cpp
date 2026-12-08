@@ -1,6 +1,7 @@
 #include "BlackHoleHistoryDialog.h"
 
 #include "RemoteFileBrowserDialog.h"
+#include "XyPlotWidget.h"
 #include "app/TaskQuitDrain.h"
 
 #include "qcustomplot.h"
@@ -41,11 +42,7 @@ constexpr int kMostListed = 20000;
 
 QColor colourOf(int i)
 {
-    static const QColor palette[] = { QColor(u"#1f77b4"_s), QColor(u"#d62728"_s), QColor(u"#2ca02c"_s),
-                                      QColor(u"#9467bd"_s), QColor(u"#ff7f0e"_s), QColor(u"#8c564b"_s),
-                                      QColor(u"#e377c2"_s), QColor(u"#17becf"_s), QColor(u"#bcbd22"_s),
-                                      QColor(u"#7f7f7f"_s), QColor(u"#393b79"_s), QColor(u"#843c39"_s) };
-    return palette[i % 12];
+    return XyPlotWidget::curveColour(i);
 }
 
 /// A cell that shows text and sorts by a number (the table is sortable by every column).

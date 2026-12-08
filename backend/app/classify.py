@@ -455,6 +455,16 @@ def classify_path(path: str | Path, allowed=None) -> dict:
     if logs is not None:
         return logs
 
+    # ── A run's text log (sfr.txt, blackholes.txt), issue #595 ───────────────
+    # By its name AND numbers in its first line, never by content alone: any
+    # other table of numbers stays a catalogue.
+    from . import run_log  # noqa: PLC0415 - light: numpy only
+
+    if run_log.looks_like_run_log(path, head):
+        return _result("run_log", "run_log", True,
+                       "Run log of a Gadget simulation: its columns are plotted against "
+                       "each other.")
+
     # ── Text tables ──────────────────────────────────────────────────────────
     text = head.decode("utf-8", errors="replace").lstrip()
     if text.startswith("<?xml") or "<VOTABLE" in text.upper():

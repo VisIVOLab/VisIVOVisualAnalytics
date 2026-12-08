@@ -1357,6 +1357,58 @@ two files of the same numbered name (`blackhole_details_0`, `_1`, ...); a lone
 log, or one beside `bh_table.csv`, is its own source. The answer is kept per
 (file, folder modification time).
 
+### `POST /v1/simulations/run_log/read`
+
+The plain-text run logs of a Gadget run (`sfr.txt`, `blackholes.txt`, any
+whitespace-separated file with an optional `#` header; issue #595, the user's
+view is in [Gadget snapshots](../../user/reference/gadget-snapshots.md#run-logs-star-formation-and-black-holes)).
+Stateless: nothing is kept between calls.
+
+Request: `path` (on the backend's machine, confined to the data roots),
+`offset` (bytes already read, 0 for the start), `fingerprint` (the last
+answer's), `columns` (a list of `{name, kind, unit}` the user gave: `kind` is
+`time`, `mass`, `rate`, `msun_yr`, `count` or `value`; used only when its
+length is the file's column count), `parameter_file` (default: the
+`parameters-usedvalues` beside the log or a folder up), `time_kind` (`auto`,
+`scale_factor`, `code_time`, `none`), `omega0`, `omega_lambda`, `hubble`
+(typed, override the parameter file), `physical` (M☉ and M☉/yr, default true)
+and `max_rows` (default 100000).
+
+Answer: `rows` (lists per column name, `null` where a value is not finite; the
+lines after `offset`, all of them after a `reset`), `columns` (`name`, `kind`,
+`label`, `unit`, `derived`: `redshift` and `time_gyr` are derived from the time
+column, the first with a scale factor, the second when the cosmology is
+known), `layout_source` (`given`, `header`, `preset`, `generic`) and `preset`,
+`next_offset`, `size`, `mtime`, `fingerprint`, `reset`, `more`, `skipped`,
+`waiting_bytes`, `tentative_start` (-1: none), `stride`, `time_kind` (what `auto` decided: send it back so the
+next calls agree), `units` (as the black-hole histories' `RunUnits.describe`),
+`notes` and `suggested` (plots for a layout the code documents: `title`, `x`,
+`y`, `logx`, `logy`).
+
+Following a run: ask again with `next_offset` and `fingerprint` of the last
+answer. Only complete lines (ending in a newline) are read; a started line is
+counted in `waiting_bytes` and read when it is finished. A last line without a
+newline is taken only when it has every column and the file has not changed for
+5 s, as a tentative row: `tentative_start` is the byte where it starts, the
+`fingerprint` covers only what precedes it, and the caller asks again from
+`tentative_start` (replacing that row), so a number the writer finished later
+is not skipped as a fragment. A file shorter than `offset`, or whose first bytes (`fingerprint`: up to
+4096 bytes hashed, with their count and the file's inode) differ, is read again from the start with
+`reset: true`. At most 64 MB are read per call (`more: true`: ask again); more
+than `max_rows` new lines are thinned to every k-th and the last (`stride`).
+
+The layouts of the two logs it knows are the documented ones of the codes'
+sources (`PRESETS` in `app/run_log.py`): `sfr.txt` is time, stellar mass formed
+in the step, SFR of the gas (M☉/yr), SFR of the step (M☉/yr), total stellar
+mass; `blackholes.txt` is time, number of black holes, total mass, accretion
+rate, dynamical mass, Eddington rate. They have not been checked against a log
+of every code version: a file with another column count is read as
+`col1, col2, ...` with that said in `notes`, and `columns` names it. Units go
+through `bh_details.resolve_units` (its `parameters` argument is the parameter
+file), the same conversions the black-hole histories use. The classifier
+(`/v1/files/classify`) answers `opener: run_log` for a file named like one of
+these logs whose first line is numbers; it never takes a table by content.
+
 ## VBT
 
 ### `POST /v1/vbt/open`

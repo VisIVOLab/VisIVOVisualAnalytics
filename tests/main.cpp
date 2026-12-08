@@ -152,6 +152,7 @@
 #include "TestParticleProfiles.h"
 #include "TestSelectionStatistics.h"
 #include "TestMassFunctions.h"
+#include "TestRunLog.h"
 #include "TestParticleSmooth.h"
 #include "TestSnapshotState.h"
 #include "TestParticleTableRule.h"
@@ -311,6 +312,7 @@ int main(int argc, char *argv[])
     { TestSelectionStatistics t; status |= QTest::qExec(&t, argc, argv); }
     { TestAlmaArchive t; status |= QTest::qExec(&t, argc, argv); }
     { TestMassFunctions t; status |= QTest::qExec(&t, argc, argv); }
+    { TestRunLog t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleSmooth t; status |= QTest::qExec(&t, argc, argv); }
     { TestSnapshotState t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleTableRule t; status |= QTest::qExec(&t, argc, argv); }

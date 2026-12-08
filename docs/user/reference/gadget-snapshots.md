@@ -557,6 +557,58 @@ with the units, the binning and the mergers as comment lines. A history longer
 than 4000 steps is shown binned (the last mass of each bin, the mean accretion
 rate weighted by the step), and the window says so.
 
+### Run logs: star formation and black holes
+
+A run also writes plain-text logs at every time step. *Tools ▸ Run Log Plots…*
+plots one column against another, follows the file while the run goes, and
+works on a Remote backend (the log stays on the cluster; the backend reads it
+and the desktop plots).
+
+- **Opening.** *Add…* in the window, or *File ▸ Open* on a file named like the
+  logs of the code (`sfr.txt`, `blackholes.txt`, also `sfr_1.txt`). Any other
+  whitespace-separated file, with an optional `#` header, opens from *Add…*; a
+  file of numbers is never taken for a log by its content alone, so tables keep
+  opening as catalogues. Several logs, of one run or of several, go on the
+  same plot; the legend names the log when there are several, the column when
+  there are several.
+- **Columns.** Names come, in this order, from the ones you gave, the header of
+  the file, the code's documented layout for the logs it knows, else
+  `col1, col2, …`. `sfr.txt` has five columns: time, the stellar mass formed in
+  the step, the star formation rate of the gas (M☉/yr), the rate of the step
+  (M☉/yr) and the total stellar mass. `blackholes.txt` has six: time, the
+  number of black holes, their total mass, the accretion rate, the dynamical
+  mass and the Eddington rate. These are the layouts the codes' sources
+  document; a file with another number of columns is read as `col1, …` with a
+  note, and *Name columns…* gives it names and kinds (time, mass, mass rate in
+  code units, mass rate already in M☉/yr, count, value) once, remembered for
+  files of that name.
+- **Units.** The first column of a cosmological run is a scale factor, and
+  *redshift* and *cosmic time (Gyr)* are added as columns. They use the run's
+  cosmology from its parameter file (`parameters-usedvalues`, beside the log or
+  one folder up; or choose another), or the Ω_m, Ω_Λ and h you type. Masses and
+  mass rates are converted from code units to M☉ and M☉/yr (the `h` of the
+  parameter file applies). *Units: as the code writes them* leaves the numbers
+  alone. *Time is* decides between a scale factor and a code time from the
+  parameter file's `ComovingIntegrationOn`; without a file a log whose times
+  are all at most 1 is taken as a scale factor, and the window says so. A scale factor above 1 (a run continued past the present) gives a negative
+  redshift; it is drawn as it is, since it is the right value for that time.
+- **Plot.** Line, points or both; linear or logarithmic axes; the x axis may
+  be any column (redshift is drawn running backwards, so time goes left to
+  right); several y columns share the axes. Dragging or zooming turns
+  *Autoscale* off. The legend is a column beside the axes, never over the
+  curves, in the exports too.
+- **Follow.** *Follow, every N s* reads only the bytes added since the last
+  look. A line the code is still writing (no newline yet) is waited for; a log
+  that was replaced by a new run (shorter, or another start) is read again from
+  the beginning. A very long log is thinned to at most 100,000 lines per read
+  (every k-th and the last), and the status says so.
+- **Export.** *Save PNG…* and *Save PDF…* write the figure as shown; *Save
+  CSV…* writes the plotted columns of every log with their units in comment
+  lines.
+
+Removing a log from the list frees what was read for it; the backend keeps
+nothing between reads.
+
 ### Smoothed slices and grids
 
 A single particle's temperature or density says little on its own; a figure

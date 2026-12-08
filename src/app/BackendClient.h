@@ -11,6 +11,7 @@
 #include "ImageFitRequest.h"
 #include "MassFunctions.h"
 #include "BlackHoleHistory.h"
+#include "RunLog.h"
 #include "ObjectProperties.h"
 #include "ParticleProfiles.h"
 #include "ParticleSmooth.h"
@@ -2991,6 +2992,12 @@ public:
      *  redshift and cosmic time they are drawn against. Blocks: call it on a worker. */
     visivo::bhhistory::SeriesResult blackHoleSeries(const visivo::bhhistory::Request &req,
                                                     const QVector<qint64> &ids) const;
+    /** The lines of a plain-text run log of a Gadget simulation (star formation, black holes)
+     *  after byte offset @p req.offset, as columns in physical units
+     *  (/v1/simulations/run_log/read, issue #595). The log stays on the backend's machine; a
+     *  second call with the offset of the first answer reads only what the run has written
+     *  since. Blocks: call it on a worker. */
+    visivo::runlog::Answer runLogRead(const visivo::runlog::Request &req) const;
     /** The volume of a snapshot's box, the evidence that it is a zoom-in and the
      *  accretion rate of every black hole (issue #602), through
      *  /v1/tasks/box_population: the inputs of the stellar mass function and the
