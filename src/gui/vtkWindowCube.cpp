@@ -4174,8 +4174,9 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     }
     // setVolumeLut went back to the data's range: a default a remote view
     // adopted before this preview came (Remote, then Local) is applied again.
+    // A mask that came again (lateRange) replaces the range the last one gave.
     if (startRange)
-        this->applyDefaultVolumeRange(startRange->first, startRange->second);
+        this->applyDefaultVolumeRange(startRange->first, startRange->second, /*reapply=*/lateRange);
     else if (this->m_defaultVolumeRangeApplied && !keepUserRange)
         this->applyDefaultVolumeRange(this->m_defaultVolumeRange.first,
                                       this->m_defaultVolumeRange.second, /*reapply=*/true);
@@ -17262,8 +17263,9 @@ void vtkWindowCube::chooseDefaultScale(double minValue, double maxValue)
 
 void vtkWindowCube::applyDefaultVolumeRange(double low, double high, bool reapply)
 {
-    if ((this->m_defaultVolumeRangeApplied && !reapply) || this->m_volumeLutUserRange
-        || !(high > low) || this->m_activeColorMapName.isEmpty())
+    if (!visivo::defmask::takesDefaultRange(this->m_defaultVolumeRangeApplied, reapply,
+                                            this->m_volumeLutUserRange, low, high)
+        || this->m_activeColorMapName.isEmpty())
         return;
     this->m_defaultVolumeRangeApplied = true;
     this->m_defaultVolumeRange = { low, high };

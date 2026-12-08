@@ -500,3 +500,15 @@ void TestDefaultMask::aUnitChangeRescalesTheMasksNumbers()
     // Without the rescale the old numbers would read the new field as stale.
     QVERIFY(startIsStale(0.0102 * 1000.0, info, true, false));
 }
+
+void TestDefaultMask::aMasksRangeThatComesAgainReplacesTheLastOne()
+{
+    // Remote -> Local in mJy: the switch put the old preview's range on the view
+    // (applied), then the deferred preview brings the mask in the unit shown.
+    QVERIFY(!takesDefaultRange(/*alreadyApplied=*/true, /*reapply=*/false, false, 10.2, 17.6));
+    QVERIFY(takesDefaultRange(true, /*reapply=*/true, false, 10.2, 17.6));
+    // A first default is taken; one the user typed and an empty range never.
+    QVERIFY(takesDefaultRange(false, false, false, 10.2, 17.6));
+    QVERIFY(!takesDefaultRange(true, true, /*userRange=*/true, 10.2, 17.6));
+    QVERIFY(!takesDefaultRange(false, false, false, 17.6, 17.6));
+}

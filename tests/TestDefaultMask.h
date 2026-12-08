@@ -39,4 +39,5 @@ private slots:
     void theFloorIsTheBackendsFloor();
     void aThresholdThatIsNotTheMasksStartIsPutBack();
     void aUnitChangeRescalesTheMasksNumbers();
+    void aMasksRangeThatComesAgainReplacesTheLastOne();
 };

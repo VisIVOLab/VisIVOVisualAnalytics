@@ -131,6 +131,16 @@ inline bool startIsStale(double threshold, const Info &info, bool throughMask, b
     return throughMask && !thresholdTyped && !atMaskStart(threshold, info, true);
 }
 
+/// Whether a default colour range is taken now. One already applied stays unless
+/// the caller says ``reapply`` (a new mask's range over the last one's: after a
+/// switch from Remote to Local the view has taken the old preview's numbers when
+/// the deferred preview, in the unit now shown, brings its own); one the user
+/// typed is never replaced.
+inline bool takesDefaultRange(bool alreadyApplied, bool reapply, bool userRange, double low, double high)
+{
+    return (!alreadyApplied || reapply) && !userRange && high > low;
+}
+
 /// What the 3-D view takes when the mask arrives or the switch changes. An empty
 /// threshold or range is left as it is: the user typed it (it survives the
 /// switch), or the other view has none of its own to offer.
