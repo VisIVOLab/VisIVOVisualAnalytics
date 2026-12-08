@@ -13,6 +13,7 @@
 #include "SnapshotMovie.h"
 #include "SubfindTargetFraming.h"
 #include "vtk/CubeAxesEdgeOnVtk.h"
+#include "BoxAxisTicks.h"
 #include "RaytraceSettingsPanel.h"
 #include <vtkPointGaussianMapper.h>
 #include "ui_vtkWindowCatalogue3D.h"
@@ -299,7 +300,26 @@ double vtkWindowCatalogue3D::highlightRadius(int idx, double radiusFactor)
 
 void vtkWindowCatalogue3D::hideEdgeOnAxes()
 {
-    CubeAxesEdgeOn::hideEdgeOnAxes(this->cubeAxesActor.Get(), this->renderer->GetActiveCamera());
+    // The same rule and the same blanking as the cube's 3-D WCS axes (CubeAxesEdgeOnVtk.h).
+    // Only a change of what is shown touches the actor, so a render with no camera change
+    // modifies nothing.
+    const std::array<bool, 3> shown =
+            CubeAxesEdgeOn::shownAxes(this->cubeAxesActor.Get(), this->renderer->GetActiveCamera());
+    if (shown != this->m_cubeAxisShown) {
+        this->m_cubeAxisShown = shown;
+        this->applyCubeAxesFaces();
+    }
+}
+
+void vtkWindowCatalogue3D::applyCubeAxesFaces()
+{
+    const double rangeTop = visivo::boxAxisRangeTop(++this->m_cubeAxesRefreshes);
+    for (int axis = 0; axis < 3; ++axis) {
+        CubeAxesEdgeOn::AxisFace face;
+        face.title = this->m_cubeAxisTitle[std::size_t(axis)];
+        CubeAxesEdgeOn::setAxisFace(this->cubeAxesActor.Get(), axis,
+                                    this->m_cubeAxisShown[std::size_t(axis)], face, rangeTop);
+    }
 }
 
 void vtkWindowCatalogue3D::refreshHighlightSizes()

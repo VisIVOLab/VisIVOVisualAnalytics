@@ -34,6 +34,7 @@
 #include <QPointer>
 #include <QStringList>
 #include <array>
+#include <string>
 #include <functional>
 #include <optional>
 
@@ -530,6 +531,11 @@ private:
     /// Leaves out the box axis the camera looks along, whose title and labels
     /// would be drawn as a streak (CubeAxesEdgeOn.h).
     void hideEdgeOnAxes();
+    /// Gives each box axis its title, or blanks it while it is looked along.
+    void applyCubeAxesFaces();
+    std::array<std::string, 3> m_cubeAxisTitle;
+    std::array<bool, 3> m_cubeAxisShown{ true, true, true };
+    unsigned m_cubeAxesRefreshes{ 0 };   ///< see visivo::boxAxisRangeTop
     unsigned long m_markerObserverTag{ 0 };   ///< renderer StartEvent → markers, edge-on axes
     void updateHighlightSphere(vtkSphereSource *sphere, vtkActor *actor, int idx,
                                double radiusFactor);

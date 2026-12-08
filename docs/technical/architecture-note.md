@@ -1385,11 +1385,13 @@ Implementation notes:
   rebuilds its labels only when its range changes (`SetAxisLabels` alone is not
   enough), so each refresh gives it a range of its own (`boxAxisRangeTop`, always
   five ticks); its distance and view-angle LOD are off, as they hid the spectral
-  axis' numbers. An axis the camera looks along is not switched off with
-  `hideEdgeOnAxes`: in VTK 9.6 an axis whose label visibility was switched off and
-  on again draws its title and ticks but not its numbers, so `hideEdgeOn3dWcsAxes`
-  blanks that axis' labels and title, switches its axis and ticks off, and
-  `refresh3dWcsAxes` restores them when it is across the view again. RA drops its first label on the triad (one corner shared with Dec and Z). `applyCubeOpenResult()` refreshes the actor
+  axis' numbers. An axis the camera looks along is not switched off by its label
+  visibility: in VTK 9.6 an axis whose label visibility was switched off and on
+  again draws its title and ticks but not its numbers. `CubeAxesEdgeOn::setAxisFace`
+  (`CubeAxesEdgeOnVtk.h`) blanks that axis' labels and title, switches its axis and
+  ticks off, and gives the whole face back when it is across the view again; the
+  cube window (`hideEdgeOn3dWcsAxes`/`refresh3dWcsAxes`) and the 3-D catalogue
+  (`hideEdgeOnAxes`/`applyCubeAxesFaces`, the actor's own numbers) both go through it. RA drops its first label on the triad (one corner shared with Dec and Z). `applyCubeOpenResult()` refreshes the actor
   whenever the cube bounds change (preview → full-res, ROI switch); so do
   the frame, the label format and the spectral axis.
 

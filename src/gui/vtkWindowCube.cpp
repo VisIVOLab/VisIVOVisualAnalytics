@@ -16383,35 +16383,16 @@ void vtkWindowCube::refresh3dWcsAxes()
         m_wcs3dAxisLabels[std::size_t(axis)] = sides;
 
         // An axis the view looks along carries no text and no ticks (see
-        // hideEdgeOn3dWcsAxes).
-        const bool on = m_wcs3dAxisShown[std::size_t(axis)];
-        auto array = vtkSmartPointer<vtkStringArray>::New();
+        // hideEdgeOn3dWcsAxes and CubeAxesEdgeOn::setAxisFace, shared with the 3-D catalogue).
+        CubeAxesEdgeOn::AxisFace face;
+        face.title = title.toStdString();
+        face.labels = vtkSmartPointer<vtkStringArray>::New();
         // On the triad RA, Dec and the spectral axis start at one corner: RA gives it up.
         const QStringList shown = sky && axis == 0 ? visivo::withoutCornerLabel(sides[0]) : sides[0];
         for (const QString &text : shown)
-            array->InsertNextValue(on ? text.toStdString() : std::string());
-        this->wcs3dAxesActor->SetAxisLabels(axis, array);
-        const std::string name = on ? title.toStdString() : std::string(" ");
-        switch (axis) {
-        case 0:
-            this->wcs3dAxesActor->SetXTitle(name.c_str());
-            this->wcs3dAxesActor->SetXAxisRange(0.0, rangeTop);
-            this->wcs3dAxesActor->SetXAxisVisibility(on);
-            this->wcs3dAxesActor->SetXAxisTickVisibility(on);
-            break;
-        case 1:
-            this->wcs3dAxesActor->SetYTitle(name.c_str());
-            this->wcs3dAxesActor->SetYAxisRange(0.0, rangeTop);
-            this->wcs3dAxesActor->SetYAxisVisibility(on);
-            this->wcs3dAxesActor->SetYAxisTickVisibility(on);
-            break;
-        default:
-            this->wcs3dAxesActor->SetZTitle(name.c_str());
-            this->wcs3dAxesActor->SetZAxisRange(0.0, rangeTop);
-            this->wcs3dAxesActor->SetZAxisVisibility(on);
-            this->wcs3dAxesActor->SetZAxisTickVisibility(on);
-            break;
-        }
+            face.labels->InsertNextValue(text.toStdString());
+        CubeAxesEdgeOn::setAxisFace(this->wcs3dAxesActor, axis,
+                                    m_wcs3dAxisShown[std::size_t(axis)], face, rangeTop);
     }
 }
 

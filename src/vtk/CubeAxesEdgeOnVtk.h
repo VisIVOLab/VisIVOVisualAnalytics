@@ -4,15 +4,17 @@
 #include "CubeAxesEdgeOn.h"
 
 #include <array>
+#include <string>
 
 #include <vtkCamera.h>
 #include <vtkCubeAxesActor.h>
+#include <vtkSmartPointer.h>
+#include <vtkStringArray.h>
 
 // The VTK side of CubeAxesEdgeOn.h (kept apart so the rule itself is tested without
-// VTK): leave out the axes of a vtkCubeAxesActor that `camera` looks along. Shared by
-// the 3-D catalogue view and the cube's 3-D WCS axes, which both call it before a render
-// (`minorTicks` false for a box that draws none: switching the axis back on must not turn
-// them on).
+// VTK): leave out the axes of a vtkCubeAxesActor that the camera looks along. Shared by
+// the 3-D catalogue view and the cube's 3-D WCS axes, so the two cannot treat an
+// end-on axis differently.
 namespace CubeAxesEdgeOn {
 
 /// Which axes of the box @p axes the @p camera sees across (not end-on): those carry a
@@ -29,32 +31,59 @@ inline std::array<bool, 3> shownAxes(vtkCubeAxesActor *axes, vtkCamera *camera)
     return { readable(sines[0]), readable(sines[1]), readable(sines[2]) };
 }
 
-inline void hideEdgeOnAxes(vtkCubeAxesActor *axes, vtkCamera *camera, bool minorTicks = true)
+/// What one axis of the box says while the view looks across it.
+struct AxisFace {
+    std::string title;
+    /// The words along the axis, spaced end to end (the axis then needs a range of 0..4, see
+    /// BoxAxisTicks.h); null leaves the numbers to the actor, from its own bounds.
+    vtkSmartPointer<vtkStringArray> labels;
+};
+
+/// Show (@p shown) or leave out one axis of @p axes. An axis seen nearly end-on has its title
+/// and labels foreshortened into a diagonal streak (issue #569). VTK offers no clean switch:
+/// an axis switched off alone keeps its title and numbers, and VTK 9.6 draws no numbers on an
+/// axis whose label visibility was switched off and on again. So the axis is blanked (no
+/// title, empty labels, no ticks) and given its whole face back afterwards.
+/// The actor rebuilds its labels only when its range changes: an axis with custom labels, or
+/// a blanked one, takes 0..@p rangeTop (a value the caller changes whenever the labels may
+/// have changed); an axis with the actor's own numbers takes its range from the bounds.
+/// Minor ticks are not touched: a box that draws none must not get them back.
+inline void setAxisFace(vtkCubeAxesActor *axes, int axis, bool shown, const AxisFace &face,
+                        double rangeTop)
 {
-    if (!axes || !camera)
-        return;
-    // An axis seen nearly end-on has its title and labels foreshortened into a
-    // diagonal streak (issue #569): leave it out while the view looks along it.
-    // The setters change nothing when the value stays, so a render with no
-    // camera change modifies nothing.
-    const std::array<bool, 3> shown = shownAxes(axes, camera);
-    // VTK 9.6: switching an axis' labels off and on again leaves them undrawn (its title and
-    // ticks return, the numbers do not). The cube's 3-D WCS axes therefore do not use this:
-    // they blank the labels instead (vtkWindowCube::refresh3dWcsAxes).
-    // The axis switch alone leaves the title and labels of a near end-on axis
-    // drawn; the labels switch takes the title with it.
-    axes->SetXAxisVisibility(shown[0]);
-    axes->SetXAxisLabelVisibility(shown[0]);
-    axes->SetXAxisTickVisibility(shown[0]);
-    axes->SetXAxisMinorTickVisibility(shown[0] && minorTicks);
-    axes->SetYAxisVisibility(shown[1]);
-    axes->SetYAxisLabelVisibility(shown[1]);
-    axes->SetYAxisTickVisibility(shown[1]);
-    axes->SetYAxisMinorTickVisibility(shown[1] && minorTicks);
-    axes->SetZAxisVisibility(shown[2]);
-    axes->SetZAxisLabelVisibility(shown[2]);
-    axes->SetZAxisTickVisibility(shown[2]);
-    axes->SetZAxisMinorTickVisibility(shown[2] && minorTicks);
+    vtkSmartPointer<vtkStringArray> labels = face.labels;
+    std::string title = face.title;
+    if (!shown) {
+        const vtkIdType count = labels ? labels->GetNumberOfValues() : 5;
+        labels = vtkSmartPointer<vtkStringArray>::New();
+        for (vtkIdType i = 0; i < count; ++i)
+            labels->InsertNextValue(std::string());
+        title = " ";
+    }
+    const bool custom = labels != nullptr;
+    const double lo = custom ? 0.0 : VTK_DOUBLE_MAX;
+    const double hi = custom ? rangeTop : VTK_DOUBLE_MAX;
+    axes->SetAxisLabels(axis, labels);
+    switch (axis) {
+    case 0:
+        axes->SetXTitle(title.c_str());
+        axes->SetXAxisRange(lo, hi);
+        axes->SetXAxisVisibility(shown);
+        axes->SetXAxisTickVisibility(shown);
+        break;
+    case 1:
+        axes->SetYTitle(title.c_str());
+        axes->SetYAxisRange(lo, hi);
+        axes->SetYAxisVisibility(shown);
+        axes->SetYAxisTickVisibility(shown);
+        break;
+    default:
+        axes->SetZTitle(title.c_str());
+        axes->SetZAxisRange(lo, hi);
+        axes->SetZAxisVisibility(shown);
+        axes->SetZAxisTickVisibility(shown);
+        break;
+    }
 }
 
 }  // namespace CubeAxesEdgeOn
