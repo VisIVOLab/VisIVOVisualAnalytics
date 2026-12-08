@@ -28,6 +28,7 @@
 #include "RemoteFileBrowserDialog.h"
 #include "qcustomplot.h"
 #include "SidebarPanel.h"
+#include "ElidedLabel.h"
 #include "ViewerModeState.h"
 #include "theme/SegmentedToggle.h"
 #include "app/ThumbnailCache.h"
@@ -651,7 +652,7 @@ void vtkWindowImage::setupViewerToolbar()
 // was WHICH one is on: they were entered from the Tools menu, whose checkmarks
 // are invisible until the menu is open, so the way to find out was to click on
 // the image and see what happened. The redesign calls this "the missing
-// affordance"; this row is it.
+// affordance"; this strip is it, in the pane toolbar beside 1 / 2 / 4.
 //
 // The strip holds no state of its own. `currentViewerMode()` reads the modes
 // themselves, so the strip cannot drift out of step with them — which matters
@@ -660,10 +661,14 @@ void vtkWindowImage::setupViewerToolbar()
 
 void vtkWindowImage::setupModeStrip()
 {
-    auto *row = new QWidget(this);
+    // The strip lives in the pane toolbar, to the right of 1 / 2 / 4 (buildPanelsChrome puts
+    // it there), so the image window has the cube window's one control row. Until then it
+    // is a plain child of the window.
+    auto *row = new ShrinkableRow(this);
+    m_modeRow = row;
     auto *layout = new QHBoxLayout(row);
-    layout->setContentsMargins(10, 0, 10, 6);
-    layout->setSpacing(10);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(8);   // the pane toolbar's own spacing
 
     auto *label = new QLabel(u"Mode"_s, row);
     label->setStyleSheet(
@@ -697,7 +702,8 @@ void vtkWindowImage::setupModeStrip()
     m_regionShapeStrip->setVisible(false);
     layout->addWidget(m_regionShapeStrip);
 
-    m_modeHint = new QLabel(QString(), row);
+    // Elided, not wrapped, when the window is narrow: the hint is the first thing to go.
+    m_modeHint = new ElidedLabel(row);
     m_modeHint->setStyleSheet(
             QStringLiteral("color:%1; font-family:'JetBrains Mono','SF Mono',monospace;"
                            "font-size:10px;")
@@ -724,18 +730,6 @@ void vtkWindowImage::setupModeStrip()
                          m_lastRegionShape = shapes[index];
                          this->applyViewerMode(ViewerMode::Region);
                      });
-
-    auto *host = new QToolBar(this);
-    host->setObjectName(u"modeStripHost"_s);
-    host->setMovable(false);
-    host->setFloatable(false);
-    host->setContextMenuPolicy(Qt::PreventContextMenu);
-    host->setStyleSheet(
-            QStringLiteral("QToolBar#modeStripHost { background: transparent; border: none;"
-                           " padding: 0px; spacing: 0px; }"));
-    host->addWidget(row);
-    this->addToolBarBreak(Qt::TopToolBarArea);
-    this->addToolBar(Qt::TopToolBarArea, host);
 
     this->syncModeStrip();
 }
@@ -853,27 +847,32 @@ void vtkWindowImage::syncModeStrip()
 
     if (!m_modeHint)
         return;
+    // The hint is elided in a narrow window; the tooltip carries it whole.
+    const auto showHint = [this](const QString &text) {
+        m_modeHint->setText(text);
+        m_modeHint->setToolTip(text);
+    };
     switch (mode) {
     case ViewerMode::Pan:
-        m_modeHint->setText(u"drag: colour range · middle-drag: pan · wheel: zoom"_s);
+        showHint(u"drag: colour range · middle-drag: pan · wheel: zoom"_s);
         break;
     case ViewerMode::Probe:
-        m_modeHint->setText(u"move over the image · click to freeze"_s);
+        showHint(u"move over the image · click to freeze"_s);
         break;
     case ViewerMode::Region:
-        m_modeHint->setText(this->regionMode == RegionMode::Polygon
-                                    ? u"click each vertex · double-click to close"_s
-                            : this->regionMode == RegionMode::Polyline
-                                    ? u"click each vertex · double-click to finish"_s
-                            : this->regionMode == RegionMode::Point
-                                    ? u"click a pixel"_s
-                                    : u"drag on the image"_s);
+        showHint(this->regionMode == RegionMode::Polygon
+                         ? u"click each vertex · double-click to close"_s
+                 : this->regionMode == RegionMode::Polyline
+                         ? u"click each vertex · double-click to finish"_s
+                 : this->regionMode == RegionMode::Point
+                         ? u"click a pixel"_s
+                         : u"drag on the image"_s);
         break;
     case ViewerMode::Ruler:
-        m_modeHint->setText(u"click the two ends"_s);
+        showHint(u"click the two ends"_s);
         break;
     case ViewerMode::Annotate:
-        m_modeHint->setText(u"click to place"_s);
+        showHint(u"click to place"_s);
         break;
     }
 }

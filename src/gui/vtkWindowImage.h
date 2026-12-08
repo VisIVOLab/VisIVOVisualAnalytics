@@ -564,7 +564,10 @@ private:
     QPointer<SegmentedToggle> m_modeStrip;
     /// Box / Circle / Polygon / Annulus — shown only while Region is armed.
     QPointer<SegmentedToggle> m_regionShapeStrip;
-    QPointer<QLabel> m_modeHint;
+    QPointer<QLabel> m_modeHint;   ///< an ElidedLabel
+    /// Label, mode strip, region shapes and hint in one widget: setupModeStrip builds it,
+    /// buildPanelsChrome puts it in the pane toolbar.
+    QPointer<QWidget> m_modeRow;
     /// The shape to arm when Region is chosen on the strip: whichever was used
     /// last, so the choice survives leaving the mode and coming back.
     RegionMode m_lastRegionShape{ RegionMode::Box };

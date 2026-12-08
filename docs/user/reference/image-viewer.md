@@ -22,12 +22,14 @@ and [Polarimetry](../use-cases/07-polarimetry.md).
   and beam, *LAYER* and *WCS* with the axes), *Analysis* (every tool, grouped as in the Tools
   menu), *Parameters* (the settings of the tool in use, shown when you start
   it) and, on a backend dataset, *Copilot*.
-- Mode strip under the toolbar: *Pan*, *Probe*, *Region*, *Ruler*,
-  *Annotate*. One mode is armed at a time and decides what a click on the
+- Mode strip, in the row above the image, to the right of the *1 / 2 / 4* strip (the
+  same row as the cube and particle windows' controls): *Pan*, *Probe*, *Region*,
+  *Ruler*, *Annotate*. One mode is armed at a time and decides what a click on the
   image does; *Region* adds a shape strip (*Box*, *Circle*, *Poly*,
-  *Annulus*). A short line to the right says what the mode expects. With
-  nothing armed (*Pan*) the line reads: drag for the colour range, middle-drag
-  to pan, wheel to zoom.
+  *Annulus*, *Point*, *Line*, *Path*). A short line to the right says what the mode expects.
+  With nothing armed (*Pan*) the line reads: drag for the colour range, middle-drag
+  to pan, wheel to zoom. In a narrow window the line is cut short with an ellipsis
+  (hover it for the whole text).
 - Status bar: cursor readout, coordinate frame, a *WCS* badge (yellow when
   the backend had to repair the header; the tooltip lists the changes) and a
   *full-res* badge once the full image has loaded.
