@@ -74,9 +74,33 @@ there. Without `grid.out` the grid cannot be known: choose it.
 ## Variables
 
 The other variables of the output are listed in *Session Data* as
-*Field: name*; opening one opens that variable. With `multiple_files`, only the
+*Field: name*, and in the title menu of every pane, after the 3-D view and the
+2-D slice. They are all in the one window of the output: opening a variable
+(a double-click on its row, or its file from *File ▸ Open…*) puts it in a pane
+of that window and does not open another. With `multiple_files`, only the
 variables whose files are present are listed. Face-centred magnetic fields of
 a constrained-transport run (`Bx1s` …) are not listed.
+
+### A variable in each pane
+
+Choose *1*, *2* or *4* panes in the window toolbar and give each pane a
+variable from its title menu (the title then reads, for example, *Pressure
+(dyn/cm²)*). The panes share what the window has: the slice plane and its axis,
+the time step of a run's timeline, and the camera when *Linked* is on (zoom and
+pan one 2-D pane and the others follow). Each variable keeps its own colour
+map, stretch and range, and the colour bar of a pane stands beside it, not over
+the picture. The 3-D view and the slice are of the window's own variable; the
+title of each names it.
+
+A variable is read when a pane first shows it, one plane at a time, and let go
+when no pane shows it (switching the pane to another view, or going from four
+panes to one), with its dataset on the backend. While it is being read the
+pane says so. A pane can be popped out into a window of its own and docked back
+as any pane can; popped out, it keeps showing its variable and its plane
+follows the slice of the main window. *Show on Headset* sends the variable of
+the active pane, and a variable switched in the headset is shown in a pane. The
+variable of each pane is part of the saved layout and goes on to the next output
+of a timeline.
 
 ## Several variables in one view
 
@@ -263,6 +287,9 @@ velocities in cm/s, pressure (ρV²) in dyn/cm², the magnetic field (V√(4πρ
 G, coordinates in cm and the time (L/V) in s. Tracers stay as they are.
 Expressions such as `(1.0e-24*CONST_mp)` are evaluated with PLUTO's constants.
 A grid shown in cell indices (see below) has no coordinates to convert.
+A relativistic run (`PHYSICS` is `RHD` or `RMHD` in `definitions.h`) that sets no
+`UNIT_VELOCITY` measures velocity in units of the speed of light, as PLUTO does:
+velocity and pressure then have their units too (c and ρc²).
 
 *Units* in the left dock shows what is in force and where it came from. The same
 two controls are in the cube window's **View ▸ Units** menu (*Physical Units*

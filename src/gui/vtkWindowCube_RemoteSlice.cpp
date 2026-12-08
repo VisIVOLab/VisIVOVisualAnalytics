@@ -494,6 +494,15 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
     this->updateRemoteCuttingPlane(result.index);
     // The other fields' planes of this slice (issue #525).
     this->fieldsFollowSlice();
+    // …and the variables the panes show (#798): the same plane of each, with the same camera.
+    this->variablesFollowSlice();
+    // The "At" field shows the coordinate of the plane now on screen (the slider and the keys
+    // move the slice without going through the axis/typed paths).
+    if (this->m_sliceCoordEdit) {
+        this->m_sliceCoordEdit->setPlaceholderText(this->sliceCoordinateText(result.index));
+        if (!this->m_sliceCoordEdit->hasFocus())
+            this->m_sliceCoordEdit->clear();
+    }
     ui->vtkCube->renderWindow()->Render();
     qDebug().noquote() << QStringLiteral("[remote-plane] render triggered");
     if (backdrop) {

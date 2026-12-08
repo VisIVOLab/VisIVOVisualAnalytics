@@ -313,13 +313,27 @@ void vtkWindowCube::addField(const QString &name, const QString &path)
             this->statusBar()->showMessage(why, 6000);
         return;
     }
-    auto field = std::make_unique<SimField>();
-    field->name = name;
-    field->path = path;
+    // A variable a pane already shows is read: it joins the combined view as it is, and
+    // is not opened a second time (#798).
+    std::unique_ptr<SimField> field;
+    for (auto it = m_paneVars.begin(); it != m_paneVars.end(); ++it) {
+        if ((*it)->name == name) {
+            field = std::move(*it);
+            m_paneVars.erase(it);
+            break;
+        }
+    }
+    const bool alreadyRead = field != nullptr;
+    if (!field) {
+        field = std::make_unique<SimField>();
+        field->name = name;
+        field->path = path;
+        field->opening = true;
+    }
     field->colourMap = QString::fromLatin1(defaultMapFor(int(m_fields.size())));
-    field->lut = vtkSmartPointer<vtkLookupTable>::New();
-    field->opening = true;
-    const std::uint64_t askedId = field->readId;
+    if (!field->lut)
+        field->lut = vtkSmartPointer<vtkLookupTable>::New();
+    SimField *added = field.get();
     m_fields.push_back(std::move(field));
     // Its Session Data row (the FIELD chip) exists, and the settings of the field
     // just added are the ones the dock shows.
@@ -328,8 +342,26 @@ void vtkWindowCube::addField(const QString &name, const QString &path)
     this->rebuildFieldsPanel();
     if (!row.isEmpty() && m_workspaceChrome)
         m_workspaceChrome->selectSessionProduct(row);
+    if (alreadyRead) {
+        // Its dataset is open (or still opening: finishFieldOpen carries on from there).
+        if (!added->datasetId.isEmpty()) {
+            this->statusBar()->showMessage(u"Field %1 added."_s.arg(name), 4000);
+            this->requestFieldSlices();
+            this->fetchFieldVolume(*added);
+        }
+        return;
+    }
     this->statusBar()->showMessage(u"Adding the field %1..."_s.arg(name));
+    this->openFieldAsync(name, path);
+}
 
+void vtkWindowCube::openFieldAsync(const QString &name, const QString &path)
+{
+    SimField *field = this->variableNamed(name);
+    if (!field)
+        return;
+    field->opening = true;
+    const std::uint64_t askedId = field->readId;
     // Opened on the backend as its own dataset (one cube per field), in this
     // window's session; its planes and voxels come once it is.
     // The watcher belongs to the application, not to the window: a window
@@ -343,7 +375,7 @@ void vtkWindowCube::addField(const QString &name, const QString &path)
             [self, watcher, askedId, url, token, sessionId]() {
         const FieldOpenResult r = watcher->result();
         watcher->deleteLater();
-        SimField *f = self ? self->fieldNamed(r.name) : nullptr;
+        SimField *f = self ? self->variableNamed(r.name) : nullptr;
         if (!f || f->readId != askedId) {
             // The window or the field is gone (or the field was removed and
             // added again): the dataset the worker opened has no owner (#683).
@@ -353,19 +385,14 @@ void vtkWindowCube::addField(const QString &name, const QString &path)
         f->opening = false;
         if (!r.error.isEmpty()) {
             self->statusBar()->showMessage(r.error, 9000);
-            self->removeField(r.name);
+            self->m_variableErrors.insert(r.name, r.error);
+            self->discardVariable(r.name);
             return;
         }
-        f->datasetId = r.datasetId;
-        self->holdBackendDataset(r.datasetId);   // closed when the field is removed
-        f->units = r.units;
-        // The values come in the units this window shows, as its own field's do.
-        BackendClient::setDisplayValueScale(
-                f->datasetId, visivo::units::columnScale(f->units, visivo::units::valueColumn(),
-                                                         self->m_showPhysical));
-        self->statusBar()->showMessage(u"Field %1 added."_s.arg(r.name), 4000);
-        self->requestFieldSlices();
-        self->fetchFieldVolume(*f);
+        const bool combined = self->fieldNamed(r.name) != nullptr;
+        self->finishFieldOpen(*f, r.datasetId, r.units);
+        if (combined)
+            self->statusBar()->showMessage(u"Field %1 added."_s.arg(r.name), 4000);
     });
     watcher->setFuture(QtConcurrent::run(
             &openFieldDataset, this->remoteBackendUrl, this->remoteBackendToken,
@@ -374,7 +401,26 @@ void vtkWindowCube::addField(const QString &name, const QString &path)
                                 this->remoteDatasetDepth }));
 }
 
-void vtkWindowCube::removeField(const QString &name)
+void vtkWindowCube::finishFieldOpen(SimField &f, const QString &datasetId,
+                                    const visivo::units::PhysicalUnits &units)
+{
+    f.opening = false;
+    f.datasetId = datasetId;
+    this->holdBackendDataset(datasetId);   // closed when the field is let go
+    f.units = units;
+    // The values come in the units this window shows, as its own field's do.
+    BackendClient::setDisplayValueScale(
+            f.datasetId, visivo::units::columnScale(f.units, visivo::units::valueColumn(),
+                                                    this->m_showPhysical));
+    // In the combined view: its planes and its voxels. In a pane: its plane.
+    if (this->fieldNamed(f.name)) {
+        this->requestFieldSlices();
+        this->fetchFieldVolume(f);
+    }
+    this->requestVariablePlanes();
+}
+
+void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
 {
     for (auto it = m_fields.begin(); it != m_fields.end(); ++it) {
         if ((*it)->name != name)
@@ -383,11 +429,38 @@ void vtkWindowCube::removeField(const QString &name)
             (*it)->bar3d->deleteLater();
         if ((*it)->bar2d)
             (*it)->bar2d->deleteLater();
-        // The field's cube on the backend goes with it (#683); its planes and
-        // volume are freed with the SimField below.
-        const QString fieldDataset = (*it)->datasetId;
+        std::unique_ptr<SimField> gone = std::move(*it);
         m_fields.erase(it);
-        this->releaseBackendDataset(fieldDataset);
+        if (keepForPanes && !gone->datasetId.isEmpty()
+            && this->variablesInPanes().contains(name)) {
+            // A pane still shows it: it stays read, for the pane alone (#798). The
+            // voxels and the box's functions of the combined view go.
+            gone->volumeImage = nullptr;
+            gone->source = nullptr;
+            gone->volume = nullptr;
+            gone->property = nullptr;
+            gone->colours = nullptr;
+            gone->ramp = nullptr;
+            gone->volumeError = false;
+            gone->rampRangeKnown = false;
+            // A voxel read still out is dropped now (no combined view to take it): the record
+            // is not "opening", so adding it again reads the voxels.
+            gone->opening = false;
+            gone->renewReadId();
+            // The plane reads still out are dropped with the id: asked again, or the pane
+            // would wait for an answer that never comes.
+            gone->sliceInFlight.clear();
+            m_paneVars.push_back(std::move(gone));
+            this->requestVariablePlanes();
+        } else {
+            // The field's cube on the backend goes with it (#683); its planes and
+            // volume are freed with the SimField.
+            const QString fieldDataset = gone->datasetId;
+            gone.reset();
+            this->releaseBackendDataset(fieldDataset);
+        }
+        // A pane that showed it (even one whose read was still opening) asks again, or says why not.
+        this->queueVariableReconcile();
         break;
     }
     this->rebuildFieldVolumes();
@@ -439,46 +512,59 @@ void vtkWindowCube::requestFieldSlices()
         if (!f->shown || f->datasetId.isEmpty() || f->slices.contains(key)
             || f->sliceInFlight.contains(key))
             continue;
-        f->sliceInFlight.insert(key);
-        auto *watcher = new QFutureWatcher<RemoteCubeSliceResult>(this);
-        const QString name = f->name;
-        const std::uint64_t askedId = f->readId;
-        connect(watcher, &QFutureWatcher<RemoteCubeSliceResult>::finished, this,
-                [this, watcher, name, key, askedId]() {
-                    const RemoteCubeSliceResult result = watcher->result();
-                    watcher->deleteLater();
-                    SimField *field = this->fieldNamed(name);
-                    // Removed, or asked in the units shown before a switch (as the
-                    // window's own planes are): nothing of it is kept, and the
-                    // in-flight mark is left to whoever asked again.
-                    if (!field
-                        || !vf::readIsCurrent(askedId, field->readId, result.valueScale,
-                                              BackendClient::displayValueScale(field->datasetId)))
-                        return;
-                    field->sliceInFlight.remove(key);
-                    this->applyFieldSliceResult(name, result);
-                });
-        // The field's dataset stays open until the read returns, whatever
-        // happens to the field or the window meanwhile.
-        const auto lease = visivo::DatasetWorkerLease::take(
-                this->remoteBackendUrl, this->remoteBackendToken, this->remoteSessionId,
-                { f->datasetId });
-        watcher->setFuture(QtConcurrent::run(
-                [lease, url = this->remoteBackendUrl, id = f->datasetId, index,
-                 session = this->remoteSessionId, token = this->remoteBackendToken, axis]() {
-                    return fetchRemoteFieldSlice(url, id, index, session, token, axis);
-                }));
+        this->fetchFieldSlice(*f, key, index, axis);
     }
+}
+
+void vtkWindowCube::fetchFieldSlice(SimField &f, const QString &key, int index, const QString &axis)
+{
+    f.sliceInFlight.insert(key);
+    auto *watcher = new QFutureWatcher<RemoteCubeSliceResult>(this);
+    const QString name = f.name;
+    const std::uint64_t askedId = f.readId;
+    connect(watcher, &QFutureWatcher<RemoteCubeSliceResult>::finished, this,
+            [this, watcher, name, key, askedId]() {
+                const RemoteCubeSliceResult result = watcher->result();
+                watcher->deleteLater();
+                SimField *field = this->variableNamed(name);
+                // Removed, or asked in the units shown before a switch (as the
+                // window's own planes are): nothing of it is kept, and the
+                // in-flight mark is left to whoever asked again.
+                if (!field
+                    || !vf::readIsCurrent(askedId, field->readId, result.valueScale,
+                                          BackendClient::displayValueScale(field->datasetId)))
+                    return;
+                field->sliceInFlight.remove(key);
+                this->applyFieldSliceResult(name, result);
+            });
+    // The field's dataset stays open until the read returns, whatever
+    // happens to the field or the window meanwhile.
+    const auto lease = visivo::DatasetWorkerLease::take(
+            this->remoteBackendUrl, this->remoteBackendToken, this->remoteSessionId,
+            { f.datasetId });
+    watcher->setFuture(QtConcurrent::run(
+            [lease, url = this->remoteBackendUrl, id = f.datasetId, index,
+             session = this->remoteSessionId, token = this->remoteBackendToken, axis]() {
+                return fetchRemoteFieldSlice(url, id, index, session, token, axis);
+            }));
 }
 
 void vtkWindowCube::applyFieldSliceResult(const QString &name, const RemoteCubeSliceResult &result)
 {
-    SimField *f = this->fieldNamed(name);
+    SimField *f = this->variableNamed(name);
     if (!f)
         return;
     if (!result.valid || !result.imageData) {
         this->statusBar()->showMessage(u"The plane of %1 could not be read: %2"_s.arg(
                                                name, result.errorMessage), 8000);
+        // A pane with nothing of the variable yet says so, rather than reading "Reading…" for good.
+        const QString row = m_fieldProductIds.value(f->path);
+        if (!row.isEmpty() && !m_products2d.contains(row) && this->variablesInPanes().contains(name)) {
+            m_variableErrors.insert(name, result.errorMessage);
+            for (int i = 0; i < 4; ++i)
+                if (m_slots[i].view == PaneView{ ViewId::Product, row })
+                    this->mountView(i);
+        }
         return;
     }
     const QString key = u"%1:%2"_s.arg(visivo::simvol::axisLetter(result.axis)).arg(result.index);
@@ -487,8 +573,11 @@ void vtkWindowCube::applyFieldSliceResult(const QString &name, const RemoteCubeS
     f->sliceOrder << key;
     while (f->sliceOrder.size() > kFieldSliceCache)
         f->slices.remove(f->sliceOrder.takeFirst());
-    if (key == this->fieldSliceKey(this->m_displayedSliceIndex))
-        this->updateFieldComposite();
+    if (key == this->fieldSliceKey(this->m_displayedSliceIndex)) {
+        if (this->fieldNamed(name))
+            this->updateFieldComposite();
+        this->applyVariablePlane(*f);
+    }
 }
 
 int vtkWindowCube::fieldSeamColumn(int width, double origin, double stride) const
@@ -1634,8 +1723,10 @@ void vtkWindowCube::selectField(const QString &name)
 
 void vtkWindowCube::fieldsFollowUnits()
 {
+    this->variablesFollowUnits();
     if (m_fields.empty()) {
         this->rebuildFieldsPanel();   // the seam box shows the axis units now shown
+        this->requestVariablePlanes();
         return;
     }
     for (const auto &f : m_fields) {
@@ -1666,6 +1757,7 @@ void vtkWindowCube::fieldsFollowUnits()
     this->rebuildFieldVolumes();
     this->updateFieldComposite();
     this->rebuildFieldsPanel();   // the Min / Max / Threshold edits show the new numbers
+    this->requestVariablePlanes();   // the panes' variables, in the units now shown
 }
 
 void vtkWindowCube::sliceLutModified(vtkObject *, unsigned long, void *clientData, void *)

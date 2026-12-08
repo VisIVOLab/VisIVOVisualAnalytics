@@ -194,8 +194,13 @@ void vtkWindowCube::syncSliceAxisUi()
         const QSignalBlocker block(m_sliceAxisCombo);
         m_sliceAxisCombo->setCurrentIndex(static_cast<int>(m_sliceAxis));
     }
-    if (m_sliceCoordEdit)
+    if (m_sliceCoordEdit) {
         m_sliceCoordEdit->setPlaceholderText(this->sliceCoordinateText(shown));
+        // A coordinate typed earlier is not where the slider has taken the slice: the field
+        // goes back to showing the plane's own (its placeholder), unless it is being typed in.
+        if (!m_sliceCoordEdit->hasFocus())
+            m_sliceCoordEdit->clear();
+    }
     this->invalidateWcsOverlayCache();
     this->requestWcsOverlayRender();
 }

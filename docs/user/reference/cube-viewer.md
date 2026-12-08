@@ -629,9 +629,14 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
   group (the status line says how many), so one press links two cubes; turn it
   off in a window to leave the group, the others stay linked. See
   [Figures, movies and linked views](publication-output.md).
+- *Panes with variables* (simulation volumes with other variables): the title menu
+  of every pane lists the run's variables after the 3-D view and the 2-D slice,
+  so each of 1, 2 or 4 panes can show its own variable of the same output in
+  this one window; the slice, the time step and (with *Linked*) the camera are
+  shared. See [A variable in each pane](pluto-output.md#a-variable-in-each-pane).
 - *Add Field…* (left dock, *FIELDS*; simulation volumes with other variables):
   puts a second or third variable of the same run in this window's slice and 3-D
-  box, instead of a second window. *FIELDS* lists every field of the view on one
+  box, as one picture, instead of a second window. *FIELDS* lists every field of the view on one
   line (shown, name, colour map), the slice layout (*Layered*, *Additive*,
   *Split*, *Mirrored*) stays at its top, and under the list are the settings of
   one field: the one selected in the list or on its row in Session Data (the

@@ -155,6 +155,18 @@ def parse_definitions(text: str) -> dict[str, float]:
     return out
 
 
+_PHYSICS = re.compile(r"^\s*#\s*define\s+PHYSICS\s+(\w+)", re.MULTILINE)
+#: PLUTO's relativistic modules measure velocity in units of c: a run of one of them needs no
+#: UNIT_VELOCITY in its definitions.h (a typed or defined one still wins).
+RELATIVISTIC_PHYSICS = ("RHD", "RMHD")
+
+
+def relativistic_velocity_unit(text: str) -> float | None:
+    """c in cm/s when the definitions say PHYSICS is a relativistic module, else None."""
+    found = _PHYSICS.findall(re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL))
+    return PLUTO_CONSTANTS["CONST_c"] if found and found[-1] in RELATIVISTIC_PHYSICS else None
+
+
 def definitions_file(data_path: str | os.PathLike, allowed=None) -> Path | None:
     """The run's definitions.h (else pluto.ini that sets a UNIT_*): the one the
     user chose or kept for the run folder, else the nearest in the data
@@ -168,9 +180,13 @@ def run_units_from_files(data_path: str | os.PathLike) -> RunUnits:
     found = definitions_file(data_path)
     if found is None:
         return RunUnits()
-    values = parse_definitions(found.read_text("utf-8", errors="replace"))
+    text = found.read_text("utf-8", errors="replace")
+    values = parse_definitions(text)
+    velocity = values.get("UNIT_VELOCITY")
+    if velocity is None and values:
+        velocity = relativistic_velocity_unit(text)
     return RunUnits(values.get("UNIT_DENSITY"), values.get("UNIT_LENGTH"),
-                    values.get("UNIT_VELOCITY"), "definitions", found.name)
+                    velocity, "definitions", found.name)
 
 
 # ── The user's typed values ─────────────────────────────────────────────────

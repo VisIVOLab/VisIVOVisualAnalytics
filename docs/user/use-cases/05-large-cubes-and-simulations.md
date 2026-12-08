@@ -31,7 +31,11 @@ in.
    backend reads the variable in place in the file. The grid is uniform and
    Cartesian, so the axes are X, Y and Z in the simulation's units. Tools that
    need a spectral axis or sky coordinates, such as moment maps and PV
-   diagrams, are not offered, because the third axis is space.
+   diagrams, are not offered, because the third axis is space. The other
+   variables of the output (pressure, velocity) are in this same window, in
+   *Session Data* and in each pane's title menu: with 2 or 4 panes each pane
+   can show its own, on the same slice and time step, and no window is opened
+   per variable (see [A variable in each pane](../reference/pluto-output.md#a-variable-in-each-pane)).
 
 3. The 3-D view shows a preview: a smaller cube made from the full one. The
    status line names it, for example *Preview: every 8th voxel*. A banner

@@ -936,6 +936,7 @@ set(PROJECT_SOURCES
         src/gui/FieldOverlay.h
         src/gui/SimField.h
         src/gui/vtkWindowCube_Fields.cpp
+        src/gui/vtkWindowCube_PaneVariables.cpp
         src/gui/vtkWindowImage_Cosmology.cpp
         src/gui/vtkWindowImage_ImageFit.cpp
         src/gui/vtkWindowImage_Region.cpp

@@ -891,6 +891,23 @@ void TestVrHeadsetHub::aVariableSwitchedInTheHeadsetIsFollowedByItsWindow()
     QCOMPARE(m3.second, qint64(5));
     QPair<int, qint64> m4{ -1, 0 };
     QVERIFY(VrHub::fieldToFollow(before.events(), siblings, rho, m4, 500).has_value());
+
+    // Issue #798: the window sent its active pane's variable (prs), not its own field. A switch
+    // away from prs is this window's too, and one back to the window's own field is followed.
+    VrHub::ActivityLog fromPane;
+    fromPane.add({ hubEvent(6, u"cube"_s, prs), variable(7, vx1, u"vx1"_s, prs) });
+    QPair<int, qint64> m5{ -1, 0 };
+    QVERIFY(!VrHub::fieldToFollow(fromPane.events(), siblings, rho, m5).has_value());   // not told
+    QPair<int, qint64> m6{ -1, 0 };
+    const auto viaPane = VrHub::fieldToFollow(fromPane.events(), siblings, rho, m6, 0, { prs });
+    QVERIFY(viaPane.has_value());
+    QCOMPARE(viaPane->second, vx1);
+    VrHub::ActivityLog back;
+    back.add({ variable(8, rho, u"rho"_s, prs) });
+    QPair<int, qint64> m7{ -1, 0 };
+    const auto toOwn = VrHub::fieldToFollow(back.events(), siblings, rho, m7, 0, { prs });
+    QVERIFY(toOwn.has_value());
+    QCOMPARE(toOwn->second, rho);   // the window's own field: its slice
 }
 
 void TestVrHeadsetHub::theLookIsFollowedWhileTheCubeIsOnShow()

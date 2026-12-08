@@ -1076,6 +1076,22 @@ bool MainWindow::decompressBeforeOpen(const BackendClient &client, const QString
 
 bool MainWindow::doOpenDataPath(const QString &path, OpenRecord *continued)
 {
+    // A variable of an output a cube window already lists (#798) is shown in a pane of that
+    // window, not opened in another: one window per output.
+    for (QWidget *w : QApplication::topLevelWidgets()) {
+        auto *cube = qobject_cast<vtkWindowCube *>(w);
+        if (!cube || !cube->hasVariable(path, this->settings->getBackendUrl()))
+            continue;
+        // On screen first: a pane is given to a window that is shown.
+        if (cube->isMinimized())
+            cube->showNormal();
+        else
+            cube->show();
+        cube->raise();
+        cube->activateWindow();
+        if (cube->showVariable(path))
+            return true;
+    }
     // Succeeded or failed, the job list should say so at once. Continuing the
     // dispatcher's open, that open records (from its click); called on its
     // own, this one does, from now (not from another open's clock, which may
