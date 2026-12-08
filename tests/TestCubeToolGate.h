@@ -30,4 +30,7 @@ private slots:
 
     void contours_followTheSliceOrAMapOnScreen();
     void isoLevels_needThe3dViewDrawnLocally();
+
+    void reasons_sayWhereAToolActsAndWhatToDo();
+    void toolRowText_checkableRowsShowTheirState();
 };

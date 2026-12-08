@@ -79,8 +79,8 @@ void vtkWindowImage::refreshPathProfile()
     const auto *r = this->m_regions.selected();
     const bool path = r && visivo::measure::isProfilePath(*r);
     page->setPathText(path ? visivo::measure::pathSummary(*r)
-                           : u"Select a line or polyline region (Tools ▸ Polyline Region draws "
-                             u"one)."_s);
+                           : u"Select a line or polyline region. Draw one on the image with Polyline "
+                             u"Region (Inspector ▸ Analysis ▸ Regions, or Tools ▸ Regions)."_s);
     page->setAvailable(path && !this->remoteDatasetId.isEmpty(),
                        path ? u"This image is not open on a backend: the profile is read from "
                               u"the file there."_s

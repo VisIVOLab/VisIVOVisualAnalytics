@@ -25,7 +25,7 @@ class QTableWidgetItem;
 class QTimer;
 
 /**
- * SoFiA-2 source finding on the cube a viewer shows (Tools ▸ Source Finding).
+ * SoFiA-2 source finding on the cube a viewer shows (Tools ▸ Sources & Kinematics ▸ Source Finding).
  *
  * On opening it asks the backend to suggest parameters from the cube
  * (POST /v1/sofia2/suggest, issue #64) and shows each with its value, the

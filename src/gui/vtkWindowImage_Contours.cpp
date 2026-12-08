@@ -289,7 +289,7 @@ void vtkWindowImage::estimateContourNoise()
             ui->vtk->renderWindow()->Render();
     };
 
-    // The image's own noise is the one Tools > Estimate Noise reports: the
+    // The image's own noise is the one Tools > Regions > Estimate Noise reports: the
     // backend's sigma-clipped RMS of the whole image, so that 3, 5, 10 sigma
     // match it. Without a backend dataset (or for another file's pixels) it is
     // 1.4826 x the median absolute deviation of what is on screen.

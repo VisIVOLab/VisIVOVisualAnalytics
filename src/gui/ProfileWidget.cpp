@@ -475,7 +475,7 @@ void ProfileWidget::buildSpectrumHeader()
             u"Keep the current spectrum on the plot as a comparison curve. Draw another\n"
             u"region (or move the probe) and its spectrum overlays on top, so several\n"
             u"can be compared on the same axes. Each gets its own colour.\n\n"
-            u"Display only - this does NOT save a product. Use Tools ▸ Pin Spectrum for that."_s);
+            u"Display only - this does NOT save a product. Use Tools ▸ Spectral ▸ Pin Spectrum for that."_s);
     m_btnClearPins = new QPushButton(u"Clear Overlays"_s);
     m_btnClearPins->setStyleSheet(pillCss);
     m_btnClearPins->setCursor(Qt::PointingHandCursor);

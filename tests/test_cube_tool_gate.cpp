@@ -11,10 +11,12 @@
 
 #include "TestCubeToolGate.h"
 #include "CubeToolGate.h"
+#include "ToolRowText.h"
 
 #include <QTest>
 
 using namespace CubeToolGate;
+using namespace Qt::StringLiterals;
 
 namespace {
 Inputs layout(bool slice, bool view3d)
@@ -263,4 +265,35 @@ void TestCubeToolGate::isoLevels_needThe3dViewDrawnLocally()
     across.sliceAlongZ = false;
     across.spectralAxis = false;
     QVERIFY(evaluate(across).isoLevels);
+}
+
+// ── Words ────────────────────────────────────────────────────────────────────
+void TestCubeToolGate::reasons_sayWhereAToolActsAndWhatToDo()
+{
+    // A greyed row must say why and what to do. The region tools draw on the
+    // slice, and the user looked for them while the 3-D view was the active pane.
+    const QString regions = Reason::noSliceForRegions();
+    QVERIFY(regions.contains(u"2D Slice"));
+    QVERIFY(regions.contains(u"switch a pane"));
+    QVERIFY(Reason::noSlice().contains(u"2D Slice"));
+    QVERIFY(Reason::noSlice().contains(u"switch a pane"));
+    QVERIFY(Reason::no3d().contains(u"3D"));
+    QVERIFY(Reason::no3d().contains(u"switch a pane"));
+    // Three different sentences: a tool is told its own view.
+    QVERIFY(regions != Reason::noSlice());
+    QVERIFY(Reason::noSlice() != Reason::no3d());
+}
+
+void TestCubeToolGate::toolRowText_checkableRowsShowTheirState()
+{
+    // A command keeps its plain text; a setting shows on or off.
+    QCOMPARE(ToolRowText::rowLabel(u"Compute Moment"_s, false, false), u"Compute Moment"_s);
+    QCOMPARE(ToolRowText::rowLabel(u"Compute Moment"_s, false, true), u"Compute Moment"_s);
+    const QString on = ToolRowText::rowLabel(u"Live Region Spectrum"_s, true, true);
+    const QString off = ToolRowText::rowLabel(u"Live Region Spectrum"_s, true, false);
+    QVERIFY(on.endsWith(u"Live Region Spectrum"));
+    QVERIFY(off.endsWith(u"Live Region Spectrum"));
+    QVERIFY(on != off);
+    QVERIFY(on.startsWith(ToolRowText::checkMark(true)));
+    QVERIFY(off.startsWith(ToolRowText::checkMark(false)));
 }

@@ -1161,7 +1161,7 @@ void vtkWindowImage::setPolVectorsVisible(bool vis)
             const QString missing = !haveQ && !haveU ? u"Q and U"_s : (!haveQ ? u"Q"_s : u"U"_s);
             statusBar()->showMessage(
                     u"Polarisation vectors need Stokes %1: load the companions first "
-                    u"(Tools ▸ Load Stokes Q/U/V Companions…)."_s.arg(missing), 6000);
+                    u"(Tools ▸ Polarisation ▸ Load Stokes Q/U/V Companions…)."_s.arg(missing), 6000);
             if (m_actTogglePolVecs && m_actTogglePolVecs->isChecked()) {
                 const QSignalBlocker block(m_actTogglePolVecs);
                 m_actTogglePolVecs->setChecked(false);

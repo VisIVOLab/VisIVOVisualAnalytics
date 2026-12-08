@@ -27,7 +27,7 @@ void exportRegionList(QMainWindow *window, const RegionList &list, const ExportC
         return;
     if (list.isEmpty()) {
         QMessageBox::information(window, u"Export Region"_s,
-                                 u"Draw a region first (Tools ▸ Box/Circle/Polygon/Annulus)."_s);
+                                 u"Draw a region first (Tools ▸ Regions ▸ Box, Circle, Polygon or Annulus)."_s);
         return;
     }
     // The dialogs below run their own event loops, and the window (with the

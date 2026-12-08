@@ -9,6 +9,7 @@
 
 #include "AssistantPanel.h"
 #include "ProvenanceWrap.h"
+#include "ToolRowText.h"
 #include "app/ProductRecipe.h"
 #include "app/ProvenanceFollow.h"
 #include "theme/DockWidgets.h"
@@ -36,6 +37,8 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QStyleOptionToolButton>
+#include <QStylePainter>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTimer>
@@ -363,6 +366,24 @@ public:
     }
 
 protected:
+    // A checkable action is a setting with a state, not a command: draw the
+    // state in front of the label (ToolRowText) so a click that switches it off
+    // is seen. Only the drawn text changes; the action still owns the label.
+    void paintEvent(QPaintEvent *) override
+    {
+        QStyleOptionToolButton opt;
+        initStyleOption(&opt);
+        if (const QAction *a = defaultAction())
+            opt.text = ToolRowText::rowLabel(opt.text, a->isCheckable(), a->isChecked());
+        QStylePainter p(this);
+        p.drawComplexControl(QStyle::CC_ToolButton, opt);
+    }
+
+    // The base size measures the label without the mark, so a long checkable
+    // label would clip its last letters in a narrow Inspector.
+    QSize sizeHint() const override { return withMark(QToolButton::sizeHint()); }
+    QSize minimumSizeHint() const override { return withMark(QToolButton::minimumSizeHint()); }
+
     void nextCheckState() override
     {
         // Guarded: the announcement runs a slot synchronously, and if a future
@@ -377,6 +398,15 @@ protected:
     }
 
 private:
+    QSize withMark(QSize base) const
+    {
+        const QAction *a = defaultAction();
+        if (a && a->isCheckable())
+            base.rwidth() += fontMetrics().horizontalAdvance(ToolRowText::checkMark(true)
+                                                             + QLatin1Char(' '));
+        return base;
+    }
+
     std::function<void()> m_announce;
 };
 
@@ -426,6 +456,8 @@ void InspectorPanel::addTool(const QString &groupCaption, const QString &label, 
         slotLayout->addWidget(btn);
         const auto mirrorTip = [slot, action]() {
             slot->setToolTip(action->toolTip());
+            // The status bar line on hover, for the same reason as the tooltip.
+            slot->setStatusTip(action->statusTip());
         };
         mirrorTip();
         QObject::connect(action, &QAction::changed, slot, mirrorTip);

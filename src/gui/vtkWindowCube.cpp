@@ -3172,7 +3172,7 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     this->actionPolylineRegion->setToolTip(
             u"Click each vertex of a path (a jet, a filament, a ridge), double-click to finish: "
             u"kept as a line region of the list, with vertices to drag. Its values along the "
-            u"path: Tools ▸ Profile Along Path; the same path can cut a PV."_s);
+            u"path: Tools ▸ Regions ▸ Profile Along Path; the same path can cut a PV."_s);
     this->actionPolylineRegion->setCheckable(true);
     this->actionBoxRegion->setCheckable(true);
     this->actionCircleRegion->setCheckable(true);
@@ -13373,7 +13373,7 @@ void vtkWindowCube::setupPaneChrome()
     m_paneLinkedBtn->setToolTip(
             u"Link Views: synchronise camera, velocity channel and colour map across the cube "
             u"windows in the group. Turning it on brings the other open cube windows in; "
-            u"turning it off leaves the group. Same as Tools > Link Views."_s);
+            u"turning it off leaves the group. Same as Tools > Views > Link Views."_s);
     QObject::connect(m_paneLinkedBtn, &QToolButton::toggled, this,
                      [this](bool on) { this->setLinkViews(on); });
     // §5.5: "channel · LUT" is REAL state now — two per-facet toggles. Each gates one
@@ -13957,7 +13957,7 @@ void vtkWindowCube::buildSpectrumInspectorControls(InspectorPanel *panel)
     m_specInspPin        = mkBtn(u"Compare"_s,
                                  u"Keep the current curve on this plot as a comparison "
                                  u"overlay - display only, NOT saved as a product "
-                                 u"(that is Tools ▸ Pin Spectrum)."_s);
+                                 u"(that is Tools ▸ Spectral ▸ Pin Spectrum)."_s);
     m_specInspClearPins  = mkBtn(u"Clear Overlays"_s,
                                  u"Remove all comparison curves from this plot."_s);
     m_specInspSaveCsv    = mkBtn(u"Save CSV…"_s, u"Export the raw spectrum as CSV."_s);
@@ -13981,7 +13981,7 @@ void vtkWindowCube::buildSpectrumInspectorControls(InspectorPanel *panel)
     // one-click single line).
     m_specInspFitLines = mkBtn(u"Fit Lines…"_s,
                                u"Fit 1 to 8 Gaussian or Lorentzian lines with a baseline "
-                               u"(Tools ▸ Spectral Line Fit). Parameters in Inspector ▸ "
+                               u"(Tools ▸ Spectral ▸ Spectral Line Fit). Parameters in Inspector ▸ "
                                u"Parameters."_s);
     m_specInspFitLines->setCheckable(true);
     grid->addWidget(m_specInspFitLines, 4, 0, 1, 2);
@@ -14137,7 +14137,7 @@ void vtkWindowCube::updateSpectrumInspectorControls()
     m_specInspStats->setText(stats.isEmpty() ? u"-"_s : stats);
     m_specInspStats->setToolTip(sp->statsToolTip());
     if (m_specInspFitLines) {
-        // The button mirrors the tool: it is on while Tools ▸ Spectral Line Fit is.
+        // The button mirrors the tool: it is on while Tools ▸ Spectral ▸ Spectral Line Fit is.
         const QSignalBlocker b(m_specInspFitLines);
         m_specInspFitLines->setChecked(m_actLineFit && m_actLineFit->isChecked());
     }
@@ -15207,10 +15207,10 @@ void vtkWindowCube::applyMomentToolGate()
     this->m_inToolGate = true;
     const auto guard = qScopeGuard([this] { this->m_inToolGate = false; });
 
-    static const QString reasonNoSlice =
-            u"acts on the 2D Slice, show it in a pane (the pane's ▾ menu)"_s;
-    static const QString reasonNo3d =
-            u"acts on the 3D view, show it in a pane (the pane's ▾ menu)"_s;
+    // The wording of the view reasons lives with the gate table (CubeToolGate::Reason).
+    static const QString reasonNoSlice = CubeToolGate::Reason::noSlice();
+    static const QString reasonNoSliceForRegions = CubeToolGate::Reason::noSliceForRegions();
+    static const QString reasonNo3d = CubeToolGate::Reason::no3d();
     static const QString reasonSliceAcrossXY =
             u"reads the cube's x and y pixels: set the slice along Z (Inspector, Slice)"_s;
     static const QString reasonNoProbe =
@@ -15233,6 +15233,7 @@ void vtkWindowCube::applyMomentToolGate()
     // Every reason this function writes, so a tooltip of ours is never mistaken
     // for the tool's own sentence and cached over it.
     static const QSet<QString> ourReasons{ reasonNoSlice,      reasonNo3d, reasonSliceAcrossXY,
+                                           reasonNoSliceForRegions,
                                            reasonNoProbe,      reasonNoRegion,
                                            reasonNoImageView,  reasonNoLinkTargets,
                                            reasonNoMoment,     reasonNoSelectedRegion,
@@ -15374,7 +15375,9 @@ void vtkWindowCube::applyMomentToolGate()
         if (!viewShown) {
             if (keepArmedSlice && a->isChecked())
                 continue;   // running, and its pane is only hidden by the zoom
-            applyGate(a, false, in.sliceAlongZ ? reasonNoSlice : reasonSliceAcrossXY);
+            applyGate(a, false,
+                      !in.sliceAlongZ ? reasonSliceAcrossXY
+                                      : regionTool ? reasonNoSliceForRegions : reasonNoSlice);
         } else {
             applyGate(a, baseline, QString());
             // Enabled because a moment pane could become the slice — but a tool

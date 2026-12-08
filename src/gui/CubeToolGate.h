@@ -48,6 +48,30 @@ inline bool isSpatialAxisType(QStringView ctype)
     return false;
 }
 
+/// Why a greyed tool is greyed, and what to do about it: the sentence that goes
+/// on the action's tooltip and status tip, so the Tools menu and Inspector ▸
+/// Analysis (built from the same actions) both say it. Kept here, beside the
+/// table that decides, so the words can be checked without a window.
+namespace Reason {
+inline QString noSlice()
+{
+    return QStringLiteral(
+            u"acts on the 2D Slice: switch a pane to 2D Slice (the pane's ▾ menu)");
+}
+/// The region tools draw on the slice or on a sky map: say where they draw.
+inline QString noSliceForRegions()
+{
+    return QStringLiteral(
+            u"draw regions on the 2D Slice (or on a map): switch a pane to 2D Slice "
+            u"(the pane's ▾ menu)");
+}
+inline QString no3d()
+{
+    return QStringLiteral(
+            u"acts on the 3D view: switch a pane to 3D (the pane's ▾ menu)");
+}
+}   // namespace Reason
+
 struct Inputs
 {
     /// The fixed 2-D slice view is mounted in a visible pane.

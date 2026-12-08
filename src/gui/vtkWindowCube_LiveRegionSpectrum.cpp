@@ -542,10 +542,30 @@ void vtkWindowCube::setLiveRegionSpectra(bool on)
         const QSignalBlocker b(m_actLiveRegionSpectra);
         m_actLiveRegionSpectra->setChecked(on);
     }
+    this->refreshLiveRegionSpectraTip();
     if (on)
         this->updateLiveRegionSpectrum(/*dragging=*/false);
     else
         this->stopLiveRegionSpectrum();
+}
+
+void vtkWindowCube::refreshLiveRegionSpectraTip()
+{
+    // A disabled action carries a gate's reason as its tooltip: never write over it.
+    if (!m_actLiveRegionSpectra || !m_actLiveRegionSpectra->isEnabled())
+        return;
+    QString tip =
+            u"The spectrum of the selected region in one pane, following it while it is moved or "
+            u"resized; Analyse Region keeps it as a product. Off: every region drawn is measured "
+            u"as a product, as before."_s;
+    // A setting that is on and shows nothing looks broken: say what it waits for.
+    if (m_actLiveRegionSpectra->isChecked() && m_regions.isEmpty())
+        tip += u" On, but there is no region yet: draw one on the 2D Slice (Box, Circle, "
+               u"Polygon or Annulus Region) to see its spectrum here."_s;
+    if (m_actLiveRegionSpectra->toolTip() != tip) {
+        m_actLiveRegionSpectra->setToolTip(tip);
+        m_actLiveRegionSpectra->setStatusTip(tip);
+    }
 }
 
 void vtkWindowCube::setLiveRegionOverlayAll(bool on)

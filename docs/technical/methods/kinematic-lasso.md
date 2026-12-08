@@ -39,7 +39,7 @@ sources visible only after smoothing over many channels.
 
 ## Noise scale
 
-σ is the session's noise estimate (*Tools ▸ Estimate Noise*) when there is one,
+σ is the session's noise estimate (*Tools ▸ Statistics ▸ Estimate Noise*) when there is one,
 otherwise the cube's own robust σ. The panel's *Noise σ* line says which, and
 Isolate and Remove record it at full precision.
 
