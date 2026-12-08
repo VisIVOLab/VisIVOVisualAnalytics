@@ -66,8 +66,8 @@ you need.
 
 The file is shorter than its header declares (an interrupted copy or download,
 or a full disk). The message gives the size on disk, the declared size and the
-planes present. Copy or download it again. A file fetched with *Open URL* is
-removed from the cache when refused, so opening the URL again downloads it
+planes present. Copy or download it again. A file fetched from a URL (an archive
+product, for example) is removed from the cache when refused, so opening the URL again downloads it
 again.
 
 ### A layer will not go onto my image: "covers none of the sky…"

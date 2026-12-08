@@ -20,9 +20,10 @@ formats (FITS, and VisIVO's Volume Binary Table, VBT):
 :link: user/use-cases/index
 :link-type: doc
 
-Nine tasks step by step, with screenshots: open a cube, measure a source,
-moment maps and PV diagrams, regions, simulations, catalogues, polarimetry,
-the VR headset, a backend on a cluster.
+Seventeen tasks step by step, with screenshots: open a cube, measure a
+source, moment maps and PV diagrams, regions, catalogues, polarimetry, the VR
+headset, a backend on a cluster, HI in a galaxy group, cosmology, dust SEDs, a
+molecular cloud, and particle, AMR, Gadget and other simulation formats.
 :::
 
 :::{grid-item-card} Reference

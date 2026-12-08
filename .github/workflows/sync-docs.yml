@@ -35,6 +35,7 @@ on:
     paths:
       - "docs/**"
       - ".readthedocs.yaml"
+      - "backend/app/VERSION"
       - ".github/workflows/sync-docs.yml"
   # Allow re-running the sync from the Actions UI even when no doc file
   # changed (useful after the first setup, or to force a rebuild on RTD).
@@ -82,6 +83,9 @@ jobs:
           # Copy the docs tree + RTD config to the mirror root.
           cp -R source/docs mirror/docs
           cp source/.readthedocs.yaml mirror/.readthedocs.yaml
+          # docs/conf.py reads the release number from the version file.
+          mkdir -p mirror/backend/app
+          cp source/backend/app/VERSION mirror/backend/app/VERSION
 
           # Leave a README that makes the situation obvious for anyone who
           # lands on this repo directly via Google or via the RTD project

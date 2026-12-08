@@ -25,7 +25,7 @@ and a press on empty image draws a new one.
   source.
 - *Point Region* and *Line Region* (image viewer): click a pixel, or drag a
   line, for the value at a pixel or the profile along a line; see the
-  [Image viewer](image-viewer.md#tools-regions).
+  [Image viewer](image-viewer.md#tools--regions).
 - *Polyline Region* (both viewers): click each vertex of a path, double-click to
   finish; see *Profile Along Path* below.
 
@@ -520,7 +520,7 @@ uses its own σ over the whole cube.
 
 For an image the same noise is one action in the image viewer: *Tools ▸ Regions ▸
 Estimate Noise…* (background regions averaged, or the whole image sigma-clipped;
-[Image viewer](image-viewer.md#tools-regions)).
+[Image viewer](image-viewer.md#tools--regions)).
 
 ## Gaussian components of a region
 

@@ -117,9 +117,18 @@ and then send a simulation volume to the same headset.
     The clipping plane, isosurfaces and the exploded view are described in
     [Large cubes and simulations](05-large-cubes-and-simulations.md).
 
+### A particle snapshot in several components
+
+14. Open a simulation snapshot in the particle window and tick *Several
+    components* under *SOURCE REPRESENTATION* (gas, dark matter, stars, black
+    holes, each with its own look). *Show on Headset* sends the whole set: the headset draws the
+    components together, black holes as rings sized by mass, and the wrist
+    menu's *Display ▸ Components ▸* shows, hides and reorders them. See
+    [Cubes in a VR headset](../reference/vr.md).
+
 ### Without internet: the USB cable
 
-14. Open *Advanced (USB cable)* in the same dialog. With the Quest in
+15. Open *Advanced (USB cable)* in the same dialog. With the Quest in
     developer mode and connected by USB, *Open on Headset* installs and starts
     the VisIVO VR app, which goes straight into VR.
 

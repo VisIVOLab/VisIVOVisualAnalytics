@@ -326,7 +326,7 @@ run.
   groups), select the most massive (row 0, at (2752.19, −6803.44, 2868.28)
   kpc/h) as the SubFind target, and set *Centre* to *Selected SubFind target*;
   the *Smoothed Slice / Cube…* dialog takes it as its centre too
-  ([Gadget snapshots](../reference/gadget-snapshots.md#the-legacy-group-tab-catalogue)).
+  ([Gadget snapshots](../reference/gadget-snapshots.md#the-legacy-group_tab-catalogue)).
 
 ## Next
 

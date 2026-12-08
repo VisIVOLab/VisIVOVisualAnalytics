@@ -51,7 +51,10 @@ read the spectrum of any pixel.
    dock, the *DISPLAY, 3D* section switches between *Volume* and
    *Isosurface*, sets the *Blend* (*Composite* or *MIP*) and the colour map.
    *MIP* shows the brightest sample along each line of sight and makes the
-   galaxy's disc easy to see.
+   galaxy's disc easy to see. A line cube like this one opens drawn through
+   a default mask that keeps the connected emission and leaves the noise
+   out; the *Default mask* box next to the threshold turns it off (see
+   [The default mask of a line cube](../reference/cube-viewer.md#the-default-mask-of-a-line-cube)).
 
 6. Step through the channels with the channel bar under the 2-D slice. It
    shows the channel number and its velocity. The cutting plane in the 3-D

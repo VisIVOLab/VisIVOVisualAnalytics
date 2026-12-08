@@ -21,22 +21,14 @@ import sys
 project = "VisIVO"
 author = "VisIVOLab"
 copyright = f"{datetime.datetime.now().year}, {author}"
-# Single-source the release string from the top-level CMakeLists.txt project()
-# version when possible; fall back to "dev" if the file is unavailable.
+# Single-source the release string from backend/app/VERSION, the one version
+# file CMake, the backend and the release workflow read; fall back to "dev" if
+# the file is unavailable.
 release = "dev"
 try:
-    _cml = os.path.join(os.path.dirname(__file__), "..", "CMakeLists.txt")
-    with open(_cml, encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if line.lower().startswith("project("):
-                # project(VisIVOVisualAnalytics VERSION 0.0.2 …)
-                tokens = line.split()
-                for i, tok in enumerate(tokens):
-                    if tok.upper() == "VERSION" and i + 1 < len(tokens):
-                        release = tokens[i + 1].rstrip(")")
-                        break
-                break
+    _vf = os.path.join(os.path.dirname(__file__), "..", "backend", "app", "VERSION")
+    with open(_vf, encoding="utf-8") as fh:
+        release = fh.read().strip() or "dev"
 except OSError:
     pass
 

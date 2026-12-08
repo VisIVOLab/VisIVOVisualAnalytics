@@ -9,8 +9,10 @@ Beam (synthesised beam)
   draws it as an ellipse in the bottom-left corner.
 
 Blink
-  Rapid alternation of layers 0 and 1 in the image viewer (*View ▸ Blink
-  Layers*), to spot changes between two images. See [Image viewer](image-viewer.md).
+  Rapid alternation of the image viewer's layers ticked *blend* (or the
+  visible ones), one after the other (*View ▸ Blink Layers*), to spot changes
+  between images. Step, Swipe and Panels are the other ways to compare
+  layers. See [Image viewer](image-viewer.md#layer-sets-step-swipe-panels-blend-and-blink).
 
 BUNIT
   FITS keyword for the unit of the pixel values (`Jy/beam`, `K`). Region
