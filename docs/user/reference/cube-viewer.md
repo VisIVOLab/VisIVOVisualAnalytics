@@ -326,8 +326,10 @@ fields, AMR and VBT data keep the plain view, as does a cube in which no
 connected emission is found (pure noise). In *Remote*, the mask is applied to
 cubes the server holds in memory and to cubes it loads in the background (up to
 6 GB); on those the mask is ready a moment after the cube has loaded. Larger
-cubes, drawn block by block from a pyramid, keep the plain threshold view for
-now.
+cubes are drawn block by block from a pyramid, and the mask is applied to each
+block as it is drawn: the mask is ready once the server has read the cube once,
+coarsely, which takes longer than for a smaller cube, and the Default mask
+switch appears then.
 
 The mask is drawn on the cube the viewer holds, at the resolution it shows:
 after *Load Full Resolution* or a region load each voxel of the mask is repeated

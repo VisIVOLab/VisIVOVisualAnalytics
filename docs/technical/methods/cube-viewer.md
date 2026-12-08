@@ -178,8 +178,24 @@ once per session. The mask stays on that coarse grid (`StridedMask`) and is
 written a slab of channels at a time, each voxel taking the nearest sample, so
 no cube-sized mask exists. The shared cube is the volume's array and the slices
 read it, so while the mask is on the volume is drawn from a copy through the
-mask, and the copy is released when it is switched off. Out-of-core sessions
-(above 6 GB, drawn from the brick pyramid) keep the plain view for now.
+mask, and the copy is released when it is switched off.
+
+A cube above 6 GB is drawn from its brick pyramid and gets the same mask. The
+search runs once per session on a strided read of the pyramid's level 0 (every
+`stride`-th voxel along each axis, read a tile of bricks at a time, so the file
+is traversed once and a few tens of MB are held beyond the 100 MB result): the
+grid of the local preview, so both decide alike. A coarse level is not used: it
+is the mean of `2**level` voxels per side, with less noise than the preview's
+samples. The mask stays on the preview grid (`StridedMask`). Each block of the
+view is masked when it is uploaded, in a copy of the block (the block cache
+stays unmasked, so switching reads nothing from disk): a block's voxel *i* is
+centred at `origin + i * spacing` in level-0 voxels, and takes the mask of the
+nearest cube voxel, the ghost samples included. The coarse proxy (outline,
+isosurface) is masked the same way. In a minimum-intensity projection and on the
+log scale the excluded voxels take the same values as in core (above the data
+with the opacity closed there; the log10 floor). The copies live while the mask
+is on and the block is shown; no cube-sized array is made. Switching the mask,
+the scale or the blend mode makes the shown blocks again from the cache.
 
 What a client does with it: asks the preview with `default_mask: true`; draws the
 volume through the mask (the voxels outside it transparent, whatever the
