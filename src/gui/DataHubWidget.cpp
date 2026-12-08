@@ -559,7 +559,7 @@ QFrame *DataHubWidget::buildQuickActionsList()
                  u"Browse VLKB sources & add as image layers"_s, QString(),
                  "openVLKBRequested", QString()},
             Spec{u"hips"_s,      u"ALMA Science Archive"_s,
-                 u"Search ALMA, open an image or cube without downloading it"_s, QString(),
+                 u"Search ALMA and open an image or cube"_s, QString(),
                  "openAlmaRequested", QString()},
             // SKAVA, our discovery prototype, finds datasets; it opens as a
             // tab on demand, like the two above, and can be reopened.

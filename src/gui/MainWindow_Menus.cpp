@@ -129,7 +129,7 @@ void MainWindow::rebuildCommandPalette()
                  [this]() { this->openConeSearch(); }});
         this->m_commandPalette->addAction(
                 {u"◍"_s, u"ALMA Science Archive…"_s,
-                 u"File · search ALMA and open a product without downloading it"_s, QString(),
+                 u"File · search ALMA and open an image or cube"_s, QString(),
                  u"File"_s, [this]() { this->openAlmaArchive(); }});
         this->m_commandPalette->addAction(
                 {u"◑"_s, u"VLKB Inventory"_s,
