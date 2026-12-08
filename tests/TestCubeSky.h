@@ -26,4 +26,5 @@ private slots:
     void aGlsWithoutCdelt2IsReadAsWritten();
     void aSflWithTheGlsPvCardsIsTheGlsGrid();
     void aSflWithAnotherFiducialPointIsPassedThrough();
+    void theBoxAxesOfAnNcpCubeAtDec56AreReadThroughTheProjection();
 };

@@ -793,11 +793,9 @@ void vtkWindowCatalogue3D::updateAxisTitles(const QString &xKey, const QString &
                                             const QString &zKey)
 {
     const QStringList titles = this->axisTitles(xKey, yKey, zKey);
-    const QByteArray x = titles.at(0).toUtf8(), y = titles.at(1).toUtf8(),
-                     z = titles.at(2).toUtf8();
-    this->cubeAxesActor->SetXTitle(x.constData());
-    this->cubeAxesActor->SetYTitle(y.constData());
-    this->cubeAxesActor->SetZTitle(z.constData());
+    for (int axis = 0; axis < 3; ++axis)
+        this->m_cubeAxisTitle[std::size_t(axis)] = titles.at(axis).toStdString();
+    this->applyCubeAxesFaces();
 }
 
 QString vtkWindowCatalogue3D::validatedAxisKey(const QString &requestedKey,

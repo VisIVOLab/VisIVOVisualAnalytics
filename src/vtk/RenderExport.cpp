@@ -57,6 +57,9 @@ AxesBox axesBoxOf(vtkCubeAxesActor *actor)
         box.lo[a] = set ? ranges[a][0] : b[2 * a];
         box.hi[a] = set ? ranges[a][1] : b[2 * a + 1];
     }
+    box.labelled = { bool(actor->GetXAxisLabelVisibility() && actor->GetXAxisVisibility()),
+                     bool(actor->GetYAxisLabelVisibility() && actor->GetYAxisVisibility()),
+                     bool(actor->GetZAxisLabelVisibility() && actor->GetZAxisVisibility()) };
     box.valid = true;
     return box;
 }
@@ -305,6 +308,8 @@ void paintBox(QPainter &painter, const Annotations &a)
     painter.setFont(font);
     const QFontMetricsF fm(font);
     for (int axis = 0; axis < 3; ++axis) {
+        if (!a.box.labelled[std::size_t(axis)])
+            continue;
         const int bit = 1 << axis;
         int best = -1;
         double bestDistance = -1.0;
@@ -332,8 +337,12 @@ void paintBox(QPainter &painter, const Annotations &a)
         };
         place(mid + outward * 10.0,
               a.box.title[axis].isEmpty() ? u"Axis %1"_s.arg(axis + 1) : a.box.title[axis]);
-        place(lo, QString::number(a.box.lo[axis], 'g', 5));
-        place(hi, QString::number(a.box.hi[axis], 'g', 5));
+        // The edge's corner `best` has the other axes' sides in its bits.
+        const int side = axis == 0 ? (best >> 1) & 1 : best & 1;
+        const QString &loText = a.box.loText[std::size_t(axis)][std::size_t(side)];
+        const QString &hiText = a.box.hiText[std::size_t(axis)][std::size_t(side)];
+        place(lo, loText.isEmpty() ? QString::number(a.box.lo[axis], 'g', 5) : loText);
+        place(hi, hiText.isEmpty() ? QString::number(a.box.hi[axis], 'g', 5) : hiText);
     }
     painter.restore();
 }

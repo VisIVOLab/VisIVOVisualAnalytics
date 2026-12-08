@@ -1365,10 +1365,35 @@ Implementation notes:
   `setProbeModeActive` so the 2D cursor and region actions are left
   untouched). The observer is removed in `closeEvent()` and when the
   toggle is unchecked.
-- **3D WCS axes** wraps a `vtkCubeAxesActor` with titles from
-  `remoteAxisTitle(0..2)` and ranges from `remoteVoxelToWcs` on the cube
-  bounds; `applyCubeOpenResult()` refreshes the actor whenever the cube
-  bounds change (preview → full-res, ROI switch).
+- **3D WCS axes** wraps a `vtkCubeAxesActor` given custom labels
+  (`SetAxisLabels`, five per axis, spaced end to end) instead of a range:
+  the actor cannot tick a descending range such as an RA that grows to the
+  left, and a range is linear where the sky is not. `refresh3dWcsAxes()` reads
+  each tick through `BoxAxisTicks.h`: the sky axes through
+  `remoteFrameSkyAt` (the file's projection, the frame shown), the spectral
+  axis through `spectralAxisValue` with an SI prefix for a plain Hz or m/s,
+  other axes through `remoteVoxelToWcs`. Titles are `remoteOverlayAxisTitle`
+  (as the 2-D axes) and `spectralAxisDescriptor()`. A render hook
+  (`hideEdgeOn3dWcsAxes`, `CubeAxesEdgeOnVtk.h`, shared with the 3-D
+  catalogue) leaves out an axis seen end-on. A sky axis reads differently on
+  the two sides of the box (converging meridians), and VTK's outer-edges mode
+  does not say which edge it draws (`RenderAxesX` is private), so a sky box uses
+  the static triad (RA along y = min, Dec along x = min, the edges the labels
+  are read at); a box with no sky keeps the outer edges. Both sides' labels are
+  kept in `m_wcs3dAxisLabels[axis][side]` for the vector export, which draws its
+  own edges (`SaveViewSource::axesBoxLabels`, `AxesBox::loText/hiText`). The actor
+  rebuilds its labels only when its range changes (`SetAxisLabels` alone is not
+  enough), so each refresh gives it a range of its own (`boxAxisRangeTop`, always
+  five ticks); its distance and view-angle LOD are off, as they hid the spectral
+  axis' numbers. An axis the camera looks along is not switched off by its label
+  visibility: in VTK 9.6 an axis whose label visibility was switched off and on
+  again draws its title and ticks but not its numbers. `CubeAxesEdgeOn::setAxisFace`
+  (`CubeAxesEdgeOnVtk.h`) blanks that axis' labels and title, switches its axis and
+  ticks off, and gives the whole face back when it is across the view again; the
+  cube window (`hideEdgeOn3dWcsAxes`/`refresh3dWcsAxes`) and the 3-D catalogue
+  (`hideEdgeOnAxes`/`applyCubeAxesFaces`, the actor's own numbers) both go through it. RA drops its first label on the triad (one corner shared with Dec and Z). `applyCubeOpenResult()` refreshes the actor
+  whenever the cube bounds change (preview → full-res, ROI switch); so do
+  the frame, the label format and the spectral axis.
 
 ### Beam indicator ellipse (2-D slice view)
 

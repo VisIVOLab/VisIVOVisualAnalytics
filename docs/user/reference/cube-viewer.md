@@ -207,6 +207,21 @@ not on the sky names its linear axes instead.
 
 ## 3-D view
 
+### 3D WCS axes
+
+*Layers ▸ 3D WCS axes* draws a labelled box round the cube. Each axis has five
+labels, read like the 2-D axes read theirs: the sky axes through the file's own
+projection, in the frame and the format (sexagesimal or degrees) chosen in *WCS*,
+titled "RA (ICRS)" / "Dec (ICRS)" (or the Galactic or Ecliptic names). The spectral
+axis is in the unit chosen in *WCS ▸ Spectral Axis*; a frequency in Hz is shown in
+kHz, MHz or GHz, and its title says which. An axis the view looks straight along
+(the spectral axis in the default view) is left out until you rotate the cube, as
+its labels would be squeezed into a streak. On a cube with sky axes the axes stay at
+one corner of the box (the one the labels are read at, since the meridians of a SIN,
+TAN or NCP field converge and the two sides of the box differ slightly); a cube
+without sky axes keeps its axes on the edges nearest the view. A cube of one channel
+prints its one spectral value once.
+
 ### Rendering modes
 
 *Isosurface / Volume* in *DISPLAY, 3D*, or *View ▸ 3D Rendering*:

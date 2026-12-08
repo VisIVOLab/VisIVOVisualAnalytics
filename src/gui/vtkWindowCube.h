@@ -3333,7 +3333,19 @@ protected:
     void setSliceAnimationActive(bool active);
     void apply3dWcsAxesVisibility(bool visible);
     void refresh3dWcsAxes();   // re-fits ranges/labels from current cube + WCS
+    void refresh3dWcsAxesIfShown();   // after the frame, the label format or the spectral axis changes
+    void hideEdgeOn3dWcsAxes();   // before a render: leave out an axis the camera looks along
     vtkSmartPointer<vtkCubeAxesActor> wcs3dAxesActor;
+    // The render hook that does it, and the renderer it is on.
+    unsigned long m_wcs3dAxesStartTag{ 0 };
+    std::array<bool, 3> m_wcs3dAxisShown{ true, true, true };   // false: looked along, blanked
+    unsigned m_wcs3dRefreshCount{ 0 };   // see visivo::boxAxisRangeTop
+    vtkWeakPointer<vtkRenderer> m_wcs3dAxesRenderer;
+    // What the box prints (title and five labels per axis), kept for the vector
+    // export, whose corner labels are the first and last.
+    std::array<QString, 3> m_wcs3dAxisTitle;
+    // Per axis, the labels of its two sides (a sky axis reads a little differently on each).
+    std::array<std::array<QStringList, 2>, 3> m_wcs3dAxisLabels;
     // Pick handler tag on the cube interactor (so we can disconnect cleanly).
     unsigned long cube3dPickObserverTag{ 0 };
     unsigned long cube3dPickPressTag{ 0 };

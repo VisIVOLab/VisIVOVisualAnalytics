@@ -1602,6 +1602,7 @@ void vtkWindowCube::applySpectralAxisChange()
         co->setSpectralLabel(ui->lineSpectral->text());
     this->refreshSpectralAxisUi();
     this->pushSpectralAxisContext(this->probePlotWidget);
+    this->refresh3dWcsAxesIfShown();
     this->updateLiveSpectrumHeader();
     // The live region spectrum is not a record: it is drawn again on the new axis.
     if (!m_regionLiveId.isEmpty())
