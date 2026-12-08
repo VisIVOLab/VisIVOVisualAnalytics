@@ -833,8 +833,12 @@ void vtkWindowCube::applySeriesVolumeLook()
         if (vs::carriesVolumeRange(v) && (mode != LutScale::Mode::Log || v.volumeRange[0] > 0.0))
             this->applyVolumeColourRange(v.volumeRange[0], v.volumeRange[1]);
         this->applyLinkedBlendMode(v.blendMode);
-        if (vs::carriesThreshold(v))
+        if (vs::carriesThreshold(v)) {
             this->applyThreshold(static_cast<float>(v.threshold));
+            // Carried only from a surface level or a range the user fixed: their
+            // choice, which a mask's start (blend switch, new preview) must not replace.
+            this->m_userSetThreshold = true;
+        }
         this->applySeriesCamera3d(v);
     }
     // Isosurfaces: the levels when it had them, else one at the threshold.

@@ -490,6 +490,10 @@ void LUTCustomizerWidget::setHistogram(const visivo::LutHistogram &histogram,
 
 void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, double gamma)
 {
+    // Another map is another range: a binding of the same one (the view
+    // refreshing under a live edit) keeps what the Log floor replaced.
+    if (this->lut.Get() != lut)
+        this->m_logFloor.forget();
     this->lut = lut;
     this->m_scaleMode = mode;
     this->m_gamma = gamma;
@@ -602,8 +606,13 @@ void LUTCustomizerWidget::updateLut()
         // so the log range starts at the smallest real positive sample.
         const double positiveFloor = this->positiveFloor();
         if (positiveFloor > 0.0) {
+            const double typedMin = minValue;
             maxValue = std::max(maxValue, positiveFloor);
             minValue = std::max(minValue, positiveFloor);
+            // The Min the floor replaced comes back when the scale leaves Log.
+            this->m_logFloor.applied(typedMin, minValue > typedMin
+                                                       ? QString::number(minValue).toDouble()
+                                                       : typedMin);
             // The fields show the range applied, not one the floor replaced
             // (the colour bars read the applied one).
             ui->lineMin->setText(QString::number(minValue));
@@ -614,6 +623,11 @@ void LUTCustomizerWidget::updateLut()
         }
         // No positive sample here (a cube drawn only on the backend, with no
         // preview): the typed range, floored by LutScale as any log range.
+    } else if (const auto back = this->m_logFloor.restore(minValue); back && *back < maxValue) {
+        // Back from Log with the floor still in the field: the Min the view had.
+        minValue = *back;
+        ui->lineMin->setText(QString::number(minValue));
+        this->updateReferenceLines();
     }
 
     // build() forces a fresh linear colormap fill before stretching, so repeated

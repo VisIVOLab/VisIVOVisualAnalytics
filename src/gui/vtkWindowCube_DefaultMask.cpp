@@ -120,7 +120,9 @@ void vtkWindowCube::refreshMaskedVolume()
     const auto settle = [this, &before]() {
         // A refined set on screen follows the volume: through the mask or not (#769).
         this->refreshLodMask();
-        if (this->m_maskedAbove == before)
+        // The ramp starts from the mask's floor while the volume is drawn through
+        // the mask (volumeThroughMask), from its plain start otherwise.
+        if (this->m_maskedAbove == before && this->volumeThroughMask() == this->m_rampThroughMask)
             return;
         // The opacity is built from the threshold: once there is one.
         if (this->m_initialThresholdApplied && this->volumeOpacity
@@ -232,6 +234,22 @@ void vtkWindowCube::adoptDefaultMaskView(const visivo::defmask::Info &mask)
         if (a.range)
             this->applyDefaultVolumeRange(a.range->first, a.range->second);
     }
+}
+
+void vtkWindowCube::reconcileMaskStart()
+{
+    const visivo::defmask::Info *info = this->activeDefaultMask();
+    if (!info || !this->m_initialThresholdApplied || !this->volumeMapper
+        || ui->lineThreshold->text().isEmpty())
+        return;
+    // Not over a value the user is typing (it becomes theirs when they finish).
+    if (ui->lineThreshold->hasFocus() && ui->lineThreshold->isModified())
+        return;
+    if (!visivo::defmask::startIsStale(ui->lineThreshold->text().toDouble(), *info,
+                                       this->m_defaultMaskWanted, this->m_userSetThreshold))
+        return;
+    const visivo::defmask::Info mask = *info;   // the views below can replace the optional
+    this->adoptDefaultMaskView(mask);
 }
 
 void vtkWindowCube::onDefaultMaskToggled(bool on)

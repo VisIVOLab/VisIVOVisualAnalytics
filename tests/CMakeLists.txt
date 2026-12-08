@@ -208,6 +208,8 @@ add_executable(VisIVOTests
     test_default_mask.cpp
     TestLutHistogram.h
     test_lut_histogram.cpp
+    TestLutLogFloor.h
+    test_lut_log_floor.cpp
     TestRemoteCameraPreset.h
     test_remote_camera_preset.cpp
     TestCatalogueSelection.h

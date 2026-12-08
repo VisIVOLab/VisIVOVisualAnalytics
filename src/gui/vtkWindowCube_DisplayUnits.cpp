@@ -135,6 +135,16 @@ void vtkWindowCube::reloadForBrightnessUnit(double factor)
     // A view drawn on the backend works in the file's own units: it is not rescaled.
     const bool onBackend = this->m_effectiveRenderMode == RenderMode::Remote
             || this->m_remoteSwitchInProgress;
+    if (!onBackend) {
+        // The default colour range (a cube with no mask has one too) is re-applied
+        // after the reload: in the unit shown.
+        this->m_defaultVolumeRange = { this->m_defaultVolumeRange.first * factor,
+                                       this->m_defaultVolumeRange.second * factor };
+        // The preview's mask numbers are in the unit shown: the threshold and the
+        // range a blend switch or the mask switch put back are not the old unit's.
+        if (this->m_defaultMaskLocal)
+            this->m_defaultMaskLocal = visivo::defmask::rescaled(*this->m_defaultMaskLocal, factor);
+    }
     if (!onBackend && this->lutVolume) {
         const double *table = this->lutVolume->GetTableRange();
         if (table[1] > table[0])

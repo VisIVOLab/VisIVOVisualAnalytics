@@ -3589,9 +3589,13 @@ protected:
     /// the LUT editor has built it, over its own range), opacity, slider,
     /// remote and linked views again.
     void onVolumeScaleChanged(bool rebuildColours = true);
-    /// The opacity ramp over [lower, upper] for ``threshold``, on the scale.
+    /// The opacity ramp over [lower, upper] for ``threshold``, on the scale; from
+    /// the mask's opacity floor while the volume is drawn through the mask.
     void fillVolumeOpacity(vtkPiecewiseFunction *f, double threshold, double lower,
                            double upper) const;
+    /// True while the volume is drawn through the default mask: here (Local, the
+    /// masked copy is the volume) or on the session (Remote, the switch is on).
+    bool volumeThroughMask() const;
     /// The data range the volume's functions span: the local preview's, or
     /// for a view drawn only on the backend, the range the backend reported.
     std::optional<std::pair<double, double>> volumeDataRange() const;
@@ -3636,6 +3640,9 @@ protected:
     /// Set while the copy holds its excluded voxels above the data (MinIP): the
     /// opacity is closed there (applyThresholdToPipeline).
     std::optional<visivo::defmask::Excluded> m_maskedAbove;
+    /// Whether the opacity ramp on screen starts from the mask's floor: the ramp
+    /// is built again when the volume goes through the mask or leaves it.
+    bool m_rampThroughMask{ false };
     QPointer<QCheckBox> m_defaultMaskCheck;
     /// The colour range the volume has is the one the mask or the plain view
     /// started it with (a range typed in the LUT editor is not).
@@ -3652,6 +3659,10 @@ protected:
     /// The threshold and colour range the view takes from ``mask`` for the switch
     /// as it stands; a typed one stays.
     void adoptDefaultMaskView(const visivo::defmask::Info &mask);
+    /// With the mask on and the threshold not the user's, put the mask's start
+    /// back if another default replaced it (after a blend switch, a reload, a
+    /// session's answer).
+    void reconcileMaskStart();
     /// The mode the view draws in now; the mask of that mode's view is the one
     /// the switch and the local volume follow.
     void setEffectiveRenderMode(RenderMode mode);
@@ -4378,7 +4389,7 @@ protected:
     /// The image the slice pane is framed on: the combined picture when it is on, else the slice.
     vtkImageData *sliceFrameImage() const;
     static void fillRampOn(vtkPiecewiseFunction *f, LutScale::Mode mode, double gamma,
-                           double threshold, double lower, double upper);
+                           double threshold, double lower, double upper, bool throughMask = false);
     static double scalePositionOn(LutScale::Mode mode, double gamma, double value, double lo,
                                   double hi);
 

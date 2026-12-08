@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "LutHistogram.h"
+#include "LutLogFloor.h"
 #include "LutScale.h"
 
 class QAbstractButton;
@@ -115,6 +116,7 @@ private:
     bool m_initialising = false;   ///< init() is filling the controls: not an edit
     bool m_rangeEdited = false;    ///< see rangeEdited()
     bool m_lineDragged = false;    ///< a Min/Max line moved since the last release
+    visivo::LutLogFloor m_logFloor;   ///< the Min the Log scale's floor replaced
 
     void setLiveApply();
     void setWideLayout();

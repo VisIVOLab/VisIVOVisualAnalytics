@@ -124,9 +124,12 @@ _SLAB = 32
 #: The default view through the mask starts at this quantile of the masked
 #: voxels' own values (never below the noise's median) and its colour range runs
 #: to the high one: the bulk of a faint line sits at a few σ, and a range from
-#: the median leaves it at the dark, transparent end of the colour map.
+#: the median leaves it at the dark, transparent end of the colour map. The top
+#: is the 99th percentile, not the 99.9th: the last tenth of a percent is a few
+#: bright voxels (a core, a residual spike) that stretch the colour map and
+#: leave the faint bulk darker.
 _RANGE_LOW_QUANTILE = 0.05
-_RANGE_HIGH_QUANTILE = 0.999
+_RANGE_HIGH_QUANTILE = 0.99
 
 #: At most this many masked voxels are read for the quantile.
 _QUANTILE_SAMPLE = 2_000_000
@@ -140,7 +143,7 @@ class LineMask(NamedTuple):
     through the mask starts at ``threshold`` with the colour map over
     ``low``..``high``: the masked voxels' own values, from their 5th percentile
     (never below the median: the mask, not a cut, selects the voxels) to their
-    99.9th, so the bulk of a faint line is not at the dark end of the map."""
+    99th, so the bulk of a faint line is not at the dark end of the map."""
     mask: np.ndarray
     voxels: int
     median: float

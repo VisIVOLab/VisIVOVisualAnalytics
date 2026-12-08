@@ -298,6 +298,7 @@ class ModesMixin:
             )
             self._opacity_tf = _build_opacity_tf(
                 self._vmin, self._vmax, self.view.threshold or self._vmin,
+                self._drawn_through_mask(),
             )
         self._close_opacity_above_data(self._opacity_tf)
         self._volume_property.SetColor(self._color_tf)

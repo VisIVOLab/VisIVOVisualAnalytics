@@ -8,7 +8,11 @@
 #include "DefaultMask.h"
 #include "RemoteLevels.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QTest>
 
 #include <algorithm>
@@ -406,4 +410,118 @@ void TestDefaultMask::aMaskThatDoesNotFitLeavesThePlainPreview()
     const auto r = BackendClient::parseCubePreview(previewAnswer(2, 2, 3, QByteArray(11, '\1')));
     QVERIFY(r.valid);
     QVERIFY(r.defaultMask.isEmpty() && r.defaultMaskData.isEmpty());
+}
+
+void TestDefaultMask::throughTheMaskTheRampStartsFromTheFloor()
+{
+    const RampStart plain = rampStart(false, -1.0, 9.0);
+    QCOMPARE(plain.opacity, kThresholdOpacity);
+    QCOMPARE(plain.opacity, 0.25);
+    QCOMPARE(plain.lowest, -1.0);
+    const RampStart masked = rampStart(true, -1.0, 9.0);
+    QCOMPARE(masked.opacity, kMaskedOpacityFloor);
+    // Above the plain start and under the ramp's next knee (0.6 at 5 % of the span).
+    QVERIFY(masked.opacity > plain.opacity);
+    QVERIFY(masked.opacity < 0.6);
+}
+
+void TestDefaultMask::theFloorNeverReachesTheMinimumWhereTheExcludedVoxelsSit()
+{
+    // The excluded voxels hold the range's minimum (Composite, MIP): a threshold
+    // at it is taken a little above, where the ramp is already closed below.
+    const RampStart masked = rampStart(true, -1.0, 9.0);
+    QVERIFY(masked.lowest > -1.0);
+    QCOMPARE(masked.lowest, -1.0 + kMaskedFillGuard * 10.0);
+    // A degenerate range does not run past its top.
+    QVERIFY(rampStart(true, 2.0, 2.0).lowest <= 2.0);
+}
+
+void TestDefaultMask::theFloorIsTheBackendsFloor()
+{
+    // Local and Remote draw alike only while the two sides hold the same numbers:
+    // the backend's constants are read from its source.
+    const QString path = QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath())
+                                 .filePath(u"../backend/app/render_session/_common.py"_s);
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        QSKIP("the backend sources are not next to the tests");
+    const QString text = QString::fromUtf8(file.readAll());
+    const auto number = [&text](const QString &name) {
+        const auto m = QRegularExpression(u"^"_s + name + u"\\s*=\\s*([0-9.e-]+)"_s,
+                                          QRegularExpression::MultilineOption)
+                               .match(text);
+        return m.hasMatch() ? m.captured(1).toDouble() : -1.0;
+    };
+    QCOMPARE(number(u"MASKED_OPACITY_FLOOR"_s), kMaskedOpacityFloor);
+    QCOMPARE(number(u"THRESHOLD_OPACITY"_s), kThresholdOpacity);
+    QCOMPARE(number(u"MASKED_FILL_GUARD"_s), kMaskedFillGuard);
+}
+
+void TestDefaultMask::aThresholdThatIsNotTheMasksStartIsPutBack()
+{
+    // The mask view reads 10.2 .. 17.6 with its start at 10.2; a threshold of
+    // 34.4 (another default's, in another unit) is not the start.
+    Info info = infoWith();
+    info.threshold = 10.2;
+    info.range = Range{ 10.2, 17.6 };
+    QVERIFY(startIsStale(34.437695, info, /*throughMask=*/true, /*thresholdTyped=*/false));
+    // The start itself (to a float step), the user's own threshold, and the plain view are not.
+    QVERIFY(!startIsStale(double(float(10.2)), info, true, false));
+    QVERIFY(!startIsStale(34.437695, info, true, true));
+    QVERIFY(!startIsStale(34.437695, info, false, false));
+    // The decision does not depend on the blend mode: it takes none, so MIP,
+    // MinIP and Composite all put the start back, and once put back it holds.
+    for (int blend : { 0, 1, kMinIntensityBlend }) {
+        Q_UNUSED(blend);
+        const Adopt a = adopt(info, true, false, false);
+        QVERIFY(a.threshold.has_value());
+        QVERIFY(!startIsStale(*a.threshold, info, true, false));
+    }
+    // A typed threshold survives the switch: the adoption leaves it.
+    QVERIFY(!adopt(info, true, true, false).threshold.has_value());
+}
+
+void TestDefaultMask::aUnitChangeRescalesTheMasksNumbers()
+{
+    // Jy/beam to mJy/beam: the mask's start and range follow the view, so a blend
+    // switch after the change finds the start where the threshold field is.
+    Info info = infoWith();
+    info.threshold = 0.0102;
+    info.range = Range{ 0.0102, 0.0176 };
+    const Info mjy = rescaled(info, 1000.0);
+    QCOMPARE(mjy.threshold, 10.2);
+    QCOMPARE(mjy.range->first, 10.2);
+    QCOMPARE(mjy.range->second, 17.6);
+    QCOMPARE(*mjy.plainThreshold, 7000.0);
+    QCOMPARE(mjy.plainRange->first, -1000.0);
+    QCOMPARE(mjy.voxels, info.voxels);
+    // The field was rescaled the same way: nothing is stale, so nothing is reset.
+    QVERIFY(!startIsStale(0.0102 * 1000.0, mjy, true, false));
+    // Without the rescale the old numbers would read the new field as stale.
+    QVERIFY(startIsStale(0.0102 * 1000.0, info, true, false));
+}
+
+void TestDefaultMask::aMasksRangeThatComesAgainReplacesTheLastOne()
+{
+    // Remote -> Local in mJy: the switch put the old preview's range on the view
+    // (applied), then the deferred preview brings the mask in the unit shown.
+    QVERIFY(!takesDefaultRange(/*alreadyApplied=*/true, /*reapply=*/false, false, 10.2, 17.6));
+    QVERIFY(takesDefaultRange(true, /*reapply=*/true, false, 10.2, 17.6));
+    // A first default is taken; one the user typed and an empty range never.
+    QVERIFY(takesDefaultRange(false, false, false, 10.2, 17.6));
+    QVERIFY(!takesDefaultRange(true, true, /*userRange=*/true, 10.2, 17.6));
+    QVERIFY(!takesDefaultRange(false, false, false, 17.6, 17.6));
+}
+
+void TestDefaultMask::aSessionsRangeReplacesTheLocalDefaultButNotATypedOne()
+{
+    // Local in mJy, then Remote: the session's range is in the file's unit.
+    const Range local{ -0.000248, 58.3 };
+    const Range session{ -2.48e-7, 5.83e-2 };
+    QVERIFY(defaultRangeGivesWay(true, /*rangeIsDefault=*/true, local, session));
+    // Typed by the user, or the same range again at the next poll: stays.
+    QVERIFY(!defaultRangeGivesWay(true, false, local, session));
+    QVERIFY(!defaultRangeGivesWay(true, true, session, session));
+    // No range on the view yet: the plain first application takes it.
+    QVERIFY(!defaultRangeGivesWay(false, true, local, session));
 }

@@ -163,6 +163,18 @@ preview with too few noise components to tell anything (every 5th voxel), do not
 have this. The *Default mask* switch and the threshold are then the user's. The mask is a default view, not a source finder
 (SoFiA's reliability and its own tools are in Sources & Kinematics).
 
+Through the mask the opacity ramp starts from a floor of 0.4 at the threshold
+instead of 0.25 (`MASKED_OPACITY_FLOOR` in `render_session/_common.py`,
+`kMaskedOpacityFloor` in `DefaultMask.h`; a test on each side holds the two
+together), and the range's top is the 99th percentile of the kept voxels
+(`_RANGE_HIGH_QUANTILE` in `line_mask.py`). The excluded voxels hold a value
+the ramp keeps closed: a threshold at the minimum, where they sit (Composite,
+MIP), is taken a millionth of the span above it, and in a minimum-intensity
+projection the opacity is closed above the data as before. With the mask on and
+a threshold the user has not typed (or carried from a fixed range or a
+surface level of another output), the threshold is the mask's start value in
+every blend mode; a threshold the user set is never replaced.
+
 Local and Remote use the same function: the preview answer carries the mask
 (`default_mask` of [`POST /v1/cube/preview`](../backend-api/cube.md#post-v1cubepreview)),
 the render session computes it on the cube it holds in memory and draws the

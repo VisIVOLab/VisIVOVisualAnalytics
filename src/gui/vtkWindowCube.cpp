@@ -3705,6 +3705,8 @@ void vtkWindowCube::applyVolumeBlendMode(int idx)
     }
     // The masked copy's excluded voxels depend on the blend mode (#755).
     this->refreshMaskedVolume();
+    // And the threshold is the mask's start in every blend mode.
+    this->reconcileMaskStart();
     // The cast of several fields composites only: it gives way to the plain
     // volume in MIP / MinIP, and comes back in Composite (issue #525).
     if (!m_fields.empty())
@@ -4122,7 +4124,12 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
         // session's): the local pipeline draws with it too, unless a mask has
         // only now come with its own and the threshold is not the user's.
         std::optional<visivo::defmask::Adopt> late;
-        if (firstLocalMask && this->m_defaultMaskLocal)
+        // A new preview carries a new mask (another unit, another region): through
+        // the mask, its numbers replace the defaults of the last one, not what the
+        // user typed.
+        if (this->m_defaultMaskLocal
+            && (firstLocalMask
+                || (this->m_defaultMaskWanted && this->m_effectiveRenderMode == RenderMode::Local)))
             late = visivo::defmask::adopt(*this->m_defaultMaskLocal, this->m_defaultMaskWanted,
                                           this->m_userSetThreshold,
                                           this->m_volumeLutUserRange && !this->m_volumeRangeIsDefault);
@@ -4167,8 +4174,9 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
     }
     // setVolumeLut went back to the data's range: a default a remote view
     // adopted before this preview came (Remote, then Local) is applied again.
+    // A mask that came again (lateRange) replaces the range the last one gave.
     if (startRange)
-        this->applyDefaultVolumeRange(startRange->first, startRange->second);
+        this->applyDefaultVolumeRange(startRange->first, startRange->second, /*reapply=*/lateRange);
     else if (this->m_defaultVolumeRangeApplied && !keepUserRange)
         this->applyDefaultVolumeRange(this->m_defaultVolumeRange.first,
                                       this->m_defaultVolumeRange.second, /*reapply=*/true);
@@ -6969,6 +6977,7 @@ void vtkWindowCube::applyThresholdToPipeline(double threshold)
         // Masked / NaN sentinel: always invisible.
         this->volumeOpacity->AddPoint(this->currentCubeInvisibleSentinel, 0.0);
         this->fillVolumeOpacity(this->volumeOpacity, threshold, lower, upper);
+        this->m_rampThroughMask = this->volumeThroughMask();
         // The masked copy's excluded voxels sit above the data in MinIP: they
         // keep the ramp's top up to there and have no opacity of their own.
         if (this->m_maskedAbove) {
@@ -17065,16 +17074,36 @@ QString vtkWindowCube::addedFieldOfRow(const QString &productId) const
 void vtkWindowCube::fillVolumeOpacity(vtkPiecewiseFunction *f, double threshold, double lower,
                                       double upper) const
 {
-    fillRampOn(f, this->m_volumeScaleMode, this->m_volumeScaleGamma, threshold, lower, upper);
+    fillRampOn(f, this->m_volumeScaleMode, this->m_volumeScaleGamma, threshold, lower, upper,
+               this->volumeThroughMask());
+}
+
+bool vtkWindowCube::volumeThroughMask() const
+{
+    if (!this->m_defaultMaskWanted)
+        return false;
+    // Local: the masked copy is what the volume draws (it is not made for a grid
+    // the mask does not map to). Remote: the session draws through its mask. The
+    // switch is taken as already on the session: for the moment between the
+    // set_default_mask going out and the backend drawing through the mask, an
+    // explicit transfer function (a non-linear scale) carries the floor on the
+    // plain volume. The session's own ramp, and every later one, is right.
+    return this->m_effectiveRenderMode == RenderMode::Remote ? this->m_defaultMaskRemote.has_value()
+                                                             : this->m_maskedVolume != nullptr;
 }
 
 void vtkWindowCube::fillRampOn(vtkPiecewiseFunction *f, LutScale::Mode mode, double gamma,
-                               double threshold, double lower, double upper)
+                               double threshold, double lower, double upper, bool throughMask)
 {
     // The ramp over [lower, upper] for a threshold, on a scale; the local
     // pipeline, a remote view's functions and each field added to the box
-    // (issue #525) are built the same way.
+    // (issue #525) are built the same way. Through the default mask it starts
+    // from the mask's opacity floor, kept off the minimum, where the voxels
+    // outside the mask are (visivo::defmask::rampStart).
     const double span = upper - lower;
+    const visivo::defmask::RampStart start = visivo::defmask::rampStart(throughMask, lower, upper);
+    if (throughMask && span > 0.0 && threshold == lower)
+        threshold = start.lowest;
     const bool valid = (span > 0.0) && (threshold >= lower) && (threshold <= upper);
     const bool aboveAll = (span > 0.0) && (threshold > upper);
     if (valid && mode != LutScale::Mode::Linear) {
@@ -17084,7 +17113,7 @@ void vtkWindowCube::fillRampOn(vtkPiecewiseFunction *f, LutScale::Mode mode, dou
         const double ut = scalePositionOn(mode, gamma, threshold, lower, upper);
         const std::array<std::pair<double, double>, 5> knots{ {
                 { std::max(0.0, ut - 0.01), 0.0 },
-                { ut, 0.25 },
+                { ut, start.opacity },
                 { std::min(1.0, ut + 0.05), 0.6 },
                 { std::min(1.0, ut + 0.20), 0.9 },
                 { 1.0, 1.0 } } };
@@ -17124,8 +17153,9 @@ void vtkWindowCube::fillRampOn(vtkPiecewiseFunction *f, LutScale::Mode mode, dou
         // Transparent sub-threshold zone — slight pull-back so the knee is sharp.
         f->AddPoint(lower,                         0.0);
         f->AddPoint(threshold - 0.01 * span,       0.0);
-        // Steep ramp: threshold itself jumps to 0.25 (first visible voxels).
-        f->AddPoint(threshold,                     0.25);
+        // Steep ramp: threshold itself jumps to 0.25 (first visible voxels), or
+        // to the mask's floor.
+        f->AddPoint(threshold,                     start.opacity);
         // Rapid rise to 0.6 within 5 % of span above threshold.
         f->AddPoint(
                 std::min(threshold + 0.05 * span, upper),            0.6);
@@ -17223,8 +17253,9 @@ void vtkWindowCube::chooseDefaultScale(double minValue, double maxValue)
 
 void vtkWindowCube::applyDefaultVolumeRange(double low, double high, bool reapply)
 {
-    if ((this->m_defaultVolumeRangeApplied && !reapply) || this->m_volumeLutUserRange
-        || !(high > low) || this->m_activeColorMapName.isEmpty())
+    if (!visivo::defmask::takesDefaultRange(this->m_defaultVolumeRangeApplied, reapply,
+                                            this->m_volumeLutUserRange, low, high)
+        || this->m_activeColorMapName.isEmpty())
         return;
     this->m_defaultVolumeRangeApplied = true;
     this->m_defaultVolumeRange = { low, high };
