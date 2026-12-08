@@ -212,6 +212,8 @@ add_executable(VisIVOTests
     test_lut_histogram.cpp
     TestLutLogFloor.h
     test_lut_log_floor.cpp
+    TestDialogPlacement.h
+    test_dialog_placement.cpp
     TestRemoteCameraPreset.h
     test_remote_camera_preset.cpp
     TestCatalogueSelection.h

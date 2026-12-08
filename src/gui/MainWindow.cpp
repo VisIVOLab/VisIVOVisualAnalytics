@@ -40,7 +40,14 @@
 #include "../Settings.h"
 #include "vlkb/VlkbQueryService.h"
 
+#include "DialogPlacement.h"
+
 #include <QButtonGroup>
+#include <QCursor>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QTimer>
+#include <QPointer>
 #include <QCloseEvent>
 #include <QDebug>
 #include <QDir>
@@ -725,6 +732,40 @@ void MainWindow::openDiagnosticsWindow()
     this->diagnosticsWindow = DiagnosticsWindow::showSingleton();
 }
 
+namespace {
+
+// A confirmation of the main window opens over the window the user is in, inside
+// its screen, not over a main window that is hidden or on a screen that is gone.
+void placeOnUsersScreen(QMessageBox &box, QWidget *fallback)
+{
+    QWidget *anchor = QApplication::activeWindow();
+    if (!anchor || !anchor->isVisible() || anchor == &box)
+        anchor = fallback && fallback->isVisible() ? fallback : nullptr;
+    QScreen *screen = anchor ? anchor->screen() : nullptr;
+    if (!screen)
+        screen = QGuiApplication::screenAt(QCursor::pos());
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    if (!screen)
+        return;
+    const QRect around = anchor ? anchor->frameGeometry() : QRect();
+    const QRect area = screen->availableGeometry();
+    box.adjustSize();
+    box.move(visivo::dialogs::centredOn(around, area, box.size()));
+    // A message box fixes its size when it is shown, and the title bar adds to it:
+    // once on screen, its whole frame is placed again so the buttons stay reachable.
+    QPointer<QMessageBox> shown(&box);
+    QTimer::singleShot(0, &box, [shown, around, area]() {
+        if (!shown || !shown->isVisible())
+            return;
+        const QRect frame = shown->frameGeometry();
+        const QPoint corner = visivo::dialogs::centredOn(around, area, frame.size());
+        shown->move(shown->pos() + (corner - frame.topLeft()));
+    });
+}
+
+}   // namespace
+
 bool MainWindow::confirmClusterDisconnect()
 {
     const Settings::SessionBackend *session = Settings::sessionBackend();
@@ -738,6 +779,7 @@ bool MainWindow::confirmClusterDisconnect()
     box.addButton(QMessageBox::Cancel);
     box.setDefaultButton(QMessageBox::Cancel);
     box.setIconPixmap(makeDialogQuestionPixmap(40));
+    placeOnUsersScreen(box, this);
     box.exec();
     return box.clickedButton() == disconnect;
 }
@@ -784,6 +826,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     box.setDefaultButton(QMessageBox::No);
 
     box.setIconPixmap(makeDialogQuestionPixmap(40));
+    placeOnUsersScreen(box, this);
 
     const auto res = box.exec();
     if (res == QMessageBox::No) {
