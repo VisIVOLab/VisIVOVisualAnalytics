@@ -13351,22 +13351,9 @@ void vtkWindowCube::setupPaneChrome()
         applyPaneLayout(2);
     });
 
-    m_pick3d2d = new SegmentedToggle(toolbar);
-    m_pick3d2d->addItem(u"3D"_s);
-    m_pick3d2d->addItem(u"2D"_s);
-    m_pick3d2d->setMaximumWidth(72);
-    m_pick3d2d->setVisible(false);   // only at paneCount==1 (refreshed in applyPaneLayout)
-    QObject::connect(m_pick3d2d, &SegmentedToggle::currentIndexChanged, this, [this](int i) {
-        if (m_paneCount != 1)
-            return;
-        m_slots[0].view = (i == 0) ? PaneView{ ViewId::View3D, {} }
-                                   : PaneView{ ViewId::Slice2D, {} };
-        clearViewFromOtherSlots(0);
-        mountView(0);
-        refreshPaneChrome();
-        layout2dPane(true);
-    });
-    toolbar->addWindowWidget(m_pick3d2d);
+    // No 3D / 2D toggle here: the pane title's view dropdown and the Session Data rows
+    // (3D Volume / 2D Slice) already pick the view, and the image window keeps this place
+    // for its Mode strip.
 
     m_paneLinkedBtn = toolbar->linkedButton();
     // The same words as Tools > Link Views: they are one state (issue #753).
