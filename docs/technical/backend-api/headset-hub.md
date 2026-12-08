@@ -70,7 +70,9 @@ hello.
 `cube` and `staged_cube` (the cube the page holds to show next, #229) are
 `HeadsetCube` objects or null: `dataset_id`, `path`, `kind` (default `cube`),
 `box` (optional: inclusive voxel ranges of the full cube,
-`[[x0, x1], [y0, y1], [z0, z1]]`, `0 <= lo <= hi`). Response as for hello.
+`[[x0, x1], [y0, y1], [z0, z1]]`, `0 <= lo <= hi`), `layers` (optional: a
+snapshot's layer set, issue #662, see particle-layers.md; also accepted by
+the `show` command, which relays it). Response as for hello.
 
 ### `GET /v1/vr/headset`
 For the desktop: the connected pages, the newest hello first.

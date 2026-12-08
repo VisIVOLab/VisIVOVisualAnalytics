@@ -662,3 +662,26 @@ async def particle_layers_presets(token: str = _auth) -> dict:
     it sets (app/particle_layers.py, PRESETS)."""
     from ..particle_layers import PRESETS  # noqa: PLC0415
     return {"presets": list(PRESETS)}
+
+
+class ColourTablesRequest(BaseModel):
+    """Colour maps as a layer names them: a name the point viewer knows, or
+    control points ``[[t, r, g, b], …]``."""
+    colormaps: list[str | list[list[float]]] = Field(..., min_length=1, max_length=16)
+
+
+@router.post("/v1/particle_layers/colour_tables")
+async def particle_layers_colour_tables(body: ColourTablesRequest, token: str = _auth) -> dict:
+    """Each colour map as 256 rows of ``[r, g, b]`` in [0, 1]: the tables the
+    composed picture uses (app/particle_layers.py colour_table), so the
+    headset draws a snapshot's components in the colours of the desktop
+    (issue #662). 422 for a map that is neither."""
+    from ..particle_layers import colour_table  # noqa: PLC0415
+    tables = []
+    for i, colormap in enumerate(body.colormaps):
+        try:
+            table = colour_table(colormap)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(422, f"colormaps[{i}]: {exc}") from exc
+        tables.append(np.round(np.clip(table, 0.0, 1.0), 4).tolist())
+    return {"tables": tables}

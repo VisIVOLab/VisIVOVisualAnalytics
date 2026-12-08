@@ -7,10 +7,14 @@
 
 #include "vtkWindowCatalogue3D.h"
 
+#include "ParticleLayersPanel.h"
 #include "VrHeadsetDialog.h"
 #include "app/BackendClient.h"
+#include "app/ParticleLayers.h"
 #include "app/VrLink.h"
 
+#include <QCheckBox>
+#include <QJsonDocument>
 #include <QTimer>
 
 using namespace Qt::StringLiterals;
@@ -90,5 +94,12 @@ VrLink::Inputs vtkWindowCatalogue3D::vrHeadsetInputs() const
     inputs.path = this->filepath;
     inputs.kind = QStringLiteral("points");
     inputs.sky = this->vrSky();
+    // Several components drawn together (issue #662): the layer set goes
+    // with the session while the window shows them, as Session Data keeps it.
+    if (this->m_layersPanel && this->m_componentsCheck && this->m_componentsCheck->isChecked()
+        && this->m_layersPanel->layers().layers.size() > 1) {
+        inputs.layers = QString::fromUtf8(QJsonDocument(this->m_layersPanel->layers().toSession())
+                                                  .toJson(QJsonDocument::Compact));
+    }
     return inputs;
 }

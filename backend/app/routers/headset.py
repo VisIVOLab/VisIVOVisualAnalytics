@@ -80,20 +80,50 @@ class HeadsetSky(BaseModel):
     cosmology: str = Field("Planck18", pattern=r"^[A-Za-z0-9_.+-]{1,32}$")
 
 
+#: The most a layer set may weigh as JSON: sixteen layers with control-point
+#: colour maps fit with room to spare.
+MAX_LAYER_SET_BYTES = 32 * 1024
+
+
+def _layer_set(value: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A snapshot's layer set (issue #662): the desktop's LayerSet::toSession,
+    ``{version, gamma, layers: [{reference, name, ...style}]}``. Only its
+    shape and size are checked here; the page reads it tolerantly."""
+    if value is None:
+        return None
+    import json  # noqa: PLC0415
+    layers = value.get("layers")
+    if not isinstance(layers, list) or not 1 <= len(layers) <= 16:
+        raise ValueError("layers: {layers: [...]} with 1 to 16 layers")
+    if any(not isinstance(item, dict) or not isinstance(item.get("reference"), str) for item in layers):
+        raise ValueError("layers: each layer names its component's reference")
+    if len(json.dumps(value, separators=(",", ":"))) > MAX_LAYER_SET_BYTES:
+        raise ValueError(f"layers: at most {MAX_LAYER_SET_BYTES} bytes")
+    return value
+
+
+#: A snapshot's components drawn together, as the desktop's layer set.
+LayerSet = Annotated[dict[str, Any], AfterValidator(_layer_set)]
+
+
 class HeadsetCube(BaseModel):
     dataset_id: str = Field(..., min_length=1, max_length=128)
     path: str = Field(..., min_length=1, max_length=4096)
     kind: str = Field("cube", min_length=1, max_length=32)
     box: VoxelBox | None = None
     sky: HeadsetSky | None = None
+    # A snapshot's components drawn together (issue #662).
+    layers: LayerSet | None = None
 
     @model_serializer(mode="wrap")
     def _without_empty_sky(self, handler) -> dict[str, Any]:
-        # ``sky`` only when there is one: a cube has none, and the records the
-        # hub lists and the launch hands over stay as they were for it.
+        # ``sky`` and ``layers`` only when there is one: a cube has neither,
+        # and the records the hub lists and the launch hands over stay as
+        # they were for it.
         out = handler(self)
-        if out.get("sky") is None:
-            out.pop("sky", None)
+        for key in ("sky", "layers"):
+            if out.get(key) is None:
+                out.pop(key, None)
         return out
 
     def record(self) -> dict[str, Any]:
@@ -152,6 +182,8 @@ class HeadsetCommandRequest(BaseModel):
     kind: str | None = Field(None, min_length=1, max_length=32)
     box: VoxelBox | None = None
     sky: HeadsetSky | None = None
+    # show: a snapshot's components drawn together (issue #662).
+    layers: LayerSet | None = None
 
 
 class HeadsetCommandResponse(BaseModel):
@@ -388,6 +420,8 @@ async def headset_command(
         cmd_body["box"] = body.box
     if body.sky is not None:
         cmd_body["sky"] = body.sky.model_dump()
+    if body.layers is not None and body.type == "show":
+        cmd_body["layers"] = body.layers
     queued = H.hub_for(session).queue_command(body.client, body.type, cmd_body)
     if queued is None:
         raise HTTPException(404, "No headset page is connected in this session"

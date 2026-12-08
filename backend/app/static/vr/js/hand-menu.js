@@ -37,6 +37,10 @@
 // Every text goes through text-fit.js (wrapped, shrunk a little, cut last);
 // a button too narrow for its long name carries a short label and the long
 // form as its tooltip (`tip`), written under its row while the ray is on it.
+// Several components of a snapshot (issue #662, ctx.comp): Display's colour
+// rows are greyed (each component has its own map) and its Data button leads
+// to the Components page instead: a row a layer (show or hide it, move it
+// back or front), five a page.
 
 import * as M from './mat4.js';
 import { COLORMAP_NAMES, OVERLAY_COLORMAPS, colormapTable } from './colormaps.js';
@@ -80,11 +84,11 @@ export const TABS = [
 ];
 /** Every page: the tabs', the cube's Levels and a point table's Data (under
  *  Display) and the technical settings (?debug only, under More). */
-export const PAGES = [...TABS.map((t) => t[0]), 'levels', 'data', 'overlay', 'explode', 'iso', 'debug'];
+export const PAGES = [...TABS.map((t) => t[0]), 'levels', 'data', 'comp', 'overlay', 'explode', 'iso', 'debug'];
 /** The sub-pages and the tab each belongs to. */
-export const SUB_PAGES = { levels: 'display', data: 'display', overlay: 'display', explode: 'display', iso: 'display', debug: 'more' };
+export const SUB_PAGES = { levels: 'display', data: 'display', comp: 'display', overlay: 'display', explode: 'display', iso: 'display', debug: 'more' };
 /** The mode a tab sets (null: the mode stays). */
-export const TAB_MODE = { display: 'explore', range: 'clip', select: 'select', measure: 'explore', more: null, levels: 'explore', data: 'explore', overlay: 'explore', explode: 'explore', iso: 'explore', debug: null };
+export const TAB_MODE = { display: 'explore', range: 'clip', select: 'select', measure: 'explore', more: null, levels: 'explore', data: 'explore', comp: 'explore', overlay: 'explore', explode: 'explore', iso: 'explore', debug: null };
 /** The tab of a mode, for the page shown when the menu opens. */
 export const MODE_TAB = { explore: 'display', clip: 'range', select: 'select' };
 export const KINDS = ['cube', 'points', 'flow', 'none'];
@@ -151,6 +155,8 @@ export const WHY = {
   ovOn: 'The overlay is on: its fields are set on the Overlay page.',
   noExplode: 'An exploded view is for a simulation volume.',
   bandsOnly: 'For value ranges only (Pieces above).',
+  perComponent: 'Each component has its own colour map (Components ▸).',
+  noComponents: 'One table on show: the desktop sends several components.',
 };
 
 /** The default context: nothing shown, nothing chosen. main.js fills it. */
@@ -181,6 +187,9 @@ export function defaultContext() {
     // A point table's simulation controls (#259): {axes, series, seriesIndex,
     // sizeOn, sizeField, style, sel: {box, mode}}, or null.
     sim: null,
+    // Several components of a snapshot (#662, components.js menuPage):
+    // {first, items: [{i, name, visible, kind}], pages, page, count}, or null.
+    comp: null,
     pts: { fields: [], field: null, log: false, style: 'points', budget: '', box: true, fieldPage: 0 },
     flow: { stream: true, arrows: true, box: true },
     more: { leftHanded: false, labels: true, haptics: true, hud: true },
@@ -279,18 +288,20 @@ export function fieldChips(fields, page = 0, perPage = 5) {
 
 function displayPoints(ctx) {
   const p = ctx.pts;
+  const comp = ctx.comp;
   const rows = [['field', 'Colour by'], ['scale', 'Scale, range'], ['cmap', 'Colour map'], ['style', 'Style'],
     ['intensity', 'Intensity'], ['shown', 'Particles shown']];
-  const { chips, more } = fieldChips(p.fields, p.fieldPage);
+  const { chips, more } = fieldChips(comp ? [] : p.fields, p.fieldPage);
   const n = chips.length + (more ? 1 : 0);
   // A column's name is the data's: cut when it is long (`free`), whole in the tooltip.
   const w = chips.map((f, k) => btn(`pt-field:${f ?? ''}`, span(0, n, k), f ?? 'none',
-    { group: 'pt-field', value: f, on: (p.field ?? null) === f, free: true, tip: f ? `Colour by ${f}` : 'One colour' }));
+    { group: 'pt-field', value: f, on: (p.field ?? null) === f, free: true, tip: f ? `Colour by ${f}` : 'One colour',
+      disabled: comp ? WHY.perComponent : '' }));
   if (more) w.push(btn('pt-field-more', span(0, n, n - 1), 'more ▸', { tip: 'The next columns' }));
-  const noCol = p.field ? '' : WHY.noColour;
+  const noCol = comp ? WHY.perComponent : p.field ? '' : WHY.noColour;
   w.push(btn('pt-log', [X0, rowY(1), 150, WH], 'Log', { on: !!p.log, disabled: noCol }));
   w.push({ id: 'pt-range', kind: 'range', rect: [X0 + 160, rowY(1), RIGHT - X0 - 160, WH], disabled: noCol });
-  w.push(...swatches(2, ctx));
+  w.push(...swatches(2, ctx).map((s) => (comp ? { ...s, on: false, disabled: WHY.perComponent } : s)));
   const splats = p.style === 'splats' || p.style === 'raytraced';
   // Five on the style row, each as wide as its label needs (#264, #276).
   const cell = weighted(3, [3, 3.2, 4.4, 2.9, 2.9]);
@@ -303,8 +314,35 @@ function displayPoints(ctx) {
   w.push(btn('pt-budget', span(5, 4, 0), `${p.budget || '?'} ▸`, { tip: 'Particles sampled: the next budget' }));
   w.push(btn('pt-reload', span(5, 4, 1), 'Again', { tip: 'Sample again: the table sampled anew' }));
   w.push(btn('pt-box', span(5, 4, 2), 'Box', { on: !!p.box, tip: 'The box and its ticks' }));
-  // Snapshots, X/Y/Z columns, splat sizes (#259).
-  w.push(btn('pt-data', span(5, 4, 3), 'Data ▸', { tip: 'Data: snapshots, X/Y/Z columns, splat sizes' }));
+  // Snapshots, X/Y/Z columns, splat sizes (#259); with several components
+  // (#662) their page instead.
+  if (comp) w.push(btn('comp-page', span(5, 4, 3), 'Components ▸', { tip: 'Components: show, hide and order each one' }));
+  else w.push(btn('pt-data', span(5, 4, 3), 'Data ▸', { tip: 'Data: snapshots, X/Y/Z columns, splat sizes' }));
+  return { rows, widgets: w, status: 6 };
+}
+
+/** The Components page (#662): a row a layer of the page on show (its name
+ *  the row's label, its note under it), with Show, Back and Front. */
+function compPage(ctx) {
+  const c = ctx.comp;
+  const items = c ? c.items : [];
+  const rows = [];
+  const w = [];
+  for (let k = 0; k < 5; k++) {
+    const it = items[k];
+    rows.push([`comp${k}`, it ? `${it.kind === 'markers' ? '◆ ' : ''}${it.name}` : '']);
+    if (!it) continue;
+    // Never greyed, so the row keeps its note (a greyed control's reason
+    // would replace it): Back on the first and Front on the last do nothing.
+    w.push(btn(`comp-vis:${it.i}`, span(k, 4, 0), it.visible ? 'Shown' : 'Hidden', { on: it.visible, group: 'comp-vis', value: it.i,
+      tip: `${it.visible ? 'Hide' : 'Show'} ${it.name}` }));
+    w.push(btn(`comp-back:${it.i}`, span(k, 4, 1), '◂ Back', { tip: `${it.name}: one place back (drawn earlier)` }));
+    w.push(btn(`comp-front:${it.i}`, span(k, 4, 2), 'Front ▸', { tip: `${it.name}: one place to the front (drawn later)` }));
+  }
+  rows.push(['comppage', '']);
+  if (c && c.pages > 1) w.push(btn('comp-more', [X0, rowY(5), 300, WH], 'More layers ▸', { tip: 'The next layers' }));
+  w.push(btn('comp-back', [RIGHT - 250, rowY(5), 250, WH], '◂ Display'));
+  if (!c) for (const x of w) x.disabled = x.id === 'comp-back' ? '' : WHY.noComponents;
   return { rows, widgets: w, status: 6 };
 }
 
@@ -669,6 +707,7 @@ export function pageSpec(page, ctx = defaultContext()) {
   if (page === 'display') s = ctx.kind === 'points' ? displayPoints(ctx) : ctx.kind === 'flow' ? displayFlow(ctx) : displayCube(ctx);
   else if (page === 'levels') s = levelsPage(ctx);
   else if (page === 'data') s = dataPage(ctx);
+  else if (page === 'comp') s = compPage(ctx);
   else if (page === 'overlay') s = overlayPage(ctx);
   else if (page === 'explode') s = explodePage(ctx, { btn, span, weighted, rowY, X0, RIGHT, WH }, WHY);
   else if (page === 'iso') s = isoPage(ctx);
@@ -745,7 +784,7 @@ export function pressesTo(id, start, ctx) {
   if (usable(start)) return 1;
   if (TABS.some(([t]) => usable(t))) return 2;
   // A sub-page is one press from its tab's page: two when the menu opens there.
-  for (const sub of ['levels', 'data']) if (usable(sub)) return start === SUB_PAGES[sub] ? 2 : 3;
+  for (const sub of ['levels', 'data', 'comp']) if (usable(sub)) return start === SUB_PAGES[sub] ? 2 : 3;
   if (ctx.debug && usable('debug')) return 3;
   return Infinity;
 }

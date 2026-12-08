@@ -180,6 +180,29 @@ single-layer task.
 zoom-in, types 2 and 3 hold the low-resolution dark matter, which the type-1
 presets leave out.
 
+### `POST /v1/particle_layers/colour_tables`
+
+`{"colormaps": [name | [[t, r, g, b], …]]}` (1 to 16) → `{"tables": [[[r, g,
+b] × 256], …]}`, values in [0, 1]: the tables the composed picture uses
+(`colour_table`), for a client that draws the layers itself. The VR page asks
+for them when the desktop hands it a layer set (issue #662). 422 for a map
+that is neither a known name nor valid control points.
+
+### The layer set in the headset (issue #662)
+
+The desktop's `LayerSet::toSession` (`{version, gamma, layers: [{name,
+reference, kind, colormap, scale, intensity, visible, composite, opacity,
+quantity_field?, quantity_log?, quantity_range?, hue_foot?, marker?}]}`)
+travels to the VR page as `layers`: an object in the hub's `show` command and
+in a launch's `cube` (headset-hub.md, vr-launch.md; at most 16 layers and
+32 KiB), JSON text in the adb link's fragment and in a pairing code's
+parameters (vr-pair.md; `layers` may be 32 KiB, other parameters 4 KiB). The
+page opens each `reference` with `/v1/catalogue/open` (the desktop's dataset
+for the component it sent) and samples it with `/v1/points/sample_bin`: the
+budget shared by the particle layers, a marker layer sized and coloured by its
+first mass column (`bh_mass`, `BH_Mass`, … `Mass`, the backend's order). The
+datasets it opened are closed when the layers go.
+
 ## For a client
 
 - Build the layer list from the snapshot's components (`components` of the

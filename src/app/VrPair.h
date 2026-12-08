@@ -121,6 +121,9 @@ inline QJsonObject requestBody(const VrLink::Inputs &in)
         body.insert(u"distance_mode"_s, in.sky.distanceMode);
     if (!in.sky.cosmology.isEmpty())
         body.insert(u"cosmology"_s, in.sky.cosmology);
+    // A snapshot's layer set (issue #662), as its JSON text.
+    if (!in.layers.isEmpty())
+        body.insert(u"layers"_s, in.layers);
     return body;
 }
 

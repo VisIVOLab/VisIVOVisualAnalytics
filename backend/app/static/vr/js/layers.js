@@ -12,6 +12,7 @@ import * as RF from './refine.js';
 import * as FL from './flow.js';
 import * as CT from './catalogue.js';
 import * as SC from './sim-controls.js';
+import * as CP from './components.js';
 import { colormapTable } from './colormaps.js';
 import { niceTicks } from './volume.js';
 import { skyOf } from './pairing.js';
@@ -26,6 +27,8 @@ export const FIELD_REF = /::(vbt-field=\d+|pluto-var=[^:/]+)(::vbt-order=\w+)?$/
 export function kindOfPath(path, choice = 'auto') {
   if (choice && choice !== 'auto') return choice;
   if (FIELD_REF.test(String(path || ''))) return 'cube';
+  // A snapshot's particle type or family (#662): a table of particles.
+  if (CP.COMPONENT_REF.test(String(path || ''))) return 'points';
   // A table frozen in a byte order (`<x>.head::vbt-order=big`) is still a table.
   const p = String(path || '').toLowerCase().replace(/::vbt-order=\w+$/, '');
   if (p.endsWith('.bin.head') || p.endsWith('.head') || p.endsWith('.bin')) return 'points';
@@ -160,6 +163,12 @@ export function createLayers(ctx) {
     carry: null, cropEmpty: null, selEmpty: null,
   };
   let cloud = null, lines = null;
+  // Several components of a snapshot (#662): the desktop's layer set, each
+  // layer's dataset, sample, cloud and colour table (`entries`, in the set's
+  // order), the cloud whose float target the others share (`host`), the
+  // bounds around them all (`common`), the row governor of their splats.
+  // `pending`: the set handed with the table being opened, drawn once it is.
+  const C = { set: null, pending: null, entries: [], host: null, common: null, page: 0, gen: 0, b: null, gov: null };
   // The colour bar's description, kept while what it shows is the same (#259).
   const barCache = { of: null, c0: NaN, c1: NaN, bar: null };
   // Whether the refined frame on show covers each eye, its warp prepared once
@@ -283,12 +292,16 @@ export function createLayers(ctx) {
 
   // ── Points ───────────────────────────────────────────────────────────
   async function fetchSample(b, load = {}) {
+    // Several components on show (#662): each layer is sampled again instead.
+    if (C.set) return sampleComponents(b);
     const p = L.points;
     const t0 = performance.now();
     // A new colour column leaves the scale to the backend (color_log null: a
     // positive column over more than three decades goes on a log scale), in
     // the same request; the answer says which.
-    const body = { dataset_id: p.datasetId, max_points: L.s.budgetRows,
+    // The table a layer set comes with is only its placeholder (its layers
+    // take the budget): a small sample of it (#662).
+    const body = { dataset_id: p.datasetId, max_points: C.pending ? CP.MIN_LAYER_ROWS : L.s.budgetRows,
       color_field: L.s.colourField, color_log: L.s.autoLog ? null : L.s.colourLog,
       x: p.axes[0], y: p.axes[1], z: p.axes[2] };
     if (L.s.sizeOn && L.s.sizeField) body.size_field = L.s.sizeField;
@@ -520,6 +533,221 @@ export function createLayers(ctx) {
     });
   }
 
+  // ── Several components (#662) ────────────────────────────────────────
+  function makeLut(table) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, table);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+  /** The layers' colour tables: the backend's (the same tables its composed
+   *  picture uses, any colour map name it knows), else the page's own. */
+  async function colourTables(b, layers) {
+    try {
+      const r = await b._json('POST', '/v1/particle_layers/colour_tables', { colormaps: layers.map((l) => l.colormap) });
+      const t = (r && Array.isArray(r.tables) ? r.tables : []).map(CP.tableFromRows);
+      if (t.length === layers.length && t.every(Boolean)) return t;
+    } catch { /* an older backend: the page's tables */ }
+    return layers.map((l) => (Array.isArray(l.colormap) ? CP.tableFromPoints(l.colormap)
+      : colormapTable(String(l.colormap).toLowerCase())));
+  }
+  function newGov() {
+    return { govSplats: null, govRows: 0, drawRows: 0, frameGov: new PT.FrameRowGovernor(), growGate: new RowGrowthGate(),
+      governedAt: 0, govHz: 0, wasCovered: false };
+  }
+  /** Frees the components on show: their clouds, colour tables and the
+   *  datasets the page opened for them (never one the desktop opened). */
+  function tearComponents() {
+    C.gen++;
+    for (const e of C.entries) {
+      if (e.cloud && e.cloud !== C.host) e.cloud.dispose();
+      if (e.lut) gl.deleteTexture(e.lut);
+      if (e.own && e.datasetId && C.b) closeDataset(C.b, e.datasetId);
+      e.cloud = null; e.lut = null; e.arr = null;
+    }
+    if (C.host) C.host.dispose();
+    C.host = null; C.entries = []; C.set = null; C.common = null; C.gov = null; C.page = 0;
+  }
+  /** One layer's sample (its share of the budget, `rows`), uploaded to its
+   *  cloud. By entry and layer, never by index: the menu may reorder them
+   *  while a sample is on its way. Only the newest request of an entry is
+   *  installed (an older budget's answer arriving late is dropped). */
+  async function sampleLayer(b, e, l, rows, gen) {
+    const token = (e.req = (e.req || 0) + 1);
+    const req = CP.sampleRequest(l, e.fields);
+    const body = { dataset_id: e.datasetId, max_points: rows, color_field: req.colorField, color_log: req.colorLog,
+      x: e.axes[0], y: e.axes[1], z: e.axes[2] };
+    if (req.sizeField) body.size_field = req.sizeField;
+    const { resp, buf } = await b._binary('/v1/points/sample_bin', JSON.stringify(body), 'application/json');
+    if (C.gen !== gen || e.req !== token) return;
+    const info = PT.sampleInfo((k) => resp.headers.get(k));
+    const arr = PT.sampleArrays(buf, info);
+    const size = SC.sizeInfo((k) => resp.headers.get(k));
+    arr.size = size ? SC.sizeArray(buf, info.count, !!arr.colour) : null;
+    if (!e.lut) e.lut = makeLut(e.table);
+    if (!e.cloud) {
+      e.cloud = new PT.PointCloud(gl, e.lut, { target: ctx.splatTarget || 'auto', shareTarget: C.host });
+      if (!C.host) C.host = e.cloud;
+    }
+    e.cloud.upload(arr.positions, arr.colour, arr.size);
+    e.arr = arr; e.sample = info; e.sizeField = size ? size.field : null; e.error = '';
+    e.solid = l.kind === 'markers' && l.marker.colour ? l.marker.colour : CP.tableColour(e.table);
+  }
+  /** Every layer sampled again (a new budget, Again on the menu). */
+  async function sampleComponents(b) {
+    if (!C.set) return;
+    const gen = C.gen;
+    const rows = CP.layerRows(L.s.budgetRows, C.set.layers);
+    const layers = C.set.layers;
+    await Promise.all(C.entries.map((e, i) => (e.datasetId
+      ? sampleLayer(b, e, layers[i], rows[i], gen).catch((err) => { if (C.gen === gen) e.error = String(err.message || err).slice(0, 80); })
+      : null)));
+    if (C.gen === gen) placeComponents();
+  }
+  /** The common box around every layer's sample: the model space, the crop's
+   *  and the box selection's fractions and the box's ticks follow it. */
+  function placeComponents() {
+    const union = CP.unionBounds(C.entries.map((e) => (e.sample ? e.sample.bounds : null)));
+    if (!union || !L.points || !L.points.sample) return;
+    C.common = union;
+    C.gov = newGov();     // new samples: the governor starts again from what the headset holds
+    L.points.sample = { ...L.points.sample, bounds: union };
+    L.box = PT.dataToModel(union);
+    state.extent = L.box.extent;
+    decorate(PT.axisTitles(L.points.axes));
+    ctx.rebuild?.();
+  }
+  /**
+   * Opens the components of `set` beside the table on show (the desktop's,
+   * `openedPath`): the layer of that table takes its dataset, the others are
+   * opened by their references (closed again when they go); each is sampled
+   * with its share of the budget.
+   */
+  async function openComponents(b, set, openedPath, load = {}) {
+    tearComponents();
+    const gen = C.gen, primary = L.points;
+    C.b = b; C.set = set; C.gov = newGov(); C.page = 0;
+    C.entries = set.layers.map(() => ({ datasetId: null, own: false, fields: [], axes: [], sample: null, cloud: null,
+      lut: null, table: null, arr: null, error: '', drawn: null, solid: null, sizeField: null }));
+    const stale = () => C.gen !== gen || L.mode !== 'points' || L.points !== primary;
+    const tables = await colourTables(b, set.layers);
+    if (stale()) return;
+    load.check?.();
+    const rows = CP.layerRows(L.s.budgetRows, set.layers);
+    await Promise.all(set.layers.map(async (l, i) => {
+      const e = C.entries[i];
+      e.table = tables[i];
+      try {
+        if (l.reference === openedPath || l.reference === primary.path) {
+          e.datasetId = primary.datasetId; e.fields = primary.fields; e.axes = primary.defaultAxes || primary.axes;
+        } else {
+          const r = await b._json('POST', '/v1/catalogue/open', { path: l.reference, format: catalogueFormat(l.reference) });
+          if (!r.valid) throw new Error(r.error || 'could not be opened');
+          if (stale()) { closeDataset(b, r.dataset_id); return; }
+          e.datasetId = r.dataset_id; e.own = true;
+          const info = await b._json('POST', '/v1/points/info', { dataset_id: e.datasetId });
+          if (stale()) return;
+          e.fields = info.fields; e.axes = info.axes;
+        }
+        await sampleLayer(b, e, l, rows[i], gen);
+      } catch (err) {
+        if (!stale()) e.error = String(err.message || err).slice(0, 80);
+      }
+    }));
+    if (stale()) return;
+    placeComponents();
+    // The backend's refined frames draw one table: the headset draws the
+    // layers alone (their reduced copies, governed for the frame rate).
+    ctx.refiner.setDataset(null).then(() => {
+      if (C.set === set) ctx.refiner.unavailable = 'several components are drawn by the headset alone';
+    });
+  }
+  /** The row governor of `g` for this display frame (the table's or the
+   *  components'): `count` the rows it may draw, `covered` a refined frame
+   *  over the splats. */
+  function govern(g, count, splats, covered, eye, now) {
+    if (g.govSplats !== splats) {
+      // Splats on a headset start at what it holds at 72 Hz (#295),
+      // points (and splats elsewhere) at the whole sample.
+      g.govSplats = splats;
+      g.govRows = splats && ctx.headset ? Math.min(count, PT.HEADSET_SPLAT_ROWS) : count;
+      g.frameGov.reset();
+      g.drawRows = PT.quantizeRows(g.govRows, count);
+    }
+    if (eye !== 0) return;
+    if (g.wasCovered && !covered) g.frameGov.interrupted(now);   // the time under it was not earned
+    g.wasCovered = covered;
+    // Every display frame, so the time a refined frame is shown whole counts.
+    const gate = g.growGate.step(now, splats, ctx.refineOn(), ctx.refiner.motion.state,
+      ctx.refiner.status, ctx.refiner.weight);
+    if (L.s.govern && !covered && now - (g.governedAt || 0) > 250) {
+      // The rows drawn follow the frame time (four times a second): GPU
+      // time where there is a timer, else the frame intervals in a VR
+      // session whose display rate has settled (PT.rowGovernorKind).
+      g.governedAt = now;
+      const hz = ctx.targetHz();
+      if (hz !== g.govHz) { g.govHz = hz; g.frameGov.reset(); }   // a new display rate: start over
+      const kind = PT.rowGovernorKind({ gpuMs: R.gpuMs, inXR: !!(ctx.inXR && ctx.inXR()),
+        rateSettled: !!(ctx.rateSettled && ctx.rateSettled()) });
+      let next = g.govRows;
+      if (kind === 'gpu') next = PT.governRows(g.govRows, count, R.gpuMs, hz);
+      else if (kind === 'frames') {
+        next = g.frameGov.update(g.govRows, count, PT.recentFrames(ctx.frames ? ctx.frames() : [], hz), hz, now,
+          gate);   // {riseCeiling}
+      }
+      // Still under refined frames: cuts at once, growth by RowGrowthGate
+      // (a step drops the frame on show, #300).
+      g.govRows = gate.grow ? next : Math.min(next, g.govRows);
+      g.drawRows = PT.quantizeRows(g.govRows, count, g.drawRows);
+    }
+  }
+  /** The components for one eye: the visible particle layers' light in one
+   *  float target (or as points), then the markers over it. */
+  function drawComponents(view, model, eye, viewportH) {
+    const ready = C.entries.map((e) => !!(e.cloud && e.cloud.count && e.sample));
+    const shown = C.set.layers.map((l, i) => l.visible && ready[i]);
+    const counts = C.entries.map((e) => (e.sample ? e.sample.count : 0));
+    const kinds = C.set.layers.map((l) => l.kind);
+    const total = CP.visibleRows(counts, shown, kinds);
+    const splats = PT.isSplats(L.s.style);
+    // Nothing drawable yet (the samples on their way, every layer hidden):
+    // the governor waits, and starts afresh when there are rows again.
+    // (The markers are drawn whatever: they are not the governor's.)
+    if (!total) C.gov.govSplats = null;
+    else govern(C.gov, total, splats, false, eye, performance.now());
+    const drawnTotal = L.s.govern ? Math.min(C.gov.drawRows, total) : total;
+    const shares = CP.drawShares(drawnTotal, counts, shown, kinds);
+    const plan = CP.drawPlan(C.set.layers, ready);
+    const nothing = drawsNothing();
+    const cropped = isCropped(state.clip);
+    const sel = L.s.selBox && L.s.selMode !== 'all' ? L.s.selBox : null;
+    for (const { i, phase } of plan.particles) {
+      const e = C.entries[i], l = C.set.layers[i], sm = e.sample;
+      e.drawn = shares[i];
+      const st = PT.splatStyle(sm.bounds, sm.placedRows, Math.max(1, shares[i]), L.s.splatSize, L.s.intensity,
+        e.cloud.splatRule, sm.occupied);
+      const [c0, c1] = sm.colourField ? CP.quantityCodes(l, sm.colourRange, sm.colourLog) : [0, 1];
+      e.cloud.draw(view, model, { box: CP.layerBox(L.box, sm.bounds), style: L.s.style, pointPx: L.s.pointPx,
+        radius: st.sampleRadius, opacity: st.opacity * l.intensity, c0, c1, viewportH, count: nothing ? 0 : shares[i],
+        clip: cropped ? CP.boxFor(state.clip, C.common, sm.bounds) : null, solid: e.solid, phase: splats ? phase : 'only',
+        sel: sel ? { box: CP.boxFor(sel, C.common, sm.bounds), mode: L.s.selMode } : null });
+    }
+    for (const i of plan.markers) {
+      const e = C.entries[i], l = C.set.layers[i], sm = e.sample;
+      e.drawn = sm.count;
+      const px = CP.markerPx(l.marker, viewportH);
+      e.cloud.draw(view, model, { box: CP.layerBox(L.box, sm.bounds), style: 'points', pointPx: px.maxPx,
+        radius: 0, opacity: 1, c0: 0, c1: 1, viewportH, count: nothing ? 0 : sm.count,
+        clip: cropped ? CP.boxFor(state.clip, C.common, sm.bounds) : null, solid: e.solid,
+        marker: { minPx: px.minPx, maxPx: px.maxPx, ring: l.marker.style === 'ring' },
+        sel: sel ? { box: CP.boxFor(sel, C.common, sm.bounds), mode: L.s.selMode } : null });
+    }
+  }
+
   // ── Flow ─────────────────────────────────────────────────────────────
   async function fetchLines(b, load = {}) {
     const f = L.flow;
@@ -593,6 +821,8 @@ export function createLayers(ctx) {
   // ── Modes ────────────────────────────────────────────────────────────
   function enter(mode, forStep = false) {
     invalidateRequests();
+    // Another scene or another table: the components on show are freed.
+    tearComponents();
     // Another scene (a cube, a field) or another table: no snapshot step goes on.
     if (mode !== 'points' || !forStep) { L.stepToken++; L.stepTarget = null; L.pendingStep = 0; endBurst(null, null, false); }
     L.mode = mode;
@@ -716,6 +946,19 @@ export function createLayers(ctx) {
   function press(id, w = {}) {
     const b = tryBackend();
     const s = L.s;
+    // The Components page (#662): show or hide a layer, move it back or front.
+    const cm = /^comp-(vis|back|front):(\d+)$/.exec(id);
+    if (cm) {
+      const i = Number(cm[2]);
+      if (!C.set) return true;
+      if (cm[1] === 'vis') CP.toggleLayer(C.set, i);
+      else {
+        const j = CP.moveLayer(C.set, i, cm[1] === 'front' ? 1 : -1);
+        if (j !== false) [C.entries[i], C.entries[j]] = [C.entries[j], C.entries[i]];
+      }
+      return true;
+    }
+    if (id === 'comp-more') { C.page += 1; return true; }
     if (w.group === 'pt-field') {
       if (!L.points || !b) return true;
       s.colourField = w.value || null;
@@ -759,7 +1002,7 @@ export function createLayers(ctx) {
     else if (id === 'ct-labels') { s.catLabels = !s.catLabels; ctLabels.checked = s.catLabels; rebuildOverlay(); }
     else if (id === 'ct-pins') { s.catPins = !s.catPins; ctPins.checked = s.catPins; rebuildOverlay(); }
     else if (simPress(id, b)) return true;
-    else return /^(pt|fl|ct|psel|snap|axis|size)-/.test(id) || /^(axis|size):/.test(id);
+    else return /^(pt|fl|ct|psel|snap|axis|size|comp)-/.test(id) || /^(axis|size):/.test(id);
     return true;
   }
 
@@ -767,6 +1010,9 @@ export function createLayers(ctx) {
    *  size presses, and the box selection's (Select tab). */
   function simPress(id, b) {
     const s = L.s, p = L.points;
+    // Several components (#662): their snapshot, columns and sizes are the
+    // desktop's (the menu greys these); the box selection works on them all.
+    if (C.set && (/^(snap|axis|size|axes)-/.test(id) || /^(axis|size):/.test(id))) return true;
     const ax = /^axis:([012])(:prev|:next)?$/.exec(id);
     if (ax && p && b) {
       const i = +ax[1];
@@ -904,12 +1150,30 @@ export function createLayers(ctx) {
         seriesIndex: (L.stepTarget || L.points.series || { index: 0 }).index, seriesPending: !L.points.series,
         sizeOn: s.sizeOn, sizeField: s.sizeField,
         style: s.style, sel: { box: !!(s.selBox || L.selEmpty), mode: s.selMode } } : null,
+      // Several components (#662): the Components page's layers, PER_PAGE a page.
+      comp: L.mode === 'points' && C.set ? { ...CP.menuPage(C.set, C.page), count: C.set.layers.length } : null,
     };
   }
   /** The values on the menu's rows ({rowKey: text}), its sliders and ranges, and status lines. */
   function menuView() {
     const s = L.s, notes = {}, values = {}, status = [];
-    if (L.mode === 'points' && L.points && L.points.sample) {
+    if (L.mode === 'points' && C.set) {
+      // The Components page (#662): a line a layer on show, and the totals.
+      const pg = CP.menuPage(C.set, C.page);
+      pg.items.forEach((it, k) => { notes[`comp${k}`] = CP.layerNote(C.set.layers[it.i], C.entries[it.i]); });
+      notes.comppage = pg.pages > 1 ? `Layers ${pg.first + 1}–${pg.first + pg.items.length} of ${C.set.layers.length}` : '';
+      values['pt-intensity'] = s.intensity / 100;
+      notes.field = 'a colour map a component (Components ▸)';
+      notes.style = PT.isSplats(s.style) ? `splat size ${fmt(s.splatSize)}` : `${fmt(s.pointPx)} px`;
+      notes.intensity = PT.isSplats(s.style) ? `${s.intensity} % (each component × its own)` : '';
+      const counts = C.entries.map((e) => (e.sample ? e.sample.count : 0));
+      const shown = C.set.layers.map((l, i) => l.visible && !!C.entries[i].sample);
+      const total = CP.visibleRows(counts, shown, C.set.layers.map((l) => l.kind));
+      const d = s.govern && C.gov ? Math.min(C.gov.drawRows, total) : total;
+      notes.shown = `${(d / 1e6).toFixed(2)} M drawn of ${(total / 1e6).toFixed(2)} M sampled, ${C.set.layers.length} components`;
+      const failed = C.entries.filter((e) => e.error).length;
+      if (failed) status.push([`${failed} component${failed > 1 ? 's' : ''} could not be drawn: see the Components page.`, '#ffd27a']);
+    } else if (L.mode === 'points' && L.points && L.points.sample) {
       const sm = L.points.sample;
       values['pt-range'] = [s.c0, s.c1];
       values['pt-intensity'] = s.intensity / 100;
@@ -975,6 +1239,17 @@ export function createLayers(ctx) {
         cloud = new PT.PointCloud(gl, lut, { target: ctx.splatTarget || 'auto' });
         cloud.upload(L.points.arr.positions, L.points.arr.colour, L.points.arr.size || null);
       }
+      // The components (#662): their clouds and colour tables again, from
+      // the samples and tables kept on the CPU.
+      C.host = null;
+      for (const e of C.entries) {
+        e.cloud = null; e.lut = null;
+        if (!e.arr || !e.table) continue;
+        e.lut = makeLut(e.table);
+        e.cloud = new PT.PointCloud(gl, e.lut, { target: ctx.splatTarget || 'auto', shareTarget: C.host });
+        if (!C.host) C.host = e.cloud;
+        e.cloud.upload(e.arr.positions, e.arr.colour, e.arr.size || null);
+      }
       if (L.flow?.arr) {
         lines = new FL.FlowLines(gl, lut);
         const a = L.flow.arr;
@@ -1000,15 +1275,30 @@ export function createLayers(ctx) {
       if (mode === 'cube') return false;
       const open = mode === 'points' ? openPoints : openFlow;
       const sky = skyOf(pairing);
+      // The desktop's layer set (#662): the components drawn together once
+      // the table it came with is open.
+      const set = mode === 'points' ? CP.parseLayerSet(pairing.layers) : null;
+      C.pending = CP.drawsComponents(set) ? set : null;
+      let opened = null;
       try {
-        if (!pairing.dataset) throw new Error('404: no dataset in the link');
-        await open(b, { datasetId: pairing.dataset, boxMpc: pairing.box, sky }, load);
-      } catch (err) {
+        try {
+          if (!pairing.dataset) throw new Error('404: no dataset in the link');
+          opened = await open(b, { datasetId: pairing.dataset, boxMpc: pairing.box, sky }, load);
+        } catch (err) {
+          load.check?.();
+          const next = await onFallback(err);
+          load.check?.();
+          if (next === 'fail') throw err;
+          opened = await open(b, { path: pairing.path, boxMpc: pairing.box, sky }, load);
+        }
+      } finally {
+        C.pending = null;
+      }
+      // Only on the table this open installed: a newer load that overtook it
+      // (its open answered null, or another table is on show) keeps its scene.
+      if (CP.drawsComponents(set) && opened && L.mode === 'points' && L.points && L.points.datasetId === opened.datasetId) {
         load.check?.();
-        const next = await onFallback(err);
-        load.check?.();
-        if (next === 'fail') throw err;
-        await open(b, { path: pairing.path, boxMpc: pairing.box, sky }, load);
+        await openComponents(b, set, pairing.path, load);
       }
       return true;
     },
@@ -1034,51 +1324,18 @@ export function createLayers(ctx) {
     /** The scene of a point table or a velocity field, for one eye. */
     drawScene(view, eye, viewportH) {
       const model = state.model;
-      if (L.mode === 'points' && cloud && L.points && L.points.sample) {
-        const pt = L.points, now = performance.now(), count = pt.sample.count;
+      if (L.mode === 'points' && C.set && L.points && L.points.sample) {
+        drawComponents(view, model, eye, viewportH);
+      } else if (L.mode === 'points' && cloud && L.points && L.points.sample) {
+        const pt = L.points, now = performance.now();
         const splats = PT.isSplats(L.s.style);
-        if (pt.govSplats !== splats) {
-          // Splats on a headset start at what it holds at 72 Hz (#295),
-          // points (and splats elsewhere) at the whole sample.
-          pt.govSplats = splats;
-          pt.govRows = splats && ctx.headset ? Math.min(count, PT.HEADSET_SPLAT_ROWS) : count;
-          pt.frameGov.reset();
-          pt.drawRows = PT.quantizeRows(pt.govRows, count);
-        }
         // A refined frame fully shown over a still view replaces the page's
         // whole picture: the splats under it are not drawn (#295), and the
         // governor waits (those frames say nothing about the splats' cost).
         // (Never while the splats follow a size column or nothing is to be drawn: no refined frame then, #259.)
         const covered = splats && ctx.refineOn() && !isCropped(state.clip) && ctx.refiner.showing
           && !L.s.sizeOn && !drawsNothing() && ctx.refiner.weight >= 1 && refinedCovers(view, model, eye);
-        let gate = null;
-        if (eye === 0) {
-          if (pt.wasCovered && !covered) pt.frameGov.interrupted(now);   // the time under it was not earned
-          pt.wasCovered = covered;
-          // Every display frame, so the time a refined frame is shown whole counts.
-          gate = pt.growGate.step(now, splats, ctx.refineOn(), ctx.refiner.motion.state,
-            ctx.refiner.status, ctx.refiner.weight);
-        }
-        if (eye === 0 && L.s.govern && !covered && now - (pt.governedAt || 0) > 250) {
-          // The rows drawn follow the frame time (four times a second): GPU
-          // time where there is a timer, else the frame intervals in a VR
-          // session whose display rate has settled (PT.rowGovernorKind).
-          pt.governedAt = now;
-          const hz = ctx.targetHz();
-          if (hz !== pt.govHz) { pt.govHz = hz; pt.frameGov.reset(); }   // a new display rate: start over
-          const kind = PT.rowGovernorKind({ gpuMs: R.gpuMs, inXR: !!(ctx.inXR && ctx.inXR()),
-            rateSettled: !!(ctx.rateSettled && ctx.rateSettled()) });
-          let next = pt.govRows;
-          if (kind === 'gpu') next = PT.governRows(pt.govRows, count, R.gpuMs, hz);
-          else if (kind === 'frames') {
-            next = pt.frameGov.update(pt.govRows, count, PT.recentFrames(ctx.frames ? ctx.frames() : [], hz), hz, now,
-              gate);   // {riseCeiling}
-          }
-          // Still under refined frames: cuts at once, growth by RowGrowthGate
-          // (a step drops the frame on show, #300).
-          pt.govRows = gate.grow ? next : Math.min(next, pt.govRows);
-          pt.drawRows = PT.quantizeRows(pt.govRows, count, pt.drawRows);
-        }
+        govern(pt, pt.sample.count, splats, covered, eye, now);
         // Sized for the rows drawn now (the governor's), so fewer cover as much.
         const drawn = L.s.govern ? pt.drawRows : pt.sample.count;
         const st = PT.splatStyle(pt.sample.bounds, pt.sample.placedRows, drawn, L.s.splatSize, L.s.intensity,
@@ -1096,7 +1353,7 @@ export function createLayers(ctx) {
           stream: L.s.stream, arrows: L.s.arrows, clip: state.clip });
       }
       // The backend's point session draws the whole table: no refined frame over a crop.
-      if (L.mode === 'points' && ctx.refineOn() && ctx.refiner.showing && !isCropped(state.clip) && !L.s.sizeOn && !drawsNothing()) ctx.refiner.composite(view, model, eye);
+      if (L.mode === 'points' && !C.set && ctx.refineOn() && ctx.refiner.showing && !isCropped(state.clip) && !L.s.sizeOn && !drawsNothing()) ctx.refiner.composite(view, model, eye);
       if (L.s.box) {
         R.drawLines(view, model);
         R.drawLabels(view, model, M.uniformScale(model));
@@ -1109,6 +1366,8 @@ export function createLayers(ctx) {
       // The same object while nothing it shows changed: built only on a change
       // (main.js redraws the bar when the object changes).
       const c = barCache;
+      // Several components: a colour map each, listed on the Components page.
+      if (L.mode === 'points' && C.set) return null;
       if (L.mode === 'points' && L.points && L.points.sample) {
         const sm = L.points.sample;
         if (c.of === sm && c.c0 === L.s.c0 && c.c1 === L.s.c1) return c.bar;
@@ -1154,7 +1413,7 @@ export function createLayers(ctx) {
       // The session draws one splat size: no refined frame while the splats
       // follow a column (#259; the headset's own picture stays), nor while
       // nothing is to be drawn.
-      if (L.mode !== 'points' || !L.points || !L.points.sample || isCropped(state.clip) || L.s.sizeOn || drawsNothing()) return;
+      if (L.mode !== 'points' || C.set || !L.points || !L.points.sample || isCropped(state.clip) || L.s.sizeOn || drawsNothing()) return;
       // Splat frames are asked for with a margin, so a turn warps them
       // without uncovering the view (refinedCovers: the splats under a
       // covering frame are not drawn).
@@ -1181,7 +1440,16 @@ export function createLayers(ctx) {
     },
     hudLines() {
       const out = [];
-      if (L.mode === 'points' && L.points && L.points.sample) {
+      if (L.mode === 'points' && C.set) {
+        // Several components (#662): the splats drawn of the visible layers'
+        // samples (the row governor's), then one line a layer.
+        const counts = C.entries.map((e) => (e.sample ? e.sample.count : 0));
+        const shown = C.set.layers.map((l, i) => l.visible && !!C.entries[i].sample);
+        const total = CP.visibleRows(counts, shown, C.set.layers.map((l) => l.kind));
+        const d = L.s.govern && C.gov ? Math.min(C.gov.drawRows, total) : total;
+        out.push(`components ${C.set.layers.length}: ${(d / 1e6).toFixed(2)} M drawn of ${(total / 1e6).toFixed(2)} M sampled, ${L.s.style}`);
+        C.set.layers.forEach((l, i) => out.push(`  ${l.visible ? '●' : '○'} ${l.name}: ${CP.layerNote(l, C.entries[i])}`.slice(0, 70)));
+      } else if (L.mode === 'points' && L.points && L.points.sample) {
         const s = L.points.sample;
         const d = L.s.govern ? L.points.drawRows : s.count;
         out.push(`points ${(d / 1e6).toFixed(2)} M drawn of ${(s.count / 1e6).toFixed(2)} M sampled, ${(s.totalRows / 1e6).toFixed(2)} M rows, ${L.s.style}${PT.isSplats(L.s.style) && cloud ? ` (${cloud.hdr ? (cloud.float32 ? 'f32' : 'f16') + ' tone-mapped' : '8-bit'})` : ''}`);
@@ -1203,7 +1471,15 @@ export function createLayers(ctx) {
     menuContext, menuView, press, setRange, slide, undoState, restoreUndo, undoable,
     loadOverlay: () => loadOverlay(ctx.ensureBackend()),
     listable: (name) => /\.(head|csv|tsv|xml|vot|tbl|ipac|speck)$/i.test(name),
-    gpuBytes() { return (cloud ? cloud.bytes : 0) + (lines ? lines.bytesOnGpu : 0); },
+    gpuBytes() {
+      return (cloud ? cloud.bytes : 0) + (lines ? lines.bytesOnGpu : 0)
+        + C.entries.reduce((a, e) => a + (e.cloud ? e.cloud.bytes : 0), 0);
+    },
+    /** The components on show (#662): {set, entries} or null (one table). */
+    get components() { return C.set ? { set: C.set, entries: C.entries } : null; },
+    /** The layer set on show, as the desktop writes it ('' for one table):
+     *  kept with the tab's pairing, so a reload draws the same layers. */
+    layerSetText() { return C.set ? CP.layerSetText(C.set) : ''; },
   };
   return api;
 }

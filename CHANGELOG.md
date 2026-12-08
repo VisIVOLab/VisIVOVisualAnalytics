@@ -6,6 +6,21 @@ These notes were kept in the README until the README became a front door for
 people who want to *use* the software rather than follow its development. They
 are preserved here unedited; the branch names they refer to are historical.
 
+## Unreleased
+
+- VR: several components of a snapshot in the headset (#662, VR follow-up of
+  #394). With *Components* on in the particle window, *Open in VR Headset…*
+  (link, pairing code, *Show on Headset*, the VR app) hands the layer set to
+  the page: gas, dark matter, stars and black holes are drawn together, each
+  from its own reduced sample with its colour map (the backend's tables, new
+  route `POST /v1/particle_layers/colour_tables`), intensity and visibility;
+  black holes as rings sized and coloured by mass. The wrist menu's
+  *Components* page shows, hides and reorders them. The splats share one
+  float target and the headset's row budget. A component reference
+  (`::gadget-type=N`, `::ramses-family=…`) typed on the page opens as a point
+  table. Refined frames from the backend stay single-table: with several
+  components the headset draws alone.
+
 ## 1.5.1 (2026-11-27)
 
 Session Data gains removal in every viewer, and the particle window compares

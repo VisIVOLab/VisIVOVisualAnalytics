@@ -4,6 +4,8 @@
 #include "VrHeadsetApp.h"
 #include "VrHeadsetHub.h"
 #include "VrLink.h"
+#include "VrPair.h"
+#include "ParticleLayers.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -545,6 +547,54 @@ void TestVrHeadsetApp::launchBodyCarriesTheCubeButNoToken()
     // No cube: the app's connected empty room.
     in.datasetId.clear();
     QVERIFY(VrHeadsetApp::launchRequestBody(in).isEmpty());
+}
+
+void TestVrHeadsetApp::layerSetRidesEveryWayToTheHeadset()
+{
+    // A snapshot's components (issue #662): the window's layer set, as
+    // Session Data keeps it, reaches the page by the link, a pairing code, the
+    // hub's Show and the app launch, and never carries the token.
+    using namespace visivo::particlelayers;
+    LayerSet set;
+    set.add(makeLayer(u"Gas"_s, u"/d/snap_010.hdf5::gadget-type=0"_s));
+    set.add(makeLayer(u"Dark matter"_s, u"/d/snap_010.hdf5::gadget-type=1"_s));
+    set.add(makeLayer(u"Black holes"_s, u"/d/snap_010.hdf5::gadget-type=5"_s));
+    set.layers[1].visible = false;
+    const QJsonObject session = set.toSession();
+    VrLink::Inputs in;
+    in.baseUrl = u"http://127.0.0.1:8000"_s;
+    in.token = kToken;
+    in.sessionId = u"sess-1"_s;
+    in.datasetId = u"ds1"_s;
+    in.path = u"/d/snap_010.hdf5::gadget-type=0"_s;
+    in.kind = u"points"_s;
+    in.layers = QString::fromUtf8(QJsonDocument(session).toJson(QJsonDocument::Compact));
+
+    const VrLink::Link link = VrLink::build(in);
+    QVERIFY(link.ok);
+    QVERIFY(link.url.contains(u"&layers="_s + VrLink::encodeValue(in.layers)));
+    const QJsonObject show = VrHub::showCommandBody(in);
+    QCOMPARE(show.value(u"layers"_s).toObject(), session);
+    const QJsonObject cube = VrHeadsetApp::launchRequestBody(in).value(u"cube"_s).toObject();
+    QCOMPARE(cube.value(u"layers"_s).toObject(), session);
+    QCOMPARE(VrPair::requestBody(in).value(u"layers"_s).toString(), in.layers);
+    // Read back as the desktop would: the three components, the hidden one hidden.
+    const LayerSet again = LayerSet::fromSession(cube.value(u"layers"_s).toObject());
+    QCOMPARE(again.layers.size(), 3);
+    QVERIFY(!again.layers[1].visible);
+    QVERIFY(again.layers[2].isMarkers());
+    for (const QByteArray &text : { QJsonDocument(show).toJson(), QJsonDocument(cube).toJson() })
+        QVERIFY(!text.contains(kToken.toUtf8()));
+    // The layers are not the target's identity: the dialog keeps its session.
+    VrLink::Inputs other = in;
+    other.layers.clear();
+    QVERIFY(VrLink::sameTarget(in, other));
+    // One table: no layers anywhere; text that is not a layer set is not sent.
+    QVERIFY(!VrLink::build(other).url.contains(u"layers="_s));
+    QVERIFY(!VrHub::showCommandBody(other).contains(u"layers"_s));
+    QVERIFY(!VrPair::requestBody(other).contains(u"layers"_s));
+    other.layers = u"not json"_s;
+    QVERIFY(!VrHeadsetApp::launchRequestBody(other).value(u"cube"_s).toObject().contains(u"layers"_s));
 }
 
 void TestVrHeadsetApp::ticketAnswerIsChecked()

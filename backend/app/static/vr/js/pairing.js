@@ -3,7 +3,9 @@
 // that is not a cube (issue #190) also &kind=points|velocity, and a velocity
 // field's &box= (its box size in Mpc, to open its path again); a sky
 // catalogue's &sky_frame=, &distance_mode= and &cosmology= (issue #260: the
-// desktop window's placement, which the page passes to the backend). The headset
+// desktop window's placement, which the page passes to the backend); a
+// snapshot's components drawn together, &layers= (issue #662: the desktop's
+// layer set as JSON, components.js parseLayerSet). The headset
 // app (issue #255) is launched with #ticket=… alone: a one-time ticket the
 // page trades for the token (app-launch.js), never kept. Every value is
 // percent-encoded once, so it is decoded once with decodeURIComponent ('+'
@@ -11,7 +13,7 @@
 
 /** The keys the desktop writes; all of them are removed from the address. */
 export const PAIRING_KEYS = ['token', 'session', 'dataset', 'path', 'kind', 'box', 'ticket',
-  'sky_frame', 'distance_mode', 'cosmology'];
+  'sky_frame', 'distance_mode', 'cosmology', 'layers'];
 
 /** The keys of a sky catalogue's placement, as a link carries them (flat). */
 export const SKY_KEYS = ['sky_frame', 'distance_mode', 'cosmology'];
@@ -39,7 +41,7 @@ export function skyFields(sky) {
 /**
  * Parses a location hash ("#a=1&b=2", or without the "#").
  * Returns {token, session, dataset, path, kind, box, ticket, sky_frame,
- * distance_mode, cosmology, errors, rest, present}:
+ * distance_mode, cosmology, layers, errors, rest, present}:
  * - a key missing, empty or malformed is '' (a malformed %-escape is listed
  *   in `errors` by key name; the value itself is never echoed);
  * - a key given twice keeps its first value;
@@ -49,7 +51,7 @@ export function skyFields(sky) {
  */
 export function parsePairing(hash) {
   const out = { token: '', session: '', dataset: '', path: '', kind: '', box: '', ticket: '',
-    sky_frame: '', distance_mode: '', cosmology: '', errors: [], rest: '', present: false };
+    sky_frame: '', distance_mode: '', cosmology: '', layers: '', errors: [], rest: '', present: false };
   const text = String(hash || '').replace(/^#/, '');
   if (!text) return out;
   const keep = [];

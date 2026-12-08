@@ -28,6 +28,9 @@ router = APIRouter(tags=["vr"])
 #: session, dataset and path: ``kind``, ``box`` today, others later).
 MAX_EXTRA_PARAMS = 16
 MAX_PARAM_CHARS = 4096
+#: A snapshot's layer set (issue #662), as JSON text: sixteen layers with
+#: control-point colour maps.
+MAX_LAYERS_CHARS = 32 * 1024
 _PARAM_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 
 
@@ -52,7 +55,8 @@ class PairRequest(BaseModel):
                 raise ValueError(f"bad parameter name {name!r}")
             if value is not None and not isinstance(value, (str, int, float, bool)):
                 raise ValueError(f"{name}: a parameter is a string, a number or a boolean")
-            if isinstance(value, str) and len(value) > MAX_PARAM_CHARS:
+            limit = MAX_LAYERS_CHARS if name == "layers" else MAX_PARAM_CHARS
+            if isinstance(value, str) and len(value) > limit:
                 raise ValueError(f"{name}: too long")
         return self
 

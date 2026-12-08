@@ -90,6 +90,9 @@ void VrHeadsetDialog::setSky(const VrLink::Sky &sky)
 void VrHeadsetDialog::setInputs(const VrLink::Inputs &inputs)
 {
     if (VrLink::sameTarget(m_inputs, inputs)) {
+        // The components shown (issue #662) ride the next link, code, show
+        // or launch; setSky rebuilds the link.
+        m_inputs.layers = inputs.layers;
         setSky(inputs.sky);
         return;
     }

@@ -23,6 +23,7 @@ private slots:
     void assetlinksAreAskedAtTheOrigin();
     void wakefulnessIsRead();
     void launchBodyCarriesTheCubeButNoToken();
+    void layerSetRidesEveryWayToTheHeadset();
     void ticketAnswerIsChecked();
     void amStartIsTheContractsCommand();
     void ticketsAreRedacted();

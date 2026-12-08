@@ -166,6 +166,12 @@ void vtkWindowCatalogue3D::buildComponentsView()
                      [this](const QString &text) { this->statusBar()->showMessage(text, 8000); });
     QObject::connect(this->m_layersPanel, &ParticleLayersPanel::listChanged, this,
                      [this]() { this->refreshPaneProducts(); });
+    // The headset's layers follow the window's (issue #662): the next link,
+    // code, Show or Open on Headset carries them.
+    QObject::connect(this->m_layersPanel, &ParticleLayersPanel::listChanged, this,
+                     [this]() { this->pushSessionToVrDialog(); });
+    QObject::connect(this->m_layersPanel, &ParticleLayersPanel::changed, this,
+                     [this]() { this->pushSessionToVrDialog(); });
 
     // Stills and movies of the picture, rendered by the backend (a task of the
     // layers, with the windows of the view so it is as bright).
@@ -222,6 +228,7 @@ void vtkWindowCatalogue3D::setComponentsView(bool on)
             this->m_layersView->clearCamera();
         if (this->m_layersPanel)
             this->refreshPaneProducts();   // the layers' rows go
+        this->pushSessionToVrDialog();     // one table again on the headset (#662)
         return;
     }
     if (!this->componentsAvailable()) {
@@ -235,6 +242,7 @@ void vtkWindowCatalogue3D::setComponentsView(bool on)
         this->buildComponentsView();
     this->m_layersCard->show();
     this->m_layersPanel->start();
+    this->pushSessionToVrDialog();   // the headset gets the layers (#662)
     if (this->m_colorbar)
         this->m_colorbar->hide();   // the picture is composed, not a colour scale
     if (this->m_renderStack->currentWidget() == this->m_layersView) {

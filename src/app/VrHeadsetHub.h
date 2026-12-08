@@ -275,6 +275,18 @@ inline QJsonObject skyObject(const VrLink::Sky &sky)
     return o;
 }
 
+/// A snapshot's layer set (issue #662) as the hub and the launch take it (an
+/// object, routers/headset.py LayerSet), from the link's JSON text; empty
+/// when there is none or it is not an object with layers.
+inline QJsonObject layersObject(const QString &layers)
+{
+    if (layers.isEmpty())
+        return {};
+    const QJsonDocument doc = QJsonDocument::fromJson(layers.toUtf8());
+    const QJsonObject o = doc.object();
+    return o.value(QStringLiteral("layers")).isArray() ? o : QJsonObject();
+}
+
 /// POST /v1/vr/headset/command for a `show` of the window's cube. No @p client:
 /// the newest page. The token is not in it (the link's values except that).
 /// No `box`: the hub's is a voxel box of the cube, which a whole-cube show
@@ -291,6 +303,9 @@ inline QJsonObject showCommandBody(const VrLink::Inputs &in, const QString &clie
         body.insert(QStringLiteral("kind"), in.kind);
     if (in.sky.isSet())
         body.insert(QStringLiteral("sky"), skyObject(in.sky));
+    const QJsonObject layers = layersObject(in.layers);
+    if (!layers.isEmpty())
+        body.insert(QStringLiteral("layers"), layers);
     return body;
 }
 

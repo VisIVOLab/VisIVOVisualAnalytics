@@ -38,11 +38,13 @@ works as before.
 The request creates a pairing code for the headset. `session` is required.
 `dataset` and `path` are optional. Any other field is a page parameter, as
 the desktop's `#…` link carries it today (`kind` and `box` for point tables,
-catalogues and velocity fields). Those fields have the following limits:
+catalogues and velocity fields; `layers`, a snapshot's layer set as JSON
+text, issue #662). Those fields have the following limits:
 
 - names of the form `[a-z][a-z0-9_]*`;
 - at most 16 of them;
 - each one a string, a number or a boolean;
+- a string at most 4096 characters (`layers` 32 KiB);
 - `token` is refused with 422.
 
 The parameters stay on this backend. The page receives them in `welcome`.

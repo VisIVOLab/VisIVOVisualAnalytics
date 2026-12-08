@@ -24,6 +24,7 @@ import { channelsOfClip, pixelArcsec } from './selection.js';
 import { Refiner, desktopEyes } from './refine-client.js';
 import { transferFunction, cropBox, cropError } from './refine.js';
 import { pairingFallback, skyFields, skyOf } from './pairing.js';
+import * as CP from './components.js';
 import { loadSettings, saveSettings, clampPanelOffset, thresholdSourceFor, WINDOW_IDS } from './settings.js';
 import * as P from './vr-panel.js';
 import { createLayers, pairedMode } from './layers.js';
@@ -2558,7 +2559,7 @@ function menuContext() {
     mask: (() => { const v = masks.view(); return { loaded: v.loaded, shown: masks.state.shown, picking: v.picking, canUndo: v.canUndo, canSave: v.canSave }; })(),
     src: { total: sources.view().total, shown: sources.state.shown, canAdd: !!((s.lasso && !s.lasso.received) || s.spectrum || (s.pick && s.pick.seed)) },
     meas: { lasso, moment: av.moment, pvArmed: av.pvArmed, spectrum: !!s.spectrum, pinned: selection.hasPin() },
-    pts: lc.pts, flow: lc.flow, sim: lc.sim,
+    pts: lc.pts, flow: lc.flow, sim: lc.sim, comp: lc.comp,
     more: { leftHanded: settings.leftHanded, labels: settings.labels, haptics: settings.haptics, hud: state.hud },
     dbg: { governor: state.governorOn, refine: refiner.enabled, refineDepth: refiner.useDepth, refineScale: `${refiner.o.scale}×`,
       record: measure.recording, run: measure.running ? 'Cancel run' : 'Run protocol', thrSource: $('thr-source').value },
@@ -2671,7 +2672,8 @@ function menuLayout() {
   const ctx = menuContext();
   if (ui.page === 'debug' && !ctx.debug) ui.page = 'more';
   if (ui.page === 'levels' && ctx.kind !== 'cube') ui.page = 'display';
-  if (ui.page === 'data' && ctx.kind !== 'points') ui.page = 'display';
+  if (ui.page === 'data' && (ctx.kind !== 'points' || ctx.comp)) ui.page = ctx.comp ? 'comp' : 'display';
+  if (ui.page === 'comp' && !ctx.comp) ui.page = 'display';
   if (ui.page === 'overlay' && !ctx.ov) ui.page = 'display';
   if (ui.page === 'explode' && !ctx.ex) ui.page = 'display';
   if (ui.page === 'iso' && !ctx.iso) ui.page = 'display';
@@ -3061,6 +3063,9 @@ function applyMenu(a, ray = null, eye = null) {
   // A point table's Data page (#259) and its box selection's Clear.
   if (id === 'pt-data') { ui.page = 'data'; return; }
   if (id === 'data-back') { ui.page = 'display'; return; }
+  // Several components (#662): their page.
+  if (id === 'comp-page') { ui.page = 'comp'; return; }
+  if (id === 'comp-back') { ui.page = 'display'; return; }
   if (id === 'sel-clear' && dataKind() === 'points') { pushUndo(); finishSelBoxDrag(); layers.press('psel-clear', w); return; }
   // A point table's or a field's look (not a new sample or new lines): one undo step.
   if (layers.undoable(id, w)) pushUndo();
@@ -4139,6 +4144,13 @@ function loadMaskCommand(cmd) {
 }
 
 /** The desktop's `show`: that cube in this page (in VR when in VR, #235). */
+/** A `show` command's or a launch's layer set (#662) as the link's text
+ *  ('' when there is none worth drawing). */
+function layerSetOf(value) {
+  const set = CP.parseLayerSet(value);
+  return CP.drawsComponents(set) ? CP.layerSetText(set) : '';
+}
+
 function showFromDesktop(cmd) {
   const name = HUB.fileName(cmd.path) || cmd.dataset_id;
   const kind = cmd.kind || 'cube';
@@ -4148,12 +4160,16 @@ function showFromDesktop(cmd) {
   // A sky catalogue's placement, the desktop window's (issue #260), as the link's keys.
   const sky = skyFields(cmd.sky);
   // A reload of this tab opens it, as one after the desktop's link does.
-  keepPairing({ session, dataset: cmd.dataset_id, path: cmd.path, kind, box: '', ...sky });
+  // The components of a snapshot drawn together (#662): the desktop's layer set.
+  const layerSet = layerSetOf(cmd.layers);
+  keepPairing({ session, dataset: cmd.dataset_id, path: cmd.path, kind, box: '', ...sky, layers: layerSet });
   pendingBox = null;
   // The same catalogue placed otherwise is drawn again.
   const skyChanged = kind === 'points'
     && JSON.stringify(skyOf(sky)) !== JSON.stringify((layers.state.points && layers.state.points.sky) || null);
-  if (shownDatasetId() === cmd.dataset_id && state.openPath === cmd.path && !skyChanged) {
+  const layersChanged = kind === 'points' && layerSet !== layers.layerSetText()
+    && !(layerSet === '' && !layers.components);
+  if (shownDatasetId() === cmd.dataset_id && state.openPath === cmd.path && !skyChanged && !layersChanged) {
     // The cube on show: this command is the newest, so a load under way and a
     // cube waiting for the end of the session (older commands) are dropped.
     loads.begin(cmd.path);
@@ -4177,7 +4193,7 @@ function showFromDesktop(cmd) {
   // The notice is this show's to clear only while no newer show was sent.
   const clearOwn = () => { if (show.seq === desktopShowSeq) shell.clearNotice('cube-from-desktop'); };
   const before = loads.latest;
-  const loading = withLoading(() => loadLinked({ session, dataset: cmd.dataset_id, path: cmd.path, kind, box: '', ...sky }));
+  const loading = withLoading(() => loadLinked({ session, dataset: cmd.dataset_id, path: cmd.path, kind, box: '', ...sky, layers: layerSet }));
   if (loads.latest > before) show.loadId = loads.latest;
   loading
     .finally(done)
@@ -4350,6 +4366,7 @@ function adoptGrant(grant, handed) {
   ensureBackend().adoptSession(grant.session);
   const c = grant.cube;
   Object.assign(pairing, { session: grant.session, dataset: c ? c.dataset_id : '', path: c ? c.path : '', kind: c ? c.kind : '', box: '',
+    layers: layerSetOf(c && c.layers),
     ...skyFields(c && c.sky) });
   hub.start();
   hub.rehello();      // the hello names this launch: the desktop finds its page
@@ -4370,8 +4387,9 @@ function adoptGrant(grant, handed) {
         const path = state.openPath;
         // A sky catalogue keeps the placement it is drawn with (issue #260).
         const sky = skyFields(layers.state.points && layers.state.points.sky);
-        keepPairing({ session: grant.session, dataset: '', path, kind, box, ...sky });   // a reload opens it in the new session
-        withLoading(() => loadLinked({ session: grant.session, dataset: '', path, kind, box, ...sky }))
+        const layerSet = layers.layerSetText();   // the components on show follow too (#662)
+        keepPairing({ session: grant.session, dataset: '', path, kind, box, ...sky, layers: layerSet });   // a reload opens it in the new session
+        withLoading(() => loadLinked({ session: grant.session, dataset: '', path, kind, box, ...sky, layers: layerSet }))
           .catch((err) => { if (!err.superseded) setStatus(`${HUB.fileName(path)} could not be opened again: ${err.message || err}`); });
       }
     } else if (!state.openPath && !state.cube && !layers.hasScene()) {
@@ -4380,12 +4398,13 @@ function adoptGrant(grant, handed) {
     }
     return;
   }
-  const cmd = { seq: 0, type: 'show', dataset_id: c.dataset_id, path: c.path, kind: c.kind, box: c.box, sky: c.sky };
+  const cmd = { seq: 0, type: 'show', dataset_id: c.dataset_id, path: c.path, kind: c.kind, box: c.box, sky: c.sky, layers: c.layers };
   if (handed) { showFromDesktop(cmd); return; }
   const sky = skyFields(c.sky);
-  keepPairing({ session: grant.session, dataset: c.dataset_id, path: c.path, kind: c.kind, box: '', ...sky });
+  const layerSet = layerSetOf(c.layers);
+  keepPairing({ session: grant.session, dataset: c.dataset_id, path: c.path, kind: c.kind, box: '', ...sky, layers: layerSet });
   $('path').value = c.path;
-  withLoading(() => loadLinked({ session: grant.session, dataset: c.dataset_id, path: c.path, kind: c.kind, box: '', ...sky }))
+  withLoading(() => loadLinked({ session: grant.session, dataset: c.dataset_id, path: c.path, kind: c.kind, box: '', ...sky, layers: layerSet }))
     .then(() => { if (state.openPath === c.path) applyCommandBox(cmd); })
     .catch((err) => {
       if (err.superseded) return;

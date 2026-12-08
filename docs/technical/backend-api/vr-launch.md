@@ -55,7 +55,8 @@ launch of the app in the caller's session, and the cube it opens:
 ```
 
 `cube` is optional (no body, `{}` or `null`: the app's connected empty room);
-`kind` and `box` as in the [headset hub](headset-hub.md)'s `show`. Response
+`kind`, `box` and `layers` (a snapshot's components, issue #662) as in the
+[headset hub](headset-hub.md)'s `show`. Response
 (`Cache-Control: no-store`):
 
 ```json

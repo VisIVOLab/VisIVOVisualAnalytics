@@ -400,6 +400,10 @@ inline QJsonObject launchRequestBody(const VrLink::Inputs &in)
                       { QStringLiteral("kind"), in.kind.isEmpty() ? QStringLiteral("cube") : in.kind } };
     if (in.sky.isSet())
         cube.insert(QStringLiteral("sky"), VrHub::skyObject(in.sky));
+    // A snapshot's components drawn together (issue #662).
+    const QJsonObject layers = VrHub::layersObject(in.layers);
+    if (!layers.isEmpty())
+        cube.insert(QStringLiteral("layers"), layers);
     return QJsonObject{ { QStringLiteral("cube"), cube } };
 }
 
