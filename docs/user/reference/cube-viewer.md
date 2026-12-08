@@ -305,7 +305,7 @@ On a cube with a spectral axis (a line cube: its third axis is named FREQ, VRAD,
 VELO, WAVE...) a threshold is often the wrong start: the emission of a faint,
 extended line lies entirely below the cut that keeps the noise out of the
 picture, and a lower cut shows a fog. So the view starts through a *default
-mask*, in the way SoFiA finds sources: the cube is smoothed at a few scales
+mask*, built by smooth-and-clip: the cube is smoothed at a few scales
 (from three channels and three pixels up to nine channels and seven pixels), the
 voxels above 3.5σ of the smoothed noise are kept, and only the groups of voxels
 that are big enough to be emission are drawn. How big is read from the cube
