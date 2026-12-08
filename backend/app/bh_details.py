@@ -75,8 +75,10 @@ except ImportError:   # pragma: no cover - Windows
 #: Format of the cache; a different one is rebuilt, never read. 2: the gas columns
 #: are double precision (single flushed densities below 1.2e-38 to zero). 3: rows at
 #: an equal time are ordered by mass in the shards, and the segment table keeps the
-#: first ``mnow`` and the last ``mbh`` so that the endpoints use the same order.
-VERSION = 3
+#: first ``mnow`` and the last ``mbh`` so that the endpoints use the same order. 4: the rows
+#: of each black hole are also kept together, in time order, in a few large group files
+#: (``grouped/``) with a table of where each id is, so a history is one read.
+VERSION = 4
 #: Bytes read at a time from a log.
 BLOCK_BYTES = 8 << 20
 #: A file is cut into jobs of about this many bytes (at line boundaries), so
@@ -119,6 +121,18 @@ SEGMENT = np.dtype([
     ("x_first", "<f8"), ("y_first", "<f8"), ("z_first", "<f8"),
     ("x_last", "<f8"), ("y_last", "<f8"), ("z_last", "<f8"),
     ("mnow_first", "<f8"), ("mbh_last", "<f8")])
+
+#: Where the rows of one black hole are in the group files: ``file`` indexes the manifest's
+#: ``grouped`` list; the rows are in time order, repeated steps already dropped (``repeated``).
+GROUP = np.dtype([("id", "<u8"), ("file", "<i4"), ("offset", "<i8"), ("count", "<i8"),
+                  ("repeated", "<i8")])
+
+#: Rows of a group file at most (a black hole with more is a file of its own): a worker holds
+#: this many rows, 168 B each, plus the copy of one black hole it orders.
+GROUP_ROWS = 2_000_000
+#: Shards a group worker reads at once: a cold open of a file on a parallel file system is
+#: a round trip, so the latency is overlapped; the copies are disjoint slices of one array.
+GROUP_READERS = 8
 
 EVENT = np.dtype([
     ("id", "<u8"), ("file", "<i4"), ("t_prev", "<f8"), ("t_next", "<f8"), ("jump", "<f8"),
@@ -626,12 +640,20 @@ def _empty_tables() -> dict[str, np.ndarray]:
 def _intact(root: Path, manifest: dict) -> bool:
     """Whether the tables the manifest names can be opened (their headers and lengths are
     read, no more): an index with one missing or cut short is no index."""
-    for name in _TABLE_NAMES:
+    names = _TABLE_NAMES + (("groups",) if manifest.get("grouped") is not None else ())
+    for name in names:
         try:
             np.load(root / f"{name}.{manifest['tables']}.npy", mmap_mode="r")
         except (OSError, ValueError, EOFError, KeyError):
             return False
-    return True
+    # The group files: each at least as long as the rows it holds (a stat, sixteen at a time).
+    wanted = [(n, r) for n, r in zip(manifest.get("grouped") or [],
+                                     manifest.get("grouped_rows") or []) if n]
+    try:
+        found = stat_files([root / "grouped" / n for n, _ in wanted])
+    except OSError:
+        return False
+    return all(st.st_size >= r * ROW.itemsize for st, (_, r) in zip(found, wanted))
 
 
 def _read_manifest(root: Path) -> dict | None:
@@ -688,7 +710,7 @@ class _LazyTables(Mapping):
         return self.root / f"{name}.{self.generation}.npy"
 
     def __getitem__(self, name: str) -> np.ndarray:
-        if name not in _TABLE_NAMES:
+        if name not in _TABLE_NAMES and name != "groups":
             raise KeyError(name)
         if name not in self._loaded:
             try:
@@ -835,16 +857,24 @@ def build_index(source: str | Path, *, workers: int | None = None,
                    for name in _empty_tables()} if had_index else _empty_tables())
         total = float(sum(j["weight"] for j in jobs)) or 1.0
         results: list = []
+        written: list[str] = []
+        old_groups = None
+        if had_index and manifest.get("grouped") is not None:
+            old_groups = np.load(root / f"groups.{manifest['tables']}.npy")
         try:
             results = _run_jobs(jobs, workers or default_workers(), progress, stop, total)
             if stop is not None and stop.is_set():
                 raise Cancelled("Cancelled before the index was written.")
-            _commit(root, manifest, tables, todo, dropped, jobs, results)
+            dirty = _commit(root, manifest, tables, todo, dropped, jobs, results)
+            written = _regroup(root, manifest, tables["segments"], dirty, old_groups,
+                               workers or default_workers(), progress, stop)
+            manifest["indexed_seconds"] = time.perf_counter() - started
+            _atomic_json(root / "manifest.json", manifest)
         except BaseException:
             _forget_shards(root, [r for r in results if r is not None])
+            for name in written:
+                _unlink(root / "grouped" / name)
             raise
-        manifest["indexed_seconds"] = time.perf_counter() - started
-        _atomic_json(root / "manifest.json", manifest)
         # Only now what the earlier manifest named is reclaimed: the tables of the earlier
         # generations, the shards of rewritten or removed files, and what a pass that died left.
         for old in root.glob("*.npy"):
@@ -854,6 +884,11 @@ def build_index(source: str | Path, *, workers: int | None = None,
         if (root / "shards").is_dir():
             for f in (root / "shards").iterdir():
                 if f.suffix == ".npy" and f.name not in named:
+                    _unlink(f)
+        named_groups = {n for n in manifest.get("grouped") or [] if n}
+        if (root / "grouped").is_dir():
+            for f in (root / "grouped").iterdir():
+                if f.suffix == ".npy" and f.name not in named_groups:
                     _unlink(f)
         for old in root.glob("summary.*.json"):
             if old.name != f"summary.{manifest['tables']}.json":
@@ -891,7 +926,146 @@ def _forget_shards(root: Path, results: list[dict]) -> None:
                 pass
 
 
-def _run_jobs(jobs: list[dict], workers: int, progress, stop, total: float) -> list[dict]:
+def group_bucket(job: dict) -> dict:
+    """Gather the rows of some black holes from the shards into one group file, each black
+    hole's rows together in time order (as :meth:`Index.rows` orders them), repeated steps
+    dropped. ``job["segments"]`` are the segments of those black holes, sorted by id.
+
+    Top-level and picklable: it runs in a spawned worker. Memory: one array of the rows of the
+    bucket, and the copy of one black hole being ordered."""
+    seg = job["segments"]
+    ids, first = np.unique(seg["id"], return_index=True)
+    sizes = np.add.reduceat(seg["count"], first)
+    base = np.cumsum(sizes) - sizes
+    out = np.empty(int(sizes.sum()), ROW)
+    # Where each segment lands: after the segments of the same id that come before it.
+    owner = np.searchsorted(ids, seg["id"])
+    before = np.cumsum(seg["count"]) - seg["count"]
+    place = base[owner] + before - before[first][owner]
+    by_shard: dict[int, list[int]] = {}
+    for i, sh in enumerate(seg["shard"]):
+        by_shard.setdefault(int(sh), []).append(i)
+    shards = Path(job["shards"])
+
+    def read(item):
+        sh, members = item
+        try:
+            data = np.load(shards / job["names"][sh], mmap_mode="r")
+        except FileNotFoundError:
+            raise ValueError("The index was rebuilt while this was read: ask again.") from None
+        for i in members:
+            a, n, at = int(seg["start"][i]), int(seg["count"][i]), int(place[i])
+            out[at:at + n] = data[a:a + n]
+        del data
+
+    items = sorted(by_shard.items())
+    if len(items) < 2:
+        for item in items:
+            read(item)
+    else:
+        with ThreadPoolExecutor(GROUP_READERS) as pool:
+            list(pool.map(read, items))
+    table = np.zeros(len(ids), GROUP)
+    table["id"] = ids
+    write = 0
+    for k in range(len(ids)):
+        a = int(base[k])
+        rows = _time_ordered(out[a:a + int(sizes[k])])
+        same = _same_as_previous(rows) if len(rows) > 1 else np.zeros(len(rows), bool)
+        kept = rows[~same] if same.any() else rows
+        out[write:write + len(kept)] = kept        # never past what was read: write <= a
+        table["offset"][k], table["count"][k] = write, len(kept)
+        table["repeated"][k] = int(same.sum())
+        write += len(kept)
+    _atomic_npy(Path(job["out"]) / job["name"], out[:write])
+    return {"name": job["name"], "rows": write, "table": table}
+
+
+def _regroup(root: Path, manifest: dict, segments: np.ndarray, dirty: np.ndarray,
+             old: np.ndarray | None, workers: int, progress, stop) -> list[str]:
+    """Write the group files and the ``groups`` table of this generation; returns the names
+    of the files written (to remove if the pass fails). Sets ``manifest["grouped"]``.
+
+    Incremental: black holes whose segments did not change (``dirty`` lists those that did:
+    new rows, or rows of a file that was rewritten or removed) keep their place in the group
+    files of earlier passes; the dirty ones are gathered again into new files. A file that no
+    black hole refers to is dropped from the manifest and deleted once it is published. When
+    most black holes are dirty, or under half of what the files hold is still in use,
+    everything is grouped again, so the space does not grow with the number of passes."""
+    ids = np.unique(segments["id"])
+    first = np.searchsorted(segments["id"], ids, side="left")
+    last = np.searchsorted(segments["id"], ids, side="right")
+    rows = (np.add.reduceat(segments["count"], first) if len(segments)
+            else np.empty(0, "<i8"))
+    files = list(manifest.get("grouped") or [])
+    sizes = list(manifest.get("grouped_rows") or [])
+    keep = np.zeros(len(ids), bool)
+    if old is not None and len(old) and files:
+        at = np.minimum(np.searchsorted(old["id"], ids), len(old) - 1)
+        have = (old["id"][at] == ids) & ~np.isin(ids, dirty)
+        live = int(old["count"][at[have]].sum())
+        if have.sum() >= 0.5 * len(ids) and live >= 0.5 * max(1, sum(sizes)):
+            keep = have
+    if not keep.any():
+        files, sizes = [], []
+    # Buckets of consecutive black holes of at most GROUP_ROWS rows (one alone with more).
+    buckets, current, held = [], [], 0
+    for k in np.flatnonzero(~keep):
+        if current and held + int(rows[k]) > GROUP_ROWS:
+            buckets.append(current)
+            current, held = [], 0
+        current.append(int(k))
+        held += int(rows[k])
+    if current:
+        buckets.append(current)
+    gen = manifest["generation"]
+    out_dir = root / "grouped"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jobs = []
+    for b, members in enumerate(buckets):
+        members = np.array(members)
+        lens = (last - first)[members]
+        index = (np.repeat(first[members] - (np.cumsum(lens) - lens), lens)
+                 + np.arange(int(lens.sum())))
+        seg = segments[index]
+        used = np.unique(seg["shard"])
+        jobs.append({"segments": seg, "shards": str(root / "shards"), "out": str(out_dir),
+                     "names": {int(i): manifest["shards"][int(i)] for i in used},
+                     "name": f"g{gen:04d}-{b:05d}.npy", "weight": int(rows[members].sum())})
+    written = [j["name"] for j in jobs]
+    try:
+        results = _run_jobs(
+            jobs, workers, None if progress is None else
+            (lambda f, note=None: progress(0.98 + 0.0189 * f, note)),
+            stop, float(sum(j["weight"] for j in jobs)) or 1.0,
+            func=group_bucket, what="groups of black-hole rows written", ceiling=1.0)
+        if stop is not None and stop.is_set():
+            raise Cancelled("Cancelled before the index was written.")
+        tables = [old[np.isin(old["id"], ids[keep])]] if keep.any() else []
+        for result in results:
+            table = result["table"].copy()
+            table["file"] = len(files)
+            files.append(result["name"])
+            sizes.append(int(result["rows"]))
+            tables.append(table)
+        groups = np.concatenate(tables) if tables else np.empty(0, GROUP)
+        groups = groups[np.argsort(groups["id"], kind="stable")]
+        live_files = set(np.unique(groups["file"]).tolist())
+        for i in range(len(files)):
+            if i not in live_files:
+                files[i], sizes[i] = "", 0     # nobody refers to it: it goes once the manifest is out
+        _atomic_npy(root / f"groups.{manifest['tables']}.npy", groups)
+    except BaseException:
+        for name in written:
+            _unlink(out_dir / name)
+        raise
+    manifest["grouped"], manifest["grouped_rows"] = files, sizes
+    return written
+
+
+def _run_jobs(jobs: list[dict], workers: int, progress, stop, total: float, *,
+              func=None, what: str = "parts of the logs read", ceiling: float = 0.98) -> list[dict]:
+    func = func or scan_range
     results: list[dict | None] = [None] * len(jobs)
     done_bytes = 0.0
 
@@ -900,14 +1074,14 @@ def _run_jobs(jobs: list[dict], workers: int, progress, stop, total: float) -> l
         results[i] = result
         done_bytes += jobs[i]["weight"]
         if progress is not None:
-            progress(min(0.98, done_bytes / total),
-                     f"{sum(r is not None for r in results)} of {len(jobs)} parts of the logs read")
+            progress(min(ceiling, done_bytes / total),
+                     f"{sum(r is not None for r in results)} of {len(jobs)} {what}")
 
     if len(jobs) <= 1 or workers <= 1:
         for i, job in enumerate(jobs):
             if stop is not None and stop.is_set():
                 break
-            finished(i, scan_range(job))
+            finished(i, func(job))
         return results
     import multiprocessing  # noqa: PLC0415
     pool = ProcessPoolExecutor(max_workers=min(workers, len(jobs)),
@@ -921,7 +1095,7 @@ def _run_jobs(jobs: list[dict], workers: int, progress, stop, total: float) -> l
                 item = next(queue, None)
                 if item is None:
                     break
-                pending[pool.submit(scan_range, item[1])] = item[0]
+                pending[pool.submit(func, item[1])] = item[0]
             if not pending:
                 break
             finished_now, _ = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
@@ -938,6 +1112,8 @@ def _commit(root: Path, manifest: dict, tables: dict, todo, dropped: list[int], 
     """Fold the results into the tables, write them, then the manifest last."""
     drop = set(dropped)
     stale_shards: set[int] = set()
+    dirty = [np.unique(tables["segments"]["id"][np.isin(tables["segments"]["file"], list(drop))])
+             if drop and len(tables["segments"]) else np.empty(0, "<u8")]
     for name, table in tables.items():
         if name == "segments" and len(table):
             stale_shards |= set(np.unique(table["shard"][np.isin(table["file"], list(drop))])
@@ -952,6 +1128,7 @@ def _commit(root: Path, manifest: dict, tables: dict, todo, dropped: list[int], 
         seg = result["segments"].copy()
         seg["shard"] += base
         parts["segments"].append(seg)
+        dirty.append(np.unique(seg["id"]))
         for name in ("events", "seeds", "swallows"):
             parts[name].append(result[name])
         by_file.setdefault(job["file"], []).append((job, result))
@@ -980,6 +1157,7 @@ def _commit(root: Path, manifest: dict, tables: dict, todo, dropped: list[int], 
     for i in stale_shards:
         if 0 <= i < len(shards):
             shards[i] = ""   # no longer named; the file goes once the manifest is published
+    return np.unique(np.concatenate(dirty))
 
 
 #: The folder of an index keeps these two across a discard: the lock file, which a
@@ -1380,6 +1558,9 @@ class Index:
         at = int(np.searchsorted(table["id"], np.uint64(bh_id)))
         if at >= len(table) or int(table["id"][at]) != bh_id:
             return np.empty(0, ROW), 0
+        grouped = self._grouped_rows(bh_id)
+        if grouped is not None:
+            return grouped
         # Only the segments of this black hole are read from the segment table (a mapped
         # file), then only their slices of the shards, a few at a time.
         segments = (self.tables.mapped("segments") if isinstance(self.tables, _LazyTables)
@@ -1415,6 +1596,25 @@ class Index:
             if same.any():
                 return rows[~same], int(same.sum())
         return rows, 0
+
+    def _grouped_rows(self, bh_id: int) -> tuple[np.ndarray, int] | None:
+        """The rows from the group files: one read of one file, whatever the number of shards
+        the black hole was spread over. None when the index has none (a table built by hand)."""
+        files = self.manifest.get("grouped")
+        if files is None:
+            return None
+        groups = self.tables["groups"]
+        at = int(np.searchsorted(groups["id"], np.uint64(bh_id)))
+        if at >= len(groups) or int(groups["id"][at]) != bh_id:
+            return None
+        g = groups[at]
+        try:
+            data = np.load(self.root / "grouped" / files[int(g["file"])], mmap_mode="r")
+        except FileNotFoundError:
+            raise ValueError("The index was rebuilt while this was read: ask again.") from None
+        rows = np.array(data[int(g["offset"]):int(g["offset"]) + int(g["count"])])
+        del data
+        return rows, int(g["repeated"])
 
     # Where a black hole began, and where it ended.
     def seed_matches(self, max_distance: float = 20.0, window: float = 0.01) -> dict[int, dict]:

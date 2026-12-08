@@ -150,8 +150,17 @@ def test_listing_an_existing_index_reads_a_bounded_number_of_bytes(tmp_path, mon
     assert seconds < 5.0, seconds
 
 
+def group_it(root: Path) -> None:
+    """The pass a build ends with, on the synthetic index (whose shards were written by hand)."""
+    manifest = json.loads((root / "manifest.json").read_text())
+    segments = np.load(root / "segments.1.npy")
+    bd._regroup(root, manifest, segments, np.empty(0, "<u8"), None, 2, None, None)
+    (root / "manifest.json").write_text(json.dumps(manifest))
+
+
 def test_a_history_reads_its_own_segments_and_slices_only(tmp_path, monkeypatch):
     source, root, total = make_index(tmp_path)
+    group_it(root)
     bd.build_index(source, workers=1)
     cold()
     index = bd.load_index(source)
@@ -164,14 +173,18 @@ def test_a_history_reads_its_own_segments_and_slices_only(tmp_path, monkeypatch)
     assert (rows["id"] == 1007).all() and (np.diff(rows["time"]) > 0).all()
     assert not {"segments.1.npy", "events.1.npy"} & set(loads.whole)
     assert loads.bytes < 1e6                                   # the summary, nothing else
-    assert "segments.1.npy" in loads.mapped
-    assert len([m for m in loads.mapped if m.startswith("s0")]) == n_shards
+    # One group file, not one file per shard: the cold cost of a history is its file opens.
+    shard_opens = [m for m in loads.mapped if m.startswith("s0")]
+    group_opens = [m for m in loads.mapped if m.startswith("g")]
+    assert not shard_opens and len(group_opens) == 1, loads.mapped
     assert seconds < 5.0, seconds
     # and the answer is the one the whole table gives
-    full = bd.Index(source, root, json.loads((root / "manifest.json").read_text()),
+    manifest = json.loads((root / "manifest.json").read_text())
+    del manifest["grouped"]            # the history as the shards give it
+    full = bd.Index(source, root, manifest,
                     {n: np.load(root / f"{n}.1.npy") for n in bd._empty_tables()})
-    again, _ = full.rows(1007)
-    assert np.array_equal(rows, again)
+    for bh in (1000, 1007, 1999):
+        assert np.array_equal(index.rows(bh)[0], full.rows(bh)[0])
     assert index.rows(5)[0].size == 0                          # an id the logs do not hold
 
 
@@ -317,3 +330,109 @@ def test_saving_answers_from_many_threads_at_once_leaves_a_valid_file(tmp_path):
     assert not errors
     saved = json.loads((root / f"summary.{shared.manifest['tables']}.json").read_text())
     assert saved["format"] == bd.EXTRAS_FORMAT and len(saved) >= 400
+
+
+def _ungrouped(index):
+    """The same index read the way it was before the group files: from the shards."""
+    manifest = dict(index.manifest)
+    manifest.pop("grouped")
+    return bd.Index(index.source, index.root, manifest,
+                    {n: np.load(index.root / f"{n}.{index.manifest['tables']}.npy")
+                     for n in bd._empty_tables()})
+
+
+def test_a_regrouped_history_equals_the_one_from_the_shards(tmp_path, monkeypatch):
+    monkeypatch.setattr(bd, "SHARD_ROWS", 10)       # a black hole is spread over many shards
+    monkeypatch.setattr(bd, "BLOCK_BYTES", 3000)
+    monkeypatch.setattr(bd, "GROUP_ROWS", 30)       # and the groups are several files
+    folder, root, index = _real_index(tmp_path)
+    assert len(index.manifest["shards"]) > 3 and len([n for n in index.manifest["grouped"] if n]) > 1
+    old = _ungrouped(index)
+    for bh in index.bh_table()["id"]:
+        a, ra = index.rows(int(bh))
+        b, rb = old.rows(int(bh))
+        assert ra == rb and a.dtype == b.dtype and np.array_equal(a, b)
+
+
+def test_a_new_pass_groups_again_only_the_black_holes_that_changed(tmp_path, monkeypatch):
+    from tests.test_bh_history_708 import growth
+    folder, root, index = _real_index(tmp_path)
+    before = index.tables["groups"].copy()
+    old_files = [n for n in index.manifest["grouped"] if n]
+    path = folder / "blackhole_details_0.txt"       # 102 is on task 0
+    path.write_text(path.read_text() + growth(102, 41, 500000.0, 5e-4, 1e-6, 1e-3, t=0.2))
+    after = bd.build_index(folder, workers=1)
+    groups = after.tables["groups"]
+    assert len(groups) == len(before)
+    moved = groups["id"][np.flatnonzero(groups["file"] != before["file"][
+        np.searchsorted(before["id"], groups["id"])])]
+    assert 102 in moved.tolist() and len(moved) < len(groups)   # not everything
+    for bh in groups["id"]:
+        a, ra = after.rows(int(bh))
+        b, rb = _ungrouped(after).rows(int(bh))
+        assert ra == rb and np.array_equal(a, b)
+    # what the earlier pass wrote stays for the black holes that did not change
+    assert all((root / "grouped" / n).is_file() for n in after.manifest["grouped"] if n)
+    assert set(old_files) & {n for n in after.manifest["grouped"] if n}
+    # a pass that changes most of them groups all again, and the old files go
+    for k in range(3):
+        f = folder / f"blackhole_details_{k}.txt"
+        f.write_text(f.read_text() + growth(101 + k, 45, 500000.0, 5e-4, 1e-6, 1e-3, t=0.25))
+    last = bd.build_index(folder, workers=1)
+    names = {n for n in last.manifest["grouped"] if n}
+    assert not names & set(old_files)
+    assert {p.name for p in (root / "grouped").iterdir()} == names
+
+
+def test_a_group_file_that_is_gone_makes_the_index_no_index(tmp_path):
+    folder, root, index = _real_index(tmp_path)
+    next(p for p in (root / "grouped").iterdir()).unlink()
+    cold()
+    assert bd.load_index(folder) is None
+    assert bd.build_index(folder, workers=1).rows(101)[0].size
+
+
+def test_a_truncated_group_file_makes_the_index_no_index(tmp_path):
+    folder, root, index = _real_index(tmp_path)
+    victim = next(p for p in (root / "grouped").iterdir())
+    victim.write_bytes(victim.read_bytes()[:200])
+    cold()
+    assert bd.load_index(folder) is None
+    assert bd.build_index(folder, workers=1).rows(101)[0].size
+
+
+def test_the_space_of_dropped_group_files_is_not_counted_as_held(tmp_path, monkeypatch):
+    from tests.test_bh_history_708 import growth
+    monkeypatch.setattr(bd, "GROUP_ROWS", 10)       # one black hole to a file
+    folder = tmp_path / "five"
+    folder.mkdir()
+    for bh in range(1, 6):
+        (folder / f"blackhole_details_{bh}.txt").write_text(
+            "".join(growth(bh, k, float(bh), 1e-3, 0.0, 1e-2) for k in range(10)))
+    index = bd.build_index(folder, workers=1)
+    for j in range(1, 5):                            # only black hole 1 grows
+        with (folder / "blackhole_details_1.txt").open("a") as fh:
+            fh.write(growth(1, 9 + j, 1.0, 1e-3, 0.0, 1e-2))
+        index = bd.build_index(folder, workers=1)
+    live = sum(r for n, r in zip(index.manifest["grouped"], index.manifest["grouped_rows"]) if n)
+    assert sum(index.manifest["grouped_rows"]) == live
+    # four passes on one black hole of five never grouped the other four again
+    assert len([n for n in index.manifest["grouped"] if n]) == 5
+
+
+def test_a_failed_publication_removes_the_group_files_it_wrote(tmp_path, monkeypatch):
+    from tests.test_bh_history_708 import growth
+    folder, root, index = _real_index(tmp_path)
+    before = {p.name for p in (root / "grouped").iterdir()}
+    with (folder / "blackhole_details_0.txt").open("a") as fh:
+        fh.write(growth(102, 41, 500000.0, 5e-4, 1e-6, 1e-3, t=0.2))
+    real = bd._atomic_json
+
+    def failing(path, value):
+        if path.name == "manifest.json":
+            raise OSError("disk full")
+        return real(path, value)
+    monkeypatch.setattr(bd, "_atomic_json", failing)
+    with pytest.raises(OSError):
+        bd.build_index(folder, workers=1)
+    assert {p.name for p in (root / "grouped").iterdir()} == before
