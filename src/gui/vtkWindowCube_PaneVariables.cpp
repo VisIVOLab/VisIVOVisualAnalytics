@@ -356,6 +356,10 @@ void vtkWindowCube::reconcilePaneVariables()
 {
     m_variableReconcileQueued = false;
     this->resolvePendingVariablePanes();
+    // What the panes show (a view or a variable picked from a title menu changes no layout
+    // pass): saved once they settle, so a relaunch finds them.
+    if (this->paneVariablesAvailable())
+        this->saveLayoutSettings();
     if (m_paneVars.empty() && !this->paneVariablesAvailable())
         return;
     // What each pane made of its variable, before a variable is let go.
@@ -615,7 +619,7 @@ void vtkWindowCube::resolvePendingVariablePanes()
             continue;
         m_pendingVariablePanes[std::size_t(i)].clear();
         const PaneView view = this->paneViewForVariableToken(name, i);
-        qDebug().noquote() << u"[panevars] restored pane %1: %2 -> %3"_s.arg(i + 1).arg(
+        qInfo().noquote() << u"[panevars] restored pane %1: %2 -> %3"_s.arg(i + 1).arg(
                 name, view.isNone() ? u"not in this output"_s : view.productId);
         if (view.isNone())
             continue;   // this output has no such variable: the pane keeps what the fill gave it

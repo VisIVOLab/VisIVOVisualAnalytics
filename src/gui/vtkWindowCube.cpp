@@ -4582,11 +4582,31 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
 }
 
 
+void vtkWindowCube::hideEvent(QHideEvent *event)
+{
+    // A window taken off the screen by the program (Cmd+Q hides them all, no close event):
+    // the layout as the user left it is saved now and final.
+    if (!event->spontaneous() && !m_layoutFrozen) {
+        this->saveLayoutSettings();
+        m_layoutFrozen = true;
+    }
+    QMainWindow::hideEvent(event);
+}
+
+void vtkWindowCube::showEvent(QShowEvent *event)
+{
+    m_layoutFrozen = false;
+    QMainWindow::showEvent(event);
+}
+
 void vtkWindowCube::closeEvent(QCloseEvent *event)
 {
     // The panes as they are now (views and variables change without a layout pass): the next
-    // window of the run, or the next launch, opens with them.
+    // window of the run, or the next launch, opens with them. The last save: tearing the
+    // session down after this (rows dropped, panes emptied) must not replace it.
+    m_layoutFrozen = false;
     this->saveLayoutSettings();
+    m_layoutFrozen = true;
     // Stop any background timers / observers we own before tearing down the
     // VTK widgets, so we don't try to update destroyed objects on the way out.
     this->sliceAnimationTimer.stop();
@@ -14484,8 +14504,8 @@ vtkWindowCube::PaneLayoutState vtkWindowCube::captureLayout(bool resolveDirectio
 
 void vtkWindowCube::saveLayoutSettings()
 {
-    if (m_restoringLayout)
-        return;   // don't overwrite the saved splitter states mid-restore
+    if (m_restoringLayout || m_layoutFrozen)
+        return;   // don't overwrite the saved splitter states mid-restore, or once the window left
     const PaneLayoutState st = captureLayout();
     // New prefix so no pre-§3.1 install can restore a stale arrangement (§4.3).
     QSettings s;

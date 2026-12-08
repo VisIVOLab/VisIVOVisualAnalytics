@@ -437,6 +437,10 @@ public:
                   QWidget *parent = nullptr);
     ~vtkWindowCube() override;
     void closeEvent(QCloseEvent *event) override;
+    /// Cmd+Q hides every window without a close event: the layout is saved as the window goes
+    /// (what the panes show at that moment), and nothing saves it afterwards.
+    void hideEvent(QHideEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
     /// Set whether plots (PV Diagram, spectra) should use a dark background.
     /// Called once by MainWindow after construction based on Settings::getPlotTheme().
@@ -1439,6 +1443,7 @@ private:
     };
     SurvivorSwap m_survivorSwap;
     bool m_restoringLayout{ false };           ///< suppress saveLayoutSettings during restore
+    bool m_layoutFrozen{ false };              ///< the window is going away: its saved layout is final
     int firstVisibleSlot() const;
     void mountView(int slot);                  ///< reparent the slot's view out of the parking lot
     void parkView(int slot);                   ///< reparent a slot's view into the parking lot
