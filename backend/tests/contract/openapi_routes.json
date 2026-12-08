@@ -165,6 +165,7 @@
     "POST /v1/image/tile",
     "POST /v1/isosurface/extract",
     "POST /v1/moment/result/binary",
+    "POST /v1/particle_layers/colour_tables",
     "POST /v1/particle_layers/preview",
     "POST /v1/particle_layers/{task_id}/compose",
     "POST /v1/particle_maps/centre",
