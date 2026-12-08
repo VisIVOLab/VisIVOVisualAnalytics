@@ -1164,6 +1164,7 @@ private:
     void setupHeadsetHub();
     void refreshHeadsetPresence();
     void refreshHeadsetActivity();
+    void refreshHeadsetActivityEnabled();   ///< greyed with no headset and no activity
     void ensureHeadsetActivityPanel();
     void showCubeOnHeadset();
     void watchHeadset();
