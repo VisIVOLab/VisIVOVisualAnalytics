@@ -623,6 +623,17 @@ def _empty_tables() -> dict[str, np.ndarray]:
             "seeds": np.empty(0, SEED), "swallows": np.empty(0, SWALLOW)}
 
 
+def _intact(root: Path, manifest: dict) -> bool:
+    """Whether the tables the manifest names can be opened (their headers and lengths are
+    read, no more): an index with one missing or cut short is no index."""
+    for name in _TABLE_NAMES:
+        try:
+            np.load(root / f"{name}.{manifest['tables']}.npy", mmap_mode="r")
+        except (OSError, ValueError, EOFError, KeyError):
+            return False
+    return True
+
+
 def _read_manifest(root: Path) -> dict | None:
     """The manifest of a finished index, None for none (or for a cache of another format)."""
     try:
@@ -735,8 +746,10 @@ def _same_inode(rec: dict, st: os.stat_result) -> bool:
             and rec.get("ctime_ns", st.st_ctime_ns) == st.st_ctime_ns)
 
 
-def _plan(files: list[Path], manifest: dict):
-    """What to read: (jobs' file records, the files to drop, the manifest)."""
+def _plan(files: list[Path], manifest: dict, refreshed: list | None = None):
+    """What to read: (jobs' file records, the files to drop). A file touched or moved with
+    its head as it was keeps its record, with the new inode and change time (said in
+    ``refreshed``): its head is then not read again at every look."""
     known = {rec["name"]: rec for rec in manifest["files"]}
     todo, rebuilt = [], []
     seen = set()
@@ -752,7 +765,11 @@ def _plan(files: list[Path], manifest: dict):
             rebuilt.append(rec["id"])      # rewritten: read again from the start
             rec = None
         elif same:
-            continue    # replaced or touched with its size and time kept, and its head as it was
+            # replaced or touched with its size and time kept, and its head as it was
+            rec["ino"], rec["ctime_ns"] = st.st_ino, st.st_ctime_ns
+            if refreshed is not None:
+                refreshed.append(rec["name"])
+            continue
         if rec is None:
             rec = {"name": path.name, "id": manifest["next_file"], "size": -1, "mtime_ns": 0,
                    "head": "", "head_len": 0, "offset": 0, "rows": 0, "tagged": 0, "refused": 0}
@@ -784,13 +801,17 @@ def build_index(source: str | Path, *, workers: int | None = None,
         # The manifest alone decides whether anything changed: the tables (tens of millions of
         # events on a full run) are read only for a pass that has something to fold in.
         manifest = _read_manifest(root)
+        if manifest is not None and not _intact(root, manifest):
+            manifest = None      # a table is gone or cut short: read the logs again
         had_index = manifest is not None
         if manifest is None:
             manifest = {"version": VERSION, "source": str(src.resolve()),
                         "generation": _generation_floor(root), "tables": 0,
                         "shards": [], "files": [], "next_file": 0}
+        published = manifest["generation"]
         manifest["generation"] += 1
-        todo, dropped = _plan(files, manifest)
+        refreshed: list[str] = []
+        todo, dropped = _plan(files, manifest, refreshed)
         jobs = []
         for path, rec, st in todo:
             for k, (begin, end) in enumerate(_ranges(rec["offset"], st.st_size)):
@@ -804,6 +825,10 @@ def build_index(source: str | Path, *, workers: int | None = None,
             # Nothing changed since the last look: the index on disk stays as it is.
             if progress is not None:
                 progress(1.0, f"The index of {len(files)} files is up to date")
+            if refreshed:
+                # Same generation, same tables: only what is known of the files changes.
+                manifest["generation"] = published
+                _atomic_json(root / "manifest.json", manifest)
             return _warmed(load_index(src))
         # The build lock is held, so nobody publishes another generation under this one.
         tables = ({name: np.load(root / f"{name}.{manifest['tables']}.npy")
@@ -1029,7 +1054,7 @@ def load_index(source: str | Path) -> "Index | None":
     if hit and hit[0] == stamp:
         return hit[1]
     manifest = _read_manifest(root)
-    if manifest is None:
+    if manifest is None or not _intact(root, manifest):
         return None
     # Keyed on the manifest the Index was made with, which may be a later one.
     stamp = (manifest["generation"], manifest.get("indexed_seconds"))
@@ -1140,6 +1165,12 @@ _BH = np.dtype([("id", "<u8"), ("n", "<i8"), ("segments", "<i4"), ("t_first", "<
                 ("seg_lo", "<i8"), ("seg_hi", "<i8")])
 
 
+#: Version of the answers saved in ``summary.<generation>.json`` (the mergers and the seed
+#: matches). Raise it whenever ``_infer_mergers``, ``_seed_matches`` or the constants they
+#: use change what they answer: a file of another format is not read, the answers are worked
+#: out again and saved.
+EXTRAS_FORMAT = 1
+
 #: The settings of a listing (the ones the window sends): ``(max_separation, mass_tolerance)``.
 DEFAULT_MERGER_KEY = (50.0, 0.2)
 
@@ -1154,6 +1185,7 @@ class Index:
     _events: np.ndarray | None = field(default=None, repr=False)
     _mergers: dict = field(default_factory=dict, repr=False)
     _extras: dict | None = field(default=None, repr=False)
+    _extras_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
     def __post_init__(self):
         if self.tables is None:
@@ -1169,29 +1201,35 @@ class Index:
         return self.root / f"summary.{generation}.{kind}"
 
     def _extra(self, name: str):
-        """A saved answer of this generation (``mergers``, ``seeds``), None for none."""
-        if self._extras is None:
-            self._extras = {}
-            path = self._summary_file("json")
-            if path is not None:
-                try:
-                    loaded = json.loads(path.read_text())
-                    if isinstance(loaded, dict):
-                        self._extras = loaded
-                except (OSError, ValueError):
-                    pass
-        return self._extras.get(name)
+        """A saved answer of this generation (``mergers``, ``seeds``), None for none. A file
+        of another :data:`EXTRAS_FORMAT` is ignored: what it holds was worked out by code that
+        has changed since."""
+        with self._extras_lock:
+            if self._extras is None:
+                self._extras = {}
+                path = self._summary_file("json")
+                if path is not None:
+                    try:
+                        loaded = json.loads(path.read_text())
+                        if isinstance(loaded, dict) and loaded.get("format") == EXTRAS_FORMAT:
+                            self._extras = loaded
+                    except (OSError, ValueError):
+                        pass
+            return self._extras.get(name)
 
     def _save_extra(self, name: str, value) -> None:
         """Keep an answer with the index. Best effort: a cache that cannot be written (a
         read-only workspace) only costs the next process the work."""
         self._extra(name)    # what is there, read once
-        self._extras[name] = value
+        with self._extras_lock:
+            self._extras[name] = value
+            self._extras["format"] = EXTRAS_FORMAT
+            snapshot = dict(self._extras)    # written without the lock held, from a copy
         path = self._summary_file("json")
         if path is not None:
             try:
-                _atomic_json(path, self._extras)
-            except OSError:
+                _atomic_json(path, snapshot)
+            except (OSError, TypeError, ValueError, RuntimeError):
                 pass
 
     def warm(self) -> None:
@@ -1236,7 +1274,7 @@ class Index:
                 if saved.dtype == _BH:
                     self._table = saved
                     return saved
-            except (OSError, ValueError):
+            except (OSError, ValueError, EOFError):
                 pass
         self._table = self._make_bh_table()
         if path is not None:

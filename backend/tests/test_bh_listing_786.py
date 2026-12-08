@@ -142,7 +142,8 @@ def test_listing_an_existing_index_reads_a_bounded_number_of_bytes(tmp_path, mon
     seconds = time.perf_counter() - t0
     assert out["black_holes"] == N_BH and out["stale"] is False
     # Not a shard, not the segments, not the events: the summary and the small tables.
-    assert not loads.mapped
+    # (the tables are opened, header only, to see that the index is whole; no shard is)
+    assert not [m for m in loads.mapped if m.startswith("s0")]
     assert not {"segments.1.npy", "events.1.npy"} & set(loads.whole)
     assert loads.bytes < 1e6 + 0.005 * total, (loads.whole, total)
     assert not opened                       # no task file is opened to know it did not change
@@ -163,7 +164,7 @@ def test_a_history_reads_its_own_segments_and_slices_only(tmp_path, monkeypatch)
     assert (rows["id"] == 1007).all() and (np.diff(rows["time"]) > 0).all()
     assert not {"segments.1.npy", "events.1.npy"} & set(loads.whole)
     assert loads.bytes < 1e6                                   # the summary, nothing else
-    assert sorted(loads.mapped).count("segments.1.npy") == 1
+    assert "segments.1.npy" in loads.mapped
     assert len([m for m in loads.mapped if m.startswith("s0")]) == n_shards
     assert seconds < 5.0, seconds
     # and the answer is the one the whole table gives
@@ -236,3 +237,83 @@ def test_two_readers_saving_the_summary_do_not_share_a_temporary_file(tmp_path):
     finally:
         Path.write_text = real
     assert str(os.getpid()) in seen[0] and str(__import__("threading").get_ident()) in seen[0]
+
+
+def _real_index(tmp_path):
+    from tests.test_bh_history_708 import write_run
+    folder = write_run(tmp_path / "real")
+    index = bd.build_index(folder, workers=1)
+    return folder, bd.cache_root() / bd._key(folder), index
+
+
+@pytest.mark.parametrize("damage", ["missing", "truncated"])
+def test_a_damaged_index_is_no_index_and_is_built_again(tmp_path, damage):
+    folder, root, index = _real_index(tmp_path)
+    wanted = index.rows(101)[0].copy()
+    generation = index.manifest["tables"]
+    for f in root.glob("summary.*"):
+        f.unlink()
+    table = root / f"segments.{generation}.npy"
+    if damage == "missing":
+        table.unlink()
+    else:
+        table.write_bytes(table.read_bytes()[:200])
+    cold()
+    assert bd.load_index(folder) is None            # the routes say needs_index
+    again = bd.build_index(folder, workers=1)
+    assert np.array_equal(again.rows(101)[0], wanted)
+    assert again.manifest["tables"] > generation
+
+
+def test_a_touched_file_with_its_head_as_it_was_is_hashed_once(tmp_path, monkeypatch):
+    folder, root, index = _real_index(tmp_path)
+    generation = json.loads((root / "manifest.json").read_text())["generation"]
+    task = sorted(folder.iterdir())[0]
+    os.chmod(task, 0o600)                           # the change time moves, nothing else
+    real = bd._head_hash
+    seen = []
+    monkeypatch.setattr(bd, "_head_hash", lambda *a: seen.append(a) or real(*a))
+    bd.build_index(folder, workers=1)
+    assert len(seen) == 1
+    saved = json.loads((root / "manifest.json").read_text())
+    assert saved["generation"] == generation        # no new tables
+    rec = next(f for f in saved["files"] if f["name"] == task.name)
+    assert rec["ctime_ns"] == task.stat().st_ctime_ns
+    bd.build_index(folder, workers=1)
+    assert len(seen) == 1                           # and not again
+
+
+def test_saved_answers_of_another_format_are_not_used(tmp_path):
+    folder, root, index = _real_index(tmp_path)
+    path = root / f"summary.{index.manifest['tables']}.json"
+    good = json.loads(path.read_text())
+    assert good["format"] == bd.EXTRAS_FORMAT
+    fake = dict(good, format=bd.EXTRAS_FORMAT + 1, mergers=[], seeds=[])
+    path.write_text(json.dumps(fake))
+    cold()
+    fresh = bd.load_index(folder)
+    assert {m["absorbed"] for m in fresh.mergers()} == {m["absorbed"] for m in good["mergers"]}
+    assert json.loads(path.read_text())["format"] == bd.EXTRAS_FORMAT   # saved again
+
+
+def test_saving_answers_from_many_threads_at_once_leaves_a_valid_file(tmp_path):
+    import threading
+    folder, root, index = _real_index(tmp_path)
+    cold()
+    shared = bd.load_index(folder)
+    errors = []
+
+    def save(k):
+        try:
+            for i in range(50):
+                shared._save_extra(f"k{k}_{i}", [i] * 100)
+        except Exception as exc:        # noqa: BLE001
+            errors.append(exc)
+    threads = [threading.Thread(target=save, args=(k,)) for k in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    saved = json.loads((root / f"summary.{shared.manifest['tables']}.json").read_text())
+    assert saved["format"] == bd.EXTRAS_FORMAT and len(saved) >= 400
