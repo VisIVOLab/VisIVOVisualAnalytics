@@ -2,7 +2,7 @@
 #define AlmaArchive_h
 
 // AlmaArchive.h
-// Opening ALMA Science Archive products without downloading them first (issue
+// Opening ALMA Science Archive products from a search, fetched by the backend (issue
 // #497), as the backend's routes take and answer it: POST /v1/alma/search (an
 // ObsCore TAP query), POST /v1/alma/products (what a DataLink lists, with the
 // size of each file), POST /v1/alma/preview and POST /v1/tasks/alma_fetch (the
