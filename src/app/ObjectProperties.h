@@ -109,7 +109,7 @@ struct Request
 
 /// The centre the aperture is about by default, and why: a legacy FoF
 /// catalogue states the group's centre of mass (850 kpc from the potential
-/// minimum of the first group of the Trieste snapshot), which is not where its
+/// minimum of the first group of a zoom-in production snapshot), which is not where its
 /// galaxy is, so with a potential on the stars the centre is their potential
 /// minimum. A SubFind catalogue's own centre already is that point.
 struct CentreDefault

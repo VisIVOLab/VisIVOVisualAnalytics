@@ -193,13 +193,13 @@ async def test_the_task_route_gives_the_same_answer(client, auth_headers, tmp_pa
 
 # ── The real run ─────────────────────────────────────────────────────────────
 
-REAL = Path("/Users/fvitello/Downloads/DemoData/Gadget/snap_148_adamiano")
+REAL = Path("/Users/fvitello/Downloads/DemoData/Gadget/snap_148")
 
 
 @pytest.mark.skipif(not (REAL / "snap_148.0").is_file(),
-                    reason="the Trieste snap_148 run is not on this machine")
+                    reason="the snap_148 run is not on this machine")
 @pytest.mark.asyncio
-async def test_the_trieste_run_is_a_zoom_in_with_accreting_black_holes(client, auth_headers):
+async def test_the_real_run_is_a_zoom_in_with_accreting_black_holes(client, auth_headers):
     bh = await _open(client, auth_headers, REAL / "snap_148.0", 5)
     out = await _ask(client, auth_headers, dataset_id=bh, bh_dataset_id=bh)
     assert out["valid"], out["error"]

@@ -523,11 +523,11 @@ column it matches (GPOS for the centre of mass, MTOT, GLEN, `GroupLenType`,
 physical-unit table; the type tables also get `grouplentype_k` /
 `groupmasstype_k` units in both.
 
-Validated on the Trieste snap_148 run (144 files, black holes): 96 bytes per
-group = 4+4+4+12+12+24+24 plus three float blocks; TotNgroups 29492 in every
-header and summed over the files; offsets continuous across files and
-GroupLen summing to TotNids (85 857 371); GroupLenType summing to GroupLen for
-every group and its black-hole column to the snapshot's 2625; GroupMassType
+Validated on a multi-file zoom-in production run with black holes: 96 bytes per
+group = 4+4+4+12+12+24+24 plus three float blocks; TotNgroups the same in every
+header and equal to the sum over the files; offsets continuous across files and
+GroupLen summing to TotNids; GroupLenType summing to GroupLen for
+every group and its black-hole column to the snapshot's black-hole count; GroupMassType
 summing to GroupMass within 8e-4 (float32 sums over up to 7e7 particles);
 the mean velocity of the dark matter within 300 kpc/h of three isolated
 groups' centres agreeing with GroupVel to a few km/s (groups with neighbours
@@ -542,7 +542,7 @@ stat joins the cache key of `open_snapshot`. A snapshot folder's `group/`
 folder is probed by `catalogue_in_dir`. Without a snapshot the box and a are 0
 and the fmt string says so.
 
-The catalogue's positions are in `[0, BoxSize)`. The Trieste snapshot is kept
+The catalogue's positions are in `[0, BoxSize)`. That run's snapshot is kept
 centred on the origin (its low-resolution particles span ±BoxSize/2, and the
 groups match the particles only after -BoxSize/2). `_catalogue_shift` samples
 the snapshot (4096 rows per type): a coordinate below 0 with everything within

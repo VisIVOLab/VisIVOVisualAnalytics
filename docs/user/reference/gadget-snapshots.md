@@ -158,7 +158,7 @@ temperature, particle count*, is the diagram of the simulation group's own
 post-processing tool: x the Density block as it is stored (log10, code units),
 y the run's own temperature block (`TEMP`, in K, not derived from the internal
 energy), one count per particle, 500 × 500 bins over the range of the data. It
-is greyed when the snapshot has no `TEMP` block. On a Dianoga zoom-in snapshot
+is greyed when the snapshot has no `TEMP` block. On a zoom-in production snapshot
 this choice puts every particle in the same one of the 250,000 bins as numpy's
 `hist2d` of the logarithms does, with the simulation group's definition (their
 script takes the logarithm of the float32 blocks in float32, which moves a few
@@ -421,8 +421,8 @@ from the galaxy of a cluster; the tooltip of the centre choice says so).
   carry, so it cannot do this. *aperture*: the particles within a radius of the
   centre, either physical kpc or a multiple of the object's stellar half-mass
   radius (measured from the stars within a search radius, 100 kpc unless you
-  say). All objects are done together, so the 29,492 groups of the Trieste run
-  take about 25 s.
+  say). All objects are done together, so tens of thousands of groups
+  take under half a minute.
 - **The centre.** The catalogue's own (SubFind's potential minimum; the centre
   of mass for a legacy FoF catalogue, which for a cluster can lie hundreds of
   kpc from the galaxy), the star with the lowest potential within the object's
