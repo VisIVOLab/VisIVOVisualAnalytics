@@ -517,24 +517,50 @@ class StridedMask:
         self.stride = max(1, int(stride))
         self.shape = tuple(int(n) for n in shape)
 
-    def _index(self, start: int, stop: int, axis: int) -> np.ndarray:
-        """The sample nearest each cube voxel of ``start:stop`` along ``axis``."""
-        i = np.arange(start, stop)
-        return np.minimum((i + self.stride // 2) // self.stride, self.mask.shape[axis] - 1)
+    def _index(self, positions: np.ndarray, axis: int) -> np.ndarray:
+        """The sample nearest each of ``positions`` (voxel units of the cube's
+        own grid, fractional where a coarser level's voxel centre falls between
+        two; beyond the cube they repeat its edge) along ``axis``."""
+        p = np.clip(np.asarray(positions, dtype=np.float64), 0, self.shape[axis] - 1)
+        # The sample nearest the position itself (halves up, as on integer
+        # positions), not the nearest cube voxel's: a coarse block's centres fall
+        # between voxels, and rounding twice can pick the neighbouring sample.
+        i = np.floor((2.0 * p + self.stride) / (2.0 * self.stride)).astype(np.int64)
+        return np.minimum(i, self.mask.shape[axis] - 1)
+
+    def at(self, z: np.ndarray, y: np.ndarray, x: np.ndarray) -> np.ndarray:
+        """The mask on the grid of the voxels at the given positions along each
+        axis (a new boolean array, ``len(z) x len(y) x len(x)``): the voxels of
+        a pyramid block, whose centres are ``origin + i * spacing`` in level-0
+        voxels."""
+        # One indexing of the three axes together: only the result is allocated.
+        return self.mask[np.ix_(self._index(z, 0), self._index(y, 1), self._index(x, 2))]
 
     def slab(self, z0: int, z1: int) -> np.ndarray:
         """The mask of channels ``z0:z1`` on the cube's grid, a new array."""
-        out = self.mask[self._index(z0, z1, 0)]
-        out = out[:, self._index(0, self.shape[1], 1)]
-        return out[:, :, self._index(0, self.shape[2], 2)]
+        return self.at(np.arange(z0, z1), np.arange(self.shape[1]), np.arange(self.shape[2]))
 
 
-def mask_slabs(mask, shape, voxels: int = 1 << 26):
-    """``(z0, z1, keep)`` over a cube of ``shape``: the mask in slabs of whole
+def mask_slabs(mask, shape, voxels: int = 1 << 26, origin=None, spacing: float = 1.0):
+    """``(z0, z1, keep)`` over an array of ``shape``: the mask in slabs of whole
     channels, each of about ``voxels`` voxels. ``mask`` is a boolean array on the
-    cube's grid or a :class:`StridedMask`."""
+    cube's grid or a :class:`StridedMask`. ``origin`` ((z, y, x) of the array's
+    first voxel, in the cube's voxels) and ``spacing`` put the array on a grid
+    that is not the cube's own: a block of a coarser pyramid level, whose voxel i
+    is centred at ``origin + i * spacing`` (the mask is read at the nearest
+    cube voxel, as a strided one is)."""
     nz, ny, nx = (int(n) for n in shape)
     step = max(1, int(voxels) // max(1, ny * nx))
+    if origin is not None:
+        if not isinstance(mask, StridedMask):
+            mask = StridedMask(mask, 1, mask.shape)
+        oz, oy, ox = (float(v) for v in origin)
+        ys = oy + np.arange(ny) * spacing
+        xs = ox + np.arange(nx) * spacing
     for z0 in range(0, nz, step):
         z1 = min(nz, z0 + step)
-        yield z0, z1, (mask.slab(z0, z1) if isinstance(mask, StridedMask) else mask[z0:z1])
+        if origin is not None:
+            keep = mask.at(oz + np.arange(z0, z1) * spacing, ys, xs)
+        else:
+            keep = mask.slab(z0, z1) if isinstance(mask, StridedMask) else mask[z0:z1]
+        yield z0, z1, keep

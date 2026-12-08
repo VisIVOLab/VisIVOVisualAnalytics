@@ -199,6 +199,11 @@ class SceneMixin:
             # a client that does not know the mask is not changed under it.
             if spectral and not out_of_core:
                 self._start_line_mask(cube, vmin, vmax)
+            elif spectral:
+                # From the brick pyramid (issue #790): the same decimated search,
+                # read from level 0 on its own thread; the volume is drawn through
+                # it block by block (``_sync_block_mask``).
+                self._start_line_mask_in_background()
             if self.view.threshold is None:
                 self.view.threshold = self._default_threshold
             # Slice-LUT range: the cube's vmin/vmax is dominated by a
@@ -500,27 +505,34 @@ class SceneMixin:
 
     def _start_line_mask_in_background(self) -> None:
         """The default mask of a cube that streamed in through the shared-memory
-        reader (issue #769): found on a decimated read of the cube, the grid the
-        desktop's local preview uses (``line_mask.preview_stride``), by the same
-        function, so Remote and Local decide alike. The read is copied here; the
-        search runs on its own thread, and ``levels`` stays pending until it is
-        done, so the client's poll sees the mask with the final threshold. Run
-        once per cube (the session caches the answer)."""
+        reader (issue #769) or is drawn from its brick pyramid (issue #790): found
+        on a decimated read of the cube, the grid the desktop's local preview uses
+        (``line_mask.preview_stride``), by the same function, so Remote and Local
+        decide alike. The streamed cube's read is copied here, the pyramid's is
+        made on the search's thread (``OutOfCoreCube.strided_read``); the search
+        runs on its own thread, and ``levels`` stays pending until it is done, so
+        the client's poll sees the mask with the final threshold. Run once per
+        cube (the session caches the answer)."""
         from ..line_mask import StridedMask, default_line_mask, preview_stride  # noqa: PLC0415
         cube = self._cube_np
+        ooc = self._ooc
         if (cube is None or not self._has_spectral_axis()
                 or getattr(self, "_line_mask_started", False)):
             return
         self._line_mask_started = True
-        stride = preview_stride(cube.shape)
+        shape = ooc.shape if ooc is not None else cube.shape
+        stride = preview_stride(shape)
         # Blanks are 0 in the shared cube; as NaN in the local preview. The
         # decision is the same (ATCA: 99.8 % of the voxels in common).
-        shape = cube.shape
         vmin, vmax = self._vmin, self._vmax
         plain = (self._default_threshold, self._default_range)
 
-        def search(preview: np.ndarray) -> None:
+        def search(preview: np.ndarray | None) -> None:
             try:
+                if preview is None:
+                    preview = ooc.strided_read(stride)
+                if preview is None:         # the session closed
+                    return
                 found = default_line_mask(preview)
                 if found is not None:
                     mask = found.mask if stride == 1 else StridedMask(found.mask, stride, shape)
@@ -534,7 +546,8 @@ class SceneMixin:
         # (memory) must not leave the client polling for ever. Always a copy:
         # at stride 1 a slice would be a view into the shared cube.
         try:
-            preview = np.array(cube[::stride, ::stride, ::stride], order="C", copy=True)
+            preview = (None if ooc is not None else
+                       np.array(cube[::stride, ::stride, ::stride], order="C", copy=True))
             self._line_mask_pending = True
             threading.Thread(target=search, args=(preview,),
                              name=f"line-mask-{self.session_id}", daemon=True).start()
@@ -575,6 +588,9 @@ class SceneMixin:
         """The cube's maximum as the volume draws it: in values, or its log10
         (the floor where nothing is positive) on the log scale. Cached in values."""
         data_max = getattr(self, "_line_mask_data_max", None)
+        if data_max is None and self._ooc is not None:
+            # From the pyramid: the finest bricks' maxima, the whole cube's.
+            data_max = self._line_mask_data_max = float(self._vmax)
         if data_max is None:
             # A slab of channels at a time: a streamed cube is gigabytes, and a
             # boolean of the whole cube plus the finite copy would be a spike.
@@ -635,6 +651,7 @@ class SceneMixin:
         one not drawn is brought up to date when it is drawn again."""
         if getattr(self, "_line_mask", None) is None:   # no mask (or a bare test session)
             return
+        self._sync_block_mask()     # the blocks' fill follows the scale and blend too
         held = self._line_mask_log_fill if self._line_mask_log() else self._line_mask_fill
         want = self._line_mask_fill_value() if self._line_mask_on else None
         if want == held:
@@ -664,7 +681,6 @@ class SceneMixin:
         untouched. The mapper uploads it again on the next frame."""
         if self._line_mask is None or self._vtk_intensity_array is None:
             return
-        from ..line_mask import mask_slabs  # noqa: PLC0415
         plane = self._cube_np.shape[1] * self._cube_np.shape[2]
         if self._line_mask_log():
             # The values' masked copy of a streamed cube is not drawn: released
@@ -676,7 +692,7 @@ class SceneMixin:
             # plain, it is made again from the cube.
             if masked:
                 fill = np.float32(self._line_mask_fill_value())
-                for z0, z1, keep in mask_slabs(self._line_mask, self._cube_np.shape, _MASK_SLAB):
+                for z0, z1, keep in self._mask_slabs():
                     np.copyto(self._log_flat[z0 * plane:z1 * plane], fill,
                               where=~keep.reshape(-1))
                 self._line_mask_log_fill = float(fill)
@@ -689,6 +705,33 @@ class SceneMixin:
             self._bake_line_mask_values(masked, plane)
         if self._image_data is not None:
             self._image_data.Modified()
+        self._sync_block_mask()
+
+    def _mask_slabs(self):
+        """The mask in slabs over the array the volume draws: the cube's own, or
+        out of core the coarse proxy, a level of the pyramid placed in level-0
+        voxels."""
+        from ..line_mask import mask_slabs  # noqa: PLC0415
+        grid = self._ooc.proxy_grid if self._ooc is not None else None
+        if grid is None:
+            return mask_slabs(self._line_mask, self._cube_np.shape, _MASK_SLAB)
+        (ox, oy, oz), spacing = grid
+        return mask_slabs(self._line_mask, self._cube_np.shape, _MASK_SLAB, (oz, oy, ox), spacing)
+
+    def _sync_block_mask(self) -> None:
+        """Out of core, draw the blocks of the view through the mask as the
+        switch, the scale and the blend mode have it now (issue #790): each block
+        is masked when it is uploaded (``_ooc.BlockMask``) and made again from
+        the cache when the mask or its fill changes. Nothing when the blocks
+        already are as they should be."""
+        ooc = self._ooc
+        if ooc is None or ooc.blocks is None:
+            return
+        from ._ooc import BlockMask  # noqa: PLC0415
+        mask = (BlockMask(self._line_mask, self._line_mask_fill_value())
+                if self._line_mask_on and self._line_mask is not None else None)
+        if ooc.blocks.set_mask(mask):
+            self.mark_dirty()
 
     def _release_masked_copy(self) -> None:
         """Give the shared cube back as the values' array and let the masked copy
@@ -708,7 +751,6 @@ class SceneMixin:
         it while the mask is on, and goes when it is off."""
         from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy  # noqa: PLC0415
         from vtkmodules import vtkCommonCore  # noqa: PLC0415
-        from ..line_mask import mask_slabs  # noqa: PLC0415
         shared = self._cube_reader is not None
         img = self._image_data
         if shared and not masked:
@@ -725,7 +767,7 @@ class SceneMixin:
         raw = self._cube_np.reshape(-1)
         if masked:
             fill = np.float32(self._line_mask_fill_value())
-            for z0, z1, keep in mask_slabs(self._line_mask, self._cube_np.shape, _MASK_SLAB):
+            for z0, z1, keep in self._mask_slabs():
                 a, b = z0 * plane, z1 * plane
                 np.copyto(target[a:b], raw[a:b])
                 np.copyto(target[a:b], fill, where=~keep.reshape(-1))

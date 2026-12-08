@@ -49,6 +49,8 @@ _PROXY_VOXELS = 256 ** 3
 _FACE_EPS = 1e-3
 # Time spent reading blocks per frame while a new set is loading.
 _LOAD_SECONDS_PER_FRAME = 0.15
+# Voxels of a block masked at a time (the boolean slab it needs, bytes).
+_MASK_SLAB = 1 << 24
 
 
 def wants_out_of_core(cube_bytes: int) -> bool:
@@ -129,6 +131,34 @@ def _vtk_crop_planes(crop, origin, spacing: float, dims) -> tuple[float, ...]:
     return tuple(planes)
 
 
+class BlockMask:
+    """The default line mask (``app.line_mask``, issue #790) as the blocks of the
+    view are drawn through it: ``mask`` (a boolean array on the cube's grid or a
+    ``StridedMask`` of a decimated read) and ``fill``, the value the voxels
+    outside it take, in the scale the blocks are drawn in. It is applied to a
+    block when the block is uploaded, to a copy of it, so the cache keeps the
+    values and no cube-sized array ever exists. Compared by what it draws
+    (:attr:`signature`), not by its contents."""
+
+    __slots__ = ("mask", "fill")
+
+    def __init__(self, mask, fill: float) -> None:
+        self.mask, self.fill = mask, float(np.float32(fill))
+
+    @property
+    def signature(self) -> tuple[int, float]:
+        return id(self.mask), self.fill
+
+    def apply(self, values: np.ndarray, origin, spacing: float) -> None:
+        """Write ``fill`` into the voxels of ``values`` (3-D, in place) that lie
+        outside the mask. ``origin`` (x, y, z) and ``spacing`` place it, in
+        level-0 voxels, as a block's are (:meth:`BlockVolumes.replace`)."""
+        from ..line_mask import mask_slabs  # noqa: PLC0415
+        grid = (origin[2], origin[1], origin[0])
+        for z0, z1, keep in mask_slabs(self.mask, values.shape, _MASK_SLAB, grid, spacing):
+            np.copyto(values[z0:z1], np.float32(self.fill), where=~keep)
+
+
 class BlockVolumes:
     """Several volume blocks behind the interface of one mapper and one volume.
 
@@ -155,6 +185,22 @@ class BlockVolumes:
         # Drawn in log10 of the values (issue #328): the code of a value with
         # no logarithm (_common.log_floor), else None (drawn in values).
         self.log_floor: float | None = None
+        # Drawn through the default line mask (issue #790): a BlockMask, or None.
+        # The blocks shown are made with it (or without) and carry its signature.
+        self.mask: BlockMask | None = None
+        self._mask_of: dict = {}                  # key -> the signature it was made with
+
+    def set_mask(self, mask: "BlockMask | None") -> bool:
+        """Draw through ``mask`` (None: plain). The blocks shown are dropped when
+        it is not what they were made with, to be made again from the cache at
+        the next frame (no disk read); True then."""
+        old = self.mask.signature if self.mask is not None else None
+        new = mask.signature if mask is not None else None
+        self.mask = mask
+        if old == new and all(sig == new for sig in self._mask_of.values()):
+            return False
+        self.clear()
+        return True
 
     # -- the mapper's interface ------------------------------------------
     def SetAutoAdjustSampleDistances(self, v):
@@ -300,6 +346,7 @@ class BlockVolumes:
             # array alive after the block is gone (seen with VTK 9.6.2).
             image.GetPointData().SetScalars(None)
             self._arrays.pop(key, None)
+            self._mask_of.pop(key, None)
             self._geometry.pop(key, None)
             if self._renderer is not None:
                 self._renderer.RemoveVolume(volume)
@@ -319,6 +366,14 @@ class BlockVolumes:
                 # Drawn in log10 (issue #328): a copy, the cache keeps the values.
                 from ._common import to_log10  # noqa: PLC0415
                 flat = to_log10(flat, self.log_floor)
+            if self.mask is not None:
+                # Through the default line mask (issue #790): written into a
+                # copy, held only while the block is shown. A copy of the block,
+                # never of the cube; the cache stays unmasked for the switch.
+                if np.shares_memory(flat, array):
+                    flat = flat.copy()
+                self.mask.apply(flat.reshape(nz, ny, nx), origin, spacing)
+            self._mask_of[key] = self.mask.signature if self.mask is not None else None
             self._arrays[key] = flat
             scalars = numpy_to_vtk(flat, deep=False, array_type=vtk.VTK_FLOAT)
             scalars.SetName("intensity")
@@ -426,6 +481,8 @@ class OutOfCoreCube:
         self._target: list = []
         self._source = None
         self._whole_side: int | None = None     # the 3-D texture side of the stereo block
+        self.proxy_grid: tuple[tuple[float, float, float], float] | None = None
+        self._closed = False
 
     # -- the coarse proxy ---------------------------------------------------
     def proxy(self) -> tuple[np.ndarray, tuple[float, float, float], float]:
@@ -438,7 +495,35 @@ class OutOfCoreCube:
         data = np.where(np.isfinite(data), data, np.float32(self.vmin)).astype(np.float32)
         spacing = float(2 ** level)
         offset = (spacing - 1.0) / 2.0
+        self.proxy_grid = ((offset, offset, offset), spacing)
         return data, (offset, offset, offset), spacing
+
+    # -- the decimated read the default line mask is searched on -----------------
+    def strided_read(self, stride: int) -> np.ndarray | None:
+        """Every ``stride``-th voxel of the cube along each axis (float32, blanks
+        NaN), read from the pyramid's level 0 a tile of bricks at a time: the
+        grid of ``cube[::s, ::s, ::s]`` the desktop's local preview searches
+        (``line_mask.preview_stride``), at a few tens of MB of memory a tile
+        beyond the result. A coarse level would not do: it is the mean of
+        ``2**level`` voxels per side, with a smaller noise than the preview's
+        samples, so the search could decide otherwise than Local does. None when
+        the session closed meanwhile."""
+        stride = max(1, int(stride))
+        data = self.pyramid._h5["level0/data"]  # noqa: SLF001 - the pyramid's own reader
+        shape = tuple(int(n) for n in self.shape)
+        out = np.empty(tuple(-(-n // stride) for n in shape), dtype=np.float32)
+        # Tiles of whole bricks (a multiple of the stride, so the samples fall on
+        # the cube's own grid): the file's lock is let go between them, and the
+        # frames' block reads are not kept waiting for the whole cube.
+        step = stride * -(-self.pyramid.brick // stride)
+        for z0 in range(0, shape[0], step):
+            for y0 in range(0, shape[1], step):
+                if self._closed:
+                    return None
+                tile = data[z0:z0 + step:stride, y0:y0 + step:stride, ::stride]
+                out[z0 // stride:z0 // stride + tile.shape[0],
+                    y0 // stride:y0 // stride + tile.shape[1]] = tile
+        return out
 
     # -- a sample of the full-resolution values ----------------------------
     def sample(self, voxels: int = 8_000_000) -> np.ndarray:
@@ -651,6 +736,7 @@ class OutOfCoreCube:
     def release_files(self) -> None:
         """Close the pyramid and the source file only, leaving the VTK
         blocks alone: for a close from a thread that may not touch them."""
+        self._closed = True             # a decimated read in progress stops
         if self._source is not None:
             self._source.close()
         self.pyramid.close()
