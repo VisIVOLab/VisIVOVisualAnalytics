@@ -248,11 +248,17 @@ class ModesMixin:
                 arr = numpy_to_vtk(flat, deep=False, array_type=vtk.VTK_FLOAT)
                 arr.SetName("intensity")
                 self._log_flat, self._log_array = flat, arr     # kept alive with the image
+                self._log_floor = floor
+                self._line_mask_log_fill = None             # a plain copy
                 img.GetPointData().SetScalars(arr)
             else:
                 img.GetPointData().SetScalars(linear)
                 self._log_flat = self._log_array = None
+                self._line_mask_log_fill = None
             img.Modified()
+            # The default line mask (#768): the copy the mapper reads is the one
+            # that is masked, and the array it leaves is brought up to date.
+            self._refresh_line_mask_fill_on_thread()
         if ooc is not None and getattr(ooc, "blocks", None) is not None:
             ooc.blocks.log_floor = floor
             ooc.blocks.clear()          # chosen and made again at the next frame

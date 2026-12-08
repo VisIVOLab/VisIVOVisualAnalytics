@@ -207,6 +207,7 @@ def _session_with_cube(cube):
     sess._vmin, sess._vmax = float(cube.min()), float(cube.max())
     arr = numpy_to_vtk(cube.ravel(), deep=True, array_type=vtk.VTK_FLOAT)
     sess._vtk_intensity_array = arr
+    sess._cube_flat_view = cube.ravel()
     sess._image_data = vtk.vtkImageData()
     sess._default_threshold = 6.0
     sess._default_range = None
@@ -381,5 +382,105 @@ def test_no_excluded_value_above_a_maximum_at_the_float32_limit():
         sess._line_mask_on = True
         sess.view.blend_mode = 2
         assert sess._line_mask_excluded_value() is None
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def _log_session(blend=0):
+    """A session with the mask on and the log scale on (issue #768)."""
+    cube = _cube(shape=(64, 160, 160), spikes=6000, spike_lo=5.0, spike_hi=60.0, line=2.5)
+    cube = np.abs(cube) + np.float32(0.01)      # positive: a log10 value everywhere
+    cube[3, 4, 5] = 0.0                         # one voxel with none (the floor)
+    sess = _session_with_cube(cube)
+    sess._start_line_mask(cube, sess._vmin, sess._vmax)
+    assert sess._line_mask is not None
+    sess.view.blend_mode = blend
+    return cube, sess
+
+
+def test_the_log_copy_is_drawn_through_the_mask():
+    from app.render_session._common import log_floor, to_log10
+    cube, sess = _log_session()
+    try:
+        sess._set_default_mask_on_thread(True)
+        sess._set_log_scalars_on_thread(True)
+        keep = sess._line_mask
+        floor = log_floor(cube)
+        drawn = sess._log_flat.reshape(cube.shape)
+        plain = to_log10(cube, floor).reshape(cube.shape)
+        assert np.array_equal(drawn[keep], plain[keep])         # kept voxels in log10
+        assert (drawn[~keep] == np.float32(floor)).all()        # the others below any threshold
+        # The array the image holds is the masked log copy.
+        assert sess._image_data.GetPointData().GetScalars() is sess._log_array
+        # Switching the mask off and on again, on the log scale.
+        sess._set_default_mask_on_thread(False)
+        assert np.array_equal(sess._log_flat.reshape(cube.shape), plain)
+        sess._set_default_mask_on_thread(True)
+        assert (sess._log_flat.reshape(cube.shape)[~keep] == np.float32(floor)).all()
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_the_mask_follows_the_scale_both_ways():
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    cube, sess = _log_session()
+    try:
+        sess._set_log_scalars_on_thread(True)
+        sess._set_default_mask_on_thread(True)                  # masked while log is drawn
+        keep = sess._line_mask
+        sess._set_log_scalars_on_thread(False)                  # back to values: masked too
+        lin = vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape)
+        assert np.array_equal(lin[keep], cube[keep]) and (lin[~keep] == sess._vmin).all()
+        sess._set_default_mask_on_thread(False)
+        sess._set_log_scalars_on_thread(True)
+        sess._set_default_mask_on_thread(False)
+        sess._set_log_scalars_on_thread(False)
+        assert np.array_equal(vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape), cube)
+        # Mask off in log, then on in values: the log copy is plain when drawn again.
+        sess._set_log_scalars_on_thread(True)
+        assert sess._line_mask_log_fill is None
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_minip_on_the_log_scale_closes_the_opacity_above_the_data_in_log10():
+    import vtk
+    cube, sess = _log_session(blend=2)
+    sess.view.explicit_tf = ([(0.0, 1, 1, 1)], [(0.0, 0.0), (1.0, 1.0)])
+
+    class _Mapper:
+        def SetBlendModeToMaximumIntensity(self): pass
+        def SetBlendModeToMinimumIntensity(self): pass
+        def SetBlendModeToComposite(self): pass
+
+    sess._volume_mapper = _Mapper()
+    try:
+        sess._set_default_mask_on_thread(True)
+        sess._set_log_scalars_on_thread(True)
+        keep = sess._line_mask
+        top = float(np.log10(cube.max()))
+        excluded = sess._line_mask_excluded_value()
+        assert excluded is not None and excluded > top
+        assert sess._line_mask_top() == pytest.approx(top)
+        drawn = sess._log_flat.reshape(cube.shape)
+        assert (drawn[~keep] == np.float32(excluded)).all()
+        tf = vtk.vtkPiecewiseFunction()
+        tf.AddPoint(0.0, 0.0)
+        tf.AddPoint(top, 1.0)
+        sess._close_opacity_above_data(tf)
+        assert tf.GetValue(top) == pytest.approx(1.0) and tf.GetValue(excluded) == 0.0
+        # Composite again: the floor, with no log10 redone (the kept voxels stay).
+        before = drawn[keep].copy()
+        sess.view.blend_mode = 0
+        sess._apply_blend_mode_on_thread(0)
+        assert (sess._log_flat.reshape(cube.shape)[~keep] < drawn[keep].min()).all()
+        assert np.array_equal(sess._log_flat.reshape(cube.shape)[keep], before)
+        # The values array is written again when the scale returns to values.
+        sess.view.blend_mode = 2
+        sess._apply_blend_mode_on_thread(2)
+        sess._set_log_scalars_on_thread(False)
+        from vtkmodules.util.numpy_support import vtk_to_numpy
+        lin = vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape)
+        assert (lin[~keep] == np.float32(sess._line_mask_excluded_value())).all()
     finally:
         sess._executor.shutdown(wait=False)
