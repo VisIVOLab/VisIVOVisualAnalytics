@@ -1,6 +1,6 @@
 """The shrinking-sphere centre on a large table reads it twice, not once a step
 (issue #641): same centre as the exact steps (``sample_rows=0``, the algorithm
-as it was), a bounded number of passes, a progress note, and the real Trieste
+as it was), a bounded number of passes, a progress note, and the real
 snapshot when it is on the machine."""
 from __future__ import annotations
 
@@ -264,7 +264,7 @@ def test_the_time_left_is_told_from_the_fraction_read():
 
 # ── The real run ─────────────────────────────────────────────────────────────
 
-REAL = Path("/Users/fvitello/Downloads/DemoData/Gadget/snap_148_adamiano")
+REAL = Path("/Users/fvitello/Downloads/DemoData/Gadget/snap_148")
 GROUP_0 = np.array([2752.19, -6803.44, 2868.28])      # FoF group 0, comoving kpc/h
 #: The exact steps (sample_rows=0, the algorithm as it was) on all 44.8 M gas
 #: particles: 184 passes, 848 s with the files cached; the sampled search's 2
@@ -274,9 +274,9 @@ EXACT_GAS_PEAK = np.array([2621.916, -6841.634, 2751.592])
 
 
 @pytest.mark.skipif(not (REAL / "snap_148.0").is_file(),
-                    reason="the Trieste snap_148 run is not on this machine")
+                    reason="the snap_148 run is not on this machine")
 @pytest.mark.asyncio
-async def test_shrinking_sphere_on_the_44_million_gas_particles_of_the_trieste_run(
+async def test_shrinking_sphere_on_the_44_million_gas_particles_of_the_real_run(
         client, auth_headers):
     from app import gadget_snapshot as gs
     opened = (await client.post("/v1/catalogue/open", json={

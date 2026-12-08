@@ -181,7 +181,7 @@ Captured on macOS at 2× from the full screen (1512 × 948 points), not at
 
 | File | What must be on screen |
 |---|---|
-| `16-gadget-simulation-1.png` | The *Open simulation snapshot* dialog after *File ▸ Open…* on `DemoData/Gadget/snap_148_adamiano/snap_148.0`: the description (16 files, z = 0, the counts of the six particle types) and *Component to open* on *gas*. Capture the dialog only. |
+| `16-gadget-simulation-1.png` | The *Open simulation snapshot* dialog after *File ▸ Open…* on `DemoData/Gadget/snap_148/snap_148.0`: the description (16 files, z = 0, the counts of the six particle types) and *Component to open* on *gas*. Capture the dialog only. |
 | `16-gadget-simulation-2.png` | 3-D points window of the gas, *Gaussian splats* coloured by `rho`, a filament and the bright halo in view, catalogue table below, status bar *Local · sample 20,000 of 44,805,605 rows*. |
 | `16-gadget-simulation-3.png` | *Tools ▸ Phase Diagram (all gas)…*: n_H against temperature, both log, 64 × 64 bins, weight `mass`, colour bar in M☉ per bin, the three contours with their captions, the note *physical units, h = 0.72, a = 1 (z = 0); X_H = 0.76*, the closure line (44805605 binned, 3.74895e+14 M☉). Capture the dialog only. |
 | `16-gadget-simulation-4.png` | Same window zoomed on the halo after *Compare quantities*: four linked panes `rho`, `temperature`, `sound_speed`, `entropy`, each with its colour bar; *Session Data* listing the four quantities; sidebar *LINKED COMPARISON*. |

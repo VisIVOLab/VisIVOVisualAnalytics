@@ -2,7 +2,7 @@
 clock against astropy for the snapshot's own cosmology, the history's mass
 closure and rate definition, the instantaneous rate, the radii in physical kpc
 and in units of R_200, the route and its task with FITS/CSV exports, and the
-real Trieste run (snap_148, group 0) when it is on the machine."""
+real run (snap_148, group 0) when it is on the machine."""
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +37,7 @@ def _no_units_env(monkeypatch):
 # ── The clock ────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("omega0,omega_l,h", [
-    (0.24, 0.76, 0.72),        # the Trieste run
+    (0.24, 0.76, 0.72),        # a real run
     (0.3, 0.7, 0.7),
     (0.3, 0.5, 0.7),           # open: curvature
     (1.0, 0.0, 0.5),           # Einstein-de Sitter
@@ -543,13 +543,13 @@ def test_the_catalogue_radius_is_converted_to_the_particles_units():
 
 # ── The real run ─────────────────────────────────────────────────────────────
 
-REAL = Path("/Users/fvitello/Downloads/DemoData/Gadget/snap_148_adamiano")
+REAL = Path("/Users/fvitello/Downloads/DemoData/Gadget/snap_148")
 
 
 @pytest.mark.skipif(not (REAL / "group" / "group_tab_148.143").is_file(),
-                    reason="the Trieste snap_148 run is not on this machine")
+                    reason="the snap_148 run is not on this machine")
 @pytest.mark.asyncio
-async def test_star_formation_of_group_0_of_the_trieste_run(client, auth_headers, _isolated_exports):
+async def test_star_formation_of_group_0_of_the_real_run(client, auth_headers, _isolated_exports):
     async def open_path(path):
         out = (await client.post("/v1/catalogue/open", json={"path": path, "format": "csv"},
                                  headers=auth_headers)).json()

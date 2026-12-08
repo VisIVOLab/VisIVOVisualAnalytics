@@ -2,7 +2,7 @@
 stellar, gas and black-hole mass and SFR of every group or subhalo by the
 catalogue's own columns, its member runs or an aperture; the cell-grid kernel
 against a brute-force sum; the black-hole rules; the minimums; the refusals;
-the route, its task and exports; and the real Trieste run (snap_148) when it
+the route, its task and exports; and the real run (snap_148) when it
 is on the machine."""
 from __future__ import annotations
 
@@ -908,7 +908,7 @@ async def test_a_cancelled_export_leaves_no_file(client, auth_headers, tmp_path,
 
 # ── The real run ─────────────────────────────────────────────────────────────
 
-REAL = Path("/Users/fvitello/Downloads/DemoData/Gadget/snap_148_adamiano")
+REAL = Path("/Users/fvitello/Downloads/DemoData/Gadget/snap_148")
 
 
 async def _open(client, headers, path, ptype, fmt="gadget"):
@@ -925,9 +925,9 @@ async def _ask(client, headers, **body):
 
 
 @pytest.mark.skipif(not (REAL / "group" / "group_tab_148.143").is_file(),
-                    reason="the Trieste snap_148 run is not on this machine")
+                    reason="the snap_148 run is not on this machine")
 @pytest.mark.asyncio
-async def test_the_trieste_run_catalogue_and_aperture(client, auth_headers):
+async def test_the_real_run_catalogue_and_aperture(client, auth_headers):
     from app import gadget_snapshot as gsm
     cat = await _open(client, auth_headers, REAL / "group" / "group_tab_148.0", 0, "csv")
     stars = await _open(client, auth_headers, REAL / "snap_148.0", 4)

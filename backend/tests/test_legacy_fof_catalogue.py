@@ -6,7 +6,7 @@ every column read back across files, both byte orders, single and double
 precision, the optional SFR / black-hole blocks, classification (a file, its
 folder, the snapshot's folder), the same columns and units as the HDF5
 catalogue, the position frame (the snapshot kept centred on the origin), and
-one test on the real Trieste run (snap_148_adamiano) when it is present."""
+one test on a real run (snap_148) when it is present."""
 from __future__ import annotations
 
 import importlib.util
@@ -357,13 +357,13 @@ def test_a_profile_centre_takes_the_shifted_row(tmp_path):
     assert np.allclose(got, g["cm"][0] - BOX / 2, atol=1e-3)
 
 
-# ── The real run (Trieste, Gadget-3, black holes) ────────────────────────────
+# ── The real run (Gadget-3, black holes) ────────────────────────────
 
-REAL = Path("/Users/fvitello/Downloads/DemoData/Gadget/snap_148_adamiano")
+REAL = Path("/Users/fvitello/Downloads/DemoData/Gadget/snap_148")
 
 
 @pytest.mark.skipif(not (REAL / "group" / "group_tab_148.143").is_file(),
-                    reason="the Trieste snap_148 run is not on this machine")
+                    reason="the snap_148 run is not on this machine")
 def test_the_real_catalogue_of_snap_148():
     first = REAL / "group" / "group_tab_148.0"
     v = classify_path(REAL / "group")

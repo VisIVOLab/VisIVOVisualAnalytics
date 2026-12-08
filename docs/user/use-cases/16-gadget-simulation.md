@@ -10,7 +10,7 @@ files, so none needs the particles loaded first.
 
 ## You need
 
-- The Gadget snapshot `DemoData/Gadget/snap_148_adamiano`: a format-2,
+- The Gadget snapshot `DemoData/Gadget/snap_148`: a format-2,
   little-endian snapshot in 16 files, `snap_148.0` to `snap_148.15` (11 GB),
   at z = 0 with h = 0.72. It holds 44,805,605 gas particles, 58,839,936 dark
   matter, 543,870 disk, 1,606,625 bulge, 28,037,745 star and 2,625 black-hole
@@ -23,7 +23,7 @@ files, so none needs the particles loaded first.
 
 ### Open the snapshot
 
-1. Choose *File ▸ Open…*, go to `DemoData/Gadget/snap_148_adamiano` and open
+1. Choose *File ▸ Open…*, go to `DemoData/Gadget/snap_148` and open
    `snap_148.0`. Any file of the snapshot names all 16. The *Open simulation
    snapshot* dialog says what it holds:
 
