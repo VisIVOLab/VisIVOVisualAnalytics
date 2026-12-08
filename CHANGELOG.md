@@ -22,7 +22,10 @@ through a default mask, and every tool takes its parameters in the Inspector.
   *Default mask* box next to the threshold turns it off. Without a mask, the
   threshold and colour range now come from spectral structure rather than
   single-channel spikes. Local and Remote draw the same view, including the
-  log10 copy.
+  log10 copy. The mask reads its size cut from the cube's own noise at several
+  smoothing scales, so faint extended emission is kept and absorption is left
+  out (#769); it holds through the level-of-detail refine in Auto mode and is
+  computed for large cubes in Remote too (#769, #790).
 - **Image window: compare layers (#48, #577).** *Step* shows one layer at a
   time (PgUp/PgDn), *Swipe* splits the image between two layers with a
   draggable divider, and *Panels* (the *1 / 2 / 4* strip, a layer dropdown in
@@ -99,9 +102,11 @@ through a default mask, and every tool takes its parameters in the Inspector.
   electron abundance they assume stated; the stellar mass function and the
   black-hole luminosity function of a snapshot; the legacy `group_tab` FoF
   catalogue opens like the HDF5 one.
-- **Black-hole histories and run logs (#708, #595).** Histories of
+- **Black-hole histories and run logs (#708, #595, #786).** Histories of
   each black hole from the run's `blackhole_details` logs, indexed once and
-  listed in seconds afterwards; *Tools ▸ Run Log Plots…* plots and follows the
+  checked against an independent reader. On a cluster, an indexed run lists
+  its black holes in a fraction of a second and opens one history in under
+  half a second; new log lines update only the black holes they touch; *Tools ▸ Run Log Plots…* plots and follows the
   run's text logs (star formation, black holes) while the run writes them.
 - **Running simulations (#601).** New snapshots appear in the timeline, a
   snapshot still being written is refused with a notice, a diagnostic reruns on
