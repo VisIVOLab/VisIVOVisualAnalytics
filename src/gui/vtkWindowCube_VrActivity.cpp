@@ -87,6 +87,10 @@ void vtkWindowCube::setupHeadsetHub()
 
     this->m_actHeadsetActivity = new QAction(u"Headset Activity"_s, ui->menuTools);
     this->m_actHeadsetActivity->setCheckable(true);
+    // Greyed until a headset joins this session or has left activity in it
+    // (refreshHeadsetActivityEnabled); like Show on Headset, it has nothing to
+    // show without one.
+    this->m_actHeadsetActivity->setEnabled(false);
     this->m_actHeadsetActivity->setToolTip(
             u"What was done in the VR headset of this session, newest first: open its moment "
             u"maps, PV slices, spectra and cubes here. Settings in Inspector ▸ Parameters."_s);
@@ -159,6 +163,7 @@ void vtkWindowCube::refreshHeadsetPresence()
                           : u"No VR headset is connected to this session: open one with Open in "
                             u"VR Headset…"_s);
     }
+    this->refreshHeadsetActivityEnabled();
     if (this->m_headsetWatch) {
         const bool connected = !headsets.isEmpty() && (!this->m_headsetHub || this->m_headsetHub->supported());
         this->m_headsetWatch->setEnabled(connected);
@@ -338,8 +343,20 @@ void vtkWindowCube::ensureHeadsetActivityPanel()
     this->refreshHeadsetPresence();
 }
 
+void vtkWindowCube::refreshHeadsetActivityEnabled()
+{
+    if (!this->m_actHeadsetActivity)
+        return;
+    const bool connected = this->m_headsetHub && !this->m_headsetHub->headsets().isEmpty();
+    const bool hasEvents = this->m_headsetHub && !this->m_headsetHub->activity().events().isEmpty();
+    // An open panel stays usable: its rows are still the session's record.
+    this->m_actHeadsetActivity->setEnabled(connected || hasEvents
+                                           || this->m_actHeadsetActivity->isChecked());
+}
+
 void vtkWindowCube::refreshHeadsetActivity()
 {
+    this->refreshHeadsetActivityEnabled();
     this->followHeadsetLook();
     if (!this->m_headsetActivityList || !this->m_actHeadsetActivity
         || !this->m_actHeadsetActivity->isChecked())
