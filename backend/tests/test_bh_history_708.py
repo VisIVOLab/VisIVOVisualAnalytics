@@ -1079,3 +1079,159 @@ def test_the_folder_check_reads_a_few_files_and_stops(tmp_path, monkeypatch):
     monkeypatch.setattr("builtins.open", lambda p, *a, **k: opened.append(str(p)) or real_open(p, *a, **k))
     assert bd.folder_kind(folder) is None
     assert len(opened) <= bd.SNIFF_FILES
+
+
+# ── Reader fixes: repeated rows, ties in time, gas precision ─────────────────
+
+def _one_file_index(tmp_path, lines):
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    (folder / "blackhole_details_0.txt").write_text("".join(lines))
+    return bd.build_index(folder, workers=1), folder
+
+
+def test_short_steps_with_the_same_printed_time_mass_and_rate_are_all_kept(tmp_path):
+    """Time is printed with six digits: steps that differ in ``dt`` only are real steps."""
+    lines = [growth(5, k, 1.0, 1e-3, 0.0, 1e-2, t=0.5, dt=d, mnow=1e-3)
+             for k, d in enumerate((1e-9, 2e-9, 3e-9))]
+    index, _ = _one_file_index(tmp_path, lines)
+    rows, repeated = index.rows(5)
+    assert len(rows) == 3 and repeated == 0
+    assert sorted(rows["dt"]) == [1e-9, 2e-9, 3e-9]
+
+
+def test_a_row_identical_in_every_column_is_dropped_even_when_not_adjacent_in_file(tmp_path):
+    a = growth(5, 0, 1.0, 1e-3, 0.0, 1e-2, t=0.5, dt=1e-9, mnow=1e-3)
+    b = growth(5, 1, 1.0, 1e-3, 0.0, 1e-2, t=0.5, dt=2e-9, mnow=1e-3)
+    index, _ = _one_file_index(tmp_path, [a, b, a, b])
+    rows, repeated = index.rows(5)
+    assert len(rows) == 2 and repeated == 2
+
+
+def test_a_repeated_row_with_an_absent_value_is_still_a_repeat(tmp_path):
+    a = growth(5, 0, 1.0, 1e-3, 1e-6, 1e-2, cold=(1e-6, 0.5, float("nan"), 40.0))
+    index, _ = _one_file_index(tmp_path, [a, a])
+    rows, repeated = index.rows(5)
+    assert len(rows) == 1 and repeated == 1
+
+
+def test_mass_never_decreases_within_one_printed_time_across_task_files(tmp_path):
+    """The black hole moves from task 0 to task 1 and both print the same time: file order
+    would give a small loss of mass; the rows are ordered by mass at an equal time."""
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    t = 0.25
+    (folder / "blackhole_details_0.txt").write_text(
+        growth(9, 0, 1.0, 2.0e-3, 1e-6, 1e-2, t=t, dt=2e-9, mnow=2.002e-3)
+        + growth(9, 1, 1.0, 2.002e-3, 1e-6, 1e-2, t=t, dt=3e-9, mnow=2.004e-3))
+    (folder / "blackhole_details_1.txt").write_text(
+        growth(9, 2, 1.0, 1.999e-3, 1e-6, 1e-2, t=t, dt=1e-9, mnow=2.0e-3))
+    rows, repeated = bd.build_index(folder, workers=1).rows(9)
+    assert repeated == 0 and len(rows) == 3
+    assert np.all(np.diff(rows["mbh"]) >= 0) and np.all(np.diff(rows["mnow"]) >= 0)
+
+
+def test_equal_time_and_mass_are_ordered_by_mnow(tmp_path):
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    (folder / "blackhole_details_0.txt").write_text(
+        growth(9, 0, 1.0, 2e-3, 0.0, 1e-2, t=0.3, dt=1e-9, mnow=2.3e-3))
+    (folder / "blackhole_details_1.txt").write_text(
+        growth(9, 1, 1.0, 2e-3, 0.0, 1e-2, t=0.3, dt=2e-9, mnow=2.1e-3))
+    rows, _ = bd.build_index(folder, workers=1).rows(9)
+    assert list(rows["mnow"]) == [2.1e-3, 2.3e-3]
+
+
+def test_gas_columns_keep_values_below_the_single_precision_range(tmp_path):
+    line = growth(5, 0, 1.0, 1e-3, 1e-6, 1e-2, cold=(1e-6, 3.5e-42, 1.5e-39, 40.0),
+                  hot=(2e-45, 7e-40, 1e-310, 200.0))
+    index, _ = _one_file_index(tmp_path, [line])
+    rows, _ = index.rows(5)
+    assert rows["cold_rho"].dtype == np.float64
+    assert rows["cold_rho"][0] == pytest.approx(3.5e-42, rel=1e-12)
+    assert rows["cold_csnd"][0] == pytest.approx(1.5e-39, rel=1e-12)
+    assert rows["hot_mdot"][0] == pytest.approx(2e-45, rel=1e-12)
+    assert rows["hot_csnd"][0] == pytest.approx(1e-310, rel=1e-6)
+
+
+def test_an_index_of_an_older_format_is_rebuilt(tmp_path):
+    index, folder = _one_file_index(tmp_path, [growth(5, 0, 1.0, 1e-3, 0.0, 1e-2)])
+    manifest = Path(index.root) / "manifest.json"
+    stale = json.loads(manifest.read_text())
+    assert stale["version"] == bd.VERSION
+    stale["version"] = bd.VERSION - 1
+    manifest.write_text(json.dumps(stale))
+    again = bd.build_index(folder, workers=1)
+    assert again.manifest["version"] == bd.VERSION
+    assert again.rows(5)[0]["cold_rho"].dtype == np.float64
+
+
+def test_repeated_rows_with_an_absent_mass_are_still_found(tmp_path):
+    a = growth(5, 0, 1.0, float("nan"), 0.0, 1e-2, t=0.5, dt=1e-9, mnow=float("nan"))
+    b = growth(5, 1, 1.0, float("nan"), 0.0, 1e-2, t=0.5, dt=2e-9, mnow=float("nan"))
+    index, _ = _one_file_index(tmp_path, [a, b, a, b])
+    rows, repeated = index.rows(5)
+    assert len(rows) == 2 and repeated == 2
+
+
+def test_the_listing_endpoints_are_those_of_the_ordered_history(tmp_path):
+    """Two task files end on the same printed time and mass; the history ends on the larger
+    ``mnow`` and so must the table of black holes (final mass, position, last time), whatever
+    the order of the files."""
+    for names in ((0, 1), (1, 0)):
+        folder = tmp_path / f"bh{names[0]}"
+        folder.mkdir()
+        first = growth(9, 0, 1.0, 1.0e-3, 1e-6, 1e-2, t=0.2, dt=1e-9, mnow=1.001e-3)
+        end_a = growth(9, 1, 2.0, 2e-3, 0.0, 1e-2, t=0.3, dt=1e-9, mnow=2.3e-3)
+        end_b = growth(9, 2, 3.0, 2e-3, 0.0, 1e-2, t=0.3, dt=2e-9, mnow=2.1e-3)
+        (folder / f"blackhole_details_{names[0]}.txt").write_text(first + end_a)
+        (folder / f"blackhole_details_{names[1]}.txt").write_text(end_b)
+        index = bd.build_index(folder, workers=1)
+        rows, _ = index.rows(9)
+        table = index.bh_table()[0]
+        assert rows["mnow"][-1] == 2.3e-3 and rows["x"][-1] == 2.0
+        assert table["mnow_last"] == rows["mnow"][-1]
+        assert (table["x_last"], table["t_last"]) == (rows["x"][-1], rows["time"][-1])
+        assert (table["x_first"], table["mbh_first"]) == (rows["x"][0], rows["mbh"][0])
+        listed, units = listing_of(index)
+        assert listed["rows"][0]["final_mass"] == pytest.approx(
+            float(rows["mnow"][-1]) * units.mass_factor)
+        assert listed["rows"][0]["last_time"] == rows["time"][-1]
+
+
+def test_the_order_inside_a_shard_and_a_repeated_last_row_reach_the_table(tmp_path, monkeypatch):
+    """One file, equal time and mass, written in the wrong order and the last step logged
+    twice: the last row and the last step come from the ordered, deduplicated history."""
+    monkeypatch.setattr(bd, "SHARD_ROWS", 2)
+    folder = tmp_path / "bh"
+    folder.mkdir()
+    a = growth(9, 0, 1.0, 1e-3, 0.0, 1e-2, t=0.1, dt=1e-9, mnow=1e-3)
+    late = growth(9, 1, 2.0, 2e-3, 0.0, 1e-2, t=0.3, dt=1e-9, mnow=2.3e-3)
+    early = growth(9, 2, 3.0, 2e-3, 0.0, 1e-2, t=0.3, dt=2e-9, mnow=2.1e-3)
+    (folder / "blackhole_details_0.txt").write_text(a + late + early + late)
+    index = bd.build_index(folder, workers=1)
+    rows, repeated = index.rows(9)
+    table = index.bh_table()[0]
+    assert repeated == 1 and len(rows) == 3
+    assert table["mnow_last"] == rows["mnow"][-1] == 2.3e-3 and table["x_last"] == 2.0
+    assert table["step_last"] == pytest.approx(rows["time"][-1] - rows["time"][-2])
+
+
+def test_endpoints_tied_in_time_mass_and_rate_are_told_apart_by_the_rest_of_the_row(tmp_path):
+    """Two task files print the same step (same time, masses, rates, dt) at x=3 and x=1: the
+    history ends at 3 (the order of the remaining columns) whichever file is named first, and
+    so does the table; the same for the first row."""
+    for swap in (False, True):
+        folder = tmp_path / f"bh{int(swap)}"
+        folder.mkdir()
+        start = [growth(9, 0, x, 1e-3, 0.0, 1e-2, t=0.1, dt=1e-9, mnow=1e-3) for x in (3.0, 1.0)]
+        end = [growth(9, 1, x, 2e-3, 0.0, 1e-2, t=0.3, dt=1e-9, mnow=2e-3) for x in (3.0, 1.0)]
+        # each file holds the first row of one position and the final row of the other
+        texts = [start[0] + end[1], start[1] + end[0]]
+        for name, text in zip((1, 0) if swap else (0, 1), texts):
+            (folder / f"blackhole_details_{name}.txt").write_text(text)
+        index = bd.build_index(folder, workers=1)
+        rows, _ = index.rows(9)
+        table = index.bh_table()[0]
+        assert [rows["x"][0], rows["x"][-1]] == [1.0, 3.0]
+        assert [table["x_first"], table["x_last"]] == [rows["x"][0], rows["x"][-1]]

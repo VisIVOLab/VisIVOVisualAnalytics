@@ -1283,7 +1283,11 @@ files changed since) and `units`.
 step count, the last mass of each and the mean rate weighted by the step) and
 answers, per black hole, `columns` (lists, `null` where a value is not finite),
 `entries`, `points`, `rows_per_point`, `repeated_rows_dropped` (a restarted run
-logs a step twice) and the `mergers` it took part in; ids not in the logs are
+logs a step twice: only a row identical in every column is dropped, since the logs print
+the time with six digits and short steps can share time, mass and rate; rows of one
+printed time are ordered by `mbh`, then `Mnow`, so the mass never decreases within it;
+the listing's final mass, last time and positions use the same order and ignore a repeated row;
+every column is kept in double precision) and the `mergers` it took part in; ids not in the logs are
 in `missing`. Columns: `time` (scale factor of a comoving run), `redshift`,
 `time_gyr` (cosmic time, a cosmology needed), `mass` (the `mbh` of the step, in
 the unit of `units.mass_unit`), `eddington` (`mdot / mdot_edd`), `mdot_edd_msun_yr`,
