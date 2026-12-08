@@ -153,7 +153,14 @@ that, and a source one voxel wide (a bright unresolved point in one channel) is
 clipped and then removed by the link. A decimated preview is smoothed on its
 own, coarser grid. Negative structure that is not noise (the bowl round a source
 of an interferometer cube without short spacings) enlarges the noise's own
-components and so raises the size cut, which is the safe side. The mask is a default view, not a source finder
+components and so raises the size cut, which is the safe side. In a decimated preview, where the noise makes under 60
+components, a deep absorption feature of the size of a noise blob (a compact,
+strong one) is not told from a heavy-tailed field's patch and raises the height
+the emission beside it must reach: a 2 sigma source with a -4 sigma absorption of
+4 voxels' width has a mask in the full cube (Remote) and none in the preview at
+every 3rd voxel (Local). Absorption big enough to be told from noise, and a
+preview with too few noise components to tell anything (every 5th voxel), do not
+have this. The *Default mask* switch and the threshold are then the user's. The mask is a default view, not a source finder
 (SoFiA's reliability and its own tools are in Sources & Kinematics).
 
 Local and Remote use the same function: the preview answer carries the mask

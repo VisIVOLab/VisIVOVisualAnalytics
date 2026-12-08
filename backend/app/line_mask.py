@@ -94,6 +94,7 @@ NOISE_SAMPLE = 60
 #: emission by its height alone.
 DEPTH_MARGIN = 1.5
 SURE_MIRROR = 2.0
+MIN_TAIL = 5
 
 #: Voxels are clipped to this many σ about the median before the smoothing.
 CLIP_SIGMA = 3.5
@@ -410,7 +411,12 @@ def _scale_mask(cube: np.ndarray, finite: np.ndarray, noise, spectral_width: int
     sizes_neg = neg.sizes[1:]
     quiet = sizes_neg[~deep]
     structure = deep & (sizes_neg >= DOMINANT * max(int(quiet.max()) if quiet.size else 0, min_voxels))
-    reach = depth[np.isfinite(depth) & ~structure].max(initial=-np.inf)
+    tail = np.isfinite(depth) & ~structure
+    if np.count_nonzero(tail) < MIN_TAIL:
+        # No measured noise tail left: with nothing to tell structure from a
+        # heavy-tailed field's patches, nothing is called structure.
+        tail = np.isfinite(depth)
+    reach = depth[tail].max(initial=-np.inf)
     sure = height >= max(limit, SURE_MIRROR * reach)
     sizes_pos = pos.sizes[1:]
     size = reliable_size(sizes_pos, sizes_neg[~deep], min_voxels, fraction, margin)
