@@ -245,12 +245,40 @@ static QString filterDisplayText(const BackendTabularFilter &filter)
     return u"%1 %2 %3"_s.arg(filter.field, filter.op, filter.value);
 }
 
+// The places the window's own selections give a sphere to be centred on (#414):
+// asked when a button is pressed, so they follow what is selected by then.
+struct RegionCentreSources
+{
+    std::function<std::optional<visivo::selection::RegionCentre>()> particle;
+    std::function<std::optional<visivo::selection::RegionCentre>()> object;
+    /// Why there is no object to centre on, for the button's tooltip.
+    std::function<QString()> objectWhy;
+};
+
+static RegionCentreSources regionCentresOf(vtkWindowCatalogue3D *window)
+{
+    const QPointer<vtkWindowCatalogue3D> self(window);
+    return { [self]() -> std::optional<visivo::selection::RegionCentre> {
+                return self ? self->pickedRegionCentre() : std::nullopt;
+            },
+             [self]() -> std::optional<visivo::selection::RegionCentre> {
+                 return self ? self->subfindRegionCentre() : std::nullopt;
+             },
+             [self]() {
+                 QString why;
+                 if (self)
+                     self->subfindRegionCentre(&why);
+                 return why;
+             } };
+}
+
 // takenNames: the other regions' names. A new region is offered the first
 // free "Region N", and a name already in use is refused: the list, the
 // diagnostics and the backend tell regions apart by it.
 static std::optional<BackendTabularFilter> showSpatialFilterDialog(
         QWidget *parent, const QStringList &fields, const std::array<double, 6> &bounds,
-        const QStringList &takenNames, const BackendTabularFilter *existing = nullptr)
+        const QStringList &takenNames, const BackendTabularFilter *existing = nullptr,
+        const RegionCentreSources &centres = {})
 {
     auto *dlg = new QDialog(parent);
     dlg->setWindowTitle(existing ? u"Edit 3-D Region"_s : u"Select 3-D Region"_s);
@@ -329,6 +357,48 @@ static std::optional<BackendTabularFilter> showSpatialFilterDialog(
                                         ? existing->radius : std::sqrt(diagonal2) * 0.25);
     sphereValues[3]->setMinimum(std::numeric_limits<double>::min());
     sphereLayout->addRow(u"Radius"_s, sphereValues[3]);
+    // Around a particle picked in the view or a SubFind object selected in the
+    // session: its position, and for the object the radius its catalogue gives it.
+    auto *around = new QWidget(sphereWidget);
+    auto *aroundLayout = new QHBoxLayout(around);
+    aroundLayout->setContentsMargins(0, 0, 0, 0);
+    const auto centreButton = [&](const QString &text, const QString &tip,
+                                  const std::function<std::optional<visivo::selection::RegionCentre>()>
+                                          &source,
+                                  const std::function<QString()> &whyNot) {
+        auto *button = new QPushButton(text, around);
+        const bool available = static_cast<bool>(source) && source().has_value();
+        // Disabled, the tooltip says what is missing.
+        button->setToolTip(available || !whyNot ? tip : whyNot());
+        button->setEnabled(available);
+        QObject::connect(button, &QPushButton::clicked, dlg, [=]() {
+            const auto centre = source();
+            if (!centre)
+                return;
+            // The position is in the columns the catalogue calls x, y, z: the
+            // region's axes are those, whatever they were set to.
+            if (centre->fields.size() == 3) {
+                for (int i = 0; i < 3; ++i) {
+                    const int at = axes[i]->findText(centre->fields[i]);
+                    if (at >= 0)
+                        axes[i]->setCurrentIndex(at);
+                }
+            }
+            for (int i = 0; i < 3; ++i)
+                sphereValues[i]->setValue(centre->position[i]);
+            sphereValues[3]->setValue(
+                    visivo::selection::radiusAround(*centre, sphereValues[3]->value()));
+        });
+        aroundLayout->addWidget(button);
+    };
+    centreButton(u"Selected particle"_s,
+                 u"Centre the sphere on the particle picked in the view."_s, centres.particle,
+                 [] { return u"Pick a particle in the view first."_s; });
+    centreButton(u"SubFind object"_s,
+                 u"Centre the sphere on the SubFind group or subhalo selected in a catalogue "
+                 u"window of this snapshot, with its radius."_s,
+                 centres.object, centres.objectWhy);
+    sphereLayout->addRow(u"Around"_s, around);
 
     layout->addRow(u"Name"_s, name);
     layout->addRow(u"Shape"_s, shape);
@@ -1131,7 +1201,8 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                              }
                              const auto filter = showSpatialFilterDialog(
                                      this, fields, bounds,
-                                     visivo::selection::regionNames(this->activeFilters));
+                                     visivo::selection::regionNames(this->activeFilters),
+                                     nullptr, regionCentresOf(this));
                              if (!filter)
                                  return;
                              this->activeFilters.push_back(*filter);
@@ -1166,7 +1237,7 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                         updated = showSpatialFilterDialog(
                                 this, filterableFields, bounds,
                                 visivo::selection::regionNames(this->activeFilters, row),
-                                &current);
+                                &current, regionCentresOf(this));
                     } else {
                         updated = showAddFilterDialog(this, filterableFields, &current);
                     }

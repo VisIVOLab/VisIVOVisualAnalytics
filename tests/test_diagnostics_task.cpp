@@ -322,6 +322,47 @@ void TestDiagnosticsTask::aTaskThatFailsIsAnErrorNotARetry()
     }
 }
 
+void TestDiagnosticsTask::percentilesAreAskedForAndRead()
+{
+    QJsonObject withStatistics = diagnosticsResult();
+    withStatistics.insert(u"sum"_s, 4.0e6);
+    withStatistics.insert(u"percentiles"_s,
+                          QJsonArray{ QJsonObject{ { u"percentile"_s, 16.0 }, { u"value"_s, 1.5 } },
+                                      QJsonObject{ { u"percentile"_s, 50.0 }, { u"value"_s, 2.5 } } });
+    MockBackend backend([&](const Request &r) -> Reply {
+        if (r.path == "/v1/tasks/catalogue_diagnostics")
+            return { 200, kCreated };
+        if (r.path == "/v1/tasks/t1")
+            return { 200, taskStatus(u"completed"_s, 1.0, withStatistics) };
+        return { 404, QJsonObject{ { u"detail"_s, u"Not Found"_s } } };
+    });
+    visivo::BackendTaskControl control;
+    QFutureWatcher<BackendCatalogueDiagnosticsResponse> watcher;
+    const QString url = backend.url();
+    watcher.setFuture(QtConcurrent::run([url, &control]() {
+        BackendCatalogueDiagnosticsRequest req = request();
+        req.percentiles = { 16.0, 50.0 };
+        return BackendClient(url).catalogueDiagnosticsFollowingTask(req, &control);
+    }));
+    QTRY_VERIFY_WITH_TIMEOUT(watcher.isFinished(), 10000);
+    const BackendCatalogueDiagnosticsResponse result = watcher.result();
+    QVERIFY2(result.valid, qPrintable(result.error));
+    QCOMPARE(result.sum, 4.0e6);
+    QCOMPARE(result.percentiles.size(), 2);
+    QCOMPARE(result.percentiles[1].percentile, 50.0);
+    QCOMPARE(result.percentiles[1].value, 2.5);
+    QJsonObject body;
+    for (const Request &r : backend.requests)
+        if (r.path == "/v1/tasks/catalogue_diagnostics")
+            body = r.body;
+    QCOMPARE(body.value(u"percentiles"_s).toArray(), (QJsonArray{ 16.0, 50.0 }));
+
+    // An older backend sends neither: the sum is unknown, not zero.
+    const auto old = BackendClient::parseCatalogueDiagnostics(diagnosticsResult());
+    QVERIFY(std::isnan(old.sum));
+    QVERIFY(old.percentiles.isEmpty());
+}
+
 void TestDiagnosticsTask::anOlderBackendFallsBackToTheSynchronousRoute()
 {
     MockBackend backend([](const Request &r) -> Reply {

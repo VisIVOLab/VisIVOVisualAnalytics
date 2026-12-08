@@ -134,14 +134,23 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
   with *Inside* or *Outside*, pre-filled from the scene bounds. Names default
   to *Region 1*, *Region 2* …, and a name already in use is refused. Regions
   combine with the other filters, act on the whole table on the backend, and
-  last while the window is open.
+  last while the window is open. For a *Sphere*, *Selected particle* and
+  *SubFind object* (under *Around*) put its centre on the particle picked in
+  the view or on the group or subhalo selected in a SubFind window of the same
+  snapshot, the latter with the radius its catalogue gives it (R_200, or the
+  column its markers are sized by); the other fields stay editable.
 - *Tools ▸ Smoothed Slice / Cube…*: the SPH-interpolated image or grid of a
   gas quantity, for figures; see
   [Gadget snapshots](gadget-snapshots.md#smoothed-slices-and-grids).
 - *Tools ▸ Selection Diagnostics…*: an exact histogram and summary
   statistics of one quantity, optionally weighted, over every row the
   **applied** filters match (those last sent with *Apply*), not only the
-  loaded ones. It follows a new *Apply* while open. It runs as a backend
+  loaded ones. The summary line gives the count, range, mean, σ and sum, and
+  the median with the 1, 5, 16, 25, 75, 84, 95 and 99th percentiles of the
+  finite values, as numpy's `percentile` gives them: exact up to four million
+  finite rows, and beyond that read to better than a millionth of the
+  quantity's range (a mass or density spanning decades is binned in its
+  logarithm); they are not weighted, and *Save CSV…* keeps them as comment lines. It follows a new *Apply* while open. It runs as a backend
   task: the progress bar shows how far it has gone, and *Cancel* stops the
   task. It takes one of the session's compute slots, so while a moment map or
   a ray-traced render holds them the dialog says the backend is busy. *Save CSV…* keeps the numbers with

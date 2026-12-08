@@ -64,6 +64,10 @@ right window.
 - *What is the comoving distance at redshift 0.1?*: `cosmology_distance`
   (Planck18).
 - In the Catalogue 3D window, *What is the redshift range?*: `catalogue_summary`.
+- In a Catalogue 3D window with filters or 3-D regions applied, *What is the
+  median gas mass in the selection?*: `catalogue_summary` with `field`, over
+  exactly the rows the window shows (their count, and the column's sum, mean,
+  median and percentiles), besides the whole table's summary.
 - On a Gadget-4 SubFind catalogue, *Are the subhalo velocities peculiar?*: `catalogue_summary` with `subfind_velocity_check`, against the snapshot beside it.
 
 ## Evidence under each answer

@@ -6,6 +6,8 @@
 #include "CatalogueSelectionState.h"
 #include "SubfindTargetFraming.h"
 
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QTest>
 
 #include <cmath>
@@ -322,6 +324,37 @@ void TestCatalogueSelection::cameraJsonRoundTrips()
 }
 
 using namespace Qt::StringLiterals;
+
+void TestCatalogueSelection::aSphereAroundAnObjectTakesItsRadiusWhenItHasOne()
+{
+    // A picked particle has no radius: the sphere keeps the one the dialog had.
+    visivo::selection::RegionCentre particle{ { 1.0, 2.0, 3.0 }, 0.0, u"the selected particle"_s };
+    QCOMPARE(visivo::selection::radiusAround(particle, 250.0), 250.0);
+    // A SubFind object brings its own (R_200 or the column its markers are sized by).
+    visivo::selection::RegionCentre halo{ { 1.0, 2.0, 3.0 }, 812.5, u"subhalo 0"_s };
+    QCOMPARE(visivo::selection::radiusAround(halo, 250.0), 812.5);
+    // A missing or unusable radius is no radius.
+    halo.radius = std::numeric_limits<double>::quiet_NaN();
+    QCOMPARE(visivo::selection::radiusAround(halo, 250.0), 250.0);
+    halo.radius = -3.0;
+    QCOMPARE(visivo::selection::radiusAround(halo, 250.0), 250.0);
+}
+
+void TestCatalogueSelection::theFiltersTheCopilotIsSentAreTheOnesAQuerySends()
+{
+    const std::vector<BackendTabularFilter> filters{ region(u"Halo"_s),
+                                                     predicate(u"type"_s, u"4"_s) };
+    const QJsonArray json = BackendClient::tabularFiltersJson(filters);
+    QCOMPARE(json.size(), 2);
+    const QJsonObject sphere = json[0].toObject();
+    QCOMPARE(sphere.value(u"name"_s).toString(), u"Halo"_s);
+    QVERIFY(sphere.contains(u"sphere"_s));
+    QVERIFY(!sphere.contains(u"field"_s));
+    const QJsonObject cut = json[1].toObject();
+    QCOMPARE(cut.value(u"field"_s).toString(), u"type"_s);
+    QCOMPARE(cut.value(u"value"_s).toString(), u"4"_s);
+    QVERIFY(BackendClient::tabularFiltersJson({}).isEmpty());
+}
 
 void TestCatalogueSelection::aOneClickConditionJoinsTheAppliedFiltersOnly()
 {

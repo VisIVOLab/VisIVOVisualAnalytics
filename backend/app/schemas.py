@@ -869,6 +869,14 @@ class CatalogueDiagnosticsRequest(BaseModel):
     filters: list[TabularFilter] = []
     range_min: float | None = None
     range_max: float | None = None
+    # Percentiles of the unweighted finite values (the median is 50), and
+    # with them the sum: the statistics of a selection (issue #414).
+    percentiles: list[float] = Field(default_factory=list, max_length=16)
+
+
+class CataloguePercentile(BaseModel):
+    percentile: float
+    value: float
 
 
 class CatalogueDiagnosticsResponse(BaseModel):
@@ -883,7 +891,9 @@ class CatalogueDiagnosticsResponse(BaseModel):
     minimum: float = 0.0
     maximum: float = 0.0
     mean: float = 0.0
+    sum: float = 0.0
     stddev: float = 0.0
+    percentiles: list[CataloguePercentile] = []
     weighted_mean: float | None = None
     weight_sum: float | None = None
     bin_edges: list[float] = []

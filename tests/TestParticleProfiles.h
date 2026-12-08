@@ -74,6 +74,7 @@ private slots:
     void aBlackHoleSeriesIsParsedAndWrittenAsCsv();
     void theLogsFolderIsRememberedPerRun();
     void anOlderBackendIsToldToUpdateForTheBlackHoleRoutes();
+    void anObjectOfAnotherSnapshotIsNeverACentre();
 };
 
 #endif

@@ -1612,6 +1612,18 @@ inline SnapshotIdentity snapshotHeadersAgree(const QJsonObject &a, const QJsonOb
     return compared ? SnapshotIdentity::Yes : SnapshotIdentity::Unknown;
 }
 
+/// Whether a SubFind catalogue is of the snapshot a particle table was opened
+/// from, given what the files' places and the headers say (see
+/// snapshotOfCatalogue, snapshotHeadersAgree): the files decide when they can,
+/// the headers when they cannot, and a doubt is a No. A region or a profile is
+/// never centred on an object of another snapshot.
+inline bool catalogueMatchesSnapshot(SnapshotIdentity files, SnapshotIdentity headers)
+{
+    if (files == SnapshotIdentity::Yes)
+        return true;
+    return files == SnapshotIdentity::Unknown && headers == SnapshotIdentity::Yes;
+}
+
 /// One open gas window, as seen from a SubFind catalogue.
 struct GasWindowCandidate
 {

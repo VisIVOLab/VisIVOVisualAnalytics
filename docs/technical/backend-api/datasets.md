@@ -560,16 +560,22 @@ Exact histogram and summary moments over the complete filtered population:
   "bins": 64,
   "range_min": 1e-12,
   "range_max": 1e-3,
+  "percentiles": [16, 50, 84],
   "filters": [
     { "field": "x", "op": ">=", "value": "-1000" }
   ]
 }
 ```
 
-`weight_field` and the range (both ends or neither) are optional; `bins` is
-between 4 and 512. The response contains `selected_rows`, `finite_rows`,
+`weight_field`, the range (both ends or neither) and `percentiles` (at most
+16, each strictly between 0 and 100) are optional; `bins` is between 4 and
+512. The response contains `selected_rows`, `finite_rows`,
 extrema, mean and standard deviation (population, combined chunk by chunk with
-Chan's update, so it keeps its digits far from zero), optional `weighted_mean`
+Chan's update, so it keeps its digits far from zero), the `sum` of the finite
+values, `percentiles` (`[{percentile, value}]`, in the order asked, of the
+finite values, unweighted, with numpy's default definition: exact when at most
+four million finite rows were selected, within 3e-8 of the column's range
+beyond), optional `weighted_mean`
 and `weight_sum`, `bin_edges`, `counts`, the field and weight units, and
 textual weighting and selection provenance. Counts are floating point because
 weighted bins contain sums of weights. A loaded table is read a million rows
@@ -581,8 +587,11 @@ The same request and computation as a task, for a table large enough that the
 two passes take a while: the answer is `{task_id, status: "running"}`. It
 takes one of the session's compute slots until the computation ends (HTTP 429
 when none comes free), as the other heavy tasks do.
-`GET /v1/tasks/{task_id}` gives `progress` (0 to 1 over both passes; one pass
-when the range is given) and, once `completed`, `result`, the diagnostics
+`GET /v1/tasks/{task_id}` gives `progress` (0 to 1 over the passes: the moments;
+a second one for the histogram of an automatic range and the percentiles'
+coarse histogram; a third for the percentiles' refinement, made only when
+`percentiles` is not empty and more than four million finite rows were
+selected) and, once `completed`, `result`, the diagnostics
 response above (`valid: false` with the reason for an unknown field or a bad
 range). `DELETE /v1/tasks/{task_id}` stops it between two chunks (status
 `cancelled`).

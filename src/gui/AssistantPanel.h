@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <functional>
+
 class QLineEdit;
 class QPushButton;
 class QTextBrowser;
@@ -42,6 +44,14 @@ public:
     /// when the view registered under its own rather than its dataset id:
     /// views that share a dataset (comparison views) each have their own.
     void setActionTarget(const QString &key) { m_actionTarget = key; }
+    /// The rows the host window shows, as the filters and 3-D regions it has
+    /// applied (the tabular routes' JSON): asked at each question, so the
+    /// copilot's catalogue_summary can describe the selection and not only
+    /// the whole table (issue #414). A viewer without selections sets none.
+    void setSelectionSource(std::function<QJsonArray()> source)
+    {
+        m_selectionSource = std::move(source);
+    }
 
     /// Example starter questions shown as clickable chips while the conversation
     /// is empty (discoverability). Each viewer passes prompts tailored to its
@@ -118,6 +128,7 @@ private:
     QString m_token;
     QString m_datasetId;
     QString m_actionTarget;
+    std::function<QJsonArray()> m_selectionSource;
     bool m_busy{ false };
     /// A Settings change landed while the panel was busy; applied on release.
     bool m_providerApplyPending{ false };

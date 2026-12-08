@@ -181,8 +181,69 @@ _CATALOGUE_SUFFIX_FMT = {
 }
 
 
+#: The percentiles a selection's statistics give (the median among them).
+SELECTION_PERCENTILES = (1.0, 16.0, 50.0, 84.0, 99.0)
+
+
 def _catalogue_summary(path: str | None, params: dict[str, Any],
                        context: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The whole table's summary (``_table_summary``) and, when the window
+    that asked has filters or 3-D regions applied (``_selection_filters`` of the
+    context, sent by the desktop), what its selection holds: the rows it
+    selects and, for the numeric column ``field`` asked, the sum, mean,
+    percentiles and range over those rows (the Selection Diagnostics' own
+    computation, routers/catalogue.py: one code path, on every particle format)."""
+    out = _table_summary(path, params, context)
+    filters = (context or {}).get("_selection_filters")
+    if filters:
+        out["selection"] = _selection_summary(out, params, context, filters)
+        out["columns_scope"] = "the whole table; see `selection` for the rows the window shows"
+    return out
+
+
+def _selection_summary(whole: dict[str, Any], params: dict[str, Any],
+                       context: dict[str, Any], filters) -> dict[str, Any]:
+    """The ``selection`` block of a catalogue_summary (see above)."""
+    from ..routers.catalogue import (  # noqa: PLC0415
+        NoFiniteValues, _diagnostic_selection, _run_diagnostics)
+    from ..schemas import CatalogueDiagnosticsRequest  # noqa: PLC0415
+
+    # From the table's own field list: the summary's columns stop at max_columns.
+    numeric = [f["name"] for f in (context.get("fields") or whole.get("columns", ()))
+               if f.get("type") in ("int", "float")]
+    field = params.get("field")
+    if field is not None and field not in numeric:
+        return {"filters": _diagnostic_selection(filters),
+                "error": f"{field!r} is not a numeric column of the table."}
+    if field is None and not numeric:
+        return {"filters": _diagnostic_selection(filters),
+                "error": "the table has no numeric column to count the selection by."}
+    request = CatalogueDiagnosticsRequest(
+        dataset_id="", field=field or numeric[0], bins=4, filters=filters,
+        percentiles=list(SELECTION_PERCENTILES) if field else [])
+    try:
+        result = _run_diagnostics(context, request)
+    except NoFiniteValues as exc:
+        # An empty selection, or one where the column is blank: still a count.
+        return {"filters": _diagnostic_selection(filters), "selected_rows": exc.selected_rows,
+                "finite_rows": 0, "note": str(exc)}
+    except Exception as exc:  # noqa: BLE001 - reported to the model, not raised
+        return {"filters": _diagnostic_selection(filters), "error": str(exc)}
+    out: dict[str, Any] = {"filters": result.selection, "selected_rows": result.selected_rows}
+    if field:
+        out.update({
+            "field": field, "unit": result.field_unit, "finite_rows": result.finite_rows,
+            "min": result.minimum, "max": result.maximum, "mean": result.mean,
+            "sum": result.sum, "stddev": result.stddev,
+            "percentiles": {f"p{p.percentile:g}": p.value for p in result.percentiles}})
+    else:
+        out["hint"] = ("pass field=<numeric column> for its sum, mean, median and "
+                       "percentiles over the selected rows")
+    return out
+
+
+def _table_summary(path: str | None, params: dict[str, Any],
+                   context: dict[str, Any] | None = None) -> dict[str, Any]:
     """Structure + per-column numeric ranges of the loaded point catalogue.
 
     Operates on the catalogue the desktop opened (CSV / VOTable / FITS-table /
@@ -1238,13 +1299,19 @@ TOOLS: dict[str, AssistantTool] = {
                 "subfind_velocity_check=N also compares the N most massive "
                 "subhalos' stored velocity with their member particles' in the "
                 "snapshot beside it, and says which velocity convention "
-                "(svel=) the catalogue uses."
+                "(svel=) the catalogue uses. When the window has filters or 3-D "
+                "regions applied the answer also carries `selection`: how many "
+                "rows they select and, with field=<column>, that column's sum, "
+                "mean, median and percentiles over exactly those rows."
             ),
             parameters={
                 "type": "object",
                 "properties": {
                     "max_columns": {"type": "integer"},
                     "subfind_velocity_check": {"type": "integer"},
+                    "field": {"type": "string",
+                              "description": "A numeric column to describe over the "
+                                             "window's selected rows."},
                 },
                 "additionalProperties": False,
             },

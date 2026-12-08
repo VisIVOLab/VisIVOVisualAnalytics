@@ -883,6 +883,16 @@ struct BackendCatalogueDiagnosticsRequest
     QString weightField;
     int bins{ 64 };
     std::vector<BackendTabularFilter> filters;
+    /// Percentiles (each between 0 and 100, exclusive) of the field's finite
+    /// values over the selection, the median being 50; none asked, none read.
+    QVector<double> percentiles;
+};
+
+/// One percentile of a selection's column (BackendCatalogueDiagnosticsResponse).
+struct BackendPercentile
+{
+    double percentile{ 0.0 };
+    double value{ 0.0 };
 };
 
 struct BackendCatalogueDiagnosticsResponse
@@ -901,7 +911,9 @@ struct BackendCatalogueDiagnosticsResponse
     double minimum{ 0.0 };
     double maximum{ 0.0 };
     double mean{ 0.0 };
+    double sum{ 0.0 };   ///< of the finite values; an older backend does not say (NaN)
     double stddev{ 0.0 };
+    QVector<BackendPercentile> percentiles;   ///< as asked, in the order asked
     std::optional<double> weightedMean;
     std::optional<double> weightSum;
     QVector<double> binEdges;
@@ -2929,6 +2941,10 @@ public:
     /// A diagnostics response from its JSON (the route's answer or the
     /// task's result).
     static BackendCatalogueDiagnosticsResponse parseCatalogueDiagnostics(const QJsonObject &object);
+    /// @p filters as the backend's tabular routes take them (field comparisons,
+    /// named boxes and spheres): the same list a query, a diagnostics run and
+    /// the copilot's question each send.
+    static QJsonArray tabularFiltersJson(const std::vector<BackendTabularFilter> &filters);
     /** POST @p route (a /v1/tasks/... path) with @p body: the task it started. */
     BackendTaskCreateResult createCatalogueTask(const QString &route,
                                                 const QJsonObject &body) const;

@@ -1289,6 +1289,12 @@ void vtkWindowCatalogue3D::setupWorkspaceDocks()
             // By this window's own key: comparison views share the dataset id,
             // and the last one registered took every view's actions (#446).
             this->m_copilot->setActionTarget(this->m_copilotRouteKey);
+            // The rows this window shows: the copilot's catalogue_summary describes them.
+            const QPointer<vtkWindowCatalogue3D> self(this);
+            this->m_copilot->setSelectionSource([self]() {
+                return self ? BackendClient::tabularFiltersJson(self->m_appliedFilters.filters())
+                            : QJsonArray();
+            });
             CopilotActionRouter::instance()->registerTarget(
                     this->remoteDatasetId, this,
                     [this](const QList<QJsonObject> &acts) { this->applyCopilotActions(acts); },

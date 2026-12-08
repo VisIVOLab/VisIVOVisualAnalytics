@@ -111,6 +111,12 @@ files, so none needs the particles loaded first.
    by its own sound speed; negative values fall in. All 44,805,605 gas
    particles are binned in about 30 s.
 
+   The same particle can centre a region: in *Select 3-D region…* choose
+   *Sphere* and press *Selected particle* under *Around* (or *SubFind object*,
+   which also brings the group's radius), then *Tools ▸ Selection Diagnostics…
+   ▸ Histogram* gives the sum, median and percentiles of any quantity over the
+   particles inside.
+
    ```{figure} img/16-gadget-simulation-5.png
    :alt: The Selection Diagnostics Profile tab with the radial Mach number v_r / c_s against r in comoving kpc/h on a log axis, the median near zero inside 1000 kpc/h and falling to about minus 6 near 8000 kpc/h, with the 16th and 84th percentiles.
    :width: 80%

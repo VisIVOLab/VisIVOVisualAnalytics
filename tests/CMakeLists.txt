@@ -337,6 +337,8 @@ add_executable(VisIVOTests
     test_diagnostics_task.cpp
     TestParticleProfiles.h
     test_particle_profiles.cpp
+    TestSelectionStatistics.h
+    test_selection_statistics.cpp
     TestAlmaArchive.h
     test_alma_archive.cpp
     TestMassFunctions.h

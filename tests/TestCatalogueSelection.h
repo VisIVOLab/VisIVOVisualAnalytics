@@ -27,4 +27,6 @@ private slots:
     void theFramingLineGoesToTheInspectorAndTheStatusBar();
     void cameraJsonRoundTrips();
     void aOneClickConditionJoinsTheAppliedFiltersOnly();
+    void aSphereAroundAnObjectTakesItsRadiusWhenItHasOne();
+    void theFiltersTheCopilotIsSentAreTheOnesAQuerySends();
 };
