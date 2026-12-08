@@ -2764,6 +2764,7 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
 
     this->stack->SetActiveLayer(this->layers->getMasterIndex());
     this->layerController->activateLayer(this->layers->getMasterIndex());
+    this->refreshColourBarTitle();
     auto *imageData = this->layers ? this->layers->getImageData(this->layers->getMasterIndex()) : nullptr;
     auto *lut = this->layers ? this->layers->getLookupTable(this->layers->getMasterIndex()) : nullptr;
     // Radio convention: render NaN pixels as transparent so the mosaic
@@ -3669,6 +3670,7 @@ void vtkWindowImage::showCurrentLayerSettings()
     ui->sliderOpacity->setValue(state.opacityPercent);
 
     this->layerController->activateLayer(index);
+    this->refreshColourBarTitle();
     this->vtkRender();
 }
 

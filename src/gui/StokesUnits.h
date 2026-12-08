@@ -35,6 +35,18 @@ inline double fractionalPolarisation(double i, double q, double u, double factor
     return std::sqrt(qu * qu + uu * uu) / iu;
 }
 
+/// What a layer of a polarisation set is: the base and its Stokes companions, or a map
+/// computed from them. The image window keeps one per layer (vtkWindowImage::StokesRole).
+enum class Role {
+    None, I, Q, U, V,
+    DerivedP,     ///< Linear pol intensity √(Q²+U²)
+    DerivedPA,    ///< Linear pol angle ½·atan2(U,Q) in degrees
+    DerivedFrac,  ///< Fractional pol P/I
+    DerivedPdb,   ///< Bias-corrected P  √(max(0, P²−σ²))
+    DerivedAlpha, ///< Spectral index   α = log(S₂/S₁) / log(ν₂/ν₁)
+    DerivedRM,    ///< Faraday rotation measure (rad m⁻²)
+};
+
 /// What a layer's values measure, for the title of its colour bar.
 enum class ValueKind {
     Brightness,      ///< Stokes maps and P: in the unit the base is shown in
@@ -59,6 +71,37 @@ inline QString valueTitle(ValueKind kind, const QString &brightnessUnit)
         break;
     }
     return {};
+}
+
+/// What the values of a layer of this role measure: a brightness for the base, Q/U/V, P and
+/// the debiased P; an angle, a ratio (P/I and the spectral index have no unit) or a rotation
+/// measure for the other derived maps.
+inline ValueKind valueKindOf(Role role)
+{
+    switch (role) {
+    case Role::DerivedPA:
+        return ValueKind::AngleDegrees;
+    case Role::DerivedFrac:
+    case Role::DerivedAlpha:
+        return ValueKind::Dimensionless;
+    case Role::DerivedRM:
+        return ValueKind::RotationMeasure;
+    case Role::None:
+    case Role::I:
+    case Role::Q:
+    case Role::U:
+    case Role::V:
+    case Role::DerivedP:
+    case Role::DerivedPdb:
+        break;
+    }
+    return ValueKind::Brightness;
+}
+
+/// The colour-bar title of a layer of this role, given the unit the base is shown in.
+inline QString roleValueTitle(Role role, const QString &brightnessUnit)
+{
+    return valueTitle(valueKindOf(role), brightnessUnit);
 }
 
 }   // namespace visivo::stokes

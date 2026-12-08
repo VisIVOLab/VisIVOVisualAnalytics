@@ -18,6 +18,7 @@
 #include "WcsAxisTicks.h"
 #include "SkyCursorOverlay.h"
 #include "SkyProjection.h"
+#include "StokesUnits.h"
 #include "AstroUtils.h"
 #include "app/DatasetUsers.h"
 #include "LinkedDatasetSky.h"
@@ -1672,15 +1673,7 @@ public:
         QString error;
     };
 
-    enum class StokesRole {
-        None, I, Q, U, V,
-        DerivedP,     ///< Linear pol intensity √(Q²+U²)
-        DerivedPA,    ///< Linear pol angle ½·atan2(U,Q) in degrees
-        DerivedFrac,  ///< Fractional pol P/I
-        DerivedPdb,   ///< Bias-corrected P  √(max(0, P²−σ²))
-        DerivedAlpha, ///< Spectral index   α = log(S₂/S₁) / log(ν₂/ν₁)
-        DerivedRM,    ///< Faraday rotation measure (rad m⁻²)
-    };
+    using StokesRole = visivo::stokes::Role;   ///< what a layer of a polarisation set is
 
 private:
     QHash<int, StokesRole> m_stokesRoles;  ///< layer index → Stokes role
@@ -1708,6 +1701,8 @@ private:
     /// brightness unit for an intensity map, degrees for a polarisation angle,
     /// none for a ratio or an index, rad/m^2 for a rotation measure.
     QString layerValueUnit(int layerRow) const;
+    /// The plain view's colour bar says the unit of the layer it shows (layerValueUnit).
+    void refreshColourBarTitle();
     /// The BUNIT spelling of the unit shown, empty for the file's own (what an export
     /// is asked to come out in).
     QString brightnessDisplayUnit() const;

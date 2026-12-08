@@ -149,6 +149,29 @@ ViewportAssembly viewportAssembly(double x0, double y0, double x1, double y1,
     return va;
 }
 
+bool sameSampledGrid(const GridGeometry &a, const GridGeometry &b)
+{
+    // A thousandth of a pixel: invisible, and four orders above the round-off.
+    constexpr double kTolerancePx = 1e-3;
+    for (int i = 0; i < 4; ++i)
+        if (a.extent[i] != b.extent[i])
+            return false;
+    for (int axis = 0; axis < 2; ++axis) {
+        const double step = std::abs(a.spacing[axis]);
+        if (!(step > 0.0))
+            return false;
+        // Where the two grids put the first and the last pixel: the gap between
+        // them is the most the images can be apart anywhere in between.
+        for (const int index : { a.extent[2 * axis], a.extent[2 * axis + 1] }) {
+            const double gap = (a.origin[axis] + index * a.spacing[axis])
+                    - (b.origin[axis] + index * b.spacing[axis]);
+            if (!(std::abs(gap) <= kTolerancePx * step))
+                return false;
+        }
+    }
+    return true;
+}
+
 double averagedOffset(int level)
 {
     return (static_cast<double>(1 << std::max(0, level)) - 1.0) / 2.0;

@@ -637,7 +637,7 @@ client. For full-Stokes cubes use the cube viewer
 - *Compute Pol. Intensity (P)*: P = √(Q² + U²).
 - *Compute Pol. Angle (PA)*: PA = ½ atan2(U, Q), in degrees from −90 to +90,
   north through east.
-- *Compute Frac. Pol. (P/I)*: P / I, clamped to 0 to 1.
+- *Compute Frac. Pol. (P/I)*: P / I, clamped to 0 to 1. Its colour bar shows no unit (it is a ratio); a polarisation angle reads deg, a rotation measure rad/m^2, P and debiased P the base's unit.
 - *Compute Debiased P*: √(max(0, Q² + U² − σ²)), with σ the mean MAD-based
   noise of Q and U over the whole field; the layer name shows σ. For rigorous
   work use a per-pixel noise map.

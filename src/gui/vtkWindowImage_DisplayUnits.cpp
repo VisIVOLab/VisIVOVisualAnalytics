@@ -74,23 +74,19 @@ QString vtkWindowImage::shownBunit() const
 
 QString vtkWindowImage::layerValueUnit(int layerRow) const
 {
-    using visivo::stokes::ValueKind;
-    ValueKind kind = ValueKind::Brightness;
-    switch (m_stokesRoles.value(layerRow, StokesRole::None)) {
-    case StokesRole::DerivedPA:
-        kind = ValueKind::AngleDegrees;
-        break;
-    case StokesRole::DerivedFrac:
-    case StokesRole::DerivedAlpha:
-        kind = ValueKind::Dimensionless;
-        break;
-    case StokesRole::DerivedRM:
-        kind = ValueKind::RotationMeasure;
-        break;
-    default:   // the base, Q/U/V companions, P and debiased P: all brightnesses
-        break;
-    }
-    return visivo::stokes::valueTitle(kind, this->shownBunit());
+    return visivo::stokes::roleValueTitle(m_stokesRoles.value(layerRow, StokesRole::None),
+                                          this->shownBunit());
+}
+
+void vtkWindowImage::refreshColourBarTitle()
+{
+    if (!this->colourBar)
+        return;
+    // The bar shows the active layer's table: its title is that layer's unit, not the
+    // base's (P/I has none), whichever layer is on it.
+    const int row = this->layerController ? this->layerController->activeLayer()
+                                          : this->layers ? this->layers->getMasterIndex() : -1;
+    this->colourBar->setTitle(this->layerValueUnit(row));
 }
 
 QString vtkWindowImage::brightnessDisplayUnit() const
@@ -100,8 +96,7 @@ QString vtkWindowImage::brightnessDisplayUnit() const
 
 void vtkWindowImage::refreshShownUnit()
 {
-    if (this->colourBar)
-        this->colourBar->setTitle(this->shownBunit());
+    this->refreshColourBarTitle();
     if (this->panelsActive())
         this->updatePanelBars();   // each panel's bar carries the unit too
     // An open profile is plotted in the unit shown: its value axis says so.

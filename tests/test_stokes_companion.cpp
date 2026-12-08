@@ -191,3 +191,19 @@ void TestStokesCompanion::colourBarTitle_followsWhatTheLayerMeasures()
     QCOMPARE(st::valueTitle(st::ValueKind::RotationMeasure, jy), QStringLiteral("rad/m^2"));
     QVERIFY(st::valueTitle(st::ValueKind::Dimensionless, jy).isEmpty());
 }
+
+void TestStokesCompanion::eachDerivedMapHasItsOwnUnitOnItsColourBar()
+{
+    namespace st = visivo::stokes;
+    using st::Role;
+    const QString jy = QStringLiteral("Jy/beam");
+    // Fractional polarisation is P/I: no unit, not the base's (#775).
+    QVERIFY(st::roleValueTitle(Role::DerivedFrac, jy).isEmpty());
+    QVERIFY(st::roleValueTitle(Role::DerivedAlpha, jy).isEmpty());
+    QCOMPARE(st::roleValueTitle(Role::DerivedPA, jy), QStringLiteral("deg"));
+    QCOMPARE(st::roleValueTitle(Role::DerivedRM, jy), QStringLiteral("rad/m^2"));
+    // The base, its companions and the two intensities are brightnesses in the shown unit.
+    for (Role role : { Role::None, Role::I, Role::Q, Role::U, Role::V, Role::DerivedP,
+                       Role::DerivedPdb })
+        QCOMPARE(st::roleValueTitle(role, QStringLiteral("mJy/beam")), QStringLiteral("mJy/beam"));
+}
