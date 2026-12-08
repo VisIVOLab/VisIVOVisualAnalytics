@@ -7,6 +7,7 @@
 #include "app/BackendTaskFollow.h"
 #include "app/SnapshotState.h"
 #include "app/DatasetRelease.h"
+#include "app/SelectionStatistics.h"
 #include "app/TaskQuitDrain.h"
 
 #include "qcustomplot.h"
@@ -1203,6 +1204,7 @@ std::optional<SimulationDiagnosticsDialog::Job> SimulationDiagnosticsDialog::bui
         job.histogram.field = m_field->currentText();
         job.histogram.weightField = m_weight->currentData().toString();
         job.histogram.bins = m_bins->value();
+        job.histogram.percentiles = visivo::selection::defaultPercentiles();
         job.histogram.filters = m_filters;
         return job;
     }
@@ -1571,18 +1573,7 @@ void SimulationDiagnosticsDialog::presentHistogram(const BackendCatalogueDiagnos
     }
     m_histogram = result;
     m_hasHistogram = true;
-    QString text = u"%L1 selected rows; %L2 finite. %3 [%4]: min %5, max %6, mean %7, σ %8. %9."_s
-            .arg(result.selectedRows).arg(result.finiteRows).arg(result.field)
-            .arg(result.fieldUnit).arg(result.minimum, 0, 'g', 6)
-            .arg(result.maximum, 0, 'g', 6).arg(result.mean, 0, 'g', 6)
-            .arg(result.stddev, 0, 'g', 6).arg(result.weighting);
-    if (result.weightedMean)
-        text += u" Weighted mean %1; total weight %2 [%3]."_s
-                        .arg(*result.weightedMean, 0, 'g', 6)
-                        .arg(result.weightSum.value_or(0.0), 0, 'g', 6)
-                        .arg(result.weightUnit);
-    text += u" Selection: %1."_s.arg(result.selection.join(u" AND "_s));
-    m_summary->setText(text);
+    m_summary->setText(visivo::selection::statisticsText(result));
     m_plot->clearPlottables();
     auto *bars = new QCPBars(m_plot->xAxis, m_plot->yAxis);
     QVector<double> centres, widths;
@@ -2326,6 +2317,7 @@ void SimulationDiagnosticsDialog::saveCsv()
     out << "# field_unit," << m_histogram.fieldUnit << '\n';
     out << "# weighting," << m_histogram.weighting << '\n';
     out << "# selection," << m_histogram.selection.join(" AND ") << '\n';
+    out << visivo::selection::csvStatisticsComments(m_histogram);
     out << "bin_low,bin_high,count\n";
     for (int i = 0; i < m_histogram.counts.size(); ++i)
         out << QString::number(m_histogram.binEdges[i], 'g', 17) << ','

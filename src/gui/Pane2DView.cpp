@@ -46,6 +46,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace {
 
@@ -224,6 +225,9 @@ Pane2DView::Pane2DView(QObject *parent)
             self->updateWcsOverlay();
     });
     m_window->AddObserver(vtkCommand::EndEvent, m_endObserver);
+    // Also before the frame is drawn, for the camera it is drawn with: a zoom or pan is
+    // labelled on its own frame, not one frame later (the cache makes the second call free).
+    m_window->AddObserver(vtkCommand::StartEvent, m_endObserver);
 
     m_renderer->ResetCamera();     // sane camera distance; fit() letterboxes into the gutter
     this->fit(true);
@@ -438,7 +442,7 @@ void Pane2DView::setColorMapName(const QString &name)
     m_colorMapName = name;
     m_lutInitialized = true;
     rebuildLut();
-    this->fit(true);   // range→colorbar gutter is re-measured in fit()
+    this->refitForLut();   // range→colorbar gutter is re-measured in fit()
     emit lutChanged();
 }
 
@@ -496,7 +500,7 @@ void Pane2DView::setScale(LutScale::Mode mode)
         return;
     m_scale = mode;
     rebuildLut();
-    this->fit(true);
+    this->refitForLut();
     emit lutChanged();
 }
 
@@ -511,7 +515,7 @@ void Pane2DView::applyLut(const QString &name, LutScale::Mode scale, double gamm
     m_invert = invert;
     m_lutInitialized = true;
     rebuildLut();
-    this->fit(true);
+    this->refitForLut();
     emit lutChanged();
 }
 
@@ -522,7 +526,7 @@ void Pane2DView::adoptLutState(const QString &name, LutScale::Mode scale, double
     m_scale = scale;
     m_gamma = gamma;
     m_lutInitialized = true;
-    this->fit(true);   // range/colorbar may have changed in the dialog
+    this->refitForLut();   // range/colorbar may have changed in the dialog
     emit lutChanged();
 }
 
@@ -532,7 +536,7 @@ void Pane2DView::setInvert(bool on)
         return;
     m_invert = on;
     rebuildLut();
-    this->fit(true);
+    this->refitForLut();
     emit lutChanged();
 }
 
@@ -551,7 +555,7 @@ void Pane2DView::setRange(double lo, double hi)
         return;
     LutScale::setRange(m_lut, m_scale, lo, hi);   // authoritative — mapper + colorbar honor THIS
     m_lut->Modified();
-    this->fit(true);
+    this->refitForLut();
     emit rangeChanged(eff[0], eff[1]);
 }
 
@@ -609,6 +613,15 @@ LinkedCameraSync::Pose Pane2DView::cameraPose() const
 
 void Pane2DView::onCameraFrame()
 {
+    // The widget's resize reaches fit() before the render window has taken the new size, so
+    // the fit can read the old one and leave the image where it was while the axes follow the
+    // size just drawn (issue #747). The frame knows the size it drew: fit again when it is not
+    // the size of the last fit. Out of the frame, as the fit renders.
+    if (m_renderer) {
+        const int *drawn = m_renderer->GetSize();
+        if (drawn && m_refitGate.shouldRefit({ drawn[0], drawn[1] }, m_fitSize))
+            QTimer::singleShot(0, this, [this]() { this->fit(false); });
+    }
     const LinkedCameraSync::Pose pose = this->cameraPose();
     // Issue #362: this frame went out with the labels of the camera before it (they are
     // recomputed after the frame). Draw it again once the camera settles; the redraw is at the
@@ -754,6 +767,17 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
     return g;
 }
 
+void Pane2DView::refitForLut()
+{
+    // A colour map, stretch, range or window/level change: the colour bar's label may have
+    // changed width, which moves the gutter, and then only the frame moves: the zoom and pan
+    // stay (fit with force would frame the whole image again). Drawn either way, for the colours.
+    const auto before = std::make_tuple(m_fitSize, m_fitRight, m_fitBottom);
+    this->fit(false);
+    if (before == std::make_tuple(m_fitSize, m_fitRight, m_fitBottom) && m_window)
+        m_window->Render();
+}
+
 void Pane2DView::fit(bool force)
 {
     if (!m_window || !m_renderer)
@@ -773,12 +797,24 @@ void Pane2DView::fit(bool force)
 
     auto *image = vtkImageData::SafeDownCast(m_source->GetOutputDataObject(0));
     CubeGeom::ImageRect dataArea;
-    const bool didFit = CubeGeom::fitImageInGutter(m_renderer, image, gutter, &dataArea);
+    // Same viewport, other gutter (a colour bar label got wider): the zoom and pan stay; a
+    // resize or a forced fit frames the whole image again.
+    const bool gutterOnly = !force && m_fitSize[0] > 0 && viewport == m_fitSize;
+    CubeGeom::ImageGutter before = gutter;
+    before.left = m_fitLeft;
+    before.right = m_fitRight;
+    before.top = m_fitTop;
+    before.bottom = m_fitBottom;
+    const bool didFit = gutterOnly
+            ? CubeGeom::fitImageInGutterKeepingView(m_renderer, image, gutter, before, &dataArea)
+            : CubeGeom::fitImageInGutter(m_renderer, image, gutter, &dataArea);
     if (didFit) {
         ColourBarColumn::setSpanOnAll(m_widget, CubeGeom::colourbarSpan(size, dataArea, d));
         m_fitSize = viewport;
         m_fitRight = gutter.right;
         m_fitBottom = gutter.bottom;
+        m_fitLeft = gutter.left;
+        m_fitTop = gutter.top;
     }
 
     // Invalidate the overlay cache so the next EndEvent recomputes.

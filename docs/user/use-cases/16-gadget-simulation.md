@@ -111,6 +111,12 @@ files, so none needs the particles loaded first.
    by its own sound speed; negative values fall in. All 44,805,605 gas
    particles are binned in about 30 s.
 
+   The same particle can centre a region: in *Select 3-D region…* choose
+   *Sphere* and press *Selected particle* under *Around* (or *SubFind object*,
+   which also brings the group's radius), then *Tools ▸ Selection Diagnostics…
+   ▸ Histogram* gives the sum, median and percentiles of any quantity over the
+   particles inside.
+
    ```{figure} img/16-gadget-simulation-5.png
    :alt: The Selection Diagnostics Profile tab with the radial Mach number v_r / c_s against r in comoving kpc/h on a log axis, the median near zero inside 1000 kpc/h and falling to about minus 6 near 8000 kpc/h, with the 16th and 84th percentiles.
    :width: 80%
@@ -259,6 +265,35 @@ the cluster. Two things help there.
     The copy of the region, opened locally.
     ```
 
+### The run's own logs, followed while it goes
+
+Besides snapshots, the code writes small text logs at every time step: the
+star-formation log (`sfr.txt`) and the global black-hole log
+(`blackholes.txt`). They show how the run is going before any halo finder has
+run.
+
+15. *Tools ▸ Run Log Plots…*, then *Add…* and pick `sfr.txt` of the run (the
+    backend lists its own machine's files, so on a cluster the log stays next
+    to the simulation). The *Plot* box offers the usual views for a log it
+    knows: *Star formation rate against redshift*, *against cosmic time*,
+    *Stellar mass against cosmic time*. Redshift and cosmic time come from the
+    scale factor in the first column and the run's cosmology, read from the
+    `parameters-usedvalues` file beside the log; the masses are converted from
+    code units to M☉.
+16. Add `blackholes.txt` (or the same log of another run: a second line of the
+    legend appears) and tick several columns to draw them together. Tick
+    *Follow, every 10 s* while the run is going: only the lines added since
+    are read, and the plot extends. A line the code is still writing is
+    waited for, never half-read.
+17. A log whose columns the program does not know (a header-less file of a
+    code version with another layout) is read as `col1, col2, …`: choose
+    *Name columns…* once, say which column is the time, a mass or a rate, and
+    the choice is remembered for files of that name. *Save PNG…*, *Save PDF…*
+    and *Save CSV…* write the figure and the plotted columns with their units.
+
+    *(Screenshot to be added: the window with the star-formation rate of a run
+    against redshift. See `SHOTLIST.md`, `16-gadget-simulation-14.png`.)*
+
 ## What you get
 
 - The density–temperature diagram of all the gas of the snapshot in one
@@ -272,6 +307,8 @@ the cluster. Two things help there.
 - While the run is still writing: snapshots that are not finished are refused
   with the files missing, and a region of a snapshot comes home as a file of
   its own, with its units.
+- The star-formation and black-hole logs of the run plotted column against
+  column in physical units, several runs on one plot, followed as they grow.
 
 ## Caveats
 

@@ -35,6 +35,9 @@ private slots:
     void assemblyMapping_isTheStrideExactly();
     void assemblyMapping_averagedTilesSitAtTheCellCentre();
 
+    void sameSampledGrid_acceptsTheRoundOffOfAnAlignedCompanion();
+    void sameSampledGrid_refusesRealDifferences();
+
     void viewportAssembly_degenerateGridInvalid();
     void viewportAssembly_nonIntersectingInvalid();
 };

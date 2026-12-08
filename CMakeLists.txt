@@ -437,11 +437,14 @@ set(PROJECT_SOURCES
         src/gui/ProductBadge.h
         src/gui/SessionDataTree.cpp
         src/gui/SessionDataTree.h
+        src/gui/ImagePanelChrome.cpp
+        src/gui/ImagePanelChrome.h
         src/gui/PaneGrid.cpp
         src/gui/PaneGrid.h
         src/gui/PaneToolbar.cpp
         src/gui/PaneToolbar.h
         src/gui/PaneLayoutModel.h
+        src/gui/ViewportRefitGate.h
         src/gui/WindowPlacement.h
         src/app/WindowGeometry.h
         src/gui/InspectorPanel.cpp
@@ -469,6 +472,8 @@ set(PROJECT_SOURCES
         src/app/ProvenanceFollow.h
         src/app/ProductRecipe.h
         src/app/SessionRemoval.h
+        src/app/OpenSelection.h
+        src/app/LayerSelection.h
         src/app/LassoReplay.h
         src/app/SharedSelection.h
         src/app/SharedSelectionLink.h
@@ -628,6 +633,12 @@ set(PROJECT_SOURCES
         src/gui/BlackHoleHistoryDialog.cpp
         src/gui/BlackHoleHistoryDialog.h
         src/app/BlackHoleHistory.h
+        src/gui/RunLogPlotDialog.cpp
+        src/gui/RunLogPlotDialog.h
+        src/gui/XyPlotWidget.cpp
+        src/gui/XyPlotWidget.h
+        src/app/RunLog.h
+        src/app/XyPlotData.h
         src/gui/MassFunctionsPanel.cpp
         src/gui/MassFunctionsPanel.h
         src/gui/DecompressBeforeOpen.cpp
@@ -799,6 +810,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Lasso.cpp
         src/gui/vtkWindowCube_Movie.cpp
         src/gui/vtkWindowCube_IsoLevels.cpp
+        src/gui/vtkWindowCube_DefaultMask.cpp
         src/gui/vtkWindowCube_Link.cpp
         src/gui/vtkWindowCube_VrHeadset.cpp
         src/gui/vtkWindowCube_VrActivity.cpp
@@ -856,6 +868,10 @@ set(PROJECT_SOURCES
         src/gui/SnapshotCropDialog.h
         src/gui/DatasetBeamControl.cpp
         src/gui/DatasetBeamControl.h
+        src/gui/BrightnessUnitControl.cpp
+        src/gui/BrightnessUnitControl.h
+        src/gui/DatasetUnitControl.cpp
+        src/gui/DatasetUnitControl.h
         src/gui/PhysicalUnitsControl.cpp
         src/gui/PhysicalUnitsControl.h
         src/app/SimulationVolume.h
@@ -884,6 +900,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Dynspec.cpp
         src/gui/vtkWindowImage_Measurement.cpp
         src/gui/vtkWindowImage_Contours.cpp
+        src/gui/vtkWindowImage_DisplayUnits.cpp
         src/gui/ContourLayer.cpp
         src/gui/vtkWindowCube_Contours.cpp
         src/gui/vtkWindowCube_ExternalMap.cpp
@@ -907,6 +924,11 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowImage_Annotations.cpp
         src/gui/vtkWindowImage_Products.cpp
         src/gui/vtkWindowImage_SessionRemoval.cpp
+        src/gui/vtkWindowImage_LayerModes.cpp
+        src/gui/vtkWindowImage_Swipe.cpp
+        src/gui/LayerSwipe.h
+        src/gui/vtkWindowImage_Panels.cpp
+        src/gui/ImagePanels.h
         src/gui/vtkWindowImage_Blend.cpp
         src/gui/LayerBlend.h
         src/gui/LayerBlendLut.h

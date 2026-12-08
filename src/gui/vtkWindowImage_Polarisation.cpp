@@ -22,6 +22,8 @@
 #include "ProfileWidget.h"
 #include "RemoteFileBrowserDialog.h"
 #include "StokesCompanion.h"
+#include "StokesUnits.h"
+#include "vtk/ImageLod.h"
 #include "qcustomplot.h"
 #include "SidebarPanel.h"
 #include "theme/SegmentedToggle.h"
@@ -151,22 +153,20 @@ bool sameSampledGrid(vtkImageData *a, vtkImageData *b)
 {
     if (!a || !b)
         return false;
-    int ea[6], eb[6];
-    double oa[3], ob[3], sa[3], sb[3];
-    a->GetExtent(ea);
-    b->GetExtent(eb);
-    a->GetOrigin(oa);
-    b->GetOrigin(ob);
-    a->GetSpacing(sa);
-    b->GetSpacing(sb);
-    for (int i = 0; i < 4; ++i)
-        if (ea[i] != eb[i])
-            return false;
-    for (int i = 0; i < 2; ++i) {
-        if (std::abs(oa[i] - ob[i]) > 1e-6 || std::abs(sa[i] - sb[i]) > 1e-6)
-            return false;
-    }
-    return true;
+    const auto geometry = [](vtkImageData *d) {
+        ImageLod::GridGeometry g;
+        int ext[6];   // GetExtent writes six values
+        d->GetExtent(ext);
+        std::copy(ext, ext + 4, g.extent);
+        const double *o = d->GetOrigin();
+        const double *s = d->GetSpacing();
+        g.origin[0] = o[0];
+        g.origin[1] = o[1];
+        g.spacing[0] = s[0];
+        g.spacing[1] = s[1];
+        return g;
+    };
+    return ImageLod::sameSampledGrid(geometry(a), geometry(b));
 }
 
 /// Message for the refusal above: it is a real situation with a real remedy,
@@ -199,6 +199,14 @@ QString vtkWindowImage::stokesRoleLabel(StokesRole r) const
     case StokesRole::None:
     default:                      return QString();
     }
+}
+
+double vtkWindowImage::layerUnitFactor(int layer) const
+{
+    // Only the base layer follows the brightness unit chosen for the window; a
+    // companion layer is as read, so it is brought to the base's unit.
+    const bool isBase = this->layers && layer == this->layers->getMasterIndex();
+    return visivo::stokes::toBaseUnit(isBase, BackendClient::displayValueScale(this->remoteDatasetId));
 }
 
 int vtkWindowImage::findLayerByStokesRole(StokesRole role) const
@@ -424,6 +432,8 @@ void vtkWindowImage::computeStokesP()
         return;
     }
 
+    // Every layer in the unit the base is shown in (see StokesUnits.h).
+    const double fq = this->layerUnitFactor(qIdx), fu = this->layerUnitFactor(uIdx);
     int ext[6];
     qData->GetExtent(ext);
     auto pData = vtkSmartPointer<vtkImageData>::New();
@@ -438,8 +448,8 @@ void vtkWindowImage::computeStokesP()
     const int W = ext[1] - ext[0] + 1;
     for (int y = ext[2]; y <= ext[3]; ++y) {
         for (int x = ext[0]; x <= ext[1]; ++x) {
-            const float q = qData->GetScalarComponentAsFloat(x, y, 0, 0);
-            const float u = uData->GetScalarComponentAsFloat(x, y, 0, 0);
+            const float q = static_cast<float>(fq * qData->GetScalarComponentAsFloat(x, y, 0, 0));
+            const float u = static_cast<float>(fu * uData->GetScalarComponentAsFloat(x, y, 0, 0));
             float p;
             if (std::isfinite(q) && std::isfinite(u)) {
                 p = std::sqrt(q * q + u * u);
@@ -479,6 +489,8 @@ void vtkWindowImage::computeStokesPA()
         return;
     }
 
+    // Every layer in the unit the base is shown in (see StokesUnits.h).
+    const double fq = this->layerUnitFactor(qIdx), fu = this->layerUnitFactor(uIdx);
     int ext[6];
     qData->GetExtent(ext);
     auto paData = vtkSmartPointer<vtkImageData>::New();
@@ -491,8 +503,8 @@ void vtkWindowImage::computeStokesPA()
     const int W = ext[1] - ext[0] + 1;
     for (int y = ext[2]; y <= ext[3]; ++y) {
         for (int x = ext[0]; x <= ext[1]; ++x) {
-            const float q = qData->GetScalarComponentAsFloat(x, y, 0, 0);
-            const float u = uData->GetScalarComponentAsFloat(x, y, 0, 0);
+            const float q = static_cast<float>(fq * qData->GetScalarComponentAsFloat(x, y, 0, 0));
+            const float u = static_cast<float>(fu * uData->GetScalarComponentAsFloat(x, y, 0, 0));
             float pa;
             if (std::isfinite(q) && std::isfinite(u) && (q != 0.0f || u != 0.0f)) {
                 pa = static_cast<float>(0.5 * std::atan2(static_cast<double>(u),
@@ -528,6 +540,9 @@ void vtkWindowImage::computeStokesFractional()
         return;
     }
 
+    // Every layer in the unit the base is shown in (see StokesUnits.h).
+    const double fi = this->layerUnitFactor(iIdx), fq = this->layerUnitFactor(qIdx),
+                 fu = this->layerUnitFactor(uIdx);
     int ext[6];
     iData->GetExtent(ext);
     auto fData = vtkSmartPointer<vtkImageData>::New();
@@ -542,20 +557,13 @@ void vtkWindowImage::computeStokesFractional()
     double fMax = -std::numeric_limits<double>::infinity();
     for (int y = ext[2]; y <= ext[3]; ++y) {
         for (int x = ext[0]; x <= ext[1]; ++x) {
-            const float i = iData->GetScalarComponentAsFloat(x, y, 0, 0);
-            const float q = qData->GetScalarComponentAsFloat(x, y, 0, 0);
-            const float u = uData->GetScalarComponentAsFloat(x, y, 0, 0);
-            float f;
-            if (std::isfinite(i) && std::isfinite(q) && std::isfinite(u)
-                && std::abs(i) > 1e-30f) {
-                const float p = std::sqrt(q * q + u * u);
-                f = p / i;
-                if (std::isfinite(f)) {
-                    fMin = std::min(fMin, static_cast<double>(f));
-                    fMax = std::max(fMax, static_cast<double>(f));
-                }
-            } else {
-                f = std::numeric_limits<float>::quiet_NaN();
+            const float f = static_cast<float>(visivo::stokes::fractionalPolarisation(
+                    iData->GetScalarComponentAsFloat(x, y, 0, 0),
+                    qData->GetScalarComponentAsFloat(x, y, 0, 0),
+                    uData->GetScalarComponentAsFloat(x, y, 0, 0), fi, fq, fu));
+            if (std::isfinite(f)) {
+                fMin = std::min(fMin, static_cast<double>(f));
+                fMax = std::max(fMax, static_cast<double>(f));
             }
             outPtr[(y - ext[2]) * W + (x - ext[0])] = f;
         }
@@ -588,14 +596,16 @@ void vtkWindowImage::computeStokesPdebiased()
         return;
     }
 
-    const auto madSigmaOf = [](vtkImageData *d) -> double {
+    // Every layer in the unit the base is shown in (see StokesUnits.h).
+    const double fq = this->layerUnitFactor(qIdx), fu = this->layerUnitFactor(uIdx);
+    const auto madSigmaOf = [](vtkImageData *d, double factor) -> double {
         int ext[6]; d->GetExtent(ext);
         std::vector<double> vals;
         vals.reserve(static_cast<std::size_t>((ext[1] - ext[0] + 1)
                                               * (ext[3] - ext[2] + 1)));
         for (int y = ext[2]; y <= ext[3]; ++y)
             for (int x = ext[0]; x <= ext[1]; ++x) {
-                const double v = d->GetScalarComponentAsDouble(x, y, 0, 0);
+                const double v = factor * d->GetScalarComponentAsDouble(x, y, 0, 0);
                 if (std::isfinite(v)) vals.push_back(v);
             }
         if (vals.empty()) return 0.0;
@@ -607,8 +617,8 @@ void vtkWindowImage::computeStokesPdebiased()
         std::sort(dev.begin(), dev.end());
         return 1.4826 * dev[dev.size() / 2];
     };
-    const double sigmaQ = madSigmaOf(qData);
-    const double sigmaU = madSigmaOf(uData);
+    const double sigmaQ = madSigmaOf(qData, fq);
+    const double sigmaU = madSigmaOf(uData, fu);
     const double sigma = 0.5 * (sigmaQ + sigmaU);
     const double sigma2 = sigma * sigma;
 
@@ -632,8 +642,8 @@ void vtkWindowImage::computeStokesPdebiased()
     double pMax = -std::numeric_limits<double>::infinity();
     for (int y = ext[2]; y <= ext[3]; ++y) {
         for (int x = ext[0]; x <= ext[1]; ++x) {
-            const float q = qData->GetScalarComponentAsFloat(x, y, 0, 0);
-            const float u = uData->GetScalarComponentAsFloat(x, y, 0, 0);
+            const float q = static_cast<float>(fq * qData->GetScalarComponentAsFloat(x, y, 0, 0));
+            const float u = static_cast<float>(fu * uData->GetScalarComponentAsFloat(x, y, 0, 0));
             float p;
             if (std::isfinite(q) && std::isfinite(u)) {
                 const double raw = q * q + u * u - sigma2;
@@ -732,6 +742,8 @@ void vtkWindowImage::computeSpectralIndex()
     aData->SetSpacing(dataA->GetSpacing());
     aData->AllocateScalars(VTK_FLOAT, 1);
 
+    // Both layers in the unit the base is shown in: the ratio is not a unit's.
+    const double fa = this->layerUnitFactor(idxA), fb = this->layerUnitFactor(idxB);
     const double logNuRatio = std::log(nuB / nuA);
     auto *outPtr = static_cast<float *>(aData->GetScalarPointer());
     const int W = extA[1] - extA[0] + 1;
@@ -740,8 +752,8 @@ void vtkWindowImage::computeSpectralIndex()
     int nValid = 0;
     for (int y = extA[2]; y <= extA[3]; ++y) {
         for (int x = extA[0]; x <= extA[1]; ++x) {
-            const float ia = dataA->GetScalarComponentAsFloat(x, y, 0, 0);
-            const float ib = dataB->GetScalarComponentAsFloat(x, y, 0, 0);
+            const float ia = static_cast<float>(fa * dataA->GetScalarComponentAsFloat(x, y, 0, 0));
+            const float ib = static_cast<float>(fb * dataB->GetScalarComponentAsFloat(x, y, 0, 0));
             float alpha;
             if (std::isfinite(ia) && std::isfinite(ib) && ia > 0.0f && ib > 0.0f) {
                 alpha = static_cast<float>(
@@ -848,6 +860,7 @@ void vtkWindowImage::computeFaradayRM()
         vtkImageData *q{ nullptr };
         vtkImageData *u{ nullptr };
         double lambda2{ 0.0 };  // m²
+        double fq{ 1.0 }, fu{ 1.0 };   // to the unit the base is shown in
     };
     std::vector<FreqPair> pairs;
     for (int r = 0; r < table->rowCount(); ++r) {
@@ -865,6 +878,8 @@ void vtkWindowImage::computeFaradayRM()
         FreqPair fp;
         fp.q = this->layers->getImageData(qi);
         fp.u = this->layers->getImageData(ui);
+        fp.fq = this->layerUnitFactor(qi);
+        fp.fu = this->layerUnitFactor(ui);
         fp.lambda2 = lambda * lambda;
         if (fp.q && fp.u) pairs.push_back(fp);
     }
@@ -920,8 +935,8 @@ void vtkWindowImage::computeFaradayRM()
         for (int x = ext0[0]; x <= ext0[1]; ++x) {
             bool allFinite = true;
             for (int k = 0; k < N; ++k) {
-                const float q = pairs[k].q->GetScalarComponentAsFloat(x, y, 0, 0);
-                const float u = pairs[k].u->GetScalarComponentAsFloat(x, y, 0, 0);
+                const float q = static_cast<float>(pairs[k].fq * pairs[k].q->GetScalarComponentAsFloat(x, y, 0, 0));
+                const float u = static_cast<float>(pairs[k].fu * pairs[k].u->GetScalarComponentAsFloat(x, y, 0, 0));
                 if (!std::isfinite(q) || !std::isfinite(u)) {
                     allFinite = false;
                     break;
@@ -985,6 +1000,12 @@ void vtkWindowImage::addDerivedLayer(vtkSmartPointer<vtkImageData> data,
     const int newIdx = this->layers->rowCount() - 1;
     m_stokesRoles.insert(newIdx, role);
     this->setLayerDisplayName(newIdx, name);
+    // A panel that took the new layer on its way in built its bar before the role
+    // was known: give it the unit of the map it shows. The plain bar, when the new
+    // map is the one on it, too.
+    this->refreshColourBarTitle();
+    if (this->panelsActive())
+        this->updatePanelBars();
 
     if (auto *lut = this->layers->getLookupTable(newIdx)) {
         ColorMaps::SetColorMap(lut, colorMap.toStdString());

@@ -1361,6 +1361,9 @@ void vtkWindowCatalogue3D::captureSplatBasis()
     if (this->m_appliedFilters.filters().empty() || this->m_splatCount <= 0) {
         this->sourcePoints->GetBounds(this->m_splatBounds);
         this->m_splatCount = static_cast<vtkIdType>(this->entries.size());
+        // The share of the box the points occupy sizes the splats with it
+        // (issue #690), of the same points as the backend's estimate.
+        this->m_splatOccupied = ParticleSplatVtk::occupiedFraction(this->sourcePoints, this->m_splatBounds);
         this->m_splatBasisKey = key;
     }
 }
@@ -1379,7 +1382,8 @@ void vtkWindowCatalogue3D::updateGaussianSplats()
             / static_cast<double>(std::max<long long>(1, this->m_renderStride));
     const ParticleSplatDefaults::SplatStyle style = ParticleSplatDefaults::splatStyle(
             this->m_splatBounds, rows,
-            ParticleSplatDefaults::splatSizeForSlider(ui->sliderScale->value()));
+            ParticleSplatDefaults::splatSizeForSlider(ui->sliderScale->value()),
+            ParticleSplatDefaults::kIntensity, this->m_splatOccupied);
     // A width per particle (issue #603), once the backend has given them: each
     // splat carries the light a uniform one does. Until then, one for all.
     if (this->m_splatWidth != ParticleSplatDefaults::SplatWidth::Uniform) {

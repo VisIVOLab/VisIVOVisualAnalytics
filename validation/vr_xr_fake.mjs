@@ -13,19 +13,40 @@
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * Waits until the stand-in has drawn `n` XR frames after this call (the input
+ * just given read by one frame, what it changed drawn by the next), up to
+ * `ms`: a check then reads the state those frames made, not whatever a fixed
+ * delay happened to catch (a SwiftShader stereo frame can take well over
+ * 150 ms on a loaded runner; issue #568). Returns the frames counted; a
+ * session that has stopped drawing ends the wait at `ms`, and the check
+ * that follows fails with the state it found.
+ */
+export async function xrFrames(c, n = 2, ms = 10000) {
+  const got = await c.evaluate(`new Promise((r) => {
+    const S = window.__xrfake;
+    if (!S) { r(-1); return; }
+    const f0 = S.frames, t0 = performance.now();
+    (function poll() { if (S.frames >= f0 + ${n} || performance.now() - t0 > ${ms}) r(S.frames - f0); else setTimeout(poll, 10); })();
+  })`, ms + 5000);
+  if (got < n) console.log(`note: ${got < 0 ? 'no XR stand-in' : `${got} of ${n} XR frames in ${ms} ms`}`);
+  return got;
+}
+
+/**
  * The spatial crop seen and grabbed (#277): with the Spatial crop tool the
  * right ray on a face's dot lights it, a drag moves that face; a drag on the
  * inside moves the crop; a drag elsewhere draws a new crop; the box is drawn.
  * That a clip change reaches the desktop is runHeadsetHubChecks' (#268).
  */
-async function runCropChecks({ c, check, label }) {
+async function runCropChecks({ c, check, waitFor, label }) {
   const get = () => c.evaluate('window.__vrCrop.get()');
   const world = (t) => c.evaluate(`window.__vrCrop.world(${JSON.stringify(t)})`);
-  const aim = async (p) => { await c.evaluate(`window.__xrfake.aimRight = ${JSON.stringify(p)}`); await sleep(150); };
-  const trigger = async (on) => { await c.evaluate(`window.__xrfake.buttons.right[0].pressed = ${on}`); await sleep(150); };
+  const aim = async (p) => { await c.evaluate(`window.__xrfake.aimRight = ${JSON.stringify(p)}`); await xrFrames(c); };
+  const trigger = async (on) => { await c.evaluate(`window.__xrfake.buttons.right[0].pressed = ${on}`); await xrFrames(c); };
   const aim0 = await c.evaluate('window.__xrfake.aimRight.slice()');
   await c.evaluate(`window.__vrMenu.act({ type: 'press', id: 'tab:range' }); window.__vrMenu.act({ type: 'press', id: 'sub:clip:box' })`);
-  await sleep(200);
+  // The box is drawn by the frames after the tool is on: wait for them (#568).
+  await waitFor(c, '(() => { const s = window.__vrCrop.get(); return s.on && s.lines >= 24; })()', 10000);
   const s0 = await get();
   check(`xrfake ${label}: crop: the Spatial crop tool draws the crop box`, s0.on && s0.lines >= 24, JSON.stringify(s0));
   // A pull without a drag on the box (nothing cropped: a new crop) changes
@@ -44,9 +65,9 @@ async function runCropChecks({ c, check, label }) {
   for (const f of [0.9, 0.8]) await aim(await world([f, 0.5, 0.5]));
   const during = await get();
   await c.evaluate('window.__xrfake.buttons.right[5].pressed = true');
-  await sleep(150);
+  await xrFrames(c);
   await c.evaluate('window.__xrfake.buttons.right[5].pressed = false');
-  await sleep(150);
+  await xrFrames(c);
   await trigger(false);
   const su = await get();
   check(`xrfake ${label}: crop: B during a drag undoes that drag, nothing before it`,
@@ -54,6 +75,7 @@ async function runCropChecks({ c, check, label }) {
     JSON.stringify({ during: during.clip.max[0], undo0, now: await undoSize(), after: su.clip.max[0], drag: su.drag }));
   // Resize: the dot on the x-max face, then the ray swung towards the box's centre along x.
   await aim(await world([1, 0.5, 0.5]));
+  await waitFor(c, `window.__vrCrop.get().hover === 'x-max'`, 5000);
   const hov = await get();
   check(`xrfake ${label}: crop: the dot under the ray lights up before the trigger`, hov.hover === 'x-max', JSON.stringify(hov.hover));
   await trigger(true);
@@ -337,9 +359,9 @@ export async function runXRFakeChecks({ c, check, waitFor, label = 'layers', exp
   // again closes it; its × too.
   const pressX = async () => {
     await c.evaluate('window.__xrfake.buttons.left[4].pressed = true');
-    await sleep(200);
+    await xrFrames(c);
     await c.evaluate('window.__xrfake.buttons.left[4].pressed = false');
-    await sleep(300);
+    await xrFrames(c);
   };
   await pressX();
   const withMenu = await c.evaluate('window.__vrXR()');
@@ -364,7 +386,7 @@ export async function runXRFakeChecks({ c, check, waitFor, label = 'layers', exp
   const placed = await c.evaluate('Array.from(window.__vrMenu.ui.menuModel.slice(12, 15))');
   await c.evaluate('window.__vrMenu.ui.menuModel[12] += 3; window.__vrMenu.ui.menuModel[14] += 3');
   await c.evaluate('window.__xrfake.recentre()');
-  await sleep(200);
+  await xrFrames(c);
   await waitFor(c, '!!window.__vrMenu.ui.menuModel', 3000);
   const again = await c.evaluate('({ open: window.__vrMenu.ui.menu.open, p: Array.from(window.__vrMenu.ui.menuModel.slice(12, 15)) })');
   check(`xrfake ${label}: a recentre places the open menu again above the hand`,
@@ -373,22 +395,22 @@ export async function runXRFakeChecks({ c, check, waitFor, label = 'layers', exp
   check(`xrfake ${label}: X again closes the menu`, !(await c.evaluate('window.__vrMenu.ui.menu.open')));
   await pressX();
   await c.evaluate(`window.__vrMenu.act({ type: 'press', id: 'menu-close' })`);
-  await sleep(200);
+  await xrFrames(c);
   check(`xrfake ${label}: the menu's × closes it`, !(await c.evaluate('window.__vrMenu.ui.menu.open')));
   // The tool palette (#257): A (the right hand's lower button) opens it in front of that hand; A again closes it.
   await c.evaluate('window.__xrfake.buttons.right[4].pressed = true');
-  await sleep(200);
+  await xrFrames(c);
   await c.evaluate('window.__xrfake.buttons.right[4].pressed = false');
-  await sleep(300);
+  await xrFrames(c);
   const withPalette = await c.evaluate('({ x: window.__vrXR(), open: window.__vrPalette.state.open })');
   if (expectLayers) check(`xrfake ${label}: A opens the tool palette as a quad`, withPalette.open && (withPalette.x.quads.shown || []).includes('palette'), JSON.stringify(withPalette.x.quads.shown));
   else check(`xrfake ${label}: A opens the tool palette (in the scene)`, withPalette.open);
   await c.evaluate('window.__xrfake.buttons.right[4].pressed = true');
-  await sleep(200);
+  await xrFrames(c);
   await c.evaluate('window.__xrfake.buttons.right[4].pressed = false');
-  await sleep(300);
+  await xrFrames(c);
   check(`xrfake ${label}: A again closes it`, !(await c.evaluate('window.__vrPalette.state.open')));
-  await runCropChecks({ c, check, label });
+  await runCropChecks({ c, check, waitFor, label });
   // The readout: the primary ray on the cube's emission.
   const hover = await waitFor(c, '!!window.__vrSelection.sel.hover', 4000);
   const ro = await c.evaluate('window.__vrXR()');
@@ -425,7 +447,7 @@ export async function runXRFakeChecks({ c, check, waitFor, label = 'layers', exp
   // A smaller eye buffer during the session: the projection layer replaced, quads kept.
   const before = (await c.evaluate('window.__xrfake.renderStates')).length;
   await c.evaluate('window.__vrSetEyeScale(0.85)');
-  await sleep(300);
+  await xrFrames(c, 3);
   const after = await c.evaluate('({ rs: window.__xrfake.renderStates, xr: window.__vrXR() })');
   const last = after.rs[after.rs.length - 1];
   check(`xrfake ${label}: a smaller eye buffer keeps drawing`, after.xr && after.xr.fbScale === 0.85 && after.rs.length > before
@@ -465,17 +487,17 @@ async function runControllerModelChecks({ c, check, waitFor, label }) {
   check(`xrfake ${label}: the meta-quest-touch-plus models are loaded for both hands`,
     ready.value && ['left', 'right'].every((h) => st.controllerModels[h].profileId === 'meta-quest-touch-plus'),
     `${ready.ms} ms ${JSON.stringify(st.controllerModels)}`);
-  await sleep(200);
+  await xrFrames(c);
   const drawn = await c.evaluate('window.__vrXR()');
   check(`xrfake ${label}: the real models are drawn, the page's own controllers are not`,
     drawn.modelDraws >= 12 && drawn.meshCount === 0, `${drawn.modelDraws} draw calls an eye, ${drawn.meshCount} mesh vertices`);
   const node = `window.__vrControllerNode('right', 'xr_standard_trigger_pressed_value')`;
   const before = await c.evaluate(node);
   await c.evaluate('(() => { const b = window.__xrfake.buttons.right[0]; b.value = 1; b.touched = true; b.pressed = false; })()');
-  await sleep(300);
+  await xrFrames(c);
   const after = await c.evaluate(node);
   await c.evaluate('(() => { const b = window.__xrfake.buttons.right[0]; b.value = 0; b.touched = false; })()');
-  await sleep(300);
+  await xrFrames(c);
   const back = await c.evaluate(node);
   // The node's world matrix: its rotation changes as the trigger is pulled.
   const diff = (a, b) => (a && b ? Math.max(...a.m.map((v, i) => Math.abs(v - b.m[i]))) : 0);
@@ -511,9 +533,9 @@ export async function runDelayedTakeoverCheck({ c, check, waitFor }) {
 
 /** After a lost context, Reload page reopens the cube that was on show. */
 export async function runReloadCheck({ c, check, waitFor, path }) {
-  await c.evaluate('setTimeout(() => window.__vrShell.act("reload"), 50), true');
-  await sleep(1500);
-  const back = await waitFor(c, `!!(window.__vrState && window.__vrState.open && window.__vrState.openPath === ${JSON.stringify(path)})`, 30000);
+  // A marker the reload drops: the wait below cannot pass on the page before it (#568).
+  await c.evaluate('window.__beforeReload = true; setTimeout(() => window.__vrShell.act("reload"), 50), true');
+  const back = await waitFor(c, `!window.__beforeReload && !!(window.__vrState && window.__vrState.open && window.__vrState.openPath === ${JSON.stringify(path)})`, 30000);
   check('Reload page reopens the cube on show by its path', back.value, `${back.ms} ms`);
 }
 

@@ -222,6 +222,11 @@ private:
     /// The float target of the splats, on the renderer in ray-casting mode
     /// only (ParticleSplatVtk, issue #457).
     vtkSmartPointer<vtkToneMappingPass> m_splatPass;
+    /// The share of the box the points occupy (ParticleSplatVtk::
+    /// occupiedFraction, issue #690), worked out once per set of points: the
+    /// size slider restyles the splats on every move.
+    double m_occupied{ 1.0 };
+    vtkMTimeType m_occupiedTime{ 0 };
     vtkNew<vtkActor> actor;
     vtkNew<vtkCubeAxesActor> boxActor;
     ColourBarColumn *barColumn{ nullptr };   ///< the strip beside the points (#682)

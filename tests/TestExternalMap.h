@@ -24,4 +24,6 @@ private slots:
     void theKeyIsStableAndPerFile();
     void aFinerImageIsAveraged();
     void coverageIsWordedAndAMapOfOtherSkyIsRefused();
+    void aCubeIsNotAMapAndIsRefusedWithThatSaid();
+    void blankPixelsAreWordedOnlyWhenThereAreSome();
 };

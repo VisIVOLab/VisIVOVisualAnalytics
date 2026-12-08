@@ -37,6 +37,7 @@
 #include "AssistantPanel.h"
 #include "CopilotActionRouter.h"
 #include "DatasetBeamControl.h"
+#include "DatasetUnitControl.h"
 #include "InspectorPanel.h"
 #include "theme/DockRowLayout.h"
 #include "ToolResultDialog.h"
@@ -265,9 +266,6 @@ void vtkWindowImage::setupRenderer()
     QObject::connect(this->m_lodSettleTimer, &QTimer::timeout, this,
                      &vtkWindowImage::maybeStreamViewportLod);
 
-    this->coordinate->SetCoordinateSystemToDisplay();
-    this->coordinate->SetViewport(ren);
-
     // Stack
     this->stack->AddImage(this->layers->getMasterLayerActor());
     this->stack->SetActiveLayer(0);
@@ -278,7 +276,7 @@ void vtkWindowImage::setupRenderer()
     this->barColumn->setBackground(QColor::fromRgbF(0.21, 0.23, 0.25));   // the renderer's
     this->colourBar = new LutColourBar(this->barColumn, this);
     this->colourBar->setLookupTable(this->layers->getLookupTable(this->layers->getMasterIndex()));
-    this->colourBar->setTitle(this->remoteDatasetBunit);
+    this->colourBar->setTitle(this->shownBunit());
     this->layerController =
             std::make_unique<ImageLayerController>(*(this->layers), this->stack, this->colourBar);
     this->colourBar->setScale([this] {
@@ -1022,12 +1020,24 @@ void vtkWindowImage::styleLayerDock()
     ui->labelLayerListHdr->hide();   // the section's header says it
     page->removeItem(ui->hboxLayerListHdr);
     layers->contentLayout()->addLayout(ui->hboxLayerListHdr);
+    // Step through the layers one at a time (#577), under the list's header.
+    if (QWidget *stepRow = this->buildStepRow(layers))
+        layers->contentLayout()->addWidget(stepRow);
+    // Swipe between two of them (#48): its two layers are picked here.
+    if (QWidget *swipeRow = this->buildSwipeRow(layers))
+        layers->contentLayout()->addWidget(swipeRow);
+    // Panels (#48): the window cut into a grid, one layer in each. Chosen in the strip above
+    // the image (and the View / Tools menus), not here: like the cube's panes.
+    this->setupLayerPanels();
     page->removeWidget(ui->listLayer);
     ui->listLayer->setMinimumHeight(110);
     layers->contentLayout()->addWidget(ui->listLayer);
     page->removeWidget(ui->btnAddLayer);
     layers->contentLayout()->addWidget(ui->btnAddLayer);
     page->addWidget(layers);
+
+    // UNITS: the brightness unit of the image, when it can be shown in another (#582).
+    this->addBrightnessDisplaySection(page);
 }
 
 void vtkWindowImage::refreshOverlaysBlock()
@@ -1103,8 +1113,15 @@ void vtkWindowImage::setupInspector()
     panel->addPropertyRow(u"Path"_s, visivo::datasetPathLabel(this->filepath));
     panel->addPropertyRow(u"Session"_s, this->remoteSessionId);
     panel->addPropertyRow(u"Backend"_s, this->remoteBackendUrl);
-    m_unitValueLabel = new QLabel();
-    panel->addPropertyRow(u"Unit"_s, m_unitValueLabel.data());
+    m_unitControl = new DatasetUnitControl();
+    m_unitControl->setDataset(this->remoteBackendUrl, this->remoteBackendToken,
+                              this->remoteDatasetId);
+    m_unitValueLabel = m_unitControl->label();
+    panel->addPropertyRow(u"Unit"_s, m_unitControl.data());
+    connect(m_unitControl, &DatasetUnitControl::unitChanged, this,
+            [this](const QString &unit, const QString &note, const QString &source) {
+                this->setIntensityUnit(unit, note, source);
+            });
     m_beamControl = new DatasetBeamControl();
     m_beamControl->setDataset(this->remoteBackendUrl, this->remoteBackendToken,
                               this->remoteDatasetId);
@@ -1468,6 +1485,9 @@ QVector<vtkWindowImage::ImageTool> vtkWindowImage::imageTools() const
     add(u"Polarisation"_s, self->m_actComputeFaradayRM);
     add(u"Polarisation"_s, self->m_actTogglePolVecs);
 
+    add(u"Layers"_s, self->m_actStepLayers);
+    add(u"Layers"_s, self->m_actSwipe);
+    add(u"Layers"_s, self->m_actPanels);
     add(u"Layers"_s, self->m_actMakeRgb);
     add(u"Layers"_s, self->m_actSaveBlend);
 

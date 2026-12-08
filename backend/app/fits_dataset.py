@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -11,6 +12,8 @@ import numpy as np
 from astropy.io import fits
 from astropy import units as u
 from astropy.wcs import WCS
+
+from .display_units import spectral_unit_spelling
 
 logger = logging.getLogger("visivo.fits")
 
@@ -228,6 +231,100 @@ def intensity_unit_from_header(header) -> tuple[str, str]:
 
 #: COMMENT on a product whose beam was typed (``/v1/datasets/beam``).
 USER_BEAM_NOTE = "Beam typed by the user: the source header has no complete BMAJ/BMIN."
+#: COMMENT on a product whose intensity unit was typed (``/v1/datasets/intensity_unit``).
+USER_UNIT_NOTE = "Intensity unit typed by the user: the source header has no BUNIT."
+
+
+def apply_typed_intensity_unit(header, path) -> bool:
+    """Write the intensity unit the user typed for ``path`` (issue #742) into
+    ``header`` - a copy the caller owns - when it has no BUNIT, with the comment
+    that says whose word the unit is. True when it was applied. Every reader of
+    the header of a file that is not a :class:`ScientificFitsDataset` calls this
+    too, so a product written from it carries the unit."""
+    if str(header.get("BUNIT", "") or "").strip():
+        return False
+    from . import beam_override_store  # noqa: PLC0415
+    typed = beam_override_store.get_intensity_unit(path)
+    if not typed:
+        return False
+    header["BUNIT"] = typed
+    header.add_comment(USER_UNIT_NOTE)
+    return True
+
+
+def write_typed_intensity_unit(dest_path, src_path) -> bool:
+    """Write the unit the user typed for ``src_path`` into the FITS file
+    ``dest_path`` (a copy of it) as BUNIT with the note saying it was typed,
+    so the copy carries what the override, keyed to the original path, would
+    otherwise keep. True when written; False when nothing is typed, the copy
+    has a BUNIT already or is compressed (astropy cannot update those)."""
+    if str(dest_path).lower().endswith((".gz", ".fz", ".bz2")):
+        return False
+    from . import beam_override_store  # noqa: PLC0415
+    if not beam_override_store.get_intensity_unit(src_path):
+        return False
+    import os  # noqa: PLC0415
+    import stat  # noqa: PLC0415
+    # copy2 keeps the source's permissions: a read-only original gives a
+    # read-only copy, which is the user's to write.
+    os.chmod(dest_path, os.stat(dest_path).st_mode | stat.S_IWUSR)
+    with fits.open(str(dest_path), mode="update", memmap=False) as hdul:
+        written = apply_typed_intensity_unit(hdul[image_hdu_index(hdul)].header, src_path)
+        if written:
+            hdul.flush()
+    return written
+
+
+def write_display_unit(dest_path, display_unit: str | None) -> bool:
+    """Write the FITS file ``dest_path`` (a copy of a dataset's file) in the
+    brightness unit ``display_unit`` (a unit the file offers, issue #582): the
+    image multiplied by the factor, BUNIT saying so, a HISTORY line. Pure
+    scaling; the original is never touched. True when written; False for the
+    file's own unit or a file with no image. ValueError when the file offers no
+    such unit or is compressed (astropy cannot update those: better said than
+    left in the file's unit under a name that claims the other)."""
+    if not (display_unit or "").strip():
+        return False
+    if str(dest_path).lower().endswith((".gz", ".fz", ".bz2")):
+        raise ValueError("A compressed file cannot be written in another brightness unit: "
+                         "export it without choosing a unit, or save it uncompressed first.")
+    from .compute._common import scaled_f32  # noqa: PLC0415
+    from .display_units import brightness_conversion  # noqa: PLC0415
+    with fits.open(str(dest_path), mode="update", memmap=False) as hdul:
+        hdu = hdul[image_hdu_index(hdul)]
+        if hdu.data is None:
+            return False
+        # The unit the viewer works from: BUNIT, else the K that TEMPSCAL/BTYPE
+        # say (a unit typed by the user was written into the copy as BUNIT by
+        # write_typed_intensity_unit, which the export runs first).
+        file_bunit = intensity_unit_from_header(hdu.header)[0]
+        conversion = brightness_conversion(file_bunit, display_unit)
+        if conversion is None:
+            return False
+        scale, bunit = conversion
+        origin = "" if str(hdu.header.get("BUNIT", "") or "").strip() else ", from TEMPSCAL/BTYPE"
+        # The data as astropy reads it (BSCALE applied) goes back as float32: the
+        # scaling cards would scale it a second time.
+        raw = np.asarray(hdu.data)
+        if np.issubdtype(raw.dtype, np.integer) and "BLANK" in hdu.header:
+            # An integer image with no scaling cards keeps its blank as a value: it
+            # is a blank (NaN) here, not a brightness to multiply.
+            values = raw.astype(np.float32)
+            values[raw == hdu.header["BLANK"]] = np.nan
+        elif raw.dtype.kind == "f" and raw.dtype.itemsize == 8:
+            # FITS float64 is big-endian (>f8): by kind and size, not by the
+            # native dtype, or it is cut to float32 and 1e40 Jy becomes inf in mJy.
+            values = raw.astype(np.float64, copy=False)
+        else:
+            values = raw.astype(np.float32, copy=False)
+        for key in ("BSCALE", "BZERO", "BLANK"):
+            hdu.header.remove(key, ignore_missing=True)
+        hdu.data = (values * scale) if values.dtype == np.float64 else scaled_f32(values, scale)
+        hdu.header["BUNIT"] = bunit
+        hdu.header.add_history(f"Brightness shown in {bunit}: values multiplied by {scale:g} "
+                               f"(file unit {file_bunit.strip()}{origin})")
+        hdul.flush()
+    return True
 
 
 def copy_intensity_provenance(src_header, out_header, skip_note: bool = False) -> None:
@@ -235,6 +332,10 @@ def copy_intensity_provenance(src_header, out_header, skip_note: bool = False) -
     are when the source has no BUNIT: TEMPSCAL (and ETAL) as machine-readable
     cards, and the note naming the keyword the unit came from."""
     if str(src_header.get("BUNIT", "") or "").strip():
+        # A unit typed by the user (issue #742) is in the dataset's header copy
+        # with its note: the product says whose word the unit is.
+        if not skip_note and any(str(c) == USER_UNIT_NOTE for c in src_header.get("COMMENT", [])):
+            out_header.add_comment(USER_UNIT_NOTE)
         return
     for key in ("TEMPSCAL", "ETAL"):
         if key in src_header and key not in out_header:
@@ -448,13 +549,26 @@ def image_data(path, hdu_index=None, opener=None):
         hdul.close()
 
 
-# Spellings of 'deg' that WCSLIB refuses as written (matched case-insensitively).
-# Only degrees: geometry_metadata() publishes the raw CRVAL/CDELT and the clients
-# read them as degrees, so any other unit the repair re-spelled (ARCSEC...) would
-# be scaled differently on the two sides. Those keep the forced 'deg' below.
-_ANGULAR_UNIT_SPELLINGS: dict[str, str] = {
-    "deg": "deg", "degree": "deg", "degrees": "deg",
+# Angular units a celestial axis may carry, as degrees per unit, matched
+# case-insensitively. WCSLIB refuses several spellings as written ('DEGREE',
+# 'ARCSEC', 'RAD'...), and the clients' own libwcs reads CRVAL/CDELT as degrees
+# whatever CUNIT says, so the header repair and the geometry published to the
+# clients both convert to degrees (issue #710). The table is the one of the
+# client (src/FitsHeaderString.h, degreesPerAngularUnit): the same units are
+# converted on both sides, and any other unit is left as written on both.
+_ANGULAR_UNIT_SPELLINGS: dict[str, float] = {
+    "deg": 1.0, "degree": 1.0, "degrees": 1.0,
+    "arcmin": 1.0 / 60.0, "arcminute": 1.0 / 60.0, "arcminutes": 1.0 / 60.0,
+    "arcsec": 1.0 / 3600.0, "arcsecond": 1.0 / 3600.0, "arcseconds": 1.0 / 3600.0,
+    "mas": 1.0 / 3.6e6,
+    "rad": 180.0 / math.pi, "radian": 180.0 / math.pi, "radians": 180.0 / math.pi,
 }
+
+
+def _degrees_per_unit(unit: str) -> float | None:
+    """Degrees in one ``unit`` of a celestial axis, or None when it is not one
+    of the units converted (an empty one included: nothing to convert)."""
+    return _ANGULAR_UNIT_SPELLINGS.get((unit or "").strip().lower())
 
 
 class ScientificFitsDataset:
@@ -487,6 +601,11 @@ class ScientificFitsDataset:
                         if key in primary:
                             header[key] = primary[key]
                             break
+        # An intensity unit typed for a header without BUNIT (issue #742) is
+        # written into this copy, so everything derived from the dataset's
+        # header - products, exports, colour bars - carries it as if the file
+        # had the card. The header of the file is untouched.
+        self.intensity_unit_source = "user" if apply_typed_intensity_unit(header, self.path) else ""
         self.header = header
         self.shape = tuple(shape) if shape is not None else ()
         self.naxis = int(header.get("NAXIS", 0))
@@ -503,6 +622,15 @@ class ScientificFitsDataset:
         from .volume_source import is_field_ref  # noqa: PLC0415
         if is_field_ref(self.path):
             self.intensity_unit_note = ""
+            self.intensity_unit_source = ""
+        elif self.intensity_unit_source == "user":
+            self.intensity_unit_note = USER_UNIT_NOTE
+        elif self.bunit:
+            self.intensity_unit_source = "header"
+        elif self.intensity_unit:
+            self.intensity_unit_source = "inferred"
+        else:
+            self.intensity_unit_source = "none"
         self.beam = BeamMetadata(
             major=float(header["BMAJ"]) if "BMAJ" in header else None,
             minor=float(header["BMIN"]) if "BMIN" in header else None,
@@ -616,21 +744,32 @@ class ScientificFitsDataset:
         return physical_type == "angle"
 
     def _sanitize_header_for_wcs(self, header: fits.Header) -> tuple[fits.Header, list[int]]:
+        """A copy of ``header`` that WCSLIB reads and whose celestial axes are in
+        degrees: CUNIT repaired to 'deg' and CRVAL, CDELT and the CD row of that
+        axis scaled by the unit's degrees (issue #710). ``geometry_metadata()``
+        reads this header, so the WCS and every viewer see the same numbers."""
         sanitized = header.copy()
         sanitized_axes: list[int] = []
         for axis in range(1, self.naxis + 1):
             ctype = str(header.get(f"CTYPE{axis}", "")).strip()
+            if not self._is_celestial_ctype(ctype):
+                continue
             cunit_key = f"CUNIT{axis}"
             cunit = str(header.get(cunit_key, "")).strip()
-            # A non-standard spelling of degrees ('DEGREE', 'Deg') is repaired
-            # to 'deg'; any other unit astropy cannot parse is forced to 'deg'
-            # below, as before.
-            spelled = _ANGULAR_UNIT_SPELLINGS.get(cunit.lower())
-            if self._is_celestial_ctype(ctype) and spelled is not None and cunit != spelled:
-                logger.info("FITS WCS: CUNIT%s='%s' read as '%s'.", axis, cunit, spelled)
-                sanitized[cunit_key] = spelled
-                sanitized_axes.append(axis)
-            elif self._is_celestial_ctype(ctype) and not self._is_angular_unit(cunit):
+            factor = _degrees_per_unit(cunit)
+            if factor is not None:
+                if cunit == "deg":
+                    continue
+                logger.info("FITS WCS: CUNIT%s='%s' read as 'deg' (x%g).", axis, cunit, factor)
+                if factor != 1.0:
+                    self._scale_axis_to_degrees(sanitized, axis, factor)
+                sanitized[cunit_key] = "deg"
+                # Only a spelling WCSLIB refuses is a repair the user is told of;
+                # 'arcsec' as written is read by WCSLIB itself and is converted
+                # here for the clients alone.
+                if factor == 1.0 or not self._is_angular_unit(cunit):
+                    sanitized_axes.append(axis)
+            elif not self._is_angular_unit(cunit):
                 logger.warning(
                     "Malformed FITS WCS: CTYPE%s='%s' with CUNIT%s='%s'. Overriding to 'deg' for compatibility.",
                     axis,
@@ -641,6 +780,26 @@ class ScientificFitsDataset:
                 sanitized[cunit_key] = "deg"
                 sanitized_axes.append(axis)
         return sanitized, sanitized_axes
+
+    def _scale_axis_to_degrees(self, header: fits.Header, axis: int, factor: float) -> None:
+        """Multiply the keywords that carry axis ``axis``' world unit by
+        ``factor``: CRVAL, CDELT, the row of the CD matrix (the world axis is
+        the first CD index) and the CRDER/CSYER errors. PC is a pure rotation
+        and stays."""
+        keys = [f"CRVAL{axis}", f"CDELT{axis}", f"CRDER{axis}", f"CSYER{axis}"]
+        # CDi_j and the CD00i00j of the 1990s drafts, which WCSLIB reads too.
+        cd_keys = [f"CD{axis}_{j}" for j in range(1, self.naxis + 1)]
+        cd_keys += [f"CD{axis:03d}{j:03d}" for j in range(1, self.naxis + 1)]
+        keys += cd_keys
+        # A missing CDELT is 1 of the axis' unit (WCSLIB): 1 arcsec, not 1 deg.
+        if f"CDELT{axis}" not in header and not any(key in header for key in cd_keys):
+            header[f"CDELT{axis}"] = 1.0
+        for key in keys:
+            if key in header:
+                try:
+                    header[key] = float(header[key]) * factor
+                except (TypeError, ValueError):
+                    pass
 
     def _build_wcs(self, header: fits.Header) -> WCS | None:
         try:
@@ -754,7 +913,7 @@ class ScientificFitsDataset:
         return None
 
     def _axis_float(self, key: str, default: float = 0.0) -> float:
-        return float(self.header.get(key, default))
+        return float(self.sanitized_header.get(key, default))
 
     def sky_system_cards(self) -> tuple[str, float | None]:
         """The header's RADESYS (the pre-WCS-paper-II RADECSYS when that is all
@@ -808,7 +967,7 @@ class ScientificFitsDataset:
         runs backwards, which is the usual case for sky images.
         """
         def keyword(name: str) -> float | None:
-            raw = self.header.get(name)
+            raw = self.sanitized_header.get(name)
             if raw is None:
                 return None
             try:
@@ -818,7 +977,7 @@ class ScientificFitsDataset:
             return value if np.isfinite(value) and value != 0.0 else None
 
         def cd(i: int, j: int) -> float | None:
-            raw = self.header.get(f"CD{i}_{j}")
+            raw = self.sanitized_header.get(f"CD{i}_{j}")
             if raw is None:
                 return None
             try:
@@ -1046,10 +1205,11 @@ class ScientificFitsDataset:
             # BTYPE or LABEL, issue #416); equal to bunit when it is present.
             "intensity_unit": self.intensity_unit,
             "intensity_unit_note": self.intensity_unit_note,
+            "intensity_unit_source": self.intensity_unit_source,
             "ctype": [str(self.header.get(f"CTYPE{i}", "")) for i in axes],
             "radesys": self.sky_system_cards()[0],
             "equinox": self.sky_system_cards()[1],
-            "cunit": [str(self.header.get(f"CUNIT{i}", "")) for i in axes],
+            "cunit": [str(self.sanitized_header.get(f"CUNIT{i}", "")) for i in axes],
             "crval": [self._axis_float(f"CRVAL{i}") for i in axes],
             "crpix": [self._axis_float(f"CRPIX{i}", 1.0) for i in axes],
             "cdelt": spacing,
@@ -1102,6 +1262,18 @@ class ScientificFitsDataset:
         "AWAV", "VELO", "BETA", "FELO", "SPECLNMF",
     )
 
+    def declares_spectral_axis(self) -> bool:
+        """Whether one of the active axes is named a spectral coordinate by its
+        CTYPE (no positional guess): a radio / line cube, as opposed to a
+        simulation volume, a velocity field or any cube whose third axis is
+        something else (issue #755: the spikes-against-emission rule reads
+        channels, so it applies to spectral cubes only)."""
+        for axis in self.active_axes:
+            ctype = str(self.header.get(f"CTYPE{axis}", "")).strip().upper()
+            if ctype.startswith(self._SPECTRAL_CTYPE_PREFIXES):
+                return True
+        return False
+
     def cube_numpy_spectral_fits_axis(self) -> int:
         if len(self.active_axes) < 3:
             raise ValueError("Scientific cube helpers require at least three active FITS axes.")
@@ -1125,7 +1297,8 @@ class ScientificFitsDataset:
     def spectral_axis_metadata(self, channel_start: int, channel_end: int) -> dict[str, Any]:
         spectral_fits_axis = self.cube_numpy_spectral_fits_axis()
         axis_label = str(self.header.get(f"CTYPE{spectral_fits_axis}", f"AXIS{spectral_fits_axis}")).strip()
-        axis_unit = str(self.sanitized_header.get(f"CUNIT{spectral_fits_axis}", self.header.get(f"CUNIT{spectral_fits_axis}", ""))).strip()
+        axis_unit = spectral_unit_spelling(str(self.sanitized_header.get(
+            f"CUNIT{spectral_fits_axis}", self.header.get(f"CUNIT{spectral_fits_axis}", ""))))
 
         if self.wcs is None:
             logger.warning(
@@ -1230,6 +1403,9 @@ class ScientificFitsDataset:
                 axis_unit = world_unit
         elif not axis_unit:
             axis_unit = world_unit
+        # One spelling on every route: the header's, WCSLIB's ('m s-1') and
+        # astropy's ('m / s') meet in the display name (#582, #742).
+        axis_unit = spectral_unit_spelling(axis_unit)
         return {
             "coordinates": coordinates,
             "axis_type": axis_label,
@@ -1350,3 +1526,13 @@ class ScientificFitsDataset:
             "ctype": [str(self.header.get(f"CTYPE{i}", "")) for i in self.display_fits_axes()],
             "cunit": [str(self.header.get(f"CUNIT{i}", "")) for i in self.display_fits_axes()],
         }
+
+
+def declares_spectral_axis(path: str | Path) -> bool:
+    """:meth:`ScientificFitsDataset.declares_spectral_axis` of the file at
+    ``path``; False when it is not a FITS image the reader opens (a VBT
+    volume, HDF5, a PLUTO output, a particle snapshot...)."""
+    try:
+        return ScientificFitsDataset(path).declares_spectral_axis()
+    except Exception:  # noqa: BLE001 - not a FITS cube: no spectral axis to read
+        return False

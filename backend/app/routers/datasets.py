@@ -95,6 +95,7 @@ def _build_open_response(dataset_id: str, session_id: str, kind: str,
         beam_source=str(geometry.get("beam_source", "")),
         intensity_unit=str(geometry.get("intensity_unit", "")),
         intensity_unit_note=str(geometry.get("intensity_unit_note", "")),
+        intensity_unit_source=str(geometry.get("intensity_unit_source", "")),
         file_size_bytes=int(geometry.get("file_size_bytes", 0)),
         full_res_threshold_bytes=int(
             geometry.get("full_res_threshold_bytes", 4 * 1024 ** 3)
@@ -591,6 +592,81 @@ async def set_dataset_beam(
                                        f"session {session.session_id[:8]}")
     except (ValueError, OSError, FitsTruncatedError) as exc:
         return DatasetBeamResponse(valid=False, error=str(exc))
+
+
+class DatasetIntensityUnitRequest(BaseModel):
+    dataset_id: str
+    unit: str | None = None     # the unit of the values, as BUNIT would say it
+    clear: bool = False
+
+
+class DatasetIntensityUnitResponse(BaseModel):
+    valid: bool
+    error: str = ""
+    bunit: str = ""
+    intensity_unit: str = ""
+    intensity_unit_note: str = ""
+    intensity_unit_source: str = ""
+    note: str = ""
+
+
+def _set_dataset_intensity_unit(path: str, request: DatasetIntensityUnitRequest,
+                                by: str) -> DatasetIntensityUnitResponse:
+    from .. import beam_override_store  # noqa: PLC0415
+    current = ScientificFitsDataset(path)
+    if current.intensity_unit_source == "":
+        return DatasetIntensityUnitResponse(
+            valid=False, error="This dataset has no intensity unit to state (a simulation "
+            "field or other non-image data).")
+    if current.intensity_unit_source == "header":
+        return DatasetIntensityUnitResponse(
+            valid=False, error="The header already has a BUNIT; a typed unit only stands in "
+            "for a missing one.", bunit=current.bunit, intensity_unit=current.intensity_unit,
+            intensity_unit_source="header")
+    if request.clear:
+        beam_override_store.set_intensity_unit(path, None, by)
+    else:
+        unit = beam_override_store.validate_intensity_unit(request.unit or "")
+        beam_override_store.set_intensity_unit(path, unit, by)
+    after = ScientificFitsDataset(path)
+    note = ""
+    if after.intensity_unit_source == "user" and current.intensity_unit_source == "inferred":
+        note = (f"The unit {current.intensity_unit!r} inferred from the header is replaced "
+                "by the typed one.")
+    return DatasetIntensityUnitResponse(
+        valid=True, bunit=after.bunit, intensity_unit=after.intensity_unit,
+        intensity_unit_note=after.intensity_unit_note,
+        intensity_unit_source=after.intensity_unit_source, note=note)
+
+
+@router.post("/v1/datasets/intensity_unit", response_model=DatasetIntensityUnitResponse,
+             tags=["datasets"])
+async def set_dataset_intensity_unit(
+    request: DatasetIntensityUnitRequest,
+    _: None = _auth,
+    session: Session = Depends(get_session),
+) -> DatasetIntensityUnitResponse:
+    """Type the intensity unit of an image or cube whose header has no
+    ``BUNIT`` (``unit``: 'K', 'Jy/beam', 'mJy/beam'...), or forget it with
+    ``clear``. Kept with the file like the typed beam
+    (``app.beam_override_store``), so every later request on it, in any
+    session, reports the values, moments, profiles, exports and colour bars in
+    that unit, and a product written from it carries it as ``BUNIT`` with a
+    comment saying it was typed; reopening the file reports it with
+    ``intensity_unit_source = "user"``. A header ``BUNIT`` is never overridden;
+    a unit inferred from ``TEMPSCAL``/``BTYPE``/``LABEL`` is, and ``note`` says
+    so. Nothing is converted: the values are taken to be in the unit given.
+    Rewriting the file retires the unit."""
+    from ..volume_source import is_field_ref  # noqa: PLC0415
+    entry = _require_dataset(session, request.dataset_id)
+    if entry.get("kind") not in ("image", "cube") or is_field_ref(entry["path"]):
+        return DatasetIntensityUnitResponse(
+            valid=False, error="A unit can be set only on a FITS image or cube.")
+    try:
+        return await asyncio.to_thread(_set_dataset_intensity_unit, entry["path"], request,
+                                       f"session {session.session_id[:8]}")
+    except (ValueError, OSError, FitsTruncatedError) as exc:
+        return DatasetIntensityUnitResponse(valid=False, error=str(exc))
 
 
 # ── Open from URL (SKAVA discovery → access) ────────────────────────────────

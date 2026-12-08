@@ -121,7 +121,8 @@ in its `SMOOTH` keyword.
 With *Gaussian splats*, *Splat width* in *VISUAL ENCODING* chooses the widths:
 
 - *Uniform*: one width for all, the mean particle spacing times the size
-  slider, as before.
+  slider. The spacing is that of the volume the particles occupy, so a
+  clustered table (a zoom-in) starts with splats as small as its particles.
 - *Smoothing length*: each particle's own HSML (a Gadget gas's), the same
   widths as the ray-traced view's *Size* column. It needs a table with a
   smoothing-length column.

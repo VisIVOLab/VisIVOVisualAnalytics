@@ -13,6 +13,7 @@
 
 #include "ImageLayerController.h"
 #include "LayerListModel.h"
+#include "LinkedViewFrame.h"
 #include "app/DatasetName.h"
 #include "vtkWindowCube.h"
 
@@ -198,13 +199,13 @@ void vtkWindowImage::sendLinkedCursor(int displayX, int displayY)
     if (this->m_linkCursorClock.isValid() && this->m_linkCursorClock.elapsed() < 25)
         return;
     this->m_linkCursorClock.start();
-    auto *renderer = firstRenderer(ui->vtk ? ui->vtk->renderWindow() : nullptr);
+    auto *renderer = this->rendererAt(displayX, displayY);
     AstroUtils *sky = renderer ? this->linkSky() : nullptr;
     if (!sky)
         return;
-    this->coordinate->SetValue(displayX, displayY);
-    const double *world = this->coordinate->GetComputedWorldValue(renderer);
-    if (!world || !std::isfinite(world[0]) || !std::isfinite(world[1]))
+    double world[3];
+    if (!displayToWorldIn(renderer, displayX, displayY, world)
+        || !std::isfinite(world[0]) || !std::isfinite(world[1]))
         return;
     for (const auto &cube : cubes)
         if (cube)
@@ -226,6 +227,16 @@ void vtkWindowImage::showLinkedCursor(AstroUtils &from, double px, double py)
     }
     double bounds[6];
     imageData->GetBounds(bounds);
+    // A position off this image draws nothing; its edges are the dataset's, not a decimated
+    // preview's own bounds (see dataEdges).
+    const double *spacing = imageData->GetSpacing();
+    const double b4[4] = { bounds[0], bounds[1], bounds[2], bounds[3] };
+    const visivo::linkview::DataEdges edges = visivo::linkview::dataEdges(
+            b4, spacing, this->remoteFullImageDims[0], this->remoteFullImageDims[1]);
+    if (!visivo::linkview::cursorOnData(tx, ty, edges.xmin, edges.xmax, edges.ymin, edges.ymax)) {
+        this->hideLinkedCursor();
+        return;
+    }
     this->m_linkCursor.attach(renderer);
     this->m_linkCursor.show(tx, ty, bounds[0], bounds[1], bounds[2], bounds[3]);
     win->Render();

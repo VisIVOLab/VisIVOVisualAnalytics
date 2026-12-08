@@ -1688,8 +1688,15 @@ void vtkWindowCube::setupSliceRenderer()
     this->ensureOverlayTickActors(ren, this->sliceOverlayXTickActors, this->sliceOverlayYTickActors);
     this->sliceWcsOverlayInitialized = true;
     this->set2dWcsOverlayVisible(this->showWcsAxes);
+    // First, so the overlay below is the one drawn after the fit it asks for.
+    this->m_sliceFrameTags.push_back(
+            this->sliceWin->AddObserver(vtkCommand::EndEvent, this, &vtkWindowCube::onSliceViewportFrame));
     this->m_sliceFrameTags.push_back(
             this->sliceWin->AddObserver(vtkCommand::EndEvent, this, &vtkWindowCube::updateSliceWcsOverlay));
+    // Also before the frame is drawn, for the camera it is drawn with: a zoom or pan is labelled
+    // on its own frame, not one frame later (the cache makes the second call free) (#757).
+    this->m_sliceFrameTags.push_back(
+            this->sliceWin->AddObserver(vtkCommand::StartEvent, this, &vtkWindowCube::updateSliceWcsOverlay));
     this->m_sliceFrameTags.push_back(
             this->sliceWin->AddObserver(vtkCommand::EndEvent, this, &vtkWindowCube::updateCatalogueOverlayLabels));
 
@@ -1932,7 +1939,11 @@ void vtkWindowCube::setupMomentRenderer()
     this->momentWcsOverlayInitialized = true;
     this->set2dWcsOverlayVisible(this->showWcsAxes);
     this->m_momentFrameTags.push_back(
+            this->momentWin->AddObserver(vtkCommand::EndEvent, this, &vtkWindowCube::onMomentViewportFrame));
+    this->m_momentFrameTags.push_back(
             this->momentWin->AddObserver(vtkCommand::EndEvent, this, &vtkWindowCube::updateMomentWcsOverlay));
+    this->m_momentFrameTags.push_back(
+            this->momentWin->AddObserver(vtkCommand::StartEvent, this, &vtkWindowCube::updateMomentWcsOverlay));
     // Issue #362: redraw once the camera settles, so the labels just computed are on screen.
     this->m_momentFrameTags.push_back(
             this->momentWin->AddObserver(vtkCommand::EndEvent, this, &vtkWindowCube::onMomentCameraFrame));

@@ -91,6 +91,23 @@ test('splats are sized by the desktop rule and grow for a sample', () => {
   assert.equal(PT.splatStyle(box, 8e6, 1e6, 1, 35, 'v1').opacity, PT.splatStyle(box, 8e6, 8e6, 1, 35, 'v1').opacity);
 });
 
+test('splats are sized by the occupied volume, the depth by the box (#690)', () => {
+  const box = [0, 100, 0, 100, 0, 100];
+  const full = PT.splatStyle(box, 1e6, 2.5e5, 3, 35, 'v2-f32');
+  // A box an eighth of which the points occupy: half the spacing, so half the radius.
+  const clumpy = PT.splatStyle(box, 1e6, 2.5e5, 3, 35, 'v2-f32', 0.125);
+  close(clumpy.radius, 0.5 * full.radius, 1e-12);
+  close(clumpy.sampleRadius, 0.5 * full.sampleRadius, 1e-12);
+  assert.equal(clumpy.opacity, full.opacity);   // the same depth: the light per pixel of a uniform cloud
+  // An unknown or unusable share is the box, as is a page told nothing.
+  for (const bad of [undefined, 0, -1, 1.5, NaN])
+    close(PT.splatStyle(box, 1e6, 2.5e5, 3, 35, 'v2-f32', bad).radius, full.radius, 1e-12);
+  // The sample's header: an older backend sends none.
+  assert.equal(PT.sampleInfo(hdr({ 'X-Visivo-Count': '2', 'X-Visivo-Total-Rows': '10' })).occupied, 1);
+  assert.equal(PT.sampleInfo(hdr({ 'X-Visivo-Count': '2', 'X-Visivo-Total-Rows': '10',
+    'X-Visivo-Occupied-Fraction': '0.15' })).occupied, 0.15);
+});
+
 test('splat look (#263): tone curve, default colour column, axis units', () => {
   // Linear for faint light, the hue kept, never above 1 (app/point_splat.py tone_map).
   const faint = PT.toneMap([1e-4, 2e-4, 3e-4]);
@@ -163,6 +180,11 @@ test('a refined pose carries the rows the splats are sized for and the eye heigh
   // Points: the box alone (their size is in pixels).
   assert.deepEqual(Object.keys(PT.refinePoseExtra(box, 'points', 1e6, eyes)), ['data_to_model']);
   assert.ok(!('sample_rows' in PT.refinePoseExtra(box, 'splats', 0, [])));
+  // The share of the box the sample occupies (#690): the preview's radius for the refined frame.
+  assert.equal(PT.refinePoseExtra(box, 'splats', 1e6, eyes, 0.2).occupied_fraction, 0.2);
+  for (const none of [undefined, 0, 1.5, NaN])
+    assert.ok(!('occupied_fraction' in PT.refinePoseExtra(box, 'splats', 1e6, eyes, none)));
+  assert.ok(!('occupied_fraction' in PT.refinePoseExtra(box, 'points', 1e6, eyes, 0.2)));
   // Ray-traced splats (#264) are refined for the same sample and eye size.
   assert.deepEqual(PT.refinePoseExtra(box, 'raytraced', 999999.6, eyes), splats);
 });

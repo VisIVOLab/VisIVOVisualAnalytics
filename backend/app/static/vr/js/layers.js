@@ -1082,7 +1082,7 @@ export function createLayers(ctx) {
         // Sized for the rows drawn now (the governor's), so fewer cover as much.
         const drawn = L.s.govern ? pt.drawRows : pt.sample.count;
         const st = PT.splatStyle(pt.sample.bounds, pt.sample.placedRows, drawn, L.s.splatSize, L.s.intensity,
-          cloud.splatRule);
+          cloud.splatRule, pt.sample.occupied);
         const size = L.s.sizeOn && pt.size ? SC.sizedSplat(pt.size.range, { splatSize: L.s.splatSize,
           grow: Math.cbrt(Math.max(1, pt.sample.placedRows / Math.max(1, drawn))), radius: st.sampleRadius }) : null;
         if (!covered) {
@@ -1177,7 +1177,7 @@ export function createLayers(ctx) {
         // A backend drawing by another splat rule (one from before #263): its
         // frames are not shown (refine-client.js accept).
         accept: (h) => PT.acceptFrame(h, L.s.style, commands.find((c) => c.type === 'set_point_style').splat_rule),
-        poseExtra: PT.refinePoseExtra(L.box, L.s.style, drawn, eyes) });
+        poseExtra: PT.refinePoseExtra(L.box, L.s.style, drawn, eyes, sm.occupied) });
     },
     hudLines() {
       const out = [];

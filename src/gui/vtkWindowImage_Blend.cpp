@@ -6,6 +6,7 @@
 #include "LayerBlend.h"
 #include "LayerBlendLut.h"
 #include "LayerListModel.h"
+#include "app/LayerSelection.h"
 
 #include <QCheckBox>
 #include <QDialog>
@@ -63,32 +64,6 @@ constexpr int kBlendLayerNumber = 1000;
 /// A full-size PNG is one RGBA buffer; past this it would not fit.
 constexpr long long kMaxSavePixels = 400'000'000;
 
-/// A layer's pixel indices -> the plane the window draws in: the image's own
-/// origin and spacing, then the actor's transform (the layer's rotation).
-Affine2D dataToWorld(vtkImageData *data, vtkImageSlice *actor)
-{
-    int ext[6];
-    double origin[3], spacing[3];
-    data->GetExtent(ext);
-    data->GetOrigin(origin);
-    data->GetSpacing(spacing);
-    Affine2D d;
-    d.a = spacing[0];
-    d.d = spacing[1];
-    d.e = origin[0] + spacing[0] * ext[0];
-    d.f = origin[1] + spacing[1] * ext[2];
-
-    vtkMatrix4x4 *m = actor->GetMatrix();
-    Affine2D w;
-    w.a = m->GetElement(0, 0);
-    w.b = m->GetElement(0, 1);
-    w.c = m->GetElement(1, 0);
-    w.d = m->GetElement(1, 1);
-    w.e = m->GetElement(0, 3);
-    w.f = m->GetElement(1, 3);
-    return w.after(d);
-}
-
 /// The pixels of \a data as floats: the image's own buffer when it is a
 /// single-component float image (what every FITS layer is), else a converted
 /// copy held in \a owned.
@@ -115,7 +90,7 @@ FloatImage floatView(vtkImageData *data, std::vector<float> &owned)
     return view;
 }
 
-/// One visible layer in the sum.
+/// One layer in the sum.
 struct Part
 {
     vtkSmartPointer<vtkImageData> data;
@@ -135,9 +110,10 @@ struct Parts
     std::vector<Part> parts;
 };
 
-/// What the window's layers contribute right now; false when nothing can be
-/// blended (no base image, no visible layer).
-bool collectParts(const LayerListModel &layers, Parts &out)
+/// What the window's layers contribute right now: the layers ticked for Blend,
+/// or the visible ones when none is ticked (#577). False when nothing can be
+/// blended (no base image, no layer in the set).
+bool collectParts(const LayerListModel &layers, const QList<bool> &visible, Parts &out)
 {
     const int master = layers.getMasterIndex();
     out.baseData = layers.getImageData(master);
@@ -150,17 +126,17 @@ bool collectParts(const LayerListModel &layers, Parts &out)
     out.height = ext[3] - ext[2] + 1;
     if (out.width < 1 || out.height < 1)
         return false;
-    out.baseWorld = dataToWorld(out.baseData, out.baseActor);
+    out.baseWorld = vtkWindowImage::layerDataToWorld(out.baseData, out.baseActor);
     bool ok = false;
     const Affine2D worldToBase = out.baseWorld.inverse(&ok);
     if (!ok)
         return false;
 
-    for (int row = 0; row < layers.rowCount(); ++row) {
+    for (int row : visivo::layersel::blendRows(layers.blendTicked(), visible)) {
         vtkImageSlice *actor = layers.getLayerActor(row);
         vtkImageData *data = layers.getImageData(row);
         vtkLookupTable *lut = layers.getLookupTable(row);
-        if (!actor || !data || !lut || !actor->GetVisibility())
+        if (!actor || !data || !lut)
             continue;
         int e[6];
         data->GetExtent(e);
@@ -169,7 +145,7 @@ bool collectParts(const LayerListModel &layers, Parts &out)
         Part p;
         p.data = data;
         p.lut = lut;
-        p.toBase = worldToBase.after(dataToWorld(data, actor));
+        p.toBase = worldToBase.after(vtkWindowImage::layerDataToWorld(data, actor));
         p.weight = layers.getLayerOpacity(row);
         out.parts.push_back(std::move(p));
     }
@@ -286,6 +262,32 @@ bool sameAffine(const Affine2D &p, const Affine2D &q)
 }
 }   // namespace
 
+/// A layer's pixel indices -> the plane the window draws in: the image's own
+/// origin and spacing, then the actor's transform (the layer's rotation).
+Affine2D vtkWindowImage::layerDataToWorld(vtkImageData *data, vtkImageSlice *actor)
+{
+    int ext[6];
+    double origin[3], spacing[3];
+    data->GetExtent(ext);
+    data->GetOrigin(origin);
+    data->GetSpacing(spacing);
+    Affine2D d;
+    d.a = spacing[0];
+    d.d = spacing[1];
+    d.e = origin[0] + spacing[0] * ext[0];
+    d.f = origin[1] + spacing[1] * ext[2];
+
+    vtkMatrix4x4 *m = actor->GetMatrix();
+    Affine2D w;
+    w.a = m->GetElement(0, 0);
+    w.b = m->GetElement(0, 1);
+    w.c = m->GetElement(1, 0);
+    w.d = m->GetElement(1, 1);
+    w.e = m->GetElement(0, 3);
+    w.f = m->GetElement(1, 3);
+    return w.after(d);
+}
+
 void vtkWindowImage::setupLayerBlend()
 {
     this->m_blend = std::make_shared<BlendState>();
@@ -293,9 +295,9 @@ void vtkWindowImage::setupLayerBlend()
     this->m_actBlendAdditive = new QAction(u"Additive Blend"_s, this);
     this->m_actBlendAdditive->setCheckable(true);
     this->m_actBlendAdditive->setToolTip(
-            u"Add the visible layers' colours together instead of painting each over the one "
-            u"below. A layer's opacity is its weight. Red, green and blue layers sum to white "
-            u"where all three are bright."_s);
+            u"Add the colours of the layers ticked Blend (the visible layers when none is "
+            u"ticked) together instead of painting each over the one below. A layer's opacity is "
+            u"its weight. Red, green and blue layers sum to white where all three are bright."_s);
     this->m_actMakeRgb = new QAction(u"Make RGB Composite…"_s, this);
     this->m_actMakeRgb->setToolTip(
             u"Pick three or more layers, give each a black-to-colour map (red, green, blue, ...) "
@@ -342,22 +344,107 @@ void vtkWindowImage::setBlendAdditive(bool on)
     if (this->m_blendSyncing)
         return;
     this->m_blendSyncing = true;
-    this->m_blendAdditive = on;
     if (this->m_actBlendAdditive)
         this->m_actBlendAdditive->setChecked(on);
     if (this->m_blendCheck)
         this->m_blendCheck->setChecked(on);
     this->m_blendSyncing = false;
+    // Off first: the modes below put visibility back, which renders, and a
+    // render with the blend already on would hide the layers they are restoring.
+    if (!on)
+        this->m_blendAdditive = false;
+    // The blend is a view of several layers at once: Step mode, which shows one,
+    // and Blink, which alternates them, give way to it.
+    if (on && this->m_stepActive && this->m_actStepLayers)
+        this->m_actStepLayers->setChecked(false);
+    // The sum is drawn over the layers, so a blink under it would not show.
+    if (on && this->m_actBlink && this->m_actBlink->isChecked())
+        this->m_actBlink->setChecked(false);
+    // A swipe keeps two layers on screen under the divider; the sum would cover them.
+    if (on && this->m_swipeActive && this->m_actSwipe)
+        this->m_actSwipe->setChecked(false);
+    // The sum would cover every panel's layer with the one picture of the stack.
+    if (on && this->panelsActive() && this->m_actPanels)
+        this->m_actPanels->setChecked(false);
+    this->m_blendAdditive = on;
     if (this->m_actSaveBlend)
         this->m_actSaveBlend->setEnabled(on);
     // Built now, outside a render, so the image joins the stack before a frame.
     if (on)
         this->onBlendRenderStart();
+    else
+        this->releaseLayersUnderBlend();
     this->vtkRender();
     this->statusBar()->showMessage(
-            on ? u"Additive blend: the visible layers' colours are summed."_s
+            on ? u"Additive blend: the colours of the ticked layers (the visible ones when none is "
+                 u"ticked) are summed."_s
                : u"Normal blend: each layer is drawn over the one below."_s,
             4000);
+}
+
+void vtkWindowImage::hideLayersUnderBlend(bool onlyJoined)
+{
+    if (!this->layers)
+        return;
+    if (!this->m_blendHidesLayers) {
+        this->rememberVisibility();
+        this->m_blendHidesLayers = true;
+        onlyJoined = false;
+        // The layer list keeps showing what the user has on, not the hidden actors.
+        this->showUserVisibility(true);
+    }
+    // A layer that joined since is on, as the user last saw it.
+    const QList<bool> now = this->layers->visibility();
+    bool joined = false;
+    for (int row = 0; row < now.size(); ++row) {
+        const vtkImageSlice *actor = this->layers->getLayerActor(row);
+        if (!this->m_visibilitySaved.contains(actor)) {
+            this->m_visibilitySaved.insert(actor, now.at(row));
+            joined = true;
+        }
+    }
+    // From a frame: a tick the user just made is on its way to the saved state
+    // (onVisibilityEdited); hiding it here first would lose it.
+    if (onlyJoined && !joined)
+        return;
+    this->driveVisibility(QList<bool>(now.size(), false));
+}
+
+void vtkWindowImage::releaseLayersUnderBlend()
+{
+    if (!this->m_blendHidesLayers)
+        return;
+    this->m_blendHidesLayers = false;
+    // Actors first: telling the list renders, and not with every layer hidden.
+    this->restoreVisibility();
+    this->showUserVisibility(false);
+}
+
+void vtkWindowImage::showUserVisibility(bool on)
+{
+    if (!this->layers)
+        return;
+    // The model tells the views the boxes changed; that is not a tick.
+    const bool outer = this->m_driveVisibility;
+    this->m_driveVisibility = true;
+    if (on) {
+        this->layers->setShownVisibility([this](int row) {
+            const vtkImageSlice *actor = this->layers ? this->layers->getLayerActor(row) : nullptr;
+            // A layer that joined since the hide is on screen as it is.
+            return visivo::layersel::shownVisibility(this->m_visibilitySaved, actor,
+                                                     this->layers->visibility().value(row, true));
+        });
+    } else {
+        this->layers->setShownVisibility({});
+    }
+    this->m_driveVisibility = outer;
+}
+
+QList<bool> vtkWindowImage::userLayerVisibility() const
+{
+    if (this->m_blendHidesLayers && this->layers)
+        return this->savedVisibilityByRow();
+    return this->layers ? this->layers->visibility() : QList<bool>();
 }
 
 void vtkWindowImage::dropBlendCache()
@@ -376,16 +463,18 @@ void vtkWindowImage::onBlendRenderStart()
     if (!this->m_blend || !this->layers)
         return;
     BlendState &b = *this->m_blend;
-    const auto hide = [&b]() {
+    // No composite on screen: the layers are what is drawn.
+    const auto hide = [this, &b]() {
         if (b.actor)
             b.actor->SetVisibility(false);
+        this->releaseLayersUnderBlend();
     };
     if (!this->m_blendAdditive) {
         hide();
         return;
     }
     Parts src;
-    if (!collectParts(*this->layers, src)) {
+    if (!collectParts(*this->layers, this->userLayerVisibility(), src)) {
         hide();
         return;
     }
@@ -500,6 +589,7 @@ void vtkWindowImage::onBlendRenderStart()
     if (matrixChanged)
         b.matrix->DeepCopy(baseMatrix);
     b.actor->SetVisibility(true);
+    this->hideLayersUnderBlend(/*onlyJoined=*/true);
 }
 
 double vtkWindowImage::layerWavelengthMetres(int row)
@@ -554,11 +644,16 @@ void vtkWindowImage::makeRgbComposite()
     layout->addWidget(help);
 
     auto *list = new QListWidget(&dialog);
-    const auto addRow = [this, list](int row) {
+    // The layers already ticked for Blend start ticked (all of them when none
+    // is), so this dialog and the tick on the layer cards say one thing.
+    const QSet<int> alreadyTicked = this->layers->blendTicked();
+    const auto addRow = [this, list, alreadyTicked](int row, bool fresh) {
         auto *item = new QListWidgetItem(
                 this->layers->data(this->layers->index(row), Qt::DisplayRole).toString(), list);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-        item->setCheckState(Qt::Checked);
+        item->setCheckState(fresh || alreadyTicked.isEmpty() || alreadyTicked.contains(row)
+                                    ? Qt::Checked
+                                    : Qt::Unchecked);
         item->setData(Qt::UserRole, row);
     };
     // Longest wavelength first when every header says it (WAVELENG/WAVELEN/
@@ -574,7 +669,7 @@ void vtkWindowImage::makeRgbComposite()
         std::stable_sort(byWavelength.begin(), byWavelength.end(),
                          [](const auto &a, const auto &b) { return a.first > b.first; });
     for (const auto &w : byWavelength)
-        addRow(w.second);
+        addRow(w.second, false);
     // The order is the colour assignment: rows can be dragged.
     list->setDragDropMode(QAbstractItemView::InternalMove);
     list->setDefaultDropAction(Qt::MoveAction);
@@ -587,7 +682,7 @@ void vtkWindowImage::makeRgbComposite()
     QObject::connect(this->layers, &QAbstractItemModel::rowsInserted, &dialog,
                      [this, addRow](const QModelIndex &, int first, int last) {
                          for (int row = first; row <= last; ++row)
-                             addRow(row);
+                             addRow(row, true);
                      });
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -620,6 +715,11 @@ void vtkWindowImage::makeRgbComposite()
     // Layers left out must not be in the sum.
     for (int row : left)
         this->layers->setData(this->layers->index(row), false, Qt::CheckStateRole);
+    // The chosen layers ARE the blend set: the tick on their cards says so, and
+    // the blend no longer depends on which layers happen to be visible.
+    this->layers->clearBlendTicks();
+    for (int row : chosen)
+        this->layers->setBlendTicked(row, true);
     this->setBlendAdditive(true);
 }
 
@@ -634,8 +734,8 @@ void vtkWindowImage::saveBlendPng()
         return;
     // After the dialog, so the layers saved are the ones on screen now.
     Parts src;
-    if (!collectParts(*this->layers, src)) {
-        this->statusBar()->showMessage(u"There is no visible layer to save."_s, 4000);
+    if (!collectParts(*this->layers, this->userLayerVisibility(), src)) {
+        this->statusBar()->showMessage(u"There is no layer in the blend to save: tick the layers to blend, or show them."_s, 4000);
         return;
     }
 

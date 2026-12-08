@@ -37,6 +37,139 @@ appears and a final one when it is complete. Once the user moves the slider or
 edits the field, that threshold is used and kept across Local and Remote.
 Until then the desktop's own starting value is not sent to the backend.
 
+## The default line mask
+
+The default 3-D view of a cube with a declared spectral axis
+(`declares_spectral_axis`) is drawn through a mask, not a cut (issue #755).
+On faint line cubes the default cut of the two sections below can sit at about
+7σ with the line emission entirely under it; a lower cut shows a fog (at 3σ about 0.1 % of the noise voxels pass), so no
+single threshold on the raw cube can serve. What tells a line from noise is
+what SoFiA uses, and `app/line_mask.py` does the same on the array the view is
+built from (the preview, the render session's cube):
+
+0. **Scale**: each pixel's spectrum is centred and divided by its own median and
+   1.4826 x MAD (`pixel_noise`, from about 48 channels spread over the spectrum,
+   the σ map averaged over 3 x 3 pixels; skipped under 24 channels). Without it
+   the stripes of raised noise along a map's edge, which real maps have, light up whole columns of any global cut. It is the role of SoFiA's
+   noise scaling.
+1. **Clip** at ±3.5σ, so an isolated spike weighs no more than a faint line voxel
+   and cannot pass once it is averaged with its neighbours.
+2. **Smooth** with a 3-channel boxcar along the spectrum and a 3 x 3 boxcar in
+   the sky, in slabs of 32 channels (temporaries a few channels deep).
+3. **Cut** at 3.5σ of the smoothed cube's own noise (median and lower-side σ,
+   `noise_threshold.lower_side_noise`: no symmetry test, so a cube whose
+   emission fills much of the field still has a measure).
+4. **Link**: keep the 6-connected components of at least 24 voxels
+   (`scipy.ndimage.label`; only the voxels set are read afterwards).
+
+The mask is on the grid of that array. The kept voxels are drawn with their
+own, unsmoothed values; `threshold` is the median (the mask selects, not a
+cut) and the colour range is the median to the 99.9th percentile of the kept
+voxels, each limited to the larger of its two spectral neighbours so a spike
+that lands on a line does not stretch it. Nothing is returned (the plain view
+stays) for a cube with fewer than 8 channels, no measurable noise, or no
+connected emission above the cut.
+
+Synthetic checks (`tests/test_line_mask.py`): a line of 2σ peak under 9000
+spikes of 5 to 60σ is the whole mask and no spike is in it; Gaussian and
+heavy-tailed (Student t, 3 degrees) noise give none; a compact source of 200σ
+is kept; for a 9σ line the mask holds 97 % or more of what the plain threshold
+shows and more voxels; a stripe of 4x noise stays dark.
+On real cubes of 40 to 77 M voxels it costs 0.35 to 0.75 s in one thread (the
+preview's read and compression cost several seconds); the stripes of raised
+noise at a map's edge that fill a plain threshold's view are absent from it.
+
+Limits: smoothing three channels and three pixels dilutes lines narrower than
+that, and a source one voxel wide (a bright unresolved point in one channel) is
+clipped and then removed by the link. A decimated preview is smoothed on its
+own, coarser grid. The 3.5σ and 24-voxel parameters are those of the first
+version, set on these cubes; the mask is a default view, not a source finder
+(SoFiA's reliability and its own tools are in Sources & Kinematics).
+
+Local and Remote use the same function: the preview answer carries the mask
+(`default_mask` of [`POST /v1/cube/preview`](../backend-api/cube.md#post-v1cubepreview)),
+the render session computes it on the cube it holds in memory and draws the
+volume through it (the voxels outside the mask take the cube's minimum in the
+volume's own array; the slices read the cube). Chunked (above 256 MB) and
+out-of-core sessions keep the plain view for now.
+
+What a client does with it: asks the preview with `default_mask: true`; draws the
+volume through the mask (the voxels outside it transparent, whatever the
+threshold) with the view's threshold and colour range from the answer's
+`default_mask`; offers one *Default mask* switch among the 3-D controls; on
+switching off, takes `plain_threshold` and `plain_range` and draws the cube
+as before; keeps a threshold or range the user typed, whichever view is shown.
+A remote view sends `set_default_mask` and reads the new `levels`. After a
+full-resolution fetch the mask of the preview is repeated over the cube's voxels
+(each preview voxel stands for `factors` cube voxels).
+
+The desktop (`DefaultMask.h`, `vtkWindowCube_DefaultMask.cpp`) draws the local
+volume from a copy of the displayed cube in which every voxel outside the mask
+has the value the NaN blanks have (transparent in the opacity function); the
+copy is for the volume mapper only, the 2-D panes, the picker and the
+statistics read the cube, and the copy is released when the switch is off, the
+view is Remote or the data are replaced. The mask is mapped to the displayed
+grid per axis by the nearest preview sample (`Sampling::index`), so it is also
+repeated over a full-resolution cube or a region. Blocks refined from a finer
+pyramid level (Refine Selected Box) are drawn from the cube, without the mask.
+In MinIP the ray takes the smallest value before the opacity, so a voxel outside
+the mask holds a value just above the data instead (the opacity is closed
+there): a value below the data would win every ray that crosses an excluded
+voxel. Composite and MIP keep the value below the data. Back in Local, a started
+(not typed) threshold and colour range are taken again from the preview's mask.
+The colour range the mask or the plain view started is remembered as a default
+(not typed) so the switch can replace it; a range typed in the LUT editor never
+is replaced.
+
+## Spikes against emission
+
+Some cubes have noise made of isolated single-channel spikes. The cut above
+is a number of noise voxels, and the colour range is the data's minimum and
+maximum, so on such a cube the first view is a fog of dots and the colour map
+is spent on the spikes. The backend (`app/noise_threshold.py`,
+`structured_defaults`) tells emission from a spike by the voxel's neighbours
+along the spectral axis: a line fills several channels, a spike has none.
+
+- It reads small 3-D pieces of the cube, because the flat samples above have
+  no neighbours: the level-0 bricks (pyramid and out-of-core sessions), or
+  triples of consecutive channels spread over the spectrum with a stride in
+  the sky (`array_pieces`, about 8 million voxels, read from the file in part).
+  The threshold of the previous section is still measured on the flat sample,
+  so a cube without spikes gets exactly the value it always had.
+- A voxel is connected when a spectral neighbour stands 2σ above the median
+  and at least a quarter of the voxel's own height there. The cut is raised
+  only when more than 40 % of the voxels above it are isolated and they are
+  more than five times the noise voxels it expects; it becomes the lowest cut
+  (steps of 0.25σ) at which at most 40 % of the voxels above it are isolated
+  and at least ten connected ones remain. Spikes as frequent below the median
+  as above leave nothing to protect (the connected voxels must outnumber
+  their mirror image twice over), and the cut stays. A cube whose connected
+  voxels are too few to survive a higher cut keeps its cut as well.
+- The colour range (`default_range`, in the preview and in the `levels` of a
+  render session) is given only where isolated voxels above the cut are many
+  times the noise voxels it expects and the brightest of them is above the
+  brightest connected one: from the median less 5σ to the 99.9th percentile of
+  the connected voxels, never wider than the data's range. A compact bright
+  source, or Gaussian noise, gives no range of its own: the data's minimum and
+  maximum stand, so a source is never saturated. The desktop applies it as the
+  Min and Max of the volume's colour map, unless one was typed.
+- The rule applies to cubes whose third axis is declared spectral by its CTYPE
+  (FREQ, VRAD, VELO, WAVE...; `declares_spectral_axis`), never to a simulation
+  volume, a velocity field, AMR or a VBT table, where neighbours along that axis
+  are not channels; and only with at least three channels. The search for the
+  cut runs over a grid that grows geometrically above a few σ, so it is bounded
+  whatever the amplitudes. The pieces read are always bounded (a cube with fewer
+  than three channels is not read for structure).
+- The same rule gives the preview of the desktop, the threshold and range of a
+  render session, and the `default_threshold` of the VR page's reduced cube.
+  Bricks differ from channel triples, so the values agree to a few per cent,
+  not to the digit, from different samples.
+
+Limits: a pair of adjacent spikes, or a spike on top of a line, counts as
+connected; spikes whose amplitude reaches the line's leave no cut that shows
+the line and not them, and the cut stays; bright pixels along the edge of the
+field (all channels high) are connected and are not told from emission.
+
 ## Preview sampling
 
 A preview is normally every N-th voxel along each axis (N = 4 by default).

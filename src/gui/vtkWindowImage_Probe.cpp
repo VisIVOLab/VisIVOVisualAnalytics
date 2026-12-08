@@ -143,11 +143,10 @@ void vtkWindowImage::mouseCallback()
 
     // Live arrow preview while placing an annotation
     if (this->m_annotPlaceMode == AnnotPlaceMode::ArrowLabel) {
-        auto *ren = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+        auto *ren = this->rendererAt(position[0], position[1]);
         if (ren) {
-            this->coordinate->SetValue(position[0], position[1]);
-            const double *wc = this->coordinate->GetComputedWorldValue(ren);
-            if (wc) {
+            double wc[3];
+            if (displayToWorldIn(ren, position[0], position[1], wc)) {
                 this->updateAnnotationPreview(wc[0], wc[1]);
                 ui->vtk->renderWindow()->Render();
             }
@@ -194,11 +193,10 @@ void vtkWindowImage::toggleProbeFreeze()
 
     // ── Annotation placement click ────────────────────────────────────────
     if (this->m_annotPlaceMode != AnnotPlaceMode::None) {
-        auto *annotRen = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+        auto *annotRen = this->rendererAt(position[0], position[1]);
         if (annotRen) {
-            this->coordinate->SetValue(position[0], position[1]);
-            const double *wc = this->coordinate->GetComputedWorldValue(annotRen);
-            if (wc) {
+            double wc[3];
+            if (displayToWorldIn(annotRen, position[0], position[1], wc)) {
                 this->placeAnnotationAt(wc[0], wc[1]);
                 ui->vtk->renderWindow()->Render();
             }
@@ -208,13 +206,12 @@ void vtkWindowImage::toggleProbeFreeze()
 
     // ── Measurement mode click ──────────────────────────────────────────
     if (this->m_measMode != MeasurementMode::None) {
-        auto *measRenderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+        auto *measRenderer = this->rendererAt(position[0], position[1]);
         auto *measImage = this->layers
                 ? this->layers->getImageData(this->layers->getMasterIndex()) : nullptr;
         if (measRenderer && measImage) {
-            this->coordinate->SetValue(position[0], position[1]);
-            const double *wc = this->coordinate->GetComputedWorldValue(measRenderer);
-            if (wc) {
+            double wc[3];
+            if (displayToWorldIn(measRenderer, position[0], position[1], wc)) {
                 int ext[6]; double ori[3]; double sp[3];
                 measImage->GetExtent(ext);
                 measImage->GetOrigin(ori);
@@ -299,16 +296,15 @@ void vtkWindowImage::toggleProbeFreeze()
 
 bool vtkWindowImage::updateProbeFromDisplayPosition(int displayX, int displayY)
 {
-    auto *renderer = ui->vtk->renderWindow()->GetRenderers()->GetFirstRenderer();
+    auto *renderer = this->rendererAt(displayX, displayY);
     auto *imageData = this->layers ? this->layers->getImageData(this->layers->getMasterIndex()) : nullptr;
     if (!renderer || !imageData) {
         this->clearProbe();
         return false;
     }
 
-    this->coordinate->SetValue(displayX, displayY);
-    const double *worldCoord = this->coordinate->GetComputedWorldValue(renderer);
-    if (!worldCoord) {
+    double worldCoord[3];
+    if (!displayToWorldIn(renderer, displayX, displayY, worldCoord)) {
         this->clearProbe();
         return false;
     }
@@ -498,7 +494,7 @@ void vtkWindowImage::setProbeModeActive(bool active)
         // Label the profile value axis with the physical unit (BUNIT) when known.
         this->profileWidget->setupImagePlots(
                 u"Pixel"_s,
-                this->remoteDatasetBunit.isEmpty() ? u"Value"_s : this->remoteDatasetBunit);
+                this->shownBunit().isEmpty() ? u"Value"_s : this->shownBunit());
         QObject::connect(this->profileWidget, &ProfileWidget::destroyed, this, [this]() {
             this->profileWidget = nullptr;
             if (ui->actionProfile->isChecked()) {

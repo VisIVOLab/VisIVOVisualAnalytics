@@ -22,13 +22,14 @@ pytest.importorskip("numba")
 
 from PIL import Image   # noqa: E402
 
-from app.point_splat import splat_style   # noqa: E402
+from app.point_splat import (occupancy_grid, occupied_fraction, splat_spacing,   # noqa: E402
+                             splat_style)
 from app.render_session.points import gaussian_splat   # noqa: E402
 
 PAGE_SOLID = (0.8, 0.85, 1.0)        # points.js FS: the colour without a column
 
 
-def page_style(bounds, total_rows, sample_rows, size, intensity, rule="v1"):
+def page_style(bounds, total_rows, sample_rows, size, intensity, rule="v1", occupied=1.0):
     """points.js splatStyle and ruleOpacity, line for line."""
     dims = [bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]]
     longest = max(*dims, 1e-6)
@@ -36,7 +37,8 @@ def page_style(bounds, total_rows, sample_rows, size, intensity, rule="v1"):
     for d in dims:
         volume *= max(d, longest * 1e-3)
     spacing = (volume / max(1, total_rows)) ** (1 / 3)
-    radius = spacing * size / 8
+    share = occupied if 0 < occupied <= 1 else 1   # #690: the occupied volume sizes the radius
+    radius = spacing * share ** (1 / 3) * size / 8
     grow = max(1, total_rows / max(1, sample_rows)) ** (1 / 3)
     # The rows drawn set the depth (#457); a page from before took the table's.
     depth = max(longest / (spacing if rule == "v1" else spacing * grow), 1)
@@ -276,6 +278,90 @@ def test_refined_splats_match_the_pages_preview(tmp_path, monkeypatch, frame_sca
     assert np.corrcoef(lb.ravel(), rb.ravel())[0, 1] > 0.95
 
 
+def test_the_occupied_fraction_is_one_estimator():
+    """Issue #690. The share of the box the points occupy: 1 for a uniform
+    cloud, the clumps' share for a clustered one, whatever far outliers there
+    are. The lattice fixture is the desktop's (test_solid_splats.cpp,
+    splatsFollowTheOccupiedVolume): the same 28 cells of 125."""
+    lattice = np.array([[i, j, k] for i in range(10) for j in range(10) for k in range(10)],
+                       dtype=np.float32) / 9.0 * 0.5
+    xyz = np.vstack([lattice, [[1.0, 1.0, 1.0]]]).astype(np.float32)
+    assert occupied_fraction(xyz, [0, 0, 0], [1, 1, 1]) == pytest.approx(28 / 125)
+    # A row with a NaN or infinite coordinate has no cell: left out, as on the desktop.
+    bad = np.array([[np.nan, 0.25, 0.25], [0.25, np.inf, 0.25]], dtype=np.float32)
+    with np.errstate(invalid="ignore"):
+        assert occupied_fraction(np.vstack([xyz, bad]), [0, 0, 0], [1, 1, 1]) == pytest.approx(28 / 125)
+    rng = np.random.default_rng(7)
+    # A uniform cloud keeps the box's spacing, at any number of rows.
+    for n in (1_000, 50_000, 400_000):
+        uniform = rng.random((n, 3), dtype=np.float32)
+        assert occupied_fraction(uniform, [0, 0, 0], [1, 1, 1]) == pytest.approx(1.0, abs=0.02)
+    # A box with a flat axis (points in a plane) is full as well.
+    plane = np.column_stack([rng.random((20_000, 2)), np.full(20_000, 3.0)]).astype(np.float32)
+    assert occupied_fraction(plane, [0, 0, 3], [1, 1, 3]) == pytest.approx(1.0, abs=0.02)
+    # A ribbon (one axis thin, one with no extent) is full too: the axis with none is one cell.
+    ribbon = np.column_stack([rng.random(200_000), rng.random(200_000) * 0.001,
+                              np.zeros(200_000)]).astype(np.float32)
+    assert occupancy_grid(200_000, [1, 0.001, 0])[2] == 1
+    assert occupied_fraction(ribbon, [0, 0, 0], [1, 0.001, 0]) > 0.97
+    # A dense clump and a few far outliers: the clump's share, and the outliers,
+    # each one cell of the grid, barely move it.
+    clump = (0.45 + 0.05 * rng.random((200_000, 3))).astype(np.float32)
+    corners = np.array([[0, 0, 0], [1, 1, 1]], dtype=np.float32)
+    few = rng.random((20, 3)).astype(np.float32)
+    base = occupied_fraction(np.vstack([clump, corners]), [0, 0, 0], [1, 1, 1])
+    with_outliers = occupied_fraction(np.vstack([clump, corners, few]), [0, 0, 0], [1, 1, 1])
+    assert base < 0.01                       # the clump is 1/8000 of the box
+    grid = occupancy_grid(200_022, [1, 1, 1])
+    assert grid == occupancy_grid(200_002, [1, 1, 1])
+    assert 0 <= with_outliers - base <= 20 / np.prod(grid) + 1e-12   # one cell each, at most
+    # An empty cloud or an unusable box leaves the box as it is.
+    assert occupied_fraction(np.empty((0, 3), dtype=np.float32), [0, 0, 0], [1, 1, 1]) == 1.0
+    assert occupied_fraction(xyz, [0, 0, 0], [np.inf, 1, 1]) == 1.0
+
+
+def test_the_clustered_cloud_gets_the_spacing_of_its_points():
+    """Issue #690: radius from the occupied volume, the depth behind the
+    opacity from the box, so the light per pixel is that of a uniform cloud."""
+    bounds = (0, 100, 0, 100, 0, 100)
+    box = splat_spacing(bounds, 1_000_000)
+    assert box == pytest.approx((1.0, 1.0, 100.0))
+    spacing, same_box, longest = splat_spacing(bounds, 1_000_000, 0.125)
+    assert spacing == pytest.approx(0.5) and same_box == box[1] and longest == 100.0
+    # An unknown or unusable share is the box.
+    for bad in (0.0, -1.0, 1.5, float("nan")):
+        assert splat_spacing(bounds, 1_000_000, bad)[0] == pytest.approx(1.0)
+    for rule in ("v1", "v2-8bit", "v2-f16", "v2-f32"):
+        full = splat_style(bounds, 1_000_000, 250_000, 3, 35, rule)
+        clustered = splat_style(bounds, 1_000_000, 250_000, 3, 35, rule, 0.125)
+        assert clustered[0] == pytest.approx(0.5 * full[0])
+        assert clustered[2] == pytest.approx(0.5 * full[2])
+        assert clustered[1] == full[1]       # the same depth, the same opacity
+        assert clustered == pytest.approx(page_style(bounds, 1_000_000, 250_000, 3, 35, rule, 0.125))
+    full = gaussian_splat(bounds, 1_000_000, 3, 35)
+    clustered = gaussian_splat(bounds, 1_000_000, 3, 35, 0.125)
+    assert clustered[0] == pytest.approx(0.5 * full[0]) and clustered[1] == full[1]
+    # Default arguments keep what every caller got before.
+    assert splat_style(bounds, 1000, 1000, 3, 35) == splat_style(bounds, 1000, 1000, 3, 35, "v1", 1.0)
+
+
+def test_the_samples_header_carries_the_occupied_fraction():
+    """Issue #690: X-Visivo-Occupied-Fraction, from the rows of the sample,
+    the same for any reader's table."""
+    import pandas as pd
+    from app.point_sample import headers, sample_points
+    from app.point_table import table_from_frame
+    rng = np.random.default_rng(3)
+    uniform = pd.DataFrame(rng.random((20_000, 3)) * 100.0, columns=["x", "y", "z"])
+    clumpy = np.vstack([rng.random((20_000, 3)) * 5.0 + 40.0, [[0, 0, 0], [100, 100, 100]]])
+    clustered = pd.DataFrame(clumpy, columns=["x", "y", "z"])
+    spec = {"system": "cartesian", "x": "x", "y": "y", "z": "z"}
+    full = float(headers(sample_points(table_from_frame(uniform, spec), 20_000))["X-Visivo-Occupied-Fraction"])
+    sparse = float(headers(sample_points(table_from_frame(clustered, spec), 20_002))["X-Visivo-Occupied-Fraction"])
+    assert full == pytest.approx(1.0, abs=0.02)
+    assert 0 < sparse < 0.05
+
+
 def test_the_pages_splat_style_is_the_desktops_plus_the_samples_growth():
     """splat_style mirrors points.js splatStyle; with every row sampled it is
     the desktop's gaussian_splat, its opacity over size² (issue #263: the
@@ -393,6 +479,37 @@ def test_a_bad_sample_rows_or_viewport_size_is_refused():
     for bad in (720, [0, 100], [100], [100, 5000], [100.5, 100], [True, 100], "100,100"):
         with pytest.raises(ValueError, match="viewport_size"):
             parse_splat_view({"viewport_size": bad})
+
+
+def test_the_refined_frame_is_sized_by_the_pages_occupied_share():
+    """Issue #690: the pose's occupied_fraction sizes the stereo splats as the
+    preview's; a page that says none keeps the box; no page, the session's own."""
+    from app.render_session._stereo_points import parse_occupied, splat_occupied
+    assert parse_occupied({}) is None
+    assert parse_occupied({"occupied_fraction": 0.2}) == 0.2
+    assert parse_occupied({"occupied_fraction": 1}) == 1.0
+    for bad in (0, -0.5, 1.5, True, "0.5", float("nan")):
+        with pytest.raises(ValueError, match="occupied_fraction"):
+            parse_occupied({"occupied_fraction": bad})
+    assert splat_occupied(1_000_000, 0.2, 0.01) == 0.2     # the page's, not the session's
+    assert splat_occupied(1_000_000, None, 0.01) == 1.0    # a page from before: the box
+    assert splat_occupied(None, None, 0.01) == 0.01        # nothing to match: its own
+
+
+def test_the_estimate_cells_are_cubes_of_the_tables_units():
+    """A sample's local coordinates are scaled per axis (place_rows): the grid
+    follows the table's own extent, so the fraction does not depend on it."""
+    rng = np.random.default_rng(11)
+    u = rng.random(60_000)
+    table = np.column_stack([100.0 * u, 2.0 * u, 2.0 * u])         # a line along the box's diagonal
+    lo, hi = table.min(0), table.max(0)
+    local = ((table - lo) / (hi - lo)).astype(np.float32)          # each axis scaled to 0..1
+    in_table = occupied_fraction(table.astype(np.float32), lo, hi)
+    in_local = occupied_fraction(local, [0, 0, 0], [1, 1, 1], hi - lo)
+    assert 0 < in_table < 0.1
+    assert in_local == pytest.approx(in_table, rel=0.05)
+    # Cells cubic in the scaled box would be a different grid: another answer.
+    assert occupied_fraction(local, [0, 0, 0], [1, 1, 1]) < 0.5 * in_table
 
 
 def test_stereo_splats_take_the_mappers_colours(tmp_path):

@@ -32,7 +32,10 @@
 #include "app/ThumbnailCache.h"
 #include "theme/DockWidgets.h"
 #include "theme/VisivoTheme.h"
+#include "BrightnessUnitControl.h"
 #include "DatasetBeamControl.h"
+#include "DatasetUnitControl.h"
+#include "LutColourBar.h"
 #include "InspectorPanel.h"
 #include "RegionSessionController.h"
 #include "WorkspaceChrome.h"
@@ -1086,6 +1089,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      [this]() { this->onStokesListingReady(m_stokesListingWatcher.result()); });
     QObject::connect(&this->layerLoadWatcher, &QFutureWatcher<ImageLayerLoadResult>::finished, this,
                      [this]() {
+                         m_layerLoadInFlight = false;
                          this->setLayerImportEnabled(true);
 
                          const auto result = this->layerLoadWatcher.result();
@@ -1129,7 +1133,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              // above still describe the failed one, and its stack
                              // frame outlives the window if the user closes it.
                              this->showLayerLoadFailure(result, failedDisplayName, wasPartOfSet);
+                             ++m_layerLoadFailures;
                              this->pumpLayerQueue();
+                             this->announceLayerQueueIdle();
                              return;
                          }
 
@@ -1163,6 +1169,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                          // The loader has a single watcher, so queued layers go
                          // in one after the other from here.
                          this->startNextQueuedLayerLoad();
+                         this->announceLayerQueueIdle();
                      });
     QObject::connect(&this->remoteImageWatcher, &QFutureWatcher<ImageLayerLoadResult>::finished, this,
                      [this]() {
@@ -1185,12 +1192,13 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              return;
                          }
 
-                         this->applyRemoteMasterLayer(result);
+                         this->applyRemoteMasterLayer(result, m_reloadKeepsView);
                          if (result.isPreview) {
                              this->showPersistentStatusMessage(
                                      u"Remote preview ready; loading full-resolution image..."_s, 0);
                              this->startRemoteFullResolutionLoad();
                          } else {
+                             m_reloadKeepsView = false;
                              this->clearPersistentStatusMessage();
                              // A cutout that arrived while this was loading was
                              // queued; nothing else would have started it.
@@ -1199,6 +1207,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                      });
     QObject::connect(&this->remoteFullImageWatcher, &QFutureWatcher<ImageLayerLoadResult>::finished, this,
                      [this]() {
+                         // A unit switch lets the running load go by setting an empty
+                         // future, which reports finished with no result to read.
+                         if (this->remoteFullImageWatcher.future().resultCount() == 0) return;
                          const auto result = this->remoteFullImageWatcher.result();
                          if (result.requestGeneration != this->remoteLoadGeneration) {
                              qDebug().noquote()
@@ -1211,6 +1222,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                              qDebug().noquote()
                                      << QStringLiteral("[remote-image] full-resolution load failed: %1")
                                                 .arg(QString::fromStdString(result.errorMessage));
+                             m_reloadKeepsView = false;
                              this->m_loadingActor->VisibilityOff();
                              this->persistentStatusActive = false;
                              this->statusMessageClearTimer.stop();
@@ -1223,7 +1235,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
 
                          this->transitioningToFull = false;
                          this->suspendLutEditorUpdates = false;
-                         this->applyRemoteMasterLayer(result);
+                         this->applyRemoteMasterLayer(result, m_reloadKeepsView);
+                         m_reloadKeepsView = false;
                          // Enable viewport-driven LOD once the multi-level pyramid
                          // image is loaded: further zoom/pan re-streams the visible
                          // region at the appropriate level.
@@ -1461,7 +1474,8 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
     m_actExportToWorkspace = ui->menuTools->addAction(u"Export to Workspace as FITS…"_s);
     m_actExportToWorkspace->setToolTip(
             u"Copy this dataset's FITS file into the Workspace Exports "
-            u"directory for later download / re-open."_s);
+            u"directory for later download / re-open. A brightness unit chosen "
+            u"under UNITS is written into the copy (values and BUNIT)."_s);
     QObject::connect(m_actExportToWorkspace, &QAction::triggered, this, [this]() {
         bool ok = false;
         const QString basename = QInputDialog::getText(
@@ -1474,6 +1488,7 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
         const QString token = this->remoteBackendToken;
         const QString dsId  = this->remoteDatasetId;
         const QString bn    = basename.trimmed();
+        const QString unit  = this->brightnessDisplayUnit();   // written as shown (#582)
         this->statusBar()->showMessage(u"Exporting to workspace…"_s, 0);
         QPointer<vtkWindowImage> self(this);
         auto *watcher = new QFutureWatcher<QPair<bool,QString>>(this);
@@ -1504,9 +1519,9 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
                                          u"Export failed:\n%1"_s.arg(r.second));
                              }
                          });
-        watcher->setFuture(QtConcurrent::run([url, token, dsId, bn]() -> QPair<bool,QString> {
+        watcher->setFuture(QtConcurrent::run([url, token, dsId, bn, unit]() -> QPair<bool,QString> {
             BackendClient c(url, token);
-            auto r = c.copyDatasetToWorkspace(dsId, bn);
+            auto r = c.copyDatasetToWorkspace(dsId, bn, unit);
             if (!r.valid) return { false, r.error };
             return { true, r.deletedFilename };
         }));
@@ -1897,6 +1912,13 @@ vtkWindowImage::vtkWindowImage(const QString &filepath, const QString &backendUr
 
     // Backend-authoritative: kick off the preview load immediately.
     this->showPersistentStatusMessage(u"Loading image preview..."_s);
+    this->startRemotePreviewLoad();
+    // The unit the image can be shown in, and the one it was last shown in (#582).
+    this->brightnessControl()->setFileUnit(this->remoteDatasetBunit);
+}
+
+void vtkWindowImage::startRemotePreviewLoad()
+{
     this->remoteImageWatcher.setFuture(
             QtConcurrent::run(&fetchRemoteImageLayer, this->remoteBackendUrl,
                               this->remoteDatasetId, this->filepath, true, 1536,
@@ -1919,6 +1941,9 @@ vtkWindowImage::~vtkWindowImage()
     // Its hooks reach into the region list, a member that goes before the
     // children are deleted.
     delete this->m_regionSession;
+    // The live profile is a child whose destroyed() hook unchecks a ui action:
+    // it goes while ui is still there, not later among the children.
+    delete this->profileWidget;
     delete ui;
 }
 
@@ -1931,6 +1956,16 @@ void vtkWindowImage::closeEvent(QCloseEvent *event)
         // longer blocking - it runs on a worker thread.)
         this->statusBar()->showMessage(
                 u"Finish or cancel the Stokes companion search first."_s, 4000);
+        event->ignore();
+        return;
+    }
+    if (m_handoverActive) {
+        // Its layers and regions are being moved to the window that replaces it;
+        // it closes itself when they are there (or stays, when they are not).
+        this->statusBar()->showMessage(
+                u"This window is handing its layers and regions to the new one; it closes when "
+                u"that is done."_s,
+                5000);
         event->ignore();
         return;
     }
@@ -1973,16 +2008,44 @@ void vtkWindowImage::addLayerFromBrowser()
     RemoteFileBrowserDialog dialog(this->remoteBackendUrl, this->remoteBackendToken, this);
     dialog.setPurpose(u"Add Image Layer"_s);
     dialog.setFileTypes({ visivo::FileType::Fits }, visivo::FileType::Fits, u"image-layer"_s);
+    // Several images at once (#577): Ctrl/Shift-click, as in File > Open.
+    dialog.setAllowMultiple(true);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
 
-    const QString path = dialog.selectedFilePath();
-    if (path.isEmpty()) {
+    const QStringList paths = dialog.selectedFilePaths();
+    if (paths.isEmpty()) {
         return;
     }
 
-    this->addLayerImage(path.toStdString());
+    if (paths.size() == 1) {
+        this->addLayerImage(paths.first().toStdString());
+        return;
+    }
+    this->addLayerPaths(paths);
+}
+
+void vtkWindowImage::addLayerPaths(const QStringList &paths, const QStringList &labels,
+                                   bool ignoreOverlap)
+{
+    // One layer loads at a time: the files wait in the queue the VLKB cutouts
+    // and the Stokes companions use, and a file that does not overlap the image
+    // is reported by the same message (which offers its own window), the others
+    // carry on.
+    for (int i = 0; i < paths.size(); ++i) {
+        if (paths.at(i).isEmpty())
+            continue;
+        // An empty label keeps the layer's own name (set only when the load ends).
+        m_pendingLayerLoads.append({ paths.at(i), labels.value(i), false, ignoreOverlap });
+    }
+    if (m_pendingLayerLoads.isEmpty())
+        return;
+    this->showPersistentStatusMessage(
+            u"Loading %1 layer(s)..."_s.arg(m_pendingLayerLoads.size()));
+    // Nothing starts it if the window is idle, and nothing needs to if it is
+    // not: the load that is running pumps the queue when it ends.
+    this->pumpLayerQueue();
 }
 
 
@@ -2150,7 +2213,33 @@ bool vtkWindowImage::eventFilter(QObject *watched, QEvent *event)
         && (event->type() == QEvent::Resize || event->type() == QEvent::FontChange)) {
         elideLayerSettingsHeader();
     }
+    // (#577) PgUp / PgDn step through the layers in Step mode, over the image
+    // and over the layer list (which would otherwise move its own selection).
+    if (ui && this->m_stepActive && event->type() == QEvent::KeyPress
+        && (watched == ui->vtk || watched == ui->listLayer)) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->modifiers() == Qt::NoModifier
+            && (key->key() == Qt::Key_PageUp || key->key() == Qt::Key_PageDown)) {
+            this->stepLayer(key->key() == Qt::Key_PageDown ? +1 : -1);
+            return true;
+        }
+    }
     // (#580) Delete / Backspace on the layer list removes the selected layer.
+    // A click on a row takes the focus for the list itself: Delete then reaches
+    // the list and not a region selected on the image (#577).
+    if (ui && ui->listLayer && watched == ui->listLayer->viewport()
+        && event->type() == QEvent::MouseButtonPress) {
+        ui->listLayer->setFocus(Qt::MouseFocusReason);
+    }
+    // The list owns these keys while it has the focus: the image's Delete Region
+    // shortcut must not be offered them first.
+    if (ui && watched == ui->listLayer && event->type() == QEvent::ShortcutOverride) {
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        if (key == Qt::Key_Delete || key == Qt::Key_Backspace) {
+            event->accept();
+            return true;
+        }
+    }
     if (ui && watched == ui->listLayer && event->type() == QEvent::KeyPress) {
         const int key = static_cast<QKeyEvent *>(event)->key();
         const int row = ui->listLayer->currentIndex().row();
@@ -2507,6 +2596,7 @@ void vtkWindowImage::addLayerImage(const std::string &filepath, bool ignoreOverl
     const QString path = QString::fromStdString(filepath);
     if (this->layerGoesThroughBackend(path)) {
         this->setLayerImportEnabled(false);
+        m_layerLoadInFlight = true;
         this->showPersistentStatusMessage(
                 u"Loading %1 from the backend..."_s.arg(QFileInfo(path).fileName()));
         this->layerLoadWatcher.setFuture(QtConcurrent::run(
@@ -2515,6 +2605,7 @@ void vtkWindowImage::addLayerImage(const std::string &filepath, bool ignoreOverl
         return;
     }
     this->setLayerImportEnabled(false);
+    m_layerLoadInFlight = true;
     this->showPersistentStatusMessage(u"Loading layer..."_s);
     this->layerLoadWatcher.setFuture(QtConcurrent::run(
             &loadImageLayer,
@@ -2673,6 +2764,7 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
 
     this->stack->SetActiveLayer(this->layers->getMasterIndex());
     this->layerController->activateLayer(this->layers->getMasterIndex());
+    this->refreshColourBarTitle();
     auto *imageData = this->layers ? this->layers->getImageData(this->layers->getMasterIndex()) : nullptr;
     auto *lut = this->layers ? this->layers->getLookupTable(this->layers->getMasterIndex()) : nullptr;
     // Radio convention: render NaN pixels as transparent so the mosaic
@@ -2721,8 +2813,14 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
     }
     if (this->probeValid) {
         this->refreshProbeOverlay();
+        // The profile reads the new pixels (a unit switch reloads them), not the old ones.
+        this->updateProbeProfile();
     }
     this->m_loadingActor->VisibilityOff();
+    // A region placed before these pixels arrived (a rebuilt window gets its
+    // regions while its image still loads) was measured on nothing: measure it
+    // on the image now.
+    this->updateRegionReadout();
 
     // ── Defer heavy work by one event-loop tick ─────────────────────────
     // The synchronous parts above (data swap, NaN-color, autoscale on a
@@ -2809,7 +2907,24 @@ bool vtkWindowImage::isBusy() const
     // mislabelled.
     return this->layerLoadWatcher.isRunning() || this->remoteImageWatcher.isRunning()
             || this->remoteFullImageWatcher.isRunning()
-            || this->m_stokesListingWatcher.isRunning();
+            || this->m_stokesListingWatcher.isRunning()
+            // The source of a handover keeps its datasets and layers until the
+            // replacement has what it needs (#577).
+            || this->m_handoverActive;
+}
+
+void vtkWindowImage::setHandoverActive(bool on)
+{
+    m_handoverActive = on;
+}
+
+void vtkWindowImage::announceLayerQueueIdle()
+{
+    if (!m_pendingLayerLoads.isEmpty() || m_layerLoadInFlight || this->isBusy())
+        return;
+    const int failures = m_layerLoadFailures;
+    m_layerLoadFailures = 0;
+    emit this->layerQueueIdle(failures);
 }
 
 LinkedCameraSync::Pose vtkWindowImage::imageCameraPose() const
@@ -2879,7 +2994,8 @@ void vtkWindowImage::maybeStreamViewportLod()
         }
         return;
     }
-    const int *sz = renderWindow->GetSize();
+    // The size of the first renderer's viewport: the window's own, or the top-left panel's.
+    const int *sz = renderer->GetSize();
     if (!sz || sz[0] <= 0 || sz[1] <= 0) {
         return;
     }
@@ -3554,6 +3670,7 @@ void vtkWindowImage::showCurrentLayerSettings()
     ui->sliderOpacity->setValue(state.opacityPercent);
 
     this->layerController->activateLayer(index);
+    this->refreshColourBarTitle();
     this->vtkRender();
 }
 
@@ -3586,11 +3703,28 @@ void vtkWindowImage::markDisplayStateAdjusted(const char *reason)
 
 // ── Beam ellipse indicator ───────────────────────────────────────────────────
 
-void vtkWindowImage::setUnitAndBeamSource(const QString &unitNote, const QString &beamSource)
+void vtkWindowImage::setUnitAndBeamSource(const QString &unitNote, const QString &beamSource,
+                                          const QString &unitSource)
 {
     m_intensityUnitNote = unitNote;
+    m_intensityUnitSource = unitSource;
     m_beamSource = beamSource;
     this->refreshUnitAndBeamRows();
+}
+
+void vtkWindowImage::setIntensityUnit(const QString &unit, const QString &note,
+                                      const QString &source)
+{
+    // A display scale (mJy for Jy...) belongs to the unit it was made for: back to the
+    // unit as it is, the colour range and the contours keeping their physical values.
+    const double oldScale = (unit != remoteDatasetBunit && m_brightness) ? m_brightness->reset() : 1.0;
+    remoteDatasetBunit = unit;
+    m_intensityUnitNote = note;
+    m_intensityUnitSource = source;
+    this->brightnessControl()->setFileUnit(unit);
+    this->refreshShownUnit();
+    if (oldScale != 1.0)
+        this->reloadForBrightnessUnit(1.0 / oldScale);
 }
 
 QString vtkWindowImage::selectedLayerPath() const
@@ -3647,16 +3781,24 @@ void vtkWindowImage::refreshUnitAndBeamRows()
         // another layer's, which shows its own BUNIT as the header gives it.
         const bool base = this->selectedLayerPath() == this->filepath;
         const QString note = base ? m_intensityUnitNote : QString();
-        InspectorPanel::applyValueStyle(
-                m_unitValueLabel, visivo::beam::unitDisplay(this->selectedLayerBunit(), note));
-        m_unitValueLabel->setToolTip(
-                !note.isEmpty() ? note
-                                : (base ? QString()
-                                        : u"BUNIT of the selected layer: %1"_s.arg(
-                                                visivo::datasetDisplayName(this->selectedLayerPath()))));
+        const QString shown = visivo::beam::unitDisplay(this->selectedLayerBunit(), note,
+                                                        base ? m_intensityUnitSource : QString());
+        InspectorPanel::applyValueStyle(m_unitValueLabel, shown);
+        // The whole value in the tooltip: a narrow Inspector elides it.
+        const QString why = !note.isEmpty()
+                ? note
+                : (base ? QString()
+                        : u"BUNIT of the selected layer: %1"_s.arg(
+                                visivo::datasetDisplayName(this->selectedLayerPath())));
+        m_unitValueLabel->setToolTip(why.isEmpty() ? shown : shown + u"\n"_s + why);
     }
     const QString selected = this->selectedLayerPath();
     const bool baseSelected = selected == this->filepath;
+    // The unit can be typed for the base image only: another layer's header is
+    // its own file's.
+    if (m_unitControl)
+        m_unitControl->setUnit(this->remoteDatasetBunit, m_intensityUnitNote,
+                               baseSelected ? m_intensityUnitSource : QString());
     if (m_beamControl) {
         if (baseSelected) {
             const double pa = std::isfinite(m_beamPaDeg) ? m_beamPaDeg : 0.0;

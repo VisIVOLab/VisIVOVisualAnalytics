@@ -247,3 +247,141 @@ async def test_beam_route_refuses_non_sky_data(client, auth_headers, tmp_path):
         "dataset_id": opened["dataset_id"], "major_arcsec": 15.0})).json()
     assert not body["valid"] and "no celestial axes" in body["error"]
     assert body["beam_source"] == "not_applicable"
+
+
+# ── Intensity unit typed for a header without BUNIT (issue #742) ─────────────
+
+def test_typed_unit_is_seen_by_a_fresh_dataset_and_never_beats_a_header_bunit(tmp_path):
+    path = _cube(tmp_path / "bare.fits")
+    ds = ScientificFitsDataset(path)
+    assert ds.intensity_unit == "" and ds.intensity_unit_source == "none"
+    beam_override_store.set_intensity_unit(path, beam_override_store.validate_intensity_unit("Jy/beam"))
+    ds = ScientificFitsDataset(path)
+    assert (ds.intensity_unit, ds.bunit, ds.intensity_unit_source) == ("Jy/beam", "Jy/beam", "user")
+    assert ds.header["BUNIT"] == "Jy/beam"
+    assert fits.getheader(path).get("BUNIT") is None        # the file itself is untouched
+    with_bunit = _cube(tmp_path / "bunit.fits", BUNIT="K")
+    beam_override_store.set_intensity_unit(with_bunit, "Jy/beam")
+    ds = ScientificFitsDataset(with_bunit)
+    assert (ds.intensity_unit, ds.intensity_unit_source) == ("K", "header")
+
+
+def test_a_typed_unit_and_a_typed_beam_live_in_one_entry_and_clear_apart(tmp_path):
+    path = _cube(tmp_path / "bare.fits")
+    beam_override_store.set_intensity_unit(path, "K")
+    beam_override_store.set_beam(path, beam_override_store.validate(15.0, None, None))
+    ds = ScientificFitsDataset(path)
+    assert ds.beam_source == "user" and ds.intensity_unit == "K"
+    beam_override_store.set_beam(path, None)
+    ds = ScientificFitsDataset(path)
+    assert ds.beam_source == "none" and ds.intensity_unit == "K"
+    beam_override_store.set_beam(path, beam_override_store.validate(15.0, None, None))
+    beam_override_store.set_intensity_unit(path, None)
+    ds = ScientificFitsDataset(path)
+    assert ds.beam_source == "user" and ds.intensity_unit == ""
+    beam_override_store.set_beam(path, None)
+    assert beam_override_store.get(path) is None and beam_override_store.get_intensity_unit(path) is None
+
+
+@pytest.mark.parametrize("text, match", [
+    ("", "empty"), ("   ", "empty"), ("K" * 70, "longer"), ("Jy/béam", "ASCII"),
+])
+def test_intensity_unit_validation(text, match):
+    with pytest.raises(ValueError, match=match):
+        beam_override_store.validate_intensity_unit(text)
+    assert beam_override_store.validate_intensity_unit("  mJy/beam ") == "mJy/beam"
+
+
+def test_a_typed_unit_reaches_the_products(tmp_path):
+    path = _cube(tmp_path / "bare.fits")
+    beam_override_store.set_intensity_unit(path, "K")
+    result = worker_moment(path, 0, 0, 15, False, 0.0)
+    assert result["moment_unit"] == "K km/s" and result["bunit"] == "K"
+    out = tmp_path / "m0.fits"
+    write_moment_fits(path, str(out), result, 0, 0, 15, False, 0.0)
+    header = fits.getheader(out)
+    assert header["BUNIT"] == "K km/s"
+    comments = " ".join(str(c) for c in header["COMMENT"])
+    assert "typed by the user" in comments and "unit is unknown" not in comments
+
+
+@pytest.mark.asyncio
+async def test_intensity_unit_route_sets_reports_and_clears(client, auth_headers, tmp_path):
+    path = _cube(tmp_path / "bare.fits")
+    opened = await _open(client, auth_headers, path)
+    assert opened["intensity_unit"] == "" and opened["intensity_unit_source"] == "none"
+    headers = {**auth_headers, "X-Visivo-Session": opened["session_id"]}
+    resp = await client.post("/v1/datasets/intensity_unit", headers=headers, json={
+        "dataset_id": opened["dataset_id"], "unit": " K "})
+    body = resp.json()
+    assert body["valid"], body["error"]
+    assert (body["intensity_unit"], body["bunit"], body["intensity_unit_source"]) == ("K", "K", "user")
+    reopened = await _open(client, headers, path)
+    assert reopened["intensity_unit"] == "K" and reopened["intensity_unit_source"] == "user"
+    bad = (await client.post("/v1/datasets/intensity_unit", headers=headers, json={
+        "dataset_id": opened["dataset_id"], "unit": ""})).json()
+    assert not bad["valid"] and "empty" in bad["error"]
+    body = (await client.post("/v1/datasets/intensity_unit", headers=headers, json={
+        "dataset_id": opened["dataset_id"], "clear": True})).json()
+    assert body["valid"] and body["intensity_unit_source"] == "none" and body["intensity_unit"] == ""
+
+
+@pytest.mark.asyncio
+async def test_intensity_unit_route_replaces_an_inferred_unit_and_refuses_a_header_one(
+        client, auth_headers, tmp_path):
+    inferred = _cube(tmp_path / "ta.fits", TEMPSCAL="TA*")
+    opened = await _open(client, auth_headers, inferred)
+    assert opened["intensity_unit"] == "K" and opened["intensity_unit_source"] == "inferred"
+    headers = {**auth_headers, "X-Visivo-Session": opened["session_id"]}
+    body = (await client.post("/v1/datasets/intensity_unit", headers=headers, json={
+        "dataset_id": opened["dataset_id"], "unit": "Jy/beam"})).json()
+    assert body["valid"] and body["intensity_unit"] == "Jy/beam" and "inferred" in body["note"]
+    given = await _open(client, headers, _cube(tmp_path / "bunit.fits", BUNIT="Jy/beam"))
+    assert given["intensity_unit_source"] == "header"
+    body = (await client.post("/v1/datasets/intensity_unit", headers=headers, json={
+        "dataset_id": given["dataset_id"], "unit": "K"})).json()
+    assert not body["valid"] and "BUNIT" in body["error"]
+
+
+def test_a_typed_unit_or_beam_is_another_version_of_the_file_for_the_caches(tmp_path):
+    from app.product_cache import file_identity
+    path = _cube(tmp_path / "bare.fits")
+    plain = file_identity(path)
+    beam_override_store.set_intensity_unit(path, "K")
+    with_unit = file_identity(path)
+    assert with_unit != plain and "typed-unit=K" in with_unit
+    beam_override_store.set_intensity_unit(path, "Jy/beam")
+    assert file_identity(path) not in (plain, with_unit)
+    beam_override_store.set_intensity_unit(path, None)
+    assert file_identity(path) == plain
+    beam_override_store.set_beam(path, (0.004, 0.004, 0.0))
+    assert file_identity(path) != plain
+
+
+@pytest.mark.asyncio
+async def test_a_fits_export_copy_carries_the_typed_unit(client, auth_headers, tmp_path, _isolated_exports):
+    """The override is keyed to the original path: the Workspace copy has to
+    carry the unit in the file, or reopening it loses it (issue #742)."""
+    path = _cube(tmp_path / "bare.fits")
+    opened = await _open(client, auth_headers, path)
+    headers = {**auth_headers, "X-Visivo-Session": opened["session_id"]}
+
+    async def copy(name):
+        resp = await client.post("/v1/exports/copy_dataset", headers=headers, json={
+            "dataset_id": opened["dataset_id"], "output_basename": name})
+        assert resp.json()["valid"], resp.text
+
+    await copy("plain.fits")
+    assert "BUNIT" not in fits.getheader(_isolated_exports / "plain.fits")     # nothing typed: plain copy
+    await client.post("/v1/datasets/intensity_unit", headers=headers, json={
+        "dataset_id": opened["dataset_id"], "unit": "Jy/beam"})
+    await copy("typed.fits")
+    header = fits.getheader(_isolated_exports / "typed.fits")
+    assert header["BUNIT"] == "Jy/beam"
+    assert "typed by the user" in " ".join(str(c) for c in header["COMMENT"])
+    assert "BUNIT" not in fits.getheader(path)                                  # the original is untouched
+    os.chmod(path, 0o444)                                                       # a read-only original
+    await copy("readonly.fits")
+    assert fits.getheader(_isolated_exports / "readonly.fits")["BUNIT"] == "Jy/beam"
+    reopened = await _open(client, headers, _isolated_exports / "typed.fits")
+    assert reopened["intensity_unit_source"] == "header" and reopened["bunit"] == "Jy/beam"

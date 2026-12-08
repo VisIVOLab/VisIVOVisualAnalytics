@@ -216,6 +216,10 @@ public:
     /// table.select.rowList: mark the sources of @p rows (original-table
     /// rows) and say how many there are; an empty list clears the marks.
     void selectSampRows(const QList<qint64> &rows, const QString &from);
+    /// The particle picked here and the SubFind object selected in the session
+    /// as places to centre a 3-D region on (#414); none when there is none.
+    std::optional<visivo::selection::RegionCentre> pickedRegionCentre() const;
+    std::optional<visivo::selection::RegionCentre> subfindRegionCentre(QString *why = nullptr) const;
 
 private slots:
     void toggleLabels(bool checked);
@@ -490,7 +494,15 @@ private:
     /// particles out of the snapshot (#601).
     std::optional<visivo::crop::Object> subfindObjectInSession() const;
     /// The catalogue window and the source in it that both answer from.
-    const vtkWindowCatalogue3D *subfindWindowInSession(const Catalogue3DEntry **picked) const;
+    /// @p ofThisSnapshot: only a catalogue of the snapshot this table is of (a
+    /// Gadget particle table; the files and headers tell, see
+    /// visivo::profiles::catalogueMatchesSnapshot), so an object of another
+    /// output open beside it is never taken; @p why then says what is missing.
+    const vtkWindowCatalogue3D *subfindWindowInSession(const Catalogue3DEntry **picked,
+                                                       bool ofThisSnapshot = false,
+                                                       QString *why = nullptr) const;
+    /// Whether the SubFind catalogue @p catalogue is of this table's snapshot.
+    bool isSnapshotOf(const vtkWindowCatalogue3D *catalogue) const;
     /// A double-click on the Remote or ray-traced view (they have no VTK
     /// picker): picks the nearest marker with that view's camera and frames it.
     void frameSourceAtViewPoint(QWidget *view, const QPoint &pos);
@@ -1021,6 +1033,7 @@ private:
     /// without restyling the others.
     double m_splatBounds[6]{ 0, 0, 0, 0, 0, 0 };
     vtkIdType m_splatCount{ 0 };
+    double m_splatOccupied{ 1.0 };   ///< share of m_splatBounds the points occupy (issue #690)
     QString m_splatBasisKey;   ///< the table m_splatBounds/m_splatCount belong to
     void captureSplatBasis();
     /// The size slider holds a value the viewer chose (the Gaussian default

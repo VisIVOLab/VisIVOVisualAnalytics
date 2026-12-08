@@ -11,6 +11,7 @@
 // shows value * factor in the unit the backend names. No widgets, no VTK:
 // tests/test_simulation_volume.cpp.
 
+#include <QByteArray>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -22,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 
 namespace visivo::units {
@@ -298,6 +300,24 @@ inline QString prettyUnit(QString unit)
 {
     static const QRegularExpression micro(QStringLiteral("(?<![A-Za-z])u(?=(Jy|K)(?![A-Za-z]))"));
     return unit.replace(micro, QStringLiteral("µ"));
+}
+
+/// float32 pixels as an image route sends them, times the dataset's display scale
+/// (issue #582), in place. The cube's routes take the scale as a parameter; the image
+/// routes answer in the file's unit and the client applies it, one rounding in double.
+/// A blank (NaN) stays blank; scale 1 touches nothing.
+inline void scaleFloat32Pixels(QByteArray &pixels, double scale)
+{
+    if (scale == 1.0 || !(scale > 0.0) || !std::isfinite(scale))
+        return;
+    const qsizetype count = pixels.size() / static_cast<qsizetype>(sizeof(float));
+    char *raw = pixels.data();   // detaches: the payload is the caller's own copy
+    for (qsizetype i = 0; i < count; ++i) {
+        float v;
+        std::memcpy(&v, raw + i * sizeof(float), sizeof(float));
+        v = static_cast<float>(static_cast<double>(v) * scale);
+        std::memcpy(raw + i * sizeof(float), &v, sizeof(float));
+    }
 }
 
 }   // namespace visivo::units

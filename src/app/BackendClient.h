@@ -11,6 +11,7 @@
 #include "ImageFitRequest.h"
 #include "MassFunctions.h"
 #include "BlackHoleHistory.h"
+#include "RunLog.h"
 #include "ObjectProperties.h"
 #include "ParticleProfiles.h"
 #include "ParticleSmooth.h"
@@ -273,6 +274,9 @@ struct BackendOpenDatasetResult
     /// missing (see visivo::beam::intensityUnit), and the note saying how.
     QString intensityUnit;
     QString intensityUnitNote;
+    /// "header", "user" (typed with setDatasetIntensityUnit), "inferred" or
+    /// "none"; empty from a backend older than #742.
+    QString intensityUnitSource;
     /// Size-aware loading policy (added for Pattern B).
     /// ``recommendedLoadMode`` is "auto_full" when the cube fits the
     /// laptop's RAM/VTK budget comfortably, or "preview_only" when the
@@ -478,9 +482,20 @@ struct BackendCubePreviewResult
     /// from an older backend.
     bool hasDefaultThreshold{ false };
     double defaultThreshold{ 0. };
+    /// Where isolated spikes would stretch the data range, the colour range to
+    /// start with (issue #755); absent otherwise and from an older backend.
+    bool hasDefaultRange{ false };
+    double defaultRangeLow{ 0. };
+    double defaultRangeHigh{ 0. };
     /// Which preview it is (#320): "pyramid" (block means of a pyramid level)
     /// or "strided" (every stride-th voxel); empty from an older backend,
     /// which only made strided ones.
+    /// The default line mask of a spectral-line cube (#755): the answer's
+    /// ``default_mask`` object without its payload, and the mask itself, one
+    /// byte per preview voxel (the preview's grid, x fastest), decompressed.
+    /// Both empty for any other cube and from an older backend.
+    QJsonObject defaultMask;
+    QByteArray defaultMaskData;
     QString source;
     int level{ -1 };          ///< the pyramid level read, -1 when strided
     int stride{ 0 };          ///< cube voxels per preview voxel (factors); 0 when not sent
@@ -869,6 +884,16 @@ struct BackendCatalogueDiagnosticsRequest
     QString weightField;
     int bins{ 64 };
     std::vector<BackendTabularFilter> filters;
+    /// Percentiles (each between 0 and 100, exclusive) of the field's finite
+    /// values over the selection, the median being 50; none asked, none read.
+    QVector<double> percentiles;
+};
+
+/// One percentile of a selection's column (BackendCatalogueDiagnosticsResponse).
+struct BackendPercentile
+{
+    double percentile{ 0.0 };
+    double value{ 0.0 };
 };
 
 struct BackendCatalogueDiagnosticsResponse
@@ -887,7 +912,9 @@ struct BackendCatalogueDiagnosticsResponse
     double minimum{ 0.0 };
     double maximum{ 0.0 };
     double mean{ 0.0 };
+    double sum{ 0.0 };   ///< of the finite values; an older backend does not say (NaN)
     double stddev{ 0.0 };
+    QVector<BackendPercentile> percentiles;   ///< as asked, in the order asked
     std::optional<double> weightedMean;
     std::optional<double> weightSum;
     QVector<double> binEdges;
@@ -2038,6 +2065,13 @@ struct BackendReprojectResult
     /// Share of the target grid the source covers (0: no sky in common). -1
     /// when the backend did not say (an older one).
     double finiteFraction{ -1. };
+    /// Share of the source's pixels that were blank, and how the resampling
+    /// treated them (they carry no weight). -1 / empty from an older backend.
+    double blankFraction{ -1. };
+    QString blankNote;
+    /// Planes the source file holds (only the first is reprojected); 0 when the
+    /// backend did not say.
+    int sourcePlanes{ 0 };
     QString bunit;
     QString outputPath;
     int order{ 1 };
@@ -2823,6 +2857,9 @@ public:
     /// POST /v1/datasets/beam: type the beam of a dataset whose header has
     /// none, or forget it (issue #416).
     visivo::beam::BeamResult setDatasetBeam(const visivo::beam::BeamRequest &request) const;
+    /// POST /v1/datasets/intensity_unit: type the unit of a dataset whose
+    /// header has no BUNIT, or forget it (issue #742).
+    visivo::beam::UnitResult setDatasetIntensityUnit(const visivo::beam::UnitRequest &request) const;
     /// POST /v1/datasets/units: type the physical units of a simulation
     /// volume, or forget them (issue #524).
     visivo::units::UnitsResult setDatasetUnits(const QString &datasetId,
@@ -2837,6 +2874,11 @@ public:
     /// from worker threads on clients of their own; 1 is the file's own units.
     static void setDisplayValueScale(const QString &datasetId, double scale);
     static double displayValueScale(const QString &datasetId);
+    /// The unit the dataset's values are shown in, set with the display scale for a
+    /// brightness unit (issue #582): what a result that names its unit (a profile, a
+    /// noise) says instead of the file's own. Empty: the file's unit.
+    static void setDisplayUnitLabel(const QString &datasetId, const QString &unit);
+    static QString displayUnitLabel(const QString &datasetId);
     BackendSampImportResult importSampUrl(const QString &url,
                                           const QString &filename = QString()) const;
     BackendSampImportResult uploadFileToSampStorage(const QString &localPath,
@@ -2846,6 +2888,8 @@ public:
                                                     const QString &filename) const;
 
     BackendCubePreviewResult requestPreview(const QString &datasetId, int downsample) const;
+    /// The preview's answer (POST /v1/cube/preview) read into its result.
+    static BackendCubePreviewResult parseCubePreview(const QJsonObject &object);
     /// The state of the cube's brick pyramid (POST /v1/cube/pyramid_status);
     /// @p build asks the backend to start one when it is missing or stale.
     /// BackendClient_CubeLod.cpp.
@@ -2898,6 +2942,10 @@ public:
     /// A diagnostics response from its JSON (the route's answer or the
     /// task's result).
     static BackendCatalogueDiagnosticsResponse parseCatalogueDiagnostics(const QJsonObject &object);
+    /// @p filters as the backend's tabular routes take them (field comparisons,
+    /// named boxes and spheres): the same list a query, a diagnostics run and
+    /// the copilot's question each send.
+    static QJsonArray tabularFiltersJson(const std::vector<BackendTabularFilter> &filters);
     /** POST @p route (a /v1/tasks/... path) with @p body: the task it started. */
     BackendTaskCreateResult createCatalogueTask(const QString &route,
                                                 const QJsonObject &body) const;
@@ -2944,6 +2992,12 @@ public:
      *  redshift and cosmic time they are drawn against. Blocks: call it on a worker. */
     visivo::bhhistory::SeriesResult blackHoleSeries(const visivo::bhhistory::Request &req,
                                                     const QVector<qint64> &ids) const;
+    /** The lines of a plain-text run log of a Gadget simulation (star formation, black holes)
+     *  after byte offset @p req.offset, as columns in physical units
+     *  (/v1/simulations/run_log/read, issue #595). The log stays on the backend's machine; a
+     *  second call with the offset of the first answer reads only what the run has written
+     *  since. Blocks: call it on a worker. */
+    visivo::runlog::Answer runLogRead(const visivo::runlog::Request &req) const;
     /** The volume of a snapshot's box, the evidence that it is a zoom-in and the
      *  accretion rate of every black hole (issue #602), through
      *  /v1/tasks/box_population: the inputs of the stellar mass function and the
@@ -3704,9 +3758,12 @@ public:
 
     // ── Workspace Exports management ──────────────────────────────────────────
     /** POST /v1/exports/copy_dataset — copy a dataset's FITS file into
-     *  the Workspace Exports dir. Useful for 2-D images. */
+     *  the Workspace Exports dir. Useful for 2-D images. @p displayUnit (issue
+     *  #582): the brightness unit the copy is written in, one the file offers;
+     *  empty is the file's own. */
     BackendWorkspaceDeleteResult copyDatasetToWorkspace(const QString &datasetId,
-                                                         const QString &basename);
+                                                         const QString &basename,
+                                                         const QString &displayUnit = {});
     /** GET /v1/exports/list — enumerate the workspace contents, newest first. */
     BackendWorkspaceExportsList listExports();
     /** DELETE /v1/exports/{filename} — remove a workspace artefact. */

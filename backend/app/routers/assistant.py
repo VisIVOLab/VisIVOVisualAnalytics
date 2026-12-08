@@ -22,6 +22,7 @@ from ..assistant.provider import configure as _configure_provider, public_config
 from ..assistant.tools import tool_specs
 from ..auth import verify_token
 from ..dependencies import _require_dataset
+from ..schemas import TabularFilter
 from ..sessions import Session, get_session
 
 router = APIRouter(tags=["assistant"])
@@ -61,6 +62,9 @@ class AssistantQueryRequest(BaseModel):
     # Prior conversation turns so the copilot can answer follow-ups in context.
     # Capped (20 turns ≈ 10 exchanges) to bound the request + LLM cost.
     history: list[AssistantTurn] = Field(default_factory=list, max_length=20)
+    # The filters and 3-D regions the window of ``dataset_id`` has applied: the
+    # rows it shows, which catalogue_summary describes besides the whole table.
+    filters: list[TabularFilter] = Field(default_factory=list, max_length=64)
 
 
 class AssistantConfigRequest(BaseModel):
@@ -157,6 +161,24 @@ async def assistant_tools(_: None = _auth) -> dict:
     return {"tools": tool_specs()}
 
 
+def _with_selection(entry: dict, request: AssistantQueryRequest) -> dict:
+    """``entry`` as the tools see it: with the window's filters when it sent
+    any (a copy, so the session's own entry is not written to)."""
+    if not request.filters:
+        return entry
+    return {**entry, "_selection_filters": list(request.filters)}
+
+
+def _datasets_seen(session: Session, request: AssistantQueryRequest,
+                   entry: dict | None) -> dict:
+    """The open datasets as the engine resolves them: the window's own entry
+    with its selection, whether a tool names its dataset or leaves it out."""
+    datasets = dict(session.datasets)
+    if entry is not None and request.dataset_id and request.filters:
+        datasets[request.dataset_id] = entry
+    return datasets
+
+
 @router.post("/v1/assistant/query", tags=["assistant"])
 async def assistant_query(
     request: AssistantQueryRequest,
@@ -180,6 +202,7 @@ async def assistant_query(
         # mapped and exposed via the entry itself), so resolve it defensively —
         # context-aware tools use the entry directly.
         dataset_path = dataset_entry.get("path")
+        dataset_entry = _with_selection(dataset_entry, request)
 
     # Admission control. A copilot query drives real compute (moment/cube stats),
     # so it counts against BOTH the per-session budget (HTTP 429) AND a dedicated
@@ -215,7 +238,7 @@ async def assistant_query(
     task = asyncio.ensure_future(
         asyncio.to_thread(engine.run, request.question, dataset_path,
                           request.dataset_id, dataset_entry, prior_turns,
-                          datasets=dict(session.datasets)))
+                          datasets=_datasets_seen(session, request, dataset_entry)))
     try:
         result = await asyncio.wait_for(asyncio.shield(task), timeout=_ASSISTANT_TIMEOUT_S)
         _release_once()
@@ -261,6 +284,7 @@ async def assistant_stream(
     if request.dataset_id:
         dataset_entry = _require_dataset(session, request.dataset_id)
         dataset_path = dataset_entry.get("path")
+        dataset_entry = _with_selection(dataset_entry, request)
 
     # Same admission control as /query — acquire BEFORE streaming so a rejection
     # is a normal HTTP error, not a half-open stream.
@@ -298,7 +322,7 @@ async def assistant_stream(
     task = asyncio.ensure_future(
         asyncio.to_thread(engine.run, request.question, dataset_path,
                           request.dataset_id, dataset_entry, prior_turns, _progress,
-                          dict(session.datasets)))
+                          _datasets_seen(session, request, dataset_entry)))
     # Release the slots exactly when the WORKER settles — independent of the
     # generator/client. This is the only release path, so a client that
     # disconnects before or during streaming can never leak a slot (the compute

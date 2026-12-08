@@ -181,6 +181,10 @@ class OpenDatasetResponse(BaseModel):
     spectral_axis_unit: str = ""
     rest_freq_hz: float | None = None   # header RESTFRQ/RESTFREQ, Hz (None = absent)
     spacing: list[float] = [1.0, 1.0, 1.0]
+    # CRVAL - CDELT * (CRPIX - 1) on each axis: the linear value at pixel 0,
+    # which names the grid (two views on the same grid compare it). On a
+    # projected sky (SFL, SIN, TAN...) it is not the sky position of pixel 0:
+    # that is /v1/datasets/pixel_to_sky's, or the header's WCS (issue #741).
     origin: list[float] = [0.0, 0.0, 0.0]
     bunit: str = ""
     ctype: list[str] = ["", "", ""]
@@ -206,6 +210,10 @@ class OpenDatasetResponse(BaseModel):
     # came from.
     intensity_unit: str = ""
     intensity_unit_note: str = ""
+    # "header" (BUNIT), "user" (typed with /v1/datasets/intensity_unit,
+    # issue #742), "inferred" (TEMPSCAL/BTYPE/LABEL), "none", or "" for data
+    # with no intensity unit to state.
+    intensity_unit_source: str = ""
     # Size-aware loading policy. Clients use ``recommended_load_mode``
     # to decide whether to auto-load full resolution or default to
     # preview-only. Threshold is configurable via
@@ -333,6 +341,28 @@ class CubePreviewRequest(BaseModel):
     #: multiplied by this factor (``PhysicalUnitsInfo.columns["value"].factor``); 1 is the
     #: file's own (code) units.
     value_scale: float = Field(1.0, gt=0, allow_inf_nan=False)
+    #: A cube with a spectral axis comes with its default line mask (issue
+    #: #755, ``app.line_mask``); false: none is computed (the plain threshold
+    #: view the user switched back to).
+    default_mask: bool = True
+
+
+class DefaultMaskInfo(BaseModel):
+    """The default view of a spectral-line cube drawn THROUGH a mask (issue #755).
+
+    ``data_base64`` is the mask on the preview's own grid (same width, height
+    and depth, z-major like the preview), one byte per voxel, 1 where the voxel
+    is kept, compressed as ``compression`` says (the preview's convention). The
+    view through it starts at ``threshold`` with the colour map over ``range``
+    (null: the data range); ``plain_threshold`` and ``plain_range`` are the
+    plain threshold view the user switches back to."""
+    voxels: int
+    compression: str = ""
+    data_base64: str = ""
+    threshold: float
+    range: list[float] | None = None
+    plain_threshold: float | None = None
+    plain_range: list[float] | None = None
 
 
 class CubePreviewResponse(BaseModel):
@@ -347,6 +377,15 @@ class CubePreviewResponse(BaseModel):
     # The cube's default 3-D threshold, from its noise (issue #93); null for
     # a preview with no finite value.
     default_threshold: float | None = None
+    # [low, high] to start the colour map with where isolated spikes would
+    # stretch the data range (issue #755), never wider than range_min..range_max;
+    # null: the data range.
+    default_range: list[float] | None = None
+    # The default line mask of a spectral-line cube (issue #755); null for any
+    # other cube, for one with no connected emission, and when it was not asked
+    # for. ``default_threshold`` and ``default_range`` above stay those of the
+    # plain view.
+    default_mask: DefaultMaskInfo | None = None
     # Empty string = uncompressed raw float32 (legacy default).
     # "qt-zlib"  = zlib bytes with 4-byte big-endian length prefix
     #              (Qt's qUncompress convention). Required for the
@@ -830,6 +869,14 @@ class CatalogueDiagnosticsRequest(BaseModel):
     filters: list[TabularFilter] = []
     range_min: float | None = None
     range_max: float | None = None
+    # Percentiles of the unweighted finite values (the median is 50), and
+    # with them the sum: the statistics of a selection (issue #414).
+    percentiles: list[float] = Field(default_factory=list, max_length=16)
+
+
+class CataloguePercentile(BaseModel):
+    percentile: float
+    value: float
 
 
 class CatalogueDiagnosticsResponse(BaseModel):
@@ -844,7 +891,9 @@ class CatalogueDiagnosticsResponse(BaseModel):
     minimum: float = 0.0
     maximum: float = 0.0
     mean: float = 0.0
+    sum: float = 0.0
     stddev: float = 0.0
+    percentiles: list[CataloguePercentile] = []
     weighted_mean: float | None = None
     weight_sum: float | None = None
     bin_edges: list[float] = []
@@ -1606,3 +1655,75 @@ class BhDiscardResponse(BaseModel):
     error: str = ""
     #: Whether an index of these logs existed (and is deleted now).
     discarded: bool = False
+
+
+class RunLogColumn(BaseModel):
+    """One column of a run log as the user names it (issue #595)."""
+    name: str = Field(min_length=1, max_length=64)
+    #: What converts it: ``time`` (scale factor or code time), ``mass`` and ``rate`` (code
+    #: units to Msun and Msun/yr), ``msun_yr`` (already), ``count``, ``value`` (as logged).
+    kind: Literal["time", "mass", "rate", "msun_yr", "count", "value"] = "value"
+    unit: str = Field(default="", max_length=32)
+
+
+class RunLogRequest(BaseModel):
+    """Read the lines of a run's text log after a byte offset (issue #595)."""
+    #: The log file on the backend's machine.
+    path: str
+    #: Bytes read so far (0: from the start). The answer holds the lines after it.
+    offset: int = Field(default=0, ge=0)
+    #: ``fingerprint`` of the last answer: a file whose first bytes differ is read again.
+    fingerprint: str = ""
+    #: The columns, named by the user once (empty: the header, the code's documented layout
+    #: for the logs it is known for, else col1, col2, ...).
+    columns: list[RunLogColumn] = Field(default_factory=list, max_length=256)
+    #: The run's parameter file (empty: the one beside the log or one folder up).
+    parameter_file: str = ""
+    #: What the time column is: ``auto`` (the parameter file's ComovingIntegrationOn, else a
+    #: scale factor when no entry is above 1), ``scale_factor``, ``code_time`` or ``none``.
+    time_kind: Literal["auto", "scale_factor", "code_time", "none"] = "auto"
+    omega0: float | None = Field(default=None, gt=0)
+    omega_lambda: float | None = Field(default=None, ge=0)
+    hubble: float | None = Field(default=None, gt=0)
+    #: Masses in Msun and rates in Msun/yr (true), or as the code writes them.
+    physical: bool = True
+    #: A longer read is thinned to this many rows (every k-th and the last).
+    max_rows: int = Field(default=100000, ge=100, le=2000000)
+
+
+class RunLogResponse(BaseModel):
+    valid: bool
+    error: str = ""
+    path: str = ""
+    #: The lines after the offset asked (all of them after a ``reset``), as lists per column
+    #: (null where a value is not finite). Columns: ``columns`` says what each is.
+    rows: dict[str, list[float | None]] = Field(default_factory=dict)
+    n_rows: int = 0
+    columns: list[dict[str, Any]] = Field(default_factory=list)
+    #: Where the names are from: given, header, preset or generic; and the log the layout is
+    #: documented for (sfr, blackholes), if any.
+    layout_source: str = ""
+    preset: str = ""
+    #: The offset to ask the next lines from, the file's size and modification time.
+    next_offset: int = 0
+    size: int = 0
+    mtime: float = 0.0
+    fingerprint: str = ""
+    #: The file was shorter than the offset or another one: the rows are those of a new read.
+    reset: bool = False
+    #: More lines are waiting beyond what this answer holds: ask again.
+    more: bool = False
+    #: Lines skipped (not numbers, or not as many columns), and the bytes of a line the code
+    #: has begun and not ended.
+    skipped: int = 0
+    waiting_bytes: int = 0
+    #: Where the last row starts when it was taken without its newline (the file was still for
+    #: 5 s): ask again from there, the row is replaced by the finished line. -1: none.
+    tentative_start: int = -1
+    #: Rows were thinned to every ``stride``-th.
+    stride: int = 1
+    time_kind: str = ""
+    units: dict[str, Any] = Field(default_factory=dict)
+    notes: list[str] = Field(default_factory=list)
+    #: Plots to offer for a log the layout is known of: title, x, y (names), logx, logy.
+    suggested: list[dict[str, Any]] = Field(default_factory=list)

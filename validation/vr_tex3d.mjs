@@ -17,6 +17,7 @@
 // storage of its own size. Then the headset benchmark: prepared on the 2-D
 // page, run in VR with no allocation either.
 
+import { xrFrames } from './vr_xr_fake.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Installed with Page.addScriptToEvaluateOnNewDocument: texture calls that
@@ -71,7 +72,7 @@ export async function runTex3DChecks({ c, check, waitFor, base, token, cube, oth
   const aims = [[0, 1.48, -0.75], [0.01, 1.48, -0.75], [-0.01, 1.47, -0.75]];
   for (let i = 0; i < 3; i++) {
     await c.evaluate(`(() => { window.__t3prev = window.__vrSelection.sel.lasso; window.__xrfake.aimRight = ${JSON.stringify(aims[i])}; })()`);
-    await sleep(150);
+    await xrFrames(c);
     const f0 = await c.evaluate('window.__xrfake.frames');
     await c.evaluate('window.__xrfake.buttons.right[0].pressed = true');
     await waitFor(c, `window.__xrfake.frames > ${f0 + 2}`, 5000);
@@ -95,8 +96,7 @@ export async function runTex3DChecks({ c, check, waitFor, base, token, cube, oth
     const r = await c.evaluate(`({ t: window.__vrTex3D(), notice: (window.__vrShell.notices.current() || {}).id, dims: window.__vrState.cube.dims.join('x'),
       factors: window.__vrState.cube.factors.join(), path: window.__vrState.openPath, frames: window.__xrfake.frames })`);
     const f1 = r.frames;
-    await sleep(400);
-    const f2 = await c.evaluate('window.__xrfake.frames');
+    const f2 = f1 + await xrFrames(c, 1, 5000);
     switched.push(`${label} ${r.dims} in ${Date.now() - t0} ms`);
     return { ok: ok.value && !r.t.staged && r.notice !== 'cube-waiting' && r.t.xrActive && f2 > f1, r };
   };

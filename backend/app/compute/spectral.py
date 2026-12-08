@@ -14,6 +14,7 @@ from typing import Any  # noqa: F401
 
 import numpy as np
 
+from ..display_units import spectral_unit_spelling
 from ..fits_dataset import ScientificFitsDataset  # noqa: F401
 from ._common import (  # noqa: F401
     clamped_sqrt,
@@ -950,7 +951,7 @@ def _cube_and_spectral_axis(path: str):
         if wcs.has_spectral and wcs.spectral.naxis == 1:
             world = u.Quantity(wcs.spectral.pixel_to_world(np.arange(nspec)))
             axis_vals = [float(v) for v in np.asarray(world.value)]
-            unit = str(world.unit)
+            unit = spectral_unit_spelling(str(world.unit))   # 'm / s' -> 'm/s' (#742)
             ctype = str(wcs.spectral.wcs.ctype[0] or "").strip()
         else:
             axis_vals, unit, ctype = list(range(nspec)), "pix", "CHANNEL"

@@ -121,6 +121,7 @@ using namespace CubeGeom;  // shared viewport-geometry helpers (deduplicated)
 
 namespace {
 constexpr int overlayTickCount = 5;
+constexpr double kWcsRightGutterMin = 34.0;   ///< the right margin of the plain view, in pixels
 
 bool isImageExtentUsable(vtkImageData *imageData);
 void hideCustomWcsOverlay(vtkAxisActor2D *xAxis, vtkAxisActor2D *yAxis, vtkTextActor *xTitle,
@@ -172,6 +173,20 @@ void hideCustomWcsOverlay(vtkAxisActor2D *xAxis, vtkAxisActor2D *yAxis, vtkTextA
 
 
 }  // namespace
+
+CubeGeom::ImageGutter vtkWindowImage::wcsGutter(const int size[2]) const
+{
+    CubeGeom::ImageGutter gutter;
+    gutter.left = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
+    // The plain view ends its last x label at the tick (#516). A panel's renderer clips what
+    // is past its viewport, so there the margin is measured: half the widest x label (#776).
+    gutter.right = this->panelsActive()
+            ? visivo::yAxisGutterUsed(this->wcsRightGutter, size[0], kWcsRightGutterMin)
+            : kWcsRightGutterMin;
+    gutter.bottom = 58.;
+    gutter.top = 28.;
+    return gutter;
+}
 
 void vtkWindowImage::updateWcsOverlay()
 {
@@ -299,11 +314,7 @@ void vtkWindowImage::updateWcsOverlay()
     // the image, as they always did. The same frame the cube's slice overlay uses
     // (CubeGeom::axisFrameFor, but that one stops at the image's border); this
     // viewer has no colour-bar column, so its gutter is the room the labels need.
-    CubeGeom::ImageGutter gutter;
-    gutter.left = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
-    gutter.right = 34.;
-    gutter.bottom = 58.;
-    gutter.top = 28.;
+    const CubeGeom::ImageGutter gutter = this->wcsGutter(size);
     const CubeGeom::AxisFrame frame =
             CubeGeom::axisFrameFor(size, renderer->GetActiveCamera(), imageData, gutter,
                                     16., /*spanViewport=*/projected);
@@ -324,16 +335,16 @@ void vtkWindowImage::updateWcsOverlay()
     const double axXmax = frame.xmax;
     const double axYmin = frame.ymin;
     const double axYmax = frame.ymax;
-    configureAxisActor(this->overlayXAxis, axisX, bottomMargin, xRight, bottomMargin);
-    configureAxisActor(this->overlayYAxis, axisX, yTop, axisX, bottomMargin);
+    configureAxisActor(this->overlayXAxis, axisX, bottomMargin, xRight, bottomMargin, true);
+    configureAxisActor(this->overlayYAxis, axisX, yTop, axisX, bottomMargin, true);
     this->overlayXAxis->SetTitle("");
     this->overlayXTitleActor->SetInput(this->remoteOverlayAxisTitle(0).toStdString().c_str());
-    this->overlayXTitleActor->SetDisplayPosition((axisX + xRight) / 2,
-                                                 static_cast<int>(bottomMargin / 2.0) - 2);
+    placeInViewport(this->overlayXTitleActor, (axisX + xRight) / 2,
+                    static_cast<int>(bottomMargin / 2.0) - 2);
     this->overlayYAxis->SetTitle("");
     this->overlayYTitleActor->SetInput(this->remoteOverlayAxisTitle(1).toStdString().c_str());
-    this->overlayYTitleActor->SetDisplayPosition(static_cast<int>(leftMargin / 3.0),
-                                                 (bottomMargin + yTop) / 2);
+    placeInViewport(this->overlayYTitleActor, static_cast<int>(leftMargin / 3.0),
+                    (bottomMargin + yTop) / 2);
 
     bool xOk = false;
     const double xMin = this->remoteVoxelToWcs(0, axXmin, &xOk);
@@ -434,9 +445,9 @@ void vtkWindowImage::updateWcsOverlay()
             xProp->SetJustificationToRight();
         else
             xProp->SetJustificationToCentered();
-        this->overlayXTickActors[static_cast<std::size_t>(i)]->SetDisplayPosition(
-                static_cast<int>(axisX + t * (xRight - axisX)),
-                static_cast<int>(bottomMargin - 18));
+        placeInViewport(this->overlayXTickActors[static_cast<std::size_t>(i)],
+                        static_cast<int>(axisX + t * (xRight - axisX)),
+                        static_cast<int>(bottomMargin - 18));
 
         const QString yLabel =
                 yr.ok ? this->formatRemoteOverlayCoordinate(1, yr.y, spanY) : QString();
@@ -450,10 +461,10 @@ void vtkWindowImage::updateWcsOverlay()
             yProp->SetVerticalJustificationToBottom();
         else
             yProp->SetVerticalJustificationToCentered();
-        this->overlayYTickActors[static_cast<std::size_t>(i)]->SetDisplayPosition(
-                static_cast<int>(axisX - 10),
-                static_cast<int>(bottomMargin + t * (yTop - bottomMargin))
-                        + (i == 0 ? 2 : 0));
+        placeInViewport(this->overlayYTickActors[static_cast<std::size_t>(i)],
+                        static_cast<int>(axisX - 10),
+                        static_cast<int>(bottomMargin + t * (yTop - bottomMargin))
+                                + (i == 0 ? 2 : 0));
         this->overlayYTickActors[static_cast<std::size_t>(i)]->VisibilityOn();
     }
     // Only as many x labels as fit side by side; this viewer keeps the leftmost
@@ -476,14 +487,38 @@ void vtkWindowImage::updateWcsOverlay()
     this->overlayYTitleActor->GetBoundingBox(renderer, titleBox);
     const double titleHalf = std::max(9.0, 0.5 * (titleBox[1] - titleBox[0]));
     // Labels wider than the gutter leave no room for the title, which would then
-    // sit over them: widen the gutter to the labels and draw the axes again.
-    if (labelWidth > 0.0 && this->wcsGutterPasses < 2) {
+    // sit over them: widen the gutter to the labels and draw the axes again. The same
+    // goes for the right margin of a panel, which must hold half the last x label.
+    // The two are measured apart: past a projection's edge the y labels can all be blank
+    // while the x labels are not.
+    if (this->wcsGutterPasses < 2) {
+        double xLabelWidth = 0.0;
+        for (auto &tick : this->overlayXTickActors) {
+            if (!tick || !tick->GetVisibility())
+                continue;
+            double bbox[4] = { 0.0, 0.0, 0.0, 0.0 };
+            tick->GetBoundingBox(renderer, bbox);
+            xLabelWidth = std::max(xLabelWidth, bbox[1] - bbox[0]);
+        }
         const double used = visivo::yAxisGutterUsed(this->wcsLeftGutter, size[0]);
-        const double next = visivo::yAxisGutterNext(
-                used, visivo::yAxisGutterNeeded(labelWidth, 2.0 * titleHalf), size[0]);
-        if (next != used) {
-            this->wcsLeftGutter = next;
+        const double usedRight = visivo::yAxisGutterUsed(this->wcsRightGutter, size[0],
+                                                         kWcsRightGutterMin);
+        const visivo::WcsGutterStep step =
+                visivo::wcsGutterStep(used, labelWidth, 2.0 * titleHalf, usedRight, xLabelWidth,
+                                      size[0], this->panelsActive(), kWcsRightGutterMin);
+        if (step.changed) {
+            this->wcsLeftGutter = step.left;
+            this->wcsRightGutter = step.right;
             this->invalidateWcsOverlayCache();
+            // This pass runs at the end of a frame, so what it changes is shown by the next
+            // one. A panel's picture is fitted inside the axes' room: fitted again here, with
+            // the room the labels asked for, not at the next frame's start, which drew that
+            // frame's axes for the old camera and left the first frame with the label cut
+            // (#776). The nested redraw reads the refitted camera; one more frame shows it.
+            if (this->panelsActive()) {
+                this->applyPanelFit(false);
+                this->requestWcsOverlayRender();
+            }
             ++this->wcsGutterPasses;
             this->updateWcsOverlay();
             --this->wcsGutterPasses;
@@ -495,8 +530,8 @@ void vtkWindowImage::updateWcsOverlay()
             : visivo::yAxisTitleX(axisX, axisX - 74.0, 8.0, yLabelChars, 7.5, 10.0);
     // Just left of the labels, which follow the image: a title kept at the
     // window's edge floated far from an axis that now starts at the image.
-    this->overlayYTitleActor->SetDisplayPosition(static_cast<int>(std::max(8.0, clearX)),
-                                                 (bottomMargin + yTop) / 2);
+    placeInViewport(this->overlayYTitleActor, static_cast<int>(std::max(8.0, clearX)),
+                    (bottomMargin + yTop) / 2);
 
     // The x title goes below the tick labels as they are drawn (issue #516):
     // at a fixed height it sat over them once the labels grew (font 16, and in
@@ -519,7 +554,7 @@ void vtkWindowImage::updateWcsOverlay()
     // Right under the labels, wherever the axis sits: the axis now follows the
     // image, so a fixed fraction of its height left the title far below it.
     const double xTitleY = std::max(xTitleHalf + 1.0, labelsBottom - 8.0 - xTitleHalf);
-    this->overlayXTitleActor->SetDisplayPosition((axisX + xRight) / 2, static_cast<int>(xTitleY));
+    placeInViewport(this->overlayXTitleActor, (axisX + xRight) / 2, static_cast<int>(xTitleY));
 
     qDebug().noquote()
             << QStringLiteral("[wcs-overlay] updated ticks x=%1..%2 y=%3..%4 size=%5x%6 renderer=%7 renderWindow=%8 xAxis=%9 yAxis=%10 xTitle=%11 yTitle=%12 endpoints=(%13,%14)->(%15,%16) outer=%17")
@@ -660,12 +695,11 @@ QString vtkWindowImage::currentWcsFrameLabel() const
     if (!this->remoteHasCelestialAxes())
         return visivo::linearFrameLabel(this->remoteDatasetCtype[0], this->remoteDatasetCtype[1]);
     const int frame = this->selectedWcsFrame();
-    if (frame == WCS_J2000) {
-        const visivo::SkyFrame native = this->remoteNativeSkyFrame();
-        return native == visivo::SkyFrame::Icrs ? u"ICRS"_s
-                : (native == visivo::SkyFrame::Fk4NoE ? u"FK4-NO-E"_s : u"FK5"_s);
-    }
-    return frame == WCS_GALACTIC ? u"Galactic"_s : u"Ecliptic"_s;
+    return visivo::displayedFrameLabel(
+            this->remoteNativeSkyFrame(),
+            frame == WCS_GALACTIC ? visivo::SkyFrame::Galactic
+                                  : (frame == WCS_ECLIPTIC ? visivo::SkyFrame::Ecliptic
+                                                           : visivo::SkyFrame::Fk5));
 }
 
 bool vtkWindowImage::remoteHasWcsAxis(int axis) const
@@ -742,13 +776,15 @@ bool vtkWindowImage::remoteNativeSkyAt(double voxelX, double voxelY, double &lon
     // reference pixel.
     // Only what has arrived (requestSkyHeader): a paint or a readout never waits
     // on the backend.
-    if (AstroUtils *wcs = this->m_linkSky.ready())
-        return wcs->pixelToNative(voxelX, voxelY, lon, lat);
-    bool okX = false;
-    bool okY = false;
-    lon = this->remoteVoxelToWcs(0, voxelX, &okX);
-    lat = this->remoteVoxelToWcs(1, voxelY, &okY);
-    return okX && okY && visivo::skyCoordinateDefined(lon, lat);
+    return visivo::skyproj::pixelToNative(this->m_linkSky.ready(), this->remoteLinearSkyPlane(),
+                                          voxelX, voxelY, lon, lat);
+}
+
+visivo::skyproj::LinearPlane vtkWindowImage::remoteLinearSkyPlane() const
+{
+    return { { this->remoteDatasetCrval[0], this->remoteDatasetCrval[1] },
+             { this->remoteDatasetCrpix[0], this->remoteDatasetCrpix[1] },
+             { this->remoteDatasetCdelt[0], this->remoteDatasetCdelt[1] } };
 }
 
 void vtkWindowImage::requestSkyHeader()

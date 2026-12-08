@@ -22,6 +22,7 @@ APERTIF cube with heavy-tailed noise: ``validation/threshold_from_noise.py``.
 from __future__ import annotations
 
 import math
+from typing import Iterable, NamedTuple
 
 import numpy as np
 from scipy.stats import norm
@@ -51,6 +52,14 @@ _MAX_ASYMMETRY = 1.5
 _MAD_TO_SIGMA = 1.4826
 
 
+class NoiseFit(NamedTuple):
+    """The noise a sample shows: the default ``threshold`` and the ``median``
+    and ``sigma`` it is measured from."""
+    threshold: float
+    median: float
+    sigma: float
+
+
 def noise_threshold(sample: np.ndarray, n_voxels: int,
                     noise_voxels: float = NOISE_VOXELS) -> float | None:
     """The threshold above which about ``noise_voxels`` noise voxels are
@@ -60,6 +69,13 @@ def noise_threshold(sample: np.ndarray, n_voxels: int,
     ``None`` when the data does not look like noise around a median; the
     caller then keeps a default of its own.
     """
+    fit = noise_fit(sample, n_voxels, noise_voxels)
+    return None if fit is None else fit.threshold
+
+
+def noise_fit(sample: np.ndarray, n_voxels: int,
+              noise_voxels: float = NOISE_VOXELS) -> NoiseFit | None:
+    """:func:`noise_threshold` with the median and σ it was read from."""
     s = np.asarray(sample).ravel()
     s = s[np.isfinite(s)]
     quantized = s.size > 0 and _quantized(s)
@@ -94,7 +110,30 @@ def noise_threshold(sample: np.ndarray, n_voxels: int,
     k0 = (med - float(np.quantile(s, f0))) / sigma
     k = k0 * k_gauss / float(norm.isf(f0))
     k = min(max(k, k_gauss), _MAX_TAIL_EXCESS * k_gauss)
-    return med + k * sigma
+    return NoiseFit(med + k * sigma, med, sigma)
+
+
+def lower_side_noise(sample: np.ndarray) -> tuple[float, float] | None:
+    """(median, σ) of the noise in ``sample``, read from the side emission does
+    not reach: σ is 1.4826 x the median distance of the values below the median.
+    Unlike :func:`noise_fit` there is no symmetry test, so a cube whose emission
+    fills much of the field (a Galactic CO map) still has a measure; it is the
+    noise of the default line mask (:mod:`app.line_mask`). Exact zeros are
+    blanks when they are more than 1 % of the values and the data is not
+    quantized, as in :func:`noise_fit`. None below 1000 voxels or when σ is not
+    positive."""
+    s = np.asarray(sample).ravel()
+    s = s[np.isfinite(s)]
+    if s.size and np.count_nonzero(s == 0.0) > 0.01 * s.size and not _quantized(s):
+        s = s[s != 0.0]
+    if s.size < 1000:
+        return None
+    med = float(np.median(s))
+    below = s[s < med]
+    if below.size < 100:
+        return None
+    sigma = _MAD_TO_SIGMA * float(np.median(med - below))
+    return (med, sigma) if sigma > 0.0 and math.isfinite(sigma) else None
 
 
 def _quantized(s: np.ndarray) -> bool:
@@ -125,6 +164,204 @@ def stride_for(n_voxels: int, target: int = 5_000_000) -> int:
     """The stride along each axis that samples about ``target`` voxels
     (between a third and three times as many: the tails need the voxels)."""
     return max(1, round((n_voxels / target) ** (1.0 / 3.0)))
+
+
+# ── Spikes against emission (issue #755) ─────────────────────────────────────
+# Some cubes have noise made of isolated single-channel spikes (and bright
+# edge pixels). The cut above is a number of noise voxels and the colour range
+# is the data's own minimum and maximum, so on such a cube the default view is
+# a fog of dots and the colour map is spent on the spikes. Emission is told from
+# a spike by its neighbours along the spectral axis: a line fills several
+# channels, a spike has none. The flat samples above carry no neighbours, so
+# this reads small 3-D pieces of the cube (bricks, or channel triples).
+
+#: A voxel is "connected" when a neighbour along the spectral axis stands this
+#: many σ above the median, and at least ``STRUCT_NEIGHBOUR_FRACTION`` of the
+#: voxel's own height there (a bright spike with a noisy neighbour is not).
+STRUCT_FLOOR_SIGMA = 2.0
+STRUCT_NEIGHBOUR_FRACTION = 0.25
+
+#: The default view should have at most this fraction of its voxels isolated.
+STRUCT_MAX_ISOLATED = 0.4
+
+#: The cut is raised only when the isolated voxels above it outnumber the noise
+#: voxels the cut expects by this factor (Gaussian and mildly heavy-tailed
+#: noise keeps :func:`default_threshold` as it is).
+STRUCT_SPIKE_FACTOR = 5.0
+
+#: ...and never to a level that leaves fewer connected voxels than this in the
+#: pieces read (there is then no structure to show, and the cut stays).
+STRUCT_MIN_CONNECTED = 10
+
+#: A higher cut is taken only while the connected voxels above it outnumber
+#: their mirror images below the median by this factor: noise is symmetric, so
+#: a cube whose negative side is as spiky as its positive one has no emission
+#: to protect, and its cut stays where the noise tail puts it.
+STRUCT_EMISSION_EXCESS = 2.0
+
+#: Step of the search for the cut, in σ, and its growth above a few σ; and the
+#: most steps it makes.
+_STRUCT_STEP_SIGMA = 0.25
+_STRUCT_GEOMETRIC = 1.05
+_STRUCT_MAX_STEPS = 4000
+
+#: The high end of the default range: this quantile of the connected voxels.
+_RANGE_HIGH_QUANTILE = 0.999
+
+#: The low end of the default range, below the median, in σ.
+_RANGE_LOW_SIGMA = 5.0
+
+
+class Defaults(NamedTuple):
+    """The default view of a cube: the ``threshold`` and, when its spikes
+    would stretch the colour range, a ``low``..``high`` range (else None: the
+    data's own minimum and maximum stand)."""
+    threshold: float
+    low: float | None
+    high: float | None
+
+
+def array_pieces(cube: np.ndarray, voxels: int = 8_000_000) -> list[np.ndarray]:
+    """3-D pieces (channels first) of ``cube`` with spectral neighbours: the
+    cube itself when it is small, else triples of consecutive channels spread
+    over the spectrum, with a stride in the sky chosen to read about
+    ``voxels`` voxels (never the whole of a large cube: with fewer than three
+    channels there is none to judge spectral isolation from and the list is
+    empty). Reads only those channels, so a memory-mapped cube stays out of
+    core. The pieces are copies (the file may be closed after)."""
+    nz, ny, nx = (int(n) for n in cube.shape)
+    if nz < 3:
+        return []      # too few channels to tell a spike from a line: nothing to read
+    if cube.size <= voxels:
+        return [np.array(cube, dtype=np.float32)]
+    wanted = min(40, nz // 3)
+    st = max(1, math.ceil(math.sqrt(ny * nx * 3 * wanted / voxels)))
+    triple = 3 * math.ceil(ny / st) * math.ceil(nx / st)
+    count = int(max(1, min(nz // 3, voxels // triple)))
+    centres = np.unique(np.linspace(1, nz - 2, count).astype(int))
+    return [np.array(cube[c - 1:c + 2, ::st, ::st], dtype=np.float32) for c in centres]
+
+
+def _above(pieces: Iterable[np.ndarray], low: float) -> tuple[np.ndarray, np.ndarray]:
+    """The values above ``low`` in the pieces, each with the larger of its two
+    neighbours along axis 0 (-inf where there is none or it is blank)."""
+    values, neighbours = [], []
+    for piece in pieces:
+        p = np.asarray(piece)
+        if p.ndim != 3 or not p.size:
+            continue
+        nz = p.shape[0]
+        z, y, x = np.nonzero(p > low)
+        if nz >= 3:
+            # The outer planes of a piece have a neighbour on one side only
+            # (the other lies outside what was read): not classified.
+            inner = (z > 0) & (z < nz - 1)
+            z, y, x = z[inner], y[inner], x[inner]
+        if not z.size:
+            continue
+        before = np.where(z > 0, p[np.maximum(z - 1, 0), y, x], -np.inf)
+        after = np.where(z < nz - 1, p[np.minimum(z + 1, nz - 1), y, x], -np.inf)
+        nb = np.nan_to_num(np.fmax(before, after), nan=-np.inf)
+        values.append(p[z, y, x].astype(np.float32, copy=False))
+        neighbours.append(nb.astype(np.float32, copy=False))
+    if not values:
+        return np.empty(0, np.float32), np.empty(0, np.float32)
+    return np.concatenate(values), np.concatenate(neighbours)
+
+
+def _is_connected(values: np.ndarray, neighbours: np.ndarray, med: float,
+                  sigma: float) -> np.ndarray:
+    """Which of ``values`` have a spectral neighbour that is emission too."""
+    need = np.maximum(STRUCT_FLOOR_SIGMA * sigma,
+                      STRUCT_NEIGHBOUR_FRACTION * (values.astype(np.float64) - med))
+    return (neighbours.astype(np.float64) - med) > need
+
+
+def structured_defaults(sample: np.ndarray, pieces: Iterable[np.ndarray],
+                        n_voxels: int) -> Defaults:
+    """The default threshold and colour range of a cube from its noise
+    (``sample``, as :func:`default_threshold` takes it) and from 3-D
+    ``pieces`` of it (:func:`array_pieces`, or bricks), which show whether the
+    voxels above that cut are emission or isolated spikes.
+
+    The threshold is :func:`default_threshold` unless the voxels above it are
+    mostly spectrally isolated, many times the noise voxels it expects, and a
+    higher cut leaves a connected set: it is then the lowest cut (in steps of
+    0.25 σ) at which at most ``STRUCT_MAX_ISOLATED`` of the voxels above it are
+    isolated and the connected ones outnumber their mirror image below the
+    median (``STRUCT_EMISSION_EXCESS``). The range is given only where isolated voxels above the
+    noise cut are many times the noise voxels it expects and the brightest one
+    is above the brightest connected one (so a cube whose maximum is real
+    emission keeps it): from the median less 5 σ to the 99.9th percentile of
+    the connected voxels.
+    """
+    fit = noise_fit(sample, n_voxels)
+    if fit is None:
+        return Defaults(default_threshold(sample, n_voxels), None, None)
+    t0, med, sigma = fit
+    pieces = list(pieces)
+    values, nb = _above(pieces, t0)
+    if not values.size:
+        return Defaults(t0, None, None)
+    connected = _is_connected(values, nb, med, sigma)
+    cv = np.sort(values[connected])
+    iv = np.sort(values[~connected])
+    # The same measure on the mirror image of the cube about the median.
+    mvalues, mnb = _above((2.0 * med - np.asarray(p, dtype=np.float32) for p in pieces), t0)
+    mv = np.sort(mvalues[_is_connected(mvalues, mnb, med, sigma)])
+
+    def counts(t: float) -> tuple[int, int]:
+        return (iv.size - int(np.searchsorted(iv, t, side="right")),
+                cv.size - int(np.searchsorted(cv, t, side="right")))
+
+    iso, con = counts(t0)
+    sample_voxels = sum(int(np.asarray(p).size) for p in pieces)
+    f = min(MAX_NOISE_FRACTION, max(NOISE_VOXELS, 1.0) / float(max(n_voxels, 1)))
+    threshold = t0
+    many_isolated = iso > STRUCT_SPIKE_FACTOR * max(f * sample_voxels, 1.0)
+    spiky = many_isolated and iso > STRUCT_MAX_ISOLATED * (iso + con)
+    if spiky:
+        # The search runs over a grid of cuts that is geometric above a few σ
+        # (steps of at least 0.25 σ, at most 5 % of the level), so its length
+        # grows with the logarithm of the brightest voxel, not with its value.
+        top = (float(values.max()) - med) / sigma
+        x = (t0 - med) / sigma + _STRUCT_STEP_SIGMA
+        grid = []
+        while x < top and len(grid) < _STRUCT_MAX_STEPS:
+            grid.append(x)
+            x = max(x + _STRUCT_STEP_SIGMA, x * _STRUCT_GEOMETRIC)
+        if grid:
+            cuts = med + sigma * np.asarray(grid)
+            iso_n = iv.size - np.searchsorted(iv, cuts, side="right")
+            con_n = cv.size - np.searchsorted(cv, cuts, side="right")
+            mir_n = mv.size - np.searchsorted(mv, cuts, side="right")
+            ok = iso_n <= STRUCT_MAX_ISOLATED * (iso_n + con_n)
+            stop = (con_n < STRUCT_MIN_CONNECTED) | (con_n <= STRUCT_EMISSION_EXCESS * mir_n)
+            first = int(np.argmax(ok | stop))
+            if (ok | stop)[first] and not stop[first]:
+                threshold = float(cuts[first])
+    # The range, where the brightest voxels are isolated ones.
+    keep = values > threshold
+    linked = keep & connected
+    if not many_isolated or not linked.any():
+        return Defaults(threshold, None, None)
+    # A high percentile, not the maximum: a spike that lands on the line
+    # has neighbours too.
+    top = values[linked]
+    if not float(iv[-1]) > float(top.max()):
+        return Defaults(threshold, None, None)
+    high = float(np.quantile(top, _RANGE_HIGH_QUANTILE))
+    return Defaults(threshold, med - _RANGE_LOW_SIGMA * sigma, high)
+
+
+def clamp_range(low: float | None, high: float | None,
+                data_min: float, data_max: float) -> tuple[float, float] | None:
+    """A default range never wider than the data's: ``(low, high)`` cut to
+    ``data_min``..``data_max``, or None when it is absent or empty."""
+    if low is None or high is None:
+        return None
+    lo, hi = max(float(low), float(data_min)), min(float(high), float(data_max))
+    return (lo, hi) if math.isfinite(lo) and math.isfinite(hi) and hi > lo else None
 
 
 # ── The desktop's Noise σ (issue #258) ───────────────────────────────────────

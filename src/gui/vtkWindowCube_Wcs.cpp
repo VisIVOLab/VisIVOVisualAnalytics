@@ -585,6 +585,8 @@ void vtkWindowCube::setSkyFrame(const QString &radesys, double equinox)
                                       : u"This file is in FK4 without E-terms (RADESYS = FK4-NO-E): "
                                         u"its coordinates are shown as they are, not converted."_s);
     }
+    // The projection the coordinates go through (issue #741), read off the GUI thread.
+    this->requestSkyHeader();
     this->changeLegendWCS();
 }
 
@@ -630,6 +632,67 @@ bool vtkWindowCube::convertRemoteCelestialCoordinates(double nativeX, double nat
     return true;
 }
 
+visivo::skyproj::LinearPlane vtkWindowCube::remoteLinearSkyPlane() const
+{
+    return { { this->remoteDatasetCrval[0], this->remoteDatasetCrval[1] },
+             { this->remoteDatasetCrpix[0], this->remoteDatasetCrpix[1] },
+             { this->remoteDatasetCdelt[0], this->remoteDatasetCdelt[1] } };
+}
+
+bool vtkWindowCube::remoteNativeSkyAt(double voxelX, double voxelY, double &lon, double &lat) const
+{
+    if (!this->remoteHasCelestialAxes())
+        return false;
+    // The cube's pixels are the file's (the same 0-based grid Link Views places
+    // through this WCS), whatever preview stride is on screen. Only what has
+    // arrived: a paint or a readout never waits on the backend.
+    return visivo::skyproj::pixelToNative(this->m_linkSky.ready(), this->remoteLinearSkyPlane(),
+                                          voxelX, voxelY, lon, lat);
+}
+
+bool vtkWindowCube::remoteFrameSkyAt(double voxelX, double voxelY, double &frameX,
+                                     double &frameY) const
+{
+    double lon = 0.0;
+    double lat = 0.0;
+    if (!this->remoteNativeSkyAt(voxelX, voxelY, lon, lat))
+        return false;
+    return this->convertRemoteCelestialCoordinates(lon, lat, frameX, frameY)
+            && std::isfinite(frameX) && std::isfinite(frameY);
+}
+
+bool vtkWindowCube::remoteNativePixelAt(double lon, double lat, double &voxelX, double &voxelY) const
+{
+    if (!this->remoteHasCelestialAxes())
+        return false;
+    return visivo::skyproj::nativeToPixel(this->m_linkSky.ready(), this->remoteLinearSkyPlane(),
+                                          lon, lat, voxelX, voxelY);
+}
+
+void vtkWindowCube::requestSkyHeader()
+{
+    if (!this->remoteHasCelestialAxes())
+        return;
+    // Off the GUI thread, once (again ten seconds after a failure); cheap when
+    // there is nothing to start, so every overlay pass may call it.
+    this->m_linkSky.request(this->remoteBackendUrl, this->remoteBackendToken,
+                            this->remoteSessionId, this->filepath, this, [this]() {
+                                // The projected coordinates replace the linear ones.
+                                this->invalidateWcsOverlayCache();
+                                this->requestWcsOverlayRender();
+                                this->reprojectCatalogueOverlay();
+                                // The 3-D box's ranges, when it is on screen.
+                                auto *rw = ui->vtkCube->renderWindow();
+                                auto *renderer = rw ? rw->GetRenderers()->GetFirstRenderer()
+                                                    : nullptr;
+                                if (this->wcs3dAxesActor && renderer
+                                    && renderer->HasViewProp(this->wcs3dAxesActor)) {
+                                    this->refresh3dWcsAxes();
+                                    rw->Render();
+                                }
+                            });
+}
+
 double vtkWindowCube::remoteFrameCoordinate(int axis, double voxelX, double voxelY) const
 {
     bool okX = false;
@@ -637,6 +700,17 @@ double vtkWindowCube::remoteFrameCoordinate(int axis, double voxelX, double voxe
     // The slice plane's own axes: x and y, but a simulation volume sliced along
     // x or y shows another pair (issue #524).
     const std::array<int, 2> plane = this->slicePlaneAxes();
+    // On the sky, through the file's projection (issue #741); the linear plane
+    // below is for the axes that are not, and for a pixel off the projection.
+    if (plane[0] == 0 && plane[1] == 1 && this->remoteHasCelestialAxes()) {
+        double skyX = 0.0;
+        double skyY = 0.0;
+        if (this->remoteFrameSkyAt(voxelX, voxelY, skyX, skyY))
+            return axis == 0 ? skyX : skyY;
+        // Off the projection (outside a SIN disc, beyond a pole): no position,
+        // and the formatter prints none.
+        return std::numeric_limits<double>::quiet_NaN();
+    }
     const double nativeX = this->remoteVoxelToWcs(plane[0], voxelX, &okX);
     const double nativeY = this->remoteVoxelToWcs(plane[1], voxelY, &okY);
     double frameX = nativeX;
@@ -648,6 +722,11 @@ double vtkWindowCube::remoteFrameCoordinate(int axis, double voxelX, double voxe
 
 QString vtkWindowCube::formatRemoteOverlayCoordinate(int axis, double value, double axisSpan) const
 {
+    // A point off the projection has no coordinate: its tick is left blank.
+    if (!std::isfinite(value))
+        return QString();
+    if (!std::isfinite(axisSpan))
+        axisSpan = -1.0;
     if (!this->remoteHasCelestialAxes()) {
         return visivo::formatLinearTick(value, axisSpan);
     }
@@ -686,8 +765,11 @@ QString vtkWindowCube::currentWcsFrameLabel() const
     if (!this->remoteHasCelestialAxes())
         return visivo::linearFrameLabel(this->remoteDatasetCtype[0], this->remoteDatasetCtype[1]);
     const int frame = this->selectedWcsFrame();
-    return frame == WCS_GALACTIC ? u"Galactic"_s
-            : (frame == WCS_J2000 ? u"FK5"_s : u"Ecliptic"_s);
+    return visivo::displayedFrameLabel(
+            this->remoteNativeSkyFrame(),
+            frame == WCS_GALACTIC ? visivo::SkyFrame::Galactic
+                                  : (frame == WCS_ECLIPTIC ? visivo::SkyFrame::Ecliptic
+                                                           : visivo::SkyFrame::Fk5));
 }
 
 QString vtkWindowCube::selectedFrameAxisTitle(int axis) const
@@ -839,20 +921,20 @@ void vtkWindowCube::layout2dPane(bool force)
     this->layout2dPaneFor(this->viewingSlice(), force);
 }
 
-void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
+bool vtkWindowCube::layout2dPaneFor(bool slice, bool force)
 {
     auto *win = slice ? this->sliceWin.GetPointer() : this->momentWin.GetPointer();
     if (!win) {
-        return;
+        return false;
     }
     auto *renderers = win->GetRenderers();
     auto *renderer = renderers ? renderers->GetFirstRenderer() : nullptr;
     if (!renderer) {
-        return;
+        return false;
     }
     const int *size = renderer->GetSize();
     if (!size || size[0] <= 0 || size[1] <= 0) {
-        return;
+        return false;
     }
     // The gutter (hence the data-area size) depends on the LUT range via the
     // measured colorbar column, so a range change must re-fit even at the same
@@ -863,8 +945,10 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
     auto &lastFit = slice ? this->m_slice2dFitSize : this->m_moment2dFitSize;
     auto &lastRight = slice ? this->m_slice2dFitRight : this->m_moment2dFitRight;
     auto &lastBottom = slice ? this->m_slice2dFitBottom : this->m_moment2dFitBottom;
+    auto &lastLeft = slice ? this->m_slice2dFitLeft : this->m_moment2dFitLeft;
+    auto &lastTop = slice ? this->m_slice2dFitTop : this->m_moment2dFitTop;
     if (!force && viewport == lastFit && gutter.right == lastRight && gutter.bottom == lastBottom) {
-        return;   // same geometry — do NOT touch the camera, the user may have zoomed
+        return false;   // same geometry — do NOT touch the camera, the user may have zoomed
     }
 
     // The slice pane frames what it draws: the combined picture of several
@@ -872,7 +956,18 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
     auto *image = slice ? this->sliceFrameImage()
             : vtkImageData::SafeDownCast(this->momentDisplaySource->GetOutputDataObject(0));
     CubeGeom::ImageRect dataArea;
-    const bool fitted = CubeGeom::fitImageInGutter(renderer, image, gutter, &dataArea);
+    // The viewport is the one of the last fit and only the gutter moved (a colour bar label got
+    // wider on another channel): the zoom and pan stay. A new viewport (a resize) or a forced
+    // fit (the layout button, a new image) frames the whole image again.
+    const bool gutterOnly = !force && lastFit[0] > 0 && viewport == lastFit;
+    CubeGeom::ImageGutter before = gutter;   // the gutter of the last fit, all four sides
+    before.left = lastLeft;
+    before.right = lastRight;
+    before.top = lastTop;
+    before.bottom = lastBottom;
+    const bool fitted = gutterOnly
+            ? CubeGeom::fitImageInGutterKeepingView(renderer, image, gutter, before, &dataArea)
+            : CubeGeom::fitImageInGutter(renderer, image, gutter, &dataArea);
     // Only re-lay the colorbar when we actually fit (valid data area). If the fit
     // failed (e.g. the widget was just shown and its size is still stale), keep the
     // previous colorbar rather than fall back to the inner box — that fallback made
@@ -889,6 +984,8 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
         lastFit = viewport;   // only remember a viewport we actually fit into
         lastRight = gutter.right;
         lastBottom = gutter.bottom;
+        lastLeft = gutter.left;
+        lastTop = gutter.top;
         // STEP6-P1/P2: the slice just re-letterboxed to its own bounds, discarding any shared
         // Linked-2D zoom. If Linked·camera holds a shared view, re-adopt it so the slice rejoins
         // the group instead of snapping to full-frame. (Only the SLICE viewport; the singular
@@ -899,11 +996,21 @@ void vtkWindowCube::layout2dPaneFor(bool slice, bool force)
                                              /*refit=*/true);
         // STEP6-P1 / #358: a fit is not the user's move. Record the post-fit camera (or the
         // re-assert above) so its frame is not sent to the linked views.
-        if (slice)
+        if (slice) {
             this->refitSliceCamera();
+            // Whatever fitted the slice (the first channel, a resize, the switch back from the
+            // 3-D view, the layout button) framed the plane on screen: the next channel of it
+            // keeps this view (#757). Channels that landed while the pane was hidden fitted
+            // nothing, so only this fit can tell that the plane is framed. A fit that only
+            // moved the gutter kept the old camera: it frames nothing new.
+            if (!gutterOnly && this->m_displayedSliceGrid[0] > 0 && this->m_displayedSliceGrid[1] > 0)
+                this->m_sliceFramedGrid = { this->m_displayedSliceGrid[0], this->m_displayedSliceGrid[1],
+                                            static_cast<int>(this->m_displayedSliceAxis) };
+        }
     }
     this->invalidateWcsOverlayCache();   // keep last — makes the next EndEvent recompute
     win->Render();
+    return fitted;
 }
 
 void vtkWindowCube::updateSliceWcsOverlay()
@@ -913,6 +1020,8 @@ void vtkWindowCube::updateSliceWcsOverlay()
                                       .arg(reinterpret_cast<quintptr>(this->sliceWin.GetPointer()), 0, 16);
         return;
     }
+    // Cheap once asked: a header that failed is asked for again after a while.
+    this->requestSkyHeader();
 
     auto *rendererCollection = this->sliceWin->GetRenderers();
     auto *renderer = rendererCollection ? rendererCollection->GetFirstRenderer() : nullptr;
@@ -1108,6 +1217,8 @@ void vtkWindowCube::updateMomentWcsOverlay()
                                       .arg(reinterpret_cast<quintptr>(this->momentWin.GetPointer()), 0, 16);
         return;
     }
+    // Cheap once asked: a header that failed is asked for again after a while.
+    this->requestSkyHeader();
 
     auto *rendererCollection = this->momentWin->GetRenderers();
     auto *renderer = rendererCollection ? rendererCollection->GetFirstRenderer() : nullptr;
@@ -1378,7 +1489,8 @@ void vtkWindowCube::rebuildSpectralUnitMenu()
 }
 
 void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &frame,
-                                        double restFreqHz, const QString &unit, bool quiet)
+                                        double restFreqHz, const QString &unit, bool quiet,
+                                        bool failQuietly)
 {
     const QString url = this->remoteBackendUrl, token = this->remoteBackendToken;
     const QString session = this->remoteSessionId, dataset = this->remoteDatasetId;
@@ -1392,7 +1504,7 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
     }
     auto *watcher = new QFutureWatcher<BackendSpectralAxisResult>(this);
     QObject::connect(watcher, &QFutureWatcherBase::finished, this,
-                     [this, watcher, quantity, frame, restFreqHz, unit, quiet, seq]() {
+                     [this, watcher, quantity, frame, restFreqHz, unit, quiet, failQuietly, seq]() {
         watcher->deleteLater();
         // A later pick is on its way: this answer is not the one wanted.
         if (!quiet && seq != this->m_spectralAxis.requestSeq)
@@ -1412,7 +1524,7 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
                     check(a->menu(), this->m_spectralAxis.frame);
         };
         if (!r.valid || r.values.size() != this->remoteDatasetDepth) {
-            if (!quiet) {
+            if (!quiet && !failQuietly) {
                 const QString why = r.valid ? u"%1 values for %2 channels"_s
                                                       .arg(r.values.size())
                                                       .arg(this->remoteDatasetDepth)
@@ -1436,6 +1548,13 @@ void vtkWindowCube::requestSpectralAxis(const QString &quantity, const QString &
                 this->m_spectralAxis.unitOptions = r.unitOptions;
                 this->m_spectralAxis.shownUnit = r.unit;
                 this->rebuildSpectralUnitMenu();
+                // A velocity axis written in m/s opens in km/s (issue #742): the
+                // readout, the spectrum, the PV axis and moments 1 and 2 then say
+                // 100.1 km/s, not 100103.0 m s-1. The Unit menu still switches it,
+                // and so does "As in the File"'s m/s.
+                if (r.unit == u"m/s"_s && r.unitOptions.contains(u"km/s"_s))
+                    this->requestSpectralAxis(u"native"_s, u"native"_s, 0.0, u"km/s"_s,
+                                              /*quiet=*/false, /*failQuietly=*/true);
             }
             this->refreshSpectralAxisUi();   // the frame in the labels
             return;
@@ -1478,6 +1597,9 @@ void vtkWindowCube::applySpectralAxisChange()
     // The channel on the slider (the displayed index may not be set yet).
     ui->lineSpectral->setText(this->formatSpectralAxisValue(
             this->clampRemoteSliceIndex(ui->spinSlice->value() - 1)));
+    // The channel scrubber(s) at the bottom of the views name the channel by it too.
+    for (ChannelOverlay *co : this->channelOverlays())
+        co->setSpectralLabel(ui->lineSpectral->text());
     this->refreshSpectralAxisUi();
     this->pushSpectralAxisContext(this->probePlotWidget);
     this->updateLiveSpectrumHeader();

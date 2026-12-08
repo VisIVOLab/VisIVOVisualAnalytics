@@ -58,6 +58,7 @@
     "X-Visivo-Log-Range",
     "X-Visivo-N-Basins",
     "X-Visivo-Nonpositive-Voxels",
+    "X-Visivo-Occupied-Fraction",
     "X-Visivo-Origin",
     "X-Visivo-Particle-Clipped",
     "X-Visivo-Particle-Count",

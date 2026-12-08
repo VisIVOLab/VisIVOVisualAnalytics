@@ -93,6 +93,19 @@ The map is shown like a moment map, in a free pane or the one you pick from
 the row's *Show in* menu, in its own unit, and pixels outside the file's sky
 are blank. A file that covers none of the cube's field is refused with that
 said; one that covers a small part says how much (*Covers* in Provenance).
+
+Blank (NaN) pixels of the file, such as the outside of a masked moment map,
+carry no weight: each cube pixel is the mean of the valid pixels it covers, and
+stays blank only when less than half of its weight is valid, so the edge of the
+valid area stays where it is instead of being eaten by the resampling. A
+map with blank pixels is always resampled with a kernel that has no negative
+weights (bilinear, or flux-conserving averaging), so no output pixel can lie
+outside the range of the valid pixels it covers. The
+status line, the log and *Blank pixels* in Provenance give the share of blank
+pixels. A file that is a cube (more than one plane) is refused, with that
+said, instead of being read at its first plane: save the moment or channel you
+want as a single-plane FITS image and add that.
+
 Because it is on the cube's grid:
 
 - a region drawn on it is a region of the cube: it appears on the slice and
@@ -156,6 +169,12 @@ return to the plain preview.
 The *3D cube* statistics in *Inspector ▸ Properties* describe the whole
 cube, scanned by the backend; for a cube shown as a preview they come partly
 from a sample, so Min and Max may lie inside the true range.
+
+The *Frame* row of *Properties ▸ WCS* names the frame the axes and the readout are
+drawn in, as the image viewer does: *FK5*, *ICRS* or *FK4-NO-E* for an equatorial
+file (the one its `RADESYS` says), *Galactic* or *Ecliptic* for one in those
+frames, and the frame you pick in *WCS* after that. A cube whose spatial axes are
+not on the sky names its linear axes instead.
 
 ## Channels
 
@@ -267,6 +286,49 @@ expected (about 4 to 5σ on typical HI cubes, higher for heavy-tailed noise).
 Data that is not noise around a median (a simulation's density) starts from
 the 99th percentile. Lower the threshold to look for fainter emission. Method
 and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
+
+A cube whose noise has isolated single-channel spikes would start as a fog of
+dots, and its colour map would be spent on the spikes' maximum. The backend
+tells emission from spikes by the channels next to a voxel (a line fills
+several channels, a spike has none): when most voxels above the noise cut are
+spikes and a higher cut leaves a connected set, the view starts at the lowest
+such cut, and the colour range (*Min* and *Max* in the LUT editor) starts from
+the noise floor to the brightest connected emission rather than to the cube's
+maximum. A cube with Gaussian noise, or one whose brightest voxel is a real
+source, starts as before. A threshold or a range you set yourself is never
+replaced; a new colour map or *Reset* in the LUT editor goes back to the
+data's minimum and maximum.
+
+#### The default mask of a line cube
+
+On a cube with a spectral axis (a line cube: its third axis is named FREQ, VRAD,
+VELO, WAVE...) a threshold is often the wrong start: the emission of a faint,
+extended line lies entirely below the cut that keeps the noise out of the
+picture, and a lower cut shows a fog. So the view starts through a *default
+mask*, in the way SoFiA finds sources: the cube is lightly smoothed (three
+channels, three pixels), the voxels above 3.5σ of the smoothed noise are kept,
+and only the groups of at least 24 connected voxels are drawn. Isolated
+spikes, single noisy pixels and the noisier stripes along the edge of a map do
+not pass. The voxels it keeps are drawn with their own values, the threshold
+starts at the cube's median and the colour map runs from the median to the
+99.9th percentile of the kept voxels.
+
+A *Default mask* switch next to the threshold turns it off, and the view goes
+back to the plain threshold and range described above. A threshold or a
+colour range you set yourself is never replaced. Simulation volumes, velocity
+fields, AMR and VBT data keep the plain view, as does a cube in which no
+connected emission is found (pure noise). In *Remote*, the mask is applied to
+cubes the server holds in memory (up to 256 MB); larger cubes keep the plain
+threshold view for now.
+
+The mask is drawn on the cube the viewer holds, at the resolution it shows:
+after *Load Full Resolution* or a region load each voxel of the mask is repeated
+over the voxels it stands for, so the edge of the emission follows the mask's
+grid. The 2-D panes, the pointer readout and the statistics always read the
+cube, and the isosurface is drawn at the threshold on the cube. A box refined
+at a finer level (*Refine Selected Box*, automatic refinement) is drawn without
+the mask, and the status line says so. Switching between *Local* and *Remote*
+keeps the switch where it is, and a threshold or range you typed with it.
 
 ### Threshold, colour range and colour bar
 
@@ -508,13 +570,27 @@ read as regions. See [Catalogues and HiPS](catalogues-hips.md).
 
 ### Views
 
+- Zoom and pan: the frame and the ticks of the 2-D Slice and of the Product panes
+  label the part of the image on screen, at every zoom and pan, and read the sky
+  positions of that part (they agree with the cursor readout). Stepping the
+  channel keeps the zoom and pan. Resizing the pane, the layout button and
+  *Shift+R* frame the whole image again; a colour bar label that grows wider on
+  another channel moves the frame but keeps what part of the image is in view.
 - *Overlay Slice on an Open Image*: sends the current 2-D slice as contours to
   the first open image viewer.
 - *Link Views*: keeps cube windows (and the panes of one window) in step:
   camera, channel (matched by spectral value), colour map and blend. The 2-D
   slice and the Product panes share pan and zoom, and every camera change is
-  followed, including *Shift+R* and the *Camera* presets. The chips next to the
-  button choose which facets are linked. See
+  followed, including *Shift+R* and the *Camera* presets. The cursor of a cube's
+  slice is an orange crosshair in the slice of every other linked cube, at the same
+  sky position through each cube's own projection (not the same pixel), and
+  nothing where that position is outside the other cube; it follows with the
+  *camera* chip. The chips next to the
+  button choose which facets are linked. The *Linked* button of the window
+  toolbar and this menu item are one state: either turns Link Views on or off,
+  and both show it. Turning it on brings the other open cube windows into the
+  group (the status line says how many), so one press links two cubes; turn it
+  off in a window to leave the group, the others stay linked. See
   [Figures, movies and linked views](publication-output.md).
 - *Add Field…* (left dock, *FIELDS*; simulation volumes with other variables):
   puts a second or third variable of the same run in this window's slice and 3-D
@@ -566,9 +642,16 @@ Spectra (probe, 3-D pick, region, stack) open in a pane; their controls are in
 - *View ▸ Sky Grid on the 2-D Panes*: sky-coordinate ticks on the slice and
   maps. Frame (*Galactic*, *FK5*, *Ecliptic*; a cube opens in its own) and
   format (*Sexagesimal*, *Decimal*) are in the *WCS* menu. Each axis is labelled with the coordinate
-  along that edge.
+  along that edge. Sky coordinates (the ticks, the cursor readout, the
+  spectrum's position, the PV path's ends, the catalogue overlay) go through
+  the file's own projection (SFL, SIN, TAN, CAR, AIPS GLS and the others),
+  read from its header as the image viewer does, so they stay right at the
+  corners of a wide cube. For the first moment after a cube opens, before its
+  header has arrived, they are read on the linear plane about the reference
+  pixel, then redrawn.
 - *View ▸ WCS Box in the 3-D View*: a labelled box with RA, Dec and velocity
-  ticks around the volume.
+  ticks around the volume. The RA and Dec ranges are read through the
+  projection along the box's edges; the spectral axis is linear.
 - Beam: when the header has `BMAJ` and `BMIN` (and `BPA`), the 2-D slice shows
   the beam as a white ellipse in the bottom-left corner. Structures of about
   the beam's size are only marginally resolved. Beam sizes are written in the
@@ -591,6 +674,17 @@ only scale what is displayed; the file on disk is never changed.
   diagram follow it. The menu offers only the units of what the axis
   measures; an axis that is neither a velocity nor a frequency has no *Unit*
   entry. Choosing another quantity goes back to that quantity's own unit.
+- *Unit* in the Inspector (Properties): for a cube whose header has no `BUNIT`,
+  *Set unit…* states the unit of the values (K, Jy/beam…; nothing is
+  converted). The colour bars, spectra, statistics, moments, PV and exports use
+  it, it is kept with the file (not written into it), and products written to
+  FITS carry it as `BUNIT` with a `COMMENT` saying it was typed; *Edit…* and
+  *Clear* change and forget it. The same control sits in the image window.
+  Spectral-axis units are spelled the same way on every route (`m/s`, `km/s`,
+  `Hz`, `GHz`). A velocity axis written in m/s opens in km/s (readout, spectrum,
+  PV axis, moments 1 and 2); *WCS ▸ Spectral Axis ▸ Unit* switches it back to m/s.
+  Spectra already plotted keep the label they were drawn with until they are
+  drawn again.
 - *Show as* in the left dock's UNITS section (also *View ▸ Units*): for a Jy-family `BUNIT`
   (`Jy/beam`, `mJy/beam`, `Jy/pixel`) Jy, mJy or µJy with what stands next to
   the Jy kept, so `Jy/beam` is shown as `mJy/beam`; for kelvin, K or mK. The
@@ -606,13 +700,16 @@ only scale what is displayed; the file on disk is never changed.
 *Export Sub-Cube as FITS…*, *Export Current Channel as 2-D FITS…*, the moment
 and PV exports are written in the unit shown, with the matching `BUNIT`
 (`uJy/beam` for µJy: a header card is ASCII), and a `HISTORY` line saying
-the values were multiplied. The choice belongs to the window; another cube
-window has its own.
+the values were multiplied. The choice is remembered for the file: a window
+opened on it later shows it in the unit you last chose (a unit you typed for
+the file in the meantime makes the old choice void). Another cube window on
+the same file shares that memory, not the live choice.
 
 Still in the file's own unit whatever is shown: the Kinematic Lasso, the
 line-width map, polarimetry (Stokes planes, RM synthesis) and the 3-D view
 when it is drawn on the backend, which labels them with the file's unit.
-The image viewer does not have the control yet.
+The image viewer has the same control; see
+[Display units](image-viewer.md#display-units).
 
 Details: [Cube viewer: methods](../../technical/methods/cube-viewer.md),
 [Cube API](../../technical/backend-api/cube.md),

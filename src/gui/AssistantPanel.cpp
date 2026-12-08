@@ -553,6 +553,11 @@ void AssistantPanel::sendStreamRequest(const QString &question)
         body.insert(u"dataset_id"_s, m_datasetId);
     if (!m_turns.isEmpty())
         body.insert(u"history"_s, m_turns);   // prior turns → follow-up context
+    if (m_selectionSource) {
+        const QJsonArray filters = m_selectionSource();
+        if (!filters.isEmpty())
+            body.insert(u"filters"_s, filters);
+    }
 
     QNetworkRequest req{ QUrl(m_url + u"/v1/assistant/stream"_s) };
     // Scope the stream to this desktop's private session so it resolves the same

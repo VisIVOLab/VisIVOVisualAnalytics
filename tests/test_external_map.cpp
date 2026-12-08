@@ -160,3 +160,23 @@ void TestExternalMap::coverageIsWordedAndAMapOfOtherSkyIsRefused()
     QVERIFY(ext::coverageProblem(0.0, refuse).contains(u"none of the sky"_s));
     QVERIFY(refuse);
 }
+
+void TestExternalMap::aCubeIsNotAMapAndIsRefusedWithThatSaid()
+{
+    QVERIFY(ext::planeProblem(u"a.fits"_s, 2, 1).isEmpty());   // an image
+    QVERIFY(ext::planeProblem(u"a.fits"_s, 0, 0).isEmpty());   // an older backend: no word
+    const QString cube = ext::planeProblem(u"cube.fits"_s, 3, 789);
+    QVERIFY(cube.contains(u"cube.fits"_s));
+    QVERIFY(cube.contains(u"789 planes"_s));
+    QVERIFY(cube.contains(u"first plane"_s));
+    // Three long axes but no long third one: still not one image.
+    QVERIFY(!ext::planeProblem(u"s.fits"_s, 3, 1).isEmpty());
+}
+
+void TestExternalMap::blankPixelsAreWordedOnlyWhenThereAreSome()
+{
+    QVERIFY(ext::blankPixelsNote(0.0, u"x"_s).isEmpty());
+    QVERIFY(ext::blankPixelsNote(-1.0, u"x"_s).isEmpty());   // an older backend
+    QCOMPARE(ext::blankPixelsNote(0.4, u"the backend's words"_s), u"the backend's words"_s);
+    QVERIFY(ext::blankPixelsNote(0.25, QString()).contains(u"25.0%"_s));
+}

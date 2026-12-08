@@ -48,16 +48,30 @@ image's float32 size; delete them to reclaim the space).
   this image's sky is not added; you can choose *Open in New Window*, *Add
   Anyway* (the overlap check uses a bounding box, which can be wrong for a
   rotated field across RA = 0) or *Cancel*. An image with no celestial WCS
-  is refused.
+  is refused. Ctrl/Shift-click in the browser picks several files: they are
+  added one after the other, and each one that does not overlap is reported
+  (the first in a message, the others counted in the status bar).
 
 Each layer is a card with its visibility box, name, colour-map strip, stretch
 and opacity; the base layer is tagged `base`. Drag the cards to change the
-stacking order.
+stacking order. The *blend* box on the first row of the card marks the layer
+for the blend set (see [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink)), apart
+from its visibility box.
 
-*Right-click ▸ Remove Layer from Session*, or Delete or Backspace on the
-selected card, takes a layer out of the window: it leaves the stack and the
-list and its data is freed. The file it was loaded from is never touched. The
-base layer cannot be removed; close the window instead. A derived map (a
+*Remove* above the list, *Right-click ▸ Remove Layer*, or Delete or Backspace
+on the selected card, takes a layer out of the window: it leaves the stack and
+the list, and its data and contours are freed. The file it was loaded from is
+never touched. The only layer of a window cannot be removed; close the window
+instead. Removing the base layer rebuilds the window on the next layer (the
+other layers are added again on top, and regions and annotations are moved to
+its pixels through the sky), after a message that lists what is left behind:
+contours, the colour map, stretch and opacity of each layer, and derived maps.
+A copy of the new base image among the layers is not added again. The old
+window closes only when the new one has every layer and region; if one could not
+be moved, the old window stays open as it was and says so.
+Blink needs two layers and stops when only one is left; Step, Swipe and Panels stop too, and
+the layers you had on come back. The *blend* ticks stay with their layers when
+one above is removed or the cards are dragged. A derived map (a
 Faraday, polarisation or spectral-index layer) is also a product in *Session
 Data*, where *Remove from Session* does the same and, as it is not saved
 anywhere, asks first. Other products in Session Data (a measurement, a
@@ -105,7 +119,13 @@ the cube viewer):
   `BTYPE` or `LABEL` marked *(no BUNIT)*; the tooltip says which keyword it
   came from. Spectrum axes say the same (*Intensity (K, no BUNIT)*). It follows
   the selected layer: another layer shows its own `BUNIT`, read from its header
-  (the *(no BUNIT)* inference applies to the base image only).
+  (the *(no BUNIT)* inference applies to the base image only). When the header
+  has no `BUNIT`, *Set unit…* states it (K, Jy/beam, mJy/beam…; nothing is
+  converted): the colour bar, readouts, statistics, spectra, moments and
+  exports use it from then on, shown *(typed)*, and products written to FITS
+  carry it as `BUNIT` with a `COMMENT` saying it was typed. It is kept with the
+  file, not written into it; *Edit…* changes it and *Clear* forgets it. A
+  `BUNIT` in the header cannot be overridden.
 - *Beam*: the size and where it came from, *(header)* or *(set by user)*.
   When the header has no complete beam, *Set beam…* asks for the major axis,
   the minor axis (same as major if left at zero) and the position angle, in
@@ -131,11 +151,23 @@ the cube viewer):
   longer lines of constant longitude or latitude: the ticks are exact where they
   are drawn, but a straight line from a tick across the image does not follow
   that coordinate.
-- *Blink Layers*: alternates layers 0 and 1 (default every 250 ms; the *Blink
-  / Compare* card sets the interval, 50 to 1000 ms). Needs two layers.
-- *Additive Blend*: sums the colours of the visible layers instead of
-  painting each over the one below (see *RGB composite and additive blend*
-  below). The same switch is the *Additive* box above the layer list.
+- *Blink Layers*: alternates the layers ticked *blend* (two or more; with fewer
+  it uses the visible layers) every 250 ms (the *Blink / Compare* card sets the
+  interval, 50 to 1000 ms). Needs two layers. When it stops, the layers you had
+  on are back.
+- *Step Through Layers*: shows one layer at a time; see
+  [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same switch is the *Step*
+  box under the layer list header.
+- *Swipe Layers*: a divider across the image with one layer on each side; see
+  [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same switch is the *Swipe*
+  box under the layer list header.
+- *Compare in Panels*: cuts the window into panels, one layer in each, on one
+  camera; see [Layer sets](#layer-sets-step-swipe-panels-blend-and-blink). The same choice
+  is the *1 / 2 / 4* strip above the image.
+- *Additive Blend*: sums the colours of the layers ticked *blend* (the visible
+  layers when none is ticked) instead of painting each over the one below (see
+  *RGB composite and additive blend* below). The same switch is the *Additive*
+  box above the layer list.
 - *Make RGB Composite…*: gives the layers you pick black-to-colour maps and
   turns the additive blend on. The *RGB…* button above the layer list does the
   same.
@@ -179,18 +211,91 @@ background. The cube, point-cloud and VR pickers list them too.
 
 Blank (NaN) pixels are transparent.
 
+## Layer sets: step, swipe, panels, blend and blink
+
+With several layers there are five ways to compare them, and each one is
+driven by the layers' own boxes in the list.
+
+- *Step*: *View ▸ Step Through Layers*, *Tools ▸ Layers*, or the *Step* box
+  under the layer list header. One layer is shown at a time, the one selected
+  in the list at first. The arrows next to the box, or PgDn and PgUp while the
+  image or the layer list has the focus, show the next or previous layer (after
+  the last comes the first). The layer on screen is named in the status bar and
+  beside the arrows, and it is selected, so the layer settings are its own. The
+  contours, regions and annotations of the other layers stay drawn, since they
+  are placed by sky coordinates, not by the image. Turning *Step* off puts back
+  the layers you had on. While it is on, a click on a layer's visibility box
+  is remembered for then. Step turns Blink and Additive Blend off, and the
+  other way round.
+- *Swipe*: *View ▸ Swipe Layers*, *Tools ▸ Layers*, or the *Swipe* box under the
+  layer list header. A line crosses the image, with one layer on each side of
+  it; drag the line (the cursor changes over it) to uncover the other layer. It
+  starts in the middle of what is on screen, with the base layer against the
+  selected one (or, when the base is selected, the next visible layer). The two
+  menus under the box choose the layers, and the direction menu makes the line
+  vertical (first layer on the left) or horizontal (first layer above). Each
+  layer keeps its own colour map, range and opacity, set on its card. The split is
+  fixed to the sky, so it stays put while you pan and zoom, and the contours,
+  regions and annotations stay drawn. The other layers are hidden while it
+  is on, and come back when you turn it off. Swipe cuts a layer along its pixel
+  rows and columns, so it is refused for a layer drawn rotated against the base.
+  Swipe turns Step, Blink and Additive Blend off, and the other way round. The colour bar
+  beside the image is the one of the layer selected in the list.
+- *Panels*: the *1 / 2 / 4* strip above the image (the same strip as the cube and
+  particle windows), *View ▸ Compare in Panels* or *Tools ▸ Layers*. *1* is the plain
+  window; *2* cuts it into two panels side by side, and a second click on *2* stacks them
+  (the choice is kept); *4* makes 2 × 2. Each panel has the header the panes of the cube
+  and particle windows have: its title is a dropdown of the layers, the layer it shows
+  (picking one that another panel shows swaps the two), and the ⤢ button makes that panel
+  fill the view (the same button restores the layout). All the panels share one camera,
+  so a pan or a zoom in any of them moves all of them and the layers stay aligned on the
+  sky; each layer is already placed in the base image's plane, so nothing has to be
+  linked. The active panel has the blue border and dot: click a panel (or its header) to
+  make it active and select its layer, so the colour map, range and scale in the
+  Inspector are that layer's. Regions, contours, annotations, catalogue sources, the sky
+  axes and the probe cursor are drawn in every panel; the axes keep a right margin of half
+  the widest x label, so the last x label is whole however narrow the panel. The mouse readout reports the base
+  image under the pointer, in whatever panel it is. Each panel has its own colour bar
+  right of its plot, inside the panel and never over the data, titled with its own unit
+  (the brightness unit for an intensity map, degrees for a polarisation angle, rad/m^2
+  for a rotation measure, none for a ratio or a spectral index); the plots are all the
+  same size, so a panel whose bar is narrower keeps the room of the widest. A panel too
+  narrow for its bar shows a slimmer one, and says so when it has to leave it out.
+  Adding, removing or dragging a layer keeps each panel on its layer;
+  with fewer layers than panels the extra panels stay empty, and with fewer than
+  two layers the mode ends. The panels turn Step, Blink, Swipe and Additive Blend
+  off, and the other way round; the other layers are hidden while it is on and come
+  back when it ends. Panels cannot be popped out into windows (they are views of one
+  render window). Viewport streaming of a very large image follows the view of
+  the top-left panel.
+- *blend* tick: the box labelled *blend* on a layer's card. It is separate from
+  visibility. The ticked layers are the ones *Additive Blend*, *Make RGB
+  Composite…* and *Blink Layers* act on. With nothing ticked the blend uses
+  the visible layers, as before, and Blink uses the visible layers too (or all
+  of them when fewer than two are visible).
+- *Blink*: cycles the ticked layers one after the other (any number from two),
+  not only layers 0 and 1.
+
+The blend set is not part of a saved session: the image window does not save
+its layers' state.
+
 ## RGB composite and additive blend
 
 By default a layer is painted over the ones below it, weighted by its
 opacity. A red, a green and a blue layer drawn that way wash each other out,
 and where all three are bright the result is never white. With *Additive* on
 (the box above the layer list, or *View ▸ Additive Blend*) the colours of the
-visible layers are added per pixel and clipped at full brightness, and a
+layers ticked *blend*, or the visible layers when none is ticked, are added per
+pixel and clipped at full brightness, and a
 layer's opacity is its weight in the sum. Layers keep their own colour map,
 range and stretch; those are the channel controls of the composite, and
-changing any of them on a layer's card updates the picture. Hide a layer with
-its box to take it out of the sum. Switching *Additive* off goes back to
-normal blending; no layer is changed.
+changing any of them on a layer's card updates the picture. Untick a layer's
+*blend* box (or hide it, when none is ticked) to take it out of the sum.
+While *Additive* is on the picture is the sum alone: the layers themselves are
+not drawn under it, so nothing outside the blend set shows through where the
+sum is empty, and the screen matches the saved PNG. Their visibility boxes
+keep showing what you had on, and a tick you make there is what comes back. Switching *Additive* off goes back to normal blending, and the
+layers you had on are back; no layer is changed.
 
 The sum is made on the base image's grid, from the layers as they are placed
 over it (scale and rotation from their WCSs), with bilinear resampling. Pixels
@@ -199,7 +304,8 @@ about 2.5 million pixels is blended at a reduced size for display; the saved
 PNG is always at the base image's full size.
 
 *Make RGB Composite…* (*View* menu, *Tools ▸ Layers*, or the *RGB…* button)
-lists the layers; tick the ones to combine. They get a black-to-colour map in
+lists the layers; tick the ones to combine (the layers already ticked *blend*
+start ticked). The chosen layers become the blend set. They get a black-to-colour map in
 list order and full opacity, and the blend is switched on. With three images
 the maps are *PureRed*, *PureGreen* and *PureBlue*; with two, red and blue;
 with four or five, red, yellow, green, cyan and blue by hue; beyond five the
@@ -531,7 +637,7 @@ client. For full-Stokes cubes use the cube viewer
 - *Compute Pol. Intensity (P)*: P = √(Q² + U²).
 - *Compute Pol. Angle (PA)*: PA = ½ atan2(U, Q), in degrees from −90 to +90,
   north through east.
-- *Compute Frac. Pol. (P/I)*: P / I, clamped to 0 to 1.
+- *Compute Frac. Pol. (P/I)*: P / I, clamped to 0 to 1. Its colour bar shows no unit (it is a ratio); a polarisation angle reads deg, a rotation measure rad/m^2, P and debiased P the base's unit.
 - *Compute Debiased P*: √(max(0, Q² + U² − σ²)), with σ the mean MAD-based
   noise of Q and U over the whole field; the layer name shows σ. For rigorous
   work use a per-pixel noise map.
@@ -588,6 +694,35 @@ Both use only the first plane of data with more than two axes.
 - *Export to Workspace as FITS…*: copies the dataset's FITS file into
   Workspace Exports, where the Data Hub's *Workspace Exports* panel can
   download, reopen or delete it.
+
+## Display units
+
+A map in Jy/beam and one in mJy/beam are compared in one unit. The *UNITS* section
+of the left dock (also *View ▸ Units*) has *Show as*, the same control as the cube
+viewer's: for a Jy-family `BUNIT` (`Jy/beam`, `mJy/beam`, `Jy/pixel`) Jy, mJy or
+µJy with what stands next to the Jy kept; for kelvin, K or mK. It only scales
+what is displayed; the file on disk is never changed. The colour bar, the
+cursor readout, the region statistics, sums and fluxes, the line profile, the
+noise estimate and the contour levels are in the unit shown. A colour range or
+contour levels you typed keep their physical value when you switch, and the
+image is read again in the new unit, where you were looking; a region
+measurement still running is dropped (measure again), and an open profile is
+labelled and plotted in the new unit. *Export to
+Workspace as FITS…* writes the copy in the unit shown, with the matching `BUNIT`
+(`uJy/beam` for µJy) and a `HISTORY` line saying the values were multiplied.
+
+The unit applies to the base image; another layer keeps its own file's unit. A map
+made from several layers (P, P/I, polarisation angle, debiased P, spectral index,
+rotation measure) takes every layer in the unit the base is shown in, so P/I is the
+same fraction whatever unit is chosen. A file with no `BUNIT` is exported from the unit
+the viewer reads for it (K from `TEMPSCAL` or `BTYPE`, or the unit you typed). The
+choice is remembered for the file on its backend (the same path on another
+machine is another file), so the next window on it opens in the unit you
+last chose; a unit typed for the file afterwards (*Set unit…*) ends it. The
+section is absent when the unit is unknown: the backend decides what a unit
+can be shown in, and a unit it cannot read is offered no conversion. The
+velocity axes of a cube open in km/s; see
+[Display units](cube-viewer.md#display-units).
 
 ## Dynamic spectrum mode
 

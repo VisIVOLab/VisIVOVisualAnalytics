@@ -410,6 +410,7 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
         this->m_displayedSliceGrid = { result.fullWidth > 0 ? result.fullWidth : dims[0] * stride,
                                        result.fullHeight > 0 ? result.fullHeight : dims[1] * stride,
                                        stride };
+        this->m_displayedSliceAxis = this->m_sliceAxis;
         if (this->m_sliceDetailShown
             && (this->m_sliceDetailShown->index != result.index
                 || this->m_sliceDetailShown->datasetId != this->remoteDatasetId))
@@ -526,13 +527,28 @@ void vtkWindowCube::applyRemoteSliceResult(const RemoteCubeSliceResult &result)
     this->updateActiveMapStats();
 
     auto *sliceRenderer = this->sliceWin->GetRenderers()->GetFirstRenderer();
-    refitParallelSliceCamera(sliceRenderer, result.imageData, this->sliceWin);
-    sliceRenderer->ResetCameraClippingRange();
-    // A new channel refits the slice in code: not a move to send to the linked views. Recorded
-    // before the letterbox below draws, since that draws the plain refit as it is when the
-    // letterbox cannot run (issue #358).
-    this->refitSliceCamera();
-    this->layout2dPaneFor(/*slice=*/true, true);   // gutter-aware letterbox supersedes the plain refit
+    const std::array<int, 3> frameNow = { this->m_displayedSliceGrid[0],
+                                          this->m_displayedSliceGrid[1],
+                                          static_cast<int>(this->m_displayedSliceAxis) };
+    if (visivo::ViewportRefitGate::newFrameNeedsFit(this->m_sliceFramedGrid, frameNow)) {
+        // The first slice, or another plane: framed whole.
+        refitParallelSliceCamera(sliceRenderer, result.imageData, this->sliceWin);
+        sliceRenderer->ResetCameraClippingRange();
+        // A new frame refits the slice in code: not a move to send to the linked views. Recorded
+        // before the letterbox below draws, since that draws the plain refit as it is when the
+        // letterbox cannot run (issue #358).
+        this->refitSliceCamera();
+        // Gutter-aware letterbox supersedes the plain refit. It records the frame (see
+        // layout2dPaneFor) only once a fit was done: a hidden pane has no size yet and the
+        // next slice, or the switch that shows it, frames it.
+        this->layout2dPaneFor(/*slice=*/true, true);
+    } else {
+        // Another channel of the same cube: the zoom and pan stay (#757). A pane that was
+        // resized meanwhile is fitted by its own resize path; a wider colour bar label keeps
+        // the view (layout2dPaneFor).
+        sliceRenderer->ResetCameraClippingRange();
+        this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
+    }
     // A window that replaces another output's puts the slice camera back after
     // the plane's own fit (the timeline, #586).
     this->advanceSeriesCarry(SeriesStage::Plane, result.index);
@@ -601,9 +617,12 @@ double vtkWindowCube::remoteSliceCoordinate(int sliceIndex) const
 
 QString vtkWindowCube::remoteSliceCacheKey(int sliceIndex, visivo::simvol::SliceAxis axis) const
 {
-    return QStringLiteral("%1|%2|%3")
+    // The unit shown is part of the key: a plane still on its way in the unit shown
+    // before a switch must not be taken for the one asked for now (#582).
+    return QStringLiteral("%1|%2|%3|%4")
             .arg(this->remoteDatasetId, visivo::simvol::axisLetter(axis))
-            .arg(this->clampRemoteSliceIndex(sliceIndex));
+            .arg(this->clampRemoteSliceIndex(sliceIndex))
+            .arg(BackendClient::displayValueScale(this->remoteDatasetId), 0, 'g', 9);
 }
 
 void vtkWindowCube::cacheRemoteSliceResult(const RemoteCubeSliceResult &result)

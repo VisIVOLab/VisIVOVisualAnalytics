@@ -4,7 +4,11 @@
 #include "CatalogueOverlayUtils.h"
 #include "ContourLayer.h"
 #include "ContourSets.h"
+#include "CubeViewportGeometry.h"   // ImageGutter
 #include "ImageLayerLoadTask.h"
+#include "LayerBlend.h"       // Affine2D
+#include "ImagePanels.h"
+#include "LayerSwipe.h"
 #include "LinkedCameraSync.h"
 #include "ProductRegistry.h"   // ReplayStep
 #include "PowerSpectrumSlope.h"
@@ -13,6 +17,8 @@
 #include "RegionModel.h"
 #include "WcsAxisTicks.h"
 #include "SkyCursorOverlay.h"
+#include "SkyProjection.h"
+#include "StokesUnits.h"
 #include "AstroUtils.h"
 #include "app/DatasetUsers.h"
 #include "LinkedDatasetSky.h"
@@ -22,7 +28,9 @@
 #include <vtkImageSlice.h>
 #include <vtkInteractorStyleImage.h>
 #include <vtkNew.h>
+#include <vtkRenderer.h>
 #include <vtkSmartPointer.h>
+#include <vtkTextActor.h>
 #include <vtkWeakPointer.h>
 
 #include <QCloseEvent>
@@ -62,8 +70,13 @@ class QCheckBox;
 class QDockWidget;
 class QProgressDialog;
 class QFrame;
+class PaneToolbar;
+class ImagePanelChrome;
 class QLabel;
+class BrightnessUnitControl;
+class QVBoxLayout;
 class DatasetBeamControl;
+class DatasetUnitControl;
 class ToolResultDialog;
 class RegionPropertiesDialog;
 class PathProfileTool;
@@ -81,6 +94,9 @@ class vtkActor;
 class vtkAxisActor2D;
 class vtkCoordinate;
 class vtkActor2D;
+class vtkRenderer;
+class vtkTextActor;
+class LutColourBar;
 class vtkInteractorObserver;
 class QComboBox;
 class QPushButton;
@@ -158,7 +174,11 @@ public:
     void setSkyFrame(const QString &radesys, double equinox);
     /// How the unit was inferred when BUNIT is missing, and where the beam
     /// came from ("header", "user", "none"); issue #416.
-    void setUnitAndBeamSource(const QString &unitNote, const QString &beamSource);
+    void setUnitAndBeamSource(const QString &unitNote, const QString &beamSource,
+                              const QString &unitSource = QString());
+    /// A unit typed in the Inspector (issue #742): the colour bar and every
+    /// readout that names the unit follow it.
+    void setIntensityUnit(const QString &unit, const QString &note, const QString &source);
 
     /// Switch the viewer to dynamic-spectrum / beamformed mode. Disables
     /// celestial-WCS specific tools (catalogue overlay, polarization vectors,
@@ -185,6 +205,26 @@ public:
     /// in the layer list rather than the raw backend temp-file name.
     /// Safe to call from the GUI thread while the viewer is open.
     void addLayerFromBackendPath(const QString &backendPath, const QString &displayName);
+
+    /// (#577) Add the files in @p paths as layers, one after the other (the
+    /// loader takes one at a time): Add Image Layer with several files picked,
+    /// and File > Open with several images. @p labels names them (same length,
+    /// or empty to keep the file names). @p ignoreOverlap loads a file that
+    /// covers none of the image's sky too: for layers that were accepted before
+    /// (the rebuild of a window puts back what the user had).
+    void addLayerPaths(const QStringList &paths, const QStringList &labels = {},
+                       bool ignoreOverlap = false);
+    /// (#577) Move this window's regions and annotations to @p next, a window on
+    /// another image, through the sky; used when this window is rebuilt on a
+    /// layer of its own. @p done(ok) runs once the backend has read this window's
+    /// dataset for it (the window must stay open until then), at once when there
+    /// is nothing to move; @p ok is false when regions were lost on the way (the
+    /// backend did not answer), not when they lie off the new image. The
+    /// transfer belongs to @p next, so it does not depend on this window.
+    void handOverTo(vtkWindowImage *next, const std::function<void(bool ok)> &done);
+    /// (#577) While on, this window is the source of a handover: it counts as busy
+    /// (no load starts in it and it does not close) until the host settles it.
+    void setHandoverActive(bool on);
 
     /// Set/clear the human-readable label for an existing layer row.
     void setLayerDisplayName(int row, const QString &name);
@@ -256,6 +296,15 @@ signals:
     void openInOwnWindowRequested(const QString &path);
     /// Open a FITS the backend wrote (an LTE map) on this window's backend.
     void openBackendFitsRequested(const QString &path, const QString &label);
+    /// The image this window was built on was removed (#577): the host opens
+    /// @p newImagePath in a window of its own, puts the layers @p layerPaths
+    /// (named @p layerLabels) on it, hands this window's regions and annotations
+    /// over (handOverTo) and closes this window.
+    void rebuildOnLayerRequested(const QString &newImagePath, const QStringList &layerPaths,
+                                 const QStringList &layerLabels);
+    /// The layer queue ran dry: nothing is loading or waiting. @p failures is how
+    /// many loads failed since the last time (a rejected overlap counts).
+    void layerQueueIdle(int failures);
 
 public:
     enum class RegionMode
@@ -329,7 +378,7 @@ private:
     const std::array<double, 3> remoteDatasetCdelt;
     QString remoteDatasetRadesys;   ///< header RADESYS, "" when absent (setSkyFrame)
     double remoteDatasetEquinox{ std::numeric_limits<double>::quiet_NaN() };   ///< header EQUINOX
-    const QString remoteDatasetBunit;   ///< raw BUNIT from the FITS header (physical value unit)
+    QString remoteDatasetBunit;   ///< BUNIT of the header, else the unit typed or inferred (physical value unit)
     const QString remoteDegenerateAxesSummary;
     const QString remoteWcsStatus;
     const QString remoteWcsWarningMessage;
@@ -544,7 +593,6 @@ private:
     vtkNew<vtkTextActor> m_loadingActor;
     ColourBarColumn *barColumn{ nullptr };   ///< the strip beside the image (#682)
     LutColourBar *colourBar{ nullptr };      ///< the one colour bar, in that strip
-    vtkNew<vtkCoordinate> coordinate;
     bool showWcsAxes{ true };
     bool probeModeActive{ false };
     vtkSmartPointer<vtkActor> m_beamActor;
@@ -735,6 +783,13 @@ private:
     /// Width of the left gutter the y labels and title fit in, as last measured;
     /// drawn within the viewport's limits (visivo::yAxisGutterUsed).
     double wcsLeftGutter{ 136.0 };
+    /// Width of the right margin the last x tick label fits in, as last measured; used
+    /// only in the panel layouts, whose renderer viewports clip it (#776).
+    double wcsRightGutter{ 34.0 };
+    /// The room the WCS axes take inside a renderer viewport of @p size pixels (the y labels,
+    /// the x labels and titles, the margins): the one the axes are laid along, so what is
+    /// fitted inside it stays inside them.
+    CubeGeom::ImageGutter wcsGutter(const int size[2]) const;
     int wcsGutterPasses{ 0 };           ///< nested redraws after the gutter grew
     int lastRenderedWcsFrame{ std::numeric_limits<int>::min() };
     int lastRenderedWcsFormat{ -1 };
@@ -925,6 +980,10 @@ private:
     /// Image pixels per screen pixel at the current zoom (for pick tolerances).
     double worldPerDisplayPixel() const;
     bool displayToWorld(int displayX, int displayY, visivo::regions::Vec2 *world) const;
+    /// Display -> world through the given panel's own camera (never a shared
+    /// coordinate: vtkCoordinate would use its stored viewport instead).
+    static bool displayToWorldIn(vtkRenderer *renderer, double displayX, double displayY,
+                                 double world[3]);
     static void regionEditCallback(vtkObject *caller, unsigned long eventId, void *clientData,
                                    void *callData);
     /// A mouse event that selects, moves or edits a region of the list.
@@ -1069,6 +1128,13 @@ protected:
     void startRemoteFullResolutionLoad();
     void markDisplayStateAdjusted(const char *reason);
     bool isBusy() const;
+    /// Say layerQueueIdle when the layer queue has just run dry.
+    void announceLayerQueueIdle();
+    int m_layerLoadFailures{ 0 };
+    /// A layer load was started and its finished handler has not run yet: the
+    /// future can be done (isBusy() false) a moment before the handler is.
+    bool m_layerLoadInFlight{ false };
+    bool m_handoverActive{ false };
     void showPersistentStatusMessage(const QString &text, int minDurationMs = 400);
     void clearPersistentStatusMessage();
     void setLayerImportEnabled(bool enabled);
@@ -1118,6 +1184,9 @@ protected:
     /// The sky position of a pixel (the units remoteVoxelToWcs takes) in the
     /// file's own frame, through its real projection; false off the projection.
     bool remoteNativeSkyAt(double voxelX, double voxelY, double &lon, double &lat) const;
+    /// The open response's linear plane about CRPIX: the stand-in for the
+    /// projection until the header has arrived (SkyProjection.h).
+    visivo::skyproj::LinearPlane remoteLinearSkyPlane() const;
     /// Starts reading the header the projection comes from, off the GUI thread
     /// (see LinkedDatasetSky::request); the axes and readout redraw when it arrives.
     void requestSkyHeader();
@@ -1180,8 +1249,19 @@ protected:
     /// (#580) Take layer @p row out of the window: the stack, the layer list,
     /// its image, the per-layer state kept by row, and the Session Data product
     /// bound to it. False for the master layer, which every other layer is
-    /// aligned to. The one place both the layer list and Session Data end in.
+    /// aligned to (removeMasterLayer builds the window again without it), and for
+    /// the only layer. The one place both the layer list and Session Data end in.
     bool removeLayerRow(int row);
+    /// (#577) Removing the image the window is built on: its WCS, backend dataset
+    /// and pixel grid are the frame every other layer, region and annotation sits
+    /// in, so the window is rebuilt on the next image (rebuildOnLayerRequested)
+    /// after asking what that leaves behind. False when the user declines or no
+    /// other layer can take its place.
+    bool removeMasterLayer();
+    /// (#577) The Remove button above the layer list: enabled while the selected
+    /// layer can go, which is any layer of a window that has more than one.
+    void updateRemoveLayerButton();
+    QPointer<QPushButton> m_btnRemoveLayer;
     /// (#580) What "Remove from Session" does here, as the tree's handler.
     void removeSessionProducts(const QStringList &productIds);
     /// (#580) Hand Session Data this window's removal handler, and give the
@@ -1342,6 +1422,7 @@ protected:
     std::shared_ptr<BlendState> m_blend;
     bool m_blendAdditive{ false };
     bool m_blendSyncing{ false };
+    bool m_blendHidesLayers{ false };   ///< m_visibilitySaved holds what the composite hid
     QPointer<QAction> m_actBlendAdditive;
     QPointer<QAction> m_actMakeRgb;
     QPointer<QAction> m_actSaveBlend;
@@ -1356,16 +1437,230 @@ protected:
     /// alive) and what the last composite was built from: after a layer is
     /// removed, so none of its pixels stay, and the next blend is built afresh.
     void dropBlendCache();
+    /// The composite replaces the layers it sums, so while it is shown the
+    /// layers' own actors are hidden (the unticked ones too: they would show
+    /// through where the sum is transparent). What the user had on is kept by
+    /// layer, like Step and Blink do, and put back when the composite goes.
+    /// @p onlyJoined: act only on layers added since (the per-frame call).
+    void hideLayersUnderBlend(bool onlyJoined = false);
+    void releaseLayersUnderBlend();
+    /// Which layers are visible as the user set them: the saved state while the
+    /// composite hides them, the actors' own otherwise.
+    QList<bool> userLayerVisibility() const;
+    /// While the composite hides the layers: the list's boxes show the user's
+    /// visibility (the saved one), and go back to the actors' when it ends.
+    void showUserVisibility(bool on);
+    /// A layer's pixel indices (counted from the first of its extent) -> the plane
+    /// the window draws in: the image's own origin and spacing, then the actor's
+    /// transform (the layer's rotation). Blend and Swipe both place layers with it.
+public:
+    static visivo::blend::Affine2D layerDataToWorld(vtkImageData *data, vtkImageSlice *actor);
+
+protected:
     void makeRgbComposite();
     void saveBlendPng();
 
     // ── Blink / Compare ──────────────────────────────────────────────────────
+    /// Blink cycles the layers ticked for Blend (two or more), else the visible
+    /// ones (#577, #48). The cycle is held by layer, not by row, so a layer
+    /// removed or dragged meanwhile does not change which layers blink.
     QTimer m_blinkTimer;
-    bool m_blinkState{ false };
+    QList<const vtkImageSlice *> m_blinkActors;
+    const vtkImageSlice *m_blinkShown{ nullptr };   ///< the layer on screen
     int m_blinkIntervalMs{ 250 };
     QPointer<QAction> m_actBlink;
     void toggleBlink(bool active);
     void blinkTick();
+
+    // ── Step through layers (issue #577, vtkWindowImage_LayerModes.cpp) ─────
+    /// One layer on screen at a time; Previous/Next (and PgUp/PgDn over the
+    /// image or the layer list) step through the layers. Contours, regions and
+    /// annotations are separate actors, so those of the other layers stay.
+    /// Step and Blink both drive the layers' visibility: what the user had is
+    /// kept (by layer) and put back when the mode ends.
+    bool m_stepActive{ false };
+    const vtkImageSlice *m_stepActor{ nullptr };   ///< the layer on screen
+    int m_stepRowHint{ 0 };                        ///< its row, for when it is removed
+    bool m_driveVisibility{ false };               ///< our own change, not the user's
+    QHash<const vtkImageSlice *, bool> m_visibilitySaved;
+    QPointer<QAction> m_actStepLayers;
+    QPointer<QAction> m_actStepPrev;
+    QPointer<QAction> m_actStepNext;
+    QPointer<QLabel> m_stepLabel;
+    QPointer<QCheckBox> m_stepCheck;
+    /// The actions, the row of controls for the layer dock, and the signals
+    /// that keep both true to the layer list.
+    void setupLayerSteps();
+    QWidget *buildStepRow(QWidget *parent);
+    void setStepMode(bool on);
+    void stepLayer(int delta);
+    /// Resolve the shown layer again (rows moved, one went, one came) and put
+    /// it on screen; @p reveal selects its row and says which layer it is.
+    void applyStep(bool reveal);
+    void updateStepRow();
+    /// Keep what the user had on screen, drive the layers, put it back.
+    void rememberVisibility();
+    /// Drop what a mode kept for layers that are no longer in the list.
+    void forgetGoneLayers();
+    void driveVisibility(const QList<bool> &visible);
+    void restoreVisibility();
+    /// What rememberVisibility() kept, one entry per layer in row order.
+    QList<bool> savedVisibilityByRow() const;
+    /// The user ticked or cleared a layer's visibility while a mode drives it.
+    void onVisibilityEdited(const QModelIndex &first, const QModelIndex &last,
+                            const QList<int> &roles);
+
+    // ── Swipe (issue #48, vtkWindowImage_Swipe.cpp) ─────────────────────────
+    /// A divider across the image: one layer on each side, dragged with the
+    /// mouse. Each of the two layers' mappers is cropped to its side of the
+    /// divider, in the plane the window draws in, so the split follows every pan
+    /// and zoom; the regions, contours and annotations are other actors and stay.
+    /// The other layers are hidden while it runs and put back by the same
+    /// remembered-visibility mechanism Step and Blink use.
+    bool m_swipeActive{ false };
+    visivo::swipe::Orientation m_swipeOrientation{ visivo::swipe::Orientation::Vertical };
+    const vtkImageSlice *m_swipeFirst{ nullptr };    ///< left of (or above) the divider
+    const vtkImageSlice *m_swipeSecond{ nullptr };   ///< right of (or below) it
+    double m_swipeDivider{ 0.0 };                    ///< position in the plane, along the axis
+    bool m_swipeDragging{ false };
+    bool m_swipeCursorSet{ false };
+    vtkSmartPointer<vtkCallbackCommand> m_swipeCommand;
+    vtkSmartPointer<vtkActor2D> m_swipeLine;
+    QPointer<QAction> m_actSwipe;
+    QPointer<QCheckBox> m_swipeCheck;
+    QPointer<QComboBox> m_swipeFirstBox;
+    QPointer<QComboBox> m_swipeSecondBox;
+    QPointer<QComboBox> m_swipeOrientationBox;
+    QPointer<QWidget> m_swipePairRow;
+    QPointer<QLabel> m_swipeFirstLabel;
+    QPointer<QLabel> m_swipeSecondLabel;
+    void setupLayerSwipe();
+    QWidget *buildSwipeRow(QWidget *parent);
+    void setSwipeMode(bool on);
+    void setSwipeOrientation(visivo::swipe::Orientation orientation);
+    void setSwipePair(visivo::swipe::Pair pair);
+    void centreSwipeDivider();
+    bool regionToolHoldsClicks() const;   // another tool owns the click (not Pan mode)
+    bool m_swipeClampNext{ false };       // put the divider inside the images at the next apply
+    /// The rows of the two layers now, -1 for one that is gone.
+    visivo::swipe::Pair currentSwipePair() const;
+    /// Crop the two layers to their sides, hide the others, draw the divider.
+    /// Outside a render (it changes visibility, which renders).
+    void applySwipe();
+    /// Only the crop, from the layers' pixels as they are now: the render
+    /// window's StartEvent, so a layer whose image was just replaced (a preview
+    /// by the full image) is cut on that very frame.
+    void onSwipeRenderStart();
+    /// Crop @p actor to the low or high side; true when something of it stays.
+    bool cropLayerToSide(vtkImageSlice *actor, bool keepLow);
+    void releaseSwipeCrop();
+    /// The plane the two layers cover along the divider's axis.
+    bool swipeSpan(double *lo, double *hi) const;
+    void updateSwipeLine();
+    void fillSwipeBoxes();
+    void updateSwipeRow();
+    static void swipeCallback(vtkObject *caller, unsigned long eventId, void *clientData,
+                              void *callData);
+    /// The press, drag and release of the divider. True when consumed.
+    bool handleSwipeEvent(unsigned long eventId);
+
+    // ── Panels (issue #48, vtkWindowImage_Panels.cpp) ────────────────────────
+    /// The window cut into 1x2, 2x1 or 2x2 panels, one layer in each. Every panel
+    /// is a renderer of the same render window with ONE camera, so a pan or a zoom
+    /// in any of them moves all of them, and the layers (already placed in the base
+    /// image's plane) line up on the sky with nothing to link. The first renderer
+    /// stays the panel at the top left: what the window draws on it (axes, regions,
+    /// contours, catalogue, cursor) is copied onto the other panels at each frame
+    /// by onPanelsRenderStart, so every tool that adds to the first renderer keeps
+    /// working. The layers' own pictures are the exception: each panel draws its
+    /// layer's slice, and the main stack is hidden. Mutually exclusive with Step,
+    /// Blink, Additive Blend and Swipe, and driving visibility like them.
+    visivo::panels::Layout m_panelLayout{ visivo::panels::Layout::OneByOne };
+    /// What the layout was last set to when on, so the menu entry switches back to it.
+    visivo::panels::Layout m_panelLastLayout{ visivo::panels::Layout::TwoByTwo };
+    visivo::panels::Assignment m_panelRows;               ///< the layer row of each panel
+    std::vector<vtkSmartPointer<vtkRenderer>> m_panelRenderers;   ///< panels 1.. (0 is the first renderer)
+    std::vector<vtkSmartPointer<vtkImageSlice>> m_panelActors;    ///< the slice each renderer draws
+    std::vector<LutColourBar *> m_panelBars;              ///< one colour bar per panel, right of its plot
+    std::vector<int> m_panelGutterPx;                     ///< what each panel's bar takes of its width
+    std::vector<std::array<int, 3>> m_panelGutterKey;     ///< (width, bar room, height) it was measured for
+    int m_activePanel{ 0 };                               ///< the panel last clicked
+    int m_panelMaximised{ -1 };                           ///< the panel that fills the view, -1 for none
+    visivo::panels::Extent m_panelKept;                   ///< what the plain view showed, to keep whole in a plot
+    double m_panelStartScale{ 1.0 };                      ///< the camera's parallel scale when the panels began
+    double m_panelZoomOut{ 1.0 };                         ///< what the camera stands further out for the panels
+    double m_panelShift[2]{ 0.0, 0.0 };                   ///< how far its focal point moved for them (world)
+    std::array<double, 6> m_panelFitKey{ -1, -1, -1, -1, -1, -1 };   ///< viewport and gutters the fit is for
+    bool m_panelSelectionHooked{ false };
+    vtkSmartPointer<vtkCallbackCommand> m_panelCommand;
+    QPointer<QAction> m_actPanels;
+    /// The strip above the view the cube and particle windows have too (PaneToolbar): 1 / 2 / 4
+    /// panels, and a second click on 2 flips side by side / stacked.
+    QPointer<PaneToolbar> m_panelToolbar;
+    /// The header, border and bar host of each panel (ImagePanelChrome).
+    QPointer<ImagePanelChrome> m_panelChrome;
+    /// The user's choice of the split of two panels (a second click on 2), over the width rule.
+    std::optional<bool> m_panelStackedOverride;
+    bool panelsActive() const { return m_panelLayout != visivo::panels::Layout::OneByOne; }
+    void setupLayerPanels();
+    /// The toolbar above the view and the chrome over the panels.
+    void buildPanelsChrome();
+    /// Two panels one above the other: the user's choice, else by the width of the view.
+    bool panelsStacked() const;
+    /// The toolbar's 1 / 2 / 4 choice: switches the layout.
+    void requestPanelCount(int panes);
+    /// A second click on the toolbar's 2: side by side becomes stacked and back.
+    void flipPanelSplit();
+    void syncPanelToolbar();
+    /// Turn panels on with the layout last used (or the one that fits the layers),
+    /// or off.
+    void setPanelsMode(bool on);
+    /// Switch to @p layout, OneByOne ending the panels.
+    void setPanelLayout(visivo::panels::Layout layout);
+    /// Put the panels' renderers, slices, headers, bars and the layers' visibility
+    /// in line with m_panelRows. Outside a render.
+    void applyPanels();
+    /// Each frame: viewports for the window's size, every panel with its own
+    /// layer's slice, and the first renderer's other props copied onto the panels.
+    void onPanelsRenderStart();
+    void syncPanelProps();
+    /// Where each panel, its header and its plot sit in the view, from the pure geometry
+    /// (ImagePanels.h): sets the renderers' viewports and places the chrome.
+    void layoutPanels();
+    /// What a panel's bar takes of its width (0 with none), measured when it changed.
+    int panelGutterPx(int panel, int bodyWidthPx, int panelHeightPx);
+    /// Stand the camera so that what the plain view showed whole is still whole inside the WCS
+    /// axes of the first renderer's plot; the user's own zoom is kept (a layout change, a
+    /// maximise, a resize, a wider y label).
+    void refitPanelCamera();
+    /// The same without the render, and only when the plot or the axes' room changed since
+    /// the last fit (@p force: whatever changed). Called with every layout of the panels, so
+    /// the fit does not depend on the path that led to it.
+    void applyPanelFit(bool force);
+    void releasePanels();
+    void updatePanelBars();
+    /// The headers: each panel's layer, its unit, the active one.
+    void updatePanelChrome();
+    void setPanelLayer(int panel, int row);
+    /// Make @p panel the active one and select its layer in the list.
+    void selectPanel(int panel);
+    /// The header's maximise button: that panel fills the view, or the layout comes back.
+    void toggleMaximisedPanel(int panel);
+    void onPanelLayersInserted(int first, int last);
+    void onPanelLayersRemoved(int first, int last);
+    void onPanelLayersMoved(int start, int destinationRow);
+    static void panelsCallback(vtkObject *caller, unsigned long eventId, void *clientData,
+                               void *callData);
+    /// A press on a panel makes it the active one and selects its layer in the list.
+    void activatePanelAt(int displayX, int displayY);
+    int layerRowOfPanel(int panel) const;
+    /// The renderer of panel @p panel (the first renderer for 0), null when there is none or
+    /// it is not on screen (another panel fills the view; that one is drawn by the first).
+    vtkRenderer *panelRenderer(int panel) const;
+    /// The renderer under the display point: the panel it is in, or the first
+    /// renderer when the window has no panels. Every conversion from a mouse
+    /// position to the sky goes through it.
+    vtkRenderer *rendererAt(int displayX, int displayY) const;
 
     // ── Stokes / Radio polarimetry analysis ──────────────────────────────────
 public:
@@ -1378,15 +1673,7 @@ public:
         QString error;
     };
 
-    enum class StokesRole {
-        None, I, Q, U, V,
-        DerivedP,     ///< Linear pol intensity √(Q²+U²)
-        DerivedPA,    ///< Linear pol angle ½·atan2(U,Q) in degrees
-        DerivedFrac,  ///< Fractional pol P/I
-        DerivedPdb,   ///< Bias-corrected P  √(max(0, P²−σ²))
-        DerivedAlpha, ///< Spectral index   α = log(S₂/S₁) / log(ν₂/ν₁)
-        DerivedRM,    ///< Faraday rotation measure (rad m⁻²)
-    };
+    using StokesRole = visivo::stokes::Role;   ///< what a layer of a polarisation set is
 
 private:
     QHash<int, StokesRole> m_stokesRoles;  ///< layer index → Stokes role
@@ -1394,10 +1681,39 @@ private:
     double m_beamMinorDeg{ std::numeric_limits<double>::quiet_NaN() };
     double m_beamPaDeg{ std::numeric_limits<double>::quiet_NaN() };
     QString m_intensityUnitNote;
+    QString m_intensityUnitSource;   ///< "header", "user", "inferred", "none" or empty
     QString m_beamSource;
     QPointer<QLabel> m_unitValueLabel;
     QPointer<DatasetBeamControl> m_beamControl;
+    QPointer<DatasetUnitControl> m_unitControl;
     void refreshUnitAndBeamRows();
+
+    // ── The brightness unit shown (issue #582; vtkWindowImage_DisplayUnits.cpp) ──
+    /// The choice, its UNITS row and View menu, and the file's memory of it: the
+    /// control the cube window uses too. Made on first use.
+    QPointer<BrightnessUnitControl> m_brightness;
+    QPointer<QMenu> m_menuUnits;
+    BrightnessUnitControl *brightnessControl();
+    void addBrightnessDisplaySection(QVBoxLayout *rootLay);
+    /// The unit the values are named in: the one chosen, else the file's own.
+    QString shownBunit() const;
+    /// The unit a layer's own values are in, for its colour bar: the shown
+    /// brightness unit for an intensity map, degrees for a polarisation angle,
+    /// none for a ratio or an index, rad/m^2 for a rotation measure.
+    QString layerValueUnit(int layerRow) const;
+    /// The plain view's colour bar says the unit of the layer it shows (layerValueUnit).
+    void refreshColourBarTitle();
+    /// The BUNIT spelling of the unit shown, empty for the file's own (what an export
+    /// is asked to come out in).
+    QString brightnessDisplayUnit() const;
+    /// The colour bar and the Inspector name the unit shown.
+    void refreshShownUnit();
+    /// Rescale what the user fixed by @p factor and read the image again in the unit now shown.
+    void reloadForBrightnessUnit(double factor);
+    void reloadBaseImage();
+    void startRemotePreviewLoad();
+    /// The next loads keep the camera: they are the same image in another unit.
+    bool m_reloadKeepsView{ false };
     /// The file of the selected layer (the window's own file for the base image).
     QString selectedLayerPath() const;
     /// The BUNIT of the selected layer: the base image's from its metadata, another
@@ -1484,6 +1800,9 @@ private:
     /// any of those was queued and then waited for a pump that never came.
     void pumpLayerQueue();
     int findLayerByStokesRole(StokesRole role) const;
+    /// What a layer's values are multiplied by to be in the unit the base layer is
+    /// shown in (a brightness unit rescales the base only; see StokesUnits.h).
+    double layerUnitFactor(int layer) const;
     void computeStokesP();
     void computeStokesPA();
     void computeStokesFractional();

@@ -22,4 +22,5 @@ private slots:
     void aBeamCanBeTypedOnlyWhenTheHeaderHasNone();
     void theBeamSummarySaysWhereItCameFrom();
     void theInferredUnitIsPreferredAndSaidOnTheAxis();
+    void aTypedUnitIsRequestedAnsweredAndNamed();
 };

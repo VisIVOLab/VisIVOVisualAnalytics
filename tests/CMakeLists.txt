@@ -132,6 +132,8 @@ add_executable(VisIVOTests
     test_snapshot_timeline_steps.cpp
     TestVolumeSeries.h
     test_volume_series.cpp
+    TestBrightnessUnitPrefs.h
+    test_brightness_unit_prefs.cpp
     TestSpectralUnitConvert.h
     test_spectral_unit_convert.cpp
     TestCubeRegionGeom.h
@@ -202,6 +204,8 @@ add_executable(VisIVOTests
     test_lut_editor_prefs.cpp
     TestRemoteLevels.h
     test_remote_levels.cpp
+    TestDefaultMask.h
+    test_default_mask.cpp
     TestLutHistogram.h
     test_lut_histogram.cpp
     TestRemoteCameraPreset.h
@@ -244,6 +248,8 @@ add_executable(VisIVOTests
     TestColourBarTicks.h
     TestColourBarLayout.h
     test_colour_bar_layout.cpp
+    TestViewportRefitGate.h
+    test_viewport_refit_gate.cpp
     TestIsoLevels.h
     test_iso_levels.cpp
     test_colour_bar_ticks.cpp
@@ -257,6 +263,10 @@ add_executable(VisIVOTests
     test_layer_card_geometry.cpp
     TestLayerBlend.h
     test_layer_blend.cpp
+    TestLayerSwipe.h
+    test_layer_swipe.cpp
+    TestImagePanels.h
+    test_image_panels.cpp
     TestFieldOverlay.h
     test_field_overlay.cpp
     TestRegionReadout.h
@@ -295,8 +305,16 @@ add_executable(VisIVOTests
     test_line_fit_components.cpp
     TestSessionRemoval.h
     test_session_removal.cpp
+    TestOpenSelection.h
+    test_open_selection.cpp
+    TestLayerSelection.h
+    test_layer_selection.cpp
     TestExternalMap.h
     test_external_map.cpp
+    TestLinkViewsMessage.h
+    test_link_views_message.cpp
+    TestMomentRange.h
+    test_moment_range.cpp
     TestLassoReplay.h
     test_lasso_replay.cpp
     TestSofiaSuggest.h
@@ -319,10 +337,14 @@ add_executable(VisIVOTests
     test_diagnostics_task.cpp
     TestParticleProfiles.h
     test_particle_profiles.cpp
+    TestSelectionStatistics.h
+    test_selection_statistics.cpp
     TestAlmaArchive.h
     test_alma_archive.cpp
     TestMassFunctions.h
     test_mass_functions.cpp
+    TestRunLog.h
+    test_run_log.cpp
     TestParticleSmooth.h
     test_particle_smooth.cpp
     TestSnapshotState.h
@@ -344,6 +366,8 @@ add_executable(VisIVOTests
     test_sky_header_gate.cpp
     TestWcsAxisTicks.h
     test_wcs_axis_ticks.cpp
+    TestCatalogueReproject.h
+    test_catalogue_reproject.cpp
     TestRadioDisplay.h
     test_radio_display.cpp
     TestOpenJobMerge.h
@@ -416,10 +440,12 @@ target_compile_definitions(VisIVOTests PRIVATE
     VISIVO_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
 )
 
-# The sky matcher of AstroUtils (issue #522) needs libwcs and CFITSIO, which the
-# standalone CI configuration does not have: its test is built with the main project only.
+# The sky matcher of AstroUtils (issue #522) and the cube window's sky (#741) need
+# libwcs and CFITSIO, which the standalone CI configuration does not have: their
+# tests are built with the main project only.
 if (TARGET visivo_shared_core)
-    target_sources(VisIVOTests PRIVATE TestAstroMatch.h test_astro_match.cpp)
+    target_sources(VisIVOTests PRIVATE TestAstroMatch.h test_astro_match.cpp
+                                       TestCubeSky.h test_cube_sky.cpp)
     target_link_libraries(VisIVOTests PRIVATE visivo_shared_core)
     target_compile_definitions(VisIVOTests PRIVATE VISIVO_TEST_ASTRO_MATCH)
 endif()
@@ -536,6 +562,26 @@ if (TARGET Qt6::Widgets)
         set_tests_properties(VisIVOSessionTreeRemoval PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
+        # An Inspector row whose value has several lines takes their height, also when
+        # a line shows after the row was sized (the Unit row in the cube window).
+        add_executable(VisIVODockRowHeightTest
+            test_dock_row_height.cpp
+            ${VISIVO_ROOT}/src/gui/theme/DockWidgets.cpp
+            ${VISIVO_ROOT}/src/gui/theme/SegmentedToggle.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVODockRowHeightTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVODockRowHeightTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+        )
+        target_link_libraries(VisIVODockRowHeightTest PRIVATE
+            visivo_test_support Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVODockRowHeight COMMAND VisIVODockRowHeightTest)
+        set_tests_properties(VisIVODockRowHeight PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
         # Profile Along Path (issue #494): what a deleted path and a removed
         # Session Data row each take with them (plot window, row, arrays).
         add_executable(VisIVOPathPlotBookTest
@@ -650,6 +696,28 @@ if (TARGET Qt6::Widgets)
         target_link_libraries(VisIVOPaneToolbarTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
         add_test(NAME VisIVOPaneToolbar COMMAND VisIVOPaneToolbarTest)
         set_tests_properties(VisIVOPaneToolbar PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+
+        # What stands over each panel of the image window (ImagePanelChrome, issue #48):
+        # PaneGrid's header, the active border, the title dropdown and the bar's host.
+        add_executable(VisIVOImagePanelChromeTest
+            test_image_panel_chrome.cpp
+            ${VISIVO_ROOT}/src/gui/ImagePanelChrome.cpp
+            ${VISIVO_ROOT}/src/gui/PaneGrid.cpp
+            ${VISIVO_ROOT}/src/gui/VolumeColorbar.cpp
+            ${VISIVO_ROOT}/src/gui/ColourBarColumn.cpp
+            ${VISIVO_ROOT}/src/gui/theme/VisivoTheme.cpp
+        )
+        set_target_properties(VisIVOImagePanelChromeTest PROPERTIES AUTOMOC ON)
+        target_include_directories(VisIVOImagePanelChromeTest PRIVATE
+            ${VISIVO_ROOT}/src
+            ${VISIVO_ROOT}/src/app
+            ${VISIVO_ROOT}/src/gui
+            ${VISIVO_ROOT}/src/gui/theme
+        )
+        target_link_libraries(VisIVOImagePanelChromeTest PRIVATE Qt::Widgets Qt::Svg Qt::Test)
+        add_test(NAME VisIVOImagePanelChrome COMMAND VisIVOImagePanelChromeTest)
+        set_tests_properties(VisIVOImagePanelChrome PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 
         # The docks' fit (issue #684): the left dock's states and the image

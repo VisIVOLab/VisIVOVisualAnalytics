@@ -20,4 +20,7 @@ private slots:
     void pbCorrectedIntensity_alsoOffersUncorrectedCompanions();
     void pick_prefersThePbCompanionWhenBothExist();
     void aNameWithoutExtension_takesTheBareRoleSuffix();
+    void aRatioOfLayersInDifferentUnits_isTakenInOne();
+    void colourBarTitle_followsWhatTheLayerMeasures();
+    void eachDerivedMapHasItsOwnUnitOnItsColourBar();
 };

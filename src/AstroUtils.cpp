@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include <QMutex>
 #include <QMutexLocker>
@@ -66,7 +67,29 @@ AstroUtils::AstroUtils(const std::string &filepath)
       cunit{ }
 {
     const QMutexLocker locker(&libwcsHeaderMutex());
-    this->wcs = GetWCSFITS(this->filepath.data(), 0);
+    int lhead = 0;
+    int nbhead = 0;
+    char *header = fitsrhead(this->filepath.data(), &lhead, &nbhead);
+
+    // libwcs reads CRVAL/CDELT as degrees whatever CUNIT says: a celestial axis
+    // in ARCSEC, ARCMIN or RAD is rewritten in degrees first, the way the
+    // backend reads the same file (issue #710). Any other header keeps the
+    // library's own reader.
+    std::string degrees;
+    if (header) {
+        std::vector<std::string> cards = visivo::splitFitsHeaderString(
+                std::string(header, strnlen(header, static_cast<std::size_t>(lhead))));
+        const bool converted = visivo::celestialAxesToDegrees(cards);
+        const bool renamed = visivo::renameLegacyCd(cards);
+        if (converted || renamed)
+            degrees = visivo::buildFitsHeaderString(cards);
+    }
+    if (!degrees.empty()) {
+        hlength(degrees.data(), static_cast<int>(degrees.size()));
+        this->wcs = wcsinit(degrees.data());
+    } else {
+        this->wcs = GetWCSFITS(this->filepath.data(), 0);
+    }
     setwcsdeg(this->wcs, 1);
 
     if (!this->isSimulation()) {
@@ -76,10 +99,12 @@ AstroUtils::AstroUtils(const std::string &filepath)
         this->secpix = 3600. * wcsdist(ra1, dec1, ra2, dec2);
     }
 
-    int lhead = 0;
-    int nbhead = 0;
-    char *header = fitsrhead(this->filepath.data(), &lhead, &nbhead);
-    this->readHeaderKeywords(header);
+    if (!degrees.empty()) {
+        hlength(degrees.data(), static_cast<int>(degrees.size()));
+        this->readHeaderKeywords(degrees.data());
+    } else {
+        this->readHeaderKeywords(header);
+    }
     free(header);
 }
 
@@ -100,14 +125,22 @@ AstroUtils::AstroUtils(const std::vector<std::string> &headerCards)
     // by END. That is exactly what the backend hands over, so nothing has to be
     // reformatted - only padded, since a card arrives trimmed.
     const QMutexLocker locker(&libwcsHeaderMutex());
-    std::string header = visivo::buildFitsHeaderString(headerCards);
+    // A celestial axis in ARCSEC, ARCMIN or RAD is read as degrees, as the
+    // backend does for the geometry it serves (issue #710).
+    std::vector<std::string> degreeCards = headerCards;
+    visivo::celestialAxesToDegrees(degreeCards);
+    visivo::renameLegacyCd(degreeCards);   // libwcs reads CDi_j only
+    std::string header = visivo::buildFitsHeaderString(degreeCards);
+    // The WCS from an AIPS GLS read as wcslib (the backend) reads it; the
+    // keywords below are the file's own.
+    std::string wcsHeader = visivo::buildFitsHeaderString(visivo::aipsGlsAsSfl(degreeCards));
 
     // libwcs keeps the header length in a FILE-STATIC (hlength/gethlength), set
     // by whoever last read a header. Without setting it for THIS string, the
     // parse runs with another header's length - reading past the end of this
     // buffer, or stopping before its keywords.
-    hlength(header.data(), static_cast<int>(header.size()));
-    this->wcs = wcsinit(header.data());
+    hlength(wcsHeader.data(), static_cast<int>(wcsHeader.size()));
+    this->wcs = wcsinit(wcsHeader.data());
     if (this->wcs) {
         setwcsdeg(this->wcs, 1);
         if (!this->isSimulation()) {
@@ -224,6 +257,25 @@ bool AstroUtils::pixelToNative(double px, double py, double &lon, double &lat)
     // libwcs counts pixels from 1; the viewers' worlds from 0.
     pix2wcs(this->wcs, px + 1.0, py + 1.0, &lon, &lat);
     return this->wcs->offscl != 1 && std::isfinite(lon) && std::isfinite(lat);
+}
+
+bool AstroUtils::nativeToPixel(double lon, double lat, double &px, double &py)
+{
+    if (!this->hasSky() || nowcs(this->wcs) || !std::isfinite(lon) || !std::isfinite(lat))
+        return false;
+    // The input system is state of the WCS too (see pixelToNative).
+    char coorsys[80];
+    wcscstr(coorsys, this->wcs->syswcs, this->wcs->equinox, this->wcs->epoch);
+    wcsininit(this->wcs, coorsys);
+    int offscale = 0;
+    double x = 0.0, y = 0.0;
+    wcs2pix(this->wcs, lon, lat, &x, &y, &offscale);
+    // 1 is off the projection; 2 is only off the image (see pixelToPixel).
+    if (offscale == 1 || !std::isfinite(x) || !std::isfinite(y))
+        return false;
+    px = x - 1.0;
+    py = y - 1.0;
+    return true;
 }
 
 bool AstroUtils::pixelJacobian(AstroUtils &to, double px, double py, std::array<double, 4> &m)

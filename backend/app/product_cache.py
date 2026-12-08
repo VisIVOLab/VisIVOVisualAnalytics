@@ -160,6 +160,12 @@ def file_identity(path: str | os.PathLike) -> str:
     order = byte_order_override(path) if not layout else ""
     if order:
         parts.append(f"byte-order={order}")
+    # An intensity unit or a beam typed for a header that lacks it (issues #416,
+    # #742) changes what a product says and computes: another version.
+    from . import beam_override_store  # noqa: PLC0415
+    typed = beam_override_store.cache_suffix(path)
+    if typed:
+        parts.append(typed)
     return "|".join(parts)
 
 

@@ -311,7 +311,7 @@ def log_floor(values) -> float:
     return float(np.log10(m)) - 1.0 if np.isfinite(m) else 0.0
 
 
-def to_log10(values, floor: float):
+def to_log10(values, floor: float, out=None):
     """log10 of ``values`` as a new float32 array, ``floor`` where there is
     none: a log-scaled cube drawn in log10, so the transfer functions'
     points, evenly spread in log10, are evenly spread in what VTK samples.
@@ -320,7 +320,10 @@ def to_log10(values, floor: float):
     one texel (measured: a third of a density's halo lost)."""
     import numpy as np  # noqa: PLC0415
     v = np.asarray(values, dtype=np.float32)
-    out = np.full(v.shape, np.float32(floor), dtype=np.float32)
+    if out is None:
+        out = np.full(v.shape, np.float32(floor), dtype=np.float32)
+    else:
+        out[...] = np.float32(floor)        # made again in place (the mask's re-bake)
     with np.errstate(divide="ignore", invalid="ignore"):
         np.log10(v, out=out, where=np.isfinite(v) & (v > 0))
     return out

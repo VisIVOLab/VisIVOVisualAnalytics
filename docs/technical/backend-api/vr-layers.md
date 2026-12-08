@@ -135,6 +135,13 @@ catalogue's rows without a position are never sampled, so the budget goes to
 rows that can be drawn, and `X-Visivo-Step` and the page's splat size count
 these (the point session's own sample and splats do the same);
 `X-Visivo-Total-Rows` is still every row of the table.
+`X-Visivo-Occupied-Fraction` (0 to 1, issue #690) is the share of the bounds the
+sample's rows occupy, the cells holding a row of a grid of about rows / 8 cubes
+(`point_splat.occupied_fraction`, one estimator for the page, the point session
+and the desktop): the splats' radius follows the spacing of the occupied volume,
+∛(box volume × fraction / rows), so a zoom-in's splats are not sized by its empty
+box; the depth behind the opacity stays the box's. 1 for a uniform cloud; an older
+backend sends none and the page takes the box as filled.
 The headset hub's `show` command and the app launch's `cube`
 (`/v1/vr/headset/command`, `/v1/vr/launch`) take the same placement as
 `sky`; the desktop's link and a pairing code carry it as `sky_frame`,

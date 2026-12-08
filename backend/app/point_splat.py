@@ -152,15 +152,120 @@ def rule_opacity(opacity: float, size: float, rule: str) -> float:
     return opacity
 
 
+#: Rows per cell the occupancy grid aims at (:func:`occupied_fraction`): a
+#: uniform cloud then leaves a cell empty with probability e^-8 (3 in 10 000).
+OCCUPANCY_ROWS_PER_CELL = 8
+#: The most cells of the occupancy grid (2 MB of flags), reached from about
+#: 17 million rows; a 10 M-row sample gets 108 cells a side.
+OCCUPANCY_CELLS_MAX = 1 << 21
+#: Rows read as float64 at a time: the temporaries stay near 10 MB whatever
+#: the sample (test_vr_layers.py::test_sample_peak_memory_per_row).
+_OCCUPANCY_CHUNK = 1 << 16
+
+
+def occupancy_grid(n_rows: int, dims) -> tuple[int, int, int]:
+    """Cells a side of the occupancy grid for ``n_rows`` points in a box of
+    ``dims``: cubes of one size, as many as rows / OCCUPANCY_ROWS_PER_CELL (at
+    most OCCUPANCY_CELLS_MAX, at least one), a flat axis counted as a
+    thousandth of the longest as the splat spacing counts it."""
+    longest = max(max(dims), 1.0e-30)
+    sides = [max(d, longest * 1.0e-3) for d in dims]
+    target = min(max(n_rows / OCCUPANCY_ROWS_PER_CELL, 1.0), float(OCCUPANCY_CELLS_MAX))
+    # An axis thinner than the cell is one cell, and the others share the
+    # target between them (a plane of points is a 2-D grid, not a 3-D one
+    # with a layer of cells): the edge is worked out again without it.
+    # An axis with no extent at all is one cell from the start.
+    free = [i for i in range(3) if dims[i] > 0.0]
+    if not free:
+        return (1, 1, 1)
+    while True:
+        share = math.prod(sides[i] for i in free) / target
+        edge = math.cbrt(share) if len(free) == 3 else share ** (1.0 / len(free))
+        thin = [i for i in free if sides[i] < edge]
+        if not thin or len(thin) == len(free):
+            break
+        free = [i for i in free if i not in thin]
+    # Rounded down: the grid never has more cells than the target, so a
+    # uniform cloud keeps at least OCCUPANCY_ROWS_PER_CELL rows in a cell.
+    return tuple(max(1, int(sides[i] / edge)) if i in free else 1 for i in range(3))
+
+
+def occupied_fraction(xyz: np.ndarray, lo, hi, extent=None) -> float:
+    """The share of the bounding box ``lo`` .. ``hi`` the points occupy, in (0, 1]:
+    the cells holding at least one point, of a grid of cubes sized by
+    :func:`occupancy_grid` over the box. A uniform cloud gives 1 (so its splats
+    keep the size the box sets); a zoom-in with its few dense clumps in a box
+    that spans a whole simulation gives the clumps' share. A handful of far
+    outliers each fill a cell of hundreds of thousands, so they do not move
+    it. ``xyz`` is (n, 3), read in chunks. ``extent``: the box's sides in the
+    table's units when ``xyz`` is in coordinates scaled per axis (a sample's
+    local ones, point_sample.place_rows): the cells are cubes of those, not of
+    the scaled box. Default ``hi - lo``.
+
+    The one estimator of the occupied volume: the sample's header
+    (``X-Visivo-Occupied-Fraction``) and the point session both use it. The
+    estimate depends a little on the rows it is made from (the grid is as fine
+    as they allow), so a refined frame takes the page's number from its pose
+    (``occupied_fraction``) rather than its own."""
+    n = len(xyz)
+    lo = np.asarray(lo, dtype=np.float64)
+    dims = np.asarray(hi, dtype=np.float64) - lo
+    if n == 0 or not np.all(np.isfinite(dims)):
+        return 1.0
+    sides = dims if extent is None else np.asarray(extent, dtype=np.float64)
+    counts = occupancy_grid(n, sides)
+    total = counts[0] * counts[1] * counts[2]
+    if total <= 1:
+        return 1.0
+    # Cell index per axis = floor((x - lo) / extent * cells); a flat axis has
+    # one cell, whatever its value.
+    scale = np.array([c / d if d > 0.0 else 0.0 for c, d in zip(counts, dims)])
+    top = np.array(counts, dtype=np.int64) - 1
+    occupied = np.zeros(total, dtype=bool)
+    for start in range(0, n, _OCCUPANCY_CHUNK):
+        part = np.asarray(xyz[start:start + _OCCUPANCY_CHUNK], dtype=np.float64)
+        # A row with a NaN or infinite coordinate has no cell (its integer cast
+        # is meaningless): left out, as the bounds leave it out.
+        part = part[np.isfinite(part).all(axis=1)]
+        if not len(part):
+            continue
+        cell = np.clip(((part - lo) * scale).astype(np.int64), 0, top)
+        occupied[(cell[:, 0] * counts[1] + cell[:, 1]) * counts[2] + cell[:, 2]] = True
+    return max(int(occupied.sum()), 1) / total
+
+
+def splat_spacing(bounds, rows: float, occupied: float = 1.0) -> tuple[float, float, float]:
+    """``(spacing, box_spacing, longest)`` of ``rows`` points in ``bounds`` (a
+    flat axis counted as a thousandth of the longest). ``box_spacing`` is
+    ∛(box volume / rows); ``spacing`` is the one that sizes the splats,
+    ∛(occupied volume / rows): the box volume times ``occupied``
+    (:func:`occupied_fraction`), so a clustered cloud, most of whose box is
+    empty, gets the spacing of its points and not of the box (issue #690). A
+    uniform one has ``occupied`` 1: the box's spacing, as before.
+
+    The depth behind the opacity stays ``longest / box_spacing``: the occupied
+    volume is the box shrunk evenly, the sightline through it holds
+    the same ∛N splats, and the splat's area falls as the occupied area does,
+    so the light per pixel is what a uniform cloud of that depth gives."""
+    dims = [bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]]
+    longest = max(max(dims), 1.0e-6)
+    volume = math.prod(max(d, longest * 1.0e-3) for d in dims)
+    box = math.cbrt(volume / max(1.0, float(rows)))
+    fraction = occupied if 0.0 < occupied <= 1.0 else 1.0
+    return box * math.cbrt(fraction), box, longest
+
+
 def splat_style(bounds, total_rows: int, sample_rows: int, size: float,
-                intensity: float, rule: str = "v1") -> tuple[float, float, float]:
+                intensity: float, rule: str = "v1",
+                occupied: float = 1.0) -> tuple[float, float, float]:
     """``(radius, opacity, sample_radius)`` in table units, as the VR page's
-    ``splatStyle`` (static/vr/js/points.js) works them out: spacing ∛(volume /
-    total rows) of the box the points fill (a flat axis counted as a
-    thousandth of the longest), radius = spacing × size / 8, the sample's
-    radius larger by ∛(total / sample rows), and opacity = 1.5 / D at the
-    standard intensity (:func:`splat_opacity`: whole 8-bit steps, at least 8,
-    in an 8-bit target; unquantised in a float one), as the splat ``rule``
+    ``splatStyle`` (static/vr/js/points.js) works them out: spacing ∛(occupied
+    volume / total rows) of the box the points fill (:func:`splat_spacing`: a
+    flat axis counted as a thousandth of the longest; ``occupied`` the share of
+    the box the points occupy, 1 when unknown), radius = spacing × size / 8, the
+    sample's radius larger by ∛(total / sample rows), and opacity = 1.5 / D at
+    the standard intensity (:func:`splat_opacity`: whole 8-bit steps, at least
+    8, in an 8-bit target; unquantised in a float one), as the splat ``rule``
     draws it (:func:`rule_opacity`: over size² in a float target, issue
     #263). D is the longest side over the spacing of the rows drawn: the
     sample's for a v2 rule (issue #457), so S splats of the sample's radius
@@ -170,13 +275,10 @@ def splat_style(bounds, total_rows: int, sample_rows: int, size: float,
     row sampled, in an 8-bit target, it is
     :func:`app.render_session.points.gaussian_splat`'s radius with its
     opacity in 8-bit steps."""
-    dims = [bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]]
-    longest = max(max(dims), 1.0e-6)
-    volume = math.prod(max(d, longest * 1.0e-3) for d in dims)
-    spacing = math.cbrt(volume / max(1, int(total_rows)))
+    spacing, box, longest = splat_spacing(bounds, total_rows, occupied)
     radius = spacing * float(size) / 8.0
-    grow = math.cbrt(max(1.0, total_rows / max(1, int(sample_rows))))
-    depth = max(longest / (spacing if rule == "v1" else spacing * grow), 1.0)
+    grow = math.cbrt(max(1.0, total_rows / max(1, sample_rows)))
+    depth = max(longest / (box if rule == "v1" else box * grow), 1.0)
     opacity = rule_opacity(splat_opacity(depth, intensity, rule not in FLOAT_RULES), size, rule)
     return radius, opacity, radius * grow
 

@@ -1,5 +1,7 @@
 #include "LayerListModel.h"
 #include "app/DatasetName.h"
+#include "app/LayerSelection.h"
+#include "app/SessionRemoval.h"
 #include "ImageLayerSet.h"
 #include "ImageLayerLoadTask.h"
 
@@ -77,15 +79,8 @@ bool LayerListModel::removeLayer(int row)
     const bool removed = this->layerSet->removeLayer(row);
     if (removed) {
         // The names are keyed by row: those below the removed one move up.
-        QHash<int, QString> shifted;
-        for (auto it = m_displayNameOverrides.cbegin(); it != m_displayNameOverrides.cend(); ++it) {
-            if (it.key() < row) {
-                shifted.insert(it.key(), it.value());
-            } else if (it.key() > row) {
-                shifted.insert(it.key() - 1, it.value());
-            }
-        }
-        m_displayNameOverrides = shifted;
+        m_displayNameOverrides = visivo::removal::shiftedAfterRemoval(m_displayNameOverrides, row);
+        m_blendTicks = visivo::layersel::shiftedSetAfterRemoval(m_blendTicks, row);
     }
     this->endRemoveRows();
     return removed;
@@ -208,7 +203,12 @@ QVariant LayerListModel::data(const QModelIndex &index, int role) const
         return QString::fromStdString(this->layerSet->filepath(index.row()));
     }
     case Qt::CheckStateRole: {
-        return this->layerSet->isVisible(index.row()) ? Qt::Checked : Qt::Unchecked;
+        const bool visible = this->m_shownVisibility ? this->m_shownVisibility(index.row())
+                                                     : this->layerSet->isVisible(index.row());
+        return visible ? Qt::Checked : Qt::Unchecked;
+    }
+    case BlendTickRole: {
+        return m_blendTicks.contains(index.row());
     }
     case Qt::SizeHintRole: {
         return QSize(-1, 36);
@@ -247,8 +247,68 @@ bool LayerListModel::setData(const QModelIndex &index, const QVariant &value, in
         emit this->dataChanged(index, index, { role });
         return true;
     }
+    if (role == BlendTickRole) {
+        this->setBlendTicked(index.row(), value.toBool());
+        return true;
+    }
 
     return false;
+}
+
+void LayerListModel::setBlendTicked(int row, bool ticked)
+{
+    if (row < 0 || row >= this->rowCount() || m_blendTicks.contains(row) == ticked) {
+        return;
+    }
+    if (ticked)
+        m_blendTicks.insert(row);
+    else
+        m_blendTicks.remove(row);
+    emit this->dataChanged(this->index(row), this->index(row), { BlendTickRole });
+}
+
+void LayerListModel::clearBlendTicks()
+{
+    if (m_blendTicks.isEmpty()) {
+        return;
+    }
+    m_blendTicks.clear();
+    if (this->rowCount() > 0) {
+        emit this->dataChanged(this->index(0), this->index(this->rowCount() - 1), { BlendTickRole });
+    }
+}
+
+QList<bool> LayerListModel::visibility() const
+{
+    QList<bool> visible;
+    for (int row = 0; row < this->rowCount(); ++row) {
+        visible.append(this->layerSet->isVisible(row));
+    }
+    return visible;
+}
+
+void LayerListModel::applyVisibility(const QList<bool> &visible)
+{
+    bool any = false;
+    for (int row = 0; row < this->rowCount() && row < visible.size(); ++row) {
+        if (this->layerSet->isVisible(row) != visible.at(row)) {
+            this->layerSet->setVisible(row, visible.at(row));
+            any = true;
+        }
+    }
+    if (any) {
+        emit this->dataChanged(this->index(0), this->index(this->rowCount() - 1),
+                               { Qt::CheckStateRole });
+    }
+}
+
+void LayerListModel::setShownVisibility(ShownVisibility shown)
+{
+    this->m_shownVisibility = std::move(shown);
+    if (this->rowCount() > 0) {
+        emit this->dataChanged(this->index(0), this->index(this->rowCount() - 1),
+                               { Qt::CheckStateRole });
+    }
 }
 
 Qt::ItemFlags LayerListModel::flags(const QModelIndex &index) const
@@ -343,6 +403,11 @@ bool LayerListModel::dropMimeData(const QMimeData *data, Qt::DropAction action, 
         return false;
     }
     const bool moved = this->layerSet->moveLayer(sourceRow, destinationRow);
+    if (moved) {
+        // The ticks follow their layers, not their rows.
+        const int insertIndex = sourceRow < destinationRow ? destinationRow - 1 : destinationRow;
+        m_blendTicks = visivo::layersel::movedSet(m_blendTicks, sourceRow, insertIndex);
+    }
     this->endMoveRows();
 
     if (!moved) {

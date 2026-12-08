@@ -72,8 +72,12 @@ private slots:
     void theAxesFollowWhatTheRunCanSay();
     void theBlackHoleIndexRunsAsATaskAndTheSeriesIsAsked();
     void aBlackHoleSeriesIsParsedAndWrittenAsCsv();
+    // Run logs (issue #595)
+    void aRunLogIsReadAfterTheOffsetTheLastAnswerGave();
+    void anOlderBackendIsToldToUpdateItsRunLogRoute();
     void theLogsFolderIsRememberedPerRun();
     void anOlderBackendIsToldToUpdateForTheBlackHoleRoutes();
+    void anObjectOfAnotherSnapshotIsNeverACentre();
 };
 
 #endif

@@ -6,6 +6,7 @@
 #include "AboutDialog.h"
 #include "AuthWrapper.h"
 #include "CosmologyCalculatorDialog.h"
+#include "RunLogPlotDialog.h"
 #include "app/BackendClient.h"
 #include "app/BackendClientFactory.h"
 #include "app/SampClient.h"
@@ -277,6 +278,18 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWi
     QObject::connect(cosmologyAction, &QAction::triggered, this, [this]() {
         CosmologyCalculatorDialog::showCalculator(this, this->settings->getBackendUrl(),
                                                   this->settings->getBackendToken());
+    });
+    // The text logs of a Gadget run, plotted column against column and followed while the
+    // run goes (issue #595): needs no dataset, the files are read where the backend runs.
+    auto *runLogAction = toolsMenu->addAction(u"Run Log Plots\u2026"_s);
+    runLogAction->setToolTip(
+            u"Plot the plain-text logs of a Gadget simulation (star formation, black holes) "
+            u"column against column, several runs on one plot, and follow them while the run "
+            u"goes. The logs are read on the backend's machine."_s);
+    QObject::connect(runLogAction, &QAction::triggered, this, [this]() {
+        RunLogPlotDialog::showFor(this, RunLogPlotDialog::Source{
+                                                this->settings->getBackendUrl(),
+                                                this->settings->getBackendToken(), QString() });
     });
 
     // ── Setup Menu About ──────────────────────────────────────────────────────

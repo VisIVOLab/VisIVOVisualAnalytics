@@ -15,6 +15,8 @@
 #include <QResizeEvent>
 #include <QTimer>
 
+#include <algorithm>
+
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
@@ -26,6 +28,35 @@ constexpr int kPadX = kMetrics.paddingX;
 constexpr int kGap = kMetrics.gap;
 constexpr int kBoxSide = kMetrics.boxSide;
 constexpr int kStripHeight = kMetrics.stripHeight;
+
+QFont monoFontFor(const QFont &base)
+{
+    QFont font = base;
+    font.setFamilies({ u"JetBrains Mono"_s, u"SF Mono"_s, u"Menlo"_s, u"monospace"_s });
+    font.setPixelSize(9);
+    return font;
+}
+
+const QString &blendWord()
+{
+    static const QString word = u"blend"_s;
+    return word;
+}
+
+/// Where the Blend tick of this row sits: left of the "base" tag, which only
+/// the base image carries. Paint and click read the one rectangle.
+QRect blendRectFor(const QStyleOptionViewItem &option, const QModelIndex &index, int *tagWidth)
+{
+    const QFontMetrics mono(monoFontFor(option.font));
+    const auto *model = qobject_cast<const LayerListModel *>(index.model());
+    const int tagW = (model && index.row() == model->getMasterIndex())
+            ? mono.horizontalAdvance(u"base"_s) + kGap
+            : 0;
+    if (tagWidth)
+        *tagWidth = tagW;
+    return visivo::layerBlendRect(option.rect.adjusted(4, 2, -4, -2), tagW,
+                                  mono.horizontalAdvance(blendWord()), kMetrics);
+}
 
 /// One gradient per colormap, rendered once at a fixed width and scaled to the
 /// strip. Building a 256-sample vtkLookupTable inside paint() would do it on
@@ -151,9 +182,7 @@ void LayerCardDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     if (model && index.row() == model->getMasterIndex())
         tag = u"base"_s;
     int tagWidth = 0;
-    QFont monoFont = option.font;
-    monoFont.setFamilies({ u"JetBrains Mono"_s, u"SF Mono"_s, u"Menlo"_s, u"monospace"_s });
-    monoFont.setPixelSize(9);
+    const QFont monoFont = monoFontFor(option.font);
     if (!tag.isEmpty()) {
         const QFontMetrics monoMetrics(monoFont);
         tagWidth = monoMetrics.horizontalAdvance(tag) + kGap;
@@ -163,11 +192,29 @@ void LayerCardDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
                           Qt::AlignRight | Qt::AlignVCenter, tag);
     }
 
+    // The Blend tick, apart from visibility: the layers it marks are the ones
+    // Additive Blend, RGB Composite and Blink act on.
+    const QRect blendRect = blendRectFor(option, index, nullptr);
+    const bool ticked = index.data(LayerListModel::BlendTickRole).toBool();
+    QStyleOptionViewItem tick(option);
+    tick.rect = visivo::layerBlendBoxRect(blendRect, kMetrics);
+    tick.state = (option.state & ~QStyle::State_HasFocus)
+            | (ticked ? QStyle::State_On : QStyle::State_Off);
+    (view ? view->style() : QApplication::style())
+            ->drawPrimitive(QStyle::PE_IndicatorItemViewItemCheck, &tick, painter, view);
+    painter->setFont(monoFont);
+    painter->setPen(QColor(QLatin1StringView(ticked ? VisivoTheme::kPrimary()
+                                                    : VisivoTheme::kOnSurfaceVariant())));
+    painter->drawText(QRect(tick.rect.right() + kGap / 2, blendRect.top(),
+                            blendRect.right() - tick.rect.right() - kGap / 2 + 1, kBoxSide),
+                      Qt::AlignLeft | Qt::AlignVCenter, blendWord());
+
     QFont nameFont = option.font;
     nameFont.setPixelSize(12);
     painter->setFont(nameFont);
     painter->setPen(QColor(QLatin1StringView(VisivoTheme::kOnSurface())));
-    const QRect nameRect(textLeft, box.top(), textRight - textLeft - tagWidth, kBoxSide);
+    const QRect nameRect(textLeft, box.top(),
+                         std::max(0, blendRect.left() - kGap - textLeft), kBoxSide);
     painter->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter,
                       QFontMetrics(nameFont).elidedText(index.data(Qt::DisplayRole).toString(),
                                                         Qt::ElideMiddle, nameRect.width()));
@@ -225,10 +272,24 @@ bool LayerCardDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
         // it toggle visibility from an empty-looking part of the card.
         const QRect hit = visivo::layerVisibilityHitRect(option.rect, kMetrics);
         const auto *mouse = static_cast<QMouseEvent *>(event);
-        if (mouse->button() != Qt::LeftButton || !hit.contains(mouse->pos()))
+        if (mouse->button() != Qt::LeftButton)
+            return false;
+        const bool onVisibility = hit.contains(mouse->pos());
+        // The Blend tick and its word, with the same vertical slack as the
+        // visibility gutter.
+        const bool onBlend = !onVisibility
+                && blendRectFor(option, index, nullptr)
+                           .adjusted(-kGap / 2, -kMetrics.paddingY, kGap / 2, kMetrics.paddingY)
+                           .contains(mouse->pos());
+        if (!onVisibility && !onBlend)
             return false;   // not ours: the view selects and starts drags as usual
         if (event->type() != QEvent::MouseButtonRelease)
             return true;    // handled: the toggle happens on the release
+        if (onBlend) {
+            const bool ticked = index.data(LayerListModel::BlendTickRole).toBool();
+            model->setData(index, !ticked, LayerListModel::BlendTickRole);
+            return true;
+        }
         const bool visible =
                 index.data(Qt::CheckStateRole).value<Qt::CheckState>() == Qt::Checked;
         model->setData(index, visible ? Qt::Unchecked : Qt::Checked, Qt::CheckStateRole);

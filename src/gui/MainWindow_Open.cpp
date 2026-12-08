@@ -1,4 +1,5 @@
 #include "BlackHoleHistoryDialog.h"
+#include "RunLogPlotDialog.h"
 #include "CatalogueFormat.h"
 #include "MainWindow.h"
 
@@ -53,6 +54,8 @@
 #include "vtkWindowVbtVolume.h"
 #include "app/DatasetName.h"
 #include "app/SnapshotState.h"
+#include "app/OpenSelection.h"
+#include "app/SessionRemoval.h"
 #include "app/RecentReopen.h"
 #include "VLKBInventoryTree.h"
 #include "SkavaSearchPanel.h"
@@ -1181,6 +1184,14 @@ void MainWindow::wireImageViewerProducts(vtkWindowImage *window,
     // a table, and dispatchOpenForPath knows the difference.
     QObject::connect(window, &vtkWindowImage::openInOwnWindowRequested, this,
                      [this](const QString &path) { this->dispatchOpenForPath(path); });
+    // Its base image was removed (#577): the window is rebuilt on the next layer.
+    QObject::connect(window, &vtkWindowImage::rebuildOnLayerRequested, this,
+                     [this, window = QPointer<vtkWindowImage>(window)](
+                             const QString &path, const QStringList &layerPaths,
+                             const QStringList &layerLabels) {
+                         if (window)
+                             this->rebuildImageWindowOn(window, path, layerPaths, layerLabels);
+                     });
     QObject::connect(window, &vtkWindowImage::openBackendFitsRequested, this,
                      [this, backendUrl, backendToken](const QString &path, const QString &label) {
                          this->openBackendProductFits(backendUrl, backendToken, path, label);
@@ -1257,11 +1268,14 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
             imgWin->setSkyFrame(opened.radesys, opened.equinox);
             imgWin->setBeamInfo(opened.beamMajorDeg, opened.beamMinorDeg,
                                 opened.beamPaDeg);
-            imgWin->setUnitAndBeamSource(opened.intensityUnitNote, opened.beamSource);
+            imgWin->setUnitAndBeamSource(opened.intensityUnitNote, opened.beamSource,
+                                         opened.intensityUnitSource);
         }
         imgWin->setDynamicSpectrumMode(isDynspec);
         this->wireImageViewerProducts(imgWin, client.baseUrl(), client.token(),
                                       client.sessionId(), opened.datasetId);
+        // The window a multi-file open puts the other images on (openSelection).
+        m_lastImageWindow = isDynspec ? nullptr : imgWin;
         win = imgWin;
     } else if (opened.kind == u"cube"_s) {
         qDebug().noquote()
@@ -1300,6 +1314,7 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
         cubeWin->setBeamSource(opened.beamSource);
         cubeWin->setIntensityUnit(visivo::beam::intensityUnit(opened.bunit, opened.intensityUnit),
                                   opened.intensityUnitNote);
+        cubeWin->setIntensityUnitSource(opened.intensityUnitSource);
         if (opened.simulationVolume)
             cubeWin->setPhysicalUnits(opened.physicalUnits);
         cubeWin->setRestFrequency(opened.restFreqHz);
@@ -1506,7 +1521,8 @@ vtkWindowImage *MainWindow::openVlkbImageViewer(const QString &backendPath,
                                     client.sessionId(), client.token(), this);
     win->setSkyFrame(opened.radesys, opened.equinox);   // the file's own frame (#575)
     win->setBeamInfo(opened.beamMajorDeg, opened.beamMinorDeg, opened.beamPaDeg);
-    win->setUnitAndBeamSource(opened.intensityUnitNote, opened.beamSource);
+    win->setUnitAndBeamSource(opened.intensityUnitNote, opened.beamSource,
+                              opened.intensityUnitSource);
     this->wireImageViewerProducts(win, client.baseUrl(), client.token(),
                                   client.sessionId(), opened.datasetId);
     // …and adopt the session, so the Data Hub's Combine entries see the datasets
@@ -1704,14 +1720,147 @@ void MainWindow::openAnything()
     // have to decide what kind of file this is before picking it.
     RemoteFileBrowserDialog dialog(client.baseUrl(), client.token(), this);
     dialog.setMainOpenFileTypes();
+    // Ctrl/Shift-click for several files (#577).
+    dialog.setAllowMultiple(true);
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    const QString path = dialog.selectedFilePath();
-    if (path.isEmpty())
+    const QStringList paths = dialog.selectedFilePaths();
+    if (paths.isEmpty())
         return;
+    if (paths.size() == 1) {
+        dispatchOpenForPath(paths.first());
+        return;
+    }
+    openSelection(paths);
+}
 
+void MainWindow::openSelection(const QStringList &paths)
+{
+    BackendClient client(this->settings->getBackendUrl(), this->settings->getBackendToken());
+    // Said once here: each open below would otherwise say it for itself.
+    const auto health = client.health();
+    if (!health.ok) {
+        QMessageBox::critical(
+                this, u"Backend unavailable"_s,
+                u"Cannot open the files: the backend is not reachable.\n\n"
+                u"Error: %1"_s.arg(health.error.isEmpty() ? u"No response"_s : health.error));
+        return;
+    }
+    // What each file is, as the backend answers for a file picked alone: only a
+    // 2-D image that opens as a dataset joins the layers; a file the classifier
+    // cannot place is opened alone, where it is reported or asked about.
+    visivo::openselection::Split split;
+    {
+        visivo::BusyStatus busy(this, visivo::openingTexts(u"%1 files"_s.arg(paths.size())));
+        split = visivo::openselection::splitSelection(paths, [&client](const QString &path) {
+            const BackendClassifyResult verdict = client.classifyFile(path);
+            return verdict.valid && verdict.kind == u"image"_s && verdict.opener == u"dataset"_s;
+        });
+    }
+
+    // The first image that opens is the window; the images after it are its
+    // layers, loaded one after the other once its own image is up. One that does
+    // not open (reported by the open itself) leaves the next to take its place.
+    QStringList images = split.images;
+    while (!images.isEmpty()) {
+        m_lastImageWindow.clear();
+        dispatchOpenForPath(images.takeFirst());
+        if (m_lastImageWindow) {
+            m_lastImageWindow->addLayerPaths(images);
+            break;
+        }
+    }
+    for (const QString &path : std::as_const(split.others))
+        dispatchOpenForPath(path);
+}
+
+void MainWindow::rebuildImageWindowOn(vtkWindowImage *old, const QString &path,
+                                      const QStringList &layerPaths, const QStringList &layerLabels)
+{
+    const QPointer<vtkWindowImage> oldWindow(old);
+    m_lastImageWindow.clear();
     dispatchOpenForPath(path);
+    vtkWindowImage *next = m_lastImageWindow;
+    if (!next) {
+        // The open said why. Nothing was taken out of the old window.
+        if (oldWindow)
+            oldWindow->statusBar()->showMessage(
+                    u"The layer could not be opened as the window's image: nothing was removed."_s,
+                    8000);
+        return;
+    }
+    if (!oldWindow) {
+        next->addLayerPaths(layerPaths, layerLabels, /*ignoreOverlap=*/true);
+        return;
+    }
+    // The old window is the only holder of what has not reached the new one: its
+    // regions (the backend reads its dataset for them) and, until they have
+    // loaded, the layers (the user may have accepted some that do not overlap
+    // the new image). It closes when both are there, and stays, with the reason
+    // said, when either failed.
+    const bool haveLayers = !layerPaths.isEmpty();
+    auto hand = std::make_shared<visivo::removal::Handover>(/*regions=*/true, haveLayers);
+    auto settled = std::make_shared<bool>(false);
+    oldWindow->setHandoverActive(true);
+    const auto settle = [oldWindow, hand, settled]() {
+        using State = visivo::removal::Handover::State;
+        // A failure waits for the region transfer too: the backend is still reading
+        // this window's dataset until it answers, so the window is not released.
+        if (*settled || !oldWindow || hand->state() == State::Waiting
+            || (hand->state() == State::Failed && hand->regionsPending()))
+            return;
+        *settled = true;
+        oldWindow->setHandoverActive(false);
+        if (hand->state() == State::Failed) {
+            const QString why = u"Some of this window's layers or regions could not be moved to "
+                                u"the new window. This window stays open with everything it "
+                                u"had: nothing was removed from it."_s;
+            oldWindow->statusBar()->showMessage(why, 15000);
+            auto *box = new QMessageBox(QMessageBox::Warning, u"Remove Layer"_s, why,
+                                        QMessageBox::Ok, oldWindow.data());
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->open();
+            return;
+        }
+        // Out of sight at once, as for the next output of a timeline; shown again
+        // if the window refuses to close (a load started in it meanwhile).
+        oldWindow->setWindowOpacity(0.0);
+        oldWindow->hide();
+        QTimer::singleShot(0, oldWindow.data(), [oldWindow]() {
+            if (!oldWindow->close()) {
+                oldWindow->setWindowOpacity(1.0);
+                oldWindow->show();
+            }
+        });
+    };
+    // The replacement closed: its transfer went with it, and this window stays.
+    QObject::connect(next, &QObject::destroyed, oldWindow.data(), [hand, settle]() {
+        hand->regionsDone(false);
+        hand->layersDone(false);
+        settle();
+    });
+    // The replacement never finished loading its layers (its own image failed, so
+    // its queue never ran): this window stays. Only the layers give up here; the
+    // region transfer ends by itself.
+    QTimer::singleShot(5 * 60 * 1000, oldWindow.data(), [hand, settle]() {
+        hand->layersDone(false);
+        settle();
+    });
+    if (haveLayers) {
+        QObject::connect(
+                next, &vtkWindowImage::layerQueueIdle, oldWindow.data(),
+                [hand, settle](int failures) {
+                    hand->layersDone(failures == 0);
+                    settle();
+                },
+                Qt::SingleShotConnection);
+        next->addLayerPaths(layerPaths, layerLabels, /*ignoreOverlap=*/true);
+    }
+    oldWindow->handOverTo(next, [hand, settle](bool ok) {
+        hand->regionsDone(ok);
+        settle();
+    });
 }
 
 
@@ -1908,6 +2057,17 @@ void MainWindow::dispatchOpenForPath(const QString &path)
             logs.openedFrom = path;
         auto *dialog = new BlackHoleHistoryDialog(logs, {}, this);
         dialog->show();
+        return;
+    }
+    if (opener == u"run_log"_s) {
+        // A text log of a Gadget run (sfr.txt, blackholes.txt, #595): columns to plot against
+        // each other, not a table to draw. Several logs go into the one window.
+        record->record = false;
+        RunLogPlotDialog::showFor(this,
+                                  RunLogPlotDialog::Source{ this->settings->getBackendUrl(),
+                                                            this->settings->getBackendToken(),
+                                                            QString() },
+                                  target);
         return;
     }
     if (opener == u"velocity"_s) {

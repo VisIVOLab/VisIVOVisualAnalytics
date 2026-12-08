@@ -4,12 +4,17 @@
 #include "TestAstroMatch.h"
 
 #include "AstroUtils.h"
+#include "FitsHeaderString.h"
 #include "LinkedViewFrame.h"
 
+#include <QDir>
+#include <QFile>
 #include <QString>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <cmath>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -18,6 +23,7 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
+constexpr int kJ2000 = 1;   // libwcs WCS_J2000
 
 // One 80-column card.
 std::string card(const char *key, const QString &value, bool quoted = false)
@@ -309,4 +315,197 @@ void TestAstroMatch::anImageViewKeepsItsAngularHeightOnACube()
     QVERIFY(cube.matchView(image, cubeViewport, back));
     QVERIFY(std::abs(back.cx - shown.cx) < 1e-3 && std::abs(back.cy - shown.cy) < 1e-3
             && std::abs(back.height / shown.height - 1.0) < 1e-6);
+}
+
+void TestAstroMatch::aLinkedCursorGoesAcrossBySkyAndStopsAtTheEdge()
+{
+    // The cursor of one cube in another cube of a different projection and scale: the same
+    // sky position, found through each file's own projection (not the same pixel).
+    AstroUtils a(named(u"galtan"_s)), b(named(u"stg"_s));
+    QVERIFY(a.hasSky() && b.hasSky());
+    double tx = 0.0, ty = 0.0;
+    QVERIFY(a.pixelToPixel(b, 40.0, 41.0, tx, ty));
+    QVERIFY(std::abs(tx - 10.0) < 1e-2 && std::abs(ty - 6.0) < 1e-2);   // not (40, 41)
+    // A 200 x 200 field: its edges are half a pixel beyond the first and last pixel centres.
+    namespace lv = visivo::linkview;
+    QVERIFY(lv::cursorOnData(tx, ty, -0.5, 199.5, -0.5, 199.5));
+    // The same position seen from the other side of the field is off it.
+    QVERIFY(a.pixelToPixel(b, 10.0, 12.0, tx, ty));
+    QVERIFY(tx < -0.5);
+    QVERIFY(!lv::cursorOnData(tx, ty, -0.5, 199.5, -0.5, 199.5));
+    // Only one of the two coordinates out is out too: a crossing line would still cut the field.
+    QVERIFY(!lv::cursorOnData(50.0, 250.0, -0.5, 199.5, -0.5, 199.5));
+    QVERIFY(!lv::cursorOnData(-0.6, 50.0, -0.5, 199.5, -0.5, 199.5));
+    QVERIFY(lv::cursorOnData(-0.5, 199.5, -0.5, 199.5, -0.5, 199.5));   // the edge is on it
+    QVERIFY(!lv::cursorOnData(std::nan(""), 5.0, -0.5, 199.5, -0.5, 199.5));
+}
+
+void TestAstroMatch::aDecimatedPreviewKeepsTheDatasetsEdges()
+{
+    namespace lv = visivo::linkview;
+    // A 200 x 100 dataset shown as a stride-2 preview: centres 0, 2 .. 198 and 0 .. 98.
+    const double bounds[4] = { 0.0, 198.0, 0.0, 98.0 };
+    const double spacing[2] = { 2.0, 2.0 };
+    const lv::DataEdges d = lv::dataEdges(bounds, spacing, 200, 100);
+    QCOMPARE(d.xmin, -0.5);   // not -1: half a pixel of the dataset, not of the preview
+    QCOMPARE(d.xmax, 199.5);
+    QCOMPARE(d.ymin, -0.5);
+    QCOMPARE(d.ymax, 99.5);
+    QVERIFY(!lv::cursorOnData(-0.75, 50.0, d.xmin, d.xmax, d.ymin, d.ymax));
+    QVERIFY(lv::cursorOnData(199.25, 50.0, d.xmin, d.xmax, d.ymin, d.ymax));   // past the last centre
+    // A stride-8 average starts at its first block's centre, and a viewport tile at its own
+    // origin: the dataset's edges (200 x 200) do not move with either.
+    const double avgBounds[4] = { 3.5, 195.5, 3.5, 195.5 };
+    const double stride8[2] = { 8.0, 8.0 };
+    const double tileBounds[4] = { 64.0, 135.0, 32.0, 187.0 };
+    const double unit[2] = { 1.0, 1.0 };
+    for (const auto &c : { std::pair<const double *, const double *>{ avgBounds, stride8 },
+                           std::pair<const double *, const double *>{ tileBounds, unit } }) {
+        const lv::DataEdges e = lv::dataEdges(c.first, c.second, 200, 200);
+        QCOMPARE(e.xmin, -0.5);
+        QCOMPARE(e.xmax, 199.5);
+        QVERIFY(lv::cursorOnData(1.0, 100.0, e.xmin, e.xmax, e.ymin, e.ymax));
+        QVERIFY(!lv::cursorOnData(-0.75, 100.0, e.xmin, e.xmax, e.ymin, e.ymax));
+    }
+    // Size not known (a full-resolution image): half its own spacing.
+    const double one[2] = { 1.0, 1.0 };
+    const double fb[4] = { 0.0, 199.0, 0.0, 99.0 };
+    const lv::DataEdges f = lv::dataEdges(fb, one, 0, 0);
+    QCOMPARE(f.xmin, -0.5);
+    QCOMPARE(f.xmax, 199.5);
+}
+
+namespace {
+// A 1.8 arcsec/px TAN written in a celestial unit of `perDegree` of them in a
+// degree (CD matrix when `cd`), with CUNIT1/2 = `unit`.
+std::vector<std::string> inUnit(const char *unit, double perDegree, bool cd)
+{
+    const double p = 1.8 / 3600.0 * perDegree;
+    std::vector<std::string> c{
+        card("SIMPLE", u"T"_s), card("BITPIX", u"-32"_s), card("NAXIS", u"2"_s),
+        card("NAXIS1", u"200"_s), card("NAXIS2", u"200"_s),
+        card("CTYPE1", u"RA---TAN"_s, true), card("CTYPE2", u"DEC--TAN"_s, true),
+        card("CRVAL1", num(150.1 * perDegree)), card("CRVAL2", num(2.2 * perDegree)),
+        card("CRPIX1", num(100.5)), card("CRPIX2", num(120.5)),
+    };
+    if (cd) {
+        c.push_back(card("CD1_1", num(-p)));
+        c.push_back(card("CD1_2", num(0.1 * p)));
+        c.push_back(card("CD2_1", num(0.1 * p)));
+        c.push_back(card("CD2_2", num(p)));
+    } else {
+        c.push_back(card("CDELT1", num(-p)));
+        c.push_back(card("CDELT2", num(p)));
+    }
+    if (unit) {
+        c.push_back(card("CUNIT1", QLatin1String(unit), true));
+        c.push_back(card("CUNIT2", QLatin1String(unit), true));
+    }
+    c.push_back(card("RADESYS", u"FK5"_s, true));
+    c.push_back(card("EQUINOX", u"2000.0"_s));
+    return c;
+}
+}   // namespace
+
+void TestAstroMatch::anAngularUnitOtherThanDegreesGivesTheSameSkyAsDegrees_data()
+{
+    QTest::addColumn<QString>("unit");
+    QTest::addColumn<double>("perDegree");
+    QTest::addColumn<bool>("cdMatrix");
+    for (const bool cd : { false, true }) {
+        const QString how = cd ? u" CD"_s : u" CDELT"_s;
+        QTest::newRow(qPrintable(u"ARCSEC"_s + how)) << u"ARCSEC"_s << 3600.0 << cd;
+        QTest::newRow(qPrintable(u"arcsec"_s + how)) << u"arcsec"_s << 3600.0 << cd;
+        QTest::newRow(qPrintable(u"ARCMIN"_s + how)) << u"ARCMIN"_s << 60.0 << cd;
+        QTest::newRow(qPrintable(u"RAD"_s + how)) << u"RAD"_s << kPi / 180.0 << cd;
+    }
+}
+
+void TestAstroMatch::anAngularUnitOtherThanDegreesGivesTheSameSkyAsDegrees()
+{
+    QFETCH(QString, unit);
+    QFETCH(double, perDegree);
+    QFETCH(bool, cdMatrix);
+    // libwcs reads the numbers as degrees whatever CUNIT says; the unit has to
+    // be applied before it does (issue #710).
+    AstroUtils reference(inUnit("deg", 1.0, cdMatrix));
+    AstroUtils other(inUnit(unit.toLatin1().constData(), perDegree, cdMatrix));
+    QVERIFY(other.hasSky());
+    if (!cdMatrix)   // the skewed CD matrix has no round pixel scale to state
+        QVERIFY(std::abs(other.getSecPix() - 1.8) < 1e-6);
+    QVERIFY(std::abs(other.getSecPix() / reference.getSecPix() - 1.0) < 1e-9);
+    // The header the client keeps is the degree one.
+    QCOMPARE(other.getAxisUnit(0), std::string("deg"));
+    // and the same sky, pixel for pixel.
+    for (const double px : { 0.0, 50.0, 100.5, 199.0 }) {
+        for (const double py : { 0.0, 120.5, 199.0 }) {
+            double lon = 0.0, lat = 0.0, refLon = 0.0, refLat = 0.0;
+            const double pix[2] = { px, py };
+            double pos[2] = { 0, 0 }, refPos[2] = { 0, 0 };
+            other.xy2sky(pix, pos, kJ2000);
+            reference.xy2sky(pix, refPos, kJ2000);
+            lon = pos[0]; lat = pos[1]; refLon = refPos[0]; refLat = refPos[1];
+            QVERIFY(std::abs(lon - refLon) < 1e-9);
+            QVERIFY(std::abs(lat - refLat) < 1e-9);
+        }
+    }
+}
+
+void TestAstroMatch::aLocalFileInArcsecondsGivesTheSameSkyAsDegrees()
+{
+    // The other constructor: a file read by libwcs directly, with no backend in between.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto write = [&dir](const QString &name, const std::vector<std::string> &cards) {
+        const std::string header = visivo::buildFitsHeaderString(cards);
+        std::string padded = header;
+        padded.resize(((header.size() + 2879) / 2880) * 2880, ' ');
+        QFile file(dir.filePath(name));
+        if (!file.open(QIODevice::WriteOnly))
+            return QString();
+        file.write(padded.data(), static_cast<qint64>(padded.size()));
+        return file.fileName();
+    };
+    const QString degPath = write(u"deg.fits"_s, inUnit("deg", 1.0, false));
+    const QString arcPath = write(u"arc.fits"_s, inUnit("ARCSEC", 3600.0, false));
+    QVERIFY(!degPath.isEmpty() && !arcPath.isEmpty());
+    AstroUtils reference(degPath.toStdString());
+    AstroUtils other(arcPath.toStdString());
+    QVERIFY(other.hasSky());
+    QVERIFY(std::abs(other.getSecPix() - 1.8) < 1e-6);
+    QVERIFY(std::abs(other.getSecPix() / reference.getSecPix() - 1.0) < 1e-9);
+    const double pix[2] = { 30.0, 40.0 };
+    double pos[2] = { 0, 0 }, refPos[2] = { 0, 0 };
+    other.xy2sky(pix, pos, kJ2000);
+    reference.xy2sky(pix, refPos, kJ2000);
+    QVERIFY(std::abs(pos[0] - refPos[0]) < 1e-9 && std::abs(pos[1] - refPos[1]) < 1e-9);
+}
+
+void TestAstroMatch::aLegacyCdMatrixInArcsecondsGivesTheSameSkyAsDegrees()
+{
+    // The CD00i00j spelling carries the scale too (issue #710): the arcsecond header
+    // gives the sky and the pixel scale of the degree CDi_j one.
+    const auto legacy = [](std::vector<std::string> cards) {
+        for (std::string &c : cards) {
+            const std::string key = c.substr(0, 8);
+            for (const auto &[from, to] : { std::pair<const char *, const char *>{ "CD1_1   ", "CD001001" },
+                                            { "CD1_2   ", "CD001002" }, { "CD2_1   ", "CD002001" },
+                                            { "CD2_2   ", "CD002002" } })
+                if (key == from)
+                    c.replace(0, 8, to);
+        }
+        return cards;
+    };
+    // The reference is the degree header with the modern CDi_j: libwcs reads only
+    // those, so the legacy spelling is renamed after the unit is converted.
+    AstroUtils reference(inUnit("deg", 1.0, true));
+    AstroUtils other(legacy(inUnit("ARCSEC", 3600.0, true)));
+    QVERIFY(other.hasSky());
+    QVERIFY(std::abs(other.getSecPix() / reference.getSecPix() - 1.0) < 1e-9);
+    QVERIFY(std::abs(other.getSecPix() - 1.8) < 0.1);   // the real scale, not a 1 degree pixel
+    const double pix[2] = { 30.0, 40.0 };
+    double pos[2] = { 0, 0 }, refPos[2] = { 0, 0 };
+    other.xy2sky(pix, pos, kJ2000);
+    reference.xy2sky(pix, refPos, kJ2000);
+    QVERIFY(std::abs(pos[0] - refPos[0]) < 1e-9 && std::abs(pos[1] - refPos[1]) < 1e-9);
 }

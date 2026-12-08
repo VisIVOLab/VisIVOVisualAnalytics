@@ -15,7 +15,7 @@ cube of its first field, or a PLUTO binary output (see *PLUTO output* below). A 
 (see *Compressed FITS* below). Any other file type is answered with
 `valid: false` ("Unsupported file type. Expected FITS (.fits, .fit, also
 compressed: .fits.gz, .fz) or HDF5 (.h5, .hdf5, .bfdata).").
-Response includes `dataset_id`, `session_id`, `kind` (`image`|`cube`), dimensions, WCS metadata (`wcs_status`, `wcs_warning_message`, `wcs_sanitized_axes`, `spacing`, `origin`, `ctype[]`, `cunit[]`, `crval[]`, `crpix[]`, `cdelt[]`, and `radesys`, `equinox`: the header's `RADESYS` and `EQUINOX`, `""` and null when absent, which with the `CTYPE`s say the celestial frame of the sky axes), the spectral-axis summary (`spectral_axis_type` = the spectral `CTYPE`, `spectral_axis_unit`), beam (`beam_major`, `beam_minor`, `beam_pa` in degrees, `beam_per_channel`: true when a `BEAMS` table gives one beam per channel, the beam fields then being the header's, and `beam_source`: `header`, `user` for a beam typed with [`/v1/datasets/beam`](#post-v1datasetsbeam), `none`, or `not_applicable` for data without celestial axes such as VBT fields and raw simulation fields, where no beam can be set), `bunit` (the header's `BUNIT`, possibly empty), `simulation_volume` and `physical_units` (see [`/v1/datasets/units`](#post-v1datasetsunits)), `intensity_unit` and `intensity_unit_note` (the unit of the values when `BUNIT` is missing: `K` when `TEMPSCAL` names a temperature scale, as on JCMT/ACSIS cubes with `TEMPSCAL = 'TA*'`, or when `BTYPE` or `LABEL` names a temperature; empty when nothing says; the note says which keyword gave it), and:
+Response includes `dataset_id`, `session_id`, `kind` (`image`|`cube`), dimensions, WCS metadata (`wcs_status`, `wcs_warning_message`, `wcs_sanitized_axes`, `spacing`, `origin` (`CRVAL - CDELT * (CRPIX - 1)` on each axis: the linear value at pixel 0, which identifies the grid; on a projected sky axis it is not the sky position of pixel 0, which [`/v1/datasets/pixel_to_sky`](#post-v1datasetspixel_to_sky) or the header's WCS gives), `ctype[]`, `cunit[]`, `crval[]`, `crpix[]`, `cdelt[]` (a celestial axis written in `ARCSEC`, `ARCMIN`, `RAD` or another angular unit is converted: its `crval`, `cdelt` and `origin` are degrees and its `cunit` is `deg`, the same numbers the repaired WCS uses; a spelling WCSLIB refuses is also listed in `wcs_sanitized_axes`), and `radesys`, `equinox`: the header's `RADESYS` and `EQUINOX`, `""` and null when absent, which with the `CTYPE`s say the celestial frame of the sky axes), the spectral-axis summary (`spectral_axis_type` = the spectral `CTYPE`, `spectral_axis_unit`, always the display name of a spectral unit - `m/s`, `km/s`, `Hz`... - whatever the header's spelling: `m s-1`, `m / s`), beam (`beam_major`, `beam_minor`, `beam_pa` in degrees, `beam_per_channel`: true when a `BEAMS` table gives one beam per channel, the beam fields then being the header's, and `beam_source`: `header`, `user` for a beam typed with [`/v1/datasets/beam`](#post-v1datasetsbeam), `none`, or `not_applicable` for data without celestial axes such as VBT fields and raw simulation fields, where no beam can be set), `bunit` (the header's `BUNIT`, else the unit typed with [`/v1/datasets/intensity_unit`](#post-v1datasetsintensity_unit), possibly empty), `simulation_volume` and `physical_units` (see [`/v1/datasets/units`](#post-v1datasetsunits)), `intensity_unit` and `intensity_unit_note` (the unit of the values when `BUNIT` is missing: `K` when `TEMPSCAL` names a temperature scale, as on JCMT/ACSIS cubes with `TEMPSCAL = 'TA*'`, or when `BTYPE` or `LABEL` names a temperature; empty when nothing says; the note says which keyword gave it; `intensity_unit_source` says whose: `header`, `inferred`, `user` for a typed unit, `none`), and:
 
 | Field | Type | Meaning |
 |-------|------|---------|
@@ -221,6 +221,35 @@ already has a beam (the header's beam is returned), when `major_arcsec` is
 missing, when an axis is not positive, the minor axis exceeds the major, the
 major exceeds 10 degrees, or the position angle is not finite, and for a
 dataset that is not a FITS image or cube or has no celestial axes (`beam_source: "not_applicable"`).
+
+
+### `POST /v1/datasets/intensity_unit`
+
+Type the intensity unit of a FITS image or cube whose header has no `BUNIT`, or
+forget it. Nothing is converted: the values are taken to be in that unit.
+
+```json
+{ "dataset_id": "...", "unit": "K", "clear": false }
+```
+
+`unit` is kept as typed (trimmed, plain ASCII, at most 68 characters; `Jy/beam`,
+`mJy/beam`, `K`, `K (Tmb)`...), not parsed. Like the typed beam it is kept with
+the file, in the same store (`.beam-overrides.json`, one entry per file that
+holds the beam, the unit or both), valid while the file is unchanged. Every
+later request on the file, in any session and worker process, sees the unit as
+if the header carried `BUNIT`: the open response (`bunit`, `intensity_unit`,
+`intensity_unit_source: "user"`), spectra, statistics, per-beam fluxes (a typed
+`Jy/beam` makes the cube a per-beam one), moments, PV, channel maps, map maths
+and exports, and the colour bars of the clients. A FITS product written from it
+carries `BUNIT` and a `COMMENT` saying the unit was typed; the file itself is
+never changed. A header `BUNIT` is never overridden (`valid: false`); a unit
+inferred from `TEMPSCAL`/`BTYPE`/`LABEL` is, and `note` says so. Rewriting the
+file retires the unit.
+
+Response: `valid`, `error`, `bunit`, `intensity_unit`, `intensity_unit_note`,
+`intensity_unit_source` and `note`. `valid: false` for an empty or non-ASCII
+unit, one over 68 characters, a header that has a `BUNIT`, and data that is not
+a FITS image or cube.
 
 ### `DELETE /v1/datasets/{dataset_id}`
 Close a dataset of the session (any kind: image, cube, catalogue, VBT); what it
@@ -531,16 +560,22 @@ Exact histogram and summary moments over the complete filtered population:
   "bins": 64,
   "range_min": 1e-12,
   "range_max": 1e-3,
+  "percentiles": [16, 50, 84],
   "filters": [
     { "field": "x", "op": ">=", "value": "-1000" }
   ]
 }
 ```
 
-`weight_field` and the range (both ends or neither) are optional; `bins` is
-between 4 and 512. The response contains `selected_rows`, `finite_rows`,
+`weight_field`, the range (both ends or neither) and `percentiles` (at most
+16, each strictly between 0 and 100) are optional; `bins` is between 4 and
+512. The response contains `selected_rows`, `finite_rows`,
 extrema, mean and standard deviation (population, combined chunk by chunk with
-Chan's update, so it keeps its digits far from zero), optional `weighted_mean`
+Chan's update, so it keeps its digits far from zero), the `sum` of the finite
+values, `percentiles` (`[{percentile, value}]`, in the order asked, of the
+finite values, unweighted, with numpy's default definition: exact when at most
+four million finite rows were selected, within 3e-8 of the column's range
+beyond), optional `weighted_mean`
 and `weight_sum`, `bin_edges`, `counts`, the field and weight units, and
 textual weighting and selection provenance. Counts are floating point because
 weighted bins contain sums of weights. A loaded table is read a million rows
@@ -552,8 +587,11 @@ The same request and computation as a task, for a table large enough that the
 two passes take a while: the answer is `{task_id, status: "running"}`. It
 takes one of the session's compute slots until the computation ends (HTTP 429
 when none comes free), as the other heavy tasks do.
-`GET /v1/tasks/{task_id}` gives `progress` (0 to 1 over both passes; one pass
-when the range is given) and, once `completed`, `result`, the diagnostics
+`GET /v1/tasks/{task_id}` gives `progress` (0 to 1 over the passes: the moments;
+a second one for the histogram of an automatic range and the percentiles'
+coarse histogram; a third for the percentiles' refinement, made only when
+`percentiles` is not empty and more than four million finite rows were
+selected) and, once `completed`, `result`, the diagnostics
 response above (`valid: false` with the reason for an unknown field or a bad
 range). `DELETE /v1/tasks/{task_id}` stops it between two chunks (status
 `cancelled`).
@@ -1318,6 +1356,58 @@ directory scan stops after `SCAN_ENTRIES` entries. A file maps to its folder
 two files of the same numbered name (`blackhole_details_0`, `_1`, ...); a lone
 log, or one beside `bh_table.csv`, is its own source. The answer is kept per
 (file, folder modification time).
+
+### `POST /v1/simulations/run_log/read`
+
+The plain-text run logs of a Gadget run (`sfr.txt`, `blackholes.txt`, any
+whitespace-separated file with an optional `#` header; issue #595, the user's
+view is in [Gadget snapshots](../../user/reference/gadget-snapshots.md#run-logs-star-formation-and-black-holes)).
+Stateless: nothing is kept between calls.
+
+Request: `path` (on the backend's machine, confined to the data roots),
+`offset` (bytes already read, 0 for the start), `fingerprint` (the last
+answer's), `columns` (a list of `{name, kind, unit}` the user gave: `kind` is
+`time`, `mass`, `rate`, `msun_yr`, `count` or `value`; used only when its
+length is the file's column count), `parameter_file` (default: the
+`parameters-usedvalues` beside the log or a folder up), `time_kind` (`auto`,
+`scale_factor`, `code_time`, `none`), `omega0`, `omega_lambda`, `hubble`
+(typed, override the parameter file), `physical` (M☉ and M☉/yr, default true)
+and `max_rows` (default 100000).
+
+Answer: `rows` (lists per column name, `null` where a value is not finite; the
+lines after `offset`, all of them after a `reset`), `columns` (`name`, `kind`,
+`label`, `unit`, `derived`: `redshift` and `time_gyr` are derived from the time
+column, the first with a scale factor, the second when the cosmology is
+known), `layout_source` (`given`, `header`, `preset`, `generic`) and `preset`,
+`next_offset`, `size`, `mtime`, `fingerprint`, `reset`, `more`, `skipped`,
+`waiting_bytes`, `tentative_start` (-1: none), `stride`, `time_kind` (what `auto` decided: send it back so the
+next calls agree), `units` (as the black-hole histories' `RunUnits.describe`),
+`notes` and `suggested` (plots for a layout the code documents: `title`, `x`,
+`y`, `logx`, `logy`).
+
+Following a run: ask again with `next_offset` and `fingerprint` of the last
+answer. Only complete lines (ending in a newline) are read; a started line is
+counted in `waiting_bytes` and read when it is finished. A last line without a
+newline is taken only when it has every column and the file has not changed for
+5 s, as a tentative row: `tentative_start` is the byte where it starts, the
+`fingerprint` covers only what precedes it, and the caller asks again from
+`tentative_start` (replacing that row), so a number the writer finished later
+is not skipped as a fragment. A file shorter than `offset`, or whose first bytes (`fingerprint`: up to
+4096 bytes hashed, with their count and the file's inode) differ, is read again from the start with
+`reset: true`. At most 64 MB are read per call (`more: true`: ask again); more
+than `max_rows` new lines are thinned to every k-th and the last (`stride`).
+
+The layouts of the two logs it knows are the documented ones of the codes'
+sources (`PRESETS` in `app/run_log.py`): `sfr.txt` is time, stellar mass formed
+in the step, SFR of the gas (M☉/yr), SFR of the step (M☉/yr), total stellar
+mass; `blackholes.txt` is time, number of black holes, total mass, accretion
+rate, dynamical mass, Eddington rate. They have not been checked against a log
+of every code version: a file with another column count is read as
+`col1, col2, ...` with that said in `notes`, and `columns` names it. Units go
+through `bh_details.resolve_units` (its `parameters` argument is the parameter
+file), the same conversions the black-hole histories use. The classifier
+(`/v1/files/classify`) answers `opener: run_log` for a file named like one of
+these logs whose first line is numbers; it never takes a table by content.
 
 ## VBT
 

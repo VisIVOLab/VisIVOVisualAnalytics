@@ -211,6 +211,16 @@ BackendRegionStatsResult BackendClient::regionStats(const QString &datasetId,
         result.peakX = peak.at(0).toDouble();
         result.peakY = peak.at(1).toDouble();
     }
+    // The numbers of the pixels are in the unit the window shows (issue #582). The
+    // flux in Jy is a physical quantity of the file's own unit and is left as it is.
+    if (const double scale = displayValueScale(datasetId); scale != 1.0) {
+        for (double *v : { &result.mean, &result.rms, &result.sum, &result.minValue,
+                           &result.maxValue, &result.median, &result.madSigma, &result.stddev,
+                           &result.rmsUnweighted })
+            *v *= scale;
+        if (const QString unit = displayUnitLabel(datasetId); !unit.isEmpty())
+            result.bunit = unit;
+    }
     return result;
 }
 
@@ -248,6 +258,12 @@ BackendRegionProfileResult BackendClient::regionProfile(const QString &datasetId
     result.widthPix   = obj.value(QStringLiteral("width_pix")).toInt(1);
     result.validSamples = obj.value(QStringLiteral("n_valid")).toInt();
     result.lengthPix  = obj.value(QStringLiteral("length_pix")).toDouble();
+    if (const double scale = displayValueScale(datasetId); scale != 1.0) {
+        for (double &v : result.values)   // a blank sample stays NaN
+            v *= scale;
+        if (const QString unit = displayUnitLabel(datasetId); !unit.isEmpty())
+            result.bunit = unit;
+    }
     return result;
 }
 
@@ -292,6 +308,20 @@ BackendImageNoiseResult BackendClient::imageNoise(const QString &datasetId,
         p.rms = r.value(QStringLiteral("rms")).toDouble();
         p.madSigma = r.value(QStringLiteral("mad_sigma")).toDouble();
         result.regions.append(p);
+    }
+    // A noise is a brightness: in the unit the window shows (issue #582). The
+    // per-pixel figures are in Jy and stay.
+    if (const double scale = displayValueScale(datasetId); scale != 1.0) {
+        result.rms *= scale;
+        result.madSigma *= scale;
+        if (std::isfinite(result.rmsScatter))
+            result.rmsScatter *= scale;
+        for (auto &p : result.regions) {
+            p.rms *= scale;
+            p.madSigma *= scale;
+        }
+        if (const QString unit = displayUnitLabel(datasetId); !unit.isEmpty())
+            result.bunit = unit;
     }
     return result;
 }

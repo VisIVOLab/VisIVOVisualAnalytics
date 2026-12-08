@@ -49,7 +49,7 @@ export async function runRegressions({ c, check, waitFor, api, python, makeCube,
   const made = spawnSync(python, ['-c', `import sys, numpy as np
 from astropy.io import fits
 g=np.linspace(-1,1,16); z,y,x=np.meshgrid(g,g,g,indexing='ij')
-fits.writeto(sys.argv[1],np.stack([-x+.5*y,-y-.5*x,-.3*z]).astype(np.float32)*100,overwrite=True)`, flow]);
+fits.writeto(sys.argv[1],np.stack([-x+.5*y,-y-.5*x,-.3*z]).astype(np.float32)*100,overwrite=True)`, flow], { timeout: 120000 });
   if (made.status !== 0) throw new Error(`could not make flow fixture: ${made.stderr}`);
   await load(flow);
   check('velocity field fixture loads', await c.evaluate(`${layers}.mode === 'flow' && !!${layers}.state.flow?.info`));
@@ -77,7 +77,8 @@ fits.writeto(sys.argv[1],np.stack([-x+.5*y,-y-.5*x,-.3*z]).astype(np.float32)*10
   // The crop seen and grabbed on a velocity field (#277): Range is the crop
   // tool here; a face's dot dragged with the mouse moves that face, one undo step.
   await c.evaluate(`window.__vrMenu.act({ type: 'press', id: 'tab:range' })`);
-  await new Promise((r) => setTimeout(r, 300));
+  // The box is drawn by the frames after the tab opens: wait for it, bounded (#568).
+  await waitFor(c, '(() => { const s = window.__vrCrop.get(); return s.on && s.lines >= 24; })()', 10000);
   const fc = await c.evaluate('window.__vrCrop.get()');
   const mouse = (type, x, y, buttons = 0) => c.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
   let grabbed = null;
@@ -144,7 +145,7 @@ fits.writeto(sys.argv[1],np.stack([-x+.5*y,-y-.5*x,-.3*z]).astype(np.float32)*10
   const replaced = spawnSync(python, ['-c', `import sys
 from astropy.io import fits
 d,h=fits.getdata(sys.argv[1],header=True); h['CRVAL1']=151.0
-fits.writeto(sys.argv[1],d,h,overwrite=True)`, wide]);
+fits.writeto(sys.argv[1],d,h,overwrite=True)`, wide], { timeout: 120000 });
   if (replaced.status !== 0) throw new Error('could not replace the temporary FITS');
   const oldId = await c.evaluate(`${state}.open.dataset_id`);
   const result = await c.evaluate(`window.__vrShell.recover('user')`);

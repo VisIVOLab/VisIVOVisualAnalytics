@@ -1393,7 +1393,7 @@ void vtkWindowVbt::updateRenderMode()
     if (rayCasting) {
         // As the catalogue viewer and the backend's point session draw them
         // (ParticleSplatDefaults::splatStyle, issue #457): radius = spacing x
-        // size / 8 with spacing the cube root of volume / points, and a peak
+        // size / 8 with spacing the cube root of occupied volume / points, and a peak
         // opacity of 1.5 x intensity / (35 x depth), unquantised and with no
         // floor, added into a float target, so the light of the cloud does
         // not change with the number of points. The intensity slider is the
@@ -1404,8 +1404,13 @@ void vtkWindowVbt::updateRenderMode()
         const int sliderVal = this->sliderPointSize ? this->sliderPointSize->value() : 3;
         const double intensity = this->sliderRayIntensity ? this->sliderRayIntensity->value()
                                                           : ParticleSplatDefaults::kIntensity;
+        vtkPoints *drawn = this->polyData->GetPoints();
+        if (drawn && this->m_occupiedTime != drawn->GetMTime()) {
+            this->m_occupied = ParticleSplatVtk::occupiedFraction(drawn, bounds);
+            this->m_occupiedTime = drawn->GetMTime();
+        }
         const ParticleSplatDefaults::SplatStyle style = ParticleSplatDefaults::splatStyle(
-                bounds, static_cast<double>(npts), sliderVal, intensity);
+                bounds, static_cast<double>(npts), sliderVal, intensity, this->m_occupied);
         this->gaussianMapper->SetScaleFactor(style.radius);
         ParticleSplatVtk::setSplatGain(this->gaussianMapper.Get(), style.gain);
         if (!this->m_splatPass)

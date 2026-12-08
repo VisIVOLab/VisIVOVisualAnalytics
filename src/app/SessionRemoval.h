@@ -17,6 +17,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <algorithm>
 #include <functional>
 
 namespace visivo::removal {
@@ -71,6 +72,116 @@ inline int rowOfIdentity(const QList<const void *> &rowIdentities, const void *i
         return -1;
     return static_cast<int>(rowIdentities.indexOf(identity));
 }
+
+/// State a window keeps by layer ROW once layer @p row is gone: its own entry
+/// is dropped and the rows below move up, so the state still belongs to the
+/// layer it described (Stokes roles, display names, ...).
+template <class T>
+QHash<int, T> shiftedAfterRemoval(const QHash<int, T> &byRow, int row)
+{
+    QHash<int, T> out;
+    for (auto it = byRow.cbegin(); it != byRow.cend(); ++it) {
+        if (it.key() < row)
+            out.insert(it.key(), it.value());
+        else if (it.key() > row)
+            out.insert(it.key() - 1, it.value());
+    }
+    return out;
+}
+
+/// The layer that takes the place of the master image when it is removed: the
+/// first row after it that @p usable accepts, else the nearest one before it;
+/// -1 when no other layer can (a window with one layer, or only derived maps
+/// that exist only as part of the image going away).
+inline int replacementMasterRow(int masterRow, int rowCount,
+                                const std::function<bool(int)> &usable)
+{
+    for (int row = masterRow + 1; row < rowCount; ++row)
+        if (usable(row))
+            return row;
+    for (int row = std::min(masterRow, rowCount) - 1; row >= 0; --row)
+        if (usable(row))
+            return row;
+    return -1;
+}
+
+/// One layer of an image window, as the rebuild sees it.
+struct LayerEntry
+{
+    QString path;
+    QString label;
+    bool isFile{ false };   ///< a file that can be loaded again; false for a derived map
+};
+
+/// What rebuilding a window on another image (the master was removed, #577)
+/// puts back on it.
+struct RebuildPlan
+{
+    QStringList paths;    ///< the layers loaded again, in order
+    QStringList labels;   ///< their names, same length as @c paths
+    int derived{ 0 };     ///< derived maps, which exist only in the old window
+    int duplicates{ 0 };  ///< copies of the new image itself, not repeated
+};
+
+/// The layers to load again on the window rebuilt on layer @p next, once layer
+/// @p master is gone. A copy of the new image's own file is not loaded a second
+/// time (the same pixels twice on top of each other show nothing new), and it
+/// is counted so the confirmation says so.
+inline RebuildPlan rebuildPlan(const QList<LayerEntry> &layers, int master, int next)
+{
+    RebuildPlan plan;
+    if (next < 0 || next >= layers.size())
+        return plan;
+    const auto same = [](const QString &a, const QString &b) {
+        if (a == b)
+            return true;
+        const QString ca = QFileInfo(a).canonicalFilePath();
+        return !ca.isEmpty() && ca == QFileInfo(b).canonicalFilePath();
+    };
+    const QString newBase = layers.at(next).path;
+    for (int row = 0; row < layers.size(); ++row) {
+        if (row == master || row == next)
+            continue;
+        const LayerEntry &layer = layers.at(row);
+        if (!layer.isFile) {
+            ++plan.derived;
+        } else if (same(layer.path, newBase)) {
+            ++plan.duplicates;
+        } else {
+            plan.paths << layer.path;
+            plan.labels << layer.label;
+        }
+    }
+    return plan;
+}
+
+/// Where the move of a window's layers and regions to its replacement stands
+/// (#577). The old window is closed only when everything was moved; a part that
+/// failed keeps it open, because it still holds what was not moved.
+class Handover
+{
+public:
+    enum class State { Waiting, Complete, Failed };
+
+    /// @p regions / @p layers: whether that part has anything to wait for.
+    Handover(bool regions, bool layers) : m_regionsPending(regions), m_layersPending(layers) {}
+
+    void regionsDone(bool ok) { m_regionsPending = false; m_failed = m_failed || !ok; }
+    void layersDone(bool ok) { m_layersPending = false; m_failed = m_failed || !ok; }
+
+    State state() const
+    {
+        if (m_failed)
+            return State::Failed;
+        return (m_regionsPending || m_layersPending) ? State::Waiting : State::Complete;
+    }
+    bool regionsPending() const { return m_regionsPending; }
+
+private:
+    bool m_regionsPending;
+    bool m_layersPending;
+    bool m_failed{ false };
+};
 
 /// Why a product cannot be removed right now, regardless of the window: a
 /// running tool owns its row until it finishes, a live preview until it ends.

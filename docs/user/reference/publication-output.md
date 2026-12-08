@@ -160,7 +160,7 @@ peer in it. Turn *Link Views* off in either window to leave the group.
 | Linked | How |
 |---|---|
 | Pan and zoom | By sky centre and angular height, not by pixels: the cube's slice (and the map panes of that cube window) shows the same patch of sky as the image, however different their pixel size, projection or sky frame. North is not turned, so two images rotated against each other keep their own orientation. The cube's *camera* chip gates it. |
-| Cursor | An orange crosshair in each window at the other's cursor position. |
+| Cursor | An orange crosshair in each window at the other's cursor position, found by sky position and not by pixel; nothing is drawn where that position is outside the window's own image. Between two linked cubes it works the same way, in the slice. The cube's *camera* chip gates it. |
 | Regions | *Send Selected Region to Linked Cube* and *Send All Regions to Linked Cube* in the image viewer (*… to Linked Image* in the cube viewer) copy regions to the windows in the group, placed on the same sky. |
 | PV path | In the image viewer, select a line region and use *Extract PV in Linked Cube*: the cube cuts a PV diagram along its vertices. |
 

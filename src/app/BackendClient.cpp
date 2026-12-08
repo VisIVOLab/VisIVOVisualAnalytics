@@ -968,6 +968,7 @@ static BackendOpenDatasetResult parseOpenDatasetObject(const QJsonObject &object
     result.beamSource = object.value(QStringLiteral("beam_source")).toString();
     result.intensityUnit = object.value(QStringLiteral("intensity_unit")).toString();
     result.intensityUnitNote = object.value(QStringLiteral("intensity_unit_note")).toString();
+    result.intensityUnitSource = object.value(QStringLiteral("intensity_unit_source")).toString();
 
     // Size-aware loading policy (Pattern B). Defaults preserve legacy
     // auto-full behaviour for backends that don't return these fields.
@@ -1216,6 +1217,7 @@ BackendOpenDatasetResult BackendClient::openSkavaDataset(const QString &obsId,
     result.beamSource = object.value(QStringLiteral("beam_source")).toString();
     result.intensityUnit = object.value(QStringLiteral("intensity_unit")).toString();
     result.intensityUnitNote = object.value(QStringLiteral("intensity_unit_note")).toString();
+    result.intensityUnitSource = object.value(QStringLiteral("intensity_unit_source")).toString();
 
     // Size-aware loading policy (Pattern B). Defaults preserve legacy
     // auto-full behaviour for backends that don't return these fields.
@@ -1543,6 +1545,26 @@ visivo::beam::BeamResult BackendClient::setDatasetBeam(
     return visivo::beam::parseResponse(QJsonDocument::fromJson(payload).object());
 }
 
+visivo::beam::UnitResult BackendClient::setDatasetIntensityUnit(
+        const visivo::beam::UnitRequest &request) const
+{
+    QString error;
+    int status = 0;
+    const QByteArray payload =
+            performPost(QUrl(m_baseUrl + QStringLiteral("/v1/datasets/intensity_unit")),
+                        QJsonDocument(visivo::beam::unitRequestBody(request)), error, nullptr,
+                        &status);
+    if (!error.isEmpty()) {
+        visivo::beam::UnitResult result;
+        const QString why = status >= 400 ? visivo::replyErrorText(payload) : QString();
+        result.error = visivo::isMissingRouteReply(status, payload)
+                ? QStringLiteral("This backend cannot keep a typed intensity unit; update it.")
+                : (why.isEmpty() ? error : why);
+        return result;
+    }
+    return visivo::beam::parseUnitResponse(QJsonDocument::fromJson(payload).object());
+}
+
 visivo::units::UnitsResult BackendClient::setDatasetUnits(
         const QString &datasetId, const visivo::units::UnitsRequest &request) const
 {
@@ -1574,12 +1596,32 @@ QHash<QString, double> &valueScales()
     static QHash<QString, double> scales;
     return scales;
 }
+/// The unit label of a dataset shown in another brightness unit (issue #582);
+/// guarded by valueScaleMutex(), like the scales.
+QHash<QString, QString> &displayUnitLabels()
+{
+    static QHash<QString, QString> labels;
+    return labels;
+}
 /// ``value_scale`` for a cube data request, only when it is not the file's own.
 void addValueScale(QJsonObject &request, const QString &datasetId)
 {
     const double scale = BackendClient::displayValueScale(datasetId);
     if (scale != 1.0)
         request.insert(QStringLiteral("value_scale"), scale);
+}
+
+/// An image answered in the file's unit, in the unit the window shows (issue #582): the
+/// pixels and their range times the dataset's display scale.
+template <typename Result>
+void applyImageDisplayScale(Result &result, const QString &datasetId)
+{
+    const double scale = BackendClient::displayValueScale(datasetId);
+    if (scale == 1.0 || !result.valid)
+        return;
+    visivo::units::scaleFloat32Pixels(result.data, scale);
+    result.rangeMin *= scale;
+    result.rangeMax *= scale;
 }
 }   // namespace
 
@@ -1588,14 +1630,31 @@ void BackendClient::setDisplayValueScale(const QString &datasetId, double scale)
     const QMutexLocker lock(&valueScaleMutex());
     if (scale > 0.0 && std::isfinite(scale) && scale != 1.0)
         valueScales().insert(datasetId, scale);
-    else
+    else {
         valueScales().remove(datasetId);
+        displayUnitLabels().remove(datasetId);   // no scale, no other unit to name
+    }
 }
 
 double BackendClient::displayValueScale(const QString &datasetId)
 {
     const QMutexLocker lock(&valueScaleMutex());
     return valueScales().value(datasetId, 1.0);
+}
+
+void BackendClient::setDisplayUnitLabel(const QString &datasetId, const QString &unit)
+{
+    const QMutexLocker lock(&valueScaleMutex());
+    if (unit.isEmpty())
+        displayUnitLabels().remove(datasetId);
+    else
+        displayUnitLabels().insert(datasetId, unit);
+}
+
+QString BackendClient::displayUnitLabel(const QString &datasetId)
+{
+    const QMutexLocker lock(&valueScaleMutex());
+    return displayUnitLabels().value(datasetId);
 }
 
 visivo::units::BrightnessOffers BackendClient::brightnessUnits(const QString &bunit) const
@@ -1688,7 +1747,12 @@ BackendCubePreviewResult BackendClient::requestPreview(const QString &datasetId,
         result.error = error;
         return result;
     }
-    const QJsonObject object = QJsonDocument::fromJson(payload).object();
+    return parseCubePreview(QJsonDocument::fromJson(payload).object());
+}
+
+BackendCubePreviewResult BackendClient::parseCubePreview(const QJsonObject &object)
+{
+    BackendCubePreviewResult result;
     result.valid = object.value(QStringLiteral("valid")).toBool(false);
     result.error = object.value(QStringLiteral("error")).toString();
     result.width = object.value(QStringLiteral("width")).toInt();
@@ -1700,6 +1764,13 @@ BackendCubePreviewResult BackendClient::requestPreview(const QString &datasetId,
     const QJsonValue threshold = object.value(QStringLiteral("default_threshold"));
     result.hasDefaultThreshold = threshold.isDouble();
     result.defaultThreshold = threshold.toDouble();
+    const QJsonArray defaultRange = object.value(QStringLiteral("default_range")).toArray();
+    if (defaultRange.size() == 2 && defaultRange.at(0).isDouble() && defaultRange.at(1).isDouble()
+        && defaultRange.at(1).toDouble() > defaultRange.at(0).toDouble()) {
+        result.hasDefaultRange = true;
+        result.defaultRangeLow = defaultRange.at(0).toDouble();
+        result.defaultRangeHigh = defaultRange.at(1).toDouble();
+    }
     // Which preview it is (#320). An older backend sends none of these and
     // only makes strided previews: the caller then assumes its own stride.
     result.source = object.value(QStringLiteral("source")).toString();
@@ -1711,6 +1782,27 @@ BackendCubePreviewResult BackendClient::requestPreview(const QString &datasetId,
                                 QStringLiteral("compression"), result.error);
     if (!result.error.isEmpty()) {
         result.valid = false;
+    }
+    // The default line mask (#755): on the preview's own grid, so one byte per
+    // voxel of it. One that does not decode or does not fit leaves the plain
+    // view, the preview itself is still good.
+    const QJsonObject mask = object.value(QStringLiteral("default_mask")).toObject();
+    if (!mask.isEmpty()) {
+        QString maskError;
+        const QByteArray bytes = decodePayload(mask, QStringLiteral("data_base64"),
+                                               QStringLiteral("compression"), maskError);
+        const qsizetype voxels = static_cast<qsizetype>(result.width) * result.height * result.depth;
+        if (maskError.isEmpty() && voxels > 0 && bytes.size() == voxels) {
+            result.defaultMaskData = bytes;
+            result.defaultMask = mask;
+            result.defaultMask.remove(QStringLiteral("data_base64"));
+        } else {
+            qWarning().noquote() << QStringLiteral("[preview] default mask dropped: %1")
+                                            .arg(maskError.isEmpty()
+                                                         ? QStringLiteral("%1 bytes for %2 voxels")
+                                                                   .arg(bytes.size()).arg(voxels)
+                                                         : maskError);
+        }
     }
     return result;
 }
@@ -3173,21 +3265,10 @@ BackendVbtSubsetResult BackendClient::requestVbtSubset(const QString &datasetId,
     return result;
 }
 
-static QJsonObject buildTabularQueryBody(const BackendTabularQueryRequest &req)
+QJsonArray BackendClient::tabularFiltersJson(const std::vector<BackendTabularFilter> &filters)
 {
-    QJsonObject body{
-        { QStringLiteral("dataset_id"), req.datasetId },
-        { QStringLiteral("limit"), req.limit },
-        { QStringLiteral("offset"), req.offset },
-    };
-    if (!req.fields.isEmpty()) {
-        QJsonArray fields;
-        for (const QString &field : req.fields)
-            fields.append(field);
-        body.insert(QStringLiteral("fields"), fields);
-    }
-    QJsonArray filters;
-    for (const auto &f : req.filters) {
+    QJsonArray array;
+    for (const auto &f : filters) {
         QJsonObject item{ { QStringLiteral("op"), f.op } };
         if (f.shape == QStringLiteral("box")) {
             item.insert(QStringLiteral("name"), f.name);
@@ -3214,8 +3295,25 @@ static QJsonObject buildTabularQueryBody(const BackendTabularQueryRequest &req)
             item.insert(QStringLiteral("field"), f.field);
             item.insert(QStringLiteral("value"), f.value);
         }
-        filters.append(item);
+        array.append(item);
     }
+    return array;
+}
+
+static QJsonObject buildTabularQueryBody(const BackendTabularQueryRequest &req)
+{
+    QJsonObject body{
+        { QStringLiteral("dataset_id"), req.datasetId },
+        { QStringLiteral("limit"), req.limit },
+        { QStringLiteral("offset"), req.offset },
+    };
+    if (!req.fields.isEmpty()) {
+        QJsonArray fields;
+        for (const QString &field : req.fields)
+            fields.append(field);
+        body.insert(QStringLiteral("fields"), fields);
+    }
+    const QJsonArray filters = BackendClient::tabularFiltersJson(req.filters);
     body.insert(QStringLiteral("filters"), filters);
     if (req.randomSample)
         body.insert(QStringLiteral("random_sample"), true);
@@ -3279,6 +3377,12 @@ QJsonObject catalogueDiagnosticsBody(const BackendCatalogueDiagnosticsRequest &r
     body.insert(QStringLiteral("field"), req.field);
     body.insert(QStringLiteral("weight_field"), req.weightField);
     body.insert(QStringLiteral("bins"), std::clamp(req.bins, 4, 512));
+    if (!req.percentiles.isEmpty()) {
+        QJsonArray asked;
+        for (double p : req.percentiles)
+            asked.append(p);
+        body.insert(QStringLiteral("percentiles"), asked);
+    }
     return body;
 }
 
@@ -3491,6 +3595,25 @@ visivo::bhhistory::SeriesResult BackendClient::blackHoleSeries(
     return visivo::bhhistory::parseSeries(object);
 }
 
+visivo::runlog::Answer BackendClient::runLogRead(const visivo::runlog::Request &req) const
+{
+    QString transportError;
+    int status = 0;
+    const QByteArray payload = performPost(
+            QUrl(m_baseUrl + QStringLiteral("/v1/simulations/run_log/read")),
+            QJsonDocument(visivo::runlog::body(req)), transportError, nullptr, &status);
+    const QJsonObject object = QJsonDocument::fromJson(payload).object();
+    if (!transportError.isEmpty() || object.isEmpty()) {
+        visivo::runlog::Answer failed;
+        failed.error = status == 404 || status == 405
+                ? QStringLiteral("This backend cannot read run logs; update it.")
+                : !transportError.isEmpty() ? transportError
+                                            : QStringLiteral("The backend sent no log.");
+        return failed;
+    }
+    return visivo::runlog::parse(object);
+}
+
 visivo::massfn::Population BackendClient::boxPopulationFollowingTask(
         const QString &datasetId, const QString &blackHoleDatasetId,
         visivo::BackendTaskControl *control) const
@@ -3598,6 +3721,14 @@ BackendCatalogueDiagnosticsResponse BackendClient::parseCatalogueDiagnostics(
     result.minimum = object.value(QStringLiteral("minimum")).toDouble();
     result.maximum = object.value(QStringLiteral("maximum")).toDouble();
     result.mean = object.value(QStringLiteral("mean")).toDouble();
+    result.sum = object.contains(QStringLiteral("sum"))
+            ? object.value(QStringLiteral("sum")).toDouble()
+            : std::numeric_limits<double>::quiet_NaN();
+    for (const QJsonValue &value : object.value(QStringLiteral("percentiles")).toArray()) {
+        const QJsonObject p = value.toObject();
+        result.percentiles.append({ p.value(QStringLiteral("percentile")).toDouble(),
+                                    p.value(QStringLiteral("value")).toDouble() });
+    }
     result.stddev = object.value(QStringLiteral("stddev")).toDouble();
     if (!object.value(QStringLiteral("weighted_mean")).isNull())
         result.weightedMean = object.value(QStringLiteral("weighted_mean")).toDouble();
@@ -3675,6 +3806,7 @@ BackendImageResult BackendClient::requestImage(const QString &datasetId) const
     if (!result.error.isEmpty()) {
         result.valid = false;
     }
+    applyImageDisplayScale(result, datasetId);
     return result;
 }
 
@@ -3709,6 +3841,7 @@ BackendImageResult BackendClient::requestImagePreview(const QString &datasetId,
     if (!result.error.isEmpty()) {
         result.valid = false;
     }
+    applyImageDisplayScale(result, datasetId);
     return result;
 }
 
@@ -3739,6 +3872,7 @@ BackendImageTileResult BackendClient::requestImageTile(const QString &datasetId,
     if (!result.error.isEmpty()) {
         result.valid = false;
     }
+    applyImageDisplayScale(result, datasetId);
     return result;
 }
 

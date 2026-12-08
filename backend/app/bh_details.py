@@ -1228,12 +1228,16 @@ class RunUnits:
 
 def resolve_units(snapshot: str | Path | None = None, *, omega0: float | None = None,
                   omega_lambda: float | None = None, hubble: float | None = None,
-                  comoving: bool | None = None, t_max: float = 1.0) -> RunUnits:
+                  comoving: bool | None = None, t_max: float = 1.0,
+                  parameters: str | Path | None = None) -> RunUnits:
     """The units of the logs: the code units of the run's snapshot (its
     parameter file or the defaults 1e10 Msun/h, kpc/h, km/s) and its
     cosmology, or values typed for a run without one. Without a Hubble
     parameter the masses and lengths are left in units of 1/h and no cosmic
-    time is given (the redshift needs none)."""
+    time is given (the redshift needs none). ``parameters`` is the run's
+    parameter file, for logs that have no snapshot beside them (the text logs
+    of issue #595): it gives the units, Omega_0, Omega_Lambda, h and whether
+    the run is comoving, where the snapshot's header would."""
     from . import gadget_snapshot as gs  # noqa: PLC0415
 
     notes: list[str] = []
@@ -1247,13 +1251,32 @@ def resolve_units(snapshot: str | Path | None = None, *, omega0: float | None = 
         omega0 = header.omega0 if omega0 is None else omega0
         omega_lambda = header.omega_lambda if omega_lambda is None else omega_lambda
         hubble = header.hubble if hubble is None else hubble
+    elif parameters:
+        path = Path(parameters)
+        units = gs._from_params(path, units)
+        source = f"the run's parameter file ({path.name})"
+        values = gs.parameter_values(path)
+        for key, name in (("Omega0", "omega0"), ("OmegaLambda", "omega_lambda"),
+                          ("HubbleParam", "hubble")):
+            try:
+                typed = float(values[key])
+            except (KeyError, ValueError):
+                continue
+            if name == "omega0" and omega0 is None:
+                omega0 = typed
+            elif name == "omega_lambda" and omega_lambda is None:
+                omega_lambda = typed
+            elif name == "hubble" and hubble is None:
+                hubble = typed
     if comoving is None:
         if header is not None:
             comoving = bool(units.comoving)
+        elif units.comoving is not None:
+            comoving = bool(units.comoving)
         else:
             comoving = t_max <= 1.0 + 1e-6
-            notes.append("No snapshot given: the time of the logs is taken as a scale factor "
-                         "(a comoving run) because no entry is above 1.")
+            notes.append("No snapshot or parameter file given: the time of the logs is taken "
+                         "as a scale factor (a comoving run) because no entry is above 1.")
     h = hubble if hubble and hubble > 0 else None
     per_h = bool(units.hubble_units)
     if per_h and h is None:

@@ -18,6 +18,7 @@
 #include "TestSharedRows.h"
 #include "TestLinkedCameraSync.h"
 #include "TestSnapshotTimelineSteps.h"
+#include "TestBrightnessUnitPrefs.h"
 #include "TestSpectralUnitConvert.h"
 #include "TestCubeRegionGeom.h"
 #include "TestCubeToolGate.h"
@@ -49,14 +50,17 @@
 #include "TestPublicationFigure.h"
 #include "TestVlkbPosString.h"
 #include "TestSkyOverlap.h"
+#include "TestCatalogueReproject.h"
 #ifdef VISIVO_TEST_ASTRO_MATCH
 #include "TestAstroMatch.h"
+#include "TestCubeSky.h"
 #endif
 #include "TestCatalogueCosmology.h"
 #include "TestFitsHeaderCard.h"
 #include "TestViewerModeState.h"
 #include "TestLutEditorPrefs.h"
 #include "TestRemoteLevels.h"
+#include "TestDefaultMask.h"
 #include "TestLutHistogram.h"
 #include "TestRemoteCameraPreset.h"
 #include "TestCatalogueSelection.h"
@@ -74,6 +78,7 @@
 #include "TestRecentReopen.h"
 #include "TestColourBarTicks.h"
 #include "TestColourBarLayout.h"
+#include "TestViewportRefitGate.h"
 #include "TestIsoLevels.h"
 #include "TestSequentialColors.h"
 #include "TestImageLayerContext.h"
@@ -125,8 +130,14 @@
 #include "TestSnapshotMovieLive.h"
 #include "TestProductRecipe.h"
 #include "TestExternalMap.h"
+#include "TestLinkViewsMessage.h"
+#include "TestMomentRange.h"
 #include "TestLineFitComponents.h"
 #include "TestSessionRemoval.h"
+#include "TestOpenSelection.h"
+#include "TestLayerSelection.h"
+#include "TestLayerSwipe.h"
+#include "TestImagePanels.h"
 #include "TestLassoReplay.h"
 #include "TestSharedSelection.h"
 #include "TestSharedSelectionLink.h"
@@ -139,7 +150,9 @@
 #include "TestDiagnosticsTask.h"
 #include "TestAlmaArchive.h"
 #include "TestParticleProfiles.h"
+#include "TestSelectionStatistics.h"
 #include "TestMassFunctions.h"
+#include "TestRunLog.h"
 #include "TestParticleSmooth.h"
 #include "TestSnapshotState.h"
 #include "TestParticleTableRule.h"
@@ -174,6 +187,7 @@ int main(int argc, char *argv[])
     { TestLinkedCameraSync     t; status |= QTest::qExec(&t, argc, argv); }
     { TestSnapshotTimelineSteps t; status |= QTest::qExec(&t, argc, argv); }
     { TestSpectralUnitConvert t; status |= QTest::qExec(&t, argc, argv); }
+    { TestBrightnessUnitPrefs t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeRegionGeom   t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeToolGate     t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueToolGate t; status |= QTest::qExec(&t, argc, argv); }
@@ -204,14 +218,17 @@ int main(int argc, char *argv[])
     { TestPublicationFigure t; status |= QTest::qExec(&t, argc, argv); }
     { TestVlkbPosString    t; status |= QTest::qExec(&t, argc, argv); }
     { TestSkyOverlap       t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCatalogueReproject t; status |= QTest::qExec(&t, argc, argv); }
 #ifdef VISIVO_TEST_ASTRO_MATCH
     { TestAstroMatch       t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCubeSky          t; status |= QTest::qExec(&t, argc, argv); }
 #endif
     { TestCatalogueCosmology       t; status |= QTest::qExec(&t, argc, argv); }
     { TestFitsHeaderCard   t; status |= QTest::qExec(&t, argc, argv); }
     { TestViewerModeState  t; status |= QTest::qExec(&t, argc, argv); }
     { TestLutEditorPrefs   t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteLevels     t; status |= QTest::qExec(&t, argc, argv); }
+    { TestDefaultMask      t; status |= QTest::qExec(&t, argc, argv); }
     { TestLutHistogram     t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteCameraPreset t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueSelection t; status |= QTest::qExec(&t, argc, argv); }
@@ -230,6 +247,7 @@ int main(int argc, char *argv[])
     { TestThresholdShare   t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarTicks   t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarLayout  t; status |= QTest::qExec(&t, argc, argv); }
+    { TestViewportRefitGate t; status |= QTest::qExec(&t, argc, argv); }
     { TestIsoLevels        t; status |= QTest::qExec(&t, argc, argv); }
     { TestSequentialColors t; status |= QTest::qExec(&t, argc, argv); }
     { TestImageLayerContext t; status |= QTest::qExec(&t, argc, argv); }
@@ -272,8 +290,14 @@ int main(int argc, char *argv[])
     { TestParticleFrame    t; status |= QTest::qExec(&t, argc, argv); }
     { TestProductRecipe    t; status |= QTest::qExec(&t, argc, argv); }
     { TestExternalMap      t; status |= QTest::qExec(&t, argc, argv); }
+    { TestLinkViewsMessage t; status |= QTest::qExec(&t, argc, argv); }
+    { TestMomentRange      t; status |= QTest::qExec(&t, argc, argv); }
     { TestLineFitComponents t; status |= QTest::qExec(&t, argc, argv); }
     { TestSessionRemoval   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestOpenSelection    t; status |= QTest::qExec(&t, argc, argv); }
+    { TestLayerSelection   t; status |= QTest::qExec(&t, argc, argv); }
+    { TestLayerSwipe       t; status |= QTest::qExec(&t, argc, argv); }
+    { TestImagePanels      t; status |= QTest::qExec(&t, argc, argv); }
     { TestLassoReplay      t; status |= QTest::qExec(&t, argc, argv); }
     { TestSharedSelection  t; status |= QTest::qExec(&t, argc, argv); }
     { TestSharedSelectionLink t; status |= QTest::qExec(&t, argc, argv); }
@@ -285,8 +309,10 @@ int main(int argc, char *argv[])
     { TestParticleLayers t; status |= QTest::qExec(&t, argc, argv); }
     { TestDiagnosticsTask t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleProfiles t; status |= QTest::qExec(&t, argc, argv); }
+    { TestSelectionStatistics t; status |= QTest::qExec(&t, argc, argv); }
     { TestAlmaArchive t; status |= QTest::qExec(&t, argc, argv); }
     { TestMassFunctions t; status |= QTest::qExec(&t, argc, argv); }
+    { TestRunLog t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleSmooth t; status |= QTest::qExec(&t, argc, argv); }
     { TestSnapshotState t; status |= QTest::qExec(&t, argc, argv); }
     { TestParticleTableRule t; status |= QTest::qExec(&t, argc, argv); }
