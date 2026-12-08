@@ -57,8 +57,9 @@ AxesBox axesBoxOf(vtkCubeAxesActor *actor)
         box.lo[a] = set ? ranges[a][0] : b[2 * a];
         box.hi[a] = set ? ranges[a][1] : b[2 * a + 1];
     }
-    box.labelled = { bool(actor->GetXAxisLabelVisibility()), bool(actor->GetYAxisLabelVisibility()),
-                     bool(actor->GetZAxisLabelVisibility()) };
+    box.labelled = { bool(actor->GetXAxisLabelVisibility() && actor->GetXAxisVisibility()),
+                     bool(actor->GetYAxisLabelVisibility() && actor->GetYAxisVisibility()),
+                     bool(actor->GetZAxisLabelVisibility() && actor->GetZAxisVisibility()) };
     box.valid = true;
     return box;
 }

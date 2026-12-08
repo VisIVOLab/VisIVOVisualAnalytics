@@ -3334,6 +3334,7 @@ protected:
     vtkSmartPointer<vtkCubeAxesActor> wcs3dAxesActor;
     // The render hook that does it, and the renderer it is on.
     unsigned long m_wcs3dAxesStartTag{ 0 };
+    std::array<bool, 3> m_wcs3dAxisShown{ true, true, true };   // false: looked along, blanked
     unsigned m_wcs3dRefreshCount{ 0 };   // see visivo::boxAxisRangeTop
     vtkWeakPointer<vtkRenderer> m_wcs3dAxesRenderer;
     // What the box prints (title and five labels per axis), kept for the vector
