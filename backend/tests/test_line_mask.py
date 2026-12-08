@@ -820,6 +820,86 @@ def test_a_streamed_cube_of_noise_gets_no_mask(monkeypatch):
         sess._executor.shutdown(wait=False)
 
 
+def test_the_masked_copy_goes_when_the_scale_turns_to_log(monkeypatch):
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    cube = np.abs(_cube(shape=(64, 160, 160), spikes=6000, spike_lo=5.0, spike_hi=60.0, line=2.5)) + 0.1
+    sess = _streamed_session(cube, monkeypatch, target_voxels=200_000)
+    try:
+        sess._start_line_mask_in_background()
+        _wait_for_mask(sess)
+        assert sess._line_mask is not None
+        shared = sess._vtk_intensity_array
+        sess._set_default_mask_on_thread(True)
+        assert sess._unmasked_array is shared
+        # Linear, masked, then log: only the log10 copy is held beside the cube.
+        sess._set_log_scalars_on_thread(True)
+        assert sess._unmasked_array is None and sess._vtk_intensity_array is shared
+        # Mask off while in log, then back to values: still no copy.
+        sess._set_default_mask_on_thread(False)
+        sess._set_log_scalars_on_thread(False)
+        assert sess._unmasked_array is None
+        assert sess._image_data.GetPointData().GetScalars() is shared
+        assert np.array_equal(vtk_to_numpy(shared).reshape(cube.shape), cube)
+        # Mask on, log, back to values with the mask still on: masked again.
+        sess._set_default_mask_on_thread(True)
+        sess._set_log_scalars_on_thread(True)
+        sess._set_log_scalars_on_thread(False)
+        keep = sess._line_mask.slab(0, cube.shape[0])
+        drawn = vtk_to_numpy(sess._vtk_intensity_array).reshape(cube.shape)
+        assert sess._unmasked_array is shared and np.array_equal(drawn[keep], cube[keep])
+        assert (drawn[~keep] == sess._vmin).all()
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_the_cube_maximum_is_read_in_slabs(monkeypatch):
+    import app.render_session._scene as scene
+    monkeypatch.setattr(scene, "_MASK_SLAB", 160 * 160 * 5)           # five channels at a time
+    cube = _cube(shape=(64, 160, 160), line=3.0)
+    cube[37, 5, 5] = np.nan
+    cube[41, 7, 7] = np.inf
+    cube[50, 9, 9] = 123.0
+    sess = _session_with_cube(cube)
+    try:
+        assert sess._line_mask_top() == 123.0
+        cube[:] = np.nan
+        sess._line_mask_data_max = None
+        sess._vmax = 7.5
+        assert sess._line_mask_top() == 7.5                            # nothing finite: the cube's maximum
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_a_search_that_cannot_start_leaves_the_levels_final(monkeypatch):
+    import threading
+    cube = _cube(shape=(64, 160, 160), line=3.0)
+    sess = _streamed_session(cube, monkeypatch, target_voxels=200_000)
+    try:
+        def refuse(self, *a, **k):
+            raise RuntimeError("can't start new thread")
+        monkeypatch.setattr(threading.Thread, "start", refuse)
+        sess._start_line_mask_in_background()                          # must not raise
+        assert sess._line_mask_pending is False and sess.levels()["pending"] is False
+        assert sess._line_mask is None and sess.levels()["default_mask"] is None
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
+def test_a_search_at_stride_one_reads_a_copy_not_the_shared_cube(monkeypatch):
+    import threading
+    cube = _cube(shape=(64, 160, 160), line=3.0)
+    seen = {}
+    import app.line_mask as lm
+    monkeypatch.setattr(lm, "default_line_mask", lambda preview: seen.setdefault("p", preview) and None)
+    sess = _streamed_session(cube, monkeypatch, target_voxels=10 ** 9)  # stride 1
+    try:
+        sess._start_line_mask_in_background()
+        _wait_for_mask(sess)
+        assert seen["p"].shape == cube.shape and not np.shares_memory(seen["p"], cube)
+    finally:
+        sess._executor.shutdown(wait=False)
+
+
 def test_a_streamed_cube_through_the_mask_in_log_and_back(monkeypatch):
     from vtkmodules.util.numpy_support import vtk_to_numpy
     cube = np.abs(_cube(shape=(64, 160, 160), spikes=6000, spike_lo=5.0, spike_hi=60.0, line=2.5)) + 0.1

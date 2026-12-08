@@ -515,13 +515,11 @@ class SceneMixin:
         stride = preview_stride(cube.shape)
         # Blanks are 0 in the shared cube; as NaN in the local preview. The
         # decision is the same (ATCA: 99.8 % of the voxels in common).
-        preview = np.ascontiguousarray(cube[::stride, ::stride, ::stride])
         shape = cube.shape
         vmin, vmax = self._vmin, self._vmax
         plain = (self._default_threshold, self._default_range)
-        self._line_mask_pending = True
 
-        def search() -> None:
+        def search(preview: np.ndarray) -> None:
             try:
                 found = default_line_mask(preview)
                 if found is not None:
@@ -532,7 +530,17 @@ class SceneMixin:
             finally:
                 self._line_mask_pending = False
 
-        threading.Thread(target=search, name=f"line-mask-{self.session_id}", daemon=True).start()
+        # Pending only once the thread is running: a read or a start that fails
+        # (memory) must not leave the client polling for ever. Always a copy:
+        # at stride 1 a slice would be a view into the shared cube.
+        try:
+            preview = np.array(cube[::stride, ::stride, ::stride], order="C", copy=True)
+            self._line_mask_pending = True
+            threading.Thread(target=search, args=(preview,),
+                             name=f"line-mask-{self.session_id}", daemon=True).start()
+        except Exception:  # noqa: BLE001 - the plain view
+            self._line_mask_pending = False
+            logger.exception("[render-session %s] default mask not started", self.session_id)
 
     def _select_default_view(self, masked: bool) -> None:
         """The default threshold and colour range are the mask view's or the
@@ -568,8 +576,17 @@ class SceneMixin:
         (the floor where nothing is positive) on the log scale. Cached in values."""
         data_max = getattr(self, "_line_mask_data_max", None)
         if data_max is None:
-            finite = self._cube_np[np.isfinite(self._cube_np)]
-            data_max = float(finite.max()) if finite.size else float(self._vmax)
+            # A slab of channels at a time: a streamed cube is gigabytes, and a
+            # boolean of the whole cube plus the finite copy would be a spike.
+            cube = self._cube_np
+            best = -np.inf
+            step = max(1, _MASK_SLAB // max(1, cube.shape[1] * cube.shape[2]))
+            for z0 in range(0, cube.shape[0], step):
+                part = cube[z0:z0 + step]
+                finite = part[np.isfinite(part)]
+                if finite.size:
+                    best = max(best, float(finite.max()))
+            data_max = best if np.isfinite(best) else float(self._vmax)
             self._line_mask_data_max = data_max
         if self._line_mask_log():
             return float(np.log10(data_max)) if data_max > 0 else float(self._log_floor)
@@ -650,6 +667,10 @@ class SceneMixin:
         from ..line_mask import mask_slabs  # noqa: PLC0415
         plane = self._cube_np.shape[1] * self._cube_np.shape[2]
         if self._line_mask_log():
+            # The values' masked copy of a streamed cube is not drawn: released
+            # (it is made again when the scale returns to values).
+            if self._cube_reader is not None:
+                self._release_masked_copy()
             # The copy is plain log10 or already masked with another fill: only
             # the excluded voxels are written, no log10 is redone. Back to
             # plain, it is made again from the cube.
@@ -669,6 +690,17 @@ class SceneMixin:
         if self._image_data is not None:
             self._image_data.Modified()
 
+    def _release_masked_copy(self) -> None:
+        """Give the shared cube back as the values' array and let the masked copy
+        of a streamed cube go (what the log10 copy shown instead does not need:
+        the values return, masked again, when the scale does)."""
+        if self._unmasked_array is not None:
+            self._vtk_intensity_array = self._unmasked_array
+            self._unmasked_array = None                 # the copy is freed here
+            if self._image_data is not None and not self._line_mask_log():
+                self._image_data.GetPointData().SetScalars(self._vtk_intensity_array)
+        self._line_mask_fill = None
+
     def _bake_line_mask_values(self, masked: bool, plane: int) -> None:
         """The values' array through the mask, or plain again. A cube streamed in
         by the shared-memory reader (issue #769) is its own array, which must
@@ -680,12 +712,7 @@ class SceneMixin:
         shared = self._cube_reader is not None
         img = self._image_data
         if shared and not masked:
-            if self._unmasked_array is not None:
-                self._vtk_intensity_array = self._unmasked_array
-                self._unmasked_array = None             # the copy is freed here
-                if img is not None and not self._line_mask_log():
-                    img.GetPointData().SetScalars(self._vtk_intensity_array)
-            self._line_mask_fill = None
+            self._release_masked_copy()
             return
         if shared and self._unmasked_array is None:
             copy = numpy_to_vtk(self._cube_flat_view, deep=True,

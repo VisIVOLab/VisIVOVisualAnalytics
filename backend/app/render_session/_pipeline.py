@@ -595,7 +595,12 @@ class PipelineMixin:
                     self._slice_vmax = float(np.percentile(sample, 99.0))
                     # The default line mask of the whole cube (issue #769),
                     # found on a decimated read in the background.
-                    self._start_line_mask_in_background()
+                    try:
+                        self._start_line_mask_in_background()
+                    except Exception:  # noqa: BLE001 - the plain view; the cut-over goes on
+                        self._line_mask_pending = False
+                        logger.exception("[render-session %s] default mask not started",
+                                         self.session_id)
                     logger.info(
                         "[render-session %s] cube complete percentiles "
                         "(stride=%d sample=%d): threshold=%.4g slice_vmin=%.4g "
