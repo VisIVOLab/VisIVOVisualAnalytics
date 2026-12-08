@@ -158,7 +158,7 @@ temperature, particle count*, is the diagram of the simulation group's own
 post-processing tool: x the Density block as it is stored (log10, code units),
 y the run's own temperature block (`TEMP`, in K, not derived from the internal
 energy), one count per particle, 500 × 500 bins over the range of the data. It
-is greyed when the snapshot has no `TEMP` block. On a Dianoga zoom-in snapshot
+is greyed when the snapshot has no `TEMP` block. On a zoom-in production snapshot
 this choice puts every particle in the same one of the 250,000 bins as numpy's
 `hist2d` of the logarithms does, with the simulation group's definition (their
 script takes the logarithm of the float32 blocks in float32, which moves a few

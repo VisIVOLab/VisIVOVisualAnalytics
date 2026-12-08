@@ -893,7 +893,7 @@ The simulation group's diagram of a Gadget snapshot (issue #707) is
 `RHO` block in code units against the stored `TEMP` block (declared in K), a count
 per particle, over the data range. The bins of a logarithmic axis are equal in
 log10, so the counts equal numpy's `hist2d(log10(rho), log10(temp), bins=500)` of the
-float64 logarithms bin by bin (checked on a Dianoga zoom-in snapshot: none of the
+float64 logarithms bin by bin (checked on a zoom-in production snapshot: none of the
 250,000 bins differs); the group's script takes the logarithm in float32, which
 moves a few particles in 10^5 across a bin edge and is not reproduced.
 
