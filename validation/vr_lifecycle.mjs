@@ -336,12 +336,14 @@ function cdp(url) {
   const STICKY = new Set(['Page.enable', 'Page.addScriptToEvaluateOnNewDocument', 'Emulation.setFocusEmulationEnabled', 'Emulation.setUserAgentOverride']);
   const sticky = [];
   let replaying = false;
-  const send = async (method, params = {}) => {
+  // Every DevTools call is bounded (#568): a socket that never opens or a
+  // call never answered fails with its method's name, not at the run's limit.
+  const send = async (method, params = {}, ms = 60000) => {
     if (STICKY.has(method) && !replaying) sticky.push([method, params]);
-    await ready;
+    await timed(ready, ms, `DevTools connection (for ${method})`);
     const i = ++id;
     ws.send(JSON.stringify({ id: i, method, params }));
-    const m = await new Promise((r) => waiting.set(i, r));
+    const m = await timed(new Promise((r) => waiting.set(i, r)), ms, method).catch((err) => { waiting.delete(i); throw err; });
     if (m.error) throw new Error(`${method}: ${m.error.message}`);
     return m.result;
   };
@@ -372,7 +374,7 @@ function cdp(url) {
         if (!id) return Promise.reject(new Error('page: the app frame has no context yet'));
         params.contextId = id;
       }
-      return send('Runtime.evaluate', params);
+      return send('Runtime.evaluate', params, ms + 15000);
     };
     let r;
     try {
@@ -717,7 +719,9 @@ try {
   const loaded = await waitFor(c, `!!(window.__vrState.open && window.__vrState.cube && /upload/.test(document.getElementById('load-status').textContent))`, 60000);
   check('cube loaded', loaded.value, `${loaded.ms} ms; ${await c.evaluate(`document.getElementById('load-status').textContent.replace(/\\n/g, ' | ')`)}`);
   results.timings.loadMs = loaded.ms;
-  await sleep(500);
+  // Three frames of the page drawn after the load, bounded, before the picture is read (#568).
+  await c.evaluate(`new Promise((r) => { let k = 0; const t = setTimeout(() => r(k), 10000);
+    (function next() { requestAnimationFrame(() => { if (++k >= 3) { clearTimeout(t); r(k); } else next(); }); })(); })`, 15000);
   const drawn = await c.evaluate('window.__vrDrawnFraction()');
   check('first frame draws the cube', drawn.fraction > 0.003, `${(100 * drawn.fraction).toFixed(2)} % of ${drawn.w}×${drawn.h}`);
   // The backend's render sessions are not the page's errors (a runner may have

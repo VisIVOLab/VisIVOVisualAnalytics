@@ -77,7 +77,8 @@ fits.writeto(sys.argv[1],np.stack([-x+.5*y,-y-.5*x,-.3*z]).astype(np.float32)*10
   // The crop seen and grabbed on a velocity field (#277): Range is the crop
   // tool here; a face's dot dragged with the mouse moves that face, one undo step.
   await c.evaluate(`window.__vrMenu.act({ type: 'press', id: 'tab:range' })`);
-  await new Promise((r) => setTimeout(r, 300));
+  // The box is drawn by the frames after the tab opens: wait for it, bounded (#568).
+  await waitFor(c, '(() => { const s = window.__vrCrop.get(); return s.on && s.lines >= 24; })()', 10000);
   const fc = await c.evaluate('window.__vrCrop.get()');
   const mouse = (type, x, y, buttons = 0) => c.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
   let grabbed = null;

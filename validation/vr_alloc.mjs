@@ -106,7 +106,7 @@ export const GL_PROBE = `(() => {
 /** The GPU process of Chrome `pid`: its memory footprint (MB), from the host. */
 export function gpuProcessMB(chromePid) {
   if (!chromePid) return null;
-  const ps = spawnSync('ps', ['-axo', 'pid=,ppid=,rss=,command=']);
+  const ps = spawnSync('ps', ['-axo', 'pid=,ppid=,rss=,command='], { timeout: 10000 });
   if (ps.status !== 0) return null;
   const rows = String(ps.stdout).split('\n').map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean);
   const gpu = rows.find((r) => Number(r[2]) === chromePid && /--type=gpu-process/.test(r[4]));
