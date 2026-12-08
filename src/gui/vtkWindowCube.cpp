@@ -7038,13 +7038,8 @@ void vtkWindowCube::refreshVolumeColorbar()
     // are drawn in Min's colour, those above Max in Max's.
     {
         const double threshold = ui->lineThreshold->text().toDouble();
-        QString caption = u"threshold %1"_s.arg(QString::number(threshold, 'g', 3));
-        if (threshold < lo)
-            caption += u" < Min"_s;
-        else if (threshold > hi)
-            caption += u" > Max"_s;
         this->m_volumeColorbar->setThreshold(this->volumeScalePosition(threshold, lo, hi),
-                                             caption);
+                                             visivo::colourbar::thresholdCaption(threshold, lo, hi));
     }
     this->m_volumeColorbar->show();
     this->refreshFieldBars3d();   // one bar per field, beside this one (issue #525)

@@ -1908,6 +1908,23 @@ protected:
     bool m_lodShownExplicit{ false };
     /// What the camera's set on screen is (empty when none or explicit).
     CubeLodAuto::Signature m_lodShownSignature;
+    /// What the set on screen was built from, to build it again when the default
+    /// mask (#769) is switched: the blocks are drawn through the mask while the
+    /// volume is, and the cache keeps them as the backend sent them.
+    struct LodShownSet
+    {
+        CubeLodPlan::Plan plan;
+        CubeLodPlan::Inputs inputs;
+        bool automatic{ false };
+        bool masked{ false };
+    };
+    std::optional<LodShownSet> m_lodShown;
+    /// The refined set on screen no longer matches the volume's mask (the switch
+    /// was turned, or the mask came): rebuild it, from the cache where it can.
+    void refreshLodMask();
+    /// True while the volume is drawn through the default mask: the refined
+    /// blocks and the preview pieces around them are drawn through it too.
+    bool lodThroughMask() const;
     /// Blocks already read, shared with the volumes that draw them; up to
     /// twice the detail budget (plus the set shown, whose arrays outlive
     /// their eviction while drawn).

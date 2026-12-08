@@ -41,6 +41,7 @@
 #include "CubeLodVolumes.h"
 #include "CubeVRController.h"
 #include "CubeViewportGeometry.h"
+#include "DefaultMask.h"
 #include "HostMemory.h"
 #include "Settings.h"
 
@@ -70,6 +71,7 @@
 #include <QTimer>
 #include <QtConcurrent>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -166,6 +168,7 @@ struct vtkWindowCube::LodPending
     bool automatic{ false };          ///< planned by the camera, not by Refine Selected Box
     CubeLodAuto::Signature signature;
     CubeLodPlan::Plan plan;
+    CubeLodPlan::Inputs inputs;       ///< the plan's inputs, to plan the same set again
     CubeLodGeometry::Dims cubeShape{ 0, 0, 0 };
     CubeLodGeometry::Sampling preview;
     /// The preview image the coarse pieces will be cut from: if the window
@@ -609,6 +612,7 @@ void vtkWindowCube::startLodFetch(const CubeLodPlan::Plan &plan, const CubeLodPl
     pending->automatic = automatic;
     pending->signature = CubeLodAuto::signatureOf(plan);
     pending->plan = plan;
+    pending->inputs = in;
     pending->cubeShape = cube;
     pending->preview = this->m_displaySampling;
     pending->previewImage = previewImage;
@@ -798,6 +802,9 @@ void vtkWindowCube::applyLodSet()
         return;
     }
 
+    // The default mask (#769) is applied to every block of the set, so the refined
+    // view never shows the haze the masked preview hides.
+    const bool masked = this->lodThroughMask();
     std::vector<CubeLodAssembly::Block> assembly;
     std::vector<CubeLodVolumes::Block> blocks;
     QString fineSource;
@@ -833,10 +840,25 @@ void vtkWindowCube::applyLodSet()
         fineSource = r.meta.source;
         CubeLodVolumes::Block vb;
         vb.geometry = CubeLodAssembly::geometryOf(b, pending->cubeShape, preview);
-        vb.key = fineKey(b.node, pending->plan.nodeSize);
-        if (this->m_lod && this->m_lod->holds(vb.key, vb.geometry))
+        vb.key = fineKey(b.node, pending->plan.nodeSize) + (masked ? ":m" : "");
+        const bool held = this->m_lod && this->m_lod->holds(vb.key, vb.geometry);
+        if (held)
             ++keptOnGpu;
-        vb.array = r.array;   // shared with the cache, not copied
+        if (!masked) {
+            vb.array = r.array;   // shared with the cache, not copied
+        } else if (!held) {
+            // Through the default mask (#769): a copy, since the cache keeps the
+            // block as the backend sent it for a view drawn without the mask.
+            vb.array = vtkSmartPointer<vtkFloatArray>::New();
+            vb.array->SetName("intensity");
+            vb.array->SetNumberOfComponents(1);
+            vb.array->SetNumberOfTuples(r.array->GetNumberOfTuples());
+            visivo::defmask::applyMaskToBlock(
+                    r.array->GetPointer(0), vb.array->GetPointer(0), got, b.samples.lo, b.sampling,
+                    this->m_defaultMaskSampling,
+                    reinterpret_cast<const std::uint8_t *>(this->m_defaultMaskData.constData()),
+                    this->m_defaultMaskDims, static_cast<float>(this->currentCubeInvisibleSentinel));
+        }
         assembly.push_back(b);
         blocks.push_back(std::move(vb));
     }
@@ -848,13 +870,16 @@ void vtkWindowCube::applyLodSet()
     previewImage->GetExtent(extent);
     const CubeLodGeometry::Dims previewShape{ extent[1] - extent[0] + 1, extent[3] - extent[2] + 1,
                                               extent[5] - extent[4] + 1 };
-    const auto *previewValues = static_cast<const float *>(previewImage->GetScalarPointer());
-    const vtkMTimeType previewTime = previewImage->GetMTime();
+    // The pieces around the box are cut from what the volume draws: the masked
+    // copy of the preview, or the preview itself.
+    vtkImageData *piecesImage = masked ? this->m_maskedVolume.GetPointer() : previewImage;
+    const auto *previewValues = static_cast<const float *>(piecesImage->GetScalarPointer());
+    const vtkMTimeType previewTime = piecesImage->GetMTime();
     for (const CubeLodAssembly::Block &b :
          CubeLodAssembly::coarsePieces(pending->cubeShape, preview, pending->plan.cubeBox)) {
         CubeLodVolumes::Block vb;
         vb.geometry = CubeLodAssembly::geometryOf(b, pending->cubeShape, preview);
-        vb.key = coarseKey(b, previewImage, previewTime);
+        vb.key = coarseKey(b, piecesImage, previewTime);
         if (this->m_lod && this->m_lod->holds(vb.key, vb.geometry))
             ++keptOnGpu;
         else
@@ -895,10 +920,9 @@ void vtkWindowCube::applyLodSet()
     this->m_lodStatus = CubeLodStatus::detailText(pending->plan.level, fineSource, fineBox,
                                                   this->m_previewSource, this->m_previewLevel,
                                                   int(preview.scale));
-    // The refined blocks come from the cube itself: the default mask (#755) is
-    // not applied to a refined view, and the status line says so.
-    if (this->m_defaultMaskLocal && this->m_defaultMaskWanted)
-        this->m_lodStatus += u" - drawn without the default mask"_s;
+    if (masked)
+        this->m_lodStatus += u" - through the default mask"_s;
+    this->m_lodShown = LodShownSet{ pending->plan, pending->inputs, pending->automatic, masked };
     ui->vtkCube->renderWindow()->Render();
     const qint64 swapMs = swapTimer.elapsed();
     this->statusBar()->showMessage(this->m_lodStatus, pending->automatic ? 6000 : 15000);
@@ -921,6 +945,38 @@ void vtkWindowCube::applyLodSet()
                                   .arg(this->m_lodStatus);
 }
 
+bool vtkWindowCube::lodThroughMask() const
+{
+    // refreshMaskedVolume holds the copy exactly while the volume is drawn through
+    // the mask (Local, switch on, a mask that fits this grid). The blocks live in
+    // the preview's frame, so the copy's grid must be the preview's. Blocks are
+    // drawn in Composite only (CubeLodGate), where the excluded value is the
+    // invisible one (no MinIP plateau).
+    auto *preview = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
+    if (!this->m_maskedVolume || !preview || this->m_maskedAbove)
+        return false;
+    int a[6], b[6];
+    preview->GetExtent(a);
+    this->m_maskedVolume->GetExtent(b);
+    return std::equal(a, a + 6, b);
+}
+
+void vtkWindowCube::refreshLodMask()
+{
+    if (!this->m_lodShown || !this->m_lod || !this->m_lod->active()
+        || this->m_lodShown->masked == this->lodThroughMask())
+        return;
+    // A view that can no longer show the set (Remote, MIP...) drops it through
+    // updateRefineBoxAction; reading it again would only fetch what is not drawn.
+    if (!this->lodGate().active)
+        return;
+    // What is drawn is the other view of the mask: the preview shows the right
+    // one at once, and the set is read again (the cache has the blocks).
+    const LodShownSet again = *this->m_lodShown;
+    this->clearLod();
+    this->startLodFetch(again.plan, again.inputs, again.automatic);
+}
+
 void vtkWindowCube::clearLod(const QString &why, bool dropCache)
 {
     // A request in flight is dropped: its blocks are ignored as they come,
@@ -936,6 +992,7 @@ void vtkWindowCube::clearLod(const QString &why, bool dropCache)
         this->m_lod->clear();
     this->m_lodShownExplicit = false;
     this->m_lodShownSignature = CubeLodAuto::Signature{};
+    this->m_lodShown.reset();
     if (dropCache && this->m_lodCache)
         this->m_lodCache->clear();
     if (wasShown) {

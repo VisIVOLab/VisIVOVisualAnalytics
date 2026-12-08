@@ -182,6 +182,35 @@ void TestDefaultMask::voxelsOutsideTheMaskTakeTheInvisibleValue()
     QCOMPARE(dst[7], 8.f);
 }
 
+void TestDefaultMask::aRefinedBlockKeepsTheVoxelsThePreviewKeeps()
+{
+    // A cube of 8 voxels along x; the mask sits on a block-mean preview of
+    // stride 2 (4 samples, voxels 2 and 3 are the one it keeps).
+    const std::array<int, 3> maskDims{ 4, 1, 1 };
+    const std::uint8_t mask[4] = { 0, 1, 0, 0 };
+    const Sampling grid = Sampling::blockMean(2);
+    // The finest level: voxels 2..7 as a block with ghosts would read them.
+    const std::vector<float> fine{ 1, 2, 3, 4, 5, 6 };
+    std::vector<float> out(fine.size(), 0.f);
+    const auto kept = applyMaskToBlock(fine.data(), out.data(), { 6, 1, 1 }, { 2, 0, 0 },
+                                       Sampling::strided(1), grid, mask, maskDims, -9.f);
+    QCOMPARE(kept, std::size_t(2));
+    const std::vector<float> expected{ 1, 2, -9, -9, -9, -9 };
+    QCOMPARE(out, expected);
+    // A level that is the preview's own grid keeps exactly the mask's voxels.
+    const std::vector<float> same{ 10, 20, 30, 40 };
+    std::vector<float> same2(4, 0.f);
+    QCOMPARE(applyMaskToBlock(same.data(), same2.data(), { 4, 1, 1 }, { 0, 0, 0 }, grid, grid, mask,
+                              maskDims, -9.f),
+             std::size_t(1));
+    QCOMPARE(same2, (std::vector<float>{ -9, 20, -9, -9 }));
+    // A block that starts partway (ghost-first samples of a node) reads from its own origin.
+    std::vector<float> node(3, 0.f);
+    applyMaskToBlock(same.data() + 1, node.data(), { 3, 1, 1 }, { 1, 0, 0 }, grid, grid, mask, maskDims,
+                     -9.f);
+    QCOMPARE(node, (std::vector<float>{ 20, -9, -9 }));
+}
+
 void TestDefaultMask::theExcludedValueIsNeutralInEveryBlendMode()
 {
     // Composite and MIP: the invisible value below the data, no opacity to open.

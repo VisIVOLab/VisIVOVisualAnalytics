@@ -24,6 +24,7 @@ private slots:
     void aRegionMapsFromItsOwnOrigin();
     void aGridPastTheMasksLastSampleIsClamped();
     void voxelsOutsideTheMaskTakeTheInvisibleValue();
+    void aRefinedBlockKeepsTheVoxelsThePreviewKeeps();
     void theExcludedValueIsNeutralInEveryBlendMode();
     void aMinimumIntensityRayIgnoresTheExcludedVoxels();
     void theLargestFiniteValueSkipsBlanks();

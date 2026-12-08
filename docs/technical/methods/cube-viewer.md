@@ -188,7 +188,12 @@ statistics read the cube, and the copy is released when the switch is off, the
 view is Remote or the data are replaced. The mask is mapped to the displayed
 grid per axis by the nearest preview sample (`Sampling::index`), so it is also
 repeated over a full-resolution cube or a region. Blocks refined from a finer
-pyramid level (Refine Selected Box) are drawn from the cube, without the mask.
+pyramid level (automatic refinement and Refine Selected Box) go through the same
+mask: each block sample takes the mask voxel its cube position falls in
+(`applyMaskToBlock`), the pieces of the preview around the box are cut from the
+masked copy, and the blocks are masked copies, so the block cache keeps what the
+backend sent and a view without the mask reuses it. Turning the switch makes the
+set on screen again from the cache (`refreshLodMask`).
 In MinIP the ray takes the smallest value before the opacity, so a voxel outside
 the mask holds a value just above the data instead (the opacity is closed
 there): a value below the data would win every ray that crosses an excluded

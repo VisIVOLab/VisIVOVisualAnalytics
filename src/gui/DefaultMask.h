@@ -207,6 +207,24 @@ inline std::size_t applyMask(const float *src, float *dst, const std::array<int,
     return kept;
 }
 
+/// A block of a refined level (the level-of-detail view, #769) through the same
+/// mask: ``src`` holds the block's samples (x fastest, ``dims`` of them) whose
+/// first sample is index ``first`` of a grid that samples the cube as ``block``.
+/// Each sample takes the mask voxel its cube position falls in, as the
+/// preview's own voxels do (axisIndex), so a refined view and the preview it
+/// refines keep and drop the same voxels. Returns the number of samples kept.
+inline std::size_t applyMaskToBlock(const float *src, float *dst, const std::array<int, 3> &dims,
+                                    const std::array<int, 3> &first,
+                                    const CubeLodGeometry::Sampling &block,
+                                    const CubeLodGeometry::Sampling &maskGrid, const std::uint8_t *mask,
+                                    const std::array<int, 3> &maskDims, float invisible)
+{
+    const auto xs = axisIndex(dims[0], first[0], block, maskGrid, maskDims[0]);
+    const auto ys = axisIndex(dims[1], first[1], block, maskGrid, maskDims[1]);
+    const auto zs = axisIndex(dims[2], first[2], block, maskGrid, maskDims[2]);
+    return applyMask(src, dst, dims, mask, maskDims, xs, ys, zs, invisible);
+}
+
 } // namespace visivo::defmask
 
 #endif // DefaultMask_h

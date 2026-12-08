@@ -332,8 +332,11 @@ after *Load Full Resolution* or a region load each voxel of the mask is repeated
 over the voxels it stands for, so the edge of the emission follows the mask's
 grid. The 2-D panes, the pointer readout and the statistics always read the
 cube, and the isosurface is drawn at the threshold on the cube. A box refined
-at a finer level (*Refine Selected Box*, automatic refinement) is drawn without
-the mask, and the status line says so. Switching between *Local* and *Remote*
+at a finer level (*Refine Selected Box*, automatic refinement) is drawn through
+the mask too, so the refined view shows no more noise than the preview; the
+status line says "through the default mask". The mask has the preview's
+resolution: at a finer level each of its voxels is repeated over the voxels it
+stands for. Switching between *Local* and *Remote*
 keeps the switch where it is, and a threshold or range you typed with it.
 
 ### Threshold, colour range and colour bar

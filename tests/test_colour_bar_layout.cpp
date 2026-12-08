@@ -173,6 +173,21 @@ void TestColourBarLayout::thresholdCaptionSaysWhenOutsideTheRange()
     QCOMPARE(cb::thresholdCaption(3.0, 0.0, 1.0), u"threshold 3 > Max"_s);
 }
 
+void TestColourBarLayout::aThresholdTakenFromMinIsNotBelowIt()
+{
+    // The default mask starts the threshold at the colour range's Min (#769): the
+    // field keeps it as a float, Min is a double, and either side of it by a
+    // float step must read as inside the bar. A real offset still reads outside.
+    const double lo = -0.0623912345678;
+    const double hi = 3.7;
+    for (const double t : { double(float(lo)), double(std::nextafter(float(lo), -1.f)),
+                            double(std::nextafter(float(lo), 1.f)) })
+        QCOMPARE(cb::thresholdCaption(t, lo, hi), cb::thresholdCaption(lo, lo, hi));
+    QVERIFY(!cb::thresholdCaption(double(std::nextafter(float(lo), -1.f)), lo, hi).contains(u"Min"_s));
+    QVERIFY(cb::thresholdCaption(lo - 1e-3, lo, hi).endsWith(u"< Min"_s));
+    QVERIFY(cb::thresholdCaption(hi + 1e-3, hi - 1., hi).endsWith(u"> Max"_s));
+}
+
 void TestColourBarLayout::slimBarKeepsTheStripAndThreeTicks()
 {
     // No title, note or caption: the strip, its ticks and a little padding.
