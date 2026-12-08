@@ -40,7 +40,7 @@ for k in ('BUNIT', 'BSCALE', 'BZERO'):
 fits.writeto(sys.argv[2], m, h, overwrite=True)
 print(int((m == 1).sum()), int((m == 2).sum()))
 `;
-  const r = spawnSync(python, ['-c', code, cube, out], { encoding: 'utf8' });
+  const r = spawnSync(python, ['-c', code, cube, out], { encoding: 'utf8', timeout: 120000 });
   if (r.status !== 0) throw new Error(`could not write the synthetic mask: ${r.stderr}`);
   const [n1, n2] = r.stdout.trim().split(/\s+/).map(Number);
   return { path: out, n1, n2 };
@@ -56,7 +56,7 @@ ids, n = np.unique(d[d > 0], return_counts=True)
 print(json.dumps({"shape": list(d.shape), "cdelt3": h.get("CDELT3"), "counts": {str(int(i)): int(c) for i, c in zip(ids, n)},
   "history": " ".join(str(x) for x in h.get("HISTORY", []))}))
 `;
-  const r = spawnSync(python, ['-c', code, path], { encoding: 'utf8' });
+  const r = spawnSync(python, ['-c', code, path], { encoding: 'utf8', timeout: 120000 });
   if (r.status !== 0) throw new Error(r.stderr);
   return JSON.parse(r.stdout);
 }

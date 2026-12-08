@@ -85,11 +85,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      # Bounded three times, each well under the job's 25 minutes (#568): each
+      # group of checks (6 min) and the whole run (18 min) inside the script,
+      # then `timeout` from outside (20 min), which ends node even when its
+      # own timers cannot fire, and the step's own limit. A run takes ~8 min.
       - name: Browser smoke of the VR page
+        timeout-minutes: 21
         run: |
           CHROME="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
-          node validation/vr_lifecycle.mjs --smoke --regressions --python python --chrome "$CHROME" \
-               --gl swiftshader --timeout-min 18 --out "$RUNNER_TEMP/vr_smoke"
+          rc=0
+          timeout --kill-after=30s 20m \
+            node validation/vr_lifecycle.mjs --smoke --regressions --python python --chrome "$CHROME" \
+                 --gl swiftshader --timeout-min 18 --out "$RUNNER_TEMP/vr_smoke" || rc=$?
+          if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+            echo "::error::the browser smoke did not end within 20 minutes and was stopped (see the last lines above)"
+          fi
+          exit "$rc"
 
       - name: Keep the smoke's results
         if: failure()
