@@ -17092,7 +17092,11 @@ bool vtkWindowCube::volumeThroughMask() const
     if (!this->m_defaultMaskWanted)
         return false;
     // Local: the masked copy is what the volume draws (it is not made for a grid
-    // the mask does not map to). Remote: the session draws through its mask.
+    // the mask does not map to). Remote: the session draws through its mask. The
+    // switch is taken as already on the session: for the moment between the
+    // set_default_mask going out and the backend drawing through the mask, an
+    // explicit transfer function (a non-linear scale) carries the floor on the
+    // plain volume. The session's own ramp, and every later one, is right.
     return this->m_effectiveRenderMode == RenderMode::Remote ? this->m_defaultMaskRemote.has_value()
                                                              : this->m_maskedVolume != nullptr;
 }

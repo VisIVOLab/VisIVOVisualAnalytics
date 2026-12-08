@@ -171,8 +171,9 @@ together), and the range's top is the 99th percentile of the kept voxels
 the ramp keeps closed: a threshold at the minimum, where they sit (Composite,
 MIP), is taken a millionth of the span above it, and in a minimum-intensity
 projection the opacity is closed above the data as before. With the mask on and
-a threshold the user has not typed, the threshold is the mask's start value in
-every blend mode.
+a threshold the user has not typed (or carried from a fixed range or a
+surface level of another output), the threshold is the mask's start value in
+every blend mode; a threshold the user set is never replaced.
 
 Local and Remote use the same function: the preview answer carries the mask
 (`default_mask` of [`POST /v1/cube/preview`](../backend-api/cube.md#post-v1cubepreview)),

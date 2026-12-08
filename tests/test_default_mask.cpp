@@ -480,3 +480,23 @@ void TestDefaultMask::aThresholdThatIsNotTheMasksStartIsPutBack()
     // A typed threshold survives the switch: the adoption leaves it.
     QVERIFY(!adopt(info, true, true, false).threshold.has_value());
 }
+
+void TestDefaultMask::aUnitChangeRescalesTheMasksNumbers()
+{
+    // Jy/beam to mJy/beam: the mask's start and range follow the view, so a blend
+    // switch after the change finds the start where the threshold field is.
+    Info info = infoWith();
+    info.threshold = 0.0102;
+    info.range = Range{ 0.0102, 0.0176 };
+    const Info mjy = rescaled(info, 1000.0);
+    QCOMPARE(mjy.threshold, 10.2);
+    QCOMPARE(mjy.range->first, 10.2);
+    QCOMPARE(mjy.range->second, 17.6);
+    QCOMPARE(*mjy.plainThreshold, 7000.0);
+    QCOMPARE(mjy.plainRange->first, -1000.0);
+    QCOMPARE(mjy.voxels, info.voxels);
+    // The field was rescaled the same way: nothing is stale, so nothing is reset.
+    QVERIFY(!startIsStale(0.0102 * 1000.0, mjy, true, false));
+    // Without the rescale the old numbers would read the new field as stale.
+    QVERIFY(startIsStale(0.0102 * 1000.0, info, true, false));
+}

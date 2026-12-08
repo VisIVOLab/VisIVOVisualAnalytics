@@ -45,6 +45,20 @@ struct Info
     bool enabled = false;
 };
 
+/// The same numbers in another brightness unit: ``factor`` times each one.
+inline Info rescaled(Info info, double factor)
+{
+    const auto scale = [factor](Range r) { return Range{ r.first * factor, r.second * factor }; };
+    info.threshold *= factor;
+    if (info.range)
+        info.range = scale(*info.range);
+    if (info.plainThreshold)
+        info.plainThreshold = *info.plainThreshold * factor;
+    if (info.plainRange)
+        info.plainRange = scale(*info.plainRange);
+    return info;
+}
+
 inline std::optional<Range> readRange(const QJsonValue &v)
 {
     const QJsonArray a = v.toArray();

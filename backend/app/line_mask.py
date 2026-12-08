@@ -143,7 +143,7 @@ class LineMask(NamedTuple):
     through the mask starts at ``threshold`` with the colour map over
     ``low``..``high``: the masked voxels' own values, from their 5th percentile
     (never below the median: the mask, not a cut, selects the voxels) to their
-    99.9th, so the bulk of a faint line is not at the dark end of the map."""
+    99th, so the bulk of a faint line is not at the dark end of the map."""
     mask: np.ndarray
     voxels: int
     median: float

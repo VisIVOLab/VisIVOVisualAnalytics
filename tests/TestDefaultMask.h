@@ -38,4 +38,5 @@ private slots:
     void theFloorNeverReachesTheMinimumWhereTheExcludedVoxelsSit();
     void theFloorIsTheBackendsFloor();
     void aThresholdThatIsNotTheMasksStartIsPutBack();
+    void aUnitChangeRescalesTheMasksNumbers();
 };
