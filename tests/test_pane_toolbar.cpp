@@ -6,6 +6,7 @@
 //
 // A process of its own: it needs QtWidgets, which VisIVOTests does not link.
 
+#include "ElidedLabel.h"
 #include "PaneToolbar.h"
 
 #include "theme/SegmentedToggle.h"
@@ -228,6 +229,48 @@ private slots:
         bar.setLayoutState(4, false);
         segments(bar)[1]->click();
         QCOMPARE(flip.size(), 1);
+    }
+
+    void imageWindowModeRow_sharesTheToolbarRowAndTheHintGivesWay()
+    {
+        // The image window's Mode strip and its hint, as vtkWindowImage builds them.
+        PaneToolbar bar;
+        auto *row = new ShrinkableRow;
+        auto *lay = new QHBoxLayout(row);
+        lay->setContentsMargins(0, 0, 0, 0);
+        auto *label = new QLabel(u"Mode"_s, row);
+        auto *modes = new SegmentedToggle(row);
+        for (const char *name : { "Pan", "Probe", "Region", "Ruler", "Annotate" })
+            modes->addItem(QString::fromLatin1(name));
+        auto *shapes = new SegmentedToggle(row);   // shown while Region is armed
+        for (const char *name : { "Box", "Circle", "Poly", "Annulus", "Point", "Line", "Path" })
+            shapes->addItem(QString::fromLatin1(name));
+        auto *hint = new ElidedLabel(row);
+        hint->setText(u"drag: colour range · middle-drag: pan · wheel: zoom"_s);
+        lay->addWidget(label);
+        lay->addWidget(modes);
+        lay->addWidget(shapes);
+        lay->addWidget(hint, 1);
+        bar.addWindowWidget(row);
+        bar.linkedButton()->hide();
+
+        // One row: the mode strip is a direct child of the toolbar, right of 1 / 2 / 4.
+        QCOMPARE(row->parentWidget(), &bar);
+        auto *barLayout = qobject_cast<QHBoxLayout *>(bar.layout());
+        QVERIFY(barLayout);
+        QCOMPARE(barLayout->indexOf(row), barLayout->indexOf(bar.paneCountToggle()) + 1);
+
+        // The hint wants its whole text but does not hold the row open for it.
+        QVERIFY(hint->sizeHint().width() > 100);
+        QCOMPARE(hint->minimumSizeHint().width(), 0);
+        // Nor do the strips: the toolbar's minimum is the 1 / 2 / 4 toggle and little more.
+        QVERIFY(row->sizeHint().width() > 500);
+        QVERIFY(bar.minimumSizeHint().width() < 250);
+        bar.resize(bar.minimumSizeHint().width(), 30);
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar));
+        QVERIFY(hint->width() < hint->sizeHint().width());
+        QVERIFY(bar.width() >= bar.minimumSizeHint().width());
     }
 };
 

@@ -149,6 +149,10 @@ void vtkWindowImage::buildPanelsChrome()
     auto *toolbar = new PaneToolbar(ui->viewerContainer);
     this->m_panelToolbar = toolbar;
     toolbar->linkedButton()->hide();
+    // The interaction mode (Pan / Probe / Region / Ruler / Annotate) and its hint sit in the same
+    // row, to the right of 1 / 2 / 4, where the cube window has its 3D / 2D switch.
+    if (this->m_modeRow)
+        toolbar->addWindowWidget(this->m_modeRow);
     ui->viewerVLayout->insertWidget(0, toolbar);
     QObject::connect(toolbar, &PaneToolbar::paneCountRequested, this,
                      &vtkWindowImage::requestPanelCount);
