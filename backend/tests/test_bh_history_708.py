@@ -598,9 +598,10 @@ def test_the_mergers_are_worked_out_once_per_setting_and_handed_out_as_copies(tm
     first.clear()
     assert {m["absorbed"] for m in index.mergers()} == {102, 107}
     index.mergers()
-    assert len(calls) == 1
+    assert len(calls) == 0                          # the build saved the default setting's
     index.mergers(mass_tolerance=0.6)
-    assert len(calls) == 2
+    index.mergers(mass_tolerance=0.6)
+    assert len(calls) == 1
 
 
 def test_a_failed_open_of_the_lock_file_does_not_keep_the_thread_lock(tmp_path, monkeypatch):

@@ -59,7 +59,8 @@ import os
 import re
 import threading
 import time
-from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, wait, FIRST_COMPLETED
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -195,7 +196,11 @@ def source_files(source: str | Path, sniff: bool = True) -> list[Path]:
         return [p]
     if not p.is_dir():
         raise ValueError(f"{p} is neither a black-hole details file nor a folder of them.")
-    every = sorted(f for f in p.iterdir() if f.is_file() and not f.name.startswith("."))
+    # scandir: the type comes with the directory entry, so a folder of thousands of task
+    # files costs one listing, not one stat each (a metadata round trip per file on Lustre).
+    with os.scandir(p) as entries:
+        every = sorted(Path(e.path) for e in entries
+                       if not e.name.startswith(".") and e.is_file())
     named = [f for f in every if _is_task_name(f.name)]
     if named or not sniff:
         if not named:
@@ -353,13 +358,14 @@ def _head_hash(path: Path, length: int) -> str:
 
 
 def _atomic_json(path: Path, value) -> None:
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+    # Process and thread: two readers saving the same summary must not share a temporary file.
+    tmp = path.with_name(path.name + f".{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(json.dumps(value))
     os.replace(tmp, path)
 
 
 def _atomic_npy(path: Path, array: np.ndarray) -> None:
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+    tmp = path.with_name(path.name + f".{os.getpid()}.{threading.get_ident()}.tmp")
     with open(tmp, "wb") as fh:
         np.save(fh, array)
     os.replace(tmp, path)
@@ -617,9 +623,21 @@ def _empty_tables() -> dict[str, np.ndarray]:
             "seeds": np.empty(0, SEED), "swallows": np.empty(0, SWALLOW)}
 
 
+def _read_manifest(root: Path) -> dict | None:
+    """The manifest of a finished index, None for none (or for a cache of another format)."""
+    try:
+        manifest = json.loads((root / "manifest.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(manifest, dict) or manifest.get("version") != VERSION:
+        return None
+    return manifest
+
+
 def _read_state(root: Path):
-    """The manifest and tables of a finished index, None for none (or for a
-    cache of another format).
+    """The manifest and every table of a finished index, None for none (or for a cache of
+    another format). Only a pass that changes the index needs the tables in memory: a reader
+    uses :class:`_LazyTables` and the summary instead.
 
     Read without the build lock: a build that publishes between the manifest
     and the tables removes the tables this manifest names, so a missing file
@@ -644,6 +662,51 @@ def _read_state(root: Path):
     return None
 
 
+class _LazyTables(Mapping):
+    """The tables of one generation, each read the first time it is asked for: a listing
+    needs none of them (the summary has what it shows), a history only the segments of one
+    black hole, and the events (tens of millions of rows on a full run) are read only by a
+    merger search with other settings than the saved ones."""
+
+    def __init__(self, root: Path, generation: int):
+        self.root, self.generation = root, generation
+        self._loaded: dict[str, np.ndarray] = {}
+        self._mapped: dict[str, np.ndarray] = {}
+
+    def _path(self, name: str) -> Path:
+        return self.root / f"{name}.{self.generation}.npy"
+
+    def __getitem__(self, name: str) -> np.ndarray:
+        if name not in _TABLE_NAMES:
+            raise KeyError(name)
+        if name not in self._loaded:
+            try:
+                self._loaded[name] = np.load(self._path(name))
+            except FileNotFoundError:
+                raise ValueError("The index was rebuilt while this was read: ask again.") from None
+        return self._loaded[name]
+
+    def mapped(self, name: str) -> np.ndarray:
+        """The table memory-mapped: only the pages a slice touches are read."""
+        if name in self._loaded:
+            return self._loaded[name]
+        if name not in self._mapped:
+            try:
+                self._mapped[name] = np.load(self._path(name), mmap_mode="r")
+            except FileNotFoundError:
+                raise ValueError("The index was rebuilt while this was read: ask again.") from None
+        return self._mapped[name]
+
+    def __iter__(self):
+        return iter(_TABLE_NAMES)
+
+    def __len__(self):
+        return len(_TABLE_NAMES)
+
+
+_TABLE_NAMES = tuple(_empty_tables())
+
+
 def _ranges(start: int, size: int) -> list[tuple[int, int | None]]:
     """[begin, end) pieces of the bytes [start, size) of a file; the last is
     open-ended, so what the file gains meanwhile is read too."""
@@ -651,26 +714,50 @@ def _ranges(start: int, size: int) -> list[tuple[int, int | None]]:
     return [(b, e) for b, e in zip(edges, edges[1:] + [None])] or [(start, None)]
 
 
+#: Threads that stat the task files of a folder at once: a stat is a round trip to the
+#: metadata (and, for the size, the storage) servers of a parallel file system, so thousands
+#: of them one after the other take minutes where sixteen at a time take a fraction of that.
+STAT_THREADS = 16
+
+
+def stat_files(paths: list[Path]) -> list[os.stat_result]:
+    """``os.stat`` of each path, in order, concurrently when there are many."""
+    if len(paths) < 2 * STAT_THREADS:
+        return [p.stat() for p in paths]
+    with ThreadPoolExecutor(STAT_THREADS) as pool:
+        return list(pool.map(os.stat, paths))
+
+
+def _same_inode(rec: dict, st: os.stat_result) -> bool:
+    """Whether the file is the one that was read: the inode and the change time, when the
+    record has them (an index made before they were kept is trusted on size and time)."""
+    return (rec.get("ino", st.st_ino) == st.st_ino
+            and rec.get("ctime_ns", st.st_ctime_ns) == st.st_ctime_ns)
+
+
 def _plan(files: list[Path], manifest: dict):
     """What to read: (jobs' file records, the files to drop, the manifest)."""
     known = {rec["name"]: rec for rec in manifest["files"]}
     todo, rebuilt = [], []
     seen = set()
-    for path in files:
-        st = path.stat()
+    for path, st in zip(files, stat_files(files)):
         seen.add(path.name)
         rec = known.get(path.name)
+        same = (rec is not None and st.st_size == rec["size"] and st.st_mtime_ns == rec["mtime_ns"]
+                and st.st_size >= rec["offset"])
+        if same and _same_inode(rec, st):
+            continue                        # unchanged: not even opened (a cold open is slow)
         if rec is not None and (st.st_size < rec["offset"]
                                 or _head_hash(path, rec["head_len"]) != rec["head"]):
             rebuilt.append(rec["id"])      # rewritten: read again from the start
             rec = None
+        elif same:
+            continue    # replaced or touched with its size and time kept, and its head as it was
         if rec is None:
             rec = {"name": path.name, "id": manifest["next_file"], "size": -1, "mtime_ns": 0,
                    "head": "", "head_len": 0, "offset": 0, "rows": 0, "tagged": 0, "refused": 0}
             manifest["next_file"] += 1
             manifest["files"] = [r for r in manifest["files"] if r["name"] != path.name] + [rec]
-        elif st.st_size == rec["size"] and st.st_mtime_ns == rec["mtime_ns"]:
-            continue                        # unchanged
         todo.append((path, rec, st))
     gone = [r["id"] for r in manifest["files"] if r["name"] not in seen]
     manifest["files"] = [r for r in manifest["files"] if r["name"] in seen]
@@ -694,11 +781,14 @@ def build_index(source: str | Path, *, workers: int | None = None,
     root.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
     with _locked(root):
-        state = _read_state(root)
-        manifest, tables = state if state else (
-            {"version": VERSION, "source": str(src.resolve()),
-             "generation": _generation_floor(root), "tables": 0,
-             "shards": [], "files": [], "next_file": 0}, _empty_tables())
+        # The manifest alone decides whether anything changed: the tables (tens of millions of
+        # events on a full run) are read only for a pass that has something to fold in.
+        manifest = _read_manifest(root)
+        had_index = manifest is not None
+        if manifest is None:
+            manifest = {"version": VERSION, "source": str(src.resolve()),
+                        "generation": _generation_floor(root), "tables": 0,
+                        "shards": [], "files": [], "next_file": 0}
         manifest["generation"] += 1
         todo, dropped = _plan(files, manifest)
         jobs = []
@@ -714,7 +804,10 @@ def build_index(source: str | Path, *, workers: int | None = None,
             # Nothing changed since the last look: the index on disk stays as it is.
             if progress is not None:
                 progress(1.0, f"The index of {len(files)} files is up to date")
-            return load_index(src)
+            return _warmed(load_index(src))
+        # The build lock is held, so nobody publishes another generation under this one.
+        tables = ({name: np.load(root / f"{name}.{manifest['tables']}.npy")
+                   for name in _empty_tables()} if had_index else _empty_tables())
         total = float(sum(j["weight"] for j in jobs)) or 1.0
         results: list = []
         try:
@@ -737,7 +830,23 @@ def build_index(source: str | Path, *, workers: int | None = None,
             for f in (root / "shards").iterdir():
                 if f.suffix == ".npy" and f.name not in named:
                     _unlink(f)
-    return load_index(src)
+        for old in root.glob("summary.*.json"):
+            if old.name != f"summary.{manifest['tables']}.json":
+                _unlink(old)
+        if progress is not None:
+            # Short of 1: the caller owns the end of the bar (the listing that follows).
+            progress(0.999, "Listing the black holes and matching the mergers "
+                            "(saved with the index)")
+        # Under the lock: a later build must not remove these tables before they are summarised.
+        return _warmed(load_index(src))
+
+
+def _warmed(index: "Index | None") -> "Index | None":
+    """``index`` with its summary made and saved (a no-op when it already is), so that the
+    pass that built the index pays for it, once, and every listing after it does not."""
+    if index is not None:
+        index.warm()
+    return index
 
 
 def _unlink(path: Path) -> None:
@@ -839,6 +948,7 @@ def _commit(root: Path, manifest: dict, tables: dict, todo, dropped: list[int], 
         if ends:
             rec["offset"] = max(ends)
         rec["size"], rec["mtime_ns"] = st.st_size, st.st_mtime_ns
+        rec["ino"], rec["ctime_ns"] = st.st_ino, st.st_ctime_ns
         # The bytes already read stay as they are; their start says it is the same file.
         rec["head_len"] = min(4096, rec["offset"])
         rec["head"] = _head_hash(path, rec["head_len"])
@@ -918,12 +1028,12 @@ def load_index(source: str | Path) -> "Index | None":
         hit = _LOADED.get(str(root))
     if hit and hit[0] == stamp:
         return hit[1]
-    state = _read_state(root)
-    if state is None:
+    manifest = _read_manifest(root)
+    if manifest is None:
         return None
-    # Keyed on the manifest the tables were read with, which may be a later one.
-    stamp = (state[0]["generation"], state[0].get("indexed_seconds"))
-    index = Index(src, root, *state)
+    # Keyed on the manifest the Index was made with, which may be a later one.
+    stamp = (manifest["generation"], manifest.get("indexed_seconds"))
+    index = Index(src, root, manifest)
     with _PROCESS_LOCKS_GUARD:
         _LOADED[str(root)] = (stamp, index)
     return index
@@ -1021,15 +1131,75 @@ def _same_as_previous(rows: np.ndarray) -> np.ndarray:
     return np.concatenate(([False], same))
 
 
+#: One row per black hole; ``seg_lo:seg_hi`` is where its segments are in the segment table.
+_BH = np.dtype([("id", "<u8"), ("n", "<i8"), ("segments", "<i4"), ("t_first", "<f8"),
+                ("t_last", "<f8"), ("mbh_first", "<f8"), ("mnow_last", "<f8"),
+                ("mbh_max", "<f8"), ("step_last", "<f8"),
+                ("x_first", "<f8"), ("y_first", "<f8"), ("z_first", "<f8"),
+                ("x_last", "<f8"), ("y_last", "<f8"), ("z_last", "<f8"),
+                ("seg_lo", "<i8"), ("seg_hi", "<i8")])
+
+
+#: The settings of a listing (the ones the window sends): ``(max_separation, mass_tolerance)``.
+DEFAULT_MERGER_KEY = (50.0, 0.2)
+
+
 @dataclass
 class Index:
     source: Path
     root: Path
     manifest: dict
-    tables: dict
+    tables: Mapping | None = None
     _table: np.ndarray | None = field(default=None, repr=False)
     _events: np.ndarray | None = field(default=None, repr=False)
     _mergers: dict = field(default_factory=dict, repr=False)
+    _extras: dict | None = field(default=None, repr=False)
+
+    def __post_init__(self):
+        if self.tables is None:
+            self.tables = _LazyTables(self.root, self.manifest["tables"])
+
+    # The summary: what a listing shows, saved beside the tables of its generation, so that a
+    # listing reads a few megabytes whatever the size of the index (the segments, the events
+    # and the shards stay where they are until a history or another search needs them).
+    def _summary_file(self, kind: str) -> Path | None:
+        generation = self.manifest.get("tables")
+        if generation is None or not self.root.is_dir():
+            return None
+        return self.root / f"summary.{generation}.{kind}"
+
+    def _extra(self, name: str):
+        """A saved answer of this generation (``mergers``, ``seeds``), None for none."""
+        if self._extras is None:
+            self._extras = {}
+            path = self._summary_file("json")
+            if path is not None:
+                try:
+                    loaded = json.loads(path.read_text())
+                    if isinstance(loaded, dict):
+                        self._extras = loaded
+                except (OSError, ValueError):
+                    pass
+        return self._extras.get(name)
+
+    def _save_extra(self, name: str, value) -> None:
+        """Keep an answer with the index. Best effort: a cache that cannot be written (a
+        read-only workspace) only costs the next process the work."""
+        self._extra(name)    # what is there, read once
+        self._extras[name] = value
+        path = self._summary_file("json")
+        if path is not None:
+            try:
+                _atomic_json(path, self._extras)
+            except OSError:
+                pass
+
+    def warm(self) -> None:
+        """Make and save the summary: the table of black holes, and the mergers and seeds
+        with the default settings (the ones a listing asks for)."""
+        self.bh_table()
+        self.seed_matches()
+        self.mergers()
 
     # What the logs hold.
     def totals(self) -> dict:
@@ -1046,7 +1216,8 @@ class Index:
     def stale(self) -> bool:
         """Whether the files changed since the index was made (a run in progress)."""
         try:
-            now = {p.name: p.stat() for p in source_files(self.source)}
+            files = source_files(self.source)
+            now = {p.name: st for p, st in zip(files, stat_files(files))}
         except (OSError, ValueError):
             return True
         recorded = {f["name"]: f for f in self.manifest["files"]}
@@ -1058,18 +1229,32 @@ class Index:
     def bh_table(self) -> np.ndarray:
         if self._table is not None:
             return self._table
+        path = self._summary_file("npy")
+        if path is not None:
+            try:
+                saved = np.load(path)
+                if saved.dtype == _BH:
+                    self._table = saved
+                    return saved
+            except (OSError, ValueError):
+                pass
+        self._table = self._make_bh_table()
+        if path is not None:
+            try:
+                _atomic_npy(path, self._table)
+            except OSError:
+                pass
+        return self._table
+
+    def _make_bh_table(self) -> np.ndarray:
         seg = self.tables["segments"]   # sorted by (id, t_first)
-        dt = np.dtype([("id", "<u8"), ("n", "<i8"), ("segments", "<i4"), ("t_first", "<f8"),
-                       ("t_last", "<f8"), ("mbh_first", "<f8"), ("mnow_last", "<f8"),
-                       ("mbh_max", "<f8"), ("step_last", "<f8"),
-                       ("x_first", "<f8"), ("y_first", "<f8"), ("z_first", "<f8"),
-                       ("x_last", "<f8"), ("y_last", "<f8"), ("z_last", "<f8")])
+        dt = _BH
         if not len(seg):
-            self._table = np.empty(0, dt)
-            return self._table
+            return np.empty(0, dt)
         ids, start = np.unique(seg["id"], return_index=True)
         out = np.empty(len(ids), dt)
         out["id"] = ids
+        out["seg_lo"], out["seg_hi"] = start, np.concatenate((start[1:], [len(seg)]))
         out["n"] = np.add.reduceat(seg["count"], start)
         out["segments"] = np.diff(np.concatenate((start, [len(seg)])))
         out["t_first"] = np.minimum.reduceat(seg["t_first"], start)
@@ -1099,7 +1284,6 @@ class Index:
             last["t_last"], last["mnow_last"], last["step_last"])
         for axis in "xyz":
             out[axis + "_last"] = last[axis + "_last"]
-        self._table = out
         return out
 
     def _extreme_segment(self, seg: np.ndarray, run: np.ndarray, *, last: bool) -> int:
@@ -1154,23 +1338,37 @@ class Index:
         """The rows of ``bh_id`` in time order, and how many repeated rows (the
         same step logged again: a run restarted from an earlier state) were
         dropped. Empty for an id the logs do not hold."""
-        seg = self.tables["segments"]
-        lo = np.searchsorted(seg["id"], np.uint64(bh_id), side="left")
-        hi = np.searchsorted(seg["id"], np.uint64(bh_id), side="right")
-        pieces = []
+        table = self.bh_table()
+        at = int(np.searchsorted(table["id"], np.uint64(bh_id)))
+        if at >= len(table) or int(table["id"][at]) != bh_id:
+            return np.empty(0, ROW), 0
+        # Only the segments of this black hole are read from the segment table (a mapped
+        # file), then only their slices of the shards, a few at a time.
+        segments = (self.tables.mapped("segments") if isinstance(self.tables, _LazyTables)
+                    else self.tables["segments"])
+        seg = np.array(segments[int(table["seg_lo"][at]):int(table["seg_hi"][at])])
         shards = self.manifest["shards"]
-        for s in seg[lo:hi]:
+
+        def piece(s):
             name = shards[int(s["shard"])]
             if not name:
-                continue
+                return None
             try:
                 data = np.load(self.root / "shards" / name, mmap_mode="r")
             except FileNotFoundError:
                 raise ValueError("The index was rebuilt while this was read: ask again.") from None
-            # Copied and released at once: a black hole spread over thousands of shards must not
-            # hold thousands of mappings (and file descriptors) open.
-            pieces.append(np.array(data[int(s["start"]):int(s["start"]) + int(s["count"])]))
+            # Copied and released at once: a black hole spread over thousands of shards must
+            # not hold thousands of mappings (and file descriptors) open.
+            out = np.array(data[int(s["start"]):int(s["start"]) + int(s["count"])])
             del data
+            return out
+
+        if len(seg) < 2 * STAT_THREADS:
+            found = [piece(s) for s in seg]
+        else:   # a cold open of a shard is a round trip to the file system: many at a time
+            with ThreadPoolExecutor(STAT_THREADS) as pool:
+                found = list(pool.map(piece, seg))
+        pieces = [p for p in found if p is not None]
         if not pieces:
             return np.empty(0, ROW), 0
         rows = _time_ordered(np.concatenate(pieces))
@@ -1186,6 +1384,16 @@ class Index:
         a black hole whose first row is at the seed's time (within ``window`` of
         it, relative) and the nearest to its position, if that is within
         ``max_distance`` (code length units), is that seed's."""
+        default = (max_distance, window) == (20.0, 0.01)
+        saved = self._extra("seeds") if default else None
+        if saved is not None:
+            return {int(i): {"time": t, "distance": d} for i, t, d in saved}
+        out = self._seed_matches(max_distance, window)
+        if default:
+            self._save_extra("seeds", [[i, m["time"], m["distance"]] for i, m in out.items()])
+        return out
+
+    def _seed_matches(self, max_distance: float, window: float) -> dict[int, dict]:
         seeds = self.tables["seeds"]
         table = self.bh_table()
         out: dict[int, dict] = {}
@@ -1227,7 +1435,11 @@ class Index:
         if found is None:
             if len(self._mergers) >= 8:   # a few parameter sets, not one per request
                 self._mergers.pop(next(iter(self._mergers)))
-            found = self._mergers[key] = self._infer_mergers(max_separation, mass_tolerance)
+            saved = self._extra("mergers") if key == DEFAULT_MERGER_KEY else None
+            found = self._mergers[key] = (saved if saved is not None
+                                          else self._infer_mergers(max_separation, mass_tolerance))
+            if saved is None and key == DEFAULT_MERGER_KEY:
+                self._save_extra("mergers", found)
         return [dict(m) for m in found]
 
     def _infer_mergers(self, max_separation: float, mass_tolerance: float) -> list[dict]:

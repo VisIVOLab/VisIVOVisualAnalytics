@@ -1266,7 +1266,18 @@ Progress is over the bytes read (the first 90 % of the bar; the rest is the
 listing and the merger matching, with their own notes); a cancel keeps the
 earlier index. A second call reads only the files that changed, from the end of
 their last complete line; when nothing changed it reads no log and answers
-"The index of N files is up to date" at once.
+"The index of N files is up to date" at once: the task files are listed once
+and stat-ed sixteen at a time (a file is opened only when its size or time
+changed), and the listing is read from a summary saved with the index
+(`summary.<generation>.npy`: one row per black hole with where its segments are;
+`summary.<generation>.json`: the mergers and seed matches of the default
+settings), so its cost is a few megabytes whatever the size of the logs. The
+segment, event and shard tables are not read for it. An index made before the
+summary existed gets it on its first listing (once, the slow way) and keeps it
+until the logs change; mergers with other `max_separation`/`mass_tolerance`
+are worked out from the tables on demand. `/series` reads the segments of the
+black holes asked for from the memory-mapped segment table and their slices of
+the shards, with sixteen shards opened at a time.
 
 **`POST /v1/simulations/bh_history/list`** answers from the index
 (`needs_index: true` when there is none): `black_holes`, `rows` (per black hole:

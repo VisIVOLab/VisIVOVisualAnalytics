@@ -281,8 +281,10 @@ void BlackHoleHistoryDialog::setBusy(bool busy)
     if (busy)
         m_cancel->setEnabled(true);
     m_progress->setVisible(busy);
-    if (busy)
+    if (busy) {
         m_progress->setRange(0, 0);
+        m_historyLoading = false;   // the status line is the reading's from here on
+    }
 }
 
 void BlackHoleHistoryDialog::chooseLogs()
@@ -546,14 +548,19 @@ void BlackHoleHistoryDialog::fetchSeries()
     const quint64 id = ++m_seriesId;   // an answer still on its way is no longer wanted
     if (ids.isEmpty()) {
         m_series = {};
+        this->showHistoryProgress(false, 0);
         this->draw();
         return;
     }
+    // The rows are selected by now (the table does that itself); this says the plot is on its way.
+    this->showHistoryProgress(true, ids.size());
     auto *watcher = new QFutureWatcher<bh::SeriesResult>(this);
     QObject::connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, id]() {
         watcher->deleteLater();
-        if (id == m_seriesId)
-            this->showSeries(watcher->result());
+        if (id != m_seriesId)
+            return;
+        this->showHistoryProgress(false, 0);
+        this->showSeries(watcher->result());
     });
     watcher->setFuture(QtConcurrent::run([url = m_source.backendUrl, token = m_source.backendToken,
                                           session = m_source.sessionId, req = this->request(), ids]() {
@@ -561,6 +568,22 @@ void BlackHoleHistoryDialog::fetchSeries()
         client.setSessionId(session);
         return client.blackHoleSeries(req, ids);
     }));
+}
+
+void BlackHoleHistoryDialog::showHistoryProgress(bool loading, int count)
+{
+    // While the logs are being read the bar and the status belong to that reading.
+    if (!m_read->isEnabled())
+        return;
+    m_progress->setVisible(loading);
+    if (!loading && m_historyLoading)
+        m_status->clear();   // the line was ours; an error or a note replaces it right after
+    m_historyLoading = loading;
+    if (loading) {
+        m_progress->setRange(0, 0);
+        m_status->setText(count == 1 ? u"Reading the history of the selected black hole..."_s
+                                     : u"Reading the histories of %1 black holes..."_s.arg(count));
+    }
 }
 
 void BlackHoleHistoryDialog::showSeries(const bh::SeriesResult &result)

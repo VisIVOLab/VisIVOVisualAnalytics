@@ -79,6 +79,7 @@ private:
     void queueSeries();
     void fetchSeries();
     void showSeries(const visivo::bhhistory::SeriesResult &result);
+    void showHistoryProgress(bool loading, int count);
     void draw();
     void selectIds(const QVector<qint64> &ids);
     QVector<qint64> selectedIds() const;
@@ -115,6 +116,7 @@ private:
     bool m_running{ false };
     quint64 m_runId{ 0 };
     quint64 m_seriesId{ 0 };
+    bool m_historyLoading{ false };   // the status line says a history is on its way
     QElapsedTimer m_elapsed;
     std::shared_ptr<visivo::BackendTaskControl> m_control;
     QFuture<visivo::bhhistory::Listing> m_future;
