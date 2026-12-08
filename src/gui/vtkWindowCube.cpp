@@ -17082,13 +17082,10 @@ void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
 
 QString vtkWindowCube::volumeBarTitle() const
 {
-    // A view drawn on the backend works in the file's own unit (its range and
-    // threshold come from the session): while it is on screen the bar says so,
-    // not the brightness unit the local views are shown in (issue #582).
-    const bool onBackend = this->m_effectiveRenderMode == RenderMode::Remote
-            || this->m_remoteSwitchInProgress;
-    const QString unit = (onBackend && !this->brightnessChoice().isEmpty()) ? this->m_codeBunit
-                                                                       : this->m_brightnessUnit;
+    // The unit shown, in every render mode: a view drawn on the backend has its
+    // range and threshold converted from the session's file unit (visivo::scaled),
+    // so its bar, ticks and threshold are in the unit the title names.
+    const QString unit = this->m_brightnessUnit;
     // With fields added the main one is titled as they are: name and unit.
     if (!m_fields.empty())
         return visivo::units::quantityLabel(this->mainFieldName(), unit);

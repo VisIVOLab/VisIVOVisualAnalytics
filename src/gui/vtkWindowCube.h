@@ -4189,8 +4189,18 @@ protected:
     /// What the 3-D view holds in the units shown before the switch (its threshold,
     /// the span it is drawn over, the Min..Max of the colour bar) becomes the same
     /// values in the new ones, so the bar and the threshold follow the switch at
-    /// once instead of waiting for the new preview.
+    /// once instead of waiting for the new preview. The same for a view drawn on
+    /// the backend: its session keeps the file's unit, the window converts.
     void rescaleVolumeForDisplayUnits(double oldScale, double newScale);
+    /// One factor over every number the 3-D colour state holds (the slider's
+    /// bounds, the data's and the session's range, the default range, the line
+    /// masks, the colour table, the threshold field), whichever unit switch
+    /// (a simulation's physical units, a radio brightness unit) asks for it.
+    void rescaleVolumeColourState(double factor);
+    /// What the window shows per unit of the file's own values: the dataset's
+    /// display scale. A render session works in the file's unit (its levels and
+    /// the values sent to it cross here, see visivo::scaled and toSessionUnits).
+    double sessionValueScale() const;
     /// The launch of the preview fetch, as the constructor starts it.
     void startRemotePreviewLoad();
 
@@ -4570,6 +4580,8 @@ protected:
     /// lowerBound/upperBound come from data (a preview), not the 0..1 placeholder.
     bool                  m_boundsFromData{ false };
     bool                  m_remoteRangeKnown{ false };
+    /// The session's data range, in the unit the window shows (the session's own
+    /// numbers times sessionValueScale(), taken in adoptRemoteLevels).
     double                m_remoteDataMin{ 0.0 };
     double                m_remoteDataMax{ 0.0 };
     QTimer               *m_remoteSwitchProgressTimer{ nullptr };

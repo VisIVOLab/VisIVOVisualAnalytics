@@ -19,4 +19,7 @@ private slots:
     void theBackendsThresholdIsNeverClamped();
     void sliderPositionStaysInRange();
     void theThresholdFieldShowsTheFloatItHolds();
+    void theSessionsLevelsComeInTheUnitShown();
+    void aScaleThatCannotBeAppliedChangesNothing();
+    void theSessionIsToldTheFilesUnit();
 };

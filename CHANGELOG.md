@@ -15,6 +15,13 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Cubes and images
 
+- **3-D view in Remote keeps one unit after a unit switch.** Changing a
+  simulation between code and physical units, or a radio cube's brightness
+  unit, while the 3-D view is drawn on the backend left the threshold in one
+  unit and the colour bar's range in another ("threshold 17.9 > Max"). The
+  window now shows the session's threshold, range and masks in the unit
+  displayed, in Local, Remote and Auto, and converts back to the file's unit
+  for what it sends to the session.
 - **Default 3-D view of a line cube (#755, #762, #766, #767, #768).** A cube
   with a spectral axis opens drawn through a default mask: the cube is lightly
   smoothed, clipped at 3.5σ of the smoothed noise and only connected groups of
