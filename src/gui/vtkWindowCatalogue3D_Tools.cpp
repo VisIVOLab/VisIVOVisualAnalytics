@@ -7,7 +7,9 @@
 // The four diagnostics (selection diagnostics, the gas phase diagram, the profiles and
 // the star formation of a SubFind object) are tools whose parameters are a block of the
 // Inspector's Parameters tab while the tool is on (issue #685), and whose result is a
-// window of its own: setDiagnosticsToolOn().
+// window of its own: setDiagnosticsToolOn(). Smoothed Slice / Cube and Velocity Field are
+// the same kind of tool (issue #818), with the product the main window opens as their
+// result: setSmoothToolOn().
 //
 // The cosmology calculator, the unplaced-sources list and "Add another quantity"
 // used to be buttons of the left dock as well. The left dock is for products and
@@ -17,6 +19,7 @@
 
 #include "CosmologyCalculatorDialog.h"
 #include "InspectorPanel.h"
+#include "ParticleSmoothBlock.h"
 #include "SimulationDiagnosticsDialog.h"
 #include "ToolParamBlock.h"
 #include "ToolRowText.h"
@@ -31,6 +34,7 @@
 #include <QMessageBox>
 #include <QMetaMethod>
 #include <QPointer>
+#include <QSignalBlocker>
 #include <QTimer>
 
 using namespace Qt::StringLiterals;
@@ -72,8 +76,12 @@ void vtkWindowCatalogue3D::setupToolsMenu()
             a->setToolTip(tip);
         a->setCheckable(true);
         ToolRowText::markPanelTool(a);
-        QObject::connect(a, &QAction::toggled, this,
-                         [this, tool](bool on) { this->setDiagnosticsToolOn(tool, on); });
+        QObject::connect(a, &QAction::toggled, this, [this, tool](bool on) {
+            if (tool == Tool::SmoothedSlice || tool == Tool::VelocityField)
+                this->setSmoothToolOn(tool, on);
+            else
+                this->setDiagnosticsToolOn(tool, on);
+        });
         m_toolActions[idx(tool)] = a;
         return a;
     };
@@ -141,10 +149,8 @@ void vtkWindowCatalogue3D::setupToolsMenu()
     // These four are never greyed: a native macOS menu shows no tooltip, so a click
     // says why instead. Their tooltip is refreshed by refreshToolStates().
     makePanelTool(Tool::PhaseDiagram, u"Phase Diagram (all gas)"_s, QString());
-    make(Tool::SmoothedSlice, u"Smoothed Slice / Cube…"_s, QString(),
-         [this]() { this->openSmoothDialog(false); });
-    make(Tool::VelocityField, u"Velocity Field…"_s, QString(),
-         [this]() { this->openSmoothDialog(true); });
+    makePanelTool(Tool::SmoothedSlice, u"Smoothed Slice / Cube"_s, QString());
+    makePanelTool(Tool::VelocityField, u"Velocity Field"_s, QString());
     make(Tool::CopyRegion, u"Copy Region to This Computer…"_s, QString(),
          [this]() { this->openCropDialog(); });
     {
@@ -430,6 +436,45 @@ void vtkWindowCatalogue3D::setDiagnosticsToolOn(Tool tool, bool on)
     // that window forward. A new one opens when its run starts.
     if (reused)
         dialog->showResults();
+}
+
+void vtkWindowCatalogue3D::setSmoothToolOn(Tool tool, bool on)
+{
+    const bool velocity = tool == Tool::VelocityField;
+    QPointer<ParticleSmoothBlock> &slot = m_smoothBlocks[velocity ? 1 : 0];
+    const QString caption = velocity ? u"Velocity Field"_s : u"Smoothed Slice / Cube"_s;
+
+    if (!on) {
+        // Off the stack, and whatever tool is still on underneath comes back. The block goes
+        // with the tool: a run still out is given up (its destructor), as when the dialog
+        // was closed on it.
+        m_toolSettings.release(caption);
+        m_toolSettings.refresh(/*reveal=*/false);
+        delete slot.data();
+        slot.clear();
+        return;
+    }
+    if (slot)
+        return;
+    ParticleSmoothBlock *block = this->createSmoothBlock(velocity);
+    if (!block) {
+        // A tool that cannot run says why (createSmoothBlock) and goes back off.
+        if (QAction *action = m_toolActions[idx(tool)]) {
+            const QSignalBlocker blocker(action);
+            action->setChecked(false);
+        }
+        return;
+    }
+    slot = block;
+    if (m_toolSettings.panel()) {
+        m_toolSettings.claim(caption, block);
+    } else {
+        // No Inspector (no workspace chrome): the block opens as a small tool window
+        // rather than leaving the tool with nowhere to show.
+        block->setParent(this, Qt::Tool);
+        block->show();
+        block->raise();
+    }
 }
 
 void vtkWindowCatalogue3D::revealFilters()

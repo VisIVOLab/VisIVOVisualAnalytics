@@ -848,7 +848,8 @@ set(PROJECT_SOURCES
         src/gui/PlutoCartesianDialog.cpp
         src/gui/PlutoCompanionsDialog.cpp
         src/gui/AmrUniformDialog.cpp
-        src/gui/ParticleSmoothDialog.cpp
+        src/gui/FilterEditorBlocks.cpp
+        src/gui/ParticleSmoothBlock.cpp
         src/gui/SnapshotCropDialog.cpp
         src/gui/FilterFitsDialog.cpp
         src/gui/LayerCardDelegate.cpp
@@ -871,7 +872,8 @@ set(PROJECT_SOURCES
         src/gui/PlutoCartesianDialog.h
         src/gui/PlutoCompanionsDialog.h
         src/gui/AmrUniformDialog.h
-        src/gui/ParticleSmoothDialog.h
+        src/gui/FilterEditorBlocks.h
+        src/gui/ParticleSmoothBlock.h
         src/gui/SnapshotCropDialog.h
         src/gui/DatasetBeamControl.cpp
         src/gui/DatasetBeamControl.h

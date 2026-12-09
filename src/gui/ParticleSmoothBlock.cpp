@@ -1,14 +1,12 @@
-// ParticleSmoothDialog.cpp — see ParticleSmoothDialog.h.
+// ParticleSmoothBlock.cpp — see ParticleSmoothBlock.h.
 
-#include "ParticleSmoothDialog.h"
+#include "ParticleSmoothBlock.h"
 
 #include "ToolProgressSheet.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
-#include <QFormLayout>
-#include <QHBoxLayout>
 #include <QLineEdit>
 #include <QLabel>
 #include <QMessageBox>
@@ -16,7 +14,6 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
-#include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
 
 #include <algorithm>
@@ -39,29 +36,11 @@ QDoubleSpinBox *lengthSpin(const QString &unit, QWidget *parent)
     const QString suffix = sm::lengthSuffix(unit);
     if (!suffix.isEmpty())
         box->setSuffix(u" "_s + suffix);
-    // Wide enough for the longest number and the whole suffix: a clipped box
-    // shows a different unit before and after it is edited.
-    box->setMinimumWidth(box->fontMetrics().horizontalAdvance(u"-999999.999999 "_s + suffix) + 28);
     box->setToolTip(unit.isEmpty()
                             ? u"In the table's own units."_s
                             : u"In the table's units, %1. The image's axes are written in "
                               u"physical kpc."_s.arg(unit));
     return box;
-}
-
-/// Three boxes in a row, for a position.
-QWidget *tripleRow(const QString &unit, QWidget *parent, QPointer<QDoubleSpinBox> out[3])
-{
-    auto *row = new QWidget(parent);
-    auto *layout = new QHBoxLayout(row);
-    layout->setContentsMargins(0, 0, 0, 0);
-    static const char *const names[3] = { "x", "y", "z" };
-    for (int i = 0; i < 3; ++i) {
-        out[i] = lengthSpin(unit, row);
-        layout->addWidget(new QLabel(QString::fromLatin1(names[i]), row));
-        layout->addWidget(out[i], 1);
-    }
-    return row;
 }
 
 /// A short, stable number for a window size taken from the view.
@@ -75,31 +54,23 @@ double roundedSize(double v)
 
 }   // namespace
 
-ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
-    : QDialog(parent), m_source(std::move(source))
+ParticleSmoothBlock::ParticleSmoothBlock(Source source, QWidget *parent)
+    : ToolParamBlock(parent), m_source(std::move(source))
 {
-    setWindowTitle(u"Smoothed Slice / Cube"_s);
-    setAttribute(Qt::WA_DeleteOnClose);
-    // No fixed minimum width: an explicit one overrides the layout's own, and
-    // the centre row (x, y, z with their units) then clips its last box.
+    // One row per number, not x, y, z side by side: the Inspector is 320 px wide, and three
+    // boxes that show a position and its unit do not fit in it.
+    const QString unit = m_source.lengthUnit;
+    static const char *const axisNames[3] = { "x", "y", "z" };
 
-    auto *layout = new QVBoxLayout(this);
-    auto *intro = new QLabel(
-            u"A value on its own particle has no physical meaning. This interpolates the "
+    addNote(u"A value on its own particle has no physical meaning. This interpolates the "
             u"quantity with the SPH kernel and each particle's smoothing length, on a plane "
             u"or on a uniform grid, and writes a FITS image or cube in physical kpc that "
             u"opens in the image or the cube window, ready for a figure. The work is done "
             u"where the particles are; only the product comes back. A velocity field grids "
             u"vx, vy and vz the same way and opens in the velocity viewer, for streamlines "
-            u"and arrows."_s,
-            this);
-    intro->setWordWrap(true);
-    layout->addWidget(intro);
+            u"and arrows."_s);
 
-    m_form = new QFormLayout();
-    QFormLayout *form = m_form;
-    const QString unit = m_source.lengthUnit;
-
+    addSection(u"Product"_s);
     m_field = new QComboBox(this);
     m_field->addItems(m_source.fields);
     m_field->setToolTip(u"Any numeric column of the particles, derived ones (temperature, "
@@ -115,114 +86,117 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
             }
         }
     }
-    form->addRow(u"Quantity"_s, m_field);
+    addRow(u"Quantity"_s, m_field);
 
     m_product = new QComboBox(this);
-    m_product->addItem(u"Slice: an image on a plane"_s, int(sm::Kind::Slice));
-    m_product->addItem(u"Cube: a volume over a box"_s, int(sm::Kind::Cube));
+    m_product->addItem(u"Slice (an image)"_s, int(sm::Kind::Slice));
+    m_product->addItem(u"Cube (a volume)"_s, int(sm::Kind::Cube));
     // The particles' velocity on a grid, for the velocity viewer's streamlines
     // and arrows (issue #34): offered when the table has vx, vy, vz.
     if (sm::hasVelocityColumns(m_source.fields))
-        m_product->addItem(u"Velocity field: vectors for streamlines and arrows"_s,
+        m_product->addItem(u"Velocity field (vectors)"_s,
                            int(sm::Kind::Velocity));
-    form->addRow(u"Make"_s, m_product);
+    m_product->setToolTip(u"Slice: an image on a plane. Cube: a volume over a box. Velocity "
+                          u"field: vectors on a grid, for streamlines and arrows."_s);
+    addRow(u"Make"_s, m_product);
 
     // ── A slice ──────────────────────────────────────────────────────────
+    addSection(u"Where"_s);
     m_plane = new QComboBox(this);
-    m_plane->addItem(u"Perpendicular to z (image x, y)"_s, int(sm::PlaneMode::AxisZ));
-    m_plane->addItem(u"Perpendicular to x (image y, z)"_s, int(sm::PlaneMode::AxisX));
-    m_plane->addItem(u"Perpendicular to y (image z, x)"_s, int(sm::PlaneMode::AxisY));
-    m_plane->addItem(u"The camera's plane (through its focal point)"_s,
+    m_plane->addItem(u"Normal to z (image x, y)"_s, int(sm::PlaneMode::AxisZ));
+    m_plane->addItem(u"Normal to x (image y, z)"_s, int(sm::PlaneMode::AxisX));
+    m_plane->addItem(u"Normal to y (image z, x)"_s, int(sm::PlaneMode::AxisY));
+    m_plane->addItem(u"The camera's plane"_s,
                      int(sm::PlaneMode::Camera));
     m_plane->setToolTip(u"An axis-aligned plane goes through the centre below. The camera's "
                         u"plane faces the view as it is now, with its up direction."_s);
+    addRow(u"Plane"_s, m_plane);
+    m_sliceRows << m_plane;
     m_readCamera = new QPushButton(u"Read the camera again"_s, this);
     m_readCamera->setToolTip(u"Take the view's focal point, direction and size as they are now."_s);
-    auto *planeRow = new QWidget(this);
-    auto *planeLayout = new QHBoxLayout(planeRow);
-    planeLayout->setContentsMargins(0, 0, 0, 0);
-    planeLayout->addWidget(m_plane, 1);
-    planeLayout->addWidget(m_readCamera);
-    form->addRow(u"Plane"_s, planeRow);
-    m_sliceRows << planeRow;
+    addRow({}, m_readCamera);
 
-    QWidget *centreRow = tripleRow(unit, this, m_centre);
-    form->addRow(u"Centre of the image"_s, centreRow);
-    m_sliceRows << centreRow;
+    for (int i = 0; i < 3; ++i) {
+        m_centre[i] = lengthSpin(unit, this);
+        addRow(u"Centre %1"_s.arg(QLatin1StringView(axisNames[i])), m_centre[i]);
+        m_sliceRows << m_centre[i];
+    }
 
     m_centreFrom = new QComboBox(this);
     m_centreFrom->addItems({ u"Set the centre from…"_s, u"Centre of the rows drawn"_s,
                              u"Centre of the selected region"_s, u"The selected particle"_s,
                              u"The camera's focal point"_s,
                              u"The selected SubFind target"_s });
-    form->addRow(QString(), m_centreFrom);
+    addRow({}, m_centreFrom);
     m_sliceRows << m_centreFrom;
 
     m_width = lengthSpin(unit, this);
     m_width->setRange(1.0e-12, 1.0e15);
     m_width->setValue(1.0);
+    addRow(u"Window width"_s, m_width);
+    m_sliceRows << m_width;
     m_height = lengthSpin(unit, this);
     m_height->setRange(1.0e-12, 1.0e15);
     m_height->setValue(1.0);
-    auto *sizeRow = new QWidget(this);
-    auto *sizeLayout = new QHBoxLayout(sizeRow);
-    sizeLayout->setContentsMargins(0, 0, 0, 0);
-    sizeLayout->addWidget(new QLabel(u"width"_s, sizeRow));
-    sizeLayout->addWidget(m_width, 1);
-    sizeLayout->addWidget(new QLabel(u"height"_s, sizeRow));
-    sizeLayout->addWidget(m_height, 1);
-    form->addRow(u"Window"_s, sizeRow);
-    m_sliceRows << sizeRow;
+    addRow(u"Window height"_s, m_height);
+    m_sliceRows << m_height;
 
     m_pixels = new QSpinBox(this);
     m_pixels->setRange(16, 16384);
     m_pixels->setValue(1024);
     m_pixels->setSuffix(u" pixels across"_s);
-    m_pixels->setMinimumWidth(180);
     m_pixels->setToolTip(u"Square pixels: the height follows the window's shape."_s);
-    form->addRow(u"Image"_s, m_pixels);
+    addRow(u"Image"_s, m_pixels);
     m_sliceRows << m_pixels;
 
     // ── A cube ───────────────────────────────────────────────────────────
-    QWidget *loRow = tripleRow(unit, this, m_lo);
-    form->addRow(u"Box, lower corner"_s, loRow);
-    QWidget *hiRow = tripleRow(unit, this, m_hi);
-    form->addRow(u"Box, upper corner"_s, hiRow);
+    for (int i = 0; i < 3; ++i) {
+        m_lo[i] = lengthSpin(unit, this);
+        addRow(u"Box %1, lower"_s.arg(QLatin1StringView(axisNames[i])), m_lo[i]);
+        m_cubeRows << m_lo[i];
+    }
+    for (int i = 0; i < 3; ++i) {
+        m_hi[i] = lengthSpin(unit, this);
+        addRow(u"Box %1, upper"_s.arg(QLatin1StringView(axisNames[i])), m_hi[i]);
+        m_cubeRows << m_hi[i];
+    }
     m_boxFrom = new QComboBox(this);
     m_boxFrom->addItems({ u"Set the box from…"_s, u"The rows drawn"_s,
                           u"The selected region"_s,
-                          u"Around the selected SubFind target"_s });
+                          u"Around the SubFind target"_s });
     m_boxFrom->setToolTip(u"The rows drawn: the box around the particles loaded in this "
                           u"window, a sample when the table is large. Around the SubFind "
                           u"target: the box as it is now, moved to be centred on the group or "
                           u"subhalo selected in a catalogue window of this session."_s);
-    form->addRow(QString(), m_boxFrom);
+    addRow({}, m_boxFrom);
+    m_cubeRows << m_boxFrom;
     m_resolution = new QSpinBox(this);
     m_resolution->setRange(8, 8192);
     m_resolution->setValue(128);
-    m_resolution->setSuffix(u" voxels along the longest side"_s);
-    m_resolution->setMinimumWidth(260);
-    m_resolution->setToolTip(u"The other sides keep the voxels near-cubic."_s);
-    form->addRow(u"Resolution"_s, m_resolution);
-    m_cubeRows << loRow << hiRow << m_boxFrom << m_resolution;
+    m_resolution->setSuffix(u" voxels"_s);
+    m_resolution->setToolTip(u"Voxels along the longest side; the other sides keep the voxels "
+                             u"near-cubic."_s);
+    addRow(u"Longest side"_s, m_resolution);
+    m_cubeRows << m_resolution;
 
     // ── A velocity field ─────────────────────────────────────────────────
     m_reference = new QComboBox(this);
     m_reference->addItem(u"As stored in the snapshot"_s, false);
-    m_reference->addItem(u"Relative to the mean velocity inside the box"_s, true);
+    m_reference->addItem(u"Relative to the box's mean"_s, true);
     m_reference->setToolTip(u"The mean velocity of the particles inside the box (mass-weighted) "
                             u"is subtracted from every particle: a halo's own motion shows, "
                             u"not its drift through the box. The value is written in the "
                             u"file's VELREF card."_s);
-    form->addRow(u"Velocity"_s, m_reference);
+    addRow(u"Velocity"_s, m_reference);
     m_velocityRows << m_reference;
 
     // ── Both ─────────────────────────────────────────────────────────────
+    addSection(u"Kernel"_s);
     m_kernel = new QComboBox(this);
     for (const visivo::smooth::SphKernel &k : visivo::smooth::kSphKernels)
         m_kernel->addItem(QString::fromLatin1(k.label), QString::fromLatin1(k.id));
     m_kernel->setToolTip(u"The kernels of the projected maps, here sampled in space."_s);
-    form->addRow(u"Kernel"_s, m_kernel);
+    addRow(u"Kernel"_s, m_kernel);
 
     m_kernelScale = new QDoubleSpinBox(this);
     m_kernelScale->setRange(0.05, 100.0);
@@ -230,72 +204,49 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     m_kernelScale->setSingleStep(0.1);
     m_kernelScale->setValue(1.0);
     m_kernelScale->setToolTip(u"The kernel reaches the smoothing length times this."_s);
-    form->addRow(u"Kernel scale"_s, m_kernelScale);
+    addRow(u"Kernel scale"_s, m_kernelScale);
 
     m_weighting = new QComboBox(this);
     m_weighting->addItem(u"Volume: the SPH interpolant"_s, int(sm::Weighting::Volume));
     m_weighting->addItem(u"Mass: the mass-weighted mean"_s, int(sm::Weighting::Mass));
     m_weighting->setToolTip(u"Volume: the sum of V·A·W over particles (a density is the sum "
                             u"of m·W). Mass: m·A·W over m·W, always normalised."_s);
-    form->addRow(u"Weighting"_s, m_weighting);
+    addRow(u"Weighting"_s, m_weighting);
 
     m_normalise = new QCheckBox(u"Divide by the kernel sum (Shepard)"_s, this);
     m_normalise->setChecked(true);
     m_normalise->setToolTip(sm::normaliseTip(false));
-    form->addRow(QString(), m_normalise);
+    addRow({}, m_normalise);
 
     m_period = new QComboBox(this);
-    m_period->addItem(u"The dataset's box, when it has one"_s, int(sm::PeriodMode::Dataset));
+    m_period->addItem(u"The dataset's box"_s, int(sm::PeriodMode::Dataset));
     m_period->addItem(u"None: no wrapping"_s, int(sm::PeriodMode::None));
     m_period->addItem(u"A length…"_s, int(sm::PeriodMode::Length));
     m_period->setToolTip(u"A periodic snapshot wraps: kernels crossing a face of the box "
-                         u"also fill the opposite side."_s);
+                         u"also fill the opposite side. The dataset's box is used when the "
+                         u"file states one."_s);
+    addRow(u"Periodic box"_s, m_period);
     m_periodLength = lengthSpin(unit, this);
     m_periodLength->setRange(1.0e-12, 1.0e15);
     m_periodLength->setValue(1.0);
-    m_periodLength->setVisible(false);
-    auto *periodRow = new QWidget(this);
-    auto *periodLayout = new QHBoxLayout(periodRow);
-    periodLayout->setContentsMargins(0, 0, 0, 0);
-    periodLayout->addWidget(m_period, 1);
-    periodLayout->addWidget(m_periodLength);
-    form->addRow(u"Periodic box"_s, periodRow);
+    addRow(u"Period length"_s, m_periodLength);
+    setRowVisible(m_periodLength, false);
 
     m_millions = new QSpinBox(this);
     m_millions->setRange(1, sm::kMaxMillionVoxels);
     m_millions->setValue(sm::kDefaultMillionVoxels);
     m_millions->setSuffix(u" Mi values at most"_s);
-    m_millions->setMinimumWidth(200);
     m_millions->setToolTip(u"The limit the grid is checked against; each value is 4 bytes."_s);
-    form->addRow(u"Limit"_s, m_millions);
-    layout->addLayout(form);
+    addRow(u"Limit"_s, m_millions);
 
-    m_note = new QLabel(this);
-    m_note->setWordWrap(true);
+    m_note = addNote(QString());
     m_note->setTextFormat(Qt::RichText);
-    layout->addWidget(m_note);
 
-    m_planLabel = new QLabel(u"Grid: —"_s, this);
-    m_planLabel->setWordWrap(true);
+    m_planLabel = addNote(u"Grid: —"_s);
     m_planLabel->setTextFormat(Qt::RichText);
-    m_planLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::MinimumExpanding);
-    layout->addWidget(m_planLabel);
 
-    auto *actions = new QHBoxLayout();
-    m_statusLabel = new QLabel(this);
-    m_statusLabel->setWordWrap(true);
-    // The text never sets the dialog's width: a run's summary names the file made, and
-    // a long name made the dialog wider than it was opened (#637).
-    m_statusLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    // Room for the three lines a run's summary takes, so it does not grow the dialog either.
-    m_statusLabel->setMinimumHeight(3 * m_statusLabel->fontMetrics().lineSpacing());
-    actions->addWidget(m_statusLabel, 1);
-    m_runButton = new QPushButton(u"Make"_s, this);
-    m_runButton->setDefault(true);
-    actions->addWidget(m_runButton);
-    auto *close = new QPushButton(u"Close"_s, this);
-    actions->addWidget(close);
-    layout->addLayout(actions);
+    m_runButton = addButton(u"Make"_s, /*primary=*/true);
+
 
     // Defaults from the scene: the box around the rows drawn, and a window as
     // wide as its widest side.
@@ -314,8 +265,7 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
         }
     }
 
-    connect(close, &QPushButton::clicked, this, &QDialog::reject);
-    connect(m_runButton, &QPushButton::clicked, this, &ParticleSmoothDialog::run);
+    connect(m_runButton, &QPushButton::clicked, this, &ParticleSmoothBlock::run);
     connect(m_readCamera, &QPushButton::clicked, this, [this]() { readCamera(false); });
     connect(m_product, &QComboBox::currentIndexChanged, this, [this]() {
         // A velocity is the mass-weighted mean (the usual weighting of one) when
@@ -348,30 +298,30 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
         m_normalise->setToolTip(sm::normaliseTip(mass));
         schedulePlan();
     });
-    connect(m_normalise, &QCheckBox::toggled, this, &ParticleSmoothDialog::schedulePlan);
+    connect(m_normalise, &QCheckBox::toggled, this, &ParticleSmoothBlock::schedulePlan);
     connect(m_period, &QComboBox::currentIndexChanged, this, [this]() {
-        m_periodLength->setVisible(m_period->currentData().toInt()
-                                   == int(sm::PeriodMode::Length));
+        setRowVisible(m_periodLength,
+                      m_period->currentData().toInt() == int(sm::PeriodMode::Length));
         schedulePlan();
     });
-    connect(m_centreFrom, &QComboBox::activated, this, &ParticleSmoothDialog::fillCentre);
-    connect(m_boxFrom, &QComboBox::activated, this, &ParticleSmoothDialog::fillBox);
+    connect(m_centreFrom, &QComboBox::activated, this, &ParticleSmoothBlock::fillCentre);
+    connect(m_boxFrom, &QComboBox::activated, this, &ParticleSmoothBlock::fillBox);
     for (QComboBox *box : { m_field.data(), m_kernel.data() })
-        connect(box, &QComboBox::currentIndexChanged, this, &ParticleSmoothDialog::schedulePlan);
+        connect(box, &QComboBox::currentIndexChanged, this, &ParticleSmoothBlock::schedulePlan);
     for (QDoubleSpinBox *box : { m_width.data(), m_height.data(), m_kernelScale.data(),
                                  m_periodLength.data() })
-        connect(box, &QDoubleSpinBox::valueChanged, this, &ParticleSmoothDialog::schedulePlan);
+        connect(box, &QDoubleSpinBox::valueChanged, this, &ParticleSmoothBlock::schedulePlan);
     // A camera reply still on its way would overwrite what is typed here now.
     for (QDoubleSpinBox *box : { m_width.data(), m_height.data() })
         connect(box, &QDoubleSpinBox::valueChanged, this, [this]() { m_inputTicket.invalidate(); });
     for (int i = 0; i < 3; ++i) {
         for (QDoubleSpinBox *box : { m_centre[i].data(), m_lo[i].data(), m_hi[i].data() })
-            connect(box, &QDoubleSpinBox::valueChanged, this, &ParticleSmoothDialog::schedulePlan);
+            connect(box, &QDoubleSpinBox::valueChanged, this, &ParticleSmoothBlock::schedulePlan);
         connect(m_centre[i], &QDoubleSpinBox::valueChanged, this,
                 [this]() { m_inputTicket.invalidate(); });
     }
     for (QSpinBox *box : { m_pixels.data(), m_resolution.data(), m_millions.data() })
-        connect(box, &QSpinBox::valueChanged, this, &ParticleSmoothDialog::schedulePlan);
+        connect(box, &QSpinBox::valueChanged, this, &ParticleSmoothBlock::schedulePlan);
     // With keyboard tracking off a number being typed changes nothing until it
     // is committed, so a run waiting for the grid would go on with the old one:
     // the first keystroke ends the wait.
@@ -385,17 +335,17 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
             });
     }
     connect(&m_planWatcher, &QFutureWatcher<sm::Plan>::finished, this,
-            &ParticleSmoothDialog::onPlanFinished);
+            &ParticleSmoothBlock::onPlanFinished);
     connect(&m_runWatcher, &QFutureWatcher<sm::Result>::finished, this,
-            &ParticleSmoothDialog::onRunFinished);
+            &ParticleSmoothBlock::onRunFinished);
 
     // Typing a number changes the form several times a second: ask the
     // backend once the form has been still for a moment.
     m_planTimer.setSingleShot(true);
     m_planTimer.setInterval(300);
-    connect(&m_planTimer, &QTimer::timeout, this, &ParticleSmoothDialog::refreshPlan);
+    connect(&m_planTimer, &QTimer::timeout, this, &ParticleSmoothBlock::refreshPlan);
 
-    // Tools, Velocity Field… opens the dialog on the velocity product.
+    // Tools, Velocity Field switches the tool on with the velocity product.
     if (m_source.startWithVelocity) {
         const int at = m_product->findData(int(sm::Kind::Velocity));
         if (at >= 0)
@@ -403,11 +353,10 @@ ParticleSmoothDialog::ParticleSmoothDialog(Source source, QWidget *parent)
     }
     showSelectionNote();
     updateRows();
-    resize(qMax(600, sizeHint().width()), sizeHint().height());
     refreshPlan();
 }
 
-ParticleSmoothDialog::~ParticleSmoothDialog()
+ParticleSmoothBlock::~ParticleSmoothBlock()
 {
     // A run nobody will collect: the worker sends the DELETE as it sees this.
     if (m_control)
@@ -415,38 +364,42 @@ ParticleSmoothDialog::~ParticleSmoothDialog()
     visivo::closeToolProgressSheet(m_progressSheet);
 }
 
-sm::Kind ParticleSmoothDialog::kind() const
+sm::Kind ParticleSmoothBlock::kind() const
 {
     return static_cast<sm::Kind>(m_product->currentData().toInt());
 }
 
-void ParticleSmoothDialog::updateRows()
+void ParticleSmoothBlock::updateRows()
 {
     const sm::Kind what = kind();
     const bool slice = what == sm::Kind::Slice;
     const bool velocity = what == sm::Kind::Velocity;
     for (QWidget *w : std::as_const(m_sliceRows))
-        m_form->setRowVisible(w, slice);
+        setRowVisible(w, slice);
     for (QWidget *w : std::as_const(m_cubeRows))
-        m_form->setRowVisible(w, !slice);
+        setRowVisible(w, !slice);
     for (QWidget *w : std::as_const(m_velocityRows))
-        m_form->setRowVisible(w, velocity);
+        setRowVisible(w, velocity);
     // A velocity field is of vx, vy, vz: there is no quantity to choose, and it
     // is always the ratio of two sums.
-    m_form->setRowVisible(m_field, !velocity);
+    setRowVisible(m_field, !velocity);
     if (velocity)
         m_normalise->setChecked(true);
     m_normalise->setEnabled(velocity ? false
                                      : m_weighting->currentData().toInt()
                                              != int(sm::Weighting::Mass));
-    m_readCamera->setVisible(m_plane->currentData().toInt() == int(sm::PlaneMode::Camera));
+    setRowVisible(m_readCamera,
+                  slice && m_plane->currentData().toInt() == int(sm::PlaneMode::Camera));
     m_runButton->setText(slice ? u"Make slice"_s : velocity ? u"Make velocity field"_s
                                                               : u"Make cube"_s);
-    setWindowTitle(velocity ? u"Velocity Field"_s : u"Smoothed Slice / Cube"_s);
-    fitToContents();
 }
 
-void ParticleSmoothDialog::showSelectionNote()
+QString ParticleSmoothBlock::toolTitle() const
+{
+    return kind() == sm::Kind::Velocity ? u"Velocity Field"_s : u"Smoothed Slice / Cube"_s;
+}
+
+void ParticleSmoothBlock::showSelectionNote()
 {
     const bool spatial = std::any_of(m_source.filters.begin(), m_source.filters.end(),
                                      [](const BackendTabularFilter &f) { return f.isSpatial(); });
@@ -458,14 +411,14 @@ void ParticleSmoothDialog::showSelectionNote()
     m_note->setVisible(spatial);
 }
 
-void ParticleSmoothDialog::setFilters(const std::vector<BackendTabularFilter> &filters)
+void ParticleSmoothBlock::setFilters(const std::vector<BackendTabularFilter> &filters)
 {
     m_source.filters = filters;
     showSelectionNote();
     schedulePlan();
 }
 
-std::optional<sm::Request> ParticleSmoothDialog::request() const
+std::optional<sm::Request> ParticleSmoothBlock::request() const
 {
     if (m_field->count() == 0)
         return std::nullopt;
@@ -501,7 +454,7 @@ std::optional<sm::Request> ParticleSmoothDialog::request() const
     return req;
 }
 
-void ParticleSmoothDialog::schedulePlan()
+void ParticleSmoothBlock::schedulePlan()
 {
     // The grid on screen is for another form now, and so is what the status
     // line says about the last run or read. Make stays clickable: a click
@@ -513,7 +466,7 @@ void ParticleSmoothDialog::schedulePlan()
     m_planTimer.start();
 }
 
-void ParticleSmoothDialog::refreshPlan()
+void ParticleSmoothBlock::refreshPlan()
 {
     if (m_planWatcher.isRunning()) {
         m_planDirty = true;
@@ -527,7 +480,6 @@ void ParticleSmoothDialog::refreshPlan()
             m_gate.cancel();
             setStatus(u"Read the camera first: the plane needs its direction."_s);
         }
-        fitToContents();
         return;
     }
     m_planWatcher.setFuture(QtConcurrent::run([source = m_source, req = *req]() {
@@ -537,7 +489,7 @@ void ParticleSmoothDialog::refreshPlan()
     }));
 }
 
-void ParticleSmoothDialog::onPlanFinished()
+void ParticleSmoothBlock::onPlanFinished()
 {
     if (m_planDirty) {
         refreshPlan();
@@ -549,7 +501,6 @@ void ParticleSmoothDialog::onPlanFinished()
     const sm::Plan plan = m_planWatcher.result();
     m_planLabel->setText(sm::planSummary(kind(), plan));
     m_planOk = plan.valid && plan.fits;
-    fitToContents();
     switch (m_gate.planArrived(m_planOk)) {
     case sm::RunGate::AfterPlan::Run:
         continueRun();
@@ -563,29 +514,18 @@ void ParticleSmoothDialog::onPlanFinished()
     }
 }
 
-void ParticleSmoothDialog::fitToContents()
+void ParticleSmoothBlock::setStatus(const QString &text)
 {
-    // The summary arrives after the dialog is shown and is several lines long:
-    // grow to hold it instead of clipping its last line.
-    layout()->activate();
-    const int width = qMax(this->width(), minimumWidth());
-    const int height =
-            qMax(layout()->totalHeightForWidth(width), layout()->totalMinimumSize().height());
-    resize(width, qMax(this->height(), height));
+    ToolParamBlock::setStatus(sm::breakableAfterSeparators(text));
 }
 
-void ParticleSmoothDialog::setStatus(const QString &text)
-{
-    m_statusLabel->setText(sm::breakableAfterSeparators(text));
-}
-
-void ParticleSmoothDialog::readCamera(bool centreOnly)
+void ParticleSmoothBlock::readCamera(bool centreOnly)
 {
     if (!m_source.camera) {
         setStatus(u"This window has no camera to read."_s);
         return;
     }
-    const QPointer<ParticleSmoothDialog> self(this);
+    const QPointer<ParticleSmoothBlock> self(this);
     // The view answers later (a remote one, after a round trip). Two things
     // may have changed by then: the plane mode or a newer full read (the
     // plane's direction is then for another form), and the centre or window
@@ -609,7 +549,7 @@ void ParticleSmoothDialog::readCamera(bool centreOnly)
         // very read must survive that.
         struct KeepRun
         {
-            ParticleSmoothDialog *d;
+            ParticleSmoothBlock *d;
             ~KeepRun() { d->m_keepRunPending = false; }
         } keepRun{ self.data() };
         self->m_keepRunPending = outcome == sm::RunGate::Reply::KeepsRun;
@@ -659,7 +599,7 @@ void ParticleSmoothDialog::readCamera(bool centreOnly)
     });
 }
 
-void ParticleSmoothDialog::fillCentre(int choice)
+void ParticleSmoothBlock::fillCentre(int choice)
 {
     const QSignalBlocker block(m_centreFrom.data());
     m_centreFrom->setCurrentIndex(0);
@@ -708,7 +648,7 @@ void ParticleSmoothDialog::fillCentre(int choice)
     setStatus(QString());
 }
 
-void ParticleSmoothDialog::fillBox(int choice)
+void ParticleSmoothBlock::fillBox(int choice)
 {
     const QSignalBlocker block(m_boxFrom.data());
     m_boxFrom->setCurrentIndex(0);
@@ -749,14 +689,14 @@ void ParticleSmoothDialog::fillBox(int choice)
     setStatus(QString());
 }
 
-void ParticleSmoothDialog::setBusy(bool busy)
+void ParticleSmoothBlock::setBusy(bool busy)
 {
     m_running = busy;
     m_runButton->setEnabled(!busy);
     setCursor(busy ? Qt::BusyCursor : Qt::ArrowCursor);
 }
 
-void ParticleSmoothDialog::run()
+void ParticleSmoothBlock::run()
 {
     // A number still being typed counts as typed: settle it first, so the
     // click that took the focus away from it is not lost to the re-check this
@@ -782,7 +722,7 @@ void ParticleSmoothDialog::run()
     startRun(*req);
 }
 
-void ParticleSmoothDialog::continueRun()
+void ParticleSmoothBlock::continueRun()
 {
     // The gate let it through: no edit since the click, the grid is this form's.
     const std::optional<sm::Request> req = request();
@@ -791,15 +731,17 @@ void ParticleSmoothDialog::continueRun()
     startRun(*req);
 }
 
-void ParticleSmoothDialog::startRun(const sm::Request &req)
+void ParticleSmoothBlock::startRun(const sm::Request &req)
 {
     setBusy(true);
     setStatus(QString());
     m_control = std::make_shared<visivo::BackendTaskControl>();
     const sm::Kind what = m_runKind = req.kind;
     // Not modal: the window underneath stays usable, and Quit stops the task.
+    // The sheet and a failure box belong to the particle window, not to this block: it is
+    // a small widget in the Inspector, and may be parked while another tool shows.
     m_progressSheet = visivo::showTaskProgressSheet(
-            this,
+            window(),
             what == sm::Kind::Slice      ? u"Smoothing the slice"_s
                     : what == sm::Kind::Velocity ? u"Gridding the velocity field"_s
                                                  : u"Smoothing the cube"_s,
@@ -812,7 +754,7 @@ void ParticleSmoothDialog::startRun(const sm::Request &req)
     }));
 }
 
-void ParticleSmoothDialog::onRunFinished()
+void ParticleSmoothBlock::onRunFinished()
 {
     const sm::Result result = m_runWatcher.result();
     // Read before the sheet closes: closing it emits canceled(), which would
@@ -833,7 +775,7 @@ void ParticleSmoothDialog::onRunFinished()
         const QString product = m_runKind == sm::Kind::Slice      ? u"smoothed slice"_s
                 : m_runKind == sm::Kind::Velocity ? u"velocity field"_s
                                                   : u"smoothed cube"_s;
-        visivo::showTaskFailure(this, &m_progressSheet, windowTitle(),
+        visivo::showTaskFailure(window(), &m_progressSheet, toolTitle(),
                                 u"The %1 could not be made."_s.arg(product), result.error);
         return;
     }
@@ -841,7 +783,7 @@ void ParticleSmoothDialog::onRunFinished()
     const QString empty = sm::emptyProductReason(m_runKind, result);
     if (!empty.isEmpty()) {
         setStatus(u"Nothing to show."_s);
-        visivo::showTaskFailure(this, nullptr, windowTitle(), u"Nothing to show."_s, empty);
+        visivo::showTaskFailure(window(), nullptr, toolTitle(), u"Nothing to show."_s, empty);
         return;
     }
     setStatus(sm::resultSummary(m_runKind, result));

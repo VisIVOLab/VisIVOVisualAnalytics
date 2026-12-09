@@ -99,7 +99,10 @@ from z (comoving, Planck18)*).
 - *Filter Rows…* takes you to the *FILTERS* section of *Inspector ▸ Analysis*,
   where *Add field filter…* stacks conditions (`<`, `≤`, `>`, `≥`,
   `=`, `≠`, `contains`, `startswith`, `endswith`), combined with AND and
-  applied on the backend.
+  applied on the backend. *Add field filter…*, *Select 3-D region…* and a
+  double-click on a row open their fields under the list, in the same section
+  (**Add** or **Update**, **Cancel**); there is no dialog. A row removed or a
+  list rebuilt while the fields are open closes them.
 - Tables over 50 000 rows load in pages: *Load more (N remaining)* and *Load
   all*.
 - *View ▸ Rendering*: *Auto*, *Local* or *Remote*. On a remote backend that
@@ -132,14 +135,16 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
 
 - *Select 3-D region…*, under the filter list, adds a named *Box* or *Sphere*
   with *Inside* or *Outside*, pre-filled from the scene bounds. Names default
-  to *Region 1*, *Region 2* …, and a name already in use is refused. Regions
+  to *Region 1*, *Region 2* …, and a name already in use is refused on the
+  block's status line, as is a box whose minimum is not below its maximum. Regions
   combine with the other filters, act on the whole table on the backend, and
   last while the window is open. For a *Sphere*, *Selected particle* and
   *SubFind object* (under *Around*) put its centre on the particle picked in
   the view or on the group or subhalo selected in a SubFind window of the same
   snapshot, the latter with the radius its catalogue gives it (R_200, or the
   column its markers are sized by); the other fields stay editable.
-- *Tools ▸ Smoothed Slice / Cube…*: the SPH-interpolated image or grid of a
+- *Tools ▸ Smoothed Slice / Cube*: a tool you switch on (its parameters are in
+  **Inspector ▸ Parameters**) that makes the SPH-interpolated image or grid of a
   gas quantity, for figures; see
   [Gadget snapshots](gadget-snapshots.md#smoothed-slices-and-grids).
 - *Tools ▸ Selection Diagnostics*: a tool you switch on, like the analysis

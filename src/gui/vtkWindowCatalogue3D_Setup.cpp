@@ -1,3 +1,4 @@
+#include "FilterEditorBlocks.h"
 #include "SessionDataTree.h"
 #include "SnapshotTimelineCard.h"
 #include "app/PaneDebug.h"
@@ -662,6 +663,14 @@ void vtkWindowCatalogue3D::buildControlPages()
         actionsCardLayout->addWidget(this->btnFilterRemove);
         actionsCardLayout->addWidget(this->btnFilterClearAll);
         actionsCardLayout->addWidget(this->btnFilterApply);
+
+        // Add and Edit open their fields here, under the list (issue #818), not in a dialog.
+        this->m_fieldFilterEditor = new FieldFilterEditor(actionsCard);
+        this->m_regionFilterEditor = new RegionFilterEditor(actionsCard);
+        this->m_fieldFilterEditor->hide();
+        this->m_regionFilterEditor->hide();
+        actionsCardLayout->addWidget(this->m_fieldFilterEditor);
+        actionsCardLayout->addWidget(this->m_regionFilterEditor);
 
         this->m_pageFilters = pageFilters;
         pageFilters->setParent(this);

@@ -35,14 +35,19 @@ public:
 
     explicit ToolParamBlock(QWidget *parent = nullptr);
 
-    /// Start a titled section: the rows added next go under @p title.
-    void addSection(const QString &title);
+    /// Start a titled section: the rows added next go under @p title. The title's
+    /// label is returned, for a block whose heading changes with what it edits.
+    QLabel *addSection(const QString &title);
     /// One "label | field" row of the current section.
     void addRow(const QString &label, QWidget *field);
     /// A line of muted, wrapped text across the block (a hint or a warning).
     QLabel *addNote(const QString &text);
     /// A widget across the block (a table, a progress line).
     void addWidget(QWidget *widget);
+    /// Show or hide the "label | field" row that holds @p field (a field given to
+    /// addRow(), not one nested in a row widget), label and all: for the rows only some
+    /// choices of the tool use.
+    void setRowVisible(QWidget *field, bool visible);
     /// "from → to": two fields on one line, for a range.
     QWidget *rangeRow(QWidget *from, QWidget *to);
     /// A button at the bottom. The primary one (Compute / Apply) is the filled

@@ -81,6 +81,44 @@ void TestCatalogueSelection::editingARegionKeepsItsOwnName()
     QVERIFY(selection::isTakenName(QStringLiteral("Halo B"), others));
 }
 
+void TestCatalogueSelection::aNewRegionStartsOverTheSceneOrTheUnitCube()
+{
+    const std::array<double, 6> scene{ 0.0, 10.0, -5.0, 5.0, 2.0, 4.0 };
+    QCOMPARE(selection::startingRegionBounds(scene), scene);
+    // A scene with a flat or not-a-number axis is not a box to start from.
+    const std::array<double, 6> unit{ -1.0, 1.0, -1.0, 1.0, -1.0, 1.0 };
+    QCOMPARE(selection::startingRegionBounds({ 0.0, 10.0, 3.0, 3.0, 2.0, 4.0 }), unit);
+    QCOMPARE(selection::startingRegionBounds({ 0.0, std::nan(""), -5.0, 5.0, 2.0, 4.0 }), unit);
+}
+
+void TestCatalogueSelection::aSphereStartsAtAQuarterOfTheDiagonal()
+{
+    // A 3-4-12 box has a diagonal of 13.
+    QCOMPARE(selection::startingSphereRadius({ 0.0, 3.0, 0.0, 4.0, 0.0, 12.0 }), 13.0 * 0.25);
+}
+
+void TestCatalogueSelection::aBoxNeedsVolumeOnEveryAxis()
+{
+    QCOMPARE(selection::firstEmptyBoxAxis({ 0.0, 0.0, 0.0 }, { 1.0, 1.0, 1.0 }), -1);
+    // The first axis without volume is named, so the editor says which one.
+    QCOMPARE(selection::firstEmptyBoxAxis({ 0.0, 2.0, 0.0 }, { 1.0, 2.0, 0.0 }), 1);
+    QCOMPARE(selection::firstEmptyBoxAxis({ 0.0, 0.0, 0.0 }, { 1.0, 1.0, -1.0 }), 2);
+}
+
+void TestCatalogueSelection::aFieldConditionNeedsAFieldAndAValue()
+{
+    const auto ok = selection::fieldCondition(QStringLiteral(" mass "), QStringLiteral(">"),
+                                              QStringLiteral(" 1e10 "));
+    QVERIFY(ok.has_value());
+    QCOMPARE(ok->field, QStringLiteral("mass"));
+    QCOMPARE(ok->value, QStringLiteral("1e10"));
+    QCOMPARE(ok->op, QStringLiteral(">"));
+    QVERIFY(!ok->isSpatial());
+    QVERIFY(!selection::fieldCondition(QStringLiteral("mass"), QStringLiteral(">"), QStringLiteral("  "))
+                     .has_value());
+    QVERIFY(!selection::fieldCondition(QString(), QStringLiteral(">"), QStringLiteral("1")).has_value());
+}
+
 void TestCatalogueSelection::diagnosticsFollowTheAppliedFilters()
 {
     selection::AppliedFilters applied;

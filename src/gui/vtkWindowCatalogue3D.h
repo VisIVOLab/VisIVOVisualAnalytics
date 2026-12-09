@@ -44,6 +44,9 @@
 class ObjectPropertiesDialog;
 class BlackHoleHistoryDialog;
 class SimulationDiagnosticsDialog;
+class FieldFilterEditor;
+class RegionFilterEditor;
+class ParticleSmoothBlock;
 class WorkspaceChrome;
 class PaneToolbar;
 
@@ -491,6 +494,13 @@ private:
     /// block mounted in, or taken off, the Inspector's Parameters tab. On, when the tool
     /// cannot run, says why and puts its action back off.
     void setDiagnosticsToolOn(CatalogueToolGate::Tool tool, bool on);
+    /// The same for Smoothed Slice / Cube and Velocity Field (issue #818): the block is
+    /// made when the tool goes on, and deleted, with a run still out given up, when it goes
+    /// off or the window closes.
+    void setSmoothToolOn(CatalogueToolGate::Tool tool, bool on);
+    /// The smoothing block of each of the two tools (Smoothed Slice / Cube, Velocity Field),
+    /// while the tool is on.
+    std::array<QPointer<ParticleSmoothBlock>, 2> m_smoothBlocks;
     /// The Parameters tab's caption of a diagnostics tool.
     static QString diagnosticsCaption(CatalogueToolGate::Tool tool);
     /// "Object Properties…": the stellar mass, black-hole mass and SFR of every object of
@@ -1178,6 +1188,13 @@ private:
     QPointer<QPushButton> btnFilterRemove;
     QPointer<QPushButton> btnFilterClearAll;
     QPointer<QPushButton> btnFilterApply;
+    /// The fields of Add field filter / Select 3-D region / editing one, under the list
+    /// (issue #818); one is open at a time, for the row m_filterEditRow of the list (-1: new).
+    QPointer<FieldFilterEditor> m_fieldFilterEditor;
+    QPointer<RegionFilterEditor> m_regionFilterEditor;
+    int m_filterEditRow{ -1 };
+    /// Close the editors without applying (the rows they were for may be gone).
+    void closeFilterEditors();
     QPointer<QLabel> filterStatusLabel;
     /// The filter list as edited; Apply copies it into m_appliedFilters.
     std::vector<BackendTabularFilter> activeFilters;
@@ -1420,9 +1437,10 @@ private:
     /// Copy Region to This Computer (issue #601): empty when it is offered.
     QString cropUnavailableReason() const;
     void openCropDialog();
-    /// The dialog that makes the SPH-smoothed slice or cube of these rows, or,
-    /// with @p velocity, opens on the product that grids their velocity.
-    void openSmoothDialog(bool velocity = false);
+    /// The Parameters block that makes the SPH-smoothed slice or cube of these rows, or,
+    /// with @p velocity, starts on the product that grids their velocity. Null, with a
+    /// message, when the rows cannot take it. Parentless: setSmoothToolOn() mounts it.
+    ParticleSmoothBlock *createSmoothBlock(bool velocity);
     // Ray-traced light: the view on the GPU, its settings in the sidebar. A
     // way of drawing, not a shape: its own check under the Shape, as in the
     // cube viewer; the shape is kept for when it is turned off.

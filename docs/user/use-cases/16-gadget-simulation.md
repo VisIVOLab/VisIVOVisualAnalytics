@@ -150,7 +150,8 @@ files, so none needs the particles loaded first.
 
 ### An SPH-smoothed slice and cube for a figure
 
-8. For numbers with units, choose *Tools ▸ Smoothed Slice / Cube…*. Keep
+8. For numbers with units, switch on *Tools ▸ Smoothed Slice / Cube*; its
+   parameters are in *Inspector ▸ Parameters*. Keep
    *Slice*, *Perpendicular to z*, take the selected particle for the centre,
    set the window to 6,000 × 6,000 ckpc/h and 1024 pixels, *Quantity* `rho`,
    the M4 cubic spline, *Volume* weighting and *Divide by the kernel sum*
@@ -160,7 +161,7 @@ files, so none needs the particles loaded first.
    lengths.
 
    ```{figure} img/16-gadget-simulation-7.png
-   :alt: The Smoothed Slice / Cube dialog: Slice, perpendicular to z, centre at the selected particle, window 6000 by 6000 ckpc/h, 1024 pixels, rho, cubic spline M4, volume weighting, the plan line reading 1024 by 1024 pixels.
+   :alt: The Smoothed Slice / Cube parameters in the Inspector: Slice, perpendicular to z, centre at the selected particle, window 6000 by 6000 ckpc/h, 1024 pixels, rho, cubic spline M4, volume weighting, the plan line reading 1024 by 1024 pixels.
    :width: 60%
 
    The slice is planned before it runs.
@@ -325,7 +326,7 @@ run.
 - The profile centre here is a particle picked by hand. The run's own FoF
   catalogue can be the centre instead: open `group/group_tab_148.0`, select the
   most massive group (row 0) as the SubFind target, and set *Centre* to *Selected SubFind target*;
-  the *Smoothed Slice / Cube…* dialog takes it as its centre too
+  the *Smoothed Slice / Cube* block takes it as its centre too
   ([Gadget snapshots](../reference/gadget-snapshots.md#the-legacy-group_tab-catalogue)).
 
 ## Next

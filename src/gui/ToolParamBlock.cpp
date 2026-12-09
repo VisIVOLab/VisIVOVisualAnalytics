@@ -37,10 +37,29 @@ ToolParamBlock::ToolParamBlock(QWidget *parent)
     outer->addWidget(card);
 }
 
-void ToolParamBlock::addSection(const QString &title)
+QLabel *ToolParamBlock::addSection(const QString &title)
 {
-    m_card->addWidget(VisivoTheme::makeSectionLabel(title));
+    QLabel *label = VisivoTheme::makeSectionLabel(title);
+    m_card->addWidget(label);
     m_form = nullptr;   // the next row opens the section's form
+    return label;
+}
+
+void ToolParamBlock::setRowVisible(QWidget *field, bool visible)
+{
+    // The rows of a section are one form each, among the card's items.
+    for (int i = 0; i < m_card->count(); ++i) {
+        auto *form = qobject_cast<QFormLayout *>(m_card->itemAt(i)->layout());
+        if (!form)
+            continue;
+        int row = -1;
+        QFormLayout::ItemRole role;
+        form->getWidgetPosition(field, &row, &role);
+        if (row >= 0) {
+            form->setRowVisible(row, visible);
+            return;
+        }
+    }
 }
 
 void ToolParamBlock::addRow(const QString &label, QWidget *field)

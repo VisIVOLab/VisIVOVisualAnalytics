@@ -10,8 +10,8 @@ overlaid to compare the reconstruction with observed motions.
 
 A particle simulation has no grid, but its velocities can be put on one. In the
 window of a Gadget gas component (or any particle table with `vx`, `vy`, `vz`
-columns), *Tools ▸ Velocity Field…* opens the *Smoothed Slice / Cube* dialog on
-its *Velocity field* product. The backend interpolates the three components
+columns), *Tools ▸ Velocity Field* shows the *Smoothed Slice / Cube* parameters, in
+**Inspector ▸ Parameters**, on their *Velocity field* product. The backend interpolates the three components
 with the SPH kernel and the smoothing lengths of the projected maps on a
 uniform grid over the box you set (*Set the box from…* offers the rows drawn,
 the selected region or the SubFind target; give a cube, since this viewer's box

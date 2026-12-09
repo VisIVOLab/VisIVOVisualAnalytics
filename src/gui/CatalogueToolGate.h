@@ -97,14 +97,17 @@ inline QString groupOf(Tool tool)
 }
 
 /// The tools whose parameters are a block of the right Inspector's Parameters tab while
-/// the tool is on (issue #685), with a result window of their own: the four diagnostics
-/// of SimulationDiagnosticsDialog. Their action is checkable and follows the block.
+/// the tool is on (issue #685): the four diagnostics of SimulationDiagnosticsDialog, with a
+/// result window of their own, and the smoothed slice / cube and the velocity field (issue
+/// #818), whose result is the product the main window opens. Their action is checkable and
+/// follows the block.
 /// Every other tool is a command, a dialog of several steps, or a toggle without
 /// parameters.
 inline constexpr bool hasParameterBlock(Tool tool)
 {
     return tool == Tool::SelectionDiagnostics || tool == Tool::PhaseDiagram
-            || tool == Tool::ObjectProfiles || tool == Tool::ObjectStarFormation;
+            || tool == Tool::ObjectProfiles || tool == Tool::ObjectStarFormation
+            || tool == Tool::SmoothedSlice || tool == Tool::VelocityField;
 }
 
 /// What the window knows about the data and the screen, as plain numbers.

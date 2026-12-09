@@ -1,3 +1,4 @@
+#include "FilterEditorBlocks.h"
 #include "vtkWindowVbt.h"
 
 #include "ColourBarColumn.h"
@@ -95,64 +96,6 @@ static bool isSessionExpiryError(const QString &errorText)
     return lower.contains(u"session"_s)
         || lower.contains(u"expired"_s)
         || lower.contains(u"not found"_s);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Shared helper – "Add Filter" dialog
-// ─────────────────────────────────────────────────────────────────────────────
-
-// existing != nullptr → pre-populate for edit; title changes to "Edit Filter".
-static std::optional<BackendTabularFilter> showAddFilterDialog(
-        QWidget *parent, const QStringList &fields,
-        const BackendTabularFilter *existing = nullptr)
-{
-    auto *dlg = new QDialog(parent);
-    dlg->setWindowTitle(existing ? u"Edit Filter"_s : u"Add Filter"_s);
-    dlg->setModal(true);
-    dlg->setMinimumWidth(320);
-    auto *layout = new QFormLayout(dlg);
-    layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-
-    auto *comboField = new QComboBox(dlg);
-    comboField->addItems(fields);
-    if (existing) {
-        comboField->setCurrentText(existing->field);
-    }
-
-    auto *comboOp = new QComboBox(dlg);
-    comboOp->addItems({ u"="_s, u"!="_s, u">"_s, u">="_s, u"<"_s, u"<="_s,
-                        u"contains"_s, u"in"_s });
-    if (existing) {
-        comboOp->setCurrentText(existing->op);
-    }
-
-    auto *lineValue = new QLineEdit(dlg);
-    lineValue->setPlaceholderText(u"value (comma-separated for 'in')"_s);
-    if (existing) {
-        lineValue->setText(existing->value);
-    }
-
-    layout->addRow(u"Field"_s, comboField);
-    layout->addRow(u"Operator"_s, comboOp);
-    layout->addRow(u"Value"_s, lineValue);
-
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dlg);
-    layout->addRow(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, dlg, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
-
-    if (dlg->exec() != QDialog::Accepted) {
-        dlg->deleteLater();
-        return std::nullopt;
-    }
-    const QString field = comboField->currentText().trimmed();
-    const QString op = comboOp->currentText();
-    const QString value = lineValue->text().trimmed();
-    dlg->deleteLater();
-    if (field.isEmpty() || value.isEmpty()) {
-        return std::nullopt;
-    }
-    return BackendTabularFilter{ field, op, value };
 }
 
 // Detect x/y/z coordinate columns by name (case-insensitive exact match).
@@ -474,7 +417,7 @@ void vtkWindowVbt::setupUi()
         for (const auto &f : this->openResult.fields) {
             fields.append(f.name);
         }
-        const auto filter = showAddFilterDialog(this, fields);
+        const auto filter = runFieldFilterDialog(this, fields);
         if (!filter) {
             return;
         }
@@ -502,7 +445,7 @@ void vtkWindowVbt::setupUi()
                              fields.append(f.name);
                          }
                          const auto updated =
-                                 showAddFilterDialog(this, fields, &this->activeFilters[row]);
+                                 runFieldFilterDialog(this, fields, &this->activeFilters[row]);
                          if (!updated) {
                              return;
                          }
