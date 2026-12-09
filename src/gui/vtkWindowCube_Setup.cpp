@@ -821,6 +821,9 @@ void vtkWindowCube::setupWorkspaceDocks()
     // drawn over the data (#682).
     this->m_barColumn3d = ColourBarColumn::wrap(this->m_renderStack);
     this->m_renderHost = this->m_barColumn3d->parentWidget();
+    // The channel slider spans the view and its strip (see channelOverlay): the
+    // bars stand clear of it.
+    ColourBarColumn::setBottomReserve(this->m_barColumn3d, ChannelOverlay::reservedHeight());
     this->m_paneSplitter->addWidget(this->m_renderHost);    // 3D pane
     this->m_paneSplitter->addWidget(ui->vtkImage);          // 2D pane
     this->m_paneSplitter->setStretchFactor(0, 1);

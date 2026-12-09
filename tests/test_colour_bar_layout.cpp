@@ -279,3 +279,39 @@ void TestColourBarLayout::tooNarrowPaneHidesTheBar()
     QCOMPARE(bare.fit, cb::BarFit::Full);
     QCOMPARE(bare.left, 12.0);
 }
+
+void TestColourBarLayout::aBottomReserveKeepsTheBarClearOfTheSlider()
+{
+    // The 3-D view's channel slider runs along the bottom of the view and its
+    // strip (48 px with its margins): the bar, caption included, ends above it at
+    // every pane height, and a tall pane keeps its 10 %-90 % extent.
+    const int reserve = 48;
+    for (const int host : { 240, 300, 380, 600, 1000 }) {
+        const auto [top, height] = cb::verticalExtent(host, std::nullopt, 44, reserve);
+        QVERIFY2(top + height <= host - reserve, qPrintable(QString::number(host)));
+    }
+    QCOMPARE(cb::verticalExtent(1000, std::nullopt, 44, reserve),
+             cb::verticalExtent(1000, std::nullopt));
+    // A span is the caller's: the reserve does not move it.
+    const std::optional<QPair<int, int>> span = QPair<int, int>(50, 400);
+    QCOMPARE(cb::verticalExtent(500, span, 44, reserve), (QPair<int, int>(50, 400)));
+}
+
+void TestColourBarLayout::theIsoLegendKeepsTheRowsThatFit()
+{
+    using visivo::isolegend::rowsThatFit;
+    // Room for all: every row.
+    QCOMPARE(rowsThatFit(3, 100, 16), 3);
+    QCOMPARE(rowsThatFit(3, 48, 16), 3);
+    // Eight levels in a small pane (room for 5 rows): 4 rows and the "+N more" line,
+    // so the legend never reaches the slider below it.
+    QCOMPARE(rowsThatFit(8, 80, 16), 4);
+    QVERIFY((rowsThatFit(8, 80, 16) + 1) * 16 <= 80);
+    // Room for the "+N more" line only: that line alone.
+    QCOMPARE(rowsThatFit(8, 16, 16), 0);
+    // Not even that line: the legend is not drawn (-1), so it never reaches the slider.
+    QCOMPARE(rowsThatFit(8, 10, 16), -1);
+    QCOMPARE(rowsThatFit(8, -40, 16), -1);
+    // No levels: nothing to fit.
+    QCOMPARE(rowsThatFit(0, 100, 16), 0);
+}

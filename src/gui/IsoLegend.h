@@ -1,10 +1,12 @@
 #pragma once
 
+#include "ColourBarLayout.h"
 #include "IsoLevels.h"
 
 #include <QString>
 #include <QVector>
 #include <QWidget>
+
 
 /// The legend of the 3-D view's isosurfaces (issue #526): one row per level,
 /// highest first, with its colour, its value and its opacity. Floats at the
@@ -26,6 +28,8 @@ public:
 
     /// The text of a row: the level's value, then its opacity in percent.
     static QString rowText(const visivo::isolevels::Level &level, const QString &unit);
+    /// The last row when `hidden` levels do not fit above the host's bottom reserve.
+    static QString moreText(int hidden);
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
@@ -36,4 +40,5 @@ private:
 
     QVector<visivo::isolevels::Level> m_levels;
     QString m_unit;
+    int m_rowsShown = 0;
 };

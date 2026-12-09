@@ -422,7 +422,7 @@ void vtkWindowCube::abortRemoteSwitch(const QString &reason)
     // channel control. Same steps as applyRenderMode's Local branch.
     if (this->m_volumeColorbar)
         this->refreshVolumeColorbar();   // Linear: the preview's range again
-    if (this->channelOverlay && ui->vtkCube
+    if (this->channelOverlay && ui->vtkCube && !this->m_renderHost
         && this->channelOverlay->parentWidget() != ui->vtkCube) {
         if (QWidget *current = this->channelOverlay->parentWidget())
             current->removeEventFilter(this->channelOverlay);
@@ -1005,7 +1005,9 @@ void vtkWindowCube::onRemoteRenderConnectionStateChanged(const QString &state)
         // we're already on the Remote stack page.
         if (this->m_volumeColorbar && this->m_effectiveRenderMode == RenderMode::Remote)
             this->refreshVolumeColorbar();   // Linear: the backend's own range
-        if (this->channelOverlay
+        // The slider lives on the pane's host (both stack pages): only a window
+        // without one moves it onto the remote page.
+        if (this->channelOverlay && !this->m_renderHost
             && this->m_effectiveRenderMode == RenderMode::Remote
             && this->m_remoteRenderWidget
             && this->channelOverlay->parentWidget() != this->m_remoteRenderWidget) {

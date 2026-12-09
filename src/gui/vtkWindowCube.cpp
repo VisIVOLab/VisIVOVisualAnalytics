@@ -3300,8 +3300,24 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
     // ── Floating channel scrubber anchored at the bottom of the 3D view ────
     // (mirrors ui->spinSlice; design ref: cubeviewer.jsx "Channel scrubber")
     {
-        this->channelOverlay = new ChannelOverlay(ui->vtkCube);
-        ui->vtkCube->installEventFilter(this->channelOverlay);
+        // Over the view and its colour bar strip together (m_renderHost), so it runs
+        // the width of the pane as the 2-D one does, whichever page of the render
+        // stack (local view, streamed frames) is shown; the bars keep clear of it
+        // (ColourBarColumn::setBottomReserve).
+        QWidget *scrubberHost = this->m_renderHost ? this->m_renderHost : ui->vtkCube;
+        this->channelOverlay = new ChannelOverlay(scrubberHost);
+        scrubberHost->installEventFilter(this->channelOverlay);
+        // The ray-traced page draws its own frames from its own controls: the
+        // channel slider is for the Local and Remote pages only.
+        if (this->m_renderStack && scrubberHost == this->m_renderHost) {
+            connect(this->m_renderStack, &QStackedWidget::currentChanged, this->channelOverlay,
+                    [this](int) {
+                        if (this->channelOverlay && this->m_renderStack)
+                            this->channelOverlay->setVisible(
+                                    !this->m_rtView
+                                    || this->m_renderStack->currentWidget() != this->m_rtView);
+                    });
+        }
         this->m_volumeColorbar = new VolumeColorbar(this);
         this->m_volumeColorbar->hide();   // until there is a range to show
         this->m_volumeColorbar->attachTo(this->m_barColumn3d);   // beside the view, not over it
@@ -4555,7 +4571,10 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
     if (this->m_volumeColorbar)
         this->refreshVolumeColorbar();   // Linear: whose range the view is drawn over
     if (this->channelOverlay) {
-        QWidget *target = (this->m_effectiveRenderMode == RenderMode::Remote)
+        // The pane's host holds both pages of the render stack: the slider stays
+        // on it in every mode (older paths may have left it on a page).
+        QWidget *target = this->m_renderHost ? this->m_renderHost
+                : (this->m_effectiveRenderMode == RenderMode::Remote)
                 ? static_cast<QWidget *>(this->m_remoteRenderWidget)
                 : static_cast<QWidget *>(ui->vtkCube);
         QWidget *current = this->channelOverlay->parentWidget();
