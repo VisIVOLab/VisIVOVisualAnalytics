@@ -1559,6 +1559,11 @@ vtkWindowCatalogue3D::~vtkWindowCatalogue3D()
     this->teardownComparisonLink();
     if (this->m_markerObserverTag)
         this->renderer->RemoveObserver(this->m_markerObserverTag);
+    // A result window of the gas window's that this window's tool drives is left to close
+    // itself (its block goes with this window's Inspector).
+    for (const QPointer<SimulationDiagnosticsDialog> &dialog : m_diagnostics)
+        if (dialog)
+            dialog->releaseParameters();
     delete ui;
 }
 

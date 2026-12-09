@@ -9,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QFuture>
 #include <QPointer>
+#include <QVector>
 
 #include <array>
 #include <functional>
@@ -33,16 +34,27 @@ class QTimer;
 class QCustomPlot;
 class QCPMarginGroup;
 class PlotColourBar;
+class ToolParamBlock;
 
 /// Exact diagnostics of the particles a catalogue window has selected, over
 /// the complete population on the backend: a histogram, a profile
 /// (spherical, cylindrical or along an axis), a phase diagram, the
 /// physical totals and the star formation of one object (issues #448, #426,
 /// #597). One run at a time, as a backend task with progress and Cancel.
+///
+/// Two layouts of the same controls (issue #685). Alone, as the Data Hub's
+/// gas diagram uses it, the dialog is the parameters above the result in each
+/// tab. In a catalogue window, detachParameters() takes the parameters, with
+/// Compute and Cancel, out as a block for the Inspector's Parameters tab and
+/// the dialog is left as the result window: summary, plot or table, and the
+/// exports. Every request, run and dataset life-cycle is the same in both.
 class SimulationDiagnosticsDialog : public QDialog
 {
     Q_OBJECT
 public:
+    /// What can be computed, in the order of the tabs.
+    enum class Kind { Histogram, Profile, Phase, Totals, Star };
+
     /// @p filters: the filters the window's rows were last queried with (the
     /// applied ones, not the list being edited).
     SimulationDiagnosticsDialog(const QString &backendUrl, const QString &backendToken,
@@ -96,6 +108,28 @@ public:
     void setGasPhasePreset(const visivo::profiles::GasPhasePreset &preset,
                            const QString &snapshotName);
 
+    /// Splits the window in two. Returns the parameters block (the diagnostic to
+    /// compute when @p offered has more than one, its controls, Compute, Run again,
+    /// Cancel and the progress) to mount in the Inspector; the dialog keeps the results
+    /// and the exports, hides instead of closing, and shows itself when a run starts.
+    /// The block belongs to the dialog: it is deleted with it, whoever it was re-homed
+    /// under. Once, right after construction; @p offered must not be empty.
+    ToolParamBlock *detachParameters(const QVector<Kind> &offered);
+    /// The block detachParameters() returned, or null before it and after it is gone.
+    ToolParamBlock *parametersBlock() const;
+    /// The tool is on (again): the same block, and the window no longer deletes itself
+    /// when closed.
+    ToolParamBlock *claimParameters();
+    /// The tool is switched off: the result window goes with it unless it is on show,
+    /// and then it stays until closed. The block is the caller's to take off the Inspector.
+    /// True when the window stays (the tool can be switched on again for it).
+    bool releaseParameters();
+    /// Brings the result window to the front.
+    void showResults();
+    /// The selection the centre controls read has moved (another window's SubFind pick):
+    /// their labels follow.
+    void refreshCentreControls();
+
     /// The dataset this dialog was given is a temporary registration of its
     /// own (the Data Hub's ρ–T, no window holds it): the dialog closes it on
     /// the backend when it closes, once its last worker has returned.
@@ -108,8 +142,6 @@ public:
                                          QFuture<void> after = {});
 
 private:
-    enum class Kind { Histogram, Profile, Phase, Totals, Star };
-
     struct Outcome
     {
         Kind kind{ Kind::Histogram };
@@ -155,14 +187,26 @@ private:
     std::optional<Job> buildJob(Kind kind);
     void start(const Job &job);
     void changeEvent(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void setVisible(bool visible) override;
     bool m_placed = false;   ///< the first show put the window inside its screen
 
-    QWidget *buildHistogramTab(const QStringList &numericFields);
-    QWidget *buildProfileTab(const QStringList &numericFields);
-    QWidget *buildPhaseTab(const QStringList &numericFields);
-    QWidget *buildTotalsTab();
-    QWidget *buildStarTab();
+    /// A tab as two halves: what to compute (null for the totals, which take no
+    /// parameter) and what it gave. Alone they are stacked in the tab; detached,
+    /// the first half goes to the Inspector.
+    struct Page
+    {
+        QWidget *params{ nullptr };
+        QWidget *result{ nullptr };
+    };
+    Page buildHistogramTab(const QStringList &numericFields);
+    Page buildProfileTab(const QStringList &numericFields);
+    Page buildPhaseTab(const QStringList &numericFields);
+    Page buildTotalsTab();
+    Page buildStarTab();
+    /// The parameters block's own page of the diagnostic on show (and its caption).
+    void showParametersOfCurrent();
+    void updateResultTitle();
     void updateRadiusUnitChoices();
     void updateStarControls();
     void updateStarCentreControls();
@@ -288,6 +332,14 @@ private:
     QPointer<QTimer> m_tick;
 
     QPointer<QTabWidget> m_tabs;
+    /// Split layout (#685): the parameter halves, in tab order, and the block that
+    /// holds them while detached.
+    std::array<QPointer<QWidget>, 5> m_params;
+    QPointer<ToolParamBlock> m_block;
+    QPointer<QComboBox> m_kindChoice;
+    QPointer<QWidget> m_runBar;
+    bool m_detached = false;
+    bool m_presetTitle = false;   ///< the gas preset named the window; the kind does not
     QPointer<QLabel> m_population;
     QPointer<QProgressBar> m_progress;
     QPointer<QPushButton> m_run;

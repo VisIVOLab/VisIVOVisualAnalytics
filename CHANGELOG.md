@@ -108,6 +108,13 @@ through a default mask, and every tool takes its parameters in the Inspector.
 
 ### Simulations
 
+- **Particle window: diagnostics take their parameters in the Inspector
+  (#685).** Selection Diagnostics, the gas Phase Diagram, and the Profiles and
+  Star Formation of a SubFind object are tools you switch on in *Tools*: their
+  parameters are in *Inspector ▸ Parameters*, with Compute, Run again on newest
+  snapshot and Cancel, and the plot or table and the Save buttons open in a
+  window of their own. The computations, requests and exports are unchanged.
+  The Data Hub's ρ–T keeps its single window.
 - **One window per simulation output, a variable in each pane (#798).** The
   variables of a PLUTO output (and of the other gridded outputs: VTK and HDF5
   grids, uniform AMR cubes, RAMSES, yt meshes) are listed in Session Data and in

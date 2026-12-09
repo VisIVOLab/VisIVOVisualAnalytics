@@ -12,6 +12,7 @@
 #include "ParticleSplatDefaults.h"
 #include "SharedRows.h"
 #include "SnapshotTimelineSteps.h"
+#include "ToolSettingsStack.h"
 
 #include "app/BackendClient.h"
 #include "app/SampProtocol.h"
@@ -475,8 +476,23 @@ private:
     SimulationDiagnosticsDialog *createDiagnosticsDialog(
             std::function<std::optional<visivo::profiles::CentreChoice>()> target = {});
     /// "Profiles of this object" / "Star formation of this object" from this
-    /// SubFind catalogue: the dialog of its gas, with the selected object as the centre.
-    void openObjectDialog(bool starFormation);
+    /// SubFind catalogue: the diagnostics of its gas with the selected object as the
+    /// centre. The window of the tool's last run when it is for the same object, else a
+    /// new one, parameters detached; null, with a message, when it cannot run.
+    SimulationDiagnosticsDialog *openObjectDialog(bool starFormation);
+    // ── Diagnostics tools, parameters in the Inspector (issue #685) ──────────
+    /// The stack behind Inspector > Parameters, as the cube and image windows have it.
+    ToolSettingsStack m_toolSettings{ [this]() { return m_workspaceChrome; } };
+    /// The result window of each diagnostics tool, while the tool is on or its
+    /// result is still on show; the dialog also owns the tool's block.
+    std::array<QPointer<SimulationDiagnosticsDialog>, CatalogueToolGate::kToolCount>
+            m_diagnostics;
+    /// Switch a diagnostics tool (CatalogueToolGate::hasParameterBlock) on or off: its
+    /// block mounted in, or taken off, the Inspector's Parameters tab. On, when the tool
+    /// cannot run, says why and puts its action back off.
+    void setDiagnosticsToolOn(CatalogueToolGate::Tool tool, bool on);
+    /// The Parameters tab's caption of a diagnostics tool.
+    static QString diagnosticsCaption(CatalogueToolGate::Tool tool);
     /// "Object Properties…": the stellar mass, black-hole mass and SFR of every object of
     /// this SubFind/FoF catalogue (issue #596). One dialog per window, raised again when asked
     /// for again; it selects and frames objects here, and follows the selection made here.

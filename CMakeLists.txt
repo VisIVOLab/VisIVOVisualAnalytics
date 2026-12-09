@@ -920,6 +920,8 @@ set(PROJECT_SOURCES
         src/gui/ContourToolBlock.h
         src/gui/ToolParamBlock.cpp
         src/gui/ToolParamBlock.h
+        src/gui/ToolSettingsStack.cpp
+        src/gui/ToolSettingsStack.h
         src/gui/MomentToolBlock.cpp
         src/gui/MomentToolBlock.h
         src/gui/MomentParams.h

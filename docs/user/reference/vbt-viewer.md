@@ -57,7 +57,7 @@ the window loads an even sample of the table:
 - *View ▸ Save View As…*: a PNG (any size, optionally with a transparent background),
   PDF or SVG of the view. See [Figures, movies and linked views](publication-output.md#save-view-as).
 - *FILTERS*: restrict the rows by value or by a named 3-D region; several
-  filters combine. *Tools ▸ Selection Diagnostics…* and *Tools ▸ Compare
+  filters combine. *Tools ▸ Selection Diagnostics* and *Tools ▸ Compare
   Quantity…* work as for [Gadget snapshots](gadget-snapshots.md).
 - Hover or click a point to see its row. *Esc*, a click on empty space or
   *View ▸ Clear Selection* deselects it. The *Catalogue* dock lists the loaded

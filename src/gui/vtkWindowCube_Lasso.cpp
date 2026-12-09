@@ -1222,51 +1222,27 @@ void vtkWindowCube::refreshLassoNoiseLabel()
 
 InspectorPanel *vtkWindowCube::lassoInspectorPanel() const
 {
-    return this->m_workspaceChrome ? this->m_workspaceChrome->inspectorPanel() : nullptr;
+    return m_toolSettings.panel();
 }
 
 void vtkWindowCube::claimToolSettings(const QString &toolName, QWidget *settings, bool reveal)
 {
-    if (!settings)
-        return;
-    releaseToolSettings(toolName);   // no duplicate entries
-    m_activeToolSettings.append({ toolName, QPointer<QWidget>(settings) });
-    refreshToolSettingsPanel(reveal);
+    m_toolSettings.claim(toolName, settings, reveal);
 }
 
 bool vtkWindowCube::toolSettingsClaimed(const QString &toolName) const
 {
-    for (const auto &entry : m_activeToolSettings)
-        if (entry.first == toolName && entry.second)
-            return true;
-    return false;
+    return m_toolSettings.claimed(toolName);
 }
 
 void vtkWindowCube::releaseToolSettings(const QString &toolName)
 {
-    for (int i = m_activeToolSettings.size() - 1; i >= 0; --i)
-        if (m_activeToolSettings.at(i).first == toolName)
-            m_activeToolSettings.removeAt(i);
+    m_toolSettings.release(toolName);
 }
 
 void vtkWindowCube::refreshToolSettingsPanel(bool reveal)
 {
-    auto *panel = this->lassoInspectorPanel();
-    if (!panel)
-        return;
-    while (!m_activeToolSettings.isEmpty() && !m_activeToolSettings.last().second)
-        m_activeToolSettings.removeLast();
-    if (m_activeToolSettings.isEmpty()) {
-        panel->clearToolSettings();
-        return;
-    }
-    const auto &entry = m_activeToolSettings.last();
-    // Re-mounting the block already shown would park and re-show it, which can
-    // cost a slider its keyboard focus mid-drag — so only mount when it changes.
-    if (panel->activeToolSettings() != entry.first)
-        panel->setToolSettings(entry.first, entry.second);
-    if (reveal)
-        this->m_workspaceChrome->revealParametersTab();
+    m_toolSettings.refresh(reveal);
 }
 
 void vtkWindowCube::showLassoPanel(bool reveal)
