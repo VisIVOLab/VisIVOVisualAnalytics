@@ -151,9 +151,10 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
   FITS…* where they apply) opens in a window of its own when you press
   **Compute**. Closing that window leaves the tool on; switching the tool off in
   *Tools* takes the parameters out of the Inspector, and the window goes with it
-  unless it still shows a result (then it stays until you close it). Closing it
-  while a run is under way cancels the run. The first diagnostic is an exact histogram and summary
-  statistics of one quantity, optionally weighted, over every row the
+  unless it still shows a result (then it stays until you close it). Closing the
+  window, or switching the tool off, while a run is under way cancels the run.
+  The *Histogram* diagnostic gives an exact histogram and summary statistics of
+  one quantity, optionally weighted, over every row the
   **applied** filters match (those last sent with *Apply*), not only the
   loaded ones. The summary line gives the count, range, mean, σ and sum, and
   the median with the 1, 5, 16, 25, 75, 84, 95 and 99th percentiles of the

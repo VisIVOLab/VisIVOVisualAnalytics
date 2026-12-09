@@ -199,20 +199,17 @@ SimulationDiagnosticsDialog::SimulationDiagnosticsDialog(
     auto *runRow = new QGridLayout(m_runBar);
     runRow->setContentsMargins(0, 0, 0, 0);
     m_run = VisivoTheme::makePrimaryButton(u"Compute"_s, m_runBar);
-    m_run->setAutoDefault(false);
     m_run->setToolTip(u"Compute the current tab over the complete selected population."_s);
     QObject::connect(m_run, &QPushButton::clicked, this, &SimulationDiagnosticsDialog::run);
     runRow->addWidget(m_run, 0, 0);
     // Passes over every particle of a large snapshot take minutes: a backend
     // task, whose progress the bar shows and which Cancel stops.
     m_cancel = VisivoTheme::makeSecondaryButton(u"Cancel"_s, m_runBar);
-    m_cancel->setAutoDefault(false);
     m_cancel->setVisible(false);
     QObject::connect(m_cancel, &QPushButton::clicked, this, &SimulationDiagnosticsDialog::cancel);
     runRow->addWidget(m_cancel, 0, 1);
     // A running simulation writes new snapshots (#601): the same check, on the newest one.
     m_rerun = VisivoTheme::makeSecondaryButton(u"Run again on newest snapshot"_s, m_runBar);
-    m_rerun->setAutoDefault(false);
     m_rerun->setToolTip(
             u"Run the last computation of this tab again, unchanged, on the newest complete "
             u"snapshot of this simulation's series: same fields, weights, centre mode and "
@@ -674,6 +671,8 @@ ToolParamBlock *SimulationDiagnosticsDialog::detachParameters(const QVector<Kind
         hostLayout->addWidget(half);
     }
     m_block->addWidget(host);
+    for (QPushButton *button : { m_run.data(), m_rerun.data(), m_cancel.data() })
+        button->setAutoDefault(false);   // the Inspector has no default button
     m_runBar->setParent(m_block);
     m_block->addWidget(m_runBar);
     m_runBar->show();
@@ -704,6 +703,10 @@ bool SimulationDiagnosticsDialog::releaseParameters()
 {
     if (!m_detached)
         return true;
+    // The Cancel button and the progress bar are in the block, which leaves the screen with
+    // the tool: a run still out is given up, as when the result window is closed on it.
+    if (m_running)
+        this->cancel();
     // The block comes back under this dialog, hidden: the Inspector it was in may close
     // (the SubFind window of an object tool, while this dialog is the gas window's), and a
     // run under way still needs the buttons and the progress bar that are in it.

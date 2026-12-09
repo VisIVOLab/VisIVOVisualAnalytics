@@ -283,9 +283,11 @@ which you switch on. Both work on the open gas of the same snapshot with the
 object as the centre, compute at once, and open the result in a window of its
 own. Their parameters (the geometry, radii and quantities of the profile; the
 aperture, bin width and time axis of the star formation) are in **Inspector ▸
-Parameters** of the SubFind window. Switching the tool on again for the same
-object, while its result is still on show, brings that window back (computed
-only if it has no result yet) instead of opening a second one. The two tools
+Parameters** of the SubFind window. Switching the same tool on again for the
+same object, while its result is still on show, brings that window back
+(computed only if it has no result yet) instead of opening a second one.
+*Profiles of This Object* and *Star Formation of This Object* are two tools with
+a window each, so using both for one object gives two windows. The two tools
 are the *Radial profile* and *Star formation* diagnostics of *Selection
 Diagnostics*, which you can also reach from the gas window with the object
 chosen as *Selected SubFind target*. If no

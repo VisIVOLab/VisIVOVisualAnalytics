@@ -37,7 +37,9 @@ public:
     void release(const QString &toolName);
     bool claimed(const QString &toolName) const;
     /// Show the top entry, or clear the section when none is left.
-    void refresh(bool reveal);
+    /// @p refit fits the block's controls to the column again even when it is the one
+    /// already shown (a block whose rows changed since).
+    void refresh(bool reveal, bool refit = false);
     /// The Inspector the blocks are mounted in, or null with no chrome.
     InspectorPanel *panel() const;
 

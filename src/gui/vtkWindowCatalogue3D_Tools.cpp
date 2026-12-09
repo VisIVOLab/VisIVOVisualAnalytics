@@ -366,6 +366,7 @@ void vtkWindowCatalogue3D::setDiagnosticsToolOn(Tool tool, bool on)
         }
     };
     Dialog *dialog = slot.data();
+    const bool reused = dialog != nullptr;   // its window was left on show
     if (tool == Tool::PhaseDiagram) {
         bool ready = false;
         const QString tip = this->gasPhaseTip(&ready);
@@ -425,6 +426,10 @@ void vtkWindowCatalogue3D::setDiagnosticsToolOn(Tool tool, bool on)
         block->show();
         block->raise();
     }
+    // The tool is on again for a result still on show (or for the same object): bring
+    // that window forward. A new one opens when its run starts.
+    if (reused)
+        dialog->showResults();
 }
 
 void vtkWindowCatalogue3D::revealFilters()

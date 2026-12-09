@@ -3,7 +3,9 @@
 #include <QDockWidget>
 
 #include "InspectorPanel.h"
+#include "ToolParamBlock.h"
 #include "WorkspaceChrome.h"
+#include "theme/DockWidgets.h"
 
 InspectorPanel *ToolSettingsStack::panel() const
 {
@@ -17,7 +19,7 @@ void ToolSettingsStack::claim(const QString &toolName, QWidget *settings, bool r
         return;
     release(toolName);   // no duplicate entries
     m_entries.append({ toolName, QPointer<QWidget>(settings) });
-    refresh(reveal);
+    refresh(reveal, /*refit=*/true);
 }
 
 bool ToolSettingsStack::claimed(const QString &toolName) const
@@ -35,7 +37,7 @@ void ToolSettingsStack::release(const QString &toolName)
             m_entries.removeAt(i);
 }
 
-void ToolSettingsStack::refresh(bool reveal)
+void ToolSettingsStack::refresh(bool reveal, bool refit)
 {
     InspectorPanel *inspector = panel();
     if (!inspector)
@@ -52,6 +54,12 @@ void ToolSettingsStack::refresh(bool reveal)
     if (inspector->activeToolSettings() != entry.first || m_mounted != entry.second) {
         inspector->setToolSettings(entry.first, entry.second);
         m_mounted = entry.second;
+    } else if (refit) {
+        // What mounting does: the generic fit, then (a block of the shared layout) its own
+        // sizing, which a show event gives on a first mount and this path does not.
+        visivo::dock::fitControlsToColumn(entry.second);
+        if (auto *block = qobject_cast<ToolParamBlock *>(entry.second.data()))
+            block->fitControls();
     }
     if (reveal)
         if (WorkspaceChrome *chrome = m_chrome())
