@@ -154,6 +154,12 @@ signals:
     /// give it back to a new session if this one is lost (issue #411).
     void viewTurnedByUser();
 
+    /// A left press and release on the view that did not turn it (the pointer
+    /// stayed within a few pixels): a click, at @p pos in this widget's
+    /// coordinates. The viewer picks with it, since the picture has no scene
+    /// of its own to pick in.
+    void viewClicked(const QPointF &pos);
+
 protected:
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
@@ -223,6 +229,8 @@ private:
 
     // Mouse drag tracking for rotation.
     bool m_dragActive{ false };
+    QPointF m_pressPos;       ///< where the left press began (a click is a release near it)
+    bool m_dragMoved{ false };   ///< the pointer left the click radius since the press
     int m_lastMouseX{ 0 };
     int m_lastMouseY{ 0 };
 

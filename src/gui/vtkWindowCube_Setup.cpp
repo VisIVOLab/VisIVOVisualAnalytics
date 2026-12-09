@@ -1188,6 +1188,9 @@ void vtkWindowCube::setupRenderModeUi()
         // The session's camera, kept for a session that replaces a lost one.
         QObject::connect(this->m_remoteRenderWidget, &RemoteRenderWidget::viewTurnedByUser,
                          this, &vtkWindowCube::scheduleRemoteCameraSnapshot);
+        // Pick Spectrum on Plane Click: the picture has no scene of its own.
+        QObject::connect(this->m_remoteRenderWidget, &RemoteRenderWidget::viewClicked, this,
+                         &vtkWindowCube::handleRemotePlanePick);
     }
 
     this->refreshRemoteRecommendBanner();

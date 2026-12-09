@@ -584,6 +584,8 @@ void RemoteRenderWidget::mousePressEvent(QMouseEvent *event)
             .arg(int(m_transport));
     if (event->button() == Qt::LeftButton || event->button() == Qt::MiddleButton) {
         m_dragActive = true;
+        m_pressPos = event->position();
+        m_dragMoved = false;
         m_lastMouseX = event->position().x();
         m_lastMouseY = event->position().y();
         // Interactive LOD: tell the backend to drop the volume + cutting
@@ -608,6 +610,10 @@ void RemoteRenderWidget::mouseMoveEvent(QMouseEvent *event)
         event->ignore();
         return;
     }
+    // Latched: coming back to the press point does not turn a drag into a click.
+    constexpr qreal kClickSlop = 4.0;
+    if (!m_dragMoved && (event->position() - m_pressPos).manhattanLength() > kClickSlop)
+        m_dragMoved = true;
     const int dx = event->position().x() - m_lastMouseX;
     const int dy = event->position().y() - m_lastMouseY;
     m_lastMouseX = event->position().x();
@@ -691,6 +697,8 @@ void RemoteRenderWidget::mouseReleaseEvent(QMouseEvent *event)
         // frame on screen stays the wireframe of the drag.
         requestFrame();
         emit viewTurnedByUser();
+        if (event->button() == Qt::LeftButton && !m_dragMoved)
+            emit viewClicked(event->position());
     }
     event->accept();
 }

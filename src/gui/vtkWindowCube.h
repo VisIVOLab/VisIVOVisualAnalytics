@@ -1864,6 +1864,26 @@ protected:
     /// cube's voxel coordinates, the backend view's. Without a camera,
     /// `error` is the line for the status bar.
     void raytraceCamera(std::function<void(const QJsonObject &camera, const QString &error)> done);
+    /// The camera the backend's view is drawn from now (GET /v1/render/{id}/camera,
+    /// answered after the commands sent before it), in the cube's own voxels.
+    /// `feature` (plural) and `what` (singular, with its article) name what
+    /// asks, for the line of an older backend without the route and for any
+    /// other failure. Without a camera, `error` is the line for the status bar.
+    void requestRemoteViewCamera(
+            const QString &feature, const QString &what,
+            std::function<void(const QJsonObject &camera, const QString &error)> done);
+    /// A click on the Remote 3-D view with Pick Spectrum on Plane Click armed
+    /// (RemoteRenderWidget::viewClicked): the picture has no scene to pick in,
+    /// so the click is cut with the backend's cutting plane through its camera
+    /// (PlaneRayPick.h) and the voxel found is picked like a local plane hit.
+    void handleRemotePlanePick(const QPointF &widgetPos);
+    /// The pick's last stage, shared by the local picker and the Remote one:
+    /// the voxel under the world point @p world (the 3-D view's coordinates)
+    /// becomes the probe, its spectrum the live one. @p planeHit: the point
+    /// is on the cutting plane; @p rayChannel the channel a volume ray hit
+    /// (-1: the displayed slice). @p mark: draw the marker in the local scene.
+    void applySpectrumPick(const double world[3], bool planeHit, int rayChannel, bool mark);
+    quint64 m_remotePickRequest{ 0 };   ///< a camera answer for an older click is dropped
     QJsonArray raytraceBox() const;
     QJsonObject raytraceRequest() const;
     QPointer<QCheckBox> m_rtCheck;
