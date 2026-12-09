@@ -154,6 +154,18 @@ void setIgnoresMouseOrFlag(QWidget *window, bool on)
 #endif
 }
 
+// A window that waits over the old one must not take the keyboard from it (the
+// system would hand the key to the waiting window, or to the Data Hub when a short-lived
+// helper window closes meanwhile): Qt refuses the key window to a window with this flag.
+// Set on the platform window: the widget's own flags would re-create the system window.
+void setAcceptsFocus(QWidget *window, bool on)
+{
+    if (!window->windowHandle())
+        window->winId();   // makes the platform window
+    if (QWindow *handle = window->windowHandle())
+        handle->setFlag(Qt::WindowDoesNotAcceptFocus, !on);
+}
+
 // Whether the system has finished taking the window to full screen: its style is
 // full screen and its frame is the screen's. (Qt's windowStateChanged is emitted
 // when the state is asked for, not when the system is done; the end of the
@@ -184,6 +196,17 @@ void retire(QWidget *old)
     QMetaObject::invokeMethod(old, &QWidget::close, Qt::QueuedConnection);
 }
 
+// The old window goes one event-loop turn after the new one was made the key window:
+// hiding the key window first would hand the key to another window of the application
+// (the Data Hub) and bring it to the front.
+void retireAfterKey(QWidget *old)
+{
+    if (!old)
+        return;
+    const QPointer<QWidget> oldWin(old);
+    QTimer::singleShot(0, [oldWin]() { retire(oldWin); });
+}
+
 // A window system with a full-screen Space of its own: the new window enters full
 // screen hidden, and the old window goes when it is there, so the user sees one
 // move to the new Space and no half-made window in between.
@@ -197,12 +220,13 @@ void revealFullScreen(QWidget *window, QWidget *old, const Look &look, bool take
         *done = true;
         if (win) {
             win->setWindowOpacity(1.0);
+            setAcceptsFocus(win, true);
             if (takeKeyboard) {
                 win->raise();
                 win->activateWindow();
             }
         }
-        retire(oldWin);
+        retireAfterKey(oldWin);
     };
     window->setAttribute(Qt::WA_ShowWithoutActivating, false);
     if (look.screen && window->screen() != look.screen)
@@ -260,6 +284,8 @@ void stage(QWidget *window, QWidget *old, const Look &look)
     if (!window || !look.valid || look.fullScreen)
         return;
     window->setAttribute(Qt::WA_ShowWithoutActivating, true);
+    // Before it is shown: it must never take the key or main status from the old window.
+    setAcceptsFocus(window, false);
     window->setWindowOpacity(0.0);
     if (look.screen)
         window->setScreen(look.screen);
@@ -321,6 +347,8 @@ void reveal(QWidget *window, QWidget *old, const Look &fallback)
         window->setGeometry(look.frame);
     window->setWindowOpacity(1.0);
     setIgnoresMouseOrFlag(window, false);
+    // From here on it is a window like any other: a click gives it the keyboard.
+    setAcceptsFocus(window, true);
     window->setAttribute(Qt::WA_ShowWithoutActivating, false);
     if (!window->isVisible())
         window->show();
@@ -338,7 +366,11 @@ void reveal(QWidget *window, QWidget *old, const Look &fallback)
     // below the cube window.
     restoreStacking(window, old, fallback);
 #endif
-    retire(old);
+    // The old window goes once the new one is the key window.
+    if (takeKeyboard)
+        retireAfterKey(old);
+    else
+        retire(old);
 }
 
 }   // namespace visivo::windowswap
