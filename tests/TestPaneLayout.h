@@ -26,6 +26,9 @@ private slots:
     void layoutSlots_fourToTwoSideBySideKeepsPaneBesideTheFirst();
     void layoutSlots_stackedPairWidenedMovesTheLowerPane();
     void layoutSlots_morePanesThanRoomStayHidden();
+    void savedLayout_eachDatasetHasItsOwnGroup();
+    void savedLayout_withoutADatasetIsNotSaved();
+    void savedLayout_survivesOpeningAnotherFile();
 
     void nextQuantity_prefersDensityThenTemperatureThenEntropy();
     void nextQuantity_skipsShownAndCoordinates();

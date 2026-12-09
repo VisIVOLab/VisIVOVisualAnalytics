@@ -37,8 +37,6 @@ public:
 
     /// What was remembered: the Edit buttons open the panel rather than the window.
     static bool preferred();
-    /// The panel was open when the last window closed.
-    static bool reopenOnStart();
 
 signals:
     /// The panel appeared or went away, by the toggle, its Close button or its

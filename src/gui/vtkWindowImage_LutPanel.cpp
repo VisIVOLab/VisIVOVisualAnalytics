@@ -51,9 +51,7 @@ void vtkWindowImage::setupLutPanel()
         ui->menuView->insertAction(before, this->m_lutPanel->toggleAction());
     }
     this->m_lutPanel->attachToolButton(this->findChild<QToolButton *>(u"colourMapToggle"_s));
-
-    if (LutPanelDock::reopenOnStart())
-        this->m_lutPanel->setPanelShown(true);
+    // The panel starts hidden whatever it was at the last close; Edit opens it.
 }
 
 void vtkWindowImage::bindLutPanel()

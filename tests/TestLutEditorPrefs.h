@@ -1,7 +1,7 @@
 #pragma once
 // TestLutEditorPrefs.h
 // QTest class for the remembered choice of the colour map editor: panel or
-// floating window, and whether the panel was open. Settings logic only; no window.
+// floating window. Settings logic only; no window.
 
 #include <QObject>
 
@@ -15,8 +15,7 @@ private slots:
     void openingThePanelAlsoChoosesIt();
     void closingThePanelKeepsTheChoice();
     void poppingOutGoesBackToTheWindow();
-    void shownWithoutTheChoiceIsNotRestored();
-    void onlyAPanelLeftOpenReopens();
+    void aPanelLeftOpenByAnOlderBuildStaysClosed();
     void thePanelFollowsTheActivePane();
     void anEditButtonsRequestHoldsOnItsPaneOnly();
     void aRefilledSlotEndsTheRequest();

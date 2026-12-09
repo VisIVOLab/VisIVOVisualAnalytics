@@ -246,9 +246,8 @@ void TestLutPanel::thePanelToggleShowsAndRemembers()
     QVERIFY(dock->panelShown());
     QCOMPARE(shown.count(), 1);
     QCOMPARE(shown.last().first().toBool(), true);
-    // Showing it is choosing it, and it reopens with the next window.
+    // Showing it is choosing it for the Edit buttons (not for the next window).
     QVERIFY(LutPanelDock::preferred());
-    QVERIFY(LutPanelDock::reopenOnStart());
 }
 
 void TestLutPanel::closingThePanelKeepsThePanelChoice()
@@ -266,9 +265,8 @@ void TestLutPanel::closingThePanelKeepsThePanelChoice()
     close->click();
     QVERIFY(!dock->panelShown());
     QVERIFY(!dock->toggleAction()->isChecked());
-    // The next Edit click still opens the panel, but it does not reopen by itself.
+    // The next Edit click still opens the panel.
     QVERIFY(LutPanelDock::preferred());
-    QVERIFY(!LutPanelDock::reopenOnStart());
 }
 
 void TestLutPanel::poppingOutGoesBackToTheWindow()

@@ -14,6 +14,9 @@ for regions, [Regions](../use-cases/04-regions.md).
 - *Panes*: one, two or four, chosen with the pane toggle above them. The ▾
   menu in each pane header picks what it shows: *3D View*, *2D Slice*, a
   spectrum, a moment map or another product.
+  A window opens with one pane, the 3-D view. When you open the same file
+  again it comes back with the panes you left it with; another file starts
+  with the one pane again (the widths of the docks are kept for every file).
 - *Left dock*: *Session Data* (the cube's views and the products made from it)
   above the display controls: *DISPLAY* (titled after the active pane, for
   example *DISPLAY, 3D*), *LAYERS*, *SLICE ANIMATION*. A
@@ -414,8 +417,8 @@ saved image reads like the screen.
   line dragged on the histogram applies when you let go. *Close* or the toggle
   hides it; *Open in window* puts the editor back in its own window. Once you
   have opened the panel, the *Edit* and *Advanced…* buttons open the panel too,
-  until you use *Open in window*. The choice, and whether the panel was open, is
-  remembered, and is the same as in the image viewer. A 3-D view drawn on the
+  until you use *Open in window*. The choice is remembered and is the same as
+  in the image viewer; a window always opens with the panel closed. A 3-D view drawn on the
   backend holds no voxels on your machine: its histogram is the distribution
   the backend sampled from the whole cube, and the plot reads "Loading the
   histogram..." until it arrives. It does not wait for the Local view.

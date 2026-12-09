@@ -97,9 +97,3 @@ bool LutPanelDock::preferred()
     QSettings settings;
     return visivo::lutEditorPrefs::load(settings).preferPanel;
 }
-
-bool LutPanelDock::reopenOnStart()
-{
-    QSettings settings;
-    return visivo::lutEditorPrefs::reopenPanelOnStart(visivo::lutEditorPrefs::load(settings));
-}

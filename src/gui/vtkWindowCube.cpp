@@ -14529,7 +14529,18 @@ void vtkWindowCube::saveLayoutSettings()
     const PaneLayoutState st = captureLayout();
     // New prefix so no pre-§3.1 install can restore a stale arrangement (§4.3).
     QSettings s;
+    // The docks' splitters are global: every window opens with the column widths last used.
     s.beginGroup(u"layout_v2/cube"_s);
+    if (m_leftColumn)
+        s.setValue(u"leftColumnState"_s, st.leftColumnState);
+    if (m_rightColumn)
+        s.setValue(u"rightColumnState"_s, st.rightColumnState);
+    s.endGroup();
+    // The pane arrangement belongs to this dataset: another file opens at the default.
+    const QString group = visivo::panes::savedLayoutGroup(this->datasetPersistKey());
+    if (group.isEmpty())
+        return;
+    s.beginGroup(group);
     s.setValue(u"paneCount"_s, st.paneCount);
     s.setValue(u"paneDirection"_s, st.paneDirection);
     s.setValue(u"viewKinds"_s, QVariant::fromValue(st.viewKinds));
@@ -14538,33 +14549,41 @@ void vtkWindowCube::saveLayoutSettings()
     s.setValue(u"activePane"_s, st.activePane);
     if (m_paneSplitter)
         s.setValue(u"splitterState"_s, st.splitterState);
-    if (m_leftColumn)
-        s.setValue(u"leftColumnState"_s, st.leftColumnState);
-    if (m_rightColumn)
-        s.setValue(u"rightColumnState"_s, st.rightColumnState);
     s.endGroup();
 }
 
 void vtkWindowCube::restoreLayoutSettings()
 {
     QSettings s;
-    s.beginGroup(u"layout_v2/cube"_s);
-    if (!s.contains(u"paneCount"_s)) {
-        s.endGroup();
-        return;   // first run — keep the §3.1 default (1 pane, 3D)
-    }
     PaneLayoutState st;
-    st.valid = true;
-    st.viewKinds = s.value(u"viewKinds"_s).value<QList<int>>();
-    st.viewProducts = s.value(u"viewProducts"_s).toStringList();
-    st.viewVariables = s.value(u"viewVariables"_s).toStringList();
-    st.activePane = s.value(u"activePane"_s, 0).toInt();
-    st.paneDirection = s.value(u"paneDirection"_s, 0).toInt();
-    st.paneCount = s.value(u"paneCount"_s, 1).toInt();
-    st.splitterState = s.value(u"splitterState"_s).toByteArray();
+    s.beginGroup(u"layout_v2/cube"_s);
     st.leftColumnState = s.value(u"leftColumnState"_s).toByteArray();
     st.rightColumnState = s.value(u"rightColumnState"_s).toByteArray();
     s.endGroup();
+    const QString group = visivo::panes::savedLayoutGroup(this->datasetPersistKey());
+    if (!group.isEmpty()) {
+        s.beginGroup(group);
+        if (s.contains(u"paneCount"_s)) {
+            st.valid = true;
+            st.viewKinds = s.value(u"viewKinds"_s).value<QList<int>>();
+            st.viewProducts = s.value(u"viewProducts"_s).toStringList();
+            st.viewVariables = s.value(u"viewVariables"_s).toStringList();
+            st.activePane = s.value(u"activePane"_s, 0).toInt();
+            st.paneDirection = s.value(u"paneDirection"_s, 0).toInt();
+            st.paneCount = s.value(u"paneCount"_s, 1).toInt();
+            st.splitterState = s.value(u"splitterState"_s).toByteArray();
+        }
+        s.endGroup();
+    }
+    if (!st.valid) {
+        // First time for this file: it opens at the default (1 pane, 3D, §3.1). The columns'
+        // splitters are about the docks, not the panes, so they still apply.
+        if (m_leftColumn && !st.leftColumnState.isEmpty())
+            m_leftColumn->restoreState(st.leftColumnState);
+        if (m_rightColumn && !st.rightColumnState.isEmpty())
+            m_rightColumn->restoreState(st.rightColumnState);
+        return;
+    }
     // The docks are not stored: a window opens with its own, as it always did.
     st.sessionCollapsed = m_workspaceChrome ? m_workspaceChrome->sessionCollapsed() : false;
     st.inspectorCollapsed = m_workspaceChrome ? m_workspaceChrome->inspectorCollapsed() : true;
