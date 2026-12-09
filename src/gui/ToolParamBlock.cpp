@@ -215,6 +215,14 @@ void ToolParamBlock::fitControls()
                 + (edit->isClearButtonEnabled() ? kClearButtonRoom : 0);
         edit->setMinimumWidth(chrome + shown);
     }
+    for (QPushButton *button : findChildren<QPushButton *>()) {
+        // Never squeezed below its text: a row of buttons too wide for the
+        // column wraps (or the form moves it under its label) instead of
+        // cutting a caption. Measured here, in the block's own style.
+        button->ensurePolished();
+        button->setMinimumWidth(0);
+        button->setMinimumWidth(button->sizeHint().width());
+    }
     for (QAbstractSpinBox *spin : findChildren<QAbstractSpinBox *>()) {
         // A spin box in a table cell is sized by its column; a minimum width here
         // made it wider than the cell, and the table clipped its arrows.

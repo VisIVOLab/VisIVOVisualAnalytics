@@ -6,17 +6,18 @@
 #include "LayerBlend.h"
 #include "LayerBlendLut.h"
 #include "LayerListModel.h"
+#include "RgbToolBlock.h"
+#include "ToolRowText.h"
+#include "WorkspaceChrome.h"
 #include "app/LayerSelection.h"
 
 #include <QCheckBox>
-#include <QDialog>
-#include <QDialogButtonBox>
+#include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QImage>
 #include <QLabel>
-#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStatusBar>
@@ -40,6 +41,11 @@
 
 using namespace Qt::Literals::StringLiterals;
 using namespace visivo::blend;
+
+namespace {
+// The caption of the Parameters tab: the tool's own name.
+const QString kMakeRgbTool = u"Make RGB Composite"_s;
+}   // namespace
 
 // Additive blend and the RGB composite (issue #45).
 //
@@ -299,6 +305,10 @@ void vtkWindowImage::setupLayerBlend()
             u"ticked) together instead of painting each over the one below. A layer's opacity is "
             u"its weight. Red, green and blue layers sum to white where all three are bright."_s);
     this->m_actMakeRgb = new QAction(u"Make RGB Composite…"_s, this);
+    // A tool switched on here, in Tools, or by the button beside the layer list:
+    // its parameters are a block of the right Inspector (#685).
+    this->m_actMakeRgb->setCheckable(true);
+    ToolRowText::markPanelTool(this->m_actMakeRgb);
     this->m_actMakeRgb->setToolTip(
             u"Pick three or more layers, give each a black-to-colour map (red, green, blue, ...) "
             u"and blend them additively. Each layer's range and stretch stay on its own card."_s);
@@ -312,8 +322,8 @@ void vtkWindowImage::setupLayerBlend()
     ui->menuView->addAction(this->m_actMakeRgb);
     QObject::connect(this->m_actBlendAdditive, &QAction::toggled, this,
                      &vtkWindowImage::setBlendAdditive);
-    QObject::connect(this->m_actMakeRgb, &QAction::triggered, this,
-                     &vtkWindowImage::makeRgbComposite);
+    QObject::connect(this->m_actMakeRgb, &QAction::toggled, this,
+                     &vtkWindowImage::setMakeRgbToolOn);
     QObject::connect(this->m_actSaveBlend, &QAction::triggered, this,
                      &vtkWindowImage::saveBlendPng);
 
@@ -330,7 +340,14 @@ void vtkWindowImage::setupLayerBlend()
         ui->hboxLayerListHdr->addWidget(rgbButton);
         QObject::connect(this->m_blendCheck, &QCheckBox::toggled, this->m_actBlendAdditive,
                          &QAction::setChecked);
-        QObject::connect(rgbButton, &QPushButton::clicked, this->m_actMakeRgb, &QAction::trigger);
+        // The button switches the tool on, and shows its block again when it is
+        // already on (another tool's block may be over it).
+        QObject::connect(rgbButton, &QPushButton::clicked, this, [this]() {
+            if (this->m_actMakeRgb->isChecked())
+                this->setMakeRgbToolOn(true);
+            else
+                this->m_actMakeRgb->setChecked(true);
+        });
     }
 
     if (auto *win = ui->vtk->renderWindow())
@@ -622,88 +639,49 @@ double vtkWindowImage::layerWavelengthMetres(int row)
     return std::numeric_limits<double>::quiet_NaN();
 }
 
-void vtkWindowImage::makeRgbComposite()
+void vtkWindowImage::setMakeRgbToolOn(bool on)
 {
-    if (!this->layers || this->layers->rowCount() < 2) {
-        QMessageBox::information(this, u"Make RGB Composite"_s,
-                                 u"An RGB composite needs at least two images. Add the others "
-                                 u"first with Add Image Layer."_s);
+    if (!on) {
+        // Clicked while another tool's block covers this one: the entry brings
+        // the block back, as the RGB... button does, instead of switching the
+        // tool off behind the user's back. A second click, with it in front,
+        // switches it off.
+        if (m_rgbBlock && m_workspaceChrome && m_workspaceChrome->inspectorPanel()
+            && !m_rgbBlock->isVisible()) {
+            this->m_actMakeRgb->setChecked(true);   // runs this again, for "on"
+            return;
+        }
+        this->unmountToolBlock(kMakeRgbTool, m_rgbBlock);
+        // Deleted: it is rebuilt from the layers each time the tool is switched
+        // on, so its list starts as the layer cards say.
+        if (m_rgbBlock)
+            m_rgbBlock->deleteLater();
+        m_rgbBlock = nullptr;
         return;
     }
-
-    QDialog dialog(this);
-    dialog.setWindowTitle(u"Make RGB Composite"_s);
-    auto *layout = new QVBoxLayout(&dialog);
-    auto *help = new QLabel(
-            u"Tick the images to combine and drag them into order: the top one is red, then green "
-            u"and blue (with more, red through blue by hue). When the headers give a wavelength "
-            u"the list starts sorted with the longest on top. The blend is additive. Afterwards "
-            u"each layer's range and stretch are set on its own card."_s,
-            &dialog);
-    help->setWordWrap(true);
-    layout->addWidget(help);
-
-    auto *list = new QListWidget(&dialog);
-    // The layers already ticked for Blend start ticked (all of them when none
-    // is), so this dialog and the tick on the layer cards say one thing.
-    const QSet<int> alreadyTicked = this->layers->blendTicked();
-    const auto addRow = [this, list, alreadyTicked](int row, bool fresh) {
-        auto *item = new QListWidgetItem(
-                this->layers->data(this->layers->index(row), Qt::DisplayRole).toString(), list);
-        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-        item->setCheckState(fresh || alreadyTicked.isEmpty() || alreadyTicked.contains(row)
-                                    ? Qt::Checked
-                                    : Qt::Unchecked);
-        item->setData(Qt::UserRole, row);
-    };
-    // Longest wavelength first when every header says it (WAVELENG/WAVELEN/
-    // WAVELNTH in metres, or a FREQ/WAVE axis); otherwise the layer order.
-    std::vector<std::pair<double, int>> byWavelength;
-    for (int row = 0; row < this->layers->rowCount(); ++row) {
-        const double lambda = this->layerWavelengthMetres(row);
-        byWavelength.emplace_back(lambda, row);
-    }
-    const bool allKnown = std::all_of(byWavelength.begin(), byWavelength.end(),
-                                      [](const auto &w) { return std::isfinite(w.first); });
-    if (allKnown)
-        std::stable_sort(byWavelength.begin(), byWavelength.end(),
-                         [](const auto &a, const auto &b) { return a.first > b.first; });
-    for (const auto &w : byWavelength)
-        addRow(w.second, false);
-    // The order is the colour assignment: rows can be dragged.
-    list->setDragDropMode(QAbstractItemView::InternalMove);
-    list->setDefaultDropAction(Qt::MoveAction);
-    layout->addWidget(list);
-
-    // A file that is not a layer yet: it joins the list when it has loaded.
-    auto *addImage = new QPushButton(u"Add image file…"_s, &dialog);
-    layout->addWidget(addImage);
-    QObject::connect(addImage, &QPushButton::clicked, this, &vtkWindowImage::addLayerFromBrowser);
-    QObject::connect(this->layers, &QAbstractItemModel::rowsInserted, &dialog,
-                     [this, addRow](const QModelIndex &, int first, int last) {
-                         for (int row = first; row <= last; ++row)
-                             addRow(row, true);
-                     });
-
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    layout->addWidget(buttons);
-
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-
-    std::vector<int> chosen;
-    std::vector<int> left;
-    for (int i = 0; i < list->count(); ++i) {
-        const int row = list->item(i)->data(Qt::UserRole).toInt();
-        (list->item(i)->checkState() == Qt::Checked ? chosen : left).push_back(row);
-    }
-    if (chosen.size() < 2) {
-        QMessageBox::information(this, u"Make RGB Composite"_s,
-                                 u"Tick at least two images."_s);
+    if (!this->layers) {
+        this->m_actMakeRgb->setChecked(false);   // runs this again, for "off"
         return;
     }
+    if (!m_rgbBlock) {
+        auto *block = new RgbToolBlock(
+                this->layers, [this](int row) { return this->layerWavelengthMetres(row); },
+                this->layers->blendTicked(), this);
+        block->hide();   // mounted below
+        QObject::connect(block, &RgbToolBlock::applyRequested, this,
+                         &vtkWindowImage::applyRgbComposite);
+        QObject::connect(block, &RgbToolBlock::addImageRequested, this,
+                         &vtkWindowImage::addLayerFromBrowser);
+        // No Inspector: closing its tool window with the X switches the tool off.
+        QObject::connect(block, &RgbToolBlock::windowClosed, this,
+                         [this]() { this->m_actMakeRgb->setChecked(false); });
+        m_rgbBlock = block;
+    }
+    this->mountToolBlock(kMakeRgbTool, m_rgbBlock);
+}
+
+void vtkWindowImage::applyRgbComposite(const std::vector<int> &chosen, const std::vector<int> &left)
+{
     const int n = static_cast<int>(chosen.size());
     for (int k = 0; k < n; ++k) {
         const int row = chosen[static_cast<std::size_t>(k)];

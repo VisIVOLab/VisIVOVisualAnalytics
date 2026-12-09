@@ -58,7 +58,7 @@ Before the shots, save the `hcg44.reg` file of the page next to `hgc44.fits`.
 | File | What must be on screen |
 |---|---|
 | `04-regions-1.png` | Cube window, 1600 × 1000, `hgc44.fits` at full resolution, *Two panes*: *2D Slice* left at a channel with HI in NGC 3190, the region's mean spectrum right. A circle region drawn on a galaxy, selected (thicker outline, white handles). |
-| `04-regions-2.png` | The *Region Properties* dialog next to the slice: *Frame* on *ICRS, sexagesimal*, centre RA `10:18:05.6` Dec `+21:49:56`, radius 90 arcsec, after *Apply*; the circle visible on NGC 3190 in the slice behind it. Capture the window with the dialog placed beside the slice so both read. |
+| `04-regions-2.png` | The *Region Properties* block in the right Inspector's *Parameters* tab beside the slice: *Frame* on *ICRS, sexagesimal*, centre RA `10:18:05.6` Dec `+21:49:56`, radius 90 arcsec, after *Apply*; the circle visible on NGC 3190 in the slice behind it. Capture the window with the Inspector open so both read. |
 | `04-regions-3.png` | After *Import Region (CRTF/DS9)…* of `hcg44.reg`: the slice with the imported circle, ellipse (cyan), annulus and point, their `text` labels drawn, and the non-modal *Region Import: hcg44.reg* window beside the viewer listing the `panda` line with its *Line*, *Text* and *Reason*. The status bar message with the counts visible. |
 | `04-regions-4.png` | *3D View* of `hgc44.fits` with the imported regions drawn on the cutting plane (needs PR #353 merged). Camera rotated about 30° so the plane is seen at an angle; *Cutting plane* opacity around 0.7. Same channel as `04-regions-3.png`. |
 

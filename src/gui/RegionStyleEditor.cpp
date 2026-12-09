@@ -51,6 +51,11 @@ RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent)
 {
     auto *form = new QFormLayout(this);
     form->setContentsMargins(0, 0, 0, 0);
+    // A row too wide for "label | field" drops its field under the label, whole,
+    // rather than being cut at the edge: the editor sits in the 320 px Inspector
+    // as well as in Preferences.
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
 
     // A row label: plain, or the check box that says the field is to change.
     const auto rowLabel = [&](const QString &text, QPointer<QCheckBox> &tick,
@@ -101,8 +106,8 @@ RegionStyleEditor::RegionStyleEditor(bool multiple, QWidget *parent)
     m_line->setToolTip(u"Solid, dashed or dotted (ds9 dash= and dashlist=, CRTF linestyle=)."_s);
     form->addRow(rowLabel(u"Line style"_s, m_lineTick, { m_line }), m_line);
 
-    m_show = new QCheckBox(u"Show the name above the region"_s, this);
-    m_show->setToolTip(u"Draws the region's name (its label in ds9 and CRTF files) on the views "
+    m_show = new QCheckBox(u"Show the name"_s, this);
+    m_show->setToolTip(u"Draws the region's name above it (its label in ds9 and CRTF files) on the views "
                        u"and in the publication figure."_s);
     form->addRow(rowLabel(u"Label"_s, m_showTick, { m_show }), m_show);
 

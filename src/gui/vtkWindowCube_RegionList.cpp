@@ -6,7 +6,7 @@
 // joins m_regions and the draft is cleared. Everything here draws, selects,
 // edits and analyses the list, on the 2-D slice and on the moment window, with
 // the image viewer's model, dialog and rules (RegionModel.h,
-// RegionPropertiesDialog, RegionListOverlay).
+// RegionPropertiesBlock, RegionListOverlay).
 //
 // Coordinates. The list is in the cube's full-resolution 0-based pixels. The
 // 2-D slice and the moment window are served at full resolution (origin 0,
@@ -34,7 +34,7 @@
 #include "RegionFullRes.h"
 #include "RegionListExport.h"
 #include "RegionMeasure.h"
-#include "RegionPropertiesDialog.h"
+#include "RegionPropertiesBlock.h"
 #include "RegionStyleDefaults.h"
 #include "RegionSessionController.h"
 #include "WorkspaceChrome.h"
@@ -584,16 +584,10 @@ void vtkWindowCube::onRegionListChanged()
     if (m_imageFit)
         m_imageFit->refreshSource();
 
-    // The properties dialog follows the selection, and goes when its region does
+    // The properties block follows the selection, and goes when its region does
     // (the multi-selection form is about its own regions, not the selection).
-    if (m_regionPropertiesDialog && !m_regionPropertiesDialog->isMultiple()) {
-        if (const Region *sel = this->m_regions.selected())
-            m_regionPropertiesDialog->setRegion(*sel);
-        else if (const Region *shown = this->m_regions.find(m_regionPropertiesDialog->regionId()))
-            m_regionPropertiesDialog->setRegion(*shown);
-        else
-            m_regionPropertiesDialog->close();
-    }
+    if (m_regionPropertiesBlock && !m_regionPropertiesBlock->follow(this->m_regions))
+        this->closeRegionProperties();
     for (auto *win : { this->sliceWin.GetPointer(), this->momentWin.GetPointer() })
         if (win && win->GetInteractor() && win->GetInteractor()->GetInitialized())
             win->Render();
@@ -866,8 +860,8 @@ bool vtkWindowCube::handleRegionEditEvent(vtkRenderWindow *win, unsigned long ev
             for (const Region &ring : m_regionDrag.companions)
                 this->m_regions.replace(visivo::regions::moved(ring, dx, dy));
         this->refreshRegionListOverlay();
-        if (m_regionPropertiesDialog)
-            m_regionPropertiesDialog->setRegion(next);
+        if (m_regionPropertiesBlock)
+            m_regionPropertiesBlock->setRegion(next);
         win->Render();
         this->updateLiveRegionSpectrum(/*dragging=*/true);
         return true;
@@ -1114,17 +1108,20 @@ void vtkWindowCube::measurePathProfile(const Region &path)
     m_pathProfile->measure(request);
 }
 
-RegionPropertiesDialog *vtkWindowCube::ensureRegionPropertiesDialog()
+RegionPropertiesBlock *vtkWindowCube::ensureRegionPropertiesBlock()
 {
-    if (!m_regionPropertiesDialog) {
+    if (!m_regionPropertiesBlock) {
         // The cube's own WCS: the backend converts with the celestial part of it.
-        RegionPropertiesDialog::Backend backend{ this->remoteBackendUrl, this->remoteBackendToken,
+        RegionPropertiesBlock::Backend backend{ this->remoteBackendUrl, this->remoteBackendToken,
                                                  this->remoteSessionId, this->remoteDatasetId };
-        m_regionPropertiesDialog = new RegionPropertiesDialog(backend, this);
-        QObject::connect(m_regionPropertiesDialog, &RegionPropertiesDialog::regionEdited, this,
+        m_regionPropertiesBlock = new RegionPropertiesBlock(backend, this);
+        m_regionPropertiesBlock->hide();   // mounted by showRegionPropertiesBlock()
+        QObject::connect(m_regionPropertiesBlock, &RegionPropertiesBlock::closeRequested, this,
+                         [this]() { this->closeRegionProperties(); });
+        QObject::connect(m_regionPropertiesBlock, &RegionPropertiesBlock::regionEdited, this,
                          [this](const Region &edited) {
                              if (!this->m_regions.find(edited.id))
-                                 return;   // deleted while the dialog was open
+                                 return;   // deleted while the block was open
                              // Typed numbers win over a drag still running: it
                              // ends here, or its next move would undo them.
                              if (m_regionDrag.active) {
@@ -1135,13 +1132,13 @@ RegionPropertiesDialog *vtkWindowCube::ensureRegionPropertiesDialog()
                              this->m_regions.select(edited.id);
                              this->onRegionListChanged();
                          });
-        QObject::connect(m_regionPropertiesDialog, &RegionPropertiesDialog::stylesEdited, this,
+        QObject::connect(m_regionPropertiesBlock, &RegionPropertiesBlock::stylesEdited, this,
                          [this](const std::vector<int> &ids, const visivo::regions::StyleChange &change) {
                              if (this->m_regions.setStyle(ids, change) > 0)   // one undo step
                                  this->onRegionListChanged();
                          });
     }
-    return m_regionPropertiesDialog;
+    return m_regionPropertiesBlock;
 }
 
 void vtkWindowCube::openRegionProperties(int id)
@@ -1151,12 +1148,10 @@ void vtkWindowCube::openRegionProperties(int id)
     const Region *r = this->m_regions.find(id);
     if (!r)
         return;
-    RegionPropertiesDialog *dialog = this->ensureRegionPropertiesDialog();
+    RegionPropertiesBlock *block = this->ensureRegionPropertiesBlock();
     this->m_regions.select(id);
-    dialog->showRegion(*r);
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
+    block->showRegion(*r);
+    this->showRegionPropertiesBlock();
     this->onRegionListChanged();
 }
 
@@ -1172,11 +1167,28 @@ void vtkWindowCube::openRegionStyles(const std::vector<int> &ids)
         this->openRegionProperties(regions.front().id);
         return;
     }
-    RegionPropertiesDialog *dialog = this->ensureRegionPropertiesDialog();
-    dialog->setRegions(regions);
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
+    RegionPropertiesBlock *block = this->ensureRegionPropertiesBlock();
+    block->setRegions(regions);
+    this->showRegionPropertiesBlock();
+}
+
+void vtkWindowCube::showRegionPropertiesBlock()
+{
+    if (!m_regionPropertiesBlock)
+        return;
+    this->mountToolBlock(u"Region Properties"_s, m_regionPropertiesBlock);
+    m_regionPropertiesBlock->activateWindow();   // a tool window; harmless in the Inspector
+}
+
+void vtkWindowCube::closeRegionProperties()
+{
+    if (!m_regionPropertiesBlock)
+        return;
+    this->unmountToolBlock(u"Region Properties"_s, m_regionPropertiesBlock);
+    // Deleted, not kept hidden: a block that stayed would go on asking the
+    // backend to convert every region that moves on screen.
+    m_regionPropertiesBlock->deleteLater();
+    m_regionPropertiesBlock = nullptr;
 }
 
 bool vtkWindowCube::regionDragRunning()

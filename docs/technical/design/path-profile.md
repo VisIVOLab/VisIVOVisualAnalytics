@@ -16,7 +16,7 @@ Session Data tree, the region properties editor or the overlays:
 | Listed, selected, hidden, renamed, undone, saved | `RegionList`, `RegionSessionController` |
 | Drag a vertex, move the path | `HandleKind::Vertex` and the overlay's handles |
 | Add or remove a vertex | `withVertexInserted`, `withVertexRemoved`, in the region's right-click menu (now in both viewers; `nearestVertex` tells which vertex a click means) |
-| Type the vertices, in pixels or a sky frame | `RegionPropertiesDialog` |
+| Type the vertices, in pixels or a sky frame | `RegionPropertiesBlock` |
 | ds9 `segment`, CRTF | `backend/app/regions.py` |
 | The PV tool's path | `Path from region` in the cube, `Extract PV in Linked Cube` from an image |
 
@@ -86,7 +86,7 @@ measure it again. Removing a row closes the plot that shows its numbers
 (`forgetProduct`, called from the viewers' session removal).
 
 Editing a path while its plot is open (a vertex dragged, added or removed, the
-Properties dialog) reads the profile again (`remeasureMoved`, from the same region
+Properties block) reads the profile again (`remeasureMoved`, from the same region
 list change, skipped while a drag is running so a drag costs one read). The tool
 remembers the last request of each path for that; the re-read replaces the rows kept
 before, so a drag does not pile rows up, and stays silent when the file cannot

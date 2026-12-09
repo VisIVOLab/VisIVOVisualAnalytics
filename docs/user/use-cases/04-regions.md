@@ -54,7 +54,7 @@ out for ds9, CARTA or CASA.
 
 4. Double-click the region, or choose *Tools ▸ Regions ▸ Region Properties…*.
 
-5. In *Region Properties*, set *Frame* to *ICRS, sexagesimal*. Type the
+5. In *Region Properties* (the right Inspector's *Parameters* tab), set *Frame* to *ICRS, sexagesimal*. Type the
    centre: RA `10:18:05.6`, Dec `+21:49:56`. Set the radius in arcseconds,
    for example 90.
 
@@ -63,7 +63,7 @@ out for ds9, CARTA or CASA.
    it on.
 
    ```{figure} img/04-regions-2.png
-   :alt: The Region Properties dialog in ICRS sexagesimal with the coordinates of NGC 3190, and the circle on the galaxy.
+   :alt: The Region Properties block of the Inspector in ICRS sexagesimal with the coordinates of NGC 3190, and the circle on the galaxy.
    :width: 100%
 
    Coordinates typed from a catalogue place the region on the source.
@@ -78,7 +78,7 @@ out for ds9, CARTA or CASA.
 8. Open *Region Properties* on the region again. Under the numbers, set
    *Colour* to red, *Line width* to 3 and *Line style* to *Dashed*, and press
    *Apply*. The outline is red, 3 pixels wide and dashed on the slice and on
-   the cutting plane of the 3-D view. Tick *Show the name above the region*
+   the cutting plane of the 3-D view. Tick *Show the name*
    to write its name over it, and set *Label size* to change the lettering.
 
 9. To style several regions at once, select their rows in *Session Data*

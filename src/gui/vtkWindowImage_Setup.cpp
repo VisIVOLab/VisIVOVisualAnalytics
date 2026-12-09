@@ -1317,6 +1317,29 @@ void vtkWindowImage::refreshToolSettingsPanel(bool reveal)
         m_workspaceChrome->revealParametersTab();
 }
 
+void vtkWindowImage::mountToolBlock(const QString &toolName, QWidget *block)
+{
+    if (!block)
+        return;
+    if (m_workspaceChrome && m_workspaceChrome->inspectorPanel()) {
+        this->claimToolSettings(toolName, block);
+        return;
+    }
+    // No Inspector: the block opens as a small tool window of its own rather
+    // than leaving the tool with nowhere to show.
+    block->setParent(this, Qt::Tool);
+    block->show();
+    block->raise();
+}
+
+void vtkWindowImage::unmountToolBlock(const QString &toolName, QWidget *block)
+{
+    this->releaseToolSettings(toolName);
+    this->refreshToolSettingsPanel(/*reveal=*/false);
+    if (block && !(m_workspaceChrome && m_workspaceChrome->inspectorPanel()))
+        block->hide();
+}
+
 QWidget *vtkWindowImage::buildPolVectorSettingsBlock()
 {
     auto *page = new QWidget;

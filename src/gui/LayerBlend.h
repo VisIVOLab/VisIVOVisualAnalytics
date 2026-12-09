@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 namespace visivo::blend {
 
@@ -73,6 +74,25 @@ inline const char *hueMapName(int index, int count)
     if (count > 5)
         return kMaps[index % 6];
     return kMaps[std::lround(4.0 * index / (count - 1))];
+}
+
+/// The order the RGB composite starts its list in: layer rows with the longest
+/// wavelength first (it becomes red) when the headers of EVERY layer give one,
+/// otherwise the layers' own order. \a wavelengthByRow holds NaN for a layer
+/// whose header says nothing.
+inline std::vector<int> rgbRowOrder(const std::vector<double> &wavelengthByRow)
+{
+    std::vector<int> rows(wavelengthByRow.size());
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        rows[i] = static_cast<int>(i);
+    const bool allKnown = std::all_of(wavelengthByRow.begin(), wavelengthByRow.end(),
+                                      [](double w) { return std::isfinite(w); });
+    if (allKnown)
+        std::stable_sort(rows.begin(), rows.end(), [&](int a, int b) {
+            return wavelengthByRow[static_cast<std::size_t>(a)]
+                    > wavelengthByRow[static_cast<std::size_t>(b)];
+        });
+    return rows;
 }
 
 // ── Resampling onto the base image's grid ───────────────────────────────────

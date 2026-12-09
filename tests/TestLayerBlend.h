@@ -21,6 +21,7 @@ private slots:
     void threeLayersAreRedGreenBlue();
     void fourAndFiveLayersRunRedToBlue();
     void moreThanFiveLayersCycle();
+    void rgbListStartsLongestWavelengthFirst();
 
     void sameGridResamplesUnchanged();
     void aShiftedLayerLandsOnTheBaseGrid();

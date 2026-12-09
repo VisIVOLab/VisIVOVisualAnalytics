@@ -15,6 +15,9 @@
 #include "LinewidthBlock.h"
 #include "LteParamBlock.h"
 #include "MomentToolBlock.h"
+#include "RegionModel.h"
+#include "RegionPropertiesBlock.h"
+#include "RgbToolBlock.h"
 #include "StackBlock.h"
 #include "ToolParamBlock.h"
 #include "theme/VisivoTheme.h"
@@ -22,7 +25,12 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QLineEdit>
 #include <QHeaderView>
+#include <QListWidget>
+#include <QPushButton>
+#include <QStringListModel>
 #include <QTableWidget>
 #include <QtTest/QtTest>
 
@@ -68,6 +76,19 @@ IsoLevelsPanel::Setup isoSetup(const QString &unit)
     s.colourAt = [](double) { return QColor(200, 80, 60); };
     return s;
 }
+
+// A layer list that can be reset, as the image window's is when its master layer
+// is replaced by the full-resolution image.
+class ResettableList : public QStringListModel
+{
+public:
+    using QStringListModel::QStringListModel;
+    void reset()
+    {
+        beginResetModel();
+        endResetModel();
+    }
+};
 
 }   // namespace
 
@@ -192,6 +213,241 @@ private slots:
         };
         const QString clipped = clippedAt(make, width, fill);
         QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void rgbFits_data() { momentBlockFits_data(); }
+    void rgbFits()
+    {
+        QFETCH(int, width);
+        // Layers named by what a survey's files are called.
+        QStringListModel layers(QStringList{
+                QStringLiteral("HGL_spire500_Dec0.06_1Jy_long_survey_name.fits"),
+                QStringLiteral("G034.4+0.2_C18O_integrated_intensity_map.fits"),
+                QStringLiteral("PACS70.fits") });
+        const auto make = [&layers]() -> QWidget * {
+            return new RgbToolBlock(&layers, {}, {});
+        };
+        const QString clipped = clippedAt(make, width);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void rgbListFollowsTheLayers()
+    {
+        QStringListModel layers(QStringList{ QStringLiteral("a"), QStringLiteral("b"),
+                                             QStringLiteral("c") });
+        // The headers give 70, 500 and 160 micron: the 500 starts on top (red).
+        const std::vector<double> lambda = { 70e-6, 500e-6, 160e-6 };
+        RgbToolBlock block(&layers, [&lambda](int row) { return lambda[size_t(row)]; }, { 2 });
+        std::vector<int> chosen, left;
+        block.rows(&chosen, &left);
+        // Only row 2 was ticked on the layer cards: it alone is in.
+        QCOMPARE(chosen, (std::vector<int>{ 2 }));
+        QCOMPARE(left, (std::vector<int>{ 1, 0 }));
+
+        // A layer added while the tool is open joins ticked, at the end.
+        QVERIFY(layers.insertRows(3, 1));
+        QVERIFY(layers.setData(layers.index(3), QStringLiteral("new")));
+        chosen.clear();
+        left.clear();
+        block.rows(&chosen, &left);
+        QCOMPARE(chosen, (std::vector<int>{ 2, 3 }));
+
+        // One removed leaves; the rows after it move up with their layers.
+        QVERIFY(layers.removeRows(0, 1));
+        chosen.clear();
+        left.clear();
+        block.rows(&chosen, &left);
+        QCOMPARE(chosen, (std::vector<int>{ 1, 2 }));
+        QCOMPARE(left, (std::vector<int>{ 0 }));
+        auto *list = block.findChild<QListWidget *>();
+        QVERIFY(list);
+        QCOMPARE(list->count(), 3);
+        // A layer renamed on its card is renamed here.
+        QVERIFY(layers.setData(layers.index(1), QStringLiteral("renamed")));
+        QCOMPARE(list->item(1)->text(), QStringLiteral("renamed"));
+    }
+
+    void rgbListSurvivesAModelReset()
+    {
+        ResettableList layers(QStringList{ QStringLiteral("a"), QStringLiteral("b"),
+                                           QStringLiteral("c") });
+        RgbToolBlock block(&layers, {}, { 0, 2 });
+        std::vector<int> chosen, left;
+        block.rows(&chosen, &left);
+        QCOMPARE(chosen, (std::vector<int>{ 0, 2 }));
+        // The master is replaced: the list keeps its order and ticks.
+        layers.reset();
+        chosen.clear();
+        left.clear();
+        block.rows(&chosen, &left);
+        QCOMPARE(chosen, (std::vector<int>{ 0, 2 }));
+        QCOMPARE(left, (std::vector<int>{ 1 }));
+        // A reset that changed the rows starts the list over, all ticked.
+        layers.setStringList(QStringList{ QStringLiteral("x"), QStringLiteral("y") });
+        chosen.clear();
+        left.clear();
+        block.rows(&chosen, &left);
+        QCOMPARE(chosen, (std::vector<int>{ 0, 1 }));
+    }
+
+    void rgbApplyNeedsTwoImages()
+    {
+        QStringListModel layers(QStringList{ QStringLiteral("a"), QStringLiteral("b") });
+        RgbToolBlock block(&layers, {}, { 0 });
+        int applied = 0;
+        QObject::connect(&block, &RgbToolBlock::applyRequested, &block,
+                         [&applied](const std::vector<int> &chosen, const std::vector<int> &) {
+                             applied = int(chosen.size());
+                         });
+        QPushButton *apply = nullptr;
+        for (QPushButton *b : block.findChildren<QPushButton *>())
+            if (b->text() == QStringLiteral("Apply"))
+                apply = b;
+        QVERIFY(apply);
+        apply->click();
+        QCOMPARE(applied, 0);   // one ticked: nothing is applied
+        // Tick the second: both go, in list order.
+        block.findChild<QListWidget *>()->item(1)->setCheckState(Qt::Checked);
+        apply->click();
+        QCOMPARE(applied, 2);
+    }
+
+    void regionPropertiesFits_data() { momentBlockFits_data(); }
+    void regionPropertiesFits()
+    {
+        QFETCH(int, width);
+        // A polygon (the table of vertices, the longest block) and a circle, no
+        // dataset on the backend: the pixel frame, with the note saying so.
+        for (const bool polygon : { true, false }) {
+            const auto make = [polygon]() -> QWidget * {
+                visivo::regions::Region r;
+                r.id = 1;
+                r.name = QStringLiteral("NGC 3190 core");
+                if (polygon) {
+                    r.shape = visivo::regions::Shape::Polygon;
+                    r.points = { { 10.5, 20.5 }, { 30.5, 20.5 }, { 20.5, 40.5 } };
+                } else {
+                    r.shape = visivo::regions::Shape::Circle;
+                    r.center = { 123.456, 234.567 };
+                    r.radius = 12.5;
+                }
+                auto *block = new RegionPropertiesBlock({});
+                block->showRegion(r);
+                return block;
+            };
+            const QString clipped = clippedAt(make, width);
+            QVERIFY2(clipped.isEmpty(),
+                     qPrintable((polygon ? QStringLiteral("polygon:\n") : QStringLiteral("circle:\n"))
+                                + clipped));
+        }
+    }
+
+    void regionPropertiesEnterApplies()
+    {
+        // Enter in the name, a size, the angle or a vertex cell is an Apply, as
+        // the dialog's default button was; typed numbers are read, not lost.
+        visivo::regions::Region r;
+        r.id = 1;
+        r.name = QStringLiteral("Box");
+        r.shape = visivo::regions::Shape::Box;
+        r.center = { 50, 60 };
+        r.size = { 10, 20 };
+        RegionPropertiesBlock block({});
+        block.show();
+        block.showRegion(r);
+        QApplication::processEvents();
+        visivo::regions::Region edited;
+        int applied = 0;
+        QObject::connect(&block, &RegionPropertiesBlock::regionEdited, &block,
+                         [&](const visivo::regions::Region &e) {
+                             edited = e;
+                             ++applied;
+                         });
+        // The first size field: the number boxes of the region's own style are
+        // another widget's children.
+        QDoubleSpinBox *width = nullptr;
+        for (QDoubleSpinBox *spin : block.findChildren<QDoubleSpinBox *>()) {
+            const bool inStyle = spin->parentWidget()
+                    && QByteArray(spin->parentWidget()->metaObject()->className())
+                            == "RegionStyleEditor";
+            if (!inStyle && !width)
+                width = spin;
+        }
+        QVERIFY(width);
+        width->findChild<QLineEdit *>()->selectAll();
+        QTest::keyClicks(width->findChild<QLineEdit *>(), QStringLiteral("33"));
+        QTest::keyClick(width->findChild<QLineEdit *>(), Qt::Key_Return);
+        QTRY_COMPARE(applied, 1);
+        QCOMPARE(edited.size[0], 33.0);
+
+        // Enter in the style's line width applies it too, and the width is kept.
+        QDoubleSpinBox *lineWidth = nullptr;
+        for (QDoubleSpinBox *spin : block.findChildren<QDoubleSpinBox *>())
+            if (spin->parentWidget()
+                && QByteArray(spin->parentWidget()->metaObject()->className()) == "RegionStyleEditor"
+                && spin->isVisible() && !lineWidth)
+                lineWidth = spin;
+        QVERIFY(lineWidth);
+        lineWidth->findChild<QLineEdit *>()->selectAll();
+        QTest::keyClicks(lineWidth->findChild<QLineEdit *>(), QStringLiteral("4"));
+        QTest::keyClick(lineWidth->findChild<QLineEdit *>(), Qt::Key_Return);
+        QTRY_COMPARE(applied, 2);
+        QCOMPARE(edited.lineWidth, 4.0);
+    }
+
+    void regionPropertiesDoesNotConvertWhileHidden()
+    {
+        // A block behind another tool's does not follow region moves; it catches
+        // up when it is shown again.
+        visivo::regions::Region r;
+        r.id = 1;
+        r.shape = visivo::regions::Shape::Circle;
+        r.center = { 10, 10 };
+        r.radius = 5;
+        RegionPropertiesBlock block({});
+        block.showRegion(r);   // hidden: nothing is filled yet
+        const auto x = block.findChildren<QLineEdit *>();
+        QString before;
+        for (QLineEdit *e : x)
+            before += e->text();
+        r.center = { 77, 88 };
+        block.setRegion(r);
+        QTest::qWait(150);
+        QString hiddenText;
+        for (QLineEdit *e : block.findChildren<QLineEdit *>())
+            hiddenText += e->text();
+        QCOMPARE(hiddenText, before);
+        block.show();
+        QTRY_VERIFY(block.findChildren<QLineEdit *>().size() > 0);
+        // The pixel frame counts from 1: 77 is read as 78.
+        bool shown = false;
+        for (QLineEdit *e : block.findChildren<QLineEdit *>())
+            shown = shown || e->text().startsWith(QStringLiteral("78"));
+        QVERIFY(shown);
+    }
+
+    void regionPropertiesFollowsTheSelection()
+    {
+        visivo::regions::RegionList list;
+        visivo::regions::Region a;
+        a.shape = visivo::regions::Shape::Circle;
+        a.center = { 10, 10 };
+        a.radius = 5;
+        const int idA = list.add(a);
+        a.center = { 50, 50 };
+        const int idB = list.add(a);
+
+        RegionPropertiesBlock block({});
+        block.showRegion(*list.find(idA));
+        QCOMPARE(block.regionId(), idA);
+        list.select(idB);
+        QVERIFY(block.follow(list));   // retargeted to the selection
+        QCOMPARE(block.regionId(), idB);
+        list.select(-1);
+        QVERIFY(block.follow(list));   // nothing selected: keeps the one shown
+        QCOMPARE(block.regionId(), idB);
+        list.remove(idB);
+        QVERIFY(!block.follow(list));  // its region is gone: the window releases it
     }
 
     void aSmallThresholdSurvivesSaveAndReopen()

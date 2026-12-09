@@ -102,7 +102,13 @@ cube's pixel grid (a kinematic fit over a selection's box) shows no regions.
 ### Region Properties
 
 Sets a region by numbers: centre or polygon vertices, sizes, and the angle of
-a box or ellipse. *Frame* chooses what the numbers mean:
+a box or ellipse. It is a block of the right Inspector's *Parameters* tab, in
+the cube and the image window alike: *Properties…* on a region (double-click,
+the right-click menu, *Tools ▸ Regions* or a Session Data row) selects it and
+shows the block. Selecting another region shows that one in the same block, and
+deleting the region takes the block away; *Close* does too. A window without an
+Inspector opens the block as a small tool window. *Frame* chooses what the
+numbers mean:
 
 - *Image pixels (1-based, as ds9)*: sizes in pixels.
 - *ICRS* or *FK5 (J2000)*: degrees or sexagesimal (`hh:mm:ss.s`,
