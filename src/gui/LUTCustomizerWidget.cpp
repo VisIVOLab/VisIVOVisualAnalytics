@@ -41,6 +41,10 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+// The Min and Max marker lines of the histogram; the hint label colours its dots with them.
+const QColor kMinLineColor(0, 190, 240);
+const QColor kMaxLineColor(255, 140, 0);
+
 constexpr vtkIdType histogramTargetSamples = 250000;
 constexpr int histogramBinCount = 512;
 double sampledPositiveFloor(vtkImageData *dataset)
@@ -152,8 +156,11 @@ LUTCustomizerWidget::LUTCustomizerWidget(QWidget *parent)
 
     // Hint label inserted between the plot and the Lookup Table group
     auto *hintLbl = new QLabel(
-            u"Drag the \u25cf cyan (Min) or \u25cf orange (Max) line, or edit values below."_s,
+            u"Drag the <span style='color:%1'>\u25cf</span> cyan (Min) or "
+            u"<span style='color:%2'>\u25cf</span> orange (Max) line, or edit values below."_s
+                    .arg(kMinLineColor.name(), kMaxLineColor.name()),
             this);
+    hintLbl->setTextFormat(Qt::RichText);
     hintLbl->setStyleSheet(u"QLabel { color: #607080; font-size: 9px; padding: 0 4px; }"_s);
     hintLbl->setAlignment(Qt::AlignCenter);
     if (auto *vl = qobject_cast<QVBoxLayout *>(ui->controls->layout()))
@@ -215,7 +222,7 @@ void LUTCustomizerWidget::setupPlot()
 
     // ── Min marker — cyan, width 2 (QCPItemStraightLine extends to plot edges) ─
     this->refLineMin = new QCPItemStraightLine(ui->plot);
-    QPen minPen(QColor(0, 190, 240));
+    QPen minPen(kMinLineColor);
     minPen.setWidth(2);
     this->refLineMin->setPen(minPen);
     QPen minSelPen(QColor(80, 225, 255));
@@ -226,7 +233,7 @@ void LUTCustomizerWidget::setupPlot()
 
     // ── Max marker — orange, width 2 ─────────────────────────────────────────
     this->refLineMax = new QCPItemStraightLine(ui->plot);
-    QPen maxPen(QColor(255, 140, 0));
+    QPen maxPen(kMaxLineColor);
     maxPen.setWidth(2);
     this->refLineMax->setPen(maxPen);
     QPen maxSelPen(QColor(255, 205, 60));

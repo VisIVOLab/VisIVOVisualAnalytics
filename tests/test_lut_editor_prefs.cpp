@@ -27,8 +27,6 @@ void TestLutEditorPrefs::defaultsKeepTheFloatingWindow()
     QSettings settings(iniIn(dir), QSettings::IniFormat);
     const LutEditorPrefs p = prefs::load(settings);
     QVERIFY(!p.preferPanel);
-    QVERIFY(!p.panelShown);
-    QVERIFY(!prefs::reopenPanelOnStart(p));
 }
 
 void TestLutEditorPrefs::roundTripsThroughSettings()
@@ -36,13 +34,13 @@ void TestLutEditorPrefs::roundTripsThroughSettings()
     QTemporaryDir dir;
     {
         QSettings settings(iniIn(dir), QSettings::IniFormat);
-        prefs::save(settings, LutEditorPrefs{ true, true });
+        prefs::save(settings, LutEditorPrefs{ true });
     }
     // A second QSettings on the same file is what the next session sees.
     QSettings reopened(iniIn(dir), QSettings::IniFormat);
-    QCOMPARE(prefs::load(reopened), (LutEditorPrefs{ true, true }));
-    prefs::save(reopened, LutEditorPrefs{ true, false });
-    QCOMPARE(prefs::load(reopened), (LutEditorPrefs{ true, false }));
+    QCOMPARE(prefs::load(reopened), (LutEditorPrefs{ true }));
+    prefs::save(reopened, LutEditorPrefs{ false });
+    QCOMPARE(prefs::load(reopened), (LutEditorPrefs{ false }));
     // Under the layout group, beside the other window layout settings.
     QVERIFY(reopened.contains(prefs::group() + QStringLiteral("/preferPanel")));
 }
@@ -51,41 +49,33 @@ void TestLutEditorPrefs::openingThePanelAlsoChoosesIt()
 {
     const LutEditorPrefs p = prefs::afterPanelToggled(LutEditorPrefs{}, true);
     QVERIFY(p.preferPanel);
-    QVERIFY(p.panelShown);
 }
 
 void TestLutEditorPrefs::closingThePanelKeepsTheChoice()
 {
-    const LutEditorPrefs p = prefs::afterPanelToggled(LutEditorPrefs{ true, true }, false);
-    // The next Edit click still opens the panel; it just does not reopen at start.
+    const LutEditorPrefs p = prefs::afterPanelToggled(LutEditorPrefs{ true }, false);
+    // The next Edit click still opens the panel.
     QVERIFY(p.preferPanel);
-    QVERIFY(!p.panelShown);
-    QVERIFY(!prefs::reopenPanelOnStart(p));
 }
 
 void TestLutEditorPrefs::poppingOutGoesBackToTheWindow()
 {
-    const LutEditorPrefs p = prefs::afterPopOut(LutEditorPrefs{ true, true });
+    const LutEditorPrefs p = prefs::afterPopOut(LutEditorPrefs{ true });
     QVERIFY(!p.preferPanel);
-    QVERIFY(!p.panelShown);
 }
 
-void TestLutEditorPrefs::shownWithoutTheChoiceIsNotRestored()
+void TestLutEditorPrefs::aPanelLeftOpenByAnOlderBuildStaysClosed()
 {
     QTemporaryDir dir;
     QSettings settings(iniIn(dir), QSettings::IniFormat);
-    // A file edited by hand (or from an older build) must not open a panel the
-    // user never chose.
+    // An older build stored "panelShown"; a window no longer opens with the panel
+    // up, and saving drops the stale key. The preference itself is kept.
+    settings.setValue(prefs::group() + QStringLiteral("/preferPanel"), true);
     settings.setValue(prefs::group() + QStringLiteral("/panelShown"), true);
-    settings.setValue(prefs::group() + QStringLiteral("/preferPanel"), false);
-    QVERIFY(!prefs::load(settings).panelShown);
-}
-
-void TestLutEditorPrefs::onlyAPanelLeftOpenReopens()
-{
-    QVERIFY(prefs::reopenPanelOnStart(LutEditorPrefs{ true, true }));
-    QVERIFY(!prefs::reopenPanelOnStart(LutEditorPrefs{ true, false }));
-    QVERIFY(!prefs::reopenPanelOnStart(LutEditorPrefs{ false, false }));
+    QCOMPARE(prefs::load(settings), (LutEditorPrefs{ true }));
+    prefs::save(settings, prefs::load(settings));
+    QVERIFY(!settings.contains(prefs::group() + QStringLiteral("/panelShown")));
+    QVERIFY(prefs::load(settings).preferPanel);
 }
 
 void TestLutEditorPrefs::thePanelFollowsTheActivePane()

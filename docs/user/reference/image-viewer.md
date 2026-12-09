@@ -193,8 +193,8 @@ the cube viewer):
   the panel shows that layer's range and stretch. Its title names the layer.
   *Close* or the toggle hides it; *Open in window* puts the editor back in its
   own window. Once you have opened the panel, *Edit* opens the panel too; use
-  *Open in window* to make *Edit* open the window again. The choice, and whether
-  the panel was open, is remembered for the next image.
+  *Open in window* to make *Edit* open the window again. The choice is
+  remembered for the next image; an image always opens with the panel closed.
 - Layer opacity: blends the selected layer over those below.
 - Dragging with the left button on the image changes the colour range of the
   selected layer, the one the colour bar and the *Edit* editor show: the

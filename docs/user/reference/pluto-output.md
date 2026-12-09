@@ -99,8 +99,9 @@ pane says so. A pane can be popped out into a window of its own and docked back
 as any pane can; popped out, it keeps showing its variable and its plane
 follows the slice of the main window. *Show on Headset* sends the variable of
 the active pane, and a variable switched in the headset is shown in a pane. The
-variable of each pane is part of the saved layout and goes on to the next output
-of a timeline.
+variable of each pane is part of the layout saved with that output file: it comes
+back when you open the same file again, and goes on to the next output of a
+timeline in the same window. Another file opens with one pane.
 
 ## Several variables in one view
 

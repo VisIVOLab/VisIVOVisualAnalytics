@@ -86,8 +86,7 @@ void vtkWindowCube::setupLutPanel()
 
     this->m_lutPanel->attachToolButton(this->findChild<QToolButton *>(u"colourMapToggle"_s));
     // The View menu entry is placed by regroupViewMenu().
-    if (LutPanelDock::reopenOnStart())
-        this->m_lutPanel->setPanelShown(true);
+    // The panel starts hidden whatever it was at the last close; Edit opens it.
 }
 
 vtkWindowCube::LutPanelTarget vtkWindowCube::resolveLutPanelTarget() const

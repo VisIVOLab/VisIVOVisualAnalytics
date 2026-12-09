@@ -10,6 +10,8 @@
 #include "PaneLayoutModel.h"
 
 #include <QJsonArray>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QTest>
 
 using namespace Qt::StringLiterals;
@@ -912,4 +914,38 @@ void TestPaneLayout::comparisonHeadline_followsThePanesShown()
     QCOMPARE(comparisonHeadline(true, 4, 0), u"LINKED COMPARISON · 4 VIEWS"_s);
     QCOMPARE(comparisonHeadline(true, 2, 2), u"LINKED COMPARISON · 2 VIEWS (+2 NOT SHOWN)"_s);
     QCOMPARE(comparisonHeadline(false, 1, 0), u"UNLINKED VIEW · 1 VIEW"_s);
+}
+
+void TestPaneLayout::savedLayout_eachDatasetHasItsOwnGroup()
+{
+    const QString a = savedLayoutGroup(u"/data/pluto/data.0061.dbl"_s);
+    QVERIFY(!a.isEmpty());
+    QCOMPARE(savedLayoutGroup(u"/data/pluto/data.0061.dbl"_s), a);   // the same file finds it again
+    // Another output of the run, or another file, has a group of its own.
+    QVERIFY(savedLayoutGroup(u"/data/pluto/data.0062.dbl"_s) != a);
+    QVERIFY(savedLayoutGroup(u"/data/b.fits"_s) != a);
+    // Not under the global group of the docks' splitters, so an old global arrangement is
+    // never read.
+    QVERIFY(!a.startsWith(u"layout_v2/cube/"_s));
+    QVERIFY(a != u"layout_v2/cube"_s);
+}
+
+void TestPaneLayout::savedLayout_withoutADatasetIsNotSaved()
+{
+    QVERIFY(savedLayoutGroup(QString()).isEmpty());
+}
+
+void TestPaneLayout::savedLayout_survivesOpeningAnotherFile()
+{
+    // A (four panes) -> B (default, then saved on close) -> A again: A's arrangement is still
+    // there, and B's group was empty on its first open, so it opened at the default.
+    QTemporaryDir dir;
+    QSettings s(dir.filePath(u"prefs.ini"_s), QSettings::IniFormat);
+    const QString a = savedLayoutGroup(u"/data/a.fits"_s);
+    const QString b = savedLayoutGroup(u"/data/b.fits"_s);
+    s.setValue(a + u"/paneCount"_s, 4);
+    QVERIFY(!s.contains(b + u"/paneCount"_s));
+    s.setValue(b + u"/paneCount"_s, 1);
+    QCOMPARE(s.value(a + u"/paneCount"_s).toInt(), 4);
+    QCOMPARE(s.value(b + u"/paneCount"_s).toInt(), 1);
 }

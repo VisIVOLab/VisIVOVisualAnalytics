@@ -610,9 +610,12 @@ void vtkWindowCube::parkSavedVariablePanes()
 {
     // The saved layout's variables, read where the run's list arrives: the constructor's
     // restore names them too, but nothing there may be relied on to have kept them (the fill
-    // order, a save in between). Only for the same layout as was saved.
+    // order, a save in between). Only for the same layout as was saved, of the same dataset.
+    const QString group = visivo::panes::savedLayoutGroup(this->datasetPersistKey());
+    if (group.isEmpty())
+        return;
     QSettings s;
-    s.beginGroup(u"layout_v2/cube"_s);
+    s.beginGroup(group);
     const QStringList tokens = s.value(u"viewVariables"_s).toStringList();
     const int savedCount = s.value(u"paneCount"_s, 1).toInt();
     s.endGroup();

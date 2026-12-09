@@ -8,6 +8,7 @@
 // takes. Slots are numbered like the grid: 0 and 2 in the left column (top and
 // bottom), 1 and 3 in the right one.
 
+#include <QCryptographicHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -133,6 +134,20 @@ constexpr std::array<int, kSlots> slotsForLayout(const std::array<bool, kSlots> 
 constexpr int survivorSwapSlot(int panes, int currentCount, int activeSlot)
 {
     return (normalisedCount(panes) == 1 && currentCount > 1 && activeSlot != 0) ? activeSlot : -1;
+}
+
+/// The settings group holding the pane arrangement of one dataset's cube window (empty for no
+/// dataset: nothing is saved or restored). The arrangement names panes by view, product and
+/// variable of that dataset, so another file does not take it over (a 4-pane layout from an
+/// earlier session would otherwise come up on any file), and opening a second file does not
+/// forget the first one's. The splitters that are not about the panes stay global
+/// (layout_v2/cube).
+inline QString savedLayoutGroup(const QString &dataset)
+{
+    if (dataset.isEmpty())
+        return {};
+    return QStringLiteral("layout_v2/cubePanes/%1").arg(QString::fromLatin1(
+            QCryptographicHash::hash(dataset.toUtf8(), QCryptographicHash::Sha1).toHex()));
 }
 
 /// What the grid has to remember between events: which panes are popped out into their
