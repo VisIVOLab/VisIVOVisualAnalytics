@@ -13,7 +13,7 @@ import numpy as np
 from .. import cube_reduce
 from ..display_units import spectral_unit_spelling
 from ..noise_threshold import (array_pieces, channel_noise_sigma, default_threshold, flat_noise_sigma,
-                               stride_for, structured_defaults)
+                               stride_for, structure_threshold, structured_defaults)
 from ..product_cache import file_identity
 from ._common import ScientificFitsDataset, logger
 
@@ -135,14 +135,6 @@ def _spectral_axis(dataset: ScientificFitsDataset, shape_zyx, centres) -> dict[s
     return out
 
 
-#: The default threshold of a simulation volume: this percentile of its
-#: values, the desktop's own default for data that is not noise around a
-#: median (``noise_threshold.default_threshold``). A simulation's field has no
-#: noise for the radio rule to read, and a field symmetric about zero (a
-#: velocity component) would pass for noise.
-SIMULATION_PERCENTILE = 99.0
-
-
 def is_simulation(dataset: ScientificFitsDataset) -> bool:
     """A simulation volume: three active axes, none spectral and none on the
     sky (linear CTYPEs such as a VBT volume's X, Y, Z, or none at all). Its
@@ -198,11 +190,15 @@ def _axis_spacing(dataset: ScientificFitsDataset, which: int) -> float | None:
     return v if math.isfinite(v) and v != 0.0 else None
 
 
-def _percentile_threshold(sample: np.ndarray) -> float | None:
-    """:data:`SIMULATION_PERCENTILE` of the finite values of ``sample``."""
+def _simulation_threshold(sample: np.ndarray) -> float | None:
+    """The default threshold of a simulation volume, the desktop's own
+    (:func:`app.noise_threshold.structure_threshold`): a simulation's field has
+    no noise for the radio rule to read, and a field symmetric about zero (a
+    velocity component) would pass for noise. None for a sample with no finite
+    value."""
     s = np.asarray(sample, dtype=np.float32).ravel()
     s = s[np.isfinite(s)]
-    return float(np.percentile(s, SIMULATION_PERCENTILE)) if s.size else None
+    return structure_threshold(s) if s.size else None
 
 
 def _open_cube(path: str):
@@ -228,7 +224,7 @@ def _factors(shape_zyx, factor_xy: int, factor_z: int, max_dim: int,
 def _full_threshold(data: np.ndarray, simulation: bool = False) -> float | None:
     """The cube's default 3-D threshold, the rule the desktop's view starts from
     (issue #93): on a stride sample, for the voxels of the WHOLE cube. A
-    simulation volume's is a percentile (:data:`SIMULATION_PERCENTILE`)."""
+    simulation volume's is the structure rule's (:func:`_simulation_threshold`)."""
     return _full_noise(data, simulation)[0]
 
 
@@ -238,14 +234,14 @@ def _full_noise(data: np.ndarray, simulation: bool = False, spectral: bool = Fal
     of the whole cube: σ per sampled channel as the desktop's Estimate Noise
     measures it over the whole field (``noise_threshold.channel_noise_sigma``),
     their median (issue #258). A simulation volume has no noise: its
-    threshold is the percentile, its σ None."""
+    threshold is the structure rule's, its σ None."""
     n_voxels = int(np.prod(data.shape))
     st = stride_for(n_voxels)
     sample = np.asarray(data[::st, ::st, ::st], dtype=np.float32)
     if not np.isfinite(sample).any():
         return None, None
     if simulation:
-        return _percentile_threshold(sample), None
+        return _simulation_threshold(sample), None
     # The desktop's rule, spikes against emission included (issue #755).
     t = structured_defaults(sample, array_pieces(data) if spectral else [], n_voxels).threshold
     return (float(t) if t is not None and math.isfinite(t) else None,
@@ -285,8 +281,8 @@ def binning_threshold(data: np.ndarray, reduced: np.ndarray, mode: str,
     a cut: on pure Gaussian noise binned 3x3x1 it drew 0.15 % of the voxels
     instead of the rule's 1e-4.
 
-    A simulation volume (``simulation``): the percentile rule
-    (:data:`SIMULATION_PERCENTILE`) on the reduced cube (``mean``) or on the
+    A simulation volume (``simulation``): the structure rule
+    (:func:`_simulation_threshold`) on the reduced cube (``mean``) or on the
     full cube (``max``).
     """
     if mode == "max":
@@ -296,7 +292,7 @@ def binning_threshold(data: np.ndarray, reduced: np.ndarray, mode: str,
     if not np.isfinite(sample).any():
         return None
     if simulation:
-        return _percentile_threshold(sample)
+        return _simulation_threshold(sample)
     t = default_threshold(sample, int(reduced.size))
     return float(t) if t is not None and math.isfinite(t) else None
 
@@ -370,15 +366,15 @@ class _Pyramid:
         medians vary (continuum left in, a baseline ripple, a frequency-
         dependent noise) the spread of the medians adds to this σ, and it is
         larger than the desktop's; ``noise_sigma_method`` says which rule was
-        used. A simulation volume: the percentile threshold
-        (:data:`SIMULATION_PERCENTILE`) and no σ."""
+        used. A simulation volume: the structure-rule threshold
+        (:func:`_simulation_threshold`) and no σ."""
         from ..render_session._ooc import flat_finite, level0_pieces  # noqa: PLC0415
         pieces = level0_pieces(self.pyr)
         sample = flat_finite(pieces)
         if not sample.size:
             return None, None
         if simulation:
-            return _percentile_threshold(sample), None
+            return _simulation_threshold(sample), None
         t = structured_defaults(sample, pieces if spectral else [], n_voxels).threshold
         return (float(t) if t is not None and math.isfinite(t) else None,
                 flat_noise_sigma(sample))
@@ -428,7 +424,7 @@ def worker_cube_reduced_info(path: str, factor_xy: int, factor_z: int,
                             "of the brick pyramid, all channels together: the desktop's "
                             "per-channel rule only for a flat baseline, larger where "
                             "channel medians vary")
-            threshold_method = ("the 99th percentile of a sample of level-0 bricks"
+            threshold_method = ("the structure rule on a sample of level-0 bricks"
                                 if simulation else "the noise rule on level-0 bricks")
             plan = pyramid.describe()
         else:
@@ -438,7 +434,7 @@ def worker_cube_reduced_info(path: str, factor_xy: int, factor_z: int,
             every = "" if st == 1 else f", on every {st}th voxel along each axis"
             sigma_method = ("the desktop's Estimate Noise over the whole field: median over "
                             "channels of 1.4826 x MAD about each channel's median" + every)
-            threshold_method = (f"the {SIMULATION_PERCENTILE:g}th percentile of the values{every}"
+            threshold_method = (f"the structure rule on the values{every}"
                                 if simulation else f"the noise rule{every}")
             plan = None
         beam = None if simulation else _beam(dataset, shape[0])

@@ -4157,6 +4157,9 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
             startRange = late->range;
             lateRange = true;
         }
+        // The first mask of a view that opened Linear without one (Remote came
+        // first): the masked scale default follows it.
+        this->adoptMaskedDefaultScale();
     }
 
     // ── Synchronise the volume LUT to the pipeline ────────
@@ -17432,19 +17435,56 @@ void vtkWindowCube::chooseDefaultScale(double minValue, double maxValue)
         return;
     this->m_defaultScaleChosen = true;
     // Linear shows only the brightest voxels of such data; a radio cube, with
-    // its noise around zero, stays linear (the rule is shared with the fields
-    // added to the view, issue #525).
-    if (!visivo::fields::prefersLog(minValue, maxValue)
-        || this->m_volumeScaleMode != LutScale::Mode::Linear)
+    // its noise around zero, stays linear unless it is drawn through its default
+    // line mask, which opens on Sqrt (the rule is shared with the fields added to
+    // the view, issue #525). A scale already set (the user's, a series' carry)
+    // is kept.
+    const bool throughMask = this->m_defaultMaskWanted && this->activeDefaultMask() != nullptr;
+    const LutScale::Mode mode = visivo::fields::defaultScale(minValue, maxValue, throughMask);
+    if (this->m_volumeScaleMode != LutScale::Mode::Linear)
         return;
-    this->m_volumeScaleMode = LutScale::Mode::Log;
+    // A Linear the user picked (typed in the LUT editor) is theirs: Sqrt is only
+    // for a scale nobody chose.
+    if (mode == LutScale::Mode::Sqrt && this->volumeRangeTypedByUser()) {
+        this->m_defaultScalePlain = false;
+        return;
+    }
+    // A cube whose mask has not come yet (a remote session still streaming) takes
+    // Sqrt when it does: adoptMaskedDefaultScale.
+    this->m_defaultScalePlain = (mode == LutScale::Mode::Linear);
+    if (mode == LutScale::Mode::Linear)
+        return;
+    this->m_volumeScaleMode = mode;
     this->onVolumeScaleChanged();
-    if (this->m_sliceScaleMode == LutScale::Mode::Linear
+    if (mode == LutScale::Mode::Log && this->m_sliceScaleMode == LutScale::Mode::Linear
         && this->anchorSliceLogFloor(LutScale::Mode::Log)) {
         this->m_sliceScaleMode = LutScale::Mode::Log;
         this->applySliceLutByName(this->m_activeSliceLutName);
         this->updateDisplaySectionForActivePane();
     }
+    if (ui->vtkCube->renderWindow())
+        ui->vtkCube->renderWindow()->Render();
+}
+
+bool vtkWindowCube::volumeRangeTypedByUser() const
+{
+    // The LUT editor's Apply marks the range as typed; a range the backend or the
+    // mask started goes through the same call and says so (m_volumeRangeIsDefault).
+    return this->m_volumeLutUserRange && !this->m_volumeRangeIsDefault;
+}
+
+void vtkWindowCube::adoptMaskedDefaultScale()
+{
+    // The scale opened Linear for want of a mask (chooseDefaultScale) and nothing
+    // has set one since: the user's own scale, a typed range or a linked view's
+    // stretch all leave Linear behind or mark the range as typed.
+    if (!this->m_defaultScalePlain || this->volumeRangeTypedByUser()
+        || this->m_volumeScaleMode != LutScale::Mode::Linear || !this->m_defaultMaskWanted
+        || !this->activeDefaultMask())
+        return;
+    this->m_defaultScalePlain = false;
+    this->m_volumeScaleMode = LutScale::Mode::Sqrt;
+    this->onVolumeScaleChanged();
     if (ui->vtkCube->renderWindow())
         ui->vtkCube->renderWindow()->Render();
 }

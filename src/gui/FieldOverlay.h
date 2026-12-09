@@ -47,6 +47,19 @@ inline bool prefersLog(double minValue, double maxValue)
     return minValue > 0.0 && std::isfinite(maxValue) && maxValue / minValue >= 1e3;
 }
 
+/// The scale a 3-D volume opens with: Log where prefersLog says so; Sqrt for a
+/// cube drawn through its default line mask (#755), whose colour range starts
+/// at the mask's threshold and whose emission is mostly faint (the median kept
+/// voxel sits at 6 to 15 % of a linear range, in the darkest part of the map);
+/// else Linear. A cube with no mask (continuum, a non-line cube) keeps the
+/// linear scale: its colour range is the data's own and it did not look dark.
+inline LutScale::Mode defaultScale(double minValue, double maxValue, bool throughMask)
+{
+    if (prefersLog(minValue, maxValue))
+        return LutScale::Mode::Log;
+    return throughMask ? LutScale::Mode::Sqrt : LutScale::Mode::Linear;
+}
+
 /// A field's stretch from the index of the scale combo, which lists the
 /// LutScale modes in their enum order; an index outside them is Linear.
 inline LutScale::Mode scaleFromIndex(int index)

@@ -1,7 +1,7 @@
 """Simulation volumes in VR (issue #317): the reduced cube's log scale (both
 from the whole cube and from its brick pyramid), the detection of a
 simulation volume (no spectral axis, linear axes) and what reduced_info says
-of it (axes, spacing, a percentile threshold, no noise, beam or rest line),
+of it (axes, spacing, the structure-rule threshold, no noise, beam or rest line),
 and that a radio cube is reduced exactly as before."""
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from astropy.io import fits
 from app import cube_reduce
 from app.brick_pyramid import build_pyramid
 from app.compute import reduced as R
+from app.noise_threshold import SIGNED_SHARE, structure_threshold
 from app.volume_source import vbt_field_ref
 
 
@@ -102,7 +103,7 @@ def test_values_at_or_below_zero_are_blank_on_a_log_scale(encoding):
 
 # ── Detection and reduced_info ──────────────────────────────────────────────
 
-def test_a_vbt_volume_is_a_simulation_with_its_axes_spacing_and_a_percentile_threshold(vbt):
+def test_a_vbt_volume_is_a_simulation_with_its_axes_spacing_and_the_structure_threshold(vbt):
     data, rho, _ = vbt
     info = R.worker_cube_reduced_info(vbt_field_ref(data, 0), 0, 0, 256)
     assert info["simulation"] is True
@@ -114,12 +115,12 @@ def test_a_vbt_volume_is_a_simulation_with_its_axes_spacing_and_a_percentile_thr
     np.testing.assert_allclose(ax["z"]["world"], np.arange(16) * 1.0)
     np.testing.assert_allclose(ax["x"]["world"], np.arange(32) * 0.5)
     assert ax["z"]["velocity_kms"] is None and ax["z"]["full_velocity_kms"] is None
-    # No noise, beam, rest line or sky scale; the 99th percentile instead of the noise rule.
+    # No noise, beam, rest line or sky scale; the structure rule instead of the noise rule.
     assert info["noise_sigma"] is None and info["beam"] is None
     assert info["rest_frequency_hz"] is None and info["rest_line"] == ""
     assert info["pixel_scale_arcsec"] is None
-    assert info["default_threshold"] == pytest.approx(float(np.percentile(rho, 99.0)), rel=1e-6)
-    assert "99th percentile" in info["default_threshold_method"]
+    assert info["default_threshold"] == pytest.approx(structure_threshold(rho), rel=1e-6)
+    assert "structure rule" in info["default_threshold_method"]
 
 
 def test_a_radio_cube_is_not_a_simulation(opened_cube_path):
@@ -162,7 +163,7 @@ def test_a_density_is_reduced_on_a_log_scale_by_default(vbt, mode):
     shape = (res["depth"], res["height"], res["width"])
     back = cube_reduce.dequantise(res["raw_bytes"], shape, res["log_min"], res["log_max"], "uint8", "log")
     np.testing.assert_allclose(np.log10(back), np.log10(want), atol=(res["log_max"] - res["log_min"]) / 254 / 2 + 1e-6)
-    # The threshold is a value (the 99th percentile), not its logarithm.
+    # The threshold is a value (the structure rule's), not its logarithm.
     assert res["threshold"] > res["range_min"]
 
 
@@ -170,7 +171,9 @@ def test_a_signed_field_of_a_simulation_stays_linear(vbt):
     data, _, vx = vbt
     res = R.worker_cube_reduced(vbt_field_ref(data, 1), 1, 1, 256, "mean", "uint8")
     assert res["scale"] == "linear" and res["log_min"] is None
-    assert res["threshold"] == pytest.approx(float(np.percentile(vx, 99.0)), rel=1e-5)
+    # A signed field: the value above which SIGNED_SHARE of the voxels lie.
+    assert res["threshold"] == pytest.approx(structure_threshold(vx), rel=1e-5)
+    assert res["threshold"] == pytest.approx(float(np.quantile(vx, 1.0 - SIGNED_SHARE)), rel=1e-3)
 
 
 def test_log_asked_for_a_cube_without_positive_values_is_refused(tmp_path):
@@ -247,7 +250,7 @@ def test_the_pyramid_path_quantises_the_same_log_scale(tmp_path):
     assert np.abs(a - b).max() <= 1
     info = R.worker_cube_reduced_info(str(path), 4, 4, 16, pyramid_path=str(out))
     assert info["simulation"] is True and info["noise_sigma"] is None
-    assert "percentile" in info["default_threshold_method"]
+    assert "structure rule" in info["default_threshold_method"]
 
 
 # ── The routes ──────────────────────────────────────────────────────────────

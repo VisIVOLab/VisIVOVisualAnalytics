@@ -33,7 +33,16 @@ fog of noise voxels:
   and the structure inside shows (offscreen renders of the view's own ramp;
   `test_noise_threshold.py` checks the share on a synthetic field). The bulk (the median) is the floor of the cut, so a
   vacuum with a numerical ripple around a blob does not become a fog. A
-  constant field gives its value.
+  constant field gives its value. A signed field (values on both sides of
+  zero, a velocity component: bulk at zero, structure in a sparse tail) starts
+  at the value above which 0.5 % of its voxels lie (`SIGNED_SHARE`; rendered on
+  the three velocity components of a jet, 0.5 % shows the jet with the bulk left
+  out on all three, 1 % fills the box on one of them (a boundary layer of one
+  plane is 0.3 to 0.7 % of the voxels), 3 % on two and 10 % on all). The rule applies to a cube known to be a simulation's field
+  (a VBT, PLUTO, raw-grid or other reader's field reference, or a FITS cube
+  whose axes are X, Y and Z: `physical_units.is_simulation_path`) whatever its
+  histogram looks like, in the preview, the render session and the headset's
+  reduced cube alike; the noise rule is not tried first.
 
 On HCG 44 and WALLABY, about 70 % of the flux inside their SoFiA-2 source
 masks stays above this threshold and 99 to 100 % of what is drawn lies inside
@@ -252,6 +261,21 @@ voxel. Composite and MIP keep the value below the data. Back in Local, a started
 The colour range the mask or the plain view started is remembered as a default
 (not typed) so the switch can replace it; a range typed in the LUT editor never
 is replaced.
+
+**The scale it opens on.** The kept voxels are mostly faint: on HCG 44,
+WALLABY, a polarimetry demo and a CHIMPS 13CO cutout the median kept voxel sits
+at 0.06 to 0.29 of the Linear colour range (Inferno nearly black), at 0.25 to
+0.54 under a Sqrt stretch (the colour at a fraction t of the range is the map's
+at sqrt(t)). A cube that opens through its mask (Local, and a remote session
+that has the mask, whenever it arrives) opens its 3-D scale on Sqrt:
+`fields::defaultScale(min, max, throughMask)` in `FieldOverlay.h`, the rule
+that takes Log for a positive field of three decades, called by
+`chooseDefaultScale`; the colour range and the opacity floor are those of the
+mask. A scale already set (typed in the LUT editor, carried by a series, set by
+a linked view) is kept, and a cube without a mask keeps Linear (its colour range
+is the data's own, and its median emission voxel is at 0.23 to 0.34 there). A
+remote session whose mask turns up after the first answer takes Sqrt then
+(`adoptMaskedDefaultScale`), unless the scale was set meanwhile.
 
 ## Spikes against emission
 

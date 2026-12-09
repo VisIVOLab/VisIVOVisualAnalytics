@@ -190,7 +190,8 @@ class SceneMixin:
             # cube above it (issue #93); where its voxels are mostly isolated
             # spikes it is raised, and the colour range trimmed to the emission
             # (issue #755): the same rule the desktop's preview applies.
-            defaults = structured_defaults(sample, pieces, nz * ny * nx)
+            defaults = structured_defaults(sample, pieces, nz * ny * nx,
+                                           self._is_simulation())
             self._default_threshold = defaults.threshold
             self._default_range = clamp_range(defaults.low, defaults.high, vmin, vmax)
             # A cube in memory with a spectral axis has a default line mask

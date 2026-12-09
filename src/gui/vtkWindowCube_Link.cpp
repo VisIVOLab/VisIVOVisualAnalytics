@@ -401,6 +401,7 @@ void vtkWindowCube::applyLinkedColour(const QString &name, int scaleMode, double
     if (sameName && sameScale)
         return;
     QScopedValueRollback<bool> guard(this->m_applyingLinkedUpdate, true);
+    this->m_defaultScalePlain = false;   // a peer's stretch, Linear included, is a choice
     this->m_volumeScaleMode = static_cast<LutScale::Mode>(scaleMode);
     this->m_volumeScaleGamma = gamma;
     // applyColorMapByName rebuilds the volume LUT through the (now updated)

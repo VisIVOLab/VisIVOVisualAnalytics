@@ -60,6 +60,9 @@ void vtkWindowCube::setEffectiveRenderMode(RenderMode mode)
         && this->volumeMapper)
         this->adoptDefaultMaskView(*this->m_defaultMaskLocal);
     this->refreshMaskedVolume();
+    // The other mask source may be the first to have a mask: the masked default
+    // scale of a view that opened Linear without one.
+    this->adoptMaskedDefaultScale();
     // A stream kept alive while the view was Local missed the switch.
     if (mode == RenderMode::Remote)
         this->pushDefaultMaskToRemote();

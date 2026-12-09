@@ -1124,9 +1124,12 @@ def worker_cube_preview(path: str, downsample: int,
     # a remote view of this cube starts from (on another sample: within a few
     # per cent of its value).
     from ..noise_threshold import stride_for, structured_defaults
+    from ..physical_units import is_simulation_path
     st = stride_for(preview.size)
     sample = preview[::st, ::st, ::st]
-    defaults = (structured_defaults(sample, pieces, n_voxels)
+    # A simulation's field has no noise to read: its own rule, whatever the
+    # histogram looks like (a velocity component is symmetric about zero).
+    defaults = (structured_defaults(sample, pieces, n_voxels, is_simulation_path(path))
                 if np.isfinite(sample).any() else None)
     return _preview_answer(preview, defaults, {
         "source": "strided", "level": None, "levels": None, "level_factors": None,
@@ -1141,6 +1144,7 @@ def _cube_preview_from_pyramid(path: str, stride: int, pyramid_path: str,
     (StalePyramid) when the cube's file changed since it was built."""
     from ..brick_pyramid import BrickPyramid  # noqa: PLC0415
     from ..noise_threshold import structured_defaults  # noqa: PLC0415
+    from ..physical_units import is_simulation_path  # noqa: PLC0415
     from ..preview_pyramid import choose_level, describe, pyramid_preview  # noqa: PLC0415
     from ..fits_dataset import cube_shape, declares_spectral_axis  # noqa: PLC0415
     from ..volume_source import volume_shape  # noqa: PLC0415
@@ -1157,7 +1161,8 @@ def _cube_preview_from_pyramid(path: str, stride: int, pyramid_path: str,
         # and its headset view take it: block means have less noise than the
         # cube, so the preview itself would set it too low.
         sample, pieces = _sample_and_pieces(pyr, spectral=declares_spectral_axis(path))
-        defaults = (structured_defaults(sample, pieces, int(np.prod(shape0)))
+        defaults = (structured_defaults(sample, pieces, int(np.prod(shape0)),
+                                        is_simulation_path(path))
                     if sample.size else None)
         info = describe(level, stride, pyr.levels)
         spectral = declares_spectral_axis(path)

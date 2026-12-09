@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from scipy.stats import norm
 
-from app.noise_threshold import (NOISE_VOXELS, STRUCTURE_FRACTION, _MAX_TAIL_EXCESS,
+from app.noise_threshold import (NOISE_VOXELS, SIGNED_SHARE, STRUCTURE_FRACTION, _MAX_TAIL_EXCESS,
                                  default_threshold, noise_threshold, prefers_log,
-                                 structure_threshold)
+                                 structure_threshold, structured_defaults)
 
 N = 2_000_000
 
@@ -203,3 +203,48 @@ def test_the_cut_does_not_depend_on_where_the_blanks_are_in_the_sample():
     first = noise_threshold(np.concatenate([zeros, noise]), 1_000_000)
     last = noise_threshold(np.concatenate([noise, zeros]), 1_000_000)
     assert first == pytest.approx(last, rel=1e-6)
+
+
+# ── A simulation's field: no noise rule, whatever its histogram looks like ──
+
+def _jet_velocity(n=N, seed=21):
+    """A velocity component: the bulk is a quiet, nearly symmetric core about
+    zero and the structure a sparse tail of outflow of both signs."""
+    rng = np.random.default_rng(seed)
+    v = 1e-4 * rng.standard_normal(n)
+    jet = rng.random(n) < 0.02
+    v[jet] = rng.normal(0.0, 0.03, int(jet.sum()))
+    return v.astype(np.float32)
+
+
+def test_a_signed_field_starts_at_its_upper_share():
+    v = _jet_velocity()
+    t = structure_threshold(v)
+    assert float(np.mean(v > t)) == pytest.approx(SIGNED_SHARE, abs=1e-3)
+    # The cut sits in the tail, clear of the quiet core about zero.
+    assert t > 10 * float(np.std(v[np.abs(v) < 5e-4]))
+
+
+def test_a_simulation_never_takes_the_noise_rule():
+    # The jet velocity looks like noise about a median (symmetric, centred): the
+    # noise rule answers it...
+    v = _jet_velocity()
+    assert noise_threshold(v, v.size) is not None
+    # ...and a simulation flag skips it, in both entry points.
+    assert default_threshold(v, v.size, simulation=True) == pytest.approx(structure_threshold(v))
+    assert structured_defaults(v, [], v.size, simulation=True) == (structure_threshold(v), None, None)
+    # A radio cube (no flag) is as before.
+    assert default_threshold(v, v.size) == pytest.approx(noise_threshold(v, v.size))
+    assert structured_defaults(v, [], v.size).threshold == pytest.approx(noise_threshold(v, v.size))
+
+
+def test_a_narrow_positive_field_is_taken_for_noise_unless_it_is_a_simulation():
+    # A pressure with a narrow core and a tail: the noise rule reads it as noise
+    # (a cut set by the core's spread); a simulation takes the structure rule.
+    rng = np.random.default_rng(22)
+    p = np.exp(rng.standard_normal(N) * 0.3 - 16.0).astype(np.float32)
+    p[: N // 100] *= 30.0
+    assert noise_threshold(p, p.size) is not None
+    flagged = default_threshold(p, p.size, simulation=True)
+    assert flagged == pytest.approx(structure_threshold(p))
+    assert flagged != pytest.approx(default_threshold(p, p.size))

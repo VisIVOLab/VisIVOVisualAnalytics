@@ -720,6 +720,7 @@ void vtkWindowCube::applySeriesCarry()
     // The scale was chosen in the output before (by the user, or by the rule
     // that takes Log for values over three decades): not chosen again here.
     m_defaultScaleChosen = true;
+    m_defaultScalePlain = false;   // and no late mask takes it over
     // The switch of the line mask is the user's wish; the mask itself is this
     // output's, found with its preview.
     m_defaultMaskWanted = v.switches.defaultMask;

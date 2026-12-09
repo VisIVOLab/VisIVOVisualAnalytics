@@ -306,7 +306,8 @@ quarter of the way from its median to its maximum, along the log scale when the
 field spans three decades or more (so a density of many decades opens with a
 large part of its voxels above the threshold and its cavities and shocks inside,
 not a thin band at the dense end). Lower the threshold to look for fainter
-emission. Method
+emission. A field of a simulation run whose values have both signs (a
+velocity component) starts at its upper 0.5 %. Method
 and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
 
 A cube whose noise has isolated single-channel spikes would start as a fog of
@@ -340,7 +341,13 @@ faint end of the kept voxels (never below the cube's median) and the colour map
 runs from there to the 99th percentile of the kept voxels, so the bulk of a
 faint line is not at the dark end of the map. Through the mask the opacity
 starts from 0.4 at the threshold (0.25 without the mask), so the faint kept
-voxels are drawn clearly; the voxels outside the mask stay invisible. A faint cube may hold only a few
+voxels are drawn clearly; the voxels outside the mask stay invisible. A cube
+drawn through its mask opens on a *Sqrt* colour scale, not *Linear*: the kept
+voxels pile up at the faint end (half of them lie in the lowest 6 to 15 % of
+the range on the cubes measured), where a linear map is nearly black. The
+colour range does not change; the *Scale* buttons of the colour map editor
+switch back. A cube with no mask (continuum, a non-line cube) opens as before.
+A faint cube may hold only a few
 sources clear of its noise; the mask then shows those and nothing else.
 
 A *Default mask* switch next to the threshold turns it off, and the view goes

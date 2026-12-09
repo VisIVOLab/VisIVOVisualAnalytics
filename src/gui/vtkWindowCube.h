@@ -3661,8 +3661,17 @@ protected:
     bool m_volumeLutUserRange{ false };
     /// The scale a cube opens with, chosen once from its first known range:
     /// Log for values all positive over three decades or more (a simulation
-    /// density, an emission measure), in 3-D and on the slice; else linear.
+    /// density, an emission measure), in 3-D and on the slice; Sqrt in 3-D for a
+    /// cube drawn through its default line mask; else linear.
     void chooseDefaultScale(double minValue, double maxValue);
+    /// A view that opened Linear because its default line mask had not come yet
+    /// takes the masked default (Sqrt) when it does; once, and never over a
+    /// scale the user or a linked view set.
+    void adoptMaskedDefaultScale();
+    bool m_defaultScalePlain{ false };
+    /// The colour range (and with it the scale) was set in the LUT editor, not
+    /// started by a default.
+    bool volumeRangeTypedByUser() const;
     /// The volume's colour map over ``low``..``high`` as the backend chose it
     /// (issue #755), as if typed in the LUT editor (local and remote views
     /// draw with it, a new map or new data goes back to the data's range).

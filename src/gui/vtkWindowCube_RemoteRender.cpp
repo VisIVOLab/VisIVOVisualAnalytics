@@ -1183,6 +1183,8 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     // A view drawn only on the backend learns the data's range here.
     if (this->m_remoteRangeKnown)
         this->chooseDefaultScale(this->m_remoteDataMin, this->m_remoteDataMax);
+    // A mask that turns up after the scale was chosen brings the masked default.
+    this->adoptMaskedDefaultScale();
     this->refreshDefaultMaskSwitch();
     // The switch says what the user wants; a session whose mask turned up now (or
     // that is new) still draws plain until it is told (#769).

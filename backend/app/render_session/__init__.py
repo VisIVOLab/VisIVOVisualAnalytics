@@ -234,6 +234,7 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
         # data's own (issue #755): (low, high) within (_vmin, _vmax), or None.
         self._default_range: tuple[float, float] | None = None
         self._spectral_axis: bool | None = None
+        self._simulation: bool | None = None
         # The default line mask of a spectral-line cube held in memory (issue
         # #755, app/line_mask.py): the mask on the cube's grid, the plain view's
         # threshold and range (the mask view's are ``_default_*`` while it is
@@ -285,6 +286,15 @@ class RenderSession(SceneMixin, ModesMixin, PipelineMixin, StereoMixin, RegionsM
             from ..fits_dataset import declares_spectral_axis  # noqa: PLC0415
             self._spectral_axis = bool(declares_spectral_axis(self.dataset_path))
         return self._spectral_axis
+
+    def _is_simulation(self) -> bool:
+        """Whether the cube is a simulation's field (kept): it has no noise to
+        read, so its default threshold is the structure rule's, as the desktop's
+        preview gives it (``physical_units.is_simulation_path``)."""
+        if self._simulation is None:
+            from ..physical_units import is_simulation_path  # noqa: PLC0415
+            self._simulation = bool(is_simulation_path(self.dataset_path))
+        return self._simulation
 
     def levels(self) -> dict[str, Any]:
         """The starting values the client shows: the threshold the session

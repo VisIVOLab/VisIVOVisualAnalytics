@@ -406,6 +406,26 @@ def is_simulation_volume(path: str | os.PathLike, kind: str, ctype) -> bool:
     return len(names) == 3 and set(names) == {"X", "Y", "Z"}
 
 
+def is_simulation_path(path: str | os.PathLike) -> bool:
+    """:func:`is_simulation_volume` of the cube at ``path``, from the file's own
+    header (a field reference needs none); False where the file is not one the
+    FITS reader opens and is no field reference. The one question a default view
+    asks of a cube to know it has no noise (the desktop's preview and the render
+    session; the desktop's own ``simulation_volume`` flag is the same test)."""
+    from .volume_source import is_field_ref  # noqa: PLC0415
+    if is_field_ref(path):
+        return True
+    try:
+        from .fits_dataset import ScientificFitsDataset  # noqa: PLC0415
+        dataset = ScientificFitsDataset(path)
+        # The axes the cube is read along (a singleton STOKES axis is not one),
+        # as the client's own simulation flag names them.
+        ctypes = [dataset.header.get(f"CTYPE{i}", "") for i in dataset.active_axes]
+    except Exception:  # noqa: BLE001 - not a FITS image: nothing names X, Y, Z
+        return False
+    return is_simulation_volume(path, "cube", ctypes)
+
+
 # ── What a variable is shown in ─────────────────────────────────────────────
 
 def variable_quantity(name: str) -> str:
