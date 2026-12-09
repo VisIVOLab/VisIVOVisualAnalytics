@@ -724,8 +724,10 @@ set(PROJECT_SOURCES
         src/gui/NoiseController.h
         src/gui/NoiseRegionBlock.cpp
         src/gui/NoiseRegionBlock.h
-        src/gui/RegionPropertiesDialog.cpp
-        src/gui/RegionPropertiesDialog.h
+        src/gui/RegionPropertiesBlock.cpp
+        src/gui/RegionPropertiesBlock.h
+        src/gui/RgbToolBlock.cpp
+        src/gui/RgbToolBlock.h
         src/gui/RegionStyleEditor.cpp
         src/gui/RegionStyleEditor.h
         src/gui/RegionStyleDefaults.h

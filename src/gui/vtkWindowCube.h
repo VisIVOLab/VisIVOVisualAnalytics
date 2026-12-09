@@ -73,7 +73,7 @@ class QCheckBox;
 class QListWidget;
 class SkeletonSettings;
 class CubeLodVolumes;
-class RegionPropertiesDialog;
+class RegionPropertiesBlock;
 class vtkCallbackCommand;
 
 #include "CubeViewportGeometry.h"
@@ -2813,7 +2813,7 @@ protected:
     /// Rotation-knob distance last drawn on the slice and on the moment window
     /// (list pixels): the hit test reads the one it was drawn at.
     std::array<double, 2> m_regionKnobOffset{ 1.0, 1.0 };
-    QPointer<RegionPropertiesDialog> m_regionPropertiesDialog;
+    QPointer<RegionPropertiesBlock> m_regionPropertiesBlock;
     /// The Regions node of Session Data (#388); made on the first change of
     /// the list once the dock is there.
     QPointer<RegionSessionController> m_regionSession;
@@ -2857,9 +2857,13 @@ protected:
     void measurePathProfile(const visivo::regions::Region &path);
     QPointer<PathProfileTool> m_pathProfile;
     void openRegionProperties(int id = -1);
-    /// The Region Properties dialog, made when first asked for.
-    RegionPropertiesDialog *ensureRegionPropertiesDialog();
-    /// The style of these regions together (#583): the Properties dialog in its
+    /// The Region Properties block, made when first asked for.
+    RegionPropertiesBlock *ensureRegionPropertiesBlock();
+    /// Take the block off the Inspector and delete it (Close, or its region gone).
+    void closeRegionProperties();
+    /// Show the block in the Inspector, or as a tool window without one.
+    void showRegionPropertiesBlock();
+    /// The style of these regions together (#583): the Properties block in its
     /// multi-selection form; one region opens its ordinary Properties.
     void openRegionStyles(const std::vector<int> &ids);
     /// Whether a region drag is running; one whose release was lost is ended.

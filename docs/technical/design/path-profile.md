@@ -86,7 +86,7 @@ measure it again. Removing a row closes the plot that shows its numbers
 (`forgetProduct`, called from the viewers' session removal).
 
 Editing a path while its plot is open (a vertex dragged, added or removed, the
-Properties dialog) reads the profile again (`remeasureMoved`, from the same region
+Properties block) reads the profile again (`remeasureMoved`, from the same region
 list change, skipped while a drag is running so a drag costs one read). The tool
 remembers the last request of each path for that; the re-read replaces the rows kept
 before, so a drag does not pile rows up, and stays silent when the file cannot

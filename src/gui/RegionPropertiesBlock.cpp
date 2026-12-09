@@ -1,4 +1,4 @@
-#include "RegionPropertiesDialog.h"
+#include "RegionPropertiesBlock.h"
 
 #include "RegionStyleEditor.h"
 
@@ -6,7 +6,6 @@
 
 #include <QAbstractItemView>
 #include <QComboBox>
-#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QFutureWatcher>
@@ -25,63 +24,68 @@
 using namespace Qt::StringLiterals;
 using namespace visivo::regions;
 
-RegionPropertiesDialog::RegionPropertiesDialog(const Backend &backend, QWidget *parent)
-    : QDialog(parent), m_backend(backend)
+RegionPropertiesBlock::RegionPropertiesBlock(const Backend &backend, QWidget *parent)
+    : ToolParamBlock(parent), m_backend(backend)
 {
     setWindowTitle(u"Region Properties"_s);
+    // As a tool window (a window without an Inspector) the X deletes it, as the
+    // dialog it was did; in the Inspector nothing ever closes it.
     setAttribute(Qt::WA_DeleteOnClose);
-    setModal(false);
-    // A tool window floats over the viewer. As a plain dialog it went behind
-    // the image the moment the user dragged a region there, and macOS does not
-    // repaint a covered window: the numbers that follow the drag were hidden
-    // exactly when they mattered (seen in the app).
-    setWindowFlag(Qt::Tool, true);
 
-    auto *layout = new QVBoxLayout(this);
-    auto *head = new QFormLayout;
-    m_head = head;
-    m_name = new QLineEdit(this);
-    m_shapeLabel = new QLabel(this);
-    m_frame = new QComboBox(this);
+    // The same "label | field" form as ToolParamBlock's rows, in a host of its
+    // own so rows can be hidden for the multi-selection form.
+    const auto makeForm = [](QWidget *host) {
+        auto *form = new QFormLayout(host);
+        form->setContentsMargins(0, 0, 0, 0);
+        form->setHorizontalSpacing(8);
+        form->setVerticalSpacing(4);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        return form;
+    };
+    m_headHost = new QWidget(this);
+    m_head = makeForm(m_headHost);
+    m_name = new QLineEdit(m_headHost);
+    m_shapeLabel = new QLabel(m_headHost);
+    m_frame = new QComboBox(m_headHost);
     m_frame->setToolTip(u"The frame the numbers below are read and typed in. Positions are "
                         u"converted with the dataset's WCS by the backend."_s);
-    head->addRow(u"Name"_s, m_name);
-    head->addRow(u"Shape"_s, m_shapeLabel);
-    head->addRow(u"Frame"_s, m_frame);
-    layout->addLayout(head);
+    for (QWidget *field : { static_cast<QWidget *>(m_name), static_cast<QWidget *>(m_shapeLabel),
+                            static_cast<QWidget *>(m_frame) })
+        field->setSizePolicy(QSizePolicy::Expanding, field->sizePolicy().verticalPolicy());
+    m_head->addRow(u"Name"_s, m_name);
+    m_head->addRow(u"Shape"_s, m_shapeLabel);
+    m_head->addRow(u"Frame"_s, m_frame);
+    addSection(u"Region"_s);
+    addWidget(m_headHost);
 
     m_fieldsHost = new QWidget(this);
-    m_fieldsForm = new QFormLayout(m_fieldsHost);
-    m_fieldsForm->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(m_fieldsHost);
+    m_fieldsForm = makeForm(m_fieldsHost);
+    addWidget(m_fieldsHost);
 
     // The style (#583): one region's, or a selection's with a tick per field.
     m_style = new RegionStyleEditor(false, this);
     m_multiStyle = new RegionStyleEditor(true, this);
-    layout->addWidget(m_style);
-    layout->addWidget(m_multiStyle);
+    addSection(u"Style"_s);
+    addWidget(m_style);
+    addWidget(m_multiStyle);
     m_multiStyle->hide();
     connect(m_style, &RegionStyleEditor::edited, this, [this]() { m_styleEdited = true; });
 
-    m_status = new QLabel(this);
-    m_status->setWordWrap(true);
-    layout->addWidget(m_status);
-
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Close, this);
-    m_applyButton = buttons->button(QDialogButtonBox::Apply);
-    m_applyButton->setDefault(true);
-    m_applyButton->setAutoDefault(true);
-    layout->addWidget(buttons);
-    connect(m_applyButton, &QPushButton::clicked, this, &RegionPropertiesDialog::apply);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
-    connect(m_name, &QLineEdit::textEdited, this, &RegionPropertiesDialog::markEdited);
+    m_applyButton = addButton(u"Apply"_s, /*primary=*/true);
+    QPushButton *close = addButton(u"Close"_s);
+    connect(m_applyButton, &QPushButton::clicked, this, &RegionPropertiesBlock::apply);
+    connect(close, &QPushButton::clicked, this, &RegionPropertiesBlock::closeRequested);
+    connect(m_name, &QLineEdit::textEdited, this, &RegionPropertiesBlock::markEdited);
+    // Enter applies, as the default button of the dialog did.
+    connect(m_name, &QLineEdit::returnPressed, this, &RegionPropertiesBlock::apply);
 
     // A drag on screen sends a region per mouse move; only the last one needs
     // converting.
     m_refreshTimer = new QTimer(this);
     m_refreshTimer->setSingleShot(true);
     m_refreshTimer->setInterval(60);
-    connect(m_refreshTimer, &QTimer::timeout, this, &RegionPropertiesDialog::showInCurrentFrame);
+    connect(m_refreshTimer, &QTimer::timeout, this, &RegionPropertiesBlock::showInCurrentFrame);
 
     connect(m_frame, &QComboBox::currentIndexChanged, this, [this]() {
         if (m_filling)
@@ -96,21 +100,21 @@ RegionPropertiesDialog::RegionPropertiesDialog(const Backend &backend, QWidget *
     populateFrames(false);
     if (m_backend.datasetId.isEmpty()) {
         m_framesKnown = true;
-        setStatus(u"No dataset on the backend: positions in image pixels only."_s, false);
+        report(u"No dataset on the backend: positions in image pixels only."_s, false);
     } else {
-        setStatus(u"Reading the dataset's coordinate frame…"_s, false);
+        report(u"Reading the dataset's coordinate frame…"_s, false);
         // An empty conversion only reports the dataset's sky frame.
         convert({}, u"image"_s, {}, [this](const BackendRegionConvertResult &r) {
             m_framesKnown = true;
             if (!r.valid) {
-                setStatus(u"Positions in image pixels only (%1)."_s.arg(r.error), true);
+                report(u"Positions in image pixels only (%1)."_s.arg(r.error), true);
                 return;
             }
             populateFrames(!r.nativeFrame.isEmpty());
             if (r.nativeFrame.isEmpty())
-                setStatus(u"The dataset has no celestial WCS: positions in image pixels only."_s, false);
+                report(u"The dataset has no celestial WCS: positions in image pixels only."_s, false);
             else
-                setStatus(QString(), false);
+                report(QString(), false);
             // Numbers typed in pixels while the frame was being read stay: the
             // frame changes only when nothing is being edited.
             if (m_dirty)
@@ -128,10 +132,10 @@ RegionPropertiesDialog::RegionPropertiesDialog(const Backend &backend, QWidget *
     }
 }
 
-void RegionPropertiesDialog::convert(const QJsonArray &regions, const QString &toFrame,
+void RegionPropertiesBlock::convert(const QJsonArray &regions, const QString &toFrame,
                                      const QString &unit, Done done)
 {
-    QPointer<RegionPropertiesDialog> self(this);
+    QPointer<RegionPropertiesBlock> self(this);
     auto *watcher = new QFutureWatcher<BackendRegionConvertResult>(this);
     connect(watcher, &QFutureWatcher<BackendRegionConvertResult>::finished, this,
             [self, watcher, done]() {
@@ -148,7 +152,7 @@ void RegionPropertiesDialog::convert(const QJsonArray &regions, const QString &t
     }));
 }
 
-void RegionPropertiesDialog::populateFrames(bool hasCelestialWcs)
+void RegionPropertiesBlock::populateFrames(bool hasCelestialWcs)
 {
     const QSignalBlocker block(m_frame);
     const int was = m_frame->currentData().isValid() ? m_frame->currentData().toInt()
@@ -160,13 +164,13 @@ void RegionPropertiesDialog::populateFrames(bool hasCelestialWcs)
     m_frame->setCurrentIndex(keep >= 0 ? keep : 0);
 }
 
-FrameChoice RegionPropertiesDialog::currentFrame() const
+FrameChoice RegionPropertiesBlock::currentFrame() const
 {
     return m_frame->currentData().isValid() ? static_cast<FrameChoice>(m_frame->currentData().toInt())
                                             : FrameChoice::Pixels;
 }
 
-void RegionPropertiesDialog::showRegion(const Region &region)
+void RegionPropertiesBlock::showRegion(const Region &region)
 {
     if (isMultiple()) {
         m_multiIds.clear();
@@ -176,7 +180,7 @@ void RegionPropertiesDialog::showRegion(const Region &region)
     setRegion(region);
 }
 
-void RegionPropertiesDialog::setRegions(const std::vector<Region> &regions)
+void RegionPropertiesBlock::setRegions(const std::vector<Region> &regions)
 {
     m_multiIds.clear();
     for (const Region &r : regions)
@@ -186,11 +190,11 @@ void RegionPropertiesDialog::setRegions(const std::vector<Region> &regions)
     m_styleEdited = false;
     m_multiStyle->setStyle(regions.empty() ? RegionStyle() : styleOf(regions.front()));
     setWindowTitle(u"Region Properties: %1 regions"_s.arg(regions.size()));
-    setStatus(u"Tick what to change; the other fields stay as each region has them."_s, false);
+    report(u"Tick what to change; the other fields stay as each region has them."_s, false);
     updateMode();
 }
 
-void RegionPropertiesDialog::updateMode()
+void RegionPropertiesBlock::updateMode()
 {
     const bool multi = isMultiple();
     for (QWidget *w : { static_cast<QWidget *>(m_name), static_cast<QWidget *>(m_shapeLabel),
@@ -201,7 +205,7 @@ void RegionPropertiesDialog::updateMode()
     m_multiStyle->setVisible(multi);
 }
 
-void RegionPropertiesDialog::setRegion(const Region &region)
+void RegionPropertiesBlock::setRegion(const Region &region)
 {
     if (isMultiple())
         return;
@@ -237,12 +241,25 @@ void RegionPropertiesDialog::setRegion(const Region &region)
         scheduleRefresh();
 }
 
-void RegionPropertiesDialog::scheduleRefresh()
+bool RegionPropertiesBlock::follow(const RegionList &regions)
+{
+    if (isMultiple())
+        return true;
+    if (const Region *sel = regions.selected())
+        setRegion(*sel);
+    else if (const Region *shown = regions.find(m_region.id))
+        setRegion(*shown);
+    else
+        return false;
+    return true;
+}
+
+void RegionPropertiesBlock::scheduleRefresh()
 {
     m_refreshTimer->start();
 }
 
-void RegionPropertiesDialog::rebuildFields()
+void RegionPropertiesBlock::rebuildFields()
 {
     while (m_fieldsForm->rowCount() > 0)
         m_fieldsForm->removeRow(0);
@@ -294,7 +311,7 @@ void RegionPropertiesDialog::rebuildFields()
         });
         connect(remove, &QPushButton::clicked, this, [this]() {
             if (m_vertices->rowCount() <= minVertices(m_region.shape)) {
-                setStatus(m_region.shape == Shape::Line ? u"A line keeps at least two vertices."_s
+                report(m_region.shape == Shape::Line ? u"A line keeps at least two vertices."_s
                                                         : u"A polygon keeps at least three vertices."_s,
                           true);
                 return;
@@ -310,8 +327,10 @@ void RegionPropertiesDialog::rebuildFields()
         m_lat = new QLineEdit(m_fieldsHost);
         for (QLineEdit *e : { m_lon, m_lat }) {
             e->setToolTip(hint);
-            e->setMinimumWidth(180);   // a sexagesimal position must fit whole
-            connect(e, &QLineEdit::textEdited, this, &RegionPropertiesDialog::markEdited);
+            // A sexagesimal position must fit whole (fitControls sizes it).
+            e->setProperty(kNumberSample, u"-00:00:00.0000"_s);
+            connect(e, &QLineEdit::textEdited, this, &RegionPropertiesBlock::markEdited);
+            connect(e, &QLineEdit::returnPressed, this, &RegionPropertiesBlock::apply);
         }
         m_fieldsForm->addRow(u"Centre %1"_s.arg(lonName), m_lon);
         m_fieldsForm->addRow(u"Centre %1"_s.arg(latName), m_lat);
@@ -345,9 +364,12 @@ void RegionPropertiesDialog::rebuildFields()
         });
         m_fieldsForm->addRow(u"Angle"_s, m_angle);
     }
+    // The fields are new: size them to what they show, as the block does when
+    // it is shown (it is already on screen here).
+    fitControls();
 }
 
-void RegionPropertiesDialog::showInCurrentFrame()
+void RegionPropertiesBlock::showInCurrentFrame()
 {
     if (m_region.id <= 0)
         return;
@@ -368,14 +390,14 @@ void RegionPropertiesDialog::showInCurrentFrame()
                     || frame != currentFrame() || m_dirty)
                     return;
                 if (!r.valid || r.regions.isEmpty()) {
-                    setStatus(u"Cannot show the region in this frame: %1"_s.arg(r.error), true);
+                    report(u"Cannot show the region in this frame: %1"_s.arg(r.error), true);
                     return;
                 }
                 fillFields(fieldsFromCanonical(r.regions.first().toObject(), frame));
             });
 }
 
-void RegionPropertiesDialog::fillFields(const RegionFields &f)
+void RegionPropertiesBlock::fillFields(const RegionFields &f)
 {
     m_filling = true;
     if (m_lon && m_lat) {
@@ -395,11 +417,11 @@ void RegionPropertiesDialog::fillFields(const RegionFields &f)
         m_angle->setValue(f.angleDeg);
     m_filling = false;
     // A good conversion clears the error of an earlier one; "Applied." stays.
-    if (m_status->property("error").toBool())
-        setStatus(QString(), false);
+    if (m_statusError)
+        report(QString(), false);
 }
 
-RegionFields RegionPropertiesDialog::readFields() const
+RegionFields RegionPropertiesBlock::readFields() const
 {
     RegionFields f;
     f.shape = m_region.shape;
@@ -419,29 +441,28 @@ RegionFields RegionPropertiesDialog::readFields() const
     return f;
 }
 
-void RegionPropertiesDialog::markEdited()
+void RegionPropertiesBlock::markEdited()
 {
     m_dirty = true;
     m_refreshTimer->stop();
 }
 
-void RegionPropertiesDialog::setStatus(const QString &text, bool error)
+void RegionPropertiesBlock::report(const QString &text, bool error)
 {
-    m_status->setText(text);
-    m_status->setProperty("error", error);
-    m_status->setStyleSheet(error ? u"color: #e5534b;"_s : QString());
+    m_statusError = error;
+    setStatus(text, error);
 }
 
-void RegionPropertiesDialog::apply()
+void RegionPropertiesBlock::apply()
 {
     if (isMultiple()) {
         const StyleChange change = m_multiStyle->changes();
         if (change.empty()) {
-            setStatus(u"Nothing ticked: nothing to change."_s, true);
+            report(u"Nothing ticked: nothing to change."_s, true);
             return;
         }
         emit stylesEdited(m_multiIds, change);
-        setStatus(u"Applied."_s, false);
+        report(u"Applied."_s, false);
         return;
     }
     if (m_region.id <= 0)
@@ -462,13 +483,13 @@ void RegionPropertiesDialog::apply()
     QJsonObject typed;
     QString why;
     if (!canonicalFromFields(readFields(), frame, &typed, &why)) {
-        setStatus(why, true);
+        report(why, true);
         return;
     }
     if (!isSky(frame)) {
         Region edited;
         if (!fromCanonical(typed, 1.0, &edited, &why)) {
-            setStatus(why, true);
+            report(why, true);
             return;
         }
         edited.sourceFrame = u"image"_s;
@@ -479,7 +500,7 @@ void RegionPropertiesDialog::apply()
     const int generation = ++m_applyGeneration;
     const int editedId = m_region.id;
     m_applyButton->setEnabled(false);
-    setStatus(u"Converting with the dataset's WCS…"_s, false);
+    report(u"Converting with the dataset's WCS…"_s, false);
     const QString frameName = frameInfo(frame).backendFrame;
     convert(QJsonArray{ typed }, u"image"_s, {},
             [this, generation, editedId, frameName](const BackendRegionConvertResult &r) {
@@ -491,11 +512,11 @@ void RegionPropertiesDialog::apply()
                 Region edited;
                 QString why;
                 if (!r.valid || r.regions.isEmpty()) {
-                    setStatus(u"Not applied: %1"_s.arg(r.error), true);
+                    report(u"Not applied: %1"_s.arg(r.error), true);
                     return;
                 }
                 if (!fromCanonical(r.regions.first().toObject(), 0.0, &edited, &why)) {
-                    setStatus(u"Not applied: %1"_s.arg(why), true);
+                    report(u"Not applied: %1"_s.arg(why), true);
                     return;
                 }
                 edited.sourceFrame = frameName;
@@ -504,7 +525,7 @@ void RegionPropertiesDialog::apply()
             });
 }
 
-void RegionPropertiesDialog::finishApply(Region edited)
+void RegionPropertiesBlock::finishApply(Region edited)
 {
     edited.id = m_region.id;
     applyStyle(edited, m_style->style());
@@ -525,6 +546,6 @@ void RegionPropertiesDialog::finishApply(Region edited)
             edited.props[u"text"_s] = edited.name;
     }
     m_dirty = false;
-    setStatus(u"Applied."_s, false);
+    report(u"Applied."_s, false);
     emit regionEdited(edited);
 }

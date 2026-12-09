@@ -10,7 +10,7 @@
 #include "RegionModel.h"
 #include "RegionListExport.h"
 #include "RegionMeasure.h"
-#include "RegionPropertiesDialog.h"
+#include "RegionPropertiesBlock.h"
 #include "RegionStyleDefaults.h"
 #include "RegionSessionController.h"
 #include "WorkspaceChrome.h"
@@ -244,16 +244,10 @@ void vtkWindowImage::onRegionListChanged()
     this->refreshLinkCubeActions();
     this->refreshPathProfile();
 
-    // The properties dialog follows the selection, and goes when its region does
+    // The properties block follows the selection, and goes when its region does
     // (the multi-selection form is about its own regions, not the selection).
-    if (m_regionPropertiesDialog && !m_regionPropertiesDialog->isMultiple()) {
-        if (const Region *sel = this->m_regions.selected())
-            m_regionPropertiesDialog->setRegion(*sel);
-        else if (const Region *shown = this->m_regions.find(m_regionPropertiesDialog->regionId()))
-            m_regionPropertiesDialog->setRegion(*shown);
-        else
-            m_regionPropertiesDialog->close();
-    }
+    if (m_regionPropertiesBlock && !m_regionPropertiesBlock->follow(this->m_regions))
+        this->closeRegionProperties();
     if (ui->vtk && ui->vtk->renderWindow())
         ui->vtk->renderWindow()->Render();
     this->refreshRegionSession();
@@ -525,16 +519,19 @@ void vtkWindowImage::showRegionContextMenu(int id, const Vec2 &at)
     }
 }
 
-RegionPropertiesDialog *vtkWindowImage::ensureRegionPropertiesDialog()
+RegionPropertiesBlock *vtkWindowImage::ensureRegionPropertiesBlock()
 {
-    if (!m_regionPropertiesDialog) {
-        RegionPropertiesDialog::Backend backend{ this->remoteBackendUrl, this->remoteBackendToken,
+    if (!m_regionPropertiesBlock) {
+        RegionPropertiesBlock::Backend backend{ this->remoteBackendUrl, this->remoteBackendToken,
                                                  this->remoteSessionId, this->remoteDatasetId };
-        m_regionPropertiesDialog = new RegionPropertiesDialog(backend, this);
-        QObject::connect(m_regionPropertiesDialog, &RegionPropertiesDialog::regionEdited, this,
+        m_regionPropertiesBlock = new RegionPropertiesBlock(backend, this);
+        m_regionPropertiesBlock->hide();   // mounted by showRegionPropertiesBlock()
+        QObject::connect(m_regionPropertiesBlock, &RegionPropertiesBlock::closeRequested, this,
+                         [this]() { this->closeRegionProperties(); });
+        QObject::connect(m_regionPropertiesBlock, &RegionPropertiesBlock::regionEdited, this,
                          [this](const Region &edited) {
                              if (!this->m_regions.find(edited.id))
-                                 return;   // deleted while the dialog was open
+                                 return;   // deleted while the block was open
                              // Typed numbers win over a drag still running: it
                              // ends here, or its next move would undo them.
                              if (m_regionDrag.active) {
@@ -545,13 +542,13 @@ RegionPropertiesDialog *vtkWindowImage::ensureRegionPropertiesDialog()
                              this->m_regions.select(edited.id);
                              this->onRegionListChanged();
                          });
-        QObject::connect(m_regionPropertiesDialog, &RegionPropertiesDialog::stylesEdited, this,
+        QObject::connect(m_regionPropertiesBlock, &RegionPropertiesBlock::stylesEdited, this,
                          [this](const std::vector<int> &ids, const visivo::regions::StyleChange &change) {
                              if (this->m_regions.setStyle(ids, change) > 0)   // one undo step
                                  this->onRegionListChanged();
                          });
     }
-    return m_regionPropertiesDialog;
+    return m_regionPropertiesBlock;
 }
 
 void vtkWindowImage::openRegionProperties(int id)
@@ -561,12 +558,10 @@ void vtkWindowImage::openRegionProperties(int id)
     const Region *r = this->m_regions.find(id);
     if (!r)
         return;
-    RegionPropertiesDialog *dialog = this->ensureRegionPropertiesDialog();
+    RegionPropertiesBlock *block = this->ensureRegionPropertiesBlock();
     this->m_regions.select(id);
-    dialog->showRegion(*r);
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
+    block->showRegion(*r);
+    this->showRegionPropertiesBlock();
     this->onRegionListChanged();
 }
 
@@ -582,11 +577,28 @@ void vtkWindowImage::openRegionStyles(const std::vector<int> &ids)
         this->openRegionProperties(regions.front().id);
         return;
     }
-    RegionPropertiesDialog *dialog = this->ensureRegionPropertiesDialog();
-    dialog->setRegions(regions);
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
+    RegionPropertiesBlock *block = this->ensureRegionPropertiesBlock();
+    block->setRegions(regions);
+    this->showRegionPropertiesBlock();
+}
+
+void vtkWindowImage::showRegionPropertiesBlock()
+{
+    if (!m_regionPropertiesBlock)
+        return;
+    this->mountToolBlock(u"Region Properties"_s, m_regionPropertiesBlock);
+    m_regionPropertiesBlock->activateWindow();   // a tool window; harmless in the Inspector
+}
+
+void vtkWindowImage::closeRegionProperties()
+{
+    if (!m_regionPropertiesBlock)
+        return;
+    this->unmountToolBlock(u"Region Properties"_s, m_regionPropertiesBlock);
+    // Deleted, not kept hidden: a block that stayed would go on asking the
+    // backend to convert every region that moves on screen.
+    m_regionPropertiesBlock->deleteLater();
+    m_regionPropertiesBlock = nullptr;
 }
 
 void vtkWindowImage::deleteSelectedRegion()

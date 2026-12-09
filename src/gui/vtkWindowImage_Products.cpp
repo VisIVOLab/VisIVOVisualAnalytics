@@ -532,10 +532,8 @@ void vtkWindowImage::setupLteTool()
 void vtkWindowImage::setLteToolOn(bool on)
 {
     if (!on) {
-        this->releaseToolSettings(kLteTool);
-        this->refreshToolSettingsPanel(/*reveal=*/false);
-        if (m_lteBlock && !m_workspaceChrome)
-            m_lteBlock->hide();
+        if (m_lteBlock)
+            this->unmountToolBlock(kLteTool, m_lteBlock);
         return;
     }
     if (this->remoteDatasetId.isEmpty()) {
@@ -560,15 +558,7 @@ void vtkWindowImage::setLteToolOn(bool on)
                          [this](const LteRun &run) { this->showLteResult(run); });
         m_lteBlock = block;
     }
-    if (m_workspaceChrome) {
-        this->claimToolSettings(kLteTool, m_lteBlock);
-        return;
-    }
-    // No Inspector (a window built without the workspace chrome): the block
-    // opens as a small tool window rather than leaving the tool nowhere to show.
-    m_lteBlock->setParent(this, Qt::Tool);
-    m_lteBlock->show();
-    m_lteBlock->raise();
+    this->mountToolBlock(kLteTool, m_lteBlock);
 }
 
 void vtkWindowImage::showLteResult(const LteRun &run)

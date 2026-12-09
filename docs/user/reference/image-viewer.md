@@ -170,9 +170,10 @@ the cube viewer):
   layers when none is ticked) instead of painting each over the one below (see
   *RGB composite and additive blend* below). The same switch is the *Additive*
   box above the layer list.
-- *Make RGB Composite…*: gives the layers you pick black-to-colour maps and
-  turns the additive blend on. The *RGB…* button above the layer list does the
-  same.
+- *Make RGB Composite…*: switches the tool on; its layers and *Apply* are a
+  block of the right Inspector's *Parameters* tab. *Apply* gives the layers you
+  pick black-to-colour maps and turns the additive blend on. The *RGB…* button
+  above the layer list switches the tool on too.
 - *Inspector Panel*: shows or hides the Inspector.
 - *Colour Map Panel*: shows or hides the colour map editor as a panel under the
   image (also the *Colour map* button at the right of the toolbar). See
@@ -306,13 +307,17 @@ about 2.5 million pixels is blended at a reduced size for display; the saved
 PNG is always at the base image's full size.
 
 *Make RGB Composite…* (*View* menu, *Tools ▸ Layers*, or the *RGB…* button)
-lists the layers; tick the ones to combine (the layers already ticked *blend*
-start ticked). The chosen layers become the blend set. They get a black-to-colour map in
+shows the layers in the Inspector's *Parameters* tab; tick the ones to combine
+(the layers already ticked *blend* start ticked) and drag them into order.
+Switch the tool off in *Tools* to take the block away. *Apply* makes the
+chosen layers the blend set. They get a black-to-colour map in
 list order and full opacity, and the blend is switched on. With three images
 the maps are *PureRed*, *PureGreen* and *PureBlue*; with two, red and blue;
 with four or five, red, yellow, green, cyan and blue by hue; beyond five the
 hues repeat, starting with magenta (*PureMagenta*). Put the longest wavelength
-first. *Add image file…* in the dialog adds another image as a layer first.
+first. *Add image file…* in the block adds another image as a layer; it joins
+the list ticked, and the list follows layers added, renamed or removed while the
+tool is on.
 Layers you leave unticked are hidden. Afterwards set each layer's range and
 stretch on its card (select the layer, then *Edit* or drag on the image); you
 can change a map by hand at any time, for example to use a different hue for

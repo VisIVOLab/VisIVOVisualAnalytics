@@ -121,6 +121,17 @@ void TestLayerBlend::moreThanFiveLayersCycle()
     QCOMPARE(QString(hueMapName(0, 1)), QStringLiteral("PureRed"));
 }
 
+void TestLayerBlend::rgbListStartsLongestWavelengthFirst()
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    // Every header gives a wavelength: the longest on top (red), ties keep the layer order.
+    QCOMPARE(rgbRowOrder({ 160e-6, 500e-6, 70e-6, 250e-6, 250e-6 }),
+             (std::vector<int>{ 1, 3, 4, 0, 2 }));
+    // One header says nothing: the layers' own order, not a half-sorted list.
+    QCOMPARE(rgbRowOrder({ 160e-6, nan, 70e-6 }), (std::vector<int>{ 0, 1, 2 }));
+    QCOMPARE(rgbRowOrder({}), std::vector<int>{});
+}
+
 void TestLayerBlend::sameGridResamplesUnchanged()
 {
     const std::vector<float> src = { 1, 2, 3, 4, 5, 6 };   // 3 x 2

@@ -78,7 +78,8 @@ class QVBoxLayout;
 class DatasetBeamControl;
 class DatasetUnitControl;
 class ToolResultDialog;
-class RegionPropertiesDialog;
+class RegionPropertiesBlock;
+class RgbToolBlock;
 class PathProfileTool;
 class vtkCallbackCommand;
 class vtkObject;
@@ -681,6 +682,11 @@ private:
     void claimToolSettings(const QString &toolName, QWidget *settings);
     void releaseToolSettings(const QString &toolName);
     void refreshToolSettingsPanel(bool reveal);
+    /// Mount a tool's parameter block in the Inspector's Parameters tab, or open
+    /// it as a small tool window when the window has no Inspector; the same two
+    /// helpers as the cube window's (#685).
+    void mountToolBlock(const QString &toolName, QWidget *block);
+    void unmountToolBlock(const QString &toolName, QWidget *block);
 
     // The contour sets other than the image's own: those of other FITS files and
     // those of the other image layers (#578).
@@ -915,7 +921,7 @@ private:
     vtkSmartPointer<vtkCallbackCommand> m_regionEditCommand;
     double m_regionKnobOffset{ 1.0 };   ///< rotation knob distance last drawn (image pixels)
     RegionListOverlay m_regionOverlay;   ///< draws the list (shared with the cube viewer)
-    QPointer<RegionPropertiesDialog> m_regionPropertiesDialog;
+    QPointer<RegionPropertiesBlock> m_regionPropertiesBlock;
     /// The Regions node of Session Data (#388); made on the first change of
     /// the list once the dock is there.
     QPointer<RegionSessionController> m_regionSession;
@@ -1004,9 +1010,13 @@ private:
     /// @p at is where the click was, in world pixels: a line gets and loses vertices there.
     void showRegionContextMenu(int id, const visivo::regions::Vec2 &at = { 0.0, 0.0 });
     void openRegionProperties(int id = -1);
-    /// The Region Properties dialog, made when first asked for.
-    RegionPropertiesDialog *ensureRegionPropertiesDialog();
-    /// The style of these regions together (#583): the Properties dialog in its
+    /// The Region Properties block, made when first asked for.
+    RegionPropertiesBlock *ensureRegionPropertiesBlock();
+    /// Take the block off the Inspector and delete it (Close, or its region gone).
+    void closeRegionProperties();
+    /// Show the block in the Inspector, or as a tool window without one.
+    void showRegionPropertiesBlock();
+    /// The style of these regions together (#583): the Properties block in its
     /// multi-selection form; one region opens its ordinary Properties.
     void openRegionStyles(const std::vector<int> &ids);
     void deleteSelectedRegion();
@@ -1443,6 +1453,7 @@ protected:
     bool m_blendHidesLayers{ false };   ///< m_visibilitySaved holds what the composite hid
     QPointer<QAction> m_actBlendAdditive;
     QPointer<QAction> m_actMakeRgb;
+    QPointer<RgbToolBlock> m_rgbBlock;
     QPointer<QAction> m_actSaveBlend;
     QPointer<QCheckBox> m_blendCheck;
     void setupLayerBlend();
@@ -1475,7 +1486,10 @@ public:
     static visivo::blend::Affine2D layerDataToWorld(vtkImageData *data, vtkImageSlice *actor);
 
 protected:
-    void makeRgbComposite();
+    /// Make RGB Composite as an Inspector block (#685): on in Tools shows it, off
+    /// takes it away; Apply gives the ticked layers their colours.
+    void setMakeRgbToolOn(bool on);
+    void applyRgbComposite(const std::vector<int> &chosen, const std::vector<int> &left);
     void saveBlendPng();
 
     // ── Blink / Compare ──────────────────────────────────────────────────────
