@@ -294,6 +294,11 @@ private slots:
         QVERIFY(layers.setData(layers.index(2), QStringLiteral("p160")));
         // setData after the insert: the list was built with the placeholder name.
         QCOMPARE(list->count(), 3);
+        // Not inside the model's signal (the window is still adding the layer, and
+        // the lookup may wait on a file header): the list is sorted a turn later.
+        QCOMPARE(list->item(2)->text(), QStringLiteral("p160"));
+        QApplication::processEvents();
+        QCOMPARE(list->item(1)->text(), QStringLiteral("p160"));
         QCOMPARE(list->item(1)->checkState(), Qt::Checked);
         QCOMPARE(list->item(2)->checkState(), Qt::Unchecked);
         std::vector<int> chosen, left;
@@ -306,6 +311,7 @@ private slots:
         QVERIFY(list->model()->moveRow(QModelIndex(), 2, QModelIndex(), 0));
         lambda.push_back(1000e-6);   // the longest: automatic order would put it on top
         QVERIFY(layers.insertRows(3, 1));
+        QApplication::processEvents();
         QCOMPARE(list->count(), 4);
         chosen.clear();
         left.clear();

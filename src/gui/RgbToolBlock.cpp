@@ -69,13 +69,36 @@ RgbToolBlock::RgbToolBlock(QAbstractItemModel *layers, std::function<double(int)
             m_rowsBeforeReset.push_back(rowOf(m_list->item(i)));
     });
     connect(m_layers, &QAbstractItemModel::modelReset, this, &RgbToolBlock::onModelReset);
+
+    // Last, once the list follows the layers: the lookup may wait for a header,
+    // and a layer added meanwhile is then not missed (the sort stands down if
+    // the list changed under it, and the insertion queues its own).
+    sortByWavelength();
 }
 
 void RgbToolBlock::fillFromLayers(const QSet<int> &alreadyTicked)
 {
     for (int row = 0; row < m_layers->rowCount(); ++row)
         addRow(row, alreadyTicked.isEmpty() || alreadyTicked.contains(row));
-    sortByWavelength();
+}
+
+void RgbToolBlock::queueSort()
+{
+    // Never inside the model's own signal: the lookup can read a file header and
+    // wait in a nested event loop, and the window is still in the middle of
+    // adding the layer (its image is not on the stack yet). One sort for any
+    // number of insertions; it is dropped if the user has taken the order over.
+    if (m_sortQueued)
+        return;
+    m_sortQueued = true;
+    QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                m_sortQueued = false;
+                if (!m_userOrdered)
+                    sortByWavelength();
+            },
+            Qt::QueuedConnection);
 }
 
 void RgbToolBlock::sortByWavelength()
@@ -123,6 +146,7 @@ void RgbToolBlock::onModelReset()
         m_list->clear();
         m_userOrdered = false;
         fillFromLayers({});
+        queueSort();
         return;
     }
     for (int i = 0; i < m_list->count(); ++i) {
@@ -175,7 +199,7 @@ void RgbToolBlock::onRowsInserted(const QModelIndex &, int first, int last)
     // At its place by wavelength while the order is still the automatic one;
     // at the end once the user has dragged (their order is not rebuilt).
     if (!m_userOrdered)
-        sortByWavelength();
+        queueSort();
 }
 
 void RgbToolBlock::onRowsRemoved()

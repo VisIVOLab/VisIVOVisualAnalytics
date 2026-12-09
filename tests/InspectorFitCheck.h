@@ -83,18 +83,40 @@ inline QString nameOf(const QWidget *w)
                                            text.left(40));
 }
 
-/// The width the widest text of column \a column asks for, with the cell's own
-/// margin on both sides (what an item delegate adds to the text).
+/// The width the widest cell of column \a column asks for: its text in the
+/// cell's own font (FontRole), with the cell's margin, and the room of a check
+/// box or an icon when it has one. A cell that holds a widget (setIndexWidget)
+/// is not measured here: the widget is checked as a control of its own.
 inline int cellTextWidth(const QTableView *table, int column)
 {
-    const QFontMetrics fm(table->font());
-    const int margin = 2 * (table->style()->pixelMetric(QStyle::PM_FocusFrameHMargin) + 1);
+    const QStyle *style = table->style();
+    const int margin = 2 * (style->pixelMetric(QStyle::PM_FocusFrameHMargin) + 1);
     int widest = 0;
     for (int row = 0; row < table->model()->rowCount(); ++row) {
-        const QString text = table->model()->index(row, column).data(Qt::DisplayRole).toString();
-        widest = std::max(widest, fm.horizontalAdvance(text));
+        const QModelIndex index = table->model()->index(row, column);
+        if (table->indexWidget(index))
+            continue;
+        const QString text = index.data(Qt::DisplayRole).toString();
+        const bool checked = index.data(Qt::CheckStateRole).isValid();
+        const bool icon = index.data(Qt::DecorationRole).isValid();
+        if (text.isEmpty() && !checked && !icon)
+            continue;
+        // A partial font (bold only) is completed from the table's, as the delegate does.
+        const QVariant fontData = index.data(Qt::FontRole);
+        const QFontMetrics fm(fontData.isValid() ? qvariant_cast<QFont>(fontData).resolve(table->font())
+                                                 : table->font());
+        int w = (text.isEmpty() ? 0 : fm.horizontalAdvance(text)) + margin;
+        if (checked)
+            w += style->pixelMetric(QStyle::PM_IndicatorWidth) + style->pixelMetric(QStyle::PM_CheckBoxLabelSpacing);
+        if (icon) {
+            // An unset icon size is the style's small icon, as the view draws it.
+            const int side = table->iconSize().isValid() ? table->iconSize().width()
+                                                         : style->pixelMetric(QStyle::PM_SmallIconSize);
+            w += side + style->pixelMetric(QStyle::PM_FocusFrameHMargin) + 1;
+        }
+        widest = std::max(widest, w);
     }
-    return widest > 0 ? widest + margin : 0;
+    return widest;
 }
 
 /// What of the block's controls is cut at the block's current width. The host

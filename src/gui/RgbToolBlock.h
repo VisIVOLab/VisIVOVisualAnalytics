@@ -66,11 +66,14 @@ private:
     /// Puts the items in the longest-wavelength-first order when every layer's
     /// header gives a wavelength; otherwise leaves them where they are.
     void sortByWavelength();
+    /// The same, once the event loop is back (see the .cpp for why not at once).
+    void queueSort();
     static int rowOf(const QListWidgetItem *item);
 
     QAbstractItemModel *m_layers;
     QListWidget *m_list{ nullptr };
     std::function<double(int)> m_wavelengthOf;
+    bool m_sortQueued{ false };
     bool m_userOrdered{ false };   ///< a row was dragged: the order is the user's now
     std::vector<int> m_rowsBeforeReset;   ///< each item's layer row when a reset began
 };

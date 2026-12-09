@@ -579,6 +579,7 @@ void vtkWindowCube::releaseStatsOfRemovedRegions()
     for (const Region &r : this->m_regions.regions())
         now.insert(r.id);
     const QSet<int> before = std::exchange(m_regionIdsSeen, now);
+    bool dropped = false;
     for (const int id : before) {
         if (now.contains(id))
             continue;
@@ -590,9 +591,17 @@ void vtkWindowCube::releaseStatsOfRemovedRegions()
             }
             const QString productId = it.key();
             it = m_regionStatsProducts.erase(it);
-            if (!ProductRegistry::instance().product(productId).productId.isEmpty())
+            if (!ProductRegistry::instance().product(productId).productId.isEmpty()) {
                 this->dropSessionProduct(productId);
+                dropped = true;
+            }
         }
+    }
+    // As removeSessionProducts ends: the panes drop their chrome for the row, and
+    // the saved layout forgets it (quietly: the region's own message is on screen).
+    if (dropped) {
+        this->refreshPaneChrome();
+        this->saveLayoutSettings();
     }
 }
 
