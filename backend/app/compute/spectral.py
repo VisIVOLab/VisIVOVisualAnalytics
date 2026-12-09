@@ -16,6 +16,7 @@ import numpy as np
 
 from ..display_units import spectral_unit_spelling
 from ..fits_dataset import ScientificFitsDataset  # noqa: F401
+from .imutils import cube_header, drop_surplus_axis_keywords
 from ._common import (  # noqa: F401
     clamped_sqrt,
     logger,
@@ -433,62 +434,6 @@ def _fit_poly_baseline(
 _BASELINE_NOISE_INFLATION_LIMIT = 100.0
 
 
-# Keywords that carry a 1-based axis index, and the two matrix forms. Used to
-# drop the WCS description of axes the output no longer has.
-_AXIS_KEYWORD = re.compile(
-    r"^(NAXIS|CTYPE|CRVAL|CRPIX|CDELT|CUNIT|CROTA|CNAME|CRDER|CSYER|CSPEC|PS|PV)"
-    r"(\d+)(?:_\d+)?[A-Z]?$")
-_AXIS_MATRIX_KEYWORD = re.compile(r"^(PC|CD)(\d+)_(\d+)[A-Z]?$")
-# The pre-1999 fixed-width matrix form, still legal: PC004004, CD001001.
-_AXIS_MATRIX_LEGACY = re.compile(r"^(PC|CD)(\d{3})(\d{3})$")
-
-
-def _drop_surplus_axis_keywords(header, keep_naxis: int) -> None:
-    """Strip the WCS keywords of axes beyond ``keep_naxis``, in place.
-
-    A cube stored as 4-D with a degenerate Stokes axis (NAXIS4 = 1, CTYPE4 =
-    'STOKES') is written back as 3-D, and astropy rewrites NAXIS/NAXIS1..3 from
-    the data — but everything ELSE about the fourth axis survived, so the output
-    header said NAXIS = 3 while still describing a CRPIX4/CDELT4/CRVAL4/CTYPE4
-    that no longer exists (user report). That is an internally inconsistent
-    header: readers that trust NAXIS ignore it, readers that scan for CTYPEn
-    find a Stokes axis in a 3-D cube.
-
-    ``BLANK`` goes too when the data are floating point: FITS defines it only
-    for integer arrays, where it names the value standing in for undefined
-    pixels. Carried onto float data (whose blanks are NaN) it is at best ignored
-    and at worst applied, turning every -1 into a blank.
-    """
-    for key in list(header.keys()):
-        if not key:
-            continue
-        name = key.upper()
-        m = _AXIS_KEYWORD.match(name)
-        if m and int(m.group(2)) > keep_naxis:
-            del header[key]
-            continue
-        m = _AXIS_MATRIX_KEYWORD.match(name) or _AXIS_MATRIX_LEGACY.match(name)
-        if m and (int(m.group(2)) > keep_naxis or int(m.group(3)) > keep_naxis):
-            del header[key]
-            continue
-        # WCSAXES counts the axes the WCS describes, so leaving it at 4 keeps
-        # astropy reading a 4-axis WCS off a 3-D image and warning about the
-        # mismatch, however many CTYPEn are gone.
-        if name == "WCSAXES" or (name.startswith("WCSAXES") and len(name) == 8):
-            try:
-                if int(header[key]) > keep_naxis:
-                    header[key] = keep_naxis
-            except (TypeError, ValueError):
-                del header[key]
-    if header.get("BITPIX", 0) < 0 and "BLANK" in header:
-        del header["BLANK"]
-    # Extrema of the INPUT, meaningless once a baseline has been subtracted:
-    # the tested output ranged -4.16..4.14 while the copied cards still said
-    # -5.72..54.19.
-    for stale in ("DATAMIN", "DATAMAX"):
-        if stale in header:
-            del header[stale]
-
 def _repair_celestial_units(dataset, header) -> None:
     """Write back the celestial-unit repair the reader already does in memory.
 
@@ -627,7 +572,9 @@ def worker_baseline(
 
         subset = np.asarray(data[z0 : z1 + 1, :, :], dtype=np.float32)
         logger.info("[BASELINE] subset shape after slice: %s", subset.shape)
-        header = dataset.header.copy()
+        # The cube's own axes, renumbered 1..3 (a 4-D source with a STOKES axis of
+        # length 1 first or last), so NAXIS3/CRPIX3 below are the spectral axis.
+        header = cube_header(dataset.header, dataset.axis_sizes)
     finally:
         hdul.close()
 
@@ -773,10 +720,9 @@ def worker_baseline(
             header["LSTART"] = float(header["LSTART"]) + z0 * float(header["LSTEP"])
         except (TypeError, ValueError):
             del header["LSTART"]
-    # The output is 3-D even when the input was 4-D with a degenerate Stokes
-    # axis, so the fourth axis's WCS keywords must go with it.
+    # BLANK and the stale DATAMIN/DATAMAX of the input go too.
     header["BITPIX"] = -32
-    _drop_surplus_axis_keywords(header, 3)
+    drop_surplus_axis_keywords(header, 3)
     logger.info(
         "[BASELINE] writing FITS  output_path=%s  data.shape=%s  NAXIS3=%s",
         output_path, subtracted.shape, nchans,
