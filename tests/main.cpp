@@ -35,6 +35,7 @@
 #include "TestCubeLodPlan.h"
 #include "TestCubeLodGate.h"
 #include "TestCubeLodAssembly.h"
+#include "TestCubeRenderHint.h"
 #include "TestCubeLodAuto.h"
 #include "TestToolResultRecord.h"
 #include "TestProductOrigin.h"
@@ -208,6 +209,7 @@ int main(int argc, char *argv[])
     { TestCubeLodPlan      t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeLodGate      t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeLodAssembly  t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCubeRenderHint   t; status |= QTest::qExec(&t, argc, argv); }
     { TestCubeLodAuto      t; status |= QTest::qExec(&t, argc, argv); }
     { TestToolResultRecord t; status |= QTest::qExec(&t, argc, argv); }
     { TestProductOrigin   t; status |= QTest::qExec(&t, argc, argv); }

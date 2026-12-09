@@ -4214,6 +4214,8 @@ void vtkWindowCube::applyRemotePreviewResult(const RemoteCubePreviewResult &resu
         this->statusBar()->showMessage(CubeLodStatus::previewText(this->m_previewSource, this->m_previewLevel,
                                                                   this->m_previewStride),
                                        8000);
+    // The chip names the preview too ("Preview · every 2nd voxel"): now it is known.
+    this->refreshRenderHint();
     this->updateRefineBoxAction();
     // A look the headset set before the cube's bounds were known (issue
     // #268): after the default scale chosen above, whichever threshold the
@@ -4352,9 +4354,6 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         // new session is asked for through here, not by the user).
         if (fromUserAction)
             this->cancelRemoteReconnect();
-        // Reconnect belongs to a stream that dropped; this switch replaces it.
-        if (this->m_remoteRenderBannerRetry)
-            this->m_remoteRenderBannerRetry->hide();
         // A new switch starts without the progress of an earlier one.
         this->m_remotePreparing = false;
         this->m_remotePreparingProgress = 0.0;
@@ -4368,30 +4367,12 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         // FITS file off /mnt/beegfs and uploads the volume texture
         // to the V100.
         this->m_remoteSwitchElapsed.start();
-        if (this->m_localRecommendRemoteBanner
-            && this->m_localRecommendRemoteLabel) {
-            this->m_localRecommendRemoteLabel->setText(
-                    u"Connecting to remote rendering…"_s);
-            this->m_localRecommendRemoteBanner->setVisible(true);
-        }
-        // Disable the Switch button so the user physically can't
-        // rage-click. The button comes back enabled when the stream
-        // either goes Live (banner hides too) or fails (Disconnected
-        // / Error path re-arms it for retry).
-        if (this->m_localRecommendRemoteSwitchBtn) {
-            this->m_localRecommendRemoteSwitchBtn->setEnabled(false);
-            this->m_localRecommendRemoteSwitchBtn->setText(u"Connecting…"_s);
-        }
-        // …and the local alternative with it. The local page stays visible while
-        // the session negotiates, so this button was still clickable — and a
-        // full-volume fetch started there would have both processes allocating
-        // the same cube on the same machine.
-        if (this->m_localRecommendLoadFullBtn)
-            this->m_localRecommendLoadFullBtn->setEnabled(false);
-        if (this->m_remoteRenderBannerLabel) {
-            this->m_remoteRenderBannerLabel->setText(
-                    u"Connecting to remote rendering…"_s);
-        }
+        // The chip says so at once, with nothing to click: the 3-5 s of WebRTC
+        // negotiation used to invite a rage-click on a Switch button, and the
+        // m_remoteSwitchInProgress flag alone was correct but invisible. Load full
+        // resolution goes with it: a full-volume fetch started here would have both
+        // processes allocating the same cube on the same machine.
+        this->showRenderHint(u"Connecting to remote rendering…"_s);
         if (!this->m_remoteSwitchProgressTimer) {
             this->m_remoteSwitchProgressTimer = new QTimer(this);
             this->m_remoteSwitchProgressTimer->setInterval(1000);
@@ -4464,12 +4445,9 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
                             "will appear automatically when ready.")
                                   .arg(mins).arg(rem, 2, 10, QLatin1Char('0'));
                 }
-                if (this->m_localRecommendRemoteLabel) {
-                    this->m_localRecommendRemoteLabel->setText(msg);
-                }
-                if (this->m_remoteRenderBannerLabel) {
-                    this->m_remoteRenderBannerLabel->setText(msg);
-                }
+                this->showRenderHint(
+                        msg, this->m_remoteQueueStatus.isEmpty() ? RenderHintChip::OfferNone
+                                                                 : RenderHintChip::OfferLocal);
             });
         }
         this->m_remoteSwitchProgressTimer->start();
@@ -4501,20 +4479,9 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
                 this->m_remoteReplacement.ended();
                 if (this->m_remoteSwitchProgressTimer)
                     this->m_remoteSwitchProgressTimer->stop();
-                // The banner was just set to "Connecting to remote rendering…"
-                // above, and no Live will come to put it back: it stayed on
-                // that line over a live stream for good (issue #411).
-                if (this->m_remoteRenderBannerLabel)
-                    this->m_remoteRenderBannerLabel->setText(
-                            u"Remote rendering (GPU on backend) - click ✕ to switch to Local"_s);
-                if (this->m_localRecommendRemoteBanner)
-                    this->m_localRecommendRemoteBanner->setVisible(false);
-                if (this->m_localRecommendRemoteSwitchBtn) {
-                    this->m_localRecommendRemoteSwitchBtn->setEnabled(true);
-                    this->m_localRecommendRemoteSwitchBtn->setText(u"Switch to Remote"_s);
-                }
-                if (this->m_localRecommendLoadFullBtn)
-                    this->m_localRecommendLoadFullBtn->setEnabled(true);
+                // The chip was just set to "Connecting to remote rendering…" above,
+                // and no Live will come to take it away (issue #411).
+                this->clearRenderHint();
             }
         }
     } else {
@@ -4551,17 +4518,22 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
             this->cancelRemoteQueuePlace();
             if (this->m_remoteSwitchProgressTimer)
                 this->m_remoteSwitchProgressTimer->stop();
-            if (this->m_localRecommendRemoteSwitchBtn) {
-                this->m_localRecommendRemoteSwitchBtn->setEnabled(true);
-                this->m_localRecommendRemoteSwitchBtn->setText(u"Switch to Remote"_s);
-            }
-            if (this->m_localRecommendLoadFullBtn)
-                this->m_localRecommendLoadFullBtn->setEnabled(true);
-            // The banner said how the switch was going ("Queued … 1 of 1",
+            // The chip said how the switch was going ("Queued … 1 of 1",
             // "Loading cube into backend GPU memory…") and its ticker is
-            // stopped: back to what it says about this cube, or hidden.
-            this->refreshRemoteRecommendBanner();
+            // stopped.
         }
+        // Local: the chip says what it says about this cube, or nothing. A "Remote
+        // stopped" or a switch's progress left over from before is not true any more.
+        this->m_renderHintProblem = false;
+        // A stream that was live set the state to "Full resolution", which is true of
+        // what the backend drew, not of what this window holds: with only the
+        // preview here, the status bar and the chip must both say Preview.
+        if (this->remoteCubeDisplayState == RemoteCubeDisplayState::FullResolution
+            && !this->usingHighResCube)
+            this->setRemoteCubeDisplayState(this->remoteHighResCubeWatcher.isRunning()
+                                                    ? RemoteCubeDisplayState::LoadingFullResolution
+                                                    : RemoteCubeDisplayState::Preview);
+        this->refreshRenderHint();
         // For explicit Local clicks, disconnect the WebSocket so we stop
         // burning frames behind a hidden page. We KEEP the session alive
         // on the backend so a flip back to Remote is instant — the TTL
@@ -13262,6 +13234,8 @@ void vtkWindowCube::refreshPaneChrome()
     if (SegmentedToggle *combo2d = m_uiAssembler ? m_uiAssembler->combo2dMode() : nullptr)
         detach(combo2d);
     detach(m_renderModeSeg);
+    if (m_renderHint)
+        m_renderHint->unhost(this);   // hosted again below, in the 3-D pane's header
     const QList<PaneView> choices = availableViews();
     for (int i = 0; i < 4; ++i) {
         auto &s = m_slots[i];
@@ -13400,6 +13374,10 @@ void vtkWindowCube::refreshPaneChrome()
         // the control until the layout changed.
         const bool laidOut = s.frame && !s.frame->isHidden();
         if (laidOut && s.controls && s.view.kind == ViewId::View3D && m_renderModeSeg) {
+            // The rendering chip sits left of the switch it belongs to (hidden
+            // unless it has something to say).
+            if (m_renderHint)
+                m_renderHint->hostIn(s.controls);
             m_renderModeSeg->setParent(s.controls->parentWidget());
             s.controls->addWidget(m_renderModeSeg);
             m_renderModeSeg->show();
@@ -14868,6 +14846,9 @@ void vtkWindowCube::setRemoteCubeDisplayState(RemoteCubeDisplayState state)
     this->remoteCubeDisplayState = state;
     this->updateDataStatePanel();
     this->updateSanityPanel();
+    // The header chip goes by the same state as the status bar: it leaves while a
+    // full-resolution load runs or has landed, and returns if that load fails.
+    this->refreshRenderHint();
 
     switch (state) {
     case RemoteCubeDisplayState::Preview:

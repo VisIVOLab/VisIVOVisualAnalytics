@@ -18,8 +18,8 @@ velocity.
 ### Find the sources with SoFiA-2
 
 1. Open `hgc44.fits` with *File ▸ Open…*. The cube is larger than the
-   viewer's full-resolution limit, so it opens as a preview and a banner
-   offers *Load full resolution*. Press it: the cube is small enough for your
+   viewer's full-resolution limit, so it opens as a preview and the *Preview*
+   chip in the 3-D pane's header offers *Load full resolution*. Choose it: the cube is small enough for your
    machine, and the lasso then works on every voxel.
 
 2. Choose *Tools ▸ Sources & Kinematics ▸ Source Finding (SoFiA-2)…*. The

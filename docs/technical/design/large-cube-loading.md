@@ -65,8 +65,9 @@ and the status bar says so:
 Preview-only mode: cube is 10.27 GB (threshold 4.0 GB). Use View → Load Full Resolution or Crop Region for full-res data.
 ```
 
-The same two conditions raise the banner that recommends remote rendering or
-a full-resolution load (described for users in the
+The same two conditions raise the chip in the 3-D pane header that recommends
+remote rendering or a full-resolution load (`CubeRenderHint.h` decides when and
+what it says, `RenderHintChip` draws it; described for users in the
 [Cube viewer](../../user/reference/cube-viewer.md#where-the-rendering-happens-auto--local--remote)).
 
 The **View** menu has two actions (`src/gui/vtkWindowCube.cpp`):

@@ -396,10 +396,10 @@ void vtkWindowCube::setServerSideRenderingAvailable(bool available)
             this->m_actionRenderRemote->setStatusTip(why);
         }
     }
-    // Re-compose the banner: the constructor built it with the default (capable)
-    // before this arrived, so a backend without EGL was left showing a Switch
-    // button — or, on a remote one, neither action at all.
-    this->refreshRemoteRecommendBanner();
+    // Re-compose the chip: the constructor built it with the default (capable)
+    // before this arrived, so a backend without EGL was left offering Switch to Remote
+    // — or, on a remote one, neither action at all.
+    this->refreshRenderHint();
 }
 
 void vtkWindowCube::setRestFrequency(double restFreqHz)

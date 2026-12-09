@@ -272,8 +272,8 @@ child windows do not need to link against `MainWindow` to trigger it.
 `render_session/_scene.py` feeds the **whole cube** to `vtkGPUVolumeRayCastMapper`
 — the same mapper the desktop uses — from a shared-memory buffer. Server-side
 rendering is therefore *not* out-of-core, which has a consequence worth writing
-down because the UI claimed the opposite twice (banner and Load-Full-Resolution
-dialog, both corrected):
+down because the UI claimed the opposite twice (the recommendation text and the
+Load-Full-Resolution dialog, both corrected):
 
 | | remote backend | backend on this machine |
 |---|---|---|
@@ -289,8 +289,8 @@ nothing read it, so the UI offered server-side rendering on backends that refuse
 it at `/v1/render/*` — every macOS backend among them, since there is no EGL
 there. It is now parsed into `OpenDatasetResult::serverSideRenderingAvailable`,
 handed to the window by `setServerSideRenderingAvailable()`, and gates the
-*Remote* mode action (disabled, with the reason as its tooltip), the banner's
-Switch button, and the Load-Full-Resolution dialog's remote option. It defaults
+*Remote* mode action (disabled, with the reason as its tooltip), the pane-header
+chip's *Switch to Remote* entry, and the Load-Full-Resolution dialog's remote option. It defaults
 to **true** so a backend predating the field keeps the old behaviour.
 
 So on a local backend the honest first offer is *Load full resolution*

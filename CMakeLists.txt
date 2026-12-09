@@ -443,6 +443,9 @@ set(PROJECT_SOURCES
         src/gui/PaneGrid.h
         src/gui/PaneToolbar.cpp
         src/gui/PaneToolbar.h
+        src/gui/RenderHintChip.cpp
+        src/gui/RenderHintChip.h
+        src/gui/CubeRenderHint.h
         src/gui/PaneLayoutModel.h
         src/gui/ViewportRefitGate.h
         src/gui/WindowPlacement.h
