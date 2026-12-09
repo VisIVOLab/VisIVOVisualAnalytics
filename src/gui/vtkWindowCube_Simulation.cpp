@@ -280,35 +280,13 @@ void vtkWindowCube::rescaleVolumeForDisplayUnits(double oldScale, double newScal
     namespace vf = visivo::fields;
     // The same conversion the fields added to the view use (fieldsFollowUnits):
     // a limit keeps its physical value. A factor that cannot be applied leaves
-    // everything as it was.
-    const auto range = vf::rescaleRange(this->currentCubeVisibleRange[0],
-                                        this->currentCubeVisibleRange[1], oldScale, newScale);
-    const auto bounds = vf::rescaleRange(double(this->lowerBound), double(this->upperBound),
-                                         oldScale, newScale);
-    // A view drawn on the backend works in the file's own units (its threshold
-    // and range come from the session), which the switch does not change.
-    const bool onBackend = this->m_effectiveRenderMode == RenderMode::Remote
-            || this->m_remoteSwitchInProgress;
-    if (oldScale == newScale || !range || !bounds || onBackend) {
-        this->refreshVolumeColorbar();   // the unit in its title may still have changed
-        return;
-    }
-    // The preview that comes next sets all of these from its own data; until it
-    // arrives the colour bar and the threshold must not keep the old unit's numbers.
-    this->currentCubeVisibleRange = { range->first, range->second };
-    this->lowerBound = static_cast<float>(bounds->first);
-    this->upperBound = static_cast<float>(bounds->second);
-    const double *table = this->lutVolume->GetTableRange();
-    if (table[1] > table[0]) {
-        if (const auto t = vf::rescaleRange(table[0], table[1], oldScale, newScale))
-            LutScale::setRange(this->lutVolume, this->m_volumeScaleMode, t->first, t->second);
-    }
-    if (const auto threshold =
-                vf::rescaleLimit(ui->lineThreshold->text().toDouble(), oldScale, newScale)) {
-        const QSignalBlocker blockLine(ui->lineThreshold);
-        ui->lineThreshold->setText(visivo::thresholdText(static_cast<float>(*threshold)));
-    }
-    this->refreshVolumeColorbar();
+    // everything as it was. In every render mode: the Remote view's numbers are
+    // in the unit shown too (its session is spoken to through sessionValueScale()).
+    // Until the new preview arrives the colour bar and the threshold must not
+    // keep the old unit's numbers.
+    if (const auto factor = vf::rescaleLimit(1.0, oldScale, newScale))
+        this->rescaleVolumeColourState(*factor);
+    this->refreshVolumeColorbar();   // the unit in its title may have changed alone
 }
 
 void vtkWindowCube::addSimulationDisplaySections(QVBoxLayout *rootLay)

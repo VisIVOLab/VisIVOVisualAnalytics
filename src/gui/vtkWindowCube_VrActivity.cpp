@@ -774,12 +774,14 @@ vtkWindowCube::HeadsetLookApplied vtkWindowCube::applyHeadsetLook(const VrHub::L
         // Compared as the field will show it (clamped, its own format): the
         // same threshold again is not a change to announce or re-render.
         const auto [lo, hi] = this->thresholdSpan();
-        const float wanted = static_cast<float>(*look.threshold);
+        // The headset draws the file's own values; the field is in the unit shown.
+        const double shown = *look.threshold * this->sessionValueScale();
+        const float wanted = static_cast<float>(shown);
         if (visivo::thresholdText(std::clamp(wanted, lo, hi)) != ui->lineThreshold->text()) {
             // As if typed in the threshold field: the 3-D view (and a remote
             // one) follow it, and it counts as chosen, not as the backend's
             // default.
-            ui->lineThreshold->setText(QString::number(*look.threshold, 'g', 6));
+            ui->lineThreshold->setText(QString::number(shown, 'g', 6));
             ui->lineThreshold->setModified(true);
             this->thresholdLineChanged();
             applied.threshold = true;

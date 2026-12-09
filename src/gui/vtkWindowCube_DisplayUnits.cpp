@@ -16,6 +16,7 @@
 #include "ui_vtkWindowCube.h"
 
 #include "BrightnessUnitControl.h"
+#include "ColorMaps.h"
 #include "ContourSettingsPanel.h"
 #include "InspectorPanel.h"
 #include "MomentMapController.h"
@@ -100,6 +101,52 @@ void vtkWindowCube::rescaleProbeSpectrum(double factor)
                                                  /*live=*/true);
 }
 
+void vtkWindowCube::rescaleVolumeColourState(double factor)
+{
+    // Every number of the 3-D colour state is in the unit shown, whichever view
+    // draws it: the Remote view too, whose session keeps the file's unit and is
+    // spoken to through sessionValueScale(). A threshold, a range or a mask the
+    // switch leaves behind would sit beside a bar in another unit; the session
+    // needs nothing sent, the value it holds does not change.
+    if (!(factor > 0.0) || !std::isfinite(factor) || factor == 1.0)
+        return;
+    this->currentCubeVisibleRange = { this->currentCubeVisibleRange[0] * factor,
+                                      this->currentCubeVisibleRange[1] * factor };
+    this->lowerBound = static_cast<float>(this->lowerBound * factor);
+    this->upperBound = static_cast<float>(this->upperBound * factor);
+    // The data's range as the session reported it (a view drawn only on the
+    // backend has no other) and the default colour range (a cube with no mask
+    // has one too, re-applied after the reload).
+    this->m_remoteDataMin *= factor;
+    this->m_remoteDataMax *= factor;
+    this->m_defaultVolumeRange = { this->m_defaultVolumeRange.first * factor,
+                                   this->m_defaultVolumeRange.second * factor };
+    // The mask numbers of both views: the threshold and the range a blend switch
+    // or the mask switch put back are not the old unit's.
+    if (this->m_defaultMaskLocal)
+        this->m_defaultMaskLocal = visivo::defmask::rescaled(*this->m_defaultMaskLocal, factor);
+    if (this->m_defaultMaskRemote)
+        this->m_defaultMaskRemote = visivo::defmask::rescaled(*this->m_defaultMaskRemote, factor);
+    if (this->lutVolume) {
+        const double *table = this->lutVolume->GetTableRange();
+        if (table[1] > table[0]) {
+            LutScale::setRange(this->lutVolume, m_volumeScaleMode, table[0] * factor,
+                               table[1] * factor);
+            // The colour function a Remote view sends to the session (on a
+            // non-linear scale) is built from the table: its positions follow it.
+            if (this->volumeColorTransferFunction)
+                ColorMaps::SetColorTransferFunction(this->lutVolume,
+                                                    this->volumeColorTransferFunction);
+        }
+    }
+    if (!ui->lineThreshold->text().isEmpty()) {
+        const QSignalBlocker blockLine(ui->lineThreshold);
+        ui->lineThreshold->setText(visivo::thresholdText(
+                static_cast<float>(ui->lineThreshold->text().toDouble() * factor)));
+    }
+    this->refreshVolumeColorbar();
+}
+
 void vtkWindowCube::reloadForBrightnessUnit(double factor)
 {
     if (!(factor > 0.0) || !std::isfinite(factor))
@@ -128,36 +175,7 @@ void vtkWindowCube::reloadForBrightnessUnit(double factor)
             it->thresholdValue *= factor;
     for (auto &level : m_isoLevels)
         level.value *= factor;
-    this->currentCubeVisibleRange = { this->currentCubeVisibleRange[0] * factor,
-                                      this->currentCubeVisibleRange[1] * factor };
-    this->lowerBound = static_cast<float>(this->lowerBound * factor);
-    this->upperBound = static_cast<float>(this->upperBound * factor);
-    // A view drawn on the backend works in the file's own units: it is not rescaled.
-    const bool onBackend = this->m_effectiveRenderMode == RenderMode::Remote
-            || this->m_remoteSwitchInProgress;
-    if (!onBackend) {
-        // The default colour range (a cube with no mask has one too) is re-applied
-        // after the reload: in the unit shown.
-        this->m_defaultVolumeRange = { this->m_defaultVolumeRange.first * factor,
-                                       this->m_defaultVolumeRange.second * factor };
-        // The preview's mask numbers are in the unit shown: the threshold and the
-        // range a blend switch or the mask switch put back are not the old unit's.
-        if (this->m_defaultMaskLocal)
-            this->m_defaultMaskLocal = visivo::defmask::rescaled(*this->m_defaultMaskLocal, factor);
-    }
-    if (!onBackend && this->lutVolume) {
-        const double *table = this->lutVolume->GetTableRange();
-        if (table[1] > table[0])
-            LutScale::setRange(this->lutVolume, m_volumeScaleMode, table[0] * factor,
-                               table[1] * factor);
-        const bool hasThreshold = !ui->lineThreshold->text().isEmpty();
-        if (hasThreshold) {
-            const QSignalBlocker blockLine(ui->lineThreshold);
-            ui->lineThreshold->setText(visivo::thresholdText(
-                    static_cast<float>(ui->lineThreshold->text().toDouble() * factor)));
-        }
-    }
-    this->refreshVolumeColorbar();
+    this->rescaleVolumeColourState(factor);
 
     // The last probed curve and the live spectrum hold values in the old unit while
     // setIntensityUnit() has already relabelled them: they follow the factor, or

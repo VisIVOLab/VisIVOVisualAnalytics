@@ -1292,9 +1292,9 @@ struct BackendCubeStatsResult
     /// empty from an older backend, or when every value is the same.
     std::vector<double> histogramCounts;
     /// What those counts span, and the 1st percentile of the positive values of
-    /// the sample (0: none), in the FILE's units: min, max and the rest above
-    /// are in the displayed units of a simulation volume (#524), and a view
-    /// drawn on the backend works in the file's.
+    /// the sample (0: none), in the displayed units like min, max and the rest
+    /// above (a simulation's physical units, #524; a brightness unit, #582): the
+    /// 3-D view, drawn on the backend or here, holds all its numbers in them.
     double histogramMin{ 0. };
     double histogramMax{ 0. };
     double histogramPositiveP1{ 0. };

@@ -3605,8 +3605,10 @@ void vtkWindowCube::applyVolumeLutToPipeline(const QString &name)
             vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
     double cubeRange[2] = { this->currentCubeVisibleRange[0],
                             this->currentCubeVisibleRange[1] };
-    if (cubeImage) {
+    if (cubeImage && this->volumeHasLocalData()) {
         // GetScalarRange reflects the actual data values including any sanitisation.
+        // Voxels read in another unit than the one shown (a Remote view after a
+        // switch) keep the rescaled range above instead.
         cubeImage->GetScalarRange(cubeRange);
     }
     // Drawn only on the backend: no preview, the range it reported, so the
@@ -7680,6 +7682,7 @@ void vtkWindowCube::applyCubeOpenResult(const CubeOpenStageResult &result)
         this->captureCamera3d(keptSeriesCamera);
 
     this->cubeDisplaySource->SetOutput(result.cubeImageData);
+    this->m_localCubeScale = this->sessionValueScale();   // read in the unit shown now
     this->cubeDisplaySource->Modified();
     result.cubeImageData->Modified();
     // The volume is drawn through the default mask on this grid (#755), or the
@@ -8550,7 +8553,8 @@ bool vtkWindowCube::volumeHasLocalData() const
 {
     // The placeholder of a view drawn only on the backend holds one voxel.
     auto *image = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
-    return image && image->GetNumberOfPoints() > 1;
+    return image && image->GetNumberOfPoints() > 1
+            && this->m_localCubeScale == this->sessionValueScale();
 }
 
 void vtkWindowCube::initVolumeEditorFromBackend(LUTCustomizerWidget *editor)
@@ -8582,10 +8586,18 @@ void vtkWindowCube::initVolumeEditorFromBackend(LUTCustomizerWidget *editor)
 
 void vtkWindowCube::refreshVolumeEditorsForBackend(bool rebuildColours)
 {
-    // Once the cube is here, the editors count its voxels (applyCubeOpenResult
-    // rebinds them): nothing to add.
-    if (this->volumeHasLocalData())
+    // Once the cube is here, in the unit shown, the editors count its voxels
+    // (applyCubeOpenResult rebinds them): nothing to add, except for an editor
+    // that still plots the backend's counts from while the voxels were in another
+    // unit (the unit switched away and back): it counts the voxels again.
+    if (this->volumeHasLocalData()) {
+        if (this->m_lutPanel && this->m_lutPanel->editor()->showsBackendHistogram())
+            this->bindLutPanel(/*force=*/true, LutPanelTarget::Volume);
+        if (this->lutCustomizer3D && this->lutCustomizer3D->isVisible()
+            && this->lutCustomizer3D->editor()->showsBackendHistogram())
+            this->bindVolumeLutEditor(this->lutCustomizer3D->editor());
         return;
+    }
     const QScopedValueRollback<bool> news(this->m_backendNewsShown, true);
     if (rebuildColours && !this->m_volumeLutUserRange && !this->m_activeColorMapName.isEmpty()) {
         // The colours over the range the backend reported; the colour bar's
@@ -14246,15 +14258,18 @@ void vtkWindowCube::fetchCubeStatsAsync()
         || this->remoteBackendUrl.isEmpty())
         return;
     m_cubeStatsRequested = true;
+    const int generation = ++m_cubeStatsGeneration;
     const QString url = this->remoteBackendUrl;
     const QString token = this->remoteBackendToken;
     const QString session = this->remoteSessionId;
     const QString datasetId = this->remoteDatasetId;
     auto *watcher = new QFutureWatcher<BackendCubeStatsResult>(this);
     QObject::connect(watcher, &QFutureWatcher<BackendCubeStatsResult>::finished, this,
-                     [this, watcher]() {
+                     [this, watcher, generation]() {
                          const BackendCubeStatsResult s = watcher->result();
                          watcher->deleteLater();
+                         if (generation != m_cubeStatsGeneration)
+                             return;   // asked before a unit switch: a newer one is on its way
                          if (!s.valid) {
                              // Keep what the loaded grid measured; rows it
                              // cannot fill read "-" with the reason.
@@ -17158,13 +17173,10 @@ void vtkWindowCube::applyIsosurfaceResult(const AsyncIsosurfaceResult &result)
 
 QString vtkWindowCube::volumeBarTitle() const
 {
-    // A view drawn on the backend works in the file's own unit (its range and
-    // threshold come from the session): while it is on screen the bar says so,
-    // not the brightness unit the local views are shown in (issue #582).
-    const bool onBackend = this->m_effectiveRenderMode == RenderMode::Remote
-            || this->m_remoteSwitchInProgress;
-    const QString unit = (onBackend && !this->brightnessChoice().isEmpty()) ? this->m_codeBunit
-                                                                       : this->m_brightnessUnit;
+    // The unit shown, in every render mode: a view drawn on the backend has its
+    // range and threshold converted from the session's file unit (visivo::scaled),
+    // so its bar, ticks and threshold are in the unit the title names.
+    const QString unit = this->m_brightnessUnit;
     // With fields added the main one is titled as they are: name and unit.
     if (!m_fields.empty())
         return visivo::units::quantityLabel(this->mainFieldName(), unit);

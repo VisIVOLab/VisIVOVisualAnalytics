@@ -1118,7 +1118,11 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     // Everything this adopts that reaches the volume editors (the default scale,
     // the colour bar's refresh) leaves what the user is typing in them alone.
     const QScopedValueRollback<bool> news(this->m_backendNewsShown, true);
-    const visivo::RemoteLevels levels = visivo::parseRemoteLevels(answer);
+    // The session answers in the file's unit; everything here is in the unit the
+    // window shows (a simulation's physical units, a radio brightness unit), so the
+    // threshold, the range and the colour bar's ticks and title agree.
+    const visivo::RemoteLevels levels =
+            visivo::scaled(visivo::parseRemoteLevels(answer), this->sessionValueScale());
     bool rangeChanged = false;
     if (levels.dataMin) {
         rangeChanged = !this->m_remoteRangeKnown || this->m_remoteDataMin != *levels.dataMin
@@ -1196,9 +1200,9 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     if (rangeChanged)
         this->refreshVolumeEditorsForBackend(/*rebuildColours=*/true);
     if (startRange) {
-        // The Local view's default range, in the unit shown, gives way to the
-        // session's, in the file's unit: the bar's ticks, title and threshold are
-        // then in one unit (#582). A range the user typed stays.
+        // The Local view's default range gives way to the session's (both in the
+        // unit shown, see above): the bar's ticks, title and threshold agree. A
+        // range the user typed stays.
         const bool replace = visivo::defmask::defaultRangeGivesWay(
                 this->m_volumeLutUserRange, this->m_volumeRangeIsDefault, this->m_defaultVolumeRange,
                 *startRange);
@@ -1297,11 +1301,19 @@ void vtkWindowCube::sendRemoteRenderStateCommand(const QVariantMap &command)
                                       .arg(inRemote ? u"Remote"_s : u"Local"_s);
         return;
     }
+    // The window's values are in the unit shown, the session's in the file's.
+    const QVariantMap sent = visivo::toSessionUnits(command, this->sessionValueScale());
     qDebug().noquote() << QStringLiteral("[remote-render] SEND %1: %2")
                                   .arg(type, QString::fromUtf8(
-                                          QJsonDocument(QJsonObject::fromVariantMap(command))
+                                          QJsonDocument(QJsonObject::fromVariantMap(sent))
                                                   .toJson(QJsonDocument::Compact)));
-    this->m_remoteRenderWidget->sendStateCommand(command);
+    this->m_remoteRenderWidget->sendStateCommand(sent);
+}
+
+double vtkWindowCube::sessionValueScale() const
+{
+    return this->remoteDatasetId.isEmpty() ? 1.0
+                                           : BackendClient::displayValueScale(this->remoteDatasetId);
 }
 
 void vtkWindowCube::pushRenderStateToRemote()
@@ -1452,10 +1464,6 @@ void vtkWindowCube::updateRenderModeBadges()
 {
     const bool remote = (this->m_effectiveRenderMode == RenderMode::Remote);
     this->updateDataStatePanel();   // its badge names where the view is drawn
-    // The colour bar names the unit of the view on screen: the file's on the
-    // backend, the one shown here (issue #582).
-    if (!this->brightnessChoice().isEmpty())
-        this->refreshVolumeColorbar();
     // A refined box is drawn here only (issue #321): a switch to the
     // backend's view ends it, and the action says why it is unavailable.
     this->updateRefineBoxAction();

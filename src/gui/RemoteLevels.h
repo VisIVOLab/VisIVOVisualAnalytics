@@ -19,8 +19,11 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QString>
+#include <QVariantList>
+#include <QVariantMap>
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 
 namespace visivo {
@@ -67,6 +70,63 @@ inline RemoteLevels parseRemoteLevels(const QJsonObject &o)
     l.pending = o.value(QLatin1String("pending")).toBool()
             || o.value(QLatin1String("levels_pending")).toBool();
     return l;
+}
+
+/// The same values in the unit the window shows. A render session works in the
+/// file's own unit (it reads the file); the window shows ``scale`` times that
+/// (BackendClient::displayValueScale: a simulation's physical units, a radio
+/// cube's brightness unit). This is the one place the session's answer crosses
+/// into the window's unit, so the Threshold field, the colour bar's range and
+/// its ticks all read the same numbers. A scale that cannot be applied (zero,
+/// negative, not finite) leaves the values as they are.
+inline RemoteLevels scaled(RemoteLevels l, double scale)
+{
+    if (!(scale > 0.0) || !std::isfinite(scale) || scale == 1.0)
+        return l;
+    const auto by = [scale](std::optional<double> &v) {
+        if (v)
+            *v *= scale;
+    };
+    by(l.threshold);
+    by(l.dataMin);
+    by(l.dataMax);
+    by(l.defaultLow);
+    by(l.defaultHigh);
+    if (l.defaultMask)
+        l.defaultMask = defmask::rescaled(*l.defaultMask, scale);
+    return l;
+}
+
+/// A state command of the window, in the unit shown, made ready for the session,
+/// which works in the file's own unit: the values it carries are divided by
+/// ``scale`` (the inverse of scaled()). Only a threshold and the positions of
+/// the colour and opacity functions are values of the data; every other command
+/// (names, modes, indices, switches) is returned as it came.
+inline QVariantMap toSessionUnits(QVariantMap command, double scale)
+{
+    if (!(scale > 0.0) || !std::isfinite(scale) || scale == 1.0)
+        return command;
+    const QString type = command.value(QStringLiteral("type")).toString();
+    if (type == QLatin1String("set_threshold")) {
+        if (command.value(QStringLiteral("value")).canConvert<double>())
+            command[QStringLiteral("value")] =
+                    command.value(QStringLiteral("value")).toDouble() / scale;
+    } else if (type == QLatin1String("set_transfer_functions")) {
+        // Each node is [x, ...]: x is the data value, the rest colours or opacity.
+        for (const char *key : { "color", "opacity" }) {
+            if (!command.contains(QLatin1String(key)))
+                continue;   // not added where the command had none
+            QVariantList nodes = command.value(QLatin1String(key)).toList();
+            for (QVariant &node : nodes) {
+                QVariantList n = node.toList();
+                if (!n.isEmpty())
+                    n[0] = n.at(0).toDouble() / scale;
+                node = n;
+            }
+            command[QLatin1String(key)] = nodes;
+        }
+    }
+    return command;
 }
 
 /// A threshold as the Threshold field shows it: the shortest text that reads

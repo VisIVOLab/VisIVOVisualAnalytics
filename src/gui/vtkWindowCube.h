@@ -531,8 +531,12 @@ private slots:
     void onVolumeLutEdited(LUTCustomizerWidget *editor);
     void onPaneLutEdited(LUTCustomizerWidget *editor, Pane2DView *pane);
     void bindVolumeLutEditor(LUTCustomizerWidget *editor);
-    /// True when a volume is held here (a preview or the full cube); false for a
-    /// view drawn only on the backend, whose display source is a 1-voxel placeholder.
+    /// True when a volume is held here (a preview or the full cube) and its voxels
+    /// are in the unit now shown; false for a view drawn only on the backend,
+    /// whose display source is a 1-voxel placeholder, and for one whose voxels
+    /// were read in the unit shown before a switch (a Remote view holds back the
+    /// new preview): the editor then plots the backend's counts, asked again in
+    /// the unit shown.
     bool volumeHasLocalData() const;
     /// The volume editor of a view with no voxels here: the backend's histogram.
     void initVolumeEditorFromBackend(LUTCustomizerWidget *editor);
@@ -821,6 +825,9 @@ private:
     QPointer<QLabel> m_cubeStatStd;
     QPointer<QLabel> m_cubeStatSum;
     bool m_cubeStatsRequested{ false };   ///< guard: fetch only once per window
+    /// Which fetch of the statistics is the latest: an answer to an earlier one
+    /// (asked in a unit shown before a switch) is dropped.
+    int m_cubeStatsGeneration{ 0 };
     bool m_cubeStatsFailed{ false };      ///< the backend answered without statistics
     std::optional<BackendCubeStatsResult> m_fullCubeStats;   ///< the backend's whole-cube scan
     /// Set while the backend's news is shown: an editor already on the backend's
@@ -4218,8 +4225,18 @@ protected:
     /// What the 3-D view holds in the units shown before the switch (its threshold,
     /// the span it is drawn over, the Min..Max of the colour bar) becomes the same
     /// values in the new ones, so the bar and the threshold follow the switch at
-    /// once instead of waiting for the new preview.
+    /// once instead of waiting for the new preview. The same for a view drawn on
+    /// the backend: its session keeps the file's unit, the window converts.
     void rescaleVolumeForDisplayUnits(double oldScale, double newScale);
+    /// One factor over every number the 3-D colour state holds (the slider's
+    /// bounds, the data's and the session's range, the default range, the line
+    /// masks, the colour table, the threshold field), whichever unit switch
+    /// (a simulation's physical units, a radio brightness unit) asks for it.
+    void rescaleVolumeColourState(double factor);
+    /// What the window shows per unit of the file's own values: the dataset's
+    /// display scale. A render session works in the file's unit (its levels and
+    /// the values sent to it cross here, see visivo::scaled and toSessionUnits).
+    double sessionValueScale() const;
     /// The launch of the preview fetch, as the constructor starts it.
     void startRemotePreviewLoad();
 
@@ -4666,6 +4683,11 @@ protected:
     /// lowerBound/upperBound come from data (a preview), not the 0..1 placeholder.
     bool                  m_boundsFromData{ false };
     bool                  m_remoteRangeKnown{ false };
+    /// The display scale the voxels of the display source were read with
+    /// (volumeHasLocalData compares it with the scale shown now).
+    double                m_localCubeScale{ 1.0 };
+    /// The session's data range, in the unit the window shows (the session's own
+    /// numbers times sessionValueScale(), taken in adoptRemoteLevels).
     double                m_remoteDataMin{ 0.0 };
     double                m_remoteDataMax{ 0.0 };
     QTimer               *m_remoteSwitchProgressTimer{ nullptr };

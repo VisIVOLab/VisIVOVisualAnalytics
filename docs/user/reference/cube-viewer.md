@@ -747,9 +747,15 @@ opened on it later shows it in the unit you last chose (a unit you typed for
 the file in the meantime makes the old choice void). Another cube window on
 the same file shares that memory, not the live choice.
 
+The 3-D view follows the unit in every render mode: in Local, Remote and Auto
+the Threshold field, the colour bar's range, ticks and title, and its
+threshold caption are all in the unit shown, and a switch converts them. (A
+Remote session itself works in the file's unit; the window converts what goes
+to it and what comes back.)
+
 Still in the file's own unit whatever is shown: the Kinematic Lasso, the
-line-width map, polarimetry (Stokes planes, RM synthesis) and the 3-D view
-when it is drawn on the backend, which labels them with the file's unit.
+line-width map and polarimetry (Stokes planes, RM synthesis), which label
+themselves with the file's unit.
 The image viewer has the same control; see
 [Display units](image-viewer.md#display-units).
 
