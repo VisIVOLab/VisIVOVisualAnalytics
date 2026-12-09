@@ -9,9 +9,16 @@
 // where nobody can see it, and shown (the old one gone) in one turn of the
 // event loop; the geometry, the zoomed state, the screen, the z-order and the
 // keyboard focus are the old window's. WindowPlacement.h places a new window;
-// this replaces one.
+// this replaces one. The decisions that need no window are in
+// app/WindowGeometry.h (frameBeforeShowing, takesKeyboard).
+//
+// A full-screen window is the exception: macOS gives a full-screen window a
+// Space of its own, so the replacement cannot be staged over it. It enters full
+// screen itself (one slide to its Space) and the old window goes only then.
 
+#include <QList>
 #include <QRect>
+#include <QtGlobal>
 
 class QScreen;
 class QWidget;
@@ -23,10 +30,17 @@ struct Look
 {
     bool valid{ false };
     QRect frame;                 ///< its geometry on the screen
+    QRect normal;                ///< the frame it returns to when it leaves zoomed or full screen
     bool maximised{ false };     ///< zoomed
     bool fullScreen{ false };
     bool active{ false };        ///< the user's keyboard is in it
     QScreen *screen{ nullptr };
+    /// The application's other visible windows by system number, as they stacked
+    /// around this one (macOS): the ones below it and the ones above it, each
+    /// front to back. Put back after the replacement is shown, whatever the
+    /// system did with the order meanwhile.
+    QList<qint64> stackedBelow;
+    QList<qint64> stackedAbove;
 };
 
 /// The look of @p window now; not valid for none.
@@ -34,15 +48,17 @@ Look lookOf(const QWidget *window);
 
 /// Puts @p window where @p look says, over @p old (may be null), and has it
 /// drawn while it cannot be seen (fully transparent, not taking clicks, not
-/// taking the keyboard). A window system animation of its opening is switched
-/// off. A full-screen look cannot be staged (the system opens a full-screen
-/// window on a Space of its own): the window waits unshown.
+/// taking the keyboard); the application's other windows stay where they were
+/// and the keyboard stays in @p old. A window system animation of its opening
+/// is switched off. A full-screen look cannot be staged: the window waits unshown.
 void stage(QWidget *window, QWidget *old, const Look &look);
 
 /// Shows the staged @p window in place of @p old: the old window's look is read
-/// again (the user may have moved it meanwhile; @p fallback when it is gone),
-/// the new one takes it, becomes the active window when the old one was, and
-/// the old one is hidden and closed. @p old may be null (closed meanwhile).
+/// again (the user may have moved it meanwhile; @p fallback, the look when it
+/// was staged, when it is gone), the new one takes it, becomes the active window
+/// when the old one was, and the old one is hidden and closed. @p old may be null
+/// (closed meanwhile). From full screen the new window enters full screen first,
+/// hidden, and the old one goes when it is there.
 void reveal(QWidget *window, QWidget *old, const Look &fallback);
 
 /// Without the window system's open/close animation, where the system has one

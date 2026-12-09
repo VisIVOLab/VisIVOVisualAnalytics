@@ -1355,6 +1355,7 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
             }
         }
     }
+    QList<bool> revealed(replacements.size(), false);   // shown by the swap, which closes the old
     for (int i = 0; i < replacements.size(); ++i) {
         const QPointer<vtkWindowCatalogue3D> &window = replacements.at(i);
         if (!window || dropped.at(i))
@@ -1374,6 +1375,7 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
         // In the old window's place: its zoomed state, screen, z-order and keyboard; the old
         // window is hidden and closed in the same turn, with no system animation (WindowSwap.h).
         visivo::windowswap::reveal(window, state.old.data(), state.look);
+        revealed[i] = true;   // the swap retires the old window itself (later, from full screen)
     }
     QString message = u"Snapshot changed for every linked view. Source selection was cleared; "
                        "no cross-snapshot particle identity was assumed."_s;
@@ -1381,9 +1383,10 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
         message += u" Not in this output: %1."_s.arg(missingQuantities.join(u", "_s));
     primary->statusBar()->showMessage(message, 10000);
 
-    for (ViewState &state : states) {
-        if (state.old)
-            state.old->close();
+    for (int i = 0; i < states.size(); ++i) {
+        // A window the swap showed in place of its old one has it closed by the swap.
+        if (states.at(i).old && !(i < revealed.size() && revealed.at(i)))
+            states[i].old->close();
     }
     if (resumePlayback
         && SnapshotTimelineSteps::stepTarget(

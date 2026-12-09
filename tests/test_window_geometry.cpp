@@ -53,3 +53,28 @@ void TestWindowGeometry::aMinimumLargerThanTheScreenIsLoweredToIt()
     QCOMPARE(minimumOn(QSize(1280, 720), kScreen), QSize(1280, 720));
     QCOMPARE(minimumOn(QSize(3440, 1440), kScreen), QSize(1728, 1050));
 }
+
+void TestWindowGeometry::swapFrame_zoomedOrFullScreenWindowTakesTheNormalFrame()
+{
+    const QRect zoomed(0, 33, 1512, 949), normal(116, 76, 1280, 872);
+    // Zoomed or full screen: the frame to leave it for is the old window's normal one.
+    QCOMPARE(visivo::windowgeom::frameBeforeShowing(zoomed, normal, true, false), normal);
+    QCOMPARE(visivo::windowgeom::frameBeforeShowing(zoomed, normal, false, true), normal);
+    // A plain window is where it is.
+    QCOMPARE(visivo::windowgeom::frameBeforeShowing(normal, normal, false, false), normal);
+    // No normal frame known: the frame as it is.
+    QCOMPARE(visivo::windowgeom::frameBeforeShowing(zoomed, QRect(), true, false), zoomed);
+}
+
+void TestWindowGeometry::swapKeyboard_followsTheOldWindowAndTheApplication()
+{
+    using visivo::windowgeom::takesKeyboard;
+    QVERIFY(takesKeyboard(true, false, true));
+    // The system gave the key to another window of the application meanwhile.
+    QVERIFY(takesKeyboard(false, true, true));
+    // The user went to another application: it is not taken from them.
+    QVERIFY(!takesKeyboard(false, true, false));
+    // The user was not in the window to begin with.
+    QVERIFY(!takesKeyboard(false, false, true));
+}
+
