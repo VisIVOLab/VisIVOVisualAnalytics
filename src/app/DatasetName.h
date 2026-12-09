@@ -90,6 +90,36 @@ inline const QString &hecubaFamilySeparator()
     return sep;
 }
 
+/// A variable of a PLUTO output (#315, backend/app/pluto_source.py):
+/// "<data file>::pluto-var=<name>".
+inline const QString &plutoVariableSeparator()
+{
+    static const QString sep = QStringLiteral("::pluto-var=");
+    return sep;
+}
+
+/// A file listed by a raw descriptor (#551, backend/app/raw_descriptor.py):
+/// "<descriptor>::raw-points=<k>" and "<descriptor>::raw-grid=<k>".
+inline const QString &rawPointsSeparator()
+{
+    static const QString sep = QStringLiteral("::raw-points=");
+    return sep;
+}
+
+inline const QString &rawGridSeparator()
+{
+    static const QString sep = QStringLiteral("::raw-grid=");
+    return sep;
+}
+
+/// A family of an output read through yt (#554, backend/app/yt_output.py):
+/// "<output>::yt-family=<family>".
+inline const QString &ytFamilySeparator()
+{
+    static const QString sep = QStringLiteral("::yt-family=");
+    return sep;
+}
+
 namespace detail {
 /// Where a reference's separator starts in @p path and which one it is; -1
 /// for a path that is no reference.
@@ -99,7 +129,9 @@ inline int referenceAt(const QString &path, const QString **separator = nullptr)
                                  &ramsesFamilySeparator(), &hdf5DatasetSeparator(),
                                  &hdf5TableSeparator(), &tipsyFamilySeparator(),
                                  &vtkVolumeSeparator(), &vtkPointsSeparator(),
-                                 &xmlSpeciesSeparator(), &hecubaFamilySeparator() }) {
+                                 &xmlSpeciesSeparator(), &hecubaFamilySeparator(),
+                                 &plutoVariableSeparator(), &rawPointsSeparator(),
+                                 &rawGridSeparator(), &ytFamilySeparator() }) {
         const int at = path.lastIndexOf(*sep);
         if (at >= 0) {
             if (separator)
@@ -197,12 +229,16 @@ inline QString datasetDisplayName(const QString &path)
         volume.chop(4);
     // Before the backend listed the names, the index.
     const bool named = separator == &hdf5DatasetSeparator() || separator == &hdf5TableSeparator()
-            || separator == &vtkVolumeSeparator() || separator == &vtkPointsSeparator();
+            || separator == &vtkVolumeSeparator() || separator == &vtkPointsSeparator()
+            || separator == &plutoVariableSeparator();
     const bool family = separator == &ramsesFamilySeparator()
-            || separator == &tipsyFamilySeparator() || separator == &hecubaFamilySeparator();
+            || separator == &tipsyFamilySeparator() || separator == &hecubaFamilySeparator()
+            || separator == &ytFamilySeparator();
     const QString what = separator == &gadgetTypeSeparator()  ? QStringLiteral("type %1")
                          : family                             ? QStringLiteral("family %1")
                          : separator == &xmlSpeciesSeparator() ? QStringLiteral("species %1")
+                         : (separator == &rawPointsSeparator() || separator == &rawGridSeparator())
+                                 ? QStringLiteral("file %1")
                          : named                              ? QStringLiteral("%1")
                                                               : QStringLiteral("field %1");
     const QString field = fieldNames().value(path, what.arg(path.mid(at + separator->size())));
