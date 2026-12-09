@@ -4,6 +4,11 @@
 // other viewers. The actions are made here once; which of them is offered or may
 // run is CatalogueToolGate::decide(), applied by refreshToolStates().
 //
+// The four diagnostics (selection diagnostics, the gas phase diagram, the profiles and
+// the star formation of a SubFind object) are tools whose parameters are a block of the
+// Inspector's Parameters tab while the tool is on (issue #685), and whose result is a
+// window of its own: setDiagnosticsToolOn().
+//
 // The cosmology calculator, the unplaced-sources list and "Add another quantity"
 // used to be buttons of the left dock as well. The left dock is for products and
 // how they are drawn; what can be computed is here.
@@ -13,6 +18,8 @@
 #include "CosmologyCalculatorDialog.h"
 #include "InspectorPanel.h"
 #include "SimulationDiagnosticsDialog.h"
+#include "ToolParamBlock.h"
+#include "ToolRowText.h"
 #include "WorkspaceChrome.h"
 #include "app/ParticleProfiles.h"
 #include "theme/DockWidgets.h"
@@ -56,6 +63,21 @@ void vtkWindowCatalogue3D::setupToolsMenu()
     this->menuBar()->insertMenu(ui->menuView->menuAction(), toolsMenu);
     m_toolsMenu = toolsMenu;
 
+    // A tool with a block in the Inspector (#685): its action is a switch that stays
+    // on while the block is mounted, and no check mark is drawn in the Analysis list,
+    // as for the cube's panel tools.
+    const auto makePanelTool = [this](Tool tool, const QString &text, const QString &tip) {
+        auto *a = new QAction(text, this);
+        if (!tip.isEmpty())
+            a->setToolTip(tip);
+        a->setCheckable(true);
+        ToolRowText::markPanelTool(a);
+        QObject::connect(a, &QAction::toggled, this,
+                         [this, tool](bool on) { this->setDiagnosticsToolOn(tool, on); });
+        m_toolActions[idx(tool)] = a;
+        return a;
+    };
+
     // Every tool is made through this, so that the table and the actions cannot
     // disagree about which tools exist.
     const auto make = [this](Tool tool, const QString &text, const QString &tip,
@@ -75,15 +97,10 @@ void vtkWindowCatalogue3D::setupToolsMenu()
          u"Keep only the rows that match field conditions or a box or sphere of the "
          u"scene: the list and its buttons are in Inspector ▸ Analysis."_s,
          [this]() { this->revealFilters(); });
-    make(Tool::SelectionDiagnostics, u"Selection Diagnostics…"_s,
-         u"Exact histogram and statistics for the complete population matching "
-         u"the active scalar and spatial selections."_s,
-         [this]() {
-             auto *dialog = this->createDiagnosticsDialog();
-             dialog->show();
-             dialog->raise();
-             dialog->activateWindow();
-         });
+    makePanelTool(Tool::SelectionDiagnostics, u"Selection Diagnostics"_s,
+                  u"Exact histogram and statistics for the complete population matching "
+                  u"the active scalar and spatial selections. Its parameters are in "
+                  u"Inspector ▸ Parameters; the result opens in its own window."_s);
 
     // ── Quantities ──────────────────────────────────────────────────────────
     // One entry for "open another quantity of these particles": the left dock's
@@ -123,24 +140,7 @@ void vtkWindowCatalogue3D::setupToolsMenu()
     // ── Simulation ──────────────────────────────────────────────────────────
     // These four are never greyed: a native macOS menu shows no tooltip, so a click
     // says why instead. Their tooltip is refreshed by refreshToolStates().
-    make(Tool::PhaseDiagram, u"Phase Diagram (all gas)…"_s, QString(), [this]() {
-        // No filters and no follower of this window's: all the gas.
-        const visivo::profiles::GasPhasePreset preset =
-                visivo::profiles::gasPhasePreset(this->m_tableFormat, this->m_componentMetadata);
-        bool ready = false;
-        const QString tip = this->gasPhaseTip(&ready);
-        if (!ready) {
-            QMessageBox::information(this, u"Phase Diagram (all gas)"_s, tip);
-            return;
-        }
-        auto *dialog = new SimulationDiagnosticsDialog(
-                this->backendUrl, this->backendToken, this->remoteSessionId,
-                this->remoteDatasetId, this->numericColumns(), {}, this);
-        dialog->setGasPhasePreset(preset, this->shownName());
-        dialog->show();
-        dialog->raise();
-        dialog->activateWindow();
-    });
+    makePanelTool(Tool::PhaseDiagram, u"Phase Diagram (all gas)"_s, QString());
     make(Tool::SmoothedSlice, u"Smoothed Slice / Cube…"_s, QString(),
          [this]() { this->openSmoothDialog(false); });
     make(Tool::VelocityField, u"Velocity Field…"_s, QString(),
@@ -165,15 +165,14 @@ void vtkWindowCatalogue3D::setupToolsMenu()
     // From a SubFind object to its profiles and star formation (#597): the dialog of the
     // snapshot's gas with the selected object as the centre. Clickable when it cannot run,
     // with the reason in a message.
-    make(Tool::ObjectProfiles, u"Profiles of This Object…"_s,
-         u"Gas density, temperature, entropy and radial velocity profiles of the selected "
-         u"group or subhalo, in physical kpc or units of its R_200, from the gas of its "
-         u"snapshot."_s,
-         [this]() { this->openObjectDialog(false); });
-    make(Tool::ObjectStarFormation, u"Star Formation of This Object…"_s,
-         u"The instantaneous star formation rate of the gas and the star formation history of "
-         u"the stars within an aperture of the selected group or subhalo."_s,
-         [this]() { this->openObjectDialog(true); });
+    makePanelTool(Tool::ObjectProfiles, u"Profiles of This Object"_s,
+                  u"Gas density, temperature, entropy and radial velocity profiles of the "
+                  u"selected group or subhalo, in physical kpc or units of its R_200, from the "
+                  u"gas of its snapshot."_s);
+    makePanelTool(Tool::ObjectStarFormation, u"Star Formation of This Object"_s,
+                  u"The instantaneous star formation rate of the gas and the star formation "
+                  u"history of the stars within an aperture of the selected group or "
+                  u"subhalo."_s);
     // The stellar mass - black-hole mass relation and the properties of every object
     // (#596): from the catalogue and the snapshot's stars, gas and black holes.
     make(Tool::ObjectProperties, u"Object Properties…"_s,
@@ -321,6 +320,116 @@ void vtkWindowCatalogue3D::mountToolsInInspector(InspectorPanel *panel)
     // Every tool, from the one table, as the cube and image windows do.
     for (const CatalogueTool &t : catalogueTools())
         panel->addTool(t.group, t.action->text().remove(u'&'), t.action);
+}
+
+QString vtkWindowCatalogue3D::diagnosticsCaption(Tool tool)
+{
+    // The Parameters tab's caption: the tool's own name.
+    switch (tool) {
+    case Tool::PhaseDiagram:
+        return u"Phase Diagram"_s;
+    case Tool::ObjectProfiles:
+        return u"Profiles of This Object"_s;
+    case Tool::ObjectStarFormation:
+        return u"Star Formation of This Object"_s;
+    default:
+        break;
+    }
+    return u"Selection Diagnostics"_s;
+}
+
+void vtkWindowCatalogue3D::setDiagnosticsToolOn(Tool tool, bool on)
+{
+    using Dialog = SimulationDiagnosticsDialog;
+    QPointer<Dialog> &slot = m_diagnostics[idx(tool)];
+    const QString caption = diagnosticsCaption(tool);
+    QAction *action = m_toolActions[idx(tool)];
+
+    if (!on) {
+        // Off the stack, and whatever tool is still on underneath comes back. The result
+        // window is its own: it stays while it is on show, else it goes with the tool.
+        m_toolSettings.release(caption);
+        m_toolSettings.refresh(/*reveal=*/false);
+        if (slot && !slot->releaseParameters())
+            slot.clear();
+        // No Inspector to take it off: the block was a small window of its own.
+        if (!m_toolSettings.panel() && slot && slot->parametersBlock())
+            slot->parametersBlock()->hide();
+        return;
+    }
+
+    // A tool that cannot run says why and goes back off, as the dialogs did by not opening.
+    const auto refuse = [action]() {
+        if (action) {
+            const QSignalBlocker blocker(action);
+            action->setChecked(false);
+        }
+    };
+    Dialog *dialog = slot.data();
+    const bool reused = dialog != nullptr;   // its window was left on show
+    if (tool == Tool::PhaseDiagram) {
+        bool ready = false;
+        const QString tip = this->gasPhaseTip(&ready);
+        if (!ready) {
+            QMessageBox::information(this, u"Phase Diagram (all gas)"_s, tip);
+            refuse();
+            return;
+        }
+        if (!dialog) {
+            // No filters and no follower of this window's: all the gas.
+            const visivo::profiles::GasPhasePreset preset = visivo::profiles::gasPhasePreset(
+                    this->m_tableFormat, this->m_componentMetadata);
+            dialog = new Dialog(this->backendUrl, this->backendToken, this->remoteSessionId,
+                                this->remoteDatasetId, this->numericColumns(), {}, this);
+            // Detached first, so that the run the preset starts opens the result window.
+            dialog->detachParameters({ Dialog::Kind::Phase });
+            dialog->setGasPhasePreset(preset, this->shownName());
+        }
+    } else if (tool == Tool::SelectionDiagnostics) {
+        if (!dialog) {
+            dialog = this->createDiagnosticsDialog();
+            dialog->detachParameters({ Dialog::Kind::Histogram, Dialog::Kind::Profile,
+                                       Dialog::Kind::Phase, Dialog::Kind::Totals,
+                                       Dialog::Kind::Star });
+        }
+    } else {
+        dialog = this->openObjectDialog(tool == Tool::ObjectStarFormation);
+        if (!dialog) {
+            refuse();
+            return;
+        }
+    }
+    if (!slot || slot.data() != dialog) {
+        slot = dialog;
+        // The tool is off when its window goes (the gas window it hangs on was closed).
+        // A window this tool has left behind (its result stayed on show, the tool was
+        // switched on for another object) says nothing about the tool.
+        QObject::connect(dialog, &QObject::destroyed, this, [this, tool, gone = dialog]() {
+            const QPointer<Dialog> &current = m_diagnostics[idx(tool)];
+            if (current && current.data() != gone)
+                return;
+            if (QAction *a = m_toolActions[idx(tool)])
+                if (a->isChecked())
+                    a->setChecked(false);
+        });
+    }
+
+    ToolParamBlock *block = dialog->claimParameters();
+    if (!block)
+        return;
+    if (m_toolSettings.panel()) {
+        m_toolSettings.claim(caption, block);
+    } else {
+        // No Inspector (no workspace chrome): the block opens as a small tool window
+        // rather than leaving the tool with nowhere to show.
+        block->setParent(this, Qt::Tool);
+        block->show();
+        block->raise();
+    }
+    // The tool is on again for a result still on show (or for the same object): bring
+    // that window forward. A new one opens when its run starts.
+    if (reused)
+        dialog->showResults();
 }
 
 void vtkWindowCatalogue3D::revealFilters()

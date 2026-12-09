@@ -146,9 +146,13 @@ from either place:
 - In the Data Hub, the **ρ–T** button on a recent gas entry (*snapshot · gas*).
   Nothing is opened in a 3-D window. The backend keeps the gas registered only
   while the diagram window is open, and releases it when the window closes.
-- In the gas window, *Tools ▸ Phase Diagram (all gas)…*. For any other component,
-  a SubFind catalogue, or gas without an internal energy (no temperature), it
-  opens a message that says why instead of the diagram.
+- In the gas window, switch on *Tools ▸ Phase Diagram (all gas)*. The density
+  choice (n_H, the overdensity, or the stored density against the stored
+  temperature), the axes, bins, weight and the contour and export options are in
+  **Inspector ▸ Parameters**; the diagram is computed at once and opens in its
+  own window with the *Save* buttons. For any other component, a SubFind
+  catalogue, or gas without an internal energy (no temperature), a message says
+  why instead and the tool stays off.
 
 The dialog opens on the *Phase diagram* tab and computes at once. *Density*
 chooses n_H (hydrogen number density, cm⁻³ physical) or the overdensity
@@ -180,16 +184,16 @@ runs leave no files behind. *Save FITS…* asks the backend for the FITS when yo
 save (it computes the same diagram again, with a progress bar and Cancel, and
 the file is also kept in the Workspace Exports); a second *Save FITS…* of the
 same diagram copies that file. *Save CSV…* writes the table of the diagram on
-show. With *Also write the histogram as FITS and CSV in the backend's Workspace
-Exports* ticked, a run writes both files in the same pass and the two buttons
+show. With *Also write FITS and CSV* (the histogram, in the backend's Workspace
+Exports) ticked, a run writes both files in the same pass and the two buttons
 copy them to a file of your choice, from a remote backend too. The FITS holds the mass per bin in M☉, a WCS per axis (log10 of
 the variable on a logarithmic axis), the exact bin edges, the counts, the
 contour levels and the snapshot provenance; the CSV has one row per non-empty
 bin, with the edges and provenance in `#` lines. *Save PNG…* and *Save PDF…*
 (vector) save the figure with its contours and notes.
 
-The same diagram can be set up by hand in *Tools ▸ Selection Diagnostics… ▸
-Phase diagram*: choose `n_h` (or `overdensity`) and `temperature` as the axes
+The same diagram can be set up by hand in *Tools ▸ Selection Diagnostics*, with
+**Diagnostic** set to *Phase diagram*: choose `n_h` (or `overdensity`) and `temperature` as the axes
 and `mass` as the weight; that one follows the selection of the window.
 
 In a profile or a phase diagram of a gas component the extra quantity
@@ -252,7 +256,7 @@ any column (the colour bar names the column with the unit the table states,
 for example `temperature (K)` or `sound_speed (km/s)`), the *Camera* presets, the remote 3-D view on the backend,
 [ray-traced particles](raytraced-particles.md) and the [VR headset](vr.md),
 whose *Previous* and *Next* buttons step through the numbered outputs. The
-3-D regions and *Selection Diagnostics…* (histogram, radial profile and
+3-D regions and *Selection Diagnostics* (histogram, radial profile and
 phase diagram) described in
 [Catalogues and HiPS](catalogues-hips.md#3-d-regions-and-selection-diagnostics)
 evaluate every particle of the type, not only the loaded sample. A profile
@@ -274,14 +278,19 @@ unit than the positions) is not taken as a period, and nothing wraps.
 ### Profiles and star formation of one object
 
 Select a group or subhalo in a SubFind catalogue window and choose
-*Tools ▸ Profiles of This Object…* or *Tools ▸ Star Formation of This
-Object…*. Both open *Selection Diagnostics* on the open gas of the same
-snapshot, with the object as the centre, and compute at once. Choosing either
-entry again for the same object brings back its window (on the tab asked for,
-computed only if it has no result yet) instead of opening a second one. The two
-entries are the
-*Profile* and *Star formation* tabs of that dialog, which you can also reach
-from the gas window with the object chosen as *Selected SubFind target*. If no
+*Tools ▸ Profiles of This Object* or *Tools ▸ Star Formation of This Object*,
+which you switch on. Both work on the open gas of the same snapshot with the
+object as the centre, compute at once, and open the result in a window of its
+own. Their parameters (the geometry, radii and quantities of the profile; the
+aperture, bin width and time axis of the star formation) are in **Inspector ▸
+Parameters** of the SubFind window. Switching the same tool on again for the
+same object, while its result is still on show, brings that window back
+(computed only if it has no result yet) instead of opening a second one.
+*Profiles of This Object* and *Star Formation of This Object* are two tools with
+a window each, so using both for one object gives two windows. The two tools
+are the *Radial profile* and *Star formation* diagnostics of *Selection
+Diagnostics*, which you can also reach from the gas window with the object
+chosen as *Selected SubFind target*. If no
 gas of that snapshot is open, a message says so: open it with *File ▸ Open…*
 (component *gas*). The gas is the one opened from the snapshot of the same
 output as the catalogue, in its folder or the one above it (`snapdir_NNN`
@@ -290,7 +299,7 @@ for a single gas window. If several gas windows could be the one, a message
 asks you to close the others instead of picking one. The calls behind them are described in the
 [backend API](../../technical/backend-api/datasets.md).
 
-**Radius in.** The *Profile* tab has a *Radius in* choice: the table's own
+**Radius in.** The *Radial profile* diagnostic has a *Radius in* choice: the table's own
 unit (comoving kpc/h), physical kpc (through the snapshot's a and h), or units
 of the object's R_200 or R_500. The range you type, the plot axis and the
 CSV are in that unit; the CSV keeps the table's radii as well, in the first
@@ -305,7 +314,7 @@ With any other radius unit the densities stay in the table's unit, named on the
 axis. R_200 and R_500 are read from the selected row of an HDF5 SubFind catalogue
 (`Group_R_Crit200`, `Group_R_Crit500`). They are greyed, with the reason beside
 the choice, for any other centre and for the legacy `group_tab`, which has
-neither. *Profiles of This Object…* opens the spherical profile out to R_200
+neither. *Profiles of This Object* opens the spherical profile out to R_200
 (0.01 to 1) when the catalogue has it, in kpc otherwise, with the temperature,
 entropy and radial velocity of the gas next to its density. The projected
 surface density is the *Cylindrical annuli* geometry with the axis you choose.
@@ -350,7 +359,7 @@ the instantaneous star formation rate, the mass of the black hole and the
 particle counts, from the catalogue and the gas, stars and black holes of the
 same snapshot (the whole types, not a loaded sample). These are the columns of
 the stellar mass – black-hole mass relation, the first check of a calibration
-of the black-hole feedback. Like *Profiles of This Object…*, it needs the gas
+of the black-hole feedback. Like *Profiles of This Object*, it needs the gas
 of the snapshot open in a window; the stars and the black holes are taken from
 a window of the session when one is open, else the backend opens them for the
 run and the dialog closes them with itself. It works the same on a Remote
@@ -728,9 +737,10 @@ written …) — try again when the run has finished writing it." It is a notice
 not an error, and an output that a step found being written is not skipped
 from then on.
 
-**Run a diagnostic again on the newest snapshot.** *Selection Diagnostics…*
-and *Phase Diagram (all gas)…* have **Run again on newest snapshot**. It
-takes the last computation of the tab you are on (histogram, profile, phase
+**Run a diagnostic again on the newest snapshot.** *Selection Diagnostics*
+and *Phase Diagram (all gas)* have **Run again on newest snapshot** in their
+parameters. It
+takes the last computation of the diagnostic you are on (histogram, profile, phase
 diagram or totals) and runs it again, unchanged (same fields, weights,
 binning, range and centre mode, same filters) on the newest complete snapshot
 of the same series. The snapshot is opened on the backend, the dialog works

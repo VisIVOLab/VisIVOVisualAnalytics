@@ -21,4 +21,5 @@ private slots:
     void unplacedLabelCarriesTheCount();
     void treatAsParticlesFollowsTheReopenRoute();
     void theSimulationToolsStayClickableToSayWhy();
+    void theDiagnosticsAreTheToolsWithAnInspectorBlock();
 };

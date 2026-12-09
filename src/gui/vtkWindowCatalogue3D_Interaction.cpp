@@ -1280,7 +1280,7 @@ SimulationDiagnosticsDialog *vtkWindowCatalogue3D::createDiagnosticsDialog(
     return dialog;
 }
 
-void vtkWindowCatalogue3D::openObjectDialog(bool starFormation)
+SimulationDiagnosticsDialog *vtkWindowCatalogue3D::openObjectDialog(bool starFormation)
 {
     const QString title = starFormation ? u"Star Formation of This Object"_s
                                         : u"Profiles of This Object"_s;
@@ -1288,29 +1288,29 @@ void vtkWindowCatalogue3D::openObjectDialog(bool starFormation)
         QMessageBox::information(this, title,
                                  u"This is for an object of a SubFind catalogue: open one and "
                                  u"select a group or subhalo."_s);
-        return;
+        return nullptr;
     }
     if (!this->selectedSubfindObject()) {
         QMessageBox::information(this, title,
                                  u"Select a group or subhalo of this catalogue first."_s);
-        return;
+        return nullptr;
     }
     QString why;
     vtkWindowCatalogue3D *gas = this->gasWindowOfSnapshot(&why);
     if (!gas) {
         QMessageBox::information(this, title, why);
-        return;
+        return nullptr;
     }
-    // The same object of the same table already has its window: raised, not opened twice.
+    // The same object of the same table already has its window: used again, not opened
+    // twice (it is the one this tool has on show, when its result was left open).
     const std::optional<visivo::profiles::CentreChoice> object = this->selectedSubfindObject();
-    for (SimulationDiagnosticsDialog *open :
-         gas->findChildren<SimulationDiagnosticsDialog *>(Qt::FindDirectChildrenOnly)) {
+    const CatalogueToolGate::Tool tool = starFormation
+            ? CatalogueToolGate::Tool::ObjectStarFormation
+            : CatalogueToolGate::Tool::ObjectProfiles;
+    if (SimulationDiagnosticsDialog *open = m_diagnostics[static_cast<std::size_t>(tool)]) {
         if (object && open->canShowObject(gas->remoteDatasetId, *object, starFormation)) {
-            open->show();
-            open->raise();
-            open->activateWindow();
             open->showObjectAgain(starFormation);
-            return;
+            return open;
         }
     }
     // The object of THIS window, not another SubFind window's selection.
@@ -1319,10 +1319,12 @@ void vtkWindowCatalogue3D::openObjectDialog(bool starFormation)
             [self]() -> std::optional<visivo::profiles::CentreChoice> {
                 return self ? self->selectedSubfindObject() : std::nullopt;
             });
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
+    dialog->detachParameters({ starFormation ? SimulationDiagnosticsDialog::Kind::Star
+                                             : SimulationDiagnosticsDialog::Kind::Profile });
+    // One step from the object to its plot: the run starts here (Cancel stops it) and
+    // opens the result window.
     dialog->showObject(starFormation);
+    return dialog;
 }
 
 bool vtkWindowCatalogue3D::isBlackHoleTable() const

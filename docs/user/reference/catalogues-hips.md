@@ -91,7 +91,7 @@ from z (comoving, Planck18)*).
 ### Tools, filters and loading
 
 - *Tools* and *Inspector ▸ Analysis* list the same tools, in the same groups:
-  *Selection* (*Filter Rows…*, *Selection Diagnostics…*), *Quantities*,
+  *Selection* (*Filter Rows…*, *Selection Diagnostics*), *Quantities*,
   *Cosmology* (*Cosmology Calculator…*, *Unplaced Sources…*), *Simulation*,
   *SubFind objects* (in a SubFind window only) and *Views*. A tool that does not
   apply to the data on screen is greyed or left out, with the reason in its
@@ -142,8 +142,19 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
 - *Tools ▸ Smoothed Slice / Cube…*: the SPH-interpolated image or grid of a
   gas quantity, for figures; see
   [Gadget snapshots](gadget-snapshots.md#smoothed-slices-and-grids).
-- *Tools ▸ Selection Diagnostics…*: an exact histogram and summary
-  statistics of one quantity, optionally weighted, over every row the
+- *Tools ▸ Selection Diagnostics*: a tool you switch on, like the analysis
+  tools of the cube and image windows. Its parameters (the diagnostic to
+  compute and its quantity, weight, bins, centre and so on) are in
+  **Inspector ▸ Parameters**, with **Compute**, **Run again on newest
+  snapshot** and **Cancel** at the bottom. The result (the plot or table, the
+  line that describes it, and *Save CSV…*, *Save PNG…*, *Save PDF…* and *Save
+  FITS…* where they apply) opens in a window of its own when you press
+  **Compute**. Closing that window leaves the tool on; switching the tool off in
+  *Tools* takes the parameters out of the Inspector, and the window goes with it
+  unless it still shows a result (then it stays until you close it). Closing the
+  window, or switching the tool off, while a run is under way cancels the run.
+  The *Histogram* diagnostic gives an exact histogram and summary statistics of
+  one quantity, optionally weighted, over every row the
   **applied** filters match (those last sent with *Apply*), not only the
   loaded ones. The summary line gives the count, range, mean, σ and sum, and
   the median with the 1, 5, 16, 25, 75, 84, 95 and 99th percentiles of the
@@ -156,7 +167,8 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
   a ray-traced render holds them the dialog says the backend is busy. *Save CSV…* keeps the numbers with
   their units and selection, *Save PNG…* the plot. Non-finite values are
   left out and counted; a negative or non-finite weight counts as zero, so
-  choosing a weight never changes the unweighted statistics. The dialog has three more tabs,
+  choosing a weight never changes the unweighted statistics. The
+  **Diagnostic** choice at the top of the parameters has four more entries,
   computed the same way (one run at a time, with progress and *Cancel*):
   - *Profile*: density (log-log), enclosed mass, and the
     mass-weighted median and 16–84th percentiles of the quantities ticked,
@@ -191,7 +203,7 @@ In a Cartesian table (VBT points, Gadget snapshots, Cartesian catalogues):
     instantaneous rate and the star formation history within an aperture of
     a SubFind object; see
     [Gadget snapshots](gadget-snapshots.md#profiles-and-star-formation-of-one-object).
-    The *Profile* tab also takes its radii in physical kpc or in R_200 / R_500
+    The profile also takes its radii in physical kpc or in R_200 / R_500
     of that object.
 
   Values are in the table's units as it states them (comoving and /h where

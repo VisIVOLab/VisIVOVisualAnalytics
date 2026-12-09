@@ -159,3 +159,27 @@ void TestCatalogueToolGate::theSimulationToolsStayClickableToSayWhy()
         QVERIFY(d.enabled);
     }
 }
+
+void TestCatalogueToolGate::theDiagnosticsAreTheToolsWithAnInspectorBlock()
+{
+    // The four diagnostics keep their parameters in the Inspector's Parameters tab (#685);
+    // the window makes their actions checkable from this. A tool added to the table is a
+    // command until it is listed here.
+    QStringList withBlock;
+    for (const CatalogueToolGate::Entry &e : CatalogueToolGate::kTable)
+        if (CatalogueToolGate::hasParameterBlock(e.tool))
+            withBlock << QString::number(static_cast<int>(e.tool));
+    const QStringList expected = {
+        QString::number(static_cast<int>(Tool::SelectionDiagnostics)),
+        QString::number(static_cast<int>(Tool::PhaseDiagram)),
+        QString::number(static_cast<int>(Tool::ObjectProfiles)),
+        QString::number(static_cast<int>(Tool::ObjectStarFormation)),
+    };
+    QCOMPARE(withBlock.size(), expected.size());
+    for (const QString &tool : expected)
+        QVERIFY(withBlock.contains(tool));
+    // Not the tools that stay dialogs of several steps or open a view of their own.
+    QVERIFY(!CatalogueToolGate::hasParameterBlock(Tool::CopyRegion));
+    QVERIFY(!CatalogueToolGate::hasParameterBlock(Tool::SmoothedSlice));
+    QVERIFY(!CatalogueToolGate::hasParameterBlock(Tool::ObjectProperties));
+}

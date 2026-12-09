@@ -1,5 +1,6 @@
 #include "SimulationDiagnosticsDialog.h"
 #include "PlotColourBar.h"
+#include "ToolParamBlock.h"
 
 #include "CatalogueFormat.h"
 #include "CatalogueSelectionState.h"
@@ -22,6 +23,7 @@
 #include <QFile>
 #include <QFormLayout>
 #include <QFutureWatcher>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -31,8 +33,10 @@
 #include <QScrollArea>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QSignalBlocker>
 #include <QStandardItemModel>
 #include <QHeaderView>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTextStream>
@@ -63,6 +67,38 @@ QScrollArea *scrolling(QWidget *page)
     // The page is the tab's own background, as before.
     area->viewport()->setAutoFillBackground(false);
     return area;
+}
+
+/// The form of a parameters half, laid out as ToolParamBlock lays its rows: a field too
+/// wide for "label | field" goes under its label rather than past the Inspector's edge.
+QFormLayout *newParamForm(QWidget *host)
+{
+    auto *form = new QFormLayout(host);
+    form->setContentsMargins(0, 0, 0, 0);
+    form->setHorizontalSpacing(8);
+    form->setVerticalSpacing(4);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    return form;
+}
+
+/// The name of a diagnostic, in the block's choice and the result window's title.
+QString kindLabel(SimulationDiagnosticsDialog::Kind kind)
+{
+    using Kind = SimulationDiagnosticsDialog::Kind;
+    switch (kind) {
+    case Kind::Histogram:
+        return u"Histogram"_s;
+    case Kind::Profile:
+        return u"Radial profile"_s;
+    case Kind::Phase:
+        return u"Phase diagram"_s;
+    case Kind::Totals:
+        return u"Totals"_s;
+    case Kind::Star:
+        return u"Star formation"_s;
+    }
+    return {};
 }
 
 QCustomPlot *newPlot(QWidget *parent)
@@ -139,39 +175,57 @@ SimulationDiagnosticsDialog::SimulationDiagnosticsDialog(
     this->updatePopulation();
 
     m_tabs = new QTabWidget(this);
-    m_tabs->addTab(scrolling(this->buildHistogramTab(numericFields)), u"Histogram"_s);
-    m_tabs->addTab(scrolling(this->buildProfileTab(numericFields)), u"Profile"_s);
-    m_tabs->addTab(scrolling(this->buildPhaseTab(numericFields)), u"Phase diagram"_s);
-    m_tabs->addTab(scrolling(this->buildTotalsTab()), u"Totals"_s);
-    m_tabs->addTab(scrolling(this->buildStarTab()), u"Star formation"_s);
+    const auto addPage = [this](Kind kind, const Page &page, const QString &title) {
+        auto *host = new QWidget;
+        auto *layout = new QVBoxLayout(host);
+        if (page.params) {
+            layout->addWidget(page.params);
+            m_params[static_cast<std::size_t>(kind)] = page.params;
+        }
+        layout->addWidget(page.result, 1);
+        m_tabs->addTab(scrolling(host), title);
+    };
+    addPage(Kind::Histogram, this->buildHistogramTab(numericFields), kindLabel(Kind::Histogram));
+    addPage(Kind::Profile, this->buildProfileTab(numericFields), u"Profile"_s);
+    addPage(Kind::Phase, this->buildPhaseTab(numericFields), kindLabel(Kind::Phase));
+    addPage(Kind::Totals, this->buildTotalsTab(), kindLabel(Kind::Totals));
+    addPage(Kind::Star, this->buildStarTab(), kindLabel(Kind::Star));
     outer->addWidget(m_tabs, 1);
 
-    auto *runRow = new QHBoxLayout;
-    m_run = new QPushButton(u"Compute"_s, this);
+    // Compute, Run again, Cancel and the progress: one block that stays under the
+    // tabs in the dialog and goes with the parameters to the Inspector when detached.
+    // A grid, so it fits the Inspector's width too.
+    m_runBar = new QWidget(this);
+    auto *runRow = new QGridLayout(m_runBar);
+    runRow->setContentsMargins(0, 0, 0, 0);
+    m_run = VisivoTheme::makePrimaryButton(u"Compute"_s, m_runBar);
     m_run->setToolTip(u"Compute the current tab over the complete selected population."_s);
     QObject::connect(m_run, &QPushButton::clicked, this, &SimulationDiagnosticsDialog::run);
-    runRow->addWidget(m_run);
+    // Enter in a field computes with what was typed there (not the first auto-default
+    // button Qt would pick, which can be the gas preset's and resets the axes).
+    m_run->setDefault(true);
+    runRow->addWidget(m_run, 0, 0);
+    // Passes over every particle of a large snapshot take minutes: a backend
+    // task, whose progress the bar shows and which Cancel stops.
+    m_cancel = VisivoTheme::makeSecondaryButton(u"Cancel"_s, m_runBar);
+    m_cancel->setVisible(false);
+    QObject::connect(m_cancel, &QPushButton::clicked, this, &SimulationDiagnosticsDialog::cancel);
+    runRow->addWidget(m_cancel, 0, 1);
     // A running simulation writes new snapshots (#601): the same check, on the newest one.
-    m_rerun = new QPushButton(u"Run again on newest snapshot"_s, this);
+    m_rerun = VisivoTheme::makeSecondaryButton(u"Run again on newest snapshot"_s, m_runBar);
     m_rerun->setToolTip(
             u"Run the last computation of this tab again, unchanged, on the newest complete "
             u"snapshot of this simulation's series: same fields, weights, centre mode and "
             u"binning. The snapshot is opened on the backend and this window then works on it."_s);
     QObject::connect(m_rerun, &QPushButton::clicked, this,
                      &SimulationDiagnosticsDialog::rerunOnNewest);
-    runRow->addWidget(m_rerun);
-    // Passes over every particle of a large snapshot take minutes: a backend
-    // task, whose progress the bar shows and which Cancel stops.
-    m_progress = new QProgressBar(this);
+    runRow->addWidget(m_rerun, 1, 0, 1, 2);
+    m_progress = new QProgressBar(m_runBar);
     m_progress->setRange(0, 0);
     m_progress->setTextVisible(false);
     m_progress->setVisible(false);
-    runRow->addWidget(m_progress, 1);
-    m_cancel = new QPushButton(u"Cancel"_s, this);
-    m_cancel->setVisible(false);
-    QObject::connect(m_cancel, &QPushButton::clicked, this, &SimulationDiagnosticsDialog::cancel);
-    runRow->addWidget(m_cancel);
-    outer->addLayout(runRow);
+    runRow->addWidget(m_progress, 2, 0, 1, 2);
+    outer->addWidget(m_runBar);
     m_tick = new QTimer(this);
     m_tick->setInterval(1000);
     QObject::connect(m_tick, &QTimer::timeout, this, &SimulationDiagnosticsDialog::showProgress);
@@ -188,43 +242,49 @@ SimulationDiagnosticsDialog::SimulationDiagnosticsDialog(
                      &SimulationDiagnosticsDialog::saveFits);
     QObject::connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     outer->addWidget(buttons);
-    QObject::connect(m_tabs, &QTabWidget::currentChanged, this,
-                     [this](int) { this->updateSaveButtons(); });
+    QObject::connect(m_tabs, &QTabWidget::currentChanged, this, [this](int) {
+        this->updateSaveButtons();
+        this->showParametersOfCurrent();
+    });
     this->updateSaveButtons();
 }
 
-QWidget *SimulationDiagnosticsDialog::buildHistogramTab(const QStringList &numericFields)
+SimulationDiagnosticsDialog::Page
+SimulationDiagnosticsDialog::buildHistogramTab(const QStringList &numericFields)
 {
-    auto *page = new QWidget(this);
-    auto *layout = new QVBoxLayout(page);
-    auto *form = new QFormLayout;
-    m_field = new QComboBox(page);
+    auto *params = new QWidget(this);
+    auto *form = newParamForm(params);
+    m_field = new QComboBox(params);
     m_field->addItems(numericFields);
-    m_weight = new QComboBox(page);
+    m_weight = new QComboBox(params);
     m_weight->addItem(u"None (particle count)"_s, QString());
     for (const QString &field : numericFields)
         m_weight->addItem(field, field);
-    m_bins = new QSpinBox(page);
+    m_bins = new QSpinBox(params);
     m_bins->setRange(4, 512);
     m_bins->setValue(64);
     form->addRow(u"Quantity"_s, m_field);
     form->addRow(u"Weight"_s, m_weight);
     form->addRow(u"Bins"_s, m_bins);
-    layout->addLayout(form);
-    m_summary = newSummary(u"Choose a quantity and compute."_s, page);
+    auto *result = new QWidget(this);
+    auto *layout = new QVBoxLayout(result);
+    layout->setContentsMargins(0, 0, 0, 0);
+    m_summary = newSummary(u"Choose a quantity and compute."_s, result);
     layout->addWidget(m_summary);
-    m_plot = newPlot(page);
+    m_plot = newPlot(result);
     m_plot->xAxis->setLabel(u"Quantity"_s);
     m_plot->yAxis->setLabel(u"Count"_s);
     layout->addWidget(m_plot, 1);
-    return page;
+    return { params, result };
 }
 
-QWidget *SimulationDiagnosticsDialog::buildProfileTab(const QStringList &numericFields)
+SimulationDiagnosticsDialog::Page
+SimulationDiagnosticsDialog::buildProfileTab(const QStringList &numericFields)
 {
+    // Every control of the form below is a child of the parameters half; the result half
+    // (the "Show" choice, summary and plot) is made after it.
     auto *page = new QWidget(this);
-    auto *layout = new QVBoxLayout(page);
-    auto *form = new QFormLayout;
+    auto *form = newParamForm(page);
 
     m_geometry = new QComboBox(page);
     m_geometry->addItem(u"Spherical shells (r)"_s, static_cast<int>(profiles::Geometry::Spherical));
@@ -250,12 +310,17 @@ QWidget *SimulationDiagnosticsDialog::buildProfileTab(const QStringList &numeric
             u"selected in a SubFind catalogue window of this session."_s);
     form->addRow(u"Centre"_s, m_centreMode);
 
+    // One above the other: three six-decimal boxes side by side do not fit the Inspector.
     auto *pointRow = new QWidget(page);
-    auto *pointLayout = new QHBoxLayout(pointRow);
+    auto *pointLayout = new QVBoxLayout(pointRow);
     pointLayout->setContentsMargins(0, 0, 0, 0);
+    pointLayout->setSpacing(4);
     m_pointX = coordinateBox(pointRow);
     m_pointY = coordinateBox(pointRow);
     m_pointZ = coordinateBox(pointRow);
+    m_pointX->setPrefix(u"x  "_s);
+    m_pointY->setPrefix(u"y  "_s);
+    m_pointZ->setPrefix(u"z  "_s);
     pointLayout->addWidget(m_pointX);
     pointLayout->addWidget(m_pointY);
     pointLayout->addWidget(m_pointZ);
@@ -351,19 +416,21 @@ QWidget *SimulationDiagnosticsDialog::buildProfileTab(const QStringList &numeric
         m_profileColumns->setMaximumHeight(8 * row + frame);
     }
     form->addRow(u"Quantities"_s, m_profileColumns);
-    layout->addLayout(form);
 
+    auto *result = new QWidget(this);
+    auto *layout = new QVBoxLayout(result);
+    layout->setContentsMargins(0, 0, 0, 0);
     auto *showRow = new QHBoxLayout;
-    showRow->addWidget(new QLabel(u"Show"_s, page));
-    m_profileShow = new QComboBox(page);
+    showRow->addWidget(new QLabel(u"Show"_s, result));
+    m_profileShow = new QComboBox(result);
     showRow->addWidget(m_profileShow, 1);
     layout->addLayout(showRow);
     QObject::connect(m_profileShow, &QComboBox::currentIndexChanged, this,
                      [this](int) { this->plotProfile(); });
 
-    m_profileSummary = newSummary(u"Choose a centre and compute."_s, page);
+    m_profileSummary = newSummary(u"Choose a centre and compute."_s, result);
     layout->addWidget(m_profileSummary);
-    m_profilePlot = newPlot(page);
+    m_profilePlot = newPlot(result);
     layout->addWidget(m_profilePlot, 1);
 
     QObject::connect(m_centreMode, &QComboBox::currentIndexChanged, this,
@@ -386,7 +453,7 @@ QWidget *SimulationDiagnosticsDialog::buildProfileTab(const QStringList &numeric
     });
     this->updateCentreControls();
     this->updateGeometryControls();
-    return page;
+    return { page, result };
 }
 
 void SimulationDiagnosticsDialog::updateGeometryControls()
@@ -452,10 +519,11 @@ void SimulationDiagnosticsDialog::updateGeometryControls()
                       u"centre that holds 1000 of them, or the table's z without velocities."_s);
 }
 
-QWidget *SimulationDiagnosticsDialog::buildTotalsTab()
+SimulationDiagnosticsDialog::Page SimulationDiagnosticsDialog::buildTotalsTab()
 {
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
     m_totalsSummary = newSummary(
             u"Mass, centre-of-mass velocity, momentum, kinetic and thermal energy of the "
             u"complete selected population, in physical units when the table declares them."_s,
@@ -470,38 +538,41 @@ QWidget *SimulationDiagnosticsDialog::buildTotalsTab()
     m_totalsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_totalsTable->setWordWrap(true);
     layout->addWidget(m_totalsTable, 1);
-    return page;
+    return { nullptr, page };   // the totals take no parameter
 }
 
-QWidget *SimulationDiagnosticsDialog::buildPhaseTab(const QStringList &numericFields)
+SimulationDiagnosticsDialog::Page
+SimulationDiagnosticsDialog::buildPhaseTab(const QStringList &numericFields)
 {
     auto *page = new QWidget(this);
-    auto *layout = new QVBoxLayout(page);
-    auto *form = new QFormLayout;
+    auto *form = newParamForm(page);
     const QStringList axes = profiles::phaseAxisFields(numericFields);
-    const auto axisRow = [&](QPointer<QComboBox> &field, QPointer<QCheckBox> &log,
-                             QPointer<QSpinBox> &bins, int preferred) {
+    // The quantity on one row, its scale and bins on the next: with the combo too they do
+    // not fit the Inspector's width.
+    const auto axisRows = [&](const QString &name, QPointer<QComboBox> &field,
+                              QPointer<QCheckBox> &log, QPointer<QSpinBox> &bins,
+                              int preferred) {
+        field = new QComboBox(page);
+        for (const QString &axis : axes)
+            field->addItem(profiles::derivedLabel(axis), axis);
+        if (preferred < field->count())
+            field->setCurrentIndex(preferred);
+        form->addRow(name, field);
         auto *row = new QWidget(page);
         auto *rowLayout = new QHBoxLayout(row);
         rowLayout->setContentsMargins(0, 0, 0, 0);
-        field = new QComboBox(row);
-        for (const QString &name : axes)
-            field->addItem(profiles::derivedLabel(name), name);
-        if (preferred < field->count())
-            field->setCurrentIndex(preferred);
         log = new QCheckBox(u"log"_s, row);
         log->setChecked(true);
         bins = new QSpinBox(row);
         bins->setRange(4, 512);
         bins->setValue(64);
         bins->setPrefix(u"bins "_s);
-        rowLayout->addWidget(field, 1);
         rowLayout->addWidget(log);
-        rowLayout->addWidget(bins);
-        return row;
+        rowLayout->addWidget(bins, 1);
+        form->addRow(row);
     };
-    form->addRow(u"x"_s, axisRow(m_phaseX, m_phaseXLog, m_phaseXBins, 0));
-    form->addRow(u"y"_s, axisRow(m_phaseY, m_phaseYLog, m_phaseYBins, 1));
+    axisRows(u"x"_s, m_phaseX, m_phaseXLog, m_phaseXBins, 0);
+    axisRows(u"y"_s, m_phaseY, m_phaseYLog, m_phaseYBins, 1);
     m_phaseWeight = new QComboBox(page);
     m_phaseWeight->addItem(u"None (particle count)"_s, QString());
     for (const QString &field : numericFields)
@@ -509,11 +580,12 @@ QWidget *SimulationDiagnosticsDialog::buildPhaseTab(const QStringList &numericFi
     form->addRow(u"Weight"_s, m_phaseWeight);
     // The gas preset's own row (#594), shown by setGasPhasePreset() only.
     m_gasRow = new QWidget(page);
-    auto *gasLayout = new QHBoxLayout(m_gasRow);
+    auto *gasLayout = new QVBoxLayout(m_gasRow);
     gasLayout->setContentsMargins(0, 0, 0, 0);
     m_gasDensity = new QComboBox(m_gasRow);
-    gasLayout->addWidget(m_gasDensity, 1);
+    gasLayout->addWidget(m_gasDensity);
     m_gasApply = new QPushButton(u"Gas ρ–T of all gas"_s, m_gasRow);
+    m_gasApply->setAutoDefault(false);   // Enter is Compute's (see m_run)
     m_gasApply->setToolTip(u"Density against temperature, weighted by mass, both axes "
                            u"logarithmic: sets the axes above to the preset and computes."_s);
     gasLayout->addWidget(m_gasApply);
@@ -522,9 +594,11 @@ QWidget *SimulationDiagnosticsDialog::buildPhaseTab(const QStringList &numericFi
     m_gasLabel = new QLabel(u"Density"_s, page);
     m_gasLabel->setVisible(false);
     form->addRow(m_gasLabel, m_gasRow);
-    m_phaseContours = new QCheckBox(u"Contours enclosing 50, 90 and 99 % of the weight"_s, page);
+    // Short: a check box does not wrap, and the Inspector is 320 px wide.
+    m_phaseContours = new QCheckBox(u"Mass-fraction contours"_s, page);
     m_phaseContours->setChecked(true);
-    m_phaseContours->setToolTip(u"The smallest set of bins holding that fraction of the binned "
+    m_phaseContours->setToolTip(u"Contours enclosing 50, 90 and 99 % of the weight: the "
+                                u"smallest set of bins holding that fraction of the binned "
                                 u"weight, outlined on the bin edges. Shown or hidden without "
                                 u"computing again."_s);
     QObject::connect(m_phaseContours, &QCheckBox::toggled, this, [this]() {
@@ -532,10 +606,10 @@ QWidget *SimulationDiagnosticsDialog::buildPhaseTab(const QStringList &numericFi
             this->drawPhase();
     });
     form->addRow(m_phaseContours);
-    m_phaseExport = new QCheckBox(u"Also write the histogram as FITS and CSV in the backend's "
-                                  u"Workspace Exports"_s,
-                                  page);
-    m_phaseExport->setToolTip(u"Off by default: every run would add another pair of files. "
+    m_phaseExport = new QCheckBox(u"Also write FITS and CSV"_s, page);
+    m_phaseExport->setToolTip(u"Also write the histogram as FITS and CSV in the backend's "
+                              u"Workspace Exports. Off by default: every run would add another "
+                              u"pair of files. "
                               u"Ticked, the files are written in the same pass and Save FITS… "
                               u"and Save CSV… copy them to a file here. Not ticked, Save FITS… "
                               u"asks the backend for the FITS once, when you save, and Save "
@@ -548,15 +622,164 @@ QWidget *SimulationDiagnosticsDialog::buildPhaseTab(const QStringList &numericFi
     note->setWordWrap(true);
     note->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
     form->addRow(note);
-    layout->addLayout(form);
-    m_phaseSummary = newSummary(u"Choose two quantities and compute."_s, page);
+    auto *result = new QWidget(this);
+    auto *layout = new QVBoxLayout(result);
+    layout->setContentsMargins(0, 0, 0, 0);
+    m_phaseSummary = newSummary(u"Choose two quantities and compute."_s, result);
     layout->addWidget(m_phaseSummary);
-    m_phasePlot = newPlot(page);
+    m_phasePlot = newPlot(result);
     layout->addWidget(m_phasePlot, 1);
     // The phase diagram's colour bar is the one bar of every viewer, beside the plot.
     m_phaseBar = new PlotColourBar(m_phasePlot);
     m_phaseBar->setBackground(Qt::white);
-    return page;
+    return { page, result };
+}
+
+ToolParamBlock *SimulationDiagnosticsDialog::detachParameters(const QVector<Kind> &offered)
+{
+    if (m_detached || offered.isEmpty())
+        return m_block;
+    m_detached = true;
+    // A block of the Inspector (the card and field sizing of every other tool there).
+    // Parentless: the Inspector re-homes it, and the dialog deletes it with itself.
+    m_block = new ToolParamBlock;
+    m_block->installEventFilter(this);
+    if (offered.size() > 1) {
+        m_kindChoice = new QComboBox(m_block);
+        for (Kind kind : offered)
+            m_kindChoice->addItem(kindLabel(kind), static_cast<int>(kind));
+        m_block->addRow(u"Diagnostic"_s, m_kindChoice);
+        QObject::connect(m_kindChoice, &QComboBox::currentIndexChanged, this, [this](int) {
+            if (m_kindChoice && m_tabs)
+                m_tabs->setCurrentIndex(m_kindChoice->currentData().toInt());
+        });
+    }
+    // The totals have no control: the block says so instead of showing nothing.
+    if (!m_params[static_cast<std::size_t>(Kind::Totals)]) {
+        auto *note = newSummary(u"The totals take no parameter: Compute gives the mass, "
+                                u"centre-of-mass velocity, momentum and energies of the "
+                                u"complete selected population."_s,
+                                m_block);
+        note->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
+        m_params[static_cast<std::size_t>(Kind::Totals)] = note;
+    }
+    // Moved, not rebuilt: the controls and every connection on them are the ones the
+    // dialog's tabs had.
+    auto *host = new QWidget(m_block);
+    auto *hostLayout = new QVBoxLayout(host);
+    hostLayout->setContentsMargins(0, 0, 0, 0);
+    for (const QPointer<QWidget> &half : m_params) {
+        if (!half)
+            continue;
+        half->setParent(host);
+        hostLayout->addWidget(half);
+    }
+    m_block->addWidget(host);
+    m_run->setDefault(false);
+    for (QPushButton *button : { m_run.data(), m_rerun.data(), m_cancel.data() })
+        button->setAutoDefault(false);   // the Inspector has no default button
+    m_runBar->setParent(m_block);
+    m_block->addWidget(m_runBar);
+    m_runBar->show();
+
+    // The window is the result alone now: the tabs are its pages, chosen from the block.
+    if (QTabBar *bar = m_tabs->findChild<QTabBar *>())
+        bar->hide();
+    this->setAttribute(Qt::WA_DeleteOnClose, false);
+    m_tabs->setCurrentIndex(static_cast<int>(offered.first()));
+    this->showParametersOfCurrent();
+    this->updateResultTitle();
+    return m_block;
+}
+
+ToolParamBlock *SimulationDiagnosticsDialog::parametersBlock() const
+{
+    return m_block;
+}
+
+ToolParamBlock *SimulationDiagnosticsDialog::claimParameters()
+{
+    if (m_detached)
+        this->setAttribute(Qt::WA_DeleteOnClose, false);
+    return m_block;
+}
+
+bool SimulationDiagnosticsDialog::releaseParameters()
+{
+    if (!m_detached)
+        return true;
+    // The Cancel button and the progress bar are in the block, which leaves the screen with
+    // the tool: a run still out is given up, as when the result window is closed on it.
+    if (m_running)
+        this->cancel();
+    // The block comes back under this dialog, hidden: the Inspector it was in may close
+    // (the SubFind window of an object tool, while this dialog is the gas window's), and a
+    // run under way still needs the buttons and the progress bar that are in it.
+    if (m_block) {
+        m_block->hide();
+        m_block->setParent(this);
+    }
+    // A result still on show stays until the user closes it; an unseen window has
+    // nothing to keep (a run under way is cancelled with it, by the destructor).
+    if (this->isVisible()) {
+        this->setAttribute(Qt::WA_DeleteOnClose, true);
+        return true;
+    }
+    this->deleteLater();
+    return false;
+}
+
+void SimulationDiagnosticsDialog::showResults()
+{
+    if (this->isVisible()) {
+        this->raise();
+        return;
+    }
+    this->show();
+    this->raise();
+    this->activateWindow();
+}
+
+void SimulationDiagnosticsDialog::refreshCentreControls()
+{
+    this->updateCentreControls();
+    this->updateStarCentreControls();
+}
+
+void SimulationDiagnosticsDialog::showParametersOfCurrent()
+{
+    if (!m_detached)
+        return;
+    const Kind kind = currentKind();
+    for (std::size_t i = 0; i < m_params.size(); ++i)
+        if (m_params[i])
+            m_params[i]->setVisible(i == static_cast<std::size_t>(kind));
+    if (m_kindChoice) {
+        const int at = m_kindChoice->findData(static_cast<int>(kind));
+        if (at >= 0 && at != m_kindChoice->currentIndex()) {
+            const QSignalBlocker blocker(m_kindChoice);
+            m_kindChoice->setCurrentIndex(at);
+        }
+    }
+    this->updateResultTitle();
+}
+
+void SimulationDiagnosticsDialog::updateResultTitle()
+{
+    if (!m_detached || m_presetTitle)
+        return;
+    this->setWindowTitle(u"Selection diagnostics: %1"_s.arg(kindLabel(currentKind()).toLower()));
+}
+
+bool SimulationDiagnosticsDialog::eventFilter(QObject *watched, QEvent *event)
+{
+    // The SubFind target and the picked particle are other windows' selections: the
+    // block in the Inspector reads them again when it is shown, or its window is
+    // brought back to the front.
+    if (watched == m_block
+        && (event->type() == QEvent::Show || event->type() == QEvent::WindowActivate))
+        this->refreshCentreControls();
+    return QDialog::eventFilter(watched, event);
 }
 
 void SimulationDiagnosticsDialog::setCentreSources(PointSource pickedPoint,
@@ -571,6 +794,7 @@ void SimulationDiagnosticsDialog::setGasPhasePreset(const profiles::GasPhasePres
                                                     const QString &snapshotName)
 {
     m_snapshotName = snapshotName;
+    m_presetTitle = true;
     this->setWindowTitle(u"Phase diagram of all gas: %1"_s.arg(snapshotName));
     this->showGasPopulation();
     m_gasDensity->addItem(u"n_H, hydrogen number density [cm⁻³, physical]"_s, u"n_h"_s);
@@ -807,6 +1031,9 @@ SimulationDiagnosticsDialog::~SimulationDiagnosticsDialog()
         });
     }
     this->closeSibling();
+    // The block is parked in an Inspector, not a child of this window: it goes with the
+    // controller it drives.
+    delete m_block;
 }
 
 void SimulationDiagnosticsDialog::closeDatasetInBackground(const QString &backendUrl,
@@ -1026,6 +1253,8 @@ void SimulationDiagnosticsDialog::rerunOnNewest()
     const Kind kind = currentKind();
     if (!m_lastJob[static_cast<std::size_t>(kind)] || m_running || m_inFlight || m_findingNewest)
         return;
+    if (m_detached)
+        this->showResults();
     // The request as it is now: a run started during the lookup does not replace it.
     const Job last = *m_lastJob[static_cast<std::size_t>(kind)];
     // A SubFind target is the row of one snapshot's catalogue: not carried over.
@@ -1286,6 +1515,8 @@ void SimulationDiagnosticsDialog::runKind(Kind kind)
     // dataset about to be left.
     if (m_findingNewest)
         return;
+    if (m_detached)
+        this->showResults();   // the answer, or why there is none, is read here
     // Validated and built now, from the controls as they are: a run that
     // has to wait for the previous one goes out as it was asked.
     const std::optional<Job> job = this->buildJob(kind);
@@ -2046,6 +2277,10 @@ void SimulationDiagnosticsDialog::setVisible(bool visible)
         visivo::pullBackInside(this, visivo::placeInside(this, screen, true));
     }
     QDialog::setVisible(visible);
+    // The result window closed on a run that is not finished: as when the dialog closed
+    // with its window, the run is given up (the destructor does it for a deleted one).
+    if (!visible && m_detached && m_running)
+        this->cancel();
 }
 
 QString SimulationDiagnosticsDialog::pickSaveFile(const QString &title, const QString &name,
@@ -2391,17 +2626,17 @@ void SimulationDiagnosticsDialog::updateRadiusUnitChoices()
 
 // ── Star formation of one object (#597) ──────────────────────────────────────
 
-QWidget *SimulationDiagnosticsDialog::buildStarTab()
+SimulationDiagnosticsDialog::Page SimulationDiagnosticsDialog::buildStarTab()
 {
     auto *page = new QWidget(this);
-    auto *layout = new QVBoxLayout(page);
+    auto *paramsLayout = new QVBoxLayout(page);
+    paramsLayout->setContentsMargins(0, 0, 0, 0);
     m_starAvailability = newSummary(QString(), page);
     m_starAvailability->setStyleSheet(VisivoTheme::infoKeyStyleSheet());
-    layout->addWidget(m_starAvailability);
+    paramsLayout->addWidget(m_starAvailability);
 
     m_starControls = new QWidget(page);
-    auto *form = new QFormLayout(m_starControls);
-    form->setContentsMargins(0, 0, 0, 0);
+    auto *form = newParamForm(m_starControls);
 
     m_starCentreMode = new QComboBox(m_starControls);
     m_starCentreMode->addItem(u"Selected SubFind target"_s,
@@ -2413,11 +2648,15 @@ QWidget *SimulationDiagnosticsDialog::buildStarTab()
             u"point in the table's units."_s);
     form->addRow(u"Centre"_s, m_starCentreMode);
     auto *pointRow = new QWidget(m_starControls);
-    auto *pointLayout = new QHBoxLayout(pointRow);
+    auto *pointLayout = new QVBoxLayout(pointRow);   // stacked, as the profile's point
     pointLayout->setContentsMargins(0, 0, 0, 0);
+    pointLayout->setSpacing(4);
     m_starX = coordinateBox(pointRow);
     m_starY = coordinateBox(pointRow);
     m_starZ = coordinateBox(pointRow);
+    m_starX->setPrefix(u"x  "_s);
+    m_starY->setPrefix(u"y  "_s);
+    m_starZ->setPrefix(u"z  "_s);
     pointLayout->addWidget(m_starX);
     pointLayout->addWidget(m_starY);
     pointLayout->addWidget(m_starZ);
@@ -2427,15 +2666,16 @@ QWidget *SimulationDiagnosticsDialog::buildStarTab()
     form->addRow(u"Target"_s, m_starTargetLabel);
 
     auto *apertureRow = new QWidget(m_starControls);
-    auto *apertureLayout = new QHBoxLayout(apertureRow);
+    auto *apertureLayout = new QVBoxLayout(apertureRow);
     apertureLayout->setContentsMargins(0, 0, 0, 0);
+    apertureLayout->setSpacing(4);
     m_aperture = new QDoubleSpinBox(apertureRow);
     m_aperture->setRange(1e-6, 1e12);
     m_aperture->setDecimals(4);
     m_aperture->setValue(30.0);
     m_apertureUnit = new QComboBox(apertureRow);
-    apertureLayout->addWidget(m_aperture, 1);
-    apertureLayout->addWidget(m_apertureUnit, 1);
+    apertureLayout->addWidget(m_aperture);
+    apertureLayout->addWidget(m_apertureUnit);
     m_aperture->setToolTip(u"The gas and the stars within this distance of the centre (the "
                            u"minimum-image distance in a periodic box)."_s);
     form->addRow(u"Aperture radius"_s, apertureRow);
@@ -2459,14 +2699,17 @@ QWidget *SimulationDiagnosticsDialog::buildStarTab()
     m_starTime->setToolTip(u"The time axis of the plot: the time before the snapshot, or the "
                            u"time since the Big Bang. Changing it does not compute again."_s);
     form->addRow(u"Time axis"_s, m_starTime);
-    layout->addWidget(m_starControls);
+    paramsLayout->addWidget(m_starControls);
 
+    auto *result = new QWidget(this);
+    auto *layout = new QVBoxLayout(result);
+    layout->setContentsMargins(0, 0, 0, 0);
     m_starSummary = newSummary(u"Choose a centre and an aperture and compute: the "
                                u"instantaneous rate of the gas and the star formation history "
                                u"of the stars within it."_s,
-                               page);
+                               result);
     layout->addWidget(m_starSummary);
-    m_starPlot = newPlot(page);
+    m_starPlot = newPlot(result);
     layout->addWidget(m_starPlot, 1);
 
     QObject::connect(m_starCentreMode, &QComboBox::currentIndexChanged, this,
@@ -2477,7 +2720,7 @@ QWidget *SimulationDiagnosticsDialog::buildStarTab()
     });
     this->updateStarControls();
     this->updateStarCentreControls();
-    return page;
+    return { page, result };
 }
 
 void SimulationDiagnosticsDialog::updateStarControls()

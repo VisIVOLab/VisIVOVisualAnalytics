@@ -54,8 +54,9 @@ files, so none needs the particles loaded first.
 
 ### The phase diagram of all the gas
 
-3. Choose *Tools ▸ Phase Diagram (all gas)…* (or press **ρ–T** on the gas entry
-   of the Data Hub's recent list, which opens no 3-D window). The diagram of
+3. Switch on *Tools ▸ Phase Diagram (all gas)* (or press **ρ–T** on the gas entry
+   of the Data Hub's recent list, which opens no 3-D window; its parameters
+   then sit above the plot in the window). The diagram of
    all 44,805,605 gas particles is computed from the files in about 8 s: n_H
    against temperature, both logarithmic, each bin weighted by mass. The total
    is 3.74895 × 10¹⁴ M☉, all of it binned, none dropped. The colour bar is the
@@ -113,8 +114,8 @@ files, so none needs the particles loaded first.
 
    The same particle can centre a region: in *Select 3-D region…* choose
    *Sphere* and press *Selected particle* under *Around* (or *SubFind object*,
-   which also brings the group's radius), then *Tools ▸ Selection Diagnostics…
-   ▸ Histogram* gives the sum, median and percentiles of any quantity over the
+   which also brings the group's radius), then *Tools ▸ Selection Diagnostics*
+   with *Diagnostic* set to *Histogram* gives the sum, median and percentiles of any quantity over the
    particles inside.
 
    ```{figure} img/16-gadget-simulation-5.png

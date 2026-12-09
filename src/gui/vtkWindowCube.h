@@ -2,6 +2,7 @@
 #define vtkWindowCube_H
 
 #include "LutPanelTarget.h"
+#include "ToolSettingsStack.h"
 #include "ContourLayer.h"
 #include "theme/DockWidgets.h"
 #include "ContourSets.h"
@@ -2426,7 +2427,7 @@ protected:
     // tool of this window (as vtkWindowImage does): the most recent tool still on
     // is shown, and turning it off brings back the one underneath instead of
     // leaving the tab empty while that tool is still on.
-    QList<QPair<QString, QPointer<QWidget>>> m_activeToolSettings;
+    ToolSettingsStack m_toolSettings{ [this]() { return m_workspaceChrome; } };
     void claimToolSettings(const QString &toolName, QWidget *settings, bool reveal = true);
     void releaseToolSettings(const QString &toolName);
     bool toolSettingsClaimed(const QString &toolName) const;

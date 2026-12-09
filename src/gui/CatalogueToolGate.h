@@ -96,6 +96,17 @@ inline QString groupOf(Tool tool)
     return {};
 }
 
+/// The tools whose parameters are a block of the right Inspector's Parameters tab while
+/// the tool is on (issue #685), with a result window of their own: the four diagnostics
+/// of SimulationDiagnosticsDialog. Their action is checkable and follows the block.
+/// Every other tool is a command, a dialog of several steps, or a toggle without
+/// parameters.
+inline constexpr bool hasParameterBlock(Tool tool)
+{
+    return tool == Tool::SelectionDiagnostics || tool == Tool::PhaseDiagram
+            || tool == Tool::ObjectProfiles || tool == Tool::ObjectStarFormation;
+}
+
 /// What the window knows about the data and the screen, as plain numbers.
 struct Inputs
 {
