@@ -27,7 +27,10 @@ private slots:
     void prefetch_endsAtTheEndOfTheSeries();
     void field_isFoundByNameInTheNextOutput();
     void carry_rangesOnlyWhenTheUserFixedThem();
-    void carry_thresholdOnlyForASurfaceOrAFixedRange();
+    void carry_thresholdWhenTheUserSetItOrASurfaceOrAFixedRange();
+    void carry_thresholdKeepsTheChosenLevelThroughAnOutputThatClampsIt();
+    void show_replacementWaitsForItsFirstPlaneAndItsCarry();
+    void carry_switchesStartAsTheWindowDoes();
     void run_of20Outputs_stepsThroughAllOfThem();
     void stepFreesTheOldOutputsDatasetUnlessAnotherUserHoldsIt();
 };

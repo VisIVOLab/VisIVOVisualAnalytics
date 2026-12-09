@@ -20,6 +20,15 @@
 //     drawn, the volume's colours, camera and surfaces when the preview is).
 // The next output is opened, and the plane on screen read, while this one is
 // looked at, so a step lands on a window whose first plane is already there.
+//
+// The user sees one window change its data (WindowSwap.h): the replacement is put
+// over the old window, drawn where nobody can see it, and shown in its place, the
+// old one closing in the same turn, when its first plane and the view it took over
+// are drawn (takeSeriesPlace, revealSeriesWindow). It was weighed whether this
+// window could bind to the next output in place instead; it cannot at a reasonable
+// risk: the dataset id is held by the planes, the preview, the render session, the
+// regions, the products, the spectra, the VR share and the links, each with caches
+// keyed by it, spread over the fifty files of this class.
 
 #include "vtkWindowCube.h"
 #include "ui_vtkWindowCube.h"
@@ -27,6 +36,7 @@
 #include "ColorMaps.h"
 #include "ContourSettingsPanel.h"
 #include "SnapshotTimelineCard.h"
+#include "VolumeRaytracePanel.h"
 #include "theme/DockWidgets.h"
 #include "SnapshotTimelineSteps.h"
 #include "app/BackendClient.h"
@@ -158,6 +168,8 @@ bool dataCentreAndDiagonal(vtkImageData *image, double centre[3], double &diagon
 }
 
 constexpr qint64 kCarryGiveUpMs = 60000;   ///< a part of the carry that never found its moment
+constexpr qint64 kRevealGiveUpMs = 10000;  ///< a replacement not drawn by then is shown as it is
+constexpr int kPaintSettleMs = 80;         ///< what a window needs to paint what it was given
 constexpr int kPlayIntervalMs = 1500;
 
 }   // namespace
@@ -335,6 +347,22 @@ void vtkWindowCube::switchSeriesIndex(int requested)
             this->statusBar()->showMessage(u"Wait until %1 before changing output."_s.arg(busy), 5000);
         this->updateSeriesTimelineUi();
         return;
+    }
+    // Where the keyboard is, before the card's buttons are disabled and it moves
+    // off them: the next window puts it back (revealSeriesWindow).
+    m_seriesFocusKind = 0;
+    if (this->isActiveWindow()) {
+        const QWidget *focus = this->focusWidget();
+        if (focus && focus == m_seriesSlider)
+            m_seriesFocusKind = 1;
+        else if (focus && focus == m_seriesPrevious)
+            m_seriesFocusKind = 2;
+        else if (focus && focus == m_seriesPlay)
+            m_seriesFocusKind = 3;
+        else if (focus && focus == m_seriesNext)
+            m_seriesFocusKind = 4;
+        else
+            m_seriesFocusKind = 5;   // somewhere else in the window
     }
     m_seriesSwitching = true;
     m_seriesWanted = target;
@@ -563,7 +591,11 @@ vtkWindowCube::SeriesCarry vtkWindowCube::captureSeriesView() const
     bool thresholdOk = false;
     const double threshold = ui->lineThreshold->text().toDouble(&thresholdOk);
     v.hasThreshold = thresholdOk && std::isfinite(threshold);
-    v.threshold = threshold;
+    // The level the user chose, not the one this output had to clamp it to.
+    const auto [spanLo, spanHi] = this->thresholdSpan();
+    v.threshold = vs::thresholdToCarry(threshold, m_carriedThreshold, spanLo, spanHi);
+    v.thresholdUserSet = m_userSetThreshold;
+    this->captureSeriesSwitches(v.switches);
 
     this->captureCamera3d(v);
 
@@ -616,6 +648,7 @@ void vtkWindowCube::adoptSeriesFrom(vtkWindowCube *old)
     for (int i = 0; i < 4; ++i)
         old->rememberVariableLook(i);
     m_variableLooks = old->m_variableLooks;
+    m_seriesFocusKind = old->m_seriesFocusKind;
     m_seriesCarry = old->captureSeriesView();
     this->updateSeriesTimelineUi();
 
@@ -630,6 +663,7 @@ void vtkWindowCube::adoptSeriesFrom(vtkWindowCube *old)
     grid.spacing = this->remoteDatasetSpacing;
     grid.origin = this->remoteDatasetOrigin;
     const bool keepView = m_simulationVolume && vs::sameGrid(m_seriesCarry.view.grid, grid);
+    m_seriesViewKept = keepView;
     if (!keepView) {
         m_seriesCarry.view.valid = false;
         this->statusBar()->showMessage(
@@ -686,6 +720,9 @@ void vtkWindowCube::applySeriesCarry()
     // The scale was chosen in the output before (by the user, or by the rule
     // that takes Log for values over three decades): not chosen again here.
     m_defaultScaleChosen = true;
+    // The switch of the line mask is the user's wish; the mask itself is this
+    // output's, found with its preview.
+    m_defaultMaskWanted = v.switches.defaultMask;
 
     // The units the values are shown in.
     if (v.showPhysical != m_showPhysical)
@@ -759,6 +796,9 @@ void vtkWindowCube::applySeriesFields(const vs::View &v)
         field->hi = look.hasHi ? std::optional<double>(look.hi) : std::nullopt;
         field->threshold = look.hasThreshold ? std::optional<double>(look.threshold) : std::nullopt;
     }
+    // No field of the carried view is in this output: the window's own variable is the
+    // whole view again, with its own start.
+    this->resetMainFieldLookWhenAlone();
     this->rebuildFieldsPanel();
 }
 
@@ -840,12 +880,17 @@ void vtkWindowCube::applySeriesVolumeLook()
         this->applyLinkedBlendMode(v.blendMode);
         if (vs::carriesThreshold(v)) {
             this->applyThreshold(static_cast<float>(v.threshold));
-            // Carried only from a surface level or a range the user fixed: their
+            // Set by the user (slider, typed), a surface level or a fixed range: their
             // choice, which a mask's start (blend switch, new preview) must not replace.
+            // The default rule's start is not carried: this output finds its own.
             this->m_userSetThreshold = true;
+            m_carriedThreshold = v.threshold;
+        } else {
+            m_carriedThreshold.reset();
         }
         this->applySeriesCamera3d(v);
     }
+    this->applySeriesSwitches(v.switches);
     // Isosurfaces: the levels when it had them, else one at the threshold.
     if (!m_seriesCarry.isoLevels.isEmpty())
         this->setIsoLevels(m_seriesCarry.isoLevels);
@@ -857,6 +902,9 @@ void vtkWindowCube::applySeriesVolumeLook()
 
 void vtkWindowCube::advanceSeriesCarry(SeriesStage stage, int planeIndex)
 {
+    if (stage == SeriesStage::Plane)
+        m_seriesPlaneDrawn = true;
+    const auto reveal = qScopeGuard([this]() { this->checkSeriesReveal(); });
     if (!m_seriesCarryPending)
         return;
     const vs::View &v = m_seriesCarry.view;
@@ -876,4 +924,102 @@ void vtkWindowCube::advanceSeriesCarry(SeriesStage stage, int planeIndex)
     }
     if (!m_seriesCameraPending && !m_seriesVolumePending)
         m_seriesCarryPending = false;
+}
+
+void vtkWindowCube::captureSeriesSwitches(vs::Switches &sw) const
+{
+    sw.rendering3d = m_show3dRendering;
+    sw.cuttingPlane = !this->actionShowCuttingPlane || this->actionShowCuttingPlane->isChecked();
+    if (m_cuttingPlaneOpacitySlider)
+        sw.cuttingPlanePercent = m_cuttingPlaneOpacitySlider->value();
+    sw.axes3d = this->actionShow3dWcsAxes && this->actionShow3dWcsAxes->isChecked();
+    sw.skyGrid = this->showWcsAxes;
+    sw.colourBars = !m_actColourBars || m_actColourBars->isChecked();
+    sw.cinematic = m_cinematicLighting;
+    sw.defaultMask = m_defaultMaskWanted;
+    sw.raytraced = this->raytracedShown();
+    sw.raytrace = m_rtPanel ? m_rtPanel->state() : m_rtPendingState;
+}
+
+void vtkWindowCube::applySeriesSwitches(const vs::Switches &sw)
+{
+    // Each only when it differs: a switch already as the user left it is not
+    // toggled again (its slots redraw and tell the backend).
+    if (m_show3dRendering != sw.rendering3d) {
+        m_show3dRendering = sw.rendering3d;
+        if (m_layerRowVolume) {
+            if (auto *box = m_layerRowVolume->findChild<QCheckBox *>()) {
+                const QSignalBlocker block(box);
+                box->setChecked(sw.rendering3d);
+            }
+        }
+        this->apply3dRenderingVisibility();
+    }
+    const auto setAction = [](const QPointer<QAction> &action, bool on) {
+        if (action && action->isChecked() != on)
+            action->setChecked(on);
+    };
+    setAction(this->actionShowCuttingPlane, sw.cuttingPlane);
+    if (m_cuttingPlaneOpacitySlider && m_cuttingPlaneOpacitySlider->value() != sw.cuttingPlanePercent)
+        m_cuttingPlaneOpacitySlider->setValue(sw.cuttingPlanePercent);
+    setAction(this->actionShow3dWcsAxes, sw.axes3d);
+    setAction(this->actionShowWcsAxes, sw.skyGrid);
+    setAction(m_actColourBars, sw.colourBars);
+    if (m_cinematicCheck && m_cinematicCheck->isChecked() != sw.cinematic)
+        m_cinematicCheck->setChecked(sw.cinematic);
+    // The ray-traced light last: it draws what the rest of the view says, and its
+    // panel starts from the settings the output before had.
+    if (sw.raytraced && m_rtCheck && !m_rtCheck->isChecked()) {
+        m_rtPendingState = sw.raytrace;
+        m_rtCheck->setChecked(true);
+    }
+}
+
+// ── The replacement takes the old window's place ─────────────────────────────
+
+void vtkWindowCube::takeSeriesPlace(vtkWindowCube *old)
+{
+    if (!old)
+        return;
+    m_seriesReplaced = old;
+    m_seriesReplacedLook = visivo::windowswap::lookOf(old);
+    m_seriesRevealPending = true;
+    m_seriesRevealScheduled = false;
+    m_seriesRevealWait.start();
+    visivo::windowswap::stage(this, old, m_seriesReplacedLook);
+    // Whatever happens to its plane, it is shown at last.
+    QTimer::singleShot(kRevealGiveUpMs, this, [this]() { this->revealSeriesWindow(); });
+    this->checkSeriesReveal();
+}
+
+void vtkWindowCube::checkSeriesReveal()
+{
+    if (!m_seriesRevealPending || m_seriesRevealScheduled)
+        return;
+    if (!vs::readyToShow(m_seriesViewKept, m_seriesCarryPending, m_seriesPlaneDrawn,
+                         m_seriesRevealWait.elapsed(), kRevealGiveUpMs))
+        return;
+    // A moment to paint it, while it cannot be seen.
+    m_seriesRevealScheduled = true;
+    QTimer::singleShot(kPaintSettleMs, this, [this]() { this->revealSeriesWindow(); });
+}
+
+void vtkWindowCube::revealSeriesWindow()
+{
+    if (!m_seriesRevealPending)
+        return;
+    m_seriesRevealPending = false;
+    visivo::windowswap::reveal(this, m_seriesReplaced, m_seriesReplacedLook);
+    m_seriesReplaced.clear();
+    // The keyboard where the user had it (their window was the active one).
+    QWidget *target = nullptr;
+    switch (m_seriesFocusKind) {
+    case 1: target = m_seriesSlider; break;
+    case 2: target = m_seriesPrevious; break;
+    case 3: target = m_seriesPlay; break;
+    case 4: target = m_seriesNext; break;
+    default: break;
+    }
+    if (target && target->isEnabled())
+        target->setFocus(Qt::OtherFocusReason);
 }

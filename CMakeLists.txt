@@ -446,6 +446,8 @@ set(PROJECT_SOURCES
         src/gui/PaneLayoutModel.h
         src/gui/ViewportRefitGate.h
         src/gui/WindowPlacement.h
+        src/gui/WindowSwap.h
+        src/gui/WindowSwap.cpp
         src/app/WindowGeometry.h
         src/gui/InspectorPanel.cpp
         src/gui/InspectorPanel.h

@@ -17,4 +17,5 @@ private slots:
     void anEmptyViewHasNothingToDetail();
     void aRowResolvesToItsAddedField();
     void theOverviewLineStaysShort();
+    void layerControls_showOnlyWithAnAddedField();
 };

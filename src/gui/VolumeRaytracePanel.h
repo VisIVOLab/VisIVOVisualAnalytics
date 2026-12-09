@@ -44,6 +44,12 @@ public:
     bool thresholdDarkens() const;
     void setThresholdDarkens(bool on);
 
+    /// Every control's value, by name, to put back in another panel of the same
+    /// kind (the next output of a run's timeline keeps the look). setState
+    /// changes no signal: the caller draws after it.
+    QJsonObject state() const;
+    void setState(const QJsonObject &state);
+
     bool projected() const;
     /// The request fields these settings set (app/routers/volume_render.py,
     /// VolumeRenderRequest) without the dataset, box, cameras, size, tone.

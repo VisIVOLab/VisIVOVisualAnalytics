@@ -692,8 +692,10 @@ be read, are skipped, and the card says how many. A catalogue opened from
 several files at once has no timeline.
 
 Each linked quantity window moves with the step and keeps its quantity (by
-column name), colour map, stretch, representation, size, render budget,
-camera and position. The colour range is recomputed for the new output. A
+column name), colour map, stretch, representation, size (by column name), render
+budget, the splats' width, the ray-traced light, the axes, box and shells
+switches, camera and position. The new window takes the old one's place without
+a visible swap: the same frame, screen, zoomed state and keyboard focus. The colour range is recomputed for the new output. A
 missing quantity, or an output that fails to open, is reported in the status
 bar. The selection is cleared at every step: a row in one output is not
 claimed to be the same particle in the next.

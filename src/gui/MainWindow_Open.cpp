@@ -1449,29 +1449,20 @@ void MainWindow::openViewerFromOpenedDataset(const QString &openedPath,
                               opened.spectralAxisType, opened.spectralAxisUnit);
 
     if (auto *stepped = qobject_cast<vtkWindowCube *>(win); stepped && replacing) {
-        // In the place the old window had, as it had it: no jump of the window
-        // between outputs. The old one goes once this one is up.
-        if (stepped->seriesWindowMaximised()) {
-            win->setGeometry(stepped->seriesWindowGeometry());
-            win->showMaximized();
-        } else {
-            win->setGeometry(stepped->seriesWindowGeometry());
-            win->show();
-        }
-        // Out of sight at once (transparent first: the window system animates a
-        // window that closes), so nothing of the old window plays next to the
-        // new one; the close itself follows.
-        replacing->setWindowOpacity(0.0);
-        replacing->hide();
-        QMetaObject::invokeMethod(replacing, &QWidget::close, Qt::QueuedConnection);
+        // The same window, as far as the user can tell: this one is put over the
+        // old one, drawn unseen, and takes its place (frame, Space, zoomed state,
+        // z-order, keyboard) when its first plane is drawn, the old one closing in
+        // the same turn (WindowSwap.h). No raise or activation of its own: the old
+        // window's active state is what it takes over.
         // The old output's dataset is not closed here: the old window holds it
         // and lets go when it is destroyed, which closes it unless another
         // window or dialog still uses it (DatasetHolds, #683).
+        stepped->takeSeriesPlace(replacing);
     } else {
         visivo::showMaximisedOn(win, visivo::screenForNewWindow(this));
+        win->raise();
+        win->activateWindow();
     }
-    win->raise();
-    win->activateWindow();
     noteOpenEnded(record, u"done"_s);   // the end of an open, for "Last 5 jobs"
 }
 

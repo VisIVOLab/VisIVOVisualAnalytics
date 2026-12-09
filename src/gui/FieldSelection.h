@@ -38,6 +38,15 @@ inline QString detailedField(const QStringList &names, const QString &wanted,
     return names.size() > 1 ? names.last() : names.first();
 }
 
+/// Whether FIELDS shows the layer controls (the slice layout, this window's own
+/// variable's row, tick and weight): only once another field is added. With none,
+/// they have nothing to combine, and the weight slider read as the cutting plane's
+/// opacity.
+inline bool showsLayerControls(int addedFields)
+{
+    return addedFields > 0;
+}
+
 /// The added field whose Session Data row is @p productId: @p rows are (name,
 /// row id) of the added fields. Empty when the row is not a field's.
 inline QString fieldOfRow(const QList<QPair<QString, QString>> &rows, const QString &productId)
