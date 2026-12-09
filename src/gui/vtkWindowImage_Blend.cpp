@@ -8,9 +8,11 @@
 #include "LayerListModel.h"
 #include "RgbToolBlock.h"
 #include "ToolRowText.h"
+#include "WorkspaceChrome.h"
 #include "app/LayerSelection.h"
 
 #include <QCheckBox>
+#include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -640,6 +642,15 @@ double vtkWindowImage::layerWavelengthMetres(int row)
 void vtkWindowImage::setMakeRgbToolOn(bool on)
 {
     if (!on) {
+        // Clicked while another tool's block covers this one: the entry brings
+        // the block back, as the RGB... button does, instead of switching the
+        // tool off behind the user's back. A second click, with it in front,
+        // switches it off.
+        if (m_rgbBlock && m_workspaceChrome && m_workspaceChrome->inspectorPanel()
+            && !m_rgbBlock->isVisible()) {
+            this->m_actMakeRgb->setChecked(true);   // runs this again, for "on"
+            return;
+        }
         this->unmountToolBlock(kMakeRgbTool, m_rgbBlock);
         // Deleted: it is rebuilt from the layers each time the tool is switched
         // on, so its list starts as the layer cards say.
@@ -661,6 +672,9 @@ void vtkWindowImage::setMakeRgbToolOn(bool on)
                          &vtkWindowImage::applyRgbComposite);
         QObject::connect(block, &RgbToolBlock::addImageRequested, this,
                          &vtkWindowImage::addLayerFromBrowser);
+        // No Inspector: closing its tool window with the X switches the tool off.
+        QObject::connect(block, &RgbToolBlock::windowClosed, this,
+                         [this]() { this->m_actMakeRgb->setChecked(false); });
         m_rgbBlock = block;
     }
     this->mountToolBlock(kMakeRgbTool, m_rgbBlock);

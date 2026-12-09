@@ -4,6 +4,7 @@
 
 #include "app/BackendClient.h"
 
+#include <QAbstractItemDelegate>
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -71,6 +72,10 @@ RegionPropertiesBlock::RegionPropertiesBlock(const Backend &backend, QWidget *pa
     addWidget(m_multiStyle);
     m_multiStyle->hide();
     connect(m_style, &RegionStyleEditor::edited, this, [this]() { m_styleEdited = true; });
+    // Enter in the style's number boxes applies too (the default button's job).
+    for (RegionStyleEditor *editor : { m_style, m_multiStyle })
+        for (QLineEdit *edit : editor->findChildren<QLineEdit *>())
+            connect(edit, &QLineEdit::returnPressed, this, &RegionPropertiesBlock::applyOnEnter);
 
     m_applyButton = addButton(u"Apply"_s, /*primary=*/true);
     QPushButton *close = addButton(u"Close"_s);
@@ -78,7 +83,7 @@ RegionPropertiesBlock::RegionPropertiesBlock(const Backend &backend, QWidget *pa
     connect(close, &QPushButton::clicked, this, &RegionPropertiesBlock::closeRequested);
     connect(m_name, &QLineEdit::textEdited, this, &RegionPropertiesBlock::markEdited);
     // Enter applies, as the default button of the dialog did.
-    connect(m_name, &QLineEdit::returnPressed, this, &RegionPropertiesBlock::apply);
+    connect(m_name, &QLineEdit::returnPressed, this, &RegionPropertiesBlock::applyOnEnter);
 
     // A drag on screen sends a region per mouse move; only the last one needs
     // converting.
@@ -320,6 +325,13 @@ void RegionPropertiesBlock::rebuildFields()
                                                                 : m_vertices->rowCount() - 1);
             markEdited();
         });
+        // Enter in a cell commits it and closes the editor with SubmitModelCache
+        // (a click elsewhere or Tab closes it another way): that is an Apply.
+        connect(m_vertices->itemDelegate(), &QAbstractItemDelegate::closeEditor, this,
+                [this](QWidget *, QAbstractItemDelegate::EndEditHint hint) {
+                    if (hint == QAbstractItemDelegate::SubmitModelCache)
+                        applyOnEnter();
+                });
         m_fieldsForm->addRow(u"Vertices"_s, m_vertices);
         m_fieldsForm->addRow(QString(), rowButtons);
     } else {
@@ -330,7 +342,7 @@ void RegionPropertiesBlock::rebuildFields()
             // A sexagesimal position must fit whole (fitControls sizes it).
             e->setProperty(kNumberSample, u"-00:00:00.0000"_s);
             connect(e, &QLineEdit::textEdited, this, &RegionPropertiesBlock::markEdited);
-            connect(e, &QLineEdit::returnPressed, this, &RegionPropertiesBlock::apply);
+            connect(e, &QLineEdit::returnPressed, this, &RegionPropertiesBlock::applyOnEnter);
         }
         m_fieldsForm->addRow(u"Centre %1"_s.arg(lonName), m_lon);
         m_fieldsForm->addRow(u"Centre %1"_s.arg(latName), m_lat);
@@ -347,6 +359,8 @@ void RegionPropertiesBlock::rebuildFields()
             if (!m_filling)
                 markEdited();
         });
+        connect(spin->findChild<QLineEdit *>(), &QLineEdit::returnPressed, this,
+                &RegionPropertiesBlock::applyOnEnter);
         m_fieldsForm->addRow(label, spin);
         m_sizes.push_back(spin);
     }
@@ -362,6 +376,8 @@ void RegionPropertiesBlock::rebuildFields()
             if (!m_filling)
                 markEdited();
         });
+        connect(m_angle->findChild<QLineEdit *>(), &QLineEdit::returnPressed, this,
+                &RegionPropertiesBlock::applyOnEnter);
         m_fieldsForm->addRow(u"Angle"_s, m_angle);
     }
     // The fields are new: size them to what they show, as the block does when
@@ -369,10 +385,41 @@ void RegionPropertiesBlock::rebuildFields()
     fitControls();
 }
 
+void RegionPropertiesBlock::showEvent(QShowEvent *event)
+{
+    ToolParamBlock::showEvent(event);
+    // Shown again after another tool had the Inspector: catch up with the
+    // region as it is now, unless the user left numbers half typed.
+    if (m_stale && !m_dirty)
+        showInCurrentFrame();
+}
+
+void RegionPropertiesBlock::applyOnEnter()
+{
+    // After the field's own editingFinished, which is where a spin box commits
+    // what was typed: Apply reads the numbers, so they must be committed first.
+    // One Apply however many signals the key press raised.
+    if (m_enterQueued)
+        return;
+    m_enterQueued = true;
+    QTimer::singleShot(0, this, [this]() {
+        m_enterQueued = false;
+        apply();
+    });
+}
+
 void RegionPropertiesBlock::showInCurrentFrame()
 {
     if (m_region.id <= 0)
         return;
+    // A block parked behind another tool's (or in a closed dock) is not looked
+    // at: converting every region that moves on screen for nobody would cost the
+    // backend a request per move. showEvent() catches up.
+    if (!isVisible()) {
+        m_stale = true;
+        return;
+    }
+    m_stale = false;
     if (m_fieldsShape != static_cast<int>(m_region.shape))
         rebuildFields();
     const FrameChoice frame = currentFrame();
@@ -467,18 +514,18 @@ void RegionPropertiesBlock::apply()
     }
     if (m_region.id <= 0)
         return;
+    // Spin boxes commit a typed value on focus loss; Apply must not race that.
+    // Before the check below: committing is what marks the numbers edited.
+    for (QDoubleSpinBox *s : m_sizes)
+        s->interpretText();
+    if (m_angle)
+        m_angle->interpretText();
     // Only the style changed: the numbers are not read back (a sky frame would
     // send them through the backend and round them for nothing).
     if (!m_dirty) {
         finishApply(m_region);
         return;
     }
-    // Spin boxes commit a typed value on focus loss; Apply must not race that.
-    for (QDoubleSpinBox *s : m_sizes)
-        s->interpretText();
-    if (m_angle)
-        m_angle->interpretText();
-
     const FrameChoice frame = currentFrame();
     QJsonObject typed;
     QString why;

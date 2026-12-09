@@ -25,6 +25,8 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QLineEdit>
 #include <QHeaderView>
 #include <QListWidget>
 #include <QPushButton>
@@ -338,6 +340,90 @@ private slots:
                      qPrintable((polygon ? QStringLiteral("polygon:\n") : QStringLiteral("circle:\n"))
                                 + clipped));
         }
+    }
+
+    void regionPropertiesEnterApplies()
+    {
+        // Enter in the name, a size, the angle or a vertex cell is an Apply, as
+        // the dialog's default button was; typed numbers are read, not lost.
+        visivo::regions::Region r;
+        r.id = 1;
+        r.name = QStringLiteral("Box");
+        r.shape = visivo::regions::Shape::Box;
+        r.center = { 50, 60 };
+        r.size = { 10, 20 };
+        RegionPropertiesBlock block({});
+        block.show();
+        block.showRegion(r);
+        QApplication::processEvents();
+        visivo::regions::Region edited;
+        int applied = 0;
+        QObject::connect(&block, &RegionPropertiesBlock::regionEdited, &block,
+                         [&](const visivo::regions::Region &e) {
+                             edited = e;
+                             ++applied;
+                         });
+        // The first size field: the number boxes of the region's own style are
+        // another widget's children.
+        QDoubleSpinBox *width = nullptr;
+        for (QDoubleSpinBox *spin : block.findChildren<QDoubleSpinBox *>()) {
+            const bool inStyle = spin->parentWidget()
+                    && QByteArray(spin->parentWidget()->metaObject()->className())
+                            == "RegionStyleEditor";
+            if (!inStyle && !width)
+                width = spin;
+        }
+        QVERIFY(width);
+        width->findChild<QLineEdit *>()->selectAll();
+        QTest::keyClicks(width->findChild<QLineEdit *>(), QStringLiteral("33"));
+        QTest::keyClick(width->findChild<QLineEdit *>(), Qt::Key_Return);
+        QTRY_COMPARE(applied, 1);
+        QCOMPARE(edited.size[0], 33.0);
+
+        // Enter in the style's line width applies it too, and the width is kept.
+        QDoubleSpinBox *lineWidth = nullptr;
+        for (QDoubleSpinBox *spin : block.findChildren<QDoubleSpinBox *>())
+            if (spin->parentWidget()
+                && QByteArray(spin->parentWidget()->metaObject()->className()) == "RegionStyleEditor"
+                && spin->isVisible() && !lineWidth)
+                lineWidth = spin;
+        QVERIFY(lineWidth);
+        lineWidth->findChild<QLineEdit *>()->selectAll();
+        QTest::keyClicks(lineWidth->findChild<QLineEdit *>(), QStringLiteral("4"));
+        QTest::keyClick(lineWidth->findChild<QLineEdit *>(), Qt::Key_Return);
+        QTRY_COMPARE(applied, 2);
+        QCOMPARE(edited.lineWidth, 4.0);
+    }
+
+    void regionPropertiesDoesNotConvertWhileHidden()
+    {
+        // A block behind another tool's does not follow region moves; it catches
+        // up when it is shown again.
+        visivo::regions::Region r;
+        r.id = 1;
+        r.shape = visivo::regions::Shape::Circle;
+        r.center = { 10, 10 };
+        r.radius = 5;
+        RegionPropertiesBlock block({});
+        block.showRegion(r);   // hidden: nothing is filled yet
+        const auto x = block.findChildren<QLineEdit *>();
+        QString before;
+        for (QLineEdit *e : x)
+            before += e->text();
+        r.center = { 77, 88 };
+        block.setRegion(r);
+        QTest::qWait(150);
+        QString hiddenText;
+        for (QLineEdit *e : block.findChildren<QLineEdit *>())
+            hiddenText += e->text();
+        QCOMPARE(hiddenText, before);
+        block.show();
+        QTRY_VERIFY(block.findChildren<QLineEdit *>().size() > 0);
+        // The pixel frame counts from 1: 77 is read as 78.
+        bool shown = false;
+        for (QLineEdit *e : block.findChildren<QLineEdit *>())
+            shown = shown || e->text().startsWith(QStringLiteral("78"));
+        QVERIFY(shown);
     }
 
     void regionPropertiesFollowsTheSelection()

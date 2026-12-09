@@ -16,7 +16,7 @@ Session Data tree, the region properties editor or the overlays:
 | Listed, selected, hidden, renamed, undone, saved | `RegionList`, `RegionSessionController` |
 | Drag a vertex, move the path | `HandleKind::Vertex` and the overlay's handles |
 | Add or remove a vertex | `withVertexInserted`, `withVertexRemoved`, in the region's right-click menu (now in both viewers; `nearestVertex` tells which vertex a click means) |
-| Type the vertices, in pixels or a sky frame | `RegionPropertiesDialog` |
+| Type the vertices, in pixels or a sky frame | `RegionPropertiesBlock` |
 | ds9 `segment`, CRTF | `backend/app/regions.py` |
 | The PV tool's path | `Path from region` in the cube, `Extract PV in Linked Cube` from an image |
 

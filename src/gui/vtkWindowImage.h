@@ -940,7 +940,7 @@ private:
     std::optional<visivo::regions::Region> draftRegion() const;
     /// The finished draft joins the list and is selected; the draft is cleared.
     int commitDraftRegion();
-    /// Redraw the list, refresh the readout, the properties dialog and the
+    /// Redraw the list, refresh the readout, the Region Properties block and the
     /// actions after any change to it.
     void onRegionListChanged();
     void refreshRegionListOverlay();

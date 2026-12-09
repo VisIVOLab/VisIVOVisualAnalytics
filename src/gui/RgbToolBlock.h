@@ -45,6 +45,11 @@ signals:
     void applyRequested(const std::vector<int> &chosen, const std::vector<int> &left);
     /// A file that is not a layer yet: it joins the list when it has loaded.
     void addImageRequested();
+    /// The tool window (a window without an Inspector) was closed with its X.
+    void windowClosed();
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
 
 private:
     void addRow(int row, bool ticked);

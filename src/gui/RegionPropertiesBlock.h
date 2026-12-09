@@ -89,6 +89,9 @@ signals:
     /// Apply in the multi-selection form: change these fields of these regions.
     void stylesEdited(const std::vector<int> &ids, const visivo::regions::StyleChange &change);
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 private:
     using Done = std::function<void(const BackendRegionConvertResult &)>;
     void convert(const QJsonArray &regions, const QString &toFrame, const QString &unit, Done done);
@@ -100,6 +103,8 @@ private:
     void fillFields(const visivo::regions::RegionFields &fields);
     visivo::regions::RegionFields readFields() const;
     void apply();
+    /// Enter in a field: Apply, once the field has committed its text.
+    void applyOnEnter();
     void finishApply(visivo::regions::Region edited);
     void markEdited();
     void updateMode();
@@ -109,6 +114,8 @@ private:
     Backend m_backend;
     visivo::regions::Region m_region;
     int m_fieldsShape{ -1 };   ///< the shape the field widgets are built for
+    bool m_enterQueued{ false };   ///< an Apply from Enter is waiting for the event loop
+    bool m_stale{ false };     ///< the numbers were not refreshed while the block was hidden
     bool m_dirty{ false };     ///< the user typed something not yet applied
     bool m_filling{ false };   ///< the block itself is writing the fields
     bool m_styleEdited{ false };   ///< the user changed a style field, not yet applied

@@ -3,6 +3,7 @@
 #include "LayerBlend.h"
 
 #include <QAbstractItemModel>
+#include <QCloseEvent>
 #include <QListWidget>
 #include <QModelIndex>
 #include <QPersistentModelIndex>
@@ -88,6 +89,14 @@ void RgbToolBlock::onModelReset()
         item->setData(kIndexRole, QVariant::fromValue(QPersistentModelIndex(m_layers->index(row, 0))));
         item->setText(m_layers->index(row, 0).data(Qt::DisplayRole).toString());
     }
+}
+
+void RgbToolBlock::closeEvent(QCloseEvent *event)
+{
+    ToolParamBlock::closeEvent(event);
+    // In the Inspector the block is only hidden, never closed.
+    if (isWindow())
+        emit windowClosed();
 }
 
 void RgbToolBlock::addRow(int row, bool ticked)
