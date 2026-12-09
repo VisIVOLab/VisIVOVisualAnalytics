@@ -149,15 +149,76 @@ def _quantized(s: np.ndarray) -> bool:
     return np.unique(probe).size < 0.5 * probe.size
 
 
-def default_threshold(sample: np.ndarray, n_voxels: int) -> float:
-    """The noise threshold of ``sample`` (see :func:`noise_threshold`), or its
-    99th percentile where the data is not noise around a median."""
-    t = noise_threshold(sample, n_voxels)
-    if t is not None:
-        return t
-    s = np.asarray(sample).ravel()
+#: Where the default threshold of data that is not noise sits between its
+#: median and its maximum, on the scale the view will draw (a fraction of the
+#: way). The median is the bulk of the field and the maximum the end of the
+#: colour scale, so the cut keeps the upper part of the bulk and the structure
+#: above it. Rendering a PLUTO density with 6 decades (Inferno, Log, Composite):
+#: the 99th percentile left a 1 % slab (a thin band at one end of the box),
+#: while a quarter of the way keeps about 40 % of the voxels, the cavity and
+#: the shocks inside included. Far enough from the median that a field whose
+#: bulk is a flat floor with a numerical ripple (a vacuum around a blob) does
+#: not turn into a fog.
+STRUCTURE_FRACTION = 0.25
+
+#: A positive field that spans this many times its minimum is drawn on a log
+#: scale (the client's ``fields::prefersLog``, FieldOverlay.h): its cut is then
+#: placed along the logarithm.
+LOG_SCALE_DYNAMIC_RANGE = 1e3
+
+#: A signed field (a velocity component: values on both sides of zero) has its
+#: bulk at zero and its structure in a sparse tail, so a cut a quarter of the
+#: way to the maximum would be far out in the tail (0.2 % of the voxels of a
+#: jet's velocity). Its default threshold is the value above which this share
+#: of the voxels lies. Rendered on the three velocity components of a PLUTO jet
+#: (linear, Inferno, Composite): 0.5 % shows the jet with the bulk left out on
+#: all three, 1 % fills the box on one of them (a boundary layer of one plane is
+#: 0.3 to 0.7 % of the voxels) and 3 % on two, 10 % on all; 0.2 % is a thin
+#: sparse trace.
+SIGNED_SHARE = 0.005
+
+
+def prefers_log(low: float, high: float) -> bool:
+    """Whether a field with this ``low``..``high`` range opens on a log scale:
+    positive, over three decades (the client's rule, FieldOverlay.h)."""
+    return low > 0.0 and math.isfinite(high) and high / low >= LOG_SCALE_DYNAMIC_RANGE
+
+
+def structure_threshold(sample: np.ndarray) -> float:
+    """The default threshold of data that is not noise around a median (a
+    simulation's field): :data:`STRUCTURE_FRACTION` of the way from its median
+    to its maximum, along the log scale for a positive field of many decades
+    (:func:`prefers_log`), else along the values; for a signed field (values on
+    both sides of zero) the value above which :data:`SIGNED_SHARE` of the voxels
+    lie. The cut is thus placed where
+    the view's opacity ramp will start, and the volume opens with its structure
+    drawn: an opacity that begins at a high percentile left such fields
+    (a 99th percentile: 1 % of the voxels) a thin band. A constant field gives
+    its value (nothing is above it). 0 for an empty sample."""
+    # In float64: a float32 sample near its limit overflows the median's sum.
+    s = np.asarray(sample, dtype=np.float64).ravel()
     s = s[np.isfinite(s)]
-    return float(np.percentile(s, 99.0)) if s.size else 0.0
+    if not s.size:
+        return 0.0
+    med, lo, hi = float(np.median(s)), float(s.min()), float(s.max())
+    if not hi > med:
+        return med
+    if lo < 0.0 < hi:
+        # A sample value, not an interpolation between two (which overflows at the limit).
+        return float(np.quantile(s, 1.0 - SIGNED_SHARE, method="lower"))
+    if prefers_log(lo, hi):
+        return math.exp(math.log(med) + STRUCTURE_FRACTION * (math.log(hi) - math.log(med)))
+    return (1.0 - STRUCTURE_FRACTION) * med + STRUCTURE_FRACTION * hi
+
+
+def default_threshold(sample: np.ndarray, n_voxels: int, simulation: bool = False) -> float:
+    """The noise threshold of ``sample`` (see :func:`noise_threshold`), or
+    :func:`structure_threshold` where the data is not noise around a median.
+    A ``simulation`` volume has no noise to read, whatever its histogram looks
+    like (a velocity component is symmetric about zero, a pressure has a narrow
+    core): it takes :func:`structure_threshold` straight away."""
+    t = None if simulation else noise_threshold(sample, n_voxels)
+    return t if t is not None else structure_threshold(sample)
 
 
 def stride_for(n_voxels: int, target: int = 5_000_000) -> int:
@@ -278,7 +339,7 @@ def _is_connected(values: np.ndarray, neighbours: np.ndarray, med: float,
 
 
 def structured_defaults(sample: np.ndarray, pieces: Iterable[np.ndarray],
-                        n_voxels: int) -> Defaults:
+                        n_voxels: int, simulation: bool = False) -> Defaults:
     """The default threshold and colour range of a cube from its noise
     (``sample``, as :func:`default_threshold` takes it) and from 3-D
     ``pieces`` of it (:func:`array_pieces`, or bricks), which show whether the
@@ -294,7 +355,13 @@ def structured_defaults(sample: np.ndarray, pieces: Iterable[np.ndarray],
     is above the brightest connected one (so a cube whose maximum is real
     emission keeps it): from the median less 5 σ to the 99.9th percentile of
     the connected voxels.
+
+    A ``simulation`` volume (a field of a run: no noise, no channels) takes
+    :func:`structure_threshold` and no range.
     """
+    if simulation:
+        # No noise, no channels, no spikes: the structure rule alone.
+        return Defaults(structure_threshold(sample), None, None)
     fit = noise_fit(sample, n_voxels)
     if fit is None:
         return Defaults(default_threshold(sample, n_voxels), None, None)

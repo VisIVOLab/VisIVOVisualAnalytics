@@ -465,7 +465,7 @@ async def cube_reduced_bin(
     """The reduced cube as raw 8- or 16-bit voxels (x fastest), with its value
     range and its default threshold in headers (mean: the noise rule on the
     reduced cube; max: the full cube's threshold; a simulation volume: the
-    99th percentile), and its value scale (``X-Visivo-Scale``: on ``log`` the
+    structure rule), and its value scale (``X-Visivo-Scale``: on ``log`` the
     codes are of log10 of the values, over ``X-Visivo-Log-Range``). From the cube it reads the
     whole cube, from the pyramid one level; it takes a compute slot."""
     from ..compute import worker_cube_reduced

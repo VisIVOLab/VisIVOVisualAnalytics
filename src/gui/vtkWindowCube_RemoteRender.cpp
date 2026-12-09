@@ -1183,6 +1183,8 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
     // A view drawn only on the backend learns the data's range here.
     if (this->m_remoteRangeKnown)
         this->chooseDefaultScale(this->m_remoteDataMin, this->m_remoteDataMax);
+    // A mask that turns up after the scale was chosen brings the masked default.
+    this->adoptMaskedDefaultScale();
     this->refreshDefaultMaskSwitch();
     // The switch says what the user wants; a session whose mask turned up now (or
     // that is new) still draws plain until it is told (#769).
@@ -1193,8 +1195,11 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
         this->pushDefaultMaskToRemote();
     // The field was set with its signals blocked: the colour bar's caption
     // ("threshold N") would keep the backend's first value.
-    if (levels.threshold)
+    if (levels.threshold) {
         this->refreshVolumeColorbar();
+        // ...and so would the share under the slider (the field was set quietly).
+        this->updateThresholdShare(ui->lineThreshold->text().toDouble());
+    }
     // The colour map editor of a view with no voxels here opens on this range:
     // one open before the backend answered learns it now.
     if (rangeChanged)

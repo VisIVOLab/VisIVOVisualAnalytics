@@ -533,7 +533,7 @@ class PipelineMixin:
                     nonzero = sample[sample != 0.0]
                     if nonzero.size > 1000:
                         self._default_threshold = default_threshold(
-                            nonzero, self._cube_np.size)
+                            nonzero, self._cube_np.size, self._is_simulation())
                     else:
                         self._default_threshold = self._vmin + 0.05 * (
                             self._vmax - self._vmin)
@@ -585,7 +585,7 @@ class PipelineMixin:
                     # (Blanks were read as 0: default_threshold leaves zeros out.)
                     defaults = structured_defaults(
                         sample, array_pieces(self._cube_np) if self._has_spectral_axis() else [],
-                        self._cube_np.size)
+                        self._cube_np.size, self._is_simulation())
                     self._default_threshold = defaults.threshold
                     self._default_range = clamp_range(defaults.low, defaults.high,
                                                       self._vmin, self._vmax)

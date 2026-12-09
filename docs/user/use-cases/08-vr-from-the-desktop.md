@@ -97,7 +97,7 @@ and then send a simulation volume to the same headset.
 
 12. The page treats it as a simulation. The density spans seven decades, so it
     arrives on a log scale; the box has the grid's proportions and its axes
-    are X, Y and Z. The default threshold is the 99th percentile. Spectral
+    are X, Y and Z. The default threshold is the one the desktop starts from (a quarter of the way from the median to the maximum, along the log scale). Spectral
     tools (lasso, spectrum, moments, PV) are greyed, with the reason.
 
     <!-- Screenshot pending (see SHOTLIST.md): img/08-vr-from-the-desktop-4.png -->

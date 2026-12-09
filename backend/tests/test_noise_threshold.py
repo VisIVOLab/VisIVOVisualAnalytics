@@ -6,8 +6,9 @@ import numpy as np
 import pytest
 from scipy.stats import norm
 
-from app.noise_threshold import (NOISE_VOXELS, _MAX_TAIL_EXCESS, default_threshold,
-                                 noise_threshold)
+from app.noise_threshold import (NOISE_VOXELS, SIGNED_SHARE, STRUCTURE_FRACTION, _MAX_TAIL_EXCESS,
+                                 default_threshold, noise_threshold, prefers_log,
+                                 structure_threshold, structured_defaults)
 
 N = 2_000_000
 
@@ -73,9 +74,83 @@ def test_blanks_read_as_zero_are_left_out():
     np.random.default_rng(7).lognormal(0.0, 1.0, N).astype(np.float32),       # skewed, positive
     np.full(500, 1.0, dtype=np.float32),                                       # too few values
 ])
-def test_data_that_is_not_noise_keeps_the_percentile(values):
+def test_data_that_is_not_noise_takes_the_structure_threshold(values):
     assert noise_threshold(values, values.size) is None
-    assert default_threshold(values, values.size) == pytest.approx(np.percentile(values, 99.0))
+    assert default_threshold(values, values.size) == pytest.approx(structure_threshold(values))
+
+
+def _stratified_density(n=2_000_000, decades=6.0, seed=11):
+    """A density that falls by ``decades`` along one axis (a stratified
+    atmosphere: the dense end holds a few per cent of the voxels, the median is
+    in the middle of the scale), with a cavity of low density inside it."""
+    rng = np.random.default_rng(seed)
+    z = rng.random(n) ** 0.6                       # more voxels towards the dilute end
+    rho = 10.0 ** (1.3 - decades * z) * np.exp(0.15 * rng.standard_normal(n))
+    cavity = rng.random(n) < 0.05
+    rho[cavity] *= 1e-2
+    return rho.astype(np.float32)
+
+
+def test_a_wide_density_opens_with_its_structure_above_the_cut_not_a_thin_band():
+    rho = _stratified_density()
+    t = default_threshold(rho, rho.size)
+    share = float(np.mean(rho > t))
+    # The 99th percentile (the former rule) kept 1 % of the voxels.
+    assert float(np.mean(rho > np.percentile(rho, 99.0))) == pytest.approx(0.01, abs=1e-3)
+    assert 0.2 <= share <= 0.7
+    # ...and it is a quarter of the way up the LOG scale from the median.
+    med, hi = float(np.median(rho)), float(rho.max())
+    assert t == pytest.approx(med * (hi / med) ** STRUCTURE_FRACTION, rel=1e-6)
+
+
+def test_a_floor_with_a_ripple_around_a_blob_does_not_become_a_fog():
+    rng = np.random.default_rng(12)
+    n = 1_000_000
+    field = 1e-6 * (1.0 + 1e-3 * rng.standard_normal(n))     # vacuum with a numerical ripple
+    blob = rng.random(n) < 0.01
+    field[blob] = 10.0 ** rng.uniform(-3.0, 2.0, int(blob.sum()))
+    field = field.astype(np.float32)
+    t = default_threshold(field, n)
+    assert t > 1e-6 * 1.01                                    # clear of the ripple
+    above = field > t
+    assert not np.any(above & ~blob)                          # nothing of the floor
+    assert 0.3 * blob.mean() <= above.mean() <= blob.mean()
+
+
+def test_a_field_of_few_decades_is_cut_along_its_values():
+    rng = np.random.default_rng(13)
+    field = (10.0 + rng.gamma(2.0, 3.0, N)).astype(np.float32)   # positive, within a factor of ~5
+    assert not prefers_log(float(field.min()), float(field.max()))
+    t = structure_threshold(field)
+    med, hi = float(np.median(field)), float(field.max())
+    assert t == pytest.approx(med + STRUCTURE_FRACTION * (hi - med), rel=1e-6)
+
+
+def test_a_constant_field_has_nothing_above_its_cut_and_an_empty_sample_is_zero():
+    field = np.full(1000, 7.0, dtype=np.float32)
+    assert structure_threshold(field) == 7.0
+    assert not np.any(field > structure_threshold(field))
+    assert structure_threshold(np.array([np.nan, np.inf])) == 0.0
+    assert structure_threshold(np.empty(0, dtype=np.float32)) == 0.0
+
+
+def test_extreme_finite_values_give_a_finite_cut_inside_the_range():
+    for field in (np.array([3e38, 3e38, 3e38, 1e-30], dtype=np.float32),
+                  np.array([-1e308, -1e308, 1e308]),
+                  np.array([1e-320, 1e-320, 1.0])):
+        t = structure_threshold(field)
+        assert np.isfinite(t)
+        assert float(field.min()) <= t <= float(field.max())
+
+
+def test_the_log_scale_rule_is_the_clients():
+    # fields::prefersLog (FieldOverlay.h): positive and a maximum over 1000 times the minimum.
+    assert prefers_log(1e-5, 20.0)
+    assert prefers_log(1.0, 1000.0)
+    assert not prefers_log(1.0, 999.0)
+    assert not prefers_log(0.0, 1e9)
+    assert not prefers_log(-1.0, 1e9)
+    assert not prefers_log(1.0, float("inf"))
 
 
 def test_nan_is_ignored():
@@ -128,3 +203,48 @@ def test_the_cut_does_not_depend_on_where_the_blanks_are_in_the_sample():
     first = noise_threshold(np.concatenate([zeros, noise]), 1_000_000)
     last = noise_threshold(np.concatenate([noise, zeros]), 1_000_000)
     assert first == pytest.approx(last, rel=1e-6)
+
+
+# ── A simulation's field: no noise rule, whatever its histogram looks like ──
+
+def _jet_velocity(n=N, seed=21):
+    """A velocity component: the bulk is a quiet, nearly symmetric core about
+    zero and the structure a sparse tail of outflow of both signs."""
+    rng = np.random.default_rng(seed)
+    v = 1e-4 * rng.standard_normal(n)
+    jet = rng.random(n) < 0.02
+    v[jet] = rng.normal(0.0, 0.03, int(jet.sum()))
+    return v.astype(np.float32)
+
+
+def test_a_signed_field_starts_at_its_upper_share():
+    v = _jet_velocity()
+    t = structure_threshold(v)
+    assert float(np.mean(v > t)) == pytest.approx(SIGNED_SHARE, abs=1e-3)
+    # The cut sits in the tail, clear of the quiet core about zero.
+    assert t > 10 * float(np.std(v[np.abs(v) < 5e-4]))
+
+
+def test_a_simulation_never_takes_the_noise_rule():
+    # The jet velocity looks like noise about a median (symmetric, centred): the
+    # noise rule answers it...
+    v = _jet_velocity()
+    assert noise_threshold(v, v.size) is not None
+    # ...and a simulation flag skips it, in both entry points.
+    assert default_threshold(v, v.size, simulation=True) == pytest.approx(structure_threshold(v))
+    assert structured_defaults(v, [], v.size, simulation=True) == (structure_threshold(v), None, None)
+    # A radio cube (no flag) is as before.
+    assert default_threshold(v, v.size) == pytest.approx(noise_threshold(v, v.size))
+    assert structured_defaults(v, [], v.size).threshold == pytest.approx(noise_threshold(v, v.size))
+
+
+def test_a_narrow_positive_field_is_taken_for_noise_unless_it_is_a_simulation():
+    # A pressure with a narrow core and a tail: the noise rule reads it as noise
+    # (a cut set by the core's spread); a simulation takes the structure rule.
+    rng = np.random.default_rng(22)
+    p = np.exp(rng.standard_normal(N) * 0.3 - 16.0).astype(np.float32)
+    p[: N // 100] *= 30.0
+    assert noise_threshold(p, p.size) is not None
+    flagged = default_threshold(p, p.size, simulation=True)
+    assert flagged == pytest.approx(structure_threshold(p))
+    assert flagged != pytest.approx(default_threshold(p, p.size))

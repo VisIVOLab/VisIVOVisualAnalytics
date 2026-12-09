@@ -387,11 +387,12 @@ gives its three `axes` from the header's linear axis (`method: "linear"`,
 each with `spacing`, the CDELT), no velocities, and `noise_sigma`, `beam`,
 `rest_frequency_hz` and `pixel_scale_arcsec` `null`: a simulation has no
 noise, beam or rest line. Its default threshold (`default_threshold`, and
-`reduced_bin`'s `X-Visivo-Threshold`) is the 99th percentile of the values
-(of the stride sample, of the level-0 brick sample, or of the reduced cube for
-`mean`), the desktop's own default for data that is not noise about a median,
-instead of the noise rule, which a field symmetric about zero (a velocity
-component) would pass. `default_threshold_method` says which rule was used.
+`reduced_bin`'s `X-Visivo-Threshold`) is the structure rule's
+(`noise_threshold.structure_threshold`, the rule the desktop's 3-D view starts
+from, [method](../methods/cube-viewer.md)) on the values (of the stride sample,
+of the level-0 brick sample, or of the reduced cube for `mean`), instead of the
+noise rule, which a field symmetric about zero (a velocity component) would
+pass. `default_threshold_method` says which rule was used.
 
 **`reduced_info`** answers JSON, without reducing the cube: `full_shape` and
 `reduced_shape` (`[width, height, depth]`), `factors` (`[fx, fy, fz]`),
@@ -415,7 +416,7 @@ left in or a baseline ripple; `null` when it cannot be measured, for example on
 constant data),
 `noise_sigma_method` (how, in words; empty with no σ), `default_threshold_method`
 (the threshold's rule in words: the noise rule, or for a simulation volume
-the 99th percentile), `simulation` (see above), `spacing` (`[x, y, z]`, the
+the structure rule), `simulation` (see above), `spacing` (`[x, y, z]`, the
 header's step per full-resolution voxel along each axis in its unit, signed,
 the CD matrix included; `null` for an axis without one), `object` (the
 header's OBJECT: a VBT volume's field name), `rest_frequency_hz`

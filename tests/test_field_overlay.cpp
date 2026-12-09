@@ -54,6 +54,17 @@ void TestFieldOverlay::aSignedOrNarrowFieldStaysLinear()
     QVERIFY(!prefersLog(1.0, std::nan("")));
 }
 
+void TestFieldOverlay::aCubeThroughItsLineMaskOpensOnSqrt()
+{
+    // A radio line cube (noise around zero) drawn through its default mask.
+    QCOMPARE(defaultScale(-0.01, 0.5, true), LutScale::Mode::Sqrt);
+    // No mask (continuum, a non-line cube): unchanged, linear.
+    QCOMPARE(defaultScale(-0.01, 0.5, false), LutScale::Mode::Linear);
+    // Positive data over three decades is Log whatever the mask says.
+    QCOMPARE(defaultScale(1e-9, 1.0, true), LutScale::Mode::Log);
+    QCOMPARE(defaultScale(1e-9, 1.0, false), LutScale::Mode::Log);
+}
+
 void TestFieldOverlay::everyStretchOfTheWindowIsOfferedToAnAddedField()
 {
     // The combo lists LutScale's modes in order: its index is the mode.

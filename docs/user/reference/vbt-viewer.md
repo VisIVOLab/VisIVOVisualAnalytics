@@ -91,8 +91,11 @@ FITS cube. Each field is read in place from the `.bin`, without a copy.
   [PLUTO](pluto-output.md#physical-units).
 - Colours: a positive field spanning three decades or more opens on a Log
   scale. Set the scale and range with *Edit* next to the colour map.
-- Threshold: starts at the field's 99th percentile, so 1 % of the voxels are
-  drawn; the share above it is shown under the slider.
+- Threshold: starts a quarter of the way from the field's median to its
+  maximum (along the log scale for a positive field of many decades), so the
+  structure and not a thin band of the densest voxels is drawn; a velocity-like
+  field (values of both signs) starts at its upper 0.5 %. The share above it is
+  shown under the slider.
 - Tools: everything that treats the grid as a 3-D field works (slices,
   isosurfaces, moments, channel maps, regions, statistics, the kinematic
   lasso, export). The 0th moment is the projection along Z; *Extract Spectrum*

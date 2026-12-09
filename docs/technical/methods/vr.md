@@ -1465,7 +1465,8 @@ backend says it is a *simulation volume* and the page treats it as one:
   slices are greyed with the reason. The *Box region* gives the statistics of
   a box. Instead of the velocity range, *Range* has a **clipping plane** you
   hold and tilt with the controller, or a slab of two parallel planes
-  ([controls](../../user/reference/vr.md), #369). The default threshold is the 99th percentile of the values, not the
+  ([controls](../../user/reference/vr.md), #369). The default threshold is the simulation rule
+  (`noise_threshold.structure_threshold`, as on the desktop), not the
   noise rule. The readout gives X, Y, Z in the axes' unit, the cell, and the
   value.
 

@@ -80,10 +80,10 @@ export async function runSimulationChecks({ c, check, waitFor, base, token, pyth
   check(`${L}: the box follows the grid spacing (1 : 0.75 : 0.75), not the voxel counts`,
     s.extent.every((v, i) => Math.abs(v - want[i]) < 1e-9) && s.zStretch === 1, JSON.stringify(s.extent));
   check(`${L}: the selection tool is the Box region (no Kinematic Lasso or Spectrum probe)`, s.tool === 'box', s.tool);
-  // Values shown are values: the threshold label is the 99th percentile in g/cm3-like units, not -5.x.
+  // Values shown are values: the threshold label is the default threshold (the structure rule) in g/cm3-like units, not -5.x.
   const thrText = await c.evaluate(`document.getElementById('thr-value').textContent`);
   const shown = Number((thrText.match(/-?\d[\d.]*e[-+]\d+|-?\d+\.\d+/) || [''])[0]);
-  check(`${L}: the threshold is shown as a value (the 99th percentile), not its logarithm`,
+  check(`${L}: the threshold is shown as a value (the default threshold), not its logarithm`,
     shown > 0 && Math.abs(shown / s.thr - 1) < 0.05, `"${thrText}" vs ${s.thr.toExponential(3)}`);
   // The page's own panel: no σ presets, no velocity stretch, no spectral wording.
   const dom = await c.evaluate(`(() => { const $ = (id) => document.getElementById(id);
@@ -117,7 +117,10 @@ export async function runSimulationChecks({ c, check, waitFor, base, token, pyth
     const st = window.__vrState; return RO.readoutLines('EXPLORE', [0.5, 0.5, 0.5], { info: st.info, cube: st.cube, texScale: st.texScale }); })()`);
   check(`${L}: the readout gives X, Y, Z and a value, no channel`, Array.isArray(ro) && ro.length === 4 && /^X /.test(ro[1]) && /^Z .*voxel/.test(ro[2])
     && !/ch \d|km\/s/.test(ro.join(' ')) && /e-\d+/.test(ro[3]), JSON.stringify(ro));
-  // At its default threshold (the 99th percentile) the shell is a thin one; at the 90th it fills the box.
+  // The default threshold is the structure rule, no longer the 99th percentile, so the two cuts are
+  // pressed by name: at the 99th the shell is a thin one; at the 90th it fills the box.
+  await c.evaluate(`window.__vrMenu.act({ type: 'press', id: 'pct:99' })`);
+  await new Promise((r) => setTimeout(r, 300));
   const at99 = await c.evaluate('window.__vrDrawnFraction()');
   await c.evaluate(`window.__vrMenu.act({ type: 'press', id: 'pct:90' })`);
   await new Promise((r) => setTimeout(r, 300));

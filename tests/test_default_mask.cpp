@@ -166,6 +166,59 @@ void TestDefaultMask::aGridPastTheMasksLastSampleIsClamped()
     QCOMPARE(axisIndex(1, -3., Sampling{}, Sampling::strided(2), 2).front(), 0);
 }
 
+void TestDefaultMask::theShareThroughTheMaskCountsOnlyTheVoxelsDrawn()
+{
+    // The 4 x 2 x 1 cube above: columns 1 to 3 are in the mask (2, 3, 4, 6, 7, 8).
+    const std::array<int, 3> dims{ 4, 2, 1 };
+    const std::array<int, 3> maskDims{ 2, 1, 1 };
+    const std::vector<float> src{ 1, 2, 3, 4, 5, 6, 7, 8 };
+    const std::uint8_t mask[2] = { 0, 1 };
+    const Sampling grid = Sampling::strided(2);
+    const auto xs = axisIndex(4, 0., Sampling{}, grid, 2);
+    const auto ys = axisIndex(2, 0., Sampling{}, grid, 1);
+    const auto zs = axisIndex(1, 0., Sampling{}, grid, 1);
+    // Above 3.5: 4, 5, 6, 7, 8 of the eight; the 5 is outside the mask, so 4 of 8
+    // are drawn (the share of ALL the voxels, not of the kept ones).
+    const auto share = shareAboveMasked(src.data(), dims, mask, maskDims, xs, ys, zs, 3.5, -9.0);
+    QVERIFY(share);
+    QCOMPARE(*share, 0.5);
+    // Nothing drawn above the top; no voxel at all: none.
+    QCOMPARE(*shareAboveMasked(src.data(), dims, mask, maskDims, xs, ys, zs, 100.0, -9.0), 0.0);
+    QVERIFY(!shareAboveMasked(src.data(), dims, mask, maskDims, xs, ys, zs, 0.0, 100.0));
+    QVERIFY(!shareAboveMasked(nullptr, dims, mask, maskDims, xs, ys, zs, 0.0, -9.0));
+    // Only a voxel outside the mask is above the threshold: nothing is drawn.
+    bool any = true;
+    QCOMPARE(*shareAboveMasked(src.data(), dims, mask, maskDims, xs, ys, zs, 4.5, -9.0, 1u << 21, &any),
+             3.0 / 8.0);
+    QVERIFY(any);
+    std::vector<float> excludedOnly{ 9, 0, 0, 0, 9, 0, 0, 0 };   // 9 in column 0 only
+    any = true;
+    QCOMPARE(*shareAboveMasked(excludedOnly.data(), dims, mask, maskDims, xs, ys, zs, 5.0, -9.0, 1u << 21,
+                               &any),
+             0.0);
+    QVERIFY(!any);
+}
+
+void TestDefaultMask::aSampledShareVisitsEveryColumn()
+{
+    // 3 x 3 x 3, only the middle column kept: a stride of 3 would read column 0.
+    const std::array<int, 3> dims{ 3, 3, 3 };
+    const std::vector<float> src(27, 1.f);
+    std::vector<std::uint8_t> mask(27, 0);
+    for (std::size_t i = 0; i < mask.size(); ++i)
+        mask[i] = (i % 3 == 1) ? 1 : 0;
+    const auto ids = axisIndex(3, 0., Sampling{}, Sampling{}, 3);
+    const auto share = shareAboveMasked(src.data(), dims, mask.data(), dims, ids, ids, ids, 0.0, -1.0, 9);
+    QVERIFY(share);
+    QVERIFY(*share > 0.2 && *share < 0.5);   // 1/3, read from a sample
+    // The drawn voxels are only between the sample's steps: found by the scan.
+    std::vector<std::uint8_t> one(27, 0);
+    one[13] = 1;
+    bool any = false;
+    shareAboveMasked(src.data(), dims, one.data(), dims, ids, ids, ids, 0.0, -1.0, 9, &any);
+    QVERIFY(any);
+}
+
 void TestDefaultMask::voxelsOutsideTheMaskTakeTheInvisibleValue()
 {
     // A 4 x 2 x 1 cube from a 2 x 1 x 1 mask on a stride-2 grid.
