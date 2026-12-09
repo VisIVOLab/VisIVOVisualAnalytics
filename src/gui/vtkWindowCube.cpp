@@ -16873,7 +16873,7 @@ void vtkWindowCube::handle3dPickEvent(const std::array<int, 2> &eventPos)
 }
 
 void vtkWindowCube::applySpectrumPick(const double world[3], bool planeHit, int rayChannel,
-                                      bool mark)
+                                      bool mark, int sliceChannel)
 {
     // Map world XY (in cube-image coords) → voxel index on the current slice.
     auto *cubeImage = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
@@ -16952,7 +16952,8 @@ void vtkWindowCube::applySpectrumPick(const double world[3], bool planeHit, int 
     }
     const int voxelZ = (rayChannel >= 0)
             ? this->clampRemoteSliceIndex(hitZ)
-            : this->clampRemoteSliceIndex(ui->spinSlice->value() - 1);
+            : this->clampRemoteSliceIndex(sliceChannel >= 0 ? sliceChannel
+                                                            : ui->spinSlice->value() - 1);
 
     this->probeValid = true;
     // updateProbePlot() early-returns if probeModeActive==false; the 3D pick is an explicit

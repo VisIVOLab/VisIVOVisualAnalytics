@@ -10,6 +10,7 @@
 #include "TestPlaneRayPick.h"
 
 #include "PlaneRayPick.h"
+#include "RemotePickGuard.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -326,4 +327,51 @@ void TestPlaneRayPick::aClickPastTheCubeIsOutsideAndABackFacingPlaneIsNoHit()
     onEye.position = onEye.focal;
     QVERIFY(!visivo::planepick::pickPlane(onEye, 1.0, 0.5, 0.5, 0, kNx, kNy).has_value());
     QVERIFY(!visivo::planepick::pickPlane(c, 0.0, 0.5, 0.5, kPlane, kNx, kNy).has_value());
+}
+
+void TestPlaneRayPick::aDelayedAnswerIsUsedOnlyInTheViewItWasAskedFor()
+{
+    using visivo::planepick::ViewRevision;
+    using visivo::planepick::answerStillValid;
+    ViewRevision asked;
+    asked.click = 7;
+    asked.session = QStringLiteral("session-a");
+    asked.remoteShown = true;
+    asked.channel = 94;
+    asked.viewCommands = 12;
+
+    // Nothing moved while the camera was on its way.
+    QVERIFY(answerStillValid(asked, asked));
+
+    // Each of these makes the answer stale, on its own.
+    ViewRevision now = asked;
+    now.click = 8;   // another click
+    QVERIFY(!answerStillValid(asked, now));
+    now = asked;
+    now.channel = 95;   // the channel changed: the plane the ray was cut with is gone
+    QVERIFY(!answerStillValid(asked, now));
+    now = asked;
+    now.session = QStringLiteral("session-b");   // a replacement session
+    QVERIFY(!answerStillValid(asked, now));
+    now = asked;
+    now.remoteShown = false;   // switched to Local meanwhile
+    QVERIFY(!answerStillValid(asked, now));
+    now = asked;
+    now.viewCommands = 13;   // a turn, zoom, preset or resize was sent
+    QVERIFY(!answerStillValid(asked, now));
+
+    // A click made while the picture was not the backend's is never answered.
+    ViewRevision local = asked;
+    local.remoteShown = false;
+    QVERIFY(!answerStillValid(local, local));
+}
+
+void TestPlaneRayPick::theCameraIsAskedOnlyOnceTheViewHasBeenStill()
+{
+    using visivo::planepick::settleWaitMs;
+    QCOMPARE(settleWaitMs(-1, 300), 0);     // no view command was ever sent
+    QCOMPARE(settleWaitMs(5000, 300), 0);   // long ago
+    QCOMPARE(settleWaitMs(300, 300), 0);    // exactly settled
+    QCOMPARE(settleWaitMs(0, 300), 300);    // just now: the whole window
+    QCOMPARE(settleWaitMs(120, 300), 180);  // what is left of it
 }

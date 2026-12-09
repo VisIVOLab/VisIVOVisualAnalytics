@@ -82,6 +82,15 @@ public:
                      fitted);
     }
 
+    /// View commands sent so far (a turn, pan, zoom, resize or any state command
+    /// of the viewer) and how long ago the last went: what the viewer needs to
+    /// tell that the view it asked the backend about has moved since.
+    quint64 viewCommandCount() const { return m_viewCommands; }
+    qint64 msSinceViewCommand() const
+    {
+        return m_sinceViewCommand.isValid() ? m_sinceViewCommand.elapsed() : -1;
+    }
+
     /// The last frame the stream showed (null before the first), as decoded:
     /// what Save View As keeps of a view drawn on the server.
     QImage currentFrame() const { return m_currentFrame; }
@@ -229,6 +238,14 @@ private:
 
     // Mouse drag tracking for rotation.
     bool m_dragActive{ false };
+    Qt::MouseButton m_dragButton{ Qt::NoButton };   ///< the button that began the drag
+    quint64 m_viewCommands{ 0 };
+    QElapsedTimer m_sinceViewCommand;
+    void noteViewCommand()
+    {
+        ++m_viewCommands;
+        m_sinceViewCommand.restart();
+    }
     QPointF m_pressPos;       ///< where the left press began (a click is a release near it)
     bool m_dragMoved{ false };   ///< the pointer left the click radius since the press
     int m_lastMouseX{ 0 };

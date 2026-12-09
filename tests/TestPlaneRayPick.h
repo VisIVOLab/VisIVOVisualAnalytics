@@ -18,4 +18,6 @@ private slots:
     void aWidePictureUsesItsOwnAspect();
     void theBackendsCameraJsonIsTakenAsIs();
     void aClickPastTheCubeIsOutsideAndABackFacingPlaneIsNoHit();
+    void aDelayedAnswerIsUsedOnlyInTheViewItWasAskedFor();
+    void theCameraIsAskedOnlyOnceTheViewHasBeenStill();
 };

@@ -5,6 +5,7 @@
 #include "ContourLayer.h"
 #include "theme/DockWidgets.h"
 #include "ContourSets.h"
+#include "RemotePickGuard.h"
 #include "RemoteSessionRecovery.h"
 #include "WcsAxisTicks.h"
 #include "ViewportRefitGate.h"
@@ -1882,7 +1883,13 @@ protected:
     /// becomes the probe, its spectrum the live one. @p planeHit: the point
     /// is on the cutting plane; @p rayChannel the channel a volume ray hit
     /// (-1: the displayed slice). @p mark: draw the marker in the local scene.
-    void applySpectrumPick(const double world[3], bool planeHit, int rayChannel, bool mark);
+    /// @p sliceChannel: the channel of the plane the point was cut on, when it
+    /// is not the one the slice controls show now (-1: they decide).
+    void applySpectrumPick(const double world[3], bool planeHit, int rayChannel, bool mark,
+                           int sliceChannel = -1);
+    /// What a Remote pick is made against now (RemotePickGuard.h): its answer
+    /// is used only while this is still what it was at the click.
+    visivo::planepick::ViewRevision remotePickRevision() const;
     quint64 m_remotePickRequest{ 0 };   ///< a camera answer for an older click is dropped
     QJsonArray raytraceBox() const;
     QJsonObject raytraceRequest() const;
