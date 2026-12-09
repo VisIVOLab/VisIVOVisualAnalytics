@@ -24,6 +24,8 @@ private slots:
     void aRegionMapsFromItsOwnOrigin();
     void aGridPastTheMasksLastSampleIsClamped();
     void voxelsOutsideTheMaskTakeTheInvisibleValue();
+    void theShareThroughTheMaskCountsOnlyTheVoxelsDrawn();
+    void aSampledShareVisitsEveryColumn();
     void aRefinedBlockKeepsTheVoxelsThePreviewKeeps();
     void aMaskSwitchReplaysTheRequestOnItsWayFirst();
     void aSessionIsToldTheSwitchOnceItsMaskIsKnown();

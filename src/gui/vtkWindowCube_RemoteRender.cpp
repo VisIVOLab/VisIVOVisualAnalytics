@@ -1195,8 +1195,11 @@ void vtkWindowCube::adoptRemoteLevels(const QJsonObject &answer)
         this->pushDefaultMaskToRemote();
     // The field was set with its signals blocked: the colour bar's caption
     // ("threshold N") would keep the backend's first value.
-    if (levels.threshold)
+    if (levels.threshold) {
         this->refreshVolumeColorbar();
+        // ...and so would the share under the slider (the field was set quietly).
+        this->updateThresholdShare(ui->lineThreshold->text().toDouble());
+    }
     // The colour map editor of a view with no voxels here opens on this range:
     // one open before the backend answered learns it now.
     if (rangeChanged)

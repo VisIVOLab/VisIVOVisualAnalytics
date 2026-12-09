@@ -378,7 +378,8 @@ keeps the switch where it is, and a threshold or range you typed with it.
 
 - *Threshold* (slider and field in *DISPLAY, 3D*): voxels below it are
   transparent; the isosurface is drawn at it. The share of voxels above it is
-  written underneath (*1.00 % of voxels above*). It applies in MIP and MinIP
+  written underneath (*1.00 % of voxels above*); drawn through the default mask, it
+  counts the voxels inside the mask above the threshold, of all the voxels. It applies in MIP and MinIP
   too.
 - Colour range (*Min* and *Max* in the LUT editor): values below Min take the
   first colour, above Max the last. It is independent of the threshold.

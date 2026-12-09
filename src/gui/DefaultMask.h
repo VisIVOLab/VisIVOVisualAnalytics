@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -322,6 +323,69 @@ inline std::size_t applyMask(const float *src, float *dst, const std::array<int,
         }
     }
     return kept;
+}
+
+/// The share (0..1) of ALL the voxels of ``src`` (finite and above ``sentinel``)
+/// that are drawn above ``threshold`` through the mask: inside it and above the
+/// threshold. The same index maps as applyMask; a large cube is read with a
+/// stride (about ``maxSamples`` voxels), one that shares no factor with the row
+/// or the plane (else it reads a few columns only). None when no voxel counts.
+/// ``anyAbove`` (when given) says whether a drawn voxel above the threshold
+/// exists at all: when the sample finds none, the whole cube is scanned for one.
+/// The "share of voxels above" under the threshold slider of a cube drawn
+/// through its mask: the unmasked share counts the noise the mask leaves out.
+inline std::optional<double> shareAboveMasked(const float *src, const std::array<int, 3> &dims,
+                                              const std::uint8_t *mask,
+                                              const std::array<int, 3> &maskDims,
+                                              const std::vector<int> &xs, const std::vector<int> &ys,
+                                              const std::vector<int> &zs, double threshold,
+                                              double sentinel, std::size_t maxSamples = 1u << 21,
+                                              bool *anyAbove = nullptr)
+{
+    if (anyAbove)
+        *anyAbove = false;
+    const std::size_t nx = static_cast<std::size_t>(std::max(0, dims[0]));
+    const std::size_t ny = static_cast<std::size_t>(std::max(0, dims[1]));
+    const std::size_t nz = static_cast<std::size_t>(std::max(0, dims[2]));
+    const std::size_t n = nx * ny * nz;
+    if (!src || !mask || n == 0)
+        return std::nullopt;
+    std::size_t step = maxSamples > 0 && n > maxSamples ? n / maxSamples : 1;
+    // Coprime with the row and the plane: every column and row is visited.
+    while (step > 1 && (std::gcd(step, nx) != 1 || std::gcd(step, nx * ny) != 1))
+        ++step;
+    const std::size_t mx = static_cast<std::size_t>(maskDims[0]);
+    const std::size_t my = static_cast<std::size_t>(maskDims[1]);
+    const auto drawnAbove = [&](std::size_t i, float v) {
+        if (!(v > threshold))
+            return false;
+        const std::size_t x = i % nx;
+        const std::size_t y = (i / nx) % ny;
+        const std::size_t z = i / (nx * ny);
+        return mask[static_cast<std::size_t>(zs[z]) * mx * my + static_cast<std::size_t>(ys[y]) * mx
+                    + static_cast<std::size_t>(xs[x])]
+                != 0;
+    };
+    std::size_t counted = 0, above = 0;
+    for (std::size_t i = 0; i < n; i += step) {
+        const float v = src[i];
+        if (!std::isfinite(v) || !(v > sentinel))
+            continue;
+        ++counted;
+        if (drawnAbove(i, v))
+            ++above;
+    }
+    if (counted == 0)
+        return std::nullopt;
+    if (anyAbove) {
+        *anyAbove = above > 0;
+        // None in the sample: a few drawn voxels may still lie between its steps.
+        for (std::size_t i = 0; step > 1 && above == 0 && i < n && !*anyAbove; ++i) {
+            const float v = src[i];
+            *anyAbove = std::isfinite(v) && v > sentinel && drawnAbove(i, v);
+        }
+    }
+    return static_cast<double>(above) / static_cast<double>(counted);
 }
 
 /// A block of a refined level (the level-of-detail view, #769) through the same

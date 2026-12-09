@@ -7102,18 +7102,61 @@ void vtkWindowCube::updateThresholdShare(double threshold)
     // drawn only on the backend has none here, and says nothing.
     auto *image = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
     std::optional<double> share;
-    if (image && image->GetScalarType() == VTK_FLOAT && image->GetNumberOfPoints() > 1)
+    std::optional<bool> someAbove;   // set where the masked view knows it
+    const bool floats = image && image->GetScalarType() == VTK_FLOAT && image->GetNumberOfPoints() > 1;
+    if (floats && this->m_defaultMaskWanted && this->activeDefaultMask()) {
+        // Drawn through the default mask (Local, or Remote, whose session draws
+        // through its own): the voxels drawn above the threshold, not the noise
+        // the mask leaves out. From the mask on the preview grid; a view with no
+        // preview mask here says nothing rather than the unmasked share.
+        bool any = false;
+        share = this->maskedThresholdShare(image, threshold, &any);
+        someAbove = any;
+    } else if (floats) {
         share = visivo::shareAbove(static_cast<const float *>(image->GetScalarPointer()),
                                    static_cast<std::size_t>(image->GetNumberOfPoints()),
                                    threshold, this->currentCubeInvisibleSentinel);
+    }
     this->m_thresholdShareLabel->setVisible(share.has_value());
     if (share) {
         // None of the sampled voxels above, but the data goes higher: a few.
         double range[2] = { 0.0, 0.0 };
         image->GetScalarRange(range);
         this->m_thresholdShareLabel->setText(
-                visivo::shareAboveText(*share, /*someAbove=*/range[1] > threshold));
+                visivo::shareAboveText(*share, someAbove.value_or(range[1] > threshold)));
     }
+}
+
+std::optional<double> vtkWindowCube::maskedThresholdShare(vtkImageData *image, double threshold,
+                                                          bool *someAbove) const
+{
+    const auto &maskDims = this->m_defaultMaskDims;
+    const std::size_t maskVoxels = static_cast<std::size_t>(std::max(0, maskDims[0]))
+            * static_cast<std::size_t>(std::max(0, maskDims[1]))
+            * static_cast<std::size_t>(std::max(0, maskDims[2]));
+    if (!image || maskVoxels == 0 || static_cast<std::size_t>(this->m_defaultMaskData.size()) != maskVoxels
+        || image->GetNumberOfScalarComponents() != 1)
+        return std::nullopt;
+    int extent[6];
+    image->GetExtent(extent);
+    const double *origin = image->GetOrigin();
+    const double *spacing = image->GetSpacing();
+    // The mask's index maps assume one unit a voxel (refreshMaskedVolume).
+    if (std::abs(spacing[0] - 1.) > 1e-9 || std::abs(spacing[1] - 1.) > 1e-9
+        || std::abs(spacing[2] - 1.) > 1e-9)
+        return std::nullopt;
+    const std::array<int, 3> dims{ extent[1] - extent[0] + 1, extent[3] - extent[2] + 1,
+                                   extent[5] - extent[4] + 1 };
+    // The same maps the masked copy is made with (refreshMaskedVolume).
+    const CubeLodGeometry::Sampling &display = this->m_displaySampling;
+    const CubeLodGeometry::Sampling &grid = this->m_defaultMaskSampling;
+    const auto xs = visivo::defmask::axisIndex(dims[0], origin[0] + extent[0], display, grid, maskDims[0]);
+    const auto ys = visivo::defmask::axisIndex(dims[1], origin[1] + extent[2], display, grid, maskDims[1]);
+    const auto zs = visivo::defmask::axisIndex(dims[2], origin[2] + extent[4], display, grid, maskDims[2]);
+    return visivo::defmask::shareAboveMasked(
+            static_cast<const float *>(image->GetScalarPointer()), dims,
+            reinterpret_cast<const std::uint8_t *>(this->m_defaultMaskData.constData()), maskDims, xs, ys,
+            zs, threshold, this->currentCubeInvisibleSentinel, std::size_t(1) << 21, someAbove);
 }
 
 void vtkWindowCube::applyThreshold(float value)

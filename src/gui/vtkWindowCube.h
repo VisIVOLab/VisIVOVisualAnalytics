@@ -3637,6 +3637,10 @@ protected:
     /// Under the Threshold slider: the share of voxels above it (ThresholdShare.h).
     QPointer<QLabel> m_thresholdShareLabel;
     void updateThresholdShare(double threshold);
+    /// The share of all voxels that are drawn above ``threshold`` through the
+    /// default mask (None without the mask's voxels on this grid).
+    std::optional<double> maskedThresholdShare(vtkImageData *image, double threshold,
+                                               bool *someAbove = nullptr) const;
     /// After a scale change: colour map (unless ``rebuildColours`` is false:
     /// the LUT editor has built it, over its own range), opacity, slider,
     /// remote and linked views again.
