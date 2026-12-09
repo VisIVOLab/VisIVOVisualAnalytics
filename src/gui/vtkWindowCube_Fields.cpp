@@ -420,6 +420,15 @@ void vtkWindowCube::finishFieldOpen(SimField &f, const QString &datasetId,
     this->requestVariablePlanes();
 }
 
+void vtkWindowCube::resetMainFieldLookWhenAlone()
+{
+    if (!m_fields.empty())
+        return;
+    m_mainFieldShown = true;
+    m_mainFieldOpacity = 1.0;
+    m_mainFieldBarShown = true;
+}
+
 void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
 {
     for (auto it = m_fields.begin(); it != m_fields.end(); ++it) {
@@ -463,6 +472,10 @@ void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
         this->queueVariableReconcile();
         break;
     }
+    // Alone again, this window's variable is the whole view: its tick, weight and bar
+    // switch are no longer shown, so they go back to their start (they would hide the
+    // slice's colour bar, or a layer, with no control left to undo it).
+    this->resetMainFieldLookWhenAlone();
     this->rebuildFieldVolumes();
     this->updateFieldComposite();
     this->rebuildFieldsPanel();
@@ -1360,41 +1373,50 @@ void vtkWindowCube::rebuildFieldsPanel()
     topLayout->addStretch(1);
     layout->addWidget(top);
 
-    m_fieldLayoutCombo = new QComboBox();
-    for (const auto l : { vf::Layout::Layered, vf::Layout::Additive, vf::Layout::Split,
-                          vf::Layout::Mirrored })
-        m_fieldLayoutCombo->addItem(QString::fromLatin1(vf::layoutLabel(l)), int(l));
-    m_fieldLayoutCombo->setCurrentIndex(int(m_fieldLayout));
-    m_fieldLayoutCombo->setToolTip(
-            u"Layered: each field over the one below, by its opacity (and its value, with By value "
-            u"on). Additive: the colours added (the image viewer's Additive blend), by the same "
-            u"weights. Split: the first field left of the seam, the "
-            u"second right of it. Mirrored: the first field reflected about the axis, the second "
-            u"as it is."_s);
-    connect(m_fieldLayoutCombo, &QComboBox::currentIndexChanged, this, [this](int i) {
-        m_fieldLayout = static_cast<vf::Layout>(i);
-        if (m_fieldSeamEdit)
-            m_fieldSeamEdit->setEnabled(vf::usesHalves(m_fieldLayout));
-        this->updateFieldComposite();
-    });
-    m_fieldSeamEdit = new QLineEdit();
-    m_fieldSeamEdit->setPlaceholderText(u"seam"_s);
-    m_fieldSeamEdit->setFixedWidth(kSeamFieldWidth);
-    m_fieldSeamEdit->setToolTip(
-            u"Split: where the first field gives way to the second. Mirrored: where the axis of "
-            u"symmetry is. In the units shown, along the slice's horizontal axis; empty: the "
-            u"middle (Split) or x = 0 (Mirrored)."_s);
-    m_fieldSeamEdit->setEnabled(vf::usesHalves(m_fieldLayout));
-    if (m_fieldSeam)
-        m_fieldSeamEdit->setText(QString::number(*m_fieldSeam, 'g', 6));
-    connect(m_fieldSeamEdit, &QLineEdit::editingFinished, this, [this]() {
-        bool ok = false;
-        const double v = m_fieldSeamEdit->text().toDouble(&ok);
-        m_fieldSeam = ok ? std::optional<double>(v) : std::nullopt;
-        this->updateFieldComposite();
-    });
-    layout->addWidget(makeKeyValueRow(
-            u"Slice layout"_s, makeValueWithAction(m_fieldLayoutCombo.data(), m_fieldSeamEdit.data())));
+    // With no other field added this window's own variable is the whole view: its
+    // weight, its tick and the way fields combine have nothing to act on, so only
+    // "Add Field…" shows (and the weight of one field is not mistaken for the
+    // cutting plane's opacity in LAYERS).
+    const bool layers = vf::showsLayerControls(static_cast<int>(m_fields.size()));
+    m_fieldLayoutCombo = nullptr;
+    m_fieldSeamEdit = nullptr;
+    if (layers) {
+        m_fieldLayoutCombo = new QComboBox();
+        for (const auto l : { vf::Layout::Layered, vf::Layout::Additive, vf::Layout::Split,
+                              vf::Layout::Mirrored })
+            m_fieldLayoutCombo->addItem(QString::fromLatin1(vf::layoutLabel(l)), int(l));
+        m_fieldLayoutCombo->setCurrentIndex(int(m_fieldLayout));
+        m_fieldLayoutCombo->setToolTip(
+                u"Layered: each field over the one below, by its weight (and its value, with By value "
+                u"on). Additive: the colours added (the image viewer's Additive blend), by the same "
+                u"weights. Split: the first field left of the seam, the "
+                u"second right of it. Mirrored: the first field reflected about the axis, the second "
+                u"as it is."_s);
+        connect(m_fieldLayoutCombo, &QComboBox::currentIndexChanged, this, [this](int i) {
+            m_fieldLayout = static_cast<vf::Layout>(i);
+            if (m_fieldSeamEdit)
+                m_fieldSeamEdit->setEnabled(vf::usesHalves(m_fieldLayout));
+            this->updateFieldComposite();
+        });
+        m_fieldSeamEdit = new QLineEdit();
+        m_fieldSeamEdit->setPlaceholderText(u"seam"_s);
+        m_fieldSeamEdit->setFixedWidth(kSeamFieldWidth);
+        m_fieldSeamEdit->setToolTip(
+                u"Split: where the first field gives way to the second. Mirrored: where the axis of "
+                u"symmetry is. In the units shown, along the slice's horizontal axis; empty: the "
+                u"middle (Split) or x = 0 (Mirrored)."_s);
+        m_fieldSeamEdit->setEnabled(vf::usesHalves(m_fieldLayout));
+        if (m_fieldSeam)
+            m_fieldSeamEdit->setText(QString::number(*m_fieldSeam, 'g', 6));
+        connect(m_fieldSeamEdit, &QLineEdit::editingFinished, this, [this]() {
+            bool ok = false;
+            const double v = m_fieldSeamEdit->text().toDouble(&ok);
+            m_fieldSeam = ok ? std::optional<double>(v) : std::nullopt;
+            this->updateFieldComposite();
+        });
+        layout->addWidget(makeKeyValueRow(
+                u"Slice layout"_s, makeValueWithAction(m_fieldLayoutCombo.data(), m_fieldSeamEdit.data())));
+    }
 
     // The overview: one line per field, this window's then the ones added. The
     // field whose settings follow is the one selected here or in Session Data.
@@ -1448,15 +1470,16 @@ void vtkWindowCube::rebuildFieldsPanel()
                 ? QString()
                 : QString::fromLatin1(LutScale::modeLabels()[std::size_t(mode)]);
     };
-    overviewRow(names.first(), m_mainFieldShown,
-                [this](bool on) {
-                    m_mainFieldShown = on;
-                    this->rebuildFieldVolumes();
-                    this->updateFieldComposite();
-                    if (ui->vtkCube->renderWindow())
-                        ui->vtkCube->renderWindow()->Render();
-                },
-                u"this window"_s, detail == names.first(), names.first());
+    if (layers)
+        overviewRow(names.first(), m_mainFieldShown,
+                    [this](bool on) {
+                        m_mainFieldShown = on;
+                        this->rebuildFieldVolumes();
+                        this->updateFieldComposite();
+                        if (ui->vtkCube->renderWindow())
+                            ui->vtkCube->renderWindow()->Render();
+                    },
+                    u"this window"_s, detail == names.first(), names.first());
     for (const auto &f : m_fields) {
         const QString name = f->name;
         overviewRow(name, f->shown,
@@ -1473,7 +1496,7 @@ void vtkWindowCube::rebuildFieldsPanel()
     }
 
     // The settings of the field in detail.
-    if (SimField *field = this->fieldNamed(detail); field || detail == names.first()) {
+    if (SimField *field = this->fieldNamed(detail); layers && (field || detail == names.first())) {
         const QString title = field ? field->name : names.first() + u" (this window)"_s;
         auto *head = new QWidget();
         auto *hh = new QHBoxLayout(head);
@@ -1498,9 +1521,11 @@ void vtkWindowCube::rebuildFieldsPanel()
         slider->setRange(0, 100);
         slider->setValue(int(std::lround(opacity * 100.0)));
         slider->setToolTip(field ? u"The field's weight in the slice, and the scale of its 3-D "
-                                   u"opacity curve."_s
-                                 : u"This field's weight in the slice (its 3-D opacity is the "
-                                   u"window's own controls)."_s);
+                                   u"opacity curve (not the cutting plane's opacity, which is "
+                                   u"in LAYERS)."_s
+                                 : u"This field's weight in the slice, against the other "
+                                   u"fields (its 3-D opacity is the window's own controls; "
+                                   u"the cutting plane's opacity is in LAYERS)."_s);
         if (field) {
             const QString fieldName = field->name;
             connect(slider, &QSlider::valueChanged, this, [this, fieldName](int p) {
@@ -1540,7 +1565,7 @@ void vtkWindowCube::rebuildFieldsPanel()
         if (!field) {
             // This window's own field: its colour map, scale and range are the
             // window's DISPLAY section (and its Edit), not repeated here.
-            layout->addWidget(makeKeyValueRow(u"Opacity"_s, slider));
+            layout->addWidget(makeKeyValueRow(u"Weight in slice"_s, slider));
             layout->addWidget(makeKeyValueRow(u"Colour bar"_s, bar));
             auto *note = new QLabel(u"Its colour map, scale and range are in DISPLAY."_s);
             note->setWordWrap(true);
@@ -1606,13 +1631,13 @@ void vtkWindowCube::rebuildFieldsPanel()
                 }
             });
             layout->addWidget(makeKeyValueRow(u"Stretch"_s, makeValueWithAction(scale, gamma)));
-            layout->addWidget(makeKeyValueRow(u"Opacity"_s, slider));
+            layout->addWidget(makeKeyValueRow(u"Weight"_s, slider));
 
             // Opacity by value: the switch and Rev., then the shape and its exponent.
             auto *byOn = new QCheckBox(u"On"_s);
             byOn->setChecked(field->byValue.on);
             byOn->setToolTip(u"Opacity ramps with the value: 0 at Min up to 1 at Max, times the "
-                             u"Opacity above, in the slice (Layered and Additive) and in the 3-D "
+                             u"Weight above, in the slice (Layered and Additive) and in the 3-D "
                              u"box. Off: a constant opacity in the slice, and in the box a ramp "
                              u"from the Threshold."_s);
             auto *shape = new QComboBox();

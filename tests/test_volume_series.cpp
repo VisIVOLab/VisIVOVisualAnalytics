@@ -214,19 +214,74 @@ void TestVolumeSeries::carry_rangesOnlyWhenTheUserFixedThem()
     QVERIFY(!vs::carriesVolumeRange(v));
 }
 
-void TestVolumeSeries::carry_thresholdOnlyForASurfaceOrAFixedRange()
+void TestVolumeSeries::carry_thresholdWhenTheUserSetItOrASurfaceOrAFixedRange()
 {
     vs::View v;
     v.hasThreshold = true;
     v.threshold = 3.5;
-    QVERIFY(!vs::carriesThreshold(v));   // the volume's ramp starts where the data says
+    // Nobody touched it: the next output's default rule applies.
+    QVERIFY(!vs::carriesThreshold(v));
+    // Moved on the slider or typed (m_userSetThreshold): the user's.
+    v.thresholdUserSet = true;
+    QVERIFY(vs::carriesThreshold(v));
+    v.thresholdUserSet = false;
     v.isosurface = true;
     QVERIFY(vs::carriesThreshold(v));    // a surface at a level is that level in every output
     v.isosurface = false;
     v.volumeRangeFixed = true;
     QVERIFY(vs::carriesThreshold(v));
-    v.hasThreshold = false;
+    v.volumeRangeFixed = false;
+    v.thresholdUserSet = true;
+    v.hasThreshold = false;              // no readable value: nothing to carry
     QVERIFY(!vs::carriesThreshold(v));
+}
+
+void TestVolumeSeries::carry_thresholdKeepsTheChosenLevelThroughAnOutputThatClampsIt()
+{
+    // Chosen 5e-6; the output that came in between only spans up to 2e-6, where
+    // the window clamped it: the level handed on is still the chosen one.
+    const std::optional<double> chosen = 5e-6;
+    QCOMPARE(vs::thresholdToCarry(2e-6, chosen, 1e-9, 2e-6), 5e-6);
+    // The user moved it there since: theirs now.
+    QCOMPARE(vs::thresholdToCarry(1e-6, chosen, 1e-9, 2e-6), 1e-6);
+    // A level that fits is carried as shown.
+    QCOMPARE(vs::thresholdToCarry(5e-6, chosen, 1e-9, 1e-5), 5e-6);
+    // None chosen before: what the window shows.
+    QCOMPARE(vs::thresholdToCarry(3.0, std::nullopt, 0.0, 10.0), 3.0);
+    // No usable span: what the window shows.
+    QCOMPARE(vs::thresholdToCarry(3.0, chosen, 5.0, 1.0), 3.0);
+}
+
+void TestVolumeSeries::show_replacementWaitsForItsFirstPlaneAndItsCarry()
+{
+    constexpr qint64 giveUp = 10000;
+    // Nothing drawn yet: stays behind.
+    QVERIFY(!vs::readyToShow(true, true, false, 100, giveUp));
+    // The plane is there but the view's parts still wait for the preview.
+    QVERIFY(!vs::readyToShow(true, true, true, 100, giveUp));
+    // Everything applied.
+    QVERIFY(vs::readyToShow(true, false, true, 100, giveUp));
+    // A window that kept no view has no carry to wait for.
+    QVERIFY(vs::readyToShow(false, true, true, 100, giveUp));
+    QVERIFY(!vs::readyToShow(false, false, false, 100, giveUp));
+    // A slow output is shown anyway after the give-up time.
+    QVERIFY(vs::readyToShow(true, true, false, giveUp, giveUp));
+}
+
+void TestVolumeSeries::carry_switchesStartAsTheWindowDoes()
+{
+    // A view that was never filled in must not switch anything away from the
+    // window's own start.
+    const vs::Switches s;
+    QVERIFY(s.rendering3d);
+    QVERIFY(s.cuttingPlane);
+    QCOMPARE(s.cuttingPlanePercent, 50);
+    QVERIFY(!s.axes3d);
+    QVERIFY(s.skyGrid);
+    QVERIFY(s.colourBars);
+    QVERIFY(!s.cinematic);
+    QVERIFY(s.defaultMask);
+    QVERIFY(!s.raytraced);
 }
 
 void TestVolumeSeries::run_of20Outputs_stepsThroughAllOfThem()

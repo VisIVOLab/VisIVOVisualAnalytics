@@ -25,6 +25,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace visivo::volseries {
 
@@ -172,6 +173,22 @@ struct FieldLook
     double lo{ 0.0 }, hi{ 0.0 }, threshold{ 0.0 };
 };
 
+/// The switches of the 3-D view and of its layers: whatever the user turned on
+/// or off stays so from output to output. The defaults are the window's own.
+struct Switches
+{
+    bool rendering3d{ true };          ///< LAYERS: "3D rendering"
+    bool cuttingPlane{ true };         ///< LAYERS: the cutting plane
+    int cuttingPlanePercent{ 50 };     ///< its opacity
+    bool axes3d{ false };              ///< LAYERS: the 3-D (WCS) axes box
+    bool skyGrid{ true };              ///< the sky grid / axes on the 2-D panes
+    bool colourBars{ true };           ///< the colour bars on the 2-D panes
+    bool cinematic{ false };           ///< cinematic lighting of the volume
+    bool defaultMask{ true };          ///< the line cube's "Default mask" switch
+    bool raytraced{ false };           ///< the ray-traced light is on
+    QJsonObject raytrace;              ///< its settings (VolumeRaytracePanel::state())
+};
+
 /// What the replacement window of a step takes over from the window it
 /// replaces, as plain values. Each part is applied by the window when what it
 /// needs exists: the slice's own parts when the window is made, its camera when
@@ -212,6 +229,9 @@ struct View
     bool isosurface{ false };
     bool hasThreshold{ false };
     double threshold{ 0.0 };
+    bool thresholdUserSet{ false };    ///< moved on the slider, typed, or set by the copilot
+
+    Switches switches;
 
     // The 3-D camera, relative to the data's centre and diagonal.
     bool hasCamera{ false };
@@ -235,12 +255,40 @@ struct View
     bool playing{ false };             ///< the timeline was playing: it goes on
 };
 
-/// Whether the 3-D threshold is carried: a surface at a level is the same level
-/// in every output; the volume's opacity ramp starts where the data's own
-/// default says unless the range was fixed.
+/// Whether the 3-D threshold is carried: one the user set (slider, typed), a
+/// surface at a level (the same level in every output) or one over a colour
+/// range the user fixed. A threshold nobody touched is the default rule's: the
+/// next output starts from its own.
 inline bool carriesThreshold(const View &v)
 {
-    return v.hasThreshold && (v.isosurface || v.volumeRangeFixed);
+    return v.hasThreshold && (v.thresholdUserSet || v.isosurface || v.volumeRangeFixed);
+}
+
+/// The threshold to hand on. @p shown is what the window shows now; @p carried
+/// the level the user chose in an earlier output, which the window had to
+/// clamp into this output's range (@p lo..@p hi) and may not have touched since:
+/// then the chosen level goes on, not the clamped one, so a threshold that
+/// does not fit one output is back where it was in the next that does.
+inline double thresholdToCarry(double shown, const std::optional<double> &carried, double lo,
+                               double hi)
+{
+    if (!carried || !(hi >= lo))
+        return shown;
+    const double clamped = std::clamp(*carried, lo, hi);
+    const double tolerance = 1e-3 * std::max({ std::fabs(clamped), std::fabs(shown), 1e-300 });
+    return std::fabs(clamped - shown) <= tolerance ? *carried : shown;
+}
+
+/// Whether the replacement window of a step may be shown over the one it
+/// replaces: its first plane is drawn and, when the view was kept, every part of
+/// the carry has found its moment; or it has waited @p giveUpMs (an output that
+/// loads slowly is not hidden behind the old window for ever).
+inline bool readyToShow(bool viewKept, bool carryPending, bool planeDrawn, qint64 waitedMs,
+                        qint64 giveUpMs)
+{
+    if (waitedMs >= giveUpMs)
+        return true;
+    return planeDrawn && !(viewKept && carryPending);
 }
 
 /// Whether the volume's colour range and threshold are carried: only a range

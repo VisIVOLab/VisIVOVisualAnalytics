@@ -278,9 +278,11 @@ QWidget *CubeUiAssembler::buildThresholdPage()
         m_comboVolumeMode->setCurrentIndex(0);
         cl->addWidget(m_comboVolumeMode);
 
-        modeCard->setVisible(m_ui->actionVolume->isChecked());
         m_volumeModeCard = modeCard;
+        // Parent first, then show/hide: a visible parentless QFrame becomes
+        // a real top-level window for a moment (the key window flickers).
         root->addWidget(modeCard);
+        modeCard->setVisible(m_ui->actionVolume->isChecked());
     }
 
     // ── Section 2: Rendering Threshold ───────────────────────────────────────
@@ -332,9 +334,9 @@ QWidget *CubeUiAssembler::buildThresholdPage()
         row->addStretch();
         cl->addLayout(row);
 
-        surfCard->setVisible(!m_ui->actionVolume->isChecked());
         m_surfaceColorCard = surfCard;
         root->addWidget(surfCard);
+        surfCard->setVisible(!m_ui->actionVolume->isChecked());
     }
 
     // ── Section 4: Color Map (Volume mode only) ───────────────────────────────
@@ -368,9 +370,9 @@ QWidget *CubeUiAssembler::buildThresholdPage()
         m_btnLutEdit3D->setToolButtonStyle(Qt::ToolButtonTextOnly);
         cl->addWidget(m_btnLutEdit3D);
 
-        cmCard->setVisible(m_ui->actionVolume->isChecked());
         m_colorMapCard = cmCard;
         root->addWidget(cmCard);
+        cmCard->setVisible(m_ui->actionVolume->isChecked());
     }
 
     // ── Camera ROI ────────────────────────────────────────────────────────────
@@ -467,9 +469,9 @@ QWidget *CubeUiAssembler::build2dViewPage()
         m_btnLutEditSlice->setToolButtonStyle(Qt::ToolButtonTextOnly);
         cl->addWidget(m_btnLutEditSlice);
 
-        lutCard->setVisible(initiallySlice);
         m_sliceLutCard = lutCard;
         root->addWidget(lutCard);
+        lutCard->setVisible(initiallySlice);
     }
 
     // ── Section 5: Moment Map Info (Moment mode only) ─────────────────────────
@@ -492,9 +494,9 @@ QWidget *CubeUiAssembler::build2dViewPage()
         cl->addWidget(info);
         m_momentInfoLabel = info;
 
-        momentCard->setVisible(!initiallySlice);
         m_momentInfoCard = momentCard;
         root->addWidget(momentCard);
+        momentCard->setVisible(!initiallySlice);
     }
 
     // ── Section 6: Moment Color Map (Moment mode only) ────────────────────────
@@ -530,9 +532,9 @@ QWidget *CubeUiAssembler::build2dViewPage()
         m_btnLutEditMoment->setToolButtonStyle(Qt::ToolButtonTextOnly);
         cl->addWidget(m_btnLutEditMoment);
 
-        lutCard->setVisible(!initiallySlice);
         m_momentLutCard = lutCard;
         root->addWidget(lutCard);
+        lutCard->setVisible(!initiallySlice);
     }
 
     // ── WCS Axes overlay ──────────────────────────────────────────────────────

@@ -229,8 +229,13 @@ simply not in the series. The section has:
 - *Previous*, *Play* and *Next*. *Play* goes forward every second and a half and
   stops at the last output.
 
-A step opens the next output in place of the one on screen: a new window opens
-where the old one was and the old one closes. What you set up stays:
+A step shows the next output in the window you are in: you see the same window
+change its data. The next output is drawn in a window put exactly over this one
+(same place, size, screen, zoomed state and keyboard focus), where you cannot see
+it, and it takes this one's place, which closes, once its first plane and your
+view are drawn. The focus stays on the control you used (for example *Next*).
+Under it the new output is a window of its own, because the planes, the preview,
+the regions and the products all belong to one output. What you set up stays:
 
 - the variable, the slice axis and the plane;
 - the slice's pan and zoom, and the 3-D camera;
@@ -240,14 +245,21 @@ where the old one was and the old one closes. What you set up stays:
   (or set by a percentile or typed Min/Max), and a 3-D Min/Max typed in the LUT
   editor. Otherwise each output is coloured from its own values, as a
   newly opened output is. Fix the range to compare outputs by colour;
-- the volume or isosurface mode, the blend mode and, for an isosurface or a
-  fixed range, the threshold; the levels of a multi-level isosurface;
+- the volume or isosurface mode, the blend mode and the **3-D threshold when you
+  set it** (the slider, a typed value, an isosurface level or a fixed range): the
+  level you chose goes on from output to output, also through an output whose
+  range cannot hold it. A threshold you never touched is each output's own
+  default, as when it is opened. The levels of a multi-level isosurface stay;
+- the switches of the 3-D view and the layers: *3D rendering*, the cutting plane
+  and its opacity, the 3-D axes, the sky grid and the colour bars on the 2-D
+  panes, *Cinematic lighting*, the *Default mask* switch and the ray-traced light
+  with its settings;
 - the contours (their levels when you typed them, else this output's) and
   whether they are shown;
 - the fields added with *Add Field…* (by name, with their colour map, scale,
   range, threshold and opacity) and how the slice combines them;
-- the display units (physical or code) and where the 3-D view is drawn (Auto,
-  Local or Remote);
+- the panes and what each shows, the display units (physical or code) and where
+  the 3-D view is drawn (Auto, Local or Remote);
 - the window's place and size.
 
 What does not stay: regions, the PV path, the probe, products in *Session Data*
@@ -262,8 +274,10 @@ at the current one, so a step lands on a plane that is already there; the box
 fills in after. An output that does not open (a file still being written) is
 skipped from then on. A step waits until the window has finished loading the
 current output (the full-resolution box too), and *Play* does the same, so it
-never piles up windows that are still reading; the output it leaves is closed on
-the backend. The 3-D camera you set stays when the full-resolution box replaces
+never piles up outputs that are still reading; the output it leaves is closed on
+the backend. If an output is slow to draw, the window you are in stays on screen
+until it is ready (at most ten seconds), and the *TIME SERIES* line says that the
+next output is opening. The 3-D camera you set stays when the full-resolution box replaces
 the preview. An output on another grid than the previous one (a
 restart that changed the resolution) opens without the view, and says so.
 

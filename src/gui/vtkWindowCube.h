@@ -13,6 +13,7 @@
 #include "app/SimulationVolume.h"
 #include "app/AmrView.h"
 #include "app/DatasetUsers.h"
+#include "WindowSwap.h"
 #include "AmrBlockOverlay.h"
 #include "CatalogueOverlayUtils.h"
 #include "CubeOpenPreviewTask.h"
@@ -636,9 +637,12 @@ public:
     /// whether the timeline was playing. Called by the host after the
     /// constructor and the setters that follow it, before the window is shown.
     void adoptSeriesFrom(vtkWindowCube *old);
-    /// Where the window that replaces @p old goes, as it was.
-    QRect seriesWindowGeometry() const { return m_seriesCarry.view.geometry; }
-    bool seriesWindowMaximised() const { return m_seriesCarry.view.maximised; }
+    /// The window this one replaces is still on screen: this one is put over it,
+    /// drawn where nobody can see it, and takes its place (the same frame, Space,
+    /// zoomed state, z-order and keyboard focus) when its first plane and the
+    /// view it took over are drawn, the old one closing in the same turn. Called
+    /// by the host once the window is made and adoptSeriesFrom has run.
+    void takeSeriesPlace(vtkWindowCube *old);
 
     // ── Simulation volumes (issue #524; vtkWindowCube_Simulation.cpp) ────────
     /// The backend's physical units for this variable (null units: none known).
@@ -4296,6 +4300,29 @@ protected:
         /// The panes and docks the window had (applied whatever the grid).
         PaneLayoutState layout;
     };
+    // The replacement window waits behind the one it replaces until it is drawn.
+    QPointer<QWidget> m_seriesReplaced;
+    visivo::windowswap::Look m_seriesReplacedLook;
+    bool m_seriesRevealPending{ false };
+    bool m_seriesRevealScheduled{ false };   ///< ready; being painted before it is shown
+    bool m_seriesViewKept{ false };          ///< the view of the old window was taken over
+    bool m_seriesPlaneDrawn{ false };
+    QElapsedTimer m_seriesRevealWait;
+    /// The control the keyboard was in when a step began (the card's buttons
+    /// are disabled while the next output opens, and the focus moves off them):
+    /// 0 none, 1 slider, 2 Previous, 3 Play, 4 Next.
+    int m_seriesFocusKind{ 0 };
+    /// Shows this window in place of the one it replaces, once.
+    void revealSeriesWindow();
+    void checkSeriesReveal();
+    /// The threshold the user chose in an earlier output, which a window may
+    /// have had to clamp into its own range (visivo::volseries::thresholdToCarry).
+    std::optional<double> m_carriedThreshold;
+    /// The ray-traced light's settings carried from the output before, put in
+    /// its panel when the panel is made.
+    QJsonObject m_rtPendingState;
+    void applySeriesSwitches(const visivo::volseries::Switches &switches);
+    void captureSeriesSwitches(visivo::volseries::Switches &switches) const;
     visivo::volseries::Series m_series;
     QVector<bool> m_seriesAvailable;       ///< false: an output that did not open
     QFutureWatcher<visivo::volseries::Series> m_seriesWatcher;
@@ -4468,6 +4495,9 @@ protected:
     void addField(const QString &name, const QString &path);
     /// @p keepForPanes: a variable a pane still shows stays read, for the pane (#798).
     void removeField(const QString &name, bool keepForPanes = true);
+    /// Back to the start of this window's own variable's tick, weight and colour-bar
+    /// switch once no other field is in the view.
+    void resetMainFieldLookWhenAlone();
     SimField *fieldNamed(const QString &name) const;
     /// What a change of a field's look sets going: the picture, the bars.
     void fieldLookChanged(SimField *field, bool rebuild3d);

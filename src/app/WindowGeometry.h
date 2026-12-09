@@ -59,6 +59,24 @@ inline QRect dialogRect(const QSize &wanted, const QRect &available, const QRect
     return fitInside(rect, available.adjusted(0, titleBar, 0, 0));
 }
 
+/// The frame to give a window that is about to be shown zoomed or full screen in
+/// place of another: its NORMAL frame, so that leaving that state goes back where
+/// the user had the old window (the zoomed frame would become its normal one). A
+/// window in neither state takes @p frame.
+inline QRect frameBeforeShowing(const QRect &frame, const QRect &normal, bool maximised,
+                                bool fullScreen)
+{
+    return (maximised || fullScreen) && normal.isValid() && !normal.isEmpty() ? normal : frame;
+}
+
+/// Whether a replacement window takes the keyboard: the old window had it now, or
+/// had it when the replacement was put over it (the system may have handed it on
+/// meanwhile) and the user is still in this application.
+inline bool takesKeyboard(bool oldActiveNow, bool activeWhenStaged, bool applicationActive)
+{
+    return oldActiveNow || (activeWhenStaged && applicationActive);
+}
+
 }   // namespace visivo::windowgeom
 
 #endif   // WINDOWGEOMETRY_H

@@ -62,3 +62,10 @@ void TestFieldSelection::theOverviewLineStaysShort()
     QCOMPARE(overviewSummary(QString(), "Log"), QStringLiteral("Log"));
     QVERIFY(overviewSummary(QString(), QString()).isEmpty());
 }
+
+void TestFieldSelection::layerControls_showOnlyWithAnAddedField()
+{
+    QVERIFY(!visivo::fields::showsLayerControls(0));   // "Add Field..." alone
+    QVERIFY(visivo::fields::showsLayerControls(1));    // this window's variable and one more
+    QVERIFY(visivo::fields::showsLayerControls(3));
+}

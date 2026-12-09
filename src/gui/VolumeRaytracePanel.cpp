@@ -10,6 +10,7 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QJsonDocument>
+#include <QJsonValue>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -225,6 +226,79 @@ void VolumeRaytracePanel::setThresholdDarkens(bool on)
 {
     const QSignalBlocker block(m_floor);
     m_floor->setChecked(on);
+}
+
+namespace {
+
+// The controls of the panel, by the name their value is kept under.
+struct Controls
+{
+    QList<std::pair<QString, QComboBox *>> combos;
+    QList<std::pair<QString, QCheckBox *>> checks;
+    QList<std::pair<QString, QDoubleSpinBox *>> spins;
+};
+
+} // namespace
+
+QJsonObject VolumeRaytracePanel::state() const
+{
+    const Controls c{ { { u"mode"_s, m_mode }, { u"colour"_s, m_colour }, { u"map"_s, m_map },
+                        { u"curve"_s, m_curve } },
+                      { { u"lightLog"_s, m_lightLog }, { u"mapLog"_s, m_mapLog },
+                        { u"floor"_s, m_floor } },
+                      { { u"contrast"_s, m_contrast }, { u"exposureEv"_s, m_exposureEv },
+                        { u"absorption"_s, m_absorption }, { u"quality"_s, m_quality },
+                        { u"slab"_s, m_slab }, { u"decades"_s, m_decades },
+                        { u"stretch"_s, m_stretch }, { u"gamma"_s, m_gamma },
+                        { u"saturation"_s, m_saturation } } };
+    QJsonObject out;
+    // A combo by what its item holds (the same item of another panel, whichever
+    // place it is at), not by position.
+    for (const auto &[key, box] : c.combos)
+        out.insert(key, QJsonValue::fromVariant(box->currentData()));
+    for (const auto &[key, box] : c.checks)
+        out.insert(key, box->isChecked());
+    for (const auto &[key, box] : c.spins)
+        out.insert(key, box->value());
+    return out;
+}
+
+void VolumeRaytracePanel::setState(const QJsonObject &state)
+{
+    if (state.isEmpty())
+        return;
+    const Controls c{ { { u"mode"_s, m_mode }, { u"colour"_s, m_colour }, { u"map"_s, m_map },
+                        { u"curve"_s, m_curve } },
+                      { { u"lightLog"_s, m_lightLog }, { u"mapLog"_s, m_mapLog },
+                        { u"floor"_s, m_floor } },
+                      { { u"contrast"_s, m_contrast }, { u"exposureEv"_s, m_exposureEv },
+                        { u"absorption"_s, m_absorption }, { u"quality"_s, m_quality },
+                        { u"slab"_s, m_slab }, { u"decades"_s, m_decades },
+                        { u"stretch"_s, m_stretch }, { u"gamma"_s, m_gamma },
+                        { u"saturation"_s, m_saturation } } };
+    for (const auto &[key, box] : c.combos) {
+        if (!state.contains(key))
+            continue;
+        // An item this panel has not (a field the next output lacks) leaves the combo.
+        const int at = box->findData(state.value(key).toVariant());
+        if (at >= 0) {
+            const QSignalBlocker block(box);
+            box->setCurrentIndex(at);
+        }
+    }
+    for (const auto &[key, box] : c.checks) {
+        if (state.contains(key)) {
+            const QSignalBlocker block(box);
+            box->setChecked(state.value(key).toBool());
+        }
+    }
+    for (const auto &[key, box] : c.spins) {
+        if (state.contains(key)) {
+            const QSignalBlocker block(box);
+            box->setValue(state.value(key).toDouble());
+        }
+    }
+    syncRows();
 }
 
 void VolumeRaytracePanel::setRowVisible(QWidget *field, bool visible)

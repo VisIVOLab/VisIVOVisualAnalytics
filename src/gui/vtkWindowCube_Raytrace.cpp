@@ -292,6 +292,9 @@ void vtkWindowCube::setRaytraced(bool on)
             this->m_rtPanel->setMap(lut->currentText());
         // Negative values: a measured cube's noise, which the threshold cuts.
         this->m_rtPanel->setThresholdDarkens(this->currentCubeVisibleRange[0] < 0.0);
+        // The look the output before had (a run's timeline): over those starts.
+        this->m_rtPanel->setState(this->m_rtPendingState);
+        this->m_rtPendingState = QJsonObject();
         cardLayout->addWidget(this->m_rtPanel);
         // What the picture is read by, over the view and on what is saved.
         auto *boxCheck = new QCheckBox(u"Box"_s);

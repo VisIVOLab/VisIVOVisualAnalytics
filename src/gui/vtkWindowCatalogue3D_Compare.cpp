@@ -9,6 +9,7 @@
 #include "RaytraceViewport.h"
 #include "RemotePointView.h"
 #include "SnapshotTimelineSteps.h"
+#include "WindowSwap.h"
 #include "app/DatasetName.h"
 #include "app/PaneDebug.h"
 #include "ui_vtkWindowCatalogue3D.h"
@@ -1105,10 +1106,15 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
         QString colormap;
         int colourScale{ 0 };
         double gamma{ 2.0 };
-        int geometry{ 0 };
-        int sizeSlider{ 0 };
-        int renderBudget{ 1000000 };
-        bool raytraced{ false };
+        // What the representation panel of a comparison already carries between linked views:
+        // shape, size, render budget, the ray-traced light, the splats' width (one place).
+        ComparisonRepresentation representation;
+        QString sizeBy;     ///< the size column, matched by name like the colour
+        QString sizeName;
+        bool showAxes{ true };
+        bool showBox{ true };
+        bool showShells{ false };
+        visivo::windowswap::Look look;   ///< where the window was, and whether the user was in it
         bool linked{ true };
         bool representationLinked{ true };
         LinkedCameraSync::Pose camera;
@@ -1142,11 +1148,15 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
         state.colourScale = window->comboColorScale
                 ? window->comboColorScale->currentIndex() : 0;
         state.gamma = window->spinColorGamma ? window->spinColorGamma->value() : 2.0;
-        state.geometry = window->comboGeometry ? window->comboGeometry->currentIndex() : 0;
-        state.sizeSlider = window->ui->sliderScale ? window->ui->sliderScale->value() : 0;
-        state.renderBudget = window->comboRenderBudget
-                ? window->comboRenderBudget->currentData().toInt() : 1000000;
-        state.raytraced = window->m_rtLightCheck && window->m_rtLightCheck->isChecked();
+        state.representation = window->comparisonRepresentation();
+        state.sizeBy = window->comboMapSize ? window->comboMapSize->currentData().toString()
+                                            : QString();
+        if (state.sizeBy.startsWith(u"raw:"_s))
+            state.sizeName = window->rawHeaders.value(state.sizeBy.mid(4).toInt());
+        state.showAxes = !window->chkShowAxes || window->chkShowAxes->isChecked();
+        state.showBox = !window->chkShowBoundingBox || window->chkShowBoundingBox->isChecked();
+        state.showShells = window->chkShowShells && window->chkShowShells->isChecked();
+        state.look = visivo::windowswap::lookOf(window);
         state.linked = window->m_comparisonLinked;
         state.representationLinked = window->m_comparisonRepresentationLinked;
         state.camera = window->comparisonCameraPose();
@@ -1265,20 +1275,26 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
             window->comboColorScale->setCurrentIndex(state.colourScale);
         if (window->spinColorGamma)
             window->spinColorGamma->setValue(state.gamma);
-        if (window->comboGeometry)
-            window->comboGeometry->setCurrentIndex(state.geometry);
-        // FOLLOW-UP (#453): once m_sliderAutomatic exists, save it in ViewState
-        // and put it back after this setValue, which marks the size as the
-        // user's (a later switch to Points would keep the splats' size).
-        if (window->ui->sliderScale)
-            window->ui->sliderScale->setValue(state.sizeSlider);
-        if (window->comboRenderBudget) {
-            const int item = window->comboRenderBudget->findData(state.renderBudget);
+        if (window->comboMapSize) {
+            // By the column's name, as the colour: another output may list them differently.
+            const QString key = SnapshotTimelineSteps::quantityKey(
+                    state.sizeBy, state.sizeName, window->rawHeaders);
+            const int item = key.isEmpty() ? -1 : window->comboMapSize->findData(key);
             if (item >= 0)
-                window->comboRenderBudget->setCurrentIndex(item);
+                window->comboMapSize->setCurrentIndex(item);
         }
-        if (window->m_rtLightCheck && state.raytraced)
-            window->m_rtLightCheck->setChecked(true);
+        // FOLLOW-UP (#453): once m_sliderAutomatic exists, save it in ViewState
+        // and put it back after the size slider is set, which marks the size as
+        // the user's (a later switch to Points would keep the splats' size).
+        window->applyComparisonRepresentation(state.representation);
+        // The scene's switches: axes, box, redshift shells.
+        const auto setCheck = [](QCheckBox *box, bool on) {
+            if (box && box->isChecked() != on)
+                box->setChecked(on);
+        };
+        setCheck(window->chkShowAxes, state.showAxes);
+        setCheck(window->chkShowBoundingBox, state.showBox);
+        setCheck(window->chkShowShells, state.showShells);
         window->setGeometry(state.windowGeometry);
     };
     // Each window takes its own link flags before its controls, under the
@@ -1339,6 +1355,7 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
             }
         }
     }
+    QList<bool> revealed(replacements.size(), false);   // shown by the swap, which closes the old
     for (int i = 0; i < replacements.size(); ++i) {
         const QPointer<vtkWindowCatalogue3D> &window = replacements.at(i);
         if (!window || dropped.at(i))
@@ -1355,8 +1372,10 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
         window->updateSnapshotTimelineUi();
         if (shownByGrid.at(i))
             continue;   // a pane: its view is in the host's grid, the window stays hidden
-        window->show();
-        window->raise();
+        // In the old window's place: its zoomed state, screen, z-order and keyboard; the old
+        // window is hidden and closed in the same turn, with no system animation (WindowSwap.h).
+        visivo::windowswap::reveal(window, state.old.data(), state.look);
+        revealed[i] = true;   // the swap retires the old window itself (later, from full screen)
     }
     QString message = u"Snapshot changed for every linked view. Source selection was cleared; "
                        "no cross-snapshot particle identity was assumed."_s;
@@ -1364,9 +1383,10 @@ void vtkWindowCatalogue3D::switchSnapshotIndex(int requested)
         message += u" Not in this output: %1."_s.arg(missingQuantities.join(u", "_s));
     primary->statusBar()->showMessage(message, 10000);
 
-    for (ViewState &state : states) {
-        if (state.old)
-            state.old->close();
+    for (int i = 0; i < states.size(); ++i) {
+        // A window the swap showed in place of its old one has it closed by the swap.
+        if (states.at(i).old && !(i < revealed.size() && revealed.at(i)))
+            states[i].old->close();
     }
     if (resumePlayback
         && SnapshotTimelineSteps::stepTarget(
