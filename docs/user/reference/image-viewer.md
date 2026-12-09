@@ -679,7 +679,8 @@ above.
   grid and a colour bar labelled with `BUNIT`. Saved in Workspace Exports.
 - *Image Quality / Artifacts*: blanked fraction, dynamic range, noise, and
   striping and negative-bowl indicators. A striping value of 1 000 000 is the
-  ceiling, for perfectly uniform bands.
+  ceiling, for perfectly uniform bands. The numbers open in a result window
+  like the other measurements, and the row it adds to Session Data reopens it.
 
 Both use only the first plane of data with more than two axes.
 

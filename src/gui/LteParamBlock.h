@@ -9,7 +9,7 @@
 // the bottom. Run sends POST /v1/products/lte_co on a pooled thread; the answer
 // comes out as runFinished(), which the host shows in a LteResultView.
 //
-// The host (a cube window, or LteCoDialog for an image window) hands over its
+// The host (a cube window or an image window) hands over its
 // backend, its dataset, its regions and the spectral range it shows. The block
 // stays alive while its tool is off, so a run that ends after the tool was
 // switched off still has somewhere to report to.
@@ -22,6 +22,10 @@
 #include <QVector>
 
 #include <optional>
+
+namespace visivo::regions {
+class RegionList;
+}
 
 class QComboBox;
 class QDoubleSpinBox;
@@ -54,6 +58,10 @@ public:
     };
 
     explicit LteParamBlock(const Context &context, QWidget *parent = nullptr);
+
+    /// The area regions of a host's list, as the block offers them (named, in
+    /// the dataset's 0-based pixels): the one reading both viewers share.
+    static QVector<RegionChoice> areaRegionChoices(const visivo::regions::RegionList &regions);
 
     /// The host's regions and spectral range as they are now, for a block shown
     /// again: a region drawn since is offered, a deleted one is gone. A window

@@ -237,10 +237,9 @@ opacity-corrected column densities, N(H₂) and the mass, assuming LTE.
   when ¹³CO is the window's own dataset, because regions are measured on the
   ¹³CO grid.
 
-In a cube window the settings are the block in *Inspector ▸ Parameters*, and
-*Run* opens the answer in a window of its own, *CO Isotopologues (LTE):
-results*, which shows the latest run. In a 2-D map window the settings and the
-answer are two tabs, *Parameters* and *Results*, of one dialog. The answer has
+In a cube window and in a 2-D map window alike, the settings are the block in
+*Inspector ▸ Parameters*, and *Run* opens the answer in a window of its own,
+*CO Isotopologues (LTE): results*, which shows the latest run. The answer has
 three parts:
 
 - a table per region: W_mb of each line [K km/s], R, τ(¹³CO) and its range at

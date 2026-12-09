@@ -13,13 +13,9 @@
 #include "ProfileWidget.h"
 #include "RegionModel.h"
 #include "app/LteCoRequest.h"
-#include "theme/ToolDialogStyle.h"
 #include "ui_vtkWindowCube.h"
-#include "WindowCloseShortcut.h"
 
 #include <QAction>
-#include <QDialog>
-#include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
@@ -96,13 +92,7 @@ void vtkWindowCube::setLteToolOn(bool on)
                               .arg(c.channelEnd + 1));
     }
 
-    for (const visivo::regions::Region &r : this->m_regions.regions()) {
-        QJsonObject canonical = visivo::regions::toCanonical(r, 0.0);
-        if (!visivo::lte::isAreaRegion(canonical))
-            continue;
-        canonical.remove(u"props"_s);
-        ctx.regions.append({ r.name.isEmpty() ? u"Region %1"_s.arg(r.id) : r.name, canonical });
-    }
+    ctx.regions = LteParamBlock::areaRegionChoices(this->m_regions);
 
     // Kept while the tool is off: its settings stay, and a run still in flight
     // has somewhere to report to. Shown again, it offers the regions drawn since.
@@ -123,16 +113,7 @@ void vtkWindowCube::showLteResult(const LteRun &run)
     // One result window, showing the latest run: each run is its own Session Data
     // row, with no window, so an older row reopens its own record instead.
     if (!m_lteResultView) {
-        auto *dlg = new QDialog(this);
-        dlg->setAttribute(Qt::WA_DeleteOnClose);
-        dlg->setWindowTitle(tr("CO Isotopologues (LTE): results"));
-        dlg->setStyleSheet(ToolDialogStyle::inputCss());
-        dlg->resize(760, 620);
-        visivo::installCloseWindowShortcut(dlg);
-        auto *col = new QVBoxLayout(dlg);
-        col->setContentsMargins(16, 14, 16, 14);
-        m_lteResultView = new LteResultView(dlg);
-        col->addWidget(m_lteResultView);
+        m_lteResultView = LteResultView::createWindow(this);
         QObject::connect(m_lteResultView, &LteResultView::openMapRequested, this,
                          [this](const QString &path, const QString &label) {
                              emit this->openBackendFitsRequested(path, label);

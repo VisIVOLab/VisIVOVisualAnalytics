@@ -2841,13 +2841,13 @@ void vtkWindowImage::applyRemoteMasterLayer(const ImageLayerLoadResult &result, 
 
         QElapsedTimer renderTimer;
         renderTimer.start();
-        // Reconnect the contour filter to the new real image data (the
-        // initial call at construction time ran on a placeholder with no
-        // pixels). Rebuilt only when contours are already visible — in the
-        // common case (contours off during preview→full swap) we just mark
-        // the pipeline dirty so setContoursVisible(true) rebuilds lazily.
-        // This avoids a 10–20 s vtkFlyingEdges2D pass on multi-megapixel
-        // images while the user never even asked for contours.
+        // Point the contour overlay at the new real image data (the initial
+        // call at construction time ran on a placeholder with no pixels).
+        // Rebuilt only when contours are already visible — in the common case
+        // (contours off during preview→full swap) we just mark the pipeline
+        // dirty so setContoursVisible(true) rebuilds lazily. This avoids a
+        // 10–20 s contour pass on multi-megapixel images while the user never
+        // even asked for contours.
         if (self->m_contoursVisible) {
             self->setupContourPipeline();
         } else {
@@ -3689,11 +3689,9 @@ void vtkWindowImage::markDisplayStateAdjusted(const char *reason)
 
 // ── Sidebar ───────────────────────────────────────────────────────────────────
 
-// ── Contour overlay — same pipeline as vtkWindowCube ────────────────────────
-// vtkFlyingEdges2D connected to the master layer image data. GenerateValues
-// produces N evenly-spaced levels between lower and upper, matching the
-// cube viewer's Level / Lower / Upper UI pattern. The actor is permanently
-// in the renderer; visibility is toggled via the "Show Contours" button.
+// ── Contours ─────────────────────────────────────────────────────────────────
+// Drawn by the shared ContourLayer / ContourSets; the tool, its settings and
+// the overlay's lifecycle are in vtkWindowImage_Contours.cpp.
 
 
 

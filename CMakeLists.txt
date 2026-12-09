@@ -701,8 +701,6 @@ set(PROJECT_SOURCES
         src/gui/MomentMapController.h
         src/gui/ScienceMapWindow.cpp
         src/gui/ScienceMapWindow.h
-        src/gui/LteCoDialog.cpp
-        src/gui/LteCoDialog.h
         src/gui/LteParamBlock.cpp
         src/gui/LteParamBlock.h
         src/gui/LteResultView.cpp

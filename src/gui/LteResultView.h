@@ -4,9 +4,9 @@
 // LteResultView.h
 // What an LTE run of CO isotopologues (issue #416) answers: the table per
 // region, the maps it wrote, the assumptions it rests on, and Save CSV / Open
-// Map. It is shown in a window of its own by the cube window, and in the
-// Results tab of LteCoDialog (the image window's), so both read a run the same
-// way. The parameters are LteParamBlock's.
+// Map. The cube window and the image window both show it in a window of their
+// own (createWindow), so both read a run the same way. The parameters are
+// LteParamBlock's, in the Inspector.
 
 #include "app/LteCoRequest.h"
 
@@ -40,6 +40,11 @@ class LteResultView : public QWidget
     Q_OBJECT
 public:
     explicit LteResultView(QWidget *parent = nullptr);
+
+    /// A non-modal window (deleted when closed) around a new view, owned by
+    /// @p host; the view is returned, its window() is the dialog. One place for
+    /// the frame, so the two viewers do not each build their own.
+    static LteResultView *createWindow(QWidget *host);
 
     /// Show @p run in place of the one before.
     void showRun(const LteRun &run);

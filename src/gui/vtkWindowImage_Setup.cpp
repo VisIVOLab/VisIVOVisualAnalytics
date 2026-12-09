@@ -1252,10 +1252,10 @@ void vtkWindowImage::setupInspector()
         this->m_actLteCo = ui->menuTools->addAction(u"CO Isotopologues (LTE)…"_s);
         this->m_actLteCo->setToolTip(
                 u"Optical depth, T_ex, column densities, N(H₂) and mass from ¹³CO and C¹⁸O "
-                u"(optionally ¹²CO) open in this session, per region and as maps."_s);
+                u"(optionally ¹²CO) open in this session, per region and as maps. Settings in "
+                u"Inspector ▸ Parameters."_s);
         this->m_actLteCo->setEnabled(!this->remoteDatasetId.isEmpty());
-        QObject::connect(this->m_actLteCo, &QAction::triggered, this,
-                         &vtkWindowImage::openLteCoDialog);
+        this->setupLteTool();
     }
 
     // Every tool, from the one table, on both surfaces — the same treatment the
