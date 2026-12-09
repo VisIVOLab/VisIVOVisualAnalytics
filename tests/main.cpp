@@ -65,6 +65,7 @@
 #include "TestLutHistogram.h"
 #include "TestLutLogFloor.h"
 #include "TestDialogPlacement.h"
+#include "TestPlaneRayPick.h"
 #include "TestRemoteCameraPreset.h"
 #include "TestCatalogueSelection.h"
 #include "TestRemoteRenderQueue.h"
@@ -238,6 +239,7 @@ int main(int argc, char *argv[])
     { TestLutLogFloor      t; status |= QTest::qExec(&t, argc, argv); }
     { TestDialogPlacement  t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteCameraPreset t; status |= QTest::qExec(&t, argc, argv); }
+    { TestPlaneRayPick     t; status |= QTest::qExec(&t, argc, argv); }
     { TestCatalogueSelection t; status |= QTest::qExec(&t, argc, argv); }
     { TestRemoteRenderQueue t; status |= QTest::qExec(&t, argc, argv); }
     { TestRenderSessionCalls t; status |= QTest::qExec(&t, argc, argv); }

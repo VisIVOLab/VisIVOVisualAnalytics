@@ -163,7 +163,9 @@ has a thick amber border.
 Hold the mouse still: a press that moves is a rotation. Click on something that
 can be picked (the cutting plane, the rendered volume or the isosurface), not
 on empty space, the box or the axes. With 3-D rendering off and the plane
-hidden there is nothing to pick.
+hidden there is nothing to pick. In the Remote 3-D view the cutting plane is
+the only thing that can be picked, and it has to be shown (*View ▸ Show Cutting
+Plane*).
 
 ### My spectrum disappeared when I closed Extract Spectrum
 

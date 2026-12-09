@@ -205,6 +205,7 @@ void RemoteRenderWidget::connectToSession(const QString &baseUrl,
                             "%3×%4 physical (dpr=%5)")
                             .arg(width()).arg(height()).arg(physW)
                             .arg(physH).arg(dpr);
+                    noteViewCommand();
                     m_webrtc->sendStateCommand(sz);
                 };
                 sendResize();   // immediate
@@ -368,6 +369,7 @@ void RemoteRenderWidget::setJpegQuality(int q)
 
 void RemoteRenderWidget::sendStateCommand(const QVariantMap &command)
 {
+    noteViewCommand();
 #ifdef VISIVO_HAS_WEBRTC
     // WebRTC path: forward to the DataChannel client. The WebRTC
     // transport pushes frames continuously at server-paced FPS, so we
@@ -422,6 +424,7 @@ void RemoteRenderWidget::onWebSocketConnected()
     sz[QStringLiteral("type")]   = QStringLiteral("resize");
     sz[QStringLiteral("width")]  = qRound(width()  * dpr);
     sz[QStringLiteral("height")] = qRound(height() * dpr);
+    noteViewCommand();
     sendCommand(QJsonDocument(sz).toJson(QJsonDocument::Compact));
     // Ask the server to push a frame whenever the view changes, a few frames
     // ahead of our acks: one round trip through a tunnel per frame was what
@@ -584,6 +587,9 @@ void RemoteRenderWidget::mousePressEvent(QMouseEvent *event)
             .arg(int(m_transport));
     if (event->button() == Qt::LeftButton || event->button() == Qt::MiddleButton) {
         m_dragActive = true;
+        m_dragButton = event->button();
+        m_pressPos = event->position();
+        m_dragMoved = false;
         m_lastMouseX = event->position().x();
         m_lastMouseY = event->position().y();
         // Interactive LOD: tell the backend to drop the volume + cutting
@@ -608,6 +614,10 @@ void RemoteRenderWidget::mouseMoveEvent(QMouseEvent *event)
         event->ignore();
         return;
     }
+    // Latched: coming back to the press point does not turn a drag into a click.
+    constexpr qreal kClickSlop = 4.0;
+    if (!m_dragMoved && (event->position() - m_pressPos).manhattanLength() > kClickSlop)
+        m_dragMoved = true;
     const int dx = event->position().x() - m_lastMouseX;
     const int dy = event->position().y() - m_lastMouseY;
     m_lastMouseX = event->position().x();
@@ -661,6 +671,7 @@ void RemoteRenderWidget::flushPendingDrag()
     m_pendingElevationDelta = 0.0;
     m_pendingPanDx          = 0.0;
     m_pendingPanDy          = 0.0;
+    noteViewCommand();
     sendCommand(QJsonDocument(cmd).toJson(QJsonDocument::Compact));
     requestFrame();
 }
@@ -691,6 +702,8 @@ void RemoteRenderWidget::mouseReleaseEvent(QMouseEvent *event)
         // frame on screen stays the wireframe of the drag.
         requestFrame();
         emit viewTurnedByUser();
+        if (m_dragButton == Qt::LeftButton && event->button() == Qt::LeftButton && !m_dragMoved)
+            emit viewClicked(event->position());
     }
     event->accept();
 }
@@ -770,6 +783,7 @@ void RemoteRenderWidget::wheelEvent(QWheelEvent *event)
     QJsonObject cmd;
     cmd[QStringLiteral("type")]   = QStringLiteral("zoom");
     cmd[QStringLiteral("factor")] = factor;
+    noteViewCommand();
     sendCommand(QJsonDocument(cmd).toJson(QJsonDocument::Compact));
     requestFrame();
     event->accept();
@@ -820,6 +834,7 @@ void RemoteRenderWidget::flushPendingResize()
     cmd[QStringLiteral("type")]   = QStringLiteral("resize");
     cmd[QStringLiteral("width")]  = physW;
     cmd[QStringLiteral("height")] = physH;
+    noteViewCommand();
     sendCommand(QJsonDocument(cmd).toJson(QJsonDocument::Compact));
     requestFrame();
 }

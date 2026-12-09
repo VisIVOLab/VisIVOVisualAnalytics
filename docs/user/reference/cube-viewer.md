@@ -492,6 +492,9 @@ Rules that decide availability:
   and the status bar names the channel (*the ray hit channel 74 (…)*). The
   third axis is velocity, so what the ray crosses depends on the viewing
   direction.
+  In the *Remote* 3-D view only the cutting plane can be picked (the picture
+  is the backend's, with no volume of its own to read): show the plane, click
+  on it, and the spectrum is that of the voxel under the click, as in Local.
 - *Pin Spectrum*: saves the current probed spectrum as a product.
 - *Extract PV Diagram…*: position-velocity diagram along a path. See
   [Regions, PV diagrams, noise](region-pv-noise.md).

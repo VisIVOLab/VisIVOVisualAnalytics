@@ -1675,10 +1675,14 @@ vtkWindowCube::vtkWindowCube(const QString &filepath, const QString &backendUrl,
                 }
             this->install3dPickObserver();
             ui->vtkCube->setCursor(Qt::CrossCursor);
+            // The Remote view is a picture of the backend's: only its plane is read.
+            const bool streamed = this->m_renderStack
+                    && this->m_renderStack->currentWidget() == this->m_remoteRenderContainer;
             this->statusBar()->showMessage(
-                    u"3D pick armed: click the volume, the isosurface or the cutting "
-                    u"plane. The blend mode decides which voxel along the ray you "
-                    u"get - MIP the brightest, Composite the front surface."_s,
+                    streamed ? u"3D pick armed: click the cutting plane."_s
+                             : u"3D pick armed: click the volume, the isosurface or the cutting "
+                               u"plane. The blend mode decides which voxel along the ray you "
+                               u"get - MIP the brightest, Composite the front surface."_s,
                     6000);
         } else {
             this->remove3dPickObserver();
@@ -16865,7 +16869,12 @@ void vtkWindowCube::handle3dPickEvent(const std::array<int, 2> &eventPos)
     if (!haveWorld) {
         return;   // outline, axes, or empty space — nothing to pick
     }
+    this->applySpectrumPick(world, planeHit, rayChannel, true);
+}
 
+void vtkWindowCube::applySpectrumPick(const double world[3], bool planeHit, int rayChannel,
+                                      bool mark, int sliceChannel)
+{
     // Map world XY (in cube-image coords) → voxel index on the current slice.
     auto *cubeImage = vtkImageData::SafeDownCast(this->cubeDisplaySource->GetOutputDataObject(0));
     if (!cubeImage) {
@@ -16943,7 +16952,8 @@ void vtkWindowCube::handle3dPickEvent(const std::array<int, 2> &eventPos)
     }
     const int voxelZ = (rayChannel >= 0)
             ? this->clampRemoteSliceIndex(hitZ)
-            : this->clampRemoteSliceIndex(ui->spinSlice->value() - 1);
+            : this->clampRemoteSliceIndex(sliceChannel >= 0 ? sliceChannel
+                                                            : ui->spinSlice->value() - 1);
 
     this->probeValid = true;
     // updateProbePlot() early-returns if probeModeActive==false; the 3D pick is an explicit
@@ -16981,7 +16991,10 @@ void vtkWindowCube::handle3dPickEvent(const std::array<int, 2> &eventPos)
             : u"Spectrum extracted at voxel (%1, %2), slice %3"_s
                       .arg(voxelX).arg(voxelY).arg(voxelZ + 1);
     this->statusBar()->showMessage(where, 6000);
-    this->showPick3dMarker(world);   // mark WHERE the click landed, in the 3-D view
+    // The local scene is hidden while the backend draws the view: rendering it
+    // for a marker nobody sees would upload the whole cube to the GPU.
+    if (mark)
+        this->showPick3dMarker(world);   // mark WHERE the click landed, in the 3-D view
     if (planeHit && preview) {
         // On the cutting plane the cube voxel is the slice texel under the
         // click, not the preview sample's cube voxel (showPick3dMarker's rule):

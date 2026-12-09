@@ -1375,7 +1375,9 @@ void vtkWindowCube::pushRenderStateToRemote()
         QVariantMap m;
         m[u"type"_s]    = u"set_cutting_plane"_s;
         m[u"visible"_s] = this->actionShowCuttingPlane->isChecked();
-        m[u"slice_index"_s] = ui->sliderSlice ? ui->sliderSlice->value() : 0;
+        // The slider counts channels from 1, the backend from 0.
+        m[u"slice_index"_s] = ui->sliderSlice
+                ? this->clampRemoteSliceIndex(ui->sliderSlice->value() - 1) : 0;
         this->sendRemoteRenderStateCommand(m);
     }
     {

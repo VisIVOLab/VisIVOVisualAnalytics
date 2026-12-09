@@ -78,6 +78,20 @@ void vtkWindowCube::raytraceCamera(
              QString());
         return;
     }
+    // The backend view's coordinates: the cube's own voxels.
+    this->requestRemoteViewCamera(
+            u"ray-traced views"_s, u"the ray-traced view"_s,
+            [this, done](const QJsonObject &camera, const QString &error) {
+                if (error.isEmpty())
+                    this->m_rtFromRemote = true;
+                done(camera, error);
+            });
+}
+
+void vtkWindowCube::requestRemoteViewCamera(
+        const QString &feature, const QString &what,
+        std::function<void(const QJsonObject &, const QString &)> done)
+{
     auto *nam = this->findChild<QNetworkAccessManager *>(u"raytraceCamera"_s);
     if (!nam) {
         nam = new QNetworkAccessManager(this);
@@ -91,23 +105,21 @@ void vtkWindowCube::raytraceCamera(
             BackendClient(this->remoteBackendUrl, this->remoteBackendToken).token(),
             this->remoteSessionId);
     QNetworkReply *reply = nam->get(req);
-    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, done]() {
+    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, done, feature, what]() {
         reply->deleteLater();
         const QByteArray raw = reply->readAll();
         const QJsonObject body = QJsonDocument::fromJson(raw).object();
         if (reply->error() != QNetworkReply::NoError) {
             // A backend older than the ray-traced views has no camera route:
             // its bare "Not Found" would say nothing.
-            const QString missing = visivo::missingRouteMessage(this->remoteBackendUrl, reply, raw,
-                                                                u"ray-traced views"_s);
+            const QString missing =
+                    visivo::missingRouteMessage(this->remoteBackendUrl, reply, raw, feature);
             done({}, !missing.isEmpty()
                              ? missing
-                             : u"No camera for the ray-traced view: "_s
+                             : u"No camera for %1: "_s.arg(what)
                                        + body.value(u"detail"_s).toString(reply->errorString()));
             return;
         }
-        // The backend view's coordinates: the cube's own voxels.
-        this->m_rtFromRemote = true;
         done(body, QString());
     });
 }

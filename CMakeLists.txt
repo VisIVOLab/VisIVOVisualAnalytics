@@ -821,6 +821,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowVectorField_VrHeadset.cpp
         src/gui/vtkWindowCube_VrShare.cpp
         src/gui/vtkWindowCube_Raytrace.cpp
+        src/gui/vtkWindowCube_RemotePick.cpp
         src/gui/vtkWindowCube_RegionIO.cpp
         src/gui/vtkWindowCube_RegionList.cpp
         src/gui/vtkWindowCube_LinkImage.cpp

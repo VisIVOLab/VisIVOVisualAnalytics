@@ -216,6 +216,8 @@ add_executable(VisIVOTests
     test_dialog_placement.cpp
     TestRemoteCameraPreset.h
     test_remote_camera_preset.cpp
+    TestPlaneRayPick.h
+    test_plane_ray_pick.cpp
     TestCatalogueSelection.h
     test_catalogue_selection.cpp
     TestRemoteRenderQueue.h
