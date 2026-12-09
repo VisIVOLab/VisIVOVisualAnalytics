@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 // How a dataset's path is shown and named (issue #83). A field of a VisIVO
 // Binary Table volume opens as a cube whose path is a reference to the field,
 // "<data>.bin::vbt-field=<index>" (backend/app/volume_source.py), and a
@@ -11,6 +13,7 @@
 // "<volume> · <field>", "<snapshot> · <particle type>", "<output> · <family>".
 
 #include <QDir>
+#include <QStringView>
 #include <QFileInfo>
 #include <QHash>
 #include <QList>
@@ -133,6 +136,15 @@ inline int referenceAt(const QString &path, const QString **separator = nullptr)
                                  &plutoVariableSeparator(), &rawPointsSeparator(),
                                  &rawGridSeparator(), &ytFamilySeparator() }) {
         const int at = path.lastIndexOf(*sep);
+        // A raw descriptor's file is named by its place in the list: an index,
+        // so a file whose own name holds the separator is not cut.
+        if (at >= 0 && (sep == &rawPointsSeparator() || sep == &rawGridSeparator())) {
+            const QStringView index = QStringView(path).mid(at + sep->size());
+            if (index.isEmpty()
+                || !std::all_of(index.begin(), index.end(),
+                                [](QChar c) { return c >= u'0' && c <= u'9'; }))
+                continue;
+        }
         if (at >= 0) {
             if (separator)
                 *separator = sep;
