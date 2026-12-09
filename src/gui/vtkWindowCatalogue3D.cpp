@@ -1561,9 +1561,17 @@ vtkWindowCatalogue3D::~vtkWindowCatalogue3D()
         this->renderer->RemoveObserver(this->m_markerObserverTag);
     // A result window of the gas window's that this window's tool drives is left to close
     // itself (its block goes with this window's Inspector).
+    // Its dialogs' signals to this window go first: a dialog that is this window's child
+    // is deleted by ~QWidget, after the members its `destroyed` handler reads
+    // (m_diagnostics, m_toolActions) are already gone. That includes a window a tool left
+    // on show when it moved to another object, no longer in m_diagnostics.
+    for (SimulationDiagnosticsDialog *dialog : findChildren<SimulationDiagnosticsDialog *>())
+        QObject::disconnect(dialog, nullptr, this, nullptr);
     for (const QPointer<SimulationDiagnosticsDialog> &dialog : m_diagnostics)
-        if (dialog)
+        if (dialog) {
+            QObject::disconnect(dialog, nullptr, this, nullptr);
             dialog->releaseParameters();
+        }
     delete ui;
 }
 
