@@ -10,6 +10,8 @@
 #include "ColorMaps.h"
 #include "ChannelOverlay.h"
 #include "CubeUiAssembler.h"
+#include "CubeLodStatus.h"
+#include "CubeRenderHint.h"
 #include "CubeViewportGeometry.h"
 #include "CubeWcsUtil.h"
 #include "CubeVRController.h"
@@ -770,114 +772,24 @@ void vtkWindowCube::setupWorkspaceDocks()
     //
     // The 3D pane is a QStackedWidget so the user can flip between the local
     // QVTKOpenGLNativeWidget pipeline and a server-rendered JPEG stream.
-    // ui->vtkCube becomes page 0 (Local); page 1 (Remote) is a container with a
-    // dismissible banner above the RemoteRenderWidget.
+    // ui->vtkCube becomes page 0 (Local); page 1 (Remote) is a container holding the
+    // RemoteRenderWidget.
     this->m_renderStack = new QStackedWidget(this);
 
-    // Local page (0): wrap ui->vtkCube in a container so we can stack a
-    // soft "Remote rendering recommended" banner on top when the cube
-    // is big enough that the local preview is just a context placeholder
-    // and full-quality should come from the V100 stream. The banner
-    // stays hidden for cubes that fit locally.
+    // Local page (0): ui->vtkCube alone. What rendering has to say (full resolution
+    // held back, a switch under way, a stream that stopped) is the chip in the 3-D
+    // pane's header, never a banner over or above the data.
     auto *localContainer = new QWidget(this->m_renderStack);
     auto *localLayout = new QVBoxLayout(localContainer);
     localLayout->setContentsMargins(0, 0, 0, 0);
     localLayout->setSpacing(0);
-
-    this->m_localRecommendRemoteBanner = new QFrame(localContainer);
-    this->m_localRecommendRemoteBanner->setObjectName(
-            u"localRecommendRemoteBanner"_s);
-    // Same amber palette as the existing remote banner — visual
-    // consistency cue that both relate to the Remote rendering mode.
-    this->m_localRecommendRemoteBanner->setStyleSheet(
-            u"QFrame#localRecommendRemoteBanner {"
-            u"  background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
-            u"      stop:0 rgba(245, 158, 11, 0.22),"
-            u"      stop:1 rgba(217, 119, 6, 0.16));"
-            u"  border-bottom: 1px solid rgba(217, 119, 6, 0.40);"
-            u"}"
-            u"QFrame#localRecommendRemoteBanner QLabel {"
-            u"  color: %1; padding: 4px 8px;"
-            u"}"
-            u"QFrame#localRecommendRemoteBanner QPushButton {"
-            u"  background: %2;"
-            u"  border: 1px solid %3;"
-            u"  border-radius: 3px; color: %1;"
-            u"  padding: 2px 10px; font-weight: 600;"
-            u"}"
-            u"QFrame#localRecommendRemoteBanner QPushButton:hover {"
-            u"  background: %4;"
-            u"}"
-            u"QFrame#localRecommendRemoteBanner QToolButton {"
-            u"  border: none; color: %1; padding: 0 8px; font-weight: 600;"
-            u"}"
-            u"QFrame#localRecommendRemoteBanner QToolButton:hover {"
-            u"  background: %5; border-radius: 3px;"
-            u"}"_s
-                    // Same reason as the sibling banner: a translucent fill plus
-                    // fixed near-white text only works over a dark surface.
-                    .arg(QLatin1StringView(VisivoTheme::kOnSurface()),
-                         VisivoTheme::isDark() ? u"rgba(255, 255, 255, 0.14)"_s
-                                               : u"rgba(0, 0, 0, 0.07)"_s,
-                         VisivoTheme::isDark() ? u"rgba(255, 255, 255, 0.25)"_s
-                                               : u"rgba(0, 0, 0, 0.18)"_s,
-                         VisivoTheme::isDark() ? u"rgba(255, 255, 255, 0.22)"_s
-                                               : u"rgba(0, 0, 0, 0.12)"_s,
-                         VisivoTheme::isDark() ? u"rgba(255, 255, 255, 0.10)"_s
-                                               : u"rgba(0, 0, 0, 0.06)"_s));
-    auto *recLayout = new QHBoxLayout(this->m_localRecommendRemoteBanner);
-    recLayout->setContentsMargins(8, 2, 4, 2);
-    recLayout->setSpacing(8);
-    this->m_localRecommendRemoteLabel =
-            new QLabel(u""_s, this->m_localRecommendRemoteBanner);
-    // Wrap instead of being clipped: the banner is one row with two buttons in
-    // it, and a narrow window (or a long sentence) otherwise cut the text off
-    // mid-word with no indication that anything was missing (user report).
-    this->m_localRecommendRemoteLabel->setWordWrap(true);
-    recLayout->addWidget(this->m_localRecommendRemoteLabel, 1);
-    // On a LOCAL backend the first thing to offer is not "render it elsewhere"
-    // (there is no elsewhere — same GPU, same mapper, plus a per-frame encode)
-    // but "load it here at full resolution", which is what the threshold is
-    // actually holding back. Created for every cube and shown only when the
-    // backend is local, since on a remote one the download is the expensive
-    // part and the remote recommendation stands.
-    this->m_localRecommendLoadFullBtn = new QPushButton(
-            u"Load full resolution"_s, this->m_localRecommendRemoteBanner);
-    this->m_localRecommendLoadFullBtn->setToolTip(
-            u"Fetch the whole cube and render it on this machine's GPU, as the "
-            u"full grid rather than a decimated proxy. It needs the full volume "
-            u"resident in GPU memory."_s);
-    this->m_localRecommendLoadFullBtn->setVisible(false);
-    recLayout->addWidget(this->m_localRecommendLoadFullBtn);
-    this->m_localRecommendRemoteSwitchBtn = new QPushButton(
-            u"Switch to Remote"_s, this->m_localRecommendRemoteBanner);
-    this->m_localRecommendRemoteSwitchBtn->setToolTip(
-            u"Render the cube on the backend GPU and stream frames here."_s);
-    recLayout->addWidget(this->m_localRecommendRemoteSwitchBtn);
-    auto *dismissBtn =
-            new QToolButton(this->m_localRecommendRemoteBanner);
-    dismissBtn->setText(u"✕"_s);
-    dismissBtn->setToolTip(u"Dismiss - and stop suggesting this for this cube"_s);
-    recLayout->addWidget(dismissBtn);
-    this->m_localRecommendRemoteBanner->setVisible(false);
-    localLayout->addWidget(this->m_localRecommendRemoteBanner);
     localLayout->addWidget(ui->vtkCube, 1);
 
-    QObject::connect(this->m_localRecommendRemoteSwitchBtn,
-                     &QPushButton::clicked, this, [this]() {
-        this->applyRenderMode(RenderMode::Remote, true);
-    });
-    QObject::connect(this->m_localRecommendLoadFullBtn, &QPushButton::clicked, this, [this]() {
-        this->m_localRecommendRemoteBanner->setVisible(false);
-        this->startFullResolutionLoad();
-    });
-    QObject::connect(dismissBtn, &QToolButton::clicked, this, [this]() {
-        this->m_localRecommendRemoteBanner->setVisible(false);
-        // Remembered per dataset. Hiding it for this window only meant the
-        // suggestion came back on every single open of the same cube, which is
-        // what made it read as nagging (user report).
-        vtkWindowCube::dismissRemoteRecommend(this->remoteRecommendKey());
-    });
+    // Parented to the window until refreshPaneChrome() puts it in a pane header; it
+    // stays hidden until then.
+    this->m_renderHint = new RenderHintChip(this);
+    QObject::connect(this->m_renderHint, &RenderHintChip::offerChosen, this,
+                     [this](RenderHintChip::Offer offer) { this->onRenderHintChosen(offer); });
 
     this->m_renderStack->addWidget(localContainer);   // page 0 — Local
 
@@ -885,53 +797,6 @@ void vtkWindowCube::setupWorkspaceDocks()
     auto *remoteLayout = new QVBoxLayout(this->m_remoteRenderContainer);
     remoteLayout->setContentsMargins(0, 0, 0, 0);
     remoteLayout->setSpacing(0);
-
-    // Banner: amber strip with a label + close button. The close ("×")
-    // sends the user back to Local rendering; we do NOT delete the
-    // session — switching back to Remote later reuses it without paying
-    // the EGL warm-up cost again.
-    auto *banner = new QFrame(this->m_remoteRenderContainer);
-    banner->setObjectName(u"remoteRenderBanner"_s);
-    banner->setStyleSheet(
-            u"QFrame#remoteRenderBanner {"
-            u"  background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
-            u"      stop:0 rgba(245, 158, 11, 0.22),"
-            u"      stop:1 rgba(217, 119, 6, 0.16));"
-            u"  border-bottom: 1px solid rgba(217, 119, 6, 0.40);"
-            u"}"
-            u"QFrame#remoteRenderBanner QLabel { color: %1; padding: 4px 8px; }"
-            u"QFrame#remoteRenderBanner QToolButton {"
-            u"  border: none; color: %1; padding: 0 8px; font-weight: 600;"
-            u"}"
-            u"QFrame#remoteRenderBanner QToolButton:hover {"
-            u"  background: %2; border-radius: 3px;"
-            u"}"_s
-                    // The banner's amber is translucent, so on a light surface it
-                    // composites pale — near-white text on it is invisible. Both
-                    // follow the theme instead.
-                    .arg(QLatin1StringView(VisivoTheme::kOnSurface()),
-                         VisivoTheme::isDark() ? u"rgba(255, 255, 255, 0.10)"_s
-                                               : u"rgba(0, 0, 0, 0.06)"_s));
-    auto *bannerLayout = new QHBoxLayout(banner);
-    bannerLayout->setContentsMargins(8, 2, 4, 2);
-    bannerLayout->setSpacing(8);
-    this->m_remoteRenderBannerLabel = new QLabel(
-            u"Remote rendering (GPU on backend) - click ✕ to switch to Local"_s,
-            banner);
-    bannerLayout->addWidget(this->m_remoteRenderBannerLabel, 1);
-    // Shown only after a stream dropped for good (offerRemoteRetry).
-    this->m_remoteRenderBannerRetry = new QToolButton(banner);
-    this->m_remoteRenderBannerRetry->setText(u"Reconnect"_s);
-    this->m_remoteRenderBannerRetry->setToolTip(
-            u"Connect to the backend's view of this cube again, or ask for a new one "
-            u"if it is gone"_s);
-    this->m_remoteRenderBannerRetry->hide();
-    bannerLayout->addWidget(this->m_remoteRenderBannerRetry);
-    this->m_remoteRenderBannerClose = new QToolButton(banner);
-    this->m_remoteRenderBannerClose->setText(u"✕"_s);
-    this->m_remoteRenderBannerClose->setToolTip(u"Switch to Local rendering"_s);
-    bannerLayout->addWidget(this->m_remoteRenderBannerClose);
-    remoteLayout->addWidget(banner);
 
     this->m_remoteRenderWidget = new RemoteRenderWidget(this->m_remoteRenderContainer);
     remoteLayout->addWidget(this->m_remoteRenderWidget, 1);
@@ -983,131 +848,119 @@ void vtkWindowCube::resetWorkspaceLayout()
     this->m_paneSplitter->setSizes({ w / 2, w / 2 });
 }
 
-void vtkWindowCube::refreshRemoteRecommendBanner()
+void vtkWindowCube::refreshRenderHint()
 {
-    // Soft recommendation — DO NOT auto-switch. The local preview is
-    // already useful and the user might be happy with it; we just
-    // surface the option to switch to remote via a non-intrusive
-    // banner on the Local page. The banner exposes a button that does
-    // the actual mode change when the user decides. This trades a
-    // 150-ms auto-switch (used to feel pushy on medium cubes) for a
-    // calmer, opt-in flow that respects whatever the user is already
-    // looking at.
+    // Soft recommendation — DO NOT auto-switch. The local preview is already
+    // useful and the user might be happy with it; the chip in the 3-D pane header
+    // only says that full resolution is held back and offers the way to it. This
+    // trades a 150-ms auto-switch (used to feel pushy on medium cubes) for a
+    // calmer, opt-in flow that respects whatever the user is already looking at.
+    if (!this->m_renderHint)
+        return;
+    // A switch under way, or a failure, owns the chip until it is cleared.
+    if (this->m_remoteSwitchInProgress || this->m_renderHintProblem)
+        return;
+    // Streaming from the backend: the header's Remote switch already says so.
+    if (this->m_effectiveRenderMode == RenderMode::Remote) {
+        this->m_renderHint->clearHint();
+        return;
+    }
     // Raw QSettings, not Settings: this function is called again when the
     // backend's capability arrives, and that constructor launches python3 with
     // 30-second synchronous waits to find an interpreter — twice would be two of
     // them. Default and clamp mirror Settings::getLocalFullThresholdMb.
-    const int thresholdMb = [] {
+    CubeRenderHint::Input in;
+    in.thresholdMb = [] {
         QSettings raw(vtkWindowCube::settingsIniPath(), QSettings::IniFormat);
         const int v = raw.value(QStringLiteral("Cube/local_full_threshold_mb"), 256).toInt();
         return std::clamp(v, 16, 16384);
     }();
-    const double cubeFullMb = (static_cast<double>(this->remoteDatasetWidth)
-                               * static_cast<double>(this->remoteDatasetHeight)
-                               * static_cast<double>(this->remoteDatasetDepth)
-                               * 4.0) / (1024.0 * 1024.0);
-    const bool   sizeWantsRemote = cubeFullMb > static_cast<double>(thresholdMb);
-    const bool   backendWantsRemote =
-            (this->recommendedLoadMode == QLatin1String("preview_only"));
+    in.cubeMb = (static_cast<double>(this->remoteDatasetWidth)
+                 * static_cast<double>(this->remoteDatasetHeight)
+                 * static_cast<double>(this->remoteDatasetDepth)
+                 * 4.0) / (1024.0 * 1024.0);
+    in.backendTagged = (this->recommendedLoadMode == QLatin1String("preview_only"));
+    in.dismissed = vtkWindowCube::remoteRecommendDismissed().contains(this->remoteRecommendKey());
+    in.haveBackendUrl = !this->remoteBackendUrl.isEmpty();
+    // What switching buys depends on WHERE the backend is. Not a memory
+    // argument: the backend's render session feeds the WHOLE cube to
+    // vtkGPUVolumeRayCastMapper exactly as the desktop does
+    // (render_session/_scene.py), so it is not out-of-core and on this machine it
+    // is the same GPU. With a local backend the honest gain is RESOLUTION, paid
+    // for with a per-frame encode; with a remote one the transfer is the point.
+    in.localBackend = this->backendIsLocal();
+    in.canRenderRemotely = this->m_serverSideRenderingAvailable;
+    if (this->m_previewStride > 1)
+        in.previewPhrase = CubeLodStatus::samplingPhrase(this->m_previewSource, this->m_previewLevel,
+                                                         this->m_previewStride);
     qDebug().noquote() << QStringLiteral(
             "[remote-render] auto-decision cube=%1MB threshold=%2MB "
             "backend_hint=%3 -> recommendRemote=%4")
-                                  .arg(cubeFullMb, 0, 'f', 1)
-                                  .arg(thresholdMb)
+                                  .arg(in.cubeMb, 0, 'f', 1)
+                                  .arg(in.thresholdMb)
                                   .arg(this->recommendedLoadMode)
-                                  .arg((sizeWantsRemote || backendWantsRemote) ? "yes" : "no");
-    const bool dismissedForThisCube =
-            vtkWindowCube::remoteRecommendDismissed().contains(this->remoteRecommendKey());
-    if ((sizeWantsRemote || backendWantsRemote)
-        && !dismissedForThisCube
-        && !this->remoteBackendUrl.isEmpty()
-        && this->m_localRecommendRemoteBanner
-        && this->m_localRecommendRemoteLabel) {
-        const double sizeGb = cubeFullMb / 1024.0;
-        QString reason;
-        if (backendWantsRemote) {
-            reason = u"backend tagged this cube as too large for a local "
-                     u"full-resolution load."_s;
-        } else {
-            reason = QStringLiteral(
-                    "cube is %1 GB at full resolution (threshold %2 MB).")
-                     .arg(sizeGb, 0, 'f', 2)
-                     .arg(thresholdMb);
-        }
-        // What switching buys depends on WHERE the backend is, and the banner
-        // used to claim the same thing either way.
-        //
-        // Not a memory argument, whatever it may look like: the backend's render
-        // session feeds the WHOLE cube to vtkGPUVolumeRayCastMapper exactly as
-        // the desktop does (render_session/_scene.py), so it is not out-of-core
-        // and on this machine it is the same GPU . With
-        // a local backend the honest gain is RESOLUTION — the full grid instead
-        // of the decimated proxy this view is limited to — paid for with a
-        // per-frame encode. With a remote one the transfer is the point.
-        // SHORT. One line, next to two buttons, in a window that may not be
-        // wide — the previous three-clause sentence was simply cut off on a
-        // full-screen 3024-px display (user report). The reasoning goes in the
-        // tooltip, where there is room for it.
-        const bool local = this->backendIsLocal();
-        const bool canRemote = this->m_serverSideRenderingAvailable;
-        const QString offer =
-                local ? u" The backend is on this machine, so nothing is transferred."_s
-                      : canRemote ? u" Rendering it on the backend avoids the transfer."_s
-                                  : u" This backend cannot render server-side, so loading it "
-                                    u"here is the only way to the full grid."_s;
-        QString why;
-        if (local && canRemote) {
-            why = QStringLiteral(
-                    "This view is capped at a decimated proxy above the %1 MB threshold.\n\n"
-                    "• Load full resolution, fetch the whole cube and render it here. It "
-                    "needs ~%2 GB resident, in RAM and as a 3-D GPU texture.\n"
-                    "• Switch to Remote, render it in the backend process instead. Same "
-                    "machine and the same GPU, so this only moves where the cube lives, and "
-                    "adds a per-frame encode.\n\n"
-                    "Raise Cube/local_full_threshold_mb in Settings.ini to stop being asked.")
-                          .arg(thresholdMb)
-                          .arg(sizeGb, 0, 'f', 1);
-        } else if (local) {
-            why = QStringLiteral(
-                    "This view is capped at a decimated proxy above the %1 MB threshold, and "
-                    "this backend cannot render server-side (no offscreen GPU context: no EGL, "
-                    "or a Mac without a logged-in user session), so loading it here is the only way to the full grid. It "
-                    "needs ~%2 GB resident, in RAM and as a 3-D GPU texture.\n\n"
-                    "Raise Cube/local_full_threshold_mb in Settings.ini to stop being asked.")
-                          .arg(thresholdMb)
-                          .arg(sizeGb, 0, 'f', 1);
-        } else if (canRemote) {
-            why = QStringLiteral(
-                    "Loading it here would pull %1 GB across the link and keep it resident. "
-                    "Rendering on the backend streams frames instead - the cube stays where "
-                    "it is.")
-                          .arg(sizeGb, 0, 'f', 2);
-        } else {
-            why = QStringLiteral(
-                    "This backend cannot render server-side (no offscreen GPU context: no EGL, "
-                    "or a Mac without a logged-in user session), so there is no streaming alternative: loading the full "
-                    "grid means pulling %1 GB across the link and keeping it resident here. "
-                    "For a region only, use View ▸ Crop Full Resolution.")
-                          .arg(sizeGb, 0, 'f', 2);
-        }
-        this->m_localRecommendRemoteLabel->setText(
-                ((local || !canRemote) ? u"Full resolution is held back - "_s
-                                       : u"Remote rendering recommended - "_s)
-                + reason + offer);
-        this->m_localRecommendRemoteLabel->setToolTip(why);
-        this->m_localRecommendRemoteBanner->setToolTip(why);
-        // Loading here is offered on a local backend, and is the ONLY option
-        // when the backend cannot render server-side.
-        if (this->m_localRecommendLoadFullBtn)
-            this->m_localRecommendLoadFullBtn->setVisible(local || !canRemote);
-        if (this->m_localRecommendRemoteSwitchBtn)
-            this->m_localRecommendRemoteSwitchBtn->setVisible(canRemote);
-        this->m_localRecommendRemoteBanner->setVisible(true);
-    } else if (this->m_localRecommendRemoteBanner) {
-        // The other direction, which was missing: a dismissal recorded elsewhere,
-        // or a threshold raised between two refreshes, must take an already
-        // visible banner away.
-        this->m_localRecommendRemoteBanner->setVisible(false);
+                                  .arg((in.cubeMb > in.thresholdMb || in.backendTagged) ? "yes" : "no");
+    if (CubeRenderHint::wanted(in)) {
+        const CubeRenderHint::Hint h = CubeRenderHint::hint(in);
+        RenderHintChip::Offers offers = RenderHintChip::OfferHide;
+        if (h.offerLoadFull)
+            offers |= RenderHintChip::OfferLoadFull;
+        if (h.offerRemote)
+            offers |= RenderHintChip::OfferRemote;
+        this->m_renderHint->setHint(h.text, h.tooltip, offers);
+    } else if (this->m_renderHint->hasHint()) {
+        // The other direction: a dismissal recorded elsewhere, or a threshold raised
+        // between two refreshes, must take an already visible chip away.
+        this->m_renderHint->clearHint();
+    }
+}
+
+void vtkWindowCube::showRenderHint(const QString &text, RenderHintChip::Offers offers)
+{
+    if (!this->m_renderHint)
+        return;
+    this->m_renderHintProblem = true;
+    // Leaving the queue is what "back to Local" means while a place is held.
+    this->m_renderHint->setLocalText(this->m_remoteQueueUiShown ? u"Give up place"_s
+                                                                 : u"Switch to Local"_s);
+    this->m_renderHint->setHint(text, text, offers);
+}
+
+void vtkWindowCube::clearRenderHint()
+{
+    this->m_renderHintProblem = false;
+    if (this->m_renderHint)
+        this->m_renderHint->clearHint();
+}
+
+void vtkWindowCube::onRenderHintChosen(RenderHintChip::Offer offer)
+{
+    switch (offer) {
+    case RenderHintChip::OfferLoadFull:
+        this->clearRenderHint();
+        this->startFullResolutionLoad();
+        break;
+    case RenderHintChip::OfferRemote:
+        this->m_renderHintProblem = false;   // a new attempt: it will say how it goes
+        this->applyRenderMode(RenderMode::Remote, true);
+        break;
+    case RenderHintChip::OfferReconnect:
+        this->runRemoteReconnectStep(this->m_remoteReconnect.userReconnect());
+        break;
+    case RenderHintChip::OfferLocal:
+        // Back to Local without tearing the session down: switching to Remote
+        // again later reuses it without paying the EGL warm-up cost.
+        this->applyRenderMode(RenderMode::Local, true);
+        break;
+    case RenderHintChip::OfferHide:
+        this->clearRenderHint();
+        // Remembered per dataset. Hiding it for this window only meant the
+        // suggestion came back on every single open of the same cube, which is
+        // what made it read as nagging (user report).
+        vtkWindowCube::dismissRemoteRecommend(this->remoteRecommendKey());
+        break;
+    case RenderHintChip::OfferNone:
+        break;
     }
 }
 
@@ -1163,19 +1016,6 @@ void vtkWindowCube::setupRenderModeUi()
     QObject::connect(this->m_actionRenderRemote, &QAction::triggered, this,
                      [this]() { this->applyRenderMode(RenderMode::Remote, true); });
 
-    if (this->m_remoteRenderBannerRetry) {
-        QObject::connect(this->m_remoteRenderBannerRetry, &QToolButton::clicked, this, [this]() {
-            this->runRemoteReconnectStep(this->m_remoteReconnect.userReconnect());
-        });
-    }
-
-    // Banner close ("✕") → drop back to Local without tearing the session.
-    if (this->m_remoteRenderBannerClose) {
-        QObject::connect(this->m_remoteRenderBannerClose, &QToolButton::clicked, this, [this]() {
-            this->applyRenderMode(RenderMode::Local, true);
-        });
-    }
-
     // RemoteRenderWidget → status-bar wiring. Safe to connect now even
     // before any session exists; the widget just stays silent.
     if (this->m_remoteRenderWidget) {
@@ -1190,7 +1030,7 @@ void vtkWindowCube::setupRenderModeUi()
                          this, &vtkWindowCube::scheduleRemoteCameraSnapshot);
     }
 
-    this->refreshRemoteRecommendBanner();
+    this->refreshRenderHint();
 
     this->updateRenderModeBadges();
 }

@@ -174,6 +174,8 @@ add_executable(VisIVOTests
     test_cube_lod_gate.cpp
     TestCubeLodAssembly.h
     test_cube_lod_assembly.cpp
+    TestCubeRenderHint.h
+    test_cube_render_hint.cpp
     TestCubeLodAuto.h
     test_cube_lod_auto.cpp
     TestSpectralAxisInfer.h

@@ -268,10 +268,10 @@ void vtkWindowCube::requestRemoteRenderSession()
             self->m_remoteQueueStatus = visivo::queueStatusText(answer);
             self->m_remoteQueueAnswer = answer;
             self->showRemoteQueueState(true);
-            if (self->m_localRecommendRemoteLabel)
-                self->m_localRecommendRemoteLabel->setText(self->m_remoteQueueStatus);
-            if (self->m_remoteRenderBannerLabel)
-                self->m_remoteRenderBannerLabel->setText(self->m_remoteQueueStatus);
+            self->showRenderHint(self->m_remoteQueueStatus, RenderHintChip::OfferLocal);
+            // Leaving is leaving the queue: keep rendering on this machine.
+            if (self->m_renderHint)
+                self->m_renderHint->setLocalText(u"Give up place"_s);
             qDebug().noquote() << "[remote-render] queued:" << answer.message;
             QTimer::singleShot(visivo::queuePollDelayMs(answer), self, [self, generation]() {
                 if (self && generation == self->m_remoteSwitchGeneration
@@ -434,16 +434,8 @@ void vtkWindowCube::abortRemoteSwitch(const QString &reason)
         QResizeEvent ev(ui->vtkCube->size(), ui->vtkCube->size());
         QApplication::sendEvent(ui->vtkCube, &ev);
     }
-    if (this->m_localRecommendRemoteSwitchBtn) {
-        this->m_localRecommendRemoteSwitchBtn->setEnabled(true);
-        this->m_localRecommendRemoteSwitchBtn->setText(u"Switch to Remote"_s);
-    }
-    if (this->m_localRecommendLoadFullBtn)
-        this->m_localRecommendLoadFullBtn->setEnabled(true);
-    if (this->m_localRecommendRemoteBanner && this->m_localRecommendRemoteLabel) {
-        this->m_localRecommendRemoteLabel->setText(reason);
-        this->m_localRecommendRemoteBanner->setVisible(true);
-    }
+    // The reason, with the way to try again (and to the full grid, as before).
+    this->showRenderHint(reason, RenderHintChip::OfferRemote | RenderHintChip::OfferLoadFull);
     this->setEffectiveRenderMode(RenderMode::Local);
     this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     // The toggle says what is shown: an explicit Remote that could not start
@@ -478,12 +470,6 @@ void vtkWindowCube::failRemoteReplacement(const QString &why)
     this->showRemoteQueueState(false);
     if (this->m_remoteRenderWidget)
         this->m_remoteRenderWidget->showStatus(u"No stream"_s);
-    if (this->m_localRecommendRemoteSwitchBtn) {
-        this->m_localRecommendRemoteSwitchBtn->setEnabled(true);
-        this->m_localRecommendRemoteSwitchBtn->setText(u"Switch to Remote"_s);
-    }
-    if (this->m_localRecommendLoadFullBtn)
-        this->m_localRecommendLoadFullBtn->setEnabled(true);
     // Shown as it is: the remote page, in Remote, waiting for the next
     // attempt, or for Reconnect or ✕.
     if (this->m_renderStack)
@@ -564,10 +550,6 @@ void vtkWindowCube::showRemoteQueueState(bool queued)
         if (!this->m_remoteQueueUiShown)
             return;
         this->m_remoteQueueUiShown = false;
-        if (this->m_remoteRenderBannerClose) {
-            this->m_remoteRenderBannerClose->setText(u"✕"_s);
-            this->m_remoteRenderBannerClose->setToolTip(u"Switch to Local rendering"_s);
-        }
         this->updateDataStatePanel();
         return;
     }
@@ -588,11 +570,6 @@ void vtkWindowCube::showRemoteQueueState(bool queued)
                                          .arg(a.position)
                                          .arg(std::max(a.position, a.queueLength))
                                : u"A server-side rendering slot is free: starting…"_s);
-    }
-    if (this->m_remoteRenderBannerClose) {
-        this->m_remoteRenderBannerClose->setText(u"Give up place"_s);
-        this->m_remoteRenderBannerClose->setToolTip(
-                u"Leave the backend's queue and keep rendering on this machine"_s);
     }
     this->updateRenderModeBadges();   // and the data-state panel with it
 }
@@ -775,10 +752,7 @@ void vtkWindowCube::showRemoteReconnecting(int waitMs)
 {
     const QString text = visivo::reconnectStatus(this->m_remoteReconnect.attempt(),
                                                  visivo::RemoteReconnect::maxAttempts(), waitMs);
-    if (this->m_remoteRenderBannerRetry)
-        this->m_remoteRenderBannerRetry->hide();
-    if (this->m_remoteRenderBannerLabel)
-        this->m_remoteRenderBannerLabel->setText(u"Remote rendering - "_s + text);
+    this->showRenderHint(u"Remote - "_s + text, RenderHintChip::OfferLocal);
     if (this->m_renderFpsBadge)
         this->m_renderFpsBadge->setText(u"reconnecting"_s);
     // In the view, rather than its last frame: that frame is not live.
@@ -841,8 +815,6 @@ void vtkWindowCube::replaceRemoteRenderSession()
         this->cancelRemoteReconnect();
         return;
     }
-    if (this->m_remoteRenderBannerRetry)
-        this->m_remoteRenderBannerRetry->hide();
     if (this->m_remoteRenderWidget) {
         const QScopedValueRollback<bool> quiet(this->m_ignoreSyntheticDisconnect, true);
         this->m_remoteRenderWidget->disconnectFromSession();
@@ -856,13 +828,12 @@ void vtkWindowCube::replaceRemoteRenderSession()
     if (this->m_renderFpsBadge)
         this->m_renderFpsBadge->clear();
     // Nothing draws remotely until the new session is live: the badges say
-    // Local meanwhile, the remote page stays with its banner.
+    // Local meanwhile, the remote page stays with its chip.
     this->setEffectiveRenderMode(RenderMode::Local);
     this->applyMomentToolGate();   // Isosurface Levels follows the render mode (#685)
     this->updateRenderModeBadges();
-    if (this->m_remoteRenderBannerLabel)
-        this->m_remoteRenderBannerLabel->setText(
-                u"Remote rendering - starting a new view on the backend…"_s);
+    this->showRenderHint(u"Remote - starting a new view on the backend…"_s,
+                         RenderHintChip::OfferLocal);
     this->m_remoteReplacement.started();
     // The view's state goes to the new session when it is live, and its
     // camera with it when one was kept (m_remoteCameraRestore).
@@ -878,14 +849,10 @@ void vtkWindowCube::offerRemoteRetry(const QString &why)
 {
     if (this->m_renderFpsBadge)
         this->m_renderFpsBadge->setText(u"no stream"_s);
-    if (this->m_remoteRenderBannerLabel)
-        this->m_remoteRenderBannerLabel->setText(
-                u"Remote rendering stopped: "_s + why
-                + u". Reconnect, or click ✕ to switch to Local."_s);
+    this->showRenderHint(u"Remote stopped: "_s + why,
+                         RenderHintChip::OfferReconnect | RenderHintChip::OfferLocal);
     if (this->m_remoteRenderWidget)
         this->m_remoteRenderWidget->showStatus(u"Remote rendering stopped"_s);
-    if (this->m_remoteRenderBannerRetry)
-        this->m_remoteRenderBannerRetry->show();
 }
 
 void vtkWindowCube::onRemoteRenderConnectionStateChanged(const QString &state)
@@ -894,16 +861,15 @@ void vtkWindowCube::onRemoteRenderConnectionStateChanged(const QString &state)
     // active one now, not at whatever focus or layout change came last.
     if (state == QLatin1String("Live"))
         this->refreshPaneInteractors();
-    if (this->m_remoteRenderBannerLabel) {
-        if (state == QLatin1String("Live")) {
-            this->m_remoteRenderBannerLabel->setText(
-                    u"Remote rendering (GPU on backend) - click ✕ to switch to Local"_s);
-        } else if (!this->m_remoteReconnect.active()) {
-            // While reconnecting the banner says which attempt this is; the
-            // transport's own states would hide it.
-            this->m_remoteRenderBannerLabel->setText(
-                    u"Remote rendering - " + state);
-        }
+    if (state == QLatin1String("Live")) {
+        // Streaming: the header's Remote switch says so, the chip has nothing to add.
+        this->clearRenderHint();
+    } else if (!this->m_remoteReconnect.active() && this->m_renderStack
+               && this->m_renderStack->currentIndex() == 1) {
+        // While reconnecting the chip says which attempt this is; the transport's own
+        // states would hide it. Only on the Remote page: going back to Local ends the
+        // stream, and that is not news.
+        this->showRenderHint(u"Remote - " + state);
     }
     // Clear the switch-in-progress guard on any terminal/failure
     // state too, so the user can retry instead of being stuck if the
@@ -928,8 +894,6 @@ void vtkWindowCube::onRemoteRenderConnectionStateChanged(const QString &state)
         this->m_remoteReconnectingSame = false;
         if (this->m_remoteReconnectTimer)
             this->m_remoteReconnectTimer->stop();
-        if (this->m_remoteRenderBannerRetry)
-            this->m_remoteRenderBannerRetry->hide();
     }
     // The same session's stream did not come back (the backend refused it, or
     // it closed before its first frame): an attempt that failed.
@@ -999,19 +963,9 @@ void vtkWindowCube::onRemoteRenderConnectionStateChanged(const QString &state)
         if (this->m_remoteSwitchProgressTimer) {
             this->m_remoteSwitchProgressTimer->stop();
         }
-        if (this->m_localRecommendRemoteBanner
-            && this->m_localRecommendRemoteLabel) {
-            this->m_localRecommendRemoteLabel->setText(
-                    u"Remote rendering: " + state
-                    + u" - click Switch to Remote to retry."_s);
-            this->m_localRecommendRemoteBanner->setVisible(true);
-        }
-        if (this->m_localRecommendRemoteSwitchBtn) {
-            this->m_localRecommendRemoteSwitchBtn->setEnabled(true);
-            this->m_localRecommendRemoteSwitchBtn->setText(u"Switch to Remote"_s);
-            if (this->m_localRecommendLoadFullBtn)
-                this->m_localRecommendLoadFullBtn->setEnabled(true);
-        }
+        // Said where the user can act on it: the chip's menu retries.
+        this->showRenderHint(u"Remote: " + state,
+                             RenderHintChip::OfferRemote | RenderHintChip::OfferLoadFull);
     }
     // When the WebSocket turns Live (first frame received), the server
     // is up but still running on its initial defaults. Push the user's
@@ -1036,15 +990,7 @@ void vtkWindowCube::onRemoteRenderConnectionStateChanged(const QString &state)
         if (this->m_remoteSwitchProgressTimer) {
             this->m_remoteSwitchProgressTimer->stop();
         }
-        if (this->m_localRecommendRemoteBanner) {
-            this->m_localRecommendRemoteBanner->setVisible(false);
-        }
-        if (this->m_localRecommendRemoteSwitchBtn) {
-            this->m_localRecommendRemoteSwitchBtn->setEnabled(true);
-            this->m_localRecommendRemoteSwitchBtn->setText(u"Switch to Remote"_s);
-            if (this->m_localRecommendLoadFullBtn)
-                this->m_localRecommendLoadFullBtn->setEnabled(true);
-        }
+        this->clearRenderHint();
         this->pushRenderStateToRemote();
 
         // First-time Remote entry race: the Auto-trigger calls

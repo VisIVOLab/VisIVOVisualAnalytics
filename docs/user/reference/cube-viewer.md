@@ -148,9 +148,13 @@ line says which preview is shown (*Preview: every 8th voxel*, *Preview: block
 means, pyramid level 3*).
 
 A cube larger than the local limit (*Cube/local_full_threshold_mb* in
-`Settings.ini`, default 256 MB) stays a preview, and a banner offers *Load
-full resolution* and, when the backend can render, *Switch to Remote*. ✕
-dismisses it for that cube.
+`Settings.ini`, default 256 MB) stays a preview. A small chip in the 3-D
+pane's header, next to the *Auto / Local / Remote* switch, says so (*Preview ·
+every 2nd voxel*); its tooltip gives the size and the reason, and its menu
+offers *Load full resolution* and, when the backend can render, *Switch to
+Remote*. *Hide this hint for this cube* stops the suggestion for that cube.
+Nothing is drawn over the 3-D view. The chip is not there when the cube fits
+or while the view is streaming.
 
 - *View ▸ Load Full Resolution*: loads the whole cube into the viewer.
 - *View ▸ Crop Full Resolution…*: loads only an X/Y/Z box at full resolution.
@@ -277,10 +281,10 @@ Rendering*:
 - *Remote (GPU on backend)*: the backend renders and streams frames. Offered
   only when the backend can render (not a CPU-only backend, nor a macOS backend
   with nobody logged in). A cube larger than 6 GiB is drawn out of core from
-  its brick pyramid; the first time, the banner shows *Preparing the cube for
-  full resolution on the backend… N%*. A backend renders a limited number of
-  views at once (8 by default); when all are busy the view waits in a queue,
-  the banner shows its place and *Give up place* leaves the queue.
+  its brick pyramid; the first time, the header chip shows *Preparing the cube
+  for full resolution on the backend… N%*. A backend renders a limited number
+  of views at once (8 by default); when all are busy the view waits in a queue,
+  the chip shows its place and its menu's *Give up place* leaves the queue.
 - *Auto*: on a remote backend that can render, a cube above the local limit
   goes to Remote; otherwise the view is local.
 
@@ -289,9 +293,11 @@ view too.
 
 If the Remote view loses its stream (the computer slept, the network or the
 SSH tunnel dropped, the backend closed the view), it reconnects by itself: the
-banner shows the attempt and the wait before the next one, and the view comes
-back with its colours, threshold, plane, regions and camera. After about two
-minutes without success it stops and offers *Reconnect*; ✕ goes back to Local.
+header chip shows the attempt and the wait before the next one, and the view
+comes back with its colours, threshold, plane, regions and camera. After about
+two minutes without success it stops and the chip's menu offers *Reconnect* and
+*Switch to Local*. While the view streams, no chip is shown: the *Remote*
+switch in the header already says where it is drawn.
 
 Remote rendering pays off when the backend is on another machine, since only
 frames travel. Details: [Server-side rendering](../../technical/backend-api/render.md).

@@ -68,7 +68,7 @@ Use a backend that has not yet built the pyramid of `rho.0000.flt` for shot 1 an
 
 | File | What must be on screen |
 |---|---|
-| `05-large-cubes-and-simulations-1.png` | Cube window, 1600 × 1000, `rho.0000.flt` just opened, one pane *3D View*, *Local*: the strided preview, log colour scale (LUT editor *Scale: Log* applied), the status line naming the preview (*Preview: every Nth voxel*), and the banner offering *Load full resolution* and *Switch to Remote*. Default camera. |
+| `05-large-cubes-and-simulations-1.png` | Cube window, 1600 × 1000, `rho.0000.flt` just opened, one pane *3D View*, *Local*: the strided preview, log colour scale (LUT editor *Scale: Log* applied), the status line naming the preview (*Preview: every Nth voxel*), and the header chip *Preview · every Nth voxel* (its menu offering *Load full resolution* and *Switch to Remote*; capture with the menu open). Default camera. |
 | `05-large-cubes-and-simulations-2.png` | Same window after *Remote* and the pyramid build: the remote view of the full cube, *Remote* selected in the pane header's *Auto / Local / Remote*, status bar naming remote rendering. Same camera as shot 1 so the two compare. |
 | `05-large-cubes-and-simulations-3.png` | Back on *Local* with the pyramid built: camera zoomed onto a dense filament (about a quarter of the cube across the view) and settled, the refined part visibly sharper than the block-mean preview around it, the status line reading *Detail: level … in x …, y …, z …; elsewhere block means, pyramid level 3*. |
 

@@ -38,10 +38,11 @@ in.
    per variable (see [A variable in each pane](../reference/pluto-output.md#a-variable-in-each-pane)).
 
 3. The 3-D view shows a preview: a smaller cube made from the full one. The
-   status line names it, for example *Preview: every 8th voxel*. A banner
-   says the full cube is above the limit for this window and offers *Load
-   full resolution* and *Switch to Remote*. Do not load 32 GB into the
-   viewer.
+   status line names it, for example *Preview: every 8th voxel*. A small
+   chip in the 3-D pane's header, *Preview · every 8th voxel*, says the full
+   cube is above the limit for this window. Click it for *Load full
+   resolution* and *Switch to Remote*; hover for the reason. Do not load
+   32 GB into the viewer.
 
 4. The density spans many decades, so use a logarithmic colour scale: next to
    *Color map* in the *DISPLAY, 3D* section, press *Edit*, choose the *Log* scale and press *Apply*.
@@ -52,17 +53,17 @@ in.
 
    The preview of the 32 GB density on a log colour scale. This window was
    taken after the pyramid existed, so its status line reads *Preview: block
-   means* and no banner shows.
+   means* and the chip is not there.
    ```
 
 ### Render it on the backend
 
 5. In the 3-D pane's header, the *Auto / Local / Remote* switch (also *View ▸
    Rendering*) decides where the cube is drawn. *Local* draws the preview on
-   this machine's GPU. Choose *Remote*, or *Switch to Remote* in the banner.
+   this machine's GPU. Choose *Remote*, or *Switch to Remote* in the chip's menu.
 
 6. The first time, the backend builds the cube's brick pyramid. The preview
-   stays and the banner shows *Preparing the cube for full resolution on the
+   stays and the chip shows *Preparing the cube for full resolution on the
    backend…* with a percentage. For this cube it takes about a minute on a
    fast disk. When it ends, the remote view appears by itself.
 

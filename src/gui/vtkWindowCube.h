@@ -6,6 +6,7 @@
 #include "theme/DockWidgets.h"
 #include "ContourSets.h"
 #include "RemoteSessionRecovery.h"
+#include "RenderHintChip.h"
 #include "WcsAxisTicks.h"
 #include "ViewportRefitGate.h"
 #include "BackendClient.h"
@@ -471,11 +472,11 @@ public:
     /// CPU-only or macOS backend cannot, and then offering "Switch to Remote"
     /// sends the user into a request the backend refuses.
     void setServerSideRenderingAvailable(bool available);
-    /// (Re)compose the "full resolution is held back" banner: whether to show
-    /// it at all, its text, its tooltip and which of its two actions apply.
+    /// (Re)compose the "full resolution is held back" chip: whether to show
+    /// it at all, its text, its tooltip and which of its actions apply.
     /// Called at setup AND whenever the backend's capability arrives, since the
     /// setter lands after the constructor has already composed it once.
-    void refreshRemoteRecommendBanner();
+    void refreshRenderHint();
     /// Called once the open result is known: on a remote backend that renders
     /// on its GPU, Auto goes to Remote by itself for a cube too large to load
     /// here. On the local backend Auto only recommends, as before.
@@ -4644,25 +4645,23 @@ protected:
     ColourBarColumn      *m_barColumn3d{ nullptr };
     QWidget              *m_remoteRenderContainer{ nullptr };
     RemoteRenderWidget   *m_remoteRenderWidget{ nullptr };
-    QLabel               *m_remoteRenderBannerLabel{ nullptr };
-    QToolButton          *m_remoteRenderBannerClose{ nullptr };
-    QToolButton          *m_remoteRenderBannerRetry{ nullptr };   // after a drop
-    // Soft "Remote rendering recommended" banner shown on the Local
-    // page when the cube exceeds LocalFullThresholdMb. Visibility is
-    // toggled by ``updateLocalRecommendRemoteBanner``; the banner
-    // never auto-switches, the user decides whether to take the
-    // recommendation via its embedded "Switch to Remote" button.
-    QFrame               *m_localRecommendRemoteBanner{ nullptr };
-    QLabel               *m_localRecommendRemoteLabel{ nullptr };
-    // Switch button is held as a member so it can be disabled while
-    // the remote negotiation is in flight — prevents the rage-click
-    // sequence we used to handle via just the m_remoteSwitchInProgress
-    // flag (the flag was correct but invisible; users couldn't tell
-    // the click had registered and kept clicking).
-    QPushButton          *m_localRecommendRemoteSwitchBtn{ nullptr };
-    /// Local-backend action: load the full grid here instead of switching to
-    /// server-side rendering, which on one machine buys only the resolution.
-    QPushButton *m_localRecommendLoadFullBtn{ nullptr };
+    /// The chip in the 3-D pane header that says what rendering is doing when it is not
+    /// plainly drawn: full resolution held back, a switch under way, a queue place, a
+    /// stream that stopped. Hidden otherwise. It replaces the banners that used to sit
+    /// over the 3-D view. Owned by the pane header once hosted (see refreshPaneChrome).
+    RenderHintChip       *m_renderHint{ nullptr };
+    /// What the user picked from the chip's menu.
+    void onRenderHintChosen(RenderHintChip::Offer offer);
+    /// The chip for a switch to Remote that is under way, or a stream that is not live:
+    /// @p text in the chip, and in its tooltip; the menu offers @p offers.
+    void showRenderHint(const QString &text,
+                        RenderHintChip::Offers offers = RenderHintChip::OfferNone);
+    /// Takes the chip away, whatever it said.
+    void clearRenderHint();
+    /// The chip shows progress or a failure (showRenderHint), not the held-back
+    /// recommendation: refreshRenderHint() leaves it alone until it is cleared, so a
+    /// preview landing late cannot erase "Remote stopped" and its Reconnect.
+    bool m_renderHintProblem{ false };
     // Reentrancy guard for ``applyRenderMode(Remote)``. The user can
     // rapid-click the "Switch to Remote" button during the 3-5 s
     // WebRTC negotiation; without this flag each click would issue
