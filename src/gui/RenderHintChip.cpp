@@ -1,5 +1,6 @@
 #include "RenderHintChip.h"
 
+#include "CubeRenderHint.h"
 #include "theme/VisivoTheme.h"
 
 #include <QAction>
@@ -67,7 +68,8 @@ void RenderHintChip::setHint(const QString &text, const QString &tooltip, Offers
     m_hideSeparator->setVisible(offers.testFlag(OfferHide) && offers != OfferHide);
     const QString shown = fontMetrics().elidedText(text, Qt::ElideRight, kMaxTextWidth);
     setText(m_hasOffers ? shown + u" ▾"_s : shown);   // a small arrow: there is a menu
-    setToolTip(tooltip.isEmpty() ? text : tooltip);
+    // Wrapped: one long line ran to the screen's width.
+    setToolTip(CubeRenderHint::tooltipHtml(tooltip.isEmpty() ? text : tooltip));
     setCursor(m_hasOffers ? Qt::PointingHandCursor : Qt::ArrowCursor);
     syncVisibility();
 }

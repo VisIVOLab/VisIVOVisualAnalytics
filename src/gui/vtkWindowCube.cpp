@@ -4521,6 +4521,14 @@ void vtkWindowCube::applyRenderMode(RenderMode requested, bool fromUserAction)
         // Local: the chip says what it says about this cube, or nothing. A "Remote
         // stopped" or a switch's progress left over from before is not true any more.
         this->m_renderHintProblem = false;
+        // A stream that was live set the state to "Full resolution", which is true of
+        // what the backend drew, not of what this window holds: with only the
+        // preview here, the status bar and the chip must both say Preview.
+        if (this->remoteCubeDisplayState == RemoteCubeDisplayState::FullResolution
+            && !this->usingHighResCube)
+            this->setRemoteCubeDisplayState(this->remoteHighResCubeWatcher.isRunning()
+                                                    ? RemoteCubeDisplayState::LoadingFullResolution
+                                                    : RemoteCubeDisplayState::Preview);
         this->refreshRenderHint();
         // For explicit Local clicks, disconnect the WebSocket so we stop
         // burning frames behind a hidden page. We KEEP the session alive
@@ -14834,6 +14842,9 @@ void vtkWindowCube::setRemoteCubeDisplayState(RemoteCubeDisplayState state)
     this->remoteCubeDisplayState = state;
     this->updateDataStatePanel();
     this->updateSanityPanel();
+    // The header chip goes by the same state as the status bar: it leaves while a
+    // full-resolution load runs or has landed, and returns if that load fails.
+    this->refreshRenderHint();
 
     switch (state) {
     case RemoteCubeDisplayState::Preview:

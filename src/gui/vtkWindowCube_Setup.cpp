@@ -882,6 +882,10 @@ void vtkWindowCube::refreshRenderHint()
     in.backendTagged = (this->recommendedLoadMode == QLatin1String("preview_only"));
     in.dismissed = vtkWindowCube::remoteRecommendDismissed().contains(this->remoteRecommendKey());
     in.haveBackendUrl = !this->remoteBackendUrl.isEmpty();
+    // What the status bar's "Full resolution" / "ROI / subvolume" goes by: a
+    // high-resolution image held here (the whole cube or a crop) is not a preview.
+    in.fullGridRequested = this->usingHighResCube
+            || this->remoteCubeDisplayState == RemoteCubeDisplayState::LoadingFullResolution;
     // What switching buys depends on WHERE the backend is. Not a memory
     // argument: the backend's render session feeds the WHOLE cube to
     // vtkGPUVolumeRayCastMapper exactly as the desktop does

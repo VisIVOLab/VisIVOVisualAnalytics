@@ -9,6 +9,7 @@
 #include "CubeRenderHint.h"
 
 #include <QTest>
+#include <QTextDocument>
 
 using namespace Qt::StringLiterals;
 using namespace CubeRenderHint;
@@ -42,6 +43,17 @@ void TestCubeRenderHint::wanted_neverAfterADismissalOrWithoutABackend()
     QVERIFY(!wanted(in));
     in = bigCube();
     in.haveBackendUrl = false;
+    QVERIFY(!wanted(in));
+}
+
+void TestCubeRenderHint::wanted_neverOnceHighResolutionIsHeldOrLoading()
+{
+    // The chip and the status bar ("Local · Full resolution") go by one fact: a
+    // window that holds the full grid, or is loading it, has no preview to offer
+    // more of, however large the cube is.
+    Input in = bigCube();
+    QVERIFY(wanted(in));
+    in.fullGridRequested = true;
     QVERIFY(!wanted(in));
 }
 
@@ -113,4 +125,21 @@ void TestCubeRenderHint::tooltip_carriesTheSentenceTheBannerHad()
     QVERIFY(tip.contains(u"nothing is transferred"_s));
     in.backendTagged = true;
     QVERIFY(hint(in).tooltip.contains(u"tagged this cube as too large"_s));
+}
+
+void TestCubeRenderHint::tooltipHtml_wrapsAtAFixedWidth()
+{
+    const QString html = tooltipHtml(u"One long sentence that would otherwise run across the screen."_s);
+    QVERIFY(html.contains(u"<table width='360'>"_s));
+    QVERIFY(tooltipHtml(u"x"_s, 280).contains(u"<table width='280'>"_s));
+    // Qt treats it as rich text, so it wraps.
+    QVERIFY(Qt::mightBeRichText(html));
+}
+
+void TestCubeRenderHint::tooltipHtml_escapesAndKeepsParagraphs()
+{
+    const QString html = tooltipHtml(u"a < b\nsecond line\n\nNew paragraph & more"_s);
+    QVERIFY(html.contains(u"a &lt; b<br>second line"_s));
+    QVERIFY(html.contains(u"&amp; more"_s));
+    QCOMPARE(html.count(u"<p "_s), 2);
 }

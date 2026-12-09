@@ -8,6 +8,7 @@
 // live here, pure, so they are unit-tested (tests/test_cube_render_hint.cpp).
 
 #include <QString>
+#include <QStringList>
 
 namespace CubeRenderHint {
 
@@ -18,6 +19,9 @@ struct Input
     bool backendTagged{ false };    ///< the backend said "preview_only"
     bool dismissed{ false };        ///< the user hid the hint for this cube
     bool haveBackendUrl{ true };    ///< a backend this cube came from
+    /// A high-resolution image is held here (the whole grid or a crop) or on its
+    /// way: the view is not a preview, so there is nothing held back to offer.
+    bool fullGridRequested{ false };
     bool localBackend{ true };      ///< that backend runs on this machine
     bool canRenderRemotely{ true }; ///< it can render server-side (EGL)
     QString previewPhrase;          ///< "every 2nd voxel"; empty when unknown
@@ -28,7 +32,8 @@ struct Input
 inline bool wanted(const Input &in)
 {
     const bool sizeWantsRemote = in.cubeMb > static_cast<double>(in.thresholdMb);
-    return (sizeWantsRemote || in.backendTagged) && !in.dismissed && in.haveBackendUrl;
+    return (sizeWantsRemote || in.backendTagged) && !in.dismissed && in.haveBackendUrl
+            && !in.fullGridRequested;
 }
 
 struct Hint
@@ -89,6 +94,22 @@ inline Hint hint(const Input &in)
     tip += u"\n\nRaise Cube/local_full_threshold_mb in Settings.ini to stop being asked."_s;
     h.tooltip = tip;
     return h;
+}
+
+/// A tooltip that wraps at @p widthPx instead of running to the screen's width:
+/// Qt wraps nothing in a plain-text tooltip, and an unconstrained rich-text one
+/// is as wide as the longest line. Paragraphs are separated by a blank line.
+inline QString tooltipHtml(const QString &plain, int widthPx = 360)
+{
+    using namespace Qt::StringLiterals;
+    QString body;
+    const QStringList paragraphs = plain.split(u"\n\n"_s, Qt::SkipEmptyParts);
+    for (const QString &p : paragraphs) {
+        QString html = p.toHtmlEscaped();
+        html.replace(u'\n', u"<br>"_s);
+        body += u"<p style='margin:0 0 6px 0'>"_s + html + u"</p>"_s;
+    }
+    return u"<table width='%1'><tr><td>"_s.arg(widthPx) + body + u"</td></tr></table>"_s;
 }
 
 } // namespace CubeRenderHint

@@ -12,10 +12,13 @@ class TestCubeRenderHint : public QObject
 private slots:
     void wanted_onlyAboveTheThresholdOrWhenTheBackendTagsIt();
     void wanted_neverAfterADismissalOrWithoutABackend();
+    void wanted_neverOnceHighResolutionIsHeldOrLoading();
     void localBackend_offersBothWays();
     void localBackend_withoutServerRendering_offersOnlyTheLoad();
     void remoteBackend_recommendsRemote();
     void remoteBackend_withoutServerRendering_offersOnlyTheLoad();
     void chipText_isShortAndNamesThePreview();
     void tooltip_carriesTheSentenceTheBannerHad();
+    void tooltipHtml_wrapsAtAFixedWidth();
+    void tooltipHtml_escapesAndKeepsParagraphs();
 };
