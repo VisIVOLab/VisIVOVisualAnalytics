@@ -74,9 +74,26 @@ void IsoLegend::reposition()
     int text = fm.horizontalAdvance(QStringLiteral("Isosurfaces"));
     for (const auto &level : m_levels)
         text = std::max(text, kSwatch + kGap + fm.horizontalAdvance(rowText(level, m_unit)));
+    // The rows that fit above the host's bottom reserve (the 3-D view's channel
+    // slider, ColourBarColumn::setBottomReserve); the others are counted in a
+    // last "+N more" row, highest levels kept.
+    const int rowHeight = fm.height() + 2;
+    const int room = p->height() - kTop - std::max(kMargin, ColourBarColumn::bottomReserveOf(p))
+            - (kPad + fm.height() + 4 + kPad);
+    const int total = static_cast<int>(m_levels.size());
+    m_rowsShown = visivo::isolegend::rowsThatFit(total, room, rowHeight);
+    if (m_rowsShown < 0) {
+        // Not even the header and the "+N more" line fit above the slider.
+        setGeometry(p->width() - kMargin, kTop, 0, 0);
+        if (auto *column = qobject_cast<ColourBarColumn *>(p))
+            column->refit();
+        return;
+    }
+    if (m_rowsShown < total)
+        text = std::max(text, fm.horizontalAdvance(moreText(total - m_rowsShown)));
     const int w = kPad + text + kPad;
-    const int h = kPad + fm.height() + 4 + static_cast<int>(m_levels.size()) * (fm.height() + 2)
-            + kPad;
+    const int rows = m_rowsShown + (m_rowsShown < total ? 1 : 0);
+    const int h = kPad + fm.height() + 4 + rows * rowHeight + kPad;
     setGeometry(p->width() - w - kMargin, kTop, w, h);
     raise();   // above the render surface
     if (auto *column = qobject_cast<ColourBarColumn *>(p))
@@ -85,7 +102,7 @@ void IsoLegend::reposition()
 
 void IsoLegend::paintEvent(QPaintEvent *)
 {
-    if (m_levels.isEmpty())
+    if (m_levels.isEmpty() || m_rowsShown < 0)
         return;
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
@@ -105,7 +122,9 @@ void IsoLegend::paintEvent(QPaintEvent *)
     label(kPad, y, QStringLiteral("Isosurfaces"));
     y += fm.height() + 4;
     // Highest level first: the inner surface of an emission peak is the top row.
-    for (int i = static_cast<int>(m_levels.size()) - 1; i >= 0; --i) {
+    const int total = static_cast<int>(m_levels.size());
+    const int last = total - std::min(m_rowsShown, total);
+    for (int i = total - 1; i >= last; --i) {
         const auto &level = m_levels[i];
         const int top = y - fm.ascent() + (fm.height() - kSwatch) / 2;
         painter.setPen(QPen(halo, 3.0));
@@ -117,4 +136,11 @@ void IsoLegend::paintEvent(QPaintEvent *)
         label(kPad + kSwatch + kGap, y, rowText(level, m_unit));
         y += fm.height() + 2;
     }
+    if (last > 0)
+        label(kPad, y, moreText(last));
+}
+
+QString IsoLegend::moreText(int hidden)
+{
+    return QStringLiteral("+%1 more (Inspector)").arg(hidden);
 }

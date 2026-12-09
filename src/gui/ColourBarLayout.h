@@ -125,13 +125,16 @@ inline QVector<int> ticksThatFit(const QVector<double> &positions, int spanPx, i
 /// floating view's header controls). Every bar of a gutter takes the same span,
 /// so the bars of several fields start and end together.
 inline QPair<int, int> verticalExtent(int hostHeight, std::optional<QPair<int, int>> span,
-                                      int minTop = 44)
+                                      int minTop = 44, int bottomReserve = 0)
 {
     if (span)
         return { span->first, std::max(0, span->second) };
     const int top = std::max(minTop, hostHeight / 10);
     const int bottom = std::max(top + 120, hostHeight * 9 / 10);
-    return { top, std::max(0, std::min(bottom, hostHeight - kColumnMargin) - top) };
+    // A control along the host's bottom edge (the 3-D view's channel slider spans
+    // the view and its strip) keeps the bar and its caption clear of it.
+    const int floor = hostHeight - std::max(kColumnMargin, bottomReserve);
+    return { top, std::max(0, std::min(bottom, floor) - top) };
 }
 
 /// How a pane too narrow for its bars shares its width (logical pixels).
@@ -309,3 +312,18 @@ inline QString thresholdCaption(double threshold, double lo, double hi, bool sta
 }
 
 } // namespace visivo::colourbar
+
+namespace visivo::isolegend {
+/// How many of `total` level rows fit in `room` pixels of rows of `rowHeight`.
+/// When not all fit, one row of the room goes to the "+N more" line; when not
+/// even that line fits, -1: the legend is not drawn at all.
+inline int rowsThatFit(int total, int room, int rowHeight)
+{
+    if (total <= 0 || rowHeight <= 0)
+        return 0;
+    const int fit = std::max(0, room / rowHeight);
+    if (fit >= total)
+        return total;
+    return fit >= 1 ? fit - 1 : -1;
+}
+} // namespace visivo::isolegend

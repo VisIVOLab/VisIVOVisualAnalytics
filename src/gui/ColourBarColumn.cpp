@@ -117,6 +117,7 @@ int ColourBarColumn::widthNeeded(const QWidget *host)
 namespace {
 
 constexpr const char *kSpanProperty = "colourBarSpan";
+constexpr const char *kBottomReserveProperty = "colourBarBottomReserve";
 constexpr const char *kHintName = "colourBarHint";
 
 /// The small note in a pane's top right corner when its bars gave way.
@@ -226,6 +227,19 @@ void ColourBarColumn::setSpanOnAll(QWidget *host, std::optional<QPair<int, int>>
     for (QObject *child : host->children())
         if (auto *bar = qobject_cast<VolumeColorbar *>(child))
             bar->setVerticalSpan(span);
+}
+
+void ColourBarColumn::setBottomReserve(QWidget *host, int pixels)
+{
+    if (!host)
+        return;
+    // Read by each bar when it is placed (every resize of the host places them).
+    host->setProperty(kBottomReserveProperty, std::max(0, pixels));
+}
+
+int ColourBarColumn::bottomReserveOf(const QWidget *host)
+{
+    return host ? host->property(kBottomReserveProperty).toInt() : 0;
 }
 
 std::optional<QPair<int, int>> ColourBarColumn::spanOf(const QWidget *host)

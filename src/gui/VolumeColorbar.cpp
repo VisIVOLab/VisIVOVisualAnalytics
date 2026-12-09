@@ -255,11 +255,12 @@ visivo::colourbar::StripForm VolumeColorbar::stripFormFor(const QFontMetrics &fm
 }
 
 QRect VolumeColorbar::placement(const QSize &host, const QFontMetrics &fm, const Look &look,
-                                int rightOffset, std::optional<QPair<int, int>> span)
+                                int rightOffset, std::optional<QPair<int, int>> span,
+                                int bottomReserve)
 {
     const int w = widthFor(fm, look);
     const int margin = look.slim ? visivo::colourbar::kSlimMargin : kMargin;
-    const auto [top, height] = visivo::colourbar::verticalExtent(host.height(), span, kTop);
+    const auto [top, height] = visivo::colourbar::verticalExtent(host.height(), span, kTop, bottomReserve);
     return { host.width() - w - margin - rightOffset, top, w, height };
 }
 
@@ -343,7 +344,8 @@ void VolumeColorbar::reposition()
     std::optional<QPair<int, int>> span = m_span;
     if (!span)
         span = ColourBarColumn::spanOf(p);
-    setGeometry(placement(p->size(), QFontMetrics(barFont()), m_look, m_rightOffset, span));
+    setGeometry(placement(p->size(), QFontMetrics(barFont()), m_look, m_rightOffset, span,
+                          ColourBarColumn::bottomReserveOf(p)));
     raise();   // above the render surface
     // In a column the strip is as wide as its bars.
     if (auto *column = qobject_cast<ColourBarColumn *>(p))

@@ -30,4 +30,6 @@ private slots:
     void wideEnoughPaneKeepsTheFullBar();
     void narrowPaneKeepsAxisLabelsAndSlimsTheBar();
     void tooNarrowPaneHidesTheBar();
+    void aBottomReserveKeepsTheBarClearOfTheSlider();
+    void theIsoLegendKeepsTheRowsThatFit();
 };

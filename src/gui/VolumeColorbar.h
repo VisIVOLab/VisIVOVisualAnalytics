@@ -146,7 +146,8 @@ public:
     /// Where a bar showing `look` sits in a view of `host` size.
     static QRect placement(const QSize &host, const QFontMetrics &fm, const Look &look,
                            int rightOffset = 0,
-                           std::optional<QPair<int, int>> span = std::nullopt);
+                           std::optional<QPair<int, int>> span = std::nullopt,
+                           int bottomReserve = 0);
     /// Draws `look` into `rect` (as placed by placement).
     static void paint(QPainter &painter, const QRect &rect, const QFontMetrics &fm,
                       const Look &look);

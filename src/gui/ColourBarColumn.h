@@ -78,6 +78,11 @@ public:
     static void setSpanOnAll(QWidget *host, std::optional<QPair<int, int>> span);
     /// The span set by setSpanOnAll on `host`, none if it has none.
     static std::optional<QPair<int, int>> spanOf(const QWidget *host);
+    /// Keeps the bars of `host` (with no span) `pixels` clear of its bottom edge:
+    /// a control laid along the bottom of the view and its strip (the 3-D view's
+    /// channel slider) never covers a bar or its caption.
+    static void setBottomReserve(QWidget *host, int pixels);
+    static int bottomReserveOf(const QWidget *host);
 
     /// The bars of a strip as they are now, to draw them elsewhere: a saved
     /// picture and the frames of a movie carry the same strip (#682).
