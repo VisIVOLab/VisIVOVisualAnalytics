@@ -26,6 +26,16 @@ namespace {
 
 /// A length in the table's units: the range is wide (a snapshot's kpc/h, a
 /// box in Mpc), so the step follows the number being edited.
+void applyLengthUnit(QDoubleSpinBox *box, const QString &unit)
+{
+    const QString suffix = sm::lengthSuffix(unit);
+    box->setSuffix(suffix.isEmpty() ? QString() : u" "_s + suffix);
+    box->setToolTip(unit.isEmpty()
+                            ? u"In the table's own units."_s
+                            : u"In the table's units, %1. The image's axes are written in "
+                              u"physical kpc."_s.arg(unit));
+}
+
 QDoubleSpinBox *lengthSpin(const QString &unit, QWidget *parent)
 {
     auto *box = new QDoubleSpinBox(parent);
@@ -33,13 +43,7 @@ QDoubleSpinBox *lengthSpin(const QString &unit, QWidget *parent)
     box->setDecimals(6);
     box->setStepType(QAbstractSpinBox::AdaptiveDecimalStepType);
     box->setKeyboardTracking(false);
-    const QString suffix = sm::lengthSuffix(unit);
-    if (!suffix.isEmpty())
-        box->setSuffix(u" "_s + suffix);
-    box->setToolTip(unit.isEmpty()
-                            ? u"In the table's own units."_s
-                            : u"In the table's units, %1. The image's axes are written in "
-                              u"physical kpc."_s.arg(unit));
+    applyLengthUnit(box, unit);
     return box;
 }
 
@@ -334,6 +338,9 @@ ParticleSmoothBlock::ParticleSmoothBlock(Source source, QWidget *parent)
                 }
             });
     }
+    // Enter in a number makes the product, as the dialog's default button did.
+    for (QAbstractSpinBox *box : findChildren<QAbstractSpinBox *>())
+        clickOnEnter(box, m_runButton);
     connect(&m_planWatcher, &QFutureWatcher<sm::Plan>::finished, this,
             &ParticleSmoothBlock::onPlanFinished);
     connect(&m_runWatcher, &QFutureWatcher<sm::Result>::finished, this,
@@ -362,6 +369,83 @@ ParticleSmoothBlock::~ParticleSmoothBlock()
     if (m_control)
         m_control->requestAbort();
     visivo::closeToolProgressSheet(m_progressSheet);
+}
+
+void ParticleSmoothBlock::shutDown()
+{
+    if (m_shutDown)
+        return;
+    m_shutDown = true;
+    m_planTimer.stop();
+    if (m_control)
+        m_control->requestAbort();
+    visivo::closeToolProgressSheet(m_progressSheet);
+    // A Make click queued by Enter must not start a task of a block that is going.
+    m_runButton->setEnabled(false);
+    // Nobody is told of a product this block was asked for and will not wait for.
+    QObject::disconnect(this, nullptr, nullptr, nullptr);
+    m_planWatcher.disconnect(this);
+    m_runWatcher.disconnect(this);
+    hide();
+    deleteLater();
+}
+
+void ParticleSmoothBlock::closeEvent(QCloseEvent *event)
+{
+    ToolParamBlock::closeEvent(event);
+    // In the Inspector the block is only hidden, never closed.
+    if (isWindow())
+        emit windowClosed();
+}
+
+void ParticleSmoothBlock::showEvent(QShowEvent *event)
+{
+    ToolParamBlock::showEvent(event);
+    syncColumns();
+}
+
+QWidget *ParticleSmoothBlock::dialogParent() const
+{
+    return m_source.dialogParent ? m_source.dialogParent.data() : window();
+}
+
+void ParticleSmoothBlock::syncColumns()
+{
+    if (!m_source.columns)
+        return;
+    const std::optional<Source::Columns> now = m_source.columns();
+    if (!now)
+        return;
+    const bool fieldsChanged = now->fields != m_source.fields;
+    const bool unitChanged = now->lengthUnit != m_source.lengthUnit;
+    const bool positionsChanged = now->positionFields != m_source.positionFields;
+    const bool datasetChanged =
+            now->datasetId != m_source.datasetId || now->sessionId != m_source.sessionId;
+    if (!fieldsChanged && !unitChanged && !positionsChanged && !datasetChanged)
+        return;
+    m_source.datasetId = now->datasetId;
+    m_source.sessionId = now->sessionId;
+    m_source.fields = now->fields;
+    m_source.positionFields = now->positionFields;
+    m_source.lengthUnit = now->lengthUnit;
+    if (fieldsChanged) {
+        // The quantity chosen stays when the table still has it.
+        const QString chosen = m_field->currentText();
+        const QSignalBlocker blocker(m_field.data());
+        m_field->clear();
+        m_field->addItems(m_source.fields);
+        const int at = m_field->findText(chosen);
+        m_field->setCurrentIndex(at >= 0 ? at : 0);
+    }
+    if (unitChanged) {
+        const auto lengths = findChildren<QDoubleSpinBox *>();
+        for (QDoubleSpinBox *box : lengths)
+            if (box != m_kernelScale)
+                applyLengthUnit(box, m_source.lengthUnit);
+        fitControls();
+    }
+    // The grid on screen was checked for the other columns.
+    schedulePlan();
 }
 
 sm::Kind ParticleSmoothBlock::kind() const
@@ -473,6 +557,7 @@ void ParticleSmoothBlock::refreshPlan()
         return;
     }
     m_planDirty = false;
+    syncColumns();
     const std::optional<sm::Request> req = request();
     if (!req) {
         m_planLabel->setText(u"<b>Grid:</b> read the camera first."_s);
@@ -698,11 +783,14 @@ void ParticleSmoothBlock::setBusy(bool busy)
 
 void ParticleSmoothBlock::run()
 {
+    if (m_shutDown)
+        return;
     // A number still being typed counts as typed: settle it first, so the
     // click that took the focus away from it is not lost to the re-check this
     // starts.
     for (QAbstractSpinBox *box : findChildren<QAbstractSpinBox *>())
         box->interpretText();
+    syncColumns();
     const std::optional<sm::Request> req = request();
     switch (sm::runStepOnClick(m_running, req.has_value(), m_planOk, m_gate.camerasReading())) {
     case sm::RunStep::Ignore:
@@ -724,6 +812,8 @@ void ParticleSmoothBlock::run()
 
 void ParticleSmoothBlock::continueRun()
 {
+    if (m_shutDown)
+        return;
     // The gate let it through: no edit since the click, the grid is this form's.
     const std::optional<sm::Request> req = request();
     if (m_running || !req)
@@ -733,6 +823,8 @@ void ParticleSmoothBlock::continueRun()
 
 void ParticleSmoothBlock::startRun(const sm::Request &req)
 {
+    if (m_shutDown)
+        return;
     setBusy(true);
     setStatus(QString());
     m_control = std::make_shared<visivo::BackendTaskControl>();
@@ -741,7 +833,7 @@ void ParticleSmoothBlock::startRun(const sm::Request &req)
     // The sheet and a failure box belong to the particle window, not to this block: it is
     // a small widget in the Inspector, and may be parked while another tool shows.
     m_progressSheet = visivo::showTaskProgressSheet(
-            window(),
+            dialogParent(),
             what == sm::Kind::Slice      ? u"Smoothing the slice"_s
                     : what == sm::Kind::Velocity ? u"Gridding the velocity field"_s
                                                  : u"Smoothing the cube"_s,
@@ -775,7 +867,7 @@ void ParticleSmoothBlock::onRunFinished()
         const QString product = m_runKind == sm::Kind::Slice      ? u"smoothed slice"_s
                 : m_runKind == sm::Kind::Velocity ? u"velocity field"_s
                                                   : u"smoothed cube"_s;
-        visivo::showTaskFailure(window(), &m_progressSheet, toolTitle(),
+        visivo::showTaskFailure(dialogParent(), &m_progressSheet, toolTitle(),
                                 u"The %1 could not be made."_s.arg(product), result.error);
         return;
     }
@@ -783,7 +875,7 @@ void ParticleSmoothBlock::onRunFinished()
     const QString empty = sm::emptyProductReason(m_runKind, result);
     if (!empty.isEmpty()) {
         setStatus(u"Nothing to show."_s);
-        visivo::showTaskFailure(window(), nullptr, toolTitle(), u"Nothing to show."_s, empty);
+        visivo::showTaskFailure(dialogParent(), nullptr, toolTitle(), u"Nothing to show."_s, empty);
         return;
     }
     setStatus(sm::resultSummary(m_runKind, result));

@@ -58,6 +58,22 @@ public:
         QString lengthUnit;
         /// The quantity to start with, when the table has it.
         QString preferredField;
+        /// The columns, unit and dataset as the window has them now (they change when the scene's axes
+        /// are remapped or a quantity is added): asked again before each grid check, so the
+        /// block never grids on columns the window has left. Null: they stay as given.
+        struct Columns
+        {
+            QStringList fields;
+            QStringList positionFields;
+            QString lengthUnit;
+            /// The dataset and session the rows are on (a re-opened dataset has new ones).
+            QString datasetId;
+            QString sessionId;
+        };
+        std::function<std::optional<Columns>()> columns;
+        /// The window that owns the progress sheet and the failure box (the block is a small
+        /// widget in the Inspector, or a tool window of its own without one).
+        QPointer<QWidget> dialogParent;
         /// The filters the window's rows were last queried with.
         std::vector<BackendTabularFilter> filters;
         /// The box around the rows drawn, the particle selected, and the camera
@@ -77,8 +93,14 @@ public:
 
     /// The window applied other filters: the plan and the next run follow them.
     void setFilters(const std::vector<BackendTabularFilter> &filters);
+    /// The tool is off or the window is closing: a run still out is given up, the block stops
+    /// talking to anyone and deletes itself once control is back in the event loop (the
+    /// switch may come from inside one of its own signals).
+    void shutDown();
 
 signals:
+    /// The tool window (a block without an Inspector) was closed with its X.
+    void windowClosed();
     /// The product was written on the backend: open it (an image for a slice,
     /// a cube for a cube).
     /// @p backendUrl and @p backendToken name the backend that ran the task (the
@@ -90,8 +112,15 @@ signals:
     void velocityFieldReady(const QString &backendUrl, const QString &backendToken,
                             const QString &backendPath, double boxMpc);
 
+protected:
+    void closeEvent(QCloseEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+
 private:
     visivo::smooth::Kind kind() const;
+    /// Take the window's columns and unit as they are now (Source::columns).
+    void syncColumns();
+    QWidget *dialogParent() const;
     /// The request the form describes; nothing while it is incomplete.
     std::optional<visivo::smooth::Request> request() const;
     void updateRows();
@@ -131,6 +160,7 @@ private:
     /// True while a camera reply that keeps the waiting run writes the form.
     bool m_keepRunPending{ false };
     bool m_running{ false };
+    bool m_shutDown{ false };
     /// What the run under way makes: the form may change while it goes on.
     visivo::smooth::Kind m_runKind{ visivo::smooth::Kind::Slice };
     std::shared_ptr<visivo::BackendTaskControl> m_control;

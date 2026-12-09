@@ -952,7 +952,9 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             this->m_filterEditRow = row;
             this->m_regionFilterEditor->begin(
                     fields, sceneBounds(),
-                    visivo::selection::regionNames(this->activeFilters, row),
+                    [this, row]() {
+                        return visivo::selection::regionNames(this->activeFilters, row);
+                    },
                     row >= 0 ? &this->activeFilters[std::size_t(row)] : nullptr,
                     regionCentresOf(this));
             showEditor(this->m_regionFilterEditor);
@@ -1348,11 +1350,15 @@ vtkWindowCatalogue3D::~vtkWindowCatalogue3D()
         }
     // The smoothing blocks are parked in the Inspector, not children of this window: the
     // product signals that name this window go first, and a run still out is given up.
-    for (QPointer<ParticleSmoothBlock> &block : m_smoothBlocks) {
-        if (block)
-            QObject::disconnect(block.data(), nullptr, this, nullptr);
+    for (std::size_t i = 0; i < m_smoothBlocks.size(); ++i) {
+        QPointer<ParticleSmoothBlock> &block = m_smoothBlocks[i];
+        if (!block)
+            continue;
+        QObject::disconnect(block.data(), nullptr, this, nullptr);
+        m_toolSettings.release(i == 1 ? u"Velocity Field"_s : u"Smoothed Slice / Cube"_s);
         delete block.data();
     }
+    m_toolSettings.refresh(/*reveal=*/false);
     delete ui;
 }
 

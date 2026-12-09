@@ -446,11 +446,12 @@ void vtkWindowCatalogue3D::setSmoothToolOn(Tool tool, bool on)
 
     if (!on) {
         // Off the stack, and whatever tool is still on underneath comes back. The block goes
-        // with the tool: a run still out is given up (its destructor), as when the dialog
-        // was closed on it.
+        // with the tool: a run still out is given up, as when the dialog was closed on it.
+        // It deletes itself later: the switch may come from one of its own signals.
         m_toolSettings.release(caption);
         m_toolSettings.refresh(/*reveal=*/false);
-        delete slot.data();
+        if (slot)
+            slot->shutDown();
         slot.clear();
         return;
     }
@@ -466,6 +467,12 @@ void vtkWindowCatalogue3D::setSmoothToolOn(Tool tool, bool on)
         return;
     }
     slot = block;
+    // Closed with its X when there is no Inspector: the tool is off with it.
+    QObject::connect(block, &ParticleSmoothBlock::windowClosed, this, [this, tool]() {
+        if (QAction *a = m_toolActions[idx(tool)])
+            if (a->isChecked())
+                a->setChecked(false);
+    });
     if (m_toolSettings.panel()) {
         m_toolSettings.claim(caption, block);
     } else {

@@ -15,10 +15,12 @@
 #include <QShowEvent>
 #include <QSizePolicy>
 #include <QSpinBox>
+#include <QTimer>
 #include <QValidator>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -101,6 +103,24 @@ void ToolParamBlock::addWidget(QWidget *widget)
 {
     m_card->addWidget(widget);
     m_form = nullptr;
+}
+
+void ToolParamBlock::clickOnEnter(QAbstractSpinBox *spin, QPushButton *button)
+{
+    QLineEdit *edit = spin->findChild<QLineEdit *>();
+    if (!edit)
+        return;
+    auto pending = std::make_shared<bool>(false);
+    connect(edit, &QLineEdit::returnPressed, button, [spin, button, pending]() {
+        spin->interpretText();
+        if (*pending)
+            return;
+        *pending = true;
+        QTimer::singleShot(0, button, [button, pending]() {
+            *pending = false;
+            button->click();
+        });
+    });
 }
 
 QWidget *ToolParamBlock::rangeRow(QWidget *from, QWidget *to)

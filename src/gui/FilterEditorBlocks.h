@@ -68,9 +68,12 @@ public:
 
     /// Fill the block for a new region over @p fields (the coordinate columns first),
     /// starting from @p bounds ({x0, x1, y0, y1, z0, z1}), or, with @p existing, to edit
-    /// it. @p takenNames are the other regions' names, which a name may not repeat.
+    /// it. @p takenNames answers the other regions' names, which a name may not repeat:
+    /// asked when a name is offered and again when Add is pressed, since the list may have
+    /// changed while the block stayed open.
     void begin(const QStringList &fields, const std::array<double, 6> &bounds,
-               const QStringList &takenNames, const BackendTabularFilter *existing,
+               const std::function<QStringList()> &takenNames,
+               const BackendTabularFilter *existing,
                const Centres &centres);
 
 signals:
@@ -82,7 +85,7 @@ private:
     void centreOn(const std::function<std::optional<visivo::selection::RegionCentre>()> &source);
     void showShape();
 
-    QStringList m_taken;
+    std::function<QStringList()> m_taken;
     QPointer<QLabel> m_title;
     QPointer<QLineEdit> m_name;
     QPointer<QComboBox> m_shape;

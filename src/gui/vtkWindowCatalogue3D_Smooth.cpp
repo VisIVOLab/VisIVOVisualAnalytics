@@ -59,20 +59,35 @@ ParticleSmoothBlock *vtkWindowCatalogue3D::createSmoothBlock(bool velocity)
     ParticleSmoothBlock::Source source;
     source.backendUrl = this->backendUrl;
     source.backendToken = this->backendToken;
-    source.sessionId = this->remoteSessionId;
-    source.datasetId = this->remoteDatasetId;
-    source.fields = this->numericColumns();
-    // The columns the scene draws: what the ray-traced view is asked to use.
-    const QJsonObject view = this->raytraceViewState();
-    for (const QString &axis : { u"x"_s, u"y"_s, u"z"_s })
-        source.positionFields << view.value(axis).toString();
-    if (source.positionFields.contains(QString()))
-        source.positionFields.clear();   // the backend's x, y, z
-    // The unit the table states for its first position column, "" for none.
-    source.lengthUnit = this->m_componentMetadata.value(u"units"_s)
-                                .toObject()
-                                .value(this->schema.xFieldName)
-                                .toString();
+    // The columns, unit and dataset as they are now, and asked again before each grid check:
+    // the block stays on while the scene's axes are remapped or a quantity is added.
+    const auto columnsOf = [](vtkWindowCatalogue3D *w) {
+        ParticleSmoothBlock::Source::Columns c;
+        c.datasetId = w->remoteDatasetId;
+        c.sessionId = w->remoteSessionId;
+        c.fields = w->numericColumns();
+        // The columns the scene draws: what the ray-traced view is asked to use.
+        const QJsonObject view = w->raytraceViewState();
+        for (const QString &axis : { u"x"_s, u"y"_s, u"z"_s })
+            c.positionFields << view.value(axis).toString();
+        if (c.positionFields.contains(QString()))
+            c.positionFields.clear();   // the backend's x, y, z
+        // The unit the table states for its first position column, "" for none.
+        c.lengthUnit = w->m_componentMetadata.value(u"units"_s)
+                               .toObject()
+                               .value(w->schema.xFieldName)
+                               .toString();
+        return c;
+    };
+    {
+        const ParticleSmoothBlock::Source::Columns now = columnsOf(this);
+        source.sessionId = now.sessionId;
+        source.datasetId = now.datasetId;
+        source.fields = now.fields;
+        source.positionFields = now.positionFields;
+        source.lengthUnit = now.lengthUnit;
+    }
+    source.dialogParent = this;
     // What the particles are coloured by, when it is a column: the usual
     // thing to want smoothed.
     if (this->comboMapColor) {
@@ -84,6 +99,11 @@ ParticleSmoothBlock *vtkWindowCatalogue3D::createSmoothBlock(bool velocity)
     source.startWithVelocity = velocity;
 
     const QPointer<vtkWindowCatalogue3D> self(this);
+    source.columns = [self, columnsOf]() -> std::optional<ParticleSmoothBlock::Source::Columns> {
+        if (!self)
+            return std::nullopt;
+        return columnsOf(self);
+    };
     source.sceneBounds = [self]() -> std::optional<visivo::smooth::Bounds> {
         if (!self || !self->cubeAxesActor)
             return std::nullopt;

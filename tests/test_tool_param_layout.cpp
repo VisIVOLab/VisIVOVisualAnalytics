@@ -38,6 +38,7 @@
 #include <QtTest/QtTest>
 
 #include <functional>
+#include <memory>
 
 using InspectorFit::InspectorHost;
 
@@ -547,7 +548,8 @@ private slots:
     {
         RegionFilterEditor editor;
         editor.begin({ QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") },
-                     { 0, 1, 0, 1, 0, 1 }, { QStringLiteral("Region 1") }, nullptr, {});
+                     { 0, 1, 0, 1, 0, 1 }, []() { return QStringList{ QStringLiteral("Region 1") }; },
+                     nullptr, {});
         // The name offered is the first free one; typing a taken one is refused.
         auto *name = editor.findChildren<QLineEdit *>().first();
         QCOMPARE(name->text(), QStringLiteral("Region 2"));
@@ -568,6 +570,54 @@ private slots:
         QCOMPARE(region.name, QStringLiteral("Halo A"));
         QCOMPARE(region.minimum[0], 0.0);
         QCOMPARE(region.maximum[2], 1.0);
+    }
+
+    void aNameFreedWhileTheEditorIsOpenIsAccepted()
+    {
+        // A region removed from the list while the Add block stays open frees its name:
+        // the block asks the list again when Add is pressed.
+        QStringList taken{ QStringLiteral("Halo A") };
+        RegionFilterEditor editor;
+        editor.begin({ QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") },
+                     { 0, 1, 0, 1, 0, 1 }, [&taken]() { return taken; }, nullptr, {});
+        auto *name = editor.findChildren<QLineEdit *>().first();
+        name->setText(QStringLiteral("Halo A"));
+        QSignalSpy applied(&editor, &RegionFilterEditor::applied);
+        QPushButton *add = nullptr;
+        for (QPushButton *b : editor.findChildren<QPushButton *>())
+            if (b->text() == QStringLiteral("Add region"))
+                add = b;
+        QVERIFY(add);
+        add->click();
+        QCOMPARE(applied.count(), 0);
+        taken.clear();   // Halo A was removed
+        add->click();
+        QCOMPARE(applied.count(), 1);
+    }
+
+    void enterInTheNameAddsTheRegion()
+    {
+        RegionFilterEditor editor;
+        editor.begin({ QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") },
+                     { 0, 1, 0, 1, 0, 1 }, {}, nullptr, {});
+        QSignalSpy applied(&editor, &RegionFilterEditor::applied);
+        auto *name = editor.findChildren<QLineEdit *>().first();
+        QTest::keyClick(name, Qt::Key_Return);
+        QCOMPARE(applied.count(), 1);
+    }
+
+    void enterInANumberAddsTheRegionOnce()
+    {
+        RegionFilterEditor editor;
+        editor.begin({ QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") },
+                     { 0, 1, 0, 1, 0, 1 }, {}, nullptr, {});
+        editor.show();
+        QApplication::processEvents();
+        QSignalSpy applied(&editor, &RegionFilterEditor::applied);
+        auto *spin = editor.findChildren<QDoubleSpinBox *>().first();
+        QTest::keyClick(spin->findChild<QLineEdit *>(), Qt::Key_Return);
+        QApplication::processEvents();
+        QCOMPARE(applied.count(), 1);
     }
 
     void aBoxWithoutVolumeIsRefused()
@@ -656,6 +706,89 @@ private slots:
         delete block;
         QTest::qWait(300);   // the check's answer arrives at nothing
         QApplication::processEvents();
+    }
+
+    void smoothBlockFollowsTheWindowsColumns()
+    {
+        // The scene's axes are remapped or a quantity is added while the tool is on: the next
+        // grid check asks the window again, keeps the quantity chosen and re-labels the units.
+        auto columns = std::make_shared<ParticleSmoothBlock::Source::Columns>();
+        columns->fields = { QStringLiteral("density"), QStringLiteral("mass") };
+        columns->lengthUnit = QStringLiteral("kpc/h");
+        auto source = smoothSource(false);
+        source.fields = columns->fields;
+        source.columns = [columns]() { return std::optional(*columns); };
+        ParticleSmoothBlock block(source);
+        block.show();
+        QApplication::processEvents();
+        QComboBox *quantity = nullptr;
+        for (QComboBox *c : block.findChildren<QComboBox *>())
+            if (c->findText(QStringLiteral("mass")) >= 0)
+                quantity = c;
+        QVERIFY(quantity);
+        quantity->setCurrentText(QStringLiteral("mass"));
+        columns->fields = { QStringLiteral("temperature"), QStringLiteral("mass"),
+                            QStringLiteral("density") };
+        columns->lengthUnit = QStringLiteral("Mpc");
+        block.hide();
+        block.show();   // the window asks again when the block is shown
+        QApplication::processEvents();
+        QCOMPARE(quantity->count(), 3);
+        QCOMPARE(quantity->currentText(), QStringLiteral("mass"));
+        bool relabelled = false;
+        for (QDoubleSpinBox *spin : block.findChildren<QDoubleSpinBox *>())
+            relabelled = relabelled || spin->suffix().contains(QStringLiteral("Mpc"));
+        QVERIFY(relabelled);
+    }
+
+    void smoothBlockShutsDownWithoutSpeakingAgain()
+    {
+        // Tool switched off from inside one of its own signals: the block is still there when
+        // control comes back, deletes itself later and tells nobody.
+        QPointer<ParticleSmoothBlock> block(new ParticleSmoothBlock(smoothSource(false)));
+        QSignalSpy product(block.data(), &ParticleSmoothBlock::productReady);
+        block->show();
+        block->shutDown();
+        QVERIFY(block);   // not yet deleted
+        QVERIFY(!block->isVisible());
+        QTest::qWait(50);
+        QVERIFY(!block);
+        QCOMPARE(product.count(), 0);
+    }
+
+    void aMakeQueuedByEnterDoesNotOutliveTheTool()
+    {
+        // Enter queues the Make click; the tool is switched off before it is delivered.
+        QPointer<ParticleSmoothBlock> block(new ParticleSmoothBlock(smoothSource(false)));
+        block->show();
+        QApplication::processEvents();
+        QTest::keyClick(block->findChildren<QDoubleSpinBox *>().first()->findChild<QLineEdit *>(),
+                        Qt::Key_Return);
+        block->shutDown();
+        QTest::qWait(50);   // the click is delivered, then the block is deleted
+        QVERIFY(!block);
+        // Nothing to assert on a task that must not exist beyond the block being gone without
+        // a crash or a progress sheet left behind.
+        for (QWidget *w : QApplication::topLevelWidgets())
+            QVERIFY(!w->inherits("QProgressDialog") || !w->isVisible());
+    }
+
+    void smoothBlockMakesOnEnter()
+    {
+        // Enter in a number presses Make (the grid check is out, so the click waits for it).
+        ParticleSmoothBlock block(smoothSource(false));
+        block.show();
+        QApplication::processEvents();
+        QPushButton *make = nullptr;
+        for (QPushButton *b : block.findChildren<QPushButton *>())
+            if (b->text().startsWith(QStringLiteral("Make")))
+                make = b;
+        QVERIFY(make);
+        QSignalSpy clicked(make, &QPushButton::clicked);
+        QDoubleSpinBox *spin = block.findChildren<QDoubleSpinBox *>().first();
+        QTest::keyClick(spin->findChild<QLineEdit *>(), Qt::Key_Return);
+        QApplication::processEvents();
+        QCOMPARE(clicked.count(), 1);
     }
 
     void smoothBlockHidesTheRowsOfOtherProducts()

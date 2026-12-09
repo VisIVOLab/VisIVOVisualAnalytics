@@ -10,6 +10,7 @@
 
 #include <QWidget>
 #include <QVariantMap>
+#include <memory>
 #include <QHash>
 #include <QJsonObject>
 
@@ -158,6 +159,10 @@ private:
     QLabel *m_toolCaption{ nullptr };
     QWidget *m_toolSettingsHost{ nullptr };
     QWidget *m_toolSettingsParking{ nullptr };   ///< owns the blocks while unmounted
+    /// The block on show now, for telling when it is deleted under the caption (never
+    /// dereferenced: only compared with the one that is going). Shared with the handlers
+    /// of those deletions, which can run while this panel is itself being destroyed.
+    std::shared_ptr<const QObject *> m_toolSettingsShown = std::make_shared<const QObject *>(nullptr);
     QLabel *m_provCaption{ nullptr };
     QLabel *m_provTitle = nullptr;
     QLabel *m_provBody = nullptr;

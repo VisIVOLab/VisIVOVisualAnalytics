@@ -154,6 +154,11 @@ RegionFilterEditor::RegionFilterEditor(QWidget *parent) : ToolParamBlock(parent)
     m_apply = addButton(u"Add region"_s, /*primary=*/true);
     QPushButton *cancel = addButton(u"Cancel"_s);
     connect(m_apply, &QPushButton::clicked, this, &RegionFilterEditor::accept);
+    // Enter in the name or in a number adds the region, as the dialog's default button did
+    // (a number being typed is settled first).
+    connect(m_name, &QLineEdit::returnPressed, m_apply, &QPushButton::click);
+    for (QAbstractSpinBox *spin : findChildren<QAbstractSpinBox *>())
+        clickOnEnter(spin, m_apply);
     connect(cancel, &QPushButton::clicked, this, &RegionFilterEditor::cancelled);
     connect(m_shape, &QComboBox::currentIndexChanged, this, &RegionFilterEditor::showShape);
     connect(m_aroundParticle, &QPushButton::clicked, this,
@@ -169,14 +174,16 @@ void RegionFilterEditor::showShape()
 }
 
 void RegionFilterEditor::begin(const QStringList &fields, const std::array<double, 6> &bounds,
-                               const QStringList &takenNames, const BackendTabularFilter *existing,
+                               const std::function<QStringList()> &takenNames,
+                               const BackendTabularFilter *existing,
                                const Centres &centres)
 {
     m_taken = takenNames;
     m_centres = centres;
     m_title->setText(existing ? u"Edit 3-D region"_s : u"Select 3-D region"_s);
     m_apply->setText(existing ? u"Update region"_s : u"Add region"_s);
-    m_name->setText(existing ? existing->name : sel::nextRegionName(takenNames));
+    m_name->setText(existing ? existing->name
+                             : sel::nextRegionName(takenNames ? takenNames() : QStringList()));
     {
         const QSignalBlocker blocker(m_shape);
         m_shape->setCurrentIndex(existing && existing->shape == u"sphere"_s ? 1 : 0);
@@ -234,12 +241,13 @@ void RegionFilterEditor::centreOn(
     for (int i = 0; i < 3; ++i)
         m_sphere[std::size_t(i)]->setValue(centre->position[std::size_t(i)]);
     m_sphere[3]->setValue(sel::radiusAround(*centre, m_sphere[3]->value()));
+    fitControls();   // a larger number than the boxes were sized for
 }
 
 void RegionFilterEditor::accept()
 {
     // Kept open on a clash, so the name can be changed in place.
-    if (sel::isTakenName(m_name->text(), m_taken)) {
+    if (sel::isTakenName(m_name->text(), m_taken ? m_taken() : QStringList())) {
         setStatus(u"Another 3-D region is already called “%1”. Choose another name."_s
                           .arg(m_name->text().trimmed()),
                   /*error=*/true);

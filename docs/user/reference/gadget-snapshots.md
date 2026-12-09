@@ -638,7 +638,10 @@ a tool you switch on, like *Selection Diagnostics*: its parameters are in
 box corners are x, y and z rows), and the image or cube opens in its own window
 when the run ends. Switching the tool off, or closing the particle window, gives
 up a run still under way; switched on again, the form starts from the scene's
-defaults.
+defaults. There is one block per tool, so one smoothing run at a time (the old
+dialog could be opened several times); *Enter* in a number makes the product. The
+block follows the window while it stays on: columns added or remapped, and the
+unit, are taken at the next grid check.
 
 - **Quantity**: any numeric column, derived ones (`temperature`, `entropy`)
   included.

@@ -15,6 +15,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QAbstractSpinBox;
 class QFormLayout;
 class QComboBox;
 class QLabel;
@@ -48,6 +49,10 @@ public:
     /// addRow(), not one nested in a row widget), label and all: for the rows only some
     /// choices of the tool use.
     void setRowVisible(QWidget *field, bool visible);
+    /// Enter in @p spin presses @p button (settling the number typed first), as a dialog's
+    /// default button did. A spin box passes the key on to its parent after its line edit
+    /// has taken it, so a second press in the same event is dropped.
+    void clickOnEnter(QAbstractSpinBox *spin, QPushButton *button);
     /// "from → to": two fields on one line, for a range.
     QWidget *rangeRow(QWidget *from, QWidget *to);
     /// A button at the bottom. The primary one (Compute / Apply) is the filled
