@@ -301,8 +301,12 @@ frames travel. Details: [Server-side rendering](../../technical/backend-api/rend
 The 3-D view starts from a threshold computed by the backend from the cube's
 noise: the value above which about 100 noise voxels of the whole cube are
 expected (about 4 to 5σ on typical HI cubes, higher for heavy-tailed noise).
-Data that is not noise around a median (a simulation's density) starts from
-the 99th percentile. Lower the threshold to look for fainter emission. Method
+Data that is not noise around a median (a simulation's density) starts a
+quarter of the way from its median to its maximum, along the log scale when the
+field spans three decades or more (so a density of many decades opens with a
+large part of its voxels above the threshold and its cavities and shocks inside,
+not a thin band at the dense end). Lower the threshold to look for fainter
+emission. Method
 and validation: [Cube viewer: methods](../../technical/methods/cube-viewer.md).
 
 A cube whose noise has isolated single-channel spikes would start as a fog of

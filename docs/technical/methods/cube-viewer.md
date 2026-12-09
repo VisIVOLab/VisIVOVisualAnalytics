@@ -22,7 +22,18 @@ fog of noise voxels:
   1.6 times the Gaussian value, so that negative artefacts (absorption,
   sidelobes) cannot raise it without bound.
 - Data that is not noise around a median (a constant cube, a skewed positive
-  distribution such as a simulation's density) keeps the 99th percentile.
+  distribution such as a simulation's density) starts at
+  `noise_threshold.structure_threshold`: `STRUCTURE_FRACTION` (a quarter) of the
+  way from the median to the maximum, along the logarithm for a positive field
+  of three decades or more (the client's `fields::prefersLog`, which also picks
+  the Log scale the view opens on), else along the values. The cut is where the
+  opacity ramp starts, and a ramp that starts at the 99th percentile left a
+  stratified density of six decades (Inferno, Log, Composite) a 1 % slab at one
+  end of the box; at a quarter of the way it keeps about two fifths of the voxels
+  and the structure inside shows (offscreen renders of the view's own ramp;
+  `test_noise_threshold.py` checks the share on a synthetic field). The bulk (the median) is the floor of the cut, so a
+  vacuum with a numerical ripple around a blob does not become a fog. A
+  constant field gives its value.
 
 On HCG 44 and WALLABY, about 70 % of the flux inside their SoFiA-2 source
 masks stays above this threshold and 99 to 100 % of what is drawn lies inside

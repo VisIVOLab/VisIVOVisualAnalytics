@@ -389,9 +389,10 @@ each with `spacing`, the CDELT), no velocities, and `noise_sigma`, `beam`,
 noise, beam or rest line. Its default threshold (`default_threshold`, and
 `reduced_bin`'s `X-Visivo-Threshold`) is the 99th percentile of the values
 (of the stride sample, of the level-0 brick sample, or of the reduced cube for
-`mean`), the desktop's own default for data that is not noise about a median,
-instead of the noise rule, which a field symmetric about zero (a velocity
-component) would pass. `default_threshold_method` says which rule was used.
+`mean`), the headset's own rule, instead of the noise rule, which a field
+symmetric about zero (a velocity component) would pass. (The desktop's 3-D view
+of data that is not noise starts lower, a quarter of the way from the median to
+the maximum: [method](../methods/cube-viewer.md).) `default_threshold_method` says which rule was used.
 
 **`reduced_info`** answers JSON, without reducing the cube: `full_shape` and
 `reduced_shape` (`[width, height, depth]`), `factors` (`[fx, fy, fz]`),
