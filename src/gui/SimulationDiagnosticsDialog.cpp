@@ -201,6 +201,9 @@ SimulationDiagnosticsDialog::SimulationDiagnosticsDialog(
     m_run = VisivoTheme::makePrimaryButton(u"Compute"_s, m_runBar);
     m_run->setToolTip(u"Compute the current tab over the complete selected population."_s);
     QObject::connect(m_run, &QPushButton::clicked, this, &SimulationDiagnosticsDialog::run);
+    // Enter in a field computes with what was typed there (not the first auto-default
+    // button Qt would pick, which can be the gas preset's and resets the axes).
+    m_run->setDefault(true);
     runRow->addWidget(m_run, 0, 0);
     // Passes over every particle of a large snapshot take minutes: a backend
     // task, whose progress the bar shows and which Cancel stops.
@@ -582,6 +585,7 @@ SimulationDiagnosticsDialog::buildPhaseTab(const QStringList &numericFields)
     m_gasDensity = new QComboBox(m_gasRow);
     gasLayout->addWidget(m_gasDensity);
     m_gasApply = new QPushButton(u"Gas ρ–T of all gas"_s, m_gasRow);
+    m_gasApply->setAutoDefault(false);   // Enter is Compute's (see m_run)
     m_gasApply->setToolTip(u"Density against temperature, weighted by mass, both axes "
                            u"logarithmic: sets the axes above to the preset and computes."_s);
     gasLayout->addWidget(m_gasApply);
@@ -671,6 +675,7 @@ ToolParamBlock *SimulationDiagnosticsDialog::detachParameters(const QVector<Kind
         hostLayout->addWidget(half);
     }
     m_block->addWidget(host);
+    m_run->setDefault(false);
     for (QPushButton *button : { m_run.data(), m_rerun.data(), m_cancel.data() })
         button->setAutoDefault(false);   // the Inspector has no default button
     m_runBar->setParent(m_block);
