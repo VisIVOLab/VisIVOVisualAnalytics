@@ -100,3 +100,27 @@ void TestDatasetName::aParticleTypeIsShownAsSnapshotAndType()
     QCOMPARE(visivo::datasetFilePath(table), QStringLiteral("/data/run.h5"));
     QCOMPARE(visivo::datasetDisplayName(table), QStringLiteral("run.h5 · /halos"));
 }
+
+void TestDatasetName::everyReferenceTheBackendMakesNamesItsFile()
+{
+    // A Recent Datasets entry of a PLUTO variable looked for a file named
+    // "data.0061.dbl::pluto-var=rho" and called it deleted: every reference the
+    // backend makes (backend/app: pluto_source, raw_descriptor, yt_output, ...)
+    // must lead back to its file.
+    const struct { const char *ref; const char *file; const char *shown; } cases[] = {
+        { "/runs/jet/data.0061.dbl::pluto-var=rho", "/runs/jet/data.0061.dbl", "data.0061.dbl · rho" },
+        { "/raw/points.txt::raw-points=2", "/raw/points.txt", "points.txt · file 2" },
+        { "/raw/grids.txt::raw-grid=0", "/raw/grids.txt", "grids.txt · file 0" },
+        { "/sims/DD0046/DD0046::yt-family=cells", "/sims/DD0046/DD0046", "DD0046 · family cells" },
+    };
+    for (const auto &c : cases) {
+        const QString ref = QString::fromUtf8(c.ref);
+        QVERIFY2(visivo::isFieldReference(ref), c.ref);
+        QCOMPARE(visivo::datasetFilePath(ref), QString::fromUtf8(c.file));
+        QCOMPARE(visivo::datasetDisplayName(ref), QString::fromUtf8(c.shown));
+    }
+    // A file whose own name holds a raw separator without an index is a file.
+    const QString plain = QStringLiteral("/data/model::raw-grid=old.fits");
+    QVERIFY(!visivo::isFieldReference(plain));
+    QCOMPARE(visivo::datasetFilePath(plain), plain);
+}
