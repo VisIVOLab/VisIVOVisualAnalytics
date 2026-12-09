@@ -197,32 +197,6 @@ void MainWindow::runImageQuality(const QString &backendUrl, const QString &backe
         }
         if (onDone)
             onDone(r.metrics);
-        const QStringList order = {
-            u"total_pixels"_s, u"blanked_fraction"_s, u"zero_fraction"_s,
-            u"negative_fraction"_s, u"min"_s, u"max"_s, u"mean"_s, u"median"_s,
-            u"robust_std"_s, u"dynamic_range"_s, u"striping_metric"_s,
-            u"negative_bowl"_s };
-        QString text;
-        for (const QString &k : order) {
-            if (!r.metrics.contains(k)) continue;
-            text += u"%1 : %2\n"_s.arg(k, -18).arg(r.metrics.value(k).toString());
-        }
-        const QStringList flags = r.metrics.value(u"flags"_s).toStringList();
-        text += u"\nflags : %1"_s.arg(flags.isEmpty() ? u"(none, looks clean)"_s
-                                                       : flags.join(u", "_s));
-        QDialog box(this);
-        box.setWindowTitle(u"Image Quality / Artifacts"_s);
-        auto *lay = new QVBoxLayout(&box);
-        auto *edit = new QPlainTextEdit(&box);
-        edit->setReadOnly(true);
-        edit->setPlainText(text);
-        edit->setMinimumSize(380, 280);
-        lay->addWidget(edit);
-        auto *bb = new QDialogButtonBox(QDialogButtonBox::Close, &box);
-        QObject::connect(bb, &QDialogButtonBox::rejected, &box, &QDialog::reject);
-        QObject::connect(bb, &QDialogButtonBox::accepted, &box, &QDialog::accept);
-        lay->addWidget(bb);
-        box.exec();
     });
     QApplication::setOverrideCursor(Qt::WaitCursor);
     watcher->setFuture(QtConcurrent::run([url, token, sessionId, ds]() {

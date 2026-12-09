@@ -416,7 +416,7 @@ private:
                               const QString &sessionId, const QString &datasetId,
                               const visivo::figure::Context &context,
                               std::function<void(const QString &outputPath)> onDone = {});   ///< UC 1.3, #41
-    /// @p onDone receives the metrics so the calling viewer can record them.
+    /// @p onDone receives the metrics: the calling viewer records and shows them.
     void runImageQuality(const QString &backendUrl, const QString &backendToken,
                          const QString &sessionId, const QString &datasetId,
                          std::function<void(const QVariantMap &metrics)> onDone = {});        ///< UC 4.2

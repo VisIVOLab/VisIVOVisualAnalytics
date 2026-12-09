@@ -2,6 +2,7 @@
 
 #include "BackendClient.h"
 #include "DiagnosticsManager.h"
+#include "RegionModel.h"
 #include "ToolBackgroundRun.h"
 #include "ToolProgressSheet.h"
 
@@ -57,6 +58,20 @@ QString shortDatasetLabel(const QString &path, const QString &id, const QString 
 }
 
 }   // namespace
+
+QVector<LteParamBlock::RegionChoice>
+LteParamBlock::areaRegionChoices(const visivo::regions::RegionList &regions)
+{
+    QVector<RegionChoice> out;
+    for (const visivo::regions::Region &r : regions.regions()) {
+        QJsonObject canonical = visivo::regions::toCanonical(r, 0.0);
+        if (!lte::isAreaRegion(canonical))
+            continue;
+        canonical.remove(u"props"_s);
+        out.append({ r.name.isEmpty() ? u"Region %1"_s.arg(r.id) : r.name, canonical });
+    }
+    return out;
+}
 
 LteParamBlock::LteParamBlock(const Context &context, QWidget *parent)
     : ToolParamBlock(parent), m_ctx(context)

@@ -45,7 +45,9 @@
 #include <vtkImageData.h>
 #include "ProfileWidget.h"
 #include "PublicationFigureDialog.h"
-#include "LteCoDialog.h"
+#include "LteParamBlock.h"
+#include "LteResultView.h"
+#include "ToolRowText.h"
 #include <vtkLookupTable.h>
 #include <vtkNew.h>
 #include "ColorMaps.h"
@@ -153,6 +155,28 @@ int vtkWindowImage::productLayerRow(const QString &productId) const
     return (this->layers && row < this->layers->rowCount()) ? row : -1;
 }
 
+void vtkWindowImage::showRecordedResult(const QString &productId, const QVariantMap &record)
+{
+    // One window per product, found again by its slot name: removing the
+    // product closes it (vtkWindowImage_SessionRemoval.cpp).
+    const QString slot = u"recorded-result:"_s + productId;
+    if (auto *existing = this->findChild<ToolResultDialog *>(slot)) {
+        // Replace, don't raise. A second run of the same tool overwrites the
+        // registry entry under the same id, so the open window can be
+        // showing the previous numbers - and applyRecord() APPENDS sections,
+        // so refreshing it in place would stack the two results instead.
+        existing->setObjectName(QString());
+        existing->close();
+        existing->deleteLater();
+    }
+    auto *dlg = new ToolResultDialog(this);
+    dlg->setObjectName(slot);
+    dlg->applyRecord(record);
+    dlg->show();
+    dlg->raise();
+    dlg->activateWindow();
+}
+
 void vtkWindowImage::openProduct(const QString &productId)
 {
     const AnalysisProduct p = ProductRegistry::instance().product(productId);
@@ -198,22 +222,7 @@ void vtkWindowImage::openProduct(const QString &productId)
         return;
     }
     if (!p.resultView.isEmpty()) {
-        const QString slot = u"recorded-result:"_s + productId;
-        if (auto *existing = this->findChild<ToolResultDialog *>(slot)) {
-            // Replace, don't raise. A second run of the same tool overwrites the
-            // registry entry under the same id, so the open window can be
-            // showing the previous numbers - and applyRecord() APPENDS sections,
-            // so refreshing it in place would stack the two results instead.
-            existing->setObjectName(QString());
-            existing->close();
-            existing->deleteLater();
-        }
-        auto *dlg = new ToolResultDialog(this);
-        dlg->setObjectName(slot);
-        dlg->applyRecord(p.resultView);
-        dlg->show();
-        dlg->raise();
-        dlg->activateWindow();
+        this->showRecordedResult(productId, p.resultView);
         return;
     }
     this->statusBar()->showMessage(
@@ -406,8 +415,10 @@ void vtkWindowImage::recordImageQuality(const QVariantMap &metrics)
             u"Image Quality / Artifacts"_s,
             visivo::datasetDisplayName(this->filepath),
             { { u"Metrics"_s, rows } });
-    this->registerAnalysisProduct(u"quality"_s, u"Image quality"_s, params,
-                                  this->scopedProductId(u"imagequality"_s), record);
+    const QString productId = this->scopedProductId(u"imagequality"_s);
+    this->registerAnalysisProduct(u"quality"_s, u"Image quality"_s, params, productId, record);
+    // Shown as every other result window is: non-modal, and the row reopens it.
+    this->showRecordedResult(productId, record);
 }
 
 bool vtkWindowImage::currentVoxelFrame(double scale[2], double pos[2]) const
@@ -504,49 +515,80 @@ bool vtkWindowImage::restoreProductOrigin(const QVariantMap &origin)
     return true;
 }
 
-void vtkWindowImage::openLteCoDialog()
+namespace {
+const QString kLteTool = u"CO Isotopologues (LTE)"_s;
+}
+
+void vtkWindowImage::setupLteTool()
 {
-    if (this->remoteDatasetId.isEmpty())
+    if (!m_actLteCo)
         return;
-    LteCoDialog::Context ctx;
+    m_actLteCo->setCheckable(true);
+    ToolRowText::markPanelTool(m_actLteCo);
+    QObject::connect(m_actLteCo, &QAction::toggled, this,
+                     [this](bool on) { this->setLteToolOn(on); });
+}
+
+void vtkWindowImage::setLteToolOn(bool on)
+{
+    if (!on) {
+        this->releaseToolSettings(kLteTool);
+        this->refreshToolSettingsPanel(/*reveal=*/false);
+        if (m_lteBlock && !m_workspaceChrome)
+            m_lteBlock->hide();
+        return;
+    }
+    if (this->remoteDatasetId.isEmpty()) {
+        m_actLteCo->setChecked(false);   // runs this again, for "off"
+        return;
+    }
+    LteParamBlock::Context ctx;
     ctx.backendUrl = this->remoteBackendUrl;
     ctx.backendToken = this->remoteBackendToken;
     ctx.sessionId = this->remoteSessionId;
     ctx.hostDatasetId = this->remoteDatasetId;
-    for (const visivo::regions::Region &r : this->m_regions.regions()) {
-        QJsonObject canonical = visivo::regions::toCanonical(r, 0.0);
-        if (!visivo::lte::isAreaRegion(canonical))
-            continue;
-        canonical.remove(u"props"_s);
-        ctx.regions.append({ r.name.isEmpty() ? u"Region %1"_s.arg(r.id) : r.name, canonical });
-    }
+    ctx.regions = LteParamBlock::areaRegionChoices(this->m_regions);
 
-    if (auto *open = this->findChild<LteCoDialog *>(u"lteCoDialog"_s)) {
-        open->refreshHostContext(ctx);
-        open->show();
-        open->raise();
-        open->activateWindow();
+    // Kept while the tool is off: its settings stay, and a run still in flight
+    // has somewhere to report to. Shown again, it offers the regions drawn since.
+    if (m_lteBlock) {
+        m_lteBlock->refreshHostContext(ctx);
+    } else {
+        auto *block = new LteParamBlock(ctx, this);
+        block->hide();   // mounted below
+        QObject::connect(block, &LteParamBlock::runFinished, this,
+                         [this](const LteRun &run) { this->showLteResult(run); });
+        m_lteBlock = block;
+    }
+    if (m_workspaceChrome) {
+        this->claimToolSettings(kLteTool, m_lteBlock);
         return;
     }
+    // No Inspector (a window built without the workspace chrome): the block
+    // opens as a small tool window rather than leaving the tool nowhere to show.
+    m_lteBlock->setParent(this, Qt::Tool);
+    m_lteBlock->show();
+    m_lteBlock->raise();
+}
 
-    auto *dlg = new LteCoDialog(ctx, this);
-    dlg->setObjectName(u"lteCoDialog"_s);
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    QPointer<vtkWindowImage> self(this);
-    QObject::connect(dlg, &LteCoDialog::openMapRequested, this,
-                     [self](const QString &path, const QString &label) {
-                         if (self)
-                             emit self->openBackendFitsRequested(path, label);
-                     });
-    QObject::connect(dlg, &LteCoDialog::runRecorded, this,
-                     [self](const QString &label, const QVariantMap &params) {
-                         if (!self)
-                             return;
-                         // Each run is its own row: two runs with other assumptions
-                         // are two results to compare, not one to overwrite.
-                         self->registerAnalysisProduct(
-                                 u"lte"_s, label, params,
-                                 self->scopedProductId(u"lte%1"_s.arg(++self->m_lteRuns)));
-                     });
-    dlg->show();
+void vtkWindowImage::showLteResult(const LteRun &run)
+{
+    // One result window, showing the latest run: each run is its own Session Data
+    // row, with no window, so an older row reopens its own record instead.
+    if (!m_lteResultView) {
+        m_lteResultView = LteResultView::createWindow(this);
+        QObject::connect(m_lteResultView, &LteResultView::openMapRequested, this,
+                         [this](const QString &path, const QString &label) {
+                             emit this->openBackendFitsRequested(path, label);
+                         });
+    }
+    m_lteResultView->showRun(run);
+    QWidget *window = m_lteResultView->window();
+    window->show();
+    window->raise();
+    // Each run is its own row: two runs with other assumptions are two results
+    // to compare, not one to overwrite.
+    this->registerAnalysisProduct(u"lte"_s, LteResultView::recordedLabel(run),
+                                  LteResultView::recordedParams(run),
+                                  this->scopedProductId(u"lte%1"_s.arg(++m_lteRuns)));
 }

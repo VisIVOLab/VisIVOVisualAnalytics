@@ -102,6 +102,9 @@ class QComboBox;
 class QPushButton;
 class vtkTransform;
 class ContourSettingsPanel;
+class LteParamBlock;
+class LteResultView;
+struct LteRun;
 class ContourToolBlock;
 class QLineEdit;
 class QSpinBox;
@@ -146,7 +149,12 @@ public:
     /// (its contours, the image's own and the external ones, its regions and its
     /// annotations). The backend, session and dataset are filled in by the caller.
     visivo::figure::Context publicationFigureContext();
+    /// Record the Image Quality numbers as a measurement row and show them in a
+    /// non-modal result window.
     void recordImageQuality(const QVariantMap &metrics);
+    /// The result window of a product recorded with a result view; a window
+    /// already open for it is replaced.
+    void showRecordedResult(const QString &productId, const QVariantMap &record);
 
     // A dataset must always be opened via the backend (datasetId is required).
     vtkWindowImage(const QString &filepath, const QString &backendUrl, const QString &datasetId,
@@ -1368,9 +1376,16 @@ protected:
     QPointer<QAction> m_actLoadAnnot;
     QPointer<QAction> m_actPublicationFigure;
     QPointer<QAction> m_actImageQuality;
-    /// LTE analysis of CO isotopologues (issue #416, vtkWindowImage_Products.cpp).
+    /// LTE analysis of CO isotopologues (issue #416, vtkWindowImage_Products.cpp):
+    /// a checkable Tools entry, its parameters an Inspector block (#685), the
+    /// answer in a window of its own. The block is made when the tool is first
+    /// switched on and kept, so a run in flight still has somewhere to report.
     QPointer<QAction> m_actLteCo;
-    void openLteCoDialog();
+    void setupLteTool();
+    void setLteToolOn(bool on);
+    void showLteResult(const LteRun &run);
+    QPointer<LteParamBlock> m_lteBlock;
+    QPointer<LteResultView> m_lteResultView;
     int m_lteRuns{ 0 };
     QPointer<QAction> m_actAngle;
     QPointer<QAction> m_actClearMeas;
