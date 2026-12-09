@@ -24,12 +24,14 @@ touched, which is also the legacy's behaviour and worth keeping.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from astropy.io import fits
 
+from ..fits_dataset import cube_axes
 from ._common import logger
 
 #: FWHM = sigma · (2 √(2 ln 2)). The legacy used 2.355, which is this to four
@@ -195,6 +197,126 @@ def drop_axes(header: fits.Header, kept_axes: list[int]) -> None:
 
     if "WCSAXES" in header or total != len(kept_axes):
         header["WCSAXES"] = len(kept_axes)
+
+
+# Keywords that carry a 1-based axis index, and the two matrix forms. Used to
+# drop the WCS description of axes the output no longer has.
+_AXIS_KEYWORD = re.compile(
+    r"^(NAXIS|CTYPE|CRVAL|CRPIX|CDELT|CUNIT|CROTA|CNAME|CRDER|CSYER|CSPEC|PS|PV)"
+    r"(\d+)(?:_\d+)?[A-Z]?$")
+_AXIS_MATRIX_KEYWORD = re.compile(r"^(PC|CD)(\d+)_(\d+)[A-Z]?$")
+# The pre-1999 fixed-width matrix form, still legal: PC004004, CD001001.
+_AXIS_MATRIX_LEGACY = re.compile(r"^(PC|CD)(\d{3})(\d{3})$")
+
+
+def drop_surplus_axis_keywords(header, keep_naxis: int) -> None:
+    """Strip the WCS keywords of axes beyond ``keep_naxis``, in place.
+
+    A cube stored as 4-D with a degenerate Stokes axis (NAXIS4 = 1, CTYPE4 =
+    'STOKES') is written back as 3-D, and astropy rewrites NAXIS/NAXIS1..3 from
+    the data — but everything ELSE about the fourth axis survived, so the output
+    header said NAXIS = 3 while still describing a CRPIX4/CDELT4/CRVAL4/CTYPE4
+    that no longer exists (user report). That is an internally inconsistent
+    header: readers that trust NAXIS ignore it, readers that scan for CTYPEn
+    find a Stokes axis in a 3-D cube.
+
+    ``BLANK`` goes too when the data are floating point: FITS defines it only
+    for integer arrays, where it names the value standing in for undefined
+    pixels. Carried onto float data (whose blanks are NaN) it is at best ignored
+    and at worst applied, turning every -1 into a blank.
+    """
+    for key in list(header.keys()):
+        if not key:
+            continue
+        name = key.upper()
+        m = _AXIS_KEYWORD.match(name)
+        if m and int(m.group(2)) > keep_naxis:
+            del header[key]
+            continue
+        m = _AXIS_MATRIX_KEYWORD.match(name) or _AXIS_MATRIX_LEGACY.match(name)
+        if m and (int(m.group(2)) > keep_naxis or int(m.group(3)) > keep_naxis):
+            del header[key]
+            continue
+        # WCSAXES counts the axes the WCS describes, so leaving it at 4 keeps
+        # astropy reading a 4-axis WCS off a 3-D image and warning about the
+        # mismatch, however many CTYPEn are gone.
+        if name == "WCSAXES" or (name.startswith("WCSAXES") and len(name) == 8):
+            try:
+                if int(header[key]) > keep_naxis:
+                    header[key] = keep_naxis
+            except (TypeError, ValueError):
+                del header[key]
+    if header.get("BITPIX", 0) < 0 and "BLANK" in header:
+        del header["BLANK"]
+    # Extrema of the INPUT, meaningless once a baseline has been subtracted:
+    # the tested output ranged -4.16..4.14 while the copied cards still said
+    # -5.72..54.19.
+    for stale in ("DATAMIN", "DATAMAX"):
+        if stale in header:
+            del header[stale]
+
+
+# A per-axis or matrix keyword of an alternate WCS (suffix A..Z): CTYPE3A, PC1_2B, WCSAXESA.
+_ALTERNATE_AXIS_KEYWORD = re.compile(
+    r"^(WCSAXES|CTYPE\d+|CRVAL\d+|CRPIX\d+|CDELT\d+|CUNIT\d+|CROTA\d+|CNAME\d+|PC\d+_\d+|"
+    r"CD\d+_\d+|PV\d+_\d+|PS\d+_\d+|RADESYS|EQUINOX|LONPOLE|LATPOLE)[A-Z]$")
+
+
+def cube_header(header: fits.Header, axis_sizes: list[int]) -> fits.Header:
+    """A copy of ``header`` that describes the 3-D cube the reader makes of the file.
+
+    ``axis_sizes`` is ``NAXIS1..n``. The cube is the three axes
+    :func:`app.fits_dataset.cube_axes` picks (the same rule the viewer, the
+    pyramid and ``squeeze_to_3d`` use), wherever they sit: a STOKES axis of
+    length 1 first or last, or the spectral axis fourth behind a degenerate
+    third. A product written from the cube (a crop, a baseline-subtracted cube)
+    cannot copy the source header as it is: it keeps ``NAXIS4`` and the
+    CTYPE4/CRVAL4/... of an axis the data no longer has, which astropy refuses
+    (``NAXISj keyword out of range``) and which describes the wrong axis as the
+    spectral one when the squeezed axis was not the last. So the cube axes are
+    renumbered 1..3 (:func:`drop_axes`), the cards of the others go, and
+    ``NAXIS`` is set to match.
+
+    What the squeezed axes said is not lost: a HISTORY line names each (a
+    STOKES axis of length 1 reads ``STOKES=1``; a longer one that kept only its
+    first plane says so).
+    """
+    out = header.copy()
+    ndim = len(axis_sizes)
+    shape = tuple(reversed([int(n) for n in axis_sizes]))
+    kept = sorted(ndim - i for i in cube_axes(shape))
+    if not kept:
+        return out
+    dropped = [a for a in range(1, ndim + 1) if a not in kept]
+    notes = []
+    for axis in dropped:
+        name = str(header.get(f"CTYPE{axis}", f"AXIS{axis}")).strip()
+        crval = header.get(f"CRVAL{axis}")
+        value = ""
+        if crval is not None:
+            try:
+                value = f"={float(crval):g}"
+            except (TypeError, ValueError):
+                value = f"={crval}"
+        size = int(axis_sizes[axis - 1])
+        notes.append(f"{name}{value}" + ("" if size == 1 else f" (plane 1 of {size})"))
+    drop_axes(out, kept)
+    drop_surplus_axis_keywords(out, len(kept))
+    if dropped:
+        # Alternate WCS descriptions (CTYPE3A...) are numbered by the source's
+        # axes and drop_axes renumbers only the primary one: left in place they
+        # would name the wrong axes, so they go (the primary WCS is the product's).
+        for key in list(out.keys()):
+            if _ALTERNATE_AXIS_KEYWORD.match(str(key).upper()):
+                del out[key]
+    for axis in range(1, 10):
+        out.remove(f"NAXIS{axis}", ignore_missing=True)
+    out["NAXIS"] = len(kept)
+    for new, old in enumerate(kept, start=1):
+        out[f"NAXIS{new}"] = int(axis_sizes[old - 1])
+    if notes:
+        out.add_history("VisIVO: cube axes only; dropped " + ", ".join(notes))
+    return out
 
 
 def regrid_header(header: fits.Header, factor: int) -> None:

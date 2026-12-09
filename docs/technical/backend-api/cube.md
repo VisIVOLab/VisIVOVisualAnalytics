@@ -632,7 +632,12 @@ Crops the cube to `[z0..z1, y0..y1, x0..x1]` (0-indexed, inclusive, clamped to
 the cube), writes it as a FITS file in the Workspace Exports directory and
 registers it as a new cube dataset in the session. The header is copied from
 the source with `NAXISn` updated, `CRPIX1/2/3` shifted by the crop origin and a
-`HISTORY` card recording the crop.
+`HISTORY` card recording the crop. The file is always a 3-axis cube: a source
+with more axes (a STOKES axis of length 1, first, third or last) keeps the three
+axes the reader shows as the cube, renumbered 1..3 with their WCS, and the
+others are dropped from the header (`NAXIS4`, `CTYPE4`, ... go too) with a
+`HISTORY` card naming them (`STOKES=1`). The baseline-subtracted cube follows
+the same rule.
 
 Request (`CubeSaveSubregionRequest`): `dataset_id`, `x0`, `x1`, `y0`, `y1`,
 `z0`, `z1` (int), `output_basename` (default `""`), `display_unit` (default `""`: the

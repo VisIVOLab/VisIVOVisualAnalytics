@@ -15,7 +15,7 @@ from typing import Any  # noqa: F401
 
 import numpy as np
 
-from ..fits_dataset import ScientificFitsDataset  # noqa: F401
+from ..fits_dataset import ScientificFitsDataset, cube_axes  # noqa: F401
 from ..noise_threshold import plane_mad
 from ._common import (  # noqa: F401
     logger,
@@ -29,6 +29,7 @@ from ._common import (  # noqa: F401
     _integrated_spacing,
     scaled_f32,
 )
+from .imutils import cube_header
 
 
 def plane_view(
@@ -492,10 +493,12 @@ def worker_cube_save_subregion(
             )
         sub = np.asarray(data[z0c:z1c + 1, y0c:y1c + 1, x0c:x1c + 1],
                          dtype=np.float32)
-        # Header is cloned from the source image HDU so we keep BUNIT, OBJECT,
-        # HISTORY and every WCS keyword by default. NAXIS / CRPIX get the
+        # Header cloned from the source image HDU so BUNIT, OBJECT, HISTORY and
+        # the WCS stay, but only for the cube's own axes (renumbered 1..3): a
+        # 4-D source with a STOKES axis of length 1 would otherwise keep NAXIS4
+        # and CTYPE4.. on 3-D data, which astropy refuses. NAXIS / CRPIX get the
         # crop-aware updates below.
-        header = dataset.header.copy()
+        header = cube_header(dataset.header, dataset.axis_sizes)
         # Shown in another brightness unit (issue #582): the file carries that
         # unit, the values multiplied into it.
         sub = _in_display_unit(sub, header, dataset.intensity_unit, display_unit)
@@ -737,17 +740,32 @@ def worker_cube_save_channel_2d(
     # Record the source channel's spectral coordinate (e.g. central frequency)
     # so the user knows what frequency this 2-D map represents — vital for
     # the Stokes / spectral-index / Faraday-RM workflows in the image viewer.
-    if "CRVAL3" in src_header and "CRPIX3" in src_header and "CDELT3" in src_header:
+    # The channel indexes the cube's first numpy axis, FITS axis ``zax``; it is a
+    # spectral channel when that is the axis the dataset names as spectral (the
+    # 4th behind a degenerate STOKES third, not always number 3). With a
+    # non-degenerate axis beyond the cube, the spectral axis may be the one the
+    # reader fixed at plane 0: then ``ch`` is no position along it, and no
+    # spectral value is written.
+    ndim = len(dataset.axis_sizes)
+    cube_fits_axes = [ndim - i for i in cube_axes(tuple(reversed(dataset.axis_sizes)))]
+    zax = max(cube_fits_axes, default=3)
+    try:
+        sax = dataset.cube_numpy_spectral_fits_axis()
+    except ValueError:
+        sax = zax
+    if sax != zax:
+        sax = 0
+    if sax and f"CRVAL{sax}" in src_header and f"CRPIX{sax}" in src_header and f"CDELT{sax}" in src_header:
         try:
             spec_value = (
-                float(src_header["CRVAL3"])
-                + (float(ch + 1) - float(src_header["CRPIX3"]))
-                * float(src_header["CDELT3"])
+                float(src_header[f"CRVAL{sax}"])
+                + (float(ch + 1) - float(src_header[f"CRPIX{sax}"]))
+                * float(src_header[f"CDELT{sax}"])
             )
             out_header["SPECVAL"] = (spec_value, "Spectral coord of channel")
-            for key in ("CTYPE3", "CUNIT3"):
+            for key in (f"CTYPE{sax}", f"CUNIT{sax}"):
                 if key in src_header:
-                    out_header["SPECTYPE" if key == "CTYPE3" else "SPECUNIT"] = (
+                    out_header["SPECTYPE" if key.startswith("CTYPE") else "SPECUNIT"] = (
                         src_header[key],
                         "Spectral axis type/unit of source cube",
                     )
