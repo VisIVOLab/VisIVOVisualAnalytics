@@ -83,6 +83,20 @@ inline QString nameOf(const QWidget *w)
                                            text.left(40));
 }
 
+/// The width the widest text of column \a column asks for, with the cell's own
+/// margin on both sides (what an item delegate adds to the text).
+inline int cellTextWidth(const QTableView *table, int column)
+{
+    const QFontMetrics fm(table->font());
+    const int margin = 2 * (table->style()->pixelMetric(QStyle::PM_FocusFrameHMargin) + 1);
+    int widest = 0;
+    for (int row = 0; row < table->model()->rowCount(); ++row) {
+        const QString text = table->model()->index(row, column).data(Qt::DisplayRole).toString();
+        widest = std::max(widest, fm.horizontalAdvance(text));
+    }
+    return widest > 0 ? widest + margin : 0;
+}
+
 /// What of the block's controls is cut at the block's current width. The host
 /// has to be shown and laid out.
 inline QStringList clippedControls(QWidget *block)
@@ -189,6 +203,11 @@ inline QStringList clippedControls(QWidget *block)
                 if (header->sectionSize(i) < header->sectionSizeHint(i))
                     add(w, QStringLiteral("column %1 is %2 px, its content needs %3 px")
                                    .arg(i).arg(header->sectionSize(i)).arg(header->sectionSizeHint(i)));
+                // The header's hint is its caption's; the cells' text is what a
+                // narrow column elides ("10:21:57...").
+                else if (const int need = cellTextWidth(table, i); need > header->sectionSize(i))
+                    add(w, QStringLiteral("column %1 is %2 px, its cells need %3 px")
+                                   .arg(i).arg(header->sectionSize(i)).arg(need));
             }
             if (sum > table->viewport()->width())
                 add(w, QStringLiteral("columns %1 px, viewport %2 px")

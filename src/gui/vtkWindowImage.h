@@ -907,6 +907,9 @@ private:
     // members above (regionMode, regionAnchorVoxel, …) are now only the region
     // being DRAWN; once finished it joins the list and those are cleared.
     visivo::regions::RegionList m_regions;
+    /// The ids the list held at its last change: the ones missing now were
+    /// deleted, and their measurements go with them (releaseStatsOfRemovedRegions).
+    QSet<int> m_regionIdsSeen;
     struct RegionDrag
     {
         bool active{ false };
@@ -1286,6 +1289,12 @@ protected:
     QPointer<QPushButton> m_btnRemoveLayer;
     /// (#580) What "Remove from Session" does here, as the tree's handler.
     void removeSessionProducts(const QStringList &productIds);
+    /// What the window kept for a result row that is not a layer (spectra,
+    /// fits, masks, open result windows), then the row itself; quiet.
+    void forgetResultProduct(const QString &id);
+    /// The statistics (or path profile) measured on a region the list no longer
+    /// holds leave Session Data with it, so Provenance does not go on showing them.
+    void releaseStatsOfRemovedRegions();
     /// (#580) Hand Session Data this window's removal handler, and give the
     /// layer list the same Delete key and menu entry.
     void setupSessionRemoval();

@@ -66,6 +66,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <vector>
 
 using namespace Qt::StringLiterals;
@@ -572,8 +573,32 @@ void vtkWindowCube::setupRegionListActions()
 
 // ── Drawing the list ─────────────────────────────────────────────────────────
 
+void vtkWindowCube::releaseStatsOfRemovedRegions()
+{
+    QSet<int> now;
+    for (const Region &r : this->m_regions.regions())
+        now.insert(r.id);
+    const QSet<int> before = std::exchange(m_regionIdsSeen, now);
+    for (const int id : before) {
+        if (now.contains(id))
+            continue;
+        // Undo brings the region back, not the measurement.
+        for (auto it = m_regionStatsProducts.begin(); it != m_regionStatsProducts.end();) {
+            if (it.value() != id) {
+                ++it;
+                continue;
+            }
+            const QString productId = it.key();
+            it = m_regionStatsProducts.erase(it);
+            if (!ProductRegistry::instance().product(productId).productId.isEmpty())
+                this->dropSessionProduct(productId);
+        }
+    }
+}
+
 void vtkWindowCube::onRegionListChanged()
 {
+    this->releaseStatsOfRemovedRegions();
     // Shown before the change: the last region deleted still needs the 3-D
     // view drawn again, to take it off.
     const bool planeWasShown = this->m_planeRegionOverlay.visible();
@@ -1461,6 +1486,7 @@ QString vtkWindowCube::analyzeRegion(int id, vtkRenderWindow *win,
     this->registerAnalysisProduct(u"region"_s, u"%1 stats"_s.arg(label), params,
                                   /*window=*/nullptr, pid, QString(),
                                   /*revealProvenance=*/true, origin);
+    m_regionStatsProducts.insert(pid, region.id);
     this->statusBar()->showMessage(
             u"%1: mean %2 · median %3 · %4/%5 px (no cube spectrum; stats saved in Session Data)."_s
                     .arg(label, fmt(stats.mean) + fluxNote, fmt(stats.median))
