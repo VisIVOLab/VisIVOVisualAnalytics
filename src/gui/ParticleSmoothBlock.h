@@ -161,6 +161,13 @@ private:
     bool m_keepRunPending{ false };
     bool m_running{ false };
     bool m_shutDown{ false };
+    /// The product shown last, and each product's own weighting: a slice or
+    /// cube (with its Divide by the kernel sum) and a velocity field (-1: not
+    /// chosen yet). Switching product puts back the one it had.
+    visivo::smooth::Kind m_lastKind{ visivo::smooth::Kind::Slice };
+    int m_scalarWeighting{ int(visivo::smooth::Weighting::Volume) };
+    bool m_scalarNormalise{ true };
+    int m_velocityWeighting{ -1 };
     /// What the run under way makes: the form may change while it goes on.
     visivo::smooth::Kind m_runKind{ visivo::smooth::Kind::Slice };
     std::shared_ptr<visivo::BackendTaskControl> m_control;
