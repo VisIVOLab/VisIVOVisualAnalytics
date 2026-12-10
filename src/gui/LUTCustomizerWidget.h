@@ -92,7 +92,7 @@ private slots:
     void resetMin();
     void resetMax();
 
-    void selectReferenceLine(QCPAbstractItem *item);
+    void pickReferenceLine(QMouseEvent *event);
     void moveReferenceLine(QMouseEvent *event);
     void deselectReferenceLine();
     void updateReferenceLines();
@@ -107,6 +107,8 @@ private:
     QCPItemStraightLine *refLineMin;
     QCPItemStraightLine *refLineMax;
     QCPItemStraightLine *selectedLine;
+    /// The Min or Max line within a few pixels of plot x \a px, or none.
+    QCPItemStraightLine *referenceLineAt(int px) const;
     QDoubleSpinBox *gammaSpin = nullptr;
     QLabel *gammaLabel = nullptr;
     QLabel *m_hint = nullptr;
