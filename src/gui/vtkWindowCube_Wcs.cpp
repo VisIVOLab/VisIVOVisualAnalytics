@@ -473,7 +473,9 @@ void vtkWindowCube::refreshSpectralAxisUi()
     this->updateSanityPanel();
     // The spectrum row's plots were grouped by the axis they were on: lay them out again for the
     // axis shown now (a switch from velocity to frequency changes which curves share a plot).
-    if (this->spectrumRowOpen())
+    // Only when it IS another axis: this runs on every slice shown.
+    if (this->spectrumRowOpen()
+        && visivo::spectrumrow::regroupNeeded(m_rowAxisKey, this->currentRowAxisKey()))
         this->rebuildSpectrumRow();
 }
 

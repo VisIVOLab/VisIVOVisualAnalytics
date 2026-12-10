@@ -27,6 +27,7 @@ private slots:
     void groups_splitByUnitsOnlyInLayered();
     void primary_theLivePreviewElseTheFirst();
     void groupOf_findsThePlotOfACurve();
+    void regroup_onlyWhenTheCubeAxisChanged();
     void colours_areDistinctAndCycle();
     void state_roundTrips();
     void state_aLayoutSavedBeforeTheRowReadsClosed();

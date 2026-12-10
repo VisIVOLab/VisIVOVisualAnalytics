@@ -882,6 +882,8 @@ private:
     QList<visivo::spectrumrow::Curve> spectrumRowCurves() const;   ///< the row's products as curves
     void applyRowOverlays(const RowPlot &plot);   ///< the curves laid over a plot's main one
     QList<RowPlot> m_rowPlots;
+    QString m_rowAxisKey;                     ///< the cube's spectral axis the plots were grouped under
+    QString currentRowAxisKey() const;
     QStringList m_rowSpectra;                 ///< product ids in the row, in the order added
     visivo::spectrumrow::Mode m_rowMode{ visivo::spectrumrow::Mode::Layered };
     double m_rowFraction{ visivo::spectrumrow::kDefaultFraction };   ///< its share of the grid's height

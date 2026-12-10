@@ -144,6 +144,17 @@ inline int primaryOfGroup(const QList<Curve> &curves, const QList<int> &group)
     return 0;
 }
 
+/// What the row's grouping depends on in the cube's own spectral axis: its title and unit.
+inline QString axisKey(const QString &title, const QString &unit)
+{
+    return title + QLatin1Char('|') + unit;
+}
+
+/// Whether the plots have to be laid out again because the cube's spectral axis is another one
+/// than the one they were grouped under. The axis UI refreshes on every slice (animation, drag),
+/// so this is the gate that keeps those from rebuilding the row and resetting its zoom.
+inline bool regroupNeeded(const QString &groupedUnder, const QString &now) { return groupedUnder != now; }
+
 /// The index of the plot holding curve @p id, -1 if it is in none.
 inline int groupOf(const QList<Curve> &curves, const QList<QList<int>> &groups, const QString &id)
 {

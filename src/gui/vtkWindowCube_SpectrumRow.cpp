@@ -198,7 +198,8 @@ void vtkWindowCube::closeSpectrumRow()
             p.view->deleteLater();
         }
     }
-    m_paneGrid->setRowVisible(false);   // also gives a maximised row back
+    this->setSpectrumRowMaximised(false);   // a maximised row gives the grid back, and Esc its state
+    m_paneGrid->setRowVisible(false);
     const bool wasSelected = m_rowSelected;
     m_rowSelected = false;
     m_rowFocusPlot = 0;
@@ -263,6 +264,11 @@ QList<sr::Curve> vtkWindowCube::spectrumRowCurves() const
     return out;
 }
 
+QString vtkWindowCube::currentRowAxisKey() const
+{
+    return sr::axisKey(this->spectralAxisTitle(), this->spectralAxisDescriptor().unit);
+}
+
 void vtkWindowCube::rebuildSpectrumRow()
 {
     if (!m_rowBuilt || !m_rowTracks)
@@ -277,6 +283,7 @@ void vtkWindowCube::rebuildSpectrumRow()
     }
     const QList<sr::Curve> curves = this->spectrumRowCurves();
     const QList<QList<int>> groups = sr::plotGroups(curves, m_rowMode);
+    m_rowAxisKey = this->currentRowAxisKey();
 
     const int before = int(m_rowPlots.size());
     while (m_rowPlots.size() < groups.size()) {

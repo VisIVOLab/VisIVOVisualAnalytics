@@ -153,6 +153,17 @@ void TestSpectrumRow::groupOf_findsThePlotOfACurve()
     QCOMPARE(sr::groupOf(c, g, u"zzz"_s), -1);
 }
 
+void TestSpectrumRow::regroup_onlyWhenTheCubeAxisChanged()
+{
+    const QString velocity = sr::axisKey(u"Velocity"_s, u"km/s"_s);
+    // The axis UI refreshes on every slice: the same axis never regroups.
+    QVERIFY(!sr::regroupNeeded(velocity, sr::axisKey(u"Velocity"_s, u"km/s"_s)));
+    QVERIFY(sr::regroupNeeded(velocity, sr::axisKey(u"Frequency"_s, u"GHz"_s)));
+    QVERIFY(sr::regroupNeeded(velocity, sr::axisKey(u"Velocity"_s, u"m/s"_s)));
+    // Nothing grouped yet: the first look at the axis does.
+    QVERIFY(sr::regroupNeeded(QString(), velocity));
+}
+
 void TestSpectrumRow::colours_areDistinctAndCycle()
 {
     QSet<QString> seen;
