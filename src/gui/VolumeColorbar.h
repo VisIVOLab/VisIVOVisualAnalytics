@@ -63,8 +63,10 @@ public:
         /// colour, top and bottom, whatever each writes around it (shareRows).
         bool reserveTitle = false;
         bool reserveNote = false;
-        int reserveNoteRows = 0;   ///< the most rows any bar of the strip writes its note in
+        int reserveTitleRows = 0;     ///< the most rows any bar of the strip writes its title in
+        int reserveNoteRows = 0;      ///< ... its note in
         bool reserveCaption = false;
+        int reserveCaptionRows = 0;   ///< ... its threshold caption in (#846)
         /// A look with no colours but a note: the view has no bar to draw (a single
         /// colour) yet still says how its particles are drawn (#732). Only the note is
         /// written, one row per sentence (colourbar::captionRows), in the same strip;
@@ -129,9 +131,16 @@ public:
     static int widthFor(const QFontMetrics &fm, const Look &look);
     /// The rows a caption-only look writes: one per sentence, wrapped when slim.
     static QStringList captionLines(const QFontMetrics &fm, const Look &look);
-    /// The rows a bar's note is written in: the note on one row, or one sentence per row,
-    /// wrapped, when Look::noteWrapped.
+    /// The rows a bar's note is written in: one sentence per row, each wrapped at the width the
+    /// bar's own strip and labels take (colourbar::textLimitPx), so a long description does not
+    /// widen the column (#846); shorter still when Look::noteWrapped.
     static QStringList noteLines(const QFontMetrics &fm, const Look &look);
+    /// The rows of the title, wrapped like the note.
+    static QStringList titleLines(const QFontMetrics &fm, const Look &look);
+    /// The rows of the threshold caption, wrapped like the note.
+    static QStringList thresholdLines(const QFontMetrics &fm, const Look &look);
+    /// The width in pixels the tick labels of `look` need (its reserve included).
+    static int labelsWidth(const QFontMetrics &fm, const Look &look);
     /// How `look` stands beside a view `viewWidth` wide, so that its strip takes no more than a
     /// quarter of it (colourbar::stripForm): whole, its caption wrapped, the slim bar, or not at
     /// all. The live strip and a saved still or frame ask the same.
@@ -149,14 +158,20 @@ public:
     /// picture. Set outright (not the widget's font(), which the application style
     /// sheet overrides), so a bar looks the same wherever it is drawn (#682).
     static QFont barFont();
-    /// Where a bar showing `look` sits in a view of `host` size.
+    /// Where a bar showing `look` sits in a view of `host` size. `rightInset` is the distance of
+    /// the stack's right edge from the host's (none: the column margin), which a 2-D pane sets
+    /// so that its bars stand next to the picture instead of at the pane's edge (#846).
     static QRect placement(const QSize &host, const QFontMetrics &fm, const Look &look,
                            int rightOffset = 0,
                            std::optional<QPair<int, int>> span = std::nullopt,
-                           int bottomReserve = 0);
+                           int bottomReserve = 0, std::optional<int> rightInset = std::nullopt);
     /// Draws `look` into `rect` (as placed by placement).
     static void paint(QPainter &painter, const QRect &rect, const QFontMetrics &fm,
                       const Look &look);
+
+    /// Puts the bar where its host's span, bottom reserve and right inset say (the host changed
+    /// one of them, ColourBarColumn::setRightInset).
+    void reposition();
 
 protected:
     bool event(QEvent *event) override;
@@ -164,7 +179,6 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
-    void reposition();
     /// Repaints this bar and the others of its strip: their rows follow each other's text.
     void refresh();
     void refreshSiblings();

@@ -5,6 +5,7 @@
 #include <QVector>
 #include <QWidget>
 
+#include <functional>
 #include <optional>
 
 #include "ColourBarLayout.h"
@@ -46,6 +47,30 @@ public:
     /// The background of the view the column stands beside.
     void setBackground(const QColor &colour);
     QColor background() const { return m_background; }
+
+    /// The furthest reach of the bars shown on `host` from the stack's right edge (their widths
+    /// and gaps); 0 with none.
+    static int stackReach(const QWidget *host);
+    /// What the bars take right of the picture in a 2-D pane: the gap to the picture and their
+    /// stack, the pane's right margin not counted; 0 with none. widthNeeded() is this plus the
+    /// margin.
+    static int plotSideExtent(const QWidget *host);
+    /// Where the stack's right edge stands in a 2-D `host`, as its distance from the host's right
+    /// edge (logical pixels); none puts it back at the column margin. The pane sets it so the
+    /// bars stand a fixed gap from the picture, the plot block being centred (#846).
+    static void setRightInset(QWidget *host, std::optional<int> pixels);
+    static std::optional<int> rightInsetOf(const QWidget *host);
+    /// Stands the bars of a 2-D `host` `paneWidth` wide (logical pixels) the gap right of its
+    /// picture, which ends at `imageRight`: sets the right inset (none for no bars).
+    static void standBesidePicture(QWidget *host, double paneWidth, double imageRight);
+
+    /// Keeps the view beside this column no wider than `maxContentWidth(hostHeight)` (0: no
+    /// limit): a wider host puts the rest in equal margins either side, so the view and its
+    /// bars are centred as one block and the bars stand close to what the view draws, not at
+    /// the far edge of a wide pane (#846). The margins are the column's background.
+    void setContentWidthLimit(std::function<int(int hostHeight)> maxContentWidth);
+    /// Applies the limit again (the picture it was measured from changed).
+    void updateContentLimit();
 
     /// The width the colour bars shown on `host` need beside the data: their
     /// furthest reach from the right edge, the gap to the data and the margin; 0
@@ -120,4 +145,5 @@ private:
     int m_width{ 0 };
     bool m_autoStack{ false };
     bool m_stacking{ false };
+    std::function<int(int)> m_contentLimit;
 };

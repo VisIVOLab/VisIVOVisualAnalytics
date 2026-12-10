@@ -832,7 +832,9 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
             g.right = fit.right * d;
         }
     }
-    return g;
+    // The plot block [axis labels + image + bars] stands at the centre of the pane, the bars a
+    // fixed gap from the image instead of at the pane's edge (#846).
+    return CubeGeom::centredOnBlock(g, ColourBarColumn::plotSideExtent(m_widget) * d);
 }
 
 void Pane2DView::refitForLut()
@@ -840,9 +842,9 @@ void Pane2DView::refitForLut()
     // A colour map, stretch, range or window/level change: the colour bar's label may have
     // changed width, which moves the gutter, and then only the frame moves: the zoom and pan
     // stay (fit with force would frame the whole image again). Drawn either way, for the colours.
-    const auto before = std::make_tuple(m_fitSize, m_fitRight, m_fitBottom);
+    const auto before = std::make_tuple(m_fitSize, m_fitLeft, m_fitRight, m_fitBottom);
     this->fit(false);
-    if (before == std::make_tuple(m_fitSize, m_fitRight, m_fitBottom) && m_window)
+    if (before == std::make_tuple(m_fitSize, m_fitLeft, m_fitRight, m_fitBottom) && m_window)
         m_window->Render();
 }
 
@@ -860,7 +862,7 @@ void Pane2DView::fit(bool force)
     const auto gutter = this->gutter();
     const std::array<int, 2> viewport = { size[0], size[1] };
     if (!force && viewport == m_fitSize && gutter.right == m_fitRight
-        && gutter.bottom == m_fitBottom)
+        && gutter.bottom == m_fitBottom && gutter.left == m_fitLeft)
         return;   // same geometry — do NOT touch the camera (the user may have zoomed)
 
     auto *image = this->frameImage();
@@ -878,6 +880,7 @@ void Pane2DView::fit(bool force)
             : CubeGeom::fitImageInGutter(m_renderer, image, gutter, &dataArea);
     if (didFit) {
         ColourBarColumn::setSpanOnAll(m_widget, CubeGeom::colourbarSpan(size, dataArea, d));
+        ColourBarColumn::standBesidePicture(m_widget, size[0] / d, (dataArea.x + dataArea.width) / d);
         m_fitSize = viewport;
         m_fitRight = gutter.right;
         m_fitBottom = gutter.bottom;

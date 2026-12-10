@@ -1,4 +1,6 @@
 #include "CubeViewportGeometry.h"
+
+#include "ColourBarLayout.h"
 #include "CameraFraming.h"
 #include "WcsAxisTicks.h"
 
@@ -246,22 +248,26 @@ ImageRect dataAreaFor(const int size[2], vtkImageData *image, const ImageGutter 
     if (!validBounds(b)) {
         return r;
     }
-    const double innerW = static_cast<double>(size[0]) - g.left - g.right;
-    const double innerH = static_cast<double>(size[1]) - g.bottom - g.top;
-    if (innerW < 16. || innerH < 16.) {
-        return r;
-    }
-    // World units per screen pixel, aspect preserved: the BINDING axis is whichever
-    // of the two is scarcer (width in a wide pane, height in a tall one).
-    const double w = std::max(b[1] - b[0], 1e-9);
-    const double h = std::max(b[3] - b[2], 1e-9);
-    const double perPixel = std::max(w / (innerW - 2.), h / (innerH - 2.));
-    r.valid = true;
-    r.width = w / perPixel;
-    r.height = h / perPixel;
-    r.x = g.left + (innerW - r.width) / 2.;
-    r.y = g.bottom + (innerH - r.height) / 2.;
+    // One formula for the camera fit and every overlay (visivo::colourbar::fitInGutter).
+    const visivo::colourbar::PlotRect p = visivo::colourbar::fitInGutter(
+            size[0], size[1], { g.left, g.right, g.bottom, g.top }, b[1] - b[0], b[3] - b[2]);
+    r.valid = p.valid;
+    r.x = p.x;
+    r.y = p.y;
+    r.width = p.width;
+    r.height = p.height;
     return r;
+}
+
+ImageGutter centredOnBlock(ImageGutter g, double barsPart)
+{
+    const visivo::colourbar::PlotGutter c =
+            visivo::colourbar::centredPlotBlock({ g.left, g.right, g.bottom, g.top }, barsPart);
+    g.left = c.left;
+    g.right = c.right;
+    g.bottom = c.bottom;
+    g.top = c.top;
+    return g;
 }
 
 AxisFrame axisFrameFor(const int size[2], vtkCamera *camera, vtkImageData *image,

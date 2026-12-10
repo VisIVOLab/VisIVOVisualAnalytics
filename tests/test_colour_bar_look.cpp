@@ -106,6 +106,9 @@ private slots:
     void aSavedPlotCarriesTheBarBesideTheData();
     void a3dExportKeepsTheBarOutsideTheData();
     void theBarFontIsTheScreensAndNotMonospace();
+    void aLongDescriptionDoesNotWidenTheBar();
+    void aWideHostCentresItsViewAndItsBars();
+    void a2dPaneStandsItsBarsBesideThePicture();
 };
 
 void TestColourBarLook::aBarKeepsItsWidthWhateverTheChannelWrites()
@@ -548,6 +551,95 @@ void TestColourBarLook::theBarFontIsTheScreensAndNotMonospace()
         ColourBarColumn::paint(painter, file.size(), column.snapshot());
     }
     QCOMPARE(file, screen);
+}
+
+void TestColourBarLook::aLongDescriptionDoesNotWidenTheBar()
+{
+    // The particle window's bar: "LogMass" over "visual smoothing (Gaussian, uniform width)".
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    const QString sentence = u"visual smoothing (Gaussian, uniform width)"_s;
+    const VolumeColorbar::Look plain = makeLook(u"LogMass"_s, QString(), QString(), std::nullopt);
+    const VolumeColorbar::Look noted = makeLook(u"LogMass"_s, sentence, QString(), std::nullopt);
+    const int wide = VolumeColorbar::widthFor(fm, noted);
+    // Far narrower than the sentence on one row, and no wider than the wrap limit allows.
+    QVERIFY(wide < visivo::colourbar::kPad + fm.horizontalAdvance(sentence) + visivo::colourbar::kPad);
+    const int limit = visivo::colourbar::textLimitPx(VolumeColorbar::labelsWidth(fm, noted));
+    QVERIFY(wide <= std::max(VolumeColorbar::widthFor(fm, plain),
+                             visivo::colourbar::kPad + limit + visivo::colourbar::kPad));
+    for (const QString &row : VolumeColorbar::noteLines(fm, noted))
+        QVERIFY(fm.horizontalAdvance(row) <= limit);
+    QVERIFY(VolumeColorbar::noteLines(fm, noted).size() > 1);
+    // A long title wraps the same way.
+    VolumeColorbar::Look titled = plain;
+    titled.title = u"Gas density in M_sun per kpc cubed, smoothed"_s;
+    QVERIFY(VolumeColorbar::titleLines(fm, titled).size() > 1);
+    QVERIFY(VolumeColorbar::widthFor(fm, titled)
+            <= std::max(VolumeColorbar::widthFor(fm, plain),
+                        visivo::colourbar::kPad + limit + visivo::colourbar::kPad));
+    // A bar with a threshold keeps the same width and rows as the caption changes.
+    VolumeColorbar::Look cut = makeLook(u"rho"_s, QString(), u"threshold 0.1"_s, 0.4);
+    VolumeColorbar::Look cutOut = cut;
+    cutOut.thresholdCaption = u"threshold -8.88e-88 < Min"_s;
+    QCOMPARE(VolumeColorbar::widthFor(fm, cut), VolumeColorbar::widthFor(fm, cutOut));
+    QCOMPARE(VolumeColorbar::thresholdLines(fm, cut).size(),
+             VolumeColorbar::thresholdLines(fm, cutOut).size());
+}
+
+void TestColourBarLook::aWideHostCentresItsViewAndItsBars()
+{
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *view = new QWidget(&parent);
+    layout->addWidget(view);
+    ColourBarColumn *column = ColourBarColumn::wrap(view);
+    QWidget *host = column->parentWidget();
+    auto *bar = new VolumeColorbar(column);
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    column->setContentWidthLimit([](int height) {
+        return visivo::colourbar::maxViewWidth(height, visivo::colourbar::kMaxViewAspect);
+    });
+    parent.resize(1100, 600);
+    parent.show();
+    QCoreApplication::processEvents();
+    const int limit = visivo::colourbar::maxViewWidth(host->height(), visivo::colourbar::kMaxViewAspect);
+    QVERIFY(column->reservedWidth() > 0);
+    // The view is no wider than its limit, and the view and the strip stand centred as a block.
+    QCOMPARE(view->width(), limit);
+    const int left = view->x();
+    const int right = host->width() - (column->x() + column->width());
+    QVERIFY(std::abs(left - right) <= 1);
+    QVERIFY(left > 0);
+    // A host narrower than the limit is not touched.
+    parent.resize(1100, 900);   // taller: the limit (1.5 x height) is not reached
+    QCoreApplication::processEvents();
+    QCOMPARE(view->x(), 0);
+    QCOMPARE(view->width() + column->width(), host->width());
+}
+
+void TestColourBarLook::a2dPaneStandsItsBarsBesideThePicture()
+{
+    QWidget host;
+    host.resize(900, 400);
+    auto *bar = new VolumeColorbar(&host);
+    bar->setLook(makeLook(u"K"_s, QString(), QString(), std::nullopt));
+    bar->attachTo(&host);   // follows its host's resizes
+    host.show();
+    bar->show();
+    const int reach = ColourBarColumn::stackReach(&host);
+    QVERIFY(reach > 0);
+    // Default: against the column margin at the host's right edge.
+    QCOMPARE(bar->geometry().right() + 1 + visivo::colourbar::kColumnMargin, host.width());
+    // The picture ends at x = 400: the bar starts a gap right of it, whatever the host's width.
+    ColourBarColumn::standBesidePicture(&host, host.width(), 400.0);
+    QCOMPARE(bar->geometry().left(), 400 + visivo::colourbar::kDataGap);
+    host.resize(1000, 400);
+    QCOMPARE(bar->geometry().left(), 400 + visivo::colourbar::kDataGap + 100);
+    QCOMPARE(ColourBarColumn::plotSideExtent(&host), visivo::colourbar::kDataGap + reach);
+    // No bars shown: the default is back.
+    bar->hide();
+    ColourBarColumn::standBesidePicture(&host, host.width(), 400.0);
+    QVERIFY(!ColourBarColumn::rightInsetOf(&host).has_value());
 }
 
 QTEST_MAIN(TestColourBarLook)

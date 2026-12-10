@@ -912,7 +912,9 @@ CubeGeom::ImageGutter vtkWindowCube::gutter2dFor(bool slice) const
             g.right = fit.right * dpr;
         }
     }
-    return g;
+    // The plot block [axis labels + image + bars] stands at the centre of the pane, the bars a
+    // fixed gap from the image instead of at the pane's edge (#846).
+    return CubeGeom::centredOnBlock(g, barHost ? ColourBarColumn::plotSideExtent(barHost) * dpr : 0.);
 }
 
 void vtkWindowCube::layout2dPane(bool force)
@@ -947,7 +949,8 @@ bool vtkWindowCube::layout2dPaneFor(bool slice, bool force)
     auto &lastBottom = slice ? this->m_slice2dFitBottom : this->m_moment2dFitBottom;
     auto &lastLeft = slice ? this->m_slice2dFitLeft : this->m_moment2dFitLeft;
     auto &lastTop = slice ? this->m_slice2dFitTop : this->m_moment2dFitTop;
-    if (!force && viewport == lastFit && gutter.right == lastRight && gutter.bottom == lastBottom) {
+    if (!force && viewport == lastFit && gutter.right == lastRight && gutter.bottom == lastBottom
+        && gutter.left == lastLeft) {
         return false;   // same geometry — do NOT touch the camera, the user may have zoomed
     }
 
@@ -978,8 +981,10 @@ bool vtkWindowCube::layout2dPaneFor(bool slice, bool force)
         if (QWidget *barHost = slice ? static_cast<QWidget *>(ui->vtkImage)
                                      : static_cast<QWidget *>(this->m_vtkMoment))
         {
-            ColourBarColumn::setSpanOnAll(barHost,
-                                          CubeGeom::colourbarSpan(size, dataArea, this->dprFor(slice)));
+            const double dpr = this->dprFor(slice);
+            ColourBarColumn::setSpanOnAll(barHost, CubeGeom::colourbarSpan(size, dataArea, dpr));
+            ColourBarColumn::standBesidePicture(barHost, size[0] / dpr,
+                                                (dataArea.x + dataArea.width) / dpr);
         }
         lastFit = viewport;   // only remember a viewport we actually fit into
         lastRight = gutter.right;

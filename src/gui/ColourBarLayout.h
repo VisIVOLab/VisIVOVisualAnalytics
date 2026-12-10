@@ -27,6 +27,13 @@ inline constexpr int kBarGap = 6;       ///< between two bars side by side
 inline constexpr int kColumnMargin = 12;///< from the column's outer (right) edge
 inline constexpr int kDataGap = 10;     ///< from the data to the first bar
 
+// Text that does not widen the column (#846). A bar's title, note and threshold caption wrap
+// at the width the bar's own strip and labels take, but never at less than this, so a long
+// description ("visual smoothing (Gaussian, uniform width)") becomes a few short rows beside a
+// narrow bar instead of a wide empty column.
+inline constexpr int kTextWrapPx = 100;
+inline constexpr int kCaptionWrapPx = 160;   ///< a caption-only strip (no bar): its rows wrap here
+
 // The slim bar a narrow pane shows in place of the full one: no title, note or
 // caption, three ticks, tighter padding and gaps.
 inline constexpr int kSlimPad = 4;
@@ -40,6 +47,13 @@ inline constexpr int kMinDataPx = 64;   ///< the least width the picture itself 
 inline QString widestThresholdCaption()
 {
     return QStringLiteral("threshold -8.88e-88 < Min");
+}
+
+/// The widest a text row of a bar may be before it wraps (#846): the strip and its tick labels
+/// are the bar's own width, text longer than that goes to the next row, down to kTextWrapPx.
+inline int textLimitPx(int labelsPx)
+{
+    return std::max(kTextWrapPx, kSwatchWidth + kTickLength + 4 + labelsPx);
 }
 
 /// What the 3-D view's own bar shows (issue #840): the volume's colours, the colours of the
@@ -410,6 +424,97 @@ inline QString thresholdCaption(double threshold, double lo, double hi, bool sta
         caption += QStringLiteral(" > Max");
     return caption;
 }
+
+// ---- the plot block of a 2-D view (#846) ------------------------------------------------------
+// A pane holds the block [left axis labels | picture | gap | colour bars] horizontally and
+// [picture + bottom axis labels] vertically. The block is centred in the pane, so the margins on
+// opposite sides are equal and the bars stand a fixed distance from the picture, wherever the
+// pane is wide or tall (the bars used to be pinned to the pane's right edge, and the picture
+// centred in what was left, which left a wide empty gap between them). All numbers are in one
+// unit (device pixels in the render windows), y runs up as in a renderer.
+
+/// The room a pane keeps around its picture: the axis labels left and below, the bars' strip
+/// right, a margin above.
+struct PlotGutter
+{
+    double left = 0.0;
+    double right = 0.0;
+    double bottom = 0.0;
+    double top = 0.0;
+};
+
+/// Where the picture lands (the "data area").
+struct PlotRect
+{
+    bool valid = false;
+    double x = 0.0;
+    double y = 0.0;
+    double width = 0.0;
+    double height = 0.0;
+};
+
+/// Where a picture of `imageW` x `imageH` (any unit, aspect only) lands in a pane
+/// `paneW` x `paneH` with `g` around it: as large as the scarcer axis allows, centred in the
+/// room the gutter leaves. The one formula the camera fit and the overlays share
+/// (CubeGeom::dataAreaFor); invalid in a pane too small to hold the picture.
+inline PlotRect fitInGutter(double paneW, double paneH, const PlotGutter &g, double imageW,
+                            double imageH)
+{
+    PlotRect r;
+    const double innerW = paneW - g.left - g.right;
+    const double innerH = paneH - g.bottom - g.top;
+    if (paneW <= 0.0 || paneH <= 0.0 || innerW < 16.0 || innerH < 16.0)
+        return r;
+    const double w = std::max(imageW, 1e-9);
+    const double h = std::max(imageH, 1e-9);
+    const double perPixel = std::max(w / (innerW - 2.0), h / (innerH - 2.0));
+    r.valid = true;
+    r.width = w / perPixel;
+    r.height = h / perPixel;
+    r.x = g.left + (innerW - r.width) / 2.0;
+    r.y = g.bottom + (innerH - r.height) / 2.0;
+    return r;
+}
+
+/// `g` moved so that the picture it frames stands at the centre of the plot block. `barsPart` is
+/// what the bars take right of the picture (the gap and their stack, not the column's right
+/// margin; 0 for none). The picture was centred between the axis column and the whole right
+/// strip, and the strip's margin and any room beyond the bars are empty: the box between the
+/// gutters keeps its size and moves by half of that, towards the bars, and by half of the top
+/// margin down, so the block [axis labels + picture + bars] and [picture + bottom labels] have
+/// equal margins on opposite sides. The room is not taken from the bars (a pane too narrow for
+/// them keeps its gutter).
+inline PlotGutter centredPlotBlock(const PlotGutter &g, double barsPart)
+{
+    PlotGutter c = g;
+    const double along = std::max(0.0, (g.right - std::max(0.0, barsPart)) / 2.0);
+    c.left += along;
+    c.right -= along;
+    const double down = std::max(0.0, g.top / 2.0);
+    c.bottom += down;
+    c.top -= down;
+    return c;
+}
+
+/// How far from the pane's right edge the bars' right edge stands so that the stack `reach` wide
+/// (its furthest bar edge from its own right edge) begins `gap` right of the picture, which ends
+/// at `imageRight`. Never negative: the bars stay in the pane.
+inline double barRightInset(double paneW, double imageRight, double gap, double reach)
+{
+    return std::max(0.0, paneW - (imageRight + gap + reach));
+}
+
+/// The widest a 3-D view's render area gets (#846): the box it frames is about as wide as the
+/// view is tall, so beyond `maxAspect` x height the extra width is empty and only stretches the
+/// distance from the box to its colour bars. The view and its strip are then centred in the pane.
+inline int maxViewWidth(int height, double maxAspect)
+{
+    return std::max(1, static_cast<int>(std::lround(std::max(1, height) * maxAspect)));
+}
+
+/// The widest aspect (width / height) a 3-D view keeps: room for a box turned to its long side
+/// and a perspective that widens it, and no more.
+inline constexpr double kMaxViewAspect = 1.5;
 
 } // namespace visivo::colourbar
 

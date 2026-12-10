@@ -431,3 +431,157 @@ void TestColourBarLayout::widerLabelOnlyGrows()
     QCOMPARE(kept, u"-0.988"_s);
     QCOMPARE(cb::widerLabel(kept, u"-9.88e-05"_s, px), u"-9.88e-05"_s);
 }
+
+// ---- #846: no wasted space beside the data ---------------------------------------------------
+
+void TestColourBarLayout::longTextWrapsToTheBarsOwnWidth()
+{
+    // 6 px per character. The particle window's bar: "LogMass" over a long description.
+    const auto advance = [](const QString &text) { return int(text.size()) * 6; };
+    const int labelsPx = 40;
+    const int limit = cb::textLimitPx(labelsPx);
+    // The limit is the bar's own strip and labels, never less than kTextWrapPx.
+    QCOMPARE(limit, std::max(cb::kTextWrapPx, cb::kSwatchWidth + cb::kTickLength + 4 + labelsPx));
+    QCOMPARE(cb::textLimitPx(0), cb::kTextWrapPx);
+
+    const QStringList note = cb::wrapRows(
+            cb::captionRows(QStringLiteral("visual smoothing (Gaussian, uniform width)")), limit, advance);
+    QVERIFY(note.size() > 1);
+    int widest = 0;
+    for (const QString &row : note) {
+        QVERIFY(advance(row) <= limit);
+        widest = std::max(widest, advance(row));
+    }
+    // The bar is as wide as its strip and labels need, not as wide as the whole sentence.
+    const int wrapped = cb::barWidth(labelsPx, advance(QStringLiteral("LogMass")), widest, 0, 0);
+    const int unwrapped = cb::barWidth(
+            labelsPx, advance(QStringLiteral("LogMass")),
+            advance(QStringLiteral("visual smoothing (Gaussian, uniform width)")), 0, 0);
+    QVERIFY(wrapped < unwrapped);
+    QVERIFY(wrapped <= cb::kPad + limit + cb::kPad);
+    // A short title and ordinary labels leave the bar at the width of the strip and labels.
+    QCOMPARE(cb::barWidth(labelsPx, advance(QStringLiteral("LogMass")), 0, 0, 0),
+             cb::kPad + cb::kSwatchWidth + cb::kTickLength + 4 + labelsPx + cb::kPad);
+
+    // The widest threshold caption wraps too, so a bar with a threshold is not 160 px wide.
+    const QStringList caption = cb::wrapRows({ cb::widestThresholdCaption() }, limit, advance);
+    for (const QString &row : caption)
+        QVERIFY(advance(row) <= limit);
+}
+
+void TestColourBarLayout::aWordWiderThanTheLimitStaysWhole()
+{
+    const auto advance = [](const QString &text) { return int(text.size()) * 6; };
+    const QString word = QStringLiteral("Mpc/h/(km/s)/solarMass");   // 22 chars, 132 px
+    const QStringList rows = cb::wrapRows({ word + u" x"_s }, cb::textLimitPx(40), advance);
+    QCOMPARE(rows.first(), word);   // the column grows to it rather than cutting it
+}
+
+namespace {
+/// The block of a 2-D pane the way the app lays it (CubeGeom::imageGutter, then centring).
+struct Block
+{
+    cb::PlotRect image;
+    double leftMargin = 0, rightMargin = 0, bottomMargin = 0, topMargin = 0;
+};
+
+Block blockOf(double paneW, double paneH, double imageW, double imageH, cb::PlotGutter g,
+              double barsPart)
+{
+    Block b;
+    b.image = cb::fitInGutter(paneW, paneH, cb::centredPlotBlock(g, barsPart), imageW, imageH);
+    // The block: the axis labels (the gutter's left and bottom, bottom incl. any reserve) +
+    // image + bars. The margins are what is left outside it.
+    b.leftMargin = b.image.x - g.left;
+    b.rightMargin = paneW - (b.image.x + b.image.width + barsPart);
+    b.bottomMargin = b.image.y - g.bottom;
+    b.topMargin = paneH - (b.image.y + b.image.height);
+    return b;
+}
+}   // namespace
+
+void TestColourBarLayout::plotBlockIsCentredWithEqualMargins()
+{
+    const cb::PlotGutter g{ 136, 116, 58, 28 };
+    const double barsPart = g.right - cb::kColumnMargin;
+    // Wide pane (the issue's stacked layout), tall pane, square pane; a square, a wide and a
+    // tall picture in each.
+    const double panes[][2] = { { 1888, 700 }, { 500, 900 }, { 800, 800 }, { 2300, 1000 } };
+    const double images[][2] = { { 700, 700 }, { 1000, 300 }, { 300, 1000 } };
+    for (const auto &pane : panes) {
+        for (const auto &image : images) {
+            const Block b = blockOf(pane[0], pane[1], image[0], image[1], g, barsPart);
+            QVERIFY2(b.image.valid, "the picture fits");
+            QVERIFY(std::abs(b.leftMargin - b.rightMargin) < 1.0);
+            QVERIFY(std::abs(b.bottomMargin - b.topMargin) < 1.0);
+            // The block lies within the pane.
+            QVERIFY(b.leftMargin >= 0.0 && b.bottomMargin >= 0.0);
+        }
+    }
+}
+
+void TestColourBarLayout::plotBlockKeepsEqualMarginsWithABottomReserve()
+{
+    // The channel bar covers the pane's bottom 40 px: the axis labels stand above it and the
+    // block is centred in what is left.
+    const double reserve = 40;
+    const cb::PlotGutter g{ 136, 116, 58 + reserve, 28 };
+    const double barsPart = g.right - cb::kColumnMargin;
+    const Block b = blockOf(1600, 800, 700, 700, g, barsPart);
+    QVERIFY(b.image.valid);
+    QVERIFY(std::abs(b.bottomMargin - b.topMargin) < 1.0);
+    QVERIFY(std::abs(b.leftMargin - b.rightMargin) < 1.0);
+    // The labels (58) sit between the image and the reserve.
+    QVERIFY(b.image.y - 58 - reserve >= 0.0);
+}
+
+void TestColourBarLayout::plotBlockKeepsTheZoomBoxItsSize()
+{
+    // Moving the box does not resize it: the zoom area and the picture's size are unchanged.
+    const cb::PlotGutter g{ 136, 116, 58, 28 };
+    const cb::PlotGutter c = cb::centredPlotBlock(g, g.right - cb::kColumnMargin);
+    QCOMPARE(c.left + c.right, g.left + g.right);
+    QCOMPARE(c.bottom + c.top, g.bottom + g.top);
+    const cb::PlotRect before = cb::fitInGutter(1888, 700, g, 700, 700);
+    const cb::PlotRect after = cb::fitInGutter(1888, 700, c, 700, 700);
+    QCOMPARE(after.width, before.width);
+    QCOMPARE(after.height, before.height);
+}
+
+void TestColourBarLayout::barsStandAFixedGapFromThePicture()
+{
+    const cb::PlotGutter g{ 136, 116, 58, 28 };
+    const double reach = 94;   // one bar
+    const double barsPart = cb::kDataGap + reach;
+    for (const double paneW : { 900.0, 1888.0, 2300.0 }) {
+        const cb::PlotRect image =
+                cb::fitInGutter(paneW, 700, cb::centredPlotBlock(g, barsPart), 700, 700);
+        const double inset = cb::barRightInset(paneW, image.x + image.width, cb::kDataGap, reach);
+        // The stack's left edge is a gap right of the picture, in a narrow pane as in a wide one.
+        const double barLeft = paneW - inset - reach;
+        QCOMPARE(barLeft - (image.x + image.width), double(cb::kDataGap));
+        QVERIFY(inset >= 0.0);
+    }
+    // A pane that cannot hold the stack keeps it inside: the inset does not go negative.
+    QCOMPARE(cb::barRightInset(100, 90, cb::kDataGap, 94), 0.0);
+}
+
+void TestColourBarLayout::aPaneTooNarrowForItsBarsIsNotShifted()
+{
+    // Bars given way (the gutter is only the margin): no negative shift that would push the
+    // picture into the axis labels.
+    const cb::PlotGutter g{ 100, 4, 58, 28 };
+    const cb::PlotGutter c = cb::centredPlotBlock(g, 90.0);
+    QCOMPARE(c.left, g.left);
+    QCOMPARE(c.right, g.right);
+    // No bars at all: the room kept for them is empty and the picture centres without it.
+    const cb::PlotGutter none = cb::centredPlotBlock({ 136, 96, 58, 28 }, 0.0);
+    QCOMPARE(none.left, 136.0 + 48.0);
+}
+
+void TestColourBarLayout::aWideViewIsNotStretchedBeyondItsAspect()
+{
+    QCOMPARE(cb::maxViewWidth(1000, 1.5), 1500);
+    QCOMPARE(cb::maxViewWidth(0, 1.5), 2);   // a degenerate height still gives a positive width
+    QVERIFY(cb::kMaxViewAspect > 1.0);
+}

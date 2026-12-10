@@ -100,6 +100,11 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
     this->m_barColumn = ColourBarColumn::wrap(this->m_renderStack);
     this->m_renderHost = this->m_barColumn->parentWidget();
     this->m_barColumn->setBackground(QColor::fromRgbF(0.06, 0.06, 0.12));   // the renderer's
+    // A wide pane does not stretch the view: the box and its bars are centred as one block,
+    // the bars a moderate distance from the box's area (#846).
+    this->m_barColumn->setContentWidthLimit([](int height) {
+        return visivo::colourbar::maxViewWidth(height, visivo::colourbar::kMaxViewAspect);
+    });
     this->m_colorbar = new VolumeColorbar(this);
     this->m_colorbar->hide();
     this->m_colorbar->attachTo(this->m_barColumn);

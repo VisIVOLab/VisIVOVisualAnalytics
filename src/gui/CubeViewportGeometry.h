@@ -86,6 +86,12 @@ ImageGutter fitGutterToViewport(ImageGutter g, const int size[2]);
 /// kept for the bar.
 ImageGutter fitGutterWithBottomReserve(ImageGutter g, const int size[2], double reserve);
 
+/// @p g moved so that the image it frames stands at the centre of the plot block: [axis labels +
+/// image + bars] across and [image + bottom labels] down, with equal margins on opposite sides
+/// (#846). @p barsPart is what the bars take right of the image (the gap and their stack,
+/// device px; 0 for none). Same size of box, moved: the zoom area does not change.
+ImageGutter centredOnBlock(ImageGutter g, double barsPart);
+
 /// Where an aspect-preserved image lands inside the gutter, for a GIVEN viewport
 /// size. Pure — no renderer state, no caching. Both the camera fit and the WCS
 /// overlays call this, so they cannot disagree about where the data is (§2.7).

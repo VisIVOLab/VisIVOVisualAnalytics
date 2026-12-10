@@ -14,6 +14,7 @@
 #include <QSplitter>
 
 #include <algorithm>
+#include <cmath>
 
 ColourBarColumn::ColourBarColumn(QWidget *parent)
     : QWidget(parent)
@@ -60,11 +61,18 @@ void ColourBarColumn::setBackground(const QColor &colour)
     if (colour == m_background)
         return;
     m_background = colour;
+    if (m_contentLimit && parentWidget()) {
+        QPalette palette = parentWidget()->palette();
+        palette.setColor(QPalette::Window, m_background);
+        parentWidget()->setPalette(palette);
+    }
     update();
 }
 
 bool ColourBarColumn::eventFilter(QObject *obj, QEvent *event)
 {
+    if (obj == parentWidget() && event->type() == QEvent::Resize && m_contentLimit)
+        this->updateContentLimit();
     switch (event->type()) {
     case QEvent::ShowToParent:   // delivered also while the column itself is hidden
     case QEvent::HideToParent:
@@ -89,7 +97,7 @@ void ColourBarColumn::childEvent(QChildEvent *event)
         QMetaObject::invokeMethod(this, &ColourBarColumn::refit, Qt::QueuedConnection);
 }
 
-int ColourBarColumn::widthNeeded(const QWidget *host)
+int ColourBarColumn::stackReach(const QWidget *host)
 {
     // Each child stands its offset from the right edge, so the strip needs the
     // furthest reach of any shown child, not the sum of their widths.
@@ -103,21 +111,42 @@ int ColourBarColumn::widthNeeded(const QWidget *host)
             continue;
         reach = std::max(reach, (bar ? bar->rightOffset() : 0) + w->width());
     }
-    if (reach == 0)
-        return 0;
-    // A slim bar (a narrow pane) keeps tighter gaps.
-    bool slim = false;
+    return reach;
+}
+
+namespace {
+/// A slim bar (a narrow pane) keeps tighter gaps.
+bool anySlimBar(const QWidget *host)
+{
     for (QObject *child : host->children())
         if (const auto *bar = qobject_cast<VolumeColorbar *>(child))
-            slim = slim || (!bar->isHidden() && bar->look().slim);
-    return slim ? visivo::colourbar::kSlimGap + reach + visivo::colourbar::kSlimMargin
-                : visivo::colourbar::kDataGap + reach + visivo::colourbar::kColumnMargin;
+            if (!bar->isHidden() && bar->look().slim)
+                return true;
+    return false;
+}
+}   // namespace
+
+int ColourBarColumn::plotSideExtent(const QWidget *host)
+{
+    const int reach = stackReach(host);
+    if (reach == 0)
+        return 0;
+    return (anySlimBar(host) ? visivo::colourbar::kSlimGap : visivo::colourbar::kDataGap) + reach;
+}
+
+int ColourBarColumn::widthNeeded(const QWidget *host)
+{
+    const int extent = plotSideExtent(host);
+    if (extent == 0)
+        return 0;
+    return extent + (anySlimBar(host) ? visivo::colourbar::kSlimMargin : visivo::colourbar::kColumnMargin);
 }
 
 namespace {
 
 constexpr const char *kSpanProperty = "colourBarSpan";
 constexpr const char *kBottomReserveProperty = "colourBarBottomReserve";
+constexpr const char *kRightInsetProperty = "colourBarRightInset";
 constexpr const char *kHintName = "colourBarHint";
 
 /// The small note in a pane's top right corner when its bars gave way.
@@ -246,6 +275,68 @@ int ColourBarColumn::bottomReserveOf(const QWidget *host)
     return host ? host->property(kBottomReserveProperty).toInt() : 0;
 }
 
+void ColourBarColumn::setRightInset(QWidget *host, std::optional<int> pixels)
+{
+    if (!host || pixels == rightInsetOf(host))
+        return;
+    host->setProperty(kRightInsetProperty, pixels ? QVariant(*pixels) : QVariant());
+    // A copy of the list: placing a bar raises it (see setSpanOnAll).
+    const QObjectList bars = host->children();
+    for (QObject *child : bars)
+        if (auto *bar = qobject_cast<VolumeColorbar *>(child))
+            bar->reposition();
+}
+
+std::optional<int> ColourBarColumn::rightInsetOf(const QWidget *host)
+{
+    const QVariant v = host ? host->property(kRightInsetProperty) : QVariant();
+    if (!v.isValid())
+        return std::nullopt;
+    return v.toInt();
+}
+
+void ColourBarColumn::standBesidePicture(QWidget *host, double paneWidth, double imageRight)
+{
+    const int reach = stackReach(host);
+    if (!host || reach == 0) {
+        setRightInset(host, std::nullopt);
+        return;
+    }
+    const double gap = anySlimBar(host) ? visivo::colourbar::kSlimGap : visivo::colourbar::kDataGap;
+    setRightInset(host, static_cast<int>(std::lround(
+                                visivo::colourbar::barRightInset(paneWidth, imageRight, gap, reach))));
+}
+
+void ColourBarColumn::setContentWidthLimit(std::function<int(int)> maxContentWidth)
+{
+    m_contentLimit = std::move(maxContentWidth);
+    if (QWidget *host = parentWidget()) {
+        host->installEventFilter(this);   // its size sets the limit
+        // The margins show the host's own ground, the column's.
+        host->setAutoFillBackground(true);
+        QPalette palette = host->palette();
+        palette.setColor(QPalette::Window, m_background);
+        host->setPalette(palette);
+    }
+    this->updateContentLimit();
+}
+
+void ColourBarColumn::updateContentLimit()
+{
+    QWidget *host = parentWidget();
+    auto *row = host ? qobject_cast<QHBoxLayout *>(host->layout()) : nullptr;
+    if (!row)
+        return;
+    int each = 0;
+    if (m_contentLimit) {
+        const int limit = m_contentLimit(host->height());
+        const int extra = limit > 0 ? host->width() - m_width - limit : 0;
+        each = std::max(0, extra / 2);
+    }
+    if (row->contentsMargins().left() != each)
+        row->setContentsMargins(each, 0, each, 0);
+}
+
 std::optional<QPair<int, int>> ColourBarColumn::spanOf(const QWidget *host)
 {
     const QVariant v = host ? host->property(kSpanProperty) : QVariant();
@@ -318,6 +409,7 @@ void ColourBarColumn::refit()
     if (needed == m_width)
         return;
     m_width = needed;
+    this->updateContentLimit();
     setFixedWidth(needed);
     setVisible(needed > 0);
     emit reservedWidthChanged(needed);

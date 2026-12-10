@@ -38,4 +38,12 @@ private slots:
     void labelReserveDoesNotFollowTheChannel();
     void labelReserveCoversTheExponentForm();
     void widerLabelOnlyGrows();
+    void longTextWrapsToTheBarsOwnWidth();
+    void aWordWiderThanTheLimitStaysWhole();
+    void plotBlockIsCentredWithEqualMargins();
+    void plotBlockKeepsEqualMarginsWithABottomReserve();
+    void plotBlockKeepsTheZoomBoxItsSize();
+    void barsStandAFixedGapFromThePicture();
+    void aPaneTooNarrowForItsBarsIsNotShifted();
+    void aWideViewIsNotStretchedBeyondItsAspect();
 };

@@ -824,6 +824,11 @@ void vtkWindowCube::setupWorkspaceDocks()
     // The channel slider spans the view and its strip (see channelOverlay): the
     // bars stand clear of it.
     ColourBarColumn::setBottomReserve(this->m_barColumn3d, ChannelOverlay::reservedHeight());
+    // A wide pane does not stretch the 3-D view: the box and its bars are centred as one block,
+    // the bars a moderate distance from the box's area, not at the pane's edge (#846).
+    this->m_barColumn3d->setContentWidthLimit([](int height) {
+        return visivo::colourbar::maxViewWidth(height, visivo::colourbar::kMaxViewAspect);
+    });
     this->m_paneSplitter->addWidget(this->m_renderHost);    // 3D pane
     this->m_paneSplitter->addWidget(ui->vtkImage);          // 2D pane
     this->m_paneSplitter->setStretchFactor(0, 1);
