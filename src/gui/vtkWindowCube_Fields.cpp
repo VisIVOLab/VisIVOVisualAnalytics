@@ -220,7 +220,9 @@ std::array<double, 2> rampBounds(const SimField &f, double fallbackLo, double fa
 std::array<double, 2> fieldVolumeColourRange(const SimField &f)
 {
     const bool log = f.scale == LutScale::Mode::Log;
-    const double floor = log && !f.lo && f.volumeImage ? LutScale::sampledPositiveFloor(f.volumeImage) : 0.0;
+    const double floor = log && !f.lo && f.volumeImage
+            ? vf::volumeLogFloor(LutScale::sampledPositiveFloor(f.volumeImage), f.dataRange[0])
+            : 0.0;
     auto r = vf::tableRange(f.lo, f.hi, false, {}, f.dataRange, log, floor);
     if (log)
         r = LutScale::rangeFor(LutScale::Mode::Log, r[0], r[1]);

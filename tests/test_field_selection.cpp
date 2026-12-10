@@ -172,3 +172,16 @@ void TestFieldSelection::theBarSaysWhereItsAutoEndsComeFrom()
     // Typed ends are the same in both views: nothing to say.
     QVERIFY(autoEndsNote(1.0, 2.0, QStringLiteral("plane")).isEmpty());
 }
+
+void TestFieldSelection::aBlankSentinelIsNotTheVolumesLogFloor()
+{
+    // Positive data 100..10000 with many blanks set to the sentinel 1: the sampled floor is the
+    // sentinel's; the floor is never below the data's own minimum.
+    QCOMPARE(volumeLogFloor(1.0, 100.0), 100.0);
+    // A sampled floor above the minimum (the low tail of the positives) stands.
+    QCOMPARE(volumeLogFloor(250.0, 100.0), 250.0);
+    // Signed data: the sentinel is not positive, the sampled floor is the data's.
+    QCOMPARE(volumeLogFloor(0.02, -5.0), 0.02);
+    // No floor stays none.
+    QCOMPARE(volumeLogFloor(0.0, 100.0), 0.0);
+}

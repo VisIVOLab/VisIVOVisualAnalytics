@@ -25,4 +25,5 @@ private slots:
     void aCrossedRangeMovesTheAutoEnd();
     void aLogFloorAboveATypedMaxMovesTheFloor();
     void theBarSaysWhereItsAutoEndsComeFrom();
+    void aBlankSentinelIsNotTheVolumesLogFloor();
 };

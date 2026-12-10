@@ -124,6 +124,17 @@ inline std::array<double, 2> tableRange(std::optional<double> typedLo, std::opti
     return { lo, hi };
 }
 
+/// The positive floor of a field's volume for a Log colour range. Blank voxels of the volume
+/// are set to a sentinel (a value below the data's, which is positive for positive data), so a
+/// sampled floor below the data's own minimum is the sentinel's and not the data's: the floor
+/// is never below @p dataMin when that is positive. 0 (no floor) stays 0.
+inline double volumeLogFloor(double sampledFloor, double dataMin)
+{
+    if (sampledFloor > 0.0 && dataMin > 0.0)
+        return std::max(sampledFloor, dataMin);
+    return sampledFloor;
+}
+
 /// What a field's colour bar says about its auto ends: where they come from (@p source:
 /// "plane" in the slice, "volume" in the box), so the two views' different auto ranges are
 /// not mistaken for one. Empty when both ends are typed (identical in both views).

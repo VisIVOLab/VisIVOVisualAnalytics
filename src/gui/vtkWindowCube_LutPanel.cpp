@@ -296,6 +296,9 @@ void vtkWindowCube::rebindFieldLutDialog()
     const auto plane = f->slices.constFind(this->fieldSliceKey(this->m_displayedSliceIndex));
     if (plane == f->slices.constEnd() || (*plane)->GetNumberOfPoints() <= 0)
         return;
+    if (plane->Get() == m_fieldLutDialogPlane.Get())
+        return;   // still the plane it edits: nothing moved, so nothing of its controls is reset
+    m_fieldLutDialogPlane = *plane;
     m_fieldLutCustomizer->init(plane->Get(), f->lut, f->scale, f->scaleGamma);
 }
 
@@ -317,6 +320,7 @@ void vtkWindowCube::releaseFieldFromLutEditors(const QString &fieldName)
         m_fieldLutCustomizer->close();
         m_fieldLutCustomizer->editor()->unbind();
         m_fieldLutCustomizerField.clear();
+        m_fieldLutDialogPlane = nullptr;
     }
 }
 
@@ -357,6 +361,7 @@ void vtkWindowCube::showFieldLUTCustomizer()
         });
     }
     this->m_fieldLutCustomizerField = f->name;
+    this->m_fieldLutDialogPlane = *plane;
     this->m_fieldLutCustomizer->init(plane->Get(), f->lut, f->scale, f->scaleGamma);
     const bool wasShown = this->m_fieldLutCustomizer->isVisible();
     this->m_fieldLutCustomizer->show();
