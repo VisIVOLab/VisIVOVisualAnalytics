@@ -438,6 +438,7 @@ void vtkWindowCube::resetMainFieldLookWhenAlone()
 
 void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
 {
+    bool wasBound = false;
     for (auto it = m_fields.begin(); it != m_fields.end(); ++it) {
         if ((*it)->name != name)
             continue;
@@ -478,6 +479,7 @@ void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
         // A pane that showed it (even one whose read was still opening) asks again, or says why not.
         this->queueVariableReconcile();
         // The Colour map panel was on this field: it goes back to following the active pane.
+        wasBound = m_lutPanelBound == LutPanelTarget::Field && m_lutPanelField == name;
         this->releaseFieldFromLutEditors(name);
         break;
     }
@@ -488,7 +490,9 @@ void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
     this->rebuildFieldVolumes();
     this->updateFieldComposite();
     this->rebuildFieldsPanel();
-    if (m_lutPanelBound == LutPanelTarget::Field && !this->fieldNamed(m_lutPanelField))
+    // The panel was on this field: it follows the active pane again (not a rebind of the
+    // others, which would re-seat a range the user set).
+    if (wasBound)
         this->bindLutPanel(/*force=*/true);
     this->refreshVolumeColorbar();
     if (ui->vtkCube->renderWindow())
@@ -604,6 +608,8 @@ void vtkWindowCube::applyFieldSliceResult(const QString &name, const RemoteCubeS
         // The Colour map panel edits this field's plane: the one now on screen.
         if (this->m_lutPanelBound == LutPanelTarget::Field || this->m_lutPanelWant == LutPanelTarget::Field)
             this->bindLutPanel(/*force=*/false, LutPanelTarget::Field);
+        if (m_fieldLutCustomizerField == name)
+            this->rebindFieldLutDialog();
     }
 }
 
@@ -728,28 +734,17 @@ void vtkWindowCube::updateFieldComposite()
         }
         // The table: typed Min/Max, else this plane's range (kept while the
         // range is locked, as the window's own slice does).
-        double lo = 0.0, hi = 1.0;
-        const bool typed = f->lo && f->hi;
-        if (typed) {
-            lo = *f->lo;
-            hi = *f->hi;
-        } else if (this->m_sliceRangeLocked && f->sliceRangeKnown) {
-            lo = f->sliceRange[0];
-            hi = f->sliceRange[1];
-        } else {
-            double r[2] = { 0.0, 1.0 };
+        // Each end on its own: a typed end stands, an auto one follows the plane.
+        std::array<double, 2> own{ 0.0, 1.0 };
+        const bool lockedKnown = m_sliceRangeLocked && f->sliceRangeKnown;
+        if (!(f->lo && f->hi) && !lockedKnown)
             if (vtkDataArray *s = img->GetPointData()->GetScalars())
-                s->GetFiniteRange(r, 0);
-            lo = f->lo.value_or(r[0]);
-            hi = f->hi.value_or(r[1]);
-        }
-        if (f->scale == LutScale::Mode::Log && !typed) {
-            const double floorValue = LutScale::sampledPositiveFloor(img);
-            if (floorValue > 0.0)
-                lo = floorValue;
-        }
-        if (!(hi > lo))
-            hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
+                s->GetFiniteRange(own.data(), 0);
+        const bool logScale = f->scale == LutScale::Mode::Log;
+        const double logFloor = logScale && !f->lo ? LutScale::sampledPositiveFloor(img) : 0.0;
+        const auto range = vf::planeTableRange(f->lo, f->hi, lockedKnown, f->sliceRange, own,
+                                               logScale, logFloor);
+        const double lo = range[0], hi = range[1];
         f->sliceRange = { lo, hi };
         f->sliceRangeKnown = true;
         LutScale::build(f->lut, f->colourMap.toStdString(), f->scale, lo, hi, f->scaleGamma);

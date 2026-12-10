@@ -73,6 +73,7 @@ private slots:
     void dialogHostsTheEditorAndKeepsItsApi();
     void dialogKeepsApplyAndNeedsIt();
     void unbindLetsGoOfTheLayersImageAndTable();
+    void theEditorSaysWhichEndOfTheRangeWasTouched();
     void panelEditorEditsLive();
     void bindingTheEditorIsNotAnEdit();
     void aTypedRangeAppliesWhenTheFieldIsLeft();
@@ -149,6 +150,29 @@ void TestLutPanel::unbindLetsGoOfTheLayersImageAndTable()
     editor.init(image, lut, LutScale::Mode::Linear, 2.0);
     editor.setEnabled(true);
     QCOMPARE(editor.scaleMode(), LutScale::Mode::Linear);
+}
+
+void TestLutPanel::theEditorSaysWhichEndOfTheRangeWasTouched()
+{
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    QCOMPARE(editor.minEnd(), LUTCustomizerWidget::RangeEnd::Untouched);
+    QCOMPARE(editor.maxEnd(), LUTCustomizerWidget::RangeEnd::Untouched);
+    // Typing in Min only: Min is typed, Max untouched.
+    auto *lineMin = editor.findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    QVERIFY(lineMin);
+    lineMin->clear();
+    QTest::keyClicks(lineMin, QStringLiteral("5"));
+    QVERIFY(editor.rangeEdited());
+    QCOMPARE(editor.minEnd(), LUTCustomizerWidget::RangeEnd::Typed);
+    QCOMPARE(editor.maxEnd(), LUTCustomizerWidget::RangeEnd::Untouched);
+    // Binding again starts from nothing touched.
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    QCOMPARE(editor.minEnd(), LUTCustomizerWidget::RangeEnd::Untouched);
+    QVERIFY(!editor.rangeEdited());
 }
 
 void TestLutPanel::panelEditorEditsLive()

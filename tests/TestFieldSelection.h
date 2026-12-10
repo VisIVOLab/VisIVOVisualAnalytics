@@ -18,5 +18,8 @@ private slots:
     void aRowResolvesToItsAddedField();
     void theOverviewLineStaysShort();
     void layerControls_showOnlyWithAnAddedField();
-    void anEndResetToThePlanesExtremeIsAutoAgain();
+    void anEndTheEditorDidNotTouchStaysAsItWas();
+    void aOneEndedRangeIsHonouredEndByEnd();
+    void theLogFloorOnlyReplacesAnAutoMin();
+    void aFlatRangeIsOpened();
 };

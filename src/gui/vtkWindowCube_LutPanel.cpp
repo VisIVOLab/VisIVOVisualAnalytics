@@ -275,6 +275,20 @@ void vtkWindowCube::followFieldInLutPanel(const QString &fieldName)
     this->bindLutPanel(/*force=*/true);
 }
 
+void vtkWindowCube::rebindFieldLutDialog()
+{
+    // The slice moved: the floating editor reads the field's plane now on screen.
+    if (!m_fieldLutCustomizer || !m_fieldLutCustomizer->isVisible())
+        return;
+    const SimField *f = this->fieldNamed(m_fieldLutCustomizerField);
+    if (!f || !f->lut)
+        return;
+    const auto plane = f->slices.constFind(this->fieldSliceKey(this->m_displayedSliceIndex));
+    if (plane == f->slices.constEnd() || (*plane)->GetNumberOfPoints() <= 0)
+        return;
+    m_fieldLutCustomizer->init(plane->Get(), f->lut, f->scale, f->scaleGamma);
+}
+
 void vtkWindowCube::releaseFieldFromLutEditors(const QString &fieldName)
 {
     if (m_lutPanelField == fieldName) {
@@ -346,19 +360,23 @@ void vtkWindowCube::onFieldLutEdited(LUTCustomizerWidget *editor, const QString 
     f->scaleChosen = true;
     const bool ranged = editor->rangeEdited();
     if (ranged) {
-        // A typed or dragged end is the user's; an end put back on the plane's own extreme
-        // (the editor's reset) is "auto" again and follows the next planes.
+        // Only an end the user typed or dragged is read back from the table; the reset puts an
+        // end back to auto, and an end left alone stays as it was (the editor floors a Log
+        // range itself, which is not the user's Min).
+        const auto how = [](LUTCustomizerWidget::RangeEnd e) {
+            switch (e) {
+            case LUTCustomizerWidget::RangeEnd::Typed:
+                return visivo::fields::EndEdit::Typed;
+            case LUTCustomizerWidget::RangeEnd::Reset:
+                return visivo::fields::EndEdit::Reset;
+            case LUTCustomizerWidget::RangeEnd::Untouched:
+                break;
+            }
+            return visivo::fields::EndEdit::Untouched;
+        };
         const double *r = f->lut->GetTableRange();
-        double own[2] = { 1.0, -1.0 };
-        const auto plane = f->slices.constFind(this->fieldSliceKey(this->m_displayedSliceIndex));
-        if (plane != f->slices.constEnd() && (*plane)->GetPointData()
-            && (*plane)->GetPointData()->GetScalars())
-            (*plane)->GetPointData()->GetScalars()->GetFiniteRange(own, 0);
-        if (!(own[1] >= own[0]))   // a plane with no finite value: nothing to match
-            own[0] = own[1] = std::nan("");
-        const auto typed = visivo::fields::rangeAfterEditor(r[0], r[1], own[0], own[1]);
-        f->lo = typed.lo;
-        f->hi = typed.hi;
+        f->lo = visivo::fields::endAfterEditor(f->lo, how(editor->minEnd()), r[0]);
+        f->hi = visivo::fields::endAfterEditor(f->hi, how(editor->maxEnd()), r[1]);
     }
     f->sliceRangeKnown = false;
     this->fieldLookChanged(f, /*rebuild3d=*/ranged);

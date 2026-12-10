@@ -70,6 +70,13 @@ public:
     /// user chose from a colour map or scale edit that only rewrote the same table.
     bool rangeEdited() const { return m_rangeEdited; }
 
+    /// What happened to one end of the range since the last apply: nothing, a value typed or
+    /// dragged, or the end put back on the data's own extreme (the reset button). Lets a host
+    /// keep an end it calls "auto" until the user really sets it.
+    enum class RangeEnd { Untouched, Typed, Reset };
+    RangeEnd minEnd() const { return m_minEnd; }
+    RangeEnd maxEnd() const { return m_maxEnd; }
+
     /// Let go of the image and the table (the layer they belonged to is gone) and
     /// disable the controls until the next init().
     void unbind();
@@ -119,6 +126,8 @@ private:
     bool m_live = false;
     bool m_initialising = false;   ///< init() is filling the controls: not an edit
     bool m_rangeEdited = false;    ///< see rangeEdited()
+    RangeEnd m_minEnd = RangeEnd::Untouched;   ///< see minEnd()
+    RangeEnd m_maxEnd = RangeEnd::Untouched;
     bool m_lineDragged = false;    ///< a Min/Max line moved since the last release
     visivo::LutLogFloor m_logFloor;   ///< the Min the Log scale's floor replaced
 

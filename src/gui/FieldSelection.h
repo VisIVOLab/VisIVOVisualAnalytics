@@ -20,6 +20,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 
@@ -73,25 +74,43 @@ inline QString overviewSummary(const QString &colourMap, const QString &scaleLab
     return scaleLabel.isEmpty() ? colourMap : colourMap + QStringLiteral(", ") + scaleLabel;
 }
 
-/// The typed Min / Max a field keeps after the colour map editor set the table to
-/// @p lo..@p hi on a plane whose own finite range is @p ownLo..@p ownHi. An end the editor
-/// put back on the plane's own extreme (its reset) is "auto" again, so it follows the next
-/// planes; any other end is the user's.
-struct TypedRange
+/// What the colour map editor did to one end of the range (LUTCustomizerWidget::RangeEnd).
+enum class EndEdit { Untouched, Typed, Reset };
+
+/// A field's typed end after an edit: untouched keeps what it was (typed or auto), a value
+/// typed or dragged is the user's, and the editor's reset puts the end back to auto, which
+/// follows the planes. The editor floors a Log range by itself, so an end it did not touch
+/// is never read back from its table.
+inline std::optional<double> endAfterEditor(std::optional<double> current, EndEdit how, double value)
 {
-    std::optional<double> lo, hi;
-};
-inline TypedRange rangeAfterEditor(double lo, double hi, double ownLo, double ownHi)
+    switch (how) {
+    case EndEdit::Typed:
+        return value;
+    case EndEdit::Reset:
+        return std::nullopt;
+    case EndEdit::Untouched:
+        break;
+    }
+    return current;
+}
+
+/// The range a field's plane is drawn over: each typed end as it is, an auto end from the
+/// range kept while the slice range is locked (when known), else from the plane's own
+/// finite range. In Log an auto Min is the plane's positive floor (@p logFloor, 0: none);
+/// a typed Min is the user's. A flat range is opened a little.
+inline std::array<double, 2> planeTableRange(std::optional<double> typedLo, std::optional<double> typedHi,
+                                             bool lockedRangeKnown, const std::array<double, 2> &locked,
+                                             const std::array<double, 2> &plane, bool logScale,
+                                             double logFloor)
 {
-    const auto atOwn = [](double v, double own) {
-        return std::isfinite(own) && std::abs(v - own) <= 1e-9 * std::max(std::abs(own), 1e-300);
-    };
-    TypedRange r;
-    if (!atOwn(lo, ownLo))
-        r.lo = lo;
-    if (!atOwn(hi, ownHi))
-        r.hi = hi;
-    return r;
+    const auto &autoRange = lockedRangeKnown ? locked : plane;
+    double lo = typedLo.value_or(autoRange[0]);
+    double hi = typedHi.value_or(autoRange[1]);
+    if (logScale && !typedLo && logFloor > 0.0)
+        lo = logFloor;
+    if (!(hi > lo))
+        hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
+    return { lo, hi };
 }
 
 }   // namespace visivo::fields

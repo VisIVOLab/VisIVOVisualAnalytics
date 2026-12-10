@@ -1664,6 +1664,7 @@ protected:
     /// "Edit colour map" on a field's card: the panel, or the dialog the user chose instead.
     void editFieldColourMap(const QString &fieldName);
     void showFieldLUTCustomizer();
+    void rebindFieldLutDialog();
     QPointer<LUTCustomizerDialog> m_fieldLutCustomizer;
     QString m_fieldLutCustomizerField;   ///< the field the floating editor was opened on
     /// Let the colour map editors (panel and floating) go of @p fieldName's plane and table.

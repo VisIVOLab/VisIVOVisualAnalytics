@@ -72,23 +72,55 @@ void TestFieldSelection::layerControls_showOnlyWithAnAddedField()
     QVERIFY(visivo::fields::showsLayerControls(3));
 }
 
-void TestFieldSelection::anEndResetToThePlanesExtremeIsAutoAgain()
+void TestFieldSelection::anEndTheEditorDidNotTouchStaysAsItWas()
 {
-    // Typed Min, Max left on the plane's own: only Min is the user's.
-    auto r = rangeAfterEditor(2.0, 10.0, 0.5, 10.0);
-    QVERIFY(r.lo && *r.lo == 2.0);
-    QVERIFY(!r.hi);
-    // Both ends reset (the editor's two reset buttons): both auto.
-    r = rangeAfterEditor(0.5, 10.0, 0.5, 10.0);
-    QVERIFY(!r.lo && !r.hi);
-    // Neither at the plane's extreme: both typed.
-    r = rangeAfterEditor(1.0, 5.0, 0.5, 10.0);
-    QVERIFY(r.lo && r.hi);
-    // A plane with no finite value (own range 1..-1 as GetFiniteRange leaves it, or NaN)
-    // never matches: the ends stay as the user left them.
-    r = rangeAfterEditor(0.0, 1.0, std::nan(""), std::nan(""));
-    QVERIFY(r.lo && r.hi);
-    // Tiny values compare relatively, not by a fixed tolerance.
-    r = rangeAfterEditor(1e-20, 1.0, 2e-20, 1.0);
-    QVERIFY(r.lo);
+    // A typed Min, the user then dragged Max only: Min stays typed, Max is the dragged value.
+    auto lo = endAfterEditor(2.0, EndEdit::Untouched, 99.0);
+    auto hi = endAfterEditor(std::nullopt, EndEdit::Typed, 7.0);
+    QVERIFY(lo && *lo == 2.0);
+    QVERIFY(hi && *hi == 7.0);
+    // An auto end stays auto whatever the editor's table says (it floors a Log range itself).
+    QVERIFY(!endAfterEditor(std::nullopt, EndEdit::Untouched, 1e-3));
+    // The reset puts an end back to auto.
+    QVERIFY(!endAfterEditor(2.0, EndEdit::Reset, 0.5));
+}
+
+void TestFieldSelection::aOneEndedRangeIsHonouredEndByEnd()
+{
+    const std::array<double, 2> plane{ 0.5, 10.0 }, locked{ 1.0, 4.0 };
+    // Only Max typed: Min is the plane's.
+    auto r = planeTableRange(std::nullopt, 8.0, false, locked, plane, false, 0.0);
+    QCOMPARE(r[0], 0.5);
+    QCOMPARE(r[1], 8.0);
+    // Only Min typed.
+    r = planeTableRange(2.0, std::nullopt, false, locked, plane, false, 0.0);
+    QCOMPARE(r[0], 2.0);
+    QCOMPARE(r[1], 10.0);
+    // The locked range gives the auto end; a typed end overrides it.
+    r = planeTableRange(std::nullopt, 8.0, true, locked, plane, false, 0.0);
+    QCOMPARE(r[0], 1.0);
+    QCOMPARE(r[1], 8.0);
+    r = planeTableRange(2.0, std::nullopt, true, locked, plane, false, 0.0);
+    QCOMPARE(r[0], 2.0);
+    QCOMPARE(r[1], 4.0);
+}
+
+void TestFieldSelection::theLogFloorOnlyReplacesAnAutoMin()
+{
+    const std::array<double, 2> plane{ -3.0, 10.0 }, locked{ 0.0, 0.0 };
+    auto r = planeTableRange(std::nullopt, std::nullopt, false, locked, plane, true, 0.01);
+    QCOMPARE(r[0], 0.01);
+    // A typed Min is the user's, floor or not.
+    r = planeTableRange(0.5, std::nullopt, false, locked, plane, true, 0.01);
+    QCOMPARE(r[0], 0.5);
+    // Not in Log, no floor.
+    r = planeTableRange(std::nullopt, std::nullopt, false, locked, plane, false, 0.01);
+    QCOMPARE(r[0], -3.0);
+}
+
+void TestFieldSelection::aFlatRangeIsOpened()
+{
+    const std::array<double, 2> plane{ 4.0, 4.0 }, locked{ 0.0, 0.0 };
+    const auto r = planeTableRange(std::nullopt, std::nullopt, false, locked, plane, false, 0.0);
+    QVERIFY(r[1] > r[0]);
 }

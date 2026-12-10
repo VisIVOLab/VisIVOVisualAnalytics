@@ -96,8 +96,14 @@ LUTCustomizerWidget::LUTCustomizerWidget(QWidget *parent)
     QObject::connect(ui->lineMax, &QLineEdit::textEdited, this,
                      &LUTCustomizerWidget::updateReferenceLines);
     // textEdited fires for typing only, never for the setText() of a re-seed.
-    QObject::connect(ui->lineMin, &QLineEdit::textEdited, this, [this]() { m_rangeEdited = true; });
-    QObject::connect(ui->lineMax, &QLineEdit::textEdited, this, [this]() { m_rangeEdited = true; });
+    QObject::connect(ui->lineMin, &QLineEdit::textEdited, this, [this]() {
+        m_rangeEdited = true;
+        m_minEnd = RangeEnd::Typed;
+    });
+    QObject::connect(ui->lineMax, &QLineEdit::textEdited, this, [this]() {
+        m_rangeEdited = true;
+        m_maxEnd = RangeEnd::Typed;
+    });
 
     // Setup reset buttons
     ui->btnResetMin->setIcon(QIcon(u":/icons/RESET.png"_s));
@@ -505,6 +511,7 @@ void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, doub
     this->m_scaleMode = mode;
     this->m_gamma = gamma;
     this->m_rangeEdited = false;
+    this->m_minEnd = this->m_maxEnd = RangeEnd::Untouched;
     const double *lutRange = this->lut->GetTableRange();
     this->m_shownRange[0] = lutRange[0];
     this->m_shownRange[1] = lutRange[1];
@@ -532,12 +539,14 @@ void LUTCustomizerWidget::unbind()
     this->lut = nullptr;
     this->m_backendHist.reset();
     this->m_rangeEdited = false;
+    this->m_minEnd = this->m_maxEnd = RangeEnd::Untouched;
     this->setEnabled(false);
 }
 
 void LUTCustomizerWidget::resetMin()
 {
     m_rangeEdited = true;
+    m_minEnd = RangeEnd::Reset;
     ui->lineMin->setText(QString::number(this->datasetRange[0]));
     this->refLineMin->point1->setCoords(this->datasetRange[0], 0);
     this->refLineMin->point2->setCoords(this->datasetRange[0], 1);
@@ -547,6 +556,7 @@ void LUTCustomizerWidget::resetMin()
 void LUTCustomizerWidget::resetMax()
 {
     m_rangeEdited = true;
+    m_maxEnd = RangeEnd::Reset;
     ui->lineMax->setText(QString::number(this->datasetRange[1]));
     this->refLineMax->point1->setCoords(this->datasetRange[1], 0);
     this->refLineMax->point2->setCoords(this->datasetRange[1], 1);
@@ -567,6 +577,7 @@ void LUTCustomizerWidget::moveReferenceLine(QMouseEvent *event)
 
     this->m_lineDragged = true;   // a live editor applies it when the button is released
     this->m_rangeEdited = true;
+    (this->selectedLine == this->refLineMin ? this->m_minEnd : this->m_maxEnd) = RangeEnd::Typed;
     double x = ui->plot->xAxis->pixelToCoord(event->pos().x());
 
     // Enforce Min < Max: prevent the two markers from crossing
@@ -652,6 +663,7 @@ void LUTCustomizerWidget::updateLut()
                     minValue, maxValue, this->m_gamma);
     emit this->lutUpdated();
     this->m_rangeEdited = false;   // the host has read it
+    this->m_minEnd = this->m_maxEnd = RangeEnd::Untouched;
 }
 
 void LUTCustomizerWidget::buttonClicked(QAbstractButton *btn)
