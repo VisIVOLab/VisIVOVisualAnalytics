@@ -25,6 +25,8 @@
 
 #include "app/DatasetRelease.h"
 #include "vtkWindowCube.h"
+#include "FieldComposite.h"
+#include "Pane2DView.h"
 #include "theme/DockRowLayout.h"
 #include "theme/DockWidgets.h"
 #include "FieldSelection.h"
@@ -97,6 +99,7 @@
 
 using namespace Qt::StringLiterals;
 namespace vf = visivo::fields;
+namespace pf = visivo::panefields;
 
 namespace {
 std::uint64_t nextReadId()
@@ -118,16 +121,6 @@ namespace {
 constexpr int kFieldSliceCache = 6;
 /// Voxels read to find a field's default threshold.
 constexpr std::size_t kThresholdSample = 262144;
-/// Space between neighbouring bars.
-constexpr int kBarGap = 6;
-
-/// Colour maps an added field starts with: distinct hues from black, so that
-/// the sum of fields (Additive, the 3-D cast) reads as a dye on a base.
-const char *defaultMapFor(int extraIndex)
-{
-    static const char *const kMaps[] = { "PureCyan", "PureMagenta", "PureGreen" };
-    return kMaps[std::clamp(extraIndex, 0, 2)];
-}
 
 struct FieldOpenResult
 {
@@ -165,54 +158,6 @@ FieldOpenResult openFieldDataset(const QString &url, const QString &token, const
     return r;
 }
 
-/// \a img's values through \a lut as RGBA bytes: the image viewer's Additive
-/// blend maps its layers the same way (LayerBlendLut.h), clamping to the
-/// table's range and leaving no-data pixels transparent.
-void mapThroughTable(vtkLookupTable *lut, vtkImageData *img, std::vector<std::uint8_t> &out)
-{
-    const std::size_t n = static_cast<std::size_t>(img->GetNumberOfPoints());
-    out.assign(n * 4, 0);
-    if (!lut || img->GetScalarType() != VTK_FLOAT)
-        return;
-    std::vector<float> scratch;
-    visivo::blend::mapThroughTable(lut, static_cast<const float *>(img->GetScalarPointer()), n,
-                                   out.data(), scratch);
-}
-
-/// A bar: the colours \a colourAt gives over lo..hi on \a mode's scale, five
-/// ticks, the field's name, and the threshold when there is one.
-void paintFieldBar(VolumeColorbar *bar, const std::function<void(double, double *)> &colourAt,
-                   LutScale::Mode mode, double gamma, double lo, double hi, const QString &title,
-                   std::optional<double> thresholdPosition, const QString &thresholdCaption,
-                   const QString &note = QString())
-{
-    bar->setFromScale([=](double u) { return LutScale::valueAt(mode, u, lo, hi, gamma); }, colourAt);
-    bar->setTitle(title);
-    bar->setNote(note);   // where an auto end comes from (plane or volume)
-    bar->setThreshold(thresholdPosition, thresholdCaption);
-}
-
-/// The range of \a f's opacity ramp, the same in the slice and the box: the
-/// typed Min and Max, else the field's own range over the volume (autoRampRange:
-/// its median to its 99.9th percentile),
-/// else \a fallbackLo..\a fallbackHi while the volume has not been read.
-std::array<double, 2> rampBounds(const SimField &f, double fallbackLo, double fallbackHi)
-{
-    double lo = f.lo ? *f.lo : (f.rampRangeKnown ? f.rampRange[0] : fallbackLo);
-    double hi = f.hi ? *f.hi : (f.rampRangeKnown ? f.rampRange[1] : fallbackHi);
-    // A typed Max below the automatic Min (the median): the typed end stands and
-    // the ramp starts lower, at the field's 1st percentile, or at its minimum.
-    if (!f.lo && f.hi && f.rampRangeKnown && !(hi > lo)) {
-        if (f.rampFloor < hi)
-            lo = f.rampFloor;
-        else if (f.dataRange[0] < hi)   // below even the 1st percentile: the data's floor
-            lo = f.dataRange[0];
-    }
-    if (!(hi > lo))
-        hi = lo + std::max(1e-12, std::abs(lo) * 1e-6);
-    return { lo, hi };
-}
-
 /// The range the box draws a field's colours over. A typed end is the user's, the same as in
 /// the slice; an auto end comes from the volume's voxels, and in Log an auto Min is the
 /// volume's positive floor, found as the slice finds its plane's (LutScale::sampledPositiveFloor)
@@ -229,18 +174,6 @@ std::array<double, 2> fieldVolumeColourRange(const SimField &f)
     return r;
 }
 
-/// Bars side by side from the right edge: each one's offset is the widths of
-/// the bars before it.
-void stackBars(const QList<QPointer<VolumeColorbar>> &bars, int firstOffset)
-{
-    int offset = firstOffset;
-    for (const auto &bar : bars) {
-        if (!bar || bar->isHidden())
-            continue;
-        bar->setRightOffset(offset);
-        offset += bar->width() + kBarGap;
-    }
-}
 
 }   // namespace
 
@@ -312,20 +245,37 @@ QString vtkWindowCube::fieldSliceKey(int index) const
 
 // ── Adding and removing ─────────────────────────────────────────────────────
 
+QString vtkWindowCube::whyNoFieldCanBeAddedHere() const
+{
+    // The pane Add Field goes to: the active one when it shows another variable of the run.
+    const int slot = this->fieldTargetSlot();
+    if (slot < 0)
+        return this->whyNoFieldCanBeAdded();
+    return pf::whyNone(int(m_paneFields[std::size_t(slot)].extras.size()),
+                       int(this->paneFieldsToAdd(slot).size()));
+}
+
 void vtkWindowCube::addFieldFromMenu()
 {
-    const QString why = this->whyNoFieldCanBeAdded();
+    const QString why = this->whyNoFieldCanBeAddedHere();
     if (!why.isEmpty()) {
         this->statusBar()->showMessage(why, 6000);
         return;
     }
+    // The active pane when it shows another variable of the run (#825), else the window's own
+    // view (its slice and its 3-D box).
+    const int slot = this->fieldTargetSlot();
     QMenu menu(this);
-    for (const auto &f : this->fieldsToAdd()) {
+    for (const auto &f : slot >= 0 ? this->paneFieldsToAdd(slot) : this->fieldsToAdd()) {
         QAction *a = menu.addAction(f.first);
         a->setData(f.second);
     }
-    if (QAction *chosen = menu.exec(QCursor::pos()))
-        this->addField(chosen->text(), chosen->data().toString());
+    if (QAction *chosen = menu.exec(QCursor::pos())) {
+        if (slot >= 0)
+            this->addPaneField(slot, chosen->text(), chosen->data().toString());
+        else
+            this->addField(chosen->text(), chosen->data().toString());
+    }
 }
 
 void vtkWindowCube::addField(const QString &name, const QString &path)
@@ -353,7 +303,7 @@ void vtkWindowCube::addField(const QString &name, const QString &path)
         field->path = path;
         field->opening = true;
     }
-    field->colourMap = QString::fromLatin1(defaultMapFor(int(m_fields.size())));
+    field->colourMap = QString::fromLatin1(vf::defaultMapFor(int(m_fields.size())));
     if (!field->lut)
         field->lut = vtkSmartPointer<vtkLookupTable>::New();
     SimField *added = field.get();
@@ -467,7 +417,8 @@ void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
         std::unique_ptr<SimField> gone = std::move(*it);
         m_fields.erase(it);
         if (keepForPanes && !gone->datasetId.isEmpty()
-            && this->variablesInPanes().contains(name)) {
+            && (this->variablesInPanes().contains(name)
+                || this->variablesInPaneFields().contains(name))) {
             // A pane still shows it: it stays read, for the pane alone (#798). The
             // voxels and the box's functions of the combined view go.
             gone->volumeImage = nullptr;
@@ -627,6 +578,8 @@ void vtkWindowCube::applyFieldSliceResult(const QString &name, const RemoteCubeS
         if (this->fieldNamed(name))
             this->updateFieldComposite();
         this->applyVariablePlane(*f);
+        // The panes that draw this variable as an added field (#825).
+        this->updatePaneComposites();
         // The Colour map editors edit this field's plane: the one now on screen.
         this->fieldEditorsFollowPlane();
     }
@@ -682,24 +635,11 @@ void vtkWindowCube::setFieldCompositeVisible(bool on)
         this->sliceWin->Render();
 }
 
-std::array<double, 2> vtkWindowCube::applyFieldPlaneRange(SimField &f, vtkImageData *img)
+std::array<double, 2> vtkWindowCube::applyFieldPlaneRange(FieldLook &f, vtkImageData *img)
 {
-    // The table: typed Min/Max, else this plane's range (kept while the
-    // range is locked, as the window's own slice does).
-    // Each end on its own: a typed end stands, an auto one follows the plane.
-    std::array<double, 2> own{ 0.0, 1.0 };
-    const bool lockedKnown = m_sliceRangeLocked && f.sliceRangeKnown;
-    if (!(f.lo && f.hi) && !lockedKnown)
-        if (vtkDataArray *s = img->GetPointData()->GetScalars())
-            s->GetFiniteRange(own.data(), 0);
-    const bool logScale = f.scale == LutScale::Mode::Log;
-    const double logFloor = logScale && !f.lo ? LutScale::sampledPositiveFloor(img) : 0.0;
-    const auto range = vf::tableRange(f.lo, f.hi, lockedKnown, f.sliceRange, own, logScale, logFloor);
-    f.sliceRange = { range[0], range[1] };
-    f.sliceRangeKnown = true;
-    LutScale::build(f.lut, f.colourMap.toStdString(), f.scale, range[0], range[1], f.scaleGamma);
-    f.lut->SetNanColor(0., 0., 0., 0.);
-    return range;
+    // The same table a pane's added field gets (FieldComposite.h); the slice's locked range
+    // keeps an auto end from following each plane.
+    return vf::applyPlaneRange(f, img, m_sliceRangeLocked);
 }
 
 void vtkWindowCube::updateFieldComposite()
@@ -738,120 +678,36 @@ void vtkWindowCube::updateFieldComposite()
         return;
     }
 
-    int dims[3] = { 0, 0, 0 };
-    mainImage->GetDimensions(dims);
-    const std::size_t pixels = std::size_t(dims[0]) * std::size_t(dims[1]);
-
-    struct Layer
-    {
-        std::vector<std::uint8_t> rgba;
-        double opacity{ 1.0 };
+    vf::ComposeRequest request;
+    request.base.frame = mainImage;
+    request.base.lut = this->lutSlice;
+    request.base.shown = m_mainFieldShown;
+    request.base.opacity = m_mainFieldOpacity;
+    request.layout = m_fieldLayout;
+    request.rangeLocked = m_sliceRangeLocked;
+    request.seamColumn = [this](int width, double origin, double stride) {
+        return this->fieldSeamColumn(width, origin, stride);
     };
-    std::vector<Layer> layers;
-    if (m_mainFieldShown) {
-        Layer l;
-        l.opacity = m_mainFieldOpacity;
-        mapThroughTable(this->lutSlice, mainImage, l.rgba);
-        layers.push_back(std::move(l));
-    }
     for (const auto &f : m_fields) {
         if (!f->shown)
             continue;
-        vtkImageData *img = f->slices.value(key);
-        int d[3] = { 0, 0, 0 };
-        img->GetDimensions(d);
-        const double *fo = img->GetOrigin(), *fs = img->GetSpacing();
-        const double *mo = mainImage->GetOrigin(), *ms = mainImage->GetSpacing();
-        if (d[0] != dims[0] || d[1] != dims[1] || std::abs(fo[0] - mo[0]) > 1e-9
-            || std::abs(fo[1] - mo[1]) > 1e-9 || std::abs(fs[0] - ms[0]) > 1e-9
-            || std::abs(fs[1] - ms[1]) > 1e-9) {
-            this->statusBar()->showMessage(
-                    u"%1's plane is %2 x %3 pixels, not %4 x %5 as this window's: not combined."_s
-                            .arg(f->name).arg(d[0]).arg(d[1]).arg(dims[0]).arg(dims[1]), 8000);
-            this->setFieldCompositeVisible(false);
-            return;
-        }
-        const auto range = this->applyFieldPlaneRange(*f, img);
-        const double lo = range[0], hi = range[1];
-        Layer l;
-        l.opacity = f->opacity;
-        mapThroughTable(f->lut, img, l.rgba);
-        // Opacity by value (Layered, Additive): the pixel's alpha follows its
-        // value, so a field fades into the ones below instead of ending in an
-        // edge. Split and Mirrored draw each half as it is.
-        const bool rampDrawn = f->byValue.on && img->GetScalarType() == VTK_FLOAT
-                && (m_fieldLayout == vf::Layout::Layered
-                    || m_fieldLayout == vf::Layout::Additive);
-        if (rampDrawn) {
-            const auto rb = rampBounds(*f, lo, hi);
-            vf::applyOpacityRamp(l.rgba.data(),
-                                 static_cast<const float *>(img->GetScalarPointer()),
-                                 std::size_t(img->GetNumberOfPoints()), f->byValue, rb[0], rb[1],
-                                 f->threshold.has_value(), f->threshold.value_or(0.0));
-        } else if (m_fieldLayout == vf::Layout::Layered && !layers.empty()
-                   && img->GetScalarType() == VTK_FLOAT) {
-            // Without the ramp, over another field the quiet part of this one
-            // lets the field below show (its lowest colour would cover it).
-            vf::clearBelowLimit(l.rgba.data(),
-                                static_cast<const float *>(img->GetScalarPointer()),
-                                std::size_t(img->GetNumberOfPoints()), lo,
-                                f->threshold.has_value(), f->threshold.value_or(0.0));
-        }
-        layers.push_back(std::move(l));
+        vf::ExtraLayer layer;
+        layer.look = f.get();
+        layer.plane = f->slices.value(key);
+        layer.dataMin = f->dataRange[0];
+        request.extras.push_back(layer);
     }
-    if (layers.empty()) {
+    vf::ComposeResult composed = vf::composeLayers(request);
+    if (composed.status != vf::ComposeResult::Status::Ok) {
+        if (!composed.message.isEmpty())
+            this->statusBar()->showMessage(composed.message, 8000);
         this->setFieldCompositeVisible(false);
         return;
     }
+    vtkImageData *image = composed.image;
 
-    // The composite's pixels and where they sit on the slice's frame.
-    vf::Layout layout = m_fieldLayout;
-    if (vf::usesHalves(layout) && layers.size() < 2)
-        layout = vf::Layout::Layered;
-    std::vector<visivo::blend::Rgba8> out;
-    int outWidth = dims[0];
-    int indexOffset = 0;
-    if (vf::usesHalves(layout)) {
-        const int seam = this->fieldSeamColumn(dims[0], mainImage->GetOrigin()[0],
-                                               mainImage->GetSpacing()[0]);
-        const vf::SplitLayout split = vf::splitLayout(dims[0], seam, layout == vf::Layout::Mirrored);
-        outWidth = split.outWidth;
-        indexOffset = split.indexOffset;
-        out.resize(std::size_t(std::max(0, outWidth)) * std::size_t(dims[1]));
-        vf::composeSplit(split, layers[0].rgba.data(), layers[1].rgba.data(), layers[0].opacity,
-                         layers[1].opacity, dims[1], out.data());
-    } else {
-        out.resize(pixels);
-        std::vector<vf::ColourLayer> colour;
-        for (const Layer &l : layers)
-            colour.push_back({ l.rgba.data(), l.opacity });
-        vf::compose(layout, colour, pixels, out.data());
-    }
-    if (outWidth <= 0) {
-        // The axis lies at or beyond the slice's right edge: no side is left to
-        // mirror. Say so, rather than the window's own slice silently staying.
-        if (layout == vf::Layout::Mirrored) {
-            this->statusBar()->showMessage(
-                    u"Mirrored: the axis is outside this slice, so there is nothing to reflect. "
-                    u"Move the axis into the slice (the seam / axis box) or pick another layout."_s,
-                    8000);
-        }
-        this->setFieldCompositeVisible(false);
-        return;
-    }
-
-    // One RGBA picture on the slice's own frame: the right half keeps its place
-    // when mirrored, so everything drawn in plane pixels still lands.
+    // One RGBA picture on the slice's own frame.
     SimFieldViews &v = *m_fieldViews;
-    auto image = vtkSmartPointer<vtkImageData>::New();
-    image->SetExtent(0, outWidth - 1, 0, dims[1] - 1, 0, 0);
-    const double *origin = mainImage->GetOrigin();
-    const double *spacing = mainImage->GetSpacing();
-    image->SetOrigin(origin[0] + indexOffset * spacing[0], origin[1], origin[2]);
-    image->SetSpacing(spacing[0], spacing[1], spacing[2]);
-    image->AllocateScalars(VTK_UNSIGNED_CHAR, 4);
-    std::memcpy(image->GetScalarPointer(), out.data(), out.size() * sizeof(visivo::blend::Rgba8));
-
     bool geometryChanged = !v.compositeImage;
     if (v.compositeImage) {
         double a[6], b[6];
@@ -860,7 +716,7 @@ void vtkWindowCube::updateFieldComposite()
         for (int i = 0; i < 6; ++i)
             geometryChanged = geometryChanged || std::abs(a[i] - b[i]) > 1e-9;
     }
-    v.compositeImage = image;
+    v.compositeImage = composed.image;
     if (!v.composite) {
         vtkNew<vtkImageSliceMapper> mapper;
         mapper->SetInputData(image);
@@ -907,44 +763,36 @@ void vtkWindowCube::refreshFieldBars2d()
         return;
     SimFieldViews &v = *m_fieldViews;
     const bool on = v.compositeShown && m_colourBarsShown;
-    const auto ensure = [this](QPointer<VolumeColorbar> &bar) {
-        if (!bar) {
-            bar = new VolumeColorbar(this);
-            bar->hide();
-            bar->attachTo(ui->vtkImage);
-        }
-    };
-    QList<QPointer<VolumeColorbar>> order;
-    if (on && m_mainFieldShown && m_mainFieldBarShown) {
-        ensure(v.mainBar2d);
+    // One bar per layer, stood side by side beside the picture (FieldComposite.h): this window's
+    // own variable first, then each field added.
+    std::vector<vf::BarLayer> layers;
+    {
+        vf::BarLayer main;
+        main.bar = &v.mainBar2d;
+        main.lut = this->lutSlice;
+        main.mode = this->m_sliceScaleMode;
+        main.gamma = this->m_sliceScaleGamma;
         const double *r = this->lutSlice->GetRange();
-        paintFieldBar(
-                v.mainBar2d,
-                [this](double value, double *rgb) { this->lutSlice->GetColor(value, rgb); },
-                this->m_sliceScaleMode, this->m_sliceScaleGamma, r[0], r[1],
-                visivo::units::quantityLabel(this->mainFieldName(), this->m_brightnessUnit),
-                std::nullopt, QString());
-        v.mainBar2d->show();
-        order << v.mainBar2d;
-    } else if (v.mainBar2d) {
-        v.mainBar2d->hide();
+        main.lo = r[0];
+        main.hi = r[1];
+        main.title = visivo::units::quantityLabel(this->mainFieldName(), this->m_brightnessUnit);
+        main.wanted = on && m_mainFieldShown && m_mainFieldBarShown;
+        layers.push_back(main);
     }
     for (const auto &f : m_fields) {
-        if (on && f->shown && f->barShown && f->sliceRangeKnown) {
-            ensure(f->bar2d);
-            vtkLookupTable *lut = f->lut;
-            paintFieldBar(
-                    f->bar2d, [lut](double value, double *rgb) { lut->GetColor(value, rgb); },
-                    f->scale, f->scaleGamma, f->sliceRange[0], f->sliceRange[1],
-                    this->fieldBarTitle(*f), std::nullopt, QString(),
-                    vf::autoEndsNote(f->lo, f->hi, u"plane"_s));
-            f->bar2d->show();
-            order << f->bar2d;
-        } else if (f->bar2d) {
-            f->bar2d->hide();
-        }
+        vf::BarLayer layer;
+        layer.bar = &f->bar2d;
+        layer.lut = f->lut;
+        layer.mode = f->scale;
+        layer.gamma = f->scaleGamma;
+        layer.lo = f->sliceRange[0];
+        layer.hi = f->sliceRange[1];
+        layer.title = this->fieldBarTitle(*f);
+        layer.note = vf::autoEndsNote(f->lo, f->hi, u"plane"_s);
+        layer.wanted = on && f->shown && f->barShown && f->sliceRangeKnown;
+        layers.push_back(layer);
     }
-    stackBars(order, 0);
+    vf::showLayerBars(this, ui->vtkImage, layers);
     // The strip right of the image is as wide as the bars in it.
     this->layout2dPaneFor(/*slice=*/true, /*force=*/false);
 }
@@ -1130,7 +978,7 @@ void vtkWindowCube::buildFieldVolume(SimField &f)
     double hi = plain[1];
     // The opacity ramp has the slice's range (rampBounds), not the colours': a
     // Log colour stretch floors only the colours.
-    const auto rb = rampBounds(f, lo, hi);
+    const auto rb = vf::rampBounds(f, lo, hi, f.dataRange[0]);
     const double rampLo = rb[0], rampHi = rb[1];
     if (f.scale == LutScale::Mode::Log) {
         const auto r = fieldVolumeColourRange(f);
@@ -1287,7 +1135,7 @@ void vtkWindowCube::refreshFieldBars3d()
         const bool marked = !f->byValue.on || f->threshold.has_value();
         const double threshold = std::clamp(f->threshold.value_or(f->defaultThreshold), lo, hi);
         vtkColorTransferFunction *ctf = f->colours;
-        paintFieldBar(f->bar3d, [ctf](double value, double *rgb) { ctf->GetColor(value, rgb); },
+        vf::paintFieldBar(f->bar3d, [ctf](double value, double *rgb) { ctf->GetColor(value, rgb); },
                       f->scale, f->scaleGamma, lo, hi, this->fieldBarTitle(*f),
                       marked ? std::optional<double>(
                                        scalePositionOn(f->scale, f->scaleGamma, threshold, lo, hi))
@@ -1308,9 +1156,9 @@ void vtkWindowCube::layoutFieldBars3d()
         bars << f->bar3d;
     // After the window's own bar, when it is on screen.
     const int first = (this->m_volumeColorbar && !this->m_volumeColorbar->isHidden())
-            ? this->m_volumeColorbar->width() + kBarGap
+            ? this->m_volumeColorbar->width() + vf::kBarGap
             : 0;
-    stackBars(bars, first);
+    vf::stackBars(bars, first);
 }
 
 void vtkWindowCube::fieldsFollowMainCube()
@@ -1392,9 +1240,16 @@ void vtkWindowCube::rebuildFieldsPanel()
     auto *topLayout = new QHBoxLayout(top);
     topLayout->setContentsMargins(0, 0, 0, 0);
     auto *add = new QPushButton(u"Add Field…"_s);
-    add->setToolTip(u"Add another variable of this run to the same view: in the slice, and in "
-                    u"the 3-D box (local rendering)."_s);
-    const QString why = this->whyNoFieldCanBeAdded();
+    // The list is the active pane's when that pane shows another variable of the run, else the
+    // window's own view (its slice and its 3-D box): m_fieldsSlot says which, and the section is
+    // built again when the active pane moves (followFieldsContext).
+    const int slot = this->fieldTargetSlot();
+    m_fieldsSlot = slot;
+    m_fieldsBase = slot >= 0 ? this->shownPaneVariables()[std::size_t(slot)] : QString();
+    add->setToolTip(slot >= 0 ? u"Add another variable of this run to this pane, drawn over %1."_s.arg(m_fieldsBase)
+                              : u"Add another variable of this run to the same view: in the "
+                                u"slice, and in the 3-D box (local rendering)."_s);
+    const QString why = this->whyNoFieldCanBeAddedHere();
     add->setEnabled(why.isEmpty());
     if (!why.isEmpty())
         add->setToolTip(why);
@@ -1407,7 +1262,8 @@ void vtkWindowCube::rebuildFieldsPanel()
     // weight, its tick and the way fields combine have nothing to act on, so only
     // "Add Field…" shows (and the weight of one field is not mistaken for the
     // cutting plane's opacity in LAYERS).
-    const bool layers = vf::showsLayerControls(static_cast<int>(m_fields.size()));
+    const bool layers = vf::showsLayerControls(
+            slot >= 0 ? int(m_paneFields[std::size_t(slot)].extras.size()) : int(m_fields.size()));
     m_fieldLayoutCombo = nullptr;
     m_fieldSeamEdit = nullptr;
     if (layers) {
@@ -1426,7 +1282,9 @@ void vtkWindowCube::rebuildFieldsPanel()
             m_fieldLayout = static_cast<vf::Layout>(i);
             if (m_fieldSeamEdit)
                 m_fieldSeamEdit->setEnabled(vf::usesHalves(m_fieldLayout));
+            // One layout for the window: its slice and its panes with fields follow.
             this->updateFieldComposite();
+            this->updatePaneComposites();
         });
         m_fieldSeamEdit = new QLineEdit();
         m_fieldSeamEdit->setPlaceholderText(u"seam"_s);
@@ -1443,6 +1301,7 @@ void vtkWindowCube::rebuildFieldsPanel()
             const double v = m_fieldSeamEdit->text().toDouble(&ok);
             m_fieldSeam = ok ? std::optional<double>(v) : std::nullopt;
             this->updateFieldComposite();
+            this->updatePaneComposites();
         });
         layout->addWidget(makeKeyValueRow(
                 u"Slice layout"_s, makeValueWithAction(m_fieldLayoutCombo.data(), m_fieldSeamEdit.data())));
@@ -1452,20 +1311,39 @@ void vtkWindowCube::rebuildFieldsPanel()
     // image window's layer cards (LayerCardDelegate): the tick shows or hides the field, the
     // x removes it, and the card selected is the field whose settings follow and whose colour
     // map the shared Colour map panel edits (#825).
-    QStringList names{ this->mainFieldName() };
-    for (const auto &f : m_fields)
-        names << f->name;
-    const QString detail = vf::detailedField(names, m_wantedField, m_detailField);
-    m_detailField = detail;
+    // On a pane that shows another variable the first card is that variable, and the cards after
+    // it are the pane's own list (m_paneFields); else the window's own field and m_fields.
+    QStringList names{ slot >= 0 ? m_fieldsBase : this->mainFieldName() };
+    if (slot >= 0)
+        names << m_paneFields[std::size_t(slot)].names();
+    else
+        for (const auto &f : m_fields)
+            names << f->name;
+    QString &detailRef = slot >= 0 ? m_paneFields[std::size_t(slot)].detail : m_detailField;
+    const QString detail = vf::detailedField(names, m_wantedField, detailRef);
+    detailRef = detail;
     m_wantedField.clear();
+    // The card selected now (the lambdas below read it when they run, not when built).
+    const auto detailNow = [this, slot]() {
+        return slot >= 0 ? m_paneFields[std::size_t(slot)].detail : m_detailField;
+    };
 
     if (layers) {
         auto *view = new QListView();
         auto *model = new vf::FieldCardModel(view);
         m_fieldCardModel = model;
         model->setCards(this->fieldCards());
-        model->onShownChanged = [this](const QString &name, bool on) {
-            if (name == this->mainFieldName()) {
+        model->onShownChanged = [this, slot](const QString &name, bool on) {
+            if (slot >= 0) {
+                PaneFieldState &st = m_paneFields[std::size_t(slot)];
+                if (name == m_fieldsBase)
+                    st.mainShown = on;
+                else if (FieldLook *x = st.extraNamed(name))
+                    x->shown = on;
+                else
+                    return;
+                this->updatePaneComposite(slot);
+            } else if (name == this->mainFieldName()) {
                 m_mainFieldShown = on;
                 this->rebuildFieldVolumes();
                 this->updateFieldComposite();
@@ -1487,9 +1365,12 @@ void vtkWindowCube::rebuildFieldsPanel()
         view->setFrameShape(QFrame::NoFrame);
         view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        view->setToolTip(u"Tick shows or hides a field in the slice and in the 3-D box; x takes it "
-                         u"out and frees what it holds. The selected card's colour map is edited in "
-                         u"the Colour map panel."_s);
+        view->setToolTip(slot >= 0 ? u"Tick shows or hides a field in this pane; x takes it out and "
+                                     u"frees what it holds. The selected card's colour map is "
+                                     u"edited in the Colour map panel."_s
+                                   : u"Tick shows or hides a field in the slice and in the 3-D box; "
+                                     u"x takes it out and frees what it holds. The selected card's "
+                                     u"colour map is edited in the Colour map panel."_s);
         // At most kMaxFields cards: the list is as tall as they are, never scrolls.
         view->setFixedHeight(int(names.size()) * visivo::LayerCardMetrics{}.height + 4);
         visivo::relayoutOnViewportWidthChange(view);
@@ -1498,23 +1379,27 @@ void vtkWindowCube::rebuildFieldsPanel()
         if (row >= 0)
             view->setCurrentIndex(model->index(row));
         connect(view->selectionModel(), &QItemSelectionModel::currentChanged, this,
-                [this, model](const QModelIndex &current) {
+                [this, model, detailNow](const QModelIndex &current) {
                     const QString name = model->nameAt(current.row());
-                    if (!name.isEmpty() && name != m_detailField)
+                    if (!name.isEmpty() && name != detailNow())
                         this->selectField(name);
                 });
         // A click on the card that is already selected still hands the Colour map panel to it
         // (the panel may have followed a pane since).
-        connect(view, &QListView::clicked, this, [this, model](const QModelIndex &index) {
+        connect(view, &QListView::clicked, this, [this, model, detailNow](const QModelIndex &index) {
             const QString name = model->nameAt(index.row());
-            if (!name.isEmpty() && name == m_detailField)
+            if (!name.isEmpty() && name == detailNow())
                 this->followFieldInLutPanel(name);
         });
         connect(delegate, &LayerCardDelegate::removeRequested, this,
-                [this, model](const QModelIndex &index) {
+                [this, model, slot](const QModelIndex &index) {
                     // The list is rebuilt by the removal, under the click that asked for it.
                     const QString name = model->nameAt(index.row());
-                    if (!name.isEmpty() && this->fieldNamed(name))
+                    if (name.isEmpty() || !this->fieldLook(slot, name))
+                        return;
+                    if (slot >= 0)
+                        QTimer::singleShot(0, this, [this, slot, name]() { this->removePaneField(slot, name); });
+                    else
                         QTimer::singleShot(0, this, [this, name]() { this->removeField(name); });
                 });
         layout->addWidget(view);
@@ -1524,49 +1409,72 @@ void vtkWindowCube::rebuildFieldsPanel()
 
     // The settings of the selected card that are about combining fields; its colour map,
     // stretch and range are edited in the Colour map panel.
-    if (SimField *field = this->fieldNamed(detail); layers && (field || detail == names.first())) {
-        const double opacity = field ? field->opacity : m_mainFieldOpacity;
+    if (FieldLook *field = this->fieldLook(slot, detail); layers && (field || detail == names.first())) {
+        const double opacity = field ? field->opacity
+                                     : (slot >= 0 ? m_paneFields[std::size_t(slot)].mainOpacity
+                                                  : m_mainFieldOpacity);
         auto *slider = new QSlider(Qt::Horizontal);
         slider->setRange(0, 100);
         slider->setValue(int(std::lround(opacity * 100.0)));
-        slider->setToolTip(field ? u"The field's weight in the slice, and the scale of its 3-D "
-                                   u"opacity curve (not the cutting plane's opacity, which is "
-                                   u"in LAYERS)."_s
-                                 : u"This field's weight in the slice, against the other "
-                                   u"fields (its 3-D opacity is the window's own controls; "
-                                   u"the cutting plane's opacity is in LAYERS)."_s);
+        if (slot >= 0) {
+            slider->setToolTip(u"This field's weight in the pane, against the other fields."_s);
+        } else {
+            slider->setToolTip(field ? u"The field's weight in the slice, and the scale of its 3-D "
+                                       u"opacity curve (not the cutting plane's opacity, which is "
+                                       u"in LAYERS)."_s
+                                     : u"This field's weight in the slice, against the other "
+                                       u"fields (its 3-D opacity is the window's own controls; "
+                                       u"the cutting plane's opacity is in LAYERS)."_s);
+        }
         if (field) {
             const QString fieldName = field->name;
-            connect(slider, &QSlider::valueChanged, this, [this, fieldName](int p) {
-                if (SimField *x = this->fieldNamed(fieldName)) {
+            connect(slider, &QSlider::valueChanged, this, [this, slot, fieldName](int p) {
+                if (FieldLook *x = this->fieldLook(slot, fieldName)) {
                     x->opacity = p / 100.0;
-                    this->fieldLookChanged(x, false);
+                    this->fieldLookChanged(slot, x, false);
                     this->refreshFieldCards();
                 }
             });
         } else {
-            connect(slider, &QSlider::valueChanged, this, [this](int p) {
-                m_mainFieldOpacity = p / 100.0;
-                this->updateFieldComposite();
+            connect(slider, &QSlider::valueChanged, this, [this, slot](int p) {
+                if (slot >= 0) {
+                    m_paneFields[std::size_t(slot)].mainOpacity = p / 100.0;
+                    this->updatePaneComposite(slot);
+                } else {
+                    m_mainFieldOpacity = p / 100.0;
+                    this->updateFieldComposite();
+                }
                 this->refreshFieldCards();
             });
         }
         slider->setProperty("inspectorFillRow", true);
 
         auto *bar = new QCheckBox(u"Show"_s);
-        bar->setChecked(field ? field->barShown : m_mainFieldBarShown);
-        bar->setToolTip(u"Show this field's colour bar beside the 2-D slice (View > Colour Bars "
-                        u"hides all of them). The 3-D bar goes with the field."_s);
+        bar->setChecked(field ? field->barShown
+                              : (slot >= 0 ? m_paneFields[std::size_t(slot)].mainBarShown
+                                           : m_mainFieldBarShown));
+        bar->setToolTip(slot >= 0 ? u"Show this field's colour bar beside the pane's picture."_s
+                                  : u"Show this field's colour bar beside the 2-D slice (View > "
+                                    u"Colour Bars hides all of them). The 3-D bar goes with the "
+                                    u"field."_s);
         if (field) {
             const QString fieldName = field->name;
-            connect(bar, &QCheckBox::toggled, this, [this, fieldName](bool on) {
-                if (SimField *x = this->fieldNamed(fieldName)) {
+            connect(bar, &QCheckBox::toggled, this, [this, slot, fieldName](bool on) {
+                if (FieldLook *x = this->fieldLook(slot, fieldName)) {
                     x->barShown = on;
-                    this->refreshFieldBars2d();
+                    if (slot >= 0)
+                        this->refreshPaneFieldBars(slot);
+                    else
+                        this->refreshFieldBars2d();
                 }
             });
         } else {
-            connect(bar, &QCheckBox::toggled, this, [this](bool on) {
+            connect(bar, &QCheckBox::toggled, this, [this, slot](bool on) {
+                if (slot >= 0) {
+                    m_paneFields[std::size_t(slot)].mainBarShown = on;
+                    this->refreshPaneFieldBars(slot);
+                    return;
+                }
                 m_mainFieldBarShown = on;
                 // Alone the window's own bar is the slice's; with fields it is a composite bar.
                 this->setColourBarsShown(m_colourBarsShown);
@@ -1576,7 +1484,8 @@ void vtkWindowCube::rebuildFieldsPanel()
         if (!field) {
             // This window's own field: its colour map, scale and range are the
             // window's DISPLAY section (and its Edit), not repeated here.
-            layout->addWidget(makeKeyValueRow(u"Weight in slice"_s, slider));
+            layout->addWidget(makeKeyValueRow(slot >= 0 ? u"Weight in pane"_s : u"Weight in slice"_s,
+                                              slider));
             layout->addWidget(makeKeyValueRow(u"Colour bar"_s, bar));
             auto *note = new QLabel(u"Its colour map, scale and range are in DISPLAY."_s);
             note->setWordWrap(true);
@@ -1631,8 +1540,9 @@ void vtkWindowCube::rebuildFieldsPanel()
             };
             syncEnabled(vf::usesGamma(field->byValue.shape));
             // One handler for the four controls: read them all, then redraw.
-            const auto apply = [this, fieldName, byOn, shape, shapeGamma, reversed, syncEnabled]() {
-                SimField *f = this->fieldNamed(fieldName);
+            const auto apply = [this, slot, fieldName, byOn, shape, shapeGamma, reversed,
+                                syncEnabled]() {
+                FieldLook *f = this->fieldLook(slot, fieldName);
                 if (!f)
                     return;
                 f->byValue.on = byOn->isChecked();
@@ -1640,7 +1550,7 @@ void vtkWindowCube::rebuildFieldsPanel()
                 f->byValue.gamma = shapeGamma->value();
                 f->byValue.reversed = reversed->isChecked();
                 syncEnabled(vf::usesGamma(f->byValue.shape));
-                this->fieldLookChanged(f, false);
+                this->fieldLookChanged(slot, f, false);
             };
             connect(byOn, &QCheckBox::toggled, this, apply);
             connect(shape, &QComboBox::currentIndexChanged, this, apply);
@@ -1649,38 +1559,42 @@ void vtkWindowCube::rebuildFieldsPanel()
             layout->addWidget(makeKeyValueRow(u"By value"_s, makeValueWithAction(byOn, reversed)));
             layout->addWidget(makeKeyValueRow(u"Ramp"_s, makeValueWithAction(shape, shapeGamma)));
 
-            const auto number = [this, fieldName](const char *placeholder, const QString &tip,
-                                                  std::optional<double> current,
-                                                  std::optional<double> SimField::*member) {
+            const auto number = [this, slot, fieldName](const char *placeholder, const QString &tip,
+                                                        std::optional<double> current,
+                                                        std::optional<double> FieldLook::*member) {
                 auto *edit = new QLineEdit();
                 edit->setPlaceholderText(QString::fromLatin1(placeholder));
                 edit->setToolTip(tip);
                 if (current)
                     edit->setText(QString::number(*current, 'g', 6));
                 connect(edit, &QLineEdit::editingFinished, this,
-                        [this, fieldName, edit, member]() {
-                    SimField *f = this->fieldNamed(fieldName);
+                        [this, slot, fieldName, edit, member]() {
+                    FieldLook *f = this->fieldLook(slot, fieldName);
                     if (!f)
                         return;
                     bool ok = false;
                     const double x = edit->text().toDouble(&ok);
                     f->*member = ok ? std::optional<double>(x) : std::nullopt;
                     f->sliceRangeKnown = false;
-                    this->fieldLookChanged(f, true);
+                    this->fieldLookChanged(slot, f, true);
                 });
                 return edit;
             };
             layout->addWidget(makeKeyValueRow(
                     u"Threshold"_s,
                     number("auto",
-                           u"The value where the field starts to show; below it the field is "
-                           u"transparent. Empty: none with Opacity by value on; else, in "
-                           u"the 3-D box, the 95th percentile of its voxels."_s,
-                           field->threshold, &SimField::threshold)));
+                           slot >= 0 ? u"The value where the field starts to show; below it the "
+                                       u"field is transparent. Empty: none."_s
+                                     : u"The value where the field starts to show; below it the "
+                                       u"field is transparent. Empty: none with Opacity by value "
+                                       u"on; else, in the 3-D box, the 95th percentile of its "
+                                       u"voxels."_s,
+                           field->threshold, &FieldLook::threshold)));
             layout->addWidget(makeKeyValueRow(u"Colour bar"_s, bar));
-            if (field->opening)
+            const SimField *record = this->variableNamed(fieldName);
+            if (record && record->opening)
                 layout->addWidget(new QLabel(u"Reading..."_s));
-            else if (field->volumeError)
+            else if (slot < 0 && record && record->volumeError)
                 layout->addWidget(new QLabel(u"Not in the 3-D box (see the status line)."_s));
         }
     }
@@ -1693,6 +1607,31 @@ QList<vf::FieldCard> vtkWindowCube::fieldCards() const
 {
     const auto scaleOf = [](LutScale::Mode m) { return int(m); };
     QList<vf::FieldCard> cards;
+    if (m_fieldsSlot >= 0) {
+        // A pane that shows another variable: that variable first, as the pane draws it, then
+        // the fields added to the pane.
+        const PaneFieldState &st = m_paneFields[std::size_t(m_fieldsSlot)];
+        const Pane2DView *pv = m_paneViews[m_fieldsSlot];
+        vf::FieldCard base;
+        base.name = m_fieldsBase;
+        base.shown = st.mainShown;
+        base.colourMap = pv ? pv->colorMapName() : QString();
+        base.scale = pv ? scaleOf(pv->scale()) : 0;
+        base.opacity = st.mainOpacity;
+        base.removable = false;
+        base.tag = u"main"_s;
+        cards << base;
+        for (const auto &f : st.extras) {
+            vf::FieldCard c;
+            c.name = f->name;
+            c.shown = f->shown;
+            c.colourMap = f->colourMap;
+            c.scale = scaleOf(f->scale);
+            c.opacity = f->opacity;
+            cards << c;
+        }
+        return cards;
+    }
     vf::FieldCard main;
     main.name = this->mainFieldName();
     main.shown = m_mainFieldShown;
@@ -1725,11 +1664,18 @@ void vtkWindowCube::selectField(const QString &name)
     // Show this field's settings under the cards, and its Session Data row
     // with it (an added field is a row there; this window's own is not).
     m_wantedField = name;
-    if (SimField *f = this->fieldNamed(name)) {
-        const QString row = m_fieldProductIds.value(f->path);
-        if (!row.isEmpty() && m_workspaceChrome)
-            m_workspaceChrome->selectSessionProduct(row);
+    QString row;
+    if (m_fieldsSlot >= 0) {
+        // A card of a pane's list: its row, but not the pane's own variable (that one is the pane).
+        if (m_paneFields[std::size_t(m_fieldsSlot)].extraNamed(name))
+            for (const auto &sibling : m_siblingFieldList)
+                if (sibling.first == name)
+                    row = m_fieldProductIds.value(sibling.second);
+    } else if (SimField *f = this->fieldNamed(name)) {
+        row = m_fieldProductIds.value(f->path);
     }
+    if (!row.isEmpty() && m_workspaceChrome)
+        m_workspaceChrome->selectSessionProduct(row);
     this->rebuildFieldsPanel();
     // The Colour map panel, when it is up, edits the selected card's field.
     this->followFieldInLutPanel(name);

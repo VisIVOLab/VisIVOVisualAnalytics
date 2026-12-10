@@ -78,6 +78,10 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
     // The variable the row stands for (#798): read for a pane, or added; either way it goes
     // with the row, and the panes that showed it are emptied below.
     const QString variable = this->variableOfRow(id);
+    // A field added to a pane (#825) goes from every pane's list; its record and dataset are let
+    // go with the reconcile that follows, or below when no pane shows it.
+    if (!variable.isEmpty())
+        this->forgetPaneField(variable);
     if (const QString field = this->addedFieldOfRow(id); !field.isEmpty()) {
         const QString path = m_fieldProductIds.key(id);
         this->removeField(field, /*keepForPanes=*/false);
@@ -109,8 +113,10 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
         if (showing)
             m_slots[i].view = {};
         if (m_paneProductId[i] == id) {
-            if (m_paneViews[i])
+            if (m_paneViews[i]) {
+                m_paneViews[i]->setComposite(nullptr);
                 m_paneViews[i]->setImageData(nullptr, 0.0, 1.0);
+            }
             if (m_paneSpectra[i])
                 m_paneSpectra[i]->updateSpectrumPlot({}, {}, QString(), /*live=*/false);
             m_paneProductId[i].clear();

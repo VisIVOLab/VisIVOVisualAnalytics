@@ -14,6 +14,7 @@
 #include "TestLinkedWindowRegistry.h"
 #include "TestPaneLayout.h"
 #include "TestPaneVariables.h"
+#include "TestPaneFields.h"
 #include "TestPaneDebug.h"
 #include "TestWindowGeometry.h"
 #include "TestSharedRows.h"
@@ -189,6 +190,7 @@ int main(int argc, char *argv[])
     { TestLinkedWindowRegistry t; status |= QTest::qExec(&t, argc, argv); }
     { TestPaneLayout t; status |= QTest::qExec(&t, argc, argv); }
     { TestPaneVariables t; status |= QTest::qExec(&t, argc, argv); }
+    { TestPaneFields t; status |= QTest::qExec(&t, argc, argv); }
     { TestPaneDebug t; status |= QTest::qExec(&t, argc, argv); }
     { TestWindowGeometry t; status |= QTest::qExec(&t, argc, argv); }
     { TestSharedRows t; status |= QTest::qExec(&t, argc, argv); }

@@ -37,6 +37,7 @@
 #include <QDebug>
 #include <QDockWidget>   // WorkspaceChrome::inspectorDock() is inline in its header
 #include <QLabel>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QStatusBar>
 #include <QTimer>
@@ -170,7 +171,11 @@ void vtkWindowCube::requestVariablePlanes()
     const int index = m_displayedSliceIndex;
     const QString key = this->fieldSliceKey(index);
     const QString axis = visivo::simvol::axisLetter(m_sliceAxis);
-    for (const QString &name : this->variablesInPanes()) {
+    QStringList wanted = this->variablesInPanes();
+    for (const QString &name : this->variablesInPaneFields())   // the fields added to a pane (#825)
+        if (!wanted.contains(name))
+            wanted << name;
+    for (const QString &name : wanted) {
         SimField *f = this->variableNamed(name);
         if (!f || f->datasetId.isEmpty() || f->slices.contains(key) || f->sliceInFlight.contains(key))
             continue;
@@ -189,6 +194,7 @@ void vtkWindowCube::variablesFollowSlice()
             this->applyVariablePlane(*f);
     }
     this->requestVariablePlanes();
+    this->updatePaneComposites();   // the fields added to a pane, when all their planes are here
     // The panes say which plane their pixels are of while the new one is on its way.
     this->refreshVariableQualifiers();
 }
@@ -199,13 +205,16 @@ void vtkWindowCube::variablesFollowUnits()
         return;
     // A range typed for a variable no pane shows is in the old units, and cannot be converted
     // later (its units are not known): the variable comes back on the plane's own range.
-    const QStringList inPanes = this->variablesInPanes();
+    QStringList inPanes = this->variablesInPanes();
+    for (const QString &name : this->variablesInPaneFields())
+        if (!inPanes.contains(name))
+            inPanes << name;
     for (const auto &sibling : m_siblingFieldList)
         if (!inPanes.contains(sibling.first))
             m_variableLooks.dropRange(sibling.first);
     // Called before the combined view's own units step, so the old scale is still on the
     // dataset: the ratio keeps a range the user chose at the same physical value.
-    for (const QString &name : this->variablesInPanes()) {
+    for (const QString &name : inPanes) {
         SimField *f = this->variableNamed(name);
         if (!f || f->datasetId.isEmpty()) {
             // Not read: its units are not known, so a typed range cannot be converted.
@@ -217,6 +226,15 @@ void vtkWindowCube::variablesFollowUnits()
                                                            m_showPhysical);
         const double ratio = oldScale > 0.0 ? newScale / oldScale : 0.0;
         m_variableLooks.rescaleRange(name, ratio);
+        // The same variable added to a pane: its typed limits keep their physical value.
+        for (PaneFieldState &st : m_paneFields) {
+            if (FieldLook *e = st.extraNamed(name)) {
+                e->lo = visivo::fields::rescaleLimit(e->lo, oldScale, newScale);
+                e->hi = visivo::fields::rescaleLimit(e->hi, oldScale, newScale);
+                e->threshold = visivo::fields::rescaleLimit(e->threshold, oldScale, newScale);
+                e->sliceRangeKnown = false;
+            }
+        }
         const QString row = m_fieldProductIds.value(f->path);
         for (int i = 0; i < 4; ++i) {
             if (m_slots[i].view != PaneView{ ViewId::Product, row } || !m_paneViews[i]
@@ -317,6 +335,7 @@ void vtkWindowCube::applyVariablePlane(SimField &f)
                 m_paneRange[i].seeded();
             }
             pv->render();   // setImageData only repoints the pipeline: the new plane is drawn now
+            this->updatePaneComposite(i);   // and the fields added to the pane, over it
         } else {
             this->mountView(i);
         }
@@ -337,8 +356,10 @@ void vtkWindowCube::releaseVariableImage(const QString &name)
     // A pane that showed it keeps its last image otherwise (parked behind another view).
     for (int i = 0; i < 4; ++i)
         if (m_paneProductId[i] == row) {
-            if (m_paneViews[i])
+            if (m_paneViews[i]) {
+                m_paneViews[i]->setComposite(nullptr);
                 m_paneViews[i]->setImageData(nullptr, 0.0, 1.0);
+            }
             m_paneProductId[i].clear();
         }
 }
@@ -366,7 +387,12 @@ void vtkWindowCube::reconcilePaneVariables()
     // What each pane made of its variable, before a variable is let go.
     for (int i = 0; i < 4; ++i)
         this->rememberVariableLook(i);
+    // The fields added to panes (#825) are read like the variables the panes show: once, and let
+    // go when no pane and no combined view uses them.
     QStringList shownNow = this->variablesInPanes();
+    for (const QString &name : this->variablesInPaneFields())
+        if (!shownNow.contains(name))
+            shownNow << name;
     QStringList held, combined;
     for (const auto &f : m_paneVars)
         held << f->name;
@@ -417,6 +443,7 @@ void vtkWindowCube::dropPaneVariable(const QString &name)
 
 void vtkWindowCube::discardVariable(const QString &name)
 {
+    this->forgetPaneField(name);   // a pane's added field of it (#825)
     if (this->fieldNamed(name))
         this->removeField(name, /*keepForPanes=*/false);
     else
@@ -463,6 +490,9 @@ void vtkWindowCube::finishVariableMount(int slot, Pane2DView *pv, const QString 
                                         bool firstMount)
 {
     const QString name = this->variableOfRow(productId);
+    // The fields added to the pane (and a picture left by what the slot showed before) follow
+    // whatever way this mount ends.
+    const auto composite = qScopeGuard([this, slot]() { this->updatePaneComposite(slot); });
     // The colour bar sits beside the pane (the gutter), and says what it is a bar of.
     pv->setBarTitle(name.isEmpty() ? QString() : this->variableTitle(name));
     if (name.isEmpty() || !firstMount)
@@ -663,6 +693,7 @@ void vtkWindowCube::resolvePendingVariablePanes()
     }
     if (any)
         this->refreshPaneChrome();
+    this->resolvePendingPaneFields();
 }
 
 // ── The headset ─────────────────────────────────────────────────────────────

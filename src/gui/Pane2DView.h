@@ -103,6 +103,14 @@ public:
     // ── §5.2/§5.3: per-pane LUT state the DISPLAY dock drives ──────────────────
     vtkLookupTable *lookupTable() const { return m_lut; }  // for the LUT customizer (Edit)
     vtkImageData *imageData() const;                        // the pane's current image
+    /// An RGBA picture of several fields (Add Field on a pane, FieldComposite.h) drawn in place
+    /// of the plane; null puts the plane back. The picture is on the plane's frame, or on a
+    /// split or mirrored one (the pane is framed again then). The pane's own colour bar is
+    /// hidden while it is on: the window draws one bar per layer beside the picture.
+    void setComposite(vtkImageData *rgba);
+    bool hasComposite() const { return m_compositeOn; }
+    /// What the pane frames and labels its axes on: the picture when one is on, else the plane.
+    vtkImageData *frameImage() const;
     QString colorMapName() const { return m_colorMapName; }
     LutScale::Mode scale() const { return m_scale; }
     double gamma() const { return m_gamma; }
@@ -178,6 +186,9 @@ private:
     vtkSmartPointer<vtkLookupTable> m_lut;
     vtkSmartPointer<vtkImageSliceMapper> m_mapper;
     vtkSmartPointer<vtkImageSlice> m_actor;
+    vtkSmartPointer<vtkImageSlice> m_compActor;   ///< the fields' picture (setComposite)
+    vtkSmartPointer<vtkImageData> m_compImage;
+    bool m_compositeOn{ false };
     LutColourBar *m_bar{ nullptr };   ///< the colour bar in the right gutter (#682)
     vtkSmartPointer<vtkPoints> m_pathPoints;
     vtkSmartPointer<vtkCellArray> m_pathCells;

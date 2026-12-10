@@ -38,24 +38,14 @@ class vtkTrivialProducer;
 class vtkVolume;
 class vtkVolumeProperty;
 
-struct SimField
+/// How one field looks where it is drawn: its colour map, stretch, range, weight, opacity by
+/// value and colour bar. The 2-D composite reads only this (FieldComposite.h), so a field added
+/// to the window's own view (a SimField) and a field added to a pane showing another variable
+/// (PaneFieldState.h) are drawn by the same code from the same kind of record.
+struct FieldLook
 {
-    SimField();
-    ~SimField();
-    SimField(const SimField &) = delete;
-    SimField &operator=(const SimField &) = delete;
-
     QString name;
-    QString path;          ///< the field's reference (what opens it)
-    QString datasetId;     ///< on the backend; empty until opened
-    bool opening{ false }; ///< a fetch (open, volume) is out
-    /// Names the reads in flight for this field: a result that comes back with
-    /// another id (the field was removed, added again under the same name, or
-    /// the units changed since it was asked) is dropped. New at every one of those.
-    std::uint64_t readId;
-    void renewReadId();
-    visivo::units::PhysicalUnits units;   ///< the field's own, from its open
-    bool scaleChosen{ false };            ///< the default scale was picked (or the user chose)
+    bool scaleChosen{ false };   ///< the default scale was picked (or the user chose)
 
     // What the user sets, shared by the 2-D and the 3-D view.
     bool shown{ true };
@@ -80,13 +70,36 @@ struct SimField
     /// both views.
     std::optional<double> threshold;
 
-    // 2-D: the slices fetched at the displayed level, and the table.
+    // 2-D: the table, the range it is in force over, and the field's bar on the plane.
     vtkSmartPointer<vtkLookupTable> lut;
+    std::array<double, 2> sliceRange{ 0.0, 0.0 };
+    bool sliceRangeKnown{ false };
+    QPointer<VolumeColorbar> bar2d;
+};
+
+/// A variable of the run read on the backend (an added field, or one held for a pane): the
+/// look above, the dataset, its planes and, in the combined view, its voxels.
+struct SimField : FieldLook
+{
+    SimField();
+    ~SimField();
+    SimField(const SimField &) = delete;
+    SimField &operator=(const SimField &) = delete;
+
+    QString path;          ///< the field's reference (what opens it)
+    QString datasetId;     ///< on the backend; empty until opened
+    bool opening{ false }; ///< a fetch (open, volume) is out
+    /// Names the reads in flight for this field: a result that comes back with
+    /// another id (the field was removed, added again under the same name, or
+    /// the units changed since it was asked) is dropped. New at every one of those.
+    std::uint64_t readId;
+    void renewReadId();
+    visivo::units::PhysicalUnits units;   ///< the field's own, from its open
+
+    // 2-D: the slices fetched at the displayed level.
     QHash<QString, vtkSmartPointer<vtkImageData>> slices;   ///< "axis:index"
     QStringList sliceOrder;                                 ///< oldest first
     QSet<QString> sliceInFlight;                            ///< keys being fetched
-    std::array<double, 2> sliceRange{ 0.0, 0.0 };           ///< the range in force
-    bool sliceRangeKnown{ false };
 
     // 3-D: the field's voxels on the displayed cube's grid, and what draws them.
     vtkSmartPointer<vtkImageData> volumeImage;
@@ -101,7 +114,6 @@ struct SimField
     bool volumeError{ false };                     ///< the last volume fetch failed
 
     QPointer<VolumeColorbar> bar3d;
-    QPointer<VolumeColorbar> bar2d;
 };
 
 /// What the window draws the fields with: one ray cast for the 3-D box and one
