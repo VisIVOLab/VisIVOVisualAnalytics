@@ -752,7 +752,8 @@ whatever the layout.
 - Switching the spectral axis (*WCS ▸ Spectral Axis*) draws the live spectrum
   again on the new axis, with its channel cursor. Spectra you kept are records:
   they keep the axis they were measured on, so they are not drawn on the same
-  axis and have no cursor on a different one.
+  axis as the live one. Their cursor stands where the slice's channel is on
+  their own axis, and a click on them still moves the slice.
 - The dashed line is the channel of the slice, and a click on a plot (without
   dragging) moves the slice to that channel. Both stay linked while the slice
   is in view.

@@ -71,6 +71,10 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
     tracks->setContentsMargins(0, 0, 0, 0);
     tracks->setSpacing(1);
     m_rowScroll->setWidget(m_rowTracks);
+    // Only Shift+wheel scrolls the row (the window's event filter); a plain wheel is for the plots
+    // and must not fall through to the scroll area when it lands beside one.
+    m_rowScroll->installEventFilter(this);
+    m_rowScroll->viewport()->installEventFilter(this);
     row.viewHostLayout->addWidget(m_rowScroll);
 
     // The title is the row's view menu: which spectra are in it.
@@ -612,19 +616,42 @@ void vtkWindowCube::updateChannelCursors(int channel)
     if (!spectrumRowOpen())
         return;
     const QString cubeAxis = this->spectralAxisTitle();
-    for (const RowPlot &p : std::as_const(m_rowPlots))
-        if (p.view)
-            p.view->setSpectrumCurrentChannel(ok && p.xKey == cubeAxis ? value : none);
+    for (const RowPlot &p : std::as_const(m_rowPlots)) {
+        if (!p.view)
+            continue;
+        double at = none;
+        if (p.xKey == cubeAxis) {
+            if (ok)
+                at = value;
+        } else if (channel >= 0) {
+            // A spectrum kept on another axis (before the axis was switched) has one key per
+            // channel: the cursor stands where that channel is on ITS axis.
+            const auto it = m_products1d.constFind(p.primary);
+            if (it != m_products1d.constEnd() && it->key.size() == ui->spinSlice->maximum()
+                && channel < it->key.size())
+                at = it->key[channel];
+        }
+        p.view->setSpectrumCurrentChannel(at);
+    }
 }
 
 void vtkWindowCube::onRowChannelPicked(double spectralValue)
 {
     // A click on a plot on the cube's own spectral axis moves the slice to the channel under it.
     const auto *from = qobject_cast<ProfileWidget *>(sender());
-    for (const RowPlot &p : std::as_const(m_rowPlots))
-        if (p.view == from && p.xKey != this->spectralAxisTitle())
-            return;
     const int channels = ui->spinSlice->maximum();
+    for (const RowPlot &p : std::as_const(m_rowPlots)) {
+        if (p.view != from || p.xKey == this->spectralAxisTitle())
+            continue;
+        // A spectrum kept on another axis: the channel is the one whose key is nearest.
+        const auto it = m_products1d.constFind(p.primary);
+        if (it == m_products1d.constEnd() || it->key.size() != channels)
+            return;
+        const int at = sr::nearestIndex(it->key, spectralValue);
+        if (at >= 0 && ui->spinSlice->value() != at + 1)
+            ui->spinSlice->setValue(at + 1);
+        return;
+    }
     int best = -1;
     double bestDistance = std::numeric_limits<double>::infinity();
     for (int c = 0; c < channels; ++c) {

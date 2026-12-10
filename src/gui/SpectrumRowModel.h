@@ -97,6 +97,25 @@ inline QVector<double> channelPositions(int count, double origin, double spacing
     return out;
 }
 
+/// The index of the entry of @p key nearest to @p value, -1 when @p key is empty or @p value is
+/// not a number. A kept spectrum has one key per channel, so this is the channel under a click
+/// on a plot whose own axis is not the cube's current one.
+inline int nearestIndex(const QVector<double> &key, double value)
+{
+    if (key.isEmpty() || !std::isfinite(value))
+        return -1;
+    int best = 0;
+    double bestDistance = std::abs(key[0] - value);
+    for (int i = 1; i < key.size(); ++i) {
+        const double d = std::abs(key[i] - value);
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
 /// The unit of a value axis title: what is in the last pair of parentheses ("Intensity
 /// (Jy/beam)" -> "Jy/beam"), empty when the title names none ("Mean value"). Lower-cased
 /// and trimmed, so "Jy/Beam" and "Jy/beam" are one unit.

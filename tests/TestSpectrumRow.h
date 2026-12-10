@@ -46,4 +46,7 @@ private slots:
     void yTitle_stackedPlotsShowTheUnitOnly();
     void channels_aCutStartsAtItsOriginAndStepsBySpacing();
     void channels_theWholeCubeIsTheIndex();
+    void pick_theNearestKeyIsTheChannel();
+    void pick_aDescendingAxisPicksToo();
+    void pick_nothingToPickFrom();
 };

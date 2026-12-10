@@ -8,6 +8,8 @@
 #include <QSet>
 #include <QTest>
 
+#include <limits>
+
 using namespace Qt::StringLiterals;
 namespace sr = visivo::spectrumrow;
 
@@ -321,4 +323,27 @@ void TestSpectrumRow::channels_theWholeCubeIsTheIndex()
     QCOMPARE(sr::channelPositions(3, 0.0, 1.0), (QVector<double>{ 0.0, 1.0, 2.0 }));
     QVERIFY(sr::channelPositions(0, 0.0, 1.0).isEmpty());
     QVERIFY(sr::channelPositions(-2, 0.0, 1.0).isEmpty());
+}
+
+void TestSpectrumRow::pick_theNearestKeyIsTheChannel()
+{
+    const QVector<double> key{ 1.0, 2.0, 3.0, 4.0 };
+    QCOMPARE(sr::nearestIndex(key, 2.4), 1);
+    QCOMPARE(sr::nearestIndex(key, 2.6), 2);
+    QCOMPARE(sr::nearestIndex(key, -10.0), 0);
+    QCOMPARE(sr::nearestIndex(key, 99.0), 3);
+}
+
+void TestSpectrumRow::pick_aDescendingAxisPicksToo()
+{
+    // A frequency axis runs down as the channel goes up: a spectrum kept on it.
+    const QVector<double> key{ 1.42e9, 1.41e9, 1.40e9 };
+    QCOMPARE(sr::nearestIndex(key, 1.4101e9), 1);
+    QCOMPARE(sr::nearestIndex(key, 1.3e9), 2);
+}
+
+void TestSpectrumRow::pick_nothingToPickFrom()
+{
+    QCOMPARE(sr::nearestIndex({}, 1.0), -1);
+    QCOMPARE(sr::nearestIndex({ 1.0, 2.0 }, std::numeric_limits<double>::quiet_NaN()), -1);
 }

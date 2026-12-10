@@ -11365,8 +11365,11 @@ void vtkWindowCube::setActivePane(int pane)
     refreshPaneActiveStyles();   // also re-gates interactors (§5.1)
     if (changed)
         emit activePaneChanged(pane);   // §5.2: DISPLAY dock follows the active pane
-    else if (rowWasSelected)
+    else if (rowWasSelected) {
+        // The same pane, taken back from the row: the tree leaves the row's spectrum too.
+        this->syncSessionTreeToActivePane();
         this->updateSpectrumInspectorControls();
+    }
 }
 
 void vtkWindowCube::focusSessionViewIfVisible(const QString &viewTag, const QString &productId)
@@ -11905,12 +11908,16 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
         auto *wheel = static_cast<QWheelEvent *>(event);
         QScrollBar *bar = m_rowScroll->verticalScrollBar();
         const auto *w = qobject_cast<QWidget *>(watched);
-        if ((wheel->modifiers() & Qt::ShiftModifier) && bar && bar->maximum() > 0 && w
-            && m_rowScroll->isAncestorOf(w)) {
+        const bool inRow = w && (w == m_rowScroll.data() || m_rowScroll->isAncestorOf(w));
+        if (inRow && (wheel->modifiers() & Qt::ShiftModifier) && bar && bar->maximum() > 0) {
             const QPoint d = wheel->angleDelta();
             bar->setValue(bar->value() - (d.y() != 0 ? d.y() : d.x()));
             return true;
         }
+        // Not Shift: the scroll area itself never takes it (it reaches it only when a plot let it
+        // through, over a margin or a gap).
+        if (watched == m_rowScroll.data() || watched == m_rowScroll->viewport())
+            return true;
     }
     // Header presses, a double-click on a header (pop-out) and the close of a pop-out window
     // are the PaneGrid's: it emits headerPressed / docks the pane itself.
@@ -11993,6 +12000,10 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
                 return true;
             }
             m_paneActivationGesture = nullptr;  // fresh gesture on the active pane
+            // A pane an armed tool listens to is never idle, so the press above passes through to
+            // it: it still takes the focus back from the spectrum row.
+            if (m_rowSelected && !onControl)
+                setActivePane(renderSlot);
         } else if (et == QEvent::MouseMove) {
             if (nonActive)
                 return true;                    // no hover interaction on an idle pane
