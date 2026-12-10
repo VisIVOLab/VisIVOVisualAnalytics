@@ -22,6 +22,7 @@
 #include "ui_vtkWindowCube.h"
 
 #include "app/BackendClient.h"
+#include "FileSheet.h"
 #include "MovieEncoder.h"
 #include "MovieExporter.h"
 #include "MoviePlan.h"
@@ -53,7 +54,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFutureWatcher>
@@ -227,6 +227,20 @@ void vtkWindowCube::keepInFront()
 
 void vtkWindowCube::showExportMovieDialog()
 {
+    // The form and the pickers after it are sheets of this window: the rest of the application
+    // stays in use while they are open, and the Data Hub can close this window meanwhile.
+    // After each of them, `self` says whether this window is still there. The form is on the
+    // heap, a child of this window, so that closing the window cannot delete it twice.
+    const QPointer<vtkWindowCube> self(this);
+    // A second request for the same window (its menu from the global menu bar) waits for the
+    // first: one form, one picker at a time.
+    if (this->property("exportMovieOpen").toBool())
+        return;
+    this->setProperty("exportMovieOpen", true);
+    const auto released = qScopeGuard([self]() {
+        if (self)
+            self->setProperty("exportMovieOpen", false);
+    });
     if (this->movieRunning()) {
         QMessageBox::information(this, u"Export Movie"_s,
                                  u"A movie is being exported. Cancel it from its progress window "
@@ -239,7 +253,8 @@ void vtkWindowCube::showExportMovieDialog()
         return;
     }
 
-    QDialog dlg(this);
+    auto *dlgPtr = new QDialog(this);
+    QDialog &dlg = *dlgPtr;
     dlg.setWindowTitle(u"Export Movie"_s);
     auto *form = new QFormLayout(&dlg);
 
@@ -396,9 +411,17 @@ void vtkWindowCube::showExportMovieDialog()
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     form->addRow(buttons);
 
-    if (dlg.exec() != QDialog::Accepted)
+    // A sheet of this window, like the save panel that follows: the key stays with the cube
+    // window all through, so the Data Hub is never handed it in between (#836).
+    dlg.setWindowModality(Qt::WindowModal);
+    const int formResult = dlg.exec();
+    if (!self)
+        return;   // the window went while the form was open, and the form with it
+    dlgPtr->deleteLater();
+    if (formResult != QDialog::Accepted)
         return;
 
+    // Everything the form says is read now, before anything else can run.
     const ExportMode chosen = modeNow();
     lastMode = chosen;
     const bool scan = (chosen == ExportMode::ChannelScan);
@@ -406,6 +429,15 @@ void vtkWindowCube::showExportMovieDialog()
     const int fpsVal = fps->value();
     const QSize frameSize = visivo::movie::evenSize(size->size());
     lastSize = size->size();
+    const int firstChannel = std::min(chStart->value(), chEnd->value()) - 1;   // 0-based
+    const int lastChannel = std::max(chStart->value(), chEnd->value()) - 1;
+    const int orbitCount = orbitFrames->value();
+    const bool drawBar = bar->isChecked() && haveBar;
+    const int firstOutput = outFirst->value(), lastOutput = outLast->value(),
+              outputStride = outStride->value();
+    const int sourceIndex = source->currentIndex();
+    const int sourcePane = source->currentData().toInt();
+    const bool perOutputRange = ownRange->isChecked(), stampOutputs = stamp->isChecked();
     if (const QString problem = visivo::movie::sizeProblem(frameSize); !problem.isEmpty()) {
         QMessageBox::warning(this, u"Export Movie"_s, problem);
         return;
@@ -419,15 +451,18 @@ void vtkWindowCube::showExportMovieDialog()
             // A full path: a bare name opened the picker in the process's working
             // directory (the source tree, when launched from a build).
             const QString dir = visivo::MovieEncoder::defaultFolder();
-            output = QFileDialog::getSaveFileName(
-                    this, u"Export movie as"_s,
+            // A sheet of this window: when it closes the key goes straight back here, not
+            // to the Data Hub (#836).
+            output = visivo::runFileSheet(
+                    this, visivo::FileSheetKind::SaveFile, u"Export movie as"_s,
                     QDir(dir).filePath(QStringLiteral("%1_%2.mp4").arg(base, kind)),
                     u"MP4 video (*.mp4)"_s);
             if (!output.isEmpty() && !visivo::MovieEncoder::isMovieFile(output))
                 output += u".mp4"_s;
         } else {
-            output = QFileDialog::getExistingDirectory(
-                    this, u"Save PNG frames to folder"_s, visivo::MovieEncoder::defaultFolder());
+            output = visivo::runFileSheet(this, visivo::FileSheetKind::Folder,
+                                          u"Save PNG frames to folder"_s,
+                                          visivo::MovieEncoder::defaultFolder());
         }
         return output;
     };
@@ -435,22 +470,22 @@ void vtkWindowCube::showExportMovieDialog()
     if (chosen == ExportMode::TimeSeries) {
         // The outputs of the run (#826): the window steps through them itself.
         visivo::seriesmovie::Options opt;
-        opt.outputs = visivo::seriesmovie::outputs(nOut, m_seriesAvailable, outFirst->value() - 1,
-                                                   outLast->value() - 1, outStride->value());
-        if (source->currentIndex() < 0) {
+        opt.outputs = visivo::seriesmovie::outputs(nOut, m_seriesAvailable, firstOutput - 1,
+                                                   lastOutput - 1, outputStride);
+        if (sourceIndex < 0) {
             QMessageBox::information(this, u"Export Movie"_s,
                                      u"No pane is on screen to record: show one, then export again."_s);
             return;
         }
-        opt.pane = source->currentData().toInt();
+        opt.pane = sourcePane;
         opt.paneKey = opt.pane == visivo::seriesmovie::kAllPanes ? QString()
                                                                  : this->seriesMoviePaneKey(opt.pane);
         if (opt.pane == visivo::seriesmovie::kAllPanes)
             opt.allKeys = this->seriesMovieScreenKeys(nullptr);
-        opt.range = ownRange->isChecked() ? visivo::seriesmovie::RangePolicy::PerOutput
-                                          : visivo::seriesmovie::RangePolicy::Fixed;
-        opt.stampTime = opt.stampOutput = stamp->isChecked();
-        opt.barStrip = bar->isChecked() && haveBar;
+        opt.range = perOutputRange ? visivo::seriesmovie::RangePolicy::PerOutput
+                                   : visivo::seriesmovie::RangePolicy::Fixed;
+        opt.stampTime = opt.stampOutput = stampOutputs;
+        opt.barStrip = drawBar;
         opt.frameSize = frameSize;
         opt.fps = fpsVal;
         if (opt.outputs.isEmpty()) {
@@ -463,7 +498,7 @@ void vtkWindowCube::showExportMovieDialog()
             return;
         }
         opt.output = chooseOutput(u"outputs"_s);
-        if (opt.output.isEmpty())
+        if (!self || opt.output.isEmpty())
             return;
         QString why;
         if (!this->startSeriesMovie(opt, &why))
@@ -508,14 +543,14 @@ void vtkWindowCube::showExportMovieDialog()
             return;
         }
     }
-    const int c0 = std::min(chStart->value(), chEnd->value()) - 1;   // 0-based
-    const int c1 = std::max(chStart->value(), chEnd->value()) - 1;
-    const int nFrames = scan ? (c1 - c0 + 1) : orbitFrames->value();
+    const int c0 = firstChannel;
+    const int c1 = lastChannel;
+    const int nFrames = scan ? (c1 - c0 + 1) : orbitCount;
     if (nFrames < 1)
         return;
 
     const QString output = chooseOutput(scan ? u"channels"_s : u"orbit"_s);
-    if (output.isEmpty())
+    if (!self || output.isEmpty())
         return;
 
     visivo::MovieExporter::Job job;
@@ -530,7 +565,6 @@ void vtkWindowCube::showExportMovieDialog()
         this->m_movieExporter = new visivo::MovieExporter(this);
     visivo::MovieExporter *exporter = this->m_movieExporter;
 
-    QPointer<vtkWindowCube> self(this);
     // Why the last frame that failed did; said with the movie's own message.
     auto lastError = std::make_shared<QString>();
     if (scan) {
@@ -614,7 +648,7 @@ void vtkWindowCube::showExportMovieDialog()
     } else {
         auto run = std::make_shared<OrbitRun>();
         run->step = 360.0 / nFrames;
-        if (bar->isChecked() && haveBar)
+        if (drawBar)
             run->bar = this->m_barColumn3d->snapshot();
         job.begin = [self, run](QString *why) {
             auto *rw = self ? self->ui->vtkCube->renderWindow() : nullptr;
