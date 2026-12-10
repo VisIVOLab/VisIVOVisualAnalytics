@@ -148,6 +148,8 @@ void vtkWindowCatalogue3D::ensurePaneGrid()
         this->m_paneStackedOverride = !this->m_paneStacked;
         this->setPaneCount(2);
     });
+    // The same switch in the View menu, kept in step by the strip.
+    ui->menuView->addAction(toolbar->stackPanesAction());
     toolbar->linkedButton()->setToolTip(
             u"Camera, selection, filters and timeline step follow the other panes. Each pane's own "
             u"Linked button leaves or joins the group alone."_s);
@@ -396,7 +398,7 @@ void vtkWindowCatalogue3D::setPaneCount(int panes)
     this->m_paneGrid->applyVisibility(visibleSlots(panes, stacked));
     this->m_paneGrid->equaliseSplits(panes, stacked);
     if (this->m_paneToolbar)
-        this->m_paneToolbar->setLayoutState(panes, stacked);
+        this->m_paneToolbar->setLayoutState(panes, this->paneStacked());
     laps.lap(u"setPaneCount: show / hide slots"_s);
     if (!visibleSlots(panes, stacked)[this->m_activePane])
         this->setActivePane(0);
@@ -653,7 +655,7 @@ void vtkWindowCatalogue3D::requestPaneCount(int panes)
     if (live >= panes)
         this->setPaneCount(panes);
     else if (this->m_paneToolbar)
-        this->m_paneToolbar->setLayoutState(this->m_paneCount, this->m_paneStacked);   // not changed
+        this->m_paneToolbar->setLayoutState(this->m_paneCount, this->paneStacked());   // not changed
 }
 
 void vtkWindowCatalogue3D::refreshPaneToolbar()

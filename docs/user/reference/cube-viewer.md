@@ -13,7 +13,10 @@ for regions, [Regions](../use-cases/04-regions.md).
 
 - *Panes*: one, two or four, chosen with the pane toggle above them. The ▾
   menu in each pane header picks what it shows: *3D View*, *2D Slice*, a
-  spectrum, a moment map or another product.
+  spectrum, a moment map or another product. With two panes the "2" shows the
+  split: two columns when they are side by side, two rows when stacked. Click it
+  again, or tick *View ▸ Stack Two Panes*, to switch; the choice is kept with the
+  layout.
   A window opens with one pane, the 3-D view. When you open the same file
   again it comes back with the panes you left it with; another file starts
   with the one pane again (the widths of the docks are kept for every file).

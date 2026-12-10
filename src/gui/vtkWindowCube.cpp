@@ -8990,6 +8990,9 @@ void vtkWindowCube::regroupViewMenu()
     if (m_lutPanel)
         addAct(m_lutPanel->toggleAction());
     addAct(m_actFocusMode);
+    // The 2-pane split direction, the twin of a second click on the pane toolbar's "2" (#829).
+    if (m_paneToolbar)
+        addAct(m_paneToolbar->stackPanesAction());
     addAct(this->actionResetLayout);
 
     // Display: how the data is drawn. The 3-D representation and its blend mode
@@ -13500,9 +13503,12 @@ void vtkWindowCube::setupPaneChrome()
     // Second click on the "2" glyph flips the split direction (explicit override,
     // persisted). The heuristic is the default, not a cage (§3.1).
     QObject::connect(toolbar, &PaneToolbar::splitFlipRequested, this, [this]() {
-        m_paneDirection = paneStacked() ? PaneDirection::Cols : PaneDirection::Rows;
+        // Flip what is on screen: in Auto the width rule may have moved since it was applied.
+        m_paneDirection = m_paneAppliedStacked ? PaneDirection::Cols : PaneDirection::Rows;
         applyPaneLayout(2);
     });
+    // The same switch is in the View menu, added where that menu is regrouped (the regroup
+    // rebuilds it from an explicit list, so an action inserted here would be dropped).
 
     // No 3D / 2D toggle here: the pane title's view dropdown and the Session Data rows
     // (3D Volume / 2D Slice) already pick the view, and the image window keeps this place
@@ -14534,7 +14540,7 @@ void vtkWindowCube::applyPaneLayout(int panes)
     // cross-window-aware) is set centrally in refreshLinkedFacetChips().
     refreshLinkedFacetChips();
     if (m_paneToolbar)
-        m_paneToolbar->setLayoutState(panes, stacked);   // segment + the "2" glyph's direction
+        m_paneToolbar->setLayoutState(panes, paneStacked());   // segment + the remembered direction
 
     refreshPaneChrome();
     // Fit every visible 2-D view — at 4 panes slice AND moment are both on screen,

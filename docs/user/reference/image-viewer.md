@@ -247,7 +247,7 @@ driven by the layers' own boxes in the list.
 - *Panels*: the *1 / 2 / 4* strip above the image (the same strip as the cube and
   particle windows), *View ▸ Compare in Panels* or *Tools ▸ Layers*. *1* is the plain
   window; *2* cuts it into two panels side by side, and a second click on *2* stacks them
-  (the choice is kept); *4* makes 2 × 2. Each panel has the header the panes of the cube
+  (the choice is kept; *View ▸ Stack Two Panes* is the same switch); *4* makes 2 × 2. Each panel has the header the panes of the cube
   and particle windows have: its title is a dropdown of the layers, the layer it shows
   (picking one that another panel shows swaps the two), and the ⤢ button makes that panel
   fill the view (the same button restores the layout). All the panels share one camera,

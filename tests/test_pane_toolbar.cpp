@@ -12,6 +12,9 @@
 #include "theme/SegmentedToggle.h"
 
 #include <QAbstractButton>
+#include <QAction>
+#include <QImage>
+#include <QMenu>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSignalSpy>
@@ -133,7 +136,7 @@ private slots:
             QVERIFY(!b->toolTip().isEmpty());   // a bare glyph says which layout it is
         }
         QCOMPARE(seg[0]->toolTip(), u"One pane"_s);
-        QCOMPARE(seg[1]->toolTip(), u"Two panes"_s);
+        QCOMPARE(seg[1]->toolTip(), u"Two panes, side by side: click again to stack them"_s);
         QCOMPARE(seg[2]->toolTip(), u"Four panes"_s);
         QCOMPARE(bar.paneCountToggle()->currentIndex(), 0);   // opens on one pane
         QVERIFY(!bar.linkedButton()->icon().isNull());
@@ -214,6 +217,67 @@ private slots:
         bar.setLayoutState(3, false);                  // anything but 1 / 2 / 4 reads as 1
         QCOMPARE(bar.paneCountToggle()->currentIndex(), 0);
         QVERIFY(count.isEmpty());
+    }
+
+    void twoGlyph_showsTheDirectionAndTheTooltipSaysWhatAClickDoes()
+    {
+        PaneToolbar bar;
+        const auto glyph = [&bar]() { return segments(bar)[1]->icon().pixmap(14, 14).toImage(); };
+        bar.setLayoutState(2, false);
+        const QImage columns = glyph();
+        QCOMPARE(segments(bar)[1]->toolTip(),
+                 u"Two panes, side by side: click again to stack them"_s);
+        bar.setLayoutState(2, true);
+        const QImage rows = glyph();
+        QVERIFY(rows != columns);   // two rows, not two columns
+        QCOMPARE(segments(bar)[1]->toolTip(),
+                 u"Two panes, stacked: click again to put them side by side"_s);
+        bar.setLayoutState(2, false);
+        QVERIFY(glyph() == columns);
+        QVERIFY(!bar.stacked());
+    }
+
+    void viewMenuAction_followsTheToolbarAndFlipsLikeTheSecondClick()
+    {
+        PaneToolbar bar;
+        QAction *act = bar.stackPanesAction();
+        QVERIFY(act && act->isCheckable());
+        QMenu menu;   // a window adds the action to its View menu
+        menu.addAction(act);
+        QSignalSpy flip(&bar, &PaneToolbar::splitFlipRequested);
+
+        bar.setLayoutState(1, false);
+        QVERIFY(!act->isEnabled());   // the switch is about the two-pane split
+        bar.setLayoutState(2, false);
+        QVERIFY(act->isEnabled());
+        QVERIFY(!act->isChecked());
+        bar.setLayoutState(2, true);
+        QVERIFY(act->isChecked());
+        QVERIFY(flip.isEmpty());   // a state set from the window is not a request
+
+        act->trigger();   // the user picks it in the menu: the same request as the click
+        QCOMPARE(flip.size(), 1);
+        bar.setLayoutState(2, false);   // the window flipped; the action shows it
+        QVERIFY(!act->isChecked());
+        segments(bar)[1]->click();      // and the toolbar's click reaches the same signal
+        QCOMPARE(flip.size(), 2);
+    }
+
+    void rememberedDirection_isShownAtOneAndFourPanesToo()
+    {
+        PaneToolbar bar;
+        QAction *act = bar.stackPanesAction();
+        bar.setLayoutState(2, true);
+        const QImage rows = segments(bar)[1]->icon().pixmap(14, 14).toImage();
+        bar.setLayoutState(4, true);   // the window passes its remembered direction
+        QVERIFY(segments(bar)[1]->icon().pixmap(14, 14).toImage() == rows);
+        QVERIFY(act->isChecked());
+        QVERIFY(!act->isEnabled());
+        QVERIFY(segments(bar)[1]->toolTip().startsWith(u"Two panes, stacked"_s));
+        bar.setLayoutState(1, true);
+        QVERIFY(bar.stacked());
+        bar.setLayoutState(2, true);   // back to two: still stacked, switch enabled again
+        QVERIFY(act->isChecked() && act->isEnabled());
     }
 
     void secondClickOnTwo_flipsTheSplitOnlyAtTwoPanes()
