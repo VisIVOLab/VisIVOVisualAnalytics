@@ -204,32 +204,42 @@ void TestLutPanel::draggingALineAppliesOnRelease()
     QVERIFY(plot);
     plot->replot();
     QVERIFY(plot->itemCount() >= 2);
-    // The Min line is the plot's first straight line (a text note may come before
-    // it). Press on it, move it to 10, let go.
-    QCPAbstractItem *minLine = nullptr;
-    for (int i = 0; i < plot->itemCount() && !minLine; ++i)
-        if (qobject_cast<QCPItemStraightLine *>(plot->item(i)))
-            minLine = plot->item(i);
-    QVERIFY(minLine);
-    const QPoint at(static_cast<int>(plot->xAxis->coordToPixel(10.0)), 20);
-    QMouseEvent press(QEvent::MouseButtonPress, at, plot->mapToGlobal(at), Qt::LeftButton,
-                      Qt::LeftButton, Qt::NoModifier);
-    QMouseEvent move(QEvent::MouseMove, at, plot->mapToGlobal(at), Qt::NoButton, Qt::LeftButton,
-                     Qt::NoModifier);
-    QMouseEvent release(QEvent::MouseButtonRelease, at, plot->mapToGlobal(at), Qt::LeftButton,
-                        Qt::NoButton, Qt::NoModifier);
-    emit plot->itemClick(minLine, &press);
-    emit plot->mouseMove(&move);
+    // Real mouse events, as a user drags: press a few pixels beside the Min line
+    // (at 0), move to 10, let go. The press must take the line, not pan (#823).
+    const double rangeBefore = plot->xAxis->range().lower;
+    const auto send = [plot](QEvent::Type type, double x, Qt::MouseButton button,
+                             Qt::MouseButtons buttons) {
+        const QPointF at(plot->xAxis->coordToPixel(x), plot->axisRect()->center().y());
+        QMouseEvent e(type, at, plot->mapToGlobal(at), button, buttons, Qt::NoModifier);
+        QApplication::sendEvent(plot, &e);
+    };
+    const double fourPixels = plot->xAxis->pixelToCoord(plot->xAxis->coordToPixel(0.0) + 4);
+    send(QEvent::MouseButtonPress, fourPixels, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseMove, 10.0, Qt::NoButton, Qt::LeftButton);
     // Moving alone changes nothing on the layer.
     QCOMPARE(updated.count(), 0);
     QCOMPARE(lut->GetTableRange()[0], 0.0);
-    emit plot->mouseRelease(&release);
+    send(QEvent::MouseButtonRelease, 10.0, Qt::LeftButton, Qt::NoButton);
     QCOMPARE(updated.count(), 1);
     QVERIFY(qAbs(lut->GetTableRange()[0] - 10.0) < 0.5);
     QCOMPARE(lut->GetTableRange()[1], 63.0);
+    QCOMPARE(plot->xAxis->range().lower, rangeBefore);   // the plot did not pan
     // A release that ends no drag applies nothing.
-    emit plot->mouseRelease(&release);
+    send(QEvent::MouseButtonRelease, 10.0, Qt::LeftButton, Qt::NoButton);
     QCOMPARE(updated.count(), 1);
+
+    // A click on a line without a drag leaves nothing highlighted.
+    send(QEvent::MouseButtonPress, 10.0, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, 10.0, Qt::LeftButton, Qt::NoButton);
+    QCOMPARE(updated.count(), 1);
+    QVERIFY(plot->selectedItems().isEmpty());
+
+    // Away from both lines a drag pans the plot and moves no line.
+    send(QEvent::MouseButtonPress, 30.0, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseMove, 40.0, Qt::NoButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, 40.0, Qt::LeftButton, Qt::NoButton);
+    QCOMPARE(updated.count(), 1);
+    QVERIFY(plot->xAxis->range().lower != rangeBefore);
 }
 
 void TestLutPanel::thePanelToggleShowsAndRemembers()
