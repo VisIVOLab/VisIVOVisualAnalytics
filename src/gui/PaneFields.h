@@ -149,6 +149,19 @@ inline QStringList unlisted(const QStringList &have, const QStringList &wanted)
     return out;
 }
 
+/// @p names in the order @p wanted gives; a name it does not give follows, in the order it had.
+inline QStringList orderLike(const QStringList &names, const QStringList &wanted)
+{
+    QStringList out;
+    for (const QString &name : wanted)
+        if (names.contains(name) && !out.contains(name))
+            out << name;
+    for (const QString &name : names)
+        if (!out.contains(name))
+            out << name;
+    return out;
+}
+
 /// The names of a slot's saved token that this output has: a name the run's list does not
 /// know is left out (another run's layout), the rest keep their order.
 inline QStringList resolve(const QString &token, const visivo::panevars::Siblings &siblings,

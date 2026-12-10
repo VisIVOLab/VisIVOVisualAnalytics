@@ -20,6 +20,7 @@ private slots:
     void layerControls_showOnlyWithAnAddedField();
     void anEndTheEditorDidNotTouchStaysAsItWas();
     void aOneEndedRangeIsHonouredEndByEnd();
+    void aFlatRangeOpensAroundItsValue();
     void theLogFloorOnlyReplacesAnAutoMin();
     void aFlatRangeIsOpened();
     void aCrossedRangeMovesTheAutoEnd();

@@ -214,6 +214,18 @@ void TestPaneFields::layout_anotherLayoutReplacesTheListsNotAddsToThem()
     QVERIFY(pf::unlisted({}, have).isEmpty());
 }
 
+void TestPaneFields::layout_keptAndRestoredFieldsTakeTheLayoutsOrder()
+{
+    // The pane keeps vx1; the layout is [vx2, vx1]: vx2 is made and the pair reads vx2 then vx1
+    // (Layered draws in that order, Split shows the first extra).
+    QCOMPARE(pf::orderLike({ u"vx1"_s, u"vx2"_s }, { u"vx2"_s, u"vx1"_s }),
+             (QStringList{ u"vx2"_s, u"vx1"_s }));
+    // A name the layout does not give follows; a name it gives that is not there is skipped.
+    QCOMPARE(pf::orderLike({ u"a"_s, u"vx1"_s }, { u"vx2"_s, u"vx1"_s }),
+             (QStringList{ u"vx1"_s, u"a"_s }));
+    QCOMPARE(pf::orderLike({ u"vx1"_s }, {}), (QStringList{ u"vx1"_s }));
+}
+
 void TestPaneFields::tokens_aVariablePickedAsTheBaseLeavesTheList()
 {
     // The user picked vx1 from the pane's dropdown while it was in the pane's list: it is the

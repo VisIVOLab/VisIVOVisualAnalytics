@@ -85,6 +85,21 @@ void TestFieldSelection::anEndTheEditorDidNotTouchStaysAsItWas()
     QVERIFY(!endAfterEditor(2.0, EndEdit::Reset, 0.5));
 }
 
+void TestFieldSelection::aFlatRangeOpensAroundItsValue()
+{
+    // A constant plane (a variable equal everywhere): the editor shows a small span around it.
+    auto r = openedRange(1.0, 1.0);
+    QVERIFY(r[0] < 1.0 && r[1] > 1.0);
+    QCOMPARE(0.5 * (r[0] + r[1]), 1.0);
+    r = openedRange(0.0, 0.0);   // zero has no scale of its own
+    QVERIFY(r[0] < 0.0 && r[1] > 0.0);
+    r = openedRange(-4.0, -4.0);
+    QVERIFY(r[0] < -4.0 && r[1] > -4.0);
+    // A range with a width, or none known, is left as it is.
+    QCOMPARE(openedRange(2.0, 5.0), (std::array<double, 2>{ 2.0, 5.0 }));
+    QVERIFY(!std::isfinite(openedRange(std::nan(""), std::nan(""))[0]));
+}
+
 void TestFieldSelection::aOneEndedRangeIsHonouredEndByEnd()
 {
     const std::array<double, 2> plane{ 0.5, 10.0 }, locked{ 1.0, 4.0 };

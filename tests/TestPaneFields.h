@@ -31,4 +31,5 @@ private slots:
     void tokens_theNextOutputGetsTheSameLists();
     void tokens_aVariablePickedAsTheBaseLeavesTheList();
     void layout_anotherLayoutReplacesTheListsNotAddsToThem();
+    void layout_keptAndRestoredFieldsTakeTheLayoutsOrder();
 };

@@ -348,14 +348,8 @@ void vtkWindowCube::applyPaneFieldTokens(const QStringList &tokens)
         m_pendingPaneFields[std::size_t(i)] = wanted;
         // A layout is the whole list of the pane: what it does not name goes (another layout, or
         // an older one with no fields, must not leave the previous extras on top).
-        PaneFieldState &st = m_paneFields[std::size_t(i)];
-        for (const QString &have : pf::unlisted(st.names(), wanted))
+        for (const QString &have : pf::unlisted(m_paneFields[std::size_t(i)].names(), wanted))
             this->removePaneField(i, have);
-        // The order is the layout's (Layered and Split read it): the looks kept are reordered,
-        // not made again.
-        std::stable_sort(st.extras.begin(), st.extras.end(), [&](const auto &a, const auto &b) {
-            return wanted.indexOf(a->name) < wanted.indexOf(b->name);
-        });
     }
 }
 
@@ -403,6 +397,14 @@ void vtkWindowCube::resolvePendingPaneFields()
             this->variableRow(name);   // its Session Data row
             st.extras.push_back(std::move(look));
             any = true;
+        }
+        // The order is the layout's (Layered and Split read it): the looks kept and the ones just
+        // made are put in it, the kept looks as they are.
+        {
+            const QStringList order = pf::orderLike(st.names(), pending);
+            std::stable_sort(st.extras.begin(), st.extras.end(), [&](const auto &a, const auto &b) {
+                return order.indexOf(a->name) < order.indexOf(b->name);
+            });
         }
         // The pane now shows a variable that is also in its list (the user picked it from the
         // dropdown): it is the pane's own card, not a second one.
