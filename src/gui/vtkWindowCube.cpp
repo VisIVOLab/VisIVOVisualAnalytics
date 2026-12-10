@@ -9739,6 +9739,8 @@ void vtkWindowCube::setActiveDisplayScale(LutScale::Mode mode)
         }
         this->m_sliceScaleMode = mode;
         applySliceLutByName(this->m_activeSliceLutName);   // re-apply the stretch at range
+        // A log stretch moved the low end to the pixels' floor: Clip shows it.
+        this->syncSliceClipFields();
         if (this->sliceWin)
             this->sliceWin->Render();
     }
@@ -10888,6 +10890,24 @@ void vtkWindowCube::updateDisplaySectionForActivePane()
         m_paneScaleSeg->setCurrentIndex(visivo::scaleSegment(activeDisplayScale()));
     }
     // paneDisplayGuard restores m_applyingPaneDisplay on scope exit (RAII).
+}
+
+void vtkWindowCube::syncSliceClipFields()
+{
+    // The Clip fields read the range in force. A plane that arrives sets it (the first one after
+    // a restored layout replaces the placeholder range; a log stretch samples its floor from the
+    // pixels; a channel changes it), and the fields must show it, not what they were filled with.
+    if (!m_paneRangeMin || !m_paneRangeMax || !this->activePaneIsSlice() || !this->lutSlice)
+        return;
+    // A field the user is typing in is left alone: a plane arriving (a Play frame) would replace
+    // the text before it is committed.
+    const QWidget *focus = QApplication::focusWidget();
+    const auto typing = [focus](const QWidget *w) { return focus && (focus == w || w->isAncestorOf(focus)); };
+    const QSignalBlocker a(m_paneRangeMin), b(m_paneRangeMax);
+    if (!typing(m_paneRangeMin))
+        m_paneRangeMin->setValue(this->activeDisplayRangeLo());
+    if (!typing(m_paneRangeMax))
+        m_paneRangeMax->setValue(this->activeDisplayRangeHi());
 }
 
 void vtkWindowCube::propagatePaneLutWithinWindow(int srcSlot)

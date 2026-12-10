@@ -4648,6 +4648,8 @@ protected:
     /// The slice's colour map and stretch of a saved layout, put on the window's own slice.
     void applyMainSliceLook(const visivo::panefields::NamedLook &saved);
     void applyPendingSliceLook();
+    /// The Display panel's Clip fields show the slice's range in force (after a plane arrived).
+    void syncSliceClipFields();
     /// The cards of the window's own view were dragged into @p names' order: its added fields
     /// follow (the order they are composed in, on the slice and in the 3-D box), and the layout
     /// is saved.
