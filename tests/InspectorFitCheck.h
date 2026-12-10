@@ -43,6 +43,8 @@ namespace InspectorFit {
 // Measured on the real window: the block's card is 265 px wide.
 constexpr int kBlockWidth = 264;
 constexpr int kPageMargin = 4;
+// The card's content margin (ToolParamBlock): controls end this far inside the block.
+constexpr int kCardInset = 8;
 
 class InspectorHost : public QScrollArea
 {
@@ -83,9 +85,11 @@ inline QString nameOf(const QWidget *w)
                                            text.left(40));
 }
 
-/// What of the block's controls is cut at the block's current width. The host
-/// has to be shown and laid out.
-inline QStringList clippedControls(QWidget *block)
+/// What of the block's controls is cut at the block's current width. @p insideCard also
+/// flags a field, combo or button whose right side is on the card's border (within
+/// kCardInset of the block's edge): a block built to the card's width asks for it.
+/// The host has to be shown and laid out.
+inline QStringList clippedControls(QWidget *block, bool insideCard = false)
 {
     QStringList out;
     const QRect blockRect = block->rect();
@@ -114,6 +118,13 @@ inline QStringList clippedControls(QWidget *block)
             const QRect r(w->mapTo(block, QPoint(0, 0)), w->size());
             if (r.right() > blockRect.right())
                 add(w, QStringLiteral("reaches %1 px past the block").arg(r.right() - blockRect.right()));
+            else if (insideCard && r.right() > blockRect.right() - kCardInset
+                     && (qobject_cast<const QAbstractSpinBox *>(w) || qobject_cast<const QComboBox *>(w)
+                         || qobject_cast<const QLineEdit *>(w) || qobject_cast<const QAbstractButton *>(w)))
+                // Inside the block but over the card's edge: a control's right side is drawn
+                // on the card's border, which reads as an overflow.
+                add(w, QStringLiteral("reaches %1 px past the card's inner edge")
+                               .arg(r.right() - (blockRect.right() - kCardInset)));
         } else if (w->parentWidget() == table->viewport()) {
             // A cell's widget (a spin box in the Opacity column): the table clips
             // it to its viewport, so one that asks for more than its cell is cut

@@ -926,6 +926,9 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                     other->hide();
             editor->show();
             this->revealFilters();
+            // The editor opens under the buttons, below the fold of a long page.
+            if (auto *block = qobject_cast<ToolParamBlock *>(editor))
+                block->revealInScrollArea();
         };
         const auto beginField = [this, filterableFields, showEditor](int row) {
             if (!this->m_fieldFilterEditor)

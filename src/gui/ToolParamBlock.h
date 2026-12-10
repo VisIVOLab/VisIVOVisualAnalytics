@@ -31,6 +31,8 @@ public:
     static constexpr const char *kNumberSample = "visivoNumberSample";
     /// What a line edit's clear button takes of its text room, in px.
     static constexpr int kClearButtonRoom = 24;
+    /// The gap between a row's label and its field.
+    static constexpr int kLabelGap = 8;
     /// The most a combo box asks for as its minimum width (see fitControls()).
     static constexpr int kComboMinimumCap = 240;
 
@@ -53,6 +55,10 @@ public:
     /// default button did. A spin box passes the key on to its parent after its line edit
     /// has taken it, so a second press in the same event is dropped.
     void clickOnEnter(QAbstractSpinBox *spin, QPushButton *button);
+    /// Scroll the Inspector's page (the scroll area this block is in, if any) so that the
+    /// whole block is on show, or its top when it is taller than the view. For a block that
+    /// opens low in a long page (an editor under a list). Queued, so the geometry is final.
+    void revealInScrollArea();
     /// "from → to": two fields on one line, for a range.
     QWidget *rangeRow(QWidget *from, QWidget *to);
     /// A button at the bottom. The primary one (Compute / Apply) is the filled

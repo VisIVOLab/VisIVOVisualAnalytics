@@ -676,8 +676,8 @@ While you edit the plane, the centre or the window, an answer from an earlier
 *Read the camera again* is ignored, so it never overwrites what you typed.
 
 Every length box (centre, window, box corners, period) is in the table's own
-unit, shown after the number from the start (for a comoving snapshot,
-`ckpc/h`); the tooltip gives the full unit. The image's axes are written in
+unit, which a line under *Where* states (for a comoving snapshot, `ckpc/h`); a
+box's tooltip gives the full unit. The image's axes are written in
 physical kpc. If no particle's kernel reaches the plane or the box (a centre
 outside the data with the periodic box off), the run ends with a message
 saying what to move and no blank image opens. A window that spans dozens of

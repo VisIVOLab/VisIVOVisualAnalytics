@@ -24,18 +24,27 @@ namespace sm = visivo::smooth;
 
 namespace {
 
-/// A length in the table's units: the range is wide (a snapshot's kpc/h, a
-/// box in Mpc), so the step follows the number being edited.
-void applyLengthUnit(QDoubleSpinBox *box, const QString &unit)
+QString lengthNote(const QString &unit)
 {
     const QString suffix = sm::lengthSuffix(unit);
-    box->setSuffix(suffix.isEmpty() ? QString() : u" "_s + suffix);
+    return suffix.isEmpty() ? u"Lengths are in the table's own units."_s
+                            : u"Lengths are in %1, the table's unit. The image's axes are "
+                              u"written in physical kpc."_s.arg(suffix);
+}
+
+/// The unit is stated once, in a line above the lengths (lengthNote()), not after every
+/// number: a box that shows its number and a unit needs more width than the Inspector's
+/// column spares.
+void applyLengthUnit(QDoubleSpinBox *box, const QString &unit)
+{
     box->setToolTip(unit.isEmpty()
                             ? u"In the table's own units."_s
                             : u"In the table's units, %1. The image's axes are written in "
                               u"physical kpc."_s.arg(unit));
 }
 
+/// A length in the table's units: the range is wide (a snapshot's kpc/h, a
+/// box in Mpc), so the step follows the number being edited.
 QDoubleSpinBox *lengthSpin(const QString &unit, QWidget *parent)
 {
     auto *box = new QDoubleSpinBox(parent);
@@ -106,6 +115,7 @@ ParticleSmoothBlock::ParticleSmoothBlock(Source source, QWidget *parent)
 
     // ── A slice ──────────────────────────────────────────────────────────
     addSection(u"Where"_s);
+    m_unitNote = addNote(lengthNote(unit));
     m_plane = new QComboBox(this);
     m_plane->addItem(u"Normal to z (image x, y)"_s, int(sm::PlaneMode::AxisZ));
     m_plane->addItem(u"Normal to x (image y, z)"_s, int(sm::PlaneMode::AxisX));
@@ -148,9 +158,9 @@ ParticleSmoothBlock::ParticleSmoothBlock(Source source, QWidget *parent)
     m_pixels = new QSpinBox(this);
     m_pixels->setRange(16, 16384);
     m_pixels->setValue(1024);
-    m_pixels->setSuffix(u" pixels across"_s);
+    m_pixels->setSuffix(u" pixels"_s);
     m_pixels->setToolTip(u"Square pixels: the height follows the window's shape."_s);
-    addRow(u"Image"_s, m_pixels);
+    addRow(u"Image width"_s, m_pixels);
     m_sliceRows << m_pixels;
 
     // ── A cube ───────────────────────────────────────────────────────────
@@ -211,8 +221,8 @@ ParticleSmoothBlock::ParticleSmoothBlock(Source source, QWidget *parent)
     addRow(u"Kernel scale"_s, m_kernelScale);
 
     m_weighting = new QComboBox(this);
-    m_weighting->addItem(u"Volume: the SPH interpolant"_s, int(sm::Weighting::Volume));
-    m_weighting->addItem(u"Mass: the mass-weighted mean"_s, int(sm::Weighting::Mass));
+    m_weighting->addItem(u"Volume (SPH)"_s, int(sm::Weighting::Volume));
+    m_weighting->addItem(u"Mass-weighted"_s, int(sm::Weighting::Mass));
     m_weighting->setToolTip(u"Volume: the sum of V·A·W over particles (a density is the sum "
                             u"of m·W). Mass: m·A·W over m·W, always normalised."_s);
     addRow(u"Weighting"_s, m_weighting);
@@ -239,8 +249,9 @@ ParticleSmoothBlock::ParticleSmoothBlock(Source source, QWidget *parent)
     m_millions = new QSpinBox(this);
     m_millions->setRange(1, sm::kMaxMillionVoxels);
     m_millions->setValue(sm::kDefaultMillionVoxels);
-    m_millions->setSuffix(u" Mi values at most"_s);
-    m_millions->setToolTip(u"The limit the grid is checked against; each value is 4 bytes."_s);
+    m_millions->setSuffix(u" Mi"_s);
+    m_millions->setToolTip(u"The most the grid may hold, in millions of values (Mi); each value is 4 "
+                            u"bytes. The limit the grid is checked against."_s);
     addRow(u"Limit"_s, m_millions);
 
     m_note = addNote(QString());
@@ -442,6 +453,7 @@ void ParticleSmoothBlock::syncColumns()
         for (QDoubleSpinBox *box : lengths)
             if (box != m_kernelScale)
                 applyLengthUnit(box, m_source.lengthUnit);
+        m_unitNote->setText(lengthNote(m_source.lengthUnit));
         fitControls();
     }
     // The grid on screen was checked for the other columns.

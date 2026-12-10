@@ -32,6 +32,8 @@
 #include <QHeaderView>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QStringListModel>
 #include <QTableWidget>
@@ -47,7 +49,7 @@ namespace {
 // One block, shown in the Inspector's scroll area at @p width, laid out; what is
 // clipped, as a readable string (empty when nothing is).
 QString clippedAt(const std::function<QWidget *()> &make, int width,
-                  const std::function<void(QWidget *)> &afterShown = {})
+                  const std::function<void(QWidget *)> &afterShown = {}, bool insideCard = false)
 {
     QWidget *block = make();
     InspectorHost host(block, width);
@@ -61,7 +63,7 @@ QString clippedAt(const std::function<QWidget *()> &make, int width,
         QApplication::processEvents();
         QApplication::processEvents();
     }
-    return InspectorFit::clippedControls(block).join(QStringLiteral("\n"));
+    return InspectorFit::clippedControls(block, insideCard).join(QStringLiteral("\n"));
 }
 
 visivo::isolevels::Range isoRange()
@@ -620,6 +622,34 @@ private slots:
         QCOMPARE(applied.count(), 1);
     }
 
+    void anEditorOpeningLowInAPageIsScrolledIntoView()
+    {
+        // A long page (a list and its buttons) with the editor under it: the Inspector's
+        // scroll area is brought to the editor, whole.
+        auto *page = new QWidget;
+        auto *layout = new QVBoxLayout(page);
+        auto *filler = new QWidget;
+        filler->setMinimumHeight(900);
+        layout->addWidget(filler);
+        auto *editor = new FieldFilterEditor;
+        editor->begin({ QStringLiteral("mass"), QStringLiteral("temperature") });
+        layout->addWidget(editor);
+        QScrollArea area;
+        area.setWidgetResizable(true);
+        area.setWidget(page);
+        area.resize(300, 500);
+        area.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&area));
+        editor->revealInScrollArea();
+        QTest::qWait(150);
+        const int top = editor->mapTo(page, QPoint(0, 0)).y();
+        const int value = area.verticalScrollBar()->value();
+        QVERIFY2(value <= top && top + editor->height() <= value + area.viewport()->height(),
+                 qPrintable(QStringLiteral("value %1, editor %2..%3, view %4")
+                                    .arg(value).arg(top).arg(top + editor->height())
+                                    .arg(area.viewport()->height())));
+    }
+
     void aBoxWithoutVolumeIsRefused()
     {
         RegionFilterEditor editor;
@@ -658,11 +688,11 @@ private slots:
         source.fields = { QStringLiteral("star_formation_rate"),
                           QStringLiteral("density"), QStringLiteral("mass"),
                           QStringLiteral("vx"), QStringLiteral("vy"), QStringLiteral("vz") };
-        source.lengthUnit = QStringLiteral("kpc/h");
+        source.lengthUnit = QStringLiteral("ckpc/h");
         source.startWithVelocity = velocity;
         source.sceneBounds = []() -> std::optional<visivo::smooth::Bounds> {
-            return visivo::smooth::Bounds{ -123456.5, -123456.5, -123456.5,
-                                           123456.5, 123456.5, 123456.5 };
+            return visivo::smooth::Bounds{ -123456.123456, -123456.123456, -123456.123456,
+                                           123456.123456, 123456.123456, 123456.123456 };
         };
         source.camera = [](std::function<void(const QJsonObject &, const QString &)> done) {
             done({}, QStringLiteral("no view"));
@@ -693,7 +723,7 @@ private slots:
             }
             return block;
         };
-        const QString clipped = clippedAt(make, width);
+        const QString clipped = clippedAt(make, width, {}, /*insideCard=*/true);
         QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
     }
 
@@ -736,9 +766,9 @@ private slots:
         QCOMPARE(quantity->count(), 3);
         QCOMPARE(quantity->currentText(), QStringLiteral("mass"));
         bool relabelled = false;
-        for (QDoubleSpinBox *spin : block.findChildren<QDoubleSpinBox *>())
-            relabelled = relabelled || spin->suffix().contains(QStringLiteral("Mpc"));
-        QVERIFY(relabelled);
+        for (QLabel *label : block.findChildren<QLabel *>())
+            relabelled = relabelled || label->text().contains(QStringLiteral("Mpc"));
+        QVERIFY(relabelled);   // the unit line under Where
     }
 
     void smoothBlockShutsDownWithoutSpeakingAgain()
@@ -801,7 +831,7 @@ private slots:
         // A slice has a window size; the cube's box corners are not shown.
         int visibleLengths = 0;
         for (QDoubleSpinBox *spin : spins)
-            if (spin->isVisible() && spin->suffix().contains(QStringLiteral("kpc")))
+            if (spin->isVisible() && spin->decimals() == 6)   // the length boxes
                 ++visibleLengths;
         QCOMPARE(visibleLengths, 5);   // centre x, y, z and the window's width and height
         // Switch to the cube: the box corners (six) replace them.
@@ -811,7 +841,7 @@ private slots:
         QApplication::processEvents();
         visibleLengths = 0;
         for (QDoubleSpinBox *spin : spins)
-            if (spin->isVisible() && spin->suffix().contains(QStringLiteral("kpc")))
+            if (spin->isVisible() && spin->decimals() == 6)   // the length boxes
                 ++visibleLengths;
         QCOMPARE(visibleLengths, 6);
     }

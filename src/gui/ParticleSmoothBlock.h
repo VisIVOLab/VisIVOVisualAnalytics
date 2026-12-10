@@ -193,6 +193,7 @@ private:
     QPointer<QSpinBox> m_millions;
     QPointer<QLabel> m_note;
     QPointer<QLabel> m_planLabel;
+    QPointer<QLabel> m_unitNote;
     QPointer<QPushButton> m_runButton;
 
     // The rows of the form each product shows alone.
