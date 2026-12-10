@@ -1,0 +1,119 @@
+#pragma once
+
+// Bar3dPlacement.h
+// Where the colour bars stand over a 3-D view (#846). The view keeps its whole width and the
+// mouse; the bars' column is an overlay on an opaque plate. It stands right of the box's
+// framed area, a moderate distance from it, so a wide pane has no large gap between the box and
+// its bars; when a zoom or a pan brings the projected data up to the plate it slides to the
+// pane's right edge, and comes back only once the data has left it with room to spare (no
+// flicker). Pure maths (no VTK, no widgets) so it can be unit-tested.
+
+#include "ColourBarLayout.h"
+#include "SubfindTargetFraming.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <optional>
+
+namespace visivo::colourbar {
+
+inline constexpr int kBoxGap = 16;            ///< from the box's framed area to the plate
+inline constexpr int kAsideGap = 8;           ///< the data this close to the plate counts as reaching it
+inline constexpr int kAsideHysteresis = 24;   ///< it comes back once the data is this far clear
+inline constexpr int kMinPlacementPx = 16;    ///< a host shorter than this is not placed against
+
+/// The column's x when the bars stand against the pane's edge.
+inline int bar3dEdgeX(int paneW, int columnW)
+{
+    return std::max(0, paneW - columnW);
+}
+
+/// The column's x when the bars stand beside the box's framed area: the box is centred and, in a
+/// wide pane, about as wide as the view is tall (the camera fits the vertical angle), so the plate
+/// starts `kBoxGap` right of centre + half the height. Never further right than the pane's edge
+/// (in a pane about as wide as it is tall it simply is the edge) and never left of 0.
+inline int bar3dFramedX(int paneW, int paneH, int columnW)
+{
+    const int plateLeft = paneW / 2 + paneH / 2 + kBoxGap;
+    return std::clamp(plateLeft - kDataGap, 0, bar3dEdgeX(paneW, columnW));
+}
+
+/// The x of the column: beside the framed area, or at the pane's edge once the bars have moved
+/// aside. A host too short to place against keeps them at the edge.
+inline int bar3dColumnX(int paneW, int paneH, int columnW, bool aside)
+{
+    if (aside || paneH < kMinPlacementPx)
+        return bar3dEdgeX(paneW, columnW);
+    return bar3dFramedX(paneW, paneH, columnW);
+}
+
+/// Whether the bars stand aside (at the edge): when the projected data's right edge
+/// (`dataRightPx`, in the pane's pixels) comes within `kAsideGap` of where the plate stands
+/// beside the framed area (`plateLeftPx`), and, once aside, until it is `kAsideHysteresis` clear.
+inline bool bar3dMovesAside(bool wasAside, double dataRightPx, double plateLeftPx)
+{
+    const double reach = dataRightPx + kAsideGap + (wasAside ? kAsideHysteresis : 0);
+    return reach > plateLeftPx;
+}
+
+/// The right-most x (pixels of a view `widthPx` x `heightPx`) of the box `bounds` (xmin, xmax,
+/// ymin, ymax, zmin, zmax) as `camera` shows it: its eight corners projected. A corner at or
+/// behind a perspective camera's plane counts as reaching the far edge of the view. `windowCentreX`
+/// is the camera's window centre (VTK: -1..1). Nothing for a degenerate camera or view.
+inline std::optional<double> projectedRightPx(const visivo::framing::Camera &camera,
+                                              const std::array<double, 6> &bounds, double widthPx,
+                                              double heightPx, double windowCentreX = 0.0)
+{
+    if (!(widthPx > 0.0) || !(heightPx > 0.0))
+        return std::nullopt;
+    std::array<double, 3> dir{};
+    for (std::size_t i = 0; i < 3; ++i)
+        dir[i] = camera.focal[i] - camera.position[i];
+    const auto norm = [](const std::array<double, 3> &v) {
+        return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    };
+    const double len = norm(dir);
+    if (!(len > 0.0))
+        return std::nullopt;
+    for (double &c : dir)
+        c /= len;
+    // The screen's right is the view direction crossed with the up vector.
+    std::array<double, 3> right = { dir[1] * camera.viewUp[2] - dir[2] * camera.viewUp[1],
+                                    dir[2] * camera.viewUp[0] - dir[0] * camera.viewUp[2],
+                                    dir[0] * camera.viewUp[1] - dir[1] * camera.viewUp[0] };
+    const double rlen = norm(right);
+    if (!(rlen > 0.0))
+        return std::nullopt;
+    for (double &c : right)
+        c /= rlen;
+    const double aspect = widthPx / heightPx;
+    const double halfTan =
+            std::tan(std::clamp(camera.viewAngle, 1e-3, 179.0) * 0.5 * 3.14159265358979323846 / 180.0);
+    double best = -std::numeric_limits<double>::infinity();
+    for (int corner = 0; corner < 8; ++corner) {
+        const std::array<double, 3> p = { bounds[(corner & 1) ? 1 : 0], bounds[(corner & 2) ? 3 : 2],
+                                          bounds[(corner & 4) ? 5 : 4] };
+        double x = 0.0, depth = 0.0;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const double v = p[i] - camera.position[i];
+            x += v * right[i];
+            depth += v * dir[i];
+        }
+        double ndc;
+        if (camera.parallel) {
+            if (!(camera.parallelScale > 0.0))
+                return std::nullopt;
+            ndc = x / (camera.parallelScale * aspect);
+        } else if (depth <= 1e-9) {
+            return widthPx;   // at or behind the camera: nothing safe to say, treat as reaching
+        } else {
+            ndc = x / (depth * halfTan * aspect);
+        }
+        best = std::max(best, (ndc - windowCentreX + 1.0) * 0.5 * widthPx);
+    }
+    return best;
+}
+
+}   // namespace visivo::colourbar

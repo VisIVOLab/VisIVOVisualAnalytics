@@ -165,6 +165,12 @@ bool normalizedToFocalScale(const int size[2], const ImageRect &dataArea,
 /// arrives. Returns whether the camera moved. Ignores degenerate sizes.
 bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx, int heightPx);
 
+/// The right-most x, in the pixels of a view @p widthPx x @p heightPx, of what @p renderer shows
+/// now: its visible props' bounds projected through the active camera (visivo::colourbar::
+/// projectedRightPx). The 3-D views' colour bars slide aside when it reaches them (#846).
+/// Nothing without a renderer, with nothing visible or with a degenerate view.
+std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx, double heightPx);
+
 }  // namespace CubeGeom
 
 #endif  // CubeViewportGeometry_h

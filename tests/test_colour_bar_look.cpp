@@ -3,6 +3,7 @@
 // offscreen; needs QtWidgets, QtPrintSupport (QCustomPlot) and VTK (the 3-D
 // views' export, RenderExport.cpp), so it is a process of its own.
 
+#include "Bar3dPlacement.h"
 #include "ColourBarColumn.h"
 #include "PlotColourBar.h"
 #include "VolumeColorbar.h"
@@ -107,7 +108,7 @@ private slots:
     void a3dExportKeepsTheBarOutsideTheData();
     void theBarFontIsTheScreensAndNotMonospace();
     void aLongDescriptionDoesNotWidenTheBar();
-    void aWideHostCentresItsViewAndItsBars();
+    void the3dBarsOverlayAFullWidthViewAndSlideAside();
     void a2dPaneStandsItsBarsBesideThePicture();
 };
 
@@ -585,37 +586,59 @@ void TestColourBarLook::aLongDescriptionDoesNotWidenTheBar()
              VolumeColorbar::thresholdLines(fm, cutOut).size());
 }
 
-void TestColourBarLook::aWideHostCentresItsViewAndItsBars()
+void TestColourBarLook::the3dBarsOverlayAFullWidthViewAndSlideAside()
 {
     QWidget parent;
     auto *layout = new QVBoxLayout(&parent);
     layout->setContentsMargins(0, 0, 0, 0);
     auto *view = new QWidget(&parent);
     layout->addWidget(view);
-    ColourBarColumn *column = ColourBarColumn::wrap(view);
+    ColourBarColumn *column = ColourBarColumn::wrapOverlay(view);
+    column->setBackground(QColor(0, 0, 4));
     QWidget *host = column->parentWidget();
     auto *bar = new VolumeColorbar(column);
+    bar->attachTo(column);   // follows the column's resizes, as in the windows
     bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
-    column->setContentWidthLimit([](int height) {
-        return visivo::colourbar::maxViewWidth(height, visivo::colourbar::kMaxViewAspect);
-    });
-    parent.resize(1100, 600);
+    std::optional<double> dataRight;
+    column->setDataRightProvider([&dataRight]() { return dataRight; });
+    parent.resize(1100, 500);
     parent.show();
     QCoreApplication::processEvents();
-    const int limit = visivo::colourbar::maxViewWidth(host->height(), visivo::colourbar::kMaxViewAspect);
+    namespace cb = visivo::colourbar;
+    QVERIFY(column->isOverlay());
     QVERIFY(column->reservedWidth() > 0);
-    // The view is no wider than its limit, and the view and the strip stand centred as a block.
-    QCOMPARE(view->width(), limit);
-    const int left = view->x();
-    const int right = host->width() - (column->x() + column->width());
-    QVERIFY(std::abs(left - right) <= 1);
-    QVERIFY(left > 0);
-    // A host narrower than the limit is not touched.
-    parent.resize(1100, 900);   // taller: the limit (1.5 x height) is not reached
-    QCoreApplication::processEvents();
-    QCOMPARE(view->x(), 0);
-    QCOMPARE(view->width() + column->width(), host->width());
+    // The view keeps the whole host, and the mouse goes through the column to it.
+    QCOMPARE(view->geometry(), host->rect());
+    QVERIFY(column->testAttribute(Qt::WA_TransparentForMouseEvents));
+    // No camera known (a streamed page): the framed position, a gap right of the box's area.
+    const int framed = cb::bar3dFramedX(host->width(), host->height(), column->width());
+    QCOMPARE(column->x(), framed);
+    QVERIFY(framed < cb::bar3dEdgeX(host->width(), column->width()));
+    QCOMPARE(column->height(), host->height());
+    // Data left of the plate: it stays. Data reaching the plate: it slides to the edge.
+    dataRight = framed - 200.0;
+    column->updateAside();
+    QCOMPARE(column->x(), framed);
+    dataRight = framed + cb::kDataGap;
+    column->updateAside();
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
+    // It stays aside while the data is inside the hysteresis band, and returns once clear.
+    dataRight = framed + cb::kDataGap - cb::kAsideGap - cb::kAsideHysteresis / 2.0;
+    column->updateAside();
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
+    dataRight = framed - 200.0;
+    column->updateAside();
+    QCOMPARE(column->x(), framed);
+    // The plate is painted explicitly in the background colour (not the style's), under the bars.
+    QImage shot(column->size(), QImage::Format_ARGB32_Premultiplied);
+    shot.fill(Qt::transparent);
+    column->render(&shot, QPoint(), QRegion(), QWidget::RenderFlags());
+    const QRect barRect = bar->geometry();
+    QCOMPARE(shot.pixelColor(barRect.left() - 2, barRect.top() - 2), QColor(0, 0, 4));
+    // Outside the plate the column is transparent: nothing is painted there.
+    QCOMPARE(shot.pixelColor(1, host->height() / 2).alpha(), 0);
 }
+
 
 void TestColourBarLook::a2dPaneStandsItsBarsBesideThePicture()
 {

@@ -178,12 +178,20 @@ inline Rect bodyRect(const Rect &frame, int heightPx, int headerPx)
 /// The area the panel's picture is drawn in (the viewport of its renderer): the body of
 /// @p frame without the gutter of @p gutterPx on its right, where its colour bar stands.
 /// A bar is never drawn over the data, so the plot gives way to it; the gutter never takes
-/// more than the body has.
-inline Rect plotRect(const Rect &frame, int widthPx, int heightPx, int headerPx, int gutterPx)
+/// more than the body has. The plot moves @p shiftPx to the right inside the gutter's room
+/// (never past the frame), so the block [axis labels + picture + bar] is centred in the frame
+/// instead of the picture being, with the bar alone at the frame's edge (#846).
+inline Rect plotRect(const Rect &frame, int widthPx, int heightPx, int headerPx, int gutterPx,
+                     int shiftPx = 0)
 {
     Rect out = bodyRect(frame, heightPx, headerPx);
-    if (widthPx > 0 && gutterPx > 0)
+    if (widthPx > 0 && gutterPx > 0) {
         out.x1 = std::max(out.x0, out.x1 - static_cast<double>(gutterPx) / widthPx);
+        const double room = std::max(0.0, frame.x1 - out.x1);
+        const double shift = std::min(std::clamp(static_cast<double>(shiftPx), 0.0, 0.5 * gutterPx) / widthPx, room);
+        out.x0 += shift;
+        out.x1 += shift;
+    }
     return out;
 }
 
@@ -284,6 +292,22 @@ inline Fit fitInFrame(const Extent &kept, double viewportW, double viewportH, co
     out.shiftX = -0.5 * (g.left - g.right) * perPixel;
     out.shiftY = -0.5 * (g.bottom - g.top) * perPixel;
     return out;
+}
+
+/// The x of the right edge of the picture fitInFrame() leaves in a viewport @p viewportW by
+/// @p viewportH with @p gutter around it, in that viewport's pixels: the frame's centre plus half
+/// the picture's width. The panel's colour bar stands a gap right of it (#846).
+inline double pictureRight(const Extent &kept, double viewportW, double viewportH, const Gutter &gutter)
+{
+    Gutter g = gutter;
+    if (viewportW - g.left - g.right < 16.0 || viewportH - g.bottom - g.top < 16.0)
+        g = {};
+    const double frameW = viewportW - g.left - g.right;
+    const double frameH = viewportH - g.bottom - g.top;
+    if (!(kept.w > 0.0) || !(kept.h > 0.0) || !(frameW > 0.0) || !(frameH > 0.0))
+        return g.left + frameW;
+    const double perPixel = std::max(kept.h / frameH, kept.w / frameW);
+    return g.left + 0.5 * frameW + 0.5 * kept.w / perPixel;
 }
 
 /// The panel that holds the point (@p fx, @p fy), given as fractions of the window

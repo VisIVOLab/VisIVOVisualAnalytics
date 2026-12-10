@@ -51,6 +51,9 @@ public:
     /// The furthest reach of the bars shown on `host` from the stack's right edge (their widths
     /// and gaps); 0 with none.
     static int stackReach(const QWidget *host);
+    /// The same reach from what the bars' looks take (VolumeColorbar::widthFor), the figure the
+    /// 2-D gutter is made of, not from their geometry, which lags a bar not placed yet.
+    static int plotReach(const QWidget *host);
     /// What the bars take right of the picture in a 2-D pane: the gap to the picture and their
     /// stack, the pane's right margin not counted; 0 with none. widthNeeded() is this plus the
     /// margin.
@@ -64,13 +67,20 @@ public:
     /// picture, which ends at `imageRight`: sets the right inset (none for no bars).
     static void standBesidePicture(QWidget *host, double paneWidth, double imageRight);
 
-    /// Keeps the view beside this column no wider than `maxContentWidth(hostHeight)` (0: no
-    /// limit): a wider host puts the rest in equal margins either side, so the view and its
-    /// bars are centred as one block and the bars stand close to what the view draws, not at
-    /// the far edge of a wide pane (#846). The margins are the column's background.
-    void setContentWidthLimit(std::function<int(int hostHeight)> maxContentWidth);
-    /// Applies the limit again (the picture it was measured from changed).
-    void updateContentLimit();
+    /// Like wrap(), but the column is an overlay on `content`, which keeps the host's whole
+    /// width and the mouse (#846): the column lets every mouse event through and paints an
+    /// opaque plate, in its background colour, only under its bars. It stands right of the box's
+    /// framed area (visivo::colourbar::bar3dColumnX) and moves to the pane's edge when the data
+    /// reaches it (setDataRightProvider). For the 3-D views.
+    static ColourBarColumn *wrapOverlay(QWidget *content);
+    bool isOverlay() const { return m_overlay; }
+    /// The projected right edge of the data in the host's pixels (nothing when the view's camera
+    /// is not known, a streamed page: the bars then keep the position they have). Asked by
+    /// updateAside().
+    void setDataRightProvider(std::function<std::optional<double>()> provider);
+    /// Decides again whether the bars stand aside (with hysteresis) and places them; a window
+    /// calls it after each frame of the 3-D view.
+    void updateAside();
 
     /// The width the colour bars shown on `host` need beside the data: their
     /// furthest reach from the right edge, the gap to the data and the margin; 0
@@ -145,5 +155,8 @@ private:
     int m_width{ 0 };
     bool m_autoStack{ false };
     bool m_stacking{ false };
-    std::function<int(int)> m_contentLimit;
+    bool m_overlay{ false };
+    bool m_aside{ false };
+    std::function<std::optional<double>()> m_dataRight;
+    void placeOverlay();
 };

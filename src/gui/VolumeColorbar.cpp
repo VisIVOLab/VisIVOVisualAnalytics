@@ -528,9 +528,12 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
         label(kPad, kPad + fm.ascent() + i * lineHeight, titleRows[i]);
     for (int i = 0; noteRow && i < noteRows.size(); ++i)
         label(kPad, kPad + fm.ascent() + (titleCount + i) * lineHeight, noteRows[i]);
-    // The caption sits at the foot of the bar, its last row on the bottom line.
-    for (int i = 0; captionRow && i < captionRows.size(); ++i)
-        label(kPad, height - kPad - fm.descent() - (captionCount - 1 - i) * lineHeight, captionRows[i]);
+    // The caption sits at the foot of the bar, its last row on the bottom line: the blank rows
+    // that only reserve room (thresholdLines) are above it, not under it.
+    QStringList written = captionRows;
+    written.removeAll(QString());
+    for (int i = 0; captionRow && i < written.size(); ++i)
+        label(kPad, height - kPad - fm.descent() - (written.size() - 1 - i) * lineHeight, written[i]);
     const int tickX = kPad + kSwatchWidth;
     // The ticks that fit the bar's height without their labels overprinting: a bar
     // in a small pane is short. A slim bar keeps three at most.

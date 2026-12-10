@@ -300,6 +300,45 @@ void TestImagePanels::chrome_headerBodyAndPlotAreNested()
     QVERIFY(plotRect(frame, w, h, header, 0) == body);
 }
 
+void TestImagePanels::chrome_theBlockIsCentredInTheFrame()
+{
+    // A wide frame, a bar column of 122 px (a 10 px gap, a 100 px bar, a 12 px margin): the plot
+    // moves right by half of what the gutter holds beyond the gap and the bar, never past the
+    // frame; the bar then stands a gap right of the picture, and the margins either side of the
+    // block [labels + picture + gap + bar] are equal.
+    const int w = 2000, h = 600, header = 34, gutter = 122, barsPart = 110;
+    const Rect frame = viewport(Layout::OneByTwo, 0, w, h, 3);
+    const int shift = (gutter - barsPart) / 2;
+    const Rect plain = plotRect(frame, w, h, header, gutter);
+    const Rect moved = plotRect(frame, w, h, header, gutter, shift);
+    QVERIFY(std::abs((moved.x0 - plain.x0) * w - shift) < 1e-9);
+    QVERIFY(std::abs((moved.x1 - plain.x1) * w - shift) < 1e-9);
+    QVERIFY(moved.x1 <= frame.x1);
+    // The plot never moves past the frame, whatever the shift asked for.
+    QVERIFY(plotRect(frame, w, h, header, gutter, 100000).x1 <= frame.x1 + 1e-12);
+
+    const Gutter room{ 100.0, 8.0, 58.0, 14.0 };
+    const double frameWidthPx = (frame.x1 - frame.x0) * w;
+    const double viewportW = (moved.x1 - moved.x0) * w, viewportH = (moved.y1 - moved.y0) * h;
+    // A square picture (height-bound here) and a wide one (width-bound): both centre.
+    for (const Extent &kept : { Extent{ 100.0, 100.0 }, Extent{ 1000.0, 100.0 } }) {
+        const double right = pictureRight(kept, viewportW, viewportH, room);
+        const double frameW = viewportW - room.left - room.right;
+        const double frameH = viewportH - room.bottom - room.top;
+        const double perPixel = std::max(kept.h / frameH, kept.w / frameW);
+        const double pictureW = kept.w / perPixel;
+        QVERIFY(std::abs(right - (room.left + 0.5 * frameW + 0.5 * pictureW)) < 1e-9);
+        // The axes hug the picture: the block starts room.left before it, in the frame's pixels.
+        const double plotStart = (moved.x0 - frame.x0) * w;
+        const double pictureLeft = plotStart + right - pictureW;
+        const double leftMargin = pictureLeft - room.left;
+        const double barRight = plotStart + right + 10.0 + 100.0;
+        const double rightMargin = frameWidthPx - barRight;
+        // Equal to within the axes' right room (the x labels' overhang), which the shift leaves out.
+        QVERIFY(std::abs(leftMargin - rightMargin) <= room.right + 1e-9);
+    }
+}
+
 void TestImagePanels::chrome_gutterNeverTakesMoreThanTheBody()
 {
     const Rect frame = viewport(Layout::TwoByTwo, 3, 400, 300, 3);

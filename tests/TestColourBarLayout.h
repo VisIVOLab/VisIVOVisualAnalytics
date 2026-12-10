@@ -45,5 +45,8 @@ private slots:
     void plotBlockKeepsTheZoomBoxItsSize();
     void barsStandAFixedGapFromThePicture();
     void aPaneTooNarrowForItsBarsIsNotShifted();
-    void aWideViewIsNotStretchedBeyondItsAspect();
+    void the3dBarsStandBesideTheFramedBoxInAWidePane();
+    void the3dBarsGoToTheEdgeWhenAsideOrTheHostIsTooShort();
+    void the3dBarsMoveAsideWithHysteresis();
+    void theProjectedDataRightFollowsTheCamera();
 };

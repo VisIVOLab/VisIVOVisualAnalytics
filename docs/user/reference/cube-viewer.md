@@ -395,7 +395,7 @@ keeps the switch where it is, and a threshold or range you typed with it.
   too.
 - Colour range (*Min* and *Max* in the LUT editor): values below Min take the
   first colour, above Max the last. It is independent of the threshold.
-- Colour bar (a strip right of the 3-D view, never over the data): spans Min
+- Colour bar (a strip of bars right of the box, on a plate over the 3-D view): spans Min
   to Max, titled with `BUNIT`, with a notch at the threshold and the part below
   it dimmed. In Isosurface mode the surface is one colour, so the bar shows the
   cutting plane instead (*Cutting plane* under the title: the slice's colour map
@@ -404,7 +404,7 @@ keeps the switch where it is, and a threshold or range you typed with it.
   have their own legend, in the same strip. *View ▸ Colour Bars* hides the 3-D
   view's bars with the others. With several fields added, their bars stand side
   by side in the strip, each titled with its field and unit. The 3-D view
-  gets narrower by the strip; with no bar shown it has the whole width.
+  keeps the whole pane; the bars stand over it on a plate (see below).
 
 ### The colour bar, everywhere
 
@@ -430,15 +430,23 @@ threshold caption (for instance "visual smoothing (Gaussian, uniform width)" und
 the data beside it keeps the room. Only a single word wider than that widens the bar.
 
 The bars stand next to what they belong to, not at the pane's edge, in every pane
-width. In the 2-D Slice, the moment map and the Product panes the block made of the
-axis labels, the image, a fixed gap and the bars is centred in the pane, and the
-image with its bottom axis labels is centred vertically, so the margins on opposite
-sides are equal and the bar is always the same distance from the image. In the 3-D
-view of the cube and of the particle window the box stays centred and the view is
-no wider than about one and a half times its height: a wider pane puts the extra
-width in equal margins either side of the view and its strip, so the bars stand a
-moderate distance from the box's area and not against the pane's edge. The bars
-never cover the data or the axes.
+width. In the 2-D Slice, the moment map, the Product panes and the image viewer's
+panels the block made of the axis labels, the image, a fixed gap and the bars is
+centred in the pane, and the image with its bottom axis labels is centred
+vertically, so the margins on opposite sides are equal and the bar is always the
+same distance from the image. (The image viewer's single view and the map windows
+keep their strip beside the view: their axes run along the whole view, or they have
+none.)
+
+In the 3-D view of the cube and of the particle window the view keeps the whole
+pane and the mouse works everywhere on it. The bars stand on a plate in the colour
+of the view's background, over the view, a moderate distance right of the box's
+framed area: in a wide pane they are near the box, not against the pane's edge. When
+a zoom or a pan brings the box up to the bars they slide to the pane's right edge,
+and come back once the box has moved clear. (Only the local 3-D view reports its
+camera to the client; the streamed and the ray-traced pages keep the bars beside
+the framed area.) A saved picture, the movie frames and Save View As still carry the
+strip beside the picture. The bars never cover the axes.
 
 A bar keeps its width while the channels play: it reserves room for the widest
 label the whole cube can need, so only the numbers and the colours change, and the

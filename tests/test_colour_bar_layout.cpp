@@ -1,5 +1,6 @@
 #include "TestColourBarLayout.h"
 
+#include "gui/Bar3dPlacement.h"
 #include "gui/ColourBarLayout.h"
 
 #include <QtTest>
@@ -579,9 +580,86 @@ void TestColourBarLayout::aPaneTooNarrowForItsBarsIsNotShifted()
     QCOMPARE(none.left, 136.0 + 48.0);
 }
 
-void TestColourBarLayout::aWideViewIsNotStretchedBeyondItsAspect()
+// ---- #846: the 3-D view's bars over the view ------------------------------------------------
+
+void TestColourBarLayout::the3dBarsStandBesideTheFramedBoxInAWidePane()
 {
-    QCOMPARE(cb::maxViewWidth(1000, 1.5), 1500);
-    QCOMPARE(cb::maxViewWidth(0, 1.5), 2);   // a degenerate height still gives a positive width
-    QVERIFY(cb::kMaxViewAspect > 1.0);
+    const int colW = 110, h = 700;
+    // A wide pane: the plate begins a gap right of centre + half the height, not at the edge.
+    const int x = cb::bar3dFramedX(2000, h, colW);
+    QCOMPARE(x + cb::kDataGap, 2000 / 2 + h / 2 + cb::kBoxGap);
+    QVERIFY(x < cb::bar3dEdgeX(2000, colW));
+    // The same distance from the centre for any wide pane: the box is centred, the bar follows.
+    QCOMPARE(cb::bar3dFramedX(1600, h, colW) - 1600 / 2, x - 2000 / 2);
+    // A pane about as wide as tall: the framed spot would lie past the edge, so it is the edge.
+    QCOMPARE(cb::bar3dFramedX(800, h, colW), cb::bar3dEdgeX(800, colW));
+    QCOMPARE(cb::bar3dFramedX(300, h, colW), cb::bar3dEdgeX(300, colW));
+    // Never left of the pane's start, and never outside it.
+    QVERIFY(cb::bar3dFramedX(120, h, colW) >= 0);
+    QVERIFY(cb::bar3dFramedX(2000, h, colW) + colW <= 2000);
+}
+
+void TestColourBarLayout::the3dBarsGoToTheEdgeWhenAsideOrTheHostIsTooShort()
+{
+    QCOMPARE(cb::bar3dColumnX(2000, 700, 110, true), cb::bar3dEdgeX(2000, 110));
+    QCOMPARE(cb::bar3dColumnX(2000, 700, 110, false), cb::bar3dFramedX(2000, 700, 110));
+    // A host still being laid out (under 16 px tall) is not placed against its height.
+    QCOMPARE(cb::bar3dColumnX(2000, cb::kMinPlacementPx - 1, 110, false), cb::bar3dEdgeX(2000, 110));
+}
+
+void TestColourBarLayout::the3dBarsMoveAsideWithHysteresis()
+{
+    const double plateLeft = 1000;
+    // Data well left: the bars stay beside the box.
+    QVERIFY(!cb::bar3dMovesAside(false, 600, plateLeft));
+    // Data comes within the gap of the plate: they move aside.
+    QVERIFY(!cb::bar3dMovesAside(false, plateLeft - cb::kAsideGap - 1, plateLeft));
+    QVERIFY(cb::bar3dMovesAside(false, plateLeft - cb::kAsideGap + 1, plateLeft));
+    // Once aside they stay aside until the data is a hysteresis clear: no flicker at the threshold.
+    const double edge = plateLeft - cb::kAsideGap;
+    QVERIFY(cb::bar3dMovesAside(true, edge - 1, plateLeft));
+    QVERIFY(cb::bar3dMovesAside(true, edge - cb::kAsideHysteresis + 1, plateLeft));
+    QVERIFY(!cb::bar3dMovesAside(true, edge - cb::kAsideHysteresis - 1, plateLeft));
+    // A value between the two thresholds keeps whichever state it was in.
+    const double between = edge - cb::kAsideHysteresis / 2.0;
+    QVERIFY(!cb::bar3dMovesAside(false, between, plateLeft));
+    QVERIFY(cb::bar3dMovesAside(true, between, plateLeft));
+}
+
+void TestColourBarLayout::theProjectedDataRightFollowsTheCamera()
+{
+    // A cube of half-size 1 about the origin seen along -z from 10 units, 30 degrees.
+    visivo::framing::Camera cam;
+    cam.position = { 0, 0, 10 };
+    cam.focal = { 0, 0, 0 };
+    cam.viewUp = { 0, 1, 0 };
+    cam.viewAngle = 30.0;
+    const std::array<double, 6> box{ -1, 1, -1, 1, -1, 1 };
+    const auto right = cb::projectedRightPx(cam, box, 1000, 500);
+    QVERIFY(right.has_value());
+    // The nearest face is the widest: x = 1 at depth 9, so right of the middle by its half width.
+    const double expected = 500 + 500 * (1.0 / (9.0 * std::tan(15.0 * 3.14159265358979323846 / 180.0) * 2.0));
+    QVERIFY(std::abs(*right - expected) < 1e-6);
+    // Zooming in (the camera closer) pushes it right; panning the focal point right pulls it left.
+    visivo::framing::Camera closer = cam;
+    closer.position = { 0, 0, 4 };
+    QVERIFY(*cb::projectedRightPx(closer, box, 1000, 500) > *right);
+    visivo::framing::Camera panned = cam;
+    panned.focal = { 3, 0, 0 };
+    panned.position = { 3, 0, 10 };
+    QVERIFY(*cb::projectedRightPx(panned, box, 1000, 500) < *right);
+    // A parallel camera: the scale is half the vertical extent.
+    visivo::framing::Camera par = cam;
+    par.parallel = true;
+    par.parallelScale = 2.0;
+    const auto parRight = cb::projectedRightPx(par, box, 1000, 500);
+    QVERIFY(std::abs(*parRight - (500 + 500 * (1.0 / (2.0 * 2.0)))) < 1e-6);
+    // Behind the camera, or a degenerate view or camera: reaching the whole view / nothing.
+    visivo::framing::Camera behind = cam;
+    behind.position = { 0, 0, 0.5 };
+    QCOMPARE(*cb::projectedRightPx(behind, box, 1000, 500), 1000.0);
+    QVERIFY(!cb::projectedRightPx(cam, box, 0, 500).has_value());
+    visivo::framing::Camera flat = cam;
+    flat.focal = flat.position;
+    QVERIFY(!cb::projectedRightPx(flat, box, 1000, 500).has_value());
 }

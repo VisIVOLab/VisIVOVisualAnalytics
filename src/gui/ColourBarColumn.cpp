@@ -1,5 +1,6 @@
 #include "ColourBarColumn.h"
 
+#include "Bar3dPlacement.h"
 #include "ColourBarLayout.h"
 #include "VolumeColorbar.h"
 
@@ -61,21 +62,20 @@ void ColourBarColumn::setBackground(const QColor &colour)
     if (colour == m_background)
         return;
     m_background = colour;
-    if (m_contentLimit && parentWidget()) {
-        QPalette palette = parentWidget()->palette();
-        palette.setColor(QPalette::Window, m_background);
-        parentWidget()->setPalette(palette);
-    }
     update();
 }
 
 bool ColourBarColumn::eventFilter(QObject *obj, QEvent *event)
 {
-    if (obj == parentWidget() && event->type() == QEvent::Resize && m_contentLimit)
-        this->updateContentLimit();
+    // The host's size places an overlay column.
+    if (m_overlay && obj == parentWidget() && event->type() == QEvent::Resize) {
+        this->placeOverlay();
+        this->updateAside();
+    }
     switch (event->type()) {
     case QEvent::ShowToParent:   // delivered also while the column itself is hidden
     case QEvent::HideToParent:
+    case QEvent::Move:
     case QEvent::Resize:
         if (obj != this && obj->parent() == this)
             refit();
@@ -126,9 +126,30 @@ bool anySlimBar(const QWidget *host)
 }
 }   // namespace
 
+int ColourBarColumn::plotReach(const QWidget *host)
+{
+    // From what each bar's look takes (widthFor, the figure the gutter's room is made of) and
+    // where fitToPane stood it, not from its geometry: a bar not placed yet, or one whose title
+    // or note changed since, still has the width the gutter counts on (#846).
+    const QFontMetrics fm(VolumeColorbar::barFont());
+    int reach = 0;
+    for (QObject *child : host->children()) {
+        const auto *w = qobject_cast<QWidget *>(child);
+        if (!w || w->isHidden())
+            continue;
+        if (const auto *bar = qobject_cast<const VolumeColorbar *>(w)) {
+            if (bar->look().drawn())
+                reach = std::max(reach, bar->rightOffset() + VolumeColorbar::widthFor(fm, bar->look()));
+        } else if (w->property(kColourBarItem).toBool() && w->width() > 0) {
+            reach = std::max(reach, w->width());
+        }
+    }
+    return reach;
+}
+
 int ColourBarColumn::plotSideExtent(const QWidget *host)
 {
-    const int reach = stackReach(host);
+    const int reach = plotReach(host);
     if (reach == 0)
         return 0;
     return (anySlimBar(host) ? visivo::colourbar::kSlimGap : visivo::colourbar::kDataGap) + reach;
@@ -136,10 +157,11 @@ int ColourBarColumn::plotSideExtent(const QWidget *host)
 
 int ColourBarColumn::widthNeeded(const QWidget *host)
 {
-    const int extent = plotSideExtent(host);
-    if (extent == 0)
+    const int reach = stackReach(host);
+    if (reach == 0)
         return 0;
-    return extent + (anySlimBar(host) ? visivo::colourbar::kSlimMargin : visivo::colourbar::kColumnMargin);
+    return anySlimBar(host) ? visivo::colourbar::kSlimGap + reach + visivo::colourbar::kSlimMargin
+                            : visivo::colourbar::kDataGap + reach + visivo::colourbar::kColumnMargin;
 }
 
 namespace {
@@ -297,7 +319,7 @@ std::optional<int> ColourBarColumn::rightInsetOf(const QWidget *host)
 
 void ColourBarColumn::standBesidePicture(QWidget *host, double paneWidth, double imageRight)
 {
-    const int reach = stackReach(host);
+    const int reach = host ? plotReach(host) : 0;
     if (!host || reach == 0) {
         setRightInset(host, std::nullopt);
         return;
@@ -307,34 +329,58 @@ void ColourBarColumn::standBesidePicture(QWidget *host, double paneWidth, double
                                 visivo::colourbar::barRightInset(paneWidth, imageRight, gap, reach))));
 }
 
-void ColourBarColumn::setContentWidthLimit(std::function<int(int)> maxContentWidth)
+ColourBarColumn *ColourBarColumn::wrapOverlay(QWidget *content)
 {
-    m_contentLimit = std::move(maxContentWidth);
-    if (QWidget *host = parentWidget()) {
-        host->installEventFilter(this);   // its size sets the limit
-        // The margins show the host's own ground, the column's.
-        host->setAutoFillBackground(true);
-        QPalette palette = host->palette();
-        palette.setColor(QPalette::Window, m_background);
-        host->setPalette(palette);
-    }
-    this->updateContentLimit();
+    ColourBarColumn *column = wrap(content);
+    QWidget *host = column->parentWidget();
+    // The view alone fills the host; the column is no longer in its layout but over it.
+    if (auto *row = qobject_cast<QHBoxLayout *>(host->layout()))
+        row->removeWidget(column);
+    column->m_overlay = true;
+    // Mouse events go through to the view everywhere: only the bars' own rect is covered, and
+    // that has nothing to click on.
+    column->setAttribute(Qt::WA_TransparentForMouseEvents);
+    host->installEventFilter(column);
+    return column;
 }
 
-void ColourBarColumn::updateContentLimit()
+void ColourBarColumn::setDataRightProvider(std::function<std::optional<double>()> provider)
+{
+    m_dataRight = std::move(provider);
+    this->updateAside();
+}
+
+void ColourBarColumn::placeOverlay()
 {
     QWidget *host = parentWidget();
-    auto *row = host ? qobject_cast<QHBoxLayout *>(host->layout()) : nullptr;
-    if (!row)
+    if (!m_overlay || !host || m_width <= 0)
         return;
-    int each = 0;
-    if (m_contentLimit) {
-        const int limit = m_contentLimit(host->height());
-        const int extra = limit > 0 ? host->width() - m_width - limit : 0;
-        each = std::max(0, extra / 2);
-    }
-    if (row->contentsMargins().left() != each)
-        row->setContentsMargins(each, 0, each, 0);
+    // A host too short to place against is left as it is (it is being laid out).
+    if (host->height() < visivo::colourbar::kMinPlacementPx)
+        return;
+    const int x = visivo::colourbar::bar3dColumnX(host->width(), host->height(), m_width, m_aside);
+    const QRect target(x, 0, m_width, host->height());
+    if (geometry() != target)
+        setGeometry(target);
+    raise();
+}
+
+void ColourBarColumn::updateAside()
+{
+    QWidget *host = parentWidget();
+    if (!m_overlay || !host || m_width <= 0 || !m_dataRight
+        || host->height() < visivo::colourbar::kMinPlacementPx)
+        return;
+    const std::optional<double> right = m_dataRight();
+    if (!right)
+        return;   // no camera to read: the bars stay where they are
+    const int framed = visivo::colourbar::bar3dFramedX(host->width(), host->height(), m_width);
+    const bool aside = visivo::colourbar::bar3dMovesAside(
+            m_aside, *right, framed + visivo::colourbar::kDataGap);
+    if (aside == m_aside)
+        return;
+    m_aside = aside;
+    this->placeOverlay();
 }
 
 std::optional<QPair<int, int>> ColourBarColumn::spanOf(const QWidget *host)
@@ -406,12 +452,17 @@ void ColourBarColumn::refit()
         m_stacking = false;
     }
     const int needed = widthNeeded(this);
+    if (m_overlay)
+        update();   // the plate follows the bars, whatever their width
     if (needed == m_width)
         return;
     m_width = needed;
-    this->updateContentLimit();
     setFixedWidth(needed);
     setVisible(needed > 0);
+    if (m_overlay) {
+        this->placeOverlay();
+        this->updateAside();
+    }
     emit reservedWidthChanged(needed);
     update();
 }
@@ -419,5 +470,21 @@ void ColourBarColumn::refit()
 void ColourBarColumn::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    painter.fillRect(rect(), m_background);
+    if (!m_overlay) {
+        painter.fillRect(rect(), m_background);
+        return;
+    }
+    // An overlay paints its plate itself, in the colour of the view's background (the style
+    // sheet's colour for widgets must not reach it), and only where the bars stand: the rest of
+    // the column is the view.
+    QRect plate;
+    for (const QObject *child : children()) {
+        const auto *w = qobject_cast<const QWidget *>(child);
+        if (!w || w->isHidden() || w->width() <= 0
+            || !(qobject_cast<const VolumeColorbar *>(w) || w->property(kColourBarItem).toBool()))
+            continue;
+        plate = plate.united(w->geometry());
+    }
+    if (plate.isValid())
+        painter.fillRect(plate.adjusted(-4, -4, 4, 4).intersected(rect()), m_background);
 }

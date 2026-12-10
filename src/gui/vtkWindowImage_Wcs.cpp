@@ -185,6 +185,12 @@ CubeGeom::ImageGutter vtkWindowImage::wcsGutter(const int size[2]) const
             : kWcsRightGutterMin;
     gutter.bottom = 58.;
     gutter.top = 28.;
+    // A panel's picture and its bottom axis labels stand at the middle of the panel: the box
+    // between the gutters moves down by half the top margin, as in the cube's panes (#846).
+    if (this->panelsActive()) {
+        gutter.bottom += 0.5 * gutter.top;
+        gutter.top *= 0.5;
+    }
     return gutter;
 }
 

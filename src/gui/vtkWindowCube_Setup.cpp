@@ -1,6 +1,9 @@
 #include "vtkWindowCube.h"
+#include <QOpenGLWidget>
+#include <QPointer>
 
 #include "ColourBarColumn.h"
+#include "Bar3dPlacement.h"
 #include "LutColourBar.h"
 #include "BackendLocality.h"
 #include "app/BackendWording.h"
@@ -817,17 +820,26 @@ void vtkWindowCube::setupWorkspaceDocks()
     this->m_paneSplitter = new QSplitter(Qt::Horizontal, ui->centralwidget);
     this->m_paneSplitter->setObjectName(u"paneSplitter"_s);
     this->m_paneSplitter->setChildrenCollapsible(false);
-    // The 3-D view with the strip of its colour bars beside it: the bars are not
-    // drawn over the data (#682).
-    this->m_barColumn3d = ColourBarColumn::wrap(this->m_renderStack);
+    // The 3-D view keeps the whole pane; its colour bars stand on an opaque plate over the view,
+    // right of the box's framed area and clear of the data (#682, #846). They slide to the pane's
+    // edge when a zoom or a pan brings the data up to them (the local view's camera is read
+    // after each frame; a streamed or ray-traced page keeps the framed position).
+    this->m_barColumn3d = ColourBarColumn::wrapOverlay(this->m_renderStack);
+    this->m_barColumn3d->setBackground(QColor::fromRgbF(0.0, 0.0, 0.0157));   // the renderer's
     this->m_renderHost = this->m_barColumn3d->parentWidget();
     // The channel slider spans the view and its strip (see channelOverlay): the
     // bars stand clear of it.
     ColourBarColumn::setBottomReserve(this->m_barColumn3d, ChannelOverlay::reservedHeight());
-    // A wide pane does not stretch the 3-D view: the box and its bars are centred as one block,
-    // the bars a moderate distance from the box's area, not at the pane's edge (#846).
-    this->m_barColumn3d->setContentWidthLimit([](int height) {
-        return visivo::colourbar::maxViewWidth(height, visivo::colourbar::kMaxViewAspect);
+    this->m_barColumn3d->setDataRightProvider([this]() -> std::optional<double> {
+        if (!this->m_renderStack || this->m_renderStack->currentWidget() != ui->vtkCube)
+            return std::nullopt;
+        auto *rw = ui->vtkCube->renderWindow();
+        auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
+        return CubeGeom::projectedDataRightPx(ren, ui->vtkCube->width(), ui->vtkCube->height());
+    });
+    QObject::connect(ui->vtkCube, &QOpenGLWidget::frameSwapped, this, [column = QPointer(this->m_barColumn3d)]() {
+        if (column)
+            column->updateAside();
     });
     this->m_paneSplitter->addWidget(this->m_renderHost);    // 3D pane
     this->m_paneSplitter->addWidget(ui->vtkImage);          // 2D pane

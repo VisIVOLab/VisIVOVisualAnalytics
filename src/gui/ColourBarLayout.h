@@ -504,18 +504,6 @@ inline double barRightInset(double paneW, double imageRight, double gap, double 
     return std::max(0.0, paneW - (imageRight + gap + reach));
 }
 
-/// The widest a 3-D view's render area gets (#846): the box it frames is about as wide as the
-/// view is tall, so beyond `maxAspect` x height the extra width is empty and only stretches the
-/// distance from the box to its colour bars. The view and its strip are then centred in the pane.
-inline int maxViewWidth(int height, double maxAspect)
-{
-    return std::max(1, static_cast<int>(std::lround(std::max(1, height) * maxAspect)));
-}
-
-/// The widest aspect (width / height) a 3-D view keeps: room for a box turned to its long side
-/// and a perspective that widens it, and no more.
-inline constexpr double kMaxViewAspect = 1.5;
-
 } // namespace visivo::colourbar
 
 namespace visivo::isolegend {

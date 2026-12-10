@@ -1,5 +1,6 @@
 #include "CubeViewportGeometry.h"
 
+#include "Bar3dPlacement.h"
 #include "ColourBarLayout.h"
 #include "CameraFraming.h"
 #include "WcsAxisTicks.h"
@@ -476,6 +477,26 @@ bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx,
     }
     renderer->ResetCameraClippingRange();
     return true;
+}
+
+std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx, double heightPx)
+{
+    auto *camera = renderer ? renderer->GetActiveCamera() : nullptr;
+    if (!camera)
+        return std::nullopt;
+    double b[6];
+    renderer->ComputeVisiblePropBounds(b);
+    if (!validBounds(b))
+        return std::nullopt;   // nothing visible yet (VTK's empty box is inverted)
+    visivo::framing::Camera pose;
+    camera->GetPosition(pose.position.data());
+    camera->GetFocalPoint(pose.focal.data());
+    camera->GetViewUp(pose.viewUp.data());
+    pose.viewAngle = camera->GetViewAngle();
+    pose.parallel = camera->GetParallelProjection() != 0;
+    pose.parallelScale = camera->GetParallelScale();
+    return visivo::colourbar::projectedRightPx(pose, { b[0], b[1], b[2], b[3], b[4], b[5] }, widthPx,
+                                               heightPx);
 }
 
 }  // namespace CubeGeom

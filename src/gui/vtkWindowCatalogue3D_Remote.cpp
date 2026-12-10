@@ -4,6 +4,8 @@
 // view's state sent to the backend's point session (app/render_session/points.py).
 
 #include "vtkWindowCatalogue3D.h"
+#include "CubeViewportGeometry.h"
+#include <QOpenGLWidget>
 #include "theme/DockWidgets.h"
 #include "WorkspaceChrome.h"
 #include "ParticleSplatDefaults.h"
@@ -97,13 +99,21 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
 
     // The strip beside whichever view shows holds the colour bar, as in the cube
     // viewer: the bar is never over the data (#682).
-    this->m_barColumn = ColourBarColumn::wrap(this->m_renderStack);
+    // The view keeps the whole pane; the bars stand on an opaque plate over it, right of the
+    // box's framed area, and slide to the pane's edge when a zoom or a pan brings the data up
+    // to them (#846). Only the local page's camera is read; a streamed or ray-traced page keeps
+    // the framed position.
+    this->m_barColumn = ColourBarColumn::wrapOverlay(this->m_renderStack);
     this->m_renderHost = this->m_barColumn->parentWidget();
     this->m_barColumn->setBackground(QColor::fromRgbF(0.06, 0.06, 0.12));   // the renderer's
-    // A wide pane does not stretch the view: the box and its bars are centred as one block,
-    // the bars a moderate distance from the box's area (#846).
-    this->m_barColumn->setContentWidthLimit([](int height) {
-        return visivo::colourbar::maxViewWidth(height, visivo::colourbar::kMaxViewAspect);
+    this->m_barColumn->setDataRightProvider([this]() -> std::optional<double> {
+        if (!this->m_renderStack || this->m_renderStack->currentWidget() != ui->vtk)
+            return std::nullopt;
+        return CubeGeom::projectedDataRightPx(this->renderer.Get(), ui->vtk->width(), ui->vtk->height());
+    });
+    QObject::connect(ui->vtk, &QOpenGLWidget::frameSwapped, this, [column = this->m_barColumn]() {
+        if (column)
+            column->updateAside();
     });
     this->m_colorbar = new VolumeColorbar(this);
     this->m_colorbar->hide();
