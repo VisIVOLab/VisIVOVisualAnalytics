@@ -225,3 +225,87 @@ void TestSpectrumRow::mode_tokens()
     QCOMPARE(sr::modeLabel(sr::Mode::Split), u"Split"_s);
     QCOMPARE(sr::modeLabel(sr::Mode::Layered), u"Layered"_s);
 }
+
+void TestSpectrumRow::curveKeys_anEmptyTitleIsTheCubesOwnAxis()
+{
+    QCOMPARE(sr::curveX(QString(), u"Frequency (Hz)"_s), u"Frequency (Hz)"_s);
+    QCOMPARE(sr::curveX(u"Frequency (Hz)"_s, u"Frequency (Hz)"_s), u"Frequency (Hz)"_s);
+    // A record keeps the axis it was measured on.
+    QCOMPARE(sr::curveX(u"Velocity (km/s)"_s, u"Frequency (Hz)"_s), u"Velocity (km/s)"_s);
+}
+
+void TestSpectrumRow::curveKeys_theRecordedUnitWinsOverTheTitle()
+{
+    QCOMPARE(sr::curveY(u"k"_s, u"Intensity (Jy/beam)"_s, u"jy/beam"_s), u"k"_s);
+    QCOMPARE(sr::curveY(QString(), u"Intensity (Jy/Beam)"_s, u"k"_s), u"jy/beam"_s);
+    QCOMPARE(sr::curveY(QString(), u"Mean value"_s, u"jy/beam"_s), u"jy/beam"_s);
+}
+
+void TestSpectrumRow::layout_sameCurvesOnAnotherAxisAreNotTheSamePlot()
+{
+    // The live spectrum, drawn again after the axis went from velocity to frequency: same product,
+    // same primary, another x. The channel cursor is tied to the x, so the plot is stale.
+    const QList<sr::Curve> before{ curve(u"live"_s, u"Velocity (km/s)"_s, u"jy"_s, true) };
+    const QList<sr::Curve> after{ curve(u"live"_s, u"Frequency (Hz)"_s, u"jy"_s, true) };
+    const auto onScreen = sr::plotSignatures(before, sr::plotGroups(before, sr::Mode::Layered));
+    const auto wanted = sr::plotSignatures(after, sr::plotGroups(after, sr::Mode::Layered));
+    QVERIFY(!sr::layoutMatches(onScreen, wanted));
+    QVERIFY(sr::layoutMatches(onScreen, onScreen));
+}
+
+void TestSpectrumRow::layout_theLiveCurveBecomingPrimaryChangesTheLayout()
+{
+    QList<sr::Curve> c{ curve(u"a"_s), curve(u"b"_s) };
+    const auto before = sr::plotSignatures(c, sr::plotGroups(c, sr::Mode::Layered));
+    c[1].live = true;
+    const auto after = sr::plotSignatures(c, sr::plotGroups(c, sr::Mode::Layered));
+    QVERIFY(!sr::layoutMatches(before, after));
+}
+
+void TestSpectrumRow::layout_theOrderOfTheOverlaysDoesNotMatter()
+{
+    const sr::PlotSig a{ { u"p"_s, u"x"_s, u"y"_s }, u"p"_s, u"Velocity"_s };
+    const sr::PlotSig b{ { u"p"_s, u"y"_s, u"x"_s }, u"p"_s, u"Velocity"_s };
+    QVERIFY(sr::layoutMatches({ a }, { b }));
+    QVERIFY(!sr::layoutMatches({ a }, { a, b }));
+}
+
+void TestSpectrumRow::layout_aFrequencySwitchKeepsTheCursorOnTheLiveCurve()
+{
+    // After the switch the live curve is re-derived on the cube's axis, a pinned record is not:
+    // the cursor (drawn where the plot's x is the cube's) is on the live plot only.
+    const QString cube = u"Frequency (Hz)"_s;
+    const QList<sr::Curve> c{ curve(u"live"_s, sr::curveX(u"Frequency (Hz)"_s, cube), u"jy"_s, true),
+                              curve(u"pinned"_s, sr::curveX(u"Velocity (km/s)"_s, cube), u"jy"_s) };
+    const auto groups = sr::plotGroups(c, sr::Mode::Layered);
+    QCOMPARE(groups.size(), 2);   // not drawn on one x axis
+    QCOMPARE(c[groups[0][0]].x, cube);
+    QVERIFY(c[groups[1][0]].x != cube);
+}
+
+void TestSpectrumRow::xAxis_onlyTheBottomOfARunShowsIt()
+{
+    const QStringList x{ u"v"_s, u"v"_s, u"v"_s };
+    QCOMPARE(sr::showXAxis(x), (QList<bool>{ false, false, true }));
+    QCOMPARE(sr::showXAxis({ u"v"_s }), (QList<bool>{ true }));
+    QVERIFY(sr::showXAxis({}).isEmpty());
+}
+
+void TestSpectrumRow::xAxis_aPlotOnAnotherAxisShowsItsOwn()
+{
+    const QStringList x{ u"f"_s, u"f"_s, u"v"_s, u"f"_s };
+    QCOMPARE(sr::showXAxis(x), (QList<bool>{ false, true, true, true }));
+}
+
+void TestSpectrumRow::plotHeight_leavesRoomForTheAxisOfTheBottomPlot()
+{
+    QVERIFY(sr::kMinPlotHeight >= 70 && sr::kMinPlotHeight <= 90);
+    QVERIFY(sr::kXAxisAllowance > 0);
+}
+
+void TestSpectrumRow::yTitle_stackedPlotsShowTheUnitOnly()
+{
+    QCOMPARE(sr::shortYLabel(u"Intensity (Jy/beam)"_s), u"Jy/beam"_s);
+    QCOMPARE(sr::shortYLabel(u"Mean value"_s), u"Mean value"_s);
+    QCOMPARE(sr::shortYLabel(u"Flux ()"_s), u"Flux ()"_s);
+}

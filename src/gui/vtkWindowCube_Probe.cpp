@@ -590,6 +590,28 @@ void vtkWindowCube::updateProbePlot()
     this->applyProbeSpectrum(spectral, values, this->probeVoxel);
 }
 
+void vtkWindowCube::remapLiveProbeSpectrum()
+{
+    if (m_spectrumLiveId.isEmpty() || m_lastProbeValues.isEmpty())
+        return;
+    const int channels = ui->spinSlice->maximum();
+    if (m_lastProbeValues.size() != channels) {
+        this->updateProbePlot();   // a cut of the cube: its own channels, read again
+        return;
+    }
+    QVector<double> key(channels);
+    for (int z = 0; z < channels; ++z) {
+        bool ok = false;
+        key[z] = this->spectralAxisValue(z, &ok);
+        if (!ok)
+            key[z] = z;
+    }
+    m_lastProbeKey = key;
+    m_lastProbeXLabel = this->spectralAxisTitle().isEmpty() ? u"Spectral axis"_s
+                                                            : this->spectralAxisTitle();
+    this->updateLiveSpectrumPane(key, m_lastProbeValues, QString(), /*evenIfFrozen=*/true);
+}
+
 void vtkWindowCube::requestProbeSpectrumFromBackend()
 {
     if (this->remoteDatasetId.isEmpty() || this->remoteBackendUrl.isEmpty())

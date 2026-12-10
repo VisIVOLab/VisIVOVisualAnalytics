@@ -881,6 +881,7 @@ private:
     };
     QList<visivo::spectrumrow::Curve> spectrumRowCurves() const;   ///< the row's products as curves
     void applyRowOverlays(const RowPlot &plot);   ///< the curves laid over a plot's main one
+    void applyRowPlotStyles();                    ///< shared x axis on the bottom plot, minimum heights
     QList<RowPlot> m_rowPlots;
     QString m_rowAxisKey;                     ///< the cube's spectral axis the plots were grouped under
     QString currentRowAxisKey() const;
@@ -892,7 +893,8 @@ private:
     bool m_rowSyncingX{ false };              ///< echo guard of the linked x range
     bool m_rowBuilt{ false };
     QPointer<QSplitter> m_gridSplitter;       ///< vertical: the main splitter, then the row
-    QPointer<QSplitter> m_rowTracks;          ///< vertical: the row's plots
+    QPointer<class QScrollArea> m_rowScroll;  ///< scrolls the plots when they do not fit the row
+    QPointer<QWidget> m_rowTracks;            ///< the plots, stacked (the scroll area's widget)
     QPointer<QComboBox> m_rowModeCombo;
     /// The other regions' live spectra laid over the selected region's (Tools ▸ Regions ▸
     /// Overlay All Region Spectra), as curves: for a pane (applyLiveRegionOverlay) and for the
@@ -993,6 +995,10 @@ private:
     void stopLiveSpectrum();    ///< drop the live pane + tree entry
     /// @p evenIfFrozen: the curve IS the frozen pixel's (a backend reply that
     /// arrived after the click that froze the probe), so it is shown anyway.
+    /// The spectral axis changed: the live probe spectrum is drawn again on it. It is one pixel's
+    /// measurement; only its x values depend on the axis, so they are re-derived and the values
+    /// kept (no new request). A probe over a part of the cube is read again instead.
+    void remapLiveProbeSpectrum();
     void updateLiveSpectrumPane(const QVector<double> &key, const QVector<double> &values,
                                 const QString &pixelLabel, bool evenIfFrozen = false);
     // Last probe spectrum captured for pinning (filled on every probe update).

@@ -34,4 +34,14 @@ private slots:
     void state_aGarbledTokenReadsAsTheDefault();
     void state_theDefaultIsNotWritten();
     void mode_tokens();
+    void curveKeys_anEmptyTitleIsTheCubesOwnAxis();
+    void curveKeys_theRecordedUnitWinsOverTheTitle();
+    void layout_sameCurvesOnAnotherAxisAreNotTheSamePlot();
+    void layout_theLiveCurveBecomingPrimaryChangesTheLayout();
+    void layout_theOrderOfTheOverlaysDoesNotMatter();
+    void layout_aFrequencySwitchKeepsTheCursorOnTheLiveCurve();
+    void xAxis_onlyTheBottomOfARunShowsIt();
+    void xAxis_aPlotOnAnotherAxisShowsItsOwn();
+    void plotHeight_leavesRoomForTheAxisOfTheBottomPlot();
+    void yTitle_stackedPlotsShowTheUnitOnly();
 };

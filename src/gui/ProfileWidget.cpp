@@ -8,6 +8,7 @@
 
 #include "AnalysisParamStore.h"
 #include "SpectralUnitConvert.h"
+#include "SpectrumRowModel.h"
 
 #include <QApplication>
 #include <QColor>
@@ -307,6 +308,8 @@ void ProfileWidget::setupSpectrumPlot()
             new QCPTextElement(ui->plot1, u"Spectral Profile"_s));
     ui->plot1->xAxis->setLabel(xLabel);
     ui->plot1->yAxis->setLabel(yLabel);
+    m_xLabelText = xLabel;
+    m_yLabelText = yLabel;
 }
 
 void ProfileWidget::setupSpectrumPlot(const QString &xLabel, const QString &yLabel)
@@ -341,8 +344,9 @@ void ProfileWidget::setupSpectrumPlot(const QString &xLabel, const QString &yLab
     ui->plot1->plotLayout()->insertRow(0);
     auto *titleEl = new QCPTextElement(ui->plot1, u"Spectral Profile"_s);
     ui->plot1->plotLayout()->addElement(0, 0, titleEl);
-    ui->plot1->xAxis->setLabel(xLabel.isEmpty() ? u"Spectral axis"_s : xLabel);
-    ui->plot1->yAxis->setLabel(yLabel.isEmpty() ? u"Intensity"_s : yLabel);
+    m_xLabelText = xLabel.isEmpty() ? u"Spectral axis"_s : xLabel;
+    m_yLabelText = yLabel.isEmpty() ? u"Intensity"_s : yLabel;
+    this->applyAxisTitles();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -712,7 +716,7 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
     // stored as coordinates ON THAT AXIS (rest frequency + redshift + unit have
     // already been folded in), so a slot reused for a channel-axis product would
     // keep drawing them at meaningless positions. Drop them rather than lie.
-    const QString prevX = ui->plot1->xAxis->label();
+    const QString prevX = m_xLabelText;
     const QString newX = xLabel.isEmpty() ? u"Spectral axis"_s : xLabel;
     if (!prevX.isEmpty() && prevX != newX) {
         clearLineIdOverlay();
@@ -726,12 +730,68 @@ void ProfileWidget::setSpectrumAxisLabels(const QString &xLabel, const QString &
         m_axisUnit.clear();
         m_axisRestFreqHz = 0.0;
     }
-    ui->plot1->xAxis->setLabel(newX);
-    ui->plot1->yAxis->setLabel(yLabel.isEmpty() ? u"Intensity"_s : yLabel);
+    m_xLabelText = newX;
+    m_yLabelText = yLabel.isEmpty() ? u"Intensity"_s : yLabel;
+    this->applyAxisTitles();
     // Mirror setupSpectrumPlot's CSV-header cache so a reused slot exports the CURRENT product's
     // axis names, not the first product's.
     m_lastSpectrumXLabel = xLabel.isEmpty() ? u"spectral_axis"_s : xLabel;
     m_lastSpectrumYLabel = yLabel.isEmpty() ? u"intensity"_s     : yLabel;
+    ui->plot1->replot();
+}
+
+void ProfileWidget::applyAxisTitles()
+{
+    if (!ui->plot1)
+        return;
+    const bool showX = !m_stacked || m_stackShowsX;
+    ui->plot1->xAxis->setLabel(showX ? m_xLabelText : QString());
+    ui->plot1->yAxis->setLabel(m_stacked ? visivo::spectrumrow::shortYLabel(m_yLabelText)
+                                         : m_yLabelText);
+}
+
+void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
+{
+    if (!ui->plot1)
+        return;
+    if (!m_baseStyleSaved) {
+        m_baseStyleSaved = true;
+        m_baseTickFont = ui->plot1->xAxis->tickLabelFont();
+        m_baseLabelFont = ui->plot1->xAxis->labelFont();
+        m_baseLayoutMargins = ui->plot1->plotLayout()->margins();
+        if (auto *te = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
+            m_baseTitleFont = te->font();
+            m_baseTitleMargins = te->margins();
+        }
+    }
+    if (m_stacked == stacked && m_stackShowsX == showXAxis)
+        return;
+    m_stacked = stacked;
+    m_stackShowsX = showXAxis;
+    const bool showX = !stacked || showXAxis;
+    QFont tick = m_baseTickFont, label = m_baseLabelFont;
+    // A font set in pixels has no point size to shrink: it keeps its size.
+    if (stacked && tick.pointSizeF() > 0)
+        tick.setPointSizeF(std::max(6.0, tick.pointSizeF() - 1.5));
+    if (stacked && label.pointSizeF() > 0)
+        label.setPointSizeF(std::max(6.0, label.pointSizeF() - 1.5));
+    for (QCPAxis *axis : { ui->plot1->xAxis, ui->plot1->yAxis }) {
+        axis->setTickLabelFont(tick);
+        axis->setLabelFont(label);
+        axis->setLabelPadding(stacked ? 1 : 0);
+        axis->setPadding(0);
+    }
+    // The tick labels of the shared x axis only where it is drawn: the plots above it sit tight.
+    ui->plot1->xAxis->setTickLabels(showX);
+    ui->plot1->plotLayout()->setMargins(stacked ? QMargins(3, 1, 3, 1) : m_baseLayoutMargins);
+    if (auto *te = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
+        QFont f = m_baseTitleFont;
+        if (stacked && f.pointSizeF() > 0)
+            f.setPointSizeF(std::max(7.0, f.pointSizeF() - 3.0));
+        te->setFont(f);
+        te->setMargins(stacked ? QMargins(0, 0, 0, 0) : m_baseTitleMargins);
+    }
+    this->applyAxisTitles();
     ui->plot1->replot();
 }
 

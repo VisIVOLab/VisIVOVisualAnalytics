@@ -11716,7 +11716,17 @@ void vtkWindowCube::syncSessionTreeToActivePane()
     // both on activePaneChanged (index change) AND from refreshPaneChrome, since a view
     // swap / 3D⇄2D toggle mutates m_slots[active].view WITHOUT changing the index — the
     // tree highlight would otherwise stay on the previous row.
-    if (!m_workspaceChrome || m_activePane < 0 || m_activePane > 3)
+    if (!m_workspaceChrome)
+        return;
+    // The spectrum row is the selected pane (#843): the row of the spectrum its plot draws.
+    if (m_rowSelected && spectrumRowOpen()) {
+        QString rowPid;
+        if (this->rowInspectorTarget(&rowPid, /*selected=*/true) && !rowPid.isEmpty()) {
+            m_workspaceChrome->selectSessionRowForView(QString(), rowPid);
+            return;
+        }
+    }
+    if (m_activePane < 0 || m_activePane > 3)
         return;
     const PaneView &v = m_slots[m_activePane].view;
     QString tag, pid;
@@ -15764,7 +15774,8 @@ void vtkWindowCube::applyMomentToolGate()
     // their views are still assigned, so a tool already armed on one of them
     // survives the zoom untouched — its pane comes back on Esc. Nothing new may
     // arm against a view that cannot be seen.
-    const bool zoomed = (m_maximizedPane >= 0);
+    // (The spectrum row maximised hides the panes the same way: #843.)
+    const bool zoomed = (m_maximizedPane >= 0) || (m_paneGrid && m_paneGrid->rowMaximised());
     const bool keepArmedSlice = !d.slice2dTools && zoomed && viewAssigned(ViewId::Slice2D);
     const bool keepArmed3d = !d.view3dTools && zoomed && viewAssigned(ViewId::View3D);
 

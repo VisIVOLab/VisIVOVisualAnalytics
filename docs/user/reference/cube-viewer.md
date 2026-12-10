@@ -741,14 +741,21 @@ whatever the layout.
   with a legend. *Split* draws one plot per spectrum, stacked, sharing the
   spectral axis (zoom or drag one and the others follow) and the channel cursor,
   each with its own value axis, so spectra of very different amplitude stay
-  readable; the plots share the row's height. Spectra in another unit (one
+  readable. Only the bottom plot shows the spectral-axis labels and title; the
+  plots above it are tight, and none is shorter than about 85 px. When the plots
+  do not fit the row it scrolls instead of squashing them. Spectra in another unit (one
   saved before the display unit was switched) or on another spectral axis (a
   stack over channels) are never drawn on one axis: they are split even in
   *Layered*, and the header says *split by unit*.
+- Switching the spectral axis (*WCS ▸ Spectral Axis*) draws the live spectrum
+  again on the new axis, with its channel cursor. Spectra you kept are records:
+  they keep the axis they were measured on, so they are not drawn on the same
+  axis and have no cursor on a different one.
 - The dashed line is the channel of the slice, and a click on a plot (without
   dragging) moves the slice to that channel. Both stay linked while the slice
   is in view.
-- Click the row or a plot to make it the selected pane: *Inspector ▸ Analysis ▸
+- Click the row or a plot to make it the selected pane: Session Data selects
+  that plot's spectrum (in *Split*, the one you clicked) and *Inspector ▸ Analysis ▸
   SPECTRUM* then acts on that plot's main curve (the live spectrum when the
   plot has one, else the first added), and *File ▸ Export Selected View* saves
   its CSV. To fit or smooth one spectrum of several, split them or put it in a

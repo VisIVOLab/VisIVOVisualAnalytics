@@ -118,6 +118,11 @@ public:
     /// Set the x range. A change emits xRangeChanged like a drag does, so the one that links
     /// the plots guards against the echo.
     void setSpectrumXRange(double lower, double upper);
+    /// For a plot stacked with others in the spectrum row (#843): they share one x axis, so only
+    /// the bottom plot of a run (@p showXAxis) keeps the x tick labels and title; the others
+    /// drop them, take smaller fonts, a short value-axis title and tight margins, so a short plot
+    /// stays readable. @p stacked false gives the plot back its usual look.
+    void setStackedStyle(bool stacked, bool showXAxis);
 
     /// Give the widget the backend coordinates so the "Fit Gaussian" button can
     /// call POST /v1/spectral/linefit on the current spectrum. Without this the
@@ -282,6 +287,13 @@ private:
     QCPItemLine *refLineY;
     QCPItemLine *m_channelMarker{ nullptr };
     QList<QMetaObject::Connection> m_linkConnections;   ///< setLinkedAxisSignals(true)
+    QString m_xLabelText, m_yLabelText;   ///< the axis titles as set (the plot shows less when stacked)
+    bool m_stacked{ false };
+    bool m_stackShowsX{ true };
+    bool m_baseStyleSaved{ false };       ///< the look before setStackedStyle changed it
+    QFont m_baseTickFont, m_baseLabelFont, m_baseTitleFont;
+    QMargins m_baseLayoutMargins, m_baseTitleMargins;
+    void applyAxisTitles();
     QPoint m_clickPress;                                 ///< where the last left press landed
     UsageMode usageMode{ UsageMode::ProbeLive };
 

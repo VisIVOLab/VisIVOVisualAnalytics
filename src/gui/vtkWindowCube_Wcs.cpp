@@ -1607,6 +1607,9 @@ void vtkWindowCube::applySpectralAxisChange()
     // The channel scrubber(s) at the bottom of the views name the channel by it too.
     for (ChannelOverlay *co : this->channelOverlays())
         co->setSpectralLabel(ui->lineSpectral->text());
+    // The live probe spectrum first, so the plots that draw it (a pane, the spectrum row) are
+    // laid out for the axis once, with its curve already on it.
+    this->remapLiveProbeSpectrum();
     this->refreshSpectralAxisUi();
     this->pushSpectralAxisContext(this->probePlotWidget);
     this->refresh3dWcsAxesIfShown();

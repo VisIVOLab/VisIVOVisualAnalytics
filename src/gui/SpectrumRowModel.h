@@ -97,6 +97,60 @@ inline QString unitOfAxisTitle(const QString &title)
     return title.mid(open + 1, close - open - 1).trimmed().toLower();
 }
 
+/// The x key of a curve: the spectral axis its title names, or the cube's own when it names none.
+/// Plots on one key share an x axis, and the channel cursor is drawn only on the key that is the
+/// cube's current one.
+inline QString curveX(const QString &xTitle, const QString &cubeAxis)
+{
+    return xTitle.isEmpty() ? cubeAxis : xTitle;
+}
+
+/// The y key of a curve: the unit the product was recorded in (when it says), else the unit its
+/// value-axis title names, else the cube's own.
+inline QString curveY(const QString &recordedUnit, const QString &yTitle, const QString &cubeUnit)
+{
+    const QString unit = !recordedUnit.isEmpty() ? recordedUnit : unitOfAxisTitle(yTitle);
+    return unit.isEmpty() ? cubeUnit : unit;
+}
+
+/// What a plot of the row is, for comparing the layout a set of curves would have with the one on
+/// screen: the products it draws (main curve first, the rest in any order) and its x key.
+struct PlotSig
+{
+    QStringList ids;
+    QString primary;
+    QString x;
+};
+
+/// Plots are stacked and share their x axis: only the bottom one of a run on the same axis
+/// shows its tick labels and title, the others are tight above it. @p xKeys is each plot's x key,
+/// top to bottom.
+inline QList<bool> showXAxis(const QStringList &xKeys)
+{
+    QList<bool> out;
+    for (int i = 0; i < xKeys.size(); ++i)
+        out << (i + 1 == xKeys.size() || xKeys[i + 1] != xKeys[i]);
+    return out;
+}
+
+/// The least a stacked plot is tall (px): below it the row scrolls rather than squashing them.
+constexpr int kMinPlotHeight = 84;
+/// What the plot that shows the x axis needs on top of that, for the tick labels and the title.
+constexpr int kXAxisAllowance = 40;
+
+/// The value axis title of a stacked plot, as short as it can be: the unit in the last pair of
+/// parentheses ("Intensity (Jy/beam)" -> "Jy/beam", case kept), or the whole title when it has
+/// none. A rotated "Intensity (Jy/beam)" is longer than a plot a few dozen pixels tall.
+inline QString shortYLabel(const QString &title)
+{
+    const qsizetype close = title.lastIndexOf(QLatin1Char(')'));
+    const qsizetype open = close > 0 ? title.lastIndexOf(QLatin1Char('('), close) : -1;
+    if (open < 0 || close < open)
+        return title;
+    const QString unit = title.mid(open + 1, close - open - 1).trimmed();
+    return unit.isEmpty() ? title : unit;
+}
+
 /// The curves of the row as plots: each plot is a list of indexes into @p curves, in the
 /// order the curves were added. Layered puts every curve in one plot, except that curves
 /// that cannot share an axis (another unit of the value, or another spectral axis) are never
@@ -163,6 +217,42 @@ inline int groupOf(const QList<Curve> &curves, const QList<QList<int>> &groups, 
             if (curves[i].id == id)
                 return g;
     return -1;
+}
+
+inline QList<PlotSig> plotSignatures(const QList<Curve> &curves, const QList<QList<int>> &groups)
+{
+    QList<PlotSig> out;
+    for (const QList<int> &g : groups) {
+        PlotSig s;
+        const int primaryAt = primaryOfGroup(curves, g);
+        for (int i : g)
+            s.ids << curves[i].id;
+        s.ids.sort();
+        if (primaryAt >= 0) {
+            s.primary = curves[g[primaryAt]].id;
+            s.x = curves[g[primaryAt]].x;
+        }
+        out << s;
+    }
+    return out;
+}
+
+/// True when the plots on screen already are @p wanted. A curve whose axis title changed (the
+/// live spectrum, drawn again on another spectral axis) is NOT the same plot: its x key, which
+/// the channel cursor is tied to, is stale.
+inline bool layoutMatches(const QList<PlotSig> &onScreen, const QList<PlotSig> &wanted)
+{
+    if (onScreen.size() != wanted.size())
+        return false;
+    for (int i = 0; i < wanted.size(); ++i) {
+        QStringList have = onScreen[i].ids, want = wanted[i].ids;
+        have.sort();
+        want.sort();
+        if (have != want || onScreen[i].primary != wanted[i].primary
+            || onScreen[i].x != wanted[i].x)
+            return false;
+    }
+    return true;
 }
 
 /// Distinct curve colours of a layered plot (hex), the live preview's blue first. Cycles.

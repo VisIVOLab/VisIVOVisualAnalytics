@@ -1350,8 +1350,22 @@ pane under the 1 / 2 / 4 grid:
   "overlay all regions" curves (`liveRegionOverlayCurves()`, shared with the
   pane path) are added when that plot's main curve is the live region.
 - **Live updates** go through `refreshSpectrumRowCurve(id)`: it relays out
-  (`rebuildSpectrumRow()`) only when the grouping changed (a unit switch), else
-  pushes that curve's data into its plot.
+  (`rebuildSpectrumRow()`) only when the layout changed (`plotSignatures()` /
+  `layoutMatches()`: the products of each plot, its main curve and its x key, so
+  a live curve drawn again on another spectral axis counts), else pushes that
+  curve's data into its plot. A spectral-axis switch re-derives the live probe
+  curve's x values first (`remapLiveProbeSpectrum()`); kept spectra stay
+  records on their own axis.
+- **Stacking.** The plots are in a `QScrollArea`, each at least
+  `kMinPlotHeight` tall (the one showing the x axis `kXAxisAllowance` more).
+  `showXAxis()` says which plots keep the x tick labels and title (the bottom of
+  a run on one axis); `ProfileWidget::setStackedStyle()` hides them on the
+  others and tightens fonts and margins.
+- **Selection.** `selectSpectrumRow()` also selects the plot's spectrum in
+  Session Data (`syncSessionTreeToActivePane()` has a row branch), so the tree
+  and Inspector Provenance follow. Closing or maximising the row re-runs
+  `applyMomentToolGate()` (a maximised row counts as zoomed, like a maximised
+  pane).
 - **Channel cursor.** Plots whose x axis is the cube's own show the slice's
   channel as a dashed line (`updateRowChannelCursor()` on `spinSlice`), and a
   click that did not drag (`ProfileWidget::channelPicked`, enabled by
