@@ -1658,7 +1658,6 @@ protected:
     // A field added with Add Field (#825): the card selected in FIELDS is what the panel
     // edits, on that field's plane of the slice on screen.
     QString m_lutPanelField;                              ///< the field the Field target is bound to
-    vtkSmartPointer<vtkImageData> m_lutPanelFieldImage;   ///< keeps the plane the editor reads alive
     void onFieldLutEdited(LUTCustomizerWidget *editor, const QString &fieldName);
     /// The panel edits @p fieldName's colour map (this window's own field: the active pane's).
     void followFieldInLutPanel(const QString &fieldName);
@@ -1666,6 +1665,9 @@ protected:
     void editFieldColourMap(const QString &fieldName);
     void showFieldLUTCustomizer();
     QPointer<LUTCustomizerDialog> m_fieldLutCustomizer;
+    QString m_fieldLutCustomizerField;   ///< the field the floating editor was opened on
+    /// Let the colour map editors (panel and floating) go of @p fieldName's plane and table.
+    void releaseFieldFromLutEditors(const QString &fieldName);
     QPointer<ProfileWidget> profileWidget;
     QPointer<ProfileWidget> probePlotWidget;
     /// The region spectrum product probePlotWidget shows last, so a

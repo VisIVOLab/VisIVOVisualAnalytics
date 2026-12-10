@@ -70,6 +70,10 @@ public:
     /// user chose from a colour map or scale edit that only rewrote the same table.
     bool rangeEdited() const { return m_rangeEdited; }
 
+    /// Let go of the image and the table (the layer they belonged to is gone) and
+    /// disable the controls until the next init().
+    void unbind();
+
 signals:
     void lutUpdated();
     // The Close button was pressed; the host decides what closing means.

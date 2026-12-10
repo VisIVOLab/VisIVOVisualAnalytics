@@ -526,6 +526,15 @@ void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, doub
     this->plotHistogram();
 }
 
+void LUTCustomizerWidget::unbind()
+{
+    this->dataset = nullptr;
+    this->lut = nullptr;
+    this->m_backendHist.reset();
+    this->m_rangeEdited = false;
+    this->setEnabled(false);
+}
+
 void LUTCustomizerWidget::resetMin()
 {
     m_rangeEdited = true;

@@ -2,18 +2,23 @@
 
 #include "LUTCustomizerDialog.h"
 #include "LUTCustomizerWidget.h"
+#include "FieldSelection.h"
 #include "LutPanelDock.h"
 #include "Pane2DView.h"
 
 #include <vtkAlgorithm.h>
+#include <vtkDataArray.h>
 #include <vtkImageData.h>
 #include <vtkLookupTable.h>
 #include <vtkNew.h>
+#include <vtkPointData.h>
 #include <vtkRenderer.h>
 #include <vtkTrivialProducer.h>
 
 #include <QStatusBar>
 #include <QToolButton>
+
+#include <cmath>
 
 using namespace Qt::StringLiterals;
 
@@ -214,7 +219,6 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
         this->m_lutPanelBound = LutPanelTarget::None;
         this->m_lutPanelImage = nullptr;
         this->m_lutPanelLut = nullptr;
-        this->m_lutPanelFieldImage = nullptr;
         return;
     }
 
@@ -226,9 +230,6 @@ void vtkWindowCube::bindLutPanel(bool force, LutPanelTarget only)
     this->m_lutPanelImage = image;
     this->m_lutPanelLut = lut;
     this->m_lutPanelPane = pane;
-    // The field's planes are cached and let go as the slice moves: the editor reads this one
-    // until it is bound to another.
-    this->m_lutPanelFieldImage = target == LutPanelTarget::Field ? image : nullptr;
 
     switch (target) {
     case LutPanelTarget::Slice:
@@ -274,6 +275,27 @@ void vtkWindowCube::followFieldInLutPanel(const QString &fieldName)
     this->bindLutPanel(/*force=*/true);
 }
 
+void vtkWindowCube::releaseFieldFromLutEditors(const QString &fieldName)
+{
+    if (m_lutPanelField == fieldName) {
+        if (m_lutPanelWant == LutPanelTarget::Field)
+            m_lutPanelWant = LutPanelTarget::None;
+        if (m_lutPanelBound == LutPanelTarget::Field) {
+            m_lutPanelBound = LutPanelTarget::None;
+            m_lutPanelImage = nullptr;
+            m_lutPanelLut = nullptr;
+            if (m_lutPanel)
+                m_lutPanel->editor()->unbind();
+        }
+        m_lutPanelField.clear();
+    }
+    if (m_fieldLutCustomizer && m_fieldLutCustomizerField == fieldName) {
+        m_fieldLutCustomizer->close();
+        m_fieldLutCustomizer->editor()->unbind();
+        m_fieldLutCustomizerField.clear();
+    }
+}
+
 void vtkWindowCube::editFieldColourMap(const QString &fieldName)
 {
     if (!this->fieldNamed(fieldName))
@@ -298,10 +320,11 @@ void vtkWindowCube::showFieldLUTCustomizer()
         this->m_fieldLutCustomizer = new LUTCustomizerDialog(this);
         QObject::connect(this->m_fieldLutCustomizer, &LUTCustomizerDialog::lutUpdated, this, [this]() {
             if (this->m_fieldLutCustomizer)
-                this->onFieldLutEdited(this->m_fieldLutCustomizer->editor(), this->m_lutPanelField);
+                this->onFieldLutEdited(this->m_fieldLutCustomizer->editor(),
+                                       this->m_fieldLutCustomizerField);
         });
     }
-    this->m_lutPanelFieldImage = *plane;   // the dialog reads it until it is closed or rebound
+    this->m_fieldLutCustomizerField = f->name;
     this->m_fieldLutCustomizer->init(plane->Get(), f->lut, f->scale, f->scaleGamma);
     this->m_fieldLutCustomizer->show();
     this->m_fieldLutCustomizer->raise();
@@ -323,9 +346,19 @@ void vtkWindowCube::onFieldLutEdited(LUTCustomizerWidget *editor, const QString 
     f->scaleChosen = true;
     const bool ranged = editor->rangeEdited();
     if (ranged) {
+        // A typed or dragged end is the user's; an end put back on the plane's own extreme
+        // (the editor's reset) is "auto" again and follows the next planes.
         const double *r = f->lut->GetTableRange();
-        f->lo = r[0];
-        f->hi = r[1];
+        double own[2] = { 1.0, -1.0 };
+        const auto plane = f->slices.constFind(this->fieldSliceKey(this->m_displayedSliceIndex));
+        if (plane != f->slices.constEnd() && (*plane)->GetPointData()
+            && (*plane)->GetPointData()->GetScalars())
+            (*plane)->GetPointData()->GetScalars()->GetFiniteRange(own, 0);
+        if (!(own[1] >= own[0]))   // a plane with no finite value: nothing to match
+            own[0] = own[1] = std::nan("");
+        const auto typed = visivo::fields::rangeAfterEditor(r[0], r[1], own[0], own[1]);
+        f->lo = typed.lo;
+        f->hi = typed.hi;
     }
     f->sliceRangeKnown = false;
     this->fieldLookChanged(f, /*rebuild3d=*/ranged);

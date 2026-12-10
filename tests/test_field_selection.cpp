@@ -8,6 +8,8 @@
 
 #include <QTest>
 
+#include <cmath>
+
 using namespace visivo::fields;
 
 void TestFieldSelection::aWantedFieldTheViewHasIsDetailed()
@@ -68,4 +70,25 @@ void TestFieldSelection::layerControls_showOnlyWithAnAddedField()
     QVERIFY(!visivo::fields::showsLayerControls(0));   // "Add Field..." alone
     QVERIFY(visivo::fields::showsLayerControls(1));    // this window's variable and one more
     QVERIFY(visivo::fields::showsLayerControls(3));
+}
+
+void TestFieldSelection::anEndResetToThePlanesExtremeIsAutoAgain()
+{
+    // Typed Min, Max left on the plane's own: only Min is the user's.
+    auto r = rangeAfterEditor(2.0, 10.0, 0.5, 10.0);
+    QVERIFY(r.lo && *r.lo == 2.0);
+    QVERIFY(!r.hi);
+    // Both ends reset (the editor's two reset buttons): both auto.
+    r = rangeAfterEditor(0.5, 10.0, 0.5, 10.0);
+    QVERIFY(!r.lo && !r.hi);
+    // Neither at the plane's extreme: both typed.
+    r = rangeAfterEditor(1.0, 5.0, 0.5, 10.0);
+    QVERIFY(r.lo && r.hi);
+    // A plane with no finite value (own range 1..-1 as GetFiniteRange leaves it, or NaN)
+    // never matches: the ends stay as the user left them.
+    r = rangeAfterEditor(0.0, 1.0, std::nan(""), std::nan(""));
+    QVERIFY(r.lo && r.hi);
+    // Tiny values compare relatively, not by a fixed tolerance.
+    r = rangeAfterEditor(1e-20, 1.0, 2e-20, 1.0);
+    QVERIFY(r.lo);
 }

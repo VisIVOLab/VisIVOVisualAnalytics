@@ -72,6 +72,7 @@ private slots:
     void initTestCase();
     void dialogHostsTheEditorAndKeepsItsApi();
     void dialogKeepsApplyAndNeedsIt();
+    void unbindLetsGoOfTheLayersImageAndTable();
     void panelEditorEditsLive();
     void bindingTheEditorIsNotAnEdit();
     void aTypedRangeAppliesWhenTheFieldIsLeft();
@@ -127,6 +128,27 @@ void TestLutPanel::dialogKeepsApplyAndNeedsIt()
     apply->click();
     QCOMPARE(updated.count(), 1);
     QCOMPARE(dialog.scaleMode(), LutScale::Mode::Sqrt);
+}
+
+void TestLutPanel::unbindLetsGoOfTheLayersImageAndTable()
+{
+    // A layer removed while the editor is bound to it (a field of the cube window): the
+    // editor must not keep its plane or its table alive.
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    const int imageRefs = image->GetReferenceCount();
+    const int lutRefs = lut->GetReferenceCount();
+    editor.unbind();
+    QCOMPARE(image->GetReferenceCount(), imageRefs - 1);
+    QCOMPARE(lut->GetReferenceCount(), lutRefs - 1);
+    QVERIFY(!editor.isEnabled());
+    // Bound again, it works as before.
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    editor.setEnabled(true);
+    QCOMPARE(editor.scaleMode(), LutScale::Mode::Linear);
 }
 
 void TestLutPanel::panelEditorEditsLive()
