@@ -9,11 +9,14 @@
 #include <vtkCoordinate.h>
 #include <vtkImageData.h>
 #include <vtkRenderWindow.h>
+#include <vtkProp.h>
+#include <vtkPropCollection.h>
 #include <vtkRenderer.h>
 #include <vtkTextProperty.h>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -497,6 +500,37 @@ std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx
     pose.parallelScale = camera->GetParallelScale();
     return visivo::colourbar::projectedRightPx(pose, { b[0], b[1], b[2], b[3], b[4], b[5] }, widthPx,
                                                heightPx);
+}
+
+std::optional<double> DataRightCache::get(vtkRenderer *renderer, double widthPx, double heightPx)
+{
+    auto *camera = renderer ? renderer->GetActiveCamera() : nullptr;
+    if (!camera)
+        return std::nullopt;
+    // What can change the answer without a new frame being asked for: the props and their marks.
+    unsigned long long stamp = 0;
+    vtkPropCollection *props = renderer->GetViewProps();
+    props->InitTraversal();
+    while (vtkProp *prop = props->GetNextProp())
+        stamp = stamp * 31u + prop->GetMTime() + (prop->GetVisibility() ? 1u : 0u);
+    const long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now().time_since_epoch())
+                                    .count();
+    const bool same = renderer == m_renderer && camera->GetMTime() == m_cameraMTime
+            && renderer->GetMTime() == m_rendererMTime && stamp == m_propsStamp
+            && widthPx == m_width && heightPx == m_height && m_madeAtMs >= 0
+            && nowMs - m_madeAtMs < 1000;
+    if (same)
+        return m_result;
+    m_renderer = renderer;
+    m_cameraMTime = camera->GetMTime();
+    m_rendererMTime = renderer->GetMTime();
+    m_propsStamp = stamp;
+    m_width = widthPx;
+    m_height = heightPx;
+    m_madeAtMs = nowMs;
+    m_result = projectedDataRightPx(renderer, widthPx, heightPx);
+    return m_result;
 }
 
 }  // namespace CubeGeom

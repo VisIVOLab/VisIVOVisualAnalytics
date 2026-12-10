@@ -1,9 +1,12 @@
 #include "vtkWindowCube.h"
 #include <QOpenGLWidget>
 #include <QPointer>
+#include <memory>
 
 #include "ColourBarColumn.h"
 #include "Bar3dPlacement.h"
+#include "RaytraceViewport.h"
+#include "RenderBackground.h"
 #include "LutColourBar.h"
 #include "BackendLocality.h"
 #include "app/BackendWording.h"
@@ -825,21 +828,33 @@ void vtkWindowCube::setupWorkspaceDocks()
     // edge when a zoom or a pan brings the data up to them (the local view's camera is read
     // after each frame; a streamed or ray-traced page keeps the framed position).
     this->m_barColumn3d = ColourBarColumn::wrapOverlay(this->m_renderStack);
-    this->m_barColumn3d->setBackground(QColor::fromRgbF(0.0, 0.0, 0.0157));   // the renderer's
     this->m_renderHost = this->m_barColumn3d->parentWidget();
     // The channel slider spans the view and its strip (see channelOverlay): the
     // bars stand clear of it.
     ColourBarColumn::setBottomReserve(this->m_barColumn3d, ChannelOverlay::reservedHeight());
-    this->m_barColumn3d->setDataRightProvider([this]() -> std::optional<double> {
-        if (!this->m_renderStack || this->m_renderStack->currentWidget() != ui->vtkCube)
-            return std::nullopt;
-        auto *rw = ui->vtkCube->renderWindow();
-        auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
-        return CubeGeom::projectedDataRightPx(ren, ui->vtkCube->width(), ui->vtkCube->height());
-    });
+    // Page 0 of the stack is the local container that holds ui->vtkCube: that is the page whose
+    // camera the client knows (the container, not the render widget inside it, is what the
+    // stack shows).
+    {
+        auto cache = std::make_shared<CubeGeom::DataRightCache>();
+        this->m_barColumn3d->followLocalCamera(
+                this->m_renderStack, this->m_renderStack->widget(0), ui->vtkCube,
+                [this, cache](int width, int height) -> std::optional<double> {
+                    auto *rw = ui->vtkCube->renderWindow();
+                    auto *ren = rw ? rw->GetRenderers()->GetFirstRenderer() : nullptr;
+                    return cache->get(ren, width, height);
+                });
+    }
     QObject::connect(ui->vtkCube, &QOpenGLWidget::frameSwapped, this, [column = QPointer(this->m_barColumn3d)]() {
         if (column)
             column->updateAside();
+    });
+    // The plate is the ground of the page on screen (visivo::renderbg), not a copy of it.
+    this->m_barColumn3d->followPageBackground(this->m_renderStack, [this](QWidget *page) {
+        const auto rgb = visivo::renderbg::cube(page == this->m_rtView.data()
+                                                        ? visivo::renderbg::Page::Raytraced
+                                                        : visivo::renderbg::Page::Local);
+        return QColor::fromRgbF(rgb[0], rgb[1], rgb[2]);
     });
     this->m_paneSplitter->addWidget(this->m_renderHost);    // 3D pane
     this->m_paneSplitter->addWidget(ui->vtkImage);          // 2D pane
@@ -1065,7 +1080,7 @@ void vtkWindowCube::setupRenderModeUi()
 void vtkWindowCube::setupCubeRenderer()
 {
     vtkNew<vtkRenderer> ren;
-    ren->SetBackground(0.0, 0.0, 0.0157);   // #000004 — scientific colormaps need black (VisivoTheme.h)
+    ren->SetBackground(visivo::renderbg::kCube[0], visivo::renderbg::kCube[1], visivo::renderbg::kCube[2]);   // #000004 — scientific colormaps need black (VisivoTheme.h)
 
     vtkNew<vtkGenericOpenGLRenderWindow> win;
     win->AddRenderer(ren);

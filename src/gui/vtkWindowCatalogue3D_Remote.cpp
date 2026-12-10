@@ -5,6 +5,7 @@
 
 #include "vtkWindowCatalogue3D.h"
 #include "CubeViewportGeometry.h"
+#include "RenderBackground.h"
 #include <QOpenGLWidget>
 #include "theme/DockWidgets.h"
 #include "WorkspaceChrome.h"
@@ -105,15 +106,30 @@ void vtkWindowCatalogue3D::setupRemoteRendering()
     // the framed position.
     this->m_barColumn = ColourBarColumn::wrapOverlay(this->m_renderStack);
     this->m_renderHost = this->m_barColumn->parentWidget();
-    this->m_barColumn->setBackground(QColor::fromRgbF(0.06, 0.06, 0.12));   // the renderer's
-    this->m_barColumn->setDataRightProvider([this]() -> std::optional<double> {
-        if (!this->m_renderStack || this->m_renderStack->currentWidget() != ui->vtk)
-            return std::nullopt;
-        return CubeGeom::projectedDataRightPx(this->renderer.Get(), ui->vtk->width(), ui->vtk->height());
-    });
-    QObject::connect(ui->vtk, &QOpenGLWidget::frameSwapped, this, [column = this->m_barColumn]() {
-        if (column)
-            column->updateAside();
+    {
+        auto cache = std::make_shared<CubeGeom::DataRightCache>();
+        this->m_barColumn->followLocalCamera(
+                this->m_renderStack, ui->vtk, ui->vtk,
+                [this, cache](int width, int height) -> std::optional<double> {
+                    return cache->get(this->renderer.Get(), width, height);
+                });
+    }
+    QObject::connect(ui->vtk, &QOpenGLWidget::frameSwapped, this,
+                     [column = QPointer<ColourBarColumn>(this->m_barColumn)]() {
+                         if (column)
+                             column->updateAside();
+                     });
+    // The plate is the ground of the page on screen: the local renderer's, the streamed
+    // session's (the backend's default, as the client sends none) or the ray-traced black.
+    this->m_barColumn->followPageBackground(this->m_renderStack, [this](QWidget *page) {
+        using visivo::renderbg::Page;
+        const bool traced = (this->m_rtView && page == this->m_rtView.data())
+                || (this->m_layersView && page == this->m_layersView.data());
+        const Page kind = traced ? Page::Raytraced
+                                 : (this->m_remoteWidget && page == this->m_remoteWidget.data() ? Page::Streamed
+                                                                                               : Page::Local);
+        const auto rgb = visivo::renderbg::particle(kind);
+        return QColor::fromRgbF(rgb[0], rgb[1], rgb[2]);
     });
     this->m_colorbar = new VolumeColorbar(this);
     this->m_colorbar->hide();

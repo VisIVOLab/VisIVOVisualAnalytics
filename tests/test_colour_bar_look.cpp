@@ -16,6 +16,7 @@
 #include <QEvent>
 #include <QImage>
 #include <QTemporaryDir>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QtTest>
 
@@ -109,6 +110,7 @@ private slots:
     void theBarFontIsTheScreensAndNotMonospace();
     void aLongDescriptionDoesNotWidenTheBar();
     void the3dBarsOverlayAFullWidthViewAndSlideAside();
+    void theOverlayFollowsThePageOnScreen();
     void a2dPaneStandsItsBarsBesideThePicture();
 };
 
@@ -639,6 +641,75 @@ void TestColourBarLook::the3dBarsOverlayAFullWidthViewAndSlideAside()
     QCOMPARE(shot.pixelColor(1, host->height() / 2).alpha(), 0);
 }
 
+
+void TestColourBarLook::theOverlayFollowsThePageOnScreen()
+{
+    namespace cb = visivo::colourbar;
+    // The 3-D windows' arrangement: a stack whose page 0 is a CONTAINER holding the render
+    // widget (the cube window), page 1 another page (streamed), page 2 a third (ray-traced).
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *stack = new QStackedWidget(&parent);
+    layout->addWidget(stack);
+    auto *local = new QWidget(stack);
+    auto *localLayout = new QVBoxLayout(local);
+    localLayout->setContentsMargins(0, 0, 0, 0);
+    auto *render = new QWidget(local);
+    localLayout->addWidget(render);
+    auto *streamed = new QWidget(stack);
+    auto *traced = new QWidget(stack);
+    stack->addWidget(local);
+    stack->addWidget(streamed);
+    stack->addWidget(traced);
+
+    ColourBarColumn *column = ColourBarColumn::wrapOverlay(stack);
+    ColourBarColumn::setBottomReserve(column, 300);
+    QWidget *host = column->parentWidget();
+    auto *bar = new VolumeColorbar(column);
+    bar->attachTo(column);
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    // The data reach is far right in this fake camera, whatever the page.
+    int asked = 0;
+    column->followLocalCamera(stack, local, render, [&asked](int, int) -> std::optional<double> {
+        ++asked;
+        return 5000.0;
+    });
+    column->followPageBackground(stack, [&](QWidget *page) {
+        return page == traced ? QColor(0, 0, 0) : page == streamed ? QColor(15, 15, 25) : QColor(0, 0, 4);
+    });
+    parent.resize(1100, 500);
+    parent.show();
+    QCoreApplication::processEvents();
+
+    // The local page is on screen: its camera is read through the container's page and the bars
+    // move aside.
+    column->updateAside();
+    QVERIFY(asked > 0);
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
+
+    // Another page: no camera is read and the bars keep their place; the plate colour follows.
+    stack->setCurrentWidget(streamed);
+    const int before = asked;
+    column->updateAside();
+    QCOMPARE(asked, before);
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), column->width()));
+    QCOMPARE(column->background(), QColor(15, 15, 25));
+    stack->setCurrentWidget(traced);
+    QCOMPARE(column->background(), QColor(0, 0, 0));
+    stack->setCurrentWidget(local);
+    QCOMPARE(column->background(), QColor(0, 0, 4));
+
+    // The plate never reaches into the strip a control keeps along the bottom: below the
+    // reserve the column is transparent, although the plate is padded past the bars.
+    QImage shot(column->size(), QImage::Format_ARGB32_Premultiplied);
+    shot.fill(Qt::transparent);
+    column->render(&shot, QPoint(), QRegion(), QWidget::RenderFlags());
+    const int floor = column->height() - 300;
+    QVERIFY(floor > 0);
+    const int x = bar->geometry().left() - 2;
+    QCOMPARE(shot.pixelColor(x, floor + 2).alpha(), 0);
+}
 
 void TestColourBarLook::a2dPaneStandsItsBarsBesideThePicture()
 {

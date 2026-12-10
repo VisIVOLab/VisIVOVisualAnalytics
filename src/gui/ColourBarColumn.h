@@ -12,6 +12,7 @@
 #include "VolumeColorbar.h"
 
 class QPainter;
+class QStackedWidget;
 
 /// The strip beside a view that holds its colour bars (issue #682): the bars
 /// are never drawn over the data. The view and the column sit side by side in
@@ -78,6 +79,17 @@ public:
     /// is not known, a streamed page: the bars then keep the position they have). Asked by
     /// updateAside().
     void setDataRightProvider(std::function<std::optional<double>()> provider);
+    /// Reads the camera of the LOCAL page for setDataRightProvider: `stack` holds the pages of the
+    /// 3-D view, `localPage` is the page (the stack's widget, not necessarily the render widget
+    /// inside it) that draws with the client's own camera, `view` the widget whose size the
+    /// projection is made for, and `dataRight` the data's projected right edge in a view of that
+    /// size. On any other page the bars keep the position they have. Both 3-D windows use this,
+    /// so the page they test is the one the stack really shows.
+    void followLocalCamera(QStackedWidget *stack, QWidget *localPage, QWidget *view,
+                           std::function<std::optional<double>(int widthPx, int heightPx)> dataRight);
+    /// Keeps the plate in the colour of the page on screen: `backgroundOf(page)` is asked now and
+    /// whenever the stack changes page.
+    void followPageBackground(QStackedWidget *stack, std::function<QColor(QWidget *page)> backgroundOf);
     /// Decides again whether the bars stand aside (with hysteresis) and places them; a window
     /// calls it after each frame of the 3-D view.
     void updateAside();

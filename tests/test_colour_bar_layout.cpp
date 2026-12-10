@@ -1,6 +1,7 @@
 #include "TestColourBarLayout.h"
 
 #include "gui/Bar3dPlacement.h"
+#include "gui/RenderBackground.h"
 #include "gui/ColourBarLayout.h"
 
 #include <QtTest>
@@ -662,4 +663,18 @@ void TestColourBarLayout::theProjectedDataRightFollowsTheCamera()
     visivo::framing::Camera flat = cam;
     flat.focal = flat.position;
     QVERIFY(!cb::projectedRightPx(flat, box, 1000, 500).has_value());
+}
+
+void TestColourBarLayout::thePlateIsTheGroundOfThePageOnScreen()
+{
+    namespace rb = visivo::renderbg;
+    // The cube window: one ground on the local and streamed pages, black on the ray-traced one.
+    QCOMPARE(rb::cube(rb::Page::Local), rb::kCube);
+    QCOMPARE(rb::cube(rb::Page::Streamed), rb::kCube);
+    QCOMPARE(rb::cube(rb::Page::Raytraced), rb::kRaytraced);
+    // The particle window: three different grounds, so the plate must follow the page.
+    QCOMPARE(rb::particle(rb::Page::Local), rb::kParticleLocal);
+    QCOMPARE(rb::particle(rb::Page::Streamed), rb::kParticleStreamed);
+    QCOMPARE(rb::particle(rb::Page::Raytraced), rb::kRaytraced);
+    QVERIFY(rb::kParticleLocal != rb::kParticleStreamed);
 }

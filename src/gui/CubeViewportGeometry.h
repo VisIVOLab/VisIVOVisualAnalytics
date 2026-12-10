@@ -171,6 +171,27 @@ bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx,
 /// Nothing without a renderer, with nothing visible or with a degenerate view.
 std::optional<double> projectedDataRightPx(vtkRenderer *renderer, double widthPx, double heightPx);
 
+/// projectedDataRightPx for a view asked after every frame (and after every recomposite of the
+/// window, which is no new frame): the answer is kept while the camera, the renderer, the props
+/// (their count, visibility and modification times) and the view's size are as they were, and
+/// is made again at least once a second, so an idle window costs nothing and a data change that
+/// leaves no mark on its prop is still seen.
+class DataRightCache
+{
+public:
+    std::optional<double> get(vtkRenderer *renderer, double widthPx, double heightPx);
+
+private:
+    vtkRenderer *m_renderer{ nullptr };
+    unsigned long m_cameraMTime{ 0 };
+    unsigned long m_rendererMTime{ 0 };
+    unsigned long long m_propsStamp{ 0 };
+    double m_width{ 0.0 };
+    double m_height{ 0.0 };
+    long long m_madeAtMs{ -1 };
+    std::optional<double> m_result;
+};
+
 }  // namespace CubeGeom
 
 #endif  // CubeViewportGeometry_h

@@ -12,6 +12,8 @@
 #include <QLabel>
 #include <QLayout>
 #include <QPainter>
+#include <QPointer>
+#include <QStackedWidget>
 #include <QSplitter>
 
 #include <algorithm>
@@ -350,6 +352,32 @@ void ColourBarColumn::setDataRightProvider(std::function<std::optional<double>()
     this->updateAside();
 }
 
+void ColourBarColumn::followLocalCamera(
+        QStackedWidget *stack, QWidget *localPage, QWidget *view,
+        std::function<std::optional<double>(int, int)> dataRight)
+{
+    this->setDataRightProvider([stack = QPointer<QStackedWidget>(stack), page = QPointer<QWidget>(localPage),
+                                view = QPointer<QWidget>(view),
+                                dataRight = std::move(dataRight)]() -> std::optional<double> {
+        if (!stack || !page || !view || stack->currentWidget() != page)
+            return std::nullopt;
+        return dataRight(view->width(), view->height());
+    });
+}
+
+void ColourBarColumn::followPageBackground(QStackedWidget *stack,
+                                           std::function<QColor(QWidget *)> backgroundOf)
+{
+    if (!stack || !backgroundOf)
+        return;
+    const auto apply = [this, stack = QPointer<QStackedWidget>(stack), backgroundOf]() {
+        if (stack && stack->currentWidget())
+            this->setBackground(backgroundOf(stack->currentWidget()));
+    };
+    QObject::connect(stack, &QStackedWidget::currentChanged, this, apply);
+    apply();
+}
+
 void ColourBarColumn::placeOverlay()
 {
     QWidget *host = parentWidget();
@@ -485,6 +513,10 @@ void ColourBarColumn::paintEvent(QPaintEvent *)
             continue;
         plate = plate.united(w->geometry());
     }
+    // Never into the strip a control keeps along the bottom of the view (the channel slider),
+    // whatever stands above what in the host.
+    QRect limit = rect();
+    limit.setHeight(std::max(0, limit.height() - bottomReserveOf(this)));
     if (plate.isValid())
-        painter.fillRect(plate.adjusted(-4, -4, 4, 4).intersected(rect()), m_background);
+        painter.fillRect(plate.adjusted(-4, -4, 4, 4).intersected(limit), m_background);
 }

@@ -49,4 +49,5 @@ private slots:
     void the3dBarsGoToTheEdgeWhenAsideOrTheHostIsTooShort();
     void the3dBarsMoveAsideWithHysteresis();
     void theProjectedDataRightFollowsTheCamera();
+    void thePlateIsTheGroundOfThePageOnScreen();
 };
