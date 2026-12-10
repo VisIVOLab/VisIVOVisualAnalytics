@@ -88,10 +88,11 @@ act on it. A file's node counts its hidden regions, for example
 `hcg44.reg (4, 1 hidden)`. Hiding, renaming and deleting are region
 changes like the others: *Undo Region Edit* takes them back. Spectra made from
 a region keep their own rows and carry the region's name at the time they were
-measured. A row that holds only the region's statistics (*Polygon 1 stats*, or
-a path profile) goes with the region, and so does its Provenance in the
-Inspector; *Undo Region Edit* brings the region back, not the measurement, so
-analyse it again.
+measured. The rows made from a region's measurement alone go away with the
+region, in both viewers: *Polygon 1 stats* (a region's statistics) and the row
+of a profile along a line or polyline, together with their Provenance in the
+Inspector. *Undo Region Edit* brings the region back but not those rows; analyse
+it again to get them.
 
 ### Regions on moment maps
 
