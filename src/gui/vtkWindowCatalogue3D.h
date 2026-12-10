@@ -1340,6 +1340,8 @@ private:
     /// The views and the strip of their colour bars side by side (#682): what a pane
     /// grid takes and gives back, so the bars never cover the data.
     QPointer<QWidget> m_renderHost;
+    /// Aspect the local camera is framed for (CubeGeom::reframeForPaneShape); 0 until a resize.
+    double m_localAspect{ 0. };
     QPointer<ColourBarColumn> m_barColumn;
     QPointer<RemoteRenderWidget> m_remoteWidget;
     QPointer<RemotePointView> m_remoteView;

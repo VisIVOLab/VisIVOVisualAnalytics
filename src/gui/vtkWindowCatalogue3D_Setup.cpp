@@ -714,6 +714,8 @@ void vtkWindowCatalogue3D::setupRenderer()
     // Attach render window to the Qt VTK widget.
     ui->vtk->setRenderWindow(renderWindow.Get());
     ui->vtk->setEnableTouchEventProcessing(false);
+    // The scene must stay in view when the pane changes shape (eventFilter, QEvent::Resize).
+    ui->vtk->installEventFilter(this);
     qInfo() << "[catalogue3d] widget type:" << ui->vtk->metaObject()->className()
             << "touch-processing disabled to match vtkWindowCube";
 

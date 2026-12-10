@@ -1,4 +1,5 @@
 #include "vtkWindowCatalogue3D.h"
+#include "CubeViewportGeometry.h"
 #include "theme/DockWidgets.h"
 #include "CameraPresetActions.h"
 #include "RemoteCameraPreset.h"
@@ -1678,6 +1679,15 @@ bool vtkWindowCatalogue3D::eventFilter(QObject *watched, QEvent *event)
         this->onRenderStackVisibility(event->type() == QEvent::Show);
     if (this->m_renderHost && watched == this->m_renderHost && event->type() == QEvent::Resize)
         this->queueRaytraceBarFit();
+    // The local camera keeps a vertical view angle: a tall pane cuts the scene at the sides.
+    // Reframe by the change of shape, from the size the event carries (the render window has
+    // not adopted it yet); the widget's own handler renders right after.
+    if (watched == ui->vtk && event->type() == QEvent::Resize && this->renderer.Get()) {
+        const QSize size = static_cast<QResizeEvent *>(event)->size();
+        if (CubeGeom::reframeForPaneShape(this->renderer.Get(), this->m_localAspect, size.width(),
+                                          size.height()))
+            this->m_comparisonCameraTracker.refit(this->comparisonCameraPose());   // not the user's move
+    }
     // The Remote and ray-traced views draw the markers but have no picker of
     // their own: a double-click there selects (and frames a SubFind target)
     // as one in the local view does. Not consumed, so the views' own mouse

@@ -2741,6 +2741,9 @@ protected:
     vtkNew<vtkCoordinate> coordinate;
     double initialCameraPosition[3];
     double initialCameraFocalPoint[3];
+    /// Aspect (width / height) the 3-D camera is framed for: a change of pane shape moves the
+    /// camera by the difference (CubeGeom::reframeForPaneShape). 0 until the first resize.
+    double m_cube3dAspect{ 0. };
     void setupCubeRenderer();
     void setupSliceRenderer();
     void setupMomentRenderer();

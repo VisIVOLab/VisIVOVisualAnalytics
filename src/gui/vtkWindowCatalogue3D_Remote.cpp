@@ -1113,6 +1113,10 @@ void vtkWindowCatalogue3D::takeRayCamera(const QJsonObject &cam)
     if (cam.value(u"parallel_scale"_s).toDouble() > 0.0)
         c->SetParallelScale(cam.value(u"parallel_scale"_s).toDouble());
     this->renderer->ResetCameraClippingRange();
+    // This camera was framed for the shape of the view it comes from, the stack's: the local
+    // widget (hidden, so at an older size) must not scale it again when it is shown.
+    if (this->m_renderStack && this->m_renderStack->width() > 0 && this->m_renderStack->height() > 0)
+        this->m_localAspect = static_cast<double>(this->m_renderStack->width()) / this->m_renderStack->height();
     if (this->renderWindow)
         this->renderWindow->Render();
     if (this->m_remoteView && this->m_remoteWidget && this->m_renderStack
