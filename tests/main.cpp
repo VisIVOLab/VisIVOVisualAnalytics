@@ -125,6 +125,7 @@
 #include "TestRegionMeasure.h"
 #include "TestBackendUrlLocality.h"
 #include "TestSkavaClient.h"
+#include "TestOidcLoginFailure.h"
 #include "TestOidcPkce.h"
 #include "TestPvPathGeometry.h"
 #include "TestPvDisplay.h"
@@ -300,6 +301,7 @@ int main(int argc, char *argv[])
     { TestBackendUrlLocality t; status |= QTest::qExec(&t, argc, argv); }
     { TestSkavaClient      t; status |= QTest::qExec(&t, argc, argv); }
     { TestOidcPkce         t; status |= QTest::qExec(&t, argc, argv); }
+    { TestOidcLoginFailure t; status |= QTest::qExec(&t, argc, argv); }
     { TestPvPathGeometry   t; status |= QTest::qExec(&t, argc, argv); }
     { TestPvDisplay        t; status |= QTest::qExec(&t, argc, argv); }
     { TestOrbitPath        t; status |= QTest::qExec(&t, argc, argv); }

@@ -1,9 +1,11 @@
 #include "OIDCAuthorizationCodeFlow.h"
 
 #include "HttpServerReplyHandler.h"
+#include "OidcLoginFailure.h"
 #include "OidcPkce.h"
 #include "SecureStore.h"
 #include "VisIVOUrlSchemeHandler.h"
+#include "app/DiagnosticsManager.h"
 
 #include <QApplication>
 #include <QDebug>
@@ -14,11 +16,17 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QOAuth2AuthorizationCodeFlow>
+#include <QPointer>
+#include <QShortcut>
 #include <QThreadPool>
 #include <QTimer>
 #include <QUrlQuery>
+#include <QWebEnginePage>
 #include <QWebEngineProfile>
 #include <QWebEngineView>
+
+#include <functional>
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -53,6 +61,9 @@ OIDCAuthorizationCodeFlow::OIDCAuthorizationCodeFlow(const QString &authUrl,
                 if (stage != QAbstractOAuth::Stage::RequestingAuthorization)
                     return;
                 const QByteArray verifier = OidcPkce::newVerifier();
+                // One sign-in window at a time, so any verifier still here
+                // belongs to an attempt that was closed without an answer.
+                this->pkceVerifiers.clear();
                 // Keyed by the raw state (the parameter holds it form-encoded),
                 // the form the callback's query decodes back to.
                 this->pkceVerifiers.insert(this->auth->state(), verifier);
@@ -228,6 +239,33 @@ void OIDCAuthorizationCodeFlow::logout()
     emit this->loggedOut();
 }
 
+namespace {
+/// Runs a callback when a widget is about to close, before the widget's own
+/// close handling. QWebEngineView discards its page when it closes, which
+/// queues a loadFinished(false): the sign-in must already know the close was
+/// the user's (Esc, the title bar) and not a failed load.
+class CloseWatcher : public QObject
+{
+public:
+    CloseWatcher(QWidget *widget, std::function<void()> onClose)
+        : QObject(widget), m_onClose(std::move(onClose))
+    {
+        widget->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Close)
+            m_onClose();
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    std::function<void()> m_onClose;
+};
+}   // namespace
+
 void OIDCAuthorizationCodeFlow::authorizeWithWebView(const QUrl &url)
 {
     auto profile = new QWebEngineProfile;
@@ -248,6 +286,95 @@ void OIDCAuthorizationCodeFlow::authorizeWithWebView(const QUrl &url)
     view->setAttribute(Qt::WA_DeleteOnClose);
     view->setContextMenuPolicy(Qt::NoContextMenu);
     view->resize(1024, 768);
+    // Esc always closes the window: it is application-modal, so a page that
+    // paints nothing must not be able to hold the application hostage.
+    new QShortcut(QKeySequence(Qt::Key_Escape), view, view, &QWidget::close);
+
+    // The window must never outlive a failure the user cannot see. If the web
+    // engine cannot show the login page (its helper process does not start, the
+    // render process dies, the IdP is unreachable) the view stays blank and,
+    // being modal, blocks the whole application with no explanation. Every such
+    // failure closes the window, which gives input back, and says so once.
+    struct LoginState
+    {
+        bool finished = false;   // the attempt is over (answered or failed)
+        bool loaded = false;     // the login page was shown at least once
+    };
+    auto state = std::make_shared<LoginState>();
+    const QString requestState = this->auth->state();
+    const QPointer<QWidget> parentForMessage = modal;
+    const QPointer<QWebEngineView> guarded = view;
+
+    auto fail = [this, state, guarded, parentForMessage, requestState](const QString &line) {
+        if (state->finished)
+            return;
+        state->finished = true;
+        DiagnosticsManager::instance()->publish(DiagnosticsLevel::Error, DiagnosticsCategory::Remote,
+                                                u"AuthWrapper/OIDC"_s, line);
+        // The attempt cannot be answered any more: do not keep its verifier.
+        this->pkceVerifiers.remove(requestState);
+        if (guarded)
+            guarded->close();
+        // After the failing signal has returned: a message box runs its own
+        // event loop, which must not sit inside the web engine's callback.
+        QTimer::singleShot(0, this, [this, parentForMessage]() {
+            QMessageBox::warning(parentForMessage, u"Sign-in"_s,
+                                 OidcLoginFailure::userMessage(this->displayName));
+        });
+    };
+
+    // The callback is the success path: from then on a load error of the
+    // vlva:// page or the closing window is not a failed sign-in. Connected
+    // before the view's close below so it runs first.
+    QObject::connect(this->urlSchemeHandler, &VisIVOUrlSchemeHandler::callbackReceived, view,
+                     [state]() { state->finished = true; });
+
+    // A load that never starts: a dead web engine. A slow page is not this.
+    auto watchdog = new QTimer(view);
+    watchdog->setSingleShot(true);
+    // Closing the window (Esc, title bar) is the user giving up, not a failure.
+    new CloseWatcher(view, [state, watchdog]() {
+        state->finished = true;
+        watchdog->stop();
+    });
+    watchdog->setInterval(OidcLoginFailure::kLoadStartTimeoutMs);
+    QObject::connect(watchdog, &QTimer::timeout, view, [fail, url, this]() {
+        fail(OidcLoginFailure::neverStartedLine(this->displayName, url));
+    });
+
+    QWebEnginePage *page = view->page();
+    QObject::connect(page, &QWebEnginePage::loadStarted, view, [watchdog, url, this]() {
+        if (watchdog->isActive()) {
+            watchdog->stop();
+            DiagnosticsManager::instance()->publish(
+                    DiagnosticsLevel::Info, DiagnosticsCategory::Remote, u"AuthWrapper/OIDC"_s,
+                    u"Sign-in to %1: login page (%2) loading."_s.arg(
+                            this->displayName, OidcLoginFailure::hostOnly(url)));
+        }
+    });
+    QObject::connect(page, &QWebEnginePage::loadFinished, view,
+                     [fail, state, page, url, this](bool ok) {
+                         if (ok) {
+                             state->loaded = true;
+                             return;
+                         }
+                         // Only a login page that never showed is a failure. Once
+                         // it has loaded, a later aborted navigation (the IdP's
+                         // own redirects, the vlva:// callback) is not.
+                         if (state->loaded || state->finished
+                             || page->url().scheme() == u"vlva"_s)
+                             return;
+                         fail(OidcLoginFailure::loadFailedLine(this->displayName, url));
+                     });
+    QObject::connect(page, &QWebEnginePage::renderProcessTerminated, view,
+                     [fail, url, this](QWebEnginePage::RenderProcessTerminationStatus status, int) {
+                         if (!OidcLoginFailure::isAbnormalTermination(int(status)))
+                             return;
+                         fail(OidcLoginFailure::renderTerminatedLine(this->displayName, url,
+                                                                     int(status)));
+                     });
+
+    watchdog->start();
     view->load(url);
     view->show();
     view->raise();
