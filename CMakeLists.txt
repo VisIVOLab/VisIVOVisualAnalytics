@@ -585,6 +585,7 @@ set(PROJECT_SOURCES
         src/gui/VolumeColorbar.h
         src/gui/RenderExportPlan.h
         src/gui/MoviePlan.h
+        src/gui/SeriesMoviePlan.h
         src/gui/MovieEncoder.cpp
         src/gui/MovieEncoder.h
         src/gui/MovieExporter.cpp
@@ -816,6 +817,7 @@ set(PROJECT_SOURCES
         src/gui/vtkWindowCube_Kinematic.cpp
         src/gui/vtkWindowCube_Lasso.cpp
         src/gui/vtkWindowCube_Movie.cpp
+        src/gui/vtkWindowCube_SeriesMovie.cpp
         src/gui/vtkWindowCube_IsoLevels.cpp
         src/gui/vtkWindowCube_DefaultMask.cpp
         src/gui/vtkWindowCube_Link.cpp

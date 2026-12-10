@@ -132,6 +132,7 @@
 #include "TestParticleFrame.h"
 #include "TestRenderExportPlan.h"
 #include "TestMoviePlan.h"
+#include "TestSeriesMoviePlan.h"
 #include "TestMovieExporter.h"
 #include "TestSimulationMovie.h"
 #include "TestSnapshotMovieLive.h"
@@ -340,6 +341,7 @@ int main(int argc, char *argv[])
     { TestSolidSplats      t; status |= QTest::qExec(&t, argc, argv); }
     { TestRenderExportPlan t; status |= QTest::qExec(&t, argc, argv); }
     { TestMoviePlan t; status |= QTest::qExec(&t, argc, argv); }
+    { TestSeriesMoviePlan t; status |= QTest::qExec(&t, argc, argv); }
     { TestMovieExporter t; status |= QTest::qExec(&t, argc, argv); }
     { TestSimulationMovie t; status |= QTest::qExec(&t, argc, argv); }
     { TestSnapshotMovieLive t; status |= QTest::qExec(&t, argc, argv); }

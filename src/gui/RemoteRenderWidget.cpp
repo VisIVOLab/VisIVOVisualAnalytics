@@ -121,6 +121,8 @@ void RemoteRenderWidget::connectToSession(const QString &baseUrl,
         connect(m_webrtc, &RemoteRenderWebRTCClient::frameReady,
                 this, [this](const QImage &img) {
             m_currentFrame = img.mirrored(false, true);
+            ++m_framesReceived;
+            m_sinceFrame.restart();
             if (!m_live) {
                 m_live = true;
             }
@@ -490,6 +492,8 @@ void RemoteRenderWidget::onBinaryMessageReceived(const QByteArray &bytes)
         return;
     }
     m_currentFrame = std::move(img);
+    ++m_framesReceived;
+    m_sinceFrame.restart();
 
     // FPS EMA (alpha ~ 0.2, smoothing window ~ 5 frames).
     const auto now = std::chrono::steady_clock::now();

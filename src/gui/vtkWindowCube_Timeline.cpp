@@ -55,6 +55,7 @@
 #include <QVTKOpenGLNativeWidget.h>
 
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QDateTime>
 #include <QFrame>
@@ -271,11 +272,14 @@ void vtkWindowCube::updateSeriesTimelineUi()
         const auto skipped = static_cast<int>(m_seriesAvailable.count(false));
         if (skipped > 0)
             text += u"\n%1 output(s) that do not open are skipped."_s.arg(skipped);
-        if (m_seriesSwitching)
+        if (this->seriesMovieRunning())
+            text += u"\nA movie is recording the outputs."_s;
+        else if (m_seriesSwitching)
             text += u"\nOpening the next output..."_s;
         m_seriesSummary->setText(text);
     }
-    const bool free = !m_seriesSwitching;
+    // The movie over the outputs (#826) is the one stepping while it records.
+    const bool free = !m_seriesSwitching && !this->seriesMovieRunning();
     if (m_seriesSlider) {
         const QSignalBlocker block(m_seriesSlider);
         m_seriesSlider->setRange(0, count - 1);
@@ -330,10 +334,24 @@ void vtkWindowCube::stepSeries(int delta)
 
 void vtkWindowCube::switchSeriesIndex(int requested)
 {
-    if (!vs::hasTimeline(m_series) || m_seriesSwitching || m_closeWhenIdle)
+    if (!vs::hasTimeline(m_series) || m_seriesSwitching || m_closeWhenIdle
+        || this->seriesMovieClosing())
         return;
+    // While a movie records the outputs, only the movie steps.
+    if (this->seriesMovieRunning() && !m_seriesMovieStepAllowed) {
+        this->statusBar()->showMessage(
+                u"A movie is recording the outputs: wait for it, or cancel it, before changing output."_s,
+                5000);
+        this->updateSeriesTimelineUi();
+        return;
+    }
     const int count = static_cast<int>(m_series.paths.size());
-    const int target = Steps::sliderTarget(m_seriesAvailable, count, m_series.index, requested);
+    int target = Steps::sliderTarget(m_seriesAvailable, count, m_series.index, requested);
+    // The movie builds every frame's window from its own view, so it may ask for the output
+    // that is shown (the first frame, the way back): a new window of the same output.
+    if (m_seriesMovieStepAllowed && requested == m_series.index && requested >= 0
+        && requested < count && (requested >= m_seriesAvailable.size() || m_seriesAvailable.at(requested)))
+        target = requested;
     if (target < 0) {
         this->updateSeriesTimelineUi();
         return;
@@ -452,7 +470,8 @@ void vtkWindowCube::finishSeriesStep(const SeriesOpened &step)
 {
     // Closed while the output was opening: nothing replaces it; the output
     // that was opened goes back.
-    if (m_closeWhenIdle) {
+    // Nor does a movie that is being closed: the output goes back, no window is made.
+    if (m_closeWhenIdle || this->seriesMovieClosing()) {
         closeUnused(this->remoteBackendUrl, this->remoteBackendToken, this->remoteSessionId,
                     step.opened.datasetId);
         m_seriesSwitching = false;
@@ -647,9 +666,9 @@ void vtkWindowCube::adoptSeriesFrom(vtkWindowCube *old)
     // carried below names them, this is how they look.
     for (int i = 0; i < 4; ++i)
         old->rememberVariableLook(i);
-    m_variableLooks = old->m_variableLooks;
+    m_variableLooks = old->seriesLooksForStep();
     m_seriesFocusKind = old->m_seriesFocusKind;
-    m_seriesCarry = old->captureSeriesView();
+    m_seriesCarry = old->seriesCarryForStep();
     this->updateSeriesTimelineUi();
 
     // The panes and docks as the user had them: not a part of the view, so
@@ -697,6 +716,8 @@ void vtkWindowCube::adoptSeriesFrom(vtkWindowCube *old)
     // a window that keeps no view starts now.
     if (!keepView)
         this->startSeriesAhead();
+    // A movie over the outputs goes on in this window.
+    this->adoptSeriesMovie(old);
 }
 
 void vtkWindowCube::goToSlicePlane(int index)
@@ -982,6 +1003,10 @@ void vtkWindowCube::takeSeriesPlace(vtkWindowCube *old)
 {
     if (!old)
         return;
+    // A movie that is being closed shows no window: this one stays unshown until it is closed
+    // with the others (a window made by a step that was already on its way).
+    if (this->seriesMovieClosing())
+        return;
     m_seriesReplaced = old;
     m_seriesReplacedLook = visivo::windowswap::lookOf(old);
     m_seriesRevealPending = true;
@@ -990,6 +1015,18 @@ void vtkWindowCube::takeSeriesPlace(vtkWindowCube *old)
     visivo::windowswap::stage(this, old, m_seriesReplacedLook);
     // Whatever happens to its plane, it is shown at last.
     QTimer::singleShot(kRevealGiveUpMs, this, [this]() { this->revealSeriesWindow(); });
+    // The window it replaces is closed by the user before this one is shown: the user asked for
+    // no window, so this one goes too (it would appear in the place of the one just closed and
+    // need a second close; a movie the old window handed over is cancelled by this close). A
+    // later close of the old window is the reveal's own: it has cleared the pending flag.
+    QObject::connect(old, &QObject::destroyed, this, [this]() {
+        if (!m_seriesRevealPending)
+            return;
+        m_seriesRevealPending = false;
+        m_seriesReplaced.clear();
+        // Not inside the destruction of the other window.
+        QTimer::singleShot(0, this, [this]() { this->close(); });
+    });
     this->checkSeriesReveal();
 }
 
@@ -1010,8 +1047,26 @@ void vtkWindowCube::revealSeriesWindow()
     if (!m_seriesRevealPending)
         return;
     m_seriesRevealPending = false;
+    if (this->seriesMovieClosing())
+        return;   // closed with the rest of its movie, never shown
+    // The user closed the window this one replaces and it is only waiting to finish its work
+    // (a close of a busy window hides it and goes on when it is idle): this one is not shown.
+    const auto *oldCube = qobject_cast<vtkWindowCube *>(m_seriesReplaced.data());
+    if (oldCube && oldCube->m_closeWhenIdle) {
+        m_seriesReplaced.clear();
+        QTimer::singleShot(0, this, [this]() { this->close(); });
+        return;
+    }
+    if (auto *yielding = qobject_cast<vtkWindowCube *>(m_seriesReplaced.data()))
+        yielding->m_seriesYielding = true;
     visivo::windowswap::reveal(this, m_seriesReplaced, m_seriesReplacedLook);
     m_seriesReplaced.clear();
+    // Recording: the old window's close hands the key to the application's main window (the
+    // Data Hub) and raises it over the cube. This one is put in front at once, in the same
+    // turn, and again after the system's own hand-over, while the application is the one the
+    // user is in.
+    if (m_seriesMovie)
+        this->keepInFront();
     // The keyboard where the user had it (their window was the active one).
     QWidget *target = nullptr;
     switch (m_seriesFocusKind) {

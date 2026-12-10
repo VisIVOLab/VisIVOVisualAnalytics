@@ -288,6 +288,10 @@ next output is opening. The 3-D camera you set stays when the full-resolution bo
 the preview. An output on another grid than the previous one (a
 restart that changed the resolution) opens without the view, and says so.
 
+To see a run evolve without waiting at every step, *Tools ▸ Export ▸ Export Movie…* has a
+*Time series* mode that goes through the outputs unattended and writes one stamped
+frame per output (see [Export Movie](publication-output.md#export-movie)).
+
 The same section appears for a VisIVO Binary Table volume, an HDF5 volume or a
 FITS simulation volume whose file name ends in a number (`snap_007.bin`,
 `cube_0042.fits`): the files in the folder that differ only in that number are

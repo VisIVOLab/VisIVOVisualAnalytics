@@ -303,6 +303,8 @@ add_executable(VisIVOTests
     test_render_export_plan.cpp
     TestMoviePlan.h
     test_movie_plan.cpp
+    TestSeriesMoviePlan.h
+    test_series_movie_plan.cpp
     TestMovieExporter.h
     test_movie_exporter.cpp
     TestSimulationMovie.h
