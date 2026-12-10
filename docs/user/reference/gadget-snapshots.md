@@ -632,7 +632,16 @@ and the number of particles used. Particles just outside the box that reach
 into it count, and so do those across a periodic face. Technical details:
 [SPH-smoothed slices and cubes](../../technical/backend-api/particle-smooth.md).
 
-In the window of a gas component, *Tools ▸ Smoothed Slice / Cube…* makes it:
+In the window of a gas component, *Tools ▸ Smoothed Slice / Cube* makes it. It is
+a tool you switch on, like *Selection Diagnostics*: its parameters are in
+**Inspector ▸ Parameters**, one row per number (the centre, the window and the
+box corners are x, y and z rows), and the image or cube opens in its own window
+when the run ends. Switching the tool off, or closing the particle window, gives
+up a run still under way; switched on again, the form starts from the scene's
+defaults. There is one block per tool, so one smoothing run at a time (the old
+dialog could be opened several times); *Enter* in a number makes the product. The
+block follows the window while it stays on: columns added or remapped, and the
+unit, are taken at the next grid check.
 
 - **Quantity**: any numeric column, derived ones (`temperature`, `entropy`)
   included.
@@ -646,14 +655,14 @@ In the window of a gas component, *Tools ▸ Smoothed Slice / Cube…* makes it:
   the session.
 - **Cube** takes a box (*Set the box from…* offers the rows drawn, the
   selected region, or the box as it is now moved to be centred on the selected
-  SubFind target) and a number of voxels along its longest side, the others
-  keeping the voxels near-cubic.
+  SubFind target) and the voxels along its longest side (*Longest side*), the
+  others keeping the voxels near-cubic.
 - **Kernel**, **Kernel scale**, **Weighting** (volume, the SPH interpolant, or
   mass, the mass-weighted mean), the Shepard normalisation (always on for the
   mass weighting) and the **Periodic box** (the snapshot's own by default,
   none, or a length).
 
-Before anything runs the dialog shows the grid the backend would make: the
+Before anything runs the block shows the grid the backend would make: the
 size, the passes over the particles and the peak memory for a cube, or why it
 refuses (a grid above the limit, a plane without extent). *Make slice* or
 *Make cube* runs it as a backend task with a progress sheet and *Cancel*; a
@@ -667,8 +676,8 @@ While you edit the plane, the centre or the window, an answer from an earlier
 *Read the camera again* is ignored, so it never overwrites what you typed.
 
 Every length box (centre, window, box corners, period) is in the table's own
-unit, shown after the number from the start (for a comoving snapshot,
-`ckpc/h`); the tooltip gives the full unit. The image's axes are written in
+unit, which a line under *Where* states (for a comoving snapshot, `ckpc/h`); a
+box's tooltip gives the full unit. The image's axes are written in
 physical kpc. If no particle's kernel reaches the plane or the box (a centre
 outside the data with the periodic box off), the run ends with a message
 saying what to move and no blank image opens. A window that spans dozens of
@@ -677,15 +686,15 @@ of periods and what to change: set the periodic box to *None*, or to the real
 length. A run that fails closes its progress window and says why in a message
 in front. *Cancel* stops the backend within about a second.
 
-The same dialog grids the particles' velocity for the velocity viewer
-(*Tools ▸ Velocity Field…*): see [Velocity fields](velocity-fields.md).
+The same block grids the particles' velocity for the velocity viewer
+(*Tools ▸ Velocity Field*): see [Velocity fields](velocity-fields.md).
 
 A box or sphere selected in the window keeps only the particles inside it, also
 for the smoothing: take a margin around the area you want, since the kernels of
 the particles just outside would reach in. The component must be gas with a
 smoothing length (`hsml`); for dark matter, stars and a SubFind catalogue the
-entry answers with the reason in a message (it is not greyed, because macOS
-menus show no tooltip on a greyed entry). A plain table of particles
+entry answers with the reason in a message and goes back off (it is not greyed,
+because macOS menus show no tooltip on a greyed entry). A plain table of particles
 (a VBT or an IPAC file) is offered without one, the backend estimating the
 lengths from the distance to the 32nd neighbour as the projected maps do.
 

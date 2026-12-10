@@ -35,7 +35,7 @@ particles.
    splats*, coloured by `LogMass`.
 
 2. Keep the gas. In the Inspector's *Analysis* tab, under *FILTERS*, press
-   *Add field filter…*, choose *Field* `LogT`, *Operator* `>`, *Value* `0`, press *OK*,
+   *Add field filter…*, choose *Field* `LogT`, *Operator* `>`, *Value* `0`, press *Add*,
    then *Apply*: *1 filter(s) active, 50000 of 3392027 sources.*
 
 3. In *VISUAL ENCODING* set *Colour by* to `raw:LogT`. Under *SOURCE REPRESENTATION*
@@ -72,8 +72,8 @@ particles.
    ```
 
 5. Press *Select 3-D region…*, keep *Shape* *Box* and *Keep* *Inside*, and
-   type *X min / max* 346.6 and 350.6, *Y* 344.6 and 348.6, *Z* 348.8 and
-   352.8 (a box 4 Mpc wide). Press *OK* and *Apply*: *2 filter(s) active,
+   type *X min* 346.6 and *X max* 350.6, *Y* 344.6 and 348.6, *Z* 348.8 and
+   352.8 (a box 4 Mpc wide). Press *Add region* and *Apply*: *2 filter(s) active,
    50000 of 90721 sources.* Press *Load all*.
 
 6. Press *Range and scale…*: the editor (*LUT Customizer*) draws the
@@ -97,8 +97,8 @@ particles.
    The velocity dispersion of the cluster's gas.
    ```
 
-8. For a figure, choose *Tools ▸ Smoothed Slice / Cube…* in the cluster
-   window, keep *Slice*, *Perpendicular to z*, take *The selected region* for
+8. For a figure, switch on *Tools ▸ Smoothed Slice / Cube* in the cluster
+   window; its parameters are in *Inspector ▸ Parameters*. Keep *Slice*, *Perpendicular to z*, take *The selected region* for
    the centre, *Quantity* `LogT`, and press *Make slice*. The plan line shows
    the grid first; the image opens in the image window as a FITS in kpc.
    A gas component of a Gadget snapshot has smoothing lengths of its own; this

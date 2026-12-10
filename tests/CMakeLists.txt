@@ -771,6 +771,8 @@ if (TARGET Qt6::Widgets)
             ${VISIVO_ROOT}/src/gui/StackBlock.cpp
             ${VISIVO_ROOT}/src/gui/LteParamBlock.cpp
             ${VISIVO_ROOT}/src/gui/RgbToolBlock.cpp
+            ${VISIVO_ROOT}/src/gui/FilterEditorBlocks.cpp
+            ${VISIVO_ROOT}/src/gui/ParticleSmoothBlock.cpp
             # RegionPropertiesBlock converts positions through the backend.
             ${VISIVO_ROOT}/src/app/BackendClient_RegionRepro.cpp
             ${VISIVO_ROOT}/src/gui/RegionPropertiesBlock.cpp

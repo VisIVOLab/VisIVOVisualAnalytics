@@ -1,21 +1,25 @@
-#ifndef PARTICLESMOOTHDIALOG_H
-#define PARTICLESMOOTHDIALOG_H
+#ifndef PARTICLESMOOTHBLOCK_H
+#define PARTICLESMOOTHBLOCK_H
 
-// ParticleSmoothDialog.h
+// ParticleSmoothBlock.h
 // The SPH-smoothed slice or cube of a gas table (issue #599): which quantity,
 // where (a plane, the camera's, or a box), with which kernel and weighting, and
 // the grid it makes shown before the run. The interpolation runs on the
 // backend (/v1/tasks/particle_smooth_slice and _cube) as a task with progress
 // and Cancel; the FITS it writes opens in the image window (a slice) or the
 // cube window (a cube), through the same open path as any product, so it works
-// on a Remote backend, where only the image or the grid travels. The dialog
-// follows AmrUniformDialog (plan, then run) and SimulationDiagnosticsDialog
-// (a cancellable task over the window's selection).
+// on a Remote backend, where only the image or the grid travels.
+//
+// The parameters are a block of the Inspector's Parameters tab while the tool is
+// on (issue #818), the layout of every other tool there; the result is not a
+// window of its own but the product the main window opens. It was a dialog that
+// followed AmrUniformDialog (plan, then run); the plan, the run and the camera
+// reads are as they were.
 
 #include "app/BackendClient.h"
+#include "ToolParamBlock.h"
 #include "app/ParticleSmooth.h"
 
-#include <QDialog>
 #include <QFutureWatcher>
 #include <QPointer>
 #include <QTimer>
@@ -28,14 +32,13 @@
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
-class QFormLayout;
 class QLabel;
 class QProgressDialog;
 class QPushButton;
 class QSpinBox;
 class QWidget;
 
-class ParticleSmoothDialog : public QDialog
+class ParticleSmoothBlock : public ToolParamBlock
 {
     Q_OBJECT
 
@@ -55,6 +58,22 @@ public:
         QString lengthUnit;
         /// The quantity to start with, when the table has it.
         QString preferredField;
+        /// The columns, unit and dataset as the window has them now (they change when the scene's axes
+        /// are remapped or a quantity is added): asked again before each grid check, so the
+        /// block never grids on columns the window has left. Null: they stay as given.
+        struct Columns
+        {
+            QStringList fields;
+            QStringList positionFields;
+            QString lengthUnit;
+            /// The dataset and session the rows are on (a re-opened dataset has new ones).
+            QString datasetId;
+            QString sessionId;
+        };
+        std::function<std::optional<Columns>()> columns;
+        /// The window that owns the progress sheet and the failure box (the block is a small
+        /// widget in the Inspector, or a tool window of its own without one).
+        QPointer<QWidget> dialogParent;
         /// The filters the window's rows were last queried with.
         std::vector<BackendTabularFilter> filters;
         /// The box around the rows drawn, the particle selected, and the camera
@@ -69,13 +88,19 @@ public:
         bool startWithVelocity{ false };
     };
 
-    explicit ParticleSmoothDialog(Source source, QWidget *parent = nullptr);
-    ~ParticleSmoothDialog() override;
+    explicit ParticleSmoothBlock(Source source, QWidget *parent = nullptr);
+    ~ParticleSmoothBlock() override;
 
     /// The window applied other filters: the plan and the next run follow them.
     void setFilters(const std::vector<BackendTabularFilter> &filters);
+    /// The tool is off or the window is closing: a run still out is given up, the block stops
+    /// talking to anyone and deletes itself once control is back in the event loop (the
+    /// switch may come from inside one of its own signals).
+    void shutDown();
 
 signals:
+    /// The tool window (a block without an Inspector) was closed with its X.
+    void windowClosed();
     /// The product was written on the backend: open it (an image for a slice,
     /// a cube for a cube).
     /// @p backendUrl and @p backendToken name the backend that ran the task (the
@@ -87,8 +112,15 @@ signals:
     void velocityFieldReady(const QString &backendUrl, const QString &backendToken,
                             const QString &backendPath, double boxMpc);
 
+protected:
+    void closeEvent(QCloseEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+
 private:
     visivo::smooth::Kind kind() const;
+    /// Take the window's columns and unit as they are now (Source::columns).
+    void syncColumns();
+    QWidget *dialogParent() const;
     /// The request the form describes; nothing while it is incomplete.
     std::optional<visivo::smooth::Request> request() const;
     void updateRows();
@@ -101,13 +133,14 @@ private:
     void continueRun();
     void startRun(const visivo::smooth::Request &req);
     void onRunFinished();
-    void fitToContents();
     /// @p centreOnly: only move the centre to the focal point; otherwise take the
     /// whole plane (direction, up and window size) for a slice on the camera's plane.
     void readCamera(bool centreOnly);
     void fillCentre(int choice);
     void fillBox(int choice);
     void setStatus(const QString &text);
+    /// The tool's name, as the Parameters tab and the failure box call it.
+    QString toolTitle() const;
     void setBusy(bool busy);
     void showSelectionNote();
 
@@ -127,6 +160,7 @@ private:
     /// True while a camera reply that keeps the waiting run writes the form.
     bool m_keepRunPending{ false };
     bool m_running{ false };
+    bool m_shutDown{ false };
     /// What the run under way makes: the form may change while it goes on.
     visivo::smooth::Kind m_runKind{ visivo::smooth::Kind::Slice };
     std::shared_ptr<visivo::BackendTaskControl> m_control;
@@ -136,7 +170,6 @@ private:
     QPointer<QProgressDialog> m_progressSheet;
     QTimer m_planTimer;
 
-    QPointer<QFormLayout> m_form;
     QPointer<QComboBox> m_field;
     QPointer<QComboBox> m_product;
     QPointer<QComboBox> m_plane;
@@ -160,7 +193,7 @@ private:
     QPointer<QSpinBox> m_millions;
     QPointer<QLabel> m_note;
     QPointer<QLabel> m_planLabel;
-    QPointer<QLabel> m_statusLabel;
+    QPointer<QLabel> m_unitNote;
     QPointer<QPushButton> m_runButton;
 
     // The rows of the form each product shows alone.
@@ -169,4 +202,4 @@ private:
     QList<QWidget *> m_velocityRows;
 };
 
-#endif   // PARTICLESMOOTHDIALOG_H
+#endif   // PARTICLESMOOTHBLOCK_H

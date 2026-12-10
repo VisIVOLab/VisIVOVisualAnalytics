@@ -12,13 +12,17 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QShowEvent>
 #include <QSizePolicy>
 #include <QSpinBox>
+#include <QTimer>
 #include <QValidator>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -37,10 +41,29 @@ ToolParamBlock::ToolParamBlock(QWidget *parent)
     outer->addWidget(card);
 }
 
-void ToolParamBlock::addSection(const QString &title)
+QLabel *ToolParamBlock::addSection(const QString &title)
 {
-    m_card->addWidget(VisivoTheme::makeSectionLabel(title));
+    QLabel *label = VisivoTheme::makeSectionLabel(title);
+    m_card->addWidget(label);
     m_form = nullptr;   // the next row opens the section's form
+    return label;
+}
+
+void ToolParamBlock::setRowVisible(QWidget *field, bool visible)
+{
+    // The rows of a section are one form each, among the card's items.
+    for (int i = 0; i < m_card->count(); ++i) {
+        auto *form = qobject_cast<QFormLayout *>(m_card->itemAt(i)->layout());
+        if (!form)
+            continue;
+        int row = -1;
+        QFormLayout::ItemRole role;
+        form->getWidgetPosition(field, &row, &role);
+        if (row >= 0) {
+            form->setRowVisible(row, visible);
+            return;
+        }
+    }
 }
 
 void ToolParamBlock::addRow(const QString &label, QWidget *field)
@@ -48,7 +71,11 @@ void ToolParamBlock::addRow(const QString &label, QWidget *field)
     if (!m_form) {
         m_form = new QFormLayout;
         m_form->setContentsMargins(0, 0, 0, 0);
-        m_form->setHorizontalSpacing(8);
+        // The gap between label and field is the label's own right margin (below),
+        // not the form's spacing: QFormLayout leaves the spacing out when it decides
+        // whether "label | field" fits, and a field that only just fits beside its
+        // label was drawn that many pixels past the card's edge.
+        m_form->setHorizontalSpacing(0);
         m_form->setVerticalSpacing(4);
         m_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         // A field too wide for "label | field" goes under its label, whole,
@@ -64,8 +91,11 @@ void ToolParamBlock::addRow(const QString &label, QWidget *field)
     // widths) and the column was empty beside it.
     if (label.isEmpty())
         m_form->addRow(field);
-    else
+    else {
         m_form->addRow(label, field);
+        if (auto *caption = qobject_cast<QLabel *>(m_form->labelForField(field)))
+            caption->setContentsMargins(0, 0, kLabelGap, 0);
+    }
 }
 
 QLabel *ToolParamBlock::addNote(const QString &text)
@@ -82,6 +112,53 @@ void ToolParamBlock::addWidget(QWidget *widget)
 {
     m_card->addWidget(widget);
     m_form = nullptr;
+}
+
+void ToolParamBlock::clickOnEnter(QAbstractSpinBox *spin, QPushButton *button)
+{
+    QLineEdit *edit = spin->findChild<QLineEdit *>();
+    if (!edit)
+        return;
+    auto pending = std::make_shared<bool>(false);
+    connect(edit, &QLineEdit::returnPressed, button, [spin, button, pending]() {
+        spin->interpretText();
+        if (*pending)
+            return;
+        *pending = true;
+        QTimer::singleShot(0, button, [button, pending]() {
+            *pending = false;
+            button->click();
+        });
+    });
+}
+
+void ToolParamBlock::revealInScrollArea()
+{
+    // Twice: the page is laid out when the loop is back, and its scroll range is updated
+    // after that; the second pass takes the range the first one did not yet have.
+    const QPointer<ToolParamBlock> self(this);
+    const auto scroll = [self]() {
+        if (!self || !self->isVisible())
+            return;
+        QScrollArea *area = nullptr;
+        for (QWidget *w = self->parentWidget(); w && !area; w = w->parentWidget())
+            area = qobject_cast<QScrollArea *>(w);
+        if (!area || !area->widget())
+            return;
+        if (QLayout *layout = area->widget()->layout())
+            layout->activate();
+        const int top = self->mapTo(area->widget(), QPoint(0, 0)).y();
+        const int view = area->viewport()->height();
+        QScrollBar *bar = area->verticalScrollBar();
+        int value = bar->value();
+        if (self->height() >= view || top < value)
+            value = top;                                // the top, when it cannot all show
+        else if (top + self->height() > value + view)
+            value = top + self->height() - view;        // just far enough to show the end
+        bar->setValue(value);
+    };
+    QTimer::singleShot(0, this, scroll);
+    QTimer::singleShot(50, this, scroll);
 }
 
 QWidget *ToolParamBlock::rangeRow(QWidget *from, QWidget *to)

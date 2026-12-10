@@ -22,6 +22,7 @@
 
 #include <array>
 #include <cmath>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -89,6 +90,53 @@ struct RegionCentre
 inline double radiusAround(const RegionCentre &centre, double current)
 {
     return std::isfinite(centre.radius) && centre.radius > 0.0 ? centre.radius : current;
+}
+
+/// The bounds a new 3-D region starts from ({x0, x1, y0, y1, z0, z1}): the scene's when
+/// they are a real box, else the unit cube around the origin.
+inline std::array<double, 6> startingRegionBounds(const std::array<double, 6> &scene)
+{
+    for (int i = 0; i < 3; ++i) {
+        const double lo = scene[std::size_t(i * 2)];
+        const double hi = scene[std::size_t(i * 2 + 1)];
+        if (!std::isfinite(lo) || !std::isfinite(hi) || !(lo < hi))
+            return { -1.0, 1.0, -1.0, 1.0, -1.0, 1.0 };
+    }
+    return scene;
+}
+
+/// The radius a new sphere over @p bounds starts with: a quarter of the box's diagonal.
+inline double startingSphereRadius(const std::array<double, 6> &bounds)
+{
+    double diagonal2 = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        const double extent = bounds[std::size_t(i * 2 + 1)] - bounds[std::size_t(i * 2)];
+        diagonal2 += extent * extent;
+    }
+    return std::sqrt(diagonal2) * 0.25;
+}
+
+/// The first axis (0 = x) of a box whose minimum is not below its maximum, or -1 when the
+/// box has volume.
+inline int firstEmptyBoxAxis(const std::array<double, 3> &minimum,
+                             const std::array<double, 3> &maximum)
+{
+    for (int i = 0; i < 3; ++i)
+        if (!(minimum[std::size_t(i)] < maximum[std::size_t(i)]))
+            return i;
+    return -1;
+}
+
+/// The condition ``field op value`` the editor holds, with its text trimmed; nothing while
+/// the field or the value is empty (there is nothing to test).
+inline std::optional<BackendTabularFilter> fieldCondition(const QString &field, const QString &op,
+                                                          const QString &value)
+{
+    const QString f = field.trimmed();
+    const QString v = value.trimmed();
+    if (f.isEmpty() || v.isEmpty())
+        return std::nullopt;
+    return BackendTabularFilter{ f, op, v };
 }
 
 inline bool sameFilter(const BackendTabularFilter &a, const BackendTabularFilter &b)

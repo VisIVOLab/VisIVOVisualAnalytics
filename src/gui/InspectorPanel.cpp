@@ -639,6 +639,25 @@ void InspectorPanel::setToolSettings(const QString &toolName, QWidget *settings)
     WorkspaceChrome::fitControlsToColumn(settings);
     layout->addWidget(settings);
     settings->show();
+    *m_toolSettingsShown = settings;
+    // A block deleted while on show (its window is closing, its tool was dropped without
+    // being released) takes its caption with it instead of leaving an empty header. The
+    // handler touches nothing of this panel but what it holds a guard on: it may run while
+    // the panel itself is being destroyed.
+    if (!settings->property("visivoInspectorWatched").toBool()) {
+        settings->setProperty("visivoInspectorWatched", true);
+        connect(settings, &QObject::destroyed,
+                [shown = m_toolSettingsShown, host = QPointer<QWidget>(m_toolSettingsHost),
+                 caption = QPointer<QLabel>(m_toolCaption)](QObject *gone) {
+                    if (*shown != gone)
+                        return;
+                    *shown = nullptr;
+                    if (host)
+                        host->hide();
+                    if (caption)
+                        caption->hide();
+                });
+    }
     m_activeToolName = toolName;
     m_toolCaption->setText(toolName.toUpper());
     m_toolCaption->show();
@@ -648,6 +667,7 @@ void InspectorPanel::setToolSettings(const QString &toolName, QWidget *settings)
 void InspectorPanel::clearToolSettings()
 {
     m_activeToolName.clear();
+    *m_toolSettingsShown = nullptr;
     if (!m_toolSettingsHost)
         return;
     if (auto *layout = qobject_cast<QVBoxLayout *>(m_toolSettingsHost->layout())) {

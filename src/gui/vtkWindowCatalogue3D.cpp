@@ -27,6 +27,8 @@
 #include "SnapshotTimelineSteps.h"
 #include "app/ParticleTableRule.h"
 #include "ObjectPropertiesDialog.h"
+#include "FilterEditorBlocks.h"
+#include "ParticleSmoothBlock.h"
 #include "SimulationDiagnosticsDialog.h"
 #include "theme/VisivoTheme.h"
 
@@ -172,62 +174,6 @@ void watchFirstFrame(vtkRenderWindow *window, const QString &who)
 
 } // namespace
 
-// ── "Add Filter" dialog ───────────────────────────────────────────────────────
-
-// existing != nullptr → pre-populate for edit; title changes to "Edit Filter".
-static std::optional<BackendTabularFilter> showAddFilterDialog(
-        QWidget *parent, const QStringList &fields,
-        const BackendTabularFilter *existing = nullptr)
-{
-    auto *dlg = new QDialog(parent);
-    dlg->setWindowTitle(existing ? u"Edit Filter"_s : u"Add Filter"_s);
-    dlg->setModal(true);
-    dlg->setMinimumWidth(320);
-    auto *layout = new QFormLayout(dlg);
-    layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-
-    auto *comboField = new QComboBox(dlg);
-    comboField->addItems(fields);
-    if (existing) {
-        comboField->setCurrentText(existing->field);
-    }
-
-    auto *comboOp = new QComboBox(dlg);
-    comboOp->addItems({ u"="_s, u"!="_s, u">"_s, u">="_s, u"<"_s, u"<="_s,
-                        u"contains"_s, u"in"_s });
-    if (existing) {
-        comboOp->setCurrentText(existing->op);
-    }
-
-    auto *lineValue = new QLineEdit(dlg);
-    lineValue->setPlaceholderText(u"value (comma-separated for 'in')"_s);
-    if (existing) {
-        lineValue->setText(existing->value);
-    }
-
-    layout->addRow(u"Field"_s, comboField);
-    layout->addRow(u"Operator"_s, comboOp);
-    layout->addRow(u"Value"_s, lineValue);
-
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dlg);
-    layout->addRow(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, dlg, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
-
-    if (dlg->exec() != QDialog::Accepted) {
-        dlg->deleteLater();
-        return std::nullopt;
-    }
-    const QString field = comboField->currentText().trimmed();
-    const QString op = comboOp->currentText();
-    const QString value = lineValue->text().trimmed();
-    dlg->deleteLater();
-    if (field.isEmpty() || value.isEmpty()) {
-        return std::nullopt;
-    }
-    return BackendTabularFilter{ field, op, value };
-}
-
 static QString filterDisplayText(const BackendTabularFilter &filter)
 {
     if (filter.shape == u"box"_s) {
@@ -245,17 +191,9 @@ static QString filterDisplayText(const BackendTabularFilter &filter)
     return u"%1 %2 %3"_s.arg(filter.field, filter.op, filter.value);
 }
 
-// The places the window's own selections give a sphere to be centred on (#414):
-// asked when a button is pressed, so they follow what is selected by then.
-struct RegionCentreSources
-{
-    std::function<std::optional<visivo::selection::RegionCentre>()> particle;
-    std::function<std::optional<visivo::selection::RegionCentre>()> object;
-    /// Why there is no object to centre on, for the button's tooltip.
-    std::function<QString()> objectWhy;
-};
-
-static RegionCentreSources regionCentresOf(vtkWindowCatalogue3D *window)
+// The places the window's own selections give a sphere to be centred on (#414): asked when
+// a button is pressed, so they follow what is selected by then.
+static RegionFilterEditor::Centres regionCentresOf(vtkWindowCatalogue3D *window)
 {
     const QPointer<vtkWindowCatalogue3D> self(window);
     return { [self]() -> std::optional<visivo::selection::RegionCentre> {
@@ -270,195 +208,6 @@ static RegionCentreSources regionCentresOf(vtkWindowCatalogue3D *window)
                      self->subfindRegionCentre(&why);
                  return why;
              } };
-}
-
-// takenNames: the other regions' names. A new region is offered the first
-// free "Region N", and a name already in use is refused: the list, the
-// diagnostics and the backend tell regions apart by it.
-static std::optional<BackendTabularFilter> showSpatialFilterDialog(
-        QWidget *parent, const QStringList &fields, const std::array<double, 6> &bounds,
-        const QStringList &takenNames, const BackendTabularFilter *existing = nullptr,
-        const RegionCentreSources &centres = {})
-{
-    auto *dlg = new QDialog(parent);
-    dlg->setWindowTitle(existing ? u"Edit 3-D Region"_s : u"Select 3-D Region"_s);
-    dlg->setModal(true);
-    dlg->setMinimumWidth(420);
-    auto *layout = new QFormLayout(dlg);
-    layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-
-    auto *name = new QLineEdit(dlg);
-    name->setPlaceholderText(u"e.g. Northern outflow"_s);
-    name->setText(existing ? existing->name : visivo::selection::nextRegionName(takenNames));
-    auto *shape = new QComboBox(dlg);
-    shape->addItem(u"Box"_s, u"box"_s);
-    shape->addItem(u"Sphere"_s, u"sphere"_s);
-    if (existing)
-        shape->setCurrentIndex(existing->shape == u"sphere"_s ? 1 : 0);
-    auto *operation = new QComboBox(dlg);
-    operation->addItem(u"Inside"_s, u"inside"_s);
-    operation->addItem(u"Outside"_s, u"outside"_s);
-    if (existing)
-        operation->setCurrentIndex(existing->op == u"outside"_s ? 1 : 0);
-
-    std::array<QComboBox *, 3> axes{};
-    auto *axesWidget = new QWidget(dlg);
-    auto *axesLayout = new QHBoxLayout(axesWidget);
-    axesLayout->setContentsMargins(0, 0, 0, 0);
-    for (int i = 0; i < 3; ++i) {
-        axes[i] = new QComboBox(axesWidget);
-        axes[i]->addItems(fields);
-        const QString wanted = existing ? existing->fields.value(i) : fields.value(i);
-        axes[i]->setCurrentText(wanted);
-        axesLayout->addWidget(axes[i]);
-    }
-
-    std::array<QDoubleSpinBox *, 6> values{};
-    const auto makeValue = [dlg](double initial) {
-        auto *spin = new QDoubleSpinBox(dlg);
-        spin->setDecimals(8);
-        spin->setRange(-std::numeric_limits<double>::max(),
-                       std::numeric_limits<double>::max());
-        spin->setValue(initial);
-        return spin;
-    };
-    auto *boxWidget = new QWidget(dlg);
-    auto *boxLayout = new QFormLayout(boxWidget);
-    boxLayout->setContentsMargins(0, 0, 0, 0);
-    for (int i = 0; i < 3; ++i) {
-        const double lo = existing && existing->shape == u"box"_s
-                ? existing->minimum[i] : bounds[i * 2];
-        const double hi = existing && existing->shape == u"box"_s
-                ? existing->maximum[i] : bounds[i * 2 + 1];
-        values[i * 2] = makeValue(lo);
-        values[i * 2 + 1] = makeValue(hi);
-        auto *range = new QWidget(boxWidget);
-        auto *rangeLayout = new QHBoxLayout(range);
-        rangeLayout->setContentsMargins(0, 0, 0, 0);
-        rangeLayout->addWidget(values[i * 2]);
-        rangeLayout->addWidget(values[i * 2 + 1]);
-        boxLayout->addRow(QString(QChar(u'X' + i)) + u" min / max"_s, range);
-    }
-
-    std::array<QDoubleSpinBox *, 4> sphereValues{};
-    auto *sphereWidget = new QWidget(dlg);
-    auto *sphereLayout = new QFormLayout(sphereWidget);
-    sphereLayout->setContentsMargins(0, 0, 0, 0);
-    double diagonal2 = 0.0;
-    for (int i = 0; i < 3; ++i) {
-        const double centre = existing && existing->shape == u"sphere"_s
-                ? existing->centre[i] : (bounds[i * 2] + bounds[i * 2 + 1]) * 0.5;
-        sphereValues[i] = makeValue(centre);
-        sphereLayout->addRow(QString(QChar(u'X' + i)) + u" centre"_s, sphereValues[i]);
-        const double extent = bounds[i * 2 + 1] - bounds[i * 2];
-        diagonal2 += extent * extent;
-    }
-    sphereValues[3] = makeValue(existing && existing->shape == u"sphere"_s
-                                        ? existing->radius : std::sqrt(diagonal2) * 0.25);
-    sphereValues[3]->setMinimum(std::numeric_limits<double>::min());
-    sphereLayout->addRow(u"Radius"_s, sphereValues[3]);
-    // Around a particle picked in the view or a SubFind object selected in the
-    // session: its position, and for the object the radius its catalogue gives it.
-    auto *around = new QWidget(sphereWidget);
-    auto *aroundLayout = new QHBoxLayout(around);
-    aroundLayout->setContentsMargins(0, 0, 0, 0);
-    const auto centreButton = [&](const QString &text, const QString &tip,
-                                  const std::function<std::optional<visivo::selection::RegionCentre>()>
-                                          &source,
-                                  const std::function<QString()> &whyNot) {
-        auto *button = new QPushButton(text, around);
-        const bool available = static_cast<bool>(source) && source().has_value();
-        // Disabled, the tooltip says what is missing.
-        button->setToolTip(available || !whyNot ? tip : whyNot());
-        button->setEnabled(available);
-        QObject::connect(button, &QPushButton::clicked, dlg, [=]() {
-            const auto centre = source();
-            if (!centre)
-                return;
-            // The position is in the columns the catalogue calls x, y, z: the
-            // region's axes are those, whatever they were set to.
-            if (centre->fields.size() == 3) {
-                for (int i = 0; i < 3; ++i) {
-                    const int at = axes[i]->findText(centre->fields[i]);
-                    if (at >= 0)
-                        axes[i]->setCurrentIndex(at);
-                }
-            }
-            for (int i = 0; i < 3; ++i)
-                sphereValues[i]->setValue(centre->position[i]);
-            sphereValues[3]->setValue(
-                    visivo::selection::radiusAround(*centre, sphereValues[3]->value()));
-        });
-        aroundLayout->addWidget(button);
-    };
-    centreButton(u"Selected particle"_s,
-                 u"Centre the sphere on the particle picked in the view."_s, centres.particle,
-                 [] { return u"Pick a particle in the view first."_s; });
-    centreButton(u"SubFind object"_s,
-                 u"Centre the sphere on the SubFind group or subhalo selected in a catalogue "
-                 u"window of this snapshot, with its radius."_s,
-                 centres.object, centres.objectWhy);
-    sphereLayout->addRow(u"Around"_s, around);
-
-    layout->addRow(u"Name"_s, name);
-    layout->addRow(u"Shape"_s, shape);
-    layout->addRow(u"Keep"_s, operation);
-    layout->addRow(u"Coordinates X / Y / Z"_s, axesWidget);
-    layout->addRow(u"Box"_s, boxWidget);
-    layout->addRow(u"Sphere"_s, sphereWidget);
-    const auto updateShape = [shape, boxWidget, sphereWidget]() {
-        const bool box = shape->currentData().toString() == u"box"_s;
-        boxWidget->setVisible(box);
-        sphereWidget->setVisible(!box);
-    };
-    QObject::connect(shape, QOverload<int>::of(&QComboBox::currentIndexChanged), dlg,
-                     updateShape);
-    updateShape();
-
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dlg);
-    layout->addRow(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, dlg, [dlg, name, takenNames]() {
-        // Kept open on a clash, so the name can be changed in place.
-        if (visivo::selection::isTakenName(name->text(), takenNames)) {
-            QMessageBox::warning(dlg, u"Name in use"_s,
-                                 u"Another 3-D region is already called \u201c%1\u201d. "
-                                 u"Choose another name."_s.arg(name->text().trimmed()));
-            name->setFocus();
-            name->selectAll();
-            return;
-        }
-        dlg->accept();
-    });
-    QObject::connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
-    if (dlg->exec() != QDialog::Accepted) {
-        dlg->deleteLater();
-        return std::nullopt;
-    }
-
-    BackendTabularFilter result;
-    result.shape = shape->currentData().toString();
-    result.name = name->text().trimmed();
-    result.op = operation->currentData().toString();
-    for (auto *axis : axes)
-        result.fields.append(axis->currentText());
-    if (result.shape == u"box"_s) {
-        for (int i = 0; i < 3; ++i) {
-            result.minimum[i] = values[i * 2]->value();
-            result.maximum[i] = values[i * 2 + 1]->value();
-            if (result.minimum[i] >= result.maximum[i]) {
-                QMessageBox::warning(parent, u"Invalid Region"_s,
-                                     u"Every box minimum must be below its maximum."_s);
-                dlg->deleteLater();
-                return std::nullopt;
-            }
-        }
-    } else {
-        for (int i = 0; i < 3; ++i)
-            result.centre[i] = sphereValues[i]->value();
-        result.radius = sphereValues[3]->value();
-    }
-    dlg->deleteLater();
-    return result;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1161,62 +910,101 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         for (const BackendTabularFilter &filter : this->activeFilters)
             this->filterList->addItem(filterDisplayText(filter));
 
-        // Filter: Add
-        QObject::connect(this->btnFilterAdd, &QPushButton::clicked, this,
-                         [this, filterableFields]() {
-                             const auto filter = showAddFilterDialog(this, filterableFields);
-                             if (!filter) {
-                                 return;
-                             }
-                             this->activeFilters.push_back(*filter);
-                             this->filterList->addItem(filterDisplayText(*filter));
-                             DiagnosticsManager::instance()->publish(
-                                     DiagnosticsLevel::Info, DiagnosticsCategory::Remote,
-                                     QStringLiteral("Catalogue3D"),
-                                     QStringLiteral("Filter added: %1 %2 %3")
-                                             .arg(filter->field, filter->op, filter->value),
-                                     this->remoteDatasetId, this->remoteSessionId,
-                                     QStringLiteral("filter"));
-                         });
+        // Add and Edit open the fields under the list, in the Inspector (#818): a condition
+        // on a column or a named box or sphere, one editor open at a time. Which row an
+        // editor is for is m_filterEditRow (-1: a new filter).
+        const auto sceneBounds = [this]() {
+            std::array<double, 6> bounds{ -1.0, 1.0, -1.0, 1.0, -1.0, 1.0 };
+            if (this->sourcePoints && this->sourcePoints->GetNumberOfPoints() > 0)
+                this->sourcePoints->GetBounds(bounds.data());
+            return visivo::selection::startingRegionBounds(bounds);
+        };
+        const auto showEditor = [this](QWidget *editor) {
+            for (QWidget *other : { static_cast<QWidget *>(this->m_fieldFilterEditor.data()),
+                                    static_cast<QWidget *>(this->m_regionFilterEditor.data()) })
+                if (other && other != editor)
+                    other->hide();
+            editor->show();
+            this->revealFilters();
+            // The editor opens under the buttons, below the fold of a long page.
+            if (auto *block = qobject_cast<ToolParamBlock *>(editor))
+                block->revealInScrollArea();
+        };
+        const auto beginField = [this, filterableFields, showEditor](int row) {
+            if (!this->m_fieldFilterEditor)
+                return;
+            this->m_filterEditRow = row;
+            this->m_fieldFilterEditor->begin(
+                    filterableFields, row >= 0 ? &this->activeFilters[std::size_t(row)] : nullptr);
+            showEditor(this->m_fieldFilterEditor);
+        };
         // Named spatial selection over the complete Cartesian dataset.
+        const auto beginRegion = [this, filterableFields, coordinateFields, sceneBounds,
+                                  showEditor](int row) {
+            if (!this->m_regionFilterEditor)
+                return;
+            QStringList fields = filterableFields;
+            if (row < 0) {
+                // The columns the scene is drawn from come first.
+                const QStringList coordinates = coordinateFields();
+                for (auto it = coordinates.crbegin(); it != coordinates.crend(); ++it) {
+                    fields.removeAll(*it);
+                    fields.prepend(*it);
+                }
+            }
+            this->m_filterEditRow = row;
+            this->m_regionFilterEditor->begin(
+                    fields, sceneBounds(),
+                    [this, row]() {
+                        return visivo::selection::regionNames(this->activeFilters, row);
+                    },
+                    row >= 0 ? &this->activeFilters[std::size_t(row)] : nullptr,
+                    regionCentresOf(this));
+            showEditor(this->m_regionFilterEditor);
+        };
+        QObject::connect(this->btnFilterAdd, &QPushButton::clicked, this,
+                         [beginField]() { beginField(-1); });
         QObject::connect(this->btnFilterAddSpatial, &QPushButton::clicked, this,
-                         [this, filterableFields, coordinateFields]() {
-                             std::array<double, 6> bounds{ -1.0, 1.0, -1.0, 1.0, -1.0, 1.0 };
-                             if (this->sourcePoints && this->sourcePoints->GetNumberOfPoints() > 0) {
-                                 double current[6];
-                                 this->sourcePoints->GetBounds(current);
-                                 bool valid = true;
-                                 for (int i = 0; i < 3; ++i)
-                                     valid = valid && std::isfinite(current[i * 2])
-                                             && std::isfinite(current[i * 2 + 1])
-                                             && current[i * 2] < current[i * 2 + 1];
-                                 if (valid)
-                                     std::copy(std::begin(current), std::end(current), bounds.begin());
-                             }
-                             QStringList fields = filterableFields;
-                             const QStringList coordinates = coordinateFields();
-                             for (auto it = coordinates.crbegin(); it != coordinates.crend(); ++it) {
-                                 fields.removeAll(*it);
-                                 fields.prepend(*it);
-                             }
-                             const auto filter = showSpatialFilterDialog(
-                                     this, fields, bounds,
-                                     visivo::selection::regionNames(this->activeFilters),
-                                     nullptr, regionCentresOf(this));
-                             if (!filter)
-                                 return;
-                             this->activeFilters.push_back(*filter);
-                             this->filterList->addItem(filterDisplayText(*filter));
-                             DiagnosticsManager::instance()->publish(
-                                     DiagnosticsLevel::Info, DiagnosticsCategory::Remote,
-                                     u"Catalogue3D"_s,
-                                     u"Spatial selection added: "_s + filterDisplayText(*filter),
-                                     this->remoteDatasetId, this->remoteSessionId, u"filter"_s);
-                         });
+                         [beginRegion]() { beginRegion(-1); });
+        // The editor's Add / Update: a new row, or the one being edited.
+        const auto commit = [this](const BackendTabularFilter &filter) {
+            const int row = this->m_filterEditRow;
+            const bool edit = row >= 0 && row < static_cast<int>(this->activeFilters.size())
+                    && this->filterList && this->filterList->item(row);
+            if (edit) {
+                this->activeFilters[std::size_t(row)] = filter;
+                this->filterList->item(row)->setText(filterDisplayText(filter));
+            } else {
+                this->activeFilters.push_back(filter);
+                this->filterList->addItem(filterDisplayText(filter));
+            }
+            DiagnosticsManager::instance()->publish(
+                    DiagnosticsLevel::Info, DiagnosticsCategory::Remote,
+                    QStringLiteral("Catalogue3D"),
+                    edit ? QStringLiteral("Filter [%1] edited: %2")
+                                   .arg(row).arg(filterDisplayText(filter))
+                    : filter.isSpatial()
+                            ? u"Spatial selection added: "_s + filterDisplayText(filter)
+                            : QStringLiteral("Filter added: %1 %2 %3")
+                                      .arg(filter.field, filter.op, filter.value),
+                    this->remoteDatasetId, this->remoteSessionId, QStringLiteral("filter"));
+            this->closeFilterEditors();
+        };
+        if (this->m_fieldFilterEditor) {
+            QObject::connect(this->m_fieldFilterEditor, &FieldFilterEditor::applied, this, commit);
+            QObject::connect(this->m_fieldFilterEditor, &FieldFilterEditor::cancelled, this,
+                             [this]() { this->closeFilterEditors(); });
+        }
+        if (this->m_regionFilterEditor) {
+            QObject::connect(this->m_regionFilterEditor, &RegionFilterEditor::applied, this,
+                             commit);
+            QObject::connect(this->m_regionFilterEditor, &RegionFilterEditor::cancelled, this,
+                             [this]() { this->closeFilterEditors(); });
+        }
         // Filter: Edit on double-click
         QObject::connect(
                 this->filterList, &QListWidget::itemDoubleClicked, this,
-                [this, filterableFields](QListWidgetItem *item) {
+                [this, beginField, beginRegion](QListWidgetItem *item) {
                     if (!item || !this->filterList) {
                         return;
                     }
@@ -1224,35 +1012,10 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
                     if (row < 0 || row >= static_cast<int>(this->activeFilters.size())) {
                         return;
                     }
-                    const BackendTabularFilter &current = this->activeFilters[row];
-                    std::optional<BackendTabularFilter> updated;
-                    if (current.isSpatial()) {
-                        std::array<double, 6> bounds{ -1.0, 1.0, -1.0, 1.0, -1.0, 1.0 };
-                        if (this->sourcePoints && this->sourcePoints->GetNumberOfPoints() > 0) {
-                            double currentBounds[6];
-                            this->sourcePoints->GetBounds(currentBounds);
-                            std::copy(std::begin(currentBounds), std::end(currentBounds),
-                                      bounds.begin());
-                        }
-                        updated = showSpatialFilterDialog(
-                                this, filterableFields, bounds,
-                                visivo::selection::regionNames(this->activeFilters, row),
-                                &current, regionCentresOf(this));
-                    } else {
-                        updated = showAddFilterDialog(this, filterableFields, &current);
-                    }
-                    if (!updated) {
-                        return;
-                    }
-                    this->activeFilters[row] = *updated;
-                    item->setText(filterDisplayText(*updated));
-                    DiagnosticsManager::instance()->publish(
-                            DiagnosticsLevel::Info, DiagnosticsCategory::Remote,
-                            QStringLiteral("Catalogue3D"),
-                            QStringLiteral("Filter [%1] edited: %2")
-                                    .arg(row).arg(filterDisplayText(*updated)),
-                            this->remoteDatasetId, this->remoteSessionId,
-                            QStringLiteral("filter"));
+                    if (this->activeFilters[std::size_t(row)].isSpatial())
+                        beginRegion(row);
+                    else
+                        beginField(row);
                 });
         // Filter: Remove selected
         QObject::connect(this->btnFilterRemove, &QPushButton::clicked, this, [this]() {
@@ -1263,6 +1026,10 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
             if (row < 0 || row >= static_cast<int>(this->activeFilters.size())) {
                 return;
             }
+            // An editor open on a row of this list is for a row that may be gone (a new
+            // filter being typed is not).
+            if (this->m_filterEditRow >= 0)
+                this->closeFilterEditors();
             const BackendTabularFilter removed = this->activeFilters[row];
             this->activeFilters.erase(this->activeFilters.begin() + row);
             delete this->filterList->takeItem(row);
@@ -1276,6 +1043,7 @@ vtkWindowCatalogue3D::vtkWindowCatalogue3D(const QString &filepath, const QStrin
         // Filter: Clear all
         QObject::connect(this->btnFilterClearAll, &QPushButton::clicked, this, [this]() {
             const int count = static_cast<int>(this->activeFilters.size());
+            this->closeFilterEditors();
             this->activeFilters.clear();
             if (this->filterList) {
                 this->filterList->clear();
@@ -1508,6 +1276,7 @@ void vtkWindowCatalogue3D::addAndApplyFilter(const QString &field, const QString
     // condition, for their own Apply.
     this->activeFilters =
             visivo::selection::withOnlyCondition(this->activeFilters, field, u"="_s, value);
+    this->closeFilterEditors();   // its row may be another filter now
     if (this->filterList) {
         this->filterList->clear();
         for (const BackendTabularFilter &f : this->activeFilters)
@@ -1521,8 +1290,18 @@ void vtkWindowCatalogue3D::addAndApplyFilter(const QString &field, const QString
     this->m_ownFilterRevision = this->m_filterRevision = nextFilterRevision();
 }
 
+void vtkWindowCatalogue3D::closeFilterEditors()
+{
+    this->m_filterEditRow = -1;
+    for (QWidget *editor : { static_cast<QWidget *>(this->m_fieldFilterEditor.data()),
+                             static_cast<QWidget *>(this->m_regionFilterEditor.data()) })
+        if (editor)
+            editor->hide();
+}
+
 void vtkWindowCatalogue3D::syncFilterList()
 {
+    this->closeFilterEditors();   // the list is rebuilt: its rows are not the ones being edited
     if (!this->filterList)
         return;
     this->filterList->clear();
@@ -1572,6 +1351,17 @@ vtkWindowCatalogue3D::~vtkWindowCatalogue3D()
             QObject::disconnect(dialog, nullptr, this, nullptr);
             dialog->releaseParameters();
         }
+    // The smoothing blocks are parked in the Inspector, not children of this window: the
+    // product signals that name this window go first, and a run still out is given up.
+    for (std::size_t i = 0; i < m_smoothBlocks.size(); ++i) {
+        QPointer<ParticleSmoothBlock> &block = m_smoothBlocks[i];
+        if (!block)
+            continue;
+        QObject::disconnect(block.data(), nullptr, this, nullptr);
+        m_toolSettings.release(i == 1 ? u"Velocity Field"_s : u"Smoothed Slice / Cube"_s);
+        delete block.data();
+    }
+    m_toolSettings.refresh(/*reveal=*/false);
     delete ui;
 }
 

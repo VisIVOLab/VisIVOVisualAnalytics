@@ -14,6 +14,10 @@ private slots:
     void regionNamesAreOfferedInTurn();
     void aRegionNameInUseIsRefused();
     void editingARegionKeepsItsOwnName();
+    void aNewRegionStartsOverTheSceneOrTheUnitCube();
+    void aSphereStartsAtAQuarterOfTheDiagonal();
+    void aBoxNeedsVolumeOnEveryAxis();
+    void aFieldConditionNeedsAFieldAndAValue();
     void diagnosticsFollowTheAppliedFilters();
     void aFailedQueryPutsThePreviousFiltersBack();
     void loadAllKeepsTheAppliedFilters();

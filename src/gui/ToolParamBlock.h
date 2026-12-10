@@ -15,6 +15,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QAbstractSpinBox;
 class QFormLayout;
 class QComboBox;
 class QLabel;
@@ -30,19 +31,34 @@ public:
     static constexpr const char *kNumberSample = "visivoNumberSample";
     /// What a line edit's clear button takes of its text room, in px.
     static constexpr int kClearButtonRoom = 24;
+    /// The gap between a row's label and its field.
+    static constexpr int kLabelGap = 8;
     /// The most a combo box asks for as its minimum width (see fitControls()).
     static constexpr int kComboMinimumCap = 240;
 
     explicit ToolParamBlock(QWidget *parent = nullptr);
 
-    /// Start a titled section: the rows added next go under @p title.
-    void addSection(const QString &title);
+    /// Start a titled section: the rows added next go under @p title. The title's
+    /// label is returned, for a block whose heading changes with what it edits.
+    QLabel *addSection(const QString &title);
     /// One "label | field" row of the current section.
     void addRow(const QString &label, QWidget *field);
     /// A line of muted, wrapped text across the block (a hint or a warning).
     QLabel *addNote(const QString &text);
     /// A widget across the block (a table, a progress line).
     void addWidget(QWidget *widget);
+    /// Show or hide the "label | field" row that holds @p field (a field given to
+    /// addRow(), not one nested in a row widget), label and all: for the rows only some
+    /// choices of the tool use.
+    void setRowVisible(QWidget *field, bool visible);
+    /// Enter in @p spin presses @p button (settling the number typed first), as a dialog's
+    /// default button did. A spin box passes the key on to its parent after its line edit
+    /// has taken it, so a second press in the same event is dropped.
+    void clickOnEnter(QAbstractSpinBox *spin, QPushButton *button);
+    /// Scroll the Inspector's page (the scroll area this block is in, if any) so that the
+    /// whole block is on show, or its top when it is taller than the view. For a block that
+    /// opens low in a long page (an editor under a list). Queued, so the geometry is final.
+    void revealInScrollArea();
     /// "from → to": two fields on one line, for a range.
     QWidget *rangeRow(QWidget *from, QWidget *to);
     /// A button at the bottom. The primary one (Compute / Apply) is the filled

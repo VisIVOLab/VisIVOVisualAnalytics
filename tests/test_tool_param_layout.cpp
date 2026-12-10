@@ -11,10 +11,12 @@
 #include "InspectorFitCheck.h"
 
 #include "BaselineBlock.h"
+#include "FilterEditorBlocks.h"
 #include "IsoLevelsPanel.h"
 #include "LinewidthBlock.h"
 #include "LteParamBlock.h"
 #include "MomentToolBlock.h"
+#include "ParticleSmoothBlock.h"
 #include "RegionModel.h"
 #include "RegionPropertiesBlock.h"
 #include "RgbToolBlock.h"
@@ -30,6 +32,9 @@
 #include <QHeaderView>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSignalSpy>
 #include <QStringListModel>
 #include <QTableWidget>
 #include <QtTest/QtTest>
@@ -37,6 +42,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <memory>
 
 using InspectorFit::InspectorHost;
 
@@ -45,7 +51,7 @@ namespace {
 // One block, shown in the Inspector's scroll area at @p width, laid out; what is
 // clipped, as a readable string (empty when nothing is).
 QString clippedAt(const std::function<QWidget *()> &make, int width,
-                  const std::function<void(QWidget *)> &afterShown = {})
+                  const std::function<void(QWidget *)> &afterShown = {}, bool insideCard = false)
 {
     QWidget *block = make();
     InspectorHost host(block, width);
@@ -59,7 +65,7 @@ QString clippedAt(const std::function<QWidget *()> &make, int width,
         QApplication::processEvents();
         QApplication::processEvents();
     }
-    return InspectorFit::clippedControls(block).join(QStringLiteral("\n"));
+    return InspectorFit::clippedControls(block, insideCard).join(QStringLiteral("\n"));
 }
 
 visivo::isolevels::Range isoRange()
@@ -564,6 +570,374 @@ private slots:
         second.config(&back, nullptr);
         QVERIFY2(qAbs(back.thresholdValue - 1e-7) < 1e-12,
                  qPrintable(QString::number(back.thresholdValue, 'g', 10)));
+    }
+
+    // ── The particle window's smoothing tool and filter editors (issue #818) ──
+    void fieldFilterEditorFits_data() { momentBlockFits_data(); }
+    void fieldFilterEditorFits()
+    {
+        QFETCH(int, width);
+        const auto make = []() -> QWidget * {
+            auto *editor = new FieldFilterEditor;
+            editor->begin({ QStringLiteral("star_formation_rate"),
+                            QStringLiteral("smoothing_length") });
+            editor->setStatus(QStringLiteral("Give a field and a value."), true);
+            return editor;
+        };
+        const QString clipped = clippedAt(make, width);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void regionEditorFits_data() { momentBlockFits_data(); }
+    void regionEditorFits()
+    {
+        QFETCH(int, width);
+        // Both shapes, with coordinates as large as a snapshot's kpc/h and a status line.
+        for (const QString &shape : { QStringLiteral("box"), QStringLiteral("sphere") }) {
+            const auto make = [&shape]() -> QWidget * {
+                auto *editor = new RegionFilterEditor;
+                BackendTabularFilter existing;
+                existing.shape = shape;
+                existing.name = QStringLiteral("Northern outflow");
+                existing.fields = { QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") };
+                existing.minimum = { -123456.78901234, -123456.78901234, -123456.78901234 };
+                existing.maximum = { 123456.78901234, 123456.78901234, 123456.78901234 };
+                existing.centre = { 12345.678901234, -12345.678901234, 12345.678901234 };
+                existing.radius = 54321.0987654;
+                RegionFilterEditor::Centres centres;
+                centres.particle = []() { return std::nullopt; };
+                centres.objectWhy = []() { return QStringLiteral("Select an object first."); };
+                editor->begin({ QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") },
+                              { 0, 1, 0, 1, 0, 1 }, {}, &existing, centres);
+                editor->setStatus(QStringLiteral("Another 3-D region is already called "
+                                                 "“Northern outflow”. Choose another name."),
+                                  true);
+                return editor;
+            };
+            const QString clipped = clippedAt(make, width);
+            QVERIFY2(clipped.isEmpty(), qPrintable(shape + ": " + clipped));
+        }
+    }
+
+    void aFieldFilterNeedsAValue()
+    {
+        FieldFilterEditor editor;
+        editor.begin({ QStringLiteral("mass"), QStringLiteral("temperature") });
+        QSignalSpy applied(&editor, &FieldFilterEditor::applied);
+        const auto buttons = editor.findChildren<QPushButton *>();
+        QPushButton *add = nullptr;
+        for (QPushButton *b : buttons)
+            if (b->text() == QStringLiteral("Add"))
+                add = b;
+        QVERIFY(add);
+        add->click();
+        QCOMPARE(applied.count(), 0);   // no value: kept open, with a reason
+        editor.findChild<QLineEdit *>()->setText(QStringLiteral(" 1e10 "));
+        add->click();
+        QCOMPARE(applied.count(), 1);
+        const auto filter = applied.first().first().value<BackendTabularFilter>();
+        QCOMPARE(filter.field, QStringLiteral("mass"));
+        QCOMPARE(filter.value, QStringLiteral("1e10"));
+    }
+
+    void aRegionNameInUseKeepsTheEditorOpen()
+    {
+        RegionFilterEditor editor;
+        editor.begin({ QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") },
+                     { 0, 1, 0, 1, 0, 1 }, []() { return QStringList{ QStringLiteral("Region 1") }; },
+                     nullptr, {});
+        // The name offered is the first free one; typing a taken one is refused.
+        auto *name = editor.findChildren<QLineEdit *>().first();
+        QCOMPARE(name->text(), QStringLiteral("Region 2"));
+        name->setText(QStringLiteral(" region 1 "));
+        QSignalSpy applied(&editor, &RegionFilterEditor::applied);
+        QPushButton *add = nullptr;
+        for (QPushButton *b : editor.findChildren<QPushButton *>())
+            if (b->text() == QStringLiteral("Add region"))
+                add = b;
+        QVERIFY(add);
+        add->click();
+        QCOMPARE(applied.count(), 0);
+        name->setText(QStringLiteral("Halo A"));
+        add->click();
+        QCOMPARE(applied.count(), 1);
+        const auto region = applied.first().first().value<BackendTabularFilter>();
+        QCOMPARE(region.shape, QStringLiteral("box"));
+        QCOMPARE(region.name, QStringLiteral("Halo A"));
+        QCOMPARE(region.minimum[0], 0.0);
+        QCOMPARE(region.maximum[2], 1.0);
+    }
+
+    void aNameFreedWhileTheEditorIsOpenIsAccepted()
+    {
+        // A region removed from the list while the Add block stays open frees its name:
+        // the block asks the list again when Add is pressed.
+        QStringList taken{ QStringLiteral("Halo A") };
+        RegionFilterEditor editor;
+        editor.begin({ QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") },
+                     { 0, 1, 0, 1, 0, 1 }, [&taken]() { return taken; }, nullptr, {});
+        auto *name = editor.findChildren<QLineEdit *>().first();
+        name->setText(QStringLiteral("Halo A"));
+        QSignalSpy applied(&editor, &RegionFilterEditor::applied);
+        QPushButton *add = nullptr;
+        for (QPushButton *b : editor.findChildren<QPushButton *>())
+            if (b->text() == QStringLiteral("Add region"))
+                add = b;
+        QVERIFY(add);
+        add->click();
+        QCOMPARE(applied.count(), 0);
+        taken.clear();   // Halo A was removed
+        add->click();
+        QCOMPARE(applied.count(), 1);
+    }
+
+    void enterInTheNameAddsTheRegion()
+    {
+        RegionFilterEditor editor;
+        editor.begin({ QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") },
+                     { 0, 1, 0, 1, 0, 1 }, {}, nullptr, {});
+        QSignalSpy applied(&editor, &RegionFilterEditor::applied);
+        auto *name = editor.findChildren<QLineEdit *>().first();
+        QTest::keyClick(name, Qt::Key_Return);
+        QCOMPARE(applied.count(), 1);
+    }
+
+    void enterInANumberAddsTheRegionOnce()
+    {
+        RegionFilterEditor editor;
+        editor.begin({ QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") },
+                     { 0, 1, 0, 1, 0, 1 }, {}, nullptr, {});
+        editor.show();
+        QApplication::processEvents();
+        QSignalSpy applied(&editor, &RegionFilterEditor::applied);
+        auto *spin = editor.findChildren<QDoubleSpinBox *>().first();
+        QTest::keyClick(spin->findChild<QLineEdit *>(), Qt::Key_Return);
+        QApplication::processEvents();
+        QCOMPARE(applied.count(), 1);
+    }
+
+    void anEditorOpeningLowInAPageIsScrolledIntoView()
+    {
+        // A long page (a list and its buttons) with the editor under it: the Inspector's
+        // scroll area is brought to the editor, whole.
+        auto *page = new QWidget;
+        auto *layout = new QVBoxLayout(page);
+        auto *filler = new QWidget;
+        filler->setMinimumHeight(900);
+        layout->addWidget(filler);
+        auto *editor = new FieldFilterEditor;
+        editor->begin({ QStringLiteral("mass"), QStringLiteral("temperature") });
+        layout->addWidget(editor);
+        QScrollArea area;
+        area.setWidgetResizable(true);
+        area.setWidget(page);
+        area.resize(300, 500);
+        area.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&area));
+        editor->revealInScrollArea();
+        QTest::qWait(150);
+        const int top = editor->mapTo(page, QPoint(0, 0)).y();
+        const int value = area.verticalScrollBar()->value();
+        QVERIFY2(value <= top && top + editor->height() <= value + area.viewport()->height(),
+                 qPrintable(QStringLiteral("value %1, editor %2..%3, view %4")
+                                    .arg(value).arg(top).arg(top + editor->height())
+                                    .arg(area.viewport()->height())));
+    }
+
+    void aBoxWithoutVolumeIsRefused()
+    {
+        RegionFilterEditor editor;
+        editor.begin({ QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") },
+                     { 0, 1, 2, 2, 0, 1 }, {}, nullptr, {});   // y has no extent
+        QSignalSpy applied(&editor, &RegionFilterEditor::applied);
+        for (QPushButton *b : editor.findChildren<QPushButton *>())
+            if (b->text() == QStringLiteral("Add region"))
+                b->click();
+        QCOMPARE(applied.count(), 0);
+    }
+
+    void aToolBlockShowsAndHidesRowsByTheirField()
+    {
+        ToolParamBlock block;
+        auto *a = new QDoubleSpinBox;
+        auto *b = new QDoubleSpinBox;
+        block.addSection(QStringLiteral("One"));
+        block.addRow(QStringLiteral("A"), a);
+        block.addSection(QStringLiteral("Two"));
+        block.addRow(QStringLiteral("B"), b);
+        block.show();
+        QVERIFY(a->isVisible() && b->isVisible());
+        block.setRowVisible(b, false);   // a row of the second section
+        QVERIFY(a->isVisible());
+        QVERIFY(!b->isVisible());
+        block.setRowVisible(b, true);
+        QVERIFY(b->isVisible());
+    }
+
+    static ParticleSmoothBlock::Source smoothSource(bool velocity)
+    {
+        ParticleSmoothBlock::Source source;
+        // Nothing answers here: the grid check fails at once, as it does with the backend away.
+        source.backendUrl = QStringLiteral("http://127.0.0.1:1");
+        source.fields = { QStringLiteral("star_formation_rate"),
+                          QStringLiteral("density"), QStringLiteral("mass"),
+                          QStringLiteral("vx"), QStringLiteral("vy"), QStringLiteral("vz") };
+        source.lengthUnit = QStringLiteral("ckpc/h");
+        source.startWithVelocity = velocity;
+        source.sceneBounds = []() -> std::optional<visivo::smooth::Bounds> {
+            return visivo::smooth::Bounds{ -123456.123456, -123456.123456, -123456.123456,
+                                           123456.123456, 123456.123456, 123456.123456 };
+        };
+        source.camera = [](std::function<void(const QJsonObject &, const QString &)> done) {
+            done({}, QStringLiteral("no view"));
+        };
+        return source;
+    }
+
+    void smoothBlockFits_data()
+    {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("product");   // 0 slice, 1 cube, 2 velocity field
+        for (int product = 0; product < 3; ++product)
+            for (int width = InspectorFit::kBlockWidth; width <= 640 - 56; width += 17)
+                QTest::newRow(qPrintable(QStringLiteral("%1 px, product %2").arg(width).arg(product)))
+                        << width << product;
+    }
+    void smoothBlockFits()
+    {
+        QFETCH(int, width);
+        QFETCH(int, product);
+        const auto make = [product]() -> QWidget * {
+            auto *block = new ParticleSmoothBlock(smoothSource(product == 2));
+            if (product == 1) {
+                // The product combo is the second combo: choose the cube.
+                const auto combos = block->findChildren<QComboBox *>();
+                if (combos.size() > 1)
+                    combos[1]->setCurrentIndex(1);
+            }
+            return block;
+        };
+        const QString clipped = clippedAt(make, width, {}, /*insideCard=*/true);
+        QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
+    }
+
+    void smoothBlockSurvivesBeingDeleted()
+    {
+        // The tool switched off, or the window closed, with the grid check still out.
+        auto *block = new ParticleSmoothBlock(smoothSource(false));
+        block->show();
+        QApplication::processEvents();
+        delete block;
+        QTest::qWait(300);   // the check's answer arrives at nothing
+        QApplication::processEvents();
+    }
+
+    void smoothBlockFollowsTheWindowsColumns()
+    {
+        // The scene's axes are remapped or a quantity is added while the tool is on: the next
+        // grid check asks the window again, keeps the quantity chosen and re-labels the units.
+        auto columns = std::make_shared<ParticleSmoothBlock::Source::Columns>();
+        columns->fields = { QStringLiteral("density"), QStringLiteral("mass") };
+        columns->lengthUnit = QStringLiteral("kpc/h");
+        auto source = smoothSource(false);
+        source.fields = columns->fields;
+        source.columns = [columns]() { return std::optional(*columns); };
+        ParticleSmoothBlock block(source);
+        block.show();
+        QApplication::processEvents();
+        QComboBox *quantity = nullptr;
+        for (QComboBox *c : block.findChildren<QComboBox *>())
+            if (c->findText(QStringLiteral("mass")) >= 0)
+                quantity = c;
+        QVERIFY(quantity);
+        quantity->setCurrentText(QStringLiteral("mass"));
+        columns->fields = { QStringLiteral("temperature"), QStringLiteral("mass"),
+                            QStringLiteral("density") };
+        columns->lengthUnit = QStringLiteral("Mpc");
+        block.hide();
+        block.show();   // the window asks again when the block is shown
+        QApplication::processEvents();
+        QCOMPARE(quantity->count(), 3);
+        QCOMPARE(quantity->currentText(), QStringLiteral("mass"));
+        bool relabelled = false;
+        for (QLabel *label : block.findChildren<QLabel *>())
+            relabelled = relabelled || label->text().contains(QStringLiteral("Mpc"));
+        QVERIFY(relabelled);   // the unit line under Where
+    }
+
+    void smoothBlockShutsDownWithoutSpeakingAgain()
+    {
+        // Tool switched off from inside one of its own signals: the block is still there when
+        // control comes back, deletes itself later and tells nobody.
+        QPointer<ParticleSmoothBlock> block(new ParticleSmoothBlock(smoothSource(false)));
+        QSignalSpy product(block.data(), &ParticleSmoothBlock::productReady);
+        block->show();
+        block->shutDown();
+        QVERIFY(block);   // not yet deleted
+        QVERIFY(!block->isVisible());
+        QTest::qWait(50);
+        QVERIFY(!block);
+        QCOMPARE(product.count(), 0);
+    }
+
+    void aMakeQueuedByEnterDoesNotOutliveTheTool()
+    {
+        // Enter queues the Make click; the tool is switched off before it is delivered.
+        QPointer<ParticleSmoothBlock> block(new ParticleSmoothBlock(smoothSource(false)));
+        block->show();
+        QApplication::processEvents();
+        QTest::keyClick(block->findChildren<QDoubleSpinBox *>().first()->findChild<QLineEdit *>(),
+                        Qt::Key_Return);
+        block->shutDown();
+        QTest::qWait(50);   // the click is delivered, then the block is deleted
+        QVERIFY(!block);
+        // Nothing to assert on a task that must not exist beyond the block being gone without
+        // a crash or a progress sheet left behind.
+        for (QWidget *w : QApplication::topLevelWidgets())
+            QVERIFY(!w->inherits("QProgressDialog") || !w->isVisible());
+    }
+
+    void smoothBlockMakesOnEnter()
+    {
+        // Enter in a number presses Make (the grid check is out, so the click waits for it).
+        ParticleSmoothBlock block(smoothSource(false));
+        block.show();
+        QApplication::processEvents();
+        QPushButton *make = nullptr;
+        for (QPushButton *b : block.findChildren<QPushButton *>())
+            if (b->text().startsWith(QStringLiteral("Make")))
+                make = b;
+        QVERIFY(make);
+        QSignalSpy clicked(make, &QPushButton::clicked);
+        QDoubleSpinBox *spin = block.findChildren<QDoubleSpinBox *>().first();
+        QTest::keyClick(spin->findChild<QLineEdit *>(), Qt::Key_Return);
+        QApplication::processEvents();
+        QCOMPARE(clicked.count(), 1);
+    }
+
+    void smoothBlockHidesTheRowsOfOtherProducts()
+    {
+        ParticleSmoothBlock block(smoothSource(false));
+        block.show();
+        QApplication::processEvents();
+        const auto spins = block.findChildren<QDoubleSpinBox *>();
+        const auto combos = block.findChildren<QComboBox *>();
+        // A slice has a window size; the cube's box corners are not shown.
+        int visibleLengths = 0;
+        for (QDoubleSpinBox *spin : spins)
+            if (spin->isVisible() && spin->decimals() == 6)   // the length boxes
+                ++visibleLengths;
+        QCOMPARE(visibleLengths, 5);   // centre x, y, z and the window's width and height
+        // Switch to the cube: the box corners (six) replace them.
+        for (QComboBox *combo : combos)
+            if (combo->count() >= 3 && combo->itemText(1).startsWith(QStringLiteral("Cube")))
+                combo->setCurrentIndex(1);
+        QApplication::processEvents();
+        visibleLengths = 0;
+        for (QDoubleSpinBox *spin : spins)
+            if (spin->isVisible() && spin->decimals() == 6)   // the length boxes
+                ++visibleLengths;
+        QCOMPARE(visibleLengths, 6);
     }
 
     void theCheckSeesAClippedBlock()

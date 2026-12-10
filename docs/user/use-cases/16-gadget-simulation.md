@@ -150,18 +150,20 @@ files, so none needs the particles loaded first.
 
 ### An SPH-smoothed slice and cube for a figure
 
-8. For numbers with units, choose *Tools ▸ Smoothed Slice / Cube…*. Keep
-   *Slice*, *Perpendicular to z*, take the selected particle for the centre,
-   set the window to 6,000 × 6,000 ckpc/h and 1024 pixels, *Quantity* `rho`,
-   the M4 cubic spline, *Volume* weighting and *Divide by the kernel sum*
-   ticked. The plan line shows the grid before anything runs (*1024 × 1024
+8. For numbers with units, switch on *Tools ▸ Smoothed Slice / Cube*; its
+   parameters are in *Inspector ▸ Parameters*. Keep
+   *Make* on *Slice* and *Plane* on *Normal to z*, pick *The selected
+   particle* in *Set the centre from…*, set *Window width* and *Window height*
+   to 6,000 ckpc/h and *Image width* to 1024 pixels, *Quantity* `rho`, the
+   *Cubic spline (M4)* kernel, *Volume (SPH)* weighting and *Divide by the
+   kernel sum* ticked. The *Grid* line shows the grid before anything runs (*1024 × 1024
    pixels, 4.0 MiB on disk*). Each pixel is Σ (mⱼ/ρⱼ) Aⱼ W(|r − rⱼ|, hⱼ) over
    the particles whose kernel reaches it, with the snapshot's own smoothing
    lengths.
 
    ```{figure} img/16-gadget-simulation-7.png
-   :alt: The Smoothed Slice / Cube dialog: Slice, perpendicular to z, centre at the selected particle, window 6000 by 6000 ckpc/h, 1024 pixels, rho, cubic spline M4, volume weighting, the plan line reading 1024 by 1024 pixels.
-   :width: 60%
+   :alt: The Smoothed Slice / Cube parameters in the Inspector: rho, Slice, normal to z, the centre of the selected particle, window 6000 by 6000 ckpc/h, image width 1024 pixels, cubic spline M4, volume weighting, the grid line reading 1024 by 1024 pixels.
+   :width: 40%
 
    The slice is planned before it runs.
    ```
@@ -325,7 +327,7 @@ run.
 - The profile centre here is a particle picked by hand. The run's own FoF
   catalogue can be the centre instead: open `group/group_tab_148.0`, select the
   most massive group (row 0) as the SubFind target, and set *Centre* to *Selected SubFind target*;
-  the *Smoothed Slice / Cube…* dialog takes it as its centre too
+  the *Smoothed Slice / Cube* block takes it as its centre too
   ([Gadget snapshots](../reference/gadget-snapshots.md#the-legacy-group_tab-catalogue)).
 
 ## Next
