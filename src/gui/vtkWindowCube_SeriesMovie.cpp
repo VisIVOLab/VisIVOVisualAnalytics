@@ -186,23 +186,30 @@ bool vtkWindowCube::seriesMovieVariablesDrawn(int pane, QString *error) const
 
 void vtkWindowCube::cancelSeriesMovie()
 {
-    // A movie that ended and still encodes has its progress window on this one: the window
-    // closed by the user takes it along, so the encoding is stopped with it (a window that
-    // gave its place to the next has handed the tail over).
-    // Held in locals: closing the progress window cancels the exporter, whose end clears the tail.
+    // Called when the user closes this window (a window that gave its place to the next has
+    // handed its run and tail over). The progress window stands on this window and goes
+    // with it, so a movie still being written has no Cancel left: it is stopped here, in
+    // whatever phase it is (the way back included; abort() alone lets that one finish).
+    // Held in locals: closing the progress window cancels the exporter, whose end clears
+    // the window's run and tail.
     const std::shared_ptr<SeriesMovieRun> tail = m_seriesMovieTail;
-    if (tail && tail->exporter && tail->exporter->running()) {
-        const QPointer<visivo::MovieExporter> exporter = tail->exporter;
-        if (tail->progress)
-            tail->progress->close();
+    const std::shared_ptr<SeriesMovieRun> run = m_seriesMovieHandedOver ? nullptr : m_seriesMovie;
+    if (run) {
+        // Aborted before the exporter's end reaches it: it must end the run, not start the way back.
+        run->aborted = true;
+        run->lastError = u"The window was closed."_s;
+    }
+    for (const std::shared_ptr<SeriesMovieRun> &r : { tail, run }) {
+        if (!r || !sm::closeStopsEncoding(false, r->exporter && r->exporter->running()))
+            continue;
+        const QPointer<visivo::MovieExporter> exporter = r->exporter;
+        if (r->progress)
+            r->progress->close();
         if (exporter)
             exporter->cancel();   // a no-op when the close above has already cancelled it
     }
-    // A window that gave its place to the next goes on in that one.
-    if (!m_seriesMovie || m_seriesMovieHandedOver)
-        return;
-    const std::shared_ptr<SeriesMovieRun> run = m_seriesMovie;   // abort() lets go of the window's
-    run->abort(u"The window was closed."_s);
+    if (run)
+        run->abort(u"The window was closed."_s);
 }
 
 QList<QPair<int, QString>> vtkWindowCube::seriesMoviePanes() const

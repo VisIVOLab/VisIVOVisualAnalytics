@@ -392,3 +392,13 @@ void TestSeriesMoviePlan::modes_theLastOneUsedStartsTheList()
     QCOMPARE(sm::startModeIndex(noScan, M::ChannelScan), 0);
     QCOMPARE(sm::startModeIndex(QVector<M>{ M::CameraOrbit }, M::TimeSeries), 0);
 }
+
+void TestSeriesMoviePlan::close_stopsTheEncodingOfAMovieThatIsNotHandedOver()
+{
+    // The user closes the window while the movie is written: stopped, on the way back too.
+    QVERIFY(sm::closeStopsEncoding(false, true));
+    // Nothing is being written: nothing to stop.
+    QVERIFY(!sm::closeStopsEncoding(false, false));
+    // A step gave the window's place to the next one: the movie goes on there.
+    QVERIFY(!sm::closeStopsEncoding(true, true));
+}

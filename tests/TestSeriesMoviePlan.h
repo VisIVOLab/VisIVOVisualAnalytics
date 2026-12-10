@@ -41,4 +41,5 @@ private slots:
     void giveUp_isLongerThanASlowLoad();
     void modes_onlyTheOnesThatApplyAreOffered();
     void modes_theLastOneUsedStartsTheList();
+    void close_stopsTheEncodingOfAMovieThatIsNotHandedOver();
 };

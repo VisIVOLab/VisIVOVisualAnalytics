@@ -61,6 +61,14 @@ inline QVector<ExportMode> offeredModes(bool spectralAxis, int channels, bool ha
     return modes;
 }
 
+/// A window the user closes stops the movie it still writes, in whatever phase it is (the
+/// frames, or the way back to the starting output); a window that gave its place to the next
+/// has handed the movie over and leaves it going.
+inline bool closeStopsEncoding(bool handedOver, bool encoding)
+{
+    return !handedOver && encoding;
+}
+
 /// Where the mode list starts: the mode used last when it still applies, else the first.
 inline int startModeIndex(const QVector<ExportMode> &offered, ExportMode last)
 {
