@@ -1672,7 +1672,7 @@ protected:
     QString m_fieldLutCustomizerField;   ///< the field the floating editor was opened on
     /// The plane the floating editor is bound to: a rebind only when another one is on screen,
     /// so a colour map or stretch chosen and not yet applied survives other fields' reads.
-    vtkSmartPointer<vtkImageData> m_fieldLutDialogPlane;
+    vtkWeakPointer<vtkImageData> m_fieldLutDialogPlane;   // identity only: owns nothing
     /// Let the colour map editors (panel and floating) go of @p fieldName's plane and table.
     void releaseFieldFromLutEditors(const QString &fieldName);
     QPointer<ProfileWidget> profileWidget;
