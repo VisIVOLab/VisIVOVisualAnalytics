@@ -183,7 +183,12 @@ vtkWindowCube::SeriesCarry vtkWindowCube::seriesCarryForStep() const
 
 void vtkWindowCube::adoptSeriesMovie(vtkWindowCube *old)
 {
-    if (!old || !old->m_seriesMovie || old->m_seriesMovie->phase == SeriesMovieRun::Phase::Over)
+    if (!old)
+        return;
+    // A movie that ended but still encodes stays known through the steps the user takes after.
+    if (old->m_seriesMovieEncoding && old->m_seriesMovieEncoding->running())
+        m_seriesMovieEncoding = old->m_seriesMovieEncoding;
+    if (!old->m_seriesMovie || old->m_seriesMovie->phase == SeriesMovieRun::Phase::Over)
         return;
     const std::shared_ptr<SeriesMovieRun> run = old->m_seriesMovie;
     m_seriesMovie = run;
