@@ -1008,6 +1008,18 @@ void vtkWindowCube::takeSeriesPlace(vtkWindowCube *old)
     visivo::windowswap::stage(this, old, m_seriesReplacedLook);
     // Whatever happens to its plane, it is shown at last.
     QTimer::singleShot(kRevealGiveUpMs, this, [this]() { this->revealSeriesWindow(); });
+    // The window it replaces is closed by the user before this one is shown: the user asked for
+    // no window, so this one goes too (it would appear in the place of the one just closed and
+    // need a second close; a movie the old window handed over is cancelled by this close). A
+    // later close of the old window is the reveal's own: it has cleared the pending flag.
+    QObject::connect(old, &QObject::destroyed, this, [this]() {
+        if (!m_seriesRevealPending)
+            return;
+        m_seriesRevealPending = false;
+        m_seriesReplaced.clear();
+        // Not inside the destruction of the other window.
+        QTimer::singleShot(0, this, [this]() { this->close(); });
+    });
     this->checkSeriesReveal();
 }
 
@@ -1028,6 +1040,14 @@ void vtkWindowCube::revealSeriesWindow()
     if (!m_seriesRevealPending)
         return;
     m_seriesRevealPending = false;
+    // The user closed the window this one replaces and it is only waiting to finish its work
+    // (a close of a busy window hides it and goes on when it is idle): this one is not shown.
+    const auto *oldCube = qobject_cast<vtkWindowCube *>(m_seriesReplaced.data());
+    if (oldCube && oldCube->m_closeWhenIdle) {
+        m_seriesReplaced.clear();
+        QTimer::singleShot(0, this, [this]() { this->close(); });
+        return;
+    }
     visivo::windowswap::reveal(this, m_seriesReplaced, m_seriesReplacedLook);
     m_seriesReplaced.clear();
     // The keyboard where the user had it (their window was the active one).

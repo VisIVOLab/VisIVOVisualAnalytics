@@ -103,7 +103,7 @@ view while it records are not in the movie, and the *Time series* controls are o
 it ends. Every frame is drawn in a window made from the view as it was when you started, so
 the first output is opened once more even if you are on it. When it ends, or is cancelled, the
 window returns to the output it was on (opened again) with the view as it was before the movie, and the outputs read for the movie are closed, as in
-any step, and the cube window is left in front (the progress window is a tool window of the cube window and never takes the keyboard from it). Closing the cube window while the movie is still being written cancels it. It works in *Local*, *Remote* and *Auto* render modes; a 3-D view drawn on the
+any step, and the cube window is left in front (the progress window is a tool window of the cube window and never takes the keyboard from it). Closing the cube window while the movie is still being written (the way back to the starting output included) cancels it and closes the window at once. It works in *Local*, *Remote* and *Auto* render modes; a 3-D view drawn on the
 server is recorded from the picture it streams: after each step the movie waits until the view
 has had no command and the stream no new frame for a moment.
 

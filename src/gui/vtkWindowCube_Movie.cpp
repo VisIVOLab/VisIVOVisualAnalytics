@@ -66,6 +66,7 @@
 #include <QScopedValueRollback>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QtConcurrent>
 
 #include <algorithm>
@@ -186,6 +187,25 @@ QProgressDialog *vtkWindowCube::makeMovieProgress(visivo::MovieExporter *exporte
     progress->setAttribute(Qt::WA_DeleteOnClose);
     QObject::connect(progress, &QProgressDialog::canceled, exporter,
                      &visivo::MovieExporter::cancel);
+    // When the last tool window of the cube goes (the movie ended, was cancelled or failed:
+    // every mode ends here), macOS makes the application's main window, the Data Hub, the
+    // key one and raises it over the cube. The cube is put back in front once that is done,
+    // while the application is the one the user is in. The window it stands on at that moment:
+    // a time series moves it from window to window.
+    const auto cubeBack = [progress]() {
+        QWidget *cube = progress->parentWidget();
+        if (!cube)
+            return;
+        QTimer::singleShot(0, cube, [cube]() {
+            if (cube->isVisible() && !QApplication::activeModalWidget()
+                && QGuiApplication::applicationState() == Qt::ApplicationActive) {
+                cube->raise();
+                cube->activateWindow();
+            }
+        });
+    };
+    QObject::connect(progress, &QDialog::finished, progress, cubeBack);   // closed
+    QObject::connect(progress, &QProgressDialog::canceled, progress, cubeBack);   // Cancel hides it
     QObject::connect(exporter, &visivo::MovieExporter::progressed, progress,
                      [progress](double fraction, const QString &text) {
         progress->setLabelText(text);
