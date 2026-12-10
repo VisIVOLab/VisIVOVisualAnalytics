@@ -615,6 +615,7 @@ void LUTCustomizerWidget::resetMin()
 {
     m_rangeEdited = true;
     m_minEnd = RangeEnd::Reset;
+    this->clearRangeProblem();   // the end is put back: what was refused is not pending
     ui->lineMin->setText(QString::number(this->datasetRange[0]));
     this->refLineMin->point1->setCoords(this->datasetRange[0], 0);
     this->refLineMin->point2->setCoords(this->datasetRange[0], 1);
@@ -625,6 +626,7 @@ void LUTCustomizerWidget::resetMax()
 {
     m_rangeEdited = true;
     m_maxEnd = RangeEnd::Reset;
+    this->clearRangeProblem();
     ui->lineMax->setText(QString::number(this->datasetRange[1]));
     this->refLineMax->point1->setCoords(this->datasetRange[1], 0);
     this->refLineMax->point2->setCoords(this->datasetRange[1], 1);
@@ -765,8 +767,10 @@ void LUTCustomizerWidget::updateLut()
             return;
         }
         this->showRangeProblem(
-                bothSet ? u"Min and Max cross: Min must be below Max. Change one of them."_s
-                        : u"Min must be below Max."_s);
+                mode == LutScale::Mode::Log && !(maxValue > 0.0)
+                        ? u"A log scale needs a Max above zero."_s
+                : bothSet ? u"Min and Max cross: Min must be below Max. Change one of them."_s
+                          : u"Min must be below Max."_s);
         return;
     }
     this->clearRangeProblem();

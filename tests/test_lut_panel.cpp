@@ -23,6 +23,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QToolButton>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
@@ -83,6 +84,8 @@ private slots:
     void aCrossedRangeKeepsThePendingColourMap();
     void aHostCanRefuseACrossedRange();
     void aCrossedLogRangeNeedsAPositiveMax();
+    void aLayerHostSaysWhyALogMaxIsRefused();
+    void resettingAnEndClearsTheRefusalInAnApplyEditor();
     void theEndsShownStayDistinctAfterAHostMovedOne();
     void panelEditorEditsLive();
     void bindingTheEditorIsNotAnEdit();
@@ -363,6 +366,38 @@ void TestLutPanel::aCrossedLogRangeNeedsAPositiveMax()
     typeEnd(max, QStringLiteral("-1"), true);
     QCOMPARE(updated.count(), 0);
     QVERIFY(hintText(&editor).contains(QStringLiteral("Max above zero")));
+}
+
+void TestLutPanel::aLayerHostSaysWhyALogMaxIsRefused()
+{
+    // An image layer (no auto ends): a Log Max of 0 or below names the log scale, not Min.
+    LUTCustomizerWidget editor;
+    editor.setPanelMode();
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Log, 2.0);
+    typeEnd(editor.findChild<QLineEdit *>(QStringLiteral("lineMax")), QStringLiteral("-5"), true);
+    QVERIFY(hintText(&editor).contains(QStringLiteral("log scale needs a Max above zero")));
+    QVERIFY(!hintText(&editor).contains(QStringLiteral("Min must be below Max")));
+}
+
+void TestLutPanel::resettingAnEndClearsTheRefusalInAnApplyEditor()
+{
+    // The floating editor applies on Apply, not on Reset: the refusal of the typed range must
+    // not outlive the Reset that puts the end back.
+    LUTCustomizerWidget editor;   // not in panel mode: no live apply
+    auto image = rampImage();
+    auto lut = ramp0to63();
+    editor.init(image, lut, LutScale::Mode::Linear, 2.0);
+    auto *max = editor.findChild<QLineEdit *>(QStringLiteral("lineMax"));
+    auto *min = editor.findChild<QLineEdit *>(QStringLiteral("lineMin"));
+    typeEnd(min, QStringLiteral("80"), false);
+    QMetaObject::invokeMethod(&editor, "updateLut", Qt::DirectConnection);
+    QVERIFY(!max->styleSheet().isEmpty());
+    editor.findChild<QToolButton *>(QStringLiteral("btnResetMin"))->click();
+    QVERIFY(max->styleSheet().isEmpty());
+    QVERIFY(min->styleSheet().isEmpty());
+    QVERIFY(!hintText(&editor).contains(QStringLiteral("must be below")));
 }
 
 void TestLutPanel::theEndsShownStayDistinctAfterAHostMovedOne()
