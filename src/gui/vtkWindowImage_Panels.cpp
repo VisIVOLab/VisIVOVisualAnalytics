@@ -628,12 +628,22 @@ void vtkWindowImage::layoutPanels()
     // half of what the gutter holds beyond this panel's own bars (its margin, or a wider
     // neighbour's room), and the bar then stands a gap right of the picture (#846).
     std::vector<int> shifts(static_cast<std::size_t>(count), 0);
+    const double scale = ui->vtk->devicePixelRatioF() > 0.0 ? ui->vtk->devicePixelRatioF() : 1.0;
     for (int panel = 0; panel < count; ++panel) {
         QWidget *host = visivo::panels::panelShown(panel, maximised) && this->m_panelChrome
                 ? this->m_panelChrome->barHost(panel) : nullptr;
-        if (host)
-            shifts[static_cast<std::size_t>(panel)] =
-                    std::max(0, (gutter - ColourBarColumn::plotSideExtent(host)) / 2);
+        if (!host)
+            continue;
+        // The axes keep a gutter on the left that the labels as drawn may not fill: the block
+        // starts where the y title does (logical px), once the overlay has measured it.
+        const std::size_t at = static_cast<std::size_t>(panel);
+        const int viewport[2] = { std::max(1, static_cast<int>(std::lround((pixels[at].w - gutter) * scale))),
+                                  std::max(1, static_cast<int>(std::lround(pixels[at].h * scale))) };
+        const double axisRoom = this->wcsGutter(viewport).left / scale;
+        const double drawn = m_wcsDrawn.bottom > 0.0 ? m_wcsDrawn.left / scale : axisRoom;
+        shifts[at] = std::max(0, static_cast<int>(std::lround(visivo::colourbar::blockAlongShift(
+                                         { axisRoom, static_cast<double>(gutter), 0.0, 0.0 },
+                                         ColourBarColumn::plotSideExtent(host), drawn))));
     }
     for (int panel = 0; panel < count; ++panel) {
         const std::size_t at = static_cast<std::size_t>(panel);

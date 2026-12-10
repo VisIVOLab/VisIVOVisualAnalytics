@@ -50,6 +50,7 @@ private slots:
     void the3dBarsStandBesideTheFramedBoxInAWidePane();
     void the3dBarsGoToTheEdgeWhenAsideOrTheHostIsTooShort();
     void aPaneNotMuchWiderThanTallHasNoRoomToMoveAside();
+    void aPaneWithNoRoomToMoveAsideGetsItsBarsBesideTheView();
     void the3dBarsMoveAsideWithHysteresis();
     void theProjectedDataRightFollowsTheCamera();
     void thePlateIsTheGroundOfThePageOnScreen();

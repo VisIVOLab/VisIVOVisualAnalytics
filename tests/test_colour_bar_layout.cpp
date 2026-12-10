@@ -652,9 +652,58 @@ void TestColourBarLayout::theBlockIsCentredOnWhatTheOverlayDraws()
         QCOMPARE(c.left + c.right, g.left + g.right);
         QCOMPARE(c.bottom + c.top, g.bottom + g.top);
     }
+    // The image window's panels take the two shifts on their own: across (the plot moves right
+    // by it) and down (the gutters move by it), on the drawn extents.
+    const cb::PlotGutter g{ 136, 60, 58, 28 };
+    QCOMPARE(cb::blockAlongShift(g, 50.0, 136.0), 5.0);               // labels fill the gutter
+    QCOMPARE(cb::blockAlongShift(g, 50.0, 100.0), 5.0 - 18.0);        // 36 px of it unused: left
+    QCOMPARE(cb::blockDownShift(g, 58.0, 0.0, 0.0), 14.0);            // the old half-top rule
+    QCOMPARE(cb::blockDownShift(g, 47.0, 9.0, 0.0), 4.0);             // drawn: 47 below, 9 above
 }
 
 // ---- #846: the 3-D view's bars over the view ------------------------------------------------
+
+void TestColourBarLayout::aPaneWithNoRoomToMoveAsideGetsItsBarsBesideTheView()
+{
+    const int colW = 90, h = 600;
+    // A wide pane has room: the bars are over the view and can step aside.
+    QVERIFY(!cb::bar3dBesideView(false, 1600, h, colW));
+    QVERIFY(cb::bar3dAsideRoom(1600, h, colW) >= cb::kMinAsideRoom);
+    // About as wide as tall: no room, the bars stand beside the view.
+    QVERIFY(cb::bar3dBesideView(false, 780, h, colW));
+    QCOMPARE(cb::bar3dAsideRoom(780, h, colW), 0);
+    // A pane widening past the line takes the overlay back only after the hysteresis, and one
+    // narrowing gives it up only below the line: no flip back and forth around it.
+    int up = -1, down = -1;
+    bool beside = true;
+    for (int w = 700; w <= 1400; ++w) {
+        beside = cb::bar3dBesideView(beside, w, h, colW);
+        if (!beside) {
+            up = w;
+            break;
+        }
+    }
+    beside = false;
+    for (int w = 1400; w >= 700; --w) {
+        beside = cb::bar3dBesideView(beside, w, h, colW);
+        if (beside) {
+            down = w;
+            break;
+        }
+    }
+    QVERIFY(up > 0 && down > 0);
+    QVERIFY(up - down >= cb::kAsideRoomHysteresis);   // room grows by half a pixel per pixel of width
+    // Inside the band whichever it was stays.
+    for (int w = down + 1; w < up; ++w) {
+        QVERIFY(cb::bar3dBesideView(true, w, h, colW));
+        QVERIFY(!cb::bar3dBesideView(false, w, h, colW));
+    }
+    // Nothing to judge by (a host still being laid out, a column with nothing in it): unchanged.
+    QVERIFY(cb::bar3dBesideView(true, 1600, 4, colW));
+    QVERIFY(!cb::bar3dBesideView(false, 780, 4, colW));
+    QVERIFY(cb::bar3dBesideView(true, 780, h, 0));
+    QVERIFY(!cb::bar3dBesideView(false, 780, h, 0));
+}
 
 void TestColourBarLayout::aPaneNotMuchWiderThanTallHasNoRoomToMoveAside()
 {

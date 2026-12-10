@@ -171,6 +171,9 @@ private:
     bool m_stacking{ false };
     bool m_overlay{ false };
     bool m_aside{ false };
+    bool m_beside{ false };   ///< an overlay column that stands beside the view for lack of room
     std::function<std::optional<double>()> m_dataRight;
     void placeOverlay();
+    /// Overlay or beside the view, by the host's shape (visivo::colourbar::bar3dBesideView).
+    void updateMode();
 };

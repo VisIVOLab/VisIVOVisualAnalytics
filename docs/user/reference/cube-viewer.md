@@ -450,8 +450,10 @@ framed area: in a wide pane they are near the box, not against the pane's edge. 
 a zoom or a pan brings the box up to the bars they slide to the pane's right edge,
 and come back once the box has moved clear. (Only the local 3-D view reports its
 camera to the client; the streamed and the ray-traced pages keep the bars beside
-the framed area. In a pane that is not much wider than tall that spot already is the
-edge, so there is nothing to slide to and a zoomed box runs under the plate.) A saved picture, the movie frames and Save View As still carry the
+the framed area.) In a pane that is not much wider than tall there is no room to slide
+to, so there the bars stand beside the view instead, which stops at them, on every
+page, as in earlier versions; widening the pane brings the overlay back (the switch has
+a margin so a resize near the line does not flip it). A saved picture, the movie frames and Save View As still carry the
 strip beside the picture. The bars never cover the axes.
 
 A bar keeps its width while the channels play: it reserves room for the widest

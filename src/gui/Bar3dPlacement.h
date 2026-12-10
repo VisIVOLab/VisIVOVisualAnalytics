@@ -49,6 +49,33 @@ inline int bar3dColumnX(int paneW, int paneH, int columnW, bool aside)
     return bar3dFramedX(paneW, paneH, columnW);
 }
 
+/// How far the bars can move aside in a pane: from where they stand beside the framed area to
+/// the pane's edge, in pixels (never negative). In a pane about as wide as tall it is 0.
+inline int bar3dAsideRoom(int paneW, int paneH, int columnW)
+{
+    const int framedUnclamped = paneW / 2 + paneH / 2 + kBoxGap - kDataGap;
+    return std::max(0, bar3dEdgeX(paneW, columnW) - framedUnclamped);
+}
+
+/// A pane with less than this much room to move aside gets its bars BESIDE the view instead of
+/// over it: the overlay could hide data it cannot step away from, and the view then stops at the
+/// bars, so there is no dead zone. A pane gives up the overlay below `kMinAsideRoom` and takes
+/// it back from `kMinAsideRoom + kAsideRoomHysteresis`, so a resize near the line does not flip
+/// the layout back and forth.
+inline constexpr int kMinAsideRoom = 32;
+inline constexpr int kAsideRoomHysteresis = 24;
+
+/// Whether the bars stand beside the view (it stops at them) rather than over it. `wasBeside` is
+/// the state now; a host too short to judge (still being laid out) keeps it, and so does a
+/// column with nothing in it.
+inline bool bar3dBesideView(bool wasBeside, int paneW, int paneH, int columnW)
+{
+    if (columnW <= 0 || paneH < kMinPlacementPx)
+        return wasBeside;
+    const int room = bar3dAsideRoom(paneW, paneH, columnW);
+    return wasBeside ? room < kMinAsideRoom + kAsideRoomHysteresis : room < kMinAsideRoom;
+}
+
 /// Whether the bars stand aside (at the edge): when the projected data's right edge
 /// (`dataRightPx`, in the pane's pixels) comes within `kAsideGap` of where the plate stands
 /// beside the framed area (`plateLeftPx`), and, once aside, until it is `kAsideHysteresis` clear.

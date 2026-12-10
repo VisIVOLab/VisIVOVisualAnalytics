@@ -3,6 +3,7 @@
 #include "CubeWcsUtil.h"
 #include "CubeViewportGeometry.h"
 #include "AstroUtils.h"
+#include "ColourBarLayout.h"
 #include "WcsAxisTicks.h"
 
 #include "app/BackendClient.h"
@@ -186,12 +187,30 @@ CubeGeom::ImageGutter vtkWindowImage::wcsGutter(const int size[2]) const
     gutter.bottom = 58.;
     gutter.top = 28.;
     // A panel's picture and its bottom axis labels stand at the middle of the panel: the box
-    // between the gutters moves down by half the top margin, as in the cube's panes (#846).
+    // between the gutters moves down so that what is drawn above and below the picture (half
+    // the top label, the x labels and title) leaves equal margins, as in the cube's panes (#846).
+    // Until the overlay has measured them, the gutter's own room stands for it.
     if (this->panelsActive()) {
-        gutter.bottom += 0.5 * gutter.top;
-        gutter.top *= 0.5;
+        const bool measured = m_wcsDrawn.bottom > 0.0;
+        const double down = visivo::colourbar::blockDownShift(
+                { gutter.left, gutter.right, gutter.bottom, gutter.top },
+                measured ? m_wcsDrawn.bottom : gutter.bottom, measured ? m_wcsDrawn.top : 0.0, 0.0);
+        gutter.bottom += down;
+        gutter.top -= down;
     }
     return gutter;
+}
+
+void vtkWindowImage::noteWcsDrawn(double left, double bottom, double top)
+{
+    // A few pixels either way is a label that lost a digit: not worth moving the plots for.
+    constexpr double kSlack = 4.0;
+    if (std::abs(left - m_wcsDrawn.left) <= kSlack && std::abs(bottom - m_wcsDrawn.bottom) <= kSlack
+        && std::abs(top - m_wcsDrawn.top) <= kSlack)
+        return;
+    m_wcsDrawn = { left, bottom, top };
+    if (this->panelsActive())
+        QTimer::singleShot(0, this, [this]() { this->layoutPanels(); });
 }
 
 void vtkWindowImage::updateWcsOverlay()
@@ -482,12 +501,14 @@ void vtkWindowImage::updateWcsOverlay()
     // width measured as drawn (font 16, and in device pixels on a HiDPI
     // screen), not estimated from a character count, which left it over them.
     double labelWidth = 0.0;
+    double labelHeight = 0.0;
     for (auto &tick : this->overlayYTickActors) {
         if (!tick || !tick->GetVisibility())
             continue;
         double bbox[4] = { 0.0, 0.0, 0.0, 0.0 };
         tick->GetBoundingBox(renderer, bbox);
         labelWidth = std::max(labelWidth, bbox[1] - bbox[0]);
+        labelHeight = std::max(labelHeight, bbox[3] - bbox[2]);
     }
     double titleBox[4] = { 0.0, 0.0, 0.0, 0.0 };
     this->overlayYTitleActor->GetBoundingBox(renderer, titleBox);
@@ -561,6 +582,10 @@ void vtkWindowImage::updateWcsOverlay()
     // image, so a fixed fraction of its height left the title far below it.
     const double xTitleY = std::max(xTitleHalf + 1.0, labelsBottom - 8.0 - xTitleHalf);
     placeInViewport(this->overlayXTitleActor, (axisX + xRight) / 2, static_cast<int>(xTitleY));
+    // What is drawn beyond the picture, as placed above: the y title's far edge, the x title's
+    // lower edge, half a label above. The panels centre their block on it.
+    this->noteWcsDrawn(axisX - (std::max(8.0, clearX) - titleHalf),
+                       bottomMargin - (xTitleY - xTitleHalf), 0.5 * labelHeight);
 
     qDebug().noquote()
             << QStringLiteral("[wcs-overlay] updated ticks x=%1..%2 y=%3..%4 size=%5x%6 renderer=%7 renderWindow=%8 xAxis=%9 yAxis=%10 xTitle=%11 yTitle=%12 endpoints=(%13,%14)->(%15,%16) outer=%17")

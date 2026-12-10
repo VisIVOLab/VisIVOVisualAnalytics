@@ -74,6 +74,7 @@ bool ColourBarColumn::eventFilter(QObject *obj, QEvent *event)
 {
     // The host's size places an overlay column.
     if (m_overlay && obj == parentWidget() && event->type() == QEvent::Resize) {
+        this->updateMode();
         this->placeOverlay();
         this->updateAside();
     }
@@ -385,10 +386,40 @@ void ColourBarColumn::followPageBackground(QStackedWidget *stack,
     apply();
 }
 
+void ColourBarColumn::updateMode()
+{
+    QWidget *host = parentWidget();
+    auto *row = host ? qobject_cast<QHBoxLayout *>(host->layout()) : nullptr;
+    if (!m_overlay || !row)
+        return;
+    const bool beside = visivo::colourbar::bar3dBesideView(m_beside, host->width(), host->height(), m_width);
+    if (beside == m_beside)
+        return;
+    m_beside = beside;
+    m_aside = false;
+    qInfo().noquote() << u"[colourbar] 3-D bars %1 (pane %2x%3, column %4, room to move aside %5)"_s
+                                 .arg(beside ? u"BESIDE the view (no room to move aside)"_s
+                                             : u"OVER the view (room to move aside)"_s)
+                                 .arg(host->width())
+                                 .arg(host->height())
+                                 .arg(m_width)
+                                 .arg(visivo::colourbar::bar3dAsideRoom(host->width(), host->height(), m_width));
+    if (beside) {
+        // The pre-overlay arrangement: [view | column], the view stops at the bars. The layout
+        // sets both on its next pass, which this makes now so the view's resize event (which the
+        // windows reframe their camera by) carries the width it will have.
+        row->addWidget(this, 0);
+    } else {
+        row->removeWidget(this);
+    }
+    row->activate();
+    update();
+}
+
 void ColourBarColumn::placeOverlay()
 {
     QWidget *host = parentWidget();
-    if (!m_overlay || !host || m_width <= 0)
+    if (!m_overlay || m_beside || !host || m_width <= 0)
         return;
     // A host too short to place against is left as it is (it is being laid out).
     if (host->height() < visivo::colourbar::kMinPlacementPx)
@@ -403,7 +434,7 @@ void ColourBarColumn::placeOverlay()
 void ColourBarColumn::updateAside()
 {
     QWidget *host = parentWidget();
-    if (!m_overlay || !host || m_width <= 0 || !m_dataRight
+    if (!m_overlay || m_beside || !host || m_width <= 0 || !m_dataRight
         || host->height() < visivo::colourbar::kMinPlacementPx)
         return;
     const std::optional<double> right = m_dataRight();
@@ -502,6 +533,7 @@ void ColourBarColumn::refit()
     setFixedWidth(needed);
     setVisible(needed > 0);
     if (m_overlay) {
+        this->updateMode();
         this->placeOverlay();
         this->updateAside();
     }
@@ -512,7 +544,7 @@ void ColourBarColumn::refit()
 void ColourBarColumn::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    if (!m_overlay) {
+    if (!m_overlay || m_beside) {
         painter.fillRect(rect(), m_background);
         return;
     }

@@ -496,6 +496,8 @@ struct BlockReach
 };
 
 /// `centredPlotBlock` for a block whose labels reach less (or more) than the gutter reserves.
+/// Its two shifts are also used on their own (`blockAlongShift`, `blockDownShift`): the image
+/// window's panels move the plot across by the first and the gutter down by the second.
 /// The block is [left reach + picture + bars] across and [picture + bottom reach] down, with
 /// `bottomReserve` (a control along the pane's bottom, counted in `g.bottom`) left out. The
 /// shift that equalises the margins does not depend on the picture's size:
@@ -503,21 +505,33 @@ struct BlockReach
 ///   down    d = (g.top - (g.bottom - reserve) + bottom reach - top reach) / 2
 /// and is held where the labels and bars still lie inside the pane; a pane that cannot hold
 /// them is not shifted.
+inline double blockAlongShift(const PlotGutter &g, double barsPart, double leftReach)
+{
+    const double bars = std::max(0.0, barsPart);
+    const double along = (leftReach - g.left + g.right - bars) / 2.0;
+    const double low = leftReach - g.left;   // the labels stay in the pane
+    const double high = g.right - bars;      // the bars too
+    return low <= high ? std::clamp(along, low, high) : 0.0;
+}
+
+/// The same for the vertical shift of the box (down is positive).
+inline double blockDownShift(const PlotGutter &g, double bottomReach, double topReach,
+                             double bottomReserve)
+{
+    const double down = (g.top - (g.bottom - bottomReserve) + bottomReach - topReach) / 2.0;
+    const double low = bottomReach + bottomReserve - g.bottom;
+    const double high = g.top - topReach;
+    return low <= high ? std::clamp(down, low, high) : 0.0;
+}
+
 inline PlotGutter centredPlotBlock(const PlotGutter &g, double barsPart, const BlockReach &reach,
                                    double bottomReserve = 0.0)
 {
     PlotGutter c = g;
-    const double bars = std::max(0.0, barsPart);
-    double along = (reach.left - g.left + g.right - bars) / 2.0;
-    const double alongLow = reach.left - g.left;   // the labels stay in the pane
-    const double alongHigh = g.right - bars;       // the bars too
-    along = alongLow <= alongHigh ? std::clamp(along, alongLow, alongHigh) : 0.0;
+    const double along = blockAlongShift(g, barsPart, reach.left);
     c.left += along;
     c.right -= along;
-    double down = (g.top - (g.bottom - bottomReserve) + reach.bottom - reach.top) / 2.0;
-    const double downLow = reach.bottom + bottomReserve - g.bottom;
-    const double downHigh = g.top - reach.top;
-    down = downLow <= downHigh ? std::clamp(down, downLow, downHigh) : 0.0;
+    const double down = blockDownShift(g, reach.bottom, reach.top, bottomReserve);
     c.bottom += down;
     c.top -= down;
     return c;

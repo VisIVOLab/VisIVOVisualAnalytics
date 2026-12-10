@@ -111,6 +111,7 @@ private slots:
     void aLongDescriptionDoesNotWidenTheBar();
     void the3dBarsOverlayAFullWidthViewAndSlideAside();
     void theOverlayFollowsThePageOnScreen();
+    void aPaneWithNoRoomKeepsItsBarsBesideTheView();
     void a2dPaneStandsItsBarsBesideThePicture();
 };
 
@@ -709,6 +710,48 @@ void TestColourBarLook::theOverlayFollowsThePageOnScreen()
     QVERIFY(floor > 0);
     const int x = bar->geometry().left() - 2;
     QCOMPARE(shot.pixelColor(x, floor + 2).alpha(), 0);
+}
+
+void TestColourBarLook::aPaneWithNoRoomKeepsItsBarsBesideTheView()
+{
+    namespace cb = visivo::colourbar;
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *view = new QWidget(&parent);
+    layout->addWidget(view);
+    ColourBarColumn *column = ColourBarColumn::wrapOverlay(view);
+    QWidget *host = column->parentWidget();
+    auto *bar = new VolumeColorbar(column);
+    bar->attachTo(column);
+    bar->setLook(makeLook(u"rho"_s, QString(), QString(), std::nullopt));
+    // A camera that always reaches far right: in an overlay the bars would go aside.
+    column->setDataRightProvider([]() -> std::optional<double> { return 5000.0; });
+    parent.resize(1000, 600);
+    parent.show();
+    QCoreApplication::processEvents();
+    const int colW = column->reservedWidth();
+    QVERIFY(colW > 0);
+    // Room to move aside: over the view, which keeps the whole host.
+    QVERIFY(cb::bar3dAsideRoom(host->width(), host->height(), colW) >= cb::kMinAsideRoom);
+    QCOMPARE(view->width(), host->width());
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), colW));   // data reaches the plate: aside
+    // About as wide as tall: no room. The view stops at the bars and the bars stand beside it,
+    // wherever the data is, and the view's own resize carries the narrower width.
+    parent.resize(780, 600);
+    QCoreApplication::processEvents();
+    QCOMPARE(cb::bar3dAsideRoom(host->width(), host->height(), colW), 0);
+    QCOMPARE(view->width(), host->width() - colW);
+    QCOMPARE(column->x(), view->width());
+    QCOMPARE(view->geometry().right() + 1, column->x());
+    // Widening a little keeps it beside (the hysteresis); widening a lot takes the overlay back.
+    parent.resize(780 + cb::kMinAsideRoom + 8, 600);
+    QCoreApplication::processEvents();
+    QCOMPARE(view->width(), host->width() - colW);
+    parent.resize(1000, 600);
+    QCoreApplication::processEvents();
+    QCOMPARE(view->width(), host->width());
+    QCOMPARE(column->x(), cb::bar3dEdgeX(host->width(), colW));
 }
 
 void TestColourBarLook::a2dPaneStandsItsBarsBesideThePicture()
