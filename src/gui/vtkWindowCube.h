@@ -4461,7 +4461,6 @@ protected:
     QPointer<QWidget> m_fieldsHost;          ///< the list in the left dock, rebuilt as fields change
     QPointer<QWidget> m_fieldsSection;       ///< its section: shown with the list
     QPointer<visivo::fields::FieldCardModel> m_fieldCardModel;   ///< the cards, as the list shows them
-    bool m_fieldsRebuilding{ false };   ///< the list is being rebuilt: its selection is not the user's
     /// The cards: this window's own variable, then each added field (#825).
     QList<visivo::fields::FieldCard> fieldCards() const;
     /// The cards' colour map, stretch, weight and tick follow the fields (no new list).

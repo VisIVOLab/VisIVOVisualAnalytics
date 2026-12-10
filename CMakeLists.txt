@@ -369,6 +369,7 @@ endif()
 set(PROJECT_SOURCES
         src/LayerListModel.cpp
         src/LayerListModel.h
+        src/LayerCardRoles.h
         src/main.cpp
         src/AnalysisParamStore.cpp
         src/AnalysisParamStore.h
@@ -944,6 +945,7 @@ set(PROJECT_SOURCES
         src/gui/LayerBlend.h
         src/gui/LayerBlendLut.h
         src/gui/FieldOverlay.h
+        src/gui/FieldCardModel.h
         src/gui/SimField.h
         src/gui/vtkWindowCube_Fields.cpp
         src/gui/vtkWindowCube_PaneVariables.cpp
