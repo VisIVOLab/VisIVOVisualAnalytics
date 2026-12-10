@@ -407,7 +407,10 @@ by side. The PV diagram and the channel maps keep theirs in a strip beside the
 plot, in the same type and width. The labels are plain text, light on a dark
 view and dark on a white one, with no outline or frame; the bars of one strip
 start and end together; a range so narrow that three digits would write every
-label alike gets the digits it needs. *Save View As*, the PDF and SVG forms and
+label alike gets the digits it needs. In a small window the bars give up their
+lower rows (the threshold caption, then the note, then the title) rather than shrink
+the colours to a dash; the labels thin out to the ends and the middle, and none
+overprints another. *Save View As*, the PDF and SVG forms and
 the movie frames add the same strip beside the picture, in the same font, so a
 saved image reads like the screen.
 
@@ -432,7 +435,11 @@ saved image reads like the screen.
   panel follows; its title names what it edits, and it is dimmed on a pane
   with no colour map (a spectrum, an empty pane). A colour map or scale choice
   applies at once, a Min or Max typed in applies when you leave the field, and a
-  line dragged on the histogram applies when you let go. *Close* or the toggle
+  line dragged on the histogram applies when you let go. A Min above Max (or a
+  Max below Min) is never silently ignored: on a simulation field, whose other end
+  follows the data unless you typed it, the end you typed stands and the other moves;
+  on anything else, or when you typed both ends in one edit, the two fields are
+  outlined and the note under the histogram says why nothing was applied. *Close* or the toggle
   hides it; *Open in window* puts the editor back in its own window. Once you
   have opened the panel, the *Edit* and *Advanced…* buttons open the panel too,
   until you use *Open in window*. The choice is remembered and is the same as

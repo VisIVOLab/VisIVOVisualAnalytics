@@ -18,6 +18,7 @@ using visivo::colourbar::kSwatchWidth;
 using visivo::colourbar::kTickLength;
 constexpr int kMargin = visivo::colourbar::kColumnMargin;   // from the host's right edge
 constexpr int kTop = 44;        // clear of a view's header controls, when it floats
+constexpr int kMinSwatchLines = 4;   // the colour strip keeps this many text lines of height
 }
 
 VolumeColorbar::VolumeColorbar(QWidget *parent)
@@ -422,11 +423,23 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     const QString title = slim ? QString() : look.title;
     const QStringList noteRows = slim ? QStringList() : noteLines(fm, look);
     const QString caption = slim ? QString() : look.thresholdCaption;
-    const bool titleRow = !slim && (!title.isEmpty() || look.reserveTitle);
-    const bool noteRow = !slim && (!noteRows.isEmpty() || look.reserveNote);
-    const int noteCount = noteRow ? std::max<int>({ 1, int(noteRows.size()), look.reserveNoteRows }) : 0;
-    const bool captionRow = !slim && (!caption.isEmpty() || look.reserveCaption);
-    const int titleHeight = (titleRow ? fm.height() + 4 : 0) + noteCount * (fm.height() + 2);
+    bool titleRow = !slim && (!title.isEmpty() || look.reserveTitle);
+    bool noteRow = !slim && (!noteRows.isEmpty() || look.reserveNote);
+    bool captionRow = !slim && (!caption.isEmpty() || look.reserveCaption);
+    // A bar in a short host (a small pane, three fields) sheds its rows rather than
+    // shrink the colours to a dash and print its labels over each other. Rows are
+    // shared by every bar of a strip, so they all shed the same ones and stay level.
+    const int fullNoteCount = noteRow ? std::max<int>({ 1, int(noteRows.size()), look.reserveNoteRows }) : 0;
+    const int lineHeight = fm.height() + 2;
+    const auto kept = visivo::colourbar::rowsThatKeepSwatch(
+            height, 2 * kPad + 2 * (fm.ascent() / 2), titleRow ? fm.height() + 4 : 0,
+            fullNoteCount * lineHeight, captionRow ? fm.height() + 4 : 0,
+            kMinSwatchLines * lineHeight);
+    titleRow = titleRow && kept.title;
+    noteRow = noteRow && kept.note;
+    captionRow = captionRow && kept.caption;
+    const int noteCount = noteRow ? fullNoteCount : 0;
+    const int titleHeight = (titleRow ? fm.height() + 4 : 0) + noteCount * lineHeight;
     const int captionHeight = captionRow ? fm.height() + 4 : 0;
     const int top = kPad + titleHeight + fm.ascent() / 2;
     const int bottom = height - kPad - captionHeight - fm.ascent() / 2;
@@ -448,11 +461,11 @@ void VolumeColorbar::paint(QPainter &painter, const QRect &rect, const QFontMetr
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(kPad, top, kSwatchWidth, span);
 
-    if (!title.isEmpty())
+    if (titleRow && !title.isEmpty())
         label(kPad, kPad + fm.ascent(), title);
-    for (int i = 0; i < noteRows.size(); ++i)
+    for (int i = 0; noteRow && i < noteRows.size(); ++i)
         label(kPad, kPad + fm.ascent() + ((titleRow ? 1 : 0) + i) * (fm.height() + 2), noteRows[i]);
-    if (!caption.isEmpty())
+    if (captionRow && !caption.isEmpty())
         label(kPad, height - kPad - fm.descent(), caption);
     const int tickX = kPad + kSwatchWidth;
     // The ticks that fit the bar's height without their labels overprinting: a bar

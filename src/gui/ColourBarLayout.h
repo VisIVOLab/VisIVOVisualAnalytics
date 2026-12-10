@@ -119,6 +119,37 @@ inline QVector<int> ticksThatFit(const QVector<double> &positions, int spanPx, i
     return count > 0 ? QVector<int>{ 0 } : QVector<int>();
 }
 
+/// The text rows a bar keeps above and below its colour strip.
+struct BarRows
+{
+    bool title = true;
+    bool note = true;
+    bool caption = true;
+};
+
+/// Which text rows a bar `heightPx` tall keeps so that its colour strip is still at least
+/// `minSwatchPx` tall. `fixedPx` is what the strip never has (padding, half a line at each end);
+/// the rows are the pixels each takes. A short bar (a small pane with three fields) sheds the
+/// threshold caption first, then the note, then the title, and only as many as it must: with
+/// room, every row stays and the bar is as it always was. The ticks then thin out on their own
+/// (ticksThatFit).
+inline BarRows rowsThatKeepSwatch(int heightPx, int fixedPx, int titlePx, int notePx,
+                                  int captionPx, int minSwatchPx)
+{
+    BarRows rows;
+    const auto swatch = [&]() {
+        return heightPx - fixedPx - (rows.title ? titlePx : 0) - (rows.note ? notePx : 0)
+                - (rows.caption ? captionPx : 0);
+    };
+    if (swatch() < minSwatchPx && captionPx > 0)
+        rows.caption = false;
+    if (swatch() < minSwatchPx && notePx > 0)
+        rows.note = false;
+    if (swatch() < minSwatchPx && titlePx > 0)
+        rows.title = false;
+    return rows;
+}
+
 /// Where a bar sits vertically in a host `hostHeight` tall: the `span` (top,
 /// height) a 2-D view gives it so it is level with the image, exactly; else 10 %
 /// to 90 % of the host (the former VBT viewer's bar), clear of `minTop` (a

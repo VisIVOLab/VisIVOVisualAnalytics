@@ -77,6 +77,29 @@ public:
     RangeEnd minEnd() const { return m_minEnd; }
     RangeEnd maxEnd() const { return m_maxEnd; }
 
+    /// A host with an end of its own range that follows the data ("auto", as the simulation
+    /// fields have) answers a typed Min above Max, or Max below Min, by moving the other end:
+    /// the editor then emits lutUpdated with rangeCrossed() true, the typed values in
+    /// requestedMin()/requestedMax(), and the table untouched. Without it (the default: a
+    /// layer's range is only what is set) a crossed range is refused with a note and the two
+    /// fields marked. Two ends both typed in the same edit and crossing are refused either way.
+    void setHostMovesCrossedEnd(bool on) { m_hostMovesCrossedEnd = on; }
+    bool rangeCrossed() const { return m_rangeCrossed; }
+    double requestedMin() const { return m_requested[0]; }
+    double requestedMax() const { return m_requested[1]; }
+    /// Called by the host from its lutUpdated slot, when rangeCrossed(): it cannot move the other
+    /// end (the user fixed it earlier). The edit is not applied, \a why goes to the note line and
+    /// the fields are marked, as for a range the editor refuses itself.
+    void refuseCrossedRange(const QString &why)
+    {
+        m_crossedRefusal = why;
+    }
+
+    /// Shows the table's range in the Min and Max fields: the host changed it after the edit
+    /// (it moved an end, floored a Log range, or the layer's plane changed). With
+    /// \a onlyUntouched an end the user has typed or dragged and not applied keeps their value.
+    void showLutRange(bool onlyUntouched = false);
+
     /// Let go of the image and the table (the layer they belonged to is gone) and
     /// disable the controls until the next init().
     void unbind();
@@ -98,6 +121,10 @@ private slots:
     void updateReferenceLines();
 
     void updateLut();
+    /// The note line says why the range was not applied, and the two fields are marked;
+    /// cleared (the usual hint back) by the next range that is applied or the next binding.
+    void showRangeProblem(const QString &why);
+    void clearRangeProblem();
     void buttonClicked(QAbstractButton *btn);
     void changeAxisScaling(bool logarithmic);
     void changeScaleMode(int index);
@@ -130,6 +157,11 @@ private:
     bool m_rangeEdited = false;    ///< see rangeEdited()
     RangeEnd m_minEnd = RangeEnd::Untouched;   ///< see minEnd()
     RangeEnd m_maxEnd = RangeEnd::Untouched;
+    bool m_hostMovesCrossedEnd = false;   ///< see setHostMovesCrossedEnd()
+    bool m_rangeCrossed = false;
+    QString m_crossedRefusal;   ///< set by the host during a crossed emit: see refuseCrossedRange()
+    double m_requested[2] = { 0.0, 0.0 };
+    QString m_defaultHint;
     bool m_lineDragged = false;    ///< a Min/Max line moved since the last release
     visivo::LutLogFloor m_logFloor;   ///< the Min the Log scale's floor replaced
 

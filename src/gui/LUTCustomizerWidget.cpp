@@ -83,6 +83,20 @@ double sampledPositiveFloor(vtkImageData *dataset)
 }
 }
 
+namespace {
+/// The two ends as text: six digits as everywhere, more when they would read alike (a host moved
+/// one end a hair from the other): text that is read back must still be a range.
+QPair<QString, QString> rangeTexts(double lo, double hi)
+{
+    int digits = 6;
+    while (digits < 17
+           && !(QString::number(lo, 'g', digits).toDouble()
+                < QString::number(hi, 'g', digits).toDouble()))
+        ++digits;
+    return { QString::number(lo, 'g', digits), QString::number(hi, 'g', digits) };
+}
+}  // namespace
+
 LUTCustomizerWidget::LUTCustomizerWidget(QWidget *parent)
     : QWidget(parent), ui(new Ui::LUTCustomizerWidget), selectedLine(nullptr)
 {
@@ -171,6 +185,7 @@ LUTCustomizerWidget::LUTCustomizerWidget(QWidget *parent)
     hintLbl->setTextFormat(Qt::RichText);
     hintLbl->setStyleSheet(u"QLabel { color: #607080; font-size: 9px; padding: 0 4px; }"_s);
     hintLbl->setAlignment(Qt::AlignCenter);
+    this->m_defaultHint = hintLbl->text();
     if (auto *vl = qobject_cast<QVBoxLayout *>(ui->controls->layout()))
         vl->insertWidget(0, hintLbl);
     this->m_hint = hintLbl;
@@ -479,12 +494,13 @@ void LUTCustomizerWidget::setHistogram(const visivo::LutHistogram &histogram,
     // Min and Max the user has not touched follow the layer (its range may be
     // what just became known); ones they typed in stay theirs.
     const double *lutRange = this->lut->GetTableRange();
-    if (ui->lineMin->text() == QString::number(this->m_shownRange[0])
-        && ui->lineMax->text() == QString::number(this->m_shownRange[1])) {
+    const auto shownText = rangeTexts(this->m_shownRange[0], this->m_shownRange[1]);
+    if (ui->lineMin->text() == shownText.first && ui->lineMax->text() == shownText.second) {
         this->m_shownRange[0] = lutRange[0];
         this->m_shownRange[1] = lutRange[1];
-        ui->lineMin->setText(QString::number(lutRange[0]));
-        ui->lineMax->setText(QString::number(lutRange[1]));
+        const auto [minText, maxText] = rangeTexts(lutRange[0], lutRange[1]);
+        ui->lineMin->setText(minText);
+        ui->lineMax->setText(maxText);
     }
     const QString map = QString::fromStdString(this->lut->GetObjectName());
     if (ui->comboLut->currentText() == this->m_shownMap) {
@@ -518,11 +534,13 @@ void LUTCustomizerWidget::bindLut(vtkLookupTable *lut, LutScale::Mode mode, doub
     this->m_gamma = gamma;
     this->m_rangeEdited = false;
     this->m_minEnd = this->m_maxEnd = RangeEnd::Untouched;
+    this->clearRangeProblem();
     const double *lutRange = this->lut->GetTableRange();
     this->m_shownRange[0] = lutRange[0];
     this->m_shownRange[1] = lutRange[1];
-    ui->lineMin->setText(QString::number(lutRange[0]));
-    ui->lineMax->setText(QString::number(lutRange[1]));
+    const auto [minText, maxText] = rangeTexts(lutRange[0], lutRange[1]);
+    ui->lineMin->setText(minText);
+    ui->lineMax->setText(maxText);
     ui->comboLut->setCurrentText(QString::fromStdString(this->lut->GetObjectName()));
     if (this->gammaSpin) {
         const QSignalBlocker blocker(this->gammaSpin);
@@ -546,7 +564,51 @@ void LUTCustomizerWidget::unbind()
     this->m_backendHist.reset();
     this->m_rangeEdited = false;
     this->m_minEnd = this->m_maxEnd = RangeEnd::Untouched;
+    this->clearRangeProblem();
     this->setEnabled(false);
+}
+
+void LUTCustomizerWidget::showLutRange(bool onlyUntouched)
+{
+    if (!this->lut)
+        return;
+    const double *r = this->lut->GetTableRange();
+    const auto [minText, maxText] = rangeTexts(r[0], r[1]);
+    if (!onlyUntouched || this->m_minEnd == RangeEnd::Untouched) {
+        ui->lineMin->setText(minText);
+        this->m_shownRange[0] = r[0];
+    }
+    if (!onlyUntouched || this->m_maxEnd == RangeEnd::Untouched) {
+        ui->lineMax->setText(maxText);
+        this->m_shownRange[1] = r[1];
+    }
+    this->updateReferenceLines();
+}
+
+void LUTCustomizerWidget::showRangeProblem(const QString &why)
+{
+    static const QString marked = u"QLineEdit { border: 1px solid #d9534f; }"_s;
+    ui->lineMin->setStyleSheet(marked);
+    ui->lineMax->setStyleSheet(marked);
+    if (this->m_hint) {
+        this->m_hint->setTextFormat(Qt::PlainText);
+        this->m_hint->setText(why);
+        this->m_hint->setStyleSheet(
+                u"QLabel { color: #d9534f; font-size: 10px; padding: 0 4px; }"_s);
+        this->m_hint->setWordWrap(true);
+    }
+}
+
+void LUTCustomizerWidget::clearRangeProblem()
+{
+    ui->lineMin->setStyleSheet(QString());
+    ui->lineMax->setStyleSheet(QString());
+    if (this->m_hint && !this->m_defaultHint.isEmpty()) {
+        this->m_hint->setTextFormat(Qt::RichText);
+        this->m_hint->setText(this->m_defaultHint);
+        this->m_hint->setStyleSheet(
+                u"QLabel { color: #607080; font-size: 9px; padding: 0 4px; }"_s);
+    }
 }
 
 void LUTCustomizerWidget::resetMin()
@@ -663,9 +725,51 @@ void LUTCustomizerWidget::updateLut()
     }
     double minValue = ui->lineMin->text().toDouble();
     double maxValue = ui->lineMax->text().toDouble();
-    if (!std::isfinite(minValue) || !std::isfinite(maxValue) || minValue >= maxValue) {
+    if (!std::isfinite(minValue) || !std::isfinite(maxValue)) {
         return;
     }
+    if (minValue >= maxValue) {
+        // Never a silent no-op. A host with an auto end moves it when only one end was set by
+        // this edit; otherwise the range is refused and the user told why.
+        const bool bothSet = this->m_minEnd == RangeEnd::Typed && this->m_maxEnd == RangeEnd::Typed;
+        const bool oneSet = this->m_minEnd != RangeEnd::Untouched
+                || this->m_maxEnd != RangeEnd::Untouched;
+        const auto mode = static_cast<LutScale::Mode>(std::clamp(ui->comboScale->currentIndex(), 0, 4));
+        if (this->m_hostMovesCrossedEnd && oneSet && !bothSet) {
+            if (mode == LutScale::Mode::Log && !(maxValue > 0.0)) {
+                this->showRangeProblem(u"A log scale needs a Max above zero."_s);
+                return;
+            }
+            this->m_requested[0] = minValue;
+            this->m_requested[1] = maxValue;
+            this->m_scaleMode = mode;
+            this->m_gamma = this->gammaSpin ? this->gammaSpin->value() : this->m_gamma;
+            // The colour map, stretch and exponent chosen with this edit still apply: the table
+            // takes them over the range it holds, and the host then settles the range.
+            const double *held = this->lut->GetTableRange();
+            LutScale::build(this->lut, ui->comboLut->currentText().toStdString(), this->m_scaleMode,
+                            held[0], held[1], this->m_gamma);
+            this->clearRangeProblem();
+            this->m_rangeCrossed = true;
+            this->m_crossedRefusal.clear();
+            emit this->lutUpdated();
+            this->m_rangeCrossed = false;
+            if (!this->m_crossedRefusal.isEmpty()) {
+                this->showRangeProblem(this->m_crossedRefusal);
+                this->m_crossedRefusal.clear();
+                return;   // nothing was applied: what was typed stays for the user to correct
+            }
+            this->m_rangeEdited = false;
+            this->m_minEnd = this->m_maxEnd = RangeEnd::Untouched;
+            this->showLutRange();   // the host moved the other end
+            return;
+        }
+        this->showRangeProblem(
+                bothSet ? u"Min and Max cross: Min must be below Max. Change one of them."_s
+                        : u"Min must be below Max."_s);
+        return;
+    }
+    this->clearRangeProblem();
     this->m_scaleMode = static_cast<LutScale::Mode>(std::clamp(ui->comboScale->currentIndex(), 0, 4));
     this->m_gamma = this->gammaSpin ? this->gammaSpin->value() : this->m_gamma;
 
@@ -687,6 +791,7 @@ void LUTCustomizerWidget::updateLut()
             ui->lineMax->setText(QString::number(maxValue));
             this->updateReferenceLines();
         } else if (!(maxValue > 0.0)) {
+            this->showRangeProblem(u"A log scale needs a Max above zero."_s);
             return;
         }
         // No positive sample here (a cube drawn only on the backend, with no

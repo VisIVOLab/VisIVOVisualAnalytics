@@ -116,7 +116,11 @@ frees what it held. This window's own variable is the first card and has no **x*
 Click a card to select it (selecting the field's row in Session Data does the same):
 the **Colour map** panel then edits that field's colour map, stretch (*Linear*, *Log*,
 *Sqrt*, *Square* or *Power*; a positive field over three decades starts on *Log*) and
-*Min* and *Max*, as it does for an image layer. A new field starts on a
+*Min* and *Max*, as it does for an image layer. The fields show the range the colour
+bar shows. A Min typed above the Max (or a Max below the Min) keeps the end you typed and
+moves the end that follows the data; if you typed both ends and they cross, the fields are
+outlined and the note says so. In *Log* an auto Min is the data's positive floor, and the
+bars say whether an auto end comes from the plane or from the volume. A new field starts on a
 black-to-colour map so that fields add up as dyes. Under the cards are the settings
 about combining the fields: the *Weight* of the field in the slice, a *Threshold*, the
 colour bar's tick and *Opacity by value* (below). Every field must be on the same grid.

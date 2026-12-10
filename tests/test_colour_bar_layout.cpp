@@ -206,6 +206,35 @@ void TestColourBarLayout::slimBarKeepsTheStripAndThreeTicks()
     QCOMPARE(cb::slimTickIndices(0), QVector<int>());
 }
 
+void TestColourBarLayout::aShortBarShedsRowsBeforeItsStrip()
+{
+    // Fixed 20 px, title 17, note 32, caption 17, a strip wanted at least 64 px.
+    // With room (a tall bar) nothing goes: the bar is as it was.
+    auto rows = cb::rowsThatKeepSwatch(300, 20, 17, 32, 17, 64);
+    QVERIFY(rows.title && rows.note && rows.caption);
+    // 130 px: the strip would be 44, so the caption goes (strip 61: still short), then the note.
+    rows = cb::rowsThatKeepSwatch(130, 20, 17, 32, 17, 64);
+    QVERIFY(rows.title);
+    QVERIFY(!rows.note);
+    QVERIFY(!rows.caption);
+    // Just short by the caption alone: only the caption goes.
+    rows = cb::rowsThatKeepSwatch(140, 20, 17, 32, 17, 64);
+    QVERIFY(rows.title && rows.note);
+    QVERIFY(!rows.caption);
+    // Very short: the title goes last.
+    rows = cb::rowsThatKeepSwatch(80, 20, 17, 32, 17, 64);
+    QVERIFY(!rows.title && !rows.note && !rows.caption);
+    // A row the bar does not have is never "shed" to make room: nothing to drop.
+    rows = cb::rowsThatKeepSwatch(60, 20, 17, 0, 0, 64);
+    QVERIFY(!rows.title);
+    // What stays always leaves at least the wanted strip, when dropping can give it.
+    for (int h = 90; h <= 320; h += 5) {
+        const auto r = cb::rowsThatKeepSwatch(h, 20, 17, 32, 17, 64);
+        const int strip = h - 20 - (r.title ? 17 : 0) - (r.note ? 32 : 0) - (r.caption ? 17 : 0);
+        QVERIFY2(strip >= 64, qPrintable(QString::number(h)));
+    }
+}
+
 void TestColourBarLayout::ticksThinOutOnAShortBar()
 {
     // Five ticks at the quarters, a label needing 16 px: a bar of 200 px keeps all,

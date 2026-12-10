@@ -1668,6 +1668,13 @@ protected:
     /// The slice on screen changed or its plane arrived: the panel and the floating editor of
     /// a field read that plane.
     void fieldEditorsFollowPlane();
+    /// The editors show the range the field's table holds now (the bar's), for the ends the user
+    /// is not in the middle of typing: the composite rebuilds the table after a plane arrives
+    /// and after every edit, and the editors have to read what it made.
+    void syncFieldEditorRanges();
+    /// The range the field's plane \a img is drawn over (a typed end is the user's, an auto one
+    /// follows the plane, as the composite does), put into the field's table; returned.
+    std::array<double, 2> applyFieldPlaneRange(SimField &f, vtkImageData *img);
     QPointer<LUTCustomizerDialog> m_fieldLutCustomizer;
     QString m_fieldLutCustomizerField;   ///< the field the floating editor was opened on
     /// The plane the floating editor is bound to: a rebind only when another one is on screen,

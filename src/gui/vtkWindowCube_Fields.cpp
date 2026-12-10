@@ -682,6 +682,26 @@ void vtkWindowCube::setFieldCompositeVisible(bool on)
         this->sliceWin->Render();
 }
 
+std::array<double, 2> vtkWindowCube::applyFieldPlaneRange(SimField &f, vtkImageData *img)
+{
+    // The table: typed Min/Max, else this plane's range (kept while the
+    // range is locked, as the window's own slice does).
+    // Each end on its own: a typed end stands, an auto one follows the plane.
+    std::array<double, 2> own{ 0.0, 1.0 };
+    const bool lockedKnown = m_sliceRangeLocked && f.sliceRangeKnown;
+    if (!(f.lo && f.hi) && !lockedKnown)
+        if (vtkDataArray *s = img->GetPointData()->GetScalars())
+            s->GetFiniteRange(own.data(), 0);
+    const bool logScale = f.scale == LutScale::Mode::Log;
+    const double logFloor = logScale && !f.lo ? LutScale::sampledPositiveFloor(img) : 0.0;
+    const auto range = vf::tableRange(f.lo, f.hi, lockedKnown, f.sliceRange, own, logScale, logFloor);
+    f.sliceRange = { range[0], range[1] };
+    f.sliceRangeKnown = true;
+    LutScale::build(f.lut, f.colourMap.toStdString(), f.scale, range[0], range[1], f.scaleGamma);
+    f.lut->SetNanColor(0., 0., 0., 0.);
+    return range;
+}
+
 void vtkWindowCube::updateFieldComposite()
 {
     if (!this->fieldComposite2dWanted()) {
@@ -751,23 +771,8 @@ void vtkWindowCube::updateFieldComposite()
             this->setFieldCompositeVisible(false);
             return;
         }
-        // The table: typed Min/Max, else this plane's range (kept while the
-        // range is locked, as the window's own slice does).
-        // Each end on its own: a typed end stands, an auto one follows the plane.
-        std::array<double, 2> own{ 0.0, 1.0 };
-        const bool lockedKnown = m_sliceRangeLocked && f->sliceRangeKnown;
-        if (!(f->lo && f->hi) && !lockedKnown)
-            if (vtkDataArray *s = img->GetPointData()->GetScalars())
-                s->GetFiniteRange(own.data(), 0);
-        const bool logScale = f->scale == LutScale::Mode::Log;
-        const double logFloor = logScale && !f->lo ? LutScale::sampledPositiveFloor(img) : 0.0;
-        const auto range = vf::tableRange(f->lo, f->hi, lockedKnown, f->sliceRange, own,
-                                               logScale, logFloor);
+        const auto range = this->applyFieldPlaneRange(*f, img);
         const double lo = range[0], hi = range[1];
-        f->sliceRange = { lo, hi };
-        f->sliceRangeKnown = true;
-        LutScale::build(f->lut, f->colourMap.toStdString(), f->scale, lo, hi, f->scaleGamma);
-        f->lut->SetNanColor(0., 0., 0., 0.);
         Layer l;
         l.opacity = f->opacity;
         mapThroughTable(f->lut, img, l.rgba);
@@ -874,6 +879,7 @@ void vtkWindowCube::updateFieldComposite()
     if (wasShown && geometryChanged)
         this->layout2dPaneFor(/*slice=*/true, /*force=*/true);
     this->refreshFieldBars2d();
+    this->syncFieldEditorRanges();
     if (this->sliceWin)
         this->sliceWin->Render();
 }
