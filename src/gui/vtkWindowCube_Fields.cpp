@@ -479,7 +479,8 @@ void vtkWindowCube::removeField(const QString &name, bool keepForPanes)
         // A pane that showed it (even one whose read was still opening) asks again, or says why not.
         this->queueVariableReconcile();
         // The Colour map panel was on this field: it goes back to following the active pane.
-        wasBound = m_lutPanelBound == LutPanelTarget::Field && m_lutPanelField == name;
+        wasBound = (m_lutPanelBound == LutPanelTarget::Field || m_lutPanelWant == LutPanelTarget::Field)
+                && m_lutPanelField == name;
         this->releaseFieldFromLutEditors(name);
         break;
     }

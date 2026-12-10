@@ -278,7 +278,9 @@ void vtkWindowCube::followFieldInLutPanel(const QString &fieldName)
 void vtkWindowCube::rebindFieldLutDialog()
 {
     // The slice moved: the floating editor reads the field's plane now on screen.
-    if (!m_fieldLutCustomizer || !m_fieldLutCustomizer->isVisible())
+    // Not under a Min or Max typed and not yet applied: binding again would wipe it.
+    if (!m_fieldLutCustomizer || !m_fieldLutCustomizer->isVisible()
+        || m_fieldLutCustomizer->editor()->rangeEdited())
         return;
     const SimField *f = this->fieldNamed(m_fieldLutCustomizerField);
     if (!f || !f->lut)
