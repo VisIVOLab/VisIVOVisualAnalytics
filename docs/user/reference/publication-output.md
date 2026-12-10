@@ -100,7 +100,8 @@ when you started, and writes one frame per output. The window changes output as 
 when you press *Next*, so you see the run go by and can keep working in other windows;
 the progress window shows the frame and *Cancel* stops it. Changes you make to the
 view while it records are not in the movie, and the *Time series* controls are off until
-it ends. When it ends, or is cancelled, the window returns to the output it was on, with
+it ends. The first frame is the window as it stands when you start, when it is on the first
+output of the movie. When it ends, or is cancelled, the window returns to the output it was on, with
 the view as it was before the movie, and the outputs read for the movie are closed, as in
 any step. It works in *Local*, *Remote* and *Auto* render modes; a 3-D view drawn on the
 server is recorded from the picture it streams, which the movie waits for after each step.

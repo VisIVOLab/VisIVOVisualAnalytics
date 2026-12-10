@@ -77,6 +77,13 @@ struct vtkWindowCube::SeriesMovieRun
     QString lastError;
     bool lostView = false;                       ///< the window of this output could not take the view over
     bool aborted = false;                        ///< the window was closed by the user
+    // What the exporter said when it ended, shown once the window is back on its output:
+    // the encoding usually ends while the windows are still stepping back, and a window
+    // that is replaced takes a message (or a modal box) with it.
+    bool finishedSeen = false;
+    bool failed = false;
+    bool reported = false;
+    QString message;
 
     void ask(int frame, visivo::MovieExporter::FrameDone d);
     void framesOver();
@@ -85,6 +92,7 @@ struct vtkWindowCube::SeriesMovieRun
     void deliver(vtkWindowCube *win);
     void abort(const QString &why);
     void over();
+    void report();
 };
 
 bool vtkWindowCube::seriesMovieRunning() const
@@ -391,10 +399,14 @@ void vtkWindowCube::SeriesMovieRun::abort(const QString &why)
         return;
     lastError = why;
     aborted = true;
-    if (progress)
-        progress->close();
-    if (exporter)
-        exporter->cancel();   // its end callback comes here and ends the run
+    // On the way back the frames are all drawn and the movie is being encoded: it is
+    // the user's, whichever window is closed.
+    if (phase == Phase::Frames) {
+        if (progress)
+            progress->close();
+        if (exporter)
+            exporter->cancel();   // its end callback comes here and ends the run
+    }
     over();
 }
 
@@ -409,11 +421,35 @@ void vtkWindowCube::SeriesMovieRun::over()
         timer->stop();
         timer->deleteLater();
     }
+    // The movie may still be encoding: its progress window must not go with the window
+    // it stands on.
+    if (progress && exporter && exporter->running())
+        progress->setParent(nullptr, progress->windowFlags());
     vtkWindowCube *win = window;
     if (win) {
         win->m_seriesMovie.reset();
         win->updateSeriesTimelineUi();
     }
+    report();
+}
+
+void vtkWindowCube::SeriesMovieRun::report()
+{
+    if (phase != Phase::Over || !finishedSeen || reported)
+        return;
+    reported = true;
+    vtkWindowCube *win = window;
+    if (!win)
+        return;
+    if (!failed) {
+        win->statusBar()->showMessage(message, 8000);
+        return;
+    }
+    // Not modal: the window it stands on may be replaced meanwhile.
+    auto *box = new QMessageBox(QMessageBox::Warning, u"Export Movie"_s, message, QMessageBox::Ok,
+                                win);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open();
 }
 
 // ── Starting it ──────────────────────────────────────────────────────────────
@@ -477,14 +513,12 @@ bool vtkWindowCube::startSeriesMovie(const sm::Options &options, QString *why)
                      [run](bool ok, bool cancelled, const QString &message) {
         if (run->progress)
             run->progress->close();
-        vtkWindowCube *win = run->window;
-        QString text = message;
-        if (!ok && !cancelled && !run->lastError.isEmpty())
-            text += u"\n\n"_s + run->lastError;
-        if (win && (ok || cancelled))
-            win->statusBar()->showMessage(text, 8000);
-        else if (win)
-            QMessageBox::warning(win, u"Export Movie"_s, text);
+        run->message = message;
+        run->failed = !ok && !cancelled;
+        if (run->failed && !run->lastError.isEmpty())
+            run->message += u"\n\n"_s + run->lastError;
+        run->finishedSeen = true;
+        run->report();   // when the run is over too
     }, Qt::SingleShotConnection);
     QObject::connect(exporter, &visivo::MovieExporter::finished, exporter, &QObject::deleteLater);
     progress->show();
