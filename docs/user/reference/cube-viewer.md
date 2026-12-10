@@ -434,7 +434,12 @@ width. In the 2-D Slice, the moment map, the Product panes and the image viewer'
 panels the block made of the axis labels, the image, a fixed gap and the bars is
 centred in the pane, and the image with its bottom axis labels is centred
 vertically, so the margins on opposite sides are equal and the bar is always the
-same distance from the image. (The image viewer's single view and the map windows
+same distance from the image: ten points from the image to the colour strip. The
+margins are measured to what is drawn: the left one to the y-axis title (it moves
+left for long coordinate labels), the bottom one to the x-axis title, the top one to
+the half-height of the top label, and the right one to the end of the bar's labels.
+With the channel bar shown, the block is centred in the pane above it. (The image
+viewer's single view and the map windows
 keep their strip beside the view: their axes run along the whole view, or they have
 none.)
 
@@ -445,7 +450,8 @@ framed area: in a wide pane they are near the box, not against the pane's edge. 
 a zoom or a pan brings the box up to the bars they slide to the pane's right edge,
 and come back once the box has moved clear. (Only the local 3-D view reports its
 camera to the client; the streamed and the ray-traced pages keep the bars beside
-the framed area.) A saved picture, the movie frames and Save View As still carry the
+the framed area. In a pane that is not much wider than tall that spot already is the
+edge, so there is nothing to slide to and a zoomed box runs under the plate.) A saved picture, the movie frames and Save View As still carry the
 strip beside the picture. The bars never cover the axes.
 
 A bar keeps its width while the channels play: it reserves room for the widest

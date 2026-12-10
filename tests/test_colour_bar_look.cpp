@@ -724,12 +724,16 @@ void TestColourBarLook::a2dPaneStandsItsBarsBesideThePicture()
     QVERIFY(reach > 0);
     // Default: against the column margin at the host's right edge.
     QCOMPARE(bar->geometry().right() + 1 + visivo::colourbar::kColumnMargin, host.width());
-    // The picture ends at x = 400: the bar starts a gap right of it, whatever the host's width.
+    // The picture ends at x = 400: the bar's colour strip starts a gap right of it (the widget
+    // starts a padding earlier), whatever the host's width.
+    namespace cb = visivo::colourbar;
     ColourBarColumn::standBesidePicture(&host, host.width(), 400.0);
-    QCOMPARE(bar->geometry().left(), 400 + visivo::colourbar::kDataGap);
+    QCOMPARE(bar->geometry().left() + cb::kPad, 400 + cb::kDataGap);
     host.resize(1000, 400);
-    QCOMPARE(bar->geometry().left(), 400 + visivo::colourbar::kDataGap + 100);
-    QCOMPARE(ColourBarColumn::plotSideExtent(&host), visivo::colourbar::kDataGap + reach);
+    QCOMPARE(bar->geometry().left() + cb::kPad, 400 + cb::kDataGap + 100);
+    // What the block counts is what is drawn: the gap, the strip and its labels, not the padding
+    // inside the widget at both ends.
+    QCOMPARE(ColourBarColumn::plotSideExtent(&host), cb::kDataGap + reach - 2 * cb::kPad);
     // No bars shown: the default is back.
     bar->hide();
     ColourBarColumn::standBesidePicture(&host, host.width(), 400.0);

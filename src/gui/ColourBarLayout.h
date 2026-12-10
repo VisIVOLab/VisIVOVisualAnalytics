@@ -484,24 +484,74 @@ inline PlotRect fitInGutter(double paneW, double paneH, const PlotGutter &g, dou
 /// margin down, so the block [axis labels + picture + bars] and [picture + bottom labels] have
 /// equal margins on opposite sides. The room is not taken from the bars (a pane too narrow for
 /// them keeps its gutter).
-inline PlotGutter centredPlotBlock(const PlotGutter &g, double barsPart)
+/// What is drawn beyond the picture's own edges, in the gutter's pixels: the axis column to the
+/// left (labels and rotated title, as far as they are drawn), the labels and title below, and
+/// half a label above (the top tick's text is centred on the picture's top edge). The gutter only
+/// RESERVES room for these; it is the drawn extent that the margins of the block are made of.
+struct BlockReach
+{
+    double left = 0.0;
+    double bottom = 0.0;
+    double top = 0.0;
+};
+
+/// `centredPlotBlock` for a block whose labels reach less (or more) than the gutter reserves.
+/// The block is [left reach + picture + bars] across and [picture + bottom reach] down, with
+/// `bottomReserve` (a control along the pane's bottom, counted in `g.bottom`) left out. The
+/// shift that equalises the margins does not depend on the picture's size:
+///   across  d = (left reach - g.left + g.right - barsPart) / 2
+///   down    d = (g.top - (g.bottom - reserve) + bottom reach - top reach) / 2
+/// and is held where the labels and bars still lie inside the pane; a pane that cannot hold
+/// them is not shifted.
+inline PlotGutter centredPlotBlock(const PlotGutter &g, double barsPart, const BlockReach &reach,
+                                   double bottomReserve = 0.0)
 {
     PlotGutter c = g;
-    const double along = std::max(0.0, (g.right - std::max(0.0, barsPart)) / 2.0);
+    const double bars = std::max(0.0, barsPart);
+    double along = (reach.left - g.left + g.right - bars) / 2.0;
+    const double alongLow = reach.left - g.left;   // the labels stay in the pane
+    const double alongHigh = g.right - bars;       // the bars too
+    along = alongLow <= alongHigh ? std::clamp(along, alongLow, alongHigh) : 0.0;
     c.left += along;
     c.right -= along;
-    const double down = std::max(0.0, g.top / 2.0);
+    double down = (g.top - (g.bottom - bottomReserve) + reach.bottom - reach.top) / 2.0;
+    const double downLow = reach.bottom + bottomReserve - g.bottom;
+    const double downHigh = g.top - reach.top;
+    down = downLow <= downHigh ? std::clamp(down, downLow, downHigh) : 0.0;
     c.bottom += down;
     c.top -= down;
     return c;
 }
 
+/// The gutter's own room taken as the labels' reach (what a pane without measured labels has).
+inline PlotGutter centredPlotBlock(const PlotGutter &g, double barsPart)
+{
+    return centredPlotBlock(g, barsPart, { g.left, g.bottom, 0.0 });
+}
+
+/// The padding inside a bar's widget, left and right of what it draws: the colour strip starts
+/// `pad` in, and its labels end `pad` before the widget's edge.
+inline int barPad(bool slim)
+{
+    return slim ? kSlimPad : kPad;
+}
+
+/// What the bars take right of the picture, as drawn: the gap to the colour strip, then the
+/// stack's `reach` less the padding at both ends (the strip starts, and the labels end, inside
+/// the widget). The figure the block's margins are made of.
+inline double barsPartDrawn(double gap, double reach, int pad)
+{
+    return std::max(gap, gap + reach - 2.0 * pad);
+}
+
 /// How far from the pane's right edge the bars' right edge stands so that the stack `reach` wide
 /// (its furthest bar edge from its own right edge) begins `gap` right of the picture, which ends
-/// at `imageRight`. Never negative: the bars stay in the pane.
-inline double barRightInset(double paneW, double imageRight, double gap, double reach)
+/// at `imageRight`. Never negative: the bars stay in the pane. The widget of a bar starts `pad`
+/// before its colour strip, so `gap` is taken from the strip: the stack stands `gap - pad` from
+/// the picture.
+inline double barRightInset(double paneW, double imageRight, double gap, double reach, int pad = 0)
 {
-    return std::max(0.0, paneW - (imageRight + gap + reach));
+    return std::max(0.0, paneW - (imageRight + std::max(0.0, gap - pad) + reach));
 }
 
 } // namespace visivo::colourbar

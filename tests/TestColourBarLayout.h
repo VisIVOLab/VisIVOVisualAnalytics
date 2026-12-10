@@ -45,8 +45,11 @@ private slots:
     void plotBlockKeepsTheZoomBoxItsSize();
     void barsStandAFixedGapFromThePicture();
     void aPaneTooNarrowForItsBarsIsNotShifted();
+    void theBlockIsCentredOnWhatTheOverlayDraws();
+    void theAxisReachFollowsTheLabelsAsDrawn();
     void the3dBarsStandBesideTheFramedBoxInAWidePane();
     void the3dBarsGoToTheEdgeWhenAsideOrTheHostIsTooShort();
+    void aPaneNotMuchWiderThanTallHasNoRoomToMoveAside();
     void the3dBarsMoveAsideWithHysteresis();
     void theProjectedDataRightFollowsTheCamera();
     void thePlateIsTheGroundOfThePageOnScreen();

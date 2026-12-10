@@ -5,6 +5,7 @@
 #include "VolumeColorbar.h"
 
 #include <QChildEvent>
+#include <QDebug>
 #include <QFontInfo>
 #include <QFontMetrics>
 #include <QBoxLayout>
@@ -18,6 +19,8 @@
 
 #include <algorithm>
 #include <cmath>
+
+using namespace Qt::Literals::StringLiterals;
 
 ColourBarColumn::ColourBarColumn(QWidget *parent)
     : QWidget(parent)
@@ -154,7 +157,10 @@ int ColourBarColumn::plotSideExtent(const QWidget *host)
     const int reach = plotReach(host);
     if (reach == 0)
         return 0;
-    return (anySlimBar(host) ? visivo::colourbar::kSlimGap : visivo::colourbar::kDataGap) + reach;
+    const bool slim = anySlimBar(host);
+    return static_cast<int>(std::lround(visivo::colourbar::barsPartDrawn(
+            slim ? visivo::colourbar::kSlimGap : visivo::colourbar::kDataGap, reach,
+            visivo::colourbar::barPad(slim))));
 }
 
 int ColourBarColumn::widthNeeded(const QWidget *host)
@@ -326,9 +332,10 @@ void ColourBarColumn::standBesidePicture(QWidget *host, double paneWidth, double
         setRightInset(host, std::nullopt);
         return;
     }
-    const double gap = anySlimBar(host) ? visivo::colourbar::kSlimGap : visivo::colourbar::kDataGap;
-    setRightInset(host, static_cast<int>(std::lround(
-                                visivo::colourbar::barRightInset(paneWidth, imageRight, gap, reach))));
+    const bool slim = anySlimBar(host);
+    const double gap = slim ? visivo::colourbar::kSlimGap : visivo::colourbar::kDataGap;
+    setRightInset(host, static_cast<int>(std::lround(visivo::colourbar::barRightInset(
+                                paneWidth, imageRight, gap, reach, visivo::colourbar::barPad(slim)))));
 }
 
 ColourBarColumn *ColourBarColumn::wrapOverlay(QWidget *content)
@@ -408,6 +415,13 @@ void ColourBarColumn::updateAside()
     if (aside == m_aside)
         return;
     m_aside = aside;
+    // How far the bars move: none in a pane that is not much wider than tall, where the framed
+    // spot already is the edge (the data then runs under the plate however far it is zoomed).
+    qInfo().noquote() << u"[colourbar] 3-D bars %1: data reaches x=%2, framed column x=%3, edge x=%4"_s
+                                 .arg(aside ? u"aside"_s : u"back beside the box"_s)
+                                 .arg(*right, 0, 'f', 0)
+                                 .arg(framed)
+                                 .arg(visivo::colourbar::bar3dEdgeX(host->width(), m_width));
     this->placeOverlay();
 }
 

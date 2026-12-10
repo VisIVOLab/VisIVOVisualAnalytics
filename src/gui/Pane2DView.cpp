@@ -817,7 +817,7 @@ int Pane2DView::barRoom() const
     return ColourBarColumn::roomIfFull(m_widget);
 }
 
-CubeGeom::ImageGutter Pane2DView::gutter() const
+CubeGeom::ImageGutter Pane2DView::rawGutter() const
 {
     const double d = dpr();
     CubeGeom::ImageGutter g = computeGutter(m_window, this->barRoom(), m_showWcsAxes, d, m_bottomReserve);
@@ -832,9 +832,29 @@ CubeGeom::ImageGutter Pane2DView::gutter() const
             g.right = fit.right * d;
         }
     }
+    return g;
+}
+
+CubeGeom::ImageGutter Pane2DView::gutter() const
+{
+    const double d = dpr();
+    const CubeGeom::ImageGutter g = this->rawGutter();
     // The plot block [axis labels + image + bars] stands at the centre of the pane, the bars a
-    // fixed gap from the image instead of at the pane's edge (#846).
-    return CubeGeom::centredOnBlock(g, ColourBarColumn::plotSideExtent(m_widget) * d);
+    // fixed gap from the image instead of at the pane's edge (#846). Its edges are what the
+    // overlay draws (visivo::axisReach, the numbers it places the labels and titles with), not the
+    // room the gutter keeps for them; the channel bar's strip is left out.
+    const bool yTitle = !this->yTitleHidden(g);
+    const bool xTitle = !(m_bottomReserve > 0 && g.bottom - m_bottomReserve * d < 46. * d);
+    const visivo::AxisReach reach = visivo::axisReach(m_showWcsAxes, m_yLabelChars, yTitle, xTitle, d);
+    return CubeGeom::centredOnBlock(g, ColourBarColumn::plotSideExtent(m_widget) * d, reach.left,
+                                    reach.bottom, reach.top, m_bottomReserve * d);
+}
+
+bool Pane2DView::yTitleHidden(const CubeGeom::ImageGutter &raw) const
+{
+    // A narrow pane squeezes the axis column (fitGutterToViewport): the numbers stay, the
+    // rotated title would sit on top of them. Read from the gutter before centring moves it.
+    return raw.left < 0.8 * CubeGeom::ImageGutter{}.left * dpr();
 }
 
 void Pane2DView::refitForLut()
@@ -976,10 +996,10 @@ void Pane2DView::updateWcsOverlay()
     // Titles travel with their axis (§2.7).
     m_overlayXTitle->SetDisplayPosition(
             static_cast<int>((axisX + xRight) / 2.),
-            static_cast<int>(std::max(bottomMargin - 38. * d, 10. * d)));
+            static_cast<int>(std::max(bottomMargin - visivo::kXTitleOffset * d, 10. * d)));
     m_overlayYAxis->SetTitle("");
     m_overlayYTitle->SetInput(m_wcs.axisTitle(1).toStdString().c_str());
-    m_overlayYTitle->SetDisplayPosition(static_cast<int>(std::max(axisX - 74. * d, 12. * d)),
+    m_overlayYTitle->SetDisplayPosition(static_cast<int>(std::max(axisX - visivo::kYTitleOffset * d, 12. * d)),
                                         static_cast<int>((bottomMargin + yTop) / 2.));
 
     // The frame's ends carry the image coordinates under them, panned, zoomed or fitted.
@@ -1001,7 +1021,7 @@ void Pane2DView::updateWcsOverlay()
     m_overlayYAxis->VisibilityOn();
     // A narrow pane squeezes the axis column (fitGutterToViewport): the numbers
     // stay, the rotated title would sit on top of them.
-    const bool narrowAxis = gutter.left < 0.8 * CubeGeom::ImageGutter{}.left * d;
+    const bool narrowAxis = this->yTitleHidden(this->rawGutter());
     // A short pane above a channel bar: the title would land on the bar.
     const bool shortAxis = m_bottomReserve > 0 && bottomMargin - m_bottomReserve * d < 46. * d;
     m_overlayXTitle->SetVisibility(!shortAxis);
@@ -1069,22 +1089,29 @@ void Pane2DView::updateWcsOverlay()
         // tick) (b).
         m_overlayXTicks[x]->SetInput(m_wcs.formatCoord(0, frameX, spanX).toStdString().c_str());
         m_overlayXTicks[x]->SetDisplayPosition(static_cast<int>(axisX + t * (xRight - axisX)),
-                                               static_cast<int>(bottomMargin - 18. * d));
+                                               static_cast<int>(bottomMargin - visivo::kXTickOffset * d));
         const QString yLabel = m_wcs.formatCoord(1, frameY, spanY);
         yLabelChars = std::max(yLabelChars, int(yLabel.size()));
         m_overlayYTicks[x]->SetInput(yLabel.toStdString().c_str());
         m_overlayYTicks[x]->SetDisplayPosition(
-                static_cast<int>(axisX - 10. * d),
+                static_cast<int>(axisX - visivo::kYTickGap * d),
                 static_cast<int>(bottomMargin + t * (yTop - bottomMargin)));
         m_overlayYTicks[x]->VisibilityOn();
     }
     // Drop the leftmost x label (corner collision with the bottom y label) and keep
     // only as many of the others as fit side by side (#544).
     CubeWcs::thinXTickLabels(m_renderer, m_overlayXTicks, xRight - axisX, d, /*skipFirst=*/true);
+    // The longest y label sets how far left the title stands, hence the block's left edge: the
+    // layout is told once it changes (not from inside this frame's render).
+    const int labelChars = visivo::yLabelCharsNext(m_yLabelChars, yLabelChars);
+    if (labelChars != m_yLabelChars) {
+        m_yLabelChars = labelChars;
+        QMetaObject::invokeMethod(this, &Pane2DView::refitForLut, Qt::QueuedConnection);
+    }
     // The y title clears the tick labels, whatever their precision.
     m_overlayYTitle->SetDisplayPosition(
-            static_cast<int>(visivo::yAxisTitleX(axisX, axisX - 74. * d, 12. * d, yLabelChars,
-                                                 7.5 * d, 10. * d)),
+            static_cast<int>(visivo::yAxisTitleX(axisX, axisX - visivo::kYTitleOffset * d, 12. * d, yLabelChars,
+                                                 visivo::kYLabelCharWidth * d, visivo::kYTickGap * d)),
             static_cast<int>((bottomMargin + yTop) / 2.));
 }
 

@@ -3,6 +3,7 @@
 #include "gui/Bar3dPlacement.h"
 #include "gui/RenderBackground.h"
 #include "gui/ColourBarLayout.h"
+#include "gui/WcsAxisTicks.h"
 
 #include <QtTest>
 
@@ -581,7 +582,95 @@ void TestColourBarLayout::aPaneTooNarrowForItsBarsIsNotShifted()
     QCOMPARE(none.left, 136.0 + 48.0);
 }
 
+void TestColourBarLayout::theAxisReachFollowsTheLabelsAsDrawn()
+{
+    // Short labels: the y title stands where the overlay puts it by default (74 px from the axis,
+    // 9 px half-thickness); long ones push it left (yAxisTitleX), and the block follows.
+    const visivo::AxisReach shortLabels = visivo::axisReach(true, 5, true, true, 1.0);
+    QCOMPARE(shortLabels.left, visivo::kYTitleOffset + visivo::kYTitleHalf);
+    const visivo::AxisReach longLabels = visivo::axisReach(true, 11, true, true, 1.0);
+    const double centre = visivo::yAxisTitleX(0.0, -visivo::kYTitleOffset, -1e9, 11,
+                                              visivo::kYLabelCharWidth, visivo::kYTickGap);
+    QCOMPARE(longLabels.left, -centre + visivo::kYTitleHalf);
+    QVERIFY(longLabels.left > shortLabels.left);
+    // The labels alone when the title is hidden; the x title adds its row.
+    QCOMPARE(visivo::axisReach(true, 11, false, true, 1.0).left,
+             visivo::kYTickGap + 11 * visivo::kYLabelCharWidth);
+    QVERIFY(visivo::axisReach(true, 11, true, true, 1.0).bottom
+            > visivo::axisReach(true, 11, true, false, 1.0).bottom);
+    // Everything scales with the device pixel ratio, except the title's clearance, which the
+    // overlay keeps in device pixels.
+    QVERIFY(visivo::axisReach(true, 11, true, true, 2.0).bottom
+            == 2.0 * visivo::axisReach(true, 11, true, true, 1.0).bottom);
+    // No axes, nothing drawn beyond the picture.
+    const visivo::AxisReach none = visivo::axisReach(false, 11, true, true, 1.0);
+    QCOMPARE(none.left + none.bottom + none.top, 0.0);
+    // The kept label count grows at once and shrinks only past one character.
+    QCOMPARE(visivo::yLabelCharsNext(8, 9), 9);
+    QCOMPARE(visivo::yLabelCharsNext(8, 7), 8);
+    QCOMPARE(visivo::yLabelCharsNext(8, 6), 6);
+}
+
+void TestColourBarLayout::theBlockIsCentredOnWhatTheOverlayDraws()
+{
+    // The block's margins are measured to what is drawn: the y title (and labels) on the left,
+    // the x title under the picture, half a label above it, and the bars' strip and labels on
+    // the right, the strip a fixed gap from the picture. The cube window's stacked and side by
+    // side panes, as the real app lays them (logical px, dpr 1; the gutter as imageGutter gives it).
+    const double reach = 94;   // one bar's widget
+    const int pad = cb::kPad;
+    const double barsPart = cb::barsPartDrawn(cb::kDataGap, reach, pad);
+    QCOMPARE(barsPart, double(cb::kDataGap + reach - 2 * pad));
+    struct Pane
+    {
+        double w, h, reserve;
+        int labelChars;
+    };
+    const Pane panes[] = { { 1280, 600, 0, 11 },  { 1280, 600, 40, 11 }, { 640, 600, 0, 11 },
+                           { 640, 640, 40, 8 },   { 1000, 500, 0, 5 },   { 2400, 1000, 0, 11 } };
+    for (const Pane &pane : panes) {
+        const cb::PlotGutter g{ 136, 116, 58 + pane.reserve, 28 };
+        const visivo::AxisReach r = visivo::axisReach(true, pane.labelChars, true, true, 1.0);
+        const cb::PlotGutter c = cb::centredPlotBlock(g, barsPart, { r.left, r.bottom, r.top }, pane.reserve);
+        const cb::PlotRect image = cb::fitInGutter(pane.w, pane.h, c, 700, 700);
+        QVERIFY(image.valid);
+        const double right = image.x + image.width;
+        // The margins to what is drawn: the y title, the bars' labels, the x title (above the
+        // reserve), and the top label.
+        const double left = image.x - r.left;
+        const double rightMargin = pane.w - (right + barsPart);
+        const double bottom = image.y - r.bottom - pane.reserve;
+        const double top = pane.h - (image.y + image.height) - r.top;
+        QVERIFY2(std::abs(left - rightMargin) < 1.0, qPrintable(u"w=%1 left %2 right %3"_s.arg(pane.w).arg(left).arg(rightMargin)));
+        QVERIFY2(std::abs(bottom - top) < 1.0, qPrintable(u"h=%1 bottom %2 top %3"_s.arg(pane.h).arg(bottom).arg(top)));
+        QVERIFY(left >= 0.0 && bottom >= 0.0);
+        // The bars' colour strip is the gap from the picture, not the widget's edge.
+        const double inset = cb::barRightInset(pane.w, right, cb::kDataGap, reach, pad);
+        const double stripLeft = pane.w - inset - reach + pad;
+        QCOMPARE(stripLeft - right, double(cb::kDataGap));
+        // The box keeps its size: the zoom area does not change.
+        QCOMPARE(c.left + c.right, g.left + g.right);
+        QCOMPARE(c.bottom + c.top, g.bottom + g.top);
+    }
+}
+
 // ---- #846: the 3-D view's bars over the view ------------------------------------------------
+
+void TestColourBarLayout::aPaneNotMuchWiderThanTallHasNoRoomToMoveAside()
+{
+    // The framed spot is half the pane's height right of its centre: in a pane wider than tall by
+    // less than about two column widths that already is the edge, so "aside" moves the bars by
+    // nothing and a zoomed box runs under the plate. (A 1280 pt window with both docks open leaves
+    // a particle pane of about this shape.)
+    const int colW = 70;
+    for (const auto &pane : { std::pair{ 780, 650 }, std::pair{ 760, 700 }, std::pair{ 850, 720 } }) {
+        const int framed = cb::bar3dFramedX(pane.first, pane.second, colW);
+        QCOMPARE(framed, cb::bar3dEdgeX(pane.first, colW));
+        QCOMPARE(cb::bar3dColumnX(pane.first, pane.second, colW, true), framed);
+    }
+    // A wide pane has room: the aside position is right of the framed one.
+    QVERIFY(cb::bar3dColumnX(1600, 650, colW, true) > cb::bar3dColumnX(1600, 650, colW, false));
+}
 
 void TestColourBarLayout::the3dBarsStandBesideTheFramedBoxInAWidePane()
 {

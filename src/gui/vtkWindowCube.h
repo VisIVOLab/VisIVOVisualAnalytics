@@ -3066,6 +3066,11 @@ protected:
     /// the LUT's actual extremes (§3.0b) so the labels never clip. Shared by the fit,
     /// the colorbar and the WCS overlay so all three agree on where the data ends.
     CubeGeom::ImageGutter gutter2dFor(bool slice) const;
+    /// The room the bars and axes keep, before the plot block is centred (#846): what the
+    /// overlay reads to tell a squeezed axis column from a roomy one.
+    CubeGeom::ImageGutter rawGutter2dFor(bool slice) const;
+    /// The overlay measured the longest y label of a 2-D view: the layout follows when it changed.
+    void noteYLabelChars(bool slice, int measured);
     /// Device-pixel ratio of the host widget for a 2-D view — the gutter and
     /// colorbar live in device px, so every authored (logical) number scales by it.
     double dprFor(bool slice) const;
@@ -4256,6 +4261,10 @@ protected:
     /// left and top of those fits: the gutter's whole shape, to read the zoom back against it
     double m_slice2dFitLeft{ -1. }, m_slice2dFitTop{ -1. };
     double m_moment2dFitLeft{ -1. }, m_moment2dFitTop{ -1. };
+    /// The longest y label of each 2-D view as drawn (kept, see visivo::yLabelCharsNext): how far
+    /// left the y title stands, so where the plot block's left edge is (#846).
+    int m_slice2dYLabelChars{ 0 };
+    int m_moment2dYLabelChars{ 0 };
     QString m_brightnessUnit;   ///< raw BUNIT for the cursor readout (may be empty)
     QString m_intensityUnitNote;   ///< how the unit was inferred without BUNIT, or empty
     QString m_intensityUnitSource; ///< "header", "user", "inferred", "none", or empty (older backend)

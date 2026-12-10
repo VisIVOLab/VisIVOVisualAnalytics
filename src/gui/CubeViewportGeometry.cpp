@@ -263,10 +263,12 @@ ImageRect dataAreaFor(const int size[2], vtkImageData *image, const ImageGutter 
     return r;
 }
 
-ImageGutter centredOnBlock(ImageGutter g, double barsPart)
+ImageGutter centredOnBlock(ImageGutter g, double barsPart, double labelsLeft, double labelsBottom,
+                           double labelsTop, double bottomReserve)
 {
-    const visivo::colourbar::PlotGutter c =
-            visivo::colourbar::centredPlotBlock({ g.left, g.right, g.bottom, g.top }, barsPart);
+    const visivo::colourbar::PlotGutter c = visivo::colourbar::centredPlotBlock(
+            { g.left, g.right, g.bottom, g.top }, barsPart,
+            { labelsLeft, labelsBottom, labelsTop }, bottomReserve);
     g.left = c.left;
     g.right = c.right;
     g.bottom = c.bottom;

@@ -88,9 +88,14 @@ ImageGutter fitGutterWithBottomReserve(ImageGutter g, const int size[2], double 
 
 /// @p g moved so that the image it frames stands at the centre of the plot block: [axis labels +
 /// image + bars] across and [image + bottom labels] down, with equal margins on opposite sides
-/// (#846). @p barsPart is what the bars take right of the image (the gap and their stack,
-/// device px; 0 for none). Same size of box, moved: the zoom area does not change.
-ImageGutter centredOnBlock(ImageGutter g, double barsPart);
+/// (#846). @p barsPart is what the bars draw right of the image (the gap to their strip and
+/// their stack as drawn, device px; 0 for none). The block's edges are what is DRAWN beyond the
+/// image: @p labelsLeft, @p labelsBottom and @p labelsTop (device px, from visivo::axisReach), not
+/// the room the gutter reserves for them; @p bottomReserve is a control along the pane's bottom,
+/// counted in g.bottom and left out of the centring. Same size of box, moved: the zoom area does
+/// not change.
+ImageGutter centredOnBlock(ImageGutter g, double barsPart, double labelsLeft, double labelsBottom,
+                           double labelsTop, double bottomReserve);
 
 /// Where an aspect-preserved image lands inside the gutter, for a GIVEN viewport
 /// size. Pure — no renderer state, no caching. Both the camera fit and the WCS
