@@ -508,7 +508,13 @@ void vtkWindowCube::finishVariableMount(int slot, Pane2DView *pv, const QString 
     const QString name = this->variableOfRow(productId);
     // The fields added to the pane (and a picture left by what the slot showed before) follow
     // whatever way this mount ends.
-    const auto composite = qScopeGuard([this, slot]() { this->updatePaneComposite(slot); });
+    // The pane's own card shows the look the mount gave it (a saved one, #832), not the one the
+    // cards were made with before the pane was mounted.
+    const auto composite = qScopeGuard([this, slot]() {
+        this->updatePaneComposite(slot);
+        if (slot == m_fieldsSlot)
+            this->refreshFieldCards();
+    });
     // The colour bar sits beside the pane (the gutter), and says what it is a bar of.
     pv->setBarTitle(name.isEmpty() ? QString() : this->variableTitle(name));
     if (name.isEmpty() || !firstMount)
