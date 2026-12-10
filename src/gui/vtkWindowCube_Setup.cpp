@@ -1254,6 +1254,8 @@ void vtkWindowCube::setupCubeRenderer()
 
     ren->ResetCamera();
     win->Render();
+    // The box must stay in view when the pane changes shape (eventFilter, QEvent::Resize).
+    ui->vtkCube->installEventFilter(this);
 
     ren->GetActiveCamera()->GetPosition(this->initialCameraPosition);
     ren->GetActiveCamera()->GetFocalPoint(this->initialCameraFocalPoint);

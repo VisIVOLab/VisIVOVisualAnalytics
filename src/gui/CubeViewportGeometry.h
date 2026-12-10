@@ -150,6 +150,15 @@ bool normalizedToFocalScale(const int size[2], const ImageRect &dataArea,
                             const double dataCenterXY[2], double worldHeight,
                             double focalXY[2], double &parallelScale);
 
+/// A 3-D view whose pane changed shape (split direction, pane count, window or dock resize):
+/// moves the camera so the framed box stays in view, with the framing it had relative to the
+/// fitted one (visivo::framing). @p lastAspect is the caller's memory of the aspect the camera
+/// was framed for (0 = unknown: taken from the render window's current size, which still
+/// holds the size of the last fit); it is updated here. @p widthPx / @p heightPx are the
+/// widget's NEW size, because the render window has not adopted it yet when the resize event
+/// arrives. Returns whether the camera moved. Ignores degenerate sizes.
+bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx, int heightPx);
+
 }  // namespace CubeGeom
 
 #endif  // CubeViewportGeometry_h

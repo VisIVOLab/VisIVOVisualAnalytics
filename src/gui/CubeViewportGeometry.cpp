@@ -1,4 +1,5 @@
 #include "CubeViewportGeometry.h"
+#include "CameraFraming.h"
 #include "WcsAxisTicks.h"
 
 #include <vtkCamera.h>
@@ -433,6 +434,41 @@ bool normalizedToFocalScale(const int size[2], const ImageRect &dataArea,
     const double dataCy = dataArea.y + 0.5 * dataArea.height;
     focalXY[0] = dataCenterXY[0] - (dataCx - 0.5 * size[0]) * wpp;
     focalXY[1] = dataCenterXY[1] - (dataCy - 0.5 * size[1]) * wpp;
+    return true;
+}
+
+bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx, int heightPx)
+{
+    // A pane that is not on screen (parked, collapsed) reports a sliver: not a shape to frame for.
+    if (!renderer || widthPx < 16 || heightPx < 16)
+        return false;
+    vtkCamera *camera = renderer->GetActiveCamera();
+    if (!camera)
+        return false;
+    const double aspect = static_cast<double>(widthPx) / heightPx;
+    double before = lastAspect;
+    if (before <= 0.) {
+        const int *size = renderer->GetRenderWindow() ? renderer->GetRenderWindow()->GetSize() : nullptr;
+        before = (size && size[0] > 0 && size[1] > 0) ? static_cast<double>(size[0]) / size[1] : aspect;
+    }
+    lastAspect = aspect;
+    if (camera->GetParallelProjection()) {
+        const double factor = visivo::framing::parallelScaleFactor(before, aspect);
+        if (std::abs(factor - 1.0) < 1e-12)
+            return false;
+        camera->SetParallelScale(camera->GetParallelScale() * factor);
+    } else {
+        const double factor = visivo::framing::distanceFactor(camera->GetViewAngle(), before, aspect);
+        if (std::abs(factor - 1.0) < 1e-12)
+            return false;
+        double position[3], focal[3];
+        camera->GetPosition(position);
+        camera->GetFocalPoint(focal);
+        for (int i = 0; i < 3; ++i)
+            position[i] = focal[i] + (position[i] - focal[i]) * factor;
+        camera->SetPosition(position);
+    }
+    renderer->ResetCameraClippingRange();
     return true;
 }
 

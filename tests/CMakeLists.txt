@@ -261,6 +261,8 @@ add_executable(VisIVOTests
     test_threshold_share.cpp
     TestColourBarTicks.h
     TestColourBarLayout.h
+    TestCameraFraming.h
+    test_camera_framing.cpp
     test_colour_bar_layout.cpp
     TestViewportRefitGate.h
     test_viewport_refit_gate.cpp

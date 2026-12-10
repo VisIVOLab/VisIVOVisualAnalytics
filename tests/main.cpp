@@ -85,6 +85,7 @@
 #include "TestRecentReopen.h"
 #include "TestColourBarTicks.h"
 #include "TestColourBarLayout.h"
+#include "TestCameraFraming.h"
 #include "TestViewportRefitGate.h"
 #include "TestIsoLevels.h"
 #include "TestSequentialColors.h"
@@ -264,6 +265,7 @@ int main(int argc, char *argv[])
     { TestThresholdShare   t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarTicks   t; status |= QTest::qExec(&t, argc, argv); }
     { TestColourBarLayout  t; status |= QTest::qExec(&t, argc, argv); }
+    { TestCameraFraming    t; status |= QTest::qExec(&t, argc, argv); }
     { TestViewportRefitGate t; status |= QTest::qExec(&t, argc, argv); }
     { TestIsoLevels        t; status |= QTest::qExec(&t, argc, argv); }
     { TestSequentialColors t; status |= QTest::qExec(&t, argc, argv); }

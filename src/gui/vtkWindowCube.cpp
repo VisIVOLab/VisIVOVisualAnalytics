@@ -245,6 +245,18 @@ using namespace CubeStats;
 namespace {
 constexpr double pi = 3.14159265358979323846;
 
+// Tooltip of "Cinematic lighting": the volume shading only acts in Volume mode; the
+// isosurface has its own lighting, so there only the ambient occlusion shows.
+QString cinematicTooltip(bool isosurface)
+{
+    if (isosurface)
+        return u"Darkens the creases and hollows of the surface (ambient occlusion). Most "
+               u"visible on large folded surfaces, barely on small isolated blobs."_s;
+    return u"Lights the volume from its own gradients and darkens its creases (ambient "
+           u"occlusion): the 3-D shape reads better in a figure or a talk. Colours, threshold "
+           u"and colour bar keep their meaning; best with Composite blending."_s;
+}
+
 // §5.4b: a lightweight click filter so a custom QWidgetAction row in the LUT popover acts
 // like a menu item (a QWidgetAction's default widget doesn't trigger on click by itself).
 // No Q_OBJECT needed — eventFilter is virtual, and we carry a plain std::function callback.
@@ -9145,10 +9157,7 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
         h->setContentsMargins(0, 0, 0, 0);
         auto *cb = new QCheckBox(u"Cinematic lighting"_s, cineRow);
         cb->setStyleSheet(labelCss);
-        cb->setToolTip(u"Lights the volume from its own gradients and darkens its creases "
-                       u"and those of the isosurface (ambient occlusion): the 3-D shape reads "
-                       u"better in a figure or a talk. Colours, threshold and colour bar keep "
-                       u"their meaning; best with Composite blending."_s);
+        cb->setToolTip(cinematicTooltip(/*isosurface=*/false));   // follows the mode below
         cb->setChecked(this->m_cinematicLighting);
         cb->setProperty("localTip", cb->toolTip());
         this->m_cinematicCheck = cb;
@@ -9293,9 +9302,17 @@ QWidget *vtkWindowCube::buildFlatLeftDockControls()
     // segmented control's OWN signal — the render-mode combo updates actionVolume
     // under a QSignalBlocker, so actionVolume::toggled would miss these changes.
     if (modeCombo) {
-        auto applyVis = [volRow, surfRow](int idx) {
+        auto applyVis = [this, volRow, surfRow](int idx) {
             if (volRow) volRow->setVisible(idx == 1);
             if (surfRow) surfRow->setVisible(idx == 0);
+            // The lighting does different things in the two modes: say which one.
+            if (this->m_cinematicCheck) {
+                const QString tip = cinematicTooltip(idx == 0);
+                this->m_cinematicCheck->setProperty("localTip", tip);
+                // On the backend's view the "drawn here only" text stays (updateRenderModeBadges).
+                if (this->m_effectiveRenderMode != RenderMode::Remote)
+                    this->m_cinematicCheck->setToolTip(tip);
+            }
         };
         applyVis(modeCombo->currentIndex());
         QObject::connect(modeCombo, &SegmentedToggle::currentIndexChanged, root,
@@ -11859,7 +11876,17 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
 
     // Deferred re-fit on resize (the render window hasn't adopted the new size yet).
     if (et == QEvent::Resize) {
-        if (watched == ui->vtkImage || watched == m_vtkMoment) {
+        if (watched == ui->vtkCube) {
+            // The 3-D camera keeps a vertical view angle: a tall pane cuts the box at the sides
+            // and a wide one leaves it small. Reframe by the change of shape, from the size the
+            // event carries (the render window has not adopted it yet); the widget's own
+            // handler renders right after.
+            const QSize size = static_cast<QResizeEvent *>(event)->size();
+            if (auto *win = ui->vtkCube->renderWindow())
+                if (CubeGeom::reframeForPaneShape(win->GetRenderers()->GetFirstRenderer(),
+                                                  m_cube3dAspect, size.width(), size.height()))
+                    m_linkCameraTracker.refit(cubeCameraPose());   // our refit, not the user's move
+        } else if (watched == ui->vtkImage || watched == m_vtkMoment) {
             const bool slice = (watched == ui->vtkImage);
             QTimer::singleShot(0, this, [this, slice]() { this->layout2dPaneFor(slice, false); });
         } else {
