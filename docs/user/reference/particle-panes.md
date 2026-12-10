@@ -17,7 +17,9 @@ window opens, on one pane:
   back with the layout. The sidebar's comparison card counts the panes the
   layout shows ("LINKED COMPARISON · 2 VIEWS") and names the hidden ones apart
   ("+2 NOT SHOWN"). With two panes, a second click on the "2" turns the
-  split from side by side to one above the other, and back.
+  split from side by side to one above the other, and back. The "2" shows the split
+  (two columns or two rows) and its tooltip says what the click does; *View ▸ Stack
+  Two Panes* is the same switch.
 - **Linked**: the panes follow each other's camera, selection, filters and
   snapshot step. It is dimmed while there is one pane. It is on when every pane
   is linked; a pane's own *Linked* button (below) leaves or joins alone.

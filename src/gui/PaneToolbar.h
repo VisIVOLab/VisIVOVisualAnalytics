@@ -14,6 +14,7 @@
 
 #include <functional>
 
+class QAction;
 class QHBoxLayout;
 class QToolButton;
 class SegmentedToggle;
@@ -36,6 +37,14 @@ public:
     SegmentedToggle *paneCountToggle() const { return m_countToggle; }
     QToolButton *linkedButton() const { return m_linked; }
 
+    /// The View-menu twin of the "2" segment's second click: a checkable "Stack Two
+    /// Panes" (checked = stacked). It follows setLayoutState(), is enabled at two panes
+    /// only, and a user click on it reports splitFlipRequested, like the second click.
+    /// A window adds it to its View menu; the strip owns it.
+    QAction *stackPanesAction() const { return m_stackAction; }
+    /// The split direction the strip shows now (the "2" glyph, tooltip and action).
+    bool stacked() const { return m_stacked; }
+
     /// A window-specific widget between the 1/2/4 toggle and the Linked button (the
     /// cube's 3D/2D switch). Reparented into the strip.
     void addWindowWidget(QWidget *w);
@@ -51,8 +60,10 @@ public:
     /// The cursor readout, at the right end. Reparented into the strip.
     void setReadoutWidget(QWidget *w);
 
-    /// Show the layout the window has now: the toggle's segment, and the "2" glyph as
-    /// two rows or two columns. Does not emit paneCountRequested.
+    /// Show the layout the window has now: the toggle's segment, and the "2" glyph, its
+    /// tooltip and the View-menu action as two rows or two columns. `stacked` is the
+    /// remembered split direction, also while one or four panes are shown. Does not
+    /// emit paneCountRequested.
     void setLayoutState(int panes, bool stacked);
     /// The Linked button and the chips need something to link to: with none they are
     /// disabled (they keep their checked state); the chips also need Linked on.
@@ -72,6 +83,8 @@ private:
     QHBoxLayout *m_layout{ nullptr };
     SegmentedToggle *m_countToggle{ nullptr };
     QToolButton *m_linked{ nullptr };
+    QAction *m_stackAction{ nullptr };
+    bool m_stacked{ false };
     QList<QToolButton *> m_chips;
     int m_panes{ 1 };
     int m_windowWidgets{ 0 };   ///< widgets added between the toggle and Linked

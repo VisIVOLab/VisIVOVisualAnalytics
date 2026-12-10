@@ -4,6 +4,7 @@
 #include "theme/SegmentedToggle.h"
 #include "theme/VisivoTheme.h"
 
+#include <QAction>
 #include <QColor>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -57,6 +58,18 @@ PaneToolbar::PaneToolbar(QWidget *parent)
             emit splitFlipRequested();
     });
     m_layout->addWidget(m_countToggle);
+
+    // The View-menu twin of that second click, so the switch can be found without
+    // knowing the click exists. Parented to the strip, so it lives as long as it does.
+    m_stackAction = new QAction(u"Stack Two Panes"_s, this);
+    m_stackAction->setCheckable(true);
+    m_stackAction->setToolTip(u"Two panes one above the other instead of side by side. "
+                              u"The choice is kept."_s);
+    connect(m_stackAction, &QAction::triggered, this, [this]() {
+        if (m_panes == 2)
+            emit splitFlipRequested();
+    });
+    setLayoutState(1, false);   // the first tooltip and icon state, as a window will set it
 
     m_linked = new QToolButton(this);
     m_linked->setText(u" Linked"_s);
@@ -170,13 +183,24 @@ void PaneToolbar::setReadoutWidget(QWidget *w)
 void PaneToolbar::setLayoutState(int panes, bool stacked)
 {
     m_panes = visivo::panes::normalisedCount(panes);
+    m_stacked = stacked;
     const QSignalBlocker block(m_countToggle);
     m_countToggle->setCurrentIndex(m_panes == 1 ? 0 : (m_panes == 2 ? 1 : 2));
-    // The "2" glyph shows the current split direction (two rows vs two columns).
+    // The "2" glyph shows the split direction (two rows vs two columns) and the tooltip
+    // says what a second click does: the switch is otherwise invisible. The direction is
+    // the remembered one, so it reads the same at one or four panes.
     const QColor glyph{ QString::fromLatin1(VisivoTheme::kOnSurfaceVariant()) };
     m_countToggle->setItemIcon(
             1, VisivoTheme::renderThemeIcon(
                        stacked ? u":/icons/pane_2_rows.svg"_s : u":/icons/pane_2.svg"_s, 14, &glyph));
+    m_countToggle->setItemToolTip(
+            1, stacked ? u"Two panes, stacked: click again to put them side by side"_s
+                       : u"Two panes, side by side: click again to stack them"_s);
+    if (m_stackAction) {
+        const QSignalBlocker blockAction(m_stackAction);
+        m_stackAction->setChecked(stacked);
+        m_stackAction->setEnabled(m_panes == 2);
+    }
 }
 
 void PaneToolbar::setLinkAvailable(bool hasTargets, bool linkedOn)

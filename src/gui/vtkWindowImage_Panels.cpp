@@ -158,6 +158,8 @@ void vtkWindowImage::buildPanelsChrome()
                      &vtkWindowImage::requestPanelCount);
     QObject::connect(toolbar, &PaneToolbar::splitFlipRequested, this,
                      &vtkWindowImage::flipPanelSplit);
+    // The same switch in the View menu, kept in step by the strip.
+    ui->menuView->addAction(toolbar->stackPanesAction());
     this->syncPanelToolbar();
 }
 
@@ -174,9 +176,11 @@ void vtkWindowImage::syncPanelToolbar()
     if (!this->m_panelToolbar)
         return;
     const bool on = this->panelsActive();
-    this->m_panelToolbar->setLayoutState(on ? visivo::panels::panelCount(this->m_panelLayout) : 1,
-                                         on ? visivo::panels::isStacked(this->m_panelLayout)
-                                            : this->panelsStacked());
+    const int count = on ? visivo::panels::panelCount(this->m_panelLayout) : 1;
+    // The direction on screen at two panels; the remembered one otherwise (a 2 x 2 grid
+    // has none), so the "2" and the View-menu switch read the same at 1 or 4.
+    this->m_panelToolbar->setLayoutState(count, count == 2 ? visivo::panels::isStacked(this->m_panelLayout)
+                                                           : this->panelsStacked());
 }
 
 void vtkWindowImage::requestPanelCount(int panes)
