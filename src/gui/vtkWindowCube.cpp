@@ -11935,7 +11935,8 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
             const QSize size = static_cast<QResizeEvent *>(event)->size();
             if (auto *win = ui->vtkCube->renderWindow())
                 if (CubeGeom::reframeForPaneShape(win->GetRenderers()->GetFirstRenderer(),
-                                                  m_cube3dAspect, size.width(), size.height()))
+                                                  m_cube3dShape, size.width(), size.height(),
+                                                  cube3dBottomInset()))
                     m_linkCameraTracker.refit(cubeCameraPose());   // our refit, not the user's move
         } else if (watched == ui->vtkImage || watched == m_vtkMoment) {
             const bool slice = (watched == ui->vtkImage);

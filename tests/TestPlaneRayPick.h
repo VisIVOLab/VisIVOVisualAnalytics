@@ -16,6 +16,7 @@ private slots:
     void theSameClickGivesTheSameVoxelAsTheLocalUnprojection();
     void aParallelCameraPicksTheSameWay();
     void aWidePictureUsesItsOwnAspect();
+    void aPictureMovedUpByTheWindowCentreIsPickedWhereItIsDrawn();
     void theBackendsCameraJsonIsTakenAsIs();
     void aClickPastTheCubeIsOutsideAndABackFacingPlaneIsNoHit();
     void aDelayedAnswerIsUsedOnlyInTheViewItWasAskedFor();

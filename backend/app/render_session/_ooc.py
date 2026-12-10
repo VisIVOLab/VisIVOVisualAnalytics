@@ -581,7 +581,8 @@ class OutOfCoreCube:
                tuple(round(v, 4) for v in cam.GetViewUp()),
                tuple(round(v, 3) for v in cam.GetClippingRange()),
                round(cam.GetViewAngle(), 3), int(cam.GetParallelProjection()),
-               round(cam.GetParallelScale(), 3), w, h, threshold, blend)
+               round(cam.GetParallelScale(), 3), round(cam.GetWindowCenter()[1], 4),
+               w, h, threshold, blend)
         if key != self._view_key:
             self._view_key = key
             budget = OOC_BUDGET_BYTES // 4

@@ -18,4 +18,9 @@ private slots:
     void aZoomedCameraKeepsItsRelativeZoom();
     void parallelScaleFollowsTheSameRule();
     void aSliverPaneDoesNotSendTheCameraToInfinity();
+    void aCoveredStripShrinksTheVisibleFit();
+    void theBoxKeepsClearOfTheStripInAShortPane();
+    void theStripRoundTripsAndKeepsRelativeZoom();
+    void theStripMovesThePictureUp();
+    void theBackendTwinGivesTheSameNumbers();
 };

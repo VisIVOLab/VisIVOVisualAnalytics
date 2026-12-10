@@ -156,6 +156,10 @@ public:
     /// refreshPaneInteractors() so only the active pane's remote view interacts.
     void setInteractive(bool on);
     bool interactive() const { return m_interactive; }
+    /// Logical pixels at the bottom that an overlay covers (the cube window's channel slider).
+    /// They go out with every resize command so the backend frames the scene in the rest; set
+    /// before the session goes live.
+    void setBottomInset(int logicalPx);
 
 signals:
     /// Emitted on every successful frame draw — exposes the wall-clock
@@ -228,6 +232,7 @@ private:
     // dedupe the double-fire (immediate + 250 ms deferred) against this
     // so a no-op size doesn't restart the NVENC encoder server-side.
     QSize m_lastResizeSent;
+    int m_bottomInset{ 0 };   // logical px at the bottom covered by an overlay (the channel slider)
     // Coalesces bursts of ``resizeEvent`` from an interactive drag
     // into a single send 250 ms after the user lets go of the handle.
     // Saves the backend ~300 ms per spurious NVENC re-open.

@@ -437,7 +437,8 @@ bool normalizedToFocalScale(const int size[2], const ImageRect &dataArea,
     return true;
 }
 
-bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx, int heightPx)
+bool reframeForPaneShape(vtkRenderer *renderer, visivo::framing::ViewShape &framed, int widthPx,
+                         int heightPx, int bottomInsetPx)
 {
     // A pane that is not on screen (parked, collapsed) reports a sliver: not a shape to frame for.
     if (!renderer || widthPx < 16 || heightPx < 16)
@@ -445,31 +446,55 @@ bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx,
     vtkCamera *camera = renderer->GetActiveCamera();
     if (!camera)
         return false;
-    const double aspect = static_cast<double>(widthPx) / heightPx;
-    double before = lastAspect;
-    if (before <= 0.) {
+    const visivo::framing::ViewShape now = visivo::framing::shapeOf(widthPx, heightPx, bottomInsetPx);
+    visivo::framing::ViewShape before = framed;
+    if (before.aspect <= 0.) {
+        // Unknown: the render window still holds the size of the last fit, with no strip.
         const int *size = renderer->GetRenderWindow() ? renderer->GetRenderWindow()->GetSize() : nullptr;
-        before = (size && size[0] > 0 && size[1] > 0) ? static_cast<double>(size[0]) / size[1] : aspect;
+        before = { (size && size[0] > 0 && size[1] > 0) ? static_cast<double>(size[0]) / size[1]
+                                                        : now.aspect,
+                   0.0 };
     }
-    lastAspect = aspect;
+    framed = now;
+    // The strip's share of the height moves the picture up by half of it, so the box sits in
+    // the middle of what can be seen. Cheap, and never a move of the user's.
+    const double centerY = visivo::framing::windowCenterY(now);
+    double center[2];
+    camera->GetWindowCenter(center);
+    const bool centerMoved = std::abs(center[1] - centerY) > 1e-12;
+    if (centerMoved)
+        camera->SetWindowCenter(center[0], centerY);
+    bool moved = centerMoved;
     if (camera->GetParallelProjection()) {
-        const double factor = visivo::framing::parallelScaleFactor(before, aspect);
-        if (std::abs(factor - 1.0) < 1e-12)
-            return false;
-        camera->SetParallelScale(camera->GetParallelScale() * factor);
+        const double factor = visivo::framing::parallelScaleFactor(before, now);
+        if (std::abs(factor - 1.0) > 1e-12) {
+            camera->SetParallelScale(camera->GetParallelScale() * factor);
+            moved = true;
+        }
     } else {
-        const double factor = visivo::framing::distanceFactor(camera->GetViewAngle(), before, aspect);
-        if (std::abs(factor - 1.0) < 1e-12)
-            return false;
-        double position[3], focal[3];
-        camera->GetPosition(position);
-        camera->GetFocalPoint(focal);
-        for (int i = 0; i < 3; ++i)
-            position[i] = focal[i] + (position[i] - focal[i]) * factor;
-        camera->SetPosition(position);
+        const double factor = visivo::framing::distanceFactor(camera->GetViewAngle(), before, now);
+        if (std::abs(factor - 1.0) > 1e-12) {
+            double position[3], focal[3];
+            camera->GetPosition(position);
+            camera->GetFocalPoint(focal);
+            for (int i = 0; i < 3; ++i)
+                position[i] = focal[i] + (position[i] - focal[i]) * factor;
+            camera->SetPosition(position);
+            moved = true;
+        }
     }
-    renderer->ResetCameraClippingRange();
-    return true;
+    if (moved)
+        renderer->ResetCameraClippingRange();
+    return moved;
+}
+
+bool reframeForPaneShape(vtkRenderer *renderer, double &lastAspect, int widthPx, int heightPx)
+{
+    visivo::framing::ViewShape framed{ lastAspect, 0.0 };
+    const bool moved = reframeForPaneShape(renderer, framed, widthPx, heightPx, 0);
+    if (renderer && widthPx >= 16 && heightPx >= 16)
+        lastAspect = framed.aspect;
+    return moved;
 }
 
 }  // namespace CubeGeom

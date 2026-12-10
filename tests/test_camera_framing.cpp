@@ -91,3 +91,78 @@ void TestCameraFraming::aSliverPaneDoesNotSendTheCameraToInfinity()
     QVERIFY(std::isfinite(factor));
     QVERIFY(factor < 100.0);
 }
+
+void TestCameraFraming::aCoveredStripShrinksTheVisibleFit()
+{
+    // No strip: the old rule, to the digit.
+    const fr::ViewShape plain{ 2.4, 0.0 };
+    QCOMPARE(fr::fitDistance(kRadius, kAngle, plain), fr::fitDistance(kRadius, kAngle, 2.4));
+    const fr::ViewShape tall{ 0.6, 0.0 };
+    QCOMPARE(fr::fitDistance(kRadius, kAngle, tall), fr::fitDistance(kRadius, kAngle, 0.6));
+    // A quarter of the height covered: the vertical angle limits more, so the camera backs off.
+    const fr::ViewShape covered{ 2.4, 0.25 };
+    QVERIFY(fr::fitDistance(kRadius, kAngle, covered) > fr::fitDistance(kRadius, kAngle, plain));
+    // shapeOf turns pixels into the same thing.
+    const fr::ViewShape s = fr::shapeOf(800., 200., 48.);
+    QVERIFY(std::abs(s.aspect - 4.0) < 1e-12);
+    QVERIFY(std::abs(s.bottomFraction - 0.24) < 1e-12);
+    // An absurd strip is capped, a degenerate pane gives the default shape.
+    QCOMPARE(fr::shapeOf(800., 100., 5000.).bottomFraction, fr::kMaxBottomFraction);
+    QCOMPARE(fr::shapeOf(0., 100., 10.).aspect, 1.0);
+}
+
+void TestCameraFraming::theBoxKeepsClearOfTheStripInAShortPane()
+{
+    // Stacked panes: wide and short, 800 x 200 px, with a 48 px slider over the bottom.
+    // The camera fitted for the whole frame (the session's first fit) puts the box's lower
+    // edge under the slider; the refit leaves the whole box above it.
+    const fr::ViewShape whole{ 4.0, 0.0 };
+    const fr::ViewShape pane = fr::shapeOf(800., 200., 48.);
+    const double fitted = fr::fitDistance(kRadius, kAngle, whole);
+    QVERIFY(!fr::sphereInView(kRadius, fitted, kAngle, pane));
+    const double moved = fitted * fr::distanceFactor(kAngle, whole, pane);
+    QVERIFY(fr::sphereInView(kRadius, moved, kAngle, pane));
+    QVERIFY(std::abs(moved - fr::fitDistance(kRadius, kAngle, pane)) < 1e-9 * moved);
+    // The sphere's lower edge, projected: its tangent over the distance, in half-heights of
+    // the whole pane (+1 top, -1 bottom) once the window centre has moved the picture up.
+    const double half = std::tan(kAngle * fr::kPi / 360.);
+    const double edge = fr::windowCenterY(pane) * -1.0   // the picture moved up by the strip
+            - std::tan(std::asin(kRadius / moved)) / half;
+    const double sliderTop = -1.0 + 2.0 * pane.bottomFraction;
+    QVERIFY(edge >= sliderTop - 1e-9);
+}
+
+void TestCameraFraming::theStripRoundTripsAndKeepsRelativeZoom()
+{
+    const fr::ViewShape a = fr::shapeOf(800., 200., 48.);
+    const fr::ViewShape b = fr::shapeOf(400., 700., 48.);
+    const fr::ViewShape c = fr::shapeOf(1200., 500., 48.);
+    double d = 1234.5;
+    d *= fr::distanceFactor(kAngle, a, b);
+    d *= fr::distanceFactor(kAngle, b, c);
+    d *= fr::distanceFactor(kAngle, c, a);
+    QVERIFY(std::abs(d - 1234.5) < 1e-9 * 1234.5);
+    // The user dollied to 40 % of the fitted distance: still 40 % in another shape.
+    const double zoomed = 0.4 * fr::fitDistance(kRadius, kAngle, a) * fr::distanceFactor(kAngle, a, b);
+    QVERIFY(std::abs(zoomed / fr::fitDistance(kRadius, kAngle, b) - 0.4) < 1e-9);
+    // Parallel projection follows the same rule and closes too.
+    QVERIFY(std::abs(fr::parallelScaleFactor(a, b) * fr::parallelScaleFactor(b, a) - 1.0) < 1e-12);
+    QVERIFY(fr::parallelScaleFactor({ 2.4, 0.0 }, { 2.4, 0.25 }) > 1.0);
+}
+
+void TestCameraFraming::theStripMovesThePictureUp()
+{
+    QCOMPARE(fr::windowCenterY({ 2.0, 0.0 }), 0.0);
+    // VTK moves the picture down for a positive window centre: the strip asks for a negative one,
+    // half the strip's height in half-heights of the pane (a strip of 25 % moves it by 25 %).
+    QCOMPARE(fr::windowCenterY({ 2.0, 0.25 }), -0.25);
+}
+
+void TestCameraFraming::theBackendTwinGivesTheSameNumbers()
+{
+    // The same four numbers backend/tests/test_render_framing.py asserts for _framing.py.
+    QVERIFY(std::abs(fr::fitDistance(1.0, 30.0, { 2.4, 0.25 }) - 5.075554175374001) < 1e-9);
+    QVERIFY(std::abs(fr::fitDistance(1.0, 30.0, { 0.6, 0.25 }) - 6.29995662028176) < 1e-9);
+    QVERIFY(std::abs(fr::distanceFactor(30.0, { 2.4, 0.0 }, { 2.4, 0.25 }) - 1.313650085036411) < 1e-9);
+    QVERIFY(std::abs(fr::distanceFactor(30.0, { 2.4, 0.0 }, { 0.6, 0.1 }) - 1.630548756648629) < 1e-9);
+}

@@ -19,7 +19,8 @@ for regions, [Regions](../use-cases/04-regions.md).
   layout. When a pane changes shape (the split switched, the window or a dock
   resized) the 3-D view keeps the whole box in view with the framing it had, and
   a camera you turned or zoomed keeps its orientation and relative zoom; the
-  particle window does the same.
+  particle window does the same. The box is framed in the part of the pane
+  that is not under the channel slider, in the local and in the remote 3-D view.
   A window opens with one pane, the 3-D view. When you open the same file
   again it comes back with the panes you left it with; another file starts
   with the one pane again (the widths of the docks are kept for every file).

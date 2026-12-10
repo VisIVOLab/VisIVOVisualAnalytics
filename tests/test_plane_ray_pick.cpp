@@ -108,13 +108,13 @@ Mat4 viewProjection(const Camera &c, double aspect, double nearZ, double farZ)
     if (c.parallel) {
         const double hh = c.parallelScale, hw = hh * aspect;
         proj = { 1 / hw, 0, 0, 0,
-                 0, 1 / hh, 0, 0,
+                 0, 1 / hh, 0, -c.windowCenterY,
                  0, 0, -2 / (farZ - nearZ), -(farZ + nearZ) / (farZ - nearZ),
                  0, 0, 0, 1 };
     } else {
         const double t = 1.0 / std::tan(c.viewAngle * 0.5 * kPi / 180.0);
         proj = { t / aspect, 0, 0, 0,
-                 0, t, 0, 0,
+                 0, t, c.windowCenterY, 0,
                  0, 0, -(farZ + nearZ) / (farZ - nearZ), -2 * farZ * nearZ / (farZ - nearZ),
                  0, 0, -1, 0 };
     }
@@ -276,6 +276,37 @@ void TestPlaneRayPick::aWidePictureUsesItsOwnAspect()
     const auto squashed = visivo::planepick::pickPlane(c, 1.0, uv[0], uv[1], kPlane, kNx, kNy);
     QVERIFY(squashed.has_value());
     QVERIFY(squashed->ix != 100 || squashed->iy != 100);
+}
+
+void TestPlaneRayPick::aPictureMovedUpByTheWindowCentreIsPickedWhereItIsDrawn()
+{
+    // The cube window's channel slider covers the bottom of the frame, and the backend moves
+    // the picture up to clear it (a negative vertical window centre, which GET .../camera
+    // reports): a click lands where VTK drew the voxel, not where an untouched camera would.
+    for (const bool parallel : { false, true }) {
+        Camera c = tiltedCamera();
+        c.parallel = parallel;
+        c.parallelScale = 500.0;
+        c.windowCenterY = -0.24;
+        const double aspect = 4.0;
+        const Mat4 vp = viewProjection(c, aspect, 10.0, 6000.0);
+        for (int y = 60; y < kNy; y += 200) {
+            for (int x = 60; x < kNx; x += 200) {
+                const std::array<double, 2> uv = project(vp, x, y, kPlane);
+                const auto hit =
+                        visivo::planepick::pickPlane(c, aspect, uv[0], uv[1], kPlane, kNx, kNy);
+                QVERIFY(hit.has_value());
+                QCOMPARE(hit->ix, x);
+                QCOMPARE(hit->iy, y);
+            }
+        }
+    }
+    // Read from the camera JSON, with a centre that is not a number or off the frame ignored.
+    QJsonObject json = visivo::framing::cameraToJson(tiltedCamera());
+    json.insert(QStringLiteral("window_center_y"), -0.24);
+    QCOMPARE(visivo::framing::cameraFromJson(json)->windowCenterY, -0.24);
+    json.insert(QStringLiteral("window_center_y"), 7.0);
+    QCOMPARE(visivo::framing::cameraFromJson(json)->windowCenterY, 0.0);
 }
 
 void TestPlaneRayPick::theBackendsCameraJsonIsTakenAsIs()

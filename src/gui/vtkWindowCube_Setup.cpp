@@ -804,6 +804,8 @@ void vtkWindowCube::setupWorkspaceDocks()
     // activating gesture is swallowed — the same click-to-activate rule the local VTK
     // widgets get (the filter runs before the widget's own mouse handlers).
     this->m_remoteRenderWidget->installEventFilter(this);
+    // The channel slider floats over this page too: the backend frames the box above it.
+    this->m_remoteRenderWidget->setBottomInset(ChannelOverlay::reservedHeight());
 
     this->m_renderStack->addWidget(this->m_remoteRenderContainer);  // page 1 — Remote
     this->m_renderStack->setCurrentIndex(0);
@@ -1824,6 +1826,26 @@ void vtkWindowCube::resetCubeCamera()
     camera->SetFocalPoint(this->initialCameraFocalPoint);
     camera->SetViewUp(0., 1., 0.);
     ren->ResetCamera();
+    this->refitCube3dToPane();
+}
+
+int vtkWindowCube::cube3dBottomInset() const
+{
+    return (this->channelOverlay && !this->channelOverlay->isHidden()) ? ChannelOverlay::reservedHeight()
+                                                                       : 0;
+}
+
+void vtkWindowCube::refitCube3dToPane()
+{
+    auto *win = ui->vtkCube->renderWindow();
+    auto *ren = win ? win->GetRenderers()->GetFirstRenderer() : nullptr;
+    const int *size = win ? win->GetSize() : nullptr;
+    if (!ren || !size || size[0] <= 0 || size[1] <= 0)
+        return;
+    // ResetCamera has just fitted the whole window, with no strip over it.
+    this->m_cube3dShape = { static_cast<double>(size[0]) / size[1], 0.0 };
+    CubeGeom::reframeForPaneShape(ren, this->m_cube3dShape, ui->vtkCube->width(),
+                                  ui->vtkCube->height(), this->cube3dBottomInset());
 }
 
 void vtkWindowCube::setCameraAzimuth(double az)
