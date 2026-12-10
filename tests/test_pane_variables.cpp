@@ -244,6 +244,16 @@ void TestPaneVariables::tokens_aPaneStillWaitingForTheListKeepsItsVariable()
     QCOMPARE(vp::layoutTokens({ u"field-2"_s }, rows, names({ u"prs"_s })), (QStringList{ u"vx1"_s }));
 }
 
+void TestPaneVariables::tokens_aSlotWithNoProductNamesNoVariable()
+{
+    // A variable whose Session Data row was removed has no row; the slots that show no product
+    // (the 3-D box, the slice, an empty pane) must not be saved as that variable.
+    const QHash<QString, QString> rowToName{ { QString(), u"vx2"_s }, { u"field-3"_s, u"vx1"_s } };
+    const QStringList tokens = vp::layoutTokens({ QString(), QString(), u"field-3"_s, QString() },
+                                                rowToName);
+    QCOMPARE(tokens, (QStringList{ QString(), QString(), u"vx1"_s, QString() }));
+}
+
 void TestPaneVariables::reconcile_aVariableRemovedWhileOpeningIsReadAgain()
 {
     // Add Field's variable taken out while it was still opening: nothing holds it, a pane shows

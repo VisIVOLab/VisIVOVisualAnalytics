@@ -203,6 +203,17 @@ void TestPaneFields::tokens_theNextOutputGetsTheSameLists()
              (QStringList{ u"vx1"_s, u"vx2"_s }));
 }
 
+void TestPaneFields::layout_anotherLayoutReplacesTheListsNotAddsToThem()
+{
+    // A pane holds vx1 and vx2; the layout applied names vx2 only: vx1 goes. An older layout
+    // with no fields (empty list) takes both away.
+    const QStringList have{ u"vx1"_s, u"vx2"_s };
+    QCOMPARE(pf::unlisted(have, { u"vx2"_s }), (QStringList{ u"vx1"_s }));
+    QCOMPARE(pf::unlisted(have, {}), have);
+    QVERIFY(pf::unlisted(have, have).isEmpty());
+    QVERIFY(pf::unlisted({}, have).isEmpty());
+}
+
 void TestPaneFields::tokens_aVariablePickedAsTheBaseLeavesTheList()
 {
     // The user picked vx1 from the pane's dropdown while it was in the pane's list: it is the

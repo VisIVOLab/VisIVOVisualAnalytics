@@ -13381,6 +13381,7 @@ void vtkWindowCube::refreshPaneChrome()
                         for (int j = 0; j < 4; ++j) {
                             if (j != i && m_slots[j].view == cand) {
                                 std::swap(m_slots[i].view, m_slots[j].view);
+                                swapPaneFields(i, j);
                                 mountView(i);
                                 mountView(j);
                                 syncPick3d2d();
@@ -14476,6 +14477,7 @@ void vtkWindowCube::applyPaneLayout(int panes)
         if (m_activePane != 0) {
             m_survivorSwap = { m_activePane, m_slots[m_activePane].view, m_slots[0].view };
             std::swap(m_slots[0].view, m_slots[m_activePane].view);
+            swapPaneFields(0, m_activePane);
         }
     }
     // 1 → more: the swap above is undone when nothing changed in the two slots meanwhile, so
@@ -14483,6 +14485,7 @@ void vtkWindowCube::applyPaneLayout(int panes)
     if (panes > 1 && m_paneCount == 1 && m_survivorSwap.slot > 0
         && m_slots[0].view == m_survivorSwap.survivor && m_slots[m_survivorSwap.slot].view == m_survivorSwap.formerFirst) {
         std::swap(m_slots[0].view, m_slots[m_survivorSwap.slot].view);
+        swapPaneFields(0, m_survivorSwap.slot);
         m_activePane = m_survivorSwap.slot;
     }
     if (panes > 1)

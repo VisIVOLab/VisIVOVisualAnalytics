@@ -209,16 +209,32 @@ void vtkWindowCube::variablesFollowUnits()
     for (const QString &name : this->variablesInPaneFields())
         if (!inPanes.contains(name))
             inPanes << name;
+    // A typed limit of a field added to a pane is in the old units too, and cannot be converted
+    // while its record is not read (its units are not known): it goes, and the field comes back
+    // on the plane's own range.
+    const auto forgetExtraLimits = [this](const QString &name) {
+        for (PaneFieldState &st : m_paneFields)
+            if (FieldLook *e = st.extraNamed(name)) {
+                e->lo.reset();
+                e->hi.reset();
+                e->threshold.reset();
+                e->sliceRangeKnown = false;
+            }
+    };
     for (const auto &sibling : m_siblingFieldList)
-        if (!inPanes.contains(sibling.first))
+        if (!inPanes.contains(sibling.first)) {
             m_variableLooks.dropRange(sibling.first);
+            forgetExtraLimits(sibling.first);   // a pane hidden now keeps its list
+        }
     // Called before the combined view's own units step, so the old scale is still on the
     // dataset: the ratio keeps a range the user chose at the same physical value.
     for (const QString &name : inPanes) {
         SimField *f = this->variableNamed(name);
         if (!f || f->datasetId.isEmpty()) {
-            // Not read: its units are not known, so a typed range cannot be converted.
+            // Not read: its units are not known, so a typed range cannot be converted. A field
+            // added to a pane that is still opening keeps no typed limit either.
             m_variableLooks.dropRange(name);
+            forgetExtraLimits(name);
             continue;
         }
         const double oldScale = BackendClient::displayValueScale(f->datasetId);
@@ -608,9 +624,13 @@ bool vtkWindowCube::showVariable(const QString &path)
 QStringList vtkWindowCube::variableTokens() const
 {
     QHash<QString, QString> rowToName;
-    for (const auto &sibling : m_siblingFieldList)
-        if (sibling.second != this->filepath)
-            rowToName.insert(m_fieldProductIds.value(sibling.second), sibling.first);
+    for (const auto &sibling : m_siblingFieldList) {
+        // A variable whose row was removed from the session has none: it must not stand for the
+        // slots that show no product (they would all be saved as that variable).
+        const QString row = m_fieldProductIds.value(sibling.second);
+        if (sibling.second != this->filepath && !row.isEmpty())
+            rowToName.insert(row, sibling.first);
+    }
     QStringList rows;
     for (const PaneSlot &s : m_slots)
         rows << (s.view.kind == ViewId::Product ? s.view.productId : QString());
@@ -647,12 +667,16 @@ void vtkWindowCube::parkSavedVariablePanes()
     QSettings s;
     s.beginGroup(group);
     const QStringList tokens = s.value(u"viewVariables"_s).toStringList();
+    const QList<int> kinds = s.value(u"viewKinds"_s).value<QList<int>>();
     const int savedCount = s.value(u"paneCount"_s, 1).toInt();
     s.endGroup();
     if (savedCount != m_paneCount)
         return;
     for (int i = 0; i < 4 && i < tokens.size(); ++i) {
+        // Only a pane that was a product pane when saved holds a variable (a layout saved before
+        // a variable's row was removed named it on every slot).
         if (tokens[i].isEmpty() || !m_pendingVariablePanes[std::size_t(i)].isEmpty()
+            || i >= kinds.size() || kinds[i] != static_cast<int>(ViewId::Product)
             || !this->variableOfRow(m_slots[i].view.productId).isEmpty())
             continue;
         m_pendingVariablePanes[std::size_t(i)] = tokens[i];

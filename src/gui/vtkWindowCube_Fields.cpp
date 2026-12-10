@@ -751,6 +751,9 @@ void vtkWindowCube::setColourBarsShown(bool on)
         this->layout2dPaneFor(/*slice=*/false, /*force=*/false);   // its strip follows the bar
     }
     this->refreshFieldBars2d();
+    for (int i = 0; i < 4; ++i)
+        if (m_paneViews[i] && m_paneViews[i]->hasComposite())
+            this->refreshPaneFieldBars(i);   // the bars of the panes' added fields
     if (this->sliceWin)
         this->sliceWin->Render();
     if (this->momentWin)
@@ -1687,6 +1690,7 @@ void vtkWindowCube::fieldsFollowUnits()
     if (m_fields.empty()) {
         this->rebuildFieldsPanel();   // the seam box shows the axis units now shown
         this->requestVariablePlanes();
+        this->updatePaneComposites();   // the panes' pictures were drawn in the old units
         return;
     }
     for (const auto &f : m_fields) {
@@ -1718,6 +1722,7 @@ void vtkWindowCube::fieldsFollowUnits()
     this->updateFieldComposite();
     this->rebuildFieldsPanel();   // the Min / Max / Threshold edits show the new numbers
     this->requestVariablePlanes();   // the panes' variables, in the units now shown
+    this->updatePaneComposites();    // the panes' pictures were drawn in the old units
 }
 
 void vtkWindowCube::sliceLutModified(vtkObject *, unsigned long, void *clientData, void *)

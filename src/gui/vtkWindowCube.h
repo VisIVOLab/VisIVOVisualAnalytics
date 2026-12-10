@@ -4529,6 +4529,8 @@ protected:
     void followFieldsContext();
     QStringList paneFieldTokens() const;
     void applyPaneFieldTokens(const QStringList &tokens);
+    /// Two slots swapped their views: their lists (and the pictures) go with the views.
+    void swapPaneFields(int a, int b);
     void resolvePendingPaneFields();
     QPointer<QComboBox> m_fieldLayoutCombo;
     QPointer<QLineEdit> m_fieldSeamEdit;

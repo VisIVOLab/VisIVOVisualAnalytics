@@ -277,7 +277,8 @@ void vtkWindowCube::refreshPaneFieldBars(int slot)
         return;
     PaneFieldState &st = m_paneFields[std::size_t(slot)];
     const QString base = this->shownPaneVariables()[std::size_t(slot)];
-    const bool on = pv->hasComposite();
+    // View > Colour Bars is the window's switch for every bar, the panes' too.
+    const bool on = pv->hasComposite() && m_colourBarsShown;
     std::vector<vf::BarLayer> layers;
     {
         vf::BarLayer main;
@@ -342,9 +343,40 @@ QStringList vtkWindowCube::paneFieldTokens() const
 
 void vtkWindowCube::applyPaneFieldTokens(const QStringList &tokens)
 {
-    for (int i = 0; i < 4; ++i)
-        m_pendingPaneFields[std::size_t(i)] =
-                i < tokens.size() ? pf::decode(tokens[i]) : QStringList();
+    for (int i = 0; i < 4; ++i) {
+        const QStringList wanted = i < tokens.size() ? pf::decode(tokens[i]) : QStringList();
+        m_pendingPaneFields[std::size_t(i)] = wanted;
+        // A layout is the whole list of the pane: what it does not name goes (another layout, or
+        // an older one with no fields, must not leave the previous extras on top).
+        PaneFieldState &st = m_paneFields[std::size_t(i)];
+        for (const QString &have : pf::unlisted(st.names(), wanted))
+            this->removePaneField(i, have);
+        // The order is the layout's (Layered and Split read it): the looks kept are reordered,
+        // not made again.
+        std::stable_sort(st.extras.begin(), st.extras.end(), [&](const auto &a, const auto &b) {
+            return wanted.indexOf(a->name) < wanted.indexOf(b->name);
+        });
+    }
+}
+
+void vtkWindowCube::swapPaneFields(int a, int b)
+{
+    if (a == b || a < 0 || b < 0 || a > 3 || b > 3)
+        return;
+    // The list belongs to the view, not to the slot: it moves with the view it was added to.
+    std::swap(m_paneFields[std::size_t(a)], m_paneFields[std::size_t(b)]);
+    std::swap(m_pendingPaneFields[std::size_t(a)], m_pendingPaneFields[std::size_t(b)]);
+    for (int *slot : { &m_lutPanelFieldSlot, &m_fieldLutCustomizerSlot })
+        if (*slot == a)
+            *slot = b;
+        else if (*slot == b)
+            *slot = a;
+    // Each pane's picture is redone for its list once its view is mounted (the bars follow the
+    // pane they are drawn in: showLayerBars re-attaches them).
+    this->queuePaneComposite(a);
+    this->queuePaneComposite(b);
+    this->queueVariableReconcile();
+    this->rebuildFieldsPanel();
 }
 
 void vtkWindowCube::resolvePendingPaneFields()

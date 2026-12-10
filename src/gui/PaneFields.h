@@ -138,6 +138,17 @@ inline QStringList layoutTokens(const Lists &lists, const Lists &pending = {})
     return out;
 }
 
+/// What @p have holds that a layout's list @p wanted does not name: those go when the layout is
+/// applied (a layout is the whole list of a pane, an older one with no fields empties it).
+inline QStringList unlisted(const QStringList &have, const QStringList &wanted)
+{
+    QStringList out;
+    for (const QString &name : have)
+        if (!wanted.contains(name))
+            out << name;
+    return out;
+}
+
 /// The names of a slot's saved token that this output has: a name the run's list does not
 /// know is left out (another run's layout), the rest keep their order.
 inline QStringList resolve(const QString &token, const visivo::panevars::Siblings &siblings,

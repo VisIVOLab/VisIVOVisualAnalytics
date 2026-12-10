@@ -142,6 +142,9 @@ void vtkWindowCube::dropSessionProduct(const QString &id)
         if (showing)
             mountView(i);
     }
+    // The saved layout names a variable by its pane: it must not name this one any more.
+    if (!variable.isEmpty())
+        this->saveLayoutSettings();
 
     // The PV diagram is one widget hosted in a pane, not a cache entry: it
     // goes, and with it the path drawn on the maps. Its own tidy-up on
