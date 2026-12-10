@@ -22,6 +22,7 @@
 #include "ui_vtkWindowCube.h"
 
 #include "app/BackendClient.h"
+#include "FileSheet.h"
 #include "MovieEncoder.h"
 #include "MovieExporter.h"
 #include "MoviePlan.h"
@@ -53,7 +54,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFutureWatcher>
@@ -396,6 +396,9 @@ void vtkWindowCube::showExportMovieDialog()
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     form->addRow(buttons);
 
+    // A sheet of this window, like the save panel that follows: the key stays with the cube
+    // window all through, so the Data Hub is never handed it in between (#836).
+    dlg.setWindowModality(Qt::WindowModal);
     if (dlg.exec() != QDialog::Accepted)
         return;
 
@@ -419,15 +422,18 @@ void vtkWindowCube::showExportMovieDialog()
             // A full path: a bare name opened the picker in the process's working
             // directory (the source tree, when launched from a build).
             const QString dir = visivo::MovieEncoder::defaultFolder();
-            output = QFileDialog::getSaveFileName(
-                    this, u"Export movie as"_s,
+            // A sheet of this window: when it closes the key goes straight back here, not
+            // to the Data Hub (#836).
+            output = visivo::runFileSheet(
+                    this, visivo::FileSheetKind::SaveFile, u"Export movie as"_s,
                     QDir(dir).filePath(QStringLiteral("%1_%2.mp4").arg(base, kind)),
                     u"MP4 video (*.mp4)"_s);
             if (!output.isEmpty() && !visivo::MovieEncoder::isMovieFile(output))
                 output += u".mp4"_s;
         } else {
-            output = QFileDialog::getExistingDirectory(
-                    this, u"Save PNG frames to folder"_s, visivo::MovieEncoder::defaultFolder());
+            output = visivo::runFileSheet(this, visivo::FileSheetKind::Folder,
+                                          u"Save PNG frames to folder"_s,
+                                          visivo::MovieEncoder::defaultFolder());
         }
         return output;
     };
