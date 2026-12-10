@@ -463,7 +463,12 @@ field.
 - **Panes with another variable.** A pane that shows another variable of the run (a
   `Pane2DView`) takes added fields too, each pane with a list of its own
   (`PaneFields.h`: which pane Add Field goes to, what it offers, which variables the lists
-  keep read, the layout tokens). The picture is made by the same code as the slice's
+  keep read, the layout tokens). The same layout carries each field's look by name, in a
+  separate `viewLooks` token per slot (`NamedLook`: name;colourMap;scale name;gamma;opacity,
+  the pane's own variable first; a missing token is an older layout and an unknown map falls
+  back to the default). Min/Max are not saved. The pane's own variable's look goes into the
+  by-name look store (`m_variableLooks`) that applies it when the pane is mounted; the added
+  fields take theirs when they are made. The picture is made by the same code as the slice's
   (`FieldComposite.h`: `composeLayers`, one table per field, one `VolumeColorbar` per layer
   stacked beside the picture by `showLayerBars`), over the pane's plane through the pane's
   own table, and handed to the pane (`Pane2DView::setComposite`), which hides its own bar

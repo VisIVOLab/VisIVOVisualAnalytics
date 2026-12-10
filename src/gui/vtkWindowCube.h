@@ -1501,6 +1501,9 @@ private:
         /// Per slot, the fields added to the pane that shows a variable (#825), by name, as one token
         /// each (PaneFields.h).
         QStringList viewFields;
+        /// Per slot, the colour map and stretch of the pane's variable and of each added field, by
+        /// name, as one token each (PaneFields.h, #832). Empty in a layout saved before.
+        QStringList viewLooks;
         int activePane{ 0 };
         QByteArray splitterState, leftColumnState, rightColumnState;
         bool sessionCollapsed{ false };
@@ -4581,6 +4584,8 @@ protected:
     // is the pane's (m_paneFields).
     std::array<PaneFieldState, 4> m_paneFields;
     visivo::panefields::Lists m_pendingPaneFields;   ///< restored from a layout, waiting for the run's list
+    /// The looks a layout names, per slot, until the fields they belong to are made (#832).
+    std::array<QList<visivo::panefields::NamedLook>, 4> m_pendingPaneLooks;
     /// The pane whose list the FIELDS section shows (-1: the window's own view), and the variable
     /// that pane showed then: the section is built again when either changes.
     int m_fieldsSlot{ -1 };
@@ -4616,6 +4621,11 @@ protected:
     void followFieldsContext();
     QStringList paneFieldTokens() const;
     void applyPaneFieldTokens(const QStringList &tokens);
+    /// The colour map and stretch of each pane's variable and fields, one token per slot (#832).
+    QStringList paneLookTokens() const;
+    /// @p variables: the name each slot shows in the same layout (the pane's own variable's look
+    /// is kept with the variable, ready for when its pane is mounted).
+    void applyPaneLookTokens(const QStringList &tokens, const QStringList &variables);
     /// Two slots swapped their views: their lists (and the pictures) go with the views.
     void swapPaneFields(int a, int b);
     void resolvePendingPaneFields();

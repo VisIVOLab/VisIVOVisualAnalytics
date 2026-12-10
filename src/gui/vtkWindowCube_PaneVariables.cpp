@@ -508,7 +508,13 @@ void vtkWindowCube::finishVariableMount(int slot, Pane2DView *pv, const QString 
     const QString name = this->variableOfRow(productId);
     // The fields added to the pane (and a picture left by what the slot showed before) follow
     // whatever way this mount ends.
-    const auto composite = qScopeGuard([this, slot]() { this->updatePaneComposite(slot); });
+    // The pane's own card shows the look the mount gave it (a saved one, #832), not the one the
+    // cards were made with before the pane was mounted.
+    const auto composite = qScopeGuard([this, slot]() {
+        this->updatePaneComposite(slot);
+        if (slot == m_fieldsSlot)
+            this->refreshFieldCards();
+    });
     // The colour bar sits beside the pane (the gutter), and says what it is a bar of.
     pv->setBarTitle(name.isEmpty() ? QString() : this->variableTitle(name));
     if (name.isEmpty() || !firstMount)
@@ -521,8 +527,10 @@ void vtkWindowCube::finishVariableMount(int slot, Pane2DView *pv, const QString 
     const auto look = m_variableLooks.lookOf(name);
     if (!look)
         return;
-    if (!look->colourMap.isEmpty())
-        pv->setColorMap(look->colourMap, static_cast<LutScale::Mode>(look->scale), look->gamma, false);
+    // A look with a stretch and no map (a saved map this build lacks, #832) keeps the pane's own map.
+    if (!look->colourMap.isEmpty() || look->scale != 0)
+        pv->setColorMap(look->colourMap.isEmpty() ? pv->colorMapName() : look->colourMap,
+                        static_cast<LutScale::Mode>(look->scale), look->gamma, false);
     if (look->invert)
         pv->setInvert(true);
     if (look->hasRange && visivo::momentrange::rangeAcceptable(look->lo, look->hi)) {

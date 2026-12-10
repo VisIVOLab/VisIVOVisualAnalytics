@@ -233,3 +233,122 @@ void TestPaneFields::tokens_aVariablePickedAsTheBaseLeavesTheList()
     const QStringList r = pf::resolve(pf::encode({ u"vx1"_s, u"vx2"_s, u"prs"_s }), kRun, kOwn, u"vx1"_s);
     QCOMPARE(r, (QStringList{ u"vx2"_s, u"prs"_s }));
 }
+
+// ── The looks kept in a saved layout (#832) ─────────────────────────────────
+
+namespace {
+pf::NamedLook look(const QString &name, const QString &map, int scale, double gamma = 2.0,
+                   std::optional<double> opacity = std::nullopt)
+{
+    pf::NamedLook l;
+    l.name = name;
+    l.colourMap = map;
+    l.scale = scale;
+    l.gamma = gamma;
+    l.opacity = opacity;
+    return l;
+}
+}   // namespace
+
+void TestPaneFields::looks_roundTripKeepsMapScaleGammaAndOpacity()
+{
+    // The pane's own variable (tr1, no opacity of its own) and two added fields.
+    const QList<pf::NamedLook> looks{ look(u"tr1"_s, u"Inferno"_s, 0),
+                                      look(u"prs"_s, u"PureMagenta"_s, 1, 2.0, 0.6),
+                                      look(u"vx2"_s, u"PureCyan"_s, 4, 3.5, 1.0) };
+    const QList<pf::NamedLook> back = pf::decodeLooks(pf::encodeLooks(looks));
+    QCOMPARE(back.size(), 3);
+    for (int i = 0; i < 3; ++i) {
+        QCOMPARE(back[i].name, looks[i].name);
+        QCOMPARE(back[i].colourMap, looks[i].colourMap);
+        QCOMPARE(back[i].scale, looks[i].scale);
+        QCOMPARE(back[i].gamma, looks[i].gamma);
+        QCOMPARE(back[i].opacity.has_value(), looks[i].opacity.has_value());
+        if (looks[i].opacity)
+            QCOMPARE(*back[i].opacity, *looks[i].opacity);
+    }
+    QVERIFY(pf::encodeLooks({}).isEmpty());
+    QVERIFY(pf::decodeLooks({}).isEmpty());
+}
+
+void TestPaneFields::looks_anAwkwardNameOrMapCannotSplitTheToken()
+{
+    const QList<pf::NamedLook> looks{ look(u"a,b;c%d"_s, u"My;map,2"_s, 2),
+                                      look(u"vx2"_s, u"Viridis"_s, 0) };
+    const QList<pf::NamedLook> back = pf::decodeLooks(pf::encodeLooks(looks));
+    QCOMPARE(back.size(), 2);
+    QCOMPARE(back[0].name, looks[0].name);
+    QCOMPARE(back[0].colourMap, looks[0].colourMap);
+    QCOMPARE(back[1].name, u"vx2"_s);
+}
+
+void TestPaneFields::looks_anOlderLayoutHasNoLooksAndStillReads()
+{
+    // A layout saved before #832 has the field tokens only: the looks token is empty, and the
+    // lists decode as they did.
+    const QString fieldsToken = u"prs,vx2"_s;
+    QCOMPARE(pf::decode(fieldsToken), (QStringList{ u"prs"_s, u"vx2"_s }));
+    QVERIFY(pf::decodeLooks(QString()).isEmpty());
+    // So no field has a look: the caller keeps the default of its position.
+    QVERIFY(!pf::lookFor(pf::decodeLooks(QString()), u"prs"_s));
+}
+
+void TestPaneFields::looks_aDamagedTokenKeepsWhatReads()
+{
+    // Entries with too few parts or no name are left out; an unknown stretch is Linear; a gamma
+    // or opacity out of range is clamped; the entry after the bad one is kept.
+    const QList<pf::NamedLook> back = pf::decodeLooks(
+            u"junk,;Viridis;log;2;,prs;Magma;cubic;99;7,vx1;Gray;sqrt;nan;x"_s);
+    QCOMPARE(back.size(), 2);
+    QCOMPARE(back[0].name, u"prs"_s);
+    QCOMPARE(back[0].scale, 0);
+    QCOMPARE(back[0].gamma, 10.0);
+    QCOMPARE(*back[0].opacity, 1.0);
+    QCOMPARE(back[1].name, u"vx1"_s);
+    QCOMPARE(back[1].scale, 2);
+    QCOMPARE(back[1].gamma, 2.0);
+    QVERIFY(!back[1].opacity);
+}
+
+void TestPaneFields::looks_aReorderKeepsEachFieldsOwnMap()
+{
+    // prs is magenta and vx2 cyan; the user drags vx2 above prs. The looks are by name, so the
+    // saved token and the order of the list can disagree on position and still agree on colour.
+    const QList<pf::NamedLook> looks{ look(u"prs"_s, u"PureMagenta"_s, 0),
+                                      look(u"vx2"_s, u"PureCyan"_s, 1) };
+    const QString token = pf::encodeLooks(looks);
+    const QStringList order = pf::orderLike({ u"prs"_s, u"vx2"_s }, { u"vx2"_s, u"prs"_s });
+    QCOMPARE(order, (QStringList{ u"vx2"_s, u"prs"_s }));
+    const QList<pf::NamedLook> back = pf::decodeLooks(token);
+    QCOMPARE(pf::lookFor(back, order[0])->colourMap, u"PureCyan"_s);
+    QCOMPARE(pf::lookFor(back, order[0])->scale, 1);
+    QCOMPARE(pf::lookFor(back, order[1])->colourMap, u"PureMagenta"_s);
+    // The token written after the reorder, in the new order, reads back the same by name.
+    const QList<pf::NamedLook> reordered{ looks[1], looks[0] };
+    const QList<pf::NamedLook> again = pf::decodeLooks(pf::encodeLooks(reordered));
+    QCOMPARE(pf::lookFor(again, u"prs"_s)->colourMap, u"PureMagenta"_s);
+    QCOMPARE(pf::lookFor(again, u"vx2"_s)->colourMap, u"PureCyan"_s);
+    QVERIFY(!pf::lookFor(again, u"vx1"_s));
+}
+
+void TestPaneFields::looks_anUnknownMapFallsBackToTheDefault()
+{
+    const QStringList available{ u"Viridis"_s, u"PureCyan"_s };
+    QCOMPARE(pf::knownColourMap(u"Viridis"_s, available, u"PureCyan"_s), u"Viridis"_s);
+    QCOMPARE(pf::knownColourMap(u"NoSuchMap"_s, available, u"PureCyan"_s), u"PureCyan"_s);
+    QCOMPARE(pf::knownColourMap(QString(), available, u"PureCyan"_s), u"PureCyan"_s);
+    // The pane's own variable has no default map here: it keeps the one it has (none), and its
+    // stretch comes back from the same entry.
+    QVERIFY(pf::knownColourMap(u"NoSuchMap"_s, available, QString()).isEmpty());
+    const auto back = pf::decodeLooks(pf::encodeLooks({ look(u"prs"_s, u"NoSuchMap"_s, 4, 3.5) }));
+    QCOMPARE(back.value(0).scale, 4);
+    QCOMPARE(back.value(0).gamma, 3.5);
+}
+
+void TestPaneFields::looks_scaleNamesCoverEveryStretch()
+{
+    for (int mode = 0; mode < 5; ++mode)
+        QCOMPARE(pf::scaleFromName(pf::scaleName(mode)), mode);
+    QCOMPARE(pf::scaleFromName(u"LOG"_s), 1);   // read without regard to case
+    QCOMPARE(pf::scaleFromName(u"asinh"_s), 0);
+}

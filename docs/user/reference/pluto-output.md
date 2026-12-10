@@ -144,8 +144,12 @@ line shows when you drop it, and the layout remembers the order. The pane's own 
 the first card and cannot be dragged or dropped above. The window's own view (the 3-D box and
 its slice) has no order to change. A variable that the window's own field names (the slice and the
 3-D box) is not offered to a pane. The lists are part of the layout saved with the output
-file and go on to the next output of a timeline, by name; the colour maps of the added fields
-start from the defaults there.
+file and go on to the next output of a timeline, by name. So are the colour map and the stretch
+(linear, log, square root, square, power) of each pane's variable and of each added field, and the
+opacity of an added field, all by the field's name: reordering the cards never swaps their colours.
+Min and Max are not kept (they follow the data). A layout saved by an earlier version has no colour
+maps: its fields open with the defaults. The window's own view (the 3-D box and its slice) is not
+part of the saved layout.
 
 **Opacity by value.** With *Opacity by value* ticked (it is, for each added
 field), a field's opacity ramps with its value: 0 at the bottom of the range, 1

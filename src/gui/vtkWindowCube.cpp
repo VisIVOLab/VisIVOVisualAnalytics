@@ -14583,6 +14583,7 @@ vtkWindowCube::PaneLayoutState vtkWindowCube::captureLayout(bool resolveDirectio
     // A variable is saved by name (#798): another output has other row ids, the same variables.
     st.viewVariables = this->variableTokens();
     st.viewFields = this->paneFieldTokens();   // the fields added to the panes (#825)
+    st.viewLooks = this->paneLookTokens();     // and what each of them looks like (#832)
     st.activePane = m_activePane;
     if (m_paneSplitter)
         st.splitterState = m_paneSplitter->saveState();
@@ -14624,6 +14625,7 @@ void vtkWindowCube::saveLayoutSettings()
     s.setValue(u"viewProducts"_s, st.viewProducts);
     s.setValue(u"viewVariables"_s, st.viewVariables);
     s.setValue(u"viewFields"_s, st.viewFields);
+    s.setValue(u"viewLooks"_s, st.viewLooks);
     s.setValue(u"activePane"_s, st.activePane);
     if (m_paneSplitter)
         s.setValue(u"splitterState"_s, st.splitterState);
@@ -14647,6 +14649,7 @@ void vtkWindowCube::restoreLayoutSettings()
             st.viewProducts = s.value(u"viewProducts"_s).toStringList();
             st.viewVariables = s.value(u"viewVariables"_s).toStringList();
             st.viewFields = s.value(u"viewFields"_s).toStringList();
+            st.viewLooks = s.value(u"viewLooks"_s).toStringList();   // none in a layout saved before #832
             st.activePane = s.value(u"activePane"_s, 0).toInt();
             st.paneDirection = s.value(u"paneDirection"_s, 0).toInt();
             st.paneCount = s.value(u"paneCount"_s, 1).toInt();
@@ -14697,6 +14700,7 @@ void vtkWindowCube::applyLayoutState(const PaneLayoutState &st)
     }
     // The fields added to the panes wait for the run's list as the variables do (#825).
     this->applyPaneFieldTokens(st.viewFields);
+    this->applyPaneLookTokens(st.viewLooks, st.viewVariables);
     m_activePane = std::clamp(st.activePane, 0, 3);
     m_paneDirection = static_cast<PaneDirection>(std::clamp(st.paneDirection, 0, 2));
     m_restoringLayout = true;   // applyPaneLayout must not re-save (would clobber states)
