@@ -122,11 +122,29 @@ QString vtkWindowCube::seriesMoviePaneKey(int slot) const
     switch (v.kind) {
     case ViewId::View3D:   return sm::paneKey(u"3d"_s, QString());
     case ViewId::Slice2D:  return sm::paneKey(u"slice"_s, QString());
-    case ViewId::Spectrum: return sm::paneKey(u"spectrum"_s, QString());
+    // The spectrum's probe and its data are not carried to the window of the next output.
+    case ViewId::Spectrum: break;
     case ViewId::Product:  return sm::paneKey(QString(), this->variableOfRow(v.productId));
     case ViewId::None:     break;
     }
     return QString();
+}
+
+QStringList vtkWindowCube::seriesMovieScreenKeys(bool *allSupported) const
+{
+    QStringList keys;
+    bool supported = true;
+    for (int i = 0; i < 4; ++i) {
+        const PaneSlot &s = m_slots[i];
+        if (s.view.isNone() || !s.frame || !s.frame->isVisible())
+            continue;
+        const QString key = this->seriesMoviePaneKey(i);
+        supported = supported && !key.isEmpty();
+        keys << u"%1:%2"_s.arg(i).arg(key);
+    }
+    if (allSupported)
+        *allSupported = supported;
+    return keys;
 }
 
 bool vtkWindowCube::seriesMovieVariablesDrawn(int pane, QString *error) const
@@ -313,6 +331,8 @@ QImage vtkWindowCube::seriesMovieFrame(const sm::Options &o, QString *error)
     // The pane of this output's window shows what the pane of the first one did.
     if (!all && this->seriesMoviePaneKey(o.pane) != o.paneKey)
         return fail(u"The pane no longer shows what the movie started with."_s);
+    if (all && this->seriesMovieScreenKeys(nullptr) != o.allKeys)
+        return fail(u"The panes are not laid out as they were when the movie started."_s);
 
     QImage image;
     if (kind == ViewId::View3D) {
@@ -358,14 +378,21 @@ QImage vtkWindowCube::seriesMovieFrame(const sm::Options &o, QString *error)
     QPainter painter(&framed);
     painter.drawImage(0, band, image);
     // The overlay sizes its text by the height of the target it is given: the frame's, as the
-    // band was reckoned by.
-    visivo::RaytraceOverlay overlay;
-    overlay.box = false;
-    overlay.colourbar = false;
-    overlay.stamp.title = line;
-    overlay.font = this->font();
-    visivo::paintRaytraceOverlay(painter, QRectF(QPointF(0, 0), framed.size()), QJsonObject(),
-                                 overlay);
+    // band was reckoned by. It is drawn on a layer of its own and only the band is taken from
+    // it, so a band cut short by a very small frame clips the text, not the picture.
+    QImage layer(o.frameSize, QImage::Format_ARGB32_Premultiplied);
+    layer.fill(Qt::transparent);
+    {
+        QPainter text(&layer);
+        visivo::RaytraceOverlay overlay;
+        overlay.box = false;
+        overlay.colourbar = false;
+        overlay.stamp.title = line;
+        overlay.font = this->font();
+        visivo::paintRaytraceOverlay(text, QRectF(QPointF(0, 0), layer.size()), QJsonObject(),
+                                     overlay);
+    }
+    painter.drawImage(0, 0, layer, 0, 0, o.frameSize.width(), band);
     painter.end();
     return framed;
 }

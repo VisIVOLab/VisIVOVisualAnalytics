@@ -4481,6 +4481,10 @@ protected:
     bool seriesMovieEncoding() const;
     /// What pane @p slot shows, as seriesmovie::paneKey says it (empty: not a pane to follow).
     QString seriesMoviePaneKey(int slot) const;
+    /// What every pane on screen shows ("slot:key"), and whether the movie can follow all of
+    /// them (a product of the session in one makes "all panes" a different picture in the next
+    /// output's window).
+    QStringList seriesMovieScreenKeys(bool *allSupported) const;
     /// Whether the variables of the panes that are recorded are read and drawn on the plane
     /// on screen; the reason when one could not be read.
     bool seriesMovieVariablesDrawn(int pane, QString *error) const;

@@ -41,6 +41,7 @@ struct Options
     QVector<int> outputs;                  ///< positions in the series, in the order of the frames
     int pane = kAllPanes;                  ///< the slot recorded, or kAllPanes
     QString paneKey;                       ///< what that pane showed (paneKey()): each window's pane must show it still
+    QStringList allKeys;                   ///< for all panes: what each pane on screen showed, by slot ("0:3d")
     RangePolicy range = RangePolicy::Fixed;
     bool stampTime = true;                 ///< the output's time on the frame
     bool stampOutput = true;               ///< and its number

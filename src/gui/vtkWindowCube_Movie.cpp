@@ -252,7 +252,9 @@ void vtkWindowCube::showExportMovieDialog()
         for (const auto &p : panes)
             source->addItem(p.second, p.first);
         const bool rayTraced = m_renderStack && m_renderStack->currentWidget() == m_rtView;
-        if (panes.size() > 1 && !rayTraced)
+        bool allSupported = false;
+        this->seriesMovieScreenKeys(&allSupported);
+        if (panes.size() > 1 && !rayTraced && allSupported)
             source->addItem(u"All panes as laid out"_s, visivo::seriesmovie::kAllPanes);
         // The pane the user is on.
         const int onActive = source->findData(m_activePane);
@@ -391,6 +393,8 @@ void vtkWindowCube::showExportMovieDialog()
         opt.pane = source->currentData().toInt();
         opt.paneKey = opt.pane == visivo::seriesmovie::kAllPanes ? QString()
                                                                  : this->seriesMoviePaneKey(opt.pane);
+        if (opt.pane == visivo::seriesmovie::kAllPanes)
+            opt.allKeys = this->seriesMovieScreenKeys(nullptr);
         opt.range = ownRange->isChecked() ? visivo::seriesmovie::RangePolicy::PerOutput
                                           : visivo::seriesmovie::RangePolicy::Fixed;
         opt.stampTime = opt.stampOutput = stamp->isChecked();
