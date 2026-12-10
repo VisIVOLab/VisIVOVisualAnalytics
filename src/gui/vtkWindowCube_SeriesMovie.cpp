@@ -74,6 +74,9 @@ struct vtkWindowCube::SeriesMovieRun
 {
     sm::Options options;
     QPointer<vtkWindowCube> window;              ///< the window the movie is in now
+    /// Every window the movie has been in (the one now, the ones it left, and the ones made and
+    /// not yet shown): when the user closes one, the ones not yet shown are closed with it.
+    QList<QPointer<vtkWindowCube>> windows;
     QPointer<visivo::MovieExporter> exporter;
     QPointer<QProgressDialog> progress;
     QPointer<QTimer> timer;
@@ -186,6 +189,22 @@ bool vtkWindowCube::seriesMovieVariablesDrawn(int pane, QString *error) const
 
 void vtkWindowCube::cancelSeriesMovie()
 {
+    // The user closes a window of the movie: the windows made for its next steps and not yet
+    // shown (the output of the last frame, the one of the way back, in whichever order they
+    // are ready) would appear in its place and need a close of their own. A window closed by
+    // the reveal of its replacement is not the user's close.
+    if (!m_seriesYielding) {
+        const auto run = m_seriesMovie ? m_seriesMovie : m_seriesMovieTail;
+        if (run) {
+            for (const QPointer<vtkWindowCube> &w : std::as_const(run->windows)) {
+                if (!w || w == this || !w->m_seriesRevealPending)
+                    continue;
+                w->m_seriesRevealPending = false;
+                w->m_seriesReplaced.clear();
+                QTimer::singleShot(0, w, [w]() { w->close(); });
+            }
+        }
+    }
     // Called when the user closes this window (a window that gave its place to the next has
     // handed its run and tail over). The progress window stands on this window and goes
     // with it, so a movie still being written has no Cancel left: it is stopped here, in
@@ -334,6 +353,7 @@ void vtkWindowCube::adoptSeriesMovie(vtkWindowCube *old)
     m_seriesMovie = run;
     old->m_seriesMovieHandedOver = true;
     run->window = this;
+    run->windows.append(this);
     run->carried = true;
     run->windowPhase = run->phase;
     run->lostView = !m_seriesViewKept;
@@ -667,6 +687,7 @@ bool vtkWindowCube::startSeriesMovie(const sm::Options &options, QString *why)
     auto run = std::make_shared<SeriesMovieRun>();
     run->options = options;
     run->window = this;
+    run->windows.append(this);
     run->originalIndex = m_series.index;
     // The view as it is now: what every frame is drawn with, and what comes back at the end.
     run->startCarry = this->captureSeriesView();

@@ -4361,6 +4361,7 @@ protected:
     QPointer<QWidget> m_seriesReplaced;
     visivo::windowswap::Look m_seriesReplacedLook;
     bool m_seriesRevealPending{ false };
+    bool m_seriesYielding{ false };   ///< being closed by its replacement's reveal, not by the user
     bool m_seriesRevealScheduled{ false };   ///< ready; being painted before it is shown
     bool m_seriesViewKept{ false };          ///< the view of the old window was taken over
     bool m_seriesPlaneDrawn{ false };

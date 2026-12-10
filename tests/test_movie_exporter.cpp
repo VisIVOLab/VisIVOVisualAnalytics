@@ -274,6 +274,15 @@ void TestMovieExporter::aFileMovieEncodesAndLeavesNoFramesBehind()
     QVERIFY(encoding);
 }
 
+namespace {
+int g_destroyedRunning = 0;
+void countProcessWarnings(QtMsgType, const QMessageLogContext &, const QString &msg)
+{
+    if (msg.contains(u"Destroyed while process"_s))
+        ++g_destroyedRunning;
+}
+} // namespace
+
 void TestMovieExporter::cancellingWhileEncodingLeavesNoMovieNorFrames()
 {
     if (MovieEncoder::ffmpegPath().isEmpty())
@@ -287,6 +296,9 @@ void TestMovieExporter::cancellingWhileEncodingLeavesNoMovieNorFrames()
         QVERIFY(old.open(QIODevice::WriteOnly));
         old.write("keep me");
     }
+    // ffmpeg is reaped before its QProcess goes: Qt warns, and leaves it running, otherwise.
+    g_destroyedRunning = 0;
+    const QtMessageHandler before = qInstallMessageHandler(countProcessWarnings);
     MovieExporter exporter;
     QSignalSpy finished(&exporter, &MovieExporter::finished);
     connect(&exporter, &MovieExporter::progressed, &exporter, [&](double, const QString &text) {
@@ -295,6 +307,9 @@ void TestMovieExporter::cancellingWhileEncodingLeavesNoMovieNorFrames()
     });
     QVERIFY(exporter.start(folderJob(file, 400), nullptr));
     QVERIFY(waitEnd(finished, 60000));
+    QTest::qWait(100);   // the deletions that were queued
+    qInstallMessageHandler(before);
+    QCOMPARE(g_destroyedRunning, 0);
     // Either the cancel came in time (no movie, no frames) or the movie was already done.
     if (finished.first().at(1).toBool()) {
         QFile kept(file);

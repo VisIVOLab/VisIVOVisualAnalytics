@@ -55,6 +55,7 @@
 #include <QVTKOpenGLNativeWidget.h>
 
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QDateTime>
 #include <QFrame>
@@ -1048,8 +1049,25 @@ void vtkWindowCube::revealSeriesWindow()
         QTimer::singleShot(0, this, [this]() { this->close(); });
         return;
     }
+    if (auto *yielding = qobject_cast<vtkWindowCube *>(m_seriesReplaced.data()))
+        yielding->m_seriesYielding = true;
     visivo::windowswap::reveal(this, m_seriesReplaced, m_seriesReplacedLook);
     m_seriesReplaced.clear();
+    // Recording: the old window's close hands the key to the application's main window (the
+    // Data Hub) and raises it over the cube. This one is put in front at once, in the same
+    // turn, and again after the system's own hand-over, while the application is the one the
+    // user is in.
+    if (m_seriesMovie && QGuiApplication::applicationState() == Qt::ApplicationActive) {
+        this->raise();
+        this->activateWindow();
+        QTimer::singleShot(0, this, [this]() {
+            if (isVisible() && !QApplication::activeModalWidget()
+                && QGuiApplication::applicationState() == Qt::ApplicationActive) {
+                raise();
+                activateWindow();
+            }
+        });
+    }
     // The keyboard where the user had it (their window was the active one).
     QWidget *target = nullptr;
     switch (m_seriesFocusKind) {

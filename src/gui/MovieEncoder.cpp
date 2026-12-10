@@ -106,9 +106,27 @@ void MovieEncoder::cancel()
         return;
     QProcess *proc = m_process;
     proc->disconnect(this);
-    proc->kill();
-    proc->waitForFinished(2000);   // reaped before its output folder goes away
-    proc->deleteLater();
+    // Asked to stop, then killed, and waited for: the process is reaped before its output
+    // folder goes away and before the QProcess is destroyed (a QProcess destroyed while its
+    // process runs warns and leaves it behind). A process that has not started yet is waited
+    // for first, as kill() has nothing to signal before.
+    if (proc->state() == QProcess::Starting)
+        proc->waitForStarted(2000);
+    const bool wasRunning = proc->state() != QProcess::NotRunning;
+    if (wasRunning) {
+        proc->terminate();
+        if (!proc->waitForFinished(500)) {
+            proc->kill();
+            proc->waitForFinished(3000);
+        }
+    }
+    m_process.clear();
+    // A process that was running is deleted here, not later: a delayed delete could meet it
+    // still running. One that has ended is the caller's, maybe inside its finished signal.
+    if (wasRunning && proc->state() == QProcess::NotRunning)
+        delete proc;
+    else
+        proc->deleteLater();
     m_running = false;
 }
 
