@@ -821,6 +821,63 @@ private slots:
         QVERIFY2(clipped.isEmpty(), qPrintable(clipped));
     }
 
+    void eachSmoothProductKeepsItsWeighting()
+    {
+        // The velocity field's mass weighting must not stay on the next slice (#821).
+        ParticleSmoothBlock block(smoothSource(false));
+        block.show();
+        QApplication::processEvents();
+        QComboBox *product = nullptr, *weighting = nullptr;
+        for (QComboBox *c : block.findChildren<QComboBox *>()) {
+            if (c->findText(QStringLiteral("Velocity field (vectors)")) >= 0)
+                product = c;
+            if (c->findText(QStringLiteral("Mass-weighted")) >= 0)
+                weighting = c;
+        }
+        QVERIFY(product && weighting);
+        QCheckBox *normalise = nullptr;
+        for (QCheckBox *c : block.findChildren<QCheckBox *>())
+            if (c->text().startsWith(QStringLiteral("Divide by the kernel sum")))
+                normalise = c;
+        QVERIFY(normalise);
+        const auto choose = [](QComboBox *c, visivo::smooth::Kind k) {
+            c->setCurrentIndex(c->findData(int(k)));
+        };
+        const auto weightingIs = [weighting](visivo::smooth::Weighting w) {
+            return weighting->currentData().toInt() == int(w);
+        };
+
+        QVERIFY(weightingIs(visivo::smooth::Weighting::Volume));
+        choose(product, visivo::smooth::Kind::Velocity);
+        QVERIFY(weightingIs(visivo::smooth::Weighting::Mass));
+        choose(product, visivo::smooth::Kind::Slice);   // the user report
+        QVERIFY(weightingIs(visivo::smooth::Weighting::Volume));
+        QVERIFY(normalise->isChecked() && normalise->isEnabled());
+        choose(product, visivo::smooth::Kind::Velocity);   // not yet changed there: mass again
+        QVERIFY(weightingIs(visivo::smooth::Weighting::Mass));
+        choose(product, visivo::smooth::Kind::Slice);
+        normalise->setChecked(false);   // the slice's own choice
+        choose(product, visivo::smooth::Kind::Velocity);
+        QVERIFY(weightingIs(visivo::smooth::Weighting::Mass));   // a mean velocity
+        QVERIFY(normalise->isChecked() && !normalise->isEnabled());
+        weighting->setCurrentIndex(weighting->findData(int(visivo::smooth::Weighting::Volume)));
+        choose(product, visivo::smooth::Kind::Slice);
+        QVERIFY(weightingIs(visivo::smooth::Weighting::Volume));
+        QVERIFY(normalise->isEnabled() && !normalise->isChecked());
+        choose(product, visivo::smooth::Kind::Velocity);   // what was last used there
+        QVERIFY(weightingIs(visivo::smooth::Weighting::Volume));
+        choose(product, visivo::smooth::Kind::Cube);   // a cube shares the slice's
+        QVERIFY(weightingIs(visivo::smooth::Weighting::Volume));
+        QVERIFY(!normalise->isChecked());
+
+        // A mass-weighted slice comes back mass-weighted, normalised.
+        weighting->setCurrentIndex(weighting->findData(int(visivo::smooth::Weighting::Mass)));
+        choose(product, visivo::smooth::Kind::Velocity);
+        choose(product, visivo::smooth::Kind::Slice);
+        QVERIFY(weightingIs(visivo::smooth::Weighting::Mass));
+        QVERIFY(normalise->isChecked() && !normalise->isEnabled());
+    }
+
     void smoothBlockSurvivesBeingDeleted()
     {
         // The tool switched off, or the window closed, with the grid check still out.

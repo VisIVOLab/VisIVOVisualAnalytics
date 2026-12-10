@@ -282,12 +282,33 @@ ParticleSmoothBlock::ParticleSmoothBlock(Source source, QWidget *parent)
 
     connect(m_runButton, &QPushButton::clicked, this, &ParticleSmoothBlock::run);
     connect(m_readCamera, &QPushButton::clicked, this, [this]() { readCamera(false); });
+    m_lastKind = kind();
     connect(m_product, &QComboBox::currentIndexChanged, this, [this]() {
-        // A velocity is the mass-weighted mean (the usual weighting of one) when
-        // the table has masses; the user may still choose the volume's.
-        if (kind() == sm::Kind::Velocity && m_source.fields.contains(u"mass"_s))
-            m_weighting->setCurrentIndex(m_weighting->findData(int(sm::Weighting::Mass)));
+        // A slice or cube and a velocity field each keep their own weighting:
+        // the velocity's mass weighting must not stay on the next density slice.
+        const sm::Kind now = kind();
+        const bool toVelocity = now == sm::Kind::Velocity && m_lastKind != sm::Kind::Velocity;
+        const bool fromVelocity = now != sm::Kind::Velocity && m_lastKind == sm::Kind::Velocity;
+        m_lastKind = now;
+        if (toVelocity) {
+            m_scalarWeighting = m_weighting->currentData().toInt();
+            m_scalarNormalise = m_normalise->isChecked();
+            // A velocity is the mass-weighted mean (the usual weighting of one) when
+            // the table has masses; the user may still choose the volume's.
+            int weighting = m_velocityWeighting;
+            if (weighting < 0)
+                weighting = m_source.fields.contains(u"mass"_s) ? int(sm::Weighting::Mass)
+                                                                 : m_scalarWeighting;
+            m_weighting->setCurrentIndex(m_weighting->findData(weighting));
+        } else if (fromVelocity) {
+            m_velocityWeighting = m_weighting->currentData().toInt();
+            m_weighting->setCurrentIndex(m_weighting->findData(m_scalarWeighting));
+        }
         updateRows();
+        // After updateRows, which ticks it for a velocity: the slice's own choice
+        // (a mass-weighted slice is always normalised, and the box says so).
+        if (fromVelocity && m_normalise->isEnabled())
+            m_normalise->setChecked(m_scalarNormalise);
         schedulePlan();
     });
     connect(m_plane, &QComboBox::currentIndexChanged, this, [this]() {
