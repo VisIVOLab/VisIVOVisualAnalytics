@@ -8990,6 +8990,9 @@ void vtkWindowCube::regroupViewMenu()
     if (m_lutPanel)
         addAct(m_lutPanel->toggleAction());
     addAct(m_actFocusMode);
+    // The 2-pane split direction, the twin of a second click on the pane toolbar's "2" (#829).
+    if (m_paneToolbar)
+        addAct(m_paneToolbar->stackPanesAction());
     addAct(this->actionResetLayout);
 
     // Display: how the data is drawn. The 3-D representation and its blend mode
@@ -13504,8 +13507,8 @@ void vtkWindowCube::setupPaneChrome()
         m_paneDirection = m_paneAppliedStacked ? PaneDirection::Cols : PaneDirection::Rows;
         applyPaneLayout(2);
     });
-    // The same switch in the View menu, kept in step by the strip.
-    ui->menuView->insertAction(this->actionResetLayout, toolbar->stackPanesAction());
+    // The same switch is in the View menu, added where that menu is regrouped (the regroup
+    // rebuilds it from an explicit list, so an action inserted here would be dropped).
 
     // No 3D / 2D toggle here: the pane title's view dropdown and the Session Data rows
     // (3D Volume / 2D Slice) already pick the view, and the image window keeps this place
