@@ -123,6 +123,12 @@ public:
     /// drop them, take smaller fonts, a short value-axis title and tight margins, so a short plot
     /// stays readable. @p stacked false gives the plot back its usual look.
     void setStackedStyle(bool stacked, bool showXAxis);
+    /// The room the plot area would take left and right of itself on its own (the width of its
+    /// value tick labels and title, the overhang of the last x label), for lining up stacked
+    /// plots: each is told the widest of them (setPlotAreaMargins) so their areas, and the shared
+    /// x axis and channel cursor, are at the same x. (QCPMarginGroup cannot span separate plots.)
+    QMargins naturalPlotAreaMargins();
+    void setPlotAreaMargins(int left, int right);
 
     /// Give the widget the backend coordinates so the "Fit Gaussian" button can
     /// call POST /v1/spectral/linefit on the current spectrum. Without this the
@@ -237,6 +243,9 @@ public:
 signals:
     /// The x range of the spectrum plot changed (only while setLinkedAxisSignals is on).
     void xRangeChanged(double lower, double upper);
+    /// The value axis range changed (only while setLinkedAxisSignals is on): its tick labels,
+    /// and so the width of the plot's left margin, may have.
+    void yRangeChanged();
     /// The user clicked the plot at this spectral value (only while setLinkedAxisSignals is on).
     void channelPicked(double spectralValue);
 

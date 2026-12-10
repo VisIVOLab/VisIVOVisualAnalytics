@@ -132,6 +132,10 @@ void vtkWindowCube::buildSpectrumRow(QSplitter *outer)
     m_rowSaveTimer->setSingleShot(true);
     m_rowSaveTimer->setInterval(400);
     QObject::connect(m_rowSaveTimer, &QTimer::timeout, this, [this]() { this->saveLayoutSettings(); });
+    m_rowAlignTimer = new QTimer(this);
+    m_rowAlignTimer->setSingleShot(true);
+    m_rowAlignTimer->setInterval(40);
+    QObject::connect(m_rowAlignTimer, &QTimer::timeout, this, [this]() { this->alignRowPlots(); });
     QObject::connect(m_gridSplitter, &QSplitter::splitterMoved, this, [this]() {
         if (!spectrumRowOpen() || m_paneGrid->rowMaximised())
             return;
@@ -214,6 +218,7 @@ void vtkWindowCube::closeSpectrumRow()
     m_rowSelected = false;
     m_rowFocusPlot = 0;
     refreshPaneActiveStyles();
+    this->syncSessionTreeToActivePane();   // off the row's spectrum, back on the active pane's row
     // The panes are all there is again: the tools that act on them (Extract Spectrum on the 2D
     // Slice) are available again, whichever pane was selected before the row took the focus.
     this->applyMomentToolGate();
@@ -318,6 +323,8 @@ void vtkWindowCube::rebuildSpectrumRow()
                                      p.view->setSpectrumXRange(lo, hi);
                              m_rowSyncingX = false;
                          });
+        QObject::connect(v, &ProfileWidget::yRangeChanged, this,
+                         [this]() { this->requestRowAlignment(); });
         QObject::connect(v, &ProfileWidget::channelPicked, this,
                          [this](double value) { this->onRowChannelPicked(value); });
         static_cast<QVBoxLayout *>(m_rowTracks->layout())->addWidget(v, 1);
@@ -375,6 +382,38 @@ void vtkWindowCube::applyRowPlotStyles()
         v->setStackedStyle(stacked, showX[i]);
         v->setMinimumHeight(sr::kMinPlotHeight + (showX[i] ? sr::kXAxisAllowance : 0));
     }
+    this->requestRowAlignment();
+}
+
+void vtkWindowCube::requestRowAlignment()
+{
+    // Coalesced: a live spectrum asks at every update, and a zoom at every wheel step.
+    if (m_rowPlots.size() > 1 && m_rowAlignTimer)
+        m_rowAlignTimer->start();
+}
+
+void vtkWindowCube::alignRowPlots()
+{
+    // The stacked plots share one x axis and one channel cursor, which only line up when their
+    // plot areas start and end at the same x. Value tick labels of different widths ("5" and
+    // "0.0012") would shift them, so every plot keeps the room the widest one needs.
+    if (m_rowPlots.size() < 2) {
+        for (const RowPlot &p : std::as_const(m_rowPlots))
+            if (p.view)
+                p.view->setPlotAreaMargins(0, 0);
+        return;
+    }
+    int left = 0, right = 0;
+    for (const RowPlot &p : std::as_const(m_rowPlots)) {
+        if (!p.view)
+            continue;
+        const QMargins m = p.view->naturalPlotAreaMargins();
+        left = std::max(left, m.left());
+        right = std::max(right, m.right());
+    }
+    for (const RowPlot &p : std::as_const(m_rowPlots))
+        if (p.view)
+            p.view->setPlotAreaMargins(left, right);
 }
 
 void vtkWindowCube::applyRowOverlays(const RowPlot &plot)
@@ -501,7 +540,9 @@ void vtkWindowCube::selectSpectrumRow(int plot)
         m_rowFocusPlot = plot;
     m_rowSelected = true;
     refreshPaneActiveStyles();
-    this->syncSessionTreeToActivePane();   // the tree (and its Provenance) on the plot's spectrum
+    // The tree (and its Provenance) on the plot's spectrum.
+    if (QString pid; this->rowInspectorTarget(&pid, /*selected=*/true) && !pid.isEmpty())
+        this->selectSessionSpectrum(pid);
     this->updateSpectrumInspectorControls();
 }
 

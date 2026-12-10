@@ -44,4 +44,6 @@ private slots:
     void xAxis_aPlotOnAnotherAxisShowsItsOwn();
     void plotHeight_leavesRoomForTheAxisOfTheBottomPlot();
     void yTitle_stackedPlotsShowTheUnitOnly();
+    void channels_aCutStartsAtItsOriginAndStepsBySpacing();
+    void channels_theWholeCubeIsTheIndex();
 };

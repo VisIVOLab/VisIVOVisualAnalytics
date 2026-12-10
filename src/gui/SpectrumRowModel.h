@@ -10,6 +10,7 @@
 
 #include <QList>
 #include <QString>
+#include <QVector>
 #include <QStringList>
 
 #include <algorithm>
@@ -84,6 +85,17 @@ struct Curve
     QString y;
     bool live{ false };
 };
+
+/// The dataset z position of each of @p count channels of a spectrum that starts at @p origin and
+/// steps by @p spacing (a cut of the cube; the whole cube is 0 and 1). The spectral axis maps
+/// these positions to its own values.
+inline QVector<double> channelPositions(int count, double origin, double spacing)
+{
+    QVector<double> out(std::max(count, 0));
+    for (int i = 0; i < out.size(); ++i)
+        out[i] = origin + i * spacing;
+    return out;
+}
 
 /// The unit of a value axis title: what is in the last pair of parentheses ("Intensity
 /// (Jy/beam)" -> "Jy/beam"), empty when the title names none ("Mean value"). Lower-cased

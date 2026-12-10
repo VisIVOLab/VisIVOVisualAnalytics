@@ -1361,6 +1361,11 @@ pane under the 1 / 2 / 4 grid:
   `showXAxis()` says which plots keep the x tick labels and title (the bottom of
   a run on one axis); `ProfileWidget::setStackedStyle()` hides them on the
   others and tightens fonts and margins.
+- **Alignment.** `QCPMarginGroup` cannot span separate plots, so
+  `alignRowPlots()` (debounced) reads each plot's natural left and right margin
+  (`ProfileWidget::naturalPlotAreaMargins()`) and gives all of them the widest
+  as their minimum, keeping the shared x axis and cursor at one x. Shift+wheel
+  over a plot scrolls the row (`eventFilter`); the wheel alone zooms.
 - **Selection.** `selectSpectrumRow()` also selects the plot's spectrum in
   Session Data (`syncSessionTreeToActivePane()` has a row branch), so the tree
   and Inspector Provenance follow. Closing or maximising the row re-runs

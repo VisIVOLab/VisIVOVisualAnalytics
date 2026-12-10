@@ -743,7 +743,9 @@ whatever the layout.
   each with its own value axis, so spectra of very different amplitude stay
   readable. Only the bottom plot shows the spectral-axis labels and title; the
   plots above it are tight, and none is shorter than about 85 px. When the plots
-  do not fit the row it scrolls instead of squashing them. Spectra in another unit (one
+  do not fit the row it scrolls: use the scroll bar, or hold *Shift* and turn
+  the wheel over a plot (the wheel alone still zooms the plot). The plot areas
+  are lined up, so the shared axis and the cursor stay vertical. Spectra in another unit (one
   saved before the display unit was switched) or on another spectral axis (a
   stack over channels) are never drawn on one axis: they are split even in
   *Layered*, and the header says *split by unit*.

@@ -309,3 +309,16 @@ void TestSpectrumRow::yTitle_stackedPlotsShowTheUnitOnly()
     QCOMPARE(sr::shortYLabel(u"Mean value"_s), u"Mean value"_s);
     QCOMPARE(sr::shortYLabel(u"Flux ()"_s), u"Flux ()"_s);
 }
+
+void TestSpectrumRow::channels_aCutStartsAtItsOriginAndStepsBySpacing()
+{
+    const QVector<double> at = sr::channelPositions(4, 10.0, 2.0);
+    QCOMPARE(at, (QVector<double>{ 10.0, 12.0, 14.0, 16.0 }));
+}
+
+void TestSpectrumRow::channels_theWholeCubeIsTheIndex()
+{
+    QCOMPARE(sr::channelPositions(3, 0.0, 1.0), (QVector<double>{ 0.0, 1.0, 2.0 }));
+    QVERIFY(sr::channelPositions(0, 0.0, 1.0).isEmpty());
+    QVERIFY(sr::channelPositions(-2, 0.0, 1.0).isEmpty());
+}

@@ -854,6 +854,10 @@ private:
     /// Maximise the row over the grid or give the grid back; the row returns to its remembered
     /// share of the height afterwards.
     void setSpectrumRowMaximised(bool on);
+    QPointer<class QTimer> m_rowAlignTimer;   ///< lines the stacked plots' areas up once things rest
+    void requestRowAlignment();
+    void selectSessionSpectrum(const QString &productId);   ///< passive: the tree row of a spectrum
+    void alignRowPlots();
     QPointer<class QTimer> m_rowSaveTimer;    ///< saves the layout once a drag of the divider rests
     /// Put the dashed channel marker of the spectrum row's plots (and the shared probe plot) at
     /// 0-based @p channel; -1 reads the channel on screen (m_displayedSliceIndex), else the

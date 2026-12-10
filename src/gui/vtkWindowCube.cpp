@@ -216,7 +216,9 @@
 #include <QTimer>
 #include <QAbstractButton>
 #include <QCoreApplication>
+#include <QScrollArea>
 #include <QScrollBar>
+#include <QWheelEvent>
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QGroupBox>
@@ -11710,6 +11712,12 @@ void vtkWindowCube::pushProductPaneBadges()
     m_workspaceChrome->setSessionProductPaneAssignments(assignments);
 }
 
+void vtkWindowCube::selectSessionSpectrum(const QString &productId)
+{
+    if (m_workspaceChrome)
+        m_workspaceChrome->selectSessionRowForView(QString(), productId);
+}
+
 void vtkWindowCube::syncSessionTreeToActivePane()
 {
     // Highlight the Session-tree row matching whatever the active pane now shows. Called
@@ -11718,14 +11726,11 @@ void vtkWindowCube::syncSessionTreeToActivePane()
     // tree highlight would otherwise stay on the previous row.
     if (!m_workspaceChrome)
         return;
-    // The spectrum row is the selected pane (#843): the row of the spectrum its plot draws.
-    if (m_rowSelected && spectrumRowOpen()) {
-        QString rowPid;
-        if (this->rowInspectorTarget(&rowPid, /*selected=*/true) && !rowPid.isEmpty()) {
-            m_workspaceChrome->selectSessionRowForView(QString(), rowPid);
-            return;
-        }
-    }
+    // While the spectrum row is the selected pane (#843) the tree is left as it is: selecting the
+    // row put it on the plot's spectrum (selectSpectrumRow), and whatever the user clicked since
+    // (a dataset root, say) is theirs. Chrome refreshes must not pull it back to the row.
+    if (m_rowSelected && spectrumRowOpen())
+        return;
     if (m_activePane < 0 || m_activePane > 3)
         return;
     const PaneView &v = m_slots[m_activePane].view;
@@ -11892,6 +11897,19 @@ bool vtkWindowCube::eventFilter(QObject *watched, QEvent *event)
                     break;   // the press goes on to the plot: a click still picks the channel
                 }
             }
+        }
+    }
+    // The wheel over a plot zooms it; with Shift held it scrolls the row instead, when its plots
+    // overflow (the scroll bar is the other way). macOS turns Shift+wheel into a horizontal delta.
+    if (et == QEvent::Wheel && m_rowScroll && !m_rowPlots.isEmpty()) {
+        auto *wheel = static_cast<QWheelEvent *>(event);
+        QScrollBar *bar = m_rowScroll->verticalScrollBar();
+        const auto *w = qobject_cast<QWidget *>(watched);
+        if ((wheel->modifiers() & Qt::ShiftModifier) && bar && bar->maximum() > 0 && w
+            && m_rowScroll->isAncestorOf(w)) {
+            const QPoint d = wheel->angleDelta();
+            bar->setValue(bar->value() - (d.y() != 0 ? d.y() : d.x()));
+            return true;
         }
     }
     // Header presses, a double-click on a header (pop-out) and the close of a pop-out window

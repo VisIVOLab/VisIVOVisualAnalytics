@@ -783,6 +783,8 @@ void ProfileWidget::setStackedStyle(bool stacked, bool showXAxis)
     }
     // The tick labels of the shared x axis only where it is drawn: the plots above it sit tight.
     ui->plot1->xAxis->setTickLabels(showX);
+    if (!stacked)
+        ui->plot1->axisRect()->setMinimumMargins(QMargins());   // no longer lined up with others
     ui->plot1->plotLayout()->setMargins(stacked ? QMargins(3, 1, 3, 1) : m_baseLayoutMargins);
     if (auto *te = qobject_cast<QCPTextElement *>(ui->plot1->plotLayout()->element(0, 0))) {
         QFont f = m_baseTitleFont;
@@ -1002,6 +1004,36 @@ void ProfileWidget::setSpectrumCurrentChannel(double spectralValueAtChannel)
     ui->plot1->replot();
 }
 
+QMargins ProfileWidget::naturalPlotAreaMargins()
+{
+    if (!ui->plot1)
+        return {};
+    // Laid out without drawing (no flash of the unaligned plot), then put back as it was.
+    QCPAxisRect *rect = ui->plot1->axisRect();
+    QCPLayout *layout = ui->plot1->plotLayout();
+    const QMargins keep = rect->minimumMargins();
+    rect->setMinimumMargins(QMargins());
+    layout->update(QCPLayoutElement::upPreparation);
+    layout->update(QCPLayoutElement::upMargins);
+    const QMargins natural = rect->margins();
+    rect->setMinimumMargins(keep);
+    layout->update(QCPLayoutElement::upMargins);
+    layout->update(QCPLayoutElement::upLayout);
+    return natural;
+}
+
+void ProfileWidget::setPlotAreaMargins(int left, int right)
+{
+    if (!ui->plot1)
+        return;
+    QCPAxisRect *rect = ui->plot1->axisRect();
+    const QMargins want(left, 0, right, 0);
+    if (rect->minimumMargins() == want)
+        return;
+    rect->setMinimumMargins(want);
+    ui->plot1->replot();
+}
+
 void ProfileWidget::setLinkedAxisSignals(bool on)
 {
     if (!ui->plot1)
@@ -1017,6 +1049,11 @@ void ProfileWidget::setLinkedAxisSignals(bool on)
                                           this, [self](const QCPRange &r) {
                                               if (self)
                                                   emit self->xRangeChanged(r.lower, r.upper);
+                                          });
+    m_linkConnections << QObject::connect(ui->plot1->yAxis, static_cast<RangeSignal>(&QCPAxis::rangeChanged),
+                                          this, [self](const QCPRange &) {
+                                              if (self)
+                                                  emit self->yRangeChanged();
                                           });
     // A click that did not drag picks the channel under it; a drag pans, a wheel zooms.
     m_linkConnections << QObject::connect(ui->plot1, &QCustomPlot::mousePress, this,
